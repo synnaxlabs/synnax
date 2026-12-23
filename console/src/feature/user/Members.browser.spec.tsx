@@ -58,7 +58,7 @@ const createUser = async (
   const created = await createTestUser(client, {
     role: await roleKey(role),
     username,
-    password: "password123",
+    password: "synnax-password",
   });
   return created.user;
 };
@@ -101,7 +101,7 @@ const selectAll = (): void =>
 // An Owner who is not the root user, so only being logged in locks their own line.
 const logInAsOwner = async (username = uniqueName("owner")) => {
   const owner = await createUser("Owner", username);
-  const as = createTestClientAs(username, "password123");
+  const as = createTestClientAs(username, "synnax-password");
   await awaitGranted(as, user.resourceID(owner.key), "update");
   await awaitGranted(as, user.resourceID(owner.key), "delete");
   await awaitGranted(as, access.role.TYPE_RESOURCE_ID, "update");

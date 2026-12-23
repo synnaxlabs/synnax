@@ -75,7 +75,7 @@ describe("User.useRegisterModal", () => {
     const client = createTestClient();
     await openModal(User.useRegisterModal, { client });
     fireEvent.change(await screen.findByLabelText(/^Password/), {
-      target: { value: "seldon" },
+      target: { value: "synnax-password" },
     });
     fireEvent.click(findButton("Register"));
     await screen.findByText("Username is required");
@@ -94,14 +94,14 @@ describe("User.useRegisterModal", () => {
       target: { value: "bad name" },
     });
     fireEvent.change(screen.getByLabelText(/^Password/), {
-      target: { value: "made-up-value" },
+      target: { value: "made-up-password" },
     });
     fireEvent.click(await screen.findByText("Select role"));
     const [roleItem] = await screen.findAllByText(role.name);
     fireEvent.click(roleItem);
     fireEvent.click(findButton("Register"));
     await screen.findByText(/^Username must not contain spaces/);
-    expect(document.body.textContent).not.toContain("made-up-value");
+    expect(document.body.textContent).not.toContain("made-up-password");
     const users = await client.users.retrieve({});
     expect(users.filter((u) => u.name === name)).toHaveLength(0);
   });
@@ -147,7 +147,7 @@ describe("User.useRegisterModal", () => {
       target: { value: username },
     });
     fireEvent.change(screen.getByLabelText(/^Password/), {
-      target: { value: "password123" },
+      target: { value: "synnax-password" },
     });
     fireEvent.click(await screen.findByText("Select role"));
     const [roleItem] = await screen.findAllByText(role.name);

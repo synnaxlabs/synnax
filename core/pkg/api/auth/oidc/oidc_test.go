@@ -167,7 +167,7 @@ var _ = Describe("OIDC links", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		bob = createUser(ctx, "bob-"+uuid.New().String())
-		bobToken = logIn(ctx, passwordProof(bob.Name, "p"))
+		bobToken = logIn(ctx, passwordProof(bob.Name, "synnax-password"))
 		rootToken = logIn(ctx, passwordProof(creds.Username, creds.Password))
 	})
 
@@ -279,7 +279,7 @@ var _ = Describe("OIDC links", func() {
 			alice := createUser(ctx, "alice-"+uuid.New().String())
 			link := linkAccount(
 				ctx,
-				logIn(ctx, passwordProof(alice.Name, "p")),
+				logIn(ctx, passwordProof(alice.Name, "synnax-password")),
 				uuid.New().String(),
 			)
 			Expect(unlinkOIDC(

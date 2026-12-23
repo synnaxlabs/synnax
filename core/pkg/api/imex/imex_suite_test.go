@@ -96,7 +96,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			ctx,
 			userSvc,
 			passwordSvc,
-			auth.Credentials{Username: "api-imex-suite-root", Password: "p"},
+			auth.Credentials{
+				Username: "api-imex-suite-root",
+				Password: "synnax-password",
+			},
 			rbacSvc.Builtin.OwnerKey,
 		),
 	)

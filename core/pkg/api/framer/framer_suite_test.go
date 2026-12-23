@@ -103,7 +103,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Storage: store,
 		RootCredentials: auth.Credentials{
 			Username: rootUsername,
-			Password: "p",
+			Password: "synnax-password",
 		},
 		SecretsKey: secret.NewEncryptionKey(),
 	})

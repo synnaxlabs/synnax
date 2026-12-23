@@ -136,7 +136,7 @@ class TestImpact:
                 role=role.key,
             )
         )
-        username, password = str(uuid4()), "impact"
+        username, password = str(uuid4()), "impact-password"
         user = client.users.create(name="Impact", role=role.key)
         client.auth.passwords.create(
             username, password, subject=sy.user.resource_id(user.key)

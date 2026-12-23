@@ -246,7 +246,7 @@ export const createUsers = async (
     );
     const passwords = await Promise.allSettled(
       specs.map(
-        async ({ username, password = "seldon-demo" }, i) =>
+        async ({ username, password = "synnax-demo-password" }, i) =>
           await client.auth.passwords.create({
             subject: user.resourceID(users[i].key),
             username,

@@ -36,7 +36,7 @@ var _ = Describe("Core", func() {
 		keyFile := filepath.Join(GinkgoT().TempDir(), "synnax.key")
 		Expect(os.WriteFile(keyFile, []byte("short"), xfs.UserRW)).To(Succeed())
 		viper.Set(start.FlagMem, true)
-		viper.Set(start.FlagPassword, "test-password")
+		viper.Set(start.FlagPassword, "synnax-test-password")
 		viper.Set(start.FlagSecretsKeyFile, keyFile)
 		core := newCore()
 		Expect(core.Run(ctx)).To(MatchError(
@@ -102,7 +102,7 @@ var _ = Describe("Core", func() {
 			ctx SpecContext,
 		) {
 			viper.Set(start.FlagMem, true)
-			viper.Set(start.FlagPassword, "test-password")
+			viper.Set(start.FlagPassword, "synnax-test-password")
 			core := newCore()
 			errs := runCore(ctx, core)
 			Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())

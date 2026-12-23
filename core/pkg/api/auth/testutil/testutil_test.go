@@ -50,7 +50,10 @@ func (oidcAuthenticator) Version(
 	return 0, auth.ErrInvalidCredentials
 }
 
-var creds = auth.Credentials{Username: "api-auth-testutil-root", Password: "p"}
+var creds = auth.Credentials{
+	Username: "api-auth-testutil-root",
+	Password: "synnax-password",
+}
 
 func passwordProof(c auth.Credentials) auth.Proof {
 	return auth.Proof{Variant: auth.PasswordProof{
@@ -142,10 +145,13 @@ var _ = Describe("Testutil", func() {
 		It(
 			"Should create a user that logs in with the password",
 			func(ctx SpecContext) {
-				u := services.CreateUser(ctx, "alice", "alice-password")
+				u := services.CreateUser(ctx, "alice", "alice-synnax-password")
 				Expect(u.Name).To(Equal("alice"))
 				authSvc := services.OpenAuth(ctx, nil)
-				c := auth.Credentials{Username: "alice", Password: "alice-password"}
+				c := auth.Credentials{
+					Username: "alice",
+					Password: "alice-synnax-password",
+				}
 				session, _ := MustSucceed2(authSvc.LogIn(ctx, passwordProof(c)))
 				Expect(session.Subject).To(Equal(u.ResourceID()))
 			},
@@ -154,7 +160,7 @@ var _ = Describe("Testutil", func() {
 
 	Describe("CreateKey", func() {
 		It("Should return a token that logs in as the subject", func(ctx SpecContext) {
-			u := services.CreateUser(ctx, "bob", "bob-password")
+			u := services.CreateUser(ctx, "bob", "bob-synnax-password")
 			token := services.CreateKey(ctx, u.ResourceID())
 			authSvc := services.OpenAuth(ctx, nil)
 			proof := auth.Proof{Variant: auth.APIKeyProof{
@@ -167,7 +173,7 @@ var _ = Describe("Testutil", func() {
 
 	Describe("Grant", func() {
 		It("Should let the subject do the action on the object", func(ctx SpecContext) {
-			u := services.CreateUser(ctx, "carol", "carol-password")
+			u := services.CreateUser(ctx, "carol", "carol-synnax-password")
 			req := access.Request{
 				Subject: u.ResourceID(),
 				Action:  access.ActionRetrieve,
@@ -190,9 +196,12 @@ var _ = Describe("Testutil", func() {
 		It(
 			"Should return a context whose subject owns the token",
 			func(ctx SpecContext) {
-				u := services.CreateUser(ctx, "dave", "dave-password")
+				u := services.CreateUser(ctx, "dave", "dave-synnax-password")
 				authSvc := services.OpenAuth(ctx, nil)
-				c := auth.Credentials{Username: "dave", Password: "dave-password"}
+				c := auth.Credentials{
+					Username: "dave",
+					Password: "dave-synnax-password",
+				}
 				_, token := MustSucceed2(authSvc.LogIn(ctx, passwordProof(c)))
 				authed := Authed(ctx, authSvc, token)
 				Expect(apiauth.GetSubject(authed)).To(Equal(u.ResourceID()))

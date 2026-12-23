@@ -459,7 +459,9 @@ All matching is case-insensitive substring.
     parser.add_argument("--server", default="localhost", help="Synnax server address")
     parser.add_argument("--port", type=int, default=9090, help="Synnax server port")
     parser.add_argument("--username", default="synnax", help="Synnax username")
-    parser.add_argument("--password", default="seldon", help="Synnax password")
+    parser.add_argument(
+        "--password", default="synnax-test-password", help="Synnax password"
+    )
     parser.add_argument("--secure", action="store_true", help="Use secure connection")
     parser.add_argument("--ca-cert", help="CA certificate that signs the Core's cert")
     parser.add_argument(

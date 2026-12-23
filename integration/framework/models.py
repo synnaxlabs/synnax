@@ -58,7 +58,7 @@ class SynnaxConnection:
     server_address: str = "localhost"
     port: int = 9090
     username: str = "synnax"
-    password: str = "seldon"
+    password: str = "synnax-test-password"
     secure: bool = False
     ca_cert: str | None = None
 

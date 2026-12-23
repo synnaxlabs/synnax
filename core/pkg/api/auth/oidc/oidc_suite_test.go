@@ -79,7 +79,10 @@ var (
 	deleteInvites freighter.UnaryHandler[apioidc.DeleteInvitesRequest, struct{}]
 	createKey     func(context.Context, resource.ID) string
 	root          user.User
-	creds         = auth.Credentials{Username: "api-oidc-suite-root", Password: "p"}
+	creds         = auth.Credentials{
+		Username: "api-oidc-suite-root",
+		Password: "synnax-password",
+	}
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -172,7 +175,7 @@ func authed(ctx context.Context, token string) freighter.Context {
 
 func createUser(ctx context.Context, username string) user.User {
 	GinkgoHelper()
-	return services.CreateUser(ctx, username, "p")
+	return services.CreateUser(ctx, username, "synnax-password")
 }
 
 func passwordProof(username, pwd string) auth.Proof {

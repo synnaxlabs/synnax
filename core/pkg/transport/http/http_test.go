@@ -596,7 +596,7 @@ var _ = Describe("HTTP", func() {
 			app    *fhttp.Router
 			signer svctestutil.Signer
 		)
-		creds := auth.Credentials{Username: "root", Password: "root"}
+		creds := auth.Credentials{Username: "root", Password: "synnax-password"}
 		BeforeEach(func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
 			signer = svctestutil.NewSigner()
@@ -791,7 +791,7 @@ var _ = Describe("HTTP", func() {
 	})
 	Describe("Session cookie", func() {
 		var app *fhttp.Router
-		creds := auth.Credentials{Username: "root", Password: "root"}
+		creds := auth.Credentials{Username: "root", Password: "synnax-password"}
 		BeforeEach(func(ctx SpecContext) { app = openLicensed(ctx, creds) })
 		post := func(path string, headers map[string]string, body any) httptestutil.Response {
 			GinkgoHelper()
@@ -1159,7 +1159,7 @@ var _ = Describe("HTTP", func() {
 	})
 	Describe("Credentials", func() {
 		var app *fhttp.Router
-		creds := auth.Credentials{Username: "root", Password: "root"}
+		creds := auth.Credentials{Username: "root", Password: "synnax-password"}
 		BeforeEach(func(ctx SpecContext) { app = openLicensed(ctx, creds) })
 		call := func(path, token string, body, res any) int {
 			GinkgoHelper()
@@ -1286,7 +1286,10 @@ var _ = Describe("HTTP", func() {
 			Expect(call(
 				"/api/v1/auth/password/create",
 				token,
-				apipassword.CreateRequest{Username: "other", Password: "new"},
+				apipassword.CreateRequest{
+					Username: "other",
+					Password: "the-new-password",
+				},
 				nil,
 			)).To(Equal(http.StatusBadRequest))
 		})
@@ -1295,7 +1298,10 @@ var _ = Describe("HTTP", func() {
 			Expect(call(
 				"/api/v1/auth/password/set",
 				token,
-				apipassword.SetRequest{Password: "new", CurrentPassword: "wrong"},
+				apipassword.SetRequest{
+					Password:        "the-new-password",
+					CurrentPassword: "wrong",
+				},
 				nil,
 			)).To(Equal(http.StatusBadRequest))
 			var set apipassword.SetResponse
@@ -1303,7 +1309,7 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/auth/password/set",
 				token,
 				apipassword.SetRequest{
-					Password:        "new",
+					Password:        "the-new-password",
 					CurrentPassword: creds.Password,
 				},
 				&set,
@@ -1314,7 +1320,7 @@ var _ = Describe("HTTP", func() {
 				To(Equal(http.StatusOK))
 			logIn(auth.Proof{Variant: auth.PasswordProof{Credentials: auth.Credentials{
 				Username: creds.Username,
-				Password: "new",
+				Password: "the-new-password",
 			}}})
 		})
 		It("Should delete a rack's keys and end their sessions with the rack", func() {

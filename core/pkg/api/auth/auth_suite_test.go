@@ -48,7 +48,10 @@ var (
 	provider    *testutil.Provider
 	apiSvc      *apiauth.Service
 	root        user.User
-	creds       = auth.Credentials{Username: "api-auth-suite-root", Password: "p"}
+	creds       = auth.Credentials{
+		Username: "api-auth-suite-root",
+		Password: "synnax-password",
+	}
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {

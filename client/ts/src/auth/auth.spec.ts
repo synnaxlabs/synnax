@@ -270,7 +270,7 @@ describe("auth", () => {
           }),
           {
             token: "syi_token",
-            credentials: { username: id.create(), password: "invited" },
+            credentials: { username: id.create(), password: "invited-password" },
           },
         ),
       ).rejects.toThrow(InvalidCredentialsError);
@@ -380,7 +380,7 @@ describe("auth", () => {
       const { key: role } = await createEmptyRole(admin);
       const { username, password } = await createTestUser(admin, {
         role,
-        password: "seldon",
+        password: "synnax-password",
       });
       const credentials = { username, password };
       const ending = makeClient(credentials);
@@ -758,7 +758,7 @@ describe("auth", () => {
       };
       const client = new auth.Client(unary, { oidc: CODE });
       await client.middleware()(DUMMY_CTX, async (ctx) => ctx);
-      await client.passwords.set({ password: "new" });
+      await client.passwords.set({ password: "the-new-password" });
       await client.release();
       expect(sent.at(-1)).toEqual({
         target: "/auth/session/delete",

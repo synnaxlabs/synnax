@@ -40,7 +40,8 @@ var _ = Describe("Username", func() {
 	})
 	set := func(ctx SpecContext, subject resource.ID, username string) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Set(ctx, subject, username, hash(svc, "p"))
+			return svc.NewWriter(tx).
+				Set(ctx, subject, username, hash(svc, "synnax-password"))
 		})
 	}
 	rename := func(ctx SpecContext, subject resource.ID, username string) error {
@@ -126,7 +127,9 @@ var _ = Describe("Username", func() {
 			Expect(stored(ctx, alice)).To(Equal("alice-" + id))
 		})
 		It("Should log in with a username in another case", func(ctx SpecContext) {
-			identity := MustSucceed(svc.Authenticate(ctx, proof("ALICE-"+id, "p")))
+			identity := MustSucceed(
+				svc.Authenticate(ctx, proof("ALICE-"+id, "synnax-password")),
+			)
 			Expect(identity.Subject).To(Equal(alice))
 		})
 	})

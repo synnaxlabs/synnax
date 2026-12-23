@@ -83,7 +83,7 @@ var _ = Describe("Stop during a start", func() {
 
 	It("Should end the start", func(ctx SpecContext) {
 		viper.Set(start.FlagMem, true)
-		viper.Set(start.FlagPassword, "test-password")
+		viper.Set(start.FlagPassword, "synnax-test-password")
 		Expect(stopAtKey(ctx, newCore())).To(Succeed())
 	})
 

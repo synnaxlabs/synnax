@@ -844,7 +844,7 @@ describe("connection guard permissions", () => {
     expect(screen.queryByText("authenticated content")).toBeNull();
   });
 
-  const PASSWORD = "password123";
+  const PASSWORD = "synnax-password";
 
   const createUserWithRole = async (
     client: ReturnType<typeof createTestClient>,

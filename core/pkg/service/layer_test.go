@@ -1552,14 +1552,14 @@ var _ = Describe("Layer", func() {
 		It("Should not log a rotation for the first configured password", func(
 			ctx SpecContext,
 		) {
-			open(ctx, "p1")
+			open(ctx, "first-password-1")
 			Expect(rotations()).To(BeZero())
 		})
 		It("Should log a rotation when the configured password changes", func(
 			ctx SpecContext,
 		) {
-			open(ctx, "p1")
-			open(ctx, "p2")
+			open(ctx, "first-password-1")
+			open(ctx, "second-password-2")
 			Expect(rotations()).To(Equal(1))
 		})
 	})
@@ -1598,7 +1598,7 @@ var _ = Describe("Layer", func() {
 			Expect(warned("root password is the old shared default")).To(BeTrue())
 		})
 		It("Should not warn for another password", func(ctx SpecContext) {
-			open(ctx, "p1")
+			open(ctx, "first-password-1")
 			open(ctx, "")
 			Expect(logs.FilterMessageSnippet("shared default").Len()).To(BeZero())
 		})
@@ -1618,17 +1618,20 @@ var _ = Describe("Layer", func() {
 					RootCredentials: auth.Credentials{Username: "root", Password: pwd},
 				}))
 			}
-			first := open("p1")
+			first := open("first-password-1")
 			_, token := MustSucceed2(first.Auth.LogIn(ctx, auth.Proof{
 				Variant: auth.PasswordProof{
-					Credentials: auth.Credentials{Username: "root", Password: "p1"},
+					Credentials: auth.Credentials{
+						Username: "root",
+						Password: "first-password-1",
+					},
 				},
 			}))
 			Expect(first.Close(ctx)).To(Succeed())
-			second := open("p1")
+			second := open("first-password-1")
 			MustSucceed(second.Auth.Authenticate(ctx, token))
 			Expect(second.Close(ctx)).To(Succeed())
-			third := open("p2")
+			third := open("second-password-2")
 			Expect(third.Auth.Authenticate(ctx, token)).Error().
 				To(MatchError(auth.ErrInvalidToken))
 			Expect(third.Close(ctx)).To(Succeed())

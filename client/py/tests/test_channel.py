@@ -884,9 +884,13 @@ class TestChannelRetrieveAccess:
             )
         )
         username = str(uuid4())
-        create_user(client, username, "retrieve", role.key)
+        create_user(client, username, "synnax-password", role.key)
         return sy.Synnax(
-            host=HOST, port=PORT, username=username, password="retrieve", insecure=True
+            host=HOST,
+            port=PORT,
+            username=username,
+            password="synnax-password",
+            insecure=True,
         )
 
     @pytest.mark.parametrize("hidden_by", ["key", "path"])

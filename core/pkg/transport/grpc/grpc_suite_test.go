@@ -37,7 +37,7 @@ func TestGRPC(t *testing.T) {
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
-	rootCreds := auth.Credentials{Username: "root", Password: "root"}
+	rootCreds := auth.Credentials{Username: "root", Password: "synnax-password"}
 	svc := MustOpenContext(layer.Open(
 		ctx,
 		node,

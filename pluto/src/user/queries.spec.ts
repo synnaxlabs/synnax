@@ -14,6 +14,7 @@ import {
   createTestUser,
   TEST_CREDENTIALS,
   TEST_PICTURE,
+  TEST_USER_PASSWORD,
 } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -235,7 +236,7 @@ describe("User queries", () => {
       const viewer = roles.find((r) => r.name === "Viewer");
       assert(viewer != null);
       const { user: u, username } = await createTestUser(client, { role: viewer.key });
-      const userClient = createTestClient({ username, password: "test" });
+      const userClient = createTestClient({ username, password: TEST_USER_PASSWORD });
       const { result } = renderHook(() => User.useResult({}), {
         wrapper: createSynnaxWrapper({ client: userClient }),
       });
@@ -293,7 +294,7 @@ describe("User queries", () => {
         act(() => {
           result.current.form.set(path.username, username);
           result.current.form.set(path.name, "Form Test");
-          result.current.form.set(path.password, "password123");
+          result.current.form.set(path.password, "synnax-password");
           result.current.form.set(path.role, role.key);
         });
 
@@ -319,7 +320,7 @@ describe("User queries", () => {
         act(() => {
           result.current.form.set(path.username, username);
           result.current.form.set(path.name, name);
-          result.current.form.set(path.password, "password123");
+          result.current.form.set(path.password, "synnax-password");
           result.current.form.set(path.role, role.key);
         });
         await act(async () => {
@@ -390,7 +391,9 @@ describe("User.formSchema", () => {
   });
 
   it("should accept a username with a password", () => {
-    expect(errorPaths({ username: "ada", password: "seldon" })).toBeUndefined();
+    expect(
+      errorPaths({ username: "ada", password: "synnax-password" }),
+    ).toBeUndefined();
   });
 
   it("should require a password with a username", () => {
@@ -398,14 +401,14 @@ describe("User.formSchema", () => {
   });
 
   it("should require a username with a password", () => {
-    expect(errorPaths({ password: "seldon" })).toEqual(["username"]);
+    expect(errorPaths({ password: "synnax-password" })).toEqual(["username"]);
   });
 
   it.each([
     ["a space", "bad name"],
     ["more than 64 characters", "a".repeat(65)],
   ])("should report %s in the username on its field", (_, username) => {
-    expect(errorPaths({ username, password: "seldon" })).toEqual(["username"]);
+    expect(errorPaths({ username, password: "synnax-password" })).toEqual(["username"]);
   });
 
   it("should report a bad username and a missing password together", () => {

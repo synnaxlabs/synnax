@@ -33,7 +33,7 @@ import (
 )
 
 // openPasswordBench opens a service that makes hashes at full strength, and stores the
-// password "secret" with the username "bench".
+// password "synnax-password" with the username "bench".
 func openPasswordBench(b *testing.B) *password.Service {
 	b.Helper()
 	msgpack.RegisterUUID()
@@ -73,7 +73,7 @@ func openPasswordBench(b *testing.B) *password.Service {
 	if err = users.NewCreate().Entry(&u).Exec(ctx, db); err != nil {
 		b.Fatal(err)
 	}
-	h, err := svc.Hash("secret")
+	h, err := svc.Hash("synnax-password")
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -86,17 +86,27 @@ func openPasswordBench(b *testing.B) *password.Service {
 	return svc
 }
 
-// legacyHashes returns hashes of "secret" that earlier releases stored, by username:
+// legacyHashes returns hashes of "synnax-password" that earlier releases stored, by
+// username:
 // Argon2id, bcrypt, and PBKDF2 with HMAC-SHA-256, each at the parameters it had.
 func legacyHashes(b *testing.B) map[string][]byte {
 	b.Helper()
 	salt := []byte("0123456789abcdef")
 	encode := base64.RawStdEncoding.EncodeToString
-	sha256Key, err := pbkdf2.Key(sha256.New, "secret", salt, 600_000, sha256.Size)
+	sha256Key, err := pbkdf2.Key(
+		sha256.New,
+		"synnax-password",
+		salt,
+		600_000,
+		sha256.Size,
+	)
 	if err != nil {
 		b.Fatal(err)
 	}
-	bcryptHash, err := bcrypt.GenerateFromPassword([]byte("secret"), bcrypt.DefaultCost)
+	bcryptHash, err := bcrypt.GenerateFromPassword(
+		[]byte("synnax-password"),
+		bcrypt.DefaultCost,
+	)
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -105,7 +115,7 @@ func legacyHashes(b *testing.B) map[string][]byte {
 			"$argon2id$v=%d$m=19456,t=2,p=1$%s$%s",
 			argon2.Version,
 			encode(salt),
-			encode(argon2.IDKey([]byte("secret"), salt, 2, 19*1024, 1, 32)),
+			encode(argon2.IDKey([]byte("synnax-password"), salt, 2, 19*1024, 1, 32)),
 		),
 		"bcrypt": bcryptHash,
 		"pbkdf2-sha256": fmt.Appendf(nil,
@@ -180,7 +190,7 @@ func BenchmarkHash(b *testing.B) {
 	svc := openPasswordBench(b)
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, err := svc.Hash("secret"); err != nil {
+		if _, err := svc.Hash("synnax-password"); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -191,7 +201,7 @@ func BenchmarkVerify(b *testing.B) {
 	svc := openPasswordBench(b)
 	ctx := b.Context()
 	proof := auth.Proof{Variant: auth.PasswordProof{
-		Credentials: auth.Credentials{Username: "bench", Password: "secret"},
+		Credentials: auth.Credentials{Username: "bench", Password: "synnax-password"},
 	}}
 	b.ReportAllocs()
 	for b.Loop() {

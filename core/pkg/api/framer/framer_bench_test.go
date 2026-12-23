@@ -57,11 +57,14 @@ func openServiceLayer(b *testing.B) (*service.Layer, *gorp.DB) {
 		Insecure: new(true),
 	}))
 	layer := xtestutil.MustSucceed(service.OpenLayer(b.Context(), service.LayerConfig{
-		Distribution:    node.Layer,
-		Security:        sec,
-		Storage:         node.Storage,
-		RootCredentials: auth.Credentials{Username: "bench-root", Password: "p"},
-		SecretsKey:      secret.NewEncryptionKey(),
+		Distribution: node.Layer,
+		Security:     sec,
+		Storage:      node.Storage,
+		RootCredentials: auth.Credentials{
+			Username: "bench-root",
+			Password: "synnax-password",
+		},
+		SecretsKey: secret.NewEncryptionKey(),
 	}))
 	b.Cleanup(func() {
 		if err := layer.Close(b.Context()); err != nil {
