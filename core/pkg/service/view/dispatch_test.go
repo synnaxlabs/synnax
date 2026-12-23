@@ -73,11 +73,17 @@ var _ = Describe("Dispatch", func() {
 		In: []status.Variant{status.VariantSuccess},
 	}}
 
-	It("Should store the edited name and where", func(ctx SpecContext) {
-		Expect(apply(ctx, set("name", "After"), set("where", where))).To(Succeed())
+	It("Should store the edited name, where, and sort", func(ctx SpecContext) {
+		Expect(apply(
+			ctx,
+			set("name", "After"),
+			set("where", where),
+			set("sort", view.StatusSortOldest),
+		)).To(Succeed())
 		Expect(retrieve(ctx)).To(Equal(view.View{Variant: view.StatusView{
 			Base:  view.Base{Key: v.GorpKey(), Name: "After"},
 			Where: &where,
+			Sort:  view.StatusSortOldest,
 		}}))
 	})
 
@@ -91,6 +97,7 @@ var _ = Describe("Dispatch", func() {
 				Icon:  new("bell"),
 				Color: &c,
 			},
+			Sort: view.StatusSortNewest,
 		}}))
 	})
 
