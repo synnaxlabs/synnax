@@ -1705,6 +1705,21 @@ TEST_F(DrainerTest, CountsAFrameWithAGroupInsideOtherStoredData) {
     ASSERT_EQ(drainer->lost(), (Losses{.frames = 1}));
 }
 
+/// @brief it should count a refused frame as lost when it has a start and no times, as
+/// they cannot tell which samples the Core lacks.
+TEST_F(DrainerTest, CountsARefusedFrameWithNoTimes) {
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    this->store({start});
+    x::telem::Series values(std::vector<float>{1});
+    values.time_range = {start, start + x::telem::TimeSpan(1)};
+    x::telem::Frame fr;
+    fr.emplace(this->data.key, std::move(values));
+    this->write_spooled(this->header(this->cluster), {Spooled(std::move(fr), {})});
+    const auto drainer = this->drainer();
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_EQ(drainer->lost(), (Losses{.frames = 1}));
+}
+
 /// @brief it should send the samples of a frame that are after the stored domain that
 /// holds its start, and count no loss.
 TEST_F(DrainerTest, SplitsAFrameAtTheEndOfTheStoredData) {

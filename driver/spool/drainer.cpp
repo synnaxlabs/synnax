@@ -531,12 +531,11 @@ x::errors::Error Drainer::flush_each(
         else if (err) {
             if (retries(err)) return err;
             if (err.matches(x::errors::OVERLAP)) {
-                auto [held, held_err] = this->held_times(
-                    header,
-                    times_of(header, reader, frames, i, i + 1)
-                );
+                const auto times = times_of(header, reader, frames, i, i + 1);
+                auto [held, held_err] = this->held_times(header, times);
                 std::set<std::size_t> lost{i};
-                if (!held_err)
+                // A frame with no time gives no samples to send again.
+                if (!held_err && !times.front().empty())
                     std::tie(lost, held_err) = this->flush_missing(
                         header,
                         reader,
