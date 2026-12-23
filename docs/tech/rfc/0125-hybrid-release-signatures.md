@@ -247,8 +247,8 @@ replaces the Ed25519 half that a new verifier checks.
 - **Key**: A new Ed25519 key, separate from the minisign key. Its seed is 32 random
   bytes in base64 in the secret `RELEASE_ED25519_KEY` of `release-signing`. Its public
   key `wgkDiRGa4D0nkhcFBL81lK7EPCUzXLSZBrn7dwtSbpU=` has key ID `1`.
-- **Signing jobs**: `sign-statements` in `build.synnax.yaml` runs one leg per algorithm
-  for Core and Driver binaries; each leg reads only its own key. `sign-console` and
+- **Signing jobs**: `sign-ed25519` and `sign-ml-dsa` in `build.synnax.yaml` sign the
+  Core and Driver binaries; each job reads only its own key. `sign-console` and
   `sign-desktop` sign the Ed25519 statements of the bundles next to their minisign
   signatures, so they hold only Ed25519 keys. The manifest jobs still read only the
   ML-DSA key. No job holds keys of both halves, so §3.5 still holds.

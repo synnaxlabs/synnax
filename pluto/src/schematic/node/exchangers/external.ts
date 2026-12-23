@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export { coil, coilDimensions, coilLimits } from "@/schematic/node/exchangers/drawing";
-export { GROUP } from "@/schematic/node/exchangers/group";
 export {
   BUILTINS,
   FIXED_ENDS,

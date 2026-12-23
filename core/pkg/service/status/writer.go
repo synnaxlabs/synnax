@@ -190,10 +190,10 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err != nil {
 		return err
 	}
-	if err = w.validate(next); err != nil {
+	if err := w.validate(next); err != nil {
 		return err
 	}
-	if err = w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)

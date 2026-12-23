@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
+from framework.utils import create_virtual_channel
 from tests.latency.latency import Latency
 
 
@@ -21,18 +22,12 @@ class BenchResponse(Latency):
         self.state_channel = "bench_state"
         self.cmd_channel = "bench_command"
 
-        self.bench_client.channels.create(
-            name=self.state_channel,
-            data_type=sy.DataType.UINT16,
-            virtual=True,
-            retrieve_if_name_exists=True,
+        create_virtual_channel(
+            self.bench_client, self.state_channel, data_type=sy.DataType.UINT16
         )
 
-        self.bench_client.channels.create(
-            name=self.cmd_channel,
-            data_type=sy.DataType.UINT16,
-            virtual=True,
-            retrieve_if_name_exists=True,
+        create_virtual_channel(
+            self.bench_client, self.cmd_channel, data_type=sy.DataType.UINT16
         )
 
     def run(self) -> None:

@@ -51,15 +51,9 @@ type (
 )
 
 var (
-	_ grpc.Translator[arc.CreateRequest, *CreateRequest] = (*createRequestTranslator)(
-		nil,
-	)
-	_ grpc.Translator[arc.CreateResponse, *CreateResponse] = (*createResponseTranslator)(
-		nil,
-	)
-	_ grpc.Translator[arc.RetrieveRequest, *RetrieveRequest] = (*retrieveRequestTranslator)(
-		nil,
-	)
+	_ grpc.Translator[arc.CreateRequest, *CreateRequest]                      = createRequestTranslator{}
+	_ grpc.Translator[arc.CreateResponse, *CreateResponse]                    = createResponseTranslator{}
+	_ grpc.Translator[arc.RetrieveRequest, *RetrieveRequest]                  = retrieveRequestTranslator{}
 	_ grpc.BackwardTranslator[arc.CalculationsRequest, *CalculationsRequest]  = calculationsRequestTranslator{}
 	_ grpc.ForwardTranslator[arc.CalculationsResponse, *CalculationsResponse] = calculationsResponseTranslator{}
 )

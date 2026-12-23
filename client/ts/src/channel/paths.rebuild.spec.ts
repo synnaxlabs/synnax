@@ -7,18 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, TimeSpan } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
+import { createPathFixtures } from "@/channel/testutil";
 import { createTestClient } from "@/testutil";
 
 const remote = createTestClient();
+const { createChannel, createFolder } = createPathFixtures(remote);
 
 /** Longer than the debounce of a refetch and the trip to the Core. */
 const SETTLE = TimeSpan.milliseconds(600);
-
-const settle = async () =>
-  await new Promise((resolve) => setTimeout(resolve, SETTLE.milliseconds));
 
 describe("channel path rebuilds", () => {
   beforeAll(async () => await remote.connect());
@@ -26,16 +25,8 @@ describe("channel path rebuilds", () => {
   it.each(["device", "schematic"] as const)(
     "should not notify a watched answer with paths when a %s folder is created",
     async (scope) => {
-      const folder = await remote.groups.create({
-        name: id.create(),
-        scope: "channel",
-      });
-      const ch = await remote.channels.create({
-        name: `path_${id.create()}`,
-        dataType: DataType.FLOAT32,
-        virtual: true,
-        group: folder.key,
-      });
+      const folder = await createFolder();
+      const ch = await createChannel(folder);
       const client = createTestClient();
       onTestFinished(async () => await client.close());
       await client.connect();
@@ -46,10 +37,10 @@ describe("channel path rebuilds", () => {
       let changes = 0;
       onTestFinished(live.onChange(() => changes++));
       await live.retrieve();
-      await settle();
+      await sleep.sleep(SETTLE);
       const before = changes;
       await remote.groups.create({ name: id.create(), scope });
-      await settle();
+      await sleep.sleep(SETTLE);
       expect(changes - before).toEqual(0);
     },
   );

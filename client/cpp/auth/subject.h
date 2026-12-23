@@ -11,17 +11,14 @@
 
 #include "client/cpp/resource/id.h"
 
-#include "core/pkg/transport/grpc/auth/auth.pb.h"
+namespace grpc::auth {
+class Subject;
+}
 
 namespace synnax::auth {
 /// @brief returns the resource ID that a gRPC subject names.
-inline resource::ID subject_from_pb(const grpc::auth::Subject &pb) {
-    return resource::ID{.type = pb.type(), .key = pb.key()};
-}
+resource::ID subject_from_pb(const grpc::auth::Subject &pb);
 
 /// @brief writes the resource ID into a gRPC subject.
-inline void subject_to_pb(const resource::ID &id, grpc::auth::Subject *pb) {
-    pb->set_type(id.type);
-    pb->set_key(id.key);
-}
+void subject_to_pb(const resource::ID &id, grpc::auth::Subject *pb);
 }

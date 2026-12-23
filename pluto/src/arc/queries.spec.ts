@@ -8,26 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { arc, query, status, task } from "@synnaxlabs/client";
-import {
-  createTestClient,
-  dispatchesTo,
-  expectLive,
-  spyOnSend,
-  waitForStreamLive,
-} from "@synnaxlabs/client/testutil";
-import { crdt, deep, id } from "@synnaxlabs/x";
+import { createTestClient, expectLive } from "@synnaxlabs/client/testutil";
+import { crdt, id } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
-import {
-  afterEach,
-  assert,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { assert, beforeAll, describe, expect, it } from "vitest";
 
 import { Arc } from "@/arc";
 import { Flux } from "@/flux";
@@ -42,10 +27,10 @@ import {
 
 const path = Arc.formPath;
 
-const graphOf = (a: arc.Arc): arc.graph.Graph => {
-  if (a.source.mode !== "graph") throw new Error("expected a graph-mode Arc");
-  return a.source.graph;
-};
+const setName = (name: string): arc.Action => arc.set({ path: ["name"], value: name });
+
+const insertText = (text: string): arc.Action[] =>
+  new crdt.Text(2).insert(0, text).map((op) => arc.insertChar(op));
 
 describe("Arc queries", () => {
   const client = createTestClient();
@@ -59,27 +44,7 @@ describe("Arc queries", () => {
     await client.arcs.create({
       name: `arc_${id.create()}`,
       type: "automation",
-      source: {
-        mode: "graph",
-        graph: {
-          nodes: [
-            { key: "n1", position: { x: 0, y: 0 } },
-            { key: "n2", position: { x: 10, y: 10 } },
-          ],
-          edges: [
-            {
-              key: "edge1",
-              source: { node: "n1", param: "out" },
-              target: { node: "n2", param: "in" },
-              kind: arc.ir.EdgeKind.continuous,
-            },
-          ],
-          inputs: {
-            n1: { type: "constant", value: 0 },
-            n2: { type: "constant", value: 1 },
-          },
-        },
-      },
+      source: { mode: "text" },
       ...overrides,
     });
 
@@ -100,6 +65,7 @@ describe("Arc queries", () => {
   };
 
   describe("list", () => {
+    const useSource = Arc.createSelector(({ source }) => source);
     const named = (name: string) => ({ where: { name: { in: [name] } } });
 
     it("hydrates the cache for a list-only arc so its doc selectors resolve", async () => {
@@ -129,15 +95,14 @@ describe("Arc queries", () => {
       const { result } = renderHook(
         () => ({
           list: Flux.useList((c) => c.arcs, { name: "Arcs", query: named(a.name) }),
-          nodes: Arc.useAllNodes({ key: a.key }),
+          source: useSource({ key: a.key }),
         }),
         { wrapper },
       );
-      const initialNodes = result.current.nodes;
-      expect(initialNodes.map((n) => n.key)).toEqual(["n1", "n2"]);
+      const initial = result.current.source;
       act(() => result.current.list.more());
       await waitFor(() => expect(result.current.list.data).toEqual([a.key]));
-      expect(result.current.nodes).toBe(initialNodes);
+      expect(result.current.source).toBe(initial);
     });
   });
 
@@ -403,23 +368,6 @@ describe("Arc queries", () => {
       expect(created.source.mode).toEqual("text");
     });
 
-    it("should create a graph-mode arc when the form picks graph", async () => {
-      const { result } = renderHook(() => Arc.useForm({ query: {} }), { wrapper });
-      await waitFor(() => expect(result.current.variant).toBe("success"));
-      act(() => {
-        result.current.form.set(path.name, `form-graph-${id.create()}`);
-        result.current.form.set(path.mode, "graph");
-      });
-      await act(async () => {
-        result.current.save();
-      });
-      await waitFor(() => expect(result.current.form.value().key).toBeDefined());
-      const { key } = result.current.form.value();
-      assert(key != null);
-      const created = await client.arcs.retrieve(key);
-      expect(created.source.mode).toEqual("graph");
-    });
-
     it("should not create an arc when the name is empty", async () => {
       const { result } = renderHook(() => Arc.useForm({ query: {} }), { wrapper });
 
@@ -447,107 +395,6 @@ describe("Arc queries", () => {
       const { status } = result.current.form.get(path.name);
       expect(status.variant).toBe("error");
       expect(status.message).toContain("must start with a letter or underscore");
-    });
-  });
-
-  describe("useNodeForm", () => {
-    const remote = createTestClient();
-    const STATUS_INPUTS = {
-      type: "status.set",
-      key_or_name: "alarm",
-      variant: "success",
-      message: "ok",
-    };
-
-    beforeEach(async () => await waitForStreamLive(client.connection));
-
-    afterEach(() => {
-      vi.restoreAllMocks();
-    });
-
-    const createStatusArc = async (): Promise<arc.Arc> =>
-      await createTestArc({
-        source: {
-          mode: "graph",
-          graph: {
-            nodes: [
-              { key: "n1", position: { x: 0, y: 0 } },
-              { key: "n2", position: { x: 10, y: 10 } },
-            ],
-            edges: [],
-            inputs: {
-              n1: STATUS_INPUTS,
-              n2: { ...STATUS_INPUTS, key_or_name: "fault" },
-            },
-          },
-        },
-      });
-
-    const inputs = deep.path<typeof STATUS_INPUTS>();
-
-    const renderForm = async (key: arc.Key) =>
-      await renderHookSuspended(
-        ({ nodeKey }: { nodeKey: string }) => Arc.useNodeForm({ key, nodeKey }),
-        { wrapper, initialProps: { nodeKey: "n1" } },
-      );
-
-    // A fresh client reads the Core. A streaming client's cache can lag a dispatch.
-    const fetchStoredInputs = async (key: arc.Key, nodeKey: string): Promise<unknown> =>
-      graphOf(await createTestClient().arcs.retrieve({ key })).inputs[nodeKey];
-
-    it("should show the node's inputs", async () => {
-      const a = await createStatusArc();
-      const { result } = await renderForm(a.key);
-      expect(result.current.form.value()).toEqual(STATUS_INPUTS);
-    });
-
-    it("should send an edit as a path action that keeps input key case", async () => {
-      const a = await createStatusArc();
-      const { result } = await renderForm(a.key);
-      const send = spyOnSend(client);
-      act(() => result.current.form.set(inputs.key_or_name, "pressure"));
-      await act(async () => expect(await result.current.flush()).toBe(true));
-      const [req] = dispatchesTo(send, "/arc/dispatch", a.key);
-      expect(req).toMatchObject({
-        actions: [
-          {
-            type: "set",
-            set: { path: ["graph", "inputs", "n1", "key_or_name"], value: "pressure" },
-          },
-        ],
-      });
-      expect(await fetchStoredInputs(a.key, "n1")).toEqual({
-        ...STATUS_INPUTS,
-        key_or_name: "pressure",
-      });
-    });
-
-    it("should show a remote edit to the node", async () => {
-      const a = await createStatusArc();
-      const { result } = await renderForm(a.key);
-      await remote.arcs.retrieve({ key: a.key });
-      await act(async () => {
-        await remote.arcs.dispatch(
-          a.key,
-          arc.set({ path: ["graph", "inputs", "n1", "message"], value: "remote" }),
-        );
-      });
-      await waitFor(() =>
-        expect(result.current.form.get(inputs.message).value).toBe("remote"),
-      );
-    });
-
-    it("should edit the new node when the node key changes", async () => {
-      const a = await createStatusArc();
-      const { result, rerender } = await renderForm(a.key);
-      rerender({ nodeKey: "n2" });
-      expect(result.current.form.get(inputs.key_or_name).value).toBe("fault");
-      act(() => result.current.form.set(inputs.message, "tripped"));
-      await act(async () => expect(await result.current.flush()).toBe(true));
-      expect(await fetchStoredInputs(a.key, "n2")).toMatchObject({
-        message: "tripped",
-      });
-      expect(await fetchStoredInputs(a.key, "n1")).toEqual(STATUS_INPUTS);
     });
   });
 
@@ -613,7 +460,7 @@ describe("Arc queries", () => {
       const testArc = await client.arcs.create({
         name: `arc-untasked-${id.create()}`,
         type: "automation",
-        source: { mode: "graph", graph: { nodes: [], edges: [] } },
+        source: { mode: "text" },
       });
       const { result } = renderHook(
         () => Arc.useTaskControls(testArc.key, testArc.name),
@@ -680,9 +527,7 @@ describe("Arc queries", () => {
     };
 
     const editProgram = async (key: arc.Key): Promise<void> => {
-      const gen = new crdt.Text(2);
-      const ops = gen.insert(0, "a -> b").map((op) => arc.insertChar(op));
-      await client.arcs.dispatch(key, ops);
+      await client.arcs.dispatch(key, insertText("a -> b"));
     };
 
     const renderDrifted = (a: arc.Arc) =>
@@ -771,56 +616,8 @@ describe("Arc queries", () => {
       arcKey = (await createAndLoadArc()).key;
     });
 
-    it("useAllNodes returns the graph nodes", () => {
-      const { result } = renderHook(() => Arc.useAllNodes({ key: arcKey }), {
-        wrapper,
-      });
-      expect(result.current.map((n) => n.key)).toEqual(["n1", "n2"]);
-    });
-
-    it("useNodes returns only the nodes matching the given keys", () => {
-      const { result } = renderHook(() => Arc.useNodes({ key: arcKey, keys: ["n1"] }), {
-        wrapper,
-      });
-      expect(result.current.map((n) => n.key)).toEqual(["n1"]);
-    });
-
-    it("useNodes returns an empty array when no keys are given", () => {
-      const { result } = renderHook(() => Arc.useNodes({ key: arcKey, keys: [] }), {
-        wrapper,
-      });
-      expect(result.current).toEqual([]);
-    });
-
-    it("useAllEdges returns the keyed diagram edges", () => {
-      const { result } = renderHook(() => Arc.useAllEdges({ key: arcKey }), {
-        wrapper,
-      });
-      expect(result.current).toHaveLength(1);
-      const edge = result.current[0];
-      expect(edge.key).toBe("edge1");
-      expect(edge.source).toEqual({ node: "n1", param: "out" });
-      expect(edge.target).toEqual({ node: "n2", param: "in" });
-    });
-
-    it("useNodeConfig returns the config for a node", () => {
-      const { result } = renderHook(
-        () => Arc.useNodeConfig({ key: arcKey, nodeKey: "n1" }),
-        { wrapper },
-      );
-      expect(result.current).toEqual({ type: "constant", value: 0 });
-    });
-
     it("useMode returns the representation mode", () => {
-      const { result } = renderHook(() => Arc.useMode({ key: arcKey }), {
-        wrapper,
-      });
-      expect(result.current).toBe("graph");
-    });
-
-    it("useMode reflects a text-mode arc", async () => {
-      const { key } = await createAndLoadArc({ source: { mode: "text" } });
-      const { result } = renderHook(() => Arc.useMode({ key }), { wrapper });
+      const { result } = renderHook(() => Arc.useMode({ key: arcKey }), { wrapper });
       expect(result.current).toBe("text");
     });
 
@@ -832,163 +629,6 @@ describe("Arc queries", () => {
   });
 
   describe("selector memoization & stability", () => {
-    it("useAllNodes keeps its reference when an unrelated change occurs", async () => {
-      const isolated = await createAndLoadArc();
-      const { result } = renderHook(
-        () => ({
-          nodes: Arc.useAllNodes({ key: isolated.key }),
-          dispatch: Arc.useDispatch(),
-        }),
-        { wrapper },
-      );
-      const initial = result.current.nodes;
-      expect(initial.map((n) => n.key)).toEqual(["n1", "n2"]);
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: isolated.key,
-          actions: [arc.setNodeInputs({ key: "n1", inputs: { value: 99 } })],
-        });
-      });
-      expect(result.current.nodes).toBe(initial);
-    });
-
-    it("useNodes keeps its reference when an unselected node moves", async () => {
-      const isolated = await createAndLoadArc();
-      const { result } = renderHook(
-        () => ({
-          nodes: Arc.useNodes({ key: isolated.key, keys: ["n1"] }),
-          dispatch: Arc.useDispatch(),
-        }),
-        { wrapper },
-      );
-      const initial = result.current.nodes;
-      expect(initial.map((n) => n.key)).toEqual(["n1"]);
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: isolated.key,
-          actions: [arc.setNodePosition({ key: "n2", position: { x: 50, y: 50 } })],
-        });
-      });
-      expect(result.current.nodes).toBe(initial);
-    });
-
-    it("useAllNodes returns a new array when a node moves", async () => {
-      const isolated = await createAndLoadArc();
-      const { result } = renderHook(
-        () => ({
-          nodes: Arc.useAllNodes({ key: isolated.key }),
-          dispatch: Arc.useDispatch(),
-        }),
-        { wrapper },
-      );
-      const initial = result.current.nodes;
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: isolated.key,
-          actions: [arc.setNodePosition({ key: "n1", position: { x: 99, y: 99 } })],
-        });
-      });
-      await waitFor(() => {
-        expect(result.current.nodes).not.toBe(initial);
-        expect(result.current.nodes.find((n) => n.key === "n1")?.position).toEqual({
-          x: 99,
-          y: 99,
-        });
-      });
-    });
-
-    it("useAllEdges keeps its transformed reference when a node moves", async () => {
-      const isolated = await createAndLoadArc();
-      const { result } = renderHook(
-        () => ({
-          edges: Arc.useAllEdges({ key: isolated.key }),
-          dispatch: Arc.useDispatch(),
-        }),
-        { wrapper },
-      );
-      const initial = result.current.edges;
-      expect(initial).toHaveLength(1);
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: isolated.key,
-          actions: [arc.setNodePosition({ key: "n1", position: { x: 7, y: 7 } })],
-        });
-      });
-      expect(result.current.edges).toBe(initial);
-    });
-
-    it("useAllEdges returns a new array when an edge is added", async () => {
-      const isolated = await createAndLoadArc();
-      const { result } = renderHook(
-        () => ({
-          edges: Arc.useAllEdges({ key: isolated.key }),
-          dispatch: Arc.useDispatch(),
-        }),
-        { wrapper },
-      );
-      const initial = result.current.edges;
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: isolated.key,
-          actions: [
-            arc.addEdge({
-              edge: {
-                key: "edge2",
-                source: { node: "n2", param: "out" },
-                target: { node: "n1", param: "in" },
-                kind: arc.ir.EdgeKind.continuous,
-              },
-            }),
-          ],
-        });
-      });
-      await waitFor(() => {
-        expect(result.current.edges).not.toBe(initial);
-        expect(result.current.edges).toHaveLength(2);
-      });
-    });
-
-    it("useNodeConfig keeps its reference when a different node's config changes", async () => {
-      const isolated = await createAndLoadArc();
-      const { result } = renderHook(
-        () => ({
-          config: Arc.useNodeConfig({ key: isolated.key, nodeKey: "n1" }),
-          dispatch: Arc.useDispatch(),
-        }),
-        { wrapper },
-      );
-      const initial = result.current.config;
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: isolated.key,
-          actions: [arc.setNodeInputs({ key: "n2", inputs: { value: 42 } })],
-        });
-      });
-      expect(result.current.config).toBe(initial);
-    });
-
-    it("useNodeConfig returns a new value when the node's own config changes", async () => {
-      const isolated = await createAndLoadArc();
-      const { result } = renderHook(
-        () => ({
-          config: Arc.useNodeConfig({ key: isolated.key, nodeKey: "n1" }),
-          dispatch: Arc.useDispatch(),
-        }),
-        { wrapper },
-      );
-      const initial = result.current.config;
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: isolated.key,
-          actions: [arc.setNodeInputs({ key: "n1", inputs: { value: 42 } })],
-        });
-      });
-      await waitFor(() => {
-        expect(result.current.config).not.toBe(initial);
-        expect(result.current.config).toEqual({ type: "constant", value: 42 });
-      });
-    });
-
     it("useName keeps its value when an unrelated change occurs", async () => {
       const isolated = await createAndLoadArc();
       const { result } = renderHook(
@@ -1003,7 +643,7 @@ describe("Arc queries", () => {
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: isolated.key,
-          actions: [arc.setNodePosition({ key: "n1", position: { x: 13, y: 13 } })],
+          actions: insertText("a -> b"),
         });
       });
       expect(result.current.name).toBe(initial);
@@ -1030,213 +670,121 @@ describe("Arc queries", () => {
   describe("useDispatch", () => {
     it("applies an action and updates the cache", async () => {
       const isolated = await createAndLoadArc();
-      const { result: nodes } = renderHook(
-        () => Arc.useAllNodes({ key: isolated.key }),
+      const { result } = renderHook(
+        () => ({
+          name: Arc.useName({ key: isolated.key }),
+          dispatch: Arc.useDispatch(),
+        }),
         { wrapper },
       );
-      expect(nodes.current.find((n) => n.key === "n1")?.position).toEqual({
-        x: 0,
-        y: 0,
-      });
-      const { result: dispatchHook } = renderHook(() => Arc.useDispatch(), {
-        wrapper,
-      });
+      const name = `dispatched_${id.create()}`;
       await act(async () => {
-        await dispatchHook.current.dispatchAsync({
+        await result.current.dispatch.dispatchAsync({
           key: isolated.key,
-          actions: [arc.setNodePosition({ key: "n1", position: { x: 100, y: 200 } })],
+          actions: [setName(name)],
         });
       });
-      await waitFor(() =>
-        expect(nodes.current.find((n) => n.key === "n1")?.position).toEqual({
-          x: 100,
-          y: 200,
-        }),
-      );
+      await waitFor(() => expect(result.current.name).toBe(name));
     });
 
     it("applies multiple actions in a single dispatch", async () => {
       const isolated = await createAndLoadArc();
       const { result } = renderHook(
         () => ({
-          nodes: Arc.useAllNodes({ key: isolated.key }),
-          config: Arc.useNodeConfig({ key: isolated.key, nodeKey: "n3" }),
+          name: Arc.useName({ key: isolated.key }),
           dispatch: Arc.useDispatch(),
         }),
         { wrapper },
       );
+      const name = `dispatched_${id.create()}`;
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: isolated.key,
-          actions: [
-            arc.setNode({ node: { key: "n3", position: { x: 5, y: 5 } } }),
-            arc.setNodeInputs({ key: "n3", inputs: { type: "constant", value: 7 } }),
-          ],
+          actions: [setName(`first_${id.create()}`), setName(name)],
         });
       });
-      await waitFor(() => {
-        expect(result.current.nodes.find((n) => n.key === "n3")?.position).toEqual({
-          x: 5,
-          y: 5,
-        });
-        expect(result.current.config).toEqual({ type: "constant", value: 7 });
-      });
+      await waitFor(() => expect(result.current.name).toBe(name));
     });
 
     it("propagates a dispatched action to a second wrapper", async () => {
       const isolated = await createAndLoadArc();
       const wrapperB = await createAsyncSynnaxWrapper({ client });
       await loadArc(isolated.key, wrapperB);
-
-      const { result: nodesB } = renderHook(
-        () => Arc.useAllNodes({ key: isolated.key }),
-        { wrapper: wrapperB },
-      );
+      const { result: nameB } = renderHook(() => Arc.useName({ key: isolated.key }), {
+        wrapper: wrapperB,
+      });
       const { result: dispatchHook } = renderHook(() => Arc.useDispatch(), {
         wrapper,
       });
-
+      const name = `dispatched_${id.create()}`;
       await act(async () => {
         await dispatchHook.current.dispatchAsync({
           key: isolated.key,
-          actions: [arc.setNodePosition({ key: "n1", position: { x: 50, y: 50 } })],
+          actions: [setName(name)],
         });
       });
-
-      await waitFor(() =>
-        expect(nodesB.current.find((n) => n.key === "n1")?.position).toEqual({
-          x: 50,
-          y: 50,
-        }),
-      );
+      await waitFor(() => expect(nameB.current).toBe(name));
     });
   });
 
   describe("useUndo / useRedo", () => {
-    it("undo reverts a dispatched action", async () => {
-      const isolated = await createAndLoadArc();
-      const { result } = renderHook(
+    const renderUndo = (key: arc.Key) =>
+      renderHook(
         () => ({
-          nodes: Arc.useAllNodes({ key: isolated.key }),
+          name: Arc.useName({ key }),
           dispatch: Arc.useDispatch(),
-          undo: Arc.useUndo({ key: isolated.key }),
+          undo: Arc.useUndo({ key }),
+          redo: Arc.useRedo({ key }),
         }),
         { wrapper },
       );
+
+    it("undo reverts a dispatched action", async () => {
+      const isolated = await createAndLoadArc();
+      const { result } = renderUndo(isolated.key);
+      const name = `undone_${id.create()}`;
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: isolated.key,
-          actions: [arc.setNodePosition({ key: "n1", position: { x: 80, y: 80 } })],
+          actions: [setName(name)],
         });
       });
-      await waitFor(() =>
-        expect(result.current.nodes.find((n) => n.key === "n1")?.position).toEqual({
-          x: 80,
-          y: 80,
-        }),
-      );
+      await waitFor(() => expect(result.current.name).toBe(name));
       await act(async () => {
         result.current.undo.undo();
       });
-      await waitFor(() =>
-        expect(result.current.nodes.find((n) => n.key === "n1")?.position).toEqual({
-          x: 0,
-          y: 0,
-        }),
-      );
-    });
-
-    it("coalesces consecutive moves into a single undo step", async () => {
-      const isolated = await createAndLoadArc();
-      const { result } = renderHook(
-        () => ({
-          nodes: Arc.useAllNodes({ key: isolated.key }),
-          dispatch: Arc.useDispatch(),
-          undo: Arc.useUndo({ key: isolated.key }),
-        }),
-        { wrapper },
-      );
-      // Sent at once: a wait for each round trip can outlast the coalesce window.
-      await act(async () => {
-        await Promise.all(
-          [20, 40].map((x) =>
-            result.current.dispatch.dispatchAsync({
-              key: isolated.key,
-              actions: [arc.setNodePosition({ key: "n1", position: { x, y: 0 } })],
-            }),
-          ),
-        );
-      });
-      await waitFor(() =>
-        expect(result.current.nodes.find((n) => n.key === "n1")?.position).toEqual({
-          x: 40,
-          y: 0,
-        }),
-      );
-      await act(async () => {
-        result.current.undo.undo();
-      });
-      await waitFor(() =>
-        expect(result.current.nodes.find((n) => n.key === "n1")?.position).toEqual({
-          x: 0,
-          y: 0,
-        }),
-      );
+      await waitFor(() => expect(result.current.name).toBe(isolated.name));
     });
 
     it("redo reapplies an undone action", async () => {
       const isolated = await createAndLoadArc();
-      const { result } = renderHook(
-        () => ({
-          nodes: Arc.useAllNodes({ key: isolated.key }),
-          dispatch: Arc.useDispatch(),
-          undo: Arc.useUndo({ key: isolated.key }),
-          redo: Arc.useRedo({ key: isolated.key }),
-        }),
-        { wrapper },
-      );
+      const { result } = renderUndo(isolated.key);
+      const name = `redone_${id.create()}`;
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: isolated.key,
-          actions: [arc.setNodePosition({ key: "n1", position: { x: 60, y: 60 } })],
+          actions: [setName(name)],
         });
       });
       await act(async () => {
         result.current.undo.undo();
       });
-      await waitFor(() =>
-        expect(result.current.nodes.find((n) => n.key === "n1")?.position).toEqual({
-          x: 0,
-          y: 0,
-        }),
-      );
+      await waitFor(() => expect(result.current.name).toBe(isolated.name));
       await act(async () => {
         result.current.redo.redo();
       });
-      await waitFor(() =>
-        expect(result.current.nodes.find((n) => n.key === "n1")?.position).toEqual({
-          x: 60,
-          y: 60,
-        }),
-      );
+      await waitFor(() => expect(result.current.name).toBe(name));
     });
 
     it("exposes canUndo and canRedo availability", async () => {
       const isolated = await createAndLoadArc();
-      const { result } = renderHook(
-        () => ({
-          dispatch: Arc.useDispatch(),
-          undo: Arc.useUndo({ key: isolated.key }),
-          redo: Arc.useRedo({ key: isolated.key }),
-        }),
-        { wrapper },
-      );
+      const { result } = renderUndo(isolated.key);
       expect(result.current.undo.canUndo).toBe(false);
       expect(result.current.redo.canRedo).toBe(false);
       await act(async () => {
         await result.current.dispatch.dispatchAsync({
           key: isolated.key,
-          actions: [arc.setNodePosition({ key: "n1", position: { x: 12, y: 34 } })],
+          actions: [setName(`undone_${id.create()}`)],
         });
       });
       await waitFor(() => expect(result.current.undo.canUndo).toBe(true));
@@ -1247,58 +795,13 @@ describe("Arc queries", () => {
     });
   });
 
-  describe("useAddNode", () => {
-    it("appends a node and seeds its config from the registry", async () => {
-      const isolated = await createAndLoadArc();
-      const { result } = renderHook(
-        () => ({
-          add: Arc.useAddNode(isolated.key),
-          nodes: Arc.useAllNodes({ key: isolated.key }),
-          config: Arc.useNodeConfig({ key: isolated.key, nodeKey: "added" }),
-        }),
-        { wrapper },
-      );
-      await act(async () => {
-        result.current.add({
-          key: "added",
-          type: "constant",
-          position: { x: 1, y: 2 },
-        });
-      });
-      await waitFor(() => {
-        expect(result.current.nodes.find((n) => n.key === "added")?.position).toEqual({
-          x: 1,
-          y: 2,
-        });
-        expect(result.current.config).toEqual({ type: "constant", value: 0 });
-      });
-    });
-
-    it("ignores unknown function types", async () => {
-      const isolated = await createAndLoadArc();
-      const { result } = renderHook(
-        () => ({
-          add: Arc.useAddNode(isolated.key),
-          nodes: Arc.useAllNodes({ key: isolated.key }),
-        }),
-        { wrapper },
-      );
-      const initialLength = result.current.nodes.length;
-      await act(async () => {
-        result.current.add({ key: "ghost", type: "does_not_exist" });
-      });
-      expect(result.current.nodes.find((n) => n.key === "ghost")).toBeUndefined();
-      expect(result.current.nodes).toHaveLength(initialLength);
-    });
-  });
-
   describe("useEnsure", () => {
     it("populates the cache so selectors resolve", async () => {
       const isolated = await createAndLoadArc();
-      const { result } = renderHook(() => Arc.useAllNodes({ key: isolated.key }), {
+      const { result } = renderHook(() => Arc.useName({ key: isolated.key }), {
         wrapper,
       });
-      expect(result.current.map((n) => n.key)).toEqual(["n1", "n2"]);
+      expect(result.current).toBe(isolated.name);
     });
   });
 

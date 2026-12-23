@@ -15,7 +15,6 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/compare"
 )
 
@@ -36,7 +35,6 @@ type Retrieve struct {
 // instead of relying on package-level state.
 type indexes struct {
 	name   *gorp.SortedIndex[Key, *Project, string]
-	group  *gorp.KeyReference[Key, *Project, group.Key]
 	search *gorp.SearchIndex[Key, *Project]
 }
 
@@ -49,32 +47,6 @@ func newIndexes() indexes {
 			"name",
 			func(e *Project) string { return compare.TextKey(string(e.Name)) },
 		),
-		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Project, group.Key]{
-			Name:     "group",
-			Table:    "group",
-			OnDelete: gorp.Detach,
-			Kind:     gorp.Place,
-			Targets: func(e *Project) []group.Key {
-				if e.Group == nil {
-					return nil
-				}
-				return []group.Key{*e.Group}
-			},
-			Detach: func(e *Project, _ group.Key) { e.Group = nil },
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Project,
-				to map[group.Key]group.Key,
-			) error {
-				if e.Group != nil {
-					if t, ok := to[*e.Group]; ok {
-						*e.Group = t
-					}
-				}
-				return nil
-			},
-		}),
 		search: gorp.NewSearchIndex[Key, *Project](
 			"search",
 			func(e *Project) []string {
@@ -90,14 +62,6 @@ func (i indexes) all() []gorp.Index[Key, *Project] {
 	return []gorp.Index[Key, *Project]{
 		i.name,
 		i.search,
-	}
-}
-
-// references returns the references packaged for registration via
-// gorp.TableConfig.References when opening the underlying table.
-func (i indexes) references() []gorp.Reference[Key, *Project] {
-	return []gorp.Reference[Key, *Project]{
-		i.group,
 	}
 }
 
@@ -190,38 +154,6 @@ func MatchKeys(keys ...Key) Filter {
 	return func(Retrieve) gorp.Filter[Key, *Project] {
 		return gorp.MatchKeys[Key, *Project](keys...)
 	}
-}
-
-// MatchGroups returns a filter for projects
-// whose Group matches any of the provided
-// values.
-func MatchGroups(vals ...group.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, *Project] {
-		return r.indexes.group.Filter(vals...)
-	}
-}
-
-// MatchHasGroup returns a filter for projects whose
-// Group holds a target when has is true, and holds none when has is false.
-func MatchHasGroup(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, *Project] {
-		return r.indexes.group.FilterHolding(has)
-	}
-}
-
-// setGroup returns an update that sets the Group of the
-// projects with keys to v.
-func setGroup(
-	table *gorp.Table[Key, *Project],
-	v *group.Key,
-	keys ...Key,
-) gorp.Update[Key, *Project] {
-	return table.NewUpdate().
-		Where(gorp.MatchKeys[Key, *Project](keys...)).
-		Change(func(_ gorp.Context, e *Project) *Project {
-			e.Group = v
-			return e
-		})
 }
 
 // Where applies the provided filter to the query, binding it to the Retrieve

@@ -14,10 +14,10 @@ import (
 	"math/rand/v2"
 	"slices"
 
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	arctext "github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -89,13 +89,30 @@ func (s *Service) ReadText(
 	return src.Text.Materialize().Raw, true, nil
 }
 
+// KeptChannels returns the keys of the channels that the last compile of the Arc with
+// key read or wrote, as snap holds them. It returns query.ErrNotFound when snap holds
+// no Arc with key.
+func (s *Service) KeptChannels(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key Key,
+) ([]channel.Key, error) {
+	var a Arc
+	if err := gorp.BindValue(s.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Arc](key)), &a).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	b := a.Base()
+	return slices.Concat(b.Reads, b.Writes), nil
+}
+
 // AnalyzeText parses and analyzes src, a text of the Arc with key, as a compile of the
 // Arc does, against a root that reads snap and records each lookup in lookups. It
 // returns the scope at a line, counted from 1, and a column in runes, counted from 0,
 // and whether src parses. For src that does not parse, each position gets a root that
-// holds only the channels, and reads a bare name as resolver.BareGuard does with the
-// lists of the Arc. A src that does not compile is not an error. AnalyzeText returns
-// query.ErrNotFound when snap holds no Arc with key.
+// holds only the channels. A src that does not compile is not an error. AnalyzeText
+// returns query.ErrNotFound when snap holds no Arc with key.
 func (s *Service) AnalyzeText(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -109,28 +126,16 @@ func (s *Service) AnalyzeText(
 		Exec(ctx, snap); err != nil {
 		return nil, false, err
 	}
-	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
-	base := a.Base()
-	kept := slices.Concat(base.Reads, base.Writes)
-	parsed, diag := arctext.Parse(arctext.Text{Raw: src}, cfg)
+	parsed, diag := arctext.Parse(arctext.Text{Raw: src})
 	if parses := diag == nil || diag.Ok(); !parses {
-		guard, err := resolver.NewBareGuard(
-			ctx,
-			s.cfg.Channel,
-			snap,
-			lookups,
+		channels := symbol.NewRoot(
 			resolver.NewChecked(s.cfg.Channel, snap, lookups),
 			nil,
-			kept,
-			nil,
 		)
-		if err != nil {
-			return nil, false, err
-		}
-		channels := symbol.NewRoot(guard, nil, symbol.WithParserConfig(cfg))
-		guard.Bind(channels)
 		return func(int, int) *symbol.Symbol { return channels }, false, nil
 	}
+	base := a.Base()
+	kept := slices.Concat(base.Reads, base.Writes)
 	root, _, err := s.checkedRoot(ctx, snap, lookups, kept)
 	if err != nil {
 		return nil, false, err
@@ -139,7 +144,7 @@ func (s *Service) AnalyzeText(
 	if a.Type() == TypeModule {
 		analyze = arctext.AnalyzeModule
 	}
-	inter, diag := analyze(ctx, parsed, root, cfg)
+	inter, diag := analyze(ctx, parsed, root)
 	if diag != nil && !diag.Ok() {
 		// A text that does not compile still holds the scopes that its edits bind in.
 		s.cfg.L.Debug(
