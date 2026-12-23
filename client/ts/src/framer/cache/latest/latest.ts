@@ -521,8 +521,8 @@ export class Latest {
   }
 
   // Reads the time of the held series with the sample at alignment, as the time of the
-  // channel. The read pairs by position, since a streamed series' alignments differ from
-  // its read's. The own clock of a calculation sends its stamps only with its samples.
+  // channel. The read pairs by position, since a read gives a streamed series other
+  // alignments. The own clock of a calculation sends its stamps only with its samples.
   private async readTime(clock: number, alignment: bigint): Promise<void> {
     const series = this.held().find((s) =>
       bounds.contains(s.alignmentBounds, alignment),
