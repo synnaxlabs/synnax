@@ -823,7 +823,8 @@ type Test struct {
 					content := MustContentOf(resp, "codec_gen_test.go")
 					Expect(content).ToNot(ContainSubstring("[2]test.Holder{}"))
 					Expect(content).To(MatchRegexp(
-						`(?s)Holders: \[2\]test\.Holder\{.*S: .*S: `,
+						`Holders: \[2\]test\.Holder\{\s*test\.Holder\{\s*S: [^\n]*` +
+							`(\n\s*\},)?\s*test\.Holder\{\s*S: `,
 					))
 				},
 			)
@@ -850,7 +851,9 @@ type Test struct {
 					content := MustContentOf(resp, "codec_gen_test.go")
 					Expect(content).ToNot(ContainSubstring("[2]test.Box[test.Shape]{}"))
 					Expect(content).To(MatchRegexp(
-						`(?s)Boxes: \[2\]test\.Box\[test\.Shape\]\{.*Value: .*Value: `,
+						`Boxes: \[2\]test\.Box\[test\.Shape\]\{\s*` +
+							`test\.Box\[test\.Shape\]\{\s*Value: [^\n]*` +
+							`(\n\s*\},)?\s*test\.Box\[test\.Shape\]\{\s*Value: `,
 					))
 				},
 			)
