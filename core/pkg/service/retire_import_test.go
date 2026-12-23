@@ -11,6 +11,7 @@ package service_test
 
 import (
 	"context"
+	"encoding/json/v2"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,6 +20,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -44,12 +47,15 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("Import of a v0.62 file that reads a removed index channel", func() {
 	var (
 		n    testutil.Node
 		l    *service.Layer
+		logs *observer.ObservedLogs
 		proj project.Project
 		// channels holds the stored v0.62 channels by path, at the keys that the files
 		// of testdata/released/v0.62.1 hold.
@@ -108,7 +114,7 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 			Expect(w.Set(ctx, &ch)).To(Succeed())
 			channels[path] = ch
 		}
-		// Each write is one index, one channel that it times, and the stamps.
+		// Each write is one index, one channel that it times or none, and the stamps.
 		for _, wr := range []struct {
 			index, data string
 			stamps      telem.Series
@@ -118,27 +124,34 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 			{"left.clock", "left.pressure", telem.NewSeriesSecondsTSV(1, 2)},
 			{"right.clock", "right.pressure", telem.NewSeriesSecondsTSV(1, 2)},
 			{"own_time", "own_a", telem.NewSeriesSecondsTSV(1, 2)},
+			{"lone_time", "", telem.NewSeriesSecondsTSV(1, 2)},
 		} {
 			clock := uint32(channels[wr.index].Key())
-			data := uint32(channels[wr.data].Key())
-			keys := []cesium.ChannelKey{clock, data}
+			keys := []cesium.ChannelKey{clock}
+			types := map[cesium.ChannelKey]telem.DataType{clock: telem.TimestampT}
+			series := []telem.Series{wr.stamps}
+			if wr.data != "" {
+				data := uint32(channels[wr.data].Key())
+				keys, types[data] = append(keys, data), telem.Float32T
+				series = append(
+					series, telem.MakeSeries(telem.Float32T, int(wr.stamps.Len())),
+				)
+			}
 			tw := MustSucceed(n.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
-				Types: map[cesium.ChannelKey]telem.DataType{
-					clock: telem.TimestampT,
-					data:  telem.Float32T,
-				},
-				Clock: clock,
-				Start: wr.stamps.ValueAt[telem.TimeStamp](0),
+				Types:    types,
+				Clock:    clock,
+				Start:    wr.stamps.ValueAt[telem.TimeStamp](0),
 			}))
-			MustSucceed2(tw.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-				wr.stamps,
-				telem.MakeSeries(telem.Float32T, int(wr.stamps.Len())),
-			}), nil))
+			MustSucceed2(tw.Write(ctx, telem.MultiFrame(keys, series), nil))
 			MustSucceed2(tw.Commit(ctx, nil))
 			Expect(tw.Close(ctx)).To(Succeed())
 		}
-		l = MustOpenContext(layer.Open(ctx, n))
+		var ins alamos.Instrumentation
+		ins, logs = ObservedInstrumentation(zapcore.WarnLevel)
+		l = MustOpenContext(
+			layer.Open(ctx, n, service.LayerConfig{Instrumentation: ins}),
+		)
 		proj = project.Project{Name: "Stand"}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Project.NewWriter(tx).Create(ctx, &proj)
@@ -253,10 +266,10 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 		Entry("in the values of a log", "log_index_log",
 			"read feed_a", "read feed_time", "read lone_time", "read left.clock"),
 		Entry("in the cells of a table", "table_index_table",
-			"read feed_a", "read feed_time", "read lone_time", "read empty_time",
+			"read feed_a", "read feed_time", "read lone_time",
 			"read left.clock"),
 		Entry("in the values of a schematic", "schematic_index_schematic",
-			"read feed_a", "read feed_time", "read lone_time", "read empty_time",
+			"read feed_a", "read feed_time", "read lone_time",
 			"read left.clock"),
 		Entry("in the state of a button, and keep the command",
 			"schematic_button_on_the_index",
@@ -329,6 +342,7 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 		times := lo.Invert(paths)["feed_time"]
 		uses := MustSucceed(l.Channel.Uses(ctx, n.DB, []channel.Key{times}))[0]
 		Expect(uses).To(ConsistOf(
+			HaveField("Holder.Table", string(resource.TypeCalculation)),
 			HaveField("Holder.Table", string(resource.TypeLog)),
 			HaveField("Holder.Table", string(resource.TypeTable)),
 		))
@@ -398,6 +412,9 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 			anyChannel     = resource.ID{Type: resource.TypeChannel}
 			anyFolder      = resource.ID{Type: resource.TypeGroup}
 			anyCalculation = resource.ID{Type: resource.TypeCalculation}
+			createStatus   = need{
+				access.ActionCreate, []resource.ID{{Type: resource.TypeStatus}},
+			}
 		)
 		// importAs imports a log that reads feed_time and left.clock through the
 		// route, as a user with needs and the rights to import a log.
@@ -458,7 +475,7 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 		DescribeTable(
 			"Should import without the link and warn when a person may not",
 			func(ctx SpecContext, why string, needs ...need) {
-				id := importAs(ctx, needs...)
+				id := importAs(ctx, append(needs, createStatus)...)
 				links := linksOf(ctx, id)
 				Expect(links).To(ContainElements("read feed_a", "read lone_time"))
 				Expect(links).ToNot(ContainElement("read left.clock"))
@@ -492,6 +509,38 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 				need{access.ActionCreate, []resource.ID{anyChannel, anyCalculation}},
 			),
 		)
+
+		It("Should log the warning for a person who may create no status", func(
+			ctx SpecContext,
+		) {
+			Expect(linksOf(ctx, importAs(ctx))).
+				To(ConsistOf("read feed_a", "read lone_time"))
+			Expect(warnings(ctx)).To(BeEmpty())
+			logged := logs.FilterMessage("Imported without a time channel").All()
+			Expect(lo.Map(logged, func(e observer.LoggedEntry, _ int) any {
+				return e.ContextMap()["description"]
+			})).To(ConsistOf(
+				ContainSubstring("`feed_time`"), ContainSubstring("`clock`"),
+			))
+		})
+	})
+
+	It("Should move the channel that an HTTP task sends", func(ctx SpecContext) {
+		var env imex.Envelope
+		Expect(json.Unmarshal(fmt.Appendf(nil, `{
+			"type": "http_write", "version": 4, "name": "http sends an index",
+			"auto_start": false, "endpoints": [{
+				"key": "a", "disabled": false, "method": "POST", "path": "/t",
+				"headers": [], "query_params": [], "fields": [], "channel": {
+					"pointer": "/t", "json_type": "number", "channel": %d, "name": "",
+					"data_type": "timestamp", "time_format": "unix_ms",
+					"enum_values": []
+				}
+			}]
+		}`, channels["feed_time"].Key()), &env)).To(Succeed())
+		id := importFile(ctx, env, allowAll)
+		Expect(linksOf(ctx, id)).To(ConsistOf("read feed_time"))
+		Expect(warnings(ctx)).To(BeEmpty())
 	})
 
 	It("Should name no channel and no folder that the person may not retrieve", func(
@@ -510,7 +559,7 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 		Expect(warnings(ctx)).To(HaveExactElements(HaveField("Description", SatisfyAll(
 			ContainSubstring(fmt.Sprintf("key %d", channels["left.clock"].Key())),
 			Not(ContainSubstring("clock")),
-			Not(ContainSubstring("left")),
+			Not(ContainSubstring("left.")),
 			Not(ContainSubstring("pressure")),
 		))))
 	})

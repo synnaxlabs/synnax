@@ -19,8 +19,10 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config/legacy"
@@ -301,6 +303,12 @@ type ServiceConfig[T any, E entry[T]] struct {
 	//
 	// [OPTIONAL] - nil when the entry type has no validation rules.
 	ValidateEntry func(E) error
+	// InlineReads returns the fields of an entry that hold a channel whose samples the
+	// task reads, and that no reference covers, since ResolveEntry moves them to a
+	// field that has one. An import moves them as it moves a reference.
+	//
+	// [OPTIONAL] - nil when the entry has no such field.
+	InlineReads func(E) []*channel.Key
 	// Rates returns the rate fields of an entry that the schema bounds at
 	// telem.MaxRate. Opening the service lowers each stored rate above the bound to it.
 	// Decode does the same to an entry older than Ladder.Latest, before UpgradeEntry.
@@ -332,6 +340,7 @@ func (c ServiceConfig[T, E]) Override(other ServiceConfig[T, E]) ServiceConfig[T
 	c.ReconcileEntry = override.Nil(c.ReconcileEntry, other.ReconcileEntry)
 	c.ImportEntry = override.Nil(c.ImportEntry, other.ImportEntry)
 	c.ValidateEntry = override.Nil(c.ValidateEntry, other.ValidateEntry)
+	c.InlineReads = override.Nil(c.InlineReads, other.InlineReads)
 	c.Rates = override.Nil(c.Rates, other.Rates)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
@@ -762,7 +771,7 @@ func (s *Service[T, E]) Decode(
 		}
 	}
 	normalize := func(ctx context.Context, tx gorp.Tx, move gorp.MoveFunc) error {
-		if err := s.table.MoveTargets(ctx, tx, e, move); err != nil {
+		if err := s.moveTargets(ctx, tx, e, move); err != nil {
 			return err
 		}
 		if _, err := s.table.DropDangling(ctx, tx, e); err != nil {
@@ -787,7 +796,7 @@ func (s *Service[T, E]) Decode(
 		move gorp.MoveFunc,
 	) (msgpack.EncodedJSON, error) {
 		if older {
-			if err := s.table.MoveTargets(ctx, tx, e, move); err != nil {
+			if err := s.moveTargets(ctx, tx, e, move); err != nil {
 				return nil, err
 			}
 			if _, err := s.table.DropDangling(ctx, tx, e); err != nil {
@@ -820,6 +829,48 @@ func (s *Service[T, E]) Decode(
 			return encodeChecked(ctx, tx, move)
 		},
 	}, nil
+}
+
+// moveTargets moves the targets of the references of e and the channels of its
+// InlineReads as move says.
+func (s *Service[T, E]) moveTargets(
+	ctx context.Context,
+	tx gorp.Tx,
+	e E,
+	move gorp.MoveFunc,
+) error {
+	if err := s.table.MoveTargets(ctx, tx, e, move); err != nil {
+		return err
+	}
+	if move == nil || s.cfg.InlineReads == nil {
+		return nil
+	}
+	fields := lo.Filter(s.cfg.InlineReads(e), func(k *channel.Key, _ int) bool {
+		return *k != 0
+	})
+	if len(fields) == 0 {
+		return nil
+	}
+	targets := lo.Map(fields, func(k *channel.Key, _ int) gorp.Target {
+		return gorp.NewTarget(string(resource.TypeChannel), *k)
+	})
+	moves, err := move(ctx, tx, channel.DirectionRead.Tag(), lo.Uniq(targets))
+	if err != nil {
+		return err
+	}
+	for i, field := range fields {
+		to, ok := moves[targets[i]]
+		if !ok {
+			continue
+		}
+		*field = 0
+		if to != (gorp.Target{}) {
+			if *field, err = channel.ParseKey(to.Key); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Version implements Store.

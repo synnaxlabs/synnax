@@ -208,6 +208,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			HashedTables:     hashedTables,
 			ResolveEntry:     s.writes.resolve,
 			ReconcileEntry:   reconcileWrite,
+			InlineReads:      inlineReads,
 			ValidateEntry:    (*WriteConfig).Validate,
 		},
 	); !ok(err, s.Write) {
@@ -240,6 +241,19 @@ func (s *Service) Close() error { return s.closer.Close() }
 // Stores returns the config stores the service owns, for registry assembly.
 func (s *Service) Stores() []config.Store {
 	return []config.Store{s.Read, s.Write, s.Scan}
+}
+
+// inlineReads returns the fields of c that hold a channel to send, in a config from
+// before ICDs.
+func inlineReads(c *WriteConfig) []*channel.Key {
+	if c.Inline == nil {
+		return nil
+	}
+	keys := make([]*channel.Key, len(c.Inline.Endpoints))
+	for i := range c.Inline.Endpoints {
+		keys[i] = &c.Inline.Endpoints[i].Channel.Channel
+	}
+	return keys
 }
 
 func scanRates(c *ScanConfig) []*telem.Rate {

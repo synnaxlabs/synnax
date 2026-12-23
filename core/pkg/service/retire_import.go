@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // lastV062 holds the last version of a v0.62 file of each type that can link an index
@@ -47,6 +48,7 @@ var lastV062 = map[string]imex.Version{
 	string(resource.TypeArc):                 4,
 	arcversions.FileType(arc.TypeAutomation): 4,
 	arcversions.FileType(arc.TypeModule):     4,
+	"http_write":                             4,
 	kafka.WriteTaskType:                      0,
 	mqtt.EdgeTaskType:                        2,
 	mqtt.WriteTaskType:                       2,
@@ -257,14 +259,16 @@ func (m importMove) replace(
 	return gorp.NewTarget(string(resource.TypeChannel), p.key), true, nil
 }
 
-// warn tells a person that the record lost its link to the channel of clock.
+// warn tells a person that the record lost its link to the channel of clock. It logs
+// the warning when the importer may not create a status, since the import must not
+// fail.
 func (m importMove) warn(
 	ctx context.Context,
 	tx gorp.Tx,
 	clock channel.RetiredClock,
 	problem string,
 ) error {
-	return m.statuses.NewWriter(tx).Set(ctx, &status.Status[any]{
+	warning := status.Status[any]{
 		Name:    m.name,
 		Variant: status.VariantWarning,
 		Message: "Imported without a time channel",
@@ -275,7 +279,16 @@ func (m importMove) warn(
 			problem,
 		),
 		Time: telem.Now(),
-	})
+	}
+	if !m.allows(access.ActionCreate, status.ResourceID("")) {
+		m.ins.L.Warn(
+			warning.Message,
+			zap.String("name", warning.Name),
+			zap.String("description", warning.Description),
+		)
+		return nil
+	}
+	return m.statuses.NewWriter(tx).Set(ctx, &warning)
 }
 
 // label names the channel of clock by its name, or by its key when the importer may not

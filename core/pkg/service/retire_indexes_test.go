@@ -20,6 +20,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -333,13 +334,26 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		func(
 			ctx SpecContext,
 		) {
-			disk := &unreadFS{FS: xfs.NewMem()}
-			owned := DeferClose(storagetestutil.OpenLayer(ctx, storage.LayerConfig{
-				TSFS: disk,
-			}))
-			n = testutil.NewNode(ctx, distribution.LayerConfig{Storage: owned.Layer})
+			disk, kv := &unreadFS{FS: xfs.NewMem()}, vfs.NewMem()
+			openStorage := func() storagetestutil.Layer {
+				return storagetestutil.OpenLayer(
+					GinkgoT().Context(),
+					storage.LayerConfig{
+						KVFS: kv,
+						TSFS: disk,
+					},
+				)
+			}
+			// The second open finds no block of the samples in memory.
+			first := openStorage()
+			n = testutil.OpenNode(ctx, distribution.LayerConfig{Storage: first.Layer})
 			fill(ctx)
 			key := storeArcV062(ctx, n, "daq_time -> stamp_in")
+			Expect(n.Close()).To(Succeed())
+			Expect(first.Close()).To(Succeed())
+			n = testutil.NewNode(ctx, distribution.LayerConfig{
+				Storage: DeferClose(openStorage()).Layer,
+			})
 			disk.fails.Store(true)
 			ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
 			MustOpenContext(
