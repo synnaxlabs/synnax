@@ -33,14 +33,20 @@ func ReadChannels(svc *channel.Service) v0.Channels {
 			Exec(ctx, snap); err != nil {
 			return nil, err
 		}
+		facts, err := channel.IndexFactsOf(ctx, snap, keys)
+		if err != nil {
+			return nil, err
+		}
 		return lo.SliceToMap(
 			found,
 			func(c channel.Channel) (channel.Key, v0.Channel) {
+				fact := facts[c.Key()]
 				return c.Key(), v0.Channel{
 					Name:     c.Name,
 					DataType: c.DataType,
-					Index:    c.IsIndex,
-					IndexKey: c.Index(),
+					Index:    fact.IsIndex,
+					IndexKey: fact.Index,
+					Virtual:  c.Virtual,
 				}
 			},
 		), nil

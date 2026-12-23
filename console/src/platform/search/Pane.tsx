@@ -88,34 +88,34 @@ export interface Field {
   value: ReactNode;
 }
 
-/** The facts of a result, one under the next. A fact with no value is left out. */
-export const Fields = ({ fields }: { fields: Field[] }): ReactElement | null => {
-  const shown = fields.filter(({ value }) => value != null && value !== "");
-  if (shown.length === 0) return null;
-  return (
-    <Flex.Box y gap="medium">
-      {shown.map(({ label, value }, i) => {
-        const body =
-          typeof value === "string" ? (
-            <Text.Text level="small" color={10}>
-              {value}
-            </Text.Text>
-          ) : (
-            value
-          );
-        if (label == null) return <Fragment key={i}>{body}</Fragment>;
-        return (
-          <Flex.Box key={i} y gap="tiny">
-            <Text.Text level="small" color={9}>
-              {label}
-            </Text.Text>
-            {body}
-          </Flex.Box>
+/**
+ * The facts of a result, one under the next. A fact with no value is left out. Each is
+ * an item of the {@link Detail} itself, so one that can shrink does in a short pane.
+ */
+export const Fields = ({ fields }: { fields: Field[] }): ReactElement => (
+  <>
+    {fields.map(({ label, value }, i) => {
+      if (value == null || value === "") return null;
+      const body =
+        typeof value === "string" ? (
+          <Text.Text level="small" color={10}>
+            {value}
+          </Text.Text>
+        ) : (
+          value
         );
-      })}
-    </Flex.Box>
-  );
-};
+      if (label == null) return <Fragment key={i}>{body}</Fragment>;
+      return (
+        <Flex.Box key={i} y gap="tiny">
+          <Text.Text level="small" color={9}>
+            {label}
+          </Text.Text>
+          {body}
+        </Flex.Box>
+      );
+    })}
+  </>
+);
 
 /**
  * The description of a result, first among its facts: the line breaks its author typed,

@@ -1832,6 +1832,23 @@ struct Output {
             this->channel
         );
     }
+
+    /// @returns the value inside the range of the output that is nearest to 0. A
+    /// write gives an output this value until the output gets a command.
+    [[nodiscard]] double initial_value() const {
+        return visit_leaf(
+            [](const auto &cfg) -> double {
+                if constexpr (requires { cfg.range.lower; })
+                    return std::min(
+                        std::max(0.0, static_cast<double>(cfg.range.lower)),
+                        static_cast<double>(cfg.range.upper)
+                    );
+                else
+                    return 0;
+            },
+            this->channel
+        );
+    }
 };
 
 /// @brief parses an input channel for the given read task type, dispatching to

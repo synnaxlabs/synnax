@@ -15,6 +15,9 @@
 #include "client/cpp/can/bus/proto.gen.h"
 #include "client/cpp/errors/errors.h"
 
+#include "core/pkg/api/can/bus/pb/can_bus.pb.h"
+#include "core/pkg/transport/grpc/can/bus/bus.pb.h"
+
 namespace synnax::can::bus {
 Client::Client(
     std::unique_ptr<CreateClient> create_client,

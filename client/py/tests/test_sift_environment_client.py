@@ -94,7 +94,9 @@ class TestSiftEnvironmentClient:
     ) -> None:
         """Should reject an environment on a rack that does not run Sift."""
         plain = client.racks.create(name="sift_environment_plain_rack")
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match="does not run the sift integration"
+        ):
             _create(client, plain, api_key)
 
     def test_create_list(
@@ -177,9 +179,9 @@ class TestSiftEnvironmentClient:
     ) -> None:
         """Should reject a limit or a cursor on a retrieve of one named environment."""
         created = _create(client, rack, api_key)
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="cannot set a limit or a cursor"):
             client.sift.environments.retrieve(name=created.name, limit=1)
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="cannot set a limit or a cursor"):
             client.sift.environments.retrieve(
                 name=created.name, after=environment.Cursor(key=created.key)
             )
@@ -210,7 +212,7 @@ class TestSiftEnvironmentClient:
     ) -> None:
         """Should raise a validation error and keep the environment unchanged."""
         created = _create(client, rack, api_key)
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="name: required"):
             client.sift.environments.dispatch(
                 created.key,
                 environment.set(environment.SetPayload(path=["name"], value="")),

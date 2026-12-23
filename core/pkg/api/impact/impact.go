@@ -554,6 +554,24 @@ func (s *Service) ApplyHandler(
 	}
 }
 
+// editsOf returns the edits that c makes to its channel besides the rename.
+func editsOf(c RenameChannelChange) []channel.Action {
+	var edits []channel.Action
+	if c.Description != nil {
+		edits = append(edits, channel.NewSetAction(channel.SetPayload{
+			Path:  []string{"description"},
+			Value: *c.Description,
+		}))
+	}
+	if c.DataType != nil {
+		edits = append(edits, channel.NewSetAction(channel.SetPayload{
+			Path:  []string{"data_type"},
+			Value: *c.DataType,
+		}))
+	}
+	return edits
+}
+
 // refuseApply plans req in snap with the text part prepared as pass, and returns the
 // denial that the plan route gives that plan, or nil. An apply with no token and no
 // picks returns no entries, so it refuses nothing.
@@ -621,7 +639,15 @@ func (s *Service) applyOf(
 	case MoveChannelsChange:
 		return s.cfg.Tree.ApplyMove(ctx, tx, v.Channels, v.Group, pass, opts)
 	case RenameChannelChange:
-		return s.cfg.Tree.ApplyRename(ctx, tx, v.Channel, v.Name, pass, opts)
+		return s.cfg.Tree.ApplyRename(
+			ctx,
+			tx,
+			v.Channel,
+			v.Name,
+			pass,
+			opts,
+			editsOf(v)...,
+		)
 	case RenameGroupChange:
 		return s.cfg.Tree.ApplyRenameGroup(ctx, tx, v.Group, v.Name, pass, opts)
 	case MoveGroupsChange:

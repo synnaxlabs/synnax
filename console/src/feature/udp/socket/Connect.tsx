@@ -11,16 +11,10 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Modal } from "@synnaxlabs/lyra/modal";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import {
-  formPath,
-  type formSchema,
-  INITIAL_VALUES,
-  useForm,
-} from "@/feature/udp/socket/form";
+import { formPath, INITIAL_VALUES, useForm } from "@/feature/udp/socket/form";
 import { INTEGRATION_KEY } from "@/feature/udp/socket/types";
 import { Address } from "@/platform/address";
 import { Analytics } from "@/platform/analytics";
@@ -77,12 +71,7 @@ export const Connect = ({
   onBack,
 }: PlatformDevice.ConnectProps): ReactElement => {
   const { capture } = Analytics.use();
-  const {
-    form,
-    save,
-    status: stat,
-    variant,
-  } = useForm({
+  const result = useForm({
     query: deviceKey == null ? null : { key: deviceKey },
     initialValues: { ...INITIAL_VALUES, rack: defaultRack ?? 0 },
     afterSave: ({ get }) => {
@@ -91,57 +80,45 @@ export const Connect = ({
       close(get(formPath.key).value);
     },
   });
-  const rackKey = Form.useFieldValue(formPath.rack, { ctx: form });
+  const rackKey = Form.useFieldValue(formPath.rack, { ctx: result.form });
   const reason = Rack.useBlockedReason({
     integration: INTEGRATION_KEY,
     name: "UDP",
     rack: rackKey,
   });
   return (
-    <PlatformDevice.ConnectFrame>
-      <Modal.Header icon={<Icon.Network />}>{HEADER}</Modal.Header>
-      <Modal.Body gap="large" justify="start">
-        <Form.Form<typeof formSchema> {...form}>
+    <PlatformDevice.ConnectForm
+      {...result}
+      icon={<Icon.Network />}
+      header={HEADER}
+      namePlaceholder="Device name"
+      reason={reason}
+      onCancel={() => close()}
+      onBack={onBack}
+    >
+      <Form.Section title="Local">
+        <Flex.Box x>
           <Form.TextField
-            path={formPath.name}
-            showLabel={false}
-            inputProps={NAME_INPUT_PROPS}
+            path={formPath.localAddress}
+            label="Address"
+            padHelpText={false}
+            grow
+            inputProps={LOCAL_ADDRESS_INPUT_PROPS}
           />
-          <Form.Sections>
-            <Form.Section title="Local">
-              <Flex.Box x>
-                <Form.TextField
-                  path={formPath.localAddress}
-                  label="Address"
-                  padHelpText={false}
-                  grow
-                  inputProps={LOCAL_ADDRESS_INPUT_PROPS}
-                />
-                <Form.Field<number>
-                  path={formPath.localPort}
-                  label="Port"
-                  padHelpText={false}
-                >
-                  {(p) => <Address.PortInput {...p} any placeholder="Any" />}
-                </Form.Field>
-              </Flex.Box>
-              <PlatformDevice.RackField integration={INTEGRATION_KEY} />
-            </Form.Section>
-            <Form.Section title="Remote">
-              <RemoteFields />
-            </Form.Section>
-          </Form.Sections>
-        </Form.Form>
-      </Modal.Body>
-      <PlatformDevice.ConnectFooter
-        reason={reason}
-        variant={variant}
-        message={stat.description}
-        onConnect={() => save()}
-        onCancel={() => close()}
-        onBack={onBack}
-      />
-    </PlatformDevice.ConnectFrame>
+          <Form.Field<number>
+            path={formPath.localPort}
+            label="Port"
+            padHelpText={false}
+          >
+            {(p) => <Address.PortInput {...p} any placeholder="Any" />}
+          </Form.Field>
+        </Flex.Box>
+        <PlatformDevice.RackField integration={INTEGRATION_KEY} />
+      </Form.Section>
+      <Form.Section title="Remote">
+        <RemoteFields />
+      </Form.Section>
+    </PlatformDevice.ConnectForm>
   );
 };
 
@@ -151,14 +128,6 @@ export const useConnectModal = PlatformDevice.createConnectModal(
 );
 
 const HEADER = ["Device", "Connect", "UDP device"];
-
-const NAME_INPUT_PROPS = {
-  level: "h2",
-  variant: "text",
-  placeholder: "Device name",
-  "aria-label": "Name",
-  autoFocus: true,
-} as const;
 
 const LOCAL_ADDRESS_INPUT_PROPS = { placeholder: "All interfaces" } as const;
 

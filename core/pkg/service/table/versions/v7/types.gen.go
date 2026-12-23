@@ -22,9 +22,10 @@ import (
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	v6 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v6"
-	xcolor "github.com/synnaxlabs/x/color/versions/v2"
+	xcolor "github.com/synnaxlabs/x/color/versions/v3"
 	"github.com/synnaxlabs/x/errors"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
+	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	text "github.com/synnaxlabs/x/text/versions/v0"
 	"github.com/synnaxlabs/x/validate"
@@ -47,6 +48,87 @@ const (
 	// FlexAlignmentStretch stretches content to fill the available space.
 	FlexAlignmentStretch FlexAlignment = v6.FlexAlignmentStretch
 )
+
+// SparklineStyle is how a sparkline draws its samples.
+type SparklineStyle string
+
+const (
+	// SparklineStyleLine draws a line.
+	SparklineStyleLine SparklineStyle = "line"
+	// SparklineStyleArea draws a line and fills the space under it.
+	SparklineStyleArea SparklineStyle = "area"
+)
+
+// IsValid reports whether s is one of the defined SparklineStyle
+// values.
+func (s SparklineStyle) IsValid() bool {
+	switch s {
+	case SparklineStyleLine, SparklineStyleArea:
+		return true
+	default:
+		return false
+	}
+}
+
+// Sparkline is a small plot of recent samples, which a value cell draws.
+type Sparkline struct {
+	// Visible is true when the cell draws the sparkline.
+	Visible bool `json:"visible" msgpack:"visible"`
+	// ValueLocation is where the cell places its value while the sparkline is visible.
+	// A hidden sparkline leaves the value in the center.
+	ValueLocation spatial.LocationXY `json:"value_location" msgpack:"value_location"`
+	// Overlaid is true when the sparkline fills the cell behind the value. When false,
+	// it takes the free space beside, above, or below the value, and draws behind it
+	// when there is none.
+	Overlaid bool `json:"overlaid" msgpack:"overlaid"`
+	// Style is how the sparkline draws its samples.
+	Style SparklineStyle `json:"style" msgpack:"style"`
+	// RedlineVisible is true when the sparkline tints the bands of the cell's redline.
+	RedlineVisible bool `json:"redline_visible" msgpack:"redline_visible"`
+	// TimeSpan is the span of time that the sparkline shows.
+	TimeSpan telem.TimeSpan `json:"time_span" msgpack:"time_span"`
+	// Channels are the channels that the sparkline draws beside the channel of the
+	// cell, on the same scale.
+	Channels []channel.Key `json:"channels" msgpack:"channels"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (s *Sparkline) SetDefaults() {
+	s.ValueLocation.X = spatial.XCenterLocationLeft
+	s.ValueLocation.Y = spatial.YCenterLocationCenter
+	s.Style = SparklineStyleLine
+	s.TimeSpan = 120000000000
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (s *Sparkline) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain Sparkline
+	if reflect.ValueOf(*s).IsZero() {
+		s.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(s))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (s *Sparkline) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain Sparkline
+	if reflect.ValueOf(*s).IsZero() {
+		s.SetDefaults()
+	}
+	return dec.Decode((*plain)(s))
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (s Sparkline) Validate() error {
+	v := validate.New()
+	v.Ternaryf("style", !s.Style.IsValid(), "invalid style: %v", s.Style)
+	v.GreaterThanEq("time_span", s.TimeSpan, 1000000000)
+	v.LessThanEq("time_span", s.TimeSpan, 3600000000000)
+	v.Exec(func() error { return validate.PathedError(s.ValueLocation.Validate(), "value_location") })
+	return v.Error()
+}
 
 // CellConfigType is the "variant" value that selects a variant of CellConfig.
 type CellConfigType string
@@ -135,12 +217,15 @@ type ValueCellConfig struct {
 	// StalenessColor is the color applied when the value is stale, a named color or a
 	// fixed color. When absent the value renders with the theme warning color.
 	StalenessColor *servicecolor.Ref `json:"staleness_color,omitzero" msgpack:"staleness_color,omitempty"`
+	// Sparkline is the plot of recent samples that the cell draws.
+	Sparkline Sparkline `json:"sparkline" msgpack:"sparkline"`
 }
 
 func (ValueCellConfig) isCellConfigVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
 func (va *ValueCellConfig) SetDefaults() {
+	va.Sparkline.SetDefaults()
 	va.RollingAverage = 1
 	va.Notation = notation.NotationStandard
 	va.Level = text.LevelH5
@@ -168,6 +253,7 @@ func (va ValueCellConfig) Validate() error {
 	if va.StalenessColor != nil {
 		v.Exec(func() error { return validate.PathedError(va.StalenessColor.Validate(), "staleness_color") })
 	}
+	v.Exec(func() error { return validate.PathedError(va.Sparkline.Validate(), "sparkline") })
 	return v.Error()
 }
 

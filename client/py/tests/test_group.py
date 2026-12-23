@@ -144,6 +144,13 @@ class TestGroupClient:
         with pytest.raises(sy.NotFoundError):
             client.groups.retrieve(g.key)
 
+    def test_delete_single_key(self, client: sy.Synnax) -> None:
+        """Should delete a group by one key that is not in a list."""
+        g = client.groups.create(str(uuid4()), scope="channel")
+        client.groups.delete(g.key)
+        with pytest.raises(sy.NotFoundError):
+            client.groups.retrieve(g.key)
+
     def test_delete_multiple(self, client: sy.Synnax) -> None:
         """Should delete multiple groups at once."""
         g1 = client.groups.create(str(uuid4()), scope="channel")

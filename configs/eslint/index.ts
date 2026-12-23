@@ -97,10 +97,6 @@ const ZOD_SUBPATH = {
 };
 
 const RESTRICTED_SYNTAX = [
-  {
-    selector: "JSXAttribute > JSXExpressionContainer > Literal.expression[value=true]",
-    message: "Write a true boolean attribute without a value.",
-  },
   NAMESPACE_IMPORT,
   // Babel prints `(x as T) < y` without its parentheses, and Vite then reads `T < y` as
   // type arguments, so the build fails.
@@ -108,6 +104,12 @@ const RESTRICTED_SYNTAX = [
     selector:
       "BinaryExpression[operator=/^<=?$/] > :matches(TSAsExpression, TSSatisfiesExpression).left",
     message: "Assign the cast value to a variable, then compare the variable.",
+  },
+  {
+    selector:
+      "UnaryExpression[operator='void'] > CallExpression > :matches(ArrowFunctionExpression, FunctionExpression)[async=true].callee",
+    message:
+      "Do not void an async function that you call at once, because it hides its rejection. Use Status.useErrorHandler, or give the function a name and add .catch to its call.",
   },
 ];
 
@@ -265,6 +267,7 @@ const config: Linter.Config[] = [
         "error",
         { props: "never", children: "never" },
       ],
+      "@stylistic/jsx-shorthand-boolean": "error",
       // Prettier leaves comments alone, so this checks only lines that start with one.
       "@stylistic/max-len": [
         "error",
@@ -305,8 +308,6 @@ const config: Linter.Config[] = [
       "@eslint-react/static-components": "off",
       // Off: our nested components are memoized on purpose.
       "@eslint-react/no-nested-component-definitions": "off",
-      // Off: false hits on Select.useMemo, which takes a selector.
-      "@eslint-react/use-memo": "off",
       // Off: false hits on hook slots (useVisible) and Aether use functions.
       "@eslint-react/no-unnecessary-use-prefix": "off",
       // Off: our index keys are on static lists with no stable ID.

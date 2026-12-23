@@ -7,27 +7,28 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from examples.modbus import ModbusSim
 from examples.modbus.server import STRING_START
 
 import synnax as sy
+from framework.utils import create_channel
 from tests.driver.modbus_task import ModbusReadTaskCase
-from tests.driver.task import assert_streamed_values, create_channel, create_index
+from tests.driver.task import ConnectionEditCase, assert_streamed_values
 
 
 def _register_channels(
     client: sy.Synnax,
-    idx: sy.Channel,
     cls: type[sy.modbus.InputRegisterReadChannel]
     | type[sy.modbus.HoldingRegisterReadChannel],
     name: str,
 ) -> list[sy.modbus.ReadChannel]:
     """Returns channels that read the uint8 registers at addresses 0 and 1 into the
-    channels <name>_0 and <name>_1, indexed by idx."""
+    channels <name>_0 and <name>_1."""
     return [
         cls(
             channel=create_channel(
-                client, name=f"{name}_{i}", data_type=sy.DataType.UINT8, index=idx.key
-            ),
+                client, name=f"{name}_{i}", data_type=sy.DataType.UINT8
+            ).key,
             address=i,
             data_type=sy.DataType.UINT8,
         )
@@ -37,17 +38,16 @@ def _register_channels(
 
 def _bit_channels(
     client: sy.Synnax,
-    idx: sy.Channel,
     cls: type[sy.modbus.DiscreteInputReadChannel] | type[sy.modbus.CoilReadChannel],
     name: str,
 ) -> list[sy.modbus.ReadChannel]:
     """Returns channels that read the bits at addresses 0 and 1 into the channels
-    <name>_0 and <name>_1, indexed by idx."""
+    <name>_0 and <name>_1."""
     return [
         cls(
             channel=create_channel(
-                client, name=f"{name}_{i}", data_type=sy.DataType.UINT8, index=idx.key
-            ),
+                client, name=f"{name}_{i}", data_type=sy.DataType.UINT8
+            ).key,
             address=i,
         )
         for i in range(2)
@@ -59,20 +59,32 @@ class ModbusReadInputRegister(ModbusReadTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.modbus.ReadChannel]:
-        idx = create_index(client, "input_register_index")
         return _register_channels(
-            client, idx, sy.modbus.InputRegisterReadChannel, "input_register"
+            client, sy.modbus.InputRegisterReadChannel, "input_register"
         )
 
 
-class ModbusReadHoldingRegister(ModbusReadTaskCase):
+class ModbusReadHoldingRegister(
+    ModbusReadTaskCase, ConnectionEditCase[sy.modbus.ReadTask]
+):
     task_name = "Modbus Read Holding Register"
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.modbus.ReadChannel]:
-        idx = create_index(client, "holding_register_index")
         return _register_channels(
-            client, idx, sy.modbus.HoldingRegisterReadChannel, "holding_register"
+            client, sy.modbus.HoldingRegisterReadChannel, "holding_register"
+        )
+
+    def set_connection(self, *, simulated: bool) -> None:
+        # Nothing listens on port 1.
+        port = ModbusSim.port if simulated else 1
+        self.client.modbus.servers.dispatch(
+            self.client.modbus.servers.retrieve(name=self.device_name).key,
+            sy.modbus.server.set(
+                sy.modbus.server.SetPayload(
+                    path=["connection", "address", "port"], value=port
+                )
+            ),
         )
 
 
@@ -81,9 +93,8 @@ class ModbusReadDiscreteInput(ModbusReadTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.modbus.ReadChannel]:
-        idx = create_index(client, "discrete_input_index")
         return _bit_channels(
-            client, idx, sy.modbus.DiscreteInputReadChannel, "discrete_input"
+            client, sy.modbus.DiscreteInputReadChannel, "discrete_input"
         )
 
 
@@ -92,8 +103,7 @@ class ModbusReadCoil(ModbusReadTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.modbus.ReadChannel]:
-        idx = create_index(client, "coil_input_index")
-        return _bit_channels(client, idx, sy.modbus.CoilReadChannel, "coil_input")
+        return _bit_channels(client, sy.modbus.CoilReadChannel, "coil_input")
 
 
 class ModbusReadMixed(ModbusReadTaskCase):
@@ -101,12 +111,11 @@ class ModbusReadMixed(ModbusReadTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.modbus.ReadChannel]:
-        idx = create_index(client, "modbus_mixed_index")
         registers = _register_channels(
-            client, idx, sy.modbus.InputRegisterReadChannel, "input_register"
+            client, sy.modbus.InputRegisterReadChannel, "input_register"
         )
         inputs = _bit_channels(
-            client, idx, sy.modbus.DiscreteInputReadChannel, "discrete_input"
+            client, sy.modbus.DiscreteInputReadChannel, "discrete_input"
         )
         return [*registers, *inputs]
 
@@ -162,12 +171,11 @@ class ModbusReadValues(ModbusReadTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.modbus.ReadChannel]:
-        idx = create_index(client, "modbus_values_index")
 
         def create(name: str, data_type: sy.DataType) -> int:
             return create_channel(
-                client, name=f"modbus_value_{name}", data_type=data_type, index=idx.key
-            )
+                client, name=f"modbus_value_{name}", data_type=data_type
+            ).key
 
         registers: list[sy.modbus.ReadChannel] = [
             cls(channel=create(name, ch_type), address=address, data_type=reg_type)
@@ -212,15 +220,13 @@ class ModbusReadString(ModbusReadTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[sy.modbus.ReadChannel]:
-        idx = create_index(client, "modbus_string_index")
         return [
             sy.modbus.HoldingRegisterStringReadChannel(
                 channel=create_channel(
                     client,
                     name=f"modbus_{name}",
                     data_type=sy.DataType.STRING,
-                    index=idx.key,
-                ),
+                ).key,
                 address=STRING_START,
                 length=length,
                 bytes_swapped=swapped,

@@ -10,6 +10,7 @@
 import type { log } from "@synnaxlabs/client";
 import { Log } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
+import { useSelector } from "react-redux";
 
 import {
   SLICE_NAME,
@@ -19,7 +20,6 @@ import {
   type ToolbarTab,
   ZERO_STATE,
 } from "@/session/log/slice";
-import { Select } from "@/session/select";
 import { Window } from "@/session/window";
 
 const selectSliceState = (state: StoreState): SliceState => state[SLICE_NAME];
@@ -29,9 +29,9 @@ export interface KeyedSelectorParams extends record.Keyed<log.Key> {
 }
 
 const createSelector = <R>(selector: (params: KeyedSelectorParams) => R) => {
-  const useSelector = ({ key }: Omit<KeyedSelectorParams, "state">): R =>
-    Select.useMemo((state: StoreState) => selector({ state, key }), [key]);
-  return Log.Scope.bindHook(useSelector);
+  const useSelect = ({ key }: Omit<KeyedSelectorParams, "state">): R =>
+    useSelector((state: StoreState) => selector({ state, key }));
+  return Log.Scope.bindHook(useSelect);
 };
 
 const selectState = ({ state, key }: KeyedSelectorParams): State =>

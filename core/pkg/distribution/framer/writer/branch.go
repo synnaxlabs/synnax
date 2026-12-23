@@ -20,7 +20,7 @@ import (
 // branch serves the requests of one branch of a writer: its session or its free writer.
 // The first error of a request sticks: every later request gets it as authorized
 // without running, and run returns it when the requests end. A write gets a response
-// only when the writer is sync, or with the first error.
+// only when the writer is sync, when it has late samples, or with the first error.
 type branch struct {
 	confluence.AbstractUnarySink[Request]
 	confluence.AbstractUnarySource[Response]
@@ -29,6 +29,8 @@ type branch struct {
 	errSent bool
 	// sync is true when every write gets a response.
 	sync bool
+	// late holds the late samples of the running write. Its response takes them.
+	late []Late
 }
 
 // run serves requests until the inlet closes or ctx ends. exec runs a request and
@@ -64,7 +66,10 @@ func (b *branch) respond(
 	authorized bool,
 	err error,
 ) error {
-	if req.Command == CommandWrite && !b.sync && (err == nil || b.errSent) {
+	late := b.late
+	b.late = nil
+	if req.Command == CommandWrite && !b.sync && len(late) == 0 &&
+		(err == nil || b.errSent) {
 		return nil
 	}
 	if err != nil {
@@ -76,5 +81,6 @@ func (b *branch) respond(
 		End:        end,
 		Authorized: authorized,
 		Err:        err,
+		Late:       late,
 	})
 }
