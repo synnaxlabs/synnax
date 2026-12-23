@@ -44,12 +44,11 @@ func (db *DB) deleteRunning(key ChannelKey) bool {
 type StoredKey struct {
 	// Key is the channel whose files the DB holds.
 	Key ChannelKey
-	// Size is the size of the data of the channel. For a channel with no samples that
-	// readers see, it is the size of the files of an older Core in its directory, which
-	// can hold samples that Open could not read. For a torn directory and one that Open
-	// skipped, it is the size of its files. It leaves out the files that never hold
-	// samples: the record of the channel, and the counter.domain and, but in a skipped
-	// directory, the meta.json of an older Core. It is zero for a deleted channel.
+	// Size is the size of the data of the channel. For a torn directory and one that
+	// Open skipped, it is the size of its files. It leaves out the files that never
+	// hold samples: the record of the channel, and the counter.domain and, but in a
+	// skipped directory, the meta.json of an older Core. It is zero for a deleted
+	// channel.
 	Size telem.Size
 	// Deleted is true when a delete of the channel has not yet removed its files.
 	Deleted bool
