@@ -12,13 +12,6 @@
 import { telem, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
-export const ACTIVITY_TYPES = ["task", "writer"] as const;
-const activityTypeZSchema = z.enum(ACTIVITY_TYPES);
-type ActivityTypeZSchema = typeof activityTypeZSchema;
-export interface ActivityTypeZ extends ActivityTypeZSchema {}
-export const activityTypeZ: ActivityTypeZ = activityTypeZSchema;
-export type ActivityType = z.infer<typeof activityTypeZ>;
-
 export const PHASES = ["starting", "running", "stopping", "stopped", "failed"] as const;
 const phaseZSchema = z.enum(PHASES);
 type PhaseZSchema = typeof phaseZSchema;
@@ -48,17 +41,20 @@ export interface BaseCauseZ extends BaseCauseZSchema {}
 /** BaseCause carries the fields shared by every cause. */
 export const baseCauseZ: BaseCauseZ = baseCauseZSchema;
 export interface BaseCause extends z.infer<typeof baseCauseZ> {}
-const activityZSchema = z.object({
-  /** type is what records. */
-  type: activityTypeZ,
+const baseActivityZSchema = z.object({
   /** name is the name of the task, or of the control subject of the writer. */
   name: z.string(),
+  /**
+   * started is when the Core first saw the task running, or when the writer opened. For
+   * writers that share a name, it is the earliest that is still open.
+   */
+  started: telem.timeStampZ,
 });
-type ActivityZSchema = typeof activityZSchema;
-export interface ActivityZ extends ActivityZSchema {}
-/** Activity is one thing that a stop of the Core interrupts. */
-export const activityZ: ActivityZ = activityZSchema;
-export interface Activity extends z.infer<typeof activityZ> {}
+type BaseActivityZSchema = typeof baseActivityZSchema;
+export interface BaseActivityZ extends BaseActivityZSchema {}
+/** BaseActivity carries the fields shared by every activity. */
+export const baseActivityZ: BaseActivityZ = baseActivityZSchema;
+export interface BaseActivity extends z.infer<typeof baseActivityZ> {}
 const addressZSchema = z.object({
   /** host is the host and port that the Core listens on. */
   host: z.string(),
@@ -218,9 +214,59 @@ export const CAUSE_SCHEMAS: {
   driver_unavailable: driverUnavailableCauseZ,
   other: otherCauseZ,
 };
+
+const taskActivityZSchema = baseActivityZ.extend({
+  type: z.literal("task"),
+  /**
+   * autoStart is whether the task starts again by itself when its Driver starts. A type
+   * with no such setting, such as a scan, always does.
+   */
+  autoStart: z.boolean(),
+});
+type TaskActivityZSchema = typeof taskActivityZSchema;
+export interface TaskActivityZ extends TaskActivityZSchema {}
+/** TaskActivity is a running task. */
+export const taskActivityZ: TaskActivityZ = taskActivityZSchema;
+export interface TaskActivity extends z.infer<typeof taskActivityZ> {}
+
+const writerActivityZSchema = baseActivityZ.extend({
+  type: z.literal("writer"),
+});
+type WriterActivityZSchema = typeof writerActivityZSchema;
+export interface WriterActivityZ extends WriterActivityZSchema {}
+/** WriterActivity is a client writer that belongs to no task. */
+export const writerActivityZ: WriterActivityZ = writerActivityZSchema;
+export interface WriterActivity extends z.infer<typeof writerActivityZ> {}
+
+export const ACTIVITY_TYPES = ["task", "writer"] as const;
+const activityTypeZSchema = z.enum(ACTIVITY_TYPES);
+type ActivityTypeZSchema = typeof activityTypeZSchema;
+export interface ActivityTypeZ extends ActivityTypeZSchema {}
+export const activityTypeZ: ActivityTypeZ = activityTypeZSchema;
+export type ActivityType = z.infer<typeof activityTypeZ>;
+
+const activityZSchema = z.discriminatedUnion("type", [taskActivityZ, writerActivityZ]);
+type ActivityZSchema = typeof activityZSchema;
+export interface ActivityZ extends ActivityZSchema {}
+/** Activity is one thing that a stop of the Core interrupts. */
+export const activityZ: ActivityZ = activityZSchema;
+export type Activity = TaskActivity | WriterActivity;
+
+export const ACTIVITY_SCHEMAS: {
+  [K in ActivityType]: z.ZodType<Extract<Activity, { type: K }>>;
+} = {
+  task: taskActivityZ,
+  writer: writerActivityZ,
+};
 const stateZSchema = z.object({
   /** version is the version of the Core. */
   version: z.string(),
+  /**
+   * data is the absolute path of the folder that holds the data of the Core. It is
+   * empty for a Core that keeps its data in memory, or that could not read its config
+   * file.
+   */
+  data: z.string(),
   /** phase is where the Core is between its start and its stop. */
   phase: phaseZ,
   /** step is the last step of the start that the Core reached. */
