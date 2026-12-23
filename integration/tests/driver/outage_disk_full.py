@@ -32,8 +32,8 @@ VOLUME_SIZE = 256 << 20
 # The task takes no samples for this long after the warm up. The link drops in this
 # time, so the drop loses no sample on its way to the Core.
 PAUSE = 5 * sy.TimeSpan.SECOND
-# The spool file size to reach before the Driver stops, about 5 s of counts.
-SPOOLED_BYTES = 20_000
+# The bytes of a count in a segment file of Cesium, and in the spool.
+COUNT_SIZE = 8
 SPOOL_TIMEOUT = 1 * sy.TimeSpan.MINUTE
 # The failed drains to wait for. The second shows that the first one kept the samples.
 RETRIES = 2
@@ -53,6 +53,55 @@ func tick() {{
 
 interval({PERIOD.milliseconds_int}ms) -> tick()
 """
+
+
+def last_count(spool: bytes) -> int:
+    """Returns the last count in the bytes of a spool, or the last of the warm up."""
+    last = WARM_UP_SAMPLES
+    while True:
+        # The tag of the samples is a line feed, and their size follows it. The size
+        # and a low count can look like a high count.
+        count = re.escape((last + 1).to_bytes(COUNT_SIZE, "little"))
+        if re.search(rb"(?<!\n)" + count, spool) is None:
+            return last
+        last += 1
+
+
+def check_counts(
+    times: np.ndarray,
+    counts: np.ndarray,
+    *,
+    last: int,
+    cut: sy.Timestamp,
+    stopping: sy.Timestamp,
+) -> None:
+    """Checks that counts holds each count from 1 to last, the last one in the spool,
+    once and in order.
+
+    :param cut: When the link dropped, before the first spooled count.
+    :param stopping: When the Driver began to stop, after which it can still count.
+    :raises AssertionError: If the counts break the rule.
+    """
+    wrong = np.flatnonzero(counts != np.arange(1, len(counts) + 1))
+    if len(wrong) > 0:
+        i = int(wrong[0])
+        raise AssertionError(f"{COUNTER} has {counts[i]} in place of {i + 1}")
+    if len(counts) != last:
+        raise AssertionError(
+            f"The Core has {len(counts)} counts, and the spool had {last}"
+        )
+    if (np.diff(times) <= 0).any():
+        raise AssertionError(f"The times of {COUNTER} repeat or go back")
+    first = sy.Timestamp(int(times[WARM_UP_SAMPLES]))
+    if first <= cut:
+        raise AssertionError(
+            f"The task counted again at {first}, before the cut at {cut}"
+        )
+    end = sy.Timestamp(int(times[-1]))
+    if end < stopping - SPACING:
+        raise AssertionError(
+            f"{COUNTER} ends at {end}, before the stop of the Driver at {stopping}"
+        )
 
 
 class OutageDiskFull(OutageCase):
@@ -90,7 +139,7 @@ class OutageDiskFull(OutageCase):
         cut = sy.Timestamp.now()
         core.stop()
         self._wait(
-            lambda: driver.spooled() >= SPOOLED_BYTES,
+            lambda: self._last_spooled() * COUNT_SIZE > self._block_end(),
             SPOOL_TIMEOUT,
             "the Driver did not spool the counts",
         )
@@ -100,30 +149,37 @@ class OutageDiskFull(OutageCase):
 
         volume.fill()
         core.start()
+        # The start can free space.
+        volume.fill()
+        last = self._last_spooled()
+        if last * COUNT_SIZE <= self._block_end():
+            self.fail(f"The full disk still has room for all {last} counts")
         proxy.restore()
         self._wait(
             lambda: self._refused_drains() >= RETRIES,
             DRAIN_TIMEOUT,
             "no drain failed on the full disk",
         )
-        if driver.spooled() == 0:
+        if not driver.spool():
             self.fail("The Driver removed the counts that the Core refused")
         self.log(f"The Core refused {self._refused_drains()} drains")
 
         volume.free()
         self._wait(
-            lambda: driver.spooled() == 0,
+            lambda: not driver.spool(),
             DRAIN_TIMEOUT,
             "the drain did not end after the disk had space",
         )
         self.core = self._connection.create_client()
         frame = self.core.read(sy.TimeRange(start, sy.Timestamp.now()), [COUNTER])
-        self._check(
+        check_counts(
             frame.time(COUNTER).to_numpy().astype(np.int64),
             frame[COUNTER].to_numpy().astype(np.int64),
+            last=last,
             cut=cut,
             stopping=stopping,
         )
+        self.log(f"The Core has {last - WARM_UP_SAMPLES} spooled counts")
 
     def _start_task(self) -> sy.Timestamp:
         """Starts the task and waits for its warm up counts. Returns its start."""
@@ -139,37 +195,20 @@ class OutageDiskFull(OutageCase):
         )
         return start
 
+    def _last_spooled(self) -> int:
+        assert self._driver is not None
+        return last_count(self._driver.spool())
+
+    def _block_end(self) -> int:
+        """Returns the size that a segment file can reach on the full disk. The Core
+        appends to the file of the warm up, whose last block has room."""
+        assert self._volume is not None
+        files = [path.stat() for path in self._volume.path.rglob("*.seg")]
+        return max(file.st_blocks * 512 for file in files)
+
     def _refused_drains(self) -> int:
         log = (self.results_dir / "driver.log").read_bytes()
         return len(_DRAIN_REFUSED.findall(log))
-
-    def _check(
-        self,
-        times: np.ndarray,
-        counts: np.ndarray,
-        *,
-        cut: sy.Timestamp,
-        stopping: sy.Timestamp,
-    ) -> None:
-        """Checks that the Core has each count from 1 to the stop of the Driver, once
-        and in order."""
-        wrong = np.flatnonzero(counts != np.arange(1, len(counts) + 1))
-        if len(wrong) > 0:
-            i = int(wrong[0])
-            self.fail(f"{COUNTER} has {counts[i]} in place of {i + 1}")
-        if (np.diff(times) <= 0).any():
-            self.fail(f"The times of {COUNTER} repeat or go back")
-        if len(times) <= WARM_UP_SAMPLES:
-            self.fail(f"The Core has none of the spooled counts of {COUNTER}")
-        first = sy.Timestamp(int(times[WARM_UP_SAMPLES]))
-        if first <= cut:
-            self.fail(f"The task counted again at {first}, before the cut at {cut}")
-        last = sy.Timestamp(int(times[-1]))
-        if last < stopping - SPACING:
-            self.fail(
-                f"{COUNTER} ends at {last}, before the stop of the Driver at {stopping}"
-            )
-        self.log(f"The Core has {len(counts) - WARM_UP_SAMPLES} spooled counts")
 
     def _wait(
         self, passed: Callable[[], bool], timeout: sy.TimeSpan, failure: str

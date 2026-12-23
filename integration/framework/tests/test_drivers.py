@@ -171,19 +171,19 @@ class TestProcess:
         assert lines.count("stopped") == 2
         assert not kept.exists()
 
-    def test_spooled(self, binary: Path, tmp_path: Path) -> None:
-        """Should return the size of the spool segments, without the bad ones."""
+    def test_spool(self, binary: Path, tmp_path: Path) -> None:
+        """Should return the bytes of the spool segments, without the bad ones."""
         process = start(binary, tmp_path / "driver.log")
         try:
-            assert process.spooled() == 0
+            assert process.spool() == b""
             spool = process._state / "data" / "spool"
             spool.mkdir(parents=True)
-            (spool / "1.seg").write_bytes(bytes(10))
-            (spool / "2.seg").write_bytes(bytes(5))
-            (spool / "3.seg.bad").write_bytes(bytes(3))
+            (spool / "2.seg").write_bytes(b"new")
+            (spool / "1.seg").write_bytes(b"old")
+            (spool / "3.seg.bad").write_bytes(b"bad")
             # Lists but has no file, as a segment that the Driver removes meanwhile.
             (spool / "4.seg").symlink_to(spool / "gone")
-            assert process.spooled() == 15
+            assert process.spool() == b"oldnew"
         finally:
             process.stop()
 

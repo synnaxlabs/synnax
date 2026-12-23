@@ -77,16 +77,17 @@ class Process:
             bufsize=0,
         )
 
-    def spooled(self) -> int:
-        """Returns the bytes of outage data on disk that the Core does not have yet."""
-        size = 0
-        for path in (self._state / "data" / "spool").glob("*.seg"):
+    def spool(self) -> bytes:
+        """Returns the outage data on disk that the Core does not have yet, as the
+        bytes of each segment, oldest first."""
+        data = b""
+        for path in sorted((self._state / "data" / "spool").glob("*.seg")):
             try:
-                size += path.stat().st_size
+                data += path.read_bytes()
             except FileNotFoundError:
                 # The Driver removes a segment once the Core has all of it.
                 pass
-        return size
+        return data
 
     def restart(self, binary: Path | None = None) -> bool:
         """Stops the Driver as stop does, then starts it again on the same state
