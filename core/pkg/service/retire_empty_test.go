@@ -11,6 +11,8 @@ package service_test
 
 import (
 	"context"
+	"path"
+	"strconv"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
@@ -35,12 +37,15 @@ import (
 
 var _ = Describe("Index channels of v0.62 with no samples and no data channel", func() {
 	// upgrade writes a store of v0.62 with index and with an index that has a sample,
-	// and with a log that shows both when logged is true. It starts a Core of this
-	// version on the store, and returns the Core with the key of index.
+	// and with a log that shows both when logged is true. A stored index has a sample at
+	// each of stamps, and damage, which may be nil, changes its directory. upgrade starts
+	// a Core of this version on the store, and returns the Core with the key of index.
 	upgrade := func(
 		ctx context.Context,
 		index channel.Channel,
 		logged bool,
+		stamps []telem.TimeStamp,
+		damage func(fs.FS) error,
 	) (*service.Layer, testutil.Node, channel.Key) {
 		GinkgoHelper()
 		s := sourceStore{
@@ -74,11 +79,16 @@ var _ = Describe("Index channels of v0.62 with no samples and no data channel", 
 			s.times[1], s.times[1].Key(), []telem.TimeStamp{telem.SecondTS},
 		)}
 		if !index.Virtual {
-			dirs = append(dirs, oldDirectory(index, index.Key(), nil))
+			dirs = append(dirs, oldDirectory(index, index.Key(), stamps))
 		}
 		Expect(oldlayout.Write(
 			MustSucceed(s.disk.Sub("cesium")), dirs...,
 		)).To(Succeed())
+		if damage != nil {
+			Expect(damage(MustSucceed(s.disk.Sub(
+				path.Join("cesium", strconv.FormatUint(uint64(index.Key()), 10)),
+			)))).To(Succeed())
+		}
 		l, n := s.open(ctx)
 		return l, n, index.Key()
 	}
@@ -107,7 +117,7 @@ var _ = Describe("Index channels of v0.62 with no samples and no data channel", 
 	}
 
 	It("Should delete a stored one with its directory", func(ctx SpecContext) {
-		l, n, key := upgrade(ctx, stored, false)
+		l, n, key := upgrade(ctx, stored, false, nil, nil)
 		Expect(retrieve(ctx, l, n, key)).To(MatchError(query.ErrNotFound))
 		Eventually(func() []cesium.ChannelKey { return storedKeys(n) }).
 			ShouldNot(ContainElement(cesium.ChannelKey(key)))
@@ -119,12 +129,36 @@ var _ = Describe("Index channels of v0.62 with no samples and no data channel", 
 			IsIndex:     true,
 			Virtual:     true,
 			Leaseholder: node.KeyFree,
-		}, false)
+		}, false, nil, nil)
 		Expect(retrieve(ctx, l, n, key)).To(MatchError(query.ErrNotFound))
 	})
 	It("Should keep a stored one that a log shows", func(ctx SpecContext) {
-		l, n, key := upgrade(ctx, stored, true)
+		l, n, key := upgrade(ctx, stored, true, nil, nil)
 		Expect(retrieve(ctx, l, n, key)).To(Succeed())
 		Expect(storedKeys(n)).To(ContainElement(cesium.ChannelKey(key)))
 	})
+	DescribeTable("Should keep one whose damaged directory shows that it had samples",
+		func(ctx SpecContext, damage func(fs.FS) error) {
+			l, n, key := upgrade(
+				ctx, stored, false, []telem.TimeStamp{telem.SecondTS}, damage,
+			)
+			Expect(retrieve(ctx, l, n, key)).To(Succeed())
+			Expect(storedKeys(n)).To(ContainElement(cesium.ChannelKey(key)))
+		},
+		Entry("with an empty index.domain", func(dir fs.FS) error {
+			return fs.WriteFile(dir, "index.domain", nil)
+		}),
+		Entry("with no index.domain", func(dir fs.FS) error {
+			return dir.Remove("index.domain")
+		}),
+		Entry("with an empty data file", func(dir fs.FS) error {
+			return fs.WriteFile(dir, "1.domain", nil)
+		}),
+		Entry("with no data file", func(dir fs.FS) error {
+			return dir.Remove("1.domain")
+		}),
+		Entry("with a meta.json that does not decode", func(dir fs.FS) error {
+			return fs.WriteFile(dir, "meta.json", []byte("{"))
+		}),
+	)
 })
