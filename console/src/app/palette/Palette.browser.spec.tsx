@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType } from "@synnaxlabs/client";
-import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -217,24 +217,15 @@ describe("Palette", () => {
       tok: string,
       description: string,
     ) => {
-      const [index] = await createOldChannels(client, [
-        {
-          name: uniqueName("time"),
-          dataType: DataType.TIMESTAMP,
-          isIndex: true,
-        },
-      ]);
-      const [byName, byDescription] = await createOldChannels(client, [
+      const [byName, byDescription] = await client.channels.create([
         {
           name: `${tok}_pt`,
           dataType: DataType.FLOAT32,
-          index: index.key,
           description: `Pressure at the ${tok} outlet`,
         },
         {
           name: uniqueName("pt"),
           dataType: DataType.FLOAT32,
-          index: index.key,
           description,
         },
       ]);

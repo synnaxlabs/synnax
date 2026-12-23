@@ -23,7 +23,6 @@ import {
   FAST_RETRY,
   holdRequests,
   newCalculatedChannel,
-  newIndexedPair,
   newStoredChannel,
   RECONCILE_RETRY,
   requestsTo,
@@ -90,12 +89,6 @@ describe("Channel", () => {
       const ch = await newStoredChannel(client, DataType.FLOAT32);
       expect(ch.key).not.toEqual(0);
       expect(ch).toMatchObject({ virtual: false, isIndex: false, index: 0 });
-    });
-
-    test("retrieve the index channel of an earlier release", async () => {
-      const [index, data] = await newIndexedPair(client);
-      expect(index.isIndex).toBe(true);
-      expect(data).toMatchObject({ isIndex: false, index: index.key });
     });
 
     test("create bool channel", async () => {
@@ -477,17 +470,6 @@ describe("Channel", () => {
       );
       await client.tasks.delete(task.key);
       await client.channels.delete(channel.key);
-    });
-    test("refuse an index that a data channel uses", async () => {
-      const [index, data] = await newIndexedPair(client);
-      await expect(client.channels.delete(index.key)).rejects.toThrow(
-        new ValidationError(
-          `cannot delete channel ${index.name} because channel ${data.name} uses ` +
-            "it as its index",
-        ),
-      );
-      await client.channels.delete(data.key);
-      await client.channels.delete(index.key);
     });
   });
   describe("rename", async () => {

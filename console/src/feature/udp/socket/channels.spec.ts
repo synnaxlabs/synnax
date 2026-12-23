@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
@@ -18,13 +18,12 @@ const client = createTestClient();
 
 describe("UDP.Socket.CHANNELS", async () => {
   const rack = await client.racks.create({ name: uniqueName("udp_rack") });
-  const [index, field, a, b] = await createOldChannels(client, [
-    { name: uniqueName("udp_time"), dataType: "timestamp", isIndex: true },
+  const [field, a, b] = await client.channels.create([
     { name: uniqueName("udp_field"), dataType: "float64", virtual: true },
     { name: uniqueName("udp_a"), dataType: "float64", virtual: true },
     { name: uniqueName("udp_b"), dataType: "float64", virtual: true },
   ]);
-  const reads = { "e#m": { index: index.key, channels: { "/a_b": field.key } } };
+  const reads = { "e#m": { channels: { "/a_b": field.key } } };
 
   it("should retrieve the name, rack, and channels of a socket", async () => {
     const socket = await createSocket(client, rack.key);
@@ -52,7 +51,6 @@ describe("UDP.Socket.CHANNELS", async () => {
       before,
     );
     const stored = await client.udp.sockets.retrieve({ key: socket.key });
-    // The record stores no index: each channel holds its own.
     expect(stored.reads).toEqual({ "e#m": { channels: { "/a_b": field.key } } });
     expect(stored.writes).toEqual({ "t#f": { channel: a.key } });
   });

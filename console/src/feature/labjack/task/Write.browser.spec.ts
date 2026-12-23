@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { Synnax, task } from "@synnaxlabs/client";
-import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -467,35 +467,15 @@ describe("Write", () => {
     expect(second.task.config.channels[0].stateChannel).not.toBe(original.stateChannel);
   });
 
-  it("should keep channels on an index and give a new port ones with no index", async () => {
-    const [stateIndex] = await createOldChannels(client, [
-      {
-        name: uniqueName("lj_state_time"),
-        dataType: "timestamp",
-        isIndex: true,
-      },
-    ]);
-    const [state] = await createOldChannels(client, [
-      {
-        name: uniqueName("lj_state"),
-        dataType: "uint8",
-        index: stateIndex.key,
-      },
-    ]);
-    const [cmdIndex] = await createOldChannels(client, [
-      {
-        name: uniqueName("lj_cmd_time"),
-        dataType: "timestamp",
-        isIndex: true,
-      },
-    ]);
-    const [cmd] = await createOldChannels(client, [
-      {
-        name: uniqueName("lj_cmd"),
-        dataType: "uint8",
-        index: cmdIndex.key,
-      },
-    ]);
+  it("should keep its channels and give a new port new ones", async () => {
+    const state = await client.channels.create({
+      name: uniqueName("lj_state"),
+      dataType: "uint8",
+    });
+    const cmd = await client.channels.create({
+      name: uniqueName("lj_cmd"),
+      dataType: "uint8",
+    });
     const dev = await createLabJackDevice(client, {
       properties: {
         DO: { channels: { DIO4: { command: cmd.key, state: state.key } } },
@@ -510,8 +490,8 @@ describe("Write", () => {
     const [dio4, dio5] = created.config.channels;
     expect(dio4.cmdChannel).toBe(cmd.key);
     expect(dio4.stateChannel).toBe(state.key);
-    const added = await client.channels.retrieve([dio5.cmdChannel, dio5.stateChannel]);
-    expect(added.map(({ index }) => index)).toEqual([0, 0]);
+    const added = [dio5.cmdChannel, dio5.stateChannel];
+    expect(new Set([0, cmd.key, state.key, ...added]).size).toBe(5);
   });
 
   it("should show the names deploying gives each channel in the list", async () => {

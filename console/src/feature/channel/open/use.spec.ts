@@ -15,7 +15,7 @@ import {
   type panel,
   video,
 } from "@synnaxlabs/client";
-import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -27,23 +27,17 @@ import { createConsoleWrapper, resolveFocusedTab, selectTestProject } from "@/te
 
 const client = createTestClient();
 
-const createIndexed = async () => {
-  const [index] = await createOldChannels(client, [
-    {
-      name: uniqueName("time"),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    },
-  ]);
-  const [data] = await createOldChannels(client, [
-    {
-      name: uniqueName("data"),
-      dataType: DataType.FLOAT32,
-      index: index.key,
-    },
-  ]);
-  return { index, data };
-};
+const createStamps = async () =>
+  await client.channels.create({
+    name: uniqueName("stamps"),
+    dataType: DataType.TIMESTAMP,
+  });
+
+const createData = async () =>
+  await client.channels.create({
+    name: uniqueName("data"),
+    dataType: DataType.FLOAT32,
+  });
 
 const isResourceOf =
   ({ type }: { type: string }) =>
@@ -74,7 +68,7 @@ describe("Open.viewOf", () => {
 
 describe("Open.use", () => {
   it("should report the line plot it created for a channel", async () => {
-    const { data } = await createIndexed();
+    const data = await createData();
     const { wrapper, store } = await createConsoleWrapper({ client });
     await selectTestProject(store, client);
     const analytics = createTestSink();
@@ -89,7 +83,7 @@ describe("Open.use", () => {
     );
   });
 
-  it("should open a data channel with no index in a line plot", async () => {
+  it("should open a data channel in a line plot", async () => {
     const data = await client.channels.create({
       name: uniqueName("free"),
       dataType: DataType.FLOAT32,
@@ -103,18 +97,8 @@ describe("Open.use", () => {
     await resolveFocusedTab(store, client, isResourceOf(lineplot.TYPE_RESOURCE_ID));
   });
 
-  it.each([
-    ["an index", async () => (await createIndexed()).index],
-    [
-      "a timestamp channel that is not an index",
-      async () =>
-        await client.channels.create({
-          name: uniqueName("stamp"),
-          dataType: DataType.TIMESTAMP,
-        }),
-    ],
-  ])("should open %s in a log", async (_, create) => {
-    const ch = await create();
+  it("should open a timestamp channel in a log", async () => {
+    const ch = await createStamps();
     const { wrapper, store } = await createConsoleWrapper({ client });
     await selectTestProject(store, client);
     const { result } = renderHook(Open.use, { wrapper });
@@ -132,7 +116,7 @@ describe("Open.use", () => {
   });
 
   it("should open a video channel in a video view, even with a log in focus", async () => {
-    const { index } = await createIndexed();
+    const stamps = await createStamps();
     const camera = await client.channels.create({
       name: uniqueName("camera"),
       dataType: DataType.VIDEO,
@@ -142,7 +126,7 @@ describe("Open.use", () => {
     await selectTestProject(store, client);
     const { result } = renderHook(Open.use, { wrapper });
     act(() => {
-      result.current(createResource(channel.resourceID(index.key), index.name));
+      result.current(createResource(channel.resourceID(stamps.key), stamps.name));
     });
     await resolveFocusedTab(store, client, isResourceOf(log.TYPE_RESOURCE_ID));
     act(() => {
@@ -159,8 +143,8 @@ describe("Open.use", () => {
   });
 
   it("should add to the focused plot, and create a new one with newView", async () => {
-    const { data } = await createIndexed();
-    const { data: other } = await createIndexed();
+    const data = await createData();
+    const other = await createData();
     const { wrapper, store } = await createConsoleWrapper({ client });
     await selectTestProject(store, client);
     const { result } = renderHook(Open.use, { wrapper });

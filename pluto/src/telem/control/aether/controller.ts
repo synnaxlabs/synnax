@@ -22,7 +22,7 @@ import {
 } from "@synnaxlabs/client";
 import { EOF, StreamClosed, Unreachable } from "@synnaxlabs/freighter";
 import type { theme } from "@synnaxlabs/lyra/theme";
-import { array, color, type destructor, errors, id, unique } from "@synnaxlabs/x";
+import { array, color, type destructor, errors, id } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
@@ -240,7 +240,7 @@ export class Controller
       // Each command arrives alone, so each channel has times of its own. The Core
       // refuses a kind of time on a writer with no stored data channel.
       const timeGroups = (await client.channels.retrieve(needsControlOf))
-        .filter((c) => !c.virtual && !c.isIndex)
+        .filter((c) => !c.virtual)
         .map((c) => [c.key]);
       const writer = await this.openWriter(client, {
         channels: needsControlOf,
@@ -398,9 +398,9 @@ export class Controller
   }
 }
 
-// controlKeys returns the keys that a write to channels needs control of: each channel
-// and its index. It throws NotFoundError for a channel that does not exist.
-const controlKeys = async (
+// existingKeys returns the keys of channels, each once. It throws NotFoundError for a
+// channel that does not exist.
+const existingKeys = async (
   client: Synnax,
   channels: channel.Key[],
 ): Promise<channel.Key[]> => {
@@ -408,9 +408,7 @@ const controlKeys = async (
   const found = new Set(chans.map(({ key }) => key));
   const missing = channels.find((key) => !found.has(key));
   if (missing != null) throw new NotFoundError(`Found no channel with key ${missing}`);
-  return unique.unique(
-    chans.flatMap((c) => (c.index === 0 ? [c.key] : [c.key, c.index])),
-  );
+  return Array.from(found);
 };
 
 export const setChannelValuePropsZ = z.object({
@@ -443,10 +441,7 @@ export class SetChannelValue
 
   async needsControlOf(client: Synnax): Promise<channel.Key[]> {
     if (this.props.channel === 0) return [];
-    const chan = await client.channels.retrieve(this.props.channel);
-    const keys = [chan.key];
-    if (chan.index !== 0) keys.push(chan.index);
-    return keys;
+    return [(await client.channels.retrieve(this.props.channel)).key];
   }
 
   set(...values: number[]): void {
@@ -494,14 +489,14 @@ export class AcquireChannelControl
   }
 
   async needsControlOf(client: Synnax): Promise<channel.Key[]> {
-    return await controlKeys(client, this.props.channels);
+    return await existingKeys(client, this.props.channels);
   }
 
   set(acquire: boolean): void {
     this.runAsync(async () => {
       const { client } = this.controller.internal;
       if (client == null) return;
-      const keys = await controlKeys(client, this.props.channels);
+      const keys = await existingKeys(client, this.props.channels);
       if (!acquire) await this.controller.releaseAuthority(keys);
       else await this.controller.setAuthority(keys, this.props.authority);
     }, "Failed to set channel authority");

@@ -9,7 +9,6 @@
 
 import { AccessDeniedError, channel } from "@synnaxlabs/client";
 import {
-  createOldChannels,
   createTestClient,
   createTestClientWithPolicy,
   requestsTo,
@@ -205,21 +204,11 @@ describe("channels", () => {
       expect(read).toEqual({});
     });
 
-    it("should give a new field no index beside channels of an older release", async () => {
-      const [index] = await createOldChannels(client, [
-        {
-          name: uniqueName("idx"),
-          dataType: "timestamp",
-          isIndex: true,
-        },
-      ]);
-      const [old] = await createOldChannels(client, [
-        {
-          name: uniqueName("old"),
-          dataType: "float64",
-          index: index.key,
-        },
-      ]);
+    it("should keep the channel of a field and store a new field beside it", async () => {
+      const old = await client.channels.create({
+        name: uniqueName("old"),
+        dataType: "float64",
+      });
       const fields = [
         { ...createField("f1", "/old"), channel: old.key },
         createField("f2", "/new"),
@@ -227,7 +216,6 @@ describe("channels", () => {
       await configure({ fields, namePrefix: uniqueName("src") });
       expect(fields[0].channel).toBe(old.key);
       expect(await client.channels.retrieve(fields[1].channel)).toMatchObject({
-        index: 0,
         virtual: false,
       });
     });

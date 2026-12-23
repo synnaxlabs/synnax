@@ -17,7 +17,6 @@ import {
   ValidationError,
 } from "@synnaxlabs/client";
 import {
-  createOldChannels,
   createTestClient,
   newCalculatedChannel,
   SyntheticCore,
@@ -1113,6 +1112,21 @@ describe("remote", () => {
         expect(source.value().aggregation).toBe("min_max");
       });
 
+      it("should draw xy once a failed read of a device time lands", async () => {
+        const [core, time] = createDeviceTime();
+        const state = { fails: true };
+        const client = connect(core, {
+          readLatest: async (keys, count, tr) => {
+            if (state.fails) throw new Error("stream closed unexpectedly");
+            return core.readLatest(keys, count, tr);
+          },
+        });
+        const source = await draw(core, client, time);
+        expect(source.value().aggregation).toBe("min_max");
+        state.fails = false;
+        await expect.poll(() => source.value().aggregation, POLL).toBe("decimate");
+      });
+
       it("should draw xy against a calculated time without a read of it", async () => {
         const [core, time] = createDeviceTime({ start: NOW });
         const { retrieve } = core.channels;
@@ -1719,22 +1733,9 @@ describe("remote", () => {
       const samples = Array.from({ length: 400 }, (_, i) => i);
       const names = [id.create(), id.create()];
       for (const name of names) {
-        const [index] = await createOldChannels(client, [
-          {
-            name: id.create(),
-            dataType: DataType.TIMESTAMP,
-            isIndex: true,
-          },
-        ]);
-        const [data] = await createOldChannels(client, [
-          {
-            name,
-            dataType: DataType.FLOAT64,
-            index: index.key,
-          },
-        ]);
+        const data = await client.channels.create({ name, dataType: DataType.FLOAT64 });
         await client.write(start, {
-          [index.key]: samples.map(at),
+          time: samples.map(at),
           [data.key]: samples,
         });
       }

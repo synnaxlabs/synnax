@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
@@ -113,28 +113,20 @@ describe("MQTT.Task stored bindings", () => {
 describe("MQTT.Task.saveStored", () => {
   const client = createTestClient();
 
-  const createIndexed = async (name: string) => {
-    const [index] = await createOldChannels(client, [
-      {
-        name: uniqueName(`${name}_time`),
-        dataType: "timestamp",
-        isIndex: true,
-      },
-    ]);
-    const [ch] = await createOldChannels(client, [
+  const createKey = async (name: string) => {
+    const [ch] = await client.channels.create([
       {
         name: uniqueName(name),
         dataType: "float64",
-        index: index.key,
       },
     ]);
     return ch.key;
   };
 
-  /** Creates a broker that reads one message on two indexes. */
-  const createTwoIndexBroker = async () => {
-    const temp = await createIndexed("temp");
-    const hum = await createIndexed("hum");
+  /** Creates a broker that reads two fields of one message. */
+  const createTwoFieldBroker = async () => {
+    const temp = await createKey("temp");
+    const hum = await createKey("hum");
     const message = uuid.create();
     const read = { type: "plain" as const, topic: "plant/a", message };
     const reads = [
@@ -146,8 +138,8 @@ describe("MQTT.Task.saveStored", () => {
     return { broker, reads, message };
   };
 
-  it("should keep the reads of a message on another index when a deploy leaves it alone", async () => {
-    const { broker, reads, message } = await createTwoIndexBroker();
+  it("should keep the reads of a message that a deploy leaves alone", async () => {
+    const { broker, reads, message } = await createTwoFieldBroker();
     const field = uuid.create();
     const stored = MQTT.Task.storedBrokerOf(broker);
     expect(stored.properties.read[`plant/a#${message}`].channels).toEqual({
@@ -173,9 +165,9 @@ describe("MQTT.Task.saveStored", () => {
   });
 
   it("should replace every read of a message that a deploy changes", async () => {
-    const { broker, message } = await createTwoIndexBroker();
+    const { broker, message } = await createTwoFieldBroker();
     const stored = MQTT.Task.storedBrokerOf(broker);
-    const next = await createIndexed("next");
+    const next = await createKey("next");
     const before = stored.properties;
     const properties = {
       ...before,
