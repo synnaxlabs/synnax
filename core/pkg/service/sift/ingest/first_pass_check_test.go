@@ -97,9 +97,7 @@ var _ = Describe("Check: values written while a stream reads its backlog", func(
 			Expect(w.Close()).To(Succeed())
 		}
 		Expect(sent(other)()).To(BeNumerically("<", count), "the backlog ended first")
-		// The engine reads each sample of each channel on its own here, which takes a
-		// slow host more than 10 s.
-		Eventually(sent(other)).WithTimeout(time.Minute).Should(Equal(count))
+		Eventually(sent(other)).WithTimeout(30 * time.Second).Should(Equal(count))
 		counts := func() map[string]int {
 			out := make(map[string]int, lates)
 			for _, ch := range late {
@@ -109,7 +107,7 @@ var _ = Describe("Check: values written while a stream reads its backlog", func(
 			}
 			return out
 		}
-		Eventually(counts).WithTimeout(time.Minute).
+		Eventually(counts).WithTimeout(10*time.Second).
 			Should(BeEmpty(), "values at Sift of each channel that lacks some")
 		e.Stop()
 		Eventually(done).Should(Receive(Succeed()))
