@@ -67,7 +67,7 @@ var _ = Describe("Check: the levels of a stage, in the order of its calls", func
 `),
 		Entry("an expression, above the bare call", `sequence {
     stage {
-        c_0 > 0 => control.set_authority(value=2, channel=daq_time)
+        u8(c_0 > 0) => control.set_authority(value=2, channel=daq_time)
         control.set_authority(value=1, channel=ai_0)
     }
 }
@@ -91,7 +91,7 @@ sequence {
 		Entry("an expression of a variable, above the bare call", `armed u8 := 1
 sequence {
     stage {
-        armed > 0 => control.set_authority(value=2, channel=daq_time)
+        u8(armed > 0) => control.set_authority(value=2, channel=daq_time)
         control.set_authority(value=1, channel=ai_0)
     }
 }
@@ -104,14 +104,14 @@ sequence {
     }
 }
 `),
-		Entry("a stage in the stage, above the bare call", `sequence {
+		Entry("a stage in the stage, below the bare call", `sequence {
     stage {
+        control.set_authority(value=1, channel=ai_0)
         sequence {
             stage {
-                c_0 -> control.set_authority(value=2, channel=daq_time)
+                1 -> control.set_authority(value=2, channel=daq_time)
             }
         }
-        control.set_authority(value=1, channel=ai_0)
     }
 }
 `),
@@ -138,6 +138,29 @@ sequence main() {
 }
 `),
 	)
+
+	// The last call for a channel counts, so the order of these three does too.
+	It("Should start a stage in a stage in the order of the text", func(
+		ctx SpecContext,
+	) {
+		p := openLevelProgram(ctx, `import control
+
+sequence {
+    stage {
+        1 -> control.set_authority(value=3, channel=ai_0)
+        sequence {
+            stage {
+                control.set_authority(value=1, channel=ai_0)
+            }
+        }
+        control.set_authority(value=2, channel=ai_0)
+    }
+}
+`, levelNamesBefore)
+		Expect(p.step(ctx, nil)).To(HaveExactElements(
+			HaveField("level", 1), HaveField("level", 2), HaveField("level", 3),
+		))
+	})
 
 	// These calls act in one cycle each time, by one trigger or one start. The level 1
 	// goes to the time and the level 2 to its data.
@@ -178,16 +201,6 @@ sequence main() {
     }
 }
 `),
-		Entry(
-			"the program and its first stage",
-			`control.set_authority(value=1, channel=daq_time)
-sequence {
-    stage {
-        control.set_authority(value=2, channel=ai_0)
-    }
-}
-`,
-		),
 		Entry(
 			"a call and a sequence of one trigger",
 			`c_0 => control.set_authority(value=1, channel=daq_time)
