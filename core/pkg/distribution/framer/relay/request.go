@@ -42,10 +42,9 @@ type Response struct {
 	// series that it keeps, of another channel, that names the clock. It never leaves
 	// the Core.
 	Repeats channel.Keys `json:"-"`
-	// Aligned marks a frame of a calculation session. A streamer keeps each stamp of
-	// the clocks that its kept series name, also a stamp that it already got, and
-	// passes the mark on, so a layer that joins responses can keep these frames apart.
-	// It never leaves the Core.
+	// Aligned marks a frame of a calculation session. A streamer passes the mark on, so
+	// a layer that joins responses can keep these frames apart. It never leaves the
+	// Core.
 	Aligned bool `json:"-"`
 	// KeepAlive marks an empty response emitted on the wire so the client can detect a
 	// silently dead connection. The relay never sets it; the API layer's response
@@ -80,8 +79,4 @@ type Response struct {
 	// owed holds the clocks whose time series in Frame a streamer keeps although no
 	// series of Frame names them. The delta sets it for each streamer.
 	owed channel.Keys
-	// sent holds the stretches of the clocks of Repeats whose stamps a streamer got
-	// because it was owed them, and drops from the series of those clocks in Frame. The
-	// delta sets it for each streamer.
-	sent []sentStamps
 }
