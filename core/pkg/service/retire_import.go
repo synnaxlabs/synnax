@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -31,7 +32,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -46,6 +46,7 @@ var lastV062 = map[string]imex.Version{
 	string(resource.TypeArc):                 4,
 	arcversions.FileType(arc.TypeAutomation): 4,
 	arcversions.FileType(arc.TypeModule):     4,
+	"http_write":                             4,
 	kafka.WriteTaskType:                      0,
 	mqtt.EdgeTaskType:                        2,
 	mqtt.WriteTaskType:                       2,
@@ -54,6 +55,7 @@ var lastV062 = map[string]imex.Version{
 // indexImport takes the channel links of a v0.62 file off the index channels that the
 // upgrade removed.
 type indexImport struct {
+	ins          alamos.Instrumentation
 	framer       *framer.Service
 	channels     *channel.Service
 	calculations *calculation.Service
@@ -255,16 +257,18 @@ func (m importMove) replace(
 	return gorp.NewTarget(string(resource.TypeChannel), p.key), true, nil
 }
 
-// warn tells a person that the record lost its link to the channel of clock.
+// warn tells a person that the record lost its link to the channel of clock. It logs
+// the warning when the importer may not create a status, since the import must not
+// fail.
 func (m importMove) warn(
 	ctx context.Context,
 	tx gorp.Tx,
 	clock channel.RetiredClock,
 	problem string,
 ) error {
-	return m.statuses.NewWriter(tx).Set(ctx, &status.Status[any]{
+	opts := imex.ImportOptions{Allows: m.allows}
+	return opts.Warn(ctx, tx, m.statuses, m.ins, status.Status[any]{
 		Name:    m.name,
-		Variant: status.VariantWarning,
 		Message: "Imported without a time channel",
 		Description: fmt.Sprintf(
 			"The file reads the time channel %s, which the upgrade to v0.63 removed, "+
@@ -272,7 +276,6 @@ func (m importMove) warn(
 			m.label(clock),
 			problem,
 		),
-		Time: telem.Now(),
 	})
 }
 
@@ -293,8 +296,7 @@ type importPlan struct {
 	// key is the channel that the link moves to, or 0 when the import makes one.
 	key channel.Key
 	// path is the path of the channel that the link moves to, or empty when the
-	// importer
-	// cannot retrieve a folder on it.
+	// importer cannot retrieve a folder on it.
 	path string
 	// source and place are those of the channel to make.
 	source channel.Key
@@ -401,7 +403,7 @@ func (i indexImport) channel(
 	for n, user := range users {
 		u := retired.User{Key: user.Key(), Path: paths[n]}
 		if len(users) > 1 && !user.Virtual {
-			if u.Last, err = lastStamp(ctx, i.framer, u.Key); err != nil {
+			if u.Last, err = lastStamp(ctx, i.ins, i.framer, u.Key); err != nil {
 				return retired.Channel{}, err
 			}
 		}
@@ -440,8 +442,7 @@ func (i indexImport) kept(
 }
 
 // retrieveReadable returns the channels of keys that have a record and that readable
-// allows, in
-// key order, and the path of each.
+// allows, in key order, and the path of each.
 func retrieveReadable(
 	ctx context.Context,
 	snap gorp.Snapshot,

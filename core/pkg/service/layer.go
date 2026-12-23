@@ -1203,6 +1203,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		return nil, err
 	}
 	imports := indexImport{
+		ins:          cfg.Child("import"),
 		framer:       cfg.Distribution.Framer,
 		channels:     l.Channel,
 		calculations: l.Calculation,
@@ -2054,6 +2055,7 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "schematic", Name: "nodes.config.states.source.command"}: keep,
 			{Table: "schematic", Name: "nodes.config.states.source.key"}:     retarget,
 			{Table: "table", Name: "rows.cells.config.channel"}:              retarget,
+			{Table: "table", Name: "rows.cells.config.sparkline.channels"}:   retarget,
 			{Table: "lineplot", Name: "channels"}:                            retarget,
 			{Table: "log", Name: "channels.channel"}:                         retarget,
 			{Table: "video", Name: "channel"}:                                retarget,
@@ -2114,6 +2116,7 @@ var channelViews = set.New(
 	gorp.ReferenceID{Table: "schematic", Name: "nodes.config.states.source.key"},
 	gorp.ReferenceID{Table: "schematic", Name: "edges.config.states.source.key"},
 	gorp.ReferenceID{Table: "table", Name: "rows.cells.config.channel"},
+	gorp.ReferenceID{Table: "table", Name: "rows.cells.config.sparkline.channels"},
 	gorp.ReferenceID{Table: "lineplot", Name: "channels"},
 	gorp.ReferenceID{Table: "log", Name: "channels.channel"},
 	gorp.ReferenceID{Table: "video", Name: "channel"},

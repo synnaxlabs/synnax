@@ -180,9 +180,9 @@ func (c *Calculator) save(ctx context.Context, report Report, st Status) bool {
 		sentences := make([]string, len(c.skips), len(c.skips)+1)
 		for i, skip := range c.skips {
 			sentences[i] = fmt.Sprintf(
-				"%[1]s did not use some samples of %[2]s (%[3]d), because their times "+
-					"did not arrive. The stored data is complete. Check the writer "+
-					"that gives the times of %[2]s.",
+				"%[1]s may have left out some samples of %[2]s (%[3]d), because their "+
+					"times did not arrive. The stored data is complete. Check the "+
+					"writer that gives the times of %[2]s.",
 				c.Channel().Name,
 				skip.Name,
 				skip.Key,

@@ -31,7 +31,10 @@ export interface UseDragAndDropProps {
 }
 
 export interface DragAndDrop {
-  /** Returns whether the item of the key accepts the dragged items. */
+  /**
+   * Returns whether the item of the key accepts the dragged items. The key of the root
+   * asks the item of the root's type.
+   */
   canDrop: (key: string, dragging: Haul.DraggingState) => boolean;
   /** Moves the dropped items under the item of the key with drop, the item's handler.
    * Returns the items it moves. */
@@ -64,7 +67,9 @@ export const useDragAndDrop = ({
     const dropped = Base.filterHaulItems(items);
     if (dropped.length === 0 || source.type !== Base.HAUL_TYPE) return null;
     if (dropped.some((item) => item.key === key)) return null;
-    const destination = store.get(key);
+    const atRoot = key === resource.idToString(root);
+    // The tree does not show its root, so the root has no name to give.
+    const destination = atRoot ? { key, id: root, name: "" } : store.get(key);
     if (destination == null) return null;
     // An item inside another dragged item travels with it. Moving it explicitly would
     // re-parent it onto the destination as a sibling of its own parent.
@@ -75,7 +80,7 @@ export const useDragAndDrop = ({
       name: store.get(key)?.name ?? key,
       ancestors: store.getAncestors(key),
     }));
-    const ancestors = store.getAncestors(key);
+    const ancestors = atRoot ? [] : store.getAncestors(key);
     const move = { source, items, root, destination, ancestors, moved };
     if (!resolveItem(destination.id.type).canDrop(move)) return null;
     // A drop re-parents the dragged items, so the grant is read on them and not on the

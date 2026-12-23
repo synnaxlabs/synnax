@@ -365,7 +365,7 @@ func (s *streamer) forward(
 			received++
 			// A frame buffered before a key update can hold channels the streamer no
 			// longer wants, and samples of an added channel whose clocks it was not
-			// owed when it accepted the frame.
+			// owed when it accepted the frame. So it gets the keys that both sets hold.
 			ks := s.keys.Load()
 			keys := ks.keys
 			if r.accepted != ks {

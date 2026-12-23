@@ -46,15 +46,14 @@ type storedProgram struct {
 	store func(context.Context, retired.Result) error
 }
 
-// programs returns each Arc and calculation that uses an index of retiring or p.stays,
-// with the indexes that any of them uses. A text can name an index that no list of its
-// record holds yet, so programs looks for the names in the texts. A program that sets a
-// level also uses the index of each data channel that it holds (retired.Held).
+// programs returns each Arc and calculation that uses an index of using, with the
+// indexes that any of them uses. A text can name an index that no list of its record
+// holds yet, so programs looks for the names in the texts. A program that sets a level
+// also uses the index of each data channel that it holds (retired.Held).
 func (p *retirePass) programs(
 	ctx context.Context,
-	retiring channel.Keys,
+	using channel.Keys,
 ) ([]storedProgram, set.Set[channel.Key], error) {
-	using := slices.Concat(retiring, p.stays.Slice())
 	var indexes []channel.Channel
 	if err := p.channels.NewRetrieve().
 		Where(channel.MatchKeys(using...)).
@@ -76,9 +75,12 @@ func (p *retirePass) programs(
 		found []storedProgram
 		named = make(set.Set[channel.Key])
 		names = resolver.New(p.channels, p.tx)
+		inNFC = lo.SliceToMap(indexes, func(c channel.Channel) (channel.Key, string) {
+			return c.Key(), norm.NFC.String(c.Name)
+		})
 	)
 	for _, prog := range all {
-		used, err := prog.uses(ctx, indexes, timing, names)
+		used, err := prog.uses(ctx, inNFC, timing, names)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -90,13 +92,12 @@ func (p *retirePass) programs(
 	return found, named, nil
 }
 
-// uses returns the keys of the channels of indexes that prog can use: it holds or can
-// name one, or it sets a level and holds a data channel of one. timing holds the
-// indexes
-// of each data channel.
+// uses returns the keys of indexes that prog can use: it holds or can name one, or it
+// sets a level and holds a data channel of one. indexes holds the name of each index in
+// NFC, and timing the indexes of each data channel.
 func (prog storedProgram) uses(
 	ctx context.Context,
-	indexes []channel.Channel,
+	indexes map[channel.Key]string,
 	timing map[channel.Key]channel.Keys,
 	names symbol.Resolver,
 ) (set.Set[channel.Key], error) {
@@ -110,19 +111,24 @@ func (prog storedProgram) uses(
 	for key := range leveled {
 		used.Add(timing[key]...)
 	}
-	for _, index := range indexes {
-		if slices.Contains(prog.held, index.Key()) || prog.canName(index.Name) {
-			used.Add(index.Key())
+	canName := prog.namer()
+	for key, name := range indexes {
+		if slices.Contains(prog.held, key) || canName(name) {
+			used.Add(key)
 		}
 	}
 	return used, nil
 }
 
-// canName reports whether a text of prog can hold a path whose last segment is name.
-func (prog storedProgram) canName(name string) bool {
-	return lo.SomeBy(prog.Sources, func(src channelv1.Source) bool {
-		return canName(src.Text, name)
+// namer returns a function that reports whether a text of prog can hold a path whose
+// last segment is name, which is in NFC, as Arc compares names.
+func (prog storedProgram) namer() func(name string) bool {
+	texts := lo.Map(prog.Sources, func(src channelv1.Source, _ int) string {
+		return norm.NFC.String(src.Text)
 	})
+	return func(name string) bool {
+		return lo.SomeBy(texts, func(text string) bool { return canName(text, name) })
+	}
 }
 
 // storedPrograms returns each Arc and calculation of the Core.
@@ -182,11 +188,11 @@ func (p *retirePass) arcProgram(a arc.Arc) storedProgram {
 	return prog
 }
 
-// canName reports whether text can hold a path whose last segment is name. Arc compares
-// names in NFC. A text can escape a quote or a backslash, so one that holds a backslash
-// can name each channel with one of the two in its name.
+// canName reports whether text can hold a path whose last segment is name, both in NFC.
+// A text can escape a quote or a backslash, so one that holds a backslash can name each
+// channel with one of the two in its name.
 func canName(text, name string) bool {
-	return strings.Contains(norm.NFC.String(text), norm.NFC.String(name)) ||
+	return strings.Contains(text, name) ||
 		strings.ContainsAny(name, `'\`) && strings.Contains(text, `\`)
 }
 
@@ -200,7 +206,9 @@ func (p *retirePass) convert(
 	ctx context.Context,
 	retiring channel.Keys,
 ) (needed channel.Keys, store func(context.Context) error, err error) {
-	programs, named, err := p.programs(ctx, retiring)
+	programs, named, err := p.programs(
+		ctx, slices.Concat(retiring, p.stays.Slice()),
+	)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -347,6 +355,9 @@ func (p *retirePass) retiredChannel(
 	ctx context.Context,
 	key channel.Key,
 ) (retired.Channel, error) {
+	if ch, ok := p.retired[key]; ok {
+		return ch, nil
+	}
 	path, err := p.path(ctx, key)
 	if err != nil {
 		return retired.Channel{}, err
@@ -359,12 +370,13 @@ func (p *retirePass) retiredChannel(
 		}
 		// The newest sample picks between users.
 		if len(p.users[key]) > 1 && !p.facts[user].Virtual {
-			if u.Last, err = lastStamp(ctx, p.framer, user); err != nil {
+			if u.Last, err = lastStamp(ctx, p.ins, p.framer, user); err != nil {
 				return retired.Channel{}, err
 			}
 		}
 		ch.Users = append(ch.Users, u)
 	}
+	p.retired[key] = ch
 	return ch, nil
 }
 

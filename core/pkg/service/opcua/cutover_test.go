@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -32,6 +33,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v3"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
@@ -60,6 +63,7 @@ var _ = Describe("Cutover", func() {
 		}
 	}
 
+	allowAll := func(access.Action, resource.ID) bool { return true }
 	open := func(ctx SpecContext) *opcua.Service {
 		GinkgoHelper()
 		return MustOpen(opcua.OpenService(ctx, serviceConfig()))
@@ -1020,7 +1024,9 @@ var _ = Describe("Cutover", func() {
 				decoded := MustSucceed(svc.Read.Decode(ctx, v2.Version, file(in)))
 				var out msgpack.EncodedJSON
 				Expect(e.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-					out, err = decoded.Import(ctx, tx, "Tank farm", nil)
+					out, err = decoded.Import(
+						ctx, tx, "Tank farm", imex.ImportOptions{Allows: allowAll},
+					)
 					return err
 				})).To(Succeed())
 				Expect(out["time"]).To(HaveKeyWithValue("node_id", node(time)))
@@ -1139,7 +1145,9 @@ var _ = Describe("Cutover", func() {
 				decoded := MustSucceed(svc.Read.Decode(ctx, v2.Version, file(in)))
 				var out msgpack.EncodedJSON
 				Expect(e.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-					out, err = decoded.Import(ctx, tx, "Tank farm", nil)
+					out, err = decoded.Import(
+						ctx, tx, "Tank farm", imex.ImportOptions{Allows: allowAll},
+					)
 					return err
 				})).To(Succeed())
 				Expect(out["time"]).To(HaveKeyWithValue("node_id", node(time)))
@@ -1393,6 +1401,39 @@ var _ = Describe("Cutover", func() {
 				HaveKeyWithValue("channel", BeNumerically("==", keys["A"])),
 			)))
 		})
+
+		It("Should keep each channel of a v0.63 file that reads a v0.62 index as data",
+			func(ctx SpecContext) {
+				Expect(gorp.WrapWriter[channel.Key, *channel.RetiredClock](e.db).Set(
+					ctx,
+					&channel.RetiredClock{
+						Key: keys["A"], Path: "A", Users: channel.Keys{keys["a"]},
+					},
+				)).To(Succeed())
+				svc := open(ctx)
+				out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, v3.Version,
+					msgpack.EncodedJSON{"channels": []any{
+						map[string]any{
+							"key": "A", "node_id": node("A"), "channel": keys["A"],
+						},
+						map[string]any{
+							"key": "a", "node_id": node("a"), "channel": keys["a"],
+						},
+					}},
+				)).Normalize(ctx, e.db))
+				Expect(out).ToNot(HaveKey("time"))
+				Expect(out["channels"]).To(HaveExactElements(
+					SatisfyAll(
+						HaveKeyWithValue("node_id", node("A")),
+						HaveKeyWithValue("channel", BeNumerically("==", keys["A"])),
+					),
+					SatisfyAll(
+						HaveKeyWithValue("node_id", node("a")),
+						HaveKeyWithValue("channel", BeNumerically("==", keys["a"])),
+					),
+				))
+			},
+		)
 
 		DescribeTable("Should give a time node to a config that skips the stored steps",
 			func(

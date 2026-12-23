@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/content"
@@ -54,7 +55,7 @@ type readResolver struct {
 // enumerations of its fields, or nil when cfg holds no inline fields. One write stores
 // one task, so when the fields of an endpoint have more than one time, cfg reads only
 // the fields of the first. The write then also sets a warning status that names the
-// others.
+// others. An import has no inline fields here, since importInline moved them.
 func (r readResolver) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -71,41 +72,86 @@ func (r readResolver) resolve(
 	if err != nil {
 		return nil, err
 	}
-	in := enumeration.NewPendingInterner()
-	resolved, ok, err := v5.ResolveReadConfig(
-		ctx, snap, r.imported, name, cfg, in.Intern, v5.NoteLift(r.ins, cfg.Key),
-	)
+	l, ok, err := r.lift(ctx, snap, name, cfg)
 	if err != nil {
 		return nil, err
 	}
 	pending := make(map[icd.Key]icd.ICD)
 	if ok {
-		pending[resolved.ICD.Key] = resolved.ICD
+		pending[l.ICD.Key] = l.ICD
 	}
-	err = r.check(ctx, snap, cfg, pending, in.Pending(), keep)
+	err = r.check(ctx, snap, cfg, pending, l.enumerations, keep)
 	if err != nil || !ok {
 		return nil, err
 	}
 	return func(ctx context.Context, tx gorp.Tx) error {
-		err := r.enumerations.NewWriter(tx).CreateMany(ctx, in.Pending())
-		if err != nil {
+		if err := r.create(ctx, tx, l); err != nil {
 			return err
 		}
-		if err = r.icds.NewWriter(tx).Create(ctx, &resolved.ICD); err != nil {
-			return err
+		warning, ok := unreadWarning(name, l.ResolvedRead)
+		if !ok {
+			return nil
 		}
-		return r.reportUnread(ctx, tx, name, resolved)
+		warning.Variant, warning.Time = status.VariantWarning, telem.Now()
+		return r.statuses.NewWriter(tx).Set(ctx, &warning)
 	}, nil
 }
 
-// reportUnread sets a warning status that names each field of resolved.Further, which
-// the task named name does not read. It does nothing when there is none.
-func (r readResolver) reportUnread(
+// importInline is resolve for the inline requests and fields of cfg, a config from a
+// file. It creates the ICD and the enumerations, and warns through opts.
+func (r readResolver) importInline(
 	ctx context.Context,
 	tx gorp.Tx,
 	name string,
-	resolved v5.ResolvedRead,
+	opts imex.ImportOptions,
+	_ bool,
+	cfg *ReadConfig,
 ) error {
+	l, ok, err := r.lift(ctx, tx, name, cfg)
+	if err != nil || !ok {
+		return err
+	}
+	if err = r.create(ctx, tx, l); err != nil {
+		return err
+	}
+	if warning, ok := unreadWarning(name, l.ResolvedRead); ok {
+		return opts.Warn(ctx, tx, r.statuses, r.ins, warning)
+	}
+	return nil
+}
+
+// liftedRead is what the lift of an inline config makes and does not store.
+type liftedRead struct {
+	v5.ResolvedRead
+	enumerations []enumeration.Enumeration
+}
+
+// lift moves the inline requests and fields of cfg into a new ICD named name. It
+// returns false when cfg holds none.
+func (r readResolver) lift(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	name string,
+	cfg *ReadConfig,
+) (liftedRead, bool, error) {
+	in := enumeration.NewPendingInterner()
+	resolved, ok, err := v5.ResolveReadConfig(
+		ctx, snap, r.imported, name, cfg, in.Intern, v5.NoteLift(r.ins, cfg.Key),
+	)
+	return liftedRead{ResolvedRead: resolved, enumerations: in.Pending()}, ok, err
+}
+
+// create stores the enumerations and the ICD of l.
+func (r readResolver) create(ctx context.Context, tx gorp.Tx, l liftedRead) error {
+	if err := r.enumerations.NewWriter(tx).CreateMany(ctx, l.enumerations); err != nil {
+		return err
+	}
+	return r.icds.NewWriter(tx).Create(ctx, &l.ICD)
+}
+
+// unreadWarning returns a warning that names each field of resolved.Further, which the
+// task named name does not read. It returns false when there is none.
+func unreadWarning(name string, resolved v5.ResolvedRead) (status.Status[any], bool) {
 	icds := map[icd.Key]icd.ICD{resolved.ICD.Key: resolved.ICD}
 	var unread []string
 	for _, cfg := range resolved.Further {
@@ -117,11 +163,10 @@ func (r readResolver) reportUnread(
 		}
 	}
 	if len(unread) == 0 {
-		return nil
+		return status.Status[any]{}, false
 	}
-	return r.statuses.NewWriter(tx).Set(ctx, &status.Status[any]{
+	return status.Status[any]{
 		Name:    name,
-		Variant: status.VariantWarning,
 		Message: "Imported a task without some of its fields",
 		Description: fmt.Sprintf(
 			"A read of an endpoint now stores all its values at one time. The file "+
@@ -131,8 +176,7 @@ func (r readResolver) reportUnread(
 			strings.Join(unread, ", "),
 			resolved.ICD.Name,
 		),
-		Time: telem.Now(),
-	})
+	}, true
 }
 
 // fieldNames returns the name of the time field of rm and of each field that rm binds,

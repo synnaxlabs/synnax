@@ -353,8 +353,8 @@ class WriteFrameAdapter:
         for the open of the writer: the clock of each group, in their order, or the one
         clock of a writer that declared no groups.
         """
-        stored = [key for key, ch in self._channels.items() if not ch.virtual]
-        groups = [stored] if self.time_groups is None else self.time_groups
+        stored = {key: None for key, ch in self._channels.items() if not ch.virtual}
+        groups = [list(stored)] if self.time_groups is None else self.time_groups
         self._clocks = {
             key: clock
             for group, clock in zip(groups, clocks, strict=False)

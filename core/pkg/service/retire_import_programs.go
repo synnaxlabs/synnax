@@ -210,9 +210,10 @@ func (p importPass) bind(
 ) ([]channel.Channel, error) {
 	var names []channel.Channel
 	holders := make(map[string]int)
+	canName := prog.namer()
 	for _, key := range slices.Sorted(maps.Keys(p.clocks)) {
 		index := indexChannel(p.clocks[key])
-		if !prog.canName(index.Name) {
+		if !canName(norm.NFC.String(index.Name)) {
 			continue
 		}
 		users, _, err := retrieveReadable(
@@ -362,10 +363,10 @@ func (p importPass) move(
 func (p importPass) plan(ctx context.Context, a arc.Arc) (programMove, error) {
 	prog := p.pass.arcProgram(a)
 	timing := make(map[channel.Key]channel.Keys)
-	indexes := make([]channel.Channel, 0, len(p.clocks))
-	for _, key := range slices.Sorted(maps.Keys(p.clocks)) {
-		indexes = append(indexes, indexChannel(p.clocks[key]))
-		for _, user := range p.clocks[key].Users {
+	indexes := make(map[channel.Key]string, len(p.clocks))
+	for key, clock := range p.clocks {
+		indexes[key] = norm.NFC.String(indexChannel(clock).Name)
+		for _, user := range clock.Users {
 			timing[user] = append(timing[user], key)
 		}
 	}

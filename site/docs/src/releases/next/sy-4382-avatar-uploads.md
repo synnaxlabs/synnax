@@ -5,8 +5,8 @@ section: feature
 ### Put a face to each user
 
 - Upload a picture under **Settings > Profile**, and other users see it beside your name
-  at once, with no reload. The Console cuts the picture to a square and turns a phone
-  photo upright. A user with no picture shows their initials.
+  at once, with no reload. Move, zoom, and rotate the picture to frame your face before
+  you save it. A user with no picture shows their initials.
 - The top bar has your picture and the Core's status side by side. Your picture opens
   your account: your profile, API keys, the theme, and **Log out**. The status opens the
   Core: its address, its version, and **Disconnect**.
