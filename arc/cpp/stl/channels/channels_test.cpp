@@ -3769,7 +3769,7 @@ void emplace_part(
 /// @brief it should give the samples of the series that a frame added, and their times,
 /// in one cycle, and then those of the next frame alone.
 TEST(JoinSeriesTest, GivesTheSamplesOfAllSeriesWithTheirTimesAtOnce) {
-    OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T, 0}});
+    OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T}});
     auto checker = ASSERT_NIL_P(on.s->node("source"));
     bool changed = false;
     for (const int64_t first: {1, 4}) {
@@ -3860,7 +3860,7 @@ TEST(JoinSeriesTest, GivesEachSampleItsOwnTime) {
 
 /// @brief it should give one series with no clock each cycle.
 TEST(JoinSeriesTest, LeavesSeriesWithNoClockApart) {
-    const OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T, 0}});
+    const OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T}});
     ::x::telem::Frame frame(2);
     emplace_part(frame, 10, ::x::telem::Series(1.0f), {}, 0, 0);
     emplace_part(frame, 10, ::x::telem::Series(2.0f), {}, 0, 2);
