@@ -110,16 +110,22 @@ x::errors::Error check_results(const size_t results, const size_t nodes) {
 /// @brief sends a request for total nodes in parts of at most limit nodes, or in one
 /// part when limit is 0. Calls send with the offset and node count of each part. When
 /// the server refuses a part as too large, sets limit to half of that part and sends
-/// from the same offset again.
+/// from the same offset again, or returns the refusal when stops_when_refused is set.
 /// @returns the first error of send that a smaller part cannot fix.
 template<typename Send>
-x::errors::Error send_parts(const size_t total, uint32_t &limit, const Send &send) {
+x::errors::Error send_parts(
+    const size_t total,
+    uint32_t &limit,
+    const Send &send,
+    const bool stops_when_refused = false
+) {
     for (size_t offset = 0; offset < total;) {
         const size_t left = total - offset;
         const size_t count = limit == 0 ? left : std::min<size_t>(limit, left);
         if (const x::errors::Error err = send(offset, count)) {
             if (count == 1 || !err.matches(errors::TOO_MANY_OPERATIONS)) return err;
             limit = static_cast<uint32_t>(count / 2);
+            if (stops_when_refused) return err;
         } else
             offset += count;
     }
@@ -406,7 +412,8 @@ Pool::Connection::update_namespaces(const UA_DataValue &value) {
 
 std::pair<types::ReadResponse, x::errors::Error> Pool::Connection::read(
     const UA_ReadRequest &req,
-    const std::chrono::steady_clock::time_point deadline
+    const std::chrono::steady_clock::time_point deadline,
+    const bool stops_when_refused
 ) const {
     const size_t total = req.nodesToReadSize;
     types::ReadResponse out;
@@ -428,7 +435,8 @@ std::pair<types::ReadResponse, x::errors::Error> Pool::Connection::read(
                 return count_err;
             merge_part(out, res, offset, total, UA_TYPES[UA_TYPES_DATAVALUE]);
             return x::errors::NIL;
-        }
+        },
+        stops_when_refused
     );
     if (err) return {types::ReadResponse(), err};
     return {std::move(out), x::errors::NIL};

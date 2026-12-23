@@ -546,7 +546,9 @@ std::pair<VariableType, bool> variable_type(
 /// ValueRank. When a DataType is abstract or unknown, or a ValueRank allows both a
 /// scalar and an array, the current value tells the type.
 /// @returns one type for each reference, unknown for a node that is not a variable, or
-/// errors::DEADLINE_EXCEEDED if deadline stops the reads.
+/// errors::DEADLINE_EXCEEDED if deadline stops the reads. A read that the server
+/// refuses as too large lowers the limit of conn and returns
+/// errors::TOO_MANY_OPERATIONS.
 std::pair<std::vector<VariableType>, x::errors::Error> variable_types(
     const connection::Pool::Connection &conn,
     const std::span<const types::Reference> refs,
@@ -562,7 +564,7 @@ std::pair<std::vector<VariableType>, x::errors::Error> variable_types(
         variables.push_back(i);
     }
     if (variables.empty()) return {std::move(out), x::errors::NIL};
-    auto [res, err] = conn.read(req.build(), deadline);
+    auto [res, err] = conn.read(req.build(), deadline, true);
     if (err) return {{}, err};
     const auto *results = res.get().results;
     std::vector<size_t> unknown;
@@ -581,7 +583,7 @@ std::pair<std::vector<VariableType>, x::errors::Error> variable_types(
         unknown.push_back(j);
     }
     if (unknown.empty()) return {std::move(out), x::errors::NIL};
-    auto [value_res, value_err] = conn.read(values.build(), deadline);
+    auto [value_res, value_err] = conn.read(values.build(), deadline, true);
     if (value_err) return {{}, value_err};
     for (size_t k = 0; k < unknown.size(); ++k) {
         const auto j = unknown[k];
@@ -625,9 +627,9 @@ std::pair<std::vector<types::Node>, x::errors::Error> to_nodes(
             part,
             late ? NO_DEADLINE : deadline
         );
-        // A step that lowers the limit can take many requests, so the deadline can pass
-        // inside it. The first step then starts again at the new limit.
         if (!late && err.matches(errors::DEADLINE_EXCEEDED)) continue;
+        // The next step fits the lower limit, so a late first step stays short.
+        if (conn.server().max_nodes_per_read != limit) continue;
         if (err) return {{}, err};
         for (size_t i = 0; i < part.size(); ++i)
             nodes.emplace_back(

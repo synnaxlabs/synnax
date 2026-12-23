@@ -313,7 +313,9 @@ public:
 
         /// @brief reads the attributes that req names, in as many requests as the
         /// server's limit needs. Sends no request once deadline passes, so a request
-        /// sent before it can still run for the client timeout.
+        /// sent before it can still run for the client timeout. When the server refuses
+        /// a request as too large, lowers the limit in server() and sends smaller
+        /// requests, or stops when stops_when_refused is set.
         /// @returns errors::NO_CONNECTION without sending req when the connection is
         /// lost, errors::DEADLINE_EXCEEDED when deadline stops the read, the error of
         /// the service result, or errors::CRITICAL when the server returns a result
@@ -321,7 +323,8 @@ public:
         [[nodiscard]] std::pair<types::ReadResponse, x::errors::Error> read(
             const UA_ReadRequest &req,
             std::chrono::steady_clock::time_point deadline =
-                std::chrono::steady_clock::time_point::max()
+                std::chrono::steady_clock::time_point::max(),
+            bool stops_when_refused = false
         ) const;
 
         /// @brief writes the values in req, in as many requests as the server's limit

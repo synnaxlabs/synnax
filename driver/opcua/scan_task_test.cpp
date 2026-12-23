@@ -1967,12 +1967,18 @@ TEST_F(TestScanTask, testBrowseSplitsAtHiddenLimit) {
 
 /// @brief starts a server whose Generated folder holds the variables, which waits 100
 /// ms before it handles each request and takes the type of one variable in each Read.
-std::unique_ptr<testutil::Server>
-start_slow_server(const std::uint32_t variables, const bool limits_hidden = false) {
+std::unique_ptr<testutil::Server> start_slow_server(
+    const std::uint32_t variables,
+    const bool limits_hidden = false,
+    const std::uint32_t max_references_per_node = 0
+) {
     auto cfg = testutil::ServerConfig::create_default();
     cfg.generated_variables = variables;
-    cfg.max_nodes_per_read = 2;
+    // The Driver reads three nodes in one request when it connects, so a lower hidden
+    // limit would not stay unknown until the browse.
+    cfg.max_nodes_per_read = 3;
     cfg.limits_hidden = limits_hidden;
+    cfg.max_references_per_node = max_references_per_node;
     auto server = std::make_unique<testutil::Server>(cfg);
     server->start();
     EXPECT_TRUE(server->wait_until_ready());
@@ -2015,6 +2021,24 @@ TEST_F(TestScanTask, testBrowseStopsAtDeadlineAtHiddenLimit) {
     EXPECT_TRUE(data.at("truncated").get<bool>());
     EXPECT_GT(data.at("channels").size(), 0);
     EXPECT_LT(data.at("channels").size(), 301);
+    slow->stop();
+}
+
+/// @brief it should return some nodes before the 10 s that the Console waits when the
+/// deadline passes before it reads the first type and the server reports no limit.
+TEST_F(TestScanTask, testBrowseReadsOneStepAfterDeadlineAtHiddenLimit) {
+    const auto slow = start_slow_server(300, true, 1);
+    const auto start = std::chrono::steady_clock::now();
+    const auto status = this->run_command(
+        BROWSE_CMD_TYPE,
+        slow->endpoint(),
+        {{"node_id", "NS=1;S=Generated"}}
+    );
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
+    ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
+    const x::json::json data = status.details.data.value();
+    EXPECT_TRUE(data.at("truncated").get<bool>());
+    EXPECT_EQ(data.at("channels").size(), 1);
     slow->stop();
 }
 

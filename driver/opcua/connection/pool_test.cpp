@@ -717,6 +717,29 @@ TEST_F(ConnectionPoolTest, ReadSplitsAtHiddenLimit) {
     EXPECT_EQ(again.server().max_nodes_per_read, 2);
 }
 
+/// @brief it should lower the limit once and return the refusal when the caller asks
+/// the read to stop there.
+TEST_F(ConnectionPoolTest, ReadStopsWhenRefused) {
+    server_cfg.max_nodes_per_read = 3;
+    server_cfg.limits_hidden = true;
+    restart_server();
+    Pool pool(testutil::create_store());
+    const auto conn = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
+    const auto id = ASSERT_NIL_P(types::NodeId::parse("ns=1;s=TestDouble"));
+    types::ReadRequestBuilder builder;
+    for (int i = 0; i < 20; ++i)
+        builder.add_node(id.resolve({}).value());
+    const auto req = builder.build();
+    constexpr auto NO_DEADLINE = std::chrono::steady_clock::time_point::max();
+    ASSERT_OCCURRED_AS_P(
+        conn.read(req, NO_DEADLINE, true),
+        errors::TOO_MANY_OPERATIONS
+    );
+    EXPECT_EQ(conn.server().max_nodes_per_read, 10);
+    const auto res = ASSERT_NIL_P(conn.read(req));
+    EXPECT_EQ(res.get().resultsSize, 20);
+}
+
 /// @brief it should split a write that names more nodes than the server allows.
 TEST_F(ConnectionPoolTest, WriteSplitsAtServerLimit) {
     server_cfg.max_nodes_per_write = 2;
