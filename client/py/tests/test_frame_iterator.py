@@ -146,7 +146,7 @@ class TestIterator:
         _write_ten(idx_ch, data_ch)
         iterator = client.open_iterator(sy.TimeRange.MAX, data_ch.key)
         assert not iterator.seek_keyframe(sy.Timestamp(sy.TimeSpan.SECOND))
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="seek a keyframe"):
             iterator.close()
 
     def def_test_calculated_channel(
@@ -585,7 +585,7 @@ class TestAsyncIterator:
         _write_ten(idx_ch, data_ch)
         iterator = await client.open_async_iterator(sy.TimeRange.MAX, data_ch.key)
         assert not await iterator.seek_keyframe(sy.Timestamp(sy.TimeSpan.SECOND))
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="seek a keyframe"):
             await iterator.close()
 
     @pytest.mark.asyncio

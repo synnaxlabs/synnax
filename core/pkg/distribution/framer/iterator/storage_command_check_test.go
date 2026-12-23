@@ -288,8 +288,7 @@ var _ = Describe("Storage stream check", func() {
 
 	Describe("CommandSeekKeyframe", func() {
 		// record stores ten frames, one at each second from 1 to 10, with a keyframe at
-		// 1
-		// and 6 seconds. It returns the key of the index and the key of the video.
+		// 1 and 6 seconds. It returns the key of the index and the key of the video.
 		record := func(ctx context.Context, dist testutil.Node) (index, video channel.Key) {
 			GinkgoHelper()
 			channels := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{
@@ -344,6 +343,23 @@ var _ = Describe("Storage stream check", func() {
 			})
 			Expect(ack.Ack).To(BeFalse())
 			Expect(stream.close()).To(Succeed())
+		})
+
+		It("Should read the video beside a channel that fails the seek", func(
+			ctx SpecContext,
+		) {
+			dist := testutil.NewNode(ctx)
+			index, video := record(ctx, dist)
+			stream := flow(ctx, dist, channel.Keys{index, video})
+			_, ack := stream.exec(iterator.Request{
+				Command: iterator.CommandSeekKeyframe, Stamp: 9 * telem.SecondTS,
+			})
+			Expect(ack.Ack).To(BeTrue())
+			_, ack = stream.exec(iterator.Request{
+				Command: iterator.CommandNext, Span: 4 * telem.Second,
+			})
+			Expect(ack.Ack).To(BeTrue())
+			Expect(stream.close()).To(MatchError(validate.ErrValidation))
 		})
 
 		It("Should fail on a channel that is not video, until the next seek", func(

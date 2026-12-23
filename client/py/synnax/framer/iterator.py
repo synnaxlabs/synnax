@@ -32,7 +32,7 @@ from freighter.transport import P
 from synnax.framer.adapter import ReadFrameAdapter
 from synnax.framer.codec import LOW_PERF_SPECIAL_CHAR, WSCodec
 from synnax.framer.frame import Frame, FramePayload
-from synnax.telem import Reduction, TimeRange, TimeSpan, Timestamp
+from synnax.telem import CrudeTimestamp, Reduction, TimeRange, TimeSpan, Timestamp
 
 AUTO_SPAN = TimeSpan(-1)
 
@@ -243,16 +243,20 @@ class Iterator:
         """
         return self._exec(_Request(command=_Command.SEEK_GE, stamp=stamp))
 
-    def seek_keyframe(self, stamp: Timestamp) -> bool:
-        """Seeks the iterator to the last video keyframe at or before the provided
+    def seek_keyframe(self, stamp: CrudeTimestamp) -> bool:
+        """Seeks each channel to its last video keyframe at or before the provided
         timestamp, so that a call to next reads frames that decode up to it. Also
         invalidates the iterator. The iterator will not be considered valid until a
-        call to next or prev. The iterator fails if a channel is not a video channel.
+        call to next or prev. Open the iterator on video channels only: close raises the
+        error of any other channel, an index included, unless another seek clears it.
 
-        :returns: False if a channel holds no such keyframe or misses a frame after it,
-        or if the iterator has accumulated an error.
+        :param stamp: The time to show a frame of.
+        :returns: False if no channel holds such a keyframe with every frame from it to
+        the timestamp.
         """
-        return self._exec(_Request(command=_Command.SEEK_KEYFRAME, stamp=stamp))
+        return self._exec(
+            _Request(command=_Command.SEEK_KEYFRAME, stamp=Timestamp(stamp))
+        )
 
     def valid(self) -> bool:
         """Returns true if the iterator value contains a valid segment, and False
@@ -435,16 +439,20 @@ class AsyncIterator:
         """
         return await self._exec(_Request(command=_Command.SEEK_GE, stamp=stamp))
 
-    async def seek_keyframe(self, stamp: Timestamp) -> bool:
-        """Seeks the iterator to the last video keyframe at or before the provided
+    async def seek_keyframe(self, stamp: CrudeTimestamp) -> bool:
+        """Seeks each channel to its last video keyframe at or before the provided
         timestamp, so that a call to next reads frames that decode up to it. Also
         invalidates the iterator. The iterator will not be considered valid until a
-        call to next or prev. The iterator fails if a channel is not a video channel.
+        call to next or prev. Open the iterator on video channels only: close raises the
+        error of any other channel, an index included, unless another seek clears it.
 
-        :returns: False if a channel holds no such keyframe or misses a frame after it,
-        or if the iterator has accumulated an error.
+        :param stamp: The time to show a frame of.
+        :returns: False if no channel holds such a keyframe with every frame from it to
+        the timestamp.
         """
-        return await self._exec(_Request(command=_Command.SEEK_KEYFRAME, stamp=stamp))
+        return await self._exec(
+            _Request(command=_Command.SEEK_KEYFRAME, stamp=Timestamp(stamp))
+        )
 
     async def valid(self) -> bool:
         """Returns true if the iterator value contains a valid segment, and False
