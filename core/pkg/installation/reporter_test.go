@@ -1,0 +1,214 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package installation_test
+
+import (
+	"os"
+	"path/filepath"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
+)
+
+var _ = Describe("Reporter", func() {
+	const version = "0.63.0"
+	var (
+		dir   string
+		clock *timetestutil.Clock
+		cfg   installation.ReporterConfig
+		logs  *observer.ObservedLogs
+		start = time.Unix(1766500000, 0)
+		cause = &installation.Cause{Variant: installation.PortInUseCause{
+			BaseCause: installation.BaseCause{Message: "port 9090 is in use by nginx"},
+			Port:      9090,
+			Program:   new("nginx"),
+		}}
+	)
+	BeforeEach(func() {
+		dir = filepath.Join(GinkgoT().TempDir(), "state")
+		clock = timetestutil.NewClock(start)
+		var core zapcore.Core
+		core, logs = observer.New(zapcore.WarnLevel)
+		cfg = installation.ReporterConfig{
+			Instrumentation: alamos.New("installation", alamos.WithLogger(MustSucceed(
+				alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
+			))),
+			Dir:     dir,
+			Version: version,
+			Clock:   clock,
+		}
+	})
+
+	open := func() *installation.Reporter {
+		GinkgoHelper()
+		r := MustSucceed(installation.OpenReporter(cfg))
+		DeferCleanup(func() { r.Close(nil) })
+		return r
+	}
+	read := func() installation.State {
+		GinkgoHelper()
+		state := MustSucceed(installation.ReadState(dir))
+		Expect(state).ToNot(BeNil())
+		return *state
+	}
+	step := func() (installation.Step, error) {
+		state, err := installation.ReadState(dir)
+		if err != nil || state == nil {
+			return "", err
+		}
+		return state.Step, nil
+	}
+
+	Describe("OpenReporter", func() {
+		It("Should write at once that this process starts", func() {
+			open()
+			state := read()
+			Expect(state.Version).To(Equal(version))
+			Expect(state.Phase).To(Equal(installation.PhaseStarting))
+			Expect(state.Step).To(Equal(installation.StepConfig))
+			Expect(state.Process).To(BeEquivalentTo(os.Getpid()))
+			Expect(state.Updated).To(Equal(telem.NewTimeStamp(start)))
+			Expect(state.Cause).To(BeNil())
+		})
+
+		It("Should keep the cause of the last failure until the Core serves", func() {
+			open().Close(cause)
+			r := open()
+			Expect(read().Phase).To(Equal(installation.PhaseStarting))
+			Expect(read().Cause).To(Equal(cause))
+			r.Running(nil)
+			clock.Advance(time.Second)
+			Eventually(
+				func() *installation.Cause { return read().Cause },
+			).Should(BeNil())
+		})
+
+		It("Should start with no cause when it cannot read the last state", func() {
+			Expect(os.MkdirAll(dir, 0o755)).To(Succeed())
+			Expect(os.WriteFile(filepath.Join(dir, "core.json"), []byte("{"), 0o644)).
+				To(Succeed())
+			open()
+			Expect(read().Cause).To(BeNil())
+			Expect(logs.FilterMessageSnippet("failed to read the last state").Len()).
+				To(Equal(1))
+		})
+
+		DescribeTable("Should reject a bad config",
+			func(change func(*installation.ReporterConfig), message string) {
+				bad := installation.ReporterConfig{Dir: dir, Version: version}
+				change(&bad)
+				Expect(installation.OpenReporter(bad)).Error().
+					To(MatchError(ContainSubstring(message)))
+				Expect(dir).ToNot(BeADirectory())
+			},
+			Entry("with no folder", func(c *installation.ReporterConfig) {
+				c.Dir = ""
+			}, "dir: required"),
+			Entry("with no version", func(c *installation.ReporterConfig) {
+				c.Version = ""
+			}, "version: required"),
+			Entry("with a negative interval", func(c *installation.ReporterConfig) {
+				c.Interval = -time.Second
+			}, "interval: must be positive"),
+		)
+	})
+
+	It("Should write each phase of a Core that serves", func() {
+		r := open()
+		addresses := []installation.Address{{Host: "localhost:9090", Secure: true}}
+		activities := []installation.Activity{
+			{Type: installation.ActivityTypeTask, Name: "Read tank"},
+		}
+		r.Running(addresses)
+		r.Activities(activities)
+		clock.Advance(time.Second)
+		Eventually(func() installation.Phase { return read().Phase }).
+			Should(Equal(installation.PhaseRunning))
+		Expect(read().Addresses).To(Equal(addresses))
+		Expect(read().Activities).To(Equal(activities))
+		r.Stopping()
+		clock.Advance(time.Second)
+		Eventually(func() installation.Phase { return read().Phase }).
+			Should(Equal(installation.PhaseStopping))
+		r.Close(nil)
+		Expect(read().Phase).To(Equal(installation.PhaseStopped))
+		Expect(read().Addresses).To(BeEmpty())
+		Expect(read().Activities).To(BeEmpty())
+	})
+
+	It("Should write at most once in each interval, and then the last step", func() {
+		r := open()
+		r.Step(installation.StepData)
+		r.Step(installation.StepServices)
+		Expect(clock.Deadlines()).To(Equal([]time.Time{start.Add(time.Second)}))
+		Expect(step()).To(Equal(installation.StepConfig))
+		clock.Advance(time.Second)
+		Eventually(step).Should(Equal(installation.StepServices))
+		Expect(clock.Pending()).To(BeZero())
+	})
+
+	Describe("Close", func() {
+		It("Should write the cause of a failure without the wait", func() {
+			r := open()
+			r.Step(installation.StepPort)
+			r.Close(cause)
+			state := read()
+			Expect(state.Phase).To(Equal(installation.PhaseFailed))
+			Expect(state.Step).To(Equal(installation.StepPort))
+			Expect(state.Cause).To(Equal(cause))
+			Expect(clock.Pending()).To(BeZero())
+		})
+
+		It("Should end the reports", func() {
+			r := open()
+			r.Close(cause)
+			r.Running(nil)
+			r.Close(nil)
+			Expect(clock.Pending()).To(BeZero())
+			Expect(read().Phase).To(Equal(installation.PhaseFailed))
+		})
+	})
+
+	It("Should log a failed write once, and try again", func() {
+		Expect(os.WriteFile(dir, nil, 0o644)).To(Succeed())
+		cfg.Dir = filepath.Join(dir, "state")
+		r := MustSucceed(installation.OpenReporter(cfg))
+		r.Step(installation.StepData)
+		warnings := logs.FilterMessage("failed to write the state of the Core")
+		Expect(warnings.Len()).To(Equal(1))
+		clock.Advance(time.Second)
+		Eventually(clock.Pending).Should(Equal(1))
+		Expect(logs.Len()).To(Equal(1))
+		Expect(os.Remove(dir)).To(Succeed())
+		dir = cfg.Dir
+		clock.Advance(time.Second)
+		Eventually(step).Should(Equal(installation.StepData))
+		r.Close(nil)
+	})
+
+	It("Should report nothing when it is nil", func() {
+		var r *installation.Reporter
+		r.Step(installation.StepData)
+		r.Running(nil)
+		r.Activities(nil)
+		r.Stopping()
+		r.Close(nil)
+		Expect(dir).ToNot(BeADirectory())
+	})
+})

@@ -1,0 +1,105 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package installation_test
+
+import (
+	"os"
+	"path/filepath"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var _ = Describe("Files", func() {
+	var dir string
+	BeforeEach(func() { dir = filepath.Join(GinkgoT().TempDir(), "synnax", "state") })
+
+	put := func(name, content string) {
+		GinkgoHelper()
+		Expect(os.MkdirAll(dir, 0o755)).To(Succeed())
+		Expect(os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644)).
+			To(Succeed())
+	}
+
+	Describe("ReadState", func() {
+		It("Should return nil when no Core wrote a state", func() {
+			Expect(installation.ReadState(dir)).To(BeNil())
+		})
+
+		It("Should return nil on a system that has no state folder", func() {
+			Expect(installation.ReadState("")).To(BeNil())
+		})
+
+		It("Should ignore a field that it does not know", func() {
+			put("core.json", `{
+				"version": "0.70.0", "phase": "running", "step": "driver",
+				"process": 12, "addresses": [], "activities": [], "first_password": true
+			}`)
+			state := MustSucceed(installation.ReadState(dir))
+			Expect(state.Version).To(Equal("0.70.0"))
+			Expect(state.Process).To(BeEquivalentTo(12))
+		})
+
+		It("Should fail on a file that is not JSON", func() {
+			put("core.json", "{")
+			Expect(installation.ReadState(dir)).Error().
+				To(MatchError(ContainSubstring("failed to read core.json")))
+		})
+
+		It("Should fail on a phase that it does not know", func() {
+			put("core.json", `{"phase": "paused", "step": "driver"}`)
+			Expect(installation.ReadState(dir)).Error().
+				To(MatchError(validate.ErrValidation))
+		})
+	})
+
+	Describe("Hold", func() {
+		hold := installation.Hold{
+			User:      "ada",
+			Created:   telem.NewTimeStamp(time.Unix(1766500000, 0)),
+			StartType: installation.StartTypeDelayed,
+		}
+
+		It("Should keep a hold until its removal", func() {
+			Expect(installation.ReadHold(dir)).To(BeNil())
+			Expect(installation.WriteHold(dir, hold)).To(Succeed())
+			Expect(installation.ReadHold(dir)).To(HaveValue(Equal(hold)))
+			Expect(installation.RemoveHold(dir)).To(Succeed())
+			Expect(installation.ReadHold(dir)).To(BeNil())
+		})
+
+		It("Should replace a hold, and a temporary file that a crash left", func() {
+			Expect(installation.WriteHold(dir, hold)).To(Succeed())
+			put("hold.json.tmp", "{")
+			next := hold
+			next.User = "grace"
+			Expect(installation.WriteHold(dir, next)).To(Succeed())
+			Expect(installation.ReadHold(dir)).To(HaveValue(Equal(next)))
+			entries := MustSucceed(os.ReadDir(dir))
+			Expect(entries).To(HaveLen(1))
+			Expect(entries[0].Name()).To(Equal("hold.json"))
+		})
+
+		It("Should reject a hold with no start type", func() {
+			Expect(installation.WriteHold(dir, installation.Hold{User: "ada"})).
+				To(MatchError(validate.ErrValidation))
+			Expect(dir).ToNot(BeADirectory())
+		})
+
+		It("Should remove nothing when there is no hold", func() {
+			Expect(installation.RemoveHold(dir)).To(Succeed())
+		})
+	})
+})
