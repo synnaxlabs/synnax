@@ -603,16 +603,16 @@ export class ChannelData
     view: bounds.Bounds | undefined,
     settling: boolean,
     span: bounds.Bounds | undefined,
-  ): framer.PointsRequest {
+  ): framer.PlotRequest {
     const { window, aggregation } = this.props;
     if (this.xy)
       return {
         keys: [key],
         window,
-        limit: { variant: "points", count: this.points, aggregation: "decimate" },
+        limit: { variant: "plot", count: this.points, aggregation: "decimate" },
       };
-    const limit: framer.PointsLimit = {
-      variant: "points",
+    const limit: framer.PlotLimit = {
+      variant: "plot",
       count: this.points,
       aggregation,
     };
@@ -657,9 +657,9 @@ export class ChannelData
   private boundsRequest(
     key: channel.Key,
     view: bounds.Bounds | undefined,
-  ): framer.PointsRequest {
-    const limit: framer.PointsLimit = {
-      variant: "points",
+  ): framer.PlotRequest {
+    const limit: framer.PlotLimit = {
+      variant: "plot",
       count: this.points,
       aggregation: this.props.aggregation,
       extremesKept: true,

@@ -1271,7 +1271,7 @@ describe("remote", () => {
       y.value({ extremesKept: true, bounds: { lower, upper } });
       const kept = subscribe.mock.calls
         .map(([request]) => request.limit)
-        .filter((limit) => limit.variant === "points" && limit.extremesKept === true);
+        .filter((limit) => limit.variant === "plot" && limit.extremesKept === true);
       expect(kept).toEqual([
         expect.objectContaining({ view: new TimeRange(BigInt(lower), BigInt(upper)) }),
       ]);
@@ -1341,7 +1341,7 @@ describe("remote", () => {
         y.value({ extremesKept: true, bounds: { lower, upper } });
         const kept = subscribe.mock.calls
           .map(([request]) => request.limit)
-          .filter((limit) => limit.variant === "points" && limit.extremesKept === true);
+          .filter((limit) => limit.variant === "plot" && limit.extremesKept === true);
         expect(kept).toEqual([
           expect.objectContaining({
             view: new TimeRange(BigInt(lower), BigInt(upper)),
