@@ -351,8 +351,9 @@ func (e *clockEntry) closeRefused(ctx context.Context, from *clockMember, err er
 
 // takeOver moves to the shared writer of to, a member of a group with no index, each of
 // keys that the claims of held hold. The holders are members of entries, the entries of
-// every group that holds one of keys. It returns false when a holder is no member, and
-// the ready channel or the relay channel that the caller waits for, as handOff does. A
+// every group that holds a key of to. A holder of none of keys keeps its claims, since
+// the write leaves its keys out. It returns false when a holder is no member, and the
+// ready channel or the relay channel that the caller waits for, as handOff does. A
 // holder that refuses closes, and the next write of to claims its keys. The caller
 // holds the locks of entries.
 func takeOver(
@@ -379,13 +380,17 @@ func takeOver(
 		found := false
 		for _, e := range entries {
 			from := e.members[s.Key]
-			if from == nil || !sharesAny(from.keys, keys) {
+			if from == nil || !sharesAny(from.keys, to.keys) {
+				continue
+			}
+			found = true
+			if !sharesAny(from.keys, keys) {
 				continue
 			}
 			if from.w == nil {
 				return from.ready, true, nil
 			}
-			froms, found = append(froms, holding{e: e, from: from}), true
+			froms = append(froms, holding{e: e, from: from})
 		}
 		if !found {
 			return nil, false, nil
@@ -827,13 +832,13 @@ func (c *clockWriter) EndDomain(
 	return !kept, nil
 }
 
-// decideEnd returns decide for the clock of c. The session is the only writer of a
-// clock that storage picked for its group, so for such a clock decideEnd reports that
-// the session writes it, and refuses nothing.
+// decideEnd returns decide for the clock of c. For the clock of a group, which storage
+// picked for it or which is the clock of its source, decideEnd reports that the session
+// writes it, and refuses nothing. Cesium ends no domain on the clock of a source.
 func (c *clockWriter) decideEnd(
 	decide func(cesium.ChannelKey) (writes, refused bool),
 ) (writes, refused bool) {
-	if c.unindexed != nil && c.unindexed.source == nil {
+	if c.unindexed != nil {
 		return true, false
 	}
 	return decide(c.clock)

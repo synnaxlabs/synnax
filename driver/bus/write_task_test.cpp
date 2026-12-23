@@ -48,7 +48,7 @@ namespace driver::bus {
 namespace {
 /// @returns a channel of floats with key 2, named valve_cmd.
 synnax::channel::Channel valve() {
-    auto ch = testutil::channel(2, x::telem::FLOAT64_T, 0);
+    auto ch = testutil::channel(2, x::telem::FLOAT64_T);
     ch.name = "valve_cmd";
     return ch;
 }
@@ -82,7 +82,7 @@ Sink create_sink() {
 /// @returns a float channel with key and name.
 synnax::channel::Channel
 command(const synnax::channel::Key key, const std::string &name) {
-    auto ch = testutil::channel(key, x::telem::FLOAT64_T, 0);
+    auto ch = testutil::channel(key, x::telem::FLOAT64_T);
     ch.name = name;
     return ch;
 }
@@ -322,7 +322,7 @@ TEST(Sink, DropsLateCommandOfTargetWithPeriod) {
 /// @brief it should name only the channel of a refused command when the same write
 /// takes the command of another target.
 TEST(Sink, RefusesOnlyTheChannelOfTheRefusedCommand) {
-    auto pressure = testutil::channel(3, x::telem::FLOAT64_T, 0);
+    auto pressure = testutil::channel(3, x::telem::FLOAT64_T);
     pressure.name = "pressure_cmd";
     std::vector<synnax::bus::WriteTarget> targets;
     std::vector<synnax::icd::ICD> icds;

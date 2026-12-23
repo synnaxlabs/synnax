@@ -116,7 +116,6 @@ digest_of(const synnax::channel::Channel &ch) {
     return {
         .key = ch.key,
         .data_type = ch.data_type,
-        .index = ch.index,
         .is_virtual = ch.is_virtual,
         .name = ch.name,
     };

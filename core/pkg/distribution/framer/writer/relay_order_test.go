@@ -148,13 +148,22 @@ var _ = Describe("The relay of an auto commit session", func() {
 		Expect(fr.Get(channel.Key(key)).Series).To(ConsistOf(MatchSeriesData(want)))
 	}
 	// openHolder opens a session that writes src at 10 seconds at authority 100. A
-	// session at authority 200 on src then takes src from it at its first write.
+	// session that takeControl raises then takes src from it at its next write.
 	openHolder := func(ctx SpecContext, sessionCtx context.Context) *writer.Writer {
 		GinkgoHelper()
 		w := openAt(sessionCtx, "holder", []cesium.ChannelKey{src}, 100)
 		Expect(w.Write(clockAt(w, 10))).To(BeTrue())
 		next(ctx)
 		return w
+	}
+	// takeControl raises w above the holder of src, which keeps the control that its
+	// running write read.
+	takeControl := func(w *writer.Writer) {
+		GinkgoHelper()
+		Expect(w.SetAuthority(writer.Config{
+			Keys:        channel.Keys{channel.Key(src)},
+			Authorities: []control.Authority{200},
+		})).To(Succeed())
 	}
 
 	It("Should store its stamps before it relays them, and let another session that "+
@@ -303,11 +312,12 @@ var _ = Describe("The relay of an auto commit session", func() {
 			holderCtx, cancel := context.WithCancel(ctx)
 			DeferCleanup(cancel)
 			holder := openHolder(ctx, holderCtx)
-			b := openAt(ctx, "b", []cesium.ChannelKey{src}, 200)
+			b := openAt(ctx, "b", []cesium.ChannelKey{src}, 90)
 			r.Inlet() <- relay.Response{}
 			var bWrites <-chan bool
 			r.onSend(func() {
 				defer GinkgoRecover()
+				takeControl(b)
 				bWrites = write(b, clockAt(b, 13))
 				Consistently(bWrites, 200*time.Millisecond).ShouldNot(Receive())
 				cancel()
@@ -331,10 +341,11 @@ var _ = Describe("The relay of an auto commit session", func() {
 			v := GenerateChannelKey()
 			Expect(db.CreateChannel(ctx, virtualChannel(v))).To(Succeed())
 			holder := openHolder(ctx, ctx)
-			b := openAt(ctx, "b", []cesium.ChannelKey{src, v}, 200, 1)
+			b := openAt(ctx, "b", []cesium.ChannelKey{src, v}, 90, 1)
 			var bWrites <-chan bool
 			r.onSend(func() {
 				defer GinkgoRecover()
+				takeControl(b)
 				fr := clockAt(b, 13, 14)
 				bWrites = write(
 					b,
@@ -343,8 +354,7 @@ var _ = Describe("The relay of an auto commit session", func() {
 				Consistently(bWrites, 200*time.Millisecond).ShouldNot(Receive())
 				// h takes v from the write of b in flight, so the write of h waits
 				// until b drops v. b drops it while it waits for the relay of holder,
-				// which this
-				// hook holds until h writes.
+				// which this hook holds until h writes.
 				h := openAt(ctx, "h", []cesium.ChannelKey{v}, 2)
 				Eventually(ctx, write(h, values(v, 8))).Should(Receive(BeTrue()))
 				Expect(h.Close()).To(Succeed())
@@ -407,10 +417,7 @@ var _ = Describe("The relay of an auto commit session", func() {
 		started := make(chan (<-chan bool), 1)
 		r.onSend(func() {
 			defer GinkgoRecover()
-			Expect(b.SetAuthority(writer.Config{
-				Keys:        channel.Keys{channel.Key(src)},
-				Authorities: []control.Authority{200},
-			})).To(Succeed())
+			takeControl(b)
 			started <- write(b, clockAt(b, 1_000_000))
 		})
 		var bWrites <-chan bool
@@ -419,6 +426,10 @@ var _ = Describe("The relay of an auto commit session", func() {
 		Eventually(ctx, lost).Should(BeClosed())
 		close(stopped)
 		Eventually(ctx, drained).Should(BeClosed())
+		// The write that holder lost control for relays a frame with no series.
+		relayed = slices.DeleteFunc(relayed, func(fr frame.Frame) bool {
+			return fr.Empty()
+		})
 		Expect(relayed).To(HaveLen(int(writes.Load()) + 1))
 		expectSeries(
 			relayed[len(relayed)-1],
