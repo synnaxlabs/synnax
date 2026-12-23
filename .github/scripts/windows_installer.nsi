@@ -14,7 +14,8 @@ Unicode True
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
 
-; Variables for service installation options
+; Variables for service installation options. A silent install (/S) shows no page, so it
+; uses the defaults that .onInit sets.
 Var InstallService
 Var ServiceAutoStart
 Var DataDir
@@ -38,6 +39,12 @@ RequestExecutionLevel admin
 InstallDir "$PROGRAMFILES64\Synnax\Core"
 ShowInstDetails show
 
+Function .onInit
+    StrCpy $InstallService ${BST_CHECKED}
+    StrCpy $ServiceAutoStart ${BST_CHECKED}
+    StrCpy $DataDir "C:\ProgramData\Synnax\data"
+FunctionEnd
+
 ; Custom page for service installation options
 Function ServiceOptionsPage
     !insertmacro MUI_HEADER_TEXT "Service Options" "Configure Synnax as a Windows Service"
@@ -50,16 +57,16 @@ Function ServiceOptionsPage
 
     ${NSD_CreateCheckbox} 0 0 100% 12u "Install Synnax as a Windows Service"
     Pop $ServiceCheckbox
-    ${NSD_SetState} $ServiceCheckbox ${BST_CHECKED}
+    ${NSD_SetState} $ServiceCheckbox $InstallService
 
     ${NSD_CreateCheckbox} 0 20u 100% 12u "Start service automatically on boot"
     Pop $AutoStartCheckbox
-    ${NSD_SetState} $AutoStartCheckbox ${BST_CHECKED}
+    ${NSD_SetState} $AutoStartCheckbox $ServiceAutoStart
 
     ${NSD_CreateLabel} 0 45u 100% 12u "Data directory:"
     Pop $DataDirLabel
 
-    ${NSD_CreateText} 0 58u 100% 12u "C:\ProgramData\Synnax\data"
+    ${NSD_CreateText} 0 58u 100% 12u "$DataDir"
     Pop $DataDirText
 
     ${NSD_CreateLabel} 0 78u 100% 48u "If checked, Synnax will run in the background as a Windows Service. The service can be managed via 'synnax service' commands (install, uninstall, start, stop, status) or the Windows Services console (services.msc)."
@@ -138,6 +145,10 @@ Section "MainSection" SEC01
                 Pop $0
             ${Else}
                 DetailPrint "Warning: Service installation returned: $0"
+            ${EndIf}
+            ${If} $0 != 0
+                ; The exit code is all that a silent install reports.
+                SetErrorLevel 2
             ${EndIf}
         ${EndIf}
     ${EndIf}

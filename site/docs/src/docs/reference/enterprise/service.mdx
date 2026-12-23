@@ -92,8 +92,16 @@ reach it. To limit it to this computer, replace the `listen: localhost:9090` lin
 `address: localhost:9090` and
 [`loopback: true`](/reference/enterprise/cli-reference#listener-loopback), then restart
 the service. A `loopback` key outside the `listen` list has no effect. To add the flags
-below to the service, edit the same file, then restart the service. Otherwise, install
-the service yourself:
+below to the service, edit the same file, then restart the service.
+
+To install with no questions, run the installer with `/S` as an administrator. It
+installs the service, starts it now and when Windows starts, and keeps its data in
+`C:\ProgramData\Synnax\data`. When the computer has a Core service, the installer
+updates that Core and keeps its settings. The exit code is not 0 when the install or the
+update fails.
+
+To choose the flags before the first start, download the Core without the installer and
+install the service yourself:
 
 1. In PowerShell as an administrator, install the service with the flags for the Core:
 
