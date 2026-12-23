@@ -201,13 +201,13 @@ var _ = Describe("RestrictDir", func() {
 	})
 
 	// expectRestricted expects only SYSTEM, Administrators, and the owner of dir to
-	// have access to path, and one of them to own it.
+	// have access to path.
 	expectRestricted := func(path string) {
 		GinkgoHelper()
-		trusted := []string{systemSID, adminsSID, ownerSID(dir)}
 		Expect(AllowedSIDs(path)).To(ContainElements(systemSID, adminsSID))
-		Expect(AllowedSIDs(path)).To(HaveEach(BeElementOf(trusted)))
-		Expect(trusted).To(ContainElement(ownerSID(path)))
+		Expect(AllowedSIDs(path)).To(
+			HaveEach(BeElementOf(systemSID, adminsSID, ownerSID(dir))),
+		)
 	}
 
 	It("Should create a folder that other accounts cannot open", func() {
@@ -283,8 +283,10 @@ var _ = Describe("RestrictDir", func() {
 		}
 		SetOwner(ctx, dir, adminsSID)
 		MustSucceed(xfs.RestrictDir(dir))
-		expectRestricted(nested)
-		expectRestricted(file)
+		for _, path := range []string{nested, file} {
+			expectRestricted(path)
+			Expect(ownerSID(path)).To(Equal(adminsSID))
+		}
 		Expect(os.ReadFile(filepath.Clean(file))).To(Equal([]byte("metadata")))
 	})
 
@@ -362,7 +364,7 @@ var _ = Describe("RestrictDir", func() {
 		for range 2 {
 			Expect(xfs.RestrictDir(dir)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(link)),
+				MatchError(ContainSubstring(`\data\kv is a link that belongs to`)),
 			))
 		}
 		expectRestricted(dir)

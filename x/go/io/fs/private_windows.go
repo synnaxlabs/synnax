@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"unsafe"
 
 	"github.com/synnaxlabs/x/errors"
@@ -244,8 +245,12 @@ func restrictedDir(
 // something has the name already, and leaves it as it is. Other accounts can still make
 // files and links in the folder, and O_EXCL does not follow a link.
 func createMarker(path string) (bool, error) {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, UserRW)
-	if errors.Is(err, os.ErrExist) {
+	f, err := os.OpenFile(
+		filepath.Clean(path),
+		os.O_WRONLY|os.O_CREATE|os.O_EXCL,
+		UserRW,
+	)
+	if errors.Is(err, os.ErrExist) || errors.Is(err, syscall.EISDIR) {
 		return false, nil
 	}
 	if err != nil {
