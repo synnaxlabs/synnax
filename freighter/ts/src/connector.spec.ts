@@ -20,7 +20,6 @@ import {
   type AddressInfo,
   connect,
   createServer as createTCPServer,
-  type Server as TCPServer,
   type Socket,
 } from "node:net";
 import { tmpdir } from "node:os";
@@ -238,10 +237,13 @@ describe("trustCA", () => {
   });
 
   it("should throw Unreachable when a stream cannot connect", async () => {
-    const tcp = createTCPServer();
+    // Another server can take the port of a closed one, so this one stays open.
+    const tcp = createTCPServer((socket) => socket.destroy());
     await new Promise<void>((resolve) => tcp.listen(0, "127.0.0.1", resolve));
+    onTestFinished(() => {
+      tcp.close();
+    });
     const { port } = tcp.address() as AddressInfo;
-    await new Promise((resolve) => tcp.close(resolve));
     const client = new WebSocketClient({
       endpoint: new url.URL({ host: "127.0.0.1", port }),
       codec: binary.JSON_CODEC,
@@ -785,7 +787,7 @@ const serveStreams = (server: HTTPServer | Server): WebSocketServer => {
   return wss;
 };
 
-const listen = async (server: HTTPServer | Server | TCPServer): Promise<number> => {
+const listen = async (server: HTTPServer | Server): Promise<number> => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   if (address == null || typeof address === "string")
@@ -915,20 +917,23 @@ describe("proxies", () => {
     expect(tunnels).toEqual([port, port]);
   });
 
-  it("should throw Unreachable when the proxy cannot reach the target", async () => {
-    const closed = createTCPServer();
-    const port = await listen(closed);
-    await new Promise((resolve) => closed.close(resolve));
-    const client = new HTTPClient({
-      endpoint: new url.URL({ host: "127.0.0.1", port }),
-      codec: binary.JSON_CODEC,
-    });
-    const err = await client.send("/", { message: "hi" }, messageZ, messageZ).then(
-      () => null,
-      (e: unknown) => e,
-    );
-    expect(Unreachable.matches(err)).toBe(true);
-  });
+  it.each(["502 Bad Gateway", "503 Service Unavailable", "504 Gateway Timeout"])(
+    "should throw Unreachable when the proxy cannot reach the target: %s",
+    async (status) => {
+      refusal = status;
+      const client = new HTTPClient({
+        endpoint: plainEndpoint,
+        codec: binary.JSON_CODEC,
+      });
+      const err = await client.send("/", { message: "hi" }, messageZ, messageZ).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(Unreachable);
+      expect(err).toHaveProperty("delivered", false);
+      expect(tunnels).toEqual([plainEndpoint.port.toString()]);
+    },
+  );
 
   it("should not throw Unreachable when the proxy needs authentication", async () => {
     refusal = "407 Proxy Authentication Required";
