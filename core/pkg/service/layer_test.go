@@ -1454,6 +1454,20 @@ var _ = Describe("Layer", func() {
 			Expect(logIn(ctx, l, string(pwd))).To(Succeed())
 			Expect(l.Close(ctx)).To(Succeed())
 		})
+		It("Should keep the password when the username changes case", func(
+			ctx SpecContext,
+		) {
+			Expect(open(ctx).Close(ctx)).To(Succeed())
+			pwd := MustSucceed(os.ReadFile(filepath.Clean(file)))
+			Expect(os.Remove(file)).To(Succeed())
+			l := MustSucceed(svclayer.Open(ctx, node, service.LayerConfig{
+				RootCredentials:  auth.Credentials{Username: "ROOT"},
+				RootPasswordFile: file,
+			}))
+			Expect(file).ToNot(BeAnExistingFile())
+			Expect(logIn(ctx, l, string(pwd))).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+		})
 		It("Should generate a password for a new root username", func(
 			ctx SpecContext,
 		) {

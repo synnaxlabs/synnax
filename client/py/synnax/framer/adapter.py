@@ -10,10 +10,11 @@
 import asyncio
 import warnings
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import chain
 from typing import Any
+from uuid import uuid4
 
 import numpy as np
 
@@ -52,6 +53,20 @@ class ReadChannels:
     found: list[channel.Payload]
     # The distinct channels to read, with the indexes that the adapter adds.
     fetched: list[channel.Payload]
+
+
+# The keys below this one belong to channels that no node leases, such as a calculation.
+_FIRST_LEASED_KEY = 1 << 20
+
+
+def scope_alignments(series: Iterable[Series]) -> None:
+    """Marks the series of one decoded frame whose alignments hold in that frame only,
+    which are those on the own clock of a calculation in a contiguous read.
+    """
+    scope = uuid4()
+    for s in series:
+        if 0 < s.clock < _FIRST_LEASED_KEY:
+            s._scope = scope
 
 
 class ReadFrameAdapter:

@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -120,8 +121,9 @@ var _ = Describe("Check: the relay order of a data channel that a session takes 
 				Expect(b.Close()).To(Succeed())
 				Expect(a.Close()).To(Succeed())
 				Expect(clock.Close()).To(Succeed())
-				Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).
-					Get(data).Data()).To(Equal(telem.NewSeriesV[int64](1, 2, 3).Data))
+				stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
+				Expect(DataOf(stored.Get(data))).
+					To(Equal(telem.NewSeriesV[int64](1, 2, 3).Data))
 				Expect(relayed).To(Equal([]int64{1, 2, 3}))
 				Expect(alignments).To(HaveLen(3))
 				Expect(alignments[1]).To(BeNumerically(">", alignments[0]))

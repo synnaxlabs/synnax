@@ -24,6 +24,8 @@ import (
 	arctypes "github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -44,6 +46,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -55,10 +58,9 @@ import (
 // upgrade does.
 var _ = Describe("Calculation clock upgrade", func() {
 	const (
-		pathStep    = "v63_channel_paths"
-		timeStep    = "v63_calculation_time_names"
-		primaryStep = "v63_pick_calculation_primaries_by_path"
-		retireStep  = "v63_retire_calculation_indexes"
+		pathStep   = "v63_channel_paths"
+		timeStep   = "v63_calculation_time_names"
+		retireStep = "v63_retire_calculation_indexes"
 	)
 	var (
 		firstKey = uuid.MustParse("00000000-0000-4000-8000-000000000001")
@@ -1108,6 +1110,62 @@ var _ = Describe("Calculation clock upgrade", func() {
 		))
 	})
 
+	DescribeTable("Should move the holders of the time channel of a calculation of "+
+		"several inputs to the index of one, and give its output a clock of its own",
+		func(ctx SpecContext, expression, want string) {
+			virtual(ctx, "live")
+			inputs := map[string]channel.Channel{"empty": stored(ctx, "empty")}
+			for name, span := range map[string]telem.TimeSpan{
+				"slow": telem.Second,
+				"fast": 100 * telem.Millisecond,
+			} {
+				ch := stored(ctx, name)
+				inputs[name] = ch
+				stamps := make([]telem.TimeStamp, 17)
+				for i := range stamps {
+					stamps[i] = telem.SecondTS.Add(telem.TimeSpan(i) * span)
+				}
+				w := MustSucceed(old.node.Framer.OpenWriter(ctx, writer.Config{
+					Keys:           channel.Keys{ch.Index()},
+					Start:          stamps[0],
+					Sync:           new(true),
+					ControlSubject: control.Subject{Name: "input"},
+				}))
+				Expect(w.Write(frame.NewUnary(
+					ch.Index(),
+					telem.NewSeriesV(stamps...),
+				))).To(BeTrue())
+				_, authorized := MustSucceed2(w.Commit())
+				Expect(authorized).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			}
+			out, outTime := calculated(ctx, "out", expression, nil)
+			plot := createPlot(ctx, outTime.Key())
+
+			l := upgrade(ctx)
+
+			Expect(retrievePlot(l, ctx, plot.Key).Channels.Y1).
+				To(Equal([]channel.Key{inputs[want].Index()}))
+			Expect(exists(l, ctx, outTime.Key())).To(BeFalse())
+			Expect(calculationOf(
+				ctx,
+				l.node,
+				l.layer.Calculation,
+				out.Key(),
+			).Primary).To(BeNil())
+			Expect(MustSucceed(l.layer.Calculation.Clocks(
+				ctx,
+				l.node.DB,
+				channel.Keys{out.Key()},
+			))).To(Equal(map[channel.Key]channel.Key{
+				out.Key(): compiler.OwnClock(out.Key()),
+			}))
+			Expect(told(l, ctx, deletedMessage)).To(BeEmpty())
+		},
+		Entry("the fastest one", "return slow + fast", "fast"),
+		Entry("the stored one when none has data", "return live + empty", "empty"),
+	)
+
 	It("Should take the clock of the stored channel at the end of a chain of "+
 		"calculations", func(ctx SpecContext) {
 		temperature := stored(ctx, "temperature")
@@ -1127,23 +1185,14 @@ var _ = Describe("Calculation clock upgrade", func() {
 		Expect(told(l, ctx, deletedMessage)).To(BeEmpty())
 	})
 
-	DescribeTable("Should give a calculation of channels in a folder a primary that "+
-		"its text reads, and move the holders of its time channel", func(
-		ctx SpecContext,
-		stale bool,
-	) {
-		var primary *channel.Key
-		if stale {
-			// A step that read the bare name picked the channel at the top. The path
-			// step takes the one with the highest key, which is in the folder.
-			top := stored(ctx, "a")
-			primary = new(top.Key())
-		}
+	It("Should move the holders of the time channel of a calculation of channels in "+
+		"a folder", func(ctx SpecContext) {
 		plant := createFolder(ctx, "plant", nil)
-		a, b := storedIn(ctx, plant, "a"), storedIn(ctx, plant, "b")
+		a := storedIn(ctx, plant, "a")
+		storedIn(ctx, plant, "b")
 		sum, sumTime := calculated(ctx, "sum", "return plant.a + plant.b", nil)
 		c := calculationOf(ctx, old.node, old.layer.Calculation, sum.Key())
-		c.Expression, c.Reads, c.Primary = "return a + b", nil, primary
+		c.Expression, c.Reads = "return a + b", nil
 		plot := createPlot(ctx, sumTime.Key())
 		lg := defaults.Fill(log.Log{
 			Name:     "log",
@@ -1185,15 +1234,13 @@ var _ = Describe("Calculation clock upgrade", func() {
 				Set(ctx, &c)
 		})
 
-		l := upgrade(ctx, pathStep, primaryStep)
+		l := upgrade(ctx, pathStep)
 
 		c = calculationOf(ctx, l.node, l.layer.Calculation, sum.Key())
 		Expect(c.Expression).To(Equal("return plant.a + plant.b"))
-		Expect(c.Primary).To(HaveValue(BeElementOf(a.Key(), b.Key())))
+		Expect(c.Primary).To(BeNil())
+		// With no stored sample, the first input of the text gives the clock.
 		clock := a.Index()
-		if *c.Primary == b.Key() {
-			clock = b.Index()
-		}
 		Expect(exists(l, ctx, sumTime.Key())).To(BeFalse())
 		Expect(retrievePlot(l, ctx, plot.Key).Channels.Y1).
 			To(Equal([]channel.Key{clock}))
@@ -1217,10 +1264,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 			Exec(ctx, l.node.DB)).To(Succeed())
 		Expect(gotSch.Nodes[0].Config.Variant).To(HaveField("Channel", clock))
 		Expect(told(l, ctx, deletedMessage)).To(BeEmpty())
-	},
-		Entry("when it has none", false),
-		Entry("when it holds a channel at the top with the name", true),
-	)
+	})
 
 	DescribeTable("Should move the holders of the time channel of a calculation that "+
 		"reads another one of channels in a nested folder", func(
@@ -1229,9 +1273,10 @@ var _ = Describe("Calculation clock upgrade", func() {
 	) {
 		plant := createFolder(ctx, "plant", nil)
 		line := createFolder(ctx, "line", new(group.ResourceID(*plant)))
-		a, b := storedIn(ctx, line, "a"), storedIn(ctx, line, "b")
-		// The live channel has a clock that nothing stores, so a pick that sees no
-		// clock for the sum takes it, and then the holders move nowhere.
+		a := storedIn(ctx, line, "a")
+		storedIn(ctx, line, "b")
+		// The live channel has a clock that nothing stores, so the holders move only
+		// through the sum.
 		virtual(ctx, "live")
 		sum, sumTime := calculated(
 			ctx,
@@ -1266,23 +1311,12 @@ var _ = Describe("Calculation clock upgrade", func() {
 			return nil
 		})
 
-		l := upgrade(ctx, pathStep, primaryStep)
+		l := upgrade(ctx, pathStep)
 
 		read := calculationOf(ctx, l.node, l.layer.Calculation, sum.Key())
 		Expect(read.Expression).To(Equal("return plant.line.a + plant.line.b"))
-		Expect(read.Primary).To(HaveValue(BeElementOf(a.Key(), b.Key())))
-		Expect(calculationOf(
-			ctx,
-			l.node,
-			l.layer.Calculation,
-			total.Key(),
-		).Primary).To(HaveValue(Equal(sum.Key())))
-		clock := a.Index()
-		if *read.Primary == b.Key() {
-			clock = b.Index()
-		}
 		Expect(retrievePlot(l, ctx, plot.Key).Channels.Y1).
-			To(HaveEach(clock))
+			To(HaveEach(a.Index()))
 		Expect(exists(l, ctx, sumTime.Key())).To(BeFalse())
 		Expect(exists(l, ctx, totalTime.Key())).To(BeFalse())
 		Expect(told(l, ctx, deletedMessage)).To(BeEmpty())
@@ -1291,79 +1325,6 @@ var _ = Describe("Calculation clock upgrade", func() {
 		Entry("when the inner one has the lower key", firstKey, lastKey),
 		Entry("when the outer one has the lower key", lastKey, firstKey),
 	)
-
-	It("Should pick a primary on a store that an earlier build left with none", func(
-		ctx SpecContext,
-	) {
-		plant := createFolder(ctx, "plant", nil)
-		a, b := storedIn(ctx, plant, "a"), storedIn(ctx, plant, "b")
-		sum, _ := calculated(ctx, "sum", "return plant.a + plant.b", nil)
-		c := calculationOf(ctx, old.node, old.layer.Calculation, sum.Key())
-		c.Primary = nil
-		write(ctx, func(tx gorp.Tx) error {
-			return gorp.WrapWriter[calculation.Key, *calculation.Calculation](tx).
-				Set(ctx, &c)
-		})
-
-		l := restart(ctx, func(applied []string) []string {
-			// The earlier build ran the step under another name, before the paths.
-			return append(
-				lo.Without(applied, primaryStep),
-				"v63_pick_calculation_primaries",
-			)
-		})
-
-		Expect(calculationOf(
-			ctx,
-			l.node,
-			l.layer.Calculation,
-			sum.Key(),
-		).Primary).To(HaveValue(BeElementOf(a.Key(), b.Key())))
-	})
-
-	It("Should pick the primary of an inner calculation first through one that keeps "+
-		"its own", func(ctx SpecContext) {
-		a := stored(ctx, "a")
-		virtual(ctx, "live")
-		inner, _ := calculated(ctx, "inner", "return a + live", nil)
-		middle, _ := calculated(ctx, "middle", "return inner * 2", nil)
-		outer, _ := calculated(ctx, "outer", "return middle + live", nil)
-		write(ctx, func(tx gorp.Tx) error {
-			w := gorp.WrapWriter[calculation.Key, *calculation.Calculation](tx)
-			for output, key := range map[channel.Key]calculation.Key{
-				inner.Key(): lastKey,
-				outer.Key(): firstKey,
-			} {
-				c := calculationOf(ctx, old.node, old.layer.Calculation, output)
-				if err := w.Delete(ctx, c.Key); err != nil {
-					return err
-				}
-				c.Key, c.Primary = key, nil
-				if err := w.Set(ctx, &c); err != nil {
-					return err
-				}
-			}
-			return nil
-		})
-		primaryOf := func(l core, output channel.Channel) *channel.Key {
-			GinkgoHelper()
-			return calculationOf(
-				ctx,
-				l.node,
-				l.layer.Calculation,
-				output.Key(),
-			).Primary
-		}
-		Expect(primaryOf(old, middle)).To(HaveValue(Equal(inner.Key())))
-
-		l := restart(ctx, func(applied []string) []string {
-			return lo.Without(applied, primaryStep)
-		})
-
-		Expect(primaryOf(l, inner)).To(HaveValue(Equal(a.Key())))
-		Expect(primaryOf(l, middle)).To(HaveValue(Equal(inner.Key())))
-		Expect(primaryOf(l, outer)).To(HaveValue(Equal(middle.Key())))
-	})
 
 	It("Should move no holder of the time channel of a calculation with no "+
 		"stored clock and list each holder", func(ctx SpecContext) {

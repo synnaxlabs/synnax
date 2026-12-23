@@ -1810,13 +1810,25 @@ func pyStructLiteral(
 			data,
 		)
 	}
-	return pyConstructorCall(
-		className,
-		resolution.UnifiedFields(resolved, table),
-		val,
-		table,
-		data,
+	return pyConstructorCall(className, structFields(typeRef, table), val, table, data)
+}
+
+// structFields returns the fields of the struct that ref names, with the type
+// arguments of ref bound.
+func structFields(ref resolution.TypeRef, table *resolution.Table) []resolution.Field {
+	resolved, structRef, ok := resolution.Dealias(ref, table)
+	if !ok {
+		return nil
+	}
+	args := resolution.TypeArgMap(
+		resolution.TypeParams(resolved.Form),
+		structRef.TypeArgs,
 	)
+	fields := slices.Clone(resolution.UnifiedFields(resolved, table))
+	for i := range fields {
+		fields[i].Type = resolution.SubstituteTypeRef(fields[i].Type, args)
+	}
+	return fields
 }
 
 // pyUnionLiteral renders a union default as a constructor call on the variant class

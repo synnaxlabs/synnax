@@ -1512,7 +1512,7 @@ var _ = Describe("Writer", func() {
 					))
 					read := telem.Series{
 						DataType: telem.Int64T,
-						Data:     values.Get(cesium.ChannelKey(data.Key())).Data(),
+						Data:     DataOf(values.Get(cesium.ChannelKey(data.Key()))),
 					}
 					Expect(
 						read.Unmarshal[int64](),
@@ -2215,7 +2215,7 @@ var _ = Describe("Writer", func() {
 				}))
 				var out []byte
 				for ok := iter.SeekFirst(); ok && iter.Next(telem.TimeSpanMax); {
-					out = append(out, iter.Value().Get(data).Data()...)
+					out = append(out, DataOf(iter.Value().Get(data))...)
 				}
 				Expect(iter.Close()).To(Succeed())
 				return out
@@ -2614,6 +2614,63 @@ var _ = Describe("Writer", func() {
 				Expect(writtenIdx.Alignment).To(Equal(writtenData.Alignment))
 			},
 		)
+
+		It("Should align each series of a free index in one frame after the series "+
+			"before it", func(ctx SpecContext) {
+			s := DeferClose(storageScenario(ctx))
+			idxCh := MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{{
+				Name:        "split_time",
+				IsIndex:     true,
+				DataType:    telem.TimestampT,
+				Leaseholder: node.KeyFree,
+				Virtual:     true,
+			}}))[0]
+			dataCh := MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{{
+				Name:        "split",
+				DataType:    telem.Float32T,
+				Leaseholder: node.KeyFree,
+				Virtual:     true,
+				LocalIndex:  idxCh.LocalKey,
+			}}))[0]
+			idx, data := idxCh.Key(), dataCh.Key()
+			keys := []channel.Key{idx, data}
+			streamer := MustSucceed(s.dist.Framer.NewStreamer(framer.StreamerConfig{
+				Keys:        keys,
+				SendOpenAck: new(true),
+			}))
+			_, out := confluencetestutil.Attach(streamer, 10)
+			sCtx, cancel := signal.WithCancel(ctx)
+			defer cancel()
+			streamer.Flow(sCtx)
+			var res framer.StreamerResponse
+			Eventually(ctx, out.Outlet()).Should(Receive(&res))
+			s.dist.Framer.SetChannelResolver(indexResolver{idx: idx, data: idx})
+			writer := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
+				Keys:           keys,
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
+				ControlSubject: testSubject,
+			}))
+			for range 2 {
+				Expect(writer.Write(frame.NewMulti(
+					[]channel.Key{idx, data, idx, data},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(10, 11),
+						telem.NewSeriesV[float32](1, 2),
+						telem.NewSeriesSecondsTSV(12, 13, 14),
+						telem.NewSeriesV[float32](3, 4, 5),
+					},
+				))).To(BeTrue())
+				Eventually(ctx, out.Outlet()).Should(Receive(&res))
+			}
+			stamps, values := res.Frame.Get(idx).Series, res.Frame.Get(data).Series
+			Expect(stamps).To(HaveLen(2))
+			Expect(values).To(HaveLen(2))
+			Expect(stamps[0].Alignment.SampleIndex()).To(BeEquivalentTo(5))
+			Expect(stamps[1].Alignment).To(Equal(stamps[0].Alignment.AddSamples(2)))
+			Expect(values[0].Alignment).To(Equal(stamps[0].Alignment))
+			Expect(values[1].Alignment).To(Equal(stamps[1].Alignment))
+		})
 
 		It(
 			"Should keep the alignments that an aligned writer sets on free channels",

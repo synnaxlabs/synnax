@@ -581,6 +581,12 @@ func newClockFrames(
 	rate int,
 	twoClocks bool,
 ) clockFrames {
+	// on returns n samples on the clock of index.
+	on := func(index channel.Channel, n int) telem.Series {
+		s := telem.NewSeries(make([]float32, n))
+		s.Clock = uint32(index.Key())
+		return s
+	}
 	var (
 		n        = rate / 10
 		fastTime = telem.NewSeries(make([]telem.TimeStamp, n))
@@ -588,8 +594,8 @@ func newClockFrames(
 		keys     = []channel.Key{indexes[0].Key(), bases[0].Key(), bases[1].Key()}
 		series   = []telem.Series{
 			fastTime,
-			telem.NewSeries(make([]float32, n)),
-			telem.NewSeries(make([]float32, n)),
+			on(indexes[0], n),
+			on(indexes[0], n),
 		}
 	)
 	if twoClocks {
@@ -600,11 +606,7 @@ func newClockFrames(
 		plain: frame.NewMulti(keys, series),
 		withSlow: frame.NewMulti(
 			append(slices.Clone(keys), indexes[len(indexes)-1].Key(), bases[1].Key()),
-			append(
-				slices.Clone(series),
-				slowTime,
-				telem.NewSeries(make([]float32, 1)),
-			),
+			append(slices.Clone(series), slowTime, on(indexes[len(indexes)-1], 1)),
 		),
 		fastStamp:  unsafe.CastSlice[byte, telem.TimeStamp](fastTime.Data),
 		slowStamp:  unsafe.CastSlice[byte, telem.TimeStamp](slowTime.Data),

@@ -107,8 +107,9 @@ node_key_set_to_proto(const ::x::filter::Set<::synnax::node::Key> &self) {
     if (self.eq.has_value()) pb.set_eq(*self.eq);
     if (self.in.has_value()) {
         auto *wrapper = pb.mutable_in();
-        for (const auto &item: *self.in)
+        for (const auto &item: *self.in) {
             wrapper->add_values(item);
+        }
     }
     return {pb, x::errors::NIL};
 }
@@ -116,11 +117,18 @@ node_key_set_to_proto(const ::x::filter::Set<::synnax::node::Key> &self) {
 inline std::pair<::x::filter::Set<::synnax::node::Key>, x::errors::Error>
 node_key_set_from_proto(const ::service::channel::pb::NodeKeySet &pb) {
     ::x::filter::Set<::synnax::node::Key> cpp;
-    if (pb.has_eq()) cpp.eq = pb.eq();
+    if (pb.has_eq()) {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.eq());
+        if (err) return {{}, err};
+        cpp.eq = v;
+    }
     if (pb.has_in()) {
         cpp.in.emplace();
-        for (const auto &item: pb.in().values())
-            cpp.in->push_back(item);
+        for (const auto &item: pb.in().values()) {
+            auto [v, err] = x::pb::narrow<std::uint16_t>(item);
+            if (err) return {{}, err};
+            cpp.in->push_back(v);
+        }
     }
     return {cpp, x::errors::NIL};
 }
@@ -217,7 +225,11 @@ Channel::from_proto(const ::api::channel::pb::Channel &pb) {
     Channel cpp;
     cpp.key = pb.key();
     cpp.name = pb.name();
-    cpp.leaseholder = pb.leaseholder();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.leaseholder());
+        if (err) return {{}, err};
+        cpp.leaseholder = v;
+    }
     cpp.data_type = ::x::telem::DataType::from_proto(pb.data_type());
     cpp.is_index = pb.is_index();
     cpp.index = pb.index();

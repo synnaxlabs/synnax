@@ -132,7 +132,7 @@ var _ = Describe("Writer control moved from Cesium", func() {
 					).Error().
 						To(MatchError(control.ErrUnauthorized))
 					Expect(
-						MustSucceed(db.Read(ctx, telem.TimeRangeMax, y)).Get(y).Data(),
+						DataOf(MustSucceed(db.Read(ctx, telem.TimeRangeMax, y)).Get(y)),
 					).To(Equal(telem.NewSeriesV[int64](10, 11, 12).Data))
 					Expect(c.Close()).To(Succeed())
 					Expect(a.Close()).To(Succeed())
@@ -1008,7 +1008,7 @@ var _ = Describe("Writer control moved from Cesium", func() {
 							live.EndDomain(ctx, idx),
 						).To(MatchError(control.ErrUnauthorized))
 						Expect(read(ctx, idx).Len()).To(Equal(int64(4)))
-						Expect(read(ctx, data).Data()).
+						Expect(DataOf(read(ctx, data))).
 							To(Equal(telem.NewSeriesV[int64](10, 11, 12, 13).Data))
 						Expect(read(ctx, sibling).Len()).To(BeZero())
 						Expect(holder.Close()).To(Succeed())
@@ -1399,7 +1399,7 @@ var _ = Describe("Calls while control moves", func() {
 		GinkgoHelper()
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx, d1, d2))
 		joined := func(key cesium.ChannelKey, dt telem.DataType) telem.Series {
-			return telem.Series{DataType: dt, Data: fr.Get(key).Data()}
+			return telem.Series{DataType: dt, Data: DataOf(fr.Get(key))}
 		}
 		Expect(joined(idx, telem.TimestampT)).To(
 			MatchSeriesDataV(10*telem.SecondTS, 11*telem.SecondTS),

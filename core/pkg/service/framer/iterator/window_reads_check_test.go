@@ -184,6 +184,7 @@ var _ = Describe(
 							iteratorSvc,
 							set,
 							indexes,
+							nil,
 							r,
 							fail,
 						)
