@@ -760,10 +760,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					stamps  []telem.TimeStamp
 					numbers []telem.Alignment
 				)
-				// receive adds the outputs up to the one with the value last. The
-				// number
-				// of an output counts the samples of both inputs, so each output has a
-				// series of its own.
+				// receive reads the outputs up to the one with the value last.
 				receive := func(last float32) {
 					GinkgoHelper()
 					values, stamps, numbers = nil, nil, nil
@@ -774,13 +771,15 @@ var _ = Describe("Streamer", Ordered, func() {
 						series := res.Frame.Get(calculation.Key()).Series
 						Expect(times).To(HaveLen(len(series)))
 						for i, s := range series {
-							Expect(s.Len()).To(BeEquivalentTo(1))
-							Expect(times[i].Alignment).To(Equal(s.Alignment))
+							Expect(times[i].AlignmentBounds()).
+								To(Equal(s.AlignmentBounds()))
 							values = append(values, s.Unmarshal[float32]()...)
 							stamps = append(
 								stamps, times[i].Unmarshal[telem.TimeStamp]()...,
 							)
-							numbers = append(numbers, s.Alignment)
+							for k := range uint32(s.Len()) {
+								numbers = append(numbers, s.Alignment.AddSamples(k))
+							}
 						}
 					}
 				}
@@ -800,7 +799,9 @@ var _ = Describe("Streamer", Ordered, func() {
 				receive(33)
 				before := numbers[len(numbers)-1]
 
-				// Slow inputs do not wait for each other.
+				// Slow inputs do not wait for each other. The first to send pairs with
+				// the
+				// old value of the other, and the last output is right again.
 				write(
 					wB, keysB,
 					telem.NewSeriesSecondsTSV(4, 5),
@@ -822,6 +823,30 @@ var _ = Describe("Streamer", Ordered, func() {
 				receive(55)
 				Expect(values).To(Equal([]float32{55}))
 				Expect(stamps).To(Equal([]telem.TimeStamp{5*telem.SecondTS + 1}))
+				Expect(numbers[0]).To(BeNumerically(">", before))
+				before = numbers[0]
+
+				write(
+					wA, keysA,
+					telem.NewSeriesSecondsTSV(6, 7),
+					telem.NewSeriesV[float32](60, 70),
+				)
+				receive(75)
+				Expect(values).To(Equal([]float32{65, 75}))
+				Expect(stamps).To(Equal([]telem.TimeStamp{
+					6 * telem.SecondTS, 7 * telem.SecondTS,
+				}))
+				Expect(numbers[0]).To(BeNumerically(">", before))
+				Expect(numbers[1]).To(BeNumerically(">", numbers[0]))
+				before = numbers[1]
+				write(
+					wB, keysB,
+					telem.NewSeriesSecondsTSV(6, 7),
+					telem.NewSeriesV[float32](6, 7),
+				)
+				receive(77)
+				Expect(values).To(Equal([]float32{77}))
+				Expect(stamps).To(Equal([]telem.TimeStamp{7*telem.SecondTS + 1}))
 				Expect(numbers[0]).To(BeNumerically(">", before))
 
 				inlet.Close()
