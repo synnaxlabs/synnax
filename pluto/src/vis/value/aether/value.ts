@@ -209,8 +209,8 @@ export class Value
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
-    this.internal.fade ??= new fade.Fade();
-    this.internal.fade.update(this.state.faded);
+    i.fade ??= new fade.Fade();
+    i.fade.update(this.state.faded);
     i.renderCtx = render.Context.use(ctx);
     i.theme = theming.use(ctx);
     i.requestRender = render.useRequestor(ctx, this.key);
@@ -387,7 +387,7 @@ export class Value
     if (empty) text = this.state.placeholder;
     const group = groupState == null ? null : this.layoutGroup(groupState, text, empty);
     if (group != null) ({ text } = group);
-    const negative = !empty && text[0] == "-";
+    const negative = !empty && text[0] === "-";
     if (negative) text = unsigned(text);
     const fontHeight = this.fontHeight;
     const dims = renderCtx.text.dimensions(text, fontString, FILL_TEXT_OPTIONS);
@@ -404,13 +404,14 @@ export class Value
     else if (location.x === "left") offset.x = 6 + fontHeight * 0.75;
     else if (location.x === "center") offset.x = box.width(b) / 2 - dims.width / 2;
     if (location.y === "center") offset.y = box.height(b) / 2 + dims.height / 2;
-    let background: Layout["background"] = null;
-    if (this.state.backgroundTelem.type != NOOP_COLOR_SOURCE_TYPE)
-      background = {
-        region: b,
-        color: backgroundTelem.value().data,
-        radius: this.state.borderRadius,
-      };
+    const background: Layout["background"] =
+      this.state.backgroundTelem.type === NOOP_COLOR_SOURCE_TYPE
+        ? null
+        : {
+            region: b,
+            color: backgroundTelem.value().data,
+            radius: this.state.borderRadius,
+          };
     const position = xy.translate(topLeft, offset);
     const clip = this.state.clip
       ? { region: b, radius: this.state.borderRadius }
