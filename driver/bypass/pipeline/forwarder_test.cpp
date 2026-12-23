@@ -6096,7 +6096,7 @@ class ClockedFactory final : public ::driver::pipeline::WriterFactory {
                 const auto in = std::ranges::count_if(group, [&fr](const auto key) {
                     return fr.contains(key);
                 });
-                if (in != 0 && in != static_cast<std::ptrdiff_t>(group.size()))
+                if (in != 0 && !std::cmp_equal(in, group.size()))
                     return x::errors::Error(x::errors::VALIDATION, "a partial group");
             }
             Times added;
@@ -6155,7 +6155,7 @@ class ClockedFactory final : public ::driver::pipeline::WriterFactory {
         const std::vector<x::telem::Timestamp> &at
     ) {
         const auto [first, last] = std::ranges::minmax(at);
-        this->domains[clock].push_back({first, last + x::telem::TimeSpan(1)});
+        this->domains[clock].emplace_back(first, last + x::telem::TimeSpan(1));
         auto &all = this->times[clock];
         all.insert(all.end(), at.begin(), at.end());
         std::ranges::sort(all);

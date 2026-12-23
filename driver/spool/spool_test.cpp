@@ -2718,6 +2718,7 @@ protected:
 
     [[nodiscard]] HeldTimes read() const {
         std::vector<std::vector<ChannelTime>> all;
+        all.reserve(this->frames.size());
         for (std::size_t i = 0; i < this->frames.size(); i++)
             all.push_back(this->times(i));
         return ASSERT_NIL_P(
@@ -2814,6 +2815,7 @@ TEST_F(HeldTimesTest, WritesThePartsOfARefusedRunAlone) {
         [&](const MissingRun &run, const std::span<MissingRun::Part> parts) {
             if (run.clock != 11) return std::pair{true, x::errors::NIL};
             auto &at = writes.emplace_back();
+            at.reserve(parts.size());
             for (const auto &part: parts)
                 at.push_back(part.frame);
             return std::pair{parts.size() == 1 && at.front() != 1, x::errors::NIL};
