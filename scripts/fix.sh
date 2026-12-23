@@ -13,7 +13,8 @@
 #
 #   scripts/fix.sh            files changed against the merge base with origin/main,
 #                             untracked files included
-#   scripts/fix.sh --staged   staged files, then stages the fixes again
+#   scripts/fix.sh --staged   staged files, then stages the fixes again; in a merge,
+#                             only those that differ from every parent
 #   scripts/fix.sh <file...>  the files given
 #
 # A missing Prettier fails the run for a file CI checks with it: one that is not Go,
@@ -35,10 +36,30 @@ add_files() {
     done
 }
 
+# Drops the files whose staged content matches the given commit. FILES and the Git output
+# are both in byte order, so one pass over each finds the common names.
+drop_unchanged_from() {
+    local LC_ALL=C kept=() i=0 f
+    while IFS= read -r -d '' f; do
+        while [ $i -lt ${#FILES[@]} ] && [[ ${FILES[i]} < $f ]]; do
+            i=$((i + 1))
+        done
+        [ $i -lt ${#FILES[@]} ] || break
+        [ "${FILES[i]}" != "$f" ] || kept+=("$f")
+    done < <(git diff --cached --name-only --no-renames -z "$1" --)
+    FILES=(${kept[@]+"${kept[@]}"})
+}
+
 STAGED=0
 if [ "${1:-}" = "--staged" ]; then
     STAGED=1
     add_files < <(git diff --cached --name-only --diff-filter=ACMR -z)
+    MERGE_HEADS=$(git rev-parse --git-path MERGE_HEAD)
+    if [ -f "$MERGE_HEADS" ]; then
+        while read -r parent; do
+            drop_unchanged_from "$parent"
+        done < "$MERGE_HEADS"
+    fi
 elif [ $# -gt 0 ]; then
     for f in "$@"; do
         [[ $f == /* ]] || f="$PREFIX$f"

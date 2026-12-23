@@ -84,6 +84,17 @@ class Repo:
             text=True,
         )
 
+    def merge(self, *branches: str) -> None:
+        """Starts a merge and leaves it uncommitted, with or without a conflict."""
+        user = ["-c", "user.name=t", "-c", "user.email=t@t"]
+        subprocess.run(
+            ["git", *user, "merge", "-q", "--no-ff", "--no-commit", *branches],
+            cwd=self.path,
+            env=self.env,
+            capture_output=True,
+        )
+        assert (self.path / ".git/MERGE_HEAD").exists()
+
     def write(self, name: str, text: str) -> None:
         (self.path / name).parent.mkdir(parents=True, exist_ok=True)
         (self.path / name).write_text(text)
@@ -315,3 +326,109 @@ class TestPreCommitHook:
         assert "Copyright" in committed
         assert "echo b" not in committed
         assert repo.git("diff", "-U0", "a.sh").splitlines()[-1] == "+echo b"
+
+
+class TestMergeCommit:
+    """Commits a merge through the pre-commit hook. No file on a branch has a header, so
+    a header shows that the hook fixed the file."""
+
+    @pytest.fixture
+    def merging(self, repo: Repo) -> Repo:
+        """A repository on branch work, where work and main both changed a b.sh, and
+        main added c d.sh and changed e.sh."""
+        for name in ["a b.sh", "e.sh"]:
+            repo.write(name, "echo base\n")
+        self.commit_all(repo)
+        repo.git("checkout", "-qb", "work")
+        repo.write("a b.sh", "echo work\n")
+        self.commit_all(repo)
+        repo.git("checkout", "-q", "main")
+        for name in ["a b.sh", "c d.sh", "e.sh"]:
+            repo.write(name, "echo main\n")
+        self.commit_all(repo)
+        repo.git("checkout", "-q", "work")
+        repo.install_hooks()
+        return repo
+
+    @staticmethod
+    def commit_all(repo: Repo) -> None:
+        repo.git("add", ".")
+        assert repo.commit().returncode == 0
+
+    @staticmethod
+    def resolve(repo: Repo) -> None:
+        repo.write("a b.sh", "echo both\n")
+        repo.git("add", "a b.sh")
+
+    @staticmethod
+    def fixed(repo: Repo) -> set[str]:
+        names = repo.git("ls-tree", "--name-only", "HEAD").splitlines()
+        return {
+            n
+            for n in names
+            if n.endswith(".sh") and "Copyright" in repo.git("show", f"HEAD:{n}")
+        }
+
+    def test_should_fix_only_the_resolved_conflict(self, merging: Repo) -> None:
+        merging.merge("main")
+        self.resolve(merging)
+        assert merging.commit().returncode == 0
+        assert self.fixed(merging) == {"a b.sh"}
+        assert merging.git("status", "--porcelain", "*.sh") == ""
+
+    def test_should_fix_files_edited_during_the_merge(self, merging: Repo) -> None:
+        merging.merge("main")
+        self.resolve(merging)
+        merging.write("c d.sh", "echo edited\n")
+        merging.write("f.sh", "echo new\n")
+        merging.git("add", "c d.sh", "f.sh")
+        assert merging.commit().returncode == 0
+        assert self.fixed(merging) == {"a b.sh", "c d.sh", "f.sh"}
+
+    def test_should_fix_nothing_when_each_file_matches_a_parent(
+        self, merging: Repo
+    ) -> None:
+        merging.merge("main")
+        merging.git("checkout", "--theirs", "a b.sh")
+        merging.git("add", "a b.sh")
+        assert merging.commit().returncode == 0
+        assert self.fixed(merging) == set()
+
+    def test_should_fix_only_the_staged_copy(self, merging: Repo) -> None:
+        merging.merge("main")
+        self.resolve(merging)
+        merging.write("a b.sh", "echo both\necho later\n")
+        merging.write("c d.sh", "echo later\n")
+        assert merging.commit().returncode == 0
+        assert self.fixed(merging) == {"a b.sh"}
+        assert "later" not in merging.git("show", "HEAD:a b.sh")
+        assert (merging.path / "a b.sh").read_text().endswith("echo later\n")
+        assert (merging.path / "c d.sh").read_text() == "echo later\n"
+
+    def test_should_skip_files_from_each_parent_of_an_octopus_merge(
+        self, repo: Repo
+    ) -> None:
+        for branch in ["one", "two"]:
+            repo.git("checkout", "-qb", branch, "main")
+            repo.write(f"{branch}.sh", "echo a\n")
+            self.commit_all(repo)
+        repo.git("checkout", "-qb", "work", "main")
+        repo.write("work.sh", "echo a\n")
+        self.commit_all(repo)
+        repo.install_hooks()
+        repo.merge("one", "two")
+        repo.write("two.sh", "echo edited\n")
+        repo.write("new.sh", "echo new\n")
+        repo.git("add", "two.sh", "new.sh")
+        assert repo.commit().returncode == 0
+        assert len(repo.git("log", "-1", "--format=%P").split()) == 3
+        assert self.fixed(repo) == {"two.sh", "new.sh"}
+
+    def test_should_fix_every_staged_file_after_the_merge(self, merging: Repo) -> None:
+        merging.merge("main")
+        self.resolve(merging)
+        assert merging.commit().returncode == 0
+        merging.write("c d.sh", "echo after\n")
+        merging.git("add", "c d.sh")
+        assert merging.commit().returncode == 0
+        assert self.fixed(merging) == {"a b.sh", "c d.sh"}
