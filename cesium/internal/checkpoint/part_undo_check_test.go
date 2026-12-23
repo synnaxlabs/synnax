@@ -52,7 +52,7 @@ func lastFailure(failed *calls) (uint64, error) {
 func loadIDs(fs xfs.FS, generation uint64) []uint64 {
 	GinkgoHelper()
 	h, s := MustSucceed2(checkpoint.Read(fs, generation))
-	MustSucceed(checkpoint.LoadParts(fs, h, s))
+	MustSucceed(scanParts(fs, h, s))
 	var ids []uint64
 	for _, ch := range s.Channels {
 		for seg := range ch.All() {

@@ -142,6 +142,8 @@ export interface MessageFormatFieldProps extends Pick<
   onCreate?: (format: payload.Format) => void;
   /** Empties the pick. When given, the field offers a pinned "No message format". */
   onClear?: () => void;
+  /** Lists only the messages of this ICD. */
+  within?: icd.Key;
   disabled?: boolean;
   /** Shows the pick read only. */
   preview?: boolean;
@@ -160,11 +162,14 @@ export const MessageFormatField = ({
   formats = JSON_ONLY,
   onCreate,
   onClear,
+  within,
   disabled = false,
   preview = false,
   ...rest
 }: MessageFormatFieldProps): ReactElement => {
-  const icds = PICD.useList();
+  const icds = PICD.useList(
+    within == null ? undefined : { query: { where: { key: { in: [within] } } } },
+  );
   const forms = useFormats();
   // A user who cannot update the ICD gets its form in preview.
   const editable = icdKey != null && forms.get(icdKey)?.mode === "normal";

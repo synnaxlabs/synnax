@@ -7,9 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include "google/protobuf/empty.pb.h"
+
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/ni/device/device.h"
 #include "client/cpp/ni/device/proto.gen.h"
+
+#include "core/pkg/api/ni/device/pb/ni_device.pb.h"
+#include "core/pkg/transport/grpc/ni/device/device.pb.h"
 
 namespace synnax::ni::device {
 Client::Client(
@@ -37,7 +42,7 @@ x::errors::Error Client::create(std::vector<Device> &devices) const {
     for (const auto &dev: devices) {
         auto [pb, err] = dev.to_proto();
         if (err) return err;
-        *req.add_devices() = pb;
+        *req.add_devices() = std::move(pb);
     }
     auto [res, err] = this->create_client->send("/ni/device/create", req);
     if (err) return err;

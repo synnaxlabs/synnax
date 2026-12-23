@@ -91,6 +91,7 @@ describe("project tree item", () => {
     expect(screen.getByText("Create log")).toBeTruthy();
     expect(screen.getByText("Create table")).toBeTruthy();
     expect(screen.getByText("Create schematic")).toBeTruthy();
+    expect(screen.getByText("Create video")).toBeTruthy();
     expect(screen.getByText("Import components")).toBeTruthy();
     expect(screen.getByText("Export")).toBeTruthy();
     expect(screen.getByText("Copy link")).toBeTruthy();
@@ -144,6 +145,7 @@ describe("project tree item", () => {
     expect(screen.queryByText("Create log")).toBeNull();
     expect(screen.queryByText("Create table")).toBeNull();
     expect(screen.queryByText("Create schematic")).toBeNull();
+    expect(screen.queryByText("Create video")).toBeNull();
   });
 
   it("should create a log inside the project from the context menu", async () => {
@@ -224,10 +226,26 @@ describe("project tree item", () => {
     expect(canDrop("group:abc")).toBe(true);
     expect(canDrop("channel:1")).toBe(false);
   });
+
+  it("should refuse a drop of items already at the top of the project", () => {
+    const destination = projectResource("p1", "project");
+    expect(
+      Item.canDrop({
+        source: { key: "tree", type: PTree.HAUL_TYPE },
+        items: [PTree.createHaulItem("log:abc")],
+        root: destination.id,
+        destination,
+        ancestors: [],
+        moved: [
+          { id: resource.parseID("log:abc"), name: "log", ancestors: [destination.id] },
+        ],
+      }),
+    ).toBe(false);
+  });
 });
 
 describe("project tree children", () => {
-  it("should list the project's groups and ungrouped visualizations", async () => {
+  it("should list the project's groups and ungrouped visualizations, not panels", async () => {
     const p = await createProject();
     const id = project.resourceID(p.key);
     const g = await client.groups.create({ parent: id, name: uniqueName("group") });
@@ -237,6 +255,12 @@ describe("project tree children", () => {
     });
     const l = await client.logs.create({ project: p.key, name: uniqueName("log") });
     await client.batch.send(client.logs.setGroupRequest(l.key, g.key));
+    // The panel strip lists panels, so the project tree leaves them out.
+    await client.panels.create({
+      project: p.key,
+      name: uniqueName("panel"),
+      root: { variant: "leaf", tabs: [] },
+    });
     await client.lineplots.create({
       project: (await createProject()).key,
       name: "other",

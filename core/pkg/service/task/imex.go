@@ -47,7 +47,7 @@ func (s *Service) Export(
 		return imex.Envelope{}, err
 	}
 	var t Task
-	if err = s.NewRetrieve().
+	if err := s.NewRetrieve().
 		Where(MatchKeys(key)).
 		Entry(&t).
 		Exec(ctx, snap); err != nil {
@@ -72,7 +72,7 @@ func (s *Service) Export(
 		return imex.Envelope{}, err
 	}
 	env := imex.Envelope{Version: store.Version(), Type: t.Type, Name: t.Name}
-	if err = env.Encode(body); err != nil {
+	if err := env.Encode(body); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil
@@ -137,7 +137,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		tx gorp.Tx,
 		_ imex.ImportOptions,
 	) (resource.ID, error) {
-		config, err := decoded.Normalize(ctx, tx)
+		config, err := decoded.Import(ctx, tx, env.Name)
 		if err != nil {
 			return resource.ID{}, err
 		}

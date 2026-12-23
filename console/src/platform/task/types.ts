@@ -9,7 +9,7 @@
 
 import type { channel, task } from "@synnaxlabs/client";
 import type { Task } from "@synnaxlabs/pluto";
-import { deep } from "@synnaxlabs/x";
+import { deep, errors } from "@synnaxlabs/x";
 import * as z from "zod";
 
 /** The values of a form over a task with the schemas S. */
@@ -24,6 +24,19 @@ export type Command = "start" | "stop";
 export const fieldErrorsZ = z.object({
   errors: z.array(z.object({ path: z.string(), message: z.string() })),
 });
+
+/**
+ * A deploy refusal of one config field. The task form shows its message on the field at
+ * path, a camelCase path under the config, such as `channels.0.nodeId`.
+ */
+export class ConfigFieldError extends errors.createTyped("console.task.config_field") {
+  readonly path: string;
+
+  constructor(path: string, message: string) {
+    super(message);
+    this.path = path;
+  }
+}
 
 // Deploy-time only: shape schemas keep device lax so drafts round-trip.
 export const deviceKeyZ = z

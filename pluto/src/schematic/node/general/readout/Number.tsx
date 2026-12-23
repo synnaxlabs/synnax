@@ -1,0 +1,117 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { Theming } from "@synnaxlabs/lyra/theming";
+import { box, xy } from "@synnaxlabs/x";
+import { type ReactElement, useState } from "react";
+
+import { Color } from "@/color";
+import { CSS } from "@/css";
+import { Lens } from "@/schematic/lens";
+import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
+import { Frame, type KindProps } from "@/schematic/node/general/readout/Frame";
+import { Primitive } from "@/schematic/node/general/readout/primitive";
+import { BandStrip } from "@/vis/bandStrip";
+import { Value } from "@/vis/value";
+
+// A percentage with no width of its own holds 100.
+const PERCENT = { lower: 0, upper: 100 };
+
+/** Number draws the latest sample of a numeric channel on the canvas. */
+export const Number = ({
+  loading,
+  unreadable,
+  position = xy.ZERO,
+  ...rest
+}: KindProps): ReactElement => {
+  const {
+    nodeKey,
+    config: {
+      channel,
+      rollingAverage,
+      precision,
+      notation,
+      redline,
+      stalenessTimeout,
+      level,
+      textColor,
+      strokeColor,
+      fillColor,
+      inlineSize,
+      units,
+    },
+  } = rest;
+  const resolve = Color.useResolve();
+  const radius = Primitive.contentRadius(Theming.use());
+  // The boxes are empty until the first measure, and nothing draws in an empty box.
+  const { ref, box: content } = BasePrimitive.useCanvasBox<HTMLDivElement>(position);
+  const { ref: stripRef, box: stripBox } =
+    BasePrimitive.useCanvasBox<HTMLDivElement>(position);
+  const [offNominal, setOffNominal] = useState(false);
+  const faded = Lens.useFaded(nodeKey);
+  const sample = Value.numberSource({ channel, rollingAverage });
+  const { width, groupWidth, stale, received } = Value.use({
+    aetherKey: nodeKey,
+    faded,
+    color: resolve(textColor),
+    level,
+    box: loading ? box.ZERO : content,
+    telem: Value.stringSource({ channel, rollingAverage, precision, notation }),
+    precision,
+    notation,
+    group: {
+      width: inlineSize,
+      range: units === "%" ? PERCENT : undefined,
+      units,
+      sample: inlineSize == null ? undefined : sample,
+    },
+    stalenessTimeout,
+    placeholder: Primitive.PLACEHOLDER,
+  });
+  Lens.useReport(nodeKey, {
+    reading: true,
+    offNominal: offNominal && redline.bands.length > 0,
+    lost:
+      unreadable || Lens.isLost({ channel, stale, received, deleted: rest.deleted }),
+  });
+  return (
+    <Frame
+      {...rest}
+      stale={stale}
+      unknown={unreadable}
+      width={groupWidth == null ? undefined : width}
+      minWidth={groupWidth ?? inlineSize}
+      units={units}
+      strokeColor={resolve(strokeColor)}
+      fillColor={resolve(fillColor)}
+      strip={
+        redline.bands.length > 0 ? (
+          <BandStrip.BandStrip
+            ref={stripRef}
+            aetherKey={`${nodeKey}-strip`}
+            faded={faded}
+            onOffNominalChange={setOffNominal}
+            box={loading ? box.ZERO : stripBox}
+            source={sample}
+            scale={redline}
+            stale={stale}
+            borderRadius={{
+              topLeft: 0,
+              topRight: 0,
+              bottomLeft: radius,
+              bottomRight: radius,
+            }}
+          />
+        ) : undefined
+      }
+    >
+      <div ref={ref} className={CSS.BE("readout", "number")} />
+    </Frame>
+  );
+};

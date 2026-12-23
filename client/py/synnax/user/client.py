@@ -106,8 +106,9 @@ class Client:
         :raises AuthError: if another user holds the username.
         :raises AccessDenied: if the caller may not retrieve or update the user.
         :raises ValidationError: if the username breaks the username rule of the Core.
-        :raises pydantic.ValidationError: if the username is empty or has more than 64
-            characters.
+        :raises pydantic.ValidationError: if the username is empty, has more than 64
+            characters, or holds a space, a control character, or an invisible
+            character.
         """
         self._change_username(resource_id(key), username)
 

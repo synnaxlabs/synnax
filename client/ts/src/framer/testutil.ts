@@ -7,11 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, TimeRange } from "@synnaxlabs/x";
+import { EOF } from "@synnaxlabs/freighter";
+import { DataType, type errors, TimeRange, TimeStamp } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
 import { Codec } from "@/framer/codec";
 import { Frame, type Payload } from "@/framer/frame";
+import { WriterCommand } from "@/framer/types.gen";
+import type { WriteRequest } from "@/framer/writer";
+
+export { addTime } from "@/framer/frame";
 
 export const createKeys = (n: number): channel.Key[] =>
   Array.from({ length: n }, (_, i) => i + 1);
@@ -74,3 +79,66 @@ export const steady = (codec: Codec, payload: Payload | Frame): Uint8Array => {
   codec.decode(codec.encode(payload));
   return codec.encode(payload);
 };
+
+/** The parts of a reply that a spec sets. The rest is a commit in control. */
+interface WriterReply {
+  command: WriterCommand;
+  end?: TimeStamp;
+  clocks?: channel.Key[] | null;
+  err?: errors.Payload;
+}
+
+/**
+ * The stream of a writer with no Core behind it. It answers each request but a write,
+ * and a receive waits for the next reply until the spec or the writer ends the stream.
+ */
+export class MockWriterStream {
+  /** Makes each send fail, as one that finds the socket closed. */
+  socketClosed = false;
+  private readonly answer: (req: WriteRequest) => Partial<WriterReply> | null;
+  private readonly replies: unknown[] = [];
+  private endErr: Error | null = null;
+  private wake = Promise.withResolvers<void>();
+
+  /**
+   * @param answer - Returns what the answer to a request holds, or null to leave the
+   * request without one.
+   */
+  constructor(answer: (req: WriteRequest) => Partial<WriterReply> | null = () => ({})) {
+    this.answer = answer;
+  }
+
+  reply(reply: WriterReply): void {
+    this.replies.push({ end: TimeStamp.ZERO, authorized: true, ...reply });
+    this.wake.resolve();
+  }
+
+  end(err: Error): void {
+    this.endErr ??= err;
+    this.wake.resolve();
+  }
+
+  async send(req: WriteRequest): Promise<void> {
+    if (this.socketClosed) throw new EOF();
+    const answer = this.answer(req);
+    if (answer != null && req.command !== WriterCommand.Write)
+      this.reply({ command: req.command, ...answer });
+  }
+
+  closeSend(): void {
+    this.end(new EOF());
+  }
+
+  received(): boolean {
+    return this.replies.length > 0 || this.endErr != null;
+  }
+
+  async receive(): Promise<unknown> {
+    while (true) {
+      if (this.replies.length > 0) return this.replies.shift();
+      if (this.endErr != null) throw this.endErr;
+      await this.wake.promise;
+      this.wake = Promise.withResolvers<void>();
+    }
+  }
+}

@@ -12,7 +12,7 @@ import uuid
 import pytest
 
 import synnax as sy
-from tests.user import create_user
+from tests.user import create_user_client
 from x import filter
 
 
@@ -356,29 +356,30 @@ class TestRoleClient:
 @pytest.mark.auth
 class TestAccessAuthClient:
     def test_new_user_cannot_create_users(
-        self,
-        client: sy.Synnax,
-        login_info: tuple[str, int, str, str],
-        empty_role: sy.Role,
+        self, client: sy.Synnax, empty_role: sy.Role
     ) -> None:
         """Should prevent a user with no permissions from creating other users."""
-        host, port, _, _ = login_info
-        username = str(uuid.uuid4())
-        create_user(client, username, "pwd2", empty_role.key)
-        client2 = sy.Synnax(
-            host=host,
-            port=port,
-            username=username,
-            password="pwd2",
-            insecure=True,
-        )
-
+        _, client2 = create_user_client(client, empty_role.key)
         with pytest.raises(sy.AccessDenied):
             client2.users.create(name="Test User", role=empty_role.key)
 
 
 _SUBJECT = sy.user.resource_id(uuid.uuid4())
 _RANGES = sy.resource.ID(type="range")
+
+
+def _create_range_reader(client: sy.Synnax) -> sy.Role:
+    """Creates a role that can retrieve every range."""
+    role = client.access.roles.create(sy.Role(name=str(uuid.uuid4())))
+    client.access.policies.create(
+        sy.Policy(
+            name=str(uuid.uuid4()),
+            objects=[_RANGES],
+            actions=["retrieve"],
+            role=role.key,
+        )
+    )
+    return role
 
 
 def _range(key: str) -> sy.resource.ID:
@@ -440,103 +441,38 @@ class TestGranted:
 
     def test_retrieve(self, client: sy.Synnax) -> None:
         """Should answer from the policies of the grantee's role."""
-        role = client.access.roles.create(sy.Role(name=str(uuid.uuid4())))
-        client.access.policies.create(
-            sy.Policy(
-                name=str(uuid.uuid4()),
-                objects=[_RANGES],
-                actions=["retrieve"],
-                role=role.key,
-            )
-        )
+        role = _create_range_reader(client)
         grantee = client.users.create(name=str(uuid.uuid4()), role=role.key)
         assert client.access.granted.retrieve(grantee, _RANGES, "retrieve")
         assert not client.access.granted.retrieve(grantee, _RANGES, "delete")
 
-    def test_retrieve_own_role(
-        self, client: sy.Synnax, login_info: tuple[str, int, str, str]
-    ) -> None:
+    def test_retrieve_own_role(self, client: sy.Synnax) -> None:
         """Should answer for a user whose role cannot retrieve policies."""
-        role = client.access.roles.create(sy.Role(name=str(uuid.uuid4())))
-        client.access.policies.create(
-            sy.Policy(
-                name=str(uuid.uuid4()),
-                objects=[_RANGES],
-                actions=["retrieve"],
-                role=role.key,
-            )
-        )
-        username = str(uuid.uuid4())
-        grantee = create_user(client, username, "seldon", role.key)
-        host, port, _, _ = login_info
-        user_client = sy.Synnax(
-            host=host,
-            port=port,
-            username=username,
-            password="seldon",
-            insecure=True,
-        )
+        role = _create_range_reader(client)
+        grantee, user_client = create_user_client(client, role.key)
         assert user_client.access.granted.retrieve(grantee, _RANGES, "retrieve")
         user_client.close()
 
-    def test_retrieve_other_user_without_policy_access(
-        self, client: sy.Synnax, login_info: tuple[str, int, str, str]
-    ) -> None:
+    def test_retrieve_other_user_without_policy_access(self, client: sy.Synnax) -> None:
         """Should raise AccessDenied when the caller cannot retrieve every policy and
         asks about a user of another role, since the Core leaves out the policies it
         cannot see.
         """
-        role = client.access.roles.create(sy.Role(name=str(uuid.uuid4())))
-        client.access.policies.create(
-            sy.Policy(
-                name=str(uuid.uuid4()),
-                objects=[_RANGES],
-                actions=["retrieve"],
-                role=role.key,
-            )
-        )
+        role = _create_range_reader(client)
         other_role = client.access.roles.create(sy.Role(name=str(uuid.uuid4())))
-        username = str(uuid.uuid4())
-        create_user(client, username, "seldon", role.key)
+        _, user_client = create_user_client(client, role.key)
         other = client.users.create(name=str(uuid.uuid4()), role=other_role.key)
-        host, port, _, _ = login_info
-        user_client = sy.Synnax(
-            host=host,
-            port=port,
-            username=username,
-            password="seldon",
-            insecure=True,
-        )
         with pytest.raises(sy.AccessDenied):
             user_client.access.granted.retrieve(other, _RANGES, "retrieve")
         user_client.close()
 
-    def test_retrieve_other_user_same_role(
-        self, client: sy.Synnax, login_info: tuple[str, int, str, str]
-    ) -> None:
+    def test_retrieve_other_user_same_role(self, client: sy.Synnax) -> None:
         """Should answer for another user that holds the caller's role, since a caller
         can retrieve the policies of its own role.
         """
-        role = client.access.roles.create(sy.Role(name=str(uuid.uuid4())))
-        client.access.policies.create(
-            sy.Policy(
-                name=str(uuid.uuid4()),
-                objects=[_RANGES],
-                actions=["retrieve"],
-                role=role.key,
-            )
-        )
-        username = str(uuid.uuid4())
-        create_user(client, username, "seldon", role.key)
+        role = _create_range_reader(client)
+        _, user_client = create_user_client(client, role.key)
         coworker = client.users.create(name=str(uuid.uuid4()), role=role.key)
-        host, port, _, _ = login_info
-        user_client = sy.Synnax(
-            host=host,
-            port=port,
-            username=username,
-            password="seldon",
-            insecure=True,
-        )
         assert user_client.access.granted.retrieve(coworker, _RANGES, "retrieve")
         assert not user_client.access.granted.retrieve(coworker, _RANGES, "delete")
         user_client.close()

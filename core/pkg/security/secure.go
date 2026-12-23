@@ -33,6 +33,8 @@ type secureProvider struct {
 	refused onceSet
 	// classical holds each remote host and classical group that connected.
 	classical onceSet
+	// future holds each remote host and reason that the next release will refuse.
+	future onceSet
 	ProviderConfig
 }
 
@@ -146,12 +148,12 @@ func (p *secureProvider) baseTLSConfig(
 		GetClientCertificate: p.getClientCert,
 		MinVersion:           tls.VersionTLS13,
 		NextProtos:           []string{"h2", "http/1.1"},
-	}
-	if groups := p.KeyExchange.groups(); groups != nil {
-		cfg.CurvePreferences = groups
+		CurvePreferences:     p.KeyExchange.groups(),
 	}
 	cfg.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
-		p.warnRefused(hello)
+		if !p.warnRefused(hello) {
+			p.warnFutureRefusal(hello)
+		}
 		connCfg := cfg.Clone()
 		connCfg.VerifyConnection = func(state tls.ConnectionState) error {
 			p.logHandshake(hello.Conn, state)
@@ -164,11 +166,12 @@ func (p *secureProvider) baseTLSConfig(
 
 // warnRefused logs a warning, once for each remote host, when a client offers none of
 // the key exchange groups that the mode accepts, or in cnsa2 does not offer the
-// TLS_AES_256_GCM_SHA384 cipher suite. crypto/tls then fails the handshake.
-func (p *secureProvider) warnRefused(hello *tls.ClientHelloInfo) {
+// TLS_AES_256_GCM_SHA384 cipher suite. crypto/tls then fails the handshake. It reports
+// whether the mode refuses the client.
+func (p *secureProvider) warnRefused(hello *tls.ClientHelloInfo) bool {
 	groups := p.KeyExchange.groups()
 	if groups == nil {
-		return
+		return false
 	}
 	if !slices.ContainsFunc(hello.SupportedCurves, func(c tls.CurveID) bool {
 		return slices.Contains(groups, c)
@@ -181,7 +184,9 @@ func (p *secureProvider) warnRefused(hello *tls.ClientHelloInfo) {
 			groupNames(groups),
 			KeyExchangeModes,
 		))
-	} else if p.KeyExchange == KeyExchangeCNSA2 &&
+		return true
+	}
+	if p.KeyExchange == KeyExchangeCNSA2 &&
 		!slices.Contains(hello.CipherSuites, cnsa2Suite) {
 		p.warnRefusedOnce(hello.Conn, fmt.Sprintf(
 			"refused a TLS client that does not offer the %s cipher suite that "+
@@ -191,6 +196,26 @@ func (p *secureProvider) warnRefused(hello *tls.ClientHelloInfo) {
 			p.KeyExchange,
 			KeyExchangeModes,
 		))
+		return true
+	}
+	return false
+}
+
+// warnFutureRefusal logs a warning, once for each remote host and reason, when the
+// next release will refuse a client that this release accepts.
+func (p *secureProvider) warnFutureRefusal(hello *tls.ClientHelloInfo) {
+	reason := helloRefusal(hello)
+	if reason == "" {
+		return
+	}
+	host := remoteHost(hello.Conn)
+	if p.future.add(host + " " + reason) {
+		p.L.Warn(
+			"the next release will refuse this TLS client, because "+reason+
+				". Update the client runtime to one that offers P-256 or an "+
+				"ML-KEM group, and AES-GCM",
+			zap.String("remote_host", host),
+		)
 	}
 }
 

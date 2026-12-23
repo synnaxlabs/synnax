@@ -7,12 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
+from scripts_common import stub_env, write_stubs
 
 GITHUB = Path(__file__).resolve().parents[2]
 SCRIPT = GITHUB / "scripts" / "gh_delete.sh"
@@ -26,9 +26,7 @@ class Harness:
 
     def __init__(self, path: Path) -> None:
         self.path = path
-        (path / "bin").mkdir()
-        gh = path / "bin" / "gh"
-        gh.write_text(
+        gh = (
             "#!/usr/bin/env bash\n"
             f'cd "{path}" || exit 9\n'
             'echo "$@" >> calls\n'
@@ -36,7 +34,12 @@ class Harness:
             'while [ ! -e "answer_$n" ]; do n=$((n - 1)); done\n'
             '. "./answer_$n"\n'
         )
-        gh.chmod(0o755)
+        self.env = stub_env(
+            write_stubs(path / "bin", {"gh": gh}),
+            GH_API_RETRY_DELAY="0",
+            GITHUB_ACTIONS="true",
+            RUNNER_TEMP=str(path),
+        )
         self.answers = 0
 
     def answer(self, status: str | None, error: str | None = None) -> None:
@@ -49,15 +52,8 @@ class Harness:
         (self.path / f"answer_{self.answers}").write_text("\n".join(lines) + "\n")
 
     def run(self) -> subprocess.CompletedProcess[str]:
-        env = {
-            **os.environ,
-            "PATH": f"{self.path / 'bin'}:{os.environ['PATH']}",
-            "GH_API_RETRY_DELAY": "0",
-            "GITHUB_ACTIONS": "true",
-            "RUNNER_TEMP": str(self.path),
-        }
         return subprocess.run(
-            [str(SCRIPT), CACHE], env=env, capture_output=True, text=True
+            [str(SCRIPT), CACHE], env=self.env, capture_output=True, text=True
         )
 
     def calls(self) -> list[str]:
@@ -133,8 +129,8 @@ class TestCallers:
         jobs = yaml.safe_load((GITHUB / "workflows" / name).read_text())["jobs"]
         [job] = [j for k, j in jobs.items() if k in ("older", "prune")]
         assert job["permissions"]["contents"] == "read"
-        checkout, delete = job["steps"]
-        assert checkout["uses"].startswith("actions/checkout@")
+        *checkouts, delete = job["steps"]
+        assert all(c["uses"].startswith("actions/checkout@") for c in checkouts)
         assert "scripts/gh_delete.sh" in delete["run"]
         # Only an explicit bash sets pipefail, so a failed list fails the step.
         assert delete["shell"] == "bash"
