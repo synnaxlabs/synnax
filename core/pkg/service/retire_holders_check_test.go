@@ -893,6 +893,11 @@ var _ = Describe("Check: the Arcs of an index that a read task still writes", fu
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("holds the stored times of another channel")),
 		))
+		stamps := []telem.TimeStamp{
+			telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS,
+		}
+		Expect(readTimes(ctx, l, index.Key())).To(Equal(stamps))
+		Expect(timesOf(ctx, l, data[0])).To(Equal(stamps))
 	},
 		Entry("at the first start", 1),
 		Entry("at the second start", 2),
