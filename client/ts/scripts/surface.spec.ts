@@ -83,4 +83,16 @@ describe.skipIf(process.platform === "win32")("surface.sh", () => {
     const after = report(INDEX.replace("TimeStamp as T", "TimeSpan as T"));
     expect(after).not.toEqual(before);
   });
+
+  it("should leave out the test utilities that the package does not ship", () => {
+    const before = report();
+    mkdirSync(join(dir, "src", "testutil", "vectors"), { recursive: true });
+    mkdirSync(join(dir, "src", "valve"));
+    const source = "export const helper = 1;\n";
+    writeFileSync(join(dir, "src", "testutil", "vectors", "index.ts"), source);
+    writeFileSync(join(dir, "src", "valve", "testutil.ts"), source);
+    expect(report()).toEqual(before);
+    writeFileSync(join(dir, "src", "valve", "testutils.ts"), source);
+    expect(report()).toContain("# src/valve/testutils.d.ts\n");
+  });
 });
