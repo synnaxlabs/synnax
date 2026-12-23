@@ -9,6 +9,8 @@
 
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { Theming } from "@/theming";
+
 // A Response read of a Blob is the read that WebKit most often settles outside a
 // script. Without the frame callback of setupBrowser, this many reads report a loop in
 // most WebKit runs.
@@ -31,6 +33,21 @@ const watchLoops = (): string[] => {
 };
 
 describe("setupBrowser", () => {
+  it.each(["family", "codeFamily"] as const)(
+    "should draw the first text in the %s of the theme",
+    async (key) => {
+      const font = `16px ${Theming.SYNNAX_LIGHT.typography[key]}`;
+      const text = document.createElement("span");
+      text.style.font = font;
+      text.textContent = "Main valve";
+      document.body.append(text);
+      onTestFinished(() => text.remove());
+      const first = text.getBoundingClientRect().width;
+      await document.fonts.load(font);
+      expect(text.getBoundingClientRect().width).toBe(first);
+    },
+  );
+
   it("should run the reactions of a settled read before the observers of a frame", async () => {
     const loops = watchLoops();
     // A timer, not a frame callback, resizes the element, so the observer step of each

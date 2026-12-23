@@ -114,6 +114,49 @@ func (e *benchStreamerEnv) createInput(
 	return e.createCalculation(b, "outer", "return "+sum+" - "+second).Name
 }
 
+// firstOutput opens calculation i of a new live channel and the input name, writes one
+// live sample at at, and times the wait for the output want.
+func (e *benchStreamerEnv) firstOutput(
+	b *testing.B,
+	i int,
+	name string,
+	at telem.TimeStamp,
+	want float32,
+) {
+	b.Helper()
+	b.StopTimer()
+	prefix := fmt.Sprintf("live_%d", i)
+	index, live := e.createIndexedChannels(b, prefix, 1)
+	keys := []channel.Key{index.Key(), live[0].Key()}
+	out, err := e.creator.Create(
+		b.Context(),
+		calctestutil.Calculation{
+			Name:       prefix + "_out",
+			DataType:   telem.Float32T,
+			Expression: "return " + live[0].Name + " + " + name,
+			Primary:    new(live[0].Key()),
+		},
+	)
+	if err != nil {
+		b.Fatalf("failed to create calculation: %v", err)
+	}
+	p := e.openPipeline(b, keys, streamer.Config{
+		Keys: []channel.Key{out.Key()},
+	}, 0)
+	sample := telem.NewSeriesV[float32](1)
+	// The service's writer sets the clock of each series.
+	sample.Clock = uint32(index.Key())
+	fr := frame.NewMulti(keys, []telem.Series{
+		telem.NewSeriesV(at), sample,
+	})
+	b.StartTimer()
+	p.writeFirst(b, fr, out.Key(), want)
+	b.StopTimer()
+	p.inlet.Close()
+	p.close(b)
+	b.StartTimer()
+}
+
 // BenchmarkStreamerCalc_FirstOutput measures the time from the first live frame of a
 // calculation to its first output. The other input of the calculation sends no live
 // sample, so the output waits for the load of its stored ones. The input is a stored
@@ -151,37 +194,7 @@ func BenchmarkStreamerCalc_FirstOutput(b *testing.B) {
 					b.ReportAllocs()
 					b.ResetTimer()
 					for i := range b.N {
-						b.StopTimer()
-						prefix := fmt.Sprintf("live_%d", i)
-						index, live := env.createIndexedChannels(b, prefix, 1)
-						keys := []channel.Key{index.Key(), live[0].Key()}
-						out, err := env.creator.Create(
-							b.Context(),
-							calctestutil.Calculation{
-								Name:       prefix + "_out",
-								DataType:   telem.Float32T,
-								Expression: "return " + live[0].Name + " + " + name,
-								Primary:    new(live[0].Key()),
-							},
-						)
-						if err != nil {
-							b.Fatalf("failed to create calculation: %v", err)
-						}
-						p := env.openPipeline(b, keys, streamer.Config{
-							Keys: []channel.Key{out.Key()},
-						}, 0)
-						sample := telem.NewSeriesV[float32](1)
-						// The service's writer sets the clock of each series.
-						sample.Clock = uint32(index.Key())
-						fr := frame.NewMulti(keys, []telem.Series{
-							telem.NewSeriesV(at), sample,
-						})
-						b.StartTimer()
-						p.writeFirst(b, fr, out.Key(), want)
-						b.StopTimer()
-						p.inlet.Close()
-						p.close(b)
-						b.StartTimer()
+						env.firstOutput(b, i, name, at, want)
 					}
 				})
 			}

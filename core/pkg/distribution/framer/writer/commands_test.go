@@ -413,6 +413,47 @@ var _ = Describe("Old commands", func() {
 		Expect(late).To(BeEmpty())
 	})
 
+	It("Should judge the subject that took over by the command before its own", func(
+		ctx SpecContext,
+	) {
+		command(ctx, person, 13*s)
+		command(ctx, automation, 14*s)
+		write := openAs(ctx, automation, index, valve)
+		sent, late := write(commands(11 * s))
+		Expect(stampsIn(sent)).To(BeEmpty())
+		Expect(late).To(Equal([]writer.Late{old(1, 11*s, 13*s)}))
+	})
+
+	It("Should send the new command of a writer with no stamps of its own whose index "+
+		"was written in several sessions",
+		func(ctx SpecContext) {
+			// Cesium cuts the one frame of commands at each session of the index.
+			for _, stamp := range []telem.TimeStamp{10 * s, 12500 * ms} {
+				w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
+					ControlSubject: script,
+					Keys:           channel.Keys{index},
+					Start:          stamp,
+				}))
+				Expect(w.Write(frame.NewUnary(index, telem.NewSeriesV(stamp)))).
+					To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+				Expect(stampsIn(streamed(ctx))).To(Equal([]telem.TimeStamp{stamp}))
+			}
+			command(ctx, person, 13*s)
+			w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
+				ControlSubject: automation,
+				Keys:           channel.Keys{valve},
+				Start:          10 * s,
+				SkipsLate:      new(true),
+			}))
+			Expect(w.Write(frame.NewUnary(valve, telem.NewSeriesV[uint8](1, 2)))).
+				To(BeTrue())
+			sent := streamed(ctx)
+			Expect(w.Close()).To(Succeed())
+			Expect(valuesIn(sent)).To(Equal([]uint8{2}))
+		},
+	)
+
 	It("Should count a command from the future at its arrival", func(ctx SpecContext) {
 		command(ctx, person, telem.Now().Add(telem.Hour))
 		auto := openAs(ctx, automation, valve)

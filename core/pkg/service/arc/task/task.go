@@ -1125,6 +1125,7 @@ func (d *dataRuntime) next(
 	reason node.RunReason,
 ) error {
 	d.state.channel.Ingest(res.Frame.ToStorage())
+	d.state.channel.JoinSeries()
 	for _, tr := range d.state.channel.TakeTruncations() {
 		d.warnTruncated(ctx, tr)
 	}

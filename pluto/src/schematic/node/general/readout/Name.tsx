@@ -14,6 +14,7 @@ import type { ReactElement } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
+import { Lens } from "@/schematic/lens";
 import { Options } from "@/schematic/node/common/options";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Telem } from "@/schematic/node/common/telem";
@@ -40,8 +41,10 @@ const Unnamed = ({
   color,
 }: UnnamedProps): ReactElement => {
   const { ref, box } = BasePrimitive.useCanvasBox<HTMLDivElement>(position);
+  const faded = Lens.useFaded(nodeKey);
   const { width } = Value.use({
     aetherKey: `${nodeKey}-unnamed`,
+    faded,
     level,
     color,
     box,
@@ -94,11 +97,13 @@ export const Name = ({
   // An enumeration with no entries names nothing, so each sample shows as a number.
   const unnamed = ready && (unmatched || options.states.length === 0);
   const color = resolve(textColor);
+  const unknown = ready && entry == null && primitive.isNonZero(channel);
+  Lens.useReport(nodeKey, { reading: true, lost: stale || unknown || rest.deleted });
   return (
     <Frame
       {...rest}
       stale={stale}
-      unknown={ready && entry == null && primitive.isNonZero(channel)}
+      unknown={unknown}
       minWidth={inlineSize ?? Primitive.DEFAULT_WIDTH}
       names={options.states.map(Options.optionName)}
       strokeColor={resolve(strokeColor)}
