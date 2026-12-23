@@ -200,6 +200,29 @@ var _ = Describe("Late keys of a read", func() {
 		MustSucceed2(w.Commit(ctx, nil))
 	}
 
+	// openHooked sets db to a new DB that calls the function at the returned pointer
+	// once, when a read takes a late key.
+	openHooked := func(ctx context.Context) *func() {
+		GinkgoHelper()
+		var onTake func()
+		core, _ := observer.New(zapcore.DebugLevel)
+		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+			ZapLogger: zap.New(core, zap.Hooks(func(e zapcore.Entry) error {
+				// Other goroutines log too, and only the read may touch onTake.
+				if e.Message == "a read takes a late key" && onTake != nil {
+					f := onTake
+					onTake = nil
+					f()
+				}
+				return nil
+			})),
+		}))
+		db = mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithInstrumentation(
+			alamos.New("late", alamos.WithLogger(logger)),
+		))
+		return &onTake
+	}
+
 	// The read takes its late keys in order and logs each one. The hook commits the
 	// first samples of idx and data after the read looked at idx and before it looks at
 	// data.
@@ -209,28 +232,13 @@ var _ = Describe("Late keys of a read", func() {
 			step func(context.Context, *cesium.Iterator),
 			move func(*cesium.Iterator, context.Context, telem.TimeSpan) bool,
 		) {
-			var between func()
-			core, _ := observer.New(zapcore.DebugLevel)
-			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-				ZapLogger: zap.New(core, zap.Hooks(func(e zapcore.Entry) error {
-					// Other goroutines log too, and only the read may touch between.
-					if e.Message == "a read takes a late key" && between != nil {
-						f := between
-						between = nil
-						f()
-					}
-					return nil
-				})),
-			}))
-			db = mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithInstrumentation(
-				alamos.New("late", alamos.WithLogger(logger)),
-			))
+			onTake := openHooked(ctx)
 			otherIdx, other := GenerateChannelKey(), GenerateChannelKey()
 			iter := read(idx, other, data)
 			store(ctx, 10, otherIdx, other)
 			w := open(ctx, 10, idx, data)
 			committed := false
-			between = func() {
+			*onTake = func() {
 				defer GinkgoRecover()
 				commit(ctx, w, 10, idx, data)
 				committed = true
@@ -252,6 +260,41 @@ var _ = Describe("Late keys of a read", func() {
 		Entry("in new bounds", func(ctx context.Context, iter *cesium.Iterator) {
 			iter.SetBounds(telem.TimeRange{Start: 1, End: 100 * telem.SecondTS})
 		}, (*cesium.Iterator).Prev),
+	)
+
+	// The read holds idx since its open, and data is late. The hook commits samples of
+	// both after the read looked for data, so a second look at idx alone would place
+	// the
+	// read after stamps whose data it does not hold.
+	DescribeTable("Should read a late key with the new samples of an index that the "+
+		"read holds",
+		func(ctx SpecContext, step func(context.Context, *cesium.Iterator)) {
+			onTake := openHooked(ctx)
+			store(ctx, 10, idx)
+			otherIdx, other := GenerateChannelKey(), GenerateChannelKey()
+			iter := read(idx, other, data)
+			store(ctx, 10, otherIdx, other)
+			w := open(ctx, 30, idx, data)
+			committed := false
+			*onTake = func() {
+				defer GinkgoRecover()
+				commit(ctx, w, 30, idx, data)
+				committed = true
+			}
+			step(ctx, iter)
+			Expect(committed).To(BeTrue())
+			Expect(iter.Prev(ctx, telem.TimeSpanMax)).To(BeTrue())
+			Expect(iter.Value().Get(idx).Len()).To(BeEquivalentTo(4))
+			Expect(valuesOf(iter, data)).To(Equal([]int64{30, 31}))
+			Expect(valuesOf(iter, other)).To(Equal([]int64{10, 11}))
+			Expect(w.Close(ctx)).To(Succeed())
+		},
+		Entry("in a seek", func(ctx context.Context, iter *cesium.Iterator) {
+			Expect(iter.SeekLast(ctx)).To(BeTrue())
+		}),
+		Entry("in new bounds", func(_ context.Context, iter *cesium.Iterator) {
+			iter.SetBounds(telem.TimeRange{Start: 1, End: 100 * telem.SecondTS})
+		}),
 	)
 
 	DescribeTable("Should take a late key and its index together when a seek comes "+
