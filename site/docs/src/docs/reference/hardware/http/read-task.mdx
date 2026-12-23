@@ -81,6 +81,13 @@ unit ID that changes for each server.
   named `Content-Type` replaces it. An empty body takes no type from the format, and a
   `POST` with an empty body sends `application/x-www-form-urlencoded`.
 - **Rate** -> each endpoint sends its request once in each period of the task's rate.
+- **Redirects** -> the task follows a redirect only to the same scheme, host, and port.
+  On a 307 or 308, it sends the same method and body to the new path. On a 303, it sends
+  a `GET` with no body. A request that is
+  [idempotent](/reference/hardware/icds/reference#http-idempotent) also keeps its method
+  and body on a 301 or 302. A `POST` or `PATCH` request that is not idempotent becomes a
+  `GET` with no body on a 302, and fails on a 301 with an error that names the new path.
+  Set the path of the request to it.
 
 When you upgrade the Core, it moves each endpoint of a read task from an earlier version
 into a new ICD named after the task. Each endpoint gets a request message, named after

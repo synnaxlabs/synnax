@@ -151,7 +151,9 @@ server.
 >
   Whether the server takes a request sent twice as one. A write task sends a command
   again after a failure only when its request is idempotent. See
-  [retries](/reference/hardware/http/write-task#retries). A `GET`, `HEAD`, `PUT`, or
+  [retries](/reference/hardware/http/write-task#retries). A read or write task keeps the
+  method and body of an idempotent request on a 301 or 302 redirect. See
+  [redirects](/reference/hardware/http/write-task#redirects). A `GET`, `HEAD`, `PUT`, or
   `DELETE` request is idempotent whatever this value is.
 </Field.Item>
 
