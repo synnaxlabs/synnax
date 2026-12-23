@@ -80,8 +80,11 @@ type Iterator struct {
 	// chunked, because a chunk edge would cut its groups.
 	limited   bool
 	chunkSize int64
-	frame     Frame
-	ins       alamos.Instrumentation
+	// chunkBytes is the most bytes of samples of variable types that a chunk holds,
+	// summed over the channels.
+	chunkBytes telem.Size
+	frame      Frame
+	ins        alamos.Instrumentation
 	// guard catches a skip predicate of a writer that calls into the iterator.
 	guard  *skipGuard
 	closed bool
@@ -444,6 +447,9 @@ func (i *Iterator) read(
 	if !i.limited && span != AutoSpan {
 		return i.readInChunks(ctx, span, prev, emit)
 	}
+	if span == AutoSpan {
+		i.capAuto(ctx, prev)
+	}
 	var (
 		fr, stamps Frame
 		ok         bool
@@ -478,9 +484,10 @@ func (i *Iterator) read(
 }
 
 // readInChunks runs a Next or Prev with a fixed span. It reads the range of each
-// iterator forward in chunks that each hold at most chunkSize samples summed over the
-// channels, or more for a run of equal timestamps. Each chunk holds every channel's
-// data up to the end of the chunk.
+// iterator forward in chunks that each hold at most chunkSize samples, and chunkBytes
+// bytes of samples of variable types, summed over the channels, or more for a run of
+// equal timestamps or one large sample. Each chunk holds every channel's data up to the
+// end of the chunk.
 func (i *Iterator) readInChunks(
 	ctx context.Context,
 	span telem.TimeSpan,
@@ -512,6 +519,7 @@ func (i *Iterator) readInChunks(
 			}
 			end = min(end, chunkEnd)
 		}
+		end = i.cutToBytes(ctx, ends, end)
 		var chunk, stamps Frame
 		for j, u := range i.internal {
 			stop := min(end, ends[j])
