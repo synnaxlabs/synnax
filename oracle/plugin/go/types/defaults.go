@@ -504,8 +504,9 @@ func instanceFields(
 
 // bindTypeArgs returns ref with each of params replaced by the type argument at its
 // position in args, so a generic struct's field types name its concrete instantiation.
-// When the resolver renders defaulted parameters as their defaults, a defaulted
-// parameter stays unbound so the field keeps the type its declaration has.
+// A defaulted parameter with no argument, or any defaulted parameter when the resolver
+// renders defaulted parameters as their defaults, takes its default, which is the type
+// its declaration has.
 func bindTypeArgs(
 	ref resolution.TypeRef,
 	params []resolution.TypeParam,
@@ -514,13 +515,16 @@ func bindTypeArgs(
 ) resolution.TypeRef {
 	if ref.IsTypeParam() {
 		for i, p := range params {
-			if p.Name != ref.TypeParam.Name || i >= len(args) {
+			if p.Name != ref.TypeParam.Name {
 				continue
 			}
-			if p.HasDefault() && data.ctx.SubstituteDefaultedTypeParams {
-				return ref
+			if p.HasDefault() &&
+				(i >= len(args) || data.ctx.SubstituteDefaultedTypeParams) {
+				return bindTypeArgs(*p.Default, params, args, data)
 			}
-			return args[i]
+			if i < len(args) {
+				return args[i]
+			}
 		}
 		return ref
 	}

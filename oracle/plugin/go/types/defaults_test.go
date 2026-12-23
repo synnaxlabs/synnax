@@ -734,6 +734,30 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 		)
 
 		It(
+			"Should give a defaulted type parameter its default in a struct default",
+			func() {
+				source := `
+				@go output "core/pkg/service/x"
+
+				Inner struct { name string }
+
+				Box struct<T = Inner> { value T }
+
+				Cfg struct {
+					box  Box = { value = { name = "x" } }
+					boxes Box[] = [{ value = { name = "y" } }]
+				}
+			`
+				resp := MustGenerate(source, "x", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").ToContain(
+					"Value Inner",
+					`c.Box.Value.Name = "x"`,
+					`v0.Value.Name = "y"`,
+				)
+			},
+		)
+
+		It(
 			"Should give a defaulted type parameter its default in an array default",
 			func() {
 				source := `
