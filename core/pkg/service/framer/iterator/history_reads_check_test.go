@@ -356,22 +356,13 @@ func readSet(
 	fail func(format string, args ...any),
 ) (map[channel.Key][]telem.TimeStamp, map[channel.Key][]float32, bool) {
 	GinkgoHelper()
-	iter := MustSucceed(svc.Open(ctx, iterator.Config{
-		Keys:      withIndexes(set, indexes),
-		Bounds:    telem.TimeRange{Start: secs(r.from), End: secs(r.to)},
-		ChunkSize: r.chunk,
-	}))
+	iter, step := openRead(ctx, svc, withIndexes(set, indexes), r)
 	var (
 		stamps      = make(map[channel.Key][]telem.TimeStamp)
 		values      = make(map[channel.Key][]float32)
 		timed       = true
 		span, steps = readSteps(r)
 	)
-	seek, step := iter.SeekFirst, iter.Next
-	if r.back {
-		seek, step = iter.SeekLast, iter.Prev
-	}
-	Expect(seek()).To(BeTrue())
 	var private []channel.Key
 	for i := 0; ; i++ {
 		if i == steps {
@@ -410,6 +401,28 @@ func readSet(
 		}
 	}
 	return stamps, values, true
+}
+
+// openRead opens the iterator of r over keys and seeks it to the start of r. It returns
+// the iterator and the function that takes its next step.
+func openRead(
+	ctx SpecContext,
+	svc *iterator.Service,
+	keys channel.Keys,
+	r historyRead,
+) (*iterator.Iterator, func(telem.TimeSpan) bool) {
+	GinkgoHelper()
+	iter := MustSucceed(svc.Open(ctx, iterator.Config{
+		Keys:      keys,
+		Bounds:    telem.TimeRange{Start: secs(r.from), End: secs(r.to)},
+		ChunkSize: r.chunk,
+	}))
+	seek, step := iter.SeekFirst, iter.Next
+	if r.back {
+		seek, step = iter.SeekLast, iter.Prev
+	}
+	Expect(seek()).To(BeTrue())
+	return iter, step
 }
 
 // readSteps returns the span of each step of r and the most steps that it takes.
