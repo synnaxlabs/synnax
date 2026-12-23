@@ -1047,8 +1047,14 @@ func (e *engine) orphans(
 			}
 		}
 	}
-	unread, err := e.scanSegments(keys, name)
-	if err != nil {
+	unread := set.New[ChannelKey]()
+	if err := e.scanSegments(keys, name, func(p state.Part, chs []*state.Channel) {
+		for i, ch := range chs {
+			if mayHold(p, ch) {
+				unread.Add(keys[i])
+			}
+		}
+	}); err != nil {
 		e.countOldFiles(nil, nil)
 		return err
 	}
@@ -1130,13 +1136,15 @@ func storedKeys(snapshot *state.Snapshot) set.Set[ChannelKey] {
 	return keys
 }
 
-// scanSegments calls f with each live record of keys in one load. A switch can move
-// a record from the head to a part between loads. It returns the keys that a part it
-// cannot read can hold and sends each such error to the error handler.
+// scanSegments calls f with each live record of keys, which rise, in one load. A switch
+// can move a record from the head to a part between loads. For a part that it cannot
+// read, it sends the error to the error handler and calls unread with the loaded
+// Channels of keys, while the parts that they name stay.
 func (e *engine) scanSegments(
 	keys []ChannelKey,
 	f func(key ChannelKey, record state.Segment),
-) (set.Set[ChannelKey], error) {
+	unread func(p state.Part, chs []*state.Channel),
+) error {
 	// The registered count keeps the parts that the load names.
 	count := e.register()
 	defer e.unregister(count)
@@ -1156,23 +1164,18 @@ func (e *engine) scanSegments(
 			parts = ch.Parts
 		}
 	}
-	unread := set.New[ChannelKey]()
 	for _, p := range parts {
 		err := scanPart(e.ckpt.Cache(), p, keys, chs, f)
 		if err == nil {
 			continue
 		}
 		if !errors.Is(err, ErrPartReadFailed) {
-			return nil, err
+			return err
 		}
 		e.errorHandler(err)
-		for i, ch := range chs {
-			if mayHold(p, ch) {
-				unread.Add(keys[i])
-			}
-		}
+		unread(p, chs)
 	}
-	return unread, nil
+	return nil
 }
 
 // scanPart calls f with each live record of p, a part, of keys, in rising order, whose
