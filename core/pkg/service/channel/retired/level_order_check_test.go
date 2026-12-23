@@ -15,6 +15,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc"
+	symtestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 )
 
@@ -223,4 +225,66 @@ sequence main() {
 }
 `),
 	)
+
+	// The text is the one of part 3.9 of the page of the user, which has no import.
+	It("Should show the levels of one trigger at the root and in a stage", func(
+		ctx SpecContext,
+	) {
+		const (
+			head = "import control\n\n"
+			page = `authority (daq_time 100)
+trig -> ai_0
+c_1  -> control.set_authority(value=200, channel=flag)
+sequence {
+    stage {
+        c_1 -> control.set_authority(value=150, channel=ai_2)
+    }
+}
+`
+			byHand = `authority (ai_0 100 ai_2 100)
+trig -> ai_0
+c_1  -> control.set_authority(value=200, channel=flag)
+c_1  -> control.set_authority(value=255, channel=ai_0)
+sequence {
+    stage {
+        c_1 -> control.set_authority(value=150, channel=ai_2)
+    }
+}
+`
+		)
+		_, err := arc.CompileText(
+			ctx, arc.Text{Raw: page}, symtestutil.NewRoot(levelNamesBefore),
+		)
+		c := levelMaker{users: levelUsers}.cluster()
+		p := openLevelProgram(ctx, head+page, c.before)
+		levels := openLevels(p, c.clocks[0])
+		var report strings.Builder
+		show := func(when string) {
+			fmt.Fprintf(
+				&report, "%s: time %d, ai_0 %d, all data %v\n",
+				when, levels.time, levels.of(ai0), levels.data,
+			)
+		}
+		show("at the open")
+		levels.apply(p.step(ctx, nil))
+		show("after the start")
+		for sample := range 2 {
+			calls := p.step(ctx, map[channel.Key]float64{c1: 1})
+			levels.apply(calls)
+			show(fmt.Sprintf("after sample %d of c_1, %d calls", sample+1, len(calls)))
+		}
+		res := convertLevels(ctx, head+page, c)
+		d := openLevelPair(ctx, c, head+page, head+byHand).compare(
+			ctx, func() map[channel.Key]float64 {
+				return map[channel.Key]float64{c1: 1}
+			}, 5,
+		)
+		AddReportEntry("the page", fmt.Sprintf(
+			"PAGE with no import: %v\n%sstops %+v\na text by hand: %q\nEND",
+			err, report.String(), res.Stops, d.String(),
+		))
+		Expect(levels.of(ai0)).To(Equal(255))
+		Expect(res.Stops).ToNot(BeEmpty())
+		Expect(d.met).To(BeFalse())
+	})
 })
