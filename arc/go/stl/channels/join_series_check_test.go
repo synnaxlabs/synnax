@@ -141,8 +141,7 @@ var _ = Describe("Check: a join of the series of a frame", func() {
 				for i := range next {
 					next[i], clocks[i] = telem.NewAlignment(uint32(5+i), 0), clock
 					if own {
-						// Alignments on two clocks do not compare, so they can be
-						// equal.
+						// Alignments on two clocks do not compare.
 						next[i], clocks[i] = telem.NewAlignment(5, 0), clock+uint32(i)
 					}
 				}
@@ -171,9 +170,8 @@ var _ = Describe("Check: a join of the series of a frame", func() {
 				if !repeats {
 					Expect(apart).To(Equal(want), "try %d, %v", try, frames)
 				}
-				Expect(
-					fired(ctx, frames, true),
-				).To(Equal(apart), "try %d, %v", try, frames)
+				joined := fired(ctx, frames, true)
+				Expect(joined).To(Equal(apart), "try %d, %v", try, frames)
 			}
 		},
 		Entry("one session", 1, false),
