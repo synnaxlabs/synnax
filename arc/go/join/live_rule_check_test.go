@@ -331,8 +331,10 @@ func joinOutputs(inputs int, oneClock bool, frames []ruleFrame) []ruleOutput {
 	}))
 	var (
 		outputs []ruleOutput
-		// end is the alignment after the last output. An Arc drops an output of the same
-		// domain below it.
+		// end is the alignment after the last output. An Arc drops an output of the
+		// same domain below it. Two inputs of these frames that share a clock have
+		// domains of
+		// their own, which an index never has.
 		end telem.Alignment
 	)
 	next := func() {
@@ -341,7 +343,7 @@ func joinOutputs(inputs int, oneClock bool, frames []ruleFrame) []ruleOutput {
 		j.Next(telem.TimeStampMax, &out)
 		for _, run := range out.Runs {
 			first := run.Time.Alignment
-			if first.DomainIndex() == end.DomainIndex() && first < end {
+			if !oneClock && first.DomainIndex() == end.DomainIndex() && first < end {
 				Fail(fmt.Sprintf("output %v comes after %v in %v", first, end, frames))
 			}
 			end = run.Time.AlignmentBounds().Upper
