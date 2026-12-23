@@ -547,6 +547,76 @@ describe("tile", () => {
       reader.close();
     });
 
+    describe("a read of several channels that the Core refuses for one", () => {
+      // Returns a reader whose Core refuses every read that holds a refused key.
+      const createRefusing = (refused: channel.Key[]) => {
+        const calls: channel.Key[][] = [];
+        const { reader } = createReader({
+          readRemote: async (_, keys) => {
+            calls.push([...keys].sort());
+            const denied = keys.find((key) => refused.includes(key));
+            if (denied != null) throw new AccessDeniedError(`no access to ${denied}`);
+            return new framer.Frame(
+              keys,
+              keys.map((key) => new Series(new Float64Array(SAMPLES).fill(key))),
+            );
+          },
+        });
+        return { reader, calls };
+      };
+
+      it("should give the other channels their samples from one read", async () => {
+        const { reader, calls } = createRefusing([2]);
+        const [a, b, c] = await Promise.allSettled(
+          [1, 2, 3].map(async (key) => await reader.read(createSpec({ key }))),
+        );
+        expect(a).toMatchObject({ status: "fulfilled" });
+        expect(c).toMatchObject({ status: "fulfilled" });
+        expect(b).toMatchObject({
+          status: "rejected",
+          reason: { message: expect.stringContaining("no access to 2") },
+        });
+        // Channels drawn as a pair need one read, so they share one group size.
+        expect(calls.at(-1)).toEqual([1, 3]);
+        expect(calls).toHaveLength(5);
+        reader.close();
+      });
+
+      it("should give each refused channel its own error", async () => {
+        const { reader, calls } = createRefusing([1, 2]);
+        await Promise.all(
+          [1, 2].map(
+            async (key) =>
+              await expect(reader.read(createSpec({ key }))).rejects.toThrow(
+                `no access to ${key}`,
+              ),
+          ),
+        );
+        expect(calls).toHaveLength(3);
+        reader.close();
+      });
+
+      it("should not read again when the Core cannot be reached", async () => {
+        let reads = 0;
+        const { reader } = createReader({
+          readRemote: async () => {
+            reads++;
+            throw new Unreachable({ message: "the Core is down" });
+          },
+        });
+        await Promise.all(
+          [1, 2].map(
+            async (key) =>
+              await expect(reader.read(createSpec({ key }))).rejects.toThrow(
+                "the Core is down",
+              ),
+          ),
+        );
+        expect(reads).toBe(1);
+        reader.close();
+      });
+    });
+
     it("should reject a hung read with Unreachable after the fetch timeout", async () => {
       const { reader } = createReader({
         fetchTimeout: TimeSpan.milliseconds(20),
