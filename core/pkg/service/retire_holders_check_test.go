@@ -827,7 +827,7 @@ var _ = Describe("Check: the Arcs of an index that a read task still writes", fu
 	})
 
 	DescribeTable("Should keep the time of new data out of the index", func(
-		ctx SpecContext, starts int,
+		ctx SpecContext, starts int, both bool,
 	) {
 		n := testutil.NewNode(ctx)
 		_, data, _ := store(ctx, n, kafkaRead(true), "trig -> stamp_in", false)
@@ -840,18 +840,27 @@ var _ = Describe("Check: the Arcs of an index that a read task still writes", fu
 			Where(channel.MatchPaths("daq_time")).
 			Entry(&index).
 			Exec(ctx, n.DB)).To(Succeed())
-		// The writer of a client or of a task that writes ai_0 alone.
+		// A script of v0.62 writes both channels, and a task can write ai_0 alone.
+		keys := channel.Keys{data[0]}
+		series := []telem.Series{telem.NewSeriesV[float32](1, 2)}
+		indexed := []telem.TimeStamp{
+			telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS,
+		}
+		if both {
+			keys = append(keys, index.Key())
+			// Not the time of a sample, so a mixed series shows.
+			series = append(series, telem.NewSeriesSecondsTSV(20, 21))
+			indexed = append(indexed, 20*telem.SecondTS, 21*telem.SecondTS)
+		}
 		w := MustSucceed(l.Framer.OpenWriter(ctx, framer.WriterConfig{
-			Keys:           channel.Keys{data[0]},
+			Keys:           keys,
 			Start:          10 * telem.SecondTS,
 			ControlSubject: control.Subject{Name: "person"},
 		}))
 		clock := w.Clocks()[data[0]]
 		Expect(w.Write(frame.NewMulti(
-			channel.Keys{clock, data[0]},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(10, 11), telem.NewSeriesV[float32](1, 2),
-			},
+			append(channel.Keys{clock}, keys...),
+			append([]telem.Series{telem.NewSeriesSecondsTSV(10, 11)}, series...),
 		))).To(BeTrue())
 		MustSucceed2(w.Commit())
 		Expect(w.Close()).To(Succeed())
@@ -859,13 +868,13 @@ var _ = Describe("Check: the Arcs of an index that a read task still writes", fu
 			telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS,
 			10 * telem.SecondTS, 11 * telem.SecondTS,
 		}))
-		Expect(readTimes(ctx, l, index.Key())).To(Equal([]telem.TimeStamp{
-			telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS,
-		}))
+		Expect(readTimes(ctx, l, index.Key())).To(Equal(indexed))
 		Expect(clock).ToNot(Equal(index.Key()))
 	},
-		Entry("at the first start", 1),
-		Entry("at the second start", 2),
+		Entry("at the first start", 1, false),
+		Entry("at the second start", 2, false),
+		Entry("at the first start, with samples of the index beside it", 1, true),
+		Entry("at the second start, with samples of the index beside it", 2, true),
 	)
 
 	// remove deletes one of daq_time and ai_0, or its samples.
