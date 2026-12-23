@@ -85,7 +85,7 @@ func writeSourceStore(
 				return err
 			}
 			lg.Channels = append(
-				lg.Channels, log.ChannelEntry{Channel: s.times[g].Key()},
+				lg.Channels, defaults.Fill(log.ChannelEntry{Channel: s.times[g].Key()}),
 			)
 		}
 		for g := range stamps {
