@@ -827,13 +827,13 @@ func (c *clockWriter) EndDomain(
 	return !kept, nil
 }
 
-// decideEnd returns decide for the clock of c. The session is the only writer of a
-// clock that storage picked for its group, so for such a clock decideEnd reports that
-// the session writes it, and refuses nothing.
+// decideEnd returns decide for the clock of c. For the clock of a group, which storage
+// picked for it or which is the clock of its source, decideEnd reports that the session
+// writes it, and refuses nothing. Cesium ends no domain on the clock of a source.
 func (c *clockWriter) decideEnd(
 	decide func(cesium.ChannelKey) (writes, refused bool),
 ) (writes, refused bool) {
-	if c.unindexed != nil && c.unindexed.source == nil {
+	if c.unindexed != nil {
 		return true, false
 	}
 	return decide(c.clock)

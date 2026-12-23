@@ -994,6 +994,7 @@ var _ = Describe("Framer", func() {
 				HaveField("Err", Equal(errors.Payload{Type: errors.TypeNil})),
 				HaveField("Late", Equal([]svcframer.WriterLate{{
 					Clock:   clock,
+					Keys:    channel.Keys{data.Key()},
 					Samples: 1,
 					Stamp:   2 * telem.SecondTS,
 					Last:    3 * telem.SecondTS,
@@ -1446,13 +1447,14 @@ var _ = Describe("Framer", func() {
 				))
 				Expect(client.CloseSend()).To(Succeed())
 				Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
-				iter := MustOpen(framerSvc.OpenIterator(ctx, svcframer.IteratorConfig{
+				iter := MustSucceed(framerSvc.OpenIterator(ctx, svcframer.IteratorConfig{
 					Keys:   channel.Keys{data.Key()},
 					Bounds: telem.TimeRangeMax,
 				}))
 				Expect(iter.SeekFirst()).To(BeTrue())
 				Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
 				Expect(iter.Value().Get(data.Key()).Len()).To(Equal(int64(3)))
+				Expect(iter.Close()).To(Succeed())
 			},
 			SpecTimeout(15*time.Second),
 		)
