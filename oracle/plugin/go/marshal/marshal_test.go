@@ -777,6 +777,165 @@ type Test struct {
 			})
 		})
 
+		Context("fixed-size array of unions", func() {
+			It("Should give every element of a test value a variant", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Circle struct { r float64 }
+
+					Shape union on type {
+						circle Circle
+					}
+
+					Test struct {
+						pair Shape[2]
+					}
+				`, "test", loader, marshalPlugin)
+				content := MustContentOf(resp, "codec_gen_test.go")
+				Expect(content).ToNot(ContainSubstring("[2]test.Shape{}"))
+				Expect(content).To(MatchRegexp(
+					`Pair: \[2\]test\.Shape\{test\.Shape\{Variant: [^\n]*\}, ` +
+						`test\.Shape\{Variant: `,
+				))
+			})
+
+			It(
+				"Should write out a fixed-size array of structs that hold a union",
+				func() {
+					resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Circle struct { r float64 }
+
+					Shape union on type {
+						circle Circle
+					}
+
+					Holder struct { s Shape }
+
+					Test struct {
+						holders Holder[2]
+					}
+				`, "test", loader, marshalPlugin)
+					content := MustContentOf(resp, "codec_gen_test.go")
+					Expect(content).ToNot(ContainSubstring("[2]test.Holder{}"))
+					Expect(content).To(MatchRegexp(
+						`Holders: \[2\]test\.Holder\{\s*test\.Holder\{\s*S: [^\n]*` +
+							`(\n\s*\},)?\s*test\.Holder\{\s*S: `,
+					))
+				},
+			)
+
+			It(
+				"Should write out a fixed-size array of generic structs of a union",
+				func() {
+					resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Circle struct { r float64 }
+
+					Shape union on type {
+						circle Circle
+					}
+
+					Box struct<T> { value T }
+
+					Test struct {
+						boxes Box<Shape>[2]
+					}
+				`, "test", loader, marshalPlugin)
+					content := MustContentOf(resp, "codec_gen_test.go")
+					Expect(content).ToNot(ContainSubstring("[2]test.Box[test.Shape]{}"))
+					Expect(content).To(MatchRegexp(
+						`Boxes: \[2\]test\.Box\[test\.Shape\]\{\s*` +
+							`test\.Box\[test\.Shape\]\{\s*Value: [^\n]*` +
+							`(\n\s*\},)?\s*test\.Box\[test\.Shape\]\{\s*Value: `,
+					))
+				},
+			)
+
+			It(
+				"Should write out an array of structs that hold an array of unions",
+				func() {
+					resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Circle struct { r float64 }
+
+					Shape union on type {
+						circle Circle
+					}
+
+					Holder struct { pair Shape[2] }
+
+					Test struct {
+						holders Holder[2]
+					}
+				`, "test", loader, marshalPlugin)
+					content := MustContentOf(resp, "codec_gen_test.go")
+					Expect(content).ToNot(ContainSubstring("[2]test.Holder{}"))
+					Expect(content).To(MatchRegexp(
+						`Holders: \[2\]test\.Holder\{\s*` +
+							`test\.Holder\{\s*Pair: \[2\]test\.Shape\{[^\n]*\},\s*(\},\s*)?` +
+							`test\.Holder\{\s*Pair: \[2\]test\.Shape\{`,
+					))
+				},
+			)
+
+			DescribeTable(
+				"Should keep one element of a fixed-size array whose zero value encodes",
+				func(item string) {
+					resp := MustGenerate(`
+						@go output "core/pkg/test"
+						@go marshal
+
+						Circle struct { r float64 }
+
+						Shape union on type {
+							circle Circle
+						}
+
+						Box struct<T?> { value T }
+
+						`+item+`
+
+						Test struct {
+							items Item[2]
+						}
+					`, "test", loader, marshalPlugin)
+					content := MustContentOf(resp, "codec_gen_test.go")
+					Expect(content).To(ContainSubstring("Items: [2]test.Item{}"))
+					Expect(content).To(MatchRegexp(
+						`Items: \[2\]test\.Item\{\s*test\.Item\{`,
+					))
+					Expect(content).ToNot(MatchRegexp(`\},\s*test\.Item\{`))
+				},
+				Entry("an optional union", "Item struct { s Shape? }"),
+				Entry("an empty array of unions", "Item struct { none Shape[0] }"),
+				Entry("a struct twice", "Item struct { a Circle b Circle }"),
+				Entry("an omitted type argument", "Item struct { a int32 b Box }"),
+			)
+
+			It("Should keep one element of a fixed-size array of numbers", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Test struct {
+						big float64[64]
+					}
+				`, "test", loader, marshalPlugin)
+				content := MustContentOf(resp, "codec_gen_test.go")
+				Expect(content).To(MatchRegexp(`Big: \[64\]float64\{[^,}]+\}`))
+				Expect(content).To(ContainSubstring("Big: [64]float64{}"))
+			})
+		})
+
 		Context("uint12 and uint20 fields", func() {
 			const source = `
 				@go output "core/pkg/test"
