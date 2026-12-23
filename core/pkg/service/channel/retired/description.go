@@ -12,6 +12,7 @@ package retired
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/samber/lo"
@@ -90,7 +91,9 @@ func stopText(stops []Stop) string {
 	if len(stops) > 1 {
 		verb = "write"
 	}
-	out := fmt.Sprintf(
+	var out strings.Builder
+	fmt.Fprintf(
+		&out,
 		"`%s` is gone. Remove %s, which %s it.", first.Channel.Path, where, verb,
 	)
 	var own []string
@@ -104,31 +107,33 @@ func stopText(stops []Stop) string {
 		if len(own) > 1 {
 			get, them = "get", "them"
 		}
-		out += fmt.Sprintf(
+		fmt.Fprintf(
+			&out,
 			" Then %s %s the time at which the Arc writes %s.", join(own), get, them,
 		)
 	}
 	for _, w := range first.Writes {
 		if w.Copy != "" {
-			out += fmt.Sprintf(" Then `%s` has the time of `%s`.", w.Path, w.Copy)
+			fmt.Fprintf(&out, " Then `%s` has the time of `%s`.", w.Path, w.Copy)
 		}
 	}
-	return out
+	return out.String()
 }
 
 // places returns the places of stops, such as "lines 3 and 5 of `f`".
 func places(stops []Stop) string {
-	var parts []string
-	for _, group := range lo.PartitionBy(stops, func(s Stop) string {
+	groups := lo.PartitionBy(stops, func(s Stop) string {
 		if s.Node != "" {
 			return "\x00"
 		}
 		return s.Function
-	}) {
+	})
+	parts := make([]string, 0, len(groups))
+	for _, group := range groups {
 		var names []string
 		one, many := "line ", "lines "
 		for _, s := range group {
-			name := fmt.Sprint(s.Line)
+			name := strconv.Itoa(s.Line)
 			if s.Node != "" {
 				one, many, name = "node ", "nodes ", "`"+s.Node+"`"
 			}

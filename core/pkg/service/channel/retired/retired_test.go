@@ -11,6 +11,7 @@ package retired_test
 
 import (
 	"context"
+	"maps"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -293,17 +294,21 @@ var _ = Describe("Convert", func() {
 			Expect(res.Program.Sources[0].Text).To(Equal(want))
 			Expect(compile(ctx, want)).To(Succeed())
 		},
-		Entry("in a function",
+		Entry(
+			"in a function",
 			"func f() {\n    daq_time = stamp_in\n}\n\ntrig -> f()\n\ntrig -> guard",
 			"func f() {\n    daq_time_extra = stamp_in\n}\n\ntrig -> f()\n\ntrig -> guard",
-			daqTime),
+			daqTime,
+		),
 		Entry("in a flow",
 			"stamp_in -> daq_time\n\ntrig -> guard",
 			"stamp_in -> daq_time_extra\n\ntrig -> guard", daqTime),
-		Entry("by the input of a function",
+		Entry(
+			"by the input of a function",
 			"func f(c chan i64 ns) {\n    c = stamp_in\n}\n\ntrig -> f(c=daq_time)",
 			"func f(c chan i64 ns) {\n    c = stamp_in\n}\n\ntrig -> f(c=daq_time_extra)",
-			daqTime),
+			daqTime,
+		),
 		Entry("by a path in quotes",
 			"stamp_in -> 'rig.daq time'", "stamp_in -> 'rig.daq extra'", spaced),
 		Entry("in a stage that commands a valve",
@@ -331,17 +336,21 @@ var _ = Describe("Convert", func() {
 				"    'rig.ai 1' = trig * 10.0\n}\n\ntrig -> f()",
 			"`daq_time` is gone. Remove line 2, which writes it. Then `ai_0` and "+
 				"`rig.ai 1` get the time at which the Arc writes them."),
-		Entry("the time and the data in two functions",
+		Entry(
+			"the time and the data in two functions",
 			"func f() {\n    daq_time = stamp_in\n}\n\nfunc g() {\n    ai_0 = trig\n}\n\n"+
 				"trig -> f()\ntrig -> g()",
 			"`daq_time` is gone. Remove line 2, which writes it. Then `ai_0` gets the "+
-				"time at which the Arc writes it."),
-		Entry("marks in some cycles and data in others",
+				"time at which the Arc writes it.",
+		),
+		Entry(
+			"marks in some cycles and data in others",
 			"func f() {\n    if trig > 3.0 {\n        daq_time = stamp_in\n    }\n}\n\n"+
 				"func g() {\n    if trig <= 3.0 {\n        ai_0 = trig\n    }\n}\n\n"+
 				"trig -> f()\ntrig -> g()",
 			"`daq_time` is gone. Remove line 3, which writes it. Then `ai_0` gets the "+
-				"time at which the Arc writes it."),
+				"time at which the Arc writes it.",
+		),
 		Entry("a stage that commands a valve",
 			"func f() {\n    daq_time = stamp_in\n    ai_0 = trig\n"+
 				"    'rig.ai 1' = trig * 10.0\n}\n\nsequence {\n    stage {\n"+
@@ -352,11 +361,13 @@ var _ = Describe("Convert", func() {
 			"feed_time -> daq_time\nfeed_a -> ai_0",
 			"`daq_time` is gone. Remove line 1, which writes it. Then `ai_0` has the "+
 				"time of `feed_a`."),
-		Entry("two lines that write the time",
+		Entry(
+			"two lines that write the time",
 			"func f() {\n    if trig > 3.0 {\n        daq_time = stamp_in\n    } else {\n"+
 				"        daq_time = feed_time\n    }\n    ai_0 = trig\n}\n\ntrig -> f()",
 			"`daq_time` is gone. Remove lines 3 and 5, which write it. Then `ai_0` gets "+
-				"the time at which the Arc writes it."),
+				"the time at which the Arc writes it.",
+		),
 	)
 
 	It("Should name each use when a function writes the channel by an input", func(
@@ -407,9 +418,11 @@ var _ = Describe("Convert", func() {
 		},
 		Entry("with no retired channel", "ai_0 -> guard", true),
 		Entry("with a channel that timed nothing", "lone_time -> stamp_in", true),
-		Entry("with a local name like the channel",
+		Entry(
+			"with a local name like the channel",
 			"func f() {\n    daq_time := 5\n    guard = f64(daq_time)\n}\n\ntrig -> f()",
-			true),
+			true,
+		),
 		Entry("that does not parse", "daq_time -> -> {", false),
 	)
 
@@ -426,16 +439,15 @@ var _ = Describe("Convert", func() {
 	Describe("a graph", func() {
 		node := func(typ string, inputs msgpack.EncodedJSON) msgpack.EncodedJSON {
 			out := msgpack.EncodedJSON{"type": typ}
-			for k, v := range inputs {
-				out[k] = v
-			}
+			maps.Copy(out, inputs)
 			return out
 		}
 		flow := func(from, to string) graph.Edge {
-			return graph.Edge{Key: from + to, Edge: ir.Edge{
+			return graph.Edge{
+				Key:    from + to,
 				Source: ir.Handle{Node: from, Param: ir.DefaultOutputParam},
 				Target: ir.Handle{Node: to, Param: ir.DefaultInputParam},
-			}}
+			}
 		}
 		// trigger is an edge to a set_authority node.
 		trigger := func(from, to string) graph.Edge {
@@ -449,7 +461,10 @@ var _ = Describe("Convert", func() {
 			for i, p := range pairs {
 				read, write := string(rune('a'+i))+"r", string(rune('a'+i))+"w"
 				g.Nodes = append(g.Nodes, graph.Node{Key: read}, graph.Node{Key: write})
-				g.Inputs[read] = node("on", msgpack.EncodedJSON{"channel": float64(p[0])})
+				g.Inputs[read] = node(
+					"on",
+					msgpack.EncodedJSON{"channel": float64(p[0])},
+				)
 				g.Inputs[write] = node(
 					"write", msgpack.EncodedJSON{"channel": float64(p[1])},
 				)
@@ -511,7 +526,10 @@ var _ = Describe("Convert", func() {
 			p.Graph.Nodes = append(
 				p.Graph.Nodes, graph.Node{Key: "cr"}, graph.Node{Key: "auth"},
 			)
-			p.Graph.Inputs["cr"] = node("on", msgpack.EncodedJSON{"channel": float64(cmd)})
+			p.Graph.Inputs["cr"] = node(
+				"on",
+				msgpack.EncodedJSON{"channel": float64(cmd)},
+			)
 			p.Graph.Inputs["auth"] = node("set_authority", msgpack.EncodedJSON{
 				"value": level, "channel": float64(daqTime),
 			})

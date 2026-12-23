@@ -133,8 +133,8 @@ type Stop struct {
 	Writes []Write
 	// Source is the data channel whose times stand in for those of Channel.
 	Source User
-	// Authority are the data channels whose levels a person must set in the place of the
-	// level of Channel. It is empty for a use that sets no level.
+	// Authority are the data channels whose levels a person must set in the place of
+	// the level of Channel. It is empty for a use that sets no level.
 	Authority []User
 }
 
@@ -292,6 +292,7 @@ func newUse(texts []*source, nodes []nodeUse) use {
 			case roleRead, roleTimeOf:
 				u.reads.Add(s.key)
 			case roleAuthority:
+			default:
 			}
 		}
 	}
@@ -302,6 +303,7 @@ func newUse(texts []*source, nodes []nodeUse) use {
 		case roleRead, roleTimeOf:
 			u.reads.Add(n.key)
 		case roleAuthority, roleCommand:
+		default:
 		}
 	}
 	return u

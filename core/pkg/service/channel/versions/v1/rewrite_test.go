@@ -102,7 +102,9 @@ var _ = Describe("Rewriter", func() {
 		)
 
 		It("Should give the errors of the text", func(ctx SpecContext) {
-			a := MustBeOk(MustSucceed2(w.Analyze(ctx, program("Gone -> Metrics"), names)))
+			a := MustBeOk(
+				MustSucceed2(w.Analyze(ctx, program("Gone -> Metrics"), names)),
+			)
 			Expect(a.Diagnostics.Errors()).ToNot(BeEmpty())
 		})
 

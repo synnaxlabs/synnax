@@ -262,7 +262,7 @@ func (s *source) argument(ref text.Reference) role {
 
 // roles is what the parse tree of a text says about its names.
 type roles struct {
-	// sites holds the uses that are not plain reads, by the offset in runes of the name.
+	// sites holds the uses that are not plain reads, by the rune offset of the name.
 	sites map[int]site
 	// calls are the calls that are nodes of a flow and take inputs.
 	calls []parser.IFunctionContext
@@ -469,12 +469,16 @@ func (s *source) edit(st site, p plan) (text.Edit, bool) {
 			return text.Edit{}, false
 		}
 		return st.ref.Edit(p.channel.Extra, st.scope.Captures)
+	case roleTimeOf:
+		if p.indirect {
+			return text.Edit{}, false
+		}
+		return st.ref.Edit(p.source.Path, st.scope.Captures)
+	case roleRead:
+	default:
 	}
 	if p.indirect {
 		return text.Edit{}, false
-	}
-	if st.role == roleTimeOf {
-		return st.ref.Edit(p.source.Path, st.scope.Captures)
 	}
 	return st.ref.Replace(
 		s.module() + ".of(" +
