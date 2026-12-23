@@ -12,7 +12,6 @@ package unary
 import (
 	"context"
 
-	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -30,8 +29,8 @@ func (i *Iterator) SeekKeyframe(ctx context.Context, ts telem.TimeStamp) bool {
 		return false
 	}
 	if i.Channel.DataType != telem.VideoT {
-		i.err = channel.Wrap(i.Channel.Key, errors.Wrapf(validate.ErrValidation,
-			"cannot seek a keyframe in a channel of type %s", i.Channel.DataType))
+		i.err = errors.Wrapf(validate.ErrValidation,
+			"cannot seek a keyframe in a channel of type %s", i.Channel.DataType)
 		return false
 	}
 	if !ok {

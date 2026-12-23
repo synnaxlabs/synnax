@@ -139,7 +139,9 @@ var _ = Describe("Iterator SeekKeyframe", func() {
 		Expect(i.SeekKeyframe(ctx, 2*telem.SecondTS)).To(BeFalse())
 		Expect(i.Error()).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("cannot seek a keyframe in a channel of type")),
+			MatchError(HavePrefix(
+				"channel <2>: cannot seek a keyframe in a channel of type int64",
+			)),
 		))
 		Expect(i.Close()).To(MatchError(validate.ErrValidation))
 	})
