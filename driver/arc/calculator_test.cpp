@@ -2462,4 +2462,71 @@ TEST(CalculatorAutomaticTest, JoinsTwoChannelsOfOneLocalGroup) {
     std::iota(want.begin(), want.end(), 0);
     EXPECT_EQ(joined, want);
 }
+
+/// @brief it should give a calculation over two results of one local writer the same
+/// outputs as over results on two clocks, also when a frame holds no sample of one.
+TEST(CalculatorAutomaticTest, KeepsTheClockOfAGroupedResultWhenAnotherIsMissing) {
+    constexpr ::arc::types::ChannelKey SECOND = 108;
+    const auto outputs = [](const bool grouped, const int every) {
+        auto over_both = join_calculation(SECOND, false, true);
+        over_both.program.nodes.front() = on_node("read_a", NEGATED);
+        auto calculator = load_joined(
+            {calculation(A, NEGATED, "neg"), calculation(B, SECOND, "neg"), over_both},
+            std::make_shared<Heard>(),
+            nullptr,
+            {{.key = SECOND,
+              .data_type = x::telem::FLOAT64_T,
+              .is_virtual = true,
+              .name = "second"}}
+        );
+        std::vector<std::pair<double, std::int64_t>> all;
+        std::uint64_t taken = 0;
+        for (int i = 0; i < 60; i++) {
+            const auto s = 1 + i * 0.01;
+            x::telem::Frame frame(4);
+            const auto give = [&](const ::arc::types::ChannelKey key,
+                                  const ::arc::types::ChannelKey index,
+                                  const std::uint32_t group,
+                                  const double at,
+                                  const std::uint64_t alignment) {
+                if (!grouped) {
+                    add(frame, key, index, {at}, {at}, alignment);
+                    return;
+                }
+                x::telem::Series data(std::vector{at});
+                data.alignment = x::telem::Alignment(1, alignment);
+                frame.emplace(key, std::move(data));
+                frame.groups->back() = group;
+                x::telem::Series time(std::vector{x::telem::Timestamp(secs(at))});
+                time.alignment = x::telem::Alignment(1, alignment);
+                frame.emplace_time(group, std::move(time));
+            };
+            if (grouped) {
+                frame.writer = 9;
+                frame.groups = std::make_unique<std::vector<std::uint32_t>>();
+            }
+            if (i % every == 0) give(A, A_INDEX, 3, s, taken++);
+            give(B, B_INDEX, 4, s + 0.005, i);
+            calculator.compute(frame);
+            for (const auto &[key, series]: frame) {
+                if (key != JOINED) continue;
+                const auto time = common::stamps_of(frame, JOINED, series);
+                EXPECT_TRUE(time.has_value());
+                if (!time.has_value()) return all;
+                for (int k = 0; k < static_cast<int>(series.size()); k++)
+                    all.emplace_back(
+                        series.at<double>(k),
+                        time.value().at<std::int64_t>(k)
+                    );
+            }
+        }
+        return all;
+    };
+    for (const int every: {1, 2}) {
+        SCOPED_TRACE(every);
+        const auto want = outputs(false, every);
+        EXPECT_GE(want.size(), 50U);
+        EXPECT_EQ(outputs(true, every), want);
+    }
+}
 }
