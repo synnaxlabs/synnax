@@ -14,7 +14,6 @@ import (
 	"maps"
 	"os"
 	"slices"
-	"strings"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/meta"
@@ -85,15 +84,9 @@ func (db *DB) Keys() ([]StoredKey, error) {
 			db.mu.torn.Contains(key) || !db.engine.known(key) {
 			continue
 		}
-		size := storedSize(db.engine.state.Channel(key))
-		if size == 0 {
-			if size, err = db.dirSize(key, oldDataFile); err != nil {
-				return nil, err
-			}
-		}
 		keys = append(keys, StoredKey{
 			Key:   key,
-			Size:  size,
+			Size:  storedSize(db.engine.state.Channel(key)),
 			Users: slices.Sorted(maps.Keys(users[key])),
 		})
 	}
@@ -157,10 +150,4 @@ const oldCounterFile = "counter.domain"
 // samples or tell of some, which any file that no layout names can.
 func mayHoldSamples(name string) bool {
 	return name != channelFile && name != meta.File && name != oldCounterFile
-}
-
-// oldDataFile reports whether name is that of a file of the old layout that holds
-// samples or tells of some, one that an old compaction left included.
-func oldDataFile(name string) bool {
-	return name != oldCounterFile && strings.Contains(name, ".domain")
 }
