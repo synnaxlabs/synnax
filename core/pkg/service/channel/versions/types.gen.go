@@ -49,5 +49,6 @@ type PendingDrop = v3.PendingDrop
 // RetiredClock is an index channel of v0.62 whose record the upgrade removed. Its
 // samples stay as the clock of the channels that it timed. An import of a v0.62 file
 // finds the channel that its path or key named here. A start deletes the entry once
-// storage holds no sample of the key.
+// storage holds no sample of the key, no copy to extra is left to do, and no channel of
+// users has a record.
 type RetiredClock = v3.RetiredClock

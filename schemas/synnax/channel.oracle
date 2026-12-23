@@ -431,13 +431,20 @@ RetiredClock struct {
             to be copied to. Absent when no copy is left to do.
         """
     }
+    users Key[]  {
+        @doc value """
+            are the data channels that the index timed by its v0.62 records, in rising
+            order of key. A channel that is deleted later stays in it.
+        """
+    }
 
     @cpp omit
     @doc value  """
         is an index channel of v0.62 whose record the upgrade removed. Its samples stay
         as the clock of the channels that it timed. An import of a v0.62 file finds the
         channel that its path or key named here. A start deletes the entry once storage
-        holds no sample of the key.
+        holds no sample of the key, no copy to extra is left to do, and no channel of
+        users has a record.
     """
     @go entry   "retired_clock"
     @go marshal

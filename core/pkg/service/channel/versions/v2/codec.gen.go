@@ -160,6 +160,13 @@ func (rc RetiredClock) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	w.Bool(rc.Users != nil)
+	if rc.Users != nil {
+		w.Uint32(uint32(len(rc.Users)))
+		for i := range rc.Users {
+			w.Uint32(uint32(rc.Users[i]))
+		}
+	}
 	return nil
 }
 
@@ -191,6 +198,28 @@ func (rc *RetiredClock) DecodeOrc(r *orc.Reader) error {
 				hv = Key(rawV)
 			}
 			rc.Extra = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			rc.Users = make([]Key, n)
+			for i := range rc.Users {
+				{
+					rawV, err := r.Uint32()
+					if err != nil {
+						return err
+					}
+					rc.Users[i] = Key(rawV)
+				}
+			}
 		}
 	}
 	return nil

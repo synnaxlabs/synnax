@@ -97,25 +97,19 @@ func (w Writer) RetireIndexes(
 	if err != nil {
 		return err
 	}
-	var (
-		retired = set.New(keys...)
-		timed   Keys
-	)
-	for key, f := range facts {
-		if !f.IsIndex && retired.Contains(f.Index) {
-			timed = append(timed, key)
-		}
-	}
+	users := usersOf(facts, keys)
 	var channels []Channel
 	if err = gorp.BindValues(w.svc.table.NewRetrieve().
 		Where(gorp.MatchKeys[Key, *Channel](keys...)), &channels).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	if err = w.createRetired(ctx, channels, extra); err != nil {
+	if err = w.createRetired(ctx, channels, users, extra); err != nil {
 		return err
 	}
-	if err = ClearIndexFacts(ctx, w.tx, timed); err != nil {
+	if err = ClearIndexFacts(
+		ctx, w.tx, slices.Concat(slices.Collect(maps.Values(users))...),
+	); err != nil {
 		return err
 	}
 	if err = w.svc.table.NewDelete().
@@ -141,10 +135,28 @@ func (w Writer) RetireIndexes(
 	return nil
 }
 
-// createRetired writes the RetiredClock of each of indexes, with its channel in extra.
+// usersOf returns the data channels in facts that each index of indexes times, in key
+// order.
+func usersOf(facts map[Key]IndexFact, indexes Keys) map[Key]Keys {
+	users := make(map[Key]Keys, len(indexes))
+	for _, index := range indexes {
+		users[index] = Keys{}
+	}
+	for _, key := range slices.Sorted(maps.Keys(facts)) {
+		f := facts[key]
+		if timed, ok := users[f.Index]; ok && !f.IsIndex {
+			users[f.Index] = append(timed, key)
+		}
+	}
+	return users
+}
+
+// createRetired writes the RetiredClock of each of indexes, with its channels in users
+// and its channel in extra.
 func (w Writer) createRetired(
 	ctx context.Context,
 	indexes []Channel,
+	users map[Key]Keys,
 	extra map[Key]Key,
 ) error {
 	paths, err := Paths(ctx, w.tx, indexes)
@@ -153,7 +165,7 @@ func (w Writer) createRetired(
 	}
 	texts := PathTexts(paths)
 	clocks := lo.Map(indexes, func(c Channel, i int) *RetiredClock {
-		r := &RetiredClock{Key: c.Key(), Path: texts[i]}
+		r := &RetiredClock{Key: c.Key(), Path: texts[i], Users: users[c.Key()]}
 		if to, ok := extra[r.Key]; ok {
 			r.Extra = &to
 		}
@@ -337,8 +349,9 @@ func (s *Service) CopyExtraTimes(ctx context.Context) error {
 	})
 }
 
-// RetiredClocks returns each index channel that RetireIndexes removed and whose samples
-// storage can still hold, by key.
+// RetiredClocks returns the entry of each index channel that RetireIndexes removed, by
+// key. An entry stays while storage names the key of the index, while a copy to its
+// extra channel is still to do, and while a channel that the index timed has a record.
 func RetiredClocks(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -351,16 +364,19 @@ func RetiredClocks(
 	return lo.KeyBy(clocks, func(c RetiredClock) Key { return c.Key }), nil
 }
 
-// forgetRetired deletes the entry of each retired clock that no key of stored names,
-// except one whose copy is still to do.
-func (s *Service) forgetRetired(ctx context.Context, stored []cesium.StoredKey) error {
-	held := make(set.Set[Key], len(stored))
-	for _, k := range stored {
-		held.Add(Key(k.Key))
-	}
+// forgetRetired deletes the entry of each retired clock that no key of stored names and
+// none of whose users is in recorded, the keys of the channel table, except one whose
+// copy is still to do.
+func (s *Service) forgetRetired(
+	ctx context.Context,
+	stored []cesium.StoredKey,
+	recorded Keys,
+) error {
+	held, records := set.New(storedKeys(stored)...), set.New(recorded...)
 	return s.retiredClocks.NewDelete().
 		Where(gorp.Match(func(_ gorp.Context, c *RetiredClock) (bool, error) {
-			return c.Extra == nil && !held.Contains(c.Key), nil
+			return c.Extra == nil && !held.Contains(c.Key) &&
+				!slices.ContainsFunc(c.Users, records.Contains), nil
 		})).
 		Exec(ctx, s.db)
 }
