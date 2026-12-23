@@ -368,6 +368,11 @@ func joinOutputs(inputs int, oneClock bool, frames []ruleFrame) []ruleOutput {
 			got []ruleOutput
 		)
 		j.Next(telem.TimeStampMax, &out)
+		if oneClock {
+			// The frames give each input a domain of its own on the clock, which no
+			// clock has, so the order of the outputs' alignments says nothing.
+			end = 0
+		}
 		got, end = outputsAfter(end, now, out, frames)
 		outputs = append(outputs, got...)
 	}
