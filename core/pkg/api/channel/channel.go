@@ -249,7 +249,7 @@ func (s *Service) Create(
 // or names one.
 func refuseIndexes(channels []Channel) error {
 	for i, ch := range channels {
-		field := ""
+		var field string
 		switch {
 		case ch.IsIndex:
 			field = "is_index"

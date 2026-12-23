@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -74,27 +75,30 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	faultyFS = fstestutil.WrapFaultyFS(xfs.NewMem())
 	kv := DeferClose(memkv.New())
-	// A key from here on names no channel, as one that the Core leases.
-	nextClock := cesium.ChannelKey(1<<20 | 1<<19)
-	clockKeys := func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
-		keys := make([]cesium.ChannelKey, n)
-		for i := range keys {
-			keys[i] = nextClock
-			nextClock++
-		}
-		return keys, nil
-	}
+	clocks := MustSucceed(distchannel.NewClockLease(distchannel.ClockLeaseConfig{
+		ErrorHandler: func(err error) { panic(err) },
+	}))
 	store := &storage.Layer{
 		KV:   kv,
 		Gorp: gorp.Wrap(kv),
 		TS: DeferCloseContext(
 			MustSucceed(cesium.Open(
-				ctx, "", cesium.WithFS(faultyFS), cesium.WithClockKeys(clockKeys),
+				ctx,
+				"",
+				cesium.WithFS(faultyFS),
+				cesium.WithClockKeys(func(
+					ctx context.Context,
+					n int,
+				) ([]cesium.ChannelKey, error) {
+					keys, err := clocks.Take(ctx, n)
+					return keys.Uint32(), err
+				}),
 			)),
 		),
 	}
 	StartRun(store.Run)
 	node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
+	clocks.Bind(node.Channel)
 	db = node.DB
 	rootCreds := auth.Credentials{Username: "root", Password: "root"}
 	svc = MustOpenContext(layer.Open(
