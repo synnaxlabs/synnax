@@ -18,7 +18,7 @@ Before running this example:
 2. Connect the Modbus server in Synnax:
    - Host: localhost (127.0.0.1)
    - Port: 5020
-   - Name the device "Modbus Server" (or update line 30 below)
+   - Name the server "Modbus Server" (or change the name in the retrieve call below)
 
 3. Note: The test server continuously updates its own values, so writes will be
    visible briefly before being overwritten by the server's simulation.

@@ -202,7 +202,7 @@ if response in ("n", "no") or response not in ("", "y", "yes"):
     print(f"   - Endpoint: {ENDPOINT}")
     if args.tls:
         print("   - Mode: Sign and encrypt")
-        print("   - Policy: Basic256Sha256")
+        print("   - Policy: Basic 256-bit with SHA-256")
         print("   - Client certificate: Driver certificate")
         print("   - Click Connect, check the thumbprint, then click Trust")
     print("=" * 70)

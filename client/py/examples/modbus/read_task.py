@@ -17,7 +17,7 @@ Before running this example:
 2. Connect the Modbus server in Synnax:
    - Host: localhost (127.0.0.1)
    - Port: 5020
-   - Name the device "Modbus Server" (or update line 27 below)
+   - Name the server "Modbus Server" (or change the name in the retrieve call below)
 
 3. The server creates simulated sensor data with sine waves and digital patterns.
    This example reads from two input registers.
