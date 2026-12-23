@@ -127,8 +127,8 @@ public:
 }
 
 /// @brief the latency of one publish to the bus by a writer of one time group, which
-/// takes an exclusive hold of the counters of the bus. Each thread is one writer, so
-/// the threads wait for each other on that hold. Each thread drains the subscriber
+/// takes a shared hold of the stamps of the bus. Each thread is one writer with its own
+/// stretch, so the publishes share that hold. Each thread drains the subscriber
 /// after its publish: the time per iteration counts the drain, and P50, P99 and P100
 /// do not. P50, P99 and P100 are those of the first thread, since a counter sums
 /// across threads. Args: data channels per frame.
