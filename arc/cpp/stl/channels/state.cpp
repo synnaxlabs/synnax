@@ -12,7 +12,6 @@
 #include <cstring>
 #include <numeric>
 #include <ranges>
-#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -239,7 +238,7 @@ std::pair<x::telem::MultiSeries, bool> State::read_value(const types::ChannelKey
     return {std::move(ms), true};
 }
 
-static void append_to_write_buffer(Series &dest, const Series &src) {
+void append_series(Series &dest, const Series &src) {
     if (src == nullptr || src->empty()) return;
     if (dest == nullptr) {
         dest = x::mem::make_local_shared<x::telem::Series>(src->deep_copy());
@@ -340,7 +339,7 @@ void State::stamp_write(
     const size_t n = time == nullptr ? 0 : time->size();
     const size_t shared = std::min(have > start ? have - start : 0, n);
     if (shared == 0) {
-        append_to_write_buffer(stamps, time);
+        append_series(stamps, time);
         return;
     }
     const auto incoming = time->values<int64_t>();
@@ -357,7 +356,7 @@ void State::stamp_write(
     unshared->write(incoming.data() + shared, n - shared);
     unshared->alignment = time->alignment;
     unshared->time_range = time->time_range;
-    append_to_write_buffer(stamps, unshared);
+    append_series(stamps, unshared);
 }
 
 void State::mark_position(const types::ChannelKey key, const size_t group) {
@@ -410,7 +409,7 @@ void State::append_write(
 ) {
     auto &buf = bufs[key];
     if (buf == nullptr || buf->empty()) this->activate(key);
-    append_to_write_buffer(buf, data);
+    append_series(buf, data);
 }
 
 #define IMPL_WRITE_CHANNEL(suffix, cpptype, dt_const)                                  \
@@ -646,7 +645,7 @@ void State::stamp_named() {
         if (std::ranges::find(taken, key) != taken.end()) continue;
         auto &stamps = this->times[it->second];
         if (stamps == nullptr || stamps->size() != named->size()) {
-            append_to_write_buffer(stamps, named);
+            append_series(stamps, named);
             continue;
         }
         for (size_t i = 0; i < named->size(); i++) {
@@ -700,8 +699,8 @@ x::telem::Timestamp State::stamp_alone(
             stamps->write(highest);
         stamps->alignment = body->alignment;
         stamps->time_range = body->time_range;
-        append_to_write_buffer(times, stamps);
-        append_to_write_buffer(data, body);
+        append_series(times, stamps);
+        append_series(data, body);
         body = Series{};
         if (auto &ps = this->positions[key]; !ps.empty()) {
             order = write_order(stamped, n, ps);
@@ -719,7 +718,7 @@ x::telem::Timestamp State::stamp_group(
 ) {
     auto &data = this->writes[key];
     if (auto &body = this->unstamped[key]; body != nullptr && !body->empty()) {
-        append_to_write_buffer(data, body);
+        append_series(data, body);
         body = Series{};
     }
     this->positions[key].clear();
@@ -774,6 +773,7 @@ bool State::times_kept(const types::ChannelKey key, const Series &time) const {
 void State::clear_reads(const x::telem::Timestamp now) {
     this->in_use.clear();
     this->most = 0;
+    this->joins = false;
     for (auto &[key, buf]: this->reads) {
         buf.added = 0;
         if (buf.series.empty()) continue;
@@ -829,33 +829,6 @@ State::flush_writes(x::telem::Frame &out, const x::telem::Timestamp now) {
     }
     this->active_write_keys.clear();
     return highest;
-}
-
-void State::join_series() {
-    if (this->most < 2) return;
-    for (auto &buf: this->reads | std::views::values) {
-        const auto n = static_cast<size_t>(buf.added);
-        if (n < 2) continue;
-        const auto added = std::span(buf.series).last(n);
-        const auto clock = added.front().data->clock;
-        const auto type = added.front().data->data_type();
-        if (clock == 0 || !std::ranges::all_of(added, [&](const Buffered &b) {
-                return b.time != nullptr && b.data->data_type() == type &&
-                       b.data->clock == clock && fit_of(*b.data, *b.time) == Fit::Exact;
-            }))
-            continue;
-        Buffered joined;
-        for (const auto &b: added) {
-            append_to_write_buffer(joined.data, b.data);
-            append_to_write_buffer(joined.time, b.time);
-        }
-        if (joined.data == nullptr) continue;
-        joined.data->clock = joined.time->clock = clock;
-        buf.series.resize(buf.series.size() - n);
-        buf.series.push_back(std::move(joined));
-        buf.ingested -= n - 1;
-        buf.added = 1;
-    }
 }
 
 void State::reset() {

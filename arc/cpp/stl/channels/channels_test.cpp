@@ -4333,85 +4333,126 @@ TEST(JoinSeriesTest, GivesTheSamplesOfAllSeriesWithTheirTimesAtOnce) {
     }
 }
 
-/// @brief it should join two channels of one clock alike, and leave a channel that got
-/// one series as it is.
-TEST(JoinSeriesTest, KeepsEachTimeWithItsData) {
-    auto s = state_of(
-        std::vector<Digest>{
-            {.key = 10, .data_type = ::x::telem::FLOAT32_T, .index = 0},
-            {.key = 11, .data_type = ::x::telem::FLOAT32_T, .index = 0},
-            {.key = 20, .data_type = ::x::telem::FLOAT32_T, .index = 0}
-        }
-    );
-    ::x::telem::Frame frame(5);
-    for (const int64_t i: {0, 1}) {
-        const auto v = static_cast<float>(i);
-        emplace_part(frame, 10, ::x::telem::Series(v), {i}, 12, 2 * i);
-        emplace_part(frame, 11, ::x::telem::Series(v), {}, 12, 2 * i);
-    }
-    emplace_part(
-        frame,
-        20,
-        ::x::telem::Series(std::vector<float>{7, 8}),
-        {5, 6},
-        21,
-        9
-    );
-    s.ingest(frame);
-    s.join_series();
-    for (const types::ChannelKey key: {10, 11, 20}) {
-        const auto read = s.read_series(key).data;
-        ASSERT_EQ(read.series.size(), 1) << key;
-        EXPECT_EQ(read.series[0].size(), 2) << key;
-        const auto time = s.time_of(key, 0, nullptr);
-        ASSERT_TRUE(time.has_value()) << key;
-        EXPECT_EQ(time.value().series.size(), 2) << key;
-    }
+/// @brief the digests of channel 10 on clock 12, and of the clock when it is named.
+std::vector<runtime::state::ChannelDigest> on_clock_12(const bool named) {
+    std::vector<runtime::state::ChannelDigest> digests{
+        {10, ::x::telem::FLOAT32_T, 12},
+    };
+    if (named) digests.push_back({12, ::x::telem::TIMESTAMP_T, 12});
+    return digests;
 }
 
-/// @brief it should leave series apart whose time one series cannot hold.
-TEST(JoinSeriesTest, LeavesOtherSeriesApart) {
-    const auto parts = [](const auto &fill) {
-        auto s = state_of(
-            std::vector<Digest>{
-                {.key = 10, .data_type = ::x::telem::FLOAT32_T, .index = 0}
-            }
-        );
-        ::x::telem::Frame frame(2);
-        fill(frame);
-        s.ingest(frame);
-        s.join_series();
-        return s.read_series(10).data.series.size();
-    };
-    const ::x::telem::Series one(1.0f);
-    // No clock.
-    EXPECT_EQ(
-        parts([&](auto &fr) {
-            emplace_part(fr, 10, one.deep_copy(), {}, 0, 0);
-            emplace_part(fr, 10, one.deep_copy(), {}, 0, 2);
-        }),
-        2
-    );
-    // One time over both.
-    EXPECT_EQ(
-        parts([&](auto &fr) {
-            emplace_part(fr, 10, one.deep_copy(), {}, 12, 0);
-            emplace_part(fr, 10, one.deep_copy(), {}, 12, 2);
-            fr.emplace_time(
-                ::x::telem::NO_GROUP,
-                clocked(::x::telem::Series(std::vector<int64_t>{1, 2, 3}), 12)
+/// @brief gives node the series of frame in one cycle, and returns the samples that it
+/// emits. The cycle after it must emit nothing.
+template<typename T>
+std::vector<T> gathered(const OnUnderTest &on, ::x::telem::Frame frame) {
+    on.s->ingest(frame);
+    on.s->join_series();
+    std::vector<T> out;
+    bool changed = false;
+    const auto [data, time] = on.next(changed);
+    EXPECT_EQ(data, time);
+    if (changed)
+        out = ASSERT_NIL_P(on.s->node("source")).output(0)->template values<T>();
+    on.next(changed);
+    EXPECT_FALSE(changed);
+    ::x::telem::Frame flushed;
+    on.s->flush_into(flushed, FLUSH_NOW);
+    return out;
+}
+
+/// @brief adds to frame a series of channel 10 and one of the channel of its clock.
+void emplace_named(
+    ::x::telem::Frame &frame,
+    const std::vector<float> &data,
+    const std::vector<int64_t> &stamps,
+    const ::x::telem::Alignment alignment
+) {
+    const auto at = alignment.uint64();
+    if (!data.empty()) emplace_part(frame, 10, ::x::telem::Series(data), {}, 12, at);
+    ::x::telem::Series time(stamps, ::x::telem::TIMESTAMP_T);
+    frame.emplace(12, clocked(aligned_at(std::move(time), at), 12));
+}
+
+/// @brief it should give as many samples of a time that the program reads by name as of
+/// a channel on its clock.
+TEST(JoinSeriesTest, GivesANamedTimeLikeItsChannel) {
+    const auto frame = [] {
+        ::x::telem::Frame fr(6);
+        for (const int64_t i: {1, 2, 3})
+            emplace_named(
+                fr,
+                {static_cast<float>(11 * i)},
+                {i},
+                ::x::telem::Alignment(static_cast<uint64_t>(2 * i))
             );
-        }),
-        2
-    );
-    // Two data types.
+        return fr;
+    };
+    const OnUnderTest values(10, on_clock_12(true));
+    EXPECT_EQ(gathered<float>(values, frame()), (std::vector<float>{11, 22, 33}));
+    const OnUnderTest times(12, on_clock_12(true), types::Kind::I64);
+    EXPECT_EQ(gathered<int64_t>(times, frame()), (std::vector<int64_t>{1, 2, 3}));
+}
+
+/// @brief it should not give the stamps of earlier sessions of a named time again.
+TEST(JoinSeriesTest, DoesNotGiveTheTimesOfEarlierSessionsAgain) {
+    const OnUnderTest times(12, on_clock_12(true), types::Kind::I64);
+    for (const uint32_t i: {3, 4, 5}) {
+        ::x::telem::Frame fr(1);
+        emplace_named(fr, {}, {i}, ::x::telem::Alignment(i, 0));
+        EXPECT_EQ(gathered<int64_t>(times, std::move(fr)), (std::vector<int64_t>{i}));
+    }
+    ::x::telem::Frame again(6);
+    for (const uint32_t i: {3, 4, 5})
+        emplace_named(again, {1.0f}, {i}, ::x::telem::Alignment(i, 0));
+    EXPECT_TRUE(gathered<int64_t>(times, std::move(again)).empty());
+}
+
+/// @brief it should give the samples that go on in the first stretch of a frame that
+/// ended in another one.
+TEST(JoinSeriesTest, GivesTheNextSamplesOfTheFirstStretch) {
+    const OnUnderTest values(10, on_clock_12(true));
+    ::x::telem::Frame first(4);
+    emplace_named(first, {1}, {1}, ::x::telem::Alignment(1, 5));
+    emplace_named(first, {2, 3, 4}, {2, 3, 4}, ::x::telem::Alignment(2, 0));
     EXPECT_EQ(
-        parts([&](auto &fr) {
-            emplace_part(fr, 10, one.deep_copy(), {1}, 12, 0);
-            emplace_part(fr, 10, ::x::telem::Series(2.0), {2}, 12, 2);
-        }),
-        2
+        gathered<float>(values, std::move(first)),
+        (std::vector<float>{1, 2, 3, 4})
     );
+    ::x::telem::Frame second(2);
+    emplace_named(second, {5}, {5}, ::x::telem::Alignment(1, 6));
+    EXPECT_EQ(gathered<float>(values, std::move(second)), (std::vector<float>{5}));
+}
+
+/// @brief it should give each sample its own time when one time holds those of several
+/// series, and convert series of another data type.
+TEST(JoinSeriesTest, GivesEachSampleItsOwnTime) {
+    const OnUnderTest on(10, on_clock_12(false));
+    ::x::telem::Frame frame(2);
+    emplace_part(frame, 10, ::x::telem::Series(11.0f), {}, 12, 0);
+    emplace_part(frame, 10, ::x::telem::Series(22.0), {}, 12, 2);
+    frame.emplace_time(
+        ::x::telem::NO_GROUP,
+        clocked(::x::telem::Series(std::vector<int64_t>{1, 2, 3}), 12)
+    );
+    EXPECT_EQ(gathered<float>(on, std::move(frame)), (std::vector<float>{11, 22}));
+    EXPECT_EQ(
+        ASSERT_NIL_P(on.s->node("source")).output_time(0)->values<int64_t>(),
+        (std::vector<int64_t>{1, 3})
+    );
+}
+
+/// @brief it should give one series with no clock each cycle.
+TEST(JoinSeriesTest, LeavesSeriesWithNoClockApart) {
+    const OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T, 0}});
+    ::x::telem::Frame frame(2);
+    emplace_part(frame, 10, ::x::telem::Series(1.0f), {}, 0, 0);
+    emplace_part(frame, 10, ::x::telem::Series(2.0f), {}, 0, 2);
+    on.s->ingest(frame);
+    on.s->join_series();
+    bool changed = false;
+    EXPECT_EQ(on.next(changed), (std::pair<size_t, size_t>{1, 1}));
+    EXPECT_EQ(on.next(changed), (std::pair<size_t, size_t>{1, 1}));
 }
 
 }
