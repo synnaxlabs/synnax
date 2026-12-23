@@ -450,8 +450,7 @@ describe("Frame.time", () => {
     expect(() => fr.time(between)).toThrow(NotFoundError);
     expect(() => fr.time(between)).toThrow(
       "The frame holds no time for the series. The read marked it untimed, or its " +
-        "stamps are in another frame of the read. If channel 1 is in the read, " +
-        "leave it out to get them in this frame",
+        "stamps are in another frame of the read",
     );
   });
 
@@ -460,8 +459,7 @@ describe("Frame.time", () => {
     expect(() => fr.time(3)).toThrow(NotFoundError);
     expect(() => fr.time(3)).toThrow(
       "The frame holds no time for 3. The read marked it untimed, or its " +
-        "stamps are in another frame of the read. If channel 1 is in the read, " +
-        "leave it out to get them in this frame",
+        "stamps are in another frame of the read",
     );
   });
 
