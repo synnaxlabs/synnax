@@ -22,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -6054,6 +6055,166 @@ TEST_F(ForwarderSpoolTest, KeepsBacklogFramesWhileEachStoredSampleReadFails) {
     }
     ASSERT_FALSE(this->spool->segments().empty());
 }
+
+/// @brief the channels of a backlog, and a channel on which the Core can miss the times
+/// of some frames.
+struct HeldShape {
+    std::string name;
+    /// @brief the time groups of the segment.
+    std::vector<std::vector<std::uint32_t>> groups;
+    /// @brief the channel that misses the times.
+    std::uint32_t partial;
+    /// @brief the channels that the authority filter dropped.
+    std::vector<std::uint32_t> dropped;
+    /// @brief the channels with no samples in the frames.
+    std::vector<std::uint32_t> absent;
+};
+
+/// @brief how the Core reports the overlap of a frame that it holds.
+enum class Refusal { OPEN, WRITE, COMMIT };
+
+class ForwarderHeldTest
+    : public ForwarderSpoolTest,
+      public ::testing::WithParamInterface<std::tuple<HeldShape, Refusal>> {
+protected:
+    /// @brief replays a backlog of four frames of the shape over a Core that stores
+    /// data from the first to the last, and holds frames 1 and 2 on each channel but
+    /// missing.
+    /// @returns the frames that the forwarder dropped.
+    Drops replay(const std::uint32_t missing) {
+        const auto &[shape, refusal] = GetParam();
+        const auto in = [](const std::vector<std::uint32_t> &keys,
+                           const std::uint32_t key) {
+            return std::ranges::find(keys, key) != keys.end();
+        };
+        auto header = task_header();
+        header.channels.clear();
+        header.data_types.clear();
+        header.time_groups = shape.groups;
+        for (const auto &group: shape.groups)
+            for (const auto key: group) {
+                header.channels.push_back(key);
+                header.data_types.push_back(x::telem::FLOAT32_T);
+            }
+        auto gone = shape.dropped;
+        gone.insert(gone.end(), shape.absent.begin(), shape.absent.end());
+        // Each group has its own times.
+        const auto time = [](const int value, const std::size_t group) {
+            return stamp(static_cast<float>(value)) +
+                   x::telem::TimeSpan(static_cast<std::int64_t>(group) * 100);
+        };
+        const auto frame_at = [&](const int value) {
+            x::telem::Frame fr;
+            for (std::size_t g = 0; g < shape.groups.size(); g++) {
+                bool present = false;
+                for (const auto key: shape.groups[g]) {
+                    if (in(gone, key)) continue;
+                    fr.emplace(key, x::telem::Series(static_cast<float>(value)));
+                    present = true;
+                }
+                if (present)
+                    fr.emplace_time(
+                        static_cast<std::uint32_t>(g),
+                        x::telem::Series(std::vector{time(value, g)})
+                    );
+            }
+            return fr;
+        };
+        std::map<std::uint32_t, std::set<x::telem::Timestamp>> stored;
+        auto end = x::telem::TIMESTAMP_MAX;
+        for (std::size_t g = 0; g < shape.groups.size(); g++)
+            for (const auto key: shape.groups[g]) {
+                if (in(gone, key)) continue;
+                for (int i = 0; i < 4; i++)
+                    if (key != missing || i == 0 || i == 3)
+                        stored[key].insert(time(i, g));
+                end = std::min(end, time(3, g));
+            }
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+        for (int i = 0; i < 4; i++)
+            EXPECT_NIL(writer->write(frame_at(i), shape.dropped));
+        EXPECT_NIL(writer->close());
+        const auto server = std::make_shared<GatedFactory>();
+        // Stored data that ends before the backlog refuses no open.
+        server->hold(
+            {0, 1, 2, 3},
+            refusal == Refusal::OPEN ? end : x::telem::Timestamp(0)
+        );
+        server->auto_commit = refusal == Refusal::WRITE;
+        server->allow(1000);
+        Forwarder forwarder(
+            server,
+            {.channels = header.channels, .time_groups = shape.groups},
+            {.breaker = {.base_interval = x::telem::MILLISECOND},
+             .spool = this->spool,
+             .segment_header = fixed_header(header),
+             .read_times = [&stored](
+                               const std::uint32_t channel,
+                               const x::telem::DataType &,
+                               const x::telem::TimeRange bounds,
+                               const std::shared_ptr<freighter::Canceler> &
+                           ) {
+                 std::vector<x::telem::Timestamp> times;
+                 if (const auto it = stored.find(channel); it != stored.end())
+                     for (const auto t: it->second)
+                         if (t >= bounds.start && t < bounds.end) times.push_back(t);
+                 return std::pair{times, x::errors::NIL};
+             }}
+        );
+        EXPECT_NIL(forwarder.write(frame_at(4)));
+        EXPECT_TRUE(this->awaited(
+            [&] { return this->spool->segments().empty(); },
+            "an empty spool"
+        ));
+        EXPECT_NIL(forwarder.close());
+        return forwarder.dropped();
+    }
+};
+
+/// @brief it should skip the backlog frames that the Core holds, and count none as
+/// refused.
+TEST_P(ForwarderHeldTest, SkipsFramesThatTheCoreHolds) {
+    const auto dropped = this->replay(0);
+    ASSERT_EQ(dropped.refused, 0);
+    ASSERT_EQ(dropped.total(), 0);
+}
+
+/// @brief it should count as refused the backlog frames whose times the Core misses on
+/// one channel.
+TEST_P(ForwarderHeldTest, CountsFramesThatTheCoreHoldsInPart) {
+    const auto dropped = this->replay(std::get<0>(GetParam()).partial);
+    ASSERT_EQ(dropped.refused, 2);
+    ASSERT_EQ(dropped.total(), 2);
+}
+
+/// @returns the shapes that the replay checks.
+std::vector<HeldShape> held_shapes() {
+    return {
+        HeldShape{"FirstOfAGroup", {{1, 2}}, 1},
+        HeldShape{"LastOfAGroup", {{1, 2}}, 2},
+        HeldShape{"TwoGroups", {{1}, {2}}, 2},
+        HeldShape{"DroppedFirstGroup", {{2}, {1}, {3}}, 3, {2}},
+        HeldShape{"DroppedMiddleGroup", {{1}, {2}, {3}}, 3, {2}},
+        HeldShape{"DroppedLastGroup", {{1}, {3}, {2}}, 3, {2}},
+        HeldShape{"PartlyDroppedGroup", {{2, 1}, {3}}, 1, {2}},
+        HeldShape{"GroupWithNoSamples", {{2}, {1}, {3}}, 3, {}, {2}},
+    };
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Shapes,
+    ForwarderHeldTest,
+    ::testing::Combine(
+        ::testing::ValuesIn(held_shapes()),
+        ::testing::Values(Refusal::OPEN, Refusal::WRITE, Refusal::COMMIT)
+    ),
+    [](const auto &info) {
+        const auto &shape = std::get<0>(info.param);
+        const auto refusal = std::get<1>(info.param);
+        if (refusal == Refusal::OPEN) return shape.name + "AtOpen";
+        return shape.name + (refusal == Refusal::WRITE ? "AtWrite" : "AtCommit");
+    }
+);
 
 /// @brief it should open the live writer with no start when the Core holds the end of
 /// the backlog, such as the frames of a live writer from before a restart, so the open
