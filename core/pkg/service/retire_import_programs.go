@@ -74,7 +74,7 @@ func (i programImport) open(
 	return importPass{
 		programImport: i,
 		pass: retirePass{
-			indexRetirement: indexRetirement{arcs: i.arcs, statuses: i.statuses},
+			indexRetirement: indexRetirement{arcs: i.arcs},
 		},
 		snap:   snap,
 		clocks: clocks,
@@ -292,8 +292,10 @@ func (p importPass) convert(ctx context.Context, a *arc.Arc) error {
 				"channel, such as `time.of(ai_0)`. The cause: "+err.Error())
 	}
 	*a = converted
-	if err = p.pass.reportProgram(ctx, name, res); err != nil {
-		return err
+	if st, ok := programStatus(name, res); ok {
+		if err = p.tell(ctx, st); err != nil {
+			return err
+		}
 	}
 	return p.reportUnknown(ctx, p.pass.arcProgram(*a))
 }
@@ -600,11 +602,20 @@ func (p importPass) reportUnknown(ctx context.Context, prog storedProgram) error
 }
 
 func (p importPass) warn(ctx context.Context, name, message, description string) error {
-	return p.statuses.NewWriter(p.pass.tx).Set(ctx, &status.Status[any]{
+	return p.tell(ctx, status.Status[any]{
 		Name:        name,
 		Variant:     status.VariantWarning,
 		Message:     message,
 		Description: description,
 		Time:        telem.Now(),
 	})
+}
+
+// tell stores st, or logs it when the importer may not create a status.
+func (p importPass) tell(ctx context.Context, st status.Status[any]) error {
+	if !p.allows(access.ActionCreate, resource.ID{Type: resource.TypeStatus}) {
+		return imex.ImportOptions{Allows: p.allows}.
+			Warn(ctx, p.pass.tx, p.statuses, p.ins, st)
+	}
+	return p.statuses.NewWriter(p.pass.tx).Set(ctx, &st)
 }

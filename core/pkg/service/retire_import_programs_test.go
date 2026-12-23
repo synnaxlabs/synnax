@@ -41,6 +41,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap/zapcore"
 )
 
 var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
@@ -82,8 +83,12 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 	BeforeEach(func(ctx SpecContext) {
 		allows = func(access.Action, resource.ID) bool { return true }
 		n = testutil.NewNode(ctx)
-		storeV062(ctx, n, []string{"trig", "stamp_in"}, func(cs []channelv1.Channel) {
+		channels := []string{"trig", "stamp_in", "doubled_time", "doubled"}
+		storeV062(ctx, n, channels, func(cs []channelv1.Channel) {
 			cs[1].DataType = telem.TimestampT
+			cs[2].DataType, cs[2].IsIndex = telem.TimestampT, true
+			cs[2].LocalIndex, cs[3].LocalIndex = cs[2].LocalKey, cs[2].LocalKey
+			cs[3].Expression = "return trig * 2"
 		})
 		keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
 			{Name: "daq_time"}, {Name: "ai_0"}, {Name: "ai_1"},
@@ -104,13 +109,39 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 	})
 	// upgrade opens a Core of this version on the store, in which ai_1 has the newest
 	// sample.
-	upgrade := func(ctx SpecContext) *service.Layer {
+	upgrade := func(ctx SpecContext, cfgs ...service.LayerConfig) *service.Layer {
 		GinkgoHelper()
 		write(ctx, telem.NewSeriesSecondsTSV(1, 2, 3), ai0, ai1)
 		write(ctx, telem.NewSeriesSecondsTSV(4), ai1)
-		return MustOpenContext(layer.Open(ctx, n))
+		return MustOpenContext(layer.Open(ctx, n, cfgs...))
+	}
+	// putInFolder moves ai_0 and ai_1 to the folder stand.
+	putInFolder := func(ctx context.Context, l *service.Layer) {
+		GinkgoHelper()
+		folder := group.Group{Name: "stand", Scope: resource.TypeChannel}
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := l.Group.NewWriter(tx).Create(ctx, &folder); err != nil {
+				return err
+			}
+			return l.Channel.NewWriter(tx).
+				SetGroup(ctx, &folder.Key, ai0.Key(), ai1.Key())
+		})).To(Succeed())
 	}
 
+	// fileOf returns a file of version with an Arc named pump of source.
+	fileOf := func(version int, source any) (env imex.Envelope) {
+		GinkgoHelper()
+		Expect(json.Unmarshal(MustSucceed(json.Marshal(map[string]any{
+			"version": version,
+			"type":    "arc-automation",
+			"name":    "pump",
+			"source":  source,
+		})), &env)).To(Succeed())
+		return env
+	}
+	textOf := func(raw string) map[string]any {
+		return map[string]any{"mode": "text", "text": map[string]any{"raw": raw}}
+	}
 	// importSource imports a file of version with an Arc named pump of source.
 	importSource := func(
 		ctx context.Context,
@@ -119,13 +150,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		source any,
 	) svcarc.Key {
 		GinkgoHelper()
-		var env imex.Envelope
-		Expect(json.Unmarshal(MustSucceed(json.Marshal(map[string]any{
-			"version": version,
-			"type":    "arc-automation",
-			"name":    "pump",
-			"source":  source,
-		})), &env)).To(Succeed())
+		env := fileOf(version, source)
 		var key svcarc.Key
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, nil)
@@ -148,9 +173,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		raw string,
 	) string {
 		GinkgoHelper()
-		return sourceOf(ctx, n, importSource(ctx, l, version, map[string]any{
-			"mode": "text", "text": map[string]any{"raw": raw},
-		}))
+		return sourceOf(ctx, n, importSource(ctx, l, version, textOf(raw)))
 	}
 	importGraph := func(
 		ctx context.Context,
@@ -383,14 +406,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		ctx SpecContext,
 	) {
 		l := upgrade(ctx)
-		folder := group.Group{Name: "stand", Scope: resource.TypeChannel}
-		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := l.Group.NewWriter(tx).Create(ctx, &folder); err != nil {
-				return err
-			}
-			return l.Channel.NewWriter(tx).
-				SetGroup(ctx, &folder.Key, ai0.Key(), ai1.Key())
-		})).To(Succeed())
+		putInFolder(ctx, l)
 		Expect(importText(ctx, l, before, "stamp_in -> daq_time")).
 			To(Equal("stamp_in -> stand.daq_time_extra"))
 		// A second file finds that channel.
@@ -401,37 +417,107 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			To(Equal("import time\n\ntime.of(stand.ai_1) -> stamp_in"))
 	})
 
-	DescribeTable("Should create no channel for marks that the importer may not create",
-		func(ctx SpecContext, action access.Action, table resource.Type, want string) {
-			l := upgrade(ctx)
-			folder := group.Group{Name: "stand", Scope: resource.TypeChannel}
-			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				if err := l.Group.NewWriter(tx).Create(ctx, &folder); err != nil {
-					return err
-				}
-				return l.Channel.NewWriter(tx).
-					SetGroup(ctx, &folder.Key, ai0.Key(), ai1.Key())
-			})).To(Succeed())
-			allows = func(a access.Action, id resource.ID) bool {
-				return a != action || id.Type != table
+	Describe("Import route", func() {
+		// importAs imports a file of raw through the route, as a user who may import an
+		// Arc, retrieve each channel and folder, and do what rights hold.
+		importAs := func(
+			ctx context.Context,
+			l *service.Layer,
+			raw string,
+			rights map[access.Action][]resource.ID,
+		) string {
+			GinkgoHelper()
+			grants := map[access.Action][]resource.ID{
+				access.ActionCreate: {{Type: resource.TypeArc}},
+				access.ActionRetrieve: {
+					{Type: resource.TypeChannel}, {Type: resource.TypeGroup},
+				},
 			}
-			channels := names(ctx, l)
-			Expect(importText(ctx, l, before, "stamp_in -> daq_time")).
+			for action, objects := range rights {
+				grants[action] = append(grants[action], objects...)
+			}
+			id := importThroughRoute(
+				ctx,
+				n,
+				l,
+				fileOf(before, textOf(raw)),
+				`{"filename":"pump.json"}`,
+				grants,
+			)
+			return sourceOf(ctx, n, uuid.MustParse(id.Key))
+		}
+		var (
+			anyChannel = resource.ID{Type: resource.TypeChannel}
+			anyFolder  = resource.ID{Type: resource.TypeGroup}
+			anyStatus  = resource.ID{Type: resource.TypeStatus}
+		)
+
+		It("Should create the channel for marks for a person with each right", func(
+			ctx SpecContext,
+		) {
+			l := upgrade(ctx)
+			putInFolder(ctx, l)
+			Expect(importAs(ctx, l, "stamp_in -> daq_time",
+				map[access.Action][]resource.ID{
+					access.ActionCreate: {anyChannel, anyStatus},
+					access.ActionUpdate: {anyFolder},
+				},
+			)).To(Equal("stamp_in -> stand.daq_time_extra"))
+			Expect(lo.Count(names(ctx, l), "daq_time_extra")).To(Equal(1))
+		})
+
+		DescribeTable("Should create no channel for marks when a person may not",
+			func(
+				ctx SpecContext,
+				want string,
+				rights map[access.Action][]resource.ID,
+			) {
+				l := upgrade(ctx)
+				putInFolder(ctx, l)
+				channels := names(ctx, l)
+				Expect(importAs(ctx, l, "stamp_in -> daq_time", rights)).
+					To(Equal("stamp_in -> daq_time"))
+				Expect(names(ctx, l)).To(ConsistOf(channels))
+				Expect(told(ctx, l, "pump")).To(HaveExactElements(SatisfyAll(
+					HaveField("variant", status.VariantWarning),
+					HaveField("description", ContainSubstring(want)),
+				)))
+				// A text that needs no new channel converts.
+				Expect(importAs(ctx, l, "daq_time -> stamp_in", rights)).
+					To(Equal("import time\n\ntime.of(stand.ai_1) -> stamp_in"))
+			},
+			Entry("create channels", "the right to create channels",
+				map[access.Action][]resource.ID{
+					access.ActionCreate: {anyStatus},
+					access.ActionUpdate: {anyFolder},
+				}),
+			Entry("change the folder", "the right to change the folder",
+				map[access.Action][]resource.ID{
+					access.ActionCreate: {anyChannel, anyStatus},
+				}),
+		)
+
+		It("Should log the warning for a person who may create no status", func(
+			ctx SpecContext,
+		) {
+			ins, logs := ObservedInstrumentation(zapcore.WarnLevel)
+			l := upgrade(ctx, service.LayerConfig{Instrumentation: ins})
+			Expect(importAs(ctx, l, "stamp_in -> daq_time", nil)).
 				To(Equal("stamp_in -> daq_time"))
-			Expect(names(ctx, l)).To(ConsistOf(channels))
-			Expect(told(ctx, l, "pump")).To(HaveExactElements(SatisfyAll(
-				HaveField("variant", status.VariantWarning),
-				HaveField("description", ContainSubstring(want)),
-			)))
-			// A text that needs no new channel converts.
-			Expect(importText(ctx, l, before, "daq_time -> stamp_in")).
-				To(Equal("import time\n\ntime.of(stand.ai_1) -> stamp_in"))
-		},
-		Entry("for no channel", access.ActionCreate, resource.TypeChannel,
-			"the right to create channels"),
-		Entry("in the folder", access.ActionUpdate, resource.TypeGroup,
-			"the right to change the folder"),
-	)
+			Expect(told(ctx, l, "pump")).To(BeEmpty())
+			Expect(logs.FilterMessage("Failed to move to the time of a data channel").
+				All()).To(HaveExactElements(
+				HaveField("ContextMap()", HaveKeyWithValue("name", "pump")),
+			))
+		})
+	})
+
+	It("Should move the time channel of a calculation", func(ctx SpecContext) {
+		l := upgrade(ctx)
+		Expect(names(ctx, l)).ToNot(ContainElement("doubled_time"))
+		Expect(importText(ctx, l, before, "doubled_time -> stamp_in")).
+			To(Equal("import time\n\ntime.of(doubled) -> stamp_in"))
+	})
 
 	It("Should name no channel that the importer may not retrieve", func(
 		ctx SpecContext,
@@ -494,9 +580,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			MustSucceed(l.Calculation.NewWriter(n.DB).CreateTimeOf(
 				ctx, ai0.Key(), channel.Channel{Name: "daq_time"},
 			))
-			key := importSource(ctx, l, before, map[string]any{
-				"mode": "text", "text": map[string]any{"raw": raw},
-			})
+			key := importSource(ctx, l, before, textOf(raw))
 			Expect(told(ctx, l, "pump")).To(HaveExactElements(
 				HaveField("variant", status.VariantError),
 			))

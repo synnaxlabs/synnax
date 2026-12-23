@@ -346,7 +346,11 @@ func (p *retirePass) storeProgram(
 			}
 		}
 	}
-	return p.reportProgram(ctx, prog.name, res)
+	st, ok := programStatus(prog.name, res)
+	if !ok {
+		return nil
+	}
+	return p.statuses.NewWriter(p.tx).Set(ctx, &st)
 }
 
 // retiredChannel returns what the conversion of a text needs to know about the index
@@ -423,15 +427,12 @@ func (p *retirePass) storeCalculation(
 	return gorp.WrapWriter[calculation.Key, *calculation.Calculation](p.tx).Set(ctx, &c)
 }
 
-// reportProgram writes a status for res, the conversion of the program with name.
-func (p *retirePass) reportProgram(
-	ctx context.Context,
-	name string,
-	res retired.Result,
-) error {
+// programStatus returns the status for res, the conversion of the program with name,
+// and false when there is nothing to tell.
+func programStatus(name string, res retired.Result) (status.Status[any], bool) {
 	description := retired.Description(res)
 	if description == "" {
-		return nil
+		return status.Status[any]{}, false
 	}
 	variant, message := status.VariantInfo, "Moved to the time of a data channel"
 	switch {
@@ -447,11 +448,11 @@ func (p *retirePass) reportProgram(
 	case len(res.Stays) > 0 || lo.SomeBy(res.Reads, retired.Read.Apart):
 		variant, message = status.VariantWarning, "Check a time channel"
 	}
-	return p.statuses.NewWriter(p.tx).Set(ctx, &status.Status[any]{
+	return status.Status[any]{
 		Name:        name,
 		Variant:     variant,
 		Message:     message,
 		Description: description,
 		Time:        telem.Now(),
-	})
+	}, true
 }
