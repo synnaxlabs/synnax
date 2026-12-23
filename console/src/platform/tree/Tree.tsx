@@ -267,7 +267,7 @@ interface RootDropTargetProps {
   "data-drag-over"?: true;
 }
 
-interface UseRootDropParams extends Pick<DragAndDrop, "canDrop" | "onDrop"> {
+interface UseRootDropProps extends Pick<DragAndDrop, "canDrop" | "onDrop"> {
   store: Store.Store;
   root: resource.ID;
   enabled: boolean;
@@ -282,7 +282,7 @@ const useRootDrop = ({
   enabled,
   canDrop,
   onDrop,
-}: UseRootDropParams): RootDropTargetProps => {
+}: UseRootDropProps): RootDropTargetProps => {
   const rootKey = resource.idToString(root);
   const RootItem = useItems()[root.type] ?? DefaultItem;
   const drop = RootItem.useDrop();

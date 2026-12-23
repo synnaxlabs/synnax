@@ -364,7 +364,7 @@ describe("queries", () => {
         [],
       ));
 
-    it("should reject a resource that is not a visualization", async () =>
+    it("should reject a resource that belongs to no project", async () =>
       await expect(
         Project.retrieveSiblings(client, {
           resourceID: { type: "channel", key: "1" },
