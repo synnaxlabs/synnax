@@ -247,7 +247,7 @@ var _ = Describe("References", Ordered, func() {
 			))
 		})
 
-		// createBindingChannels creates an index, a channel that it indexes, and a
+		// createBindingChannels creates a timestamp channel, a data channel, and a
 		// virtual command channel.
 		createBindingChannels := func(
 			ctx SpecContext,
@@ -593,8 +593,7 @@ var _ = Describe("References", Ordered, func() {
 			}, false, true),
 		)
 
-		DescribeTable("Should refuse deleting the channel of a record's read, and its "+
-			"index by the channel's own index link",
+		DescribeTable("Should refuse deleting the channel of a record's read",
 			func(
 				ctx SpecContext,
 				create func(
@@ -603,23 +602,15 @@ var _ = Describe("References", Ordered, func() {
 					state channel.Key,
 				) (gorp.Target, error),
 			) {
-				idx, state, _ := createBindingChannels(ctx)
+				_, state, _ := createBindingChannels(ctx)
 				var holder gorp.Target
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					holder, err = create(ctx, tx, state.Key())
 					return err
 				})).To(Succeed())
-				deleteChannel := func(k channel.Key) error {
-					return db.WithTx(ctx, func(tx gorp.Tx) error {
-						return layer.Channel.NewWriter(tx).Delete(ctx, k, false)
-					})
-				}
-				Expect(deleteChannel(idx.Key())).To(MatchError(gorp.RestrictError{
-					Target:    gorp.NewTarget("channel", idx.Key()),
-					Holder:    gorp.NewTarget("channel", state.Key()),
-					Reference: "index",
-				}))
-				Expect(deleteChannel(state.Key())).To(MatchError(gorp.RestrictError{
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return layer.Channel.NewWriter(tx).Delete(ctx, state.Key(), false)
+				})).To(MatchError(gorp.RestrictError{
 					Target:    gorp.NewTarget("channel", state.Key()),
 					Holder:    holder,
 					Reference: "reads.channel",

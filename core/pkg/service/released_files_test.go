@@ -53,12 +53,13 @@ func released(name string) string {
 
 var _ = Describe("Files of core/v0.62.0", func() {
 	var (
+		node testutil.Node
 		l    *service.Layer
 		db   *gorp.DB
 		proj project.Project
 	)
 	BeforeEach(func(ctx SpecContext) {
-		node := testutil.NewNode(ctx)
+		node = testutil.NewNode(ctx)
 		db = node.DB
 		l = MustOpenContext(svclayer.Open(ctx, node))
 		proj = project.Project{Name: "Stand"}
@@ -89,6 +90,8 @@ var _ = Describe("Files of core/v0.62.0", func() {
 			}
 			return nil
 		})).To(Succeed())
+		// The open of a store that holds the channels counts their keys as issued.
+		Expect(node.Channel.Reserve(ctx, channel.Keys{last})).To(Succeed())
 		return names
 	}
 
