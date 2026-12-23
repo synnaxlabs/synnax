@@ -81,21 +81,14 @@ std::vector<float> upto(const size_t n) {
 /// @brief it should open a writer through the bus when the context has a bus.
 TEST(CreateWriterFactory, OpensWriterThroughBus) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    synnax::channel::Channel index{
-        .name = make_unique_channel_name("bypass_factory_idx"),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client->channels.create(index));
+    const auto data = create_stored_channel(*client);
     const auto ctx = create_context(
         client,
         std::make_shared<Bus>(),
         std::make_shared<control::States>()
     );
     const auto factory = create_writer_factory(ctx, x::uuid::create());
-    auto writer = ASSERT_NIL_P(
-        factory->open_writer({.channels = {index.key}}, nullptr)
-    );
+    auto writer = ASSERT_NIL_P(factory->open_writer({.channels = {data.key}}, nullptr));
     ASSERT_NIL(writer->close());
 }
 
@@ -103,7 +96,7 @@ TEST(CreateWriterFactory, OpensWriterThroughBus) {
 /// spool header of the context and the key of the task.
 TEST(CreateWriterFactory, SpoolsWithTheHeaderOfTheContext) {
     auto direct = new_test_client();
-    const auto [index, data] = create_indexed_pair(direct);
+    const auto data = create_stored_channel(direct);
     const auto cluster = ASSERT_NIL_P(
         x::uuid::UUID::parse(direct.connectivity->check().cluster_key)
     );
@@ -126,19 +119,20 @@ TEST(CreateWriterFactory, SpoolsWithTheHeaderOfTheContext) {
     );
     const auto task = x::uuid::create();
     const auto factory = create_writer_factory(ctx, task);
-    auto writer = ASSERT_NIL_P(
-        factory->open_writer({.channels = {index.key, data.key}}, nullptr)
-    );
+    auto writer = ASSERT_NIL_P(factory->open_writer(
+        {.channels = {data.key}, .time_groups = {{data.key}}},
+        nullptr
+    ));
     pipe.pause();
     // A write that reaches the stream before the client sees the cut leaves the
     // forwarder as sent. A call on the same connection returns only once the client
     // sees it, so the writes after it go to the spool.
-    ASSERT_OCCURRED_AS_P(client->channels.retrieve(index.key), freighter::UNREACHABLE);
+    ASSERT_OCCURRED_AS_P(client->channels.retrieve(data.key), freighter::UNREACHABLE);
     const auto start = x::telem::Timestamp::now();
     for (int i = 0; i < 3; i++) {
         x::telem::Frame fr;
-        fr.emplace(index.key, x::telem::Series(start + i * x::telem::MILLISECOND));
         fr.emplace(data.key, x::telem::Series(static_cast<float>(i)));
+        fr.emplace_time(0, x::telem::Series(start + i * x::telem::MILLISECOND));
         ASSERT_NIL(writer->write(fr));
     }
     ASSERT_NIL(writer->close());
@@ -308,7 +302,6 @@ std::vector<float> stored_values(
     while (ok) {
         ok = ASSERT_NIL_P(iter.next());
         for (size_t i = 0; i < iter.value.size(); i++) {
-            // The iterator also reads the index of data.
             if (iter.value.channels->at(i) != data.key) continue;
             const auto &series = iter.value.series->at(i);
             for (size_t j = 0; j < series.size(); j++)
@@ -325,16 +318,16 @@ std::vector<float> stored_values(
 /// frames until its thread meets the refusal, so it holds more than its first frame.
 TEST(Forwarder, StoresTheFramesOfASpillThatTheSpoolRefused) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    const auto [index, data] = create_indexed_pair(*client);
+    const auto data = create_stored_channel(*client);
     const auto gate = std::make_shared<GatedCore>(
         std::make_shared<::driver::pipeline::SynnaxWriterFactory>(client)
     );
     const auto spool = open_temp_spool();
     const spool::Header header{
         .cluster = x::uuid::create(),
-        .channels = {index.key, data.key},
-        .indexes = {index.key, index.key},
-        .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
+        .channels = {data.key},
+        .data_types = {x::telem::FLOAT32_T},
+        .time_groups = {{data.key}},
     };
     constexpr size_t frame_size = FRAME_OVERHEAD + 2 * SERIES_OVERHEAD +
                                   sizeof(std::int64_t) + sizeof(float);
@@ -348,14 +341,15 @@ TEST(Forwarder, StoresTheFramesOfASpillThatTheSpoolRefused) {
     const auto base = x::telem::Timestamp::now() - x::telem::MINUTE;
     const auto at = [&](const int i) {
         x::telem::Frame fr;
-        fr.emplace(index.key, x::telem::Series(base + x::telem::MILLISECOND * i));
         fr.emplace(data.key, x::telem::Series(static_cast<float>(i)));
+        fr.emplace_time(0, x::telem::Series(base + x::telem::MILLISECOND * i));
         return fr;
     };
     Forwarder forwarder(
         gate,
-        {.channels = {index.key, data.key},
-         .subject = {.key = "refused_spill", .name = "refused_spill"}},
+        {.channels = {data.key},
+         .subject = {.key = "refused_spill", .name = "refused_spill"},
+         .time_groups = {{data.key}}},
         {.budget = budget,
          .on_open = [opened] { *opened = true; },
          .breaker = {.base_interval = x::telem::HOUR},
@@ -420,18 +414,18 @@ TEST(Forwarder, StoresTheFramesOfASpillThatTheSpoolRefused) {
 /// holds, though the Core reports the overlap only at the next commit.
 TEST(Forwarder, StoresTheLiveFramesAfterAFrameThatTheCoreHolds) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    const auto [index, data] = create_indexed_pair(*client);
+    const auto data = create_stored_channel(*client);
     const auto base = x::telem::Timestamp::now() - x::telem::MINUTE;
     const auto at = [&](const int i) {
         x::telem::Frame fr;
-        fr.emplace(index.key, x::telem::Series(base + x::telem::MILLISECOND * i));
         fr.emplace(data.key, x::telem::Series(static_cast<float>(i)));
+        fr.emplace_time(0, x::telem::Series(base + x::telem::MILLISECOND * i));
         return fr;
     };
     {
-        auto writer = ASSERT_NIL_P(client->telem.open_writer(
-            absolute_writer_config({index.key, data.key}, base)
-        ));
+        auto writer = ASSERT_NIL_P(
+            client->telem.open_writer(timed_writer_config({data.key}, base))
+        );
         ASSERT_NIL(writer.write(at(0)));
         ASSERT_NIL_P(writer.commit());
         ASSERT_NIL(writer.close());
@@ -442,15 +436,16 @@ TEST(Forwarder, StoresTheLiveFramesAfterAFrameThatTheCoreHolds) {
     const auto spool = open_temp_spool();
     const spool::Header header{
         .cluster = x::uuid::create(),
-        .channels = {index.key, data.key},
-        .indexes = {index.key, index.key},
-        .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
+        .channels = {data.key},
+        .data_types = {x::telem::FLOAT32_T},
+        .time_groups = {{data.key}},
     };
     auto opened = std::make_shared<std::atomic<bool>>(false);
     Forwarder forwarder(
         gate,
-        {.channels = {index.key, data.key},
-         .subject = {.key = "held_live", .name = "held_live"}},
+        {.channels = {data.key},
+         .subject = {.key = "held_live", .name = "held_live"},
+         .time_groups = {{data.key}}},
         {.commit_frames = 10,
          .on_open = [opened] { *opened = true; },
          .breaker = {.base_interval = x::telem::HOUR},
@@ -472,57 +467,44 @@ TEST(Forwarder, StoresTheLiveFramesAfterAFrameThatTheCoreHolds) {
     ASSERT_EQ(stored_values(*client, data, bounds), want);
 }
 
-/// @brief an index channel with two data channels, and frames of them that the specs
-/// below write through a Forwarder whose filter drops the second data channel.
-struct DroppedTrio {
+/// @brief two data channels in one time group, and frames of them that the specs below
+/// write through a Forwarder whose filter drops the second channel.
+struct DroppedPair {
     std::shared_ptr<synnax::Synnax> client;
-    synnax::channel::Channel index;
     synnax::channel::Channel data;
     synnax::channel::Channel dropped;
     x::telem::Timestamp base = x::telem::Timestamp::now() - x::telem::MINUTE;
 
-    DroppedTrio(): client(std::make_shared<synnax::Synnax>(new_test_client())) {
-        std::tie(this->index, this->data) = create_indexed_pair(*this->client);
-        this->dropped = create_indexed_channel(
-            *this->client,
-            "dropped",
-            x::telem::FLOAT32_T,
-            this->index.key
-        );
-    }
+    DroppedPair():
+        client(std::make_shared<synnax::Synnax>(new_test_client())),
+        data(create_stored_channel(*this->client)),
+        dropped(create_stored_channel(*this->client)) {}
 
     [[nodiscard]] std::vector<synnax::channel::Key> keys() const {
-        return {this->index.key, this->data.key, this->dropped.key};
+        return {this->data.key, this->dropped.key};
     }
 
     [[nodiscard]] spool::Header header() const {
         return {
             .cluster = x::uuid::create(),
-            .channels = {this->index.key, this->data.key, this->dropped.key},
-            .indexes = {this->index.key, this->index.key, this->index.key},
-            .data_types =
-                {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T, x::telem::FLOAT32_T},
+            .channels = this->keys(),
+            .data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T},
+            .time_groups = {this->keys()},
         };
     }
 
     /// @returns a filter that drops the second data channel.
     [[nodiscard]] Filter filter() const {
         return [key = this->dropped.key](const x::telem::Frame &fr) {
-            x::telem::Frame out;
-            for (auto [k, series]: fr)
-                if (k != key) out.emplace(k, series.shallow_copy());
-            return out;
+            return fr.keep([key](const std::uint32_t k) { return k != key; });
         };
     }
 
     [[nodiscard]] x::telem::Frame at(const int i) const {
         x::telem::Frame fr;
-        fr.emplace(
-            this->index.key,
-            x::telem::Series(this->base + x::telem::MILLISECOND * i)
-        );
         fr.emplace(this->data.key, x::telem::Series(static_cast<float>(i)));
         fr.emplace(this->dropped.key, x::telem::Series(static_cast<float>(i)));
+        fr.emplace_time(0, x::telem::Series(this->base + x::telem::MILLISECOND * i));
         return fr;
     }
 
@@ -544,30 +526,31 @@ struct DroppedTrio {
     }
 };
 
-constexpr size_t TRIO_FRAME_SIZE = FRAME_OVERHEAD + 3 * SERIES_OVERHEAD +
+constexpr size_t PAIR_FRAME_SIZE = FRAME_OVERHEAD + 3 * SERIES_OVERHEAD +
                                    sizeof(std::int64_t) + 2 * sizeof(float);
 
 /// @brief it should store each frame when a spill frame that the spool refused and
 /// that lacks a channel the authority filter dropped goes to the Core between the live
 /// frames before and after it, through a writer of its own.
 TEST(Forwarder, StoresAnUnstoredSpillFrameWithDroppedChannelsBetweenLiveFrames) {
-    const DroppedTrio trio;
+    const DroppedPair pair;
     const auto gate = std::make_shared<GatedCore>(
-        std::make_shared<::driver::pipeline::SynnaxWriterFactory>(trio.client)
+        std::make_shared<::driver::pipeline::SynnaxWriterFactory>(pair.client)
     );
     const auto spool = open_temp_spool();
     auto calls = std::make_shared<std::atomic<int>>(0);
     auto opened = std::make_shared<std::atomic<bool>>(false);
     Forwarder forwarder(
         gate,
-        {.channels = trio.keys(),
-         .subject = {.key = "unstored_kept", .name = "unstored_kept"}},
-        {.budget = std::make_shared<Budget>(4 * TRIO_FRAME_SIZE),
+        {.channels = pair.keys(),
+         .subject = {.key = "unstored_kept", .name = "unstored_kept"},
+         .time_groups = {pair.keys()}},
+        {.budget = std::make_shared<Budget>(4 * PAIR_FRAME_SIZE),
          .on_open = [opened] { *opened = true; },
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = spool,
          .segment_header =
-             [calls, header = trio.header()] {
+             [calls, header = pair.header()] {
                  // The first call is the claim at the open, before the spill.
                  if ((*calls)++ == 0)
                      return std::pair<spool::Header, x::errors::Error>{
@@ -576,28 +559,28 @@ TEST(Forwarder, StoresAnUnstoredSpillFrameWithDroppedChannelsBetweenLiveFrames) 
                      };
                  return std::pair<spool::Header, x::errors::Error>{{}, spool::FULL};
              },
-         .filter = trio.filter()}
+         .filter = pair.filter()}
     );
     x::defer::defer release([&gate] { gate->allow(1'000'000); });
     // The filter applies only while the Core is unreachable.
     ASSERT_EVENTUALLY_TRUE(opened->load());
-    ASSERT_NIL(forwarder.write(trio.at(0)));
+    ASSERT_NIL(forwarder.write(pair.at(0)));
     ASSERT_EVENTUALLY_EQ(gate->started.load(), 1);
     constexpr int before = 20;
     // Once the spool refuses, the writes wait for the Core.
     std::thread writes([&] {
         for (int i = 1; i < before; i++)
-            ASSERT_NIL(forwarder.write(trio.at(i)));
+            ASSERT_NIL(forwarder.write(pair.at(i)));
     });
     ASSERT_EVENTUALLY_GE(calls->load(), 2);
     gate->allow(1'000'000);
     writes.join();
     constexpr int frames = 30;
     for (int i = before; i < frames; i++)
-        ASSERT_NIL(forwarder.write(trio.at(i)));
-    ASSERT_NO_FATAL_FAILURE(trio.assert_stored(forwarder, frames));
+        ASSERT_NIL(forwarder.write(pair.at(i)));
+    ASSERT_NO_FATAL_FAILURE(pair.assert_stored(forwarder, frames));
     // The Core holds no sample of the dropped channel for the unstored frames.
-    const auto dropped = stored_values(*trio.client, trio.dropped, trio.bounds());
+    const auto dropped = stored_values(*pair.client, pair.dropped, pair.bounds());
     ASSERT_LT(dropped.size(), static_cast<size_t>(frames));
     ASSERT_TRUE(std::ranges::is_sorted(dropped));
 }
@@ -606,34 +589,35 @@ TEST(Forwarder, StoresAnUnstoredSpillFrameWithDroppedChannelsBetweenLiveFrames) 
 /// a channel that the authority filter dropped, as the live writer opens on all
 /// channels.
 TEST(Forwarder, StoresAFrameWithDroppedChannelsQueuedBeforeTheOpen) {
-    const DroppedTrio trio;
+    const DroppedPair pair;
     const auto gate = std::make_shared<GatedCore>(
-        std::make_shared<::driver::pipeline::SynnaxWriterFactory>(trio.client)
+        std::make_shared<::driver::pipeline::SynnaxWriterFactory>(pair.client)
     );
     gate->hold_opens();
     const auto spool = open_temp_spool();
     Forwarder forwarder(
         gate,
-        {.channels = trio.keys(),
-         .subject = {.key = "queued_kept", .name = "queued_kept"}},
-        {.budget = std::make_shared<Budget>(4 * TRIO_FRAME_SIZE),
+        {.channels = pair.keys(),
+         .subject = {.key = "queued_kept", .name = "queued_kept"},
+         .time_groups = {pair.keys()}},
+        {.budget = std::make_shared<Budget>(4 * PAIR_FRAME_SIZE),
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = spool,
-         .segment_header = fixed_header(trio.header()),
-         .filter = trio.filter()}
+         .segment_header = fixed_header(pair.header()),
+         .filter = pair.filter()}
     );
     x::defer::defer release([&gate] {
         gate->release_opens();
         gate->allow(1'000'000);
     });
     // The filter applies while the Core is unreachable, as before the first open.
-    ASSERT_NIL(forwarder.write(trio.at(0)));
+    ASSERT_NIL(forwarder.write(pair.at(0)));
     gate->release_opens();
     gate->allow(1'000'000);
     constexpr int frames = 10;
     for (int i = 1; i < frames; i++)
-        ASSERT_NIL(forwarder.write(trio.at(i)));
-    ASSERT_NO_FATAL_FAILURE(trio.assert_stored(forwarder, frames));
+        ASSERT_NIL(forwarder.write(pair.at(i)));
+    ASSERT_NO_FATAL_FAILURE(pair.assert_stored(forwarder, frames));
     // The forwarder survives one refusal by spooling its queue, but stops at a second
     // one within a minute.
     ASSERT_EQ(gate->refused.load(), 0);
@@ -643,38 +627,39 @@ TEST(Forwarder, StoresAFrameWithDroppedChannelsQueuedBeforeTheOpen) {
 /// authority filter dropped goes to the backlog writer, between the frames of the live
 /// writer before it and those of the new live writer after it.
 TEST(Forwarder, StoresASpillWithDroppedChannelsBetweenTwoLiveWriters) {
-    const DroppedTrio trio;
+    const DroppedPair pair;
     const auto gate = std::make_shared<GatedCore>(
-        std::make_shared<::driver::pipeline::SynnaxWriterFactory>(trio.client)
+        std::make_shared<::driver::pipeline::SynnaxWriterFactory>(pair.client)
     );
     const auto spool = open_temp_spool();
     auto opened = std::make_shared<std::atomic<bool>>(false);
     Forwarder forwarder(
         gate,
-        {.channels = trio.keys(),
-         .subject = {.key = "backlog_kept", .name = "backlog_kept"}},
-        {.budget = std::make_shared<Budget>(4 * TRIO_FRAME_SIZE),
+        {.channels = pair.keys(),
+         .subject = {.key = "backlog_kept", .name = "backlog_kept"},
+         .time_groups = {pair.keys()}},
+        {.budget = std::make_shared<Budget>(4 * PAIR_FRAME_SIZE),
          .on_open = [opened] { *opened = true; },
          .breaker = {.base_interval = x::telem::HOUR},
          .spool = spool,
-         .segment_header = fixed_header(trio.header()),
-         .filter = trio.filter()}
+         .segment_header = fixed_header(pair.header()),
+         .filter = pair.filter()}
     );
     x::defer::defer release([&gate] { gate->allow(1'000'000); });
     // The filter applies only while the Core is unreachable.
     ASSERT_EVENTUALLY_TRUE(opened->load());
-    ASSERT_NIL(forwarder.write(trio.at(0)));
+    ASSERT_NIL(forwarder.write(pair.at(0)));
     ASSERT_EVENTUALLY_EQ(gate->started.load(), 1);
     constexpr int before = 20;
     for (int i = 1; i < before; i++)
-        ASSERT_NIL(forwarder.write(trio.at(i)));
+        ASSERT_NIL(forwarder.write(pair.at(i)));
     gate->allow(1'000'000);
     constexpr int frames = 30;
     for (int i = before; i < frames; i++)
-        ASSERT_NIL(forwarder.write(trio.at(i)));
-    ASSERT_NO_FATAL_FAILURE(trio.assert_stored(forwarder, frames));
+        ASSERT_NIL(forwarder.write(pair.at(i)));
+    ASSERT_NO_FATAL_FAILURE(pair.assert_stored(forwarder, frames));
     // The Core holds no sample of the dropped channel for the spilled frames.
-    const auto dropped = stored_values(*trio.client, trio.dropped, trio.bounds());
+    const auto dropped = stored_values(*pair.client, pair.dropped, pair.bounds());
     ASSERT_LT(dropped.size(), static_cast<size_t>(frames));
     ASSERT_TRUE(std::ranges::is_sorted(dropped));
     ASSERT_TRUE(spool->segments().empty());
@@ -685,22 +670,22 @@ TEST(Forwarder, StoresASpillWithDroppedChannelsBetweenTwoLiveWriters) {
 /// stored data.
 TEST(ReadStored, ReadsTheStoredRangeThatHoldsATime) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    const auto [time, data] = create_indexed_pair(*client);
+    const auto data = create_stored_channel(*client);
     const auto start = x::telem::Timestamp::now();
     const auto write = [&](const std::vector<int> &offsets) {
         const auto first = start + x::telem::SECOND * offsets.front();
-        auto writer = ASSERT_NIL_P(client->telem.open_writer(
-            absolute_writer_config({time.key, data.key}, first)
-        ));
+        auto writer = ASSERT_NIL_P(
+            client->telem.open_writer(timed_writer_config({data.key}, first))
+        );
         std::vector<x::telem::Timestamp> times;
         std::vector<float> values;
         for (const auto offset: offsets) {
             times.push_back(start + x::telem::SECOND * offset);
             values.push_back(static_cast<float>(offset));
         }
-        x::telem::Frame fr(2);
-        fr.emplace(time.key, x::telem::Series(times));
+        x::telem::Frame fr;
         fr.emplace(data.key, x::telem::Series(values));
+        fr.emplace_time(0, x::telem::Series(times));
         ASSERT_NIL(writer.write(fr));
         ASSERT_NIL_P(writer.commit());
         ASSERT_NIL(writer.close());
@@ -711,25 +696,25 @@ TEST(ReadStored, ReadsTheStoredRangeThatHoldsATime) {
     const auto at = [&](const int seconds) {
         return start + x::telem::SECOND * seconds;
     };
-    const auto range = ASSERT_NIL_P(read({time.key}, at(2), nullptr));
+    const auto range = ASSERT_NIL_P(read({data.key}, at(2), nullptr));
     ASSERT_TRUE(range.has_value());
     const auto stored = range.value_or(x::telem::TimeRange{});
     ASSERT_EQ(stored.start, at(2));
     ASSERT_GT(stored.end, at(3));
     ASSERT_LT(stored.end, at(10));
-    ASSERT_FALSE(ASSERT_NIL_P(read({time.key}, at(0), nullptr)).has_value());
-    ASSERT_FALSE(ASSERT_NIL_P(read({time.key}, at(5), nullptr)).has_value());
-    ASSERT_FALSE(ASSERT_NIL_P(read({time.key}, at(20), nullptr)).has_value());
+    ASSERT_FALSE(ASSERT_NIL_P(read({data.key}, at(0), nullptr)).has_value());
+    ASSERT_FALSE(ASSERT_NIL_P(read({data.key}, at(5), nullptr)).has_value());
+    ASSERT_FALSE(ASSERT_NIL_P(read({data.key}, at(20), nullptr)).has_value());
 }
 
 /// @brief it should end a read with an error once its canceler is cancelled.
 TEST(ReadStored, EndsACancelledRead) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    const auto [time, data] = create_indexed_pair(*client);
+    const auto data = create_stored_channel(*client);
     const auto canceler = std::make_shared<freighter::Canceler>();
     canceler->cancel();
     const auto [range, err] = read_stored(client)(
-        {time.key},
+        {data.key},
         x::telem::Timestamp::now(),
         canceler
     );
@@ -737,18 +722,18 @@ TEST(ReadStored, EndsACancelledRead) {
     ASSERT_FALSE(range.has_value());
 }
 
-/// @brief it should read the samples of an index channel inside the bounds, in order,
-/// across domains, and none for bounds between the stored data.
-TEST(ReadSamples, ReadsTheIndexSamplesInsideTheBounds) {
+/// @brief it should read the times of the samples of a channel inside the bounds, in
+/// order, across writes, and none for bounds between the stored data.
+TEST(ReadTimes, ReadsTheTimesInsideTheBounds) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    const auto [time, data] = create_indexed_pair(*client);
+    const auto data = create_stored_channel(*client);
     const auto start = x::telem::Timestamp::now();
     const auto at = [&](const int seconds) {
         return start + x::telem::SECOND * seconds;
     };
     const auto write = [&](const std::vector<int> &offsets) {
         auto writer = ASSERT_NIL_P(client->telem.open_writer(
-            absolute_writer_config({time.key, data.key}, at(offsets.front()))
+            timed_writer_config({data.key}, at(offsets.front()))
         ));
         std::vector<x::telem::Timestamp> times;
         std::vector<float> values;
@@ -756,36 +741,39 @@ TEST(ReadSamples, ReadsTheIndexSamplesInsideTheBounds) {
             times.push_back(at(offset));
             values.push_back(static_cast<float>(offset));
         }
-        x::telem::Frame fr(2);
-        fr.emplace(time.key, x::telem::Series(times));
+        x::telem::Frame fr;
         fr.emplace(data.key, x::telem::Series(values));
+        fr.emplace_time(0, x::telem::Series(times));
         ASSERT_NIL(writer.write(fr));
         ASSERT_NIL_P(writer.commit());
         ASSERT_NIL(writer.close());
     };
     write({1, 2, 3});
     write({10, 11});
-    const auto read = read_samples(client);
+    const auto read = read_times(client);
     ASSERT_EQ(
-        ASSERT_NIL_P(read(time.key, {at(2), at(11)}, nullptr)),
+        ASSERT_NIL_P(read(data.key, data.data_type, {at(2), at(11)}, nullptr)),
         (std::vector{at(2), at(3), at(10)})
     );
-    ASSERT_TRUE(ASSERT_NIL_P(read(time.key, {at(4), at(10)}, nullptr)).empty());
+    ASSERT_TRUE(
+        ASSERT_NIL_P(read(data.key, data.data_type, {at(4), at(10)}, nullptr)).empty()
+    );
 }
 
 /// @brief it should end a read with an error once its canceler is cancelled.
-TEST(ReadSamples, EndsACancelledRead) {
+TEST(ReadTimes, EndsACancelledRead) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    const auto [time, data] = create_indexed_pair(*client);
+    const auto data = create_stored_channel(*client);
     const auto canceler = std::make_shared<freighter::Canceler>();
     canceler->cancel();
     const auto now = x::telem::Timestamp::now();
-    const auto [samples, err] = read_samples(client)(
-        time.key,
+    const auto [times, err] = read_times(client)(
+        data.key,
+        data.data_type,
         {now, now + x::telem::SECOND},
         canceler
     );
     ASSERT_OCCURRED_AS(err, x::errors::CANCELLED);
-    ASSERT_TRUE(samples.empty());
+    ASSERT_TRUE(times.empty());
 }
 }

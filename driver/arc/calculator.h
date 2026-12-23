@@ -159,8 +159,7 @@ private:
 
     /// @brief gives each series of frame that has the time of a group of a local writer
     /// the clock of that group in local_clocks in place of the group, and its time the
-    /// same one. It also replaces the clock of a series whose index the bus knows. The
-    /// keys have the last node key, which no Core has.
+    /// same one. The keys have the last node key, which no Core has.
     void name_groups(x::telem::Frame &frame) {
         if (frame.groups == nullptr) return;
         const auto clock_of = [&](const std::uint32_t group) {

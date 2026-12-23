@@ -1197,7 +1197,7 @@ TEST(Receiver, WarnsWhenTimeFieldStalls) {
     ASSERT_EQ(
         res.warning.description,
         "The timestamps of t have not increased for 5s or more, so the Driver drops their samples. "
-            "Check that the device updates its clock"
+        "Check that the device updates its clock"
     );
 }
 

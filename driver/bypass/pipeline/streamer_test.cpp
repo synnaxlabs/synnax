@@ -39,15 +39,6 @@ const x::breaker::Config TEST_BREAKER{
 };
 
 namespace {
-/// @brief returns channels with no index for the given keys.
-std::vector<synnax::channel::Channel>
-unindexed(const std::vector<synnax::channel::Key> &keys) {
-    std::vector<synnax::channel::Channel> channels(keys.size());
-    for (size_t i = 0; i < keys.size(); i++)
-        channels[i].key = keys[i];
-    return channels;
-}
-
 std::shared_ptr<::driver::pipeline::testutil::StreamerFactory> failing_core_factory(
     std::vector<x::errors::Error> open_errors,
     std::vector<::driver::pipeline::testutil::StreamerConfig> configs = {
@@ -492,12 +483,11 @@ TEST(StreamerTest, DoubleCloseIsIdempotent) {
 /// writer, whatever alignments the Core gives the same channel.
 TEST(StreamerTest, KeepsTheAlignmentsOfALocalWriterApartFromTheCore) {
     auto bus = std::make_shared<Bus>();
-    bus->register_channels(unindexed({1}));
     const auto origin = std::make_shared<const Origin>(
         1,
         std::vector<std::vector<synnax::channel::Key>>{}
     );
-    bus->open_writer(origin);
+    bus->open_writer(1);
 
     const x::telem::Alignment from_core(2U << 30, 3);
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
@@ -532,180 +522,6 @@ TEST(StreamerTest, KeepsTheAlignmentsOfALocalWriterApartFromTheCore) {
 
     streamer->close_send();
     ASSERT_NIL(streamer->close());
-}
-
-namespace {
-/// @brief channel 1 is an index, and channel 2 holds data on it.
-constexpr synnax::channel::Key INDEX = 1, NOTE = 2;
-
-/// @returns stamps of INDEX in a stretch of the Core, and a note at each stamp when
-/// noted is true.
-x::telem::Frame core_stamps(const std::vector<std::int64_t> &stamps, const bool noted) {
-    x::telem::Frame frame(2);
-    const auto add = [&frame](const auto key, x::telem::Series &&series) {
-        series.alignment = x::telem::Alignment(4, 0);
-        series.clock = INDEX;
-        frame.emplace(key, std::move(series));
-    };
-    add(INDEX, x::telem::Series(stamps));
-    if (noted) add(NOTE, x::telem::Series(std::vector<float>(stamps.size(), 7)));
-    frame.add_index_times();
-    return frame;
-}
-
-/// @brief gives a streamer of INDEX and NOTE the stamps from_bus of INDEX from the bus,
-/// and then core from the Core.
-/// @returns the frames of the Core that the streamer gives.
-std::vector<x::telem::Frame> after_local_stamps(
-    std::vector<x::telem::Frame> core,
-    const std::vector<std::int64_t> &from_bus = {11, 12, 13, 14, 15}
-) {
-    const auto bus = std::make_shared<Bus>();
-    synnax::channel::Channel index, note;
-    index.key = index.index = INDEX;
-    index.is_index = true;
-    note.key = NOTE;
-    note.index = INDEX;
-    bus->register_channels({index, note});
-    const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    // The first Core open fails, so no Core frame waits before the bus frame.
-    StreamerFactory factory(
-        failing_core_factory({freighter::UNREACHABLE}, {{reads, {}, x::errors::NIL}}),
-        bus,
-        TEST_SUBJECT,
-        {.name = "after_local_stamps",
-         .base_interval = 50 * x::telem::MILLISECOND,
-         .max_retries = 2,
-         .scale = 1,
-         .max_interval = 50 * x::telem::MILLISECOND}
-    );
-    for (auto &frame: core)
-        reads->push_back(std::move(frame));
-    // The marker shows that the streamer gave every frame before it.
-    reads->push_back(float_frame(0));
-    reads->back().series->at(0).clock = 0;
-    auto streamer = ASSERT_NIL_P(
-        factory.open_streamer({.channels = {INDEX, NOTE}}, nullptr)
-    );
-    x::telem::Frame local;
-    local.emplace(INDEX, x::telem::Series(from_bus));
-    bus->publish(local);
-    const auto first = ASSERT_NIL_P(streamer->read());
-    EXPECT_GE(first.series->at(0).alignment.domain_index(), FIRST_STRETCH);
-    std::vector<x::telem::Frame> given;
-    while (true) {
-        auto frame = ASSERT_NIL_P(streamer->read());
-        if (frame.series->at(0).clock == 0) break;
-        given.push_back(std::move(frame));
-    }
-    streamer->close_send();
-    EXPECT_NIL(streamer->close());
-    return given;
-}
-}
-
-/// @brief it should give the stamps of an index once when the Core sends them again
-/// beside the data of another writer, and keep them as the time of that data.
-TEST(StreamerTest, GivesTheStampsOfTheBusOnce) {
-    std::vector<x::telem::Frame> core;
-    core.push_back(core_stamps({11, 12, 13, 14, 15}, true));
-    const auto given = after_local_stamps(std::move(core));
-    ASSERT_EQ(given.size(), 1);
-    ASSERT_EQ(given[0].size(), 1);
-    EXPECT_EQ(given[0].channels->at(0), NOTE);
-    ASSERT_NE(given[0].times, nullptr);
-    ASSERT_EQ(given[0].times->size(), 1);
-    EXPECT_EQ(
-        given[0].times->at(0).series.values<std::int64_t>(),
-        (std::vector<std::int64_t>{11, 12, 13, 14, 15})
-    );
-}
-
-/// @brief it should give no Core frame that holds only stamps that the bus gave.
-TEST(StreamerTest, GivesNoFrameOfOnlyTheStampsOfTheBus) {
-    std::vector<x::telem::Frame> core;
-    core.push_back(core_stamps({14, 15}, false));
-    EXPECT_TRUE(after_local_stamps(std::move(core)).empty());
-}
-
-/// @brief it should give the stamps of an index from the Core that the bus did not
-/// give: those past its last one, and those of a backfill before its first one.
-TEST(StreamerTest, GivesTheStampsOfTheCoreThatTheBusDidNotGive) {
-    std::vector<x::telem::Frame> core;
-    core.push_back(core_stamps({15, 16}, true));
-    core.push_back(core_stamps({3, 4}, true));
-    const auto given = after_local_stamps(std::move(core));
-    ASSERT_EQ(given.size(), 2);
-    EXPECT_EQ(given[0].size(), 2);
-    EXPECT_EQ(given[1].size(), 2);
-}
-
-/// @brief it should give the stamps of an index from the Core that lie in a gap between
-/// two stamps of the bus, since the bus did not give them.
-TEST(StreamerTest, GivesTheStampsOfTheCoreInAGapOfTheBus) {
-    std::vector<x::telem::Frame> core;
-    core.push_back(core_stamps({15, 16}, true));
-    core.push_back(core_stamps({17, 18}, false));
-    const auto given = after_local_stamps(std::move(core), {11, 12, 21, 22});
-    ASSERT_EQ(given.size(), 2);
-    ASSERT_EQ(given[0].size(), 2);
-    EXPECT_EQ(
-        given[0].series->at(0).values<std::int64_t>(),
-        (std::vector<std::int64_t>{15, 16})
-    );
-    EXPECT_EQ(
-        given[1].series->at(0).values<std::int64_t>(),
-        (std::vector<std::int64_t>{17, 18})
-    );
-}
-
-/// @brief it should give old and new stamps of the bus once in a stream that is longer
-/// than what it keeps.
-TEST(StreamerTest, GivesTheStampsOfALongStreamOnce) {
-    constexpr std::int64_t COUNT = 5 * Shown::KEPT;
-    std::vector<std::int64_t> stamps(COUNT);
-    std::ranges::iota(stamps, 1);
-    std::vector<x::telem::Frame> core;
-    core.push_back(core_stamps({1, 2}, false));
-    core.push_back(core_stamps({COUNT / 2, COUNT / 2 + 1}, false));
-    core.push_back(core_stamps({COUNT - 1, COUNT}, false));
-    core.push_back(core_stamps({COUNT, COUNT + 1}, false));
-    const auto given = after_local_stamps(std::move(core), stamps);
-    ASSERT_EQ(given.size(), 1);
-    EXPECT_EQ(
-        given[0].series->at(0).values<std::int64_t>(),
-        (std::vector<std::int64_t>{COUNT, COUNT + 1})
-    );
-}
-
-/// @brief it should count a stamp in a gap as given only once the gap is older than the
-/// stamps that it keeps.
-TEST(ShownTest, CountsAStampInAnOldGapAsGiven) {
-    Shown shown;
-    shown.add({1, 2, 11, 12});
-    EXPECT_FALSE(shown.holds({5}));
-    std::vector<std::int64_t> later(2 * Shown::KEPT);
-    std::ranges::iota(later, 13);
-    later.back() += 10;
-    shown.add(later);
-    EXPECT_TRUE(shown.holds({1, 2}));
-    EXPECT_TRUE(shown.holds({5}));
-    EXPECT_FALSE(shown.holds({0}));
-    EXPECT_FALSE(shown.holds({later.back() - 5}));
-    EXPECT_TRUE(shown.holds({later.back()}));
-}
-
-/// @brief it should know the stamps that the bus gave when two local writers give them
-/// out of order, and not those between them.
-TEST(ShownTest, HoldsTheStampsThatCameOutOfOrder) {
-    Shown shown;
-    shown.add({20, 30});
-    shown.add({15, 25});
-    EXPECT_TRUE(shown.holds({15, 20, 25, 30}));
-    EXPECT_TRUE(shown.holds({20, 25}));
-    EXPECT_FALSE(shown.holds({15, 16}));
-    EXPECT_FALSE(shown.holds({26}));
-    EXPECT_FALSE(shown.holds({30, 31}));
 }
 
 /// @brief it should return a non-outage Core error from close.

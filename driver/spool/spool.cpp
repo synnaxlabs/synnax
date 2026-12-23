@@ -115,9 +115,6 @@ parse_uuid(const std::string &bytes, const std::string &field) {
 
 /// @returns why the header is not valid, or an empty string when it is.
 std::string check(const Header &header) {
-    if (header.indexes.size() != header.channels.size())
-        return "header has " + std::to_string(header.indexes.size()) + " indexes for " +
-               std::to_string(header.channels.size()) + " channels";
     if (header.data_types.size() != header.channels.size())
         return "header has " + std::to_string(header.data_types.size()) +
                " data types for " + std::to_string(header.channels.size()) +
@@ -131,10 +128,6 @@ std::string check(const Header &header) {
     );
     if (channels.size() != header.channels.size())
         return "header has a duplicate channel";
-    for (const auto index: header.indexes)
-        if (index != 0 && !channels.contains(index))
-            return "header has index " + std::to_string(index) +
-                   ", which is not one of its channels";
     std::set<std::uint32_t> grouped;
     for (std::size_t g = 0; g < header.time_groups.size(); g++) {
         if (header.time_groups[g].empty())
@@ -161,7 +154,6 @@ std::pair<std::string, x::errors::Error> encode_header(const Header &header) {
     pb.set_cluster(bytes_of(header.cluster));
     for (std::size_t i = 0; i < header.channels.size(); i++) {
         pb.add_channels(header.channels[i]);
-        pb.add_indexes(header.indexes[i]);
         pb.add_data_types(header.data_types[i].name());
     }
     auto *subject = pb.mutable_subject();
@@ -183,7 +175,6 @@ std::pair<Header, x::errors::Error> decode_header(const std::string &payload) {
         return {{}, x::errors::Error(CORRUPT, "header is not valid")};
     Header header{
         .channels = {pb.channels().begin(), pb.channels().end()},
-        .indexes = {pb.indexes().begin(), pb.indexes().end()},
         .subject =
             {.key = pb.subject().key(),
              .name = pb.subject().name(),
@@ -785,32 +776,18 @@ std::unordered_map<std::uint32_t, std::uint32_t> groups_by_key(const Header &hea
     return out;
 }
 
-std::set<std::uint32_t> index_channels(const Header &header) {
-    std::set<std::uint32_t> indexes;
-    for (std::size_t i = 0; i < header.channels.size(); i++)
-        if (header.indexes[i] == header.channels[i]) indexes.insert(header.channels[i]);
-    return indexes;
-}
-
-/// @brief calls visit with each time series of fr: each time of a time group, and each
-/// series of an index channel.
+/// @brief calls visit with the time series of each time group of fr.
 template<typename Visit>
-void each_time(const Header &header, const x::telem::Frame &fr, const Visit &visit) {
-    if (fr.times != nullptr)
-        for (const auto &t: *fr.times)
-            if (!t.series.empty()) visit(t.series);
-    const auto indexes = index_channels(header);
-    if (indexes.empty()) return;
-    for (std::size_t i = 0; i < fr.size(); i++)
-        if (indexes.contains(fr.channels->at(i)) && !fr.series->at(i).empty())
-            visit(fr.series->at(i));
+void each_time(const x::telem::Frame &fr, const Visit &visit) {
+    if (fr.times == nullptr) return;
+    for (const auto &t: *fr.times)
+        if (!t.series.empty()) visit(t.series);
 }
 }
 
-std::optional<x::telem::Timestamp>
-first_timestamp(const Header &header, const x::telem::Frame &fr) {
+std::optional<x::telem::Timestamp> first_timestamp(const x::telem::Frame &fr) {
     std::optional<x::telem::Timestamp> first;
-    each_time(header, fr, [&](const x::telem::Series &series) {
+    each_time(fr, [&](const x::telem::Series &series) {
         const auto ts = x::telem::Timestamp(series.at<std::int64_t>(0));
         if (!first || ts < *first) first = ts;
     });
@@ -824,10 +801,9 @@ first_timestamp(const Header &header, const x::telem::Frame &fr) {
     return range_start;
 }
 
-std::optional<x::telem::Timestamp>
-end_timestamp(const Header &header, const x::telem::Frame &fr) {
+std::optional<x::telem::Timestamp> end_timestamp(const x::telem::Frame &fr) {
     std::optional<x::telem::Timestamp> last;
-    each_time(header, fr, [&](const x::telem::Series &series) {
+    each_time(fr, [&](const x::telem::Series &series) {
         const auto ts = x::telem::Timestamp(series.at<std::int64_t>(-1) + 1);
         if (!last || ts > *last) last = ts;
     });
@@ -844,15 +820,12 @@ end_timestamp(const Header &header, const x::telem::Frame &fr) {
 Header subset(const Header &header, const std::function<bool(std::uint32_t)> &gone) {
     Header out = header;
     out.channels.clear();
-    out.indexes.clear();
     out.data_types.clear();
     out.time_groups.clear();
     std::set<std::uint32_t> kept;
     for (std::size_t i = 0; i < header.channels.size(); i++) {
-        const auto index = header.indexes[i];
-        if (gone(header.channels[i]) || (index != 0 && gone(index))) continue;
+        if (gone(header.channels[i])) continue;
         out.channels.push_back(header.channels[i]);
-        out.indexes.push_back(index);
         out.data_types.push_back(header.data_types[i]);
         kept.insert(header.channels[i]);
     }
@@ -903,77 +876,16 @@ remap(const x::telem::Frame &fr, const std::vector<std::uint32_t> &map) {
     return out;
 }
 
-std::vector<std::vector<std::uint32_t>> group_indexes(
-    const std::vector<std::vector<std::uint32_t>> &time_groups,
-    const std::function<std::uint32_t(std::uint32_t)> &index_of
-) {
-    std::vector<std::vector<std::uint32_t>> indexes(time_groups.size());
-    for (std::size_t g = 0; g < time_groups.size(); g++)
-        for (const auto key: time_groups[g]) {
-            const auto index = index_of(key);
-            if (index != 0 && std::ranges::find(indexes[g], index) == indexes[g].end())
-                indexes[g].push_back(index);
-        }
-    return indexes;
-}
-
-std::vector<GroupIndex> missing_indexes(
-    const std::vector<std::uint32_t> &channels,
-    const std::vector<std::vector<std::uint32_t>> &indexes
-) {
-    std::unordered_set<std::uint32_t> held(channels.begin(), channels.end());
-    std::vector<GroupIndex> missing;
-    for (std::size_t g = 0; g < indexes.size(); g++)
-        for (const auto index: indexes[g])
-            if (held.insert(index).second)
-                missing.push_back(
-                    {.group = static_cast<std::uint32_t>(g), .index = index}
-                );
-    return missing;
-}
-
-x::telem::Frame place_times(
-    const x::telem::Frame &fr,
-    const std::vector<std::vector<std::uint32_t>> &indexes
-) {
-    const auto times = fr.times == nullptr ? 0 : fr.times->size();
-    x::telem::Frame out(fr.size() + times);
-    for (std::size_t i = 0; i < fr.size(); i++)
-        out.emplace(fr.channels->at(i), fr.series->at(i).shallow_copy());
-    if (times == 0) return out;
-    for (const auto &time: *fr.times) {
-        if (time.group >= indexes.size() || indexes[time.group].empty()) {
-            out.emplace_time(time.group, time.series.shallow_copy());
-            continue;
-        }
-        for (const auto index: indexes[time.group])
-            if (!out.contains(index)) out.emplace(index, time.series.shallow_copy());
+std::optional<std::size_t>
+group_channel(const x::telem::Frame &fr, const std::uint32_t group) {
+    if (fr.groups == nullptr || group == x::telem::NO_GROUP) return std::nullopt;
+    std::optional<std::size_t> variable;
+    for (std::size_t i = 0; i < fr.size(); i++) {
+        if (fr.groups->at(i) != group) continue;
+        if (!fr.series->at(i).data_type().is_variable()) return i;
+        if (!variable) variable = i;
     }
-    return out;
-}
-
-std::set<std::uint32_t>
-orphans(const Header &header, const std::vector<std::uint32_t> &dropped) {
-    std::set<std::uint32_t> out;
-    for (std::size_t i = 0; i < header.channels.size(); i++)
-        if (std::ranges::binary_search(dropped, header.indexes[i]) &&
-            !std::ranges::binary_search(dropped, header.channels[i]))
-            out.insert(header.channels[i]);
-    return out;
-}
-
-std::uint64_t strip(const std::set<std::uint32_t> &orphaned, x::telem::Frame &fr) {
-    if (orphaned.empty()) return 0;
-    std::uint64_t removed = 0;
-    bool any = false;
-    for (std::size_t i = 0; i < fr.size(); i++)
-        if (orphaned.contains(fr.channels->at(i))) {
-            removed += fr.series->at(i).size();
-            any = true;
-        }
-    if (!any) return 0;
-    fr = fr.keep([&](const std::uint32_t key) { return !orphaned.contains(key); });
-    return removed;
+    return variable;
 }
 
 std::pair<std::uint64_t, x::errors::Error>
@@ -1022,7 +934,7 @@ void Writer::mark(const x::telem::Frame &frame) {
             return this->marked.contains(ch);
         }))
         return;
-    const auto time = first_timestamp(this->header, frame);
+    const auto time = first_timestamp(frame);
     if (!time) return;
     for (const auto ch: channels)
         if (this->marked.insert(ch).second)
@@ -1082,7 +994,7 @@ x::errors::Error
 Writer::write(const x::telem::Frame &frame, const std::vector<std::uint32_t> &dropped) {
     const auto err = this->put(frame, dropped);
     if (this->kept)
-        if (const auto e = end_timestamp(this->header, frame))
+        if (const auto e = end_timestamp(frame))
             this->newest_end = std::max(this->newest_end.value_or(*e), *e);
     return err;
 }
@@ -1429,7 +1341,7 @@ void Spool::mark(const std::uint64_t key) {
     if (err) return;
     const auto [fr, r_err] = reader->read();
     if (r_err || !fr) return;
-    const auto time = first_timestamp(reader->header, *fr);
+    const auto time = first_timestamp(*fr);
     if (!time) return;
     for (const auto ch: reader->header.channels)
         this->segment_order.mark_segment(key, Order::DRAINER, ch, *time);

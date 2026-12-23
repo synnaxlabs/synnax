@@ -29,15 +29,16 @@
 namespace driver::common {
 /// @brief returns the stamps of the samples of series, a series of channel in frame, or
 /// nothing when frame holds no stamp for one of them. They are in the time of the clock
-/// of series that holds its alignments. A series of an index holds its own stamps.
+/// of series that holds its alignments. frame comes from the Core, as a frame of the
+/// bus names no clock.
 inline std::optional<x::telem::Series> stamps_of(
     const x::telem::Frame &frame,
     const synnax::channel::Key channel,
     const x::telem::Series &series
 ) {
     const auto lower = series.alignment.uint64();
-    const x::telem::Series *time = series.clock == channel ? &series : nullptr;
-    if (time == nullptr && frame.times != nullptr)
+    const x::telem::Series *time = nullptr;
+    if (frame.times != nullptr)
         for (const auto &[_, t]: *frame.times) {
             const auto t_lower = t.alignment.uint64();
             if (t.clock != series.clock || t_lower > lower ||
@@ -61,7 +62,7 @@ inline std::optional<x::telem::Series> stamps_of(
 }
 
 /// @brief reads the time of the last sample stored in any of the channels.
-/// @param channels the keys of the channels, at least one, which can be index channels.
+/// @param channels the keys of the channels, at least one.
 /// @param canceler ends the read from another thread with x::errors::CANCELLED.
 /// @returns the timestamp, or nothing when no channel holds data, and the error of the
 /// read.
