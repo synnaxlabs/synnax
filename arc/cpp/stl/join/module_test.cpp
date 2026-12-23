@@ -398,7 +398,8 @@ TEST(JoinNode, TakesTheTimeAgainAfterAStepThatStoppedEarly) {
         ASSERT_NIL(node->next(ctx));
     }
     ASSERT_TRUE(wake.has_value());
-    EXPECT_EQ(wake.value(), secs(4));
+    // The first nanosecond past 1.5 s after the last arrival, at 2.5 s.
+    EXPECT_EQ(wake.value(), secs(4) + 1);
 }
 
 /// @brief it should hold the newest sample of an arrival-timed input.
