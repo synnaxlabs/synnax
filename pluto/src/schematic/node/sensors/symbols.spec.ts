@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { Sensors } from "@/schematic/node/sensors";
+import { expectHandlesInBox, lookOf, specOf } from "@/schematic/testutil";
 import { Tube } from "@/schematic/tube";
 
 const SWITCH_ENUMERATION = "d396f0f9-46ba-45a3-b9b5-36fc8b610625";
@@ -131,26 +132,12 @@ const DISPLAYS = [
   "gas_detector",
 ];
 
-const specOf = (name: string): schematic.symbol.Spec => {
-  const spec = Node.BUILTINS.get(name);
-  if (spec == null) throw new Error(`expected a spec for ${name}`);
-  return spec;
-};
-
-const lookOf = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Look => {
-  const look = spec.looks.find((l) => l.key === key);
-  if (look == null) throw new Error(`expected the look ${key}`);
-  return look;
-};
-
 describe("Sensors", () => {
   it("should list each sensor in the sensors group of the symbols toolbar", () => {
-    expect([...Sensors.GROUP.symbols].sort()).toEqual(
-      SENSORS.map(([name]) => name).sort(),
-    );
-    expect(Object.keys(Sensors.BUILTINS).sort()).toEqual(
-      [...Sensors.GROUP.symbols].sort(),
-    );
+    const names = SENSORS.map(([name]) => name);
+    expect(Object.keys(Sensors.BUILTINS).sort()).toEqual([...names].sort());
+    const grouped = Node.GROUPS.find((g) => g.key === "sensors")?.symbols ?? [];
+    expect(names.filter((name) => !grouped.includes(name))).toEqual([]);
   });
 
   describe.each(SENSORS)("%s", (name, sides) => {
@@ -161,12 +148,7 @@ describe("Sensors", () => {
     });
 
     it("should keep each handle on the edge of its box or inside it", () => {
-      for (const { position } of specOf(name).handles) {
-        expect(position.x).toBeGreaterThanOrEqual(0);
-        expect(position.x).toBeLessThanOrEqual(1);
-        expect(position.y).toBeGreaterThanOrEqual(0);
-        expect(position.y).toBeLessThanOrEqual(1);
-      }
+      expectHandlesInBox(specOf(name));
     });
 
     it("should take no command and no click", () => {
@@ -284,13 +266,18 @@ describe("Sensors", () => {
   });
 
   describe("position_switch", () => {
-    it("should light its light in the color of its state while made", () => {
-      expect(lookOf(specOf("position_switch"), "light")).toEqual({
-        key: "light",
-        part: "light",
-        when: { type: "equals", state: "active", values: [1] },
-        fill: { type: "entry", state: "active" },
-      });
+    it("should outline its light in the color of its state, and fill it while made", () => {
+      const entry = { type: "entry", state: "active" };
+      const { looks } = specOf("position_switch");
+      expect(looks.filter((l) => l.part === "light")).toEqual([
+        { key: "light-edge", part: "light", stroke: entry },
+        {
+          key: "light",
+          part: "light",
+          when: { type: "equals", state: "active", values: [1] },
+          fill: entry,
+        },
+      ]);
     });
   });
 
@@ -316,6 +303,46 @@ describe("Sensors", () => {
       const path = svg.querySelector(".pluto-sensor__tube")?.getAttribute("d") ?? "";
       return [...path.matchAll(/M(-?[\d.]+) (-?[\d.]+)/g)].map(([, x, y]) => [+x, +y]);
     };
+
+    it.each([0.35, 1, 2])(
+      "should fit unequal pipes at minimum and extended spacing at scale %d",
+      (scale) => {
+        const tubes = new Map([
+          ["1", 6],
+          ["2", 20],
+        ]);
+        for (const size of [1, 90]) {
+          const config = Node.createConfig({
+            variant: "symbol",
+            spec: { type: "builtin", name },
+            scale,
+            mountingHeight: size,
+            portSpacing: size,
+          });
+          const [height, spacing] = Node.dimensionsOf(config, tubes);
+          expect(height).toMatchObject({
+            key: "mountingHeight",
+            multiplier: -1,
+            value: Math.max(size, 24),
+          });
+          expect(spacing).toMatchObject({
+            key: "portSpacing",
+            multiplier: 2,
+            value: Math.max(size, 34),
+          });
+          expect(height.at.y).toBeCloseTo(54 - 10 / scale - height.value);
+          expect(spacing.at.x - height.at.x).toBeCloseTo(spacing.value / 2);
+          const spec = Sensors.SIZED[name].draw(tubes, scale, config);
+          expect(spec.drawing.markup).not.toMatch(/NaN|Infinity/);
+          expect(Node.Region.measure(spec.drawing.markup)?.width).toBeCloseTo(
+            spacing.value,
+          );
+          const [left, right] = taps(spec);
+          expect(left[1]).toBeCloseTo(-3 / scale - 3, 1);
+          expect(right[1]).toBeCloseTo(-10 / scale - 3, 1);
+        }
+      },
+    );
 
     it("should draw its impulse tubes in the node color", () => {
       expect(lookOf(specOf(name), "tube")).toEqual({
@@ -423,7 +450,7 @@ describe("Sensors", () => {
   });
 
   it("should stroke no whole drawing, so its steel keeps its grays", () => {
-    for (const name of Sensors.GROUP.symbols)
+    for (const name of Object.keys(Sensors.BUILTINS))
       expect({
         name,
         whole: specOf(name).looks.filter((l) => l.part == null),

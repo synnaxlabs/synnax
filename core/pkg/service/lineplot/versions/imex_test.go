@@ -114,7 +114,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		ctx SpecContext,
 	) {
 		lp := decode(ctx, "testdata/import_v1_state.json")
-		Expect(lp.Channels.X1).To(Equal(channel.Key(65540)))
+		Expect(lp.Channels.X1).To(HaveValue(Equal(channel.Key(65540))))
 		Expect(lp.Channels.Y1).To(Equal([]channel.Key{65541, 65542}))
 		Expect(lp.Ranges).To(Equal([]ranger.Ref{recentRef}))
 		Expect(lp.Axes.Y1.Label).To(Equal("Pressure (psi)"))

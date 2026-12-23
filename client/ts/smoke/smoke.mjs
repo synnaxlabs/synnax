@@ -16,7 +16,7 @@ const client = new Synnax({
   host: env.SYNNAX_TEST_HOST ?? "localhost",
   port: Number(env.SYNNAX_TEST_PORT ?? 9090),
   username: "synnax",
-  password: "seldon",
+  password: "synnax-test-password",
   insecure: env.SYNNAX_TEST_SECURE !== "true",
   caCert: env.SYNNAX_TEST_CA_CERT,
 });
@@ -26,21 +26,16 @@ const streamer = await client.openStreamer(channels.map((ch) => ch.key));
 streamer.close();
 
 const name = `smoke_${Math.random().toString(36).slice(2)}`;
-const index = await client.channels.create({
-  name: `${name}_time`,
-  dataType: "timestamp",
-  isIndex: true,
-});
 const data = await client.channels.create({
   name: `${name}_data`,
   dataType: "float64",
-  index: index.key,
 });
 const start = TimeStamp.now();
 const end = start.add(TimeSpan.SECOND);
-await client.write(start, { [index.key]: [start, end], [data.key]: [1, 2] });
-const read = await client.read(start.range(end.add(TimeSpan.SECOND)), data.key);
-if (read.length !== 2) throw new Error(`Read ${read.length} samples, not 2`);
+await client.write(start, { time: [start, end], [data.key]: [1, 2] });
+const read = await client.read(start.range(end.add(TimeSpan.SECOND)), [data.key]);
+if (read.time(data.key).length !== 2)
+  throw new Error(`Read ${read.time(data.key).length} times, not 2`);
 
 const project = await client.projects.create({ name });
 const download = await client.projects.export(project.key, { encoding: "JSON" });

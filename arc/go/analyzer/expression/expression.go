@@ -631,7 +631,7 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 	primary := ctx.AST.PrimaryExpression()
 	name := parser.PrimaryName(primary)
 	funcName := name.String()
-	scope, err := ctx.ResolveCallee(name.Head, name.Tail)
+	scope, err := ctx.ResolveName(name)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, primary))
 		return
@@ -645,6 +645,9 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 		))
 		return
 	}
+	if RejectNamedArguments(ctx, funcCalls[0], funcName) {
+		return
+	}
 	AnalyzeCallSite(
 		ctx,
 		scope,
@@ -653,6 +656,23 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 		symbol.CallArguments(funcCalls[0]),
 		funcCalls[0],
 	)
+}
+
+// RejectNamedArguments reports a call of the function name that names its arguments.
+func RejectNamedArguments[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	call parser.IFunctionCallSuffixContext,
+	name string,
+) bool {
+	values := call.NamedInputValues()
+	if values == nil {
+		return false
+	}
+	// SY-4390 adds named arguments for a function in an expression.
+	ctx.Diagnostics.Add(codes.NotCallable.Atf(
+		values, "function '%s' cannot take named arguments in an expression", name,
+	).WithNote("pass the arguments by position"))
+	return true
 }
 
 // nonFunctionCall returns the first call in postfix whose callee is not a name, and the
@@ -701,18 +721,8 @@ func AnalyzeCallSite[T antlr.ParserRuleContext](
 		return
 	}
 	switch {
-	case funcName == "len" || funcName == "series.len":
-		// len dispatches on its argument type at compile time, so only the names
-		// and arity are checked here.
-		bindArguments(
-			ctx,
-			"func",
-			funcName,
-			fnType,
-			args,
-			ir.FormatFunctionSignature(funcName, fnType),
-			"",
-		)
+	case isBuiltinLen(callee, funcName):
+		analyzeLen(ctx, funcName, fnType, args, site)
 	case hasMultipleNamedOutputs(fnType):
 		ctx.Diagnostics.Add(
 			codes.NotCallable.Atf(
@@ -747,6 +757,56 @@ func AnalyzeCallSite[T antlr.ParserRuleContext](
 	})
 }
 
+// isBuiltinLen reports whether callee, called as funcName, is the builtin len. A
+// declared function can take its name.
+func isBuiltinLen(callee *symbol.Symbol, funcName string) bool {
+	return callee.AST == nil && (funcName == "len" || funcName == "series.len")
+}
+
+// analyzeLen checks a call of the function len, which takes one series, or one string
+// when funcName is len.
+func analyzeLen[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	funcName string,
+	fnType basetypes.Type,
+	args []symbol.Argument,
+	site antlr.ParserRuleContext,
+) {
+	signature := ir.FormatFunctionSignature(funcName, fnType)
+	bound := bindArguments(ctx, "func", funcName, fnType, args, signature, "")
+	if len(bound) == 0 {
+		if len(args) == 0 && len(fnType.Inputs) > 0 {
+			ctx.Diagnostics.Add(codes.FuncArgMissing.Atf(
+				site,
+				"missing required argument: parameter '%s' of func '%s'",
+				fnType.Inputs[0].Name,
+				funcName,
+			).WithNote("signature: " + signature))
+		}
+		return
+	}
+	arg := bound[0].arg
+	t := types.InferFromExpression(ctx.Child(arg.Expr)).UnwrapChan()
+	switch {
+	case t.Kind == basetypes.KindSeries,
+		t.Kind == basetypes.KindString && funcName == "len",
+		!t.IsValid(),
+		t.Kind == basetypes.KindVariable && t.Constraint == nil:
+		return
+	}
+	want := "a series or a str"
+	if funcName != "len" {
+		want = "a series"
+	}
+	ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
+		arg.AST,
+		"argument of '%s' must be %s, got %s",
+		funcName,
+		want,
+		t,
+	).WithNote("signature: " + signature))
+}
+
 // hasMultipleNamedOutputs reports whether t has multiple or non-default named outputs.
 func hasMultipleNamedOutputs(t basetypes.Type) bool {
 	_, hasDefault := t.Outputs.Get(ir.DefaultOutputParam)
@@ -773,6 +833,9 @@ func analyzeNamedPrimary(
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 		return
 	}
+	if !n.Callee && rejectNonValue(ctx, n, resolved) {
+		return
+	}
 	if resolved.Kind == symbol.KindVariable && resolved.AST != nil &&
 		resolved.IsComputed() && inDeclaredFunction(ctx.Scope) {
 		*ctx.VarReads = append(
@@ -786,6 +849,33 @@ func analyzeNamedPrimary(
 		}
 		recordChannelRead(ctx.Scope, resolved)
 	}
+}
+
+// rejectNonValue reports the name n of a function or a module that is read as a value,
+// and reports whether it did.
+func rejectNonValue(
+	ctx context.Context[parser.IPrimaryExpressionContext],
+	n parser.Name,
+	resolved *symbol.Symbol,
+) bool {
+	switch resolved.Kind {
+	case symbol.KindFunction:
+		ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
+			ctx.AST, "cannot use function '%s' as a value", n,
+		).WithNote("call it with " + n.String() + "()"))
+	case symbol.KindModule, symbol.KindModuleAlias:
+		ctx.Diagnostics.Add(codes.InvalidOperand.Atf(
+			ctx.AST, "cannot use module '%s' as a value", n,
+		))
+	case symbol.KindVariable, symbol.KindStatefulVariable, symbol.KindChannel,
+		symbol.KindBlock, symbol.KindInput, symbol.KindOutput, symbol.KindSequence,
+		symbol.KindStage, symbol.KindConstant, symbol.KindLoop, symbol.KindLoopVariable,
+		symbol.KindAmbient:
+		return false
+	default:
+		panic("unknown symbol kind " + resolved.Kind.String())
+	}
+	return true
 }
 
 // recordChannelRead records that the function that encloses scope reads the channel
@@ -812,6 +902,9 @@ func analyzePrimary(ctx context.Context[parser.IPrimaryExpressionContext]) {
 		return
 	}
 	if lit := ctx.AST.Literal(); lit != nil {
+		if number := lit.NumericLiteral(); number != nil {
+			checkLiteralUnit(ctx, number)
+		}
 		if strTerm := parser.StringTerminal(lit); strTerm != nil {
 			analyzeFmtStrLiteral(ctx, strTerm)
 		}
@@ -894,6 +987,24 @@ func analyzePrimary(ctx context.Context[parser.IPrimaryExpressionContext]) {
 				}
 			}
 		}
+	}
+}
+
+// checkLiteralUnit reports the unit suffix of number when no unit has its name.
+func checkLiteralUnit[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	number parser.INumericLiteralContext,
+) {
+	suffix := number.IDENTIFIER()
+	if suffix == nil {
+		return
+	}
+	if _, ok := units.Resolve(suffix.GetText()); !ok {
+		ctx.Diagnostics.Add(codes.UnknownUnit.Atf(
+			number,
+			"unknown unit: %s",
+			suffix.GetText(),
+		))
 	}
 }
 

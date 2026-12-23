@@ -60,7 +60,7 @@ var _ = Describe("Literal expressions in flows", func() {
 		Entry("floats to f32", "x -> 1.5 + 2.5 -> out", types.F32(), 4.0),
 		Entry(
 			"integers to i32 in a stage",
-			"sequence main {\n stage a {\n 1 + 2 -> out\n }\n}\nx => main",
+			"sequence main() {\n stage a {\n 1 + 2 -> out\n }\n}\nx => main()",
 			types.I32(),
 			3.0,
 		),
@@ -68,8 +68,8 @@ var _ = Describe("Literal expressions in flows", func() {
 
 	DescribeTable("Should write a stage reassignment at the variable's type",
 		func(ctx SpecContext, decl, value string, dt types.Type, expected float64) {
-			source := "sequence main {\n " + decl + "\n stage a {\n v = " + value +
-				"\n v -> out\n }\n}\ngo => main"
+			source := "sequence main() {\n " + decl + "\n stage a {\n v = " + value +
+				"\n v -> out\n }\n}\ngo => main()"
 			expectOut(ctx, source, "go", telem.NewSeriesV(true), dt, expected)
 		},
 		Entry("i32", "v i32 := 0", "1 + 2", types.I32(), 3.0),
@@ -84,19 +84,19 @@ var _ = Describe("Literal expressions in flows", func() {
 		},
 		Entry(
 			"a stateful initializer",
-			"sequence main {\n v T $= 1.5 * 2.0\n stage a {\n v -> out\n }\n}\ngo => main",
+			"sequence main() {\n v T $= 1.5 * 2.0\n stage a {\n v -> out\n }\n}\ngo => main()",
 			types.F32(),
 			3.0,
 		),
 		Entry(
 			"an integer stateful initializer",
-			"sequence main {\n v T $= 1 + 2\n stage a {\n v -> out\n }\n}\ngo => main",
+			"sequence main() {\n v T $= 1 + 2\n stage a {\n v -> out\n }\n}\ngo => main()",
 			types.U8(),
 			3.0,
 		),
 		Entry(
 			"a sequence initializer",
-			"sequence main {\n v T := 1.5 * 2.0\n stage a {\n v -> out\n }\n}\ngo => main",
+			"sequence main() {\n v T := 1.5 * 2.0\n stage a {\n v -> out\n }\n}\ngo => main()",
 			types.F32(),
 			3.0,
 		),

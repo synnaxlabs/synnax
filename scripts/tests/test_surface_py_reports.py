@@ -42,6 +42,7 @@ class TestCLIReport:
 class TestStateReport:
     def test_lists_the_config_keys_and_keyring_entries(self) -> None:
         assert surface_py_state.report().splitlines() == [
+            ".config/synnax/config.json.clusters.default.created_api_key_id str",
             ".config/synnax/config.json.clusters.default.options.ca_cert str",
             ".config/synnax/config.json.clusters.default.options.host str",
             ".config/synnax/config.json.clusters.default.options.insecure bool",

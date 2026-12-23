@@ -9,7 +9,6 @@
 
 import { id } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
-import type { z } from "zod";
 
 import { channel } from "@/channel";
 import { connectLater, createPathFixtures } from "@/channel/testutil";
@@ -19,7 +18,7 @@ import {
   createTestClient,
   createTestClientWithPolicy,
   expectLive,
-  spyOnSend,
+  waitForStreamLive,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -120,6 +119,7 @@ describe("channel paths", () => {
           client.channels.watch({ key: ch.key, includePath: true }).getCached(),
         ).path;
       expect(cached()).toEqual(`${folder.name}.${ch.name}`);
+      await waitForStreamLive(client.connection);
       const renamed = id.create();
       await remote.groups.rename(folder.key, renamed);
       await expect.poll(cached).toEqual(`${renamed}.${ch.name}`);
@@ -139,35 +139,6 @@ describe("channel paths", () => {
       });
       expect(res.name).toEqual(ch.name);
       expect(res.path).toBeUndefined();
-    });
-  });
-
-  describe("requests", () => {
-    it("should send no path in the create of a channel built from a retrieved one", async () => {
-      const folder = await createFolder();
-      const ch = await createChannel(folder);
-      const [withPath] = await client.channels.retrieve({
-        where: { key: { in: [ch.key] } },
-        includePath: true,
-      });
-      expect(withPath.path).toEqual(`${folder.name}.${ch.name}`);
-      const send = spyOnSend(client);
-      onTestFinished(() => send.mockRestore());
-      const copy = await client.channels.create({
-        ...withPath.payload,
-        key: undefined,
-        name: `path_${id.create()}`,
-        path: withPath.path,
-      });
-      onTestFinished(async () => await client.channels.delete(copy.key));
-      // The request schema encodes the body, so the spec reads it as the wire does.
-      const [[, body, schema]] = send.mock.calls.filter(
-        ([target]) => target === "/channel/create",
-      );
-      const { channels } = (schema as z.ZodType<{ channels: object[] }>).parse(body);
-      expect(channels).toHaveLength(1);
-      expect(channels[0]).not.toHaveProperty("path");
-      expect(withPath.payload).not.toHaveProperty("path");
     });
   });
 
@@ -284,6 +255,7 @@ describe("channel paths", () => {
       onTestFinished(live.onChange((w) => (keys = w?.records.map((c) => c.key) ?? [])));
       await live.retrieve();
       expect(keys).toEqual([ch.key]);
+      await waitForStreamLive(client.connection);
       await remote.groups.rename(folder.key, id.create());
       await expect.poll(() => keys).toEqual([]);
     });

@@ -72,10 +72,10 @@ func (cc CellConfig) EncodeOrc(w *orc.Writer) error {
 	case ValueCellConfig:
 		w.String("value")
 		w.Uint32(uint32(v.Channel))
-		w.Int32(int32(v.RollingAverage))
+		w.Uint16(uint16(v.RollingAverage))
 		if v.Precision != nil {
 			w.Bool(true)
-			w.Int32(int32(*v.Precision))
+			w.Uint8(uint8(*v.Precision))
 		} else {
 			w.Bool(false)
 		}
@@ -109,6 +109,9 @@ func (cc CellConfig) EncodeOrc(w *orc.Writer) error {
 			}
 		} else {
 			w.Bool(false)
+		}
+		if err := v.Sparkline.EncodeOrc(w); err != nil {
+			return err
 		}
 	default:
 		return errors.Newf("CellConfig: nil or unknown variant %T", cc.Variant)
@@ -181,7 +184,7 @@ func (cc *CellConfig) DecodeOrc(r *orc.Reader) error {
 			}
 			v.Channel = channel.Key(rawV)
 		}
-		if v.RollingAverage, err = r.Int32(); err != nil {
+		if v.RollingAverage, err = r.Uint16(); err != nil {
 			return err
 		}
 		{
@@ -190,8 +193,8 @@ func (cc *CellConfig) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			if present {
-				var hv int32
-				if hv, err = r.Int32(); err != nil {
+				var hv uint8
+				if hv, err = r.Uint8(); err != nil {
 					return err
 				}
 				v.Precision = &hv
@@ -263,6 +266,9 @@ func (cc *CellConfig) DecodeOrc(r *orc.Reader) error {
 				v.StalenessColor = &hv
 			}
 		}
+		if err = v.Sparkline.DecodeOrc(r); err != nil {
+			return err
+		}
 		cc.Variant = v
 	default:
 		return errors.Newf("CellConfig: unknown variant %q", tag)
@@ -309,6 +315,80 @@ func (rv *Row) DecodeOrc(r *orc.Reader) error {
 			for i := range rv.Cells {
 				if err = rv.Cells[i].DecodeOrc(r); err != nil {
 					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (s Sparkline) EncodeOrc(w *orc.Writer) error {
+	w.Bool(s.Visible)
+	if err := s.ValueLocation.EncodeOrc(w); err != nil {
+		return err
+	}
+	w.Bool(s.Overlaid)
+	w.String(string(s.Style))
+	w.Bool(s.RedlineVisible)
+	w.Int64(int64(s.TimeSpan))
+	w.Bool(s.Channels != nil)
+	if s.Channels != nil {
+		w.Uint32(uint32(len(s.Channels)))
+		for i := range s.Channels {
+			w.Uint32(uint32(s.Channels[i]))
+		}
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (s *Sparkline) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if s.Visible, err = r.Bool(); err != nil {
+		return err
+	}
+	if err = s.ValueLocation.DecodeOrc(r); err != nil {
+		return err
+	}
+	if s.Overlaid, err = r.Bool(); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		s.Style = SparklineStyle(rawV)
+	}
+	if s.RedlineVisible, err = r.Bool(); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.Int64()
+		if err != nil {
+			return err
+		}
+		s.TimeSpan = telem.TimeSpan(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			s.Channels = make([]channel.Key, n)
+			for i := range s.Channels {
+				{
+					rawV, err := r.Uint32()
+					if err != nil {
+						return err
+					}
+					s.Channels[i] = channel.Key(rawV)
 				}
 			}
 		}

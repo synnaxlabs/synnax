@@ -22,7 +22,6 @@ class RenameChangeDialog(ConsoleCase):
     calculation, Rename applies the edit, and the calculation then reads the channel by
     its new name."""
 
-    index: sy.Channel
     source: sy.Channel
     calc: sy.Channel
     new_name: str
@@ -31,27 +30,20 @@ class RenameChangeDialog(ConsoleCase):
         super().setup()
         suffix = random_name()
         self.new_name = f"renamed_source_{suffix}"
-        self.index = self.client.channels.create(
-            name=f"source_time_{suffix}",
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
         self.source = self.client.channels.create(
             name=f"source_{suffix}",
             data_type=sy.DataType.FLOAT32,
-            index=self.index.key,
         )
-        self.calc = self.client.channels.create(
+        calculation = self.client.calculations.create(
             name=f"doubled_{suffix}",
             expression=f"return {self.source.name} * 2",
         )
+        self.calc = self.client.channels.retrieve(calculation.output)
         self.console.channels.wait_for_channels(self.source.name, timeout=5.0)
 
     def teardown(self) -> None:
         with self._try_to("delete channels"):
-            self.client.channels.delete(
-                [self.calc.key, self.source.key, self.index.key]
-            )
+            self.client.channels.delete([self.calc.key, self.source.key])
         super().teardown()
 
     def run(self) -> None:
@@ -70,20 +62,21 @@ class RenameChangeDialog(ConsoleCase):
         self.log("Applying the rename")
         console.channels.confirm_rename(key, self.new_name)
         console.channels.hide_channels()
-        expression = self.client.channels.retrieve(self.calc.key).expression
+        expression = self.client.calculations.retrieve(
+            output=self.calc.key, one=True
+        ).expression
         assert expression == f"return {self.new_name} * 2", (
             f"Expected the calculation to name {self.new_name}, got {expression!r}"
         )
 
         self.log("Checking that the calculation reads the renamed channel")
         with self.client.open_streamer(self.calc.key) as streamer:
-            writer_keys = [self.index.key, self.source.key]
-            with self.client.open_writer(sy.Timestamp.now(), writer_keys) as writer:
+            with self.client.open_writer(sy.Timestamp.now(), self.source.key) as writer:
 
                 def computed() -> float | None:
                     writer.write(
                         {
-                            self.index.key: sy.Timestamp.now(),
+                            "time": sy.Timestamp.now(),
                             self.source.key: np.array([21.0], dtype=np.float32),
                         }
                     )

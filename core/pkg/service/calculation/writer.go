@@ -115,11 +115,11 @@ func (w Writer) attach(c Calculation, acts ...Action) {
 }
 
 // CreateOutput creates c with a new output: a virtual channel with the name, group, and
-// description of output, at the root when output has no group, typed by the expression
-// of c, with a free index that timestamps it. It sets every other field of output. It
-// returns the output, then its index. It returns an error wrapping
-// validate.ErrValidation when c names an output or the output is not valid, with the
-// path of the field at fault, and fails as Create does.
+// description of output, at the root when output has no group, and typed by the
+// expression of c. The output has no index: Service.Clocks returns its clock. It sets
+// every other field of output, and returns the output alone. It returns an error
+// wrapping validate.ErrValidation when c names an output or the output is not valid,
+// with the path of the field at fault, and fails as Create does.
 func (w Writer) CreateOutput(
 	ctx context.Context,
 	c *Calculation,
@@ -151,16 +151,14 @@ func (w Writer) CreateOutput(
 		return nil, validate.PathedError(err, "expression")
 	}
 	output.DataType = result.ChanDataType
-	created := []channel.Channel{output}
-	if err = w.channelWriter().
-		CreateMany(ctx, &created, channel.FreeIndex()); err != nil {
+	if err = w.channelWriter().Create(ctx, &output); err != nil {
 		return nil, withoutPosition(err)
 	}
-	c.Output = created[0].Key()
+	c.Output = output.Key()
 	if err = w.create(ctx, c); err != nil {
 		return nil, err
 	}
-	return created, nil
+	return []channel.Channel{output}, nil
 }
 
 // withoutPosition returns err, an error of a channel create of one output, without the
@@ -231,18 +229,16 @@ func outputError(format string, ch channel.Channel) error {
 
 // Apply applies the actions to the calculation with the given key. The commit
 // broadcasts an action for each field that they changed, with its new value, in place
-// of the actions. When the expression or the operations change, the commit also sends
-// all the calculation fields of the output on the channel stream to each subject who
+// of the actions. When the channels that the calculation links change, the commit also
+// sends the calculation key of the output on the channel stream to each subject who
 // reads the calculation. It returns an error wrapping validate.ErrValidation when an
 // action is a create or the result is not valid, and an error wrapping
 // query.ErrNotFound when no calculation has the key. It fails as compile does, and sets
 // the data type of the output to the type of the expression. It returns the actions it
-// adds to acts: a set of the reads that the new expression changed, and a set of the
-// primary that it picks when that is not the primary that acts leave, or a remove when
-// it picks none. A primary that an action sets is named, and the save fails on it as
-// compile does, even when it is the stored primary. Otherwise it picks when acts leave
-// no primary, one that the new expression no longer reads, or one with no clock beside
-// a read with one, and it attaches a Repick when the pick replaces a primary.
+// adds to acts: a set of the reads that the new expression changed, and a remove of the
+// stored primary when the new expression no longer reads it, or when it has no clock
+// beside a read with one. A primary that an action sets is named, and the save fails on
+// it as compile does, even when it is the stored primary.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var c Calculation
 	if err := gorp.BindValue(w.table.NewRetrieve().
@@ -289,21 +285,14 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	}
 	if !samePrimary(next.Primary, reduced) {
 		computed = append(computed, primaryAction(next.Primary))
-		if reduced != nil {
-			w.svc.repicks.Add(w.tx, Repick{
-				Output: next.Output,
-				From:   *reduced,
-				To:     next.Primary,
-			})
-		}
 	}
 	// The broadcast holds the fields that acts changed, then computed, as the sender
-	// applies them. The primary that the save picks is in computed, not in changes.
+	// applies them. The remove of a primary by the save is in computed, not in changes.
 	sent := next
 	sent.Primary = reduced
 	w.attach(next, slices.Concat(changes(c, sent), computed)...)
-	if next.Expression != c.Expression || !sameOperations(next, c) {
-		w.svc.announceFields(w.tx, w.channelWriter(), next, true)
+	if !slices.Equal(w.svc.Channels(next), w.svc.Channels(c)) {
+		w.svc.announceKey(w.tx, w.channelWriter(), next, true)
 	}
 	return computed, nil
 }
@@ -337,13 +326,6 @@ func primaryAction(primary *channel.Key) Action {
 		return NewRemoveAction(RemovePayload{Key: "primary"})
 	}
 	return NewSetAction(SetPayload{Path: []string{"primary"}, Value: *primary})
-}
-
-func sameOperations(a, b Calculation) bool {
-	return slices.Equal(
-		ToChannelOperations(a.Operations),
-		ToChannelOperations(b.Operations),
-	)
 }
 
 // compile analyzes c as the calculation that writes output. It returns the analysis
@@ -392,18 +374,18 @@ func (w Writer) compileAnalyzed(
 		}
 		output.DataType = result.ChanDataType
 	}
-	unclocked, err := w.svc.Unclocked(ctx, w.tx, result.TextOrder)
+	clocks, err := w.svc.Clocks(ctx, w.tx, result.TextOrder)
 	if err != nil {
 		return err
 	}
-	if err = w.setPrimary(ctx, c, result, named, unclocked); err != nil {
+	if err = w.setPrimary(ctx, c, result, named, clocks); err != nil {
 		return err
 	}
 	if err = validate.PathedError(compiler.Check(ctx, w.tx, result, compiler.Config{
 		ChannelService: w.channels,
 		Channel:        output,
 		Calculation:    *c,
-		Unclocked:      unclocked,
+		Clocks:         clocks,
 	}), "operations"); err != nil {
 		return err
 	}
@@ -433,7 +415,7 @@ func (w Writer) rewrite(ctx context.Context, c Calculation) error {
 	}
 	w.svc.moveStamps(w.tx, c.Key)
 	w.attach(c, NewCreateAction(CreatePayload{Calculation: c}))
-	w.svc.announceFields(w.tx, w.channelWriter(), c, true)
+	w.svc.announceKey(w.tx, w.channelWriter(), c, true)
 	return nil
 }
 
@@ -520,12 +502,12 @@ func (w Writer) checkCycle(
 			continue
 		}
 		visited.Add(s.key)
-		level, err := w.svc.pendingOf(ctx, w.tx, channel.Keys{s.key})
+		calcs, err := w.svc.Outputs(ctx, w.tx, s.key)
 		if err != nil {
 			return err
 		}
-		for _, p := range level {
-			reads, err := calculationReads(ctx, analyzer, p, true)
+		for _, c := range calcs {
+			reads, err := calculationReads(ctx, analyzer, c)
 			if err != nil {
 				return err
 			}

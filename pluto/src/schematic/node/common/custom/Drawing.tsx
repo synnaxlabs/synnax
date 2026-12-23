@@ -20,7 +20,7 @@ import { type ReactElement, useRef } from "react";
 
 import { CSS } from "@/css";
 import { Keepout } from "@/schematic/keepout";
-import { paddingOf } from "@/schematic/node/common/custom/builtin";
+import { cycleOf, paddingOf } from "@/schematic/node/common/custom/builtin";
 import { usePartClicks } from "@/schematic/node/common/custom/clicks";
 import { moves, type Reading } from "@/schematic/node/common/custom/motion";
 import { useMotionContext } from "@/schematic/node/common/custom/MotionProvider";
@@ -98,7 +98,6 @@ const FRAME_Y = CSS.variable("custom-drawing-frame-y");
 
 /** Placement is where a drawing sits in its frame, in pixels, as a symbol shows it. */
 export interface Placement {
-  /** frame is the size of the frame. */
   frame: dimensions.Dimensions;
   /** padded passes presses outside the body through to the canvas while editing. */
   padded?: boolean;
@@ -233,7 +232,7 @@ export const Drawing = ({
   frame,
 }: DrawingProps): ReactElement | null => {
   const context = useMotionContext();
-  if (context == null && !still && spec.looks.some(moves))
+  if (context == null && !still && (spec.looks.some(moves) || cycleOf(spec) != null))
     throw new Error("Custom.Drawing draws motion only inside a Custom.MotionProvider");
   const motion =
     context == null || still
@@ -272,6 +271,21 @@ export const Drawing = ({
     y:
       (y * dims.height + (anchor.y * box.height - source.y * dims.height)) / box.height,
   });
+  // Ports can move inside a fixed frame without triggering a resize.
+  const handles = spec.handles.map(({ key, orientation: side, position }) => {
+    const { x, y } = placeHandle(position);
+    return {
+      id: key,
+      location:
+        mirrored && direction.construct(side) === "x" ? location.swap(side) : side,
+      left: (mirrored ? 1 - x : x) * 100,
+      top: y * 100,
+    };
+  });
+  const refreshDeps =
+    frame == null
+      ? undefined
+      : handles.map(({ id, left, top }) => `${id}:${left},${top}`).join(" ");
   const svg = (
     <Primitive.SVG
       dimensions={dims}
@@ -302,24 +316,9 @@ export const Drawing = ({
       ) : (
         svg
       )}
-      <Handle.Boundary orientation={orientation}>
-        {spec.handles.map((handle) => (
-          <Handle.Handle
-            key={handle.key}
-            id={handle.key}
-            location={
-              mirrored && direction.construct(handle.orientation) === "x"
-                ? location.swap(handle.orientation)
-                : handle.orientation
-            }
-            orientation={orientation}
-            left={
-              (mirrored
-                ? 1 - placeHandle(handle.position).x
-                : placeHandle(handle.position).x) * 100
-            }
-            top={placeHandle(handle.position).y * 100}
-          />
+      <Handle.Boundary orientation={orientation} refreshDeps={refreshDeps}>
+        {handles.map((handle) => (
+          <Handle.Handle key={handle.id} {...handle} orientation={orientation} />
         ))}
       </Handle.Boundary>
     </>

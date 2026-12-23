@@ -459,7 +459,7 @@ const baseAIChannelZSchema = z.object({
   /** port is the physical port the channel reads from. */
   port: zod.uint16.default(0),
   /** device is the key of the device the channel belongs to, if any. */
-  device: niDevice.keyZ.optional(),
+  device: zod.nullToUndefined(niDevice.keyZ),
 });
 type BaseAIChannelZSchema = typeof baseAIChannelZSchema;
 export interface BaseAIChannelZ extends BaseAIChannelZSchema {}
@@ -493,7 +493,7 @@ const baseCIChannelZSchema = z.object({
   /** port is the physical counter the channel uses. */
   port: zod.uint16.default(0),
   /** device is the key of the device the counter belongs to, if any. */
-  device: niDevice.keyZ.optional(),
+  device: zod.nullToUndefined(niDevice.keyZ),
 });
 type BaseCIChannelZSchema = typeof baseCIChannelZSchema;
 export interface BaseCIChannelZ extends BaseCIChannelZSchema {}
@@ -508,7 +508,7 @@ const baseAOChannelZSchema = z.object({
   /** port is the physical port the channel writes to. */
   port: zod.uint16.default(0),
   /** device is the key of the device the channel belongs to, if any. */
-  device: niDevice.keyZ.optional(),
+  device: zod.nullToUndefined(niDevice.keyZ),
 });
 type BaseAOChannelZSchema = typeof baseAOChannelZSchema;
 export interface BaseAOChannelZ extends BaseAOChannelZSchema {}
@@ -527,7 +527,7 @@ const diChannelZSchema = z.object({
   /** port is the physical port the channel reads from. */
   port: zod.uint16.default(0),
   /** device is the key of the device the channel belongs to, if any. */
-  device: niDevice.keyZ.optional(),
+  device: zod.nullToUndefined(niDevice.keyZ),
   /** line is the digital line within the port the channel reads from. */
   line: zod.uint8.max(31).default(0),
 });
@@ -552,7 +552,7 @@ const doChannelZSchema = z.object({
   /** port is the physical port the channel writes to. */
   port: zod.uint16.default(0),
   /** device is the key of the device the channel belongs to, if any. */
-  device: niDevice.keyZ.optional(),
+  device: zod.nullToUndefined(niDevice.keyZ),
   /** line is the digital line within the port the channel writes to. */
   line: zod.uint8.max(31).default(0),
 });
@@ -563,8 +563,8 @@ export const doChannelZ: DOChannelZ = doChannelZSchema;
 export interface DOChannel extends z.infer<typeof doChannelZ> {}
 
 const writeConfigZSchema = task.persistConfigZ.extend({
-  stateRate: z.number().gt(0).default(10),
-  executionRate: z.number().min(0).default(0),
+  stateRate: z.number().gt(0).max(1000000000).default(10),
+  executionRate: z.number().min(0).max(1000000000).default(0),
 });
 type WriteConfigZSchema = typeof writeConfigZSchema;
 export interface WriteConfigZ extends WriteConfigZSchema {}
@@ -778,9 +778,22 @@ export const SCALE_SCHEMAS: {
   none: noneScaleZ,
 };
 
-const digitalReadConfigZSchema = task.readConfigZ.extend({
-  channels: diChannelZ.array().default(() => []),
-});
+const digitalReadConfigZSchema = task.readConfigZ
+  .extend({
+    channels: diChannelZ.array().default(() => []),
+  })
+  .refine(
+    (v) =>
+      v.streamRate <= 0 ||
+      Math.floor(v.sampleRate / v.streamRate) *
+        Math.max(v.channels.filter((c) => !c.disabled).length, 1) <=
+        100000000,
+    {
+      path: ["sampleRate"],
+      error:
+        "must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+    },
+  );
 type DigitalReadConfigZSchema = typeof digitalReadConfigZSchema;
 export interface DigitalReadConfigZ extends DigitalReadConfigZSchema {}
 export const digitalReadConfigZ: DigitalReadConfigZ = digitalReadConfigZSchema;
@@ -1900,17 +1913,43 @@ export const AO_CHANNEL_SCHEMAS: {
   ao_voltage: aoVoltageChannelZ,
 };
 
-const analogReadConfigZSchema = task.readConfigZ.extend({
-  channels: aiChannelZ.array().default(() => []),
-});
+const analogReadConfigZSchema = task.readConfigZ
+  .extend({
+    channels: aiChannelZ.array().default(() => []),
+  })
+  .refine(
+    (v) =>
+      v.streamRate <= 0 ||
+      Math.floor(v.sampleRate / v.streamRate) *
+        Math.max(v.channels.filter((c) => !c.disabled).length, 1) <=
+        100000000,
+    {
+      path: ["sampleRate"],
+      error:
+        "must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+    },
+  );
 type AnalogReadConfigZSchema = typeof analogReadConfigZSchema;
 export interface AnalogReadConfigZ extends AnalogReadConfigZSchema {}
 export const analogReadConfigZ: AnalogReadConfigZ = analogReadConfigZSchema;
 export interface AnalogReadConfig extends z.infer<typeof analogReadConfigZ> {}
 
-const counterReadConfigZSchema = task.readConfigZ.extend({
-  channels: ciChannelZ.array().default(() => []),
-});
+const counterReadConfigZSchema = task.readConfigZ
+  .extend({
+    channels: ciChannelZ.array().default(() => []),
+  })
+  .refine(
+    (v) =>
+      v.streamRate <= 0 ||
+      Math.floor(v.sampleRate / v.streamRate) *
+        Math.max(v.channels.filter((c) => !c.disabled).length, 1) <=
+        100000000,
+    {
+      path: ["sampleRate"],
+      error:
+        "must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+    },
+  );
 type CounterReadConfigZSchema = typeof counterReadConfigZSchema;
 export interface CounterReadConfigZ extends CounterReadConfigZSchema {}
 export const counterReadConfigZ: CounterReadConfigZ = counterReadConfigZSchema;

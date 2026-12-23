@@ -36,6 +36,17 @@ describe("useNow", () => {
     expect(result.current.equals(start.add(TimeSpan.SECOND))).toBe(true);
   });
 
+  it("should accept a Date from next", () => {
+    const { result } = renderHook(() =>
+      useNow((now) => now.add(TimeSpan.SECOND).date()),
+    );
+    const start = result.current;
+    act(() => {
+      vi.advanceTimersByTime(TimeSpan.SECOND.milliseconds);
+    });
+    expect(result.current.equals(start.add(TimeSpan.SECOND))).toBe(true);
+  });
+
   it("should hold the time when next returns null", () => {
     const { result } = renderHook(() => useNow(() => null));
     const start = result.current;

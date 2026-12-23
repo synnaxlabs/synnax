@@ -28,6 +28,8 @@ const PAINTS = {
 export interface OpeningsProps {
   openings: Opening[];
   live?: boolean;
+  /** body paints a vessel and its necks in one pass above the pipe ends. */
+  body?: ReactNode;
   /** fill is the vessel's fill, drawn over the ground in each cover. */
   fill?: string;
   /** strokeWidth is the width of the vessel's wall, in screen pixels. */
@@ -40,13 +42,13 @@ export interface OpeningsProps {
 }
 
 /**
- * Openings draws where pipes enter a vessel: its wall cut open across each pipe, then
- * the covers in the ground and the vessel's fill, then the fillets and the necks in the
- * vessel's color, then the flanges.
+ * Openings covers the pipe ends, draws the vessel with its wall cut open across each
+ * pipe, then draws the fillets, necks and flanges.
  */
 export const Openings = ({
   openings,
   live = false,
+  body,
   fill,
   strokeWidth,
   contents,
@@ -57,7 +59,13 @@ export const Openings = ({
     openings.flatMap(({ covers }) => covers.map((c) => ({ paint: "cover", ...c }))),
   );
   const necks = openings.map(({ necks }) => necks).join("");
-  if (covers.length === 0) return <>{children}</>;
+  if (covers.length === 0)
+    return (
+      <>
+        {body}
+        {children}
+      </>
+    );
   const paths = covers.map(({ d }, i) => <path key={i} d={d} />);
   const flanges = Part.join(
     openings.flatMap(({ flange }): Array<Part.Piece<keyof typeof PAINTS>> =>
@@ -89,22 +97,25 @@ export const Openings = ({
             <g fill="black">{paths}</g>
           </mask>
         )}
-        {contents != null && (
+        {!live && contents != null && (
           <clipPath id={outside}>
             <path d={EVERYWHERE + contents} clipRule="evenodd" />
           </clipPath>
         )}
       </defs>
-      {children != null && <g mask={`url(#${cut})`}>{children}</g>}
-      <g className={CSS.B("nozzle")}>
+      {!live && (
         <g clipPath={contents == null ? undefined : `url(#${outside})`}>
-          {!live && <g className={CSS.BE("nozzle", "ground")}>{paths}</g>}
+          <g className={CSS.BE("nozzle", "ground")}>{paths}</g>
           {fill != null && (
             <g className={CSS.BE("nozzle", "tint")} fill={fill}>
               {paths}
             </g>
           )}
         </g>
+      )}
+      {body}
+      {children != null && <g mask={`url(#${cut})`}>{children}</g>}
+      <g className={CSS.B("nozzle")}>
         <path
           className={CSS.BE("nozzle", "fillets")}
           d={openings.map(({ fillets }) => fillets).join("")}

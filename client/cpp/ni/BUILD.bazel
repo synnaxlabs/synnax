@@ -8,6 +8,7 @@
 # included in the file licenses/APL.txt.
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 cc_library(
     name = "ni",
@@ -34,5 +35,15 @@ cc_library(
     deps = [
         "//client/cpp/ni/chassis",
         "//client/cpp/ni/device",
+    ],
+)
+
+cc_test(
+    name = "json_test",
+    srcs = ["json_test.cpp"],
+    deps = [
+        ":ni",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
     ],
 )

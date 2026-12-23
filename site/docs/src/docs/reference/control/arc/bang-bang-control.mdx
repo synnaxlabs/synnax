@@ -80,7 +80,7 @@ func bang_bang(
     return u8(on)
 }
 
-sequence soak {
+sequence soak() {
     stage heat {
         tank_temp -> bang_bang(low=48.0, high=52.0) -> heater_cmd
         tank_temp > 80 => next
@@ -89,7 +89,7 @@ sequence soak {
     0 -> heater_cmd
 }
 
-start_cmd == 1 => soak
+start_cmd == 1 => soak()
 ```
 
 The controller runs only while `heat` is active. Each time `heat` starts, the function

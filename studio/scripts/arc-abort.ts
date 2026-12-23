@@ -24,7 +24,7 @@ export const desktop = true;
 
 const HOLD_AND_VENT = `import time
 
-sequence press {
+sequence press() {
     stage idle {
         0 -> sample_press_vlv_cmd
         0 -> sample_vent_vlv_cmd
@@ -45,12 +45,12 @@ sequence press {
     }
 }
 
-true => press
+true => press()
 `;
 
 const ABORT = `import time
 
-sequence press {
+sequence press() {
     stage idle {
         0 -> sample_press_vlv_cmd
         0 -> sample_vent_vlv_cmd
@@ -79,7 +79,7 @@ sequence press {
     }
 }
 
-true => press
+true => press()
 `;
 
 /**
@@ -99,10 +99,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const tank = await watchTank();
   try {
     const redeploy = controls(page).getByRole("button", { name: "Redeploy" });
-    await session.moveTo(capture.PARK);
-
-    session.startRecording();
-    await session.hold(1800);
+    await capture.startShot(session, { at: capture.PARK, hold: 1800 });
     await session.zoom(editor(page), 1.4);
     await session.click(editor(page));
     await session.press("ControlOrMeta+a");

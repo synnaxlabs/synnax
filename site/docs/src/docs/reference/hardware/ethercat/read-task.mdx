@@ -75,19 +75,18 @@ range and the filter. The Driver writes them as startup parameters when the task
 See [Dewesoft](/reference/hardware/ethercat/dewesoft).
 
 Under the channels, the task shows how many channels **Start** creates and how many are
-in use, such as "Start creates 4 channels and 1 time channel, 12 of 100 channels in
-use." When the new channels would pass the channel limit of your license, it asks you to
-delete channels first.
+in use, such as "Start creates 4 channels, 12 of 100 channels in use." When the new
+channels would pass the channel limit of your license, it asks you to delete channels
+first.
 
 The Console creates the channels and names them after the identifier of the module and
 the name of the entry, such as `ai1_Value` for a module with the identifier `ai1`. If
 the module has more than one entry with that name, the Console adds the PDO name, or the
 address when the module gives no PDO name, such as `ai1_Value_3101_02`. The name of a
-[scaled](#scales) channel ends in `_scaled`. The index channel is `ai1_time`.
+[scaled](#scales) channel ends in `_scaled`.
 
 When you start the task, the Console uses channels that already exist where it can. It
-uses an index channel named `<identifier>_time`. It also uses a channel with the default
-name that a deleted device left, when the channel has the same index and no other module
+uses a channel with the default name that a deleted device left, when no other module
 records into it. Otherwise, a channel name that is in use stops the deploy with an
 [error](#troubleshooting).
 
@@ -116,15 +115,8 @@ import synnax as sy
 from synnax import ethercat
 
 module = client.ethercat.slaves.retrieve("<module key>")
-time = client.channels.create(
-    name="ai1_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-ch1 = client.channels.create(
-    name="ai1_ch1", index=time.key, data_type=sy.DataType.INT16
-)
-ch2 = client.channels.create(
-    name="ai1_ch2", index=time.key, data_type=sy.DataType.INT16
-)
+ch1 = client.channels.create(name="ai1_ch1", data_type=sy.DataType.INT16)
+ch2 = client.channels.create(name="ai1_ch2", data_type=sy.DataType.INT16)
 
 task = ethercat.ReadTask(
     name="Analog inputs",
@@ -166,14 +158,8 @@ TypeScript does not create channels. Create them first.
 import { ethercat } from "@synnaxlabs/client";
 
 const module = await client.ethercat.slaves.retrieve({ key: "<module key>" });
-const time = await client.channels.create({
-  name: "ai1_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const ch1 = await client.channels.create({
   name: "ai1_ch1",
-  index: time.key,
   dataType: "int16",
 });
 
@@ -222,23 +208,20 @@ Tare sets the current value of a `float32` or `float64` channel to zero, such as
 
 ## Task options
 
-| Setting                                           | Default | Notes                                                     |
-| ------------------------------------------------- | ------- | --------------------------------------------------------- |
-| Sample rate <small>`sample_rate`</small>          | 10 Hz   | Up to 10 kHz. A whole multiple of the stream rate.        |
-| Stream rate <small>`stream_rate`</small>          | 5 Hz    | See [read tasks](/reference/hardware/tasks#read-tasks).   |
-| Data saving <small>`data_saving_disabled`</small> | On      | See [data saving](/reference/hardware/tasks#data-saving). |
-| Auto start <small>`auto_start`</small>            | Off     | Starts the task each time the Driver starts.              |
-| <small>`startup_parameters`</small>               | None    | CoE settings that the task writes when it starts.         |
-
-TypeScript uses the same fields in camel case, such as `sampleRate`.
+| Field                  | Default | Notes                                                     |
+| ---------------------- | ------- | --------------------------------------------------------- |
+| `sample_rate`          | 10 Hz   | Up to 10 kHz. A whole multiple of the stream rate.        |
+| `stream_rate`          | 5 Hz    | See [read tasks](/reference/hardware/tasks#read-tasks).   |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving). |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.              |
+| `startup_parameters`   | `[]`    | CoE settings that the task writes when it starts.         |
 
 <Divider.Divider x />
 
 ## Channel reference
 
 Each channel has a `device`, the key of the module (**Device**), and a `channel`, the
-Synnax channel that records the value. Each table shows the Console label of a setting,
-with its Python field under it.
+Synnax channel that records the value.
 
 <Channel.Types>
 
@@ -250,12 +233,12 @@ with its Python field under it.
 
 Reads one input entry at its CoE address.
 
-| Setting                                   | Default | Notes                                                                                           |
-| ----------------------------------------- | ------- | ----------------------------------------------------------------------------------------------- |
-| Entry <small>`index`, `sub_index`</small> |         | The CoE address, such as `0x3101:02`.                                                           |
-| Data type <small>`data_type`</small>      |         | A number type of the same size as the entry.                                                    |
-| <small>`calibrated`</small>               | `false` | Records physical values. See [Dewesoft](/reference/hardware/ethercat/dewesoft#physical-values). |
-| Scale <small>`scale`</small>              | None    | Converts raw values into engineering units. See [scales](#scales).                              |
+| Field                | Default            | Notes                                                                                           |
+| -------------------- | ------------------ | ----------------------------------------------------------------------------------------------- |
+| `index`, `sub_index` |                    | **Entry** in the Console. The CoE address, such as `0x3101:02`.                                 |
+| `data_type`          |                    | A number type of the same size as the entry.                                                    |
+| `calibrated`         | `false`            | Records physical values. See [Dewesoft](/reference/hardware/ethercat/dewesoft#physical-values). |
+| `scale`              | `{"type": "none"}` | Converts raw values into engineering units. See [scales](#scales).                              |
 
 </Channel.Type>
 
@@ -369,7 +352,7 @@ Select the module in **Device** and an entry in **Entry**, or remove the channel
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"Found no device with key ..."}>
+<Problem.Item message={["Found no device with key ...", "Found no slave where key = ..."]}>
 <Problem.Cause>
 
 A module of the task was deleted.
@@ -523,11 +506,11 @@ Right-click one of the modules, select **Configure**, and change its
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["Module ... uses the index channel ...", "A channel named ... already exists and is not an index"]}>
+<Problem.Item message={"Module ... uses the time channel of the old channels of module ..."}>
 <Problem.Cause>
 
-The index channel name `<identifier>_time` belongs to another module, or to a channel
-that is not an index.
+Another module records into a channel on the index channel of the old channels of this
+module.
 
 </Problem.Cause>
 <Problem.Fix>

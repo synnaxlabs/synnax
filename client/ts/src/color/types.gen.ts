@@ -38,15 +38,15 @@ const namedZSchema = z.object({
   /** light is the color in the light theme. */
   light: color.colorZ,
   /** dark is the color in the dark theme. When absent, the theme derives it. */
-  dark: color.colorZ.optional(),
+  dark: zod.nullToUndefined(color.colorZ),
   /** group is the palette that holds the color, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
   /**
    * position is where the color sits in its palette, as a fractional index. A palette
    * sorts its colors by position, compared by code point, and a color with none comes
    * last.
    */
-  position: z.string().optional(),
+  position: zod.nullToUndefined(z.string()),
 });
 type NamedZSchema = typeof namedZSchema;
 export interface NamedZ extends NamedZSchema {}

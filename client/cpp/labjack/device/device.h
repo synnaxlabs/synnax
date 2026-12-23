@@ -14,8 +14,6 @@
 #include <utility>
 #include <vector>
 
-#include "google/protobuf/empty.pb.h"
-
 #include "client/cpp/channel/json.gen.h"
 #include "client/cpp/labjack/device/actions.gen.h"
 #include "client/cpp/labjack/device/json.gen.h"
@@ -26,8 +24,21 @@
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/json.gen.h"
 
-#include "core/pkg/api/labjack/device/pb/labjack_device.pb.h"
-#include "core/pkg/transport/grpc/labjack/device/device.pb.h"
+namespace api::labjack_device::pb {
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace google::protobuf {
+class Empty;
+}
+
+namespace grpc::labjack_device {
+class CreateRequest;
+class CreateResponse;
+class DeleteRequest;
+class DispatchRequest;
+}
 
 namespace synnax::labjack::device {
 /// @brief the channel on which the Core publishes each LabJack device that a write

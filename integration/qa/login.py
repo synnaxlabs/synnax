@@ -24,7 +24,7 @@ def main(core_port: int, cdp_port: int) -> None:
         page = context.pages[0] if context.pages else context.new_page()
         page.goto(f"http://localhost:{core_port}/", timeout=60_000)
         page.get_by_label("Username", exact=True).first.fill("synnax")
-        page.get_by_label("Password", exact=True).first.fill("seldon")
+        page.get_by_label("Password", exact=True).first.fill("synnax-test-password")
         page.get_by_role("button", name="Log in").click()
         page.get_by_text("Sample project", exact=True).click(timeout=30_000)
 

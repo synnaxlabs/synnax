@@ -11,13 +11,14 @@
 Series modules."""
 
 import synnax as sy
-from framework.utils import create_indexed_pair, create_virtual_channel
+from framework.utils import create_channel, create_virtual_channel
 from tests.arc.arc import ArcCase
 from tests.driver.ni_task import retrieve_present_device
 from tests.driver.task import DriverTask
 from tests.hitl.arc_loop_case import SAMPLE_RATE, STREAM_RATE, ArcLoopCase
 from tests.hitl.crio_case import CRIOCase
 from x import spatial
+from x.telem import to_int
 
 DOUBLE_SOURCE = """
 func double() {x f64} f64 {
@@ -57,7 +58,7 @@ class CRIOArc(_ArcOnCRIO):
         create_virtual_channel(
             self.client, "crio_arc_in", data_type=sy.DataType.FLOAT64
         )
-        create_indexed_pair(self.client, "crio_arc_out", data_type=sy.DataType.FLOAT64)
+        create_channel(self.client, "crio_arc_out", data_type=sy.DataType.FLOAT64)
         super().setup()
 
     def verify_sequence_execution(self) -> None:
@@ -65,9 +66,8 @@ class CRIOArc(_ArcOnCRIO):
             self.writer.write("crio_arc_in", value)
             self.wait_for_eq("crio_arc_out", value * 2)
         now = sy.Timestamp.now()
-        stamp = sy.Timestamp(
-            self.client.read_latest("crio_arc_out_time").to_numpy()[-1]
-        )
+        latest = self.client.read_latest(["crio_arc_out"])
+        stamp = sy.Timestamp(to_int(latest.time("crio_arc_out")[-1]))
         skew = sy.TimeSpan(abs(int(now) - int(stamp)))
         if skew > _MAX_CLOCK_SKEW:
             self.fail(f"The cRIO's last output is {skew} off this machine's clock")
@@ -113,7 +113,7 @@ def create_loop_tasks(
             sy.ni.AIVoltageChannel(
                 device=retrieve_present_device(client, "Mod1").key,
                 port=0,
-                channel=create_indexed_pair(
+                channel=create_channel(
                     client, "hitl_crio_loop_in", data_type=sy.DataType.FLOAT32
                 ).key,
                 terminal_config="RSE",
@@ -129,10 +129,10 @@ def create_loop_tasks(
             sy.ni.AOVoltageChannel(
                 device=retrieve_present_device(client, "Mod2").key,
                 port=0,
-                cmd_channel=create_indexed_pair(
+                cmd_channel=create_channel(
                     client, "hitl_crio_loop_cmd", data_type=sy.DataType.FLOAT64
                 ).key,
-                state_channel=create_indexed_pair(
+                state_channel=create_channel(
                     client, "hitl_crio_loop_state", data_type=sy.DataType.FLOAT64
                 ).key,
                 range=volts,

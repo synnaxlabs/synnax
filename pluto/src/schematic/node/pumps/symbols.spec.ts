@@ -13,11 +13,10 @@ import { describe, expect, it } from "vitest";
 
 import { Custom } from "@/schematic/node/common/custom";
 import { Pumps } from "@/schematic/node/pumps";
+import { handleOf, ON, PUMP_ENUMERATION, switchState } from "@/schematic/testutil";
 
 /** on holds one pipe of outer width tube, on the suction handle. */
 const on = (tube: number): Custom.Tubes => new Map([["1", tube]]);
-
-const PUMP_ENUMERATION = "21709d6c-c7a8-41ca-89d0-6e946236491e";
 
 /** FRAMES are the pumps and the square box each had before it drew from code. */
 const FRAMES: Array<[name: string, frame: number]> = [
@@ -54,12 +53,6 @@ const specOf = (name: string): schematic.symbol.Spec => {
   return spec;
 };
 
-const handle = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Handle => {
-  const found = spec.handles.find((h) => h.key === key);
-  if (found == null) throw new Error(`expected handle ${key}`);
-  return found;
-};
-
 const running = (spec: schematic.symbol.Spec): schematic.symbol.Look => {
   const look = spec.looks.find((l) => l.key === "running");
   if (look == null) throw new Error("expected a look while running");
@@ -77,26 +70,20 @@ describe("Pumps", () => {
         ["3", "top"],
         ["4", "bottom"],
       ]);
-      expect(handle(spec, "1").position.x).toBeLessThan(0.5);
-      expect(handle(spec, "2").position.x).toBeGreaterThan(0.5);
-      expect(handle(spec, "3").position.y).toBeLessThan(0.5);
-      expect(handle(spec, "4").position.y).toBeGreaterThan(0.5);
+      expect(handleOf(spec, "1").position.x).toBeLessThan(0.5);
+      expect(handleOf(spec, "2").position.x).toBeGreaterThan(0.5);
+      expect(handleOf(spec, "3").position.y).toBeLessThan(0.5);
+      expect(handleOf(spec, "4").position.y).toBeGreaterThan(0.5);
     });
 
     it("should take suction on the line through the center of its box", () => {
-      expect(handle(spec, "1").position.y).toBe(0.5);
+      expect(handleOf(spec, "1").position.y).toBe(0.5);
     });
 
-    it("should keep its one state, read through the pump enumeration", () => {
+    it("should keep its active state and accept a measured rate", () => {
       expect(spec.states).toEqual([
-        {
-          type: "enumeration",
-          key: "active",
-          name: "State",
-          enumeration: PUMP_ENUMERATION,
-          match: { type: "within", bounds: { lower: 0.9, upper: 1.1 } },
-          default: 0,
-        },
+        switchState(PUMP_ENUMERATION),
+        { type: "number", key: "rate", name: "Rate", bounds: { lower: 0, upper: 100 } },
       ]);
     });
 
@@ -110,9 +97,9 @@ describe("Pumps", () => {
       ]);
     });
 
-    it("should stroke in the color of its state, muted while stopped", () => {
+    it("should stroke in the color of its state, and rest while stopped", () => {
       expect(spec.looks[0]).toEqual(Custom.STROKE_LOOK);
-      expect(Custom.MUTED.get(PUMP_ENUMERATION)).toBe(0);
+      expect(Custom.AT_REST.get(PUMP_ENUMERATION)).toBe(0);
     });
 
     it("should fill its casing only while it runs", () => {
@@ -124,10 +111,10 @@ describe("Pumps", () => {
       });
     });
 
-    it("should draw its moving part white while it runs, and keep it still", () => {
+    it("should draw its moving part white while it runs", () => {
       expect(running(spec)).toMatchObject({
         part: "rotor",
-        when: { type: "equals", state: "active", values: [1] },
+        when: ON,
         stroke: {
           type: "color",
           value: { type: "fixed", value: color.construct("#fff") },
@@ -136,20 +123,107 @@ describe("Pumps", () => {
       expect(spec.parts.find((p) => p.key === "rotor")?.selectors).toEqual([
         ".pluto-pump__rotor",
       ]);
-      expect(spec.looks.filter((l) => l.motion != null || l.blink != null)).toEqual([]);
+      expect(Custom.cycleOf(spec)).toBeDefined();
+    });
+  });
+
+  describe.each(NAMES)("%s cycle", (name) => {
+    const spec = specOf(name);
+    const cycle = Custom.cycleOf(spec)!;
+
+    it("should move only the rotor and restore its exact resting position", () => {
+      const doc = new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
+      const drawing = doc.querySelector("g")!;
+      const atRest = drawing.innerHTML;
+      const casing = drawing.querySelector(".pluto-pump__casing")!.outerHTML;
+      const part = cycle.mount(drawing);
+      for (const t of [0.031, 0.174, 0.412, 0.951]) {
+        part.draw(t);
+        expect(drawing.innerHTML).not.toBe(atRest);
+        expect(drawing.innerHTML).not.toMatch(/NaN|Infinity/);
+        expect(drawing.querySelector(".pluto-pump__casing")!.outerHTML).toBe(casing);
+      }
+      part.restore();
+      expect(drawing.innerHTML).toBe(atRest);
+    });
+  });
+
+  describe("pump speed", () => {
+    const spec = specOf("pump");
+    const cycle = Custom.cycleOf(spec)!;
+    it("should turn a quarter turn per second on state alone", () => {
+      expect(cycle.speed(spec, {})).toBe(0);
+      expect(cycle.speed(spec, { active: { value: 1 } })).toBe(0.25);
+      expect(cycle.speed(spec, { active: { value: 0 }, rate: { value: 100 } })).toBe(0);
+    });
+    it("should hold an active pump still at zero nominal with or without a rate", () => {
+      const states = spec.states.map((s) =>
+        s.type === "number" ? { ...s, bounds: { lower: -1, upper: 0 } } : s,
+      );
+      const stopped = { ...spec, states };
+      const active = { value: 1 };
+      expect(cycle.speed(stopped, { active })).toBe(0);
+      expect(cycle.speed(stopped, { active, rate: { value: 100 } })).toBe(0);
+    });
+    it("should use a signed fraction of nominal speed with a low cut", () => {
+      const states = spec.states.map((s) =>
+        s.type === "number" ? { ...s, bounds: { lower: -50, upper: 200 } } : s,
+      );
+      const speed = (value: number) =>
+        cycle.speed({ ...spec, states }, { active: { value: 1 }, rate: { value } });
+      expect(speed(50)).toBe(0.125);
+      expect(speed(-50)).toBe(-0.125);
+      expect(speed(9)).toBe(0);
+      expect(speed(10)).toBeGreaterThan(0);
+      expect(speed(1000)).toBeCloseTo(0.25 * Math.sqrt(1.5));
+    });
+    it("should require a State source even with a rate or an active default", () => {
+      const states = spec.states.map((s) =>
+        s.type === "enumeration" ? { ...s, default: 1 } : s,
+      );
+      expect(cycle.speed(spec, { rate: { value: -50 } })).toBe(0);
+      expect(cycle.speed({ ...spec, states }, {})).toBe(0);
+      expect(cycle.speed({ ...spec, states }, { rate: { value: 100 } })).toBe(0);
+    });
+    it("should respect a custom State match with and without a rate", () => {
+      const states = spec.states.map((s) =>
+        s.type === "enumeration"
+          ? {
+              ...s,
+              match: { type: "within" as const, bounds: { lower: -2, upper: 0 } },
+            }
+          : s,
+      );
+      const active = { value: -1 };
+      expect(cycle.speed({ ...spec, states }, { active })).toBe(0.25);
+      expect(cycle.speed({ ...spec, states }, { active, rate: { value: -100 } })).toBe(
+        -0.25,
+      );
+      expect(cycle.speed({ ...spec, states }, { active, rate: { value: 0 } })).toBe(0);
+    });
+    it("should hold the rotor when either source is stale or unknown", () => {
+      for (const key of ["active", "rate"])
+        for (const bad of [{ value: NaN }, { value: 1, stale: true }])
+          expect(
+            cycle.speed(spec, {
+              active: { value: 1 },
+              rate: { value: 100 },
+              [key]: bad,
+            }),
+          ).toBeUndefined();
     });
   });
 
   describe.each(VOLUTES)("%s", (name) => {
     it("should discharge above the line of its suction, out of its volute", () => {
       const spec = specOf(name);
-      expect(handle(spec, "2").position.y).toBeLessThan(0.5);
+      expect(handleOf(spec, "2").position.y).toBeLessThan(0.5);
     });
   });
 
   describe.each(NAMES.filter((name) => !VOLUTES.includes(name)))("%s", (name) => {
     it("should discharge on the line of its suction", () => {
-      expect(handle(specOf(name), "2").position.y).toBe(0.5);
+      expect(handleOf(specOf(name), "2").position.y).toBe(0.5);
     });
   });
 
@@ -173,7 +247,7 @@ describe("Pumps", () => {
     });
 
     it("should draw its suction stub from below", () => {
-      const { x, y } = handle(spec, "4").position;
+      const { x, y } = handleOf(spec, "4").position;
       expect(x).toBeLessThan(0.5);
       expect(y).toBeGreaterThan(0.5);
     });

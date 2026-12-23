@@ -93,6 +93,39 @@ describe("Agitators", () => {
     return new DOMRect(left, top, right - left, bottom - top);
   };
 
+  it.each([
+    "anchor_agitator",
+    "cross_beam_agitator",
+    "helical_agitator",
+    "flat_blade_agitator",
+    "paddle_agitator",
+  ])("should adjust only the height of the %s blade", async (name) => {
+    const measure = async (height: number) => {
+      const node = await asNode(name, {
+        shaftLength: 80,
+        impellerDiameter: 54,
+        impellerHeight: height,
+        mirrored: true,
+      });
+      const frame = (await frameOf(node)).getBoundingClientRect();
+      const blade = impellerOf(node);
+      const mount = center(handleOf(node, "4"));
+      return {
+        width: blade.width,
+        height: blade.height,
+        mount: mount.y - frame.top,
+        center: (blade.top + blade.bottom) / 2 - mount.y,
+      };
+    };
+    const small = await measure(20);
+    const large = await measure(40);
+    expect(large.width).toBeCloseTo(small.width, 1);
+    expect(large.height - small.height).toBeCloseTo(20, 1);
+    expect(large.mount).toBeCloseTo(small.mount, 1);
+    const centered = name === "flat_blade_agitator" || name === "paddle_agitator";
+    expect(large.center - small.center).toBeCloseTo(centered ? 0 : 10, 1);
+  });
+
   it.each(["left", "bottom"] as const)(
     "should change the shaft and impeller independently while facing %s",
     async (orientation) => {

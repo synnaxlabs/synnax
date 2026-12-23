@@ -15,6 +15,7 @@ import "schemas/x/color"
 import "schemas/x/filter"
 import "schemas/x/notation"
 import "schemas/x/patch"
+import "schemas/x/spatial"
 import "schemas/x/telem"
 import "schemas/x/text"
 
@@ -80,13 +81,15 @@ CellConfig union on variant {
             @ref kind      use
             @ref on_delete weak
         }
-        rolling_average   int32 = 1 {
-            @doc value "is the sample window for rolling-average smoothing."
-        }
-        precision         int32?            {
+        rolling_average   uint16 = 1 {
             @doc value """
-                is the number of decimal places shown. When absent the formatter picks
-                the precision; zero shows whole numbers.
+                is the number of samples in the rolling average. 1 shows each sample as
+                it arrives.
+            """
+        }
+        precision         uint8?            {
+            @doc value """
+                is the number of decimal places shown, from 0 to 17. Absent shows 2.
             """
         }
         notation          notation.Notation = notation.NotationStandard {
@@ -122,6 +125,9 @@ CellConfig union on variant {
                 is the color applied when the value is stale, a named color or a fixed
                 color. When absent the value renders with the theme warning color.
             """
+        }
+        sparkline         Sparkline = {} {
+            @doc value "is the plot of recent samples that the cell draws."
         }
 
         @doc value "is the configuration for live telemetry value cells."
@@ -404,4 +410,59 @@ Where filter Table {
 
     @doc value         "is a filter that selects tables."
     @go request_output "core/pkg/api/table"
+}
+
+SparklineStyle enum {
+    line = "line" {
+        @doc value "draws a line."
+    }
+    area = "area" {
+        @doc value "draws a line and fills the space under it."
+    }
+
+    @doc value "is how a sparkline draws its samples."
+}
+
+Sparkline struct {
+    visible         bool = false {
+        @doc value "is true when the cell draws the sparkline."
+    }
+    value_location  spatial.LocationXY = {
+        x = spatial.XCenterLocationLeft,
+        y = spatial.YCenterLocationCenter
+    } {
+        @doc value """
+            is where the cell places its value while the sparkline is visible. A hidden
+            sparkline leaves the value in the center.
+        """
+    }
+    overlaid        bool = false {
+        @doc value """
+            is true when the sparkline fills the cell behind the value. When false, it
+            takes the free space beside, above, or below the value, and draws behind it
+            when there is none.
+        """
+    }
+    style           SparklineStyle = SparklineStyleLine {
+        @doc value "is how the sparkline draws its samples."
+    }
+    redline_visible bool = false {
+        @doc value "is true when the sparkline tints the bands of the cell's redline."
+    }
+    time_span       telem.TimeSpan = 2m {
+        @doc value "is the span of time that the sparkline shows."
+        @ts type   telem.NumericTimeSpan
+    }
+    channels        channel.Key[] = [] {
+        @doc value     """
+            are the channels that the sparkline draws beside the channel of the cell, on
+            the same scale.
+        """
+        @ref direction read
+        @ref kind      use
+        @ref on_delete weak
+    }
+
+    @doc value  "is a small plot of recent samples, which a value cell draws."
+    @go marshal
 }

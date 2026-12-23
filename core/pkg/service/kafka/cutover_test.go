@@ -383,7 +383,7 @@ var _ = Describe("DeviceMigration", func() {
 		It("Should give the cluster a read for each bound field of its tasks",
 			func(ctx SpecContext) {
 				dev := create(ctx, "kafka", props)
-				index, data := createIndexed(ctx, telem.Float64T)
+				data := createChannel(ctx, telem.Float64T)
 				m := reading()
 				storeRead(ctx, dev, oneTopic("plant", single(ctx, m, data)))
 				run(ctx)
@@ -392,7 +392,6 @@ var _ = Describe("DeviceMigration", func() {
 						Topic:   "plant",
 						Message: m.Key,
 						Pointer: "/v",
-						Index:   index.Key(),
 						Channel: data.Key(),
 					}},
 				))
@@ -402,7 +401,7 @@ var _ = Describe("DeviceMigration", func() {
 		It("Should drop a read of a channel that another read has",
 			func(ctx SpecContext) {
 				dev := create(ctx, "kafka", props)
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannel(ctx, telem.Float64T)
 				m := reading()
 				storeRead(ctx, dev, oneTopic("plant", single(ctx, m, data)))
 				storeRead(ctx, dev, oneTopic("other", single(ctx, m, data)))
@@ -411,7 +410,7 @@ var _ = Describe("DeviceMigration", func() {
 			},
 		)
 
-		It("Should drop a read of a channel with no index", func(ctx SpecContext) {
+		It("Should keep a read of a virtual channel", func(ctx SpecContext) {
 			dev := create(ctx, "kafka", props)
 			virt := channel.Channel{
 				Name:     "virt_" + uuid.New().String()[:8],
@@ -424,12 +423,19 @@ var _ = Describe("DeviceMigration", func() {
 			m := reading()
 			storeRead(ctx, dev, oneTopic("plant", single(ctx, m, virt)))
 			run(ctx)
-			Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(BeEmpty())
+			Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(Equal(
+				[]kcluster.Read{{
+					Topic:   "plant",
+					Message: m.Key,
+					Pointer: "/v",
+					Channel: virt.Key(),
+				}},
+			))
 		})
 
 		It("Should keep the record key of a read", func(ctx SpecContext) {
 			dev := create(ctx, "kafka", props)
-			_, data := createIndexed(ctx, telem.Float64T)
+			data := createChannel(ctx, telem.Float64T)
 			m := reading()
 			rec := record("pump-1", createICD(ctx, m), read(m, data))
 			storeRead(ctx, dev, oneTopic("plant", []kafka.ReadRecord{rec}))
@@ -442,8 +448,8 @@ var _ = Describe("DeviceMigration", func() {
 		It("Should keep two reads of one pointer under different record keys",
 			func(ctx SpecContext) {
 				dev := create(ctx, "kafka", props)
-				_, first := createIndexed(ctx, telem.Float64T)
-				_, second := createIndexed(ctx, telem.Float64T)
+				first := createChannel(ctx, telem.Float64T)
+				second := createChannel(ctx, telem.Float64T)
 				m := reading()
 				ic := createICD(ctx, m)
 				storeRead(ctx, dev, oneTopic("plant", []kafka.ReadRecord{
@@ -458,8 +464,8 @@ var _ = Describe("DeviceMigration", func() {
 		It("Should drop a repeat read of one pointer into another channel",
 			func(ctx SpecContext) {
 				dev := create(ctx, "kafka", props)
-				_, first := createIndexed(ctx, telem.Float64T)
-				_, second := createIndexed(ctx, telem.Float64T)
+				first := createChannel(ctx, telem.Float64T)
+				second := createChannel(ctx, telem.Float64T)
 				m := reading()
 				ic := createICD(ctx, m)
 				storeRead(ctx, dev, oneTopic("plant", []kafka.ReadRecord{
@@ -490,7 +496,7 @@ var _ = Describe("DeviceMigration", func() {
 
 		It("Should leave out a read of a binary message", func(ctx SpecContext) {
 			dev := create(ctx, "kafka", props)
-			_, data := createIndexed(ctx, telem.Uint16T)
+			data := createChannel(ctx, telem.Uint16T)
 			flow := icd.BinaryField{Variant: icd.UnsignedBinaryField{
 				BinaryBaseField: icd.BinaryBaseField{
 					BaseField: icd.BaseField{Key: uuid.New(), Name: "flow", Scale: 1},
@@ -520,7 +526,7 @@ var _ = Describe("DeviceMigration", func() {
 		It("Should drop a read of a channel that no longer exists",
 			func(ctx SpecContext) {
 				dev := create(ctx, "kafka", props)
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannel(ctx, telem.Float64T)
 				m := reading()
 				records := single(ctx, m, data)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -534,7 +540,7 @@ var _ = Describe("DeviceMigration", func() {
 
 		It("Should drop a read that the cluster cannot hold", func(ctx SpecContext) {
 			dev := create(ctx, "kafka", props)
-			_, data := createIndexed(ctx, telem.Float64T)
+			data := createChannel(ctx, telem.Float64T)
 			m := reading()
 			storeRead(ctx, dev, oneTopic("bad topic", single(ctx, m, data)))
 			run(ctx)
@@ -547,11 +553,12 @@ var _ = Describe("DeviceMigration", func() {
 
 		It("Should give the cluster the reads that the device properties store",
 			func(ctx SpecContext) {
-				index, data := createIndexed(ctx, telem.Float64T)
+				data := createChannel(ctx, telem.Float64T)
+				stamps := createChannel(ctx, telem.TimestampT)
 				msg := uuid.New()
 				dev := create(ctx, "kafka", storedProps(map[string]any{
 					"plant#pump#1#" + msg.String(): map[string]any{
-						"index":    index.Key(),
+						"index":    stamps.Key(),
 						"channels": map[string]any{"/v": data.Key()},
 					},
 				}))
@@ -562,7 +569,6 @@ var _ = Describe("DeviceMigration", func() {
 						RecordKey: new("pump#1"),
 						Message:   msg,
 						Pointer:   "/v",
-						Index:     index.Key(),
 						Channel:   data.Key(),
 					}},
 				))
@@ -571,8 +577,8 @@ var _ = Describe("DeviceMigration", func() {
 
 		It("Should keep the read of a task over a stored read of its pointer",
 			func(ctx SpecContext) {
-				_, stale := createIndexed(ctx, telem.Float64T)
-				_, data := createIndexed(ctx, telem.Float64T)
+				stale := createChannel(ctx, telem.Float64T)
+				data := createChannel(ctx, telem.Float64T)
 				m := reading()
 				dev := create(ctx, "kafka", storedProps(map[string]any{
 					"plant##" + m.Key.String(): map[string]any{
@@ -589,7 +595,7 @@ var _ = Describe("DeviceMigration", func() {
 
 		It("Should drop a stored read whose key does not parse",
 			func(ctx SpecContext) {
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannel(ctx, telem.Float64T)
 				dev := create(ctx, "kafka", storedProps(map[string]any{
 					"plant": map[string]any{
 						"channels": map[string]any{"/v": data.Key()},
@@ -612,7 +618,7 @@ var _ = Describe("DeviceMigration", func() {
 
 		It("Should leave out the reads of a disabled record", func(ctx SpecContext) {
 			dev := create(ctx, "kafka", props)
-			_, data := createIndexed(ctx, telem.Float64T)
+			data := createChannel(ctx, telem.Float64T)
 			m := reading()
 			records := single(ctx, m, data)
 			records[0].Disabled = true

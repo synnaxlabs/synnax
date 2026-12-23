@@ -23,6 +23,8 @@ export interface UnaryClient extends Transport {
    * Sends a request to the target server and waits until a response is received.
    * @param resSchema - The schema to validate the response against.
    * @param params - Context params this request starts with, ahead of any middleware.
+   * @param onResponseError - Receives the error decoded from this request's response,
+   * before middleware handles it. A transport failure has no such response.
    * @returns the decoded response.
    * @throws Error: if the server returns an error or the transport fails.
    */
@@ -32,6 +34,7 @@ export interface UnaryClient extends Transport {
     reqSchema: RQ,
     resSchema: RS,
     params?: Record<string, string>,
+    onResponseError?: (error: Error) => void,
   ) => Promise<z.infer<RS>>;
 }
 
@@ -84,11 +87,19 @@ export const unaryWithBreaker = (
       reqSchema: RQ,
       resSchema: RS,
       params?: Record<string, string>,
+      onResponseError?: (error: Error) => void,
     ): Promise<z.infer<RS>> {
       const brk = new breaker.Breaker(cfg);
       do
         try {
-          return await this.wrapped.send(target, req, reqSchema, resSchema, params);
+          return await this.wrapped.send(
+            target,
+            req,
+            reqSchema,
+            resSchema,
+            params,
+            onResponseError,
+          );
         } catch (err) {
           const e = errors.fromUnknown(err);
           const undelivered = e instanceof Unreachable && !e.delivered;

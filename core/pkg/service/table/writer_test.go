@@ -204,6 +204,39 @@ var _ = Describe("Writer", func() {
 		)
 	})
 
+	DescribeTable(
+		"Should refuse a value cell outside its display bounds",
+		func(ctx SpecContext, edit func(*table.ValueCellConfig), msg string) {
+			cfg := valueCfg("")
+			v, ok := cfg.Variant.(table.ValueCellConfig)
+			v = MustBeOk(v, ok)
+			edit(&v)
+			cfg.Variant = v
+			t := table.Table{
+				Project: &proj.Key,
+				Name:    "test",
+				Rows:    []table.Row{row("r0", 30, cfg, "a")},
+				Columns: []table.Column{{Key: "c0", Size: 80}},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &t)
+			})).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(msg)),
+			))
+		},
+		Entry(
+			"precision above 17",
+			func(v *table.ValueCellConfig) { v.Precision = new(uint8(18)) },
+			"precision: must be less than or equal to 17",
+		),
+		Entry(
+			"rolling average of 0",
+			func(v *table.ValueCellConfig) { v.RollingAverage = 0 },
+			"rolling_average: must be greater than or equal to 1",
+		),
+	)
+
 	Describe("CreateMany", func() {
 		It("Should create multiple tables", func(ctx SpecContext) {
 			tx := DeferClose(db.OpenTx())
@@ -288,6 +321,40 @@ var _ = Describe("Writer", func() {
 			))
 			Expect(retrieve(ctx, s.Key).Rows).To(Equal(s.Rows))
 		})
+
+		DescribeTable(
+			"Should reject an action that sets a value cell outside its bounds",
+			func(ctx SpecContext, field string, value any, msg string) {
+				s := table.Table{
+					Project: &proj.Key,
+					Name:    "test",
+					Rows:    []table.Row{row("r0", 30, valueCfg(""), "a")},
+					Columns: []table.Column{{Key: "c0", Size: 80}},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &s)
+				})).To(Succeed())
+				Expect(dispatch(ctx, s.Key, "dk-1", []table.Action{
+					table.NewSetAction(table.SetPayload{
+						Path:  []string{"rows", "r0", "cells", "a", "config", field},
+						Value: value,
+					}),
+				})).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(msg)),
+				))
+				Expect(retrieve(ctx, s.Key).Rows).To(Equal(s.Rows))
+			},
+			Entry(
+				"precision above 17",
+				"precision", 18, "precision: must be less than or equal to 17",
+			),
+			Entry(
+				"rolling average of 0",
+				"rolling_average", 0,
+				"rolling_average: must be greater than or equal to 1",
+			),
+		)
 
 		It("Should reject an action that duplicates a cell key", func(ctx SpecContext) {
 			s := seed(ctx)

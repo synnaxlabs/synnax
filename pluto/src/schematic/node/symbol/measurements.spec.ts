@@ -31,6 +31,53 @@ describe("editing probe depth", () => {
       pipes,
     );
 
+  it("snaps drags in displayed pixels and restores fractional starting lengths", () => {
+    const configs = new Map([
+      ["a", probe(1, 3.6)],
+      ["b", probe(1.25, 5)],
+    ]);
+    const inputs = measurementsOf(configs, pipes);
+    expect(inputs.map((t) => t.value)).toEqual([4, 6]);
+    const edit = beginEdit(inputs);
+    expect(edit(0.4, true).updates.map(({ next }) => next)).toEqual([
+      ...configs.values(),
+    ]);
+    const moved = edit(0.6, true);
+    expect(moved.value).toBe(1);
+    expect(moved.updates.map(({ next }) => next)).toMatchObject([
+      { probeDepth: 5 },
+      { probeDepth: 5.6 },
+    ]);
+    expect(edit(0, true).updates.map(({ next }) => next)).toEqual([
+      ...configs.values(),
+    ]);
+  });
+
+  it("rounds typed lengths before converting them to each symbol's scale", () => {
+    const { updates } = beginEdit(targets())(4.5, false);
+    expect(updates.map(({ next }) => next)).toMatchObject([
+      { probeDepth: 5 },
+      { probeDepth: 2.5 },
+    ]);
+  });
+
+  it("keeps edits inside scaled limits", () => {
+    const [input] = measurementsOf(new Map([["a", probe(1.4, 1)]]), pipes);
+    expect(input.limits).toEqual({ lower: 2, upper: 6 });
+    expect(input.value).toBe(2);
+    expect(beginEdit([input])(-5, false).updates[0].next).toMatchObject({
+      probeDepth: 2 / 1.4,
+    });
+  });
+
+  it("keeps the exact maximum when converting back to unit scale", () => {
+    const [input] = measurementsOf(new Map([["a", probe(1.13)]]), () => new Map());
+    expect(input.limits.upper).toBe(11300);
+    expect(beginEdit([input])(11300, false).updates[0].next).toMatchObject({
+      probeDepth: 10000,
+    });
+  });
+
   it("stops the whole drag at the first limit and preserves offsets", () => {
     const change = beginEdit(targets());
     const first = change(10, true);
@@ -57,13 +104,69 @@ describe("editing probe depth", () => {
     ]);
   });
 
+  it("leaves a mixed selection in place when no common drag fits", () => {
+    const configs = new Map([
+      ["a", probe(4)],
+      ["b", probe(1, 3)],
+    ]);
+    const edit = beginEdit(measurementsOf(configs, pipes));
+    const drag = edit(-6, true);
+    expect(drag.value).toBe(0);
+    expect(drag.updates.map(({ next }) => next)).toEqual([...configs.values()]);
+    expect(edit(5, false).updates.map(({ next }) => next)).toMatchObject([
+      { probeDepth: 1.25 },
+      { probeDepth: 5 },
+    ]);
+  });
+
   it("restores an implicit depth after a canceled drag on a thin pipe", () => {
     const config = probe(4);
-    const change = beginEdit(measurementsOf(new Map([["a", config]]), pipes));
-    const first = change(-2, true);
+    const inputs = measurementsOf(new Map([["a", config]]), pipes);
+    expect(inputs[0].value).toBe(11);
+    expect(inputs[0].limits.upper).toBe(6);
+    const change = beginEdit(inputs);
+    const short = change(-1, true);
+    expect(short.value).toBe(0);
+    expect(short.updates[0].next).toEqual(config);
+    const first = change(-5, true);
+    expect(first.value).toBe(-5);
+    expect(first.updates[0].next).toMatchObject({ probeDepth: 1.5 });
     const canceled = change(0, true);
     expect(canceled.updates[0].base).toEqual(first.updates[0].next);
     expect(canceled.updates[0].next).toEqual(config);
+  });
+});
+
+describe("editing impeller spacing", () => {
+  it("starts a drag at the last whole pixel below a fractional maximum", () => {
+    const config = schematic.symbolNodeConfigZ.parse({
+      variant: "symbol",
+      spec: { type: "builtin", name: "two_impeller_agitator" },
+      scale: 1.25,
+      shaftLength: 58.4,
+      impellerSpacing: 48.4,
+    });
+    const inputs = measurementsOf(new Map([["a", config]]), () => new Map());
+    const spacing = inputs.find((t) => t.field === "impellerSpacing")!;
+    expect(spacing.limits.upper).toBe(60);
+    expect(spacing.value).toBe(60);
+    const edit = beginEdit([spacing]);
+    expect(edit(-1, true).updates[0].next).toMatchObject({
+      impellerSpacing: 59 / 1.25,
+    });
+    expect(edit(0, true).updates[0].next).toEqual(config);
+  });
+
+  it("omits a length when no whole pixel fits between its limits", () => {
+    const config = schematic.symbolNodeConfigZ.parse({
+      variant: "symbol",
+      spec: { type: "builtin", name: "two_impeller_agitator" },
+      scale: 0.75,
+      shaftLength: 20,
+      impellerSpacing: 10,
+    });
+    const inputs = measurementsOf(new Map([["a", config]]), () => new Map());
+    expect(inputs.map((t) => t.field)).toEqual(["shaftLength", "impellerDiameter"]);
   });
 });
 

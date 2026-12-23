@@ -121,6 +121,7 @@ TEST(ErrorsTest, ClassifyTable) {
         {auth::ERR_INVALID_TOKEN, Kind::TRANSIENT},
         {auth::ERR_EXPIRED_TOKEN, Kind::TRANSIENT},
         {auth::ERR_SESSION_ENDED, Kind::TRANSIENT},
+        {auth::ERR_BUSY, Kind::TRANSIENT},
         {LICENSE.sub("invalid"), Kind::REJECTED},
         {auth::ERR_INVALID_CREDENTIALS, Kind::REJECTED},
         {auth::ERR_ACCESS_DENIED, Kind::REJECTED},

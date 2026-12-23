@@ -78,6 +78,14 @@ class AccessDenied(AuthError):
     TYPE = AuthError.TYPE + ".access_denied"
 
 
+class Busy(AuthError):
+    """Raised when the Core runs too many password checks at once to check another.
+    The credentials are not rejected, so the caller can try again later.
+    """
+
+    TYPE = AuthError.TYPE + ".busy"
+
+
 class LicenseError(Error):
     """Raised when the Core refuses a request over its license."""
 
@@ -171,6 +179,27 @@ class TooLargeError(ValidationError):
     TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.too_large"
 
 
+class SamplesDroppedError(ValidationError):
+    """Raised when the Core drops or refuses samples that their index has no timestamps
+    for: by the close of a writer, or by a write once the writer keeps too many such
+    samples. The message names each channel and the number of samples.
+    """
+
+    TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.unstamped"
+
+
+class ProviderLinked(ValidationError):
+    """Raised when a user already has an account of a provider linked."""
+
+    TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.provider_linked"
+
+
+class AccountLinked(ValidationError):
+    """Raised when a provider account is linked to another user."""
+
+    TYPE = _FREIGHTER_EXCEPTION_PREFIX + "validation.account_linked"
+
+
 def _too_large(subject: Literal["change", "file"], e: freighter.RequestTooLarge) -> str:
     if e.size is None or e.limit is None:
         return f"the Core or a proxy on the way refused the {subject} as too large"
@@ -213,6 +242,8 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
             return SessionEnded(encoded.data)
         if encoded.type.startswith(AccessDenied.TYPE):
             return AccessDenied(encoded.data)
+        if encoded.type.startswith(Busy.TYPE):
+            return Busy(encoded.data)
         return AuthError(encoded.data)
 
     if encoded.type.startswith(UnexpectedError.TYPE):
@@ -235,6 +266,12 @@ def _decode(registry: Registry, encoded: ExceptionPayload) -> Exception | None:
                 return UnexpectedError(f"Failed to decode PathError: {e}")
         if encoded.type.startswith(TooLargeError.TYPE):
             return TooLargeError(encoded.data)
+        if encoded.type.startswith(SamplesDroppedError.TYPE):
+            return SamplesDroppedError(encoded.data)
+        if encoded.type.startswith(ProviderLinked.TYPE):
+            return ProviderLinked(encoded.data)
+        if encoded.type.startswith(AccountLinked.TYPE):
+            return AccountLinked(encoded.data)
         return ValidationError(encoded.data)
 
     if encoded.type.startswith(QueryError.TYPE):

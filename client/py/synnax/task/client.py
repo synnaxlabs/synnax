@@ -31,7 +31,7 @@ from pydantic_core import to_jsonable_python
 from alamos import NOOP, Instrumentation
 from freighter import Empty, UnaryClient
 from synnax import framer, rack as rack_
-from synnax.exceptions import NotFoundError
+from synnax.exceptions import AccessDenied, NotFoundError
 from synnax.resource import ID
 from synnax.status import VARIANT_ERROR, VARIANT_LOADING
 from synnax.task import actions_gen
@@ -51,6 +51,7 @@ from synnax.task.types_gen import (
 from synnax.telem import CrudeTimeSpan, TimeSpan
 from synnax.util import request_where, returns_one, sole
 from x import filter, timer as timer_
+from x.lists import normalize
 from x.params import deprecate_positional
 
 
@@ -97,7 +98,7 @@ def assign_keys(records: Iterable[_Keyed]) -> None:
 
 class Task:
     key: Key
-    rack: rack_.Key
+    rack: rack_.Key | None
     name: str
     type: str
     config: Mapping[str, object]
@@ -109,7 +110,7 @@ class Task:
         self,
         *,
         key: Key | None = None,
-        rack: rack_.Key = 0,
+        rack: rack_.Key | None = None,
         name: str = "",
         type: str = "",
         config: Mapping[str, object] | None = None,
@@ -179,16 +180,8 @@ class Task:
         :param args: The arguments to pass to the command.
         :returns: The unique key assigned to the command.
         """
-        w = self._frame_client.open_writer(channels=_TASK_CMD_CHANNEL)
-        cmd = Command(
-            task=self.key,
-            type=type_,
-            key=str(uuid4()),
-            config_hash=self.config_hash,
-            args=to_jsonable_python(args) if args is not None else {},
-        )
-        w.write(_TASK_CMD_CHANNEL, [cmd.model_dump(mode="json")])
-        w.close()
+        cmd = self._command(type_, args)
+        _write_commands(self._frame_client, [cmd])
         return cmd.key
 
     @deprecate_positional("args", "timeout")
@@ -216,46 +209,133 @@ class Task:
         :raises RuntimeError: If the rack of the task reports that its Driver is down
         while the command waits.
         """
-        span = TimeSpan.from_seconds(timeout)
-        final_span = max(span, _FINAL_STATUS_TIMEOUT)
-        rack_id = rack_.resource_id(self.rack) if self.rack != 0 else None
-        with self._frame_client.open_streamer([_TASK_STATE_CHANNEL]) as s:
-            key = self.execute_command(type_, args=args)
-            wait = timer(span)
-            acknowledged = False
-            while True:
-                # The channel carries every status in the cluster, so the wait is a
-                # deadline: a frame answering some other command must not renew it.
-                remaining = wait.remaining()
-                frame = s.read(timeout=remaining) if remaining > TimeSpan.ZERO else None
-                if frame is None:
-                    step = "finish" if acknowledged else "acknowledge"
-                    raise TimeoutError(
-                        f"timed out waiting for the Driver to {step} {type_} command"
-                    )
-                if _TASK_STATE_CHANNEL not in frame:
-                    warnings.warn(
-                        "task - unexpected missing state in frame", stacklevel=2
-                    )
+        rack_ids = [rack_.resource_id(self.rack)] if self.rack is not None else []
+        [status] = _execute_commands_sync(
+            self._frame_client,
+            [self._command(type_, args)],
+            rack_ids=rack_ids,
+            timeout=timeout,
+            timer=timer,
+        )
+        return status
+
+    def _command(self, type_: str, args: Mapping[str, object] | None) -> Command:
+        return NewCommand(
+            task=self.key, type=type_, args=args, config_hash=self.config_hash
+        )._keyed()
+
+
+class NewCommand(BaseModel):
+    """A command to send to a task.
+
+    Attributes:
+        task: The key of the task.
+        type: The type of command, such as start or stop.
+        args: The arguments of the command.
+        config_hash: The config hash that the sender wants running. Left unset, the
+            client fills it from the stored task. The Driver reuses its live instance
+            when the hash matches and redeploys when it differs.
+        pinned: Whether the Driver refuses a start when config_hash is not the hash
+            of the stored config.
+    """
+
+    task: Key
+    type: str
+    args: Mapping[str, Any] | None = None
+    config_hash: str | None = None
+    pinned: bool = False
+
+    def _keyed(self) -> Command:
+        return Command(
+            task=self.task,
+            type=self.type,
+            key=str(uuid4()),
+            config_hash=self.config_hash or "",
+            args=to_jsonable_python(self.args) if self.args is not None else {},
+            pinned=self.pinned,
+        )
+
+
+def _fill_config_hashes(
+    commands: Sequence[NewCommand], stored: Sequence[Task] | None
+) -> list[NewCommand]:
+    """Fills each unset config hash from the stored task, so the Driver can reuse its
+    live instance instead of redeploying."""
+    hashes = {t.key: t.config_hash for t in stored or []}
+    return [
+        c
+        if c.config_hash is not None
+        else c.model_copy(update={"config_hash": hashes.get(c.task, "")})
+        for c in commands
+    ]
+
+
+def _write_commands(client: framer.Client, commands: Sequence[Command]) -> None:
+    w = client.open_writer(channels=_TASK_CMD_CHANNEL)
+    w.write(_TASK_CMD_CHANNEL, [c.model_dump(mode="json") for c in commands])
+    w.close()
+
+
+def _execute_commands_sync(
+    client: framer.Client,
+    commands: Sequence[Command],
+    *,
+    rack_ids: Sequence[ID],
+    timeout: CrudeTimeSpan,
+    timer: timer_.Start,
+) -> list[Status]:
+    """Sends the commands and waits for the final status of each one, in the order of
+    the commands. Once the Driver acknowledges every command, each loading status
+    restarts the wait for the final statuses.
+    """
+    if not commands:
+        return []
+    span = TimeSpan.from_seconds(timeout)
+    final_span = max(span, _FINAL_STATUS_TIMEOUT)
+    keys = [c.key for c in commands]
+    acknowledged: set[str] = set()
+    replies: dict[str, Status] = {}
+    with client.open_streamer([_TASK_STATE_CHANNEL]) as s:
+        _write_commands(client, commands)
+        wait = timer(span)
+        while len(replies) < len(keys):
+            # The channel carries every status in the cluster, so the wait is a
+            # deadline: a frame answering some other command must not renew it.
+            remaining = wait.remaining()
+            frame = s.read(timeout=remaining) if remaining > TimeSpan.ZERO else None
+            if frame is None:
+                step = "finish" if len(acknowledged) == len(keys) else "acknowledge"
+                types = ", ".join(dict.fromkeys(c.type for c in commands))
+                noun = "command" if len(commands) == 1 else "commands"
+                raise TimeoutError(
+                    f"timed out waiting for the Driver to {step} {types} {noun}"
+                )
+            if _TASK_STATE_CHANNEL not in frame:
+                warnings.warn("task - unexpected missing state in frame", stacklevel=3)
+                continue
+            # A frame can carry several statuses, and only some of them answer these
+            # commands.
+            for sample in frame[_TASK_STATE_CHANNEL]:
+                _raise_if_rack_down(sample, rack_ids)
+                try:
+                    status = Status.model_validate(sample)
+                except ValidationError:
+                    # The channel carries every status in the cluster, and a status
+                    # that no task owns can carry other details.
                     continue
-                # A frame can carry several statuses, and only some of them answer
-                # this command.
-                for sample in frame[_TASK_STATE_CHANNEL]:
-                    if rack_id is not None:
-                        _raise_if_rack_down(sample, rack_id)
-                    try:
-                        status = Status.model_validate(sample)
-                    except ValidationError:
-                        # The channel carries every status in the cluster, and a status
-                        # that no task owns can carry other details.
-                        continue
-                    if status.details is not None and status.details.cmd == key:
-                        if status.variant != VARIANT_LOADING:
-                            return status
-                        # A loading status shows the Driver still works on the
-                        # command, so the wait starts again.
-                        acknowledged = True
-                        wait = timer(final_span)
+                if status.details is None or status.details.cmd not in keys:
+                    continue
+                cmd = status.details.cmd
+                first = cmd not in acknowledged
+                acknowledged.add(cmd)
+                loading = status.variant == VARIANT_LOADING
+                if not loading:
+                    replies[cmd] = status
+                # A loading status shows the Driver still works on its command, so
+                # once every command is acknowledged, it starts the wait again.
+                if len(acknowledged) == len(keys) and (first or loading):
+                    wait = timer(final_span)
+    return [replies[k] for k in keys]
 
 
 def _is_integration(value: str) -> TypeIs[rack_.Integration]:
@@ -271,15 +351,17 @@ def _config_devices(config: Mapping[str, Any]) -> list[str]:
     return list(dict.fromkeys(d for d in named if isinstance(d, str) and d))
 
 
-def _raise_if_rack_down(sample: object, rack_id: ID) -> None:
-    """Raises a status of the rack as an error when it reports that the Driver of the
-    rack is down. A down Driver never replies, so the status ends the wait.
+def _raise_if_rack_down(sample: object, rack_ids: Sequence[ID]) -> None:
+    """Raises a status of one of the racks as an error when it reports that the Driver
+    of the rack is down. A down Driver never replies, so the status ends the wait.
     """
+    if not rack_ids:
+        return
     try:
         rack_status = rack_.Status.model_validate(sample)
     except ValidationError:
         return
-    if rack_status.owner != rack_id or (
+    if rack_status.owner not in rack_ids or (
         rack_status.details is not None and rack_status.details.running
     ):
         return
@@ -430,7 +512,7 @@ class Client:
         name: str,
         type: str = "",
         config: Mapping[str, object] | BaseModel | None = None,
-        rack: rack_.Key = 0,
+        rack: rack_.Key | None = None,
     ) -> Task: ...
 
     @overload
@@ -447,7 +529,7 @@ class Client:
         name: str = "",
         type: str = "",
         config: Mapping[str, object] | BaseModel | None = None,
-        rack: rack_.Key = 0,
+        rack: rack_.Key | None = None,
     ) -> Task | list[Task]:
         is_single = True
         json_config: dict[str, JsonValue] = (
@@ -478,10 +560,12 @@ class Client:
         return res.tasks
 
     @deprecate_positional("rack")
-    def maybe_assign_def_rack(self, pld: Payload, *, rack: rack_.Key = 0) -> Payload:
-        if pld.rack != 0:
+    def maybe_assign_def_rack(
+        self, pld: Payload, *, rack: rack_.Key | None = None
+    ) -> Payload:
+        if pld.rack is not None:
             return pld
-        if rack == 0:
+        if rack is None:
             prefix = pld.type.split("_", 1)[0]
             if not _is_integration(prefix):
                 raise NotFoundError(f"No embedded rack runs the {prefix} integration")
@@ -515,15 +599,92 @@ class Client:
             created = self._exec_create(_CreateRequest(tasks=[pld]))
             task.set_internal(self.sugar(created)[0])
             return task
+        rack_action = (
+            actions_gen.remove(actions_gen.RemovePayload(path=[], key="rack"))
+            if pld.rack is None
+            else actions_gen.set(actions_gen.SetPayload(path=["rack"], value=pld.rack))
+        )
         actions: list[actions_gen.Action] = [
             actions_gen.set(actions_gen.SetPayload(path=["name"], value=pld.name)),
-            actions_gen.set(actions_gen.SetPayload(path=["rack"], value=pld.rack)),
+            rack_action,
             actions_gen.set(actions_gen.SetPayload(path=["config"], value=pld.config)),
         ]
         req = _DispatchRequest(key=pld.key, actions=actions)
         self._client.send("/task/dispatch", req, Empty)
         task.set_internal(self.retrieve(key=pld.key))
         return task
+
+    def execute_commands(self, commands: Sequence[NewCommand]) -> list[str]:
+        """Sends commands to tasks and does not wait for the Driver to answer.
+
+        :param commands: The commands to send.
+        :returns: The unique key of each command, in the order of the commands.
+        """
+        if not commands:
+            return []
+        unset = any(c.config_hash is None for c in commands)
+        stored = self._retrieve_commanded(commands) if unset else None
+        keyed = [c._keyed() for c in _fill_config_hashes(commands, stored)]
+        _write_commands(self._frame_client, keyed)
+        return [c.key for c in keyed]
+
+    def execute_commands_sync(
+        self,
+        commands: Sequence[NewCommand],
+        *,
+        timeout: CrudeTimeSpan = 5,
+        timer: timer_.Start = timer_.start,
+    ) -> list[Status]:
+        """Sends commands to tasks and waits for the final status of each one. A task
+        that fails its command answers with an error status, which this returns and
+        does not raise.
+
+        :param commands: The commands to send.
+        :param timeout: How long to wait for the Driver to acknowledge every command.
+            Once it does, each loading status restarts the wait for the final
+            statuses, which lasts two minutes or the timeout, whichever is longer.
+        :param timer: Starts each wait for a status. Defaults to a timer on the system
+            clock.
+        :returns: The final status of each command, in the order of the commands.
+        :raises NotFoundError: If a command names a task that does not exist and the
+            caller can retrieve every commanded task. Nothing is sent. A caller that
+            cannot gets a TimeoutError instead, as the Core denies its retrieve.
+        :raises TimeoutError: If the Driver does not acknowledge every command or send
+            every final status in time.
+        :raises RuntimeError: If the rack of one of the tasks reports that its Driver
+            is down while the commands wait.
+        """
+        if not commands:
+            return []
+        stored = self._retrieve_commanded(commands)
+        rack_ids: list[ID] = []
+        if stored is not None:
+            found = {t.key for t in stored}
+            missing = list(
+                dict.fromkeys(c.task for c in commands if c.task not in found)
+            )
+            if missing:
+                raise NotFoundError(
+                    f"no tasks with keys {', '.join(str(k) for k in missing)}"
+                )
+            racks = dict.fromkeys(t.rack for t in stored if t.rack is not None)
+            rack_ids = [rack_.resource_id(r) for r in racks]
+        return _execute_commands_sync(
+            self._frame_client,
+            [c._keyed() for c in _fill_config_hashes(commands, stored)],
+            rack_ids=rack_ids,
+            timeout=timeout,
+            timer=timer,
+        )
+
+    def _retrieve_commanded(self, commands: Sequence[NewCommand]) -> list[Task] | None:
+        """Returns the commanded tasks, or None when the caller cannot retrieve one of
+        them. A command needs no read access to its task, so a denied caller sends its
+        commands with no stored config hash and no watch on the racks."""
+        try:
+            return self.retrieve(keys=list(dict.fromkeys(c.task for c in commands)))
+        except AccessDenied:
+            return None
 
     def delete(self, keys: Key | Sequence[Key]) -> None:
         req = _DeleteRequest(keys=[keys] if isinstance(keys, UUID) else list(keys))
@@ -536,8 +697,20 @@ class Client:
         :param name: The new name for the task.
         :raises NotFoundError: If no task has the given key.
         """
-        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = _DispatchRequest(key=key, actions=[action])
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a task, in order, in one transaction.
+
+        :param key: The key of the task.
+        :param actions: The actions to apply, such as ``task.set``.
+        :raises NotFoundError: If no task has the key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = _DispatchRequest(key=key, actions=normalize(actions))
         self._client.send("/task/dispatch", req, Empty)
 
     @overload
@@ -551,6 +724,7 @@ class Client:
         name: filter.StringInput = ...,
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
+        on_rack: bool = ...,
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
         icds: UUID | list[UUID] = ...,
@@ -571,6 +745,7 @@ class Client:
         name: str,
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
+        on_rack: bool = ...,
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
         icds: UUID | list[UUID] = ...,
@@ -591,6 +766,7 @@ class Client:
         name: filter.StringInput = ...,
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
+        on_rack: bool = ...,
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
         icds: UUID | list[UUID] = ...,
@@ -614,6 +790,7 @@ class Client:
         name: list[str] | filter.StringDict | filter.String = ...,
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
+        on_rack: bool = ...,
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
         icds: UUID | list[UUID] = ...,
@@ -658,6 +835,8 @@ class Client:
         :param name: Keeps tasks with this name.
         :param type: Keeps tasks of this type.
         :param rack: Keeps tasks on this rack.
+        :param on_rack: Keeps only tasks on a rack when true, or only drafts on no rack
+            when false.
         :param internal: Keeps only internal tasks when true, or only user tasks when
             false.
         :param arcs: Keeps the tasks that run any of these Arcs.

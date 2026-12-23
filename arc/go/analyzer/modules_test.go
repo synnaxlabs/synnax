@@ -21,6 +21,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -75,9 +76,7 @@ var _ = Describe("Modules", func() {
 		It("Should reject a top-level flow in a module", func(bCtx SpecContext) {
 			ctx := analyze(bCtx, "in -> out", true)
 			Expect(ctx.Diagnostics.String()).To(
-				ContainSubstring(
-					"[E4007]: a module cannot have a top-level flow or inline",
-				),
+				ContainSubstring("[E4007]: a module cannot have a top-level flow"),
 			)
 		})
 
@@ -100,60 +99,19 @@ var _ = Describe("Modules", func() {
 			Entry("the last line", "in -> out", ""),
 		)
 
-		DescribeTable("Should reject a top-level inline in a module",
-			func(bCtx SpecContext, source string) {
-				ctx := analyze(bCtx, source, true)
-				Expect(ctx.Diagnostics.String()).To(
-					ContainSubstring(
-						"[E4007]: a module cannot have a top-level flow or inline",
-					),
-				)
-			},
-			Entry("a body with no name", "inline stage {\n    1 -> out\n}"),
-			Entry("the name of a body", "stage hold {\n    1 -> out\n}\ninline hold"),
-			Entry(
-				"a call of a body",
-				"stage hold(v u8) {\n    v -> out\n}\ninline hold(1)",
-			),
-		)
-
-		DescribeTable(
-			"Should give a fix that removes a top-level inline from a module",
-			func(bCtx SpecContext, source, fixed string) {
-				ctx := analyze(bCtx, source, true)
-				var fixes []diagnostics.Fix
-				for _, d := range *ctx.Diagnostics {
-					if d.Code == codes.ModuleFlow.Code {
-						fixes = append(fixes, d.Fixes...)
-					}
-				}
-				Expect(fixes).To(HaveLen(1))
-				Expect(fixes[0].Title).To(Equal("Remove inline"))
-				Expect(testutil.ApplyFix(source, fixes[0])).To(Equal(fixed))
-			},
-			Entry(
-				"a body with no name before a function",
-				"inline stage {\n    1 -> out\n}\nfunc f() {}",
-				"func f() {}",
-			),
-			Entry(
-				"the name of a body on the last line",
-				"stage hold {\n    1 -> out\n}\ninline hold",
-				"stage hold {\n    1 -> out\n}\n",
-			),
-		)
-
 		It(
 			"Should allow an authority block and a top-level flow outside a module",
 			func(bCtx SpecContext) {
 				ctx := analyze(bCtx, "authority 255\nin -> out", false)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			},
 		)
 
-		It("Should allow a top-level inline outside a module", func(bCtx SpecContext) {
-			ctx := analyze(bCtx, "inline stage {\n    1 -> out\n}", false)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+		It("Should allow a top-level stage with no name outside a module", func(
+			bCtx SpecContext,
+		) {
+			ctx := analyze(bCtx, "stage {\n    1 -> out\n}", false)
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 		})
 
 		It("Should reject export outside a module", func(bCtx SpecContext) {
@@ -176,10 +134,10 @@ var _ = Describe("Modules", func() {
 			Entry("function", "export func f() {}", "func f() {}"),
 			Entry(
 				"sequence",
-				"export sequence s { stage a {} }",
-				"sequence s { stage a {} }",
+				"export sequence s() { stage a {} }",
+				"sequence s() { stage a {} }",
 			),
-			Entry("stage", "export stage s {}", "stage s {}"),
+			Entry("stage", "export stage s() {}", "stage s() {}"),
 			Entry("variable", "export x := 1", "x := 1"),
 			Entry(
 				"declaration after another",
@@ -224,7 +182,7 @@ var _ = Describe("Modules", func() {
 				Expect(diag).To(HaveLen(1), diag.String())
 				Expect(diag[0].Code).To(Equal(codes.ModuleFlow.Code))
 				Expect(diag[0].Message).To(Equal(
-					"a module cannot have a top-level flow or inline: a " + noun +
+					"a module cannot have a top-level flow: a " + noun +
 						" in a module needs a name",
 				))
 				Expect(diag[0].Fixes).To(BeEmpty())
@@ -246,18 +204,18 @@ var _ = Describe("Modules", func() {
 			"Should mark an exported declaration",
 			func(bCtx SpecContext, source, name string) {
 				ctx := analyze(bCtx, source, true)
-				Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 				Expect(ctx.Scope.FindChild(name).Exported).To(BeTrue())
 			},
 			Entry("function", "export func f() {}", "f"),
-			Entry("sequence", "export sequence s { stage a {} }", "s"),
-			Entry("stage", "export stage s {}", "s"),
+			Entry("sequence", "export sequence s() { stage a {} }", "s"),
+			Entry("stage", "export stage s() {}", "s"),
 			Entry("variable", "export x := 1", "x"),
 		)
 
 		It("Should leave an unexported declaration unmarked", func(bCtx SpecContext) {
 			ctx := analyze(bCtx, "export func f() {}\nfunc g() {}", true)
-			Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
 			Expect(ctx.Scope.FindChild("g").Exported).To(BeFalse())
 		})
 

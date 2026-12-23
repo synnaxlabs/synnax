@@ -14,12 +14,13 @@ import sys
 import time
 import warnings
 from collections.abc import Callable, Sequence
-from typing import Any, override
+from typing import Any, Self, override
 
 import truststore
 from pydantic import BaseModel, SerializeAsAny
 from urllib3 import Retry, Timeout
 from urllib3.exceptions import ConnectTimeoutError, MaxRetryError, ProxyError
+from urllib3.response import BaseHTTPResponse
 
 from alamos import Instrumentation
 from freighter import (
@@ -72,13 +73,20 @@ class PostQuantumTLSWarning(UserWarning):
     with the Core."""
 
 
+def _format_openssl(version: tuple[int, ...]) -> str:
+    """Formats an ssl.OPENSSL_VERSION_INFO. OpenSSL 3 and later keep the patch number in
+    the fourth field, and the third is always 0."""
+    major, minor, fix, patch = version[:4]
+    return f"{major}.{minor}.{patch if major >= 3 else fix}"
+
+
 # The cache warns once per process. The default warning filter cannot, because a change
 # to the warning filters clears its record of the warnings it showed.
 @functools.cache
 def _warn_post_quantum(openssl_version: tuple[int, ...]) -> None:
     if openssl_version[:2] >= _MIN_POST_QUANTUM_OPENSSL:
         return
-    found = ".".join(str(v) for v in openssl_version[:3])
+    found = _format_openssl(openssl_version)
     warnings.warn(
         "Post-quantum key exchange with the Core is not available. This Python "
         f"links OpenSSL {found}, and the X25519MLKEM768 key exchange needs OpenSSL "
@@ -98,7 +106,7 @@ def _cnsa2_gap(
     """Returns why the client does not offer the groups of a Core in cnsa2 mode, and
     what to do, or None when it offers them."""
     if openssl_version[:2] < _MIN_POST_QUANTUM_OPENSSL:
-        found = ".".join(str(v) for v in openssl_version[:3])
+        found = _format_openssl(openssl_version)
         return (
             f"this Python links OpenSSL {found}, which has no ML-KEM groups. Use a "
             "Python build that links OpenSSL 3.5 or later"
@@ -219,6 +227,31 @@ def _unreachable_middleware(url: URL) -> Middleware:
     return middleware
 
 
+# The wait before each retry of a connection that did not open, as in the TypeScript
+# client.
+_CONNECT_INTERVAL = TimeSpan.SECOND
+
+
+class _ConnectRetry(Retry):
+    """Retries only a connection that did not open, so the Core never received the
+    request. Waits _CONNECT_INTERVAL through sleep before each retry, because the
+    backoff of urllib3 does not wait before the first one."""
+
+    def __init__(self, *, sleep: Callable[[float], None], **kwargs: Any) -> None:
+        # urllib3 sends a POST again after an SSL or proxy failure, which can come
+        # after the Core received the request.
+        super().__init__(**{"other": 0, **kwargs})
+        self._sleep = sleep
+
+    @override
+    def new(self, **kw: Any) -> Self:
+        return super().new(sleep=self._sleep, **kw)
+
+    @override
+    def sleep(self, response: BaseHTTPResponse | None = None) -> None:
+        self._sleep(_CONNECT_INTERVAL.seconds)
+
+
 def _connect_retried(e: BaseException) -> bool:
     """Reports whether e comes from a connection that urllib3 failed to open after it
     spent its own retries."""
@@ -291,6 +324,8 @@ class Transport:
     stream: WebsocketClient
     stream_async: AsyncWebsocketClient
     unary: UnaryClient
+    unary_no_retry: UnaryClient
+    """Sends each request once, over the connections of unary."""
     file_transport: FileTransport
 
     def __init__(
@@ -329,12 +364,15 @@ class Transport:
             and zero sets no limit. A keep-alive waits behind the data sent before it,
             so a slow link that carries large frames needs a longer timeout. A bare
             number is seconds.
+        :param max_retries: How many times to retry a request that fails to reach the
+            Core. When the connection does not open, the client waits one second before
+            each retry. Zero turns retries off.
         :param ca_cert: The path to a PEM file of CA certificates that sign the Core's
             certificate.
         :param replayable: Reports whether a unary request to a target is safe to send
             again after the Core may have received it. The unary client then retries
             it up to max_retries times. Defaults to allowing none.
-        :param sleep: Waits out the backoff between those retries, in seconds.
+        :param sleep: Waits before each retry, in seconds.
         :param openssl_version: The version of the OpenSSL that Python links. When
             secure is True and the version is before 3.5, the client warns once per
             process with a PostQuantumTLSWarning, because it cannot use post-quantum
@@ -404,13 +442,12 @@ class Transport:
             registry=registry,
             ssl_context=ssl_context,
             timeout=Timeout(connect=open_timeout.seconds, read=read_timeout.seconds),
-            # urllib3 sends a POST again after an SSL or proxy failure, which can
-            # come after the Core received the request.
-            retries=Retry(total=max_retries, other=0),
+            retries=_ConnectRetry(total=max_retries, sleep=sleep),
         )
         self.unary = _ReplayingUnaryClient(http, replayable, max_retries, sleep)
         self.file_transport = http
         self.unary.use(_unreachable_middleware(url))
+        self.unary_no_retry = http.no_retry()
         if gap is not None:
             self.use(_cnsa2_middleware(gap))
             self.use_async(_async_cnsa2_middleware(gap))
@@ -419,6 +456,7 @@ class Transport:
 
     def use(self, *middleware: Middleware) -> None:
         self.unary.use(*middleware)
+        self.unary_no_retry.use(*middleware)
         self.stream.use(*middleware)
 
     def use_async(self, *middleware: AsyncMiddleware) -> None:

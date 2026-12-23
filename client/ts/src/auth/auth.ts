@@ -14,7 +14,7 @@ import {
   type UnaryClient,
   viaTLSProxy,
 } from "@synnaxlabs/freighter";
-import { errors, url } from "@synnaxlabs/x";
+import { errors, url, zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { apiKey } from "@/auth/apikey";
@@ -38,6 +38,7 @@ import { env } from "@/env";
 import {
   APIKeyUnavailableError,
   AuthError,
+  BusyError,
   createErrorsMiddleware,
   ExpiredTokenError,
   InvalidTokenError,
@@ -51,12 +52,12 @@ import { user } from "@/user";
 
 const createReqZ = z.object({ proof: proofZ, cookie: z.boolean().optional() });
 const createResZ = z.object({
-  token: z.string(),
+  token: zod.sensitive(z.string()),
   session: sessionZ,
   user: user.userZ.optional(),
 });
 const redeemInviteReqZ = z.object({
-  token: z.string(),
+  token: zod.sensitive(z.string()),
   credentials: oidcCredentialsZ,
   cookie: z.boolean().optional(),
 });
@@ -64,8 +65,11 @@ const redeemInviteWithPasswordReqZ = redeemInviteReqZ.extend({
   credentials: credentialsZ,
 });
 const renewResZ = z.object({ session: sessionZ, user: user.userZ.optional() });
-const rotateAPIKeyReqZ = z.object({ token: z.string() });
-const rotateAPIKeyResZ = z.object({ token: z.string(), key: apiKey.apiKeyZ });
+const rotateAPIKeyReqZ = z.object({ token: zod.sensitive(z.string()) });
+const rotateAPIKeyResZ = z.object({
+  token: zod.sensitive(z.string()),
+  key: apiKey.apiKeyZ,
+});
 
 const oidcLoginZ = z.object({
   /** provider is the name of the provider. */
@@ -141,9 +145,7 @@ export const createTokenlessClient = (params: TokenlessParams): UnaryClient => {
     insecure: env.resolveInsecure(params) ?? false,
     connector: params.tlsProxy == null ? undefined : viaTLSProxy(params.tlsProxy),
   });
-  transport.use(
-    createErrorsMiddleware(address, env.nodeSystem()?.caCertUnsupported === true),
-  );
+  transport.use(createErrorsMiddleware(address));
   return transport.unaryNoRetry;
 };
 
@@ -649,7 +651,8 @@ export class Client {
       const parsed = errors.fromUnknown(err);
       if (stale()) return null;
       this.authState = { authenticated: false };
-      if (AuthError.matches(parsed)) {
+      // a busy Core did not check the proof, so the next login sends it again
+      if (AuthError.matches(parsed) && !BusyError.matches(parsed)) {
         // the Core spent or refused the code; a Core that was not reached did neither
         this.oidcCredentials = undefined;
         this.resumeToken = undefined;

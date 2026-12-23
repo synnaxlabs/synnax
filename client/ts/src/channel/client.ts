@@ -15,7 +15,6 @@ import {
   type CrudeTimeStamp,
   DataType,
   deep,
-  filter,
   type MultiSeries,
   scheduler,
   TimeSpan,
@@ -37,7 +36,6 @@ import {
 import { Paths } from "@/channel/paths";
 import {
   type Lookup,
-  lookupOf,
   lookups,
   type New,
   type Params,
@@ -49,8 +47,6 @@ import {
   type Key,
   keyZ,
   type Name,
-  type Operation,
-  operationZ,
   type Payload,
   payloadZ,
   resourceID,
@@ -61,7 +57,7 @@ import {
   type Use,
   type Where,
 } from "@/channel/types.gen";
-import { createLines } from "@/channel/where";
+import { checksUsed, createLines } from "@/channel/where";
 import {
   compareCursors,
   cursor,
@@ -74,17 +70,14 @@ import type { Writer } from "@/channel/writer";
 import { InternalError, NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
 import { group } from "@/group";
-import { query } from "@/query";
+import { binding } from "@/inspector/binding";
+import { query, selection } from "@/query";
 import type { resource } from "@/resource";
 import { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_channel_set";
 export const ACTION_CHANNEL_NAME = "sy_channel_action_set";
 export const DELETE_CHANNEL_NAME = "sy_channel_delete";
-
-// A compiled Zod schema generates code on its first parse, so the constructor shares
-// one schema instead of building one for each channel.
-const operationsZ = operationZ.array();
 
 interface CreateOptions {
   retrieveIfNameExists?: boolean;
@@ -99,6 +92,7 @@ interface CreateOptions {
  */
 export class Channel {
   private readonly frameClient: framer.Client | null;
+  private readonly channelClient: Client | null;
   /**
    * A unique key identifying the channel in the Synnax database. This key is
    * automatically assigned by Synnax.
@@ -117,11 +111,14 @@ export class Channel {
    */
   readonly leaseholder: number;
   /**
-   * The key of the index channel that this channel is associated with i.e. the channel
-   * that stores its timestamps.
+   * The key of the index channel that holds the times of the channel. An earlier
+   * release made such channels. It is 0 for a channel that this release makes.
    */
   readonly index: Key;
-  /** This is set to true if the channel is an index channel, and false otherwise. */
+  /**
+   * Whether an earlier release made the channel as an index channel. It is false for a
+   * channel that this release makes.
+   */
   readonly isIndex: boolean;
   /** This is set to true if the channel is built-in, and false otherwise. */
   readonly builtin: boolean;
@@ -130,12 +127,6 @@ export class Channel {
    * database, but can still be used for streaming purposes.
    */
   readonly virtual: boolean;
-  /**
-   * Only used for calculated channels. Specifies the Arc expression used to evaluate
-   * the calculated value
-   */
-  readonly expression: string;
-  readonly operations: Operation[];
   /**
    * Whether a calculation writes the channel, even one the caller cannot retrieve.
    */
@@ -163,9 +154,6 @@ export class Channel {
   /** Free text that says what the channel holds. */
   readonly description: string;
 
-  constructor(args: New & { frameClient?: framer.Client; uses?: Use[] });
-
-  // Only the Core sets builtin, so New leaves it out. A payload from the Core holds it.
   constructor({
     dataType,
     name,
@@ -176,8 +164,7 @@ export class Channel {
     builtin = false,
     virtual = false,
     frameClient,
-    expression = "",
-    operations = [],
+    channelClient,
     calculated = false,
     calculation,
     concurrency = control.Concurrency.exclusive,
@@ -185,7 +172,11 @@ export class Channel {
     uses,
     path,
     description = "",
-  }: New & { frameClient?: framer.Client; uses?: Use[]; builtin?: boolean }) {
+  }: Omit<z.input<typeof payloadZ>, "uses"> & {
+    frameClient?: framer.Client;
+    channelClient?: Client;
+    uses?: Use[];
+  }) {
     this.key = zod.parse(keyZ, key, { label: "channel key" });
     this.name = name;
     this.dataType = new DataType(dataType);
@@ -194,10 +185,6 @@ export class Channel {
     this.isIndex = isIndex;
     this.builtin = builtin;
     this.virtual = virtual;
-    this.expression = expression;
-    this.operations = zod.parse(operationsZ, operations, {
-      label: "channel operations",
-    });
     this.calculated = calculated;
     this.calculationKey = calculation;
     this.concurrency = concurrency;
@@ -206,6 +193,7 @@ export class Channel {
     this.path = path;
     this.description = description;
     this.frameClient = frameClient ?? null;
+    this.channelClient = channelClient ?? null;
   }
 
   private get framer(): framer.Client {
@@ -231,8 +219,6 @@ export class Channel {
         isIndex: this.isIndex,
         builtin: this.builtin,
         virtual: this.virtual,
-        expression: this.expression,
-        operations: this.operations,
         calculated: this.calculated,
         calculation: this.calculationKey,
         concurrency: this.concurrency,
@@ -258,21 +244,35 @@ export class Channel {
   }
 
   /**
-   * Writes telemetry to the channel starting at the given timestamp.
+   * Writes telemetry to the channel starting at the given timestamp. A Uint8Array for a
+   * bytes channel is one sample.
    * @param start - The starting timestamp of the first sample in data.
+   * @param opts - see {@link framer.WriteChannelOptions}.
    */
-  async write(start: CrudeTimeStamp, data: TypedArray): Promise<void> {
-    return await this.framer.write(start, this.key, data);
+  async write(
+    start: CrudeTimeStamp,
+    data: TypedArray,
+    opts?: framer.WriteChannelOptions,
+  ): Promise<void> {
+    return await this.framer.write(start, this.key, data, opts);
+  }
+
+  /**
+   * Renames the channel. This object keeps its old name: retrieve the channel again to
+   * read the new one.
+   * @throws {ValidationError} if the channel has not been created.
+   */
+  async rename(name: string): Promise<void> {
+    if (this.channelClient == null)
+      throw new ValidationError("cannot rename a channel that has not been created");
+    await this.channelClient.rename(this.key, name);
   }
 }
 
 /** Selects the channels to retrieve. */
 export type RetrieveMultipleParams = RetrieveRequest;
 
-const retrieveParamsZ = filter.requestInputZ(
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const retrieveParamsZ = util.requestInputZ(retrieveRequestZ, retrieveInputZ);
 
 const retrieveResZ = retrieveResponseZ.extend({
   channels: payloadZ.array().default(() => []),
@@ -292,16 +292,8 @@ type OneParams = query.OneInput<typeof retrieveParamsZ>;
 const isOneParams = (params: object): params is RetrieveSingleParams | OneParams =>
   query.addressesOne(params);
 
-/**
- * Uses and paths are composed on read. A calculation's status belongs to the
- * calculation, so a channel never holds one.
- */
-const stripComposed = ({
-  status: _status,
-  uses: _uses,
-  path: _path,
-  ...rest
-}: Payload): Payload => rest;
+/** Uses and paths are composed on read. */
+const stripComposed = ({ uses: _uses, path: _path, ...rest }: Payload): Payload => rest;
 
 const singleParamsZ = z.union([
   z.strictObject({ key: z.uint32(), includePath: z.boolean().optional() }),
@@ -331,18 +323,13 @@ const listWhere = (lookups: Lookup[]): Where => {
 
 /**
  * @returns the payload that each of lookups finds, each payload once, at the first
- * lookup that finds it. A lookup finds a key as {@link lookupOf} reads it, or else a
- * path in NFC.
+ * lookup that finds it. A string finds a path in NFC.
  */
 const inLookupOrder = (lookups: Lookup[], payloads: Payload[]): Payload[] => {
   const byKey = new Map(payloads.map((p) => [p.key, p]));
   const byPath = new Map(payloads.map((p) => [p.path, p]));
   const found = lookups.flatMap((l) => {
-    const lookup = typeof l === "number" ? l : lookupOf(l);
-    const p =
-      typeof lookup === "number"
-        ? byKey.get(lookup)
-        : byPath.get(lookup.normalize("NFC"));
+    const p = typeof l === "number" ? byKey.get(l) : byPath.get(l.normalize("NFC"));
     return p == null ? [] : [p];
   });
   return unique.by(found, ({ key }) => key);
@@ -378,6 +365,8 @@ export class Client extends query.Retriever<
   private readonly dispatcher: actions.Controller<Key, Channel, Action>;
   /** Builds requests that move channels between groups. */
   readonly setGroupRequest: group.MoveRequest<Key>;
+  /** Moves records into a group, or out of their group when the group is null. */
+  readonly setGroup: group.SetGroup<Key>;
   private readonly uses: query.Uses<Key, Channel, RetrieveRequest>;
   private readonly paths: Paths;
   /** Reads the paths of the single queries of one window in one request. */
@@ -426,20 +415,36 @@ export class Client extends query.Retriever<
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     // The channel table never holds uses. A retrieve that asks for them reads these.
-    const uses = new query.Uses<Key, Channel, RetrieveRequest>({
+    const config: query.UsesConfig<Key, Channel, RetrieveRequest> &
+      selection.Predicate<RetrieveRequest> = {
+      [selection.membership]: (q, changed) => {
+        if (!("where" in q) || !checksUsed(q.where)) return false;
+        const key = q.where?.key?.eq;
+        return changed == null || key == null || changed.has(String(key));
+      },
       name: "channel",
       cache,
       table: store,
       key: z.uint32(),
-      retrieve: async (req) => {
+      retrieve: async (req): Promise<selection.Reply<Channel>> => {
         const { records: payloads, seq } = await this.execRetrieve(req);
         if (req.includePath === true) await this.paths.fill(payloads);
-        return { records: payloads.map(sugar), seq };
+        const records = payloads.map(sugar);
+        if (!checksUsed(req.where)) return { records, seq };
+        // Keep membership and visible uses from the same reply.
+        const byKey = new Map(payloads.map((p) => [p.key, p.uses]));
+        return {
+          records,
+          seq,
+          [selection.project]: (ch: Channel) =>
+            sugar({ ...ch.payload, uses: byKey.get(ch.key) }),
+        };
       },
       request: (key) => ({ where: { key }, includeUses: true }),
       type: TYPE_RESOURCE_ID.type,
       strip: (ch) => sugar(stripComposed(ch.payload)),
-    });
+    };
+    const uses = new query.Uses(config);
     // Each connection asks the Core for the built-in channels, and the Core checks the
     // built-in line until the first answer lands. A reconnect keeps the last keys until
     // the next answer, since a list that checks the line itself needs them.
@@ -506,36 +511,29 @@ export class Client extends query.Retriever<
     this.setGroupRequest = group.createMoveRequest((key, acts) =>
       dispatcher.request("/channel/dispatch", key, acts, dispatchResZ),
     );
+    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
     this.uses = uses;
     this.paths = paths;
   }
 
   /**
    * Creates a single channel with the given properties.
-   * @param name - A human-readable name for the channel.
-   * @param dataType - The data type for the samples stored in the channel.
-   * @param index - The key of the index channel that stores the timestamps of this
-   * channel. See https://docs.synnaxlabs.com/reference/channels. Create the index
-   * channel first. Leave it out for an index channel or a virtual channel.
-   * @param isIndex - Set to true if the channel is an index channel, and false
-   * otherwise. Index channels must have a data type of `DataType.TIMESTAMP`.
+   * @param channel - The properties of the channel. `name` is a human-readable name.
+   * `dataType` is the data type of its samples. The Core keeps the time of each sample:
+   * a write gives it as `time`. See https://docs.synnaxlabs.com/reference/channels.
+   * @param options - Set `retrieveIfNameExists` to true to return the channel of the
+   * same name in the same group, when one exists, in place of an error.
    * @returns the created channel. {@link Channel}
    * @throws {ValidationError} if any of the parameters for creating the channel are
    * invalid.
+   * @throws {zod.ParseError} if channel holds a field that {@link New} does not have,
+   * such as `isIndex` or `index`.
    *
    * @example
    * ```typescript
-   * const indexChannel = await client.channels.create({
-   *    name: "time",
-   *    dataType: DataType.TIMESTAMP,
-   *    isIndex: true,
-   * })
-   *
-   *
-   * const dataChannel = await client.channels.create({
+   * const channel = await client.channels.create({
    *    name: "temperature",
    *    dataType: DataType.FLOAT32,
-   *    index: indexChannel.key,
    * });
    * ```
    */
@@ -544,15 +542,9 @@ export class Client extends query.Retriever<
   /**
    * Creates multiple channels with the given properties. The order of the channels
    * returned is guaranteed to match the order of the channels passed in.
-   * @param channels - An array of channel properties to create. For each channel, the
-   * following properties should be considered:
-   * @param name - A human-readable name for the channel.
-   * @param dataType - The data type for the samples stored in the channel.
-   * @param index - The key of the index channel that stores the timestamps of this
-   * channel. See https://docs.synnaxlabs.com/reference/channels. Create the index
-   * channel first. Leave it out for an index channel or a virtual channel.
-   * @param isIndex - Set to true if the channel is an index channel, and false
-   * otherwise. Index channels must have a data type of `DataType.TIMESTAMP`.
+   * @param channels - The properties of each channel, as for a single channel.
+   * @param options - Set `retrieveIfNameExists` to true to return each channel of the
+   * same name in the same group, when one exists, in place of an error.
    */
   async create(channels: New[], options?: CreateOptions): Promise<Channel[]>;
 
@@ -572,8 +564,8 @@ export class Client extends query.Retriever<
   /**
    * Retrieves a channel from the database using the given key, name, or query.
    * @param params - The key, the path, or a query that selects one channel. The Core
-   * reads a string: one with no '.' is the channel of that name at the top level, and
-   * one that holds only digits is a key.
+   * reads a string as a path: one with no '.' is the channel of that name at the top
+   * level, digits included. Pass a key as a number.
    * @returns The retrieved channel.
    * @throws {NotFoundError} if the channel does not exist in the cluster. For a path,
    * the error names the paths of the channels of its name that the caller can see.
@@ -638,9 +630,8 @@ export class Client extends query.Retriever<
    * read as {@link retrieve} reads them, from the cache first. Otherwise, while the
    * change stream is live and a reconcile succeeded after the stream last went live or
    * missed changes, the cache answers when each lookup finds exactly one cached
-   * channel: a string that holds only digits is a key, and any other string is a path,
-   * compared in NFC. If not, the Core reads each string: one with no '.' is the channel
-   * of that name at the top level.
+   * channel, a string by its path in NFC. If not, the Core reads each string: one with
+   * no '.' is the channel of that name at the top level.
    * @param lookups - The keys and the paths of the channels.
    * @param options.includePath - Asks for the path of each channel.
    * @returns One channel for each lookup, at its index.
@@ -694,8 +685,7 @@ export class Client extends query.Retriever<
     // only through the reconcile that follows, so a path can name another channel.
     if (!this.cfg.cache.current) return null;
     const found: Channel[] = [];
-    for (const l of lookups) {
-      const lookup = typeof l === "number" ? l : lookupOf(l);
+    for (const lookup of lookups) {
       const byKey = typeof lookup === "number";
       const ch = byKey ? this.store.get(lookup) : this.paths.at(lookup);
       if (ch == null || (includePath && byKey && !this.paths.known(ch))) return null;
@@ -815,19 +805,38 @@ export class Client extends query.Retriever<
   sugar(payloads: Payload | Payload[]): Channel | Channel[] {
     const { framer: frameClient } = this.cfg;
     if (Array.isArray(payloads))
-      return payloads.map((p) => new Channel({ ...p, frameClient }));
-    return new Channel({ ...payloads, frameClient });
+      return payloads.map(
+        (p) => new Channel({ ...p, frameClient, channelClient: this }),
+      );
+    return new Channel({ ...payloads, frameClient, channelClient: this });
   }
 
   /** Rebuilds a cached channel with the fields that the request asks for. */
   private composeRequest(
     ch: Channel,
-    { includeUses, includePath }: Pick<RetrieveRequest, "includeUses" | "includePath">,
+    {
+      includeUses,
+      includePath,
+      where,
+    }: Pick<RetrieveRequest, "includeUses" | "includePath" | "where">,
   ): Channel {
     const payload =
-      includeUses === true ? { ...ch.payload, uses: this.uses.usesOf(ch.key) } : null;
+      includeUses === true && !checksUsed(where)
+        ? { ...ch.payload, uses: this.uses.usesOf(ch.key) }
+        : null;
     if (includePath !== true) return payload == null ? ch : this.sugar(payload);
     return this.sugar({ ...(payload ?? ch.payload), path: this.paths.get(ch) });
+  }
+
+  [binding.selection](key: Key, changed: () => void) {
+    const where = { key: { eq: key } };
+    const positive = { where: { ...where, used: { eq: true } }, includeUses: true };
+    const negative = { where: { ...where, used: { eq: false } } };
+    return {
+      read: async (used: boolean): Promise<Payload | undefined> =>
+        (await this.execRetrieve(used ? positive : negative)).records[0],
+      close: this.uses.trigger.attach(positive, changed, () => []),
+    };
   }
 
   /** Fetches channel payloads. Missing channels are omitted, not thrown. */
@@ -863,7 +872,7 @@ export class Client extends query.Retriever<
     return ch;
   }
 
-  private async fetchRequest(req: RetrieveRequest): Promise<query.Answer<Channel>> {
+  private async fetchRequest(req: RetrieveRequest): Promise<selection.Reply<Channel>> {
     if (req.includeUses === true) return await this.uses.fetch(req);
     const { records: payloads, seq } = await this.execRetrieve(req);
     if (req.includePath === true) await this.paths.fill(payloads);

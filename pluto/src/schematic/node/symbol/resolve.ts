@@ -9,7 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 
-import { BUILTINS, FRAMED, PARTS } from "@/schematic/node/builtins";
+import { BUILTINS, flangeFaced, FRAMED, PARTS } from "@/schematic/node/builtins";
 import { Custom } from "@/schematic/node/common/custom";
 import { Region } from "@/schematic/node/common/region";
 import { Exchangers } from "@/schematic/node/exchangers";
@@ -23,6 +23,7 @@ export interface Resolved {
    * box: for its pipe, or larger than the box it had before, as the thruster does. */
   frame?: Custom.Frame;
   builtin: boolean;
+  openPorts?: boolean;
   missing: boolean;
   failed: boolean;
   invalid: boolean;
@@ -46,9 +47,11 @@ export const resolveBuiltin = (
     frame = framed.frame;
   } else if (config != null && name === "immersion_coil")
     spec = Exchangers.coil(config, tubes, scale);
+  else if (config?.mountingHeight != null && Sensors.isMountable(name))
+    spec = Sensors.drawMounted(name, config, tube, scale);
   else if (config?.probeDepth != null && Sensors.isProbe(name))
     spec = Sensors.drawProbe(name, config, tube, scale);
-  else if (sized != null && tube != null) spec = sized(tube, scale);
+  else if (sized != null && tube != null) spec = sized(tube, scale, tubes);
   if (frame == null && spec !== base && base != null) {
     const dimensions = Region.measure(base.drawing.markup);
     if (dimensions != null) frame = { dimensions };
@@ -57,6 +60,7 @@ export const resolveBuiltin = (
     spec,
     ...(frame == null ? {} : { frame }),
     builtin: true,
+    openPorts: (framed != null || sized != null) && !flangeFaced(name),
     missing: spec == null,
     failed: false,
     invalid: false,

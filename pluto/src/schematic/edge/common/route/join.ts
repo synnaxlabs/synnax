@@ -55,10 +55,10 @@ const armOf = (pts: xy.XY[]): Arm => {
   const stepped = pts.length > 2 && xy.distance(pts[0], pts[1]) < SNAP;
   const end = stepped ? 2 : 1;
   const [a, b] = [pts[end - 1], pts[end]];
-  const vertical = Math.abs(a.x - b.x) < 0.01;
+  const vertical = Math.abs(a.x - b.x) < Math.abs(a.y - b.y);
   return {
     vertical,
-    at: vertical ? a.x : a.y,
+    at: vertical ? b.x : b.y,
     stepped,
     end,
     rigid: end === pts.length - 1,
@@ -69,14 +69,23 @@ const armOf = (pts: xy.XY[]): Arm => {
  * start moves the first point of pts onto hub. A rigid main run stays and the hub steps
  * to it. Any other main run slides onto the hub.
  */
-const start = (pts: xy.XY[], hub: xy.XY): xy.XY[] => {
+const start = (pts: xy.XY[], hub: xy.XY, linked: boolean): xy.XY[] => {
   const arm = armOf(pts);
   const b = pts[arm.end];
   const tail = pts.slice(arm.end + 1);
   if (!arm.rigid)
     return [hub, arm.vertical ? { x: hub.x, y: b.y } : { x: b.x, y: hub.y }, ...tail];
   const meet = arm.vertical ? { x: arm.at, y: hub.y } : { x: hub.x, y: arm.at };
-  return xy.equals(meet, hub, 0.01) ? [hub, b, ...tail] : [hub, meet, b, ...tail];
+  if (xy.equals(meet, hub, 0.01)) return [hub, b];
+  // A fixed port can disagree with the port at the far end of a chain. Keep
+  // the offset off the tee so the line does not double back over its branch.
+  if (!arm.stepped || linked) {
+    const mid = xy.scale(xy.translate(hub, b), 0.5);
+    return arm.vertical
+      ? [hub, { x: hub.x, y: mid.y }, { x: b.x, y: mid.y }, b]
+      : [hub, { x: mid.x, y: hub.y }, { x: mid.x, y: b.y }, b];
+  }
+  return [hub, meet, b];
 };
 
 /**
@@ -106,20 +115,55 @@ export const join = (
       e[first ? "first" : "last"] = j.key;
       ends.set(line, e);
     }
-  const columns = new disjoint.Sets();
-  const rows = new disjoint.Sets();
   const links = new Map<string, [string, string]>();
+  const linked = new Set<string>();
+  const groups = new disjoint.Sets();
+  const chains = new disjoint.Sets();
+  const candidates = new Map<
+    string,
+    { first: string; last: string; axis: "x" | "y" }
+  >();
   for (const [line, { path, first, last }] of ends) {
-    if (first == null || last == null || path.length !== 2) continue;
-    links.set(line, [first, last]);
-    if (Math.abs(path[0].x - path[1].x) < 0.01) columns.union(first, last);
-    else if (Math.abs(path[0].y - path[1].y) < 0.01) rows.union(first, last);
+    if (first == null || last == null || path.length > 3) continue;
+    if (passive.has(`${first}:${line}`) || passive.has(`${last}:${line}`)) continue;
+    // A short step at either end of a link belongs to the tee. Keep a full elbow.
+    if (path.length === 3) {
+      const a = xy.distance(path[0], path[1]);
+      const b = xy.distance(path[1], path[2]);
+      if (Math.min(a, b) >= SNAP || Math.max(a, b) < SNAP) continue;
+    }
+    const delta = xy.sub(path[path.length - 1], path[0]);
+    const axis = Math.abs(delta.x) < Math.abs(delta.y) ? "x" : "y";
+    candidates.set(line, { first, last, axis });
+    chains.union(`${axis}:${first}`, `${axis}:${last}`);
   }
-  // Each column (row) takes the x (y) of a straight arm through it, else a stepped one.
+  // Bound the spread of the whole chain. Small steps can add up to a staircase.
+  const spans = new Map<string, { lo: number; hi: number }>();
+  for (const { first, last, axis } of candidates.values()) {
+    const k = chains.find(`${axis}:${first}`);
+    const a = at.get(first)![axis];
+    const b = at.get(last)![axis];
+    const span = spans.get(k);
+    spans.set(k, {
+      lo: Math.min(span?.lo ?? a, a, b),
+      hi: Math.max(span?.hi ?? a, a, b),
+    });
+  }
+  for (const [line, { first, last, axis }] of candidates) {
+    const k = `${axis}:${first}`;
+    const { lo, hi } = spans.get(chains.find(k))!;
+    if (hi - lo >= SNAP && ends.get(line)!.path.length > 2) continue;
+    groups.union(k, `${axis}:${last}`);
+    linked.add(first);
+    linked.add(last);
+    links.set(line, [first, last]);
+  }
   const fixed = new Map<string, Choice>();
   const stepped = new Map<string, Choice>();
   for (const [line, e] of ends) {
-    if (links.has(line)) continue;
+    // Without a fixed port, keep the long leg of a stepped link in place.
+    const link = links.has(line);
+    if (link && e.path.length === 2) continue;
     for (const [key, pts] of [
       [e.first, e.path],
       [e.last, [...e.path].reverse()],
@@ -127,12 +171,12 @@ export const join = (
       if (key == null || passive.has(`${key}:${line}`)) continue;
       const arm = armOf(pts);
       if (!arm.rigid) continue;
-      const group = arm.vertical ? `x:${columns.find(key)}` : `y:${rows.find(key)}`;
+      const group = groups.find(`${arm.vertical ? "x" : "y"}:${key}`);
       const into = arm.stepped ? stepped : fixed;
       const center = at.get(key)!;
       const bid = {
         at: arm.at,
-        off: Math.abs(arm.at - (arm.vertical ? center.x : center.y)),
+        off: link ? Infinity : Math.abs(arm.at - (arm.vertical ? center.x : center.y)),
         line,
       };
       const prev = into.get(group);
@@ -141,8 +185,8 @@ export const join = (
   }
   const hubOf = (key: string): xy.XY => {
     const c = at.get(key)!;
-    const x = `x:${columns.find(key)}`;
-    const y = `y:${rows.find(key)}`;
+    const x = groups.find(`x:${key}`);
+    const y = groups.find(`y:${key}`);
     return {
       x: (fixed.get(x) ?? stepped.get(x))?.at ?? c.x,
       y: (fixed.get(y) ?? stepped.get(y))?.at ?? c.y,
@@ -160,8 +204,9 @@ export const join = (
       out.set(line, straight ? [a, b] : [a, { x: a.x, y: mid }, { x: b.x, y: mid }, b]);
       continue;
     }
-    if (e.first != null) pts = start(pts, hubOf(e.first));
-    if (e.last != null) pts = start([...pts].reverse(), hubOf(e.last)).reverse();
+    if (e.first != null) pts = start(pts, hubOf(e.first), linked.has(e.first));
+    if (e.last != null)
+      pts = start([...pts].reverse(), hubOf(e.last), linked.has(e.last)).reverse();
     out.set(line, simplify(pts));
   }
   return out;

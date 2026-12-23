@@ -25,13 +25,13 @@ RegisterValue struct {
     bytes_swapped bool?          {
         @doc value """
             is true when the byte order within each 16-bit word is swapped. When absent,
-            the device's byte order applies.
+            the bytes_swapped of the server connection applies.
         """
     }
     words_swapped bool?          {
         @doc value """
             is true when the word order of multi-register values is swapped. When
-            absent, the device's word order applies.
+            absent, the words_swapped of the server connection applies.
         """
     }
 
@@ -159,7 +159,7 @@ ReadConfig struct extends task.ReadConfig {
     @retrieve references
 }
 
-WriteConfig struct extends task.PersistConfig {
+WriteConfig struct extends task.StartConfig {
     device   modbus_server.Key? {
         @doc value     "is the key of the Modbus server the task writes to, if any."
         @ref kind      use
@@ -203,7 +203,7 @@ RegisterString struct {
     bytes_swapped bool?  {
         @doc value """
             is true when the two characters of each register are swapped. When absent,
-            the device's byte order applies.
+            the bytes_swapped of the server connection applies.
         """
     }
 

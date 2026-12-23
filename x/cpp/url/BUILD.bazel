@@ -15,13 +15,14 @@ cc_library(
     srcs = ["url.cpp"],
     hdrs = ["url.h"],
     visibility = ["//visibility:public"],
-    deps = [],
+    deps = ["//x/cpp/errors"],
 )
 
 cc_test(
     name = "url_test",
     srcs = ["url_test.cpp"],
     deps = [
+        "//x/cpp/testutil",
         "//x/cpp/url",
         "@googletest//:gtest_main",
     ],

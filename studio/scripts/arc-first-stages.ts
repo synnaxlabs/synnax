@@ -22,7 +22,7 @@ import {
 
 export const desktop = true;
 
-const PROGRAM = `sequence press {
+const PROGRAM = `sequence press() {
     stage idle {
         0 -> sample_press_vlv_cmd
         0 -> sample_vent_vlv_cmd
@@ -34,7 +34,7 @@ const PROGRAM = `sequence press {
     }
 }
 
-true => press
+true => press()
 `;
 
 /**
@@ -48,10 +48,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await openAutomation(session, { name: "My press sequence", text: "" });
   const tank = await watchTank();
   try {
-    await session.moveTo(capture.PARK);
-
-    session.startRecording();
-    await session.hold(1800);
+    await capture.startShot(session, { at: capture.PARK, hold: 1800 });
     await session.zoom(editor(page), 1.4);
     await session.click(editor(page));
     await session.hold(400);

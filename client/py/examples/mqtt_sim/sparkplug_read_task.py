@@ -32,25 +32,17 @@ client = sy.Synnax()
 broker = client.mqtt.brokers.retrieve(name="MQTT Broker")
 
 
-def create_tag_channel(name: str, *, data_type: sy.DataType) -> sy.Channel:
-    """Creates a channel on an index of its own, because each Sparkplug B tag carries
-    its own timestamp."""
-    index = client.channels.create(
-        name=f"{name}_time",
-        is_index=True,
-        data_type=sy.DataType.TIMESTAMP,
-        retrieve_if_name_exists=True,
-    )
-    return client.channels.create(
-        name=name,
-        index=index.key,
-        data_type=data_type,
-        retrieve_if_name_exists=True,
-    )
-
-
-temperature = create_tag_channel("sparkplug_temperature", data_type=sy.DataType.FLOAT64)
-speed = create_tag_channel("sparkplug_speed", data_type=sy.DataType.FLOAT32)
+# Each Sparkplug B tag carries its own timestamp, which becomes the time of the sample.
+temperature = client.channels.create(
+    name="sparkplug_temperature",
+    data_type=sy.DataType.FLOAT64,
+    retrieve_if_name_exists=True,
+)
+speed = client.channels.create(
+    name="sparkplug_speed",
+    data_type=sy.DataType.FLOAT32,
+    retrieve_if_name_exists=True,
+)
 
 tsk = mqtt.ReadTask(
     name="MQTT Py - Sparkplug Read Task",

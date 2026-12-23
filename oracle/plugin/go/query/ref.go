@@ -223,7 +223,8 @@ var singleRefExpressions = set.New("on_delete", "kind", "direction")
 var flagRefExpressions = set.New("unique", "acyclic")
 
 // extractRef returns the reference that field of typ holds. inElem is true when a
-// detach can drop the array element or map entry that holds field.
+// detach can drop the array element or map entry that holds field, or reset the union
+// that holds it to its default.
 func extractRef(
 	typ resolution.Type,
 	field resolution.Field,
@@ -234,13 +235,8 @@ func extractRef(
 	r *resolver.Resolver,
 	ctx *resolver.Context,
 ) (refInfo, error) {
-	fail := func(format string, args ...any) (refInfo, error) {
-		return refInfo{}, errors.Newf(
-			"%s: @ref field %s %s",
-			typ.QualifiedName,
-			field.Name,
-			fmt.Sprintf(format, args...),
-		)
+	fail := func(problem string) (refInfo, error) {
+		return refInfo{}, refError(typ, field, problem)
 	}
 	elem := field.Type
 	isSlice := elem.Name == "Array" && len(elem.TypeArgs) == 1
@@ -249,7 +245,7 @@ func extractRef(
 	}
 	onDelete, kind, problem := refMode(field)
 	if problem != "" {
-		return fail("%s", problem)
+		return fail(problem)
 	}
 	direction, err := refdomain.DirectionOf(field)
 	if err != nil {
@@ -270,13 +266,13 @@ func extractRef(
 	info.ElemGoType = r.ResolveTypeRef(elem, ctx)
 	tables, problem := refTables(info.IsID, elem, types, rt)
 	if problem != "" {
-		return fail("%s", problem)
+		return fail(problem)
 	}
 	info.Tables = tables
 	if onDelete == "Inline" {
 		record, problem := inlineRecord(info, rt)
 		if problem != "" {
-			return fail("%s", problem)
+			return fail(problem)
 		}
 		info.TargetGoType = r.ResolveTypeRef(
 			resolution.TypeRef{Name: record.QualifiedName},
@@ -287,6 +283,11 @@ func extractRef(
 		return fail("can be acyclic only when it references its own type")
 	}
 	return info, nil
+}
+
+// refError returns the error of the @ref field of typ with problem.
+func refError(typ resolution.Type, field resolution.Field, problem string) error {
+	return errors.Newf("%s: @ref field %s %s", typ.QualifiedName, field.Name, problem)
 }
 
 // newRefInfo returns the reference that field holds to elem, without its Go types, zero

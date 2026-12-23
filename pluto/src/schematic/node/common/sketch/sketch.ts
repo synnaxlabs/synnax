@@ -40,21 +40,45 @@ export const REST = "var(--pluto-gray-l9)";
 export const QUIET = "var(--pluto-gray-l7)";
 /** HOLLOW paints the walls and flanges of a vacuum space. */
 export const HOLLOW = "var(--pluto-gray-l7)";
-/** DEAD is the gray of a path that carries nothing: a conductor with no power, or a
- * passage with no gas. */
-export const DEAD = "var(--pluto-gray-l6)";
 /** WHITE is white in both themes, as light is. */
 export const WHITE = "var(--pluto-white)";
 
 export const SANS = "var(--pluto-font-family)";
 export const MONO = "var(--pluto-code-font-family)";
 
-const n = (v: number): number => Math.round(v * 100) / 100;
-const xy = ([x, y]: Point): string => `${n(x)} ${n(y)}`;
+export const round = (v: number): number => Math.round(v * 100) / 100;
+export const xy = ([x, y]: Point): string => `${round(x)} ${round(y)}`;
 
 /** polyline is a path through pts. */
-const polyline = (pts: Point[]): string =>
+export const polyline = (pts: Point[]): string =>
   pts.map((p, i) => `${i === 0 ? "M" : "L"}${xy(p)}`).join("");
+
+/** box is a rectangle from x0 to x1 and y0 to y1 with corners of radius r. */
+export const box = (
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+  r: number = 0,
+): string => rectangle(x0, x1, y0, y1, Math.min(r, (x1 - x0) / 2, (y1 - y0) / 2));
+
+export const polygon = (points: Point[]): string => `M${points.map(xy).join("L")}Z`;
+
+export const dot = (x: number, y: number, r: number): string =>
+  `M${round(x - r)} ${round(y)}A${round(r)} ${round(r)} 0 1 0 ${round(x + r)} ${round(y)}` +
+  `A${round(r)} ${round(r)} 0 1 0 ${round(x - r)} ${round(y)}Z`;
+
+export const part = (
+  key: string,
+  name: string,
+  className: string,
+): schematic.symbol.Part => ({
+  key,
+  name,
+  selectors: [`.${className}`],
+});
+
+export const px = (units: number): number => round(units * Primitive.BASE_SCALE);
 
 /** rounded is a rectangle centered on (cx, cy), with corners of radius r. */
 export const rounded = (
@@ -63,14 +87,22 @@ export const rounded = (
   w: number,
   h: number,
   r: number,
+): string => rectangle(cx - w / 2, cx + w / 2, cy - h / 2, cy + h / 2, r);
+
+const rectangle = (
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+  r: number,
 ): string => {
-  const [x0, x1, y0, y1] = [cx - w / 2, cx + w / 2, cy - h / 2, cy + h / 2];
-  if (r <= 0) return `M${n(x0)} ${n(y0)}H${n(x1)}V${n(y1)}H${n(x0)}Z`;
-  const a = `A${n(r)} ${n(r)} 0 0 1`;
+  if (r <= 0)
+    return `M${round(x0)} ${round(y0)}H${round(x1)}V${round(y1)}H${round(x0)}Z`;
+  const a = `A${round(r)} ${round(r)} 0 0 1`;
   return (
-    `M${n(x0 + r)} ${n(y0)}H${n(x1 - r)}${a} ${n(x1)} ${n(y0 + r)}V${n(y1 - r)}` +
-    `${a} ${n(x1 - r)} ${n(y1)}H${n(x0 + r)}${a} ${n(x0)} ${n(y1 - r)}V${n(y0 + r)}` +
-    `${a} ${n(x0 + r)} ${n(y0)}Z`
+    `M${round(x0 + r)} ${round(y0)}H${round(x1 - r)}${a} ${round(x1)} ${round(y0 + r)}V${round(y1 - r)}` +
+    `${a} ${round(x1 - r)} ${round(y1)}H${round(x0 + r)}${a} ${round(x0)} ${round(y1 - r)}V${round(y0 + r)}` +
+    `${a} ${round(x0 + r)} ${round(y0)}Z`
   );
 };
 
@@ -89,7 +121,7 @@ export const stroke = (
   { cap = "round", className, extra = "" }: StrokeOptions = {},
 ): string =>
   `<path${className == null ? "" : ` class="${className}"`} d="${d}" fill="none" ` +
-  `stroke="${c}" stroke-width="${n(w)}" stroke-linecap="${cap}" ` +
+  `stroke="${c}" stroke-width="${round(w)}" stroke-linecap="${cap}" ` +
   `stroke-linejoin="round"${extra} />`;
 
 /** fill fills d in the color c. extra holds more attributes, each with a leading
@@ -106,7 +138,7 @@ export const group = (attrs: string, body: string): string => `<g${attrs}>${body
  * radius r.
  */
 export const curve = (pts: Point[], r: number): string => {
-  let d = `M${n(pts[0][0])} ${n(pts[0][1])}`;
+  let d = `M${round(pts[0][0])} ${round(pts[0][1])}`;
   for (let i = 1; i < pts.length - 1; i++) {
     const [[px, py], [cx, cy], [nx, ny]] = [pts[i - 1], pts[i], pts[i + 1]];
     const [l1, l2] = [Math.hypot(cx - px, cy - py), Math.hypot(nx - cx, ny - cy)];
@@ -114,11 +146,11 @@ export const curve = (pts: Point[], r: number): string => {
     const [ux, uy] = [(cx - px) / l1, (cy - py) / l1];
     const [vx, vy] = [(nx - cx) / l2, (ny - cy) / l2];
     d +=
-      `L${n(cx - ux * a)} ${n(cy - uy * a)}` +
-      `Q${n(cx)} ${n(cy)} ${n(cx + vx * b)} ${n(cy + vy * b)}`;
+      `L${round(cx - ux * a)} ${round(cy - uy * a)}` +
+      `Q${round(cx)} ${round(cy)} ${round(cx + vx * b)} ${round(cy + vy * b)}`;
   }
   const [lx, ly] = pts[pts.length - 1];
-  return `${d}L${n(lx)} ${n(ly)}`;
+  return `${d}L${round(lx)} ${round(ly)}`;
 };
 
 /** arcPoints returns count points on an ellipse around c, from angle a0 to a1. */
@@ -402,7 +434,7 @@ export const chord = (pts: Point[], y: number): string => {
     if (p[1] >= y === q[1] >= y) return [];
     return [p[0] + ((q[0] - p[0]) * (y - p[1])) / (q[1] - p[1])];
   });
-  return `M${n(Math.min(...xs))} ${n(y)}H${n(Math.max(...xs))}`;
+  return `M${round(Math.min(...xs))} ${round(y)}H${round(Math.max(...xs))}`;
 };
 
 /** Steel paints a solid part: its fill, its edge, and the line on its lit edge. */
@@ -441,7 +473,7 @@ export const plate = (
   r: number = 1,
 ): Shape => ({
   d: rounded(x + w / 2, y + h / 2, w, h, Math.min(r, h / 2, w / 2)),
-  lit: `M${n(x + 1.2)} ${n(y + 0.6)}H${n(x + w - 1.2)}`,
+  lit: `M${round(x + 1.2)} ${round(y + 0.6)}H${round(x + w - 1.2)}`,
 });
 
 /** member is a straight bar of width w from one point to another, lit on its upper
@@ -488,6 +520,8 @@ export const paint = (look: Steel, ...shapes: Shape[]): string => {
   return filled + stroke(lit, look.lit, 1);
 };
 
+export const front = (...shapes: Shape[]): string => paint(STEEL, ...shapes);
+
 /**
  * display draws the bars of a display along d, w wide: a quiet track, and the bar that
  * fills along it with the value a part reads, marked with the class reading.
@@ -498,9 +532,9 @@ export const display = (d: string, w: number, reading: string): string =>
 /** housing draws the round housing of a transmitter's head at (x, y), with its
  * display, whose bar the class reading marks. */
 export const housing = (x: number, y: number, reading: string): string => {
-  const at = `cx="${n(x)}" cy="${n(y)}"`;
-  const rim = `M${n(x - 5.2)} ${n(y - 5)}A7.5 7.5 0 0 1 ${n(x + 5.2)} ${n(y - 5)}`;
-  const bar = display(`M${n(x - 2.4)} ${n(y)}H${n(x + 2.4)}`, 1.4, reading);
+  const at = `cx="${round(x)}" cy="${round(y)}"`;
+  const rim = `M${round(x - 5.2)} ${round(y - 5)}A7.5 7.5 0 0 1 ${round(x + 5.2)} ${round(y - 5)}`;
+  const bar = display(`M${round(x - 2.4)} ${round(y)}H${round(x + 2.4)}`, 1.4, reading);
   return (
     `<circle ${at} r="7.5" fill="${STEEL.fill}" stroke="${STEEL.edge}" ` +
     `stroke-width="1" stroke-linejoin="round" />${stroke(rim, STEEL.lit, 1)}` +
@@ -538,6 +572,23 @@ export interface Sketch extends Box, Pick<Custom.BuiltinParams, "padding"> {
   handles?: Handle[];
 }
 
+/** MARGIN is the room around a drawing for half its widest stroke. */
+const MARGIN = 1;
+
+/** create sketches the shapes in their bounds, with room around them for strokes. */
+export const create = (
+  shapes: string,
+  [x0, y0, x1, y1]: [number, number, number, number],
+  handles: Handle[],
+): Sketch => ({
+  shapes,
+  x0: x0 - MARGIN,
+  y0: y0 - MARGIN,
+  x1: x1 + MARGIN,
+  y1: y1 + MARGIN,
+  handles,
+});
+
 /** Port places a handle of a body on a line on one side of its drawing. */
 export type Port = [key: string, side: location.Outer];
 
@@ -564,14 +615,17 @@ export const layout = ({
   handles = [],
   padding,
 }: Sketch): Layout => {
-  const [w, h] = [n(x1 - x0), n(y1 - y0)];
+  const [w, h] = [round(x1 - x0), round(y1 - y0)];
   return {
     padding,
-    svg: svgOf(w, h, n(-x0), n(-y0), shapes),
+    svg: svgOf(w, h, round(-x0), round(-y0), shapes),
     width: w,
     handles: handles.map(([key, side, [x, y]]) => ({
       key,
-      position: { x: n(((x - x0) / w) * 1e6) / 1e6, y: n(((y - y0) / h) * 1e6) / 1e6 },
+      position: {
+        x: round(((x - x0) / w) * 1e6) / 1e6,
+        y: round(((y - y0) / h) * 1e6) / 1e6,
+      },
       orientation: side,
     })),
   };
@@ -590,8 +644,8 @@ export const paddingOf = (
   { x0, x1, y0, y1 }: Box,
   k: number = 1,
 ): Layout["padding"] => {
-  const x = n(k * (x1 + x0));
-  const y = n(k * (y1 + y0));
+  const x = round(k * (x1 + x0));
+  const y = round(k * (y1 + y0));
   if (x === 0 && y === 0) return undefined;
   return {
     left: Math.max(0, x),
@@ -614,7 +668,7 @@ export const layoutOnLine = (
   const X = Math.max(-x0, x1) + margin;
   const Y = Math.max(-y0, y1) + margin;
   return {
-    svg: svgOf(n(2 * X), n(2 * Y), n(X), n(Y), shapes),
+    svg: svgOf(round(2 * X), round(2 * Y), round(X), round(Y), shapes),
     width: 2 * X,
     padding: padding ?? paddingOf({ x0, x1, y0, y1 }),
     handles: ports.map(([key, side]) => ({
@@ -642,3 +696,144 @@ export const createBuiltin = (
   params: BuiltinParams,
 ): schematic.symbol.Spec =>
   Custom.createBuiltin({ svg, handles, padding, scale: PIXELS, ...params });
+
+/** clearance is the smallest scale at which attached pipes clear one another. */
+export const clearance = (
+  handles: Handle[],
+  widths: (number | undefined)[],
+  scale: number,
+): number => {
+  for (const [i, [, side, a]] of handles.entries()) {
+    const w = widths[i];
+    if (w == null) continue;
+    for (let j = 0; j < i; j++) {
+      const v = widths[j];
+      if (v == null) continue;
+      const [, other, b] = handles[j];
+      const dx = Math.abs(a[0] - b[0]);
+      const dy = Math.abs(a[1] - b[1]);
+      const horizontal = OUT[side][0] !== 0;
+      if (side === other) {
+        const span = horizontal ? dy : dx;
+        if (span > 0) scale = Math.max(scale, ((w + v) / 2 + WALL) / span);
+      } else if (horizontal !== (OUT[other][0] !== 0) && dx > 0 && dy > 0) {
+        // Perpendicular ends clear if either axis leaves room for the other pipe.
+        const [x, y] = horizontal ? [v, w] : [w, v];
+        scale = Math.max(scale, Math.min((x / 2 + WALL) / dx, (y / 2 + WALL) / dy));
+      }
+    }
+  }
+  return scale;
+};
+
+/** expand enlarges the artwork around its saved frame. Strokes keep their widths. */
+export const expand = (e: Sketch, factor: number): Sketch & { handles: Handle[] } => ({
+  shapes: group(` transform="scale(${factor})"`, e.shapes),
+  x0: e.x0 * factor,
+  y0: e.y0 * factor,
+  x1: e.x1 * factor,
+  y1: e.y1 * factor,
+  padding:
+    e.padding == null
+      ? undefined
+      : {
+          top: e.padding.top * factor,
+          right: e.padding.right * factor,
+          bottom: e.padding.bottom * factor,
+          left: e.padding.left * factor,
+        },
+  handles: (e.handles ?? []).map(([key, side, [x, y]]) => [
+    key,
+    side,
+    [x * factor, y * factor],
+  ]),
+});
+
+/** Width is the local outside width for a port. Unconnected ports keep their
+ * original drawing size. */
+export type Width = (key: string, fallback?: number) => number;
+
+const natural: Width = (_, fallback = Tube.DEFAULT_WIDTH) => fallback;
+
+/** sized keeps the original frame while fitting each opening to its own pipe. */
+export const sized = (
+  draw: (width: Width, px: number, tubes?: Custom.Tubes) => Sketch,
+  build: (layout: Layout, shapes: string) => schematic.symbol.Spec,
+  frame?: Custom.Frame,
+): Custom.Sized => {
+  const initial = draw(natural, 1);
+  const base = build(layout(initial), initial.shapes);
+  const handles = initial.handles ?? [];
+  const cache = new Map<string, schematic.symbol.Spec>();
+  return {
+    frame: frame ?? {
+      dimensions: {
+        width: round(initial.x1 - initial.x0),
+        height: round(initial.y1 - initial.y0),
+      },
+    },
+    draw: (tubes, scale) => {
+      if (tubes == null || tubes.size === 0) return base;
+      const px = Primitive.resolveScale(scale);
+      const widths = handles.map(([key]) => tubes.get(key));
+      const id = `${px}:${widths.join(",")}`;
+      const cached = cache.get(id);
+      if (cached != null) return cached;
+      const factor = clearance(handles, widths, px);
+      const sketch = draw(
+        (key, fallback) => {
+          const width = tubes.get(key);
+          // The wall stroke stays constant on screen. Scale the distance between
+          // wall centers, then restore the stroke that open subtracts.
+          return width == null
+            ? natural(key, fallback)
+            : (width - WALL) / factor + WALL;
+        },
+        factor,
+        tubes,
+      );
+      const artwork = factor === px ? sketch : expand(sketch, factor / px);
+      const spec = build(layout(artwork), artwork.shapes);
+      const oldest = cache.keys().next();
+      if (cache.size >= 32 && !oldest.done) cache.delete(oldest.value);
+      cache.set(id, spec);
+      return spec;
+    },
+  };
+};
+
+/** fit keeps the cut in the body at its original width so a curved wall does not
+ * move the port. A different pipe width tapers through the last half of the neck. */
+export const fit = (
+  portSize: number,
+  size: number,
+  fillet = FILLET,
+): Pick<Opening, "size" | "fillet" | "portSize" | "reach"> =>
+  portSize === size
+    ? { size, fillet }
+    : { size, portSize, fillet: fillet / 2, reach: fillet };
+
+/** taper joins a constant-width stroke inside a drawing to a pipe at the port.
+ * Overlap both ends by a pixel and the bore by one more to hide the join. */
+export const taper = (
+  at: Point,
+  side: location.Outer,
+  length: number,
+  bore: number,
+  width: number,
+  px: number,
+): { outer: string; inner: string } => {
+  const [dx, dy] = OUT[side];
+  const path = (inset: number): string => {
+    const a = (bore / 2 - inset) / px;
+    const b = (width / 2 - inset) / px;
+    const start = -length - (inset === 0 ? 1 : 2) / px;
+    const pt = (u: number, v: number): string =>
+      xy([at[0] + dx * v + Math.abs(dy) * u, at[1] + dy * v + Math.abs(dx) * u]);
+    return (
+      `M${pt(-a, start)}L${pt(a, start)}L${pt(a, -length)}L${pt(b, 0)}` +
+      `L${pt(b, 1 / px)}L${pt(-b, 1 / px)}L${pt(-b, 0)}L${pt(-a, -length)}Z`
+    );
+  };
+  return { outer: path(0), inner: path(WALL) };
+};

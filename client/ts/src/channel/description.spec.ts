@@ -73,8 +73,6 @@ describe("description", () => {
           localIndex: 0,
           virtual: true,
           concurrency: control.Concurrency.exclusive,
-          operations: [],
-          expression: "",
           group: null,
           description: "Inlet pressure",
         },

@@ -9,7 +9,7 @@
 
 import synnax as sy
 from console.case import ConsoleCase
-from framework.utils import create_time_index
+from framework.utils import create_channels
 from x import random_name
 
 
@@ -21,7 +21,6 @@ class ToolbarSearch(ConsoleCase):
     group_key: sy.group.Key
     names: list[str]
     other: str
-    index: sy.Channel
 
     def setup(self) -> None:
         super().setup()
@@ -29,19 +28,12 @@ class ToolbarSearch(ConsoleCase):
         self.group_name = f"Search group {random_name()}"
         self.names = [f"{self.token}_flow_{i}" for i in range(3)]
         self.other = f"plain_{random_name().lower()}"
-        self.index = create_time_index(self.client, f"search_time_{random_name()}")
         grp = self.client.groups.create(self.group_name, scope="channel")
         self.group_key = grp.key
-        self.client.channels.create(
-            [
-                sy.Channel(
-                    name=name,
-                    data_type=sy.DataType.FLOAT32,
-                    index=self.index.key,
-                    group=grp.key,
-                )
-                for name in [*self.names, self.other]
-            ]
+        create_channels(
+            self.client,
+            [(name, sy.DataType.FLOAT32) for name in [*self.names, self.other]],
+            group=grp.key,
         )
 
     def run(self) -> None:
@@ -111,6 +103,6 @@ class ToolbarSearch(ConsoleCase):
 
     def teardown(self) -> None:
         in_group = [f"{self.group_name}.{n}" for n in [*self.names, self.other]]
-        self.client.channels.delete([*in_group, self.index.name])
+        self.client.channels.delete(in_group)
         self.client.groups.delete([self.group_key])
         super().teardown()

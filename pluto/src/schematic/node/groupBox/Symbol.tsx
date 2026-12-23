@@ -20,11 +20,12 @@ import type { NodeProps } from "@/schematic/node/spec";
 
 export const Symbol = ({
   nodeKey,
+  name,
   selected,
   draggable,
   locked = false,
   onLockChange,
-  config: { wall, name },
+  config: { wall },
   position,
   onConfigChange,
 }: NodeProps<Config>): ReactElement => {
@@ -42,6 +43,7 @@ export const Symbol = ({
       allowRotate={false}
       editable={selected}
       nodeKey={nodeKey}
+      resizeValue={wall?.dimensions}
       onResize={handleResize}
     >
       <Primitive

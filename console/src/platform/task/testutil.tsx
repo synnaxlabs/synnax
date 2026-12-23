@@ -31,7 +31,7 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Panel as PlutoPanel } from "@synnaxlabs/pluto";
-import { id, sync, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { caseconv, id, sync, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -224,7 +224,6 @@ export const createTaskStatus = (
       running: false,
       cmd: "",
       configHash: "",
-      rack: 0,
       ...details,
     },
   };
@@ -239,7 +238,6 @@ const DEFAULT_TASK_FORM_VALUES: TaskFormValues = {
   key: undefined,
   name: "Test Task",
   type: "test",
-  rack: 0,
   configHash: "",
   status: createTaskStatus({
     variant: "disabled",
@@ -606,7 +604,7 @@ export const preloadForms = async (forms: Forms): Promise<void> => {
  * it from the render helper of any spec that queries form fields.
  */
 export const awaitEditableForm = async (): Promise<void> => {
-  await screen.findByRole("textbox", { name: /^Name/u });
+  await screen.findByRole("textbox", { name: "Name" });
 };
 
 /**
@@ -779,7 +777,7 @@ export const awaitCommand = async (
     for (;;) {
       const frame = await streamer.read();
       for (const sample of frame.get(task.COMMAND_CHANNEL_NAME)) {
-        const cmd = task.commandZ.parse(sample);
+        const cmd = task.commandZ.parse(caseconv.snakeToCamel(sample));
         if (cmd.task === taskKey && (type == null || cmd.type === type)) return cmd;
       }
     }
@@ -937,7 +935,7 @@ export const answerCommandsUntil = async (
     for (;;) {
       const frame = await streamer.read();
       for (const sample of frame.get(task.COMMAND_CHANNEL_NAME)) {
-        const cmd = task.commandZ.parse(sample);
+        const cmd = task.commandZ.parse(caseconv.snakeToCamel(sample));
         const tsk = tasks.find((t) => t.key === cmd.task);
         if (tsk == null) continue;
         commands.push(cmd);

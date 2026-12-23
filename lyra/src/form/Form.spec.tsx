@@ -843,6 +843,29 @@ describe("Form", () => {
       fireEvent.blur(input);
       expect(await c.findByText("You must be at least 5 years old.")).toBeTruthy();
     });
+    it("should show its help text while the field has no error", () => {
+      const c = render(<Form.Field path={path.name} helpText="The full name" />, {
+        wrapper,
+      });
+      expect(c.getByText("The full name")).toBeTruthy();
+    });
+    it("should show an error in place of its help text, then the help text again", async () => {
+      const c = render(
+        <Form.Field path={path.age} helpText="Age in years">
+          {(p) => <Input.Numeric {...p} />}
+        </Form.Field>,
+        { wrapper },
+      );
+      const input = c.getByDisplayValue("42");
+      fireEvent.change(input, { target: { value: 1 } });
+      fireEvent.blur(input);
+      expect(await c.findByText("You must be at least 5 years old.")).toBeTruthy();
+      expect(c.queryByText("Age in years")).toBeNull();
+      fireEvent.change(input, { target: { value: 10 } });
+      fireEvent.blur(input);
+      expect(await c.findByText("Age in years")).toBeTruthy();
+      expect(c.queryByText("You must be at least 5 years old.")).toBeNull();
+    });
     describe("required mark", () => {
       it("should mark the default text input when the schema refuses it empty", () => {
         const c = render(<Form.Field path={path.name} />, { wrapper });

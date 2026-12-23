@@ -1836,6 +1836,213 @@ var _ = Describe("@ref", func() {
 				)
 		})
 
+		It(
+			"Should reset a union to its empty default in place of dropping its element",
+			func() {
+				generate(`
+				Command union on type {
+					none {}
+					channel {
+						channel channel.Key @ref on_delete restrict @ref kind use
+					}
+				}
+				Tag struct {
+					name    string
+					command Command = none
+				}
+			`, `
+				tags Tag[]
+			`).
+					ToContain(
+						"Detach: func(e *ReadConfig, t channel.Key) {\n"+
+							"\t\t\t\tfor i3 := range e.Tags {\n"+
+							"switch v4 := e.Tags[i3].Command.Variant.(type) {\n"+
+							"case ChannelCommand:\n"+
+							"if v4.Channel == t {\n"+
+							"e.Tags[i3].Command.Variant = NoneCommand{}\n",
+						"Drop: func(e *ReadConfig, t channel.Key) {\n"+
+							"\t\t\t\te.Tags = slices.DeleteFunc(",
+					)
+			},
+		)
+
+		It(
+			"Should drop the element when the union field has no empty default",
+			func() {
+				generate(`
+				Command union on type {
+					none {}
+					channel {
+						channel channel.Key @ref on_delete restrict @ref kind use
+					}
+				}
+				Tag struct {
+					name    string
+					command Command
+				}
+			`, `
+				tags Tag[]
+			`).
+					ToContain(
+						"Detach: func(e *ReadConfig, t channel.Key) {\n" +
+							"\t\t\t\te.Tags = slices.DeleteFunc(",
+					).
+					ToNotContain("Variant = NoneCommand{}")
+			},
+		)
+
+		It(
+			"Should reset a union in each value of a map and write the value back",
+			func() {
+				generate(`
+				Command union on type {
+					none {}
+					channel {
+						channel channel.Key @ref on_delete restrict @ref kind use
+					}
+				}
+				Tag struct {
+					command Command = none
+				}
+			`, `
+				tags map<string, Tag> = {}
+			`).
+					ToContain(
+						"Detach: func(e *ReadConfig, t channel.Key) {\n" +
+							"\t\t\t\tfor k4, v3 := range e.Tags {\n" +
+							"switch v5 := v3.Command.Variant.(type) {\n" +
+							"case ChannelCommand:\n" +
+							"if v5.Channel == t {\n" +
+							"v3.Command.Variant = NoneCommand{}\n" +
+							"}\n}\n" +
+							"e.Tags[k4] = v3\n",
+					)
+			},
+		)
+
+		It(
+			"Should reset a top-level union and accept a detach reference there",
+			func() {
+				generate(`
+				Command union on type {
+					none {}
+					channel {
+						channel channel.Key @ref on_delete detach @ref kind use
+					}
+				}
+			`, `
+				command Command = none
+			`).
+					ToContain(
+						"OnDelete: gorp.Detach,",
+						"Detach: func(e *ReadConfig, t channel.Key) {\n"+
+							"\t\t\t\tswitch v2 := e.Command.Variant.(type) {\n"+
+							"case ChannelCommand:\n"+
+							"if v2.Channel == t {\n"+
+							"e.Command.Variant = NoneCommand{}\n",
+					)
+			},
+		)
+
+		It("Should not reset an optional union field", func() {
+			generate(`
+				Command union on type {
+					none {}
+					channel {
+						channel channel.Key @ref on_delete restrict @ref kind use
+					}
+				}
+				Tag struct {
+					command Command?
+				}
+			`, `
+				tags Tag[]
+			`).
+				ToContain(
+					"Detach: func(e *ReadConfig, t channel.Key) {\n" +
+						"\t\t\t\te.Tags = slices.DeleteFunc(",
+				).
+				ToNotContain("Variant = NoneCommand{}")
+		})
+
+		It("Should not reset to a default variant that has fields", func() {
+			generate(`
+				Command union on type {
+					none {
+						reason string = ""
+					}
+					channel {
+						channel channel.Key @ref on_delete restrict @ref kind use
+					}
+				}
+				Tag struct {
+					command Command = none
+				}
+			`, `
+				tags Tag[]
+			`).
+				ToContain(
+					"Detach: func(e *ReadConfig, t channel.Key) {\n" +
+						"\t\t\t\te.Tags = slices.DeleteFunc(",
+				).
+				ToNotContain("Variant = NoneCommand{}")
+		})
+
+		It(
+			"Should drop the element of an array inside the variant in place of a reset",
+			func() {
+				generate(`
+				Binding struct {
+					channel channel.Key @ref on_delete restrict @ref kind use
+				}
+				Command union on type {
+					none {}
+					channels {
+						bindings Binding[]
+					}
+				}
+				Tag struct {
+					command Command = none
+				}
+			`, `
+				tags Tag[]
+			`).
+					ToContain("Bindings = slices.DeleteFunc(").
+					ToNotContain("Variant = NoneCommand{}")
+			},
+		)
+
+		It(
+			"Should drop the sites it cannot reset and reset the others of one reference",
+			func() {
+				generate(`
+				Command union on type {
+					none {}
+					channel {
+						channel channel.Key @ref on_delete restrict @ref kind use
+					}
+				}
+				Entry union on type {
+					kept {
+						command Command = none
+					}
+					strict {
+						command Command
+					}
+				}
+			`, `
+				entries Entry[]
+			`).
+					ToContain(
+						"Detach: func(e *ReadConfig, t channel.Key) {\n"+
+							"\t\t\t\te.Entries = slices.DeleteFunc(",
+						"case StrictEntry:",
+						"case KeptEntry:",
+						".Command.Variant = NoneCommand{}",
+					)
+			},
+		)
+
 		It("Should retarget a key in every variant of a union", func() {
 			generate(`
 				Base struct {

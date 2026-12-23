@@ -46,18 +46,6 @@ var (
     return f"value {}"
 }`,
 	}
-	// SubtractionSpacing is a binary minus with no space on one of its sides.
-	SubtractionSpacing = diagnostics.Kind{
-		Code:     "E1003",
-		Severity: protocol.DiagnosticSeverityError,
-		Message:  "subtraction requires whitespace on both sides of '-'",
-		Problem: "Only possible when the flag for channel names with dashes is " +
-			"on. Then `a-b` is a channel name, so a subtraction needs a space on " +
-			"each side of the `-`.",
-		Example: `func f(a f64, b f64) f64 {
-    return a -b
-}`,
-	}
 	// ParenSpacing is a name with a space before its paren.
 	ParenSpacing = diagnostics.Kind{
 		Code:     "E1004",
@@ -365,7 +353,7 @@ time.interval(period=0ms) -> valve_cmd`,
     }
 }
 
-sequence main {
+sequence main() {
     stage run {
         count += 1
     }
@@ -466,12 +454,12 @@ func f() {
 		Problem:  "A module has an authority block.",
 		Example:  `authority 255`,
 	}
-	// ModuleFlow is a top-level flow or inline in a module.
+	// ModuleFlow is a top-level flow in a module.
 	ModuleFlow = diagnostics.Kind{
 		Code:     "E4007",
 		Severity: protocol.DiagnosticSeverityError,
-		Message:  "a module cannot have a top-level flow or inline",
-		Problem:  "A module has a top-level flow or `inline`.",
+		Message:  "a module cannot have a top-level flow",
+		Problem:  "A module has a top-level flow.",
 		Example:  `sensor -> sensor_avg`,
 	}
 	// ExportOutsideModule is an export in a file that is not a module.
@@ -494,14 +482,14 @@ func f() {
     }
 }`,
 	}
-	// PathClash is a dotted name that is both a member of an imported module and the
-	// path of a channel.
+	// PathClash is a dotted name that is both the path of a channel and a member of an
+	// imported module or of the body that a variable names.
 	PathClash = diagnostics.Kind{
 		Code:     "E4010",
 		Severity: protocol.DiagnosticSeverityError,
-		Message:  "module member and channel share a name",
-		Problem: "A dotted name is both a member of an imported module and the path " +
-			"of a channel.",
+		Message:  "member and channel share a name",
+		Problem: "A dotted name is both the path of a channel and a member of an " +
+			"imported module or of the body that a variable names.",
 		Example: `import math
 
 math.inf -> sensor_avg`,
@@ -530,18 +518,6 @@ math.inf -> sensor_avg`,
 		Problem:  "The code uses a name that has a replacement.",
 		Example:  `sensor -> avg() -> sensor_avg`,
 	}
-	// UnreadableNamesake is a bare channel name that a channel in a folder also holds,
-	// where the code cannot read the path of that channel.
-	UnreadableNamesake = diagnostics.Kind{
-		Code:     "W4002",
-		Severity: protocol.DiagnosticSeverityWarning,
-		Message:  "a channel of the same name cannot be read",
-		Problem: "A bare name reads the channel of that name that is not in a " +
-			"folder. Another channel of the name is in a folder, and the code " +
-			"cannot read its path.",
-		Example: `pressure -> sensor_avg`,
-	}
-
 	// AuthorityPlacement is an authority block after a function, flow, or sequence.
 	AuthorityPlacement = diagnostics.Kind{
 		Code:     "E5000",
@@ -619,19 +595,18 @@ source() -> sink()`,
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "empty sequence",
 		Problem:  "A sequence has no steps.",
-		Example: `sequence main {
+		Example: `sequence main() {
 }
 
-sensor > 10 => main`,
+sensor > 10 => main()`,
 	}
-	// NamedFlowBody is a named stage or sequence written after inline or in a flow.
+	// NamedFlowBody is a named stage or sequence written in a flow.
 	NamedFlowBody = diagnostics.Kind{
 		Code:     "E5008",
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "a stage or sequence cannot have a name here",
-		Problem: "A stage or sequence that is written after `inline` or in a flow " +
-			"has a name.",
-		Example: `sequence main {
+		Problem:  "A stage or sequence that is written after `:=` or in a flow has a name.",
+		Example: `sequence main() {
     stage a {
         sensor -> select() -> {
             true: stage my_stage { 1 -> valve_cmd }
@@ -642,7 +617,7 @@ sensor > 10 => main`,
     }
 }
 
-sensor > 1 => main`,
+sensor > 1 => main()`,
 	}
 	// TriggerBinding is a function input with two sources or a missing parameter.
 	TriggerBinding = diagnostics.Kind{
@@ -671,7 +646,7 @@ sensor -> math.nan`,
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "read-only write",
 		Problem:  "The code writes to a name that is read-only.",
-		Example: `sequence main {
+		Example: `sequence main() {
     stage first {
         v := sensor * 2.0
         1.0 -> v
@@ -739,35 +714,46 @@ sensor -> split() -> {
 		Code:     "E5017",
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "invalid stage or sequence declaration",
-		Problem: "Only a named top-level stage or sequence can have parameters. " +
-			"A parameter list cannot be empty.",
-		Example: `sequence main {
+		Problem: "A stage or sequence at the top level needs parentheses after its " +
+			"name, such as `sequence main()`. A stage or sequence inside another " +
+			"one, or one with no name, has no parentheses.",
+		Example: `sequence main() {
     stage hold(limit f64) {
     }
 }`,
 	}
-	// InlineRequired is a stage or sequence that runs in place with no inline.
-	InlineRequired = diagnostics.Kind{
-		Code:     "E5018",
+	// PartialStart is a line that names a member inside a stage.
+	PartialStart = diagnostics.Kind{
+		Code:     "E5019",
 		Severity: protocol.DiagnosticSeverityError,
-		Message:  "missing inline",
-		Problem: "A stage or sequence that runs in place has no `inline` in front of " +
-			"it. This is an anonymous stage or sequence, or the name of one with no " +
-			"trigger.",
-		Example: `sensor > 1 => stage {
-    1 -> valve_cmd
-}`,
+		Message:  "partial start of a stage",
+		Problem: "A line names a member inside a stage. Sequence steps can be " +
+			"reached at any depth, but a stage must start as a whole.",
+		Example: `sequence main() {
+    stage hold {
+        sensor -> sensor_avg
+        stage watch {
+            1 -> valve_cmd
+        }
+    }
+}
+
+m := main()
+sensor > 10 => m.hold.watch`,
 	}
-	// DeclarationAfterStep is a variable declared after a step of its scope.
+	// DeclarationAfterStep is a variable with a value that is declared below another
+	// line.
 	DeclarationAfterStep = diagnostics.Kind{
-		Code:     "W5000",
-		Severity: protocol.DiagnosticSeverityWarning,
-		Message:  "declare variables at the top of a stage or sequence",
-		Problem: "A stage or a sequence declares a variable after one of its " +
-			"steps. Declare each variable before the first step.",
+		Code:     "E5020",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "variable declared after other lines",
+		Problem: "A variable gets its value when its stage or sequence starts, not " +
+			"when the lines above it end. Declare it at the top, so the program " +
+			"reads in the order that it runs. In a sequence, `hf := hotfire()` is " +
+			"different. It is a step with a name, so write it where it runs.",
 		Example: `import time
 
-sequence main {
+sequence main() {
     stage a {
         true => next
     }
@@ -777,7 +763,7 @@ sequence main {
     }
 }
 
-true => main`,
+true => main()`,
 	}
 	// PossibleFlowLoop is a set of flows that trigger each other if they run together.
 	PossibleFlowLoop = diagnostics.Kind{
@@ -786,13 +772,39 @@ true => main`,
 		Message:  "possible flow loop",
 		Problem: "A flow triggers itself through flows in other stages or steps. " +
 			"If they run at the same time, it runs with no end.",
-		Example: `stage fill {
+		Example: `stage fill() {
     sensor -> sensor_avg
 }
 
-stage drain {
+stage drain() {
     sensor_avg -> sensor
 }`,
+	}
+	// StageHandler is a stage that goes to a parameter and to a step of that parameter.
+	StageHandler = diagnostics.Kind{
+		Code:     "W5002",
+		Severity: protocol.DiagnosticSeverityWarning,
+		Message:  "stage ends at its first go to",
+		Problem: "A stage ends when a line such as `=> f` goes to a label, as it " +
+			"does at `next`. A line such as `=> f.pump` cannot run after that. To " +
+			"start a sequence and then go to one of its steps, write both lines at " +
+			"the top level, where lines stay active.",
+		Example: `sequence fill() {
+    stage open {
+        1 -> valve_cmd
+    }
+    stage pump {
+        0 -> valve_cmd
+    }
+}
+
+stage run(f sequence) {
+    sensor > 10 => f
+    sensor > 20 => f.pump
+}
+
+fill_a := fill()
+sensor > 5 => run(fill_a)`,
 	}
 )
 
@@ -801,7 +813,6 @@ var All = []diagnostics.Kind{
 	Syntax,
 	SourceLimit,
 	InvalidStringLiteral,
-	SubtractionSpacing,
 	ParenSpacing,
 	DivisionByZero,
 	TypeMismatch,
@@ -846,7 +857,6 @@ var All = []diagnostics.Kind{
 	ChannelUndefined,
 	UnusedImport,
 	DeprecatedSymbol,
-	UnreadableNamesake,
 	AuthorityPlacement,
 	AuthorityDefault,
 	AuthorityDuplicate,
@@ -865,7 +875,8 @@ var All = []diagnostics.Kind{
 	ChannelLimit,
 	UnsupportedChannel,
 	BodyDeclaration,
-	InlineRequired,
+	PartialStart,
 	DeclarationAfterStep,
 	PossibleFlowLoop,
+	StageHandler,
 }

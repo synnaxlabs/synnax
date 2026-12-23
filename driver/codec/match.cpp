@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -53,8 +54,10 @@ std::string JSON::Integer::to_string() const {
     return std::to_string(this->bits);
 }
 
-std::pair<JSON::Router, x::errors::Error>
-JSON::Router::create(const std::vector<JSONMessage> &messages) {
+std::pair<JSON::Router, x::errors::Error> JSON::Router::create(
+    const std::vector<JSONMessage> &messages,
+    const std::set<std::size_t> &replies
+) {
     Router r;
     r.names.reserve(messages.size());
     std::optional<std::size_t> first;
@@ -64,16 +67,13 @@ JSON::Router::create(const std::vector<JSONMessage> &messages) {
         const auto &m = messages[i];
         r.names.push_back(m.name);
         if (!m.payload.match.has_value()) {
-            if (r.fallback.has_value())
-                return {
-                    Router{},
-                    x::errors::Error(
-                        CONFIG_ERROR,
-                        "messages " + messages[*r.fallback].name + " and " + m.name +
-                            " both have no match rule"
-                    ),
-                };
-            r.fallback = i;
+            if (auto err = r.fallback.add(
+                    i,
+                    replies,
+                    [&messages](const std::size_t k) { return messages[k].name; },
+                    "match rule"
+                ))
+                return {Router{}, err};
             continue;
         }
         const auto &match = *m.payload.match;
@@ -202,8 +202,10 @@ std::optional<std::size_t> JSON::Router::claim_integer(
     return taken;
 }
 
-std::pair<std::optional<std::size_t>, x::errors::Error>
-JSON::Router::find(const std::vector<std::optional<std::string_view>> &values) {
+std::pair<std::optional<std::size_t>, x::errors::Error> JSON::Router::find(
+    const std::vector<std::optional<std::string_view>> &values,
+    const std::optional<std::size_t> reply
+) {
     std::optional<std::size_t> message;
     std::size_t next = 0;
     if (this->ruled) {
@@ -226,7 +228,7 @@ JSON::Router::find(const std::vector<std::optional<std::string_view>> &values) {
             };
         message = p.message;
     }
-    if (!message.has_value()) message = this->fallback;
+    if (!message.has_value()) message = this->fallback.of(reply);
     return {message, x::errors::NIL};
 }
 

@@ -45,7 +45,7 @@ CSS.applyVars(
 // pointer reset of setupBrowser. Hooks run last-in first-out, so it loads after.
 const { configure } = await import("@testing-library/react");
 // The Lyra testutil imports Testing Library, so it also loads after setupBrowser.
-const { createElementError, preloadTimeLanguage, stubClipboardWriteText } =
+const { createElementError, preloadMath, preloadTimeLanguage, stubClipboardWriteText } =
   await import("@synnaxlabs/lyra/testutil");
 configure({
   // Waits allow 5 s, as in the jsdom setup.
@@ -54,6 +54,7 @@ configure({
   getElementError: createElementError(Number.POSITIVE_INFINITY),
 });
 preloadTimeLanguage();
+preloadMath();
 // A fired event carries no user activation, so the browser refuses each clipboard
 // write. Monaco writes on each click in WebKit, so each spec gets a clipboard that
 // takes them.

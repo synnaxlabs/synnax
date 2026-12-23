@@ -266,10 +266,28 @@ var completions = []completionInfo{
 		Label:        parser.LiteralSEQUENCE,
 		Detail:       "sequence declaration",
 		Doc:          "Declares a sequence (state machine)",
+		Insert:       "sequence ${1:name}() {\n\t$0\n}",
+		Kind:         protocol.CompletionItemKindKeyword,
+		InsertFormat: protocol.InsertTextFormatSnippet,
+		Category:     categoryTopLevelKeyword,
+	},
+	{
+		Label:        parser.LiteralSEQUENCE,
+		Detail:       "sequence declaration",
+		Doc:          "Declares a sequence (state machine)",
 		Insert:       "sequence ${1:name} {\n\t$0\n}",
 		Kind:         protocol.CompletionItemKindKeyword,
 		InsertFormat: protocol.InsertTextFormatSnippet,
-		Category:     categoryTopLevelKeyword | categorySequenceKeyword | categoryStageKeyword,
+		Category:     categorySequenceKeyword | categoryStageKeyword,
+	},
+	{
+		Label:        parser.LiteralSTAGE,
+		Detail:       "stage declaration",
+		Doc:          "Declares a stage within a sequence",
+		Insert:       "stage ${1:name}() {\n\t$0\n}",
+		Kind:         protocol.CompletionItemKindKeyword,
+		InsertFormat: protocol.InsertTextFormatSnippet,
+		Category:     categoryTopLevelKeyword,
 	},
 	{
 		Label:        parser.LiteralSTAGE,
@@ -278,7 +296,7 @@ var completions = []completionInfo{
 		Insert:       "stage ${1:name} {\n\t$0\n}",
 		Kind:         protocol.CompletionItemKindKeyword,
 		InsertFormat: protocol.InsertTextFormatSnippet,
-		Category:     categoryTopLevelKeyword | categorySequenceKeyword | categoryStageKeyword,
+		Category:     categorySequenceKeyword | categoryStageKeyword,
 	},
 	{
 		Label:        parser.LiteralNEXT,
@@ -288,15 +306,6 @@ var completions = []completionInfo{
 		Kind:         protocol.CompletionItemKindKeyword,
 		InsertFormat: protocol.InsertTextFormatPlainText,
 		Category:     categoryStageKeyword,
-	},
-	{
-		Label:        parser.LiteralINLINE,
-		Detail:       "inline stage or sequence",
-		Doc:          "Runs a copy of a stage or sequence in this place",
-		Insert:       "inline ${1:name}",
-		Kind:         protocol.CompletionItemKindKeyword,
-		InsertFormat: protocol.InsertTextFormatSnippet,
-		Category:     categoryTopLevelKeyword | categorySequenceKeyword | categoryStageKeyword,
 	},
 	{
 		Label:        parser.LiteralAUTHORITY,
@@ -447,7 +456,7 @@ func (s *Server) getCompletionItems(
 	prefix string,
 	pos protocol.Position,
 ) []protocol.CompletionItem {
-	cfg := s.parserConfig()
+	cfg := parser.Config{}
 	completionCtx := DetectCompletionContext(doc.displayContent(), pos, cfg)
 
 	if completionCtx == ContextComment || completionCtx == ContextNone {
@@ -479,6 +488,14 @@ func (s *Server) getCompletionItems(
 		}
 	}
 
+	if doc.IR.Symbols == nil && doc.metadata != nil && strings.HasSuffix(prefix, ".") {
+		// A trailing dot does not parse, so the text before it gives the symbols.
+		if content, ok := withoutDotBefore(doc.displayContent(), pos); ok {
+			// The content differs from the document, so it gets its own token cache.
+			tokens := &tokenCache{}
+			_, doc.IR, _ = s.analyze(ctx, doc.URI, content, *doc.metadata, tokens)
+		}
+	}
 	nesting := detectCursorNesting(doc, pos, cfg)
 	items := keywordCompletions(allowedCategories(completionCtx, nesting), prefix)
 	if completionCtx == ContextTypeAnnotation {
@@ -513,6 +530,11 @@ func symbolCompletions(
 		End: pos,
 	}
 	if qualified {
+		if items, ok := copyMemberCompletions(
+			ctx, doc, moduleName, memberPrefix, replace,
+		); ok {
+			return items
+		}
 		return qualifiedCompletions(
 			ctx, doc, root, moduleName, memberPrefix, replace, execFilter, cfg,
 		)
@@ -640,6 +662,60 @@ func qualifiedCompletions(
 	return items
 }
 
+// withoutDotBefore returns content with the dot that ends at pos removed.
+func withoutDotBefore(content string, pos protocol.Position) (string, bool) {
+	offset := 0
+	for i, line := range strings.SplitAfter(content, "\n") {
+		if uint32(i) != pos.Line {
+			offset += len(line)
+			continue
+		}
+		col := lsp.CharacterToByte(line, pos.Character)
+		if col == 0 || col > len(line) || line[col-1] != '.' {
+			return "", false
+		}
+		return content[:offset+col-1] + content[offset+col:], true
+	}
+	return "", false
+}
+
+// copyMemberCompletions returns the members of the body that holder names, if any.
+func copyMemberCompletions(
+	ctx context.Context,
+	doc *document,
+	holder, prefix string,
+	replace protocol.Range,
+) ([]protocol.CompletionItem, bool) {
+	scope := doc.findScopeAtPosition(replace.End)
+	head, tail, _ := strings.Cut(holder, ".")
+	name := parser.Name{Head: head, Tail: tail}
+	variable, path, err := scope.CopyVariable(ctx, name, symbol.WithoutUsageTracking)
+	if err != nil || variable == nil {
+		return nil, false
+	}
+	body := variable.Target
+	if path != "" {
+		if body = copyMember(ctx, scope, name); body == nil {
+			return nil, false
+		}
+	}
+	// No line can name a member inside a stage.
+	if stage, _ := variable.Target.StageHolder(path); stage != nil ||
+		body.Kind == symbol.KindStage {
+		return nil, true
+	}
+	var items []protocol.CompletionItem
+	for _, member := range body.BodyMembers() {
+		if strings.HasPrefix(member.Name, prefix) {
+			items = append(
+				items,
+				qualifiedMemberItem(member, holder+"."+member.Name, replace),
+			)
+		}
+	}
+	return items, true
+}
+
 func resolveCompletionModule(
 	ctx context.Context,
 	doc *document,
@@ -686,6 +762,9 @@ func scopeCompletions(
 			continue
 		}
 		item := symbolCompletionItem(sym)
+		if sym.Kind == symbol.KindChannel {
+			insertChannelText(&item, scope)
+		}
 		if sym.Kind == symbol.KindModule {
 			name, importEdit := importBinding(doc, sym.Name, cfg)
 			if name != sym.Name {
@@ -697,6 +776,14 @@ func scopeCompletions(
 		items = append(items, item)
 	}
 	return items
+}
+
+// insertChannelText makes item, whose label is the path of a channel, insert the text
+// that names the channel at scope.
+func insertChannelText(item *protocol.CompletionItem, scope *symbol.Symbol) {
+	if text := scope.ChannelText(item.Label); text != item.Label {
+		item.InsertText = protocol.NewOptional(text)
+	}
 }
 
 func qualifiedMemberItem(
@@ -953,7 +1040,7 @@ func readImportPath(tokens []antlr.Token, start int) (string, int) {
 // which insert their bare name. The suffix is appended to TextEdit.NewText when set,
 // otherwise to InsertText (falling back to Label when InsertText is empty).
 func applyInvocationSuffix(item *protocol.CompletionItem, sym *symbol.Symbol) {
-	if sym.Kind != symbol.KindFunction && !sym.IsParameterized() {
+	if sym.Kind != symbol.KindFunction && !sym.IsTemplate() {
 		return
 	}
 	suffix := "($0)"
@@ -1091,19 +1178,24 @@ func (s *Server) getAuthorityEntryCompletions(
 	existing := extractAuthorityExistingChannels(
 		doc.displayContent(),
 		pos,
-		s.parserConfig(),
+		parser.Config{},
 	)
 	existingSet := set.New(existing...)
 	var items []protocol.CompletionItem
-	appendChanCompletions := func(name string, t types.Type) {
-		if t.Kind != types.KindChan || existingSet.Contains(name) {
+	appendChanCompletions := func(scope, sym *symbol.Symbol) {
+		if sym.Type.Kind != types.KindChan || existingSet.Contains(sym.Name) {
 			return
 		}
-		items = append(items, protocol.CompletionItem{
-			Label:  name,
+		existingSet.Add(sym.Name)
+		item := protocol.CompletionItem{
+			Label:  sym.Name,
 			Kind:   protocol.CompletionItemKindVariable,
-			Detail: protocol.NewOptional(t.String()),
-		})
+			Detail: protocol.NewOptional(sym.Type.String()),
+		}
+		if sym.Kind == symbol.KindChannel {
+			insertChannelText(&item, scope)
+		}
+		items = append(items, item)
 	}
 	if root != nil {
 		symbols, err := root.Search(ctx, prefix)
@@ -1114,7 +1206,7 @@ func (s *Server) getAuthorityEntryCompletions(
 			)
 		}
 		for _, sym := range symbols {
-			appendChanCompletions(sym.Name, sym.Type)
+			appendChanCompletions(root, sym)
 		}
 	}
 	if doc.IR.Symbols != nil {
@@ -1126,7 +1218,7 @@ func (s *Server) getAuthorityEntryCompletions(
 			)
 		}
 		for _, scope := range scopes {
-			appendChanCompletions(scope.Name, scope.Type)
+			appendChanCompletions(doc.IR.Symbols, scope)
 		}
 	}
 	return items
@@ -1144,7 +1236,7 @@ func (s *Server) resolveFunctionType(
 		}
 		sym, err := scope.ResolveCallee(ctx, name, "", symbol.WithoutUsageTracking)
 		if err == nil &&
-			(sym.Type.Kind == types.KindFunction || sym.IsParameterized()) {
+			(sym.Type.Kind == types.KindFunction || sym.IsTemplate()) {
 			return sym.Type, true
 		}
 	}
@@ -1160,22 +1252,26 @@ func (s *Server) collectSymbols(
 ) []protocol.CompletionItem {
 	seen := make(set.Set[string])
 	var items []protocol.CompletionItem
-	addItem := func(name string, t types.Type) {
-		if seen.Contains(name) || !filter(t) {
+	addItem := func(scope, sym *symbol.Symbol) {
+		if seen.Contains(sym.Name) || !filter(sym.Type) {
 			return
 		}
-		seen.Add(name)
-		items = append(items, protocol.CompletionItem{
-			Label:  name,
+		seen.Add(sym.Name)
+		item := protocol.CompletionItem{
+			Label:  sym.Name,
 			Kind:   protocol.CompletionItemKindVariable,
-			Detail: protocol.NewOptional(t.String()),
-		})
+			Detail: protocol.NewOptional(sym.Type.String()),
+		}
+		if sym.Kind == symbol.KindChannel {
+			insertChannelText(&item, scope)
+		}
+		items = append(items, item)
 	}
 	if root != nil {
 		symbols, err := root.Search(ctx, prefix)
 		if err == nil {
 			for _, sym := range symbols {
-				addItem(sym.Name, sym.Type)
+				addItem(root, sym)
 			}
 		}
 	}
@@ -1183,7 +1279,7 @@ func (s *Server) collectSymbols(
 		scopes, err := doc.IR.Symbols.Search(ctx, prefix)
 		if err == nil {
 			for _, scope := range scopes {
-				addItem(scope.Name, scope.Type)
+				addItem(doc.IR.Symbols, scope)
 			}
 		}
 	}

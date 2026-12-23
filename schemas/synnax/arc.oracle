@@ -100,29 +100,22 @@ Base struct {
 
 Arc union on type Type extends Base {
     automation {
-        program      program.Program? {
+        program program.Program? {
             @doc value  """
                 is the compiled module output including IR and WebAssembly bytecode.
             """
             @go marshal omit
             @include
         }
-        changes      Change[]         {
+        changes Change[]         {
             @doc value  "is what changed in the automation since its task was deployed."
             @go marshal omit
             @include
             @pb number  4
         }
-        calculations Calculation[]    {
-            @doc value  """
-                are the calculated channels that the program reads, nested ones
-                included. Dependencies come before the channels that read them.
-            """
-            @go marshal omit
-        }
 
         @doc value   "is an Arc that runs on a rack as a task."
-        @pb reserved 2
+        @pb reserved 2 3
     }
     module {
         status Status? {
@@ -336,11 +329,25 @@ Where filter Arc {
 }
 
 Calculation struct {
-    channel channel.Key     {
+    channel    channel.Key     {
         @doc value "is the key of the calculated channel."
     }
-    program program.Program {
+    primary    channel.Key     {
+        @doc value """
+            is the key of the input whose stamps time the channel: each output takes the
+            clock of the series of primary that it came from. It is zero when the
+            channel has a clock of its own, and when the inputs pair by arrival, so the
+            outputs have no clock.
+        """
+    }
+    program    program.Program {
         @doc value "is the compiled module that computes the channel."
+    }
+    cumulative bool = false {
+        @doc value """
+            is true when a value of the channel depends on every sample since the
+            calculation started, so a read of stored samples cannot give a live value.
+        """
     }
 
     @doc value "is a calculated channel that an automation reads, compiled to a module."

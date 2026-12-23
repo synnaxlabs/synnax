@@ -15,6 +15,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -646,6 +647,68 @@ TEST(TestCommonReadTask, testMultiStartStop) {
     EXPECT_EQ(stop_state2.variant, synnax::status::VARIANT_SUCCESS);
 }
 
+/// @brief a source of one channel whose type a spec changes after the task configures.
+class TypedSource final : public Source {
+    std::shared_ptr<x::telem::DataType> data_type;
+    pipeline::testutil::Source wrapped;
+
+public:
+    TypedSource(
+        std::shared_ptr<x::telem::DataType> data_type,
+        const std::shared_ptr<std::vector<x::telem::Frame>> &reads
+    ):
+        data_type(std::move(data_type)), wrapped(reads) {}
+
+    [[nodiscard]] synnax::framer::WriterConfig writer_config() const override {
+        return {.channels = {1}};
+    }
+
+    [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override {
+        synnax::channel::Channel ch;
+        ch.key = 1;
+        ch.data_type = *this->data_type;
+        return {ch};
+    }
+
+    ReadResult read(x::breaker::Breaker &breaker, x::telem::Frame &data) override {
+        ReadResult res;
+        pipeline::Authorities authorities;
+        res.error = this->wrapped.read(breaker, data, authorities);
+        return res;
+    }
+};
+
+/// @brief it should name the types of the source's channels at configure on every
+/// open of its writer, after a channel edit and a stop and start.
+TEST(TestCommonReadTask, testNamesTheConfiguredTypesOnEachOpen) {
+    x::breaker::Breaker cancel;
+    auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
+    synnax::task::Task t;
+    t.key = x::uuid::create();
+    const auto ctx = create_context();
+    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    for (int i = 0; i < 30; i++)
+        reads->emplace_back(1, x::telem::Series(1.5f));
+    auto data_type = std::make_shared<x::telem::DataType>(x::telem::FLOAT32_T);
+    ReadTask read_task(
+        t,
+        ctx,
+        x::breaker::default_config("types"),
+        std::make_unique<TypedSource>(data_type, reads),
+        factory
+    );
+    using Types = std::unordered_map<synnax::channel::Key, x::telem::DataType>;
+    ASSERT_TRUE(read_task.start("start_1", cancel));
+    x::defer::defer stop([&] { read_task.stop("", false); });
+    ASSERT_EVENTUALLY_EQ(factory->writer_opens.load(std::memory_order_acquire), 1);
+    ASSERT_EQ(factory->config.data_types, (Types{{1, x::telem::FLOAT32_T}}));
+    ASSERT_TRUE(read_task.stop("stop_1", true));
+    *data_type = x::telem::FLOAT64_T;
+    ASSERT_TRUE(read_task.start("start_2", cancel));
+    ASSERT_EVENTUALLY_EQ(factory->writer_opens.load(std::memory_order_acquire), 2);
+    ASSERT_EQ(factory->config.data_types, (Types{{1, x::telem::FLOAT32_T}}));
+}
+
 /// @brief it should report error status when read fails during operation.
 TEST(TestCommonReadTask, testReadError) {
     x::breaker::Breaker cancel;
@@ -952,6 +1015,66 @@ TEST(TestCommonReadTask, testTemporaryErrorWarningShowsRetry) {
     EXPECT_EQ(statuses[2].message, "Task running");
 }
 
+/// @brief a source with one float64 channel that returns one value with each read, and
+/// the error of the read in a script.
+class TareSource final : public Source {
+    std::vector<std::pair<double, x::errors::Error>> script;
+    size_t reads = 0;
+
+    [[nodiscard]] synnax::framer::WriterConfig writer_config() const override {
+        return synnax::framer::WriterConfig();
+    }
+
+    [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override {
+        synnax::channel::Channel ch;
+        ch.key = 1;
+        ch.data_type = x::telem::FLOAT64_T;
+        return {ch};
+    }
+
+public:
+    explicit TareSource(std::vector<std::pair<double, x::errors::Error>> script):
+        script(std::move(script)) {}
+
+    ReadResult read(x::breaker::Breaker &, x::telem::Frame &fr) override {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        if (this->reads >= this->script.size()) return {};
+        const auto &[value, err] = this->script[this->reads++];
+        fr.emplace(1, x::telem::Series(value));
+        return {.error = err};
+    }
+};
+
+/// @brief it should tare a frame that comes with a temporary read error, as it tares
+/// a frame with no error.
+TEST(TestCommonReadTask, testTaresFrameOfTemporaryError) {
+    x::breaker::Breaker cancel;
+    const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
+    synnax::task::Task t;
+    t.key = x::uuid::create();
+    const auto ctx = create_context();
+    auto breaker_config = x::breaker::default_config("tare");
+    breaker_config.base_interval = x::telem::MILLISECOND;
+    ReadTask read_task(
+        t,
+        ctx,
+        breaker_config,
+        std::make_unique<TareSource>(std::vector<std::pair<double, x::errors::Error>>{
+            {5.0, errors::TEMPORARY_HARDWARE_ERROR},
+            {7.0, x::errors::NIL},
+        }),
+        factory
+    );
+    synnax::task::Command tare{.type = "tare"};
+    read_task.exec(tare, cancel);
+    read_task.start("start_cmd", cancel);
+    x::defer::defer stop([&] { read_task.stop("", false); });
+    ASSERT_EVENTUALLY_GE(factory->writes->size(), 2);
+    read_task.stop("stop_cmd", true);
+    EXPECT_EQ(factory->writes->at(0).at<double>(1, 0), 0.0);
+    EXPECT_EQ(factory->writes->at(1).at<double>(1, 0), 2.0);
+}
+
 /// @brief it should send no queued status while the stop of a removed task waits on
 /// hardware.
 TEST(TestCommonReadTask, testRemovalSendsNoQueuedStatus) {
@@ -1156,6 +1279,55 @@ TEST(BaseReadTaskConfigTest, testSampleRateLessThanStreamRate) {
     auto p = x::json::Parser(j);
     [[maybe_unused]] auto _ = BaseReadTaskConfig(p);
     ASSERT_MATCHES(p.error(), x::errors::VALIDATION);
+}
+
+/// @brief it should refuse a sample rate too many times the stream rate.
+TEST(BaseReadTaskConfigTest, testRateRatioTooLarge) {
+    const x::json::json j{{"sample_rate", 1e17}, {"stream_rate", 1.0}};
+    auto p = x::json::Parser(j);
+    const auto cfg = BaseReadTaskConfig(p);
+    ASSERT_MATCHES(p.error(), x::errors::VALIDATION);
+    EXPECT_TRUE(p.field_has_err("sample_rate"));
+    EXPECT_EQ(cfg.chan_samples_per_read(), 0);
+}
+
+/// @brief it should accept a sample rate at the largest allowed multiple of the stream
+/// rate.
+TEST(BaseReadTaskConfigTest, testRateRatioAtBound) {
+    const x::json::json j{
+        {"sample_rate", static_cast<double>(MAX_SAMPLES_PER_READ)},
+        {"stream_rate", 1.0}
+    };
+    auto p = x::json::Parser(j);
+    const auto cfg = BaseReadTaskConfig(p);
+    ASSERT_NIL(p.error());
+    EXPECT_EQ(cfg.chan_samples_per_read(), MAX_SAMPLES_PER_READ);
+}
+
+/// @brief it should refuse a read that holds too many samples across its channels.
+TEST(BaseReadTaskConfigTest, testReadSizeTooLarge) {
+    x::json::Parser p(x::json::json::object());
+    BaseReadTaskConfig::check_read_size(p, MAX_SAMPLES_PER_READ / 10, 11);
+    ASSERT_MATCHES(p.error(), x::errors::VALIDATION);
+    EXPECT_TRUE(p.field_has_err("sample_rate"));
+}
+
+/// @brief it should refuse a read size whose product does not fit in a size_t.
+TEST(BaseReadTaskConfigTest, testReadSizeOverflows) {
+    x::json::Parser p(x::json::json::object());
+    BaseReadTaskConfig::check_read_size(
+        p,
+        std::numeric_limits<std::size_t>::max() / 2 + 1,
+        2
+    );
+    ASSERT_MATCHES(p.error(), x::errors::VALIDATION);
+}
+
+/// @brief it should accept a read size at the bound.
+TEST(BaseReadTaskConfigTest, testReadSizeAtBound) {
+    x::json::Parser p(x::json::json::object());
+    BaseReadTaskConfig::check_read_size(p, MAX_SAMPLES_PER_READ / 10, 10);
+    ASSERT_NIL(p.error());
 }
 
 /// @brief it should accept missing stream_rate when marked as optional.

@@ -13,14 +13,12 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -28,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
-	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
@@ -38,23 +35,10 @@ import (
 // with and without their uses. Each channel sits in three schematics, and the subject
 // can retrieve channels and schematics.
 func BenchmarkRetrieveUses(b *testing.B) {
-	gomega.RegisterTestingT(b)
-	node := disttestutil.OpenNode(b.Context())
-	layer, err := svclayer.Open(b.Context(), node)
-	if err != nil {
-		b.Fatalf("failed to open the layer: %v", err)
-	}
-	defer func() {
-		if err := layer.Close(b.Context()); err != nil {
-			b.Errorf("failed to close the layer: %v", err)
-		}
-		if err := node.Close(); err != nil {
-			b.Errorf("failed to close the node: %v", err)
-		}
-	}()
-	retrieve := benchRetrieve(b, node.DB, layer)
-	subject := benchSubject(b, node.DB, layer)
-	keys := createUsedChannels(b, node.DB, layer)
+	db, layer := openBenchLayer(b)
+	retrieve := benchRetrieve(b, db, layer)
+	subject := benchSubject(b, db, layer)
+	keys := createUsedChannels(b, db, layer)
 	run := func(b *testing.B, uses bool) {
 		b.Helper()
 		b.ReportAllocs()
@@ -73,6 +57,33 @@ func BenchmarkRetrieveUses(b *testing.B) {
 	}
 	b.Run("page", func(b *testing.B) { run(b, false) })
 	b.Run("page_uses", func(b *testing.B) { run(b, true) })
+	for _, tc := range []struct {
+		name  string
+		where channel.Where
+	}{
+		{"key", channel.Where{Key: &filter.Set[channel.Key]{Eq: &keys[0]}}},
+		{"name", channel.Where{Name: &filter.String{Eq: new("bench_used_0")}}},
+	} {
+		for _, uses := range []bool{false, true} {
+			name := tc.name
+			if uses {
+				name += "_uses"
+			}
+			b.Run(name, func(b *testing.B) {
+				req := apichannel.RetrieveRequest{Where: &tc.where, IncludeUses: uses}
+				b.ReportAllocs()
+				for b.Loop() {
+					res, err := retrieve(subject, req)
+					if err != nil {
+						b.Fatal(err)
+					}
+					if len(res.Channels) != 1 || res.Channels[0].Key != keys[0] {
+						b.Fatal("expected the first channel")
+					}
+				}
+			})
+		}
+	}
 }
 
 // benchRetrieve returns the retrieve route as the API layer binds it.
@@ -82,19 +93,7 @@ func benchRetrieve(
 	layer *service.Layer,
 ) freighter.UnaryHandler[apichannel.RetrieveRequest, apichannel.RetrieveResponse] {
 	b.Helper()
-	svc, err := apichannel.NewService(apichannel.ServiceConfig{
-		DB:          db,
-		RBAC:        layer.RBAC,
-		Channel:     layer.Channel,
-		Status:      layer.Status,
-		Calculation: layer.Calculation,
-		Holders:     layer.TaskHolders,
-		Impact:      layer.Impact,
-		Tree:        layer.Tree,
-	})
-	if err != nil {
-		b.Fatalf("failed to open the API service: %v", err)
-	}
+	svc := openBenchService(b, db, layer)
 	binder, err := bind.NewService(bind.ServiceConfig{
 		IdempotencySecret: []byte("secret"),
 		Holders:           layer.TaskHolders,
@@ -158,7 +157,7 @@ func createUsedChannels(b *testing.B, db *gorp.DB, layer *service.Layer) channel
 	for i := range 30 {
 		sch := schematic.Schematic{Name: fmt.Sprintf("bench_%d", i), Project: &proj.Key}
 		for j := range 10 {
-			var value schematic.ValueNodeConfig
+			var value schematic.ReadoutNodeConfig
 			value.SetDefaults()
 			value.Channel = keys[(i*10+j)%len(keys)]
 			sch.Nodes = append(sch.Nodes, schematic.Node{

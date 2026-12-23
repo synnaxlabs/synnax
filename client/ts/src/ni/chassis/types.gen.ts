@@ -147,7 +147,7 @@ const chassisZSchema = z.object({
   /** status is the current operational status of the chassis. */
   status: statusZ.optional(),
   /** group is the group the chassis sits in, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
 });
 type ChassisZSchema = typeof chassisZSchema;
 export interface ChassisZ extends ChassisZSchema {}

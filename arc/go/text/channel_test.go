@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	xdiagnostics "github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -85,8 +86,13 @@ var _ = Describe("Channel", func() {
 		Entry("an alias in a function",
 			"func h() f32 {\n    x := frame\n    return x\n}", "frame", 3, 11),
 		Entry("a variable that reads the channel", "x := frame * 2", "frame", 1, 5),
-		Entry("a reassigned variable that reads the channel",
-			"sequence main {\n    r := level + 1\n    r = frame + 2\n}", "frame", 3, 8),
+		Entry(
+			"a reassigned variable that reads the channel",
+			"sequence main() {\n    r := level + 1\n    r = frame + 2\n}",
+			"frame",
+			3,
+			8,
+		),
 		Entry("a flow in a stage", inStage("frame -> level"), "frame", 3, 8),
 		Entry(
 			"a read in a function",
@@ -121,7 +127,7 @@ var _ = Describe("Channel", func() {
 		"Should accept a channel that Arc has no type for where code uses its key",
 		func(ctx SpecContext, source string) {
 			inter, diagnostics := analyze(ctx, "import control\n"+source)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			Expect(inter.Nodes).To(ContainElement(SatisfyAll(
 				HaveField("Type", "control.set_authority"),
 				HaveField("Channels.Write", HaveKey(uint32(952))),

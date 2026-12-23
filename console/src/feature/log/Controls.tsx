@@ -14,6 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Log as Base } from "@synnaxlabs/pluto";
 import { location } from "@synnaxlabs/x";
@@ -126,7 +127,7 @@ const Search = ({ onClose, autoFocus }: SearchProps): ReactElement => {
 export const Controls = (): ReactElement => {
   const key = Base.useKey();
   const hold = Session.Log.useSelectHold();
-  const unread = Base.useUnread();
+  const unseen = Base.useUnseen();
   const dispatch = Session.useDispatch();
   const search = Session.Log.useSelectSearch();
   // A stored search shows, so the lines it hides are never a surprise. Only a
@@ -166,29 +167,35 @@ export const Controls = (): ReactElement => {
         >
           <Icon.Search />
         </Button.Toggle>
-        <Button.Toggle
-          value={hold}
-          onChange={handleHoldChange}
-          size="small"
-          aria-label="Pause scrolling"
-          className={CSS.cls(hold && Vis.CONTROLS_PINNED_CLASS)}
-          tooltipLocation={rowTooltipLocation}
-          tooltip={
-            <Text.Text level="small" color={11}>
-              {`${hold ? "Resume" : "Pause"} scrolling`}
-              <Shortcut.Text command={Base.HOLD_COMMAND} level="small" />
-            </Text.Text>
-          }
+        <div
+          className={CSS.cls(
+            CSS.BE("log-controls", "hold"),
+            hold && Vis.CONTROLS_PINNED_CLASS,
+          )}
         >
-          {hold ? <Icon.Play /> : <Icon.Pause />}
-          {hold && unread && (
-            <span
-              role="img"
+          <Button.Toggle
+            value={hold}
+            onChange={handleHoldChange}
+            size="small"
+            aria-label="Pause scrolling"
+            tooltipLocation={rowTooltipLocation}
+            tooltip={
+              <Text.Text level="small" color={11}>
+                {`${hold ? "Resume" : "Pause"} scrolling`}
+                <Shortcut.Text command={Base.HOLD_COMMAND} level="small" />
+              </Text.Text>
+            }
+          >
+            {hold ? <Icon.Play /> : <Icon.Pause />}
+          </Button.Toggle>
+          {hold && unseen && (
+            <Status.Indicator
+              variant="success"
               aria-label="New lines"
-              className={CSS.BE("log-controls", "unread")}
+              className={CSS.BE("log-controls", "unseen")}
             />
           )}
-        </Button.Toggle>
+        </div>
       </Flex.Box>
       {searchView !== "closed" && (
         <Search onClose={closeSearch} autoFocus={searchView === "opened"} />

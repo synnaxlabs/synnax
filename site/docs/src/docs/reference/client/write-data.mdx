@@ -2,8 +2,7 @@
 title: "Write data"
 description:
   "Write samples to channels with the Python and TypeScript clients: one-call writes,
-  writers, auto-commit, writer modes, auto-index, and the rules of writes."
-clients: ["python", "typescript"]
+  writers, auto-commit, writer modes, arrival times, and the rules of writes."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -18,9 +17,8 @@ export const components = mdxOverrides;
 Write samples that you already have in one call. To write samples as they arrive, open a
 writer. Every write must obey [the rules of writes](#the-rules-of-writes).
 
-The examples on this page use an index channel `time` and a data channel `temperature`
-that `time` indexes. To create channels like these, see
-[Create channels](/reference/channels/create).
+The examples on this page write to a data channel `temperature`. To create a channel
+like this, see [Create channels](/reference/channels/create).
 
 <Divider.Divider x />
 
@@ -28,7 +26,7 @@ that `time` indexes. To create channels like these, see
 
 `write` stores samples that you already have, such as data from a file:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs unavailable={{ console: "The Console cannot import samples." }}>
 
   <Fragment slot="python">
 
@@ -76,16 +74,18 @@ to the Core. Use a writer instead.
 ## Write with a writer
 
 A writer stays open and writes many frames to its channels. Open it with the channels it
-writes to. Each index starts at the first timestamp written to it:
+writes to, and give the time of the samples as `time` in each write:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "A writer is part of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
 ```python
-with client.open_writer(
-    channels=["time", "temperature"],
-) as writer:
+with client.open_writer(channels=["temperature"]) as writer:
     for i in range(100):
         writer.write({"time": sy.Timestamp.now(), "temperature": 20 + i * 0.1})
         sy.sleep(0.1)
@@ -98,9 +98,7 @@ The `with` block closes the writer, also when the code raises an error.
   <Fragment slot="typescript">
 
 ```typescript
-await using writer = await client.openWriter({
-  channels: ["time", "temperature"],
-});
+await using writer = await client.openWriter({ channels: ["temperature"] });
 for (let i = 0; i < 100; i++) {
   await writer.write({ time: TimeStamp.now(), temperature: 20 + i * 0.1 });
   await new Promise((resolve) => setTimeout(resolve, 100));
@@ -168,13 +166,26 @@ writer mode sets which of the two the Core does:
   ]}
 />
 
+### The time of a write
+
+In a write, `time` holds the time of the samples, whatever the index channels are named.
+The client sends it to the index channel of each channel in the write. A write that also
+names an index channel keeps the samples given for that index channel.
+
+To write to a channel named `time`, use its key. A write fails when its `time` is the
+time of no channel.
+
 ### Write formats
 
 `write` takes the samples in several shapes. When a write holds samples for one channel
 of an index, it must hold samples for all the channels of the writer that share that
 index, as [Rule 1](#rule-1) says.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "A writer is part of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -196,8 +207,12 @@ writer.write({
 # A list of channels and a list of samples.
 writer.write(["time", "temperature"], [[now], [22.5]])
 
-# A DataFrame, with one column for each channel.
+# A DataFrame, with one column for each channel. A blank or NaN cell raises a
+# ValueError. To store NaN, use a dictionary.
 writer.write(pd.DataFrame({"time": [now], "temperature": [22.5]}))
+
+# With no time column, a DatetimeIndex is the time. One with no time zone is UTC.
+writer.write(pd.DataFrame({"temperature": [22.5]}, index=pd.to_datetime([now])))
 
 # A frame.
 writer.write(sy.Frame({"time": [now], "temperature": [22.5]}))
@@ -237,13 +252,53 @@ await writer.write(
 );
 ```
 
+An array holds many samples, one for each item. An object that you write to a `json`
+channel is one sample, and so is a `Uint8Array` that you write to a `bytes` or `video`
+channel. To write one `json` sample that is an array, wrap it in a list. A `json` value
+that `at` or `latest` returns can be an array, so write it back as `[value]`.
+
+In this example, `valve_state` is a `json` channel and `packet` is a `bytes` channel.
+Both are [virtual channels](/reference/channels/create#create-a-virtual-channel), so the
+writes need no index:
+
+```typescript
+await using writer = await client.openWriter({ channels: ["valve_state", "packet"] });
+
+// One sample.
+await writer.write("valve_state", { valve: "open" });
+await writer.write("packet", new Uint8Array([255, 0, 254]));
+
+// Two samples.
+await writer.write("valve_state", [{ valve: "open" }, { valve: "closed" }]);
+
+// One sample that is an array.
+await writer.write("valve_state", [[1, 2]]);
+```
+
   </Fragment>
 
 </Client.Tabs>
 
 Channels with the `string` or `json` data type take strings and objects in the same
-writes. For more about frames, see
-[Series and frames](/reference/client/series-and-frames).
+writes. The clients keep the keys of `json` samples as you write them. For more about
+frames, see [Series and frames](/reference/client/series-and-frames).
+
+In TypeScript, a `json` sample stores `null` as `null`, and these values in another
+form:
+
+| Value                              | Stored as            |
+| ---------------------------------- | -------------------- |
+| `bigint`                           | A string.            |
+| `NaN`, `Infinity`, and `-Infinity` | A string.            |
+| `Uint8Array`                       | A string in base64.  |
+| `BigInt64Array`, `BigUint64Array`  | An array of strings. |
+| Other typed arrays                 | An array of numbers. |
+
+These forms are the same as in the protobuf JSON format. A read gives back the stored
+form, such as `"123"` or `"NaN"`, because a `json` sample has no type to convert it
+back. To get a `bigint` again, parse the sample with a schema such as
+`z.coerce.bigint()`. Zod number schemas refuse `NaN` and infinite values, so turn those
+strings back with `Number`, such as `z.enum(["NaN", "Infinity"]).transform(Number)`.
 
 ### Errors
 
@@ -252,8 +307,37 @@ writes. For more about frames, see
 more writes: close it, and open a new writer.
 
 After you close the writer, `write` and `commit` raise `sy.WriterClosed` in Python and
-`framer.WriterClosedError` in TypeScript. When the Core ends the stream first, Python
-raises `EOF`, and in TypeScript the next `write` returns with no error.
+`framer.WriterClosedError` in TypeScript. When the Core ends the stream first with no
+error, the next `write` raises `EOF` in Python and `framer.WriterClosedError` in
+TypeScript.
+
+In TypeScript, `onEnd` tells you at once that the Core or the connection ended the
+writer, with no other call. It does not run when you close the writer:
+
+```typescript
+const writer = await client.openWriter({ channels: "valve_cmd" });
+writer.onEnd((err) => console.error("The writer ended:", err.message));
+```
+
+### Write with asyncio in Python
+
+`open_async_writer` gives a writer for `asyncio` code. It has the same options and
+methods as `open_writer`, and you await each method:
+
+```python
+import asyncio
+
+async with await client.open_async_writer(channels=["temperature"]) as writer:
+    for i in range(100):
+        await writer.write({"time": sy.Timestamp.now(), "temperature": 20 + i * 0.1})
+        await asyncio.sleep(0.1)
+```
+
+Make one call at a time: a call made while another one runs raises a `RuntimeError`.
+When a `write` is canceled, for example by `asyncio.timeout`, the writer stays usable,
+but the Core can still receive the samples. After a canceled `commit`, `commit_result`,
+or `set_authority`, each later call raises a `RuntimeError`. Close the writer and open a
+new one.
 
 <Divider.Divider x />
 
@@ -289,13 +373,17 @@ refused a write since the last commit. When the commit itself lacked control, `e
 zero. The writer stays open, so it can write again when it gets control back. See
 [control authority](/reference/control/authority).
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "A writer is part of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
 ```python
 with client.open_writer(
-    channels=["time", "temperature"],
+    channels=["temperature"],
     enable_auto_commit=False,
 ) as writer:
     for path in files:
@@ -310,7 +398,7 @@ with client.open_writer(
 
 ```typescript
 await using writer = await client.openWriter({
-  channels: ["time", "temperature"],
+  channels: ["temperature"],
   enableAutoCommit: false,
 });
 for (const path of files) {
@@ -351,13 +439,17 @@ Set <Client.Var py="mode" ts="mode" /> when you open the writer:
 - <Client.Var py="persist_stream" ts="persistStream" /> -> the Core stores the samples
 and sends them to streamers. This is the default.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "A writer is part of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
 ```python
 writer = client.open_writer(
-    channels=["time", "temperature"],
+    channels=["temperature"],
     mode="persist",
 )
 ```
@@ -368,7 +460,7 @@ writer = client.open_writer(
 
 ```typescript
 const writer = await client.openWriter({
-  channels: ["time", "temperature"],
+  channels: ["temperature"],
   mode: "persist",
 });
 ```
@@ -381,22 +473,26 @@ const writer = await client.openWriter({
 
 ## Write without timestamps
 
-With <Client.Var py="auto_index" ts="autoIndex" /> on, the Core makes the timestamps.
-Each write that leaves out the index channel gets the time at which the Core receives
-it. The samples in one write are 1 nanosecond apart. When the writer is also open on the
-index channel, a write that includes it uses your timestamps.
+With <Client.Var py="arrival_timed" ts="arrivalTimed" /> on, the Core makes the
+timestamps. Each write gets the time at which the Core receives it. The samples in one
+write are 1 nanosecond apart. A write that includes the index channel fails. To write
+some data with your own timestamps, close this writer and open one without this option.
 
 These timestamps always increase and never repeat. Do not use this for a write that
 holds many samples taken over time.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "A writer is part of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
 ```python
 with client.open_writer(
     channels=["temperature"],
-    auto_index=True,
+    arrival_timed=True,
 ) as writer:
     writer.write({"temperature": 22.5})
 ```
@@ -410,7 +506,7 @@ With no `start`, the Core uses the current time.
 ```typescript
 await using writer = await client.openWriter({
   channels: ["temperature"],
-  autoIndex: true,
+  arrivalTimed: true,
 });
 await writer.write("temperature", 22.5);
 ```
@@ -421,15 +517,19 @@ With no `start`, the Core uses the current time.
 
 </Client.Tabs>
 
-The writer adds the index channel of `temperature` by itself. The timestamps include the
-time that a sample takes to reach the Core. For sensor data, send the time at which you
-read each sample.
+The Core stamps the samples when each write arrives, so a write holds no time. The
+timestamps include the time that a sample takes to reach the Core. For sensor data, send
+the time at which you read each sample.
 
 <Divider.Divider x />
 
 ## Writer options
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "A writer is part of the Python and TypeScript clients.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -469,9 +569,23 @@ read each sample.
   With auto-commit on, how often the Core saves its index of the samples to disk.
 </Field.Item>
 
-<Field.Item name="auto_index" id="python-auto-index" type="bool" default="False">
+<Field.Item name="arrival_timed" id="python-arrival-timed" type="bool" default="False">
   The Core makes the timestamps. See [write without
   timestamps](#write-without-timestamps).
+</Field.Item>
+
+<Field.Item name="time_groups" id="python-time-groups" type="list[list[str | int]]">
+  The channels that share their times, as a list of groups. Each data channel with no
+  index channel is in one group, and a write holds all or none of the channels of a
+  group. A channel with an index channel that is in no group takes the times of its
+  index channel. Without `time_groups`, the channels of one index channel are a group,
+  and the channels with no index channel share one time, and a write can hold some of
+  them.
+</Field.Item>
+
+<Field.Item name="time_of" id="python-time-of" type="str | int">
+  A channel whose stored timestamps the samples take, in order, from `start`. Use it to
+  add data to times that are already stored.
 </Field.Item>
 
 <Field.Item
@@ -567,9 +681,28 @@ read each sample.
   With auto-commit on, how often the Core saves its index of the samples to disk.
 </Field.Item>
 
-<Field.Item name="autoIndex" id="typescript-auto-index" type="boolean" default="false">
+<Field.Item
+  name="arrivalTimed"
+  id="typescript-arrival-timed"
+  type="boolean"
+  default="false"
+>
   The Core makes the timestamps. See [write without
   timestamps](#write-without-timestamps).
+</Field.Item>
+
+<Field.Item name="timeGroups" id="typescript-time-groups" type="(string | number)[][]">
+  The channels that share their times, as a list of groups. Each data channel with no
+  index channel is in one group, and a write holds all or none of the channels of a
+  group. A channel with an index channel that is in no group takes the times of its
+  index channel. Without `timeGroups`, the channels of one index channel are a group,
+  and the channels with no index channel share one time, and a write can hold some of
+  them.
+</Field.Item>
+
+<Field.Item name="timeOf" id="typescript-time-of" type="string | number">
+  A channel whose stored timestamps the samples take, in order, from `start`. Use it to
+  add data to times that are already stored.
 </Field.Item>
 
 <Field.Item
@@ -651,9 +784,10 @@ These writes are not valid:
 Write to an index channel before or together with its data channels.
 
 A writer that is open on `time` and `temperature` must write `time` in each write,
-unless auto-index is on. To write only `temperature`, open a writer on `temperature`
-alone after the timestamps are in `time`, with `start` at the first of those timestamps.
-Use this to calculate a new channel from stored data with the same index.
+unless the Core makes the timestamps. To write only `temperature` after the timestamps
+are in `time`, open a writer on `temperature` with <Client.Var py="time_of" ts="timeOf"
+/> set to `time`. Its samples take the stored timestamps in order. Use this to calculate
+a new channel from stored data with the same index.
 
 ### What the rules mean for your channels
 

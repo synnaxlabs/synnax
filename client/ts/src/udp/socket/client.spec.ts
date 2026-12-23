@@ -10,11 +10,16 @@
 import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
-import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  expectGroupMove,
+  expectLive,
+  subscribeSearch,
+  waitForStreamLive,
+} from "@/testutil";
 import { udp } from "@/udp";
 
 const client = createTestClient();
@@ -45,32 +50,30 @@ describe("UDP socket", async () => {
     });
 
     it("should keep the channels that deploys made", async () => {
-      const [index, lat, cmd] = await client.channels.create([
-        { name: `udp_time_${id.create()}`, dataType: "timestamp", isIndex: true },
+      const [lat, cmd] = await client.channels.create([
         { name: `udp_lat_${id.create()}`, dataType: "float64", virtual: true },
         { name: `udp_cmd_${id.create()}`, dataType: "float64", virtual: true },
       ]);
       const s = await client.udp.sockets.create({
         ...createNew(),
-        reads: { "entry#message": { index: index.key, channels: { "/lat": lat.key } } },
+        reads: { "entry#message": { channels: { "/lat": lat.key } } },
         writes: { "target#cmd": { channel: cmd.key } },
       });
       const retrieved = await client.udp.sockets.retrieve({ key: s.key });
       expect(retrieved.reads).toEqual({
-        "entry#message": { index: index.key, channels: { "/lat": lat.key } },
+        "entry#message": { channels: { "/lat": lat.key } },
       });
       expect(retrieved.writes).toEqual({ "target#cmd": { channel: cmd.key } });
     });
 
     it("should set the reads and writes of a socket", async () => {
-      const [index, lat, cmd] = await client.channels.create([
-        { name: `udp_time_${id.create()}`, dataType: "timestamp", isIndex: true },
+      const [lat, cmd] = await client.channels.create([
         { name: `udp_lat_${id.create()}`, dataType: "float64", virtual: true },
         { name: `udp_cmd_${id.create()}`, dataType: "float64", virtual: true },
       ]);
       const s = await create();
       const reads = {
-        "entry_1#message": { index: index.key, channels: { "/lat_deg": lat.key } },
+        "entry_1#message": { channels: { "/lat_deg": lat.key } },
       };
       const writes = { "target_1#cmd_value": { channel: cmd.key } };
       await client.udp.sockets.dispatch(s.key, [
@@ -244,7 +247,7 @@ describe("UDP socket", async () => {
           s.key,
           udp.socket.set({ path: ["key"], value: uuid.create() }),
         ),
-      ).rejects.toThrow();
+      ).rejects.toThrow(`no editable field at "key"`);
       expect((await client.udp.sockets.retrieve({ key: s.key })).key).toBe(s.key);
     });
 
@@ -292,6 +295,33 @@ describe("UDP socket", async () => {
       await setRemote(undefined);
       await setRemote(s.remote);
       await setRemote(null);
+    });
+
+    it("should set and clear the local host and port in both sessions", async () => {
+      const s = await create();
+      await other.udp.sockets.retrieve({ key: s.key });
+      await waitForStreamLive(other.connection);
+      const local = client.udp.sockets.watch(s.key);
+      const remote = other.udp.sockets.watch(s.key);
+      const setLocal = async (
+        field: "host" | "port",
+        value: string | number | null | undefined,
+      ): Promise<void> => {
+        const before = expectLive(local.getCached()).local;
+        await client.udp.sockets.dispatch(
+          s.key,
+          udp.socket.set({ path: ["local", field], value }),
+        );
+        const expected = { ...before, [field]: value ?? undefined };
+        expect(expectLive(local.getCached()).local).toEqual(expected);
+        await expect.poll(() => expectLive(remote.getCached()).local).toEqual(expected);
+      };
+      await setLocal("host", undefined);
+      await setLocal("host", "127.0.0.1");
+      await setLocal("host", null);
+      await setLocal("port", undefined);
+      await setLocal("port", 6000);
+      await setLocal("port", null);
     });
 
     it("should remove the remote endpoint", async () => {
@@ -367,9 +397,7 @@ describe("UDP socket", async () => {
       const s = await create(token);
       const params = { searchTerm: token, types: ["udp_socket" as const] };
       expect(await client.resources.search(params)).toHaveLength(1);
-      const list = client.resources.watch(params);
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, params);
       await client.udp.sockets.dispatch(
         s.key,
         udp.socket.set({ path: ["name"], value: `${token} renamed` }),
@@ -383,22 +411,14 @@ describe("UDP socket", async () => {
 
   describe("group", () => {
     it("should move a socket into a group of its rack and back out", async () => {
-      const rackID = { type: "rack" as const, key: String(rack.key) };
-      const g = await client.groups.create({ name: "Pumps", parent: rackID });
       const { key } = await create();
-      const id = udp.socket.resourceID(key);
-      await client.batch.send(
-        client.groups.moveRequests([id], group.resourceID(g.key)),
-      );
-      expect((await client.udp.sockets.retrieve({ key })).group).toEqual(g.key);
-      const grouped = await client.udp.sockets.retrieve({ where: { groups: [g.key] } });
-      expect(grouped.map((r) => r.key)).toEqual([key]);
-      const loose = await client.udp.sockets.retrieve({
-        where: { rack: { eq: rack.key }, grouped: false },
+      await expectGroupMove({
+        client,
+        rack: rack.key,
+        records: client.udp.sockets,
+        key,
+        id: udp.socket.resourceID(key),
       });
-      expect(loose.map((r) => r.key)).not.toContain(key);
-      await client.batch.send(client.groups.moveRequests([id], rackID));
-      expect((await client.udp.sockets.retrieve({ key })).group).toBeUndefined();
     });
   });
 });

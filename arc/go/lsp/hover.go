@@ -66,7 +66,25 @@ func (s *Server) Hover(
 		if h := s.channelHover(ctx, scope, p.name); h != nil {
 			return h, nil
 		}
-		if !importsModule(ctx, scope, p.name.Head) {
+		name := p.prefixAt(params.Position)
+		if member := copyMember(ctx, scope, name); member != nil {
+			return &protocol.Hover{
+				Contents: &protocol.MarkupContent{
+					Kind:  protocol.MarkupKindMarkdown,
+					Value: s.symbolHover(member, name.String()),
+				},
+			}, nil
+		}
+		// Only a call knows the member, so each segment hovers the parameter.
+		if param := scope.BodyInput(p.name); param != nil {
+			return &protocol.Hover{
+				Contents: &protocol.MarkupContent{
+					Kind:  protocol.MarkupKindMarkdown,
+					Value: s.symbolHover(param, ""),
+				},
+			}, nil
+		}
+		if p.name.Quoted || !importsModule(ctx, scope, p.name.Head) {
 			return nil, nil
 		}
 	}
@@ -82,6 +100,18 @@ func (s *Server) Hover(
 				},
 			}, nil
 		}
+	}
+
+	if param, argument := d.argumentAt(ctx, params.Position); argument {
+		if param == nil {
+			return nil, nil
+		}
+		return &protocol.Hover{
+			Contents: &protocol.MarkupContent{
+				Kind:  protocol.MarkupKindMarkdown,
+				Value: s.symbolHover(param, ""),
+			},
+		}, nil
 	}
 
 	word := d.getWordAtPosition(params.Position)
@@ -174,7 +204,7 @@ var operatorDocs = map[string]string{
 		doc.Divider(),
 		doc.Code(
 			"arc",
-			"sequence main {\n    stage first {\n        if ready => second\n    }\n    stage second {}\n}",
+			"sequence main() {\n    stage first {\n        if ready => second\n    }\n    stage second {}\n}",
 		),
 		doc.Divider(),
 		doc.Paragraph(
@@ -258,7 +288,7 @@ var keywordDocs = map[string]string{
 		doc.Divider(),
 		doc.Code(
 			"arc",
-			"sequence name {\n    stage stageName {\n        // body\n    }\n}",
+			"sequence name() {\n    stage stageName {\n        // body\n    }\n}",
 		),
 	).Render(),
 	parser.LiteralSEQUENCE: doc.New(
@@ -267,7 +297,7 @@ var keywordDocs = map[string]string{
 		doc.Divider(),
 		doc.Code(
 			"arc",
-			"sequence name {\n    stage first {\n        // initial stage\n    }\n}",
+			"sequence name() {\n    stage first {\n        // initial stage\n    }\n}",
 		),
 	).Render(),
 	parser.LiteralIF: doc.New(
@@ -293,13 +323,7 @@ var keywordDocs = map[string]string{
 				"sequence from its last stage or step.",
 		),
 		doc.Divider(),
-		doc.Code("arc", "stage first {\n    pressure > 500 => next\n}"),
-	).Render(),
-	parser.LiteralINLINE: doc.New(
-		doc.TitleWithKind(parser.LiteralINLINE, "Keyword"),
-		doc.Paragraph("Runs a copy of a stage or sequence in this place."),
-		doc.Divider(),
-		doc.Code("arc", "stage main {\n    inline watch(500)\n}"),
+		doc.Code("arc", "stage first() {\n    pressure > 500 => next\n}"),
 	).Render(),
 	parser.LiteralI8: intTypeDoc(
 		parser.LiteralI8,
@@ -454,7 +478,7 @@ func (s *Server) extractDocComment(sym *symbol.Symbol) string {
 	source := start.GetInputStream()
 	tokens := tokenizeContentWithComments(
 		source.GetText(0, source.Size()-1),
-		s.parserConfig(),
+		parser.Config{},
 	)
 	if len(tokens) == 0 {
 		return ""
@@ -710,7 +734,7 @@ func bodyDoc(sym *symbol.Symbol, displayName string) doc.Doc {
 		kind = "Sequence"
 	}
 	d := doc.New(doc.TitleWithKind(displayName, kind))
-	if sym.IsParameterized() {
+	if sym.IsTemplate() {
 		d = d.With(doc.Divider(), doc.Code("arc", formatParameterSignature(sym)))
 	}
 	if sym.Kind != symbol.KindSequence {

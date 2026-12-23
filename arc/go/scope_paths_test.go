@@ -21,7 +21,7 @@ import (
 
 var _ = Describe("Scope paths", func() {
 	const source = `
-	sequence main {
+	sequence main() {
 	    stage first {
 	        go_cmd == 1 => next
 	    }
@@ -30,7 +30,7 @@ var _ = Describe("Scope paths", func() {
 	    }
 	    1 -> out
 	}
-	start_cmd => main`
+	start_cmd => main()`
 
 	var (
 		h       *runtimeHarness
@@ -125,7 +125,8 @@ var _ = Describe("Scope paths", func() {
 	}
 	const a, b, g uint32 = 100, 101, 102
 
-	DescribeTable("Should report the label of each copy",
+	DescribeTable(
+		"Should report the label of each copy",
 		func(ctx SpecContext, source string, writes []write, expected [][][]string) {
 			copies := newRuntimeHarness(ctx, source, channelSymbols(
 				map[string]channelDef{
@@ -150,7 +151,50 @@ var _ = Describe("Scope paths", func() {
 			}
 			Expect(got).To(Equal(expected))
 		},
-		Entry("one line with no number", `sequence main {
+		Entry("one line with no number", `sequence main() {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+a == 1 => main()`,
+			[]write{{a, 1}, {g, 1}},
+			[][][]string{{{"main", "first"}}, {{"main", "second"}}},
+		),
+		Entry("two lines with the line of each", `sequence main() {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+a == 1 => main()
+b == 1 => main()`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"main[9]", "first"}},
+				{{"main[9]", "first"}, {"main[10]", "first"}},
+				{{"main[9]", "second"}, {"main[10]", "second"}},
+			},
+		),
+		Entry("one variable with no name", `sequence main() {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+x := main()
+a == 1 => x`,
+			[]write{{a, 1}, {g, 1}},
+			[][][]string{{{"main", "first"}}, {{"main", "second"}}},
+		),
+		Entry("a variable that declares its sequence with the name of the variable",
+			`main := sequence {
     stage first {
         go == 1 => next
     }
@@ -162,7 +206,19 @@ a == 1 => main`,
 			[]write{{a, 1}, {g, 1}},
 			[][][]string{{{"main", "first"}}, {{"main", "second"}}},
 		),
-		Entry("two lines with the line of each", `sequence main {
+		Entry("two variables that declare a stage with the name of each",
+			`x := stage {
+    go == 1 => next
+}
+y := stage {
+    go == 2 => next
+}
+a == 1 => x
+b == 1 => y`,
+			[]write{{a, 1}, {b, 1}},
+			[][][]string{{{"x"}}, {{"x"}, {"y"}}},
+		),
+		Entry("a line that starts at a stage", `sequence main() {
     stage first {
         go == 1 => next
     }
@@ -170,76 +226,319 @@ a == 1 => main`,
         go == 2 => next
     }
 }
-a == 1 => main
-b == 1 => main`,
+a == 1 => main().second`,
+			[]write{{a, 1}},
+			[][][]string{{{"main", "second"}}},
+		),
+		Entry("two variables with the name of each", `sequence main() {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+x := main()
+y := main()
+a == 1 => x
+b == 1 => y`,
 			[]write{{a, 1}, {b, 1}, {g, 1}},
 			[][][]string{
-				{{"main[9]", "first"}},
-				{{"main[9]", "first"}, {"main[10]", "first"}},
-				{{"main[9]", "second"}, {"main[10]", "second"}},
+				{{"main[x]", "first"}},
+				{{"main[x]", "first"}, {"main[y]", "first"}},
+				{{"main[x]", "second"}, {"main[y]", "second"}},
 			},
 		),
-		Entry("one line that exits and comes back", `sequence main {
+		Entry("a variable with its name and a line with its line", `sequence main() {
     stage first {
-        go == 1 => abort
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
     }
 }
-stage abort {
-    go == 2 => main
-}
-a == 1 => main`,
-			[]write{{a, 1}, {g, 1}, {g, 2}},
-			[][][]string{{{"main", "first"}}, {{"main", "abort"}}, {{"main", "first"}}},
-		),
-		Entry("one line that starts again after an exit", `sequence main {
-    stage first {
-        go == 1 => abort
-    }
-}
-stage abort {
-}
-a == 1 => main`,
-			[]write{{a, 1}, {g, 1}, {a, 1}},
-			[][][]string{{{"main", "first"}}, {{"main", "abort"}}, {{"main", "first"}}},
-		),
-		Entry("two lines that keep their line through an exit", `sequence main {
-    stage first {
-        go == 1 => abort
-    }
-}
-stage abort {
-    go == 2 => main
-}
-a == 1 => main
-b == 1 => main`,
+x := main()
+a == 1 => x
+b == 1 => main()`,
 			[]write{{a, 1}, {b, 1}, {g, 1}},
 			[][][]string{
-				{{"main[9]", "first"}},
-				{{"main[9]", "first"}, {"main[10]", "first"}},
-				{{"main[9]", "abort"}, {"main[10]", "abort"}},
+				{{"main[x]", "first"}},
+				{{"main[x]", "first"}, {"main[11]", "first"}},
+				{{"main[x]", "second"}, {"main[11]", "second"}},
 			},
 		),
-		Entry("an anonymous stage that exits", `stage abort {
-    go == 2 => next
+		Entry("a variable that starts at a stage", `sequence main() {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
 }
-inline stage {
-    go == 1 => abort
-}`,
-			[]write{{g, 0}, {g, 1}},
-			[][][]string{{{"stage_0"}}, {{"abort"}}},
+x := main()
+a == 1 => x.second
+b == 1 => x.first`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"main", "second"}},
+				{{"main", "first"}},
+				{{"main", "second"}},
+			},
 		),
-		Entry("an inline copy as a step", `stage watch {
+		Entry("a call in a stage with the stage only", `sequence main() {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+stage arm() {
+    b == 1 => main()
+}
+a == 1 => arm()`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{{{"arm"}}},
+		),
+		Entry("the copy of a call that a stage takes, after the stage",
+			`sequence main() {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+stage arm(run sequence) {
+    b == 1 => run
+}
+a == 1 => arm(main())`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"arm"}},
+				{{"arm", "main", "first"}},
+				{{"arm", "main", "second"}},
+			},
+		),
+		Entry("a variable of a sequence that a line goes to", `sequence main() {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+sequence holder() {
+    stage idle {
+        b == 1 => x
+    }
+    x := main()
+}
+a == 1 => holder()`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"holder", "idle"}},
+				{{"holder", "main", "first"}},
+				{{"holder", "main", "second"}},
+			},
+		),
+		Entry("a variable that a call passes, after the stage that goes to it",
+			`sequence main() {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+y := main()
+stage monitor(hf sequence) {
+    b == 1 => hf
+}
+a == 1 => monitor(y)`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"monitor"}},
+				{{"main", "first"}},
+				{{"main", "second"}},
+			},
+		),
+		Entry("a copy as a step", `stage watch() {
     go == 1 => next
 }
-sequence main {
-    inline watch
+sequence main() {
+    watch()
     stage last {
         go == 2 => next
     }
 }
-a == 1 => main`,
+a == 1 => main()`,
 			[]write{{a, 1}, {g, 1}},
 			[][][]string{{{"main", "watch"}}, {{"main", "last"}}},
+		),
+		Entry(
+			"a step of a body that a variable also names, with its line",
+			`stage vent() {
+}
+sequence main() {
+    stage hold {
+        b == 1 => abort
+        go == 1 => next
+    }
+    vent()
+    abort := vent()
+}
+a == 1 => main()`,
+			[]write{{a, 1}, {g, 1}},
+			[][][]string{{{"main", "hold"}}, {{"main", "vent[8]"}}},
+		),
+		Entry("a variable of a body that is also a step, with its name", `stage vent() {
+}
+sequence main() {
+    stage hold {
+        b == 1 => abort
+        go == 1 => next
+    }
+    vent()
+    abort := vent()
+}
+a == 1 => main()`,
+			[]write{{a, 1}, {b, 1}},
+			[][][]string{{{"main", "hold"}}, {{"main", "vent[abort]"}}},
+		),
+		Entry("two calls of one body as steps, with the line of each",
+			`sequence fill(n u8) {
+    stage open {
+        go == n => next
+    }
+}
+sequence main() {
+    fill(1)
+    fill(2)
+}
+a == 1 => main()`,
+			[]write{{a, 1}, {g, 1}},
+			[][][]string{{{"main", "fill[7]", "open"}}, {{"main", "fill[8]", "open"}}},
+		),
+		Entry("two variables of one body as steps, with the name of each",
+			`sequence fill(n u8) {
+    stage open {
+        go == n => next
+    }
+}
+sequence main() {
+    x := fill(1)
+    y := fill(2)
+}
+a == 1 => main()`,
+			[]write{{a, 1}, {g, 1}},
+			[][][]string{{{"main", "fill[x]", "open"}}, {{"main", "fill[y]", "open"}}},
+		),
+		Entry("a variable of a sequence as the next step", `sequence main() {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+sequence holder() {
+    stage idle {
+        b == 1 => next
+    }
+    x := main()
+}
+a == 1 => holder()`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"holder", "idle"}},
+				{{"holder", "main", "first"}},
+				{{"holder", "main", "second"}},
+			},
+		),
+		Entry("the copy of a call that a sequence takes as a step", `sequence main() {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+sequence holder(last sequence) {
+    stage idle {
+        b == 1 => last
+    }
+}
+a == 1 => holder(main())`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"holder", "idle"}},
+				{{"holder", "main", "first"}},
+				{{"holder", "main", "second"}},
+			},
+		),
+	)
+
+	DescribeTable(
+		"Should report the label of a copy that a module declares",
+		func(ctx SpecContext, source string, writes []write, expected [][][]string) {
+			copies := newModuleRuntimeHarness(
+				ctx,
+				"import lib\n"+source,
+				map[string]string{"lib": `
+export sequence fill() {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+export x := fill()
+`},
+				channelSymbols(map[string]channelDef{
+					"a":  {types.U8(), int(a)},
+					"b":  {types.U8(), int(b)},
+					"go": {types.U8(), int(g)},
+				}),
+				channels.Digest{Key: a, DataType: telem.Uint8T},
+				channels.Digest{Key: b, DataType: telem.Uint8T},
+				channels.Digest{Key: g, DataType: telem.Uint8T},
+			)
+			DeferCleanup(copies.Close)
+			var got [][][]string
+			copies.scheduler.SetScopeHandler(func(_ context.Context, p [][]string) {
+				got = append(got, p)
+			})
+			for _, w := range writes {
+				copies.Ingest(w.key, telem.NewSeriesV(w.value))
+				copies.Tick(ctx, telem.Millisecond)
+				copies.channelState.ClearReads()
+			}
+			Expect(got).To(Equal(expected))
+		},
+		Entry("with no name when it is the only copy", "a == 1 => lib.x",
+			[]write{{a, 1}, {g, 1}},
+			[][][]string{{{"lib.fill", "first"}}, {{"lib.fill", "second"}}},
+		),
+		Entry("with the name of the module and the variable", `y := lib.fill()
+a == 1 => lib.x
+b == 1 => y`,
+			[]write{{a, 1}, {b, 1}},
+			[][][]string{
+				{{"lib.fill[lib.x]", "first"}},
+				{{"lib.fill[y]", "first"}, {"lib.fill[lib.x]", "first"}},
+			},
+		),
+		Entry(
+			"after a start at a stage, next to a line with its line",
+			`a == 1 => lib.x.second
+b == 1 => lib.fill()`,
+			[]write{{a, 1}, {b, 1}},
+			[][][]string{
+				{{"lib.fill[lib.x]", "second"}},
+				{{"lib.fill[3]", "first"}, {"lib.fill[lib.x]", "second"}},
+			},
 		),
 	)
 })

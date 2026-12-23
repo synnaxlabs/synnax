@@ -79,13 +79,6 @@ public:
         this->handles.clear();
         this->counter = 1;
     }
-
-    /// Clears all handles including literal handles.
-    void reset() {
-        this->clear();
-        this->literal_handles.clear();
-        this->literal_counter = LITERAL_HANDLE_BASE;
-    }
 };
 
 /// StateConsumer lets stl::Modules opt into receiving the runtime's shared

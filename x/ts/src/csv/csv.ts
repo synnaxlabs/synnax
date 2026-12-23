@@ -9,7 +9,9 @@
 
 /**
  * formatValue correctly formats the given value into a string that is safe to use as a
- * field in a CSV file.
+ * field in a CSV file. A text field that starts with =, +, -, @, a tab, or a carriage
+ * return, and is not only a decimal number, gets a leading ' and quotes, so a
+ * spreadsheet does not run it as a formula.
  * @returns The string to use as a field in a CSV file.
  */
 export const formatValue = (value: unknown): string => {
@@ -33,11 +35,33 @@ export const formatValue = (value: unknown): string => {
 
 const QUOTE_REGEX = /["\t,\r\n]|^\s|\s$/;
 
-const maybeEscapeField = (field: string): string => {
-  if (!QUOTE_REGEX.test(field)) return field;
-  const escaped = field.replace(/"/g, '""');
-  return `"${escaped}"`;
+const FORMULA_REGEX = /^[=+\-@\t\r]/;
+
+const NUMBER_REGEX = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+// A field that already starts with ' also gets the guard when formula text follows its
+// leading ' characters, so removeFormulaGuard gives back the original field.
+const needsFormulaGuard = (field: string): boolean => {
+  const bare = field.replace(/^'+/, "");
+  return FORMULA_REGEX.test(bare) && !NUMBER_REGEX.test(bare);
 };
+
+const quoteField = (field: string): string => `"${field.replace(/"/g, '""')}"`;
+
+const maybeEscapeField = (field: string): string => {
+  if (needsFormulaGuard(field)) return quoteField(`'${field}`);
+  if (!QUOTE_REGEX.test(field)) return field;
+  return quoteField(field);
+};
+
+/**
+ * Removes the leading ' that formatValue puts before a text field that a spreadsheet
+ * would run as a formula.
+ * @returns the field as it was before formatValue, or the field as is when it has no
+ * such '.
+ */
+export const removeFormulaGuard = (field: string): string =>
+  field.startsWith("'") && needsFormulaGuard(field.slice(1)) ? field.slice(1) : field;
 
 const TAB = "\t";
 

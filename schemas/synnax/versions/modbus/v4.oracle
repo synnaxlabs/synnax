@@ -28,9 +28,11 @@ ReadConfig struct extends v3.ReadConfig {
     device modbus_server.Key? {
         @doc value "is the key of the Modbus server the task reads from, if any."
     }
+
+    @validate max_samples_per_read 100000000 sample_rate stream_rate channels unless disabled
 }
 
-WriteConfig struct extends task.PersistConfig {
+WriteConfig struct extends task.StartConfig {
     device   modbus_server.Key? {
         @doc value "is the key of the Modbus server the task writes to, if any."
     }
