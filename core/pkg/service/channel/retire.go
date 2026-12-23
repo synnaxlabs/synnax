@@ -367,6 +367,12 @@ func (s *Service) CopyExtraTimes(ctx context.Context) error {
 	s.mu.Lock()
 	s.mu.owedTimes = owed
 	s.mu.Unlock()
+	return s.reportFailedCopies(ctx, failed)
+}
+
+// reportFailedCopies sets the warning status of CopyExtraTimes for failed, a line for
+// each clock whose copy failed, or deletes it when there is none.
+func (s *Service) reportFailedCopies(ctx context.Context, failed []string) error {
 	return s.db.WithTx(ctx, func(tx gorp.Tx) error {
 		w := s.cfg.Status.NewWriter(tx)
 		if len(failed) == 0 {
