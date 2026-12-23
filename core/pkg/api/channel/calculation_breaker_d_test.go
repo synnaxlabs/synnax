@@ -132,18 +132,34 @@ var _ = Describe("Old API breaker d", func() {
 		)
 	}
 
-	Describe("Index of a calculated channel", func() {
-		It("Should delete the index when the channel API deletes the channel", func(
+	Describe("Input of a calculated channel", func() {
+		// createTimed creates a stored channel, and a calculated channel that reads it.
+		createTimed := func(ctx SpecContext) (input, ch apichannel.Channel) {
+			GinkgoHelper()
+			input = create(ctx, apichannel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+			})
+			ch = createOne(ctx, calculated(channel.Channel{Name: input.Name}))
+			return input, ch
+		}
+
+		It("Should make no channel for the time of the output", func(ctx SpecContext) {
+			_, ch := createTimed(ctx)
+			Expect(MustSucceed(channelSvc.NewRetrieve().
+				Where(channel.MatchNames(ch.Name+"_time")).
+				Exists(ctx, db))).To(BeFalse())
+		})
+
+		It("Should keep the input when the channel API deletes the channel", func(
 			ctx SpecContext,
 		) {
-			input := createChannel(ctx, telem.Float32T)
-			ch := createOne(ctx, calculated(input))
-			Expect(ch.Index).ToNot(BeZero())
+			input, ch := createTimed(ctx)
 			Expect(deleteChannels(AuthedCtx(ctx, u), apichannel.DeleteRequest{
 				Keys: channel.Keys{ch.Key},
 			})).Error().To(Succeed())
 			Expect(exists(ctx, ch.Key)).To(BeFalse())
-			Expect(exists(ctx, ch.Index)).To(BeFalse())
+			Expect(exists(ctx, input.Key)).To(BeTrue())
 		})
 
 		It("Should let a folder go once its calculated channels are deleted", func(
@@ -163,18 +179,15 @@ var _ = Describe("Old API breaker d", func() {
 			})).To(Succeed())
 		})
 
-		It("Should move the index with the channel into a folder", func(
-			ctx SpecContext,
-		) {
-			input := createChannel(ctx, telem.Float32T)
-			ch := createOne(ctx, calculated(input))
+		It("Should move only the channel into a folder", func(ctx SpecContext) {
+			input, ch := createTimed(ctx)
 			g := createChannelGroup(ctx, "Breaker d "+uuid.New().String())
 			Expect(dispatch(AuthedCtx(ctx, u), apichannel.DispatchRequest{
 				Key:     ch.Key,
 				Actions: []channel.Action{set("group", g.Key.String())},
 			})).Error().To(Succeed())
 			Expect(retrieveChannel(ctx, ch.Key).Group).To(Equal(&g.Key))
-			Expect(retrieveChannel(ctx, ch.Index).Group).To(Equal(&g.Key))
+			Expect(retrieveChannel(ctx, input.Key).Group).ToNot(Equal(&g.Key))
 		})
 	})
 

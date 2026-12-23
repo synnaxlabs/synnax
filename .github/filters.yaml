@@ -12,8 +12,9 @@
 # and its own sources, so a change to any of them runs its tests. YAML resolves an alias
 # only after its anchor, so entries sit in dependency order. A test that needs a running
 # Core also keys on core in ci.yaml rather than here, which keeps the *_build keys free
-# of server dependencies. The tls key is the exception: it lists the Core paths that
-# serve TLS, so other Core changes do not run it.
+# of server dependencies. The tls and windows_installer keys are the exceptions: they
+# list the Core paths that serve TLS and the commands that the installer runs, so other
+# Core changes do not run them.
 
 actionlint:
   - .github/actionlint.yaml
@@ -27,6 +28,8 @@ bazel: &bazel
   - .gitmodules
   - MODULE.bazel
   - MODULE.bazel.lock
+  - patches/*
+  - vendor/registry/**
 
 cpp: &cpp
   - *bazel
@@ -36,7 +39,11 @@ cpp: &cpp
   - .github/actions/setup-uv/**
   - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_install.sh
+  - .github/scripts/apt_lock_retry.sh
   - .github/scripts/apt_lock_timeout.sh
+  - .github/scripts/cpp_lint_targets.py
+  - .github/scripts/git.py
+  - .github/scripts/lint_inputs_moved.py
   - .github/workflows/test.cpp.yaml
   - BUILD.bazel
   - scripts/check_clang_format.sh
@@ -46,6 +53,7 @@ cpp: &cpp
   - scripts/sanitizers/**
 
 go: &go
+  - .github/scripts/fetch_history.sh
   - .github/scripts/go_mod_download.sh
   - .github/scripts/go_compile_cpu.py
   - .github/scripts/go_build_suites.py
@@ -67,6 +75,7 @@ ts: &ts
   - .github/actions/setup-browsers/**
   - .github/actions/setup-pnpm/**
   - .github/scripts/apt_drop_microsoft.sh
+  - .github/scripts/apt_lock_retry.sh
   - .github/scripts/apt_lock_timeout.sh
   - .github/scripts/specs_without_core.sh
   - .github/workflows/test.ts.yaml
@@ -123,6 +132,12 @@ freighter_go: &freighter_go
   - *go
   - *x_go
   - freighter/go/**
+
+openssl_fips:
+  - .github/scripts/build_openssl_fips.*
+  - .github/scripts/check_glibc_floor.py
+  - .github/scripts/check_openssl_fips.sh
+  - .github/workflows/build.openssl-fips.yaml
 
 oracle: &oracle
   - *alamos_go
@@ -243,11 +258,15 @@ console: &console
   # The data type and route specs read the Core's shared tables.
   - core/pkg/service/icd/testdata/data_types.json
   - core/pkg/service/icd/testdata/routes.json
+  # The HTTP request spec fills the requests that the Core, the Driver, and Python
+  # fill.
+  - core/testdata/httprequest/**
 
 desktop_shell:
   - *console
   - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_install.sh
+  - .github/scripts/apt_lock_retry.sh
   - .github/scripts/apt_lock_timeout.sh
 
 site_common: &site_common
@@ -326,6 +345,8 @@ client_py: &client_py
   - client/py/**
   # The codec tests read the golden frames that all four codecs share.
   - core/testdata/framecodec/**
+  # The HTTP tests fill the requests that the Core, the Driver, and the Console fill.
+  - core/testdata/httprequest/**
 
 dead_code_go:
   - *core
@@ -400,6 +421,8 @@ arc_cpp: &arc_cpp
   - core/**/*.proto
   - core/**/BUILD.bazel
   - vendor/wasmtime/**
+  # The join specs read the hold vectors that pluto shares.
+  - x/testdata/hold/**
 
 client_cpp: &client_cpp
   - *cpp
@@ -425,6 +448,8 @@ driver: &driver
   - core/pkg/service/icd/testdata/encode/**
   - core/pkg/service/icd/testdata/fixtures/**
   - core/pkg/service/icd/testdata/task/**
+  # The HTTP type tests fill the requests that the Core, the Console, and Python fill.
+  - core/testdata/httprequest/**
   - driver/**
   - vendor/**
 
@@ -559,6 +584,16 @@ runners:
   - integration/scripts/clean_build_caches.sh
   - scripts/runners/**
 
+# Of the Core, only the commands that the installer runs. Nightly runs the test on every
+# change.
+windows_installer:
+  - .github/scripts/EnVar.dll
+  - .github/scripts/*windows_installer*
+  - .github/workflows/test.windows-installer.yaml
+  - core/cmd/service/**
+  - core/cmd/start/**
+  - core/cmd/update/**
+
 # Only the code that serves TLS from the Core or trusts its CA in a client, and the
 # toolchains and pins that code runs on. Nightly runs the tests on every change.
 tls:
@@ -621,6 +656,7 @@ integration:
   - *x_py
   - .github/scripts/apt_drop_microsoft.sh
   - .github/scripts/apt_install.sh
+  - .github/scripts/apt_lock_retry.sh
   - .github/scripts/apt_lock_timeout.sh
   - .github/scripts/check_artifact_cache.sh
   - .github/workflows/build.synnax.yaml
@@ -638,11 +674,24 @@ go_bench:
   - .github/bench-go.json
   - .github/scripts/compare_go_bench.py
   - .github/workflows/bench.go.yaml
+  - alamos/go/**/!(*_test).go
+  - arc/go/**/!(*_test).go
+  - arc/go/go.mod
+  - arc/go/go.sum
+  - arc/go/runtime/scheduler/*bench_test.go
+  - cesium/**/!(*_test).go
+  - cesium/*bench_test.go
+  - cesium/go.mod
+  - cesium/go.sum
   - core/**/retrieve.gen.go
+  - core/go.mod
+  - core/go.sum
   - core/pkg/api/channel/**/!(*_test).go
   - core/pkg/api/channel/*bench_test.go
   - core/pkg/distribution/channel/**/!(*_test).go
   - core/pkg/distribution/framer/**/!(*_test).go
+  - core/pkg/distribution/framer/codec/codec_test.go
+  - core/pkg/distribution/node/**/!(*_test).go
   - core/pkg/service/access/rbac/**/!(*_test).go
   - core/pkg/service/access/rbac/*bench_test.go
   - core/pkg/service/auth/**/!(*_test).go
@@ -661,8 +710,9 @@ go_bench:
   - gorp/**/!(*_test).go
   - gorp/go.mod
   - gorp/go.sum
-  - x/go/encoding/orc/**/!(*_test).go
-  - x/go/types/**/!(*_test).go
+  - x/go/**/!(*_test).go
+  - x/go/go.mod
+  - x/go/go.sum
 
 core_image:
   - *arc_cpp
@@ -675,6 +725,7 @@ core_image:
   - *pluto
   - .github/scripts/compare_cpp_bench.py
   - .github/scripts/docker_source_tag.sh
+  - .github/scripts/registry_login.sh
   - .github/workflows/bench.cpp.yaml
   - .github/workflows/build.docker.yaml
 
@@ -683,4 +734,5 @@ freighter_image:
   - *freighter_py
   - *freighter_ts
   - .github/scripts/docker_source_tag.sh
+  - .github/scripts/registry_login.sh
   - .github/workflows/build.docker.yaml

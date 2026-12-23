@@ -91,10 +91,11 @@ func MakeSeries(dt DataType, length int) Series {
 // timestamps are multiplied by SecondTS to convert them to the standard time unit used
 // in the system.
 func NewSeriesSecondsTSV(data ...TimeStamp) Series {
-	for i := range data {
-		data[i] *= SecondTS
+	stamps := make([]TimeStamp, len(data))
+	for i, seconds := range data {
+		stamps[i] = seconds * SecondTS
 	}
-	return NewSeries(data)
+	return NewSeries(stamps)
 }
 
 func newFixedSeries[T FixedSample](data []T) Series {
@@ -313,6 +314,8 @@ func NewSeriesFromAny(value any, dt DataType) Series {
 		return NewSeriesV(castToBytes(value))
 	case JSONT:
 		return lo.Must(NewJSONSeriesV(value))
+	case VideoT:
+		fallthrough
 	default:
 		panic(fmt.Sprintf("unsupported data type %s", dt))
 	}

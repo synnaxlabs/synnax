@@ -22,9 +22,8 @@ type Key = versions.Key
 // channel key within a node. Combined with a node.Key to form the global channel Key.
 type LocalKey = versions.LocalKey
 
-// Name is a human-readable name for a channel. Must start with a letter or underscore
-// and contain only letters, digits, and underscores. Names are not guaranteed to be
-// unique across channels.
+// Name is a human-readable name for a channel. It can hold any visible text, but no '.'
+// and no invisible character. A name is unique in its group.
 type Name = versions.Name
 
 // Tombstone keeps the path of a deleted channel that a display still holds, so a

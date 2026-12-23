@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/oracle/testutil"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 )
 
 var _ = Describe("Default Invariant", func() {
@@ -28,7 +29,7 @@ var _ = Describe("Default Invariant", func() {
 		func(source, wantErr string) {
 			_, diag := Analyze(source, "x", loader)
 			if wantErr == "" {
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 			} else {
 				Expect(diag.Error()).To(ContainSubstring(wantErr))
 			}
@@ -194,7 +195,7 @@ var _ = Describe("Optional Default Invariant", func() {
 		func(source, wantErr string) {
 			_, diag := Analyze(source, "x", loader)
 			if wantErr == "" {
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 			} else {
 				Expect(diag.Error()).To(ContainSubstring(wantErr))
 			}
@@ -269,7 +270,7 @@ var _ = Describe("Default Groups", func() {
 		func(source, wantErr string) {
 			_, diag := Analyze(source, "x", loader)
 			if wantErr == "" {
-				Expect(diag.Ok()).To(BeTrue())
+				Expect(diag).To(HaveNoDiagnostics())
 			} else {
 				Expect(diag.Error()).To(ContainSubstring(wantErr))
 			}

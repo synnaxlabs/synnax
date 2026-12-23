@@ -10,22 +10,7 @@
 import { describe, expect, it } from "vitest";
 import * as z from "zod";
 
-import { zod } from "@/zod";
-
-const parseExpectingError = (
-  schema: z.ZodType,
-  value: unknown,
-  opts?: zod.ParseOptions,
-): zod.ParseError => {
-  try {
-    zod.parse(schema, value, opts);
-    throw new Error("expected parse to throw");
-  } catch (e) {
-    if (!zod.ParseError.matches(e))
-      throw new Error("expected ParseError", { cause: e });
-    return e as zod.ParseError;
-  }
-};
+import { parseExpectingError } from "@/zod/testutil";
 
 const renderedInput = (input: unknown): unknown =>
   parseExpectingError(z.never(), input).toStatus().details.input;

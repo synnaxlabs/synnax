@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import time
 from asyncio import Future
 from collections.abc import Callable
 from threading import Event, RLock
@@ -137,11 +138,16 @@ class Controller:
         if len(write_lookups) > 0:
             write_channels = self._retriever.look_up(write_lookups)
             self._index(dict(zip(write_lookups, write_channels, strict=True)))
+            distinct = list({ch.key: ch for ch in write_channels}.values())
+            groups = [[ch.key] for ch in distinct if not (ch.virtual or ch.is_index)]
+            # The Core refuses a kind of time on a writer with no stored data channel.
+            stored = len(groups) > 0
             self._writer_opt = frame_client.open_writer(
                 name=name,
-                channels=write_channels,
+                channels=[ch.key for ch in distinct],
                 authorities=write_authorities,
-                auto_index=True,
+                time_groups=groups if stored else None,
+                arrival_timed=stored,
             )
         if found is not None:
             self._receiver_opt = _Receiver(frame_client, found, self)
@@ -447,10 +453,15 @@ class Controller:
         processor = _RemainsTrueFor(cond, percentage)
         self._receiver.add_processor(processor)
         try:
-            timeout_seconds = TimeSpan.from_seconds(duration).seconds
+            deadline = time.perf_counter() + TimeSpan.from_seconds(duration).seconds
             # The event sets when the target percentage is at least 1 and the callback
-            # returned False.
-            ok = not processor.event.wait(timeout=timeout_seconds)
+            # returned False. Event.wait can return early on the coarse Windows clock,
+            # so wait again until the deadline passes.
+            ok = True
+            while (remaining := deadline - time.perf_counter()) > 0:
+                if processor.event.wait(timeout=remaining):
+                    ok = False
+                    break
         finally:
             self._receiver.remove_processor(processor)
         self._receiver.raise_error()

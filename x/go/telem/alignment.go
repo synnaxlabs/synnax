@@ -72,6 +72,28 @@ func (a Alignment) AddSamples(samples uint32) Alignment {
 // stored data.
 const LeadingDomain uint32 = 1 << 31
 
+const (
+	// leadingEpoch is 2026-01-01T00:00:00Z.
+	leadingEpoch TimeStamp = 1767225600 * SecondTS
+	// leadingStarts is the number of starts that LeadingDomainAt can return. The
+	// domains above the last one belong to the bus of a Driver, from FIRST_STRETCH in
+	// driver/bypass/bypass.h.
+	leadingStarts = 1 << 30
+)
+
+// LeadingDomainAt returns the start for an AlignmentCounter of data that is not stored,
+// opened at ts. The start moves by one domain a second, so a counter opened after a
+// restart gives none of the domains that the one before it gave, unless that one gave
+// more than one a second or the clock went back. It is LeadingDomain when ts is before
+// 2026.
+func LeadingDomainAt(ts TimeStamp) uint32 {
+	if ts <= leadingEpoch {
+		return LeadingDomain
+	}
+	seconds := (ts - leadingEpoch) / SecondTS
+	return LeadingDomain + uint32(seconds%leadingStarts)
+}
+
 // errAlignmentsExhausted is returned by AlignmentCounter.Next when no domain index is
 // left above the counter's start.
 var errAlignmentsExhausted = errors.New("alignment domains exhausted, restart to reset")

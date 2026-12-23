@@ -529,8 +529,6 @@ const readZSchema = z.object({
   key: z.string().min(1, "Key is required").default(id.create),
   /** location is the value that the channel holds. */
   location: locationZ,
-  /** index is the index channel of the channel. */
-  index: channel.keyZ.refine((v) => v !== 0, "Index is required"),
   /** channel is the channel that holds the samples of the value. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });

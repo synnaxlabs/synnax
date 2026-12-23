@@ -58,8 +58,8 @@ export interface PlotSource extends Pick<task.Task, "key" | "name" | "config"> {
   plotChannels: PlotChannels;
 }
 
-const isPlottable = ({ isIndex, dataType }: channel.Channel): boolean =>
-  !isIndex && dataType.isNumeric && !dataType.equals(DataType.TIMESTAMP);
+const isPlottable = ({ dataType }: channel.Channel): boolean =>
+  dataType.isNumeric && !dataType.equals(DataType.TIMESTAMP);
 
 /**
  * @returns the trimmed units of the field of each plot channel, or "" for none. A field

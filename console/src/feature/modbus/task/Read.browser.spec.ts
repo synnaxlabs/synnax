@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { modbus, type Synnax, type task } from "@synnaxlabs/client";
+import { type channel, modbus, type Synnax, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -24,6 +24,7 @@ import {
   createTaskReadOnlyClient,
   createWithHook,
   deployAndAwaitTask,
+  expectRedeployTooltip,
   preloadForms,
   renderTaskFormTab,
   type RenderTaskFormTabOptions,
@@ -67,7 +68,25 @@ const createDraft = async (
   config: task.Payload<Modbus.Task.ReadSchemas>["config"],
 ) => await client.tasks.create({ ...ZERO_DRAFT, config }, Modbus.Task.READ_SCHEMAS);
 
+/** @returns the key of a new uint8 channel. */
+const createCoil = async (): Promise<channel.Key> =>
+  (await client.channels.create({ name: uniqueName("modbus_coil"), dataType: "uint8" }))
+    .key;
+
 describe("Read", () => {
+  it("should name the device in the redeploy tooltip", async () => {
+    const dev = await createModbusServer(client);
+    const draft = await createDraft(client, {
+      ...Modbus.Task.READ_SCHEMAS.config.parse({}),
+      device: dev.key,
+    });
+    await renderRead({ client, taskKey: draft.key });
+    await reportTaskRunning(client, draft, "stale");
+    await expectRedeployTooltip(
+      "This task or its device changed since deploy. Redeploy to apply.",
+    );
+  });
+
   it("should tare a float channel from its button while the task runs", async () => {
     const dev = await createModbusServer(client);
     const float = await client.channels.create({
@@ -138,14 +157,11 @@ describe("Read", () => {
 
     const coilCh = await client.channels.retrieve(coil.channel);
     expect(coilCh.name).toBe(`${dev.name}_coil_input_0`);
-    const index = await client.channels.retrieve(coilCh.index);
-    expect(index.name).toBe(`${dev.name}_time`);
-    expect(index.isIndex).toBe(true);
+    expect(coilCh.index).toBe(0);
     const updated = await client.modbus.servers.retrieve({ key: dev.key });
     expect(updated.reads).toContainEqual({
       key: expect.any(String),
       location: { table: "coil", address: 0 },
-      index: index.key,
       channel: coil.channel,
     });
     const registerCh = await client.channels.retrieve(register.channel);
@@ -185,7 +201,7 @@ describe("Read", () => {
     });
   });
 
-  it("should reuse the existing index and channels when redeploying", async () => {
+  it("should reuse the existing channels when redeploying", async () => {
     const dev = await createModbusServer(client);
     const draft = await createDraft(client, {
       ...Modbus.Task.READ_SCHEMAS.config.parse({}),
@@ -396,35 +412,22 @@ describe("Read", () => {
     });
   });
 
-  it("should keep the index of its own reads when another read binds first", async () => {
+  it("should keep the channel of its own read when another read binds first", async () => {
     const dev = await createModbusServer(client);
-    const createIndexed = async () => {
-      const index = await client.channels.create({
-        name: uniqueName("modbus_time"),
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      const ch = await client.channels.create({
-        name: uniqueName("modbus_coil"),
-        dataType: "uint8",
-        index: index.key,
-      });
-      return { index: index.key, channel: ch.key };
-    };
-    const other = await createIndexed();
-    const own = await createIndexed();
+    const other = await createCoil();
+    const own = await createCoil();
     const coil = (address: number) =>
       Modbus.Task.READ_CHANNEL_SCHEMAS.coil.parse({ type: "coil", address });
     await Modbus.Task.bind(client, dev, {
       reads: [
-        { location: Modbus.Task.readLocation(coil(5)), ...other },
-        { location: Modbus.Task.readLocation(coil(0)), ...own },
+        { location: Modbus.Task.readLocation(coil(5)), channel: other },
+        { location: Modbus.Task.readLocation(coil(0)), channel: own },
       ],
     });
     const draft = await createDraft(client, {
       ...Modbus.Task.READ_SCHEMAS.config.parse({}),
       device: dev.key,
-      channels: [{ ...coil(0), channel: own.channel }],
+      channels: [{ ...coil(0), channel: own }],
     });
     const { container } = await renderRead({ client, taskKey: draft.key });
     await waitFor(() => expect(getItems()).toHaveLength(1));
@@ -434,10 +437,78 @@ describe("Read", () => {
       draft.key,
       Modbus.Task.READ_SCHEMAS,
     );
-    expect(deployed.config.channels[0].channel).toBe(own.channel);
+    expect(deployed.config.channels[0].channel).toBe(own);
     const stored = await client.modbus.servers.retrieve({ key: dev.key });
-    expect(Modbus.Task.readChannel(stored, coil(0), own.index)).toBe(own.channel);
-    expect(Modbus.Task.readChannel(stored, coil(0), other.index)).toBe(0);
+    expect(Modbus.Task.readChannels(stored, coil(0))).toEqual([own]);
+  });
+
+  it("should keep a virtual channel that the server binds to its value", async () => {
+    const dev = await createModbusServer(client);
+    const virtual = await client.channels.create({
+      name: uniqueName("modbus_virtual"),
+      dataType: "uint8",
+      virtual: true,
+    });
+    const coil = Modbus.Task.READ_CHANNEL_SCHEMAS.coil.parse({
+      type: "coil",
+      address: 0,
+    });
+    await Modbus.Task.bind(client, dev, {
+      reads: [{ location: Modbus.Task.readLocation(coil), channel: virtual.key }],
+    });
+    const draft = await createDraft(client, {
+      ...Modbus.Task.READ_SCHEMAS.config.parse({}),
+      device: dev.key,
+      channels: [{ ...coil, channel: virtual.key }],
+    });
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    await waitFor(() => expect(getItems()).toHaveLength(1));
+    const deployed = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      Modbus.Task.READ_SCHEMAS,
+    );
+    expect(deployed.config.channels[0].channel).toBe(virtual.key);
+    const stored = await client.modbus.servers.retrieve({ key: dev.key });
+    expect(Modbus.Task.readChannels(stored, coil)).toEqual([virtual.key]);
+  });
+
+  it("should keep the channel of an entry when the server binds another one to its value first", async () => {
+    const dev = await createModbusServer(client);
+    const other = await createCoil();
+    const own = await createCoil();
+    const coil = Modbus.Task.READ_CHANNEL_SCHEMAS.coil.parse({
+      type: "coil",
+      address: 0,
+    });
+    const location = Modbus.Task.readLocation(coil);
+    await Modbus.Task.bind(client, dev, {
+      reads: [{ location, channel: other }],
+    });
+    await Modbus.Task.bind(
+      client,
+      await client.modbus.servers.retrieve({ key: dev.key }),
+      {
+        reads: [{ location, channel: own }],
+      },
+    );
+    const draft = await createDraft(client, {
+      ...Modbus.Task.READ_SCHEMAS.config.parse({}),
+      device: dev.key,
+      channels: [{ ...coil, channel: own }],
+    });
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    await waitFor(() => expect(getItems()).toHaveLength(1));
+    const deployed = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      Modbus.Task.READ_SCHEMAS,
+    );
+    expect(deployed.config.channels[0].channel).toBe(own);
+    const stored = await client.modbus.servers.retrieve({ key: dev.key });
+    expect(Modbus.Task.readChannels(stored, coil)).toEqual([other, own]);
   });
 
   it("should deploy a string register to a string channel", async () => {
@@ -472,15 +543,10 @@ describe("Read", () => {
     expect(ch.dataType.toString()).toBe("string");
   });
 
-  it("should delete the new index when a read channel name is taken", async () => {
+  it("should not reuse a channel that has the typed name", async () => {
     const dev = await createModbusServer(client);
     const name = uniqueName("modbus_taken");
-    const index = await client.channels.create({
-      name: `${name}_index`,
-      dataType: "timestamp",
-      isIndex: true,
-    });
-    await client.channels.create({ name, dataType: "uint8", index: index.key });
+    await client.channels.create({ name, dataType: "uint8" });
     const draft = await createDraft(client, {
       ...Modbus.Task.READ_SCHEMAS.config.parse({}),
       device: dev.key,
@@ -494,7 +560,7 @@ describe("Read", () => {
     });
     const { container } = await renderRead({ client, taskKey: draft.key });
     await clickFailedDeploy(container);
-    expect(await client.channels.retrieve([`${dev.name}_time`])).toHaveLength(0);
+    expect((await client.modbus.servers.retrieve({ key: dev.key })).reads).toEqual([]);
   });
 
   it("should deploy a register bit to a uint8 channel named by its bit", async () => {

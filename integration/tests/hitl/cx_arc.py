@@ -13,7 +13,7 @@ runs."""
 import numpy as np
 
 import synnax as sy
-from framework.utils import create_indexed_pair
+from framework.utils import create_channel
 from tests.driver.task import DriverTask
 from tests.hitl.arc_loop_case import (
     DURATION,
@@ -144,7 +144,7 @@ def create_loop_tasks(
                 index=entry.index,
                 sub_index=entry.sub_index,
                 data_type=data_type,
-                channel=create_indexed_pair(
+                channel=create_channel(
                     client, "hitl_cx_loop_in", data_type=data_type
                 ).key,
             )
@@ -163,10 +163,10 @@ def create_loop_tasks(
                 index=entry.index,
                 sub_index=entry.sub_index,
                 data_type=data_type,
-                cmd_channel=create_indexed_pair(
+                cmd_channel=create_channel(
                     client, "hitl_cx_loop_cmd", data_type=data_type
                 ).key,
-                state_channel=create_indexed_pair(
+                state_channel=create_channel(
                     client, "hitl_cx_loop_state", data_type=data_type
                 ).key,
             )

@@ -98,17 +98,16 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			if err := checkSpec(next.Data); err != nil {
 				return nil, err
 			}
-			if lo.FromPtr(next.Group) == lo.FromPtr(s.Group) {
-				return &next, nil
-			}
-			if err := group.CheckMember(
-				ctx,
-				w.tx,
-				next.Group,
-				resource.TypeSchematicSymbol,
-				nil,
-			); err != nil {
-				return nil, err
+			if lo.FromPtr(next.Group) != lo.FromPtr(s.Group) {
+				if err := group.CheckMember(
+					ctx,
+					w.tx,
+					next.Group,
+					resource.TypeSchematicSymbol,
+					nil,
+				); err != nil {
+					return nil, err
+				}
 			}
 			return &next, nil
 		}).

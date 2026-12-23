@@ -9,17 +9,24 @@
 
 #pragma once
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <utility>
 #include <vector>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/channel/channel.h"
+#include "client/cpp/framer/framer.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/breaker/breaker.h"
 
 #include "driver/pipeline/base.h"
+
+namespace synnax {
+class Synnax;
+}
 
 namespace driver::pipeline {
 /// @brief an object that writes data to a controller or other resource.
@@ -27,10 +34,22 @@ class Sink {
 public:
     /// @brief writes the given frame to the sink, returning an error if one occurs. On
     /// an error that matches driver::errors::TEMPORARY_HARDWARE_ERROR, the pipeline
-    /// backs off and goes on with the next frame, until the breaker runs out of
-    /// retries. It does not write the failed frame again. Any other error, or a
-    /// temporary error once the breaker runs out, stops the pipeline.
+    /// backs off, until the breaker runs out of retries. With a max command age, it
+    /// then writes one frame that holds the newest series of each channel, failed ones
+    /// included. Without one, it goes on with the next frame and does not write the
+    /// failed frame again. Any other error, or a temporary error once the breaker runs
+    /// out, stops the pipeline.
     virtual x::errors::Error write(x::telem::Frame &frame) = 0;
+
+    /// @brief called on the pipeline thread with the channels whose newest command got
+    /// older than the max command age before a write took it. The pipeline never
+    /// writes these commands.
+    virtual void dropped(const std::vector<synnax::channel::Key> &channels) {}
+
+    /// @brief called on the pipeline thread after a write that took the newest command
+    /// of channels, whose earlier commands with another value waited with it. The
+    /// pipeline never writes the earlier ones.
+    virtual void skipped(const std::vector<synnax::channel::Key> &channels) {}
 
     /// @brief communicates an error encountered by the control pipeline that occurred
     /// during shut down or occurred during a commanded shutdown.
@@ -62,10 +81,22 @@ public:
     virtual ~Sink() = default;
 };
 
+/// @brief a frame and when it reached the Driver.
+struct Arrival {
+    x::telem::Frame frame;
+    std::chrono::steady_clock::time_point at;
+};
+
 /// @brief an interface that receives data (from Synnax during production, and from mock
 /// objects during testing).
 class Streamer {
 public:
+    /// @brief returns the next frame that already waits in the streamer, or nothing.
+    /// Never blocks. A streamer with several sources can give a frame before one that
+    /// arrived earlier. A streamer that cannot tell returns nothing, and read() then
+    /// gives its frames.
+    virtual std::optional<Arrival> poll() { return std::nullopt; }
+
     /// @brief blocks until the next frame of telemetry is available. An error ends
     /// the read loop, and the pipeline closes the streamer. The error of close() then
     /// sets whether the pipeline tries again, unless an error of the sink stopped it.
@@ -177,6 +208,10 @@ class Control final : public Base {
     std::unique_ptr<Streamer> streamer = nullptr;
     /// @brief ends the open streamer, or the open in progress. Guarded by streamer_mu.
     std::shared_ptr<freighter::Canceler> canceler;
+    /// @brief the longest time that a command waits for the sink, or zero for no limit.
+    x::telem::TimeSpan max_command_age;
+    /// @brief the clock that the ages of commands use.
+    std::function<std::chrono::steady_clock::time_point()> now;
 
     /// @brief runs the pipeline until it stops.
     /// @returns true when the Core was temporarily unavailable and the breaker allows
@@ -195,12 +230,19 @@ public:
     /// control thread lifecycle and retry requests on connection loss or temporary
     /// hardware errors.
     /// @param thread_name optional name for the pipeline thread (visible in debuggers).
+    /// @param max_command_age the longest time from the arrival of a command to its
+    /// write. The pipeline drops an older one and reports it to Sink::dropped(). Zero
+    /// sets no limit, so that the sink gets each frame in order, however late.
+    /// @param now the clock that measures the age of each command from its arrival.
     Control(
         const std::shared_ptr<synnax::Synnax> &client,
         const synnax::framer::StreamerConfig &streamer_config,
         const std::shared_ptr<Sink> &sink,
         const x::breaker::Config &breaker_config,
-        std::string thread_name = ""
+        std::string thread_name = "",
+        x::telem::TimeSpan max_command_age = x::telem::TimeSpan::ZERO(),
+        std::function<std::chrono::steady_clock::time_point()> now =
+            std::chrono::steady_clock::now
     );
 
     /// @brief constructs a new control pipeline that opens streamers using the given
@@ -212,12 +254,19 @@ public:
     /// control thread lifecycle and retry requests on connection loss or temporary
     /// hardware errors.
     /// @param thread_name optional name for the pipeline thread (visible in debuggers).
+    /// @param max_command_age the longest time from the arrival of a command to its
+    /// write. The pipeline drops an older one and reports it to Sink::dropped(). Zero
+    /// sets no limit, so that the sink gets each frame in order, however late.
+    /// @param now the clock that measures the age of each command from its arrival.
     Control(
         std::shared_ptr<StreamerFactory> streamer_factory,
         synnax::framer::StreamerConfig streamer_config,
         std::shared_ptr<Sink> sink,
         const x::breaker::Config &breaker_config,
-        std::string thread_name = ""
+        std::string thread_name = "",
+        x::telem::TimeSpan max_command_age = x::telem::TimeSpan::ZERO(),
+        std::function<std::chrono::steady_clock::time_point()> now =
+            std::chrono::steady_clock::now
     );
 
     /// @brief sets the channels that the streamer streams, on the open streamer and

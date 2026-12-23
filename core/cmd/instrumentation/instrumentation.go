@@ -8,30 +8,32 @@
 // included in the file licenses/APL.txt.
 
 // Package instrumentation holds the logging flags of the synnax command. It builds the
-// instrumentation that the Core logs through from those flags.
+// instrumentation that the Core logs through from those flags. The Core logs to
+// standard output, and also to a file when the log file path flag is set.
 package instrumentation
 
 import (
-	"log"
 	"os"
+	"path/filepath"
 
 	"github.com/samber/lo"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/api"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"gopkg.in/natefinch/lumberjack.v2"
 )
 
-// Configure configures the instrumentation for the application. Configure requires
-// access to Viper to parse flags.
-func Configure() alamos.Instrumentation {
+// Configure configures the instrumentation for the application from the flags in
+// Viper. It returns an error if it cannot create the folder of the log file.
+func Configure() (alamos.Instrumentation, error) {
 	logger, err := configureLogger()
 	if err != nil {
-		log.Fatal(err)
+		return alamos.Instrumentation{}, err
 	}
-	return alamos.New("sy", alamos.WithLogger(logger))
+	return alamos.New("sy", alamos.WithLogger(logger)), nil
 }
 
 func configureLogger() (*alamos.Logger, error) {
@@ -43,16 +45,8 @@ func configureLogger() (*alamos.Logger, error) {
 			zap.AddCaller(),
 		}
 		consoleEncoderConfig = zap.NewProductionEncoderConfig()
-		fileEncoderConfig    = zap.NewProductionEncoderConfig()
-		consoleOutput        = zapcore.Lock(os.Stdout)
-		fileOutput           = zapcore.AddSync(&lumberjack.Logger{
-			Filename:   viper.GetString(FlagLogFilePath),
-			MaxSize:    viper.GetInt(FlagLogFileMaxSize),
-			MaxBackups: viper.GetInt(FlagLogFileMaxBackups),
-			MaxAge:     viper.GetInt(FlagLogFileMaxAge),
-			Compress:   viper.GetBool(FlagLogFileCompress),
-		})
-		level = lo.Ternary(verbose, zap.DebugLevel, zap.InfoLevel)
+		level                = lo.Ternary(verbose, zap.DebugLevel, zap.InfoLevel)
+		errs                 = api.NewErrorCodec()
 	)
 	if debug {
 		opts = append(opts, zap.Development())
@@ -61,20 +55,35 @@ func configureLogger() (*alamos.Logger, error) {
 	consoleEncoderConfig.EncodeLevel = zapcore.CapitalColorLevelEncoder
 	consoleEncoderConfig.EncodeTime = zapcore.TimeEncoderOfLayout("01-02 15:04:05.000")
 	consoleEncoderConfig.EncodeCaller = zapcore.ShortCallerEncoder
-
-	fileEncoder := zapcore.NewJSONEncoder(fileEncoderConfig)
-	consoleEncoder := zapcore.NewConsoleEncoder(consoleEncoderConfig)
-
-	errs := api.NewErrorCodec()
-	core := zapcore.NewTee(
-		alamos.CustomZapCore(
-			zapcore.NewCore(consoleEncoder, consoleOutput, level),
-			errs,
+	cores := []zapcore.Core{alamos.CustomZapCore(
+		zapcore.NewCore(
+			zapcore.NewConsoleEncoder(consoleEncoderConfig),
+			zapcore.Lock(os.Stdout),
+			level,
 		),
-		alamos.CustomZapCore(zapcore.NewCore(fileEncoder, fileOutput, level), errs),
-	)
+		errs,
+	)}
+
+	if path := viper.GetString(FlagLogFilePath); path != "" {
+		if err := xfs.CreatePrivateDir(filepath.Dir(path)); err != nil {
+			return nil, err
+		}
+		fileOutput := zapcore.AddSync(&lumberjack.Logger{
+			Filename:   path,
+			MaxSize:    viper.GetInt(FlagLogFileMaxSize),
+			MaxBackups: viper.GetInt(FlagLogFileMaxBackups),
+			MaxAge:     viper.GetInt(FlagLogFileMaxAge),
+			Compress:   viper.GetBool(FlagLogFileCompress),
+		})
+		fileEncoder := zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig())
+		cores = append(cores, alamos.CustomZapCore(
+			zapcore.NewCore(fileEncoder, fileOutput, level),
+			errs,
+		))
+	}
+
 	logger, err := alamos.NewLogger(alamos.LoggerConfig{
-		ZapLogger: zap.New(core, opts...),
+		ZapLogger: zap.New(zapcore.NewTee(cores...), opts...),
 	})
 	if err != nil {
 		return nil, err

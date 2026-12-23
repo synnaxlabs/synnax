@@ -68,7 +68,7 @@ describe("Group queries", () => {
         name: `nested-${uuid.create()}`,
       });
       const other = await client.groups.create({
-        scope: "project",
+        scope: "color",
         name: `other-${uuid.create()}`,
       });
       const { result } = renderHook(

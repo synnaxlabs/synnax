@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
+from framework.utils import create_virtual_channels
 from tests.arc.arc import ArcCase
 
 ARC_STL_STRING_SOURCE = r"""
@@ -265,7 +266,7 @@ VIRTUAL_CHANNELS: list[tuple[str, sy.DataType]] = [
     ("fmt_stage_ready", sy.DataType.UINT8),
     ("fmt_stage_assign_out", sy.DataType.STRING),
     ("fmt_stage_concat_out", sy.DataType.STRING),
-    # len / concat / equal outputs. Virtual (stream-read) rather than indexed
+    # len / concat / equal outputs. Virtual (stream-read) rather than stored
     # (DB-read): these assert pure STL-function results that only need to flow
     # through, so reading them off the subscription avoids the database
     # round-trip and its not-ready retry penalty.
@@ -298,13 +299,7 @@ class StlString(ArcCase):
     subscribe_channels = ALL_CHANNELS
 
     def setup(self) -> None:
-        self.client.channels.create(
-            [
-                sy.Channel(name=name, data_type=dtype, virtual=True)
-                for name, dtype in VIRTUAL_CHANNELS
-            ],
-            retrieve_if_name_exists=True,
-        )
+        create_virtual_channels(self.client, VIRTUAL_CHANNELS)
         super().setup()
 
     def _trigger(self) -> None:

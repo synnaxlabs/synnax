@@ -12,14 +12,68 @@ import "schemas/synnax/versions/color/v0"
 import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/project/v3"
 import "schemas/synnax/versions/ranger/v1"
-import "schemas/x/versions/color/v2"
+import "schemas/x/versions/color/v3"
 import "schemas/x/versions/notation/v0"
+import "schemas/x/versions/spatial/v0"
 import "schemas/x/versions/telem/v0"
 import "schemas/x/versions/text/v0"
 
 Key = v0.Key
 
 FlexAlignment = v2.FlexAlignment
+
+SparklineStyle enum {
+    line = "line" {
+        @doc value "draws a line."
+    }
+    area = "area" {
+        @doc value "draws a line and fills the space under it."
+    }
+
+    @doc value "is how a sparkline draws its samples."
+}
+
+Sparkline struct {
+    visible         bool = false {
+        @doc value "is true when the cell draws the sparkline."
+    }
+    value_location  spatial.LocationXY = {
+        x = spatial.XCenterLocationLeft,
+        y = spatial.YCenterLocationCenter
+    } {
+        @doc value """
+            is where the cell places its value while the sparkline is visible. A hidden
+            sparkline leaves the value in the center.
+        """
+    }
+    overlaid        bool = false {
+        @doc value """
+            is true when the sparkline fills the cell behind the value. When false, it
+            takes the free space beside, above, or below the value, and draws behind it
+            when there is none.
+        """
+    }
+    style           SparklineStyle = SparklineStyleLine {
+        @doc value "is how the sparkline draws its samples."
+    }
+    redline_visible bool = false {
+        @doc value "is true when the sparkline tints the bands of the cell's redline."
+    }
+    time_span       telem.TimeSpan = 2m {
+        @doc value    "is the span of time that the sparkline shows."
+        @validate max 1h
+        @validate min 1s
+    }
+    channels        channel.Key[] = [] {
+        @doc value """
+            are the channels that the sparkline draws beside the channel of the cell, on
+            the same scale.
+        """
+    }
+
+    @doc value  "is a small plot of recent samples, which a value cell draws."
+    @go marshal
+}
 
 CellConfig union on variant extends v6.CellConfig {
     text {
@@ -51,6 +105,9 @@ CellConfig union on variant extends v6.CellConfig {
             """
             @validate max 17
         }
+        redline           color.Scale = {} {
+            @doc value "is the threshold band mapping applied to the background."
+        }
         fill_color        color.Ref?     {
             @doc value """
                 is the fill behind the value where no redline band paints, a named color
@@ -73,6 +130,9 @@ CellConfig union on variant extends v6.CellConfig {
                 is the color applied when the value is stale, a named color or a fixed
                 color. When absent the value renders with the theme warning color.
             """
+        }
+        sparkline         Sparkline = {} {
+            @doc value "is the plot of recent samples that the cell draws."
         }
     }
 }

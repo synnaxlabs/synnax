@@ -40,8 +40,8 @@ var fallbackFS embed.FS
 
 // Config is the configuration for creating a Console.
 type Config struct {
-	// FS is the filesystem containing the Console assets. When nil, the Console serves
-	// a fallback page indicating that it is not available.
+	// FS is the filesystem containing the Console assets. When it holds no index.html,
+	// the Console serves a fallback page indicating that it is not available.
 	FS fs.FS
 	// UpdateFS is the file system containing the desktop Console update: the Tauri
 	// updater manifest latest.json and the files that it names.
@@ -68,9 +68,9 @@ func (c Config) Validate() error {
 	return v.Error()
 }
 
-// Console serves the web-based console UI. When an FS is provided, it serves the
-// embedded Console assets. Otherwise, it serves a fallback page indicating that the
-// Console is not available.
+// Console serves the web-based console UI. When its FS holds the Console assets, it
+// serves them. Otherwise, it serves a fallback page indicating that the Console is not
+// available.
 type Console struct {
 	fs     fs.FS
 	update update
@@ -85,9 +85,9 @@ type Console struct {
 var _ http.Handler = (*Console)(nil)
 
 // New creates a new Console. A file system that the config leaves nil comes from the
-// build: with -tags=console, the embedded Console assets and update files. Otherwise,
-// the Console serves a fallback page and no update. New returns an error if Insecure is
-// nil or the update manifest cannot be parsed.
+// files that the build embeds. Without the Console assets, the Console serves a
+// fallback page, and without an update manifest, it serves no update. New returns an
+// error if Insecure is nil or the update manifest cannot be parsed.
 func New(cfgs ...Config) (*Console, error) {
 	cfg, err := config.New(Config{FS: defaultFS, UpdateFS: defaultUpdateFS}, cfgs...)
 	if err != nil {
@@ -98,7 +98,7 @@ func New(cfgs ...Config) (*Console, error) {
 		return nil, err
 	}
 	c := &Console{
-		fs:      cfg.FS,
+		fs:      lo.Ternary[fs.FS](holdsAssets(cfg.FS), cfg.FS, fallbackFS),
 		update:  upd,
 		scheme:  lo.Ternary(*cfg.Insecure, "http", "https"),
 		gzipped: make(map[string]*gzippedFile),
