@@ -3026,6 +3026,9 @@ TEST_F(ForwarderSpoolTest, SendsLiveFramesWhileALongOutageReplays) {
 /// that is longer than a backlog slice, and each replayed frame moves it by a fifth of
 /// a slice.
 class SlowLinkCore final : public ::driver::pipeline::WriterFactory {
+    std::mutex mu;
+    std::vector<size_t> commits;
+
     class Writer final : public ::driver::pipeline::Writer {
         SlowLinkCore &core;
         const bool backlog;
@@ -3043,8 +3046,9 @@ class SlowLinkCore final : public ::driver::pipeline::WriterFactory {
 
         [[nodiscard]] x::errors::Error commit() override {
             this->core.clock->advance(ROUND_TRIP.chrono());
-            if (this->backlog)
-                this->core.commits.push_back(std::exchange(this->frames, 0));
+            if (!this->backlog) return x::errors::NIL;
+            std::lock_guard lock(this->core.mu);
+            this->core.commits.push_back(std::exchange(this->frames, 0));
             return x::errors::NIL;
         }
 
@@ -3057,8 +3061,12 @@ public:
     static constexpr int FRAMES_PER_SLICE = 5;
 
     const std::shared_ptr<TestClock> clock = std::make_shared<TestClock>();
-    /// @brief the frames in each commit of the backlog writer, in order.
-    x::sync::List<size_t> commits;
+
+    /// @returns the frames in each commit of the backlog writer, in order.
+    std::vector<size_t> committed() {
+        std::lock_guard lock(this->mu);
+        return this->commits;
+    }
 
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
     open_writer(
@@ -3101,7 +3109,7 @@ TEST_F(ForwarderSpoolTest, FillsEachSliceOfAReplayOnASlowLink) {
     ));
     ASSERT_NIL(forwarder.close());
     // The last commit finds the end of the segment.
-    ASSERT_EQ(core->commits.snapshot(), (std::vector<size_t>{5, 5, 5, 5, 0}));
+    ASSERT_EQ(core->committed(), (std::vector<size_t>{5, 5, 5, 5, 0}));
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
@@ -3126,7 +3134,7 @@ TEST_F(ForwarderSpoolTest, EndsASliceAtTheEndOfASegmentOnASlowLink) {
         "this->spool->segments().empty()"
     ));
     ASSERT_NIL(forwarder.close());
-    ASSERT_EQ(core->commits.snapshot(), (std::vector<size_t>{3, 3}));
+    ASSERT_EQ(core->committed(), (std::vector<size_t>{3, 3}));
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
