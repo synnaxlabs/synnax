@@ -239,8 +239,8 @@ class Writer:
     https://docs.synnaxlabs.com/reference/client/write-data. A rough summary of the
     write process is detailed below:
 
-    1. The writer is opened with a list of channel keys (or names). Each index starts
-    at the first timestamp written to it, and a write fails if it overlaps existing
+    1. The writer is opened with a list of channel keys (or names). The data
+    starts at the first time written, and a write fails if it overlaps existing
     telemetry. If the writer is opened successfully, the caller is then free to write
     frames to the writer.
 
@@ -358,20 +358,14 @@ class Writer:
             6. A dictionary of channel ids to a single
             numeric value. Synnax will convert this into a series for you.
 
-        In each format, "time" holds the time of the samples. It is the time of each
-        channel in the write: that of its time group, or else that of its index
-        channel, except an index channel that the write holds. When the writer opened
-        on a channel named "time", "time" is that channel.
+        In each format, "time" holds the time of the samples. A writer that opened with
+        arrival_timed or time_of takes its time from there, and its writes hold none.
 
         There are a few important rules to keep in mind when writing data to a Synnax
         cluster:
 
-            1. The channels that share their times have the same number of samples.
-            A write holds all or none of the channels of an index channel, and all or
-            none of the channels of a time group.
-            2. The writer writes an index channel before or together with its data
-            channels, unless arrival_timed is on. Then no write holds an index channel.
-            3. The values of an index channel increase monotonically.
+            1. The time and each channel of a write have the same number of samples.
+            2. Each time of a channel is after the one before it in the same writer.
 
         :raises ValidationError: If "time" is the time of no channel in the write.
         :raises: If the writer has accumulated an error. Once write throws,

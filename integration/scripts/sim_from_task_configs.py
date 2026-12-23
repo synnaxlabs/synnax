@@ -29,6 +29,7 @@ import numpy as np
 from pydantic import BaseModel, Field, TypeAdapter
 
 import synnax as sy
+from framework.utils import create_channel
 
 
 class _ChannelConfig(BaseModel):
@@ -166,10 +167,8 @@ class SimDAQ:
             # Generate descriptive name
             name = self._generate_sensor_name(ch, port, ch_type, i)
 
-            created_ch = self.client.channels.create(
-                name=name,
-                data_type=sy.DataType.FLOAT32,
-                retrieve_if_name_exists=True,
+            created_ch = create_channel(
+                self.client, name, data_type=sy.DataType.FLOAT32
             )
 
             self._record_mapping(name, config_key, created_ch.key)
@@ -205,16 +204,8 @@ class SimDAQ:
         """
         cmd_name = f"{prefix}_cmd"
         state_name = f"{prefix}_state"
-        cmd_ch = self.client.channels.create(
-            name=cmd_name,
-            data_type=data_type,
-            retrieve_if_name_exists=True,
-        )
-        state_ch = self.client.channels.create(
-            name=state_name,
-            data_type=data_type,
-            retrieve_if_name_exists=True,
-        )
+        cmd_ch = create_channel(self.client, cmd_name, data_type=data_type)
+        state_ch = create_channel(self.client, state_name, data_type=data_type)
         self._record_mapping(cmd_name, ch.cmd_channel, cmd_ch.key)
         self._record_mapping(state_name, ch.state_channel, state_ch.key)
         print(f"  ✓ {cmd_name} / {state_name}")

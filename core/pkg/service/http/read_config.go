@@ -97,6 +97,9 @@ func (r readResolver) check(
 	enumerations []enumeration.Enumeration,
 	keep config.Keep,
 ) error {
+	if err := checkICDs(cfg, keep); err != nil {
+		return err
+	}
 	icds, err := icdsOf(ctx, snap, r.icds, readICDs(cfg), pending)
 	if err != nil {
 		return err
@@ -204,6 +207,35 @@ func (r readResolver) detachReferences(
 		},
 	)
 	return reads || requests, err
+}
+
+// checkICDs returns a validation error for an endpoint of cfg with a request or a reply
+// but no ICD to find them in. It goes on past each error that keep keeps.
+func checkICDs(cfg *ReadConfig, keep config.Keep) error {
+	for i, ep := range cfg.Endpoints {
+		if ep.ICD != nil || (ep.Request == nil && len(ep.Messages) == 0) {
+			continue
+		}
+		err := validate.PathedError(
+			validate.Errorf("required for an endpoint with a request or replies"),
+			"endpoints", strconv.Itoa(i), "icd",
+		)
+		if keep == nil || !keep(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+// detachRequests clears the request and the replies of each endpoint of cfg that names
+// no ICD, as a normalize leaves one whose ICD the Core lacks.
+func detachRequests(cfg *ReadConfig) {
+	for i := range cfg.Endpoints {
+		if cfg.Endpoints[i].ICD == nil {
+			cfg.Endpoints[i].Request = nil
+			cfg.Endpoints[i].Messages = []icd.ReadMessage{}
+		}
+	}
 }
 
 // readICDs returns the keys of the ICDs that the enabled endpoints of cfg name.

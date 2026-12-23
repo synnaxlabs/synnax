@@ -150,16 +150,28 @@ var parameterNouns = map[HTTPParameterLocation]string{
 	HTTPParameterLocationPath:   "path parameter",
 }
 
+// ParameterNoun returns the noun that names a parameter at location l in an error:
+// "header", "query parameter", or "path parameter".
+func ParameterNoun(l HTTPParameterLocation) string { return parameterNouns[l] }
+
 // checkHTTP adds a problem for each rule that the HTTP request of m, the message at
 // path, breaks: a path with a query, a fragment, or whitespace; a parameter with no
 // name, a name that another parameter of its location holds, or a key that a field or
 // another parameter of m holds; a header name that is not a token; an empty default of
 // a header or a path parameter, or a header default with a control character; a path
 // parameter that the path does not name once; a name in the path that names no path
-// parameter; and a request that sends no body for a payload that encodes to bytes.
+// parameter; a request that sends no body for a payload that encodes to bytes; and a
+// reply time, which an HTTP task does not read.
 func (c *checker) checkHTTP(path []string, m Message) {
 	if m.HTTP == nil {
 		return
+	}
+	if m.ReplyTime != nil {
+		c.addf(
+			pathOf(path, "reply_time"),
+			"an HTTP request waits for its response, so its message must have no "+
+				"reply time",
+		)
 	}
 	r := *m.HTTP
 	path = pathOf(path, "http")

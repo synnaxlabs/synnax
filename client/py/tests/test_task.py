@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 import synnax as sy
 from freighter import UnaryClient
 from synnax import task
-from tests.channel import create_indexed
+from tests.channel import create_stored
 from tests.conftest import HOST, PORT
 from tests.driver import Driver, read_command, read_commands, set_reply
 from tests.user import create_user
@@ -49,7 +49,7 @@ def _ni_device(client: sy.Synnax, rack: sy.rack.Key) -> sy.ni.device.Device:
 def _ai_channel(
     client: sy.Synnax, port: int, *, device: sy.ni.device.Key
 ) -> sy.ni.AIVoltageChannel:
-    _, ch = create_indexed(client, sy.DataType.FLOAT32)
+    ch = create_stored(client, sy.DataType.FLOAT32)
     return sy.ni.AIVoltageChannel(port=port, channel=ch.key, device=device)
 
 

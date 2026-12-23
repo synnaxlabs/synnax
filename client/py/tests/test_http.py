@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import json
+import pathlib
 from typing import Any, ClassVar
 from uuid import UUID, uuid4
 
@@ -39,22 +41,14 @@ def http_server(client: sy.Synnax, task_targets: TaskTargets) -> sy.http.server.
     ).key
 
 
-def create_indexed(
-    client: sy.Synnax, count: int
-) -> tuple[sy.Channel, list[sy.Channel]]:
-    """Creates an index channel and count float64 channels on it."""
-    index = client.channels.create(
-        name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-    )
-    channels = client.channels.create(
+def create_stored(client: sy.Synnax, count: int) -> list[sy.Channel]:
+    """Creates count float64 channels."""
+    return client.channels.create(
         [
-            sy.Channel(
-                name=random_name(), data_type=sy.DataType.FLOAT64, index=index.key
-            )
+            sy.Channel(name=random_name(), data_type=sy.DataType.FLOAT64)
             for _ in range(count)
         ]
     )
-    return index, channels
 
 
 def string_value(field: sy.icd.FieldKey, value: str) -> sy.icd.ValueWriteBinding:
@@ -290,13 +284,7 @@ class TestHTTPReadTask:
                 ),
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-http-read-task",
-            type="http_read",
-            config=task.config.model_dump(exclude_none=True),
-        )
+        created = task_targets.create(task, "test-http-read-task")
         sy.http.ReadTask(created)
 
     def test_configure_binds_the_pointers_on_the_server(
@@ -304,7 +292,7 @@ class TestHTTPReadTask:
     ) -> None:
         """Should bind each read channel to its request and pointer on the server, and
         rebind a pointer to the channel of a later configure."""
-        _, (temp, replaced) = create_indexed(client, 2)
+        (temp, replaced) = create_stored(client, 2)
         temperature = sy.icd.FloatJSONField(name="temperature", pointer="/temp")
         task = create_read_task(
             client,
@@ -342,7 +330,7 @@ class TestHTTPReadTask:
     ) -> None:
         """Should move the binding of a channel to the pointer of a configure that read
         the server before another configure bound the channel."""
-        _, (temp,) = create_indexed(client, 1)
+        (temp,) = create_stored(client, 1)
         stale = client.http.servers.retrieve(key=http_server)
         first = create_read_task(
             client,
@@ -365,7 +353,7 @@ class TestHTTPReadTask:
         self, client: sy.Synnax, http_server: sy.http.server.Key
     ) -> None:
         """Should bind a read to a virtual channel as to a stored one."""
-        _, (temp,) = create_indexed(client, 1)
+        (temp,) = create_stored(client, 1)
         label = client.channels.create(
             name=random_name(), data_type=sy.DataType.STRING, virtual=True
         )
@@ -389,7 +377,7 @@ class TestHTTPReadTask:
     ) -> None:
         """Should bind no read to a field with no channel, and leave a stored read
         that a later configure binds the same way."""
-        _, (temp,) = create_indexed(client, 1)
+        (temp,) = create_stored(client, 1)
         task = create_read_task(
             client,
             http_server,
@@ -408,7 +396,7 @@ class TestHTTPReadTask:
         self, client: sy.Synnax, http_server: sy.http.server.Key
     ) -> None:
         """Should keep both read bindings when a configure swaps their pointers."""
-        _, (a, b) = create_indexed(client, 2)
+        (a, b) = create_stored(client, 2)
         task = create_read_task(
             client,
             http_server,
@@ -531,7 +519,6 @@ class TestHTTPWriteTask:
 
     def test_create_and_retrieve_write_task(
         self,
-        client: sy.Synnax,
         task_targets: TaskTargets,
         http_server: sy.http.server.Key,
     ) -> None:
@@ -543,13 +530,7 @@ class TestHTTPWriteTask:
                 sy.http.WriteEndpoint(key="ep-1"),
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-http-write-task",
-            type="http_write",
-            config=task.config.model_dump(exclude_none=True),
-        )
+        created = task_targets.create(task, "test-http-write-task")
         sy.http.WriteTask(created)
 
     def test_write_task_serialization_round_trip(
@@ -587,13 +568,7 @@ class TestHTTPWriteTask:
                 ),
             ],
         )
-        task_targets.attach(original.config)
-        created = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-round-trip",
-            type="http_write",
-            config=original.config.model_dump(exclude_none=True),
-        )
+        created = task_targets.create(original, "test-round-trip")
         retrieved = sy.http.WriteTask(created)
         assert retrieved.config.device == original.config.device
         assert len(retrieved.config.endpoints) == len(original.config.endpoints)
@@ -672,6 +647,45 @@ class TestHTTPWriteTask:
         client.tasks.configure(task)
         server = client.http.servers.retrieve(key=http_server)
         assert [w.channel for w in server.writes] == [replaced.key]
+
+
+_REQUESTS = json.loads(
+    (
+        pathlib.Path(__file__).parents[3] / "core/testdata/httprequest/vectors.json"
+    ).read_text(encoding="utf-8")
+)
+"""The HTTP requests that the Core, the Driver, and the Console also fill."""
+
+
+class TestHTTPRequestFill:
+    """Tests for the path and the query that the client fills for an HTTP request."""
+
+    @pytest.mark.parametrize(
+        "case", _REQUESTS["cases"], ids=[c["name"] for c in _REQUESTS["cases"]]
+    )
+    def test_fills_shared_vectors(self, case: dict[str, Any]) -> None:
+        """Should fill the path and send the query parameters of each request as the
+        Core, the Driver, and the Console do."""
+        parameters = [
+            sy.icd.HTTPParameter(
+                name=p["name"], location=p["location"], default=p.get("default")
+            )
+            for p in case["parameters"]
+        ]
+        bound = [
+            string_value(param.key, p["value"])
+            for param, p in zip(parameters, case["parameters"], strict=True)
+            if "value" in p
+        ]
+        sent = bindings._sent(
+            request_message("GET", case["path"], parameters=parameters), bound
+        )
+        assert sent is not None
+        _, path, query = sent
+        assert path == case["expected"]["path"]
+        assert sorted((q.parameter, q.value) for q in query) == sorted(
+            (q["parameter"], q["value"]) for q in case["expected"]["query"]
+        )
 
 
 class TestHTTPServerBindings:
