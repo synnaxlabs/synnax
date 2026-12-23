@@ -2201,14 +2201,20 @@ TEST(ArcEdgeCases, RapidStartStop) {
 
     task->start("final_start");
     x::defer::defer stop([&] { task->stop("final_stop", true); });
-    ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
-
-    const auto final_status = find_status_by_variant(
-        ctx->snapshot(),
-        synnax::status::VARIANT_SUCCESS
-    );
-    ASSERT_NE(final_status, nullptr);
-    EXPECT_TRUE(final_status->details.running);
+    ASSERT_EVENTUALLY_TRUE(std::ranges::any_of(ctx->snapshot(), [](const auto &s) {
+        return s.details.cmd == "final_start" && s.details.running;
+    }));
+    for (int i = 0; i < 5; i++)
+        for (const auto *command: {"start_", "stop_"}) {
+            const auto key = std::string("rapid_") + command + std::to_string(i);
+            EXPECT_EQ(
+                std::ranges::count_if(
+                    ctx->snapshot(),
+                    [&](const auto &s) { return s.details.cmd == key; }
+                ),
+                1
+            ) << key;
+        }
 }
 
 TEST(ArcEdgeCases, StopWithoutStart) {
