@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -297,8 +298,20 @@ func (db *testDB) values(
 	key cesium.ChannelKey,
 ) []int64 {
 	GinkgoHelper()
-	values := []int64{}
-	for _, s := range MustSucceed(db.Read(ctx, tr, key)).Get(key).Series {
+	return storedValues(ctx, db.DB, tr, key)
+}
+
+// storedValues returns the int64 samples of key that ts stores in tr.
+func storedValues(
+	ctx context.Context,
+	ts *cesium.DB,
+	tr telem.TimeRange,
+	key cesium.ChannelKey,
+) []int64 {
+	GinkgoHelper()
+	stored := MustSucceed(ts.Read(ctx, tr, key)).Get(key)
+	values := make([]int64, 0, stored.Len())
+	for _, s := range stored.Series {
 		values = append(values, s.Unmarshal[int64]()...)
 	}
 	return values
@@ -307,7 +320,17 @@ func (db *testDB) values(
 // stamps returns the time of each stored sample of key.
 func (db *testDB) stamps(ctx context.Context, key cesium.ChannelKey) []telem.TimeStamp {
 	GinkgoHelper()
-	iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+	return storedTimes(ctx, db.DB, key)
+}
+
+// storedTimes returns the time of each sample of key that ts stores.
+func storedTimes(
+	ctx context.Context,
+	ts *cesium.DB,
+	key cesium.ChannelKey,
+) []telem.TimeStamp {
+	GinkgoHelper()
+	iter := MustSucceed(ts.OpenIterator(cesium.IteratorConfig{
 		Channels: []cesium.ChannelKey{key},
 		Timed:    []cesium.ChannelKey{key},
 		Bounds:   telem.TimeRangeMax,
@@ -552,21 +575,54 @@ func clockedFrame(
 	seconds ...telem.TimeStamp,
 ) frame.Frame {
 	GinkgoHelper()
-	var (
-		fr     frame.Frame
-		values = lo.Map(seconds, func(s telem.TimeStamp, _ int) int64 {
-			return int64(s)
-		})
-	)
-	for _, key := range keys {
+	values := lo.Map(seconds, func(s telem.TimeStamp, _ int) int64 { return int64(s) })
+	series := make([]telem.Series, len(keys))
+	for i := range series {
+		series[i] = telem.NewSeries(slices.Clone(values))
+	}
+	return timedFrame(w, seconds, keys, series...)
+}
+
+// timedFrame returns a frame for w that holds the series of each of keys, stored
+// channels, at seconds.
+func timedFrame(
+	w *writer.Writer,
+	seconds []telem.TimeStamp,
+	keys channel.Keys,
+	series ...telem.Series,
+) frame.Frame {
+	GinkgoHelper()
+	var fr frame.Frame
+	for i, key := range keys {
 		Expect(w.Clocks).To(HaveKey(key))
 		clock := w.Clocks[key]
 		if len(fr.Get(clock).Series) == 0 {
 			fr = fr.Append(clock, telem.NewSeriesSecondsTSV(seconds...))
 		}
-		fr = fr.Append(key, telem.NewSeries(values))
+		fr = fr.Append(key, series[i])
 	}
 	return fr
+}
+
+// clocksOf returns the clocks that storage picked for keys, stored channels of w.
+func clocksOf(w *writer.Writer, keys channel.Keys) channel.Keys {
+	GinkgoHelper()
+	return lo.Uniq(lo.Map(keys, func(key channel.Key, _ int) channel.Key {
+		Expect(w.Clocks).To(HaveKey(key))
+		return w.Clocks[key]
+	}))
+}
+
+// createData creates a stored int64 channel on host for each of names, and returns
+// their keys.
+func createData(ctx context.Context, host testutil.Node, names ...string) channel.Keys {
+	GinkgoHelper()
+	return channel.KeysFromChannels(MustSucceed(host.CreateChannels(
+		ctx,
+		lo.Map(names, func(name string, _ int) channel.Channel {
+			return channel.Channel{Name: name, DataType: telem.Int64T}
+		}),
+	)))
 }
 
 // Write writes fr and returns the frame the writer streams.

@@ -37,7 +37,8 @@ var _ = Describe("Samples dropped at the close of a stream writer", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		st := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-			InMemory: new(true),
+			InMemory:  new(true),
+			ClockKeys: newClockKeys,
 		}))
 		DeferCleanup(func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) })
 		DeferCleanup(StartRun(st.Run))
