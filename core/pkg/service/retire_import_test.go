@@ -24,9 +24,6 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/bind"
-	apiimex "github.com/synnaxlabs/synnax/pkg/api/imex"
-	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -420,31 +417,24 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 		// route, as a user with needs and the rights to import a log.
 		importAs := func(ctx SpecContext, needs ...need) resource.ID {
 			GinkgoHelper()
-			u := CreateUser(ctx, n.DB, l)
-			for _, r := range append(needs,
-				need{access.ActionCreate, []resource.ID{{Type: resource.TypeLog}}},
-				need{access.ActionUpdate, []resource.ID{project.ResourceID(proj.Key)}},
-				need{access.ActionRetrieve, []resource.ID{
-					project.ResourceID(proj.Key),
-					anyChannel,
-					anyFolder,
-					anyCalculation,
-				}},
-			) {
-				Grant(ctx, n.DB, l, u, []access.Action{r.action}, r.objects...)
+			grants := map[access.Action][]resource.ID{
+				access.ActionCreate: {{Type: resource.TypeLog}},
+				access.ActionUpdate: {project.ResourceID(proj.Key)},
+				access.ActionRetrieve: {
+					project.ResourceID(proj.Key), anyChannel, anyFolder, anyCalculation,
+				},
 			}
-			fctx := AuthedCtx(ctx, u)
-			fctx.Set("params", fmt.Sprintf(
-				`{"filename":"times.json","parent":"project:%s"}`,
-				proj.Key,
-			))
-			svc := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{
-				ImEx:    l.ImEx,
-				Channel: l.Channel,
-			}))
-			return MustSucceed(bind.WriteRights(
-				NewBinder(n.DB, l), svc.Import,
-			)(fctx, file("log_index_log")))
+			for _, r := range needs {
+				grants[r.action] = append(grants[r.action], r.objects...)
+			}
+			return importThroughRoute(
+				ctx, n, l, file("log_index_log"),
+				fmt.Sprintf(
+					`{"filename":"times.json","parent":"project:%s"}`,
+					proj.Key,
+				),
+				grants,
+			)
 		}
 
 		It("Should create the channels for a person with each right", func(

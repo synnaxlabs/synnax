@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	arcversions "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -1057,6 +1058,7 @@ var _ = Describe("Service", func() {
 						_ context.Context,
 						_ gorp.Tx,
 						name string,
+						_ imex.ImportOptions,
 						c *arctask.Config,
 					) error {
 						imported = append(imported, name)
@@ -1090,7 +1092,7 @@ var _ = Describe("Service", func() {
 			Expect(decoded.Normalize(ctx, db)).
 				To(HaveKeyWithValue("performance", string(arctask.PerformanceHigh)))
 			Expect(imported).To(BeEmpty())
-			Expect(decoded.Import(ctx, db, "Tank farm")).
+			Expect(decoded.Import(ctx, db, "Tank farm", imex.ImportOptions{})).
 				To(HaveKeyWithValue("performance", string(arctask.PerformanceLow)))
 			Expect(imported).To(Equal([]string{"Tank farm"}))
 		})
@@ -1106,7 +1108,7 @@ var _ = Describe("Service", func() {
 				"module": arcKey,
 			}))
 			MustSucceed(older.Normalize(ctx, db))
-			MustSucceed(older.Import(ctx, db, "Tank farm"))
+			MustSucceed(older.Import(ctx, db, "Tank farm", imex.ImportOptions{}))
 			Expect(migrated).To(HaveExactElements(
 				HaveKeyWithValue("arc_key", arcKey),
 				HaveKeyWithValue("arc_key", arcKey),
@@ -1120,7 +1122,7 @@ var _ = Describe("Service", func() {
 			decoded := MustSucceed(decoding.Decode(
 				ctx, arcversions.Latest, msgpack.EncodedJSON{},
 			))
-			Expect(decoded.Import(ctx, db, "Tank farm")).
+			Expect(decoded.Import(ctx, db, "Tank farm", imex.ImportOptions{})).
 				To(Equal(MustSucceed(decoded.Normalize(ctx, db))))
 			Expect(migrated).To(BeEmpty())
 			Expect(imported).To(BeEmpty())
@@ -1130,7 +1132,7 @@ var _ = Describe("Service", func() {
 			reconcile = infallible(func(*arctask.Config) {})
 			importErr = errors.New("no import")
 			decoded := MustSucceed(decoding.Decode(ctx, 0, msgpack.EncodedJSON{}))
-			Expect(decoded.Import(ctx, db, "Tank farm")).
+			Expect(decoded.Import(ctx, db, "Tank farm", imex.ImportOptions{})).
 				Error().To(MatchError(importErr))
 		})
 

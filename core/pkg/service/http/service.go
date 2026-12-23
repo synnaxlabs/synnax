@@ -183,6 +183,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			DetachReferences: s.resolver.detachReferences,
 			HashedTables:     hashedTables,
 			ResolveEntry:     s.resolver.resolve,
+			ImportEntry:      s.resolver.importInline,
 			ValidateEntry:    (*ReadConfig).Validate,
 			ReconcileEntry:   reconcileRead,
 		},

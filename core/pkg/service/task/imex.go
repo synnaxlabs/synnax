@@ -101,8 +101,8 @@ func (*Service) RequiresLinks() bool { return true }
 // a validation error. A file with no version header is a legacy Console export at
 // version zero.
 //
-// The Write takes only opts.Move: a task always parents under its config record and the
-// task group.
+// The Write takes no parent and no group from its options: a task always parents under
+// its config record and the task group.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	store, ok := s.cfg.Configs.Store(env.Type)
 	if !ok {
@@ -137,7 +137,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		tx gorp.Tx,
 		opts imex.ImportOptions,
 	) (resource.ID, error) {
-		config, err := decoded.Import(ctx, tx, env.Name, opts.Move)
+		config, err := decoded.Import(ctx, tx, env.Name, opts)
 		if err != nil {
 			return resource.ID{}, err
 		}

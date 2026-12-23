@@ -32,9 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
-	"go.uber.org/zap"
 )
 
 // lastV062 holds the last version of a v0.62 file of each type that can link an index
@@ -268,9 +266,9 @@ func (m importMove) warn(
 	clock channel.RetiredClock,
 	problem string,
 ) error {
-	warning := status.Status[any]{
+	opts := imex.ImportOptions{Allows: m.allows}
+	return opts.Warn(ctx, tx, m.statuses, m.ins, status.Status[any]{
 		Name:    m.name,
-		Variant: status.VariantWarning,
 		Message: "Imported without a time channel",
 		Description: fmt.Sprintf(
 			"The file reads the time channel %s, which the upgrade to v0.63 removed, "+
@@ -278,17 +276,7 @@ func (m importMove) warn(
 			m.label(clock),
 			problem,
 		),
-		Time: telem.Now(),
-	}
-	if !m.allows(access.ActionCreate, status.ResourceID("")) {
-		m.ins.L.Warn(
-			warning.Message,
-			zap.String("name", warning.Name),
-			zap.String("description", warning.Description),
-		)
-		return nil
-	}
-	return m.statuses.NewWriter(tx).Set(ctx, &warning)
+	})
 }
 
 // label names the channel of clock by its name, or by its key when the importer may not

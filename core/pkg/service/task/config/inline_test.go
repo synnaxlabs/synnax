@@ -11,12 +11,12 @@ package config_test
 
 import (
 	"context"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	kafkaversions "github.com/synnaxlabs/synnax/pkg/service/kafka/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -57,7 +57,7 @@ var _ = Describe("InlineReads", func() {
 	})
 	importWith := func(ctx context.Context, move gorp.MoveFunc) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := decoded.Import(ctx, tx, "Scan "+uuid.New().String(), move)
+			_, err := decoded.Import(ctx, tx, "Scan", imex.ImportOptions{Move: move})
 			return err
 		})
 	}

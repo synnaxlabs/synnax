@@ -130,7 +130,7 @@ type Decoded struct {
 		ctx context.Context,
 		tx gorp.Tx,
 		name string,
-		move gorp.MoveFunc,
+		opts imex.ImportOptions,
 	) (msgpack.EncodedJSON, error)
 }
 
@@ -144,15 +144,15 @@ func (d Decoded) Normalize(
 }
 
 // Import returns the config as Normalize does, for a file whose task takes the name
-// name, with its targets moved by move first (gorp.Table.MoveTargets). It also makes
+// name, with its targets moved by opts.Move first (gorp.Table.MoveTargets). It makes
 // the changes that only an import needs, and it can report them to the user through tx.
 func (d Decoded) Import(
 	ctx context.Context,
 	tx gorp.Tx,
 	name string,
-	move gorp.MoveFunc,
+	opts imex.ImportOptions,
 ) (msgpack.EncodedJSON, error) {
-	return d.importAs(ctx, tx, name, move)
+	return d.importAs(ctx, tx, name, opts)
 }
 
 // Record is a validated configuration record that is not written yet. Only a Store
@@ -293,12 +293,19 @@ type ServiceConfig[T any, E entry[T]] struct {
 	// [OPTIONAL] - nil when every such config passes as it is.
 	ReconcileEntry func(ctx context.Context, tx gorp.Tx, e E) error
 	// ImportEntry changes an entry that Decode decoded from a file of a version older
-	// than Ladder.Latest, after ReconcileEntry. name is the name of the imported task.
+	// than Ladder.Latest, after ReconcileEntry. name is the name of the imported task,
+	// and opts.Warn tells a person of a change that they must know.
 	// Import runs it. Normalize does not, since a stored config takes the same change
 	// from a migration.
 	//
 	// [OPTIONAL] - nil when an import needs no change of its own.
-	ImportEntry func(ctx context.Context, tx gorp.Tx, name string, e E) error
+	ImportEntry func(
+		ctx context.Context,
+		tx gorp.Tx,
+		name string,
+		opts imex.ImportOptions,
+		e E,
+	) error
 	// ValidateEntry checks a decoded entry before it is stored.
 	//
 	// [OPTIONAL] - nil when the entry type has no validation rules.
@@ -816,17 +823,17 @@ func (s *Service[T, E]) Decode(
 			ctx context.Context,
 			tx gorp.Tx,
 			name string,
-			move gorp.MoveFunc,
+			opts imex.ImportOptions,
 		) (msgpack.EncodedJSON, error) {
-			if err := normalize(ctx, tx, move); err != nil {
+			if err := normalize(ctx, tx, opts.Move); err != nil {
 				return nil, err
 			}
 			if older && s.cfg.ImportEntry != nil {
-				if err := s.cfg.ImportEntry(ctx, tx, name, e); err != nil {
+				if err := s.cfg.ImportEntry(ctx, tx, name, opts, e); err != nil {
 					return nil, err
 				}
 			}
-			return encodeChecked(ctx, tx, move)
+			return encodeChecked(ctx, tx, opts.Move)
 		},
 	}, nil
 }
