@@ -831,6 +831,25 @@ TEST(Automatic, PairsTwoInputsThatChangeTheirClockTogether) {
     );
 }
 
+/// @brief it should pair two inputs that change from the clock of their task to the one
+/// that storage picked, whose alignments are lower, and give each stamp once.
+TEST(Automatic, PairsTwoInputsThatChangeToTheStoredClock) {
+    Fixture f(2);
+    f.now = 10 * SECOND;
+    const std::vector stamps{5 * SECOND, 6 * SECOND, 7 * SECOND, 8 * SECOND};
+    const auto live = numbered(9, 100, stamps);
+    const auto stored = numbered(2, 0, stamps);
+    Output out;
+    for (const auto i: {size_t{0}, size_t{1}})
+        f.push(i, live, 0, 2);
+    f.join->next(FOREVER, out);
+    EXPECT_EQ(stamped(out), (Stamped{{5 * SECOND, {0, 0}}, {6 * SECOND, {1, 1}}}));
+    for (const auto i: {size_t{0}, size_t{1}})
+        f.push(i, stored, 2, 4);
+    f.join->next(FOREVER, out);
+    EXPECT_EQ(stamped(out), (Stamped{{7 * SECOND, {2, 2}}, {8 * SECOND, {3, 3}}}));
+}
+
 /// @brief it should use the loaded samples of an input that did not push yet, and give
 /// each stamp once.
 TEST(Automatic, PairsAPushedInputWithOneThatOnlyLoaded) {

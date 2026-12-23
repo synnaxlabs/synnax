@@ -31,67 +31,37 @@ std::vector<Group> create_groups(
     for (size_t i = 0; i < compiled.size(); i++)
         for (const auto key: compiled[i])
             merged[key] = i;
-    std::set<types::ChannelKey> indexes;
+    std::vector<types::ChannelKey> grouped;
     for (const auto &d: digests)
-        if (d.index != 0) indexes.insert(d.index);
-    std::vector<const Digest *> grouped;
-    for (const auto &d: digests) {
-        if (!outputs.contains(d.key) || indexes.contains(d.key)) continue;
-        if (d.index == 0 && d.is_virtual) continue;
-        grouped.push_back(&d);
-    }
-    std::ranges::sort(grouped, {}, &Digest::key);
+        if (outputs.contains(d.key) && !d.is_virtual) grouped.push_back(d.key);
+    std::ranges::sort(grouped);
     std::vector<Group> groups;
-    std::unordered_map<types::ChannelKey, size_t> by_index;
     std::unordered_map<size_t, size_t> by_compiled;
-    for (const auto *d: grouped) {
-        if (d->index == 0) {
-            const auto c = merged.find(d->key);
-            if (c == merged.end()) {
-                groups.push_back({.channels = {d->key}, .clock = 0});
-                continue;
-            }
-            const auto [it, added] = by_compiled.try_emplace(c->second, groups.size());
-            if (added) groups.push_back({.channels = {}, .clock = 0});
-            groups[it->second].channels.push_back(d->key);
+    for (const auto key: grouped) {
+        const auto c = merged.find(key);
+        if (c == merged.end()) {
+            groups.push_back({key});
             continue;
         }
-        const auto [it, added] = by_index.try_emplace(d->index, groups.size());
-        if (added) groups.push_back({.channels = {}, .clock = d->index});
-        groups[it->second].channels.push_back(d->key);
+        const auto [it, added] = by_compiled.try_emplace(c->second, groups.size());
+        if (added) groups.emplace_back();
+        groups[it->second].push_back(key);
     }
     return groups;
 }
 
-std::vector<std::vector<types::ChannelKey>>
-time_groups(const std::vector<Group> &groups) {
-    std::vector<std::vector<types::ChannelKey>> declared;
-    for (const auto &g: groups)
-        if (g.clock == 0) declared.push_back(g.channels);
-    return declared;
-}
-
 State::State(const std::vector<Digest> &digests, std::vector<Group> groups):
     groups(std::move(groups)),
-    declared(this->groups.size(), x::telem::NO_GROUP),
     times(this->groups.size()),
     last_stamps(this->groups.size()),
     writers(this->groups.size()) {
     for (const auto &digest: digests) {
         this->data_types[digest.key] = digest.data_type;
         this->names[digest.key] = digest.name;
-        this->named.insert(digest.key);
-        this->named.insert(digest.index);
     }
-    std::uint32_t position = 0;
-    for (size_t g = 0; g < this->groups.size(); g++) {
-        if (this->groups[g].clock == 0) this->declared[g] = position++;
-        for (const auto key: this->groups[g].channels)
+    for (size_t g = 0; g < this->groups.size(); g++)
+        for (const auto key: this->groups[g])
             this->group_of[key] = g;
-        if (const auto clock = this->groups[g].clock; clock != 0)
-            this->clock_of[clock] = g;
-        this->named.insert(this->groups[g].clock);
-    }
 }
 
 std::string State::channel_text(const types::ChannelKey key) const {
@@ -295,9 +265,7 @@ size_t State::group_number(const types::ChannelKey key) const {
 
 std::unordered_map<types::ChannelKey, Series> &
 State::body_writes(const types::ChannelKey key) {
-    if (this->group_of.contains(key) || this->clock_of.contains(key))
-        return this->unstamped;
-    return this->writes;
+    return this->group_of.contains(key) ? this->unstamped : this->writes;
 }
 
 void State::activate(const types::ChannelKey key) {
@@ -314,13 +282,11 @@ x::errors::Error State::write_value(
     if (err) return err;
     const auto group = this->group_number(key);
     if (group == NO_GROUP) {
-        // A flow into the clock of a group counts as a timestamp that the program wrote
-        // to it.
-        this->append_write(this->body_writes(key), key, converted);
+        this->append_write(this->writes, key, converted);
         return x::errors::NIL;
     }
     this->mark_position(key, group);
-    this->stamp_write(key, group, converted, time, false);
+    this->stamp_write(key, group, converted, time);
     return x::errors::NIL;
 }
 
@@ -328,8 +294,7 @@ void State::stamp_write(
     const types::ChannelKey key,
     const size_t group,
     const Series &data,
-    const Series &time,
-    const bool named
+    const Series &time
 ) {
     const size_t start = has_data(this->writes, key) ? this->writes[key]->size() : 0;
     this->append_write(this->writes, key, data);
@@ -344,7 +309,7 @@ void State::stamp_write(
     const auto incoming = time->values<int64_t>();
     for (size_t i = 0; i < shared; i++) {
         const auto pos = static_cast<int>(start + i);
-        if (named || incoming[i] > stamps->at<int64_t>(pos))
+        if (incoming[i] > stamps->at<int64_t>(pos))
             stamps->set(pos, x::telem::Timestamp(incoming[i]));
     }
     if (shared == n) return;
@@ -617,44 +582,7 @@ x::telem::Timestamp State::break_ties(
     return moved;
 }
 
-void State::stamp_named() {
-    std::vector<types::ChannelKey> taken;
-    // stamp_write can grow active_write_keys, so index by position.
-    const auto count = this->active_write_keys.size();
-    for (size_t k = 0; k < count; k++) {
-        const auto key = this->active_write_keys[k];
-        const auto group = this->group_number(key);
-        if (group == NO_GROUP) continue;
-        const auto clock = this->groups[group].clock;
-        if (clock == 0 || !has_data(this->unstamped, clock)) continue;
-        const auto named = this->unstamped[clock];
-        auto &body = this->unstamped[key];
-        if (body == nullptr || body->size() != named->size()) continue;
-        this->positions[key].clear();
-        // body still holds samples here, so stamp_write does not activate key again.
-        this->stamp_write(key, group, body, named, true);
-        this->unstamped[key] = Series{};
-        taken.push_back(clock);
-    }
-    for (size_t k = 0; k < count; k++) {
-        const auto key = this->active_write_keys[k];
-        const auto it = this->clock_of.find(key);
-        if (it == this->clock_of.end() || !has_data(this->unstamped, key)) continue;
-        const auto named = std::exchange(this->unstamped[key], Series{});
-        if (std::ranges::find(taken, key) != taken.end()) continue;
-        auto &stamps = this->times[it->second];
-        if (stamps == nullptr || stamps->size() != named->size()) {
-            append_to_write_buffer(stamps, named);
-            continue;
-        }
-        for (size_t i = 0; i < named->size(); i++) {
-            const auto pos = static_cast<int>(i);
-            stamps->set(pos, named->at<int64_t>(pos));
-        }
-    }
-}
-
-x::telem::Timestamp State::stamp_indexes(const x::telem::Timestamp now) {
+x::telem::Timestamp State::stamp_writes(const x::telem::Timestamp now) {
     std::ranges::fill(this->writers, 0);
     for (const auto key: this->active_write_keys)
         if (const auto group = this->group_number(key); group != NO_GROUP)
@@ -776,12 +704,13 @@ void State::clear_reads(const x::telem::Timestamp now) {
         buf.added = 0;
         if (buf.series.empty()) continue;
         const auto clock = buf.series.back().data->clock;
-        if (clock != key && !this->named.contains(clock)) this->in_use.insert(clock);
+        if (clock != key && !this->data_types.contains(clock))
+            this->in_use.insert(clock);
     }
     std::erase_if(this->reads, [this](const auto &read) {
         const auto &[key, buf] = read;
         return !buf.series.empty() && buf.series.back().data->clock == key &&
-               !this->named.contains(key) && !this->in_use.contains(key);
+               !this->data_types.contains(key) && !this->in_use.contains(key);
     });
     for (auto &[key, buf]: this->reads) {
         auto &series = buf.series;
@@ -810,19 +739,14 @@ State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
 
 x::telem::Timestamp
 State::flush_writes(x::telem::Frame &out, const x::telem::Timestamp now) {
-    this->stamp_named();
-    const auto highest = this->stamp_indexes(now);
+    const auto highest = this->stamp_writes(now);
     for (const auto key: this->active_write_keys)
         if (const auto it = this->writes.find(key); it != this->writes.end())
             emit(out, key, it->second);
     for (size_t g = 0; g < this->groups.size(); g++) {
         auto &time = this->times[g];
         if (time == nullptr || time->empty()) continue;
-        if (const auto clock = this->groups[g].clock; clock != 0) {
-            emit(out, clock, time);
-            continue;
-        }
-        out.emplace_time(this->declared[g], time->shallow_copy());
+        out.emplace_time(static_cast<std::uint32_t>(g), time->shallow_copy());
         clear(time);
     }
     this->active_write_keys.clear();

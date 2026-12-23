@@ -396,31 +396,22 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
     }
     for (const auto &[key, val]: cfg.program.authorities.channels)
         writes.insert(key);
-    const auto outputs = writes;
 
-    // A program can read a channel that it writes, and each digest makes a time group.
+    // A program can read a channel that it writes, and it needs one digest of it.
     auto named = reads;
     named.insert(writes.begin(), writes.end());
     auto [digests, state_err] = cfg.retrieve_channels({named.begin(), named.end()});
     if (state_err) return {nullptr, state_err};
-    std::set<types::ChannelKey> indexes;
-    for (const auto &d: digests)
-        if (d.index != 0) indexes.insert(d.index);
     std::unordered_map<types::ChannelKey, x::telem::DataType> data_types;
     for (const auto &d: digests)
-        if (outputs.contains(d.key) && !indexes.contains(d.key))
-            data_types.emplace(d.key, d.data_type);
-    for (const auto &d: digests) {
-        if (reads.contains(d.key) && d.index != 0) reads.insert(d.index);
-        if (writes.contains(d.key) && d.index != 0) writes.insert(d.index);
-    }
+        if (writes.contains(d.key)) data_types.emplace(d.key, d.data_type);
 
     auto groups = stl::channels::create_groups(
         digests,
-        outputs,
+        writes,
         state::merged_groups(cfg.program)
     );
-    auto time_groups = stl::channels::time_groups(groups);
+    auto time_groups = groups;
     auto channel_st = std::make_shared<stl::channels::State>(digests, groups);
     auto str_st = std::make_shared<stl::strings::State>();
     auto series_st = std::make_shared<stl::series::State>();

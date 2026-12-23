@@ -2508,7 +2508,7 @@ TEST(TimeModuleTest, HandlesOfOnlyUnderItsModule) {
 /// @brief it should give the value of a read and the stamp of the same sample in one
 /// call.
 TEST(OfTest, BodyGivesTheValueAndItsStamp) {
-    OfFixture f({{.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2}});
+    OfFixture f({{.key = 1, .data_type = x::telem::FLOAT64_T}});
     x::telem::Frame frame(2);
     frame.emplace(1, on_clock(x::telem::Series(std::vector<double>{1.5, 2.5}), 2, 0));
     frame.emplace(2, stamps_on({100, 200}, 2, 0));
@@ -2522,8 +2522,8 @@ TEST(OfTest, BodyGivesTheValueAndItsStamp) {
 /// stamp of its own clock.
 TEST(OfTest, BodyKeepsTwoClocksApart) {
     OfFixture f({
-        {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 11},
-        {.key = 2, .data_type = x::telem::FLOAT64_T, .index = 21},
+        {.key = 1, .data_type = x::telem::FLOAT64_T},
+        {.key = 2, .data_type = x::telem::FLOAT64_T},
     });
     x::telem::Frame frame(4);
     frame.emplace(1, on_clock(x::telem::Series(1.0), 11, 0));
@@ -2537,7 +2537,7 @@ TEST(OfTest, BodyKeepsTwoClocksApart) {
 
 /// @brief it should give a channel the stamps of its new clock after a handoff.
 TEST(OfTest, BodyFollowsAHandoffToANewClock) {
-    OfFixture f({{.key = 1, .data_type = x::telem::FLOAT64_T, .index = 11}});
+    OfFixture f({{.key = 1, .data_type = x::telem::FLOAT64_T}});
     x::telem::Frame first(2);
     first.emplace(1, on_clock(x::telem::Series(1.0), 11, 0));
     first.emplace(11, stamps_on({100}, 11, 0));
@@ -2553,7 +2553,7 @@ TEST(OfTest, BodyFollowsAHandoffToANewClock) {
 
 /// @brief it should give zero for a channel with no sample, as a read gives zero.
 TEST(OfTest, BodyGivesZeroWithNoSample) {
-    OfFixture f({{.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2}});
+    OfFixture f({{.key = 1, .data_type = x::telem::FLOAT64_T}});
     const auto [value, stamp] = f.read_and_of(1);
     EXPECT_DOUBLE_EQ(value, 0);
     EXPECT_EQ(stamp, 0);
@@ -2561,7 +2561,7 @@ TEST(OfTest, BodyGivesZeroWithNoSample) {
 
 /// @brief it should give zero for a sample whose time is not buffered.
 TEST(OfTest, BodyGivesZeroWithNoTime) {
-    OfFixture f({{.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2}});
+    OfFixture f({{.key = 1, .data_type = x::telem::FLOAT64_T}});
     f.state->ingest(x::telem::Frame(1, on_clock(x::telem::Series(3.0), 2, 0)));
     const auto [value, stamp] = f.read_and_of(1);
     EXPECT_DOUBLE_EQ(value, 3.0);
@@ -2650,7 +2650,7 @@ TEST(OfTest, VirtualSeriesGivesOnTheStampsOfTheBody) {
 /// @brief it should emit the time series of each new series as data and as time.
 TEST(OfTest, FlowEmitsTheTimeOfEachNewSeries) {
     OfFixture f(
-        {{.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2}},
+        {{.key = 1, .data_type = x::telem::FLOAT64_T}},
         {{.key = "of", .type = "of", .channel = 1}}
     );
     x::telem::Frame first(2);
@@ -2676,7 +2676,7 @@ TEST(OfTest, FlowEmitsTheTimeOfEachNewSeries) {
 /// type of its channel, as an on node leaves out its samples.
 TEST(OfTest, FlowSkipsASeriesThatOnCannotRead) {
     OfFixture f(
-        {{.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2}},
+        {{.key = 1, .data_type = x::telem::FLOAT64_T}},
         {{.key = "of", .type = "of", .channel = 1},
          {.key = "on", .type = "on", .channel = 1}}
     );
@@ -2705,8 +2705,8 @@ TEST(OfTest, FlowSkipsASeriesThatOnCannotRead) {
 TEST(OfTest, FlowKeepsTwoClocksInOneFrameApart) {
     OfFixture f(
         {
-            {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 11},
-            {.key = 2, .data_type = x::telem::FLOAT64_T, .index = 21},
+            {.key = 1, .data_type = x::telem::FLOAT64_T},
+            {.key = 2, .data_type = x::telem::FLOAT64_T},
         },
         {{.key = "of_1", .type = "of", .channel = 1},
          {.key = "of_2", .type = "of", .channel = 2}}
@@ -2725,11 +2725,11 @@ TEST(OfTest, FlowKeepsTwoClocksInOneFrameApart) {
     EXPECT_EQ(two.value().data, std::vector<int64_t>{900});
 }
 
-/// @brief it should give a stored channel with no index on the bus the time that its
+/// @brief it should give a stored channel on the bus the time that its
 /// writer gave its group, in a body and in a flow.
-TEST(OfTest, StoredChannelWithNoIndexOnTheBusTakesTheTimeOfItsGroup) {
+TEST(OfTest, StoredChannelOnTheBusTakesTheTimeOfItsGroup) {
     OfFixture f(
-        {{.key = 10, .data_type = x::telem::FLOAT64_T, .index = 0}},
+        {{.key = 10, .data_type = x::telem::FLOAT64_T}},
         {{.key = "of", .type = "of", .channel = 10}}
     );
     f.state->ingest(bus_frame(
