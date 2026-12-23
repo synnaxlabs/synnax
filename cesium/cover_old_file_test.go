@@ -64,32 +64,9 @@ var _ = Describe("Old data files at a restart", func() {
 		)
 		var (
 			keys   = []cesium.ChannelKey{1}
-			stamps = make([]telem.TimeStamp, n)
-			ptrs   = make([]oldlayout.Pointer, n)
 			disk   = xfs.NewMem()
+			stamps = writeOldIndex(disk, n)
 		)
-		for i := range n {
-			stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
-			ptrs[i] = oldlayout.Pointer{
-				Start:  stamps[i],
-				End:    stamps[i] + 1,
-				File:   1,
-				Offset: uint32(8 * i),
-				Size:   8,
-			}
-		}
-		Expect(oldlayout.Write(disk, oldlayout.Key{
-			Channel: oldlayout.Channel{
-				Name:     "time",
-				Key:      1,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-				Version:  3,
-			},
-			Counter:  1,
-			Pointers: ptrs,
-			Files:    map[uint16][]byte{1: telem.NewSeriesV(stamps...).Data},
-		})).To(Succeed())
 		db, closeDB := openConverted(ctx, disk)
 		Expect(db.DeleteTimeRange(
 			ctx,
@@ -118,3 +95,36 @@ var _ = Describe("Old data files at a restart", func() {
 		closeDB()
 	})
 })
+
+// writeOldIndex writes to disk, in the old layout, the index channel 1 with n samples
+// at
+// the seconds from 1 to n, each in a pointer of its own in file 1, and returns the
+// stamps.
+func writeOldIndex(disk xfs.FS, n int) []telem.TimeStamp {
+	GinkgoHelper()
+	stamps := make([]telem.TimeStamp, n)
+	ptrs := make([]oldlayout.Pointer, n)
+	for i := range n {
+		stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
+		ptrs[i] = oldlayout.Pointer{
+			Start:  stamps[i],
+			End:    stamps[i] + 1,
+			File:   1,
+			Offset: uint32(8 * i),
+			Size:   8,
+		}
+	}
+	Expect(oldlayout.Write(disk, oldlayout.Key{
+		Channel: oldlayout.Channel{
+			Name:     "time",
+			Key:      1,
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+			Version:  3,
+		},
+		Counter:  1,
+		Pointers: ptrs,
+		Files:    map[uint16][]byte{1: telem.NewSeriesV(stamps...).Data},
+	})).To(Succeed())
+	return stamps
+}
