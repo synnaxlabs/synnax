@@ -172,6 +172,9 @@ type pacer struct {
 	// pending holds output past the end of the last Next with a span.
 	pending framer.Frame
 	err     error
+	// keyframeErr is the error of a keyframe seek. It stops only the calculations, so
+	// the stored channels keep the ack of the seek and of each read after it.
+	keyframeErr error
 }
 
 type pacerConfig struct {
@@ -499,7 +502,7 @@ func (p *pacer) exec(ctx context.Context, req Request) error {
 	}
 	ack.Ack = ack.Ack || ok
 	if req.Command == CommandError {
-		ack.Error = errors.Combine(ack.Error, p.err)
+		ack.Error = errors.Combine(ack.Error, errors.Combine(p.err, p.keyframeErr))
 	} else if p.err != nil {
 		ack.Ack = false
 	}
@@ -538,7 +541,8 @@ func (p *pacer) run(
 		})
 	case CommandSeekKeyframe:
 		p.clearErr()
-		err = errors.Wrap(
+		p.positioned, p.pass, p.pending = false, pass{}, framer.Frame{}
+		p.keyframeErr = errors.Wrap(
 			validate.ErrValidation,
 			"cannot seek a keyframe in a calculated channel",
 		)
@@ -559,7 +563,7 @@ func (p *pacer) run(
 	case CommandValid:
 		return p.positioned && p.valid, nil
 	case CommandError:
-		return p.err == nil, nil
+		return p.err == nil && p.keyframeErr == nil, nil
 	default:
 		return false, errors.Newf("unknown iterator command %v", req.Command)
 	}
@@ -569,10 +573,11 @@ func (p *pacer) run(
 	return ok, err
 }
 
-// clearErr clears the read error of the pacer and of each clock, so that Close does
-// not return a fault that a seek or SetBounds has cleared. A clock fails a read only
+// clearErr clears the errors of the pacer and of each clock, so that Close does not
+// return a fault that a seek or SetBounds has cleared. A clock fails a read only
 // when the pacer does, so a pacer with no error has no clock to clear.
 func (p *pacer) clearErr() {
+	p.keyframeErr = nil
 	if p.err == nil {
 		return
 	}
@@ -1066,5 +1071,5 @@ func (p *pacer) close(ctx context.Context) error {
 	if p.storedPipe != nil {
 		err = errors.Join(err, p.storedPipe.Close())
 	}
-	return errors.Combine(err, p.err)
+	return errors.Combine(err, errors.Combine(p.err, p.keyframeErr))
 }
