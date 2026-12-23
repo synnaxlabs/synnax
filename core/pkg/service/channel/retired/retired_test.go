@@ -1164,8 +1164,9 @@ var _ = Describe("Convert", func() {
 			Expect(compileGraph(ctx, res.Program)).
 				To(MatchError(ContainSubstring("node 'aw' parameter 'channel'")))
 			Expect(retired.Description(res)).To(Equal(
-				"`daq_time` is gone. The time of `ai_0` is written to it by node `aw`. " +
-					"The Console cannot edit a graph Arc. Write it again as text.",
+				"`daq_time` is gone. Remove node `aw`, which writes it. Then `ai_0` " +
+					"gets the time at which the Arc writes it. You can also write the " +
+					"Arc again as text.",
 			))
 		})
 
@@ -1271,9 +1272,8 @@ var _ = Describe("Convert", func() {
 			Expect(compileGraph(ctx, res.Program)).
 				To(MatchError(ContainSubstring("node 'auth' parameter 'channel'")))
 			Expect(retired.Description(res)).To(Equal(
-				"`daq_time` is gone. The authority of `ai_0` and `rig.ai 1` is set on " +
-					"it by node `auth`. The Console cannot edit a graph Arc. Write it " +
-					"again as text.",
+				"`daq_time` is gone. On node `auth`, set the authority of `ai_0` and " +
+					"`rig.ai 1` in its place. You can also write the Arc again as text.",
 			))
 		})
 
@@ -1304,8 +1304,8 @@ var _ = Describe("Convert", func() {
 			Expect(res.Parsed).To(BeTrue())
 			Expect(retired.Description(res)).To(Equal(
 				"`daq_time` is gone. Remove line 2 of `f`, which writes it. Then `ai_0` " +
-					"gets the time at which the Arc writes it. The Console cannot edit a " +
-					"graph Arc. Write it again as text.",
+					"gets the time at which the Arc writes it. You can also write the " +
+					"Arc again as text.",
 			))
 			p = copies([2]channel.Key{trig, guard})
 			p.Graph.Functions = ir.Functions{{Key: "f", Body: ir.Body{Raw: body}}}

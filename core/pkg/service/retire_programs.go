@@ -375,7 +375,7 @@ func (p *retirePass) reportProgram(
 	case len(res.Stops) > 0:
 		variant, message = status.VariantError, "Stopped until you change the text"
 		if res.Program.Graph != nil {
-			message = "Stopped until you write it again as text"
+			message = "Stopped until you change the Arc"
 		}
 	case len(res.Limits) > 0:
 		variant, message = status.VariantWarning, "Check a control authority"
