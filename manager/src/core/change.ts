@@ -19,13 +19,12 @@ export const changeZ = z.discriminatedUnion("type", [
 /** A change of the Core that a person can ask for. */
 export type Change = z.infer<typeof changeZ>;
 
+/** The last change that a person asked for. */
 export const requestZ = z.object({
   change: changeZ,
   /** Why the change failed. Absent while the system works on it. */
   error: z.string().optional(),
 });
-/** The last change that a person asked for. */
-interface Request extends z.infer<typeof requestZ> {}
 
 const FAILURES: Record<Change["type"], string> = {
   start: "Failed to start the Core",
