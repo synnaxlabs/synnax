@@ -2438,13 +2438,13 @@ class Forwarder {
     }
 
     /// @brief drops and counts as refused the spooled frame of sent after the Core
-    /// refused, with err, samples of it that it does not store, as they fall inside
-    /// other data that the Core stores.
-    void drop_overlapped(const Sent &sent, const x::errors::Error &err) {
+    /// refused, with err, samples of it that it does not store, such as ones that fall
+    /// inside other data that the Core stores.
+    void drop_refused(const Sent &sent, const x::errors::Error &err) {
         LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
                      << " dropped samples of a spooled frame at "
                      << sent.start.value_or(x::telem::Timestamp(0))
-                     << ", since the Core stores other data at that time: " << err;
+                     << ", since the Core refused them: " << err;
         this->note_refused(err, 1);
     }
 
@@ -2596,6 +2596,7 @@ class Forwarder {
         std::set<size_t> uncontrolled;
         const bool drop_held = ordered && this->held_expired;
         bool held_run = false;
+        auto cause = refusal;
         const auto [lost, write_err] = spool::write_missing(
             held.missing(reader->header, frames, 0, frames.size()),
             [&](
@@ -2612,8 +2613,10 @@ class Forwarder {
                         uncontrolled.insert(part.frame);
                     return {true, x::errors::NIL};
                 }
-                if (refused(w_err) || w_err.matches(x::errors::OVERLAP))
+                if (refused(w_err) || w_err.matches(x::errors::OVERLAP)) {
+                    cause = w_err;
                     return {false, x::errors::NIL};
+                }
                 return {false, w_err};
             }
         );
@@ -2624,7 +2627,7 @@ class Forwarder {
             this->end_hold();
         for (const auto i: lost) {
             uncontrolled.erase(i);
-            this->drop_overlapped(sent[i], refusal);
+            this->drop_refused(sent[i], cause);
         }
         std::lock_guard lock(this->mu);
         this->drops.uncontrolled += uncontrolled.size();
@@ -3361,7 +3364,8 @@ class Forwarder {
     }
 
     /// @brief removes from config the channels of dropped and of orphaned, with their
-    /// authorities, and from its time groups, with the groups that lose every channel.
+    /// authorities and data types, and from its time groups, with the groups that lose
+    /// every channel.
     /// @param dropped sorted.
     /// @returns the new position of each time group of config, or x::telem::NO_GROUP
     /// for a group it removed, as spool::remap takes it.
@@ -3383,6 +3387,11 @@ class Forwarder {
         }
         config.channels = std::move(channels);
         if (each) config.authorities = std::move(authorities);
+        // The Core refuses a writer with the type of a channel that it does not open.
+        std::erase_if(config.data_types, [&config](const auto &type) {
+            return std::ranges::find(config.channels, type.first) ==
+                   config.channels.end();
+        });
         std::vector<std::uint32_t> map;
         std::vector<std::vector<synnax::channel::Key>> groups;
         for (const auto &group: config.time_groups) {

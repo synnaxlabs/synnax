@@ -15,6 +15,7 @@
 #include <mutex>
 #include <thread>
 #include <tuple>
+#include <unordered_map>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -787,5 +788,102 @@ TEST(ReadSamples, EndsACancelledRead) {
     );
     ASSERT_OCCURRED_AS(err, x::errors::CANCELLED);
     ASSERT_TRUE(samples.empty());
+}
+
+/// @brief it should send once each frame of a group that the Core lacks, and count no
+/// drop, when the frames of the groups come apart at their own times and the Core holds
+/// the times of the other group, as for an Arc that counts and copies a channel.
+TEST(ForwarderTest, SendsAGroupThatTheCoreLacksInsideTheTimesOfAnother) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto counter = create_stored_channel(*client, x::telem::INT64_T);
+    const auto copy = create_stored_channel(*client, x::telem::UINT8_T);
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto count_at = [&](const int i) {
+        return start + i * 10 * x::telem::MILLISECOND;
+    };
+    // The copy gets the four samples of a read each 40 ms.
+    const auto copied_at = [&](const int i) {
+        std::vector<x::telem::Timestamp> times;
+        for (int s = 0; s < 4; s++)
+            times.push_back(count_at(4 * i + s) + 1500 * x::telem::MICROSECOND);
+        return times;
+    };
+    constexpr int copies = 50;
+    std::vector<x::telem::Timestamp> counted;
+    std::vector<x::telem::Timestamp> copied;
+    const spool::Header header{
+        .cluster = ASSERT_NIL_P(
+            x::uuid::UUID::parse(client->connectivity->check().cluster_key)
+        ),
+        .channels = {counter.key, copy.key},
+        .indexes = {0, 0},
+        .data_types = {x::telem::INT64_T, x::telem::UINT8_T},
+        .task = x::uuid::create(),
+        .time_groups = {{counter.key}, {copy.key}},
+    };
+    const auto spool = open_temp_spool();
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header));
+    for (int i = 0; i < copies; i++) {
+        for (int c = 4 * i; c < 4 * (i + 1); c++) {
+            counted.push_back(count_at(c));
+            x::telem::Frame fr;
+            fr.emplace(counter.key, x::telem::Series(static_cast<std::int64_t>(c)));
+            fr.emplace_time(0, x::telem::Series(count_at(c)));
+            ASSERT_NIL(writer->write(fr));
+        }
+        const auto times = copied_at(i);
+        copied.insert(copied.end(), times.begin(), times.end());
+        x::telem::Frame fr;
+        fr.emplace(copy.key, x::telem::Series(std::vector<std::uint8_t>(4, 1)));
+        fr.emplace_time(1, x::telem::Series(times));
+        ASSERT_NIL(writer->write(fr));
+    }
+    ASSERT_NIL(writer->close());
+    // The Core holds 1 s of the counter, and the first frame of the copy.
+    const auto store = [&](const synnax::channel::Key key,
+                           const std::vector<x::telem::Timestamp> &times,
+                           x::telem::Series values) {
+        auto live = ASSERT_NIL_P(
+            client->telem.open_writer(timed_writer_config({key}, times.front(), "live"))
+        );
+        x::telem::Frame fr;
+        fr.emplace(key, std::move(values));
+        fr.emplace_time(0, x::telem::Series(times));
+        ASSERT_NIL(live.write(fr));
+        ASSERT_NIL_P(live.commit());
+        ASSERT_NIL(live.close());
+    };
+    store(
+        counter.key,
+        {counted.begin(), counted.begin() + 100},
+        x::telem::Series(std::vector<std::int64_t>(100, 1))
+    );
+    store(copy.key, copied_at(0), x::telem::Series(std::vector<std::uint8_t>(4, 1)));
+    const auto read = read_samples(client);
+    Forwarder forwarder(
+        std::make_shared<::driver::pipeline::SynnaxWriterFactory>(client),
+        {.channels = header.channels,
+         .subject = {.key = header.task.to_string(), .name = "arc"},
+         .time_groups = header.time_groups,
+         .data_types =
+             {{counter.key, x::telem::INT64_T}, {copy.key, x::telem::UINT8_T}}},
+        {.breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = spool,
+         .segment_header = fixed_header(header),
+         .read_samples = read,
+         .channel_indexes = [&] {
+             return std::unordered_map<std::uint32_t, std::uint32_t>{
+                 {counter.key, 0},
+                 {copy.key, 0}
+             };
+         }}
+    );
+    // The marks of a segment end once the forwarder removes it.
+    ASSERT_EVENTUALLY_TRUE(spool->order().empty());
+    ASSERT_NIL(forwarder.close());
+    const x::telem::TimeRange bounds{start, start + x::telem::MINUTE};
+    ASSERT_EQ(ASSERT_NIL_P(read(copy.key, bounds, nullptr)), copied);
+    ASSERT_EQ(ASSERT_NIL_P(read(counter.key, bounds, nullptr)), counted);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 }

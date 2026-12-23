@@ -6268,6 +6268,12 @@ public:
         const std::shared_ptr<freighter::Canceler> &
     ) override {
         std::lock_guard lock(this->mu);
+        for (const auto &[key, type]: config.data_types)
+            if (std::ranges::find(config.channels, key) == config.channels.end())
+                return {
+                    nullptr,
+                    x::errors::Error(x::errors::VALIDATION, "a type of no channel")
+                };
         if (this->refusal == Refusal::OPEN &&
             std::ranges::any_of(config.channels, [&](const auto key) {
                 return this->holds(this->clock_of(key), config.start);
@@ -6361,7 +6367,11 @@ protected:
             this->server,
             synnax::framer::WriterConfig{
                 .channels = header.channels,
-                .time_groups = header.time_groups
+                .time_groups = header.time_groups,
+                .data_types =
+                    {{1, header.data_types[0]},
+                     {2, header.data_types[1]},
+                     {3, header.data_types[2]}}
             },
             std::move(config)
         );

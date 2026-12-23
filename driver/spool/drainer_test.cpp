@@ -1686,6 +1686,47 @@ TEST_F(DrainerTest, SendsTheGroupThatTheCoreLacksOfFramesThatItStoresInPart) {
     ASSERT_EQ(this->stored(b, bounds), of_b);
 }
 
+/// @brief it should send once each frame of a group that the Core lacks when the frames
+/// of the groups come apart at their own times, and the Core holds the times of the
+/// other group.
+TEST_F(DrainerTest, SendsAGroupThatTheCoreLacksInsideTheTimesOfAnother) {
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto counter = create_stored_channel(*this->client);
+    const auto copy = create_stored_channel(*this->client);
+    std::vector<x::telem::Timestamp> counted;
+    std::vector<x::telem::Timestamp> copied;
+    std::vector<Spooled> frames;
+    for (int i = 0; i < 200; i++) {
+        counted.push_back(start + i * 10 * x::telem::MILLISECOND);
+        copied.push_back(counted.back() + 1500 * x::telem::MICROSECOND);
+        x::telem::Frame count;
+        count.emplace(counter.key, x::telem::Series(1.0f));
+        count.emplace_time(0, x::telem::Series(counted.back()));
+        frames.emplace_back(std::move(count), std::vector<std::uint32_t>{});
+        if (i % 4 != 3) continue;
+        x::telem::Frame read;
+        read.emplace(copy.key, x::telem::Series(std::vector<float>(4, 1)));
+        read.emplace_time(
+            1,
+            x::telem::Series(std::vector(copied.end() - 4, copied.end()))
+        );
+        frames.emplace_back(std::move(read), std::vector<std::uint32_t>{});
+    }
+    this->store_timed({counter.key}, {counted.begin(), counted.begin() + 100}, 9);
+    this->store_timed({copy.key}, {copied.begin(), copied.begin() + 4}, 9);
+    this->write_spooled(this->timed_header({{counter.key}, {copy.key}}), frames);
+    const auto drainer = this->drainer();
+    ASSERT_TRUE(this->drained(drainer.get()));
+    ASSERT_EQ(drainer->lost(), Losses{});
+    const x::telem::TimeRange bounds{start, start + x::telem::HOUR / 2};
+    std::vector<float> counts(200, 1);
+    std::fill_n(counts.begin(), 100, 9.0f);
+    std::vector<float> copies(200, 1);
+    std::fill_n(copies.begin(), 4, 9.0f);
+    ASSERT_EQ(this->stored(counter, bounds), counts);
+    ASSERT_EQ(this->stored(copy, bounds), copies);
+}
+
 /// @brief it should count one lost frame when the Core stores one group of the frame,
 /// and other data at the time of the other group.
 TEST_F(DrainerTest, CountsAFrameWithAGroupInsideOtherStoredData) {
