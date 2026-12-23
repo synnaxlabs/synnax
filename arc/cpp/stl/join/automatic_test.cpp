@@ -847,7 +847,15 @@ TEST(Automatic, PairsTwoInputsThatChangeToTheStoredClock) {
     for (const auto i: {size_t{0}, size_t{1}})
         f.push(i, stored, 2, 4);
     f.join->next(FOREVER, out);
-    EXPECT_EQ(stamped(out), (Stamped{{7 * SECOND, {2, 2}}, {8 * SECOND, {3, 3}}}));
+    EXPECT_EQ(
+        stamped(out),
+        (Stamped{
+            {5 * SECOND, {0, 0}},
+            {6 * SECOND, {1, 1}},
+            {7 * SECOND, {2, 2}},
+            {8 * SECOND, {3, 3}},
+        })
+    );
 }
 
 /// @brief it should use the loaded samples of an input that did not push yet, and give
