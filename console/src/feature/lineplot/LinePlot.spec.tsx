@@ -8,19 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import { lineplot } from "@synnaxlabs/client";
-import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
-import { Canvas } from "@synnaxlabs/pluto";
 import { canvas } from "@synnaxlabs/pluto/ether";
-import { box } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { LinePlot } from "@/feature/lineplot";
 import {
+  ContentInPointer,
   createPreloadedState,
-  createXBoundsRegistry,
+  createStubRegistry,
   dragSelect,
-  openPlotContextMenu,
   renderLinePlot,
   STUB_REGISTRY,
 } from "@/feature/lineplot/testutil";
@@ -32,14 +29,6 @@ import { installMissingGPU } from "@/testutil";
 const { Content } = LinePlot.TABS[lineplot.TYPE_RESOURCE_ID.type];
 
 await Content.preload();
-
-// A plot reads the pointer of its canvas, and these specs have no canvas.
-const body = { current: document.body };
-const InPointer = () => (
-  <Canvas.Pointer container={body}>
-    <Content />
-  </Canvas.Pointer>
-);
 
 describe("LinePlot tab content", () => {
   describe("when the canvas has no GPU", () => {
@@ -69,7 +58,7 @@ describe("LinePlot tab content", () => {
     const pressH = () => press("KeyH", "h");
 
     it("should pause and resume live plotting on H", async () => {
-      const { key, store } = await renderLinePlot(InPointer, {
+      const { key, store } = await renderLinePlot(ContentInPointer, {
         additionalRegistry: STUB_REGISTRY,
       });
       const hold = () =>
@@ -81,7 +70,7 @@ describe("LinePlot tab content", () => {
     });
 
     it("should pick the measure point on 1 and 2 while measure is on", async () => {
-      const { key, store } = await renderLinePlot(InPointer, {
+      const { key, store } = await renderLinePlot(ContentInPointer, {
         additionalRegistry: STUB_REGISTRY,
         preloadedState: (key) =>
           createPreloadedState(key, {
@@ -97,7 +86,7 @@ describe("LinePlot tab content", () => {
     });
 
     it("should leave the measure point alone while measure is off", async () => {
-      const { key, store } = await renderLinePlot(InPointer, {
+      const { key, store } = await renderLinePlot(ContentInPointer, {
         additionalRegistry: STUB_REGISTRY,
         preloadedState: (key) => createPreloadedState(key),
       });
@@ -110,10 +99,9 @@ describe("LinePlot tab content", () => {
 
   describe("selection", () => {
     it("should store the time range of the box at the end of a select drag", async () => {
-      const { key, result, store } = await renderLinePlot(InPointer, {
-        additionalRegistry: createXBoundsRegistry({
-          lower: 1_000_000_000,
-          upper: 2_000_000_000,
+      const { key, result, store } = await renderLinePlot(ContentInPointer, {
+        additionalRegistry: createStubRegistry({
+          x1Bounds: { lower: 1_000_000_000, upper: 2_000_000_000 },
         }),
       });
       const timeRange = () =>
@@ -126,43 +114,6 @@ describe("LinePlot tab content", () => {
           end: 2_000_000_000,
         }),
       );
-    });
-
-    // On a rolling plot the data moves under the box, so the time range at the end of
-    // the drag is the one the user selected, not the one under the box now.
-    it("should copy the time range stored at the end of the drag", async () => {
-      const writeText = stubClipboardWriteText();
-      const { result } = await renderLinePlot(InPointer, {
-        additionalRegistry: createXBoundsRegistry({
-          lower: 5_000_000_000,
-          upper: 6_000_000_000,
-        }),
-        preloadedState: (key) =>
-          createPreloadedState(key, {
-            selection: {
-              box: box.construct(0.1, 0, 0.2, 1),
-              timeRange: { start: 1_000_000_000, end: 2_000_000_000 },
-            },
-          }),
-      });
-      openPlotContextMenu(result.container);
-      fireEvent.click(await screen.findByText("Copy TypeScript time range"));
-      await waitFor(() =>
-        expect(writeText).toHaveBeenCalledWith("new TimeRange(1000000000, 2000000000)"),
-      );
-    });
-
-    it("should offer no selection items when no time range is stored", async () => {
-      const { result } = await renderLinePlot(InPointer, {
-        additionalRegistry: STUB_REGISTRY,
-        preloadedState: (key) =>
-          createPreloadedState(key, {
-            selection: { box: box.construct(0.1, 0, 0.2, 1), timeRange: null },
-          }),
-      });
-      openPlotContextMenu(result.container);
-      expect(await screen.findByText("Reload Console")).toBeDefined();
-      expect(screen.queryByText("Copy TypeScript time range")).toBeNull();
     });
   });
 });

@@ -20,12 +20,8 @@ from typing import override
 import synnax as sy
 from framework import resources
 from framework.hardware_case import HardwareCase
-from tests.driver.task import (
-    ReadTaskCase,
-    create_channel,
-    create_index,
-    delete_channels,
-)
+from framework.utils import create_channel
+from tests.driver.task import ReadTaskCase, delete_channels
 from x import net
 
 HOST = "10.1.10.233"
@@ -63,7 +59,6 @@ class ModbusRelayLoopback(HardwareCase, ReadTaskCase[sy.modbus.ReadTask]):
             )
         )
         self.track_test_modbus_servers([server.key])
-        idx = create_index(self.client, "hitl_modbus_di_time")
         return sy.modbus.ReadTask(
             name=self.task_name,
             device=server.key,
@@ -76,8 +71,7 @@ class ModbusRelayLoopback(HardwareCase, ReadTaskCase[sy.modbus.ReadTask]):
                         self.client,
                         name=f"hitl_modbus_di_{n + 1}",
                         data_type=sy.DataType.UINT8,
-                        index=idx.key,
-                    ),
+                    ).key,
                 )
                 for n in range(_WIRED_RELAYS)
             ],
@@ -101,14 +95,12 @@ class ModbusRelayLoopback(HardwareCase, ReadTaskCase[sy.modbus.ReadTask]):
     def run(self) -> None:
         assert self.tsk is not None
         inputs = self._channel_keys(self.tsk)
-        cmd_idx = create_index(self.client, "hitl_modbus_relay_cmd_time")
         commands = [
             create_channel(
                 self.client,
                 name=f"hitl_modbus_relay_cmd_{n + 1}",
                 data_type=sy.DataType.UINT8,
-                index=cmd_idx.key,
-            )
+            ).key
             for n in range(_WIRED_RELAYS)
         ]
         self._commands = commands
@@ -128,24 +120,19 @@ class ModbusRelayLoopback(HardwareCase, ReadTaskCase[sy.modbus.ReadTask]):
                 self.client.open_streamer(inputs) as streamer,
                 self.client.open_writer(
                     sy.Timestamp.now(),
-                    [*commands, cmd_idx.key],
+                    commands,
                     enable_auto_commit=True,
                 ) as writer,
             ):
                 try:
                     for levels in _LEVELS:
                         self.log(f"Testing: relays 1 to {_WIRED_RELAYS} at {levels}")
-                        writer.write(
-                            {
-                                **dict(zip(commands, levels, strict=True)),
-                                cmd_idx.key: sy.Timestamp.now(),
-                            }
-                        )
+                        writer.write(["time", *commands], [sy.Timestamp.now(), *levels])
                         self._wait_for_levels(streamer, inputs, levels)
                 finally:
                     # A failed level leaves a relay on until the next run.
                     writer.write(
-                        {**dict.fromkeys(commands, 0), cmd_idx.key: sy.Timestamp.now()}
+                        ["time", *commands], [sy.Timestamp.now(), *[0] * len(commands)]
                     )
         finally:
             # The Core refuses to delete a Modbus server that a task uses.

@@ -60,6 +60,15 @@ describe("useList", () => {
     order: { field: "name", descending: false },
   });
 
+  /** Renders the list of the labeled ranges in name order. */
+  const renderRanges = (
+    params: Partial<Flux.UseListParams<ranger.RetrieveRequest, ranger.Range>> = {},
+  ) =>
+    renderHook(
+      () => Flux.useList(ranges, { name: "ranges", query: byName(), ...params }),
+      { wrapper },
+    );
+
   /** Holds the animation frames until the test advances them. */
   const holdFrames = (): void => {
     vi.useFakeTimers({ toFake: ["requestAnimationFrame"] });
@@ -434,15 +443,7 @@ describe("useList", () => {
   it("should hide the records the filter rejects", async () => {
     await create("a");
     const b = await create("b");
-    const { result } = renderHook(
-      () =>
-        Flux.useList(ranges, {
-          name: "ranges",
-          query: byName(),
-          filter: (r) => r.name !== "a",
-        }),
-      { wrapper },
-    );
+    const { result } = renderRanges({ filter: (r) => r.name !== "a" });
     act(() => result.current.more());
     await waitFor(() => expect(result.current.data).toEqual([b.key]));
   });
@@ -452,16 +453,10 @@ describe("useList", () => {
     await create("h1");
     await create("h2");
     const z = await create("z");
-    const { result } = renderHook(
-      () =>
-        Flux.useList(ranges, {
-          name: "ranges",
-          query: byName(),
-          filter: (r) => !r.name.startsWith("h"),
-          pageSize: 1,
-        }),
-      { wrapper },
-    );
+    const { result } = renderRanges({
+      filter: (r) => !r.name.startsWith("h"),
+      pageSize: 1,
+    });
     act(() => result.current.more());
     await waitFor(() => expect(result.current.data).toEqual([a.key]));
     act(() => result.current.more());
@@ -472,16 +467,10 @@ describe("useList", () => {
     await create("h1");
     await create("h2");
     const z = await create("z");
-    const { result } = renderHook(
-      () =>
-        Flux.useList(ranges, {
-          name: "ranges",
-          query: byName(),
-          filter: (r) => !r.name.startsWith("h"),
-          pageSize: 1,
-        }),
-      { wrapper },
-    );
+    const { result } = renderRanges({
+      filter: (r) => !r.name.startsWith("h"),
+      pageSize: 1,
+    });
     act(() => result.current.more());
     await waitFor(() => expect(result.current.data).toEqual([z.key]));
   });
@@ -525,16 +514,10 @@ describe("useList", () => {
   it("should stop at the end of a list that the filter hides whole", async () => {
     await create("h1");
     await create("h2");
-    const { result } = renderHook(
-      () =>
-        Flux.useList(ranges, {
-          name: "ranges",
-          query: byName(),
-          filter: (r) => !r.name.startsWith("h"),
-          pageSize: 1,
-        }),
-      { wrapper },
-    );
+    const { result } = renderRanges({
+      filter: (r) => !r.name.startsWith("h"),
+      pageSize: 1,
+    });
     act(() => result.current.more());
     await waitFor(() => {
       expect(result.current.variant).toEqual("success");

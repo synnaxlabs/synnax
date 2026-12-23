@@ -12,12 +12,12 @@ This example demonstrates how to read data from the test Modbus TCP server (serv
 
 Before running this example:
 1. Start the test server:
-   uv run python driver/modbus/dev/server.py
+   uv run python examples/modbus/server.py
 
-2. Connect the Modbus device in Synnax:
+2. Connect the Modbus server in Synnax:
    - Host: localhost (127.0.0.1)
    - Port: 5020
-   - Name the device "Modbus Server" (or update line 27 below)
+   - Name the server "Modbus Server" (or change the name in the retrieve call below)
 
 3. The server creates simulated sensor data with sine waves and digital patterns.
    This example reads from two input registers.
@@ -37,26 +37,16 @@ client = sy.Synnax()
 # Update this with the name you gave the device in the Synnax Console
 dev = client.modbus.servers.retrieve(name="Modbus Server")
 
-# Create an index channel that will be used to store the timestamps for the data.
-modbus_time = client.channels.create(
-    name="modbus_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
-
 # Create Synnax channels to store the Modbus input register data.
 # The server provides sine wave data (0-255) at input register addresses 0 and 1.
 input_reg_0 = client.channels.create(
     name="input_register_0",
-    index=modbus_time.key,
     data_type=sy.DataType.UINT8,
     retrieve_if_name_exists=True,
 )
 
 input_reg_1 = client.channels.create(
     name="input_register_1",
-    index=modbus_time.key,
     data_type=sy.DataType.UINT8,
     retrieve_if_name_exists=True,
 )

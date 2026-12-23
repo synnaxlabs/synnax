@@ -178,10 +178,8 @@ export const assignLabel = <T extends MaybeKeyPayload | LabelPayload>(
   let label = s.label;
 
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion
-  const pld = a.payload as MaybeKeyPayload;
-  if (pld.key != null)
-    if (pld.key in s.windows) label = pld.key;
-    else label = s.keyLabels[pld.key];
+  const { key } = a.payload as MaybeKeyPayload;
+  if (key != null) label = key in s.windows ? key : s.keyLabels[key];
   a.payload = { ...a.payload, label };
   return a as PayloadAction<T & LabelPayload>;
 };
@@ -205,14 +203,10 @@ const assignBool = <T extends MaybeKeyPayload & MaybeBooleanPayload>(
   def_: boolean = false,
 ): ((s: SliceState, a: PayloadAction<T>) => void) =>
   assertLabel<T>((s, a) => {
-    let v = def_;
     const win = s.windows[a.payload.label];
     if (win == null) return;
-    if (a.payload.value != null) v = a.payload.value;
-    else {
-      const existing = win[prop];
-      if (existing != null) v = !existing;
-    }
+    const existing = win[prop];
+    const v = a.payload.value ?? (existing == null ? def_ : !existing);
     s.windows[a.payload.label] = { ...win, [prop]: v };
   });
 
@@ -263,11 +257,11 @@ const reduceCreateWindow = (
 
   if (key in s.keyLabels) {
     log(s.config.debug, "window already exists, un-minimize and focus it");
-    const existingLabel = s.keyLabels[payload.key];
-    s.windows[existingLabel].visible = true;
-    s.windows[existingLabel].focusCount += 1;
-    s.windows[existingLabel].minimized = false;
-    if (payload.position != null) s.windows[existingLabel].position = payload.position;
+    const win = s.windows[s.keyLabels[key]];
+    win.visible = true;
+    win.focusCount += 1;
+    win.minimized = false;
+    if (payload.position != null) win.position = payload.position;
     groupEnd(s.config.debug);
     return;
   }

@@ -28,9 +28,14 @@ trap 'rm -rf "$work"' EXIT
 "$repo/scripts/pack_ts.sh" client "$work/pack"
 mkdir "$work/mount"
 cp "$smoke/offline.mjs" "$work"/pack/*.tgz "$work/mount"
+node -e '
+    const overrides = require(process.argv[1]);
+    console.log(JSON.stringify({ type: "module", overrides }));
+' "$work/pack/pins.json" > "$work/mount/package.json"
 chmod -R a+rX "$work/mount"
 
 # npm installs the tarballs together, so it takes no Synnax package from the registry.
+# The overrides pin the other dependencies to the versions in the workspace lockfile.
 for image in "${images[@]}"; do
     echo "${image%@*}"
     for wait in 10 30 0; do
@@ -42,7 +47,7 @@ for image in "${images[@]}"; do
         sh -euc '
             mkdir /app
             cd /app
-            echo "{ \"type\": \"module\" }" > package.json
+            cp /mount/package.json .
             npm install --no-audit --no-fund --no-update-notifier --loglevel=error \
                 /mount/*.tgz
             cp /mount/offline.mjs .

@@ -41,7 +41,6 @@ export const toolbarTabZ = z.enum([
 ]);
 export type ToolbarTab = z.infer<typeof toolbarTabZ>;
 const toolbarZ = z.object({ activeTab: toolbarTabZ.default("data") });
-export interface ToolbarState extends z.infer<typeof toolbarZ> {}
 
 export const clickModeZ = z.enum(["annotate", "measure"]);
 export type ClickMode = z.infer<typeof clickModeZ>;

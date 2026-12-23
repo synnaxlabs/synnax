@@ -1,0 +1,125 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Installs, updates, and uninstalls the Core with its Windows installer on a hosted
+# runner, which GitHub deletes after the job. The Core has no Driver and no Console.
+name: Test - Windows installer
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  # Two versions of the same code. The Core converts data from before 0.63.0, so both
+  # are far above each version that it compares with.
+  OLD: 0.900.0
+  NEW: 0.901.0
+
+jobs:
+  build:
+    name: Build two versions of the Core
+    runs-on: ubuntu-latest
+    outputs:
+      artifact: ${{ steps.key.outputs.artifact }}
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache: false
+
+      - name: Name the artifact and the Go caches
+        id: key
+        env:
+          SUM:
+            ${{ hashFiles('core/go.sum', '.github/workflows/build.core.cross.yaml') }}
+        run: |
+          {
+            echo "artifact=windows-installer-cores-$GITHUB_RUN_ATTEMPT"
+            echo "build=$(go env GOCACHE)"
+            echo "modules=$(go env GOMODCACHE)"
+            echo "sum=go-cross-windows-core-$SUM-"
+          } >> "$GITHUB_OUTPUT"
+
+      # The warm run of build.core.cross.yaml saves these caches on main. Its paths and
+      # its build flags match the ones here.
+      - name: Restore the Go caches
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ steps.key.outputs.build }}
+            ${{ steps.key.outputs.modules }}
+          key: ${{ steps.key.outputs.sum }}${{ github.run_id }}
+          restore-keys: |
+            ${{ steps.key.outputs.sum }}
+            go-cross-windows-core-
+
+      # Only the linker reads the version, so the second build compiles nothing.
+      - name: Build the Cores
+        working-directory: core
+        env:
+          CGO_ENABLED: 0
+          GOARCH: amd64
+          GOOS: windows
+          OUT: ${{ runner.temp }}/cores
+        run: |
+          package=github.com/synnaxlabs/synnax/pkg/version
+          for version in "$OLD" "$NEW"; do
+            ./go.sh build -ldflags="-w -s -X $package.version=$version" \
+              -o "$OUT/synnax-v$version.exe" .
+          done
+
+      - name: Upload the Cores
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ steps.key.outputs.artifact }}
+          path: ${{ runner.temp }}/cores
+          retention-days: 3
+          if-no-files-found: error
+
+  test:
+    name: Test
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Download the Cores
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: ${{ runner.temp }}/cores
+
+      - name: Build the installers
+        run: |
+          foreach ($version in $env:OLD, $env:NEW) {
+            .github/scripts/build_windows_installer.ps1 -Version $version `
+              -Core "$env:RUNNER_TEMP\cores\synnax-v$version.exe"
+          }
+
+      - name: Test the installers
+        run: >-
+          .github/scripts/test_windows_installer.ps1 -Old
+          ".github/scripts/synnax-setup-v$env:OLD.exe" -New
+          ".github/scripts/synnax-setup-v$env:NEW.exe"

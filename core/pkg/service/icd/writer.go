@@ -156,9 +156,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	return nil
 }
 
-// requireKeys returns a path-scoped validation error for each message and field of ic
-// with no key. Apply cannot assign keys, as the actions it broadcasts would not carry
-// them.
+// requireKeys returns a path-scoped validation error for each message, field, and HTTP
+// parameter of ic with no key. Apply cannot assign keys, as the actions it broadcasts
+// would not carry them.
 func requireKeys(ic ICD) error {
 	v := validate.New()
 	for i, m := range ic.Messages {
@@ -168,12 +168,20 @@ func requireKeys(ic ICD) error {
 			fieldPath := path + ".payload.fields." + strconv.Itoa(j) + ".key"
 			v.Ternary(fieldPath, b.Key == uuid.Nil(), "required")
 		}
+		if m.HTTP == nil {
+			continue
+		}
+		for j, p := range m.HTTP.Parameters {
+			paramPath := path + ".http.parameters." + strconv.Itoa(j) + ".key"
+			v.Ternary(paramPath, p.Key == uuid.Nil(), "required")
+		}
 	}
 	return v.Error()
 }
 
-// assignKeys gives a new key to every message and field that has none. It skips text
-// fields with no encoding and JSON fields with no type, which Check rejects.
+// assignKeys gives a new key to every message, field, and HTTP parameter that has none.
+// It skips text fields with no encoding and JSON fields with no type, which Check
+// rejects.
 func assignKeys(ic *ICD) {
 	for i := range ic.Messages {
 		m := &ic.Messages[i]
@@ -185,5 +193,13 @@ func assignKeys(ic *ICD) {
 				fb.Key = uuid.New()
 			}
 		})
+		if m.HTTP == nil {
+			continue
+		}
+		for j := range m.HTTP.Parameters {
+			if p := &m.HTTP.Parameters[j]; p.Key == uuid.Nil() {
+				p.Key = uuid.New()
+			}
+		}
 	}
 }

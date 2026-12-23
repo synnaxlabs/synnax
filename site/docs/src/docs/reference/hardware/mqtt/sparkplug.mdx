@@ -70,9 +70,8 @@ again when it finds a gap in the sequence numbers of an edge node, or a tag that
 last birth did not declare. It sends at most one request every 5 seconds to each edge
 node.
 
-Each value of a tag carries the time at which the edge node took it, and the task writes
-that time to the index channel of the tag. Tags change at different times, so give each
-tag an index channel of its own.
+Each value of a tag carries the time at which the edge node took it, and the task stores
+the value at that time.
 
 An edge node can store values while it is offline and send them after its next birth,
 marked as historical. The task writes each one into the outage that it belongs to, or
@@ -97,25 +96,20 @@ virtual channel, store nothing, so they drop historical values with no warning.
 5. Click **Add** _N_ **tags**.
 6. Click <Icon.Play /> (**Deploy and start**).
 
-The Console creates a channel and an index channel for each tag.
+The Console creates a channel for each tag.
 
 <Video id="hardware/mqtt/sparkplug-read" label="Read Sparkplug B tags into channels" />
 
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Give each tag a channel with its own index.
+Python does not create channels. Create a channel for each tag first.
 
 ```python
 import synnax as sy
 
 broker = client.mqtt.brokers.retrieve(name="Plant broker")
-time = client.channels.create(
-    name="pump1_speed_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-speed = client.channels.create(
-    name="pump1_speed", index=time.key, data_type=sy.DataType.FLOAT32
-)
+speed = client.channels.create(name="pump1_speed", data_type=sy.DataType.FLOAT32)
 
 task = sy.mqtt.ReadTask(
     name="Line 1 tags",
@@ -138,7 +132,7 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Give each tag a channel with its own index.
+TypeScript does not create channels. Create a channel for each tag first.
 
 ```typescript
 import { mqtt } from "@synnaxlabs/client";
@@ -146,14 +140,8 @@ import { mqtt } from "@synnaxlabs/client";
 const [broker] = await client.mqtt.brokers.retrieve({
   where: { name: { eq: "Plant broker" } },
 });
-const time = await client.channels.create({
-  name: "pump1_speed_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const speed = await client.channels.create({
   name: "pump1_speed",
-  index: time.key,
   dataType: "float32",
 });
 
@@ -210,12 +198,7 @@ The Console creates a command channel for each tag.
 import synnax as sy
 
 broker = client.mqtt.brokers.retrieve(name="Plant broker")
-cmd_time = client.channels.create(
-    name="pump1_setpoint_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-cmd = client.channels.create(
-    name="pump1_setpoint_cmd", index=cmd_time.key, data_type=sy.DataType.FLOAT64
-)
+cmd = client.channels.create(name="pump1_setpoint_cmd", data_type=sy.DataType.FLOAT64)
 
 task = sy.mqtt.WriteTask(
     name="Pump 1 commands",
@@ -226,7 +209,7 @@ task = sy.mqtt.WriteTask(
             edge_node="Line1",
             device="Pump1",
             tag="setpoint",
-            channel=cmd.key,
+            command=sy.mqtt.ChannelWriteCommand(channel=cmd.key),
             tag_type="double",
         )
     ],
@@ -244,14 +227,8 @@ import { mqtt } from "@synnaxlabs/client";
 const [broker] = await client.mqtt.brokers.retrieve({
   where: { name: { eq: "Plant broker" } },
 });
-const cmdTime = await client.channels.create({
-  name: "pump1_setpoint_cmd_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const cmd = await client.channels.create({
   name: "pump1_setpoint_cmd",
-  index: cmdTime.key,
   dataType: "float64",
 });
 
@@ -268,7 +245,7 @@ const task = await client.tasks.create({
         edgeNode: "Line1",
         device: "Pump1",
         tag: "setpoint",
-        channel: cmd.key,
+        command: { type: "channel", channel: cmd.key },
         tagType: "double",
       },
     ],
@@ -399,8 +376,12 @@ A tag in a read task has these settings:
 
 In Python, a tag to read is a `SparkplugReadEntry`, and a tag to command is a
 `SparkplugWriteTarget`. In TypeScript, each is a plain object of type `"sparkplug"`. A
-tag to command has the same identity fields, a command `channel`, and a **Sparkplug B
-type** (`tag_type`), which is `"double"` by default.
+tag to command has the same identity fields, a `command`, and a **Sparkplug B type**
+(`tag_type`), which is `"double"` by default. A command is `ChannelWriteCommand`, which
+sends the values written to an existing `channel`, or `NoneWriteCommand` (the default),
+which sends nothing. The Console gives a target with no command a new command channel at
+configure. It stores `CreateWriteCommand`, which names the command channel to create,
+until it creates the channel. The Core refuses to configure a target that holds it.
 
 The edge node task, of type `mqtt_sparkplug_edge`, has these settings:
 
@@ -490,6 +471,37 @@ channel.
 
 Create the command channel, then give the tag a `ChannelEdgeCommand` with its key. Or
 configure the task from the Console.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Target ...: command channel ... does not exist. Create it, then set its key"}>
+<Problem.Cause>
+
+A target of a write task holds a `CreateWriteCommand`. Only the Console creates its
+channel.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Create the command channel, then give the target a `ChannelWriteCommand` with its key.
+Or configure the task from the Console.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"No enabled target of the task has a command channel"}>
+<Problem.Cause>
+
+Each enabled target of a write task holds a `NoneWriteCommand`, so the task sends no
+commands. A target also loses its command channel when the channel is missing, such as
+on import.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Give a target a `ChannelWriteCommand` with the key of its command channel. Or configure
+the task from the Console, which creates a command channel for each target.
 
 </Problem.Fix>
 </Problem.Item>

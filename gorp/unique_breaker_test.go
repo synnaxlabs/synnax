@@ -67,6 +67,7 @@ var _ = Describe("UniqueIndex breaker", func() {
 		items   *gorp.Table[uint32, *uniqueItem]
 		folders *gorp.Table[string, *uniqueFolder]
 		openDB  = func(store kv.DB) {
+			GinkgoHelper()
 			db = DeferClose(gorp.Wrap(store, gorp.WithCodec(msgpack.Codec)))
 			StartRun(db.Run)
 		}

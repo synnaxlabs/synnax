@@ -26,9 +26,9 @@ const _StopBits_name = "StopBitsOneStopBitsTwo"
 var _StopBits_index = [...]uint8{0, 11, 22}
 
 func (i StopBits) String() string {
-	idx := int(i) - 1
-	if i < 1 || idx >= len(_StopBits_index)-1 {
+	if i < 1 || i > 2 {
 		return "StopBits(" + strconv.FormatInt(int64(i), 10) + ")"
 	}
+	idx := uint64(i) - 1
 	return _StopBits_name[_StopBits_index[idx]:_StopBits_index[idx+1]]
 }
