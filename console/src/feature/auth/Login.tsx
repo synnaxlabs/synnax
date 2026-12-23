@@ -619,7 +619,7 @@ export const Login = (): ReactElement => {
               </Flex.Box>
               <Flex.Box y align="center" gap="small" full="x">
                 {inviteShown && (
-                  <Input.Item label="Invite code" full="x" padHelpText>
+                  <Input.Item label="Invite code" full="x">
                     {linked == null ? (
                       <Input.Text
                         value={inviteCode}

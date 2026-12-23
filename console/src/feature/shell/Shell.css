@@ -55,9 +55,9 @@
 }
 
 /* One fixed size for every card, so guard handoffs read as content changes, not page
-   swaps. It fits the tallest login, an invite code with providers and a five-line note,
-   and clears the islands' 8rem above and below in the default 810px window. A shorter
-   window scrolls the card's content. */
+   swaps. It fits the tallest login, a linked invite with providers and a five-line
+   note, and clears the islands' 8rem above and below in the default 810px window. A
+   shorter window scrolls the card's content. */
 .console-shell__card {
     position: relative;
     width: 420px;

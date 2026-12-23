@@ -40,6 +40,8 @@ const LONGEST_NOTE =
   "certificates/internal/propulsion/test-stand-7/ca-bundle.pem, " +
   "which SYNNAX_CLIENT_CA_CERT names, does not exist. Restart the Console after you " +
   "fix it.";
+// as long as a real code, which wraps to two lines in the field a link fills
+const LINKED_CODE = `syi_${"k7Qm2xV9".repeat(8)}`;
 const CARD_HEIGHT = 700;
 
 const PROVIDERS: auth.OIDCLogin[] = Array.from({ length: 10 }, (_, i) => ({
@@ -172,7 +174,10 @@ describe("auth/Login", () => {
       details: { ...connection.DEFAULT_STATUS.details, reason: "auth", error },
     });
 
-    const renderEnded = async (providers: auth.OIDCLogin[] = []) => {
+    const renderEnded = async (
+      providers: auth.OIDCLogin[] = [],
+      invite: Session.Link.Invite | null = null,
+    ) => {
       serveProviders(providers);
       const { setStatus } = await renderWithStatus(
         <Auth.ConnectionGuard>
@@ -188,6 +193,7 @@ describe("auth/Login", () => {
               order: [CORE.key],
               selected: CORE.key,
             },
+            [Session.Link.SLICE_NAME]: { ...Session.Link.ZERO_SLICE_STATE, invite },
           },
         },
       );
@@ -223,12 +229,13 @@ describe("auth/Login", () => {
       expect(heights).toEqual(heights.map(() => CARD_HEIGHT));
     });
 
-    it("should fit an invite code, providers, and the longest note", async () => {
+    it("should fit a linked invite, providers, and the longest note", async () => {
       await page.viewport(1280, 800);
-      const { form, showNote } = await renderEnded(PROVIDERS);
+      const { form, showNote } = await renderEnded(PROVIDERS, {
+        core: CORE.key,
+        code: LINKED_CODE,
+      });
       await screen.findByText("Log in with idp-1");
-      fireEvent.click(buttonOf("I have an invite code"));
-      await screen.findByText("Choose a username and password");
       await showNote(LONGEST_NOTE);
       const note = screen.getByText(LONGEST_NOTE);
       const lines = note.clientHeight / parseFloat(getComputedStyle(note).lineHeight);
