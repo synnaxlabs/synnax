@@ -386,11 +386,11 @@ TEST(JoinNode, TakesTheTimeAgainAfterAStepThatStoppedEarly) {
     Counts counts;
     auto ctx = counts.context();
     for (int i = 0; i < 4; i++) {
-        now = secs(i + 1);
-        const auto s = static_cast<double>(i);
+        const auto s = static_cast<double>(i) / 2;
+        now = secs(1) + i * secs(1) / 2;
         // The last frame has a sample of input 1 that waits for input 0, which leads.
         auto other = std::vector{s};
-        if (i == 3) other.push_back(s + 0.5);
+        if (i == 3) other.push_back(s + 0.25);
         setup.write(1, other, other, 0, 2);
         setup.write(0, {s}, {s}, 0, 1);
         // No step but the last one reaches its last cycle.
@@ -398,7 +398,7 @@ TEST(JoinNode, TakesTheTimeAgainAfterAStepThatStoppedEarly) {
         ASSERT_NIL(node->next(ctx));
     }
     ASSERT_TRUE(wake.has_value());
-    EXPECT_EQ(wake.value(), secs(7));
+    EXPECT_EQ(wake.value(), secs(4));
 }
 
 /// @brief it should hold the newest sample of an arrival-timed input.
