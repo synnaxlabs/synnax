@@ -15,24 +15,40 @@ import { describe, expect, it } from "vitest";
 
 import { Panel } from "@/feature/panel";
 import { Project } from "@/feature/project";
-import { findTreeRow, renderLiveTree } from "@/platform/tree/testutil";
+import {
+  createGroupItem,
+  expandTreeRow,
+  findTreeRow,
+  renderLiveTree,
+} from "@/platform/tree/testutil";
 
 const client = createTestClient();
+
+// The project lists no panels at its top, so each panel here sits in a group.
+const GROUP_ITEM = createGroupItem({
+  children: ({ client: c, id }) => [Panel.GROUP_MEMBER.children(c, id.key)],
+});
 
 const renderPanelTree = async (
   appearance: Pick<panel.New, "icon" | "color"> = {},
 ): Promise<panel.Panel> => {
   const { key } = await client.projects.create({ name: uniqueName("project") });
+  const g = await client.groups.create({
+    parent: project.resourceID(key),
+    name: uniqueName("group"),
+  });
   const pan = await client.panels.create({
     ...appearance,
     name: uniqueName("panel"),
     project: key,
   });
+  await client.batch.send(client.panels.setGroupRequest(pan.key, g.key));
   await renderLiveTree({
     client,
     root: project.resourceID(key),
-    items: { ...Project.TREE_ITEMS, ...Panel.TREE_ITEMS },
+    items: { ...Project.TREE_ITEMS, ...Panel.TREE_ITEMS, group: GROUP_ITEM },
   });
+  await waitFor(() => expandTreeRow(g.name));
   return pan;
 };
 

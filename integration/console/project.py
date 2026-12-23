@@ -61,12 +61,10 @@ class ProjectClient(ResourceClient):
         :returns: Locator for the project's entry in the switcher.
         """
         pattern = re.compile(rf"^\s*{re.escape(name)}\s*$")
-        return (
-            self._open_switcher(name)
-            .get_by_role("option")
-            .filter(has_text=pattern)
-            .first
-        )
+        # An option's text starts with the avatar's initials, so match the name element.
+        # `has` runs inside each option, so the inner locator starts from the page.
+        name_el = self.layout.page.locator(".console-project__name", has_text=pattern)
+        return self._open_switcher(name).get_by_role("option").filter(has=name_el).first
 
     def exists(self, name: str) -> bool:
         """Check if a project exists in the project switcher.
