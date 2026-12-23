@@ -32,22 +32,14 @@ def http_server(client: sy.Synnax, task_targets: TaskTargets) -> sy.http.server.
     ).key
 
 
-def create_indexed(
-    client: sy.Synnax, count: int
-) -> tuple[sy.Channel, list[sy.Channel]]:
-    """Creates an index channel and count float64 channels on it."""
-    index = client.channels.create(
-        name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
-    )
-    channels = client.channels.create(
+def create_stored(client: sy.Synnax, count: int) -> list[sy.Channel]:
+    """Creates count float64 channels."""
+    return client.channels.create(
         [
-            sy.Channel(
-                name=random_name(), data_type=sy.DataType.FLOAT64, index=index.key
-            )
+            sy.Channel(name=random_name(), data_type=sy.DataType.FLOAT64)
             for _ in range(count)
         ]
     )
-    return index, channels
 
 
 def create_read_task(
@@ -279,7 +271,7 @@ class TestHTTPReadTask:
     ) -> None:
         """Should bind each read channel to its request and pointer on the server, and
         rebind a pointer to the channel of a later configure."""
-        _, (temp, replaced) = create_indexed(client, 2)
+        (temp, replaced) = create_stored(client, 2)
         temperature = sy.icd.FloatJSONField(name="temperature", pointer="/temp")
         task = create_read_task(
             client,
@@ -320,7 +312,7 @@ class TestHTTPReadTask:
     ) -> None:
         """Should move the binding of a channel to the pointer of a configure that read
         the server before another configure bound the channel."""
-        _, (temp,) = create_indexed(client, 1)
+        (temp,) = create_stored(client, 1)
         stale = client.http.servers.retrieve(key=http_server)
         first = create_read_task(
             client,
@@ -343,7 +335,7 @@ class TestHTTPReadTask:
         self, client: sy.Synnax, http_server: sy.http.server.Key
     ) -> None:
         """Should bind a read to a virtual channel as to a stored one."""
-        _, (temp,) = create_indexed(client, 1)
+        (temp,) = create_stored(client, 1)
         label = client.channels.create(
             name=random_name(), data_type=sy.DataType.STRING, virtual=True
         )
@@ -367,7 +359,7 @@ class TestHTTPReadTask:
     ) -> None:
         """Should bind no read to a field with no channel, and leave a stored read
         that a later configure binds the same way."""
-        _, (temp,) = create_indexed(client, 1)
+        (temp,) = create_stored(client, 1)
         task = create_read_task(
             client,
             http_server,
@@ -386,7 +378,7 @@ class TestHTTPReadTask:
         self, client: sy.Synnax, http_server: sy.http.server.Key
     ) -> None:
         """Should keep both read bindings when a configure swaps their pointers."""
-        _, (a, b) = create_indexed(client, 2)
+        (a, b) = create_stored(client, 2)
         task = create_read_task(
             client,
             http_server,

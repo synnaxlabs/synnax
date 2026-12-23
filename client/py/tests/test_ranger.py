@@ -20,7 +20,7 @@ import freighter
 import synnax as sy
 from synnax import color as color_, label, ranger
 from synnax.state import Latest, State
-from tests.channel import RetrieveCounter, create_indexed
+from tests.channel import RetrieveCounter, create_stored
 from x.strings import random_name
 from x.testutil import assert_eventually, untyped
 
@@ -641,14 +641,14 @@ class TestRangeClient:
             self,
             client: sy.Synnax,
             rng: sy.Range,
-            indexed_pair: tuple[sy.Channel, sy.Channel],
+            stored_channel: sy.Channel,
         ) -> None:
             """Should give the time of a channel's samples in the range"""
-            idx, data = indexed_pair
+            data = stored_channel
             start = rng.time_range.start
             stamps = [start, start + sy.TimeSpan.SECOND]
-            with client.open_writer(start, [idx.key, data.key]) as w:
-                w.write({idx.key: stamps, data.key: [1.0, 2.0]})
+            with client.open_writer(start, data.key) as w:
+                w.write({"time": stamps, data.key: [1.0, 2.0]})
                 w.commit()
             assert list(rng[data.key].time) == stamps
             assert rng[data.key].to_numpy().tolist() == [1.0, 2.0]
@@ -1396,19 +1396,10 @@ class TestRangeConstructor:
 class TestRangeData:
     def test_basic_read(self, client: sy.Synnax) -> None:
         """It should correctly read data from a channel on a range"""
-        idx_ch, data_ch = create_indexed(client, "float32")
+        data_ch = create_stored(client, "float32")
         start = sy.Timestamp.now()
-        end = start + 3 * sy.TimeSpan.SECOND
-        idx_ch.write(
-            start,
-            [
-                start,
-                start + 1 * sy.TimeSpan.SECOND,
-                start + 2 * sy.TimeSpan.SECOND,
-                end,
-            ],
-        )
-        data_ch.write(start, [1.0, 2.0, 3.0, 4.0])
+        stamps = [start + i * sy.TimeSpan.SECOND for i in range(4)]
+        data_ch.write(start, [1.0, 2.0, 3.0, 4.0], time=stamps)
         rng = client.ranges.create(
             name=random_name(),
             time_range=start.span_range(4 * sy.TimeSpan.SECOND),
@@ -1421,10 +1412,10 @@ class TestRangeData:
 
     def test_array_operators(self, client: sy.Synnax) -> None:
         """It should apply NumPy operators to the channel's data on the range"""
-        idx_ch, data_ch = create_indexed(client, "float32")
+        data_ch = create_stored(client, "float32")
         start = sy.Timestamp.now()
-        idx_ch.write(start, [start + i * sy.TimeSpan.SECOND for i in range(3)])
-        data_ch.write(start, [1.0, 2.0, 3.0])
+        stamps = [start + i * sy.TimeSpan.SECOND for i in range(3)]
+        data_ch.write(start, [1.0, 2.0, 3.0], time=stamps)
         rng = client.ranges.create(
             name=random_name(),
             time_range=start.span_range(3 * sy.TimeSpan.SECOND),
@@ -1442,9 +1433,8 @@ class TestRangeData:
 
     def test_basic_write(self, client: sy.Synnax) -> None:
         """It should correctly write data to the range"""
-        idx_ch, data_ch = create_indexed(client, "float32")
+        data_ch = create_stored(client, "float32")
         start = sy.Timestamp.now()
-        end = start + 3 * sy.TimeSpan.SECOND
         rng = client.ranges.create(
             name=random_name(),
             time_range=start.span_range(4 * sy.TimeSpan.SECOND),
@@ -1452,18 +1442,14 @@ class TestRangeData:
         rng.write(
             {
                 data_ch.name: [1.0, 2.0, 3.0, 4.0],
-                idx_ch.name: [
-                    start,
-                    start + 1 * sy.TimeSpan.SECOND,
-                    start + 2 * sy.TimeSpan.SECOND,
-                    end,
-                ],
+                "time": [start + i * sy.TimeSpan.SECOND for i in range(4)],
             }
         )
+        assert rng[data_ch.name].to_numpy().tolist() == [1.0, 2.0, 3.0, 4.0]
 
     def test_write_time(self, client: sy.Synnax) -> None:
         """Should store one channel at its time option"""
-        idx_ch, data_ch = create_indexed(client, "float64")
+        data_ch = create_stored(client, "float64")
         start = sy.Timestamp.now()
         stamps = [start + sy.TimeSpan.SECOND, start + 2 * sy.TimeSpan.SECOND]
         rng = client.ranges.create(
@@ -1471,19 +1457,19 @@ class TestRangeData:
             time_range=start.span_range(4 * sy.TimeSpan.SECOND),
         )
         rng.write(data_ch.key, [1.0, 2.0], time=stamps)
-        times = client.read(sy.TimeRange.MAX, idx_ch.key)
+        times = client.read(sy.TimeRange.MAX, data_ch.key).time
         assert list(times) == [int(s) for s in stamps]
 
     def test_write_arrival_timed(self, client: sy.Synnax) -> None:
         """Should stamp one channel that is timed on arrival"""
-        idx_ch, data_ch = create_indexed(client, "float64")
+        data_ch = create_stored(client, "float64")
         start = sy.Timestamp.now()
         rng = client.ranges.create(
             name=random_name(),
             time_range=start.span_range(4 * sy.TimeSpan.SECOND),
         )
         rng.write(data_ch.key, [1.0, 2.0], arrival_timed=True)
-        times = client.read(sy.TimeRange.MAX, idx_ch.key)
+        times = client.read(sy.TimeRange.MAX, data_ch.key).time
         assert len(times) == 2
         assert int(times.to_numpy()[0]) >= int(start)
 

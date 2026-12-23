@@ -9,7 +9,6 @@
 
 import asyncio
 import warnings
-from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import chain
@@ -51,7 +50,7 @@ class ReadChannels:
     lookups: list[channel.Lookup]
     # The channel of each lookup, in order.
     found: list[channel.Payload]
-    # The distinct channels to read, with the indexes that the adapter adds.
+    # The distinct channels to read.
     fetched: list[channel.Payload]
 
 
@@ -70,19 +69,14 @@ def scope_alignments(series: Iterable[Series]) -> None:
 
 
 class ReadFrameAdapter:
-    _aligned: bool
-    _limited: bool
-    _timestamps_included: bool
+    # _extremes is True for a min_max reduction, whose samples are the extremes of a
+    # group of samples and not the samples at the stamps of the group.
+    _extremes: bool
     _by_name: bool
     _names: dict[channel.Key, str]
-    # _columns holds the frame column of each channel: the lookup that names a requested
-    # channel, the last one when two name it, and the name or key of an added index.
+    # _columns holds the frame column of each channel: the lookup that names it, or the
+    # last one when two name it.
     _columns: dict[channel.Key, channel.Lookup]
-    # _paired holds the channels whose samples pair with the time of their clock.
-    _paired: set[channel.Key]
-    # _clocks holds the clock of each read channel: its index, or its own key for an
-    # index.
-    _clocks: set[channel.Key]
     # _calculated holds the read channels that calculations write.
     _calculated: set[channel.Key]
     _rank: dict[channel.Key | str, int]
@@ -98,14 +92,10 @@ class ReadFrameAdapter:
         retriever: Retriever,
         *,
         reduction: Reduction | None = None,
-        timestamps_included: bool = False,
         read_clock: Callable[[channel.Key], None] | None = None,
         blocking: bool = True,
     ):
         """
-        :param timestamps_included: Also reads the index channel of each requested
-            channel that the request leaves out. Frames hold the index series after
-            the requested ones.
         :param read_clock: Asks the Core to read a clock, and raises AccessDenied when
             the caller may not. A frame calls it when the caller asks for a time that
             the frame lacks. Leave it out of a read that asks for no time.
@@ -113,18 +103,12 @@ class ReadFrameAdapter:
             False when frames go to code on an event loop.
         """
         self.retriever = retriever
-        # A min_max reduction picks the extremes of each channel on its own, so a data
-        # sample does not keep the time of the index sample at its position.
-        self._aligned = not (
+        self._extremes = (
             isinstance(reduction, LimitReduction) and reduction.aggregation == "min_max"
         )
-        self._limited = isinstance(reduction, LimitReduction)
-        self._timestamps_included = timestamps_included
         self._by_name = False
         self._names = {}
         self._columns = {}
-        self._paired = set()
-        self._clocks = set()
         self._calculated = set()
         self._rank = {}
         self._read_clock = read_clock
@@ -143,8 +127,6 @@ class ReadFrameAdapter:
         lookups = channel.lookups(channels)
         found = self.retriever.look_up(lookups)
         fetched = list({ch.key: ch for ch in found}.values())
-        if self._timestamps_included:
-            fetched += self._retrieve_missing_indexes(fetched)
         return ReadChannels(lookups=lookups, found=found, fetched=fetched)
 
     def apply(self, channels: ReadChannels) -> None:
@@ -159,19 +141,8 @@ class ReadFrameAdapter:
             )
         self._names = {ch.key: ch.name for ch in fetched}
         self._columns = {ch.key: ref for ch, ref in zip(found, lookups, strict=True)}
-        self._paired = {ch.key for ch in fetched if self._time_indexed(ch)}
-        self._clocks = {ch.key if ch.is_index else ch.index for ch in fetched} - {0}
         self._calculated = {ch.key for ch in fetched if ch.calculated}
         self._by_name = any(isinstance(col, str) for col in self._columns.values())
-        # An added index is keyed by key when its name is the text of another column.
-        added = [ch for ch in fetched if ch.key not in self._columns]
-        texts = Counter(
-            [col for col in self._columns.values() if isinstance(col, str)]
-            + [ch.name for ch in added]
-        )
-        self._columns.update(
-            {ch.key: ch.name if texts[ch.name] == 1 else ch.key for ch in added}
-        )
         self.keys = [ch.key for ch in fetched]
         if self._read_clock is not None:
             self._clock_access = ClockAccess(
@@ -185,48 +156,24 @@ class ReadFrameAdapter:
     def _column(self, key: channel.Key) -> channel.Key | str:
         return self._columns[key]
 
-    def _time_indexed(self, ch: channel.Payload) -> bool:
-        # A limit reduces the index but keeps every sample of a non-numeric channel.
-        return self._aligned and not (self._limited and not ch.data_type.has_np)
-
-    def _retrieve_missing_indexes(
-        self, fetched: list[channel.Payload]
-    ) -> list[channel.Payload]:
-        present = {ch.key for ch in fetched}
-        missing = {
-            ch.index: None
-            for ch in fetched
-            if self._time_indexed(ch) and ch.index != 0 and ch.index not in present
-        }
-        if len(missing) == 0:
-            return []
-        return self.retriever.retrieve(list(missing))
-
     def adapt(self, fr: Frame, *, streamed: bool = False) -> Frame:
-        """Sorts the frame's series into the order of the requested channels and
-        records the channel names in the frame, the index of each channel (the clock of
-        its last series), and the time series of each clock of a read channel, so a
+        """Sorts the frame's series into the order of the requested channels, and
+        records the channel names and the time series of each clock in the frame, so a
         frame that holds only time still times the samples of an earlier frame.
         When any channel was requested by path, the frame is keyed by the lookup that
-        names each requested channel, and by name for each index that the adapter adds,
-        or by key when another column has that name.
+        names each channel.
 
         :param streamed: Whether a stream sent the frame. The time series beside the
-            samples of calculations alone then repeats stamps that the index streams in
-            a frame of its own, so it times the samples but is no column of the index.
+            samples of calculations alone then repeats stamps that the channel of the
+            clock streams in a frame of its own, so it times the samples but is no
+            column of that channel.
         """
         # The Core can send channels the client has not adapted yet, so purge them.
         items = sorted(
             ((k, s) for k, s in fr.items() if k in self._rank),
             key=lambda item: self._rank[item[0]],
         )
-        # A channel read across a change of its index holds series on its old clock too.
-        named = self._clocks | {s.clock for _, s in items if s.clock != 0}
-        times = [
-            s
-            for k, s in fr.items()
-            if isinstance(k, channel.Key) and s.clock == k and k in named
-        ]
+        times = [s for k, s in fr.items() if s.clock != 0 and s.clock == k]
         if streamed:
             repeated = {s.clock for k, s in items if k in self._calculated} - {
                 s.clock for k, s in items if k not in self._calculated and k != s.clock
@@ -243,13 +190,7 @@ class ReadFrameAdapter:
             fr._paths.update(
                 {k: col for k, col in self._columns.items() if isinstance(col, str)}
             )
-        fr.indexes.update(
-            {
-                k: s.clock
-                for k, s in items
-                if isinstance(k, channel.Key) and k in self._paired and s.clock != 0
-            }
-        )
+        fr._extremes = self._extremes
         for time in times:
             fr._add_time(time)
         fr._clock_access = self._clock_access
@@ -268,6 +209,14 @@ class ReadFrameAdapter:
 
 # The key that holds the time of the channels of a write. No write looks it up.
 TIME = "time"
+
+
+def _time_channel_error() -> ValidationError:
+    return ValidationError(
+        f'"{TIME}" is not a channel. Writes take time under "{TIME}", and '
+        "frame.time(channel) gives a channel's time. To write to a channel named "
+        f'"{TIME}", use its key.'
+    )
 
 
 def _no_clock_error() -> ValidationError:
@@ -358,9 +307,6 @@ class WriteFrameAdapter:
     _keys: list[channel.Key]
     # _clocks holds the clock of each stored channel: the key that its time is under.
     _clocks: dict[channel.Key, channel.Key]
-    # _time_reserved is False when the open named a channel "time". Then "time" in a
-    # write is that channel.
-    _time_reserved: bool
     _err_on_extra_chans: bool
     _strict_data_types: bool
     _suppress_warnings: bool
@@ -386,7 +332,6 @@ class WriteFrameAdapter:
         self._named_as_key = {}
         self._keys = []
         self._clocks = {}
-        self._time_reserved = True
         self._err_on_extra_chans = err_on_extra_chans
         self._strict_data_types = strict_data_types
         self._suppress_warnings = suppress_warnings
@@ -404,6 +349,8 @@ class WriteFrameAdapter:
         arrival_timed: bool = False,
     ) -> None:
         lookups = channel.lookups(channels)
+        if TIME in lookups:
+            raise _time_channel_error()
         groups = [channel.lookups(g) for g in time_groups or []]
         sources = [] if time_of is None else channel.lookups(time_of)
         refs = list(dict.fromkeys(chain(lookups, *groups, sources)))
@@ -433,7 +380,6 @@ class WriteFrameAdapter:
                 if key != ch.key and key in self._channels:
                     self._named_as_key[ch.name] = key
         self._clocks = {}
-        self._time_reserved = TIME not in lookups
         self._extra = set()
         self._keys = [ch.key for ch in results]
         self.codec.update(
@@ -533,20 +479,17 @@ class WriteFrameAdapter:
             for c in columns
             if isinstance(c, str)
             and c not in self._adapter
-            and not (is_write and self._is_time(c))
+            and not (is_write and c == TIME)
         ]
         if len(names) == 0 or not _is_frame(channels_or_data):
             return names
         return [n for n in names if n not in self._extra]
 
-    def _is_time(self, column: channel.Payload | channel.Key | str) -> bool:
-        return self._time_reserved and column == TIME
-
     def _column(self, ch: channel.Payload | channel.Key | str) -> channel.Key | str:
         """Returns the key of the channel that ch names, or TIME for the time of the
         write.
         """
-        return TIME if self._is_time(ch) else self.adapt_to_key(ch)
+        return TIME if ch == TIME else self.adapt_to_key(ch)
 
     def _record_label[T](self, label: T) -> T | channel.Lookup:
         """Returns the lookup that a label of a record names. A string that holds only
@@ -812,7 +755,7 @@ class WriteFrameAdapter:
             adapted_series: list[Series] = []
             for label, col, column in zip(labels, cols, columns, strict=True):
                 col_key: channel.Key | str | None = col
-                if isinstance(label, str) and not self._is_time(label):
+                if isinstance(label, str) and label != TIME:
                     col_key = self._writer_key(col)
                 if col_key is None:
                     if self._err_on_extra_chans:
