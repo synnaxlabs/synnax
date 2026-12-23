@@ -348,7 +348,7 @@ var _ = Describe("Split of a task with two times", func() {
 		Entry("after a second start, with no sample in any channel", 2),
 	)
 
-	It("Should import a task with a request that reads only a time", func(
+	It("Should import a request that reads only a removed time with no channel", func(
 		ctx SpecContext,
 	) {
 		layer := MustOpenContext(svclayer.Open(ctx, node))
@@ -382,7 +382,7 @@ var _ = Describe("Split of a task with two times", func() {
 					return b.Channel
 				})
 			})
-		})).To(Equal([][]channel.Key{{chs[1].Key()}, {}}))
+		})).To(Equal([][]channel.Key{{chs[1].Key()}, {0}}))
 	})
 
 	DescribeTable("Should import one OPC UA task with the time of its first node", func(

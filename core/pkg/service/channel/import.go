@@ -17,9 +17,8 @@ import (
 
 // ImportFactsOf returns how each channel among keys took its time on the v0.62 Core
 // that a file comes from, by key. Before the upgrade it returns IndexFactsOf. After it,
-// the fact comes from the RetiredClock that names the channel, and an index channel
-// that
-// the upgrade removed has a fact too, although it has no record.
+// the fact comes from the RetiredClock that names the channel, so an index channel that
+// the upgrade removed has one too, although it has no record.
 func ImportFactsOf(
 	ctx context.Context,
 	snap gorp.Snapshot,

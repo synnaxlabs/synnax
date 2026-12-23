@@ -138,5 +138,7 @@ var _ = Describe("ReadChannels", Ordered, func() {
 			},
 		}))
 		Expect(channels(ctx, core.DB, keys)).To(HaveLen(1))
+		By("Leaving out the removed channel when none of its channels is asked for")
+		Expect(imported(ctx, core.DB, keys[:1])).To(BeEmpty())
 	})
 })

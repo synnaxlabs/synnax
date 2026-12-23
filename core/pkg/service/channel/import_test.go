@@ -57,6 +57,29 @@ var _ = Describe("ImportFactsOf", func() {
 			plain.Key(): {Key: plain.Key(), Name: "note"},
 		}))
 	})
+	It("Should return the index fact of a channel that stays and times none now", func(
+		ctx SpecContext,
+	) {
+		stays := channel.Channel{
+			Name: "lab_time_2", Leaseholder: 1, LocalKey: 5, DataType: telem.TimestampT,
+		}
+		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).
+			Set(ctx, &stays)).To(Succeed())
+		Expect(gorp.WrapWriter[channel.Key, *channel.RetiredClock](db).
+			Set(ctx, &channel.RetiredClock{
+				Key:   stays.Key(),
+				Path:  "lab_time",
+				Users: channel.Keys{plain.Key()},
+			})).To(Succeed())
+		Expect(channel.ImportFactsOf(ctx, db, channel.Keys{
+			stays.Key(), plain.Key(),
+		})).To(Equal(map[channel.Key]channel.IndexFact{
+			stays.Key(): {
+				Key: stays.Key(), Name: "lab_time", Index: stays.Key(), IsIndex: true,
+			},
+			plain.Key(): {Key: plain.Key(), Name: "note", Index: stays.Key()},
+		}))
+	})
 	It("Should leave out a deleted channel and an unknown one", func(ctx SpecContext) {
 		Expect(channel.ImportFactsOf(ctx, db, channel.Keys{
 			deleted, distchannel.NewKey(1, 99),

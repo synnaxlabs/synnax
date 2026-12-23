@@ -155,6 +155,33 @@ var _ = Describe("Users of a retired clock", func() {
 		},
 	)
 
+	It("Should write an entry with RecordUsers for each index that times a channel, "+
+		"and change no channel", func(ctx SpecContext) {
+		createV062(
+			ctx,
+			n.DB,
+			stored("clock", first, first),
+			stored("other", second, second),
+			stored("a", dataA, first),
+		)
+		cfg, _ = serviceConfig(ctx, n, n.DB)
+		open(ctx)
+		DeferCleanup(func() { Expect(svc.Close()).To(Succeed()) })
+		before := MustSucceed(channel.IndexFacts(ctx, n.DB))
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).
+				RecordUsers(ctx, channel.Keys{key(first), key(second)})
+		})).To(Succeed())
+		Expect(retired(ctx)).To(Equal(map[channel.Key]channel.RetiredClock{
+			key(first): {
+				Key:   key(first),
+				Path:  "clock",
+				Users: channel.Keys{key(dataA)},
+			},
+		}))
+		Expect(channel.IndexFacts(ctx, n.DB)).To(Equal(before))
+	})
+
 	It("Should keep the list when a data channel is deleted", func(ctx SpecContext) {
 		upgrade(
 			ctx,

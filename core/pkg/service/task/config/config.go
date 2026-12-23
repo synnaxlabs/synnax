@@ -774,8 +774,8 @@ func (s *Service[T, E]) Decode(
 		return nil
 	}
 	// encodeChecked encodes e. MigrateEntry can put a reference back that has no
-	// target,
-	// for the steps after it, so an entry from an older version drops those again.
+	// target, for the steps after it, so an entry from an older version drops those
+	// again.
 	encodeChecked := func(
 		ctx context.Context,
 		tx gorp.Tx,

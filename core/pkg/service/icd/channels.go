@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -54,10 +55,12 @@ func ReadChannels(svc *channel.Service) v0.Channels {
 	}
 }
 
-// ImportChannels returns the v0.Channels that converts the inline reads of a v0.62
-// config with. Unlike ReadChannels, it knows the index channels that the upgrade
-// removed, and which channels each of them timed. It is not for a check of a config,
-// since a removed channel can take no samples.
+// ImportChannels returns the v0.Channels to convert the inline reads of a v0.62 config
+// with. Unlike ReadChannels, it knows which index channel timed each channel until the
+// upgrade, also when the upgrade removed that index channel. It leaves out a removed
+// one
+// that timed none of the channels asked for. It is not for a check of a config, since a
+// removed channel can take no samples.
 func ImportChannels(svc *channel.Service) v0.Channels {
 	read := ReadChannels(svc)
 	return func(
@@ -73,8 +76,17 @@ func ImportChannels(svc *channel.Service) v0.Channels {
 		if err != nil {
 			return nil, err
 		}
+		times := make(set.Set[channel.Key])
+		for key, fact := range facts {
+			if key != fact.Index {
+				times.Add(fact.Index)
+			}
+		}
 		for key, fact := range facts {
 			ch, ok := found[key]
+			if !ok && !times.Contains(key) {
+				continue
+			}
 			if !ok {
 				ch = v0.Channel{Name: fact.Name, DataType: telem.TimestampT}
 			}

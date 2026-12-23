@@ -100,13 +100,7 @@ func (w Writer) RetireIndexes(
 		return err
 	}
 	users := usersOf(facts, keys)
-	var channels []Channel
-	if err = gorp.BindValues(w.svc.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, *Channel](keys...)), &channels).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	if err = w.createRetired(ctx, channels, users, extra); err != nil {
+	if err = w.createRetired(ctx, users, extra); err != nil {
 		return err
 	}
 	if err = ClearIndexFacts(
@@ -137,6 +131,21 @@ func (w Writer) RetireIndexes(
 	return nil
 }
 
+// RecordUsers writes a RetiredClock for each index channel of keys that times a
+// channel.
+// It is for the indexes that RetireIndexes does not get, before they stop timing their
+// channels or lose their records.
+func (w Writer) RecordUsers(ctx context.Context, keys Keys) error {
+	facts, err := IndexFacts(ctx, w.tx)
+	if err != nil {
+		return err
+	}
+	return w.createRetired(ctx, lo.PickBy(
+		usersOf(facts, keys),
+		func(_ Key, users Keys) bool { return len(users) > 0 },
+	), nil)
+}
+
 // usersOf returns the data channels in facts that each index of indexes times, in key
 // order.
 func usersOf(facts map[Key]IndexFact, indexes Keys) map[Key]Keys {
@@ -153,14 +162,23 @@ func usersOf(facts map[Key]IndexFact, indexes Keys) map[Key]Keys {
 	return users
 }
 
-// createRetired writes the RetiredClock of each of indexes, with its channels in users
-// and its channel in extra.
+// createRetired writes the RetiredClock of each index that users holds, with its
+// channels, and its channel in extra.
 func (w Writer) createRetired(
 	ctx context.Context,
-	indexes []Channel,
 	users map[Key]Keys,
 	extra map[Key]Key,
 ) error {
+	if len(users) == 0 {
+		return nil
+	}
+	var indexes []Channel
+	if err := gorp.BindValues(w.svc.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Channel](slices.Sorted(maps.Keys(users))...)),
+		&indexes).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
 	paths, err := Paths(ctx, w.tx, indexes)
 	if err != nil {
 		return err
@@ -356,8 +374,9 @@ func (s *Service) CopyExtraTimes(ctx context.Context) error {
 	})
 }
 
-// RetiredClocks returns the entry of each index channel that RetireIndexes removed, by
-// key. An entry stays while storage names the key of the index, while a copy to its
+// RetiredClocks returns the entry of each index channel that the upgrade from v0.62
+// removed or that no longer times its channels, by key. An entry stays while storage
+// names the key of the index, while a copy to its
 // extra channel is still to do, and while a channel that the index timed has a record.
 func RetiredClocks(
 	ctx context.Context,
