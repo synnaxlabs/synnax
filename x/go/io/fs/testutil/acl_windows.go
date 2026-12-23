@@ -52,17 +52,51 @@ func LocalSID(sidType windows.WELL_KNOWN_SID_TYPE) string {
 	).String()
 }
 
-// SetOwner makes the account with sid the owner of the file or folder at path. Only an
-// administrator can give a file to another account, so it skips the spec for any other
-// user.
+// SetOwner makes the account with sid the owner of the file, folder, or link at path.
+// Only an administrator can give a file to another account, so it skips the spec for
+// any other user.
 func SetOwner(ctx context.Context, path, sid string) {
 	ginkgo.GinkgoHelper()
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		ginkgo.Skip("only an administrator can give a folder to another account")
 	}
 	gomega.Expect(
-		exec.CommandContext(ctx, "icacls", path, "/setowner", "*"+sid).Run(),
+		exec.CommandContext(ctx, "icacls", path, "/setowner", "*"+sid, "/L").Run(),
 	).To(gomega.Succeed())
+}
+
+// DropBackupPrivileges makes the process open only what the access of a file allows,
+// until the spec ends. A session of an administrator can hold the backup and restore
+// privileges, which open every file. Git Bash turns both on.
+func DropBackupPrivileges() {
+	ginkgo.GinkgoHelper()
+	var token windows.Token
+	gomega.Expect(windows.OpenProcessToken(
+		windows.CurrentProcess(),
+		windows.TOKEN_ADJUST_PRIVILEGES|windows.TOKEN_QUERY,
+		&token,
+	)).To(gomega.Succeed())
+	ginkgo.DeferCleanup(token.Close)
+	for _, name := range []string{"SeBackupPrivilege", "SeRestorePrivilege"} {
+		off := windows.Tokenprivileges{PrivilegeCount: 1}
+		gomega.Expect(windows.LookupPrivilegeValue(
+			nil,
+			testutil.MustSucceed(windows.UTF16PtrFromString(name)),
+			&off.Privileges[0].Luid,
+		)).To(gomega.Succeed())
+		var (
+			before windows.Tokenprivileges
+			size   uint32
+		)
+		gomega.Expect(windows.AdjustTokenPrivileges(
+			token, false, &off, uint32(unsafe.Sizeof(before)), &before, &size,
+		)).To(gomega.Succeed())
+		ginkgo.DeferCleanup(func() {
+			gomega.Expect(
+				windows.AdjustTokenPrivileges(token, false, &before, 0, nil, nil),
+			).To(gomega.Succeed())
+		})
+	}
 }
 
 // LinkDir makes a link at path that leads to the folder target, and removes it when the

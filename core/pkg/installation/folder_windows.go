@@ -16,6 +16,7 @@ import (
 	"unsafe"
 
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"golang.org/x/sys/windows"
 )
 
@@ -104,15 +105,7 @@ func trusted(path string, isDir bool) (bool, error) {
 	if err != nil || info.IsDir() != isDir || (!isDir && !info.Mode().IsRegular()) {
 		return false, err
 	}
-	sd, err := windows.GetNamedSecurityInfo(
-		path,
-		windows.SE_FILE_OBJECT,
-		windows.OWNER_SECURITY_INFORMATION,
-	)
-	if err != nil {
-		return false, err
-	}
-	owner, _, err := sd.Owner()
+	owner, err := xfs.OwnerSID(path)
 	if err != nil {
 		return false, err
 	}

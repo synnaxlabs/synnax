@@ -172,8 +172,7 @@ var _ = Describe("Service", func() {
 				users := MustSucceed(windows.CreateWellKnownSid(
 					windows.WinInteractiveSid,
 				))
-				old, _, err := read().DACL()
-				Expect(err).ToNot(HaveOccurred())
+				old, _ := MustSucceed2(read().DACL())
 				acl := MustSucceed(windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{{
 					AccessPermissions: access,
 					AccessMode:        mode,
@@ -286,9 +285,8 @@ var _ = Describe("Service", func() {
 				Expect(launch.Hold(stateDir, service)).To(Succeed())
 				Expect(service.Start()).To(MatchError(windows.ERROR_SERVICE_DISABLED))
 				Expect(service.StartType()).To(Equal(installation.StartTypeManual))
-				Expect(launch.EndHold(stateDir, service)).To(Succeed())
+				Expect(start(ctx)).To(Succeed())
 				Expect(service.StartType()).To(Equal(t))
-				Expect(service.Start()).To(Succeed())
 			},
 			Entry(
 				"automatic",

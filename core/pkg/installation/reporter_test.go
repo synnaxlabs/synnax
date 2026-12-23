@@ -87,6 +87,14 @@ var _ = Describe("Reporter", func() {
 			Expect(state.Cause).To(BeNil())
 		})
 
+		It("Should name the data folder from the first state to the last", func() {
+			cfg.Data = filepath.Join(GinkgoT().TempDir(), "data")
+			r := open()
+			Expect(read().Data).To(Equal(cfg.Data))
+			r.Close(cause)
+			Expect(read().Data).To(Equal(cfg.Data))
+		})
+
 		It("Should keep the cause of the last failure until the Core serves", func() {
 			open().Close(cause)
 			r := open()
@@ -99,8 +107,16 @@ var _ = Describe("Reporter", func() {
 			).Should(BeNil())
 		})
 
+		It("Should keep a hold", func() {
+			hold := installation.Hold{StartType: installation.StartTypeAutomatic}
+			Expect(installation.WriteHold(dir, hold)).To(Succeed())
+			open()
+			Expect(installation.ReadHold(dir)).To(HaveValue(Equal(hold)))
+		})
+
 		It("Should start with no cause when it cannot read the last state", func() {
-			Expect(os.MkdirAll(dir, 0o755)).To(Succeed())
+			open().Close(cause)
+			// The file keeps its owner, so Windows trusts it.
 			Expect(os.WriteFile(filepath.Join(dir, "core.json"), []byte("{"), 0o644)).
 				To(Succeed())
 			open()
@@ -133,7 +149,19 @@ var _ = Describe("Reporter", func() {
 		r := open()
 		addresses := []installation.Address{{Host: "localhost:9090", Secure: true}}
 		activities := []installation.Activity{
-			{Type: installation.ActivityTypeTask, Name: "Read tank"},
+			{Variant: installation.TaskActivity{
+				BaseActivity: installation.BaseActivity{
+					Name:    "Read tank",
+					Started: 5 * telem.SecondTS,
+				},
+				AutoStart: true,
+			}},
+			{Variant: installation.WriterActivity{
+				BaseActivity: installation.BaseActivity{
+					Name:    "Notebook",
+					Started: 6 * telem.SecondTS,
+				},
+			}},
 		}
 		r.Running(addresses)
 		r.Activities(activities)

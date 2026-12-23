@@ -12,6 +12,7 @@
 package service
 
 import (
+	"io"
 	"net"
 	"os"
 	"os/signal"
@@ -39,7 +40,9 @@ func ConfigDir() string { return core().Dir() }
 // ConfigPath returns the full path to the service config file.
 func ConfigPath() string { return core().ConfigPath() }
 
-func makeConfigDir(dir string) error { return os.MkdirAll(dir, 0o755) }
+func prepareConfig(_ io.Writer, path string) error {
+	return os.MkdirAll(filepath.Dir(path), 0o755)
+}
 
 // customize adds the commands that launchd runs.
 func customize(group, _ *cobra.Command) {
@@ -91,7 +94,7 @@ func requireAdministrator() error {
 	return nil
 }
 
-func install() error {
+func install(out io.Writer) error {
 	if err := requireAdministrator(); err != nil {
 		return err
 	}
@@ -105,7 +108,7 @@ func install() error {
 	if err = resolvePaths(); err != nil {
 		return errors.Wrap(err, "failed to resolve the service paths")
 	}
-	if err = WriteConfig(ConfigPath()); err != nil {
+	if err = WriteConfig(out, ConfigPath()); err != nil {
 		return errors.Wrap(err, "failed to write config")
 	}
 	// A new file takes the group of its folder, and the config can hold secrets.

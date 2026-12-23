@@ -10,6 +10,7 @@
 package framer_test
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"time"
@@ -927,6 +928,18 @@ var _ = Describe("Framer", func() {
 			return res.Clocks[0]
 		}
 
+		// activities returns the first report of Watch.
+		activities := func(ctx SpecContext) (first []installation.Activity) {
+			GinkgoHelper()
+			wCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			Expect(svc.Activity.Watch(wCtx, func(a []installation.Activity) {
+				first = a
+				cancel()
+			})).To(Succeed())
+			return first
+		}
+
 		DescribeTable(
 			"Should list only an open writer that saves data",
 			func(ctx SpecContext, virtual bool, mode svcframer.WriterMode, listed bool) {
@@ -938,10 +951,11 @@ var _ = Describe("Framer", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.Channel.NewWriter(tx).Create(ctx, &c)
 				})).To(Succeed())
-				entry := installation.Activity{
-					Type: installation.ActivityTypeWriter,
-					Name: c.Name + " writer",
-				}
+				name := c.Name + " writer"
+				entry := HaveField("Variant", And(
+					BeAssignableToTypeOf(installation.WriterActivity{}),
+					HaveField("Name", name),
+				))
 				client, server := newStreams(ctx)
 				done := make(chan error, 1)
 				go func() { done <- apiSvc.Write(rootCtx(ctx), server) }()
@@ -949,7 +963,7 @@ var _ = Describe("Framer", func() {
 					Config: apiframer.WriterConfig{
 						Keys:           channel.Keys{c.Key()},
 						Start:          telem.SecondTS,
-						ControlSubject: control.Subject{Key: c.Name, Name: entry.Name},
+						ControlSubject: control.Subject{Key: c.Name, Name: name},
 						Mode:           mode,
 					},
 				})).To(Succeed())
@@ -959,10 +973,10 @@ var _ = Describe("Framer", func() {
 				if listed {
 					want = ContainElement(entry)
 				}
-				Expect(svc.Activity.Retrieve(ctx)).To(want)
+				Expect(activities(ctx)).To(want)
 				Expect(client.CloseSend()).To(Succeed())
 				Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
-				Expect(svc.Activity.Retrieve(ctx)).ToNot(ContainElement(entry))
+				Expect(activities(ctx)).ToNot(ContainElement(entry))
 			},
 			Entry("on a stored channel", false, svcframer.WriterMode(0), true),
 			Entry("that only persists", false, svcframer.WriterModePersistOnly, true),

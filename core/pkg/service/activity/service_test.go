@@ -99,10 +99,12 @@ var _ = Describe("Service", func() {
 		s     *activity.Service
 		login = resource.ID{Type: resource.TypeUser, Key: uuid.New().String()}
 	)
+	// epoch is when each spec starts.
+	const epoch = 1000 * telem.SecondTS
 	BeforeEach(func(ctx SpecContext) {
 		node = testutil.NewNode(ctx)
 		svc = MustOpenContext(layer.Open(ctx, node))
-		clock = &timetestutil.Clock{}
+		clock = timetestutil.NewClock(epoch.Time())
 		s = MustSucceed(activity.NewService(activity.ServiceConfig{
 			DB:     node.DB,
 			Task:   svc.Task,
@@ -143,16 +145,46 @@ var _ = Describe("Service", func() {
 		setRunning(ctx, t, running)
 		return t
 	}
-	taskNamed := func(name string) installation.Activity {
-		return installation.Activity{Type: installation.ActivityTypeTask, Name: name}
+	setAutoStart := func(ctx context.Context, t task.Task, autoStart bool) {
+		GinkgoHelper()
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := svc.Task.NewWriter(tx).Apply(
+				ctx,
+				t.Key,
+				task.NewSetAction(task.SetPayload{
+					Path:  []string{"config", "auto_start"},
+					Value: autoStart,
+				}),
+			)
+			return err
+		})).To(Succeed())
 	}
-	writerNamed := func(name string) installation.Activity {
-		return installation.Activity{Type: installation.ActivityTypeWriter, Name: name}
+	// taskNamed returns the activity of a task that starts again only by hand.
+	taskNamed := func(name string, started telem.TimeStamp) installation.Activity {
+		return installation.Activity{Variant: installation.TaskActivity{
+			BaseActivity: installation.BaseActivity{Name: name, Started: started},
+		}}
+	}
+	writerNamed := func(name string, started telem.TimeStamp) installation.Activity {
+		return installation.Activity{Variant: installation.WriterActivity{
+			BaseActivity: installation.BaseActivity{Name: name, Started: started},
+		}}
 	}
 
-	Describe("Retrieve", func() {
+	Describe("The first report of Watch", func() {
+		current := func(ctx SpecContext) (activities []installation.Activity) {
+			GinkgoHelper()
+			wCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			Expect(s.Watch(wCtx, func(a []installation.Activity) {
+				activities = a
+				cancel()
+			})).To(Succeed())
+			return activities
+		}
+
 		It("Should return nothing on an idle Core", func(ctx SpecContext) {
-			Expect(s.Retrieve(ctx)).To(BeEmpty())
+			Expect(current(ctx)).To(BeEmpty())
 		})
 
 		It("Should return the running tasks that are not internal", func(
@@ -162,32 +194,34 @@ var _ = Describe("Service", func() {
 			createTask(ctx, "Read engine", false, true)
 			createTask(ctx, "Stopped", false, false)
 			createTask(ctx, "Scanner", true, true)
-			Expect(s.Retrieve(ctx)).To(Equal([]installation.Activity{
-				taskNamed("Read engine"), taskNamed("Read tank"),
+			Expect(current(ctx)).To(Equal([]installation.Activity{
+				taskNamed("Read engine", epoch), taskNamed("Read tank", epoch),
 			}))
 		})
 
 		It("Should return a writer until its release", func(ctx SpecContext) {
 			release := s.OpenWriter(ctx, login, control.Subject{Name: "Script"})
 			other := s.OpenWriter(ctx, login, control.Subject{Name: "Notebook"})
-			Expect(s.Retrieve(ctx)).To(Equal([]installation.Activity{
-				writerNamed("Notebook"), writerNamed("Script"),
+			Expect(current(ctx)).To(Equal([]installation.Activity{
+				writerNamed("Notebook", epoch), writerNamed("Script", epoch),
 			}))
 			release()
-			Expect(s.Retrieve(ctx)).
-				To(Equal([]installation.Activity{writerNamed("Notebook")}))
+			Expect(current(ctx)).
+				To(Equal([]installation.Activity{writerNamed("Notebook", epoch)}))
 			other()
-			Expect(s.Retrieve(ctx)).To(BeEmpty())
+			Expect(current(ctx)).To(BeEmpty())
 		})
 
-		It("Should return one entry for the writers of one name", func(
-			ctx SpecContext,
-		) {
+		It("Should return the first open writer of one name", func(ctx SpecContext) {
+			script := func(started telem.TimeStamp) []installation.Activity {
+				return []installation.Activity{writerNamed("Script", started)}
+			}
 			release := s.OpenWriter(ctx, login, control.Subject{Name: "Script"})
+			clock.Advance(time.Second)
 			defer s.OpenWriter(ctx, login, control.Subject{Name: "Script"})()
-			Expect(s.Retrieve(ctx)).To(HaveLen(1))
+			Expect(current(ctx)).To(Equal(script(epoch)))
 			release()
-			Expect(s.Retrieve(ctx)).To(HaveLen(1))
+			Expect(current(ctx)).To(Equal(script(epoch + telem.SecondTS)))
 		})
 
 		It("Should not count a task and its writers twice", func(ctx SpecContext) {
@@ -199,8 +233,8 @@ var _ = Describe("Service", func() {
 					control.Subject{Key: key, Name: "Read tank"},
 				)()
 			}
-			Expect(s.Retrieve(ctx)).
-				To(Equal([]installation.Activity{taskNamed("Read tank")}))
+			Expect(current(ctx)).
+				To(Equal([]installation.Activity{taskNamed("Read tank", epoch)}))
 		})
 
 		It("Should not count a writer of a Driver", func(ctx SpecContext) {
@@ -209,7 +243,25 @@ var _ = Describe("Service", func() {
 				resource.ID{Type: resource.TypeRack, Key: "65537"},
 				control.Subject{Key: uuid.New().String(), Name: "Read tank (spool)"},
 			)()
-			Expect(s.Retrieve(ctx)).To(BeEmpty())
+			Expect(current(ctx)).To(BeEmpty())
+		})
+
+		It("Should say that a task with no Auto start setting starts again", func(
+			ctx SpecContext,
+		) {
+			r := rack.Rack{Name: "Driver"}
+			t := task.Task{Type: "rack_status", Name: "Heartbeat"}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := svc.Rack.NewWriter(tx).Create(ctx, &r); err != nil {
+					return err
+				}
+				t.Rack = new(r.Key)
+				return svc.Task.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			setRunning(ctx, t, true)
+			Expect(current(ctx)).To(HaveExactElements(
+				HaveField("Variant.AutoStart", BeTrue()),
+			))
 		})
 	})
 
@@ -228,6 +280,16 @@ var _ = Describe("Service", func() {
 			})
 			return reports
 		}
+		// next ends the interval, and returns the report that follows it.
+		next := func(
+			reports <-chan []installation.Activity,
+		) (report []installation.Activity) {
+			GinkgoHelper()
+			Eventually(clock.Pending).Should(Equal(1))
+			clock.Advance(time.Second)
+			Eventually(reports).Should(Receive(&report))
+			return report
+		}
 
 		It("Should report at once, and after each kind of change", func(
 			ctx SpecContext,
@@ -235,26 +297,59 @@ var _ = Describe("Service", func() {
 			t := createTask(ctx, "Read tank", false, false)
 			reports := watch(ctx)
 			Eventually(reports).Should(Receive(BeEmpty()))
-			next := func() []installation.Activity {
-				GinkgoHelper()
-				Eventually(clock.Pending).Should(Equal(1))
-				clock.Advance(time.Second)
-				var report []installation.Activity
-				Eventually(reports).Should(Receive(&report))
-				return report
-			}
 			setRunning(ctx, t, true)
-			Expect(next()).To(Equal([]installation.Activity{taskNamed("Read tank")}))
+			tank := taskNamed("Read tank", epoch+telem.SecondTS)
+			Expect(next(reports)).To(Equal([]installation.Activity{tank}))
 			release := s.OpenWriter(ctx, login, control.Subject{Name: "Script"})
-			Expect(next()).To(Equal([]installation.Activity{
-				taskNamed("Read tank"), writerNamed("Script"),
+			Expect(next(reports)).To(Equal([]installation.Activity{
+				tank, writerNamed("Script", epoch+telem.SecondTS),
 			}))
 			release()
-			Expect(next()).To(HaveLen(1))
+			Expect(next(reports)).To(HaveLen(1))
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Task.NewWriter(tx).Delete(ctx, t.Key, false)
 			})).To(Succeed())
-			Expect(next()).To(BeEmpty())
+			Expect(next(reports)).To(BeEmpty())
+		})
+
+		It("Should keep the start of a task until it stops", func(ctx SpecContext) {
+			t := createTask(ctx, "Read tank", false, true)
+			reports := watch(ctx)
+			tank := func(started telem.TimeStamp) []installation.Activity {
+				return []installation.Activity{taskNamed("Read tank", started)}
+			}
+			Eventually(reports).Should(Receive(Equal(tank(epoch))))
+			By("Reporting a later status of the same start")
+			setRunning(ctx, t, true)
+			Expect(next(reports)).To(Equal(tank(epoch)))
+			By("Stopping")
+			setRunning(ctx, t, false)
+			Expect(next(reports)).To(BeEmpty())
+			By("Starting")
+			setRunning(ctx, t, true)
+			Expect(next(reports)).To(Equal(tank(epoch + 3*telem.SecondTS)))
+			By("Stopping and starting between two reports")
+			setRunning(ctx, t, false)
+			setRunning(ctx, t, true)
+			Expect(next(reports)).To(Equal(tank(epoch + 4*telem.SecondTS)))
+		})
+
+		It("Should report a change of Auto start while the task is running", func(
+			ctx SpecContext,
+		) {
+			t := createTask(ctx, "Read tank", false, true)
+			reports := watch(ctx)
+			autoStart := func(v bool) OmegaMatcher {
+				return HaveExactElements(HaveField("Variant", And(
+					HaveField("AutoStart", v),
+					HaveField("Started", epoch),
+				)))
+			}
+			Eventually(reports).Should(Receive(autoStart(false)))
+			setAutoStart(ctx, t, true)
+			Expect(next(reports)).To(autoStart(true))
+			setAutoStart(ctx, t, false)
+			Expect(next(reports)).To(autoStart(false))
 		})
 
 		It("Should report many changes in one interval once", func(ctx SpecContext) {

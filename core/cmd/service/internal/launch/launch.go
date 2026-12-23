@@ -36,27 +36,6 @@ const (
 	ProgressStopped
 )
 
-// ProgressOf returns the progress of the start that last wrote state, for an operating
-// system that does not tell it. A nil state is a start that wrote none yet.
-func ProgressOf(state *installation.State) (Progress, error) {
-	if state == nil {
-		return ProgressNone, nil
-	}
-	live, err := state.Live()
-	switch {
-	case err != nil:
-		return ProgressNone, err
-	case !live,
-		state.Phase == installation.PhaseFailed,
-		state.Phase == installation.PhaseStopped:
-		return ProgressStopped, nil
-	case state.Phase == installation.PhaseRunning:
-		return ProgressServes, nil
-	default:
-		return ProgressMoves, nil
-	}
-}
-
 // StepText returns what the start of a Core does at step, as a sentence.
 func StepText(step installation.Step) string {
 	switch step {
@@ -115,7 +94,7 @@ const logHint = "Run `synnax service status` as an administrator for its last er
 func Launch(ctx context.Context, w io.Writer, cfg Config) error {
 	cfg.Interval = cmp.Or(cfg.Interval, 250*time.Millisecond)
 	cfg.Quiet = cmp.Or(cfg.Quiet, time.Minute)
-	if err := EndHold(cfg.Dir, cfg.Gate); err != nil {
+	if err := endHold(cfg.Dir, cfg.Gate); err != nil {
 		held := CheckHold(cfg.Dir)
 		switch {
 		case held == nil:

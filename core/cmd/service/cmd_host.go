@@ -45,7 +45,7 @@ func NewCmd() *cobra.Command {
 		PreRunE: syncFlagsToViper,
 		RunE: func(c *cobra.Command, _ []string) error {
 			c.SilenceUsage = true
-			if err := install(); err != nil {
+			if err := install(c.OutOrStderr()); err != nil {
 				return err
 			}
 			c.Printf("Installed service %s.\n", name)

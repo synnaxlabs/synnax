@@ -45,7 +45,9 @@ const (
 // ConfigPath returns the full path to the service config file.
 func ConfigPath() string { return cmdstart.ServiceConfigPath }
 
-func makeConfigDir(dir string) error { return os.MkdirAll(dir, 0o755) }
+func prepareConfig(_ io.Writer, path string) error {
+	return os.MkdirAll(filepath.Dir(path), 0o755)
+}
 
 // unit is the systemd unit of the service. systemd does not start the Core again after
 // an error that only a person can fix. LimitRTPRIO lets Arc run on a real-time thread.
@@ -131,7 +133,7 @@ func show(properties ...string) (map[string]string, error) {
 	return values, nil
 }
 
-func install(autoStart bool) error {
+func install(out io.Writer, autoStart bool) error {
 	if os.Geteuid() != 0 {
 		return errors.New("run synnax service install as root")
 	}
@@ -149,7 +151,7 @@ func install(autoStart bool) error {
 	if err != nil {
 		return err
 	}
-	if err = WriteConfig(ConfigPath()); err != nil {
+	if err = WriteConfig(out, ConfigPath()); err != nil {
 		return errors.Wrap(err, "failed to write config")
 	}
 	if err = os.Chown(ConfigPath(), 0, group); err != nil {

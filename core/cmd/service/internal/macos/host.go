@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+//go:build darwin
+
 // Package macos installs the Core as a job of launchd, the service manager of macOS,
 // and controls it.
 package macos
@@ -121,9 +123,9 @@ func (h Host) ConfigPath() string { return filepath.Join(h.Dir(), "config.yaml")
 // unlike a program in /usr/local/bin.
 func (h Host) Binary() string { return filepath.Join(h.Dir(), "synnax") }
 
-// Link returns the path of the link to Binary, which puts the synnax command on the
+// linkPath returns the path of the link to Binary, which puts the synnax command on the
 // PATH of each user.
-func (h Host) Link() string {
+func (h Host) linkPath() string {
 	return filepath.Join(h.Root, "usr", "local", "bin", "synnax")
 }
 
@@ -178,8 +180,8 @@ func (h Host) Uninstall() error {
 	if err := installation.RemoveHold(h.StateDir()); err != nil {
 		return err
 	}
-	if target, err := os.Readlink(h.Link()); err == nil && target == h.Binary() {
-		if err = os.Remove(h.Link()); err != nil {
+	if target, err := os.Readlink(h.linkPath()); err == nil && target == h.Binary() {
+		if err = os.Remove(h.linkPath()); err != nil {
 			return err
 		}
 	}
@@ -262,9 +264,27 @@ func (h Host) running() (bool, error) {
 	return state.Live()
 }
 
-// Look returns launch.ProgressOf, because launchd does not tell how a start goes on.
+// Look returns a function for launch.Config.Look. It reads the progress from the state
+// that the start wrote, because launchd does not tell how a start goes on.
 func (h Host) Look() func(*installation.State) (launch.Progress, error) {
-	return launch.ProgressOf
+	return func(state *installation.State) (launch.Progress, error) {
+		if state == nil {
+			return launch.ProgressNone, nil
+		}
+		live, err := state.Live()
+		switch {
+		case err != nil:
+			return launch.ProgressNone, err
+		case !live,
+			state.Phase == installation.PhaseFailed,
+			state.Phase == installation.PhaseStopped:
+			return launch.ProgressStopped, nil
+		case state.Phase == installation.PhaseRunning:
+			return launch.ProgressServes, nil
+		default:
+			return launch.ProgressMoves, nil
+		}
+	}
 }
 
 // StartType implements launch.Gate. An installed service always starts with the
@@ -363,7 +383,7 @@ func (h Host) copyBinary(src string) (err error) {
 // link makes Link point to Binary. It replaces an old link and the Core at binary,
 // which Install copied. It returns an error for any other program with that name.
 func (h Host) link(binary string) error {
-	path := h.Link()
+	path := h.linkPath()
 	if info, err := os.Stat(path); err == nil {
 		if !sameFile(info, binary) && !sameFile(info, h.Binary()) {
 			return errors.Newf("%s is another program. Move it and try again", path)

@@ -36,9 +36,9 @@ var _ = Describe("ReplaceFile", func() {
 
 	It("Should create and then replace a file, and leave no other file", func() {
 		Expect(xfs.ReplaceFile(path, strings.NewReader("one"), 0o644)).To(Succeed())
-		Expect(os.ReadFile(path)).To(BeEquivalentTo("one"))
+		Expect(os.ReadFile(filepath.Clean(path))).To(BeEquivalentTo("one"))
 		Expect(xfs.ReplaceFile(path, strings.NewReader("two"), 0o644)).To(Succeed())
-		Expect(os.ReadFile(path)).To(BeEquivalentTo("two"))
+		Expect(os.ReadFile(filepath.Clean(path))).To(BeEquivalentTo("two"))
 		Expect(names()).To(ConsistOf("file"))
 	})
 
@@ -54,7 +54,7 @@ var _ = Describe("ReplaceFile", func() {
 	It("Should replace a leftover of a write that did not finish", func() {
 		Expect(os.WriteFile(path+".tmp", []byte("part"), 0o600)).To(Succeed())
 		Expect(xfs.ReplaceFile(path, strings.NewReader("one"), 0o644)).To(Succeed())
-		Expect(os.ReadFile(path)).To(BeEquivalentTo("one"))
+		Expect(os.ReadFile(filepath.Clean(path))).To(BeEquivalentTo("one"))
 		Expect(names()).To(ConsistOf("file"))
 	})
 
@@ -66,8 +66,8 @@ var _ = Describe("ReplaceFile", func() {
 		}
 		Expect(os.Symlink(other, path)).To(Succeed())
 		Expect(xfs.ReplaceFile(path, strings.NewReader("one"), 0o644)).To(Succeed())
-		Expect(os.ReadFile(other)).To(BeEquivalentTo("other"))
-		Expect(os.ReadFile(path)).To(BeEquivalentTo("one"))
+		Expect(os.ReadFile(filepath.Clean(other))).To(BeEquivalentTo("other"))
+		Expect(os.ReadFile(filepath.Clean(path))).To(BeEquivalentTo("one"))
 	})
 
 	It("Should keep the old file when the content cannot be read", func() {
@@ -75,7 +75,7 @@ var _ = Describe("ReplaceFile", func() {
 		broken := errors.New("broken")
 		Expect(xfs.ReplaceFile(path, iotest.ErrReader(broken), 0o644)).
 			To(MatchError(broken))
-		Expect(os.ReadFile(path)).To(BeEquivalentTo("old"))
+		Expect(os.ReadFile(filepath.Clean(path))).To(BeEquivalentTo("old"))
 		Expect(names()).To(ConsistOf("file"))
 	})
 

@@ -123,10 +123,14 @@ func (b *Backups) clearDeletes() error {
 	return cesium.ClearDeletes(ts)
 }
 
-// StoreDirs returns the path of the directory of each store in the data directory
-// dirname. A store can be a link to a directory on another disk.
-func StoreDirs(dirname string) []string {
-	return []string{filepath.Join(dirname, kvDir), filepath.Join(dirname, cesiumDir)}
+// Dirs returns the path of each directory in the data directory dirname. Each of them
+// can be a link to a directory on another disk.
+func Dirs(dirname string) []string {
+	return []string{
+		filepath.Join(dirname, kvDir),
+		filepath.Join(dirname, cesiumDir),
+		filepath.Join(dirname, backupsDir),
+	}
 }
 
 // openStore returns the directory of a store, and makes it when there is none. It fails

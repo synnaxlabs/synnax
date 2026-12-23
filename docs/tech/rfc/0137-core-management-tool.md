@@ -86,17 +86,21 @@ only SYSTEM or root, and administrators, can write it. The Core sets its owner a
 rights at each start, because Windows lets any user create a folder under
 `%ProgramData%` first. The rest of the config folder stays closed.
 
-| File          | Writer           | Holds                                                                        |
-| ------------- | ---------------- | ---------------------------------------------------------------------------- |
-| `core.json`   | The Core         | Version, phase, process, addresses, cause, activity, first password, go back |
-| `hold.json`   | `synnax service` | Who stopped the Core, when, and the old start type                           |
-| `update.json` | `synnax update`  | Versions, step, and result of the last update                                |
+| File          | Writer           | Holds                                                                                     |
+| ------------- | ---------------- | ----------------------------------------------------------------------------------------- |
+| `core.json`   | The Core         | Version, data folder, phase, process, addresses, cause, activity, first password, go back |
+| `hold.json`   | `synnax service` | Who stopped the Core, when, and the old start type                                        |
+| `update.json` | `synnax update`  | Versions, step, and result of the last update                                             |
 
 `core.json` has one phase: `starting`, `running`, `stopping`, `stopped`, or `failed`.
 The Core writes it at a change of phase or activity, at most once a second, to a
 temporary file that it renames into place. A write that fails logs a warning and never
 stops the Core. Nothing on the frame path touches it.
 
+- **Data folder**: The absolute path from the config that the Core started with, for the
+  window (§5.1). It is in the first state already, so it also shows when the start
+  fails. It is empty when the Core keeps its data in memory, and when it could not read
+  its config file.
 - **Cause**: One of a closed set of kinds, each with its own fields: the port is in use
   (port, name of the program that holds it), the disk is full, the data is locked or
   refused, the config is wrong (the key), the certificate is bad, the Driver cannot
@@ -108,12 +112,17 @@ stops the Core. Nothing on the frame path touches it.
   list of open writers that save data. The API layer adds each writer to the list,
   because it knows which writers belong to a client. The Driver opens a task's writers
   with the task key as the control subject (`driver/common/read_task.h:275`), so no task
-  counts twice.
+  counts twice. Each entry holds a name and when it started. For a writer, that is when
+  it opened. For a task, it is when the Core first saw the task running, because the
+  Driver sets the time of a status again on each later one, such as a warning. A task
+  also holds whether it starts again by itself, from its stored **Auto start**. A type
+  with no such setting, such as a scan, always does.
 - **Shape**: The three shapes are declared in Oracle, which generates the Go types and
   the TypeScript parsers. They need no migration: each start writes a full file, and a
   reader ignores a field it does not know.
-- **What it shows**: Names of tasks and client writers, versions, addresses, and the
-  administrator behind a hold. It holds no key, password, or channel value.
+- **What it shows**: Names of tasks and client writers, versions, addresses, the path of
+  the data folder, and the administrator behind a hold. It holds no key, password, or
+  channel value.
 - **A stale file**: `core.json` counts only while its process ID and start time match
   the process of the service, which any user can read. If the service has no process and
   the file says `starting` or `running`, the Core "stopped by itself" at the last write.

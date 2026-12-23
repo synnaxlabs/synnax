@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/scm"
 	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"golang.org/x/sys/windows/svc"
 )
@@ -39,8 +40,11 @@ var _ = Describe("Handler", func() {
 		handler  scm.Handler
 		requests chan svc.ChangeRequest
 		changes  chan svc.Status
+		// calls is how many times the Handler called Ready.
+		calls int
 	)
 	BeforeEach(func() {
+		calls = 0
 		cache := GinkgoT().TempDir()
 		GinkgoT().Setenv("LocalAppData", cache)
 		viper.Reset()
@@ -48,8 +52,10 @@ var _ = Describe("Handler", func() {
 		Expect(bindDefaults()).To(Succeed())
 		dir := GinkgoT().TempDir()
 		handler = scm.Handler{
-			// The Core logs that it cannot set up a service that does not exist.
-			Service:    scm.Service{Name: "SynnaxCoreSpecMissing"},
+			Ready: func() error {
+				calls++
+				return errors.New("no rights")
+			},
 			ConfigPath: filepath.Join(dir, "config.yaml"),
 			StateDir:   filepath.Join(dir, "state"),
 		}
@@ -84,6 +90,7 @@ var _ = Describe("Handler", func() {
 			Should(Receive(HaveField("State", svc.Running)))
 		requests <- svc.ChangeRequest{Cmd: svc.Stop}
 		Eventually(results).WithTimeout(time.Minute).Should(Receive(Equal(result{})))
+		Expect(calls).To(Equal(1))
 		Expect(states()).To(Equal([]svc.State{svc.StopPending}))
 		Expect(MustSucceed(installation.ReadState(handler.StateDir)).Phase).
 			To(Equal(installation.PhaseStopped))

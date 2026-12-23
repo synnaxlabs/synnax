@@ -89,6 +89,11 @@ func write[T content](dir, name string, v T) error {
 	if err != nil {
 		return err
 	}
+	path := filepath.Join(dir, name)
 	// All users can read the file.
-	return xfs.ReplaceFile(filepath.Join(dir, name), bytes.NewReader(data), 0o644)
+	if err = xfs.ReplaceFile(path, bytes.NewReader(data), 0o644); err != nil {
+		return err
+	}
+	// secureDir deletes a file that another account owns.
+	return xfs.OwnByAdmins(path)
 }

@@ -38,6 +38,10 @@ type ReporterConfig struct {
 	//
 	// [REQUIRED]
 	Version string
+	// Data is the absolute path of the folder that holds the data of the Core.
+	//
+	// [OPTIONAL] - Empty when the Core has no such folder, or cannot tell.
+	Data string
 	// Interval is the least time between two writes.
 	//
 	// [OPTIONAL] - Defaults to 1 second.
@@ -55,6 +59,7 @@ func (c ReporterConfig) Override(other ReporterConfig) ReporterConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.Dir = override.String(c.Dir, other.Dir)
 	c.Version = override.String(c.Version, other.Version)
+	c.Data = override.String(c.Data, other.Data)
 	c.Interval = override.Numeric(c.Interval, other.Interval)
 	c.Clock = override.Nil(c.Clock, other.Clock)
 	return c
@@ -117,6 +122,7 @@ func OpenReporter(cfgs ...ReporterConfig) (*Reporter, error) {
 	r := &Reporter{cfg: cfg}
 	r.mu.state = State{
 		Version:    cfg.Version,
+		Data:       cfg.Data,
 		Phase:      PhaseStarting,
 		Step:       StepConfig,
 		Process:    id,

@@ -89,7 +89,7 @@ func NewCmd() *cobra.Command {
 
 func runInstall(c *cobra.Command, _ []string) error {
 	c.SilenceUsage = true
-	if err := install(viper.GetBool(flagAutoStart)); err != nil {
+	if err := install(c.OutOrStderr(), viper.GetBool(flagAutoStart)); err != nil {
 		return err
 	}
 	c.Printf("Installed service %s.\n", name)

@@ -132,21 +132,51 @@ yourself. Both remove a service that exists.
 The service is named `SynnaxCore`, with the display name "Synnax Core". It keeps its
 settings in `C:\ProgramData\Synnax\config.yaml`, its data in
 `C:\ProgramData\Synnax\data`, and its log in `C:\ProgramData\Synnax\logs\synnax.log`.
-Only administrators, SYSTEM, and the owner of the folder can open
-`C:\ProgramData\Synnax` and the data folder, with all files in them, so do not keep
-files that other accounts need in the data folder. The one exception is the `state`
-folder, which holds the [status of the Core](#start-stop-and-check-the-service). The
-service checks this access each time it starts. It cannot protect a data folder that is
-on a network share or is the root of a drive, such as `D:\`. It keeps access that you
-give an account on the folder itself, or on a file or folder in it. For example, to let
-a backup account read the data, run this as an administrator:
+Only administrators and SYSTEM can open `C:\ProgramData\Synnax` and the data folder,
+with all files in them, so do not keep files that other accounts need in the data
+folder. The one exception is the `state` folder, which holds the
+[status of the Core](#start-stop-and-check-the-service). The service checks this access
+each time it starts. When another account owns one of the two folders, the service makes
+the Administrators group the owner and removes the access that was given there.
+
+The service cannot protect a data folder that is on a network share, is the root of a
+drive, such as `D:\`, or is behind a link that another account owns.
+
+The service does not change the files in the two folders. When it restricts a folder, it
+logs a warning with the path of the first file in it that another account owns. There
+can be more. Check the files in that folder, and remove each link that you do not know,
+because the next commands follow links. Then, in an administrator terminal, make the
+Administrators group the owner of the files and remove the access that was given on
+them. Use the folder that the warning names, such as the default data folder:
+
+```powershell
+icacls C:\ProgramData\Synnax\data /setowner *S-1-5-32-544 /T
+icacls C:\ProgramData\Synnax\data\* /reset /T
+```
+
+The service also logs a warning at each start while another account owns `config.yaml`.
+Check the file, then run these commands as an administrator:
+
+```powershell
+icacls C:\ProgramData\Synnax\config.yaml /setowner *S-1-5-32-544
+icacls C:\ProgramData\Synnax\config.yaml /reset
+```
+
+`synnax service install` does not use a `config.yaml` that another account owns. It
+renames the file to `config.yaml.unchecked` and stops with an error. To keep the
+settings, copy the file to `config.yaml`, check the copy, and run the command again.
+
+After the first start, the service keeps access that you give an account on the folder
+itself, or on a file or folder in it. For example, to let a backup account read the
+data, run this as an administrator:
 
 ```powershell
 icacls C:\ProgramData\Synnax\data /grant "backup:(OI)(CI)RX"
 ```
 
 The service logs on as SYSTEM. Before you change it to an account that is not an
-administrator, give that account full access (`F`) to both folders.
+administrator, give that account full access (`F`) to both folders and, with `/T`, to
+all files in them.
 
 When the Core crashes or stops with an error, Windows starts it again after 5 seconds,
 then 30 seconds, then 60 seconds, except after an error that only you can fix, such as a

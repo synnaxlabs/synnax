@@ -10,6 +10,7 @@
 package service
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/cert"
 	cmdinst "github.com/synnaxlabs/synnax/cmd/instrumentation"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	xos "github.com/synnaxlabs/x/os"
 	"github.com/synnaxlabs/x/set"
 	"go.yaml.in/yaml/v3"
@@ -31,11 +33,15 @@ var configKeysToExclude = set.New("auto-start", "delayed-start")
 // excluding service-specific flags like auto-start and delayed-start. It writes fips
 // only when a flag, an environment variable, or a config file sets it. If a config
 // file already exists, it is preserved to avoid overwriting user-customized settings
-// during reinstallation. On Windows, only SYSTEM, the local Administrators group, and
-// the owner of the folder of path can open the folder after WriteConfig, also when the
-// file exists.
-func WriteConfig(path string) error {
-	if err := makeConfigDir(filepath.Dir(path)); err != nil {
+// during reinstallation.
+//
+// On Windows, only SYSTEM, the local Administrators group, and the user of this process
+// can open the folder of path after WriteConfig, also when the file exists, and the
+// group owns the file. When another account owns the file, WriteConfig renames it,
+// writes no file, and returns an error that says what to do. It writes a warning to out
+// when another account owns something in the folder.
+func WriteConfig(out io.Writer, path string) error {
+	if err := prepareConfig(out, path); err != nil {
 		return err
 	}
 	exists, err := xos.FileExists(path)
@@ -43,7 +49,7 @@ func WriteConfig(path string) error {
 		return err
 	}
 	if exists {
-		return nil
+		return xfs.OwnByAdmins(path)
 	}
 
 	// viper.AllSettings returns defaults instead of the values of bound flags, so each
@@ -65,7 +71,10 @@ func WriteConfig(path string) error {
 		return err
 	}
 	// The file can hold the root password and the license key.
-	return os.WriteFile(path, data, 0o640)
+	if err = os.WriteFile(path, data, 0o640); err != nil {
+		return err
+	}
+	return xfs.OwnByAdmins(path)
 }
 
 // resolvePaths makes the data, log, certificate, secrets key, and secrets folder paths

@@ -78,19 +78,33 @@ Cause union on type extends BaseCause {
     @doc value "is why a Core stopped or could not start."
 }
 
-ActivityType enum {
-    task   = "task"
-    writer = "writer"
+BaseActivity struct {
+    name    string          {
+        @doc value "is the name of the task, or of the control subject of the writer."
+    }
+    started telem.TimeStamp {
+        @doc value """
+            is when the Core first saw the task running, or when the writer opened. For
+            writers that share a name, it is the earliest that is still open.
+        """
+    }
 
-    @doc value "is what records: a task, or a client writer that belongs to no task."
+    @doc value "carries the fields shared by every activity."
 }
 
-Activity struct {
-    type ActivityType {
-        @doc value "is what records."
+Activity union on type extends BaseActivity {
+    task {
+        auto_start bool {
+            @doc value """
+                is whether the task starts again by itself when its Driver starts. A
+                type with no such setting, such as a scan, always does.
+            """
+        }
+
+        @doc value "is a running task."
     }
-    name string       {
-        @doc value "is the name of the task, or of the control subject of the writer."
+    writer {
+        @doc value "is a client writer that belongs to no task."
     }
 
     @doc value "is one thing that a stop of the Core interrupts."
@@ -110,6 +124,13 @@ Address struct {
 State struct {
     version    string          {
         @doc value "is the version of the Core."
+    }
+    data       string          {
+        @doc value """
+            is the absolute path of the folder that holds the data of the Core. It is
+            empty for a Core that keeps its data in memory, or that could not read its
+            config file.
+        """
     }
     phase      Phase           {
         @doc value "is where the Core is between its start and its stop."

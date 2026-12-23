@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-//go:build unix
+//go:build darwin
 
 package macos_test
 
@@ -15,7 +15,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -37,6 +36,7 @@ var _ = Describe("Host", func() {
 		jobs      string
 		plist     string
 		core      string
+		link      string
 		launchctl launchctl
 		host      macos.Host
 	)
@@ -47,6 +47,7 @@ var _ = Describe("Host", func() {
 		plist = filepath.Join(jobs, coreLabel+".plist")
 		core = filepath.Join(GinkgoT().TempDir(), "synnax-core")
 		Expect(os.WriteFile(core, []byte("core 1"), 0o700)).To(Succeed())
+		link = filepath.Join(root, "usr", "local", "bin", "synnax")
 		launchctl = newLaunchctl()
 		host = macos.Host{
 			Root:        root,
@@ -66,10 +67,7 @@ var _ = Describe("Host", func() {
 		Expect(system.Binary()).To(Equal(dir + "/synnax"))
 		Expect(system.ConfigPath()).To(Equal(dir + "/config.yaml"))
 		Expect(system.StateDir()).To(Equal(dir + "/state"))
-		Expect(system.Link()).To(Equal("/usr/local/bin/synnax"))
-		if runtime.GOOS == "darwin" {
-			Expect(system.StateDir()).To(Equal(installation.StateDir()))
-		}
+		Expect(system.StateDir()).To(Equal(installation.StateDir()))
 	})
 
 	Describe("Install", func() {
@@ -82,16 +80,13 @@ var _ = Describe("Host", func() {
 				To(BeEquivalentTo(0o755))
 			Expect(MustSucceed(os.Stat(host.Dir())).Mode().Perm()).
 				To(BeEquivalentTo(0o755))
-			Expect(os.Readlink(host.Link())).To(Equal(host.Binary()))
+			Expect(os.Readlink(link)).To(Equal(host.Binary()))
 			Expect(MustSucceed(os.Stat(plist)).Mode().Perm()).
 				To(BeEquivalentTo(0o644))
 			Expect(filepath.Glob(filepath.Join(root, "*", "*", "*.tmp"))).To(BeEmpty())
 		})
 
 		It("Should write a job that launchd can read", func() {
-			if runtime.GOOS != "darwin" {
-				Skip("only macOS has plutil")
-			}
 			Expect(host.Install(core)).To(Succeed())
 			value := func(key string) string {
 				GinkgoHelper()
@@ -115,26 +110,26 @@ var _ = Describe("Host", func() {
 		})
 
 		It("Should replace the Core that the user downloaded with the link", func() {
-			Expect(os.MkdirAll(filepath.Dir(host.Link()), 0o755)).To(Succeed())
-			Expect(os.Rename(core, host.Link())).To(Succeed())
-			Expect(host.Install(host.Link())).To(Succeed())
-			Expect(os.Readlink(host.Link())).To(Equal(host.Binary()))
-			Expect(read(host.Link())).To(Equal("core 1"))
+			Expect(os.MkdirAll(filepath.Dir(link), 0o755)).To(Succeed())
+			Expect(os.Rename(core, link)).To(Succeed())
+			Expect(host.Install(link)).To(Succeed())
+			Expect(os.Readlink(link)).To(Equal(host.Binary()))
+			Expect(read(link)).To(Equal("core 1"))
 		})
 
 		It("Should replace a link to a Core that is gone", func() {
-			Expect(os.MkdirAll(filepath.Dir(host.Link()), 0o755)).To(Succeed())
-			Expect(os.Symlink(filepath.Join(root, "gone"), host.Link())).To(Succeed())
+			Expect(os.MkdirAll(filepath.Dir(link), 0o755)).To(Succeed())
+			Expect(os.Symlink(filepath.Join(root, "gone"), link)).To(Succeed())
 			Expect(host.Install(core)).To(Succeed())
-			Expect(os.Readlink(host.Link())).To(Equal(host.Binary()))
+			Expect(os.Readlink(link)).To(Equal(host.Binary()))
 		})
 
 		It("Should not replace another program", func() {
-			Expect(os.MkdirAll(filepath.Dir(host.Link()), 0o755)).To(Succeed())
-			Expect(os.WriteFile(host.Link(), []byte("other"), 0o755)).To(Succeed())
+			Expect(os.MkdirAll(filepath.Dir(link), 0o755)).To(Succeed())
+			Expect(os.WriteFile(link, []byte("other"), 0o755)).To(Succeed())
 			Expect(host.Install(core)).
-				To(MatchError(host.Link() + " is another program. Move it and try again"))
-			Expect(read(host.Link())).To(Equal("other"))
+				To(MatchError(link + " is another program. Move it and try again"))
+			Expect(read(link)).To(Equal("other"))
 			Expect(host.Installed()).To(BeFalse())
 		})
 
@@ -149,7 +144,7 @@ var _ = Describe("Host", func() {
 			Expect(host.Install(core)).To(Succeed())
 			Expect(host.Install(host.Binary())).To(Succeed())
 			Expect(read(host.Binary())).To(Equal("core 1"))
-			Expect(os.Readlink(host.Link())).To(Equal(host.Binary()))
+			Expect(os.Readlink(link)).To(Equal(host.Binary()))
 		})
 
 		It("Should fail when the Core does not exist", func() {
@@ -246,8 +241,41 @@ var _ = Describe("Host", func() {
 		})
 	})
 
+	Describe("Look", func() {
+		DescribeTable("A live process",
+			func(phase installation.Phase, progress launch.Progress) {
+				reporter := MustSucceed(installation.OpenReporter(
+					installation.ReporterConfig{
+						Dir:     host.StateDir(),
+						Version: "0.64.0",
+					},
+				))
+				state := MustSucceed(installation.ReadState(host.StateDir()))
+				reporter.Close(nil)
+				state.Phase = phase
+				Expect(host.Look()(state)).To(Equal(progress))
+			},
+			Entry("starting", installation.PhaseStarting, launch.ProgressMoves),
+			Entry("running", installation.PhaseRunning, launch.ProgressServes),
+			Entry("stopping", installation.PhaseStopping, launch.ProgressMoves),
+			Entry("stopped", installation.PhaseStopped, launch.ProgressStopped),
+			Entry("failed", installation.PhaseFailed, launch.ProgressStopped),
+		)
+
+		It("Should find a Core that crashed", func() {
+			Expect(host.Look()(&installation.State{
+				Phase:   installation.PhaseStarting,
+				Process: 1 << 30,
+			})).To(Equal(launch.ProgressStopped))
+		})
+
+		It("Should show no progress before the first state", func() {
+			Expect(host.Look()(nil)).To(Equal(launch.ProgressNone))
+		})
+	})
+
 	Describe("Hold", func() {
-		It("Should turn the job off until the hold ends", func() {
+		It("Should turn the job off until the hold ends", func(ctx SpecContext) {
 			Expect(host.Install(core)).To(Succeed())
 			launchctl.calls()
 			Expect(launch.Hold(host.StateDir(), host)).To(Succeed())
@@ -255,9 +283,18 @@ var _ = Describe("Host", func() {
 			Expect(MustSucceed(installation.ReadHold(host.StateDir())).StartType).
 				To(Equal(installation.StartTypeAutomatic))
 			Expect(host.StartType()).To(Equal(installation.StartTypeAutomatic))
-			Expect(launch.EndHold(host.StateDir(), host)).To(Succeed())
-			Expect(launchctl.calls()).To(ConsistOf("enable " + coreTarget))
-			Expect(host.Start()).To(Succeed())
+			Expect(launch.Launch(ctx, GinkgoWriter, launch.Config{
+				Dir:   host.StateDir(),
+				Gate:  host,
+				Start: host.Start,
+				Look: func(*installation.State) (launch.Progress, error) {
+					return launch.ProgressServes, nil
+				},
+			})).To(Succeed())
+			Expect(launchctl.calls()).To(HaveExactElements(
+				"enable "+coreTarget,
+				HavePrefix("bootstrap system "),
+			))
 		})
 	})
 
@@ -270,7 +307,7 @@ var _ = Describe("Host", func() {
 			Expect(host.Uninstall()).To(Succeed())
 			Expect(host.Installed()).To(BeFalse())
 			Expect(host.Binary()).ToNot(BeAnExistingFile())
-			Expect(os.Lstat(host.Link())).Error().To(MatchError(os.ErrNotExist))
+			Expect(os.Lstat(link)).Error().To(MatchError(os.ErrNotExist))
 			Expect(host.ConfigPath()).To(BeAnExistingFile())
 			Expect(installation.ReadHold(host.StateDir())).To(BeNil())
 			Expect(host.Install(core)).To(Succeed())
@@ -279,10 +316,10 @@ var _ = Describe("Host", func() {
 
 		It("Should keep a synnax command that is not of the service", func() {
 			Expect(host.Install(core)).To(Succeed())
-			Expect(os.Remove(host.Link())).To(Succeed())
-			Expect(os.WriteFile(host.Link(), []byte("other"), 0o755)).To(Succeed())
+			Expect(os.Remove(link)).To(Succeed())
+			Expect(os.WriteFile(link, []byte("other"), 0o755)).To(Succeed())
 			Expect(host.Uninstall()).To(Succeed())
-			Expect(read(host.Link())).To(Equal("other"))
+			Expect(read(link)).To(Equal("other"))
 		})
 	})
 })
