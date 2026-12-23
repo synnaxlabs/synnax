@@ -17,6 +17,7 @@ import (
 	"math/rand/v2"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -244,14 +245,14 @@ func (p *levelProgram) open(
 	guest := MustSucceed(rt.Instantiate(ctx, p.prog.WASM))
 	stringsH.SetMemory(guest.Memory())
 	errorsH.SetMemory(guest.Memory())
-	return append(factory, &wasm.Module{
+	return node.CompoundFactory{factory, &wasm.Module{
 		Module:        guest,
 		Memory:        guest.Memory(),
 		Strings:       text,
 		Channels:      p.state,
 		NodeKeySetter: statefulH,
 		BatchCapacity: wasm.DefaultBatchCapacity,
-	})
+	}}
 }
 
 // scopesOf adds the path of the scope of each node at and under s to paths.
@@ -470,7 +471,7 @@ func (m levelMaker) block() string {
 	}
 	var entries []string
 	if m.IntN(4) > 0 {
-		entries = append(entries, fmt.Sprint(m.level()))
+		entries = append(entries, strconv.Itoa(m.level()))
 	}
 	if m.IntN(2) == 0 {
 		entries = append(entries, fmt.Sprintf("daq_time %d", m.level()))
