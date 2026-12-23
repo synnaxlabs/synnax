@@ -495,7 +495,7 @@ func (c converter) convert(
 	}
 	var kept []change
 	for i, ch := range conv.changes {
-		for _, st := range append(ch.others, ch.site) {
+		for _, st := range slices.Concat(ch.others, []site{ch.site}) {
 			if p := plans[st.key]; !good[i] && ch.reads {
 				conv.stop(st, p, nil)
 			} else if ch.reads {

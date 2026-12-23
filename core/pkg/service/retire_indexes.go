@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/retired"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -102,6 +103,7 @@ func (r indexRetirement) migration() gorp.Migration {
 				gone:            make(map[channel.Key]string),
 				extra:           make(map[channel.Key]channel.Key),
 				owed:            make(map[channel.Key]channel.Key),
+				retired:         make(map[channel.Key]retired.Channel),
 			}
 			return p.exec(ctx, channel.RetiringIndexes(facts, stored), stored)
 		},
@@ -143,6 +145,8 @@ type retirePass struct {
 	extra map[channel.Key]channel.Key
 	// owed holds the entries of extra whose index has such times in storage.
 	owed map[channel.Key]channel.Key
+	// retired holds each result of retiredChannel, which reads storage.
+	retired map[channel.Key]retired.Channel
 }
 
 func (p *retirePass) exec(
@@ -335,7 +339,9 @@ func (p *retirePass) deleteEmpty(
 ) (channel.Keys, error) {
 	empty := maps.Clone(indexes)
 	for _, s := range stored {
-		empty.Remove(channel.Key(s.Key))
+		if !s.Deleted && s.Size > 0 {
+			empty.Remove(channel.Key(s.Key))
+		}
 	}
 	keys := slices.Sorted(maps.Keys(empty))
 	_, effects, err := p.channels.PlanDelete(ctx, p.tx, keys)

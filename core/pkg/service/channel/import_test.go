@@ -61,7 +61,11 @@ var _ = Describe("ImportFactsOf", func() {
 		ctx SpecContext,
 	) {
 		stays := channel.Channel{
-			Name: "lab_time_2", Leaseholder: 1, LocalKey: 5, DataType: telem.TimestampT,
+			Name:        "lab_time_2",
+			Leaseholder: 1,
+			LocalKey:    5,
+			DataType:    telem.TimestampT,
+			Virtual:     true,
 		}
 		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).
 			Set(ctx, &stays)).To(Succeed())
@@ -75,7 +79,11 @@ var _ = Describe("ImportFactsOf", func() {
 			stays.Key(), plain.Key(),
 		})).To(Equal(map[channel.Key]channel.IndexFact{
 			stays.Key(): {
-				Key: stays.Key(), Name: "lab_time", Index: stays.Key(), IsIndex: true,
+				Key:     stays.Key(),
+				Name:    "lab_time_2",
+				Index:   stays.Key(),
+				IsIndex: true,
+				Virtual: true,
 			},
 			plain.Key(): {Key: plain.Key(), Name: "note", Index: stays.Key()},
 		}))

@@ -76,6 +76,10 @@ func (p *retirePass) programs(
 		found []storedProgram
 		named = make(set.Set[channel.Key])
 		names = resolver.New(p.channels, p.tx)
+		// Arc compares names in NFC.
+		inNFC = lo.Map(indexes, func(c channel.Channel, _ int) string {
+			return norm.NFC.String(c.Name)
+		})
 	)
 	for _, prog := range all {
 		leveled, err := retired.Held(
@@ -88,10 +92,13 @@ func (p *retirePass) programs(
 		for key := range leveled {
 			used.Add(timing[key]...)
 		}
-		for _, index := range indexes {
+		texts := lo.Map(prog.Sources, func(src channelv1.Source, _ int) string {
+			return norm.NFC.String(src.Text)
+		})
+		for i, index := range indexes {
 			if slices.Contains(prog.held, index.Key()) || lo.SomeBy(
-				prog.Sources,
-				func(src channelv1.Source) bool { return canName(src.Text, index.Name) },
+				texts,
+				func(text string) bool { return canName(text, inNFC[i]) },
 			) {
 				used.Add(index.Key())
 			}
@@ -161,11 +168,11 @@ func (p *retirePass) arcProgram(a arc.Arc) storedProgram {
 	return prog
 }
 
-// canName reports whether text can hold a path whose last segment is name. Arc compares
-// names in NFC. A text can escape a quote or a backslash, so one that holds a backslash
-// can name each channel with one of the two in its name.
+// canName reports whether text can hold a path whose last segment is name, both in NFC.
+// A text can escape a quote or a backslash, so one that holds a backslash can name each
+// channel with one of the two in its name.
 func canName(text, name string) bool {
-	return strings.Contains(norm.NFC.String(text), norm.NFC.String(name)) ||
+	return strings.Contains(text, name) ||
 		strings.ContainsAny(name, `'\`) && strings.Contains(text, `\`)
 }
 
@@ -326,6 +333,9 @@ func (p *retirePass) retiredChannel(
 	ctx context.Context,
 	key channel.Key,
 ) (retired.Channel, error) {
+	if ch, ok := p.retired[key]; ok {
+		return ch, nil
+	}
 	path, err := p.path(ctx, key)
 	if err != nil {
 		return retired.Channel{}, err
@@ -344,6 +354,7 @@ func (p *retirePass) retiredChannel(
 		}
 		ch.Users = append(ch.Users, u)
 	}
+	p.retired[key] = ch
 	return ch, nil
 }
 
