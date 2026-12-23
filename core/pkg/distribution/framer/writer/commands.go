@@ -99,12 +99,45 @@ func (cs *controls) openCommands(
 	return times
 }
 
-// piece is what one Cesium call of the running write stored on the clock of c. Its
-// channels hold one sample each for each stamp. Two pieces of a clock can hold other
-// channels, since each call reads control.
+// piece is what one Cesium call of the running write stored for c on clock: the clock of
+// c, or one that storage moved a channel of c to. Its channels hold one sample each for
+// each stamp. Two pieces of a clock can hold other channels, since each call reads
+// control.
 type piece struct {
-	c  *clockWriter
-	fr cesium.Frame
+	c     *clockWriter
+	clock cesium.ChannelKey
+	fr    cesium.Frame
+}
+
+// addPieces adds fr, which a Cesium call of c returned, to the pieces of the running
+// write, with the series of each clock that fr holds stamps of in a piece of its own.
+func (s *session) addPieces(c *clockWriter, fr cesium.Frame) {
+	moved := false
+	for _, series := range fr.Entries() {
+		if series.Clock != 0 && series.Clock != c.clock {
+			moved = true
+			break
+		}
+	}
+	if !moved {
+		s.pieces = append(s.pieces, piece{c: c, clock: c.clock, fr: fr})
+		return
+	}
+	first := len(s.pieces)
+	for key, series := range fr.Entries() {
+		clock := series.Clock
+		if clock != c.clock && !holdsSamples(fr, clock) {
+			clock = c.clock
+		}
+		i := first + slices.IndexFunc(s.pieces[first:], func(p piece) bool {
+			return p.clock == clock
+		})
+		if i < first {
+			i = len(s.pieces)
+			s.pieces = append(s.pieces, piece{c: c, clock: clock})
+		}
+		s.pieces[i].fr = s.pieces[i].fr.Append(key, series)
+	}
 }
 
 // sendCommands returns written, the frame that the pieces of the running write make,
@@ -140,7 +173,7 @@ func (s *session) sendCommands(written cesium.Frame) cesium.Frame {
 // they are the first samples. A stamp stays while a channel sends its sample.
 func (s *session) removeOld(p *piece, old []Late) []Late {
 	var (
-		stamps = p.fr.Get(p.c.clock)
+		stamps = p.fr.Get(p.clock)
 		cuts   map[cesium.ChannelKey]int64
 		first  = stamps.Len()
 	)
@@ -175,7 +208,7 @@ func (s *session) removeOld(p *piece, old []Late) []Late {
 	if cuts == nil {
 		return old
 	}
-	cuts[p.c.clock] = first
+	cuts[p.clock] = first
 	var out cesium.Frame
 	for key, series := range p.fr.Entries() {
 		n := min(cuts[key], series.Len())
@@ -206,7 +239,7 @@ func (s *session) addOld(l Late) {
 // recordCommands records the last sample of each channel of p at its stamp, or at
 // arrival when its stamp is later.
 func (s *session) recordCommands(p piece, arrival telem.TimeStamp) {
-	stamps := p.fr.Get(p.c.clock)
+	stamps := p.fr.Get(p.clock)
 	n := stamps.Len()
 	if n == 0 {
 		return
