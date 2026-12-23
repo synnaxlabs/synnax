@@ -25,6 +25,7 @@ import {
   createTestClientWithPolicy,
   createTestUser,
   newIndexedPair,
+  newStoredChannel,
   RoleClients,
 } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
@@ -78,17 +79,19 @@ const roles = new RoleClients(client);
 
 const Item = Channel.TREE_ITEMS.channel;
 
-const createChannel = async (overrides: Partial<channelClient.Payload> = {}) =>
-  (
-    await createOldChannels(client, [
-      {
-        name: uniqueName("ch"),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-        ...overrides,
-      },
-    ])
-  )[0];
+const createChannel = async (
+  overrides: Partial<channelClient.Payload> = {},
+): Promise<channelClient.Channel> =>
+  await client.channels.create({
+    name: uniqueName("ch"),
+    dataType: DataType.FLOAT32,
+    ...overrides,
+  });
+
+/** Creates an index channel of an earlier release, and a data channel on it. */
+const createIndexed = async (): Promise<
+  [channelClient.Channel, channelClient.Channel]
+> => await newIndexedPair(client, DataType.FLOAT32);
 
 /** Creates a LabJack T7 that reads ch on a port, so it blocks a delete of ch. */
 const createLabJack = async (ch: channelClient.Channel) => {
@@ -217,7 +220,6 @@ describe("channel/tree", () => {
     it("previews a channel with its data type", async () => {
       const ch = await createChannel({
         dataType: DataType.FLOAT64,
-        isIndex: false,
       });
       expect(factsOf(ch)).toBe("float64");
     });
@@ -229,7 +231,7 @@ describe("channel/tree", () => {
 
   describe("onSelect", () => {
     it("creates a line plot for the selection when no plot is focused", async () => {
-      const [, ch] = await newIndexedPair(client);
+      const ch = await newStoredChannel(client);
       const proj = await client.projects.create({
         name: uniqueName("proj"),
       });
@@ -246,7 +248,7 @@ describe("channel/tree", () => {
     });
 
     it("adds the selection to the focused line plot", async () => {
-      const [, ch] = await newIndexedPair(client);
+      const ch = await newStoredChannel(client);
       const proj = await client.projects.create({
         name: uniqueName("proj"),
       });
@@ -288,7 +290,7 @@ describe("channel/tree", () => {
     });
 
     it("opens a virtual channel without an expression in a log", async () => {
-      const virtualCh = await createChannel({ isIndex: false, virtual: true });
+      const virtualCh = await createChannel({ virtual: true });
       const proj = await client.projects.create({
         name: uniqueName("proj"),
       });
@@ -314,7 +316,7 @@ describe("channel/tree", () => {
     });
 
     it("leaves the data type out of the sidebar", async () => {
-      const ch = await createChannel();
+      const ch = await createChannel({ dataType: DataType.TIMESTAMP });
       await renderChannelTree(hostChannels(ch));
       const row = await screen.findByRole("treeitem", { name: new RegExp(ch.name) });
       expect(within(row).getByText(ch.name)).toBeVisible();
@@ -556,7 +558,6 @@ describe("channel/tree", () => {
     it("shows the new plan when a holder appears before the delete", async () => {
       const ch = await createChannel({
         dataType: DataType.FLOAT32,
-        isIndex: false,
         virtual: true,
       });
       await renderChannelTree(hostChannels(ch));
@@ -588,13 +589,9 @@ describe("channel/tree", () => {
     });
 
     it("says what to do when only some blockers offer Delete too", async () => {
-      const index = await createChannel();
+      const [index, data] = await createIndexed();
       await createLabJack(index);
-      const data = await createChannel({
-        dataType: DataType.FLOAT32,
-        isIndex: false,
-        index: index.key,
-      });
+
       await openDelete(client, [index]);
       await screen.findByRole("checkbox", { name: `${data.name} Delete too` });
       await clickDelete();
@@ -608,13 +605,9 @@ describe("channel/tree", () => {
 
     // The device uses only the index, which the user opened the delete on.
     it("names one channel to remove after Delete too picks a second", async () => {
-      const index = await createChannel();
+      const [index, data] = await createIndexed();
       await createLabJack(index);
-      const data = await createChannel({
-        dataType: DataType.FLOAT32,
-        isIndex: false,
-        index: index.key,
-      });
+
       await openDelete(client, [index]);
       fireEvent.click(
         await screen.findByRole("checkbox", { name: `${data.name} Delete too` }),
@@ -701,12 +694,8 @@ describe("channel/tree", () => {
     });
 
     it("keeps the records listed when a plan after a pick fails", async () => {
-      const ch = await createChannel();
-      const data = await createChannel({
-        isIndex: false,
-        index: ch.key,
-        dataType: DataType.FLOAT32,
-      });
+      const [ch, data] = await createIndexed();
+
       const { userClient, retrieve, grantRetrieve } = await createChannelUser(
         ch,
         channelClient.resourceID(data.key),
@@ -738,12 +727,8 @@ describe("channel/tree", () => {
     });
 
     it("keeps the records listed while the names of new records load", async () => {
-      const index = await createChannel();
-      const data = await createChannel({
-        isIndex: false,
-        index: index.key,
-        dataType: DataType.FLOAT32,
-      });
+      const [index, data] = await createIndexed();
+
       const task = await createReadTask(client, [data.key]);
       await openDelete(client, [index]);
       const pick = await screen.findByRole("checkbox", {

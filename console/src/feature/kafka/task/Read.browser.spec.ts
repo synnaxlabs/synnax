@@ -13,6 +13,7 @@ import {
   createTestClient,
   createTestClientWithRole,
   holdRequests,
+  newStoredChannel,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { treatment } from "@synnaxlabs/lyra/styletest";
@@ -320,26 +321,15 @@ const retrieveStored = async (key: kafka.cluster.Key, rec: Kafka.Task.ReadRecord
 
 /**
  * Stores reads on the cluster for the first message of rec, as a deploy does. No
- * channels get one new channel at the pointer /stored, on index, or on a new index when
- * index is 0.
+ * channels get one new channel at the pointer /stored.
  */
 const storeChannels = async (
   key: kafka.cluster.Key,
   rec: Kafka.Task.ReadRecord,
-  props: { index: number; channels: Record<string, number> },
+  channels: Record<string, number> = {},
 ) => {
-  let { channels } = props;
-  if (Object.keys(channels).length === 0) {
-    const index = props.index === 0 ? (await createTimeChannel()).key : props.index;
-    const [ch] = await createOldChannels(client, [
-      {
-        name: uniqueName("stored"),
-        dataType: DataType.FLOAT64,
-        index,
-      },
-    ]);
-    channels = { "/stored": ch.key };
-  }
+  if (Object.keys(channels).length === 0)
+    channels = { "/stored": (await newStoredChannel(client)).key };
   const { message } = rec.messages[0];
   const recordKey = rec.recordKey === "" ? undefined : rec.recordKey;
   const cluster = await client.kafka.clusters.retrieve({ key });
@@ -3827,7 +3817,7 @@ describe("Kafka read form", () => {
         recordKey: "oven-2",
         messages: [{ message: twin.key }],
       });
-      await storeChannels(dev.key, stored, { index: 0, channels: {} });
+      await storeChannels(dev.key, stored);
     };
 
     it("should add a new message for a new key that two messages fit equally", async () => {
@@ -4072,8 +4062,7 @@ describe("Kafka read form", () => {
       const rendered = await renderRead({
         records,
         as,
-        beforeRender: async (d) =>
-          await storeChannels(d.key, stored, { index: 0, channels: {} }),
+        beforeRender: async (d) => await storeChannels(d.key, stored),
       });
       // The Core deletes no ICD that a task uses.
       onTestFinished(async () => {
@@ -4301,8 +4290,7 @@ describe("Kafka read form", () => {
         const { dev } = await renderRead({
           records: [rec],
           as: fresh,
-          beforeRender: async (d) =>
-            await storeChannels(d.key, stored, { index: 0, channels: {} }),
+          beforeRender: async (d) => await storeChannels(d.key, stored),
         });
         await screen.findByRole("treeitem", { name: /^temperature/ });
         const { name, messages } = await client.icds.retrieve(rec.icd);
@@ -5364,12 +5352,10 @@ describe("Kafka read form", () => {
      * that writes no channel, and returns the stored read.
      */
     const moveTime = async (disabled: boolean) => {
-      const index = await createTimeChannel();
-      const [stamp] = await createOldChannels(client, [
+      const [stamp] = await client.channels.create([
         {
           name: uniqueName("stamp"),
           dataType: DataType.TIMESTAMP,
-          index: index.key,
         },
       ]);
       const time = createTimeField();
@@ -5634,12 +5620,10 @@ describe("Kafka read form", () => {
 
     /** @returns a record that a deploy bound to a float channel for /temperature. */
     const createBoundRecord = async () => {
-      const index = await createTimeChannel();
-      const [ch] = await createOldChannels(client, [
+      const [ch] = await client.channels.create([
         {
           name: uniqueName("temperature"),
           dataType: DataType.FLOAT64,
-          index: index.key,
         },
       ]);
       const temperature = createField("temperature", "float");
@@ -5648,10 +5632,7 @@ describe("Kafka read form", () => {
         bound: { [temperature.key]: ch.key },
       });
       const beforeRender = async (dev: kafka.cluster.Cluster) =>
-        await storeChannels(dev.key, rec, {
-          index: index.key,
-          channels: { "/temperature": ch.key },
-        });
+        await storeChannels(dev.key, rec, { "/temperature": ch.key });
       return { ch, rec, beforeRender };
     };
 
@@ -5814,22 +5795,17 @@ describe("Kafka read form", () => {
     });
 
     it("should preview the stored channel of a field that binds none", async () => {
-      const index = await createTimeChannel();
-      const [ch] = await createOldChannels(client, [
+      const [ch] = await client.channels.create([
         {
           name: uniqueName("temperature"),
           dataType: DataType.FLOAT64,
-          index: index.key,
         },
       ]);
       const rec = await createRecord({ fields: [createField("temperature", "float")] });
       await renderRead({
         records: [rec],
         beforeRender: async (dev) =>
-          await storeChannels(dev.key, rec, {
-            index: index.key,
-            channels: { "/temperature": ch.key },
-          }),
+          await storeChannels(dev.key, rec, { "/temperature": ch.key }),
       });
       await selectField("temperature");
       await screen.findByDisplayValue(ch.name);
@@ -5963,10 +5939,7 @@ describe("Kafka read form", () => {
       const { container, dev, draft } = await renderRead({
         records: [{ ...owner, disabled }, other],
       });
-      await storeChannels(dev.key, other, {
-        index: index.key,
-        channels: { "/temperature": shared.key },
-      });
+      await storeChannels(dev.key, other, { "/temperature": shared.key });
       const created = await deploy(container, draft.key);
       return {
         container,

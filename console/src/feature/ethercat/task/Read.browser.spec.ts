@@ -1622,18 +1622,10 @@ describe("Read", () => {
   });
 
   it("should reject a custom name that a channel of another device holds", async () => {
-    const [index] = await createOldChannels(client, [
-      {
-        name: uniqueName("ni_time"),
-        dataType: "timestamp",
-        isIndex: true,
-      },
-    ]);
-    const [live] = await createOldChannels(client, [
+    const [live] = await client.channels.create([
       {
         name: uniqueName("ni_ai_0"),
         dataType: "uint16",
-        index: index.key,
       },
     ]);
     const slave = await createRackSlave(testRack.key, {
@@ -2444,18 +2436,10 @@ describe("Read", () => {
         model: "USB-6000",
         identifier: `${base}_a`,
       });
-      const [index] = await createOldChannels(client, [
-        {
-          name: `${base}_a_time`,
-          dataType: "timestamp",
-          isIndex: true,
-        },
-      ]);
-      await createOldChannels(client, [
+      await client.channels.create([
         {
           name: `${base}_a_Status`,
           dataType: "uint16",
-          index: index.key,
         },
       ]);
       const { slave, container, statuses } = await renderSlave(`${base}_a`);

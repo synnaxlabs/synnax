@@ -21,7 +21,7 @@ import {
   createTestClient,
   createTestClientWithPolicy,
   newCalculatedChannel,
-  newIndexedPair,
+  newStoredChannel,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import type { CrudeTimeRange } from "@synnaxlabs/x";
@@ -158,7 +158,7 @@ describe("Sift.Range.useUploadModal", () => {
   it("should queue an upload on the scan task of the device's rack", async () => {
     const { rack, scan } = await createScanTask();
     const dev = await createSiftEnvironment(client, { rack: rack.key });
-    const [, data] = await newIndexedPair(client);
+    const data = await newStoredChannel(client);
     const rng = await createRange();
     const statuses = await openModal(rng.name, rng.key);
     const cmd = await (await fillAndUpload(scan, dev, data)).answered;
@@ -225,7 +225,7 @@ describe("Sift.Range.useUploadModal", () => {
   it("should queue an upload of a plain time span", async () => {
     const { rack, scan } = await createScanTask();
     const dev = await createSiftEnvironment(client, { rack: rack.key });
-    const [, data] = await newIndexedPair(client);
+    const data = await newStoredChannel(client);
     const tr = new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(2));
     await openModal("Hotfire plot", tr.numeric);
     expect(await screen.findByText("Upload Hotfire plot to Sift")).toBeTruthy();
@@ -260,7 +260,7 @@ describe("Sift.Range.useUploadModal", () => {
   });
 
   it("should not list calculated channels, which the Core does not store", async () => {
-    const [, data] = await newIndexedPair(client);
+    const data = await newStoredChannel(client);
     const calc = await newCalculatedChannel(
       client,
       `return ${data.name} * 2`,
@@ -280,7 +280,7 @@ describe("Sift.Range.useUploadModal", () => {
   it("should disable Upload while the scan task queues the upload", async () => {
     const { rack, scan } = await createScanTask();
     const dev = await createSiftEnvironment(client, { rack: rack.key });
-    const [, data] = await newIndexedPair(client);
+    const data = await newStoredChannel(client);
     const rng = await createRange();
     await openModal(rng.name, rng.key);
     const { answered } = await fillAndUpload(scan, dev, data);
@@ -294,7 +294,7 @@ describe("Sift.Range.useUploadModal", () => {
   it("should stay open and show why the scan task rejected an upload", async () => {
     const { rack, scan } = await createScanTask();
     const dev = await createSiftEnvironment(client, { rack: rack.key });
-    const [, data] = await newIndexedPair(client);
+    const data = await newStoredChannel(client);
     const rng = await createRange();
     const statuses = await openModal(rng.name, rng.key);
     await fillAndUpload(scan, dev, data, {

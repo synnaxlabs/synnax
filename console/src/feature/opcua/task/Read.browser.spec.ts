@@ -454,18 +454,10 @@ describe("Read", () => {
 
   it("should refuse at the node when the server binds it to a channel the caller cannot retrieve", async () => {
     const dev = await createOPCServer(client);
-    const [index] = await createOldChannels(client, [
-      {
-        name: uniqueName("opcua_time"),
-        dataType: "timestamp",
-        isIndex: true,
-      },
-    ]);
-    const [hidden] = await createOldChannels(client, [
+    const [hidden] = await client.channels.create([
       {
         name: uniqueName("hidden"),
         dataType: "float32",
-        index: index.key,
       },
     ]);
     const ch = createReadChannel();
@@ -1321,18 +1313,10 @@ describe("Read malformed node IDs", () => {
     const dev = await createOPCServer(client);
     const held = createReadChannel();
     const { bindings } = await OPCUA.Device.retrieveTarget(client, dev.key);
-    const [index] = await createOldChannels(client, [
-      {
-        name: uniqueName("opcua_time"),
-        dataType: "timestamp",
-        isIndex: true,
-      },
-    ]);
-    const [bound] = await createOldChannels(client, [
+    const [bound] = await client.channels.create([
       {
         name: uniqueName("opcua_ch"),
         dataType: "float32",
-        index: index.key,
       },
     ]);
     const after = deep.copy(bindings);
