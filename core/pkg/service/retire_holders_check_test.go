@@ -53,6 +53,7 @@ import (
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // Each spec stores the records that hold an index channel on a Core of this version,
@@ -863,6 +864,40 @@ var _ = Describe("Check: the Arcs of an index that a read task still writes", fu
 			telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS,
 		}))
 		Expect(clock).ToNot(Equal(index.Key()))
+	},
+		Entry("at the first start", 1),
+		Entry("at the second start", 2),
+	)
+
+	DescribeTable("Should refuse a write of the index beside its data", func(
+		ctx SpecContext, starts int,
+	) {
+		n := testutil.NewNode(ctx)
+		_, data, _ := store(ctx, n, kafkaRead(true), "trig -> stamp_in", false)
+		for range starts - 1 {
+			Expect(MustSucceed(layer.Open(ctx, n)).Close(ctx)).To(Succeed())
+		}
+		l := MustOpenContext(layer.Open(ctx, n))
+		var index channel.Channel
+		Expect(l.Channel.NewRetrieve().
+			Where(channel.MatchPaths("daq_time")).
+			Entry(&index).
+			Exec(ctx, n.DB)).To(Succeed())
+		// In v0.62 the samples of daq_time are the times of ai_0. This version would
+		// give ai_0 other times, so the writer must not open.
+		Expect(l.Framer.OpenWriter(ctx, framer.WriterConfig{
+			Keys:           channel.Keys{index.Key(), data[0]},
+			Start:          10 * telem.SecondTS,
+			ControlSubject: control.Subject{Name: "person"},
+		})).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("holds the stored times of another channel")),
+		))
+		stamps := []telem.TimeStamp{
+			telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS,
+		}
+		Expect(readTimes(ctx, l, index.Key())).To(Equal(stamps))
+		Expect(timesOf(ctx, l, data[0])).To(Equal(stamps))
 	},
 		Entry("at the first start", 1),
 		Entry("at the second start", 2),
