@@ -245,7 +245,7 @@ func restrictedDir(
 	sids []string,
 	force bool,
 ) (*windows.SID, *windows.ACL, Restriction, error) {
-	owner, err := ownerSID(path)
+	owner, err := OwnerSID(path)
 	if err != nil {
 		return nil, nil, Restriction{}, err
 	}
@@ -287,7 +287,7 @@ func foreignEntry(path string, sids []string) (string, error) {
 	err := filepath.WalkDir(path, func(p string, _ os.DirEntry, err error) error {
 		if err == nil {
 			var owner *windows.SID
-			if owner, err = ownerSID(p); err == nil &&
+			if owner, err = OwnerSID(p); err == nil &&
 				slices.Contains(sids, owner.String()) {
 				return nil
 			}
@@ -307,7 +307,7 @@ func isForeignLink(path string, sids []string) (bool, error) {
 	if err != nil || info.IsDir() || info.Mode().IsRegular() {
 		return false, err
 	}
-	owner, err := ownerSID(path)
+	owner, err := OwnerSID(path)
 	if err != nil {
 		return false, err
 	}
@@ -324,9 +324,9 @@ func foreignLinkError(link string) error {
 	)
 }
 
-// ownerSID returns the owner of the file, folder, or link at path. It does not follow a
+// OwnerSID returns the owner of the file, folder, or link at path. It does not follow a
 // link.
-func ownerSID(path string) (_ *windows.SID, err error) {
+func OwnerSID(path string) (_ *windows.SID, err error) {
 	p, err := windows.UTF16PtrFromString(extendedLength(path))
 	if err != nil {
 		return nil, err

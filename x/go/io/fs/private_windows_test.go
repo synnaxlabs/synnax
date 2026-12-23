@@ -147,6 +147,26 @@ func ownerSID(path string) string {
 	return owner.String()
 }
 
+var _ = Describe("OwnerSID", func() {
+	It("Should return the owner of a file, and of a link itself", func(
+		ctx SpecContext,
+	) {
+		target := GinkgoT().TempDir()
+		link := filepath.Join(GinkgoT().TempDir(), "link")
+		LinkDir(ctx, link, target)
+		guest := LocalSID(windows.WinAccountGuestSid)
+		SetOwner(ctx, link, guest)
+		Expect(MustSucceed(xfs.OwnerSID(link)).String()).To(Equal(guest))
+		Expect(MustSucceed(xfs.OwnerSID(target)).String()).To(Equal(ownerSID(target)))
+		Expect(ownerSID(target)).ToNot(Equal(guest))
+	})
+
+	It("Should fail when nothing is at the path", func() {
+		Expect(xfs.OwnerSID(filepath.Join(GinkgoT().TempDir(), "missing"))).
+			Error().To(MatchError(os.ErrNotExist))
+	})
+})
+
 var _ = Describe("RestrictFile", func() {
 	var file string
 	BeforeEach(func() {
