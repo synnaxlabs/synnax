@@ -58,15 +58,14 @@ func (db *DB) UnusedStamps(
 
 // CopyUnusedStamps writes each stamp of clock that UnusedStamps counts to the key to,
 // in rising order, and returns how many it wrote. The samples of to are their own
-// stamps. A stamp that clock holds twice goes to to once, and a stamp that a crash of
-// an
-// older release left unwritten is not copied, so the result can be below the count of
-// UnusedStamps. The copy is durable when CopyUnusedStamps returns. With no such stamp,
-// it writes nothing. After an error, to can hold a part of the copy, which the caller
-// deletes. It returns an error that wraps ErrPartReadFailed when it cannot read a part
-// that can name clock, one that wraps validate.ErrValidation when to holds samples,
-// ErrDBClosed after Close, and the error of ctx when ctx ends first. No writer or
-// delete of clock, of a key that it times, or of to can run meanwhile.
+// stamps. It writes a stamp that clock holds twice once, and none that a crash of an
+// older release left unwritten, so the result can be below the count of UnusedStamps.
+// The copy is durable when CopyUnusedStamps returns. With no such stamp, it writes
+// nothing. After an error, to can hold a part of the copy, which the caller deletes. It
+// returns an error that wraps ErrPartReadFailed when it cannot read a part that can
+// name clock, one that wraps validate.ErrValidation when to holds samples, ErrDBClosed
+// after Close, and the error of ctx when ctx ends first. No writer or delete of clock,
+// of a key that it times, or of to can run meanwhile.
 func (db *DB) CopyUnusedStamps(
 	ctx context.Context,
 	clock, to ChannelKey,
@@ -182,9 +181,9 @@ func (db *DB) stampUses(clocks []ChannelKey) (map[ChannelKey]*stampUse, error) {
 	return uses, nil
 }
 
-// mayUse reports whether one of parts, which failed a read, can hold a record of
-// another
-// key on clock, whose stamps u holds. The samples of such a record lie at those stamps.
+// mayUse reports whether one of parts, which failed a read, can hold a record on clock
+// of another key. The samples of such a record lie at the stamps of clock, which u
+// holds.
 func (e *engine) mayUse(parts []state.Part, clock ChannelKey, u *stampUse) bool {
 	first, last := telem.TimeStampMax, telem.TimeStampMin
 	for _, p := range u.stamps {
@@ -300,11 +299,11 @@ func (c *stampCopy) write(ctx context.Context, keep int) error {
 	}
 	stamps := c.held[:n]
 	if c.written > 0 {
-		late, found := slices.BinarySearch(stamps, c.last)
-		if found {
-			late++
+		late, repeats := slices.BinarySearch(stamps, c.last)
+		if stamps = stamps[late:]; repeats {
+			stamps = stamps[1:]
 		}
-		if stamps = stamps[late:]; late > 0 {
+		if late > 0 {
 			c.db.engine.errorHandler(channel.Wrap(c.clock, errors.Newf(
 				"left %d stamps that fall back too far out of the copy to channel %d",
 				late,
