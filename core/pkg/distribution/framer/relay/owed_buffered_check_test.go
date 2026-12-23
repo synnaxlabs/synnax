@@ -64,74 +64,68 @@ var _ = Describe("Check: the owed stamps of buffered frames", func() {
 		return s
 	}
 
-	It(
-		"Should send the stamp of each sample of a channel that a key change adds",
-		func() {
-			req, res := stream(owedOther)
-			// The later streamer gets each frame after the first one buffered it, and
-			// keeps
-			// the data channel in the relay.
-			_, last := stream(owedData)
-			for i := range uint32(ahead) {
-				writes.Inlet() <- relay.Response{Frame: frame.NewMulti(
-					channel.Keys{owedOther, owedData},
-					[]telem.Series{
-						telem.NewSeriesV[float32](1),
-						onClock(telem.NewSeriesV[float32](1), i),
-					},
-				)}
-				Eventually(last.Outlet()).Should(Receive())
-			}
-			req.Inlet() <- relay.Request{
-				Keys:         channel.Keys{owedOther, owedData},
-				AckRequested: true,
-			}
-
-			// next adds the samples and the stamps of the next response to those before
-			// it.
-			var samples, stamps []telem.Alignment
-			next := func() relay.Response {
-				GinkgoHelper()
-				var got relay.Response
-				Eventually(res.Outlet()).Should(Receive(&got))
-				for key, s := range got.Frame.Entries() {
-					for i := range uint32(s.Len()) {
-						switch key {
-						case owedData:
-							samples = append(samples, s.Alignment.AddSamples(i))
-						case owedClock:
-							stamps = append(stamps, s.Alignment.AddSamples(i))
-						}
-					}
-				}
-				return got
-			}
-			for acked := false; !acked; {
-				acked = next().Ack
-			}
-			// The streamer can take the ack before the last frames that it buffered.
-			// The
-			// stamps come once it sent them all.
-			seconds := make([]telem.TimeStamp, ahead)
-			for i := range seconds {
-				seconds[i] = telem.TimeStamp(i + 1)
-			}
-			writes.Inlet() <- relay.Response{Frame: frame.NewUnary(
-				owedClock,
-				onClock(telem.NewSeriesSecondsTSV(seconds...), 0),
-			)}
+	It("Should send the stamp of each sample of an added channel", func() {
+		req, res := stream(owedOther)
+		// The later streamer gets each frame after the first one buffered it, and keeps
+		// the data channel in the relay.
+		_, last := stream(owedData)
+		for i := range uint32(ahead) {
 			writes.Inlet() <- relay.Response{Frame: frame.NewMulti(
-				channel.Keys{owedData, owedClock},
+				channel.Keys{owedOther, owedData},
 				[]telem.Series{
-					onClock(telem.NewSeriesV[float32](1), ahead),
-					onClock(telem.NewSeriesSecondsTSV(ahead+1), ahead),
+					telem.NewSeriesV[float32](1),
+					onClock(telem.NewSeriesV[float32](1), i),
 				},
 			)}
-			end := telem.NewAlignment(1, ahead)
-			for len(samples) == 0 || samples[len(samples)-1] != end {
-				next()
+			Eventually(last.Outlet()).Should(Receive())
+		}
+		req.Inlet() <- relay.Request{
+			Keys:         channel.Keys{owedOther, owedData},
+			AckRequested: true,
+		}
+
+		// next adds the samples and the stamps of the next response to those before it.
+		var samples, stamps []telem.Alignment
+		next := func() relay.Response {
+			GinkgoHelper()
+			var got relay.Response
+			Eventually(res.Outlet()).Should(Receive(&got))
+			for key, s := range got.Frame.Entries() {
+				for i := range uint32(s.Len()) {
+					switch key {
+					case owedData:
+						samples = append(samples, s.Alignment.AddSamples(i))
+					case owedClock:
+						stamps = append(stamps, s.Alignment.AddSamples(i))
+					}
+				}
 			}
-			Expect(stamps).To(ContainElements(samples))
-		},
-	)
+			return got
+		}
+		for acked := false; !acked; {
+			acked = next().Ack
+		}
+		// The streamer can take the ack before the last frames that it buffered. The
+		// stamps come once it sent them all.
+		seconds := make([]telem.TimeStamp, ahead)
+		for i := range seconds {
+			seconds[i] = telem.TimeStamp(i + 1)
+		}
+		writes.Inlet() <- relay.Response{Frame: frame.NewUnary(
+			owedClock,
+			onClock(telem.NewSeriesSecondsTSV(seconds...), 0),
+		)}
+		writes.Inlet() <- relay.Response{Frame: frame.NewMulti(
+			channel.Keys{owedData, owedClock},
+			[]telem.Series{
+				onClock(telem.NewSeriesV[float32](1), ahead),
+				onClock(telem.NewSeriesSecondsTSV(ahead+1), ahead),
+			},
+		)}
+		end := telem.NewAlignment(1, ahead)
+		for len(samples) == 0 || samples[len(samples)-1] != end {
+			next()
+		}
+		Expect(stamps).To(ContainElements(samples))
+	})
 })
