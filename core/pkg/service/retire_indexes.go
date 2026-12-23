@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
@@ -41,6 +42,7 @@ type indexRetirement struct {
 	framer       *framer.Service
 	channels     *channel.Service
 	calculations *calculation.Service
+	arcs         *arc.Service
 	plots        *lineplot.Service
 	policies     *policy.Service
 	statuses     *status.Service
@@ -52,8 +54,8 @@ type indexRetirement struct {
 	unlist func(context.Context, gorp.Tx, gorp.Target, channel.Key) error
 }
 
-// programTables are the tables of the records that name a channel in text, which the
-// conversion of their text moves.
+// programTables are the tables of the records that name a channel in text, which
+// retirePass.convert moves.
 var programTables = set.New(
 	string(resource.TypeArc),
 	string(resource.TypeCalculation),
@@ -67,6 +69,8 @@ var programTables = set.New(
 //   - A record that reads its samples moves onto a new calculated channel of the times
 //     of one of its data channels, under the same name.
 //   - A stream loses it from its list, since each channel goes out with its times.
+//   - The text or the graph of an Arc, and a calculation, take the time of a data
+//     channel (retired.Convert).
 //   - Its times at which no other channel has a sample go to a new timestamp channel,
 //     since storage deletes them with the last channel that it timed.
 //
@@ -167,7 +171,14 @@ func (p *retirePass) exec(
 	if err = p.unlistAll(ctx, retiring, effects.Restricts); err != nil {
 		return err
 	}
-	if err = p.keepExtra(ctx, retiring); err != nil {
+	needed, storePrograms, err := p.convert(ctx, retiring)
+	if err != nil {
+		return err
+	}
+	if err = p.keepExtra(ctx, retiring, needed); err != nil {
+		return err
+	}
+	if err = storePrograms(ctx); err != nil {
 		return err
 	}
 	if err = p.grant(ctx, retiring); err != nil {
@@ -348,13 +359,14 @@ func (p *retirePass) keep(
 	}
 	var shared []string
 	for _, index := range indexes {
-		source, err := p.source(ctx, p.users[index.Key()])
+		ch, err := p.retiredChannel(ctx, index.Key())
 		if err != nil {
 			return err
 		}
+		source, _ := ch.Source(nil)
 		p.kept[index.Key()], err = p.calculations.NewWriter(p.tx).CreateTimeOf(
 			ctx,
-			source,
+			source.Key,
 			channel.Channel{
 				Name: "retire_" + strings.ReplaceAll(
 					uuid.New().String(),
@@ -368,18 +380,13 @@ func (p *retirePass) keep(
 		if err != nil {
 			return err
 		}
-		if len(p.users[index.Key()]) == 1 {
-			continue
+		if len(ch.Users) > 1 {
+			shared = append(shared, fmt.Sprintf(
+				"`%s` has the times of `%s`",
+				ch.Path,
+				source.Path,
+			))
 		}
-		from, err := p.path(ctx, index.Key())
-		if err != nil {
-			return err
-		}
-		to, err := p.path(ctx, source)
-		if err != nil {
-			return err
-		}
-		shared = append(shared, fmt.Sprintf("`%s` has the times of `%s`", from, to))
 	}
 	if err := p.channels.NewWriter(p.tx).Retarget(
 		ctx,
@@ -402,34 +409,51 @@ func (p *retirePass) keep(
 	)
 }
 
-// keepExtra copies the times of each index of retiring at which no other channel has a
-// sample to a new channel, and fills p.extra. A warning names each new channel, and
-// each index whose times storage cannot read.
-func (p *retirePass) keepExtra(ctx context.Context, retiring channel.Keys) error {
-	counts, err := p.storage.UnusedStamps(ctx, retiring.Uint32())
+// keepExtra creates a channel for each index of needed, and for each one of retiring
+// with times at which no other channel has a sample, which it copies there. It fills
+// p.extra. A warning names each channel that got times, and each index whose times
+// storage cannot read.
+func (p *retirePass) keepExtra(
+	ctx context.Context,
+	retiring, needed channel.Keys,
+) error {
+	stored := lo.Reject(retiring, func(key channel.Key, _ int) bool {
+		return p.facts[key].Virtual
+	})
+	counts, err := p.storage.UnusedStamps(ctx, channel.Keys(stored).Uint32())
 	if err != nil {
 		return err
 	}
-	var copied, unread []string
+	var (
+		copied, unread []string
+		w              = p.channels.NewWriter(p.tx)
+	)
 	for _, key := range retiring {
-		count, ok := counts[uint32(key)]
-		if ok && count == 0 {
+		count, readable := counts[uint32(key)]
+		readable = readable || p.facts[key].Virtual
+		if count > 0 || slices.Contains(needed, key) {
+			extra, err := w.CreateExtra(ctx, key)
+			if err != nil {
+				return err
+			}
+			p.extra[key] = extra.Key()
+		}
+		if readable && count == 0 {
 			continue
 		}
 		from, err := p.path(ctx, key)
 		if err != nil {
 			return err
 		}
-		if !ok {
+		if !readable {
 			unread = append(unread, "`"+from+"`")
 			continue
 		}
-		extra, n, err := p.channels.NewWriter(p.tx).KeepStamps(ctx, key)
+		n, err := w.CopyExtra(ctx, key, p.extra[key])
 		if err != nil {
 			return err
 		}
-		p.extra[key] = extra.Key()
-		to, err := p.path(ctx, extra.Key())
+		to, err := p.path(ctx, p.extra[key])
 		if err != nil {
 			return err
 		}
@@ -462,33 +486,8 @@ func (p *retirePass) keepExtra(ctx context.Context, retiring channel.Keys) error
 	)
 }
 
-// source returns the channel among users, which is not empty, with the newest stored
-// sample, or the first of them when none has one.
-func (p *retirePass) source(
-	ctx context.Context,
-	users channel.Keys,
-) (channel.Key, error) {
-	if len(users) == 1 {
-		return users[0], nil
-	}
-	best, last := users[0], telem.TimeStampMin
-	for _, key := range users {
-		if p.facts[key].Virtual {
-			continue
-		}
-		at, err := p.lastStamp(ctx, key)
-		if err != nil {
-			return 0, err
-		}
-		if at > last {
-			best, last = key, at
-		}
-	}
-	return best, nil
-}
-
-// lastStamp returns the time of the newest stored sample of the channel with key, or
-// telem.TimeStampMin when it has none. A sample that storage cannot read is none.
+// lastStamp returns the time of the newest stored sample of the channel with key, or 0
+// when it has none. A sample that storage cannot read is none.
 func (p *retirePass) lastStamp(
 	ctx context.Context,
 	key channel.Key,
@@ -499,9 +498,9 @@ func (p *retirePass) lastStamp(
 		ChunkSize: 1,
 	})
 	if err != nil {
-		return telem.TimeStampMin, ctx.Err()
+		return 0, ctx.Err()
 	}
-	last := telem.TimeStampMin
+	var last telem.TimeStamp
 	if it.SeekLast() && it.Prev(framer.IteratorAutoSpan) {
 		for _, times := range it.Value().Times() {
 			if times.Len() > 0 {
@@ -510,7 +509,7 @@ func (p *retirePass) lastStamp(
 		}
 	}
 	if err = errors.Combine(it.Error(), it.Close()); err != nil {
-		return telem.TimeStampMin, ctx.Err()
+		return 0, ctx.Err()
 	}
 	return last, nil
 }

@@ -379,13 +379,20 @@ var _ = Describe("RetireIndexes", func() {
 		Expect(retired(ctx)).To(BeEmpty())
 	})
 
-	Describe("KeepStamps", func() {
+	Describe("CopyExtra", func() {
 		// keep keeps the stamps of the index with key and removes its record.
 		keep := func(ctx SpecContext, key channel.Key) (extra channel.Channel, n int64) {
 			GinkgoHelper()
 			Expect(inTx(ctx, func(w channel.Writer) error {
-				var err error
-				if extra, n, err = w.KeepStamps(ctx, key); err != nil {
+				name, err := w.ExtraName(ctx, key)
+				if err != nil {
+					return err
+				}
+				if extra, err = w.CreateExtra(ctx, key); err != nil {
+					return err
+				}
+				Expect(extra.Name).To(Equal(name))
+				if n, err = w.CopyExtra(ctx, key, extra.Key()); err != nil {
 					return err
 				}
 				return w.RetireIndexes(ctx, channel.Keys{key}, nil)
@@ -518,7 +525,10 @@ var _ = Describe("RetireIndexes", func() {
 			var lost channel.Channel
 			Expect(inTx(ctx, func(w channel.Writer) error {
 				var err error
-				lost, _, err = w.KeepStamps(ctx, index.Key())
+				if lost, err = w.CreateExtra(ctx, index.Key()); err != nil {
+					return err
+				}
+				_, err = w.CopyExtra(ctx, index.Key(), lost.Key())
 				return errors.Join(err, failed)
 			})).To(MatchError(failed))
 			Expect(pending(ctx)).To(HaveExactElements(
@@ -537,9 +547,13 @@ var _ = Describe("RetireIndexes", func() {
 
 		It("Should fail for an index with no record", func(ctx SpecContext) {
 			Expect(inTx(ctx, func(w channel.Writer) error {
-				_, _, err := w.KeepStamps(ctx, bare.Key()+100)
-				return err
-			})).To(MatchError(query.ErrNotFound))
+				missing := bare.Key() + 100
+				Expect(w.ExtraName(ctx, missing)).Error().
+					To(MatchError(query.ErrNotFound))
+				Expect(w.CreateExtra(ctx, missing)).Error().
+					To(MatchError(query.ErrNotFound))
+				return nil
+			})).To(Succeed())
 		})
 	})
 

@@ -147,61 +147,85 @@ func (w Writer) RetireIndexes(
 	return nil
 }
 
-// KeepStamps creates a timestamp channel for the stamps of the index channel with key
-// that time no sample of another channel, copies them, and returns the channel with
-// their number. The channel sits in the folder of the index, at its name with _extra,
-// or the first free name after that. It can hold no stamps. The channel limit does not
-// apply, since the channel takes the place of an index that RetireIndexes removes in
-// the same transaction.
-//
-// Storage does not follow the transaction, so a PendingDrop holds the copy until the
-// commit: after a crash or an error, the next start drops it. No writer of the index or
-// of a channel that it times can run meanwhile.
-func (w Writer) KeepStamps(ctx context.Context, key Key) (Channel, int64, error) {
-	var index Channel
-	if err := w.svc.NewRetrieve().
-		Where(MatchKeys(key)).
-		Entry(&index).
-		Exec(ctx, w.tx); err != nil {
-		return Channel{}, 0, err
-	}
-	name := index.Name + "_extra"
-	held, err := w.nameHeld(ctx, name, index.Group)
+// ExtraName returns the name that CreateExtra gives the channel for the index with key:
+// the name of the index with _extra, or the first free name after that in its folder.
+func (w Writer) ExtraName(ctx context.Context, key Key) (string, error) {
+	index, err := w.index(ctx, key)
 	if err != nil {
-		return Channel{}, 0, err
+		return "", err
 	}
-	if held {
-		if name, err = w.freeName(ctx, name, index.Group); err != nil {
-			return Channel{}, 0, err
-		}
+	return w.extraName(ctx, index)
+}
+
+func (w Writer) extraName(ctx context.Context, index Channel) (string, error) {
+	name := index.Name + "_extra"
+	if held, err := w.nameHeld(ctx, name, index.Group); err != nil || !held {
+		return name, err
+	}
+	return w.freeName(ctx, name, index.Group)
+}
+
+// CreateExtra creates a timestamp channel for the stamps of the index with key that
+// time
+// no other channel, and returns it. The channel sits in the folder of the index, under
+// ExtraName, and has storage when the index has. The channel limit does not apply,
+// since
+// the channel takes the place of an index that RetireIndexes removes in the same
+// transaction.
+func (w Writer) CreateExtra(ctx context.Context, key Key) (Channel, error) {
+	index, err := w.index(ctx, key)
+	if err != nil {
+		return Channel{}, err
+	}
+	name, err := w.extraName(ctx, index)
+	if err != nil {
+		return Channel{}, err
 	}
 	created := []Channel{{
 		Name:        name,
 		Group:       index.Group,
 		Description: index.Description,
 		DataType:    telem.TimestampT,
+		Virtual:     index.Virtual,
 	}}
 	if err = w.create(ctx, &created, createOptions{replacesCounted: true}); err != nil {
-		return Channel{}, 0, err
+		return Channel{}, err
 	}
-	extra := created[0]
-	pending := PendingDrop{Key: uuid.New(), Keys: Keys{extra.Key()}}
-	if err = w.svc.pendingDrops.NewCreate().
+	return created[0], nil
+}
+
+// CopyExtra copies the stamps of the index with key that time no sample of another
+// channel to extra, a channel of CreateExtra in the same transaction, and returns their
+// number.
+//
+// Storage does not follow the transaction, so a PendingDrop holds the copy until the
+// commit: after a crash or an error, the next start drops it. No writer of the index or
+// of a channel that it times can run meanwhile.
+func (w Writer) CopyExtra(ctx context.Context, key, extra Key) (int64, error) {
+	pending := PendingDrop{Key: uuid.New(), Keys: Keys{extra}}
+	if err := w.svc.pendingDrops.NewCreate().
 		Entry(&pending).
 		Exec(ctx, w.svc.db); err != nil {
-		return Channel{}, 0, err
+		return 0, err
 	}
 	n, err := w.svc.cfg.TS.CopyUnusedStamps(
 		ctx,
 		cesium.ChannelKey(key),
-		cesium.ChannelKey(extra.Key()),
+		cesium.ChannelKey(extra),
 	)
 	if err != nil {
-		return Channel{}, 0, err
+		return 0, err
 	}
-	return extra, n, w.svc.pendingDrops.NewDelete().
+	return n, w.svc.pendingDrops.NewDelete().
 		Where(gorp.MatchKeys[uuid.UUID, *PendingDrop](pending.Key)).
 		Exec(ctx, w.tx)
+}
+
+// index returns the channel with key.
+func (w Writer) index(ctx context.Context, key Key) (Channel, error) {
+	var ch Channel
+	err := w.svc.NewRetrieve().Where(MatchKeys(key)).Entry(&ch).Exec(ctx, w.tx)
+	return ch, err
 }
 
 // takeNames gives each channel that kept maps one of retired to the name of the retired
