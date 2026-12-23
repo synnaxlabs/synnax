@@ -26,7 +26,9 @@ without it, an import of `googleapis/rpc/status` is ambiguous.
   its caller. Use one file per caller, named after the caller's branch with each `/`
   changed to `-`, so PRs with other callers do not conflict. The check fails on a
   subfolder or a file that is not JSON. The check then fails on the caller's PR until
-  that PR deletes the file.
+  that PR deletes the file. The nightly check fails when a caller is no open branch or
+  open PR of this repository. A caller that is not Go code, such as the golangci-lint
+  plugin build, goes in the `kept` list of `.github/exports-go.json`.
 - Suites: `cd x/go && go run ./cmd/ginkgosuite ../../core` prints each package with
   Ginkgo specs but no `RunSpecs` call. Its specs never run. The lint job of each module
   runs it.
