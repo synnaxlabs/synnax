@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/errors"
 )
 
 // CheckChannel reports whether code can read or write sym. When sym is a channel, or a
@@ -44,8 +45,9 @@ func CheckChannel[T antlr.ParserRuleContext](
 	return false
 }
 
-// CheckWritable reports whether a program can write the channel that sym is or names, and
-// adds an error when it can only read it.
+// CheckWritable reports whether a program can write the channel that sym is or holds,
+// and adds an error when it can only read it. It accepts an input of a function and a
+// variable that holds one, since only a call gives the channel.
 func CheckWritable[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	sym *symbol.Symbol,
@@ -54,6 +56,9 @@ func CheckWritable[T antlr.ParserRuleContext](
 	if sym.SourceID != nil {
 		var err error
 		channel, err = ctx.Scope.ResolveChannelKey(ctx, uint32(*sym.SourceID))
+		if _, undefined := errors.AsType[*symbol.UndefinedSymbolError](err); undefined {
+			return true
+		}
 		if err != nil {
 			ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 			return false

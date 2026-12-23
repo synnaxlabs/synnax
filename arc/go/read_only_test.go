@@ -48,6 +48,11 @@ var _ = Describe("A read-only channel", func() {
 			"sequence {\n    stage {\n        stamp -> clock\n    }\n}"),
 		Entry("through a variable",
 			"func f() {\n    c := clock\n    c = stamp\n}\n\nstamp -> f()"),
+		Entry("through an input",
+			"func f(c chan i64 ns) {\n    c = stamp\n}\n\nstamp -> f(c=clock)"),
+		Entry("through a variable that holds an input",
+			"func f(c chan i64 ns) {\n    d := c\n    d = stamp\n}\n\n"+
+				"stamp -> f(c=clock)"),
 		Entry("in a routing table",
 			"func f() (a i64 ns) {\n    a = stamp\n}\n\nstamp -> f() -> {a: clock}"),
 	)
@@ -57,6 +62,9 @@ var _ = Describe("A read-only channel", func() {
 			Expect(compile(ctx, text)).To(Succeed())
 		},
 		Entry("in a flow", "clock -> stamp"),
+		Entry("beside a write through a variable that holds an input",
+			"func f(c chan i64 ns) {\n    d := c\n    d = clock\n}\n\n"+
+				"clock -> f(c=stamp)"),
 		Entry("in a function", "func f() {\n    stamp = clock\n}\n\nclock -> f()"),
 		Entry("in an expression",
 			"func f() {\n    if clock > stamp {\n        stamp = clock\n    }\n}\n\n"+

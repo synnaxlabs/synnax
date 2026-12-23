@@ -138,6 +138,19 @@ var _ = Describe("CheckWritable", func() {
 		Entry("by a variable that holds it", true),
 	)
 
+	It("Should accept a variable that holds an input", func(ctx SpecContext) {
+		_, aCtx := check(ctx, types.ReadChan(types.TimeStamp()), false)
+		*aCtx.Diagnostics = nil
+		sym := &symbol.Symbol{
+			Name:     "x",
+			Kind:     symbol.KindVariable,
+			Type:     types.Chan(types.TimeStamp()),
+			SourceID: new(0),
+		}
+		Expect(atypes.CheckWritable(aCtx, sym)).To(BeTrue())
+		Expect(*aCtx.Diagnostics).To(BeEmpty())
+	})
+
 	It("Should accept any other channel", func(ctx SpecContext) {
 		ok, aCtx := check(ctx, types.Chan(types.TimeStamp()), false)
 		Expect(ok).To(BeTrue())

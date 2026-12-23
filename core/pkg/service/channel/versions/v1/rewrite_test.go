@@ -95,7 +95,7 @@ var _ = Describe("Rewriter", func() {
 				Expect(MustSucceed(at.Resolve(ctx, "Metrics")).ID).To(Equal(7))
 			},
 			Entry("a calculation", calculation("return Metrics"), 1, 1, 8),
-			Entry("a graph function", body("{ Metrics = in\nreturn in }", "in"), 0, 1, 2),
+			Entry("a graph function", body("{ Metrics = in }", "in"), 0, 1, 2),
 			Entry("a program",
 				program("func f() { Metrics = Metrics + 1.0 }\n\nMetrics -> f()"),
 				0, 3, 0),
