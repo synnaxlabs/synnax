@@ -20,7 +20,7 @@ export interface IndicatorProps {
   status?: Pick<clientStatus.Status, "variant" | "message">;
   tooltipLocation?: Tooltip.DialogProps["location"];
   /** Whether nothing checks the device, so its status holds in an outage. */
-  unmonitored?: boolean;
+  connectionless?: boolean;
 }
 
 /**
@@ -30,9 +30,9 @@ export interface IndicatorProps {
 export const Indicator = ({
   status,
   tooltipLocation = "right",
-  unmonitored = false,
+  connectionless = false,
 }: IndicatorProps) => {
-  const unknown = Synnax.useUnknownStatus(unmonitored ? null : status);
+  const unknown = Synnax.useUnknownStatus(connectionless ? null : status);
   const { variant, message } = unknown ??
     status ?? { variant: "disabled", message: "Device status unknown" };
   return (

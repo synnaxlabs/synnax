@@ -107,6 +107,11 @@ describe("getBlockedReason", () => {
         });
     });
 
+    it("should still say that no rack has the integration", () => {
+      const reason = Rack.getBlockedReason([createRack(1, [], true)], UNREACHABLE);
+      expect(reason?.message).toBe("No running Driver has OPC UA enabled");
+    });
+
     it("should not block a rack that last ran the integration", () => {
       const racks = [createRack(1, ["opc"], true)];
       expect(Rack.getBlockedReason(racks, UNREACHABLE)).toBeNull();

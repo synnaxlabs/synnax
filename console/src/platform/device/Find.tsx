@@ -287,7 +287,9 @@ const emptyReason = ({
       message: `${scope.name} does not have ${name} enabled`,
       description: off,
     };
-  if (unreachable) return Rack.UNKNOWN_REASON;
+  // Whether a Driver runs is unknown, but the integrations of each rack still hold.
+  if (unreachable)
+    return { message: `No Driver has ${name} enabled`, description: off };
   if (running)
     return {
       message: `Your Driver is running, but ${name} is off`,

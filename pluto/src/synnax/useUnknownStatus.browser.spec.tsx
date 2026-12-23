@@ -162,7 +162,7 @@ describe("useUnknownStatus", () => {
 
   it("should keep the status of a device that nothing monitors", async () => {
     const { container, setConnection } = await renderConnected(
-      <Status.Indicator status={DISABLED_DEVICE} unmonitored />,
+      <Status.Indicator status={DISABLED_DEVICE} connectionless />,
     );
     await setConnection(UNREACHABLE);
     await expectTooltip(getIcon(container), "Device not connected");

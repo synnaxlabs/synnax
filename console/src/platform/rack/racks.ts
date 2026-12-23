@@ -51,7 +51,7 @@ export interface BlockedReason {
 }
 
 /** Replaces a reason that comes from the status of a Driver during an outage. */
-export const UNKNOWN_REASON = {
+const UNKNOWN_REASON = {
   message: "Driver status unknown",
   description: "The Console cannot reach the Core.",
 } as const satisfies BlockedReason;
@@ -88,7 +88,8 @@ export const getBlockedReason = (
   const limit = PLATFORM_LIMITS[integration];
   if (key == null) {
     if (racks.some((r) => canConnect(r, integration))) return null;
-    if (unreachable) return UNKNOWN_REASON;
+    if (unreachable && racks.some((r) => r.integrations.includes(integration)))
+      return UNKNOWN_REASON;
     const start = `Start a Driver with ${name} enabled.`;
     return {
       message: `No running Driver has ${name} enabled`,

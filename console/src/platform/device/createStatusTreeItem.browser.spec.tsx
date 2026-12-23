@@ -139,7 +139,7 @@ describe("Device.createStatusTreeItem", () => {
       status: status.create({ variant: "success", message: "Device connected" }),
     };
 
-    const findDotColor = async (unmonitored?: boolean): Promise<string> => {
+    const findDotColor = async (connectionless?: boolean): Promise<string> => {
       const dev = await createTestDevice(client);
       const Item = Device.createStatusTreeItem({
         typeName: "Device",
@@ -148,7 +148,7 @@ describe("Device.createStatusTreeItem", () => {
         useRetrieve: () => ({ data: REPORTED }),
         useDelete,
         location: { value: () => "" },
-        unmonitored,
+        connectionless,
       });
       const UnreachableItem = (props: Tree.ItemProps) => (
         <Synnax.TestProvider client={client} status={UNREACHABLE_STATUS}>

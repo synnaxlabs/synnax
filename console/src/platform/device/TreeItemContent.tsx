@@ -25,7 +25,7 @@ export interface TreeItemContentProps extends Omit<Tree.ContentProps, "icon"> {
   logo: ReactElement;
   deviceStatus?: Status.IndicatorProps["status"];
   /** Whether nothing checks the device, so its status holds in an outage. */
-  unmonitored?: boolean;
+  connectionless?: boolean;
   /** Where the device sits. Hidden when empty. */
   location: string;
   locationFormat?: Location.Format;
@@ -39,7 +39,7 @@ export const TreeItemContent = ({
   className,
   logo,
   deviceStatus,
-  unmonitored,
+  connectionless,
   location,
   locationFormat,
   renamable = false,
@@ -69,7 +69,7 @@ export const TreeItemContent = ({
           />
         )}
       </Flex.Box>
-      <Status.Indicator status={deviceStatus} unmonitored={unmonitored} />
+      <Status.Indicator status={deviceStatus} connectionless={connectionless} />
     </PTree.Item>
   );
 };

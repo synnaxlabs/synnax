@@ -52,7 +52,7 @@ export interface CreateStatusTreeItemParams<R extends StatusRecord> {
   /** Shows where the resource sits, as a device row does. */
   location: StatusTreeItemLocation<R>;
   /** Whether nothing checks the resource, so its status holds in an outage. */
-  unmonitored?: boolean;
+  connectionless?: boolean;
 }
 
 /**
@@ -72,7 +72,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
   retrieve,
   linkable,
   location,
-  unmonitored,
+  connectionless,
 }: CreateStatusTreeItemParams<R>): Tree.Item => {
   const useDeleteResource = Tree.createUseDelete({
     type: typeName,
@@ -162,7 +162,7 @@ export const createStatusTreeItem = <R extends StatusRecord>({
         resource={resource}
         logo={icon}
         deviceStatus={data?.status}
-        unmonitored={unmonitored}
+        connectionless={connectionless}
         location={data == null ? "" : location.value(data)}
         locationFormat={location.format}
         renamable={renamable}
