@@ -936,20 +936,23 @@ jobs:
         env:
           ROOT_SUITES: ${{ inputs.root_suites }}
           SUITES: ${{ steps.build.outputs.suites }}
-        # A suite with no binary failed to build, which fails the job already.
+        # A suite with no binary failed to build, which fails the job already. One shard can
+        # hold every listed suite, so their timeouts together fit in that of the step.
         run: |
           status=0
           read -ra roots <<< "$ROOT_SUITES"
           for suite in "${roots[@]}"; do
-            if [[ ! -d $suite ]]; then
-              echo "::error::The suite $suite of root_suites does not exist."
+            suite=${suite%/}
+            suite=./${suite#./}
+            if ! compgen -G "$suite/*_test.go" > /dev/null; then
+              echo "::error::root_suites names $suite, which has no tests."
               status=1
               continue
             fi
             binary=./$(basename "$suite").test
             [[ " $SUITES " == *" $suite "* && -f $suite/$binary ]] || continue
             profile=$RUNNER_TEMP/cover-root.out
-            (cd "$suite" && sudo "$binary" --test.timeout=10m \
+            (cd "$suite" && sudo "$binary" --test.timeout=3m \
               --test.coverprofile="$profile" --ginkgo.fail-on-empty --ginkgo.trace \
               --ginkgo.github-output) || status=1
             if [[ -f $profile ]]; then
