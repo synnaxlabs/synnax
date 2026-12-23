@@ -333,17 +333,6 @@ check_times(const x::telem::Frame &frame, const std::vector<std::uint32_t> &cloc
     }
     return x::errors::NIL;
 }
-
-bool same_samples(const x::telem::Series &a, const x::telem::Series &b) {
-    return a.size() == b.size() && is_int64_like(a.data_type()) &&
-           is_int64_like(b.data_type()) &&
-           std::memcmp(a.data(), b.data(), a.byte_size()) == 0;
-}
-
-std::string source_name(const std::uint32_t group, const channel::Key key) {
-    if (group != x::telem::NO_GROUP) return group_name(group);
-    return "the series of channel " + std::to_string(key);
-}
 }
 
 x::errors::Error Codec::encode(
@@ -360,28 +349,24 @@ x::errors::Error Codec::encode(
 
     if (auto err = check_times(frame, group_clocks)) return err;
     this->entries.clear();
-    const auto index_of = [&](const channel::Key k) -> std::int64_t {
-        const auto it = state.index.find(k);
-        return it != state.index.end() ? static_cast<std::int64_t>(it->second) : -1;
-    };
     for (std::size_t i = 0; i < frame.size(); i++) {
         const auto k = frame.channels->at(i);
-        const auto &ser = frame.series->at(i);
-        const auto index = index_of(k);
-        if (index < 0 && (ser.clock != k || !is_int64_like(ser.data_type())))
+        const auto index = state.index.find(k);
+        if (index == state.index.end())
             return x::errors::Error(
                 x::errors::VALIDATION,
                 "frame contains extra key " + std::to_string(k) +
                     " not provided when opening the writer"
             );
-        this->entries.push_back({k, i, index, &ser, x::telem::NO_GROUP});
+        this->entries.push_back(
+            {k, i, static_cast<std::int64_t>(index->second), &frame.series->at(i)}
+        );
     }
     if (frame.times != nullptr)
         for (std::size_t i = 0; i < frame.times->size(); i++) {
             const auto &t = frame.times->at(i);
-            const auto k = group_clocks[t.group];
             this->entries.push_back(
-                {k, frame.size() + i, index_of(k), &t.series, t.group}
+                {group_clocks[t.group], frame.size() + i, -1, &t.series}
             );
         }
     for (const auto &e: this->entries)
@@ -391,30 +376,6 @@ x::errors::Error Codec::encode(
     std::ranges::sort(this->entries, [](const Entry &a, const Entry &b) {
         return a.key != b.key ? a.key < b.key : a.raw < b.raw;
     });
-    // The Core gives one clock to groups linked through shared index channels, and
-    // takes one series for each key, so a time goes once when it equals the series
-    // beside it.
-    if (frame.times != nullptr && !frame.times->empty()) {
-        std::size_t kept = 0;
-        for (const Entry e: this->entries) {
-            if (kept > 0) {
-                const auto &prev = this->entries[kept - 1];
-                const bool timed = prev.group != x::telem::NO_GROUP ||
-                                   e.group != x::telem::NO_GROUP;
-                if (prev.key == e.key && timed) {
-                    if (!same_samples(*prev.series, *e.series))
-                        return invalid_time(
-                            source_name(prev.group, prev.key) + " and " +
-                            source_name(e.group, e.key) +
-                            " share a clock, so their times must be equal"
-                        );
-                    continue;
-                }
-            }
-            this->entries[kept++] = e;
-        }
-        this->entries.resize(kept);
-    }
     const auto series_of = [](const Entry &e) -> const x::telem::Series & {
         return *e.series;
     };

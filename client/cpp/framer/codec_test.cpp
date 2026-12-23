@@ -509,6 +509,19 @@ const std::string
                      " E803000000000000 D007000000000000"
                      " 03 0A 05000000 FFFFFFFF 000000000000F03F 0000000000000040 0100";
 
+/// @brief a frame to encode, and the clock of each of its time groups.
+struct TimedFrame {
+    x::telem::Frame frame;
+    std::vector<std::uint32_t> clocks;
+
+    /// @brief adds series as the time of a new group on its clock.
+    void add_time(x::telem::Series &&series) {
+        const auto group = static_cast<std::uint32_t>(this->clocks.size());
+        this->clocks.push_back(series.clock);
+        this->frame.emplace_time(group, std::move(series));
+    }
+};
+
 void put_u32(std::vector<uint8_t> &b, const size_t at, const uint32_t v) {
     for (int i = 0; i < 4; i++)
         b[at + i] = static_cast<uint8_t>(v >> (8 * i));
@@ -532,11 +545,20 @@ TEST(CodecTests, GoldenFrames) {
         for (const auto &f: c["frames"]) {
             const auto name = c["name"].get<std::string>() + ": " +
                               f["name"].get<std::string>();
-            x::telem::Frame fr(f["series"].size());
-            for (const auto &s: f["series"])
-                fr.emplace(s["key"].get<channel::Key>(), series_of(s));
+            // A clock that the codec does not name goes as the time of a group.
+            const auto requested = [&keys](const channel::Key k) {
+                return std::ranges::contains(keys, k);
+            };
+            TimedFrame fr{.frame = x::telem::Frame(f["series"].size())};
+            for (const auto &s: f["series"]) {
+                const auto key = s["key"].get<channel::Key>();
+                if (requested(key))
+                    fr.frame.emplace(key, series_of(s));
+                else
+                    fr.add_time(series_of(s));
+            }
             std::vector<uint8_t> encoded;
-            ASSERT_NIL(enc.encode(fr, encoded));
+            ASSERT_NIL(enc.encode(fr.frame, encoded, fr.clocks));
             ASSERT_EQ(
                 to_hex(encoded.data(), encoded.size()),
                 f["encoded"].get<std::string>()
@@ -544,10 +566,7 @@ TEST(CodecTests, GoldenFrames) {
             const auto decoded = ASSERT_NIL_P(
                 dec.decode(from_hex(f["encoded"].get<std::string>()))
             );
-            // A clock that the read does not name decodes as a time, not a channel.
-            const auto requested = [&keys](const channel::Key k) {
-                return std::ranges::contains(keys, k);
-            };
+            // It decodes as a time too, not as a channel.
             std::vector<const x::telem::Series *> declared;
             if (decoded.times != nullptr)
                 for (const auto &t: *decoded.times)
@@ -732,12 +751,12 @@ TEST(CodecTests, RejectsDeclaredClockErrors) {
     t5.clock = 5;
     auto t7 = x::telem::Series(std::vector<int64_t>{1});
     t7.clock = 7;
-    x::telem::Frame fr(3);
-    fr.emplace(5, std::move(t5));
-    fr.emplace(6, x::telem::Series(std::vector<float>{1}));
-    fr.emplace(7, std::move(t7));
+    TimedFrame fr{.frame = x::telem::Frame(1)};
+    fr.add_time(std::move(t5));
+    fr.frame.emplace(6, x::telem::Series(std::vector<float>{1}));
+    fr.add_time(std::move(t7));
     std::vector<uint8_t> encoded;
-    ASSERT_NIL(c.encode(fr, encoded));
+    ASSERT_NIL(c.encode(fr.frame, encoded, fr.clocks));
     put_u32(encoded, 11, 7);
     put_u32(encoded, 15, 5);
     ASSERT_EQ(
@@ -756,17 +775,16 @@ TEST(CodecTests, RejectsSeriesPastFrameEnd) {
     ASSERT_EQ(err.data(), "remote sent a frame that ends early");
 }
 
-/// @brief it should declare an unrequested time series that no requested series names
-/// as its clock.
+/// @brief it should declare the clock of a time that no series names as its clock.
 TEST(CodecTests, DeclaresAnUnnamedClock) {
     Codec c({6}, {x::telem::FLOAT32_T});
     auto stamps = x::telem::Series(std::vector<int64_t>{1});
     stamps.clock = 9;
-    x::telem::Frame fr(2);
-    fr.emplace(6, x::telem::Series(std::vector<float>{1}));
-    fr.emplace(9, std::move(stamps));
+    TimedFrame fr{.frame = x::telem::Frame(1)};
+    fr.frame.emplace(6, x::telem::Series(std::vector<float>{1}));
+    fr.add_time(std::move(stamps));
     std::vector<uint8_t> encoded;
-    ASSERT_NIL(c.encode(fr, encoded));
+    ASSERT_NIL(c.encode(fr.frame, encoded, fr.clocks));
     ASSERT_EQ(
         std::vector<uint8_t>(encoded.begin() + 7, encoded.begin() + 15),
         from_hex("01000000 09000000")
@@ -795,22 +813,22 @@ TEST(CodecTests, KeepsDeclaredClocksWhenOneIsInTheFrame) {
     const auto f32 = [&](const std::uint32_t clock, const float v) {
         return clocked(x::telem::Series(std::vector<float>{v}), clock);
     };
-    x::telem::Frame first(6);
-    first.emplace(2, ts(2, 1));
-    first.emplace(3, ts(3, 1));
-    first.emplace(9, ts(9, 1));
-    first.emplace(10, f32(2, 1));
-    first.emplace(11, f32(3, 1));
-    first.emplace(12, f32(9, 1));
+    TimedFrame first{.frame = x::telem::Frame(3)};
+    first.add_time(ts(2, 1));
+    first.add_time(ts(3, 1));
+    first.add_time(ts(9, 1));
+    first.frame.emplace(10, f32(2, 1));
+    first.frame.emplace(11, f32(3, 1));
+    first.frame.emplace(12, f32(9, 1));
     std::vector<uint8_t> encoded;
-    ASSERT_NIL(enc.encode(first, encoded));
+    ASSERT_NIL(enc.encode(first.frame, encoded, first.clocks));
     ASSERT_NIL_P(dec.decode(encoded));
-    x::telem::Frame second(4);
-    second.emplace(9, ts(9, 2));
-    second.emplace(10, f32(2, 2));
-    second.emplace(11, f32(3, 2));
-    second.emplace(12, f32(9, 2));
-    ASSERT_NIL(enc.encode(second, encoded));
+    TimedFrame second{.frame = x::telem::Frame(3)};
+    second.add_time(ts(9, 2));
+    second.frame.emplace(10, f32(2, 2));
+    second.frame.emplace(11, f32(3, 2));
+    second.frame.emplace(12, f32(9, 2));
+    ASSERT_NIL(enc.encode(second.frame, encoded, second.clocks));
     EXPECT_EQ(
         to_hex(encoded.data(), encoded.size()),
         "3e01000000010000000900000002000000000000000a000000000000400b0000000000"
@@ -831,54 +849,12 @@ x::telem::Series timed(const float v, const std::uint32_t clock) {
     return s;
 }
 
-/// @brief encodes frame with a new codec of one float32 channel, 10, and returns the
-/// bytes.
-std::vector<uint8_t> encode_one(
-    const x::telem::Frame &frame,
-    const std::vector<std::uint32_t> &clocks = {},
-    const std::vector<channel::Key> &keys = {10}
-) {
-    std::vector<x::telem::DataType> types(keys.size(), x::telem::FLOAT32_T);
-    for (std::size_t i = 0; i < keys.size(); i++)
-        if (keys[i] != 10) types[i] = x::telem::TIMESTAMP_T;
-    Codec codec(keys, types);
-    std::vector<uint8_t> out;
-    EXPECT_NIL(codec.encode(frame, out, clocks));
-    return out;
-}
-
 /// @brief returns the error of encoding frame with a codec of channel 10.
 x::errors::Error
 encode_err(const x::telem::Frame &frame, const std::vector<std::uint32_t> &clocks) {
     Codec codec({10}, {x::telem::FLOAT32_T});
     std::vector<uint8_t> out;
     return codec.encode(frame, out, clocks);
-}
-
-/// @brief it should write a time under the clock of its group as a declared clock,
-/// in the same bytes as the time under its clock key.
-TEST(CodecTimes, WritesTimeAsDeclaredClock) {
-    x::telem::Frame by_group(1);
-    by_group.emplace(10, timed(1, 5));
-    by_group.emplace_time(0, stamps({7}));
-    x::telem::Frame by_key(2);
-    by_key.emplace(10, timed(1, 5));
-    auto clock = stamps({7});
-    clock.clock = 5;
-    by_key.emplace(5, std::move(clock));
-    EXPECT_EQ(encode_one(by_group, {5}), encode_one(by_key));
-}
-
-/// @brief it should write a time whose clock is an index channel of the open as that
-/// channel's series.
-TEST(CodecTimes, WritesTimeUnderIndexOfOpen) {
-    x::telem::Frame by_group(1);
-    by_group.emplace(10, timed(1, 0));
-    by_group.emplace_time(0, stamps({7, 8}));
-    x::telem::Frame by_key(2);
-    by_key.emplace(10, timed(1, 0));
-    by_key.emplace(4, stamps({7, 8}));
-    EXPECT_EQ(encode_one(by_group, {4}, {4, 10}), encode_one(by_key, {}, {4, 10}));
 }
 
 /// @returns the time of clock in fr, or null when fr holds none.
@@ -1037,60 +1013,25 @@ TEST(CodecTimes, OneFrameThroughTwoWriters) {
     EXPECT_EQ(fr.times->at(0).group, 0);
 }
 
-/// @brief it should send equal times of groups that share a clock once, in the same
-/// bytes as one time.
-TEST(CodecTimes, SendsEqualTimesOfSharedClockOnce) {
-    x::telem::Frame both(1);
-    both.emplace(10, timed(1, 5));
-    both.emplace_time(0, stamps({7}));
-    both.emplace_time(1, stamps({7}));
-    x::telem::Frame one(1);
-    one.emplace(10, timed(1, 5));
-    one.emplace_time(0, stamps({7}));
-    EXPECT_EQ(encode_one(both, {5, 5}), encode_one(one, {5, 5}));
-}
-
-/// @brief it should send a time once when it equals the series under its clock key.
-TEST(CodecTimes, SendsTimeBesideEqualSeriesOnce) {
-    x::telem::Frame both(2);
-    both.emplace(10, timed(1, 0));
-    both.emplace(4, stamps({7}));
-    both.emplace_time(0, stamps({7}));
-    x::telem::Frame one(2);
-    one.emplace(10, timed(1, 0));
-    one.emplace(4, stamps({7}));
-    EXPECT_EQ(encode_one(both, {4}, {4, 10}), encode_one(one, {4}, {4, 10}));
-}
-
-/// @brief it should refuse times of groups that share a clock when they differ.
-TEST(CodecTimes, RefusesDifferentTimesOfSharedClock) {
-    x::telem::Frame fr(1);
-    fr.emplace(10, timed(1, 5));
-    fr.emplace_time(0, stamps({7}));
-    fr.emplace_time(1, stamps({8}));
-    const auto err = encode_err(fr, {5, 5});
-    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
-    EXPECT_EQ(
-        err.data(),
-        "time group 0 and time group 1 share a clock, so their times must be equal"
-    );
-}
-
-/// @brief it should refuse a time that differs from the series under its clock key.
-TEST(CodecTimes, RefusesTimeBesideDifferentSeries) {
-    Codec codec({4, 10}, {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T});
+/// @brief it should refuse a series under the key of a clock, beside the time of a
+/// group on that clock and alone.
+TEST(CodecTimes, RefusesASeriesUnderAClock) {
     x::telem::Frame fr(2);
-    fr.emplace(10, timed(1, 0));
-    fr.emplace(4, stamps({7}));
-    fr.emplace_time(0, stamps({8}));
-    std::vector<uint8_t> out;
-    const auto err = codec.encode(fr, out, {4});
-    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
-    EXPECT_EQ(
-        err.data(),
-        "the series of channel 4 and time group 0 share a clock, so their times "
-        "must be equal"
-    );
+    fr.emplace(10, timed(1, 5));
+    auto clock = stamps({7});
+    clock.clock = 5;
+    fr.emplace(5, std::move(clock));
+    const auto check = [&] {
+        const auto err = encode_err(fr, {5});
+        ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+        EXPECT_EQ(
+            err.data(),
+            "frame contains extra key 5 not provided when opening the writer"
+        );
+    };
+    check();
+    fr.emplace_time(0, stamps({7}));
+    check();
 }
 
 /// @brief it should refuse each time it cannot place, before it sends anything.
