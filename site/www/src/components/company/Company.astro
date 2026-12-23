@@ -15,6 +15,7 @@ import logoNASA from "@/components/company/nasa.svg";
 import CdnPicture from "@synnaxlabs/site-common/CdnPicture.astro";
 import { cdn } from "@/cdn";
 import logoYC from "@/components/company/yc.svg";
+import { contactHref } from "@/components/contact/link";
 ---
 
 <Flex.Box el="section" direction="y" justify="center" gap={15} className="company">
@@ -31,9 +32,7 @@ import logoYC from "@/components/company/yc.svg";
             tomorrow.
         </Text.Text>
         <Button.Button
-            href="/contact"
-            data-event="contact_clicked"
-            data-location="company"
+            href={contactHref("company")}
             level="p"
             size="large"
             variant="filled"
