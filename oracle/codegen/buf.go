@@ -45,7 +45,7 @@ type RunBufGenerateResult struct {
 	Cached bool
 }
 
-// RunBufGenerate runs `buf generate` if and only if BOTH of the following match the
+// RunBufGenerate skips `buf generate` if and only if BOTH of the following match the
 // previous successful run:
 //
 //   - the input stamp (buf configs + every .proto's bytes), and
