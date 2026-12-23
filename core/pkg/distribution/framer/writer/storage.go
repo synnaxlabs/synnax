@@ -280,9 +280,9 @@ func (cs *controls) storageGroup(cfg Config, c *clockWriter) cesium.Group {
 	return g
 }
 
-// openShared opens the shared writer of the session of cfg, with one group for the
-// each handle of ws. The session joins the entry of each group first, so a write that
-// the open refuses finds the session. On a failure, the session leaves the entries.
+// openShared opens the shared writer of the session of cfg, with one group for each
+// handle of ws. The session joins the entry of each group first, so a write that the
+// open refuses finds the session. On a failure, the session leaves the entries.
 func (s *Service) openShared(
 	ctx context.Context,
 	cfg Config,
