@@ -126,7 +126,6 @@ var _ = Describe("The end of a clock", func() {
 				Leaseholder: clock.Lease(),
 				LocalKey:    clock.LocalKey(),
 				Name:        "clock",
-				IsIndex:     true,
 				DataType:    telem.TimestampT,
 			}
 			resolve(nil)
