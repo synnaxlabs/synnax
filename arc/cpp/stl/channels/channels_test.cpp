@@ -1701,6 +1701,46 @@ TEST(WaitTest, DropsTheOldestSeriesOfAChannelPastItsLimit) {
     EXPECT_EQ(given_of(source, times, true), stamps);
 }
 
+/// @brief it should keep the clock of a series when an append goes past its capacity.
+TEST(AppendSeriesTest, KeepsTheClockPastTheCapacity) {
+    const auto append = [](const auto &first, const auto &second) {
+        stl::channels::Series dest;
+        for (const auto &samples: {first, second})
+            stl::channels::append_series(
+                dest,
+                x::mem::make_local_shared<::x::telem::Series>(
+                    clocked(::x::telem::Series(samples), WAITS_CLOCK)
+                )
+            );
+        EXPECT_EQ(dest->size(), first.size() + second.size());
+        return dest->clock;
+    };
+    EXPECT_EQ(
+        append(std::vector<float>{1.0f}, std::vector<float>{2.0f, 3.0f}),
+        WAITS_CLOCK
+    );
+    EXPECT_EQ(
+        append(std::vector<std::string>{"a"}, std::vector<std::string>{"b", "c"}),
+        WAITS_CLOCK
+    );
+}
+
+/// @brief it should take the clock of the samples when the series holds none, as the
+/// write buffer of a channel does in each cycle.
+TEST(AppendSeriesTest, TakesTheClockIntoAnEmptySeries) {
+    stl::channels::Series dest;
+    for (const auto clock: {WAITS_CLOCK, OTHER_CLOCK}) {
+        if (dest != nullptr) dest->detach_buffer();
+        stl::channels::append_series(
+            dest,
+            x::mem::make_local_shared<::x::telem::Series>(
+                clocked(::x::telem::Series(1.0f), clock)
+            )
+        );
+        EXPECT_EQ(dest->clock, clock);
+    }
+}
+
 /// @brief it should hold at most MAX_WAIT_BYTES for all channels, without the newest
 /// series of each, and drop the oldest of the channel that goes past them.
 TEST(WaitTest, DropsTheOldestSeriesPastTheBytesOfTheProgram) {

@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/retired"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -104,6 +105,7 @@ func (r indexRetirement) migration() gorp.Migration {
 				gone:            make(map[channel.Key]string),
 				extra:           make(map[channel.Key]channel.Key),
 				owed:            make(map[channel.Key]channel.Key),
+				retired:         make(map[channel.Key]retired.Channel),
 			}
 			return p.exec(ctx, channel.RetiringIndexes(facts, stored), stored)
 		},
@@ -146,6 +148,8 @@ type retirePass struct {
 	extra map[channel.Key]channel.Key
 	// owed holds the entries of extra whose index has such times in storage.
 	owed map[channel.Key]channel.Key
+	// retired holds each result of retiredChannel, which reads storage.
+	retired map[channel.Key]retired.Channel
 }
 
 func (p *retirePass) exec(
@@ -329,8 +333,8 @@ func (p *retirePass) stay(
 	return nil
 }
 
-// deleteEmpty deletes each index of indexes that has no samples and that no record
-// holds, and returns their keys.
+// deleteEmpty deletes each index of indexes that has no samples, that no record holds,
+// and that no program names, and returns their keys.
 func (p *retirePass) deleteEmpty(
 	ctx context.Context,
 	indexes set.Set[channel.Key],
@@ -338,7 +342,9 @@ func (p *retirePass) deleteEmpty(
 ) (channel.Keys, error) {
 	empty := maps.Clone(indexes)
 	for _, s := range stored {
-		empty.Remove(channel.Key(s.Key))
+		if !s.Deleted && s.Size > 0 {
+			empty.Remove(channel.Key(s.Key))
+		}
 	}
 	keys := slices.Sorted(maps.Keys(empty))
 	_, effects, err := p.channels.PlanDelete(ctx, p.tx, keys)
@@ -361,6 +367,14 @@ func (p *retirePass) deleteEmpty(
 		}
 		empty.Remove(key)
 	}
+	if len(empty) == 0 {
+		return nil, nil
+	}
+	_, named, err := p.programs(ctx, slices.Sorted(maps.Keys(empty)))
+	if err != nil {
+		return nil, err
+	}
+	empty.Remove(named.Slice()...)
 	deleted := channel.Keys(slices.Sorted(maps.Keys(empty)))
 	w := p.channels.NewWriter(p.tx)
 	for _, key := range deleted {
@@ -572,7 +586,7 @@ func lastStamp(
 			return 0, ctx.Err()
 		}
 		ins.L.Warn(
-			"failed to read the last sample of a channel, so it counts as one with none",
+			"failed to read the last sample of a channel, so it counts as empty",
 			zap.Stringer("channel", key),
 			zap.Error(err),
 		)

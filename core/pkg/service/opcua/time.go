@@ -180,8 +180,8 @@ func restoreTimeChannels(
 
 // reconcileTime gives c the time node of the entry that gives the one time of its read,
 // as readIndexMigration and the v3 migration do for stored configs. It covers imports
-// and the configs that tasks held inline, which skip those steps. A config with a time
-// node keeps it, and one with more than one time does not change.
+// of v0.62 files and the configs that tasks held inline, which skip those steps. A
+// config with a time node keeps it, and one with more than one time does not change.
 func reconcileTime(
 	ctx context.Context,
 	tx gorp.Tx,

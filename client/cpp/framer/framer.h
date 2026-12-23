@@ -315,9 +315,7 @@ public:
     /// @brief blocks until the next frame is received from the Synnax cluster. This
     /// frame is not guaranteed to contain series for all channels specified when
     /// opening the streamer, but it is guaranteed to contain data for at least one
-    /// channel and not contain data for any channels not specified. The stamps of a
-    /// calculation come as the time of its samples, and not a second time under the
-    /// index channel that they repeat.
+    /// channel and not contain data for any channels not specified.
     /// @returns the next frame of telemetry received from the Synnax cluster and an
     /// error. If error.ok() is false, then the streamer has failed and must be
     /// closed.
