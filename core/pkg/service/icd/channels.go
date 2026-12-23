@@ -12,7 +12,6 @@ package icd
 import (
 	"context"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
@@ -21,37 +20,7 @@ import (
 
 // ReadChannels returns the v0.Channels that reads channels from svc.
 func ReadChannels(svc *channel.Service) v0.Channels {
-	return func(
-		ctx context.Context,
-		snap gorp.Snapshot,
-		keys []channel.Key,
-	) (map[channel.Key]v0.Channel, error) {
-		var found []channel.Channel
-		if err := svc.NewRetrieve().
-			Where(channel.MatchKeys(keys...)).
-			SkipMissingKeys().
-			Entries(&found).
-			Exec(ctx, snap); err != nil {
-			return nil, err
-		}
-		facts, err := channel.IndexFactsOf(ctx, snap, keys)
-		if err != nil {
-			return nil, err
-		}
-		return lo.SliceToMap(
-			found,
-			func(c channel.Channel) (channel.Key, v0.Channel) {
-				fact := facts[c.Key()]
-				return c.Key(), v0.Channel{
-					Name:     c.Name,
-					DataType: c.DataType,
-					Index:    fact.IsIndex,
-					IndexKey: fact.Index,
-					Virtual:  c.Virtual,
-				}
-			},
-		), nil
-	}
+	return readChannels(svc, channel.IndexFactsOf)
 }
 
 // ImportChannels returns the v0.Channels to convert the inline reads of a v0.62 config
@@ -59,29 +28,49 @@ func ReadChannels(svc *channel.Service) v0.Channels {
 // upgrade, and returns each index channel that the upgrade removed. It is not for a
 // check of a config, since a removed channel can take no samples.
 func ImportChannels(svc *channel.Service) v0.Channels {
-	read := ReadChannels(svc)
+	return readChannels(svc, channel.ImportFactsOf)
+}
+
+// readChannels returns the v0.Channels of the records of svc and of factsOf. A channel
+// that has a fact and no record is a removed one.
+func readChannels(
+	svc *channel.Service,
+	factsOf func(
+		context.Context, gorp.Snapshot, channel.Keys,
+	) (map[channel.Key]channel.IndexFact, error),
+) v0.Channels {
 	return func(
 		ctx context.Context,
 		snap gorp.Snapshot,
 		keys []channel.Key,
 	) (map[channel.Key]v0.Channel, error) {
-		found, err := read(ctx, snap, keys)
+		var records []channel.Channel
+		if err := svc.NewRetrieve().
+			Where(channel.MatchKeys(keys...)).
+			SkipMissingKeys().
+			Entries(&records).
+			Exec(ctx, snap); err != nil {
+			return nil, err
+		}
+		facts, err := factsOf(ctx, snap, keys)
 		if err != nil {
 			return nil, err
 		}
-		facts, err := channel.ImportFactsOf(ctx, snap, keys)
-		if err != nil {
-			return nil, err
-		}
+		found := make(map[channel.Key]v0.Channel, len(facts))
 		for key, fact := range facts {
-			ch, ok := found[key]
-			if !ok {
-				ch = v0.Channel{
-					Name: fact.Name, DataType: telem.TimestampT, Removed: true,
-				}
+			found[key] = v0.Channel{
+				Name:     fact.Name,
+				DataType: telem.TimestampT,
+				Index:    fact.IsIndex,
+				IndexKey: fact.Index,
+				Removed:  true,
 			}
-			ch.Index, ch.IndexKey = fact.IsIndex, fact.Index
-			found[key] = ch
+		}
+		for _, c := range records {
+			ch := found[c.Key()]
+			ch.Name, ch.DataType, ch.Virtual = c.Name, c.DataType, c.Virtual
+			ch.Removed = false
+			found[c.Key()] = ch
 		}
 		return found, nil
 	}

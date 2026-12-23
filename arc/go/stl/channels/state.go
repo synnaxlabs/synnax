@@ -857,8 +857,7 @@ type timedBuffer struct {
 // each channel with its times, and each older one that waits for its times. It records
 // a Skip for a channel with a series whose times can no longer come, or that waits
 // before one that has its times. It drops a clock that the program does not name once
-// it times
-// no newest series and no series waits for it.
+// it times no newest series and no series waits for it.
 func (ps *ProgramState) ClearReads() {
 	ps.timed, ps.waiting, ps.late = ps.timed[:0], ps.waiting[:0], ps.late[:0]
 	ps.mostAdded = 0

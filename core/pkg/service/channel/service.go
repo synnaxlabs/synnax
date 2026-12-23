@@ -154,7 +154,7 @@ type Service struct {
 	table *gorp.Table[Key, *Channel]
 	// pendingDrops holds the channel deletes whose storage drop has not finished.
 	pendingDrops *gorp.Table[uuid.UUID, *PendingDrop]
-	// retiredClocks holds the index channels of v0.62 whose records are gone.
+	// retiredClocks holds the index channels of v0.62 that no longer time a channel.
 	retiredClocks *gorp.Table[Key, *RetiredClock]
 	indexes       indexes
 	state         *actions.State[Key, Action]

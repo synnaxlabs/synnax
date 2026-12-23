@@ -117,11 +117,11 @@ func (s *Service) unheldClocks(
 	if err != nil || len(clocks) == 0 {
 		return nil, err
 	}
-	held := s.clocks.Load()
-	if held == nil || *held == nil {
-		return nil, errors.New("cannot delete a time range: no clocks configured")
+	holders := s.clocks.Load()
+	if holders == nil || *holders == nil {
+		return nil, errors.New("cannot delete a time range: SetClocks was not called")
 	}
-	return (*held).Unheld(ctx, clocks)
+	return (*holders).Unheld(ctx, clocks)
 }
 
 // stored returns the keys of keys that are neither free nor virtual, in order. It
