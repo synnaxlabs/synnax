@@ -82,9 +82,8 @@ func RetiringIndexes(facts map[Key]IndexFact, stored []cesium.StoredKey) Keys {
 // no tombstone, so a new channel at the path of one takes over none of its links.
 //
 // kept maps an index of keys to the channel, in the same folder, that takes its name.
-// When no channel can have the path of the index any more, or gone holds the index,
-// that
-// channel takes the first free name after it: the name with _2, _3, and so on.
+// When no channel can have the path of the index any more, or gone holds the index, it
+// takes the first free name after that: the name with _2, _3, and so on.
 //
 // extra maps an index of keys to a channel of CreateExtra in the same transaction. The
 // next Service.CopyExtraTimes after the commit copies the stamps of the index that time

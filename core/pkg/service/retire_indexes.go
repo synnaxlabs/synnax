@@ -167,9 +167,12 @@ func (p *retirePass) exec(
 	if err = p.stay(ctx, retiring, stored); err != nil {
 		return err
 	}
-	// The plots go first: the move of a plot would put its x-axis on the calculated
-	// channel too.
+	// The plots go first: a plot against an index needs no calculated channel, and the
+	// move of a plot would put its x-axis on one.
 	if err = p.plots.NewWriter(p.tx).ClearX(ctx, retiring); err != nil {
+		return err
+	}
+	if _, effects, err = p.channels.PlanDelete(ctx, p.tx, retiring); err != nil {
 		return err
 	}
 	if err = p.keep(ctx, retiring, effects); err != nil {
