@@ -14,6 +14,8 @@ import (
 	"context"
 	"math"
 	"slices"
+	"strings"
+	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -31,6 +33,7 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -973,6 +976,153 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 		Entry("20,000 samples per frame, both inputs in one frame",
 			20_000, telem.Millisecond*2, true),
 		Entry("one sample per frame", 1, telem.Millisecond*10, true),
+	)
+
+	// Two programs each send one input, or one sends both, and all of them pause for
+	// longer than an input takes to stop. pair is what they send again and again. Live
+	// can differ from history only within the frame that the pause cuts and the last
+	// sample of flow before it, by at most cut outputs. Pressure leads and waits for no
+	// other input, so when it comes first, live holds the value of flow from the frame
+	// before, and only the stamps are equal.
+	DescribeTable("Should equal history across a pause of both inputs",
+		func(ctx SpecContext, frameSize int, pair string, stampsPause bool, cut int) {
+			const step = 4 * telem.Millisecond
+			var (
+				c        = openUseCore(ctx)
+				pressure = c.stored(ctx, "pressure", telem.Float64T)
+				flow     = c.stored(ctx, "flow", telem.Float64T)
+				output   = c.calculation(ctx, "use_out", "pressure + flow * 1000")
+				w        = c.openWriter(ctx, "rig", 0, slices.Concat(pressure, flow))
+				s        = c.stream(ctx, output)
+				mu       sync.Mutex
+				got      []useOutput
+				read     = make(chan struct{})
+				next     int
+			)
+			go func() {
+				defer GinkgoRecover()
+				defer close(read)
+				for res := range s.responses {
+					mu.Lock()
+					got = outputsOf(res.Frame, output, got)
+					mu.Unlock()
+				}
+			}()
+			// send writes pair once and waits at its "|". Flow lies half a step after
+			// pressure.
+			send := func(wait time.Duration) {
+				GinkgoHelper()
+				var (
+					stamps = make([]telem.TimeStamp, frameSize)
+					late   = make([]telem.TimeStamp, frameSize)
+					values = make([]float64, frameSize)
+				)
+				for i := range frameSize {
+					stamps[i] = useOrigin.Add(step * telem.TimeSpan(next+i))
+					late[i] = stamps[i].Add(step / 2)
+					values[i] = float64((next + i) % 1000)
+				}
+				a := []telem.Series{telem.NewSeries(stamps), telem.NewSeries(values)}
+				b := []telem.Series{telem.NewSeries(late), telem.NewSeries(values)}
+				for _, part := range pair {
+					fr := frame.NewMulti(pressure, a)
+					switch part {
+					case '|':
+						time.Sleep(wait)
+						continue
+					case 'f':
+						fr = frame.NewMulti(flow, b)
+					case 'b':
+						fr = frame.NewMulti(
+							slices.Concat(pressure, flow),
+							slices.Concat(a, b),
+						)
+					}
+					Expect(w.Write(fr)).To(BeTrue())
+				}
+				next += frameSize
+			}
+			const pause = 3200 * time.Millisecond
+			for range 20 {
+				send(20 * time.Millisecond)
+			}
+			start := useSeconds(useOrigin.Add(step * telem.TimeSpan(next-1)))
+			send(pause)
+			end := useSeconds(useOrigin.Add(step * telem.TimeSpan(next)))
+			if stampsPause {
+				next += int(telem.TimeSpan(pause) / step)
+			}
+			for range 20 {
+				send(20 * time.Millisecond)
+			}
+			last := useSeconds(useOrigin.Add(step * telem.TimeSpan(next-1)))
+			Eventually(func(g Gomega) {
+				mu.Lock()
+				defer mu.Unlock()
+				g.Expect(got).ToNot(BeEmpty())
+				g.Expect(got[len(got)-1].stamp).To(BeNumerically(">=", last))
+			}).WithTimeout(10 * time.Second).Should(Succeed())
+			s.close()
+			Eventually(read).Should(BeClosed())
+			Expect(w.Close()).To(Succeed())
+			// The last sample of flow has no pressure after it, so its output can wait.
+			got = slices.DeleteFunc(got, func(o useOutput) bool {
+				return o.stamp > last
+			})
+			want := c.history(ctx, output, got[0].stamp, last)
+			if strings.HasPrefix(pair, "p") {
+				for _, outs := range [][]useOutput{got, want} {
+					for i := range outs {
+						outs[i].value = 0
+					}
+				}
+			}
+			// split returns the outputs before, within, and after the cut frame.
+			split := func(outs []useOutput) (before, within, after []useOutput) {
+				for _, o := range outs {
+					switch {
+					case o.stamp < start:
+						before = append(before, o)
+					case o.stamp < end:
+						within = append(within, o)
+					default:
+						after = append(after, o)
+					}
+				}
+				return before, within, after
+			}
+			// firstDifference returns the first few outputs from where a and b differ.
+			firstDifference := func(a, b []useOutput) (x, y []useOutput) {
+				at := 0
+				for at < min(len(a), len(b)) && a[at] == b[at] {
+					at++
+				}
+				return a[at:min(at+3, len(a))], b[at:min(at+3, len(b))]
+			}
+			// notIn returns the outputs of a that b does not hold.
+			notIn := func(a, b []useOutput) []useOutput {
+				held := set.New(b...)
+				return slices.DeleteFunc(slices.Clone(a), held.Contains)
+			}
+			liveBefore, live, liveAfter := split(got)
+			wantBefore, stored, wantAfter := split(want)
+			extra, missing := notIn(live, stored), notIn(stored, live)
+			x, y := firstDifference(liveBefore, wantBefore)
+			Expect(x).To(Equal(y), "before the pause")
+			x, y = firstDifference(liveAfter, wantAfter)
+			Expect(x).To(Equal(y), "after the pause")
+			Expect(len(extra)).To(BeNumerically("<=", cut), "extra")
+			Expect(len(missing)).To(BeNumerically("<=", cut), "missing")
+		},
+		Entry("both in one frame", 50, "b|", false, 1),
+		Entry("flow first", 50, "fp|", false, 1),
+		Entry("pressure first", 50, "pf|", false, 1),
+		Entry("the pause after flow, pressure back first", 50, "f|p", false, 51),
+		Entry("the pause after pressure, flow back first", 50, "p|f", false, 50),
+		Entry("both in one frame, a pause in the stamps", 50, "b|", true, 1),
+		Entry("flow first, a pause in the stamps", 50, "fp|", true, 1),
+		Entry("pressure first, a pause in the stamps", 50, "pf|", true, 1),
+		Entry("both in one frame of 20,000 samples", 20_000, "b|", false, 1),
 	)
 
 	// The Core stores a frame before it streams it, so a calculation that takes a frame
