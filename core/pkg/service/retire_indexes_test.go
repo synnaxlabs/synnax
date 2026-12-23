@@ -701,7 +701,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			channels := channelsOf(ctx, first)
 			Expect(channels).To(ContainElement(SatisfyAll(
 				HaveField("Name", "daq_time_2"),
-				HaveField("LocalKey", daqTime.LocalKey),
+				HaveField("RawKey", daqTime.Key()),
 			)))
 			Expect(first.Close(ctx)).To(Succeed())
 
