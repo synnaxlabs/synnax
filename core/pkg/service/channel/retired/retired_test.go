@@ -431,6 +431,30 @@ var _ = Describe("Convert", func() {
 			"cmd -> control.set_authority(value=50, channel=daq_time)\n"+
 				"u8(cmd > 0) -> control.set_authority(value=200, channel=ai_0)",
 			"u8(cmd > 0) -> control.set_authority(value=50, channel=ai_0)"),
+		Entry("a pair at one level, with an expression that can fail for the data",
+			"cmd -> control.set_authority(value=50, channel=daq_time)\n"+
+				"u8(10 / cmd) -> control.set_authority(value=50, channel=ai_0)",
+			"cmd -> control.set_authority(value=50, channel=ai_0)\n"+
+				"u8(10 / cmd) -> control.set_authority(value=50, channel=ai_0)"),
+		Entry("a pair on one channel, with an expression that can fail for the time",
+			"cmd -> control.set_authority(value=200, channel=ai_0)\n"+
+				"u8(10 % cmd) -> control.set_authority(value=50, channel=daq_time)",
+			"cmd -> control.set_authority(value=200, channel=ai_0)\n"+
+				"u8(10 % cmd) -> control.set_authority(value=50, channel=ai_0)"),
+		Entry("a pair behind the same expression that can fail",
+			"u8(10 / cmd) -> control.set_authority(value=50, channel=daq_time)\n"+
+				"u8(10 / cmd) -> control.set_authority(value=200, channel=ai_0)",
+			"u8(10 / cmd) -> control.set_authority(value=50, channel=ai_0)"),
+		Entry("a pair on one channel, with a division by a number",
+			"cmd -> control.set_authority(value=50, channel=daq_time)\n"+
+				"u8(cmd / 10) -> control.set_authority(value=200, channel=ai_0)",
+			"u8(cmd / 10) -> control.set_authority(value=50, channel=ai_0)"),
+		Entry("a pair on one channel, with the expression first",
+			"u8(cmd > 0) -> control.set_authority(value=200, channel=ai_0)\n"+
+				"cmd -> control.set_authority(value=20, channel=ai_0)\n"+
+				"cmd -> control.set_authority(value=100, channel=daq_time)",
+			"u8(cmd > 0) -> control.set_authority(value=100, channel=ai_0)\n"+
+				"cmd -> control.set_authority(value=20, channel=ai_0)"),
 		Entry("the same call twice",
 			"cmd -> control.set_authority(value=100, channel=daq_time)\n"+
 				"cmd -> control.set_authority(value=100, channel=daq_time)",
@@ -737,6 +761,30 @@ var _ = Describe("Convert", func() {
 				"            control.set_authority(value=50, channel=ai_0)\n"+
 				"        }\n    }\n}",
 			5, "ai_0"),
+		Entry("a pair with a division that can fail",
+			"cmd -> control.set_authority(value=50, channel=daq_time)\n"+
+				"u8(10 / cmd) -> control.set_authority(value=200, channel=ai_0)",
+			3, "ai_0"),
+		Entry("a pair with a modulo that can fail",
+			"cmd -> control.set_authority(value=50, channel=daq_time)\n"+
+				"u8(10 % cmd) -> control.set_authority(value=200, channel=ai_0)",
+			3, "ai_0"),
+		Entry("a pair with a division by a negative number",
+			"cmd -> control.set_authority(value=50, channel=daq_time)\n"+
+				"u8(cmd / -1) -> control.set_authority(value=200, channel=ai_0)",
+			3, "ai_0"),
+		Entry("a pair with an index that can fail",
+			"cmd -> control.set_authority(value=50, channel=daq_time)\n"+
+				"[u8(1), 2][cmd] -> control.set_authority(value=200, channel=ai_0)",
+			3, "ai_0"),
+		Entry("a pair with a sum that can be of strings",
+			"cmd -> control.set_authority(value=50, channel=daq_time)\n"+
+				"u8(cmd + cmd) -> control.set_authority(value=200, channel=ai_0)",
+			3, "ai_0"),
+		Entry("two expressions of one channel that can fail apart",
+			"u8(10 / cmd) -> control.set_authority(value=50, channel=daq_time)\n"+
+				"u8(10 % cmd) -> control.set_authority(value=200, channel=ai_0)",
+			3, "ai_0"),
 		Entry("a call before a stage that another stage starts at another level",
 			"sequence {\n    control.set_authority(value=100, channel=daq_time)\n"+
 				"    stage first {\n"+
