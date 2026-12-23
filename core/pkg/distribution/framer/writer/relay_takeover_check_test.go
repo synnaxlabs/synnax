@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
 	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -42,7 +41,6 @@ var _ = Describe("Check: the relay order of a data channel that a session takes 
 			func(ctx SpecContext, concurrency control.Concurrency, sessions takeover) {
 				r := newTestRelay(10_000)
 				db := mustOpenRelayDB(ctx, r)
-				src := db.createStored(ctx, telem.Int64T)
 				data := GenerateChannelKey()
 				Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
 					Key:         data,
@@ -58,7 +56,6 @@ var _ = Describe("Check: the relay order of a data channel that a session takes 
 					return MustSucceed(db.svc.Open(ctx, writer.Config{
 						ControlSubject:   control.Subject{Key: name, Name: name},
 						Keys:             channel.Keys{key},
-						TimeOf:           channel.Key(src),
 						Start:            start,
 						Authorities:      []control.Authority{auth},
 						EnableAutoCommit: new(true),
@@ -71,22 +68,15 @@ var _ = Describe("Check: the relay order of a data channel that a session takes 
 					Eventually(ctx, db.writes.Outlet()).Should(Receive(&res))
 					return res.Frame
 				}
-				// The writer of src stores and relays every stamp first, so no write
-				// below waits for the relay of a stamp.
-				clock := db.openSession(
-					ctx,
-					"clock",
-					writer.ModePersistStream,
-					[]cesium.ChannelKey{src},
-					start,
-					true,
-				)
-				Expect(clock.Write(
-					clockedFrame(clock, channel.Keys{channel.Key(src)}, 10, 11, 12, 13),
-				)).To(BeTrue())
-				next()
+				// sample is value at the second value of w's clock.
+				sample := func(w *writer.Writer, value int64) frame.Frame {
+					return frame.NewUnary(
+						w.Clocks[key],
+						telem.NewSeriesSecondsTSV(telem.TimeStamp(10+value)),
+					).Append(key, telem.NewSeriesV(value))
+				}
 				b, between, take := sessions(open, key)
-				Expect(b.Write(frame.NewUnary(key, telem.NewSeriesV[int64](1)))).
+				Expect(b.Write(sample(b, 1))).
 					To(BeTrue())
 				between()
 				var (
@@ -99,14 +89,14 @@ var _ = Describe("Check: the relay order of a data channel that a session takes 
 					go func() {
 						defer GinkgoRecover()
 						aDone <- MustSucceed(
-							a.Write(frame.NewUnary(key, telem.NewSeriesV[int64](3))),
+							a.Write(sample(a, 3)),
 						)
 					}()
 					// The write of a may go on only after the relay of b, which this
 					// hook holds.
 					Consistently(aDone, 500*time.Millisecond).ShouldNot(Receive())
 				})
-				MustSucceed(b.Write(frame.NewUnary(key, telem.NewSeriesV[int64](2))))
+				MustSucceed(b.Write(sample(b, 2)))
 				Eventually(ctx, aDone).Should(Receive(BeTrue()))
 				relayed := make([]int64, 0, 3)
 				alignments := make([]telem.Alignment, 0, 3)
@@ -118,14 +108,13 @@ var _ = Describe("Check: the relay order of a data channel that a session takes 
 				}
 				Expect(b.Close()).To(Succeed())
 				Expect(a.Close()).To(Succeed())
-				Expect(clock.Close()).To(Succeed())
 				stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
 				Expect(DataOf(stored.Get(data))).
 					To(Equal(telem.NewSeriesV[int64](1, 2, 3).Data))
 				Expect(relayed).To(Equal([]int64{1, 2, 3}))
+				// Each session has its own clock, so only the samples of b share one.
 				Expect(alignments).To(HaveLen(3))
 				Expect(alignments[1]).To(BeNumerically(">", alignments[0]))
-				Expect(alignments[2]).To(BeNumerically(">", alignments[1]))
 			},
 			Entry("when both control a shared channel, and the new holder leads it",
 				control.ConcurrencyShared,
