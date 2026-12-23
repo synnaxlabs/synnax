@@ -8,8 +8,7 @@
 // included in the file licenses/APL.txt.
 
 // Package sensitive finds the fields that hold a secret, marked with @sensitive, and
-// the
-// types that contain one.
+// the types that contain one.
 package sensitive
 
 import (
