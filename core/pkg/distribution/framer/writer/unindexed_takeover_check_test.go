@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -32,12 +33,12 @@ import (
 var _ = Describe("Check: takeovers of channels with no index", func() {
 	const low, high = control.Authority(10), control.Authority(200)
 	var (
-		fsys      fs.FS
+		fsys      *FaultyFS
 		db        *testDB
 		clockKeys atomic.Uint32
 	)
 	BeforeEach(func(ctx SpecContext) {
-		fsys = fs.NewMem()
+		fsys = WrapFaultyFS(fs.NewMem())
 		db = openTestDB(ctx, fsys, cesium.WithClockKeys(
 			func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
 				keys := make([]cesium.ChannelKey, n)
@@ -117,12 +118,10 @@ var _ = Describe("Check: takeovers of channels with no index", func() {
 	// crashed returns the samples of key that a DB opened on a copy of the files holds.
 	crashed := func(ctx SpecContext, key channel.Key) []int64 {
 		GinkgoHelper()
-		image := fs.NewMem()
-		Expect(fs.CopyDir(fsys, image, "")).To(Succeed())
 		probe := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(image),
+			cesium.WithFS(crashImage(fsys)),
 			cesium.WithIdentity(db.Identity().DB),
 			cesium.WithLogFileSize(logFileSize),
 		))

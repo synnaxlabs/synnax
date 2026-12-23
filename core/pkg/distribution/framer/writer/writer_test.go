@@ -927,22 +927,10 @@ var _ = Describe("Writer", func() {
 			// and returns the number of samples of each key.
 			stored := func(ctx SpecContext, tsFS *FaultyFS) []int64 {
 				GinkgoHelper()
-				image := xfs.NewMem()
-				// Cesium writes its log in the background. A crash leaves no frame of
-				// the log without the one before it, but a copy between two writes can.
-				release := make(chan struct{})
-				tsFS.SetOptions(WithBeforeWrite(func() { <-release }))
-				Expect(func() error {
-					defer func() {
-						tsFS.SetOptions()
-						close(release)
-					}()
-					return xfs.CopyDir(tsFS, image, "")
-				}()).To(Succeed())
 				db := MustSucceed(cesium.Open(
 					ctx,
 					"cesium",
-					cesium.WithFS(image),
+					cesium.WithFS(crashImage(tsFS)),
 					cesium.WithIdentity(host.Storage.TS.Identity().DB),
 				))
 				stop := StartRun(db.Run)
