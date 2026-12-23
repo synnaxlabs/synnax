@@ -95,20 +95,14 @@ a channel. A message needs at least one field on a channel.
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create the command channel, its index, and the ICD
-first.
+Python does not create channels. Create the command channel and the ICD first.
 
 ```python
 import synnax as sy
 from synnax import mqtt
 
 broker = client.mqtt.brokers.retrieve(name="Plant broker")
-cmd_time = client.channels.create(
-    name="valve1_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-cmd = client.channels.create(
-    name="valve1_cmd", index=cmd_time.key, data_type=sy.DataType.FLOAT64
-)
+cmd = client.channels.create(name="valve1_cmd", data_type=sy.DataType.FLOAT64)
 
 position = sy.icd.FloatJSONField(name="position", pointer="/position")
 source = sy.icd.StringJSONField(name="source", pointer="/source")
@@ -148,8 +142,7 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create the command channel, its index, and the ICD
-first.
+TypeScript does not create channels. Create the command channel and the ICD first.
 
 ```typescript
 import { icd, mqtt } from "@synnaxlabs/client";
@@ -157,14 +150,8 @@ import { icd, mqtt } from "@synnaxlabs/client";
 const [broker] = await client.mqtt.brokers.retrieve({
   where: { name: { eq: "Plant broker" } },
 });
-const cmdTime = await client.channels.create({
-  name: "valve1_cmd_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const cmd = await client.channels.create({
   name: "valve1_cmd",
-  index: cmdTime.key,
   dataType: "float64",
 });
 

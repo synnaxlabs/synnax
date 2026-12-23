@@ -7,7 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient, testClientParams } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  newStoredChannel,
+  testClientParams,
+} from "@synnaxlabs/client/testutil";
 import {
   bounds,
   box,
@@ -965,16 +969,7 @@ describe("LinePlot against a Core", () => {
 
   // Writes a 1 kHz sine over DURATION and returns the range it covers.
   const writeData = async () => {
-    const time = await synnax.channels.create({
-      name: id.create(),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
-    const data = await synnax.channels.create({
-      name: id.create(),
-      dataType: DataType.FLOAT32,
-      index: time.key,
-    });
+    const data = await newStoredChannel(synnax, DataType.FLOAT32);
     const start = TimeStamp.seconds(2_000_000);
     const count = Number(DURATION.seconds) * RATE;
     const step = TimeSpan.milliseconds(1).valueOf();
@@ -984,7 +979,7 @@ describe("LinePlot against a Core", () => {
       times[i] = start.valueOf() + BigInt(i) * step;
       values[i] = Math.sin(i / 100);
     }
-    await synnax.write(start, { [time.key]: times, [data.key]: values });
+    await synnax.write(start, { time: times, [data.key]: values });
     return { data, home: new TimeRange(start, start.add(DURATION)) };
   };
 
@@ -1085,16 +1080,7 @@ describe("LinePlot against a Core", () => {
   });
 
   it("should draw samples as a live writer commits them", async () => {
-    const time = await synnax.channels.create({
-      name: id.create(),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
-    const data = await synnax.channels.create({
-      name: id.create(),
-      dataType: DataType.FLOAT32,
-      index: time.key,
-    });
+    const data = await newStoredChannel(synnax, DataType.FLOAT32);
     const { plot, render, xBounds, find } = mount({
       channel: data.key,
       window: dynamicWindow(TimeSpan.seconds(10)),
@@ -1113,7 +1099,7 @@ describe("LinePlot against a Core", () => {
       .toBe(false);
     const writer = await synnax.openWriter({
       start: TimeStamp.now(),
-      channels: [time.key, data.key],
+      channels: [data.key],
     });
     const step = TimeSpan.milliseconds(1).valueOf();
     let last = TimeStamp.now();
@@ -1126,7 +1112,7 @@ describe("LinePlot against a Core", () => {
           times[i] = start.valueOf() + BigInt(i) * step;
           values[i] = Math.sin(i / 10);
         }
-        await writer.write({ [time.key]: times, [data.key]: values });
+        await writer.write({ time: times, [data.key]: values });
         last = new TimeStamp(times[99]);
         await sleep.sleep(TimeSpan.milliseconds(100));
       }

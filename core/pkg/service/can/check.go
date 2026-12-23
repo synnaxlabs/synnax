@@ -352,15 +352,10 @@ func checkSent(keep config.Keep, msgs []bound, b *canbus.Bus, rule string) error
 // in more than one frame. rule ends the error, and says that the task sends only single
 // frames.
 func checkSingleFrame(id icd.CANIdentifier, m bound, rule string) error {
-	var kind string
-	switch id.Transport.Variant.(type) {
-	case icd.J1939Transport:
-		kind = "a J1939 message"
-	case icd.FastPacketTransport:
-		kind = "an NMEA 2000 fast packet"
-	default:
+	if !icd.MultiFrame(id) {
 		return nil
 	}
+	_, kind := icd.CANLength(id)
 	return validate.PathedError(validate.Errorf(
 		"message %s of ICD %s is %s, but %s",
 		m.message.Name, m.icd.Name, kind, rule,
@@ -369,47 +364,32 @@ func checkSingleFrame(id icd.CANIdentifier, m bound, rule string) error {
 
 // checkFrame returns a validation error when the CAN ID of a single frame message m,
 // id, is larger than its width holds, or when a payload of m holds more bytes than the
-// frame does. The Driver would else send the frame with a cut ID, or refuse each
-// payload.
+// frame does. The ICD reports both without stopping its save, so the Driver would else
+// send the frame with a cut ID, or refuse each payload.
 func checkFrame(id icd.CANIdentifier, m bound) error {
-	limit, width := uint32(icd.MaxStandardCANID), "standard"
+	width := "standard"
 	if id.Extended {
-		limit, width = icd.MaxExtendedCANID, "extended"
+		width = "extended"
 	}
-	if id.ID > limit {
+	if limit := icd.MaxCANID(id); id.ID > limit {
 		return validate.PathedError(validate.Errorf(
 			"message %s of ICD %s has CAN ID 0x%X, but a %s ID is at most 0x%X",
 			m.message.Name, m.icd.Name, id.ID, width, limit,
 		), m.path...)
 	}
-	most, frame := icd.MaxCANLength, "classic CAN"
+	frame := "classic CAN"
 	if id.Fd {
-		most, frame = icd.MaxCANFDLength, "CAN FD"
+		frame = "CAN FD"
 	}
+	most, _ := icd.CANLength(id)
 	p, _ := m.message.Payload.Variant.(icd.BinaryPayload)
-	if n := length(p); n > most {
+	if n := icd.PayloadLength(p); n > int(most) {
 		return validate.PathedError(validate.Errorf(
 			"message %s of ICD %s holds %d bytes, but a %s frame holds at most %d",
 			m.message.Name, m.icd.Name, n, frame, most,
 		), m.path...)
 	}
 	return nil
-}
-
-// length returns the number of bytes of each payload of p: its length, or else the end
-// of its last field, as the encoder sizes it. It skips a field whose bits are not
-// valid, which the ICD reports.
-func length(p icd.BinaryPayload) int {
-	if p.Length != nil {
-		return int(*p.Length)
-	}
-	n := 0
-	for _, f := range p.Fields {
-		if r, err := icd.NewBitRange(f.Base()); err == nil {
-			n = max(n, r.End())
-		}
-	}
-	return n
 }
 
 // checkFD returns a validation error when id is a CAN FD frame and b has no CAN FD.

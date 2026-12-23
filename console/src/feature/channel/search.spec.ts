@@ -21,7 +21,7 @@ import {
   createChannelGroup,
   createPanelProject,
   createTestClient,
-  newIndexedPair,
+  newStoredChannel,
 } from "@synnaxlabs/client/testutil";
 import { Channel as PChannel } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -46,7 +46,6 @@ const createChannel = async (overrides: Partial<channelClient.New> = {}) =>
   await client.channels.create({
     name: uniqueName("ch"),
     dataType: DataType.TIMESTAMP,
-    isIndex: true,
     ...overrides,
   });
 
@@ -127,7 +126,7 @@ describe("channel/search", () => {
   });
 
   it("creates a line plot for the selection when no plot is focused", async () => {
-    const [, ch] = await newIndexedPair(client);
+    const ch = await newStoredChannel(client);
     const proj = await client.projects.create({
       name: uniqueName("proj"),
     });
@@ -145,7 +144,7 @@ describe("channel/search", () => {
   });
 
   it("adds the selection to the focused line plot", async () => {
-    const [, ch] = await newIndexedPair(client);
+    const ch = await newStoredChannel(client);
     const proj = await client.projects.create({
       name: uniqueName("proj"),
     });
@@ -168,7 +167,7 @@ describe("channel/search", () => {
   });
 
   it("creates a log for a virtual channel that no calculation writes", async () => {
-    const ch = await createChannel({ isIndex: false, virtual: true });
+    const ch = await createChannel({ virtual: true });
     const proj = await client.projects.create({
       name: uniqueName("proj"),
     });
@@ -186,7 +185,7 @@ describe("channel/search", () => {
   });
 
   it("adds a virtual channel to the focused log", async () => {
-    const ch = await createChannel({ isIndex: false, virtual: true });
+    const ch = await createChannel({ virtual: true });
     const proj = await client.projects.create({
       name: uniqueName("proj"),
     });
@@ -209,7 +208,7 @@ describe("channel/search", () => {
   });
 
   it("adds a persisted channel to the focused log", async () => {
-    const [, ch] = await newIndexedPair(client);
+    const ch = await newStoredChannel(client);
     const store = await renderSearchItem(
       createResource(channelClient.resourceID(ch.key), ch.name),
     );
@@ -224,7 +223,7 @@ describe("channel/search", () => {
       panel.TYPE_RESOURCE_ID,
       project.TYPE_RESOURCE_ID,
     ];
-    const [, ch] = await newIndexedPair(client);
+    const ch = await newStoredChannel(client);
     const editor = await createTestClientWithGrants(client, {
       retrieve: [
         channelClient.TYPE_RESOURCE_ID,
@@ -270,7 +269,7 @@ describe("channel/search", () => {
   });
 
   it("creates a log for a stored string channel", async () => {
-    const [, ch] = await newIndexedPair(client, DataType.STRING);
+    const ch = await newStoredChannel(client, DataType.STRING);
     const proj = await client.projects.create({ name: uniqueName("proj") });
     const store = await renderSearchItem(
       createResource(channelClient.resourceID(ch.key), ch.name),
@@ -293,7 +292,7 @@ describe("channel/search pane", () => {
     });
 
   it("should plot a channel that stores data against an index", async () => {
-    const [, ch] = await newIndexedPair(client);
+    const ch = await newStoredChannel(client);
     await renderChannelPane(ch);
     // The kind shows once the channel loads, and the labels depend on the channel.
     expect(await screen.findByText("Data")).toBeTruthy();
@@ -302,14 +301,13 @@ describe("channel/search pane", () => {
   });
 
   it("should log a virtual channel with no expression", async () => {
-    await renderChannelPane(await createChannel({ isIndex: false, virtual: true }));
+    await renderChannelPane(await createChannel({ virtual: true }));
     expect(await screen.findByText("Log")).toBeTruthy();
     expect(screen.getByText("New log")).toBeTruthy();
   });
 
   it("should offer a new video view for a video channel, even with a log in focus", async () => {
     const ch = await createChannel({
-      isIndex: false,
       dataType: DataType.VIDEO,
       virtual: true,
     });
@@ -321,7 +319,7 @@ describe("channel/search pane", () => {
   });
 
   it("should add the channel to the focused line plot", async () => {
-    const [, ch] = await newIndexedPair(client);
+    const ch = await newStoredChannel(client);
     const plot = await client.lineplots.create({
       project: await createPanelProject(client),
       name: uniqueName("plot"),
@@ -338,7 +336,6 @@ describe("channel/search pane", () => {
 
   it("should show the description of the channel", async () => {
     const ch = await createChannel({
-      isIndex: false,
       dataType: DataType.FLOAT32,
       description: "Pressure at the inlet",
     });
@@ -347,7 +344,7 @@ describe("channel/search pane", () => {
   });
 
   it("should add a plottable channel to the focused log", async () => {
-    const [, ch] = await newIndexedPair(client);
+    const ch = await newStoredChannel(client);
     const doc = await client.logs.create({
       project: await createPanelProject(client),
       name: uniqueName("log"),
@@ -361,7 +358,7 @@ describe("channel/search pane", () => {
   });
 
   it("should open a new log for a string channel when the focused log is read-only", async () => {
-    const [, ch] = await newIndexedPair(client, DataType.STRING);
+    const ch = await newStoredChannel(client, DataType.STRING);
     const proj = await createPanelProject(client);
     const doc = await client.logs.create({ project: proj, name: uniqueName("log") });
     const EDITED = [panel.TYPE_RESOURCE_ID, project.TYPE_RESOURCE_ID];
@@ -399,7 +396,7 @@ describe("channel/search pane", () => {
   });
 
   it("should not rename a channel without update access", async () => {
-    const [, ch] = await newIndexedPair(client);
+    const ch = await newStoredChannel(client);
     const restricted = await createTestClientWithGrants(client, {
       retrieve: [channelClient.TYPE_RESOURCE_ID],
     });

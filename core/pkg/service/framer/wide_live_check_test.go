@@ -56,30 +56,15 @@ var _ = Describe("Check: live calculations on wide source frames", func() {
 				}
 			)
 			StartRun(svc.Run)
-			indexes := create(
-				channel.Channel{
-					Name: "wide_time", DataType: telem.TimestampT, IsIndex: true,
-				},
-				channel.Channel{
-					Name: "wide_held_time", DataType: telem.TimestampT, IsIndex: true,
-				},
-			)
 			chs := []channel.Channel{
-				{
-					Name: "wide_in", DataType: telem.Float32T,
-					LocalIndex: indexes[0].LocalKey,
-				},
-				{
-					Name: "wide_held", DataType: telem.Float32T,
-					LocalIndex: indexes[1].LocalKey,
-				},
+				{Name: "wide_in", DataType: telem.Float32T},
+				{Name: "wide_held", DataType: telem.Float32T},
 				{Name: "wide_live", DataType: telem.Float32T, Virtual: true},
 			}
 			for i := range wideFillers {
 				chs = append(chs, channel.Channel{
-					Name:       fmt.Sprintf("wide_filler_%d", i),
-					DataType:   telem.Float32T,
-					LocalIndex: indexes[0].LocalKey,
+					Name:     fmt.Sprintf("wide_filler_%d", i),
+					DataType: telem.Float32T,
 				})
 			}
 			chs = create(chs...)
@@ -135,21 +120,20 @@ var _ = Describe("Check: live calculations on wide source frames", func() {
 						strings.Join(label, " "), entries, fmt.Sprintf(format, args...),
 					))
 				}
-				inputs := channel.Keys{
-					indexes[0].Key(), in.Key(), indexes[1].Key(), held.Key(),
-				}
+				// The stamps of each of the two stored inputs are an entry too.
+				inputs, placed := channel.Keys{in.Key(), held.Key()}, 4
 				if one {
-					inputs = channel.Keys{live.Key()}
+					inputs, placed = channel.Keys{live.Key()}, 1
 				}
-				count := entries - len(inputs)
-				keys := make(channel.Keys, 0, entries)
-				at := place(len(inputs), count)
-				for _, ch := range fillers[:at] {
-					keys = append(keys, ch.Key())
-				}
-				keys = append(keys, inputs...)
-				for _, ch := range fillers[at:count] {
-					keys = append(keys, ch.Key())
+				count := entries - placed
+				at := place(placed, count)
+				before := channel.KeysFromChannels(fillers[:at])
+				after := channel.KeysFromChannels(fillers[at:count])
+				var groups []channel.Keys
+				if !one {
+					groups = []channel.Keys{
+						slices.Concat(before, inputs[:1], after), inputs[1:],
+					}
 				}
 				s := MustSucceed(svc.NewStreamer(ctx, framer.StreamerConfig{
 					Keys: set, SendOpenAck: true,
@@ -161,9 +145,19 @@ var _ = Describe("Check: live calculations on wide source frames", func() {
 				Eventually(outlet.Outlet()).Should(Receive())
 				w := MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
 					Start:          telem.TimeStamp(from * float64(telem.SecondTS)),
-					Keys:           keys,
+					Keys:           slices.Concat(before, inputs, after),
+					TimeGroups:     groups,
 					ControlSubject: testSubject,
 				}))
+				keys := slices.Clone(before)
+				for _, key := range inputs {
+					if !one {
+						keys = append(keys, w.Clocks()[key])
+					}
+					keys = append(keys, key)
+				}
+				keys = append(keys, after...)
+				Expect(keys).To(HaveLen(entries))
 				var (
 					stored = make([]float32, 0, 6)
 					stamps = make([]telem.TimeStamp, 0, 6)
@@ -183,7 +177,7 @@ var _ = Describe("Check: live calculations on wide source frames", func() {
 					series := make([]telem.Series, len(keys))
 					for i, key := range keys {
 						switch key {
-						case indexes[0].Key(), indexes[1].Key():
+						case w.Clocks()[in.Key()], w.Clocks()[held.Key()]:
 							series[i] = telem.NewSeries(times)
 						case held.Key():
 							series[i] = telem.NewSeriesV(100*values[0], 100*values[1])

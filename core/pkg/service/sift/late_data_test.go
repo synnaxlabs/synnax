@@ -42,7 +42,6 @@ var _ = Describe("Late data", func() {
 		f        *sift.Factory
 		server   *fake.Server
 		dev      environment.Environment
-		idx      channel.Channel
 		ch       channel.Channel
 		t        task.Task
 		dt       driver.Task
@@ -91,7 +90,7 @@ var _ = Describe("Late data", func() {
 		))
 	}
 
-	// put writes one sample of idx and of ch at each time. The value is the time.
+	// put writes one sample of ch at each time. The value is the time.
 	put := func(w *framer.Writer, times ...int) {
 		GinkgoHelper()
 		var (
@@ -102,16 +101,16 @@ var _ = Describe("Late data", func() {
 			stamps[i], values[i] = at(ms), float64(ms)
 		}
 		Expect(MustSucceed(w.Write(frame.NewMulti(
-			channel.Keys{idx.Key(), ch.Key()},
+			channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
 			[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(values)},
 		)))).To(BeTrue())
 	}
 
-	// store stores samples of idx and ch with a writer that does not stream them.
+	// store stores samples of ch with a writer that does not stream them.
 	store := func(ctx context.Context, times ...int) {
 		GinkgoHelper()
 		w := openWriter(
-			ctx, times[0], framer.WriterModePersistOnly, idx.Key(), ch.Key(),
+			ctx, times[0], framer.WriterModePersistOnly, ch.Key(),
 		)
 		put(w, times...)
 		Expect(w.Close()).To(Succeed())
@@ -173,8 +172,7 @@ var _ = Describe("Late data", func() {
 			URI:    server.Address(),
 			APIKey: createAPIKey(ctx, fakeKey),
 		})
-		idx = createIndex(ctx)
-		ch = createData(ctx, idx)
+		ch = createData(ctx)
 		channels = channel.Keys{ch.Key()}
 		t = newTask(ctx, sift.StreamTaskType, nil)
 	})
@@ -185,7 +183,7 @@ var _ = Describe("Late data", func() {
 		start(ctx)
 		base = telem.Now()
 		live := openWriter(
-			ctx, 10, framer.WriterModePersistStream, idx.Key(), ch.Key(),
+			ctx, 10, framer.WriterModePersistStream, ch.Key(),
 		)
 		DeferCleanup(func() { Expect(live.Close()).To(Succeed()) })
 		put(live, 10, 11)
@@ -203,7 +201,7 @@ var _ = Describe("Late data", func() {
 			Eventually(fillsOf).WithArguments(ctx).Should(BeEmpty())
 			Expect(progressOf(ctx)).To(HaveField(
 				"Details.Positions",
-				HaveExactElements(sift.Position{Index: idx.Key(), Time: at(12) + 1}),
+				HaveExactElements(sift.Position{Index: ch.Key(), Time: at(12) + 1}),
 			))
 		})
 
@@ -212,7 +210,7 @@ var _ = Describe("Late data", func() {
 			live := startLive(ctx)
 			Expect(live.Close()).To(Succeed())
 			w := openWriter(
-				ctx, 5, framer.WriterModePersistStream, idx.Key(), ch.Key(),
+				ctx, 5, framer.WriterModePersistStream, ch.Key(),
 			)
 			put(w, 5, 6, 7)
 			Expect(w.Close()).To(Succeed())
@@ -245,7 +243,7 @@ var _ = Describe("Late data", func() {
 			Expect(dt.Stop(ctx)).To(Succeed())
 			store(ctx, 5, 6, 7)
 			Eventually(fillsOf).WithArguments(ctx).WithTimeout(5 * time.Second).
-				Should(HaveExactElements(fill(idx.Key(), 5, 7)))
+				Should(HaveExactElements(fill(ch.Key(), 5, 7)))
 			Expect(progressOf(ctx)).To(HaveField("Message", "Sent to Sift"))
 		})
 
@@ -255,7 +253,7 @@ var _ = Describe("Late data", func() {
 			Expect(dt.Stop(ctx)).To(Succeed())
 			store(ctx, 5, 6, 7)
 			Expect(f.Close()).To(Succeed())
-			Expect(fillsOf(ctx)).To(HaveExactElements(fill(idx.Key(), 5, 7)))
+			Expect(fillsOf(ctx)).To(HaveExactElements(fill(ch.Key(), 5, 7)))
 			f = openFactory(factoryConfig())
 			start(ctx)
 			expectOnce(5.0, 6.0, 7.0, 10.0, 11.0)
@@ -273,7 +271,7 @@ var _ = Describe("Late data", func() {
 			server.Pause()
 			DeferCleanup(server.Resume)
 			live := DeferClose(openWriter(
-				ctx, 30, framer.WriterModePersistStream, idx.Key(), ch.Key(),
+				ctx, 30, framer.WriterModePersistStream, ch.Key(),
 			))
 			put(live, 30)
 			Consistently(progressOf).WithArguments(ctx).
@@ -297,7 +295,7 @@ var _ = Describe("Late data", func() {
 				Should(HaveField("Message", "Failed to send data to Sift"))
 			Expect(dt.Stop(ctx)).To(Succeed())
 			Eventually(fillsOf).WithArguments(ctx).WithTimeout(5 * time.Second).
-				Should(HaveExactElements(fill(idx.Key(), 5, 7)))
+				Should(HaveExactElements(fill(ch.Key(), 5, 7)))
 			start(ctx)
 			Eventually(values).WithTimeout(5 * time.Second).
 				Should(ConsistOf(5.0, 6.0, 7.0, 10.0, 11.0))
@@ -309,7 +307,7 @@ var _ = Describe("Late data", func() {
 
 	It("Should send only the channel that is written alone on old times",
 		func(ctx SpecContext) {
-			other := createData(ctx, idx)
+			other := createData(ctx)
 			channels = append(channels, other.Key())
 			startLive(ctx)
 			store(ctx, 5, 6)
@@ -319,8 +317,13 @@ var _ = Describe("Late data", func() {
 				w := openWriter(
 					ctx, ms, framer.WriterModePersistOnly, other.Key(),
 				)
-				Expect(MustSucceed(w.Write(frame.NewUnary(
-					other.Key(), telem.NewSeries(values),
+				stamps := make([]telem.TimeStamp, len(values))
+				for i := range stamps {
+					stamps[i] = at(ms + i)
+				}
+				Expect(MustSucceed(w.Write(frame.NewMulti(
+					channel.Keys{w.Clocks()[other.Key()], other.Key()},
+					[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(values)},
 				)))).To(BeTrue())
 				Expect(w.Close()).To(Succeed())
 			}
@@ -343,7 +346,7 @@ var _ = Describe("Late data", func() {
 		expectOnce(5.0, 6.0, 7.0, 10.0, 11.0)
 		Expect(framerSvc.DeleteTimeRange(
 			ctx,
-			channel.Keys{idx.Key(), ch.Key()},
+			channel.Keys{ch.Key()},
 			at(6).Range(at(7)),
 		)).To(Succeed())
 		expectOnce(5.0, 6.0, 7.0, 10.0, 11.0)
@@ -352,11 +355,11 @@ var _ = Describe("Late data", func() {
 
 	It("Should leave out a channel whose late data has a type that Sift cannot take",
 		func(ctx SpecContext) {
-			mixed := createData(ctx, idx)
+			mixed := createData(ctx)
 			channels = append(channels, mixed.Key())
 			Expect(startLive(ctx).Close()).To(Succeed())
 			Expect(dt.Stop(ctx)).To(Succeed())
-			write(ctx, idx, mixed, []telem.TimeStamp{at(5)}, telem.NewSeriesV("late"))
+			write(ctx, mixed, []telem.TimeStamp{at(5)}, telem.NewSeriesV("late"))
 			// The warning replaces the status that says the task started, so this
 			// waits for the warning instead.
 			dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
@@ -402,7 +405,7 @@ var _ = Describe("Late data", func() {
 			startLive(ctx)
 			Expect(dt.Stop(ctx)).To(Succeed())
 			store(ctx, 5, 6)
-			kept := createData(ctx, createIndex(ctx))
+			kept := createData(ctx)
 			channels = channel.Keys{kept.Key()}
 			start(ctx)
 			Eventually(fillsOf).WithArguments(ctx).Should(BeEmpty())

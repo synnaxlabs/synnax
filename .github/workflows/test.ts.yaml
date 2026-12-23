@@ -536,7 +536,7 @@ jobs:
       # pages stall for seconds, so Firefox opens one there. A Vitest run closes its
       # pages only when it ends, so Firefox gets a run of its own after the WebKit run,
       # with no WebKit heap left. Windows on ARM64 runs the x64 builds of the browsers
-      # through emulation, and with a Core its two runs take about 14 and 29 minutes.
+      # through emulation, and with a Core its two runs take about 15 and 20 minutes.
       - name: Test in WebKit and Firefox
         if: inputs.test && inputs.webkit && !matrix.node
         shell: bash

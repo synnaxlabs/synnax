@@ -126,6 +126,11 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			return nil, validate.PathedError(err, "0")
 		}
 	}
+	if next.Name != prev.Name || !sameGroup(prev.Group, next.Group) {
+		if err = checkPath(next.Group, next.Name); err != nil {
+			return nil, validate.PathedError(err, "0", "name")
+		}
+	}
 	// One write of the name and the group checks the name in the new group.
 	if err = w.svc.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return nil, nameTaken(err, siblings([]Channel{next}))
@@ -525,6 +530,9 @@ func checkCreatedNames(channels []Channel, stored set.Set[int]) error {
 		}
 		channels[i].Name = normalizeName(channels[i].Name)
 		if err := checkSegment(channels[i].Name); err != nil {
+			return validate.PathedError(err, strconv.Itoa(i), "name")
+		}
+		if err := checkPath(channels[i].Group, channels[i].Name); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i), "name")
 		}
 	}
@@ -1088,6 +1096,11 @@ func (w Writer) rename(
 			next := names[i]
 			if err := w.svc.checkRename(*c, next, allowBuiltin); err != nil {
 				return nil, validate.PathedError(err, strconv.Itoa(i))
+			}
+			if next != c.Name {
+				if err := checkPath(c.Group, next); err != nil {
+					return nil, validate.PathedError(err, strconv.Itoa(i), "name")
+				}
 			}
 			c.Name = next
 			return c, nil

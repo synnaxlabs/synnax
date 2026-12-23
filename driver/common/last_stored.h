@@ -29,7 +29,9 @@
 namespace driver::common {
 /// @brief returns the stamps of the samples of series, a series of channel in frame, or
 /// nothing when frame holds no stamp for one of them. They are in the time of the clock
-/// of series that holds its alignments. A series of an index holds its own stamps.
+/// of series that holds its alignments. A series that is its own clock holds its own
+/// stamps, as an old time channel does. frame comes from the Core, as a frame of the
+/// bus names no clock.
 inline std::optional<x::telem::Series> stamps_of(
     const x::telem::Frame &frame,
     const synnax::channel::Key channel,
@@ -61,7 +63,7 @@ inline std::optional<x::telem::Series> stamps_of(
 }
 
 /// @brief reads the time of the last sample stored in any of the channels.
-/// @param channels the keys of the channels, at least one, which can be index channels.
+/// @param channels the keys of the channels, at least one.
 /// @param canceler ends the read from another thread with x::errors::CANCELLED.
 /// @returns the timestamp, or nothing when no channel holds data, and the error of the
 /// read.
@@ -140,12 +142,12 @@ inline std::optional<x::telem::Frame> last_before(
 constexpr size_t MOST_SAMPLES = 1 << 16;
 constexpr size_t MOST_SAMPLE_BYTES = MOST_SAMPLES << 10;
 
-/// @brief reads the newest stored sample of a channel at or before at, and each later
-/// one, of those before the stamp before. When there are later ones, it can also return
-/// samples before those. It reads back from before, and stops at MOST_SAMPLES or
-/// MOST_SAMPLE_BYTES.
+/// @brief reads the newest stored samples of a channel at or before at, and each later
+/// one, of those before the stamp before. It can also return samples before those. It
+/// reads back from before, and stops at MOST_SAMPLES or MOST_SAMPLE_BYTES.
 /// @param channel the key of the channel.
 /// @param type the data type of the channel.
+/// @param count the number of samples to read at or before at, at least 1.
 /// @returns a frame of the samples in the order of their stamps, which stamps_of gives,
 /// empty when the channel holds none, and the error of the read.
 inline std::pair<x::telem::Frame, x::errors::Error> samples_from(
@@ -153,7 +155,8 @@ inline std::pair<x::telem::Frame, x::errors::Error> samples_from(
     const synnax::channel::Key channel,
     const x::telem::DataType &type,
     const x::telem::Timestamp at,
-    const x::telem::Timestamp before = x::telem::TIMESTAMP_MAX
+    const x::telem::Timestamp before = x::telem::TIMESTAMP_MAX,
+    const size_t count = 1
 ) {
     auto [it, open_err] = client.open_iterator({
         .channels = {channel},
@@ -165,9 +168,9 @@ inline std::pair<x::telem::Frame, x::errors::Error> samples_from(
     std::vector<x::telem::Frame> steps;
     size_t samples = 0;
     size_t bytes = 0;
-    bool reached = false;
+    size_t reached = 0;
     auto [ok, err] = it.seek_le(before);
-    while (ok && !err && !reached && samples < MOST_SAMPLES &&
+    while (ok && !err && reached < count && samples < MOST_SAMPLES &&
            bytes < MOST_SAMPLE_BYTES) {
         std::tie(ok, err) = it.prev();
         if (!ok || err) break;
@@ -176,10 +179,16 @@ inline std::pair<x::telem::Frame, x::errors::Error> samples_from(
             samples += s.size();
             bytes += s.byte_size();
             const auto stamps = stamps_of(it.value, channel, s);
-            if (!stamps.has_value() || stamps->at<x::telem::Timestamp>(0) <= at)
-                reached = true;
+            if (!stamps.has_value()) {
+                reached = count;
+                continue;
+            }
+            for (size_t i = 0; i < stamps->size() && reached < count; i++) {
+                if (stamps->at<x::telem::Timestamp>(static_cast<int>(i)) > at) break;
+                reached++;
+            }
         }
-        if (steps.empty())
+        if (steps.empty() && count == 1)
             if (auto last = last_before(it.value, channel, at); last.has_value())
                 it.value = std::move(*last);
         steps.push_back(std::move(it.value));

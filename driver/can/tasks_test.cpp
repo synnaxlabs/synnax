@@ -51,14 +51,12 @@ namespace driver::can {
 namespace {
 const x::telem::Timestamp RECEIVED(5000);
 
-/// @returns a channel of dt with key that index 1 indexes.
+/// @returns a channel of dt with key.
 synnax::channel::Channel
 channel(const synnax::channel::Key key, const x::telem::DataType &dt) {
     synnax::channel::Channel ch;
     ch.key = key;
     ch.data_type = dt;
-    ch.index = 1;
-    ch.is_index = dt == x::telem::TIMESTAMP_T;
     return ch;
 }
 
@@ -75,7 +73,7 @@ synnax::can::bus::Bus props() {
 }
 
 /// @brief Fixture holds an ICD with a message of identifier whose byte at offset, v,
-/// writes to float64 channel 2, which channel 1 indexes.
+/// writes to float64 channel 2.
 struct Fixture {
     synnax::icd::ICD ic;
     std::vector<synnax::icd::ReadMessage> reads;
@@ -207,6 +205,32 @@ protected:
     /// within 5 s.
     common::ReadResult read(x::telem::Frame &fr) { return can::read(*this->src, fr); }
 };
+
+/// @returns a read task of a Fixture source on the bus of backend, which reports to
+/// ctx.
+std::unique_ptr<common::ReadTask> read_task(
+    const std::shared_ptr<testutil::Backend> &backend,
+    const std::shared_ptr<task::MockContext> &ctx
+) {
+    synnax::task::Task t;
+    t.key = x::uuid::create();
+    t.name = "can read";
+    return std::make_unique<common::ReadTask>(
+        t,
+        ctx,
+        common::unlimited_retry_config(t.name),
+        Fixture().source(sessions(backend)),
+        std::make_shared<pipeline::testutil::WriterFactory>()
+    );
+}
+
+/// @returns the first status of ctx that says the task failed to read data, or an
+/// empty status when there is none.
+synnax::task::Status read_failure(task::MockContext &ctx) {
+    for (const auto &st: ctx.snapshot())
+        if (st.message == "Failed to read data") return st;
+    return {};
+}
 }
 
 /// @brief it should read a frame into the channels of its message, stamped with the
@@ -335,7 +359,7 @@ TEST_F(SourceTest, ReadsEachFrameThatSubscriptionHolds) {
 }
 
 /// @brief it should stamp a frame 1 ns after the last one when the host time goes
-/// back, so the index stays increasing.
+/// back, so the time stays increasing.
 TEST_F(SourceTest, StampsFrameAfterLastWhenTimeGoesBack) {
     this->backend->push(
         {testutil::data_frame(0x123, {7}, RECEIVED),
@@ -500,7 +524,7 @@ TEST(Source, ReadsShortMessageOnlyWithDefault) {
             ASSERT_EQ(
                 res.warning.description,
                 "field second: the payload has 8 bytes and the field needs 10. The "
-                "task skips each channel that shares an index with the field. If the "
+                "task also skips the channels that it writes with the field. If the "
                 "device can send a message this short, set a default in the ICD for "
                 "each field past its end."
             );
@@ -599,12 +623,11 @@ TEST(Source, FailsStartWithConfigError) {
     ASSERT_OCCURRED_AS(src->start("", cancel), transport::CONFIG_ERROR);
 }
 
-/// @brief it should write the bound channels, timed by the group of their index, and
-/// open the writer on the index too.
-TEST(Source, WritesBoundChannelsAndIndexes) {
+/// @brief it should write the bound channels, timed by one group.
+TEST(Source, WritesBoundChannels) {
     const auto src = Fixture().source(sessions(std::make_shared<testutil::Backend>()));
     const auto cfg = src->writer_config();
-    ASSERT_EQ(cfg.channels, (std::vector<synnax::channel::Key>{2, 1}));
+    ASSERT_EQ(cfg.channels, (std::vector<synnax::channel::Key>{2}));
     ASSERT_EQ(cfg.time_groups, (std::vector<std::vector<synnax::channel::Key>>{{2}}));
     ASSERT_EQ(src->channels().size(), 1U);
     ASSERT_EQ(src->channels()[0].key, 2U);
@@ -617,31 +640,17 @@ TEST(ReadTask, ShowsDownInterfaceInStatus) {
     Link down{.index = 3, .can = true, .kind = "can", .mtu = 16, .bitrate = 500000};
     backend->fail(check(down, props()));
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
-    synnax::task::Task t;
-    t.key = x::uuid::create();
-    t.name = "can read";
-    common::ReadTask tsk(
-        t,
-        ctx,
-        common::unlimited_retry_config(t.name),
-        Fixture().source(sessions(backend)),
-        std::make_shared<pipeline::testutil::WriterFactory>()
-    );
+    const auto tsk = read_task(backend, ctx);
     x::breaker::Breaker cancel;
-    ASSERT_TRUE(tsk.start("start", cancel));
-    const auto down_status = [&] {
-        for (const auto &st: ctx->snapshot())
-            if (st.message == "Failed to read data") return st;
-        return synnax::task::Status{};
-    };
-    ASSERT_EVENTUALLY_EQ(down_status().message, "Failed to read data");
-    const auto st = down_status();
+    ASSERT_TRUE(tsk->start("start", cancel));
+    ASSERT_EVENTUALLY_EQ(read_failure(*ctx).message, "Failed to read data");
+    const auto st = read_failure(*ctx);
     ASSERT_EQ(st.variant, synnax::status::VARIANT_WARNING);
     ASSERT_TRUE(st.description.starts_with(
         "can0 is down. To bring it up, run `ip link set can0 up type can bitrate "
         "500000` as root. Next retry 1/∞ in"
     ));
-    tsk.stop("stop", true);
+    tsk->stop("stop", true);
 }
 
 /// @brief it should show an interface that goes bus-off as a task status that names
@@ -650,31 +659,15 @@ TEST(ReadTask, ShowsBusOffInterfaceInStatus) {
     const auto backend = std::make_shared<testutil::Backend>();
     backend->push({.health = Health{.state = ErrorState::BUS_OFF}});
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
-    synnax::task::Task t;
-    t.key = x::uuid::create();
-    t.name = "can read";
-    common::ReadTask tsk(
-        t,
-        ctx,
-        common::unlimited_retry_config(t.name),
-        Fixture().source(sessions(backend)),
-        std::make_shared<pipeline::testutil::WriterFactory>()
-    );
+    const auto tsk = read_task(backend, ctx);
     x::breaker::Breaker cancel;
-    ASSERT_TRUE(tsk.start("start", cancel));
-    const auto description = [&] {
-        for (const auto &st: ctx->snapshot())
-            if (st.message == "Failed to read data") return st.description;
-        return std::string{};
-    };
-    ASSERT_EVENTUALLY_TRUE(
-        description().starts_with(
-            "can0 is bus-off after too many errors on the bus. Check the wiring, the "
-            "termination, and the bitrate, and that another node acknowledges frames. "
-            "The Driver restarts it until it stays on the bus."
-        )
-    );
-    tsk.stop("stop", true);
+    ASSERT_TRUE(tsk->start("start", cancel));
+    ASSERT_EVENTUALLY_TRUE(read_failure(*ctx).description.starts_with(
+        "can0 is bus-off after too many errors on the bus. Check the wiring, the "
+        "termination, and the bitrate, and that another node acknowledges frames. "
+        "The Driver restarts it until it stays on the bus."
+    ));
+    tsk->stop("stop", true);
 }
 
 /// @brief it should hold the session of a write task while its transport closes and

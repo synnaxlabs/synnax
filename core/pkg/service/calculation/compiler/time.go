@@ -120,18 +120,17 @@ func closingParen(tokens []antlr.Token, open int) int {
 type timeOfLowering struct {
 	// expression is the rewritten expression.
 	expression string
-	// values holds the inputs that the rewritten expression reads the samples of.
-	values []input
-	// times holds an input for each channel that a call of time.of names, in the order
-	// of its first call.
-	times []input
+	// inputs holds what the rewritten expression reads: an input for each channel, in
+	// the order that the expression first names them, then the stamps of each channel
+	// whose samples it reads too.
+	inputs []input
 }
 
 // lowerTimeOf rewrites each call of time.of in the expression of cfg, which result
 // analyzes, to read an input that a time.of node feeds, since a calculation has no
 // host that gives stamps to its body. inputs holds the channels that the expression
-// reads. An input that the expression reads only through time.of calls moves to
-// times. It returns a validation error when a call cannot be rewritten.
+// reads. An input that the expression reads only through time.of calls takes the stamps
+// of its channel. It returns a validation error when a call cannot be rewritten.
 func lowerTimeOf(
 	ctx context.Context,
 	cfg Config,
@@ -140,7 +139,7 @@ func lowerTimeOf(
 ) (timeOfLowering, error) {
 	var (
 		expr     = cfg.Calculation.Expression
-		lowering = timeOfLowering{expression: expr, values: inputs}
+		lowering = timeOfLowering{expression: expr, inputs: inputs}
 		calls    = timeOfCalls(expr)
 	)
 	if len(calls) == 0 {
@@ -151,12 +150,21 @@ func lowerTimeOf(
 		return timeOfLowering{}, err
 	}
 	lowering.expression = text.Rewrite(expr, edits)
-	lowering.values = slices.DeleteFunc(slices.Clone(inputs), func(in input) bool {
-		key := in.channel.Key()
-		return refs.read[key] == refs.timed[key] && refs.timed[key] > 0
-	})
-	if lowering.times, err = timeInputs(cfg, inputs, refs); err != nil {
+	times, err := timeInputs(cfg, inputs, refs)
+	if err != nil {
 		return timeOfLowering{}, err
+	}
+	lowering.inputs = slices.Clone(inputs)
+	for _, in := range times {
+		key := in.channel.Key()
+		if refs.read[key] > refs.timed[key] {
+			lowering.inputs = append(lowering.inputs, in)
+			continue
+		}
+		i := slices.IndexFunc(inputs, func(in input) bool {
+			return in.channel.Key() == key
+		})
+		lowering.inputs[i] = in
 	}
 	return lowering, nil
 }

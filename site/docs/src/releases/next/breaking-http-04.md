@@ -9,4 +9,6 @@ topic: HTTP
   now sit in the HTTP request of an ICD message, where a check of the ICD reports one
   that breaks these rules. The Core still refuses to save an HTTP read or write task
   that breaks them, unless the task broke them before the edit. Python and TypeScript
-  refuse an empty name, such as `http.Header(name="")`.
+  refuse an empty name of a header or a query parameter of a health check, such as
+  `http.Header(name="")`. They take a request parameter with an empty name, which the
+  Core then refuses.

@@ -36,11 +36,11 @@ var ErrRefused = errors.New("data refused")
 const UnknownVersion = "before-0.61.0"
 
 // checkVersion compares cfg.Version, the version of the Core that opens the data, with
-// the recorded version. It refuses data that a newer Core opened, or whose time-series
-// layout this Core cannot read, and changes nothing then. For data that an older Core
-// opened, it records cfg.Version. Unless cfg.UpdateBackupDisabled, it first backs up
-// the metadata, marks the update, and returns it. It returns the update also when it
-// fails after the mark, so that the caller undoes it.
+// the recorded version. It refuses data that a newer Core opened, and changes nothing
+// then. For data that an older Core opened, it records cfg.Version. Unless
+// cfg.UpdateBackupDisabled, it first backs up the metadata, marks the update, and
+// returns it. It returns the update also when it fails after the mark, so that the
+// caller undoes it.
 func (b *Backups) checkVersion(cfg LayerConfig) (*Update, error) {
 	current := cfg.Version
 	if version.IsDev(current) {

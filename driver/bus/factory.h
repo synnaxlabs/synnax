@@ -62,6 +62,33 @@ using Retrieve = std::function<std::pair<Device<Properties>, x::errors::Error>(
     const std::string &key
 )>;
 
+/// @brief sets the variant, message, time, and description of the device status from
+/// reach and err, then sets the status on ctx.
+template<typename Status>
+void set_reach_status(
+    task::Context &ctx,
+    Status status,
+    const transport::Reach reach,
+    const x::errors::Error &err
+) {
+    status.variant = synnax::status::VARIANT_SUCCESS;
+    status.message = "Device connected";
+    status.time = x::telem::Timestamp::now();
+    if (reach == transport::Reach::UNREACHED) {
+        status.variant = synnax::status::VARIANT_WARNING;
+        status.message = "Failed to reach device";
+        status.description = err.data();
+    } else if (reach == transport::Reach::RELEASED) {
+        status.variant = synnax::status::VARIANT_DISABLED;
+        status.message = "Device not connected";
+        status
+            .description = "The Driver connects to the device while a task on it runs.";
+    }
+    ctx.set_device_status(
+        synnax::status::Status<x::json::json>::parse(x::json::Parser(status.to_json()))
+    );
+}
+
 /// @brief returns a report that sets the status of dev to whether its tasks reach it.
 template<typename Properties>
 using ReportStatus = std::function<transport::Report(

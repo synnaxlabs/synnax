@@ -101,20 +101,14 @@ and path, in one task or several. To rename a channel, edit **Channel** after yo
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create the command channel, its index, and the ICD
-first.
+Python does not create channels. Create the command channel and the ICD first.
 
 ```python
 import synnax as sy
 from synnax import http
 
 server = client.http.servers.retrieve(name="Pump controller")
-cmd_time = client.channels.create(
-    name="pump_setpoint_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-cmd = client.channels.create(
-    name="pump_setpoint_cmd", index=cmd_time.key, data_type=sy.DataType.FLOAT64
-)
+cmd = client.channels.create(name="pump_setpoint_cmd", data_type=sy.DataType.FLOAT64)
 
 setpoint = sy.icd.FloatJSONField(name="setpoint", pointer="/setpoint")
 unit = sy.icd.StringJSONField(name="unit", pointer="/unit")
@@ -150,21 +144,14 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create the command channel, its index, and the ICD
-first.
+TypeScript does not create channels. Create the command channel and the ICD first.
 
 ```typescript
 import { http, icd } from "@synnaxlabs/client";
 
 const server = await client.http.servers.retrieve({ name: "Pump controller" });
-const cmdTime = await client.channels.create({
-  name: "pump_setpoint_cmd_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const cmd = await client.channels.create({
   name: "pump_setpoint_cmd",
-  index: cmdTime.key,
   dataType: "float64",
 });
 

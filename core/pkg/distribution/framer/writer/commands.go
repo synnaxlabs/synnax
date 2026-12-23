@@ -11,6 +11,7 @@ package writer
 
 import (
 	"slices"
+	"sort"
 	"sync"
 
 	"github.com/synnaxlabs/cesium"
@@ -86,30 +87,59 @@ func (t *commandTimes) besides(subject string) telem.TimeStamp {
 	return t.newest
 }
 
-// openCommands returns the times of each indexed data channel of ws.
+// openCommands returns the times of each channel of ws.
 func (cs *controls) openCommands(
 	ws []*clockWriter,
 ) map[cesium.ChannelKey]*commandTimes {
 	times := make(map[cesium.ChannelKey]*commandTimes)
 	for _, c := range ws {
-		if c.unindexed != nil {
-			continue
-		}
 		for _, key := range c.member.keys {
-			if key != c.clock {
-				times[key] = cs.commands.of(channel.Key(key))
-			}
+			times[key] = cs.commands.of(channel.Key(key))
 		}
 	}
 	return times
 }
 
-// piece is what one Cesium call of the running write stored on the clock of c. Its
-// channels hold one sample each for each stamp. Two pieces of a clock can hold other
-// channels, since each call reads control.
+// piece is what one Cesium call of the running write stored for c on clock: the clock
+// of c, or one that storage moved a channel of c to. A sample and its stamp have the
+// same alignment. A writer with Config.TimeOf can write a sample before its stamp, so a
+// piece can hold one without the other. Two pieces of a clock can hold other channels,
+// since each call reads control.
 type piece struct {
-	c  *clockWriter
-	fr cesium.Frame
+	c     *clockWriter
+	clock cesium.ChannelKey
+	fr    cesium.Frame
+}
+
+// addPieces adds fr, which a Cesium call of c returned, to the pieces of the running
+// write, with the series of each clock that fr holds stamps of in a piece of its own.
+func (s *session) addPieces(c *clockWriter, fr cesium.Frame) {
+	moved := false
+	for _, series := range fr.Entries() {
+		if series.Clock != 0 && series.Clock != c.clock {
+			moved = true
+			break
+		}
+	}
+	if !moved {
+		s.pieces = append(s.pieces, piece{c: c, clock: c.clock, fr: fr})
+		return
+	}
+	first := len(s.pieces)
+	for key, series := range fr.Entries() {
+		clock := series.Clock
+		if clock != c.clock && !holdsSamples(fr, clock) {
+			clock = c.clock
+		}
+		i := first + slices.IndexFunc(s.pieces[first:], func(p piece) bool {
+			return p.clock == clock
+		})
+		if i < first {
+			i = len(s.pieces)
+			s.pieces = append(s.pieces, piece{c: c, clock: clock})
+		}
+		s.pieces[i].fr = s.pieces[i].fr.Append(key, series)
+	}
 }
 
 // sendCommands returns written, the frame that the pieces of the running write make,
@@ -139,55 +169,56 @@ func (s *session) sendCommands(written cesium.Frame) cesium.Frame {
 	return written
 }
 
-// removeOld takes out of p the samples that are more than maxCommandAge older than the
-// last command of another subject on their channel, and returns old, which holds one
-// entry per channel, with those added. The stamps of a write rise, so on each channel
-// they are the first samples. A stamp stays while a channel sends its sample.
+// removeOld takes out of p the samples whose stamps are more than maxCommandAge older
+// than the last command of another subject on their channel, and returns old, which
+// holds one entry per channel, with those added. A sample with no stamp in p stays.
 func (s *session) removeOld(p *piece, old []Late) []Late {
-	if p.c.unindexed != nil {
-		return old
-	}
 	var (
-		stamps = p.fr.Get(p.c.clock)
-		cuts   map[cesium.ChannelKey]int64
-		first  = stamps.Len()
+		stamps = p.fr.Get(p.clock)
+		// cuts holds how many of its first samples each series of p loses.
+		cuts []int64
+		i    = -1
 	)
-	for _, key := range p.c.member.keys {
-		if key == p.c.clock || !holdsSamples(p.fr, key) {
+	for key, series := range p.fr.Entries() {
+		i++
+		t := s.commands[key]
+		if t == nil {
 			continue
 		}
-		last := s.commands[key].besides(s.subject)
-		n := samplesBefore(stamps, last-telem.TimeStamp(maxCommandAge))
-		first = min(first, n)
+		last := t.besides(s.subject)
+		n, stamp := samplesBefore(series, stamps, last-telem.TimeStamp(maxCommandAge))
 		if n == 0 {
 			continue
 		}
 		if cuts == nil {
-			cuts = make(map[cesium.ChannelKey]int64)
+			cuts = make([]int64, p.fr.Count())
 		}
-		cuts[key] = n
-		i := slices.IndexFunc(old, func(l Late) bool {
+		cuts[i] = n
+		j := slices.IndexFunc(old, func(l Late) bool {
 			return l.Keys[0] == channel.Key(key)
 		})
-		if i < 0 {
-			i = len(old)
+		if j < 0 {
+			j = len(old)
 			old = append(old, Late{
 				Clock:   channel.Key(p.c.clock),
 				Keys:    channel.Keys{channel.Key(key)},
 				Outcome: LateOutcomeOld,
 			})
 		}
-		old[i].Samples += n
-		old[i].Stamp, old[i].Last = stampAt(stamps, n-1), last
+		old[j].Samples += n
+		old[j].Stamp, old[j].Last = stamp, last
 	}
 	if cuts == nil {
 		return old
 	}
-	cuts[p.c.clock] = first
 	var out cesium.Frame
+	i = -1
 	for key, series := range p.fr.Entries() {
-		n := min(cuts[key], series.Len())
-		cuts[key] -= n
+		i++
+		n := cuts[i]
+		if key == p.clock {
+			n = s.stampsToCut(*p, series, cuts)
+		}
 		if n < series.Len() {
 			_, tail := series.SplitAt(n)
 			out = out.Append(key, tail)
@@ -195,6 +226,36 @@ func (s *session) removeOld(p *piece, old []Late) []Late {
 	}
 	p.fr = out
 	return old
+}
+
+// stampsToCut returns how many of the first stamps of stamps, a series of the clock of
+// p, belong only to samples that p loses. cuts holds how many of its first samples each
+// series of p loses. A stamp whose sample an earlier write sent stays.
+func (s *session) stampsToCut(p piece, stamps telem.Series, cuts []int64) int64 {
+	var (
+		bounds = stamps.AlignmentBounds()
+		// lost ends the first stamps that have a lost sample, and sent starts the first
+		// stamp that has a sent one.
+		lost, sent = bounds.Lower, bounds.Upper
+		i          = -1
+	)
+	for key, series := range p.fr.Entries() {
+		i++
+		if key == p.clock && s.commands[key] == nil {
+			continue
+		}
+		var (
+			own  = series.AlignmentBounds()
+			from = own.Lower.AddSamples(uint32(cuts[i]))
+		)
+		if own.Lower <= lost {
+			lost = max(lost, from)
+		}
+		if from < own.Upper && own.Upper > bounds.Lower {
+			sent = min(sent, max(from, bounds.Lower))
+		}
+	}
+	return int64(min(lost, sent, bounds.Upper) - bounds.Lower)
 }
 
 // addOld adds l to the late samples that the response names, with the channels of the
@@ -214,9 +275,9 @@ func (s *session) addOld(l Late) {
 // recordCommands records the last sample of each channel of p at its stamp, or at
 // arrival when its stamp is later.
 func (s *session) recordCommands(p piece, arrival telem.TimeStamp) {
-	stamps := p.fr.Get(p.c.clock)
+	stamps := p.fr.Get(p.clock)
 	n := stamps.Len()
-	if p.c.unindexed != nil || n == 0 {
+	if n == 0 {
 		return
 	}
 	at := min(stampAt(stamps, n-1), arrival)
@@ -227,18 +288,34 @@ func (s *session) recordCommands(p piece, arrival telem.TimeStamp) {
 	}
 }
 
-// samplesBefore returns the number of stamps before end, of stamps that rise.
-func samplesBefore(stamps telem.MultiSeries, end telem.TimeStamp) int64 {
-	var n int64
-	for _, series := range stamps.Series {
-		for i := range int(series.Len()) {
-			if series.ValueAt[telem.TimeStamp](i) >= end {
-				return n
-			}
-			n++
+// samplesBefore returns how many of the first samples of series have a stamp before end
+// in stamps, and the last of those stamps. The stamps of a series rise.
+func samplesBefore(
+	series telem.Series,
+	stamps telem.MultiSeries,
+	end telem.TimeStamp,
+) (n int64, last telem.TimeStamp) {
+	for _, st := range stamps.Series {
+		k := sort.Search(int(st.Len()), func(i int) bool {
+			return st.ValueAt[telem.TimeStamp](i) >= end
+		})
+		if k == 0 {
+			continue
 		}
+		var (
+			at    = series.Alignment.AddSamples(uint32(n))
+			upper = min(
+				st.Alignment.AddSamples(uint32(k)),
+				series.AlignmentBounds().Upper,
+			)
+		)
+		if at < st.Alignment || at >= upper {
+			continue
+		}
+		n += int64(upper - at)
+		last = st.ValueAt[telem.TimeStamp](int(upper-st.Alignment) - 1)
 	}
-	return n
+	return n, last
 }
 
 // stampAt returns the stamp at index i of stamps.

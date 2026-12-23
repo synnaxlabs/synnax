@@ -10,6 +10,8 @@
 package channels_test
 
 import (
+	"maps"
+	"slices"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -30,29 +32,30 @@ func TestChannel(t *testing.T) {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 // newState returns the state of digests, in which every channel of digests is an
-// output.
-func newState(digests []channels.Digest) *channels.ProgramState {
-	outputs := make(set.Set[uint32], len(digests))
-	for _, d := range digests {
-		outputs.Add(d.Key)
+// output. The outputs are in groups, or each in its own when there are none.
+func newState(
+	digests []channels.Digest,
+	groups ...channels.Group,
+) *channels.ProgramState {
+	if len(groups) == 0 {
+		outputs := make(set.Set[uint32], len(digests))
+		for _, d := range digests {
+			outputs.Add(d.Key)
+		}
+		groups = channels.NewGroups(digests, outputs, nil)
 	}
-	return channels.NewProgramState(digests, channels.NewGroups(digests, outputs, nil))
+	return channels.NewProgramState(digests, groups)
 }
 
-// clocked returns fr with each series of a channel that digests name on the index of
-// the channel, as the Core's writer sets it. The series of an index is on the index
-// itself.
-func clocked(digests []channels.Digest, fr telem.Frame[uint32]) telem.Frame[uint32] {
-	clocks := make(map[uint32]uint32, 2*len(digests))
-	for _, d := range digests {
-		clocks[d.Key] = d.Index
-		if d.Index != 0 {
-			clocks[d.Index] = d.Index
-		}
-	}
+// clocked returns fr with each series on the clock that clocks gives its channel, as
+// the Core's writer sets it. The time of a clock is on the clock itself.
+func clocked(clocks map[uint32]uint32, fr telem.Frame[uint32]) telem.Frame[uint32] {
 	for i, key := range fr.RawKeys() {
 		s := fr.RawSeriesAt(i)
 		s.Clock = clocks[key]
+		if slices.Contains(slices.Collect(maps.Values(clocks)), key) {
+			s.Clock = key
+		}
 		fr.SetRawSeriesAt(i, s)
 	}
 	return fr

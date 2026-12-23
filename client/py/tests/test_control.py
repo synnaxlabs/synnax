@@ -21,7 +21,10 @@ import synnax as sy
 from synnax.auth import PasswordProof
 from synnax.control import ScheduledCommand
 from synnax.control.controller import Controller, _RemainsTrueFor
-from tests.channel import RetrieveCounter, create_indexed
+from tests.channel import (
+    RetrieveCounter,
+    create_stored,
+)
 from tests.user import create_user_client
 from x.strings import random_name
 from x.testutil import assert_eventually
@@ -35,34 +38,19 @@ BLOCKED_WAIT = 30 * sy.TimeSpan.SECOND
 QUIET_WAIT = 0.25
 
 
-def create_valve_set(
-    client: sy.Synnax,
-) -> tuple[sy.Channel, sy.Channel, sy.Channel, sy.Channel]:
-    press_end_cmd_time = client.channels.create(
-        name="press_en_cmd_time",
-        data_type=sy.DataType.TIMESTAMP,
-        is_index=True,
-        retrieve_if_name_exists=True,
-    )
+def create_valve_set(client: sy.Synnax) -> tuple[sy.Channel, sy.Channel]:
+    """Returns the command channel and the state channel of a valve."""
     press_en_cmd = client.channels.create(
         name="press_en_cmd",
         data_type=sy.DataType.UINT8,
-        index=press_end_cmd_time.key,
-        retrieve_if_name_exists=True,
-    )
-    daq_time = client.channels.create(
-        name="daq_time",
-        data_type=sy.DataType.TIMESTAMP,
-        is_index=True,
         retrieve_if_name_exists=True,
     )
     press_en = client.channels.create(
         name="press_en",
         data_type=sy.DataType.UINT8,
-        index=daq_time.key,
         retrieve_if_name_exists=True,
     )
-    return press_end_cmd_time, press_en_cmd, press_en, daq_time
+    return press_en_cmd, press_en
 
 
 def acquire_sequence(
@@ -175,7 +163,7 @@ def assert_echoed(auto: Controller, ch: int | str, value: float) -> None:
 class TestController:
     def test_valve_toggle(self, client: sy.Synnax) -> None:
         """A happy path test that asserts basic functionality on the controller"""
-        _, press_en_cmd, press_en, _ = create_valve_set(client)
+        press_en_cmd, press_en = create_valve_set(client)
 
         assertions = {}
 
@@ -195,7 +183,7 @@ class TestController:
 
     def test_remains_true_for_false(self, client: sy.Synnax) -> None:
         """Should return False when the condition stops holding during the window."""
-        _, press_en_cmd, press_en, _ = create_valve_set(client)
+        press_en_cmd, press_en = create_valve_set(client)
 
         assertions = {}
         acked = threading.Event()
@@ -237,7 +225,7 @@ class TestController:
 
     def test_remains_true_for_true(self, client: sy.Synnax) -> None:
         """Should return True when the condition holds for the entire window."""
-        _, press_en_cmd, press_en, _ = create_valve_set(client)
+        press_en_cmd, press_en = create_valve_set(client)
 
         assertions = {}
         stop = threading.Event()
@@ -273,7 +261,7 @@ class TestController:
     def test_remains_true_for_target_percent(self, client: sy.Synnax) -> None:
         """Should return True when the condition holds for more than the target
         percentage of the window."""
-        _, press_en_cmd, press_en, _ = create_valve_set(client)
+        press_en_cmd, press_en = create_valve_set(client)
 
         assertions: dict[str, bool | int] = {}
         acked = threading.Event()
@@ -329,7 +317,7 @@ class TestController:
 
     def test_remains_true_for_bare_number_is_seconds(self, client: sy.Synnax) -> None:
         """Should read a bare number duration as seconds."""
-        _, _, press_en, _ = create_valve_set(client)
+        _, press_en = create_valve_set(client)
         with client.control.acquire(
             name="Bare duration", read=[press_en.key], write=None
         ) as auto:
@@ -341,7 +329,7 @@ class TestController:
         """Test that the controller can wait for a condition to be true for a certain
         amount of time
         """
-        _, press_en_cmd, press_en, _ = create_valve_set(client)
+        press_en_cmd, press_en = create_valve_set(client)
 
         assertions: dict[str, bool | int] = {}
 
@@ -384,7 +372,7 @@ class TestController:
 
     def test_controller_channel_not_found(self, client: sy.Synnax) -> None:
         """Test that the controller raises a KeyError when a channel is not found"""
-        _, press_en_cmd, press_en, _ = create_valve_set(client)
+        press_en_cmd, press_en = create_valve_set(client)
         with pytest.raises(KeyError, match=r"Channel .* not found in controller state"):
             with acquire_daq(client, press_en_cmd, press_en) as auto:
                 v = auto[press_en.key]
@@ -495,7 +483,7 @@ class TestController:
             assert isinstance(errors[0], sy.UnexpectedError)
 
     def test_controller_set_authority_mechanisms(self, client: sy.Synnax) -> None:
-        _, press_en_cmd, press_en, _ = create_valve_set(client)
+        press_en_cmd, press_en = create_valve_set(client)
 
         with client.control.acquire(
             name="Basic Valve Toggle",
@@ -516,7 +504,7 @@ class TestController:
 
     def test_controller_authority_transfer(self, client: sy.Synnax) -> None:
         """Test that the controller can transfer authority to another controller"""
-        _, press_en_cmd, press_en, _ = create_valve_set(client)
+        press_en_cmd, press_en = create_valve_set(client)
 
         assertions = {}
         daq_ready = threading.Event()
@@ -859,12 +847,8 @@ class TestControllerWrite:
     """Tests of what a controller takes control of and writes."""
 
     def test_authority_per_channel(self, client: sy.Synnax) -> None:
-        """Should give each write channel its authority from the list, and the index
-        channel the highest one of its data channels."""
-        idx, a = create_indexed(client, sy.DataType.FLOAT64)
-        b = client.channels.create(
-            name=f"test_{random_name()}", data_type=sy.DataType.FLOAT64, index=idx.key
-        )
+        """Should give each write channel its authority from the list."""
+        a, b = (create_stored(client, sy.DataType.FLOAT64) for _ in range(2))
         virtual = client.channels.create(
             name=f"test_{random_name()}", virtual=True, data_type=sy.DataType.FLOAT64
         )
@@ -875,49 +859,28 @@ class TestControllerWrite:
             write_authorities=[10, 20, 30],
         ):
             held = {
-                ch.key: client.control.retrieve(key=ch.key)
-                for ch in (a, virtual, b, idx)
+                ch.key: client.control.retrieve(key=ch.key) for ch in (a, virtual, b)
             }
         assert {k: s.authority for k, s in held.items() if s is not None} == {
             a.key: 10,
             virtual.key: 20,
             b.key: 30,
-            idx.key: 30,
         }
 
-    def test_authority_of_listed_index(self, client: sy.Synnax) -> None:
-        """Should keep the order of the list when it holds an index channel."""
-        idx, data = create_indexed(client, sy.DataType.FLOAT64)
-        with client.control.acquire(
-            name="authorities",
-            read=None,
-            write=[data.key, idx.key],
-            write_authorities=[10, 20],
-        ):
-            held = [client.control.retrieve(key=ch.key) for ch in (data, idx)]
-        assert [s.authority for s in held if s is not None] == [10, 20]
-
-    def test_set_authority_on_shared_index(self, client: sy.Synnax) -> None:
-        """Should move the index channel with one of its data channels, so that another
-        controller can take that channel."""
-        idx, a = create_indexed(client, sy.DataType.FLOAT64)
-        b = client.channels.create(
-            name=f"test_{random_name()}", data_type=sy.DataType.FLOAT64, index=idx.key
-        )
+    def test_set_authority_on_one_channel(self, client: sy.Synnax) -> None:
+        """Should change the authority on one channel and keep that on the other."""
+        a, b = (create_stored(client, sy.DataType.FLOAT64) for _ in range(2))
         with client.control.acquire(
             name="handoff", read=None, write=[a.key, b.key]
         ) as ctrl:
             ctrl.set_authority(a.key, authority=50)
-            held = [client.control.retrieve(key=ch.key) for ch in (a, b, idx)]
-        assert [s.authority for s in held if s is not None] == [50, 255, 50]
+            held = [client.control.retrieve(key=ch.key) for ch in (a, b)]
+        assert [s.authority for s in held if s is not None] == [50, 255]
 
-    def test_handoff_on_shared_index(self, client: sy.Synnax) -> None:
+    def test_handoff_of_one_channel(self, client: sy.Synnax) -> None:
         """Should let a second controller write a channel that the first one handed
-        off, when the channel shares its index with a channel the first one keeps."""
-        idx, a = create_indexed(client, sy.DataType.FLOAT64)
-        b = client.channels.create(
-            name=f"test_{random_name()}", data_type=sy.DataType.FLOAT64, index=idx.key
-        )
+        off while the first one keeps another channel."""
+        a, b = (create_stored(client, sy.DataType.FLOAT64) for _ in range(2))
         with client.control.acquire(
             name="first", read=None, write=[a.key, b.key]
         ) as first:
@@ -932,27 +895,9 @@ class TestControllerWrite:
 
         assert_eventually(check)
 
-    def test_two_commands_on_one_index(self, client: sy.Synnax) -> None:
-        """Should write two command channels that share an index channel together,
-        and refuse a write of one alone."""
-        idx, a = create_indexed(client, sy.DataType.FLOAT64)
-        b = client.channels.create(
-            name=f"test_{random_name()}", data_type=sy.DataType.FLOAT64, index=idx.key
-        )
-        with pytest.raises(sy.ValidationError, match="holds both or neither"):
-            with client.control.acquire(
-                name="shared", read=None, write=[a.key, b.key]
-            ) as ctrl:
-                ctrl.set({a.key: 1, b.key: 2})
-                ctrl.set(a.key, 3)
-                ctrl.set(a.key, 4)
-        stored = client.read(sy.TimeRange.MAX, [a.key, b.key])
-        assert list(stored[a.key]) == [1]
-        assert list(stored[b.key]) == [2]
-
     def test_repeated_channel(self, client: sy.Synnax) -> None:
         """Should take a channel once when the list names it by name and by key."""
-        _, data = create_indexed(client, sy.DataType.FLOAT64)
+        data = create_stored(client, sy.DataType.FLOAT64)
         with client.control.acquire(
             name="repeat", read=[data.key], write=[data.name, data.key]
         ) as ctrl:
@@ -961,28 +906,15 @@ class TestControllerWrite:
 
     def test_stamps(self, client: sy.Synnax) -> None:
         """Should store each command with a time that rises."""
-        idx, data = create_indexed(client, sy.DataType.FLOAT64)
+        data = create_stored(client, sy.DataType.FLOAT64)
         before = sy.Timestamp.now()
         with client.control.acquire(name="stamps", read=None, write=[data.key]) as ctrl:
             ctrl.set(data.key, 1)
             ctrl.set({data.key: 2})
-        stored = client.read(sy.TimeRange.MAX, [idx.key, data.key])
+        stored = client.read(sy.TimeRange.MAX, [data.key])
         assert list(stored[data.key]) == [1, 2]
-        first, second = stored[idx.key].to_numpy().astype("int64")
+        first, second = stored.time(data.key).to_numpy().astype("int64")
         assert before - 10 * sy.TimeSpan.SECOND < first < second
-
-    def test_set_index_channel(self, client: sy.Synnax) -> None:
-        """Should refuse a command to an index channel, and keep control."""
-        idx, data = create_indexed(client, sy.DataType.FLOAT64)
-        with client.control.acquire(
-            name="index", read=[data.key], write=[data.key, idx.key]
-        ) as ctrl:
-            with pytest.raises(sy.ValidationError, match="index channel"):
-                ctrl.set(idx.name, 1)
-            with pytest.raises(sy.ValidationError, match="index channel"):
-                ctrl.set({data.key: 1, idx.key: 1})
-            ctrl.set(data.key, 7)
-            assert_echoed(ctrl, data.key, 7)
 
 
 @pytest.mark.control
@@ -1018,27 +950,6 @@ class TestControllerAcquireFailure:
                 name="failed_acquire", read=[hidden.name], write=[cmd.key]
             )
         assert client.control.retrieve(key=cmd.key) is None
-
-    def test_no_create_access_on_index(self, client: sy.Synnax) -> None:
-        """Should refuse control of a stored channel to a subject that cannot create
-        samples in its index channel."""
-        _, data = create_indexed(client, sy.DataType.FLOAT64)
-        role = client.access.roles.create(sy.Role(name=f"control_{random_name()}"))
-        client.access.policies.create(
-            sy.Policy(
-                name="control",
-                objects=[
-                    data.resource_id,
-                    sy.resource.ID(type="framer", key=str(data.key)),
-                ],
-                actions=["retrieve", "create"],
-                role=role.key,
-            )
-        )
-        _, user_client = create_user_client(client, role.key)
-        with pytest.raises(sy.AccessDenied):
-            user_client.control.acquire(name="no_index", read=None, write=[data.key])
-        assert client.control.retrieve(key=data.key) is None
 
 
 @pytest.mark.control

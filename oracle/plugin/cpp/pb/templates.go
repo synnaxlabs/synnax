@@ -203,6 +203,12 @@ inline std::pair<{{.CppName}}, x::errors::Error> {{.CppName}}::from_proto(
     {{.CppName}} cpp;
 {{- if .ElementNeedsConvert}}
     if (auto err = x::pb::from_proto_repeated<{{.ElementType}}>(cpp, pb.values())) return {{lbrace}}{{lbrace}}}, err};
+{{- else if .ElementNarrowType}}
+    for (const auto& item : pb.values()) {
+        auto [v, err] = x::pb::narrow<{{.ElementNarrowType}}>(item);
+        if (err) return {{lbrace}}{{lbrace}}}, err};
+        cpp.push_back(v);
+    }
 {{- else}}
     for (const auto& item : pb.values()) cpp.push_back(item);
 {{- end}}

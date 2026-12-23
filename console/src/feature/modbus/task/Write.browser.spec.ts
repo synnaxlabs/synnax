@@ -488,16 +488,12 @@ describe("Write", () => {
 
     it("should reuse the unbound channel of a generated name", async () => {
       const dev = await createModbusServer(client);
-      const index = await client.channels.create({
-        name: `${dev.name}_coil_output_0_cmd_time`,
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      const existing = await client.channels.create({
-        name: `${dev.name}_coil_output_0_cmd`,
-        dataType: "uint8",
-        index: index.key,
-      });
+      const [existing] = await client.channels.create([
+        {
+          name: `${dev.name}_coil_output_0_cmd`,
+          dataType: "uint8",
+        },
+      ]);
       expect(await deployCoil(await coilDraft(dev.key))).toBe(existing.key);
     });
 

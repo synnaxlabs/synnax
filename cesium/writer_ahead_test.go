@@ -86,16 +86,14 @@ var _ = Describe("Samples written before their stamps", func() {
 			}
 			var iw *cesium.Writer
 			dw := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Groups: []cesium.Group{{
-					Index: index,
-					Keys:  []cesium.ChannelKey{data, text},
-					SyncClock: func(ctx context.Context) error {
-						if iw == nil {
-							return nil
-						}
-						return iw.Sync(ctx)
-					},
-				}},
+				Clock:    index,
+				Channels: []cesium.ChannelKey{data, text},
+				SyncClock: func(ctx context.Context) error {
+					if iw == nil {
+						return nil
+					}
+					return iw.Sync(ctx)
+				},
 				Types: types,
 				Start: stamps[0],
 			}))
@@ -224,9 +222,10 @@ var _ = Describe("Early samples at the entry limit", func() {
 		types := testutil.Types(withIndex(index, data, telem.Float64T)...)
 		const frameSamples = 4096
 		dw := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Groups: []cesium.Group{{Index: index, Keys: []cesium.ChannelKey{data}}},
-			Types:  types,
-			Start:  telem.SecondTS,
+			Clock:    index,
+			Channels: []cesium.ChannelKey{data},
+			Types:    types,
+			Start:    telem.SecondTS,
 		}))
 		var values []float64
 		write := func() error {

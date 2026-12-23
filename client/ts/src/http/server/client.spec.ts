@@ -241,15 +241,9 @@ describe("HTTP server", async () => {
 
     it("should insert a write into the server by its key", async () => {
       const s = await create();
-      const index = await client.channels.create({
-        name: `http_time_${id.create()}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
       const cmd = await client.channels.create({
         name: `http_valve_${id.create()}`,
         dataType: DataType.FLOAT64,
-        index: index.key,
       });
       const write = {
         key: "valve",
@@ -267,11 +261,6 @@ describe("HTTP server", async () => {
 
     it("should keep the case of request paths and pointers", async () => {
       const s = await create();
-      const index = await client.channels.create({
-        name: `http_time_${id.create()}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
       const createRead = async (path: string, pointer: string) => ({
         key: id.create(),
         request: { method: "GET", path, query: [] },
@@ -280,7 +269,6 @@ describe("HTTP server", async () => {
           await client.channels.create({
             name: `http_sensor_${id.create()}`,
             dataType: DataType.FLOAT64,
-            index: index.key,
           })
         ).key,
       });
@@ -302,15 +290,9 @@ describe("HTTP server", async () => {
 
     it("should cache the request path that the Core normalizes", async () => {
       const s = await create();
-      const index = await client.channels.create({
-        name: `http_time_${id.create()}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
       const cmd = await client.channels.create({
         name: `http_pump_${id.create()}`,
         dataType: DataType.FLOAT64,
-        index: index.key,
       });
       await client.http.servers.dispatch(
         s.key,
