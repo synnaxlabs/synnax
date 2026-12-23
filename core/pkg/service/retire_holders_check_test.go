@@ -826,6 +826,48 @@ var _ = Describe("Check: the Arcs of an index that a read task still writes", fu
 		expectUpgraded(ctx, n, l, key)
 	})
 
+	DescribeTable("Should keep the time of new data out of the index", func(
+		ctx SpecContext, starts int,
+	) {
+		n := testutil.NewNode(ctx)
+		_, data, _ := store(ctx, n, kafkaRead(true), "trig -> stamp_in", false)
+		for range starts - 1 {
+			Expect(MustSucceed(layer.Open(ctx, n)).Close(ctx)).To(Succeed())
+		}
+		l := MustOpenContext(layer.Open(ctx, n))
+		var index channel.Channel
+		Expect(l.Channel.NewRetrieve().
+			Where(channel.MatchPaths("daq_time")).
+			Entry(&index).
+			Exec(ctx, n.DB)).To(Succeed())
+		// The writer of a client or of a task that writes ai_0 alone.
+		w := MustSucceed(l.Framer.OpenWriter(ctx, framer.WriterConfig{
+			Keys:           channel.Keys{data[0]},
+			Start:          10 * telem.SecondTS,
+			ControlSubject: control.Subject{Name: "person"},
+		}))
+		clock := w.Clocks()[data[0]]
+		Expect(w.Write(frame.NewMulti(
+			channel.Keys{clock, data[0]},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11), telem.NewSeriesV[float32](1, 2),
+			},
+		))).To(BeTrue())
+		MustSucceed2(w.Commit())
+		Expect(w.Close()).To(Succeed())
+		Expect(timesOf(ctx, l, data[0])).To(Equal([]telem.TimeStamp{
+			telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS,
+			10 * telem.SecondTS, 11 * telem.SecondTS,
+		}))
+		Expect(readTimes(ctx, l, index.Key())).To(Equal([]telem.TimeStamp{
+			telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS,
+		}))
+		Expect(clock).ToNot(Equal(index.Key()))
+	},
+		Entry("at the first start", 1),
+		Entry("at the second start", 2),
+	)
+
 	DescribeTable("Should store no sample at another time than the Arc gave", func(
 		ctx SpecContext, empty bool,
 	) {
