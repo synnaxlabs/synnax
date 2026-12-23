@@ -240,3 +240,27 @@ var _ = Describe("CANClaims", func() {
 		Expect(claimed(&claims, icd.CANIdentifier{ID: 0x800}, 1)).To(BeFalse())
 	})
 })
+
+var _ = Describe("Unclaimed", func() {
+	DescribeTable("Should report whether a payload has no identifier, prefix, or "+
+		"match rule", func(p icd.Payload, unclaimed bool) {
+		Expect(icd.Unclaimed(p)).To(Equal(unclaimed))
+	},
+		Entry("a binary payload with no identifier",
+			icd.Payload{Variant: icd.BinaryPayload{}}, true),
+		Entry("a binary payload with an identifier", icd.Payload{
+			Variant: icd.BinaryPayload{Identifier: &icd.Identifier{
+				Variant: icd.CANIdentifier{ID: 0x100},
+			}},
+		}, false),
+		Entry("a text payload with no prefix",
+			icd.Payload{Variant: icd.TextPayload{}}, true),
+		Entry("a text payload with a prefix",
+			icd.Payload{Variant: icd.TextPayload{Prefix: "T"}}, false),
+		Entry("a JSON payload with no match rule",
+			icd.Payload{Variant: icd.JSONPayload{}}, true),
+		Entry("a JSON payload with a match rule",
+			icd.Payload{Variant: icd.JSONPayload{Match: new(stringRule("status"))}},
+			false),
+	)
+})

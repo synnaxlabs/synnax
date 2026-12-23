@@ -144,6 +144,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	channels := icd.ReadChannels(cfg.Channel)
+	writes := write.NewResolver(cfg.ICD, channels)
 	s.resolver = readResolver{
 		icds:         cfg.ICD,
 		enumerations: cfg.Enumeration,
@@ -151,6 +152,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		servers:      s.Servers,
 		reads:        read.NewResolver(cfg.ICD, channels),
 		statuses:     cfg.Status,
+		writes:       writes,
 		ins:          cfg.Instrumentation,
 	}
 	s.writes = writeResolver{
@@ -158,7 +160,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		enumerations: cfg.Enumeration,
 		channels:     channels,
 		servers:      s.Servers,
-		writes:       write.NewResolver(cfg.ICD, channels),
+		writes:       writes,
 		ins:          cfg.Instrumentation,
 	}
 	hashedTables := slices.Concat(icd.HashedTables(), server.HashedTables())
