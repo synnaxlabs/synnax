@@ -1007,13 +1007,13 @@ var _ = Describe("Picked clocks", func() {
 			refusal func() types.GomegaMatcher,
 		) {
 			groups, at := setup(ctx)
-			files := countFiles(fs, "")
+			files, leased := countFiles(fs, ""), lease.count()
 			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
 				Types:  chTypes,
 				Groups: groups,
 				Start:  at * telem.SecondTS,
 			})).Error().To(refusal())
-			Expect(lease.count()).To(BeZero())
+			Expect(lease.count()).To(Equal(leased))
 			Expect(countFiles(fs, "")).To(Equal(files))
 		},
 		Entry("of a group with no index that holds the clock of another of its keys",
