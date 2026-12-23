@@ -113,7 +113,7 @@ func convertGraph(
 		if !ok && u.role == roleCommand {
 			if _, level, ok := lowered(plans, levels.node(u.node)); ok {
 				inputs := maps.Clone(g.Inputs[u.node])
-				inputs["value"] = float64(level)
+				inputs["value"] = float64(levelOf(level).lo)
 				g.Inputs[u.node] = inputs
 			}
 		}
