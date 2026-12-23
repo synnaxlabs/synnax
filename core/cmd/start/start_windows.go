@@ -14,6 +14,7 @@ package start
 import (
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
@@ -27,8 +28,8 @@ func DisablePermissionBits() {}
 // restrictServiceDirs lets only SYSTEM, the local Administrators group, and the account
 // of the service open the config folder and the data folder of a Windows service, and
 // each folder in them that is a link to another folder. It does nothing for a Core that
-// no service runs. It logs a warning when it cannot restrict a folder, because the Core
-// can still run.
+// no service runs. It logs a warning when it cannot restrict a folder, and when another
+// account owns the config file, because the Core can still run.
 func restrictServiceDirs(cfg CoreConfig) {
 	if cfg.serviceConfigPath == "" {
 		return
@@ -82,5 +83,34 @@ func restrictServiceDirs(cfg CoreConfig) {
 				zap.String("first", restriction.Foreign),
 			)
 		}
+	}
+	warnConfigOwner(cfg)
+}
+
+// warnConfigOwner logs a warning when an account other than SYSTEM, the local
+// Administrators group, and the account of the service owns the config file.
+func warnConfigOwner(cfg CoreConfig) {
+	path := zap.String("path", cfg.serviceConfigPath)
+	owner, err := xfs.OwnerSID(cfg.serviceConfigPath)
+	if err != nil {
+		cfg.L.Warn(
+			"could not read the owner of the config file of the service",
+			path,
+			zap.Error(err),
+		)
+		return
+	}
+	trusted, err := xfs.TrustedSIDs()
+	if err != nil {
+		cfg.L.Warn("could not read the account of the service", zap.Error(err))
+		return
+	}
+	if !slices.Contains(trusted, owner.String()) {
+		cfg.L.Warn(
+			"another account owns the config file of the service, and can change the "+
+				"access to it: check the file, then make the Administrators group its "+
+				"owner",
+			path,
+		)
 	}
 }

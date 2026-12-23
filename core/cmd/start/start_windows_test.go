@@ -130,6 +130,22 @@ var _ = Describe("Access to the folders of a service", func() {
 			To(HaveSuffix(`\data\cesium\0.domain`))
 	})
 
+	It("Should warn at each start when another account owns the config file", func(
+		ctx SpecContext,
+	) {
+		warnings := func() int {
+			return logs.FilterMessageSnippet("another account owns the config file").
+				FilterField(zap.String("path", config)).Len()
+		}
+		prepare(ctx, config)
+		Expect(warnings()).To(Equal(0))
+		SetOwner(ctx, config, LocalSID(windows.WinAccountGuestSid))
+		for range 2 {
+			prepare(ctx, config)
+		}
+		Expect(warnings()).To(Equal(2))
+	})
+
 	It("Should not make a store whose disk is not mounted", func(ctx SpecContext) {
 		target := filepath.Join(GinkgoT().TempDir(), "kv")
 		Expect(os.Mkdir(target, xfs.UserRWX)).To(Succeed())
