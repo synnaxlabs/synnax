@@ -944,6 +944,62 @@ describe("proxies", () => {
     expect(Unreachable.matches(err)).toBe(false);
   });
 
+  describe("with a proxy that closes the connection without an answer", () => {
+    let attempts: number;
+
+    beforeEach(async () => {
+      attempts = 0;
+      const dropping = createHTTPServer();
+      dropping.on("connect", (_, socket: Duplex) => {
+        attempts++;
+        socket.destroy();
+      });
+      vi.stubEnv("HTTP_PROXY", `http://127.0.0.1:${await listen(dropping)}`);
+      onTestFinished(() => {
+        dropping.close();
+      });
+    });
+
+    it("should throw Unreachable for a request that was not delivered", async () => {
+      const client = new HTTPClient({
+        endpoint: plainEndpoint,
+        codec: binary.JSON_CODEC,
+      });
+      const err = await client.send("/", { message: "hi" }, messageZ, messageZ).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(Unreachable);
+      expect(err).toHaveProperty("delivered", false);
+      expect(attempts).toBe(1);
+    });
+
+    it("should let the breaker retry the request", async () => {
+      const http = new HTTPClient({
+        endpoint: plainEndpoint,
+        codec: binary.JSON_CODEC,
+      });
+      const client = unaryWithBreaker(
+        http,
+        { maxRetries: 2, baseInterval: TimeSpan.milliseconds(1) },
+        () => {},
+      );
+      await expect(
+        client.send("/", { message: "hi" }, messageZ, messageZ),
+      ).rejects.toThrow(Unreachable);
+      expect(attempts).toBe(3);
+    });
+
+    it("should throw Unreachable for a stream", async () => {
+      const client = new WebSocketClient({
+        endpoint: plainEndpoint,
+        codec: binary.JSON_CODEC,
+      });
+      await expect(client.stream("/", messageZ, messageZ)).rejects.toThrow(Unreachable);
+      expect(attempts).toBe(1);
+    });
+  });
+
   it("should name a proxy variable that is not a valid URL", () => {
     vi.stubEnv("HTTP_PROXY", " ");
     const config = { endpoint: plainEndpoint, codec: binary.JSON_CODEC };
