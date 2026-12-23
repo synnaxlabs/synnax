@@ -35,7 +35,6 @@ class _Request(BaseModel):
     untimed_keys: list[channel.Key] = []
     time_ranges: list[TimeRange]
     reduction: Reduction | None = None
-    timestamps_included: bool = False
     contiguous: bool = False
 
 
@@ -157,7 +156,6 @@ class Reader:
             keys=adapter.keys,
             time_ranges=_time_ranges(tr),
             reduction=reduction,
-            timestamps_included=True,
         )
         self._file.download(_ENDPOINT, req, dest=dest)
 
