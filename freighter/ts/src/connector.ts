@@ -134,7 +134,7 @@ const OPENSSL_GROUPS = "DEFAULT:?SecP384r1MLKEM1024:?MLKEM1024";
 
 // OpenSSL 3.5 added the ML-KEM groups and the DEFAULT group list.
 const hasMLKEM = (openssl: string): boolean => {
-  const [major, minor] = openssl.split(".").map(Number);
+  const [major = 0, minor = 0] = openssl.split(".").map(Number);
   return major > 3 || (major === 3 && minor >= 5);
 };
 
@@ -171,9 +171,9 @@ const offeredGroups = async (ecdhCurve?: string): Promise<string> => {
   // Skips the record and handshake headers, the version, the random, the session ID,
   // the cipher suites, and the compression methods.
   let i = 5 + 4 + 2 + 32;
-  i += 1 + hello[i];
+  i += 1 + hello.readUInt8(i);
   i += 2 + hello.readUInt16BE(i);
-  i += 1 + hello[i];
+  i += 1 + hello.readUInt8(i);
   const end = i + 2 + hello.readUInt16BE(i);
   i += 2;
   while (i < end) {
@@ -355,11 +355,19 @@ const denoConnector = (deno: object, ca: string): Connector => {
       const req: RequestInit & { client: unknown } = { ...init, client };
       return await fetch(target, req);
     },
-    dial: async () => {
-      throw new Error(
-        "Deno cannot trust a CA certificate for one WebSocket. Run Deno with " +
-          "--cert <file>, or set DENO_CERT to the CA certificate file.",
-      );
+    dial: async (url, headers) => {
+      // Deno before 2.5.1 ignores the client option, so it never reads the getter.
+      let supported = false;
+      const ws = openWithOptions(url, {
+        headers,
+        get client() {
+          supported = true;
+          return client;
+        },
+      });
+      if (supported) return ws;
+      ws.close();
+      throw new Error("A stream with a CA certificate needs Deno 2.5.1 or later");
     },
   };
 };
@@ -391,8 +399,8 @@ export const defaultConnector = (): Connector => {
  * other certificate, and it offers the key exchange groups of
  * {@link defaultConnector}. In Node, the connector uses the proxy that HTTP_PROXY,
  * HTTPS_PROXY, and NO_PROXY name. In Deno, the connector also trusts Deno's default
- * certificates, and its dial throws, because a Deno WebSocket cannot trust a CA
- * certificate of its own.
+ * certificates, and its dial throws before Deno 2.5.1. When the target does not offer
+ * HTTP/2, a Deno WebSocket reports an untrusted certificate as another TLS error.
  * @param caCert - The PEM text of the CA certificate.
  * @throws {Error} in a browser or another page, such as an Electron renderer, which
  * trusts only the operating system or browser certificate store.

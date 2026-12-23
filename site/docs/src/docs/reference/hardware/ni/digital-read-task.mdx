@@ -29,11 +29,10 @@ and line numbers. The device manual lists the ports and lines.
 The Driver reads the lines on the computer clock, at the **Sample rate**. See
 [timing](/reference/hardware/tasks#timing).
 
-The Console gives the digital read tasks of a device one index channel, and only one
-writer can hold an index channel. So only one of these tasks can run on a device at a
-time, even when the tasks use different lines. A second task stops right after it
-starts, with an error that names the running task. Tasks from a client library have this
-limit only when they share an index channel.
+Two tasks whose channels share an index channel, such as two tasks of a device from an
+earlier version, cannot run at the same time, because only one writer can hold an index
+channel. The second task stops right after it starts, with an error that names the
+running task.
 
 <Divider.Divider x />
 
@@ -52,7 +51,7 @@ limit only when they share an index channel.
 5. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates the channels. For a device with the identifier `dev1`, port 0, line
-1 gives `dev1_di_0_1`, with the index channel `dev1_di_time`.
+1 gives `dev1_di_0_1`.
 
 <Video
   id="hardware/ni/digital-read-task"
@@ -69,12 +68,7 @@ import synnax as sy
 from synnax import ni
 
 dev = client.ni.devices.retrieve(key="<device key>")
-time = client.channels.create(
-    name="dev1_di_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-limit = client.channels.create(
-    name="limit_switch", index=time.key, data_type=sy.DataType.UINT8
-)
+limit = client.channels.create(name="limit_switch", data_type=sy.DataType.UINT8)
 
 task = ni.DigitalReadTask(
     name="Limit switches",
@@ -95,14 +89,8 @@ TypeScript does not create channels. Create them first.
 import { ni } from "@synnaxlabs/client";
 
 const dev = await client.ni.devices.retrieve({ key: "<device key>" });
-const time = await client.channels.create({
-  name: "dev1_di_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const limit = await client.channels.create({
   name: "limit_switch",
-  index: time.key,
   dataType: "uint8",
 });
 
@@ -126,25 +114,24 @@ await task.start();
 
 ## Task options
 
-| Console label | Python field           | Default | Notes                                                                    |
-| ------------- | ---------------------- | ------- | ------------------------------------------------------------------------ |
-| Sample rate   | `sample_rate`          | 10 Hz   | Up to 1,000,000 Hz in the Console.                                       |
-| Stream rate   | `stream_rate`          | 5 Hz    | Up to 20,000 Hz. See [read tasks](/reference/hardware/tasks#read-tasks). |
-| Data saving   | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving).                |
-| Auto start    | `auto_start`           | Off     | Starts the task each time the Driver starts.                             |
+| Field                  | Default | Notes                                                                    |
+| ---------------------- | ------- | ------------------------------------------------------------------------ |
+| `sample_rate`          | 10 Hz   | Up to 1,000,000 Hz in the Console.                                       |
+| `stream_rate`          | 5 Hz    | Up to 20,000 Hz. See [read tasks](/reference/hardware/tasks#read-tasks). |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving).                |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.                             |
 
 <Divider.Divider x />
 
 ## Channel reference
 
-Each channel has a `channel`, the Synnax channel that records the value as `uint8`. The
-table shows the Console label of each setting, with its Python field under it.
+Each channel has a `channel`, the Synnax channel that records the value as `uint8`.
 
-| Setting                        | Default | Notes                     |
-| ------------------------------ | ------- | ------------------------- |
-| Device <small>`device`</small> |         | The key of the NI device. |
-| Port <small>`port`</small>     | `0`     | The port.                 |
-| Line <small>`line`</small>     | `0`     | The line in the port.     |
+| Field    | Default | Notes                     |
+| -------- | ------- | ------------------------- |
+| `device` |         | The key of the NI device. |
+| `port`   | `0`     | The port.                 |
+| `line`   | `0`     | The line in the port.     |
 
 <Divider.Divider x />
 

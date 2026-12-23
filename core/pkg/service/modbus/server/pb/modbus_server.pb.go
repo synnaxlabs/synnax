@@ -606,10 +606,8 @@ type Read struct {
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
 	// location is the value that the channel holds.
 	Location *Location `protobuf:"bytes,2,opt,name=location,proto3" json:"location,omitempty"`
-	// index is the index channel of the channel.
-	Index uint32 `protobuf:"varint,3,opt,name=index,proto3" json:"index,omitempty"`
 	// channel is the channel that holds the samples of the value.
-	Channel       uint32 `protobuf:"varint,4,opt,name=channel,proto3" json:"channel,omitempty"`
+	Channel       uint32 `protobuf:"varint,3,opt,name=channel,proto3" json:"channel,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -656,13 +654,6 @@ func (x *Read) GetLocation() *Location {
 		return x.Location
 	}
 	return nil
-}
-
-func (x *Read) GetIndex() uint32 {
-	if x != nil {
-		return x.Index
-	}
-	return 0
 }
 
 func (x *Read) GetChannel() uint32 {
@@ -2580,12 +2571,11 @@ const file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDesc = "" +
 	"\vRegisterBit\x12\x10\n" +
 	"\x03bit\x18\x01 \x01(\rR\x03bit\"(\n" +
 	"\fBaseLocation\x12\x18\n" +
-	"\aaddress\x18\x01 \x01(\rR\aaddress\"\x88\x01\n" +
+	"\aaddress\x18\x01 \x01(\rR\aaddress\"r\n" +
 	"\x04Read\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12>\n" +
-	"\blocation\x18\x02 \x01(\v2\".service.modbus_server.pb.LocationR\blocation\x12\x14\n" +
-	"\x05index\x18\x03 \x01(\rR\x05index\x12\x18\n" +
-	"\achannel\x18\x04 \x01(\rR\achannel\"x\n" +
+	"\blocation\x18\x02 \x01(\v2\".service.modbus_server.pb.LocationR\blocation\x12\x18\n" +
+	"\achannel\x18\x03 \x01(\rR\achannel\"x\n" +
 	"\x05Write\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12C\n" +
 	"\blocation\x18\x02 \x01(\v2'.service.modbus_server.pb.WriteLocationR\blocation\x12\x18\n" +

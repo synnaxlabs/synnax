@@ -31,7 +31,6 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -78,25 +77,8 @@ var _ = Describe("Compile keys", Ordered, func() {
 	// overwrite replaces the text of the Arc with key by raw.
 	overwrite := func(ctx SpecContext, key arc.Key, raw string) {
 		GinkgoHelper()
-		doc := textOf(retrieve(ctx, key)).Doc
 		editor++
-		client := crdt.New(editor)
-		client.Load(doc.Inserts, doc.Deletes)
-		deletes := client.Delete(0, client.Len())
-		inserts := client.Insert(0, raw)
-		acts := make([]arc.Action, 0, len(deletes)+len(inserts))
-		for _, op := range deletes {
-			acts = append(
-				acts,
-				arc.NewDeleteCharAction(arc.DeleteCharPayload{ID: op.ID}),
-			)
-		}
-		for _, op := range inserts {
-			acts = append(acts, arc.NewInsertCharAction(arc.InsertCharPayload{
-				ID: op.ID, Origin: op.Origin, Side: op.Side, Char: op.Char,
-			}))
-		}
-		Expect(dispatch(ctx, key, "ck", acts)).To(Succeed())
+		replaceText(ctx, retrieve(ctx, key), editor, "ck", raw)
 	}
 	configHash := func(ctx SpecContext, key task.Key) func() string {
 		return func() string {
@@ -223,8 +205,8 @@ var _ = Describe("Compile keys", Ordered, func() {
 			`func count(target chan f64) {
 	target = 1.0
 }
-ck_other => main
-sequence main {
+ck_other => main()
+sequence main() {
 	stage first {
 		ck_in > 25.0 => count(target=ck_out)
 	}
@@ -249,8 +231,8 @@ ck_other -> positional_read(ck_in) -> ck_out`,
 			`func count(target chan f64) {
 	target = 1.0
 }
-ck_other => main
-sequence main {
+ck_other => main()
+sequence main() {
 	v f64 := 0.0
 	ck_in -> v
 }`,

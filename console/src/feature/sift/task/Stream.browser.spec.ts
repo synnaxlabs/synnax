@@ -7,8 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, task } from "@synnaxlabs/client";
-import { createTestClient, newIndexedPair } from "@synnaxlabs/client/testutil";
+import { DataType, sift, task } from "@synnaxlabs/client";
+import {
+  createTestClient,
+  newCalculatedChannel,
+  newStoredChannel,
+} from "@synnaxlabs/client/testutil";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -63,7 +67,7 @@ describe("Sift stream form", () => {
   it("should start the task on the rack of its environment", async () => {
     const rack = await createRack(client);
     const dev = await createSiftEnvironment(client, { rack: rack.key });
-    const [, data] = await newIndexedPair(client);
+    const data = await newStoredChannel(client);
     const t = await client.tasks.create(
       {
         ...ZERO_DRAFT,
@@ -95,7 +99,7 @@ describe("Sift stream form", () => {
     const rack = await createRunningRack(client, "sift");
     const scan = await rack.createTask({
       name: uniqueName("sift_scan"),
-      type: Sift.Environment.SCAN_TYPE,
+      type: sift.SCAN_TYPE,
       config: {},
     });
     const dev = await createSiftEnvironment(client, { rack: rack.key });
@@ -114,7 +118,7 @@ describe("Sift stream form", () => {
     const rack = await createRunningRack(client, "sift");
     const scan = await rack.createTask({
       name: uniqueName("sift_scan"),
-      type: Sift.Environment.SCAN_TYPE,
+      type: sift.SCAN_TYPE,
       config: {},
     });
     const dev = await createSiftEnvironment(client, { rack: rack.key });
@@ -185,7 +189,7 @@ describe("Sift stream form", () => {
     const rack = await createRunningRack(client, "sift");
     const scan = await rack.createTask({
       name: uniqueName("sift_scan"),
-      type: Sift.Environment.SCAN_TYPE,
+      type: sift.SCAN_TYPE,
       config: {},
     });
     const first = await createSiftEnvironment(client, { rack: rack.key });
@@ -224,7 +228,7 @@ describe("Sift stream form", () => {
 
   it("should save the labels that the user picks", async () => {
     const dev = await createSiftEnvironment(client);
-    const [, data] = await newIndexedPair(client);
+    const data = await newStoredChannel(client);
     const hotfire = await createTestLabel(client, {
       name: uniqueName("hotfire"),
       color: { type: "fixed", value: "#FF0000" },
@@ -255,22 +259,13 @@ describe("Sift stream form", () => {
 
   it("should not list calculated channels, which the Core does not store", async () => {
     const prefix = uniqueName("sift_stored");
-    const index = await client.channels.create({
-      name: `${prefix}_time`,
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
-    const data = await client.channels.create({
-      name: `${prefix}_data`,
-      dataType: DataType.FLOAT64,
-      index: index.key,
-    });
-    await client.channels.create({
-      name: `${prefix}_calc`,
-      dataType: DataType.FLOAT64,
-      virtual: true,
-      expression: `return ${data.name} * 2`,
-    });
+    const [data] = await client.channels.create([
+      {
+        name: `${prefix}_data`,
+        dataType: DataType.FLOAT64,
+      },
+    ]);
+    await newCalculatedChannel(client, `return ${data.name} * 2`, `${prefix}_calc`);
     await renderStream();
     fireEvent.click(screen.getByText("Select channels to send"));
     fireEvent.change(await screen.findByPlaceholderText("Search channels..."), {

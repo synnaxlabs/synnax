@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, type lineplot, ranger } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Ranger } from "@synnaxlabs/pluto";
 import {
@@ -123,17 +123,20 @@ const FORTY_FIVE_MIN = TimeSpan.minutes(45);
 
 describe("lineplot/toolbar/Data", () => {
   describe("time mode", () => {
-    const expectTimeMode = async (key: string, mode?: lineplot.TimeMode) =>
+    const expectTimeMode = async (key: string, mode: lineplot.TimeMode) =>
       await waitFor(async () =>
-        expect((await reader.lineplots.retrieve(key)).axes.x1.timeMode).toBe(mode),
+        expect((await reader.lineplots.retrieve(key)).axes.x1.kind).toEqual({
+          type: "time",
+          mode,
+        }),
       );
 
-    it("saves relative time on the x axis, then absolute time as no mode", async () => {
+    it("saves relative time on the x axis, then absolute time", async () => {
       const { key } = await renderData([fixed(9, 10)]);
       fireEvent.click(screen.getByText("Relative"));
       await expectTimeMode(key, "relative");
       fireEvent.click(screen.getByText("Absolute"));
-      await expectTimeMode(key, undefined);
+      await expectTimeMode(key, "absolute");
     });
 
     it("offers relative time once a range has a zero", async () => {
@@ -150,7 +153,7 @@ describe("lineplot/toolbar/Data", () => {
       await renderLinePlot(Toolbar, {
         linePlot: {
           ranges: [rolling(FIVE_MIN)],
-          axes: { x1: { key: "x1", type: "time", timeMode: "relative" } },
+          axes: { x1: { key: "x1", kind: { type: "time", mode: "relative" } } },
         },
       });
       await screen.findByText("Ranges");
@@ -158,8 +161,16 @@ describe("lineplot/toolbar/Data", () => {
     });
 
     it("does not offer relative time on an x axis that does not show time", async () => {
+      const x = await client.channels.create({
+        name: uniqueName("plot_x"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
       await renderLinePlot(Toolbar, {
-        linePlot: { axes: { x1: { key: "x1", type: "linear" } } },
+        linePlot: {
+          channels: { x1: x.key },
+          axes: { x1: { key: "x1", kind: { type: "value" } } },
+        },
       });
       await screen.findByText("Ranges");
       expect(screen.queryByText("Relative")).toBeNull();
@@ -623,20 +634,16 @@ describe("lineplot/toolbar/Data", () => {
   });
 
   it("clears the X channel with the clear button on its icon", async () => {
-    const index = await client.channels.create({
-      name: uniqueName("x_index"),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
+    const x = await newStoredChannel(client, DataType.TIMESTAMP);
     const { key } = await renderLinePlot(Toolbar, {
-      linePlot: { channels: { x1: index.key } },
+      linePlot: { channels: { x1: x.key } },
     });
-    fireEvent.click(await screen.findByLabelText(`Clear ${index.name}`));
+    fireEvent.click(await screen.findByLabelText(`Clear ${x.name}`));
     await waitFor(async () => {
       const plot = await reader.lineplots.retrieve(key);
-      expect(plot.channels.x1).toBe(0);
+      expect(plot.channels.x1).toBeUndefined();
     });
-    expect(screen.queryByLabelText(`Clear ${index.name}`)).toBeNull();
+    expect(screen.queryByLabelText(`Clear ${x.name}`)).toBeNull();
   });
 
   it("shows an empty X channel as time with an auto chip", async () => {
@@ -648,14 +655,9 @@ describe("lineplot/toolbar/Data", () => {
 
   it("leaves the bytes channels out of the Y axis channel list", async () => {
     const prefix = uniqueName("plottable");
-    const index = await client.channels.create({
-      name: `${prefix}_time`,
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
     const [numeric, bytes] = await client.channels.create([
-      { name: `${prefix}_numeric`, dataType: DataType.FLOAT32, index: index.key },
-      { name: `${prefix}_bytes`, dataType: DataType.BYTES, index: index.key },
+      { name: `${prefix}_numeric`, dataType: DataType.FLOAT32 },
+      { name: `${prefix}_bytes`, dataType: DataType.BYTES },
     ]);
     await renderData();
     fireEvent.click(within(getInputItem("Y1")).getByRole("button"));
@@ -667,16 +669,33 @@ describe("lineplot/toolbar/Data", () => {
     expect(screen.queryByText(bytes.name)).toBeNull();
   });
 
+  it("plots against the values of a channel picked for X", async () => {
+    const prefix = uniqueName("x_pick");
+    const [data] = await client.channels.create([
+      {
+        name: `${prefix}_data`,
+        dataType: DataType.FLOAT32,
+      },
+    ]);
+    const { key } = await renderData();
+    fireEvent.click(within(getInputItem("X1")).getByRole("button"));
+    fireEvent.change(await screen.findByPlaceholderText("Search channels..."), {
+      target: { value: data.name },
+    });
+    fireEvent.click(await screen.findByText(data.name));
+    await waitFor(async () => {
+      const plot = await reader.lineplots.retrieve(key);
+      expect(plot.channels.x1).toBe(data.key);
+      expect(plot.axes.x1.kind).toEqual({ type: "value" });
+    });
+  });
+
   it("returns the X channel to time with the pinned time option", async () => {
-    const index = await client.channels.create({
-      name: uniqueName("x_index"),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
+    const x = await newStoredChannel(client, DataType.TIMESTAMP);
     const { key } = await renderLinePlot(Toolbar, {
-      linePlot: { channels: { x1: index.key } },
+      linePlot: { channels: { x1: x.key } },
     });
-    fireEvent.click(await findDialogTriggerByText(index.name));
+    fireEvent.click(await findDialogTriggerByText(x.name));
     fireEvent.click(
       await screen.findByText(
         "Automatically uses each channel's time. Best for most needs.",
@@ -684,7 +703,7 @@ describe("lineplot/toolbar/Data", () => {
     );
     await waitFor(async () => {
       const plot = await reader.lineplots.retrieve(key);
-      expect(plot.channels.x1).toBe(0);
+      expect(plot.channels.x1).toBeUndefined();
     });
   });
 });

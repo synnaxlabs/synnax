@@ -16,13 +16,9 @@ import synnax as sy
 from console.case import ConsoleCase
 from console.plot import Plot
 from framework.test_case import Config, param
-from framework.utils import (
-    create_indexed_channel,
-    create_indexed_channels,
-    create_time_index,
-)
+from framework.utils import create_channel, create_channels
 
-CrudeFrame = dict[int, sy.Timestamp | float | np.floating]
+CrudeFrame = dict[int | str, sy.Timestamp | float | np.floating]
 
 # Fixed names shared by every rate instance; the channel_stress sequence runs
 # serially so concurrent instances never contend for the same writers.
@@ -52,56 +48,55 @@ class CalcChannelStress(ConsoleCase):
         super().setup()
         self._start_stress_writer()
 
-    def _create_multiple_channels(
-        self, base_name: str, count: int, index_key: int
-    ) -> list[sy.Channel]:
-        names = [f"{base_name}_{i + 1}" for i in range(count)]
-        return create_indexed_channels(self.client, names, index_key=index_key)
+    def _create_multiple_channels(self, base_name: str, count: int) -> list[sy.Channel]:
+        return create_channels(
+            self.client,
+            [(f"{base_name}_{i + 1}", sy.DataType.FLOAT32) for i in range(count)],
+        )
+
+    def _calculated(self, name: str, expression: str) -> sy.Channel:
+        """Returns the channel named name, which a calculation writes. It creates the
+        calculation when no channel holds the name."""
+        existing = self.client.channels.retrieve([name])
+        if existing:
+            return existing[0]
+        try:
+            calc = self.client.calculations.create(name=name, expression=expression)
+        except sy.PathError:
+            # Another run created the channel first.
+            existing = self.client.channels.retrieve([name])
+            if not existing:
+                raise
+            return existing[0]
+        return self.client.channels.retrieve(calc.output)
 
     def _start_stress_writer(self) -> None:
         """Start the stress writer in a background thread."""
         client = self.client
 
-        timestamp_channel = create_time_index(client, "timestamp_channel")
-
-        constant_channels = self._create_multiple_channels(
-            "constant_value_channel", 2, timestamp_channel.key
-        )
-        sine_channels = self._create_multiple_channels(
-            "sine_wave_channel", 2, timestamp_channel.key
-        )
-        cosine_channel = create_indexed_channel(
+        constant_channels = self._create_multiple_channels("constant_value_channel", 2)
+        sine_channels = self._create_multiple_channels("sine_wave_channel", 2)
+        cosine_channel = create_channel(
             client,
             "cosine_wave_channel",
             data_type=sy.DataType.FLOAT32,
-            index_key=timestamp_channel.key,
         )
-        linear_channels = self._create_multiple_channels(
-            "linear_function_channel", 3, timestamp_channel.key
-        )
-        sine_50_channels = self._create_multiple_channels(
-            "sine_50_channel", 50, timestamp_channel.key
-        )
-        linear_50_channels = self._create_multiple_channels(
-            "linear_50_channel", 50, timestamp_channel.key
-        )
+        linear_channels = self._create_multiple_channels("linear_function_channel", 3)
+        sine_50_channels = self._create_multiple_channels("sine_50_channel", 50)
+        linear_50_channels = self._create_multiple_channels("linear_50_channel", 50)
 
         # Different average calculations
-        calc_avg_sum_div_50_sine = client.channels.create(
-            name="calc_avg_sum_div_50_sine",
-            data_type=sy.DataType.FLOAT32,
-            expression="return ("
+        calc_avg_sum_div_50_sine = self._calculated(
+            "calc_avg_sum_div_50_sine",
+            "return ("
             + " + ".join([f"sine_50_channel_{i + 1}" for i in range(50)])
             + ") / 50.0",
-            retrieve_if_name_exists=True,
         )
 
         running_sum = " + ".join([f"sine_50_channel_{i + 1}" for i in range(50)])
-        calc_avg_explicit_50_sine = client.channels.create(
-            name="calc_avg_explicit_50_sine",
-            data_type=sy.DataType.FLOAT32,
-            expression=f"return ({running_sum}) / 50.0",
-            retrieve_if_name_exists=True,
+        calc_avg_explicit_50_sine = self._calculated(
+            "calc_avg_explicit_50_sine",
+            f"return ({running_sum}) / 50.0",
         )
 
         pairs = [
@@ -109,15 +104,12 @@ class CalcChannelStress(ConsoleCase):
             for i in range(25)
         ]
         pairwise_avg = "(" + " + ".join(pairs) + ") / 25.0"
-        calc_avg_pairwise_50_sine = client.channels.create(
-            name="calc_avg_pairwise_50_sine",
-            data_type=sy.DataType.FLOAT32,
-            expression=f"return {pairwise_avg}",
-            retrieve_if_name_exists=True,
+        calc_avg_pairwise_50_sine = self._calculated(
+            "calc_avg_pairwise_50_sine",
+            f"return {pairwise_avg}",
         )
 
         all_channels = [
-            timestamp_channel,
             *constant_channels,
             *sine_channels,
             cosine_channel,
@@ -139,7 +131,7 @@ class CalcChannelStress(ConsoleCase):
                     if self._stop_event.is_set():
                         break
                     current_time = sy.Timestamp.now()
-                    data_to_write: CrudeFrame = {timestamp_channel.key: current_time}
+                    data_to_write: CrudeFrame = {"time": current_time}
 
                     for j, ch in enumerate(constant_channels):
                         data_to_write[ch.key] = 42.0 + j * 58.0

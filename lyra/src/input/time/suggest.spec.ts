@@ -28,6 +28,18 @@ describe("Input.suggestTimeRange", () => {
     language = result.current;
   });
 
+  it("should accept now as a Date", () => {
+    expect(Input.suggestTimeRange("since 1pm", language, NOW.date())).toEqual(
+      new TimeRange(local(23, 13), NOW),
+    );
+  });
+
+  it("should read now given as a string with no zone as local time", () => {
+    expect(Input.suggestTimeRange("since 1pm", language, "2026-08-23 14:05")).toEqual(
+      new TimeRange(local(23, 13), NOW),
+    );
+  });
+
   it("should read a day and a span of times", () => {
     expect(Input.suggestTimeRange("Yesterday from 1pm to 2pm", language, NOW)).toEqual(
       new TimeRange(local(22, 13), local(22, 14)),

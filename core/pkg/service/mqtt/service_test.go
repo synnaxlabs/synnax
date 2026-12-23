@@ -222,6 +222,31 @@ var _ = Describe("Service", func() {
 			Entry("edge", func(s *mqtt.Service) config.Store { return s.Edge }),
 		)
 
+		It("Should keep an edge tag whose command channel is missing, with no command",
+			func(ctx SpecContext) {
+				data := MustSucceed(MustSucceed(svc.Edge.Decode(
+					ctx,
+					3,
+					msgpack.EncodedJSON{
+						"group":     "plant",
+						"edge_node": "synnax",
+						"tags": []any{map[string]any{
+							"key":  "tag-1",
+							"name": "pressure",
+							"command": map[string]any{
+								"type":    "channel",
+								"channel": 424242,
+							},
+						}},
+					},
+				)).Normalize(ctx, db))
+				Expect(data["tags"]).To(HaveExactElements(SatisfyAll(
+					HaveKeyWithValue("name", "pressure"),
+					HaveKeyWithValue("command", HaveKeyWithValue("type", "none")),
+				)))
+			},
+		)
+
 		It("Should import a v2 read config as the same config at v3", func(
 			ctx SpecContext,
 		) {
@@ -259,6 +284,31 @@ var _ = Describe("Service", func() {
 			Expect(
 				MustSucceed(svc.Read.Decode(ctx, 2, cfg)).Normalize(ctx, db),
 			).To(Equal(v3))
+		})
+
+		It("Should keep a Sparkplug target whose command channel is missing, with "+
+			"no command", func(ctx SpecContext) {
+			b := createBroker(ctx, uuid.New())
+			cfg := msgpack.EncodedJSON{"device": b.Key, "targets": []any{
+				map[string]any{
+					"key":       "valve",
+					"type":      "sparkplug",
+					"group":     "plant",
+					"edge_node": "line1",
+					"tag":       "valve",
+					"command":   map[string]any{"type": "channel", "channel": 999999},
+				},
+			}}
+			normalized := MustSucceed(
+				MustSucceed(svc.Write.Decode(ctx, 3, cfg)).Normalize(ctx, db),
+			)
+			var got mqtt.WriteConfig
+			Expect(normalized.Unmarshal(&got)).To(Succeed())
+			Expect(got.Targets).To(HaveLen(1))
+			target, ok := got.Targets[0].Variant.(mqtt.SparkplugWriteTarget)
+			Expect(ok).To(BeTrue())
+			Expect(target.Tag).To(Equal("valve"))
+			Expect(target.Command.Variant).To(Equal(mqtt.NoneWriteCommand{}))
 		})
 	})
 
@@ -359,20 +409,16 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Read config", func() {
-		// createChannel creates a channel of dt, an index channel when dt is a
-		// timestamp, on the index channel idx otherwise.
+		// createChannel creates a stored channel of dt.
 		createChannel := func(
 			ctx context.Context,
 			dt telem.DataType,
-			idx channel.Channel,
 		) channel.Channel {
 			GinkgoHelper()
 			ch := channel.Channel{
 				Name:        UniqueChannelName(),
 				DataType:    dt,
 				Leaseholder: node.Identity.HostKey,
-				IsIndex:     dt == telem.TimestampT,
-				LocalIndex:  idx.LocalKey,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channels.NewWriter(tx).Create(ctx, &ch)
@@ -382,13 +428,11 @@ var _ = Describe("Service", func() {
 
 		// format is an ICD with a Status message of a timestamp, a float, a string, a
 		// bytes field at the root, and a scaled integer, a Stamped message of a
-		// timestamp with a default, and channels on one index to bind them to.
+		// timestamp with a default, and channels to bind them to.
 		type format struct {
-			ic          icd.ICD
-			m, stamped  icd.Message
-			idx, value  channel.Channel
-			text, count channel.Channel
-			doc         channel.Channel
+			ic                             icd.ICD
+			m, stamped                     icd.Message
+			stamp, value, text, count, doc channel.Channel
 		}
 
 		createFormat := func(ctx context.Context) format {
@@ -418,16 +462,15 @@ var _ = Describe("Service", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icds.NewWriter(tx).Create(ctx, &ic)
 			})).To(Succeed())
-			idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
 			return format{
 				ic:      ic,
 				m:       m,
 				stamped: stamped,
-				idx:     idx,
-				value:   createChannel(ctx, telem.Float64T, idx),
-				text:    createChannel(ctx, telem.StringT, idx),
-				count:   createChannel(ctx, telem.Int64T, idx),
-				doc:     createChannel(ctx, telem.JSONT, idx),
+				stamp:   createChannel(ctx, telem.TimestampT),
+				value:   createChannel(ctx, telem.Float64T),
+				text:    createChannel(ctx, telem.StringT),
+				count:   createChannel(ctx, telem.Int64T),
+				doc:     createChannel(ctx, telem.JSONT),
 			}
 		}
 
@@ -685,9 +728,6 @@ var _ = Describe("Service", func() {
 				"entries.0.messages.0.bindings.0.channel",
 				"scaled field count of kind integer cannot read into channel",
 			),
-			Entry("a tag on an index channel", func(f format) []map[string]any {
-				return []map[string]any{tagOf(f.idx)}
-			}, "entries.0.channel", "is an index channel"),
 			Entry("a tag on a channel that cannot take its values",
 				func(f format) []map[string]any {
 					return []map[string]any{tagOf(f.doc)}
@@ -695,43 +735,36 @@ var _ = Describe("Service", func() {
 				"entries.0.channel",
 				"of data type json cannot take the values of a tag",
 			),
-			Entry("an index field that is not a timestamp",
+			Entry("a time field that is not a timestamp",
 				func(f format) []map[string]any {
 					read := readMessage(f.m, binding(f.m, 1, f.value))
-					read["index"] = fieldKey(f.m, 1)
+					read["time"] = fieldKey(f.m, 1)
 					return []map[string]any{icdEntry("plant/x", f.ic, read)}
 				},
-				"entries.0.messages.0.index",
-				"the index field temp must be a timestamp field",
+				"entries.0.messages.0.time",
+				"the time field temp must be a timestamp field",
 			),
 			Entry(
-				"an index field with a constant default",
+				"a time field with a constant default",
 				func(f format) []map[string]any {
-					read := readMessage(f.stamped, binding(f.stamped, 0, f.idx))
-					read["index"] = fieldKey(f.stamped, 0)
+					read := readMessage(f.stamped, binding(f.stamped, 0, f.stamp))
+					read["time"] = fieldKey(f.stamped, 0)
 					return []map[string]any{icdEntry("plant/x", f.ic, read)}
 				},
-				"entries.0.messages.0.index",
-				"the index field ts cannot take a constant default",
+				"entries.0.messages.0.time",
+				"the time field ts cannot take a constant default",
 			),
-			Entry("an index field with no binding", func(f format) []map[string]any {
-				read := readMessage(f.m, binding(f.m, 1, f.value))
-				read["index"] = fieldKey(f.m, 0)
-				return []map[string]any{icdEntry("plant/x", f.ic, read)}
-			}, "entries.0.messages.0.index", "the index field ts has no binding"),
-			Entry("an index field on a data channel", func(f format) []map[string]any {
-				read := readMessage(f.m, map[string]any{
-					"field": fieldKey(f.m, 0), "channel": f.value.Key(),
-				})
-				read["index"] = fieldKey(f.m, 0)
-				return []map[string]any{icdEntry("plant/x", f.ic, read)}
-			}, "entries.0.messages.0.bindings.0.channel",
-				"field ts of kind timestamp cannot read into channel"),
-			Entry("a data field on an index channel", func(f format) []map[string]any {
-				read := readMessage(f.m, binding(f.m, 0, f.idx))
-				return []map[string]any{icdEntry("plant/x", f.ic, read)}
-			}, "entries.0.messages.0.bindings.0.channel",
-				"because only the index field can. Bind field ts to a data channel"),
+			Entry("a time field on a channel that is not a timestamp",
+				func(f format) []map[string]any {
+					read := readMessage(f.m, map[string]any{
+						"field": fieldKey(f.m, 0), "channel": f.value.Key(),
+					})
+					read["time"] = fieldKey(f.m, 0)
+					return []map[string]any{icdEntry("plant/x", f.ic, read)}
+				},
+				"entries.0.messages.0.bindings.0.channel",
+				"field ts of kind timestamp cannot read into channel",
+			),
 			Entry("a channel that two entries write", func(f format) []map[string]any {
 				return []map[string]any{
 					icdEntry(
@@ -772,47 +805,12 @@ var _ = Describe("Service", func() {
 					"entries.0.channel"),
 		)
 
-		// A draft can hold these. Configure refuses them.
-		DescribeTable("Should accept entries that stamp one index channel",
-			func(ctx SpecContext, build func(f format) []map[string]any) {
-				f := createFormat(ctx)
-				Expect(prepare(ctx, readConfigOf(build(f)...))).To(Succeed())
-			},
-			Entry("two messages", func(f format) []map[string]any {
-				return []map[string]any{
-					icdEntry(
-						"plant/a",
-						f.ic,
-						readMessage(f.m, binding(f.m, 1, f.value)),
-					),
-					icdEntry(
-						"plant/b",
-						f.ic,
-						readMessage(f.m, binding(f.m, 2, f.text)),
-					),
-				}
-			}),
-			Entry("two tags", func(f format) []map[string]any {
-				tag := func(name string, ch channel.Channel) map[string]any {
-					return map[string]any{
-						"key":       name,
-						"type":      "sparkplug",
-						"group":     "plant",
-						"edge_node": "line1",
-						"tag":       name,
-						"channel":   ch.Key(),
-					}
-				}
-				return []map[string]any{tag("temp", f.value), tag("state", f.text)}
-			}),
-		)
-
 		Describe("Import", func() {
-			// v1 is a v1 read config with one plain entry that reads an index field
+			// v1 is a v1 read config with one plain entry that reads its time field
 			// and a field into channels, and holds a disabled field. The field has
 			// enums as its enum values.
 			v1 := func(
-				idx, value channel.Channel,
+				at, value channel.Channel,
 				enums ...payload.EnumEntry,
 			) msgpack.EncodedJSON {
 				return msgpack.EncodedJSON{"entries": []any{map[string]any{
@@ -825,7 +823,7 @@ var _ = Describe("Service", func() {
 						map[string]any{
 							"key":         "time",
 							"name":        "Time",
-							"channel":     idx.Key(),
+							"channel":     at.Key(),
 							"pointer":     "/ts",
 							"data_type":   "timestamp",
 							"time_format": "unix_sec",
@@ -850,11 +848,11 @@ var _ = Describe("Service", func() {
 
 			It("Should move the fields of a v1 config into an ICD named after its task",
 				func(ctx SpecContext) {
-					idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
-					value := createChannel(ctx, telem.Float32T, idx)
+					at := createChannel(ctx, telem.TimestampT)
+					value := createChannel(ctx, telem.Float32T)
 					data := MustSucceed(
 						MustSucceed(
-							svc.Read.Decode(ctx, 1, v1(idx, value)),
+							svc.Read.Decode(ctx, 1, v1(at, value)),
 						).Normalize(ctx, db),
 					)
 					key := MustSucceed(tasks.Create(ctx, svc.Read, data))
@@ -888,12 +886,11 @@ var _ = Describe("Service", func() {
 					Expect(kinds).To(Equal([]payload.Kind{
 						payload.KindTimestamp, payload.KindFloat, payload.KindInteger,
 					}))
-					index := fieldKey(m, 0)
+					stamp := fieldKey(m, 0)
 					Expect(entry.Messages).To(Equal([]icd.ReadMessage{{
 						Message: m.Key,
-						Index:   &index,
+						Time:    &stamp,
 						Bindings: []icd.ReadBinding{
-							{Field: index, Channel: idx.Key()},
 							{Field: fieldKey(m, 1), Channel: value.Key()},
 						},
 					}}))
@@ -902,10 +899,10 @@ var _ = Describe("Service", func() {
 
 			It("Should give a field of a v1 config with enum values states of an "+
 				"enumeration it creates", func(ctx SpecContext) {
-				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
-				value := createChannel(ctx, telem.Float32T, idx)
+				at := createChannel(ctx, telem.TimestampT)
+				value := createChannel(ctx, telem.Float32T)
 				data := MustSucceed(MustSucceed(svc.Read.Decode(ctx, 1, v1(
-					idx,
+					at,
 					value,
 					payload.EnumEntry{Label: "LOW", Value: 1},
 					payload.EnumEntry{Label: "HIGH", Value: 2},
@@ -998,6 +995,39 @@ var _ = Describe("Service", func() {
 					before := hash(ctx)
 					set(ctx, pointerPath(f.m, 1), "/temperature")
 					Expect(hash(ctx)).ToNot(Equal(before))
+				},
+			)
+
+			It("Should change when the data type of a channel the task binds changes",
+				func(ctx SpecContext) {
+					before := hash(ctx)
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						_, err := channels.NewWriter(tx).Apply(
+							ctx,
+							f.value.Key(),
+							channel.NewSetAction(channel.SetPayload{
+								Path:  []string{"data_type"},
+								Value: telem.Float32T,
+							}),
+						)
+						return err
+					})).To(Succeed())
+					Expect(hash(ctx)).ToNot(Equal(before))
+				},
+			)
+
+			It("Should not change when a channel the task binds is renamed",
+				func(ctx SpecContext) {
+					before := hash(ctx)
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return channels.NewWriter(tx).Rename(
+							ctx,
+							f.value.Key(),
+							UniqueChannelName(),
+							false,
+						)
+					})).To(Succeed())
+					Expect(hash(ctx)).To(Equal(before))
 				},
 			)
 
@@ -1217,6 +1247,39 @@ var _ = Describe("Service", func() {
 					Expect(found).To(BeEmpty())
 				},
 			)
+		})
+
+		It("Should change the config hash when the data type of a command channel "+
+			"changes", func(ctx SpecContext) {
+			ic, m, _ := createSetpoint(ctx)
+			cmd := createCommand(ctx, telem.Float64T)
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"targets": []any{
+					messageTarget("plant/x", ic, m, channelBinding(m, 0, cmd)),
+				},
+			}))
+			hash := func() string {
+				GinkgoHelper()
+				var t task.Task
+				Expect(tasks.NewRetrieve().
+					Where(task.MatchKeys(key)).
+					Entry(&t).
+					Exec(ctx, db)).To(Succeed())
+				return t.ConfigHash
+			}
+			before := hash()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := channels.NewWriter(tx).Apply(
+					ctx,
+					cmd.Key(),
+					channel.NewSetAction(channel.SetPayload{
+						Path:  []string{"data_type"},
+						Value: telem.Int32T,
+					}),
+				)
+				return err
+			})).To(Succeed())
+			Expect(hash()).ToNot(Equal(before))
 		})
 
 		It("Should default a plain write target to QoS 1 and not retained", func(
@@ -1676,13 +1739,35 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	DescribeTable("Should reject a scan config whose rate is not positive",
-		func(ctx SpecContext, rate float64) {
+	DescribeTable("Should reject a scan config whose rate the Core cannot run",
+		func(ctx SpecContext, rate float64, msg string) {
 			Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
 				"rate": rate,
-			})).Error().To(MatchError(ContainSubstring("rate: must be greater than 0")))
+			})).Error().To(MatchError(ContainSubstring(msg)))
 		},
-		Entry("zero", 0.0),
-		Entry("negative", -1.0),
+		Entry("zero", 0.0, "rate: must be greater than 0"),
+		Entry("negative", -1.0, "rate: must be greater than 0"),
+		Entry("above 1 GHz", 2e9, "rate: must be less than or equal to 1e+09"),
 	)
+
+	It("Should bound an imported scan rate above 1 GHz by its version", func(
+		ctx SpecContext,
+	) {
+		in := msgpack.EncodedJSON{"rate": 1e10}
+		By("Refusing an import at the current version as a save refuses it")
+		_, saveErr := svc.Scan.Prepare(ctx, db, uuid.New(), "", in)
+		Expect(saveErr).To(MatchError(ContainSubstring(
+			"rate: must be less than or equal to 1e+09",
+		)))
+		current := MustSucceed(MustSucceed(svc.Scan.Decode(
+			ctx, svc.Scan.Version(), in,
+		)).Normalize(ctx, db))
+		Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", current)).
+			Error().To(MatchError(saveErr.Error()))
+		By("Lowering the rate of an older import to 1 GHz")
+		older := MustSucceed(MustSucceed(svc.Scan.Decode(
+			ctx, svc.Scan.Version()-1, in,
+		)).Normalize(ctx, db))
+		Expect(older["rate"]).To(BeNumerically("==", 1e9))
+	})
 })

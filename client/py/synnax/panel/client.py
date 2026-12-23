@@ -12,7 +12,7 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
-from synnax import group as group_, project as project_, user as user_
+from synnax import project as project_, user as user_
 from synnax.panel import actions_gen
 from synnax.panel.types_gen import (
     Cursor,
@@ -38,7 +38,7 @@ class _CreateResponse(BaseModel):
 
 
 class Client:
-    """Client for creating, retrieving, renaming, and deleting panels on a Synnax
+    """Client for creating, retrieving, editing, and deleting panels on a Synnax
     Core. A panel is a tree of visualization tabs owned by a project.
     """
 
@@ -96,8 +96,23 @@ class Client:
         :param key: The key of the panel to rename.
         :param name: The new name for the panel.
         """
-        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = DispatchRequest[Key, actions_gen.SetAction](key=key, actions=[action])
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a panel, in order, in one transaction.
+
+        :param key: The key of the panel.
+        :param actions: The actions to apply, such as ``panel.insert_tabs`` and
+            ``panel.split_tab``.
+        :raises NotFoundError: If no panel has the given key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/panel/dispatch", req, Empty)
 
     @overload
@@ -106,8 +121,6 @@ class Client:
         *,
         key: Key,
         projects: project_.Key | list[project_.Key] = ...,
-        groups: group_.Key | list[group_.Key] = ...,
-        grouped: bool = ...,
         owners: user_.Key | list[user_.Key] = ...,
         owned: bool = ...,
         and_: list[WhereInput] = ...,
@@ -124,8 +137,6 @@ class Client:
         *,
         key: filter.SetInput[Key] = ...,
         projects: project_.Key | list[project_.Key] = ...,
-        groups: group_.Key | list[group_.Key] = ...,
-        grouped: bool = ...,
         owners: user_.Key | list[user_.Key] = ...,
         owned: bool = ...,
         and_: list[WhereInput] = ...,
@@ -143,8 +154,6 @@ class Client:
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
         projects: project_.Key | list[project_.Key] = ...,
-        groups: group_.Key | list[group_.Key] = ...,
-        grouped: bool = ...,
         owners: user_.Key | list[user_.Key] = ...,
         owned: bool = ...,
         and_: list[WhereInput] = ...,
@@ -183,9 +192,6 @@ class Client:
         :param where: A filter tree that the panels must also match.
         :param keys: Keeps panels with one of these keys.
         :param projects: Keeps the panels owned by any of these projects.
-        :param groups: Keeps panels in any of these groups.
-        :param grouped: Keeps only panels in a group when True, and only panels in no
-            group when False.
         :param owners: Keeps the drafts of any of these users.
         :param owned: Keeps only drafts when True, and only shared panels when False.
         :param search_term: A fuzzy search term matched against panel names.

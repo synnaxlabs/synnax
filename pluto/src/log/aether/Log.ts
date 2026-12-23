@@ -14,11 +14,11 @@ import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import {
+  baselineY,
   drawMatches,
   drawRows,
   drawScrollbar,
   drawSelection,
-  inkOffsetY,
   type Matches,
   type Paint,
   paletteOf,
@@ -82,8 +82,8 @@ export const logStateZ = log.logZ
     region: box.box,
     // Whether the view is paused. Main sets it only when it creates the log.
     scrolling: z.boolean(),
-    // Whether lines streamed in since the log paused.
-    unread: z.boolean().default(false),
+    // Whether lines streamed in that the paused view has not shown.
+    unseen: z.boolean().default(false),
     empty: z.boolean(),
     loading: z.boolean().default(false),
     blank: z.boolean().default(false),
@@ -220,8 +220,6 @@ export class Log
   private anchors: Anchors = {};
   // The position to return to, until the entries reach it.
   private seeking: bigint | null = null;
-  // The source and its streamed line count when the log paused. Null while live.
-  private pausedAt: { source: LogSource; streamed: number } | null = null;
   private readonly wideRows: Lines["wideRows"] = new WeakMap();
   private readonly matches = new WeakMap<LogEntry, Matches & { pattern: RegExp }>();
   // Whether a press drags the end of the selection.
@@ -278,7 +276,7 @@ export class Log
     i.lineHeight = i.theme.typography[s.font].size * i.theme.sizes.base;
     i.charWidth = i.render.text.width("M", i.font);
     const metrics = i.render.text.metrics("0M[]g_", i.font);
-    i.selectionOffsetY = inkOffsetY(metrics, i.lineHeight);
+    i.baselineY = baselineY(metrics, i.lineHeight);
     const colorChanged =
       !color.equals(s.color, prev.color) || s.channelColors !== prev.channelColors;
     if (colorChanged || i.prefixColors == null)
@@ -313,7 +311,7 @@ export class Log
     this.syncStatus();
     i.stopListeningTelem?.();
     i.stopListeningTelem = i.telem.onChange(() => this.handleChange());
-    this.syncUnread();
+    this.syncUnseen();
     this.loadNearEdges();
     if (!this.state.visible) return i.render.loop.remove(this.renderKey);
     this.requestRender("layout");
@@ -323,7 +321,7 @@ export class Log
     this.entries = this.internal.telem.value().data;
     this.reanchor();
     this.syncStatus();
-    this.syncUnread();
+    this.syncUnseen();
     // A page that kept no lines under the filter waits for a scroll to read on, unless
     // the view still seeks its time.
     if (this.seeking != null || this.internal.telem.wrapped.stalled !== true)
@@ -405,7 +403,6 @@ export class Log
   // status syncs after the reads start, and after a resume that cancels one.
   private moved(): void {
     this.setAnchors();
-    this.syncUnread();
     this.loadNearEdges();
     this.syncStatus();
     if (this.state.visible) this.requestRender("layout");
@@ -419,7 +416,7 @@ export class Log
   }
 
   private resume(): void {
-    this.setState((s) => ({ ...s, scrolling: false }));
+    this.setState((s) => ({ ...s, scrolling: false, unseen: false }));
     this.internal.telem.wrapped.resume?.();
   }
 
@@ -452,14 +449,10 @@ export class Log
     if (this.entries.length - offset <= LOAD_MARGIN) wrapped.loadNewer?.();
   }
 
-  private syncUnread(): void {
-    const source = this.internal.telem.wrapped;
-    const streamed = source.streamedLines ?? 0;
-    if (!this.state.scrolling) this.pausedAt = null;
-    // A new source counts from zero, so the mark restarts from it.
-    else if (this.pausedAt?.source !== source) this.pausedAt = { source, streamed };
-    const unread = this.pausedAt != null && streamed > this.pausedAt.streamed;
-    if (unread !== this.state.unread) this.setState((s) => ({ ...s, unread }));
+  private syncUnseen(): void {
+    const arrived = this.internal.telem.wrapped.arrived?.() ?? false;
+    const unseen = this.state.scrolling && (this.state.unseen || arrived);
+    if (unseen !== this.state.unseen) this.setState((s) => ({ ...s, unseen }));
   }
 
   // A loading log is not empty, since its stored entries have not arrived yet.
@@ -584,8 +577,7 @@ export class Log
     this.anchors = { ...anchorsOf(entries, state), scroll };
   }
 
-  // Moves the paused view and the selection back onto their anchored entries. An
-  // evicted anchor maps to the oldest entry.
+  // Moves the paused view and the selection back onto their anchored entries.
   private reanchor(): void {
     const { scrolling } = this.state;
     const { scroll } = this.anchors;

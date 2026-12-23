@@ -47,6 +47,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/synnax/pkg/service/video"
 	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
@@ -135,6 +136,22 @@ var _ = Describe("Change channels", func() {
 	newLabel := func() label.Label {
 		return label.Label{Key: uuid.New(), Name: "change-channel", Color: labelColor}
 	}
+	createVideos := func(ctx SpecContext, videos ...video.Video) {
+		GinkgoHelper()
+		p := project.Project{Name: "change-channel"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := svc.Project.NewWriter(tx).Create(ctx, &p); err != nil {
+				return err
+			}
+			for i := range videos {
+				videos[i].Project = &p.Key
+			}
+			return svc.Video.NewWriter(tx).CreateMany(ctx, &videos)
+		})).To(Succeed())
+	}
+	newVideo := func() video.Video {
+		return video.Video{Key: uuid.New(), Name: "change-channel"}
+	}
 	createColors := func(ctx SpecContext, named ...color.Named) {
 		GinkgoHelper()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -142,6 +159,7 @@ var _ = Describe("Change channels", func() {
 		})).To(Succeed())
 	}
 	newColor := func() color.Named {
+		GinkgoHelper()
 		return color.Named{
 			Key:   uuid.New(),
 			Name:  "change-channel",
@@ -279,6 +297,37 @@ var _ = Describe("Change channels", func() {
 			},
 		),
 		Entry(
+			"a video view action",
+			"sy_video_set",
+			func(SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				readable, denied := newVideo(), newVideo()
+				return video.ResourceID(readable.Key), func(ctx SpecContext) {
+					GinkgoHelper()
+					createVideos(ctx, readable, denied)
+				}
+			},
+		),
+		Entry(
+			"a video view delete",
+			"sy_video_delete",
+			func(ctx SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				readable, denied := newVideo(), newVideo()
+				createVideos(ctx, readable, denied)
+				return video.ResourceID(readable.Key), func(ctx SpecContext) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.Video.NewWriter(tx).Delete(
+							ctx,
+							readable.Key,
+							denied.Key,
+						)
+					})).To(Succeed())
+				}
+			},
+		),
+		Entry(
 			"an enumeration set",
 			"sy_enumeration_set",
 			func(SpecContext) (resource.ID, change) {
@@ -390,7 +439,7 @@ var _ = Describe("Change channels", func() {
 					return w.Create(ctx, &denied)
 				})).To(Succeed())
 				valueNode := func(key string, ch channel.Key) schematic.Node {
-					var value schematic.ValueNodeConfig
+					var value schematic.ReadoutNodeConfig
 					value.SetDefaults()
 					value.Channel = ch
 					return schematic.Node{
@@ -442,7 +491,7 @@ var _ = Describe("Change channels", func() {
 			return svc.Arc.NewWriter(tx).Create(ctx, &a)
 		})).To(Succeed())
 		tsk := task.Task{
-			Rack:   rk.Key,
+			Rack:   new(rk.Key),
 			Name:   "deployed",
 			Type:   arc.TaskType,
 			Config: msgpack.EncodedJSON{"arc_key": a.Base().Key.String()},
@@ -503,7 +552,7 @@ var _ = Describe("Change channels", func() {
 		)
 		createSchematic := func(name string, key channel.Key) {
 			GinkgoHelper()
-			var value schematic.ValueNodeConfig
+			var value schematic.ReadoutNodeConfig
 			value.SetDefaults()
 			value.Channel = key
 			sch := schematic.Schematic{
@@ -575,7 +624,7 @@ var _ = Describe("Change channels", func() {
 			}
 			createReading := func(name string, key channel.Key) schematic.Schematic {
 				GinkgoHelper()
-				var value schematic.ValueNodeConfig
+				var value schematic.ReadoutNodeConfig
 				value.SetDefaults()
 				value.Channel = key
 				sch := schematic.Schematic{
@@ -1102,10 +1151,10 @@ var _ = Describe("Change channels", func() {
 
 		Describe("Channel actions", func() {
 			type batch = actions.Scoped[channel.Key, channel.Action]
-			setsExpression := func(b batch) bool {
+			setsCalculation := func(b batch) bool {
 				return slices.ContainsFunc(b.Actions, func(a channel.Action) bool {
 					return a.Set != nil &&
-						slices.Equal(a.Set.Path, []string{"expression"})
+						slices.Equal(a.Set.Path, []string{"calculation"})
 				})
 			}
 			createOn := func(ctx SpecContext, output, in channel.Channel) calculation.Key {
@@ -1187,7 +1236,7 @@ var _ = Describe("Change channels", func() {
 					rename(ctx, witness)
 					var calculated []any
 					for _, b := range through(witness) {
-						Expect(setsExpression(b)).To(BeFalse())
+						Expect(setsCalculation(b)).To(BeFalse())
 						if b.Key != output.Key() {
 							continue
 						}
@@ -1218,14 +1267,14 @@ var _ = Describe("Change channels", func() {
 					rename(ctx, witness)
 					Expect(through(witness)).To(ContainElement(SatisfyAll(
 						HaveField("Key", output.Key()),
-						Satisfy(setsExpression),
+						Satisfy(setsCalculation),
 					)))
 				},
 				SpecTimeout(30*time.Second),
 			)
 
 			It(
-				"Should send the create of a new output with no expression to a subject "+
+				"Should send the create of a new output with no calculation to a subject "+
 					"that cannot read its calculation",
 				func(ctx SpecContext) {
 					in, witness := virtual(ctx), virtual(ctx)
@@ -1235,12 +1284,12 @@ var _ = Describe("Change channels", func() {
 					received := through(witness)
 					Expect(received).To(ContainElement(SatisfyAll(
 						HaveField("Key", c.Output),
-						HaveField("Actions", ContainElement(HaveField(
-							"Create.Channel.Expression",
-							BeEmpty(),
-						))),
+						HaveField(
+							"Actions",
+							ContainElement(HaveField("Create", Not(BeNil()))),
+						),
 					)))
-					Expect(received).ToNot(ContainElement(Satisfy(setsExpression)))
+					Expect(received).ToNot(ContainElement(Satisfy(setsCalculation)))
 				},
 				SpecTimeout(30*time.Second),
 			)

@@ -20,6 +20,7 @@ export {
   viaTLSProxy,
 } from "@/connector";
 export {
+  type CertificateProblem,
   EOF,
   FreighterError,
   HTTPStatusError,
@@ -33,6 +34,7 @@ export {
   Timeout,
   Unreachable,
   UntrustedCertificate,
+  type UntrustedCertificateOptions,
 } from "@/errors";
 export type { FileEncoding, FileOptions, FileTransport, UploadBody } from "@/file";
 export { HTTPClient, type HTTPClientConfig, REQUEST_SIZE_LIMIT } from "@/http";

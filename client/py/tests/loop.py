@@ -20,6 +20,7 @@ class LoopResponse:
         self.received = False
 
     def request(self) -> None:
+        self._reply.clear()
         self._loop.call_soon_threadsafe(self._reply.set)
 
     def wait(self) -> None:

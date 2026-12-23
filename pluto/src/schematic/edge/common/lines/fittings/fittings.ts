@@ -11,27 +11,9 @@ import type { schematic } from "@synnaxlabs/client";
 import { xy } from "@synnaxlabs/x";
 
 import { Part } from "@/schematic/node/common/part";
+import { Sketch } from "@/schematic/node/common/sketch";
 
-const n = (v: number): number => Math.round(v * 100) / 100;
-
-/** box is a rectangle from x0 to x1 and y0 to y1 with corners of radius r. */
-const box = (x0: number, x1: number, y0: number, y1: number, r: number = 0): string => {
-  const k = Math.min(r, (x1 - x0) / 2, (y1 - y0) / 2);
-  if (k <= 0) return `M${n(x0)} ${n(y0)}H${n(x1)}V${n(y1)}H${n(x0)}Z`;
-  const a = `A${n(k)} ${n(k)} 0 0 1`;
-  return (
-    `M${n(x0 + k)} ${n(y0)}H${n(x1 - k)}${a} ${n(x1)} ${n(y0 + k)}V${n(y1 - k)}` +
-    `${a} ${n(x1 - k)} ${n(y1)}H${n(x0 + k)}${a} ${n(x0)} ${n(y1 - k)}V${n(y0 + k)}` +
-    `${a} ${n(x0 + k)} ${n(y0)}Z`
-  );
-};
-
-const poly = (points: Array<[number, number]>): string =>
-  `M${points.map(([x, y]) => `${n(x)} ${n(y)}`).join("L")}Z`;
-
-const dot = (x: number, y: number, r: number): string =>
-  `M${n(x - r)} ${n(y)}A${n(r)} ${n(r)} 0 1 0 ${n(x + r)} ${n(y)}` +
-  `A${n(r)} ${n(r)} 0 1 0 ${n(x - r)} ${n(y)}Z`;
+const { round: n, box, polygon: poly, dot } = Sketch;
 
 /** Look is what a line draws where it meets a part: the ends look of a symbol or a tee,
  * a mate, or the body of an olet or block tee. A mate is the pipe's own ring of a
@@ -41,6 +23,8 @@ export type Look = schematic.Ends | "mate" | "olet" | "block";
 /** Fitting is the look a line draws at one of its ends, and where. */
 export interface Fitting {
   look: Look;
+  /** origin follows the port when a tube eases off its editing axis. */
+  origin?: xy.XY;
   /** at is how far into the line from its end the look starts. */
   at: number;
   /** half is the half width the look draws for, the line's own when absent. */
@@ -176,14 +160,19 @@ const shapes = (look: Look, a: number): Shapes => {
 /** frame returns the frame that draws shapes at the end of points, where first is true
  * for the end at points[0], starting at along the line. It returns null for a line
  * with no length. */
-const frame = (points: xy.XY[], first: boolean, at: number): Part.Frame | null => {
+const frame = (
+  points: xy.XY[],
+  first: boolean,
+  at: number,
+  origin?: xy.XY,
+): Part.Frame | null => {
   const start = first ? points[0] : points[points.length - 1];
   const step = first ? 1 : -1;
   for (let i = first ? 1 : points.length - 2; i >= 0 && i < points.length; i += step) {
     const len = xy.distance(start, points[i]);
     if (len === 0) continue;
     const u = xy.scale(xy.sub(points[i], start), 1 / len);
-    const o = xy.translate(start, xy.scale(u, at));
+    const o = xy.translate(origin ?? start, xy.scale(u, at));
     return {
       origin: { x: n(o.x), y: n(o.y) },
       along: { x: n(u.x), y: n(u.y) },
@@ -203,12 +192,12 @@ interface Placed {
 /** place returns the shapes of fitting at the end of points that first names, for a
  * line of half width half. It returns null for a line with no length. */
 const place = (
-  { look, at, half: own }: Fitting,
+  { look, at, half: own, origin }: Fitting,
   points: xy.XY[],
   first: boolean,
   half: number,
 ): Placed | null => {
-  const f = frame(points, first, at);
+  const f = frame(points, first, at, origin);
   if (f == null) return null;
   const { walls, over, ground } = shapes(look, own ?? half);
   return {

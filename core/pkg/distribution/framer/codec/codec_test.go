@@ -1352,6 +1352,48 @@ var _ = Describe("Codec", func() {
 
 	Describe("Alignment Compression", func() {
 		It(
+			"Should keep a stamp for each sample of two channels on one clock when the "+
+				"second ends first",
+			func(ctx SpecContext) {
+				const clock, first, second channel.Key = 5, 6, 8
+				at := func(s telem.Series, sample uint32) telem.Series {
+					s.Clock = uint32(clock)
+					s.Alignment = telem.NewAlignment(3, sample)
+					return s
+				}
+				src := frame.NewMulti(
+					channel.Keys{first, clock, first, clock, second, second, clock},
+					[]telem.Series{
+						at(telem.NewSeriesV[float32](1, 2, 3), 2),
+						at(telem.NewSeriesSecondsTSV(1, 2, 3), 2),
+						at(telem.NewSeriesV[float32](4, 5, 6), 5),
+						at(telem.NewSeriesSecondsTSV(4, 5, 6), 5),
+						at(telem.NewSeriesV[float32](1, 2, 3), 2),
+						at(telem.NewSeriesV[float32](4, 5), 5),
+						at(telem.NewSeriesSecondsTSV(4, 5), 5),
+					},
+				)
+				c := codec.NewStatic(
+					channel.Keys{first, second},
+					[]telem.DataType{telem.Float32T, telem.Float32T},
+				)
+				decoded := MustSucceed(c.Decode(MustSucceed(c.Encode(ctx, src))))
+				Expect(decoded.Get(first).Series).To(HaveLen(1))
+				Expect(decoded.Get(second).Series).To(HaveLen(1))
+				times := decoded.Times()
+				for i, key := range decoded.RawKeys() {
+					if key == clock {
+						continue
+					}
+					for k, v := range decoded.RawSeriesAt(i).Unmarshal[float32]() {
+						Expect(times[i].ValueAt[telem.TimeStamp](k)).
+							To(Equal(telem.TimeStamp(v) * telem.SecondTS))
+					}
+				}
+			},
+		)
+
+		It(
 			"Should merge two contiguous series for the same channel",
 			func(ctx SpecContext) {
 				keys := channel.Keys{1}
@@ -1962,6 +2004,43 @@ func BenchmarkEncodeShapes(b *testing.B) {
 	for _, sh := range gateShapes {
 		b.Run(fmt.Sprintf("%dx%d", sh[0], sh[1]), func(b *testing.B) {
 			cd, fr := shapeOf(sh[0], sh[1])
+			steadyFrame(b, cd, fr)
+			w := bytes.NewBuffer(nil)
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := cd.EncodeStream(b.Context(), w, fr); err != nil {
+					b.Fatal(err)
+				}
+				w.Reset()
+			}
+		})
+	}
+}
+
+// BenchmarkEncodeClocks encodes a steady frame of float32 series, each on its own
+// clock, beside the time series of each clock.
+func BenchmarkEncodeClocks(b *testing.B) {
+	for _, n := range []int{4, 1_000} {
+		b.Run(fmt.Sprintf("clocks=%d", n), func(b *testing.B) {
+			var (
+				keys      = make(channel.Keys, n)
+				dataTypes = make([]telem.DataType, n)
+				frKeys    = make(channel.Keys, 0, 2*n)
+				series    = make([]telem.Series, 0, 2*n)
+			)
+			for i := range keys {
+				keys[i] = channel.Key(i + 1)
+				dataTypes[i] = telem.Float32T
+				clock := uint32(n + i + 1)
+				frKeys = append(frKeys, keys[i], channel.Key(clock))
+				series = append(
+					series,
+					clocked(telem.NewSeriesV[float32](1), clock),
+					clocked(telem.NewSeriesSecondsTSV(1), clock),
+				)
+			}
+			cd := codec.NewStatic(keys, dataTypes)
+			fr := frame.NewMulti(frKeys, series)
 			steadyFrame(b, cd, fr)
 			w := bytes.NewBuffer(nil)
 			b.ReportAllocs()

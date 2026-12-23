@@ -116,7 +116,7 @@ jobs:
         run: |
           .github/scripts/go_mod_download.sh alamos/go arc/go cesium core freighter/go \
             freighter/integration gorp oracle x/go
-      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         if: env.PLACEHOLDER != 'true'
         with:
           languages: ${{ matrix.language }}
@@ -124,7 +124,7 @@ jobs:
           queries: security-extended
           config-file:
             ${{ matrix.language == 'c-cpp' && './.github/codeql/c-cpp.yaml' || '' }}
-      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         if: env.PLACEHOLDER != 'true'
         with:
           category: /language:${{ matrix.language }}
@@ -140,7 +140,7 @@ jobs:
           EOF
       # The wait polls the REST API, which every job shares. The gate already waits for
       # an analysis of each language, and an empty analysis has nothing to fail on.
-      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         if: env.PLACEHOLDER == 'true'
         with:
           sarif_file: ${{ runner.temp }}/placeholder.sarif
@@ -166,6 +166,30 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout the default branch scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.repository.default_branch }}
@@ -236,7 +260,29 @@ jobs:
           exit 1
 
       - name: Checkout the scripts
+        id: scripts-checkout
         if: github.event_name == 'pull_request'
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -256,9 +302,67 @@ jobs:
             /language:go /language:javascript-typescript /language:python \
             /language:rust
 
+  # A bot's pull request gets its review request only once this gate passes, so a pass
+  # starts Check - Review again. A job with no status check skips when any ancestor
+  # skipped, so this one checks the result of the gate.
+  review:
+    name: Relay the pass
+    needs: gate
+    if:
+      ${{ !cancelled() && needs.gate.result == 'success' && github.event_name ==
+      'pull_request' && github.event.pull_request.head.repo.full_name ==
+      github.repository && github.actor != 'dependabot[bot]' }}
+    runs-on: [self-hosted, control]
+    permissions:
+      actions: write
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout the default branch scripts
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Checkout the default branch scripts (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Start Check - Review
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          .github/scripts/gh_api.sh \
+            "repos/$GH_REPO/actions/workflows/check.review.yaml/dispatches" \
+            -X POST -f ref="$REF" -f "inputs[pr]=$PR"
+
   relay-failure:
     name: Relay the failure
-    needs: [changes, analyze, gate, shepherd]
+    needs: [changes, analyze, gate, shepherd, review]
     if:
       always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure')
     permissions:

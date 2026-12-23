@@ -95,11 +95,9 @@ class TestMultiprocessing:
             with pytest.raises(TypeError, match="Pass its key or name"):
                 pickle.dumps(record)
 
-    def test_open_streams(
-        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
-    ) -> None:
+    def test_open_streams(self, client: sy.Synnax, stored_channel: sy.Channel) -> None:
         """Should refuse to pickle a writer, streamer, iterator, or controller."""
-        keys = [c.key for c in indexed_pair]
+        keys = [stored_channel.key]
         with (
             client.open_writer(sy.Timestamp.now(), keys) as writer,
             client.open_streamer(keys) as streamer,
@@ -139,18 +137,24 @@ class _FakeCoreHandler(BaseHTTPRequestHandler):
         req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         code = 200
         res: dict[str, Any] = {}
+        subject = {"type": "user", "key": str(uuid.uuid4())}
+        session = {
+            "key": str(uuid.uuid4()),
+            "subject": subject,
+            "credential": str(uuid.uuid4()),
+            "last_active": 0,
+        }
         if "/auth/session/create" in self.path:
             core.proofs.append(req["proof"])
             core.answer_logins.wait(_TIMEOUT)
-            session = {
-                "key": str(uuid.uuid4()),
-                "subject": {"type": "user", "key": str(uuid.uuid4())},
-                "credential": str(uuid.uuid4()),
-                "last_active": 0,
-            }
             res = {"token": "token", "session": session}
             if core.reject:
                 code, res = 400, {"type": "sy.auth", "data": "wrong password"}
+        elif "/auth/password/set" in self.path:
+            res = {"token": "token", "session": session}
+        elif "/auth/api-key/rotate" in self.path:
+            key = {"subject": subject, "name": "k", "created": 0, "expires": 1}
+            res = {"token": "syk_rotated", "key": key}
         elif "/auth/session/delete" in self.path:
             core.logouts += 1
         elif "/connectivity/check" in self.path:
@@ -250,6 +254,21 @@ class TestPickle:
         assert _send(client).auth.authenticated
         assert [p["username"] for p in core.proofs] == ["ada", "grace"]
 
+    def test_changed_password(self, core: _FakeCore) -> None:
+        """Should log in with the password that the client set for itself."""
+        client = core.connect()
+        client.auth.passwords.set("new", current_password=_PASSWORD)
+        assert _send(client).auth.authenticated
+        uses_new = core.proofs[1]["password"] == "new"
+        assert uses_new
+
+    def test_rotated_api_key(self, core: _FakeCore) -> None:
+        """Should log in with the new token of a rotated API key."""
+        client = core.connect(username=None, password=None, api_key="syk_first")
+        client.auth.rotate_api_key()
+        assert _send(client).auth.authenticated
+        assert [p["key"] for p in core.proofs] == ["syk_first", "syk_rotated"]
+
     def test_sub_clients(self, core: _FakeCore) -> None:
         """Should refuse to pickle any sub-client."""
         client = core.connect()
@@ -258,6 +277,8 @@ class TestPickle:
         for name in [*names, "auth", "connectivity"]:
             with pytest.raises(_REFUSALS):
                 pickle.dumps(getattr(client, name))
+        with pytest.raises(_REFUSALS):
+            pickle.dumps(client.auth.oidc)
 
     def test_tasks(self, core: _FakeCore) -> None:
         """Should refuse to pickle a task that holds connections, and a typed task
@@ -365,8 +386,11 @@ class TestPickle:
             core.shutdown()
             core.server_close()
         ctx = multiprocessing.get_context("spawn")
+        # Not apply_async: its result wakes get() before the result thread writes to
+        # the pool's notifier, and on Windows that write can overlap the write of
+        # Pool.__exit__. map_async writes first.
         with ctx.Pool(1) as pool, pytest.raises(error):
-            pool.apply_async(_check_client, (client,)).get(_TIMEOUT)
+            pool.map_async(_check_client, [client]).get(_TIMEOUT)
         with (
             ProcessPoolExecutor(1, mp_context=ctx) as executor,
             pytest.raises(error),

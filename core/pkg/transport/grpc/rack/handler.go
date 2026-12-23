@@ -13,7 +13,6 @@ package rack
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/api"
@@ -21,11 +20,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/rack/pb"
 	svcrack "github.com/synnaxlabs/synnax/pkg/service/rack"
 	rackpb "github.com/synnaxlabs/synnax/pkg/service/rack/pb"
-	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
 	xpb "github.com/synnaxlabs/x/pb"
 	"github.com/synnaxlabs/x/unsafe"
-	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -196,12 +194,9 @@ func (dispatchRequestTranslator) Forward(
 	ctx context.Context,
 	req rack.DispatchRequest,
 ) (*DispatchRequest, error) {
-	acts := make([][]byte, len(req.Actions))
-	for i, a := range req.Actions {
-		var err error
-		if acts[i], err = json.Codec.Encode(a); err != nil {
-			return nil, err
-		}
+	acts, err := common.EncodeActions(req.Actions)
+	if err != nil {
+		return nil, err
 	}
 	return &DispatchRequest{
 		Key:         uint32(req.Key),
@@ -214,15 +209,9 @@ func (dispatchRequestTranslator) Backward(
 	ctx context.Context,
 	req *DispatchRequest,
 ) (rack.DispatchRequest, error) {
-	acts := make([]svcrack.Action, len(req.Actions))
-	for i, b := range req.Actions {
-		if err := json.Codec.Decode(b, &acts[i]); err != nil {
-			return rack.DispatchRequest{}, validate.PathedError(
-				errors.Wrap(validate.ErrValidation, err.Error()),
-				"actions",
-				strconv.Itoa(i),
-			)
-		}
+	acts, err := common.DecodeActions[svcrack.Action](req.Actions)
+	if err != nil {
+		return rack.DispatchRequest{}, err
 	}
 	return rack.DispatchRequest{
 		Key:         svcrack.Key(req.Key),

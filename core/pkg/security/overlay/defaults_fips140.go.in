@@ -1,0 +1,35 @@
+
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+// core/go.sh appends the declarations below to this file of the Go toolchain. They
+// change no code of the Go FIPS module.
+
+var (
+	goCipherSuitesTLS13      = defaultCipherSuitesTLS13
+	goCipherSuitesTLS13NoAES = defaultCipherSuitesTLS13NoAES
+	goCipherSuitesTLS13FIPS  = allowedCipherSuitesTLS13FIPS
+)
+
+// SetCipherSuitesTLS13 sets the TLS 1.3 cipher suites of the process, with and without
+// FIPS 140-3 mode. A client offers suites in their order, and a server picks the first
+// of suites that the client offers. A handshake reads the suites without a lock, so
+// call it before the process starts a handshake.
+func SetCipherSuitesTLS13(suites []uint16) {
+	defaultCipherSuitesTLS13 = suites
+	defaultCipherSuitesTLS13NoAES = suites
+	allowedCipherSuitesTLS13FIPS = suites
+}
+
+// ResetCipherSuitesTLS13 restores the TLS 1.3 cipher suites of the Go toolchain.
+func ResetCipherSuitesTLS13() {
+	defaultCipherSuitesTLS13 = goCipherSuitesTLS13
+	defaultCipherSuitesTLS13NoAES = goCipherSuitesTLS13NoAES
+	allowedCipherSuitesTLS13FIPS = goCipherSuitesTLS13FIPS
+}

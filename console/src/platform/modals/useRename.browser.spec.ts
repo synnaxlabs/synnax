@@ -67,6 +67,15 @@ describe("Rename", () => {
     await expect(handle.result()).resolves.toBeNull();
   });
 
+  it("should close with no name and run the alternative on a click of it", async () => {
+    const onClick = vi.fn();
+    const handle = await openRename({ alternative: { label: "Import", onClick } });
+    fireEvent.click(await screen.findByRole("button", { name: "Import" }));
+    await expect(handle.result()).resolves.toBeNull();
+    expect(onClick).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+  });
+
   it("should commit the name with a custom action", async () => {
     const handle = await openRename({ action: "Add" });
     fireEvent.change(await screen.findByRole("textbox"), { target: { value: "x" } });

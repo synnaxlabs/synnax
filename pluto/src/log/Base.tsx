@@ -32,12 +32,12 @@ export const CLEAR_SELECTION_COMMAND = "log_clear_selection";
 /** Pauses or resumes the scrolling of the log. */
 export const HOLD_COMMAND = "log_toggle_hold";
 
-// Holds whether lines streamed in since the enclosing log paused.
-const [UnreadContext, useUnread] = context.create({
+// Holds whether lines streamed in that the enclosing paused log has not shown.
+const [UnseenContext, useUnseen] = context.create({
   defaultValue: false,
-  displayName: "Log.Unread",
+  displayName: "Log.Unseen",
 });
-export { useUnread };
+export { useUnseen };
 
 // Holds the oldest time a filtered log has read back to, in the log's time zone. Empty
 // when no filter runs or the reads hold every stored sample.
@@ -130,7 +130,7 @@ export const Base = ({
     blank,
     selectionStart,
     selectionEnd,
-    unread,
+    unseen,
     searchedTo,
   } = state;
 
@@ -299,7 +299,7 @@ export const Base = ({
         {loading && !blank && (
           <Icon.Loading aria-label="Loading" className={CSS.BE("log", "loading")} />
         )}
-        <UnreadContext value={unread}>
+        <UnseenContext value={unseen}>
           <SearchedToContext
             value={
               searchedTo === ""
@@ -310,7 +310,7 @@ export const Base = ({
             {empty && emptyContent}
             {children}
           </SearchedToContext>
-        </UnreadContext>
+        </UnseenContext>
       </div>
     </Menu.ContextMenu>
   );

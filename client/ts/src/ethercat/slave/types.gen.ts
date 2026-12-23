@@ -33,11 +33,11 @@ export const orderFieldZ: OrderFieldZ = orderFieldZSchema;
 export type OrderField = z.infer<typeof orderFieldZ>;
 const opModeZSchema = z.object({
   /** name is the name of the mode, such as DC-Synchron. */
-  name: z.string().optional(),
+  name: zod.nullToUndefined(z.string()),
   /** assignActivate is the value of the DC activation registers 0x0980 and 0x0981. */
   assignActivate: zod.uint16.default(0),
   /** sync0Cycle is the SYNC0 cycle, absent when sync0_factor sets the cycle. */
-  sync0Cycle: telem.numericTimeSpanZ.optional(),
+  sync0Cycle: zod.nullToUndefined(telem.numericTimeSpanZ),
   /**
    * sync0Factor is the SYNC0 cycle as a multiple of the bus cycle when positive, or as
    * a fraction of it when negative.
@@ -67,9 +67,13 @@ const opModeChoiceZSchema = z.object({
    */
   assignActivate: zod.uint16,
   /** sync0Cycle replaces the SYNC0 cycle of the mode when present. */
-  sync0Cycle: telem.numericTimeSpanZ.check(z.gte(1), z.lte(4294967295)).optional(),
+  sync0Cycle: zod.nullToUndefined(
+    telem.numericTimeSpanZ.check(z.gte(1), z.lte(4294967295)),
+  ),
   /** sync1Cycle replaces the SYNC1 cycle of the mode when present. */
-  sync1Cycle: telem.numericTimeSpanZ.check(z.gte(1), z.lte(4294967295)).optional(),
+  sync1Cycle: zod.nullToUndefined(
+    telem.numericTimeSpanZ.check(z.gte(1), z.lte(4294967295)),
+  ),
 });
 type OpModeChoiceZSchema = typeof opModeChoiceZSchema;
 export interface OpModeChoiceZ extends OpModeChoiceZSchema {}
@@ -80,7 +84,7 @@ const pdoEntryZSchema = z.object({
   /** name is the name of the entry, such as Input. */
   name: z.string(),
   /** pdoName is the name of the PDO that holds the entry, such as Channel 1. */
-  pdoName: z.string().optional(),
+  pdoName: zod.nullToUndefined(z.string()),
   /** index is the CoE object dictionary index of the entry. */
   index: zod.uint16,
   /** subIndex is the CoE object dictionary sub-index of the entry. */
@@ -131,7 +135,7 @@ const writeBindingZSchema = z.object({
   /** command is the channel that commands the entry. */
   command: channel.keyZ.refine((v) => v !== 0, "Command is required"),
   /** state is the channel that holds the state of the entry. */
-  state: channel.keyZ.optional(),
+  state: zod.nullToUndefined(channel.keyZ),
 });
 type WriteBindingZSchema = typeof writeBindingZSchema;
 export interface WriteBindingZ extends WriteBindingZSchema {}
@@ -403,7 +407,7 @@ export const STARTUP_PARAMETER_SCHEMAS: {
 
 const conditionZSchema = addressZ.extend({
   values: zod.nullToUndefined(z.number().array()),
-  above: z.number().optional(),
+  above: zod.nullToUndefined(z.number()),
 });
 type ConditionZSchema = typeof conditionZSchema;
 export interface ConditionZ extends ConditionZSchema {}
@@ -411,8 +415,8 @@ export const conditionZ: ConditionZ = conditionZSchema;
 export interface Condition extends z.infer<typeof conditionZ> {}
 
 const catalogEntryZSchema = addressZ.extend({
-  onlyReadBy: z.string().optional(),
-  calibration: calibrationZ.optional(),
+  onlyReadBy: zod.nullToUndefined(z.string()),
+  calibration: zod.nullToUndefined(calibrationZ),
 });
 type CatalogEntryZSchema = typeof catalogEntryZSchema;
 export interface CatalogEntryZ extends CatalogEntryZSchema {}
@@ -493,11 +497,11 @@ const catalogModeZSchema = addressZ.extend({
   value: z.number(),
   unlisted: z.boolean().default(false),
   shared: z.boolean().default(false),
-  sharedWith: z.string().optional(),
-  onlyReadBy: z.string().optional(),
-  bus: zod.uint8.min(1).max(2).optional(),
-  opMode: opModeChoiceZ.optional(),
-  unlistedAssignActivate: zod.uint16.optional(),
+  sharedWith: zod.nullToUndefined(z.string()),
+  onlyReadBy: zod.nullToUndefined(z.string()),
+  bus: zod.nullToUndefined(zod.uint8.min(1).max(2)),
+  opMode: zod.nullToUndefined(opModeChoiceZ),
+  unlistedAssignActivate: zod.nullToUndefined(zod.uint16),
   switch: startupParameterZ.array().default(() => []),
 });
 type CatalogModeZSchema = typeof catalogModeZSchema;
@@ -509,11 +513,11 @@ const settingZSchema = addressZ.extend({
   name: z.string(),
   dataType: z.string(),
   default: z.number(),
-  value: z.number().optional(),
+  value: zod.nullToUndefined(z.number()),
   unit: z.string().default(""),
   options: zod.nullToUndefined(optionZ.array()),
-  min: z.number().optional(),
-  max: z.number().optional(),
+  min: zod.nullToUndefined(z.number()),
+  max: zod.nullToUndefined(z.number()),
   visibleWhen: conditionZ.array().default(() => []),
 });
 type SettingZSchema = typeof settingZSchema;
@@ -570,7 +574,7 @@ const settingsZSchema = z.object({
   /** channels are the inputs of the slave and their settings. */
   channels: catalogInputZ.array().default(() => []),
   /** mode is the mode of the slave, if its catalog describes one. */
-  mode: catalogModeZ.optional(),
+  mode: zod.nullToUndefined(catalogModeZ),
 });
 type SettingsZSchema = typeof settingsZSchema;
 export interface SettingsZ extends SettingsZSchema {}
@@ -605,9 +609,9 @@ const slaveZSchema = z.object({
    * switchedAt is when the Driver last switched the slave to Synnax only. Absent when
    * it never has.
    */
-  switchedAt: telem.timeStampZ.optional(),
+  switchedAt: zod.nullToUndefined(telem.timeStampZ),
   /** settings are the settings that the catalog describes, read at the last scan. */
-  settings: settingsZ.optional(),
+  settings: zod.nullToUndefined(settingsZ),
   /**
    * identifier is the prefix of the slave's channel names. The slave is unconfigured
    * while it is empty.
@@ -619,15 +623,9 @@ const slaveZSchema = z.object({
    * opMode is the synchronization mode the Driver sets up. Absent lets the Driver pick
    * it.
    */
-  opMode: opModeChoiceZ.optional(),
+  opMode: zod.nullToUndefined(opModeChoiceZ),
   /** startupParameters are the CoE objects the Driver writes to the slave in PRE-OP. */
   startupParameters: startupParameterZ.array().default(() => []),
-  /** readIndex is the index channel of the channels that the slave reads into. */
-  readIndex: channel.keyZ.optional(),
-  /**
-   * writeStateIndex is the index channel of the state channels of the slave's outputs.
-   */
-  writeStateIndex: channel.keyZ.optional(),
   /** readBindings are the channels of the input entries. */
   readBindings: readBindingZ.array().default(() => []),
   /** writeBindings are the channels of the output entries. */

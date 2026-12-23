@@ -538,7 +538,7 @@ var _ = Describe("Incremental Sync", func() {
 	It(
 		"Should not break when selecting and replacing the first line",
 		func(ctx SpecContext) {
-			program := "sequence main {\n    stage first {\n         1 -> ox_mpv_cmd\n    }\n}"
+			program := "sequence main() {\n    stage first {\n         1 -> ox_mpv_cmd\n    }\n}"
 			OpenArcDocument(server, ctx, docURI, program)
 			baseline := client.PublishCount()
 
@@ -909,9 +909,14 @@ var _ = Describe("Server Lifecycle", func() {
 					Version: 2,
 				},
 				ContentChanges: []protocol.TextDocumentContentChangeEvent{
-					&protocol.TextDocumentContentChangeWholeDocument{Text: "x"},
+					&protocol.TextDocumentContentChangeWholeDocument{Text: "x:=1"},
 				},
 			})).To(Succeed())
+			Expect(server.Formatting(ctx, &protocol.DocumentFormattingParams{
+				TextDocument: protocol.TextDocumentIdentifier{
+					URI: "file:///unknown.arc",
+				},
+			})).To(BeNil())
 		})
 
 		It("Should ignore a save for an unopened document", func(ctx SpecContext) {

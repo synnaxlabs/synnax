@@ -191,13 +191,13 @@ var _ = Describe("Check", func() {
 		Entry("flow variable", "x i8 := %s"),
 		Entry("function variable", inFunc("x i8 := %s")),
 		Entry("stateful variable", inFunc("x i8 $= %s")),
-		Entry("stage variable", `sequence main {
+		Entry("stage variable", `sequence main() {
     stage a {
         x i8 := %s
         true => next
     }
 }
-true => main`),
+true => main()`),
 		Entry("call input", `func g(a i8) {v f32} i8 {
     return a
 }

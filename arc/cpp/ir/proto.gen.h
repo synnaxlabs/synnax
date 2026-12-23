@@ -259,6 +259,8 @@ Activation::to_proto() const {
         if (err) return {{}, err};
         pb.set_kind(v);
     }
+    for (const auto &item: this->path)
+        pb.add_path(item);
     return {pb, x::errors::NIL};
 }
 
@@ -275,6 +277,8 @@ Activation::from_proto(const ::arc::ir::pb::Activation &pb) {
         if (err) return {{}, err};
         cpp.kind = v;
     }
+    for (const auto &item: pb.path())
+        cpp.path.push_back(item);
     return {cpp, x::errors::NIL};
 }
 
@@ -338,6 +342,8 @@ inline std::pair<::arc::ir::pb::Scope, x::errors::Error> Scope::to_proto() const
         *pb.add_transitions() = v;
     }
     pb.set_label(this->label);
+    for (const auto &item: this->start)
+        pb.add_start(item);
     return {pb, x::errors::NIL};
 }
 
@@ -374,6 +380,8 @@ Scope::from_proto(const ::arc::ir::pb::Scope &pb) {
         ))
         return {{}, err};
     cpp.label = pb.label();
+    for (const auto &item: pb.start())
+        cpp.start.push_back(item);
     return {cpp, x::errors::NIL};
 }
 
@@ -500,9 +508,32 @@ Authorities::to_proto() const {
 inline std::pair<Authorities, x::errors::Error>
 Authorities::from_proto(const ::arc::ir::pb::Authorities &pb) {
     Authorities cpp;
-    if (pb.has_default_()) cpp.default_ = pb.default_();
-    for (const auto &[k, v]: pb.channels())
-        cpp.channels[k] = v;
+    if (pb.has_default_()) {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.default_());
+        if (err) return {{}, err};
+        cpp.default_ = v;
+    }
+    for (const auto &[k, v]: pb.channels()) {
+        auto [cpp_v, err] = x::pb::narrow<std::uint8_t>(v);
+        if (err) return {{}, err};
+        cpp.channels[k] = cpp_v;
+    }
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::arc::ir::pb::TimeGroup, x::errors::Error>
+TimeGroup::to_proto() const {
+    ::arc::ir::pb::TimeGroup pb;
+    for (const auto &item: this->channels)
+        pb.add_channels(item);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<TimeGroup, x::errors::Error>
+TimeGroup::from_proto(const ::arc::ir::pb::TimeGroup &pb) {
+    TimeGroup cpp;
+    for (const auto &item: pb.channels())
+        cpp.channels.push_back(item);
     return {cpp, x::errors::NIL};
 }
 
@@ -533,6 +564,14 @@ inline std::pair<::arc::ir::pb::IR, x::errors::Error> IR::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_root() = v;
     }
+    if (this->time_groups.has_value()) {
+        auto *wrapper = pb.mutable_time_groups();
+        for (const auto &item: *this->time_groups) {
+            auto [v, err] = item.to_proto();
+            if (err) return {{}, err};
+            *wrapper->add_values() = v;
+        }
+    }
     return {pb, x::errors::NIL};
 }
 
@@ -553,6 +592,14 @@ inline std::pair<IR, x::errors::Error> IR::from_proto(const ::arc::ir::pb::IR &p
         auto [v, err] = Scope::from_proto(pb.root());
         if (err) return {{}, err};
         cpp.root = v;
+    }
+    if (pb.has_time_groups()) {
+        cpp.time_groups.emplace();
+        if (auto err = x::pb::from_proto_repeated<TimeGroup>(
+                *cpp.time_groups,
+                pb.time_groups().values()
+            ))
+            return {{}, err};
     }
     return {cpp, x::errors::NIL};
 }

@@ -14,6 +14,7 @@ import { useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
 import { type ReactElement, useEffect } from "react";
 
 import { Edge } from "@/schematic/edge";
+import { geometry } from "@/schematic/geometry";
 import { Diagram } from "@/vis/diagram";
 
 export interface CommandsProps extends Diagram.CommandsProps {
@@ -25,13 +26,6 @@ export interface CommandsProps extends Diagram.CommandsProps {
    */
   onOpenMenu?: (keys: string[], at: xy.XY) => void;
 }
-
-// The bounds of a straight line have no area, so the test is on the edges.
-const overlaps = (a: box.Box, b: box.Box): boolean =>
-  box.left(a) <= box.right(b) &&
-  box.left(b) <= box.right(a) &&
-  box.top(a) <= box.bottom(b) &&
-  box.top(b) <= box.bottom(a);
 
 /**
  * Provides the commands of a schematic, and binds the menu key. Shift+F10 and the Menu
@@ -72,7 +66,7 @@ export const Commands = ({
     const canvas = box.construct(domNode);
     const selection = boundsOf(menuKeys);
     const at =
-      selection != null && overlaps(selection, canvas)
+      selection != null && geometry.touches(selection, canvas)
         ? box.intersection(selection, canvas)
         : canvas;
     onOpenMenu(menuKeys, box.center(at));

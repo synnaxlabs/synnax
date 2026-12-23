@@ -244,7 +244,10 @@ class DocumentStore<
   /** Whether the document left the cache or no longer holds the edited part. */
   private removed = false;
   private readonly edits: Edit[] = [];
-  private batched: actions.Transaction<patch.Action> | null = null;
+  private batched: {
+    tx: actions.Transaction<patch.Action>;
+    failed: Set<Edit>;
+  } | null = null;
   private readonly inFlight = new Set<Promise<boolean>>();
   /** The echo waits of the transactions that the store committed. */
   private readonly unsettled = new Set<Promise<void>>();
@@ -290,7 +293,7 @@ class DocumentStore<
     }
     const values = this.get();
     const target = locate(this.params.schema, values, formPath);
-    if (target == null) return;
+    if (target == null || this.dropFailed([target.path])[0]) return;
     const { schema } = this.params;
     // The value can change the union member that holds the field, as a variant does. A
     // value that picks no member fails against the member before the write.
@@ -346,18 +349,21 @@ class DocumentStore<
       fn();
       return;
     }
-    void this.takeValid();
+    // Keep failed paths for the whole batch. The first matching setter removes the edit
+    // and reports the error.
+    const failed = new Set(this.edits.filter((edit) => edit.tx.error?.() != null));
+    void this.takeValid(failed);
     if (this.removed) {
       fn();
       return;
     }
     const tx = this.params.domain.beginTransaction(this.key);
-    this.batched = tx;
+    this.batched = { tx, failed };
     try {
       fn();
     } finally {
       this.batched = null;
-      this.dropReplaced();
+      this.dropReplaced(failed);
       void this.send(tx);
     }
   };
@@ -414,7 +420,10 @@ class DocumentStore<
   }
 
   private setChanged(next: unknown): void {
-    patch.diff(this.params.schema, this.get(), next).forEach((action) => {
+    const actions = patch.diff(this.params.schema, this.get(), next);
+    const failed = this.dropFailed(actions.map(patch.pathOf));
+    actions.forEach((action, i) => {
+      if (failed[i]) return;
       // A change of union member at the root has no field to write.
       if (action.type === "set" && action.set.path.length > 0)
         this.setPath(action.set.path, action.set.value);
@@ -431,6 +440,33 @@ class DocumentStore<
     this.write(path, value, field == null || field.safeParse(value).success);
   }
 
+  // Check before an input can write through a removed parent or replace the failed
+  // transaction.
+  private dropFailed(paths: string[][]): boolean[] {
+    const dropped: boolean[] = [];
+    const failures: Error[] = [];
+    for (const edit of this.batched?.failed ?? [...this.edits]) {
+      const error = edit.tx.error?.();
+      if (error == null) continue;
+      const writes = [...edit.writes.keys()];
+      let affected = false;
+      paths.forEach((path, j) => {
+        const at = path.join(deep.SEPARATOR);
+        if (!writes.some((p) => overlaps(p, at))) return;
+        dropped[j] = true;
+        affected = true;
+      });
+      if (!affected) continue;
+      const i = this.edits.indexOf(edit);
+      if (i === -1) continue;
+      clearTimeout(edit.timer);
+      this.edits.splice(i, 1);
+      failures.push(error);
+    }
+    failures.forEach(this.params.onError);
+    return dropped;
+  }
+
   private locateList(values: V, formPath: string): string[] | null {
     const target = locate(this.params.schema, values, formPath);
     if (target == null) return null;
@@ -442,7 +478,7 @@ class DocumentStore<
   private write(path: string[], value: unknown, valid: boolean): void {
     if (this.removed) return;
     if (this.batched != null) {
-      this.batched.add(this.setAction(path, value));
+      this.batched.tx.add(this.setAction(path, value));
       return;
     }
     const at = path.join(deep.SEPARATOR);
@@ -499,7 +535,7 @@ class DocumentStore<
     if (this.removed) return;
     const prefixed = patch.prefix(action, this.params.path);
     if (this.batched != null) {
-      this.batched.add(prefixed);
+      this.batched.tx.add(prefixed);
       return;
     }
     void this.takeValid();
@@ -509,10 +545,12 @@ class DocumentStore<
     void this.send(tx);
   }
 
-  /** Takes every valid edit out of the store and queues its send. */
-  private takeValid(): Promise<boolean>[] {
-    const sends = [...this.edits].flatMap((edit) => this.take(edit) ?? []);
-    this.dropReplaced();
+  /** Queues each valid edit except those held for the batch. */
+  private takeValid(held?: Set<Edit>): Promise<boolean>[] {
+    const sends = [...this.edits].flatMap((edit) =>
+      held?.has(edit) ? [] : (this.take(edit) ?? []),
+    );
+    this.dropReplaced(held);
     return sends;
   }
 
@@ -521,9 +559,10 @@ class DocumentStore<
    * replaced the value or another client removed its entry. Such an edit has nothing
    * left to correct, and it would write over the newer value once it sends.
    */
-  private dropReplaced(): void {
+  private dropReplaced(held?: Set<Edit>): void {
     const values = this.get();
     for (const edit of [...this.edits]) {
+      if (held?.has(edit)) continue;
       const shown = [...edit.writes.values()].some(
         ({ path, value, valid }) =>
           !valid && deep.equal(resolveByKey(values, path)?.value ?? null, value),

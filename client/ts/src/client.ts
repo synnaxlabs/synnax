@@ -32,6 +32,7 @@ import * as z from "zod";
 import { access } from "@/access";
 import { arc } from "@/arc";
 import { auth } from "@/auth";
+import { avatar } from "@/avatar";
 import { batch } from "@/batch";
 import { calculation } from "@/calculation";
 import { can } from "@/can";
@@ -55,6 +56,8 @@ import { http } from "@/http";
 import { icd } from "@/icd";
 import { imex } from "@/imex";
 import { impact } from "@/impact";
+import { inspector } from "@/inspector";
+import { binding } from "@/inspector/binding";
 import { kafka } from "@/kafka";
 import { label } from "@/label";
 import { labjack } from "@/labjack";
@@ -71,6 +74,7 @@ import { query } from "@/query";
 import { rack } from "@/rack";
 import { ranger } from "@/ranger";
 import { resource } from "@/resource";
+import { rtsp } from "@/rtsp";
 import { schematic } from "@/schematic";
 import { secret } from "@/secret";
 import { serial } from "@/serial";
@@ -82,6 +86,7 @@ import { tcp } from "@/tcp";
 import { Transport } from "@/transport";
 import { udp } from "@/udp";
 import { user } from "@/user";
+import { video } from "@/video";
 import { view } from "@/view";
 import { websocket } from "@/websocket";
 
@@ -91,16 +96,16 @@ export const synnaxParamsZ = z.object({
     .number({ error: "Port is required" })
     .or(z.string({ error: "Port is required" })),
   username: z.string().min(1, "Username is required").optional(),
-  password: z.string().min(1, "Password is required").optional(),
+  password: zod.sensitive(z.string().min(1, "Password is required")).optional(),
   /** An API key to log in with, in place of a username and password. */
-  apiKey: z.string().min(1, "API key is required").optional(),
+  apiKey: zod.sensitive(z.string().min(1, "API key is required")).optional(),
   /**
    * An OpenID Connect authorization code to log in with once, in place of a username
    * and password.
    */
   oidc: auth.oidcCredentialsZ.optional(),
   /** The token of an earlier login to resume, in place of a username and password. */
-  token: z.string().min(1).optional(),
+  token: zod.sensitive(z.string().min(1)).optional(),
   /**
    * Whether the Core keeps the session token in a cookie the page never sees. For a
    * browser client served by the Core itself.
@@ -113,17 +118,17 @@ export const synnaxParamsZ = z.object({
   /** Whether to connect without TLS, to a Core that runs with --insecure. */
   insecure: z.boolean().default(false),
   /** @deprecated Use insecure. Removed in 0.64. */
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
   secure: z.boolean().optional(),
   /**
    * The PEM text of a CA certificate that signs the Core's certificate. In Node.js and
-   * Bun, the client trusts only this CA. Insecure true with it is an error. Node.js
-   * and Bun only: in Deno, leave it out and start Deno with --cert, which adds the CA
-   * to Deno's default certificates.
+   * Bun, the client trusts only this CA. In Deno, it also trusts Deno's default
+   * certificates. Insecure true with it is an error, and a page cannot use it.
    */
   caCert: z
     .string()
     .refine((s) => s.includes("-----BEGIN CERTIFICATE-----"), {
-      message: "The CA certificate must be PEM text, not a file path",
+      error: "The CA certificate must be PEM text, not a file path",
     })
     .optional(),
   /**
@@ -201,17 +206,17 @@ const constructorParamsZ = synnaxParamsZ
         p.oidc != null,
       ].filter(Boolean).length <= 1,
     {
-      message:
+      error:
         "Give one of a username and password, an API key, or an OpenID Connect code",
       path: ["apiKey"],
     },
   )
   .refine((p) => p.caCert == null || !p.insecure, {
-    message: "caCert requires TLS; leave insecure out or set it to false",
+    error: "caCert requires TLS; leave insecure out or set it to false",
     path: ["insecure"],
   })
   .refine((p) => p.tlsProxy == null || p.caCert == null, {
-    message: "The TLS proxy checks the certificate; leave caCert out with tlsProxy",
+    error: "The TLS proxy checks the certificate; leave caCert out with tlsProxy",
     path: ["caCert"],
   });
 
@@ -251,14 +256,25 @@ const edgeRuntime = (): string | undefined => {
   return undefined;
 };
 
+const hasSecureRandom = (): boolean => {
+  const crypto: unknown = Reflect.get(globalThis, "crypto");
+  return typeof crypto === "object" && crypto !== null && "getRandomValues" in crypto;
+};
+
 const checkRuntime = (): void => {
   const edge = edgeRuntime();
-  if (edge == null) return;
-  throw new UnsupportedRuntimeError(
-    `${edge} cannot run the Synnax client. The client keeps a connection open after ` +
-      "a request ends, and this runtime stops that work. Run the client in Node.js, " +
-      `Bun, Deno, or a browser. See ${SUPPORT_DOCS}`,
-  );
+  if (edge != null)
+    throw new UnsupportedRuntimeError(
+      `${edge} cannot run the Synnax client. The client keeps a connection open after ` +
+        "a request ends, and this runtime stops that work. Run the client in Node.js, " +
+        `Bun, Deno, or a browser. See ${SUPPORT_DOCS}`,
+    );
+  if (!hasSecureRandom())
+    throw new UnsupportedRuntimeError(
+      "This runtime has no crypto.getRandomValues, which the Synnax client needs to " +
+        "make keys. In React Native, install react-native-get-random-values and " +
+        "import it before you create the client.",
+    );
 };
 
 /**
@@ -348,6 +364,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   rack: changes(rack.ACTION_CHANNEL_NAME, rack.DELETE_CHANNEL_NAME),
   range: changes(ranger.ACTION_CHANNEL_NAME, ranger.DELETE_CHANNEL_NAME),
   role: changes(access.role.ACTION_CHANNEL_NAME, access.role.DELETE_CHANNEL_NAME),
+  rtsp_camera: changes(rtsp.camera.SET_CHANNEL_NAME, rtsp.camera.DELETE_CHANNEL_NAME),
   schematic: changes(schematic.SET_CHANNEL_NAME, schematic.DELETE_CHANNEL_NAME),
   schematic_symbol: changes(
     schematic.symbol.ACTION_CHANNEL_NAME,
@@ -365,6 +382,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   tcp_server: changes(tcp.server.SET_CHANNEL_NAME, tcp.server.DELETE_CHANNEL_NAME),
   udp_socket: changes(udp.socket.SET_CHANNEL_NAME, udp.socket.DELETE_CHANNEL_NAME),
   user: changes(user.ACTION_CHANNEL_NAME, user.DELETE_CHANNEL_NAME),
+  video: changes(video.SET_CHANNEL_NAME, video.DELETE_CHANNEL_NAME),
   view: changes(view.ACTION_CHANNEL_NAME, view.DELETE_CHANNEL_NAME),
   websocket_server: changes(
     websocket.server.SET_CHANNEL_NAME,
@@ -393,9 +411,11 @@ export default class Synnax extends framer.Client {
   readonly calculations: calculation.Client;
   readonly auth: auth.Client;
   readonly users: user.Client;
+  readonly avatars: avatar.Client;
   readonly access: access.Client;
   readonly connection: connection.Handle;
   readonly resources: resource.Client;
+  readonly forPluto: inspector.Tools;
   readonly impact: impact.Client;
   readonly projects: project.Client;
   readonly labels: label.Client;
@@ -413,6 +433,7 @@ export default class Synnax extends framer.Client {
   readonly ni: ni.Client;
   readonly modbus: modbus.Client;
   readonly opcua: opcua.Client;
+  readonly rtsp: rtsp.Client;
   readonly serial: serial.Client;
   readonly can: can.Client;
   readonly sift: sift.Client;
@@ -429,6 +450,7 @@ export default class Synnax extends framer.Client {
   readonly lineplots: lineplot.Client;
   readonly panels: panel.Client;
   readonly logs: log.Client;
+  readonly videos: video.Client;
   readonly tables: table.Client;
   readonly groups: group.Client;
   readonly batch: batch.Client;
@@ -473,26 +495,28 @@ export default class Synnax extends framer.Client {
    * A Synnax client must be closed when it is no longer needed. This stops the
    * connection machine and closes the change stream.
    * @param props.caCert - The PEM text of a CA certificate that signs the Core's
-   * certificate. In Node and Bun, the client trusts only this CA. When props.insecure
-   * and props.caCert are both left out, defaults to the text of the file at
-   * SYNNAX_CLIENT_CA_CERT, except in Deno, where TLS trusts the store that --cert or
-   * DENO_CERT fills. The key helper of Synnax Desktop runs before the first login. If
-   * it is gone or fails, that login rejects with an APIKeyUnavailableError, and the
-   * connection status gives the reason "auth".
+   * certificate. In Node and Bun, the client trusts only this CA. In Deno, it also
+   * trusts Deno's default certificates. When props.insecure and props.caCert are both
+   * left out, defaults to the text of the file at SYNNAX_CLIENT_CA_CERT, which Deno
+   * reads only with --allow-read. The key helper of Synnax Desktop runs before the
+   * first login. If it is gone or fails, that login rejects with an
+   * APIKeyUnavailableError, and the connection status gives the reason "auth".
    * @param props.tlsProxy - The base URL of a TLS proxy that opens the TLS connection
    * to the Core and checks its certificate. The client sends each request to
    * <tlsProxy>/<host>/<port>/<path>. With it, insecure defaults to false, and
    * SYNNAX_CLIENT_INSECURE, SYNNAX_CLIENT_CA_CERT, their deprecated names, and Synnax
    * Desktop do not set insecure or the CA.
-   * @throws {UnsupportedRuntimeError} In Cloudflare Workers or the Vercel Edge runtime.
+   * @throws {UnsupportedRuntimeError} In Cloudflare Workers or the Vercel Edge runtime,
+   * or if the runtime has no crypto.getRandomValues, as in React Native without a
+   * polyfill.
    * @throws {ValidationError} If no host is given, set, or saved by Synnax Desktop, if
    * SYNNAX_CLIENT_PORT, SYNNAX_CLIENT_INSECURE, or a deprecated name it reads is not
    * valid, if insecure and secure disagree, if SYNNAX_CLIENT_CA_CERT is set with
    * SYNNAX_CLIENT_INSECURE true, if the SYNNAX_CLIENT_CA_CERT file is missing, empty,
    * not PEM text, or cannot be read, if the desktop.json of Synnax Desktop cannot be
    * read, if Synnax Desktop is too old, if props.tlsProxy is set with props.insecure
-   * true or props.secure false, or if props.caCert is set in Deno or in a page, such as
-   * a browser or an Electron renderer.
+   * true or props.secure false, or if props.caCert is set in a page, such as a browser
+   * or an Electron renderer.
    * @throws {Error} if props.caCert is set with props.insecure true or with
    * props.tlsProxy, or if props.tlsProxy is not an http or https URL.
    * @throws {Error} in Node, if HTTP_PROXY or HTTPS_PROXY is set to a value that is not
@@ -502,11 +526,10 @@ export default class Synnax extends framer.Client {
     checkRuntime();
     // A page, such as an Electron renderer with nodeIntegration, reads no variables.
     const node = runtime.usesNodeNetwork();
-    const system = env.nodeSystem();
     const { loadAPIKey, ...resolved } = env.resolveParams(
       params,
       node ? globalThis.process?.env : undefined,
-      system,
+      env.nodeSystem(),
     );
     const parsedParams = zod.parse(constructorParamsZ, resolved);
     const {
@@ -525,11 +548,6 @@ export default class Synnax extends framer.Client {
           "the CA certificate to the operating system certificate store, or connect " +
           "from the Electron main process.",
       );
-    // Deno's WebSocket cannot use the CA, so the client's change stream never opens.
-    if (caCert != null && system?.caCertUnsupported === true)
-      throw new ValidationError(
-        "Deno cannot use caCert. Leave it out and start Deno with --cert <file>.",
-      );
     const { tlsProxy } = parsedParams;
     let connector = caCert == null ? defaultConnector() : trustCA(caCert);
     if (tlsProxy != null) connector = viaTLSProxy(tlsProxy, connector);
@@ -544,10 +562,9 @@ export default class Synnax extends framer.Client {
       streamOpenTimeout: parsedParams.streamOpenTimeout,
       streamKeepAlive: parsedParams.streamKeepAlive,
     });
-    const caCertUnsupported = system?.caCertUnsupported === true;
-    transport.use(createErrorsMiddleware(address, caCertUnsupported));
+    transport.use(createErrorsMiddleware(address));
     const tokenless = new Transport({ url: address, insecure, connector });
-    tokenless.use(createErrorsMiddleware(address, caCertUnsupported));
+    tokenless.use(createErrorsMiddleware(address));
     // The arrow reads this.channels only when called, after construction completes.
     const retrieveChannels: framer.ChannelRetriever = async (lookups) =>
       (
@@ -558,11 +575,18 @@ export default class Synnax extends framer.Client {
         ...ch.payload,
         path: ch.path,
       }));
+    const retrieveTopLevel = async (names: channel.Name[]) => {
+      // The Core fails a request that names a channel that the caller cannot retrieve,
+      // but inside an "and" it leaves the channel out.
+      const where = { and: [{ name: { in: names } }, { grouped: false }] };
+      return (await this.channels.retrieve({ where })).map((ch) => ch.payload);
+    };
     super({
       stream: transport.stream,
       unary: transport.unary,
       file: transport.file,
       retrieveChannels,
+      retrieveTopLevel,
       onRetry: parsedParams.onRetry,
       // The arrow reads this.conn only when called, after construction completes.
       node: () => this.conn.status.details.nodeKey,
@@ -658,9 +682,8 @@ export default class Synnax extends framer.Client {
         ni_chassis: (keys, to) => this.ni.chassis.setGroupRequest(keys, to),
         ni_device: (keys, to) => this.ni.devices.setGroupRequest(keys, to),
         opcua_server: (keys, to) => this.opcua.servers.setGroupRequest(keys, to),
-        panel: (keys, to) => this.panels.setGroupRequest(keys, to),
-        project: (keys, to) => this.projects.setGroupRequest(keys, to),
         rack: (keys, to) => this.racks.setGroupRequest(keys.map(Number), to),
+        rtsp_camera: (keys, to) => this.rtsp.cameras.setGroupRequest(keys, to),
         schematic: (keys, to) => this.schematics.setGroupRequest(keys, to),
         schematic_symbol: (keys, to) =>
           this.schematics.symbols.setGroupRequest(keys, to),
@@ -670,6 +693,7 @@ export default class Synnax extends framer.Client {
         table: (keys, to) => this.tables.setGroupRequest(keys, to),
         tcp_server: (keys, to) => this.tcp.servers.setGroupRequest(keys, to),
         udp_socket: (keys, to) => this.udp.sockets.setGroupRequest(keys, to),
+        video: (keys, to) => this.videos.setGroupRequest(keys, to),
         websocket_server: (keys, to) =>
           this.websocket.servers.setGroupRequest(keys, to),
       },
@@ -681,6 +705,14 @@ export default class Synnax extends framer.Client {
       cache,
       batch: this.batch,
       groups: this.groups,
+    });
+    this.forPluto = inspector.createTools({
+      cache,
+      cacheEnabled: parsedParams.cache,
+      closing: this.closing.signal,
+      bind: (key, changed) => this.channels[binding.selection](key, changed),
+      resources: this.resources[binding.resources],
+      ...inspector.lookups(unary),
     });
     this.calculations = new calculation.Client({
       unary,
@@ -697,10 +729,16 @@ export default class Synnax extends framer.Client {
       connection: this.conn,
       identity,
     });
+    this.avatars = new avatar.Client({
+      unary,
+      cache,
+      caller: () => this.auth.subject,
+    });
     this.access = new access.Client({
       unary,
       cache,
       users: this.users,
+      caller: () => this.auth.subject,
     });
     this.projects = new project.Client({
       unary,
@@ -730,12 +768,23 @@ export default class Synnax extends framer.Client {
     this.kafka = new kafka.Client({ unary, cache, statuses: this.statuses });
     this.labjack = new labjack.Client({ unary, cache, statuses: this.statuses });
     this.mqtt = new mqtt.Client({ unary, cache, statuses: this.statuses });
-    this.sift = new sift.Client({ unary, cache, statuses: this.statuses });
+    this.sift = new sift.Client({
+      unary,
+      cache,
+      statuses: this.statuses,
+      tasks: this.tasks,
+    });
     this.ni = new ni.Client({ unary, cache, statuses: this.statuses });
     this.modbus = new modbus.Client({ unary, cache, statuses: this.statuses });
     this.opcua = new opcua.Client({ unary, cache, statuses: this.statuses });
+    this.rtsp = new rtsp.Client({ unary, cache, statuses: this.statuses });
     this.serial = new serial.Client({ unary, cache, statuses: this.statuses });
-    this.can = new can.Client({ unary, cache, statuses: this.statuses });
+    this.can = new can.Client({
+      unary,
+      cache,
+      statuses: this.statuses,
+      tasks: this.tasks,
+    });
     this.tcp = new tcp.Client({ unary, cache, statuses: this.statuses });
     this.udp = new udp.Client({ unary, cache, statuses: this.statuses });
     this.websocket = new websocket.Client({ unary, cache, statuses: this.statuses });
@@ -766,6 +815,7 @@ export default class Synnax extends framer.Client {
       cache,
     });
     this.logs = new log.Client({ unary, cache });
+    this.videos = new video.Client({ unary, cache });
     this.tables = new table.Client({ unary, cache });
     this.imex = new imex.Client({ file: this.transport.file });
   }
@@ -774,8 +824,12 @@ export default class Synnax extends framer.Client {
    * Awaits the connection becoming usable: success, or warning when the cluster refuses
    * live updates. Idempotent: resolves immediately when already connected.
    * @throws {AuthError} on a definitive credential rejection.
-   * @throws {DisconnectedError} when the cluster cannot be reached after the configured
-   * retry budget, or when the client is closed while waiting.
+   * @throws {Unreachable} when the cluster cannot be reached after the configured retry
+   * budget.
+   * @throws {NoTLS | RequiresTLS | UntrustedCertificate | KeyExchangeRefused} when the
+   * TLS connection to the cluster fails.
+   * @throws {DisconnectedError} when the client is closed before an attempt fails. A
+   * close after a failed attempt throws the error of that attempt.
    * @throws {Error} if the timeout elapses first.
    */
   async connect({ timeout }: ConnectOptions = {}): Promise<connection.Status> {

@@ -106,6 +106,7 @@ class Budget {
     const size_t cap;
     std::atomic<size_t> held = 0;
     std::atomic<size_t> stranded = 0;
+    std::atomic<size_t> sent = 0;
     std::atomic<size_t> waiters = 0;
     /// @brief the smallest bytes that a caller of wait needs. Changed only under mu.
     std::atomic<size_t> smallest = std::numeric_limits<size_t>::max();
@@ -189,6 +190,22 @@ public:
     void wake() {
         { std::lock_guard lock(this->mu); }
         this->cv.notify_all();
+    }
+
+    /// @brief counts bytes that a queue sent to the Core and holds outside the budget
+    /// until the Core confirms them.
+    void hold_sent(const size_t bytes) {
+        this->sent.fetch_add(bytes, std::memory_order_relaxed);
+    }
+
+    /// @brief stops counting bytes that hold_sent counted.
+    void release_sent(const size_t bytes) {
+        this->sent.fetch_sub(bytes, std::memory_order_relaxed);
+    }
+
+    /// @returns the bytes that hold_sent counts for all queues.
+    [[nodiscard]] size_t held_sent() const {
+        return this->sent.load(std::memory_order_relaxed);
     }
 
     /// @returns the bytes that all reservations hold.

@@ -23,19 +23,9 @@ import synnax as sy
 # credentials here. See https://docs.synnaxlabs.com/reference/client/quick-start.
 client = sy.Synnax()
 
-# We create a separate index channel to store the timestamps for the calculated values.
-# These will store the same timestamps as the raw time channel, but will be used to
-# index the calculated values.
-time_channel = client.channels.create(
-    name="calculated_channels_time",
-    is_index=True,
-    retrieve_if_name_exists=True,
-)
-
 # We'll store the squared value of "stream_write.data_1" in this channel.
 squared_data_channel = client.channels.create(
     name="calculated_channels_squared_data",
-    index=time_channel.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )
@@ -44,7 +34,6 @@ squared_data_channel = client.channels.create(
 # channel.
 averaged_data_channel = client.channels.create(
     name="calculated_channels_averaged_data",
-    index=time_channel.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )
@@ -53,17 +42,14 @@ with (
     client.open_writer(
         start=sy.Timestamp.now(),
         channels=[
-            "calculated_channels_time",
             "calculated_channels_squared_data",
             "calculated_channels_averaged_data",
         ],
     ) as writer,
-    client.open_streamer(
-        ["stream_write_time", "stream_write_data_1", "stream_write_data_2"],
-    ) as streamer,
+    client.open_streamer(["stream_write_data_1", "stream_write_data_2"]) as streamer,
 ):
     for frame in streamer:
-        time = frame["stream_write_time"].to_numpy()
+        time = frame.time("stream_write_data_1").to_numpy()
         data_1 = frame["stream_write_data_1"].to_numpy()
         data_2 = frame["stream_write_data_2"].to_numpy()
         # Square
@@ -72,9 +58,8 @@ with (
         avg = (data_1 + data_2) / 2
         writer.write(
             {
-                # Write back the same timestamps as raw data so they align
-                # correctly.
-                "calculated_channels_time": time,
+                # Give the calculated values the times of the raw data, so they align.
+                "time": time,
                 "calculated_channels_squared_data": squared,
                 "calculated_channels_averaged_data": avg,
             }

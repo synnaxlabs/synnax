@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import copy
 import io
 import json
 import os
@@ -14,7 +15,7 @@ import pathlib
 import ssl
 from collections.abc import Generator, Iterable, Iterator, Mapping
 from contextlib import contextmanager
-from typing import IO, Any
+from typing import IO, Any, Self
 from urllib.parse import unquote, urlencode, urlsplit
 
 from urllib3 import PoolManager, ProxyManager, Retry, make_headers
@@ -36,12 +37,9 @@ from x.exceptions import ExceptionPayload, Registry
 from x.fs import FilePath, stream_to_file
 
 REQUEST_SIZE_LIMIT = 4 << 20
-"""The largest request body in bytes that an HTTPClient sends. It is the default
-RequestSizeLimit of Freighter's Go router (freighter/go/http/router.go:95), which the
-spec "should read a body of at most 4 MiB by default" in
-freighter/go/http/router_test.go pins. The router answers a larger body with HTTP 413.
-A body of another kind than bytes or a file goes out, since its size is unknown until
-it is sent."""
+"""The largest request body in bytes that an HTTPClient sends: the default request
+size limit of the Core's router. A body that is not bytes or a file goes out
+unchecked."""
 
 _CONTENT_TOO_LARGE = 413
 
@@ -109,6 +107,7 @@ class HTTPClient(MiddlewareCollector):
     _endpoint: URL
     _codec: Codec
     _registry: Registry
+    _retries: Retry | None
 
     def __init__(
         self,
@@ -136,6 +135,7 @@ class HTTPClient(MiddlewareCollector):
         )
         self._codec = codec
         self._registry = registry
+        self._retries = None
         proxy = resolve(url, secure=ssl_context is not None)
         if proxy is None:
             self._pool = PoolManager(ssl_context=ssl_context, **kwargs)
@@ -153,6 +153,15 @@ class HTTPClient(MiddlewareCollector):
         self._pool = ProxyManager(
             proxy, proxy_headers=proxy_headers, ssl_context=ssl_context, **kwargs
         )
+
+    def no_retry(self) -> Self:
+        """Returns a client that sends each request once, over the connections of this
+        client. It starts with the middleware of this client, and later calls to use
+        change only the client they are made on."""
+        client = copy.copy(self)
+        client._middleware = self._middleware.copy()
+        client._retries = Retry(total=0)
+        return client
 
     def send(
         self,
@@ -327,9 +336,9 @@ class HTTPClient(MiddlewareCollector):
         Raises Timeout when no response arrives in time, Unreachable on another
         transport failure, and the decoded server error on a non-2xx status. On success
         the response body has not been consumed; when preload_content is False the
-        caller owns release_conn. A retries value of None defers to the pool default;
-        pass Retry(total=0) to disable retries. Never pass False: urllib3 then raises
-        the raw connection error instead of MaxRetryError.
+        caller owns release_conn. A retries value of None defers to the client, then to
+        the pool default; pass Retry(total=0) to disable retries. Never pass False:
+        urllib3 then raises the raw connection error instead of MaxRetryError.
         """
         size = _body_size(body)
         if size is not None and size > REQUEST_SIZE_LIMIT:
@@ -348,7 +357,7 @@ class HTTPClient(MiddlewareCollector):
                 headers=headers,
                 body=body,
                 preload_content=preload_content,
-                retries=retries,
+                retries=self._retries if retries is None else retries,
             )
         except MaxRetryError as e:
             raise Unreachable(target=url, message=str(e.reason or "Unreachable")) from e

@@ -17,9 +17,9 @@ ARC_LOW_PRIORITY_SOURCE = """
 import time
 authority 100
 
-start_low_cmd => main
+start_low_cmd => main()
 
-sequence main {
+sequence main() {
     stage active {
         0 -> press_vlv_cmd
         time.wait(100ms) => active
@@ -32,9 +32,9 @@ import control
 import time
 authority 200
 
-start_high_cmd => main
+start_high_cmd => main()
 
-sequence main {
+sequence main() {
     stage active {
         1 -> press_vlv_cmd
         time.wait(100ms) => active_hold

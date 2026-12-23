@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	. "github.com/synnaxlabs/synnax/pkg/service/arc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -128,7 +129,7 @@ var _ = Describe("Routes", Ordered, func() {
 	It("Should plan a bare_rebind note on a delete and apply the delete with the "+
 		"plan's token", func(ctx SpecContext) {
 		g := group.Group{
-			Name:  "rig " + UniqueChannelName(),
+			Name:  `rig "` + UniqueChannelName() + `"`,
 			Scope: resource.TypeChannel,
 		}
 		ch := channel.Channel{
@@ -139,7 +140,7 @@ var _ = Describe("Routes", Ordered, func() {
 		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
 			Name: UniqueChannelName(),
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
-				Raw: "func a() f32 {\n    return " + ch.Name + "\n}",
+				Raw: "func a() str {\n    return rf\"{" + ch.Name + "}\"\n}",
 			}}},
 		}}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -153,14 +154,8 @@ var _ = Describe("Routes", Ordered, func() {
 		})).To(Succeed())
 		// The bare name keeps the channel through the lists of a compile that read it
 		// at the top.
-		Eventually(func(gm Gomega) []channel.Key {
-			var stored arc.Arc
-			gm.Expect(layer.Arc.NewRetrieve().
-				Where(arc.MatchKeys(a.Base().Key)).
-				Entry(&stored).
-				Exec(ctx, db)).To(Succeed())
-			return stored.Base().Reads
-		}).Should(Equal([]channel.Key{ch.Key()}))
+		AwaitLists(ctx, layer.Arc, db, a.Base().Key,
+			HaveField("Reads", Equal([]channel.Key{ch.Key()})))
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Channel.NewWriter(tx).SetGroup(ctx, &g.Key, ch.Key())
 		})).To(Succeed())
@@ -184,7 +179,7 @@ var _ = Describe("Routes", Ordered, func() {
 		Expect(applied.Token).To(Equal(planned.Token))
 		Expect(applied.Entries).To(ContainElement(noted))
 		Expect(exists(ctx, ch.Key())).To(BeFalse())
-	})
+	}, SpecTimeout(time.Minute))
 
 	It("Should plan a delete while a transaction waits for the write lock", func(
 		ctx SpecContext,
@@ -297,6 +292,7 @@ var _ = Describe("Routes", Ordered, func() {
 		) error,
 		) {
 			create := func(dt telem.DataType) channel.Channel {
+				GinkgoHelper()
 				ch := channel.Channel{
 					Name:     UniqueChannelName(),
 					DataType: dt,

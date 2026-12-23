@@ -104,9 +104,9 @@ const numberZSchema = z.object({
   /** dataType is the type of the value in the registers. */
   dataType: telem.numericDataTypeZ.default("uint16"),
   /** bytesSwapped overrides the bytes_swapped of the connection for the value. */
-  bytesSwapped: z.boolean().optional(),
+  bytesSwapped: zod.nullToUndefined(z.boolean()),
   /** wordsSwapped overrides the words_swapped of the connection for the value. */
-  wordsSwapped: z.boolean().optional(),
+  wordsSwapped: zod.nullToUndefined(z.boolean()),
 });
 type NumberZSchema = typeof numberZSchema;
 export interface NumberZ extends NumberZSchema {}
@@ -242,7 +242,7 @@ const stringValueZSchema = z.object({
   /** length is the number of characters, two to each register. */
   length: zod.uint16.min(1).max(250),
   /** bytesSwapped overrides the bytes_swapped of the connection for the value. */
-  bytesSwapped: z.boolean().optional(),
+  bytesSwapped: zod.nullToUndefined(z.boolean()),
 });
 type StringValueZSchema = typeof stringValueZSchema;
 export interface StringValueZ extends StringValueZSchema {}
@@ -529,8 +529,6 @@ const readZSchema = z.object({
   key: z.string().min(1, "Key is required").default(id.create),
   /** location is the value that the channel holds. */
   location: locationZ,
-  /** index is the index channel of the channel. */
-  index: channel.keyZ.refine((v) => v !== 0, "Index is required"),
   /** channel is the channel that holds the samples of the value. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });
@@ -578,7 +576,7 @@ const serverZSchema = z.object({
   /** status is the current connection status of the server. */
   status: statusZ.optional(),
   /** group is the group the server sits in, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
 });
 type ServerZSchema = typeof serverZSchema;
 export interface ServerZ extends ServerZSchema {}

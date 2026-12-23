@@ -1860,6 +1860,57 @@ var _ = Describe("C++ JSON Plugin", func() {
 				)
 			})
 
+			It("Should check the max_samples_per_read rule of a struct", func() {
+				source := `
+					@cpp output "out"
+
+					Base struct {
+						disabled bool = false
+						port     uint16
+					}
+
+					Chan union on type extends Base {
+						a {}
+						b { -port }
+					}
+
+					Item struct {
+						enabled bool = false
+					}
+
+					Config struct {
+						sample_rate float64
+						stream_rate float64
+						channels    Chan[]
+
+						@validate max_samples_per_read 100 sample_rate stream_rate channels unless disabled
+					}
+
+					On struct {
+						sample_rate float64
+						stream_rate float64
+						items       Item[]
+
+						@validate max_samples_per_read 100 sample_rate stream_rate items if enabled
+					}
+
+					All struct {
+						sample_rate float64
+						stream_rate float64
+						items       Item[]
+
+						@validate max_samples_per_read 100 sample_rate stream_rate items
+					}
+				`
+				resp := MustGenerate(source, "config", loader, jsonPlugin)
+				ExpectContent(resp, "out/json.gen.h").ToContain(
+					`if (!parser.field_has_err("sample_rate") && !parser.field_has_err("stream_rate") && !parser.field_has_err("channels"))
+        x::json::check_samples_per_read(parser, "sample_rate", result.sample_rate, result.stream_rate, result.channels, [](const auto &item) { return std::visit([](const auto &v) { return !v.disabled; }, item); }, 100, "must be at most 100 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none");`,
+					`result.items, [](const auto &item) { return item.enabled; }, 100,`,
+					`result.items, [](const auto &) { return true; }, 100,`,
+				)
+			})
+
 			It("Should check the length rules of each field", func() {
 				loader.Add("schemas/telem", `
 					@cpp output "x/cpp/telem"

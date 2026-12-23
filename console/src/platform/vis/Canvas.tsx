@@ -22,8 +22,23 @@ const HANDOFF: Base.Handoff =
     ? "bitmap"
     : "canvas";
 
+/** The canvas that a window draws on. */
 export const Canvas = ({ children }: PropsWithChildren): ReactElement => (
   <Base.Canvas className={CSS.BE("vis", "canvas")} handoff={HANDOFF}>
+    {children}
+  </Base.Canvas>
+);
+
+/**
+ * A canvas that fills its parent, for a part above the canvas of the window, such as a
+ * dialog. It opens no WebGL context, so it draws no line plot.
+ */
+export const InlineCanvas = ({ children }: PropsWithChildren): ReactElement => (
+  <Base.Canvas
+    className={CSS.BE("vis", "inline-canvas")}
+    handoff={HANDOFF}
+    webgl={false}
+  >
     {children}
   </Base.Canvas>
 );

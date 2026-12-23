@@ -11,6 +11,7 @@ import "@/schematic/DimensionGrips.css";
 
 import { schematic } from "@synnaxlabs/client";
 import { Cursor } from "@synnaxlabs/lyra/cursor";
+import { Tooltip as LyraTooltip } from "@synnaxlabs/lyra/tooltip";
 import { box, direction, xy } from "@synnaxlabs/x";
 import {
   Position,
@@ -21,6 +22,7 @@ import {
 import { type ReactElement, useEffect, useRef, useState } from "react";
 
 import { CSS } from "@/css";
+import { Grid } from "@/schematic/node/common/grid";
 import { Handle } from "@/schematic/node/common/handle";
 import type { Dimension } from "@/schematic/node/symbol/dimensions";
 import {
@@ -35,6 +37,7 @@ import {
   usePinned,
   useSingleDispatch,
 } from "@/schematic/queries";
+import { Tooltip } from "@/schematic/tooltip";
 import { Diagram } from "@/vis/diagram";
 
 interface Target extends Measurement {
@@ -71,43 +74,41 @@ const Grip = ({
   const horizontal = direction.construct(side) === "x";
   const sign = side === Position.Left || side === Position.Top ? -1 : 1;
   const drag = useRef<Edit | null>(null);
-  const [dragging, setDragging] = useState(false);
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const dragging = anchor != null;
   const move = (distance: number): void => {
     if (drag.current == null) return;
     const actions = drag.current(distance, true).updates.flatMap(schematic.setChanged);
     if (actions.length > 0) dispatch(actions);
   };
-  const cancel = (): void => {
-    move(0);
+  const finish = (canceled: boolean): void => {
+    if (canceled) move(0);
     drag.current = null;
+    setAnchor(null);
+    onHover();
   };
   useEffect(() => {
     if (!dragging) return;
     const handleKey = (e: KeyboardEvent): void => {
       if (e.key !== "Escape") return;
       e.stopPropagation();
-      cancel();
+      finish(true);
     };
     window.addEventListener("keydown", handleKey, true);
     return () => window.removeEventListener("keydown", handleKey, true);
-  }, [dragging, cancel]);
+  }, [dragging, finish]);
   const start = Cursor.useDrag({
     preventDefault: true,
-    onStart: () => {
+    onStart: (_, el) => {
       drag.current = beginEdit([target, ...others]);
-      setDragging(true);
+      setAnchor(el);
       onHover(grip.key);
     },
     onMove: (b) => {
       const { signedWidth, signedHeight } = box.signedDims(b);
       move((sign * (horizontal ? signedWidth : signedHeight) * grip.multiplier) / zoom);
     },
-    onEnd: (_, e) => {
-      if (e.type === "pointercancel") cancel();
-      drag.current = null;
-      setDragging(false);
-      onHover();
-    },
+    onEnd: (_, e) => finish(e.type === "pointercancel"),
   });
   if (node?.measured.width == null || node.measured.height == null) return null;
   // The drawing sits one pixel inside its node. Turn in the saved frame, even for
@@ -118,32 +119,35 @@ const Grip = ({
   const top = (1 + grip.at.y * scale) / (turned ? width : height);
   const at = Handle.adjust(top * 100, (mirrored ? 1 - left : left) * 100, orientation);
   const { x, y } = node.internals.positionAbsolute;
-  const label = `${grip.label} · ${Number(target.value.toFixed(2))} px`;
+  const label = Grid.resizeLabel(target);
   return (
-    <div
-      className={CSS.cls(
-        CSS.B("dimension-grip"),
-        Cursor.DRAG_CLASS,
-        "nodrag",
-        "nopan",
-        highlighted && CSS.BM("dimension-grip", "highlighted"),
-      )}
-      data-dimension-node={key}
-      data-dimension={grip.key}
-      title={label}
-      style={{
-        left: dx + zoom * (x + (width * at.left) / 100),
-        top: dy + zoom * (y + (height * at.top) / 100),
-        cursor: horizontal ? "ew-resize" : "ns-resize",
-      }}
-      onPointerEnter={() => onHover(grip.key)}
-      onPointerLeave={() => {
-        if (!dragging) onHover();
-      }}
-      onPointerDown={start}
-    >
-      {dragging && <span>{label}</span>}
-    </div>
+    <LyraTooltip.Dialog hide={dragging}>
+      <Tooltip.ReadoutText label={label} />
+      <div
+        className={CSS.cls(
+          CSS.B("dimension-grip"),
+          Cursor.DRAG_CLASS,
+          "nodrag",
+          "nopan",
+          highlighted && CSS.BM("dimension-grip", "highlighted"),
+        )}
+        data-dimension-node={key}
+        data-dimension={grip.key}
+        aria-label={label}
+        style={{
+          left: dx + zoom * (x + (width * at.left) / 100),
+          top: dy + zoom * (y + (height * at.top) / 100),
+          cursor: horizontal ? "ew-resize" : "ns-resize",
+        }}
+        onPointerEnter={() => onHover(grip.key)}
+        onPointerLeave={() => {
+          if (!dragging) onHover();
+        }}
+        onPointerDown={start}
+      >
+        {dragging && <Grid.Readout anchor={anchor} label={label} />}
+      </div>
+    </LyraTooltip.Dialog>
   );
 };
 

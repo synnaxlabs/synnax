@@ -25,7 +25,9 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/search"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -83,6 +85,106 @@ var _ = Describe("Service", func() {
 			To(Succeed())
 		return s
 	}
+
+	Describe("Hash", func() {
+		hash := func(ctx context.Context, key slave.Key) string {
+			GinkgoHelper()
+			h := content.NewHash()
+			MustSucceed(svc.Hash(ctx, tx, &h, key))
+			return h.Sum()
+		}
+		apply := func(ctx context.Context, key slave.Key, path string, value any) {
+			GinkgoHelper()
+			Expect(svc.NewWriter(tx).Apply(ctx, key, slave.NewSetAction(
+				slave.SetPayload{Path: []string{path}, Value: value},
+			))).To(Succeed())
+		}
+		// settings returns the settings of a slave with one input, whose one entry has
+		// a calibration with divisor, and whose one setting holds value.
+		settings := func(divisor, value float64) slave.Settings {
+			return slave.Settings{Channels: []slave.CatalogInput{{
+				Entries: []slave.CatalogEntry{{
+					Index: 0x6000, SubIndex: 0x11,
+					Calibration: &slave.Calibration{
+						DataType:       telem.Float32T,
+						Index:          0x8000,
+						GainSubIndex:   1,
+						OffsetSubIndex: 2,
+						Divisor:        divisor,
+					},
+				}},
+				Settings: []slave.Setting{{
+					Index: 0x8000, SubIndex: 0x15,
+					Name:     "Filter",
+					DataType: telem.Uint16T,
+					Value:    &value,
+				}},
+			}}}
+		}
+
+		It("Should read the slave table", func() {
+			Expect(slave.HashedTables()).To(ConsistOf("ethercat_slave"))
+		})
+
+		It("Should return the slave", func(ctx SpecContext) {
+			s := create(ctx, 1001)
+			h := content.NewHash()
+			got := MustSucceed(svc.Hash(ctx, tx, &h, s.Key))
+			Expect(got.Name).To(Equal(s.Name))
+			Expect(got.Serial).To(Equal(s.Serial))
+			Expect(got.Master).To(Equal(m.Key))
+		})
+
+		DescribeTable(
+			"Should change with an edit that a task reads",
+			func(ctx SpecContext, path string, value any) {
+				s := create(ctx, 1001)
+				apply(ctx, s.Key, "settings", settings(1, 5))
+				before := hash(ctx, s.Key)
+				apply(ctx, s.Key, path, value)
+				Expect(hash(ctx, s.Key)).ToNot(Equal(before))
+			},
+			Entry("serial", "serial", 1002),
+			Entry("vendor ID", "vendor_id", 3),
+			Entry("product code", "product_code", 1),
+			Entry("revision", "revision", 7),
+			Entry("PDO entries", "pdos", slave.PDOs{Inputs: []slave.InputEntry{{
+				Name:      "Value",
+				Index:     0x6000,
+				SubIndex:  0x11,
+				BitLength: 16,
+				DataType:  telem.Int16T,
+				PDOIndex:  0x1A00,
+			}}}),
+			Entry("calibration", "settings", settings(2, 5)),
+		)
+
+		DescribeTable(
+			"Should not change with an edit that no task reads when it is configured",
+			func(ctx SpecContext, path string, value any) {
+				s := create(ctx, 1001)
+				apply(ctx, s.Key, "settings", settings(1, 5))
+				before := hash(ctx, s.Key)
+				apply(ctx, s.Key, path, value)
+				Expect(hash(ctx, s.Key)).To(Equal(before))
+			},
+			Entry("name", "name", "Renamed"),
+			Entry("identifier", "identifier", "el"),
+			Entry("disabled flag", "disabled", true),
+			Entry("value of a setting", "settings", settings(1, 6)),
+		)
+
+		It("Should hash every missing slave alike and return no slave", func(
+			ctx SpecContext,
+		) {
+			s := create(ctx, 1001)
+			missing := hash(ctx, uuid.New())
+			Expect(missing).To(Equal(hash(ctx, uuid.New())))
+			Expect(missing).ToNot(Equal(hash(ctx, s.Key)))
+			h := content.NewHash()
+			Expect(svc.Hash(ctx, tx, &h, uuid.New())).To(BeZero())
+		})
+	})
 
 	Describe("Idempotency", func() {
 		It("Should record the keys of a create in the index", func(ctx SpecContext) {

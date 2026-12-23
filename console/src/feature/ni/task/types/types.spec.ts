@@ -80,6 +80,14 @@ describe("scales", () => {
       },
       result: false,
     },
+    { scale: NI.Task.createScale("polynomial"), result: false },
+    {
+      scale: {
+        ...NI.Task.createScale("polynomial"),
+        reverseCoeffs: [0, 1],
+      } as NI.Task.Scale,
+      result: true,
+    },
   ];
 
   expectations.forEach(({ scale, result }) => {
@@ -112,6 +120,27 @@ describe("analog read task", () => {
           channels: [{ ...NI.Task.createAIChannel(), key: "0", device: DEVICE }],
         }),
       ).toEqual(true);
+    });
+
+    it("should reject a deploy that reads too many samples at once", () => {
+      const result = NI.Task.deployAnalogReadConfigZ.safeParse({
+        ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
+        device: DEVICE,
+        streamRate: 1,
+        sampleRate: 1000000,
+        channels: Array.from({ length: 101 }, (_, i) => ({
+          ...NI.Task.createAIChannel(),
+          key: `${i}`,
+          port: i,
+          device: DEVICE,
+        })),
+      });
+      expect(result.error?.issues).toContainEqual(
+        expect.objectContaining({
+          path: ["sampleRate"],
+          message: expect.stringContaining("times the stream rate"),
+        }),
+      );
     });
 
     it("should reject sample rate exceeding 1 MHz", () => {
@@ -512,5 +541,79 @@ describe("default ranges", () => {
     ],
   ])("should keep the range of %s", (_, range) => {
     expect(range).toBeUndefined();
+  });
+});
+
+describe("custom scales on deploy", () => {
+  const REVERSED_MAP: NI.Task.Scale = {
+    type: "map",
+    preScaledUnits: "Volts",
+    scaledUnits: "Volts",
+    preScaledMin: 2,
+    preScaledMax: 1,
+    scaledMin: 0,
+    scaledMax: 1,
+  };
+  const DECREASING_TABLE: NI.Task.Scale = {
+    type: "table",
+    preScaledUnits: "Volts",
+    scaledUnits: "Volts",
+    preScaledVals: [0, -1],
+    scaledVals: [0, 1],
+  };
+  const analogRead = (customScale: NI.Task.Scale) => ({
+    ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
+    channels: [{ ...NI.Task.createAIChannel(), key: "0", device: DEVICE, customScale }],
+  });
+  const counterRead = (customScale: NI.Task.Scale) => ({
+    ...NI.Task.COUNTER_READ_SCHEMAS.config.parse({}),
+    channels: [{ ...NI.Task.createCIChannel(), key: "0", device: DEVICE, customScale }],
+  });
+  const analogWrite = (customScale: NI.Task.Scale) => ({
+    ...NI.Task.ANALOG_WRITE_SCHEMAS.config.parse({ device: DEVICE, channels: [] }),
+    channels: [{ ...NI.Task.createAOChannel(), key: "0", customScale }],
+  });
+  const scalePaths = (deployZ: z.ZodType, config: unknown) =>
+    deployZ
+      .safeParse(config)
+      .error?.issues.map(({ path }) => path)
+      .filter((path) => path.includes("customScale")) ?? [];
+
+  it.each([
+    ["analog read", NI.Task.deployAnalogReadConfigZ, analogRead],
+    ["counter read", NI.Task.deployCounterReadConfigZ, counterRead],
+    ["analog write", NI.Task.deployAnalogWriteConfigZ, analogWrite],
+  ] as const)("should reject a reversed map scale on a %s channel", (_, z, create) => {
+    expect(scalePaths(z, create(REVERSED_MAP))).toContainEqual([
+      "channels",
+      0,
+      "customScale",
+      "preScaledMin",
+    ]);
+  });
+
+  it.each([
+    ["analog read", NI.Task.deployAnalogReadConfigZ, analogRead],
+    ["counter read", NI.Task.deployCounterReadConfigZ, counterRead],
+    ["analog write", NI.Task.deployAnalogWriteConfigZ, analogWrite],
+  ] as const)(
+    "should reject a decreasing table scale on a %s channel",
+    (_, z, create) => {
+      expect(scalePaths(z, create(DECREASING_TABLE))).toContainEqual([
+        "channels",
+        0,
+        "customScale",
+        "preScaledVals",
+      ]);
+    },
+  );
+
+  it("should accept a valid map scale", () => {
+    expect(
+      scalePaths(
+        NI.Task.deployAnalogReadConfigZ,
+        analogRead(NI.Task.createScale("map")),
+      ),
+    ).toEqual([]);
   });
 });

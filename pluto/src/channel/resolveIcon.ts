@@ -9,12 +9,11 @@
 
 import type { channel } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { DataType } from "@synnaxlabs/x";
 
 import { Telem } from "@/telem";
 
 export const resolveIcon = (ch?: channel.Payload): Icon.FC => {
   if (ch == null) return Icon.Channel;
   if (ch.calculated) return Icon.Calculation;
-  return Telem.resolveDataTypeIcon(new DataType(ch.dataType)) ?? Icon.Channel;
+  return Telem.resolveDataTypeIcon(ch.dataType) ?? Icon.Channel;
 };

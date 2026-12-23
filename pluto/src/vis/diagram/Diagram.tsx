@@ -321,6 +321,8 @@ export interface DiagramProps
   onDelete?: (keys: SelectionKeys) => void;
   /** How drags and arrow keys snap the nodes. Without it, nothing snaps. */
   snap?: snap.State;
+  /** A junction lets partner snapping follow a straight connection through it. */
+  isJunction?: (key: string) => boolean;
   onSnapChange?: (state: snap.State) => void;
 }
 
@@ -438,6 +440,7 @@ export const create = ({
     onNodeDragStart,
     onNodeMouseLeave,
     snap: snapState,
+    isJunction,
     onSnapChange = NOOP,
     children,
     ...rest
@@ -548,7 +551,7 @@ export const create = ({
       if (mutations.length > 0) onMutations(mutations);
     };
 
-    const snapping = useSnap({ state: snapState, nodes, edges });
+    const snapping = useSnap({ state: snapState, nodes, edges, isJunction });
 
     const handleNodeDragStart: typeof onNodeDragStart = (e, node, dragged) => {
       snapping.onDragStart(e, node);
@@ -651,11 +654,10 @@ export const create = ({
       zoomActivationKeyCode: keyCodeOf(gestures.zoom),
     };
 
-    const containerRef = useRef<HTMLDivElement>(null);
-    const containerRefs = useCombinedRefs(ref, resizeRef, containerRef);
+    const [container, setContainer] = useState<HTMLDivElement | null>(null);
+    const containerRefs = useCombinedRefs(ref, resizeRef, setContainer);
     // The focus is on the diagram when it is in the container, outside a text field.
     const handleHasFocus = (): boolean => {
-      const container = containerRef.current;
       const active = document.activeElement;
       if (container == null || active == null || !container.contains(active))
         return false;
@@ -677,6 +679,7 @@ export const create = ({
     };
 
     const ctxValue = {
+      container,
       visible,
       editable,
       onEditableChange,

@@ -29,7 +29,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Dashed names keep -> intact", func() {
+var _ = Describe("Arrow spacing", func() {
 	root := func() *symbol.Symbol {
 		r := symbol.NewRoot(nil, stl.NewSymbols())
 		syms := []symbol.Symbol{
@@ -45,18 +45,6 @@ var _ = Describe("Dashed names keep -> intact", func() {
 				Type: types.Chan(types.F32()),
 				ID:   2,
 			},
-			{
-				Name: "ox-pt-1",
-				Kind: symbol.KindChannel,
-				Type: types.Chan(types.F32()),
-				ID:   3,
-			},
-			{
-				Name: "ox-pt-doubled",
-				Kind: symbol.KindChannel,
-				Type: types.Chan(types.F32()),
-				ID:   4,
-			},
 		}
 		for i := range syms {
 			r.Parent.AddChild(&syms[i])
@@ -65,13 +53,11 @@ var _ = Describe("Dashed names keep -> intact", func() {
 	}
 	It("resolves routing whether or not -> is spaced", func(ctx SpecContext) {
 		fn := "func calc() {val f32} f32 { return val * 2 }\n"
-		opt := arc.WithAllowDashedNames(true)
 		MustSucceed(
 			arc.CompileText(
 				ctx,
 				arc.Text{Raw: fn + "ox_pt_1 -> calc() -> ox_pt_doubled"},
 				root(),
-				opt,
 			),
 		)
 		MustSucceed(
@@ -79,42 +65,8 @@ var _ = Describe("Dashed names keep -> intact", func() {
 				ctx,
 				arc.Text{Raw: fn + "ox_pt_1->calc()->ox_pt_doubled"},
 				root(),
-				opt,
 			),
 		)
-	})
-
-	It("resolves channel names containing dashes", func(ctx SpecContext) {
-		fn := "func calc() {val f32} f32 { return val * 2 }\n"
-		MustSucceed(arc.CompileText(
-			ctx,
-			arc.Text{Raw: fn + "ox-pt-1 -> calc() -> ox-pt-doubled"},
-			root(),
-			arc.WithAllowDashedNames(true),
-		))
-	})
-
-	It(
-		"keeps spaced subtraction working alongside dashed names",
-		func(ctx SpecContext) {
-			fn := "func calc() {val f32} f32 { return val - 1.0 }\n"
-			MustSucceed(arc.CompileText(
-				ctx,
-				arc.Text{Raw: fn + "ox-pt-1 -> calc() -> ox-pt-doubled"},
-				root(),
-				arc.WithAllowDashedNames(true),
-			))
-		},
-	)
-
-	It("keeps subtract-assign working alongside dashed names", func(ctx SpecContext) {
-		fn := "func calc() {val f32} f32 {\n\tx f32 := val\n\tx -= 1.0\n\treturn x\n}\n"
-		MustSucceed(arc.CompileText(
-			ctx,
-			arc.Text{Raw: fn + "ox-pt-1 -> calc() -> ox-pt-doubled"},
-			root(),
-			arc.WithAllowDashedNames(true),
-		))
 	})
 })
 
@@ -329,13 +281,13 @@ ox_pt_1 -> calc() -> ox_pt_doubled`,
 
 	It("Should compile a one-stage sequence", func(ctx SpecContext) {
 		mod := compile(ctx,
-			`sequence seg {
+			`sequence seg() {
     stage init {
         1 -> output
     }
 }
-inline stage {
-    inline seg
+stage {
+    seg()
 }`,
 			symbol.Symbol{
 				Name: "output",
@@ -449,9 +401,9 @@ inline stage {
 
 	It("Should compile a three stage sequence", func(ctx SpecContext) {
 		mod := compile(ctx, `
-start_seq_cmd => main
+start_seq_cmd => main()
 
-sequence main {
+sequence main() {
     stage press {
         1 -> press_vlv_cmd
         press_pt > 50 => next
@@ -514,7 +466,7 @@ sequence main {
 
 	It("Should correctly generate strata for a loop", func(ctx SpecContext) {
 		mod := compile(ctx, `
-		start_seq_cmd => main
+		start_seq_cmd => main()
 
 		func expr() {in f32} bool {
 		    return in > 2
@@ -524,7 +476,7 @@ sequence main {
 		    return in < 0.3
 		}
 
-		sequence main {
+		sequence main() {
 		    stage press {
 		        1 -> press_vlv_cmd
 		        press_pt -> expr() => next
@@ -588,14 +540,14 @@ sequence main {
 
 	It("Should correctly compile a node with a unit literal", func(ctx SpecContext) {
 		mod := compile(ctx, `
-			sequence main {
+			sequence main() {
 			    stage initial {
 			        wait(duration=5s) => next
 			    }
 			    stage end {}
 			}
-			inline stage {
-			    inline main
+			stage {
+			    main()
 			}`)
 		// The wait node is the only IR node. Stages and entries are not nodes.
 		Expect(mod.Nodes).To(HaveLen(1))
@@ -703,9 +655,9 @@ flag -> select() => {
 				mod := compile(
 					ctx,
 					`
-start_cmd => main
+start_cmd => main()
 
-sequence main {
+sequence main() {
     1 -> valve_a
     1 -> valve_b
 }
@@ -746,9 +698,9 @@ sequence main {
 				mod := compile(
 					ctx,
 					`
-start_cmd => main
+start_cmd => main()
 
-sequence main {
+sequence main() {
     1 -> valve_cmd
     wait(duration=2s)
     0 -> valve_cmd
@@ -780,9 +732,9 @@ sequence main {
 			mod := compile(
 				ctx,
 				`
-start_cmd => main
+start_cmd => main()
 
-sequence main {
+sequence main() {
     stage press {
         1 -> press_cmd
         press_pt > 50 => next
@@ -834,9 +786,9 @@ sequence main {
 				mod := compile(
 					ctx,
 					`
-start_cmd => abort
+start_cmd => abort()
 
-stage abort {
+stage abort() {
     0 -> all_valves
     1 -> vent_cmd
 }
@@ -869,21 +821,21 @@ stage abort {
 		)
 
 		It(
-			"Should run an inline copy of a top-level stage inside the stage that holds it",
+			"Should run a copy of a top-level stage inside the stage that holds it",
 			func(ctx SpecContext) {
 				mod := compile(
 					ctx,
 					`
-start_cmd => main
+start_cmd => main()
 
-sequence main {
+sequence main() {
     stage fire {
         1 -> engine_cmd
-        abort_btn => inline abort
+        abort_btn => abort()
     }
 }
 
-stage abort {
+stage abort() {
     0 -> engine_cmd
     1 -> vent_cmd
 }
@@ -921,65 +873,6 @@ stage abort {
 				Expect(abort.Activations).To(HaveLen(1))
 			},
 		)
-
-		It(
-			"Should leave a sequence for a copy of the top-level stage that a line names",
-			func(ctx SpecContext) {
-				mod := compile(
-					ctx,
-					`
-start_cmd => main
-
-sequence main {
-    stage fire {
-        1 -> engine_cmd
-        abort_btn => abort
-    }
-}
-
-stage abort {
-    0 -> engine_cmd
-    1 -> vent_cmd
-}
-`,
-					symbol.Symbol{
-						Name: "start_cmd",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-						ID:   1,
-					},
-					symbol.Symbol{
-						Name: "engine_cmd",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.F64()),
-						ID:   2,
-					},
-					symbol.Symbol{
-						Name: "abort_btn",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.U8()),
-						ID:   3,
-					},
-					symbol.Symbol{
-						Name: "vent_cmd",
-						Kind: symbol.KindChannel,
-						Type: types.Chan(types.F64()),
-						ID:   4,
-					},
-				)
-
-				run := findTopLevelScope(mod, "run")
-				Expect(run.Mode).To(Equal(ir.ScopeModeSequential))
-				Expect(run.Activations).To(HaveLen(1))
-				Expect(run.Steps).To(HaveLen(2))
-				Expect(run.Steps[0].Key()).To(Equal("$main_0"))
-				Expect(run.Steps[1].Key()).To(Equal("$abort_0"))
-				Expect(run.Transitions).To(ConsistOf(
-					HaveField("Target.Variant", Equal(ir.StepTarget{Key: "$abort_0"})),
-				))
-				Expect(run.Steps[0].Scope.Transitions).To(BeEmpty())
-			},
-		)
 	})
 
 	Describe("Proto Round-Trip", func() {
@@ -989,9 +882,9 @@ stage abort {
 				mod := compile(
 					ctx,
 					`
-start_cmd => main
+start_cmd => main()
 
-sequence main {
+sequence main() {
     1 -> valve_cmd
     wait(duration=2s)
     0 -> valve_cmd
@@ -1032,9 +925,9 @@ sequence main {
 				mod := compile(
 					ctx,
 					`
-start_cmd => main
+start_cmd => main()
 
-sequence main {
+sequence main() {
     stage press {
         1 -> press_cmd
         press_pt > 50 => next
@@ -1087,9 +980,9 @@ sequence main {
 				mod := compile(
 					ctx,
 					`
-start_cmd => abort
+start_cmd => abort()
 
-stage abort {
+stage abort() {
     0 -> all_valves
     1 -> vent_cmd
 }
@@ -1418,7 +1311,7 @@ var _ = Describe("Bool expression pipelines end-to-end runtime", func() {
 
 var _ = Describe("Cycle stamps end-to-end runtime", func() {
 	It(
-		"Should resume the clock above stamps forwarded into an index",
+		"Should resume the clock above stamps forwarded into a channel",
 		func(ctx SpecContext) {
 			resolver := channelSymbols(map[string]channelDef{
 				"x":   {types.F32(), 100},
@@ -1426,9 +1319,9 @@ var _ = Describe("Cycle stamps end-to-end runtime", func() {
 			})
 			h := newRuntimeHarness(ctx, `x -> out`, resolver,
 				channels.Digest{Key: 100, DataType: telem.Float32T},
-				channels.Digest{Key: 199, DataType: telem.TimestampT},
-				channels.Digest{Key: 200, DataType: telem.Float32T, Index: 199},
+				channels.Digest{Key: 200, DataType: telem.Float32T},
 			)
+			h.channelState.SetClock(200, 199)
 			defer h.Close(ctx)
 			stepped := 10 * telem.SecondTS
 			h.clock.Source = func() telem.TimeStamp { return stepped }

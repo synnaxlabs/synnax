@@ -105,6 +105,11 @@ describe("isLive", () => {
     expect(query.isLive(new query.Deleted(rec("a", 7), TimeStamp.now()))).toBe(false);
   });
 
+  it("stamps a deletion from a crude time", () => {
+    const deleted = new query.Deleted(rec("a", 7), 5);
+    expect(deleted.deletedAt).toEqual(new TimeStamp(5));
+  });
+
   it("accepts falsy answers", () => {
     expect(query.isLive(0)).toBe(true);
     expect(query.isLive("")).toBe(true);

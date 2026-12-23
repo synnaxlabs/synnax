@@ -17,6 +17,7 @@ import {
   createChannelGroup,
   createTestClient,
   createTestClientWithPolicy,
+  newCalculatedChannel,
   newVirtualChannel,
   spyOnSend,
   waitForStreamLive,
@@ -26,9 +27,9 @@ import { vectors } from "@/testutil/vectors";
 describe("Where", () => {
   // The Core assigns channel keys and requires unique names, so the store creates the
   // channels under temporary names before the lists open and gives each its vector name
-  // with a suffix after. A client cannot create a channel leased to another node or a
-  // built-in channel, and the Core leases a calculated channel to no node, so those
-  // vector channels have no part.
+  // with a suffix after. A client cannot create a channel leased to another node, a
+  // built-in channel, or a channel with an index, and the Core leases a calculated
+  // channel to no node, so those vector channels have no part.
   vectors.itFiltersLive(
     vectors.read("channels", channel.payloadZ, channel.whereZ),
     () => {
@@ -37,26 +38,24 @@ describe("Where", () => {
       const keys = new Map<number, number>();
       const nameOf = (name: string): string => `${name}_${run}`;
       const creatable = (ch: channel.Payload): boolean =>
-        ch.leaseholder === 1 && !ch.builtin && !ch.calculated;
+        ch.leaseholder === 1 &&
+        !ch.builtin &&
+        !ch.calculated &&
+        !ch.isIndex &&
+        ch.index === 0;
       return {
         client,
         target: "/channel/retrieve",
         prepare: async (records) => {
-          const create = async (batch: typeof records) => {
-            const created = await client.channels.create(
-              batch.map(([, ch]) => ({
-                name: `where_${id.create()}`,
-                dataType: ch.dataType,
-                isIndex: ch.isIndex,
-                virtual: ch.virtual,
-                index: keys.get(ch.index) ?? 0,
-              })),
-            );
-            batch.forEach(([, ch], i) => keys.set(ch.key, created[i].key));
-          };
           const kept = records.filter(([, ch]) => creatable(ch));
-          await create(kept.filter(([, ch]) => ch.isIndex));
-          await create(kept.filter(([, ch]) => !ch.isIndex));
+          const created = await client.channels.create(
+            kept.map(([, ch]) => ({
+              name: `where_${id.create()}`,
+              dataType: ch.dataType,
+              virtual: ch.virtual,
+            })),
+          );
+          kept.forEach(([, ch], i) => keys.set(ch.key, created[i].key));
           return {
             keys: new Map(
               kept.map(([alias, ch]): [string, number] => [
@@ -82,7 +81,7 @@ describe("Where", () => {
     },
   );
 
-  it("should keep a calculated channel out of a live list of virtual channels", async () => {
+  it("should put a calculated channel in a live list of virtual channels", async () => {
     const client = createTestClient();
     await client.connect();
     await waitForStreamLive(client.connection);
@@ -97,15 +96,16 @@ describe("Where", () => {
     const closers = [all.onChange(() => {}), virtual.onChange(() => {})];
     try {
       await Promise.all([all.retrieve(), virtual.retrieve()]);
-      const [plain, calculated] = await client.channels.create([
-        { name: `${name.startsWith}_plain`, dataType: DataType.FLOAT32, virtual: true },
-        {
-          name: `${name.startsWith}_calculated`,
-          dataType: DataType.FLOAT32,
-          virtual: true,
-          expression: `return ${source.name} * 2`,
-        },
-      ]);
+      const calculated = await newCalculatedChannel(
+        client,
+        `return ${source.name} * 2`,
+        `${name.startsWith}_calculated`,
+      );
+      const plain = await client.channels.create({
+        name: `${name.startsWith}_plain`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
       const keys = (list: typeof all) =>
         list
           .getCached()
@@ -114,8 +114,9 @@ describe("Where", () => {
       await expect
         .poll(() => keys(all))
         .toEqual(expect.arrayContaining([plain.key, calculated.key]));
-      expect(keys(virtual)).toContain(plain.key);
-      expect(keys(virtual)).not.toContain(calculated.key);
+      await expect
+        .poll(() => keys(virtual))
+        .toEqual(expect.arrayContaining([plain.key, calculated.key]));
     } finally {
       closers.forEach((close) => close());
     }
@@ -166,7 +167,7 @@ describe("Where", () => {
 describe("Where with a Core", () => {
   const admin = createTestClient();
 
-  it("should keep a hidden calculation's output out of a live virtual list with no refetch", async () => {
+  it("should put a hidden calculation's output in a live virtual list with no refetch", async () => {
     const input = await admin.channels.create({
       name: id.create(),
       dataType: DataType.FLOAT32,
@@ -188,25 +189,23 @@ describe("Where with a Core", () => {
     try {
       await list.retrieve();
       const send = spyOnSend(reader);
-      const [plain, output] = await admin.channels.create([
-        {
-          name: `where_hidden_${input.key}_plain`,
-          dataType: DataType.FLOAT32,
-          virtual: true,
-        },
-        {
-          name: `where_hidden_${input.key}_output`,
-          dataType: DataType.FLOAT32,
-          virtual: true,
-          expression: `return ${input.name} * 2`,
-        },
-      ]);
+      // The output comes first, so the plain channel reaches the list after it.
+      const output = await newCalculatedChannel(
+        admin,
+        `return ${input.name} * 2`,
+        `where_hidden_${input.key}_output`,
+      );
+      const plain = await admin.channels.create({
+        name: `where_hidden_${input.key}_plain`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
       const keys = () => list.getCached()?.records.map(({ key }) => key);
       await expect.poll(keys).toContain(plain.key);
-      expect(keys()).not.toContain(output.key);
+      expect(keys()).toContain(output.key);
       // Past the debounce of a refetch that the create could start.
       await sleep.sleep(TimeSpan.milliseconds(500));
-      expect(keys()).not.toContain(output.key);
+      expect(keys()).toContain(output.key);
       const listFetches = send.mock.calls.filter(
         ([target, req]) =>
           target === "/channel/retrieve" &&
@@ -216,8 +215,9 @@ describe("Where with a Core", () => {
       const fromCore = (await reader.channels.retrieve({ where })).map(
         ({ key }) => key,
       );
-      expect(fromCore).toContain(plain.key);
-      expect(fromCore).not.toContain(output.key);
+      expect(fromCore).toEqual(expect.arrayContaining([plain.key, output.key]));
+      const cached = list.getCached()?.records.find(({ key }) => key === output.key);
+      expect(cached?.calculated).toBe(true);
     } finally {
       close();
     }

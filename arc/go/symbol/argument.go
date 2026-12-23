@@ -32,13 +32,15 @@ type Argument struct {
 // findings to the analyzer's diagnostics sink.
 type ArgumentsHook func(diags *diagnostics.Diagnostics, args []Argument)
 
-// CallArguments returns the positional arguments of a call in a func body.
+// CallArguments returns the named or positional arguments of a call in an expression.
 func CallArguments(call parser.IFunctionCallSuffixContext) []Argument {
-	argList := call.ArgumentList()
-	if argList == nil {
-		return nil
+	if values := call.NamedInputValues(); values != nil {
+		return named(values)
 	}
-	return positional(argList.AllExpression())
+	if argList := call.ArgumentList(); argList != nil {
+		return positional(argList.AllExpression())
+	}
+	return nil
 }
 
 // FunctionArguments returns the named or positional arguments of a flow function node.
@@ -47,25 +49,29 @@ func FunctionArguments(fn parser.IFunctionContext) []Argument {
 	if values == nil {
 		return nil
 	}
-	if named := values.NamedInputValues(); named != nil {
-		var args []Argument
-		for _, val := range named.AllNamedInputValue() {
-			expr := val.Expression()
-			if expr == nil {
-				continue
-			}
-			args = append(args, Argument{
-				Name: val.IDENTIFIER().GetText(),
-				Expr: expr,
-				AST:  val,
-			})
-		}
-		return args
+	if byName := values.NamedInputValues(); byName != nil {
+		return named(byName)
 	}
 	if anon := values.AnonymousInputValues(); anon != nil {
 		return positional(anon.AllExpression())
 	}
 	return nil
+}
+
+func named(values parser.INamedInputValuesContext) []Argument {
+	var args []Argument
+	for _, val := range values.AllNamedInputValue() {
+		expr := val.Expression()
+		if expr == nil {
+			continue
+		}
+		args = append(args, Argument{
+			Name: val.IDENTIFIER().GetText(),
+			Expr: expr,
+			AST:  val,
+		})
+	}
+	return args
 }
 
 func positional(exprs []parser.IExpressionContext) []Argument {

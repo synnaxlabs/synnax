@@ -58,13 +58,12 @@ export const paletteOf = (
 };
 
 /**
- * @returns the offset that centers code-font ink in a row drawn from its top. Canvas
- * positions the em box, not the ink, which sits a few pixels lower.
+ * @returns the distance from the top of a row to the alphabetic baseline that centers
+ * the code-font ink in the row.
  */
-export const inkOffsetY = (m: TextMetrics, rowHeight: number): number => {
-  const inkTop = m.fontBoundingBoxAscent - m.actualBoundingBoxAscent;
+export const baselineY = (m: TextMetrics, rowHeight: number): number => {
   const inkHeight = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
-  return inkTop - (rowHeight - inkHeight) / 2;
+  return m.actualBoundingBoxAscent + (rowHeight - inkHeight) / 2;
 };
 
 /** How a log paints its lines. */
@@ -75,8 +74,8 @@ export interface Paint extends Palette {
   textColor: color.Color;
   selectionColor: color.Color;
   matchColor: color.Color;
-  // Downward nudge aligning the selection band with glyph ink (see inkOffsetY).
-  selectionOffsetY: number;
+  // The distance from the top of a row to its baseline (see baselineY).
+  baselineY: number;
 }
 
 /**
@@ -86,7 +85,7 @@ export interface Paint extends Palette {
 export const drawSelection = (
   canvas: draw2d.Canvas,
   { region, lineHeight: lh }: Lines,
-  { selectionColor, selectionOffsetY }: Paint,
+  { selectionColor }: Paint,
   rows: Row[],
   [first, last]: [number, number],
 ): void => {
@@ -99,7 +98,7 @@ export const drawSelection = (
     region: box.construct(
       xy.translate(box.topLeft(region), {
         x: 0,
-        y: start * lh + CONTENT_PADDING + selectionOffsetY,
+        y: start * lh + CONTENT_PADDING,
       }),
       { width: box.width(region), height: (end - start + 1) * lh },
     ),
@@ -128,7 +127,7 @@ export interface Matches {
 export const drawMatches = (
   canvas: draw2d.Canvas,
   { region, lineHeight: lh, charWidth }: Lines,
-  { matchColor, selectionOffsetY }: Paint,
+  { matchColor }: Paint,
   rows: Row[],
   matchesOf: (row: Row) => Matches,
 ): void => {
@@ -138,7 +137,7 @@ export const drawMatches = (
     const { text, spans } = matchesOf(row);
     const name = text.length - row.whole.length;
     const end = row.start + row.value.length;
-    const y = box.top(region) + i * lh + CONTENT_PADDING + selectionOffsetY;
+    const y = box.top(region) + i * lh + CONTENT_PADDING;
     const fill = (a: number, b: number): void =>
       canvas.box({
         region: box.construct(
@@ -169,15 +168,28 @@ export const drawMatches = (
 export const drawRows = (
   canvas: draw2d.Canvas,
   { region, lineHeight: lh, charWidth }: Lines,
-  { font, prefixColors, defaultPrefixColor, textColor, valueColors }: Paint,
+  {
+    font,
+    prefixColors,
+    defaultPrefixColor,
+    textColor,
+    valueColors,
+    baselineY: by,
+  }: Paint,
   rows: Row[],
 ): void => {
   const x = box.left(region) + CONTENT_PADDING;
   rows.forEach(({ prefix, value, channelKey, first }, i) => {
     const valueColor = valueColors[channelKey] ?? textColor;
-    const y = box.top(region) + i * lh + CONTENT_PADDING;
+    const y = box.top(region) + i * lh + CONTENT_PADDING + by;
     const prefixColor = prefixColors[channelKey] ?? defaultPrefixColor;
-    canvas.text({ text: prefix, font, color: prefixColor, position: { x, y } });
+    canvas.text({
+      text: prefix,
+      font,
+      color: prefixColor,
+      position: { x, y },
+      align: "alphabetic",
+    });
     const valueX = x + prefix.length * charWidth;
     const hanging = first && value[0] === "-";
     if (hanging)
@@ -186,12 +198,14 @@ export const drawRows = (
         font,
         color: valueColor,
         position: { x: valueX - charWidth, y },
+        align: "alphabetic",
       });
     canvas.text({
       text: hanging ? value.slice(1) : value,
       font,
       color: valueColor,
       position: { x: valueX, y },
+      align: "alphabetic",
     });
   });
 };

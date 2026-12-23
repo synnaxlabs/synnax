@@ -187,9 +187,7 @@ func withoutStatus(sk socket.Socket) socket.Socket {
 	return sk
 }
 
-// DispatchRequest carries an action sequence to apply to one socket. DispatchKey is a
-// client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one socket.
 type DispatchRequest = actions.DispatchRequest[socket.Key, socket.Action]
 
 // Dispatch applies the action sequence to the socket atomically. Subscribers to the

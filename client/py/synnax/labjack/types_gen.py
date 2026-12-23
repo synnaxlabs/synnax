@@ -11,10 +11,10 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, TypeAlias, override as _override
+from typing import Annotated, Literal, Self, TypeAlias, override as _override
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from synnax import channel as channel_, task
 from synnax.labjack import device as device_
@@ -182,6 +182,20 @@ class ReadConfig(task.ReadConfig):
     def __hash__(self) -> int:
         return hash(self.key)
 
+    @model_validator(mode="after")
+    def _check_max_samples_per_read(self) -> Self:
+        if self.stream_rate <= 0:
+            return self
+        counted = sum(1 for c in self.channels if not c.disabled)
+        samples = (self.sample_rate / self.stream_rate) // 1 * max(counted, 1)
+        if not samples <= 100000000:
+            raise ValueError(
+                "sample_rate: must be at most 100,000,000 times the stream rate, "
+                "divided by the number of channels that are not disabled, or by 1 when "
+                "there are none"
+            )
+        return self
+
 
 class WriteConfig(task.PersistConfig):
     """Configures a LabJack write task.
@@ -193,7 +207,9 @@ class WriteConfig(task.PersistConfig):
     """
 
     device: device_.Key | None = None
-    state_rate: telem.Rate = Field(default=telem.Rate(10), gt=0, allow_inf_nan=False)
+    state_rate: telem.Rate = Field(
+        default=telem.Rate(10), gt=0, le=1000000000, allow_inf_nan=False
+    )
     channels: list[WriteChannel] = Field(default_factory=list)
 
     @_override

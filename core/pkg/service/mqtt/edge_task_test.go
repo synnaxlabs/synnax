@@ -21,7 +21,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
@@ -109,24 +111,20 @@ var _ = Describe("Edge task", func() {
 		return stamp
 	}
 
-	// stream writes series on ch, stamped at idx when idx is a channel, until check
-	// passes, because a streamer misses the frames written before it connects. Each
-	// attempt writes at a later time, and check receives the timestamp of the first
-	// sample of every attempt so far, because the NDATA of an attempt can arrive after
-	// its check ran.
+	// stream writes series on ch, with times when ch is stored, until check passes,
+	// because a streamer misses the frames written before it connects. Each attempt
+	// writes at a later time, and check receives the timestamp of the first sample of
+	// every attempt so far, because the NDATA of an attempt can arrive after its check
+	// ran.
 	stream := func(
 		ctx context.Context,
-		idx, ch channel.Channel,
+		ch channel.Channel,
 		series telem.Series,
 		check func(g Gomega, written []telem.TimeStamp),
 	) {
 		GinkgoHelper()
-		keys := channel.Keys{ch.Key()}
-		if idx.Key() != 0 {
-			keys = append(keys, idx.Key())
-		}
 		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-			Keys:           keys,
+			Keys:           channel.Keys{ch.Key()},
 			Start:          nextStamp(1),
 			ControlSubject: testSubject,
 		}))
@@ -135,12 +133,12 @@ var _ = Describe("Edge task", func() {
 		Eventually(func(g Gomega) {
 			stamp := nextStamp(series.Len())
 			fr := frame.NewUnary(ch.Key(), series)
-			if idx.Key() != 0 {
+			if !ch.Virtual {
 				stamps := make([]telem.TimeStamp, series.Len())
 				for i := range stamps {
 					stamps[i] = stamp + telem.TimeStamp(i)*telem.MillisecondTS
 				}
-				fr = fr.Append(idx.Key(), telem.NewSeriesV(stamps...))
+				fr = fr.Append(w.Clocks()[ch.Key()], telem.NewSeriesV(stamps...))
 			}
 			g.Expect(w.Write(fr)).To(BeTrue())
 			written = append(written, stamp)
@@ -148,23 +146,23 @@ var _ = Describe("Edge task", func() {
 		}).Should(Succeed())
 	}
 
-	// streamValue writes series on ch until the host sees an NDATA with it. For an
-	// indexed channel it returns the timestamp of the attempt that the host saw.
+	// streamValue writes series on ch until the host sees an NDATA with it. For a
+	// stored channel it returns the timestamp of the attempt that the host saw.
 	streamValue := func(
 		ctx context.Context,
-		idx, ch channel.Channel,
+		ch channel.Channel,
 		series telem.Series,
 	) telem.TimeStamp {
 		GinkgoHelper()
-		if idx.Key() == 0 {
+		if ch.Virtual {
 			before := len(host.data())
-			stream(ctx, idx, ch, series, func(g Gomega, _ []telem.TimeStamp) {
+			stream(ctx, ch, series, func(g Gomega, _ []telem.TimeStamp) {
 				g.Expect(len(host.data())).To(BeNumerically(">", before))
 			})
 			return 0
 		}
 		var seen, last telem.TimeStamp
-		stream(ctx, idx, ch, series, func(g Gomega, written []telem.TimeStamp) {
+		stream(ctx, ch, series, func(g Gomega, written []telem.TimeStamp) {
 			last = written[len(written)-1]
 			for _, stamp := range written {
 				if len(host.dataAt(stamp)) > 0 {
@@ -212,7 +210,6 @@ var _ = Describe("Edge task", func() {
 			stall.armed.Store(true)
 			stream(
 				ctx,
-				channel.Channel{},
 				ch,
 				telem.NewSeriesV(1.5),
 				func(g Gomega, _ []telem.TimeStamp) {
@@ -250,7 +247,6 @@ var _ = Describe("Edge task", func() {
 			stall.armed.Store(true)
 			stream(
 				ctx,
-				channel.Channel{},
 				ch,
 				telem.NewSeriesV(1.5),
 				func(g Gomega, _ []telem.TimeStamp) {
@@ -264,10 +260,59 @@ var _ = Describe("Edge task", func() {
 		SpecTimeout(30*time.Second),
 	)
 
+	It("Should stop its session when the context of Factory.Run ends",
+		func(ctx SpecContext) {
+			f := MustOpen(mqtt.OpenFactory(factoryConfig(64)))
+			stopRun := StartRun(f.Run)
+			factory = f
+			ch := createVirtual(ctx, telem.Float64T)
+			start(ctx, edgeConfig(dev, edgeTag("temp", ch, "double")))
+			connected := broker.clientCount()
+			stopRun()
+			Eventually(broker.clientCount).Should(Equal(connected - 1))
+		},
+	)
+
+	It("Should connect a task that starts before Factory.Run once Run starts",
+		func(ctx SpecContext) {
+			f := MustOpen(mqtt.OpenFactory(factoryConfig(64)))
+			t := newTask(ctx, rackKey, mqtt.EdgeTaskType, edgeConfig(
+				dev,
+				edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
+			))
+			configured := configure(ctx, f, t)
+			started := make(chan error, 1)
+			go func() {
+				started <- configured.Exec(ctx, task.Command{Type: "start", Key: "start"})
+			}()
+			Consistently(started, 200*time.Millisecond).ShouldNot(Receive())
+			Expect(host.births()).To(BeEmpty())
+			StartRun(f.Run)
+			Eventually(started).Should(Receive(BeNil()))
+			Eventually(host.births).Should(HaveLen(1))
+		},
+	)
+
+	It("Should fail to start after Factory.Run returns", func(ctx SpecContext) {
+		f := MustOpen(mqtt.OpenFactory(factoryConfig(64)))
+		StartRun(f.Run)()
+		t := newTask(ctx, rackKey, mqtt.EdgeTaskType, edgeConfig(
+			dev,
+			edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
+		))
+		configured := configure(ctx, f, t)
+		Expect(configured.Exec(ctx, task.Command{Type: "start", Key: "start"})).
+			To(Succeed())
+		stat := taskStatus(ctx, t)
+		Expect(stat.Variant).To(Equal(status.VariantError))
+		Expect(stat.Message).To(Equal("Failed to start task"))
+		Expect(stat.Description).To(ContainSubstring("the MQTT factory has stopped"))
+	})
+
 	Describe("Birth", func() {
 		It("Should publish an NBIRTH on start that declares every tag",
 			func(ctx SpecContext) {
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				count := createVirtual(ctx, telem.Int32T)
 				before := millis(telem.Now())
 				_, t := start(ctx, edgeConfig(dev,
@@ -335,13 +380,13 @@ var _ = Describe("Edge task", func() {
 
 		It("Should publish the birth again with the last values on a rebirth request",
 			func(ctx SpecContext) {
-				idx, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				count := createVirtual(ctx, telem.Int32T)
 				start(ctx, edgeConfig(dev,
 					edgeTag("temp", data[0], "double"),
 					edgeTag("count", count, "int32"),
 				))
-				streamValue(ctx, idx, data[0], telem.NewSeriesV(21.5))
+				streamValue(ctx, data[0], telem.NewSeriesV(21.5))
 				host.sendRebirth()
 				Eventually(host.births).Should(HaveLen(2))
 				birth := host.births()[1]
@@ -355,7 +400,7 @@ var _ = Describe("Edge task", func() {
 				Expect(temp.GetValue()).To(Equal(
 					&pb.Payload_Metric_DoubleValue{DoubleValue: 21.5},
 				))
-				// The value keeps the timestamp of its index.
+				// The value keeps its time.
 				messages := host.data()
 				published := make([]uint64, len(messages))
 				for i, m := range messages {
@@ -364,7 +409,7 @@ var _ = Describe("Edge task", func() {
 				Expect(temp.GetTimestamp()).To(BeElementOf(published))
 				Expect(birth.metric("count").GetIsNull()).To(BeTrue())
 				// The rebirth starts the sequence again.
-				streamValue(ctx, idx, data[0], telem.NewSeriesV(22.5))
+				streamValue(ctx, data[0], telem.NewSeriesV(22.5))
 				// A retried write can publish one more NDATA between the two reads.
 				Eventually(func(g Gomega) {
 					g.Expect(host.sequence()).To(HaveLen(len(host.data()) + 2))
@@ -376,11 +421,11 @@ var _ = Describe("Edge task", func() {
 	})
 
 	Describe("Data", func() {
-		It("Should publish the samples of a frame as one NDATA stamped by the index",
+		It("Should publish the samples of a frame as one NDATA with their times",
 			func(ctx SpecContext) {
-				idx, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				start(ctx, edgeConfig(dev, edgeTag("temp", data[0], "double")))
-				stamp := streamValue(ctx, idx, data[0], telem.NewSeriesV(1.5, 2.5))
+				stamp := streamValue(ctx, data[0], telem.NewSeriesV(1.5, 2.5))
 				m := host.dataAt(stamp)[0]
 				Expect(m.topic).To(Equal("spBv1.0/plant/NDATA/line1"))
 				Expect(m.qos).To(BeZero())
@@ -401,11 +446,118 @@ var _ = Describe("Edge task", func() {
 			},
 		)
 
+		It("Should publish the time of a calculation at the stamps that it holds", func(
+			ctx SpecContext,
+		) {
+			data := createChannels(ctx, telem.Float64T)
+			creator := calctestutil.Creator{
+				DB:          db,
+				Channel:     channelSvc,
+				Calculation: calcSvc,
+			}
+			value := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				Expression: "return " + data[0].Name + " * 2",
+			}))
+			valueTime := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				Expression: "return time.of(" + value.Name + ")",
+			}))
+			start(ctx, edgeConfig(dev, edgeTag("temp_f_time", valueTime, "date_time")))
+			stamp := streamValue(ctx, data[0], telem.NewSeriesV(1.5, 2.5))
+			metrics := host.dataAt(stamp)[0].payload.Metrics
+			Expect(metrics).To(HaveLen(2))
+			for i, pm := range metrics {
+				Expect(pm.GetDatatype()).To(BeEquivalentTo(sparkplug.DateTime))
+				Expect(pm.GetLongValue()).To(Equal(millis(stamp) + uint64(i)))
+				Expect(pm.GetTimestamp()).To(Equal(millis(stamp) + uint64(i)))
+			}
+		})
+
+		It("Should stamp a tag whose series is shorter than its times with the first "+
+			"of them", func(ctx SpecContext) {
+			data := createFree(ctx, telem.Float64T, telem.Float64T)
+			start(ctx, edgeConfig(
+				dev,
+				edgeTag("long", data[0], "double"),
+				edgeTag("short", data[1], "double"),
+			))
+			write := openCalculation(ctx, channel.KeysFromChannels(data))
+			var written []telem.TimeStamp
+			seen := func() (hostMessage, telem.TimeStamp, bool) {
+				for _, stamp := range written {
+					if m := host.dataAt(stamp); len(m) > 0 {
+						return m[0], stamp, true
+					}
+				}
+				return hostMessage{}, 0, false
+			}
+			Eventually(func(g Gomega) {
+				stamp := nextStamp(3)
+				write(
+					g,
+					telem.NewSeriesV(
+						stamp,
+						stamp+telem.MillisecondTS,
+						stamp+2*telem.MillisecondTS,
+					),
+					telem.NewSeriesV(1.5, 2.5, 3.5),
+					telem.NewSeriesV(4.5, 5.5),
+				)
+				written = append(written, stamp)
+				_, _, ok := seen()
+				g.Expect(ok).To(BeTrue())
+			}).Should(Succeed())
+			m, stamp, _ := seen()
+			type sample struct {
+				value float64
+				time  uint64
+			}
+			samples := make([]sample, len(m.payload.Metrics))
+			for i, pm := range m.payload.Metrics {
+				samples[i] = sample{value: pm.GetDoubleValue(), time: pm.GetTimestamp()}
+			}
+			first := millis(stamp)
+			Expect(samples).To(ConsistOf(
+				sample{1.5, first},
+				sample{2.5, first + 1},
+				sample{3.5, first + 2},
+				sample{4.5, first},
+				sample{5.5, first + 1},
+			))
+		})
+
+		It("Should stamp each sample of a tag whose series is longer than its times "+
+			"with the publish time", func(ctx SpecContext) {
+			data := createFree(ctx, telem.Float64T)
+			start(ctx, edgeConfig(dev, edgeTag("temp", data[0], "double")))
+			write := openCalculation(ctx, channel.KeysFromChannels(data))
+			before := millis(telem.Now())
+			Eventually(func(g Gomega) {
+				write(
+					g,
+					telem.NewSeriesSecondsTSV(50, 51),
+					telem.NewSeriesV(1.5, 2.5, 3.5),
+				)
+				g.Expect(host.data()).ToNot(BeEmpty())
+			}).Should(Succeed())
+			m := host.data()[0]
+			Expect(m.payload.Metrics).To(HaveLen(3))
+			for i, expected := range []float64{1.5, 2.5, 3.5} {
+				pm := m.payload.Metrics[i]
+				Expect(pm.GetDoubleValue()).To(Equal(expected))
+				Expect(pm.GetTimestamp()).To(SatisfyAll(
+					BeNumerically(">=", before),
+					Equal(m.payload.GetTimestamp()),
+				))
+			}
+		})
+
 		It("Should count the sequence up across NDATA messages", func(ctx SpecContext) {
-			idx, data := createIndexed(ctx, telem.Float64T)
+			data := createChannels(ctx, telem.Float64T)
 			start(ctx, edgeConfig(dev, edgeTag("temp", data[0], "double")))
 			for _, v := range []float64{1, 2, 3} {
-				streamValue(ctx, idx, data[0], telem.NewSeriesV(v))
+				streamValue(ctx, data[0], telem.NewSeriesV(v))
 			}
 			seqs := host.sequence()
 			Expect(len(seqs)).To(BeNumerically(">=", 4))
@@ -417,7 +569,7 @@ var _ = Describe("Edge task", func() {
 				ch := createVirtual(ctx, telem.Float64T)
 				start(ctx, edgeConfig(dev, edgeTag("temp", ch, "double")))
 				before := millis(telem.Now())
-				streamValue(ctx, channel.Channel{}, ch, telem.NewSeriesV(4.5))
+				streamValue(ctx, ch, telem.NewSeriesV(4.5))
 				after := millis(telem.Now())
 				m := host.data()[0]
 				Expect(m.payload.Metrics).To(HaveLen(1))
@@ -436,7 +588,7 @@ var _ = Describe("Edge task", func() {
 			func(ctx SpecContext) {
 				ch := createVirtual(ctx, telem.Float64T)
 				_, t := start(ctx, edgeConfig(dev, edgeTag("count", ch, "int32")))
-				streamValue(ctx, channel.Channel{}, ch, telem.NewSeriesV(2.0, 1.5))
+				streamValue(ctx, ch, telem.NewSeriesV(2.0, 1.5))
 				m := host.data()[0]
 				Expect(m.payload.Metrics).To(HaveLen(1))
 				Expect(m.payload.Metrics[0].GetValue()).To(Equal(
@@ -460,6 +612,72 @@ var _ = Describe("Edge task", func() {
 			},
 		)
 
+		It("Should publish each sample as the type of its tag after a type change",
+			func(ctx SpecContext) {
+				ch := createVirtual(ctx, telem.Int32T)
+				_, t := start(ctx, edgeConfig(dev, edgeTag("count", ch, "int32")))
+				values := func() []any {
+					var out []any
+					for _, m := range host.data() {
+						for _, metric := range m.payload.Metrics {
+							out = append(out, metric.GetValue())
+						}
+					}
+					return out
+				}
+				five := &pb.Payload_Metric_IntValue{IntValue: 5}
+				seven := &pb.Payload_Metric_IntValue{IntValue: 7}
+				old := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{ch.Key()},
+					Start:          nextStamp(1),
+					ControlSubject: testSubject,
+				}))
+				changeDataType(ctx, ch, telem.Float64T)
+				Eventually(func(g Gomega) {
+					g.Expect(old.Write(
+						frame.NewUnary(ch.Key(), telem.NewSeriesV[int32](5)),
+					)).To(BeTrue())
+					g.Expect(values()).To(ContainElement(five))
+				}).Should(Succeed())
+				Expect(old.Close()).To(Succeed())
+				stream(ctx, ch, telem.NewSeriesV(7.0, 2.5),
+					func(g Gomega, _ []telem.TimeStamp) {
+						g.Expect(values()).To(ContainElement(seven))
+						stat := taskStatus(ctx, t)
+						g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+						g.Expect(stat.Message).To(Equal("Failed to write data"))
+						g.Expect(stat.Description).To(Equal(
+							"tag count: 2.5 as Int32: value does not fit the data type: " +
+								"validation error",
+						))
+					},
+				)
+				Expect(values()).To(HaveEach(Or(Equal(five), Equal(seven))))
+			},
+		)
+
+		It(
+			"Should publish no NDATA when no sample fits its tag",
+			func(ctx SpecContext) {
+				ch := createVirtual(ctx, telem.Float64T)
+				_, t := start(ctx, edgeConfig(dev, edgeTag("count", ch, "int32")))
+				stream(
+					ctx,
+					ch,
+					telem.NewSeriesV(1.5),
+					func(g Gomega, _ []telem.TimeStamp) {
+						stat := taskStatus(ctx, t)
+						g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+						g.Expect(stat.Description).To(Equal(
+							"tag count: 1.5 as Int32: value does not fit the data type: " +
+								"validation error",
+						))
+					},
+				)
+				Expect(host.data()).To(BeEmpty())
+			},
+		)
+
 		DescribeTable("Should encode a sample as the Sparkplug B data type of its tag",
 			func(
 				ctx SpecContext,
@@ -472,7 +690,7 @@ var _ = Describe("Edge task", func() {
 				start(ctx, edgeConfig(dev, edgeTag("tag", ch, tagType)))
 				Expect(host.births()[0].metric("tag").GetDatatype()).
 					To(BeEquivalentTo(dataType))
-				streamValue(ctx, channel.Channel{}, ch, series)
+				streamValue(ctx, ch, series)
 				m := host.data()[0].metricByAlias(1)
 				Expect(m.GetDatatype()).To(BeEquivalentTo(dataType))
 				Expect(m.GetValue()).To(value)
@@ -532,7 +750,7 @@ var _ = Describe("Edge task", func() {
 			start(ctx, edgeConfig(dev,
 				edgeTag("celsius", ch, "double"), edgeTag("rounded", ch, "int32"),
 			))
-			streamValue(ctx, channel.Channel{}, ch, telem.NewSeriesV(3.0))
+			streamValue(ctx, ch, telem.NewSeriesV(3.0))
 			m := host.data()[0]
 			Expect(m.payload.Metrics).To(HaveLen(2))
 			Expect(m.metricByAlias(1).GetValue()).To(Equal(
@@ -548,13 +766,13 @@ var _ = Describe("Edge task", func() {
 		// commandTag returns the config of a setpoint tag that takes commands on cmd.
 		commandTag := func(ch, cmd channel.Channel) map[string]any {
 			tag := edgeTag("setpoint", ch, "double")
-			tag["command_channel"] = cmd.Key()
+			tag["command"] = map[string]any{"type": "channel", "channel": cmd.Key()}
 			return tag
 		}
 
 		It("Should write a command by name to the command channel at its arrival time",
 			func(ctx SpecContext) {
-				cmdIdx, cmdData := createIndexed(ctx, telem.Float64T)
+				cmdData := createChannels(ctx, telem.Float64T)
 				start(ctx, edgeConfig(dev, commandTag(
 					createVirtual(ctx, telem.Float64T), cmdData[0],
 				)))
@@ -565,9 +783,39 @@ var _ = Describe("Edge task", func() {
 				after := telem.Now()
 				Expect(stored(ctx, cmdData[0])).
 					To(MatchSeriesData(telem.NewSeriesV(2.5)))
-				Expect(stored(ctx, cmdIdx).ValueAt[telem.TimeStamp](0)).To(And(
+				Expect(storedTimes(ctx, cmdData[0])).To(HaveExactElements(And(
 					BeNumerically(">=", before), BeNumerically("<=", after),
+				)))
+			},
+		)
+
+		It(
+			"Should write the values of one command to their command channels at one time",
+			func(ctx SpecContext) {
+				cmds := createChannels(ctx, telem.Float64T, telem.Float64T)
+				pressure := edgeTag(
+					"pressure", createVirtual(ctx, telem.Float64T), "double",
+				)
+				pressure["command"] = map[string]any{
+					"type": "channel", "channel": cmds[1].Key(),
+				}
+				start(ctx, edgeConfig(dev,
+					commandTag(createVirtual(ctx, telem.Float64T), cmds[0]), pressure,
 				))
+				before := telem.Now()
+				host.sendCommand(
+					commandMetric("setpoint", 0, 2.5),
+					commandMetric("pressure", 0, 3.5),
+				)
+				Eventually(func() int64 { return stored(ctx, cmds[0]).Len() }).
+					Should(BeEquivalentTo(1))
+				Expect(stored(ctx, cmds[0])).To(MatchSeriesData(telem.NewSeriesV(2.5)))
+				Expect(stored(ctx, cmds[1])).To(MatchSeriesData(telem.NewSeriesV(3.5)))
+				times := storedTimes(ctx, cmds[0])
+				Expect(times).To(HaveExactElements(And(
+					BeNumerically(">=", before), BeNumerically("<=", telem.Now()),
+				)))
+				Expect(storedTimes(ctx, cmds[1])).To(Equal(times))
 			},
 		)
 
@@ -585,7 +833,7 @@ var _ = Describe("Edge task", func() {
 					ICD:         icdSvc,
 					Now:         func() telem.TimeStamp { return stamp },
 				})
-				_, cmdData := createIndexed(ctx, telem.Float64T)
+				cmdData := createChannels(ctx, telem.Float64T)
 				start(ctx, edgeConfig(dev, commandTag(
 					createVirtual(ctx, telem.Float64T), cmdData[0],
 				)))
@@ -598,7 +846,7 @@ var _ = Describe("Edge task", func() {
 
 		It("Should write the commands that it holds when the connection drops",
 			func(ctx SpecContext) {
-				_, cmdData := createIndexed(ctx, telem.Float64T)
+				cmdData := createChannels(ctx, telem.Float64T)
 				_, t := start(ctx, edgeConfig(dev, commandTag(
 					createVirtual(ctx, telem.Float64T), cmdData[0],
 				)))
@@ -666,7 +914,7 @@ var _ = Describe("Edge task", func() {
 
 		It("Should write a command by alias to the command channel",
 			func(ctx SpecContext) {
-				_, cmdData := createIndexed(ctx, telem.Float64T)
+				cmdData := createChannels(ctx, telem.Float64T)
 				start(ctx, edgeConfig(
 					dev,
 					edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
@@ -685,7 +933,7 @@ var _ = Describe("Edge task", func() {
 
 		It("Should write nothing for a tag that has no command channel",
 			func(ctx SpecContext) {
-				_, cmdData := createIndexed(ctx, telem.Float64T)
+				cmdData := createChannels(ctx, telem.Float64T)
 				_, t := start(ctx, edgeConfig(
 					dev,
 					edgeTag("temp", createVirtual(ctx, telem.Float64T), "double"),
@@ -715,7 +963,7 @@ var _ = Describe("Edge task", func() {
 				value any,
 				expected telem.Series,
 			) {
-				_, cmdData := createIndexed(ctx, dt)
+				cmdData := createChannels(ctx, dt)
 				start(ctx, edgeConfig(dev, commandTag(
 					createVirtual(ctx, telem.Float64T), cmdData[0],
 				)))
@@ -746,7 +994,7 @@ var _ = Describe("Edge task", func() {
 
 		It("Should not write a command value that the channel cannot take",
 			func(ctx SpecContext) {
-				_, cmdData := createIndexed(ctx, telem.Float64T)
+				cmdData := createChannels(ctx, telem.Float64T)
 				start(ctx, edgeConfig(dev, commandTag(
 					createVirtual(ctx, telem.Float64T), cmdData[0],
 				)))
@@ -760,8 +1008,8 @@ var _ = Describe("Edge task", func() {
 		)
 
 		It("Should write with the authority of the config", func(ctx SpecContext) {
-			cmdIdx, cmdData := createIndexed(ctx, telem.Float64T)
-			keys := channel.Keys{cmdData[0].Key(), cmdIdx.Key()}
+			cmdData := createChannels(ctx, telem.Float64T)
+			keys := channel.Keys{cmdData[0].Key()}
 			_, t := start(ctx, edgeConfig(dev, commandTag(
 				createVirtual(ctx, telem.Float64T), cmdData[0],
 			)))
@@ -791,12 +1039,12 @@ var _ = Describe("Edge task", func() {
 		It("Should warn on a command that a higher authority blocks and clear the "+
 			"warning on the next command that is written",
 			func(ctx SpecContext) {
-				cmdIdx, cmdData := createIndexed(ctx, telem.Float64T)
+				cmdData := createChannels(ctx, telem.Float64T)
 				_, t := start(ctx, edgeConfig(dev, commandTag(
 					createVirtual(ctx, telem.Float64T), cmdData[0],
 				)))
 				holder := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:           channel.Keys{cmdData[0].Key(), cmdIdx.Key()},
+					Keys:           channel.Keys{cmdData[0].Key()},
 					Start:          telem.Now(),
 					Authorities:    []control.Authority{control.AuthorityAbsolute},
 					ControlSubject: testSubject,
@@ -816,13 +1064,13 @@ var _ = Describe("Edge task", func() {
 
 		It("Should name the channel of a command that a higher authority blocks",
 			func(ctx SpecContext) {
-				cmdIdx, cmdData := createIndexed(ctx, telem.Float64T)
+				cmdData := createChannels(ctx, telem.Float64T)
 				_, t := start(ctx, edgeConfig(dev, commandTag(
 					createVirtual(ctx, telem.Float64T), cmdData[0],
 				)))
 				holder := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 					ControlSubject: testSubject,
-					Keys:           channel.Keys{cmdData[0].Key(), cmdIdx.Key()},
+					Keys:           channel.Keys{cmdData[0].Key()},
 					Start:          telem.Now(),
 					Authorities:    []control.Authority{control.AuthorityAbsolute},
 				}))
@@ -832,10 +1080,7 @@ var _ = Describe("Edge task", func() {
 					stat := taskStatus(ctx, t)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
 					g.Expect(stat.Description).To(SatisfyAll(
-						Or(
-							ContainSubstring("channel %q: ", cmdData[0].Name),
-							ContainSubstring("channel %q: ", cmdIdx.Name),
-						),
+						ContainSubstring("channel %q: ", cmdData[0].Name),
 						ContainSubstring("unauthorized"),
 						Not(ContainSubstring("channel <")),
 					))
@@ -847,7 +1092,7 @@ var _ = Describe("Edge task", func() {
 	Describe("Session", func() {
 		It("Should connect again at the reconnect interval of the factory",
 			func(ctx SpecContext) {
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				start(ctx, edgeConfig(dev, edgeTag("temp", data[0], "double")))
 				broker.refusing.Store(true)
 				broker.dropClients()
@@ -882,9 +1127,9 @@ var _ = Describe("Edge task", func() {
 
 		It("Should leave an NDEATH as the will and be born again after a drop",
 			func(ctx SpecContext) {
-				idx, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				_, t := start(ctx, edgeConfig(dev, edgeTag("temp", data[0], "double")))
-				streamValue(ctx, idx, data[0], telem.NewSeriesV(1.5))
+				streamValue(ctx, data[0], telem.NewSeriesV(1.5))
 				broker.refusing.Store(true)
 				broker.dropClients()
 				Eventually(host.deaths).Should(HaveLen(1))
@@ -903,7 +1148,7 @@ var _ = Describe("Edge task", func() {
 					&pb.Payload_Metric_DoubleValue{DoubleValue: 1.5},
 				))
 				expectStatus(ctx, t, status.VariantSuccess, "")
-				stamp := streamValue(ctx, idx, data[0], telem.NewSeriesV(2.5))
+				stamp := streamValue(ctx, data[0], telem.NewSeriesV(2.5))
 				Expect(
 					host.dataAt(stamp)[0].payload.Seq,
 				).To(HaveValue(Equal(uint64(1))))
@@ -1269,9 +1514,15 @@ var _ = Describe("Edge task", func() {
 					ch := createVirtual(ctx, telem.Float64T)
 					cmd := createVirtual(ctx, telem.Float64T)
 					temp := edgeTag("temp", ch, "double")
-					temp["command_channel"] = cmd.Key()
+					temp["command"] = map[string]any{
+						"type":    "channel",
+						"channel": cmd.Key(),
+					}
 					flow := edgeTag("flow", ch, "double")
-					flow["command_channel"] = cmd.Key()
+					flow["command"] = map[string]any{
+						"type":    "channel",
+						"channel": cmd.Key(),
+					}
 					return edgeConfig(dev, temp, flow), fmt.Sprintf(
 						"tag temp and tag flow write to the same command "+
 							"channel %d",
@@ -1282,16 +1533,34 @@ var _ = Describe("Edge task", func() {
 			Entry("a command channel that does not exist",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					tag := edgeTag("temp", createVirtual(ctx, telem.Float64T), "double")
-					tag["command_channel"] = 999999
+					tag["command"] = map[string]any{
+						"type":    "channel",
+						"channel": 999999,
+					}
 					return edgeConfig(dev, tag),
 						"tag temp: command channel 999999 does not exist"
+				},
+			),
+			Entry("a command channel that is named but not created",
+				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+					tag := edgeTag("temp", createVirtual(ctx, telem.Float64T), "double")
+					tag["command"] = map[string]any{
+						"type": "create",
+						"name": "temp_cmd",
+					}
+					return edgeConfig(dev, tag),
+						"tag temp: command channel temp_cmd does not exist. " +
+							"Create it, then set its key"
 				},
 			),
 			Entry("a command channel of a type that the tag does not fit",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					cmd := createVirtual(ctx, telem.StringT)
 					tag := edgeTag("temp", createVirtual(ctx, telem.Float64T), "double")
-					tag["command_channel"] = cmd.Key()
+					tag["command"] = map[string]any{
+						"type":    "channel",
+						"channel": cmd.Key(),
+					}
 					return edgeConfig(dev, tag),
 						"tag temp: command channel " + cmd.Name +
 							" of type string cannot take values of Double"
@@ -1303,19 +1572,6 @@ var _ = Describe("Edge task", func() {
 					return edgeConfig(dev, edgeTag("temp", ch, "string")),
 						"tag temp: channel " + ch.Name +
 							" of type json cannot be sent as String"
-				},
-			),
-			Entry("an index channel as the command channel",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					idx, _ := createIndexed(ctx)
-					tag := edgeTag(
-						"temp",
-						createVirtual(ctx, telem.TimestampT),
-						"date_time",
-					)
-					tag["command_channel"] = idx.Key()
-					return edgeConfig(dev, tag),
-						"tag temp: command channel " + idx.Name + " is an index channel"
 				},
 			),
 		)

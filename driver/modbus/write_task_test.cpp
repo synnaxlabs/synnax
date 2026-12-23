@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstdint>
+#include <set>
 
 #include "gtest/gtest.h"
 
@@ -80,7 +81,7 @@ protected:
         this->dev = ASSERT_NIL_P(
             testutil::create_server(
                 *client,
-                task.rack,
+                task.rack.value(),
                 device::ConnectionConfig{"127.0.0.1", port}
             )
         );
@@ -343,12 +344,11 @@ TEST_F(ModbusWriteTest, testInvalidWriteConfiguration) {
     ASSERT_OCCURRED_AS(p4.error(), x::errors::VALIDATION);
 }
 
-/// @brief it should parse the device key and the persist fields of a stored config.
-TEST_F(ModbusWriteTest, testParsesDeviceAndPersistFields) {
+/// @brief it should parse the device key and the start fields of a stored config.
+TEST_F(ModbusWriteTest, testParsesDeviceAndStartFields) {
     this->setup_task_config();
     const x::json::json task_cfg{
         {"auto_start", true},
-        {"data_saving_disabled", true},
         {"device", this->dev.key.to_string()},
         {"channels",
          x::json::json::array(
@@ -361,7 +361,6 @@ TEST_F(ModbusWriteTest, testParsesDeviceAndPersistFields) {
     ASSERT_NO_FATAL_FAILURE(this->parse_config(task_cfg));
     EXPECT_EQ(cfg->device_key, this->dev.key.to_string());
     EXPECT_TRUE(cfg->auto_start);
-    EXPECT_TRUE(cfg->data_saving_disabled);
 }
 
 /// @brief it should reject a config with no device or an empty device.
@@ -663,6 +662,43 @@ TEST_F(ModbusWriteTest, testRetriesAfterDroppedConnection) {
     ASSERT_NIL(sink.stop());
 }
 
+/// @brief it should warn about a command that the unit refuses and write the others at
+/// once, so that a failed output never holds them back.
+TEST_F(ModbusWriteTest, testRefusedCommandKeepsOthers) {
+    this->setup_task_config();
+    testutil::SlaveConfig slave_cfg;
+    slave_cfg.port = 1502;
+    testutil::Slave slave(slave_cfg);
+    ASSERT_NIL(slave.start());
+    x::defer::defer stop_slave([&slave] { slave.stop(); });
+    ASSERT_NO_FATAL_FAILURE(this->parse_coil_and_register());
+    this->cfg->props.connection.retries = 0;
+    WriteTaskSink sink(devs, std::move(*cfg));
+    ASSERT_NIL(sink.start("start_cmd", this->cancel));
+
+    slave.answer_next(
+        MODBUS_TCP_SLAVE,
+        {MODBUS_TCP_SLAVE,
+         MODBUS_FC_WRITE_MULTIPLE_COILS | 0x80,
+         MODBUS_EXCEPTION_SLAVE_OR_SERVER_FAILURE}
+    );
+    x::telem::Frame fr(2);
+    fr.emplace(coil_ch.key, x::telem::Series(static_cast<uint8_t>(1)));
+    fr.emplace(reg_ch.key, x::telem::Series(static_cast<uint16_t>(7)));
+    ASSERT_NIL(sink.write(fr));
+    const auto warning = sink.take_warning();
+    EXPECT_EQ(warning.message, "Failed to write commands");
+    EXPECT_EQ(
+        warning.description,
+        coil_ch.name +
+            " (coils 0): Slave device or server failure. Check the device, then send "
+            "the command again."
+    );
+    EXPECT_EQ(sink.take_refused(), std::set<synnax::channel::Key>{coil_ch.key});
+    EXPECT_EQ(slave.get_holding_register(1), 7);
+    ASSERT_NIL(sink.stop());
+}
+
 /// @brief it should reject two holding registers whose addresses overlap.
 TEST_F(ModbusWriteTest, testOverlappingRegistersRejected) {
     this->setup_task_config();
@@ -696,7 +732,7 @@ TEST_F(ModbusWriteTest, testValueWiderThanMaxWriteRegistersRejected) {
     const auto server = ASSERT_NIL_P(
         testutil::create_server(
             *client,
-            task.rack,
+            task.rack.value(),
             device::ConnectionConfig{"127.0.0.1", 1502},
             {.max_write_registers = 1}
         )
@@ -733,7 +769,7 @@ TEST_F(ModbusWriteTest, testSplitsWritesAtServerLimits) {
     const auto server = ASSERT_NIL_P(
         testutil::create_server(
             *client,
-            task.rack,
+            task.rack.value(),
             device::ConnectionConfig{"127.0.0.1", slave.port()},
             {.max_write_registers = 1, .max_write_bits = 1}
         )
@@ -793,7 +829,7 @@ TEST_F(ModbusWriteTest, testSingleWritesAcceptValueWiderThanMaxWriteRegisters) {
     const auto server = ASSERT_NIL_P(
         testutil::create_server(
             *client,
-            task.rack,
+            task.rack.value(),
             device::ConnectionConfig{"127.0.0.1", slave.port()},
             {.max_write_registers = 1,
              .write_function = synnax::modbus::server::WRITE_FUNCTION_SINGLE}

@@ -36,12 +36,12 @@ export const getStaticPaths = (async () => [
 if (Astro.props.entry == null) return Astro.rewrite(Astro.props.first);
 const { entry } = Astro.props;
 const { Content, headings, remarkPluginFrontmatter } = await render(entry);
-const { outline } = remarkPluginFrontmatter;
+const { outline, clients } = remarkPluginFrontmatter;
 ---
 
 {entry.collection === "reference" ? (
     <Reference
-        frontmatter={{ ...entry.data, url: `/${entry.id}`, outline }}
+        frontmatter={{ ...entry.data, url: `/${entry.id}`, outline, clients }}
         headings={headings}
     >
         <Content />

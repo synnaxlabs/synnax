@@ -151,7 +151,7 @@ func indexFilter[K Key, E Entry[K], V comparable](
 	captured := lo.Uniq(values)
 	in := index.AnyOf(captured)
 	return Filter[K, E]{
-		resolve: func(ctx context.Context, snap Snapshot) (resolved[K, E], error) {
+		resolve: func(ctx context.Context, snap Snapshot, _ *K) (resolved[K, E], error) {
 			// eval drops the keys of a commit in flight that fails.
 			keys, err := probe(ctx, store, snap, captured)
 			if errors.Is(err, ErrIndexInvalid) {
@@ -184,7 +184,7 @@ func indexFilterFunc[K Key, E Entry[K], V comparable, I funcIndex[K, E, V]](
 	f func(ctx Context) ([]V, error),
 ) Filter[K, E] {
 	return Filter[K, E]{
-		resolve: func(ctx context.Context, snap Snapshot) (resolved[K, E], error) {
+		resolve: func(ctx context.Context, snap Snapshot, _ *K) (resolved[K, E], error) {
 			values, err := f(newContext(ctx, snap))
 			if err != nil {
 				return resolved[K, E]{}, err
@@ -363,7 +363,7 @@ func (s *SortedIndex[K, E, V]) Filter(values ...V) Filter[K, E] {
 // populate-failure fallback match Filter.
 func (s *SortedIndex[K, E, V]) FilterRange(lower, upper *Bound[V]) Filter[K, E] {
 	return Filter[K, E]{
-		resolve: func(ctx context.Context, snap Snapshot) (resolved[K, E], error) {
+		resolve: func(ctx context.Context, snap Snapshot, _ *K) (resolved[K, E], error) {
 			if err := s.store.Wait(ctx); errors.Is(err, ErrIndexInvalid) {
 				return resolved[K, E]{}, nil
 			} else if err != nil {

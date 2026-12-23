@@ -38,10 +38,13 @@ const createTypes = (side?: location.Outer): NodeTypes => ({
         ...(side == null
           ? {}
           : {
-              label: { label: "Unit 1", orientation: side },
+              label: { text: "Unit 1" },
+              places: { items: [{ item: "label", side }] },
               states: [{ key: "active", source: { type: "local", value: 1 } }],
             }),
       })}
+      name=""
+      onNameChange={() => {}}
       onConfigChange={() => {}}
     />
   ),
@@ -56,6 +59,19 @@ const TRAVEL: Record<string, number> = {
 
 const CASES = [...Node.BUILTINS.keys()];
 const SIZED = CASES.filter((n) => FRAMED.has(n) || PARTS.has(n));
+const PIPE_SIZED = new Set([
+  "vent",
+  "cap",
+  "blind_flange",
+  "drain",
+  "flange",
+  "instrument_tap",
+  "union",
+  "block_tee",
+  "cross_junction",
+  "olet_tee",
+  "t_junction",
+]);
 
 const measure = (node: Element, scale: number, width: number): void => {
   const name = node.getAttribute("data-id")!;
@@ -76,18 +92,23 @@ const measure = (node: Element, scale: number, width: number): void => {
       name,
     )
     .toBeLessThan(1.1);
-  for (const x of ["left", "right"] as const)
-    for (const y of ["top", "bottom"] as const) {
-      const grip = node
-        .querySelector(`.react-flow__resize-control.handle.${x}.${y}`)!
-        .getBoundingClientRect();
-      expect
-        .soft(Math.abs(grip.x + grip.width / 2 - bounds[x]), name)
-        .toBeLessThan(1.1);
-      expect
-        .soft(Math.abs(grip.y + grip.height / 2 - bounds[y]), name)
-        .toBeLessThan(1.1);
-    }
+  if (PIPE_SIZED.has(name))
+    expect
+      .soft(node.querySelector(".react-flow__resize-control.handle"), name)
+      .toBeNull();
+  else
+    for (const x of ["left", "right"] as const)
+      for (const y of ["top", "bottom"] as const) {
+        const grip = node
+          .querySelector(`.react-flow__resize-control.handle.${x}.${y}`)!
+          .getBoundingClientRect();
+        expect
+          .soft(Math.abs(grip.x + grip.width / 2 - bounds[x]), name)
+          .toBeLessThan(1.1);
+        expect
+          .soft(Math.abs(grip.y + grip.height / 2 - bounds[y]), name)
+          .toBeLessThan(1.1);
+      }
   // An inline fitting can sit entirely on one wall of the pipe it straddles.
   const pipe = (width || 10 * scale) / 2;
   const frame = node.getBoundingClientRect();

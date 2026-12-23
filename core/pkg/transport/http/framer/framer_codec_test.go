@@ -11,15 +11,17 @@ package framer_test
 
 import (
 	"context"
+	"fmt"
 	nethttp "net/http"
 	"net/http/httptest"
 	"sync/atomic"
 
-	ws "github.com/fasthttp/websocket"
+	ws "github.com/gorilla/websocket"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/http"
+	fhttptestutil "github.com/synnaxlabs/freighter/http/testutil"
 	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/codec"
@@ -27,10 +29,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // countingResolver counts the calls that resolve the data types of channels.
@@ -132,6 +136,74 @@ var _ = Describe("FramerCodec", func() {
 			Expect(resMsg.Payload.Config.Keys).To(Equal(keys))
 		})
 
+		It("Should decode the time fields of an open command from JSON", func(
+			ctx SpecContext,
+		) {
+			v := framer.NewCodec(ctx, codec.NewDynamic(apiChannelSvc))
+			raw := fmt.Sprintf(
+				`{"type":"data","payload":{"command":%d,"config":{"keys":[3,4,5],`+
+					`"time_groups":[[3,4],[5]],"time_of":7,"arrival_timed":true}}}`,
+				apiframer.WriterCommandOpen,
+			)
+			var msg http.WSMessage[framer.WriterRequest]
+			Expect(v.Decode(append([]byte{254}, raw...), &msg)).To(Succeed())
+			Expect(msg.Payload.Config.TimeGroups).To(Equal([]channel.Keys{{3, 4}, {5}}))
+			Expect(msg.Payload.Config.TimeOf).To(Equal(channel.Key(7)))
+			Expect(msg.Payload.Config.ArrivalTimed).To(BeTrue())
+		})
+
+		It("Should decode a write whose time is under the clock of a time group "+
+			"after the open", func(ctx SpecContext) {
+			keys := channel.Keys{1, 2}
+			types := []telem.DataType{telem.Int64T, telem.Int64T}
+			enc := framer.NewCodec(ctx, codec.NewStatic(keys, types))
+			dec := framer.NewCodec(ctx, codec.NewStatic(keys, types))
+			roundTrip := func(req framer.WriterRequest) framer.WriterRequest {
+				GinkgoHelper()
+				encoded := MustSucceed(enc.Encode(
+					http.WSMessage[framer.WriterRequest]{Type: "data", Payload: req},
+				))
+				var msg http.WSMessage[framer.WriterRequest]
+				Expect(dec.Decode(encoded, &msg)).To(Succeed())
+				return msg.Payload
+			}
+			roundTrip(framer.WriterRequest{
+				Command: apiframer.WriterCommandOpen,
+				Config: apiframer.WriterConfig{
+					Keys:       keys,
+					TimeGroups: []channel.Keys{keys},
+				},
+			})
+			stamps := telem.NewSeriesSecondsTSV(10, 11)
+			stamps.Clock = 9
+			a, b := telem.NewSeriesV[int64](1, 2), telem.NewSeriesV[int64](3, 4)
+			a.Clock, b.Clock = 9, 9
+			write := roundTrip(framer.WriterRequest{
+				Command: apiframer.WriterCommandWrite,
+				Frame: frame.NewMulti(
+					channel.Keys{9, 1, 2},
+					[]telem.Series{stamps, a, b},
+				),
+			})
+			Expect(write.Frame.Get(9).Series).To(HaveLen(1))
+			Expect(write.Frame.Get(9).Series[0].Data).To(Equal(stamps.Data))
+			Expect(write.Frame.Get(1).Series[0].Clock).To(Equal(uint32(9)))
+		})
+
+		It("Should decode the time fields of a writer config from msgpack", func() {
+			b := MustSucceed(msgpack.Codec.Encode(map[string]any{
+				"keys":          []uint32{3, 4, 5},
+				"time_groups":   [][]uint32{{3, 4}, {5}},
+				"time_of":       7,
+				"arrival_timed": true,
+			}))
+			var cfg apiframer.WriterConfig
+			Expect(msgpack.Codec.Decode(b, &cfg)).To(Succeed())
+			Expect(cfg.TimeGroups).To(Equal([]channel.Keys{{3, 4}, {5}}))
+			Expect(cfg.TimeOf).To(Equal(channel.Key(7)))
+			Expect(cfg.ArrivalTimed).To(BeTrue())
+		})
+
 		It("Should encode and decode open message", func(ctx SpecContext) {
 			v := framer.NewCodec(ctx, codec.NewStatic(
 				channel.Keys{1},
@@ -169,7 +241,7 @@ var _ = Describe("FramerCodec", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).Create(ctx, &ch)
 			})).To(Succeed())
-			router := MustSucceed(http.NewRouter(ctx, http.RouterConfig{
+			router := MustSucceed(http.NewRouter(http.RouterConfig{
 				Errors:                 errors.NewCodec(),
 				StreamMessageSizeLimit: 1 << 10,
 			}))
@@ -195,10 +267,12 @@ var _ = Describe("FramerCodec", func() {
 			DeferCleanup(srv.Close)
 			headers := nethttp.Header{}
 			headers.Set("Content-Type", "application/vnd.synnax.frame")
-			conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
-				ctx, "ws://"+srv.Listener.Addr().String()+"/write", headers,
+			conn, _ := MustSucceed2(fhttptestutil.Dial(
+				ctx,
+				&ws.Dialer{},
+				"ws://"+srv.Listener.Addr().String()+"/write",
+				headers,
 			))
-			Expect(res.Body.Close()).To(Succeed())
 			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
 			encoder := framer.NewCodec(ctx, codec.NewStatic(
 				channel.Keys{ch.Key()},
@@ -232,7 +306,10 @@ var _ = Describe("FramerCodec", func() {
 			send(write(fits))
 			Eventually(received).Should(Receive(BeNil()))
 			send(write(fits + 1))
-			Eventually(received).Should(Receive(MatchError(freighter.ErrStreamClosed)))
+			var err error
+			Eventually(received).Should(Receive(&err))
+			Expect(err).To(MatchError(validate.ErrValidation))
+			Expect(err).To(MatchError(ContainSubstring("limit of 1024 bytes")))
 		})
 	})
 

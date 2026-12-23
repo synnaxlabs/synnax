@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from alamos import NOOP, Instrumentation
 from freighter import Empty, FileTransport, RequestTooLarge, UnaryClient
-from synnax import group as group_, imex
+from synnax import imex
 from synnax.exceptions import TooLargeError, _too_large
 from synnax.project import actions_gen
 from synnax.project.types_gen import (
@@ -50,8 +50,8 @@ class _ImportResponse(BaseModel):
 
 
 class Client:
-    """Client for creating, retrieving, deleting, exporting, and importing projects on
-    a Synnax cluster.
+    """Client for creating, retrieving, editing, deleting, exporting, and importing
+    projects on a Synnax cluster.
 
     A project is a named, persistable container that groups the panels of the Console
     application.
@@ -121,8 +121,22 @@ class Client:
         :param key: The key of the project to rename.
         :param name: The new name for the project.
         """
-        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = DispatchRequest[Key, actions_gen.Action](key=key, actions=[action])
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a project, in order, in one transaction.
+
+        :param key: The key of the project.
+        :param actions: The actions to apply, such as ``project.set``.
+        :raises NotFoundError: If no project has the given key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/project/dispatch", req, Empty)
 
     def export(
@@ -170,8 +184,6 @@ class Client:
         self,
         *,
         key: Key,
-        groups: group_.Key | list[group_.Key] = ...,
-        grouped: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -185,8 +197,6 @@ class Client:
         self,
         *,
         key: filter.SetInput[Key] = ...,
-        groups: group_.Key | list[group_.Key] = ...,
-        grouped: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -201,8 +211,6 @@ class Client:
         self,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
-        groups: group_.Key | list[group_.Key] = ...,
-        grouped: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -233,9 +241,6 @@ class Client:
         must match every field. A plain ``key`` returns one project.
 
         :param key: Keeps projects with this key.
-        :param groups: Keeps projects in any of these groups.
-        :param grouped: Keeps only projects in a group when True, and only projects in
-            no group when False.
         :param and_: Keeps projects that match every filter in the list.
         :param or_: Keeps projects that match any filter in the list.
         :param not_: Keeps projects that do not match the filter.

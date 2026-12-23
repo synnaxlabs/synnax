@@ -35,6 +35,9 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("DeviceMigration", func() {
@@ -221,7 +224,39 @@ var _ = Describe("DeviceMigration", func() {
 		})
 		a := as[auth.BasicAuth](s.Auth.Variant)
 		Expect(a.Username).To(Equal("admin"))
-		Expect(reveal(ctx, a.Password)).To(Equal("pw"))
+		Expect(a.Password).ToNot(BeNil())
+		Expect(reveal(ctx, *a.Password)).To(Equal("pw"))
+	})
+
+	DescribeTable("Should move an empty token or API key with no auth",
+		func(ctx SpecContext, a map[string]any) {
+			before := MustSucceed(secretSvc.NewRetrieve().Count(ctx, db))
+			s := move(ctx, "10.0.0.5", map[string]any{"version": 1, "auth": a})
+			Expect(s.Auth.Variant).To(Equal(auth.NoneAuth{}))
+			Expect(secretSvc.NewRetrieve().Count(ctx, db)).To(Equal(before))
+		},
+		Entry("bearer", map[string]any{"type": "bearer", "token": ""}),
+		Entry("API key", map[string]any{
+			"type":   "api_key",
+			"header": "X-Key",
+			"key":    "",
+		}),
+	)
+
+	It("Should store no secret for an empty basic password", func(ctx SpecContext) {
+		before := MustSucceed(secretSvc.NewRetrieve().Count(ctx, db))
+		s := move(ctx, "10.0.0.5", map[string]any{
+			"version": 1,
+			"auth": map[string]any{
+				"type":     "basic",
+				"username": "admin",
+				"password": "",
+			},
+		})
+		a := as[auth.BasicAuth](s.Auth.Variant)
+		Expect(a.Username).To(Equal("admin"))
+		Expect(a.Password).To(BeNil())
+		Expect(secretSvc.NewRetrieve().Count(ctx, db)).To(Equal(before))
 	})
 
 	It("Should carry the health check", func(ctx SpecContext) {
@@ -364,6 +399,43 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(got.Time).To(Equal(telem.TimeStamp(42)))
 		Expect(got.Message).To(Equal("Connected"))
 	})
+
+	DescribeTable("Should keep credentials out of the warning for a dropped device",
+		func(ctx SpecContext, location, reason string) {
+			core, logs := observer.New(zapcore.WarnLevel)
+			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+				ZapLogger: zap.New(core),
+			}))
+			ins := alamos.New("http", alamos.WithLogger(logger))
+			create(ctx, "http", location, map[string]any{})
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.DeviceMigration(devices).Run(ctx, tx, ins)
+			})).To(Succeed())
+			entries := logs.FilterMessage(
+				"dropped a legacy device that cannot move to its typed table",
+			).All()
+			Expect(entries).To(HaveLen(1))
+			Expect(entries[0].ContextMap()).To(HaveKeyWithValue("reason", reason))
+		},
+		Entry("user info", "me:hunter2@10.0.0.5", "location has user info"),
+		Entry("a query", "10.0.0.5/a?token=hunter2", "location has a query"),
+		Entry("a fragment", "10.0.0.5/a#hunter2", "location has a fragment"),
+		Entry(
+			"user info in a URL that does not parse",
+			"me:hunter2@10.0.0.5/%zz",
+			"location is not a valid URL",
+		),
+		Entry(
+			"a password with a '#'",
+			"me:hun#ter2@10.0.0.5",
+			"location is not a valid URL",
+		),
+		Entry(
+			"a password with a '?'",
+			"me:hun?ter2@10.0.0.5",
+			"location is not a valid URL",
+		),
+	)
 
 	DescribeTable("Should drop a device that cannot move",
 		func(ctx SpecContext, location string, props map[string]any) {

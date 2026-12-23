@@ -21,7 +21,7 @@ or generator logic and schemas disagree.
 
 - Never sync on `main` — sync writes generated files repo-wide. Sync only on the branch
   owning the schema changes.
-- CI pins buf 1.75.0 and `buf.gen.yaml` pins its plugins. Use the same buf locally.
+- CI pins buf 1.76.0 and `buf.gen.yaml` pins its plugins. Use the same buf locally.
 - `oracle check` verifies generated files match schemas — read-only, safe anywhere.
 - Confirm with the user before `oracle migrate` (version-affecting: scaffolds the next
   version file).
@@ -79,8 +79,13 @@ or generator logic and schemas disagree.
   file, every version file, and its generated outputs (sync leaves them), and add a Core
   migration that deletes its stored entries. Leave an empty `removed` file as the only
   entry of its version directory: the `versions` gate passes a shipped chain only with
-  it, so a rename still fails. Delete the marker once a stable release ships without the
-  chain.
+  it. Delete the marker once a stable release ships without the chain.
+- **A resource whose live file moves to another path is renamed.** Move the live file
+  and its version files to the new path, and leave a `renamed` file as the only entry of
+  the old version directory. The file holds the new live import path, such as
+  `schemas/synnax/metadata`. The `versions` gate then checks each shipped version of the
+  old chain against the same version at the new path. Delete the marker once a stable
+  release ships the chain at its new path.
 - **Version files pin every versioned dependency.** A stored reference (a range's color)
   and a `@go marshal omit` field (a task's status) both import a pinned version file
   (`import "schemas/x/versions/color/v0"`), and the version package resolves them there.
@@ -177,7 +182,8 @@ or generator logic and schemas disagree.
   `versions/vN` package that declares the type: `GorpKey` from its `@key` field, own or
   inherited (a union reads its shared base), and `ResourceID` when it has
   `@resource type`. `@go entry "name"` also emits `CustomTypeName`, which sets the Gorp
-  key prefix, so the name is storage: never change it. A computed or composite key stays
+  key prefix, so the name is storage: change it only with a Core migration that moves
+  the stored rows and the table's migration record. A computed or composite key stays
   hand-written.
 
 ## Field optionality
@@ -211,14 +217,26 @@ a behavior, not "not applicable"). A sentinel claims the question was answered w
 was not, and it makes the "did you forget" check impossible to write. Never add a value
 to a type so that it can mean absence.
 
-An `@ref` scalar with a zero default (`= 0`, `= ""`) holds no target while it is zero.
-This is the "not applicable" default above, so use it only where no valid key is zero. A
-`detach` reference needs `X?`, an array, or a zero default. A required field in an array
-element or a map value also detaches: the detach drops the element or the entry. The
-same rules hold for top-level and nested fields. A nested `map<K, Key>` holds one target
-per value, and its detach drops the entry. A walk also reaches through the values of a
-map of structs. A walk skips a `@go marshal omit` field, because no stored entry holds
-it. Drop the `@ref` of a field that only such a field reaches.
+A key that can be absent, such as a draft task's rack, is `X?`, with a rule on the field
+(not on the key type) that refuses the zero of the key type: `@validate min 1` on a
+number key, `@validate min_length 1` on a string key, and `@validate non_nil` on a UUID
+key. The rule refuses a zero key from an old client loudly. Go, Zod, and Pydantic check
+`non_nil` on an `X?` UUID when it is present; `required` checks nothing there, so the
+analyzer rejects it, and it rejects `non_nil` on a type. `min` is a number rule: on a
+string or UUID key, no language checks it and the analyzer does not reject it. Never
+give a new `@ref` key a zero default (`= 0`, `= ""`) to mean "no target". Clear an
+optional key with a patch remove, never with a write of `0`. Old fields with a zero
+default keep it until they move to `X?`. A key where `0` asks the Core to assign one,
+such as a new channel's key, is not absence and keeps its zero. A `detach` reference
+needs `X?`, an array, or (on an old field only) a zero default. A required field in an
+array element or a map value also detaches: the detach drops the element or the entry.
+When the field is in a union variant and the field that holds the union defaults to an
+empty variant (`command Command = none`), the detach resets the union to that default
+and keeps the element. An array or map between the union and the field still drops its
+own element. The same rules hold for top-level and nested fields. A nested `map<K, Key>`
+holds one target per value, and its detach drops the entry. A walk also reaches through
+the values of a map of structs. A walk skips a `@go marshal omit` field, because no
+stored entry holds it. Drop the `@ref` of a field that only such a field reaches.
 
 `?` and `= value` are mutually exclusive; the analyzer rejects a field carrying both.
 
@@ -319,22 +337,42 @@ and C++ in `parse`. Tag a language only when its clients may refuse a stored val
 breaks the rule. The analyzer rejects it on a type, in a struct with a type parameter
 that has no default, and on fields it cannot compare.
 
+`@validate max_samples_per_read <max> <sample rate> <stream rate> <items> [if|unless <flag>]`
+on a struct bounds the samples in one read of a read task config. One read holds
+floor(sample rate / stream rate) samples of each counted item of the `T[]` field
+`items`, and of one item when none counts. The total must be at most `max`. `if <flag>`
+counts an item whose bool field `flag` is true, and `unless <flag>` one whose `flag` is
+false. With no flag, every item counts. The rule holds no bound while the stream rate is
+not positive, and its error is on the sample rate field. Go, Zod, Pydantic, and C++
+check it. The analyzer requires two required number fields, a required `T[]` field, and,
+when a flag is named, a required bool field of that name in each struct item or in each
+variant of a union item.
+
 `@validate pattern "<regex>" ["message"]` on a string field requires it to match, and an
-optional field only when present. Go, Zod, Pydantic, and C++ check it, so the analyzer
-refuses syntax that RE2, JavaScript, Rust, and C++ ECMAScript read differently: a `(?`
-group other than `(?:`, `\A`, `\z`, `\Z`, `\Q`, `\E`, `\p`, `\P`, `\C`, `\d`, `\D`,
-`\w`, `\W`, `\s`, `\S`, `\b`, `\B`, `\a`, `\x`, `\<`, `\>`, a digit escape, a brace that
-is not a `{n}`, `{n,}`, or `{n,m}` repeat, `[[:`, `[[.`, `[[=`, `[]`, `[^`, an unescaped
-`.`, and non-ASCII text. C++ matches bytes, Go runes, and JavaScript UTF-16 units, so
-`\x`, digit escapes, and the last three differ on non-ASCII input. Go does not compile
-lookaround or backreferences. Write `[0-9]`, `[A-Za-z0-9_]`, `[.]`, and explicit
-whitespace sets. Use it for a format that every client must refuse, such as a host.
-`@go validate pattern` is the same rule for Go only, so clients still read a stored
-value that breaks it. Use it for a format that a portable regex cannot state, such as a
-JSON Pointer. On an alias or a distinct string type, such as `payload.Pointer`, it
-applies to every field of that type. The analyzer rejects a field or type with both
-rules, a regex Go cannot compile, and a Go pattern on a field or type whose type already
-sets one.
+optional field only when present. Go, Zod, Pydantic, and C++ check it, and Zod with the
+`u` flag. The analyzer allows only syntax that RE2, JavaScript in `u` mode, the Rust
+`regex` crate, and C++ ECMAScript read the same way: ASCII literals, classes, `(?:...)`
+and other groups, `|`, `^`, `$`, greedy or lazy `*`, `+`, `?`, `{n}`, `{n,}`, and
+`{n,m}` after an item, escapes of `\^$.|?*+()[]{}/` and `\t\n\r\f\v`, and `\-` in a
+class. It refuses `.`, a negated class, non-ASCII text, other escapes such as `\d`,
+`\s`, `\b`, `\x`, and `\-` outside a class, other `(?` groups, `[` in a class, `&&`,
+`--`, and `~~` in a class, a lone `]`, `{`, or `}`, and a repeat after an anchor. Write
+`[0-9]`, `[A-Za-z0-9_]`, `[.]`, and explicit whitespace sets. Use it for a format that
+every client must refuse, such as a host.
+
+`@go validate pattern`, `@ts validate pattern`, and `@py validate pattern` are the same
+rule for one language, so other clients still read a stored value that breaks it. Use
+one for a format that a portable regex cannot state, such as a JSON Pointer or a
+username without invisible characters. A `@go` pattern is any regex Go compiles. A `@ts`
+or `@py` pattern also takes non-ASCII text, a negated class, and `\p{X}` or `\P{X}` for
+a general category other than `C`, `Cn`, and `Cs`. It refuses a `-` after `\p{X}` in a
+class unless the `-` ends the class. Write a code point as an Oracle string escape
+(`"\u200C"`), which gives the literal character. On an alias or a distinct string type,
+such as `payload.Pointer`, a pattern applies to every field of that type. One field can
+set a pattern for each language. The analyzer rejects a field or type with both a
+portable and a language pattern, and a language pattern on a field or type whose type
+already sets one for that language, or a `@ts` pattern on a value whose TypeScript
+schema is hand-written.
 
 `{Name}` in a pattern stands for the pattern of the type `Name` in the same file,
 without its outer `^` and `$`, as a `(?:...)` group. Write a regex once on a type, such
@@ -410,8 +448,13 @@ minor-version boundary: the Driver's version-mismatch status carries the status
 actions may edit. A path to any other field fails, so a Core-owned field such as `key`
 gets no tag. Go generates a `Patch` method for the document and for every struct that a
 `@patch` field reaches, in the version package that declares the struct. A struct with a
-hand-written Go JSON decoder, such as `color.Color`, declares `@go json hand` and gets
-no `Patch` method. Only a whole set changes it, and that set runs the decoder.
+type parameter that has no default fails generation there.
+
+A struct that Go does not write to JSON as its fields, such as `color.Color`, declares
+`@go json hand` and gets no `Patch` method. Only a whole set changes it, and that set
+runs the decoder. Leave the tag off a struct that Go writes as its fields, such as
+`border.Radius`, even when its decoder takes short forms: the client's diff sends a path
+to each field that differs, and the Core would refuse it.
 
 A path names an entry of a list of strings, UUIDs, or string enums by its value, so an
 insert or remove of one value keeps a concurrent edit of another value.

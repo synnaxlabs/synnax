@@ -25,6 +25,7 @@ from synnax.color.types_gen import (
     WhereInput,
 )
 from synnax.exceptions import ValidationError
+from synnax.group import member as group_member
 from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import color as color_, filter
 from x.lists import normalize
@@ -35,6 +36,10 @@ class _CreateRequest(BaseModel):
 
 
 _CreateResponse = _CreateRequest
+
+
+class _RetrieveBuiltinsResponse(BaseModel):
+    colors: list[Named] = []
 
 
 class Client:
@@ -249,3 +254,20 @@ class Client:
         self._client.send(
             "/color/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
+
+    def retrieve_builtins(self) -> list[Named]:
+        """Retrieves the named colors that the Core ships, with their shipped values. A
+        stored built-in can differ from its shipped values, because users can edit it.
+        """
+        return self._client.send(
+            "/color/retrieve-builtins", Empty(), _RetrieveBuiltinsResponse
+        ).colors
+
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves colors into a group, or out of their group when group is None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the colors into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/color/dispatch", keys, group)

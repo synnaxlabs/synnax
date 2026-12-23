@@ -7,5 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export { GROUP } from "@/schematic/node/cryogenics/group";
-export { BUILTINS, NAMES, PARTS } from "@/schematic/node/cryogenics/symbols";
+export {
+  BUILTINS,
+  fixedEnds,
+  NAMES,
+  PARTS,
+  SIZED,
+} from "@/schematic/node/cryogenics/symbols";

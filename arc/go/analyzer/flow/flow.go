@@ -41,12 +41,6 @@ func freshenKey(node antlr.ParserRuleContext, name string) string {
 }
 
 func AnalyzeSingleFunction(ctx context.Context[parser.IFunctionContext]) {
-	if UsedBody(ctx, ctx.AST) != nil {
-		ctx.Diagnostics.Add(MissingInline(
-			ctx.AST, "'%s' needs a trigger or inline", parser.FunctionName(ctx.AST),
-		))
-		return
-	}
 	if analyzeBodyCall(ctx) {
 		return
 	}
@@ -163,6 +157,15 @@ func isBody[T antlr.ParserRuleContext](
 	default:
 		return false
 	}
+	if name.Quoted {
+		return false
+	}
+	if variable, _, err := ctx.Scope.CopyVariable(ctx, name); err == nil &&
+		variable != nil {
+		// The rest of the name can be the path of a channel, which is no member.
+		sym, err := ctx.Scope.ResolveName(ctx, name, symbol.WithoutUsageTracking)
+		return err == nil && sym.Kind != symbol.KindChannel
+	}
 	sym, err := ctx.Scope.ResolveMember(ctx, name.Head, name.Tail)
 	return err == nil &&
 		(sym.Kind == symbol.KindStage || sym.Kind == symbol.KindSequence)
@@ -201,14 +204,14 @@ func analyzeNode(
 	}
 	if fn := ctx.AST.Function(); fn != nil {
 		parseFunction(ctx.Child(fn), prevNode)
+		if path := ctx.AST.MemberPath(); path != nil {
+			analyzeMemberStart(ctx, fn, path)
+		}
 		return
 	}
 	if expr := ctx.AST.Expression(); expr != nil {
-		AnalyzeSingleExpression(ctx.Child(expr))
+		analyzeNodeExpression(ctx, expr)
 		return
-	}
-	if body := ctx.AST.InlineBody(); body != nil {
-		AnalyzeInline(ctx.Child(body))
 	}
 	// NEXT and the declaration of an anonymous stage or sequence are resolved during
 	// sequence analysis, not here.
@@ -481,6 +484,10 @@ func analyzeIdentifier(
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 		return
 	}
+	if d, ok := partialStart(ctx, ctx.AST, parser.IdentifierName(ctx.AST)); ok {
+		ctx.Diagnostics.Add(d)
+		return
+	}
 
 	isValueVarSink := (sym.Kind == symbol.KindVariable ||
 		sym.Kind == symbol.KindStatefulVariable) && sym.Type.Kind != types.KindChan
@@ -489,8 +496,29 @@ func analyzeIdentifier(
 		constantType(ctx, ctx.AST, sym)
 		return
 	}
-	if sym.IsParameterized() {
+	if sym.IsTemplate() {
+		if holder := enclosingBody(ctx.Scope); holder != nil && prevNode != nil {
+			ctx.Diagnostics.Add(goToNeedsCall(ctx.AST, name, holder, sym))
+			return
+		}
 		ctx.Diagnostics.Add(needsCall(ctx.AST, name))
+		return
+	}
+	if prevNode != nil &&
+		!checkGoTo(ctx, ctx.AST, parser.IdentifierName(ctx.AST), sym) {
+		return
+	}
+	// The flow starts the copy of a body that sym names. It writes no variable.
+	if sym.NamesBodyCopy() && prevNode != nil {
+		return
+	}
+	if sym.IsBodyInput() {
+		// After an arrow, the flow goes to what the call passes to the parameter.
+		if prevNode == nil {
+			ctx.Diagnostics.Add(
+				codes.ChannelExpected.Atf(ctx.AST, "%s is not a channel", name),
+			)
+		}
 		return
 	}
 	// Any other symbol would lower to a read or write of a channel that does not exist.
@@ -651,15 +679,16 @@ func resolveFunc[T antlr.ParserRuleContext](
 	if tail != "" {
 		name = head + "." + tail
 	}
+	if reportMemberCall(ctx, ctx.AST, parser.Name{Head: head, Tail: tail}) {
+		return nil, name
+	}
 	sym, err := ctx.ResolveCallee(head, tail)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 		return nil, name
 	}
 	if sym.Kind != symbol.KindFunction {
-		ctx.Diagnostics.Add(
-			codes.NotCallable.Atf(ctx.AST, "%s is not a function", name),
-		)
+		ctx.Diagnostics.Add(NotCallable(ctx.AST, sym, name))
 		return nil, name
 	}
 	return sym, name
@@ -727,6 +756,10 @@ func inputArguments[T antlr.ParserRuleContext](
 		name := arg.Name
 		if name == "" && arg.Index < len(positional) {
 			name = positional[arg.Index].Name
+		}
+		// An argument that names a stage or a sequence is no value expression.
+		if param, ok := fnType.Inputs.Get(name); ok && isBodyType(param.Type) {
+			continue
 		}
 		argCtx := ctx.Child(arg.Expr)
 		argCtx.KeyOnly = parser.ExpressionName(arg.Expr).Head != "" &&
@@ -1051,8 +1084,7 @@ func hasFreeTrigger(ctx context.Context[parser.IFlowNodeContext]) bool {
 // isBodyInPlace reports whether the flow node is a stage or sequence that runs in
 // place, which is a self-contained routing target.
 func isBodyInPlace(node parser.IFlowNodeContext) bool {
-	return node.StageDeclaration() != nil || node.SequenceDeclaration() != nil ||
-		node.InlineBody() != nil
+	return node.StageDeclaration() != nil || node.SequenceDeclaration() != nil
 }
 
 // checkEntryHeadParamMapping type-checks a single-node routing entry's head
@@ -1124,7 +1156,8 @@ func analyzeInputRoutingTable(
 		}
 
 		lastNode := flowNodes[len(flowNodes)-1]
-		if lastNode.Identifier() == nil {
+		if lastNode.Identifier() == nil ||
+			parser.IdentifierName(lastNode.Identifier()).Quoted {
 			ctx.Diagnostics.Add(codes.RoutingTable.Atf(
 				lastNode,
 				"last element in input routing entry must be a parameter name (identifier)",
@@ -1166,6 +1199,9 @@ func analyzeRoutingTargetWithParam(
 	targetParam *string,
 ) {
 	if fn := ctx.AST.Function(); fn != nil {
+		if path := ctx.AST.MemberPath(); path != nil {
+			analyzeMemberStart(ctx, fn, path)
+		}
 		if analyzeBodyCall(ctx.Child(fn)) {
 			return
 		}
@@ -1243,8 +1279,20 @@ func analyzeRoutingTargetWithParam(
 			isLastNode,
 		)
 	} else if expr := ctx.AST.Expression(); expr != nil {
-		AnalyzeSingleExpression(ctx.Child(expr))
+		analyzeNodeExpression(ctx, expr)
 	}
+}
+
+// analyzeNodeExpression analyzes expr, which is a node of a flow.
+func analyzeNodeExpression(
+	ctx context.Context[parser.IFlowNodeContext],
+	expr parser.IExpressionContext,
+) {
+	name, call := parser.ExpressionCall(expr)
+	if call != nil && reportMemberCall(ctx, expr, name) {
+		return
+	}
+	AnalyzeSingleExpression(ctx.Child(expr))
 }
 
 // inferFlowNodeOutputType returns the type a flow node emits to the next node

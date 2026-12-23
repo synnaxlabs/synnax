@@ -19,7 +19,8 @@ set -euo pipefail
 PR=${1:?usage: review_threads.sh <pr>}
 REPO=${GITHUB_REPOSITORY:-synnaxlabs/synnax}
 
-gh api graphql --paginate -F p="$PR" -f o="${REPO%/*}" -f r="${REPO#*/}" -f query='
+"$(dirname "$0")/gh_api.sh" graphql --paginate -F p="$PR" -f o="${REPO%/*}" \
+    -f r="${REPO#*/}" -f query='
 query($o: String!, $r: String!, $p: Int!, $endCursor: String) {
   repository(owner: $o, name: $r) {
     pullRequest(number: $p) {

@@ -20,37 +20,29 @@ const client = createTestClient();
 const feed = client.openFeed({ batchDebounce: TimeSpan.ZERO });
 
 const createStored = async (n: number): Promise<channel.Channel[]> => {
-  const time = await client.channels.create({
-    name: id.create(),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  });
   const data = await client.channels.create(
     Array.from({ length: n }, () => ({
       name: id.create(),
       dataType: DataType.FLOAT32,
-      index: time.key,
     })),
   );
   const now = TimeStamp.now();
   await client.write(now, {
-    [time.key]: [now],
+    time: [now],
     ...Object.fromEntries(data.map((c) => [c.key, [1]])),
   });
   return data;
 };
 
-const createCalculated = async (n: number): Promise<channel.Channel[]> => {
+const createCalculated = async (n: number): Promise<channel.Key[]> => {
   const [base] = await createStored(1);
-  const created = await client.channels.create(
+  const created = await client.calculations.create(
     Array.from({ length: n }, () => ({
       name: id.create(),
-      dataType: DataType.FLOAT32,
-      virtual: true,
       expression: `return ${base.name}`,
     })),
   );
-  return created.filter((c) => c.calculated);
+  return created.map((c) => c.output);
 };
 
 const stored = new Map<number, channel.Key[]>();
@@ -60,10 +52,7 @@ for (const n of SIZES) {
     n,
     (await createStored(n)).map((c) => c.key),
   );
-  calculated.set(
-    n,
-    (await createCalculated(n)).map((c) => c.key),
-  );
+  calculated.set(n, await createCalculated(n));
 }
 
 // Opens a latest subscription to each channel, as a page of values does, and resolves

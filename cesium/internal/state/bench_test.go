@@ -92,12 +92,11 @@ func commitWriter(b *testing.B, n uint32) {
 	if err != nil {
 		b.Fatal(err)
 	}
+	ctx, cancel := context.WithCancel(context.Background())
 	ran := make(chan error, 1)
-	go func() { ran <- s.Run(context.Background()) }()
+	go func() { ran <- s.Run(ctx) }()
 	b.Cleanup(func() {
-		if err := s.Close(); err != nil {
-			b.Error(err)
-		}
+		cancel()
 		if err := <-ran; err != nil {
 			b.Error(err)
 		}

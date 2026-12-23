@@ -14,9 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	apisocket "github.com/synnaxlabs/synnax/pkg/api/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -57,12 +55,26 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any UDP socket, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		grant(ctx, u, testutil.Writes(), socketType, statusType)
-		grant(ctx, u, []access.Action{access.ActionUpdate}, r.ResourceID())
+		testutil.Grant(ctx, db, svc, u, testutil.Writes(), socketType, statusType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionUpdate},
+			r.ResourceID(),
+		)
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		grant(ctx, u, []access.Action{access.ActionRetrieve}, socketType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionRetrieve},
+			socketType,
+		)
 	}
 	deleteSocket := func(ctx SpecContext, key socket.Key) {
 		GinkgoHelper()
@@ -127,21 +139,14 @@ var _ = Describe("Service", func() {
 		It(
 			"Should replay a create that carries an idempotency key",
 			func(ctx SpecContext) {
-				idemKey := uuid.New().String()
-				keyed := func(ctx SpecContext) freighter.Context {
-					return testutil.KeyedCtx(testutil.AuthedCtx(ctx, u), idemKey)
-				}
 				grantWrites(ctx, svc.Rack.EmbeddedKey)
 				grantRetrieve(ctx)
 				s := newSocket()
 				req := func() apisocket.CreateRequest {
 					return apisocket.CreateRequest{Sockets: []socket.Socket{s}}
 				}
-				res := MustSucceed(create(keyed(ctx), req()))
-				again := MustSucceed(create(keyed(ctx), req()))
+				res, again := testutil.ReplayCreate(ctx, u, create, req)
 				Expect(again.Sockets[0].Key).To(Equal(res.Sockets[0].Key))
-				Expect(create(keyed(ctx), apisocket.CreateRequest{})).Error().
-					To(MatchError(idempotency.ErrMismatch))
 				Expect(res.Sockets[0].Key).ToNot(Equal(uuid.Nil()))
 				deleteSocket(ctx, res.Sockets[0].Key)
 			},
@@ -257,31 +262,6 @@ var _ = Describe("Service", func() {
 			Expect(res.Sockets[0].Status.Message).To(Equal("Connection not monitored"))
 		})
 
-		It("Should leave out the sockets the subject cannot retrieve", func(
-			ctx SpecContext,
-		) {
-			s := createSocket(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apisocket.RetrieveRequest{
-					Where: &socket.Where{Name: &filter.String{Eq: &s.Name}},
-				},
-			))
-			Expect(res.Sockets).To(BeEmpty())
-		})
-
-		It("Should reject a search that resumes after a key", func(ctx SpecContext) {
-			r := createSocket(ctx)
-			grantRetrieve(ctx)
-			Expect(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apisocket.RetrieveRequest{
-					SearchTerm: r.Name,
-					After:      &apisocket.Cursor{Key: r.Key},
-				},
-			)).Error().To(MatchError(validate.ErrValidation))
-		})
-
 		It("Should return a path error for a malformed where", func(ctx SpecContext) {
 			grantRetrieve(ctx)
 			Expect(retrieve(testutil.AuthedCtx(ctx, u), apisocket.RetrieveRequest{
@@ -291,16 +271,6 @@ var _ = Describe("Service", func() {
 				MatchError(ContainSubstring("where.name.regex: error parsing regexp")),
 				MatchError(validate.ErrValidation),
 			))
-		})
-
-		It("Should return no sockets for a zero limit", func(ctx SpecContext) {
-			createSocket(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apisocket.RetrieveRequest{Limit: new(uint32(0))},
-			))
-			Expect(res.Sockets).To(BeEmpty())
 		})
 
 		It("Should return no sockets for a missing key", func(ctx SpecContext) {
@@ -315,7 +285,7 @@ var _ = Describe("Service", func() {
 			Expect(res.Sockets).To(BeEmpty())
 		})
 
-		testutil.DescribeNameOrder(func() testutil.NameOrder[socket.Key] {
+		testutil.DescribeRetrieve(func() testutil.NameOrder[socket.Key] {
 			return testutil.NameOrder[socket.Key]{
 				Create: func(ctx SpecContext, name string) socket.Key {
 					s := newSocket(func(s *socket.Socket) { s.Name = name })

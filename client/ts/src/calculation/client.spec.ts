@@ -118,6 +118,17 @@ describe("calculation", () => {
       expect(output.path).toEqual(`${folder.name}.${name}`);
     });
 
+    it("should give the output it makes a description", async () => {
+      const c = await client.calculations.create({
+        name: id.create(),
+        description: "Twice one",
+        expression: "return 2",
+      });
+      expect((await client.channels.retrieve(c.output)).description).toEqual(
+        "Twice one",
+      );
+    });
+
     it("should create several calculations in one request", async () => {
       const names = [id.create(), id.create()];
       const created = await client.calculations.create(
@@ -278,7 +289,7 @@ describe("calculation", () => {
     });
 
     it.each([undefined, null])(
-      "should show the primary that the Core picks in both sessions after a set to %s",
+      "should show no primary in both sessions after a set to %s",
       async (value) => {
         const first = await newVirtualChannel(client);
         const second = await newVirtualChannel(client);
@@ -294,7 +305,7 @@ describe("calculation", () => {
         const remote = watcher.calculations.watch({ key: c.key });
         const setPrimary = async (
           primary: channel.Key | null | undefined,
-          expected: channel.Key,
+          expected: channel.Key | undefined,
         ): Promise<void> => {
           await client.calculations.dispatch(
             c.key,
@@ -306,7 +317,7 @@ describe("calculation", () => {
             .toBe(expected);
         };
         await setPrimary(second.key, second.key);
-        await setPrimary(value, first.key);
+        await setPrimary(value, undefined);
       },
     );
 
@@ -343,7 +354,7 @@ describe("calculation", () => {
   });
 
   describe("cached output", () => {
-    it("should cache the new expression and data type of the output before the echo", async () => {
+    it("should cache the new data type of the output before the echo", async () => {
       const streamed = createTestClient();
       const changes = holdChanges(streamed);
       await streamed.connect();
@@ -353,7 +364,6 @@ describe("calculation", () => {
       changes.engage();
       await streamed.calculations.setExpression(c.key, "return 1.5");
       const cached = await streamed.channels.retrieve(c.output);
-      expect(cached.expression).toEqual("return 1.5");
       expect(cached.dataType).toEqual(DataType.FLOAT64);
     });
 
@@ -453,5 +463,20 @@ describe("calculation", () => {
         createTestClient().calculations.delete(c.key),
       ).resolves.toBeUndefined();
     });
+  });
+});
+
+describe("windowZ", () => {
+  it("should keep no duration when none is given", () => {
+    expect(calculation.windowZ.parse({}).duration).toBeUndefined();
+  });
+
+  it.each([0, -1])("should refuse a duration of %d", (duration) => {
+    expect(calculation.windowZ.safeParse({ duration }).success).toBe(false);
+  });
+
+  it("should keep a positive duration", () => {
+    const { duration } = calculation.windowZ.parse({ duration: TimeSpan.seconds(5) });
+    expect(duration?.equals(TimeSpan.seconds(5))).toBe(true);
   });
 });

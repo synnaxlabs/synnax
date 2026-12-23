@@ -46,8 +46,8 @@ func retrieveAll[E gorp.Entry[uuid.UUID]](
 }
 
 // taskBindings returns the bindings of the enabled entries, targets, and tags of the
-// MQTT tasks, by broker. A read has no index yet. It leaves out a binding to no channel
-// and a read of a field that its ICD lacks or that is not in a JSON payload.
+// MQTT tasks, by broker. It leaves out a binding to no channel and a read of a field
+// that its ICD lacks or that is not in a JSON payload.
 func (s *Service) taskBindings(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -160,13 +160,13 @@ func configWrites(cfg WriteConfig) []broker.Write {
 				}
 			}
 		case SparkplugWriteTarget:
-			if !t.Disabled && t.Channel != 0 {
+			if key, ok := commandChannel(t); !t.Disabled && ok {
 				out = append(out, broker.Write{Variant: broker.SparkplugWrite{
 					Group:    t.Group,
 					EdgeNode: t.EdgeNode,
 					Device:   t.Device,
 					Tag:      t.Tag,
-					Channel:  t.Channel,
+					Channel:  key,
 				}})
 			}
 		}
@@ -178,12 +178,13 @@ func configWrites(cfg WriteConfig) []broker.Write {
 func configEdgeCommands(cfg EdgeConfig) []broker.EdgeCommand {
 	var out []broker.EdgeCommand
 	for _, t := range cfg.Tags {
-		if !t.Disabled && t.CommandChannel != 0 {
+		c, ok := t.Command.Variant.(ChannelEdgeCommand)
+		if !t.Disabled && ok {
 			out = append(out, broker.EdgeCommand{
 				Group:    cfg.Group,
 				EdgeNode: cfg.EdgeNode,
 				Tag:      t.Name,
-				Channel:  t.CommandChannel,
+				Channel:  c.Channel,
 			})
 		}
 	}
@@ -233,30 +234,29 @@ func (s *Service) pointers(
 }
 
 // bindingsOf returns the bindings of the tasks of the legacy device of m that the
-// broker can hold. A read takes the index of its channel. It drops, with a warning, a
-// binding of a missing channel, a read of a channel with no index or that another read
-// has, a repeat of another binding, and an invalid binding.
+// broker can hold. It drops, with a warning, a binding of a missing channel, a read of
+// a channel that another read has, a repeat of another binding, and an invalid binding.
 func (m *move) bindingsOf(ctx context.Context, key broker.Key) (bindings, error) {
 	b := m.bindings[key]
 	if b == nil {
 		return bindings{}, nil
 	}
-	indexes, err := m.indexes(ctx, b)
+	found, err := m.existing(ctx, b)
 	if err != nil {
 		return bindings{}, err
 	}
 	return bindings{
-		reads:  m.keepReads(b.reads, indexes),
-		writes: m.keepWrites(b.writes, indexes),
-		edge:   m.keepEdgeCommands(b.edge, indexes),
+		reads:  m.keepReads(b.reads, found),
+		writes: m.keepWrites(b.writes, found),
+		edge:   m.keepEdgeCommands(b.edge, found),
 	}, nil
 }
 
-// indexes returns the index of each channel of b that exists.
-func (m *move) indexes(
+// existing returns the channels of b that exist.
+func (m *move) existing(
 	ctx context.Context,
 	b *bindings,
-) (map[channel.Key]channel.Key, error) {
+) (set.Set[channel.Key], error) {
 	keys := make([]channel.Key, 0, len(b.reads)+len(b.writes)+len(b.edge))
 	for _, r := range b.reads {
 		keys = append(keys, readChannel(r))
@@ -275,9 +275,9 @@ func (m *move) indexes(
 		Exec(ctx, m.tx); err != nil {
 		return nil, err
 	}
-	out := make(map[channel.Key]channel.Key, len(chs))
+	out := make(set.Set[channel.Key], len(chs))
 	for _, ch := range chs {
-		out[ch.Key()] = ch.Index()
+		out.Add(ch.Key())
 	}
 	return out, nil
 }
@@ -304,23 +304,19 @@ func writeChannel(w broker.Write) channel.Key {
 	}
 }
 
-// readID identifies a read by what it reads, apart from its channel and index.
+// readID identifies a read by what it reads, apart from its channel.
 type readID struct {
 	topic, pointer              string
 	message                     icd.MessageKey
 	group, edgeNode, device, tg string
 }
 
-// withIndex returns r with index set, and the ID of r.
-func withIndex(r broker.Read, index channel.Key) (broker.Read, readID) {
+func idOfRead(r broker.Read) readID {
 	switch v := r.Variant.(type) {
 	case broker.PlainRead:
-		v.Index = index
-		return broker.Read{Variant: v},
-			readID{topic: v.Topic, pointer: v.Pointer, message: v.Message}
+		return readID{topic: v.Topic, pointer: v.Pointer, message: v.Message}
 	case broker.SparkplugRead:
-		v.Index = index
-		return broker.Read{Variant: v}, readID{
+		return readID{
 			group:    v.Group,
 			edgeNode: v.EdgeNode,
 			device:   v.Device,
@@ -333,7 +329,7 @@ func withIndex(r broker.Read, index channel.Key) (broker.Read, readID) {
 
 func (m *move) keepReads(
 	in []broker.Read,
-	indexes map[channel.Key]channel.Key,
+	found set.Set[channel.Key],
 ) []broker.Read {
 	var (
 		bound = make(set.Set[channel.Key])
@@ -341,19 +337,18 @@ func (m *move) keepReads(
 		out   = make([]broker.Read, 0, len(in))
 	)
 	for _, r := range in {
-		ch := readChannel(r)
-		index, found := indexes[ch]
-		r, id := withIndex(r, index)
+		ch, id := readChannel(r), idOfRead(r)
 		check := func() error {
-			switch {
-			case index == 0:
-				return errors.New("the channel has no index")
-			case bound.Contains(ch):
+			if bound.Contains(ch) {
 				return errors.New("another read has the channel")
 			}
 			return r.Validate()
 		}
-		if reason := dropReason(found, seen.Contains(id), check); reason != "" {
+		if reason := dropReason(
+			found.Contains(ch),
+			seen.Contains(id),
+			check,
+		); reason != "" {
 			m.drop("read", ch, reason)
 			continue
 		}
@@ -389,15 +384,17 @@ func idOfWrite(w broker.Write) writeID {
 
 func (m *move) keepWrites(
 	in []broker.Write,
-	indexes map[channel.Key]channel.Key,
+	found set.Set[channel.Key],
 ) []broker.Write {
 	seen := make(set.Set[writeID])
 	out := make([]broker.Write, 0, len(in))
 	for _, w := range in {
-		ch := writeChannel(w)
-		_, found := indexes[ch]
-		id := idOfWrite(w)
-		if reason := dropReason(found, seen.Contains(id), w.Validate); reason != "" {
+		ch, id := writeChannel(w), idOfWrite(w)
+		if reason := dropReason(
+			found.Contains(ch),
+			seen.Contains(id),
+			w.Validate,
+		); reason != "" {
 			m.drop("write", ch, reason)
 			continue
 		}
@@ -409,15 +406,18 @@ func (m *move) keepWrites(
 
 func (m *move) keepEdgeCommands(
 	in []broker.EdgeCommand,
-	indexes map[channel.Key]channel.Key,
+	found set.Set[channel.Key],
 ) []broker.EdgeCommand {
 	type edgeID struct{ group, edgeNode, tag string }
 	seen := make(set.Set[edgeID])
 	out := make([]broker.EdgeCommand, 0, len(in))
 	for _, e := range in {
-		_, found := indexes[e.Channel]
 		id := edgeID{group: e.Group, edgeNode: e.EdgeNode, tag: e.Tag}
-		if reason := dropReason(found, seen.Contains(id), e.Validate); reason != "" {
+		if reason := dropReason(
+			found.Contains(e.Channel),
+			seen.Contains(id),
+			e.Validate,
+		); reason != "" {
 			m.drop("edge command", e.Channel, reason)
 			continue
 		}
