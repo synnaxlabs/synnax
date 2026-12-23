@@ -24,6 +24,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	fhttp "github.com/synnaxlabs/freighter/http"
+	fhttptestutil "github.com/synnaxlabs/freighter/http/testutil"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	apiapikey "github.com/synnaxlabs/synnax/pkg/api/auth/apikey"
@@ -927,13 +928,13 @@ var _ = Describe("HTTP", func() {
 				headers.Set("Content-Type", "application/json")
 				headers.Set("Cookie", cookie.Name+"="+cookie.Value)
 				headers.Set("Origin", origin)
-				conn, res := MustSucceed2(websocket.DefaultDialer.DialContext(
+				conn, _ := MustSucceed2(fhttptestutil.Dial(
 					ctx,
+					websocket.DefaultDialer,
 					"ws://"+host+"/api/v1/frame/stream",
 					headers,
 				))
 				DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
-				Expect(res.Body.Close()).To(Succeed())
 				_, data := MustSucceed2(conn.ReadMessage())
 				var msg fhttp.WSMessage[struct{}]
 				Expect(json.Unmarshal(data, &msg)).To(Succeed())

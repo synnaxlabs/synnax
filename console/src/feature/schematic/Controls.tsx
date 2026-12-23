@@ -14,6 +14,7 @@ import { Control, Diagram, Schematic } from "@synnaxlabs/pluto";
 import { location } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
+import { LensPicker, type LensPickerProps } from "@/feature/schematic/LensPicker";
 import { CSS } from "@/platform/css";
 import { Framer } from "@/platform/framer";
 import { Vis } from "@/platform/vis";
@@ -84,12 +85,26 @@ const ZoomControls = (): ReactElement => {
   );
 };
 
-export const Controls = (): ReactElement => {
+export interface ControlsProps {
+  lensPreview: LensPickerProps["preview"];
+  onLensPreview: LensPickerProps["onPreview"];
+}
+
+export const Controls = ({
+  lensPreview,
+  onLensPreview,
+}: ControlsProps): ReactElement => {
+  const lens = Session.Schematic.useSelectLens();
   const isAcquired = Session.Schematic.useSelectControlIsAcquired();
   const { canEdit, isCurrentlyEditable } = Session.Schematic.useSelectEditable();
   const canControl = Framer.useCanCommand();
   return (
     <Vis.Controls x>
+      {!isCurrentlyEditable && (
+        <Flex.Box x className={CSS.cls(lens !== "all" && Vis.CONTROLS_PINNED_CLASS)}>
+          <LensPicker preview={lensPreview} onPreview={onLensPreview} />
+        </Flex.Box>
+      )}
       {isCurrentlyEditable && <SnapControls />}
       {isCurrentlyEditable && <Diagram.Controls.SelectViewportMode />}
       <ZoomControls />

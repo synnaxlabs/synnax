@@ -42,6 +42,32 @@ describe("Value.RedlineForm", () => {
     });
   });
 
+  it("should mark a band as normal only where a strip shows the bands", () => {
+    const wrapper = createSynnaxWrapper({ client: null });
+    const initial = { redline: { bands: [], smooth: false } };
+    const table = renderForm(
+      <Value.RedlineForm path={path.redline} />,
+      initial,
+      schema,
+      wrapper,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add band" }));
+    expect(screen.queryByRole("button", { name: "Normal" })).toBeNull();
+    table.unmount();
+    const { value } = renderForm(
+      <Value.RedlineForm path={path.redline} strip />,
+      initial,
+      schema,
+      wrapper,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Add band" }));
+    const [added] = color.scaleZ.shape.bands.parse(value(path.redline.bands));
+    expect(added.normal).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Normal" }));
+    const [marked] = color.scaleZ.shape.bands.parse(value(path.redline.bands));
+    expect(marked).toEqual({ ...added, normal: true });
+  });
+
   it.each([
     [undefined, 1],
     [true, 0],

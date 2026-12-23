@@ -14,6 +14,7 @@ import { useNodesStore } from "@xyflow/react";
 import type { ComponentPropsWithoutRef, ReactElement } from "react";
 
 import { CSS } from "@/css";
+import { Lens } from "@/schematic/lens";
 import { Grid } from "@/schematic/node/common/grid";
 import { Handle } from "@/schematic/node/common/handle";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
@@ -71,7 +72,9 @@ const Number = ({
     { x, y },
     `${layout} ${slot}`,
   );
+  const faded = Lens.useFaded(nodeKey);
   const { width, groupWidth } = Value.use({
+    faded,
     aetherKey: `${nodeKey}-readout`,
     level: LEVEL,
     box,

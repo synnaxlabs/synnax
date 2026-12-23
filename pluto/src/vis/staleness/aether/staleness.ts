@@ -29,6 +29,9 @@ export const stateZ = z.object({
   stalenessTimeout: z.number().positive().default(DEFAULT_TIMEOUT),
   // stale reports that no sample has arrived within stalenessTimeout.
   stale: z.boolean().default(false),
+  // received reports that a sample has arrived, so a source with no data yet differs
+  // from one with fresh data.
+  received: z.boolean().default(false),
 });
 
 export interface EntryProps {
@@ -38,6 +41,8 @@ export interface EntryProps {
   stale: () => boolean;
   /** Receives each staleness transition. */
   onChange: (stale: boolean) => void;
+  /** Runs when the first sample of the source arrives. */
+  onFirstSample?: () => void;
 }
 
 export interface Registration {
@@ -137,7 +142,9 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
         }
         const elapsed = end == null ? 0n : this.now().valueOf() - end.valueOf();
         const age = Math.max(0, new TimeSpan(elapsed).milliseconds);
+        const first = entry.lastReceived == null;
         entry.lastReceived = performance.now() - age;
+        if (first) props.onFirstSample?.();
         setStale(entry, age >= new TimeSpan(props.timeout()).milliseconds);
       },
       cleanup: () => this.release(entry),
@@ -224,8 +231,8 @@ export const useStateRegistration = <S extends z.infer<typeof stateZ>>(
   leaf: StatefulLeaf<S>,
   source: telem.Source<unknown>,
   onTransition?: () => void,
-): Registration =>
-  useRegistration(
+): Registration => {
+  const next = useRegistration(
     ctx,
     prev,
     {
@@ -235,9 +242,14 @@ export const useStateRegistration = <S extends z.infer<typeof stateZ>>(
         leaf.setState((p) => ({ ...p, stale }));
         onTransition?.();
       },
+      onFirstSample: () => leaf.setState((p) => ({ ...p, received: true })),
     },
     source,
   );
+  if (next !== prev && leaf.state.received)
+    leaf.setState((p) => ({ ...p, received: false }));
+  return next;
+};
 
 /**
  * Resolves the color that stale content renders in.
