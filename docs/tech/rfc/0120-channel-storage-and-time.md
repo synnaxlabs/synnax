@@ -508,7 +508,9 @@ names no clock key.
   default. The samples of a calculation on a clock of its own then come with numbers
   that rise by one, in few series. The numbers pair the series of one frame with their
   times, and are not those of a live stream or of another read. A client sends it for a
-  read whose numbers it does not keep. A cache that joins blocks by number does not.
+  read whose numbers it does not keep. A cache that joins blocks by number does not. The
+  cache of the newest samples sends it until a value has served samples, and then reads
+  exact numbers.
 - **Untimed keys**: A streamer or iterator request may list `untimed_keys`, a subset of
   its keys whose values a reader needs with no time: readouts, gauges, lights, and the
   other value displays. Staleness ages a sample from its series' time range
@@ -697,7 +699,9 @@ alignment and inputs of two clocks by sample time:
   Once the stream has left the block and the commit point has passed it, the cache
   expires its streamed samples (`client/ts/src/framer/cache/store/store.ts:646-673`), so
   the next read of the block fetches history, and the old samples stay drawn until that
-  read lands. Specs of Phase 21 hold this.
+  read lands. The commit point of a calculation is 5.5 s before now, not 1 s, since a
+  late input can change an output for 1.5 s in each of up to three levels of
+  calculations. Specs of Phase 21 hold this.
 - **Inputs with no clock**: A live-only input pairs by arrival with hold. Such a
   calculation has no historical values, and its live blocks are not replaced.
 - **Live with no named primary**: Live gives the outputs that the rule gives when it
@@ -706,10 +710,11 @@ alignment and inputs of two clocks by sample time:
   not stopped, could change the lead there by sending again. An input stops 1.5 s after
   its last frame, or after 3 of its usual frame gaps if that is longer. The first time
   after its last frame in which every fast input was quiet past its own limit does not
-  count. Two frames of an input that arrive at one time leave no gap. Before the first
-  frame of an input, a stamp also waits for a loaded sample that this frame can still
-  bring; the first stamp does not wait so. A stamp before the first sample of an input
-  is decided at once, with no output.
+  count. Two frames of an input that arrive at one time leave no gap, and the series of
+  one frame are one arrival: live takes all of them before it decides a stamp. Before
+  the first frame of an input, a stamp also waits for a loaded sample that this frame
+  can still bring; the first stamp does not wait so. A stamp before the first sample of
+  an input is decided at once, with no output.
 
   A sample whose stamp was decided before it arrived counts 1 ns after the last decided
   stamp. It makes an output there while no input leads. While one leads, its value holds

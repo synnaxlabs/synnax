@@ -138,6 +138,8 @@ class Iterator:
     open: bool
     tr: TimeRange
     instrumentation: Instrumentation
+    # value is the frame that the last call read. The alignments of a calculated channel
+    # compare only inside one frame.
     value: Frame
     _chunk_size: int
     _reduction: Reduction | None
@@ -319,6 +321,8 @@ class AsyncIterator:
     _reading: asyncio.Lock
 
     tr: TimeRange
+    # value is the frame that the last call read. The alignments of a calculated channel
+    # compare only inside one frame.
     value: Frame
 
     def __init__(

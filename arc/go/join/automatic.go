@@ -45,12 +45,12 @@ import (
 //
 // A live join does not wait for an input that cannot change the lead. An input that can
 // has stopped when no samples of it arrived for Stop, or for 3 of its usual intervals
-// between arrivals if that is longer. A time in which every fast input was quiet past
-// its own limit does not count. Before the first push of an input, the join also waits
-// where it would pass a loaded sample that a push can still bring. The first stamp that
-// it passes does not wait so. A sample that arrives after the join passed its stamp
-// counts 1 ns after the last passed stamp, or makes no output when the join passed it
-// as a loaded one.
+// between arrivals if that is longer. The first time after its last push in which every
+// fast input was quiet past its own limit does not count. Before the first push of an
+// input, the join also waits where it would pass a loaded sample that a push can still
+// bring. The first stamp that it passes does not wait so. A sample that arrives after
+// the join passed its stamp counts 1 ns after the last passed stamp, or makes no output
+// when the join passed it as a loaded one.
 const Automatic = -1
 
 // Stop is the longest interval between two samples over which an input leads.
