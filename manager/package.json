@@ -1,0 +1,44 @@
+{
+  "name": "@synnaxlabs/manager",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check-types": "tsc --noEmit",
+    "dev": "tauri dev",
+    "build": "tsc --noEmit && tauri build",
+    "dev-vite": "vite",
+    "build-vite": "vite build",
+    "lint": "eslint && stylelint \"src/**/*.css\"",
+    "fix": "eslint --fix && stylelint --fix \"src/**/*.css\"",
+    "test": "vitest",
+    "cov": "vitest --coverage"
+  },
+  "dependencies": {
+    "@synnaxlabs/client": "catalog:",
+    "@synnaxlabs/lyra": "catalog:",
+    "@synnaxlabs/x": "catalog:",
+    "@tauri-apps/api": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@synnaxlabs/eslint-config": "catalog:",
+    "@synnaxlabs/stylelint-config": "catalog:",
+    "@synnaxlabs/tsconfig": "catalog:",
+    "@synnaxlabs/vite-plugin": "catalog:",
+    "@tauri-apps/cli": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "eslint": "catalog:",
+    "jsdom": "catalog:",
+    "stylelint": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

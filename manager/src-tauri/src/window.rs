@@ -1,0 +1,56 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+//! The window of the tool.
+
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+
+const LABEL: &str = "window";
+const WIDTH: f64 = 420.0;
+const HEIGHT: f64 = 540.0;
+
+/// Opens the window, or brings it to the front when it is open.
+pub fn open(app: &AppHandle) -> tauri::Result<()> {
+    // Without this, macOS shows the window in no window switcher.
+    #[cfg(target_os = "macos")]
+    app.set_activation_policy(tauri::ActivationPolicy::Regular)?;
+    if let Some(window) = app.get_webview_window(LABEL) {
+        window.unminimize()?;
+        return window.set_focus();
+    }
+    let builder =
+        WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html#window".into()))
+            .title("Synnax Core")
+            .inner_size(WIDTH, HEIGHT)
+            .resizable(false)
+            .maximizable(false)
+            .center();
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+    // The page draws the title bar.
+    #[cfg(windows)]
+    let builder = builder.decorations(false);
+    let window = builder.build()?;
+    window.set_focus()?;
+    #[cfg(target_os = "macos")]
+    {
+        let app = app.clone();
+        window.on_window_event(move |event| {
+            if !matches!(event, tauri::WindowEvent::Destroyed) {
+                return;
+            }
+            if let Err(e) = app.set_activation_policy(tauri::ActivationPolicy::Accessory) {
+                eprintln!("failed to leave the Dock: {e}");
+            }
+        });
+    }
+    Ok(())
+}

@@ -1,0 +1,10 @@
+{
+  "extends": "@synnaxlabs/tsconfig/base.json",
+  "compilerOptions": {
+    "types": ["node", "react", "react-dom", "vite/client"],
+    "paths": { "@/*": ["./src/*"] },
+    "declaration": false,
+    "declarationMap": false
+  },
+  "include": ["src/**/*", "eslint.config.ts"]
+}
