@@ -70,7 +70,6 @@ protected:
     std::shared_ptr<connection::Pool> conn_pool;
     std::shared_ptr<secret::Reader> reader;
     synnax::opcua::server::Server opc_server;
-    synnax::channel::Channel index_channel;
     synnax::channel::Channel bool_channel;
     synnax::channel::Channel uint16_channel;
     synnax::channel::Channel uint32_channel;
@@ -85,67 +84,16 @@ protected:
     void SetUp() override {
         auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-        this->index_channel = create_index_channel(*client, "index");
-        this->bool_channel = create_indexed_channel(
-            *client,
-            "bool_test",
-            x::telem::UINT8_T,
-            this->index_channel.key
-        );
-        this->uint16_channel = create_indexed_channel(
-            *client,
-            "uint16_test",
-            x::telem::UINT16_T,
-            this->index_channel.key
-        );
-        this->uint32_channel = create_indexed_channel(
-            *client,
-            "uint32_test",
-            x::telem::UINT32_T,
-            this->index_channel.key
-        );
-        this->uint64_channel = create_indexed_channel(
-            *client,
-            "uint64_test",
-            x::telem::UINT64_T,
-            this->index_channel.key
-        );
-        this->int8_channel = create_indexed_channel(
-            *client,
-            "int8_test",
-            x::telem::INT8_T,
-            this->index_channel.key
-        );
-        this->int16_channel = create_indexed_channel(
-            *client,
-            "int16_test",
-            x::telem::INT16_T,
-            this->index_channel.key
-        );
-        this->int32_channel = create_indexed_channel(
-            *client,
-            "int32_test",
-            x::telem::INT32_T,
-            this->index_channel.key
-        );
-        this->int64_channel = create_indexed_channel(
-            *client,
-            "int64_test",
-            x::telem::INT64_T,
-            this->index_channel.key
-        );
-        this->float_channel = create_indexed_channel(
-            *client,
-            "float_test",
-            x::telem::FLOAT32_T,
-            this->index_channel.key
-        );
-        this->double_channel = create_indexed_channel(
-            *client,
-            "double_test",
-            x::telem::FLOAT64_T,
-            this->index_channel.key
-        );
+        this->bool_channel = create_stored_channel(*client, x::telem::UINT8_T);
+        this->uint16_channel = create_stored_channel(*client, x::telem::UINT16_T);
+        this->uint32_channel = create_stored_channel(*client, x::telem::UINT32_T);
+        this->uint64_channel = create_stored_channel(*client, x::telem::UINT64_T);
+        this->int8_channel = create_stored_channel(*client, x::telem::INT8_T);
+        this->int16_channel = create_stored_channel(*client, x::telem::INT16_T);
+        this->int32_channel = create_stored_channel(*client, x::telem::INT32_T);
+        this->int64_channel = create_stored_channel(*client, x::telem::INT64_T);
+        this->float_channel = create_stored_channel(*client, x::telem::FLOAT32_T);
+        this->double_channel = create_stored_channel(*client, x::telem::FLOAT64_T);
         auto rack = ASSERT_NIL_P(client->racks.create("opc_read_task_test_rack"));
 
         // Use the comprehensive default server configuration
@@ -329,7 +277,7 @@ protected:
     }
 
     /// @returns the config of a task that reads node_id into the float channel and
-    /// TestDouble into the double channel, which share one index.
+    /// TestDouble into the double channel.
     [[nodiscard]] x::json::json
     mixed_cfg(const std::string &node_id, const bool nan_fill_enabled) const {
         return {
@@ -434,8 +382,7 @@ protected:
     std::unique_ptr<testutil::Server> time_server;
     std::shared_ptr<UA_Client> time_client;
     synnax::opcua::server::Server time_device;
-    /// @brief an index channel that no node gives a time, and a channel on it.
-    synnax::channel::Channel other_index;
+    /// @brief a stored float64 channel.
     synnax::channel::Channel other_data;
 
     /// @returns the variant of times: a scalar for one time, else an array. It borrows
@@ -450,8 +397,7 @@ protected:
         return value;
     }
 
-    /// @brief starts time_server with TestTimes at times, and creates other_index and
-    /// other_data.
+    /// @brief starts time_server with TestTimes at times, and creates other_data.
     void start_time_server(std::vector<UA_DateTime> times) {
         auto cfg = testutil::ServerConfig::create_default();
         cfg.test_nodes.emplace_back(
@@ -477,13 +423,7 @@ protected:
                 "[test.times] "
             )
         );
-        this->other_index = create_index_channel(*this->ctx->client, "other_index");
-        this->other_data = create_indexed_channel(
-            *this->ctx->client,
-            "other_data",
-            x::telem::FLOAT64_T,
-            this->other_index.key
-        );
+        this->other_data = this->create_stored();
     }
 
     /// @brief sets TestTimes to times.
@@ -497,26 +437,6 @@ protected:
             ),
             UA_STATUSCODE_GOOD
         );
-    }
-
-    /// @returns the config of a task on time_server that reads TestTimes into the index
-    /// channel, node_id into the double channel on it, and other_node_id into
-    /// other_data.
-    [[nodiscard]] x::json::json times_cfg(
-        const std::string &node_id,
-        const std::string &other_node_id,
-        const x::json::json &sampling = {{"type", "unary"}}
-    ) const {
-        auto cfg = this->create_cfg(
-            x::json::json::array({
-                {{"node_id", node_id}, {"channel", this->double_channel.key}},
-                {{"node_id", "NS=1;S=TestTimes"}, {"channel", this->index_channel.key}},
-                {{"node_id", other_node_id}, {"channel", this->other_data.key}},
-            }),
-            sampling
-        );
-        cfg["device"] = this->time_device.key.to_string();
-        return cfg;
     }
 
     /// @returns the config of a task on time_server that reads node_id into the double
@@ -540,17 +460,8 @@ protected:
         return cfg;
     }
 
-    /// @returns the group of index in the writer of cfg_json.
-    [[nodiscard]] std::uint32_t
-    group_of(const x::json::json &cfg_json, const synnax::channel::Key index) const {
-        auto p = x::json::Parser(cfg_json);
-        const ReadTaskConfig cfg(this->ctx->client, p);
-        EXPECT_NIL(p.error());
-        return cfg.group(index);
-    }
-
-    /// @returns a new stored float64 channel with no index.
-    [[nodiscard]] synnax::channel::Channel create_bare() const {
+    /// @returns a new stored float64 channel.
+    [[nodiscard]] synnax::channel::Channel create_stored() const {
         return create_stored_channel(*this->ctx->client, x::telem::FLOAT64_T);
     }
 
@@ -563,37 +474,9 @@ protected:
         ));
     }
 
-    /// @returns a new virtual index channel. No node leases it, as the Core refuses a
-    /// leased virtual index.
-    [[nodiscard]] synnax::channel::Channel create_live_index() const {
-        synnax::channel::Channel index;
-        index.name = make_unique_channel_name("virtual_index");
-        index.leaseholder = 4095;
-        index.data_type = x::telem::TIMESTAMP_T;
-        index.is_index = true;
-        index.is_virtual = true;
-        EXPECT_NIL(this->ctx->client->channels.create(index));
-        return index;
-    }
-
-    /// @returns a new virtual float32 channel on index, a virtual index. No node leases
-    /// it, as the Core refuses an index for a leased virtual channel.
-    [[nodiscard]] synnax::channel::Channel
-    create_live_on(const synnax::channel::Channel &index) const {
-        synnax::channel::Channel live;
-        live.name = make_unique_channel_name("virtual_on_index");
-        live.leaseholder = index.leaseholder;
-        live.data_type = x::telem::FLOAT32_T;
-        live.index = index.key;
-        live.is_virtual = true;
-        EXPECT_NIL(this->ctx->client->channels.create(live));
-        EXPECT_EQ(live.index, index.key);
-        return live;
-    }
-
     /// @returns the config of a task on time_server that reads node_id into each of
     /// channels, on its own server clock when timed.
-    [[nodiscard]] x::json::json bare_cfg(
+    [[nodiscard]] x::json::json channels_cfg(
         const std::vector<synnax::channel::Channel> &channels,
         const std::string &node_id,
         const bool timed,
@@ -686,7 +569,6 @@ TEST_F(TestReadTask, testBasicReadTask) {
     ASSERT_EQ(fr.length(), 2); // 50 sample rate, 25 stream rate = 50 / 25 = 2
 
     // Check that all channels are present
-    ASSERT_EQ(fr.contains(this->index_channel.key), false);
     ASSERT_EQ(fr.contains(this->bool_channel.key), true);
     ASSERT_EQ(fr.contains(this->uint16_channel.key), true);
     ASSERT_EQ(fr.contains(this->uint32_channel.key), true);
@@ -714,15 +596,20 @@ TEST_F(TestReadTask, testBasicReadTask) {
     ASSERT_GE(times[0], start);
 }
 
-/// @brief it should drop a reading whose index time is at or before the last one
-/// written, and keep the channels on another index.
+/// @brief it should drop a reading whose time is at or before the last one written, and
+/// keep the value of a virtual channel.
 TEST_F(TestReadTask, testDropsReadingWhoseTimeDoesNotIncrease) {
     const auto first = UA_DateTime_fromUnixTime(1700000000);
     const auto second = first + UA_DATETIME_SEC;
     ASSERT_NO_FATAL_FAILURE(this->start_time_server({first}));
-    const auto source = this->create_source(
-        this->times_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble")
+    const auto live = this->create_live();
+    auto cfg = this->time_node_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble");
+    cfg["channels"].push_back(
+        {{"node_id", "NS=1;S=TestDouble"}, {"channel", live.key}}
     );
+    // Each read takes two samples.
+    cfg["stream_rate"] = 25;
+    const auto source = this->create_source(cfg);
     ASSERT_NIL(source->start("start_cmd", this->cancel));
     x::breaker::Breaker breaker;
     const auto expect = [&](const std::vector<x::telem::Timestamp> &times) {
@@ -730,11 +617,10 @@ TEST_F(TestReadTask, testDropsReadingWhoseTimeDoesNotIncrease) {
         const auto res = source->read(breaker, fr);
         ASSERT_NIL(res.error);
         EXPECT_TRUE(res.warning.empty()) << res.warning.description;
-        EXPECT_EQ(samples<x::telem::Timestamp>(fr, this->index_channel.key), times);
+        EXPECT_EQ(group_times(fr, 0), times);
         EXPECT_EQ(samples<double>(fr, this->double_channel.key).size(), times.size());
-        // Each read takes two samples.
-        EXPECT_EQ(samples<double>(fr, this->other_data.key).size(), 2);
-        EXPECT_EQ(samples<x::telem::Timestamp>(fr, this->other_index.key).size(), 2);
+        EXPECT_EQ(samples<double>(fr, this->other_data.key).size(), times.size());
+        EXPECT_EQ(samples<double>(fr, live.key).size(), 2);
     };
     const x::telem::Timestamp stamp(1'700'000'000 * x::telem::SECOND.nanoseconds());
     expect({stamp});
@@ -754,7 +640,7 @@ TEST_F(TestReadTask, testDropsSamplesOfBlockWhoseTimesDoNotIncrease) {
     ASSERT_NO_FATAL_FAILURE(
         this->start_time_server({at(0), at(0), at(1), at(-3600), at(2)})
     );
-    auto p = x::json::Parser(this->times_cfg(
+    auto p = x::json::Parser(this->time_node_cfg(
         "NS=1;S=TestDoubleArray",
         "NS=1;S=TestDoubleArray",
         {{"type", "array"}, {"size", testutil::DOUBLE_ARRAY_SIZE}}
@@ -775,12 +661,9 @@ TEST_F(TestReadTask, testDropsSamplesOfBlockWhoseTimesDoNotIncrease) {
         const auto res = source.read(breaker, fr);
         ASSERT_NIL(res.error);
         EXPECT_TRUE(res.warning.empty()) << res.warning.description;
-        EXPECT_EQ(samples<x::telem::Timestamp>(fr, this->index_channel.key), times);
+        EXPECT_EQ(group_times(fr, 0), times);
         EXPECT_EQ(samples<double>(fr, this->double_channel.key), values);
-        EXPECT_EQ(
-            samples<double>(fr, this->other_data.key).size(),
-            testutil::DOUBLE_ARRAY_SIZE
-        );
+        EXPECT_EQ(samples<double>(fr, this->other_data.key), values);
     };
     expect({0, 1, 2}, {1, 3, 5});
     expect({}, {});
@@ -789,19 +672,19 @@ TEST_F(TestReadTask, testDropsSamplesOfBlockWhoseTimesDoNotIncrease) {
     ASSERT_NIL(source.stop());
 }
 
-/// @brief it should name the index channel whose time stopped increasing in a warning,
-/// also beside a bad value.
+/// @brief it should name the time node whose time stopped increasing in a warning, also
+/// beside a bad value of a virtual channel.
 TEST_F(TestReadTask, testWarnsWhenTimeStopsIncreasing) {
     const auto time = UA_DateTime_fromUnixTime(1700000000);
     ASSERT_NO_FATAL_FAILURE(this->start_time_server({time}));
-    const auto stalled = "The timestamps of " + this->index_channel.name +
-                         " have not increased for 1ns or more, so the Driver drops "
-                         "their samples. Check that the device updates its clock.";
-    const auto create = [&](const std::string &other_node_id) {
-        return this->create_source(
-            this->times_cfg("NS=1;S=TestDouble", other_node_id),
-            x::telem::NANOSECOND
-        );
+    const std::string stalled = "The timestamps of Test Times have not increased for "
+                                "1ns or more, so the Driver drops their samples. Check "
+                                "that the device updates its clock.";
+    const auto live = this->create_live();
+    const auto create = [&](const std::string &live_node_id) {
+        auto cfg = this->time_node_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble");
+        cfg["channels"].push_back({{"node_id", live_node_id}, {"channel", live.key}});
+        return this->create_source(cfg, x::telem::NANOSECOND);
     };
     x::breaker::Breaker breaker;
     x::telem::Frame fr;
@@ -816,25 +699,26 @@ TEST_F(TestReadTask, testWarnsWhenTimeStopsIncreasing) {
 
     const auto bad = create("NS=1;S=NonExistentNode");
     ASSERT_NIL(bad->start("start_cmd", this->cancel));
+    ASSERT_NIL(bad->read(breaker, fr).error);
     res = bad->read(breaker, fr);
     ASSERT_NIL(res.error);
     EXPECT_EQ(res.warning.message, "Received bad values");
-    EXPECT_TRUE(res.warning.description.starts_with(this->other_data.name))
+    EXPECT_TRUE(res.warning.description.starts_with(live.name))
         << res.warning.description;
     EXPECT_TRUE(res.warning.description.ends_with(" " + stalled))
         << res.warning.description;
     ASSERT_NIL(bad->stop());
 }
 
-/// @brief it should not warn about a block that gives an index some new times, and
-/// warn once a block gives it none.
+/// @brief it should not warn about a block that gives some new times, and warn once a
+/// block gives none.
 TEST_F(TestReadTask, testDoesNotWarnAboutBlockThatOverlapsLastOne) {
     const auto base = UA_DateTime_fromUnixTime(1700000000);
     const auto at = [&](const int seconds) { return base + seconds * UA_DATETIME_SEC; };
     ASSERT_NO_FATAL_FAILURE(
         this->start_time_server({at(0), at(1), at(2), at(3), at(4)})
     );
-    auto p = x::json::Parser(this->times_cfg(
+    auto p = x::json::Parser(this->time_node_cfg(
         "NS=1;S=TestDoubleArray",
         "NS=1;S=TestDoubleArray",
         {{"type", "array"}, {"size", testutil::DOUBLE_ARRAY_SIZE}}
@@ -864,7 +748,7 @@ TEST_F(TestReadTask, testDoesNotWarnAboutBlockThatOverlapsLastOne) {
     ASSERT_NIL(source.stop());
 }
 
-/// @brief it should keep the last time of an index as it was when a bad value skips a
+/// @brief it should keep the last time as it was when a bad value skips a
 /// reading, so a good reading with the same times is written.
 TEST_F(TestReadTask, testKeepsLastTimeWhenBadValueSkipsReading) {
     const auto base = UA_DateTime_fromUnixTime(1700000000);
@@ -889,7 +773,7 @@ TEST_F(TestReadTask, testKeepsLastTimeWhenBadValueSkipsReading) {
             UA_STATUSCODE_GOOD
         );
     };
-    auto p = x::json::Parser(this->times_cfg(
+    auto p = x::json::Parser(this->time_node_cfg(
         "NS=1;S=TestDoubleArray",
         "NS=1;S=TestTimes",
         {{"type", "array"}, {"size", testutil::DOUBLE_ARRAY_SIZE}}
@@ -905,7 +789,7 @@ TEST_F(TestReadTask, testKeepsLastTimeWhenBadValueSkipsReading) {
     const auto res = source.read(breaker, fr);
     ASSERT_NIL(res.error);
     EXPECT_EQ(res.warning.message, "Received bad values");
-    EXPECT_FALSE(fr.contains(this->index_channel.key));
+    EXPECT_TRUE(fr.empty());
     ASSERT_NO_FATAL_FAILURE(set_values(testutil::DOUBLE_ARRAY_SIZE));
     ASSERT_NIL(source.read(breaker, fr).error);
     EXPECT_EQ(
@@ -915,25 +799,22 @@ TEST_F(TestReadTask, testKeepsLastTimeWhenBadValueSkipsReading) {
     ASSERT_NIL(source.stop());
 }
 
-/// @brief it should keep the last time of an index as it was when a read fails after
+/// @brief it should keep the last time as it was when a read fails after
 /// its first sample, since the task writes no sample of that read.
 TEST_F(TestReadTask, testKeepsLastTimeWhenReadFails) {
     const auto first = UA_DateTime_fromUnixTime(1700000000);
     const x::telem::Timestamp stamp(1'700'000'000 * x::telem::SECOND.nanoseconds());
     ASSERT_NO_FATAL_FAILURE(this->start_time_server({first + UA_DATETIME_SEC}));
     this->set_times({first});
-    auto cfg = this->times_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble");
+    auto cfg = this->time_node_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble");
     cfg["sample_rate"] = 0.02;
     cfg["stream_rate"] = 0.01;
     const auto source = this->create_source(cfg);
     ASSERT_NIL(source->start("start_cmd", this->cancel));
     x::breaker::Breaker breaker;
     x::telem::Frame fr;
-    const auto times = [&] {
-        return samples<x::telem::Timestamp>(fr, this->index_channel.key);
-    };
     ASSERT_NIL(source->read(breaker, fr).error);
-    ASSERT_EQ(times(), std::vector{stamp});
+    ASSERT_EQ(group_times(fr, 0), std::vector{stamp});
     this->set_times({first + UA_DATETIME_SEC});
 
     ASSERT_TRUE(breaker.start());
@@ -951,7 +832,7 @@ TEST_F(TestReadTask, testKeepsLastTimeWhenReadFails) {
 
     ASSERT_TRUE(this->time_server->start_and_wait());
     ASSERT_NIL(source->read(breaker, fr).error);
-    EXPECT_EQ(times(), std::vector{stamp + x::telem::SECOND});
+    EXPECT_EQ(group_times(fr, 0), std::vector{stamp + x::telem::SECOND});
     ASSERT_NIL(source->stop());
 }
 
@@ -961,7 +842,7 @@ TEST_F(TestReadTask, testKeepsLastTimeWhenReadFails) {
 TEST_F(TestReadTask, testContinuesAfterLastStoredTime) {
     const auto first = UA_DateTime_fromUnixTime(1700000000);
     ASSERT_NO_FATAL_FAILURE(this->start_time_server({first}));
-    const auto cfg = this->times_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble");
+    const auto cfg = this->time_node_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble");
     const x::telem::Timestamp stamp(1'700'000'000 * x::telem::SECOND.nanoseconds());
     const auto &telem = this->ctx->client->telem;
     x::breaker::Breaker breaker;
@@ -970,7 +851,7 @@ TEST_F(TestReadTask, testContinuesAfterLastStoredTime) {
                              const std::vector<x::telem::Timestamp> &times) {
         x::telem::Frame fr;
         ASSERT_NIL(source.read(breaker, fr).error);
-        EXPECT_EQ(samples<x::telem::Timestamp>(fr, this->index_channel.key), times);
+        EXPECT_EQ(group_times(fr, 0), times);
         ASSERT_NIL(writer.write(fr));
         ASSERT_NIL_P(writer.commit());
     };
@@ -984,7 +865,7 @@ TEST_F(TestReadTask, testContinuesAfterLastStoredTime) {
         ASSERT_NIL(source->start("start_cmd", this->cancel));
         x::telem::Frame fr;
         ASSERT_NIL(source->read(breaker, fr).error);
-        EXPECT_FALSE(fr.contains(this->index_channel.key));
+        EXPECT_TRUE(fr.empty());
         ASSERT_NIL(source->stop());
     }
     const auto warning = [&](const x::telem::TimeSpan delay) {
@@ -1007,7 +888,7 @@ TEST_F(TestReadTask, testContinuesAfterLastStoredTime) {
     ASSERT_NIL(writer.close());
     ASSERT_NIL(source->stop());
     const auto last = ASSERT_NIL_P(
-        common::last_stored(telem, {this->index_channel.key})
+        common::last_stored(telem, {this->double_channel.key})
     );
     EXPECT_EQ(last, stamp + x::telem::SECOND);
 }
@@ -1021,7 +902,7 @@ TEST_F(TestReadTask, testForgetsTimeThatCoreDoesNotHoldOnRestart) {
         this->start_time_server({correct + 3600 * UA_DATETIME_SEC})
     );
     const auto source = this->create_source(
-        this->times_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble")
+        this->time_node_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble")
     );
     x::breaker::Breaker breaker;
     x::telem::Frame fr;
@@ -1033,32 +914,7 @@ TEST_F(TestReadTask, testForgetsTimeThatCoreDoesNotHoldOnRestart) {
     ASSERT_NIL(source->start("start_cmd", this->cancel));
     ASSERT_NIL(source->read(breaker, fr).error);
     EXPECT_EQ(
-        samples<x::telem::Timestamp>(fr, this->index_channel.key),
-        std::vector{x::telem::Timestamp(1'700'000'000 * x::telem::SECOND.nanoseconds())}
-    );
-    ASSERT_NIL(source->stop());
-}
-
-/// @brief it should read into an index that stores nothing, which the Core refuses to
-/// read back.
-TEST_F(TestReadTask, testReadsIntoVirtualIndex) {
-    ASSERT_NO_FATAL_FAILURE(
-        this->start_time_server({UA_DateTime_fromUnixTime(1700000000)})
-    );
-    const auto index = this->create_live_index();
-    auto cfg = this->create_cfg(
-        x::json::json::array(
-            {{{"node_id", "NS=1;S=TestTimes"}, {"channel", index.key}}}
-        )
-    );
-    cfg["device"] = this->time_device.key.to_string();
-    const auto source = this->create_source(cfg);
-    ASSERT_NIL(source->start("start_cmd", this->cancel));
-    x::breaker::Breaker breaker;
-    x::telem::Frame fr;
-    ASSERT_NIL(source->read(breaker, fr).error);
-    EXPECT_EQ(
-        samples<x::telem::Timestamp>(fr, index.key),
+        group_times(fr, 0),
         std::vector{x::telem::Timestamp(1'700'000'000 * x::telem::SECOND.nanoseconds())}
     );
     ASSERT_NIL(source->stop());
@@ -1066,7 +922,7 @@ TEST_F(TestReadTask, testReadsIntoVirtualIndex) {
 
 /// @brief it should wait for a Core that is down before it reads a time from the
 /// server, unless the task stores nothing.
-TEST_F(TestReadTask, testWaitsForCoreToLoadLastTimes) {
+TEST_F(TestReadTask, testWaitsForCoreToLoadLastTime) {
     ASSERT_NO_FATAL_FAILURE(
         this->start_time_server({UA_DateTime_fromUnixTime(1700000000)})
     );
@@ -1075,7 +931,7 @@ TEST_F(TestReadTask, testWaitsForCoreToLoadLastTimes) {
     client_cfg.host = "127.0.0.1";
     client_cfg.port = pipe.port;
     this->ctx->client = std::make_shared<synnax::Synnax>(client_cfg);
-    auto cfg = this->times_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble");
+    auto cfg = this->time_node_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble");
     const auto source = this->create_source(cfg);
     cfg["data_saving_disabled"] = true;
     const auto unsaved = this->create_source(cfg);
@@ -1088,7 +944,7 @@ TEST_F(TestReadTask, testWaitsForCoreToLoadLastTimes) {
     const auto err = source->read(breaker, fr).error;
     ASSERT_MATCHES(err, driver::errors::TEMPORARY_HARDWARE_ERROR);
     EXPECT_TRUE(err.data().starts_with(
-        "failed to read the last timestamp stored in " + this->index_channel.name
+        "failed to read the last timestamp stored in the channels of the task: "
     )) << err.data();
     pipe.resume();
     ASSERT_EVENTUALLY_NIL_WITH_TIMEOUT(
@@ -1102,7 +958,7 @@ TEST_F(TestReadTask, testWaitsForCoreToLoadLastTimes) {
 }
 
 /// @brief it should end a read that waits on a Core that hangs when the task stops.
-TEST_F(TestReadTask, testInterruptEndsLoadOfLastTimes) {
+TEST_F(TestReadTask, testInterruptEndsLoadOfLastTime) {
     ASSERT_NO_FATAL_FAILURE(
         this->start_time_server({UA_DateTime_fromUnixTime(1700000000)})
     );
@@ -1112,7 +968,7 @@ TEST_F(TestReadTask, testInterruptEndsLoadOfLastTimes) {
     client_cfg.port = pipe.port;
     this->ctx->client = std::make_shared<synnax::Synnax>(client_cfg);
     const auto source = this->create_source(
-        this->times_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble")
+        this->time_node_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble")
     );
     ASSERT_NIL(source->start("start_cmd", this->cancel));
     pipe.stall();
@@ -1129,9 +985,9 @@ TEST_F(TestReadTask, testInterruptEndsLoadOfLastTimes) {
     ASSERT_NIL(source->stop());
 }
 
-/// @brief it should skip every channel on the index of a missing node, and name the
+/// @brief it should skip every stored channel when a node is missing, and name the
 /// node's channel in a warning.
-TEST_F(TestReadTask, testMissingNodeSkipsIndex) {
+TEST_F(TestReadTask, testMissingNodeSkipsRead) {
     const auto source = this->create_source(mixed_cfg("NS=1;S=NonExistentNode", false));
     ASSERT_NIL(source->start("start_cmd", this->cancel));
     x::breaker::Breaker breaker;
@@ -1170,9 +1026,9 @@ TEST_F(TestReadTask, testReadsStructureFields) {
     ASSERT_NIL(source->stop());
 }
 
-/// @brief it should skip the index of a field that the structure lacks, and name the
-/// field's channel in a warning.
-TEST_F(TestReadTask, testUnknownFieldSkipsIndex) {
+/// @brief it should skip every stored channel when the structure lacks a field, and
+/// name the field's channel in a warning.
+TEST_F(TestReadTask, testUnknownFieldSkipsRead) {
     const auto source = this->create_source(this->motor_cfg({"Speed", "Torque"}));
     ASSERT_NIL(source->start("start_cmd", this->cancel));
     x::breaker::Breaker breaker;
@@ -1271,7 +1127,7 @@ TEST_F(TestReadTask, testRejectsInvalidField) {
 }
 
 /// @brief it should write NaN for a missing float node when NaN fill is on, and keep
-/// the other channels on its index.
+/// the other channels.
 TEST_F(TestReadTask, testMissingNodeFillsNaN) {
     const auto source = this->create_source(mixed_cfg("NS=1;S=NonExistentNode", true));
     ASSERT_NIL(source->start("start_cmd", this->cancel));
@@ -2160,14 +2016,7 @@ TEST(OPCReadTaskConfig, testOPCDriverSetsAutoCommitTrue) {
         testutil::create_server(*client, rack.key, {.endpoint = conn_cfg.endpoint})
     );
 
-    // Create index and data channels
-    auto index_ch = create_index_channel(*client, "opc_test_index");
-    auto ch = create_indexed_channel(
-        *client,
-        "opc_test_channel",
-        x::telem::FLOAT32_T,
-        index_ch.key
-    );
+    const auto ch = create_stored_channel(*client);
 
     x::json::json task_cfg{
         {"data_saving_disabled", false},
@@ -2288,54 +2137,33 @@ x::telem::Timestamp unix_stamp(const std::int64_t seconds) {
     return x::telem::Timestamp(seconds * x::telem::SECOND.nanoseconds());
 }
 
-/// @brief it should time the channels of each index with the time node, as one group
-/// per index, with the index channels in the writer and in no group.
-TEST_F(TestReadTask, testTimeNodeTimesEachIndexOfScalarRead) {
+/// @brief it should time every stored channel with the time node, as one group.
+TEST_F(TestReadTask, testTimeNodeTimesScalarRead) {
     ASSERT_NO_FATAL_FAILURE(
         this->start_time_server({UA_DateTime_fromUnixTime(1700000000)})
     );
-    const auto cfg = this->time_node_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble");
-    auto p = x::json::Parser(cfg);
-    const ReadTaskConfig task_cfg(this->ctx->client, p);
-    ASSERT_NIL(p.error());
-    const auto writer = task_cfg.writer_config();
-    EXPECT_THAT(
-        writer.channels,
-        ::testing::UnorderedElementsAre(
-            this->double_channel.key,
-            this->other_data.key,
-            this->index_channel.key,
-            this->other_index.key
-        )
+    const auto source = this->create_source(
+        this->time_node_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble")
     );
-    const auto a = task_cfg.group(this->index_channel.key);
-    const auto b = task_cfg.group(this->other_index.key);
-    ASSERT_EQ(writer.time_groups.size(), 2);
-    EXPECT_THAT(
-        writer.time_groups[a],
-        ::testing::ElementsAre(this->double_channel.key)
-    );
-    EXPECT_THAT(writer.time_groups[b], ::testing::ElementsAre(this->other_data.key));
-
-    const auto source = this->create_source(cfg);
+    const std::vector keys{this->double_channel.key, this->other_data.key};
+    const auto writer = source->writer_config();
+    EXPECT_EQ(writer.channels, keys);
+    EXPECT_THAT(writer.time_groups, ::testing::ElementsAre(keys));
     ASSERT_NIL(source->start("start_cmd", this->cancel));
     x::breaker::Breaker breaker;
     x::telem::Frame fr;
     const auto res = source->read(breaker, fr);
     ASSERT_NIL(res.error);
     EXPECT_TRUE(res.warning.empty()) << res.warning.description;
-    EXPECT_EQ(group_times(fr, a), std::vector{unix_stamp(1700000000)});
-    EXPECT_EQ(group_times(fr, b), std::vector{unix_stamp(1700000000)});
-    EXPECT_FALSE(fr.contains(this->index_channel.key));
-    EXPECT_FALSE(fr.contains(this->other_index.key));
+    EXPECT_EQ(group_times(fr, 0), std::vector{unix_stamp(1700000000)});
     EXPECT_EQ(samples<double>(fr, this->double_channel.key).size(), 1);
     EXPECT_EQ(samples<double>(fr, this->other_data.key).size(), 1);
     ASSERT_NIL(source->stop());
 }
 
 /// @brief it should time each sample of an array block with the array of the time
-/// node, on each index.
-TEST_F(TestReadTask, testTimeNodeTimesEachIndexOfArrayRead) {
+/// node.
+TEST_F(TestReadTask, testTimeNodeTimesArrayRead) {
     std::vector<UA_DateTime> times;
     std::vector<x::telem::Timestamp> stamps;
     for (std::int64_t i = 0; std::cmp_less(i, testutil::DOUBLE_ARRAY_SIZE); ++i) {
@@ -2348,8 +2176,6 @@ TEST_F(TestReadTask, testTimeNodeTimesEachIndexOfArrayRead) {
         "NS=1;S=TestDoubleArray",
         {{"type", "array"}, {"size", testutil::DOUBLE_ARRAY_SIZE}}
     );
-    const auto a = this->group_of(cfg, this->index_channel.key);
-    const auto b = this->group_of(cfg, this->other_index.key);
     auto p = x::json::Parser(cfg);
     ArrayReadTaskSource
         source(ctx->client, conn_pool, reader, ReadTaskConfig(ctx->client, p));
@@ -2360,8 +2186,7 @@ TEST_F(TestReadTask, testTimeNodeTimesEachIndexOfArrayRead) {
     const auto res = source.read(breaker, fr);
     ASSERT_NIL(res.error);
     EXPECT_TRUE(res.warning.empty()) << res.warning.description;
-    EXPECT_EQ(group_times(fr, a), stamps);
-    EXPECT_EQ(group_times(fr, b), stamps);
+    EXPECT_EQ(group_times(fr, 0), stamps);
     EXPECT_EQ(
         samples<double>(fr, this->double_channel.key).size(),
         testutil::DOUBLE_ARRAY_SIZE
@@ -2369,8 +2194,8 @@ TEST_F(TestReadTask, testTimeNodeTimesEachIndexOfArrayRead) {
     ASSERT_NIL(source.stop());
 }
 
-/// @brief it should skip the sample of every index that the time node times when the
-/// time node returns a bad value, even with NaN fill on.
+/// @brief it should skip the sample of every stored channel when the time node
+/// returns a bad value, even with NaN fill on.
 TEST_F(TestReadTask, testBadTimeSkipsSampleWithNaNFill) {
     ASSERT_NO_FATAL_FAILURE(
         this->start_time_server({UA_DateTime_fromUnixTime(1700000000)})
@@ -2418,11 +2243,9 @@ TEST_F(TestReadTask, testTimeNodeThatIsAlsoDataChannel) {
     ASSERT_NO_FATAL_FAILURE(
         this->start_time_server({UA_DateTime_fromUnixTime(1700000000)})
     );
-    const auto stamps = create_indexed_channel(
+    const auto stamps = create_stored_channel(
         *this->ctx->client,
-        "stamps",
-        x::telem::TIMESTAMP_T,
-        this->index_channel.key
+        x::telem::TIMESTAMP_T
     );
     auto cfg = this->create_cfg(
         x::json::json::array(
@@ -2498,10 +2321,9 @@ TEST_F(TestReadTask, testTimeNodeFoundAfterNamespaceReorder) {
     ASSERT_NIL(source->stop());
 }
 
-/// @brief it should store the server's stamps on the index channel of a v0.62 task
-/// whose only enabled entry is that index channel, from the config that the Core gives
-/// for it.
-TEST_F(TestReadTask, testIndexOnlyTaskFromCoreConfigStoresServerStamps) {
+/// @brief it should store the values of a v0.62 task whose only enabled entry reads a
+/// time, from the config that the Core gives for it, at the time of the Driver.
+TEST_F(TestReadTask, testTaskThatReadsOnlyATimeFromCoreConfig) {
     ASSERT_NO_FATAL_FAILURE(
         this->start_time_server({UA_DateTime_fromUnixTime(1700000000)})
     );
@@ -2510,176 +2332,106 @@ TEST_F(TestReadTask, testIndexOnlyTaskFromCoreConfigStoresServerStamps) {
     auto cfg = x::json::json::parse(in);
     ASSERT_EQ(cfg["device"], "DEVICE");
     ASSERT_EQ(cfg["channels"][0]["channel"], 0);
+    const auto times = create_stored_channel(*this->ctx->client, x::telem::TIMESTAMP_T);
     cfg["device"] = this->time_device.key.to_string();
-    cfg["channels"][0]["channel"] = this->index_channel.key;
+    cfg["channels"][0]["channel"] = times.key;
+    cfg["stream_rate"] = cfg["sample_rate"];
     const auto source = this->create_source(cfg);
-    const auto writer_cfg = source->writer_config();
-    EXPECT_THAT(writer_cfg.channels, ::testing::ElementsAre(this->index_channel.key));
-    EXPECT_TRUE(writer_cfg.time_groups.empty());
-    ASSERT_NIL(source->start("start_cmd", this->cancel));
-    const auto &telem = this->ctx->client->telem;
-    auto writer = ASSERT_NIL_P(telem.open_writer(writer_cfg));
-    x::breaker::Breaker breaker;
     x::telem::Frame fr;
-    ASSERT_NIL(source->read(breaker, fr).error);
+    const auto start = x::telem::Timestamp::now();
+    ASSERT_NO_FATAL_FAILURE(this->store_read(*source, fr));
     EXPECT_EQ(
-        samples<x::telem::Timestamp>(fr, this->index_channel.key),
+        samples<x::telem::Timestamp>(fr, times.key),
         std::vector{unix_stamp(1700000000)}
     );
-    ASSERT_NIL(writer.write(fr));
-    ASSERT_NIL_P(writer.commit());
-    ASSERT_NIL(writer.close());
-    ASSERT_NIL(source->stop());
     const auto last = ASSERT_NIL_P(
-        common::last_stored(telem, {this->index_channel.key})
+        common::last_stored(this->ctx->client->telem, {times.key})
     );
-    EXPECT_EQ(last, unix_stamp(1700000000));
+    EXPECT_EQ(std::vector{last.value()}, group_times(fr, 0));
+    EXPECT_GE(last.value(), start);
 }
 
-/// @brief it should time the channels of each of two index channels that the task
-/// reads with that index channel's own value, and declare no time group.
-TEST_F(TestReadTask, testTwoIndexEntriesEachTimeTheirChannels) {
+/// @brief it should store the value of a timestamp channel as data, and time it and the
+/// other channels with the Driver's clock.
+TEST_F(TestReadTask, testTimestampChannelDoesNotTimeRead) {
     ASSERT_NO_FATAL_FAILURE(
         this->start_time_server({UA_DateTime_fromUnixTime(1700000000)})
     );
-    auto cfg = this->times_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble");
-    cfg["channels"].push_back(
-        {{"node_id", "NS=1;S=TestDouble"}, {"channel", this->other_index.key}}
+    const auto times = create_stored_channel(*this->ctx->client, x::telem::TIMESTAMP_T);
+    auto cfg = this->channels_cfg(
+        {times, this->double_channel},
+        "NS=1;S=TestDouble",
+        false
     );
-    cfg["stream_rate"] = cfg["sample_rate"];
+    cfg["channels"][0]["node_id"] = "NS=1;S=TestTimes";
     const auto source = this->create_source(cfg);
-    EXPECT_TRUE(source->writer_config().time_groups.empty());
-    ASSERT_NIL(source->start("start_cmd", this->cancel));
-    x::breaker::Breaker breaker;
-    x::telem::Frame fr;
-    const auto res = source->read(breaker, fr);
-    ASSERT_NIL(res.error);
-    EXPECT_TRUE(res.warning.empty()) << res.warning.description;
-    EXPECT_EQ(
-        samples<x::telem::Timestamp>(fr, this->index_channel.key),
-        std::vector{unix_stamp(1700000000)}
-    );
-    const auto other = samples<x::telem::Timestamp>(fr, this->other_index.key);
-    ASSERT_EQ(other.size(), 1);
-    EXPECT_LT(other[0], x::telem::Timestamp(x::telem::SECOND));
-    EXPECT_EQ(samples<double>(fr, this->other_data.key).size(), 1);
-    ASSERT_NIL(source->stop());
-}
-
-/// @brief it should time the channels of an index channel that the task reads with
-/// its value, and the channels of another index with the Driver's clock.
-TEST_F(TestReadTask, testIndexEntryTimesItsIndexAndDriverTimesOther) {
-    ASSERT_NO_FATAL_FAILURE(
-        this->start_time_server({UA_DateTime_fromUnixTime(1700000000)})
-    );
-    auto cfg = this->times_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble");
-    cfg["stream_rate"] = cfg["sample_rate"];
-    const auto source = this->create_source(cfg);
-    EXPECT_TRUE(source->writer_config().time_groups.empty());
     const auto start = x::telem::Timestamp::now();
     ASSERT_NIL(source->start("start_cmd", this->cancel));
     x::breaker::Breaker breaker;
     x::telem::Frame fr;
-    ASSERT_NIL(source->read(breaker, fr).error);
-    EXPECT_EQ(
-        samples<x::telem::Timestamp>(fr, this->index_channel.key),
-        std::vector{unix_stamp(1700000000)}
-    );
-    const auto other = samples<x::telem::Timestamp>(fr, this->other_index.key);
-    ASSERT_EQ(other.size(), 1);
-    EXPECT_GE(other[0], start);
+    // The same value again is not a time that stopped, so each read keeps its samples.
+    for (int i = 0; i < 2; ++i) {
+        const auto res = source->read(breaker, fr);
+        ASSERT_NIL(res.error);
+        EXPECT_TRUE(res.warning.empty()) << res.warning.description;
+        EXPECT_EQ(
+            samples<x::telem::Timestamp>(fr, times.key),
+            std::vector{unix_stamp(1700000000)}
+        );
+        EXPECT_EQ(samples<double>(fr, this->double_channel.key).size(), 1);
+        const auto stamps = group_times(fr, 0);
+        ASSERT_EQ(stamps.size(), 1);
+        EXPECT_GE(stamps[0], start);
+    }
     ASSERT_NIL(source->stop());
 }
 
-/// @brief it should store the value of an index channel that no other channel of the
-/// task uses, and time the data channels with the Driver's clock.
-TEST_F(TestReadTask, testIndexEntryThatNoChannelUses) {
+/// @brief it should skip every stored channel when one of them has a bad value, and
+/// keep a virtual channel, with or without a time node.
+TEST_F(TestReadTask, testBadValueKeepsVirtualChannel) {
     ASSERT_NO_FATAL_FAILURE(
         this->start_time_server({UA_DateTime_fromUnixTime(1700000000)})
     );
-    auto cfg = this->create_cfg(
-        x::json::json::array({
-            {{"node_id", "NS=1;S=TestTimes"}, {"channel", this->other_index.key}},
-            {{"node_id", "NS=1;S=TestDouble"}, {"channel", this->double_channel.key}},
-        })
-    );
-    cfg["device"] = this->time_device.key.to_string();
-    cfg["stream_rate"] = cfg["sample_rate"];
-    const auto source = this->create_source(cfg);
-    EXPECT_TRUE(source->writer_config().time_groups.empty());
-    const auto start = x::telem::Timestamp::now();
-    ASSERT_NIL(source->start("start_cmd", this->cancel));
-    x::breaker::Breaker breaker;
-    x::telem::Frame fr;
-    ASSERT_NIL(source->read(breaker, fr).error);
-    EXPECT_EQ(
-        samples<x::telem::Timestamp>(fr, this->other_index.key),
-        std::vector{unix_stamp(1700000000)}
-    );
-    const auto own = samples<x::telem::Timestamp>(fr, this->index_channel.key);
-    ASSERT_EQ(own.size(), 1);
-    EXPECT_GE(own[0], start);
-    EXPECT_EQ(samples<double>(fr, this->double_channel.key).size(), 1);
-    ASSERT_NIL(source->stop());
-}
-
-/// @brief it should skip only the index of a bad node when the channels sit on two
-/// indexes, and keep the sample of the other, with or without a time node.
-TEST_F(TestReadTask, testBadNodeSkipsOnlyItsIndex) {
-    ASSERT_NO_FATAL_FAILURE(
-        this->start_time_server({UA_DateTime_fromUnixTime(1700000000)})
-    );
-    auto cfg = this->time_node_cfg("NS=1;S=NonExistentNode", "NS=1;S=TestDouble");
-    const auto a = this->group_of(cfg, this->index_channel.key);
-    const auto b = this->group_of(cfg, this->other_index.key);
-    const auto read = [&](const x::json::json &c) {
-        const auto source = this->create_source(c);
-        EXPECT_NIL(source->start("start_cmd", this->cancel));
+    const auto live = this->create_live();
+    for (const bool timed: {false, true}) {
+        auto cfg = this->channels_cfg(
+            {this->other_data, live, this->double_channel},
+            "NS=1;S=TestDouble",
+            timed
+        );
+        cfg["channels"][0]["node_id"] = "NS=1;S=NonExistentNode";
+        const auto source = this->create_source(cfg);
+        ASSERT_NIL(source->start("start_cmd", this->cancel));
         x::breaker::Breaker breaker;
         x::telem::Frame fr;
         const auto res = source->read(breaker, fr);
-        EXPECT_NIL(res.error);
+        ASSERT_NIL(res.error);
         EXPECT_EQ(res.warning.message, "Received bad values");
-        EXPECT_NIL(source->stop());
-        EXPECT_FALSE(fr.contains(this->double_channel.key));
-        EXPECT_TRUE(group_times(fr, a).empty());
-        EXPECT_EQ(samples<double>(fr, this->other_data.key).size(), 1);
-        return group_times(fr, b);
-    };
-    EXPECT_EQ(read(cfg), std::vector{unix_stamp(1700000000)});
-    cfg.erase("time");
-    const auto start = x::telem::Timestamp::now();
-    const auto times = read(cfg);
-    ASSERT_EQ(times.size(), 1);
-    EXPECT_GE(times[0], start);
+        EXPECT_EQ(fr.size(), 1);
+        EXPECT_EQ(samples<double>(fr, live.key).size(), 1);
+        EXPECT_TRUE(group_times(fr, 0).empty());
+        ASSERT_NIL(source->stop());
+    }
 }
 
-/// @brief it should store the samples of the channels with no index beside a channel
-/// with an index and a virtual one, with one time that the Driver gives.
-TEST_F(TestReadTask, testStoresChannelsWithNoIndex) {
+/// @brief it should store the samples of the stored channels beside a virtual one, with
+/// one time that the Driver gives.
+TEST_F(TestReadTask, testStoresChannelsBesideVirtualOne) {
     ASSERT_NO_FATAL_FAILURE(
         this->start_time_server({UA_DateTime_fromUnixTime(1700000000)})
     );
-    const auto a = this->create_bare();
-    const auto b = this->create_bare();
+    const auto a = this->create_stored();
+    const auto b = this->create_stored();
     const auto live = this->create_live();
     const auto source = this->create_source(
-        this->bare_cfg({a, live, this->double_channel, b}, "NS=1;S=TestDouble", false)
+        this->channels_cfg({a, live, b}, "NS=1;S=TestDouble", false)
     );
     const auto cfg = source->writer_config();
+    EXPECT_THAT(cfg.channels, ::testing::ElementsAre(a.key, live.key, b.key));
     EXPECT_THAT(
-        cfg.channels,
-        ::testing::UnorderedElementsAre(
-            a.key,
-            b.key,
-            live.key,
-            this->double_channel.key,
-            this->index_channel.key
-        )
+        cfg.time_groups,
+        ::testing::ElementsAre(::testing::ElementsAre(a.key, b.key))
     );
-    ASSERT_EQ(cfg.time_groups.size(), 2);
-    EXPECT_THAT(cfg.time_groups[0], ::testing::ElementsAre(a.key, b.key));
-    EXPECT_THAT(cfg.time_groups[1], ::testing::ElementsAre(this->double_channel.key));
 
     x::telem::Frame fr;
     const auto start = x::telem::Timestamp::now();
@@ -2689,7 +2441,7 @@ TEST_F(TestReadTask, testStoresChannelsWithNoIndex) {
     ASSERT_EQ(times.size(), 1);
     EXPECT_GE(times[0], start);
     const auto &telem = this->ctx->client->telem;
-    for (const auto key: {a.key, b.key, this->double_channel.key}) {
+    for (const auto key: {a.key, b.key}) {
         EXPECT_EQ(ASSERT_NIL_P(common::last_stored(telem, {key})), times[0]);
         const auto stored = ASSERT_NIL_P(
             common::samples_from(telem, key, x::telem::FLOAT64_T, times[0])
@@ -2698,9 +2450,8 @@ TEST_F(TestReadTask, testStoresChannelsWithNoIndex) {
     }
 }
 
-/// @brief it should store an array block of a channel with no index, timed by the
-/// Driver and by a time node.
-TEST_F(TestReadTask, testStoresArrayOfChannelWithNoIndex) {
+/// @brief it should store an array block, timed by the Driver and by a time node.
+TEST_F(TestReadTask, testStoresArray) {
     std::vector<UA_DateTime> times;
     std::vector<x::telem::Timestamp> stamps;
     for (std::int64_t i = 0; std::cmp_less(i, testutil::DOUBLE_ARRAY_SIZE); ++i) {
@@ -2709,9 +2460,9 @@ TEST_F(TestReadTask, testStoresArrayOfChannelWithNoIndex) {
     }
     ASSERT_NO_FATAL_FAILURE(this->start_time_server(times));
     for (const bool timed: {false, true}) {
-        const auto bare = this->create_bare();
-        auto p = x::json::Parser(this->bare_cfg(
-            {bare},
+        const auto ch = this->create_stored();
+        auto p = x::json::Parser(this->channels_cfg(
+            {ch},
             "NS=1;S=TestDoubleArray",
             timed,
             {{"type", "array"}, {"size", testutil::DOUBLE_ARRAY_SIZE}}
@@ -2724,53 +2475,23 @@ TEST_F(TestReadTask, testStoresArrayOfChannelWithNoIndex) {
         const auto got = group_times(fr, 0);
         ASSERT_EQ(got.size(), testutil::DOUBLE_ARRAY_SIZE);
         if (timed) { EXPECT_EQ(got, stamps); }
-        EXPECT_EQ(samples<double>(fr, bare.key).size(), testutil::DOUBLE_ARRAY_SIZE);
+        EXPECT_EQ(samples<double>(fr, ch.key).size(), testutil::DOUBLE_ARRAY_SIZE);
         EXPECT_EQ(
-            ASSERT_NIL_P(common::last_stored(this->ctx->client->telem, {bare.key})),
+            ASSERT_NIL_P(common::last_stored(this->ctx->client->telem, {ch.key})),
             got.back()
         );
     }
 }
 
-/// @brief it should skip only the channels with no index when the node of one of them
-/// returns a bad value.
-TEST_F(TestReadTask, testBadValueSkipsOnlyChannelsWithNoIndex) {
+/// @brief it should skip the block of every stored channel when the node of one of them
+/// returns a bad array, and keep a virtual channel.
+TEST_F(TestReadTask, testBadArrayKeepsVirtualChannel) {
     ASSERT_NO_FATAL_FAILURE(
         this->start_time_server({UA_DateTime_fromUnixTime(1700000000)})
     );
-    const auto bad = this->create_bare();
-    const auto good = this->create_bare();
-    auto cfg = this->bare_cfg(
-        {bad, good, this->double_channel},
-        "NS=1;S=TestDouble",
-        false
-    );
-    cfg["channels"][0]["node_id"] = "NS=1;S=NonExistentNode";
-    const auto source = this->create_source(cfg);
-    ASSERT_NIL(source->start("start_cmd", this->cancel));
-    x::breaker::Breaker breaker;
-    x::telem::Frame fr;
-    const auto res = source->read(breaker, fr);
-    ASSERT_NIL(res.error);
-    EXPECT_EQ(res.warning.message, "Received bad values");
-    EXPECT_FALSE(fr.contains(bad.key));
-    EXPECT_FALSE(fr.contains(good.key));
-    EXPECT_TRUE(group_times(fr, 0).empty());
-    EXPECT_EQ(samples<double>(fr, this->double_channel.key).size(), 1);
-    EXPECT_EQ(group_times(fr, 1).size(), 1);
-    ASSERT_NIL(source->stop());
-}
-
-/// @brief it should skip only the channels with no index when the node of one of them
-/// returns a bad array.
-TEST_F(TestReadTask, testBadArraySkipsOnlyChannelsWithNoIndex) {
-    ASSERT_NO_FATAL_FAILURE(
-        this->start_time_server({UA_DateTime_fromUnixTime(1700000000)})
-    );
-    const auto bad = this->create_bare();
-    const auto good = this->create_bare();
-    auto cfg = this->bare_cfg(
-        {bad, good, this->double_channel},
+    const auto live = this->create_live();
+    auto cfg = this->channels_cfg(
+        {this->other_data, live, this->double_channel},
         "NS=1;S=TestDoubleArray",
         false,
         {{"type", "array"}, {"size", testutil::DOUBLE_ARRAY_SIZE}}
@@ -2786,39 +2507,34 @@ TEST_F(TestReadTask, testBadArraySkipsOnlyChannelsWithNoIndex) {
     const auto res = source.read(breaker, fr);
     ASSERT_NIL(res.error);
     EXPECT_EQ(res.warning.message, "Received bad values");
-    EXPECT_FALSE(fr.contains(bad.key));
-    EXPECT_FALSE(fr.contains(good.key));
+    EXPECT_EQ(fr.size(), 1);
+    EXPECT_EQ(samples<double>(fr, live.key).size(), testutil::DOUBLE_ARRAY_SIZE);
     EXPECT_TRUE(group_times(fr, 0).empty());
-    EXPECT_EQ(
-        samples<double>(fr, this->double_channel.key).size(),
-        testutil::DOUBLE_ARRAY_SIZE
-    );
-    EXPECT_EQ(group_times(fr, 1).size(), testutil::DOUBLE_ARRAY_SIZE);
     ASSERT_NIL(source.stop());
 }
 
 /// @brief it should drop a time of the time node that is not after the newest one
-/// stored in any of the channels with no index.
-TEST_F(TestReadTask, testContinuesAfterNewestTimeOfChannelsWithNoIndex) {
+/// stored in any channel of the task.
+TEST_F(TestReadTask, testContinuesAfterNewestTimeOfChannels) {
     ASSERT_NO_FATAL_FAILURE(
         this->start_time_server({UA_DateTime_fromUnixTime(1700000005)})
     );
-    const auto newer = this->create_bare();
-    const auto older = this->create_bare();
+    const auto newer = this->create_stored();
+    const auto older = this->create_stored();
     x::telem::Frame fr;
     ASSERT_NO_FATAL_FAILURE(this->store_read(
-        *this->create_source(this->bare_cfg({newer}, "NS=1;S=TestDouble", true)),
+        *this->create_source(this->channels_cfg({newer}, "NS=1;S=TestDouble", true)),
         fr
     ));
     this->set_times({UA_DateTime_fromUnixTime(1700000001)});
     ASSERT_NO_FATAL_FAILURE(this->store_read(
-        *this->create_source(this->bare_cfg({older}, "NS=1;S=TestDouble", true)),
+        *this->create_source(this->channels_cfg({older}, "NS=1;S=TestDouble", true)),
         fr
     ));
     // Both orders, so the time of no one position in the group is enough.
     for (const auto &channels: {std::vector{newer, older}, std::vector{older, newer}}) {
         const auto source = this->create_source(
-            this->bare_cfg(channels, "NS=1;S=TestDouble", true)
+            this->channels_cfg(channels, "NS=1;S=TestDouble", true)
         );
         ASSERT_NIL(source->start("start_cmd", this->cancel));
         x::breaker::Breaker breaker;
@@ -2834,74 +2550,8 @@ TEST_F(TestReadTask, testContinuesAfterNewestTimeOfChannelsWithNoIndex) {
     }
 }
 
-/// @brief it should reject a stored channel with no index in a task that reads a node
-/// into an index channel, and name both, but accept a virtual channel.
-TEST_F(TestReadTask, testRejectsChannelWithNoIndexBesideIndexEntry) {
-    ASSERT_NO_FATAL_FAILURE(
-        this->start_time_server({UA_DateTime_fromUnixTime(1700000000)})
-    );
-    const auto bare = this->create_bare();
-    const auto live = this->create_live();
-    auto cfg = this->bare_cfg(
-        {this->int32_channel, this->index_channel, live, bare},
-        "NS=1;S=TestDouble",
-        false
-    );
-    cfg["channels"][0]["disabled"] = true;
-    cfg["channels"][1]["node_id"] = "NS=1;S=TestTimes";
-    auto p = x::json::Parser(cfg);
-    const ReadTaskConfig task_cfg(this->ctx->client, p);
-    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
-    const auto errs = p.error_json()["errors"];
-    ASSERT_EQ(errs.size(), 1);
-    EXPECT_EQ(errs[0]["path"], "channels.3.channel");
-    EXPECT_EQ(
-        errs[0]["message"],
-        bare.name +
-            " has no index channel, so it cannot be in a task that reads into "
-            "the index channel " +
-            this->index_channel.name + ". Read it in another task."
-    );
-}
-
-/// @brief it should store a channel beside a virtual channel that has an index. The
-/// virtual one is in no time group, and the task does not write its index.
-TEST_F(TestReadTask, testStoresChannelBesideVirtualOneOnIndex) {
-    const auto live = this->create_live_on(this->create_live_index());
-    const auto source = this->create_source(this->create_cfg(
-        x::json::json::array({
-            {{"node_id", "NS=1;S=TestFloat"}, {"channel", live.key}},
-            {{"node_id", "NS=1;S=TestDouble"}, {"channel", this->double_channel.key}},
-        })
-    ));
-    const auto cfg = source->writer_config();
-    EXPECT_THAT(
-        cfg.channels,
-        ::testing::UnorderedElementsAre(
-            live.key,
-            this->double_channel.key,
-            this->index_channel.key
-        )
-    );
-    EXPECT_THAT(
-        cfg.time_groups,
-        ::testing::ElementsAre(::testing::ElementsAre(this->double_channel.key))
-    );
-    auto writer = ASSERT_NIL_P(this->ctx->client->telem.open_writer(cfg));
-    ASSERT_NIL(source->start("start_cmd", this->cancel));
-    x::breaker::Breaker breaker;
-    x::telem::Frame fr;
-    ASSERT_NIL(source->read(breaker, fr).error);
-    EXPECT_EQ(samples<float>(fr, live.key).size(), 2);
-    EXPECT_EQ(samples<double>(fr, this->double_channel.key).size(), 2);
-    ASSERT_NIL(writer.write(fr));
-    ASSERT_NIL_P(writer.commit());
-    ASSERT_NIL(writer.close());
-    ASSERT_NIL(source->stop());
-}
-
-/// @brief it should skip only a virtual channel whose node returns a bad value, and not
-/// another virtual channel on its index.
+/// @brief it should skip only a virtual channel whose node returns a bad value, and no
+/// other channel.
 TEST_F(TestReadTask, testBadVirtualValueSkipsOnlyThatChannel) {
     const auto bad = ASSERT_NIL_P(this->ctx->client->channels.create(
         make_unique_channel_name("bad_virtual"),
@@ -2913,14 +2563,9 @@ TEST_F(TestReadTask, testBadVirtualValueSkipsOnlyThatChannel) {
         x::telem::FLOAT32_T,
         true
     ));
-    const auto live_index = this->create_live_index();
-    const auto bad_on_index = this->create_live_on(live_index);
-    const auto good_on_index = this->create_live_on(live_index);
     const auto source = this->create_source(this->create_cfg(
         x::json::json::array({
             {{"node_id", "NS=1;S=NonExistentNode"}, {"channel", bad.key}},
-            {{"node_id", "NS=1;S=NonExistentNode"}, {"channel", bad_on_index.key}},
-            {{"node_id", "NS=1;S=TestFloat"}, {"channel", good_on_index.key}},
             {{"node_id", "NS=1;S=TestFloat"}, {"channel", good.key}},
             {{"node_id", "NS=1;S=TestDouble"}, {"channel", this->double_channel.key}},
         })
@@ -2932,8 +2577,6 @@ TEST_F(TestReadTask, testBadVirtualValueSkipsOnlyThatChannel) {
     ASSERT_NIL(res.error);
     EXPECT_EQ(res.warning.message, "Received bad values");
     EXPECT_FALSE(fr.contains(bad.key));
-    EXPECT_FALSE(fr.contains(bad_on_index.key));
-    EXPECT_EQ(samples<float>(fr, good_on_index.key).size(), 2);
     EXPECT_EQ(samples<float>(fr, good.key).size(), 2);
     EXPECT_EQ(samples<double>(fr, this->double_channel.key).size(), 2);
     EXPECT_EQ(group_times(fr, 0).size(), 2);
@@ -2997,102 +2640,5 @@ TEST_F(TestReadTask, testRejectsTimeFieldInArraySampling) {
     ASSERT_EQ(errs.size(), 1);
     EXPECT_EQ(errs[0]["path"], "time.field");
     EXPECT_EQ(errs[0]["message"], "array sampling cannot read structure fields");
-}
-
-/// @brief it should drop a reading whose time node value is at or before the last one
-/// written, and name the time node when its time stops increasing.
-TEST_F(TestReadTask, testDropsReadingWhoseTimeNodeDoesNotIncrease) {
-    ASSERT_NO_FATAL_FAILURE(
-        this->start_time_server({UA_DateTime_fromUnixTime(1700000000)})
-    );
-    const auto source = this->create_source(
-        this->time_node_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble"),
-        x::telem::NANOSECOND
-    );
-    ASSERT_NIL(source->start("start_cmd", this->cancel));
-    x::breaker::Breaker breaker;
-    x::telem::Frame fr;
-    ASSERT_NIL(source->read(breaker, fr).error);
-    EXPECT_EQ(fr.size(), 2);
-    const auto res = source->read(breaker, fr);
-    ASSERT_NIL(res.error);
-    EXPECT_TRUE(fr.empty());
-    EXPECT_EQ(res.warning.message, "Timestamps not increasing");
-    EXPECT_EQ(
-        res.warning.description,
-        "The timestamps of Test Times have not increased for 1ns or more, so the "
-        "Driver drops their samples. Check that the device updates its clock."
-    );
-    this->set_times({UA_DateTime_fromUnixTime(1700000001)});
-    ASSERT_NIL(source->read(breaker, fr).error);
-    EXPECT_EQ(group_times(fr, 0), std::vector{unix_stamp(1700000001)});
-    ASSERT_NIL(source->stop());
-}
-
-/// @brief it should store the time node's stamps in each index of a task, and start
-/// again after the last stamp stored.
-TEST_F(TestReadTask, testContinuesAfterLastStoredTimeOfTimeNode) {
-    ASSERT_NO_FATAL_FAILURE(
-        this->start_time_server({UA_DateTime_fromUnixTime(1700000000)})
-    );
-    const auto cfg = this->time_node_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble");
-    const auto &telem = this->ctx->client->telem;
-    x::breaker::Breaker breaker;
-    {
-        const auto source = this->create_source(cfg);
-        ASSERT_NIL(source->start("start_cmd", this->cancel));
-        auto writer = ASSERT_NIL_P(telem.open_writer(source->writer_config()));
-        x::telem::Frame fr;
-        ASSERT_NIL(source->read(breaker, fr).error);
-        ASSERT_NIL(writer.write(fr));
-        ASSERT_NIL_P(writer.commit());
-        ASSERT_NIL(writer.close());
-        ASSERT_NIL(source->stop());
-    }
-    for (const auto index: {this->index_channel.key, this->other_index.key}) {
-        const auto last = ASSERT_NIL_P(common::last_stored(telem, {index}));
-        EXPECT_EQ(last, unix_stamp(1700000000));
-    }
-    const auto source = this->create_source(cfg);
-    ASSERT_NIL(source->start("start_cmd", this->cancel));
-    x::telem::Frame fr;
-    ASSERT_NIL(source->read(breaker, fr).error);
-    EXPECT_TRUE(fr.empty());
-    this->set_times({UA_DateTime_fromUnixTime(1700000001)});
-    ASSERT_NIL(source->read(breaker, fr).error);
-    EXPECT_EQ(group_times(fr, 0), std::vector{unix_stamp(1700000001)});
-    ASSERT_NIL(source->stop());
-}
-
-/// @brief it should wait while the Core cannot give the last time of an index that
-/// the time node times, and name the time node in the error.
-TEST_F(TestReadTask, testWaitsForCoreToLoadLastTimeOfTimeNode) {
-    ASSERT_NO_FATAL_FAILURE(
-        this->start_time_server({UA_DateTime_fromUnixTime(1700000000)})
-    );
-    CorePipe pipe(test_client_config().port);
-    auto client_cfg = test_client_config();
-    client_cfg.host = "127.0.0.1";
-    client_cfg.port = pipe.port;
-    const auto cfg = this->time_node_cfg("NS=1;S=TestDouble", "NS=1;S=TestDouble");
-    this->ctx->client = std::make_shared<synnax::Synnax>(client_cfg);
-    const auto source = this->create_source(cfg);
-    ASSERT_NIL(source->start("start_cmd", this->cancel));
-    pipe.pause();
-    x::breaker::Breaker breaker;
-    x::telem::Frame fr;
-    const auto err = source->read(breaker, fr).error;
-    ASSERT_MATCHES(err, driver::errors::TEMPORARY_HARDWARE_ERROR);
-    EXPECT_TRUE(err.data().starts_with(
-        "failed to read the last timestamp stored in the index of Test Times"
-    )) << err.data();
-    pipe.resume();
-    ASSERT_EVENTUALLY_NIL_WITH_TIMEOUT(
-        source->read(breaker, fr).error,
-        std::chrono::seconds(10),
-        std::chrono::milliseconds(5)
-    );
-    EXPECT_EQ(samples<double>(fr, this->double_channel.key).size(), 1);
-    ASSERT_NIL(source->stop());
 }
 }
