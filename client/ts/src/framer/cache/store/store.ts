@@ -110,13 +110,6 @@ export type InvalidateHandler = (
 ) => void;
 
 /**
- * @returns true when a calculation can write the channel's samples: for a calculated
- * channel, and for a virtual index, which times the outputs of an older release.
- */
-export const calculated = (p: channel.Payload): boolean =>
-  p.calculated || (p.virtual && p.isIndex);
-
-/**
  * Caches blocks of channel samples under one byte budget. The least recently used block
  * leaves first. A block holds the series of every data type of its channel and tile,
  * so a type change keeps history. A join appends streamed samples to the raw block of

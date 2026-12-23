@@ -266,9 +266,9 @@ class TestStreamer:
         """Should update the list of channels to stream"""
         with client.open_streamer([]) as s:
             s.update_channels([virtual_channel.key])
-            with client.open_writer(sy.Timestamp.now(), virtual_channel.key) as w:
-                data = np.random.rand(1).astype(np.float64)
-                assert_streams(s, w, virtual_channel.key, data)
+            frame = read_while_writing(client, s, virtual_channel)
+            assert frame is not None
+            assert np.array_equal(frame[virtual_channel.key], [1.0])
 
     def test_update_same_channels(
         self, virtual_channel: sy.Channel, client: sy.Synnax

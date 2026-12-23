@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, DataType, type lineplot, type Synnax } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { waitFor } from "@testing-library/react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -24,21 +24,27 @@ describe("LinePlot.addChannelsToActivePlot", () => {
   const name = (prefix: string): string => `${prefix}_${id.create().replace(/-/g, "")}`;
 
   beforeAll(async () => {
-    const idx = await client.channels.create({
-      name: name("idx"),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
-    ch1 = await client.channels.create({
-      name: name("ch1"),
-      dataType: DataType.FLOAT32,
-      index: idx.key,
-    });
-    ch2 = await client.channels.create({
-      name: name("ch2"),
-      dataType: DataType.FLOAT32,
-      index: idx.key,
-    });
+    const [idx] = await createOldChannels(client, [
+      {
+        name: name("idx"),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      },
+    ]);
+    [ch1] = await createOldChannels(client, [
+      {
+        name: name("ch1"),
+        dataType: DataType.FLOAT32,
+        index: idx.key,
+      },
+    ]);
+    [ch2] = await createOldChannels(client, [
+      {
+        name: name("ch2"),
+        dataType: DataType.FLOAT32,
+        index: idx.key,
+      },
+    ]);
   });
 
   const createPlot = async (): Promise<lineplot.Key> => {

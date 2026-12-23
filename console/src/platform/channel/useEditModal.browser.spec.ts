@@ -9,6 +9,7 @@
 
 import { channel, DataType, PathError } from "@synnaxlabs/client";
 import {
+  createOldChannels,
   createTestClient,
   createTestClientWithPolicy,
   newCalculatedChannel,
@@ -177,11 +178,13 @@ describe("useEditModal", () => {
 
   it("should keep the data type note in view in the smallest window", async () => {
     await resizePage(625, 425);
-    const ch = await client.channels.create({
-      name: uniqueName("ch"),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
+    const [ch] = await createOldChannels(client, [
+      {
+        name: uniqueName("ch"),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      },
+    ]);
     type(await openModal(ch), "Line\n".repeat(100));
     const note = screen.getByText("An index channel always holds timestamps.");
     expect(note.getBoundingClientRect().bottom).toBeLessThanOrEqual(
@@ -433,11 +436,13 @@ describe("useEditModal", () => {
     });
 
     it("should lock the data type of an index channel and say why", async () => {
-      const ch = await client.channels.create({
-        name: uniqueName("ch"),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
+      const [ch] = await createOldChannels(client, [
+        {
+          name: uniqueName("ch"),
+          dataType: DataType.TIMESTAMP,
+          isIndex: true,
+        },
+      ]);
       await openModal(ch);
       expect(trigger("Timestamp").getAttribute("aria-disabled")).toBe("true");
       expect(

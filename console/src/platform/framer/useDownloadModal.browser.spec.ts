@@ -8,7 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { DataType } from "@synnaxlabs/client";
-import { createTestClient, newCalculatedChannel } from "@synnaxlabs/client/testutil";
+import {
+  createOldChannels,
+  createTestClient,
+  newCalculatedChannel,
+} from "@synnaxlabs/client/testutil";
 import { id, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
@@ -218,16 +222,20 @@ describe("useDownloadModal", () => {
     const createChannels = async () => {
       const client = createTestClient();
       const suffix = id.create().replace(/-/g, "_");
-      const indexCh = await client.channels.create({
-        name: `csv_dl_time_${suffix}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const dataCh = await client.channels.create({
-        name: `csv_dl_data_${suffix}`,
-        dataType: DataType.FLOAT64,
-        index: indexCh.key,
-      });
+      const [indexCh] = await createOldChannels(client, [
+        {
+          name: `csv_dl_time_${suffix}`,
+          dataType: DataType.TIMESTAMP,
+          isIndex: true,
+        },
+      ]);
+      const [dataCh] = await createOldChannels(client, [
+        {
+          name: `csv_dl_data_${suffix}`,
+          dataType: DataType.FLOAT64,
+          index: indexCh.key,
+        },
+      ]);
       return { client, indexCh, dataCh };
     };
 
@@ -361,16 +369,20 @@ describe("useDownloadModal", () => {
     it("lists stored and calculated channels, and no other virtual channel", async () => {
       const client = createTestClient();
       const prefix = uniqueName("csv_dl_list");
-      const index = await client.channels.create({
-        name: `${prefix}_time`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: `${prefix}_data`,
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [index] = await createOldChannels(client, [
+        {
+          name: `${prefix}_time`,
+          dataType: DataType.TIMESTAMP,
+          isIndex: true,
+        },
+      ]);
+      const [data] = await createOldChannels(client, [
+        {
+          name: `${prefix}_data`,
+          dataType: DataType.FLOAT64,
+          index: index.key,
+        },
+      ]);
       const plain = await client.channels.create({
         name: `${prefix}_plain`,
         dataType: DataType.FLOAT64,

@@ -79,12 +79,7 @@ from synnax import ni
 from x import spatial
 
 dev = client.ni.devices.retrieve(key="<device key>")
-time = client.channels.create(
-    name="dev1_ctr_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-flow = client.channels.create(
-    name="flow_meter_hz", index=time.key, data_type=sy.DataType.FLOAT64
-)
+flow = client.channels.create(name="flow_meter_hz", data_type=sy.DataType.FLOAT64)
 
 task = ni.CounterReadTask(
     name="Flow meter",

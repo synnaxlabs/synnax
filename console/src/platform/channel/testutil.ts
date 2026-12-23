@@ -8,16 +8,21 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, DataType, type Synnax } from "@synnaxlabs/client";
+import { createOldChannels } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 
 /** Creates a real timestamp index channel on the connected Core. */
 const createTestIndexChannel = async (client: Synnax): Promise<channel.Channel> =>
-  await client.channels.create({
-    name: uniqueName("idx"),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-    leaseholder: 1,
-  });
+  (
+    await createOldChannels(client, [
+      {
+        name: uniqueName("idx"),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+        leaseholder: 1,
+      },
+    ])
+  )[0];
 
 export interface TestIndexedPair {
   index: channel.Channel;
@@ -29,12 +34,14 @@ export const createTestIndexedPair = async (
   client: Synnax,
 ): Promise<TestIndexedPair> => {
   const index = await createTestIndexChannel(client);
-  const data = await client.channels.create({
-    name: uniqueName("data"),
-    dataType: DataType.FLOAT64,
-    index: index.key,
-    leaseholder: 1,
-  });
+  const [data] = await createOldChannels(client, [
+    {
+      name: uniqueName("data"),
+      dataType: DataType.FLOAT64,
+      index: index.key,
+      leaseholder: 1,
+    },
+  ]);
   return { index, data };
 };
 

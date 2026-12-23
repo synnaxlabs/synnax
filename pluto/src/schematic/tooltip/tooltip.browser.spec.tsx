@@ -8,7 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, connection, DataType, schematic } from "@synnaxlabs/client";
-import { createTestClient, newCalculatedChannel } from "@synnaxlabs/client/testutil";
+import {
+  createOldChannels,
+  createTestClient,
+  newCalculatedChannel,
+} from "@synnaxlabs/client/testutil";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip as Base } from "@synnaxlabs/lyra/tooltip";
@@ -47,18 +51,13 @@ const createAnchor = (): HTMLElement => {
   return el;
 };
 
-const createIndex = async (): Promise<channel.Channel> =>
-  await client.channels.create({
-    name: id.create(),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  });
+const createTimestamp = async (): Promise<channel.Channel> =>
+  await client.channels.create({ name: id.create(), dataType: DataType.TIMESTAMP });
 
 const createChannel = async (): Promise<channel.Channel> =>
   await client.channels.create({
     name: id.create(),
     dataType: DataType.FLOAT32,
-    index: (await createIndex()).key,
   });
 
 const createVirtual = async (): Promise<channel.Channel> =>
@@ -217,12 +216,14 @@ describe("Tooltip.Panel", () => {
       expect(value.querySelector(".lyra-icon")).toBeNull();
     });
 
-    it("should mark an index channel with the time icon", async () => {
-      const index = await createIndex();
+    it("should show the index channel of an earlier release without a kind icon", async () => {
+      const [index] = await createOldChannels(client, [
+        { name: id.create(), dataType: DataType.TIMESTAMP, isIndex: true },
+      ]);
       renderTooltip(Node.createConfig({ variant: "readout", channel: index.key }));
       const tooltip = await findTooltip();
       const value = valueOf(labelOf(tooltip, index.name));
-      expect(value.querySelector(".lyra-icon--time")).not.toBeNull();
+      expect(value.querySelector(".lyra-icon")).toBeNull();
     });
 
     it("should mark a calculated channel with the calculation icon", async () => {
@@ -439,7 +440,7 @@ describe("Tooltip.Panel", () => {
     });
 
     it.each<[string, () => Promise<channel.Channel>]>([
-      ["an index", createIndex],
+      ["a timestamp", createTimestamp],
       ["a virtual", createVirtual],
       ["a calculated", createCalculated],
     ])("should show the row for %s channel", async (_, create) => {

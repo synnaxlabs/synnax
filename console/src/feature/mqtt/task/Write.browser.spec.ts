@@ -9,6 +9,7 @@
 
 import { channel, icd, mqtt, type Synnax, task } from "@synnaxlabs/client";
 import {
+  createOldChannels,
   createTestClient,
   createTestClientWithRole,
 } from "@synnaxlabs/client/testutil";
@@ -3162,16 +3163,20 @@ describe("MQTT Write form", () => {
       });
       const dev = await createBroker(client);
       const name = `${dev.name}_plant_valve_set_count_cmd`;
-      const index = await client.channels.create({
-        name: `${name}_time`,
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      const old = await client.channels.create({
-        name,
-        dataType: "int64",
-        index: index.key,
-      });
+      const [index] = await createOldChannels(client, [
+        {
+          name: `${name}_time`,
+          dataType: "timestamp",
+          isIndex: true,
+        },
+      ]);
+      const [old] = await createOldChannels(client, [
+        {
+          name,
+          dataType: "int64",
+          index: index.key,
+        },
+      ]);
       // Configure stores each command channel that it gives a field.
       await client.mqtt.brokers.dispatch(
         dev.key,

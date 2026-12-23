@@ -48,6 +48,7 @@ import {
 } from "@/index";
 import {
   countRequests,
+  createOldChannels,
   createProxiedTestClient,
   createTestClient,
   FAST_RETRY,
@@ -565,13 +566,15 @@ describe("Streamer", () => {
 
     describe("calculations", () => {
       test("basic calculated channel streaming", async () => {
-        const timeChannel = await client.channels.create({
-          name: id.create(),
-          isIndex: true,
-          dataType: DataType.TIMESTAMP,
-        });
+        const [timeChannel] = await createOldChannels(client, [
+          {
+            name: id.create(),
+            isIndex: true,
+            dataType: DataType.TIMESTAMP,
+          },
+        ]);
 
-        const [channelA, channelB] = await client.channels.create([
+        const [channelA, channelB] = await createOldChannels(client, [
           {
             name: id.create(),
             dataType: DataType.FLOAT64,
@@ -624,16 +627,20 @@ describe("Streamer", () => {
       ])(
         "should stream each stamp once beside a calculation and $name",
         async ({ rate, withData }) => {
-          const time = await client.channels.create({
-            name: id.create(),
-            isIndex: true,
-            dataType: DataType.TIMESTAMP,
-          });
-          const data = await client.channels.create({
-            name: id.create(),
-            dataType: DataType.FLOAT64,
-            index: time.key,
-          });
+          const [time] = await createOldChannels(client, [
+            {
+              name: id.create(),
+              isIndex: true,
+              dataType: DataType.TIMESTAMP,
+            },
+          ]);
+          const [data] = await createOldChannels(client, [
+            {
+              name: id.create(),
+              dataType: DataType.FLOAT64,
+              index: time.key,
+            },
+          ]);
           const calc = await newCalculatedChannel(client, `return ${data.name} * 2`);
           const nested = await newCalculatedChannel(client, `return ${calc.name} + 1`);
           const keys = [time.key, calc.key, nested.key];
@@ -684,17 +691,21 @@ describe("Streamer", () => {
       );
 
       test("calculated channel with constant", async () => {
-        const timeChannel = await client.channels.create({
-          name: id.create(),
-          isIndex: true,
-          dataType: DataType.TIMESTAMP,
-        });
+        const [timeChannel] = await createOldChannels(client, [
+          {
+            name: id.create(),
+            isIndex: true,
+            dataType: DataType.TIMESTAMP,
+          },
+        ]);
 
-        const baseChannel = await client.channels.create({
-          name: id.create(),
-          dataType: DataType.FLOAT64,
-          index: timeChannel.key,
-        });
+        const [baseChannel] = await createOldChannels(client, [
+          {
+            name: id.create(),
+            dataType: DataType.FLOAT64,
+            index: timeChannel.key,
+          },
+        ]);
 
         const calcChannel = await newCalculatedChannel(
           client,
@@ -732,14 +743,16 @@ describe("Streamer", () => {
       });
 
       test("calculated channel with multiple operations", async () => {
-        const timeChannel = await client.channels.create({
-          name: id.create(),
-          isIndex: true,
-          dataType: DataType.TIMESTAMP,
-        });
+        const [timeChannel] = await createOldChannels(client, [
+          {
+            name: id.create(),
+            isIndex: true,
+            dataType: DataType.TIMESTAMP,
+          },
+        ]);
 
         const names = [id.create(), id.create()];
-        const [channelA, channelB] = await client.channels.create([
+        const [channelA, channelB] = await createOldChannels(client, [
           { name: names[0], dataType: DataType.FLOAT64, index: timeChannel.key },
           { name: names[1], dataType: DataType.FLOAT64, index: timeChannel.key },
         ]);

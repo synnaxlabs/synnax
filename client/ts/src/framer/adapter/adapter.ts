@@ -222,6 +222,11 @@ const noClockError = (): ValidationError =>
     `"${TIME}" sets the time of no channel in this write. To write to a channel named "${TIME}", use its key.`,
   );
 
+const timeNotAChannelError = (): ValidationError =>
+  new ValidationError(
+    `"${TIME}" is not a channel. Writes take time under "${TIME}", and frame.time(channel) gives a channel's time.`,
+  );
+
 const twoChannelsError = (
   label: string | channel.Key,
   named: channel.Payload,
@@ -307,8 +312,6 @@ export class WriteAdapter {
   private namedAsKey: Map<channel.Key, channel.Payload>;
   // The clock of each stored channel: the key that its time is under.
   private clocks: Map<channel.Key, channel.Key>;
-  // False when the open named a channel "time". Then "time" in a write is that channel.
-  private timeReserved: boolean;
   private readonly retrieveChannels: ChannelRetriever;
   keys: channel.Key[];
   codec: Codec;
@@ -319,7 +322,6 @@ export class WriteAdapter {
     this.byKey = new Map();
     this.namedAsKey = new Map();
     this.clocks = new Map();
-    this.timeReserved = true;
     this.keys = [];
     this.codec = new Codec();
   }
@@ -343,6 +345,7 @@ export class WriteAdapter {
 
   async update(channels: channel.Params): Promise<boolean> {
     const lookups = channel.lookups(channels);
+    if (lookups.includes(TIME)) throw timeNotAChannelError();
     const fetched = await this.retrieveChannels(lookups);
     const results = distinct(fetched);
     const newKeys = results.map((c) => c.key);
@@ -357,7 +360,6 @@ export class WriteAdapter {
       this.byLookup.set(c.name, c);
       if (key !== c.key && newKeySet.has(key)) this.namedAsKey.set(key, c);
     });
-    this.timeReserved = !lookups.includes(TIME);
     const previousKeySet = new Set(this.keys);
     if (newKeySet.size === previousKeySet.size && newKeySet.isSubsetOf(previousKeySet))
       return false;
@@ -440,10 +442,6 @@ export class WriteAdapter {
     });
   }
 
-  private isTime(col: channel.Lookup): col is typeof TIME {
-    return this.timeReserved && col === TIME;
-  }
-
   /**
    * @returns a frame of cols and series, with the time of the write under each clock of
    * its channels. A channel whose index channel is in the frame has its time already.
@@ -487,7 +485,7 @@ export class WriteAdapter {
     col: channel.Lookup | channel.Payload,
     data: CrudeSamples | null,
   ): Promise<[Column, Series]> {
-    if (typeof col !== "object" && this.isTime(col))
+    if (col === TIME)
       return [TIME, seriesOf(data, { name: TIME, dataType: DataType.TIMESTAMP })];
     const pld = await this.fetchChannel(col);
     return [pld.key, seriesOf(data, pld)];
@@ -540,9 +538,8 @@ export class WriteAdapter {
         throw new ValidationError(`
         Received a single channel name or key but no series.
         `);
-      const col = this.isTime(columnsOrData)
-        ? columnsOrData
-        : await this.fetchChannel(columnsOrData);
+      const col =
+        columnsOrData === TIME ? columnsOrData : await this.fetchChannel(columnsOrData);
       // A json sample can be an array.
       const json = typeof col === "object" && col.dataType.equals(DataType.JSON);
       if (Array.isArray(series))
@@ -587,7 +584,7 @@ export class WriteAdapter {
       if (fr.columns.every((col) => typeof col === "number")) return fr;
       const cols = await Promise.all(
         fr.columns.map(async (col): Promise<Column> => {
-          if (typeof col === "number" || this.isTime(col)) return col;
+          if (typeof col === "number" || col === TIME) return col;
           const key = await this.writerKey(col);
           if (key == null) throw notInWriterError(col);
           return key;
