@@ -70,7 +70,9 @@ int exec(const int argc, char *argv[]) {
     // install, every command uses that state, so a login reaches the service.
     const bool installed = daemon::installed() ||
                            (argc > 1 && std::string(argv[1]) == "install");
-    if (installed) argv_vec.push_back(rack::MACHINE_STATE_FLAG);
+    // Right after the command, so it is never read as the value of the last option.
+    if (installed && argc > 1)
+        argv_vec.insert(argv_vec.begin() + 2, rack::MACHINE_STATE_FLAG);
     auto args = x::args::Parser(std::move(argv_vec));
     // Color only when stderr is a terminal so ANSI codes never land in redirected log
     // files (systemd journal, /var/log/synnax-driver.log on NI Linux Real-Time).
@@ -82,6 +84,22 @@ int exec(const int argc, char *argv[]) {
         print_usage();
         return 1;
     }
+    // The commands do not all read this flag, which the user did not write.
+    [[maybe_unused]] const bool machine_state = args.flag(rack::MACHINE_STATE_FLAG);
+    const bool standalone = command == "start" && args.flag("--standalone", "-s");
+    // A Driver that runs here checks its options after it reads the last of them.
+    if (!standalone && command != "internal-start") {
+        if (command == "login" || command == "install" || command == "clear")
+            args.field("--state-file", "");
+        if (command == "login") args.field("--ca-cert", "");
+        args.reject_unread();
+        if (args.error()) {
+            LOG(ERROR) << "invalid arguments: " << args.error();
+            if (command == "start")
+                LOG(ERROR) << "the options of the Driver need --standalone";
+            return 1;
+        }
+    }
     // The service manager gives the service the environment file. login reads it
     // itself, so its connection check sees the same variables as the service.
     if (command == "login")
@@ -90,7 +108,7 @@ int exec(const int argc, char *argv[]) {
             return 1;
         }
     if (command == "start") {
-        if (args.flag("--standalone", "-s")) return sub::start(args);
+        if (standalone) return sub::start(args);
         return sub::service_start(args);
     }
     // Run by the service manager; omitted from the usage text.
