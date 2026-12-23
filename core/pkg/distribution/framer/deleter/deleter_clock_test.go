@@ -35,8 +35,7 @@ var _ = Describe("The end of a clock", func() {
 		// records holds the records of the channels that the spec creates.
 		records map[channel.Key]channel.Channel
 	)
-	// The storage writer takes clock for each group with no index, since no channel has
-	// no index yet.
+	// The storage writer takes clock for its group.
 	BeforeEach(func(ctx SpecContext) {
 		store := DeferClose(storagetestutil.OpenLayer(
 			GinkgoT().Context(),
@@ -47,14 +46,9 @@ var _ = Describe("The end of a clock", func() {
 			},
 		))
 		node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store.Layer})
-		index := MustSucceed(node.CreateChannels(ctx, []channel.Channel{{
-			Name:     "index",
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		}}))[0]
 		data := MustSucceed(node.CreateChannels(ctx, []channel.Channel{
-			{Name: "a", LocalIndex: index.LocalKey, DataType: telem.Float64T},
-			{Name: "b", LocalIndex: index.LocalKey, DataType: telem.Float64T},
+			{Name: "a", DataType: telem.Float64T},
+			{Name: "b", DataType: telem.Float64T},
 		}))
 		a, b = data[0].Key(), data[1].Key()
 		records = map[channel.Key]channel.Channel{a: data[0], b: data[1]}
