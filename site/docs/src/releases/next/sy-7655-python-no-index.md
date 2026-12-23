@@ -19,4 +19,5 @@ topic: Python client
   `Frame.indexes` too.
 - The index of the table that `to_df()` gives always has the name `time`. Before, it had
   the name of the index channel. A read of text with a `LimitReduction` of `average` or
-  `decimate` now has a table indexed by time too.
+  `decimate` now has a table indexed by time too, unless the read names an index channel
+  that you have.

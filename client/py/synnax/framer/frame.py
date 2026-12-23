@@ -422,7 +422,10 @@ class Frame:
         merged.name = "time"
         data: dict[channel.Key | str, pd.Series] = {}
         for k in columns:
-            t = _time_index(_sample_times(self[k].series, clocks[k], lookups))
+            stamps = _sample_times(self[k].series, clocks[k], lookups)
+            if stamps is None:
+                return self._by_position()
+            t = _time_index(stamps)
             if len(t) == len(merged):
                 data[names[k]] = _column(self[k], t)
             else:
@@ -585,9 +588,12 @@ class _SortedTimes:
 
 def _sample_times(
     series: Sequence[Series], clocks: Sequence[int], lookups: Mapping[int, _ClockTimes]
-) -> npt.NDArray[np.int64]:
+) -> npt.NDArray[np.int64] | None:
     """Returns the stamp of each sample of a channel, where clocks holds the clock of
-    each of its series.
+    each of its series, or None if a clock has no time series at the alignment multiple
+    of a series. A limit reduces a channel that holds time but keeps every text.
+
+    :raises ValueError: If the time series at that multiple do not hold every sample.
     """
     # Series built by hand default to alignment 0, so their position names a sample.
     if len(set(clocks)) == 1:
@@ -599,6 +605,9 @@ def _sample_times(
     for s, c in zip(series, clocks, strict=True):
         time = lookups[c].slice(s)
         if time is None:
+            steps = {t.alignment_multiple for t in lookups[c].times}
+            if s.alignment_multiple not in steps:
+                return None
             raise ValueError(
                 "A channel has samples at alignments its time does not hold."
             )

@@ -356,6 +356,22 @@ class TestReader:
         assert df[text.name].tolist() == [str(i) for i in range(10)]
         assert df.index.astype("int64").tolist() == [int(s) for s in stamps]
 
+    def test_read_limited_text_beside_its_index_to_df(self, client: sy.Synnax) -> None:
+        """Should number the values of a limited read that names an older index channel
+        beside text, because the limit reduces the index and not the text."""
+        idx, text = create_indexed(client, sy.DataType.STRING)
+        stamps = seconds_linspace(1, count=10)
+        text.write(stamps[0], [str(i) for i in range(10)], time=stamps)
+        fr = client.read(
+            sy.TimeRange.MAX,
+            [idx.key, text.key],
+            reduction=sy.LimitReduction(aggregation="decimate", point_limit=5),
+        )
+        df = fr.to_df()
+        assert isinstance(df.index, pd.RangeIndex)
+        assert df[text.name].tolist() == [str(i) for i in range(10)]
+        assert len(df[idx.name].dropna()) == 5
+
     def test_read_requested_index_once(
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
     ) -> None:
