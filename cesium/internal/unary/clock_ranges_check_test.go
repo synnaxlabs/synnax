@@ -150,10 +150,6 @@ func (ckReader) CountWithin(int64, telem.Size) (int64, error) {
 	return 0, errors.New("a ckReader finds no sample by its position")
 }
 
-func (ckReader) Keyframe(int64) (int64, bool, error) {
-	return 0, false, errors.New("a ckReader finds no keyframe")
-}
-
 func (b ckReader) Search(stamp telem.TimeStamp) (lower, upper int64, err error) {
 	return domain.SearchStamps(b, b.Size(), stamp)
 }
