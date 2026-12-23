@@ -1,0 +1,153 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { installation } from "@synnaxlabs/client";
+import { TimeStamp } from "@synnaxlabs/x";
+import { describe, expect, it } from "vitest";
+
+import { Core } from "@/core";
+import { pretendSnapshot } from "@/native/testutil";
+
+const describeCause = (
+  cause: installation.Cause | undefined,
+  condition: Core.Condition = "failed",
+): Core.Description => Core.describe(pretendSnapshot(condition, { state: { cause } }));
+
+describe("Core.describe", () => {
+  it.each<[Core.Condition, string, string]>([
+    ["running", "success", "Running"],
+    ["starting", "loading", "Starting"],
+    ["stopping", "loading", "Stopping"],
+    ["held", "warning", "Stopped"],
+    ["stopped", "warning", "Stopped"],
+    ["crashed", "error", "Stopped by itself"],
+    ["failed", "error", "Can't start"],
+    ["unknown", "warning", "Can't tell"],
+  ])("should show a Core that is %s as %s", (condition, variant, title) => {
+    expect(Core.describe(pretendSnapshot(condition))).toMatchObject({ variant, title });
+  });
+
+  it("should never call a Core that does not answer stopped", () => {
+    const { title, reason, detail } = Core.describe(pretendSnapshot("unknown"));
+    expect(`${title} ${reason} ${detail}`).not.toMatch(/stopped/i);
+    expect(detail).toContain("may still be recording");
+  });
+
+  it.each<[installation.Step, string]>([
+    ["config", "Reading the settings"],
+    ["data", "Opening the data"],
+    ["services", "Loading channels and users"],
+    ["port", "Opening its port"],
+    ["driver", "Starting the Driver"],
+  ])("should name the step %s of a start", (step, reason) => {
+    const snapshot = pretendSnapshot("starting", { state: { step } });
+    expect(Core.describe(snapshot).reason).toBe(reason);
+  });
+
+  it("should say that a start takes a moment before the Core writes its state", () => {
+    const snapshot = { ...pretendSnapshot("starting"), state: undefined };
+    expect(Core.describe(snapshot).reason).toBe("This can take a moment");
+  });
+
+  it("should name the administrator behind a hold, and when", () => {
+    const created = TimeStamp.now();
+    const time = created.toString("dateTime", "local");
+    const { reason, detail } = Core.describe(
+      pretendSnapshot("held", {
+        snapshot: { hold: { user: "ana", created, startType: "automatic" } },
+      }),
+    );
+    expect(reason).toBe(`By ana, ${time}`);
+    expect(detail).toBe(
+      `\`ana\` stopped it on purpose, ${time}. Ask before you start it.`,
+    );
+  });
+
+  it("should name an administrator for a hold that it cannot read", () => {
+    const { reason, detail } = Core.describe(
+      pretendSnapshot("held", { snapshot: { hold: undefined } }),
+    );
+    expect(reason).toBe("By an administrator");
+    expect(detail).toBe(
+      "An administrator stopped it on purpose. Ask before you start it.",
+    );
+  });
+
+  describe("causes", () => {
+    it("should name the program that holds the port", () => {
+      const { reason, detail, error } = describeCause({
+        type: "port_in_use",
+        message: "in use",
+        port: 9090,
+        program: "nginx.exe",
+      });
+      expect(reason).toBe("nginx.exe is using port 9090");
+      expect(detail).toBe(
+        "`nginx.exe` is using port 9090. Close it, then try again. If you need both, give the Core another port.",
+      );
+      expect(error).toBeUndefined();
+    });
+
+    it("should say that another program holds the port when none is known", () => {
+      const cause = { type: "port_in_use", message: "in use", port: 9090 } as const;
+      expect(describeCause(cause).reason).toBe("Another program is using port 9090");
+      expect(describeCause(cause).detail).toMatch(
+        /^Another program is using port 9090\./,
+      );
+    });
+
+    it.each<[Exclude<installation.CauseType, "port_in_use" | "other">, string]>([
+      ["disk_full", "The disk is full"],
+      ["data_locked", "Another program is using its data"],
+      ["data_refused", "This version can't open its data"],
+      ["config_invalid", "A setting is wrong"],
+      ["certificate_invalid", "Its certificate can't be used"],
+      ["driver_unavailable", "The Driver can't load"],
+    ])("should name the cause %s in one short line", (type, reason) => {
+      expect(describeCause({ type, message: "raw" }).reason).toBe(reason);
+    });
+
+    it.each<Exclude<installation.CauseType, "port_in_use">>([
+      "config_invalid",
+      "certificate_invalid",
+      "driver_unavailable",
+      "other",
+    ])("should carry the text of the error for the cause %s", (type) => {
+      expect(describeCause({ type, message: "raw text" }).error).toBe("raw text");
+    });
+
+    it("should show what the Core says to do about data that it refuses", () => {
+      const message = "Data was last opened by Core 0.64.0. Run Core 0.64.0 or newer.";
+      const { detail, error } = describeCause({ type: "data_refused", message });
+      expect(detail).toBe(message);
+      expect(error).toBeUndefined();
+    });
+
+    it("should say when no cause is known", () => {
+      expect(describeCause(undefined)).toMatchObject({
+        reason: "No cause was found",
+        detail: "Try again. If it fails again, tell your administrator.",
+      });
+    });
+
+    it("should say since when a Core that stopped by itself records nothing", () => {
+      const updated = TimeStamp.now();
+      const since = `Nothing has recorded since ${updated.toString("dateTime", "local")}.`;
+      const cause = { type: "disk_full", message: "no space left" } as const;
+      const withCause = pretendSnapshot("crashed", { state: { updated, cause } });
+      expect(Core.describe(withCause).detail).toBe(
+        `${since} The disk is full. Free some space, then start the Core.`,
+      );
+      const without = pretendSnapshot("crashed", { state: { updated } });
+      expect(Core.describe(without).detail).toBe(
+        `${since} Start the Core again. If it stops again, tell your administrator.`,
+      );
+    });
+  });
+});

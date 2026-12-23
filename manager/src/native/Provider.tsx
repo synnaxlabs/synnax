@@ -30,7 +30,7 @@ export interface ProviderProps extends PropsWithChildren {
 /** Connects its children to the native side, and renders them once it has a state. */
 export const Provider = ({ bridge, children }: ProviderProps): ReactElement | null => {
   const [core, setCore] = useState<Core.Snapshot | null>(null);
-  useEffect(() => bridge.watch(setCore), [bridge]);
+  useEffect(() => bridge.watchCore(setCore), [bridge]);
   if (core == null) return null;
   return <Context value={{ bridge, core }}>{children}</Context>;
 };

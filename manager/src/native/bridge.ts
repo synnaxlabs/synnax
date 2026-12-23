@@ -11,14 +11,31 @@ import type { Core } from "@/core";
 
 /** What the pages of the tool ask of its native side. */
 export interface Bridge {
+  platform: "macos" | "windows";
   /**
    * Calls onChange with the state of the Core now, and again at each change.
    * @returns a function that ends the calls.
    */
-  watch: (onChange: (snapshot: Core.Snapshot) => void) => () => void;
-  /** Opens the window, or brings it to the front. */
-  openWindow: () => Promise<void>;
-  closePanel: () => Promise<void>;
+  watchCore: (onChange: (snapshot: Core.Snapshot) => void) => () => void;
+  /**
+   * Calls onAsk with each question that the panel hands to the window, one from before
+   * this call included.
+   * @returns a function that ends the calls.
+   */
+  watchQuestion: (onAsk: (question: Core.Question) => void) => () => void;
+  /** Asks the system for the change. The snapshot tells how it goes. */
+  change: (change: Core.Change) => void;
+  /** Reads the state of the Core again now. */
+  check: () => void;
+  /** Opens the Console of this Core in the browser. */
+  openConsole: () => void;
+  /** Opens the window, or brings it to the front, and asks the question in it. */
+  openWindow: (question?: Core.Question) => void;
+  closeWindow: () => void;
+  minimizeWindow: () => void;
+  closePanel: () => void;
   /** Gives the panel the height of its page, in CSS pixels. */
-  resizePanel: (height: number) => Promise<void>;
+  resizePanel: (height: number) => void;
+  showIcon: () => void;
+  hideIcon: () => void;
 }

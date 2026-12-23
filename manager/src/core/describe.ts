@@ -9,6 +9,7 @@
 
 import type { installation } from "@synnaxlabs/client";
 import type { Status } from "@synnaxlabs/lyra/status";
+import type { TimeStamp } from "@synnaxlabs/x";
 
 import type { Condition, Snapshot } from "@/core/snapshot";
 
@@ -42,60 +43,134 @@ const STEPS: Record<installation.Step, string> = {
   driver: "Starting the Driver",
 };
 
-/** @returns the cause in one short line. */
-const describeCause = (cause: installation.Cause): string => {
+interface Reason {
+  /** Why, in one short line. Empty when the title says it all. */
+  reason: string;
+  /**
+   * Why and what to do now, in full sentences, with code in backticks. Empty when the
+   * title says it all.
+   */
+  detail: string;
+  /** The text of the error, when only that text explains it. */
+  error?: string;
+}
+
+/** @param retry - What the person does once the cause is gone. */
+const describeCause = (cause: installation.Cause, retry: string): Reason => {
   switch (cause.type) {
-    case "port_in_use":
-      return `${cause.program ?? "Another program"} is using port ${cause.port}`;
+    case "port_in_use": {
+      const { program, port } = cause;
+      const name = program == null ? "Another program" : `\`${program}\``;
+      return {
+        reason: `${program ?? "Another program"} is using port ${port}`,
+        detail: `${name} is using port ${port}. Close it, then ${retry}. If you need both, give the Core another port.`,
+      };
+    }
     case "disk_full":
-      return "The disk is full";
+      return {
+        reason: "The disk is full",
+        detail: `The disk is full. Free some space, then ${retry}.`,
+      };
     case "data_locked":
-      return "Another program is using its data";
+      return {
+        reason: "Another program is using its data",
+        detail: `Another program is using its data, often a second Core in a terminal. Close it, then ${retry}.`,
+      };
     case "data_refused":
-      return "This version can't open its data";
+      // The message of this cause already says what to do.
+      return { reason: "This version can't open its data", detail: cause.message };
     case "config_invalid":
-      return "A setting is wrong";
+      return {
+        reason: "A setting is wrong",
+        detail: "An administrator must correct a setting before the Core can start.",
+        error: cause.message,
+      };
     case "certificate_invalid":
-      return "Its certificate can't be used";
+      return {
+        reason: "Its certificate can't be used",
+        detail: "An administrator must replace its certificate before it can start.",
+        error: cause.message,
+      };
     case "driver_unavailable":
-      return "The Driver can't load";
+      return {
+        reason: "The Driver can't load",
+        detail: "The Driver in this version of the Core can't load on this computer.",
+        error: cause.message,
+      };
     case "other":
-      return cause.message;
+      return {
+        reason: cause.message,
+        detail: `The Core ended with an error. To continue, ${retry}. If the error comes back, send it to your administrator.`,
+        error: cause.message,
+      };
   }
 };
 
-/** @returns the reason for the condition in one short line, or an empty string. */
-const describeReason = ({ condition, state, hold }: Snapshot): string => {
+const formatTime = (time: TimeStamp): string => time.toString("dateTime", "local");
+
+const describeReason = ({ condition, state, hold }: Snapshot): Reason => {
   switch (condition) {
     case "running":
-    case "stopped":
-      return "";
-    case "starting":
-      return state == null ? "This can take a moment" : STEPS[state.step];
+      return { reason: "", detail: "" };
+    case "starting": {
+      const reason = state == null ? "This can take a moment" : STEPS[state.step];
+      return { reason, detail: reason };
+    }
     case "stopping":
-      return "Saving what is left";
-    case "held":
-      if (hold == null) return "By an administrator";
-      return `By ${hold.user} at ${hold.created.toString("time", "local")}`;
-    case "crashed":
+      return { reason: "Saving what is left", detail: "Saving what is left" };
+    case "held": {
+      const who = hold == null ? "An administrator" : `\`${hold.user}\``;
+      const when = hold == null ? "" : `, ${formatTime(hold.created)}`;
+      return {
+        reason: `By ${hold?.user ?? "an administrator"}${when}`,
+        detail: `${who} stopped it on purpose${when}. Ask before you start it.`,
+      };
+    }
+    case "stopped":
+      return {
+        reason: "Nothing is recording",
+        detail: "Nothing records until someone starts the Core.",
+      };
+    case "crashed": {
+      const { reason, detail, error } =
+        state?.cause == null
+          ? {
+              reason: "No cause was found",
+              detail:
+                "Start the Core again. If it stops again, tell your administrator.",
+              error: undefined,
+            }
+          : describeCause(state.cause, "start the Core");
+      const since =
+        state == null
+          ? ""
+          : `Nothing has recorded since ${formatTime(state.updated)}. `;
+      return { reason, detail: `${since}${detail}`, error };
+    }
     case "failed":
-      return state?.cause == null ? "No cause was found" : describeCause(state.cause);
+      if (state?.cause != null) return describeCause(state.cause, "try again");
+      return {
+        reason: "No cause was found",
+        detail: "Try again. If it fails again, tell your administrator.",
+      };
     case "unknown":
-      return "The system did not answer";
+      return {
+        reason: "The system did not answer",
+        detail:
+          "The system did not answer, but the Core may still be recording. Open the Console to check before you change anything.",
+      };
   }
 };
 
-export interface Description {
+export interface Description extends Reason {
   variant: Status.Variant;
   /** What the Core does, in one or two words. */
   title: string;
-  /** Why, in one short line. Empty when the title says it all. */
-  reason: string;
 }
 
 /** @returns the words that every surface of the tool shows for the snapshot. */
 export const describe = (snapshot: Snapshot): Description => ({
   variant: VARIANTS[snapshot.condition],
   title: TITLES[snapshot.condition],
-  reason: describeReason(snapshot),
+  ...describeReason(snapshot),
 });

@@ -7,15 +7,62 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { invoke } from "@tauri-apps/api/core";
+import { caseconv } from "@synnaxlabs/x";
+import { invoke, type InvokeArgs } from "@tauri-apps/api/core";
+import { type EventCallback, listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
+import { Core } from "@/core";
 import type { Bridge } from "@/native/bridge";
-import { pretend, pretendSnapshot } from "@/native/pretend";
+
+const send = (command: string, args?: InvokeArgs): void => {
+  invoke(command, args).catch(console.error);
+};
+
+/**
+ * Calls onValue with the value that the command returns now, and with each one that the
+ * event of the same name carries.
+ */
+const watch = (name: string, onValue: (value: unknown) => void): (() => void) => {
+  let ended = false;
+  let unlisten: (() => void) | undefined;
+  const handle: EventCallback<unknown> = ({ payload }) => {
+    if (!ended) onValue(payload);
+  };
+  const start = async (): Promise<void> => {
+    const stop = await listen(name, handle);
+    if (ended) return stop();
+    unlisten = stop;
+    // Listening first misses no value between the two.
+    const value = await invoke(name);
+    if (!ended) onValue(value);
+  };
+  start().catch(console.error);
+  return () => {
+    ended = true;
+    unlisten?.();
+  };
+};
 
 /** @returns the native side of the program that shows this page. */
 export const tauri = (): Bridge => ({
-  ...pretend(pretendSnapshot()),
-  openWindow: async () => await invoke("open_window"),
-  closePanel: async () => await invoke("close_panel"),
-  resizePanel: async (height) => await invoke("resize_panel", { height }),
+  platform: navigator.userAgent.includes("Windows") ? "windows" : "macos",
+  watchCore: (onChange) =>
+    watch("core", (value) =>
+      onChange(Core.snapshotZ.parse(caseconv.snakeToCamel(value))),
+    ),
+  watchQuestion: (onAsk) =>
+    watch("question", (value) => {
+      if (value != null) onAsk(Core.questionZ.parse(value));
+    }),
+  change: (change) => send("change", { change }),
+  check: () => send("check"),
+  openConsole: () => send("open_console"),
+  openWindow: (question) => send("open_window", { question }),
+  closeWindow: () => void getCurrentWindow().close().catch(console.error),
+  minimizeWindow: () => void getCurrentWindow().minimize().catch(console.error),
+  closePanel: () => send("close_panel"),
+  resizePanel: (height) => send("resize_panel", { height }),
+  showIcon: () => send("show_icon"),
+  hideIcon: () => send("hide_icon"),
 });
