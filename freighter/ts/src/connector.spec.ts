@@ -16,12 +16,7 @@ import {
   type Server as HTTPServer,
 } from "node:http";
 import { createServer, type Server } from "node:https";
-import {
-  type AddressInfo,
-  connect,
-  createServer as createTCPServer,
-  type Socket,
-} from "node:net";
+import { type AddressInfo, connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Duplex } from "node:stream";
@@ -237,15 +232,9 @@ describe("trustCA", () => {
   });
 
   it("should throw Unreachable when a stream cannot connect", async () => {
-    // Another server can take the port of a closed one, so this one stays open.
-    const tcp = createTCPServer((socket) => socket.destroy());
-    await new Promise<void>((resolve) => tcp.listen(0, "127.0.0.1", resolve));
-    onTestFinished(() => {
-      tcp.close();
-    });
-    const { port } = tcp.address() as AddressInfo;
     const client = new WebSocketClient({
-      endpoint: new url.URL({ host: "127.0.0.1", port }),
+      // No server gets port 2 when it listens on port 0, so nothing takes it.
+      endpoint: new url.URL({ host: "127.0.0.1", port: 2 }),
       codec: binary.JSON_CODEC,
       connector: trustCA(ca),
     });
