@@ -116,6 +116,50 @@ func compile(ctx context.Context, text string) error {
 	return err
 }
 
+var _ = Describe("Held", func() {
+	DescribeTable("Should return the channels of a program that sets a level",
+		func(ctx SpecContext, text string, want ...channel.Key) {
+			f := facts()
+			f.Channels = nil
+			held := MustSucceed(
+				retired.Held(ctx, program("import control\n\n"+text), f),
+			)
+			Expect(held.Slice()).To(ConsistOf(want))
+		},
+		Entry("a write and an entry of another channel",
+			"authority (50 ai_0 200)\ntrig -> valve", ai0, valve),
+		Entry("a write under a default", "authority 50\ntrig -> 'rig.ai 1'", ai1),
+		Entry("a call for one channel",
+			"cmd -> control.set_authority(value=5, channel=ai_0)", ai0),
+		Entry("a call for every channel beside the write of a function",
+			"func f() {\n    ai_0 = trig\n}\ntrig -> f()\n"+
+				"cmd -> control.set_authority(value=5)", ai0),
+		Entry("the time channel", "authority (daq_time 50)", daqTime),
+		Entry("no level", "trig -> ai_0"),
+		Entry("a text that does not parse", "authority (((\ntrig -> ai_0"),
+	)
+
+	It("Should return the channels of a graph that sets a level", func(
+		ctx SpecContext,
+	) {
+		inputs := func(function string, key channel.Key) msgpack.EncodedJSON {
+			return msgpack.EncodedJSON{"type": function, "channel": float64(key)}
+		}
+		p := retired.Program{Graph: &graph.Graph{
+			Nodes: []graph.Node{{Key: "a"}, {Key: "b"}, {Key: "c"}},
+			Inputs: map[string]msgpack.EncodedJSON{
+				"a": inputs("write", ai0),
+				"b": inputs("set_authority", ai1),
+				"c": inputs("on", trig),
+			},
+		}}
+		Expect(MustSucceed(retired.Held(ctx, p, facts())).Slice()).
+			To(ConsistOf(ai0, ai1))
+		p.Graph.Nodes = p.Graph.Nodes[:1]
+		Expect(MustSucceed(retired.Held(ctx, p, facts()))).To(BeEmpty())
+	})
+})
+
 var _ = Describe("Convert", func() {
 	DescribeTable("Should replace a read and compile",
 		func(ctx SpecContext, text, want, source string) {
@@ -491,6 +535,32 @@ var _ = Describe("Convert", func() {
 			"stage hold() {\n"+
 				"    1 -> control.set_authority(value=70, channel=ai_0)\n"+
 				"    control.set_authority(value=50, channel=ai_0)\n"+
+				"}"),
+		Entry("a step that waits and the call for the data after it",
+			"sequence hold() {\n"+
+				"    cmd -> control.set_authority(value=100, channel=daq_time)\n"+
+				"    control.set_authority(value=150, channel=ai_0)\n"+
+				"}",
+			"sequence hold() {\n"+
+				"    cmd -> control.set_authority(value=100, channel=ai_0)\n"+
+				"    control.set_authority(value=100, channel=ai_0)\n"+
+				"}"),
+		Entry("a step that waits and a higher level for the time after it",
+			"sequence hold() {\n"+
+				"    cmd -> control.set_authority(value=50, channel=daq_time)\n"+
+				"    control.set_authority(value=100, channel=daq_time)\n"+
+				"}",
+			"sequence hold() {\n"+
+				"    cmd -> control.set_authority(value=100, channel=ai_0)\n"+
+				"    control.set_authority(value=100, channel=ai_0)\n"+
+				"}"),
+		Entry("a decimal number that flows to a call of a stage",
+			"stage hold() {\n"+
+				"    control.set_authority(value=100, channel=daq_time)\n"+
+				"    1.0 -> control.set_authority(value=150, channel=ai_0)\n"+
+				"}",
+			"stage hold() {\n"+
+				"    1.0 -> control.set_authority(value=100, channel=ai_0)\n"+
 				"}"),
 		Entry("a step that waits, for two data channels",
 			"trig -> 'rig.ai 1'\n"+

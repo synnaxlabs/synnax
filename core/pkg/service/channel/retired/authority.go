@@ -312,32 +312,42 @@ func (l limit) keep(p *levelPlan, u User) bool {
 	}
 	for m, moment := range moments {
 		to, one, stays := l.leaves(states, moment, m)
-		own, at := l.last(moment, l.user), l.last(moment, l.time)
-		if own >= 0 && one && to == l.given(own, m) {
-			continue
+		own := l.last(moment, l.user)
+		if own >= 0 {
+			stays = one && to == l.given(own, m)
 		}
-		// A step that waits stays, so its call does too.
-		if own < 0 && stays && (!one || at < 0 || !l.calls[at].waits) {
-			continue
+		if !stays {
+			if !one || (!to.constant() && to.moment != m) || !l.set(p, u, moment, to) {
+				return false
+			}
 		}
-		if !one || (!to.constant() && to.moment != m) {
-			return false
+		// A step that waits to set the time channel stays, so it needs a call.
+		step := moment[0]
+		if c := l.calls[step]; c.waits && c.key == l.time && len(p.calls[step]) == 0 &&
+			one && to.constant() {
+			p.calls[step] = []setting{{user: u, value: to.text}}
 		}
-		if own >= 0 && l.calls[own].key != 0 {
-			p.lowered[own] = to.text
-			continue
-		}
-		if at < 0 {
-			at = moment[max(0, slices.IndexFunc(moment, func(i int) bool {
-				return l.calls[i].copies()
-			}))]
-		}
-		beside := len(p.calls[at]) > 0 || l.calls[at].key != l.time
-		if beside && !l.calls[at].copies() {
-			return false
-		}
-		p.calls[at] = append(p.calls[at], setting{user: u, value: to.text})
 	}
+	return true
+}
+
+// set makes moment leave u the level to, or returns false when no text does.
+func (l limit) set(p *levelPlan, u User, moment []int, to level) bool {
+	if own := l.last(moment, l.user); own >= 0 && l.calls[own].key != 0 {
+		p.lowered[own] = to.text
+		return true
+	}
+	at := l.last(moment, l.time)
+	if at < 0 {
+		at = moment[max(0, slices.IndexFunc(moment, func(i int) bool {
+			return l.calls[i].copies()
+		}))]
+	}
+	beside := len(p.calls[at]) > 0 || l.calls[at].key != l.time
+	if beside && !l.calls[at].copies() {
+		return false
+	}
+	p.calls[at] = append(p.calls[at], setting{user: u, value: to.text})
 	return true
 }
 
@@ -582,7 +592,7 @@ func kind(item antlr.Tree) place {
 }
 
 // constant matches a source that gives its value when its stage or step starts.
-var constant = regexp.MustCompile(`^[1-9]\d*$`)
+var constant = regexp.MustCompile(`^[\d.]*[1-9][\d.]*$`)
 
 // acts reports whether tree is an item of a body that calls what fn calls when its
 // stage or step starts: the call alone, or a constant that flows to it.

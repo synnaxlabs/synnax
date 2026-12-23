@@ -17,6 +17,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/graph"
@@ -185,26 +186,11 @@ type Result struct {
 // stays, and Result.Stops names it. A channel with no user stays everywhere. Convert
 // changes nothing that program holds, and returns the error of a lookup that fails.
 func Convert(ctx context.Context, program Program, facts Facts) (Result, error) {
-	c := converter{facts: facts, names: names{Resolver: facts.Names}}
-	c.names.extra = make(map[string]*symbol.Symbol, len(facts.Channels))
-	for _, ch := range facts.Channels {
-		if ch.Extra != "" {
-			c.names.extra[ch.Extra] = &symbol.Symbol{
-				Name: ch.Extra,
-				Kind: symbol.KindChannel,
-				Type: types.Chan(types.TimeStamp()),
-				ID:   int(ch.Key),
-			}
-		}
-	}
 	unchanged := Result{Program: program}
-	texts := make([]*source, len(program.Sources))
-	for i, src := range program.Sources {
-		t, ok, err := c.read(ctx, i, src)
-		if err != nil || !ok {
-			return unchanged, err
-		}
-		texts[i] = t
+	c := newConverter(facts)
+	texts, ok, err := c.readAll(ctx, program)
+	if err != nil || !ok {
+		return unchanged, err
 	}
 	nodes := c.nodes(program.Graph)
 	use := newUse(texts, nodes)
@@ -241,6 +227,84 @@ func Convert(ctx context.Context, program Program, facts Facts) (Result, error) 
 		res.Program.Graph = &g
 	}
 	return res, nil
+}
+
+// Held returns the channels that program writes or gives a level when it sets a level,
+// and none for another program or for one that does not parse. In v0.62, the time
+// channel of a data channel limited the level of the data channel in such a program,
+// also when the program does not name the time channel, so Facts.Channels must have the
+// time channels of all that Held returns. Held does not use Facts.Channels.
+func Held(
+	ctx context.Context, program Program, facts Facts,
+) (set.Set[channel.Key], error) {
+	if !program.setsLevel() {
+		return nil, nil
+	}
+	c := newConverter(facts)
+	texts, ok, err := c.readAll(ctx, program)
+	if err != nil || !ok {
+		return nil, err
+	}
+	nodes := c.nodes(program.Graph)
+	held, levels := newUse(texts, nodes).writes, newAuthority(texts, nodes)
+	for key := range levels.entries {
+		held.Add(key)
+	}
+	for _, c := range levels.calls {
+		held.Add(c.key)
+	}
+	// The key of a call for every channel.
+	held.Remove(0)
+	return held, nil
+}
+
+// setsLevel reports whether a text of p can hold an authority block or a call of
+// set_authority, or a node of its graph is one.
+func (p Program) setsLevel() bool {
+	if slices.ContainsFunc(p.Sources, func(src channelv1.Source) bool {
+		return strings.Contains(src.Text, "authority")
+	}) {
+		return true
+	}
+	if p.Graph == nil {
+		return false
+	}
+	return slices.ContainsFunc(p.Graph.Nodes, func(n graph.Node) bool {
+		function, _ := p.Graph.Inputs[n.Key][typeKey].(string)
+		return function == setAuthority || function == controlSetAuthority
+	})
+}
+
+// newConverter returns the converter of programs under facts.
+func newConverter(facts Facts) converter {
+	c := converter{facts: facts, names: names{Resolver: facts.Names}}
+	c.names.extra = make(map[string]*symbol.Symbol, len(facts.Channels))
+	for _, ch := range facts.Channels {
+		if ch.Extra != "" {
+			c.names.extra[ch.Extra] = &symbol.Symbol{
+				Name: ch.Extra,
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.TimeStamp()),
+				ID:   int(ch.Key),
+			}
+		}
+	}
+	return c
+}
+
+// readAll reads each text of program, or returns false when one does not parse.
+func (c converter) readAll(
+	ctx context.Context, program Program,
+) ([]*source, bool, error) {
+	texts := make([]*source, len(program.Sources))
+	for i, src := range program.Sources {
+		t, ok, err := c.read(ctx, i, src)
+		if err != nil || !ok {
+			return nil, false, err
+		}
+		texts[i] = t
+	}
+	return texts, true, nil
 }
 
 // names resolves the channels of Facts and the paths of the channels that the upgrade
