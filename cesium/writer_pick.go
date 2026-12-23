@@ -29,14 +29,15 @@ var errNoClockKeys = errors.New(
 // errNoRecordedClocks is the error of an open that must pick a clock before the first
 // SetRecordedClocks.
 var errNoRecordedClocks = errors.New(
-	"a group with no index needs a clock, and SetRecordedClocks was not called",
+	"a group needs a clock, and SetRecordedClocks was not called",
 )
 
 // logGroup is a group of an open on the pointer log layout.
 type logGroup struct {
 	w *logWriter
-	// cfg is the config of the state writer of w. Its Clock is zero while a group with
-	// no index has no clock.
+	// cfg is the config of the state writer of w. Its Clock is zero until the open
+	// picks
+	// one.
 	cfg state.WriterConfig
 }
 
@@ -279,9 +280,9 @@ func (db *DB) anyRecorded(keys ...ChannelKey) bool {
 
 // mayHideClock reports whether key is a hidden clock when isClock also reports it. A
 // hidden clock is a clock that SetRecordedClocks did not name: a key that an open
-// picked for a group with no index, which holds the stamps of other keys. Before the
-// first call of SetRecordedClocks, no key is a hidden clock. The caller holds db.mu,
-// and asks isClock, which can read a part, after db.mu is free.
+// picked for a group, which holds the stamps of other keys. Before the first call of
+// SetRecordedClocks, no key is a hidden clock. The caller holds db.mu, and asks
+// isClock, which can read a part, after db.mu is free.
 func (db *DB) mayHideClock(key ChannelKey) bool {
 	return db.mu.recorded != nil && !db.mu.recorded.Contains(key) &&
 		!db.mu.deleting.Contains(key) && !db.mu.skippedDirs.Contains(key)

@@ -453,19 +453,22 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 
 	It("Should fail a Sync that waits for stamps when a Close beside it takes back "+
 		"the commits that the Sync was to make durable", func(ctx SpecContext) {
+		src := GenerateChannelKey()
+		types[src] = telem.Int64T
 		clock := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Types:   types,
-			Groups:  []cesium.Group{{Index: idx, Keys: []cesium.ChannelKey{idx}}},
-			Start:   10 * telem.SecondTS,
-			Bounded: true,
+			Types:    types,
+			Clock:    idx,
+			Channels: []cesium.ChannelKey{idx, src},
+			Start:    10 * telem.SecondTS,
+			Bounded:  true,
 		}))
 		entered, resume := make(chan struct{}), make(chan struct{})
 		var calls atomic.Int32
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Types: types,
 			Groups: []cesium.Group{{
-				Index: idx,
-				Keys:  []cesium.ChannelKey{data},
+				TimeOf: src,
+				Keys:   []cesium.ChannelKey{data},
 				// The first call holds the Sync with the writer free. The Close then
 				// finds the stamps still not durable.
 				SyncClock: func(ctx context.Context) error {
@@ -484,7 +487,10 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		}))
 		MustSucceed2(clock.Write(
 			ctx,
-			telem.UnaryFrame(idx, telem.NewSeriesSecondsTSV(10, 11)),
+			telem.MultiFrame([]cesium.ChannelKey{idx, src}, []telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11),
+				telem.NewSeriesV[int64](10, 11),
+			}),
 			nil,
 		))
 		MustSucceed2(clock.Commit(ctx, nil))
@@ -511,36 +517,36 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		other := GenerateChannelKey()
 		types[other] = telem.Int64T
 		clock := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Types:   types,
-			Groups:  []cesium.Group{{Index: idx, Keys: []cesium.ChannelKey{idx}}},
-			Start:   10 * telem.SecondTS,
-			Bounded: true,
+			Types:    types,
+			Clock:    idx,
+			Channels: []cesium.ChannelKey{idx},
+			Start:    10 * telem.SecondTS,
+			Bounded:  true,
 		}))
 		entered, resume := make(chan struct{}), make(chan struct{})
 		var calls atomic.Int32
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Types: types,
-			Groups: []cesium.Group{{
-				Index: idx,
-				Keys:  []cesium.ChannelKey{data, other},
-				// The first call holds the Sync with the writer free, until the stamps
-				// are durable and the Handoff has failed.
-				SyncClock: func(ctx context.Context) error {
-					if calls.Add(1) == 1 {
-						close(entered)
-						select {
-						case <-resume:
-						case <-ctx.Done():
-						}
+			Types:    types,
+			Clock:    idx,
+			Channels: []cesium.ChannelKey{data, other},
+			// The first call holds the Sync with the writer free, until the stamps
+			// are durable and the Handoff has failed.
+			SyncClock: func(ctx context.Context) error {
+				if calls.Add(1) == 1 {
+					close(entered)
+					select {
+					case <-resume:
+					case <-ctx.Done():
 					}
-					return nil
-				},
-			}},
+				}
+				return nil
+			},
 			Start: 10 * telem.SecondTS,
 		}))
 		next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Types:      types,
-			Groups:     []cesium.Group{{Index: idx, Keys: []cesium.ChannelKey{data}}},
+			Clock:      idx,
+			Channels:   []cesium.ChannelKey{data},
 			Start:      12 * telem.SecondTS,
 			Inheriting: true,
 		}))
@@ -991,14 +997,12 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			) *cesium.Writer {
 				GinkgoHelper()
 				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Types: types,
-					Groups: []cesium.Group{{
-						Index:     idx,
-						Keys:      []cesium.ChannelKey{key},
-						SyncClock: syncClock,
-					}},
-					Start:   10 * telem.SecondTS,
-					Bounded: true,
+					Types:     types,
+					Clock:     idx,
+					Channels:  []cesium.ChannelKey{key},
+					SyncClock: syncClock,
+					Start:     10 * telem.SecondTS,
+					Bounded:   true,
 				}))
 			}
 			calls := 0
@@ -1045,41 +1049,52 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Entry("in Close, after it took the clock", true, closeWriter),
 	)
 
-	It("Should sync the groups after one whose sync fails", func(ctx SpecContext) {
+	It("Should sync the groups after one whose sync fails, and call no SyncClock for "+
+		"stamps that their clock took back", func(ctx SpecContext) {
 		idx2, data2 := GenerateChannelKey(), GenerateChannelKey()
+		src, src2 := GenerateChannelKey(), GenerateChannelKey()
 		types[idx2], types[data2] = telem.TimestampT, telem.Int64T
-		open := func(groups ...cesium.Group) *cesium.Writer {
+		types[src], types[src2] = telem.Int64T, telem.Int64T
+		// stamp commits a sample of source at 10 seconds on clock.
+		stamp := func(clock, source cesium.ChannelKey) *cesium.Writer {
 			GinkgoHelper()
-			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Types:  types,
-				Groups: groups,
-				Start:  10 * telem.SecondTS,
+			keys := []cesium.ChannelKey{clock, source}
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    types,
+				Clock:    clock,
+				Channels: keys,
+				Start:    10 * telem.SecondTS,
 			}))
+			mustWrite(ctx, w, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(10), telem.NewSeriesV[int64](10),
+			}))
+			MustSucceed2(w.Commit(ctx, nil))
+			return w
 		}
-		stamp := func(key cesium.ChannelKey) *cesium.Writer {
-			GinkgoHelper()
-			clock := open(cesium.Group{Index: key, Keys: []cesium.ChannelKey{key}})
-			mustWrite(ctx, clock, telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(10)))
-			MustSucceed2(clock.Commit(ctx, nil))
-			return clock
-		}
-		clock, clock2 := stamp(idx), stamp(idx2)
-		synced := 0
-		w := open(
-			cesium.Group{
-				Index:     idx,
-				Keys:      []cesium.ChannelKey{data},
-				SyncClock: func(context.Context) error { return nil },
-			},
-			cesium.Group{
-				Index: idx2,
-				Keys:  []cesium.ChannelKey{data2},
-				SyncClock: func(ctx context.Context) error {
-					synced++
-					return clock2.Sync(ctx)
+		clock, clock2 := stamp(idx, src), stamp(idx2, src2)
+		tookBackCalls, synced := 0, 0
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types: types,
+			Groups: []cesium.Group{
+				{
+					TimeOf: src,
+					Keys:   []cesium.ChannelKey{data},
+					SyncClock: func(context.Context) error {
+						tookBackCalls++
+						return nil
+					},
+				},
+				{
+					TimeOf: src2,
+					Keys:   []cesium.ChannelKey{data2},
+					SyncClock: func(ctx context.Context) error {
+						synced++
+						return clock2.Sync(ctx)
+					},
 				},
 			},
-		)
+			Start: 10 * telem.SecondTS,
+		}))
 		mustWrite(ctx, w, telem.MultiFrame(
 			[]cesium.ChannelKey{data, data2},
 			[]telem.Series{telem.NewSeriesV[int64](1), telem.NewSeriesV[int64](2)},
@@ -1092,6 +1107,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			ContainSubstring("clock %d took back the stamps", idx),
 		)
 		Expect(w.Sync(ctx)).To(tookBack)
+		Expect(tookBackCalls).To(BeZero())
 		Expect(synced).To(Equal(1))
 		Expect(w.Close(ctx)).To(tookBack)
 		Expect(clock2.Close(ctx)).To(Succeed())
