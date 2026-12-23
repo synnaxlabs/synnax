@@ -114,7 +114,7 @@ var _ = Describe("Check: unused stamps", func() {
 		StartRun(db.Run)
 		to := GenerateChannelKey()
 		Expect(db.CopyUnusedStamps(ctx, root.index, to)).To(Equal(int64(len(want))))
-		var got []telem.TimeStamp
+		got := make([]telem.TimeStamp, 0, len(want))
 		for _, s := range MustSucceed(db.Read(ctx, telem.TimeRangeMax, to)).
 			Get(to).Series {
 			got = append(got, s.Unmarshal[telem.TimeStamp]()...)

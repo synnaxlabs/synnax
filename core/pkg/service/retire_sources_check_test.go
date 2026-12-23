@@ -164,7 +164,7 @@ func forgetRetirement(ctx context.Context, l *storage.Layer) {
 }
 
 // open starts a Core of this version on s, and returns its service layer and node.
-func (s sourceStore) open(ctx context.Context) (*service.Layer, testutil.Node) {
+func (s *sourceStore) open(ctx context.Context) (*service.Layer, testutil.Node) {
 	GinkgoHelper()
 	store := DeferClose(storagetestutil.OpenLayer(
 		GinkgoT().Context(),
@@ -179,7 +179,7 @@ func (s sourceStore) open(ctx context.Context) (*service.Layer, testutil.Node) {
 }
 
 // longestPart returns the size of the longest part of s.
-func (s sourceStore) longestPart() int64 {
+func (s *sourceStore) longestPart() int64 {
 	GinkgoHelper()
 	var longest int64
 	for _, f := range MustSucceed(MustSucceed(s.disk.Sub("cesium")).List("")) {
