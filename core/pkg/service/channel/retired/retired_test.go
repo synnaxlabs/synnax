@@ -1272,7 +1272,8 @@ var _ = Describe("Convert", func() {
 				To(MatchError(ContainSubstring("node 'auth' parameter 'channel'")))
 			Expect(retired.Description(res)).To(Equal(
 				"`daq_time` is gone. The authority of `ai_0` and `rig.ai 1` is set on " +
-					"it by node `auth`. The Console cannot edit a graph Arc. Write it again as text.",
+					"it by node `auth`. The Console cannot edit a graph Arc. Write it " +
+					"again as text.",
 			))
 		})
 
@@ -1303,7 +1304,8 @@ var _ = Describe("Convert", func() {
 			Expect(res.Parsed).To(BeTrue())
 			Expect(retired.Description(res)).To(Equal(
 				"`daq_time` is gone. Remove line 2 of `f`, which writes it. Then `ai_0` " +
-					"gets the time at which the Arc writes it.",
+					"gets the time at which the Arc writes it. The Console cannot edit a " +
+					"graph Arc. Write it again as text.",
 			))
 			p = copies([2]channel.Key{trig, guard})
 			p.Graph.Functions = ir.Functions{{Key: "f", Body: ir.Body{Raw: body}}}

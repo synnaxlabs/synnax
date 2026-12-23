@@ -576,6 +576,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 
 		stopped := SatisfyAll(
 			HaveField("Variant", status.VariantError),
+			HaveField("Message", "Stopped until you write it again as text"),
 			HaveField("Description", ContainSubstring("node `node_0`")),
 		)
 

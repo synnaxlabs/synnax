@@ -103,7 +103,7 @@ func Description(res Result) string {
 // byChannel returns stops in groups of one channel and one kind, in their order.
 func byChannel(stops []Stop) [][]Stop {
 	type kind struct {
-		channel                  channel.Key
+		channel channel.Key
 		// node is true for a graph node, which nobody can edit.
 		writes, authority, input, node bool
 	}
