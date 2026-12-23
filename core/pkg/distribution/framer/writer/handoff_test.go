@@ -156,16 +156,6 @@ var _ = Describe("Writes across a handoff", func() {
 			Sync:             new(true),
 		})))
 	}
-	// raise sets the authority of w on keys to auth.
-	raise := func(w *writer.Writer, keys channel.Keys, auth control.Authority) {
-		GinkgoHelper()
-		auths := make([]control.Authority, len(keys))
-		for i := range auths {
-			auths[i] = auth
-		}
-		Expect(w.SetAuthority(writer.Config{Keys: keys, Authorities: auths})).
-			To(Succeed())
-	}
 	// takeover takes control of keys from every writer, then gives it back.
 	takeover := func(ctx SpecContext, db *testDB, keys channel.Keys) {
 		GinkgoHelper()

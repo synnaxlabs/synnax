@@ -149,10 +149,6 @@ var _ = Describe("Dependencies", Ordered, func() {
 			"Should name every channel the program touches and mark the virtual ones "+
 				"as shared",
 			func(ctx SpecContext) {
-				indexCh := create(ctx, channel.Channel{
-					Name:     "names_index",
-					DataType: telem.TimestampT,
-				})
 				cmdCh := &channel.Channel{
 					Name:     "names_cmd",
 					DataType: telem.Float32T,
@@ -186,13 +182,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 			},
 		)
 
-		It("Should leave the index of a read channel out", func(ctx SpecContext) {
-			indexCh := create(ctx, channel.Channel{
-				Name:     "time_index",
-				DataType: telem.TimestampT,
-				Virtual:  false,
-			})
-
+		It("Should hold only the channel that a program reads", func(ctx SpecContext) {
 			dataCh := create(ctx, channel.Channel{
 				Name:     "data_with_index",
 				Virtual:  false,
@@ -210,13 +200,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 			Expect(deps.ChannelDigests).To(HaveLen(1))
 		})
 
-		It("Should leave the index of a written channel out", func(ctx SpecContext) {
-			indexCh := create(ctx, channel.Channel{
-				Name:     "write_time_index",
-				DataType: telem.TimestampT,
-				Virtual:  false,
-			})
-
+		It("Should hold only the channel that a program writes", func(ctx SpecContext) {
 			dataCh := create(ctx, channel.Channel{
 				Name:     "write_data_with_index",
 				Virtual:  false,
@@ -418,12 +402,6 @@ var _ = Describe("Dependencies", Ordered, func() {
 		It(
 			"Should build complete dependencies with complex module",
 			func(ctx SpecContext) {
-				indexCh := create(ctx, channel.Channel{
-					Name:     "complex_index",
-					DataType: telem.TimestampT,
-					Virtual:  false,
-				})
-
 				readCh1 := create(ctx, channel.Channel{
 					Name:     "complex_read_1",
 					Virtual:  false,

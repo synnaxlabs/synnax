@@ -20,6 +20,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -121,7 +122,7 @@ var _ = Describe("Kept channels", func() {
 		expression string,
 		kept ...channel.Key,
 	) (compiler.AnalysisResult, error) {
-		out := formula{Name: "doubled", RawKey: channel.NewKey(1, 9)}
+		out := formula{Name: "doubled", RawKey: distchannel.NewKey(1, 9)}
 		return a.AnalyzeExpression(ctx, out.output(), expression, false, kept...)
 	}
 
@@ -510,7 +511,7 @@ var _ = Describe("Analyze", func() {
 				first := formula{
 					Name:       "first",
 					Expression: "return 1.0",
-					RawKey:     channel.NewKey(1, 5),
+					RawKey:     distchannel.NewKey(1, 5),
 				}
 				a := compiler.NewAnalyzer(StaticResolver{{
 					Name: "first",
@@ -554,7 +555,7 @@ var _ = Describe("Analyze", func() {
 				sensor := formula{
 					Name:       "sensor",
 					Expression: "return 1.0",
-					RawKey:     channel.NewKey(1, 1),
+					RawKey:     distchannel.NewKey(1, 1),
 				}
 				a := compiler.NewAnalyzer(StaticResolver{{
 					Name: "sensor",
@@ -566,7 +567,7 @@ var _ = Describe("Analyze", func() {
 				calc := formula{
 					Name:       "calc",
 					Expression: "return sensor + 1.0",
-					RawKey:     channel.NewKey(1, 2),
+					RawKey:     distchannel.NewKey(1, 2),
 				}
 				res := MustSucceed(analyze(ctx, a, calc))
 				Expect(res.ChanDataType).To(Equal(telem.Float64T))
@@ -579,12 +580,12 @@ var _ = Describe("Analyze", func() {
 				first := formula{
 					Name:       "first",
 					Expression: "return 1.0",
-					RawKey:     channel.NewKey(1, 5),
+					RawKey:     distchannel.NewKey(1, 5),
 				}
 				second := formula{
 					Name:       "second",
 					Expression: "return first + 1.0",
-					RawKey:     channel.NewKey(1, 6),
+					RawKey:     distchannel.NewKey(1, 6),
 				}
 				a := compiler.NewAnalyzer(StaticResolver{
 					{
@@ -605,7 +606,7 @@ var _ = Describe("Analyze", func() {
 				third := formula{
 					Name:       "third",
 					Expression: "return first + second",
-					RawKey:     channel.NewKey(1, 7),
+					RawKey:     distchannel.NewKey(1, 7),
 				}
 				res := MustSucceed(analyze(ctx, a, third))
 				Expect(res.ChanDataType).To(Equal(telem.Float64T))

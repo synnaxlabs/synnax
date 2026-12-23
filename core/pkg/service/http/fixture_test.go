@@ -154,6 +154,7 @@ var _ = Describe("Fixture", func() {
 				HostKey: node.Identity.HostKey,
 			}))
 			chs := make([]channel.Channel, len(f.channels))
+			created := make(map[string]channel.Channel, len(f.channels))
 			written := make(map[string]fixtureChannel, len(f.channels))
 			for i, c := range f.channels {
 				ch := channel.Channel{
@@ -169,7 +170,16 @@ var _ = Describe("Fixture", func() {
 					}
 				}
 				channeltestutil.Create(ctx, fresh, channels, &ch)
-				chs[i] = ch
+				chs[i], created[c.name] = ch, ch
+				if c.index == "" {
+					continue
+				}
+				Expect(fresh.WithTx(ctx, func(tx gorp.Tx) error {
+					channeltestutil.StageIndexFacts(
+						ctx, tx, created[c.index].Key(), ch.Key(),
+					)
+					return nil
+				})).To(Succeed())
 			}
 			old := v4.ReadConfig{
 				Key:       uuid.MustParse("6b2f1c4e-8a3d-4f5b-9c7e-1d2a3b4c5e6f"),

@@ -718,18 +718,14 @@ var _ = Describe("Writer", func() {
 	})
 
 	Describe("Primary", func() {
-		// stored creates a stored channel and its index, and writes each of stretches
-		// to the index with its own writer, so each is a stretch of its own.
+		// stored creates a stored channel, and writes each of stretches to it with its
+		// own writer, so each is a stretch of its own.
 		stored := func(
 			ctx SpecContext,
 			name string,
 			stretches ...[]telem.TimeStamp,
 		) channel.Channel {
 			GinkgoHelper()
-			index := createChannel(ctx, channel.Channel{
-				Name:     name + "_time",
-				DataType: telem.TimestampT,
-			})
 			data := createChannel(ctx, channel.Channel{
 				Name:     name,
 				DataType: telem.Float32T,
@@ -841,10 +837,6 @@ var _ = Describe("Writer", func() {
 				createVirtual(ctx, "a")
 				createVirtual(ctx, "b")
 				stored(ctx, "empty")
-				resetIndex := createChannel(ctx, channel.Channel{
-					Name:     "level_time",
-					DataType: telem.TimestampT,
-				})
 				level := createChannel(ctx, channel.Channel{
 					Name:     "level",
 					DataType: telem.BooleanT,
@@ -960,13 +952,8 @@ var _ = Describe("Writer", func() {
 			)
 
 			It(
-				"Should give a calculation of several inputs on one index a clock of its "+
-					"own",
+				"Should give a calculation of several stored inputs a clock of its own",
 				func(ctx SpecContext) {
-					index := createChannel(ctx, channel.Channel{
-						Name:     "task_time",
-						DataType: telem.TimestampT,
-					})
 					for _, name := range []string{"left", "right"} {
 						createChannel(ctx, channel.Channel{
 							Name:     name,
