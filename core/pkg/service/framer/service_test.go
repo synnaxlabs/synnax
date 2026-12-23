@@ -350,9 +350,10 @@ var _ = Describe("Service", func() {
 					Keys:           keys,
 					ControlSubject: testSubject,
 				}))
-				series := []telem.Series{telem.NewSeriesV(start)}
-				for range chs {
-					series = append(series, telem.NewSeriesV[float32](1))
+				series := make([]telem.Series, len(chs)+1)
+				series[0] = telem.NewSeriesV(start)
+				for i := range chs {
+					series[i+1] = telem.NewSeriesV[float32](1)
 				}
 				Expect(w.Write(frame.NewMulti(
 					append(channel.Keys{w.Clocks()[keys[0]]}, keys...),

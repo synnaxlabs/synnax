@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the frozen version 0 formats of a Sift upload and a Sift stream:
+// their stored tasks, and the progress in the details of their statuses. Migrations
+// read them to upgrade records that v0.62 wrote.
 package v0
 
 import (
