@@ -162,7 +162,8 @@ func removeChannelDir(fs xfs.FS, name string) error {
 // old once it returns, and the delete checks it again. A part that it cannot read goes
 // to the error handler, and it leaves out each clock that it could find or prove
 // unused only through that part, so the delete of keys goes on and the clock stays for
-// a later delete. It returns ErrDBClosed after Close, and the error of ctx when ctx
+// a later delete. While the recovery entry of Open is pending, it returns the cause, as
+// the delete does. It returns ErrDBClosed after Close, and the error of ctx when ctx
 // ends first.
 func (db *DB) Clocks(
 	ctx context.Context,
