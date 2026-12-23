@@ -13,7 +13,7 @@
 # find it, so archives index the LTO objects they hold. CI pushes this image to
 # ghcr.io/synnaxlabs/driver-builder, so a build needs the PPA only when this file
 # changes.
-FROM ubuntu:22.04@sha256:9abcaffc92a5279fff3a6a41635c0800ea33e528425fb389658806476e7defde
+FROM ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
 
 ARG BAZELISK_VERSION=1.30.0
 ARG BAZELISK_SHA256=a248ae2b2b62b5baebb748f6fba7203bff1a27e5d01b55399a8406744cb539e8

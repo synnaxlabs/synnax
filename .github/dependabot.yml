@@ -137,13 +137,15 @@ updates:
       - dependencies
       - review/human
 
-  # A bump changes the base images that the Core releases and the previews build on. A
-  # person moves the golang tag with the go line in go.mod, and the node tag with
-  # devEngines in package.json, so only their digests update here.
+  # A bump changes the base images that the Core and Driver releases and the previews
+  # build on. A person moves the golang tag with the go line in go.mod, and the node tag
+  # with devEngines in package.json, so only their digests update here. The Ubuntu
+  # release sets the oldest glibc that users can have, so it stays.
   - package-ecosystem: docker
     directories:
       - /core
       - /deploy/preview
+      - /driver
       - /freighter/integration
     schedule:
       interval: monthly
@@ -163,6 +165,8 @@ updates:
       - dependency-name: buildpack-deps
         update-types: [version-update:semver-major, version-update:semver-minor]
       - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: ubuntu
         update-types: [version-update:semver-major, version-update:semver-minor]
     groups:
       docker:

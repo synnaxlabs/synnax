@@ -28,7 +28,7 @@ jobs:
           # tested. Ubuntu 22.04 also has the oldest glibc that the Driver supports.
           - os: ubuntu-latest
             os-name: linux
-            container: ubuntu:22.04@sha256:9abcaffc92a5279fff3a6a41635c0800ea33e528425fb389658806476e7defde
+            container: ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f
           - os: macos-15
             os-name: macos
           - os: windows-2025

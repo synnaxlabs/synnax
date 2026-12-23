@@ -82,8 +82,10 @@ reload_caddy() {
 # One wildcard certificate covers every preview, so a new preview never counts against
 # the Let's Encrypt limit for the domain.
 CERT=$PREVIEW_ACME/certificates/_.$PREVIEW_DOMAIN
-LEGO=goacme/lego:v5.7.0
-LEGO+=@sha256:9fe6151508c0e1ddc51a6d3e474353520f4b008782bf0c6d31676da72e6d4766
+LEGO=goacme/lego:v5.10.3
+LEGO+=@sha256:0fa29493509862be957ae838f71b1694dc62f57bd39deedad339b9d62d43bbf3
+CADDY=caddy:2.11.9
+CADDY+=@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
 
 AUTH=auth.$PREVIEW_DOMAIN
 OAUTH2_PROXY=quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
@@ -513,21 +515,23 @@ configure_agent() {
 }
 
 upgrade() {
-    local mounts preview pr sim
+    local have preview pr sim
     renew_cert
     start_login
     # A running preview gets its site in the current form, so it needs no redeploy.
     previews | while read -r pr _; do write_site "$pr"; done
-    # No Caddy container yet, on a new host, reads as no mounts.
-    mounts=$(docker inspect -f '{{range .Mounts}}{{.Destination}} {{end}}' caddy \
+    # No Caddy container yet, on a new host, reads as no image and no mounts.
+    have=$(docker inspect -f \
+        '{{.Config.Image}} {{range .Mounts}}{{.Destination}} {{end}}' caddy \
         2> /dev/null || true)
-    if [[ " $mounts " != *" $PREVIEW_LOGS "* ]]; then
+    if [[ $have != "$CADDY "* || " $have " != *" $PREVIEW_LOGS "* ]]; then
         mkdir -p "$PREVIEW_LOGS"
+        docker pull --quiet "$CADDY" > /dev/null
         docker rm --force caddy > /dev/null
         docker run --detach --name caddy --network preview --restart unless-stopped \
             --publish 443:443 --volume /etc/caddy:/etc/caddy:ro \
             --volume "$PREVIEW_LOGS:$PREVIEW_LOGS" --volume caddy_data:/data \
-            caddy:2.10 > /dev/null
+            "$CADDY" > /dev/null
     else
         reload_caddy --force
     fi

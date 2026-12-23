@@ -39,7 +39,7 @@ case "$1 $2" in
         if [[ $* == *preview-sim* ]]; then
             cat "$FAKE_DIR/sim" 2> /dev/null || exit 1
         else
-            cat "$FAKE_DIR/caddy_mounts" 2> /dev/null || exit 1
+            cat "$FAKE_DIR/caddy_container" 2> /dev/null || exit 1
         fi
         ;;
     "run --rm")
@@ -923,8 +923,13 @@ class TestMark:
 
 
 LEGO = (
-    "goacme/lego:v5.7.0"
-    "@sha256:9fe6151508c0e1ddc51a6d3e474353520f4b008782bf0c6d31676da72e6d4766"
+    "goacme/lego:v5.10.3"
+    "@sha256:0fa29493509862be957ae838f71b1694dc62f57bd39deedad339b9d62d43bbf3"
+)
+
+CADDY = (
+    "caddy:2.11.9"
+    "@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7"
 )
 
 
@@ -1020,7 +1025,9 @@ class TestUpgrade:
         assert self.caddy_runs(host) == []
 
     def test_should_reload_a_running_caddy(self, host: Host) -> None:
-        (host.path / "caddy_mounts").write_text(f"/etc/caddy {host.logs} /data\n")
+        (host.path / "caddy_container").write_text(
+            f"{CADDY} /etc/caddy {host.logs} /data\n"
+        )
         assert host.run("upgrade").returncode == 0
         assert FORCED_RELOAD in host.docker()
 
@@ -1034,19 +1041,33 @@ class TestUpgrade:
         assert "80:80" not in runs[0]
 
     def test_should_recreate_caddy_without_the_mount(self, host: Host) -> None:
-        (host.path / "caddy_mounts").write_text("/etc/caddy /data\n")
+        (host.path / "caddy_container").write_text(f"{CADDY} /etc/caddy /data\n")
         assert host.run("upgrade").returncode == 0
         assert "docker rm --force caddy" in host.docker()
         assert len(self.caddy_runs(host)) == 1
 
+    def test_should_recreate_caddy_from_another_image(self, host: Host) -> None:
+        (host.path / "caddy_container").write_text(
+            f"caddy:2.10 /etc/caddy {host.logs} /data\n"
+        )
+        assert host.run("upgrade").returncode == 0
+        docker = host.docker()
+        runs = self.caddy_runs(host)
+        assert len(runs) == 1
+        assert runs[0].endswith(CADDY)
+        pull = docker.index(f"docker pull --quiet {CADDY}")
+        assert pull < docker.index("docker rm --force caddy") < docker.index(runs[0])
+
     def test_should_keep_caddy_with_the_mount(self, host: Host) -> None:
-        (host.path / "caddy_mounts").write_text(f"/etc/caddy {host.logs} /data\n")
+        (host.path / "caddy_container").write_text(
+            f"{CADDY} /etc/caddy {host.logs} /data\n"
+        )
         assert host.run("upgrade").returncode == 0
         assert self.caddy_runs(host) == []
         assert "docker rm --force caddy" not in host.docker()
 
     def test_should_apply_the_cpu_limit_to_running_previews(self, host: Host) -> None:
-        (host.path / "caddy_mounts").write_text(f"{host.logs}\n")
+        (host.path / "caddy_container").write_text(f"{CADDY} {host.logs}\n")
         host.containers((12, 100), (13, 200))
         assert host.run("upgrade").returncode == 0
         updates = [c for c in host.docker() if c.startswith("docker update")]
@@ -1372,7 +1393,7 @@ class TestConsole:
     def test_should_keep_the_console_of_a_running_preview_on_upgrade(
         self, host: Host
     ) -> None:
-        (host.path / "caddy_mounts").write_text(f"{host.logs}\n")
+        (host.path / "caddy_container").write_text(f"{CADDY} {host.logs}\n")
         host.containers((12, 100))
         serves(host, 12, "pr-12-old")
         assert host.run("upgrade").returncode == 0
