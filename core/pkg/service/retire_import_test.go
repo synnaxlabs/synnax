@@ -12,6 +12,7 @@ package service_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"uuid"
 
@@ -21,6 +22,9 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apiimex "github.com/synnaxlabs/synnax/pkg/api/imex"
+	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -37,6 +41,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -142,11 +147,13 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 	})
 
 	allowAll := func(access.Action, resource.ID) bool { return true }
+	allowRetrieve := func(resource.ID) bool { return true }
+	released := func(name string) string {
+		return filepath.Join("testdata", "released", "v0.62.1", name+".json")
+	}
 	file := func(name string) imex.Envelope {
 		GinkgoHelper()
-		return LoadEnvelope(filepath.Join(
-			"testdata", "released", "v0.62.1", name+".json",
-		))
+		return LoadEnvelope(released(name))
 	}
 	// importWith imports env as the import route does for a person with allows.
 	importWith := func(
@@ -301,6 +308,34 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 		Expect(pathsOf(ctx)).To(HaveLen(len(before) + 2))
 	})
 
+	It("Should share one channel between the records of a project", func(
+		ctx SpecContext,
+	) {
+		files := zip.Files{
+			"manifest.json": []byte(
+				`{"version": 1, "type": "project", "name": "Index uses"}`,
+			),
+		}
+		for _, name := range []string{"log_index_log", "table_index_table"} {
+			files[name+".json"] = MustSucceed(os.ReadFile(released(name)))
+		}
+		b := MustSucceed(l.Bundle.Decode(ctx, files, "uses.zip", allowRetrieve))
+		before := pathsOf(ctx)
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := l.Bundle.Import(ctx, tx, b.WithAllows(allowAll))
+			return err
+		})).To(Succeed())
+		paths := pathsOf(ctx)
+		Expect(paths).To(HaveLen(len(before) + 2))
+		times := lo.Invert(paths)["feed_time"]
+		uses := MustSucceed(l.Channel.Uses(ctx, n.DB, []channel.Key{times}))[0]
+		Expect(uses).To(ConsistOf(
+			HaveField("Holder.Table", string(resource.TypeLog)),
+			HaveField("Holder.Table", string(resource.TypeTable)),
+		))
+		Expect(warnings(ctx)).To(BeEmpty())
+	})
+
 	It("Should number the channel when another one has the name", func(
 		ctx SpecContext,
 	) {
@@ -354,43 +389,108 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 		)))
 	})
 
-	DescribeTable(
-		"Should import without the link when the person lacks a right",
-		func(ctx SpecContext, missing func(access.Action, resource.ID) bool, why string) {
-			before := pathsOf(ctx)
-			id := importFile(ctx, file("log_index_log"), func(
-				a access.Action, id resource.ID,
-			) bool {
-				return !missing(a, id)
-			})
-			Expect(linksOf(ctx, id)).To(ContainElement("read feed_a"))
-			Expect(linksOf(ctx, id)).ToNot(ContainElement("read left.clock"))
-			Expect(linksOf(ctx, id)).ToNot(ContainElement("read gone"))
-			Expect(lo.Values(pathsOf(ctx))).ToNot(ContainElement("left.clock"))
-			Expect(warnings(ctx)).To(ContainElement(
-				HaveField("Description", ContainSubstring(why)),
+	Describe("Import route", func() {
+		// need is a right that the import of a file with new channels needs.
+		type need struct {
+			action  access.Action
+			objects []resource.ID
+		}
+		var (
+			anyChannel     = resource.ID{Type: resource.TypeChannel}
+			anyFolder      = resource.ID{Type: resource.TypeGroup}
+			anyCalculation = resource.ID{Type: resource.TypeCalculation}
+		)
+		// importAs imports a log that reads feed_time and left.clock through the
+		// route, as a user with needs and the rights to import a log.
+		importAs := func(ctx SpecContext, needs ...need) resource.ID {
+			GinkgoHelper()
+			u := CreateUser(ctx, n.DB, l)
+			for _, r := range append(needs,
+				need{access.ActionCreate, []resource.ID{{Type: resource.TypeLog}}},
+				need{access.ActionUpdate, []resource.ID{project.ResourceID(proj.Key)}},
+				need{access.ActionRetrieve, []resource.ID{
+					project.ResourceID(proj.Key),
+					anyChannel,
+					anyFolder,
+					anyCalculation,
+				}},
+			) {
+				Grant(ctx, n.DB, l, u, []access.Action{r.action}, r.objects...)
+			}
+			fctx := AuthedCtx(ctx, u)
+			fctx.Set("params", fmt.Sprintf(
+				`{"filename":"times.json","parent":"project:%s"}`,
+				proj.Key,
 			))
-			Expect(len(pathsOf(ctx))).To(BeNumerically("<=", len(before)+1))
-		},
-		Entry("to create channels",
-			func(a access.Action, id resource.ID) bool {
-				return a == access.ActionCreate && id.Type == resource.TypeChannel
+			svc := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{
+				ImEx:    l.ImEx,
+				Channel: l.Channel,
+			}))
+			return MustSucceed(bind.WriteRights(
+				NewBinder(n.DB, l), svc.Import,
+			)(fctx, file("log_index_log")))
+		}
+
+		It("Should create the channels for a person with each right", func(
+			ctx SpecContext,
+		) {
+			id := importAs(ctx,
+				need{access.ActionCreate, []resource.ID{anyChannel, anyCalculation}},
+				need{access.ActionUpdate, []resource.ID{anyFolder}},
+			)
+			Expect(linksOf(ctx, id)).To(ConsistOf(
+				"read feed_a", "read feed_time", "read lone_time", "read left.clock",
+			))
+			Expect(warnings(ctx)).To(BeEmpty())
+		})
+
+		It("Should use the channels that exist for a person who may create none", func(
+			ctx SpecContext,
+		) {
+			importFile(ctx, file("log_index_log"), allowAll)
+			before := pathsOf(ctx)
+			Expect(linksOf(ctx, importAs(ctx))).To(ConsistOf(
+				"read feed_a", "read feed_time", "read lone_time", "read left.clock",
+			))
+			Expect(pathsOf(ctx)).To(Equal(before))
+			Expect(warnings(ctx)).To(BeEmpty())
+		})
+
+		DescribeTable("Should import without the link and warn when a person may not",
+			func(ctx SpecContext, why string, needs ...need) {
+				id := importAs(ctx, needs...)
+				links := linksOf(ctx, id)
+				Expect(links).To(ContainElements("read feed_a", "read lone_time"))
+				Expect(links).ToNot(ContainElement("read left.clock"))
+				Expect(links).ToNot(ContainElement("read gone"))
+				Expect(lo.Values(pathsOf(ctx))).ToNot(ContainElement("left.clock"))
+				Expect(warnings(ctx)).To(ContainElement(HaveField(
+					"Description", SatisfyAll(
+						ContainSubstring("`clock`"),
+						ContainSubstring(why),
+					),
+				)))
 			},
-			"you may not create channels and calculations",
-		),
-		Entry("to create calculations",
-			func(a access.Action, id resource.ID) bool {
-				return a == access.ActionCreate && id.Type == resource.TypeCalculation
-			},
-			"you may not create channels and calculations",
-		),
-		Entry("to change the folder",
-			func(a access.Action, id resource.ID) bool {
-				return a == access.ActionUpdate && id.Type == resource.TypeGroup
-			},
-			"you may not change the folder",
-		),
-	)
+			Entry("create channels", "you may not create channels and calculations",
+				need{access.ActionCreate, []resource.ID{anyCalculation}},
+				need{access.ActionUpdate, []resource.ID{anyFolder}},
+			),
+			Entry("create channels but one named channel",
+				"you may not create channels and calculations",
+				need{access.ActionCreate, []resource.ID{
+					{Type: resource.TypeChannel, Key: "1048583"}, anyCalculation,
+				}},
+				need{access.ActionUpdate, []resource.ID{anyFolder}},
+			),
+			Entry("create calculations", "you may not create channels and calculations",
+				need{access.ActionCreate, []resource.ID{anyChannel}},
+				need{access.ActionUpdate, []resource.ID{anyFolder}},
+			),
+			Entry("change the folder", "you may not change the folder",
+				need{access.ActionCreate, []resource.ID{anyChannel, anyCalculation}},
+			),
+		)
+	})
 
 	It("Should name no channel and no folder that the person may not retrieve", func(
 		ctx SpecContext,
@@ -411,23 +511,6 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 			Not(ContainSubstring("left")),
 			Not(ContainSubstring("pressure")),
 		))))
-	})
-
-	It("Should use a channel that exists for a person who may create none", func(
-		ctx SpecContext,
-	) {
-		importFile(ctx, file("log_index_log"), allowAll)
-		before := pathsOf(ctx)
-		id := importFile(ctx, file("log_index_log"), func(
-			a access.Action, id resource.ID,
-		) bool {
-			return a == access.ActionRetrieve || id.Type == resource.TypeLog
-		})
-		Expect(linksOf(ctx, id)).To(ConsistOf(
-			"read feed_a", "read feed_time", "read lone_time", "read left.clock",
-		))
-		Expect(pathsOf(ctx)).To(Equal(before))
-		Expect(warnings(ctx)).To(BeEmpty())
 	})
 
 	It("Should move no link of a file of this version", func(ctx SpecContext) {

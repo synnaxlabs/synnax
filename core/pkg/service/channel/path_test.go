@@ -101,6 +101,42 @@ var _ = Describe("Paths", Ordered, func() {
 			return nil
 		})).To(Succeed())
 	})
+
+	Describe("VacantPlace", func() {
+		It("Should return the folder and the name of a path that nothing holds", func(
+			ctx SpecContext,
+		) {
+			name := UniqueChannelName()
+			at, ok := MustSucceed2(svc.VacantPlace(ctx, db, stand+"."+name))
+			Expect(ok).To(BeTrue())
+			Expect(at).To(Equal(channel.Place{Group: &standKey, Name: name}))
+			at, ok = MustSucceed2(svc.VacantPlace(ctx, db, name))
+			Expect(ok).To(BeTrue())
+			Expect(at).To(Equal(channel.Place{Name: name}))
+		})
+
+		It("Should number a name that a channel or a folder holds", func(
+			ctx SpecContext,
+		) {
+			tx := DeferClose(db.OpenTx())
+			held := UniqueChannelName()
+			create(tx, ctx, held, &standKey)
+			at, ok := MustSucceed2(svc.VacantPlace(ctx, tx, stand+"."+held))
+			Expect(ok).To(BeTrue())
+			Expect(at).To(Equal(channel.Place{Group: &standKey, Name: held + "_2"}))
+			at, ok = MustSucceed2(svc.VacantPlace(ctx, tx, stand))
+			Expect(ok).To(BeTrue())
+			Expect(at).To(Equal(channel.Place{Name: stand + "_2"}))
+		})
+
+		It("Should return false when a folder on the path does not exist", func(
+			ctx SpecContext,
+		) {
+			at, ok := MustSucceed2(svc.VacantPlace(ctx, db, "no_folder.clock"))
+			Expect(ok).To(BeFalse())
+			Expect(at).To(BeZero())
+		})
+	})
 	nameOf := func(ctx SpecContext, k channel.Key) string {
 		GinkgoHelper()
 		var ch channel.Channel

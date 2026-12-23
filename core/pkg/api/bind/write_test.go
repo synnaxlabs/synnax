@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
@@ -1811,6 +1812,29 @@ var _ = Describe("WriteRetrievable", func() {
 				}, nil
 			},
 		)(AuthedCtx(ctx, u), "request")).To(Equal([]bool{true, false}))
+	})
+})
+
+var _ = Describe("WriteRights", func() {
+	It("Should pass apply the rights of the subject", func(ctx SpecContext) {
+		u := newUser(ctx)
+		seen, hidden := createLabel(ctx), createLabel(ctx)
+		grant(ctx, u, access.ActionRetrieve, seen.ResourceID())
+		Expect(bind.WriteRights(
+			binder,
+			func(
+				_ context.Context,
+				_ gorp.Tx,
+				rights rbac.Rights,
+				_ string,
+			) ([]bool, error) {
+				return []bool{
+					rights.Allows(access.ActionRetrieve, seen.ResourceID()),
+					rights.Allows(access.ActionUpdate, seen.ResourceID()),
+					rights.Allows(access.ActionRetrieve, hidden.ResourceID()),
+				}, nil
+			},
+		)(AuthedCtx(ctx, u), "request")).To(Equal([]bool{true, false, false}))
 	})
 })
 
