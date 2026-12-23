@@ -1155,9 +1155,9 @@ jobs:
           name: synnax-core-windows
           path: .github/scripts/
 
-      - name: Set up trusted-signing-cli
+      - name: Set up artifact-signing-cli
         id: signer
-        uses: ./.github/actions/setup-trusted-signing-cli
+        uses: ./.github/actions/setup-artifact-signing-cli
 
       - name: Build Windows installer
         shell: powershell

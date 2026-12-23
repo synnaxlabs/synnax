@@ -7,19 +7,19 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-name: Set up trusted-signing-cli
-description: Installs trusted-signing-cli on a Windows runner
+name: Set up artifact-signing-cli
+description: Installs artifact-signing-cli on a Windows runner
 
 inputs:
   version:
-    description: The trusted-signing-cli release to install
+    description: The artifact-signing-cli release to install
     required: false
-    default: 0.11.0
+    default: 0.12.0
 
 outputs:
   path:
-    description: The path of the trusted-signing-cli executable
-    value: ${{ github.workspace }}\.trusted-signing-cli\bin\trusted-signing-cli.exe
+    description: The path of the artifact-signing-cli executable
+    value: ${{ github.workspace }}\.artifact-signing-cli\bin\artifact-signing-cli.exe
   cache-hit:
     description: Whether the binary came from the Actions cache
     value: ${{ steps.cache.outputs.cache-hit }}
@@ -35,31 +35,31 @@ runs:
     # The path text is part of the cache version too. A path in the workspace has the
     # same text on each runner, so one entry serves all of them, and each runner unpacks
     # it into a directory of its own. Git ignores the binary.
-    - name: Restore trusted-signing-cli
+    - name: Restore artifact-signing-cli
       id: cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
-        path: .trusted-signing-cli/bin
+        path: .artifact-signing-cli/bin
         key:
-          trusted-signing-cli-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}
+          artifact-signing-cli-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}
 
-    - name: Build trusted-signing-cli
+    - name: Build artifact-signing-cli
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         VERSION: ${{ inputs.version }}
       # cargo writes its install records next to bin, where Git does not ignore them.
       run: |
-        cargo install trusted-signing-cli --version "$VERSION" --locked \
-          --root "$RUNNER_TEMP/trusted-signing-cli"
-        mkdir -p .trusted-signing-cli/bin
-        mv -f "$RUNNER_TEMP/trusted-signing-cli/bin/trusted-signing-cli.exe" \
-          .trusted-signing-cli/bin
+        cargo install artifact-signing-cli --version "$VERSION" --locked \
+          --root "$RUNNER_TEMP/artifact-signing-cli"
+        mkdir -p .artifact-signing-cli/bin
+        mv -f "$RUNNER_TEMP/artifact-signing-cli/bin/artifact-signing-cli.exe" \
+          .artifact-signing-cli/bin
 
     # Merge queue caches are unreachable from later runs, so the queue never saves.
-    - name: Save trusted-signing-cli
+    - name: Save artifact-signing-cli
       if: steps.cache.outputs.cache-hit != 'true' && github.event_name != 'merge_group'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
-        path: .trusted-signing-cli/bin
+        path: .artifact-signing-cli/bin
         key: ${{ steps.cache.outputs.cache-primary-key }}

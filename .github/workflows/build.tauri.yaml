@@ -279,12 +279,12 @@ jobs:
           Expand-Archive -Force $zip $dir
           Add-Content $env:GITHUB_PATH $dir
 
-      - name: Set up trusted-signing-cli
+      - name: Set up artifact-signing-cli
         id: signer
         if:
           matrix.os == 'windows-latest' && inputs.sign_binaries && inputs.stage !=
           'compile'
-        uses: ./.github/actions/setup-trusted-signing-cli
+        uses: ./.github/actions/setup-artifact-signing-cli
 
       # The compile stage signs nothing, so it gets no signing key.
       - name: Compile app
