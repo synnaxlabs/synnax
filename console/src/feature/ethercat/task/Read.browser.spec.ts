@@ -17,7 +17,7 @@ import {
   type Synnax,
   task,
 } from "@synnaxlabs/client";
-import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -27,7 +27,6 @@ import type { z } from "zod";
 
 import { EtherCAT } from "@/feature/ethercat";
 import {
-  CONTROL_ENTRY,
   createBusSlave,
   createCalibratedDescription,
   createDewesoftXSettings,
@@ -1582,22 +1581,12 @@ describe("Read", () => {
     );
   });
 
-  it("should keep a channel on an index and give a new entry one with no index", async () => {
+  it("should keep its channel and give a new entry a new one", async () => {
     const counter = { ...STATUS_ENTRY, name: "Counter", subIndex: 2 };
-    const [index] = await createOldChannels(client, [
-      {
-        name: uniqueName("ecat_old_time"),
-        dataType: "timestamp",
-        isIndex: true,
-      },
-    ]);
-    const [old] = await createOldChannels(client, [
-      {
-        name: uniqueName("ecat_old_status"),
-        dataType: "uint16",
-        index: index.key,
-      },
-    ]);
+    const old = await client.channels.create({
+      name: uniqueName("ecat_old_status"),
+      dataType: "uint16",
+    });
     const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
       pdos: { inputs: [STATUS_ENTRY, counter], outputs: [] },
@@ -1618,7 +1607,7 @@ describe("Read", () => {
     );
     const [kept, added] = deployed.config.channels;
     expect(kept.channel).toBe(old.key);
-    expect((await client.channels.retrieve(added.channel)).index).toBe(0);
+    expect([0, old.key]).not.toContain(added.channel);
   });
 
   it("should reject a custom name that a channel of another device holds", async () => {
@@ -1682,52 +1671,6 @@ describe("Read", () => {
     );
     const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
     expect(updated.readBindings).toHaveLength(0);
-  });
-
-  it("should reject the channels of a deleted slave on an index another slave uses", async () => {
-    const identifier = createIdentifier();
-    const [index] = await createOldChannels(client, [
-      {
-        name: uniqueName("ecat_shared_time"),
-        dataType: "timestamp",
-        isIndex: true,
-      },
-    ]);
-    await createOldChannels(client, [
-      {
-        name: `${identifier}_Status`,
-        dataType: "uint16",
-        index: index.key,
-      },
-    ]);
-    const [cmd] = await createOldChannels(client, [
-      {
-        name: uniqueName("ecat_cmd"),
-        dataType: "uint8",
-        index: index.key,
-      },
-    ]);
-    const owner = await createRackSlave(testRack.key, {
-      identifier: createIdentifier(),
-      pdos: { inputs: [], outputs: [CONTROL_ENTRY] },
-      writeBindings: [{ index: 0x7000, subIndex: 1, command: cmd.key }],
-    });
-    const slave = await createRackSlave(testRack.key, {
-      identifier,
-      pdos: { inputs: [STATUS_ENTRY], outputs: [] },
-    });
-    const { container, statuses } = await renderRead({
-      ...EtherCAT.Task.READ_SCHEMAS.config.parse({}),
-      channels: [EtherCAT.Task.createEntryReadChannel(slave.key, STATUS_ENTRY)],
-    });
-    await clickDeploy(container);
-    await awaitStatus(
-      statuses,
-      new RegExp(
-        `Module ${owner.name} uses the time channel of the old channels of module ` +
-          `${slave.name}\\. Change the identifier of module ${slave.name}\\.`,
-      ),
-    );
   });
 
   it("should reject the channel that a renamed slave keeps", async () => {
@@ -2781,13 +2724,10 @@ describe("Read channel usage", () => {
       );
     };
     await waitFor(expectInUse);
-    await createOldChannels(client, [
-      {
-        name: uniqueName("ecat_counted"),
-        dataType: "timestamp",
-        isIndex: true,
-      },
-    ]);
+    await client.channels.create({
+      name: uniqueName("ecat_counted"),
+      dataType: "timestamp",
+    });
     await waitFor(expectInUse);
   });
 });

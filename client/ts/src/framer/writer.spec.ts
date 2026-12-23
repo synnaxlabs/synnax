@@ -36,9 +36,7 @@ import {
   ValidationError,
 } from "@/index";
 import {
-  createOldChannels,
   createTestClient,
-  newIndexedPair,
   newStoredChannel,
   randomSeries,
   secondsLinspace,
@@ -61,11 +59,15 @@ const writeAndCommit = async (
 
 describe("Writer", () => {
   describe("dropped samples", () => {
-    test("should throw a SamplesDroppedError on close when nothing stamps the index", async () => {
-      const [, data] = await newIndexedPair(client);
+    test("should throw a SamplesDroppedError on close when the timeOf channel has too few stamps", async () => {
+      const source = await newStoredChannel(client);
+      const data = await newStoredChannel(client);
+      const start = TimeStamp.seconds(1);
+      await client.write(start, { time: [start], [source.key]: [0] });
       const writer = await client.openWriter({
-        start: TimeStamp.seconds(1),
+        start,
         channels: [data.key],
+        timeOf: source.key,
       });
       await writer.write(data.key, randomSeries(40, data.dataType));
       await writer.commit();
@@ -73,39 +75,38 @@ describe("Writer", () => {
       await expect(close).rejects.toThrow(SamplesDroppedError);
       await expect(close).rejects.toSatisfy((e) => ValidationError.matches(e));
       await expect(close).rejects.toThrow(
-        `channel "${data.name}": count 40: dropped samples`,
+        `channel "${data.name}": count 39: dropped samples`,
       );
       const fr = await client.read(TimeRange.MAX, data.key);
-      expect(fr.length).toEqual(0);
+      expect(fr.length).toEqual(1);
     });
 
     test("should store each sample of each key written before its stamp at its own time", async () => {
-      const [index, data] = await newIndexedPair(client);
-      const [text] = await createOldChannels(client, [
-        {
-          name: `${data.name}_text`,
-          dataType: DataType.STRING,
-          index: index.key,
-        },
-      ]);
+      const source = await newStoredChannel(client);
+      const data = await newStoredChannel(client);
+      const text = await newStoredChannel(client, DataType.STRING);
       const values = Array.from({ length: 10 }, (_, i) => i);
       const texts = values.map((v) => `s${v}`);
+      await using sourceWriter = await client.openWriter({
+        start: TimeStamp.seconds(1),
+        channels: [source.key],
+      });
+      await sourceWriter.write({ time: secondsLinspace(1, 1), [source.key]: [0] });
+      await sourceWriter.commit();
       const dataWriter = await client.openWriter({
         start: TimeStamp.seconds(1),
         channels: [data.key, text.key],
+        timeOf: source.key,
       });
       await dataWriter.write({
         [data.key]: new Series({ data: values, dataType: data.dataType }),
         [text.key]: new Series({ data: texts, dataType: DataType.STRING }),
       });
-      {
-        await using indexWriter = await client.openWriter({
-          start: TimeStamp.seconds(1),
-          channels: [index.key],
-        });
-        await indexWriter.write(index.key, secondsLinspace(1, values.length));
-        await indexWriter.commit();
-      }
+      await sourceWriter.write({
+        time: secondsLinspace(2, values.length - 1),
+        [source.key]: values.slice(1),
+      });
+      await sourceWriter.commit();
       await dataWriter.commit();
       await dataWriter.close();
       for (const v of values) {
@@ -152,43 +153,6 @@ describe("Writer", () => {
     });
   });
 
-  // No index channel of these specs is named time.
-  describe("the time of a write", () => {
-    const times = secondsLinspace(1, 3).map((t) => t.valueOf());
-
-    test("should store it in the index channel of the writer", async () => {
-      const [index, data] = await newIndexedPair(client);
-      await writeAndCommit([index, data], { time: times, [data.key]: [1, 2, 3] });
-      expect(Array.from(await index.read(TimeRange.MAX))).toEqual(times);
-      expect(Array.from(await data.read(TimeRange.MAX))).toEqual([1, 2, 3]);
-    });
-
-    test("should store it when the writer opens on a data channel alone", async () => {
-      const [index, data] = await newIndexedPair(client);
-      await writeAndCommit([data], { time: times, [data.key]: [1, 2, 3] });
-      expect(Array.from(await index.read(TimeRange.MAX))).toEqual(times);
-      expect(Array.from(await data.read(TimeRange.MAX))).toEqual([1, 2, 3]);
-    });
-
-    test("should store it in the index channel of each channel of the write", async () => {
-      const [indexA, a] = await newIndexedPair(client);
-      const [indexB, b] = await newIndexedPair(client);
-      await writeAndCommit([a, b], {
-        time: times,
-        [a.key]: [1, 2, 3],
-        [b.key]: [4, 5, 6],
-      });
-      expect(Array.from(await indexA.read(TimeRange.MAX))).toEqual(times);
-      expect(Array.from(await indexB.read(TimeRange.MAX))).toEqual(times);
-    });
-
-    test("should store it in a one-call write that names no index channel", async () => {
-      const [index, data] = await newIndexedPair(client);
-      await client.write(times[0], { time: times, [data.key]: [1, 2, 3] });
-      expect(Array.from(await index.read(TimeRange.MAX))).toEqual(times);
-    });
-  });
-
   describe("time groups", () => {
     const stamps = (first: number, count: number): bigint[] =>
       secondsLinspace(first, count).map((t) => t.valueOf());
@@ -222,69 +186,19 @@ describe("Writer", () => {
       },
     );
 
-    test("should send one time for two groups that share an index channel", async () => {
-      const [index, a] = await newIndexedPair(client);
-      const [b] = await createOldChannels(client, [
-        {
-          name: id.create(),
-          dataType: DataType.FLOAT64,
-          index: index.key,
-        },
-      ]);
+    test("should store one time for the channels of a group", async () => {
+      const a = await newStoredChannel(client);
+      const b = await newStoredChannel(client);
       await using writer = await client.openWriter({
         start: TimeStamp.seconds(1),
         channels: [a, b],
-        timeGroups: [a.key, b.key],
+        timeGroups: [[a.key, b.key]],
       });
       await writer.write({ time: stamps(1, 2), [a.key]: [1, 2], [b.key]: [3, 4] });
       await writer.commit();
-      expect(Array.from(await index.read(TimeRange.MAX))).toEqual(stamps(1, 2));
+      expect(await timesOf(a)).toEqual(stamps(1, 2));
+      expect(await timesOf(b)).toEqual(stamps(1, 2));
       expect(Array.from(await b.read(TimeRange.MAX))).toEqual([3, 4]);
-    });
-
-    test("should store the time of a group in each of its index channels", async () => {
-      const [indexA, a] = await newIndexedPair(client);
-      const [indexB, b] = await newIndexedPair(client);
-      await using writer = await client.openWriter({
-        start: TimeStamp.seconds(1),
-        channels: [a, b],
-        timeGroups: [[a.key, b.key]],
-      });
-      await writer.write({ time: stamps(1, 2), [a.key]: [1, 2], [b.key]: [3, 4] });
-      await writer.commit();
-      expect(Array.from(await indexA.read(TimeRange.MAX))).toEqual(stamps(1, 2));
-      expect(Array.from(await indexB.read(TimeRange.MAX))).toEqual(stamps(1, 2));
-    });
-
-    test("should store a channel in no group at the times of its index channel", async () => {
-      const [, a] = await newIndexedPair(client);
-      const [indexB, b] = await newIndexedPair(client);
-      const [indexC, c] = await newIndexedPair(client);
-      const [d] = await createOldChannels(client, [
-        {
-          name: id.create(),
-          dataType: DataType.FLOAT64,
-          index: indexB.key,
-        },
-      ]);
-      await using writer = await client.openWriter({
-        start: TimeStamp.seconds(1),
-        channels: [a, b, c, d],
-        timeGroups: [[a.key, b.key]],
-      });
-      await writer.write({
-        time: stamps(1, 1),
-        [a.key]: [1],
-        [b.key]: [2],
-        [c.key]: [3],
-        [d.key]: [4],
-      });
-      await writer.write({ time: stamps(2, 1), [c.key]: [5] });
-      await writer.commit();
-      expect(Array.from(await indexB.read(TimeRange.MAX))).toEqual(stamps(1, 1));
-      expect(Array.from(await d.read(TimeRange.MAX))).toEqual([4]);
-      expect(Array.from(await indexC.read(TimeRange.MAX))).toEqual(stamps(1, 2));
-      expect(Array.from(await c.read(TimeRange.MAX))).toEqual([3, 5]);
     });
 
     test("should store samples at the stamps of the timeOf channel", async () => {
@@ -347,13 +261,6 @@ describe("Writer", () => {
         const data = await newStoredChannel(client);
         const rng = await rangeAt(1);
         await rng.write({ time: stamps(1, 2), [data.key]: [1, 2] });
-        expect(await timesOf(data)).toEqual(stamps(1, 2));
-      });
-
-      test("should store a list with its index channel, with no options", async () => {
-        const [index, data] = await newIndexedPair(client);
-        const rng = await rangeAt(1);
-        await rng.write([index.key, data.key], [stamps(1, 2), [1, 2]]);
         expect(await timesOf(data)).toEqual(stamps(1, 2));
       });
 
@@ -515,16 +422,16 @@ describe("Writer", () => {
       expect(f.length).toEqual(5);
     });
 
-    test("arrivalTimed refuses a write that holds the index channel", async () => {
-      const [index, data] = await newIndexedPair(client);
+    test("arrivalTimed refuses a write that holds a time", async () => {
+      const data = await newStoredChannel(client);
       const writer = await client.openWriter({
-        channels: [index.key, data.key],
+        channels: data.key,
         arrivalTimed: true,
       });
       await expect(async () => {
         try {
           await writer.write({
-            [index.key]: secondsLinspace(200, 3),
+            time: secondsLinspace(200, 3),
             [data.key]: randomSeries(3, data.dataType),
           });
           await writer.commit();
@@ -532,7 +439,7 @@ describe("Writer", () => {
           await writer.close();
         }
       }).rejects.toThrow("takes its time on arrival");
-      const f = await client.read(TimeRange.MAX, index.key);
+      const f = await client.read(TimeRange.MAX, data.key);
       expect(f.length).toEqual(0);
     });
 
@@ -1059,39 +966,30 @@ describe("Writer", () => {
 
     test.each([
       ["setAuthority", () => 100],
-      // Covering the index is the server's job: a data sample cannot be written
-      // without its timestamp.
-      ["setAuthority naming only the data channel", (_, d) => ({ [d.key]: 100 })],
-      [
-        "setAuthority naming only the data channel by name",
-        (_, d) => ({ [d.name]: 100 }),
-      ],
-      ["setAuthority with name keys", (i, d) => ({ [i.name]: 100, [d.name]: 100 })],
+      ["setAuthority by key", (ch) => ({ [ch.key]: 100 })],
+      ["setAuthority by name", (ch) => ({ [ch.name]: 100 })],
     ] satisfies [
       string,
-      (
-        index: channel.Channel,
-        data: channel.Channel,
-      ) => Parameters<framer.Writer["setAuthority"]>[0],
+      (ch: channel.Channel) => Parameters<framer.Writer["setAuthority"]>[0],
     ][])("%s", async (_, authority) => {
-      const channels = await newIndexedPair(client);
+      const data = await newStoredChannel(client);
       const start = TimeStamp.seconds(5);
+      const channels = data.key;
       const w1 = await client.openWriter({ start, channels, authorities: 10 });
       const w2 = await client.openWriter({ start, channels, authorities: 20 });
-      const [index, data] = channels;
       const write = async () =>
         await w1.write({
-          [index.key]: secondsLinspace(5, 10),
+          time: secondsLinspace(5, 10),
           [data.key]: randomSeries(10, data.dataType),
         });
       await write();
-      let f = await index.read(TimeRange.MAX);
+      let f = await data.read(TimeRange.MAX);
       expect(f.length).toEqual(0);
-      await w1.setAuthority(authority(index, data));
+      await w1.setAuthority(authority(data));
       await write();
       await w1.close();
       await w2.close();
-      f = await index.read(TimeRange.MAX);
+      f = await data.read(TimeRange.MAX);
       expect(f.length).toEqual(10);
     });
   });

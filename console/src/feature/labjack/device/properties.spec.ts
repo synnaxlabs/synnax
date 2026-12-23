@@ -7,11 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  createOldChannels,
-  createTestClient,
-  newStoredChannel,
-} from "@synnaxlabs/client/testutil";
+import { createTestClient, newStoredChannel } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -238,18 +234,6 @@ describe("LabJack.Device properties with typed devices", async () => {
     const [first] = await createPort("", name);
     const [again] = await createPort("", name);
     expect(again.key).toBe(first.key);
-  });
-
-  it("should take back a channel on an index that has the default name", async () => {
-    const [{ key: index }] = await createOldChannels(client, [
-      { name: uniqueName("labjack_time"), dataType: "timestamp", isIndex: true },
-    ]);
-    const name = uniqueName("labjack_port");
-    const [old] = await createOldChannels(client, [
-      { name, dataType: "float32", index },
-    ]);
-    const [again] = await createPort("", name);
-    expect(again.key).toBe(old.key);
   });
 
   it("should refuse a name that the user gave when a channel has it", async () => {

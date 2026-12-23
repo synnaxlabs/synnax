@@ -14,7 +14,7 @@ import {
   type Synnax,
   type task,
 } from "@synnaxlabs/client";
-import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -472,18 +472,11 @@ describe("Write", () => {
     expect(second.channel.stateChannel).toBe(first.channel.stateChannel);
   });
 
-  it("should keep channels on an index and give a new entry ones with no index", async () => {
+  it("should keep its channels and give a new entry new ones", async () => {
     const valve = { ...CONTROL_ENTRY, name: "Valve", subIndex: 2 };
-    const [index] = await createOldChannels(client, [
-      {
-        name: uniqueName("ecat_old_time"),
-        dataType: "timestamp",
-        isIndex: true,
-      },
-    ]);
-    const [command, state] = await createOldChannels(client, [
-      { name: uniqueName("ecat_old_cmd"), dataType: "uint16", index: index.key },
-      { name: uniqueName("ecat_old_state"), dataType: "uint16", index: index.key },
+    const [command, state] = await client.channels.create([
+      { name: uniqueName("ecat_old_cmd"), dataType: "uint16" },
+      { name: uniqueName("ecat_old_state"), dataType: "uint16" },
     ]);
     const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
@@ -502,8 +495,8 @@ describe("Write", () => {
     const [kept, added] = deployed.config.channels;
     expect(kept.cmdChannel).toBe(command.key);
     expect(kept.stateChannel).toBe(state.key);
-    const made = await client.channels.retrieve([added.cmdChannel, added.stateChannel]);
-    expect(made.map((ch) => ch.index)).toEqual([0, 0]);
+    const made = [added.cmdChannel, added.stateChannel];
+    expect(new Set([0, command.key, state.key, ...made]).size).toBe(5);
   });
 
   it("should reject a custom state name that a channel of another device holds", async () => {

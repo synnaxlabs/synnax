@@ -9,7 +9,6 @@
 
 import { icd, mqtt, type rack, type Synnax } from "@synnaxlabs/client";
 import {
-  createOldChannels,
   createTestClient,
   createTestClientWithRole,
   holdRequests,
@@ -399,17 +398,6 @@ const KIND_MATCH: icd.JSONMatch = { type: "string", pointer: "/kind", value: "st
 
 const MISSING_TEXT =
   "The ICD no longer has this message. Pick another message format, or remove it from the task.";
-
-const createTimeChannel = async () =>
-  (
-    await createOldChannels(client, [
-      {
-        name: uniqueName("time"),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      },
-    ])
-  )[0];
 
 /** A browsed topic that a nanosecond time indexes, with a second time. */
 const TIMED_TOPIC = {
@@ -3186,11 +3174,10 @@ describe("MQTT read form", () => {
 
   it("should point a topic whose message is gone at a new message", async () => {
     const time = createTimeField();
-    const timeCh = await createTimeChannel();
     const entry = await createEntry({
       fields: [time, createField("temperature", "float")],
       time: time.key,
-      bound: { [time.key]: timeCh.key },
+      bound: {},
     });
     const { dev, draft } = await renderRead({
       entries: [entry],
@@ -3303,7 +3290,7 @@ describe("MQTT read form", () => {
     );
   });
 
-  it("should not give a stored index to a time field that no longer gives the time", async () => {
+  it("should give a channel to a time field that no longer gives the time", async () => {
     const sent = createTimeField("sent_at");
     const logged = createTimeField("logged_at");
     const temperature = createField("temperature", "float");
@@ -3312,19 +3299,7 @@ describe("MQTT read form", () => {
       time: logged.key,
       bound: { [temperature.key]: 0, [logged.key]: 0 },
     });
-    // An MQTT deploy never stores the pointer of the time field, so the spec stores the
-    // index at /sent_at.
-    const index = await createTimeChannel();
-    const { container, draft } = await renderRead({
-      entries: [entry],
-      properties: {
-        read: {
-          [`${TOPIC}#${entry.messages[0].message}`]: {
-            channels: { "/sent_at": index.key },
-          },
-        },
-      },
-    });
+    const { container, draft } = await renderRead({ entries: [entry] });
     const retrieveMessage = async () =>
       plainOf((await retrieveEntries(draft.key))[0]).messages[0];
     const retrieveChannel = async (field: string) => {
@@ -3333,20 +3308,17 @@ describe("MQTT read form", () => {
       return await client.channels.retrieve(key);
     };
     fireEvent.click(await screen.findByRole("checkbox", { name: "Read sent_at" }));
-    const read = await waitFor(async () => {
+    await waitFor(async () => {
       const { bindings } = await retrieveMessage();
-      const binding = bindings.find((b) => b.field === sent.key);
-      assertDefined(binding, "sent_at is not read");
-      return binding;
+      expect(bindings.map(({ field }) => field)).toContain(sent.key);
     });
-    expect(read.channel).not.toBe(index.key);
     await deploy(container, draft.key);
-    expect((await retrieveChannel(sent.key)).isIndex).toBe(false);
-    expect((await retrieveChannel(sent.key)).index).toBe(0);
+    const channel = await retrieveChannel(sent.key);
+    expect(channel.dataType.equals(DataType.TIMESTAMP)).toBe(true);
     fireEvent.click(await screen.findByRole("button", { name: "Arrival time" }));
     await waitFor(async () => expect((await retrieveMessage()).time).toBeUndefined());
     await deploy(container, draft.key);
-    expect((await retrieveChannel(sent.key)).isIndex).toBe(false);
+    expect((await retrieveChannel(sent.key)).key).toBe(channel.key);
   });
 
   describe("messages", () => {
@@ -5318,14 +5290,13 @@ describe("MQTT read form", () => {
       ]);
     });
 
-    it("should keep the index of a field that is no longer a timestamp, and say that the task cannot start", async () => {
-      const timeCh = await createTimeChannel();
+    it("should keep a time field that is no longer a timestamp, and say that the task cannot start", async () => {
       const time = createTimeField();
       const temperature = createField("temperature", "float");
       const entry = await createEntry({
         fields: [time, temperature],
         time: time.key,
-        bound: { [time.key]: timeCh.key, [temperature.key]: 0 },
+        bound: { [temperature.key]: 0 },
       });
       const { draft } = await renderRead({
         entries: [entry],
@@ -5341,10 +5312,7 @@ describe("MQTT read form", () => {
       expect(plainOf((await retrieveEntries(draft.key))[0]).messages[0]).toEqual({
         message: entry.messages[0].message,
         time: time.key,
-        bindings: [
-          { field: time.key, channel: timeCh.key },
-          { field: temperature.key, channel: 0 },
-        ],
+        bindings: [{ field: temperature.key, channel: 0 }],
       });
     });
 
@@ -5395,14 +5363,10 @@ describe("MQTT read form", () => {
     });
 
     it("should preview the plain name for a channel that replaces the one holding it", async () => {
-      const time = await createTimeChannel();
-      const [countCh] = await createOldChannels(client, [
-        {
-          name: uniqueName("count"),
-          dataType: DataType.INT64,
-          index: time.key,
-        },
-      ]);
+      const countCh = await client.channels.create({
+        name: uniqueName("count"),
+        dataType: DataType.INT64,
+      });
       const timeField = createTimeField();
       const temperature = createField("temperature", "float");
       const count = createField("count", "integer");
@@ -5410,7 +5374,6 @@ describe("MQTT read form", () => {
         fields: [timeField, temperature, count],
         time: timeField.key,
         bound: {
-          [timeField.key]: time.key,
           [temperature.key]: 0,
           [count.key]: countCh.key,
         },
@@ -5616,28 +5579,21 @@ describe("MQTT read form", () => {
     await screen.findByDisplayValue(`${dev.name}_plant_oven_temperature_2`);
   });
 
-  it("should move only the message that borrows a channel on another's index when its entry turns on", async () => {
-    const time = await createTimeChannel();
-    const createOnTime = async (name: string) =>
-      (
-        await createOldChannels(client, [
-          {
-            name: uniqueName(name),
-            dataType: DataType.FLOAT64,
-            index: time.key,
-          },
-        ])
-      )[0];
-    const temperature = await createOnTime("temperature");
-    const flow = await createOnTime("flow");
+  it("should keep a bound channel that another message stores when its entry turns on", async () => {
+    const createStored = async (name: string) =>
+      await client.channels.create({
+        name: uniqueName(name),
+        dataType: DataType.FLOAT64,
+      });
+    const temperature = await createStored("temperature");
+    const flow = await createStored("flow");
     const temperatureField = createField("temperature", "float");
     const entry = await createEntry({
       fields: [temperatureField],
       bound: { [temperatureField.key]: temperature.key },
     });
     await addMessage(entry, "status", [createField("flow", "float")], KIND_MATCH);
-    // The second message took the channel that the first stores for /flow. The Core
-    // checks only enabled entries, so a disabled entry can hold this state.
+    // The second message binds the channel that the first stores for /flow.
     entry.messages[1].bindings[0].channel = flow.key;
     entry.disabled = true;
     const channels = { "/temperature": temperature.key, "/flow": flow.key };
@@ -5656,9 +5612,7 @@ describe("MQTT read form", () => {
     expect(first.bindings).toEqual([
       { field: temperatureField.key, channel: temperature.key },
     ]);
-    const moved = await client.channels.retrieve(second.bindings[0].channel);
-    expect(moved.key).not.toBe(flow.key);
-    expect(moved.index).not.toBe(time.key);
+    expect(second.bindings[0].channel).toBe(flow.key);
   });
 
   describe("Sparkplug B entries", () => {
@@ -6278,14 +6232,12 @@ describe("MQTT read form", () => {
     });
 
     it("should replace the stored channel of a field whose kind changed and keep its name", async () => {
-      const time = await createTimeChannel();
-      const [temperatureCh, countCh] = await createOldChannels(client, [
+      const [temperatureCh, countCh] = await client.channels.create([
         {
           name: uniqueName("temperature"),
           dataType: DataType.FLOAT64,
-          index: time.key,
         },
-        { name: uniqueName("count"), dataType: DataType.INT64, index: time.key },
+        { name: uniqueName("count"), dataType: DataType.INT64 },
       ]);
       const timeField = createTimeField();
       const temperature = createField("temperature", "float");
@@ -6294,7 +6246,6 @@ describe("MQTT read form", () => {
         fields: [timeField, temperature, count],
         time: timeField.key,
         bound: {
-          [timeField.key]: time.key,
           [temperature.key]: temperatureCh.key,
           [count.key]: countCh.key,
         },
@@ -6319,11 +6270,9 @@ describe("MQTT read form", () => {
       expect(channels["/count"]).not.toBe(countCh.key);
       const replaced = await client.channels.retrieve(channels["/count"]);
       expect(replaced.dataType.equals(DataType.FLOAT64)).toBe(true);
-      expect(replaced.index).toBe(0);
       expect(replaced.name).toBe(name);
       expect((await client.channels.retrieve(countCh.key)).name).toBe(`${name}_2`);
       expect(plainOf(created.config.entries[0]).messages[0].bindings).toEqual([
-        { field: timeField.key, channel: time.key },
         { field: temperature.key, channel: temperatureCh.key },
         { field: count.key, channel: replaced.key },
       ]);
@@ -6372,25 +6321,18 @@ describe("MQTT read form", () => {
       ]);
     });
 
-    it("should keep the stored index of a message after the message before it is removed", async () => {
-      const own = await createTimeChannel();
-      const [valueCh] = await createOldChannels(client, [
-        {
-          name: uniqueName("value"),
-          dataType: DataType.FLOAT64,
-          index: own.key,
-        },
-      ]);
+    it("should keep the stored channel of a message after the message before it is removed", async () => {
+      const valueCh = await client.channels.create({
+        name: uniqueName("value"),
+        dataType: DataType.FLOAT64,
+      });
       const entry = await createEntry({
         fields: [createField("temperature", "float")],
       });
       const time = createTimeField();
       const value = createField("value", "float");
       const status = await addMessage(entry, "status", [time, value], KIND_MATCH);
-      const bindings = [
-        { field: time.key, channel: own.key },
-        { field: value.key, channel: valueCh.key },
-      ];
+      const bindings = [{ field: value.key, channel: valueCh.key }];
       entry.messages = [{ message: status.key, time: time.key, bindings }];
       const { container, draft } = await renderRead({
         entries: [entry],

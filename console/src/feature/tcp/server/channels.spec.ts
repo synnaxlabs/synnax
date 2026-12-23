@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
@@ -18,13 +18,12 @@ const client = createTestClient();
 
 describe("TCP.Server.CHANNELS", async () => {
   const rack = await client.racks.create({ name: uniqueName("tcp_rack") });
-  const [index, field, a, b] = await createOldChannels(client, [
-    { name: uniqueName("tcp_time"), dataType: "timestamp", isIndex: true },
+  const [field, a, b] = await client.channels.create([
     { name: uniqueName("tcp_field"), dataType: "float64", virtual: true },
     { name: uniqueName("tcp_a"), dataType: "float64", virtual: true },
     { name: uniqueName("tcp_b"), dataType: "float64", virtual: true },
   ]);
-  const reads = { "e#m": { index: index.key, channels: { "/a_b": field.key } } };
+  const reads = { "e#m": { channels: { "/a_b": field.key } } };
 
   it("should retrieve the name, rack, and channels of a server", async () => {
     const server = await createServer(client, rack.key);
@@ -52,7 +51,6 @@ describe("TCP.Server.CHANNELS", async () => {
       before,
     );
     const stored = await client.tcp.servers.retrieve({ key: server.key });
-    // The record stores no index: each channel holds its own.
     expect(stored.reads).toEqual({ "e#m": { channels: { "/a_b": field.key } } });
     expect(stored.writes).toEqual({ "t#f": { channel: a.key } });
   });
