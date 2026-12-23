@@ -465,13 +465,15 @@ Calculator load_local(
             };
             std::vector<::arc::runtime::state::ChannelDigest> found;
             found.reserve(keys.size());
-            for (const auto key: keys)
-                found.push_back(
-                    key >= MANY
-                        ? ::arc::runtime::state::
-                              ChannelDigest{.key = key, .data_type = x::telem::FLOAT64_T, .is_virtual = true}
-                        : all.at(key)
-                );
+            for (const auto key: keys) {
+                if (key < MANY) {
+                    found.push_back(all.at(key));
+                    continue;
+                }
+                auto digest = all.at(CALC);
+                digest.key = key;
+                found.push_back(digest);
+            }
             return {found, x::errors::NIL};
         },
         .now = std::move(now),
