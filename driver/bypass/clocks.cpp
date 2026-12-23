@@ -9,7 +9,10 @@
 
 #include <limits>
 
+#include "absl/log/log.h"
+
 #include "x/cpp/telem/telem.h"
+#include "x/cpp/thread/thread.h"
 
 #include "driver/bypass/clocks.h"
 
@@ -147,7 +150,7 @@ std::pair<bool, x::errors::Error> Clocks::load() {
     return {same_cluster, x::errors::NIL};
 }
 
-x::errors::Error Clocks::save(
+x::errors::Error Clocks::replace(
     const std::vector<std::pair<synnax::channel::Key, std::uint32_t>> &entries
 ) {
     const auto tmp = temp_path(this->path);
@@ -200,25 +203,66 @@ Clocks::get(const std::vector<synnax::channel::Key> &keys) {
     return clocks;
 }
 
-x::errors::Error Clocks::set(const std::vector<synnax::channel::Channel> &channels) {
+void Clocks::set(const std::vector<synnax::channel::Channel> &channels) {
+    std::lock_guard lock(this->mu);
+    for (const auto &ch: channels) {
+        const auto clock = clock_of(ch);
+        const auto it = this->index.find(ch.key);
+        if (it == this->index.end() || it->second->second != clock) this->dirty = true;
+        this->put(ch.key, clock);
+    }
+}
+
+x::errors::Error Clocks::save() {
     std::lock_guard save_lock(this->save_mu);
     std::vector<std::pair<synnax::channel::Key, std::uint32_t>> entries;
     {
         std::lock_guard lock(this->mu);
-        bool changed = false;
-        for (const auto &ch: channels) {
-            const auto clock = clock_of(ch);
-            const auto it = this->index.find(ch.key);
-            if (it == this->index.end() || it->second->second != clock) changed = true;
-            this->put(ch.key, clock);
-        }
-        if (!changed && !this->dirty) return x::errors::NIL;
+        if (!this->dirty) return x::errors::NIL;
+        this->dirty = false;
         // The least recently set channel goes first, so a load puts the last one
         // first.
         entries.assign(this->entries.rbegin(), this->entries.rend());
     }
-    const auto err = this->save(entries);
-    this->dirty = static_cast<bool>(err);
+    auto err = this->replace(entries);
+    if (err) {
+        std::lock_guard lock(this->mu);
+        this->dirty = true;
+    }
     return err;
+}
+
+ClocksSaver::ClocksSaver(std::shared_ptr<Clocks> clocks):
+    clocks(std::move(clocks)), thread([this] { this->run(); }) {}
+
+ClocksSaver::~ClocksSaver() {
+    {
+        std::lock_guard lock(this->mu);
+        this->closing = true;
+    }
+    this->cv.notify_one();
+    this->thread.join();
+}
+
+void ClocksSaver::request() {
+    {
+        std::lock_guard lock(this->mu);
+        this->due = true;
+    }
+    this->cv.notify_one();
+}
+
+void ClocksSaver::run() {
+    x::thread::set_name("clocks");
+    std::unique_lock lock(this->mu);
+    while (true) {
+        this->cv.wait(lock, [this] { return this->due || this->closing; });
+        if (!this->due) return;
+        this->due = false;
+        lock.unlock();
+        if (const auto err = this->clocks->save())
+            LOG(WARNING) << "[bus] failed to save the channel clocks: " << err;
+        lock.lock();
+    }
 }
 }

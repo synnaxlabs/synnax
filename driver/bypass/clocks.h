@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -16,6 +17,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -60,8 +62,7 @@ class Clocks {
     /// @brief true when the file did not load, so the next save first moves it to
     /// damaged_path. Requires save_mu.
     bool damaged = false;
-    /// @brief true when the last save failed, so the next set saves even when no
-    /// clock changes. Requires save_mu.
+    /// @brief true when the file does not have every clock. Requires mu.
     bool dirty = false;
     /// @brief the channels and clocks, the most recently set first.
     std::list<std::pair<synnax::channel::Key, std::uint32_t>> entries;
@@ -83,7 +84,7 @@ class Clocks {
     /// @brief replaces the file with entries, the least recently set first.
     /// Requires save_mu.
     [[nodiscard]] x::errors::Error
-    save(const std::vector<std::pair<synnax::channel::Key, std::uint32_t>> &entries);
+    replace(const std::vector<std::pair<synnax::channel::Key, std::uint32_t>> &entries);
 
 public:
     /// @brief loads the clocks in the file at path that the Core cluster with the key
@@ -115,11 +116,39 @@ public:
     [[nodiscard]] std::unordered_map<synnax::channel::Key, std::uint32_t>
     get(const std::vector<synnax::channel::Key> &keys);
 
-    /// @brief records the clock of each of channels. When one changes, replaces the
-    /// file, so a crash leaves the old file or the new one, and returns after the new
-    /// file is on the disk.
-    /// @returns an error from the file, and then the clocks still hold the channels
-    /// in memory.
-    x::errors::Error set(const std::vector<synnax::channel::Channel> &channels);
+    /// @brief records the clock of each of channels in memory. Never waits for the
+    /// disk.
+    void set(const std::vector<synnax::channel::Channel> &channels);
+
+    /// @brief replaces the file when a clock changed since the last save that
+    /// succeeded, so a crash leaves the old file or the new one. Returns after the new
+    /// file is on the disk, so it is slow on a slow disk.
+    /// @returns an error from the file, and then the next save tries again.
+    [[nodiscard]] x::errors::Error save();
+};
+
+/// @brief saves clocks on a thread of its own, so no task waits for the disk.
+class ClocksSaver {
+    const std::shared_ptr<Clocks> clocks;
+    std::mutex mu;
+    std::condition_variable cv;
+    bool due = false;
+    bool closing = false;
+    std::thread thread;
+
+    void run();
+
+public:
+    explicit ClocksSaver(std::shared_ptr<Clocks> clocks);
+    ClocksSaver(const ClocksSaver &) = delete;
+    ClocksSaver &operator=(const ClocksSaver &) = delete;
+    ClocksSaver(ClocksSaver &&) = delete;
+    ClocksSaver &operator=(ClocksSaver &&) = delete;
+    /// @brief finishes a requested save.
+    ~ClocksSaver();
+
+    /// @brief requests a save and returns at once. Requests during a save share the
+    /// next one.
+    void request();
 };
 }

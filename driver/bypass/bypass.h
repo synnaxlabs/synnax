@@ -346,15 +346,23 @@ class Bus {
     /// @brief the number of stretches that the bus gave.
     std::atomic<std::uint32_t> stretches{0};
     std::shared_ptr<Clocks> clocks;
+    /// @brief null when clocks is.
+    std::unique_ptr<ClocksSaver> saver;
 
 public:
     /// @param clocks keeps the clocks of the channels across restarts. Null keeps
     /// them only in memory.
-    explicit Bus(std::shared_ptr<Clocks> clocks = nullptr): clocks(std::move(clocks)) {}
+    explicit Bus(std::shared_ptr<Clocks> clocks = nullptr):
+        clocks(std::move(clocks)),
+        saver(
+            this->clocks == nullptr ? nullptr
+                                    : std::make_unique<ClocksSaver>(this->clocks)
+        ) {}
 
     /// @brief registers the clock that the bus gives each series of channels, which is
     /// the index of the channel, or zero for a channel with no index. Merges the time
-    /// groups of each open writer by the indexes it now knows.
+    /// groups of each open writer by the indexes it now knows. The clocks reach the
+    /// disk in the background, so a crash right after can lose them.
     void register_channels(const std::vector<synnax::channel::Channel> &channels) {
         {
             std::unique_lock lock(this->stamps_mu);
@@ -363,9 +371,8 @@ public:
             this->remerge_locked();
         }
         if (this->clocks == nullptr) return;
-        if (const auto err = this->clocks->set(channels))
-            LOG(WARNING) << "[bus] failed to save the clocks of " << channels.size()
-                         << " channels: " << err;
+        this->clocks->set(channels);
+        this->saver->request();
     }
 
     /// @brief gives each of keys the clock that the clocks of the bus kept for it.

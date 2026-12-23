@@ -7,8 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <string>
 #include <vector>
 
@@ -68,9 +70,8 @@ protected:
 TEST_F(ClocksTest, KnownChannelsAfterRestart) {
     {
         const auto clocks = ASSERT_NIL_P(Clocks::open(this->path, "cluster"));
-        ASSERT_NIL(
-            clocks->set({index_channel(1), data_channel(2, 1), data_channel(3)})
-        );
+        clocks->set({index_channel(1), data_channel(2, 1), data_channel(3)});
+        ASSERT_NIL(clocks->save());
     }
     const auto clocks = ASSERT_NIL_P(Clocks::open(this->path, "cluster"));
     const auto got = clocks->get({1, 2, 3, 4});
@@ -90,11 +91,14 @@ TEST_F(ClocksTest, NoFile) {
 /// @brief it should not replace the file when no clock changes.
 TEST_F(ClocksTest, KeepsTheFileWhenNothingChanges) {
     const auto clocks = ASSERT_NIL_P(Clocks::open(this->path, "cluster"));
-    ASSERT_NIL(clocks->set({data_channel(2, 1)}));
+    clocks->set({data_channel(2, 1)});
+    ASSERT_NIL(clocks->save());
     std::filesystem::remove(this->path);
-    ASSERT_NIL(clocks->set({data_channel(2, 1)}));
+    clocks->set({data_channel(2, 1)});
+    ASSERT_NIL(clocks->save());
     ASSERT_FALSE(std::filesystem::exists(this->path));
-    ASSERT_NIL(clocks->set({data_channel(2, 5)}));
+    clocks->set({data_channel(2, 5)});
+    ASSERT_NIL(clocks->save());
     ASSERT_TRUE(std::filesystem::exists(this->path));
 }
 
@@ -102,7 +106,8 @@ TEST_F(ClocksTest, KeepsTheFileWhenNothingChanges) {
 TEST_F(ClocksTest, DropsAnotherCluster) {
     {
         const auto clocks = ASSERT_NIL_P(Clocks::open(this->path, "other"));
-        ASSERT_NIL(clocks->set({data_channel(2, 1)}));
+        clocks->set({data_channel(2, 1)});
+        ASSERT_NIL(clocks->save());
     }
     const auto clocks = ASSERT_NIL_P(Clocks::open(this->path, "cluster"));
     ASSERT_TRUE(clocks->get({2}).empty());
@@ -113,9 +118,12 @@ TEST_F(ClocksTest, DropsAnotherCluster) {
 TEST_F(ClocksTest, EvictsLeastRecentlySet) {
     {
         const auto clocks = ASSERT_NIL_P(Clocks::open(this->path, "cluster", 2));
-        ASSERT_NIL(clocks->set({data_channel(1, 10)}));
-        ASSERT_NIL(clocks->set({data_channel(2, 20)}));
-        ASSERT_NIL(clocks->set({data_channel(3, 30)}));
+        clocks->set({data_channel(1, 10)});
+        ASSERT_NIL(clocks->save());
+        clocks->set({data_channel(2, 20)});
+        ASSERT_NIL(clocks->save());
+        clocks->set({data_channel(3, 30)});
+        ASSERT_NIL(clocks->save());
         ASSERT_TRUE(clocks->get({1}).empty());
     }
     const auto clocks = ASSERT_NIL_P(Clocks::open(this->path, "cluster", 2));
@@ -133,7 +141,8 @@ TEST_F(ClocksTest, CorruptRecord) {
     ASSERT_MATCHES(err, journal::CORRUPT);
     ASSERT_NE(clocks, nullptr);
     ASSERT_TRUE(clocks->get({1}).empty());
-    ASSERT_NIL(clocks->set({data_channel(2, 1)}));
+    clocks->set({data_channel(2, 1)});
+    ASSERT_NIL(clocks->save());
     ASSERT_TRUE(std::filesystem::exists(Clocks::damaged_path(this->path)));
     const auto reopened = ASSERT_NIL_P(Clocks::open(this->path, "cluster"));
     ASSERT_EQ(reopened->get({2}).at(2), 1);
@@ -143,7 +152,8 @@ TEST_F(ClocksTest, CorruptRecord) {
 TEST_F(ClocksTest, CutFile) {
     {
         const auto clocks = ASSERT_NIL_P(Clocks::open(this->path, "cluster"));
-        ASSERT_NIL(clocks->set({data_channel(2, 1), data_channel(3, 1)}));
+        clocks->set({data_channel(2, 1), data_channel(3, 1)});
+        ASSERT_NIL(clocks->save());
     }
     std::filesystem::resize_file(
         this->path,
@@ -165,14 +175,16 @@ TEST_F(ClocksTest, NotAClocksFile) {
     ASSERT_TRUE(clocks->get({1}).empty());
 }
 
-/// @brief it should save again at the next set after a save failed, also when no
+/// @brief it should save again at the next save after one failed, also when no
 /// clock changed.
 TEST_F(ClocksTest, RetriesAFailedSave) {
     const auto missing = this->dir / "missing";
     const auto clocks = ASSERT_NIL_P(Clocks::open(missing / CLOCKS_FILE, "cluster"));
-    ASSERT_OCCURRED_AS(clocks->set({data_channel(2, 1)}), x::fs::FS_ERROR);
+    clocks->set({data_channel(2, 1)});
+    ASSERT_OCCURRED_AS(clocks->save(), x::fs::FS_ERROR);
     std::filesystem::create_directories(missing);
-    ASSERT_NIL(clocks->set({data_channel(2, 1)}));
+    clocks->set({data_channel(2, 1)});
+    ASSERT_NIL(clocks->save());
     const auto reopened = ASSERT_NIL_P(Clocks::open(missing / CLOCKS_FILE, "cluster"));
     ASSERT_EQ(reopened->get({2}).at(2), 1);
 }
@@ -183,9 +195,11 @@ TEST_F(ClocksTest, DamagedFileRemovedBeforeSave) {
     const auto [clocks, err] = Clocks::open(this->path, "cluster");
     ASSERT_MATCHES(err, journal::CORRUPT);
     std::filesystem::remove(this->path);
-    ASSERT_NIL(clocks->set({data_channel(2, 1)}));
+    clocks->set({data_channel(2, 1)});
+    ASSERT_NIL(clocks->save());
     ASSERT_FALSE(std::filesystem::exists(Clocks::damaged_path(this->path)));
-    ASSERT_NIL(clocks->set({data_channel(3, 1)}));
+    clocks->set({data_channel(3, 1)});
+    ASSERT_NIL(clocks->save());
     const auto reopened = ASSERT_NIL_P(Clocks::open(this->path, "cluster"));
     ASSERT_EQ(reopened->get({2, 3}).size(), 2);
 }
@@ -247,6 +261,37 @@ TEST_F(ClocksTest, BusStampsWhenTheSaveFails) {
     ASSERT_TRUE(sub->try_pop(received));
     ASSERT_EQ(received.series->at(0).clock, 1);
     ASSERT_EQ(clocks->get({2}).at(2), 1);
+}
+
+/// @brief it should register channels while a save waits for the disk, so a writer that
+/// opens does not wait for it, and still finish the save.
+TEST_F(ClocksTest, BusRegistersWhileTheDiskIsSlow) {
+    std::promise<void> registered;
+    bool waited_for_disk = false;
+    {
+        const auto clocks = ASSERT_NIL_P(
+            Clocks::open(
+                this->path,
+                "cluster",
+                DEFAULT_MAX_CLOCKS,
+                [&, done = registered.get_future().share()](
+                    const std::filesystem::path &
+                ) {
+                    if (done.wait_for(std::chrono::seconds(5)) !=
+                        std::future_status::ready)
+                        waited_for_disk = true;
+                    return x::errors::NIL;
+                }
+            )
+        );
+        Bus bus(clocks);
+        bus.register_channels({data_channel(2, 1)});
+        registered.set_value();
+        ASSERT_EQ(clocks->get({2}).at(2), 1);
+    }
+    ASSERT_FALSE(waited_for_disk);
+    const auto reopened = ASSERT_NIL_P(Clocks::open(this->path, "cluster"));
+    ASSERT_EQ(reopened->get({2}).at(2), 1);
 }
 
 /// @brief it should leave the clocks as they are on a bus with no clocks.

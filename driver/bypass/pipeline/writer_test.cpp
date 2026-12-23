@@ -1015,7 +1015,8 @@ TEST(WriterTest, StampsKeptClocksWhileTheCoreIsUnreachable) {
         synnax::channel::Channel ch;
         ch.key = 2;
         ch.index = 1;
-        ASSERT_NIL(kept->set({ch}));
+        kept->set({ch});
+        ASSERT_NIL(kept->save());
     }
     auto bus = std::make_shared<Bus>(
         ASSERT_NIL_P(Clocks::open(dir / CLOCKS_FILE, "cluster"))

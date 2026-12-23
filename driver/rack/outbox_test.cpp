@@ -595,7 +595,8 @@ TEST_F(OpenClocksTest, KeepsClocksAcrossOpens) {
         synnax::channel::Channel ch;
         ch.key = 2;
         ch.index = 1;
-        ASSERT_NIL(clocks->set({ch}));
+        clocks->set({ch});
+        ASSERT_NIL(clocks->save());
     }
     const auto clocks = open_clocks(this->cfg);
     ASSERT_NE(clocks, nullptr);

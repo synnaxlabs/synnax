@@ -28,6 +28,8 @@ cc_library(
         "//x/cpp/fs:file",
         "//x/cpp/log",
         "//x/cpp/telem",
+        "//x/cpp/thread",
+        "@abseil-cpp//absl/log",
     ],
 )
 
