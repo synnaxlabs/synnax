@@ -1845,7 +1845,8 @@ TEST_F(TestScanTask, testBrowseWarnsAboutInvalidIdentifiers) {
     ASSERT_EQ(found.variant, synnax::status::VARIANT_SUCCESS) << found.description;
     EXPECT_TRUE(has_good(found));
     const x::json::json data = found.details.data.value();
-    EXPECT_TRUE(std::ranges::contains(data.at("skipped"), "NS=0;I=85: " + text));
+    const auto skipped = data.at("skipped").get<std::vector<std::string>>();
+    EXPECT_TRUE(std::ranges::contains(skipped, "NS=0;I=85: " + text));
     bad_server.stop();
 }
 

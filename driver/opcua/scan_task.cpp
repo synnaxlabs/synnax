@@ -732,7 +732,8 @@ struct Search {
     std::vector<Found> variables;
     /// @brief whether the search stopped at a limit before it found every variable.
     bool truncated = false;
-    /// @brief why each object that failed to browse was skipped.
+    /// @brief why variables under an object are missing, for each object that failed to
+    /// browse or that holds nodes whose identifiers are not valid UTF-8.
     std::vector<x::errors::Error> skipped;
 };
 
