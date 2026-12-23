@@ -527,9 +527,9 @@ var _ = Describe("RetireIndexes", func() {
 			Expect(svc.Close()).To(Succeed())
 			svc = open(ctx)
 			Expect(pending(ctx)).To(BeEmpty())
-			Expect(MustSucceed(node.Storage.TS.Keys())).
-				ToNot(ContainElement(HaveField("Key", uint32(lost.Key()))))
+			Expect(node.Storage.TS.Keys()).ToNot(ContainElement(liveKey(lost.Key())))
 			extra, n := keep(ctx, index.Key())
+			Expect(extra.Key()).ToNot(Equal(lost.Key()))
 			Expect(n).To(Equal(int64(2)))
 			Expect(extra.Name).To(Equal("clock_extra"))
 			Expect(stampsOf(ctx, extra.Key())).To(HaveLen(2))
