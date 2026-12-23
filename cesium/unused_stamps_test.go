@@ -11,6 +11,8 @@ package cesium_test
 
 import (
 	"context"
+	"strconv"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -267,6 +269,19 @@ var _ = Describe("Unused stamps", func() {
 		Expect(db.CopyUnusedStamps(ctx, idx, dst)).To(Equal(int64(1)))
 		Expect(db.CopyUnusedStamps(ctx, idx, dst)).To(BeZero())
 		Expect(read(ctx, telem.TimeRangeMax)).To(Equal(seconds(20, 21, 22)))
+	})
+
+	It("Should make the whole copy after one whose sync failed", func(ctx SpecContext) {
+		stamp(ctx, []telem.TimeStamp{10, 11, 12})
+		dir := strconv.Itoa(int(dst)) + "/"
+		disk.SetOptions(WithFailWhere(FaultOpSync, func(name string) bool {
+			return strings.HasPrefix(name, dir) && strings.HasSuffix(name, ".seg")
+		}))
+		Expect(db.CopyUnusedStamps(ctx, idx, dst)).Error().To(MatchError(ErrFault))
+		disk.SetOptions()
+		reopen(ctx)
+		Expect(db.CopyUnusedStamps(ctx, idx, dst)).To(Equal(int64(3)))
+		Expect(read(ctx, telem.TimeRangeMax)).To(Equal(seconds(10, 11, 12)))
 	})
 
 	It(
