@@ -1855,7 +1855,6 @@ jobs:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
-  # A Core change does not start it, so only a full run tests the installer with it.
   windows-installer:
     name: Windows installer
     needs: changes
