@@ -204,6 +204,20 @@ var _ = Describe("Check: the conversion of a clock that fell back and rolled", f
 			},
 			map[int]telem.TimeStamp{5: 115 * second, 6: 120 * second},
 		),
+		Entry("when the search lands past the start, so the last two get no stamp",
+			rolledFall{
+				stamps: []telem.TimeStamp{
+					100 * second,
+					120 * second,
+					110 * second,
+					130 * second,
+					140 * second,
+				},
+				records: [][2]int{{1, 5}},
+				clock:   [][2]int{{0, 5}},
+			},
+			map[int]telem.TimeStamp{1: 130 * second, 2: 140 * second},
+		),
 	)
 	It("Should give each sample that it keeps the stamp that v0.62.1 gives it", func() {
 		var kept, timed, rolled int
