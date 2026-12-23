@@ -262,7 +262,6 @@ export class Latest {
   /** Releases the channel's stream. */
   close(): void {
     this.clockStamps = new cacheStamps.Index();
-    this.unstamped.clear();
     this.timeReads = [];
     this.found = false;
     this.restart(null);
@@ -504,6 +503,7 @@ export class Latest {
     this.shown = false;
     this.snapshot = null;
     this.carried = null;
+    this.unstamped.clear();
     if (this.stamps != null) this.stamps = new cacheStamps.Stamps();
   }
 

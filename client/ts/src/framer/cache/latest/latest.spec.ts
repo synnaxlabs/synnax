@@ -1438,18 +1438,16 @@ describe("Latest", () => {
           clockOnly: true,
         });
 
-      // Returns the four samples of a writer ahead of its stamps, with no time range.
-      const samples = (core: SyntheticCore): framer.Frame =>
-        new framer.Frame(
-          core.data[0].key,
-          new Series({
-            data: new Float32Array(4),
-            dataType: DataType.FLOAT32,
-            alignment: LATE,
-            timeRange: TimeRange.ZERO,
-            clock: core.index.key,
-          }),
-        );
+      // Returns the four samples from the given one on of a writer ahead of its stamps,
+      // with no time range.
+      const samples = (core: SyntheticCore, from: number = 0): Series =>
+        new Series({
+          data: new Float32Array(4),
+          dataType: DataType.FLOAT32,
+          alignment: LATE + BigInt(from),
+          timeRange: TimeRange.ZERO,
+          clock: core.index.key,
+        });
 
       // Returns the stamps of the samples [from, to), one millisecond apart.
       const stamps = (core: SyntheticCore, from: number, to: number): Series => {
@@ -1498,7 +1496,7 @@ describe("Latest", () => {
               .poll(() => latest.value().status.variant, POLL)
               .toBe("success");
             await expect.poll(() => core.streams(core.data[0].key), POLL).toBe(true);
-            core.stream(samples(core));
+            core.stream(new framer.Frame(core.data[0].key, samples(core)));
             await expect.poll(() => latest.value().series.length, POLL).toBe(14);
             expect(timedOf(latest).slice(-4)).toEqual([null, null, null, null]);
             const before = { notified, reads: reads() };
@@ -1521,6 +1519,36 @@ describe("Latest", () => {
           }
         },
       );
+
+      it("should time samples whose stamps come with the next samples", async () => {
+        const core = createClockCore();
+        const { key } = core.data[0];
+        const { open, close, reads } = createLatest(core);
+        const latest = open(10);
+        try {
+          await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
+          await expect.poll(() => core.streams(key), POLL).toBe(true);
+          const before = reads();
+          core.stream(new framer.Frame(key, samples(core)));
+          core.stream(
+            new framer.Frame(
+              [key, core.index.key],
+              [samples(core, 4), stamps(core, 0, 4)],
+            ),
+          );
+          await expect
+            .poll(() => timedOf(latest).slice(-8), POLL)
+            .toEqual([...EXPECTED, null, null, null, null]);
+          core.stream(new framer.Frame(core.index.key, stamps(core, 4, 8)));
+          await expect
+            .poll(() => timedOf(latest).slice(-8), POLL)
+            .toEqual(Array.from(stamps(core, 0, 8)));
+          expect(reads()).toBe(before);
+        } finally {
+          latest.close();
+          await close();
+        }
+      });
     });
 
     it("should wait to read the time again after a read that does not stamp", async () => {
