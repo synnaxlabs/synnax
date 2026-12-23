@@ -19,12 +19,10 @@ import {
 } from "@synnaxlabs/client";
 import {
   createEmptyRole,
-  createOldChannels,
   createTestClient,
   createTestClientAs,
   createTestClientWithPolicy,
   createTestUser,
-  newIndexedPair,
   newStoredChannel,
   RoleClients,
 } from "@synnaxlabs/client/testutil";
@@ -87,11 +85,6 @@ const createChannel = async (
     dataType: DataType.FLOAT32,
     ...overrides,
   });
-
-/** Creates an index channel of an earlier release, and a data channel on it. */
-const createIndexed = async (): Promise<
-  [channelClient.Channel, channelClient.Channel]
-> => await newIndexedPair(client, DataType.FLOAT32);
 
 /** Creates a LabJack T7 that reads ch on a port, so it blocks a delete of ch. */
 const createLabJack = async (ch: channelClient.Channel) => {
@@ -445,13 +438,11 @@ describe("channel/tree", () => {
     });
 
     it("wraps a long channel name inside the dialog", async () => {
-      const [ch] = await createOldChannels(client, [
-        {
-          name: `${uniqueName("ch")}_${"pressure_".repeat(12)}`,
-          dataType: DataType.FLOAT32,
-          virtual: true,
-        },
-      ]);
+      const ch = await client.channels.create({
+        name: `${uniqueName("ch")}_${"pressure_".repeat(12)}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
       const task = await createReadTask(client, [ch.key]);
       // A task delete also needs update on the task's rack, which the user lacks.
       const userClient = await createTestClientWithPolicy(client, {
@@ -575,7 +566,7 @@ describe("channel/tree", () => {
       expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
     });
 
-    it("offers no Delete too for a blocker that the delete cannot remove", async () => {
+    it("offers no choice for a blocker that the delete cannot remove", async () => {
       const index = await createChannel();
       const device = await createLabJack(index);
       await openDelete(client, [index]);
@@ -588,33 +579,19 @@ describe("channel/tree", () => {
       expect((await client.channels.retrieve(index.key)).key).toBe(index.key);
     });
 
-    it("says what to do when only some blockers offer Delete too", async () => {
-      const [index, data] = await createIndexed();
-      await createLabJack(index);
-
-      await openDelete(client, [index]);
-      await screen.findByRole("checkbox", { name: `${data.name} Delete too` });
+    it("says what to do when only some blockers offer a choice", async () => {
+      const ch = await createChannel();
+      await createLabJack(ch);
+      const task = await createReadTask(client, [ch.key]);
+      await openDelete(client, [ch]);
+      await findChoiceOf(task.name);
       await clickDelete();
       await screen.findByText("2 records block the delete");
       screen.getByText(
-        'Check "Delete too" where it shows, remove the channel from the rest, or ' +
-          "cancel.",
+        'Select "Remove from task" or "Delete task" where it shows, remove the ' +
+          "channel from the rest, or cancel.",
       );
-      expect((await client.channels.retrieve(index.key)).key).toBe(index.key);
-    });
-
-    // The device uses only the index, which the user opened the delete on.
-    it("names one channel to remove after Delete too picks a second", async () => {
-      const [index, data] = await createIndexed();
-      await createLabJack(index);
-
-      await openDelete(client, [index]);
-      fireEvent.click(
-        await screen.findByRole("checkbox", { name: `${data.name} Delete too` }),
-      );
-      await clickDelete();
-      await screen.findByText("1 record blocks the delete");
-      screen.getByText("Remove the channel from it, or cancel.");
+      expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
     });
 
     it("focuses the pick of the first blocker when the records arrive", async () => {
@@ -694,11 +671,11 @@ describe("channel/tree", () => {
     });
 
     it("keeps the records listed when a plan after a pick fails", async () => {
-      const [ch, data] = await createIndexed();
-
+      const ch = await createVirtualChannel(client);
+      const task = await createReadTask(client, [ch.key]);
       const { userClient, retrieve, grantRetrieve } = await createChannelUser(
         ch,
-        channelClient.resourceID(data.key),
+        taskClient.resourceID(task.key),
       );
       assertDefined(Item.ContextMenu);
       await renderTreeContextMenu(Item.ContextMenu, {
@@ -706,16 +683,13 @@ describe("channel/tree", () => {
         resources: [createResource(channelClient.resourceID(ch.key), ch.name)],
       });
       fireEvent.click(await screen.findByText("Delete"));
-      const pick = await screen.findByRole("checkbox", {
-        name: `${data.name} Delete too`,
-      });
+      await findChoiceOf(task.name);
+      await waitForDelete();
       // The plan needs retrieve on the channel, so losing it fails the next plan.
       await client.access.policies.delete(retrieve.key);
-      pick.focus();
-      fireEvent.click(pick);
+      await pickChoice(task.name, "Delete task");
       const failed = "Failed to update the records";
       await screen.findByText(failed);
-      expect(pick).toHaveFocus();
       expect(findLastButton("Delete")).toHaveAttribute("aria-disabled", "true");
       await grantRetrieve();
       fireEvent.click(findLastButton("Try again"));
@@ -723,37 +697,9 @@ describe("channel/tree", () => {
       await waitFor(() =>
         expect(findLastButton("Delete").getAttribute("aria-disabled")).toBeNull(),
       );
-      expect(pick).toBeChecked();
-    });
-
-    it("keeps the records listed while the names of new records load", async () => {
-      const [index, data] = await createIndexed();
-
-      const task = await createReadTask(client, [data.key]);
-      await openDelete(client, [index]);
-      const pick = await screen.findByRole("checkbox", {
-        name: `${data.name} Delete too`,
-      });
-      // Until the task that the pick brings shows, each change keeps the channel in
-      // view and Delete locked.
-      const early = new Set<string>();
-      const observer = new MutationObserver(() => {
-        if (screen.queryByText(task.name) != null) return;
-        if (!screen.queryAllByText(data.name).some((el) => el.checkVisibility()))
-          early.add("records hidden");
-        if (findLastButton("Delete").getAttribute("aria-disabled") !== "true")
-          early.add("Delete open");
-      });
-      observer.observe(document.body, {
-        subtree: true,
-        childList: true,
-        attributes: true,
-        characterData: true,
-      });
-      fireEvent.click(pick);
-      await screen.findByText(task.name);
-      observer.disconnect();
-      expect([...early]).toEqual([]);
+      expect(await findChoiceOf(task.name)).toHaveAccessibleName(
+        `${task.name} Delete task`,
+      );
     });
 
     it("plans again on Delete after a listed record is deleted elsewhere", async () => {
