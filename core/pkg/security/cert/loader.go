@@ -129,13 +129,13 @@ func (l *Loader) LoadCAPair() (*x509.Certificate, crypto.PrivateKey, error) {
 }
 
 // LoadCAs loads every CA certificate in the CA certificate file, in file order. Bytes
-// that are not a PEM block are ignored.
-func (l *Loader) LoadCAs() ([]*x509.Certificate, error) {
+// that are not a PEM block are ignored. Each error wraps ErrInvalid.
+func (l *Loader) LoadCAs() (certs []*x509.Certificate, err error) {
+	defer func() { err = errors.Mark(err, ErrInvalid) }()
 	certBytes, err := l.readAll(l.cfg.CACertPath)
 	if err != nil {
 		return nil, err
 	}
-	var certs []*x509.Certificate
 	for {
 		var block *pem.Block
 		if block, certBytes = pem.Decode(certBytes); block == nil {
@@ -160,7 +160,7 @@ func (l *Loader) LoadNodePair() (*x509.Certificate, crypto.PrivateKey, error) {
 	return c, k, nil
 }
 
-// LoadNodeTLS loads the node TLS certificate.
+// LoadNodeTLS loads the node TLS certificate. Each error wraps ErrInvalid.
 func (l *Loader) LoadNodeTLS() (*tls.Certificate, error) {
 	c, err := l.loadTLS(l.cfg.NodeCertPath, l.cfg.NodeKeyPath)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -218,7 +218,8 @@ func (l *Loader) loadX509(
 	return certParsed, c.PrivateKey, nil
 }
 
-func (l *Loader) loadTLS(certPath, keyPath string) (*tls.Certificate, error) {
+func (l *Loader) loadTLS(certPath, keyPath string) (_ *tls.Certificate, err error) {
+	defer func() { err = errors.Mark(err, ErrInvalid) }()
 	certPEM, err := l.readAll(certPath)
 	if err != nil {
 		return nil, err

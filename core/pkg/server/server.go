@@ -170,7 +170,8 @@ type Server struct {
 }
 
 // Serve starts a new server using the provided configuration. If the configuration
-// is invalid, an error is returned. To stop the server, call the Close method.
+// is invalid, an error is returned. It returns a *PortInUseError when another program
+// holds the port of a Listener. To stop the server, call the Close method.
 func Serve(cfgs ...Config) (*Server, error) {
 	cfg, err := config.New(defaultConfig(), cfgs...)
 	if err != nil {
@@ -192,7 +193,7 @@ func (s *Server) start() (err error) {
 	s.listeners = make([]net.Listener, 0, len(s.Listeners))
 	s.addresses = make([]xnet.Address, 0, len(s.Listeners))
 	for _, l := range s.Listeners {
-		bound, err := net.Listen("tcp", l.bindAddress())
+		bound, err := listen(l)
 		if err != nil {
 			// Closing the opened listeners unblocks their serve goroutines; cancel then
 			// tears down the signal context so a partial bind leaves nothing running.

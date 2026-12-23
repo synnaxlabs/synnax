@@ -1,0 +1,88 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package server
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"time"
+
+	psnet "github.com/shirou/gopsutil/v4/net"
+	"github.com/shirou/gopsutil/v4/process"
+	"github.com/synnaxlabs/x/errors"
+)
+
+// PortInUseError is the error of a Serve that cannot bind a port because another
+// program holds it.
+type PortInUseError struct {
+	cause error
+	// Program is the name of the program that holds the port. It is empty when the Core
+	// cannot read the name.
+	Program string
+	// Port is the port that the program holds.
+	Port uint16
+}
+
+// Error implements error.
+func (e *PortInUseError) Error() string {
+	program := e.Program
+	if program == "" {
+		program = "another program"
+	}
+	message := fmt.Sprintf("port %d is in use by %s", e.Port, program)
+	if e.cause != nil {
+		message += ": " + e.cause.Error()
+	}
+	return message
+}
+
+// Unwrap returns the error of the operating system.
+func (e *PortInUseError) Unwrap() error { return e.cause }
+
+// holderTimeout bounds the search for the program that holds a port.
+const holderTimeout = 5 * time.Second
+
+// listen binds the port of l. It returns a *PortInUseError when another program holds
+// the port.
+func listen(l Listener) (net.Listener, error) {
+	lis, err := net.Listen("tcp", l.bindAddress())
+	if err == nil || !isPortInUse(err) {
+		return lis, err
+	}
+	program, holderErr := portHolder(*l.Address.Port)
+	return nil, &PortInUseError{
+		Port:    *l.Address.Port,
+		Program: program,
+		cause:   errors.Combine(err, holderErr),
+	}
+}
+
+// portHolder returns the name of the program that listens on port, or an empty name
+// when it finds none.
+func portHolder(port uint16) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), holderTimeout)
+	defer cancel()
+	conns, err := psnet.ConnectionsWithContext(ctx, "tcp")
+	if err != nil {
+		return "", err
+	}
+	for _, c := range conns {
+		if c.Status != "LISTEN" || c.Laddr.Port != uint32(port) || c.Pid <= 0 {
+			continue
+		}
+		p, err := process.NewProcessWithContext(ctx, c.Pid)
+		if err != nil {
+			return "", err
+		}
+		return p.NameWithContext(ctx)
+	}
+	return "", nil
+}

@@ -12,12 +12,14 @@ package cert_test
 import (
 	"bytes"
 	"encoding/pem"
+	"os"
 	"path"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -68,6 +70,45 @@ var _ = Describe("Loader", func() {
 		It("Should return an error when no certificates exist", func() {
 			l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
 			Expect(l.TrustAnchorsPEM()).Error().To(MatchError(validate.ErrValidation))
+		})
+	})
+
+	Describe("ErrInvalid", func() {
+		// MatchError uses the standard errors.Is, which does not see a mark.
+		beInvalid := MatchError(
+			func(err error) bool { return errors.Is(err, cert.ErrInvalid) },
+			"cert.ErrInvalid",
+		)
+
+		It("Should match when a file is missing", func() {
+			l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
+			Expect(l.LoadCAs()).Error().To(And(MatchError(os.ErrNotExist), beInvalid))
+			Expect(l.LoadNodeTLS()).Error().
+				To(And(MatchError(os.ErrNotExist), beInvalid))
+		})
+
+		It("Should match when a file is damaged", func() {
+			testutil.GenerateCerts(fs)
+			cfg := cert.DefaultLoaderConfig
+			damaged := []byte(
+				"-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
+			)
+			for _, name := range []string{cfg.CACertPath, cfg.NodeCertPath} {
+				f := MustSucceed(fs.Open(
+					path.Join(cfg.CertsDir, name),
+					os.O_CREATE|os.O_TRUNC|os.O_WRONLY,
+				))
+				Expect(f.Write(damaged)).To(Equal(len(damaged)))
+				Expect(f.Close()).To(Succeed())
+			}
+			l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
+			Expect(l.LoadCAs()).Error().To(beInvalid)
+			Expect(l.LoadNodeTLS()).Error().To(beInvalid)
+			f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+				FS:    fs,
+				Hosts: []string{"localhost"},
+			}))
+			Expect(f.CreateAll()).To(beInvalid)
 		})
 	})
 })
