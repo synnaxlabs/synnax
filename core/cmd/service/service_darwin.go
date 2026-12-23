@@ -12,6 +12,7 @@
 package service
 
 import (
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -38,7 +39,7 @@ func ConfigDir() string { return core().Dir() }
 // ConfigPath returns the full path to the service config file.
 func ConfigPath() string { return core().ConfigPath() }
 
-// customize adds the command that launchd runs.
+// customize adds the commands that launchd runs.
 func customize(group, _ *cobra.Command) {
 	group.AddCommand(&cobra.Command{
 		Use:    "run",
@@ -61,6 +62,20 @@ func customize(group, _ *cobra.Command) {
 				StopTimeout: macos.ExitTimeout - 10*time.Second,
 				Ready:       core().Update,
 			})
+		},
+	}, &cobra.Command{
+		Use:    "control",
+		Short:  "Answer one request of a user of this computer, for launchd",
+		Args:   cobra.NoArgs,
+		Hidden: true,
+		RunE: func(c *cobra.Command, _ []string) error {
+			c.SilenceUsage = true
+			// launchd gives the connection of the user as the standard input.
+			conn, err := net.FileConn(os.Stdin)
+			if err != nil {
+				return err
+			}
+			return errors.Combine(core().Answer(conn), conn.Close())
 		},
 	})
 }
@@ -105,10 +120,11 @@ func uninstall() error {
 	return core().Uninstall()
 }
 
-// Start starts the Core service. It returns at the launch, before the Core serves.
+// Start starts the Core service. It returns at the launch, before the Core serves. For
+// a user other than root, the control job of the service does it.
 func Start() error {
-	if err := requireAdministrator(); err != nil {
-		return err
+	if os.Geteuid() != 0 {
+		return core().RequestStart()
 	}
 	return core().Start()
 }

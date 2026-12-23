@@ -148,8 +148,13 @@ func (h Host) Install(binary string) error {
 }
 
 // Update makes the job files of the service match this version of the Core. launchd
-// reads them at the next start of the service.
-func (h Host) Update() error { return h.writeJob(coreLabel, h.coreJob()) }
+// reads the one of the Core at the next start of the service.
+func (h Host) Update() error {
+	if _, err := h.writeJob(coreLabel, h.coreJob()); err != nil {
+		return err
+	}
+	return h.updateControl()
+}
 
 // Uninstall stops the Core and removes the service, its binary, and a hold. It keeps
 // the config, the data, and the logs.
@@ -158,6 +163,10 @@ func (h Host) Uninstall() error {
 		return err
 	} else if !installed {
 		return errNotInstalled
+	}
+	// No user can start the Core again after the stop.
+	if err := h.removeControl(); err != nil {
+		return err
 	}
 	if err := h.Stop(); err != nil {
 		return err
@@ -323,18 +332,18 @@ const (
 	jobMode    = 0o644
 )
 
-// writeJob writes the job file of label when its content differs. launchd refuses a
-// file that a user other than root can write.
-func (h Host) writeJob(label, job string) error {
+// writeJob writes the job file of label, and reports whether its content differed.
+// launchd refuses a file that a user other than root can write.
+func (h Host) writeJob(label, job string) (bool, error) {
 	path := h.jobPath(label)
 	old, err := os.ReadFile(path)
 	if errors.Skip(err, os.ErrNotExist) != nil {
-		return err
+		return false, err
 	}
 	if string(old) == job {
-		return nil
+		return false, nil
 	}
-	return xfs.ReplaceFile(path, strings.NewReader(job), jobMode)
+	return true, xfs.ReplaceFile(path, strings.NewReader(job), jobMode)
 }
 
 // copyBinary copies the Core at src to Binary. The copy has no quarantine flag, which

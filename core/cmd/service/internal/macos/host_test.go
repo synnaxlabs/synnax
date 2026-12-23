@@ -180,6 +180,7 @@ var _ = Describe("Host", func() {
 
 		It("Should load the job, and start a job that launchd has", func() {
 			Expect(host.Install(core)).To(Succeed())
+			launchctl.calls()
 			Expect(host.Start()).To(Succeed())
 			Expect(launchctl.calls()).To(ConsistOf("bootstrap system " + plist))
 			Expect(host.Start()).To(Succeed())
@@ -248,6 +249,7 @@ var _ = Describe("Host", func() {
 	Describe("Hold", func() {
 		It("Should turn the job off until the hold ends", func() {
 			Expect(host.Install(core)).To(Succeed())
+			launchctl.calls()
 			Expect(launch.Hold(host.StateDir(), host)).To(Succeed())
 			Expect(launchctl.calls()).To(ConsistOf("disable " + coreTarget))
 			Expect(MustSucceed(installation.ReadHold(host.StateDir())).StartType).

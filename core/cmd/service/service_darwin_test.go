@@ -51,6 +51,8 @@ var _ = Describe("macOS service", func() {
 		Expect(found).To(BeFalse())
 		Expect(service.CheckHold()).To(Succeed())
 		Expect(execute("status")).To(ContainSubstring("Status:  Not installed"))
+		Expect(execute("start")).Error().
+			To(MatchError(ContainSubstring("the Core service is not installed")))
 	})
 
 	DescribeTable("Commands that need root", func(args ...string) {
@@ -62,18 +64,16 @@ var _ = Describe("macOS service", func() {
 	},
 		Entry("install", "install"),
 		Entry("uninstall", "uninstall"),
-		Entry("start", "start"),
 		Entry("stop", "stop"),
 		Entry("hold", "stop", "--hold"),
 	)
 
-	It("Should refuse to start or stop for a user", func() {
+	It("Should refuse to stop for a user", func() {
 		if os.Geteuid() == 0 {
 			Skip("root can change the service of this computer")
 		}
-		const message = "run this command as an administrator, with sudo"
-		Expect(service.Start()).To(MatchError(message))
-		Expect(service.Stop()).To(MatchError(message))
+		Expect(service.Stop()).
+			To(MatchError("run this command as an administrator, with sudo"))
 	})
 
 	It("Should list the commands that a person uses", func() {
@@ -83,6 +83,6 @@ var _ = Describe("macOS service", func() {
 		} {
 			Expect(out).To(MatchRegexp(`(?m)^  ` + name + ` `))
 		}
-		Expect(out).ToNot(MatchRegexp(`(?m)^  run `))
+		Expect(out).ToNot(MatchRegexp(`(?m)^  (run|control) `))
 	})
 })
