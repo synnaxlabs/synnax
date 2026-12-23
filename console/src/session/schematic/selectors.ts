@@ -21,6 +21,7 @@ import { useSelector, useStore } from "react-redux";
 import {
   type LayersState,
   type LegendState,
+  type Lens,
   SLICE_NAME,
   type SliceState,
   type State,
@@ -157,6 +158,10 @@ const selectTooltipsDisabled = (params: KeyedSelectorParams): boolean =>
   selectState(params).tooltipsDisabled;
 
 export const useSelectTooltipsDisabled = createSelector(selectTooltipsDisabled);
+
+const selectLens = (params: KeyedSelectorParams): Lens => selectState(params).lens;
+
+export const useSelectLens = createSelector(selectLens);
 
 const selectSnap = (params: KeyedSelectorParams): Diagram.snap.State =>
   selectState(params).snap;

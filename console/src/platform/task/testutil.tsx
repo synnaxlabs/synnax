@@ -224,7 +224,6 @@ export const createTaskStatus = (
       running: false,
       cmd: "",
       configHash: "",
-      rack: 0,
       ...details,
     },
   };
@@ -239,7 +238,6 @@ const DEFAULT_TASK_FORM_VALUES: TaskFormValues = {
   key: undefined,
   name: "Test Task",
   type: "test",
-  rack: 0,
   configHash: "",
   status: createTaskStatus({
     variant: "disabled",
@@ -606,7 +604,7 @@ export const preloadForms = async (forms: Forms): Promise<void> => {
  * it from the render helper of any spec that queries form fields.
  */
 export const awaitEditableForm = async (): Promise<void> => {
-  await screen.findAllByRole("textbox", { name: /^Name/u });
+  await screen.findByRole("textbox", { name: "Name" });
 };
 
 /**

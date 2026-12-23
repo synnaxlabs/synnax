@@ -12,7 +12,7 @@ from playwright.sync_api import Locator
 import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import Schematic, Valve, stored_node
-from framework.utils import create_indexed_pair
+from framework.utils import create_channel
 from x import random_name
 
 
@@ -49,18 +49,13 @@ class ChannelsAndClipboard(ConsoleCase):
     def setup(self) -> None:
         super().setup()
         self.base = f"clipboard_{random_name()}"
-        self.state_ch = create_indexed_pair(
+        self.state_ch = create_channel(
             self.client, f"{self.base}_state", data_type=sy.DataType.UINT8
         )
-        self.cmd_ch = create_indexed_pair(
+        self.cmd_ch = create_channel(
             self.client, f"{self.base}_cmd", data_type=sy.DataType.UINT8
         )
-        self.created = [
-            self.state_ch.index,
-            self.state_ch.key,
-            self.cmd_ch.index,
-            self.cmd_ch.key,
-        ]
+        self.created = [self.state_ch.key, self.cmd_ch.key]
 
     def teardown(self) -> None:
         with self._try_to("delete the channels"):

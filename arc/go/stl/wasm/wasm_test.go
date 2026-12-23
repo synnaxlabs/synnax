@@ -141,7 +141,13 @@ func newHarnessOn(
 	stringsMod := MustSucceed(stlstrings.NewHost(ctx, wasmRT, stringsState, nil))
 	mathMod := MustSucceed(stlmath.NewHost(ctx, wasmRT))
 	errorsMod := MustSucceed(stlerrors.NewHost(ctx, wasmRT, nil))
-	MustSucceed(stltime.NewHost(ctx, wasmRT, stringsState, discardReport))
+	MustSucceed(stltime.NewHost(
+		ctx,
+		wasmRT,
+		stringsState,
+		channelState,
+		discardReport,
+	))
 	channelMod := MustSucceed(channels.NewHost(ctx, wasmRT, channelState, stringsState))
 
 	guest := MustSucceed(wasmRT.Instantiate(ctx, prog.WASM))
@@ -274,7 +280,13 @@ func newTextHarness(
 	stringsMod := MustSucceed(stlstrings.NewHost(ctx, wasmRT, stringsState, nil))
 	mathMod := MustSucceed(stlmath.NewHost(ctx, wasmRT))
 	errorsMod := MustSucceed(stlerrors.NewHost(ctx, wasmRT, nil))
-	MustSucceed(stltime.NewHost(ctx, wasmRT, stringsState, discardReport))
+	MustSucceed(stltime.NewHost(
+		ctx,
+		wasmRT,
+		stringsState,
+		channelState,
+		discardReport,
+	))
 	channelMod := MustSucceed(channels.NewHost(ctx, wasmRT, channelState, stringsState))
 
 	guest := MustSucceed(wasmRT.Instantiate(ctx, prog.WASM))
@@ -3155,8 +3167,9 @@ stage {
 				}`)
 
 					h := newHarness(ctx, g, chans,
-						channels.Digest{Key: 100, Index: 101, DataType: telem.Int32T},
+						channels.Digest{Key: 100, DataType: telem.Int32T},
 					)
+					h.ChannelState().SetClock(100, 101)
 					DeferCleanup(h.Close)
 
 					h.Execute(ctx, "write_indexed")
@@ -3191,8 +3204,9 @@ stage {
 				}`)
 
 					h := newHarness(ctx, g, chans,
-						channels.Digest{Key: 200, Index: 201, DataType: telem.Int32T},
+						channels.Digest{Key: 200, DataType: telem.Int32T},
 					)
+					h.ChannelState().SetClock(200, 201)
 					DeferCleanup(h.Close)
 
 					h.Execute(ctx, "write_ts")
@@ -3234,9 +3248,11 @@ stage {
 				}`)
 
 					h := newHarness(ctx, g, chans,
-						channels.Digest{Key: 10, Index: 11, DataType: telem.Int32T},
-						channels.Digest{Key: 20, Index: 21, DataType: telem.Int32T},
+						channels.Digest{Key: 10, DataType: telem.Int32T},
+						channels.Digest{Key: 20, DataType: telem.Int32T},
 					)
+					h.ChannelState().SetClock(10, 11)
+					h.ChannelState().SetClock(20, 21)
 					DeferCleanup(h.Close)
 
 					h.Execute(ctx, "multi_write")
@@ -3275,8 +3291,9 @@ stage {
 				}`)
 
 					h := newHarness(ctx, g, chans,
-						channels.Digest{Key: 300, Index: 301, DataType: telem.Int32T},
+						channels.Digest{Key: 300, DataType: telem.Int32T},
 					)
+					h.ChannelState().SetClock(300, 301)
 					DeferCleanup(h.Close)
 
 					n := h.CreateNode(ctx, "seq_write")
@@ -3322,8 +3339,9 @@ stage {
 				}`)
 
 				h := newHarness(ctx, g, chans,
-					channels.Digest{Key: 700, Index: 701, DataType: telem.Int32T},
+					channels.Digest{Key: 700, DataType: telem.Int32T},
 				)
+				h.ChannelState().SetClock(700, 701)
 				DeferCleanup(h.Close)
 
 				h.Execute(ctx, "i32_write")
@@ -3352,8 +3370,9 @@ stage {
 				}`)
 
 				h := newHarness(ctx, g, chans,
-					channels.Digest{Key: 800, Index: 801, DataType: telem.Uint8T},
+					channels.Digest{Key: 800, DataType: telem.Uint8T},
 				)
+				h.ChannelState().SetClock(800, 801)
 				DeferCleanup(h.Close)
 
 				h.Execute(ctx, "u8_write")
@@ -3384,8 +3403,9 @@ stage {
 				}`)
 
 				h := newHarness(ctx, g, chans,
-					channels.Digest{Key: 1100, Index: 1101, DataType: telem.Float64T},
+					channels.Digest{Key: 1100, DataType: telem.Float64T},
 				)
+				h.ChannelState().SetClock(1100, 1101)
 				DeferCleanup(h.Close)
 
 				h.Execute(ctx, "f64_write")
@@ -3414,8 +3434,9 @@ stage {
 				}`)
 
 				h := newHarness(ctx, g, chans,
-					channels.Digest{Key: 1200, Index: 1201, DataType: telem.Float32T},
+					channels.Digest{Key: 1200, DataType: telem.Float32T},
 				)
+				h.ChannelState().SetClock(1200, 1201)
 				DeferCleanup(h.Close)
 
 				h.Execute(ctx, "f32_write")
@@ -3463,7 +3484,7 @@ stage {
 				}`)
 
 					h := newHarness(ctx, g, chans,
-						channels.Digest{Key: 900, Index: 0, DataType: telem.Int32T},
+						channels.Digest{Key: 900, DataType: telem.Int32T},
 					)
 					DeferCleanup(h.Close)
 
@@ -3633,8 +3654,9 @@ stage {
 				}`)
 
 					h := newHarness(ctx, g, chans,
-						channels.Digest{Key: 1000, Index: 1001, DataType: telem.Int32T},
+						channels.Digest{Key: 1000, DataType: telem.Int32T},
 					)
+					h.ChannelState().SetClock(1000, 1001)
 					DeferCleanup(h.Close)
 
 					h.Execute(ctx, "imperative_vs_decl")

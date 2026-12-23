@@ -266,14 +266,14 @@ func (r *partRoot) read(ctx context.Context) ([]int64, error) {
 	return values, nil
 }
 
-// switchLog moves the clock past the age of a log until a new head reads whole. An
-// empty log does not switch, so switchLog first writes a sample to channel 100. A
-// switch that the open or an earlier call asked for waits for that sample, so switchLog
-// waits for two.
+// switchLog moves the clock past the age of a log until the state takes the parts of a
+// new head. An empty log does not switch, so switchLog first writes a sample to channel
+// 100. A switch that the open or an earlier call asked for waits for that sample, so
+// switchLog waits for two.
 func (r *partRoot) switchLog(ctx context.Context) {
 	GinkgoHelper()
 	for range 2 {
-		last := waitNewest(r.FS)
+		last := r.taken.count()
 		r.filled++
 		Expect(write(
 			ctx,
@@ -286,9 +286,9 @@ func (r *partRoot) switchLog(ctx context.Context) {
 			partChannels...,
 		)).To(Succeed())
 		// The log can start its age after the head is in the root.
-		Eventually(func() uint64 {
+		Eventually(func() int {
 			r.clock.Advance(25 * time.Hour)
-			return waitNewest(r.FS)
+			return r.taken.count()
 		}).Should(BeNumerically(">", last))
 	}
 }
@@ -449,7 +449,7 @@ var _ = Describe("Forgotten segments", func() {
 		deleteStamp := func() error {
 			return r.db.DeleteTimeRange(ctx, []cesium.ChannelKey{1}, nil, second)
 		}
-		refused := MatchError(ContainSubstring("channel <2>: depends on the index"))
+		refused := MatchError(ContainSubstring("channel <2>: needs these timestamps"))
 		Expect(deleteStamp()).To(refused)
 		r.reopen(ctx)
 		Expect(deleteStamp()).To(refused)

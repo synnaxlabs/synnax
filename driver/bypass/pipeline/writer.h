@@ -165,7 +165,7 @@ public:
         publish([bus = this->bus, origin = this->origin](const x::telem::Frame &f) {
             bus->publish(f, *origin);
         }) {
-        this->bus->open_writer(this->origin);
+        this->bus->open_writer(this->id);
     }
 
     /// @brief publishes fr to the bus and queues a copy of it for the Core.
@@ -219,7 +219,7 @@ public:
     }
 
 private:
-    /// @brief closes the gate of this writer and removes its counters from the bus.
+    /// @brief closes the gate of this writer and its stretch on the bus.
     /// The spool filter first keeps the authority that this writer holds now, so the
     /// queue spools with it.
     void close_gate() {
@@ -237,27 +237,22 @@ using RetrieveChannels = std::function<
         const std::shared_ptr<freighter::Canceler> &
     )>;
 
-/// @brief retrieves the channels of a writer and registers their clocks with the bus
-/// before it opens the writer on the Core, so a transient Core error fails the open and
-/// the forwarder backs off. A failed retrieve gives the channels the clocks that the
-/// bus kept from an earlier retrieve. Once the clocks are registered, it only opens.
-/// open_writer is called from one forwarder thread, and channels from any thread.
-class ClockFactory final : public ::driver::pipeline::WriterFactory {
+/// @brief retrieves the channels of a writer before it opens the writer on the Core, so
+/// a transient Core error fails the open and the forwarder backs off. Once it has the
+/// channels, it only opens. open_writer is called from one forwarder thread, and
+/// channels from any thread.
+class ChannelFactory final : public ::driver::pipeline::WriterFactory {
     std::shared_ptr<::driver::pipeline::WriterFactory> server;
-    std::shared_ptr<Bus> bus;
     RetrieveChannels retrieve_channels;
     mutable std::mutex mu;
     std::vector<synnax::channel::Channel> retrieved;
 
 public:
-    ClockFactory(
+    ChannelFactory(
         std::shared_ptr<::driver::pipeline::WriterFactory> server,
-        std::shared_ptr<Bus> bus,
         RetrieveChannels retrieve_channels
     ):
-        server(std::move(server)),
-        bus(std::move(bus)),
-        retrieve_channels(std::move(retrieve_channels)) {}
+        server(std::move(server)), retrieve_channels(std::move(retrieve_channels)) {}
 
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
     open_writer(
@@ -266,11 +261,7 @@ public:
     ) override {
         if (this->channels().empty()) {
             auto [channels, err] = this->retrieve_channels(config.channels, canceler);
-            if (err) {
-                this->bus->restore_clocks(config.channels);
-                return {nullptr, err};
-            }
-            this->bus->register_channels(channels);
+            if (err) return {nullptr, err};
             std::lock_guard lock(this->mu);
             this->retrieved = std::move(channels);
         }
@@ -303,13 +294,8 @@ inline spool::Header segment_header(
     const std::vector<std::vector<synnax::channel::Key>> &time_groups,
     const std::unordered_map<synnax::channel::Key, x::telem::DataType> &data_types
 ) {
-    std::unordered_set<synnax::channel::Key> keys;
-    for (const auto &ch: channels)
-        keys.insert(ch.key);
     for (const auto &ch: channels) {
-        const auto index = ch.is_index ? ch.key : ch.index;
         base.channels.push_back(ch.key);
-        base.indexes.push_back(keys.contains(index) ? index : 0);
         const auto named = data_types.find(ch.key);
         base.data_types.push_back(
             named == data_types.end() ? ch.data_type : named->second
@@ -325,8 +311,7 @@ inline spool::Header segment_header(
 /// the first Core open, and returns once it succeeds, fails for good, or fails with a
 /// transient error; later opens run in the background. Injects the group identity
 /// into writer configs for Core-side deduplication and threads control::States into
-/// writers for short-circuit authority updates. The bus stamps the clock of each
-/// channel as the Core does, once the Core gives the channel.
+/// writers for short-circuit authority updates.
 class WriterFactory final : public ::driver::pipeline::WriterFactory {
     std::shared_ptr<::driver::pipeline::WriterFactory> server;
     std::shared_ptr<Bus> bus;
@@ -361,7 +346,6 @@ public:
     ) override {
         auto cfg = config;
         if (this->group != 0 && cfg.subject.group == 0) cfg.subject.group = this->group;
-        this->bus->register_keys(cfg.channels);
         auto forwarder_cfg = this->forwarder;
         const auto id = this->states->writer_id();
         forwarder_cfg.on_open = [states = this->states, subject = cfg.subject, id] {
@@ -370,17 +354,10 @@ public:
         forwarder_cfg.on_close = [states = this->states, subject = cfg.subject, id] {
             states->closed_on_core(subject, id);
         };
-        auto clock = std::make_shared<ClockFactory>(
+        auto opener = std::make_shared<ChannelFactory>(
             this->server,
-            this->bus,
             this->retrieve_channels
         );
-        forwarder_cfg.channel_indexes = [clock] {
-            std::unordered_map<std::uint32_t, std::uint32_t> known;
-            for (const auto &ch: clock->channels())
-                known[ch.key] = ch.is_index ? ch.key : ch.index;
-            return known;
-        };
         std::shared_ptr<SubjectFilter> filter;
         if (this->spool.spool != nullptr) {
             filter = std::make_shared<SubjectFilter>(
@@ -392,13 +369,13 @@ public:
                 return (*filter)(fr);
             };
             forwarder_cfg.spool = this->spool.spool;
-            forwarder_cfg.segment_header = [clock,
+            forwarder_cfg.segment_header = [opener,
                                             base = this->spool.header,
                                             subject = cfg.subject,
                                             time_groups = cfg.time_groups,
                                             data_types = cfg.data_types]()
                 -> std::pair<spool::Header, x::errors::Error> {
-                const auto channels = clock->channels();
+                const auto channels = opener->channels();
                 if (channels.empty())
                     return {
                         {},
@@ -415,7 +392,7 @@ public:
             };
         }
         auto forwarder = std::make_unique<Forwarder>(
-            clock,
+            opener,
             cfg,
             forwarder_cfg,
             canceler

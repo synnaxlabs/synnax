@@ -66,6 +66,8 @@ in a color picker has no "+".
   step.
 - Every avatar is a square with rounded corners, a person and a project alike. Never use
   a circle.
+- To crop a picture, the person moves and zooms the picture under a frame that stays in
+  place (`Crop.Crop`). The frame has the corners of the result.
 - A person with no picture shows their initials on a color, never a generic person icon,
   so a list of people stays easy to scan.
 - A custom icon looks precise, never cartoony: about 1.5-unit strokes on a 24 grid,
@@ -152,4 +154,5 @@ When unsure, use `prose`.
 - Menus, dropdowns, dialogs, and the palette keep their motion. Use the durations that
   exist: 0.1 s for dropdowns and menus (`--pluto-dialog-animation`), and 0.15 s for
   modals (`--pluto-modal-animation`) and button colors (`--pluto-btn-transition`). Do
-  not add a duration or a curve.
+  not add a duration or a curve. One exception is locked: a schematic lens fades over
+  160 ms.

@@ -24,11 +24,11 @@ import {
 } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
-import { NotFoundError, UnexpectedError } from "@/errors";
+import { UnexpectedError } from "@/errors";
 import type { join } from "@/framer/cache/join";
 import { RECONNECTING, STREAMING, SUBSCRIBING } from "@/framer/cache/status";
 import type { store as cacheStore } from "@/framer/cache/store";
-import type { Frame } from "@/framer/frame";
+import { heldTime } from "@/framer/frame";
 import { isDefinitive } from "@/framer/retry";
 import type { MissedHandler, Streamer } from "@/framer/streamer";
 import { status } from "@/status";
@@ -66,16 +66,6 @@ export type FrameHandler = (
   frame: Map<channel.Key, Series[]>,
   timeOf: join.TimeOf,
 ) => void;
-
-/** Returns the stamps frame holds for the series, or undefined when it holds none. */
-export const timeIn = (frame: Frame, s: Series): Series | undefined => {
-  try {
-    return frame.time(s);
-  } catch (e) {
-    if (NotFoundError.matches(e)) return undefined;
-    throw errors.fromUnknown(e);
-  }
-};
 
 /** Receives per-key data-plane status transitions for demanded channels. */
 export type StatusHandler = (key: channel.Key, status: status.Status) => void;
@@ -675,7 +665,7 @@ export class Multiplexed {
         frame.forEach((k, s) => {
           map.getOrInsert(grouped, k as channel.Key, () => []).push(s);
         });
-        const timeOf = (s: Series): Series | undefined => timeIn(frame, s);
+        const timeOf = (s: Series): Series | undefined => heldTime(frame, s);
         onWait(joins.write(grouped, timeOf));
         grouped.forEach((_, k) => this.setStatus(k, STREAMING));
         if (grouped.size !== 0)

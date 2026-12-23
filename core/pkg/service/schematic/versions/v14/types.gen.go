@@ -25,7 +25,8 @@ import (
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
 	border "github.com/synnaxlabs/x/border/versions/v0"
-	xcolor "github.com/synnaxlabs/x/color/versions/v2"
+	xcolor "github.com/synnaxlabs/x/color/versions/v3"
+	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -766,8 +767,6 @@ const (
 type LabelConfig struct {
 	// Level is the typography level of the label text.
 	Level text.Level `json:"level" msgpack:"level"`
-	// Orientation is the placement of the label relative to the symbol.
-	Orientation spatial.Location `json:"orientation" msgpack:"orientation"`
 	// Direction is the axis along which the label text flows.
 	Direction spatial.Direction `json:"direction" msgpack:"direction"`
 	// MaxInlineSize is the maximum inline size of the label in pixels before wrapping.
@@ -784,7 +783,6 @@ type LabelConfig struct {
 // SetDefaults sets every field that has a schema default to that default.
 func (l *LabelConfig) SetDefaults() {
 	l.Level = text.LevelH5
-	l.Orientation = spatial.LocationTop
 	l.Direction = spatial.DirectionX
 	l.MaxInlineSize = 150
 	l.Align = FlexAlignmentCenter
@@ -814,10 +812,146 @@ func (l *LabelConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (l LabelConfig) Validate() error {
 	v := validate.New()
 	v.Ternaryf("level", !l.Level.IsValid(), "invalid level: %v", l.Level)
-	v.Ternaryf("orientation", !l.Orientation.IsValid(), "invalid orientation: %v", l.Orientation)
 	v.Ternaryf("direction", !l.Direction.IsValid(), "invalid direction: %v", l.Direction)
 	v.Ternaryf("align", !l.Align.IsValid(), "invalid align: %v", l.Align)
 	v.GreaterThanEq("max_inline_size", l.MaxInlineSize, 1)
+	return v.Error()
+}
+
+// ItemKind names an item that sits around a symbol.
+type ItemKind string
+
+const (
+	// ItemKindLabel is the label.
+	ItemKindLabel ItemKind = "label"
+	// ItemKindReadout is the readout of the symbol's state.
+	ItemKindReadout ItemKind = "readout"
+	// ItemKindControl is the control state.
+	ItemKindControl ItemKind = "control"
+)
+
+// IsValid reports whether i is one of the defined ItemKind
+// values.
+func (i ItemKind) IsValid() bool {
+	switch i {
+	case ItemKindLabel, ItemKindReadout, ItemKindControl:
+		return true
+	default:
+		return false
+	}
+}
+
+// SideAlign is where the items of a side line up along it.
+type SideAlign string
+
+const (
+	// SideAlignStart aligns content to the start.
+	SideAlignStart SideAlign = "start"
+	// SideAlignCenter aligns content to the center.
+	SideAlignCenter SideAlign = "center"
+	// SideAlignEnd aligns content to the end.
+	SideAlignEnd SideAlign = "end"
+)
+
+// IsValid reports whether s is one of the defined SideAlign
+// values.
+func (s SideAlign) IsValid() bool {
+	switch s {
+	case SideAlignStart, SideAlignCenter, SideAlignEnd:
+		return true
+	default:
+		return false
+	}
+}
+
+// PlacedItem places one item around a symbol.
+type PlacedItem struct {
+	// Item is the item that this entry places.
+	Item ItemKind `json:"item" msgpack:"item"`
+	// Side is the side of the symbol that the item sits on, before the symbol flips and
+	// turns.
+	Side spatial.Location `json:"side" msgpack:"side"`
+	// Nudge is how far the item sits from its place on the side in pixels, before the
+	// symbol flips and turns.
+	Nudge spatial.XY `json:"nudge" msgpack:"nudge"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (p PlacedItem) Validate() error {
+	v := validate.New()
+	v.Ternaryf("item", !p.Item.IsValid(), "invalid item: %v", p.Item)
+	v.Ternaryf("side", !p.Side.IsValid(), "invalid side: %v", p.Side)
+	return v.Error()
+}
+
+// SideLayout lays out the items on one side of a symbol.
+type SideLayout struct {
+	// Side is the side that this entry lays out, before the symbol flips and turns.
+	Side spatial.Location `json:"side" msgpack:"side"`
+	// Direction is y to stack the items, and x to set them side by side.
+	Direction spatial.Direction `json:"direction" msgpack:"direction"`
+	// Align is where the items line up along the side.
+	Align SideAlign `json:"align" msgpack:"align"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (s *SideLayout) SetDefaults() {
+	s.Align = SideAlignCenter
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (s *SideLayout) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain SideLayout
+	if reflect.ValueOf(*s).IsZero() {
+		s.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(s))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (s *SideLayout) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain SideLayout
+	if reflect.ValueOf(*s).IsZero() {
+		s.SetDefaults()
+	}
+	return dec.Decode((*plain)(s))
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (s SideLayout) Validate() error {
+	v := validate.New()
+	v.Ternaryf("side", !s.Side.IsValid(), "invalid side: %v", s.Side)
+	v.Ternaryf("direction", !s.Direction.IsValid(), "invalid direction: %v", s.Direction)
+	v.Ternaryf("align", !s.Align.IsValid(), "invalid align: %v", s.Align)
+	return v.Error()
+}
+
+// Places is where the label, the readout, and the control state of a symbol sit.
+type Places struct {
+	// Items are the items that a person moved, in the order they sit on their side. An
+	// item with no entry sits at its default place.
+	Items []PlacedItem `json:"items" msgpack:"items"`
+	// Sides are the sides that a person laid out. A side with no entry stacks its items
+	// above and below the symbol, sets them side by side at its left and right, and
+	// centers them.
+	Sides []SideLayout `json:"sides" msgpack:"sides"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (p Places) Validate() error {
+	v := validate.New()
+	v.Unique("items", "item", len(p.Items), func(i int) any { return p.Items[i].Item })
+	v.Unique("sides", "side", len(p.Sides), func(i int) any { return p.Sides[i].Side })
+	for i := range p.Items {
+		v.Exec(func() error { return validate.PathedError(p.Items[i].Validate(), "items", strconv.Itoa(i)) })
+	}
+	for i := range p.Sides {
+		v.Exec(func() error { return validate.PathedError(p.Sides[i].Validate(), "sides", strconv.Itoa(i)) })
+	}
 	return v.Error()
 }
 
@@ -827,6 +961,8 @@ type LabeledConfig struct {
 	Label LabelConfig `json:"label" msgpack:"label"`
 	// Orientation is the orientation of the symbol's primitive within the diagram.
 	Orientation spatial.OuterLocation `json:"orientation" msgpack:"orientation"`
+	// Places is where the items around the symbol sit.
+	Places Places `json:"places" msgpack:"places"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -841,6 +977,7 @@ func (l LabeledConfig) Validate() error {
 	v := validate.New()
 	v.Ternaryf("orientation", !l.Orientation.IsValid(), "invalid orientation: %v", l.Orientation)
 	v.Exec(func() error { return validate.PathedError(l.Label.Validate(), "label") })
+	v.Exec(func() error { return validate.PathedError(l.Places.Validate(), "places") })
 	return v.Error()
 }
 
@@ -874,7 +1011,17 @@ type NumericTelemConfig = v13.NumericTelemConfig
 
 // ControlStateConfig is the control authority and state display configuration for
 // actuated symbols.
-type ControlStateConfig = v13.ControlStateConfig
+type ControlStateConfig struct {
+	// Authority is the control authority requested when the symbol acquires its command
+	// channel. Defaults to absolute authority when unset.
+	Authority *control.Authority `json:"authority,omitzero" msgpack:"authority,omitempty"`
+	// Hidden hides the control state widget.
+	Hidden bool `json:"hidden" msgpack:"hidden"`
+	// ChipHidden hides the authority chip.
+	ChipHidden bool `json:"chip_hidden" msgpack:"chip_hidden"`
+	// IndicatorHidden hides the state indicator.
+	IndicatorHidden bool `json:"indicator_hidden" msgpack:"indicator_hidden"`
+}
 
 // ReadoutConfig is the configuration of the readout that shows a symbol's state, beside
 // the symbol. ReadoutNodeConfig is the readout that stands alone.
@@ -882,19 +1029,6 @@ type ReadoutConfig struct {
 	// Hidden hides the readout. Absent follows the symbol: the readout of a valve state
 	// or a rate shows, and every other readout hides.
 	Hidden *bool `json:"hidden,omitzero" msgpack:"hidden,omitempty"`
-	// Orientation is the side of the symbol that the readout sits on. Absent puts it on
-	// the side away from the actuator.
-	Orientation *spatial.OuterLocation `json:"orientation,omitzero" msgpack:"orientation,omitempty"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (r ReadoutConfig) Validate() error {
-	v := validate.New()
-	if r.Orientation != nil {
-		v.Ternaryf("orientation", !r.Orientation.IsValid(), "invalid orientation: %v", *r.Orientation)
-	}
-	return v.Error()
 }
 
 // ScaleIndicatorConfig is a live level indicator driven by a channel, extended by
@@ -1261,7 +1395,7 @@ type ButtonNodeConfig struct {
 	LabeledConfig
 	// Size is the rendered size preset of the button.
 	Size ComponentSize `json:"size" msgpack:"size"`
-	// OnClickDelay is the debounce delay applied to clicks.
+	// OnClickDelay is how long a press lasts before its click runs.
 	OnClickDelay telem.TimeSpan `json:"on_click_delay" msgpack:"on_click_delay"`
 	// CommandChannel is the channel button presses are written to, or 0 when the symbol
 	// writes to none.
@@ -1280,7 +1414,6 @@ func (ButtonNodeConfig) isNodeConfigVariant() {}
 // SetDefaults sets every field that has a schema default to that default.
 func (b *ButtonNodeConfig) SetDefaults() {
 	b.LabeledConfig.SetDefaults()
-	b.Control.SetDefaults()
 	b.Size = ComponentSizeMedium
 	b.Mode = ButtonModeFire
 }
@@ -1297,7 +1430,6 @@ func (b ButtonNodeConfig) Validate() error {
 	if b.FillColor != nil {
 		v.Exec(func() error { return validate.PathedError(b.FillColor.Validate(), "fill_color") })
 	}
-	v.Exec(func() error { return validate.PathedError(b.Control.Validate(), "control") })
 	return v.Error()
 }
 
@@ -1406,7 +1538,7 @@ type InputNodeConfig struct {
 	Disabled bool `json:"disabled" msgpack:"disabled"`
 	// InlineSize is the width of the field in pixels, not counting the Set button.
 	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
-	// OnClickDelay is the debounce delay applied to clicks.
+	// OnClickDelay is how long a press lasts before its click runs.
 	OnClickDelay telem.TimeSpan `json:"on_click_delay" msgpack:"on_click_delay"`
 	// Control is the control state display configuration.
 	Control ControlStateConfig `json:"control" msgpack:"control"`
@@ -1418,7 +1550,6 @@ func (InputNodeConfig) isNodeConfigVariant() {}
 func (i *InputNodeConfig) SetDefaults() {
 	i.LabeledConfig.SetDefaults()
 	i.StalenessConfig.SetDefaults()
-	i.Control.SetDefaults()
 	i.Size = ComponentSizeMedium
 	i.InlineSize = 150
 }
@@ -1436,7 +1567,6 @@ func (i InputNodeConfig) Validate() error {
 	if i.FillColor != nil {
 		v.Exec(func() error { return validate.PathedError(i.FillColor.Validate(), "fill_color") })
 	}
-	v.Exec(func() error { return validate.PathedError(i.Control.Validate(), "control") })
 	return v.Error()
 }
 
@@ -1575,7 +1705,7 @@ type SelectNodeConfig struct {
 	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
 	// Disabled indicates whether the select rejects interaction.
 	Disabled bool `json:"disabled" msgpack:"disabled"`
-	// OnClickDelay is the debounce delay applied to clicks.
+	// OnClickDelay is how long a press lasts before its click runs.
 	OnClickDelay telem.TimeSpan `json:"on_click_delay" msgpack:"on_click_delay"`
 	// Control is the control state display configuration.
 	Control ControlStateConfig `json:"control" msgpack:"control"`
@@ -1587,7 +1717,6 @@ func (SelectNodeConfig) isNodeConfigVariant() {}
 func (s *SelectNodeConfig) SetDefaults() {
 	s.LabeledConfig.SetDefaults()
 	s.StalenessConfig.SetDefaults()
-	s.Control.SetDefaults()
 	s.Size = ComponentSizeMedium
 	s.InlineSize = 100
 }
@@ -1605,7 +1734,6 @@ func (s SelectNodeConfig) Validate() error {
 	if s.FillColor != nil {
 		v.Exec(func() error { return validate.PathedError(s.FillColor.Validate(), "fill_color") })
 	}
-	v.Exec(func() error { return validate.PathedError(s.Control.Validate(), "control") })
 	return v.Error()
 }
 
@@ -1663,7 +1791,7 @@ type SetpointNodeConfig struct {
 	Disabled bool `json:"disabled" msgpack:"disabled"`
 	// InlineSize is the width of the field in pixels, not counting the Set button.
 	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
-	// OnClickDelay is the debounce delay applied to clicks.
+	// OnClickDelay is how long a press lasts before its click runs.
 	OnClickDelay telem.TimeSpan `json:"on_click_delay" msgpack:"on_click_delay"`
 	// Control is the control state display configuration.
 	Control ControlStateConfig `json:"control" msgpack:"control"`
@@ -1675,7 +1803,6 @@ func (SetpointNodeConfig) isNodeConfigVariant() {}
 func (s *SetpointNodeConfig) SetDefaults() {
 	s.LabeledConfig.SetDefaults()
 	s.StalenessConfig.SetDefaults()
-	s.Control.SetDefaults()
 	s.Size = ComponentSizeMedium
 	s.InlineSize = 100
 }
@@ -1693,7 +1820,6 @@ func (s SetpointNodeConfig) Validate() error {
 	if s.FillColor != nil {
 		v.Exec(func() error { return validate.PathedError(s.FillColor.Validate(), "fill_color") })
 	}
-	v.Exec(func() error { return validate.PathedError(s.Control.Validate(), "control") })
 	return v.Error()
 }
 
@@ -2032,7 +2158,7 @@ type SymbolNodeConfig struct {
 	Disabled bool `json:"disabled" msgpack:"disabled"`
 	// MotionDisabled is true when the node draws no motion.
 	MotionDisabled bool `json:"motion_disabled" msgpack:"motion_disabled"`
-	// OnClickDelay is the debounce delay applied to clicks.
+	// OnClickDelay is how long a press lasts before its click runs.
 	OnClickDelay telem.TimeSpan `json:"on_click_delay" msgpack:"on_click_delay"`
 	// States are how the node reads the states of its symbol.
 	States []StateBinding `json:"states" msgpack:"states"`
@@ -2123,10 +2249,6 @@ func (s SymbolNodeConfig) Validate() error {
 	for i := range s.States {
 		v.Exec(func() error { return validate.PathedError(s.States[i].Validate(), "states", strconv.Itoa(i)) })
 	}
-	if s.Control != nil {
-		v.Exec(func() error { return validate.PathedError(s.Control.Validate(), "control") })
-	}
-	v.Exec(func() error { return validate.PathedError(s.Readout.Validate(), "readout") })
 	return v.Error()
 }
 

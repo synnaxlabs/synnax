@@ -86,16 +86,18 @@ void write_output(
     node.mark_fresh(0);
 }
 
-/// @brief creates an index channel and a channel of the data type that it indexes,
-/// named from the given prefix.
-std::pair<synnax::channel::Channel, synnax::channel::Channel> create_indexed_pair(
+/// @brief creates a stored channel of the data type, named from the given prefix.
+synnax::channel::Channel create_stored_channel(
     const synnax::Synnax &client,
     const std::string &prefix,
     const x::telem::DataType &data_type = x::telem::INT64_T
 ) {
-    auto idx = create_index_channel(client, prefix + "_idx");
-    auto ch = create_indexed_channel(client, prefix, data_type, idx.key);
-    return {std::move(idx), std::move(ch)};
+    synnax::channel::Channel ch{
+        .name = make_unique_channel_name(prefix),
+        .data_type = data_type,
+    };
+    EXPECT_NIL(client.channels.create(ch));
+    return ch;
 }
 
 /// @brief returns a channel state over digests, with each channel an output.
@@ -140,6 +142,7 @@ std::vector<std::shared_ptr<stl::Module>> build_stl_modules(
         std::make_shared<stl::math::Module>(),
         std::make_shared<stl::time::Module>(
             str_st,
+            channel_st,
             [](const std::string &, const std::string &) {}
         ),
         std::make_shared<stl::error::Module>(arc::runtime::errors::noop_handler),
@@ -309,11 +312,7 @@ TEST(NodeTest, NextReturnsEarlyWhenNoInputsRefreshed) {
 TEST(NodeTest, ResetKeepsConsumedEdgeFedInput) {
     const auto client = new_test_client();
 
-    const auto [input_idx, input_ch] = create_indexed_pair(
-        client,
-        "input",
-        x::telem::FLOAT32_T
-    );
+    const auto input_ch = create_stored_channel(client, "input", x::telem::FLOAT32_T);
     const auto &input_name = input_ch.name;
 
     const std::string source = R"(
@@ -327,11 +326,7 @@ func double() {val f32} f32 {
     const auto *func_node = find_node_by_type(mod, "double");
     ASSERT_NE(func_node, nullptr);
 
-    const auto state = open_state(
-        mod,
-        {{input_idx.key, x::telem::TIMESTAMP_T, 0},
-         {input_ch.key, x::telem::FLOAT32_T, input_idx.key}}
-    );
+    const auto state = open_state(mod, {{input_ch.key, x::telem::FLOAT32_T}});
 
     // Feed the upstream 'on' node so 'double' has an unconsumed input.
     const auto *on_node = find_node_by_type(mod, "on");
@@ -383,17 +378,9 @@ func double() {val f32} f32 {
 TEST(NodeTest, NextExecutesFunctionAndProducesOutput) {
     const auto client = new_test_client();
 
-    const auto [input_idx, input_ch] = create_indexed_pair(
-        client,
-        "input",
-        x::telem::FLOAT32_T
-    );
+    const auto input_ch = create_stored_channel(client, "input", x::telem::FLOAT32_T);
     const auto &input_name = input_ch.name;
-    const auto [output_idx, output_ch] = create_indexed_pair(
-        client,
-        "output",
-        x::telem::FLOAT32_T
-    );
+    const auto output_ch = create_stored_channel(client, "output", x::telem::FLOAT32_T);
     const auto &output_name = output_ch.name;
 
     const std::string source = R"(
@@ -410,10 +397,7 @@ func double() {val f32} f32 {
 
     const auto state = open_state(
         mod,
-        {{input_idx.key, x::telem::TIMESTAMP_T, 0},
-         {input_ch.key, x::telem::FLOAT32_T, input_idx.key},
-         {output_idx.key, x::telem::TIMESTAMP_T, 0},
-         {output_ch.key, x::telem::FLOAT32_T, output_idx.key}}
+        {{input_ch.key, x::telem::FLOAT32_T}, {output_ch.key, x::telem::FLOAT32_T}}
     );
 
     // Find the 'on' node that reads from the input channel
@@ -678,27 +662,17 @@ TEST(NodeTest, OmittedChannelHoldsThroughTwoOmissions) {
 TEST(NodeTest, NextReportsErrorOnWasmTrap) {
     const auto client = new_test_client();
 
-    auto idx_name = make_unique_channel_name("time");
     auto input_name = make_unique_channel_name("input");
     auto output_name = make_unique_channel_name("output");
-
-    auto index_ch = synnax::channel::Channel{
-        .name = idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(index_ch));
 
     auto input_ch = synnax::channel::Channel{
         .name = input_name,
         .data_type = x::telem::INT32_T,
-        .index = index_ch.key,
     };
     ASSERT_NIL(client.channels.create(input_ch));
     auto output_ch = synnax::channel::Channel{
         .name = output_name,
         .data_type = x::telem::INT32_T,
-        .index = index_ch.key,
     };
     ASSERT_NIL(client.channels.create(output_ch));
 
@@ -716,9 +690,7 @@ func divide_by_zero() {val i32} i32 {
 
     const auto state = open_state(
         mod,
-        {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-         {input_ch.key, x::telem::INT32_T, index_ch.key},
-         {output_ch.key, x::telem::INT32_T, index_ch.key}}
+        {{input_ch.key, x::telem::INT32_T}, {output_ch.key, x::telem::INT32_T}}
     );
 
     // Find the 'on' node and set its outputs
@@ -755,22 +727,14 @@ func divide_by_zero() {val i32} i32 {
 TEST(NodeTest, NextDropsCycleOnWasmTrap) {
     const auto client = new_test_client();
 
-    auto index_ch = synnax::channel::Channel{
-        .name = make_unique_channel_name("time"),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(index_ch));
     auto input_ch = synnax::channel::Channel{
         .name = make_unique_channel_name("input"),
         .data_type = x::telem::INT32_T,
-        .index = index_ch.key,
     };
     ASSERT_NIL(client.channels.create(input_ch));
     auto output_ch = synnax::channel::Channel{
         .name = make_unique_channel_name("output"),
         .data_type = x::telem::INT32_T,
-        .index = index_ch.key,
     };
     ASSERT_NIL(client.channels.create(output_ch));
 
@@ -788,9 +752,7 @@ func reciprocal() {val i32} i32 {
 
     const auto state = open_state(
         mod,
-        {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-         {input_ch.key, x::telem::INT32_T, index_ch.key},
-         {output_ch.key, x::telem::INT32_T, index_ch.key}}
+        {{input_ch.key, x::telem::INT32_T}, {output_ch.key, x::telem::INT32_T}}
     );
 
     const auto *on_node = find_node_by_type(mod, "on");
@@ -855,27 +817,17 @@ TEST(NodeTest, IsOutputTruthyReturnsFalseForNonexistent) {
 TEST(NodeTest, IsOutputTruthyEvaluatesOutputValues) {
     const auto client = new_test_client();
 
-    auto idx_name = make_unique_channel_name("time");
     auto input_name = make_unique_channel_name("input");
     auto output_name = make_unique_channel_name("output");
-
-    auto index_ch = synnax::channel::Channel{
-        .name = idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(index_ch));
 
     auto input_ch = synnax::channel::Channel{
         .name = input_name,
         .data_type = x::telem::FLOAT32_T,
-        .index = index_ch.key,
     };
     ASSERT_NIL(client.channels.create(input_ch));
     auto output_ch = synnax::channel::Channel{
         .name = output_name,
         .data_type = x::telem::FLOAT32_T,
-        .index = index_ch.key,
     };
     ASSERT_NIL(client.channels.create(output_ch));
 
@@ -893,9 +845,7 @@ func passthrough() {val f32} f32 {
 
     const auto state = open_state(
         mod,
-        {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-         {input_ch.key, x::telem::FLOAT32_T, index_ch.key},
-         {output_ch.key, x::telem::FLOAT32_T, index_ch.key}}
+        {{input_ch.key, x::telem::FLOAT32_T}, {output_ch.key, x::telem::FLOAT32_T}}
     );
 
     // Find the 'on' node and set its outputs
@@ -920,7 +870,7 @@ func passthrough() {val f32} f32 {
 TEST(NodeTest, NoInputNodeExecutesOnEveryNext) {
     const auto client = new_test_client();
 
-    const auto [output_idx, output_ch] = create_indexed_pair(client, "output");
+    const auto output_ch = create_stored_channel(client, "output");
     const auto &output_name = output_ch.name;
 
     const std::string source = R"(
@@ -933,11 +883,7 @@ constant() -> )" + output_name;
     auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
     const auto *func_node = find_node_by_type(mod, "constant");
     ASSERT_NE(func_node, nullptr);
-    const auto state = open_state(
-        mod,
-        {{output_idx.key, x::telem::TIMESTAMP_T, 0},
-         {output_ch.key, x::telem::INT64_T, output_idx.key}}
-    );
+    const auto state = open_state(mod, {{output_ch.key, x::telem::INT64_T}});
     auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("constant"));
 
@@ -971,16 +917,9 @@ constant() -> )" + output_name;
 /// @brief a dispatcher fed a multi-sample batch stamps each sample 1 ns apart.
 TEST(NodeTest, DispatcherStampsEachSampleOfABatch) {
     const auto client = new_test_client();
-    auto count_idx = synnax::channel::Channel{
-        .name = make_unique_channel_name("count_idx"),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(count_idx));
     auto count_ch = synnax::channel::Channel{
         .name = make_unique_channel_name("count"),
         .data_type = x::telem::INT64_T,
-        .index = count_idx.key,
     };
     ASSERT_NIL(client.channels.create(count_ch));
 
@@ -991,8 +930,7 @@ TEST(NodeTest, DispatcherStampsEachSampleOfABatch) {
     auto str_st = std::make_shared<stl::strings::State>();
     auto channel_st = channel_state_of(
         std::vector<stl::channels::Digest>{
-            {count_idx.key, x::telem::TIMESTAMP_T, 0},
-            {count_ch.key, x::telem::INT64_T, count_idx.key},
+            {count_ch.key, x::telem::INT64_T},
         }
     );
     auto wasm_mod = ASSERT_NIL_P(
@@ -1011,11 +949,7 @@ TEST(NodeTest, DispatcherStampsEachSampleOfABatch) {
     ASSERT_NE(disp_node, nullptr);
     const auto *on_node = find_node_by_type(mod, "on");
     ASSERT_NE(on_node, nullptr);
-    const auto state = open_state(
-        mod,
-        {{count_idx.key, x::telem::TIMESTAMP_T, 0},
-         {count_ch.key, x::telem::INT64_T, count_idx.key}}
-    );
+    const auto state = open_state(mod, {{count_ch.key, x::telem::INT64_T}});
 
     const auto sec = x::telem::SECOND.nanoseconds();
     auto bind_state = ASSERT_NIL_P(state->node("bind_r_0"));
@@ -1058,9 +992,9 @@ TEST(NodeTest, DispatcherStampsEachSampleOfABatch) {
 TEST(NodeTest, NodeWithInputsExecutesNormally) {
     const auto client = new_test_client();
 
-    const auto [input_idx, input_ch] = create_indexed_pair(client, "input");
+    const auto input_ch = create_stored_channel(client, "input");
     const auto &input_name = input_ch.name;
-    const auto [output_idx, output_ch] = create_indexed_pair(client, "output");
+    const auto output_ch = create_stored_channel(client, "output");
     const auto &output_name = output_ch.name;
 
     const std::string source = R"(
@@ -1077,10 +1011,7 @@ func double() {val i64} i64 {
 
     const auto state = open_state(
         mod,
-        {{input_idx.key, x::telem::TIMESTAMP_T, 0},
-         {input_ch.key, x::telem::INT64_T, input_idx.key},
-         {output_idx.key, x::telem::TIMESTAMP_T, 0},
-         {output_ch.key, x::telem::INT64_T, output_idx.key}}
+        {{input_ch.key, x::telem::INT64_T}, {output_ch.key, x::telem::INT64_T}}
     );
 
     const auto *on_node = find_node_by_type(mod, "on");
@@ -1125,7 +1056,7 @@ func double() {val i64} i64 {
 void expect_counter_expression_runs(const bool reset) {
     const auto client = new_test_client();
 
-    const auto [output_idx, output_ch] = create_indexed_pair(client, "output");
+    const auto output_ch = create_stored_channel(client, "output");
     const auto &output_name = output_ch.name;
 
     const std::string source = R"(
@@ -1139,11 +1070,7 @@ counter() -> )" + output_name;
     const auto *func_node = find_node_by_type(mod, "counter");
     ASSERT_NE(func_node, nullptr);
 
-    const auto state = open_state(
-        mod,
-        {{output_idx.key, x::telem::TIMESTAMP_T, 0},
-         {output_ch.key, x::telem::INT64_T, output_idx.key}}
-    );
+    const auto state = open_state(mod, {{output_ch.key, x::telem::INT64_T}});
 
     auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("counter"));
@@ -1184,7 +1111,7 @@ TEST(NodeTest, FlowExpressionContinuesAfterReset) {
 TEST(NodeTest, NonExpressionNodeNotTreatedAsExpression) {
     const auto client = new_test_client();
 
-    const auto [output_idx, output_ch] = create_indexed_pair(client, "output");
+    const auto output_ch = create_stored_channel(client, "output");
     const auto &output_name = output_ch.name;
 
     const std::string source = R"(
@@ -1198,11 +1125,7 @@ counter() -> )" + output_name;
     const auto *func_node = find_node_by_type(mod, "counter");
     ASSERT_NE(func_node, nullptr);
 
-    const auto state = open_state(
-        mod,
-        {{output_idx.key, x::telem::TIMESTAMP_T, 0},
-         {output_ch.key, x::telem::INT64_T, output_idx.key}}
-    );
+    const auto state = open_state(mod, {{output_ch.key, x::telem::INT64_T}});
 
     auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("counter"));
@@ -1228,17 +1151,9 @@ counter() -> )" + output_name;
 TEST(NodeTest, ConfigParametersPassedToWasm) {
     const auto client = new_test_client();
 
-    const auto [input_idx, input_ch] = create_indexed_pair(
-        client,
-        "input",
-        x::telem::INT32_T
-    );
+    const auto input_ch = create_stored_channel(client, "input", x::telem::INT32_T);
     const auto &input_name = input_ch.name;
-    const auto [output_idx, output_ch] = create_indexed_pair(
-        client,
-        "output",
-        x::telem::INT32_T
-    );
+    const auto output_ch = create_stored_channel(client, "output", x::telem::INT32_T);
     const auto &output_name = output_ch.name;
 
     // Function with config parameter 'x' and input parameter 'y'
@@ -1257,10 +1172,7 @@ func add_config(x i32){y i32} i32 {
 
     const auto state = open_state(
         mod,
-        {{input_idx.key, x::telem::TIMESTAMP_T, 0},
-         {input_ch.key, x::telem::INT32_T, input_idx.key},
-         {output_idx.key, x::telem::TIMESTAMP_T, 0},
-         {output_ch.key, x::telem::INT32_T, output_idx.key}}
+        {{input_ch.key, x::telem::INT32_T}, {output_ch.key, x::telem::INT32_T}}
     );
 
     // Find and set up the 'on' node that reads from the input channel
@@ -1293,17 +1205,9 @@ func add_config(x i32){y i32} i32 {
 TEST(NodeTest, MultipleConfigParametersPassedToWasm) {
     const auto client = new_test_client();
 
-    const auto [input_idx, input_ch] = create_indexed_pair(
-        client,
-        "input",
-        x::telem::INT32_T
-    );
+    const auto input_ch = create_stored_channel(client, "input", x::telem::INT32_T);
     const auto &input_name = input_ch.name;
-    const auto [output_idx, output_ch] = create_indexed_pair(
-        client,
-        "output",
-        x::telem::INT32_T
-    );
+    const auto output_ch = create_stored_channel(client, "output", x::telem::INT32_T);
     const auto &output_name = output_ch.name;
 
     // Function with two config parameters 'a', 'b' and input parameter 'c'
@@ -1321,10 +1225,7 @@ func multi_config(a i32, b i32){c i32} i32 {
 
     const auto state = open_state(
         mod,
-        {{input_idx.key, x::telem::TIMESTAMP_T, 0},
-         {input_ch.key, x::telem::INT32_T, input_idx.key},
-         {output_idx.key, x::telem::TIMESTAMP_T, 0},
-         {output_ch.key, x::telem::INT32_T, output_idx.key}}
+        {{input_ch.key, x::telem::INT32_T}, {output_ch.key, x::telem::INT32_T}}
     );
 
     const auto *on_node = find_node_by_type(mod, "on");
@@ -1357,36 +1258,25 @@ func multi_config(a i32, b i32){c i32} i32 {
 TEST(NodeTest, StatefulVariablesAreIsolatedBetweenNodeInstances) {
     const auto client = new_test_client();
 
-    auto idx_name = make_unique_channel_name("time");
     auto trigger_name = make_unique_channel_name("trigger");
     auto output_a_name = make_unique_channel_name("output_a");
     auto output_b_name = make_unique_channel_name("output_b");
 
-    auto index_ch = synnax::channel::Channel{
-        .name = idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(index_ch));
-
     auto trigger_ch = synnax::channel::Channel{
         .name = trigger_name,
         .data_type = x::telem::INT64_T,
-        .index = index_ch.key,
     };
     ASSERT_NIL(client.channels.create(trigger_ch));
 
     auto output_a_ch = synnax::channel::Channel{
         .name = output_a_name,
         .data_type = x::telem::INT64_T,
-        .index = index_ch.key,
     };
     ASSERT_NIL(client.channels.create(output_a_ch));
 
     auto output_b_ch = synnax::channel::Channel{
         .name = output_b_name,
         .data_type = x::telem::INT64_T,
-        .index = index_ch.key,
     };
     ASSERT_NIL(client.channels.create(output_b_ch));
 
@@ -1404,10 +1294,9 @@ func counter() {trigger i64} i64 {
 
     auto channel_st = channel_state_of(
         std::vector<state::ChannelDigest>{
-            {index_ch.key, x::telem::TIMESTAMP_T, 0},
-            {trigger_ch.key, x::telem::INT64_T, index_ch.key},
-            {output_a_ch.key, x::telem::INT64_T, index_ch.key},
-            {output_b_ch.key, x::telem::INT64_T, index_ch.key}
+            {trigger_ch.key, x::telem::INT64_T},
+            {output_a_ch.key, x::telem::INT64_T},
+            {output_b_ch.key, x::telem::INT64_T}
         }
     );
     auto str_st = std::make_shared<stl::strings::State>();
@@ -1418,10 +1307,9 @@ func counter() {trigger i64} i64 {
             state::Config{
                 .ir = static_cast<const arc::ir::IR &>(mod),
                 .channels =
-                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-                     {trigger_ch.key, x::telem::INT64_T, index_ch.key},
-                     {output_a_ch.key, x::telem::INT64_T, index_ch.key},
-                     {output_b_ch.key, x::telem::INT64_T, index_ch.key}}
+                    {{trigger_ch.key, x::telem::INT64_T},
+                     {output_a_ch.key, x::telem::INT64_T},
+                     {output_b_ch.key, x::telem::INT64_T}}
             },
             channel_st,
             str_st,
@@ -1500,7 +1388,7 @@ func counter() {trigger i64} i64 {
 TEST(NodeTest, StatefulVariablesResetOnNodeReset) {
     const auto client = new_test_client();
 
-    const auto [output_idx, output_ch] = create_indexed_pair(client, "output");
+    const auto output_ch = create_stored_channel(client, "output");
     const auto &output_name = output_ch.name;
 
     const std::string source = R"(
@@ -1514,10 +1402,7 @@ counter() -> )" + output_name;
     auto mod = testutil::compile_text(client, source);
 
     auto channel_st = channel_state_of(
-        std::vector<state::ChannelDigest>{
-            {output_idx.key, x::telem::TIMESTAMP_T, 0},
-            {output_ch.key, x::telem::INT64_T, output_idx.key}
-        }
+        std::vector<state::ChannelDigest>{{output_ch.key, x::telem::INT64_T}}
     );
     auto str_st = std::make_shared<stl::strings::State>();
     auto series_st = std::make_shared<stl::series::State>();
@@ -1526,9 +1411,7 @@ counter() -> )" + output_name;
         state::State::open(
             state::Config{
                 .ir = static_cast<const arc::ir::IR &>(mod),
-                .channels =
-                    {{output_idx.key, x::telem::TIMESTAMP_T, 0},
-                     {output_ch.key, x::telem::INT64_T, output_idx.key}}
+                .channels = {{output_ch.key, x::telem::INT64_T}}
             },
             channel_st,
             str_st,
@@ -1574,26 +1457,17 @@ counter() -> )" + output_name;
 TEST(NodeTest, NodeResetLeavesOtherNodesStatefulVariablesIntact) {
     const auto client = new_test_client();
 
-    auto output_idx_name = make_unique_channel_name("output_idx");
     auto output_a_name = make_unique_channel_name("output_a");
     auto output_b_name = make_unique_channel_name("output_b");
 
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(output_idx));
     auto output_a_ch = synnax::channel::Channel{
         .name = output_a_name,
         .data_type = x::telem::INT64_T,
-        .index = output_idx.key,
     };
     ASSERT_NIL(client.channels.create(output_a_ch));
     auto output_b_ch = synnax::channel::Channel{
         .name = output_b_name,
         .data_type = x::telem::INT64_T,
-        .index = output_idx.key,
     };
     ASSERT_NIL(client.channels.create(output_b_ch));
 
@@ -1609,9 +1483,8 @@ counter() -> )" + output_a_name +
     auto mod = testutil::compile_text(client, source);
 
     const std::vector<state::ChannelDigest> digests{
-        {output_idx.key, x::telem::TIMESTAMP_T, 0},
-        {output_a_ch.key, x::telem::INT64_T, output_idx.key},
-        {output_b_ch.key, x::telem::INT64_T, output_idx.key}
+        {output_a_ch.key, x::telem::INT64_T},
+        {output_b_ch.key, x::telem::INT64_T}
     };
     auto channel_st = channel_state_of(digests);
     auto str_st = std::make_shared<stl::strings::State>();
@@ -1677,23 +1550,11 @@ counter() -> )" + output_a_name +
 TEST(NodeTest, ChannelConfigParamReadsChannelData) {
     const auto client = new_test_client();
 
-    const auto [trigger_idx, trigger_ch] = create_indexed_pair(
-        client,
-        "trigger",
-        x::telem::UINT8_T
-    );
+    const auto trigger_ch = create_stored_channel(client, "trigger", x::telem::UINT8_T);
     const auto &trigger_name = trigger_ch.name;
-    const auto [data_idx, data_ch] = create_indexed_pair(
-        client,
-        "data",
-        x::telem::FLOAT32_T
-    );
+    const auto data_ch = create_stored_channel(client, "data", x::telem::FLOAT32_T);
     const auto &data_name = data_ch.name;
-    const auto [output_idx, output_ch] = create_indexed_pair(
-        client,
-        "output",
-        x::telem::FLOAT32_T
-    );
+    const auto output_ch = create_stored_channel(client, "output", x::telem::FLOAT32_T);
     const auto &output_name = output_ch.name;
 
     // Function with a channel-typed config param.
@@ -1727,12 +1588,9 @@ func read_chan(ch chan f32){trigger u8} f32 {
 
     auto channel_st = channel_state_of(
         std::vector<state::ChannelDigest>{
-            {trigger_idx.key, x::telem::TIMESTAMP_T, 0},
-            {trigger_ch.key, x::telem::UINT8_T, trigger_idx.key},
-            {data_idx.key, x::telem::TIMESTAMP_T, 0},
-            {data_ch.key, x::telem::FLOAT32_T, data_idx.key},
-            {output_idx.key, x::telem::TIMESTAMP_T, 0},
-            {output_ch.key, x::telem::FLOAT32_T, output_idx.key}
+            {trigger_ch.key, x::telem::UINT8_T},
+            {data_ch.key, x::telem::FLOAT32_T},
+            {output_ch.key, x::telem::FLOAT32_T}
         }
     );
     auto str_st = std::make_shared<stl::strings::State>();
@@ -1743,12 +1601,9 @@ func read_chan(ch chan f32){trigger u8} f32 {
             state::Config{
                 .ir = static_cast<const arc::ir::IR &>(mod),
                 .channels =
-                    {{trigger_idx.key, x::telem::TIMESTAMP_T, 0},
-                     {trigger_ch.key, x::telem::UINT8_T, trigger_idx.key},
-                     {data_idx.key, x::telem::TIMESTAMP_T, 0},
-                     {data_ch.key, x::telem::FLOAT32_T, data_idx.key},
-                     {output_idx.key, x::telem::TIMESTAMP_T, 0},
-                     {output_ch.key, x::telem::FLOAT32_T, output_idx.key}}
+                    {{trigger_ch.key, x::telem::UINT8_T},
+                     {data_ch.key, x::telem::FLOAT32_T},
+                     {output_ch.key, x::telem::FLOAT32_T}}
             },
             channel_st,
             str_st,
@@ -1807,15 +1662,7 @@ func read_chan(ch chan f32){trigger u8} f32 {
 TEST(NodeTest, StringChannelInputConvertedToHandles) {
     const auto client = new_test_client();
 
-    auto idx_name = make_unique_channel_name("time");
     auto input_name = make_unique_channel_name("str_input");
-
-    auto index_ch = synnax::channel::Channel{
-        .name = idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(index_ch));
 
     auto input_ch = synnax::channel::Channel{
         .name = input_name,
@@ -1824,7 +1671,7 @@ TEST(NodeTest, StringChannelInputConvertedToHandles) {
     };
     ASSERT_NIL(client.channels.create(input_ch));
 
-    const auto [output_idx, output_ch] = create_indexed_pair(client, "len_output");
+    const auto output_ch = create_stored_channel(client, "len_output");
     const auto &output_name = output_ch.name;
 
     const std::string source = R"(
@@ -1842,10 +1689,7 @@ func str_len() {s str} i64 {
 
     const auto state = open_state(
         mod,
-        {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-         {input_ch.key, x::telem::STRING_T, index_ch.key},
-         {output_idx.key, x::telem::TIMESTAMP_T, 0},
-         {output_ch.key, x::telem::INT64_T, output_idx.key}}
+        {{input_ch.key, x::telem::STRING_T}, {output_ch.key, x::telem::INT64_T}}
     );
 
     // Set up the 'on' node with string input data
@@ -1885,31 +1729,15 @@ func str_len() {s str} i64 {
 TEST(NodeTest, NamedStringOutputMemoryLayout) {
     const auto client = new_test_client();
 
-    auto idx_name = make_unique_channel_name("time");
     auto input_name = make_unique_channel_name("input");
     auto label_out_name = make_unique_channel_name("label_out");
     auto value_out_name = make_unique_channel_name("value_out");
 
-    auto index_ch = synnax::channel::Channel{
-        .name = idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(index_ch));
-
     auto input_ch = synnax::channel::Channel{
         .name = input_name,
         .data_type = x::telem::INT64_T,
-        .index = index_ch.key,
     };
     ASSERT_NIL(client.channels.create(input_ch));
-
-    auto out_idx = synnax::channel::Channel{
-        .name = make_unique_channel_name("out_idx"),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(out_idx));
 
     auto label_ch = synnax::channel::Channel{
         .name = label_out_name,
@@ -1921,7 +1749,6 @@ TEST(NodeTest, NamedStringOutputMemoryLayout) {
     auto value_ch = synnax::channel::Channel{
         .name = value_out_name,
         .data_type = x::telem::INT64_T,
-        .index = out_idx.key,
     };
     ASSERT_NIL(client.channels.create(value_ch));
 
@@ -1943,11 +1770,9 @@ func labeler() {x i64} (label str, value i64) {
 
     const auto state = open_state(
         mod,
-        {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-         {input_ch.key, x::telem::INT64_T, index_ch.key},
-         {out_idx.key, x::telem::TIMESTAMP_T, 0},
-         {label_ch.key, x::telem::STRING_T, out_idx.key},
-         {value_ch.key, x::telem::INT64_T, out_idx.key}}
+        {{input_ch.key, x::telem::INT64_T},
+         {label_ch.key, x::telem::STRING_T},
+         {value_ch.key, x::telem::INT64_T}}
     );
 
     const auto *on_node = find_node_by_type(mod, "on");
@@ -1992,15 +1817,7 @@ func labeler() {x i64} (label str, value i64) {
 TEST(NodeTest, StringChannelInputWithQualifiedStringLen) {
     const auto client = new_test_client();
 
-    auto idx_name = make_unique_channel_name("time");
     auto input_name = make_unique_channel_name("str_input");
-
-    auto index_ch = synnax::channel::Channel{
-        .name = idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(index_ch));
 
     auto input_ch = synnax::channel::Channel{
         .name = input_name,
@@ -2009,7 +1826,7 @@ TEST(NodeTest, StringChannelInputWithQualifiedStringLen) {
     };
     ASSERT_NIL(client.channels.create(input_ch));
 
-    const auto [output_idx, output_ch] = create_indexed_pair(client, "len_output");
+    const auto output_ch = create_stored_channel(client, "len_output");
     const auto &output_name = output_ch.name;
 
     const std::string source = R"(
@@ -2027,10 +1844,7 @@ func qstr_len() {s str} i64 {
 
     const auto state = open_state(
         mod,
-        {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-         {input_ch.key, x::telem::STRING_T, index_ch.key},
-         {output_idx.key, x::telem::TIMESTAMP_T, 0},
-         {output_ch.key, x::telem::INT64_T, output_idx.key}}
+        {{input_ch.key, x::telem::STRING_T}, {output_ch.key, x::telem::INT64_T}}
     );
 
     const auto *on_node = find_node_by_type(mod, "on");
@@ -2093,7 +1907,7 @@ produce_str() -> )" + output_name;
     const auto *func_node = find_node_by_type(mod, "produce_str");
     ASSERT_NE(func_node, nullptr);
 
-    const auto state = open_state(mod, {{output_ch.key, x::telem::STRING_T, 0}});
+    const auto state = open_state(mod, {{output_ch.key, x::telem::STRING_T}});
 
     auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("produce_str"));
@@ -2135,16 +1949,9 @@ TEST(NodeTest, FlowExpressionStringConcatDefaultOutput) {
 TEST(NodeTest, DISABLED_StringConcatWithChannelData) {
     const auto client = new_test_client();
 
-    auto idx_name = make_unique_channel_name("time");
     auto input_a_name = make_unique_channel_name("str_a");
     auto input_b_name = make_unique_channel_name("str_b");
 
-    auto index_ch = synnax::channel::Channel{
-        .name = idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(index_ch));
     auto input_a_ch = synnax::channel::Channel{
         .name = input_a_name,
         .data_type = x::telem::STRING_T,
@@ -2157,7 +1964,7 @@ TEST(NodeTest, DISABLED_StringConcatWithChannelData) {
         .is_virtual = true,
     };
     ASSERT_NIL(client.channels.create(input_b_ch));
-    const auto [output_idx, output_ch] = create_indexed_pair(client, "len_output");
+    const auto output_ch = create_stored_channel(client, "len_output");
     const auto &output_name = output_ch.name;
 
     const std::string source = R"(
@@ -2175,11 +1982,9 @@ func concat_len() {a str, b str} i64 {
 
     const auto state = open_state(
         mod,
-        {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-         {input_a_ch.key, x::telem::STRING_T, index_ch.key},
-         {input_b_ch.key, x::telem::STRING_T, index_ch.key},
-         {output_idx.key, x::telem::TIMESTAMP_T, 0},
-         {output_ch.key, x::telem::INT64_T, output_idx.key}}
+        {{input_a_ch.key, x::telem::STRING_T},
+         {input_b_ch.key, x::telem::STRING_T},
+         {output_ch.key, x::telem::INT64_T}}
     );
 
     std::vector<std::string> on_keys;
@@ -2718,22 +2523,14 @@ func range_i16_only() i16 {
 TEST(ForLoopTest, DISABLED_StatefulAccumulationAcrossCalls) {
     const auto client = new_test_client();
 
-    auto idx_name = make_unique_channel_name("time");
     auto trigger_name = make_unique_channel_name("trigger");
 
-    auto index_ch = synnax::channel::Channel{
-        .name = idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(index_ch));
     auto trigger_ch = synnax::channel::Channel{
         .name = trigger_name,
         .data_type = x::telem::INT64_T,
-        .index = index_ch.key,
     };
     ASSERT_NIL(client.channels.create(trigger_ch));
-    const auto [output_idx, output_ch] = create_indexed_pair(client, "output");
+    const auto output_ch = create_stored_channel(client, "output");
     const auto &output_name = output_ch.name;
 
     const std::string source = R"(
@@ -2749,10 +2546,8 @@ func loop_state() {trigger i64} i64 {
 
     auto channel_st = channel_state_of(
         std::vector<state::ChannelDigest>{
-            {index_ch.key, x::telem::TIMESTAMP_T, 0},
-            {trigger_ch.key, x::telem::INT64_T, index_ch.key},
-            {output_idx.key, x::telem::TIMESTAMP_T, 0},
-            {output_ch.key, x::telem::INT64_T, output_idx.key}
+            {trigger_ch.key, x::telem::INT64_T},
+            {output_ch.key, x::telem::INT64_T}
         }
     );
     auto str_st = std::make_shared<stl::strings::State>();
@@ -2766,10 +2561,8 @@ func loop_state() {trigger i64} i64 {
             state::Config{
                 .ir = static_cast<const arc::ir::IR &>(mod),
                 .channels =
-                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-                     {trigger_ch.key, x::telem::INT64_T, index_ch.key},
-                     {output_idx.key, x::telem::TIMESTAMP_T, 0},
-                     {output_ch.key, x::telem::INT64_T, output_idx.key}}
+                    {{trigger_ch.key, x::telem::INT64_T},
+                     {output_ch.key, x::telem::INT64_T}}
             },
             channel_st,
             str_st,
@@ -2917,22 +2710,14 @@ UnaryRun run_unary(
     const std::vector<x::telem::Series> &frames
 ) {
     const auto client = new_test_client();
-    auto index_ch = synnax::channel::Channel{
-        .name = make_unique_channel_name("time"),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    EXPECT_NIL(client.channels.create(index_ch));
     auto input_ch = synnax::channel::Channel{
         .name = make_unique_channel_name("input"),
         .data_type = in_type,
-        .index = index_ch.key,
     };
     EXPECT_NIL(client.channels.create(input_ch));
     auto output_ch = synnax::channel::Channel{
         .name = make_unique_channel_name("output"),
         .data_type = out_type,
-        .index = index_ch.key,
     };
     EXPECT_NIL(client.channels.create(output_ch));
     const auto mod = testutil::compile_text(
@@ -2940,9 +2725,8 @@ UnaryRun run_unary(
         body + "\n" + input_ch.name + " -> " + fn + " -> " + output_ch.name
     );
     const std::vector<state::ChannelDigest> digests{
-        {index_ch.key, x::telem::TIMESTAMP_T, 0},
-        {input_ch.key, in_type, index_ch.key},
-        {output_ch.key, out_type, index_ch.key}
+        {input_ch.key, in_type},
+        {output_ch.key, out_type}
     };
     auto channel_st = channel_state_of(digests);
     auto str_st = std::make_shared<stl::strings::State>();
@@ -3240,31 +3024,22 @@ TEST(SampleReaderTest, HasNoneForAVariableType) {
 /// running.
 TEST(NodeTest, NextReportsBodyWriteThatDoesNotConvert) {
     const auto client = new_test_client();
-    auto index_ch = synnax::channel::Channel{
-        .name = make_unique_channel_name("time"),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    ASSERT_NIL(client.channels.create(index_ch));
     auto trigger_ch = synnax::channel::Channel{
         .name = make_unique_channel_name("trigger"),
         .data_type = x::telem::INT64_T,
-        .index = index_ch.key,
     };
     ASSERT_NIL(client.channels.create(trigger_ch));
     auto valve_ch = synnax::channel::Channel{
         .name = make_unique_channel_name("valve"),
         .data_type = x::telem::INT64_T,
-        .index = index_ch.key,
     };
     ASSERT_NIL(client.channels.create(valve_ch));
     const std::string source = "func set_valve() {val i64} {\n    " + valve_ch.name +
                                " = val\n}\n" + trigger_ch.name + " -> set_valve()";
     auto mod = testutil::compile_text(client, source);
     const std::vector<state::ChannelDigest> digests{
-        {index_ch.key, x::telem::TIMESTAMP_T, 0},
-        {trigger_ch.key, x::telem::INT64_T, index_ch.key},
-        {valve_ch.key, x::telem::UINT8_T, index_ch.key, false, valve_ch.name},
+        {trigger_ch.key, x::telem::INT64_T},
+        {valve_ch.key, x::telem::UINT8_T, false, valve_ch.name},
     };
     auto channel_st = channel_state_of(digests);
     auto str_st = std::make_shared<stl::strings::State>();
@@ -3325,9 +3100,9 @@ TEST(NodeTest, NextReportsBodyWriteThatDoesNotConvert) {
 /// downstream nodes that read it.
 TEST(NodeTest, UnwrittenOutputKeepsItsLastValue) {
     const auto client = new_test_client();
-    auto [index_ch, input_ch] = create_indexed_pair(client, "input");
-    auto [high_idx, high_ch] = create_indexed_pair(client, "high");
-    auto [low_idx, low_ch] = create_indexed_pair(client, "low");
+    auto input_ch = create_stored_channel(client, "input");
+    auto high_ch = create_stored_channel(client, "high");
+    auto low_ch = create_stored_channel(client, "low");
     const std::string source = R"(
 func split() {x i64} (high i64, low i64) {
     if x > 5 {
@@ -3345,12 +3120,9 @@ func split() {x i64} (high i64, low i64) {
     ASSERT_NE(func_node, nullptr);
     const auto state = open_state(
         mod,
-        {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-         {input_ch.key, x::telem::INT64_T, index_ch.key},
-         {high_idx.key, x::telem::TIMESTAMP_T, 0},
-         {high_ch.key, x::telem::INT64_T, high_idx.key},
-         {low_idx.key, x::telem::TIMESTAMP_T, 0},
-         {low_ch.key, x::telem::INT64_T, low_idx.key}}
+        {{input_ch.key, x::telem::INT64_T},
+         {high_ch.key, x::telem::INT64_T},
+         {low_ch.key, x::telem::INT64_T}}
     );
     const auto *on_node = find_node_by_type(mod, "on");
     ASSERT_NE(on_node, nullptr);
@@ -3393,8 +3165,8 @@ func split() {x i64} (high i64, low i64) {
 /// sample.
 TEST(NodeTest, TrapOnFirstSampleKeepsOutputLastValue) {
     const auto client = new_test_client();
-    auto [index_ch, input_ch] = create_indexed_pair(client, "input");
-    auto [out_idx, out_ch] = create_indexed_pair(client, "output");
+    auto input_ch = create_stored_channel(client, "input");
+    auto out_ch = create_stored_channel(client, "output");
     const std::string source = R"(
 func reciprocal() {x i64} i64 {
     return 10 / x
@@ -3407,10 +3179,7 @@ func reciprocal() {x i64} i64 {
     ASSERT_NE(func_node, nullptr);
     const auto state = open_state(
         mod,
-        {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-         {input_ch.key, x::telem::INT64_T, index_ch.key},
-         {out_idx.key, x::telem::TIMESTAMP_T, 0},
-         {out_ch.key, x::telem::INT64_T, out_idx.key}}
+        {{input_ch.key, x::telem::INT64_T}, {out_ch.key, x::telem::INT64_T}}
     );
     const auto *on_node = find_node_by_type(mod, "on");
     ASSERT_NE(on_node, nullptr);
@@ -3452,8 +3221,8 @@ func reciprocal() {x i64} i64 {
 /// traps.
 TEST(NodeTest, BatchTrapInFirstSliceKeepsOutputLastValue) {
     const auto client = new_test_client();
-    auto [index_ch, input_ch] = create_indexed_pair(client, "input");
-    auto [out_idx, out_ch] = create_indexed_pair(client, "output");
+    auto input_ch = create_stored_channel(client, "input");
+    auto out_ch = create_stored_channel(client, "output");
     const std::string source = R"(
 func reciprocal() {x i64} i64 {
     return 10 / x
@@ -3469,10 +3238,7 @@ func reciprocal() {x i64} i64 {
             state::Config{
                 .ir = static_cast<const arc::ir::IR &>(mod),
                 .channels =
-                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-                     {input_ch.key, x::telem::INT64_T, index_ch.key},
-                     {out_idx.key, x::telem::TIMESTAMP_T, 0},
-                     {out_ch.key, x::telem::INT64_T, out_idx.key}}
+                    {{input_ch.key, x::telem::INT64_T}, {out_ch.key, x::telem::INT64_T}}
             },
             arc::runtime::errors::noop_handler
         )
@@ -3525,8 +3291,8 @@ func reciprocal() {x i64} i64 {
 /// write.
 TEST(NodeTest, UnwrittenStringOutputKeepsItsLastValue) {
     const auto client = new_test_client();
-    auto [index_ch, input_ch] = create_indexed_pair(client, "input");
-    auto [out_idx, value_ch] = create_indexed_pair(client, "value");
+    auto input_ch = create_stored_channel(client, "input");
+    auto value_ch = create_stored_channel(client, "value");
     auto label_ch = synnax::channel::Channel{
         .name = make_unique_channel_name("label"),
         .data_type = x::telem::STRING_T,
@@ -3553,11 +3319,9 @@ func labeler() {x i64} (label str, value i64) {
             state::Config{
                 .ir = static_cast<const arc::ir::IR &>(mod),
                 .channels =
-                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-                     {input_ch.key, x::telem::INT64_T, index_ch.key},
-                     {out_idx.key, x::telem::TIMESTAMP_T, 0},
-                     {label_ch.key, x::telem::STRING_T, 0},
-                     {value_ch.key, x::telem::INT64_T, out_idx.key}}
+                    {{input_ch.key, x::telem::INT64_T},
+                     {label_ch.key, x::telem::STRING_T},
+                     {value_ch.key, x::telem::INT64_T}}
             },
             arc::runtime::errors::noop_handler
         )
@@ -3598,9 +3362,9 @@ func labeler() {x i64} (label str, value i64) {
 /// sample after the first.
 TEST(NodeTest, TrapAfterFirstSampleKeepsOutputs) {
     const auto client = new_test_client();
-    auto [index_ch, input_ch] = create_indexed_pair(client, "input");
-    auto [high_idx, high_ch] = create_indexed_pair(client, "high");
-    auto [low_idx, low_ch] = create_indexed_pair(client, "low");
+    auto input_ch = create_stored_channel(client, "input");
+    auto high_ch = create_stored_channel(client, "high");
+    auto low_ch = create_stored_channel(client, "low");
     const std::string source = R"(
 func split() {x i64} (high i64, low i64) {
     high = 10 / x
@@ -3618,12 +3382,9 @@ func split() {x i64} (high i64, low i64) {
             state::Config{
                 .ir = static_cast<const arc::ir::IR &>(mod),
                 .channels =
-                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-                     {input_ch.key, x::telem::INT64_T, index_ch.key},
-                     {high_idx.key, x::telem::TIMESTAMP_T, 0},
-                     {high_ch.key, x::telem::INT64_T, high_idx.key},
-                     {low_idx.key, x::telem::TIMESTAMP_T, 0},
-                     {low_ch.key, x::telem::INT64_T, low_idx.key}}
+                    {{input_ch.key, x::telem::INT64_T},
+                     {high_ch.key, x::telem::INT64_T},
+                     {low_ch.key, x::telem::INT64_T}}
             },
             arc::runtime::errors::noop_handler
         )
@@ -3687,8 +3448,8 @@ func split() {x i64} (high i64, low i64) {
 /// slice after the first.
 TEST(NodeTest, BatchTrapAfterFirstSliceKeepsOutput) {
     const auto client = new_test_client();
-    auto [index_ch, input_ch] = create_indexed_pair(client, "input");
-    auto [out_idx, out_ch] = create_indexed_pair(client, "output");
+    auto input_ch = create_stored_channel(client, "input");
+    auto out_ch = create_stored_channel(client, "output");
     const std::string source = R"(
 func reciprocal() {x i64} i64 {
     return 10 / x
@@ -3708,10 +3469,7 @@ func reciprocal() {x i64} i64 {
             state::Config{
                 .ir = static_cast<const arc::ir::IR &>(mod),
                 .channels =
-                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-                     {input_ch.key, x::telem::INT64_T, index_ch.key},
-                     {out_idx.key, x::telem::TIMESTAMP_T, 0},
-                     {out_ch.key, x::telem::INT64_T, out_idx.key}}
+                    {{input_ch.key, x::telem::INT64_T}, {out_ch.key, x::telem::INT64_T}}
             },
             arc::runtime::errors::noop_handler
         )

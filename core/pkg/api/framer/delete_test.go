@@ -28,15 +28,11 @@ import (
 )
 
 var _ = Describe("Delete by keys and names", func() {
-	// written creates an index channel that holds data and returns it with a check of
+	// written creates a channel that holds data and returns it with a check of
 	// whether it still holds data.
 	written := func(ctx SpecContext) (channel.Channel, func() bool) {
 		GinkgoHelper()
-		ch := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		}
+		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Channel.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
@@ -46,9 +42,13 @@ var _ = Describe("Delete by keys and names", func() {
 			Keys:           keys,
 			ControlSubject: testSubject,
 		}))
-		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(1, 2, 3),
-		}))).To(BeTrue())
+		Expect(w.Write(frame.NewMulti(
+			channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(1, 2, 3),
+				telem.NewSeriesV[float32](1, 2, 3),
+			},
+		))).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
 		return ch, func() bool {
 			GinkgoHelper()

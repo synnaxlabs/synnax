@@ -43,9 +43,9 @@ _RECONNECT_TIMEOUT = 1 * sy.TimeSpan.MINUTE
 DRAIN_TIMEOUT = 2 * sy.TimeSpan.MINUTE
 
 
-def read_times(client: sy.Synnax, index: str, window: sy.TimeRange) -> np.ndarray:
-    """Returns the times of the index channel named index in window."""
-    return client.read(window, index).to_numpy().astype(np.int64)
+def read_times(client: sy.Synnax, channel: str, window: sy.TimeRange) -> np.ndarray:
+    """Returns the times of the samples of channel in window."""
+    return client.read(window, [channel]).time(channel).to_numpy().astype(np.int64)
 
 
 def check_rate(

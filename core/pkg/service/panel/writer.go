@@ -11,13 +11,11 @@ package panel
 
 import (
 	"context"
-	"slices"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
 type Writer struct {
@@ -34,19 +32,11 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 }
 
 // Create creates a new panel, assigning a new key when p.Key is uuid.Nil(). The panel
-// must belong to a project. A panel in a group belongs to the project that holds the
-// group. Create returns an error wrapping validate.ErrValidation when a panel with
-// p.Key exists.
+// must belong to a project. Create returns an error wrapping validate.ErrValidation
+// when a panel with p.Key exists.
 func (w Writer) Create(ctx context.Context, p *Panel) error {
 	if p.Key == uuid.Nil() {
 		p.Key = uuid.New()
-	}
-	if p.Group != nil {
-		proj, err := project.GroupProject(ctx, w.tx, p.Group, resource.TypePanel)
-		if err != nil {
-			return err
-		}
-		p.Project = proj
 	}
 	// Default a freshly-created panel to a single empty leaf so action dispatchers
 	// always operate against a well-formed tree.
@@ -73,35 +63,6 @@ func (w Writer) Create(ctx context.Context, p *Panel) error {
 	return nil
 }
 
-// setProject moves the panels with keys that are not in the project p into p, and
-// attaches a set project action for each one.
-func (w Writer) setProject(ctx context.Context, p project.Key, keys ...Key) error {
-	var moved []Key
-	if err := w.table.NewUpdate().
-		Where(gorp.And(
-			gorp.MatchKeys[Key, *Panel](keys...),
-			gorp.Match(func(_ gorp.Context, e *Panel) (bool, error) {
-				return e.Project == nil || *e.Project != p, nil
-			}),
-		)).
-		Change(func(_ gorp.Context, e *Panel) *Panel {
-			moved = append(moved, e.Key)
-			e.Project = &p
-			return e
-		}).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	for _, k := range moved {
-		w.dispatcher.Attach(
-			w.tx,
-			k,
-			NewSetAction(SetPayload{Path: []string{"project"}, Value: p}),
-		)
-	}
-	return nil
-}
-
 // CreateMany creates the given panels, applying the same key assignment, tree
 // defaulting, and validation as Create to each. It returns an error wrapping
 // validate.ErrValidation when a panel with one of their keys exists.
@@ -125,32 +86,16 @@ func (w Writer) Delete(
 }
 
 // Apply applies a sequence of actions to the panel with the given key and attaches them
-// to the transaction of w, so its commit broadcasts them with the dispatch key of w. A
-// move into a group also moves the panel into the project that holds the group, and a
-// move into another project moves it out of its group. Apply attaches the actions of
-// each such move after acts and returns them. It returns a validation error, and stores
-// nothing, if the actions leave the panel invalid.
-func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
-	var added []Action
+// to the transaction of w, so its commit broadcasts them with the dispatch key of w. It
+// returns a validation error, and stores nothing, if the actions leave the panel
+// invalid.
+func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err := w.table.NewUpdate().Where(gorp.MatchKeys[Key, *Panel](key)).
 		ChangeErr(func(_ gorp.Context, prev *Panel) (*Panel, error) {
 			next, err := Reduce(*prev, acts...)
 			if err != nil {
 				return nil, err
 			}
-			var placed project.Placement
-			if placed, added, err = project.Place(
-				ctx,
-				w.tx,
-				resource.TypePanel,
-				project.Placement{Group: prev.Group, Project: prev.Project},
-				project.Placement{Group: next.Group, Project: next.Project},
-				newSetAction,
-				newRemoveAction,
-			); err != nil {
-				return nil, err
-			}
-			next.Group, next.Project = placed.Group, placed.Project
 			if err := validateTree(next.Root); err != nil {
 				return nil, err
 			}
@@ -159,8 +104,8 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			}
 			return &next, project.CheckMember(next.Project)
 		}).Exec(ctx, w.tx); err != nil {
-		return nil, err
+		return err
 	}
-	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
-	return added, nil
+	w.dispatcher.Attach(w.tx, key, acts...)
+	return nil
 }

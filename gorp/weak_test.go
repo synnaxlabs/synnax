@@ -117,17 +117,17 @@ var _ = Describe("Weak reference", func() {
 			Expect(channels.NewCreate().Entry(&weakChannel{Key: k}).Exec(ctx, db)).
 				To(Succeed())
 		}
-		deleteChannel = func(ctx SpecContext, k uint32) {
+		deleteChannel = func(ctx SpecContext) {
 			GinkgoHelper()
 			Expect(channels.NewDelete().
-				Where(gorp.MatchKeys[uint32, *weakChannel](k)).
+				Where(gorp.MatchKeys[uint32, *weakChannel](1)).
 				Exec(ctx, db)).To(Succeed())
 		}
-		retrieveSymbol = func(ctx SpecContext, k string) *weakSymbol {
+		retrieveSymbol = func(ctx SpecContext) *weakSymbol {
 			GinkgoHelper()
 			var s *weakSymbol
 			Expect(symbols.NewRetrieve().
-				Where(gorp.MatchKeys[string, *weakSymbol](k)).
+				Where(gorp.MatchKeys[string, *weakSymbol]("a")).
 				Entry(&s).
 				Exec(ctx, db)).To(Succeed())
 			return s
@@ -145,8 +145,8 @@ var _ = Describe("Weak reference", func() {
 			Expect(symbols.NewCreate().
 				Entry(&weakSymbol{Key: "a", Channels: []uint32{1, 2}}).
 				Exec(ctx, db)).To(Succeed())
-			deleteChannel(ctx, 1)
-			Expect(retrieveSymbol(ctx, "a").Channels).To(Equal([]uint32{1, 2}))
+			deleteChannel(ctx)
+			Expect(retrieveSymbol(ctx).Channels).To(Equal([]uint32{1, 2}))
 		})
 
 		It("Should keep the holder in the dependents of the deleted key", func(
@@ -156,7 +156,7 @@ var _ = Describe("Weak reference", func() {
 			Expect(symbols.NewCreate().
 				Entry(&weakSymbol{Key: "a", Channels: []uint32{1}}).
 				Exec(ctx, db)).To(Succeed())
-			deleteChannel(ctx, 1)
+			deleteChannel(ctx)
 			Expect(channels.Dependents(ctx, db, 1)).To(Equal([]gorp.Dependent{{
 				Holder:    gorp.Target{Table: "symbol", Key: "a"},
 				Reference: "channels",
@@ -298,7 +298,7 @@ var _ = Describe("Weak reference", func() {
 			Expect(symbols.NewCreate().
 				Entry(&weakSymbol{Key: "a", Channels: []uint32{1}}).
 				Exec(ctx, db)).To(Succeed())
-			deleteChannel(ctx, 1)
+			deleteChannel(ctx)
 		})
 
 		It("Should move the holders of a deleted key with RetargetFromMissing", func(
@@ -310,7 +310,7 @@ var _ = Describe("Weak reference", func() {
 				map[uint32]uint32{1: 2},
 				gorp.RetargetFromMissing(),
 			)).To(Succeed())
-			Expect(retrieveSymbol(ctx, "a").Channels).To(Equal([]uint32{2}))
+			Expect(retrieveSymbol(ctx).Channels).To(Equal([]uint32{2}))
 			Expect(channels.Dependents(ctx, db, 2)).
 				To(ConsistOf(HaveField("Holder", gorp.Target{Table: "symbol", Key: "a"})))
 		})
@@ -322,7 +322,7 @@ var _ = Describe("Weak reference", func() {
 				MatchError(query.ErrNotFound),
 				MatchError(ContainSubstring("channel 1 does not exist")),
 			))
-			Expect(retrieveSymbol(ctx, "a").Channels).To(Equal([]uint32{1}))
+			Expect(retrieveSymbol(ctx).Channels).To(Equal([]uint32{1}))
 		})
 
 		It("Should refuse a missing target with RetargetFromMissing", func(
@@ -337,7 +337,7 @@ var _ = Describe("Weak reference", func() {
 				MatchError(query.ErrNotFound),
 				MatchError(ContainSubstring("channel 3 does not exist")),
 			))
-			Expect(retrieveSymbol(ctx, "a").Channels).To(Equal([]uint32{1}))
+			Expect(retrieveSymbol(ctx).Channels).To(Equal([]uint32{1}))
 		})
 	})
 
@@ -361,11 +361,11 @@ var _ = Describe("Weak reference", func() {
 
 		It("Should accept a key that was issued and deleted", func(ctx SpecContext) {
 			createChannel(ctx, 1)
-			deleteChannel(ctx, 1)
+			deleteChannel(ctx)
 			Expect(symbols.NewCreate().
 				Entry(&weakSymbol{Key: "a", Channels: []uint32{1}}).
 				Exec(ctx, db)).To(Succeed())
-			Expect(retrieveSymbol(ctx, "a").Channels).To(Equal([]uint32{1}))
+			Expect(retrieveSymbol(ctx).Channels).To(Equal([]uint32{1}))
 		})
 
 		It("Should reject a key that was never issued at its position", func(
@@ -402,7 +402,7 @@ var _ = Describe("Weak reference", func() {
 				},
 			}))
 			createChannel(ctx, 1)
-			deleteChannel(ctx, 1)
+			deleteChannel(ctx)
 			Expect(notes.NewCreate().
 				Entry(&weakNote{Key: "a", Target: &gorp.Target{Table: "channel", Key: "1"}}).
 				Exec(ctx, db)).To(Succeed())
@@ -418,7 +418,7 @@ var _ = Describe("Weak reference", func() {
 
 		It("Should keep a deleted key", func(ctx SpecContext) {
 			createChannel(ctx, 1)
-			deleteChannel(ctx, 1)
+			deleteChannel(ctx)
 			s := &weakSymbol{Key: "a", Channels: []uint32{1}}
 			Expect(symbols.DropDangling(ctx, db, s)).To(BeFalse())
 			Expect(s.Channels).To(Equal([]uint32{1}))
@@ -426,7 +426,7 @@ var _ = Describe("Weak reference", func() {
 
 		It("Should drop a key that was never issued", func(ctx SpecContext) {
 			createChannel(ctx, 1)
-			deleteChannel(ctx, 1)
+			deleteChannel(ctx)
 			never := counter.Load() + 1
 			s := &weakSymbol{Key: "a", Channels: []uint32{1, never}}
 			Expect(symbols.DropDangling(ctx, db, s)).To(BeTrue())

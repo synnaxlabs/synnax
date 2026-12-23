@@ -16,6 +16,7 @@ import {
 import {
   type CrudeSeries,
   DataType,
+  errors,
   id,
   Series,
   sleep,
@@ -27,6 +28,7 @@ import { describe, expect, it, test, vi } from "vitest";
 
 import { channel } from "@/channel";
 import { framer } from "@/framer";
+import { MockWriterStream } from "@/framer/testutil";
 import {
   NotFoundError,
   SamplesDroppedError,
@@ -35,7 +37,7 @@ import {
 } from "@/index";
 import {
   createTestClient,
-  newIndexedPair,
+  newStoredChannel,
   randomSeries,
   secondsLinspace,
 } from "@/testutil";
@@ -57,11 +59,15 @@ const writeAndCommit = async (
 
 describe("Writer", () => {
   describe("dropped samples", () => {
-    test("should throw a SamplesDroppedError on close when nothing stamps the index", async () => {
-      const [, data] = await newIndexedPair(client);
+    test("should throw a SamplesDroppedError on close when the timeOf channel has too few stamps", async () => {
+      const source = await newStoredChannel(client);
+      const data = await newStoredChannel(client);
+      const start = TimeStamp.seconds(1);
+      await client.write(start, { time: [start], [source.key]: [0] });
       const writer = await client.openWriter({
-        start: TimeStamp.seconds(1),
+        start,
         channels: [data.key],
+        timeOf: source.key,
       });
       await writer.write(data.key, randomSeries(40, data.dataType));
       await writer.commit();
@@ -69,37 +75,38 @@ describe("Writer", () => {
       await expect(close).rejects.toThrow(SamplesDroppedError);
       await expect(close).rejects.toSatisfy((e) => ValidationError.matches(e));
       await expect(close).rejects.toThrow(
-        `channel "${data.name}": count 40: dropped samples`,
+        `channel "${data.name}": count 39: dropped samples`,
       );
       const fr = await client.read(TimeRange.MAX, data.key);
-      expect(fr.length).toEqual(0);
+      expect(fr.length).toEqual(1);
     });
 
     test("should store each sample of each key written before its stamp at its own time", async () => {
-      const [index, data] = await newIndexedPair(client);
-      const text = await client.channels.create({
-        name: `${data.name}_text`,
-        dataType: DataType.STRING,
-        index: index.key,
-      });
+      const source = await newStoredChannel(client);
+      const data = await newStoredChannel(client);
+      const text = await newStoredChannel(client, DataType.STRING);
       const values = Array.from({ length: 10 }, (_, i) => i);
       const texts = values.map((v) => `s${v}`);
+      await using sourceWriter = await client.openWriter({
+        start: TimeStamp.seconds(1),
+        channels: [source.key],
+      });
+      await sourceWriter.write({ time: secondsLinspace(1, 1), [source.key]: [0] });
+      await sourceWriter.commit();
       const dataWriter = await client.openWriter({
         start: TimeStamp.seconds(1),
         channels: [data.key, text.key],
+        timeOf: source.key,
       });
       await dataWriter.write({
         [data.key]: new Series({ data: values, dataType: data.dataType }),
         [text.key]: new Series({ data: texts, dataType: DataType.STRING }),
       });
-      {
-        await using indexWriter = await client.openWriter({
-          start: TimeStamp.seconds(1),
-          channels: [index.key],
-        });
-        await indexWriter.write(index.key, secondsLinspace(1, values.length));
-        await indexWriter.commit();
-      }
+      await sourceWriter.write({
+        time: secondsLinspace(2, values.length - 1),
+        [source.key]: values.slice(1),
+      });
+      await sourceWriter.commit();
       await dataWriter.commit();
       await dataWriter.close();
       for (const v of values) {
@@ -118,8 +125,11 @@ describe("Writer", () => {
 
   describe("dispose", () => {
     test("should close the writer once at the end of an await using block", async () => {
-      const channels = await newIndexedPair(client);
-      const writer = await client.openWriter({ start: TimeStamp.seconds(1), channels });
+      const data = await newStoredChannel(client);
+      const writer = await client.openWriter({
+        start: TimeStamp.seconds(1),
+        channels: data,
+      });
       const close = vi.spyOn(writer, "close");
       {
         await using _ = writer;
@@ -129,51 +139,17 @@ describe("Writer", () => {
     });
 
     test("should dispose a writer that was closed explicitly", async () => {
-      const channels = await newIndexedPair(client);
-      const writer = await client.openWriter({ start: TimeStamp.seconds(1), channels });
+      const data = await newStoredChannel(client);
+      const writer = await client.openWriter({
+        start: TimeStamp.seconds(1),
+        channels: data,
+      });
       const close = vi.spyOn(writer, "close");
       {
         await using w = writer;
         await w.close();
       }
       expect(close).toHaveBeenCalledTimes(2);
-    });
-  });
-
-  // No index channel of these specs is named time.
-  describe("the time of a write", () => {
-    const times = secondsLinspace(1, 3).map((t) => t.valueOf());
-
-    test("should store it in the index channel of the writer", async () => {
-      const [index, data] = await newIndexedPair(client);
-      await writeAndCommit([index, data], { time: times, [data.key]: [1, 2, 3] });
-      expect(Array.from(await index.read(TimeRange.MAX))).toEqual(times);
-      expect(Array.from(await data.read(TimeRange.MAX))).toEqual([1, 2, 3]);
-    });
-
-    test("should store it when the writer opens on a data channel alone", async () => {
-      const [index, data] = await newIndexedPair(client);
-      await writeAndCommit([data], { time: times, [data.key]: [1, 2, 3] });
-      expect(Array.from(await index.read(TimeRange.MAX))).toEqual(times);
-      expect(Array.from(await data.read(TimeRange.MAX))).toEqual([1, 2, 3]);
-    });
-
-    test("should store it in the index channel of each channel of the write", async () => {
-      const [indexA, a] = await newIndexedPair(client);
-      const [indexB, b] = await newIndexedPair(client);
-      await writeAndCommit([a, b], {
-        time: times,
-        [a.key]: [1, 2, 3],
-        [b.key]: [4, 5, 6],
-      });
-      expect(Array.from(await indexA.read(TimeRange.MAX))).toEqual(times);
-      expect(Array.from(await indexB.read(TimeRange.MAX))).toEqual(times);
-    });
-
-    test("should store it in a one-call write that names no index channel", async () => {
-      const [index, data] = await newIndexedPair(client);
-      await client.write(times[0], { time: times, [data.key]: [1, 2, 3] });
-      expect(Array.from(await index.read(TimeRange.MAX))).toEqual(times);
     });
   });
 
@@ -189,8 +165,8 @@ describe("Writer", () => {
     test.each(["key", "name", "both"])(
       "should store two groups, named by %s, each with its own times",
       async (namedBy) => {
-        const [, a] = await newIndexedPair(client);
-        const [, b] = await newIndexedPair(client);
+        const a = await newStoredChannel(client);
+        const b = await newStoredChannel(client);
         await using writer = await client.openWriter({
           start: TimeStamp.seconds(1),
           channels: [a, b],
@@ -210,78 +186,28 @@ describe("Writer", () => {
       },
     );
 
-    test("should send one time for two groups that share an index channel", async () => {
-      const [index, a] = await newIndexedPair(client);
-      const b = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+    test("should store one time for the channels of a group", async () => {
+      const a = await newStoredChannel(client);
+      const b = await newStoredChannel(client);
       await using writer = await client.openWriter({
         start: TimeStamp.seconds(1),
         channels: [a, b],
-        timeGroups: [a.key, b.key],
+        timeGroups: [[a.key, b.key]],
       });
       await writer.write({ time: stamps(1, 2), [a.key]: [1, 2], [b.key]: [3, 4] });
       await writer.commit();
-      expect(Array.from(await index.read(TimeRange.MAX))).toEqual(stamps(1, 2));
+      expect(await timesOf(a)).toEqual(stamps(1, 2));
+      expect(await timesOf(b)).toEqual(stamps(1, 2));
       expect(Array.from(await b.read(TimeRange.MAX))).toEqual([3, 4]);
     });
 
-    test("should store the time of a group in each of its index channels", async () => {
-      const [indexA, a] = await newIndexedPair(client);
-      const [indexB, b] = await newIndexedPair(client);
-      await using writer = await client.openWriter({
-        start: TimeStamp.seconds(1),
-        channels: [a, b],
-        timeGroups: [[a.key, b.key]],
-      });
-      await writer.write({ time: stamps(1, 2), [a.key]: [1, 2], [b.key]: [3, 4] });
-      await writer.commit();
-      expect(Array.from(await indexA.read(TimeRange.MAX))).toEqual(stamps(1, 2));
-      expect(Array.from(await indexB.read(TimeRange.MAX))).toEqual(stamps(1, 2));
-    });
-
-    test("should store a channel in no group at the times of its index channel", async () => {
-      const [, a] = await newIndexedPair(client);
-      const [indexB, b] = await newIndexedPair(client);
-      const [indexC, c] = await newIndexedPair(client);
-      const d = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: indexB.key,
-      });
-      await using writer = await client.openWriter({
-        start: TimeStamp.seconds(1),
-        channels: [a, b, c, d],
-        timeGroups: [[a.key, b.key]],
-      });
-      await writer.write({
-        time: stamps(1, 1),
-        [a.key]: [1],
-        [b.key]: [2],
-        [c.key]: [3],
-        [d.key]: [4],
-      });
-      await writer.write({ time: stamps(2, 1), [c.key]: [5] });
-      await writer.commit();
-      expect(Array.from(await indexB.read(TimeRange.MAX))).toEqual(stamps(1, 1));
-      expect(Array.from(await d.read(TimeRange.MAX))).toEqual([4]);
-      expect(Array.from(await indexC.read(TimeRange.MAX))).toEqual(stamps(1, 2));
-      expect(Array.from(await c.read(TimeRange.MAX))).toEqual([3, 5]);
-    });
-
     test("should store samples at the stamps of the timeOf channel", async () => {
-      const [index, source] = await newIndexedPair(client);
+      const source = await newStoredChannel(client);
       await client.write(TimeStamp.seconds(1), {
         time: stamps(1, 3),
         [source.key]: [1, 2, 3],
       });
-      const derived = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const derived = await newStoredChannel(client);
       await using writer = await client.openWriter({
         start: TimeStamp.seconds(1),
         channels: derived,
@@ -293,7 +219,7 @@ describe("Writer", () => {
     });
 
     test("should store the time of a one-call write of one channel", async () => {
-      const [, data] = await newIndexedPair(client);
+      const data = await newStoredChannel(client);
       await data.write(TimeStamp.seconds(1), new Float64Array([1, 2]), {
         time: stamps(1, 2),
       });
@@ -301,7 +227,7 @@ describe("Writer", () => {
     });
 
     test("should stamp a one-call write that is timed on arrival", async () => {
-      const [, data] = await newIndexedPair(client);
+      const data = await newStoredChannel(client);
       const before = TimeStamp.now();
       await data.write(before, new Float64Array([1, 2]), { arrivalTimed: true });
       const [first, last] = await timesOf(data);
@@ -310,7 +236,7 @@ describe("Writer", () => {
     });
 
     test("should refuse a time in a write that is timed on arrival", async () => {
-      const [, data] = await newIndexedPair(client);
+      const data = await newStoredChannel(client);
       const now = TimeStamp.now();
       await expect(
         data.write(now, new Float64Array([1]), { time: [now], arrivalTimed: true }),
@@ -325,28 +251,21 @@ describe("Writer", () => {
         });
 
       test("should store one channel at its time option", async () => {
-        const [, data] = await newIndexedPair(client);
+        const data = await newStoredChannel(client);
         const rng = await rangeAt(1);
         await rng.write(data.key, new Float64Array([1, 2]), { time: stamps(1, 2) });
         expect(await timesOf(data)).toEqual(stamps(1, 2));
       });
 
       test("should store a record at its time", async () => {
-        const [, data] = await newIndexedPair(client);
+        const data = await newStoredChannel(client);
         const rng = await rangeAt(1);
         await rng.write({ time: stamps(1, 2), [data.key]: [1, 2] });
         expect(await timesOf(data)).toEqual(stamps(1, 2));
       });
 
-      test("should store a list with its index channel, with no options", async () => {
-        const [index, data] = await newIndexedPair(client);
-        const rng = await rangeAt(1);
-        await rng.write([index.key, data.key], [stamps(1, 2), [1, 2]]);
-        expect(await timesOf(data)).toEqual(stamps(1, 2));
-      });
-
       test("should stamp one channel that is timed on arrival", async () => {
-        const [, data] = await newIndexedPair(client);
+        const data = await newStoredChannel(client);
         const before = TimeStamp.now();
         const rng = await rangeAt(1);
         await rng.write(data.key, new Float64Array([1, 2]), { arrivalTimed: true });
@@ -359,29 +278,28 @@ describe("Writer", () => {
 
   describe("Writer", () => {
     test("basic write", async () => {
-      const channels = await newIndexedPair(client);
+      const data = await newStoredChannel(client);
       const start = TimeStamp.seconds(1);
-      const [index, data] = channels;
-      await using writer = await client.openWriter({ start, channels });
+      await using writer = await client.openWriter({ start, channels: data });
       await writer.write({
-        [index.key]: secondsLinspace(1, 10),
+        time: secondsLinspace(1, 10),
         [data.key]: randomSeries(10, data.dataType),
       });
       await writer.commit();
     });
 
     test("write without a start", async () => {
-      const [index, data] = await newIndexedPair(client);
+      const data = await newStoredChannel(client);
       {
-        await using writer = await client.openWriter({ channels: [index, data] });
+        await using writer = await client.openWriter({ channels: data });
         await writer.write({
-          [index.key]: secondsLinspace(1, 3),
+          time: secondsLinspace(1, 3),
           [data.key]: new Series({ data: [1, 2, 3], dataType: data.dataType }),
         });
         await writer.commit();
       }
-      const fr = await client.read(TimeRange.MAX, [index.key, data.key]);
-      expect(fr.get(index.key).series[0].at(0)).toEqual(TimeStamp.seconds(1).valueOf());
+      const fr = await client.read(TimeRange.MAX, [data.key]);
+      expect(fr.time(data.key).at(0)).toEqual(TimeStamp.seconds(1).valueOf());
       expect(Array.from(fr.get(data.key).series[0])).toEqual([1, 2, 3]);
     });
 
@@ -392,10 +310,10 @@ describe("Writer", () => {
     });
 
     test("bool write and read round-trip", async () => {
-      const [index, boolCh] = await newIndexedPair(client, DataType.BOOLEAN);
+      const boolCh = await newStoredChannel(client, DataType.BOOLEAN);
       const samples = [true, false, true, true, false, false, false, true, true];
-      await writeAndCommit([index, boolCh], {
-        [index.key]: secondsLinspace(1, samples.length),
+      await writeAndCommit([boolCh], {
+        time: secondsLinspace(1, samples.length),
         [boolCh.key]: new Series({ data: samples, dataType: DataType.BOOLEAN }),
       });
       const fr = await client.read(TimeRange.MAX, boolCh.key);
@@ -404,8 +322,11 @@ describe("Writer", () => {
     });
 
     test("write to unknown channel key", async () => {
-      const channels = await newIndexedPair(client);
-      const writer = await client.openWriter({ start: TimeStamp.now(), channels });
+      const data = await newStoredChannel(client);
+      const writer = await client.openWriter({
+        start: TimeStamp.now(),
+        channels: data,
+      });
       const write = writer.write(
         "nonexistent_channel",
         randomSeries(10, DataType.FLOAT64),
@@ -416,17 +337,16 @@ describe("Writer", () => {
     });
 
     it("should not stream data when mode is set ot persist only", async () => {
-      const channels = await newIndexedPair(client);
-      const stream = await client.openStreamer(channels);
+      const data = await newStoredChannel(client);
+      const stream = await client.openStreamer(data);
       const writer = await client.openWriter({
         start: TimeStamp.seconds(1),
-        channels,
+        channels: data,
         mode: framer.WriterMode.Persist,
       });
-      const [index, data] = channels;
       try {
         await writer.write({
-          [index.key]: secondsLinspace(1, 10),
+          time: secondsLinspace(1, 10),
           [data.key]: randomSeries(10, data.dataType),
         });
       } finally {
@@ -441,15 +361,14 @@ describe("Writer", () => {
     });
 
     test("write with auto commit on", async () => {
-      const channels = await newIndexedPair(client);
+      const data = await newStoredChannel(client);
       const writer = await client.openWriter({
         start: TimeStamp.seconds(1),
-        channels,
+        channels: data,
       });
-      const [index, data] = channels;
       try {
         await writer.write({
-          [index.key]: secondsLinspace(1, 10),
+          time: secondsLinspace(1, 10),
           [data.key]: randomSeries(10, data.dataType),
         });
       } finally {
@@ -459,22 +378,21 @@ describe("Writer", () => {
 
       const f = await client.read(
         new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(11)),
-        index.key,
+        data.key,
       );
       expect(f.length).toEqual(10);
     });
 
     test("write with auto commit and alwaysPersist", async () => {
-      const channels = await newIndexedPair(client);
+      const data = await newStoredChannel(client);
       const writer = await client.openWriter({
         start: TimeStamp.seconds(1),
-        channels,
+        channels: data,
         autoIndexPersistInterval: framer.ALWAYS_INDEX_PERSIST_ON_AUTO_COMMIT,
       });
-      const [index, data] = channels;
       try {
         await writer.write({
-          [index.key]: secondsLinspace(1, 10),
+          time: secondsLinspace(1, 10),
           [data.key]: randomSeries(10, data.dataType),
         });
       } finally {
@@ -484,7 +402,7 @@ describe("Writer", () => {
     });
 
     test("arrivalTimed stamps the writes of a data channel alone", async () => {
-      const [index, data] = await newIndexedPair(client);
+      const data = await newStoredChannel(client);
       const before = TimeStamp.now();
       const writer = await client.openWriter({
         start: before,
@@ -499,21 +417,21 @@ describe("Writer", () => {
       }
       const f = await client.read(
         new TimeRange(before, TimeStamp.now().add(TimeSpan.seconds(1))),
-        index.key,
+        data.key,
       );
       expect(f.length).toEqual(5);
     });
 
-    test("arrivalTimed refuses a write that holds the index channel", async () => {
-      const [index, data] = await newIndexedPair(client);
+    test("arrivalTimed refuses a write that holds a time", async () => {
+      const data = await newStoredChannel(client);
       const writer = await client.openWriter({
-        channels: [index.key, data.key],
+        channels: data.key,
         arrivalTimed: true,
       });
       await expect(async () => {
         try {
           await writer.write({
-            [index.key]: secondsLinspace(200, 3),
+            time: secondsLinspace(200, 3),
             [data.key]: randomSeries(3, data.dataType),
           });
           await writer.commit();
@@ -521,21 +439,20 @@ describe("Writer", () => {
           await writer.close();
         }
       }).rejects.toThrow("takes its time on arrival");
-      const f = await client.read(TimeRange.MAX, index.key);
+      const f = await client.read(TimeRange.MAX, data.key);
       expect(f.length).toEqual(0);
     });
 
     test("write with auto commit and a set interval", async () => {
-      const channels = await newIndexedPair(client);
+      const data = await newStoredChannel(client);
       const writer = await client.openWriter({
         start: TimeStamp.seconds(1),
-        channels,
+        channels: data,
         autoIndexPersistInterval: TimeSpan.milliseconds(100),
       });
-      const [index, data] = channels;
       try {
         await writer.write({
-          [index.key]: secondsLinspace(1, 10),
+          time: secondsLinspace(1, 10),
           [data.key]: randomSeries(10, data.dataType),
         });
       } finally {
@@ -545,15 +462,15 @@ describe("Writer", () => {
     });
 
     test("write with auto-commit off and incorrect data length validation error", async () => {
-      const channels = await newIndexedPair(client);
+      const data = await newStoredChannel(client);
       const writer = await client.openWriter({
         start: TimeStamp.seconds(1),
-        channels,
+        channels: data,
       });
       await expect(async () => {
         await writer.write({
-          [channels[0].key]: secondsLinspace(1, 10),
-          [channels[1].key]: randomSeries(11, channels[1].dataType),
+          time: secondsLinspace(1, 10),
+          [data.key]: randomSeries(11, data.dataType),
         });
         await writer.commit();
         await writer.close();
@@ -561,25 +478,15 @@ describe("Writer", () => {
     });
 
     test("write with out of order timestamp", async () => {
-      const indexCh = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-
-      const dataCh = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: indexCh.key,
-      });
+      const dataCh = await newStoredChannel(client);
 
       const writer = await client.openWriter({
         start: TimeStamp.seconds(1),
-        channels: [indexCh.key, dataCh.key],
+        channels: [dataCh.key],
       });
 
-      await writer.write({ [indexCh.key]: TimeStamp.seconds(10), [dataCh.key]: 0 });
-      await writer.write({ [indexCh.key]: TimeStamp.seconds(9), [dataCh.key]: 1 });
+      await writer.write({ time: TimeStamp.seconds(10), [dataCh.key]: 0 });
+      await writer.write({ time: TimeStamp.seconds(9), [dataCh.key]: 1 });
       // A write does not wait for the Core, so the commit is the first call that must
       // see the error.
       await expect(writer.commit()).rejects.toThrow(ValidationError);
@@ -587,16 +494,16 @@ describe("Writer", () => {
     });
 
     test("write with errOnUnauthorized", async () => {
-      const channels = await newIndexedPair(client);
+      const data = await newStoredChannel(client);
       const w1 = await client.openWriter({
         start: new TimeStamp(TimeSpan.milliseconds(500)),
-        channels,
+        channels: data,
       });
 
       await expect(
         client.openWriter({
           start: TimeStamp.now(),
-          channels,
+          channels: data,
           errOnUnauthorized: true,
         }),
       ).rejects.toThrow(UnauthorizedError);
@@ -604,23 +511,22 @@ describe("Writer", () => {
     });
 
     test("commitResult reports a commit without control", async () => {
-      const channels = await newIndexedPair(client);
-      const [index, data] = channels;
+      const data = await newStoredChannel(client);
       const start = TimeStamp.seconds(5);
       const frame = (second: number) => ({
-        [index.key]: secondsLinspace(second, 1),
+        time: secondsLinspace(second, 1),
         [data.key]: randomSeries(1, data.dataType),
       });
       await using low = await client.openWriter({
         start,
-        channels,
+        channels: data,
         authorities: 10,
         enableAutoCommit: false,
       });
       await low.write(frame(5));
       // The acknowledged command orders the write before the next writer opens.
       await low.setAuthority(10);
-      const high = await client.openWriter({ start, channels, authorities: 20 });
+      const high = await client.openWriter({ start, channels: data, authorities: 20 });
       try {
         const denied = await low.commitResult();
         expect(denied.authorized).toBe(false);
@@ -661,23 +567,11 @@ describe("Writer", () => {
         const sent: Array<Record<string, any>> = [];
         // The names of each request for the channels in no group.
         const topLevel: string[][] = [];
-        const openStream = () => {
-          let pending = 0;
-          return {
-            send: (req: Record<string, any>) => {
-              sent.push(req);
-              if (req.command !== framer.WriterCommand.Write) pending++;
-            },
-            closeSend: () => {},
-            received: () => false,
-            receive: async () => {
-              if (pending === 0) throw new EOF();
-              pending--;
-              const { command } = sent[sent.length - 1];
-              return { command, end: TimeStamp.ZERO, authorized: true, clocks: [8, 9] };
-            },
-          };
-        };
+        const openStream = () =>
+          new MockWriterStream((req) => {
+            sent.push(req);
+            return { clocks: [8, 9] };
+          });
         const transport = {
           withCodec: () => transport,
           stream: async () => openStream(),
@@ -853,50 +747,44 @@ describe("Writer", () => {
         dataType: DataType.TIMESTAMP,
         isIndex: true,
       });
-      // A transport whose stream the spec can end as the Core would.
+      // A writer whose stream answers only the open, and ends as the spec says.
       const openEndable = async () => {
-        const state = {
-          ended: false,
-          queued: false,
-          sendClosed: false,
-          socketClosed: false,
-          error: new EOF() as Error,
-        };
-        const stream = {
-          send: () => {
-            if (state.socketClosed) throw new EOF();
-          },
-          closeSend: () => {
-            state.sendClosed = true;
-          },
-          received: () => state.queued,
-          receive: async () => {
-            if (state.ended || state.queued || state.sendClosed) throw state.error;
-            return {
-              command: framer.WriterCommand.Open,
-              end: TimeStamp.ZERO,
-              authorized: true,
-            };
-          },
-        };
+        const stream = new MockWriterStream(({ command }) =>
+          command === framer.WriterCommand.Open ? {} : null,
+        );
         const transport = { withCodec: () => transport, stream: async () => stream };
         const writer = await framer.Writer._open(
           async () => [time.payload],
           transport as unknown as WebSocketClient,
           { channels: [time.key] },
         );
-        return { writer, state };
+        return { writer, stream };
       };
+      const write = async (writer: framer.Writer) =>
+        await writer.write(time.key, TimeStamp.seconds(1));
+      // Lets the writer read what the stream holds.
+      const settle = async () => await new Promise((resolve) => setTimeout(resolve));
 
       test("should throw EOF when the Core ends the stream during a commit", async () => {
-        const { writer, state } = await openEndable();
-        state.ended = true;
-        await expect(writer.commitResult()).rejects.toThrow(EOF);
+        const { writer, stream } = await openEndable();
+        const commit = writer.commitResult();
+        await settle();
+        stream.end(new EOF());
+        await expect(commit).rejects.toThrow(EOF);
+      });
+
+      test("should throw the Core's error from a commit that waits when the stream ends", async () => {
+        const { writer, stream } = await openEndable();
+        const commit = writer.commitResult();
+        await settle();
+        stream.end(new ValidationError("invalid frame"));
+        await expect(commit).rejects.toThrow(ValidationError);
       });
 
       test("should throw WriterClosedError when the Core ended the stream before", async () => {
-        const { writer, state } = await openEndable();
-        state.queued = true;
+        const { writer, stream } = await openEndable();
+        stream.end(new EOF());
+        await settle();
         await expect(writer.commitResult()).rejects.toThrow(framer.WriterClosedError);
       });
 
@@ -907,30 +795,149 @@ describe("Writer", () => {
       });
 
       test("should throw WriterClosedError from the first write after the Core ended the stream", async () => {
-        const { writer, state } = await openEndable();
-        state.queued = true;
-        await expect(writer.write(time.key, TimeStamp.seconds(1))).rejects.toThrow(
-          framer.WriterClosedError,
-        );
+        const { writer, stream } = await openEndable();
+        stream.end(new EOF());
+        await settle();
+        await expect(write(writer)).rejects.toThrow(framer.WriterClosedError);
         await writer.close();
       });
 
       test("should throw WriterClosedError from a write whose send finds the socket closed", async () => {
-        const { writer, state } = await openEndable();
-        state.socketClosed = true;
-        await expect(writer.write(time.key, TimeStamp.seconds(1))).rejects.toThrow(
-          framer.WriterClosedError,
-        );
+        const { writer, stream } = await openEndable();
+        stream.socketClosed = true;
+        const failed = expect(write(writer)).rejects.toThrow(framer.WriterClosedError);
+        await settle();
+        stream.end(new EOF());
+        await failed;
         await writer.close();
       });
 
       test("should throw the Core's error from a write whose send finds the socket closed", async () => {
-        const { writer, state } = await openEndable();
-        state.socketClosed = true;
-        state.error = new ValidationError("invalid frame");
-        await expect(writer.write(time.key, TimeStamp.seconds(1))).rejects.toThrow(
-          ValidationError,
+        const { writer, stream } = await openEndable();
+        stream.socketClosed = true;
+        const failed = expect(write(writer)).rejects.toThrow(ValidationError);
+        await settle();
+        stream.end(new ValidationError("invalid frame"));
+        await failed;
+      });
+
+      test("should go on after a reply that no call waits for", async () => {
+        const { writer, stream } = await openEndable();
+        stream.reply({ command: framer.WriterCommand.Write });
+        await settle();
+        await write(writer);
+        const commit = writer.commitResult();
+        await settle();
+        stream.reply({ command: framer.WriterCommand.Write });
+        stream.reply({ command: framer.WriterCommand.Commit });
+        await expect(commit).resolves.toMatchObject({ authorized: true });
+        await writer.close();
+      });
+
+      test("should give each of two commits at once its own answer", async () => {
+        const { writer, stream } = await openEndable();
+        const calls = Promise.all([
+          write(writer),
+          writer.commit(),
+          write(writer),
+          writer.commit(),
+        ]);
+        await settle();
+        const ends = [TimeStamp.seconds(1), TimeStamp.seconds(2)];
+        ends.forEach((end) =>
+          stream.reply({ command: framer.WriterCommand.Commit, end }),
         );
+        const [, first, , second] = await calls;
+        expect([first, second]).toEqual(ends);
+        await writer.close();
+      });
+
+      describe("onEnd", () => {
+        test("should hear an error reply once with no call after it", async () => {
+          const { writer, stream } = await openEndable();
+          const onEnd = vi.fn();
+          writer.onEnd(onEnd);
+          stream.reply({
+            command: framer.WriterCommand.Write,
+            err: errors.encode(new ValidationError("invalid frame")),
+          });
+          await settle();
+          stream.end(new EOF());
+          await settle();
+          expect(onEnd).toHaveBeenCalledTimes(1);
+          expect(onEnd.mock.calls[0][0]).toBeInstanceOf(ValidationError);
+          await expect(write(writer)).rejects.toThrow(ValidationError);
+          await expect(writer.close()).rejects.toThrow(ValidationError);
+          await expect(writer.close()).rejects.toThrow(ValidationError);
+          expect(onEnd).toHaveBeenCalledTimes(1);
+        });
+
+        test("should hear WriterClosedError when the Core ends the stream", async () => {
+          const { writer, stream } = await openEndable();
+          const onEnd = vi.fn();
+          writer.onEnd(onEnd);
+          stream.end(new EOF());
+          await settle();
+          expect(onEnd.mock.calls).toEqual([[expect.any(framer.WriterClosedError)]]);
+        });
+
+        test("should hear once of an end that a commit also throws", async () => {
+          const { writer, stream } = await openEndable();
+          const onEnd = vi.fn();
+          writer.onEnd(onEnd);
+          const failed = expect(writer.commit()).rejects.toThrow(ValidationError);
+          await settle();
+          stream.reply({
+            command: framer.WriterCommand.Commit,
+            err: errors.encode(new ValidationError("invalid frame")),
+          });
+          await failed;
+          expect(onEnd.mock.calls).toEqual([[expect.any(ValidationError)]]);
+          await expect(writer.commit()).rejects.toThrow(ValidationError);
+        });
+
+        test("should hear of the end when another handler throws", async () => {
+          const { writer, stream } = await openEndable();
+          const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+          const thrown = new Error("handler failed");
+          const onEnd = vi.fn();
+          writer.onEnd(() => {
+            throw thrown;
+          });
+          writer.onEnd(onEnd);
+          stream.end(new EOF());
+          await settle();
+          expect(onEnd).toHaveBeenCalledTimes(1);
+          expect(logged).toHaveBeenCalledWith(thrown);
+          logged.mockRestore();
+        });
+
+        test("should hear at once that the writer ended before", async () => {
+          const { writer, stream } = await openEndable();
+          stream.end(new ValidationError("invalid frame"));
+          await settle();
+          const onEnd = vi.fn();
+          writer.onEnd(onEnd);
+          expect(onEnd.mock.calls).toEqual([[expect.any(ValidationError)]]);
+        });
+
+        test("should hear nothing when the caller closes the writer", async () => {
+          const { writer } = await openEndable();
+          const onEnd = vi.fn();
+          writer.onEnd(onEnd);
+          await writer.close();
+          writer.onEnd(onEnd);
+          expect(onEnd).not.toHaveBeenCalled();
+        });
+
+        test("should hear nothing once it stops listening", async () => {
+          const { writer, stream } = await openEndable();
+          const onEnd = vi.fn();
+          writer.onEnd(onEnd)();
+          stream.end(new EOF());
+          await settle();
+          expect(onEnd).not.toHaveBeenCalled();
+        });
       });
     });
 
@@ -943,29 +950,15 @@ describe("Writer", () => {
       });
 
       test("should throw the error the Core closed the writer with", async () => {
-        const state = { opened: false };
-        const stream = {
-          send: () => {
-            if (state.opened) throw new EOF();
-          },
-          closeSend: () => {},
-          received: () => false,
-          receive: async () => {
-            if (state.opened) throw new ValidationError("invalid frame");
-            state.opened = true;
-            return {
-              command: framer.WriterCommand.Open,
-              end: TimeStamp.ZERO,
-              authorized: true,
-            };
-          },
-        };
+        const stream = new MockWriterStream();
         const transport = { withCodec: () => transport, stream: async () => stream };
         const writer = await framer.Writer._open(
           async () => [time.payload],
           transport as unknown as WebSocketClient,
           { channels: [time.key] },
         );
+        stream.socketClosed = true;
+        stream.end(new ValidationError("invalid frame"));
         await expect(writer.setAuthority(10)).rejects.toThrow(ValidationError);
         await expect(writer.close()).rejects.toThrow(ValidationError);
       });
@@ -973,48 +966,39 @@ describe("Writer", () => {
 
     test.each([
       ["setAuthority", () => 100],
-      // Covering the index is the server's job: a data sample cannot be written
-      // without its timestamp.
-      ["setAuthority naming only the data channel", (_, d) => ({ [d.key]: 100 })],
-      [
-        "setAuthority naming only the data channel by name",
-        (_, d) => ({ [d.name]: 100 }),
-      ],
-      ["setAuthority with name keys", (i, d) => ({ [i.name]: 100, [d.name]: 100 })],
+      ["setAuthority by key", (ch) => ({ [ch.key]: 100 })],
+      ["setAuthority by name", (ch) => ({ [ch.name]: 100 })],
     ] satisfies [
       string,
-      (
-        index: channel.Channel,
-        data: channel.Channel,
-      ) => Parameters<framer.Writer["setAuthority"]>[0],
+      (ch: channel.Channel) => Parameters<framer.Writer["setAuthority"]>[0],
     ][])("%s", async (_, authority) => {
-      const channels = await newIndexedPair(client);
+      const data = await newStoredChannel(client);
       const start = TimeStamp.seconds(5);
+      const channels = data.key;
       const w1 = await client.openWriter({ start, channels, authorities: 10 });
       const w2 = await client.openWriter({ start, channels, authorities: 20 });
-      const [index, data] = channels;
       const write = async () =>
         await w1.write({
-          [index.key]: secondsLinspace(5, 10),
+          time: secondsLinspace(5, 10),
           [data.key]: randomSeries(10, data.dataType),
         });
       await write();
-      let f = await index.read(TimeRange.MAX);
+      let f = await data.read(TimeRange.MAX);
       expect(f.length).toEqual(0);
-      await w1.setAuthority(authority(index, data));
+      await w1.setAuthority(authority(data));
       await write();
       await w1.close();
       await w2.close();
-      f = await index.read(TimeRange.MAX);
+      f = await data.read(TimeRange.MAX);
       expect(f.length).toEqual(10);
     });
   });
 
   describe("Variable Channels", () => {
     test("write and read string data", async () => {
-      const [index, data] = await newIndexedPair(client, DataType.STRING);
-      await writeAndCommit([index, data], {
-        [index.key]: secondsLinspace(1, 3),
+      const data = await newStoredChannel(client, DataType.STRING);
+      await writeAndCommit([data], {
+        time: secondsLinspace(1, 3),
         [data.key]: new Series({
           data: ["hello", "world", "foo"],
           dataType: DataType.STRING,
@@ -1025,9 +1009,9 @@ describe("Writer", () => {
     });
 
     test("write and read JSON data", async () => {
-      const [index, data] = await newIndexedPair(client, DataType.JSON);
-      await writeAndCommit([index, data], {
-        [index.key]: secondsLinspace(1, 2),
+      const data = await newStoredChannel(client, DataType.JSON);
+      await writeAndCommit([data], {
+        time: secondsLinspace(1, 2),
         [data.key]: new Series({
           data: [{ key: "value" }, { num: 42 }],
           dataType: DataType.JSON,
@@ -1038,31 +1022,34 @@ describe("Writer", () => {
     });
 
     test("write back bytes samples read from a frame", async () => {
-      const [index, data] = await newIndexedPair(client, DataType.BYTES);
+      const data = await newStoredChannel(client, DataType.BYTES);
       const samples = [
         new Uint8Array([0xff, 0x00, 0xfe]),
         new Uint8Array([1, 2, 3, 4, 5]),
       ];
-      await writeAndCommit([index, data], {
-        [index.key]: secondsLinspace(1, 2),
+      await writeAndCommit([data], {
+        time: secondsLinspace(1, 2),
         [data.key]: samples,
       });
-      const first = await client.read(TimeRange.MAX, [index.key, data.key]);
+      const first = await client.read(TimeRange.MAX, [data.key]);
       expect([...first.get(data.key)]).toEqual(samples);
 
-      const [index2, data2] = await newIndexedPair(client, DataType.BYTES);
+      const data2 = await newStoredChannel(client, DataType.BYTES);
       const at = first.at(0, true);
       const latest = first.latest();
       const writer = await client.openWriter({
         start: TimeStamp.seconds(1),
-        channels: [index2.key, data2.key],
+        channels: [data2.key],
       });
       try {
-        await writer.write({ [index2.key]: at[index.key], [data2.key]: at[data.key] });
-        await writer.write([index2.key, data2.key], [
-          latest[index.key],
-          latest[data.key],
-        ] as CrudeSeries[]);
+        await writer.write({
+          time: first.time(data.key).at(0, true),
+          [data2.key]: at[data.key],
+        });
+        await writer.write({
+          time: first.time(data.key).at(-1, true),
+          [data2.key]: latest[data.key],
+        } as Record<string, CrudeSeries>);
         await writer.commit();
       } finally {
         await writer.close();
@@ -1071,10 +1058,10 @@ describe("Writer", () => {
     });
 
     test("write and read JSON data with its keys unchanged", async () => {
-      const [index, data] = await newIndexedPair(client, DataType.JSON);
+      const data = await newStoredChannel(client, DataType.JSON);
       const samples = [{ sensor_id: 1 }, { sensorId: 2, Unit: "psi" }];
-      await writeAndCommit([index, data], {
-        [index.key]: secondsLinspace(1, 2),
+      await writeAndCommit([data], {
+        time: secondsLinspace(1, 2),
         [data.key]: new Series({ data: samples, dataType: DataType.JSON }),
       });
       const f = await data.read(TimeRange.MAX);
@@ -1082,15 +1069,10 @@ describe("Writer", () => {
     });
 
     test("write mixed fixed and variable channels", async () => {
-      const [index, floatCh] = await newIndexedPair(client, DataType.FLOAT64);
-      const strCh = await client.channels.create({
-        name: id.create(),
-        index: index.key,
-        dataType: DataType.STRING,
-        leaseholder: 1,
-      });
-      await writeAndCommit([index, floatCh, strCh], {
-        [index.key]: secondsLinspace(1, 3),
+      const floatCh = await newStoredChannel(client, DataType.FLOAT64);
+      const strCh = await newStoredChannel(client, DataType.STRING);
+      await writeAndCommit([floatCh, strCh], {
+        time: secondsLinspace(1, 3),
         [floatCh.key]: new Float64Array([1.1, 2.2, 3.3]),
         [strCh.key]: new Series({
           data: ["a", "b", "c"],
@@ -1104,9 +1086,9 @@ describe("Writer", () => {
     });
 
     test("write strings with embedded newlines", async () => {
-      const [index, data] = await newIndexedPair(client, DataType.STRING);
-      await writeAndCommit([index, data], {
-        [index.key]: secondsLinspace(1, 2),
+      const data = await newStoredChannel(client, DataType.STRING);
+      await writeAndCommit([data], {
+        time: secondsLinspace(1, 2),
         [data.key]: new Series({
           data: ["line1\nline2", "no newline"],
           dataType: DataType.STRING,

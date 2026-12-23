@@ -110,7 +110,8 @@ export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
 });
 
 /** A record type that belongs to a project. */
-export type VisualizationType = "schematic" | "lineplot" | "log" | "table" | "panel";
+export type VisualizationType =
+  "schematic" | "lineplot" | "log" | "table" | "video" | "panel";
 
 /** A visualization of any type. */
 export interface Visualization extends record.KeyedNamed<string>, project.Movable {}
@@ -141,6 +142,7 @@ export const VISUALIZATIONS: Record<
   lineplot: (client) => client.lineplots,
   log: (client) => client.logs,
   table: (client) => client.tables,
+  video: (client) => client.videos,
   panel: (client) => client.panels,
 };
 

@@ -142,7 +142,7 @@ export const OffPageReferenceForm = ({ schematicKey }: FormProps): ReactElement 
       </Base.Section>
       <Base.Section title="Appearance">
         <Form.FillField fallback={colorFallbacks.fillColor} />
-        <Orientation.Field path={path} hideOuter label="Orientation" />
+        <Orientation.Field path={path.orientation} />
       </Base.Section>
     </Base.Sections>
   );

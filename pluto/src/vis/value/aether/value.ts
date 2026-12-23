@@ -10,6 +10,7 @@
 import { theme } from "@synnaxlabs/lyra/theme";
 import {
   border,
+  bounds,
   box,
   color,
   location,
@@ -26,7 +27,9 @@ import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
 import type { draw2d } from "@/vis/draw2d";
+import { fade } from "@/vis/fade/aether";
 import { render } from "@/vis/render";
+import { sparkline } from "@/vis/sparkline/aether";
 import { staleness } from "@/vis/staleness/aether";
 import { RecentWidth } from "@/vis/value/aether/recentWidth";
 
@@ -38,9 +41,17 @@ const NEGATIVE_SIGN_OFFSET = 0.6;
 // a legible gray.
 const MIN_LEGIBLE_CONTRAST = 1.5;
 
+// The most space between the room of a text at the top or bottom and the edge there.
+const MAX_TEXT_INSET = 5;
+
 const NOOP_COLOR_SOURCE_TYPE = telem.noopColorSourceSpec.type;
 
+const missingZ = z.enum(["samples", "numbers"]);
+
+export type Missing = z.infer<typeof missingZ>;
+
 const valueState = staleness.stateZ.extend({
+  ...fade.stateZ.shape,
   // stalenessColor is the text color while the value is stale. Absent, the text keeps
   // its color.
   stalenessColor: color.colorZ.optional(),
@@ -68,17 +79,25 @@ const valueState = staleness.stateZ.extend({
   // the decimal point held still. It takes the place of minWidth and the x of location.
   group: z
     .object({
-      // width is the width of the host for the number and its units. Absent holds four
-      // whole digits in the format of the value.
+      // width is the width of the host for the number and its units. Absent holds the
+      // ends of range, or four digits with no range.
       width: z.number().optional(),
+      // range is where the number stays, when it is known.
+      range: bounds.boundsZ<number>().optional(),
       units: z.string().default(""),
       // sample is the number that telem formats. With it, a number too wide for width
       // drops decimals before the host widens.
       sample: telem.numberSourceSpecZ.optional(),
     })
     .optional(),
+  // sparkline draws the recent samples of the value beside it or behind it. It takes no
+  // group.
+  sparkline: sparkline.stateZ.optional(),
   // groupWidth is the width that a group asks its host for.
   groupWidth: z.number().optional(),
+  // missing reports why the sparkline has no line after its read: the channel has no
+  // samples, or it has only NaN.
+  missing: missingZ.optional(),
 });
 
 type GroupState = NonNullable<z.infer<typeof valueState>["group"]>;
@@ -97,11 +116,27 @@ const PASSES = [render.UPPER_2D];
 
 const UNITS_WEIGHT = 400;
 
-// A number that takes the width of a group with no width of its own.
-const WIDEST: Record<notation.Notation, number> = {
-  standard: 8888,
-  scientific: 8e-88,
-  engineering: 888e-87,
+// How many digits a group with no width and no range holds, decimals included.
+const DIGITS = 4;
+
+// widestOf returns a text as wide as a number needs in a group with no width. A number
+// inside a range can have a longer exponent than its ends, so only the standard
+// notation reads the range.
+const widestOf = (
+  precision: number,
+  n: notation.Notation,
+  range?: bounds.Bounds,
+): string => {
+  if (n === "scientific") return notation.stringifyNumber(8e-88, precision, n);
+  if (n === "engineering") return notation.stringifyNumber(888e-87, precision, n);
+  if (range != null) {
+    const ends = [range.lower, range.upper].map((v) =>
+      unsigned(notation.stringifyNumber(v, precision, n)).replace(/\d/g, "8"),
+    );
+    return ends[0].length > ends[1].length ? ends[0] : ends[1];
+  }
+  const whole = Number("8".repeat(Math.max(1, DIGITS - precision)));
+  return notation.stringifyNumber(whole, precision, n);
 };
 
 // The whole part, the decimals with their point, and the exponent of a shown number.
@@ -129,9 +164,12 @@ interface Layout extends render.BoxedLayout {
     radius?: border.CrudeRadius;
   } | null;
   clip: { region: box.Box; radius?: border.CrudeRadius } | null;
+  sparkline: sparkline.Layout | null;
   /** The width that the value asks main for after this frame. */
   width: number;
   groupWidth?: number;
+  /** True when the sparkline has no samples to draw. */
+  missing?: Missing;
 }
 
 // nextWidth returns the width that a value needs to hold required. It grows at once and
@@ -155,6 +193,7 @@ const nextWidth = (
 };
 
 interface InternalState {
+  fade: fade.Fade;
   theme: theme.Theme;
   renderCtx: render.Context;
   telem: telem.StringSource;
@@ -167,9 +206,12 @@ interface InternalState {
   staleness: staleness.Registration;
   sample: telem.NumberSource;
   unitsWidth: number;
+  // A text as wide as a group with no width holds.
+  widest: string;
   // The room that recent numbers took on each side of their decimals.
   recentWhole: RecentWidth;
   recentExponent: RecentWidth;
+  sparkline?: sparkline.Sparkline;
   // Lays the group out again when a held width expires, as data may have stopped.
   release?: ReturnType<typeof setTimeout>;
 }
@@ -185,6 +227,8 @@ export class Value
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
+    i.fade ??= new fade.Fade();
+    i.fade.update(this.state.faded);
     i.renderCtx = render.Context.use(ctx);
     i.theme = theming.use(ctx);
     i.requestRender = render.useRequestor(ctx, this.key);
@@ -209,6 +253,7 @@ export class Value
       i.sample,
     );
     i.unitsWidth = this.measureUnits(group?.units ?? "");
+    i.widest = widestOf(this.state.precision, this.state.notation, group?.range);
     i.recentWhole ??= new RecentWidth();
     i.recentExponent ??= new RecentWidth();
     i.backgroundTelem = telem.useSource(
@@ -220,6 +265,13 @@ export class Value
     i.stopListeningBackground = i.backgroundTelem.onChange(() =>
       i.requestRender("data"),
     );
+    if (this.state.sparkline == null) {
+      i.sparkline?.cleanup();
+      i.sparkline = undefined;
+    } else {
+      i.sparkline ??= new sparkline.Sparkline();
+      i.sparkline.update(ctx, this.state.sparkline, () => i.requestRender("data"));
+    }
     i.requestRender("layout");
   }
 
@@ -232,11 +284,17 @@ export class Value
     i.telem.cleanup?.();
     i.sample.cleanup?.();
     i.backgroundTelem.cleanup?.();
+    i.sparkline?.cleanup();
     i.requestRender("layout");
   }
 
   get box(): box.Box {
     return this.state.box;
+  }
+
+  private get missing(): Missing | undefined {
+    if (!this.internal.sparkline?.empty) return undefined;
+    return this.state.received ? "numbers" : "samples";
   }
 
   private get fontHeight(): number {
@@ -274,17 +332,21 @@ export class Value
     return renderCtx.text.width(units, font) + t.sizes.base;
   }
 
-  // groupEdge is the least space on each side of a group, which holds a negative sign.
+  // groupEdge is the least space on each side of a group. It holds a negative sign with
+  // a gap beside it. A range with no negative number needs no gap, only the room for
+  // the sign of a number outside it.
   private get groupEdge(): number {
-    return Math.ceil(this.textWidth("0") + this.internal.theme.sizes.base);
+    const { base } = this.internal.theme.sizes;
+    const range = this.state.group?.range;
+    const sign = Math.floor(this.fontHeight * NEGATIVE_SIGN_OFFSET);
+    if (range != null && range.lower >= 0)
+      return Math.max(Math.round(base * 1.5), sign);
+    return Math.max(base * 2, Math.ceil(this.textWidth("-") + base / 2), sign);
   }
 
   private get defaultGroupWidth(): number {
-    const { precision, notation: n } = this.state;
-    const widest = notation.stringifyNumber(WIDEST[n], precision, n);
-    return Math.ceil(
-      this.textWidth(widest) + 2 * this.groupEdge + this.internal.unitsWidth,
-    );
+    const { widest, unitsWidth } = this.internal;
+    return Math.ceil(this.textWidth(widest) + 2 * this.groupEdge + unitsWidth);
   }
 
   // slot returns the room that text takes when it holds the room of the longest recent
@@ -346,6 +408,7 @@ export class Value
   }
 
   layout({ viewportScale }: LayoutContext): Layout | null {
+    this.internal.fade.step();
     const { renderCtx, telem, backgroundTelem, fontString, theme } = this.internal;
     const { location, box: b, group: groupState } = this.state;
     if (box.areaIsZero(b)) return null;
@@ -355,7 +418,7 @@ export class Value
     if (empty) text = this.state.placeholder;
     const group = groupState == null ? null : this.layoutGroup(groupState, text, empty);
     if (group != null) ({ text } = group);
-    const negative = !empty && text[0] == "-";
+    const negative = !empty && text[0] === "-";
     if (negative) text = unsigned(text);
     const fontHeight = this.fontHeight;
     const dims = renderCtx.text.dimensions(text, fontString, FILL_TEXT_OPTIONS);
@@ -368,24 +431,45 @@ export class Value
         fontHeight,
       );
     const offset = { ...xy.ZERO };
+    // The side of the text holds a negative sign.
+    const side = 6 + fontHeight * 0.75;
     if (group != null) offset.x = group.x;
-    else if (location.x === "left") offset.x = 6 + fontHeight * 0.75;
+    else if (location.x === "left") offset.x = side;
     else if (location.x === "center") offset.x = box.width(b) / 2 - dims.width / 2;
-    if (location.y === "center") offset.y = box.height(b) / 2 + dims.height / 2;
-    let background: Layout["background"] = null;
-    if (this.state.backgroundTelem.type != NOOP_COLOR_SOURCE_TYPE)
-      background = {
-        region: b,
-        color: backgroundTelem.value().data,
-        radius: this.state.borderRadius,
-      };
+    else offset.x = box.width(b) - dims.width - side;
+    const height = box.height(b);
+    // The room of the text above and below its digits. A box with less centers it.
+    const room = fontHeight + theme.sizes.base * 2;
+    const middle = Math.min(MAX_TEXT_INSET, (height - room) / 2) + room / 2;
+    if (location.y === "top") offset.y = middle;
+    else if (location.y === "bottom") offset.y = height - middle;
+    else offset.y = height / 2;
+    offset.y += dims.height / 2;
+    const background: Layout["background"] =
+      this.state.backgroundTelem.type === NOOP_COLOR_SOURCE_TYPE
+        ? null
+        : {
+            region: b,
+            color: backgroundTelem.value().data,
+            radius: this.state.borderRadius,
+          };
     const position = xy.translate(topLeft, offset);
     const clip = this.state.clip
       ? { region: b, radius: this.state.borderRadius }
       : null;
+    const plot = this.internal.sparkline?.layout({
+      box: b,
+      number: { width, height: room },
+      location,
+      precision: this.state.precision,
+      notation: this.state.notation,
+      pixel: 1 / renderCtx.dpr,
+    });
     return {
       box: viewportScale.box(
-        this.drawnBox(text, negative, position, fontHeight, background, clip),
+        plot != null
+          ? b
+          : this.drawnBox(text, negative, position, fontHeight, background, clip),
       ),
       transform: viewportScale,
       text,
@@ -395,8 +479,10 @@ export class Value
       color: empty ? theme.colors.gray.l9 : this.getTextColor(),
       background,
       clip,
+      sparkline: plot ?? null,
       width,
       groupWidth: group?.groupWidth,
+      missing: this.missing,
     };
   }
 
@@ -438,6 +524,7 @@ export class Value
     const { position, fontHeight, background, clip } = layout;
     const canvas = this.internal.renderCtx.upper2d;
     canvas.setTransform(layout.transform);
+    canvas.globalAlpha = this.internal.fade.opacity;
     if (clip != null) canvas.scissor(clip.region, xy.ZERO, clip.radius);
     canvas.font = this.internal.fontString;
     canvas.textAlign = "left";
@@ -445,7 +532,7 @@ export class Value
     if (background != null) {
       const { region, radius } = background;
       const release = radius == null ? null : canvas.scissor(region, xy.ZERO, radius);
-      canvas.fillStyle = color.hex(background.color);
+      canvas.fillStyle = color.hex(fade.ink(background.color, this.state.faded));
       canvas.fillRect(
         ...xy.couple(box.topLeft(region)),
         box.width(region),
@@ -453,7 +540,15 @@ export class Value
       );
       release?.();
     }
-    canvas.fillStyle = color.hex(layout.color);
+    if (layout.sparkline != null)
+      this.internal.sparkline?.draw(
+        canvas,
+        layout.sparkline,
+        this.state.box,
+        this.internal.fade.opacity,
+        this.state.stale,
+      );
+    canvas.fillStyle = color.hex(fade.ink(layout.color, this.state.faded));
     // A negative sign draws apart from the digits, so the first digit stays in place
     // for any sign.
     if (layout.negative)
@@ -467,12 +562,15 @@ export class Value
 
   afterDraw(layout: Layout | null): void {
     if (layout == null) return;
-    const { width, groupWidth } = layout;
-    if (width === this.state.width && groupWidth === this.state.groupWidth) return;
-    this.setState((p) => ({ ...p, width, groupWidth }));
+    if (this.internal.fade.easing) this.internal.requestRender("tool");
+    const { width, groupWidth, missing } = layout;
+    const { state } = this;
+    if (
+      width === state.width &&
+      groupWidth === state.groupWidth &&
+      missing === state.missing
+    )
+      return;
+    this.setState((p) => ({ ...p, width, groupWidth, missing }));
   }
 }
-
-export const REGISTRY: aether.ComponentRegistry = {
-  [Value.TYPE]: Value,
-};

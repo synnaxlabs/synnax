@@ -345,39 +345,10 @@ func createCluster(ctx context.Context, props kafka.Properties) kcluster.Cluster
 	return c
 }
 
-// createIndexed creates an index channel and one data channel of dt on it.
-func createIndexed(
-	ctx context.Context,
-	dt telem.DataType,
-) (index, data channel.Channel) {
+// createChannel creates a stored channel of dt.
+func createChannel(ctx context.Context, dt telem.DataType) channel.Channel {
 	GinkgoHelper()
-	suffix := uuid.New().String()[:8]
-	index = channel.Channel{
-		Name:     "idx_" + suffix,
-		DataType: telem.TimestampT,
-		IsIndex:  true,
-	}
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return channelSvc.NewWriter(tx).Create(ctx, &index)
-	})).To(Succeed())
-	data = channel.Channel{
-		Name:       "data_" + suffix,
-		DataType:   dt,
-		LocalIndex: index.LocalKey,
-	}
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return channelSvc.NewWriter(tx).Create(ctx, &data)
-	})).To(Succeed())
-	return index, data
-}
-
-// createBare creates a stored float64 channel with no index channel.
-func createBare(ctx context.Context) channel.Channel {
-	GinkgoHelper()
-	ch := channel.Channel{
-		Name:     "bare_" + uuid.New().String()[:8],
-		DataType: telem.Float64T,
-	}
+	ch := channel.Channel{Name: "data_" + uuid.New().String()[:8], DataType: dt}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return channelSvc.NewWriter(tx).Create(ctx, &ch)
 	})).To(Succeed())
@@ -392,7 +363,7 @@ func newTask(ctx context.Context, typ string, cfg any) task.Task {
 	GinkgoHelper()
 	t := task.Task{
 		Key:    uuid.New(),
-		Rack:   rackSvc.EmbeddedKey,
+		Rack:   new(rackSvc.EmbeddedKey),
 		Name:   "test-" + typ,
 		Type:   typ,
 		Config: toJSON(cfg, json.OmitZeroStructFields(true)),
@@ -617,24 +588,36 @@ func decode(rec *kgo.Record) map[string]any {
 	return doc
 }
 
-// writeFrame writes values to data and stamps to its index in one frame.
+// writeFrame writes values to ch in one frame, with stamps as their times.
 func writeFrame(
 	ctx context.Context,
-	index, data channel.Channel,
+	ch channel.Channel,
 	stamps []telem.TimeStamp,
 	values telem.Series,
 ) {
 	GinkgoHelper()
 	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-		Keys:           channel.Keys{index.Key(), data.Key()},
+		Keys:           channel.Keys{ch.Key()},
 		Start:          stamps[0],
 		ControlSubject: testSubject,
 	}))
-	Expect(MustSucceed(w.Write(frame.NewMulti(
-		[]channel.Key{index.Key(), data.Key()},
-		[]telem.Series{telem.NewSeries(stamps), values},
-	)))).To(BeTrue())
+	Expect(MustSucceed(w.Write(timed(w, ch, stamps, values)))).To(BeTrue())
 	Expect(w.Close()).To(Succeed())
+}
+
+// timed returns a frame of values for ch, a channel of w, with stamps as their times.
+func timed(
+	w *framer.Writer,
+	ch channel.Channel,
+	stamps []telem.TimeStamp,
+	values telem.Series,
+) frame.Frame {
+	GinkgoHelper()
+	Expect(w.Clocks()).To(HaveKey(ch.Key()))
+	return frame.NewMulti(
+		[]channel.Key{w.Clocks()[ch.Key()], ch.Key()},
+		[]telem.Series{telem.NewSeries(stamps), values},
+	)
 }
 
 // uniqueTopic returns a topic name no other spec uses.

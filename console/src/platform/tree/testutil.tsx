@@ -498,9 +498,9 @@ const pageTo = async (text: Matcher): Promise<HTMLElement | null> => {
  * Finds the tree label matching text, scrolling the tree when the row sits outside the
  * window and loading the next pages of a folder. The tree keeps only the rows near the
  * window mounted, so a label further down reaches the DOM the same way a user reaches
- * it. Tries again until the label loads or the async util timeout passes, and finds a
- * label that loaded before the timeout. Leaves the tree scrolled where the label was
- * found.
+ * it. Tries again until the label loads, or until a try that starts after the async
+ * util timeout ends with the tree at the same height. Leaves the tree scrolled where
+ * the label was found.
  */
 const findTreeLabel = async (text: Matcher): Promise<HTMLElement> => {
   const deadline = performance.now() + getConfig().asyncUtilTimeout;
@@ -516,11 +516,13 @@ const findTreeLabel = async (text: Matcher): Promise<HTMLElement> => {
   };
   let label = screen.queryByText(text, QUERY_OPTIONS);
   // One attempt on a tall tree can outlast the timeout, and a row that lands above the
-  // sweep waits for the next attempt. So the last attempt starts after the deadline.
+  // sweep waits for the next attempt. So the last attempt starts after the deadline,
+  // and no row lands during it.
   while (label == null) {
-    const last = performance.now() >= deadline;
+    const late = performance.now() >= deadline;
+    const height = rowsHeight();
     label = await attempt();
-    if (label != null || last) break;
+    if (label != null || (late && rowsHeight() === height)) break;
     await act(async () => await sleep.sleep(SWEEP_INTERVAL));
   }
   return label ?? screen.getByText(text, QUERY_OPTIONS);
@@ -677,6 +679,8 @@ export const renderResourceMenu = async (
 
 export interface RenderToolbarOptions extends Pick<RenderOptions, "onCaughtError"> {
   client: Synnax;
+  /** The session state before the first render, such as a selected project. */
+  preloadedState?: ConsolePreloadedState;
   /**
    * Real tree items keyed by resource type; other types fall back to Tree.DefaultItem.
    */
@@ -694,9 +698,12 @@ export interface ToolbarHandle {
  */
 export const renderToolbar = async (
   content: ReactNode,
-  { client, items, onCaughtError }: RenderToolbarOptions,
+  { client, items, onCaughtError, preloadedState }: RenderToolbarOptions,
 ): Promise<ToolbarHandle> => {
-  const { wrapper: Console, store } = await createConsoleWrapper({ client });
+  const { wrapper: Console, store } = await createConsoleWrapper({
+    client,
+    preloadedState,
+  });
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Console>
       <Haul.Provider>

@@ -18,6 +18,7 @@ import { Color } from "@/color";
 import { useHasCoil } from "@/schematic/assembly/coilHosts";
 import { COIL_MIN_HEIGHT, fitCoil } from "@/schematic/assembly/geometry";
 import { Flow } from "@/schematic/flow";
+import { Lens } from "@/schematic/lens";
 import { Border } from "@/schematic/node/common/border";
 import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
@@ -50,6 +51,8 @@ interface VesselProps extends NodeProps<schematic.TankNodeConfig> {
 interface BodyProps extends VesselProps {
   live?: boolean;
   staleIndicated: boolean;
+  /** Whether a sample of the level has arrived. */
+  received: boolean;
 }
 
 const Body = ({
@@ -60,12 +63,14 @@ const Body = ({
   selected,
   config,
   staleIndicated,
+  received,
   geometry,
   live,
 }: BodyProps): ReactElement => {
   const resolve = Color.useResolve();
   const {
     label,
+    places,
     fillColor,
     strokeColor,
     dimensions = Border.DEFAULT_DIMENSIONS,
@@ -73,6 +78,14 @@ const Body = ({
     supports,
   } = config;
   const deleted = Channel.useDeleted(config.channel);
+  Lens.useReport(nodeKey, {
+    lost: Lens.isLost({
+      channel: config.channel,
+      stale: staleIndicated,
+      received,
+      deleted,
+    }),
+  });
   const showsLevel = live === true && !deleted;
   // The node's box holds the supports below the tank, which keep their height.
   const hasCoil = useHasCoil(nodeKey);
@@ -84,6 +97,8 @@ const Body = ({
       allowRotate={false}
       editable={selected}
       nodeKey={nodeKey}
+      places={places}
+      onPlacesChange={onConfigChange}
       resizeHandles={config.jacketCoverage == null ? undefined : []}
       keepAspectRatio={shape === "sphere"}
       minHeight={(hasCoil ? COIL_MIN_HEIGHT : MIN_HEIGHT) + below}
@@ -114,7 +129,7 @@ const Body = ({
         onChange={onConfigChange}
         onNameChange={onNameChange}
       />
-      <Indicator.Slot stale={staleIndicated} />
+      <Indicator.Corner stale={staleIndicated} />
       {deleted && <Deleted.Item />}
       <Drawing
         strokeColor={resolve(strokeColor)}
@@ -153,7 +168,9 @@ const Filled = (props: VesselProps): ReactElement => {
   const autoLevel = config.levelColor == null;
   const { outer, covers, coverPath } = props.geometry;
   const origin = position ?? xy.ZERO;
-  const { stale } = VisScale.use({
+  const faded = Lens.useFaded(nodeKey);
+  const { stale, received } = VisScale.use({
+    faded,
     ...vis,
     color: autoLevel ? color.over(wall, ground, Flow.TINT.level) : vis.color,
     surfaceColor: autoLevel ? color.setOpacity(wall, 1) : undefined,
@@ -185,7 +202,9 @@ const Filled = (props: VesselProps): ReactElement => {
             ),
           },
   });
-  return <Body {...props} live={vis.showFill} staleIndicated={stale} />;
+  return (
+    <Body {...props} live={vis.showFill} staleIndicated={stale} received={received} />
+  );
 };
 
 export const Symbol = (props: NodeProps<schematic.TankNodeConfig>): ReactElement => {
@@ -193,7 +212,7 @@ export const Symbol = (props: NodeProps<schematic.TankNodeConfig>): ReactElement
   return primitive.isNonZero(props.config.channel) ? (
     <Filled {...props} geometry={geometry} />
   ) : (
-    <Body {...props} geometry={geometry} staleIndicated={false} />
+    <Body {...props} geometry={geometry} staleIndicated={false} received={false} />
   );
 };
 /**

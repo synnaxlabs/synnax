@@ -10,34 +10,19 @@
 //! Pluto draws with WebGL on an OffscreenCanvas in a worker, which WebKitGTK allows
 //! only when its AllowWebGLInWorkers feature is on. The feature is off by default.
 
-use std::ffi::{CStr, c_char};
+use std::ffi::CStr;
 
 use tauri::Runtime;
 use tauri::plugin::{Builder, TauriPlugin};
 use webkit2gtk::glib::translate::ToGlibPtr;
 use webkit2gtk::{Settings, WebViewExt};
+use webkit2gtk_sys::{
+    webkit_feature_get_identifier, webkit_feature_list_get, webkit_feature_list_get_length,
+    webkit_feature_list_unref, webkit_settings_get_all_features,
+    webkit_settings_set_feature_enabled,
+};
 
 const FEATURE: &CStr = c"AllowWebGLInWorkers";
-
-#[repr(C)]
-struct FeatureList([u8; 0]);
-
-#[repr(C)]
-struct Feature([u8; 0]);
-
-// WebKitGTK 2.42 added the feature API, which the webkit2gtk crate does not bind.
-unsafe extern "C" {
-    fn webkit_settings_get_all_features() -> *mut FeatureList;
-    fn webkit_feature_list_get_length(list: *mut FeatureList) -> usize;
-    fn webkit_feature_list_get(list: *mut FeatureList, index: usize) -> *mut Feature;
-    fn webkit_feature_list_unref(list: *mut FeatureList);
-    fn webkit_feature_get_identifier(feature: *mut Feature) -> *const c_char;
-    fn webkit_settings_set_feature_enabled(
-        settings: *mut webkit2gtk::ffi::WebKitSettings,
-        feature: *mut Feature,
-        enabled: webkit2gtk::glib::ffi::gboolean,
-    );
-}
 
 fn enable(settings: &Settings) {
     // SAFETY: the list owns each feature, and it lives until the unref at the end.

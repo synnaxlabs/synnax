@@ -49,7 +49,6 @@ var _ = Describe("Upload", func() {
 		t      task.Task
 		dt     driver.Task
 		dev    environment.Environment
-		idx    channel.Channel
 		ch     channel.Channel
 		rng    ranger.Range
 	)
@@ -82,9 +81,8 @@ var _ = Describe("Upload", func() {
 			URI:    server.Address(),
 			APIKey: createAPIKey(ctx, fakeKey),
 		})
-		idx = createIndex(ctx)
-		ch = createData(ctx, idx)
-		write(ctx, idx, ch,
+		ch = createData(ctx)
+		write(ctx, ch,
 			[]telem.TimeStamp{at(1), at(2), at(3), at(4)},
 			telem.NewSeriesV(1.0, 2.0, 3.0, 4.0),
 		)
@@ -129,16 +127,16 @@ var _ = Describe("Upload", func() {
 	}
 
 	statusOf := func(ctx context.Context, key status.Key) AsyncAssertion {
+		GinkgoHelper()
 		return Eventually(func() (sift.UploadStatus, error) {
 			return uploadStatus(ctx, key)
 		}).WithTimeout(10 * time.Second)
 	}
 
 	It("Should name each channel that it leaves out", func(ctx SpecContext) {
-		mixedIdx := createIndex(ctx)
-		mixed := createData(ctx, mixedIdx)
-		write(ctx, mixedIdx, mixed, []telem.TimeStamp{at(1)}, telem.NewSeriesV(1.0))
-		write(ctx, mixedIdx, mixed, []telem.TimeStamp{at(2)}, telem.NewSeriesV("open"))
+		mixed := createData(ctx)
+		write(ctx, mixed, []telem.TimeStamp{at(1)}, telem.NewSeriesV(1.0))
+		write(ctx, mixed, []telem.TimeStamp{at(2)}, telem.NewSeriesV("open"))
 		stat := execCommand(ctx, dt, t, "upload", map[string]any{
 			"environment": dev.Key,
 			"range":       rng.Key,
@@ -225,9 +223,8 @@ var _ = Describe("Upload", func() {
 	})
 
 	It("Should count a single sample in the singular", func(ctx SpecContext) {
-		idx := createIndex(ctx)
-		ch = createData(ctx, idx)
-		write(ctx, idx, ch, []telem.TimeStamp{at(10)}, telem.NewSeriesV(1.0))
+		ch = createData(ctx)
+		write(ctx, ch, []telem.TimeStamp{at(10)}, telem.NewSeriesV(1.0))
 		rng = createRange(ctx, telem.TimeRange{Start: at(10), End: at(12)})
 		key := upload(ctx)
 		statusOf(ctx, key).Should(
@@ -236,13 +233,12 @@ var _ = Describe("Upload", func() {
 	})
 
 	It("Should group the digits of the sample count", func(ctx SpecContext) {
-		idx := createIndex(ctx)
-		ch = createData(ctx, idx)
+		ch = createData(ctx)
 		stamps := make([]telem.TimeStamp, 1234)
 		for i := range stamps {
 			stamps[i] = at(10) + telem.TimeStamp(i)*telem.MillisecondTS
 		}
-		write(ctx, idx, ch, stamps, telem.NewSeries(make([]float64, len(stamps))))
+		write(ctx, ch, stamps, telem.NewSeries(make([]float64, len(stamps))))
 		rng = createRange(ctx, telem.TimeRange{Start: at(10), End: at(12)})
 		key := upload(ctx)
 		statusOf(ctx, key).Should(
@@ -481,17 +477,8 @@ var _ = Describe("Upload", func() {
 		Expect(server.Runs()).To(HaveLen(1))
 	})
 
-	DescribeTable("Should resume from its saved positions an upload that was retrying",
-		func(ctx SpecContext, indexed bool) {
-			position := idx.Key()
-			if !indexed {
-				ch = createData(ctx, channel.Channel{})
-				write(ctx, channel.Channel{}, ch,
-					[]telem.TimeStamp{at(1), at(2), at(3), at(4)},
-					telem.NewSeriesV(1.0, 2.0, 3.0, 4.0),
-				)
-				position = ch.Key()
-			}
+	It("Should resume from its saved positions an upload that was retrying",
+		func(ctx SpecContext) {
 			clock := holdRetries(ctx)
 			server.FailRuns(
 				grpcstatus.Error(codes.Unavailable, "runs are down"),
@@ -505,7 +492,7 @@ var _ = Describe("Upload", func() {
 				HaveField("Details.Samples", BeEquivalentTo(4)),
 				HaveField(
 					"Details.Positions",
-					HaveExactElements(HaveField("Index", position)),
+					HaveExactElements(HaveField("Index", ch.Key())),
 				),
 			))
 			received := server.Received()
@@ -519,8 +506,6 @@ var _ = Describe("Upload", func() {
 			Expect(server.Received()).To(Equal(received))
 			Expect(server.Runs()).To(HaveLen(1))
 		},
-		Entry("of a channel with an index", true),
-		Entry("of a channel with no index", false),
 	)
 
 	It(

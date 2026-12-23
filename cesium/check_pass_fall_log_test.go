@@ -237,10 +237,10 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 		Entry("at both ends of a pointer, below a stamp that the one before it keeps",
 			fallenRoot{
 				index: 1, data: 2,
-				stamps: []int64{7, 5, 12, 8, 11, 14, 11, 20, 21, 22, 23, 24},
+				stamps: []int64{7, 5, 12, 8, 11, 14, 11, 20},
 				first:  4, to: 7,
 			},
-			map[int64]int32{7: 1, 12: 3, 14: 6, 20: 0, 21: 0, 22: 0, 23: 0, 24: 0}),
+			map[int64]int32{7: 1, 12: 3, 14: 6, 20: 0}),
 		Entry("in the first sample of a pointer that follows samples with no data",
 			fallenRoot{
 				index: 1, data: 2, stamps: []int64{1, 5, 2, 3, 8}, first: 1, from: 3,
@@ -473,7 +473,7 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 				rise(s, s-1)
 			}
 			r.stamps = append(r.stamps, 3, 4)
-			for ; len(r.stamps) < 2*r.first-2; s++ {
+			for ; len(r.stamps) < 2*r.first-1; s++ {
 				rise(s)
 			}
 			kept := map[cesium.ChannelKey][]byte{
@@ -702,10 +702,7 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 		)
 		Eventually(gate.waiting).Should(Receive())
 		if parted {
-			Eventually(func() error {
-				_, _, err := checkpoint.Read(disk, 2)
-				return err
-			}).Should(Succeed())
+			(&heads{logs: logs}).await(2)
 			_, head := MustSucceed2(checkpoint.Read(disk, 2))
 			for _, ch := range head.Channels {
 				Expect(ch.Len()).To(BeZero())
@@ -838,7 +835,7 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 		// then reaches 50 in time.
 		db, _, logs, _, errs := commitDuringPass(
 			ctx,
-			[]int64{10, 20, 30, 40, 50, 25, 45, 60, 70, 80, 90, 100, 110, 120},
+			[]int64{10, 20, 30, 40, 50, 25, 45, 60, 70, 80},
 			[2]int{4, 5},
 			false,
 			[2]int64{45, 99},
@@ -897,7 +894,7 @@ var _ = Describe("Check pass after a clock fell back, on the pointer log", func(
 			// The stamps fall from 30 to 25, so the pointer of key 2 from 10 to 25
 			// holds 30, and its next pointer starts at 27, below 30. The search of the
 			// pointer for the end of the delete, 22, finds 30.
-			stamps := []int64{10, 20, 30, 25, 27, 40}
+			stamps := []int64{10, 20, 30, 25, 27, 40, 50}
 			disk := xfs.NewMem()
 			Expect(oldlayout.Write(
 				disk,

@@ -24,8 +24,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
+	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/symbol"
@@ -114,9 +116,11 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
@@ -489,6 +493,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	g.Go(func() error { return l.History.Run(ctx) })
 	g.Go(func() error { return l.Auth.Run(ctx) })
 	g.Go(func() error { return l.OIDC.Run(ctx) })
+	g.Go(func() error { return l.Avatar.Run(ctx) })
 	g.Go(func() error { return l.Idempotency.Run(ctx) })
 	g.Go(func() error { return l.License.Run(ctx) })
 	g.Go(func() error { return l.Certificate.Run(ctx) })
@@ -616,7 +621,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Log.MoveGroups,
 				l.Video.MoveGroups,
 				l.Table.MoveGroups,
-				l.Panel.MoveGroups,
 			} {
 				if err := move(ctx, tx, groups, top); err != nil {
 					return err
@@ -1131,6 +1135,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		User:            l.User,
 		NewUserRole:     roles.Builtin.ViewerKey,
 		Providers:       cfg.OIDCProviders,
+		CopyPicture:     l.Avatar.CopyPicture,
 	}); !ok(err, l.OIDC) {
 		return nil, err
 	}
@@ -1662,6 +1667,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	// later services have staged the legacy data these migrations consume. Table chains
 	// handle single-table format upgrades; anything that reads another service's staged
 	// data belongs here.
+	timeUses := make(calculation.TimeUses)
 	if err = gorp.Migrate(ctx, gorp.MigrateConfig{
 		Instrumentation: cfg.Child("composition"),
 		DB:              cfg.Distribution.DB,
@@ -1672,13 +1678,15 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			newGroupRemovalReport(l.Resource, l.Status),
 			ontologyDropMigration,
 			l.Group.BuiltinDeleteMigration(),
+			l.Group.ProjectFolderDeleteMigration(),
 			rangeAliasDropMigration,
 			l.PagerDuty.SecretMigration(taskNames(l.Task)),
 			l.Sift.DeviceMigration(l.Device),
 			l.Kafka.ICDMigration(taskNames(l.Task)),
 			l.Kafka.WriteICDMigration(taskNames(l.Task)),
 			l.Kafka.DeviceMigration(l.Device),
-			l.HTTP.ICDMigration(taskNames(l.Task)),
+			l.OPCUA.TimeMigration(splitTask(l.Task, l.Status)),
+			l.HTTP.ICDMigration(taskNames(l.Task), splitTask(l.Task, l.Status)),
 			l.HTTP.WriteICDMigration(taskNames(l.Task)),
 			l.HTTP.DeviceMigration(l.Device),
 			l.MQTT.ICDMigration(taskNames(l.Task)),
@@ -1696,12 +1704,20 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			newRenameReport(l.Resource, l.Status),
 			device.PolicyMigration(l.RBAC.Policy, l.Resource, movedDevices),
 			l.Device.DropMigration(l.RBAC.Policy),
+			newTimeNameMigration(l.Arc, timeUses),
 			newPathMigration(l.Status),
-			l.Calculation.PrimaryMigration(),
-			l.Calculation.ClockMigration(
-				l.Status,
-				movable(cfg.Distribution.DB, policies),
-			),
+			l.Calculation.ClockMigration(calculation.ClockMigrationConfig{
+				Status:   l.Status,
+				Name:     holderName(l.Resource, l.TaskHolders),
+				RecordOf: l.TaskHolders.RecordOf,
+				Uses:     timeUses,
+				Views:    channelViews,
+				Stream: gorp.ReferenceID{
+					Table: taskconfig.TableName(sift.StreamTaskType),
+					Name:  "channels",
+				},
+				Unlist: unlistStreamed(l.Sift.Stream),
+			}),
 		),
 	}); !ok(err, nil) {
 		return nil, err
@@ -1723,7 +1739,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	); !ok(err, nil) {
 		return nil, err
 	}
-	if err = l.Signals.PublishReferenceChanges(ctx); !ok(err, nil) {
+	if err = l.Signals.PublishReferenceChanges(
+		ctx,
+		types.Name[oidc.Link](),
+	); !ok(err, nil) {
 		return nil, err
 	}
 	arcFactory, err := arctask.NewFactory(arctask.FactoryConfig{
@@ -1991,6 +2010,7 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "schematic", Name: "nodes.config.states.source.command"}: keep,
 			{Table: "schematic", Name: "nodes.config.states.source.key"}:     retarget,
 			{Table: "table", Name: "rows.cells.config.channel"}:              retarget,
+			{Table: "table", Name: "rows.cells.config.sparkline.channels"}:   retarget,
 			{Table: "lineplot", Name: "channels"}:                            retarget,
 			{Table: "log", Name: "channels.channel"}:                         retarget,
 			{Table: "video", Name: "channel"}:                                retarget,
@@ -2014,17 +2034,73 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 	}
 }
 
-// movable returns whether a migration moves the holders of a reference to a channel
-// onto another channel: a heal moves them, and the reference can retarget. It reads the
-// references of the tables that are open when it is called.
-func movable(db *gorp.DB, p tree.Policies) func(gorp.ReferenceID) bool {
-	can := set.New[gorp.ReferenceID]()
-	for _, r := range db.References(string(resource.TypeChannel)) {
-		if r.Retargets && p.Retargets(r.ID) {
-			can.Add(r.ID)
+// holderName returns the function that names the record of a holder by its type and
+// name, or by its type alone when it has no name.
+func holderName(
+	res *resource.Service,
+	holders *taskconfig.Holders,
+) calculation.HolderName {
+	return func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		holder gorp.Target,
+	) (string, error) {
+		id := holders.RecordOf(holder)
+		noun := strings.ReplaceAll(string(id.Type), "_", " ")
+		if !res.Provides(id.Type) {
+			return noun, nil
 		}
+		names, err := res.Names(ctx, snap, []resource.ID{id})
+		if err != nil || names[0] == "" {
+			return noun, err
+		}
+		return fmt.Sprintf("%s %q", noun, names[0]), nil
 	}
-	return can.Contains
+}
+
+// channelViews are the references of the records that only show a channel to a person.
+var channelViews = set.New(
+	gorp.ReferenceID{Table: "schematic", Name: "nodes.config.channel"},
+	gorp.ReferenceID{Table: "schematic", Name: "nodes.config.state_channel"},
+	gorp.ReferenceID{Table: "schematic", Name: "nodes.config.states.source.key"},
+	gorp.ReferenceID{Table: "schematic", Name: "edges.config.states.source.key"},
+	gorp.ReferenceID{Table: "table", Name: "rows.cells.config.channel"},
+	gorp.ReferenceID{Table: "table", Name: "rows.cells.config.sparkline.channels"},
+	gorp.ReferenceID{Table: "lineplot", Name: "channels"},
+	gorp.ReferenceID{Table: "log", Name: "channels.channel"},
+	gorp.ReferenceID{Table: "video", Name: "channel"},
+)
+
+// unlistStreamed returns the function that takes a channel out of the list of the Sift
+// stream holder, whose configs streams stores.
+func unlistStreamed(
+	streams taskconfig.Store,
+) func(context.Context, gorp.Tx, gorp.Target, channel.Key) error {
+	return func(
+		ctx context.Context,
+		tx gorp.Tx,
+		holder gorp.Target,
+		ch channel.Key,
+	) error {
+		key, err := uuid.Parse(holder.Key)
+		if err != nil {
+			return err
+		}
+		data, err := streams.Read(ctx, tx, key)
+		if err != nil {
+			return err
+		}
+		listed, _ := data["channels"].([]any)
+		data["channels"] = slices.DeleteFunc(listed, func(k any) bool {
+			n, ok := k.(float64)
+			return ok && channel.Key(n) == ch
+		})
+		rec, err := streams.Prepare(ctx, tx, key, "", data)
+		if err != nil {
+			return err
+		}
+		return rec.Write(ctx, tx)
+	}
 }
 
 // channelDeleter returns the impact.Deleter of channels, which plans and deletes as
@@ -2262,18 +2338,16 @@ func openSecretsFolder(dir string) (fs.FS, error) {
 	return os.DirFS(dir), nil
 }
 
-// generateRootPassword returns a random password when no password holds username, and
-// an empty password when one does.
+// generateRootPassword returns a random password when no password holds username in
+// any letter case, and an empty password when one does.
 func generateRootPassword(
 	ctx context.Context,
 	db *gorp.DB,
 	passwords *password.Service,
 	username string,
 ) (string, error) {
-	exists, err := passwords.NewRetrieve().
-		Where(password.MatchUsernames(username)).
-		Exists(ctx, db)
-	if err != nil || exists {
+	_, err := passwords.Find(ctx, db, username)
+	if !errors.Is(err, query.ErrNotFound) {
 		return "", err
 	}
 	// 26 base32 characters (A-Z, 2-7) hold 130 random bits.

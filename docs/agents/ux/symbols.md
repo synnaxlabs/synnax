@@ -206,6 +206,37 @@
   on and off. The stale and unknown badges show lost data. A part that never takes the
   user's color, such as a lamp, may rest in gray.
 
+## Items around a symbol
+
+- The name, the readout, and the control chip of a symbol share one layout, its places.
+  Each side of the body, and the center of a body that can hold a name, has an ordered
+  list of items. The items on a side stack or sit side by side, and line up at its
+  start, center, or end. An item can sit off its place by a nudge.
+- A node stores only what a person moved. An item with no place takes its start side: a
+  name above, or inside an instrument bubble, a control chip below, and a readout away
+  from the actuator. A side with no layout stacks above and below the body, sits side by
+  side beside it, and centers.
+- Places turn and mirror with a body that turns. Text stays level, unless its label is
+  vertical. A name or a control chip that nobody moved keeps its side of the screen. A
+  body that stays still, such as a tank, a box, or a gauge, keeps its places on the
+  sides of the screen. Change symbol keeps each placed item on its side of the screen.
+- In edit mode a drag on an item of a selected symbol shows a dot at each free place and
+  a box at the place that it takes. The items of a locked symbol stay in place. The drop
+  stores each item on the sides it touches, in one undo step. Hold ⌘ (Ctrl on Windows)
+  to put the item anywhere, which stores a nudge from its place. A drag with no key
+  clears the nudge, and Esc cancels the drag. Lines keep their route until the item
+  lands.
+- The Label tab holds the Places section: a picture of the symbol with its items to
+  drag, then Arrange (stacked or side by side) and Align for the side of the picked
+  item. Reset clears the places and makes the name level. With several symbols the
+  picture shows the one with the most items, and each change goes to them all. A drag
+  moves only the dragged item of each symbol. No form has a position or a direction
+  field for one item.
+- Items grow away from the body, so a long name or a live number never covers it.
+- The stale and unknown badges sit on the top right corner of the body. They take no
+  room, so a badge that comes or goes moves nothing, and a click on one goes to the
+  symbol.
+
 ## Readouts
 
 - One symbol, the Readout, shows any channel: a number, text, or the name of an entry
@@ -229,12 +260,14 @@
 - The text of a text channel sits in the middle of the box. Text wider than the box
   starts at the left and fades at the right.
 - The width of a readout covers the whole box, units included, so two readouts with one
-  width are equally wide. With no width set, the box holds four whole digits in the
-  number's format, and it keeps its decimals and grows for a longer number. A number too
-  long for a width that the user set drops its decimals first, rounded, and gets them
-  back 10 seconds after the last long number. The box grows only when the whole digits
-  do not fit. A readout never hides a number behind a marker and never changes its
-  notation.
+  width are equally wide. With no width set, the box holds four digits in total,
+  decimals included: 8888, 888.8, or 88.88. A percent holds 0 to 100, and a readout
+  beside a symbol holds the range of its rate. Scientific and engineering notation hold
+  a two-digit negative exponent instead. The box keeps its decimals and grows for a
+  longer number. A number too long for a width that the user set drops its decimals
+  first, rounded, and gets them back 10 seconds after the last long number. The box
+  grows only when the whole digits do not fit. A readout never hides a number behind a
+  marker and never changes its notation.
 - A number that matches no entry shows as the number and the unknown badge, never the
   word Unknown, so an operator reads what the device sent. With no data the box shows
   the dashes and has the badge.
@@ -249,6 +282,9 @@
   color. A flashing band dims the fill to 25% over the box for the second half of each
   second, never the number, and every flashing readout dims on one shared clock. A stale
   value does not flash. A stale fill stays in place, faded to 40% over the box.
+- Each band has a Normal toggle, off by default. A band with a color that is not marked
+  normal marks its values as off nominal. A table has no toggle, because nothing there
+  reads it.
 - A symbol that names its state through an enumeration can show that state in a readout,
   such as Open or Closed: a valve, a pump, a switch, a contact, a light, or a custom
   symbol. A pump or compressor that reads a rate shows the rate. The readout is the box
@@ -261,8 +297,7 @@
   with other values for it, the form stores an exact match, so each entry shows its own
   name.
 - A readout starts on the side of the body away from the actuator, and it turns with the
-  symbol. A person drags it to another side, as a label, and it then stays on that side.
-  A drop on the start side lets it turn with the symbol again.
+  symbol. A person moves it as any item around a symbol.
 - The readout of a valve's state and of a rate shows by default. Every other readout
   hides by default, because the motion or the fill of the symbol shows its state. Show
   readout on the Telemetry tab changes it. A node stores a choice only when it differs
@@ -271,6 +306,25 @@
   state, or only a command has no reading, so it shows no readout.
 - Lines do not route around a readout, because its width can change with live data.
 - The rotate button of a selected symbol keeps clear of its label and its readout.
+
+## Lenses
+
+- The lens picker is three buttons, All, Active, and Controls, first in the controls at
+  the top right. It hides while the schematic is edited, and no lens applies then.
+- Active keeps open and running symbols, moving lines, and readings that are off
+  nominal. The rate of a pump alone never makes it active. Controls keeps every reading,
+  a sensor whose readout hides included, and each symbol, button, and input that can
+  send a command and is not disabled.
+- Everything else fades, tanks included: to 25% over the canvas at a saturation of 0.45,
+  over 160 ms. A fade keeps the hue, and never recolors, moves, or hides a part. A faded
+  part stays solid, so no line shows through it.
+- Stale, missing, and deleted data never fades.
+- A part brightens at once, and fades only after one second at rest.
+- A part under the pointer shows at full strength.
+- A pointer on a button previews its lens after 120 ms, then at once on the next button.
+  A click keeps it, and the highlight stays on the kept lens. A touch previews nothing.
+- Escape returns to All. The controls stay shown while a lens other than All is kept.
+- The kept lens belongs to the window, never to the schematic.
 
 ## Sensors
 
@@ -305,9 +359,9 @@
   with its label inside and a tag such as PT 101. The face holds a tag of that size at
   the default label size. The panel bubble's line runs under the tag.
 - A built-in opts in to a label inside its drawing, as a tank and a box hold theirs.
-  Change symbol moves the label of a symbol with a default name inside a bubble, and
-  moves a label inside a node that cannot hold it, such as a tank's changed to a valve,
-  above the node.
+  Change symbol to a bubble moves a default name that nobody placed inside it and keeps
+  a written name above. A label inside a node that cannot hold it, such as a tank's
+  changed to a valve, draws above the node.
 - A field bubble joins its process through a connection line to the top of an instrument
   tap, the tap's handle 3, and the line stops at the top of the tap.
 
@@ -869,9 +923,9 @@
 - A dropped channel picks its symbol by data type, with no prompt: a number or text
   makes a readout. Built-in channels drop the same way. A `<base>_cmd` and
   `<base>_state` pair of one numeric type dragged together makes one valve for uint8,
-  else a setpoint, named `<base>`. Index, UUID, and video channels make none. Symbols
-  stack in a column from the pointer, are selected, and undo in one step. A drop on a
-  symbol fills its state or command slot, by the `_cmd` name, and never changes its
+  else a setpoint, named `<base>`. Timestamp, UUID, and video channels make none.
+  Symbols stack in a column from the pointer, are selected, and undo in one step. A drop
+  on a symbol fills its state or command slot, by the `_cmd` name, and never changes its
   type. A misfit falls through to the canvas. A drop gives the canvas the focus.
 - Change symbol keeps the channels in the state and command slots, across shapes:
   `channel` and `stateChannel` map to the first state's source key, and `commandChannel`

@@ -25,6 +25,8 @@
 #include "arc/cpp/ir/ir.h"
 #include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/node/node.h"
+#include "arc/cpp/stl/channels/channels.h"
+#include "arc/cpp/stl/channels/state.h"
 #include "arc/cpp/stl/stl.h"
 #include "arc/cpp/stl/strings/state.h"
 #include "arc/cpp/stl/time/strftime.h"
@@ -59,6 +61,17 @@ due(const x::telem::TimeSpan start, const x::telem::TimeSpan span) {
     if (start.nanoseconds() > 0 && span > x::telem::TimeSpan::max() - start)
         return x::telem::TimeSpan::max();
     return start + span;
+}
+
+/// @brief sets the output of s to one true sample stamped now, and emits it.
+inline void fire(runtime::state::Node &s, runtime::node::Context &ctx) {
+    const auto &o = s.output(0);
+    const auto &o_time = s.output_time(0);
+    o->resize(1);
+    o_time->resize(1);
+    o->set(0, static_cast<std::uint8_t>(1));
+    o_time->set(0, ctx.cycle.now);
+    s.emit(ctx.mark_changed, 0);
 }
 
 /// @brief guards a live timer span against non-positive values. Reports the
@@ -150,13 +163,7 @@ public:
         this->last_fired = deadline + late - late % period;
         ctx.mark_self_changed();
         ctx.set_deadline(due(this->last_fired, period), period);
-        const auto &o = this->state.output(0);
-        const auto &o_time = this->state.output_time(0);
-        o->resize(1);
-        o_time->resize(1);
-        o->set(0, static_cast<std::uint8_t>(1));
-        o_time->set(0, ctx.cycle.now);
-        this->state.emit(ctx.mark_changed, 0);
+        fire(this->state, ctx);
         return x::errors::NIL;
     }
 
@@ -218,13 +225,7 @@ public:
             return x::errors::NIL;
         }
         this->fired = true;
-        const auto &o = this->state.output(0);
-        const auto &o_time = this->state.output_time(0);
-        o->resize(1);
-        o_time->resize(1);
-        o->set(0, static_cast<std::uint8_t>(1));
-        o_time->set(0, ctx.cycle.now);
-        this->state.emit(ctx.mark_changed, 0);
+        fire(this->state, ctx);
         return x::errors::NIL;
     }
 
@@ -299,6 +300,8 @@ class Module : public stl::Module {
     x::telem::Timestamp now;
     /// @brief backs the `format` return value.
     std::shared_ptr<strings::State> str_state;
+    /// @brief holds the reads whose stamps `of` returns.
+    std::shared_ptr<channels::State> channel_state;
     /// @brief receives the warnings `format` raises.
     Reporter report;
     /// @brief resolves the zone names passed to `format`.
@@ -307,9 +310,16 @@ class Module : public stl::Module {
 public:
     /// @brief creates the time module.
     /// @param str_state holds the strings `format` reads and returns.
+    /// @param channel_state holds the reads whose stamps `of` returns.
     /// @param report receives the warnings `format` raises.
-    Module(std::shared_ptr<strings::State> str_state, Reporter report):
-        str_state(std::move(str_state)), report(std::move(report)) {}
+    Module(
+        std::shared_ptr<strings::State> str_state,
+        std::shared_ptr<channels::State> channel_state,
+        Reporter report
+    ):
+        str_state(std::move(str_state)),
+        channel_state(std::move(channel_state)),
+        report(std::move(report)) {}
 
     /// @brief binds the cycle stamp the `now` host function returns for the
     /// coming pass. The runtime loop calls it before every Scheduler::next.
@@ -322,12 +332,12 @@ public:
     [[nodiscard]] std::string module_name() const override { return "time"; }
 
     [[nodiscard]] bool handles(const std::string &node_type) const override {
-        return node_type == "interval" || node_type == "wait" || node_type == "now";
+        return this->handles_bare(node_type) || node_type == "of";
     }
 
     /// @brief handles the deprecated bare interval, wait, and now.
     [[nodiscard]] bool handles_bare(const std::string &node_type) const override {
-        return this->handles(node_type);
+        return node_type == "interval" || node_type == "wait" || node_type == "now";
     }
 
     std::pair<std::unique_ptr<runtime::node::Node>, x::errors::Error>
@@ -354,6 +364,8 @@ public:
                 x::errors::NIL
             };
         }
+        if (cfg.node.type == "of")
+            return channels::create_source(std::move(cfg), channels::Emits::Time);
         return {nullptr, x::errors::NOT_FOUND};
     }
 
@@ -363,6 +375,15 @@ public:
                 MODULE_NAME,
                 "now",
                 [this]() -> int64_t { return this->now.nanoseconds(); }
+            )
+            .unwrap();
+        linker
+            .func_wrap(
+                MODULE_NAME,
+                "of",
+                [ch = this->channel_state](const uint32_t key) -> int64_t {
+                    return ch->read_stamp(key).nanoseconds();
+                }
             )
             .unwrap();
         auto ss = this->str_state;

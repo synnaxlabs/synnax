@@ -11,12 +11,22 @@ import { DataType, schematic } from "@synnaxlabs/client";
 import { createTestClient, dispatchesTo, spyOnSend } from "@synnaxlabs/client/testutil";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { withMotionAsync } from "@synnaxlabs/lyra/styletest";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { id, TimeSpan, uuid, xy } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
-import { type ReactElement, type ReactNode, useEffect, useState } from "react";
+import {
+  type FC,
+  Fragment,
+  type PropsWithChildren,
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useState,
+} from "react";
 import {
   afterAll,
   beforeAll,
@@ -32,6 +42,7 @@ import * as z from "zod";
 import { aether } from "@/aether/aether";
 import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
+import type { Lens } from "@/schematic/lens";
 import { PartsMenu } from "@/schematic/testutil";
 import { controlTest } from "@/telem/control/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
@@ -70,12 +81,15 @@ const PUMP: schematic.New["nodes"] = [
 
 interface RenderOptions {
   editable?: boolean;
+  lens?: Lens.Key;
   registry?: aether.ComponentRegistry;
   edges?: schematic.New["edges"];
   selected?: string[];
   onSelectionChange?: (keys: string[]) => void;
   /** Whether the schematic has a canvas menu. */
   menu?: boolean;
+  /** Gives the schematic its theme. */
+  Themed?: FC<PropsWithChildren>;
   children?: ReactNode;
 }
 
@@ -83,11 +97,13 @@ const renderSchematic = async (
   nodes: schematic.New["nodes"] = PUMP,
   {
     editable = true,
+    lens,
     registry = {},
     edges,
     selected = [],
     onSelectionChange = () => {},
     menu = true,
+    Themed = Fragment,
     children,
   }: RenderOptions = {},
 ): Promise<{
@@ -115,6 +131,7 @@ const renderSchematic = async (
           <Schematic.Suspended schematicKey={key}>
             <Schematic.Schematic
               editable={editable}
+              lens={lens}
               visible
               viewport={{ position: xy.ZERO, zoom: 1 }}
               onViewportChange={() => {}}
@@ -136,7 +153,12 @@ const renderSchematic = async (
   );
   let utils!: ReturnType<typeof render>;
   await act(async () => {
-    utils = render(<View />, { wrapper });
+    utils = render(
+      <Themed>
+        <View />
+      </Themed>,
+      { wrapper },
+    );
   });
   return { key, utils };
 };
@@ -157,22 +179,136 @@ const STALE_REGISTRY: aether.ComponentRegistry = {
 };
 
 describe("Schematic", () => {
-  // Canvas.useRegion measures against the lower2d canvas and bails without it.
-  const canvas = document.createElement("div");
-
   beforeAll(() => {
     vi.stubGlobal("ResizeObserver", ImmediateResizeObserver);
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(RECT);
     vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(RECT.width);
     vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(RECT.height);
-    canvas.className = "pluto-canvas--lower2d";
-    document.body.appendChild(canvas);
   });
 
   afterAll(() => {
-    canvas.remove();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  describe("lens", () => {
+    // Returns the CSS filter of the pump, which the tank variant draws.
+    const filterOf = (utils: ReturnType<typeof render>): string => {
+      const el = utils.container.querySelector(".pluto-schematic__node");
+      assertDefined(el);
+      return getComputedStyle(el).filter;
+    };
+
+    it("should fade a symbol that its lens does not keep", async () => {
+      const { utils } = await renderSchematic(PUMP, {
+        editable: false,
+        lens: "active",
+      });
+      await utils.findByText("Pump");
+      await waitFor(() => expect(filterOf(utils)).toContain("url("));
+    });
+
+    it.each<[string, Pick<RenderOptions, "editable" | "lens">]>([
+      ["with the lens that shows everything", { editable: false, lens: "all" }],
+      ["while it is edited", { editable: true, lens: "active" }],
+    ])("should fade nothing %s", async (_, options) => {
+      const { utils } = await renderSchematic(PUMP, options);
+      await utils.findByText("Pump");
+      expect(filterOf(utils)).toBe("none");
+    });
+
+    it("should ease a symbol to one color matrix and back", async () => {
+      const { utils } = await renderSchematic(PUMP, {
+        editable: false,
+        lens: "active",
+      });
+      await utils.findByText("Pump");
+      await waitFor(() => expect(filterOf(utils)).toContain("url("));
+      const id = /#([^")]+)/.exec(filterOf(utils))?.[1];
+      assertDefined(id);
+      expect(document.getElementById(id)?.querySelectorAll("*")).toHaveLength(1);
+      const el = utils.container.querySelector(".pluto-schematic__node");
+      assertDefined(el);
+      // Every frame of the ease draws a partial fade, with no jump to either end.
+      const strengths = async (move: () => void, end: RegExp): Promise<number[]> => {
+        const seen: number[] = [];
+        move();
+        await waitFor(
+          () => {
+            const filter = filterOf(utils);
+            const strength = /brightness\(([\d.]+)\)/.exec(filter)?.[1];
+            if (strength != null) seen.push(Number(strength));
+            expect(filter).toMatch(end);
+          },
+          { interval: 8 },
+        );
+        return seen;
+      };
+      const back = await withMotionAsync(() =>
+        strengths(() => fireEvent.pointerEnter(el), /^none$/),
+      );
+      expect(back.length).toBeGreaterThan(0);
+      expect(back).toEqual([...back].sort((a, b) => a - b));
+      const out = await withMotionAsync(() =>
+        strengths(() => fireEvent.pointerLeave(el), /url/),
+      );
+      expect(out.length).toBeGreaterThan(0);
+      expect(out).toEqual([...out].sort((a, b) => b - a));
+    });
+
+    it("should fade to the ground of a new theme", async () => {
+      let setDark = (_: boolean): void => {};
+      const Themed = ({ children }: PropsWithChildren): ReactElement => {
+        const [dark, set] = useState(false);
+        setDark = set;
+        return (
+          <Theming.Provider
+            el={null}
+            theme={dark ? Theming.SYNNAX_DARK : Theming.SYNNAX_LIGHT}
+          >
+            {children}
+          </Theming.Provider>
+        );
+      };
+      const { utils } = await renderSchematic(PUMP, {
+        editable: false,
+        lens: "active",
+        Themed,
+      });
+      await utils.findByText("Pump");
+      const matrixOf = (filter: string): string | null | undefined => {
+        const id = /#([^")]+)/.exec(filter)?.[1];
+        assertDefined(id);
+        return document
+          .getElementById(id)
+          ?.querySelector("feColorMatrix")
+          ?.getAttribute("values");
+      };
+      await waitFor(() => expect(filterOf(utils)).toContain("url("));
+      const light = filterOf(utils);
+      const lightMatrix = matrixOf(light);
+      assertDefined(lightMatrix);
+      act(() => setDark(true));
+      // WebKit draws the symbol again only when its filter names another element.
+      await waitFor(() => expect(filterOf(utils)).not.toBe(light));
+      const darkMatrix = matrixOf(filterOf(utils));
+      assertDefined(darkMatrix);
+      expect(darkMatrix).not.toBe(lightMatrix);
+    });
+
+    it("should show a faded symbol at full strength under the pointer", async () => {
+      const { utils } = await renderSchematic(PUMP, {
+        editable: false,
+        lens: "active",
+      });
+      await utils.findByText("Pump");
+      const el = utils.container.querySelector(".pluto-schematic__node");
+      assertDefined(el);
+      fireEvent.pointerEnter(el);
+      await waitFor(() => expect(filterOf(utils)).toBe("none"));
+      fireEvent.pointerLeave(el);
+      await waitFor(() => expect(filterOf(utils)).toContain("url("));
+    });
   });
 
   it("should send a label edit on the canvas as a path action", async () => {
@@ -1190,8 +1326,8 @@ describe("Schematic", () => {
     });
     fireEvent.mouseMove(badge);
     await utils.findByText(command.name, undefined, { timeout: 3000 });
-    const slot = badge.closest<HTMLElement>(".pluto-control-state");
-    if (slot == null) throw new Error("the badge is not in the control slot");
+    const slot = utils.container.querySelector<HTMLElement>(".pluto-control-state");
+    if (slot == null) throw new Error("no control slot");
     fireEvent.mouseMove(within(slot).getAllByRole("button", { hidden: true })[0]);
     await waitFor(() => expect(utils.queryByText(command.name)).toBeNull());
   });

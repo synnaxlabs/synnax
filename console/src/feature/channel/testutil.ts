@@ -145,16 +145,6 @@ export const boxOf = (check: HTMLElement): Element => {
   return box;
 };
 
-/** Returns the right edge of the content of the delete dialog entry that holds el. */
-export const entryEndOf = (el: Element): number => {
-  const entry = el.closest(`.${CSS.BE("impact", "entry")}`);
-  assertDefined(entry);
-  return (
-    entry.getBoundingClientRect().right -
-    parseFloat(getComputedStyle(entry).paddingRight)
-  );
-};
-
 /**
  * Finds the selector of the pick for the record named name in the delete dialog, once
  * the dialog shows. The dialog focuses its first pick control when it shows, which

@@ -391,11 +391,9 @@ func build(err error) status.Status[any] {
 		st.Key = droppedKey + "/" + key
 		st.Message = "Dropped samples that have no timestamps"
 		st.Description = fmt.Sprintf(
-			"A writer committed samples of channel %s that its index channel has no "+
-				"timestamps for, so storage did not keep them. A writer that closes, "+
-				"hands off the channel, or takes the index before the index writes "+
-				"those timestamps drops them. Writes go on. Check the writers of the "+
-				"channel and its index, then delete this status. %s",
+			"A writer committed samples of channel %s that have no timestamps, so "+
+				"storage did not keep them. Writes go on. Check the writers of the "+
+				"channel, then delete this status. %s",
 			key,
 			err.Error(),
 		)

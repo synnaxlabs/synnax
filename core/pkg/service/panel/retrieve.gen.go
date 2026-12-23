@@ -16,7 +16,6 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/compare"
@@ -39,7 +38,6 @@ type Retrieve struct {
 // instead of relying on package-level state.
 type indexes struct {
 	name     *gorp.SortedIndex[Key, *Panel, string]
-	group    *gorp.KeyReference[Key, *Panel, group.Key]
 	project  *gorp.KeyReference[Key, *Panel, project.Key]
 	owner    *gorp.KeyReference[Key, *Panel, user.Key]
 	colorKey *gorp.KeyReference[Key, *Panel, color.Key]
@@ -55,32 +53,6 @@ func newIndexes() indexes {
 			"name",
 			func(e *Panel) string { return compare.TextKey(string(e.Name)) },
 		),
-		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Panel, group.Key]{
-			Name:     "group",
-			Table:    "group",
-			OnDelete: gorp.Detach,
-			Kind:     gorp.Place,
-			Targets: func(e *Panel) []group.Key {
-				if e.Group == nil {
-					return nil
-				}
-				return []group.Key{*e.Group}
-			},
-			Detach: func(e *Panel, _ group.Key) { e.Group = nil },
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Panel,
-				to map[group.Key]group.Key,
-			) error {
-				if e.Group != nil {
-					if t, ok := to[*e.Group]; ok {
-						*e.Group = t
-					}
-				}
-				return nil
-			},
-		}),
 		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Panel, project.Key]{
 			Name:     "project",
 			Table:    "project",
@@ -214,7 +186,6 @@ func (i indexes) all() []gorp.Index[Key, *Panel] {
 // gorp.TableConfig.References when opening the underlying table.
 func (i indexes) references() []gorp.Reference[Key, *Panel] {
 	return []gorp.Reference[Key, *Panel]{
-		i.group,
 		i.project,
 		i.owner,
 		i.colorKey,
@@ -310,38 +281,6 @@ func MatchKeys(keys ...Key) Filter {
 	return func(Retrieve) gorp.Filter[Key, *Panel] {
 		return gorp.MatchKeys[Key, *Panel](keys...)
 	}
-}
-
-// MatchGroups returns a filter for panels
-// whose Group matches any of the provided
-// values.
-func MatchGroups(vals ...group.Key) Filter {
-	return func(r Retrieve) gorp.Filter[Key, *Panel] {
-		return r.indexes.group.Filter(vals...)
-	}
-}
-
-// MatchHasGroup returns a filter for panels whose
-// Group holds a target when has is true, and holds none when has is false.
-func MatchHasGroup(has bool) Filter {
-	return func(r Retrieve) gorp.Filter[Key, *Panel] {
-		return r.indexes.group.FilterHolding(has)
-	}
-}
-
-// setGroup returns an update that sets the Group of the
-// panels with keys to v.
-func setGroup(
-	table *gorp.Table[Key, *Panel],
-	v *group.Key,
-	keys ...Key,
-) gorp.Update[Key, *Panel] {
-	return table.NewUpdate().
-		Where(gorp.MatchKeys[Key, *Panel](keys...)).
-		Change(func(_ gorp.Context, e *Panel) *Panel {
-			e.Group = v
-			return e
-		})
 }
 
 // MatchProjects returns a filter for panels

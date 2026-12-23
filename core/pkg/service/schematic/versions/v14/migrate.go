@@ -30,7 +30,8 @@ import (
 // color becomes a fixed color, and an absent color stays absent. It drops the staleness
 // color. It gives each repeated key a new key; see uniqueKeys. It turns a switch
 // upright; see uprightSwitches. A secondary edge becomes a pipe; see MigrateEdgeConfig.
-// A group box lock and the text of a label move to their node; see MigrateNode.
+// A group box lock and the text of a label move to their node; see MigrateNode. The
+// sides of a label and a control state move to the places of the node; see placeItems.
 func MigrateSchematic(ctx context.Context, old v13.Schematic) (Schematic, error) {
 	s, err := autoMigrateSchematic(ctx, old)
 	if err != nil {
@@ -38,6 +39,7 @@ func MigrateSchematic(ctx context.Context, old v13.Schematic) (Schematic, error)
 	}
 	uniqueKeys(&s)
 	uprightSwitches(&s, old)
+	placeItems(&s, old)
 	return s, nil
 }
 
@@ -120,29 +122,34 @@ func MigrateNode(ctx context.Context, old v13.Node) (Node, error) {
 }
 
 // labelText returns the text that the label of cfg draws, or "" when its variant draws
-// no label. A text box stored a label that it never drew.
+// no label.
 func labelText(cfg v13.NodeConfig) string {
+	label, _ := labelOf(cfg)
+	return label.Label
+}
+
+// labelOf returns the label of cfg, or false when its variant draws no label. A text
+// box stored a label that it never drew.
+func labelOf(cfg v13.NodeConfig) (v13.LabelConfig, bool) {
 	if _, ok := cfg.Variant.(v13.TextBoxNodeConfig); ok {
-		return ""
+		return v13.LabelConfig{}, false
 	}
 	v := reflect.ValueOf(cfg.Variant)
 	if v.Kind() != reflect.Struct {
-		return ""
+		return v13.LabelConfig{}, false
 	}
 	// A variant embeds LabeledConfig at a depth that depends on its kind.
 	f := v.FieldByName("LabeledConfig")
 	if !f.IsValid() {
-		return ""
+		return v13.LabelConfig{}, false
 	}
 	labeled, ok := reflect.TypeAssert[v13.LabeledConfig](f)
-	if !ok {
-		return ""
-	}
-	return labeled.Label.Label
+	return labeled.Label, ok
 }
 
 // MigrateLabelConfig lifts a v13 label config to v14. It drops the text, which
-// MigrateNode keeps as the name that the label draws.
+// MigrateNode keeps as the name that the label draws, and the side, which
+// MigrateSchematic keeps in the places of the node.
 func MigrateLabelConfig(
 	ctx context.Context,
 	old v13.LabelConfig,
@@ -150,12 +157,17 @@ func MigrateLabelConfig(
 	return autoMigrateLabelConfig(ctx, old)
 }
 
-// MigrateLabeledConfig lifts a v13 labeled config to v14.
+// MigrateLabeledConfig lifts a v13 labeled config to v14, with no placed items.
 func MigrateLabeledConfig(
 	ctx context.Context,
 	old v13.LabeledConfig,
 ) (LabeledConfig, error) {
-	return autoMigrateLabeledConfig(ctx, old)
+	l, err := autoMigrateLabeledConfig(ctx, old)
+	if err != nil {
+		return LabeledConfig{}, err
+	}
+	l.Places = Places{Items: []PlacedItem{}, Sides: []SideLayout{}}
+	return l, nil
 }
 
 // MigrateEdge lifts a v13 edge to v14.

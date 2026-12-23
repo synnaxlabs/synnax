@@ -291,7 +291,7 @@ func newTask(ctx context.Context, typ string, cfg msgpack.EncodedJSON) task.Task
 	GinkgoHelper()
 	t := task.Task{
 		Key:    uuid.New(),
-		Rack:   rackSvc.EmbeddedKey,
+		Rack:   new(rackSvc.EmbeddedKey),
 		Name:   "test-" + typ,
 		Type:   typ,
 		Config: cfg,
@@ -328,28 +328,12 @@ func environmentStatus(
 	return stat
 }
 
-// createIndex creates an index channel with a unique name.
-func createIndex(ctx context.Context) channel.Channel {
-	GinkgoHelper()
-	idx := channel.Channel{
-		Name:     "time_" + uuid.New().String()[:8],
-		DataType: telem.TimestampT,
-		IsIndex:  true,
-	}
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return channelSvc.NewWriter(tx).Create(ctx, &idx)
-	})).To(Succeed())
-	return idx
-}
-
-// createData creates a float64 channel on idx with a unique name. It has no index when
-// idx is the zero channel.
-func createData(ctx context.Context, idx channel.Channel) channel.Channel {
+// createData creates a float64 channel with a unique name.
+func createData(ctx context.Context) channel.Channel {
 	GinkgoHelper()
 	ch := channel.Channel{
-		Name:       "data_" + uuid.New().String()[:8],
-		DataType:   telem.Float64T,
-		LocalIndex: idx.LocalKey,
+		Name:     "data_" + uuid.New().String()[:8],
+		DataType: telem.Float64T,
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return channelSvc.NewWriter(tx).Create(ctx, &ch)
@@ -357,30 +341,38 @@ func createData(ctx context.Context, idx channel.Channel) channel.Channel {
 	return ch
 }
 
-// write writes the samples of ch at stamps to storage, in the data type of values. ch
-// has no index when idx is the zero channel.
+// createIndex stores an index channel, as a v0.62 Core left it, that timed channels.
+func createIndex(ctx context.Context, channels ...*channel.Channel) channel.Channel {
+	GinkgoHelper()
+	idx := createData(ctx)
+	idx.Name, idx.DataType = "time_"+uuid.New().String()[:8], telem.TimestampT
+	idx.IsIndex, idx.LocalIndex = true, idx.LocalKey
+	for _, ch := range channels {
+		ch.LocalIndex = idx.LocalKey
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return gorp.WrapWriter[channel.Key, *channel.Channel](tx).
+			Set(ctx, append(channels, &idx)...)
+	})).To(Succeed())
+	return idx
+}
+
+// write writes the samples of ch at stamps to storage, in the data type of values.
 func write(
 	ctx context.Context,
-	idx, ch channel.Channel,
+	ch channel.Channel,
 	stamps []telem.TimeStamp,
 	values telem.Series,
 ) {
 	GinkgoHelper()
-	keys := channel.Keys{ch.Key()}
-	if idx.IsIndex {
-		keys = channel.Keys{idx.Key(), ch.Key()}
-	}
 	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-		Keys:           keys,
+		Keys:           channel.Keys{ch.Key()},
 		Start:          stamps[0],
 		ControlSubject: testSubject,
 		DataTypes:      map[channel.Key]telem.DataType{ch.Key(): values.DataType},
 	}))
-	if !idx.IsIndex {
-		keys = channel.Keys{w.Clocks()[ch.Key()], ch.Key()}
-	}
 	Expect(MustSucceed(w.Write(frame.NewMulti(
-		keys,
+		channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
 		[]telem.Series{telem.NewSeries(stamps), values},
 	)))).To(BeTrue())
 	Expect(w.Close()).To(Succeed())

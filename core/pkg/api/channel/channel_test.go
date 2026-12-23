@@ -231,6 +231,28 @@ var _ = Describe("Service", func() {
 			Expect(retrieveChannel(ctx, res.Channels[0].Key).Concurrency).
 				To(Equal(control.ConcurrencyShared))
 		})
+		DescribeTable(
+			"Should refuse a channel with an index",
+			func(ctx SpecContext, field string, ch apichannel.Channel) {
+				ch.Name, ch.DataType = UniqueChannelName(), telem.TimestampT
+				Expect(create(
+					ctx,
+					apichannel.Channel{
+						Name:     UniqueChannelName(),
+						DataType: telem.Float32T,
+					},
+					ch,
+				)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"1.%s: a new channel has no index", field,
+					)),
+					MatchError(ContainSubstring("frame.time(channel)")),
+				))
+			},
+			Entry("That is an index", "is_index", apichannel.Channel{IsIndex: true}),
+			Entry("On an index", "index", apichannel.Channel{Index: 1048577}),
+		)
 	})
 
 	Describe("Group", func() {
@@ -257,8 +279,7 @@ var _ = Describe("Service", func() {
 					AuthedCtx(ctx, author),
 					apichannel.CreateRequest{Channels: []apichannel.Channel{{
 						Name:     UniqueChannelName(),
-						DataType: telem.TimestampT,
-						IsIndex:  true,
+						DataType: telem.Float32T,
 						Group:    &g.Key,
 					}}},
 				)).Channels
@@ -288,8 +309,7 @@ var _ = Describe("Service", func() {
 					AuthedCtx(ctx, author),
 					apichannel.CreateRequest{Channels: []apichannel.Channel{{
 						Name:     UniqueChannelName(),
-						DataType: telem.TimestampT,
-						IsIndex:  true,
+						DataType: telem.Float32T,
 						Group:    &g.Key,
 					}}},
 				)).Error().To(MatchError(access.ErrDenied))
@@ -902,17 +922,13 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Dispatch group move", func() {
-		// denied matches an error that denies the subject the action on object.
-		denied := func(
-			subject resource.ID,
-			action access.Action,
-			object resource.ID,
-		) types.GomegaMatcher {
+		// denied matches an error that denies the subject the update of object.
+		denied := func(subject, object resource.ID) types.GomegaMatcher {
 			return SatisfyAll(
 				MatchError(access.ErrDenied),
-				MatchError(
-					ContainSubstring("%s cannot %s %s", subject, action, object),
-				),
+				MatchError(ContainSubstring(
+					"%s cannot %s %s", subject, access.ActionUpdate, object,
+				)),
 			)
 		}
 		move := func(
@@ -941,7 +957,7 @@ var _ = Describe("Service", func() {
 				)
 				Expect(move(ctx, g, ch)).
 					Error().
-					To(denied(author.ResourceID(), access.ActionUpdate, g.ResourceID()))
+					To(denied(author.ResourceID(), g.ResourceID()))
 				Expect(retrieveChannel(ctx, ch.Key()).Group).To(BeNil())
 			},
 		)
@@ -964,7 +980,6 @@ var _ = Describe("Service", func() {
 				)
 				Expect(move(ctx, to, ch)).Error().To(denied(
 					author.ResourceID(),
-					access.ActionUpdate,
 					from.ResourceID(),
 				))
 				Expect(retrieveChannel(ctx, ch.Key()).Group).To(Equal(&from.Key))
@@ -983,7 +998,6 @@ var _ = Describe("Service", func() {
 				)
 				Expect(move(ctx, g, ch)).Error().To(denied(
 					author.ResourceID(),
-					access.ActionUpdate,
 					channel.ResourceID(ch.Key()),
 				))
 				Expect(retrieveChannel(ctx, ch.Key()).Group).To(BeNil())
@@ -1106,7 +1120,6 @@ var _ = Describe("Service", func() {
 					)
 					Expect(move(ctx, g, live)).Error().To(denied(
 						author.ResourceID(),
-						access.ActionUpdate,
 						schematic.ResourceID(s),
 					))
 					Expect(retrieveChannel(ctx, live.Key()).Group).To(BeNil())

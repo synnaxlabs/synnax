@@ -38,8 +38,12 @@ type partedDB struct {
 	clock    *timetestutil.Clock
 	parted   bool
 	fileSize telem.Size
-	stop     func()
-	heads    int
+	// opts are more options of the next open.
+	opts  []cesium.Option
+	stop  func()
+	heads int
+	// taken sees the heads of the last open.
+	taken *heads
 }
 
 func openPartedDB(ctx context.Context, parted bool) *partedDB {
@@ -73,15 +77,16 @@ func (d *partedDB) open(ctx context.Context) {
 	if d.parted {
 		size = telem.Byte
 	}
-	d.DB = MustSucceed(cesium.Open(
-		ctx,
-		"",
+	watch, taken := watchHeads()
+	d.taken = taken
+	d.DB = MustSucceed(cesium.Open(ctx, "", append([]cesium.Option{
+		watch,
 		cesium.WithFS(d.fs), heldIdentity(d.fs),
 		cesium.WithClock(d.clock),
 		cesium.WithLogFileSize(minLogFileSize),
 		cesium.WithFileSizeCap(d.fileSize),
 		cesium.WithPartSize(size),
-	))
+	}, d.opts...)...))
 	d.stop = StartRun(d.Run)
 	awaitSwitchArmed(d.clock)
 }
@@ -92,14 +97,13 @@ func (d *partedDB) close(ctx context.Context) {
 	Expect(d.Close(ctx)).To(Succeed())
 }
 
-// switchHead switches the log, which must hold an entry, and waits for its head.
+// switchHead switches the log, which must hold an entry, and waits until the state
+// takes the parts of its head.
 func (d *partedDB) switchHead() {
 	GinkgoHelper()
 	d.heads++
 	d.clock.Advance(25 * time.Hour)
-	Eventually(func() (bool, error) {
-		return d.fs.Exists(fmt.Sprintf("%016x.head", d.heads))
-	}).Should(BeTrue())
+	d.taken.await(uint64(d.heads))
 }
 
 // catchUp sets the head count of d to its newest head, after switches that a full log

@@ -179,7 +179,7 @@ the dialog and download it under **Renewal**. The Driver uses the next certifica
 all the servers accept it, or when the current one expires.
 
 The Driver certificate also shows in **Settings** under **Certificates**, with its
-expiry. For a rack named "Plant", it is "Plant OPC UA Driver certificate", and during
+expiry. For a Driver named "Plant", it is "Plant OPC UA Driver certificate", and during
 renewal the next one is "Plant next OPC UA Driver certificate". If a server does not
 trust the next certificate, Synnax warns 30 days before the current one expires. The
 private key stays on the Driver computer.
@@ -201,11 +201,11 @@ connects only to a server that sends the trusted certificate.
   select it in **Server certificate**, or click **New certificate** to add it.
 - A device made in Python or TypeScript without a server certificate trusts the
   certificate that the server sends on the first connection. The Driver saves that
-  certificate with the name of the device, and the device trusts it. The OPC UA scan
-  task of the Driver saves it, so that task must run. Until then, the tasks of the
-  device wait. A read task shows a warning that says "Waiting for the server certificate
-  to be trusted". A write task drops each command and shows the same text in its
-  warning.
+  certificate with the name of the device, or uses the one that Synnax already has, and
+  the device trusts it. The OPC UA scan task of the Driver does this, so that task must
+  run. Until then, the tasks of the device wait. A read task shows a warning that says
+  "Waiting for the server certificate to be trusted". A write task drops each command
+  and shows the same text in its warning.
 - When the server gets a new certificate, the device shows "Server certificate not
   trusted". Right-click the device in the devices toolbar, select **Edit connection**,
   and click **Connect**. Compare the new thumbprint, then click **Trust and connect**.

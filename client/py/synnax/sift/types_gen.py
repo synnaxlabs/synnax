@@ -65,14 +65,13 @@ class StreamConfig(task.StartConfig):
 
 
 class Position(BaseModel):
-    """Is how far a transfer to Sift has reached on one index, or on one channel with no
-    index.
+    """Is how far a transfer to Sift has reached on one channel.
 
     Attributes:
-        index: Is the channel the position belongs to: an index, or a data channel with
-            no index.
-        time: Is the time before which Sift confirmed every sample of the channels on
-            the index, or of the channel with no index.
+        index: Is the data channel the position belongs to. A position that a v0.62 Core
+            saved can belong to an index instead.
+        time: Is the time before which Sift confirmed every sample of the channel, or of
+            each channel on the index.
     """
 
     index: channel_.Key = Field(ge=0, le=4294967295)
@@ -115,8 +114,7 @@ class UploadDetails(BaseModel):
         time_range: Is the span of data the upload sends.
         channels: Are the channels the upload sends.
         asset: Is the name of the Sift asset that receives the data.
-        positions: Holds, for each index and each channel with no index, how far Sift
-            has confirmed the upload.
+        positions: Holds, for each data channel, how far Sift has confirmed the upload.
         samples: Is the number of values Sift has confirmed.
     """
 
@@ -137,8 +135,7 @@ class StreamDetails(BaseModel):
     Attributes:
         start: Is the time the task started to send from, so a range that ends at or
             before it gets no run.
-        positions: Holds, for each index and each channel with no index, how far Sift
-            has confirmed the stream.
+        positions: Holds, for each data channel, how far Sift has confirmed the stream.
         runs_through: Is the time before which every labeled range that ended has a run.
         behind: Holds each data channel that was written without its index and whose
             values Sift has not confirmed. It is empty while every channel arrives with

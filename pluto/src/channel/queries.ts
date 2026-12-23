@@ -57,8 +57,6 @@ export const formSchema = channel.payloadZ
   .pick({
     key: true,
     leaseholder: true,
-    isIndex: true,
-    index: true,
     virtual: true,
     concurrency: true,
     group: true,
@@ -69,14 +67,7 @@ export const formSchema = channel.payloadZ
     description: descriptionZ,
     dataType: DataType.z.transform((v) => v.toString()),
     requires: channel.keyZ.array().optional(),
-  })
-  .refine(
-    (v) => !v.isIndex || DataType.z.parse(v.dataType).equals(DataType.TIMESTAMP),
-    {
-      message: "Index channel must have data type TIMESTAMP",
-      path: ["dataType"],
-    },
-  );
+  });
 
 export const formPath = deep.path<z.infer<typeof formSchema>>();
 
@@ -104,7 +95,7 @@ export const calculatedFormSchema = z.object({
     .string()
     .min(1, "Expression must not be empty")
     .refine((v) => v.includes("return"), {
-      message: "Expression must contain a return statement",
+      error: "Expression must contain a return statement",
     }),
   operations: formOperationZ.array(),
 });
@@ -118,8 +109,6 @@ const channelToFormValues = ({
   name,
   leaseholder,
   dataType,
-  isIndex,
-  index,
   virtual,
   concurrency,
   group,
@@ -129,8 +118,6 @@ const channelToFormValues = ({
   name,
   leaseholder,
   dataType: dataType.toString(),
-  isIndex,
-  index,
   virtual,
   concurrency,
   group,
@@ -142,9 +129,7 @@ export type { RetrieveMultipleQuery, RetrieveQuery } from "@/channel/aether/quer
 export const ZERO_FORM_VALUES: z.infer<typeof formSchema> = {
   key: 0,
   name: "",
-  index: 0,
   dataType: DataType.FLOAT32.toString(),
-  isIndex: false,
   leaseholder: 0,
   virtual: false,
   concurrency: control.Concurrency.exclusive,
@@ -247,7 +232,8 @@ const updateForm = async ({
   if (values.requires != null) delete values.requires;
   values.description = descriptionZ.parse(values.description);
   if (isNew(values)) {
-    const ch = await client.channels.create(values);
+    const { key: _, ...created } = values;
+    const ch = await client.channels.create(created);
     set(formPath.key, ch.key);
     return;
   }
