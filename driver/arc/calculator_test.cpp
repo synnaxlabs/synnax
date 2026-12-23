@@ -1320,7 +1320,8 @@ TEST(CalculatorJoinTest, JoinsALateSampleBesideAnAverageOnOneClock) {
     x::telem::Series late(std::vector{10.0});
     late.alignment = x::telem::Alignment(1, 0);
     late.clock = A_CLOCK;
-    x::telem::Frame second(B, std::move(late));
+    auto second = a_frame({2}, {3}, 1);
+    second.emplace(B, std::move(late));
     calculator.compute(second);
     ASSERT_TRUE(second.contains(JOINED));
     EXPECT_EQ(second.at<double>(JOINED, 0), 10.0);
