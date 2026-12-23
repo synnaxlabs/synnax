@@ -144,7 +144,9 @@ TEST_F(CalculatorTest, TimesNestedResultsByTheTimesOfTheInput) {
         std::vector<::arc::types::ChannelKey>{base.key}
     );
     x::telem::Series data(std::vector<std::int64_t>{3, 4});
-    x::telem::Series time(std::vector<std::int64_t>{100, 200});
+    x::telem::Series time(
+        std::vector{x::telem::Timestamp(100), x::telem::Timestamp(200)}
+    );
     data.alignment = time.alignment = x::telem::Alignment(1, 0);
     data.clock = time.clock = CLOCK;
     x::telem::Frame frame(base.key, std::move(data));
@@ -613,18 +615,19 @@ TEST(CalculatorClockTest, EndsWithTheTimeThatCameLast) {
 
 /// @brief it should keep apart two times that hold one place on two clocks.
 TEST(CalculatorClockTest, HoldsATimeForEachClock) {
+    constexpr std::uint32_t OTHER_CLOCK = 900;
     auto calculator = load_local(
         {calculation(BASE, CALC, "neg"), calculation(PLAIN, OUTER, "neg")}
     );
     auto frame = base_frame();
     auto other = base_frame();
     for (auto &series: *other.series) {
-        series.clock = CLOCK + 1;
+        series.clock = OTHER_CLOCK;
         frame.emplace(PLAIN, std::move(series));
     }
     x::telem::Series time(std::vector<std::int64_t>{7, 8, 9});
     time.alignment = x::telem::Alignment(1, 0);
-    time.clock = CLOCK + 1;
+    time.clock = OTHER_CLOCK;
     frame.emplace_time(x::telem::NO_GROUP, std::move(time));
     calculator.compute(frame);
     EXPECT_EQ(frame.times->size(), 2);
