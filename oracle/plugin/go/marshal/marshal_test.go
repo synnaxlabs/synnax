@@ -800,6 +800,20 @@ type Test struct {
 						`test\.Shape\{Variant: `,
 				))
 			})
+
+			It("Should keep one element of a fixed-size array of numbers", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Test struct {
+						big float64[64]
+					}
+				`, "test", loader, marshalPlugin)
+				content := MustContentOf(resp, "codec_gen_test.go")
+				Expect(content).To(MatchRegexp(`Big: \[64\]float64\{[^,}]+\}`))
+				Expect(content).To(ContainSubstring("Big: [64]float64{}"))
+			})
 		})
 
 		Context("test values cut at the nesting limit", func() {
@@ -838,6 +852,33 @@ type Test struct {
 				Expect(content).To(ContainSubstring("Children: []test.Node{}"))
 				Expect(content).To(ContainSubstring("map[string]test.Node{}"))
 			})
+
+			It(
+				"Should write out a fixed-size array of structs that hold a union",
+				func() {
+					resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Circle struct { r float64 }
+
+					Shape union on type {
+						circle Circle
+					}
+
+					Holder struct { s Shape }
+
+					Test struct {
+						holders Holder[2]
+					}
+				`, "test", loader, marshalPlugin)
+					content := MustContentOf(resp, "codec_gen_test.go")
+					Expect(content).ToNot(ContainSubstring("[2]test.Holder{}"))
+					Expect(content).To(MatchRegexp(
+						`(?s)Holders: \[2\]test\.Holder\{.*S: .*S: `,
+					))
+				},
+			)
 
 			It("Should give a deep struct that holds a union a variant", func() {
 				resp := MustGenerate(source, "test", loader, marshalPlugin)
