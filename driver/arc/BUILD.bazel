@@ -24,16 +24,22 @@ cc_library(
         "arc.h",
         "blocked.h",
         "calculator.h",
+        "late.h",
         "task.h",
     ],
     visibility = ["//visibility:public"],
     deps = [
+        "//arc/cpp/ir",
         "//arc/cpp/program",
         "//arc/cpp/runtime",
         "//arc/cpp/runtime/loop",
+        "//arc/cpp/stl/channels:state",
+        "//arc/cpp/stl/join",
+        "//arc/cpp/stl/join:module",
         "//client/cpp/arc",
         "//client/cpp/arc/task",
         "//client/cpp/errors",
+        "//client/cpp/framer",
         "//client/cpp/rack",
         "//client/cpp/task",
         "//driver/arc/program",
@@ -41,6 +47,7 @@ cc_library(
         "//driver/arc/status",
         "//driver/bypass",
         "//driver/common",
+        "//driver/common:last_stored",
         "//driver/control",
         "//driver/outbox",
         "//driver/pipeline",
@@ -48,6 +55,7 @@ cc_library(
         "//x/cpp/breaker",
         "//x/cpp/errors",
         "//x/cpp/json",
+        "//x/cpp/mem",
         "//x/cpp/strings",
         "//x/cpp/telem",
         "//x/cpp/uuid",
@@ -66,6 +74,18 @@ cc_test(
 )
 
 cc_test(
+    name = "late_test",
+    srcs = ["late_test.cpp"],
+    deps = [
+        "//client/cpp/framer",
+        "//driver/arc",
+        "//driver/common",
+        "//x/cpp/telem",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "arc_test",
     srcs = ["arc_test.cpp"],
     tags = [
@@ -74,6 +94,7 @@ cc_test(
     ],
     deps = [
         "//client/cpp/arc/task",
+        "//client/cpp/channel",
         "//client/cpp/testutil",
         "//core/pkg/transport/grpc:api_grpc",
         "//driver/arc",
@@ -99,13 +120,18 @@ cc_test(
 cc_test(
     name = "calculator_test",
     srcs = ["calculator_test.cpp"],
+    data = ["//x/testdata/hold:loaded_stamps"],
     tags = [
         "external",
         "requires-core",
     ],
     deps = [
+        "//arc/cpp/runtime/testutil:module",
         "//client/cpp/testutil",
         "//driver/arc",
+        "//freighter/cpp:freighter",
+        "//vendor/wasmtime",
+        "//x/cpp/json",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],

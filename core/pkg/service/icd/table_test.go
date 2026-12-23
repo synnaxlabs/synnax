@@ -55,7 +55,11 @@ func tableMessage(
 
 func canID(id uint32, extended bool) *icd.Identifier {
 	return &icd.Identifier{
-		Variant: icd.CANIdentifier{ID: id, Extended: extended},
+		Variant: icd.CANIdentifier{
+			ID:        id,
+			Extended:  extended,
+			Transport: icd.Transport{Variant: icd.FrameTransport{}},
+		},
 	}
 }
 
@@ -355,6 +359,28 @@ var _ = Describe("Import CSV", func() {
 		).
 			Error().
 			To(MatchError(HavePrefix("line 2: ")))
+	})
+
+	It("Should count empty lines in the row of an invalid cell", func(ctx SpecContext) {
+		Expect(
+			importFile(
+				ctx,
+				icd.ImportFormatCSV,
+				[]byte("\nmessage,field,start_bit,bit_length\nm,a,0,8\n\nm,b,x,8\n"),
+			),
+		).
+			Error().
+			To(MatchError(
+				`row 5, column start_bit: invalid integer "x": validation error`,
+			))
+	})
+
+	It("Should count empty lines in the row of the header", func(ctx SpecContext) {
+		Expect(
+			importFile(ctx, icd.ImportFormatCSV, []byte("\n\nmessage,field\n")),
+		).
+			Error().
+			To(MatchError(HavePrefix(`row 3: missing required column "start_bit"`)))
 	})
 
 	header := "message,id,extended,length,field,start_bit,bit_length,byte_order," +

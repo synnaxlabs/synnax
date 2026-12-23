@@ -9,7 +9,6 @@
 
 import { TimeSpan } from "@synnaxlabs/x";
 
-import { group } from "@/group";
 import { createOf, reduceAll } from "@/opcua/server/actions";
 import {
   type Action,
@@ -72,7 +71,7 @@ export interface ClientConfig extends statused.Config {
  * server is invalid or its key exists, or if its rack, password, or certificates do not
  * exist.
  */
-export class Client extends statused.Client<
+export class Client extends statused.GroupedClient<
   typeof schemas.multiZ,
   Stored,
   Status,
@@ -80,15 +79,6 @@ export class Client extends statused.Client<
   New,
   "servers"
 > {
-  /**
-   * Builds requests that move servers between groups. The group must sit under the rack
-   * of each one.
-   */
-  readonly setGroupRequest: group.MoveRequest<Key> = group.createMoveRequest(
-    (key, acts) => this.dispatchRequest(key, acts),
-  );
-  /** Moves records into a group, or out of their group when the group is null. */
-  readonly setGroup: group.SetGroup<Key>;
   private readonly tasks: task.Client;
 
   constructor(cfg: ClientConfig) {
@@ -109,7 +99,6 @@ export class Client extends statused.Client<
       listFields: LIST_FIELDS,
       actions: { dispatchReqZ, dispatchResZ, scopedActionZ, reduceAll, createOf },
     });
-    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
     this.tasks = cfg.tasks;
   }
 

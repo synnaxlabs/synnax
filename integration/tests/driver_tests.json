@@ -74,8 +74,10 @@
         { "case": "driver/tcp_write" },
         { "case": "driver/udp_read" },
         { "case": "driver/udp_write" },
+        { "case": "driver/can_list_interfaces" },
         { "case": "driver/can_read" },
         { "case": "driver/can_write" },
+        { "case": "driver/can_poll" },
         { "case": "console/task/tcp_read_task" },
         { "case": "console/task/tcp_write_task" }
       ]
@@ -86,7 +88,8 @@
         { "case": "driver/http_read" },
         { "case": "driver/http_write" },
         { "case": "driver/http_invalid" },
-        { "case": "driver/http_deploy" }
+        { "case": "driver/http_deploy" },
+        { "case": "driver/http_auth" }
       ]
     },
     {

@@ -13,14 +13,12 @@
 
 #include "asio/io_context.hpp"
 #include "asio/ip/tcp.hpp"
-#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/status/types.gen.h"
-#include "client/cpp/task/types.gen.h"
 #include "client/cpp/tcp/json.gen.h"
 #include "client/cpp/tcp/server/json.gen.h"
 #include "client/cpp/tcp/server/types.gen.h"
@@ -28,7 +26,6 @@
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
-#include "x/cpp/json/json.h"
 #include "x/cpp/telem/data_type.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -46,14 +43,21 @@ using bus::testutil::create_lines;
 using bus::testutil::create_setpoints;
 
 /// @brief TCPConfigure configures TCP tasks on a TCP server of a live Core.
-class TCPConfigure
-    : public bus::testutil::
-          ConfigureFixture<synnax::tcp::ReadConfig, synnax::tcp::WriteConfig> {
+class TCPConfigure : public bus::testutil::ServerConfigureFixture<
+                         synnax::tcp::ReadConfig,
+                         synnax::tcp::WriteConfig,
+                         synnax::tcp::server::Status,
+                         synnax::tcp::server::resource_id> {
 protected:
     synnax::tcp::server::Server server;
 
     TCPConfigure():
-        ConfigureFixture("tcp", READ_TASK_TYPE, WRITE_TASK_TYPE, create_factory()) {}
+        ServerConfigureFixture(
+            "tcp",
+            READ_TASK_TYPE,
+            WRITE_TASK_TYPE,
+            create_factory()
+        ) {}
 
     void SetUp() override {
         const auto rack = ASSERT_NIL_P(this->client->racks.create("tcp_configure"));
@@ -72,39 +76,6 @@ protected:
         this->server.key = x::uuid::UUID{};
         this->server.address.port = acceptor.local_endpoint().port();
         ASSERT_NIL(this->client->tcp.servers.create(this->server));
-    }
-
-    /// @returns the last status that the tasks set on the TCP server.
-    synnax::tcp::server::Status status() {
-        const auto statuses = this->ctx->device_snapshot();
-        EXPECT_FALSE(statuses.empty());
-        if (statuses.empty()) return synnax::tcp::server::Status{};
-        EXPECT_EQ(
-            statuses.back().owner,
-            synnax::tcp::server::resource_id(this->server.key)
-        );
-        auto status = synnax::tcp::server::Status::parse(
-            x::json::Parser(statuses.back().to_json())
-        );
-        EXPECT_EQ(status.details.server, this->server.key);
-        return status;
-    }
-
-    /// @brief starts tsk, and expects the server connected while tsk runs and not
-    /// connected once it stops.
-    void expect_connected_while_running(const std::unique_ptr<task::Task> &tsk) {
-        ASSERT_NE(tsk, nullptr);
-        synnax::task::Command start{.type = "start", .key = "start"};
-        tsk->exec(start, this->cancel);
-        auto status = this->status();
-        EXPECT_TRUE(status.details.connected);
-        EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
-        EXPECT_EQ(status.message, "Device connected");
-        tsk->stop(false);
-        status = this->status();
-        EXPECT_FALSE(status.details.connected);
-        EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
-        EXPECT_EQ(status.message, "Device not connected");
     }
 };
 }
@@ -145,18 +116,7 @@ TEST_F(TCPConfigure, WarnsDeviceUnreachableWhileReadTaskCannotConnect) {
     const auto tsk = this->configure_task(
         create_lines(*this->client, this->channel().key)
     );
-    ASSERT_NE(tsk, nullptr);
-    synnax::task::Command start{.type = "start", .key = "start"};
-    tsk->exec(start, this->cancel);
-    const auto status = this->status();
-    tsk->stop(false);
-    EXPECT_FALSE(status.details.connected);
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
-    EXPECT_EQ(status.message, "Failed to reach device");
-    EXPECT_THAT(
-        status.description,
-        ::testing::StartsWith("failed to connect to 127.0.0.1:1: ")
-    );
+    this->expect_unreachable_while_running(tsk, "failed to connect to 127.0.0.1:1: ");
 }
 
 /// @brief it should refuse a second read task on a TCP server and name the first, and

@@ -82,6 +82,24 @@ TEST(StateTest, CreateStateAndGetNode) {
     auto state = ASSERT_NIL_P(s->node("test"));
 }
 
+/// @brief it should return no merged groups for a program with no time groups.
+TEST(MergedGroups, ReturnsNoGroupsForAProgramWithNone) {
+    EXPECT_TRUE(merged_groups(ir::IR{}).empty());
+}
+
+/// @brief it should return the channels of each time group of a program, in order.
+TEST(MergedGroups, ReturnsTheChannelsOfEachTimeGroup) {
+    ir::IR prog;
+    prog.time_groups = std::vector<ir::TimeGroup>{
+        {.channels = {1, 3}},
+        {.channels = {2, 4, 5}},
+    };
+    const auto merged = merged_groups(prog);
+    ASSERT_EQ(merged.size(), 2);
+    EXPECT_EQ(merged[0], std::vector<types::ChannelKey>({1, 3}));
+    EXPECT_EQ(merged[1], std::vector<types::ChannelKey>({2, 4, 5}));
+}
+
 /// @brief it should fail to open the state of a program whose node output has a type
 /// that holds no data type, such as the output of a flow over a bytes channel.
 TEST(StateTest, OpenRejectsAnOutputWithNoDataType) {
@@ -1254,6 +1272,20 @@ TEST(ConsumeInputTest, ReturnsUnconsumedDataAndMarksItConsumed) {
     const auto [second, second_ok] = dst.consume_input(0);
     ASSERT_TRUE(second_ok);
     EXPECT_EQ(second->at<int32_t>(0), 2);
+}
+
+/// @brief consume_input should make the consumed data input 0 and its stamps
+/// input_time 0.
+TEST(ConsumeInputTest, MakesTheConsumedDataTheInputAndItsStampsTheInputTime) {
+    const auto s = new_linked_state();
+    const auto src = ASSERT_NIL_P(s->node("src"));
+    auto dst = ASSERT_NIL_P(s->node("dst"));
+    emit<int32_t>(src, 1, 10);
+    ASSERT_TRUE(dst.consume_input(0).second);
+    emit<int32_t>(src, 2, 20);
+    ASSERT_TRUE(dst.consume_input(0).second);
+    EXPECT_EQ(dst.input(0)->at<int32_t>(0), 2);
+    EXPECT_EQ(dst.input_time(0)->at<int64_t>(0), (20 * x::telem::SECOND).nanoseconds());
 }
 
 /// @brief consume_input should leave nothing for refresh_inputs after consuming.

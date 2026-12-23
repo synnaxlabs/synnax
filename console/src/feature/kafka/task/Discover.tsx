@@ -626,7 +626,8 @@ const TopicValues = ({
 }: TopicValuesProps) => {
   const { shapes } = sample;
   const free = freeShapes(shapes, reads);
-  // Shapes can share a pointer, so each field takes the index of its shape too.
+  // Shapes can share some or all of their pointers, so the index of a shape keys its
+  // group and each of its fields.
   const fields = new Map<string, [shape: string, pointer: string]>();
   const resolved = resolve(found, free, groupsOf(free, reads), choices);
   const groups = shapes.map((shape, i): ICD.Picker.ValueGroup => {
@@ -666,6 +667,7 @@ const TopicValues = ({
     if (kind != null) options = kind.options;
     else if (res != null) options = found.options[position];
     return {
+      key: `${i}`,
       title,
       note,
       control:
@@ -682,7 +684,7 @@ const TopicValues = ({
         fields.set(key, [json.shapeKey(shape), f.pointer]);
         let lock: ICD.Picker.Lock | undefined;
         if (block != null) lock = block.lock;
-        else if (f.pointer === shape.index) lock = ICD.Picker.INDEX;
+        else if (f.pointer === shape.index) lock = ICD.Picker.TIME;
         else if (taken.has(f.pointer))
           lock = carried.has(f.pointer) ? ANY_KEY : ICD.Picker.TAKEN;
         else if (!extendable) lock = NOT_EXTENDABLE;
@@ -797,6 +799,7 @@ const WholeValues = ({
     return timed ? { ...value, note: "Sends the write time" } : value;
   });
   const group: ICD.Picker.ValueGroup = {
+    key: "sent",
     title,
     note: chosen == null && choice !== null ? ICD.Reuse.fitsNote(fits.tied) : undefined,
     control:
@@ -1193,7 +1196,7 @@ const Content = ({
     pane =
       whole && shape != null ? (
         <WholeValues
-          key={`${listing?.key}/${topic}`}
+          key={topic}
           name={topic}
           note={note}
           warning={warning === "" ? null : warning}
@@ -1209,7 +1212,7 @@ const Content = ({
         />
       ) : (
         <TopicValues
-          key={`${listing?.key}/${topic}`}
+          key={topic}
           name={topic}
           note={note}
           warning={warning === "" ? null : warning}

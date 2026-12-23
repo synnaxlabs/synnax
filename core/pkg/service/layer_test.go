@@ -13,6 +13,9 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"image"
+	"image/png"
+	nethttp "net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -42,6 +45,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	oidctestutil "github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
 	authv0 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/avatar"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -81,13 +85,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	pagerdutyv1 "github.com/synnaxlabs/synnax/pkg/service/pagerduty/versions/v1"
 	pagerdutyv2 "github.com/synnaxlabs/synnax/pkg/service/pagerduty/versions/v2"
-	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	panelversions "github.com/synnaxlabs/synnax/pkg/service/panel/versions"
 	panelv0 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	projectv0 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/rtsp/camera"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	schematicv0 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -235,6 +239,7 @@ func storeReadConfigV4(
 		types.Name[httpv4.ReadConfig](),
 		httpv3.Migration.Key(),
 		httpv4.Migration.Key(),
+		"v61_dangling_references",
 	)
 	b, err := json.Marshal(config)
 	if err != nil {
@@ -716,13 +721,26 @@ var _ = Describe("Layer", func() {
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Create(ctx, &ch)
 			})).To(Succeed())
-			MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key())))
+			key := uint32(ch.Key())
+			w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{key},
+				Types:    map[cesium.ChannelKey]telem.DataType{key: telem.TimestampT},
+				Clock:    key,
+				Start:    telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, telem.UnaryFrame(
+				key,
+				telem.NewSeriesSecondsTSV(1, 2, 3),
+			), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+			live := SatisfyAll(HaveField("Key", key), HaveField("Deleted", BeFalse()))
+			Expect(node.Storage.TS.Keys()).To(ContainElement(live))
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Delete(ctx, ch.Key(), false)
 			})).To(Succeed())
 			Eventually(func(g Gomega) {
-				g.Expect(node.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key()))).
-					Error().To(MatchError(cesium.ErrChannelNotFound))
+				g.Expect(node.Storage.TS.Keys()).ToNot(ContainElement(live))
 				var pending []channel.PendingDrop
 				g.Expect(gorp.BindValues(
 					gorp.NewRetrieve[uuid.UUID, *channel.PendingDrop](),
@@ -1016,6 +1034,7 @@ var _ = Describe("Layer", func() {
 				Expect(cfg.Endpoints).To(HaveLen(1))
 				ep := cfg.Endpoints[0]
 				Expect(ep.Messages).To(HaveLen(1))
+				Expect(ep.Request).ToNot(BeNil())
 				return ep
 			}
 			ep := read(key)
@@ -1025,9 +1044,17 @@ var _ = Describe("Layer", func() {
 				Entry(&ic).
 				Exec(ctx, db)).To(Succeed())
 			Expect(ic.Name).To(Equal("Tank farm"))
-			Expect(ic.Messages).To(HaveLen(1))
-			Expect(ic.Messages[0].Name).To(Equal("GET /level"))
-			Expect(ep.Messages[0].Message).To(Equal(ic.Messages[0].Key))
+			Expect(ic.Messages).To(HaveLen(2))
+			request, reply := ic.Messages[0], ic.Messages[1]
+			Expect(request.Name).To(Equal("GET /level"))
+			Expect(request.HTTP).ToNot(BeNil())
+			Expect(string(request.HTTP.Method)).To(Equal("GET"))
+			Expect(request.HTTP.Path).To(Equal("/level"))
+			Expect(request.Replies).To(Equal([]icd.MessageKey{reply.Key}))
+			Expect(reply.Name).To(Equal("GET /level response"))
+			Expect(reply.HTTP).To(BeNil())
+			Expect(ep.Request.Message).To(Equal(request.Key))
+			Expect(ep.Messages[0].Message).To(Equal(reply.Key))
 			var upgraded task.Task
 			Expect(layer.Task.NewRetrieve().
 				Where(task.MatchKeys(key)).
@@ -1423,6 +1450,20 @@ var _ = Describe("Layer", func() {
 			pwd := MustSucceed(os.ReadFile(filepath.Clean(file)))
 			Expect(os.Remove(file)).To(Succeed())
 			l := open(ctx)
+			Expect(file).ToNot(BeAnExistingFile())
+			Expect(logIn(ctx, l, string(pwd))).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+		})
+		It("Should keep the password when the username changes case", func(
+			ctx SpecContext,
+		) {
+			Expect(open(ctx).Close(ctx)).To(Succeed())
+			pwd := MustSucceed(os.ReadFile(filepath.Clean(file)))
+			Expect(os.Remove(file)).To(Succeed())
+			l := MustSucceed(svclayer.Open(ctx, node, service.LayerConfig{
+				RootCredentials:  auth.Credentials{Username: "ROOT"},
+				RootPasswordFile: file,
+			}))
 			Expect(file).ToNot(BeAnExistingFile())
 			Expect(logIn(ctx, l, string(pwd))).To(Succeed())
 			Expect(l.Close(ctx)).To(Succeed())
@@ -1942,6 +1983,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Rack", resource.TypeRack),
 		Entry("Range", resource.TypeRange),
 		Entry("Role", resource.TypeRole),
+		Entry("RTSPCamera", resource.TypeRTSPCamera),
 		Entry("Schematic", resource.TypeSchematic),
 		Entry("SchematicSymbol", resource.TypeSchematicSymbol),
 		Entry("SerialPort", resource.TypeSerialPort),
@@ -1954,6 +1996,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("TCPServer", resource.TypeTCPServer),
 		Entry("UDPSocket", resource.TypeUDPSocket),
 		Entry("User", resource.TypeUser),
+		Entry("Video", resource.TypeVideo),
 		Entry("View", resource.TypeView),
 	)
 
@@ -2085,6 +2128,27 @@ var _ = Describe("Resource search", Ordered, func() {
 		})).To(ConsistOf(b.ResourceID()))
 	})
 
+	It("Should find RTSP cameras by name", func(ctx SpecContext) {
+		var c camera.Camera
+		c.SetDefaults()
+		c.Key = uuid.New()
+		c.Rack = layer.Rack.EmbeddedKey
+		c.Name = "Flame Trench Camera"
+		c.Address.Host = "camera.example.com"
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewCreate[camera.Key, *camera.Camera]().
+				Entry(&c).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
+			Term:  "flame trench",
+			Types: []resource.Type{resource.TypeRTSPCamera},
+		}))
+		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+			return r.ID
+		})).To(ConsistOf(c.ResourceID()))
+	})
+
 	It("Should find Sift environments by name", func(ctx SpecContext) {
 		apiKey := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Name: "Sift API key"},
@@ -2208,10 +2272,6 @@ var _ = Describe("Group moves", Ordered, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Table.NewWriter(tx).Create(ctx, &tb)
 		})).To(Succeed())
-		pn := panel.Panel{Name: "Panel", Group: &g.Key}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return l.Panel.NewWriter(tx).Create(ctx, &pn)
-		})).To(Succeed())
 		owners = func(ctx SpecContext) []*project.Key {
 			GinkgoHelper()
 			Expect(l.Schematic.NewRetrieve().
@@ -2226,16 +2286,7 @@ var _ = Describe("Group moves", Ordered, func() {
 			Expect(l.Table.NewRetrieve().
 				Where(table.MatchKeys(tb.Key)).Entry(&tb).Exec(ctx, db)).
 				To(Succeed())
-			Expect(l.Panel.NewRetrieve().
-				Where(panel.MatchKeys(pn.Key)).Entry(&pn).Exec(ctx, db)).
-				To(Succeed())
-			return []*project.Key{
-				sch.Project,
-				lp.Project,
-				lg.Project,
-				tb.Project,
-				pn.Project,
-			}
+			return []*project.Key{sch.Project, lp.Project, lg.Project, tb.Project}
 		}
 	})
 
@@ -2261,7 +2312,7 @@ var _ = Describe("Group moves", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.Group.NewWriter(tx).SetParent(ctx, nil, g.Key)
 			})).To(MatchError(
-				"group: a schematic sits only in a group under a project: validation error",
+				"parent: a project group sits only under a project: validation error",
 			))
 			Expect(owners(ctx)).To(HaveEach(Equal(&dest.Key)))
 		},
@@ -2489,6 +2540,44 @@ var _ = Describe("Auth methods", func() {
 			auth.MethodOIDC,
 			auth.MethodPassword,
 		}))
+	})
+	It("Should copy the picture of an OIDC login", func(ctx SpecContext) {
+		const redirect = "http://127.0.0.1:4242/callback"
+		idp := oidctestutil.NewProvider()
+		DeferCleanup(idp.Close)
+		node := testutil.NewNode(ctx)
+		layer := MustOpenContext(svclayer.Open(
+			ctx,
+			node,
+			service.LayerConfig{OIDCProviders: []oidc.Provider{{
+				Name:     "idp",
+				Issuer:   idp.Issuer(),
+				ClientID: oidctestutil.ClientID,
+			}}},
+		))
+		StartRun(layer.Run)
+		picture := idp.Serve("/ada.png", func(
+			w nethttp.ResponseWriter,
+			_ *nethttp.Request,
+		) {
+			Expect(png.Encode(w, image.NewGray(image.Rect(0, 0, 8, 8)))).To(Succeed())
+		})
+		idp.Grant("code", oidctestutil.Grant{
+			Subject: "ada", Verifier: "v", RedirectURI: redirect, Picture: picture,
+		})
+		identity := MustSucceed(layer.OIDC.Authenticate(ctx, auth.Proof{
+			Variant: auth.OIDCProof{OIDCCredentials: auth.OIDCCredentials{
+				Provider: "idp", Code: "code", Verifier: "v", RedirectURI: redirect,
+			}},
+		}))
+		Eventually(func(g Gomega) {
+			var a avatar.Avatar
+			g.Expect(layer.Avatar.NewRetrieve().
+				Where(avatar.MatchSubjects(identity.Subject)).
+				Entry(&a).
+				Exec(ctx, node.DB)).To(Succeed())
+			g.Expect(a.Variant).To(BeAssignableToTypeOf(avatar.ProviderAvatar{}))
+		}).Should(Succeed())
 	})
 	It("Should reject OIDC as the only method without a provider", func(
 		ctx SpecContext,

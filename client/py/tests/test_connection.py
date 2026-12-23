@@ -326,19 +326,13 @@ class TestChecker:
 
     def test_license_state_from_check(self) -> None:
         """Should carry the license state the Core reports."""
-        mock = MockUnaryClient(
-            responses=[_make_response(license="missing"), _make_response()]
-        )
-        checker = Checker(client=mock, poll_freq=TimeSpan.SECOND * 30)
+        checker = _checker(_make_response(license="missing"), _make_response())
         assert checker.state.license == "missing"
         checker.stop()
 
     def test_on_change_fires_on_license_transition(self) -> None:
         """Should fire onChange when only the license state changes."""
-        mock = MockUnaryClient(
-            responses=[_make_response(license="missing"), _make_response()]
-        )
-        checker = Checker(client=mock, poll_freq=TimeSpan.SECOND * 30)
+        checker = _checker(_make_response(license="missing"), _make_response())
         assert checker.state.status == "connected"
         changes: list[State] = []
         checker.on_change(lambda s: changes.append(s))

@@ -10,6 +10,7 @@
 import type { schematic } from "@synnaxlabs/client";
 import type { dimensions, location } from "@synnaxlabs/x";
 
+import { Flow } from "@/schematic/flow";
 import { Custom } from "@/schematic/node/common/custom";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Sketch } from "@/schematic/node/common/sketch";
@@ -21,8 +22,8 @@ const { WALL } = Tube;
 /** BODY is the spool that most kinds swell into: its half length and half height. */
 const BODY = { x: 18, y: 9.5 };
 /** BORE is how strongly the medium tints a meter's bore: as strongly as it tints the
- * bore of a pipe, so the meter's bore runs on from its pipe's. */
-const BORE = 0.28;
+ * bore of a pipe at rest, so the meter's bore runs on from its pipe's. */
+const BORE = Flow.TINT.rest;
 /**
  * LAP is how far a meter's walls and bore run on past each port, in pixels on the
  * screen at any width and scale. A pipe ends half a pixel out of the port, and its ends

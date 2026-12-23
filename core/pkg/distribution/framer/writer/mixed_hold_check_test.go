@@ -29,12 +29,8 @@ var _ = Describe("Mixed writer hold", func() {
 		"stored channels of the open are refused", func(spec SpecContext) {
 		ctx := context.WithoutCancel(spec)
 		db := mustOpenDBOnFS(ctx, fs.NewMem())
-		stored, virtual := GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{Key: stored, IsIndex: true, DataType: telem.TimestampT},
-			virtualChannel(virtual),
-		)).To(Succeed())
+		stored, virtual := db.createStored(ctx, telem.Int64T), GenerateChannelKey()
+		Expect(db.CreateChannel(ctx, virtualChannel(virtual))).To(Succeed())
 		open := func(
 			name string,
 			authority control.Authority,

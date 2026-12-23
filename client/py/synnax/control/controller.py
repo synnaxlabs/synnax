@@ -138,11 +138,16 @@ class Controller:
         if len(write_lookups) > 0:
             write_channels = self._retriever.look_up(write_lookups)
             self._index(dict(zip(write_lookups, write_channels, strict=True)))
+            distinct = list({ch.key: ch for ch in write_channels}.values())
+            groups = [[ch.key] for ch in distinct if not (ch.virtual or ch.is_index)]
+            # The Core refuses a kind of time on a writer with no stored data channel.
+            stored = len(groups) > 0
             self._writer_opt = frame_client.open_writer(
                 name=name,
-                channels=write_channels,
+                channels=[ch.key for ch in distinct],
                 authorities=write_authorities,
-                auto_index=True,
+                time_groups=groups if stored else None,
+                arrival_timed=stored,
             )
         if found is not None:
             self._receiver_opt = _Receiver(frame_client, found, self)

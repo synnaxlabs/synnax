@@ -10,6 +10,7 @@
 from pathlib import Path
 
 import pytest
+from scripts_common import write_files
 
 from release_notes import InvalidNotes, join, load, main, render
 
@@ -24,20 +25,13 @@ def breaking(topic: str, text: str) -> str:
     return f"---\nsection: breaking\ntopic: {topic}\n---\n\n- {text}\n"
 
 
-def write(directory: Path, files: dict[str, str]) -> Path:
-    directory.mkdir(parents=True, exist_ok=True)
-    for name, text in files.items():
-        (directory / name).write_text(text)
-    return directory
-
-
 class TestRender:
     """Tests the page that the notes join into."""
 
     def test_should_group_notes_by_section_in_a_stable_order(
         self, tmp_path: Path
     ) -> None:
-        notes = write(
+        notes = write_files(
             tmp_path / "next",
             {
                 "b-minor.md": minor("Second fix."),
@@ -69,7 +63,7 @@ class TestRender:
     def test_should_keep_the_heading_and_paragraphs_of_a_feature(
         self, tmp_path: Path
     ) -> None:
-        notes = write(
+        notes = write_files(
             tmp_path / "next",
             {
                 "b.md": "---\nsection: feature\n---\n\n### Second\n\nOne.\n\nTwo.\n",
@@ -86,7 +80,7 @@ class TestRender:
     def test_should_take_the_title_and_opening_text_from_the_page_file(
         self, tmp_path: Path
     ) -> None:
-        notes = write(
+        notes = write_files(
             tmp_path / "next",
             {
                 "_page.md": '---\ntitle: "Symbols you can swap"\n'
@@ -107,7 +101,7 @@ class TestRender:
     def test_should_render_only_the_head_for_an_empty_folder(
         self, tmp_path: Path
     ) -> None:
-        notes = write(tmp_path / "next", {})
+        notes = write_files(tmp_path / "next", {})
         assert render(load(notes), "0.63.0").endswith(
             "export const components = mdxOverrides;\n"
         )
@@ -121,7 +115,7 @@ class TestRender:
             render(load(tmp_path), "0.63.1")
 
     def test_should_sort_topics_without_case(self, tmp_path: Path) -> None:
-        notes = write(
+        notes = write_files(
             tmp_path / "next",
             {"a.md": breaking("Channels", "One."), "b.md": breaking("arc", "Two.")},
         )
@@ -158,7 +152,9 @@ class TestLoad:
     def test_should_fail_loudly_on_bad_front_matter_or_body(
         self, tmp_path: Path, text: str, message: str
     ) -> None:
-        notes = write(tmp_path / "next", {"bad.md": text, "good.md": minor("Fine.")})
+        notes = write_files(
+            tmp_path / "next", {"bad.md": text, "good.md": minor("Fine.")}
+        )
         with pytest.raises(InvalidNotes) as e:
             load(notes)
         assert len(e.value.errors) == 1
@@ -169,7 +165,7 @@ class TestLoad:
     def test_should_accept_a_desktop_version_the_docs_schema_accepts(
         self, tmp_path: Path, version: str
     ) -> None:
-        notes = write(
+        notes = write_files(
             tmp_path / "next",
             {"_page.md": f"---\ndesktopVersion: {version}\n---\n", "a.md": FEATURE},
         )
@@ -179,7 +175,7 @@ class TestLoad:
     def test_should_fail_on_a_desktop_version_the_docs_schema_rejects(
         self, tmp_path: Path, version: str
     ) -> None:
-        notes = write(
+        notes = write_files(
             tmp_path / "next",
             {"_page.md": f"---\ndesktopVersion: {version}\n---\n", "a.md": FEATURE},
         )
@@ -192,7 +188,7 @@ class TestLoad:
     def test_should_fail_on_topics_that_differ_only_in_case(
         self, tmp_path: Path
     ) -> None:
-        notes = write(
+        notes = write_files(
             tmp_path / "next",
             {
                 "a.md": breaking("Channels", "One."),
@@ -206,7 +202,7 @@ class TestLoad:
         ]
 
     def test_should_report_every_bad_file(self, tmp_path: Path) -> None:
-        notes = write(
+        notes = write_files(
             tmp_path / "next",
             {"a.md": "- Bare.\n", "b.txt": "text", "_other.md": minor("Bad.")},
         )
@@ -219,7 +215,9 @@ class TestJoin:
     """Tests the step that publishes the notes."""
 
     def test_should_write_the_page_and_delete_the_notes(self, tmp_path: Path) -> None:
-        notes = write(tmp_path / "next", {"a.md": minor("A fix."), "f.md": FEATURE})
+        notes = write_files(
+            tmp_path / "next", {"a.md": minor("A fix."), "f.md": FEATURE}
+        )
         expected = render(load(notes), "0.63.0")
         page = join(notes, "0.63.0")
         assert page == tmp_path / "0-63-0.mdx"
@@ -227,7 +225,7 @@ class TestJoin:
         assert not notes.exists()
 
     def test_should_delete_hidden_files_with_the_notes(self, tmp_path: Path) -> None:
-        notes = write(
+        notes = write_files(
             tmp_path / "next",
             {"a.md": minor("A fix."), ".DS_Store": "x", ".gitkeep": ""},
         )
@@ -236,7 +234,7 @@ class TestJoin:
         assert not notes.exists()
 
     def test_should_refuse_to_replace_a_page(self, tmp_path: Path) -> None:
-        notes = write(tmp_path / "next", {"a.md": minor("A fix.")})
+        notes = write_files(tmp_path / "next", {"a.md": minor("A fix.")})
         (tmp_path / "0-63-0.mdx").write_text("old")
         with pytest.raises(FileExistsError):
             join(notes, "0.63.0")
@@ -244,10 +242,12 @@ class TestJoin:
 
     def test_should_refuse_an_empty_folder(self, tmp_path: Path) -> None:
         with pytest.raises(ValueError, match="holds no notes"):
-            join(write(tmp_path / "next", {}), "0.63.0")
+            join(write_files(tmp_path / "next", {}), "0.63.0")
 
     def test_should_keep_the_notes_when_one_is_bad(self, tmp_path: Path) -> None:
-        notes = write(tmp_path / "next", {"a.md": minor("Fine."), "b.md": "- Bare.\n"})
+        notes = write_files(
+            tmp_path / "next", {"a.md": minor("Fine."), "b.md": "- Bare.\n"}
+        )
         with pytest.raises(InvalidNotes):
             join(notes, "0.63.0")
         assert not (tmp_path / "0-63-0.mdx").exists()
@@ -260,21 +260,21 @@ class TestMain:
     def test_check_should_exit_1_on_a_bad_note(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        notes = write(tmp_path / "next", {"a.md": "- Bare.\n"})
+        notes = write_files(tmp_path / "next", {"a.md": "- Bare.\n"})
         assert main(["--dir", str(notes), "check"]) == 1
         assert "front matter" in capsys.readouterr().err
 
     def test_check_should_pass_valid_notes(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        notes = write(tmp_path / "next", {"a.md": minor("Fine.")})
+        notes = write_files(tmp_path / "next", {"a.md": minor("Fine.")})
         assert main(["--dir", str(notes), "check"]) == 0
         assert "1 release notes are valid" in capsys.readouterr().out
 
     def test_check_should_skip_hidden_files(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        notes = write(
+        notes = write_files(
             tmp_path / "next",
             {"a.md": minor("Fine."), ".DS_Store": "x", ".gitkeep": ""},
         )
@@ -284,7 +284,7 @@ class TestMain:
     def test_preview_should_print_the_page_and_write_nothing(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        notes = write(tmp_path / "next", {"a.md": minor("A fix.")})
+        notes = write_files(tmp_path / "next", {"a.md": minor("A fix.")})
         assert main(["--dir", str(notes), "preview", "--version", "0.63.0"]) == 0
         assert capsys.readouterr().out == render(load(notes), "0.63.0")
         assert (notes / "a.md").exists()
@@ -293,7 +293,7 @@ class TestMain:
     def test_join_should_write_the_page(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        notes = write(tmp_path / "next", {"a.md": minor("A fix.")})
+        notes = write_files(tmp_path / "next", {"a.md": minor("A fix.")})
         assert main(["--dir", str(notes), "join", "--version", "0.63.0"]) == 0
         assert (tmp_path / "0-63-0.mdx").exists()
         assert "wrote" in capsys.readouterr().out
@@ -301,7 +301,7 @@ class TestMain:
     def test_join_should_exit_1_on_a_bad_version(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        notes = write(tmp_path / "next", {"a.md": minor("A fix.")})
+        notes = write_files(tmp_path / "next", {"a.md": minor("A fix.")})
         assert main(["--dir", str(notes), "join", "--version", "v0.63"]) == 1
         assert "X.Y.Z" in capsys.readouterr().err
 

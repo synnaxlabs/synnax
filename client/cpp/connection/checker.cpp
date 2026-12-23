@@ -195,6 +195,7 @@ State Checker::state() const {
 }
 
 void Checker::on_change(std::function<void(const State &)> handler) {
+    std::lock_guard lk(this->mu);
     this->on_change_handlers.push_back(std::move(handler));
 }
 
@@ -212,7 +213,12 @@ void Checker::run() {
 }
 
 void Checker::fire_handlers(const State &s) {
-    for (const auto &handler: this->on_change_handlers)
+    std::vector<std::function<void(const State &)>> handlers;
+    {
+        std::lock_guard lk(this->mu);
+        handlers = this->on_change_handlers;
+    }
+    for (const auto &handler: handlers)
         handler(s);
 }
 }

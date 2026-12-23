@@ -35,7 +35,7 @@ var _ = Describe("Port", func() {
 			FlowControl: port.FlowControlHardware,
 		},
 		Reads: map[string]port.ReadChannels{
-			"entry#message": {Index: 1, Channels: map[string]channel.Key{"/lat": 2}},
+			"entry#message": {Channels: map[string]channel.Key{"/lat": 2}},
 		},
 		Writes: map[string]port.WriteChannel{"target#cmd": {Channel: 3}},
 	}

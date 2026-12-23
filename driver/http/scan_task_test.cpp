@@ -10,23 +10,33 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstdint>
 #include <future>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
+#include <variant>
 #include <vector>
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/enumeration/json.gen.h"
+#include "client/cpp/enumeration/types.gen.h"
+#include "client/cpp/icd/json.gen.h"
+#include "client/cpp/icd/types.gen.h"
 #include "client/cpp/testutil/pipe.h"
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/base64/base64.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
+#include "x/cpp/x509/testutil/testutil.h"
 
 #include "driver/http/scan_task.h"
 #include "driver/http/testutil/server.h"
 #include "driver/http/testutil/testutil.h"
+#include "driver/secret/testutil/testutil.h"
 
 namespace driver::http {
 namespace srv = ::synnax::http::server;
@@ -648,12 +658,33 @@ sample_once(const std::shared_ptr<synnax::Synnax> &client, const x::json::json &
     return ctx->statuses.back();
 }
 
-/// @brief returns the arguments of a sample of a GET of path on server.
-x::json::json sample_args(const srv::Key &server, const std::string &path) {
+/// @returns a draft request message that sends method to path, with no body.
+synnax::icd::Message draft_message(const std::string &method, const std::string &path) {
+    synnax::icd::Message m;
+    m.key = x::uuid::create();
+    m.name = method + " " + path;
+    m.payload = synnax::icd::TextPayload{};
+    m.http = synnax::icd::HTTPRequest{.method = method, .path = path};
+    return m;
+}
+
+/// @returns the arguments of a sample of msg on server, with bindings.
+x::json::json sample_args(
+    const srv::Key &server,
+    const synnax::icd::Message &msg,
+    const std::vector<synnax::icd::WriteBinding> &bindings = {}
+) {
     return {
         {"server", server.to_string()},
-        {"endpoint", {{"method", "GET"}, {"path", path}}},
+        {"message", msg.to_json()},
+        {"request",
+         synnax::icd::WriteMessage{.message = msg.key, .bindings = bindings}.to_json()},
     };
+}
+
+/// @returns the arguments of a sample of a GET of path on server.
+x::json::json sample_args(const srv::Key &server, const std::string &path) {
+    return sample_args(server, draft_message("GET", path));
 }
 
 /// @brief samples a GET of /data on a new server whose mock answers with route.
@@ -753,14 +784,165 @@ TEST(HTTPScanTask, SampleMissingServer) {
     EXPECT_EQ(status.message, "Failed to read the server");
 }
 
-/// @brief it should refuse to sample an endpoint that a read task refuses.
-TEST(HTTPScanTask, SampleInvalidEndpoint) {
-    auto args = sample_args(x::uuid::create(), "/data");
-    args["endpoint"]["headers"] = {{{"name", "X-Key"}, {"value", ""}}};
-    const auto status = sample_once(nullptr, args);
+/// @brief it should refuse to sample a request that a read task refuses, and name the
+/// problem.
+TEST(HTTPScanTask, SampleInvalidRequest) {
+    auto msg = draft_message("GET", "/data/{id}");
+    msg.http.value().parameters.push_back(
+        {.key = x::uuid::create(),
+         .name = "id",
+         .location = synnax::icd::HTTP_PARAMETER_LOCATION_PATH}
+    );
+    const auto status = sample_once(nullptr, sample_args(x::uuid::create(), msg));
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(status.message, "Failed to parse sample command");
-    EXPECT_NE(status.description.find("headers"), std::string::npos);
+    EXPECT_EQ(status.message, "Failed to build the request");
+    EXPECT_EQ(
+        status.description,
+        "endpoint GET /data/{id}: parameter id needs a value"
+    );
+}
+
+/// @brief it should send a draft request message with the values of its bindings, as
+/// a read task sends it.
+TEST(HTTPScanTask, SampleSendsDraftMessage) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    testutil::Server mock(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::POST,
+                .path = "/devices/pump/data",
+                .response_body = R"({"pressure":1.5})",
+            }},
+        }
+    );
+    ASSERT_NIL(mock.start());
+    const auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("http_scan_test_rack"))
+    );
+    const auto server = ASSERT_NIL_P(
+        create_rack_server(*client, rack.key, mock.base_url())
+    );
+    auto msg = draft_message("POST", "/devices/{id}/data");
+    const auto id = x::uuid::create();
+    msg.http.value().parameters.push_back(
+        {.key = id, .name = "id", .location = synnax::icd::HTTP_PARAMETER_LOCATION_PATH}
+    );
+    synnax::icd::StringJSONField query;
+    query.key = x::uuid::create();
+    query.name = "query";
+    query.pointer = "/query";
+    msg.payload = synnax::icd::JSONPayload{.fields = {query}};
+    synnax::icd::ValueWriteBinding id_value;
+    id_value.field = id;
+    id_value.value = synnax::icd::StringWriteValue{.value = "pump"};
+    synnax::icd::ValueWriteBinding query_value;
+    query_value.field = query.key;
+    query_value.value = synnax::icd::StringWriteValue{.value = "latest"};
+    const auto status = sample_once(
+        client,
+        sample_args(server.key, msg, {id_value, query_value})
+    );
+    mock.stop();
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
+    const auto reqs = mock.received_requests();
+    ASSERT_EQ(reqs.size(), 1);
+    EXPECT_EQ(reqs[0].body, R"({"query":"latest"})");
+    EXPECT_EQ(reqs[0].headers.find("Content-Type")->second, "application/json");
+}
+
+namespace {
+/// @returns a POST /valve message whose JSON field pos links enumeration with the
+/// words SHUT and OPEN.
+synnax::icd::Message valve_message(const synnax::enumeration::Key &enumeration) {
+    auto msg = draft_message("POST", "/valve");
+    synnax::icd::IntegerJSONField pos;
+    pos.key = x::uuid::create();
+    pos.name = "pos";
+    pos.pointer = "/pos";
+    pos.states = synnax::icd::States{
+        .enumeration = enumeration,
+        .words = {
+            {.text = "SHUT", .entry = "closed"},
+            {.text = "OPEN", .entry = "open"}
+        },
+    };
+    msg.payload = synnax::icd::JSONPayload{.fields = {pos}};
+    return msg;
+}
+
+/// @returns a binding that gives the only field of msg the value of an entry.
+synnax::icd::ValueWriteBinding
+entry_value(const synnax::icd::Message &msg, const std::int64_t value) {
+    synnax::icd::ValueWriteBinding b;
+    b.field = std::visit(
+        [](const auto &f) { return f.key; },
+        std::get<synnax::icd::JSONPayload>(msg.payload).fields.at(0)
+    );
+    b.value = synnax::icd::IntegerWriteValue{.value = value};
+    return b;
+}
+
+/// @brief samples msg with bindings on a new server whose mock takes POST /valve, and
+/// returns the status and the requests that the mock received.
+std::pair<synnax::task::Status, std::vector<testutil::ReceivedRequest>> sample_valve(
+    const synnax::icd::Message &msg,
+    const std::vector<synnax::icd::WriteBinding> &bindings
+) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    testutil::Server mock(
+        testutil::ServerConfig{.routes = {{.method = Method::POST, .path = "/valve"}}}
+    );
+    EXPECT_NIL(mock.start());
+    const auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("http_scan_test_rack"))
+    );
+    const auto server = ASSERT_NIL_P(
+        create_rack_server(*client, rack.key, mock.base_url())
+    );
+    auto status = sample_once(client, sample_args(server.key, msg, bindings));
+    auto received = mock.received_requests();
+    mock.stop();
+    return {std::move(status), std::move(received)};
+}
+}
+
+/// @brief it should read the enumeration that a field of the request links, and send
+/// the word of the field's value.
+TEST(HTTPScanTask, SampleSendsWordOfEnumeration) {
+    const synnax::enumeration::Enumeration valve{
+        .key = x::uuid::create(),
+        .name = "Valve " + x::uuid::create().to_string(),
+        .entries = {
+            {.key = "closed", .value = 0, .name = "Closed"},
+            {.key = "open", .value = 1, .name = "Open"},
+        },
+    };
+    (void) secret::testutil::post_as_admin(
+        "/enumeration/create",
+        {{"enumerations", {valve.to_json()}}}
+    );
+    const auto msg = valve_message(valve.key);
+    const auto [status, received] = sample_valve(msg, {entry_value(msg, 1)});
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
+    ASSERT_EQ(received.size(), 1);
+    EXPECT_EQ(received[0].body, R"({"pos":"OPEN"})");
+}
+
+/// @brief it should answer with an error that names the enumeration, and send nothing,
+/// when a field of the request links an enumeration that does not exist.
+TEST(HTTPScanTask, SampleMissingEnumeration) {
+    const auto missing = x::uuid::create();
+    const auto msg = valve_message(missing);
+    const auto [status, received] = sample_valve(msg, {entry_value(msg, 1)});
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to build the request");
+    EXPECT_NE(
+        status.description.find(
+            "enumeration " + missing.to_string() + " does not exist"
+        ),
+        std::string::npos
+    ) << status.description;
+    EXPECT_TRUE(received.empty());
 }
 
 /// @brief it should answer a sample command whose arguments do not parse with an
@@ -775,17 +957,224 @@ TEST(HTTPScanTask, SampleInvalidArgs) {
 /// @brief it should send a sample with the timeout and response size of the server,
 /// capped at SAMPLE_MAX_TIMEOUT and SAMPLE_MAX_RESPONSE_SIZE.
 TEST(HTTPScanTask, SampleRequestCaps) {
-    const auto endpoint = ::synnax::http::ReadEndpoint::parse(
-        x::json::Parser(x::json::json{{"method", "GET"}, {"path", "/data"}})
-    );
+    ReadRequest req{.config = {.method = Method::GET, .path = "/data"}};
     device::ConnectionConfig conn{.base_url = "http://127.0.0.1:1"};
-    auto request = sample_request(conn, endpoint);
+    auto request = ASSERT_NIL_P(sample_request(conn, req));
     EXPECT_EQ(request.timeout, x::telem::SECOND);
     EXPECT_EQ(request.max_response_size, SAMPLE_MAX_RESPONSE_SIZE);
     conn.timeout = 60 * x::telem::SECOND;
     conn.max_response_size = 1024;
-    request = sample_request(conn, endpoint);
+    request = ASSERT_NIL_P(sample_request(conn, req));
     EXPECT_EQ(request.timeout, SAMPLE_MAX_TIMEOUT);
     EXPECT_EQ(request.max_response_size, 1024);
+}
+
+/// @brief it should encode the body of a sample once, with the Content-Type of its
+/// format.
+TEST(HTTPScanTask, SampleRequestEncodesBody) {
+    synnax::icd::ICD ic;
+    ic.messages = {draft_message("PUT", "/data")};
+    synnax::icd::StringJSONField query;
+    query.key = x::uuid::create();
+    query.name = "query";
+    query.pointer = "/query";
+    query.default_ = "latest";
+    ic.messages[0].payload = synnax::icd::JSONPayload{.fields = {query}};
+    auto req = ASSERT_NIL_P(read_request(ic, ic.messages[0], {}, {}));
+    const auto request = ASSERT_NIL_P(
+        sample_request(device::ConnectionConfig{.base_url = "http://127.0.0.1:1"}, req)
+    );
+    EXPECT_EQ(request.method, Method::PUT);
+    EXPECT_EQ(request.url, "http://127.0.0.1:1/data");
+    EXPECT_EQ(request.body, R"({"query":"latest"})");
+    EXPECT_EQ(
+        request.headers,
+        (std::vector<std::string>{"Content-Type: application/json"})
+    );
+}
+
+namespace {
+/// @brief runs cmd on a new scanner of task that reads secrets through reader, and
+/// returns its status.
+synnax::task::Status exec_once(
+    const std::shared_ptr<synnax::Synnax> &client,
+    const std::shared_ptr<secret::Reader> &reader,
+    const synnax::task::Task &task,
+    synnax::task::Command cmd
+) {
+    const auto ctx = std::make_shared<task::MockContext>(client);
+    Scanner scanner(ctx, task, std::make_shared<Processor>(), reader);
+    EXPECT_TRUE(scanner.exec(cmd, task, ctx));
+    EXPECT_EQ(ctx->statuses.size(), 1);
+    return ctx->statuses.back();
+}
+
+/// @brief runs a test connection command with args on a scanner that reaches no Core.
+synnax::task::Status test_connection_once(const x::json::json &args) {
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    task.rack = 1;
+    task.name = "HTTP Scanner";
+    return exec_once(
+        nullptr,
+        std::make_shared<secret::Reader>(offline_reader()),
+        task,
+        synnax::task::Command{
+            .type = TEST_CONNECTION_CMD_TYPE,
+            .key = "cmd-1",
+            .args = args,
+        }
+    );
+}
+}
+
+/// @brief it should send the health check of a server that is not saved, and answer
+/// that it connected.
+TEST(HTTPScanTask, TestConnectionReachesServer) {
+    const auto mock = start_server("{}");
+    const auto status = test_connection_once(
+        {{"server", make_server(mock->base_url()).to_json()}}
+    );
+    mock->stop();
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
+    EXPECT_EQ(status.message, "Connected to server");
+    EXPECT_EQ(status.details.cmd, "cmd-1");
+}
+
+/// @brief it should answer with the failure of a health check that the server
+/// rejects.
+TEST(HTTPScanTask, TestConnectionRejected) {
+    const auto mock = start_server("unauthorized", 401);
+    const auto status = test_connection_once(
+        {{"server", make_server(mock->base_url()).to_json()}}
+    );
+    mock->stop();
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Health check failed");
+    EXPECT_EQ(status.description, "The server responded with HTTP 401: unauthorized");
+}
+
+/// @brief it should answer with an error for a server that it cannot reach.
+TEST(HTTPScanTask, TestConnectionUnreachable) {
+    const auto status = test_connection_once(
+        {{"server", make_server("http://127.0.0.1:1").to_json()}}
+    );
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to reach server");
+}
+
+/// @brief it should answer a test command whose arguments do not parse with an error.
+TEST(HTTPScanTask, TestConnectionInvalidArgs) {
+    const auto status = test_connection_once(x::json::json::object());
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to parse test command");
+    EXPECT_NE(status.description.find("server"), std::string::npos);
+}
+
+/// @brief it should refuse a command that sends a server with a secret and no grant,
+/// so that a command cannot send a saved secret to any server.
+TEST(HTTPScanTask, TestConnectionSecretNeedsGrant) {
+    auto server = make_server("http://127.0.0.1:1");
+    server.auth = http_auth::BearerAuth{.token = x::uuid::create()};
+    const auto status = test_connection_once({{"server", server.to_json()}});
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to connect to server");
+    EXPECT_EQ(
+        status.description,
+        "The command sends a server with a secret or a client certificate, so it "
+        "must carry a grant."
+    );
+}
+
+/// @brief it should refuse a command that sends a server with a client certificate and
+/// no grant, so that a command cannot present a saved certificate to any server.
+TEST(HTTPScanTask, TestConnectionClientCertificateNeedsGrant) {
+    auto server = make_server("https://127.0.0.1:1");
+    synnax::tls::TLSTransport tls;
+    tls.client_certificate = x::uuid::create();
+    server.transport = tls;
+    const auto status = test_connection_once({{"server", server.to_json()}});
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to connect to server");
+    EXPECT_EQ(
+        status.description,
+        "The command sends a server with a secret or a client certificate, so it "
+        "must carry a grant."
+    );
+}
+
+/// @brief it should answer a command whose grant argument is not the key of a grant
+/// with an error.
+TEST(HTTPScanTask, TestConnectionInvalidGrant) {
+    const auto status = test_connection_once({{"grant", 12}});
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to spend grant");
+    EXPECT_EQ(status.description, "The grant argument must be the key of a grant.");
+}
+
+/// @brief it should send a basic login with no password without a grant.
+TEST(HTTPScanTask, TestConnectionBasicWithNoPassword) {
+    testutil::Server mock(testutil::ServerConfig{.routes = {{.path = "/health"}}});
+    ASSERT_NIL(mock.start());
+    auto server = make_server(mock.base_url());
+    server.auth = http_auth::BasicAuth{.username = "user"};
+    const auto status = test_connection_once({{"server", server.to_json()}});
+    const auto received = mock.received_requests();
+    mock.stop();
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
+    ASSERT_EQ(received.size(), 1);
+    EXPECT_EQ(
+        received[0].headers.find("Authorization")->second,
+        "Basic " + x::base64::encode("user:")
+    );
+}
+
+/// @brief it should log in with the secret of the grant that a test command spends.
+TEST(HTTPScanTask, TestConnectionSpendsGrant) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("http_scan_test_rack"))
+    );
+    synnax::task::Task task{.name = "HTTP Scanner", .type = SCAN_TASK_TYPE};
+    ASSERT_NIL(rack.tasks.create(task));
+    testutil::Server mock(testutil::ServerConfig{.routes = {{.path = "/health"}}});
+    ASSERT_NIL(mock.start());
+    const auto key = secret::testutil::create_secret(*client);
+    auto server = make_server(mock.base_url());
+    server.rack = rack.key;
+    server.auth = http_auth::BasicAuth{.username = "user", .password = key};
+    const auto grant = secret::testutil::create_grant(
+        rack.key,
+        synnax::task::Command{
+            .task = task.key,
+            .type = TEST_CONNECTION_CMD_TYPE,
+            .key = "granted",
+            .args = {{"server", server.to_json()}},
+        },
+        {key}
+    );
+    const auto status = exec_once(
+        client,
+        std::make_shared<secret::Reader>(
+            std::make_shared<synnax::Synnax>(rack_client_config(*client, rack.key)),
+            secret::Config{.rack = rack.key}
+        ),
+        task,
+        synnax::task::Command{
+            .task = task.key,
+            .type = TEST_CONNECTION_CMD_TYPE,
+            .key = "carrier",
+            .args = {{"grant", grant.to_string()}},
+        }
+    );
+    const auto received = mock.received_requests();
+    mock.stop();
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
+    EXPECT_EQ(status.details.cmd, "carrier");
+    ASSERT_EQ(received.size(), 1);
+    EXPECT_EQ(
+        received[0].headers.find("Authorization")->second,
+        "Basic " + x::base64::encode("user:" + std::string(x::x509::testutil::KEY))
+    );
 }
 }

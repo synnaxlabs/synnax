@@ -14,6 +14,8 @@ from scripts_common.testutil import (
     git,
     init_repo,
     stub_env,
+    write_files,
+    write_stub,
     write_stubs,
 )
 
@@ -24,5 +26,7 @@ __all__ = [
     "git",
     "init_repo",
     "stub_env",
+    "write_files",
+    "write_stub",
     "write_stubs",
 ]

@@ -458,6 +458,12 @@ export class Canvas {
     this.ctx.clearRect(x, y, w, h);
   }
 
+  /** Draws the whole image, stretched to region. */
+  image(image: CanvasImageSource, region: box.Box): void {
+    const { x, y } = box.topLeft(region);
+    this.ctx.drawImage(image, x, y, box.width(region), box.height(region));
+  }
+
   createLinearGradient(x0: number, y0: number, x1: number, y1: number): CanvasGradient {
     return this.ctx.createLinearGradient(x0, y0, x1, y1);
   }

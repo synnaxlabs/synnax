@@ -627,6 +627,21 @@ var _ = Describe("Open", func() {
 			Expect(cfg["integrations"]).ToNot(ContainElement("kafka"))
 		})
 
+		It("Should give the Driver CAN only on the platforms that build it", func(
+			ctx SpecContext,
+		) {
+			logger, _ := newTestLogger()
+			dir := GinkgoT().TempDir()
+			d := openMockDriver(ctx, logger, driver.Config{ParentDirname: dir})
+			cfg := readDriverConfig(dir)
+			Expect(d.Close()).To(Succeed())
+			if runtime.GOOS == "linux" || runtime.GOOS == "windows" {
+				Expect(cfg["integrations"]).To(ContainElement("can"))
+			} else {
+				Expect(cfg["integrations"]).ToNot(ContainElement("can"))
+			}
+		})
+
 		It("Should give the Driver each enabled integration once", func(
 			ctx SpecContext,
 		) {
@@ -847,7 +862,7 @@ var _ = Describe("Open", func() {
 					ctx,
 					rackKey.ResourceID(),
 					"Embedded Driver",
-					telem.TimeStampMax,
+					apikey.Expiry{},
 				)
 				return err
 			})).To(Succeed())

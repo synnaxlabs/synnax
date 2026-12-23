@@ -347,17 +347,12 @@ message Slave {
   optional OpModeChoice op_mode = 15;
   // startup_parameters are the CoE objects the Driver writes to the slave in PRE-OP.
   repeated StartupParameter startup_parameters = 16;
-  // read_index is the index channel of the channels that the slave reads into.
-  optional uint32 read_index = 17;
-  // write_state_index is the index channel of the state channels of the slave's
-  // outputs.
-  optional uint32 write_state_index = 18;
   // read_bindings are the channels of the input entries.
-  repeated ReadBinding read_bindings = 19;
+  repeated ReadBinding read_bindings = 17;
   // write_bindings are the channels of the output entries.
-  repeated WriteBinding write_bindings = 20;
+  repeated WriteBinding write_bindings = 18;
   // status is the current operational status of the slave.
-  optional .service.status.pb.Status status = 21;
+  optional .service.status.pb.Status status = 19;
 }
 message WhereList {
   repeated Where values = 1;

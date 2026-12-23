@@ -8,8 +8,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// The operating systems each integration runs on. MQTT and Kafka run in the Core, so they
-// run wherever the Core runs. With no integration, renders the matrix of every
+// The operating systems each integration runs on. MQTT, Kafka, and RTSP run in the Core,
+// so they run wherever the Core runs. With no integration, renders the matrix of every
 // integration; with one, lists where that integration runs.
 
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -37,9 +37,10 @@ const INTEGRATIONS = {
     can: {
         name: "CAN",
         href: "/reference/hardware/can/connect-bus",
-        connects: "CAN and CAN FD buses on a SocketCAN interface",
+        connects:
+            "CAN and CAN FD buses on a SocketCAN interface, or a Kvaser or gs_usb adapter",
         platforms: {
-            windows: false,
+            windows: true,
             macos: false,
             linux: true,
             nilinuxrt: true,
@@ -139,6 +140,18 @@ const INTEGRATIONS = {
             macos: true,
             linux: true,
             nilinuxrt: true,
+            docker: true,
+        },
+    },
+    rtsp: {
+        name: "RTSP",
+        href: "/reference/hardware/rtsp/connect-camera",
+        connects: "IP cameras that stream H.264 or H.265 video",
+        platforms: {
+            windows: true,
+            macos: true,
+            linux: true,
+            nilinuxrt: false,
             docker: true,
         },
     },

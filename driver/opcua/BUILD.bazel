@@ -25,6 +25,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp:synnax",
+        "//client/cpp/certificate",
         "//client/cpp/errors",
         "//client/cpp/opcua",
         "//client/cpp/opcua/server",
@@ -32,6 +33,7 @@ cc_library(
         "//client/cpp/secret",
         "//client/cpp/task",
         "//driver/common",
+        "//driver/common:last_stored",
         "//driver/opcua/certificate",
         "//driver/opcua/certificate:records",
         "//driver/opcua/connection",
@@ -65,6 +67,7 @@ cc_test(
         "scan_task_test.cpp",
         "write_task_test.cpp",
     ],
+    data = glob(["testdata/*.json"]),
     tags = [
         "external",
         "requires-core",
@@ -72,6 +75,7 @@ cc_test(
     deps = [
         "//client/cpp/testutil",
         "//driver/common",
+        "//driver/common:last_stored",
         "//driver/errors",
         "//driver/opcua",
         "//driver/opcua/certificate",
@@ -79,6 +83,7 @@ cc_test(
         "//driver/outbox/testutil",
         "//driver/pipeline/testutil",
         "//driver/secret/testutil",
+        "//freighter/cpp:freighter",
         "//x/cpp/defer",
         "//x/cpp/json",
         "//x/cpp/testutil",

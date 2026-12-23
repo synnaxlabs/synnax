@@ -386,8 +386,6 @@ type PlainRead struct {
 	Message icd.MessageKey `json:"message" msgpack:"message"`
 	// Pointer is the JSON Pointer to the value in the message.
 	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
-	// Index is the index channel of the channel.
-	Index channel.Key `json:"index" msgpack:"index"`
 	// Channel is the channel that holds the samples of the value.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 }
@@ -404,7 +402,6 @@ func (p PlainRead) Validate() error {
 	}
 	v.NonZero("message", p.Message)
 	v.Ternary("pointer", !validatePattern3.MatchString(string(p.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
-	v.NonZero("index", p.Index)
 	v.NonZero("channel", p.Channel)
 	return v.Error()
 }
@@ -419,8 +416,6 @@ type SparkplugRead struct {
 	Device string `json:"device" msgpack:"device"`
 	// Tag is the name of the tag.
 	Tag string `json:"tag" msgpack:"tag"`
-	// Index is the index channel of the channel.
-	Index channel.Key `json:"index" msgpack:"index"`
 	// Channel is the channel that holds the samples of the tag.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 }
@@ -444,7 +439,6 @@ func (s SparkplugRead) Validate() error {
 	if s.Tag != "" {
 		v.Ternary("tag", !validatePattern0.MatchString(string(s.Tag)), "Tag must not be empty or hold NUL")
 	}
-	v.NonZero("index", s.Index)
 	v.NonZero("channel", s.Channel)
 	return v.Error()
 }

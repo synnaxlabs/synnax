@@ -28,7 +28,7 @@ var _ = Describe("Unresolved", func() {
 		tx = DeferClose(db.OpenTx())
 	})
 	read := server.Unresolved{Variant: server.ReadUnresolved{
-		Read: server.Read{Key: "2", Node: "ns=2;s=Temp", Index: 1, Channel: 2},
+		Read: server.Read{Key: "2", Node: "ns=2;s=Temp", Channel: 2},
 	}}
 	write := func(node string) server.Unresolved {
 		return server.Unresolved{Variant: server.WriteUnresolved{
@@ -87,13 +87,12 @@ var _ = Describe("Unresolved", func() {
 			Connection: newConnection("opc.tcp://plc:4840"),
 			Unresolved: []server.Unresolved{
 				{Variant: server.ReadUnresolved{
-					Read: server.Read{Key: "2", Node: "ns=2;i=7", Index: 1, Channel: 2},
+					Read: server.Read{Key: "2", Node: "ns=2;i=7", Channel: 2},
 				}},
 				{Variant: server.ReadUnresolved{
 					Read: server.Read{
 						Key:     "4",
 						Node:    "NS=02;I=07",
-						Index:   1,
 						Channel: 4,
 					},
 				}},
@@ -136,13 +135,12 @@ var _ = Describe("Unresolved", func() {
 		Entry("a read to the channel of a resolved read", server.Server{
 			Name:       "PLC",
 			Connection: newConnection("opc.tcp://plc:4840"),
-			Reads:      []server.Read{{Key: "2", Node: "i=2258", Index: 1, Channel: 2}},
+			Reads:      []server.Read{{Key: "2", Node: "i=2258", Channel: 2}},
 			Unresolved: []server.Unresolved{
 				{Variant: server.ReadUnresolved{
 					Read: server.Read{
 						Key:     "2",
 						Node:    "ns=2;s=Temp",
-						Index:   1,
 						Channel: 2,
 					},
 				}},
@@ -153,7 +151,7 @@ var _ = Describe("Unresolved", func() {
 			Connection: newConnection("opc.tcp://plc:4840"),
 			Unresolved: []server.Unresolved{
 				{Variant: server.ReadUnresolved{
-					Read: server.Read{Key: "2", Node: "ns=2;s=A", Index: 1, Channel: 2},
+					Read: server.Read{Key: "2", Node: "ns=2;s=A", Channel: 2},
 				}},
 				{Variant: server.WriteUnresolved{
 					Write: server.Write{Key: "2", Node: "ns=2;s=B", Channel: 2},
@@ -174,7 +172,7 @@ var _ = Describe("Unresolved", func() {
 			Connection: newConnection("opc.tcp://plc:4840"),
 			Unresolved: []server.Unresolved{
 				{Variant: server.ReadUnresolved{
-					Read: server.Read{Key: "4", Node: "ns=2;s=A", Index: 1, Channel: 2},
+					Read: server.Read{Key: "4", Node: "ns=2;s=A", Channel: 2},
 				}},
 			},
 		}, "unresolved.0.key"),
@@ -187,7 +185,6 @@ var _ = Describe("Unresolved", func() {
 						Key:     "2",
 						Node:    "ns=2;s=T",
 						Field:   "a.",
-						Index:   1,
 						Channel: 2,
 					},
 				}},
@@ -198,7 +195,7 @@ var _ = Describe("Unresolved", func() {
 	It("Should refuse a resolve that duplicates a stored read", func(ctx SpecContext) {
 		s := newServer(read)
 		s.Reads = []server.Read{
-			{Key: "4", Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 4},
+			{Key: "4", Node: "nsu=urn:plc;s=Temp", Channel: 4},
 		}
 		Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 		resolve := server.NewResolveAction(server.ResolvePayload{
@@ -220,7 +217,7 @@ var _ = Describe("Unresolved", func() {
 			return server.NewInsertAction(server.InsertPayload{
 				Path: []string{"reads"},
 				Value: map[string]any{
-					"key": key, "node": node, "field": "", "index": 1, "channel": ch,
+					"key": key, "node": node, "field": "", "channel": ch,
 				},
 			})
 		}
@@ -239,8 +236,8 @@ var _ = Describe("Unresolved", func() {
 			Entry(&got).
 			Exec(ctx, tx)).To(Succeed())
 		Expect(got.Reads).To(ConsistOf(
-			server.Read{Key: "5", Node: "i=2258", Index: 1, Channel: 5},
-			server.Read{Key: "2", Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 2},
+			server.Read{Key: "5", Node: "i=2258", Channel: 5},
+			server.Read{Key: "2", Node: "nsu=urn:plc;s=Temp", Channel: 2},
 		))
 		Expect(got.Unresolved).To(Equal([]server.Unresolved{write("ns=3;s=Valve")}))
 	})

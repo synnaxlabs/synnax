@@ -10,10 +10,14 @@
 package compiler_test
 
 import (
+	"fmt"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/ir"
+	arcjoin "github.com/synnaxlabs/arc/join"
+	stlchannels "github.com/synnaxlabs/arc/stl/channels"
 	stljoin "github.com/synnaxlabs/arc/stl/join"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -28,7 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
+	"github.com/tetratelabs/wazero"
 )
 
 var (
@@ -92,6 +96,34 @@ var _ = Describe("Compile", func() {
 		Expect(mod.Dependencies.Reads.Slice()).To(ContainElement(base.Key()))
 		Expect(mod.Dependencies.Writes.Slice()).To(ContainElement(calc.Key()))
 	})
+
+	DescribeTable("Should compile a valid module for a body that returns on some paths",
+		func(ctx SpecContext, name, expression string) {
+			base := channel.Channel{
+				Name:     name + "_base",
+				DataType: telem.Int64T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &base)
+			})).To(Succeed())
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       name,
+				DataType:   telem.Int64T,
+				Expression: fmt.Sprintf(expression, base.Name),
+			}))
+			mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
+				ChannelService: channelSvc,
+				Channel:        calc,
+				Calculation:    MustSucceed(creator.CalculationOf(ctx, calc.Key())),
+			}))
+			r := wazero.NewRuntime(ctx)
+			defer func() { Expect(r.Close(ctx)).To(Succeed()) }()
+			Expect(r.CompileModule(ctx, mod.WASM)).Error().ToNot(HaveOccurred())
+		},
+		Entry("a return in an if", "partial_if", "if %s > 0 { return %[1]s }"),
+		Entry("a return in a loop", "partial_loop", "for %s > 0 { return %[1]s }"),
+	)
 
 	It("Should compile an expression whose last line ends in a comment", func(
 		ctx SpecContext,
@@ -305,19 +337,10 @@ var _ = Describe("Join", func() {
 		})).To(Succeed())
 		return ch
 	}
-	// timed creates a data channel with an index of its own.
+	// timed creates a stored channel.
 	timed := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
-		index := create(ctx, channel.Channel{
-			Name:     name + "_time",
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		})
-		return create(ctx, channel.Channel{
-			Name:       name,
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
-		})
+		return create(ctx, channel.Channel{Name: name, DataType: telem.Float32T})
 	}
 	virtual := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
@@ -328,8 +351,7 @@ var _ = Describe("Join", func() {
 		})
 	}
 	// compileCalc creates the calculation name of expression, applies change to its
-	// stored record, and compiles it with the calculations among its reads that have no
-	// clock, as a save does.
+	// stored record, and compiles it with the clocks of its reads, as a save does.
 	compileCalc := func(
 		ctx SpecContext,
 		name, expression string,
@@ -348,9 +370,7 @@ var _ = Describe("Join", func() {
 			ChannelService: channelSvc,
 			Channel:        out,
 			Calculation:    c,
-			Unclocked: MustSucceed(
-				creator.Calculation.Unclocked(ctx, db, c.Reads),
-			),
+			Clocks:         MustSucceed(creator.Calculation.Clocks(ctx, db, c.Reads)),
 		})
 	}
 	// unclocked creates the calculation name that reads only a channel with no index.
@@ -385,7 +405,7 @@ var _ = Describe("Join", func() {
 		)
 		Expect(keys(mod.JoinInputs)).To(Equal([]channel.Key{b.Key(), a.Key()}))
 		n := MustBeOk(joinNode(mod))
-		Expect(n.Inputs.ValueMap()["primary"]).To(BeEquivalentTo(0))
+		Expect(n.Inputs.ValueMap()["primary"]).To(BeEquivalentTo(arcjoin.Automatic))
 		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
 		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(0))
 	})
@@ -417,7 +437,42 @@ var _ = Describe("Join", func() {
 		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(1))
 	})
 
-	It("Should pair a calculation in Unclocked by arrival", func(ctx SpecContext) {
+	It("Should pair a stored input with no index by its stamps", func(ctx SpecContext) {
+		timed(ctx, "join_no_index_a")
+		create(ctx, channel.Channel{Name: "join_no_index_s", DataType: telem.Float32T})
+		mod := MustSucceed(compileCalc(
+			ctx,
+			"join_no_index",
+			"return join_no_index_a + join_no_index_s",
+		))
+		n := MustBeOk(joinNode(mod))
+		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
+		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(0))
+	})
+
+	It("Should pair a calculation of a stored input with no index by its stamps", func(
+		ctx SpecContext,
+	) {
+		timed(ctx, "join_picked_a")
+		create(ctx, channel.Channel{Name: "join_picked_s", DataType: telem.Float32T})
+		scaled := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       "join_picked_scaled",
+			Expression: "return join_picked_s * 2",
+		}))
+		mod := MustSucceed(compileCalc(
+			ctx,
+			"join_picked",
+			"return join_picked_a + join_picked_scaled",
+			func(c *calculation.Calculation) { c.Primary = new(scaled.Key()) },
+		))
+		n := MustBeOk(joinNode(mod))
+		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
+		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(0))
+		Expect(mod.Primary).To(Equal(scaled.Key()))
+		Expect(mod.Clock).To(BeZero())
+	})
+
+	It("Should pair a calculation with no clock by arrival", func(ctx SpecContext) {
 		timed(ctx, "join_unclocked_a")
 		u := unclocked(ctx, "join_unclocked_u")
 		mod := MustSucceed(compileCalc(
@@ -429,6 +484,27 @@ var _ = Describe("Join", func() {
 		n := MustBeOk(joinNode(mod))
 		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
 		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(1))
+	})
+
+	It("Should pair a calculation by the clock of its primary chain", func(
+		ctx SpecContext,
+	) {
+		timed(ctx, "join_chain_a")
+		timed(ctx, "join_chain_b")
+		chained := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       "join_chain_c",
+			Expression: "return join_chain_b * 2",
+		}))
+		Expect(chained.Index()).To(BeZero())
+		mod := MustSucceed(compileCalc(
+			ctx,
+			"join_chain",
+			"return join_chain_a + join_chain_c",
+		))
+		Expect(keys(mod.JoinInputs)).To(ContainElement(chained.Key()))
+		n := MustBeOk(joinNode(mod))
+		Expect(n.Inputs.ValueMap()["arrival_0"]).To(BeEquivalentTo(0))
+		Expect(n.Inputs.ValueMap()["arrival_1"]).To(BeEquivalentTo(0))
 	})
 
 	DescribeTable("Should compile with no join node", func(
@@ -453,7 +529,7 @@ var _ = Describe("Join", func() {
 			virtual(ctx, name+"_b")
 			return "return " + name + "_a + " + name + "_b"
 		}),
-		Entry("a calculation in Unclocked beside an input with no index",
+		Entry("a calculation with no clock beside an input with no index",
 			"join_no_clock", func(ctx SpecContext, name string) string {
 				virtual(ctx, name+"_a")
 				unclocked(ctx, name+"_u")
@@ -461,26 +537,95 @@ var _ = Describe("Join", func() {
 			}),
 	)
 
-	DescribeTable("Should fail a joined calculation with no primary input among its "+
-		"inputs, with an error that names the calculation", func(
+	DescribeTable("Should time the output by the input that times it", func(
 		ctx SpecContext,
 		name string,
-		primary func(SpecContext) *channel.Key,
+		makeInputs func(SpecContext, string) (string, channel.Channel, channel.Key),
 	) {
-		timed(ctx, name+"_a")
-		timed(ctx, name+"_b")
-		p := primary(ctx)
-		Expect(compileCalc(
-			ctx,
-			name,
-			"return "+name+"_a + "+name+"_b",
-			func(c *calculation.Calculation) { c.Primary = p },
-		)).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("calculation "+name+" ")),
-			MatchError(ContainSubstring("no primary input")),
-		))
+		expression, primary, clock := makeInputs(ctx, name)
+		mod := MustSucceed(compileCalc(ctx, name, expression))
+		Expect(mod.Primary).To(Equal(primary.Key()))
+		Expect(mod.Clock).To(Equal(clock))
+		if primary.Key() == 0 {
+			Expect(mod.Dependencies.Groups).To(BeEmpty())
+			return
+		}
+		Expect(mod.Dependencies.Groups).To(Equal([]stlchannels.Group{{
+			Channels: []uint32{uint32(mod.Channel.Key())},
+			Clock:    uint32(clock),
+		}}))
 	},
+		Entry("a stored input that a v0.62 index times", "time_index", func(
+			ctx SpecContext,
+			name string,
+		) (string, channel.Channel, channel.Key) {
+			a := timed(ctx, name+"_a")
+			return "return " + name + "_a * 2", a, 0
+		}),
+		Entry("a stored input with no index", "time_no_index", func(
+			ctx SpecContext,
+			name string,
+		) (string, channel.Channel, channel.Key) {
+			s := create(
+				ctx,
+				channel.Channel{Name: name + "_s", DataType: telem.Float32T},
+			)
+			return "return " + name + "_s * 2", s, 0
+		}),
+		Entry("inputs that pair by arrival", "time_arrival", func(
+			ctx SpecContext,
+			name string,
+		) (string, channel.Channel, channel.Key) {
+			virtual(ctx, name+"_a")
+			virtual(ctx, name+"_b")
+			return "return " + name + "_a + " + name + "_b", channel.Channel{}, 0
+		}),
+	)
+
+	It("Should time the output by a named primary of joined inputs", func(
+		ctx SpecContext,
+	) {
+		a := timed(ctx, "time_joined_a")
+		create(ctx, channel.Channel{Name: "time_joined_s", DataType: telem.Float32T})
+		mod := MustSucceed(compileCalc(
+			ctx,
+			"time_joined",
+			"return time_joined_s + time_joined_a",
+			func(c *calculation.Calculation) { c.Primary = new(a.Key()) },
+		))
+		Expect(mod.Primary).To(Equal(a.Key()))
+		Expect(mod.Clock).To(BeZero())
+		Expect(mod.Dependencies.Groups).To(Equal([]stlchannels.Group{{
+			Channels: []uint32{uint32(mod.Channel.Key())},
+		}}))
+	})
+
+	DescribeTable(
+		"Should give a calculation that names none of its inputs as its primary "+
+			"a clock of its own",
+		func(
+			ctx SpecContext,
+			name string,
+			primary func(SpecContext) *channel.Key,
+		) {
+			timed(ctx, name+"_a")
+			timed(ctx, name+"_b")
+			p := primary(ctx)
+			mod := MustSucceed(compileCalc(
+				ctx,
+				name,
+				"return "+name+"_a + "+name+"_b",
+				func(c *calculation.Calculation) { c.Primary = p },
+			))
+			Expect(mod.Primary).To(BeZero())
+			Expect(mod.Clock).To(Equal(compiler.OwnClock(mod.Channel.Key())))
+			Expect(compiler.IsOwnClock(mod.Clock)).To(BeTrue())
+			Expect(mod.JoinInputs).To(HaveLen(2))
+			Expect(mod.Dependencies.Groups).To(Equal([]stlchannels.Group{{
+				Channels: []uint32{uint32(mod.Channel.Key())},
+				Clock:    uint32(mod.Clock),
+			}}))
+		},
 		Entry("no primary", "join_none", func(SpecContext) *channel.Key { return nil }),
 		Entry("a primary it does not read", "join_other", func(
 			ctx SpecContext,
@@ -488,6 +633,14 @@ var _ = Describe("Join", func() {
 			return new(timed(ctx, "join_other_c").Key())
 		}),
 	)
+
+	It("Should tell a clock of a calculation from the key of a channel", func(
+		ctx SpecContext,
+	) {
+		Expect(compiler.IsOwnClock(0)).To(BeFalse())
+		Expect(compiler.IsOwnClock(timed(ctx, "own_clock_a").Key())).To(BeFalse())
+		Expect(compiler.IsOwnClock(compiler.PickedClock)).To(BeFalse())
+	})
 })
 
 var _ = Describe("Check", func() {

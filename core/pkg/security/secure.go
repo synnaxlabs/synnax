@@ -148,9 +148,7 @@ func (p *secureProvider) baseTLSConfig(
 		GetClientCertificate: p.getClientCert,
 		MinVersion:           tls.VersionTLS13,
 		NextProtos:           []string{"h2", "http/1.1"},
-	}
-	if groups := p.KeyExchange.groups(); groups != nil {
-		cfg.CurvePreferences = groups
+		CurvePreferences:     p.KeyExchange.groups(),
 	}
 	cfg.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
 		if !p.warnRefused(hello) {

@@ -96,7 +96,7 @@ describe("Write", () => {
     vi.restoreAllMocks();
   });
 
-  it("should deploy after a failed deploy that created command indexes", async () => {
+  it("should deploy after a deploy that failed on a taken name", async () => {
     const dev = await createOPCServer(client);
     const ch = createWriteChannel();
     const taken = await client.channels.create({
@@ -137,7 +137,7 @@ describe("Write", () => {
     expect(config.channels[0].cmdChannel).not.toBe(0);
   });
 
-  it("should create command and index channels on deploy", async () => {
+  it("should create command channels with no index on deploy", async () => {
     const dev = await createOPCServer(client);
     const chA = createWriteChannel();
     const chB = createWriteChannel();
@@ -165,9 +165,7 @@ describe("Write", () => {
     const cmd = await client.channels.retrieve(config.channels[0].cmdChannel);
     expect(cmd.name).toBe(`${chA.nodeName}_cmd`);
     expect(cmd.dataType.toString()).toBe("float32");
-    const index = await client.channels.retrieve(cmd.index);
-    expect(index.name).toBe(`${chA.nodeName}_cmd_time`);
-    expect(index.isIndex).toBe(true);
+    expect(cmd.index).toBe(0);
   });
 
   it("should bind a new entry to the channel the device already maps", async () => {

@@ -119,22 +119,16 @@ describe("lineplot/toolbar/Toolbar", () => {
       suffix: string,
       offset = 1n,
     ): Promise<{ data: channel.Channel; start: TimeStamp }> => {
-      const index = await client.channels.create({
-        name: `toolbar_csv_time_${suffix}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: `toolbar_csv_data_${suffix}`,
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [data] = await client.channels.create([
+        {
+          name: `toolbar_csv_data_${suffix}`,
+          dataType: DataType.FLOAT64,
+        },
+      ]);
       const hourAgo = TimeStamp.now().sub(TimeSpan.hours(1)).valueOf();
       const start = new TimeStamp(hourAgo - (hourAgo % 256n) + offset);
       await client.write(start, {
-        [index.key]: Array.from({ length: 5 }, (_, i) =>
-          start.add(TimeSpan.seconds(i)),
-        ),
+        time: Array.from({ length: 5 }, (_, i) => start.add(TimeSpan.seconds(i))),
         [data.key]: [1, 2, 3, 4, 5],
       });
       return { data, start };
@@ -274,23 +268,19 @@ describe("lineplot/toolbar/Toolbar", () => {
 
     it("should give a live window no margin after its newest sample", async () => {
       const suffix = id.create().replace(/-/g, "_");
-      const index = await client.channels.create({
-        name: `toolbar_csv_time_${suffix}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: `toolbar_csv_data_${suffix}`,
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [data] = await client.channels.create([
+        {
+          name: `toolbar_csv_data_${suffix}`,
+          dataType: DataType.FLOAT64,
+        },
+      ]);
       // The live window ends at the newest sample, 2 minutes from now. A planned range
       // starts a minute after it. The plot shows the two apart, so the download does
       // too.
       const now = TimeStamp.now();
       const at = (minutes: number) => now.add(TimeSpan.minutes(minutes));
       await client.write(at(-30), {
-        [index.key]: [at(-30), at(2)],
+        time: [at(-30), at(2)],
         [data.key]: [1, 2],
       });
       const planned = staticWindow(new TimeRange(at(3), at(63)));

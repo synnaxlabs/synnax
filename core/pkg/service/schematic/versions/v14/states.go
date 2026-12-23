@@ -12,7 +12,6 @@ package v14
 import (
 	"context"
 	"math"
-	"strings"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
@@ -110,8 +109,8 @@ func stateList(n v13.Node) ([]v13.StateMapping, bool) {
 // InternStates gives each select and state indicator of s an enumeration with the
 // entries of its options in old, through intern. s must be old lifted to v14, which
 // keeps each node at its index. A node with no entries left gets no enumeration. The
-// enumeration is named for the node type and its label, or the schematic name when the
-// label is empty.
+// enumeration is named for the v14 node type and its label, or the schematic name when
+// the label is empty.
 //
 // An entry with an empty or repeated key gets a new key. A state whose value is not
 // finite, or repeats an earlier state, is dropped with a warning.
@@ -135,18 +134,18 @@ func InternStates(
 			continue
 		}
 		var (
-			kind, label string
-			link        func(*enumeration.Key) NodeConfigVariant
+			kind string
+			link func(*enumeration.Key) NodeConfigVariant
 		)
 		switch cfg := n.Config.Variant.(type) {
 		case SelectNodeConfig:
-			kind, label = "Select", cfg.Label.Label
+			kind = "Select"
 			link = func(k *enumeration.Key) NodeConfigVariant {
 				cfg.Enumeration = k
 				return cfg
 			}
-		case StateIndicatorNodeConfig:
-			kind, label = "State indicator", cfg.Label.Label
+		case ReadoutNodeConfig:
+			kind = "Readout"
 			link = func(k *enumeration.Key) NodeConfigVariant {
 				cfg.Enumeration = k
 				return cfg
@@ -156,10 +155,7 @@ func InternStates(
 		}
 		var key *enumeration.Key
 		if entries := stateEntries(*s, n.Key, list, ins); len(entries) > 0 {
-			if label = strings.TrimSpace(label); label == "" {
-				label = s.Name
-			}
-			e, err := intern(ctx, kind+": "+label, entries)
+			e, err := intern(ctx, kind+": "+nameOr(n.Name, s.Name), entries)
 			if err != nil {
 				return errors.Wrapf(err, "node %s", n.Key)
 			}

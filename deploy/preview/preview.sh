@@ -14,6 +14,9 @@
 #   preview up <pr> <image> <sample image> [human|none <time> [<devices image>]]
 #                             Starts or replaces the Core for a pull request, runs
 #                             the sample image against it, and marks it as mark does.
+#                             It fails and changes nothing when <time> is more than
+#                             25 minutes old, or older than the <time> of another up
+#                             or down of the pull request, even one that still waits.
 #                             At the cap, it first removes a preview: ones not marked
 #                             human before ones marked human, and within each, the
 #                             one deployed or viewed longest ago. With a devices
@@ -28,11 +31,14 @@
 #   preview upgrade           Gets the wildcard certificate, restarts the GitHub login,
 #                             rewrites the site of each preview, starts Caddy or
 #                             recreates it without its access log mount, and applies
-#                             the CPU limit to the running previews. Memory limits
-#                             apply from the next deploy. It also sets the command
-#                             buffer of the SSM agent, which takes effect when the
-#                             agent restarts.
-#   preview down <pr>         Removes the Core for a pull request.
+#                             the CPU limit and priority to the running previews.
+#                             Memory limits apply from the next deploy. It also sets
+#                             how many commands the SSM agent runs and holds, which
+#                             takes effect when the agent restarts.
+#   preview down <pr> [<time>]
+#                             Removes the Core for a pull request, closed at <time>
+#                             (Unix seconds, default now). It does nothing when an up
+#                             after <time> was sent, even one that still waits.
 #   preview sweep             Removes every Core marked none and not deployed or
 #                             viewed for the TTL, and renews the certificate when due.
 #   preview notices           Prints the notices of removed previews, one per line:
@@ -53,9 +59,7 @@ source "${PREVIEW_ENV:-/etc/synnax-preview.env}"
 : "${PREVIEW_GO_MEMORY:?}" "${PREVIEW_SIM_CPUS:?}" "${PREVIEW_SIM_MEMORY:?}"
 : "${PREVIEW_DEVICES_MEMORY:?}"
 
-# One command at a time, so a sweep never removes a preview that up just replaced.
-exec 9> "$PREVIEW_SITES/.lock"
-flock 9
+NOTICES_LOCK=$PREVIEW_SITES/.notices.lock
 
 # The root password of each preview Core. The sample and the devices seed log in with
 # it.
@@ -149,7 +153,12 @@ marked_none() { [[ $(cut -d' ' -f2 "$(mark_file "$1")" 2> /dev/null) == none ]];
 NOTICES=$PREVIEW_SITES/notices
 TIME='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
 
-notice() { echo "$1 $(date -u +%Y-%m-%dT%H:%M:%SZ) $2" >> "$NOTICES"; }
+notice() {
+    (
+        flock 8
+        echo "$1 $(date -u +%Y-%m-%dT%H:%M:%SZ) $2" >> "$NOTICES"
+    ) 8> "$NOTICES_LOCK"
+}
 
 # Prints the later of deployed time $2 and the last view of pull request $1. A
 # preview's access log changes on each request, so its time is the last view.
@@ -304,6 +313,10 @@ $routes
 SITE
 }
 
+# A preview that runs for days can use all of its CPU limit. With the lowest priority,
+# the running previews and simulators leave most of the CPU to a deploy.
+PREVIEW_SHARES=2
+
 # Holds the simulator container that pull request $1 uses.
 sim_file() { echo "$PREVIEW_SITES/pr-$1.sim"; }
 
@@ -331,8 +344,9 @@ start_sim() {
     docker rm --force "$1" > /dev/null 2>&1 || true
     docker run --detach --name "$1" --network preview --restart unless-stopped \
         --memory "$PREVIEW_SIM_MEMORY" --memory-swap "$PREVIEW_SIM_MEMORY" \
-        --cpus "$PREVIEW_SIM_CPUS" --log-opt max-size=10m \
-        --label "$SIM_LABEL.limits=$limits" "$2" devices/simulate.py "$1" > /dev/null
+        --cpus "$PREVIEW_SIM_CPUS" --cpu-shares "$PREVIEW_SHARES" \
+        --log-opt max-size=10m --label "$SIM_LABEL.limits=$limits" "$2" \
+        devices/simulate.py "$1" > /dev/null
 }
 
 # Removes the simulator containers that no preview uses.
@@ -345,10 +359,49 @@ prune_sims() {
     done
 }
 
+# A deploy that has not started this long after CI read the labels does nothing. CI waits
+# 600 s longer than this, so a deploy that starts in time ends before CI stops waiting.
+STALE_SECONDS=${PREVIEW_STALE_SECONDS:-1500}
+
+# Holds the <time> of the newest up or down sent for a pull request. An eviction keeps
+# it, so a late up cannot bring back an older image or a closed preview.
+request_file() { echo "$PREVIEW_SITES/pr-$1.deployed"; }
+
+newest_request() { cat "$(request_file "$1")" 2> /dev/null || echo 0; }
+
+# Records an up or down for pull request $1 at <time> $2. It runs before the command
+# waits for its turn, so a deploy that a newer one replaces ends as soon as its turn
+# comes.
+request() {
+    local file
+    check_pr "$1"
+    if [[ ! $2 =~ ^[0-9]+$ ]]; then
+        echo "invalid time: $2" >&2
+        exit 1
+    fi
+    file=$(request_file "$1")
+    (
+        flock 8
+        if (($2 > $(newest_request "$1"))); then
+            # A waiting command can read the file at any time.
+            echo "$2" > "$file.new"
+            mv "$file.new" "$file"
+        fi
+    ) 8> "$PREVIEW_SITES/.requests.lock"
+}
+
 up() {
-    local pr=$1 image=$2 sample=$3 devices=${6:-} name sim
+    local pr=$1 image=$2 sample=$3 at=${5:-0} devices=${6:-} name sim
     check_pr "$pr"
-    mark "$pr" "${4:-none}" "${5:-0}"
+    if ((at > 0 && $(date +%s) - at > STALE_SECONDS)); then
+        echo "the deploy is stale: CI stopped waiting for it" >&2
+        exit 1
+    fi
+    if ((at < $(newest_request "$pr"))); then
+        echo "the deploy is stale: a newer run deploys or removes it" >&2
+        exit 1
+    fi
+    mark "$pr" "${4:-none}" "$at"
     name=$(container "$pr")
     # An unlicensed Core rejects every request but login. The license and the image come
     # first, so a failure to get either leaves every running Core in place.
@@ -383,6 +436,9 @@ up() {
         --env SYNNAX_PASSWORD="$PREVIEW_PASSWORD" \
         --label synnax.preview="$pr" --label synnax.preview.deployed="$(date +%s)" \
         "$image" "${flags[@]}" > /dev/null
+    # A Core whose deploy fails keeps running, so it gets the low priority too.
+    # shellcheck disable=SC2064
+    trap "docker update --cpu-shares $PREVIEW_SHARES $name > /dev/null" EXIT
     prune_images
     # Pulled after the prune, which would delete it.
     if [[ -n $devices ]]; then
@@ -432,27 +488,32 @@ remove() {
 }
 
 down() {
-    check_pr "$1"
+    # The pull request reopened and a newer run deploys it.
+    if ((${2:-$(date +%s)} < $(newest_request "$1"))); then return; fi
     remove "$1"
     prune_sims
     prune_images
 }
 
 AGENT_CONFIG=${PREVIEW_AGENT_CONFIG:-/etc/amazon/ssm/amazon-ssm-agent.json}
+AGENT_WORKERS='"CommandWorkersLimit" : 60'
 AGENT_BUFFER='"CommandWorkerBufferLimit" : 100'
 
-# Each command waits on the lock, so at busy times more commands wait than the SSM agent
-# holds: 5 that run and 5 in its buffer. The agent drops the next one, and SSM can send
-# it again later than CI waits.
+# A command that waits for its turn holds a worker, so with the 5 workers of the default
+# a burst of deploys also holds back notices, which needs no turn, and the newer deploy
+# that replaces a waiting one. A waiting command takes about 15 MB. The agent drops a
+# command that its buffer cannot hold, and SSM can send it again later than CI waits.
 configure_agent() {
-    sed "s/\"CommandWorkerBufferLimit\" : [0-9]*/$AGENT_BUFFER/" \
+    sed -e "s/\"CommandWorkersLimit\" : [0-9]*/$AGENT_WORKERS/" \
+        -e "s/\"CommandWorkerBufferLimit\" : [0-9]*/$AGENT_BUFFER/" \
         "$AGENT_CONFIG.template" > "$AGENT_CONFIG.new"
+    grep -qF "$AGENT_WORKERS" "$AGENT_CONFIG.new"
     grep -qF "$AGENT_BUFFER" "$AGENT_CONFIG.new"
     mv "$AGENT_CONFIG.new" "$AGENT_CONFIG"
 }
 
 upgrade() {
-    local mounts preview pr
+    local mounts preview pr sim
     renew_cert
     start_login
     # A running preview gets its site in the current form, so it needs no redeploy.
@@ -472,7 +533,11 @@ upgrade() {
     fi
     # A running Core cannot get GOMEMLIMIT, so a lower memory limit could kill it.
     for preview in $(docker ps --all --quiet --filter label=synnax.preview); do
-        docker update --cpus "$PREVIEW_CPUS" "$preview" > /dev/null
+        docker update --cpus "$PREVIEW_CPUS" --cpu-shares "$PREVIEW_SHARES" \
+            "$preview" > /dev/null
+    done
+    for sim in $(docker ps --all --quiet --filter "label=$SIM_LABEL.limits"); do
+        docker update --cpu-shares "$PREVIEW_SHARES" "$sim" > /dev/null
     done
     configure_agent
 }
@@ -518,10 +583,25 @@ ack() {
 }
 
 case "${1:-}" in
+    up) request "$2" "${6:-0}" ;;
+    down) request "$2" "${3:-$(date +%s)}" ;;
+esac
+
+# One command at a time, so a sweep never removes a preview that up just replaced.
+# notices and ack touch only the notices, so they take their own lock and never wait
+# behind a deploy.
+if [[ ${1:-} == notices || ${1:-} == ack ]]; then
+    exec 9> "$NOTICES_LOCK"
+else
+    exec 9> "$PREVIEW_SITES/.lock"
+fi
+flock 9
+
+case "${1:-}" in
     up) up "$2" "$3" "${4:-}" "${5:-}" "${6:-}" "${7:-}" ;;
     mark) mark "$2" "${3:-}" "${4:-}" ;;
     upgrade) upgrade ;;
-    down) down "$2" ;;
+    down) down "$2" "${3:-}" ;;
     sweep) sweep ;;
     notices) notices ;;
     ack) ack "${@:2}" ;;
