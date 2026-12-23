@@ -708,13 +708,15 @@ alignment and inputs of two clocks by sample time:
   decides each stamp once, in the order of the stamps, on the samples that have arrived.
   It decides a stamp once no input that is already fast on those samples, and that has
   not stopped, could change the lead there by sending again. An input stops 1.5 s after
-  its last frame, or after 3 of its usual frame gaps if that is longer. The first time
-  after its last frame in which every fast input was quiet past its own limit does not
-  count. Two frames of an input that arrive at one time leave no gap, and the series of
-  one frame are one arrival: live takes all of them before it decides a stamp. Before
-  the first frame of an input, a stamp also waits for a loaded sample that this frame
-  can still bring; the first stamp does not wait so. A stamp before the first sample of
-  an input is decided at once, with no output.
+  its last frame, or after 3 of its usual frame gaps if that is longer. Before its first
+  frame, the 1.5 s count from the open, and again from the first frame of the first fast
+  input to send, so a calculation that opens on a quiet rig waits for each input once
+  the rig starts. The first time after its last frame in which every fast input was
+  quiet past its own limit does not count. Two frames of an input that arrive at one
+  time leave no gap, and the series of one frame are one arrival: live takes all of them
+  before it decides a stamp. Before the first frame of an input, a stamp also waits for
+  a loaded sample that this frame can still bring; the first stamp does not wait so. A
+  stamp before the first sample of an input is decided at once, with no output.
 
   A sample whose stamp was decided before it arrived counts 1 ns after the last decided
   stamp. It makes an output there while no input leads. While one leads, its value holds
