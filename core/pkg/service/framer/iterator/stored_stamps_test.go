@@ -246,6 +246,32 @@ var _ = Describe("Converted stamps that repeat or fall", func() {
 		Entry(nil, int64(100), false),
 	)
 
+	DescribeTable("Should keep a run of equal stamps whole in a read of a count",
+		func(ctx SpecContext, newest bool, expected []telem.TimeStamp) {
+			c := openConverted(ctx, stampsAt(1, 2, 2, 3, 3, 4), stampsAt(1))
+			keys := channel.Keys{c.clock.Key()}
+			iter := MustOpen(c.iterator.Open(ctx, iterator.Config{
+				Keys:      keys,
+				Bounds:    telem.TimeRangeMax,
+				ChunkSize: 1,
+			}))
+			read := iter.ReadOldest
+			if newest {
+				read = iter.ReadNewest
+			}
+			var stamps []telem.TimeStamp
+			for _, fr := range read(2, keys, keys) {
+				for _, s := range fr.Get(keys[0]).Series {
+					stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
+				}
+			}
+			Expect(iter.Error()).To(Succeed())
+			Expect(stamps).To(Equal(expected))
+		},
+		Entry("the newest", true, stampsAt(3, 3, 4)),
+		Entry("the oldest", false, stampsAt(1, 2, 2)),
+	)
+
 	It("Should give the same outputs at the stored stamps in a read that holds the "+
 		"clock too, and 1ns apart in a read that does not", func(ctx SpecContext) {
 		c := openConverted(ctx, stampsAt(1, 5, 5, 5, 8), stampsAt(1, 5))

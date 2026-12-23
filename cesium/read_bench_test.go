@@ -369,6 +369,26 @@ func BenchmarkReadOneClock(b *testing.B) {
 	}
 }
 
+// BenchmarkReadAuto reads every sample of the data channels of one clock in chunks of
+// an
+// automatic span.
+func BenchmarkReadAuto(b *testing.B) {
+	const n = 200_000
+	for _, count := range []int{1, 10, 500} {
+		b.Run(fmt.Sprintf("keys=%d", count), func(b *testing.B) {
+			db := openBenchDB(b, true)
+			keys, chs := createIndexedChannels(1, count)
+			writeBenchData(b, db, keys, n, 0, chs...)
+			b.ReportAllocs()
+			for b.Loop() {
+				if got := readAll(b, db, keys[1:]); got != n*count {
+					b.Fatalf("read %d samples, want %d", got, n*count)
+				}
+			}
+		})
+	}
+}
+
 // createIndexedChannels returns the given number of index channels, each with perIndex
 // float32 data channels that it indexes, and their keys, each index followed by its
 // data channels.

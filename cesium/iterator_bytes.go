@@ -11,6 +11,7 @@ package cesium
 
 import (
 	"context"
+	"math"
 
 	"github.com/synnaxlabs/x/telem"
 )
@@ -59,19 +60,55 @@ func (i *Iterator) cutToBytes(
 	return end
 }
 
-// capAuto caps the next AutoSpan chunk of each channel, so that no channel holds more
-// than its share of chunkBytes in samples of variable types. The channels of one clock
-// take one cap, so their chunks end together and share their stamps. A channel on
-// several clocks joins them under one cap. In a limited read, a cap holds only for the
-// channels with samples of variable types, as the other chunks count points.
+// stampSize is the size of the stamp that can come with a sample.
+const stampSize telem.Size = 8
+
+// shareAuto returns the most samples that the next AutoSpan chunk takes from each
+// channel, and the most bytes of them that each channel with samples of a variable type
+// takes, so that the chunk holds at most chunkBytes summed over the channels. A sample
+// counts for at least the size of its stamp, so the stamps of the chunk also take at
+// most chunkBytes. variable is false when no channel has samples of a variable type.
+func (i *Iterator) shareAuto() (n int64, size telem.Size, variable bool) {
+	var fixed, variables telem.Size
+	for j, u := range i.internal {
+		if ch := i.view.chs[j]; ch.outside || ch.fault != nil {
+			continue
+		}
+		if i.isVariable(j) {
+			variables++
+		} else {
+			fixed += max(stampSize, u.Channel.DataType.Density().Size(1))
+		}
+	}
+	most := i.chunkBytes
+	if variables > 0 {
+		// Many channels of fixed types leave the other half to the variable types.
+		most /= 2
+	}
+	n = max(1, int64(most/max(1, fixed+variables*stampSize)))
+	for _, u := range i.internal {
+		n = min(n, u.AutoChunkSize)
+	}
+	left := max(0, i.chunkBytes-telem.Size(n)*fixed)
+	return n, left / max(1, variables), variables > 0
+}
+
+// capAuto caps the next AutoSpan chunk of each channel, so that the chunk holds at most
+// chunkBytes of samples summed over the channels. The channels of one clock take one
+// cap, so their chunks end together and share their stamps. A channel on several clocks
+// joins them under one cap. In a limited read, a cap holds only for the channels with
+// samples of variable types, as the other chunks count points.
 func (i *Iterator) capAuto(ctx context.Context, prev bool) {
 	i.view.load()
-	size, ok := i.shareBytes()
-	if !ok {
-		// A delete can take the last sample of a variable type.
-		for _, u := range i.internal {
-			u.CapAuto(0)
-		}
+	n, size, variable := i.shareAuto()
+	if i.limited {
+		n = math.MaxInt64
+		size, variable = i.shareBytes()
+	}
+	for _, u := range i.internal {
+		u.CapAuto(n)
+	}
+	if !variable {
 		return
 	}
 	caps := make(clockCaps)
@@ -79,11 +116,11 @@ func (i *Iterator) capAuto(ctx context.Context, prev bool) {
 		if u.Error() != nil || !i.isVariable(j) {
 			continue
 		}
-		n := u.FitAuto(ctx, size, prev)
+		fit := u.FitAuto(ctx, size, prev)
 		if u.Error() != nil {
 			i.report(u)
-		} else if n < u.AutoChunkSize {
-			caps.lower(i.view.chs[j], n)
+		} else if fit < min(n, u.AutoChunkSize) {
+			caps.lower(i.view.chs[j], fit)
 		}
 	}
 	for spread := len(caps) > 0; spread; {
@@ -95,7 +132,9 @@ func (i *Iterator) capAuto(ctx context.Context, prev bool) {
 		}
 	}
 	for j, u := range i.internal {
-		u.CapAuto(i.capOf(j, caps))
+		if n := i.capOf(j, caps); n > 0 {
+			u.CapAuto(n)
+		}
 	}
 }
 

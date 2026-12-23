@@ -402,8 +402,9 @@ struct IteratorConfig {
     std::vector<channel::Key> channels;
     /// @brief the time range to iterate over.
     x::telem::TimeRange bounds;
-    /// @brief the number of samples per channel that a step with AUTO_SPAN aims to
-    /// read. A step reads more to keep samples with equal timestamps together.
+    /// @brief the most samples per channel that a step with AUTO_SPAN reads. A step
+    /// over many channels reads fewer, and any step reads more to keep samples with
+    /// equal timestamps together.
     std::int64_t chunk_size = 100000;
 };
 

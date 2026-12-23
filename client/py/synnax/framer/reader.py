@@ -27,6 +27,7 @@ _ENDPOINT = "/frame/read"
 _FRAME_CONTENT_TYPE = "application/vnd.synnax.frame"
 _HEADER_SIZE = 5
 _TERMINATOR_KIND = 1
+_MAX_LATEST = 2**32 - 1
 _TRUNCATED = "The Core cut the read short before it finished."
 
 
@@ -37,6 +38,7 @@ class _Request(BaseModel):
     reduction: Reduction | None = None
     timestamps_included: bool = False
     contiguous: bool = False
+    latest: int = 0
 
 
 class Reader:
@@ -60,6 +62,7 @@ class Reader:
         *,
         reduction: Reduction | None = None,
         untimed: bool = False,
+        latest: int = 0,
     ) -> Frame:
         """Reads every sample the given channels hold within tr.
 
@@ -71,6 +74,8 @@ class Reader:
             keeping every sample.
         :param untimed: reads the samples with no time, as a caller that returns one
             bare series needs them.
+        :param latest: reads only the newest samples of each channel, up to this many.
+            Defaults to 0, for every sample.
         :returns: the samples as a frame.
         """
         adapter = ReadFrameAdapter(
@@ -85,6 +90,7 @@ class Reader:
             time_ranges=_time_ranges(tr),
             reduction=reduction,
             contiguous=True,
+            latest=min(latest, _MAX_LATEST),
         )
         frame = Frame()
         with self._file.stream(_ENDPOINT, req, accept=_FRAME_CONTENT_TYPE) as body:

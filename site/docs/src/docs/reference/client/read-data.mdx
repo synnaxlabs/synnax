@@ -468,8 +468,9 @@ Another task can close the iterator while a loop reads it. The loop then raises
 <Field.List>
 
 <Field.Item name="chunk_size" id="python-chunk-size" type="int" default="100000">
-  The largest number of samples of each channel that one chunk reads. With a stride, the
-  count is of the samples before the stride. With a limit, the count is of the points.
+  The largest number of samples of each channel that one chunk reads. A chunk of many
+  channels reads fewer. With a stride, the count is of the samples before the stride.
+  With a limit, the count is of the points.
 </Field.Item>
 
 <Field.Item name="reduction" id="python-reduction" type="Reduction" default="None">
@@ -486,8 +487,9 @@ Another task can close the iterator while a loop reads it. The loop then raises
 <Field.List>
 
 <Field.Item name="chunkSize" id="typescript-chunk-size" type="number" default="100000">
-  The largest number of samples of each channel that one chunk reads. With a stride, the
-  count is of the samples before the stride. With a limit, the count is of the points.
+  The largest number of samples of each channel that one chunk reads. A chunk of many
+  channels reads fewer. With a stride, the count is of the samples before the stride.
+  With a limit, the count is of the points.
 </Field.Item>
 
 <Field.Item name="reduction" id="typescript-reduction" type="Reduction">

@@ -378,6 +378,117 @@ var _ = Describe("Chunks of a variable type", func() {
 		Expect(counts(note, chunks)).To(Equal([]int{1, 1, 1, 1}))
 	})
 
+	// wide writes n samples of 1 to n seconds to each of count channels of dt, on one
+	// clock, or each on its own when apart is set, and returns the channels.
+	wide := func(
+		ctx context.Context,
+		db *cesium.DB,
+		dt telem.DataType,
+		count, n int,
+		apart bool,
+	) []cesium.ChannelKey {
+		GinkgoHelper()
+		stamps := make([]telem.TimeStamp, n)
+		for i := range stamps {
+			stamps[i] = telem.TimeStamp(i + 1)
+		}
+		data := telem.Series{
+			DataType: dt,
+			Data:     make([]byte, dt.Density().Size(int64(n))),
+		}
+		keys := make([]cesium.ChannelKey, count)
+		clock := idx
+		for i := range keys {
+			keys[i] = GenerateChannelKey()
+			if apart {
+				clock = GenerateChannelKey()
+			}
+			store(ctx, db, clock, keys[i], data, stamps...)
+		}
+		return keys
+	}
+
+	DescribeTable(
+		"Should hold at most the bytes of an automatic span over the channels",
+		func(
+			ctx SpecContext,
+			dt telem.DataType,
+			apart, prev bool,
+			expected []int,
+		) {
+			const size = 32
+			db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithChunkSize(size))
+			keys := wide(ctx, db, dt, 8, 10, apart)
+			chunks := auto(ctx, db, prev, cesium.IteratorConfig{
+				Channels: keys,
+				Timed:    keys,
+			})
+			for _, key := range keys {
+				Expect(counts(key, chunks)).To(Equal(expected))
+			}
+			for _, fr := range chunks {
+				var samples, stamps telem.Size
+				for key, s := range fr.Entries() {
+					if slices.Contains(keys, key) {
+						samples += s.Size()
+					} else {
+						stamps += s.Size()
+					}
+				}
+				Expect(samples).To(BeNumerically("<=", 8*size))
+				Expect(
+					stamps,
+				).To(And(BeNumerically(">", 0), BeNumerically("<=", 8*size)))
+			}
+		},
+		Entry("on one clock", telem.Int64T, false, false, []int{4, 4, 2}),
+		Entry("on one clock, backward", telem.Int64T, false, true, []int{2, 4, 4}),
+		Entry("each on its own clock", telem.Int64T, true, false, []int{4, 4, 2}),
+		Entry("of a type below 8 bytes", telem.Uint8T, true, false, []int{4, 4, 2}),
+		Entry("of a type above 8 bytes", telem.UUIDT, false, false,
+			[]int{2, 2, 2, 2, 2}),
+	)
+
+	It("Should not cut an automatic span whose channels fit", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithChunkSize(32))
+		keys := wide(ctx, db, telem.Int64T, 8, 10, false)
+		chunks := auto(ctx, db, false, cesium.IteratorConfig{
+			Channels:      keys,
+			AutoChunkSize: 3,
+		})
+		Expect(counts(keys[0], chunks)).To(Equal([]int{3, 3, 3, 1}))
+	})
+
+	It("Should not cut the points of a limit", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithChunkSize(8))
+		keys := wide(ctx, db, telem.Int64T, 8, 10, false)
+		chunks := auto(ctx, db, false, cesium.IteratorConfig{
+			Channels: keys,
+			Reduction: telem.Reduction{
+				Variant: telem.LimitReduction{PointLimit: 100},
+			},
+		})
+		Expect(counts(keys[0], chunks)).To(Equal([]int{10}))
+	})
+
+	It("Should count the samples of fixed types in the bytes of the texts", func(
+		ctx SpecContext,
+	) {
+		const size = 64
+		db, all := open(ctx, even, stretches, cesium.WithChunkSize(size))
+		chunks := auto(ctx, db, false, cesium.IteratorConfig{
+			Channels: []cesium.ChannelKey{text, number},
+		})
+		Expect(join(chunks)).To(Equal(all))
+		for _, fr := range chunks {
+			var samples telem.Size
+			for _, s := range fr.Entries() {
+				samples += s.Size()
+			}
+			Expect(samples).To(BeNumerically("<=", 8*size))
+		}
+	})
+
 	// number is on idx and other, so the cap of the texts on idx holds on other too.
 	It("Should end the chunks of clocks that a channel joins together", func(
 		ctx SpecContext,

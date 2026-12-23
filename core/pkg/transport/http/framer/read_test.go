@@ -346,6 +346,66 @@ var _ = Describe("Read", func() {
 				To(MatchWrittenSeries(telem.NewSeriesV[float32](1, 2)))
 		})
 
+		// The iterator reads 2 samples of each channel at a time, as one does whose
+		// steps storage cuts to its limit of bytes.
+		DescribeTable("Should step until each channel has the samples that it asks for",
+			func(
+				ctx SpecContext,
+				latest, earliest uint32,
+				untimed bool,
+				dense, sparse, calculated []float32,
+			) {
+				channels := append(
+					createChannels(ctx, telem.Float32T),
+					createChannels(ctx, telem.Float32T)...,
+				)
+				writeSeconds(ctx, channels[:1], 1, 2, 3, 4, 5, 6, 7)
+				writeSeconds(ctx, channels[1:], 4)
+				channels = append(channels, MustSucceed(creator.Create(
+					ctx,
+					calctestutil.Calculation{
+						Name:       UniqueChannelName(),
+						Expression: "return " + channels[0].Name + " * 10",
+					},
+				)))
+				keys := svcchannel.KeysFromChannels(channels)
+				cfg := svcframer.IteratorConfig{ChunkSize: 2}
+				if untimed {
+					cfg.UntimedKeys = keys
+				}
+				res := response(channels, cfg)
+				res.Latest, res.Earliest = latest, earliest
+				data, terminator := splitRecords(
+					MustSucceed(encode(ctx, frameEncoder, res)),
+				)
+				Expect(terminator).To(BeEmpty())
+				c := codec.NewStatic(
+					keys,
+					[]telem.DataType{telem.Float32T, telem.Float32T, telem.Float32T},
+				)
+				got := make([][]float32, len(keys))
+				for _, record := range data {
+					fr := MustSucceed(c.Decode(record))
+					for i, key := range keys {
+						for _, s := range fr.Get(key).Series {
+							got[i] = append(got[i], s.Unmarshal[float32]()...)
+						}
+					}
+				}
+				Expect(got).To(Equal([][]float32{dense, sparse, calculated}))
+			},
+			Entry("in a latest read", uint32(5), uint32(0), false,
+				[]float32{3, 4, 5, 6, 7}, []float32{4}, []float32{60, 70}),
+			Entry("in a latest read with no times", uint32(5), uint32(0), true,
+				[]float32{3, 4, 5, 6, 7}, []float32{4}, []float32{60, 70}),
+			Entry("in a latest read of more than exist", uint32(9), uint32(0), false,
+				[]float32{1, 2, 3, 4, 5, 6, 7}, []float32{4}, []float32{60, 70}),
+			Entry("in an earliest read", uint32(0), uint32(5), false,
+				[]float32{1, 2, 3, 4, 5}, []float32{4}, []float32{10, 20}),
+			Entry("in an earliest read with no times", uint32(0), uint32(5), true,
+				[]float32{1, 2, 3, 4, 5}, []float32{4}, []float32{10, 20}),
+		)
+
 		It("Should encode the samples of each time range in time order", func(
 			ctx SpecContext,
 		) {
