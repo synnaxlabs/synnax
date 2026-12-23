@@ -100,9 +100,7 @@ describe("status explorer", () => {
 });
 
 describe("status explorer sort", () => {
-  /**
-   * Opens a view of three statuses whose order by name differs from their order by time.
-   */
+  /** Opens a view of three statuses, whose names are not in order of time. */
   const renderView = async (as?: Client) => {
     const { key: labelKey } = await createTestLabel(client, {
       name: uniqueName("label"),
@@ -141,7 +139,7 @@ describe("status explorer sort", () => {
     fireEvent.click(await screen.findByText(to));
   };
 
-  it("should list the newest status first, and move one that takes a new time", async () => {
+  it("should list newest first, and move a status that takes a new time", async () => {
     const { a, b, c, names } = await renderView();
     await waitFor(() => expect(names()).toEqual([a.name, c.name, b.name]));
     await client.statuses.set({ ...b, time: TimeStamp.seconds(10) });
