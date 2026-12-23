@@ -2575,6 +2575,80 @@ describe("ICD editor", () => {
     expect(cell("Name", 1).value).toBe("Rpm");
   });
 
+  describe("HTTP request", () => {
+    /** Creates an ICD of one JSON message that a task sends as the request. */
+    const createRequestICD = async (
+      http?: Partial<icd.HTTPRequest>,
+    ): Promise<{ ic: icd.ICD; message: icd.Message }> => {
+      const message = icd.messageZ.parse({
+        name: "Poll",
+        payload: { format: "json" },
+        http: http == null ? undefined : icd.httpRequestZ.parse(http),
+      });
+      return { ic: await createICD([message]), message };
+    };
+
+    it("should store the method, path, and idempotence of the request of a message", async () => {
+      const { ic, message } = await createRequestICD({ path: "/a" });
+      await renderEditor(ic, client, [message.key]);
+      await screen.findByText("HTTP request");
+      await pick(/^Method/, "POST");
+      await typeText(/^Path/, "/units/{unit}");
+      fireEvent.click(screen.getByRole("checkbox", { name: "Idempotent" }));
+      await waitFor(async () =>
+        expect((await retrieveStored(ic.key)).messages[0].http).toEqual({
+          method: "POST",
+          path: "/units/{unit}",
+          parameters: [],
+          idempotent: true,
+        }),
+      );
+    });
+
+    it("should store a parameter with its name, location, and default", async () => {
+      const { ic, message } = await createRequestICD({ path: "/units/{unit}" });
+      await renderEditor(ic, client, [message.key]);
+      fireEvent.click(await screen.findByRole("button", { name: "Add parameter" }));
+      await commit("Name", 1, "unit");
+      await pick(/^Location 1/, "Path");
+      await commit("Default", 1, "pump");
+      await waitFor(async () =>
+        expect((await retrieveStored(ic.key)).messages[0].http?.parameters).toEqual([
+          { key: expect.any(String), name: "unit", location: "path", default: "pump" },
+        ]),
+      );
+      await commit("Default", 1, "");
+      await waitFor(async () => {
+        const [parameter] = (await retrieveStored(ic.key)).messages[0].http
+          ?.parameters ?? [undefined];
+        expect(parameter).toMatchObject({ name: "unit", location: "path" });
+        expect(parameter?.default).toBeUndefined();
+      });
+    });
+
+    it("should remove a parameter of the request", async () => {
+      const unit = icd.httpParameterZ.parse({ name: "unit", location: "path" });
+      const page = icd.httpParameterZ.parse({ name: "page", location: "query" });
+      const { ic, message } = await createRequestICD({ parameters: [unit, page] });
+      await renderEditor(ic, client, [message.key]);
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Remove parameter 1" }),
+      );
+      await waitFor(async () =>
+        expect((await retrieveStored(ic.key)).messages[0].http?.parameters).toEqual([
+          page,
+        ]),
+      );
+    });
+
+    it("should show no HTTP request for a message that no endpoint sends", async () => {
+      const { ic, message } = await createRequestICD();
+      await renderEditor(ic, client, [message.key]);
+      await screen.findByText("Message");
+      expect(screen.queryByText("HTTP request")).toBeNull();
+    });
+  });
+
   describe("framing", () => {
     it.each<[string, icd.Framing]>([
       ["Delimited", { type: "delimited", delimiter: "\n" }],

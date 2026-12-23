@@ -1,13 +1,36 @@
 {
-  "description": "An HTTP v4 read task of v0.62.1 whose endpoint has two time fields on two index channels, after the migration to a time field: sent writes its index channel and is the time field, and received writes the other index channel.",
+  "channels": [
+    {
+      "key": 1,
+      "name": "sent_time",
+      "data_type": "timestamp",
+      "is_index": true
+    },
+    {
+      "key": 2,
+      "name": "pressure",
+      "data_type": "float64",
+      "index": 1
+    },
+    {
+      "key": 3,
+      "name": "received_time",
+      "data_type": "timestamp",
+      "is_index": true
+    },
+    {
+      "key": 4,
+      "name": "temperature",
+      "data_type": "float64",
+      "index": 3
+    }
+  ],
   "config": {
     "auto_start": false,
     "data_saving_disabled": false,
     "endpoints": [
       {
-        "body": "",
         "disabled": false,
-        "headers": [],
         "icd": "00000000-0000-0000-0000-000000000001",
         "key": "status",
         "messages": [
@@ -34,23 +57,42 @@
             "time": "00000000-0000-0000-0000-000000000002"
           }
         ],
-        "method": "GET",
-        "path": "/api/status",
-        "query_params": []
+        "request": {
+          "bindings": [],
+          "message": "00000000-0000-0000-0000-000000000007"
+        }
       }
     ],
-    "key": "00000000-0000-0000-0000-000000000007",
+    "key": "00000000-0000-0000-0000-000000000008",
     "nan_fill_enabled": false,
     "rate": 1
   },
+  "description": "An HTTP v4 read task of v0.62.1 whose endpoint has two time fields on two index channels, after the migration to a time field: sent writes its index channel and is the time field, and received writes the other index channel.",
   "icds": [
     {
       "key": "00000000-0000-0000-0000-000000000001",
       "name": "Plant status",
       "messages": [
         {
-          "key": "00000000-0000-0000-0000-000000000006",
+          "key": "00000000-0000-0000-0000-000000000007",
           "name": "GET /api/status",
+          "payload": {
+            "format": "text",
+            "delimiter": ",",
+            "prefix": "",
+            "fields": []
+          },
+          "replies": ["00000000-0000-0000-0000-000000000006"],
+          "http": {
+            "method": "GET",
+            "path": "/api/status",
+            "parameters": [],
+            "idempotent": false
+          }
+        },
+        {
+          "key": "00000000-0000-0000-0000-000000000006",
+          "name": "GET /api/status response",
           "payload": {
             "format": "json",
             "fields": [
@@ -94,35 +136,9 @@
               }
             ]
           },
-          "replies": null
+          "replies": []
         }
       ]
-    }
-  ],
-  "channels": [
-    {
-      "key": 1,
-      "name": "sent_time",
-      "data_type": "timestamp",
-      "is_index": true
-    },
-    {
-      "key": 2,
-      "name": "pressure",
-      "data_type": "float64",
-      "index": 1
-    },
-    {
-      "key": 3,
-      "name": "received_time",
-      "data_type": "timestamp",
-      "is_index": true
-    },
-    {
-      "key": 4,
-      "name": "temperature",
-      "data_type": "float64",
-      "index": 3
     }
   ]
 }

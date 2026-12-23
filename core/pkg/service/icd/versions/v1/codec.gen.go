@@ -15,6 +15,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
+	http "github.com/synnaxlabs/x/http/versions/v0"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"uuid"
@@ -415,6 +416,106 @@ func (f *Framing) DecodeOrc(r *orc.Reader) error {
 		f.Variant = v
 	default:
 		return errors.Newf("Framing: unknown variant %q", tag)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (httpp HTTPParameter) EncodeOrc(w *orc.Writer) error {
+	w.Write(httpp.Key[:])
+	w.String(httpp.Name)
+	w.String(string(httpp.Location))
+	if httpp.Default != nil {
+		w.Bool(true)
+		w.String(*httpp.Default)
+	} else {
+		w.Bool(false)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (httpp *HTTPParameter) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if _, err := r.Read(httpp.Key[:]); err != nil {
+		return err
+	}
+	if httpp.Name, err = r.String(); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		httpp.Location = HTTPParameterLocation(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv string
+			if hv, err = r.String(); err != nil {
+				return err
+			}
+			httpp.Default = &hv
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (httpr HTTPRequest) EncodeOrc(w *orc.Writer) error {
+	w.String(string(httpr.Method))
+	w.String(httpr.Path)
+	w.Bool(httpr.Parameters != nil)
+	if httpr.Parameters != nil {
+		w.Uint32(uint32(len(httpr.Parameters)))
+		for i := range httpr.Parameters {
+			if err := httpr.Parameters[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	w.Bool(httpr.Idempotent)
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (httpr *HTTPRequest) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		httpr.Method = http.Method(rawV)
+	}
+	if httpr.Path, err = r.String(); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			httpr.Parameters = make([]HTTPParameter, n)
+			for i := range httpr.Parameters {
+				if err = httpr.Parameters[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if httpr.Idempotent, err = r.Bool(); err != nil {
+		return err
 	}
 	return nil
 }
@@ -1142,6 +1243,14 @@ func (mv Message) EncodeOrc(w *orc.Writer) error {
 	} else {
 		w.Bool(false)
 	}
+	if mv.HTTP != nil {
+		w.Bool(true)
+		if err := mv.HTTP.EncodeOrc(w); err != nil {
+			return err
+		}
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -1207,6 +1316,19 @@ func (mv *Message) DecodeOrc(r *orc.Reader) error {
 				hv = telem.TimeSpan(rawV)
 			}
 			mv.ReplyTime = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv HTTPRequest
+			if err = hv.DecodeOrc(r); err != nil {
+				return err
+			}
+			mv.HTTP = &hv
 		}
 	}
 	return nil

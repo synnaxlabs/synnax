@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/x/errors"
+	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -300,6 +301,27 @@ var _ = Describe("Import", func() {
 		Expect(m.Replies).To(Equal([]icd.MessageKey{reading.Key}))
 		Expect(m.ReplyTime).To(HaveValue(Equal(50 * telem.Millisecond)))
 		Expect(retrieveICD(ctx, svc, tx, polled.Key)).To(Equal(res))
+	})
+
+	It("Should keep the HTTP request of each matched message", func(ctx SpecContext) {
+		query := binaryMessage("Query", binaryField("id", 0, 8))
+		query.Key = uuid.New()
+		query.HTTP = &icd.HTTPRequest{
+			Method: xhttp.MethodPost,
+			Path:   "/query",
+			Parameters: []icd.HTTPParameter{{
+				Key:      uuid.New(),
+				Name:     "units",
+				Location: icd.HTTPParameterLocationQuery,
+			}},
+		}
+		polled := icd.ICD{Name: "Polled", Messages: []icd.Message{query}}
+		Expect(svc.NewWriter(tx).Create(ctx, &polled)).To(Succeed())
+		res := MustSucceed(importICD(ctx, polled.Key, icd.ImportFormatCSV,
+			"message,field,start_bit,bit_length\nQuery,id,0,8\nOther,v,0,8\n",
+		))
+		Expect(messageNamed(res.Messages, "Query").HTTP).To(Equal(query.HTTP))
+		Expect(messageNamed(res.Messages, "Other").HTTP).To(BeNil())
 	})
 
 	It("Should reject data that does not parse", func(ctx SpecContext) {

@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
+	httppb "github.com/synnaxlabs/x/http/pb"
 	"github.com/synnaxlabs/x/payload"
 	payloadpb "github.com/synnaxlabs/x/payload/pb"
 	xpb "github.com/synnaxlabs/x/pb"
@@ -305,6 +306,146 @@ func JSONBaseMatchesFromPB(pbs []*JSONBaseMatch) ([]icd.JSONBaseMatch, error) {
 	return result, nil
 }
 
+// HTTPParameterToPB converts HTTPParameter to HTTPParameter.
+func HTTPParameterToPB(r icd.HTTPParameter) (*HTTPParameter, error) {
+	locationVal, err := HTTPParameterLocationToPB(r.Location)
+	if err != nil {
+		return nil, err
+	}
+	pb := &HTTPParameter{
+		Name:     r.Name,
+		Key:      r.Key.String(),
+		Location: locationVal,
+	}
+	if r.Default != nil {
+		pb.Default = r.Default
+	}
+	return pb, nil
+}
+
+// HTTPParameterFromPB converts HTTPParameter to HTTPParameter.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
+func HTTPParameterFromPB(pb *HTTPParameter) (icd.HTTPParameter, error) {
+	var r icd.HTTPParameter
+	if pb == nil {
+		return r, nil
+	}
+	defaults.Prefill(&r)
+	var err error
+	r.Key, err = uuid.Parse(pb.Key)
+	if err != nil {
+		return icd.HTTPParameter{}, err
+	}
+	r.Location, err = HTTPParameterLocationFromPB(pb.Location)
+	if err != nil {
+		return icd.HTTPParameter{}, err
+	}
+	r.Name = pb.Name
+	if pb.Default != nil {
+		r.Default = pb.Default
+	}
+	defaults.FillGroups(&r)
+	return r, nil
+}
+
+// HTTPParametersToPB converts a slice of HTTPParameter to HTTPParameter.
+func HTTPParametersToPB(rs []icd.HTTPParameter) ([]*HTTPParameter, error) {
+	result := make([]*HTTPParameter, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = HTTPParameterToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// HTTPParametersFromPB converts a slice of HTTPParameter to HTTPParameter.
+func HTTPParametersFromPB(pbs []*HTTPParameter) ([]icd.HTTPParameter, error) {
+	result := make([]icd.HTTPParameter, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = HTTPParameterFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// HTTPRequestToPB converts HTTPRequest to HTTPRequest.
+func HTTPRequestToPB(r icd.HTTPRequest) (*HTTPRequest, error) {
+	methodVal, err := httppb.MethodToPB(r.Method)
+	if err != nil {
+		return nil, err
+	}
+	parametersVal, err := HTTPParametersToPB(r.Parameters)
+	if err != nil {
+		return nil, err
+	}
+	pb := &HTTPRequest{
+		Path:       r.Path,
+		Idempotent: r.Idempotent,
+		Method:     methodVal,
+		Parameters: parametersVal,
+	}
+	return pb, nil
+}
+
+// HTTPRequestFromPB converts HTTPRequest to HTTPRequest.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
+func HTTPRequestFromPB(pb *HTTPRequest) (icd.HTTPRequest, error) {
+	var r icd.HTTPRequest
+	if pb == nil {
+		return r, nil
+	}
+	defaults.Prefill(&r)
+	var err error
+	r.Method, err = httppb.MethodFromPB(pb.Method)
+	if err != nil {
+		return icd.HTTPRequest{}, err
+	}
+	r.Parameters, err = HTTPParametersFromPB(pb.Parameters)
+	if err != nil {
+		return icd.HTTPRequest{}, err
+	}
+	r.Path = pb.Path
+	r.Idempotent = pb.Idempotent
+	defaults.FillGroups(&r)
+	return r, nil
+}
+
+// HTTPRequestsToPB converts a slice of HTTPRequest to HTTPRequest.
+func HTTPRequestsToPB(rs []icd.HTTPRequest) ([]*HTTPRequest, error) {
+	result := make([]*HTTPRequest, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = HTTPRequestToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// HTTPRequestsFromPB converts a slice of HTTPRequest to HTTPRequest.
+func HTTPRequestsFromPB(pbs []*HTTPRequest) ([]icd.HTTPRequest, error) {
+	result := make([]icd.HTTPRequest, len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = HTTPRequestFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
 // MessageToPB converts Message to Message.
 func MessageToPB(r icd.Message) (*Message, error) {
 	payloadVal, err := PayloadToPB(r.Payload)
@@ -324,6 +465,13 @@ func MessageToPB(r icd.Message) (*Message, error) {
 	if r.ReplyTime != nil {
 		v := int64(*r.ReplyTime)
 		pb.ReplyTime = &v
+	}
+	if r.HTTP != nil {
+		var err error
+		pb.Http, err = HTTPRequestToPB(*r.HTTP)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return pb, nil
 }
@@ -371,6 +519,13 @@ func MessageFromPB(pb *Message) (icd.Message, error) {
 	if pb.ReplyTime != nil {
 		v := telem.TimeSpan(*pb.ReplyTime)
 		r.ReplyTime = &v
+	}
+	if pb.Http != nil {
+		val, err := HTTPRequestFromPB(pb.Http)
+		if err != nil {
+			return icd.Message{}, err
+		}
+		r.HTTP = &val
 	}
 	defaults.FillGroups(&r)
 	return r, nil
@@ -4291,6 +4446,34 @@ func ChecksumAlgorithmFromPB(v ChecksumAlgorithm) (icd.ChecksumAlgorithm, error)
 		return icd.ChecksumAlgorithmCrc32, nil
 	default:
 		return icd.ChecksumAlgorithm(""), errors.Newf("unrecognized ChecksumAlgorithm value: %v", v)
+	}
+}
+
+// HTTPParameterLocationToPB converts icd.HTTPParameterLocation to HTTPParameterLocation.
+func HTTPParameterLocationToPB(v icd.HTTPParameterLocation) (HTTPParameterLocation, error) {
+	switch v {
+	case icd.HTTPParameterLocationHeader:
+		return HTTPParameterLocation_HTTP_PARAMETER_LOCATION_HEADER, nil
+	case icd.HTTPParameterLocationQuery:
+		return HTTPParameterLocation_HTTP_PARAMETER_LOCATION_QUERY, nil
+	case icd.HTTPParameterLocationPath:
+		return HTTPParameterLocation_HTTP_PARAMETER_LOCATION_PATH, nil
+	default:
+		return 0, errors.Newf("unrecognized icd.HTTPParameterLocation value: %v", v)
+	}
+}
+
+// HTTPParameterLocationFromPB converts HTTPParameterLocation to icd.HTTPParameterLocation.
+func HTTPParameterLocationFromPB(v HTTPParameterLocation) (icd.HTTPParameterLocation, error) {
+	switch v {
+	case HTTPParameterLocation_HTTP_PARAMETER_LOCATION_HEADER:
+		return icd.HTTPParameterLocationHeader, nil
+	case HTTPParameterLocation_HTTP_PARAMETER_LOCATION_QUERY:
+		return icd.HTTPParameterLocationQuery, nil
+	case HTTPParameterLocation_HTTP_PARAMETER_LOCATION_PATH:
+		return icd.HTTPParameterLocationPath, nil
+	default:
+		return icd.HTTPParameterLocation(""), errors.Newf("unrecognized HTTPParameterLocation value: %v", v)
 	}
 }
 

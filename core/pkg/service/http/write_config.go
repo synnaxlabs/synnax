@@ -36,11 +36,12 @@ type writeResolver struct {
 	ins          alamos.Instrumentation
 }
 
-// resolve moves the staged channel and fields of cfg, which a config from before ICDs
-// holds, into a new ICD named name, and returns the write that creates it and the
-// enumerations of its fields. A stored or imported config always converts, so only a
-// config that stages nothing is checked: each enabled endpoint against its ICD and its
-// channels, read through snap, with the Keep that config.Ratchet returns for stored.
+// resolve moves the staged request, channel, and fields of cfg, which a config from
+// before ICDs holds, into a new ICD named name, and returns the write that creates it
+// and the enumerations of its fields. A stored or imported config always converts, so
+// only a config that stages nothing is checked: each enabled endpoint against its ICD
+// and its channels, read through snap, with the Keep that config.Ratchet returns for
+// stored.
 func (r writeResolver) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -77,8 +78,8 @@ func (r writeResolver) resolve(
 }
 
 // hash writes to h how the Driver connects to the server of cfg, and the payload of the
-// ICD message that each enabled endpoint of cfg sends, so an edit to either changes the
-// config hash of the task.
+// ICD message that each enabled endpoint of cfg sends, with the HTTP request of the
+// message, so an edit to any of them changes the config hash of the task.
 func (r writeResolver) hash(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -96,13 +97,21 @@ func (r writeResolver) hash(
 }
 
 // checkReferences checks each enabled endpoint of cfg against its ICD and its channels,
-// read through snap. It also refuses an endpoint with no bindings, which resolve saves
-// as a draft.
+// read through snap. It also refuses an endpoint with no message or no bindings, which
+// resolve saves as a draft.
 func (r writeResolver) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg *WriteConfig,
 ) error {
+	for i, ep := range cfg.Endpoints {
+		if !ep.Disabled && ep.Message == nil {
+			return validate.PathedError(
+				validate.Errorf("required for an enabled endpoint"),
+				"endpoints", strconv.Itoa(i), "message",
+			)
+		}
+	}
 	writes, err := writesOf(cfg)
 	if err != nil {
 		return err
@@ -185,9 +194,9 @@ func writesOf(cfg *WriteConfig) ([]write.Write, error) {
 		case ep.ICD != nil && !ep.Disabled:
 			writes = append(writes, write.Write{
 				Path:    append(path, "message"),
-				Name:    endpointName(string(ep.Method), ep.Path),
 				ICD:     *ep.ICD,
 				Message: *ep.Message,
+				HTTP:    true,
 			})
 		}
 	}
