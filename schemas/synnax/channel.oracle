@@ -76,57 +76,37 @@ Tombstone struct {
 }
 
 Channel struct {
-    name        Name                {
+    key         Key            {
+        @doc value "is the key of the channel."
+        @go name   "RawKey"
+        @key
+    }
+    name        Name           {
         @doc value    "is the human-readable channel name."
         @index sorted
         @search
     }
-    leaseholder node.Key            {
-        @doc value """
-            is the node that holds the lease for this channel and is authorized to
-            accept writes.
-        """
-    }
-    data_type   telem.DataType      {
+    data_type   telem.DataType {
         @doc value         "is the data type of samples stored in this channel."
         @validate required
     }
-    is_index    bool                {
-        @doc value """
-            is true if this channel is an index channel. Index channels must have int64
-            values (TIMESTAMP data type) written in ascending order, and are most
-            commonly Unix nanosecond timestamps.
-        """
-    }
-    local_key   LocalKey            {
-        @doc value "is the locally-unique portion of this channel's key."
-    }
-    local_index LocalKey            {
-        @doc value "is the locally-unique portion of the index channel's key."
-    }
-    virtual     bool                {
+    virtual     bool           {
         @doc value """
             is true if this channel does not persist data and is used only for
             streaming.
         """
     }
-    concurrency control.Concurrency {
-        @doc value """
-            sets the policy for concurrent writes to the channel's data. Only virtual
-            channels can have a policy of shared concurrency.
-        """
+    description string = "" {
+        @doc value           "is free text that says what the channel holds."
+        @search secondary
+        @validate max_length 1024
     }
-    group       group.Key?          {
+    group       group.Key?     {
         @doc value        "is the group the channel sits in, if any."
         @group namespaced
         @group scope      channel
         @ref kind         place
         @ref on_delete    detach
-    }
-    description string = "" {
-        @doc value           "is free text that says what the channel holds."
-        @search secondary
-        @validate max_length 1024
     }
 
     action Create {
@@ -156,9 +136,8 @@ Channel struct {
 
     @cpp hand
     @doc value       """
-        is an internal representation of a channel containing all storage and
-        cluster-routing metadata. This type is used internally by the server; clients
-        should use APIChannel instead.
+        is a channel as the Core stores it. This type is used internally by the server;
+        clients should use APIChannel instead.
     """
     @go marshal
     @go migrate
@@ -167,7 +146,6 @@ Channel struct {
     @py hand
     @resource type   "channel"
     @retrieve custom
-    @retrieve key    "Key"
     @ts hand
 }
 
@@ -209,19 +187,6 @@ APIChannel struct {
         @doc value """
             is the data type of samples stored in this channel (e.g., float64, int32,
             timestamp).
-        """
-    }
-    is_index    bool = false {
-        @doc value """
-            is true if this is an index channel. Index channels must have int64 values
-            (TIMESTAMP data type) written in ascending order, and are most commonly Unix
-            nanosecond timestamps.
-        """
-    }
-    index       Key = 0 {
-        @doc value """
-            is the channel used to index this channel's values, associating each value
-            with a timestamp.
         """
     }
     virtual     bool = false {
@@ -357,11 +322,11 @@ CountLimitedResponse struct {
 Where filter Channel {
     key
     name
-    leaseholder
-    data_type
-    is_index    {
-        @doc value "matches the index channels, or every other channel when false."
+    leaseholder filter.Set<node.Key> {
+        @doc value "matches the channels that any of the given nodes holds the lease of."
+        @go match  "MatchLeaseholders"
     }
+    data_type
     builtin     filter.Bool        {
         @doc value "matches the built-in channels, or every other channel when false."
     }
