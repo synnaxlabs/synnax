@@ -179,7 +179,7 @@ func (i *Iterator) enterRead() (*appendGate, error) {
 	if i.closed {
 		return nil, ErrIteratorClosed
 	}
-	if i.view == nil || len(i.internal) == 0 {
+	if i.view == nil || len(i.internal)+len(i.pending) == 0 {
 		return nil, nil
 	}
 	g := i.view.e.appends
@@ -390,7 +390,7 @@ func (i *Iterator) park() {
 // any of them, or false once the iterator is closed. It empties the frame, clears the
 // error of the last Next or Prev, and logs the error of each channel whose seek failed.
 func (i *Iterator) seek(f func(*unary.Iterator) bool) (ok bool) {
-	i.taken = i.take()
+	i.taken = nil
 	g, err := i.startCall()
 	i.err = err
 	if err != nil {
@@ -402,6 +402,17 @@ func (i *Iterator) seek(f func(*unary.Iterator) bool) (ok bool) {
 	defer i.park()
 	i.frame = Frame{}
 	i.reset()
+	if len(i.pending) > 0 {
+		var (
+			parts    = make(lateParts)
+			takenErr error
+		)
+		i.view.load(func() (count uint64) {
+			count, takenErr = i.takeLoaded(parts)
+			return count
+		})
+		i.taken = errors.Join(parts.err(), takenErr)
+	}
 	for _, u := range i.internal {
 		if f(u) {
 			ok = true
@@ -497,7 +508,7 @@ func (i *Iterator) readInChunks(
 		i.stamps.Reset()
 		if i.view != nil {
 			// The chunk ends on each clock that the channels have now.
-			i.view.load()
+			i.view.load(nil)
 		}
 		n := i.share()
 		end := last

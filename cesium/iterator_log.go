@@ -199,12 +199,17 @@ func (v *logView) free() {
 	e.views.Put(v)
 }
 
-// channels returns the visible state of each of keys, or nil for a key that the state
-// does not hold, all from one load. The next load of v overwrites them.
-func (v *logView) channels(keys []ChannelKey) []*state.Channel {
-	v.next = slices.Grow(v.next[:0], len(keys))[:len(keys)]
-	v.e.state.Load(keys, v.next)
-	return v.next
+// fill sets next to the visible state of each key of v, and returns that of each of
+// others, keys that v does not hold, all from one load. A key that the state does not
+// hold has nil. It also returns the publish count of the load. The next fill overwrites
+// the Channels.
+func (v *logView) fill(others []ChannelKey) (chs []*state.Channel, count uint64) {
+	n := len(v.keys)
+	v.keys = append(v.keys, others...)
+	chs = slices.Grow(v.next[:0], len(v.keys))[:len(v.keys)]
+	count = v.e.state.Load(v.keys, chs)
+	v.keys, v.next = v.keys[:n], chs[:n]
+	return chs[n:], count
 }
 
 // clock returns the clock of v with key, or nil.
@@ -352,7 +357,7 @@ func (v *logView) bound(bounds telem.TimeRange) {
 // key returns key i of v in the load of the step. For a key that loads on, it also
 // returns the registered count of that load, and true.
 func (v *logView) key(i int) (viewKey, uint64, bool) {
-	v.load()
+	v.load(nil)
 	if !v.loaded || v.chs[i].frozen {
 		return v.chs[i], 0, false
 	}
@@ -362,7 +367,11 @@ func (v *logView) key(i int) (viewKey, uint64, bool) {
 // load loads the live keys of v again when the step is new and the state published
 // since the count that the last load registered, or when the bounds moved. It registers
 // the count of the load first, as register says.
-func (v *logView) load() {
+//
+// take is nil, or fills v as fill does and can add keys to v. A seek takes the pending
+// keys of its read with it, so it reads them and the keys of v from one state. take
+// needs a view that holds no load.
+func (v *logView) load(take func() uint64) {
 	if v.fresh || (v.loaded && v.live == 0 && !v.moved) {
 		return
 	}
@@ -372,14 +381,17 @@ func (v *logView) load() {
 	}
 	v.moved = false
 	count := v.e.register()
-	if v.takeKept(count) {
+	if v.takeKept(count, take != nil) {
 		return
 	}
 	original := len(v.keys)
 	var loaded uint64
 	for {
-		v.next = slices.Grow(v.next[:0], len(v.keys))[:len(v.keys)]
-		loaded = v.e.state.Load(v.keys, v.next)
+		if take != nil {
+			loaded = take()
+		} else {
+			_, loaded = v.fill(nil)
+		}
 		if invariants.Enabled && count > loaded {
 			panic(errors.Newf("cesium: a read registered %d, above its load at %d",
 				count, loaded))
@@ -424,12 +436,13 @@ func (v *logView) load() {
 // takeKept takes back the load that the last park kept when count, which the load
 // registered, is the count that the kept load returned, and reports whether it did. The
 // count only grows, so an equal count means that the state published nothing since the
-// kept load. Otherwise it drops the kept load.
-func (v *logView) takeKept(count uint64) bool {
+// kept load. Otherwise, or when the load takes keys that the kept one lacks, it drops
+// the kept load.
+func (v *logView) takeKept(count uint64, takes bool) bool {
 	if !v.kept {
 		return false
 	}
-	if count != v.at {
+	if takes || count != v.at {
 		v.unkeep()
 		return false
 	}

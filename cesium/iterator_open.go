@@ -78,7 +78,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 	}
 	internal = make([]*unary.Iterator, 0, len(cfg.Channels))
 	it.view = newLogView(db.engine, db.Instrumentation, len(cfg.Channels))
-	chs := it.view.channels(cfg.Channels)
+	chs, _ := it.view.fill(cfg.Channels)
 	for n, key := range cfg.Channels {
 		ucfg := unary.IteratorConfig{
 			Bounds:        cfg.Bounds,
@@ -142,50 +142,84 @@ func (i *Iterator) openLog(
 }
 
 // take opens the iterator of each key of the read that held no sample at the open or
-// at the last take and now holds one, at the bounds of the read. The key joins the view
-// of the read, as at the open, so all keys read one state in each step. A seek or
-// SetBounds then places it, as it places the others. take runs only between the calls
-// of the read. It reads the parts of a key that only parts hold without db.mu, and only
-// when a part can hold a stamp in the bounds. It returns the errors of those parts, and
-// keeps their keys for the next take.
+// at the last take and now holds one, at the bounds of the read. A seek takes with the
+// load of its view instead, through takeLoaded. take runs only between the calls of the
+// read. It returns the errors of the parts that it could not read, and keeps their keys
+// for the next take.
 func (i *Iterator) take() error {
 	i.untaken = false
 	var (
-		parts map[ChannelKey]*state.Segment
-		errs  error
+		parts lateParts
+		err   error
 	)
-	for len(i.pending) > 0 && !i.closed && i.gone == nil && !i.db.closed.Load() {
-		unread, err := i.takeLoaded(parts)
-		if len(unread) == 0 {
-			return errors.Join(errs, err)
-		}
-		if parts == nil {
-			parts = make(map[ChannelKey]*state.Segment, len(unread))
-		}
-		for _, key := range unread {
-			parts[key] = nil
-			seg, ok, err := i.db.engine.partSegment(key, i.bounds)
-			if err != nil {
-				errs = errors.Join(errs, channel.Wrap(key, err))
-			} else if ok {
-				parts[key] = &seg
-			}
-		}
+	if len(i.pending) > 0 && !i.closed && i.gone == nil && !i.db.closed.Load() {
+		parts = make(lateParts)
+		_, err = i.takeLoaded(parts)
 	}
-	return errs
+	return errors.Join(parts.err(), err)
 }
 
-// takeLoaded opens the iterator of each pending key that holds a sample in one load of
-// the state, so keys that got their first samples from one commit join together. parts
-// holds what partSegment gave the keys that only parts hold, or nil for a key with no
-// part to read. When parts lacks such keys, takeLoaded opens none and returns them.
-func (i *Iterator) takeLoaded(
-	parts map[ChannelKey]*state.Segment,
-) (unread []ChannelKey, _ error) {
+// lateParts holds what partSegment gave each pending key that only parts hold, so one
+// call reads the parts of a key once.
+type lateParts map[ChannelKey]latePart
+
+// latePart is the newest record of a key in the parts, or nil when no part holds a
+// stamp in the bounds, or the error of a part.
+type latePart struct {
+	seg *state.Segment
+	err error
+}
+
+// err returns the errors of the parts of p.
+func (p lateParts) err() error {
+	var err error
+	for key, part := range p {
+		if part.err != nil {
+			err = errors.Join(err, channel.Wrap(key, part.err))
+		}
+	}
+	return err
+}
+
+// takeLoaded loads the state of the keys of the view and of the pending keys together,
+// and opens the iterator of each pending key that holds a sample there. The key joins
+// the view, as at the open. takeLoaded loads again while a key joins, so in the last
+// load, which it leaves in the view and whose publish count it returns, no key that
+// stays pending holds a sample. It reads the parts of a key that only parts hold
+// without db.mu, and only when a part can hold a stamp in the bounds.
+func (i *Iterator) takeLoaded(parts lateParts) (count uint64, err error) {
+	i.untaken = false
+	for {
+		var (
+			unread []ChannelKey
+			joined bool
+		)
+		count, unread, joined, err = i.takeOnce(parts)
+		if len(unread) == 0 && !joined {
+			return count, err
+		}
+		for _, key := range unread {
+			seg, ok, err := i.db.engine.partSegment(key, i.bounds)
+			part := latePart{err: err}
+			if err == nil && ok {
+				part.seg = &seg
+			}
+			parts[key] = part
+		}
+	}
+}
+
+// takeOnce opens the iterator of each pending key that holds a sample in one load of
+// the state, so keys that got their first samples from one commit join together, and
+// reports whether one joined. When parts lacks a key that only parts hold, takeOnce
+// opens none and returns those keys. It returns the publish count of the load.
+func (i *Iterator) takeOnce(
+	parts lateParts,
+) (count uint64, unread []ChannelKey, joined bool, err error) {
 	db := i.db
 	db.mu.RLock()
 	defer db.mu.RUnlock()
-	chs := i.view.channels(i.pending)
+	chs, count := i.view.fill(i.pending)
 	for n, key := range i.pending {
 		if _, _, parted := db.readsAt(key, chs[n]); parted {
 			if _, read := parts[key]; !read {
@@ -194,12 +228,12 @@ func (i *Iterator) takeLoaded(
 		}
 	}
 	if len(unread) > 0 {
-		return unread, nil
+		return count, unread, false, nil
 	}
 	keep := i.pending[:0]
 	for n, key := range i.pending {
 		r, clock, parted := db.readsAt(key, chs[n])
-		if seg := parts[key]; r == nil && parted && seg != nil {
+		if seg := parts[key].seg; r == nil && parted && seg != nil {
 			r, clock = db.engine.readsOfSegment(key, *seg), seg.Clock
 		}
 		if r == nil {
@@ -209,18 +243,19 @@ func (i *Iterator) takeLoaded(
 		cfg := i.late
 		cfg.Bounds, cfg.Timed = i.bounds, i.timed.Contains(key)
 		// A failed open would leave the key in the view, and only cfg can fail it.
-		if err := unary.CheckIteratorConfig(cfg); err != nil {
-			i.pending = append(keep, i.pending[n:]...)
-			return nil, err
+		if cfgErr := unary.CheckIteratorConfig(cfg); cfgErr != nil {
+			keep, err = append(keep, key), errors.Join(err, cfgErr)
+			continue
 		}
-		u, err := i.openLog(key, clock, cfg)
-		if err != nil {
-			i.pending = append(keep, i.pending[n:]...)
-			return nil, err
+		joined = true
+		u, openErr := i.openLog(key, clock, cfg)
+		if openErr != nil {
+			keep, err = append(keep, key), errors.Join(err, openErr)
+			continue
 		}
 		i.internal = append(i.internal, u)
 		i.ins.L.Debug("a read takes a late key", zap.Uint32("key", key))
 	}
 	i.pending = keep
-	return nil, nil
+	return count, nil, joined, err
 }
