@@ -145,6 +145,13 @@ describe("Iterator", () => {
     );
   });
 
+  test("should fail to seek a keyframe in a channel that is not video", async () => {
+    const channels = await newIndexedPair(client);
+    const iter = await client.openIterator(TimeRange.MAX, channels);
+    expect(await iter.seekKeyframe(TimeStamp.seconds(5))).toBe(false);
+    await expect(iter.close()).rejects.toThrow(ValidationError);
+  });
+
   describe("next after the Core closes the iterator with an error", () => {
     const time = new channel.Channel({
       key: 1,

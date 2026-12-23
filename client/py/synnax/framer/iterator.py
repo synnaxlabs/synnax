@@ -49,6 +49,7 @@ class _Command(int, Enum):
     SEEK_GE = 6
     VALID = 7
     ERROR = 8
+    SEEK_KEYFRAME = 10
 
 
 class _ResponseVariant(int, Enum):
@@ -242,6 +243,17 @@ class Iterator:
         """
         return self._exec(_Request(command=_Command.SEEK_GE, stamp=stamp))
 
+    def seek_keyframe(self, stamp: Timestamp) -> bool:
+        """Seeks the iterator to the last video keyframe at or before the provided
+        timestamp, so that a call to next reads frames that decode up to it. Also
+        invalidates the iterator. The iterator will not be considered valid until a
+        call to next or prev. The iterator fails if a channel is not a video channel.
+
+        :returns: False if a channel holds no such keyframe or misses a frame after it,
+        or if the iterator has accumulated an error.
+        """
+        return self._exec(_Request(command=_Command.SEEK_KEYFRAME, stamp=stamp))
+
     def valid(self) -> bool:
         """Returns true if the iterator value contains a valid segment, and False
         otherwise. valid most commonly returns false when the iterator is exhausted or
@@ -422,6 +434,17 @@ class AsyncIterator:
         particular channel or has accumulated an error.
         """
         return await self._exec(_Request(command=_Command.SEEK_GE, stamp=stamp))
+
+    async def seek_keyframe(self, stamp: Timestamp) -> bool:
+        """Seeks the iterator to the last video keyframe at or before the provided
+        timestamp, so that a call to next reads frames that decode up to it. Also
+        invalidates the iterator. The iterator will not be considered valid until a
+        call to next or prev. The iterator fails if a channel is not a video channel.
+
+        :returns: False if a channel holds no such keyframe or misses a frame after it,
+        or if the iterator has accumulated an error.
+        """
+        return await self._exec(_Request(command=_Command.SEEK_KEYFRAME, stamp=stamp))
 
     async def valid(self) -> bool:
         """Returns true if the iterator value contains a valid segment, and False

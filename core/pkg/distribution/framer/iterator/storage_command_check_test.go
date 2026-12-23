@@ -280,9 +280,9 @@ var _ = Describe("Storage stream check", func() {
 			"invalid iterator command 0: validation error",
 		),
 		Entry(
-			"after SetBounds",
-			iterator.CommandSetBounds+1,
-			"invalid iterator command 10: validation error",
+			"after SeekKeyframe",
+			iterator.CommandSeekKeyframe+1,
+			"invalid iterator command 11: validation error",
 		),
 	)
 

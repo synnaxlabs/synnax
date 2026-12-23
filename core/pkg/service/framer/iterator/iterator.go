@@ -34,6 +34,7 @@ const (
 	CommandNext         = framer.IteratorCommandNext
 	CommandPrev         = framer.IteratorCommandPrev
 	CommandSetBounds    = framer.IteratorCommandSetBounds
+	CommandSeekKeyframe = framer.IteratorCommandSeekKeyframe
 	ResponseVariantAck  = framer.IteratorResponseVariantAck
 	ResponseVariantData = framer.IteratorResponseVariantData
 	CommandError        = framer.IteratorCommandError
@@ -91,6 +92,15 @@ func (i *Iterator) SeekLE(stamp telem.TimeStamp) bool {
 func (i *Iterator) SeekGE(stamp telem.TimeStamp) bool {
 	i.value = i.value[:0]
 	return i.exec(Request{Command: CommandSeekGE, Stamp: stamp}).Ack
+}
+
+// SeekKeyframe seeks the Iterator to the last keyframe at or before the given
+// timestamp, from which a Next reads frames that decode up to it. Returns false if a
+// channel holds no such keyframe, or if a frame after it is missing. A channel that is
+// not video fails with validate.ErrValidation.
+func (i *Iterator) SeekKeyframe(stamp telem.TimeStamp) bool {
+	i.value = i.value[:0]
+	return i.exec(Request{Command: CommandSeekKeyframe, Stamp: stamp}).Ack
 }
 
 // Valid returns true if the Iterator is pointing at valid data and is error free.

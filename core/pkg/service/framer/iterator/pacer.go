@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // maxClockChunk is the most samples of each channel that one step of a clock reads.
@@ -535,6 +536,12 @@ func (p *pacer) run(
 			Start: p.bounds.Start,
 			End:   min(req.Stamp, p.bounds.End-1) + 1,
 		})
+	case CommandSeekKeyframe:
+		p.clearErr()
+		err = errors.Wrap(
+			validate.ErrValidation,
+			"cannot seek a keyframe in a calculated channel",
+		)
 	case CommandNext:
 		if p.err != nil {
 			return false, p.err

@@ -27,15 +27,16 @@ WriterCommand enum {
 }
 
 IteratorCommand enum {
-    Open      = 0
-    Next      = 1
-    Prev      = 2
-    SeekFirst = 3
-    SeekLast  = 4
-    SeekLE    = 5
-    SeekGE    = 6
-    Valid     = 7
-    Error     = 8
+    Open         = 0
+    Next         = 1
+    Prev         = 2
+    SeekFirst    = 3
+    SeekLast     = 4
+    SeekLE       = 5
+    SeekGE       = 6
+    Valid        = 7
+    Error        = 8
+    SeekKeyframe = 10
 
     @doc value """
         defines commands driving an iterator's traversal of a time range. Open
