@@ -64,10 +64,6 @@ func (s *Stream[V]) OutletAddress() string { return s.outletAddr }
 // SetOutletAddress implements Stream.
 func (s *Stream[V]) SetOutletAddress(addr string) { s.outletAddr = addr }
 
-func InletsToClosables[V Value](inlets []Inlet[V]) []Closable {
-	return lo.Map(inlets, func(inlet Inlet[V], _ int) Closable { return inlet })
-}
-
 func InletMapToClosables[V Value](inlets map[string]Inlet[V]) []Closable {
 	return lo.MapToSlice(inlets, func(_ string, in Inlet[V]) Closable {
 		return in

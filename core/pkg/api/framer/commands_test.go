@@ -45,7 +45,7 @@ var _ = Describe("Task commands", func() {
 		GinkgoHelper()
 		t := task.Task{
 			Type:   taskType,
-			Rack:   r.Key,
+			Rack:   new(r.Key),
 			Name:   "Scanner",
 			Config: msgpack.EncodedJSON{},
 		}

@@ -50,11 +50,12 @@ var _ = Describe("Plan", Ordered, ContinueOnFailure, func() {
 		})).To(Succeed())
 	})
 
-	create := func(ctx SpecContext, ch channel.Channel) channel.Channel {
+	create := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
-		ch.Name = UniqueChannelName()
-		if ch.DataType == "" {
-			ch.DataType, ch.Virtual = telem.Float32T, true
+		ch := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Channel.NewWriter(tx).Create(ctx, &ch)
@@ -136,8 +137,8 @@ var _ = Describe("Plan", Ordered, ContinueOnFailure, func() {
 		func(
 			ctx SpecContext,
 		) {
-			a := create(ctx, channel.Channel{})
-			b := create(ctx, channel.Channel{})
+			a := create(ctx)
+			b := create(ctx)
 			first, second := "a-"+uuid.New().String(), "b-"+uuid.New().String()
 			forged := first + "\x00cascade\x00status:" + second
 			setStatus(ctx, forged, a.Key())
@@ -173,8 +174,8 @@ var _ = Describe("Plan", Ordered, ContinueOnFailure, func() {
 	It("Should give a new token when two status keys shift a field boundary", func(
 		ctx SpecContext,
 	) {
-		a := create(ctx, channel.Channel{})
-		b := create(ctx, channel.Channel{})
+		a := create(ctx)
+		b := create(ctx)
 		seam := string(impact.EffectCascade) + string(status.ResourceID("").Type)
 		id := uuid.New().String()
 		k1, k2 := "a"+id, "b"+id+seam+"c"+id
@@ -195,7 +196,7 @@ var _ = Describe("Plan", Ordered, ContinueOnFailure, func() {
 	It("Should check picks with no token and not check the plan", func(
 		ctx SpecContext,
 	) {
-		ch := create(ctx, channel.Channel{})
+		ch := create(ctx)
 		tsk := createTask(ctx, ch.Key())
 		id := task.ResourceID(tsk.Key)
 		Expect(apply(
@@ -209,7 +210,7 @@ var _ = Describe("Plan", Ordered, ContinueOnFailure, func() {
 	It("Should refuse a garbage token with the plan as it is now", func(
 		ctx SpecContext,
 	) {
-		ch := create(ctx, channel.Channel{})
+		ch := create(ctx)
 		createTask(ctx, ch.Key())
 		_, err := apply(ctx, impact.ApplyOptions{Token: "zz"}, ch.Key())
 		changed, ok := errors.AsType[impact.PlanChangedError](err)

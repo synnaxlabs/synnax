@@ -41,13 +41,14 @@ TEST(SubjectTest, ParseRejectsMissingName) {
 
 TEST(StateTest, Parse) {
     const std::string json =
-        R"({"resource": 42, "subject": {"key": "writer-1", "name": "Writer"}, "authority": 200})";
+        R"({"resource": 42, "subject": {"key": "writer-1", "name": "Writer", "person": true}, "authority": 200})";
     x::json::Parser parser(json);
     auto state = State<int>::parse(parser);
     ASSERT_TRUE(parser.ok()) << parser.error_json().dump();
     ASSERT_EQ(state.resource, 42);
     ASSERT_EQ(state.subject.key, "writer-1");
     ASSERT_EQ(state.subject.name, "Writer");
+    ASSERT_TRUE(state.subject.person);
     ASSERT_EQ(state.authority, 200);
 }
 
@@ -66,6 +67,7 @@ TEST(TransferTest, ParseAcquire) {
     ASSERT_FALSE(transfer.from.has_value());
     ASSERT_TRUE(transfer.to.has_value());
     ASSERT_EQ(transfer.to.value().resource, 10);
+    ASSERT_FALSE(transfer.to.value().subject.person);
     ASSERT_EQ(transfer.to.value().authority, 255);
 }
 

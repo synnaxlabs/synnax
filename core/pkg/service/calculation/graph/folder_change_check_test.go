@@ -15,13 +15,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
-	graph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
@@ -39,44 +36,10 @@ var _ = Describe("Check: a folder change under a calculation that reads a path",
 		)
 		BeforeAll(func(ctx SpecContext) {
 			ShouldNotLeakGoroutines()
-			node := testutil.NewNode(ctx)
-			db = node.DB
-			groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				DB: db,
-				NameRules: map[resource.Type]group.NameRule{
-					resource.TypeChannel: channel.CheckFolderName,
-				},
-			}))
-			MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-			statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-			svc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
-				Channel: node.Channel,
-				Framer:  node.Framer,
-				TS:      node.Storage.TS,
-				DB:      db,
-				HostKey: node.Identity.HostKey,
-				Status:  statusSvc,
-				Group:   groups,
-			}))
-			calcs = calctestutil.Creator{
-				DB:      db,
-				Channel: svc,
-				Calculation: MustOpen(calculation.OpenService(
-					ctx,
-					calculation.ServiceConfig{
-						DB:      db,
-						Channel: svc,
-						Framer:  node.Framer,
-					},
-				)),
-			}
-			MustOpen(graph.Open(ctx, graph.Config{
-				DB:          db,
-				Channel:     svc,
-				Calculation: calcs.Calculation,
-				Status:      statusSvc,
-				Group:       groups,
-			}))
+			s := openServices(ctx)
+			db, svc, groups = s.db, s.channel, s.groups
+			statusSvc, calcs = s.status, s.calcs
+			s.openGraph(ctx)
 		})
 		folder := func(ctx SpecContext, name string) group.Group {
 			GinkgoHelper()

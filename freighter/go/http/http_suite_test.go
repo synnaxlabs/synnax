@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	ws "github.com/fasthttp/websocket"
+	ws "github.com/gorilla/websocket"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
@@ -302,7 +302,8 @@ func (s *clientStream) read() (fhttp.WSMessage[testutil.Response], error) {
 	if err != nil {
 		return msg, err
 	}
-	return msg, json.Codec.Decode(b, &msg)
+	err = json.Codec.Decode(b, &msg)
+	return msg, err
 }
 
 func (s *clientStream) Send(req testutil.Request) error {

@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -48,6 +49,8 @@ type Renames struct {
 	channels map[Key]TextChannel
 	// after holds the key of each renamed channel by its new name.
 	after map[string]Key
+	// given holds each name that the upgrade gave a channel, for a DashRename.
+	given []string
 	// paths holds the path of each channel in a folder, for a PathRename.
 	paths map[Key]string
 	// independent is true for a PathRename: Rewrite keeps only a captured reference
@@ -141,12 +144,15 @@ type GraphFunction struct {
 	Bodiless bool
 }
 
-// Reference is a bare identifier in stored text that the analyzer reads as the old name
-// of a renamed channel. A key, a unit, and the name of a declaration are not
+// Reference is a bare identifier or a quoted name in stored text that reads the old
+// name of a renamed channel. A key, a unit, and the name of a declaration are not
 // references.
 type Reference struct {
 	// Name is the old name, and NewName the new name of the channel.
 	Name, NewName string
+	// Quoted is true when Name has quotes, or when a symbol of the text takes NewName
+	// there, so that only quotes name the channel.
+	Quoted bool
 	// Line counts from 1, and Column counts characters from 0.
 	Line, Column int
 	// Binding is the kind of the symbol that Name resolves to at the reference. Bound
@@ -154,26 +160,41 @@ type Reference struct {
 	Binding symbol.Kind
 	Bound   bool
 	// Captured is true when the reference reads the channel, but a symbol that the text
-	// declares takes the old or the new name there: in the scopes that the analyzer has
-	// bound when it reads the reference, or in the finished scopes. It is also true
-	// when the new name is a path that an imported module names as one of its members.
+	// declares takes the old name there: in the scopes that the analyzer has bound when
+	// it reads the reference, or in the finished scopes. The channel of an alias
+	// outside a function is not captured.
 	Captured bool
 	// Kept is true when the rewrite left the reference on the old name although it may
-	// read the channel: the text does not parse or bind, or a reference of it is
-	// captured.
+	// read the channel: the text does not parse or bind, a reference of it is captured,
+	// the raw format string around the reference cannot hold the new name, or the
+	// reference is Beside.
 	Kept bool
+	// Beside is true when the rewrite could write the reference, but OldNames holds
+	// Name, or the rewrite kept another reference of Name in the texts of the holder.
+	// With only some of them written, the holder would read the channel, and a compile
+	// could not tell that the others read another one.
+	Beside bool
+	// Dash is set on a name with a '-' that the upgrade warns about (Dashes), and empty
+	// on any other reference.
+	Dash Dash
 }
 
 // Result is what a rewrite made of a stored text.
 type Result struct {
-	// Text is the rewritten text. It is the stored text when a reference is kept.
+	// Text is the rewritten text. A kept reference keeps its stored text.
 	Text string
 	// Parsed is false when the text does not parse, or a v0.62 Core could not bind it.
 	Parsed bool
 	// References are the references of the text, in order. When the text does not
-	// parse or bind, they are each bare identifier that holds the old name of a renamed
-	// channel.
+	// parse or bind, they are each bare identifier and quoted name that holds the old
+	// name of a renamed channel.
 	References []Reference
+}
+
+// TextRewriter rewrites the texts of one holder, such as the bodies of one graph.
+type TextRewriter interface {
+	// RewriteAll returns what the rewrite makes of each of srcs, in order.
+	RewriteAll(ctx context.Context, srcs []Source) ([]Result, error)
 }
 
 // Rewriter writes the new name of each renamed channel into text that a v0.62 Core
@@ -181,22 +202,72 @@ type Result struct {
 type Rewriter struct {
 	// Renames binds each name of v0.62 text to one channel.
 	Renames *Renames
-	// Config lexes and parses text as the Core did.
+	// Config lexes and parses the text.
 	Config parser.Config
 	// Ambient holds the global symbols beside the channels.
 	Ambient []*symbol.Symbol
+	// OldNames holds each name that a PathRename keeps in every text, since the name no
+	// longer binds the channel that the text read (StagedOldNames).
+	OldNames set.Set[string]
 }
 
-// Rewrite rewrites the text of src: each bare identifier that reads a renamed channel
-// becomes the new name of the channel. An identifier reads the channel when the
-// analyzer reads it as a name, and the channel takes it both in the scopes that the
-// analyzer has bound at that point and in the finished scopes that the compiler reads.
+// RewriteAll rewrites the text of each of srcs, the texts of one holder, as Rewrite
+// does. For a PathRename, all of them keep a name that one of them keeps.
+func (w Rewriter) RewriteAll(ctx context.Context, srcs []Source) ([]Result, error) {
+	results, kept := make([]Result, len(srcs)), make(set.Set[string])
+	for i, src := range srcs {
+		res, err := w.Rewrite(ctx, src)
+		if err != nil {
+			return nil, err
+		}
+		results[i] = res
+		for _, r := range res.References {
+			if r.Kept {
+				kept.Add(r.Name)
+			}
+		}
+	}
+	if !w.Renames.independent || len(kept) == 0 {
+		return results, nil
+	}
+	for i, src := range srcs {
+		if !slices.ContainsFunc(results[i].References, func(r Reference) bool {
+			return !r.Kept && kept.Contains(r.Name)
+		}) {
+			continue
+		}
+		res, err := w.rewrite(ctx, src, kept)
+		if err != nil {
+			return nil, err
+		}
+		results[i] = res
+	}
+	return results, nil
+}
+
+// Rewrite rewrites the text of src: each bare identifier and quoted name that reads a
+// renamed channel becomes the text that names the channel, in quotes where Arc needs
+// them. An identifier reads the channel when the analyzer reads it as a name, and the
+// channel takes it both in the scopes that the analyzer has bound at that point and in
+// the finished scopes that the compiler reads. A quoted name always reads the channel.
 // A key, a unit, and the head or a member of a qualified name are never references.
-// When src does not parse or bind, or a symbol that the text declares takes the old or
-// the new name at a reference, Rewrite leaves the text unchanged and marks each
-// reference that it could not write as kept. For a PathRename, Rewrite keeps only each
-// captured reference and writes the others.
+// When src does not parse or bind, or a symbol that the text declares takes the old
+// name at a reference, Rewrite leaves the text unchanged and marks each reference that
+// it could not write as kept. For a PathRename, Rewrite keeps only each captured
+// reference and each name in OldNames, and writes the others. It also keeps each
+// reference whose new text the raw format string around it cannot hold. It keeps all
+// references of a name, or none.
 func (w Rewriter) Rewrite(ctx context.Context, src Source) (Result, error) {
+	return w.rewrite(ctx, src, w.OldNames)
+}
+
+// rewrite rewrites the text of src as Rewrite does, and for a PathRename keeps each
+// reference with a name in held.
+func (w Rewriter) rewrite(
+	ctx context.Context,
+	src Source,
+	held set.Set[string],
+) (Result, error) {
 	candidates, spans := w.find(src.Text, w.Renames.Rename)
 	base, parsed, err := w.parse(ctx, src, src.Text, names{renames: w.Renames})
 	if err != nil {
@@ -215,19 +286,31 @@ func (w Rewriter) Rewrite(ctx context.Context, src Source) (Result, error) {
 	}
 	base.analyze()
 	var (
-		written  []span
-		captured bool
+		written, bareSpans []span
+		captured           bool
+		bare               []Reference
 	)
-	reads, err := w.readsOf(ctx, src, candidates, spans)
+	for i, r := range candidates {
+		if !r.Quoted {
+			bare, bareSpans = append(bare, r), append(bareSpans, spans[i])
+		}
+	}
+	reads, err := w.readsOf(ctx, src, bare, bareSpans)
 	if err != nil {
 		return Result{}, err
 	}
 	for i, r := range candidates {
-		if len(reads[i]) == 0 {
-			continue
-		}
-		if r, err = bind(ctx, base, r, reads[i]); err != nil {
-			return Result{}, err
+		if r.Quoted {
+			r.Binding, r.Bound = symbol.KindChannel, true
+		} else {
+			got := reads[0]
+			reads = reads[1:]
+			if len(got) == 0 {
+				continue
+			}
+			if r, err = bind(ctx, base, r, got); err != nil {
+				return Result{}, err
+			}
 		}
 		res.References = append(res.References, r)
 		written = append(written, spans[i])
@@ -239,34 +322,64 @@ func (w Rewriter) Rewrite(ctx context.Context, src Source) (Result, error) {
 		}
 		return res, nil
 	}
-	for i, r := range res.References {
-		res.References[i].Kept = r.Captured
-	}
-	res.Text = write(src.Text, res.References, written)
+	res.Text = write(src.Text, res.References, written, held)
 	return res, nil
 }
 
-// write returns text with the new name in place of each of refs that reads the channel
-// and is not kept, at its span in spans.
-func write(text string, refs []Reference, spans []span) string {
+// write returns text with the text that names each channel in place of each of refs
+// that reads it, at its span in spans. It keeps each of refs that is captured, or whose
+// new text the raw format string around it cannot hold, and each other of refs with the
+// name of one that it keeps, or with a name in held.
+func write(
+	text string,
+	refs []Reference,
+	spans []span,
+	held set.Set[string],
+) string {
+	names, kept := make([]string, len(refs)), make(set.Set[string])
+	for i, r := range refs {
+		if !r.Bound || r.Binding != symbol.KindChannel {
+			continue
+		}
+		name, ok := spans[i].escape(parser.ChannelText(
+			r.NewName,
+			func(string) bool { return r.Quoted },
+		))
+		if r.Captured || !ok {
+			refs[i].Kept = true
+			kept.Add(r.Name)
+			continue
+		}
+		names[i] = name
+	}
 	var b strings.Builder
 	last := 0
 	for i, r := range refs {
-		if r.Bound && r.Binding == symbol.KindChannel && !r.Kept {
-			b.WriteString(text[last:spans[i].start])
-			b.WriteString(r.NewName)
-			last = spans[i].end
+		if names[i] == "" {
+			continue
 		}
+		if kept.Contains(r.Name) || held.Contains(r.Name) {
+			refs[i].Kept, refs[i].Beside = true, true
+			continue
+		}
+		b.WriteString(text[last:spans[i].start])
+		b.WriteString(names[i])
+		last = spans[i].end
 	}
 	b.WriteString(text[last:])
 	return b.String()
 }
 
 // span is the byte range [start, end) of a reference in a text.
-type span struct{ start, end int }
+type span struct {
+	start, end int
+	// escape returns an expression as the text holds it at the span, and false when the
+	// raw format string around the span cannot hold it.
+	escape func(expr string) (string, bool)
+}
 
-// find returns each bare identifier of text whose name rename gives a new name, and the
-// span of each.
+// find returns each bare identifier and quoted name of text whose name rename gives a
+// new name, and the span of each.
 func (w Rewriter) find(
 	text string,
 	rename func(name string) (string, bool),
@@ -275,20 +388,20 @@ func (w Rewriter) find(
 		refs  []Reference
 		spans []span
 	)
-	identity := func(i int) int { return i }
-	identifiers(text, w.Config, identity, func(start, end int, name string) {
-		to, ok := rename(name)
-		if !ok {
+	identifiers(text, w.Config, func(id identifier) {
+		to, ok := rename(id.name)
+		if !ok || id.member {
 			return
 		}
-		line, column := position(text, start)
+		line, column := position(text, id.start)
 		refs = append(refs, Reference{
-			Name:    name,
+			Name:    id.name,
 			NewName: to,
+			Quoted:  id.quoted,
 			Line:    line,
 			Column:  column,
 		})
-		spans = append(spans, span{start: start, end: end})
+		spans = append(spans, id.span)
 	})
 	return refs, spans
 }
@@ -533,10 +646,9 @@ func declares(scope *symbol.Symbol, name string) bool {
 
 // bind returns r with how the channel reads it, given reads, each read of r by the
 // analyzer, and base, the analyzed text. r reads the channel when the channel takes the
-// old name in each read and in the finished scope at r. It is captured when either
-// takes the old name, when a symbol that the text declares takes the new name in
-// either, or when the new name is a path that an import also names in the finished
-// scope.
+// old name in each read and in the finished scope at r. It is captured when the channel
+// takes the old name in only some of them, unless r names the channel of an alias. It
+// is quoted when a symbol other than the channel takes the new name in any of them.
 func bind(
 	ctx context.Context,
 	base parsed,
@@ -548,36 +660,38 @@ func bind(
 	if err != nil {
 		return Reference{}, err
 	}
-	renamed, err := lookup(ctx, at, r.NewName)
-	if err != nil {
-		return Reference{}, err
-	}
-	clash := false
-	if strings.Contains(r.NewName, ".") {
-		reads, err := at.ReadsPath(ctx, r.NewName)
-		if err != nil {
-			return Reference{}, err
-		}
-		clash = !reads
-	}
 	all, some := isChannel(old), isChannel(old)
-	declared := clash || renamed != nil && !isChannel(renamed)
+	r.Quoted = at.Captures(r.NewName)
 	for _, rd := range reads {
 		all = all && isChannel(rd.old)
 		some = some || isChannel(rd.old)
-		declared = declared || rd.new != nil && !isChannel(rd.new)
+		r.Quoted = r.Quoted || rd.new != nil && !isChannel(rd.new)
 	}
-	switch {
-	case !some:
+	if !some {
 		if old != nil {
 			r.Binding, r.Bound = old.Kind, true
 		}
-	case all && !declared:
-		r.Binding, r.Bound = symbol.KindChannel, true
-	default:
-		r.Binding, r.Bound, r.Captured = symbol.KindChannel, true, true
+		return r, nil
 	}
+	r.Binding, r.Bound = symbol.KindChannel, true
+	r.Captured = !all && !aliased(at, r.Line, base.column(r))
 	return r, nil
+}
+
+// aliased reports whether the name at line and column is the channel of an alias that
+// text outside a function declares, given at, the deepest scope there. The analyzer
+// binds such an alias to the channel, so a later symbol of the name does not take it,
+// as it does in a function.
+func aliased(at *symbol.Symbol, line, column int) bool {
+	decl, ok := at.AST.(parser.ILocalVariableContext)
+	if !ok || at.SourceID == nil || decl.Expression() == nil {
+		return false
+	}
+	if _, err := at.ClosestAncestorOfKind(symbol.KindFunction); err == nil {
+		return false
+	}
+	start := decl.Expression().GetStart()
+	return start.GetLine() == line && start.GetColumn() == column
 }
 
 func isChannel(sym *symbol.Symbol) bool {
@@ -652,16 +766,19 @@ func (names) Search(context.Context, string) ([]*symbol.Symbol, error) {
 	return nil, nil
 }
 
-// identifiers calls found with the byte range and the name of each bare identifier that
-// the live lexer finds in src with cfg, in code and in each placeholder of a format
-// string, in order. at maps a byte offset of src to the text that found counts in. The
-// head and the members of a qualified name are not bare.
-func identifiers(
-	src string,
-	cfg parser.Config,
-	at func(int) int,
-	found func(start, end int, name string),
-) {
+// identifier is a bare identifier or a quoted name in a text.
+type identifier struct {
+	span
+	name string
+	// quoted is true when the name has quotes in the text.
+	quoted bool
+	// member is true for the head and each member of a qualified name.
+	member bool
+}
+
+// identifiers calls found with each identifier and each quoted name that the live lexer
+// finds in src with cfg, in code and in each placeholder of a format string, in order.
+func identifiers(src string, cfg parser.Config, found func(identifier)) {
 	lexer := parser.NewLexer(src, cfg)
 	lexer.RemoveErrorListeners()
 	var code []antlr.Token
@@ -674,32 +791,32 @@ func identifiers(
 	dot := func(i int) bool {
 		return i >= 0 && i < len(code) && code[i].GetTokenType() == parser.ArcLexerDOT
 	}
+	asIs := func(expr string) (string, bool) { return expr, true }
 	for i, t := range code {
-		start, end := offset[t.GetStart()], offset[t.GetStop()+1]
+		at := span{
+			start:  offset[t.GetStart()],
+			end:    offset[t.GetStop()+1],
+			escape: asIs,
+		}
+		raw := src[at.start:at.end]
 		switch t.GetTokenType() {
 		case parser.ArcLexerIDENTIFIER:
-			if !dot(i-1) && !dot(i+1) {
-				found(at(start), at(end), src[start:end])
-			}
+			found(identifier{span: at, name: raw, member: dot(i-1) || dot(i+1)})
+		case parser.ArcLexerCHANNEL_PATH:
+			name := parser.QuotedName(raw).String()
+			found(identifier{span: at, name: name, quoted: true})
 		case parser.ArcLexerSTR_LITERAL, parser.ArcLexerSTR_LITERAL_MULTI:
-			placeholders(
-				src[start:end],
-				cfg,
-				func(j int) int { return at(start + j) },
-				found,
-			)
+			placeholders(raw, cfg, func(id identifier) {
+				id.start, id.end = at.start+id.start, at.start+id.end
+				found(id)
+			})
 		}
 	}
 }
 
 // placeholders calls identifiers on the source of each placeholder of the format string
-// lit. at maps a byte offset of lit to the text that found counts in.
-func placeholders(
-	lit string,
-	cfg parser.Config,
-	at func(int) int,
-	found func(start, end int, name string),
-) {
+// lit, with each span in lit.
+func placeholders(lit string, cfg parser.Config, found func(identifier)) {
 	body, flags, ok := literal.StripQuotes(lit)
 	if !ok || !flags.Format {
 		return
@@ -714,9 +831,18 @@ func placeholders(
 		if !seg.IsPlaceholder {
 			continue
 		}
-		identifiers(seg.Text, cfg, func(k int) int {
-			return at(open + seg.Offsets[k])
-		}, found)
+		identifiers(seg.Text, cfg, func(id identifier) {
+			escape := id.escape
+			id.start, id.end = open+seg.Offsets[id.start], open+seg.Offsets[id.end]
+			id.escape = func(expr string) (string, bool) {
+				inner, ok := escape(expr)
+				if !ok {
+					return "", false
+				}
+				return flags.EscapePlaceholder(inner)
+			}
+			found(id)
+		})
 	}
 }
 
@@ -771,7 +897,7 @@ func (w Rewriter) parse(
 	raw string,
 	names names,
 ) (parsed, bool, error) {
-	root := symbol.NewRoot(names, w.Ambient, symbol.WithParserConfig(w.Config))
+	root := symbol.NewRoot(names, w.Ambient)
 	switch src.Form {
 	case FormCalculation:
 		if block, diag := parser.ParseBlock("{"+raw+"}", w.Config); diag == nil {
@@ -890,21 +1016,15 @@ func position(text string, offset int) (int, int) {
 	return line, utf8.RuneCountInString(text[lineStart:offset])
 }
 
-// StageKept stages each kept reference of res, in the graph function named function or
-// in no function when it is empty, as a text site of holder, so the report of the
-// upgrade names it.
-func StageKept(
-	ctx context.Context,
-	tx kv.ReadWriter,
-	holder resource.ID,
-	function string,
-	res Result,
-) error {
+// TextSites returns each kept reference of res, and each with a Dash, as a text site of
+// holder. function names the graph function that holds the text, or is empty for none.
+func (res Result) TextSites(holder resource.ID, function string) []TextSite {
+	var sites []TextSite
 	for _, r := range res.References {
-		if !r.Kept {
+		if !r.Kept && r.Dash == "" {
 			continue
 		}
-		if err := stageTextSite(ctx, tx, TextSite{
+		sites = append(sites, TextSite{
 			Holder:   holder,
 			Function: function,
 			Name:     r.Name,
@@ -914,7 +1034,23 @@ func StageKept(
 			Captured: r.Captured,
 			// A bound reference that is not captured is kept because another one is.
 			BesideCapture: r.Bound && !r.Captured,
-		}); err != nil {
+			Dash:          r.Dash,
+		})
+	}
+	return sites
+}
+
+// StageKept stages the text sites of res (Result.TextSites), so the report of the
+// upgrade names each.
+func StageKept(
+	ctx context.Context,
+	tx kv.ReadWriter,
+	holder resource.ID,
+	function string,
+	res Result,
+) error {
+	for _, site := range res.TextSites(holder, function) {
+		if err := stageTextSite(ctx, tx, site); err != nil {
 			return err
 		}
 	}

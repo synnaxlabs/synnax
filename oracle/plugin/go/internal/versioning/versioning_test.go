@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/output"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/oracle/versions"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -69,7 +70,7 @@ var _ = Describe("Versioning", func() {
 				source, "schemas/synnax/channel.oracle", "channel",
 				analyzer.NewStandardFileLoader(root), table,
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			return table
 		}
 
@@ -213,7 +214,7 @@ Channel struct {
 `, "schemas/synnax/channel.oracle", "channel",
 				analyzer.NewStandardFileLoader(root), table,
 			)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			return table
 		}
 

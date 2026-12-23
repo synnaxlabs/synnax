@@ -19,38 +19,46 @@ import (
 var _ = Describe("ChannelText", func() {
 	free := func(string) bool { return false }
 
-	DescribeTable("Should write a path whose every segment is one identifier",
-		func(path string, cfg parser.Config) {
-			Expect(MustBeOk(parser.ChannelText(path, cfg, free))).To(Equal(path))
+	DescribeTable("Should write a path that Arc reads as it is with no quotes",
+		func(path string) {
+			Expect(parser.ChannelText(path, free)).To(Equal(path))
 		},
-		Entry("a bare name", "pt_01", parser.Config{}),
-		Entry("a path", "stand.sensors.pt_01", parser.Config{}),
-		Entry("a dashed folder while dashed names are on", "stand-b.pt",
-			parser.Config{AllowDashedNames: true}),
+		Entry("a bare name", "pt_01"),
+		Entry("a path", "stand.sensors.pt_01"),
 	)
 
-	DescribeTable("Should refuse a path with a segment that is not one identifier",
-		func(path string, cfg parser.Config) {
-			text, ok := parser.ChannelText(path, cfg, free)
-			Expect(ok).To(BeFalse())
-			Expect(text).To(BeEmpty())
+	DescribeTable("Should quote a path with a segment that is not one identifier",
+		func(path, text string) {
+			Expect(parser.ChannelText(path, free)).To(Equal(text))
+			Expect(parser.PrimaryName(parser.GetPrimaryExpression(
+				MustSucceed(parser.ParseExpression(text)),
+			))).To(Equal(parser.Name{Head: path, Quoted: true}))
 		},
-		Entry("a keyword folder", "if.pt", parser.Config{}),
-		Entry("a keyword last segment", "stand.return", parser.Config{}),
-		Entry("true", "stand.true", parser.Config{}),
-		Entry("a type name", "f64.pt", parser.Config{}),
-		Entry("a leading digit", "stand.1st", parser.Config{}),
-		Entry("a space", "Stand A.pt", parser.Config{}),
-		Entry("an empty segment", "stand..pt", parser.Config{}),
-		Entry("an empty path", "", parser.Config{}),
-		Entry("a dash while dashed names are off", "stand-b.pt", parser.Config{}),
+		Entry("a keyword folder", "if.pt", "'if.pt'"),
+		Entry("a folder named authority", "authority.pt", "'authority.pt'"),
+		Entry("a keyword last segment", "stand.for", "'stand.for'"),
+		Entry("true", "stand.true", "'stand.true'"),
+		Entry("a type name", "f64.pt", "'f64.pt'"),
+		Entry("a leading digit", "stand.1st", "'stand.1st'"),
+		Entry("only digits", "2024", "'2024'"),
+		Entry("a space", "Stand A.pt", "'Stand A.pt'"),
+		Entry("a dash", "stand-b.pt", "'stand-b.pt'"),
+		Entry("a letter outside ASCII", "caf\u00e9.pt", "'caf\u00e9.pt'"),
+		Entry("a quote", "it's", `'it\'s'`),
+		Entry("a line feed", "Stand\nA.pt", `'Stand\nA.pt'`),
+		Entry("an empty segment", "stand..pt", "'stand..pt'"),
 	)
 
-	It("Should refuse a path that taken holds", func() {
+	It("Should quote a path that taken holds", func() {
 		taken := func(text string) bool { return text == "stand.pt" }
-		_, ok := parser.ChannelText("stand.pt", parser.Config{}, taken)
-		Expect(ok).To(BeFalse())
-		Expect(MustBeOk(parser.ChannelText("stand.tc", parser.Config{}, taken))).
-			To(Equal("stand.tc"))
+		Expect(parser.ChannelText("stand.pt", taken)).To(Equal("'stand.pt'"))
+		Expect(parser.ChannelText("stand.tc", taken)).To(Equal("stand.tc"))
+	})
+})
+
+var _ = Describe("QuoteHint", func() {
+	It("Should give the text to write", func() {
+		Expect(parser.QuoteHint("Stand A.it's")).
+			To(Equal(`to name a channel, write 'Stand A.it\'s'`))
 	})
 })

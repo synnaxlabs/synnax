@@ -16,6 +16,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"sync/atomic"
 
@@ -27,6 +28,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
@@ -41,17 +43,22 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 		// each second from 1.
 		last int
 	)
+	BeforeEach(func() {
+		DeferCleanup(func() { fs = nil })
+	})
 	BeforeEach(func() { DeferCleanup(func() { fs, key, last = nil, 0, 0 }) })
 	BeforeEach(func() { fs, key = xfs.NewMem(), GenerateChannelKey() })
-	open := func(ctx context.Context) (*cesium.DB, error) {
-		return cesium.Open(
-			ctx,
-			"",
+	// open opens the database with the identity that the root holds, or with opts in
+	// its place.
+	open := func(ctx context.Context, opts ...cesium.Option) (*cesium.DB, error) {
+		if len(opts) == 0 {
+			opts = []cesium.Option{heldIdentity(fs)}
+		}
+		return cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
-		)
+		}, opts...)...)
 	}
 	// session opens the database, runs fn on it, and closes it.
 	session := func(ctx context.Context, fn func(db *cesium.DB)) {
@@ -82,14 +89,8 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 	commitTo := func(ctx context.Context, g uint64) {
 		GinkgoHelper()
 		session(ctx, func(db *cesium.DB) {
-			if last == 0 {
-				Expect(db.CreateChannel(ctx, cesium.Channel{
-					Key:      key,
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				})).To(Succeed())
-			}
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    map[cesium.ChannelKey]telem.DataType{key: telem.TimestampT},
 				Clock:    key,
 				Channels: []cesium.ChannelKey{key},
 				Start:    telem.TimeStamp(last+1) * telem.SecondTS,
@@ -132,6 +133,7 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 		out := make(map[string][]byte)
 		var walk func(dir string)
 		walk = func(dir string) {
+			GinkgoHelper()
 			for _, info := range MustSucceed(fs.List(dir)) {
 				name := path.Join(dir, info.Name())
 				if info.IsDir() {
@@ -224,6 +226,93 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 			}.Encode(0))
 		}),
 	)
+
+	DescribeTable(
+		"Should refuse each open of a root that holds data and no head or log, "+
+			"and change no file",
+		func(ctx SpecContext, name string, also func()) {
+			commitTo(ctx, 2)
+			for _, info := range MustSucceed(fs.List("")) {
+				if ext := path.Ext(info.Name()); ext == ".head" || ext == ".log" {
+					remove(info.Name())
+				}
+			}
+			also()
+			before := files()
+			Expect(before).To(HaveKey(MatchRegexp(name)))
+			for range 2 {
+				Expect(open(ctx)).Error().To(And(
+					MatchError(place.ErrCorrupt),
+					MatchError(MatchRegexp(
+						"the root holds "+name+", and the heads and logs of its "+
+							"database are lost",
+					)),
+				))
+				Expect(files()).To(Equal(before))
+			}
+		},
+		Entry("when a segment is left", `\d+/[0-9a-f]{16}\.seg`, func() {}),
+		Entry("when a segment is left beside a create that a crash cut short",
+			`\d+/[0-9a-f]{16}\.seg`,
+			func() {
+				Expect(xfs.WriteFile(fs, log.Name(1), make([]byte, log.BlockSize))).
+					To(Succeed())
+				Expect(xfs.WriteFile(fs, checkpoint.Name(1), nil)).To(Succeed())
+			},
+		),
+		Entry("when only a part is left", `[0-9a-f]{16}\.part`, func() {
+			dir := strconv.FormatUint(uint64(key), 10)
+			for _, info := range MustSucceed(fs.List(dir)) {
+				remove(path.Join(dir, info.Name()))
+			}
+			Expect(xfs.WriteFile(fs, "0000000000000001.part", []byte{1})).
+				To(Succeed())
+		}),
+	)
+
+	It("Should convert a root that a crash cut short before a convert wrote a "+
+		"segment, part, or head as the old layout, not refuse it as lost data",
+		func(ctx SpecContext) {
+			Expect(oldlayout.Write(fs, oldlayout.Key{
+				Channel: oldlayout.Channel{
+					Key:      key,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+					Version:  3,
+				},
+				Counter: 1,
+				Pointers: []oldlayout.Pointer{{
+					TimeRange: telem.SecondTS.Range(3*telem.SecondTS + 1),
+					File:      1,
+					Size:      24,
+				}},
+				Files: map[uint16][]byte{1: telem.NewSeriesSecondsTSV(1, 2, 3).Data},
+			})).To(Succeed())
+			dir := strconv.FormatUint(uint64(key), 10)
+			Expect(xfs.WriteFile(fs, dir+"/channel", []byte{1})).To(Succeed())
+			Expect(xfs.WriteFile(fs, log.Name(1), make([]byte, log.BlockSize))).
+				To(Succeed())
+			before := files()
+			Expect(before).To(HaveKey(dir + "/meta.json"))
+			Expect(before).To(HaveKey(MatchRegexp(`\.domain$`)))
+			Expect(before).ToNot(HaveKey(MatchRegexp(`\.(seg|chk|part|head)$`)))
+			session(ctx, func(db *cesium.DB) {
+				fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))
+				var data []byte
+				for _, s := range fr.Get(key).Series {
+					data = append(data, s.Data...)
+				}
+				Expect(data).To(Equal(telem.NewSeriesSecondsTSV(1, 2, 3).Data))
+			})
+			Expect(files()).To(HaveKey(MatchRegexp(`\.head$`)))
+		})
+
+	It("Should open a new database in a root whose channel directory holds no file",
+		func(ctx SpecContext) {
+			Expect(MustSucceed(fs.Sub("1")).Exists("")).To(BeTrue())
+			session(ctx, func(*cesium.DB) {})
+			Expect(fs.Exists(checkpoint.Name(1))).To(BeTrue())
+		})
 
 	DescribeTable(
 		"Should refuse each open of a root that lost its heads or log 1, and "+
@@ -691,9 +780,10 @@ var _ = Describe("Recovery of a root with a missing log", func() {
 
 	It("Should read the newest head once when no log is lost", func(ctx SpecContext) {
 		commitTo(ctx, 2)
+		id, _ := MustSucceed2(cesium.RootIdentity(fs))
 		var reads atomic.Int64
 		fs = headReadFS{FS: fs, reads: &reads}
-		db := MustSucceed(open(ctx))
+		db := MustSucceed(open(ctx, cesium.WithIdentity(id)))
 		Expect(reads.Load()).To(BeEquivalentTo(1))
 		Expect(db.Close(ctx)).To(Succeed())
 	})

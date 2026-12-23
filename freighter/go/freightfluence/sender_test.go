@@ -11,7 +11,6 @@ package freightfluence_test
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -228,126 +227,6 @@ var _ = Describe("Sender", func() {
 					Expect(sCtx.Wait()).To(MatchError(context.Canceled))
 				},
 			)
-		})
-	})
-	Context("Multiple Streams", func() {
-		const nStreams = 5
-		var (
-			sCtx            signal.Context
-			cancel          context.CancelFunc
-			senderStream    *confluence.Stream[int]
-			receiverStreams map[string]*confluence.Stream[int]
-			clientSender    freightfluence.MapTargetedSender[int]
-		)
-		BeforeEach(func() {
-			sCtx, cancel = signal.WithCancel(context.Background())
-			senderStream = confluence.NewStream[int](nStreams)
-			clientTransport := net.StreamClient(1)
-			clientSender = make(
-				map[string]freighter.StreamSenderCloser[int],
-				nStreams,
-			)
-			receiverStreams = make(
-				map[string]*confluence.Stream[int],
-				nStreams,
-			)
-			for range nStreams {
-				stream := net.StreamServer("", 1)
-				receiverStream := confluence.NewStream[int](1)
-				stream.BindHandler(
-					func(ctx context.Context, serverStream freighter.ServerStream[int, int]) error {
-						serverCtx, cancel := signal.WithCancel(ctx)
-						defer cancel()
-						receiver := &freightfluence.Receiver[int]{
-							Receiver: serverStream,
-						}
-						receiver.OutTo(receiverStream)
-						receiver.Flow(serverCtx, confluence.CloseOutputInletsOnExit())
-						return serverCtx.Wait()
-					},
-				)
-				clientSender[stream.Address()] = MustSucceed(
-					clientTransport.Stream(sCtx, stream.Address()),
-				)
-				receiverStreams[stream.Address()] = receiverStream
-			}
-		})
-		AfterEach(func() { cancel() })
-		Describe("MapTargetedSender", func() {
-			It("Should return an error when no sender exists at the target", func(
-				ctx SpecContext,
-			) {
-				Expect(clientSender.Send(ctx, "localhost:99", 1)).
-					To(MatchError(ContainSubstring("target localhost:99 not found")))
-			})
-		})
-		Describe("BatchSwitchSender", func() {
-			It("Should route values to the correct stream", func() {
-				sender := &freightfluence.BatchSwitchSender[int, int]{}
-				sender.Senders = clientSender
-				sender.Switch = func(ctx context.Context, v int, o map[string]int) error {
-					addr := fmt.Sprintf("localhost:%v", v)
-					o[addr] = v
-					addr2 := fmt.Sprintf("localhost:%v", v+1)
-					o[addr2] = v + 1
-					return nil
-				}
-				sender.InFrom(senderStream)
-				sender.Flow(sCtx)
-				senderStream.Inlet() <- 2
-				Eventually(receiverStreams["localhost:2"].Outlet()).
-					Should(Receive(Equal(2)))
-				Eventually(receiverStreams["localhost:3"].Outlet()).
-					Should(Receive(Equal(3)))
-				senderStream.Close()
-				Expect(sCtx.Wait()).To(Succeed())
-			})
-			It("Should send each value only to the targets of its own batch", func() {
-				sender := &freightfluence.BatchSwitchSender[int, int]{}
-				sender.Senders = clientSender
-				sender.Switch = func(ctx context.Context, v int, o map[string]int) error {
-					o[fmt.Sprintf("localhost:%v", v)] = v
-					return nil
-				}
-				sender.InFrom(senderStream)
-				sender.Flow(sCtx)
-				senderStream.Inlet() <- 1
-				Eventually(receiverStreams["localhost:1"].Outlet()).
-					Should(Receive(Equal(1)))
-				senderStream.Inlet() <- 2
-				Eventually(receiverStreams["localhost:2"].Outlet()).
-					Should(Receive(Equal(2)))
-				Consistently(receiverStreams["localhost:1"].Outlet()).
-					WithTimeout(50 * time.Millisecond).
-					ShouldNot(Receive())
-				senderStream.Close()
-				Expect(sCtx.Wait()).To(Succeed())
-			})
-		})
-		It("Should exit when the context is canceled", func() {
-			sender := &freightfluence.BatchSwitchSender[int, int]{}
-			sender.Senders = clientSender
-			sender.Switch = func(ctx context.Context, v int, o map[string]int) error {
-				addr := fmt.Sprintf("localhost:%v", v)
-				o[addr] = v
-				return nil
-			}
-			sender.InFrom(senderStream)
-			sender.Flow(sCtx)
-			senderStream.Inlet() <- 2
-			cancel()
-			Expect(sCtx.Wait()).To(MatchError(context.Canceled))
-		})
-		It("Should exit when the switch returns an error", func() {
-			sender := &freightfluence.BatchSwitchSender[int, int]{}
-			sender.Senders = clientSender
-			sender.Switch = func(ctx context.Context, v int, o map[string]int) error {
-				return errors.New("error")
-			}
-			sender.InFrom(senderStream)
-			sender.Flow(sCtx)
-			senderStream.Inlet() <- 2
-			Expect(sCtx.Wait()).To(MatchError("error"))
 		})
 	})
 })

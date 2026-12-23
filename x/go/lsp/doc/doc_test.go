@@ -49,12 +49,8 @@ var _ = Describe("Doc", func() {
 			// for escaping if their content might be misread by a
 			// markdown renderer. This test documents that contract so
 			// it's not silently changed.
-			d := doc.New(
-				doc.InlineCode("foo`bar"),
-				doc.Bold("a*b"),
-				doc.Paragraph("# not a heading"),
-			)
-			Expect(d.Render()).To(Equal("`foo`bar`\n\n**a*b**\n\n# not a heading"))
+			d := doc.New(doc.Paragraph("a*b"), doc.Paragraph("# not a heading"))
+			Expect(d.Render()).To(Equal("a*b\n\n# not a heading"))
 		})
 	})
 
@@ -149,34 +145,6 @@ var _ = Describe("Doc", func() {
 		It("Should render detail with code formatting", func() {
 			d := doc.Detail("Type", "i32", true)
 			Expect(d.Render()).To(Equal("Type: `i32`"))
-		})
-	})
-
-	Describe("Hint", func() {
-		It("Should render hint with italic label", func() {
-			h := doc.Hint("Use explicit cast: i32(value)")
-			Expect(h.Render()).To(Equal("_Hint_: Use explicit cast: i32(value)"))
-		})
-	})
-
-	Describe("Bold", func() {
-		It("Should render bold text", func() {
-			b := doc.Bold("important")
-			Expect(b.Render()).To(Equal("**important**"))
-		})
-	})
-
-	Describe("Italic", func() {
-		It("Should render italic text", func() {
-			i := doc.Italic("emphasis")
-			Expect(i.Render()).To(Equal("_emphasis_"))
-		})
-	})
-
-	Describe("InlineCode", func() {
-		It("Should render inline code", func() {
-			c := doc.InlineCode("myVar")
-			Expect(c.Render()).To(Equal("`myVar`"))
 		})
 	})
 

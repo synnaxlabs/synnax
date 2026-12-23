@@ -10,8 +10,8 @@
 import type { table } from "@synnaxlabs/client";
 import { type Properties, Table } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
+import { useSelector } from "react-redux";
 
-import { Select } from "@/session/select";
 import {
   SLICE_NAME,
   type SliceState,
@@ -28,9 +28,9 @@ export interface KeyedSelectorParams extends record.Keyed<table.Key> {
 }
 
 const createSelector = <R>(selector: (params: KeyedSelectorParams) => R) => {
-  const useSelector = ({ key }: Omit<KeyedSelectorParams, "state">): R =>
-    Select.useMemo((state: StoreState) => selector({ state, key }), [key]);
-  return Table.Scope.bindHook(useSelector);
+  const useSelect = ({ key }: Omit<KeyedSelectorParams, "state">): R =>
+    useSelector((state: StoreState) => selector({ state, key }));
+  return Table.Scope.bindHook(useSelect);
 };
 
 const selectState = ({ state, key }: KeyedSelectorParams): State =>

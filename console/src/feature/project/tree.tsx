@@ -7,19 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  project,
-  type resource,
-  type Synnax as Client,
-  UnexpectedError,
-} from "@synnaxlabs/client";
+import { project, resource, UnexpectedError } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Project as Base, Synnax } from "@synnaxlabs/pluto";
 import { map } from "@synnaxlabs/x";
 
 import { ContextMenu } from "@/feature/project/ContextMenu";
-import { Group } from "@/platform/group";
 import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
 
@@ -37,7 +31,6 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
     <ContextMenu
       keys={props.selection.ids.map(({ key }) => key)}
       onRename={(record) => rename(toResource(record))}
-      editMenuItems={<Group.CreateFromSelectionItem {...props} />}
     />
   );
 };
@@ -60,26 +53,12 @@ const useOnSelect = (): ((resource: Tree.Resource) => void) => {
 
 const DROPPABLE_TYPES = new Set<resource.Type>([...Base.VISUALIZATION_TYPES, "group"]);
 
-/** Lists the projects that sit in a group. */
-export const GROUP_MEMBER: Group.Member = {
-  type: "project",
-  children: (client, key) =>
-    Tree.createSource(client.projects, { groups: [key] }, toResource),
-};
-
-/** Lists the top level of the project tree: its groups and the projects in no group. */
-export const listTreeRoot = (client: Client): Tree.Source[] => [
-  Tree.createSource(
-    client.groups,
-    { scope: "project", nested: false },
-    Tree.toResource("group"),
-  ),
-  Tree.createSource(client.projects, { grouped: false }, toResource),
-];
+// Panels are left out: the panel strip lists every one.
+export const LISTED_TYPES = Base.VISUALIZATION_TYPES.filter((type) => type !== "panel");
 
 const children: Tree.Children = ({ client, id }) => [
   Tree.createSource(client.groups, { parents: [id] }, Tree.toResource("group")),
-  ...Base.VISUALIZATION_TYPES.map((type) =>
+  ...LISTED_TYPES.map((type) =>
     Tree.createSource(
       Base.VISUALIZATIONS[type](client),
       { projects: [id.key], grouped: false },
@@ -115,7 +94,10 @@ const TreeItem = Tree.createItem({
   useRename,
   children,
   ContextMenu: TreeContextMenu,
-  canDrop: ({ moved }) => moved.every(({ id }) => DROPPABLE_TYPES.has(id.type)),
+  // Items already at the top of the project have nowhere to move.
+  canDrop: ({ moved, destination }) =>
+    moved.every(({ id }) => DROPPABLE_TYPES.has(id.type)) &&
+    moved.some(({ ancestors }) => !resource.idsEqual(ancestors[0], destination.id)),
   drop,
 });
 

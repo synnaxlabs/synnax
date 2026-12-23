@@ -197,6 +197,34 @@ var _ = Describe("ToText", func() {
 			),
 			"sensor -> gt(b=10.5) -> select() -> armed\n",
 		),
+		Entry("a float param too large for an integer literal",
+			flow(
+				[]graph.Edge{
+					edge("a", "output", "b", "a"),
+					edge("b", "output", "c", "output"),
+					edge("c", "true", "d", "input"),
+				},
+				nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 1}},
+				nodeSpec{key: "b", typ: "gt", cfg: map[string]any{"b": 1e21}},
+				nodeSpec{key: "c", typ: "select"},
+				nodeSpec{key: "d", typ: "write", cfg: map[string]any{"channel": 4}},
+			),
+			"sensor -> gt(b=1000000000000000000000.0) -> select() -> armed\n",
+		),
+		Entry("a float param too large for a signed integer literal",
+			flow(
+				[]graph.Edge{
+					edge("a", "output", "b", "a"),
+					edge("b", "output", "c", "output"),
+					edge("c", "true", "d", "input"),
+				},
+				nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 1}},
+				nodeSpec{key: "b", typ: "gt", cfg: map[string]any{"b": 1e19}},
+				nodeSpec{key: "c", typ: "select"},
+				nodeSpec{key: "d", typ: "write", cfg: map[string]any{"channel": 4}},
+			),
+			"sensor -> gt(b=10000000000000000000.0) -> select() -> armed\n",
+		),
 		Entry("a function of the graph",
 			func() graph.Graph {
 				g := flow(
@@ -531,22 +559,33 @@ var _ = Describe("ToText", func() {
 		),
 	)
 
-	DescribeTable(
-		"Should not write a channel name that does not resolve to its channel",
-		func(ctx SpecContext, ch symbol.Symbol, g graph.Graph) {
-			ch.Kind, ch.Type = symbol.KindChannel, types.Chan(types.F32())
-			root := NewRoot(textChannels.With(ch))
-			Expect(graph.ToText(ctx, g, root)).Error().To(SatisfyAll(
+	It(
+		"Should not write the name of a channel in a folder that a top-level channel has",
+		func(ctx SpecContext) {
+			root := NewRoot(textChannels.With(symbol.Symbol{
+				Name: "sensor",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.F32()),
+				ID:   20,
+			}))
+			Expect(graph.ToText(ctx, readTo(20, "select", "output", nil), root)).
+				Error().To(SatisfyAll(
 				MatchError(graph.ErrNoText),
 				MatchError(ContainSubstring(
-					"the name "+ch.Name+" of the channel of node a (on)",
+					"the name sensor of the channel of node a (on)",
 				)),
 			))
 		},
-		Entry("a channel in a folder whose name a top-level channel has",
-			symbol.Symbol{Name: "sensor", ID: 20},
-			readTo(20, "select", "output", nil),
-		),
+	)
+
+	DescribeTable(
+		"Should quote a channel name that Arc does not read as its channel",
+		func(ctx SpecContext, ch symbol.Symbol, g graph.Graph) {
+			ch.Kind, ch.Type = symbol.KindChannel, types.Chan(types.F32())
+			root := NewRoot(textChannels.With(ch))
+			Expect(graph.ToText(ctx, g, root)).
+				To(ContainSubstring("'" + ch.Name + "' -> "))
+		},
 		Entry("a channel whose name is not an identifier",
 			symbol.Symbol{Name: "my-sensor", ID: 20},
 			readTo(20, "select", "output", nil),

@@ -15,8 +15,7 @@ from console.table import Table
 from framework.utils import (
     assert_envelope,
     assert_link_format,
-    create_indexed_channel,
-    create_time_index,
+    create_channel,
     get_fixture_path,
 )
 from x import random_name
@@ -26,7 +25,6 @@ class TableLifecycle(ConsoleCase):
     """Test table lifecycle operations."""
 
     suffix: str
-    idx_name: str
     data_name: str
     main_table_name: str | None
     main_table_link: str
@@ -50,15 +48,12 @@ class TableLifecycle(ConsoleCase):
 
     def setup_channels(self) -> None:
         """Create test channels for value cell telemetry."""
-        self.idx_name = f"table_test_idx_{self.suffix}"
         self.data_name = f"table_test_data_{self.suffix}"
 
-        index_ch = create_time_index(self.client, self.idx_name)
-        create_indexed_channel(
+        create_channel(
             self.client,
             self.data_name,
             data_type=sy.DataType.FLOAT32,
-            index_key=index_ch.key,
         )
 
     def run(self) -> None:
@@ -71,6 +66,7 @@ class TableLifecycle(ConsoleCase):
         self.test_add_rows_and_columns(table)
         self.test_delete_rows_and_columns(table)
         self.test_add_redlines(table)
+        self.test_show_sparkline(table)
 
         # Save link + name, then close
         self.main_table_link = table.copy_link()
@@ -119,7 +115,7 @@ class TableLifecycle(ConsoleCase):
         finally:
             interaction.close()
 
-        self.client.channels.delete([self.idx_name, self.data_name])
+        self.client.channels.delete(self.data_name)
 
     def test_add_rows_and_columns(self, table: Table) -> None:
         """Test adding rows and columns to a table."""
@@ -177,6 +173,17 @@ class TableLifecycle(ConsoleCase):
         assert thresholds == ["10", "90"], (
             f"Thresholds should be ['10', '90'], got {thresholds}"
         )
+
+    def test_show_sparkline(self, table: Table) -> None:
+        """Test showing a sparkline in a value cell and moving its number."""
+        self.log("Testing sparkline in value cell")
+
+        table.show_sparkline(row=1, col=0)
+        table.expect_value_position(row=1, col=0, position="Left")
+        table.set_value_position(row=1, col=0, position="Bottom right")
+        # Another cell takes the form, so the first one reads its stored settings.
+        table.select_cell(0, 0)
+        table.expect_value_position(row=1, col=0, position="Bottom right")
 
     def test_open_table_from_resources(self) -> None:
         """Test opening a table by double-clicking in the project resources toolbar."""

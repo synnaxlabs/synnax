@@ -916,9 +916,9 @@ var _ = Describe("Service", func() {
 		var dir string
 		BeforeEach(func() { dir = GinkgoT().TempDir() })
 
-		// listen returns a listener at address that presents a certificate that
+		// listen returns a listener at localhost:9090 that presents a certificate that
 		// expires after lifetime, from files that writeListener replaces.
-		listen := func(address string, lifetime time.Duration) certificate.Listener {
+		listen := func(lifetime time.Duration) certificate.Listener {
 			GinkgoHelper()
 			writeListener(dir, lifetime, time.Now())
 			src := MustSucceed(certfile.NewSource(
@@ -926,7 +926,7 @@ var _ = Describe("Service", func() {
 				filepath.Join(dir, "node.crt"),
 				filepath.Join(dir, "node.key"),
 			))
-			return certificate.Listener{Address: address, Source: src}
+			return certificate.Listener{Address: "localhost:9090", Source: src}
 		}
 
 		It("Should report the expiry of each CA in the CA file", func(ctx SpecContext) {
@@ -971,7 +971,7 @@ var _ = Describe("Service", func() {
 		It("Should report the certificate of each listener", func(ctx SpecContext) {
 			e := newEnv(ctx, telem.Hour, certificate.ServiceConfig{
 				Listeners: []certificate.Listener{
-					listen("localhost:9090", -24*time.Hour),
+					listen(-24 * time.Hour),
 				},
 			})
 			Eventually(func(g Gomega) {
@@ -1384,7 +1384,7 @@ var _ = Describe("Service", func() {
 						cert.NewLoader(cert.LoaderConfig{CertsDir: dir}),
 					),
 					Listeners: []certificate.Listener{
-						listen("localhost:9090", time.Hour),
+						listen(time.Hour),
 					},
 				})
 				Eventually(func() []status.Key { return lo.Keys(e.own(ctx)) }).
@@ -1395,7 +1395,7 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				e := newEnv(ctx, 5*telem.Millisecond, certificate.ServiceConfig{
 					Listeners: []certificate.Listener{
-						listen("localhost:9090", time.Hour),
+						listen(time.Hour),
 					},
 				})
 				message := func() string {
@@ -1453,7 +1453,7 @@ var _ = Describe("Service", func() {
 						cert.NewLoader(cert.LoaderConfig{CertsDir: dir}),
 					),
 					Listeners: []certificate.Listener{
-						listen("localhost:9090", time.Hour),
+						listen(time.Hour),
 					},
 				})
 				e.setOwn(ctx, caKey)
@@ -1468,7 +1468,7 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				e := newEnv(ctx, 5*telem.Millisecond, certificate.ServiceConfig{
 					Listeners: []certificate.Listener{
-						listen("localhost:9090", time.Hour),
+						listen(time.Hour),
 					},
 				})
 				e.setOwn(ctx, "node:1:certificate:localhost:9091")

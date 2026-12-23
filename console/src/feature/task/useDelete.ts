@@ -9,13 +9,12 @@
 
 import { arc, channel, type task } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Access, Arc, type Flux, Synnax, Task } from "@synnaxlabs/pluto";
-import { array, errors, unique } from "@synnaxlabs/x";
+import { Access, Arc, Synnax, Task } from "@synnaxlabs/pluto";
+import { errors, unique } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 
 import { ownedChannelsOf } from "@/feature/task/types";
 import { Modals } from "@/platform/modals";
-import { Session } from "@/session";
 
 const DELETE_CONCURRENCY = 8;
 
@@ -69,13 +68,7 @@ export const useDelete = (): ((tasks: task.Task[]) => void) => {
   const client = Synnax.use();
   const confirmDelete = Modals.useConfirmDelete({ type: "Task" });
   const canDeleteChannels = Access.useDeleteGranted(channel.TYPE_RESOURCE_ID);
-  const dispatch = Session.useDispatch();
-  const { update: deleteArcs } = Arc.useDelete({
-    beforeUpdate: async ({ data }: Flux.BeforeUpdateParams<arc.Key | arc.Key[]>) => {
-      dispatch(Session.Arc.remove({ keys: array.toArray(data) }));
-      return data;
-    },
-  });
+  const { update: deleteArcs } = Arc.useDelete();
   const { updateAsync: deleteTasks } = Task.useDelete();
   const handleError = Status.useErrorHandler();
   const addStatus = Status.useAdder();
