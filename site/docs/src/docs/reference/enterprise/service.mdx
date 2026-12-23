@@ -154,6 +154,18 @@ icacls C:\ProgramData\Synnax\data /setowner *S-1-5-32-544 /T
 icacls C:\ProgramData\Synnax\data\* /reset /T
 ```
 
+The service also logs a warning at each start while another account owns `config.yaml`.
+Check the file, then run these commands as an administrator:
+
+```powershell
+icacls C:\ProgramData\Synnax\config.yaml /setowner *S-1-5-32-544
+icacls C:\ProgramData\Synnax\config.yaml /reset
+```
+
+`synnax service install` does not use a `config.yaml` that another account owns. It
+renames the file to `config.yaml.unchecked` and stops with an error. To keep the
+settings, copy the file to `config.yaml`, check the copy, and run the command again.
+
 After the first start, the service keeps access that you give an account on the folder
 itself, or on a file or folder in it. For example, to let a backup account read the
 data, run this as an administrator:

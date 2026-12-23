@@ -12,8 +12,11 @@
 package service
 
 import (
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -46,9 +49,63 @@ func ConfigDir() string {
 // ConfigPath returns the full path to the service config file.
 func ConfigPath() string { return filepath.Join(ConfigDir(), "config.yaml") }
 
-func makeConfigDir(dir string) error {
-	_, err := xfs.RestrictDir(dir)
-	return err
+// prepareConfig makes the folder of the config file at path, and closes it to other
+// accounts. The service runs with the rights of SYSTEM and trusts that file, so
+// prepareConfig returns an error when another account owns it.
+func prepareConfig(out io.Writer, path string) error {
+	dir := filepath.Dir(path)
+	restriction, err := xfs.RestrictDir(dir)
+	if err != nil {
+		return err
+	}
+	if restriction.Foreign != "" {
+		if _, err = fmt.Fprintf(
+			out,
+			"Warning: another account owns %s and can change the access to it. Check "+
+				"all files in %s, then make the Administrators group their owner.\n",
+			restriction.Foreign,
+			dir,
+		); err != nil {
+			return err
+		}
+	}
+	owner, err := xfs.OwnerSID(path)
+	if err != nil {
+		return errors.Skip(err, os.ErrNotExist)
+	}
+	trusted, err := xfs.TrustedSIDs()
+	if err != nil || slices.Contains(trusted, owner.String()) {
+		return err
+	}
+	return setAside(path)
+}
+
+// setAside renames the config file at path, which another account owns, and returns an
+// error that says what to do.
+func setAside(path string) error {
+	unchecked := path + ".unchecked"
+	// A rename replaces a file that has the new name.
+	if _, err := os.Lstat(unchecked); err == nil {
+		return errors.Newf(
+			"another account owns %s, so the service does not use it, and %s is in the "+
+				"way of its new name. Check the two files and move them out of the "+
+				"folder. Then install the service again",
+			path,
+			unchecked,
+		)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := os.Rename(path, unchecked); err != nil {
+		return err
+	}
+	return errors.Newf(
+		"another account owned %s, so the service does not use it. It is now %s. To "+
+			"keep its settings, copy it to the old name and check the copy. Then "+
+			"install the service again",
+		path,
+		unchecked,
+	)
 }
 
 // Is returns true if the current process is running as a Windows Service.
@@ -77,7 +134,7 @@ func customize(_, installCmd *cobra.Command) {
 	)
 }
 
-func install() error {
+func install(out io.Writer) error {
 	if err := requireAdministrator(); err != nil {
 		return err
 	}
@@ -91,7 +148,7 @@ func install() error {
 	if err = resolvePaths(); err != nil {
 		return errors.Wrap(err, "failed to resolve the service paths")
 	}
-	if err = WriteConfig(ConfigPath()); err != nil {
+	if err = WriteConfig(out, ConfigPath()); err != nil {
 		return errors.Wrap(err, "failed to write config")
 	}
 	startType := installation.StartTypeManual

@@ -10,6 +10,7 @@
 package service
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 
@@ -31,11 +32,15 @@ var configKeysToExclude = set.New("auto-start", "delayed-start")
 // excluding service-specific flags like auto-start and delayed-start. It writes fips
 // only when a flag, an environment variable, or a config file sets it. If a config
 // file already exists, it is preserved to avoid overwriting user-customized settings
-// during reinstallation. On Windows, only SYSTEM, the local Administrators group, and
-// the user of this process can open the folder of path after WriteConfig, also when the
-// file exists.
-func WriteConfig(path string) error {
-	if err := makeConfigDir(filepath.Dir(path)); err != nil {
+// during reinstallation.
+//
+// On Windows, only SYSTEM, the local Administrators group, and the user of this process
+// can open the folder of path after WriteConfig, also when the file exists. When
+// another account owns the file, WriteConfig renames it, writes no file, and returns an
+// error that says what to do. It writes a warning to out when another account owns
+// something in the folder.
+func WriteConfig(out io.Writer, path string) error {
+	if err := prepareConfig(out, path); err != nil {
 		return err
 	}
 	exists, err := xos.FileExists(path)
