@@ -19,9 +19,12 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
 
@@ -312,6 +315,7 @@ const extraTimesStatusKey = "channel_extra_times"
 // CopyExtraTimes makes each copy that RetireIndexes left to do, and clears its mark. A
 // copy that a crash or an error ended goes on where it stopped. A copy that fails
 // raises a warning status that names its clock and keeps its mark for the next start.
+// Until then, CheckOwedTimes refuses the channel that the copy goes to.
 // CopyExtraTimes returns an error when it cannot read or write the marks, and when ctx
 // ends. It runs outside a transaction, since storage follows none, and before any
 // writer opens.
@@ -320,7 +324,10 @@ func (s *Service) CopyExtraTimes(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var failed []string
+	var (
+		failed []string
+		owed   = make(map[Key]string)
+	)
 	for _, key := range slices.Sorted(maps.Keys(clocks)) {
 		c := clocks[key]
 		if c.Extra == nil {
@@ -339,6 +346,7 @@ func (s *Service) CopyExtraTimes(ctx context.Context) error {
 				zap.Error(err),
 			)
 			failed = append(failed, fmt.Sprintf("`%s`: %s", c.Path, err.Error()))
+			owed[*c.Extra] = c.Path
 			continue
 		}
 		s.cfg.L.Info(
@@ -356,6 +364,9 @@ func (s *Service) CopyExtraTimes(ctx context.Context) error {
 			return err
 		}
 	}
+	s.mu.Lock()
+	s.mu.owedTimes = owed
+	s.mu.Unlock()
 	return s.db.WithTx(ctx, func(tx gorp.Tx) error {
 		w := s.cfg.Status.NewWriter(tx)
 		if len(failed) == 0 {
@@ -371,6 +382,25 @@ func (s *Service) CopyExtraTimes(ctx context.Context) error {
 			Time: telem.Now(),
 		})
 	})
+}
+
+// CheckOwedTimes returns an Error that wraps validate.ErrValidation for a channel of
+// keys that CopyExtraTimes failed to copy times to. A write to the channel or a delete
+// of it would lose those times.
+func (s *Service) CheckOwedTimes(keys ...Key) error {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, key := range keys {
+		if path, ok := s.mu.owedTimes[key]; ok {
+			return channel.Error{Key: key, Err: errors.Wrapf(
+				validate.ErrValidation,
+				"the Core still copies old times of `%s` to this channel. Start the "+
+					"Core again to finish the copy",
+				path,
+			)}
+		}
+	}
+	return nil
 }
 
 // RetiredClocks returns the entry of each index channel that the upgrade from v0.62

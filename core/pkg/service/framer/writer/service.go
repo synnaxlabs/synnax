@@ -103,9 +103,10 @@ const (
 )
 
 // NewStream opens a StreamWriter for the channels in cfg, driven through confluence
-// inlet requests and outlet responses. It returns an error if cfg is invalid, any
-// channel in cfg.Keys cannot be resolved, or any channel in cfg.Keys is reserved. It is
-// NewTimedStream for a caller that does not write the time of its samples.
+// inlet requests and outlet responses. It returns an error if cfg is invalid, or if any
+// channel in cfg.Keys cannot be resolved, is reserved, or fails
+// channel.Service.CheckOwedTimes. It is NewTimedStream for a caller that does not write
+// the time of its samples.
 func (s *Service) NewStream(ctx context.Context, cfg Config) (StreamWriter, error) {
 	w, _, err := s.NewTimedStream(ctx, cfg)
 	return w, err
@@ -129,6 +130,9 @@ func (s *Service) NewTimedStream(
 				)
 			}
 		}
+	}
+	if err := s.cfg.Channel.CheckOwedTimes(keys...); err != nil {
+		return nil, nil, err
 	}
 	var channels []channel.Channel
 	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {

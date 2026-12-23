@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -30,6 +31,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("RetiringIndexes", func() {
@@ -603,6 +605,37 @@ var _ = Describe("RetireIndexes", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 		}
 
+		// failCopy makes the copy of the stamps of index to bare fail: storage refuses
+		// a
+		// copy to a channel that holds other samples.
+		failCopy := func(ctx SpecContext) {
+			GinkgoHelper()
+			keys := []cesium.ChannelKey{uint32(empty.Key()), uint32(bare.Key())}
+			w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    keys[0],
+				Types: map[cesium.ChannelKey]telem.DataType{
+					keys[0]: telem.TimestampT,
+					keys[1]: telem.Float64T,
+				},
+				Start: telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(1), telem.NewSeriesV(1.0),
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(inTx(ctx, func(w channel.Writer) error {
+				return w.RetireIndexes(
+					ctx,
+					channel.Keys{index.Key()},
+					nil,
+					map[channel.Key]channel.Key{index.Key(): bare.Key()}, nil,
+				)
+			})).To(Succeed())
+			Expect(svc.CopyExtraTimes(ctx)).To(Succeed())
+		}
+
 		BeforeEach(func(ctx SpecContext) {
 			// Two stamps with no sample of data: event marks.
 			stamp(ctx, index.Key(), 5, 7)
@@ -739,17 +772,8 @@ var _ = Describe("RetireIndexes", func() {
 		It("Should warn of a copy that fails, and keep its times until it is made",
 			func(ctx SpecContext) {
 				StartRun(svc.Run)
-				// Storage refuses a copy to a channel that holds other samples.
-				Expect(inTx(ctx, func(w channel.Writer) error {
-					return w.RetireIndexes(
-						ctx,
-						channel.Keys{index.Key()},
-						nil,
-						map[channel.Key]channel.Key{index.Key(): data.Key()}, nil,
-					)
-				})).To(Succeed())
-				Expect(svc.CopyExtraTimes(ctx)).To(Succeed())
-				Expect(owed(ctx, index.Key())).To(HaveValue(Equal(data.Key())))
+				failCopy(ctx)
+				Expect(owed(ctx, index.Key())).To(HaveValue(Equal(bare.Key())))
 				var warning status.Status[any]
 				Expect(
 					gorp.BindValue(gorp.NewRetrieve[status.Key, *status.Status[any]]().
@@ -772,6 +796,33 @@ var _ = Describe("RetireIndexes", func() {
 				Expect(node.Storage.TS.Keys()).To(ContainElement(liveKey(index.Key())))
 			},
 		)
+
+		It("Should refuse the channel of a copy that failed, until it is made", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.CheckOwedTimes(bare.Key())).To(Succeed())
+			failCopy(ctx)
+			refused := MatchError(distchannel.Error{Key: bare.Key(), Err: errors.Wrap(
+				validate.ErrValidation,
+				"the Core still copies old times of `daq.clock` to this channel. Start "+
+					"the Core again to finish the copy",
+			)})
+			Expect(svc.CheckOwedTimes(data.Key(), bare.Key())).To(refused)
+			Expect(svc.CheckOwedTimes(data.Key(), index.Key())).To(Succeed())
+			Expect(inTx(ctx, func(w channel.Writer) error {
+				return w.Delete(ctx, bare.Key(), false)
+			})).To(refused)
+			Expect(gorp.NewUpdate[channel.Key, *channel.RetiredClock]().
+				Where(gorp.MatchKeys[channel.Key, *channel.RetiredClock](index.Key())).
+				Change(func(
+					_ gorp.Context, c *channel.RetiredClock,
+				) *channel.RetiredClock {
+					c.Extra = nil
+					return c
+				}).Exec(ctx, node.DB)).To(Succeed())
+			Expect(svc.CopyExtraTimes(ctx)).To(Succeed())
+			Expect(svc.CheckOwedTimes(bare.Key())).To(Succeed())
+		})
 
 		DescribeTable("Should copy each stamp after a delete of samples over it",
 			func(ctx SpecContext, tr telem.TimeRange) {
