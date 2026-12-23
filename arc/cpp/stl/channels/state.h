@@ -85,6 +85,10 @@ struct Read {
     std::vector<std::uint64_t> writers;
 };
 
+/// @brief appends the samples of src to dest, and copies src when dest is null.
+/// @throws std::runtime_error when the two have different data types.
+void append_series(Series &dest, const Series &src);
+
 /// @brief returns the first of n consecutive stamps that the clock of the current cycle
 /// gives out.
 using ReserveStamps = std::function<x::telem::Timestamp(size_t n)>;
@@ -182,6 +186,8 @@ class State {
     std::unordered_map<types::ChannelKey, Buffer> reads;
     /// @brief the most series ingested for one channel since the last clear_reads.
     std::uint64_t most = 0;
+    /// @brief true from join_series to the next clear_reads.
+    bool joins = false;
     /// @brief holds each channel and clock that a digest or a group names. Storage or
     /// a calculator picks every other clock, and a channel can leave such a clock for
     /// good.
@@ -459,14 +465,14 @@ public:
     /// many cycles each source has given all of them.
     [[nodiscard]] std::uint64_t most_added() const { return this->most; }
 
-    /// @brief joins the series that ingest added to a channel since the last
-    /// clear_reads into one, so a source gives all of their samples in one cycle. A
-    /// frame has several series of a channel when their alignments do not follow each
-    /// other, as the outputs of a calculation with no leading input do not. Only the
-    /// first sample of a joined series has its own alignment, so the time of each
-    /// series joins with it. Series stay apart unless each has the clock and the data
-    /// type of the first, and came with a time of its own beside the channels.
-    void join_series();
+    /// @brief makes each source give all of its series at once until the next
+    /// clear_reads: one series with exactly the samples that it would give if each
+    /// series had a cycle of its own. A frame has several series of a channel when
+    /// their alignments do not follow each other, as the outputs of a calculation with
+    /// no leading input do not. Series with no clock still get one cycle each.
+    void join_series() { this->joins = true; }
+    /// @brief reports whether join_series holds in this cycle.
+    [[nodiscard]] bool joins_series() const { return this->joins; }
 
     void reset();
 };
