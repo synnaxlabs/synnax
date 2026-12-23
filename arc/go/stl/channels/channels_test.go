@@ -1148,7 +1148,8 @@ var _ = Describe("Channel", func() {
 			clocks = map[uint32]uint32{10: 99, 12: 99, 14: 99, 16: 99, 30: 31}
 		)
 		// Channels 10/12/14/16 share clock 99; 30 is on channel 31, a time channel that
-		// is its own clock; 40 has none. Node keys s0..s7 let a test bind up to eight `on` sources.
+		// is its own clock; 40 has none. Node keys s0..s7 let a test bind up to eight
+		// `on` sources.
 		BeforeEach(func(ctx SpecContext) {
 			g := graph.Graph{
 				Nodes: []graph.Node{

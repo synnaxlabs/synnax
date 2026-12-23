@@ -2224,14 +2224,11 @@ var _ = Describe("Task", func() {
 		It("Should fire such an Arc in a store with a channel named time", func(
 			ctx SpecContext,
 		) {
-			named := channel.Channel{
-				Name:     "time",
-				Virtual:  true,
-				DataType: telem.TimestampT,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &named)
-			})).To(Succeed())
+			// Only a channel from an earlier version has this name.
+			named := createVirtualCh(ctx, "named", telem.TimestampT)
+			named.Name = "time"
+			Expect(gorp.WrapWriter[channel.Key, *channel.Channel](db).Set(ctx, named)).
+				To(Succeed())
 			DeferCleanup(func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Delete(ctx, named.Key(), true)
@@ -5434,7 +5431,7 @@ var _ = Describe("Task", func() {
 				Start:          telem.Now(),
 				Authorities:    []control.Authority{a},
 				Sync:           new(true),
-				ArrivalTimed:   new(true),
+				ArrivalTimed:   new(!ch.Virtual),
 				ControlSubject: testSubject,
 			}))
 			ok := MustSucceed(w.Write(sample(ch, 99)))
@@ -5743,7 +5740,7 @@ var _ = Describe("Task", func() {
 									control.Authority(1),
 								},
 								Sync:           new(true),
-								ArrivalTimed:   new(true),
+								ArrivalTimed:   new(!c.Virtual),
 								ControlSubject: testSubject,
 							},
 						))
@@ -5831,7 +5828,7 @@ var _ = Describe("Task", func() {
 									control.Authority(1),
 								},
 								Sync:           new(true),
-								ArrivalTimed:   new(true),
+								ArrivalTimed:   new(!c.Virtual),
 								ControlSubject: testSubject,
 							},
 						))
