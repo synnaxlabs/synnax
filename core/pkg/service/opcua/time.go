@@ -123,14 +123,14 @@ func restoreTimeEntry(
 	old msgpack.EncodedJSON,
 	c *ReadConfig,
 ) error {
-	if c.Time == nil {
-		return nil
-	}
 	var before struct {
 		Channels []v2.ReadChannel `json:"channels"`
 	}
 	if err := old.Unmarshal(&before); err != nil {
 		return err
+	}
+	if c.Time == nil {
+		return restoreTimeChannels(ctx, tx, before.Channels, c)
 	}
 	at := slices.IndexFunc(before.Channels, func(ch v2.ReadChannel) bool {
 		return ch.IsIndex && !ch.Disabled
