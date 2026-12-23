@@ -2199,6 +2199,156 @@ var _ = Describe("Task", func() {
 			)
 		})
 
+		It("MEASURES starts beside a running stream", func(ctx SpecContext) {
+			value, stamp := createTimed(ctx, "temp_f")
+			silent := createVirtualCh(ctx, "silent", telem.TimestampT)
+			drain := func(responses <-chan framer.StreamerResponse) {
+				go func() {
+					for range responses {
+					}
+				}()
+			}
+			other, stopOther := openTestStreamer(ctx, channel.Keys{value.Key()}, 100)
+			drain(other)
+			var (
+				mu    sync.Mutex
+				sent  = map[telem.TimeStamp]uint8{}
+				done  = make(chan struct{})
+				ended = make(chan struct{})
+				w     = openWriter(ctx, telem.Now())
+			)
+			go func() {
+				defer GinkgoRecover()
+				defer close(ended)
+				last := telem.Now()
+				for i := 0; ; i++ {
+					select {
+					case <-done:
+						return
+					case <-time.After(time.Millisecond):
+					}
+					last = max(last+telem.MillisecondTS, telem.Now())
+					mu.Lock()
+					sent[last] = uint8(i+1) * 2
+					mu.Unlock()
+					stamps := make([]telem.TimeStamp, i%256+1)
+					stamps[i%256] = last
+					write(w, stamps, i%256, 1)
+				}
+			}()
+			count := func(name string, starts int, read channel.Channel) {
+				GinkgoHelper()
+				kept := createVirtualCh(ctx, "kept", telem.Uint8T)
+				keptTime := createVirtualCh(ctx, "kept_time", telem.TimestampT)
+				responses, stop := openTestStreamer(
+					ctx, channel.Keys{kept.Key(), keptTime.Key()}, 10000,
+				)
+				t := newTask(ctx, newTextFactory(
+					ctx, keepText(value, value, read, kept.Name, keptTime.Name),
+				))
+				var readings, zero, wrong, right, first int
+				take := func(res framer.StreamerResponse) (n int) {
+					values, times := res.Frame.Get(
+						kept.Key(),
+					), res.Frame.Get(
+						keptTime.Key(),
+					)
+					for i, s := range times.Series {
+						vs := values.Series[i].Unmarshal[uint8]()
+						for j, st := range s.Unmarshal[telem.TimeStamp]() {
+							mu.Lock()
+							want, ok := sent[st]
+							mu.Unlock()
+							n++
+							switch {
+							case st == 0:
+								zero++
+							case !ok || want != vs[j]:
+								wrong++
+							default:
+								right++
+							}
+						}
+					}
+					return n
+				}
+				began := time.Now()
+				for range starts {
+					Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+					got := 0
+					for got == 0 {
+						var res framer.StreamerResponse
+						Eventually(responses, "5s").Should(Receive(&res))
+						got = take(res)
+					}
+					first++
+					readings += got
+					Expect(t.Exec(ctx, task.Command{Type: "stop"})).To(Succeed())
+					for quiet := false; !quiet; {
+						select {
+						case res := <-responses:
+							readings += take(res)
+						case <-time.After(3 * time.Millisecond):
+							quiet = true
+						}
+					}
+				}
+				stop()
+				fmt.Printf(
+					"COUNT %s starts=%d with_reading=%d readings=%d zero=%d wrong=%d right=%d in %s\n",
+					name,
+					starts,
+					first,
+					readings,
+					zero,
+					wrong,
+					right,
+					time.Since(began),
+				)
+			}
+			count("control_silent", 5, *silent)
+			count("arc", 200, stamp)
+			var alone, both, onlyTime, firstAlone int
+			for range 200 {
+				responses, stop := openTestStreamer(
+					ctx, channel.Keys{value.Key(), stamp.Key()}, 1000,
+				)
+				for i := range 5 {
+					var res framer.StreamerResponse
+					Eventually(responses, "5s").Should(Receive(&res))
+					v, ts := res.Frame.Get(value.Key()).
+						Len(),
+						res.Frame.Get(stamp.Key()).
+							Len()
+					switch {
+					case v > 0 && ts == 0:
+						alone++
+						if i == 0 {
+							firstAlone++
+						}
+					case v == 0 && ts > 0:
+						onlyTime++
+					case v > 0 && v == ts:
+						both++
+					}
+				}
+				stop()
+			}
+			fmt.Printf(
+				"COUNT stream opens=200 frames both=%d value_alone=%d (first frame %d) time_alone=%d\n",
+				both,
+				alone,
+				firstAlone,
+				onlyTime,
+			)
+			close(done)
+			<-ended
+			stopOther()
+			mu.Lock()
+			fmt.Printf("COUNT samples=%d\n", len(sent))
+			mu.Unlock()
+		})
+
 		DescribeTable("Should act on a sample of a value and its time",
 			func(ctx SpecContext, source string, want ...uint8) {
 				value, stamp := createTimed(ctx, "temp_f")
