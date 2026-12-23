@@ -23,7 +23,6 @@ import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
-import { Panel } from "@/feature/panel";
 import { Project } from "@/feature/project";
 import { Rack } from "@/feature/rack";
 import { RTSP } from "@/feature/rtsp";
@@ -59,13 +58,11 @@ const GROUP_MEMBERS: Group.Member[] = [
   UDP.GROUP_MEMBER,
   WebSocket.GROUP_MEMBER,
   RTSP.GROUP_MEMBER,
-  Project.GROUP_MEMBER,
   Schematic.GROUP_MEMBER,
   LinePlot.GROUP_MEMBER,
   Log.GROUP_MEMBER,
   Table.GROUP_MEMBER,
   Video.GROUP_MEMBER,
-  Panel.GROUP_MEMBER,
 ];
 
 const TREE_ITEMS: Tree.Items = {
@@ -91,7 +88,6 @@ const TREE_ITEMS: Tree.Items = {
   ...Group.createTreeItems(GROUP_MEMBERS),
   ...LinePlot.TREE_ITEMS,
   ...Log.TREE_ITEMS,
-  ...Panel.TREE_ITEMS,
   ...Project.TREE_ITEMS,
   ...Rack.TREE_ITEMS,
   ...Schematic.TREE_ITEMS,
