@@ -958,7 +958,13 @@ var _ = Describe("Handoff", func() {
 				Expect(stored(ctx, data)).To(Equal(int64(2)))
 				Expect(first.Close(ctx)).To(SatisfyAll(
 					MatchError(cesium.ErrSamplesDropped),
-					MatchError(ContainSubstring("channel <%d>: count 3:", data)),
+					MatchError(ContainSubstring(
+						"channel <%d>: count 3: dropped samples with no timestamps "+
+							"from channel <%d>: write and commit its samples before "+
+							"the other channel moves to another writer",
+						data,
+						clock,
+					)),
 				))
 				for _, open := range []*cesium.Writer{w, holder} {
 					Expect(open.Close(ctx)).To(Succeed())

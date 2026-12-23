@@ -304,7 +304,7 @@ var _ = Describe("Pause moves", func() {
 				)).Error().To(And(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
-						fmt.Sprintf("channel <%d>: needs the index", d1),
+						fmt.Sprintf("channel <%d>: needs timestamps", d1),
 					)),
 					Not(MatchError(ContainSubstring(fmt.Sprintf("channel <%d>", d2)))),
 				))

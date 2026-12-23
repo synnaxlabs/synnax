@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 	"sync"
@@ -20,6 +21,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
@@ -196,6 +198,73 @@ var _ = Describe("Writers timed by a source", func() {
 			Expect(stored[0].TimeRange).To(Equal(sec(11).Range(sec(13) + 1)))
 		}
 		Expect(reports).ToNot(Receive())
+	})
+
+	It("Should name the source in the report of the samples that it drops", func(
+		ctx SpecContext,
+	) {
+		writeSource(ctx, 10)
+		w := openTimeOf(ctx, 10, a)
+		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2, 3), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(SatisfyAll(
+			MatchError(cesium.ErrSamplesDropped),
+			MatchError(fmt.Sprintf(
+				"channel <%d>: count 2: dropped samples with no timestamps from "+
+					"channel <%d>: write and commit its samples before you close "+
+					"this writer",
+				a,
+				src,
+			)),
+		))
+	})
+
+	It("Should name the source in the refusal of a write past the samples that it "+
+		"keeps", func(ctx SpecContext) {
+		openDB(ctx, xfs.NewMem(), cesium.WithLogDeleteReserve(log.MinDeleteReserve))
+		source := openSource(ctx, 10)
+		w := openTimeOf(ctx, 10, a)
+		const samples = 4096
+		var err error
+		for range 64 {
+			if _, _, err = w.Write(
+				ctx, values([]cesium.ChannelKey{a}, make([]int64, samples)...), nil,
+			); err != nil {
+				break
+			}
+		}
+		Expect(err).To(SatisfyAll(
+			MatchError(cesium.ErrSamplesDropped),
+			MatchError(fmt.Sprintf(
+				"channel <%d>: count %d: refused samples with no timestamps from "+
+					"channel <%d>: the writer keeps no more such samples; write and "+
+					"commit its samples before you write more",
+				a,
+				samples,
+				src,
+			)),
+		))
+		Expect(w.Close(ctx)).To(Succeed())
+		Expect(source.Close(ctx)).To(Succeed())
+	})
+
+	It("Should name the channel that a frame leaves out, and no clock", func(
+		ctx SpecContext,
+	) {
+		writeSource(ctx, 10, 11)
+		w := openTimeOf(ctx, 10, a, b)
+		refused := MatchError(ContainSubstring(
+			"channel <%d>: frame has no series for the channel, but has one for a "+
+				"channel that shares its timestamps",
+			b,
+		))
+		Expect(w.Write(ctx, values([]cesium.ChannelKey{a}, 1), nil)).
+			Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			refused,
+			Not(MatchError(ContainSubstring("channel <%d>", idx))),
+		))
+		Expect(w.Close(ctx)).To(refused)
 	})
 
 	It("Should find the sample at start in a part", func(ctx SpecContext) {
