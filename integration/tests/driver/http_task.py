@@ -21,7 +21,6 @@ from tests.driver.task import (
     WriteTaskCase,
     assert_sample_counts_in_range,
     collect_samples,
-    create_json_read,
 )
 from x import http
 
@@ -33,16 +32,55 @@ def create_read_endpoint(
     bindings: list[tuple[sy.icd.JSONField, int]],
     method: http.Method = "GET",
     time: sy.icd.JSONField | None = None,
+    parameters: list[tuple[sy.icd.HTTPParameter, str | None]] | None = None,
 ) -> sy.http.ReadEndpoint:
-    """Create an ICD with one JSON message, named after path, that holds the fields of
-    bindings. Return an endpoint at path that reads its response as that message.
+    """Create an ICD with a request, named after method and path, that has no body, and
+    one JSON reply that holds the fields of bindings. Return an endpoint that sends the
+    request and reads its reply.
 
-    :param bindings: Each field of the message, with the channel it writes to.
+    :param bindings: Each field of the reply, with the channel it writes to.
     :param time: The field of bindings that times the others. None stamps each sample
         with the time of the request.
+    :param parameters: Each parameter of the request, with the value that the endpoint
+        gives it. None sends the default of the parameter.
     """
-    icd, message = create_json_read(client, path, bindings, time)
-    return sy.http.ReadEndpoint(path=path, method=method, icd=icd, messages=[message])
+    fields = list({f.key: f for f, _ in bindings}.values())
+    reply = sy.icd.Message(
+        name=f"{method} {path} response",
+        payload=sy.icd.JSONPayload(fields=fields),
+    )
+    params = parameters if parameters is not None else []
+    request = sy.icd.Message(
+        name=f"{method} {path}",
+        payload=sy.icd.TextPayload(),
+        replies=[reply.key],
+        http=sy.icd.HTTPRequest(
+            method=method, path=path, parameters=[p for p, _ in params]
+        ),
+    )
+    ic = client.icds.create(name=f"{method} {path}", messages=[request, reply])
+    return sy.http.ReadEndpoint(
+        icd=ic.key,
+        request=sy.icd.WriteMessage(
+            message=request.key,
+            bindings=[
+                sy.icd.ValueWriteBinding(
+                    field=p.key, value=sy.icd.StringWriteValue(value=v)
+                )
+                for p, v in params
+                if v is not None
+            ],
+        ),
+        messages=[
+            sy.icd.ReadMessage(
+                message=reply.key,
+                time=None if time is None else time.key,
+                bindings=[
+                    sy.icd.ReadBinding(field=f.key, channel=ch) for f, ch in bindings
+                ],
+            )
+        ],
+    )
 
 
 def read_channel_keys(task: sy.http.ReadTask) -> list[int]:

@@ -1065,6 +1065,43 @@ type Test struct {
 			})
 		})
 
+		Context("uint12 and uint20 fields", func() {
+			const source = `
+				@go output "core/pkg/test"
+				@go marshal
+
+				Test struct {
+					small  uint12
+					large  uint20?
+					smalls uint12[]
+				}
+			`
+
+			It("Should generate a codec that compiles", func() {
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				Expect(typeCheck(
+					MustContentOf(resp, "codec.gen.go"),
+					`package test
+
+import "github.com/synnaxlabs/x/types"
+
+type Test struct {
+	Small  types.Uint12
+	Large  *types.Uint20
+	Smalls []types.Uint12
+}
+`,
+				)).To(Succeed())
+			})
+
+			It("Should build test values of the declared types", func() {
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				ExpectContent(resp, "codec_gen_test.go").
+					ToContain("new(types.Uint20(", "[]types.Uint12{").
+					ToNotContain("uint32(", "[]uint16")
+			})
+		})
+
 		Context("zero-size array fields", func() {
 			It("Should build only empty test values for a zero-size array", func() {
 				resp := MustGenerate(`
@@ -1250,6 +1287,30 @@ type Test struct {
 					"if m, ok := any(s.In[j]).(orc.SelfEncoder); ok {",
 					"if m, ok := any(&s.In[j]).(orc.SelfDecoder); ok {",
 				)
+			})
+		})
+
+		Context("map of a type param", func() {
+			It("Should generate a codec that compiles", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Index struct<K extends comparable, V> {
+						byName map<string, V>
+						byKey  map<K, string>
+					}
+				`, "test", loader, marshalPlugin)
+				Expect(typeCheck(
+					MustContentOf(resp, "codec.gen.go"),
+					`package test
+
+type Index[K comparable, V any] struct {
+	ByName map[string]V
+	ByKey  map[K]string
+}
+`,
+				)).To(Succeed())
 			})
 		})
 
@@ -2418,6 +2479,23 @@ var _ = Describe("Version-Laid-Out Packages", func() {
 		))
 		Expect(gen).ToNot(ContainSubstring("types.Name[v3.Value]"))
 		Expect(gen).ToNot(ContainSubstring("types.Name[*v3.Value]"))
+	})
+
+	It("Should import x/types once for a @go entry with a uint12 field", func() {
+		resp := MustGenerate(`
+			@go output "out/versions/v3"
+
+			Entry struct {
+				key uuid @key
+				small uint12?
+				@go entry
+				@go marshal
+			}
+		`, "test", loader, marshalPlugin)
+		gen := MustContentOf(resp, "out/versions/v3/codec_gen_test.go")
+		Expect(strings.Count(gen, `"github.com/synnaxlabs/x/types"`)).To(Equal(1))
+		Expect(gen).To(ContainSubstring("new(types.Uint12("))
+		Expect(gen).To(ContainSubstring(`Expect(types.Name[v3.Entry]())`))
 	})
 
 	It("Should pin the stored name of a generic @go entry type", func() {

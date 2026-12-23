@@ -39,6 +39,8 @@ const source = `
 
 	Modes = Mode[]
 
+	Box struct<T> { value T }
+
 	Coords float64[3]
 
 	Corners Point[2]
@@ -74,6 +76,8 @@ const source = `
 		modes  Modes    = [on]
 		coords Coords   = [1, 2, 3]
 		corners Corners = [{ x = 1 }, { x = 3 }]
+		box    Box<Point> = { value = { x = 1 } }
+		boxed  Box<Mode> = { value = on }
 	}
 `
 
@@ -131,6 +135,8 @@ var _ = Describe("Renderer", func() {
 				"corners",
 				"{{{{.x = 1}, {.x = 3}}}}",
 			),
+			Entry("a generic struct of a struct", "box", "{.value = {.x = 1}}"),
+			Entry("a generic struct of an enum", "boxed", "{.value = Mode::On}"),
 		)
 
 		It("Should construct a union variant in place", func() {

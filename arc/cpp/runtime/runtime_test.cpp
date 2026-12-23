@@ -1052,4 +1052,93 @@ TEST(RuntimeComputeTest, LoopBudgetDiscardsWrites) {
     EXPECT_TRUE(runtime->compute(x::telem::Frame{}).empty());
     EXPECT_EQ(node->runs, 2);
 }
+
+/// @brief it should pass on every output of a calculation of two slow inputs, which
+/// come in one frame as series whose alignments step by 2.
+TEST(RuntimeSeriesTest, ReadsEachOutputOfACalculationOfTwoSlowInputs) {
+    const auto param =
+        [](const std::string &name, const types::Kind kind, const nlohmann::json &v) {
+            types::Param p;
+            p.name = name;
+            p.type.kind = kind;
+            p.value = v;
+            return p;
+        };
+    ir::Node on, write;
+    on.key = "sum", on.type = "on";
+    // A node that reads no channel gets one cycle for each start only.
+    on.channels.read[1] = "sum";
+    on.inputs.push_back(param("channel", types::Kind::U32, 1U));
+    on.outputs.push_back(param(ir::default_output_param, types::Kind::F64, nullptr));
+    write.key = "out", write.type = "write";
+    write.inputs.push_back(param(ir::default_input_param, types::Kind::F64, nullptr));
+    write.inputs.push_back(param("channel", types::Kind::U32, 3U));
+    write.outputs.push_back(param(ir::default_output_param, types::Kind::U8, nullptr));
+    auto prog = arc::ir::testutil::Builder()
+                    .edge(
+                        "sum",
+                        ir::default_output_param,
+                        "out",
+                        ir::default_input_param
+                    )
+                    .strata({{"sum"}, {"out"}})
+                    .build();
+    prog.nodes = {on, write};
+    const std::vector<stl::channels::Digest> digests{
+        {.key = 1, .data_type = x::telem::FLOAT64_T, .is_virtual = true},
+        {.key = 3, .data_type = x::telem::FLOAT64_T, .is_virtual = true},
+    };
+    const auto state = ASSERT_NIL_P(
+        state::State::open(state::Config{.ir = prog, .channels = digests})
+    );
+    stl::channels::Module module(nullptr, nullptr);
+    std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
+    for (const auto &n: prog.nodes)
+        node_impls[n.key] = ASSERT_NIL_P(
+            module.create(node::Config(prog, n, ASSERT_NIL_P(state->node(n.key))))
+        );
+    auto loop = std::make_unique<testutil::MockLoop>();
+    auto &waits = loop->wait_count;
+    Runtime runtime(
+        runtime_config(),
+        testutil::empty_module(),
+        state,
+        std::make_unique<scheduler::Scheduler>(prog, node_impls),
+        std::move(loop),
+        make_time_module(),
+        std::vector<arc::types::ChannelKey>{1},
+        std::vector<arc::types::ChannelKey>{3}
+    );
+    ASSERT_TRUE(runtime.start());
+    x::defer::defer stop([&] { runtime.stop(); });
+    const auto send = [&](const std::vector<int> &sums) {
+        x::telem::Frame frame(sums.size());
+        for (const auto i: sums) {
+            x::telem::Series data(11.0 * i);
+            x::telem::Series time(x::telem::Timestamp(0) + x::telem::SECOND * i);
+            data.clock = time.clock = 9;
+            data.alignment = time.alignment = x::telem::Alignment(
+                2 * static_cast<std::uint64_t>(i)
+            );
+            frame.emplace(1, std::move(data));
+            frame.emplace_time(x::telem::NO_GROUP, std::move(time));
+        }
+        ASSERT_NIL(runtime.write(std::move(frame)));
+    };
+    send({1, 2, 3});
+    send({4, 5, 6});
+    send({7});
+    // The runtime waits only when it has taken all of its input.
+    const auto before = waits.load();
+    ASSERT_EVENTUALLY_GE(waits.load(), before + 2);
+    ASSERT_TRUE(runtime.stop());
+    std::vector<double> values;
+    Output out;
+    while (runtime.read(out))
+        for (const auto &[key, series]: out.frame)
+            if (key == 3)
+                for (const auto v: series.values<double>())
+                    values.push_back(v);
+    EXPECT_EQ(values, std::vector<double>({11, 22, 33, 44, 55, 66, 77}));
+}
 }

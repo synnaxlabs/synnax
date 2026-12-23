@@ -190,7 +190,10 @@ type aligner struct {
 	// alignments is the next alignment of each index channel and each channel with no
 	// index.
 	alignments map[channel.Key]telem.Alignment
-	stamper    *unindexedStamper[channel.Key]
+	// written holds the samples of each indexed key in the earlier series of the frame
+	// that align is aligning.
+	written map[channel.Key]uint32
+	stamper *unindexedStamper[channel.Key]
 	// kept is true when the aligner keeps the alignment and the time range of each
 	// series.
 	kept bool
@@ -207,6 +210,7 @@ func newAligner(
 	a := &aligner{
 		indexes:    indexes,
 		alignments: make(map[channel.Key]telem.Alignment, len(keys)),
+		written:    make(map[channel.Key]uint32, len(keys)),
 	}
 	var unindexed []channel.Key
 	for _, key := range keys {
@@ -245,33 +249,25 @@ func (a *aligner) align(fr frame.Frame) frame.Frame {
 		return fr
 	}
 	a.stamper.stamp(fr.Frame)
-	var (
-		idx channel.Key
-		ok  bool
-	)
+	clear(a.written)
 	for rawI, s := range fr.RawSeries() {
 		if fr.ShouldExcludeRaw(rawI) {
 			continue
 		}
-		key := fr.RawKeyAt(rawI)
-		if idx, ok = a.indexes[key]; ok {
-			s.Alignment = a.alignments[idx]
+		key, n := fr.RawKeyAt(rawI), uint32(s.Len())
+		if idx, ok := a.indexes[key]; ok {
+			s.Alignment = a.alignments[idx].AddSamples(a.written[key])
+			a.written[key] += n
 		} else {
 			s.Alignment = a.alignments[key]
-			a.alignments[key] = s.Alignment.AddSamples(uint32(s.Len()))
+			a.alignments[key] = s.Alignment.AddSamples(n)
 		}
 		fr.SetRawSeriesAt(rawI, s)
 	}
-	for rawI, rawKey := range fr.RawKeys() {
-		if fr.ShouldExcludeRaw(rawI) {
-			continue
+	for key, n := range a.written {
+		if a.indexes[key] == key {
+			a.alignments[key] = a.alignments[key].AddSamples(n)
 		}
-		idx, ok = a.indexes[rawKey]
-		if !ok || rawKey != idx {
-			continue
-		}
-		s := fr.RawSeriesAt(rawI)
-		a.alignments[idx] = a.alignments[idx].AddSamples(uint32(s.Len()))
 	}
 	return fr
 }

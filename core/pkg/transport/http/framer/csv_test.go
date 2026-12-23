@@ -223,6 +223,7 @@ var _ = Describe("CSV", func() {
 					keys svcchannel.Keys,
 					bounds telem.TimeRange,
 					untimed svcchannel.Keys,
+					contiguous bool,
 				) (*svcframer.Iterator, error) {
 					if len(untimed) > 0 && !written {
 						written = true
@@ -236,7 +237,7 @@ var _ = Describe("CSV", func() {
 							telem.NewSeriesV(float32(stamp)),
 						)
 					}
-					return open(iterCtx, keys, bounds, untimed)
+					return open(iterCtx, keys, bounds, untimed, contiguous)
 				}
 				b := MustSucceed(encode(ctx, csvEncoder, res))
 				Expect(written).To(BeTrue())
@@ -537,9 +538,10 @@ var _ = Describe("CSV", func() {
 				keys svcchannel.Keys,
 				bounds telem.TimeRange,
 				untimed svcchannel.Keys,
+				contiguous bool,
 			) (*svcframer.Iterator, error) {
 				opened = append(opened, keys)
-				return open(ctx, keys, bounds, untimed)
+				return open(ctx, keys, bounds, untimed, contiguous)
 			}
 			b := MustSucceed(encode(ctx, csvEncoder, res))
 			Expect(opened).To(ConsistOf(

@@ -159,7 +159,7 @@ var _ = Describe("ReadTask", func() {
 		Expect(iter.SeekFirst()).To(BeTrue())
 		all := telem.Series{DataType: ch.DataType}
 		for iter.Next(iterator.AutoSpan) {
-			all.Data = append(all.Data, iter.Value().Get(ch.Key()).Data()...)
+			all.Data = append(all.Data, DataOf(iter.Value().Get(ch.Key()))...)
 		}
 		return all
 	}

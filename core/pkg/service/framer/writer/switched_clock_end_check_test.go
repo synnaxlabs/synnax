@@ -19,6 +19,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -69,9 +70,8 @@ var _ = Describe(
 			Expect(w.Close()).To(Succeed())
 			read := func(key channel.Key, tr telem.TimeRange) []byte {
 				GinkgoHelper()
-				return MustSucceed(n.Storage.TS.Read(ctx, tr, cesium.ChannelKey(key))).
-					Get(cesium.ChannelKey(key)).
-					Data()
+				fr := MustSucceed(n.Storage.TS.Read(ctx, tr, cesium.ChannelKey(key)))
+				return DataOf(fr.Get(cesium.ChannelKey(key)))
 			}
 			Expect(read(idx.Key(), telem.TimeRangeMax)).
 				To(Equal(telem.NewSeriesSecondsTSV(10, 11, 20, 21).Data))

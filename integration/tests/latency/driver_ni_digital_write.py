@@ -20,6 +20,7 @@ from matplotlib.axes import Axes
 
 import synnax as sy
 from framework import resources
+from framework.utils import create_channel
 from tests.latency.latency import Latency
 from x import get_cpu_cores, get_machine_info, get_memory_info
 
@@ -131,17 +132,9 @@ class DriverNIDigitalWrite(Latency):
 
         self.log("Creating Channels")
 
-        do_1_cmd = client.channels.create(
-            name="do_1_cmd",
-            data_type=sy.DataType.UINT8,
-            retrieve_if_name_exists=True,
-        )
+        do_1_cmd = create_channel(client, "do_1_cmd", data_type=sy.DataType.UINT8)
 
-        do_1_state = client.channels.create(
-            name="do_1_state",
-            data_type=sy.DataType.UINT8,
-            retrieve_if_name_exists=True,
-        )
+        do_1_state = create_channel(client, "do_1_state", data_type=sy.DataType.UINT8)
 
         self.log("Creating Task")
         tsk = sy.ni.DigitalWriteTask(
@@ -239,15 +232,11 @@ class DriverNIDigitalWrite(Latency):
             }
         )
 
-        latency_core_ch = client.channels.create(
-            name="latency_core",
-            data_type=sy.DataType.FLOAT32,
-            retrieve_if_name_exists=True,
+        latency_core_ch = create_channel(
+            client, "latency_core", data_type=sy.DataType.FLOAT32
         )
-        latency_loop_ch = client.channels.create(
-            name="latency_loopback",
-            data_type=sy.DataType.FLOAT32,
-            retrieve_if_name_exists=True,
+        latency_loop_ch = create_channel(
+            client, "latency_loopback", data_type=sy.DataType.FLOAT32
         )
 
         # Write latency data to Synnax

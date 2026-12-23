@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -78,7 +79,7 @@ var _ = Describe("Check: the end of the domain of a clock that storage picked", 
 		stored := MustSucceed(n.Storage.TS.Read(
 			ctx, telem.TimeRangeMax, cesium.ChannelKey(free.Key()),
 		)).Get(cesium.ChannelKey(free.Key()))
-		Expect(stored.Data()).To(
+		Expect(DataOf(stored)).To(
 			Equal(telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6).Data),
 		)
 	})

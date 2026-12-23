@@ -42,6 +42,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from itertools import accumulate
 from pathlib import Path
 
 # The relative path of each package that has tests, with the module root as a dot.
@@ -126,11 +127,8 @@ def split(times: Sequence[Time], shards: int, jobs: int) -> list[range]:
     """Cuts the suites into `shards` runs in order, so the slowest run is as fast as
     it can be. A run may be empty when there are fewer suites than shards."""
     n = len(times)
-    build = [0.0]
-    run = [0.0]
-    for t in times:
-        build.append(build[-1] + t.build)
-        run.append(run[-1] + t.run)
+    build = list(accumulate((t.build for t in times), initial=0.0))
+    run = list(accumulate((t.run for t in times), initial=0.0))
 
     def run_cost(i: int, j: int) -> float:
         if i == j:

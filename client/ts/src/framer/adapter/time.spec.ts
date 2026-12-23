@@ -10,6 +10,7 @@
 import { EOF, type WebSocketClient } from "@synnaxlabs/freighter";
 import { type CrudeSeries, DataType, Series, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
+import * as z from "zod";
 
 import { channel } from "@/channel";
 import { framer } from "@/framer";
@@ -17,9 +18,12 @@ import {
   type ChannelRetriever,
   channelsOfWrite,
   ReadAdapter,
+  scopeAlignments,
   WriteAdapter,
 } from "@/framer/adapter";
 import { AccessDeniedError, Frame, NotFoundError, Unreachable } from "@/index";
+
+import vectors from "../../../../../core/testdata/frametimes/vectors.json";
 
 const INDEX = new channel.Channel({
   key: 1,
@@ -427,6 +431,57 @@ describe("Frame.time", () => {
         new Frame([1], [stamps([8n], 13n, 1)]),
       );
       expect(() => fr.time(3)).toThrow(NotFoundError);
+    });
+  });
+
+  describe("when a frame joins contiguous reads", () => {
+    const casesZ = z.object({
+      cases: z.array(
+        z.object({
+          name: z.string(),
+          frames: z.array(
+            z.object({
+              clock: z.number(),
+              alignment: z.number(),
+              values: z.number().array().nullable(),
+              times: z.number().array().nullable(),
+            }),
+          ),
+          lookups: z.array(
+            z.object({
+              frame: z.number(),
+              start: z.number(),
+              end: z.number(),
+              times: z.union([z.number().array(), z.enum(["missing", "conflict"])]),
+            }),
+          ),
+        }),
+      ),
+    });
+    // The cases that the Python client shares.
+    const { cases } = casesZ.parse(vectors);
+
+    it.each(cases)("should give the times of $name", async ({ frames, lookups }) => {
+      const adapter = await ReadAdapter.open(retrieveChannels, [4]);
+      const joined = new Frame();
+      const reads = frames.map(({ clock, alignment, values: samples, times }) => {
+        const at = BigInt(alignment);
+        const data = values(samples ?? [], at, clock);
+        const time = stamps((times ?? []).map(BigInt), at, clock);
+        scopeAlignments([data, time]);
+        if (samples != null) joined.push(4, data);
+        if (times != null) joined.push(clock, time);
+        return data;
+      });
+      const frame = adapter.adapt(joined);
+      lookups.forEach(({ frame: i, start, end, times }) => {
+        const cut = reads[i].slice(start, end);
+        if (times === "missing")
+          expect(() => frame.time(cut)).toThrow("The frame holds no time for");
+        else if (times === "conflict")
+          expect(() => frame.time(cut)).toThrow("two times for one sample");
+        else expect(Array.from(frame.time(cut))).toEqual(times.map(BigInt));
+      });
     });
   });
 

@@ -16,7 +16,11 @@ from uuid import UUID, uuid5
 from examples.kafka_sim import KafkaSim
 
 import synnax as sy
-from framework.utils import create_channel, get_core_fixture_path
+from framework.utils import (
+    create_channel,
+    create_indexed_pair,
+    get_core_fixture_path,
+)
 from synnax import kafka
 from tests.driver.kafka_task import KafkaCase, open_consumer, wait_for_match, watermarks
 from tests.driver.task import assert_sample_counts_in_range, collect_samples
@@ -115,16 +119,8 @@ class KafkaUpgrade(KafkaCase):
         self.log("Testing: A 0.62 read task reads the timed topic")
         file = load("kafka_read")
         # A 0.62 read task writes its times to the index channel of its data.
-        idx = self.client.channels.create(
-            name="kafka_v062_time", is_index=True, retrieve_if_name_exists=True
-        )
-        value = self.client.channels.create(
-            name="kafka_v062_value",
-            data_type=sy.DataType.FLOAT64,
-            index=idx.key,
-            retrieve_if_name_exists=True,
-        ).key
-        created = {"kafka_timed_time": idx.key, "kafka_timed_value": value}
+        idx, value = create_indexed_pair(self.client, "kafka_v062_value")
+        created = {"kafka_timed_time": idx.key, "kafka_timed_value": value.key}
         fields = file["records"][0]["fields"]
         draft = self.import_file(
             file,
@@ -132,7 +128,7 @@ class KafkaUpgrade(KafkaCase):
             "Kafka Upgrade Read",
         )
         tsk = self.client.tasks.configure(kafka.ReadTask(internal=draft))
-        keys = [idx.key, value]
+        keys = [idx.key, value.key]
         with tsk.run():
             start = collect_samples(self.client, keys, duration=DURATION, frame_size=1)
         assert_sample_counts_in_range(
