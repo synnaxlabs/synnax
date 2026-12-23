@@ -10,6 +10,7 @@
 import "schemas/x/telem"
 
 @go output "core/pkg/installation"
+@ts output "client/ts/src/installation"
 
 Phase enum {
     starting = "starting"
