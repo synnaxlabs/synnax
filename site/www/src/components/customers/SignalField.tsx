@@ -15,12 +15,14 @@ const TRACES = 46;
 const STEP = 3;
 /** The content width of the page, which the columns share. */
 const MAX_WIDTH = 1300;
-/** At this width or less the logos stack, so they no longer sit under their peaks. */
-const STACKED_WIDTH = 900;
+/** When the logos stack, they no longer sit under their peaks. */
+const STACKED = "(width <= 900px)";
 /** The share of the ribbon on screen that starts the draw-in. */
 const START_RATIO = 0.35;
 const LINK = "55, 116, 208";
 const DRAW_SECONDS = 2.2;
+/** A longer gap between frames is a pause, off screen or in a hidden tab. */
+const MAX_FRAME_SECONDS = 0.1;
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 
 interface SignalFieldProps {
@@ -48,7 +50,8 @@ export const SignalField = ({ colors }: SignalFieldProps): ReactElement => {
     let gradient: CanvasGradient;
     let active = -1;
     let frame = 0;
-    let started: number | undefined;
+    let elapsed = 0;
+    let last: number | undefined;
 
     const layout = (): void => {
       width = canvas.offsetWidth;
@@ -98,18 +101,18 @@ export const SignalField = ({ colors }: SignalFieldProps): ReactElement => {
     };
 
     const tick = (now: number): void => {
-      if (started == null) started = now;
-      const t = (now - started) / 1000;
+      elapsed += Math.min((now - (last ?? now)) / 1000, MAX_FRAME_SECONDS);
+      last = now;
       columns.forEach((column, i) => {
         const target = active === -1 ? 1 : i === active ? 1.08 : 0.5;
         column.gain += (target - column.gain) * 0.08;
       });
-      draw(t, 1 - (1 - Math.min(1, t / DRAW_SECONDS)) ** 3);
+      draw(elapsed, 1 - (1 - Math.min(1, elapsed / DRAW_SECONDS)) ** 3);
       frame = requestAnimationFrame(tick);
     };
 
     const onMove = (e: PointerEvent): void => {
-      if (width <= STACKED_WIDTH) return;
+      if (window.matchMedia(STACKED).matches) return;
       const x = (e.clientX - canvas.getBoundingClientRect().left) / width;
       active = columns.findIndex(({ center, half }) => Math.abs(x - center) <= half);
     };
@@ -128,7 +131,7 @@ export const SignalField = ({ colors }: SignalFieldProps): ReactElement => {
       (entries) => {
         const { isIntersecting, intersectionRatio } = entries[entries.length - 1];
         cancelAnimationFrame(frame);
-        if (isIntersecting && (started != null || intersectionRatio >= START_RATIO))
+        if (isIntersecting && (last != null || intersectionRatio >= START_RATIO))
           frame = requestAnimationFrame(tick);
       },
       { threshold: [0, START_RATIO] },

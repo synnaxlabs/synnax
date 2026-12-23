@@ -9,9 +9,9 @@
 
 import { describe, expect, it } from "vitest";
 
-import { type Column, sample, WAVEFORMS } from "@/components/customers/signal";
+import { type Column, sample } from "@/components/customers/signal";
 
-const COLUMNS: Column[] = WAVEFORMS.map((_, i) => ({
+const COLUMNS: Column[] = Array.from({ length: 4 }, (_, i) => ({
   center: (2 * i + 1) / 8,
   half: 1 / 8,
   gain: 1,

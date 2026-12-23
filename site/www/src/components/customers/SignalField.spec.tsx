@@ -18,16 +18,18 @@ const WIDTH = 1200;
 const HEIGHT = 400;
 
 interface Setup {
-  width?: number;
+  stacked?: boolean;
   reducedMotion?: boolean;
 }
 
 // Lays out the canvas, since jsdom has no layout, and takes over the animation frames
 // and the visibility of the canvas.
-const setup = ({ width = WIDTH, reducedMotion = false }: Setup = {}) => {
-  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(width);
+const setup = ({ stacked = false, reducedMotion = false }: Setup = {}) => {
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(WIDTH);
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(HEIGHT);
-  vi.stubGlobal("matchMedia", () => ({ matches: reducedMotion }));
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("reduced-motion") ? reducedMotion : stacked,
+  }));
   let frame: FrameRequestCallback | undefined;
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
     frame = callback;
@@ -48,6 +50,15 @@ const setup = ({ width = WIDTH, reducedMotion = false }: Setup = {}) => {
     },
   );
   const record = recordCanvas();
+  let clock = 0;
+  const runFrame = (ms: number) => {
+    clock = ms;
+    record.strokes.length = 0;
+    const callback = frame;
+    frame = undefined;
+    callback?.(ms);
+    return record.strokes;
+  };
   const { container, unmount } = render(
     <div className="customers-field">
       <SignalField colors={COLORS} />
@@ -66,12 +77,11 @@ const setup = ({ width = WIDTH, reducedMotion = false }: Setup = {}) => {
       ),
     running: () => frame != null,
     // Runs one frame at the given time and returns the traces that it drew.
+    runFrame,
+    // Runs a frame every 50 ms until the given time and returns the last traces.
     step: (ms: number) => {
-      record.strokes.length = 0;
-      const callback = frame;
-      frame = undefined;
-      callback?.(ms);
-      return record.strokes;
+      while (clock + 50 < ms) runFrame(clock + 50);
+      return runFrame(ms);
     },
   };
 };
@@ -137,6 +147,18 @@ describe("SignalField", () => {
     expect(running()).toBe(true);
   });
 
+  it("should continue the draw-in where a pause stopped it", () => {
+    const { show, step, runFrame } = setup();
+    show(1);
+    step(0);
+    const before = Math.max(...step(200).map(({ points }) => span(points)));
+    show(0);
+    show(1);
+    const after = Math.max(...runFrame(60_000).map(({ points }) => span(points)));
+    expect(after).toBeGreaterThan(before);
+    expect(after).toBeLessThan(WIDTH);
+  });
+
   it("should raise the peak under the pointer and lower the rest", () => {
     const { show, step, field } = setup();
     show(1);
@@ -152,11 +174,11 @@ describe("SignalField", () => {
   });
 
   it("should ignore the pointer when the logos stack", () => {
-    const { show, step, field } = setup({ width: 600 });
+    const { show, step, field } = setup({ stacked: true });
     show(1);
     step(0);
     const before = step(5000).slice();
-    fireEvent.pointerMove(field, { clientX: 225 });
+    fireEvent.pointerMove(field, { clientX: WIDTH * 0.375 });
     for (let i = 0; i < 60; i++) step(5000);
     expect(step(5000)).toEqual(before);
   });

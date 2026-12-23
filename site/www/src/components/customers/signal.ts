@@ -46,7 +46,7 @@ const ignition: Waveform = (u, t, depth) => {
   return rise * decay * ring * (1 - smoothstep(0.6, 1, u)) * 0.98;
 };
 
-export const WAVEFORMS: readonly Waveform[] = [turbine, pulse, thrust, ignition];
+const WAVEFORMS: readonly Waveform[] = [turbine, pulse, thrust, ignition];
 
 /** The slow swell that every trace rides on between the customers. */
 const swell = (x: number, t: number, depth: number): number =>
