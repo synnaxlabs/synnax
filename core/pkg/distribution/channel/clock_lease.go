@@ -43,17 +43,21 @@ var (
 	ErrKeysUsedUp = errors.New("all channel and clock keys are used")
 )
 
+// keyCounterKey returns the key of the record of the key counter of host. It has the
+// name of the clock counter, which it was at first.
+func keyCounterKey(host node.Key) []byte {
+	return []byte(host.String() + ".distribution.channel.counter.clock")
+}
+
 // newKeyCounter returns the counter of the keys that channels and clocks share. Its
 // first key is the first key above the lease of host, so no key that a Core of v0.62
-// gave to a channel of host comes from it. Its record has the name of the clock
-// counter, which it was at first.
+// gave to a channel of host comes from it.
 func newKeyCounter(
 	ctx context.Context,
 	db kv.ReadWriter,
 	host node.Key,
 ) (*counter, error) {
-	key := []byte(host.String() + ".distribution.channel.counter.clock")
-	ctr, err := kv.NewCounter(ctx, db, key)
+	ctr, err := kv.NewCounter(ctx, db, keyCounterKey(host))
 	if err != nil {
 		return nil, err
 	}

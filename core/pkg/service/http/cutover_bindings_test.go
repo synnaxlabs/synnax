@@ -126,6 +126,7 @@ var _ = Describe("DeviceMigration bindings", func() {
 		created = false
 		idx = createChannel(ctx, telem.TimestampT)
 		value = createChannel(ctx, telem.Float64T)
+		stageIndex(ctx, idx, value)
 		virtual = channel.Channel{
 			Name:     UniqueChannelName(),
 			DataType: telem.Float64T,
@@ -314,6 +315,7 @@ var _ = Describe("DeviceMigration bindings", func() {
 			)
 			ic = icd.ICD{Key: uuid.New(), Name: "Sensors", Messages: []icd.Message{m}}
 			other := createChannel(ctx, telem.Float64T)
+			stageIndex(ctx, idx, other)
 			// The Console stored each path and pointer key in snake_case, whatever the
 			// case in the task.
 			dev.Properties = map[string]any{
@@ -502,12 +504,12 @@ var _ = Describe("DeviceMigration bindings", func() {
 		Entry("to a channel that another binding has",
 			func() ([]http.ReadEndpoint, []http.WriteEndpoint) {
 				return []http.ReadEndpoint{
-						read("/a", bind(1, value.Key())),
-						read("/b", bind(1, value.Key())),
-					}, []http.WriteEndpoint{
-						write("/a", value.Key()),
-						write("/b", value.Key()),
-					}
+					read("/a", bind(1, value.Key())),
+					read("/b", bind(1, value.Key())),
+				}, []http.WriteEndpoint{
+					write("/a", value.Key()),
+					write("/b", value.Key()),
+				}
 			}, 1, 1,
 		),
 		Entry("that the server refuses",

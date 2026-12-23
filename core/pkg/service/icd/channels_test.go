@@ -55,7 +55,11 @@ var _ = Describe("ReadChannels", Ordered, func() {
 			DataType: telem.Float32T,
 		}
 		Expect(core.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &data)
+			if err := channelSvc.NewWriter(tx).Create(ctx, &data); err != nil {
+				return err
+			}
+			StageIndexFacts(ctx, tx, idx.Key(), data.Key())
+			return nil
 		})).To(Succeed())
 		virtual = channel.Channel{
 			Name:     UniqueChannelName(),

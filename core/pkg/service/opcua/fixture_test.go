@@ -48,10 +48,15 @@ var _ = Describe("Fixture", func() {
 			if err := w.Create(ctx, &index); err != nil {
 				return err
 			}
-			return w.Create(ctx, &channel.Channel{
+			data := channel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
 				DataType: telem.Float64T,
-			})
+			}
+			if err := w.Create(ctx, &data); err != nil {
+				return err
+			}
+			channeltestutil.StageIndexFacts(ctx, tx, index.Key(), data.Key())
+			return nil
 		})).To(Succeed())
 		dev := e.create(ctx, opcMake, map[string]any{"endpoint": "localhost:4840"})
 		var old v2.ReadConfig

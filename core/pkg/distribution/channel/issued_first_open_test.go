@@ -51,6 +51,32 @@ var _ = Describe("IssuedAtFirstOpen", func() {
 		}
 	})
 
+	It("Should count a key of another node up to the first reserve, and keep the "+
+		"answer once new channels take the keys after it", func(ctx SpecContext) {
+		store := DeferClose(storagetestutil.OpenLayer(ctx))
+		open := func() *channel.Service {
+			GinkgoHelper()
+			return MustSucceed(channel.NewService(ctx, channel.ServiceConfig{
+				HostKey: node.Key(1),
+				KV:      store.KV,
+			}))
+		}
+		stored := channel.NewKey(2, 7)
+		svc := open()
+		Expect(svc.Reserve(ctx, channel.Keys{stored})).To(Succeed())
+		created := MustSucceed(svc.Allocate(ctx, []channel.Channel{
+			{Name: "level", DataType: telem.Float32T},
+		}))[0].Key()
+		Expect(created).To(Equal(stored + 1))
+		for _, s := range []*channel.Service{svc, open()} {
+			Expect(s.Reserve(ctx, channel.Keys{stored, created})).To(Succeed())
+			Expect(s.IssuedAtFirstOpen(stored)).To(BeTrue())
+			Expect(s.IssuedAtFirstOpen(channel.NewKey(2, 3))).To(BeTrue())
+			Expect(s.IssuedAtFirstOpen(created)).To(BeFalse())
+			Expect(s.Issued(created)).To(BeTrue())
+		}
+	})
+
 	It("Should count no key with lease 0 as issued", func(ctx SpecContext) {
 		store := DeferClose(storagetestutil.OpenLayer(ctx))
 		svc := MustSucceed(channel.NewService(ctx, channel.ServiceConfig{

@@ -89,7 +89,6 @@ var _ = Describe("Write config", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return icdSvc.NewWriter(tx).Create(ctx, &ic)
 		})).To(Succeed())
-		idx := createChannel(ctx, telem.TimestampT)
 		cmd = createChannel(ctx, telem.Float64T)
 		valves = createChannel(ctx, telem.Float64T)
 	})

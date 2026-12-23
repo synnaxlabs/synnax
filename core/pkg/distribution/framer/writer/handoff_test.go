@@ -156,11 +156,6 @@ var _ = Describe("Writes across a handoff", func() {
 			Sync:             new(true),
 		})))
 	}
-	// takeover takes control of keys from every writer, then gives it back.
-	takeover := func(ctx SpecContext, db *testDB, keys channel.Keys) {
-		GinkgoHelper()
-		Expect(MustSucceed(open(ctx, db, "takeover", 9, keys)).Close()).To(Succeed())
-	}
 	// newKey returns the key of a new channel. Keys rise in the order that the calls
 	// make them, and so do the groups that they start.
 	newKey := func() channel.Keys {

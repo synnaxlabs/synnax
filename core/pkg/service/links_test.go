@@ -303,14 +303,22 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 			)))
 	})
 
-	It("Should keep a key leased to another node", func(ctx SpecContext) {
+	It("Should keep a key of another node of an old cluster up to the last stored one, "+
+		"and clear a later key, which a new channel can take", func(ctx SpecContext) {
 		old := openOld(ctx)
-		live := createChannel(ctx, old)
-		other := distchannel.NewKey(2, live.Key().LocalKey()+500)
-		sch, tbl := storeUpgraded(ctx, old, other)
+		last := channel.Channel{
+			RawKey:   distchannel.NewKey(3, 9),
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		Expect(gorp.WrapWriter[channel.Key, *channel.Channel](old.db).
+			Set(ctx, &last)).To(Succeed())
+		dead, later := distchannel.NewKey(3, 4), distchannel.NewKey(4, 1)
+		sch, tbl := storeUpgraded(ctx, old, dead, later)
 		c := clearLinks(ctx, old)
-		Expect(schematicKeys(ctx, c, sch.Key)).To(Equal([]channel.Key{other}))
-		Expect(tableKeys(ctx, c, tbl.Key)).To(Equal([]channel.Key{other}))
+		Expect(schematicKeys(ctx, c, sch.Key)).To(Equal([]channel.Key{dead, 0}))
+		Expect(tableKeys(ctx, c, tbl.Key)).To(Equal([]channel.Key{dead, 0}))
 	})
 
 	It("Should let a write hold a key leased to another node", func(ctx SpecContext) {

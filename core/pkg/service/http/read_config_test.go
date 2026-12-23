@@ -530,7 +530,6 @@ var _ = Describe("Read config", func() {
 				return icdSvc.NewWriter(tx).Create(ctx, &ic)
 			})).To(Succeed())
 			lacked := jsonMessage("Lacked", jsonField("v", "/v", icd.FloatJSONField{}))
-			idx := createChannel(ctx, telem.TimestampT)
 			endpoints := make([]any, 2)
 			for i, value := range []string{"3", "7"} {
 				read := m

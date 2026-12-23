@@ -453,7 +453,6 @@ var _ = Describe("Service", func() {
 
 		It("Should move the channel and fields of a v4 write config into an ICD",
 			func(ctx SpecContext) {
-				idx := createChannel(ctx, telem.TimestampT)
 				cmd := createChannel(ctx, telem.Float64T)
 				data := MustSucceed(
 					MustSucceed(svc.Write.Decode(ctx, 4, msgpack.EncodedJSON{
@@ -510,7 +509,6 @@ var _ = Describe("Service", func() {
 			"Should give the channel of a v4 write config with enum values states of an "+
 				"enumeration it creates",
 			func(ctx SpecContext) {
-				idx := createChannel(ctx, telem.TimestampT)
 				cmd := createChannel(ctx, telem.Float64T)
 				data := MustSucceed(
 					MustSucceed(svc.Write.Decode(ctx, 4, msgpack.EncodedJSON{
@@ -550,7 +548,6 @@ var _ = Describe("Service", func() {
 		DescribeTable(
 			"Should return the write config it stores, with its fields in an ICD",
 			func(ctx SpecContext, version int) {
-				idx := createChannel(ctx, telem.TimestampT)
 				cmd := createChannel(ctx, telem.Float64T)
 				channelField := map[string]any{
 					"pointer":   "/value",
@@ -616,7 +613,6 @@ var _ = Describe("Service", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icdSvc.NewWriter(tx).Create(ctx, &ic)
 			})).To(Succeed())
-			idx := createChannel(ctx, telem.TimestampT)
 			cmd = createChannel(ctx, telem.Float64T)
 			key = MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
 				"endpoints": []any{map[string]any{

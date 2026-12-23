@@ -378,6 +378,7 @@ var _ = Describe("Cutover", func() {
 				if err := w.Create(ctx, &temp); err != nil {
 					return err
 				}
+				channeltestutil.StageIndexFacts(ctx, tx, index.Key(), temp.Key())
 				return w.Create(ctx, &valve)
 			})).To(Succeed())
 		})
@@ -808,6 +809,7 @@ var _ = Describe("Cutover", func() {
 					if err := w.Create(ctx, &data); err != nil {
 						return err
 					}
+					channeltestutil.StageIndexFacts(ctx, tx, idx.Key(), data.Key())
 					keys[name] = idx.Key()
 					keys[strings.ToLower(name)] = data.Key()
 				}

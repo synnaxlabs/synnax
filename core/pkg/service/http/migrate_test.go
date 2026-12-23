@@ -370,6 +370,7 @@ var _ = Describe("ICDMigration", func() {
 	It("Should store reads that a later save accepts", func(ctx SpecContext) {
 		idx := createChannel(ctx, telem.TimestampT)
 		value := createChannel(ctx, telem.Float64T)
+		stageIndex(ctx, idx, value)
 		key := stageEndpoint(
 			ctx,
 			"Tank farm",
@@ -461,6 +462,8 @@ var _ = Describe("ICDMigration", func() {
 		func(ctx SpecContext) {
 			sent := createChannel(ctx, telem.TimestampT)
 			received := createChannel(ctx, telem.TimestampT)
+			stageIndex(ctx, sent)
+			stageIndex(ctx, received)
 			key := stageEndpoint(
 				ctx,
 				"Tank farm",
@@ -502,6 +505,8 @@ var _ = Describe("ICDMigration", func() {
 			level := createChannel(ctx, telem.Float64T)
 			polled := createChannel(ctx, telem.TimestampT)
 			flow := createChannel(ctx, telem.Float64T)
+			stageIndex(ctx, sent, level)
+			stageIndex(ctx, polled, flow)
 			key := stageEndpoint(
 				ctx,
 				"Tank farm",

@@ -76,6 +76,15 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 })
 
+// stageIndex stages that index was an index channel that timed each channel of timed.
+func stageIndex(ctx context.Context, index channel.Channel, timed ...channel.Channel) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		StageIndexFacts(ctx, tx, index.Key(), channel.KeysFromChannels(timed)...)
+		return nil
+	})).To(Succeed())
+}
+
 // createChannel creates a channel of data type dt.
 func createChannel(ctx context.Context, dt telem.DataType) channel.Channel {
 	GinkgoHelper()
