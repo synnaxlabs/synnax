@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/http"
+	fhttptestutil "github.com/synnaxlabs/freighter/http/testutil"
 	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/codec"
@@ -266,10 +267,12 @@ var _ = Describe("FramerCodec", func() {
 			DeferCleanup(srv.Close)
 			headers := nethttp.Header{}
 			headers.Set("Content-Type", "application/vnd.synnax.frame")
-			conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
-				ctx, "ws://"+srv.Listener.Addr().String()+"/write", headers,
+			conn, _ := MustSucceed2(fhttptestutil.Dial(
+				ctx,
+				&ws.Dialer{},
+				"ws://"+srv.Listener.Addr().String()+"/write",
+				headers,
 			))
-			Expect(res.Body.Close()).To(Succeed())
 			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
 			encoder := framer.NewCodec(ctx, codec.NewStatic(
 				channel.Keys{ch.Key()},
