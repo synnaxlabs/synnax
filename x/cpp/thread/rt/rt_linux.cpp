@@ -12,6 +12,7 @@
 #include <fstream>
 #include <mutex>
 #include <set>
+#include <span>
 #include <string>
 #include <thread>
 
@@ -164,17 +165,16 @@ std::mutex &migrated_cores_mu() {
     return mu;
 }
 
-/// @brief loads and locks the code of the program and its libraries, so that a thread
-/// never waits for the disk the first time it runs a function.
+/// @brief loads and locks the code and data of the program and its libraries, so that a
+/// thread never waits for the disk the first time it runs a function or reads a
+/// constant.
 /// @returns 0, or the errno of the first segment that failed.
-int lock_code() {
+int lock_program() {
     int err = 0;
     dl_iterate_phdr(
         [](dl_phdr_info *info, size_t, void *data) {
-            for (int i = 0; i < info->dlpi_phnum; i++) {
-                const auto &segment = info->dlpi_phdr[i];
-                if (segment.p_type != PT_LOAD || (segment.p_flags & PF_X) == 0)
-                    continue;
+            for (const auto &segment: std::span(info->dlpi_phdr, info->dlpi_phnum)) {
+                if (segment.p_type != PT_LOAD) continue;
                 const auto start = info->dlpi_addr + segment.p_vaddr;
                 // NOLINTNEXTLINE(performance-no-int-to-ptr): the loader gives integers
                 if (mlock(reinterpret_cast<const void *>(start), segment.p_memsz) == 0)
@@ -203,14 +203,17 @@ int lock_stack() {
 }
 
 /// @brief locks each page of the process in RAM once a thread touches it, and loads
-/// the code and the stack of the calling thread at once.
+/// the program and the stack of the calling thread at once.
 /// @returns 0, or the errno of the failure.
 int lock_memory() {
     // Without MCL_ONFAULT, the kernel fills every mapped page first, 8 MB for each
     // thread stack. The calling thread waits for that, and so does each thread that
     // maps memory or starts a thread.
-    if (mlockall(MCL_CURRENT | MCL_FUTURE | MCL_ONFAULT) != 0) return errno;
-    if (const int err = lock_code(); err != 0) return err;
+    constexpr int ALL = MCL_CURRENT | MCL_FUTURE;
+    // Linux before 4.4 refuses MCL_ONFAULT with EINVAL.
+    if (mlockall(ALL | MCL_ONFAULT) != 0 && (errno != EINVAL || mlockall(ALL) != 0))
+        return errno;
+    if (const int err = lock_program(); err != 0) return err;
     return lock_stack();
 }
 

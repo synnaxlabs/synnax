@@ -47,8 +47,21 @@ void with_locked_memory(const Fn &fn) {
 class LockMemoryTest : public testing::Test {
 protected:
     void SetUp() override {
-        if (!capabilities().memory_locking)
-            GTEST_SKIP() << "the process may not lock memory";
+        // Without CAP_IPC_LOCK, the limit on locked memory can let the lock of a small
+        // process through, and then refuse the stack and heap of a new thread.
+        constexpr size_t PROBE = size_t{256} * 1024 * 1024;
+        void *mem = mmap(
+            nullptr,
+            PROBE,
+            PROT_READ | PROT_WRITE,
+            MAP_PRIVATE | MAP_ANONYMOUS,
+            -1,
+            0
+        );
+        ASSERT_NE(mem, MAP_FAILED);
+        const defer::defer unmap([mem] { munmap(mem, PROBE); });
+        if (mlock2(mem, PROBE, MLOCK_ONFAULT) != 0)
+            GTEST_SKIP() << "the process may not lock its memory";
     }
 };
 

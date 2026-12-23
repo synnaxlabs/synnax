@@ -68,9 +68,9 @@ cc_test(
 )
 
 cc_test(
-    name = "lock_memory_test",
+    name = "rt_linux_test",
     srcs = [
-        "lock_memory_test.cpp",
+        "rt_linux_test.cpp",
     ],
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
