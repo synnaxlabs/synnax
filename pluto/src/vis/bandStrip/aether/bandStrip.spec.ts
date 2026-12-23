@@ -27,8 +27,8 @@ const RED = color.construct("#ff0000");
 // The bands cover 0 to 125.
 const SCALE: color.Scale = {
   bands: [
-    { key: "high", threshold: 100, color: RED, flashing: true },
-    { key: "low", threshold: 50, color: YELLOW, flashing: false },
+    { key: "high", threshold: 100, color: RED, flashing: true, normal: false },
+    { key: "low", threshold: 50, color: YELLOW, flashing: false, normal: false },
   ],
   smooth: false,
 };
@@ -136,7 +136,9 @@ describe("BandStrip", () => {
 
     it("should dim and fade a translucent band from its own strength", () => {
       const translucent = color.setOpacity(RED, 0.5);
-      const bands = [{ key: "a", threshold: 50, color: translucent, flashing: true }];
+      const bands = [
+        { key: "a", threshold: 50, color: translucent, flashing: true, normal: false },
+      ];
       const { clock, draw } = setup(75, { scale: { bands } });
       expect(draw()?.color).toBe(color.hex(translucent));
       const strength = color.opacity(translucent);

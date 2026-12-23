@@ -282,6 +282,9 @@
   color. A flashing band dims the fill to 25% over the box for the second half of each
   second, never the number, and every flashing readout dims on one shared clock. A stale
   value does not flash. A stale fill stays in place, faded to 40% over the box.
+- Each band has a Normal toggle, off by default. A band with a color that is not marked
+  normal marks its values as off nominal. A table has no toggle, because nothing there
+  reads it.
 - A symbol that names its state through an enumeration can show that state in a readout,
   such as Open or Closed: a valve, a pump, a switch, a contact, a light, or a custom
   symbol. A pump or compressor that reads a rate shows the rate. The readout is the box
