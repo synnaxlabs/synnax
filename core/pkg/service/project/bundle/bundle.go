@@ -612,8 +612,8 @@ func (s *Service) decodeMembers(
 }
 
 // Import creates a fresh project from b on tx: directories become groups, members
-// import through the leaf registry, and panels are recreated with their resource tabs
-// resolved to the minted IDs.
+// import through the leaf registry, and panels are recreated at the project top with
+// their resource tabs resolved to the minted IDs.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -661,7 +661,6 @@ func (s *Service) Import(
 			return project.Project{}, errors.Wrap(err, m.path)
 		}
 		p.Project = &proj.Key
-		p.Group = groups[path.Dir(m.path)]
 		if err = panelWriter.Create(ctx, &p); err != nil {
 			return project.Project{}, errors.Wrap(err, m.path)
 		}
@@ -808,8 +807,9 @@ func validateMemberPaths(paths []string) error {
 	return nil
 }
 
-// createGroups recreates each bundle directory as a group, outer before inner, and
-// returns each directory's group key keyed by path. The bundle root (".") has no group.
+// createGroups recreates each bundle directory that holds a member other than a panel
+// as a group, outer before inner, and returns each directory's group key keyed by path.
+// The bundle root (".") has no group, and a panel sits in no group.
 func (s *Service) createGroups(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -818,6 +818,9 @@ func (s *Service) createGroups(
 ) (map[string]*group.Key, error) {
 	dirs := set.New[string]()
 	for _, m := range members {
+		if m.env.Type == string(resource.TypePanel) {
+			continue
+		}
 		for dir := path.Dir(m.path); dir != "."; dir = path.Dir(dir) {
 			dirs.Add(dir)
 		}

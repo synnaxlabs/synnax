@@ -499,6 +499,7 @@ class TestReviewBodies:
     @pytest.fixture(autouse=True)
     def agent(self, harness: Harness) -> None:
         harness.pull(AGENT)
+        TestFork.permission(harness, "maintainer", "write")
 
     def test_passes_without_a_body(self, harness: Harness) -> None:
         assert harness.run() == ("success", "Sedosaur scored the head 5/5")
@@ -519,6 +520,11 @@ class TestReviewBodies:
         assert harness.run()[1].startswith(
             "waiting for agent answers to review bodies: 2 "
         )
+
+    def test_passes_a_body_without_write_access(self, harness: Harness) -> None:
+        TestFork.permission(harness, "reader", "read")
+        harness.review_bodies(body(login="reader"))
+        assert harness.run() == ("success", "Sedosaur scored the head 5/5")
 
     def test_passes_once_an_agent_answers(self, harness: Harness) -> None:
         harness.review_bodies(body())

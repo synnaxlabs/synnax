@@ -63,10 +63,10 @@ a new approval and a new dispatch. The gate passes a fork once the author signs 
 a maintainer approves the head, and Sedosaur scores the head 5/5.
 
 A branch that `Agent - Issue` pushes, `agent/issue-*`, waits by the same rule: CI,
-`Check - Classify`, and `Preview` each fail their first job, and so run none of its
-code, until a maintainer approves the head. Then rerun the failed jobs of each run. Each
-push needs a new approval. The agent's change cannot touch `.github/workflows/`,
-`.github/agents/`, `.github/scripts/`, or `.github/actions/`.
+`Check - Classify`, `CodeQL`, `Preview`, and `Preview - Sites` each fail their first
+job, and so run none of its code, until a maintainer approves the head. Then rerun the
+failed jobs of each run. Each push needs a new approval. The agent's change cannot touch
+`.github/workflows/`, `.github/agents/`, `.github/scripts/`, or `.github/actions/`.
 
 A self-hosted runner keeps its disk between jobs, so a fork's pull request runs no job
 on one. It skips the C++ tests, the C++ lint, and the C++ benchmarks. The merge queue
