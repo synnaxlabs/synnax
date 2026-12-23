@@ -16,7 +16,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -32,7 +31,11 @@ var _ = Describe("Check: the new names of time channels that stay", func() {
 		svc := MustOpen(channel.OpenService(ctx, cfg))
 		// The order of a set is random, so one pair alone could pass by chance.
 		const pairs = 8
-		want, old := make(map[channel.Key]string), make([]string, 0, 2*pairs)
+		var (
+			want = make(map[channel.Key]string, 2*pairs)
+			keys = make(channel.Keys, 0, 2*pairs)
+			old  = make([]string, 0, 2*pairs)
+		)
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			w := svc.NewWriter(tx)
 			for i := range pairs {
@@ -45,19 +48,17 @@ var _ = Describe("Check: the new names of time channels that stay", func() {
 					if err := w.Create(ctx, &ch); err != nil {
 						return err
 					}
-					want[ch.Key()], old = "", append(old, ch.Name)
+					keys, old = append(keys, ch.Key()), append(old, ch.Name)
 				}
 			}
-			gone := make(set.Set[channel.Key], len(want))
-			for key := range want {
-				name, err := w.FreeName(ctx, key)
+			for _, key := range keys {
+				name, err := w.FreeName(ctx, key, nil)
 				if err != nil {
 					return err
 				}
 				want[key] = name
-				gone.Add(key)
 			}
-			return w.RetireIndexes(ctx, nil, nil, nil, gone)
+			return w.RetireIndexes(ctx, nil, nil, nil, want)
 		})).To(Succeed())
 		var chs []channel.Channel
 		Expect(svc.NewRetrieve().Where(channel.MatchPaths(old...)).
