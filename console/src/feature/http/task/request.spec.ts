@@ -574,6 +574,29 @@ describe("HTTP.Task.Request", () => {
           ]);
         });
 
+        it("should keep its own Content-Type when the command sends another format", () => {
+          const type = createParameter("content-type", "header");
+          const bindings = [createValue(type.key, "application/vnd.api+json")];
+          const http = icd.httpRequestZ.parse({ ...json.http, parameters: [type] });
+          const form = {
+            ...post,
+            headers: [
+              { name: "Content-Type", value: "application/x-www-form-urlencoded" },
+              { name: "X-Unit", value: "1" },
+            ],
+            body: "x=1",
+          };
+          const next = Request.fromCurl({ ...json, http }, bindings, form, READ);
+          expect(next.http.parameters).toEqual([
+            expect.objectContaining({ name: "X-Unit" }),
+            type,
+          ]);
+          expect(next.bind(bindings)).toEqual([
+            bindings[0],
+            createValue(next.http.parameters[0].key, "1"),
+          ]);
+        });
+
         it("should take the values of a JSON body and keep the keys of its fields", () => {
           const next = Request.fromCurl(
             json,
@@ -602,6 +625,28 @@ describe("HTTP.Task.Request", () => {
         const next = Request.fromCurl(message, [], { ...command, body: "x=1" }, READ);
         expect(next.payload).toMatchObject({ format: "text", prefix: "", fields: [] });
         expect(next.notes).toMatchObject([{ variant: "warning" }]);
+      });
+
+      describe("the Content-Type of a write", () => {
+        const type = createParameter("Content-Type", "header", "text/csv");
+        const write = {
+          ...message,
+          http: icd.httpRequestZ.parse({ ...message.http, parameters: [type] }),
+        };
+
+        it("should stay when the command gives none with -H", () => {
+          const sent = { ...post, body: "x=1", contentType: "text/plain" };
+          const next = Request.fromCurl(write, [], sent, WRITE);
+          expect(next.http.parameters).toEqual([type]);
+          expect(next.bind([])).toEqual([]);
+        });
+
+        it("should become the one that the command gives with -H", () => {
+          const headers = [{ name: "Content-Type", value: "text/plain" }];
+          const next = Request.fromCurl(write, [], { ...post, headers }, WRITE);
+          expect(next.http.parameters).toEqual([type]);
+          expect(next.bind([])).toEqual([createValue(type.key, "text/plain")]);
+        });
       });
 
       it("should leave the body of a write to its message", () => {

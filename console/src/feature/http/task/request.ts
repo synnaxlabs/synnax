@@ -334,6 +334,9 @@ const payloadOf = (text: string): icd.Payload => {
   return icd.payloadZ.parse({ format: "text", prefix: text });
 };
 
+const isContentType = (header: string): boolean =>
+  header.toLowerCase() === "content-type";
+
 const METHOD_LIST = new Intl.ListFormat("en", { type: "disjunction" });
 
 export interface FromCurlOptions {
@@ -360,7 +363,8 @@ export interface FromCurl {
  * headers and query parameters become those of command, and one that the message holds
  * keeps its key and default. A path that the request sends now keeps its path
  * parameters. A body with open fields stays, as the ICD defines it, and so does a body
- * with fields when the body of command has another format.
+ * with fields when the body of command has another format. A body that stays keeps its
+ * Content-Type header, unless command gives one to a write.
  * @throws {Error} if methods does not hold the method of command.
  */
 export const fromCurl = (
@@ -413,9 +417,16 @@ export const fromCurl = (
     if (command.body !== "")
       leaveOutBody(`A ${method} request sends no body. To send the body, use POST.`);
   }
-  const headers = [...command.headers];
+  const keepsBody = payload == null;
+  // The Content-Type of the command labels its body, so a read that keeps its own body
+  // leaves it out. The user gives the body of a write apart from the command.
+  const headers = command.headers.filter(
+    ({ name }) => !(body && keepsBody && isContentType(name)),
+  );
   if (sendsCommandBody && command.contentType != null)
     headers.push({ name: "Content-Type", value: command.contentType });
+  const keepsContentType =
+    keepsBody && !headers.some(({ name }) => isContentType(name));
 
   const values = new Map<icd.FieldKey, string>();
   const parameterOf = (
@@ -435,6 +446,9 @@ export const fromCurl = (
     ...(keepsPath ? held.parameters.filter((p) => p.location === "path") : []),
     ...command.queryParams.map((q) => parameterOf("query", q.parameter, q.value)),
     ...headers.map((h) => parameterOf("header", h.name, h.value)),
+    ...(keepsContentType
+      ? held.parameters.filter((p) => p.location === "header" && isContentType(p.name))
+      : []),
   ];
   const kept = new Set(parameters.map(({ key }) => key));
   const dropped = new Set(
