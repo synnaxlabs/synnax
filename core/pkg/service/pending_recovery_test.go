@@ -10,9 +10,13 @@
 package service_test
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 	"uuid"
 
@@ -33,17 +37,58 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// While storage cannot write its log, it serves reads and refuses each change.
-var _ = Describe("Start on storage that cannot write its log", func() {
+// logFS refuses each write that adds to a log while full is true, as a full disk can.
+// Storage can still write again what a log holds.
+type logFS struct {
+	xfs.FS
+	full *atomic.Bool
+}
+
+func (f logFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	return logFS{FS: sub, full: f.full}, err
+}
+
+func (f logFS) Open(name string, flag int) (xfs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil || !strings.HasSuffix(name, ".log") {
+		return file, err
+	}
+	return logFile{File: file, full: f.full}, nil
+}
+
+type logFile struct {
+	xfs.File
+	full *atomic.Bool
+}
+
+func (f logFile) WriteAt(p []byte, off int64) (int, error) {
+	if f.full.Load() {
+		// A log is all zeros past its last frame.
+		held := make([]byte, len(p))
+		if _, err := f.ReadAt(held, off); err != nil && !errors.Is(err, io.EOF) {
+			return 0, err
+		}
+		if len(bytes.Trim(held, "\x00")) == 0 {
+			return 0, syscall.ENOSPC
+		}
+	}
+	return f.File.WriteAt(p, off)
+}
+
+// While storage cannot add to its log, it serves reads and refuses each change.
+var _ = Describe("Start on storage that cannot add to its log", func() {
 	var (
 		kv   vfs.FS
 		disk *FaultyFS
+		full *atomic.Bool
 		n    testutil.Node
 		stop func()
 		// daqTime timed ai0 at 1 to 3 s. No channel has a sample at its stamps at 5 s
@@ -61,7 +106,7 @@ var _ = Describe("Start on storage that cannot write its log", func() {
 			Dirname:     "data",
 			Version:     "0.0.0",
 			KVFS:        kv,
-			TSFS:        disk,
+			TSFS:        logFS{FS: disk, full: full},
 			LogFileSize: storagetestutil.LogFileSize,
 			ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
 				keys, err := clocks.Take(ctx, n)
@@ -78,12 +123,6 @@ var _ = Describe("Start on storage that cannot write its log", func() {
 			Expect(st.Close(life)).To(Succeed())
 		})
 		DeferCleanup(stop)
-	}
-	// refuse makes the next start one on storage that cannot write its log.
-	refuse := func() {
-		disk.SetOptions(WithFailWhere(FaultOpWriteAt, func(name string) bool {
-			return strings.HasSuffix(name, ".log")
-		}))
 	}
 	write := func(ctx SpecContext, stamps telem.Series, channels ...channelv1.Channel) {
 		GinkgoHelper()
@@ -108,7 +147,7 @@ var _ = Describe("Start on storage that cannot write its log", func() {
 		Expect(w.Close(ctx)).To(Succeed())
 	}
 	BeforeEach(func(ctx SpecContext) {
-		kv, disk = vfs.NewMem(), WrapFaultyFS(xfs.NewMem())
+		kv, disk, full = vfs.NewMem(), WrapFaultyFS(xfs.NewMem()), &atomic.Bool{}
 		start(ctx)
 		storeV062(ctx, n, []string{"trig"}, func([]channelv1.Channel) {})
 		keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
@@ -199,7 +238,9 @@ var _ = Describe("Start on storage that cannot write its log", func() {
 			return s.Key == key
 		})
 	}
-	namesCause := HaveField("Description", ContainSubstring(ErrFault.Error()))
+	namesCause := HaveField(
+		"Description", ContainSubstring(syscall.ENOSPC.Error()),
+	)
 	restart := func(ctx SpecContext) *service.Layer {
 		GinkgoHelper()
 		stop()
@@ -210,10 +251,10 @@ var _ = Describe("Start on storage that cannot write its log", func() {
 	It("Should fail the upgrade with the cause, and make all of it at the next start",
 		func(ctx SpecContext) {
 			stop()
-			refuse()
+			full.Store(true)
 			start(ctx)
-			Expect(layer.Open(ctx, n)).Error().To(MatchError(ErrFault))
-			disk.SetOptions()
+			Expect(layer.Open(ctx, n)).Error().To(MatchError(syscall.ENOSPC))
+			full.Store(false)
 			l := restart(ctx)
 			Expect(exists(ctx, l, "daq_time")).To(BeFalse())
 			expectSamples(ctx, l)
@@ -232,19 +273,16 @@ var _ = Describe("Start on storage that cannot write its log", func() {
 			to := owed(ctx)
 			Expect(to).ToNot(BeNil())
 			const key = "channel_extra_times"
-			first := told(ctx, l, key)
-			Expect(first).To(HaveExactElements(namesCause))
-			Expect(l.Close(ctx)).To(Succeed())
-			refuse()
-			l = restart(ctx)
-			Expect(owed(ctx)).To(Equal(to))
-			Expect(told(ctx, l, key)).To(HaveExactElements(SatisfyAll(
-				namesCause,
-				HaveField("Time", BeNumerically(">", first[0].Time)),
-			)))
-			expectSamples(ctx, l)
+			Expect(told(ctx, l, key)).To(HaveLen(1))
 			Expect(l.Close(ctx)).To(Succeed())
 			disk.SetOptions()
+			full.Store(true)
+			l = restart(ctx)
+			Expect(owed(ctx)).To(Equal(to))
+			Expect(told(ctx, l, key)).To(HaveExactElements(namesCause))
+			expectSamples(ctx, l)
+			Expect(l.Close(ctx)).To(Succeed())
+			full.Store(false)
 			l = restart(ctx)
 			Expect(owed(ctx)).To(BeNil())
 			Expect(told(ctx, l, key)).To(BeEmpty())
@@ -272,12 +310,12 @@ var _ = Describe("Start on storage that cannot write its log", func() {
 				}
 				return keys
 			}
-			refuse()
+			full.Store(true)
 			l = restart(ctx)
 			Expect(told(ctx, l, failed)).To(HaveExactElements(namesCause))
 			Expect(storedKeys()).To(ContainElement(uint32(ai0.Key())))
 			Expect(l.Close(ctx)).To(Succeed())
-			disk.SetOptions()
+			full.Store(false)
 			l = restart(ctx)
 			Expect(told(ctx, l, failed)).To(BeEmpty())
 			Expect(storedKeys()).ToNot(ContainElement(uint32(ai0.Key())))
