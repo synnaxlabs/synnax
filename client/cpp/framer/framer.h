@@ -417,7 +417,8 @@ public:
     Iterator() = default;
 
     /// @brief the frame that the last call to next() or prev() read. Each call to a
-    /// method of the iterator replaces it.
+    /// method of the iterator replaces it. The alignments of a calculated channel
+    /// compare only inside one frame.
     x::telem::Frame value;
 
     /// @brief reads the next span of telemetry for each channel into value.

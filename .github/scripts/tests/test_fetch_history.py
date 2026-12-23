@@ -7,11 +7,10 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 
-from scripts_common import write_stubs
+from scripts_common import stub_env, write_stubs
 
 SCRIPT = Path(__file__).resolve().parents[1] / "fetch_history.sh"
 
@@ -46,12 +45,7 @@ def fetch(
     result = subprocess.run(
         [str(SCRIPT)],
         cwd=tmp_path,
-        env={
-            **os.environ,
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "LOG": str(log),
-            "FAILS": str(fails_file),
-        },
+        env=stub_env(bin_dir, LOG=str(log), FAILS=str(fails_file)),
         capture_output=True,
         text=True,
     )

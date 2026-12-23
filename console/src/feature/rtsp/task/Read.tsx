@@ -65,15 +65,10 @@ const Content = ({ device: camera }: ContentProps): ReactElement => {
   );
 };
 
-const useConfigure = () => {
-  const connect = Camera.useConnectModal();
-  return (params: { deviceKey: string }) => void connect(params);
-};
-
 const Form = Device.wrapTaskForm({
   use: Camera.useConfigured,
   resourceID: rtsp.camera.resourceID,
-  useConfigure,
+  useConfigure: Camera.useConnectModal,
   useNoneSelected: Camera.useNoneSelected,
   Content,
 });

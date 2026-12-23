@@ -35,6 +35,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -1095,7 +1096,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Expect(w.Close(ctx)).To(tookBack)
 		Expect(clock2.Close(ctx)).To(Succeed())
 		Expect(stored(ctx)).To(BeEmpty())
-		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data2)).Get(data2).Data()).
+		Expect(DataOf(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data2)).Get(data2))).
 			To(Equal(telem.NewSeriesV[int64](2).Data))
 	})
 

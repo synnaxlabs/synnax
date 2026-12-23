@@ -26,6 +26,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	xfstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -138,6 +139,6 @@ var _ = Describe("Delete hook", func() {
 		})).To(Succeed())
 		key := cesium.ChannelKey(idx.Key())
 		fr := MustSucceed(node.Storage.TS.Read(ctx, telem.TimeRangeMax, key))
-		Expect(fr.Get(key).Data()).To(Equal(indexStamps.Data))
+		Expect(DataOf(fr.Get(key))).To(Equal(indexStamps.Data))
 	})
 })

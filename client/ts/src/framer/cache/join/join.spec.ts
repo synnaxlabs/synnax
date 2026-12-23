@@ -10,7 +10,7 @@
 import { DataType, Series, TimeRange, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import type { channel } from "@/channel";
+import { channel } from "@/channel";
 import { block } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import { join } from "@/framer/cache/join";
@@ -18,8 +18,8 @@ import { reader as cacheReader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 
 // INDEX is an index channel, and its own clock. DATA streams on its clock.
-const INDEX = 1;
-const DATA = 2;
+const INDEX = channel.MIN_KEY + 1;
+const DATA = channel.MIN_KEY + 2;
 const BLOCK = 100;
 const RANGE = grid.tileRange({ level: block.RAW_LEVEL, tile: BLOCK });
 

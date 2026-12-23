@@ -414,7 +414,7 @@ def _unread(run: Run, job: Job, since: datetime | None) -> bool:
 
 def watched(run: Run, since: datetime, until: datetime) -> bool:
     """Returns True if run ended in the window with a conclusion worth a look."""
-    name = run["path"].split("/")[-1]
+    name = _workflow(run)
     return (
         run["status"] == "completed"
         and since <= _time(run["updated_at"]) < until
@@ -443,7 +443,7 @@ def _nightly(run: Run) -> bool:
         run["event"] == "schedule"
         or (
             run["event"] == "workflow_dispatch"
-            and run["path"].split("/")[-1] == "nightly.yaml"
+            and _workflow(run) == "nightly.yaml"
             and run["head_branch"] == "main"
         )
     )
@@ -779,7 +779,7 @@ class Sweep:
 
     def rerun(self, run: Run) -> str:
         """Reruns the failed jobs of run if it is safe and returns the outcome."""
-        if run["path"].split("/")[-1] in DIGESTED:
+        if _workflow(run) in DIGESTED:
             return "not rerun: the sweep does not rerun this workflow"
         if run["run_attempt"] != 1:
             return "not rerun: it was rerun before"

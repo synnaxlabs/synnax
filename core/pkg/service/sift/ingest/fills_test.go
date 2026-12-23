@@ -175,6 +175,8 @@ var _ = Describe("Fills", func() {
 			onOwed func([]ingest.Fill)
 			// clock is the clock of the engine, or the real clock when nil.
 			clock xtime.Clock
+			// interval is the checkpoint interval of the engine.
+			interval telem.TimeSpan
 		)
 
 		BeforeEach(func() {
@@ -184,6 +186,7 @@ var _ = Describe("Fills", func() {
 				grpc.WithTransportCredentials(insecure.NewCredentials()),
 			))
 			rec, owed, kept, onOwed, clock = &recorder{}, nil, nil, nil, nil
+			interval = 10 * telem.Millisecond
 			fills = ingest.NewFills()
 			DeferCleanup(framerSvc.OnHistoryChange(
 				func(_ context.Context, c framer.HistoryChange) {
@@ -236,7 +239,7 @@ var _ = Describe("Fills", func() {
 					mu.Unlock()
 					rec.onRetry(ctx, err)
 				},
-				CheckpointInterval: 10 * telem.Millisecond,
+				CheckpointInterval: interval,
 				ChunkSize:          10,
 				Retry: breaker.Config{
 					BaseInterval: 5 * time.Millisecond,
@@ -252,6 +255,10 @@ var _ = Describe("Fills", func() {
 				Eventually(done).Should(Receive(Succeed()))
 			})
 		}
+
+		// sendInParts makes the engine wait for Sift after each read of a fill, so a
+		// fill of several chunks takes several checkpoints on a host of any speed.
+		sendInParts := func() { interval = telem.Nanosecond }
 
 		points := func(ch channel.Channel) func() []fake.Point {
 			return func() []fake.Point { return server.Points("stand", ch.Name) }
@@ -290,15 +297,19 @@ var _ = Describe("Fills", func() {
 		}
 
 		It("Should send a long fill in steps, each value once", func(ctx SpecContext) {
-			const count = 5000
+			const count = 500
+			sendInParts()
 			clock = newStepClock(time.Millisecond)
 			idx := createIndex(ctx)
 			ch := createData(ctx, idx, telem.Float64T)
+			fills.Track(map[channel.Key]channel.Key{ch.Key(): idx.Key()})
+			fills.Start(at(0))
 			write(ctx, idx, []telem.TimeStamp{at(100)},
 				map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(100.0)})
-			stream(ctx, ingest.Positions{idx.Key(): at(0)}, ch)
-			Eventually(points(ch)).Should(HaveLen(1))
+			// Storage reports the index and the channel one after the other. Both
+			// reports are in before the stream starts, so it sends one fill.
 			want := writeLong(ctx, idx, ch, count)
+			stream(ctx, ingest.Positions{idx.Key(): at(20)}, ch)
 			end := at(1).Add((count-1)*telem.Millisecond) + 1
 			Eventually(fills.All).WithTimeout(10 * time.Second).Should(BeEmpty())
 			// ConsistOf compares each pair, which is slow for this many points.
@@ -318,12 +329,16 @@ var _ = Describe("Fills", func() {
 
 		It("Should go on with a long fill from the last part that Sift confirmed",
 			func(ctx SpecContext) {
-				const count = 5000
+				const count = 500
+				sendInParts()
 				clock = newStepClock(time.Millisecond)
 				idx := createIndex(ctx)
 				ch := createData(ctx, idx, telem.Float64T)
+				fills.Track(map[channel.Key]channel.Key{ch.Key(): idx.Key()})
+				fills.Start(at(0))
 				write(ctx, idx, []telem.TimeStamp{at(100)},
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(100.0)})
+				writeLong(ctx, idx, ch, count)
 				failed := false
 				onOwed = func(owed []ingest.Fill) {
 					if failed || len(owed) == 0 || owed[0].TimeRange.Start <= at(1) {
@@ -332,9 +347,7 @@ var _ = Describe("Fills", func() {
 					failed = true
 					server.Fail(status.Error(codes.Unavailable, "down"))
 				}
-				stream(ctx, ingest.Positions{idx.Key(): at(0)}, ch)
-				Eventually(points(ch)).Should(HaveLen(1))
-				writeLong(ctx, idx, ch, count)
+				stream(ctx, ingest.Positions{idx.Key(): at(20)}, ch)
 				Eventually(fills.All).WithTimeout(10 * time.Second).Should(BeEmpty())
 				Expect(points(ch)()).To(HaveLen(count + 1))
 				// A fill that went out again from its start would add to the count.
