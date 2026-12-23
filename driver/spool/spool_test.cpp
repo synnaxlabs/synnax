@@ -2803,6 +2803,47 @@ TEST_F(HeldTimesTest, EndsARunAtEachStoredSample) {
     );
 }
 
+/// @brief it should split the samples of a string channel at a stored sample.
+TEST_F(HeldTimesTest, SplitsTheSamplesOfAStringChannel) {
+    const Header strings{
+        .channels = {2},
+        .indexes = {0},
+        .data_types = {x::telem::STRING_T},
+        .time_groups = {{2}},
+    };
+    auto &fr = this->frames.emplace_back();
+    fr.emplace(2, x::telem::Series(std::vector<std::string>{"a", "bc", "", "def"}));
+    fr.emplace_time(
+        0,
+        x::telem::Series(
+            std::vector<x::telem::Timestamp>{
+                x::telem::Timestamp(10),
+                x::telem::Timestamp(20),
+                x::telem::Timestamp(30),
+                x::telem::Timestamp(40)
+            }
+        )
+    );
+    this->stored[2] = {x::telem::Timestamp(20)};
+    std::vector<std::vector<std::string>> values;
+    const auto held = ASSERT_NIL_P(
+        HeldTimes::read(
+            {frame_times(strings, fr)},
+            [](const std::uint32_t) -> std::uint32_t { return 0; },
+            [this](const std::uint32_t channel, const x::telem::TimeRange) {
+                return std::pair{this->stored.at(channel), x::errors::NIL};
+            }
+        )
+    );
+    for (const auto &run: held.missing(strings, this->frames, 0, 1))
+        for (const auto &part: run.parts) {
+            const auto &series = part.samples.series->front();
+            EXPECT_EQ(series.data_type(), x::telem::STRING_T);
+            values.push_back(series.strings());
+        }
+    EXPECT_EQ(values, (std::vector<std::vector<std::string>>{{"a"}, {"", "def"}}));
+}
+
 /// @brief it should write the parts of a refused run one at a time, and return only the
 /// frames of the parts that are refused again.
 TEST_F(HeldTimesTest, WritesThePartsOfARefusedRunAlone) {

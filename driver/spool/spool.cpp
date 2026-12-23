@@ -1139,12 +1139,7 @@ HeldPart HeldTimes::part(const std::vector<ChannelTime> &times) const {
     bool all = !times.empty();
     bool some = false;
     for (const auto &t: times) {
-        const auto it = this->stored.find(this->clock_of(t.channel));
-        if (it == this->stored.end()) {
-            all = false;
-            continue;
-        }
-        const auto &held = it->second;
+        const auto &held = this->stored.at(this->clock_of(t.channel));
         const auto first = std::ranges::lower_bound(held, t.first);
         some = some || (first != held.end() && *first <= t.last);
         all = all && first != held.end() && *first == t.first &&

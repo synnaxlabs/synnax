@@ -3426,8 +3426,11 @@ class Forwarder {
             std::uint64_t stripped = 0;
             while (sent.size() < this->commit_frames) {
                 auto [fr, r_err] = reader->read();
-                if (r_err) return x::errors::Error(SPILL_UNREAD, r_err.message());
-                if (!fr) break;
+                if (r_err && sent.empty())
+                    return x::errors::Error(SPILL_UNREAD, r_err.message());
+                // The next open sets the segment aside at a frame that fails its
+                // checks, once the frames before it are done.
+                if (r_err || !fr) break;
                 add_sent(*reader, *fr, sent, stripped);
             }
             if (!sent.empty()) break;

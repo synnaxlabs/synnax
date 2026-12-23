@@ -595,10 +595,8 @@ x::errors::Error Drainer::flush_refused(
     if (!err.matches(x::errors::OVERLAP)) return each();
     const auto times = times_of(header, reader, frames, 0, size);
     const auto [held, held_err] = this->held_times(header, times);
-    if (held_err) {
-        if (retries(held_err)) return held_err;
-        return each();
-    }
+    // The frames that the Core refuses again are read again, one at a time.
+    if (held_err) return each();
     std::vector<HeldPart> parts;
     parts.reserve(size);
     for (const auto &at: times)

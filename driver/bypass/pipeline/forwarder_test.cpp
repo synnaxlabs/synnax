@@ -6044,6 +6044,7 @@ class ClockedFactory final : public ::driver::pipeline::WriterFactory {
         std::uint32_t clock;
         x::telem::TimeRange range;
         x::errors::Error err;
+        bool commits_only;
     };
     std::mutex mu;
     std::condition_variable cv;
@@ -6054,14 +6055,19 @@ class ClockedFactory final : public ::driver::pipeline::WriterFactory {
     std::vector<Block> blocks;
     bool stalled = false;
 
-    /// @returns the refusal of a writer that only persists at t on clock.
-    [[nodiscard]] x::errors::Error
-    blocked(const std::uint32_t clock, const x::telem::Timestamp t) {
-        for (const auto &b: this->blocks)
-            if (b.clock == clock && t >= b.range.start && t < b.range.end) {
-                this->refusals++;
-                return b.err;
-            }
+    /// @returns the error of the first block that refuses a writer that only persists
+    /// at the times at.
+    [[nodiscard]] x::errors::Error blocked(const Times &at, const bool commits) {
+        for (const auto &b: this->blocks) {
+            const auto it = at.find(b.clock);
+            if (it == at.end() || (b.commits_only && !commits)) continue;
+            if (std::ranges::none_of(it->second, [&b](const x::telem::Timestamp t) {
+                    return t >= b.range.start && t < b.range.end;
+                }))
+                continue;
+            this->refusals++;
+            return b.err;
+        }
         return x::errors::NIL;
     }
 
@@ -6169,12 +6175,10 @@ class ClockedFactory final : public ::driver::pipeline::WriterFactory {
     private:
         x::errors::Error commit_locked() {
             if (this->overlap) return x::errors::Error(x::errors::OVERLAP, "");
+            const auto added = std::exchange(this->pending, {});
             if (this->config.mode == synnax::framer::PersistOnly)
-                for (const auto &[clock, at]: this->pending)
-                    for (const auto t: at)
-                        if (const auto err = this->factory.blocked(clock, t))
-                            return err;
-            for (const auto &[clock, at]: std::exchange(this->pending, {})) {
+                if (const auto err = this->factory.blocked(added, true)) return err;
+            for (const auto &[clock, at]: added) {
                 this->factory.store_locked(clock, at);
                 auto &log = this->factory.log[clock];
                 log.insert(log.end(), at.begin(), at.end());
@@ -6212,14 +6216,16 @@ public:
     }
 
     /// @brief refuses with err each writer that only persists and reaches range on
-    /// clock, until unblock.
+    /// clock, until unblock. The first block that applies gives the error.
+    /// @param commits_only true to let such a writer open.
     void block(
         const std::uint32_t clock,
         const x::telem::TimeRange range,
-        const x::errors::Error &err
+        const x::errors::Error &err,
+        const bool commits_only = false
     ) {
         std::lock_guard lock(this->mu);
-        this->blocks.push_back({clock, range, err});
+        this->blocks.push_back({clock, range, err, commits_only});
     }
 
     void unblock() {
@@ -6279,10 +6285,12 @@ public:
                 return this->holds(this->clock_of(key), config.start);
             }))
             return {nullptr, x::errors::Error(x::errors::OVERLAP, "")};
-        if (config.mode == synnax::framer::PersistOnly)
+        if (config.mode == synnax::framer::PersistOnly) {
+            Times at;
             for (const auto key: config.channels)
-                if (const auto err = this->blocked(this->clock_of(key), config.start))
-                    return {nullptr, err};
+                at[this->clock_of(key)] = {config.start};
+            if (const auto err = this->blocked(at, false)) return {nullptr, err};
+        }
         return {std::make_unique<Writer>(*this, config), x::errors::NIL};
     }
 };
@@ -6300,6 +6308,8 @@ protected:
     );
     const std::shared_ptr<TestClock> clock = std::make_shared<TestClock>();
     const std::shared_ptr<Warnings> warnings = std::make_shared<Warnings>();
+    /// @brief runs before each read of stored samples.
+    std::function<void()> on_read = [] {};
 
     static Times at(const std::vector<std::int64_t> &times) {
         return {times.begin(), times.end()};
@@ -6351,7 +6361,15 @@ protected:
             .breaker = {.base_interval = x::telem::MILLISECOND},
             .spool = this->spool,
             .segment_header = fixed_header(header),
-            .read_samples = this->server->read_samples(),
+            .read_samples =
+                [this, read = this->server->read_samples()](
+                    const std::uint32_t channel,
+                    const x::telem::TimeRange bounds,
+                    const std::shared_ptr<freighter::Canceler> &canceler
+                ) {
+                    this->on_read();
+                    return read(channel, bounds, canceler);
+                },
             .channel_indexes =
                 [] {
                     return std::unordered_map<std::uint32_t, std::uint32_t>{
@@ -6596,6 +6614,50 @@ TEST_F(ForwarderMissingTest, CountsTheMissingSamplesThatItDoesNotControl) {
     ASSERT_EQ(forwarder->dropped().uncontrolled, 3);
     ASSERT_EQ(forwarder->dropped().refused, 1);
     ASSERT_EQ(forwarder->dropped().total(), 4);
+}
+
+/// @brief it should count once a group that the task does not control when the Core
+/// refuses a frame, takes one group of it, and refuses another.
+TEST_F(ForwarderMissingTest, CountsOnceAGroupOfASplitFrameThatItDoesNotControl) {
+    const auto header = three_groups();
+    const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+    ASSERT_NIL(writer->write(frame_at(10)));
+    ASSERT_NIL(writer->close());
+    this->server->block(3, always(), x::errors::VALIDATION, true);
+    this->server->block(1, always(), x::errors::UNAUTHORIZED, true);
+    const auto forwarder = this->open(header);
+    ASSERT_TRUE(this->drained());
+    ASSERT_NIL(forwarder->close());
+    ASSERT_EQ(this->server->taken(1), Times{});
+    ASSERT_EQ(this->server->taken(2), at({10}));
+    ASSERT_EQ(this->server->taken(3), Times{});
+    ASSERT_EQ(forwarder->dropped().uncontrolled, 1);
+    ASSERT_EQ(forwarder->dropped().refused, 1);
+    ASSERT_EQ(forwarder->dropped().total(), 2);
+}
+
+/// @brief it should send the missing samples before a frame that starts to fail its
+/// checks during the replay, and then set the segment aside.
+TEST_F(ForwarderMissingTest, SetsAsideASegmentThatItCannotReadAgain) {
+    const auto header = this->spool_backlog();
+    const auto key = this->spool->segments().front();
+    const auto path = this->dir / (std::to_string(key) + ".seg");
+    this->on_read = [path, done = false]() mutable {
+        if (std::exchange(done, true)) return;
+        // Before the last frame, so the segment still opens.
+        const auto middle = std::filesystem::file_size(path) / 2;
+        std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
+        file.seekp(static_cast<std::streamoff>(middle));
+        file.write("bad!", 4);
+    };
+    const auto forwarder = this->open(header);
+    ASSERT_TRUE(this->drained());
+    ASSERT_NIL(forwarder->close());
+    ASSERT_TRUE(std::filesystem::exists(path.string() + ".bad"));
+    ASSERT_EQ(this->server->taken(1), Times{});
+    ASSERT_EQ(this->server->taken(2), at({10}));
+    ASSERT_EQ(this->server->taken(3), at({10}));
+    ASSERT_EQ(forwarder->dropped().total(), 0);
 }
 
 class ForwarderHeldTest
