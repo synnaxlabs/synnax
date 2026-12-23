@@ -30,13 +30,14 @@ type rolledFall struct {
 	clock [][2]int
 }
 
-// rolledFalls returns the root of n falls that rng drives, whose clock rolls at stamps
-// that rise.
+// rolledFalls returns the root of n falls that rng drives, whose clock rolls at any
+// stamp, and at every second fall.
 func rolledFalls(rng *rand.Rand, n int) rolledFall {
 	f := rolledFall{fall: falls(rng, n)}
 	first, start := 0, f.stamps[0]
 	for b := 1; b < len(f.stamps); b++ {
-		if f.stamps[b-1] < start || f.stamps[b] <= f.stamps[b-1] || rng.IntN(8) > 0 {
+		fell := f.stamps[b] <= f.stamps[b-1] && rng.IntN(2) == 0
+		if f.stamps[b-1] < start || !fell && rng.IntN(8) > 0 {
 			continue
 		}
 		f.clock = append(f.clock, [2]int{first, b})
@@ -132,16 +133,12 @@ func (f rolledFall) convertedStamps() map[int]telem.TimeStamp {
 
 var _ = Describe("Check: the conversion of a clock that fell back and rolled", func() {
 	const second = telem.SecondTS
-	DescribeTable("Should keep the written stamp, which v0.62.1 gives, of each sample "+
-		"of a record that starts after a fall in a later pointer of the clock",
+	DescribeTable("Should keep the stamp that v0.62.1 gives each sample of a record",
 		func(f rolledFall, want map[int]telem.TimeStamp) {
 			Expect(f.oldStamps()).To(Equal(want))
-			for i, t := range want {
-				Expect(f.stamps[i]).To(Equal(t), "sample %d", i)
-			}
 			Expect(f.convertedStamps()).To(Equal(want))
 		},
-		Entry("when the first stamp of that pointer is past the start of the record",
+		Entry("when the first stamp of a later pointer is past the start of the record",
 			rolledFall{
 				fall: fall{
 					stamps: []telem.TimeStamp{
@@ -156,6 +153,64 @@ var _ = Describe("Check: the conversion of a clock that fell back and rolled", f
 				clock: [][2]int{{0, 1}, {1, 5}},
 			},
 			map[int]telem.TimeStamp{3: 106 * second, 4: 120 * second},
+		),
+		Entry("when the pointer that holds its end falls",
+			rolledFall{
+				fall: fall{
+					stamps: []telem.TimeStamp{
+						100 * second,
+						130 * second,
+						136 * second,
+						137 * second,
+						142 * second,
+						127 * second,
+						130 * second,
+						137 * second,
+						147 * second,
+					},
+					records: [][2]int{{6, 8}},
+				},
+				clock: [][2]int{{0, 3}, {3, 9}},
+			},
+			map[int]telem.TimeStamp{6: 130 * second, 7: 136 * second},
+		),
+		Entry("when the pointer before the one of its start falls",
+			rolledFall{
+				fall: fall{
+					stamps: []telem.TimeStamp{
+						107 * second,
+						131 * second,
+						139 * second,
+						154 * second,
+						126 * second,
+						131 * second,
+						134 * second,
+						139 * second,
+					},
+					records: [][2]int{{1, 3}},
+				},
+				clock: [][2]int{{0, 5}, {5, 8}},
+			},
+			map[int]telem.TimeStamp{1: 131 * second, 2: 134 * second},
+		),
+		Entry("when the clock falls between two pointers",
+			rolledFall{
+				fall: fall{
+					stamps: []telem.TimeStamp{
+						107 * second,
+						115 * second,
+						120 * second,
+						121 * second,
+						101 * second,
+						115 * second,
+						121 * second,
+						129 * second,
+					},
+					records: [][2]int{{5, 7}},
+				},
+				clock: [][2]int{{0, 4}, {4, 8}},
+			},
+			map[int]telem.TimeStamp{5: 115 * second, 6: 120 * second},
 		),
 	)
 	It("Should give each sample that it keeps the stamp that v0.62.1 gives it", func() {
