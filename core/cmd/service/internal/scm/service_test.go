@@ -61,8 +61,9 @@ var _ = Describe("Service", func() {
 			stateDir = filepath.Join(dir, "state")
 			exe = MustSucceed(os.Executable())
 			service = scm.Service{Name: fmt.Sprintf(
-				"SynnaxCoreSpec%d",
+				"SynnaxCoreSpec%d-%d",
 				time.Now().UnixNano(),
+				GinkgoParallelProcess(),
 			)}
 			Expect(service.Install(
 				exe,
@@ -89,13 +90,27 @@ var _ = Describe("Service", func() {
 				Look:  service.Look(),
 			})
 		}
-		failureFlag := func() bool {
+		withHandle := func(f func(*mgr.Service)) {
 			GinkgoHelper()
 			manager := MustSucceed(mgr.Connect())
 			defer func() { Expect(manager.Disconnect()).To(Succeed()) }()
 			handle := MustSucceed(manager.OpenService(service.Name))
 			defer func() { Expect(handle.Close()).To(Succeed()) }()
-			return MustSucceed(handle.RecoveryActionsOnNonCrashFailures())
+			f(handle)
+		}
+		failureFlag := func() (on bool) {
+			GinkgoHelper()
+			withHandle(func(handle *mgr.Service) {
+				on = MustSucceed(handle.RecoveryActionsOnNonCrashFailures())
+			})
+			return on
+		}
+		setFailureFlag := func(on bool) {
+			GinkgoHelper()
+			withHandle(func(handle *mgr.Service) {
+				Expect(handle.SetRecoveryActionsOnNonCrashFailures(on)).To(Succeed())
+			})
+			Expect(failureFlag()).To(Equal(on))
 		}
 
 		It("Should start, serve, and stop with no error", func(ctx SpecContext) {
@@ -125,12 +140,7 @@ var _ = Describe("Service", func() {
 
 		It("Should turn the restart after an error on again", func() {
 			Expect(failureFlag()).To(BeTrue())
-			manager := MustSucceed(mgr.Connect())
-			defer func() { Expect(manager.Disconnect()).To(Succeed()) }()
-			handle := MustSucceed(manager.OpenService(service.Name))
-			defer func() { Expect(handle.Close()).To(Succeed()) }()
-			Expect(handle.SetRecoveryActionsOnNonCrashFailures(false)).To(Succeed())
-			Expect(failureFlag()).To(BeFalse())
+			setFailureFlag(false)
 			Expect(service.Configure()).To(Succeed())
 			Expect(failureFlag()).To(BeTrue())
 		})
@@ -214,9 +224,10 @@ var _ = Describe("Service", func() {
 			})
 		})
 
-		It("Should return the cause of an error and start the Core again", func(
-			ctx SpecContext,
-		) {
+		// expectRestart starts the Core while its port is in use, frees the port, and
+		// waits until Windows starts the Core again.
+		expectRestart := func(ctx SpecContext) {
+			GinkgoHelper()
 			held := MustSucceed(net.Listen("tcp", "[::]:0"))
 			addr, ok := held.Addr().(*net.TCPAddr)
 			Expect(ok).To(BeTrue())
@@ -235,6 +246,24 @@ var _ = Describe("Service", func() {
 				status, err := service.Status()
 				return status.State, err
 			}).WithContext(ctx).Should(Equal("Running"))
+		}
+
+		It("Should return the cause of an error and start the Core again", func(
+			ctx SpecContext,
+		) {
+			expectRestart(ctx)
+		}, SpecTimeout(startTimeout))
+
+		// An older version installed the service without the failure flag.
+		It("Should start again after an error once the Core served", func(
+			ctx SpecContext,
+		) {
+			setFailureFlag(false)
+			writeConfig(validConfig)
+			Expect(start(ctx)).To(Succeed())
+			Eventually(failureFlag).Should(BeTrue())
+			Expect(service.Stop()).To(Succeed())
+			expectRestart(ctx)
 		}, SpecTimeout(startTimeout))
 
 		It("Should not start again with a config that a person must fix", func(
