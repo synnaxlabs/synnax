@@ -149,9 +149,8 @@ func (s *Service) checkCommands(
 }
 
 // argsCommands returns the commands in fr that may connect to a target or send a
-// request
-// that their arguments give. A sample on the command channel that is not a command is a
-// validation error.
+// request that their arguments give. A sample on the command channel that is not a
+// command is a validation error.
 func (s *Service) argsCommands(fr Frame) ([]task.Command, error) {
 	var cmds []task.Command
 	for key, sr := range fr.Entries() {
