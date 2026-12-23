@@ -435,7 +435,10 @@ TEST(StampsOf, ReturnsASeriesThatIsItsOwnClock) {
     const x::telem::Frame frame;
     const auto stamps = stamps_of(frame, channel, series);
     ASSERT_TRUE(stamps.has_value());
-    EXPECT_EQ(stamps->values<x::telem::Timestamp>(), (std::vector{at(10), at(11)}));
+    EXPECT_EQ(
+        stamps->values<std::int64_t>(),
+        (std::vector{at(10).nanoseconds(), at(11).nanoseconds()})
+    );
     EXPECT_EQ(stamps->alignment, series.alignment);
     EXPECT_EQ(stamps->clock, channel);
     EXPECT_FALSE(stamps_of(frame, 6, series).has_value());
