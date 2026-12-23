@@ -2436,61 +2436,49 @@ var _ = Describe("Reference", func() {
 
 			It("Should fail a probe of the reference", func(ctx SpecContext) {
 				Expect(deviceRef.rack.Get(ctx, nil, 1)).Error().
-					To(MatchError(gorp.ErrIndexInvalid))
+					To(matchIndexInvalid())
 				Expect(racks.Dependents(ctx, db, 1)).Error().
-					To(MatchError(gorp.ErrIndexInvalid))
+					To(matchIndexInvalid())
 			})
 
 			It("Should fail a delete of a target", func(ctx SpecContext) {
 				Expect(racks.NewDelete().
 					Where(gorp.MatchKeys[uint32, *refRack](1)).
-					Exec(ctx, db)).To(MatchError(gorp.ErrIndexInvalid))
+					Exec(ctx, db)).To(matchIndexInvalid())
 				Expect(rackExists(ctx, 1)).To(BeTrue())
 			})
 
 			It("Should fail a retarget of a target", func(ctx SpecContext) {
 				Expect(racks.Retarget(ctx, db, map[uint32]uint32{1: 2})).
-					To(MatchError(gorp.ErrIndexInvalid))
+					To(matchIndexInvalid())
 			})
 
-			It("Should fall back to a scan in a filter", func(ctx SpecContext) {
-				var racked, unlabeled []*refDevice
-				Expect(devices.NewRetrieve().
-					Where(deviceRef.rack.Filter(1)).
-					Entries(&racked).
-					Exec(ctx, db)).To(Succeed())
-				Expect(racked).To(HaveLen(1))
-				Expect(devices.NewRetrieve().
-					Where(deviceRef.labels.FilterHolding(false)).
-					Entries(&unlabeled).
-					Exec(ctx, db)).To(Succeed())
-				Expect(unlabeled).To(HaveLen(1))
+			DescribeTable(
+				"Should fail a filter on the reference",
+				func(ctx SpecContext, filter func() gorp.Filter[string, *refDevice]) {
+					var res []*refDevice
+					Expect(devices.NewRetrieve().
+						Where(filter()).
+						Entries(&res).
+						Exec(ctx, db)).To(matchIndexInvalid())
+				},
+				Entry("by target", func() gorp.Filter[string, *refDevice] {
+					return deviceRef.rack.Filter(1)
+				}),
+				Entry("by holding", func() gorp.Filter[string, *refDevice] {
+					return deviceRef.labels.FilterHolding(false)
+				}),
+			)
+
+			It("Should fail AllReferenced", func(ctx SpecContext) {
+				Expect(deviceRef.rack.AllReferenced(ctx, db)).Error().
+					To(matchIndexInvalid())
 			})
 
-			It("Should scan the table in AllReferenced", func(ctx SpecContext) {
-				createRack(ctx, 2)
-				tx := DeferClose(db.OpenTx())
-				Expect(devices.NewCreate().
-					Entry(&refDevice{Key: "d2", Rack: 2}).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(deviceRef.rack.AllReferenced(ctx, tx)).
-					To(ConsistOf(uint32(1), uint32(2)))
-				Expect(deviceRef.rack.AllReferenced(ctx, db)).
-					To(ConsistOf(uint32(1)))
-			})
-
-			It("Should scan the table in Referenced", func(ctx SpecContext) {
-				createRack(ctx, 2)
-				tx := DeferClose(db.OpenTx())
-				Expect(devices.NewCreate().
-					Entry(&refDevice{Key: "d2", Rack: 2}).
-					Exec(ctx, tx)).To(Succeed())
+			It("Should fail Referenced", func(ctx SpecContext) {
 				all := func(string) bool { return true }
-				Expect(deviceRef.rack.Referenced(ctx, tx, all, 1, 2)).
-					To(Equal(set.New[uint32](1, 2)))
-				d1 := func(k string) bool { return k == "d1" }
-				Expect(deviceRef.rack.Referenced(ctx, tx, d1, 1, 2)).
-					To(Equal(set.New[uint32](1)))
+				Expect(deviceRef.rack.Referenced(ctx, db, all, 1)).Error().
+					To(matchIndexInvalid())
 			})
 
 			It("Should fail a filter on another entry type", func(ctx SpecContext) {
@@ -2498,7 +2486,7 @@ var _ = Describe("Reference", func() {
 				Expect(gorp.NewRetrieve[string, *refDeviceName]().
 					Where(deviceRef.rack.FilterAs[*refDeviceName](1)).
 					Entries(&res).
-					Exec(ctx, db)).To(MatchError(gorp.ErrIndexInvalid))
+					Exec(ctx, db)).To(matchIndexInvalid())
 			})
 		})
 	})
