@@ -60,9 +60,10 @@ type storageConfig struct {
 	ControlSubject    xcontrol.Subject
 	Channels          []cesium.ChannelKey
 	// TimeGroups holds the stored channels that take their time together. With none,
-	// all
-	// of them do.
-	TimeGroups  [][]cesium.ChannelKey
+	// all of them do.
+	TimeGroups [][]cesium.ChannelKey
+	// TimeOf is the channel whose stamps the stored channels take, or zero.
+	TimeOf      cesium.ChannelKey
 	Authorities []xcontrol.Authority
 	Start       telem.TimeStamp
 	Mode        writer.Mode
@@ -364,6 +365,7 @@ func (db *testDB) OpenWriter(
 				return channel.KeysFromUint32(group)
 			},
 		),
+		TimeOf:            channel.Key(cfg.TimeOf),
 		Start:             cfg.Start,
 		Authorities:       cfg.Authorities,
 		ErrOnUnauthorized: cfg.ErrOnUnauthorized,
@@ -442,6 +444,31 @@ func (db *testDB) Write(
 		return err
 	}
 	_, err = w.Write(ctx, fr)
+	if err == nil || errors.Is(err, xcontrol.ErrUnauthorized) {
+		_, commitErr := w.Commit(ctx)
+		err = errors.Join(err, commitErr)
+	}
+	return errors.Join(err, w.Close())
+}
+
+// writeSeconds writes, commits, and closes a writer of keys, stored int64 channels,
+// with
+// a sample of each at each of seconds. The value of a sample is its second.
+func (db *testDB) writeSeconds(
+	ctx context.Context,
+	keys []cesium.ChannelKey,
+	seconds ...telem.TimeStamp,
+) error {
+	GinkgoHelper()
+	w, err := db.OpenWriter(ctx, storageConfig{
+		ControlSubject: testSubject,
+		Start:          seconds[0] * telem.SecondTS,
+		Channels:       keys,
+	})
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(ctx, w.frame(keys, seconds...))
 	if err == nil || errors.Is(err, xcontrol.ErrUnauthorized) {
 		_, commitErr := w.Commit(ctx)
 		err = errors.Join(err, commitErr)
