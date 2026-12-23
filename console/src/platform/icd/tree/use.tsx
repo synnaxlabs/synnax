@@ -327,8 +327,9 @@ export interface UseReturn {
   /**
    * Makes a source read messages of any ICD, one read each, and each field of them that
    * can share one index. When a message has one timestamp field, and that field has no
-   * constant default, its read takes its time from it. Each message that the source
-   * stops reading leaves its ICD when the task made it, it has no fields, and no other
+   * constant default, its read takes its time from it. A message that the source
+   * already reads in the same ICD keeps its read. Each message that the source stops
+   * reading leaves its ICD when the task made it, it has no fields, and no other
    * source reads it. `made` holds only the messages made while the form is open, so
    * after a reload or a reopened tab, an empty message stays.
    */
@@ -470,13 +471,18 @@ export const use = <
         ),
       });
     }
+    const kept = (message: icd.MessageKey) =>
+      source.icd === icdKey
+        ? source.messages.find((m) => m.message === message)
+        : undefined;
     ctx.batch(() => {
       ctx.set(path.icd, icdKey);
       ctx.set(
         path.messages,
-        keys.map((message) => ({ message, bindings: [] })),
+        keys.map((message) => kept(message) ?? { message, bindings: [] }),
       );
-      messages.forEach(({ payload: { fields } }, r) => {
+      messages.forEach(({ key, payload: { fields } }, r) => {
+        if (kept(key) != null) return;
         for (const field of fields.filter(isReadable))
           read(sourceKey, r, treeFieldOf(field), true, field);
         const timestamps = fields.filter((f) => "type" in f && f.type === "timestamp");

@@ -95,6 +95,15 @@ const REQUEST_FORMATS: readonly payload.Format[] = ["text"];
 
 const REQUEST_CREATE_TEXTS = { text: "New request" };
 
+/**
+ * @returns whether an endpoint can send a message: a request with a read method and a
+ * reply to read. A write task's request is a command, which a read must never poll.
+ */
+const sendable = (message: icd.Message): boolean =>
+  isRequest(message) &&
+  READ_METHODS.includes(httpOf(message).method) &&
+  message.replies.length > 0;
+
 /** @returns whether an endpoint can read a message: any message but a request. */
 const readable = (message: icd.Message): boolean => !isRequest(message);
 
@@ -151,7 +160,7 @@ const RequestSection: FC<RequestSectionProps> = ({
         message={request?.message}
         onChange={onRequestChange}
         formats={REQUEST_FORMATS}
-        accepts={isRequest}
+        accepts={sendable}
         onCreate={onRequestCreate}
         createTexts={REQUEST_CREATE_TEXTS}
         helpText={status?.message}
@@ -685,6 +694,7 @@ const Endpoints: FC<EndpointsProps> = ({
     const path = root.config.endpoints[key];
     const ep = ctx.get(path).value;
     if (!readsICD(ep)) return;
+    leaveRequest(ep);
     const format = ICD.formatOf(formats, ep.icd);
     const held = format.value().messages;
     const replies = ep.messages.map(({ message }) => message);
@@ -692,7 +702,6 @@ const Endpoints: FC<EndpointsProps> = ({
     const first = held.findIndex(({ key: k }) => replies.includes(k));
     // An absent key puts the request first.
     const after = first < 0 ? held.at(-1)?.key : held[first - 1]?.key;
-    leaveRequest(ep);
     format.insert(PICD.formPath.messages, request, after);
     made.current.add(request.key);
     ctx.set(path.request, { message: request.key, bindings: [] });

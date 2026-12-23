@@ -234,7 +234,8 @@ export const RequestFields = ({
   const setHTTP = (next: icd.HTTPRequest) =>
     editMessage((at) => format.set(deep.present(at.http), next));
   const apply = ({ http: next, bindings }: Edit) => {
-    setHTTP(next);
+    // A value is a binding of this endpoint, so an edit of values alone copies nothing.
+    if (!deep.equal(next, request)) setHTTP(next);
     ctx.set(path.bindings, bindings);
   };
   const edit = (): Edit => ({ http: request, bindings: write.bindings });
