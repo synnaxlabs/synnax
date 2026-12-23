@@ -509,6 +509,53 @@ var _ = Describe("ProgramState", func() {
 			Expect(s.MostAdded()).To(Equal(uint64(1)))
 		})
 
+		DescribeTable(
+			"Should count a kept series once its stamps come beside a new one",
+			func(count int, parts ...telem.Series) {
+				put := func(series ...telem.Series) {
+					var fr telem.Frame[uint32]
+					for _, ser := range series {
+						key := uint32(1)
+						if ser.DataType == telem.TimestampT {
+							key = 9
+						}
+						fr = fr.Append(key, onClock(ser, 9))
+					}
+					s.Ingest(fr)
+				}
+				put(aligned(telem.NewSeriesV[float32](1), 5))
+				s.ClearReads()
+				Expect(s.MostAdded()).To(BeZero())
+				put(parts...)
+				Expect(s.MostAdded()).To(Equal(uint64(count)))
+				put()
+				Expect(s.MostAdded()).To(Equal(uint64(count)))
+			},
+			Entry("one time series over both, first", 2,
+				aligned(telem.NewSeriesSecondsTSV(1, 2), 5),
+				aligned(telem.NewSeriesV[float32](2), 6),
+			),
+			Entry("one time series over both, last", 2,
+				aligned(telem.NewSeriesV[float32](2), 6),
+				aligned(telem.NewSeriesSecondsTSV(1, 2), 5),
+			),
+			Entry("a time series for each, first", 2,
+				aligned(telem.NewSeriesSecondsTSV(1), 5),
+				aligned(telem.NewSeriesSecondsTSV(2), 6),
+				aligned(telem.NewSeriesV[float32](2), 6),
+			),
+			Entry("a time series for each, last", 2,
+				aligned(telem.NewSeriesV[float32](2), 6),
+				aligned(telem.NewSeriesSecondsTSV(1), 5),
+				aligned(telem.NewSeriesSecondsTSV(2), 6),
+			),
+			Entry("only the stamps of the new one", 1,
+				aligned(telem.NewSeriesV[float32](2), 6),
+				aligned(telem.NewSeriesSecondsTSV(2), 6),
+			),
+			Entry("only its own stamps", 0, aligned(telem.NewSeriesSecondsTSV(1), 5)),
+		)
+
 		It("Should handle multiple channels in a single frame", func() {
 			fr := telem.Frame[uint32]{}
 			fr = fr.Append(1, telem.NewSeriesV[float32](10.0))
