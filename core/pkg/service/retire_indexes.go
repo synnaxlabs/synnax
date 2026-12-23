@@ -99,7 +99,7 @@ func (r indexRetirement) migration() gorp.Migration {
 				users:           usersOf(facts),
 				kept:            make(map[channel.Key]channel.Key),
 				stays:           make(set.Set[channel.Key]),
-				gone:            make(set.Set[channel.Key]),
+				gone:            make(map[channel.Key]string),
 				extra:           make(map[channel.Key]channel.Key),
 				owed:            make(map[channel.Key]channel.Key),
 			}
@@ -135,9 +135,9 @@ type retirePass struct {
 	kept map[channel.Key]channel.Key
 	// stays holds each index that stays and timed a channel.
 	stays set.Set[channel.Key]
-	// gone are the indexes whose name no channel takes, since a program must stop on
-	// each.
-	gone set.Set[channel.Key]
+	// gone maps each index whose name no channel takes, since a program must stop on
+	// it, to the name that the index or its channel of kept takes.
+	gone map[channel.Key]string
 	// extra maps each index to the channel that takes its times at which no other
 	// channel has a sample.
 	extra map[channel.Key]channel.Key
@@ -173,6 +173,9 @@ func (p *retirePass) exec(
 		return err
 	}
 	if err = p.unlistAll(ctx, retiring, effects.Restricts); err != nil {
+		return err
+	}
+	if err = p.warnWritten(ctx, retiring, effects); err != nil {
 		return err
 	}
 	needed, storePrograms, err := p.convert(ctx, retiring)

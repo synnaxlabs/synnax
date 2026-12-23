@@ -205,7 +205,7 @@ func (p *retirePass) convert(
 	if err != nil {
 		return nil, nil, err
 	}
-	moved, err := p.leaveNames(ctx, results, facts)
+	moved, err := p.leaveNames(ctx, retiring, results, facts)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -232,29 +232,42 @@ func (p *retirePass) convert(
 	}, nil
 }
 
-// leaveNames adds the channel of each stop of results to p.gone. It gives each of them
-// that stays a new name in facts, and reports whether there is one.
+// leaveNames gives the channel of each stop of results a new name in p.gone, and in
+// facts when the channel stays. It reports whether one stays. No channel of
+// Writer.CreateExtra for an index of retiring takes one of the names.
 func (p *retirePass) leaveNames(
 	ctx context.Context,
+	retiring channel.Keys,
 	results []retired.Result,
 	facts retired.Facts,
 ) (moved bool, err error) {
+	stopped := make(set.Set[channel.Key])
 	for _, res := range results {
 		for _, s := range res.Stops {
-			p.gone.Add(s.Channel.Key)
+			stopped.Add(s.Channel.Key)
 		}
 	}
-	for key, ch := range facts.Channels {
-		if !ch.Stays || !p.gone.Contains(key) {
-			continue
-		}
-		name, err := p.channels.NewWriter(p.tx).FreeName(ctx, key)
+	if len(stopped) == 0 {
+		return false, nil
+	}
+	w := p.channels.NewWriter(p.tx)
+	promised := make(set.Set[string], len(retiring))
+	for _, key := range retiring {
+		name, err := w.ExtraName(ctx, key)
 		if err != nil {
 			return false, err
 		}
-		ch.Extra = sibling(ch.Path, name)
-		facts.Channels[key] = ch
-		moved = true
+		promised.Add(name)
+	}
+	for key := range stopped {
+		if p.gone[key], err = w.FreeName(ctx, key, promised); err != nil {
+			return false, err
+		}
+		if ch := facts.Channels[key]; ch.Stays {
+			ch.Extra = sibling(ch.Path, p.gone[key])
+			facts.Channels[key] = ch
+			moved = true
+		}
 	}
 	return moved, nil
 }
