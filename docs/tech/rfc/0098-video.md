@@ -13,9 +13,8 @@ frame per sample. A camera is a device, and a read task in the Core reads it ove
 into a video channel. The Console shows the channel in a video view of its own.
 
 Live video ships first and changes nothing in Cesium. Recording and playback follow.
-Cesium stores the frames as the camera sent them, and the block trailers of a video
-segment also hold the position of the last keyframe, so a reader finds a picture without
-a read of the frames before it.
+Cesium stores the frames as the camera sent them, and seeks to the last keyframe at or
+before a time, so a reader finds a picture without a read of the frames before it.
 
 ## 1 Vocabulary
 
@@ -231,11 +230,12 @@ Two fixes come first, for strings and JSON as much as video:
 
 ### 4.2 Keyframe positions in the trailers
 
-A segment of a `video` channel is a version 1 segment (RFC 0121 §5.1) with a 20-byte
-trailer. `segment.Config` picks the trailer from a `Variable` flag
-(`cesium/internal/segment/segment.go:103`). A trailer kind (fixed, variable, or video)
-takes its place, so no other segment changes on disk. Four groups of code take the
-16-byte trailer as the longest or the only variable one, and change with it:
+This is the layout that Phase 15 measures. With it, a segment of a `video` channel is a
+version 1 segment (RFC 0121 §5.1) with a 20-byte trailer. `segment.Config` picks the
+trailer from a `Variable` flag (`cesium/internal/segment/segment.go:103`). A trailer
+kind (fixed, variable, or video) takes its place, so no other segment changes on disk.
+Four groups of code take the 16-byte trailer as the longest or the only variable one,
+and change with it:
 
 - **Buffers and bounds**: `cache.go:68`, `read.go:194`, `read_vec_unix.go:73`,
   `search.go:42`, and `segment.go:223`, `:310`, `:420`, and `:548`.
@@ -279,22 +279,11 @@ another frame (calculated, not measured):
 | Show one keyframe, each 2 s           | 1.5 MB                 | 0.4 MB          |
 | Show one keyframe, each 10 s          | 6.5 MB                 | 0.4 MB          |
 
-Phase 11 ships `SeekKeyframe` on the plain trailer, so the API and playback do not wait
+Phase 11 ships `SeekKeyframe` on the plain trailer, so the API of Phase 12 does not wait
 for the layout. The layout is permanent once a stable release stores video, so Phase 15
 measures it first, on footage from two real cameras. It ships only if 100 keyframes
 across an hour load at least twice as fast as with the plain trailer. If they do not,
 video keeps the plain trailer. The Core refuses a stored `video` channel until then.
-
-Generated frames give a first measure, not the verdict: 25 to 30 minutes of 30 fps video
-in one segment on an NVMe drive, past the page cache, 100 keyframes found and read.
-
-| Stream                  | Plain variable trailer | With `last_key` | Ratio |
-| ----------------------- | ---------------------- | --------------- | ----- |
-| 4 Mbit/s, keyframe 1 s  | 299 ms                 | 244 ms          | 1.2   |
-| 4 Mbit/s, keyframe 2 s  | 389 ms                 | 258 ms          | 1.5   |
-| 10 Mbit/s, keyframe 1 s | 466 ms                 | 303 ms          | 1.5   |
-| 10 Mbit/s, keyframe 2 s | 671 ms                 | 323 ms          | 2.1   |
-| 4 Mbit/s, keyframe 10 s | 937 ms                 | 252 ms          | 3.7   |
 
 A video index in memory, filled as the writer writes, was the first design. It needs a
 rebuild after each start and a mode of its own in Cesium. Compression of the samples is
