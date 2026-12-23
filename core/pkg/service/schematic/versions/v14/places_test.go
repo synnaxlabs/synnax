@@ -201,19 +201,19 @@ var _ = Describe("Places", func() {
 })
 
 var _ = Describe("MigrateControlStateConfig", func() {
-	It("Should keep each field and drop the side", func(ctx SpecContext) {
-		authority := new(control.Authority(200))
-		Expect(v14.MigrateControlStateConfig(ctx, v13.ControlStateConfig{
-			Authority:       authority,
-			Hidden:          true,
-			ChipHidden:      true,
-			IndicatorHidden: true,
-			Orientation:     left,
-		})).To(Equal(v14.ControlStateConfig{
-			Authority:       authority,
-			Hidden:          true,
-			ChipHidden:      true,
-			IndicatorHidden: true,
-		}))
-	})
+	DescribeTable("Should hide the control state only when v13 showed no part of it",
+		func(ctx SpecContext, old v13.ControlStateConfig, hidden bool) {
+			old.Authority = new(control.Authority(200))
+			old.Orientation = left
+			Expect(v14.MigrateControlStateConfig(ctx, old)).
+				To(Equal(v14.ControlStateConfig{Hidden: hidden}))
+		},
+		Entry("nothing hidden", v13.ControlStateConfig{}, false),
+		Entry("all hidden", v13.ControlStateConfig{Hidden: true}, true),
+		Entry("only the chip hidden", v13.ControlStateConfig{ChipHidden: true}, false),
+		Entry("only the indicator hidden",
+			v13.ControlStateConfig{IndicatorHidden: true}, false),
+		Entry("both parts hidden",
+			v13.ControlStateConfig{ChipHidden: true, IndicatorHidden: true}, true),
+	)
 })

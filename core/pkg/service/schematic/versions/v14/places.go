@@ -17,13 +17,20 @@ import (
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 )
 
-// MigrateControlStateConfig lifts a v13 control state config to v14. It drops the side,
-// which MigrateSchematic keeps in the places of the node.
+// MigrateControlStateConfig lifts a v13 control state config to v14, which shows one
+// icon in place of the chip and the indicator. The control state stays hidden when v13
+// hid it, or hid both of its parts. It drops the authority, which only colored the chip,
+// and the side, which MigrateSchematic keeps in the places of the node.
 func MigrateControlStateConfig(
 	ctx context.Context,
 	old v13.ControlStateConfig,
 ) (ControlStateConfig, error) {
-	return autoMigrateControlStateConfig(ctx, old)
+	cfg, err := autoMigrateControlStateConfig(ctx, old)
+	if err != nil {
+		return ControlStateConfig{}, err
+	}
+	cfg.Hidden = old.Hidden || (old.ChipHidden && old.IndicatorHidden)
+	return cfg, nil
 }
 
 // unturned maps the side of the screen that an item sits on to its side before a body

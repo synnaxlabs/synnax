@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
 	border "github.com/synnaxlabs/x/border/versions/v0"
 	xcolor "github.com/synnaxlabs/x/color/versions/v3"
-	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -153,18 +152,8 @@ var _ = Describe("Codec", func() {
 				Expect(decoded.DecodeOrc(r)).To(Succeed())
 				Expect(decoded).To(Equal(original))
 			},
-			Entry("fully populated", v14.ControlStateConfig{
-				Authority:       new(control.Authority(2)),
-				Hidden:          false,
-				ChipHidden:      true,
-				IndicatorHidden: false,
-			}),
-			Entry("zero values", v14.ControlStateConfig{
-				Authority:       nil,
-				Hidden:          false,
-				ChipHidden:      false,
-				IndicatorHidden: false,
-			}),
+			Entry("fully populated", v14.ControlStateConfig{Hidden: true}),
+			Entry("zero values", v14.ControlStateConfig{Hidden: false}),
 		)
 	})
 	Describe("Edge", func() {
@@ -451,12 +440,7 @@ var _ = Describe("Codec", func() {
 				FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
 				}}),
-				Control: v14.ControlStateConfig{
-					Authority:       new(control.Authority(9)),
-					Hidden:          true,
-					ChipHidden:      false,
-					IndicatorHidden: true,
-				},
+				Control: v14.ControlStateConfig{Hidden: false},
 			}}),
 			Entry("circle variant", v14.NodeConfig{Variant: v14.CircleNodeConfig{
 				LabeledConfig: fullyPopulatedLabeledConfig,
@@ -494,12 +478,7 @@ var _ = Describe("Codec", func() {
 				Disabled:     true,
 				InlineSize:   11,
 				OnClickDelay: telem.TimeSpan(12),
-				Control: v14.ControlStateConfig{
-					Authority:       new(control.Authority(14)),
-					Hidden:          false,
-					ChipHidden:      true,
-					IndicatorHidden: false,
-				},
+				Control:      v14.ControlStateConfig{Hidden: true},
 			}}),
 			Entry("line variant", v14.NodeConfig{Variant: v14.LineNodeConfig{
 				StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
@@ -544,12 +523,7 @@ var _ = Describe("Codec", func() {
 				InlineSize:   8,
 				Disabled:     false,
 				OnClickDelay: telem.TimeSpan(10),
-				Control: v14.ControlStateConfig{
-					Authority:       new(control.Authority(12)),
-					Hidden:          false,
-					ChipHidden:      true,
-					IndicatorHidden: false,
-				},
+				Control:      v14.ControlStateConfig{Hidden: true},
 			}}),
 			Entry("scale variant", v14.NodeConfig{Variant: v14.ScaleNodeConfig{
 				LabeledConfig:        fullyPopulatedLabeledConfig,
@@ -570,12 +544,7 @@ var _ = Describe("Codec", func() {
 				Disabled:     false,
 				InlineSize:   12,
 				OnClickDelay: telem.TimeSpan(13),
-				Control: v14.ControlStateConfig{
-					Authority:       new(control.Authority(15)),
-					Hidden:          true,
-					ChipHidden:      false,
-					IndicatorHidden: true,
-				},
+				Control:      v14.ControlStateConfig{Hidden: false},
 			}}),
 			Entry("text_box variant", v14.NodeConfig{Variant: v14.TextBoxNodeConfig{
 				LabeledConfig: fullyPopulatedLabeledConfig,
@@ -732,14 +701,9 @@ var _ = Describe("Codec", func() {
 					},
 				},
 				Commands: []v14.CommandBinding{{Key: "test_36", Channel: channel.Key(38)}},
-				Control: new(v14.ControlStateConfig{
-					Authority:       new(control.Authority(40)),
-					Hidden:          false,
-					ChipHidden:      true,
-					IndicatorHidden: false,
-				}),
-				Readout:  v14.ReadoutConfig{Hidden: new(bool(false))},
-				Mirrored: true,
+				Control:  new(v14.ControlStateConfig{Hidden: true}),
+				Readout:  v14.ReadoutConfig{Hidden: new(bool(true))},
+				Mirrored: false,
 			}}),
 		)
 	})
@@ -1118,12 +1082,7 @@ func BenchmarkEncodeDecodeCommandBinding(b *testing.B) {
 }
 
 func BenchmarkEncodeDecodeControlStateConfig(b *testing.B) {
-	seed := v14.ControlStateConfig{
-		Authority:       new(control.Authority(2)),
-		Hidden:          false,
-		ChipHidden:      true,
-		IndicatorHidden: false,
-	}
+	seed := v14.ControlStateConfig{Hidden: true}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
 	for b.Loop() {
@@ -1670,12 +1629,7 @@ func FuzzDecodeCommandBinding(f *testing.F) {
 
 func FuzzDecodeControlStateConfig(f *testing.F) {
 	{
-		seed := v14.ControlStateConfig{
-			Authority:       new(control.Authority(2)),
-			Hidden:          false,
-			ChipHidden:      true,
-			IndicatorHidden: false,
-		}
+		seed := v14.ControlStateConfig{Hidden: true}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -1683,12 +1637,7 @@ func FuzzDecodeControlStateConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v14.ControlStateConfig{
-			Authority:       nil,
-			Hidden:          false,
-			ChipHidden:      false,
-			IndicatorHidden: false,
-		}
+		seed := v14.ControlStateConfig{Hidden: false}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -2261,12 +2210,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
 			}}),
-			Control: v14.ControlStateConfig{
-				Authority:       new(control.Authority(9)),
-				Hidden:          true,
-				ChipHidden:      false,
-				IndicatorHidden: true,
-			},
+			Control: v14.ControlStateConfig{Hidden: false},
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2325,12 +2269,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			Disabled:     true,
 			InlineSize:   11,
 			OnClickDelay: telem.TimeSpan(12),
-			Control: v14.ControlStateConfig{
-				Authority:       new(control.Authority(14)),
-				Hidden:          false,
-				ChipHidden:      true,
-				IndicatorHidden: false,
-			},
+			Control:      v14.ControlStateConfig{Hidden: true},
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2403,12 +2342,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			InlineSize:   8,
 			Disabled:     false,
 			OnClickDelay: telem.TimeSpan(10),
-			Control: v14.ControlStateConfig{
-				Authority:       new(control.Authority(12)),
-				Hidden:          false,
-				ChipHidden:      true,
-				IndicatorHidden: false,
-			},
+			Control:      v14.ControlStateConfig{Hidden: true},
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2443,12 +2377,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			Disabled:     false,
 			InlineSize:   12,
 			OnClickDelay: telem.TimeSpan(13),
-			Control: v14.ControlStateConfig{
-				Authority:       new(control.Authority(15)),
-				Hidden:          true,
-				ChipHidden:      false,
-				IndicatorHidden: true,
-			},
+			Control:      v14.ControlStateConfig{Hidden: false},
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2647,14 +2576,9 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 				},
 			},
 			Commands: []v14.CommandBinding{{Key: "test_36", Channel: channel.Key(38)}},
-			Control: new(v14.ControlStateConfig{
-				Authority:       new(control.Authority(40)),
-				Hidden:          false,
-				ChipHidden:      true,
-				IndicatorHidden: false,
-			}),
-			Readout:  v14.ReadoutConfig{Hidden: new(bool(false))},
-			Mirrored: true,
+			Control:  new(v14.ControlStateConfig{Hidden: true}),
+			Readout:  v14.ReadoutConfig{Hidden: new(bool(true))},
+			Mirrored: false,
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

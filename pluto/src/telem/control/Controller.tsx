@@ -29,6 +29,10 @@ export interface ContextValue {
   needsControlOf: channel.Key[];
   acquire: () => void;
   release: () => void;
+  /** takeChannels takes control of some channels, one step above their holder. */
+  takeChannels: (take: control.Take) => void;
+  /** returnChannels returns control of some channels. */
+  returnChannels: (channels: channel.Key[]) => void;
   status: control.Status;
 }
 
@@ -38,6 +42,8 @@ const [Context, useContext] = context.create<ContextValue>({
     needsControlOf: [],
     acquire: () => {},
     release: () => {},
+    takeChannels: () => {},
+    returnChannels: () => {},
     status: "released",
   },
   displayName: "Control.Context",
@@ -70,6 +76,8 @@ export const Controller = ({
     needsControlOf,
     acquire: methods.acquire,
     release: methods.release,
+    takeChannels: methods.takeChannels,
+    returnChannels: methods.returnChannels,
     status: status ?? "released",
   };
   return (

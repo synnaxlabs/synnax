@@ -48,9 +48,24 @@ export const controllerStateZ = z.object({
   disabled: z.boolean().default(false),
 });
 
+const takeZ = z.object({
+  channels: channel.keyZ.array(),
+  /** Takes control that no other writer can take back. */
+  absolute: z.boolean().default(false),
+});
+export interface Take extends z.input<typeof takeZ> {}
+
+/** The highest authority of a take that is not absolute. */
+const MAX_TAKE_AUTHORITY = control.ABSOLUTE_AUTHORITY - 1;
+
 export const controllerMethodsZ = {
   acquire: z.function({ input: z.tuple([]), output: z.void() }),
   release: z.function({ input: z.tuple([]), output: z.void() }),
+  takeChannels: z.function({ input: z.tuple([takeZ]), output: z.void() }),
+  returnChannels: z.function({
+    input: z.tuple([channel.keyZ.array()]),
+    output: z.void(),
+  }),
 };
 
 /**
@@ -108,6 +123,14 @@ export class Controller
   /** Set while an acquisition the user asked for is in flight. The disabled bar does
    * not apply to it: taking control is what clears the bar. */
   private acquireExplicit = false;
+  /**
+   * The authority this controller wants on each channel, for channels that differ from
+   * {@link defaultAuthority}. Each writer opens with it, so a lost connection takes back
+   * only what the controller held.
+   */
+  private readonly wanted = new Map<channel.Key, control.Authority>();
+  /** Set while the controller holds only the channels it took one by one. */
+  private partial = false;
   /** Failed channel lookups share one status, so a burst of failures shows once. */
   private readonly lookupStatusKey = id.create();
 
@@ -164,8 +187,10 @@ export class Controller
     return missing;
   }
 
+  /** Takes every channel that no writer holds with more authority. */
   acquire(): void {
     this.acquireExplicit = true;
+    this.wantAll();
     this.internal.runAsync(() => this.doAcquire(), {
       message: "Failed to acquire control",
       name: this.state.name,
@@ -177,6 +202,125 @@ export class Controller
       message: "Failed to release control",
       name: this.state.name,
     });
+  }
+
+  /**
+   * Takes control of some channels, one step above their holder. It takes nothing when
+   * the holder has absolute control.
+   */
+  takeChannels(take: Take): void {
+    this.internal.runAsync(() => this.doTakeChannels(takeZ.parse(take)), {
+      message: "Failed to take control",
+      name: this.state.name,
+    });
+  }
+
+  /** Returns control of some channels, and closes the writer with the last one. */
+  returnChannels(channels: channel.Key[]): void {
+    this.internal.runAsync(() => this.doReturnChannels(channels), {
+      message: "Failed to return control",
+      name: this.state.name,
+    });
+  }
+
+  private wantAll(): void {
+    this.wanted.clear();
+    this.partial = false;
+  }
+
+  private get defaultAuthority(): control.Authority {
+    return this.partial ? control.ZERO_AUTHORITY : this.state.authority;
+  }
+
+  private authorityOf(key: channel.Key): control.Authority {
+    return this.wanted.get(key) ?? this.defaultAuthority;
+  }
+
+  /** The holders of the channels other than this controller. */
+  private async othersOn(
+    client: Synnax,
+    channels: channel.Key[],
+  ): Promise<control.KeyedState[]> {
+    const states = await client.control.retrieve(channels);
+    return states.filter(
+      ({ subject, authority }) =>
+        subject.key !== this.key && authority > control.ZERO_AUTHORITY,
+    );
+  }
+
+  private async doTakeChannels({
+    channels,
+    absolute,
+  }: z.infer<typeof takeZ>): Promise<void> {
+    const { client } = this.internal;
+    if (client == null) throw new DisconnectedError("No Core connected");
+    if (this.state.disabled) return;
+    if (this.acquirePromise != null) await this.acquirePromise;
+    const keys = await existingKeys(client, channels);
+    const [top] = (await this.othersOn(client, keys)).sort(
+      (a, b) => b.authority - a.authority,
+    );
+    const held = top?.authority ?? control.ZERO_AUTHORITY;
+    const authority = absolute
+      ? control.ABSOLUTE_AUTHORITY
+      : Math.max(this.state.authority, Math.min(held + 1, MAX_TAKE_AUTHORITY));
+    // On equal authority the Core keeps the writer that opened first, which can be this
+    // one, so the Core alone does not protect a holder with absolute control.
+    if (authority <= held)
+      throw new ValidationError(
+        held === control.ABSOLUTE_AUTHORITY
+          ? `${top.subject.name} has absolute control, which can't be taken.`
+          : `${top.subject.name} has control that only absolute control can take.`,
+      );
+    const before = new Map(this.wanted);
+    const wasPartial = this.partial;
+    const opens = this.writer == null;
+    if (opens) {
+      this.wanted.clear();
+      this.partial = true;
+    }
+    keys.forEach((key) => this.wanted.set(key, authority));
+    try {
+      if (opens) await this.doAcquire();
+      else await this.setAuthority(keys, authority);
+      if (this.writer != null) return;
+    } catch (err) {
+      this.restore(before, wasPartial);
+      throw err;
+    }
+    // The acquire already reported why no writer opened.
+    this.restore(before, wasPartial);
+  }
+
+  private restore(wanted: Map<channel.Key, control.Authority>, partial: boolean): void {
+    this.wanted.clear();
+    wanted.forEach((authority, key) => this.wanted.set(key, authority));
+    this.partial = partial;
+  }
+
+  private async doReturnChannels(channels: channel.Key[]): Promise<void> {
+    if (this.acquirePromise != null) await this.acquirePromise;
+    // With no writer, this controller holds no control.
+    if (this.writer == null) return;
+    channels.forEach((key) => this.wanted.set(key, control.ZERO_AUTHORITY));
+    const holdsNone = this.state.needsControlOf.every(
+      (key) => this.authorityOf(key) === control.ZERO_AUTHORITY,
+    );
+    if (holdsNone) return await this.doRelease();
+    await this.setAuthority(channels, control.ZERO_AUTHORITY);
+  }
+
+  /**
+   * Takes back a channel this controller gave up, before a command to it, unless another
+   * writer holds it now.
+   */
+  async claim(key: channel.Key): Promise<void> {
+    const { client } = this.internal;
+    if (client == null || this.writer == null) return;
+    if (this.authorityOf(key) !== control.ZERO_AUTHORITY) return;
+    if ((await this.othersOn(client, [key])).length > 0) return;
+    this.wanted.set(key, this.state.authority);
+    await this.setAuthority([key], this.state.authority);
   }
 
   private updateNeedsControlOf(): void {
@@ -245,7 +389,7 @@ export class Controller
       const writer = await this.openWriter(client, {
         channels: needsControlOf,
         controlSubject: { key: this.key, name: this.state.name, person: true },
-        authorities: this.state.authority,
+        authorities: needsControlOf.map((key) => this.authorityOf(key)),
         ...(timeGroups.length > 0 && { timeGroups, arrivalTimed: true }),
       });
       this.writer = writer;
@@ -301,6 +445,7 @@ export class Controller
         }),
       );
     } finally {
+      this.wantAll();
       this.setState((p) => ({ ...p, status: "released" }));
       this.writer = undefined;
     }
@@ -450,6 +595,7 @@ export class SetChannelValue
       if (client == null) throw new DisconnectedError("No Core connected");
       if (this.props.channel === 0)
         throw new ValidationError("No command channel specified for actuator");
+      await this.controller.claim(this.props.channel);
       await this.controller.set(this.props.channel, values);
     }, "Failed to command channel");
   }
