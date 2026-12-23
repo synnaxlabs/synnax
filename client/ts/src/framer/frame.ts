@@ -92,6 +92,12 @@ export let addTime: (frame: Frame, series: Series) => void;
 export let heldTime: (frame: Frame, series: Series) => Series | undefined;
 
 /**
+ * @returns the time series that the frame holds for the clock. They can time samples
+ * that an earlier frame brought. The framer does not export it.
+ */
+export let clockTimes: (frame: Frame, clock: number) => Series[];
+
+/**
  * A frame is a collection of series mapped to a particular channel. Frames
  * can be keyed by channel name or channel key, but not both.
  *
@@ -139,6 +145,7 @@ export class Frame {
     };
     heldTime = (frame, series) =>
       frame.#times?.get(series.clock)?.at(series) ?? undefined;
+    clockTimes = (frame, clock) => [...(frame.#times?.get(clock) ?? [])];
   }
 
   constructor(
