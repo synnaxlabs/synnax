@@ -2978,6 +2978,109 @@ var _ = Describe("DropDangling", func() {
 		})
 	})
 
+	Describe("MoveTargets", func() {
+		// moving returns a reference with tag 3 to the rack of a device, which moves
+		// it when retarget is true, and drops it when detach is true.
+		moving := func(retarget, detach bool) []gorp.Reference[string, *refDevice] {
+			cfg := gorp.TargetReferenceConfig[string, *refDevice]{
+				Name:     "rack",
+				Tables:   []string{"rack"},
+				OnDelete: gorp.Restrict,
+				Kind:     gorp.Place,
+				Tag:      3,
+				Targets:  rackTarget,
+			}
+			if detach {
+				cfg.Detach = clearRack
+			}
+			if retarget {
+				cfg.Retarget = func(
+					_ context.Context,
+					_ gorp.Tx,
+					d *refDevice,
+					to map[gorp.Target]gorp.Target,
+				) error {
+					key, err := strconv.ParseUint(
+						to[gorp.NewTarget("rack", d.Rack)].Key, 10, 32,
+					)
+					d.Rack = uint32(key)
+					return err
+				}
+			}
+			return []gorp.Reference[string, *refDevice]{
+				gorp.NewTargetReference(cfg),
+			}
+		}
+		to := func(targets map[gorp.Target]gorp.Target) gorp.MoveFunc {
+			return func(
+				context.Context, gorp.Tx, uint8, []gorp.Target,
+			) (map[gorp.Target]gorp.Target, error) {
+				return targets, nil
+			}
+		}
+		rack := func(key uint32) gorp.Target { return gorp.NewTarget("rack", key) }
+
+		It("Should give the tag and the targets of a reference, and move them", func(
+			ctx SpecContext,
+		) {
+			devices := open(ctx, moving(true, true))
+			d := &refDevice{Key: "d", Rack: 2}
+			Expect(devices.MoveTargets(ctx, db, d, func(
+				_ context.Context, _ gorp.Tx, tag uint8, held []gorp.Target,
+			) (map[gorp.Target]gorp.Target, error) {
+				Expect(tag).To(Equal(uint8(3)))
+				Expect(held).To(Equal([]gorp.Target{rack(2)}))
+				return map[gorp.Target]gorp.Target{rack(2): rack(1)}, nil
+			})).To(Succeed())
+			Expect(d.Rack).To(Equal(uint32(1)))
+		})
+
+		DescribeTable(
+			"Should leave the entry with",
+			func(ctx SpecContext, move gorp.MoveFunc, retarget, detach bool, want uint32) {
+				devices := open(ctx, moving(retarget, detach))
+				d := &refDevice{Key: "d", Rack: 2}
+				Expect(devices.MoveTargets(ctx, db, d, move)).To(Succeed())
+				Expect(d.Rack).To(Equal(want))
+			},
+			Entry("no target that maps to the zero Target",
+				to(map[gorp.Target]gorp.Target{rack(2): {}}), true, true, uint32(0)),
+			Entry("a target that the map does not hold",
+				to(nil), true, true, uint32(2)),
+			Entry("its target when move is nil", nil, true, true, uint32(2)),
+			Entry(
+				"its target when the reference has no Retarget",
+				to(
+					map[gorp.Target]gorp.Target{rack(2): rack(1)},
+				),
+				false,
+				true,
+				uint32(2),
+			),
+			Entry(
+				"its target when the reference has no Detach",
+				to(
+					map[gorp.Target]gorp.Target{rack(2): rack(1)},
+				),
+				true,
+				false,
+				uint32(2),
+			),
+		)
+
+		It("Should fail with the error of move", func(ctx SpecContext) {
+			devices := open(ctx, moving(true, true))
+			failed := errors.New("no channel")
+			d := &refDevice{Key: "d", Rack: 2}
+			Expect(devices.MoveTargets(ctx, db, d, func(
+				context.Context, gorp.Tx, uint8, []gorp.Target,
+			) (map[gorp.Target]gorp.Target, error) {
+				return nil, failed
+			})).To(MatchError(failed))
+			Expect(d.Rack).To(Equal(uint32(2)))
+		})
+	})
+
 	Describe("Migration", func() {
 		It(
 			"Should drop the missing targets of every entry when the table opens",

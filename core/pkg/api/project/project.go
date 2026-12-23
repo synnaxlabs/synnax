@@ -281,7 +281,10 @@ func (s *Service) PrepareImport(
 	b, err := s.bundle.Decode(
 		ctx, req, filename, rights.Allowed(access.ActionRetrieve),
 	)
-	return b.WithAllows(rights.Allows), err
+	if err != nil {
+		return bundle.Bundle{}, err
+	}
+	return b.WithAllows(rights.Allows), nil
 }
 
 // Import imports the bundle that PrepareImport decoded into a new project.

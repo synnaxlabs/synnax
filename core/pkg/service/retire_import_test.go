@@ -1,0 +1,575 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package service_test
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apiimex "github.com/synnaxlabs/synnax/pkg/api/imex"
+	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
+	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/x/encoding/zip"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Import of a v0.62 file that reads a removed index channel", func() {
+	var (
+		n    testutil.Node
+		l    *service.Layer
+		proj project.Project
+		// channels holds the stored v0.62 channels by path, at the keys that the files
+		// of testdata/released/v0.62.1 hold.
+		channels map[string]channelv1.Channel
+	)
+	folders := []groupv1.Group{
+		{Key: uuid.New(), Name: "left", Scope: resource.TypeChannel},
+		{Key: uuid.New(), Name: "right", Scope: resource.TypeChannel},
+	}
+	BeforeEach(func(ctx SpecContext) {
+		n = testutil.NewNode(ctx)
+		storeV062(ctx, n, nil, func([]channelv1.Channel) {}, folders...)
+		type stored struct {
+			local distchannel.LocalKey
+			index distchannel.LocalKey
+			name  string
+			group int
+		}
+		records := []stored{
+			{local: 7, index: 7, name: "feed_time"},
+			{local: 8, index: 7, name: "feed_a"},
+			{local: 9, index: 7, name: "feed_b"},
+			{local: 10, index: 10, name: "lone_time"},
+			{local: 11, index: 11, name: "empty_time"},
+			{local: 12, index: 12, name: "clock", group: 1},
+			{local: 13, index: 12, name: "pressure", group: 1},
+			{local: 37, index: 37, name: "clock", group: 2},
+			{local: 38, index: 37, name: "pressure", group: 2},
+			{local: 46, index: 46, name: "own_time"},
+			{local: 47, index: 46, name: "own_a"},
+		}
+		alloc := lo.Times(47, func(i int) distchannel.Channel {
+			return distchannel.Channel{Name: fmt.Sprintf("spare_%d", i)}
+		})
+		keys := MustSucceed(n.Channel.Allocate(ctx, alloc))
+		channels = make(map[string]channelv1.Channel, len(records))
+		w := gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB)
+		for _, r := range records {
+			key := keys[r.local-1]
+			Expect(key.LocalKey).To(Equal(r.local))
+			ch := channelv1.Channel{
+				Name:        r.name,
+				Leaseholder: key.Leaseholder,
+				LocalKey:    key.LocalKey,
+				LocalIndex:  r.index,
+				DataType:    telem.Float32T,
+			}
+			if r.local == r.index {
+				ch.DataType, ch.IsIndex = telem.TimestampT, true
+			}
+			path := r.name
+			if r.group > 0 {
+				ch.Group = &folders[r.group-1].Key
+				path = folders[r.group-1].Name + "." + r.name
+			}
+			Expect(w.Set(ctx, &ch)).To(Succeed())
+			channels[path] = ch
+		}
+		// Each write is one index, one channel that it times, and the stamps.
+		for _, wr := range []struct {
+			index, data string
+			stamps      telem.Series
+		}{
+			{"feed_time", "feed_a", telem.NewSeriesSecondsTSV(1, 2, 3)},
+			{"feed_time", "feed_b", telem.NewSeriesSecondsTSV(4)},
+			{"left.clock", "left.pressure", telem.NewSeriesSecondsTSV(1, 2)},
+			{"right.clock", "right.pressure", telem.NewSeriesSecondsTSV(1, 2)},
+			{"own_time", "own_a", telem.NewSeriesSecondsTSV(1, 2)},
+		} {
+			clock := uint32(channels[wr.index].Key())
+			data := uint32(channels[wr.data].Key())
+			keys := []cesium.ChannelKey{clock, data}
+			tw := MustSucceed(n.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Types: map[cesium.ChannelKey]telem.DataType{
+					clock: telem.TimestampT,
+					data:  telem.Float32T,
+				},
+				Clock: clock,
+				Start: wr.stamps.ValueAt[telem.TimeStamp](0),
+			}))
+			MustSucceed2(tw.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				wr.stamps,
+				telem.MakeSeries(telem.Float32T, int(wr.stamps.Len())),
+			}), nil))
+			MustSucceed2(tw.Commit(ctx, nil))
+			Expect(tw.Close(ctx)).To(Succeed())
+		}
+		l = MustOpenContext(layer.Open(ctx, n))
+		proj = project.Project{Name: "Stand"}
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Project.NewWriter(tx).Create(ctx, &proj)
+		})).To(Succeed())
+	})
+
+	allowAll := func(access.Action, resource.ID) bool { return true }
+	allowRetrieve := func(resource.ID) bool { return true }
+	released := func(name string) string {
+		return filepath.Join("testdata", "released", "v0.62.1", name+".json")
+	}
+	file := func(name string) imex.Envelope {
+		GinkgoHelper()
+		return LoadEnvelope(released(name))
+	}
+	// importWith imports env as the import route does for a person with allows.
+	importWith := func(
+		ctx context.Context,
+		tx gorp.Tx,
+		env imex.Envelope,
+		allows func(access.Action, resource.ID) bool,
+	) (resource.ID, error) {
+		readable := func(id resource.ID) bool {
+			return allows(access.ActionRetrieve, id)
+		}
+		imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, readable)
+		write, err := imp.Decode(env, "file.json")
+		if err = errors.Combine(err, imp.Err()); err != nil {
+			return resource.ID{}, err
+		}
+		return write(ctx, tx, imex.ImportOptions{
+			Parent:      project.ResourceID(proj.Key),
+			Filename:    "file.json",
+			Retrievable: readable,
+			Allows:      allows,
+		})
+	}
+	importFile := func(
+		ctx context.Context,
+		env imex.Envelope,
+		allows func(access.Action, resource.ID) bool,
+	) (id resource.ID) {
+		GinkgoHelper()
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+			id, err = importWith(ctx, tx, env, allows)
+			return err
+		})).To(Succeed())
+		return id
+	}
+	// pathsOf returns the path of each channel that has a record.
+	pathsOf := func(ctx context.Context) map[channel.Key]string {
+		GinkgoHelper()
+		var live []channel.Channel
+		Expect(l.Channel.NewRetrieve().Entries(&live).Exec(ctx, n.DB)).To(Succeed())
+		texts := channel.PathTexts(MustSucceed(channel.Paths(ctx, n.DB, live)))
+		paths := make(map[channel.Key]string, len(live))
+		for i, ch := range live {
+			paths[ch.Key()] = texts[i]
+		}
+		return paths
+	}
+	// linksOf returns each channel that the record id reads or writes, as its direction
+	// and its path, and "gone" for a channel with no record.
+	linksOf := func(ctx context.Context, id resource.ID) (links []string) {
+		GinkgoHelper()
+		paths := pathsOf(ctx)
+		for _, ch := range channels {
+			if _, ok := paths[channel.Key(ch.Key())]; !ok {
+				paths[channel.Key(ch.Key())] = "gone"
+			}
+		}
+		keys := lo.Keys(paths)
+		for i, uses := range MustSucceed(l.Channel.Uses(ctx, n.DB, keys)) {
+			for _, use := range uses {
+				if use.Holder.Key == id.Key {
+					links = append(links, string(use.Direction)+" "+paths[keys[i]])
+				}
+			}
+		}
+		return links
+	}
+	warnings := func(ctx context.Context) []status.Status[any] {
+		GinkgoHelper()
+		return retrieveWarnings(ctx, n, l, "Imported without a time channel")
+	}
+	// expressionAt returns the expression of the calculated channel at path.
+	expressionAt := func(ctx context.Context, path string) string {
+		GinkgoHelper()
+		var ch channel.Channel
+		Expect(l.Channel.NewRetrieve().
+			Where(channel.MatchPaths(path)).
+			Entry(&ch).
+			Exec(ctx, n.DB)).To(Succeed())
+		var c calculation.Calculation
+		Expect(l.Calculation.NewRetrieve().
+			Where(calculation.MatchOutputs(ch.Key())).
+			Entry(&c).
+			Exec(ctx, n.DB)).To(Succeed())
+		return c.Expression
+	}
+
+	DescribeTable("Should move each link that reads one to a channel of its times",
+		func(ctx SpecContext, name string, links ...string) {
+			env := file(name)
+			id := importFile(ctx, env, allowAll)
+			Expect(linksOf(ctx, id)).To(ConsistOf(links))
+			Expect(warnings(ctx)).To(BeEmpty())
+			// A later import of the record must not take it for a v0.62 file.
+			Expect(MustSucceed(l.ImEx.Export(ctx, n.DB, id)).Version).
+				To(BeNumerically(">", env.Version))
+		},
+		Entry("in the values of a log", "log_index_log",
+			"read feed_a", "read feed_time", "read lone_time", "read left.clock"),
+		Entry("in the cells of a table", "table_index_table",
+			"read feed_a", "read feed_time", "read lone_time", "read empty_time",
+			"read left.clock"),
+		Entry("in the values of a schematic", "schematic_index_schematic",
+			"read feed_a", "read feed_time", "read lone_time", "read empty_time",
+			"read left.clock"),
+		Entry("in the state of a button, and keep the command",
+			"schematic_button_on_the_index",
+			"read own_time", "write gone", "write own_a"),
+		Entry("in the lines of a plot, and clear the X axis", "lineplot_two_folders",
+			"read left.clock", "read right.clock", "read right.pressure"),
+		Entry("in no line of a plot, and clear the X axis",
+			"lineplot_x_axis_is_the_index", "read feed_a", "read feed_b"),
+		Entry("in a Kafka task that sends", "task_kafka_sends_an_index",
+			"read feed_time", "read lone_time", "read feed_a"),
+		Entry("in an MQTT task that sends", "task_mqtt_sends_an_index",
+			"read feed_time", "read lone_time"),
+	)
+
+	It("Should read the times of the channel with the newest sample", func(
+		ctx SpecContext,
+	) {
+		importFile(ctx, file("log_index_log"), allowAll)
+		Expect(expressionAt(ctx, "feed_time")).To(Equal("return time.of(feed_b)"))
+	})
+
+	It("Should create no channel for a plot that has the index on its X axis", func(
+		ctx SpecContext,
+	) {
+		before := pathsOf(ctx)
+		importFile(ctx, file("lineplot_x_axis_is_the_index"), allowAll)
+		Expect(pathsOf(ctx)).To(Equal(before))
+	})
+
+	It("Should share one channel between the files of one import and a later one", func(
+		ctx SpecContext,
+	) {
+		before := pathsOf(ctx)
+		var first, second resource.ID
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+			if first, err = importWith(
+				ctx, tx, file("log_index_log"), allowAll,
+			); err != nil {
+				return err
+			}
+			second, err = importWith(ctx, tx, file("table_index_table"), allowAll)
+			return err
+		})).To(Succeed())
+		third := importFile(ctx, file("task_kafka_sends_an_index"), allowAll)
+		for _, id := range []resource.ID{first, second, third} {
+			Expect(linksOf(ctx, id)).To(ContainElement("read feed_time"))
+		}
+		Expect(pathsOf(ctx)).To(HaveLen(len(before) + 2))
+	})
+
+	It("Should share one channel between the records of a project", func(
+		ctx SpecContext,
+	) {
+		files := zip.Files{
+			"manifest.json": []byte(
+				`{"version": 1, "type": "project", "name": "Index uses"}`,
+			),
+		}
+		for _, name := range []string{"log_index_log", "table_index_table"} {
+			files[name+".json"] = MustSucceed(os.ReadFile(released(name)))
+		}
+		b := MustSucceed(l.Bundle.Decode(ctx, files, "uses.zip", allowRetrieve))
+		before := pathsOf(ctx)
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := l.Bundle.Import(ctx, tx, b.WithAllows(allowAll))
+			return err
+		})).To(Succeed())
+		paths := pathsOf(ctx)
+		Expect(paths).To(HaveLen(len(before) + 2))
+		times := lo.Invert(paths)["feed_time"]
+		uses := MustSucceed(l.Channel.Uses(ctx, n.DB, []channel.Key{times}))[0]
+		Expect(uses).To(ConsistOf(
+			HaveField("Holder.Table", string(resource.TypeLog)),
+			HaveField("Holder.Table", string(resource.TypeTable)),
+		))
+		Expect(warnings(ctx)).To(BeEmpty())
+	})
+
+	It("Should number the channel when another one has the name", func(
+		ctx SpecContext,
+	) {
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Channel.NewWriter(tx).Create(ctx, &channel.Channel{
+				Name: "feed_time", DataType: telem.Float32T, Virtual: true,
+			})
+		})).To(Succeed())
+		id := importFile(ctx, file("task_kafka_sends_an_index"), allowAll)
+		Expect(linksOf(ctx, id)).
+			To(ConsistOf("read feed_time_2", "read lone_time", "read feed_a"))
+	})
+
+	It("Should create the channel beside its source when the folder is gone", func(
+		ctx SpecContext,
+	) {
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := l.Channel.NewWriter(tx).
+				SetGroup(ctx, nil, channel.Key(channels["left.pressure"].Key())); err != nil {
+				return err
+			}
+			return l.Group.NewWriter(tx).Delete(ctx, folders[0].Key)
+		})).To(Succeed())
+		id := importFile(ctx, file("log_index_log"), allowAll)
+		Expect(linksOf(ctx, id)).To(ConsistOf(
+			"read feed_a", "read feed_time", "read lone_time", "read clock",
+		))
+	})
+
+	It("Should drop the link with a warning when no channel of its times is left", func(
+		ctx SpecContext,
+	) {
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			w := l.Channel.NewWriter(tx)
+			for _, path := range []string{"feed_a", "feed_b"} {
+				key := channel.Key(channels[path].Key())
+				if err := w.Delete(ctx, key, false); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
+		before := pathsOf(ctx)
+		id := importFile(ctx, file("task_kafka_sends_an_index"), allowAll)
+		Expect(linksOf(ctx, id)).ToNot(ContainElement("read gone"))
+		Expect(linksOf(ctx, id)).To(ContainElement("read lone_time"))
+		Expect(pathsOf(ctx)).To(Equal(before))
+		Expect(warnings(ctx)).To(HaveExactElements(SatisfyAll(
+			HaveField("Name", "kafka sends an index"),
+			HaveField("Description", ContainSubstring("`feed_time`")),
+		)))
+	})
+
+	Describe("Import route", func() {
+		// need is a right that the import of a file with new channels needs.
+		type need struct {
+			action  access.Action
+			objects []resource.ID
+		}
+		var (
+			anyChannel     = resource.ID{Type: resource.TypeChannel}
+			anyFolder      = resource.ID{Type: resource.TypeGroup}
+			anyCalculation = resource.ID{Type: resource.TypeCalculation}
+		)
+		// importAs imports a log that reads feed_time and left.clock through the
+		// route, as a user with needs and the rights to import a log.
+		importAs := func(ctx SpecContext, needs ...need) resource.ID {
+			GinkgoHelper()
+			u := CreateUser(ctx, n.DB, l)
+			for _, r := range append(needs,
+				need{access.ActionCreate, []resource.ID{{Type: resource.TypeLog}}},
+				need{access.ActionUpdate, []resource.ID{project.ResourceID(proj.Key)}},
+				need{access.ActionRetrieve, []resource.ID{
+					project.ResourceID(proj.Key),
+					anyChannel,
+					anyFolder,
+					anyCalculation,
+				}},
+			) {
+				Grant(ctx, n.DB, l, u, []access.Action{r.action}, r.objects...)
+			}
+			fctx := AuthedCtx(ctx, u)
+			fctx.Set("params", fmt.Sprintf(
+				`{"filename":"times.json","parent":"project:%s"}`,
+				proj.Key,
+			))
+			svc := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{
+				ImEx:    l.ImEx,
+				Channel: l.Channel,
+			}))
+			return MustSucceed(bind.WriteRights(
+				NewBinder(n.DB, l), svc.Import,
+			)(fctx, file("log_index_log")))
+		}
+
+		It("Should create the channels for a person with each right", func(
+			ctx SpecContext,
+		) {
+			id := importAs(ctx,
+				need{access.ActionCreate, []resource.ID{anyChannel, anyCalculation}},
+				need{access.ActionUpdate, []resource.ID{anyFolder}},
+			)
+			Expect(linksOf(ctx, id)).To(ConsistOf(
+				"read feed_a", "read feed_time", "read lone_time", "read left.clock",
+			))
+			Expect(warnings(ctx)).To(BeEmpty())
+		})
+
+		It("Should use the channels that exist for a person who may create none", func(
+			ctx SpecContext,
+		) {
+			importFile(ctx, file("log_index_log"), allowAll)
+			before := pathsOf(ctx)
+			Expect(linksOf(ctx, importAs(ctx))).To(ConsistOf(
+				"read feed_a", "read feed_time", "read lone_time", "read left.clock",
+			))
+			Expect(pathsOf(ctx)).To(Equal(before))
+			Expect(warnings(ctx)).To(BeEmpty())
+		})
+
+		DescribeTable(
+			"Should import without the link and warn when a person may not",
+			func(ctx SpecContext, why string, needs ...need) {
+				id := importAs(ctx, needs...)
+				links := linksOf(ctx, id)
+				Expect(links).To(ContainElements("read feed_a", "read lone_time"))
+				Expect(links).ToNot(ContainElement("read left.clock"))
+				Expect(links).ToNot(ContainElement("read gone"))
+				Expect(lo.Values(pathsOf(ctx))).ToNot(ContainElement("left.clock"))
+				Expect(warnings(ctx)).To(ContainElement(HaveField(
+					"Description", SatisfyAll(
+						ContainSubstring("`clock`"),
+						ContainSubstring(why),
+					),
+				)))
+			},
+			Entry("create channels", "the right to create channels and calculations",
+				need{access.ActionCreate, []resource.ID{anyCalculation}},
+				need{access.ActionUpdate, []resource.ID{anyFolder}},
+			),
+			Entry("create channels but one named channel",
+				"the right to create channels and calculations",
+				need{access.ActionCreate, []resource.ID{
+					{Type: resource.TypeChannel, Key: "1048583"}, anyCalculation,
+				}},
+				need{access.ActionUpdate, []resource.ID{anyFolder}},
+			),
+			Entry(
+				"create calculations",
+				"the right to create channels and calculations",
+				need{access.ActionCreate, []resource.ID{anyChannel}},
+				need{access.ActionUpdate, []resource.ID{anyFolder}},
+			),
+			Entry("change the folder", "the right to change its folder",
+				need{access.ActionCreate, []resource.ID{anyChannel, anyCalculation}},
+			),
+		)
+	})
+
+	It("Should name no channel and no folder that the person may not retrieve", func(
+		ctx SpecContext,
+	) {
+		hidden := func(a access.Action, id resource.ID) bool {
+			return a == access.ActionRetrieve && (id.Type == resource.TypeGroup ||
+				id == channel.ResourceID(channel.Key(channels["left.clock"].Key())) ||
+				id == channel.ResourceID(channel.Key(channels["left.pressure"].Key())))
+		}
+		importFile(ctx, file("log_index_log"), func(
+			a access.Action, id resource.ID,
+		) bool {
+			return !hidden(a, id)
+		})
+		Expect(warnings(ctx)).To(HaveExactElements(HaveField("Description", SatisfyAll(
+			ContainSubstring(fmt.Sprintf("key %d", channels["left.clock"].Key())),
+			Not(ContainSubstring("clock")),
+			Not(ContainSubstring("left")),
+			Not(ContainSubstring("pressure")),
+		))))
+	})
+
+	It("Should move no link of a file of this version", func(ctx SpecContext) {
+		before := pathsOf(ctx)
+		env := file("log_index_log")
+		env.Version++
+		importFile(ctx, env, allowAll)
+		Expect(pathsOf(ctx)).To(Equal(before))
+		Expect(warnings(ctx)).To(BeEmpty())
+	})
+
+	DescribeTable("Should show each link in the plan as the import changes it",
+		func(ctx SpecContext, name string, moved, dropped []string) {
+			f := session.File{
+				Text: string(MustSucceed(os.ReadFile(released(name)))),
+				Options: imex.ImportOptions{
+					Filename: "file.json",
+					Parent:   project.ResourceID(proj.Key),
+					Allows:   allowAll,
+				},
+			}
+			before := pathsOf(ctx)
+			plan := MustSucceed(session.PlanImport(
+				ctx, l.ImEx, l.Channel, n.DB, f, impact.PlanOptions{},
+			))
+			Expect(pathsOf(ctx)).To(Equal(before))
+			entries := lo.KeyBy(plan.Entries, func(e impact.Entry) resource.ID {
+				return e.Record
+			})
+			entryOf := func(path string) impact.Entry {
+				return entries[channel.ResourceID(channel.Key(channels[path].Key()))]
+			}
+			for _, path := range moved {
+				Expect(entryOf(path).Effect).To(Equal(impact.EffectRetarget))
+				Expect(entryOf(path).Path).To(HaveValue(Equal(path)))
+				Expect(entryOf(path).Choices).To(BeEmpty())
+			}
+			for _, path := range dropped {
+				Expect(entryOf(path).Effect).To(Equal(impact.EffectDrop))
+				Expect(entryOf(path).Path).To(BeNil())
+			}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := session.ApplyImport(ctx, l.ImEx, l.Channel, tx, f,
+					impact.ApplyOptions{Token: plan.Token})
+				return err
+			})).To(Succeed())
+			made := lo.Without(lo.Values(pathsOf(ctx)), lo.Values(before)...)
+			Expect(made).To(ConsistOf(moved))
+			Expect(warnings(ctx)).To(BeEmpty())
+		},
+		Entry("in a log", "log_index_log", []string{"feed_time", "left.clock"}, nil),
+		Entry("on the X axis of a plot", "lineplot_x_axis_is_the_index",
+			nil, []string{"feed_time"}),
+		Entry("in the lines of a plot", "lineplot_two_folders",
+			[]string{"left.clock", "right.clock"}, nil),
+		Entry("in a button", "schematic_button_on_the_index",
+			[]string{"own_time"}, nil),
+		Entry("in a task", "task_kafka_sends_an_index", []string{"feed_time"}, nil),
+	)
+})

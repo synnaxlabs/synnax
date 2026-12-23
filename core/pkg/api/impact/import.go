@@ -103,8 +103,7 @@ func paramsOf[P interface{ Validate() error }](ctx context.Context) (P, error) {
 }
 
 // importOf returns the file of req to import with rights. An empty filename, or a
-// parent
-// with an empty key, fails with a validation error.
+// parent with an empty key, fails with a validation error.
 func importOf(req importRequest, rights rbac.Rights) (session.File, error) {
 	if req.params.Filename == "" {
 		return session.File{}, validate.PathedError(validate.ErrRequired, "filename")
