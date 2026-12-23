@@ -58,6 +58,7 @@ var _ = Describe("ClockGroups", func() {
 			}),
 			watch,
 		))
+		db.SetRecordedClocks(nil)
 		stop = StartRun(db.Run)
 	})
 	keys := func(k ...cesium.ChannelKey) []cesium.ChannelKey { return k }
