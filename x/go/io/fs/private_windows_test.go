@@ -296,13 +296,26 @@ var _ = Describe("RestrictDir", func() {
 		Entry("a link", "link"),
 	)
 
-	It("Should report a file that hides its owner", func(ctx SpecContext) {
+	It("Should report a file whose owner it cannot read", func() {
 		Expect(os.MkdirAll(dir, xfs.UserRWX)).To(Succeed())
-		hidden := filepath.Join(dir, "a")
-		Expect(os.WriteFile(hidden, nil, xfs.UserRW)).To(Succeed())
-		SetOwner(ctx, hidden, LocalSID(windows.WinAccountGuestSid))
-		// A session with the backup privilege, as in CI, still reads the owner.
-		SetDACL(hidden, "D:(D;;RC;;;OW)(D;;RC;;;WD)")
+		denied := filepath.Join(dir, "a")
+		Expect(os.WriteFile(denied, nil, xfs.UserRW)).To(Succeed())
+		// Without an entry for OWNER RIGHTS, an owner can always read the owner.
+		SetDACL(denied, "D:(D;;RC;;;OW)(D;;RC;;;WD)")
+		h, err := windows.CreateFile(
+			MustSucceed(windows.UTF16PtrFromString(denied)),
+			windows.READ_CONTROL,
+			windows.FILE_SHARE_READ,
+			nil,
+			windows.OPEN_EXISTING,
+			windows.FILE_FLAG_BACKUP_SEMANTICS,
+			0,
+		)
+		if err == nil {
+			Expect(windows.CloseHandle(h)).To(Succeed())
+			Skip("the backup privilege lets this session read every owner")
+		}
+		Expect(err).To(MatchError(windows.ERROR_ACCESS_DENIED))
 		restriction := MustSucceed(xfs.RestrictDir(dir))
 		Expect(restriction.Changed).To(BeTrue())
 		Expect(restriction.Foreign).To(HaveSuffix(`\data\a`))
