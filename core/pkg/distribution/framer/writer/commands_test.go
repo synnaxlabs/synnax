@@ -497,6 +497,29 @@ var _ = Describe("Old commands", func() {
 		command(ctx, automation, 11*s)
 	})
 
+	It("Should count a command that names a clock with no stamps in its frame", func(
+		ctx SpecContext,
+	) {
+		w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
+			ControlSubject: person,
+			Keys:           channel.Keys{valve},
+			TimeGroups:     []channel.Keys{{valve}},
+			Start:          13 * s,
+		}))
+		click := telem.NewSeriesV[uint8](1)
+		click.Clock = uint32(other)
+		Expect(w.Write(frame.NewMulti(
+			channel.Keys{w.Clocks[valve], valve},
+			[]telem.Series{telem.NewSeriesV(13 * s), click},
+		))).To(BeTrue())
+		Expect(streamed(ctx).Get(valve).Series[0].Clock).To(Equal(uint32(other)))
+		Expect(w.Close()).To(Succeed())
+		auto := openAs(ctx, automation, valve)
+		sent, late := auto.write(commands(auto.clock, 11*s))
+		Expect(stampsIn(sent, auto.clock)).To(BeEmpty())
+		Expect(late).To(Equal([]writer.Late{old(auto, 1, 11*s, 13*s)}))
+	})
+
 	It(
 		"Should leave out only the late sample of a channel that moved to a clock of its own",
 		func(ctx SpecContext) {
