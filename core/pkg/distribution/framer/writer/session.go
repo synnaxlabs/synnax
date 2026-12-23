@@ -383,7 +383,7 @@ func (s *session) writeFitting(
 	out, refused, err := write(ctx, w, in)
 	if err == nil {
 		if s.mode.stream() {
-			s.pieces = append(s.pieces, piece{c: w, fr: out})
+			s.addPieces(w, out)
 		}
 		return out, refused, nil
 	}

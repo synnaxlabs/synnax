@@ -34,10 +34,10 @@ import (
 // returns it after it releases the writer. The end of ctx in a wait for stamps does not
 // break it.
 type Writer struct {
-	// lock guards the writer against a Handoff and a SyncClock of another session. The
+	// lock guards the writer against a Takeover and a SyncClock of another session. The
 	// groups share it.
 	lock *writerLock
-	// order is the place of the writer in the lock order of a Handoff.
+	// order is the place of the writer in the lock order of a Takeover.
 	order uint64
 	// autoCommit commits each Write right after it writes.
 	autoCommit bool
@@ -88,8 +88,8 @@ var ErrWriterClosed = resource.NewClosedError("cesium.writer")
 
 // Clocks returns the clock of each group of the writer, in the order of its config. A
 // clock that the open picked has no channel. The clock of a group with TimeOf is that
-// of the source at the start, also after the source moves to another clock. Handoff,
-// SyncClock, and EndDomain name each group by the clock that Clocks returns for it.
+// of the source at the start, also after the source moves to another clock. SyncClock
+// and EndDomain name each group by the clock that Clocks returns for it.
 func (w *Writer) Clocks() []ChannelKey {
 	clocks := make([]ChannelKey, 0, len(w.groups))
 	for _, g := range w.groups {
@@ -199,16 +199,6 @@ func (w *Writer) SyncClock(ctx context.Context, clock ChannelKey) error {
 // It holds one value at most, and a Sync after a receive releases all of the work.
 func (w *Writer) SyncDue() <-chan struct{} { return w.due }
 
-// group returns the group of clock, or nil.
-func (w *Writer) group(clock ChannelKey) *logWriter {
-	for _, g := range w.groups {
-		if g.named() == clock {
-			return g
-		}
-	}
-	return nil
-}
-
 // eachGroup calls f for each group. An error breaks the writer at once.
 func (w *Writer) eachGroup(f func(*logWriter) error) error {
 	for _, g := range w.groups {
@@ -224,8 +214,8 @@ func (w *Writer) eachGroup(f func(*logWriter) error) error {
 // its last commit asked to store, as far as the clock stamps them. A commit asks for
 // each channel that it does not skip. Close returns an error that wraps
 // ErrSamplesDropped for the asked samples that the clock does not stamp, and for those
-// that a handoff or a take of the clock dropped. A broken writer stores none of them. A
-// sample that Close drops streamed with an alignment that a later stamp of the clock
+// that a takeover or a take of the clock dropped. A broken writer stores none of them.
+// A sample that Close drops streamed with an alignment that a later stamp of the clock
 // can take, and Close does not wait for the stamps of its commits against the stored
 // stamps of the clock. When they are still not durable after SyncClock, it takes back
 // the commits that no sync made durable, and returns an error. Close returns the error
@@ -258,7 +248,7 @@ func (w *Writer) Close(ctx context.Context) error {
 // that commit skips. Write validates the series of the channels of the writer, and
 // returns the series of other channels unwritten. A Write of a frame with a series of a
 // channel that another writer claims, and that skip does not skip, fails with that
-// claim's HeldError, writes nothing, and leaves the writer open. DB.Handoff moves the
+// claim's HeldError, writes nothing, and leaves the writer open. DB.Takeover moves the
 // channel to the writer. Write claims such a channel itself once its holder closed, and
 // goes on with the open segment that the holder left. Write asks skip once for a
 // channel that another writer claims. A writer of channels without their clock takes
@@ -298,7 +288,7 @@ func (w *Writer) writeGroups(
 ) (Frame, bool, error) {
 	w.writes++
 	fr, cut := w.adaptFrame(fr, skip)
-	// A plan that waits releases the lock, and a handoff can then take a key of the
+	// A plan that waits releases the lock, and a takeover can then take a key of the
 	// frame, so the checks start again. The next plan waits again only for a sync that
 	// started meanwhile. A pause move checks the frame again.
 	counted := false

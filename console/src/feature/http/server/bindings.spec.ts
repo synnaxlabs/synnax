@@ -87,21 +87,15 @@ describe("HTTP.Server bindings", () => {
   });
 
   describe("bind", () => {
-    const createIndexed = async (): Promise<channel.Channel[]> => {
-      const time = await client.channels.create({
-        name: uniqueName("http_time"),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      return await client.channels.create([
-        { name: uniqueName("http_a"), dataType: DataType.FLOAT64, index: time.key },
-        { name: uniqueName("http_b"), dataType: DataType.FLOAT64, index: time.key },
+    const createPair = async (): Promise<channel.Channel[]> =>
+      await client.channels.create([
+        { name: uniqueName("http_a"), dataType: DataType.FLOAT64 },
+        { name: uniqueName("http_b"), dataType: DataType.FLOAT64 },
       ]);
-    };
 
     it("should store reads, a virtual one included, and writes", async () => {
       const server = await createHTTPServer(client);
-      const [a, b] = await createIndexed();
+      const [a, b] = await createPair();
       const virtual = await client.channels.create({
         name: uniqueName("http_virtual"),
         dataType: DataType.FLOAT64,
@@ -133,7 +127,7 @@ describe("HTTP.Server bindings", () => {
 
     it("should replace the stored write of the same request and field", async () => {
       const server = await createHTTPServer(client);
-      const [a, b] = await createIndexed();
+      const [a, b] = await createPair();
       const put: HTTP.Server.Request = { ...GET_DATA, method: "PUT" };
       await HTTP.Server.bind(
         client,
@@ -157,7 +151,7 @@ describe("HTTP.Server bindings", () => {
 
     it("should rebind a channel from a stale copy of the server", async () => {
       const stale = await createHTTPServer(client);
-      const [a] = await createIndexed();
+      const [a] = await createPair();
       await HTTP.Server.bind(
         client,
         stale,
@@ -175,7 +169,7 @@ describe("HTTP.Server bindings", () => {
     });
 
     it("should swap the pointers of two stored reads", async () => {
-      const [a, b] = await createIndexed();
+      const [a, b] = await createPair();
       const server = await createHTTPServer(client, {
         reads: [read(a.key, "/a"), read(b.key, "/b")],
       });
@@ -193,7 +187,7 @@ describe("HTTP.Server bindings", () => {
     });
 
     it("should keep the first read of a request and pointer", async () => {
-      const [a, b] = await createIndexed();
+      const [a, b] = await createPair();
       const server = await createHTTPServer(client);
       await HTTP.Server.bind(
         client,

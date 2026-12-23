@@ -284,6 +284,20 @@ func undo(
 		// The data is back, but the binary of the update may still be in place.
 		return putBackUndone(ctx, w, inst.Binary, res.Backup.Version, undone)
 	}
+	out := &errWriter{w: w}
+	err = finishUndo(ctx, out, inst.Binary, owned, res)
+	return errors.Combine(err, out.err)
+}
+
+// finishUndo puts back the Core of the restored backup in res when owned tells that
+// binary belongs to the restored data. It writes its output to w.
+func finishUndo(
+	ctx context.Context,
+	w io.Writer,
+	binary string,
+	owned bool,
+	res storage.Restored,
+) error {
 	lines := []string{fmt.Sprintf("Restored backup %s.", res.Backup.Name)}
 	if res.OrphanedDir != "" {
 		lines = append(lines, fmt.Sprintf(
@@ -291,17 +305,17 @@ func undo(
 			res.OrphanedDir,
 		))
 	}
-	if err = printLines(w, lines...); err != nil {
+	if err := printLines(w, lines...); err != nil {
 		return err
 	}
 	run := coreToRun(res.Backup)
 	if !owned {
 		return printLines(w, run)
 	}
-	back, err := putBackFor(ctx, inst.Binary, res.Backup.Version)
+	back, err := putBackFor(ctx, binary, res.Backup.Version)
 	if err != nil {
 		return errors.Combine(
-			errors.Wrapf(err, "failed to put back the binary at %s", inst.Binary),
+			errors.Wrapf(err, "failed to put back the binary at %s", binary),
 			printLines(w, run),
 		)
 	}
@@ -309,7 +323,7 @@ func undo(
 		return printLines(w, fmt.Sprintf(
 			"Put back Core %s at %s. Start the Core.",
 			back,
-			inst.Binary,
+			binary,
 		))
 	}
 	return printLines(w, run)

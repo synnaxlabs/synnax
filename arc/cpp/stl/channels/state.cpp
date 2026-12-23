@@ -8,10 +8,12 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <numeric>
 #include <ranges>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -148,9 +150,17 @@ clock_time(const x::telem::Frame &frame, const size_t i) {
 }
 
 void State::ingest(const x::telem::Frame &frame) {
+    if (frame.has_times())
+        for (const auto &t: *frame.times)
+            if (t.group == x::telem::NO_GROUP && t.series.clock != 0)
+                this->clock_times[t.series.clock].push_back(
+                    {x::mem::make_local_shared<x::telem::Series>(
+                        t.series.shallow_copy()
+                    )}
+                );
     for (size_t i = 0; i < frame.size(); i++) {
         const auto key = frame.channels->at(i);
-        auto &[series, ingested, added, truncated] = this->reads[key];
+        auto &[series, ingested, added, truncated, waits] = this->reads[key];
         const auto type = this->data_types.find(key);
         const auto digested = type != this->data_types.end();
         if (!truncated && digested) {
@@ -177,9 +187,17 @@ void State::ingest(const x::telem::Frame &frame) {
         buffered.data = x::mem::make_local_shared<x::telem::Series>(
             std::move(frame.series->at(i))
         );
+        if (buffered.data->clock == key && key != 0)
+            this->clock_times[key].push_back({buffered.data});
         series.push_back(std::move(buffered));
         ingested++;
-        if (digested) this->most = std::max(this->most, ++added);
+        if (!digested) continue;
+        // A series that waited for its time gives its samples beside the new one.
+        if (waits && this->held_time(*series.front().data) != nullptr) {
+            waits = false;
+            added++;
+        }
+        this->most = std::max(this->most, ++added);
     }
 }
 
@@ -403,13 +421,55 @@ Read State::read_series(const types::ChannelKey key) {
     return read;
 }
 
+const x::telem::Series *State::held_time(const x::telem::Series &ser) const {
+    const auto it = this->clock_times.find(ser.clock);
+    if (it == this->clock_times.end()) return nullptr;
+    const x::telem::Series *holder = nullptr;
+    for (const auto &t: it->second) {
+        const auto fit = fit_of(ser, *t.series);
+        if (fit == Fit::Exact) return t.series.get();
+        if (fit == Fit::Contains && holder == nullptr) holder = t.series.get();
+    }
+    return holder;
+}
+
+bool State::use_times(
+    const std::vector<x::telem::GroupTime> &times,
+    const std::span<const std::size_t> by_clock,
+    std::vector<std::size_t> &used
+) const {
+    used.clear();
+    auto completes = false;
+    for (const auto &buffer: this->reads | std::views::values) {
+        if (buffer.series.empty()) continue;
+        const auto &last = buffer.series.back();
+        if (last.data->clock == 0) continue;
+        const auto on_clock = std::ranges::equal_range(
+            by_clock,
+            last.data->clock,
+            {},
+            [&times](const std::size_t i) { return times[i].series.clock; }
+        );
+        if (on_clock.empty()) continue;
+        const auto waits = last.time == nullptr &&
+                           this->held_time(*last.data) == nullptr;
+        for (const auto i: on_clock) {
+            if (std::ranges::find(used, i) == used.end()) used.push_back(i);
+            completes = completes ||
+                        (waits && fit_of(*last.data, times[i].series) != Fit::None);
+        }
+    }
+    return completes;
+}
+
 State::Stamps State::find_stamps(Buffered &b, const ReserveStamps &reserve) {
     const auto &data = *b.data;
     if (data.clock != 0) {
-        if (b.time == nullptr) return {};
+        const auto *time = b.time != nullptr ? b.time.get() : this->held_time(data);
+        if (time == nullptr) return {};
         return {
-            .series = b.time.get(),
-            .offset = data.alignment.uint64() - b.time->alignment.uint64(),
+            .series = time,
+            .offset = data.alignment.uint64() - time->alignment.uint64(),
         };
     }
     if (b.time != nullptr) {
@@ -673,7 +733,34 @@ void State::clear_reads(const x::telem::Timestamp now) {
         if (last.data->clock == 0 && last.time == nullptr && last.arrival == nullptr &&
             !last.arrived.has_value())
             last.arrived = now;
+        buf.waits = last.data->clock != 0 && last.time == nullptr &&
+                    this->held_time(*last.data) == nullptr;
     }
+    this->clear_times();
+}
+
+void State::hold(const x::telem::Frame &frame) {
+    this->ingest(frame);
+    this->clear_times();
+}
+
+void State::clear_times() {
+    for (const auto &buf: this->reads | std::views::values) {
+        if (buf.series.empty()) continue;
+        const auto &last = buf.series.back();
+        const auto times = this->clock_times.find(last.data->clock);
+        if (times == this->clock_times.end()) continue;
+        times->second.back().kept = true;
+        for (auto &t: times->second)
+            t.kept = t.kept || fit_of(*last.data, *t.series) != Fit::None;
+    }
+    std::erase_if(this->clock_times, [](auto &held) {
+        auto &times = held.second;
+        std::erase_if(times, [](const ClockTime &t) { return !t.kept; });
+        for (auto &t: times)
+            t.kept = false;
+        return times.empty();
+    });
 }
 
 x::telem::Timestamp
@@ -703,7 +790,9 @@ void State::reset() {
         buffer.series.clear();
         buffer.added = 0;
         buffer.truncated = false;
+        buffer.waits = false;
     }
+    this->clock_times.clear();
     this->most = 0;
     this->truncations.clear();
     this->writes.clear();

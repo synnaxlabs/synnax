@@ -170,6 +170,9 @@ class OutageDiskFull(OutageCase):
             DRAIN_TIMEOUT,
             "the drain did not end after the disk had space",
         )
+        # The counts of the warm up are in the spool and in the Core, so the Core
+        # refuses them, but none is lost.
+        self.check_spool_delivered()
         self.core = self._connection.create_client()
         frame = self.core.read(sy.TimeRange(start, sy.Timestamp.now()), [COUNTER])
         check_counts(

@@ -431,6 +431,7 @@ var _ = Describe("Service", func() {
 					Method:     xhttp.MethodPost,
 					Path:       "/values",
 					Parameters: []icd.HTTPParameter{},
+					Idempotent: true,
 				}))
 				Expect(req.Replies).To(Equal([]icd.MessageKey{m.Key}))
 				Expect(ep.Request).To(Equal(&icd.WriteMessage{

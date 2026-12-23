@@ -337,6 +337,18 @@ std::pair<Node, x::errors::Error> State::node(const std::string &key) {
     };
 }
 
+void State::hold(const x::telem::Frame &frame) {
+    this->channel->hold(frame);
+}
+
+bool State::use_times(
+    const std::vector<x::telem::GroupTime> &times,
+    const std::span<const std::size_t> by_clock,
+    std::vector<std::size_t> &used
+) const {
+    return this->channel->use_times(times, by_clock, used);
+}
+
 void State::ingest(const x::telem::Frame &frame) {
     this->channel->ingest(frame);
 }

@@ -66,9 +66,12 @@ export const Video = ({
   let message: string | undefined;
   if (channel == null) message = "No channel";
   else if (Channel.isDeleted(result)) message = Channel.DELETED_TEXT;
-  else if (result.variant === "success" && result.data != null)
-    if (!result.data.dataType.equals(DataType.VIDEO))
-      message = `${result.data.name} holds no video`;
+  else if (
+    result.variant === "success" &&
+    result.data != null &&
+    !result.data.dataType.equals(DataType.VIDEO)
+  )
+    message = `${result.data.name} holds no video`;
   const notice =
     message == null ? undefined : (
       <Status.Summary center level="h3" variant="disabled" hideIcon message={message} />

@@ -250,7 +250,7 @@ private:
         while (!err) {
             auto [frame, read_err] = this->core->read();
             err = read_err;
-            if (err || frame.empty()) continue;
+            if (err || (frame.empty() && !frame.has_times())) continue;
             {
                 std::lock_guard lock(this->server_mu);
                 this->server_frames.push_back(

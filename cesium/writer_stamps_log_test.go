@@ -2207,7 +2207,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(w.Sync(ctx)).To(Succeed())
 			missing := SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("received no data for index channel")),
+				MatchError(ContainSubstring("received no timestamps")),
 			)
 			Expect(w.Write(ctx, values(5), nil)).Error().To(missing)
 			Expect(w.Close(ctx)).To(missing)
@@ -2417,31 +2417,6 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{idx}, nil, pinOnly)).
 				To(Succeed())
 			Expect(w.Close(ctx)).To(Succeed())
-		})
-
-		It("Should free the data before the switch for a delete after a sync and a "+
-			"handoff", func(ctx SpecContext) {
-			writeClock(ctx, 10, 11, 12)
-			w := openData(ctx, 10*telem.SecondTS)
-			MustSucceed2(w.Write(ctx, values(1, 2, 3), nil))
-			MustSucceed2(w.Write(ctx, stamped([]telem.TimeStamp{20}, 4), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Sync(ctx)).To(Succeed())
-			next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Types:      testutil.Types(chs...),
-				Clock:      idx,
-				Channels:   []cesium.ChannelKey{idx, data},
-				Start:      30 * telem.SecondTS,
-				Holder:     "next",
-				Inheriting: true,
-			}))
-			Expect(db.Handoff(ctx, idx, w, next)).To(Succeed())
-			Expect(w.Close(ctx)).To(Succeed())
-			tr := (10 * telem.SecondTS).Range(13 * telem.SecondTS)
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, nil, tr)).
-				To(Succeed())
-			Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](4)))
-			Expect(next.Close(ctx)).To(Succeed())
 		})
 
 		It("Should release at Close a pin that no sync released", func(
@@ -2713,7 +2688,13 @@ var _ = Describe("A switch to the clock while skip holds a channel of data", fun
 					To(Equal(20*telem.SecondTS + 1))
 				Expect(w.Close(ctx)).To(SatisfyAll(
 					MatchError(cesium.ErrSamplesDropped),
-					MatchError(ContainSubstring("channel <%d>: count 1:", a)),
+					MatchError(ContainSubstring(
+						"channel <%d>: count 1: dropped samples with no timestamps "+
+							"from channel <%d>: write and commit its samples before "+
+							"this writer writes it",
+						a,
+						idx,
+					)),
 					MatchError(ContainSubstring("channel <%d>: count 1:", b)),
 				))
 				Expect(read(ctx, a)).To(ConsistOf(

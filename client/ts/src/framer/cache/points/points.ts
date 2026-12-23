@@ -32,7 +32,7 @@ import type { join } from "@/framer/cache/join";
 import { Neighbor, type Sample } from "@/framer/cache/points/neighbor";
 import type { reader as cacheReader } from "@/framer/cache/reader";
 import { LOADING, READ_FAILED, SUCCESS } from "@/framer/cache/status";
-import { store as cacheStore } from "@/framer/cache/store";
+import type { store as cacheStore } from "@/framer/cache/store";
 import type { streamer as cacheStreamer } from "@/framer/cache/streamer";
 import { tile as cacheTile } from "@/framer/cache/tile";
 import type { Frame } from "@/framer/frame";
@@ -514,7 +514,7 @@ export class Points {
         const [payload] = await this.props.retrieveChannels([this.key]);
         if (generation !== this.generation) return;
         if (payload == null) throw new NotFoundError(`channel ${this.key} not found`);
-        if (payload.virtual && !cacheStore.calculated(payload))
+        if (payload.virtual && !payload.calculated)
           throw new ValidationError(
             `virtual channel ${payload.name} has no samples to draw`,
           );

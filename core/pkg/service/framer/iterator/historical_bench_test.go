@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -57,27 +56,12 @@ func histSampleCount(rate float64, span telem.TimeSpan) int {
 // in chunks so a month of high-rate data never lands in one frame.
 func (e *benchIterEnv) writeHist(
 	b *testing.B,
-	indexCh *channel.Channel,
 	dataChannels []*channel.Channel,
 	count int,
 	spacing telem.TimeSpan,
 ) {
 	b.Helper()
-	ctx := b.Context()
-	keys := make([]channel.Key, len(dataChannels)+1)
-	keys[0] = indexCh.Key()
-	for i, ch := range dataChannels {
-		keys[i+1] = ch.Key()
-	}
-	w, err := e.node.Framer.OpenWriter(ctx, framer.WriterConfig{
-		Start:            telem.SecondTS,
-		Keys:             keys,
-		EnableAutoCommit: new(true),
-		ControlSubject:   testSubject,
-	})
-	if err != nil {
-		b.Fatalf("failed to open writer: %v", err)
-	}
+	w, keys := e.openWriter(b, telem.SecondTS, dataChannels)
 	for written := 0; written < count; {
 		size := min(histWriteChunk, count-written)
 		timestamps := make([]telem.TimeStamp, size)
@@ -112,10 +96,9 @@ func BenchmarkIteratorHistorical(b *testing.B) {
 		b.Run(hs.name, func(b *testing.B) {
 			env := newBenchIterEnv(b)
 			defer env.close(b)
-			indexCh, data := env.createChannels(b, "hist", 4)
+			data := env.createChannels(b, "hist", 4)
 			env.writeHist(
 				b,
-				indexCh,
 				data,
 				histSampleCount(hs.rate, hs.span),
 				telem.TimeSpan(float64(telem.Second)/hs.rate),
@@ -131,16 +114,15 @@ func BenchmarkIteratorHistorical(b *testing.B) {
 			nested3 := env.createCalculation(
 				b, "hist_nested_3", "return hist_nested_2 + 1",
 			)
-			rawMulti := make([]channel.Key, len(data)+1)
-			rawMulti[0] = indexCh.Key()
+			rawMulti := make([]channel.Key, len(data))
 			for i, ch := range data {
-				rawMulti[i+1] = ch.Key()
+				rawMulti[i] = ch.Key()
 			}
 			cases := []struct {
 				name string
 				keys []channel.Key
 			}{
-				{"raw/single", []channel.Key{indexCh.Key(), data[0].Key()}},
+				{"raw/single", []channel.Key{data[0].Key()}},
 				{"raw/multi=4", rawMulti},
 				{"calc/simple", []channel.Key{simple.Key()}},
 				{"calc/complex", []channel.Key{complx.Key()}},
@@ -192,8 +174,8 @@ func BenchmarkIteratorCalculatedCount(b *testing.B) {
 		b.Run(fmt.Sprintf("calculated=%d", count), func(b *testing.B) {
 			env := newBenchIterEnv(b)
 			defer env.close(b)
-			indexCh, data := env.createChannels(b, "count", 1)
-			env.writeData(b, indexCh, data, 10)
+			data := env.createChannels(b, "count", 1)
+			env.writeData(b, data, 10)
 			calc := env.createCalculation(b, "count_calc", "return count_sensor_0 * 2")
 			fillers := make([]calctestutil.Calculation, count)
 			for i := range fillers {

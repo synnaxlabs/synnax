@@ -156,8 +156,10 @@ func (r *stagedRequest) prepareRead(path string, note func(path, change string))
 // message holds the method and the path, and an open parameter for each header and
 // query parameter, whose value the write binds. The body becomes the payload, as
 // liftBody makes it. A text body also gets a Content-Type header parameter whose
-// default is application/json, the type that v0.62.1 sent. texts holds the path of the
-// first endpoint that sends each text body, and note receives the path of a later one.
+// default is application/json, the type that v0.62.1 sent. The request is idempotent,
+// as v0.62.1 sent it again at each poll, so a redirect keeps its method and body. texts
+// holds the path of the first endpoint that sends each text body, and note receives the
+// path of a later one.
 func liftRequest(
 	r stagedRequest,
 	reply icd.MessageKey,
@@ -192,6 +194,7 @@ func liftRequest(
 			Method:     r.method,
 			Path:       r.path,
 			Parameters: params,
+			Idempotent: true,
 		},
 	}, icd.WriteMessage{
 		Message:  key,

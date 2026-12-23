@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 	"sync"
@@ -20,6 +21,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
@@ -198,6 +200,73 @@ var _ = Describe("Writers timed by a source", func() {
 		Expect(reports).ToNot(Receive())
 	})
 
+	It("Should name the source in the report of the samples that it drops", func(
+		ctx SpecContext,
+	) {
+		writeSource(ctx, 10)
+		w := openTimeOf(ctx, 10, a)
+		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2, 3), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(SatisfyAll(
+			MatchError(cesium.ErrSamplesDropped),
+			MatchError(fmt.Sprintf(
+				"channel <%d>: count 2: dropped samples with no timestamps from "+
+					"channel <%d>: write and commit its samples before you close "+
+					"this writer",
+				a,
+				src,
+			)),
+		))
+	})
+
+	It("Should name the source in the refusal of a write past the samples that it "+
+		"keeps", func(ctx SpecContext) {
+		openDB(ctx, xfs.NewMem(), cesium.WithLogDeleteReserve(log.MinDeleteReserve))
+		source := openSource(ctx, 10)
+		w := openTimeOf(ctx, 10, a)
+		const samples = 4096
+		var err error
+		for range 64 {
+			if _, _, err = w.Write(
+				ctx, values([]cesium.ChannelKey{a}, make([]int64, samples)...), nil,
+			); err != nil {
+				break
+			}
+		}
+		Expect(err).To(SatisfyAll(
+			MatchError(cesium.ErrSamplesDropped),
+			MatchError(fmt.Sprintf(
+				"channel <%d>: count %d: refused samples with no timestamps from "+
+					"channel <%d>: the writer keeps no more such samples; write and "+
+					"commit its samples before you write more",
+				a,
+				samples,
+				src,
+			)),
+		))
+		Expect(w.Close(ctx)).To(Succeed())
+		Expect(source.Close(ctx)).To(Succeed())
+	})
+
+	It("Should name the channel that a frame leaves out, and no clock", func(
+		ctx SpecContext,
+	) {
+		writeSource(ctx, 10, 11)
+		w := openTimeOf(ctx, 10, a, b)
+		refused := MatchError(ContainSubstring(
+			"channel <%d>: frame has no series for the channel, but has one for a "+
+				"channel that shares its timestamps",
+			b,
+		))
+		Expect(w.Write(ctx, values([]cesium.ChannelKey{a}, 1), nil)).
+			Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			refused,
+			Not(MatchError(ContainSubstring("channel <%d>", idx))),
+		))
+		Expect(w.Close(ctx)).To(refused)
+	})
+
 	It("Should find the sample at start in a part", func(ctx SpecContext) {
 		root := xfs.NewMem()
 		now := timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
@@ -295,7 +364,7 @@ var _ = Describe("Writers timed by a source", func() {
 	)
 
 	It("Should write a frame that moves to another clock once a Sync of the writer "+
-		"lands, and refuse a Handoff that waits beside them", func(ctx SpecContext) {
+		"lands", func(ctx SpecContext) {
 		hold := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
 		release := sync.OnceFunc(func() { close(hold.release) })
 		DeferCleanup(release)
@@ -306,13 +375,6 @@ var _ = Describe("Writers timed by a source", func() {
 		sources := read(ctx, src)
 		Expect(sources).To(HaveLen(2))
 		w := openTimeOf(ctx, 10, a)
-		next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Types:      testutil.Types(chs...),
-			Channels:   []cesium.ChannelKey{a},
-			Clock:      idx,
-			Start:      sec(20),
-			Inheriting: true,
-		}))
 		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		hold.armed.Store(true)
@@ -324,22 +386,12 @@ var _ = Describe("Writers timed by a source", func() {
 			_, _, err := w.Write(ctx, values([]cesium.ChannelKey{a}, 3, 4), nil)
 			written <- err
 		}()
-		handed := make(chan error, 1)
-		go func() { handed <- db.Handoff(ctx, idx, w, next) }()
 		Consistently(written).WithTimeout(100 * time.Millisecond).ShouldNot(Receive())
-		Expect(handed).ToNot(Receive())
 		release()
 		Eventually(synced).Should(Receive(Succeed()))
 		Eventually(written).Should(Receive(Succeed()))
-		Eventually(handed).Should(Receive(SatisfyAll(
-			MatchError(errors.ErrUnsupported),
-			MatchError(ContainSubstring(
-				"a handoff moves no key into or out of a group with a source",
-			)),
-		)))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sources[1].TimeRange.End))
 		Expect(w.Close(ctx)).To(Succeed())
-		Expect(next.Close(ctx)).To(Succeed())
 		stored := read(ctx, a)
 		Expect(stored).To(HaveLen(2))
 		Expect(stored[0]).To(matchPlaced(sources[0], 1, 2))
@@ -1299,7 +1351,7 @@ var _ = Describe("Writers timed by a source", func() {
 			},
 		),
 		Entry(
-			"in Handoff",
+			"in Takeover",
 			SpecTimeout(10*time.Second),
 			func(ctx SpecContext, w, _ *cesium.Writer) {
 				to := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -1309,14 +1361,14 @@ var _ = Describe("Writers timed by a source", func() {
 					Start:      sec(14),
 					Inheriting: true,
 				}))
-				Expect(db.Handoff(ctx, w.Clocks()[0], w, to)).To(refused())
+				Expect(db.Takeover(ctx, w, to, a)).To(refused())
 				MustSucceed2(w.Commit(ctx, nil))
 				Expect(to.Close(ctx)).To(Succeed())
 			},
 		),
 	)
 
-	Describe("Handoff", func() {
+	Describe("Takeover", func() {
 		// sourceOf holds the stamps of s under idx, s as the samples of src, and v as
 		// the samples of a.
 		sourceOf := func(s []telem.TimeStamp, v ...int64) cesium.Frame {
@@ -1345,7 +1397,7 @@ var _ = Describe("Writers timed by a source", func() {
 				cfg := timeOf(10, a)
 				cfg.Inheriting = true
 				to := MustSucceed(db.OpenWriter(ctx, cfg))
-				Expect(db.Handoff(ctx, idx, from, to)).To(refused())
+				Expect(db.Takeover(ctx, from, to, a)).To(refused())
 				MustSucceed2(from.Write(ctx, sourceOf([]telem.TimeStamp{12}, 3), nil))
 				MustSucceed2(from.Commit(ctx, nil))
 				Expect(from.Close(ctx)).To(Succeed())
@@ -1368,7 +1420,7 @@ var _ = Describe("Writers timed by a source", func() {
 					Start:      sec(13),
 					Inheriting: true,
 				}))
-				Expect(db.Handoff(ctx, idx, from, to)).To(refused())
+				Expect(db.Takeover(ctx, from, to, a)).To(refused())
 				MustSucceed2(from.Write(ctx, values([]cesium.ChannelKey{a}, 3), nil))
 				MustSucceed2(from.Commit(ctx, nil))
 				Expect(from.Close(ctx)).To(Succeed())

@@ -144,16 +144,10 @@ var _ = Describe("References across holders", Ordered, func() {
 		) {
 			ch := createChannel(ctx)
 			dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
-			var value schematic.ReadoutNodeConfig
-			value.SetDefaults()
-			value.Channel = ch.Key()
 			sch := schematic.Schematic{
 				Name:    "pid",
 				Project: &proj.Key,
-				Nodes: []schematic.Node{{
-					Key:    "value",
-					Config: schematic.NodeConfig{Variant: value},
-				}},
+				Nodes:   []schematic.Node{readoutNode(ch.Key())},
 			}
 			plot := defaults.Fill(lineplot.LinePlot{Name: "plot", Project: &proj.Key})
 			plot.Channels.Y1 = []channel.Key{ch.Key()}
@@ -336,16 +330,10 @@ var _ = Describe("References across holders", Ordered, func() {
 			ctx SpecContext,
 		) {
 			ch := createChannel(ctx)
-			var value schematic.ReadoutNodeConfig
-			value.SetDefaults()
-			value.Channel = ch.Key()
 			sch := schematic.Schematic{
 				Name:    "pid",
 				Project: &proj.Key,
-				Nodes: []schematic.Node{{
-					Key:    "value",
-					Config: schematic.NodeConfig{Variant: value},
-				}},
+				Nodes:   []schematic.Node{readoutNode(ch.Key())},
 			}
 			plot := defaults.Fill(lineplot.LinePlot{Name: "plot", Project: &proj.Key})
 			plot.Channels.Y1 = []channel.Key{ch.Key()}

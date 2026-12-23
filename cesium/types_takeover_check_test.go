@@ -16,71 +16,60 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
-	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Check: a handoff to a writer of another data type", func() {
+var _ = Describe("Check: a takeover by a writer of another data type", func() {
 	var (
-		disk      *fault.FS
-		db        *cesium.DB
-		idx, data cesium.ChannelKey
-		first     *cesium.Writer
-		next      *cesium.Writer
+		disk        *fault.FS
+		db          *cesium.DB
+		data, own   cesium.ChannelKey
+		first, next *cesium.Writer
 	)
 	before := telem.NewSeriesV[float32](1.5, 2.5)
 	BeforeEach(func(ctx SpecContext) {
 		disk = MustSucceed(fault.New(fault.Config{}))
-		idx, data = GenerateChannelKey(), GenerateChannelKey()
+		data, own = GenerateChannelKey(), GenerateChannelKey()
+		lease := &clockLease{}
 		db = mustOpenDBOnFS(
 			ctx,
 			disk,
 			cesium.WithRandom(rand.NewPCG(1, 2)),
+			cesium.WithClockKeys(lease.take),
 		)
+		db.SetRecordedClocks(nil)
 	})
-	// hand syncs samples of before at 10 s and 11 s through first, and hands data to
-	// next, a writer of the type of after. With whole, the clock moves too. Without it,
-	// first also syncs the stamp of 20 s, with no sample of data.
-	hand := func(ctx SpecContext, whole bool, after telem.Series) {
+	// take syncs samples of before at 10 s and 11 s through first, and moves data to
+	// next, a writer of the type of after. first keeps own.
+	take := func(ctx SpecContext, after telem.Series) {
 		GinkgoHelper()
-		keys := []cesium.ChannelKey{idx, data}
 		first = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Types:    testutil.Types(withIndex(idx, data, telem.Float32T)...),
-			Clock:    idx,
-			Channels: keys,
-			Start:    10 * telem.SecondTS,
+			Types: map[cesium.ChannelKey]telem.DataType{
+				data: telem.Float32T,
+				own:  telem.Float32T,
+			},
+			Groups: []cesium.Group{{Keys: []cesium.ChannelKey{data, own}}},
+			Start:  10 * telem.SecondTS,
 		}))
 		mustWrite(ctx, first, telem.MultiFrame(
-			keys,
-			[]telem.Series{telem.NewSeriesSecondsTSV(10, 11), before},
+			[]cesium.ChannelKey{first.Clocks()[0], data, own},
+			[]telem.Series{telem.NewSeriesSecondsTSV(10, 11), before, before},
 		))
-		cfg := cesium.WriterConfig{
-			Types:      testutil.Types(withIndex(idx, data, after.DataType)...),
-			Clock:      idx,
-			Channels:   keys,
-			Start:      11*telem.SecondTS + 1,
-			Inheriting: true,
-		}
-		if !whole {
-			MustSucceed2(first.Write(ctx, telem.MultiFrame(
-				keys,
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(20),
-					telem.NewSeriesV[float32](0),
-				},
-			), func(k cesium.ChannelKey) bool { return k == data }))
-			cfg.Channels, cfg.Start = []cesium.ChannelKey{data}, 20*telem.SecondTS
-		}
 		MustSucceed2(first.Commit(ctx, nil))
 		Expect(first.Sync(ctx)).To(Succeed())
 		select {
 		case <-first.SyncDue():
 		default:
 		}
-		next = MustSucceed(db.OpenWriter(ctx, cfg))
-		Expect(db.Handoff(ctx, idx, first, next)).To(Succeed())
+		next = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Types:      map[cesium.ChannelKey]telem.DataType{data: after.DataType},
+			Groups:     []cesium.Group{{Keys: []cesium.ChannelKey{data}}},
+			Start:      11*telem.SecondTS + 1,
+			Inheriting: true,
+		}))
+		Expect(db.Takeover(ctx, first, next, data)).To(Succeed())
 	}
 	// expectRead expects a DB on img to read before and then after, each in its type.
 	expectRead := func(
@@ -109,16 +98,12 @@ var _ = Describe("Check: a handoff to a writer of another data type", func() {
 	DescribeTable(
 		"Should keep the synced samples of both writers through a power loss "+
 			"while the old writer is open",
-		func(ctx SpecContext, whole bool, after telem.Series) {
-			hand(ctx, whole, after)
-			if whole {
-				mustWrite(ctx, next, telem.MultiFrame(
-					[]cesium.ChannelKey{idx, data},
-					[]telem.Series{telem.NewSeriesSecondsTSV(20), after},
-				))
-			} else {
-				mustWrite(ctx, next, telem.UnaryFrame(data, after))
-			}
+		func(ctx SpecContext, after telem.Series) {
+			take(ctx, after)
+			mustWrite(ctx, next, telem.MultiFrame(
+				[]cesium.ChannelKey{next.Clocks()[0], data},
+				[]telem.Series{telem.NewSeriesSecondsTSV(20), after},
+			))
 			MustSucceed2(next.Commit(ctx, nil))
 			Expect(next.Sync(ctx)).To(Succeed())
 			// The first image holds only the durable state. The others keep a random
@@ -145,15 +130,14 @@ var _ = Describe("Check: a handoff to a writer of another data type", func() {
 			Expect(next.Close(ctx)).To(Succeed())
 			Expect(first.Close(ctx)).To(Succeed())
 		},
-		Entry("with the clock, to a fixed type", true, telem.NewSeriesV(4.25)),
-		Entry("with the clock, to text", true, telem.NewSeriesV("ccc")),
-		Entry("without the clock, to a fixed type", false, telem.NewSeriesV(4.25)),
-		Entry("without the clock, to text", false, telem.NewSeriesV("ccc")),
+		Entry("to a fixed type", telem.NewSeriesV(4.25)),
+		Entry("to text", telem.NewSeriesV("ccc")),
 	)
 
-	It("Should ask the old writer for a sync that logs its sealed segment, when the "+
-		"clock stays with it", func(ctx SpecContext) {
-		hand(ctx, false, telem.NewSeriesV(4.25))
+	It("Should ask the old writer for a sync that logs its sealed segment", func(
+		ctx SpecContext,
+	) {
+		take(ctx, telem.NewSeriesV(4.25))
 		Expect(first.SyncDue()).To(Receive())
 		Expect(first.Sync(ctx)).To(Succeed())
 		Expect(next.Close(ctx)).To(Succeed())

@@ -100,22 +100,12 @@ var _ = Describe("Old commands", func() {
 		Expect(w.Close()).To(Succeed())
 		Expect(stampsIn(streamed(ctx), clock)).To(Equal(stamps))
 	}
-	// openIn opens a writer of keys in mode that skips late samples as subject.
-	openIn := func(
-		ctx SpecContext,
-		mode writer.Mode,
-		subject control.Subject,
-		keys ...channel.Key,
-	) commander {
+	// openWith opens a writer with cfg that skips late samples.
+	openWith := func(ctx SpecContext, cfg writer.Config) commander {
 		GinkgoHelper()
-		w, clocks := MustSucceed2(db.svc.NewTimedStream(ctx, writer.Config{
-			ControlSubject: subject,
-			Keys:           keys,
-			Mode:           mode,
-			Authorities:    []control.Authority{100},
-			Sync:           new(true),
-			SkipsLate:      new(true),
-		}))
+		cfg.Authorities = []control.Authority{100}
+		cfg.Sync, cfg.SkipsLate = new(true), new(true)
+		w, clocks := MustSucceed2(db.svc.NewTimedStream(ctx, cfg))
 		sCtx, cancel := signal.Isolated()
 		in, out := confluencetestutil.Attach(w, 1)
 		w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -134,6 +124,20 @@ var _ = Describe("Old commands", func() {
 			return sent, res.Late
 		}
 		return commander{clock: clocks[valve], write: write}
+	}
+	// openIn opens a writer of keys in mode that skips late samples as subject.
+	openIn := func(
+		ctx SpecContext,
+		mode writer.Mode,
+		subject control.Subject,
+		keys ...channel.Key,
+	) commander {
+		GinkgoHelper()
+		return openWith(ctx, writer.Config{
+			ControlSubject: subject,
+			Keys:           keys,
+			Mode:           mode,
+		})
 	}
 	// openAs opens as openIn does, in the mode of an automation that stores.
 	openAs := func(
@@ -460,6 +464,95 @@ var _ = Describe("Old commands", func() {
 		},
 	)
 
+	Describe("Of a writer ahead of the channel that gives its time", func() {
+		var (
+			auto   commander
+			source *writer.Writer
+		)
+		// stamp writes one sample of the source at each of stamps.
+		stamp := func(ctx SpecContext, stamps ...telem.TimeStamp) {
+			GinkgoHelper()
+			Expect(source.Write(frame.NewMulti(
+				channel.Keys{source.Clocks[other], other},
+				[]telem.Series{
+					telem.NewSeriesV(stamps...),
+					telem.NewSeries(make([]uint8, len(stamps))),
+				},
+			))).To(BeTrue())
+			streamed(ctx)
+		}
+		send := func(values ...uint8) (frame.Frame, []writer.Late) {
+			GinkgoHelper()
+			return auto.write(frame.NewUnary(valve, telem.NewSeries(values)))
+		}
+		// open opens source and auto. The first command of auto is old, and its second
+		// one has no stamp yet.
+		open := func(ctx SpecContext) {
+			GinkgoHelper()
+			click := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
+				ControlSubject: person,
+				Keys:           channel.Keys{valve},
+				Start:          13 * s,
+				Mode:           writer.ModeStreamOnly,
+			}))
+			Expect(click.Write(commands(click.Clocks[valve], 13*s))).To(BeTrue())
+			// An open writer would keep control of the valve.
+			Expect(click.Close()).To(Succeed())
+			Expect(valuesIn(streamed(ctx))).To(Equal([]uint8{0}))
+			source = MustOpen(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
+				ControlSubject: script,
+				Keys:           channel.Keys{other},
+				Start:          10 * s,
+				Sync:           new(true),
+			}))
+			stamp(ctx, 10*s)
+			auto = openWith(ctx, writer.Config{
+				ControlSubject: automation,
+				Keys:           channel.Keys{valve},
+				TimeOf:         other,
+				Start:          10 * s,
+			})
+			sent, late := send(1, 2)
+			Expect(valuesIn(sent)).To(Equal([]uint8{2}))
+			Expect(late).To(Equal([]writer.Late{old(auto, 1, 10*s, 13*s)}))
+		}
+
+		It("Should send a new command with the old stamps of the ones before it", func(
+			ctx SpecContext,
+		) {
+			open(ctx)
+			stamp(ctx, 11*s, 14*s)
+			sent, late := send(3)
+			Expect(valuesIn(sent)).To(Equal([]uint8{3}))
+			Expect(stampsIn(sent, auto.clock)).
+				To(Equal([]telem.TimeStamp{11 * s, 14 * s}))
+			Expect(late).To(BeEmpty())
+			Expect(stored(ctx)).To(Equal([]telem.TimeStamp{10 * s, 11 * s, 14 * s}))
+		})
+
+		It("Should send a command that has no stamp yet", func(ctx SpecContext) {
+			open(ctx)
+			stamp(ctx, 11*s)
+			sent, late := send(3)
+			Expect(valuesIn(sent)).To(Equal([]uint8{3}))
+			Expect(stampsIn(sent, auto.clock)).To(Equal([]telem.TimeStamp{11 * s}))
+			Expect(late).To(BeEmpty())
+			// The close of auto refuses a sample with no stamp.
+			stamp(ctx, 14*s)
+		})
+
+		It("Should leave out an old command and no stamp of the ones before it", func(
+			ctx SpecContext,
+		) {
+			open(ctx)
+			stamp(ctx, 11*s, 11500*ms)
+			sent, late := send(3)
+			Expect(valuesIn(sent)).To(BeEmpty())
+			Expect(stampsIn(sent, auto.clock)).To(Equal([]telem.TimeStamp{11 * s}))
+			Expect(late).To(Equal([]writer.Late{old(auto, 1, 11500*ms, 13*s)}))
+		})
+	})
+
 	It("Should count a command from the future at its arrival", func(ctx SpecContext) {
 		command(ctx, person, telem.Now().Add(telem.Hour))
 		auto := openAs(ctx, automation, valve)
@@ -495,5 +588,102 @@ var _ = Describe("Old commands", func() {
 	) {
 		command(ctx, person, 13*s)
 		command(ctx, automation, 11*s)
+	})
+
+	It("Should count a command that names a clock with no stamps in its frame", func(
+		ctx SpecContext,
+	) {
+		w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
+			ControlSubject: person,
+			Keys:           channel.Keys{valve},
+			TimeGroups:     []channel.Keys{{valve}},
+			Start:          13 * s,
+		}))
+		click := telem.NewSeriesV[uint8](1)
+		click.Clock = uint32(other)
+		Expect(w.Write(frame.NewMulti(
+			channel.Keys{w.Clocks[valve], valve},
+			[]telem.Series{telem.NewSeriesV(13 * s), click},
+		))).To(BeTrue())
+		Expect(streamed(ctx).Get(valve).Series[0].Clock).To(Equal(uint32(other)))
+		Expect(w.Close()).To(Succeed())
+		auto := openAs(ctx, automation, valve)
+		sent, late := auto.write(commands(auto.clock, 11*s))
+		Expect(stampsIn(sent, auto.clock)).To(BeEmpty())
+		Expect(late).To(Equal([]writer.Late{old(auto, 1, 11*s, 13*s)}))
+	})
+
+	It(
+		"Should leave out only the late sample of a channel that moved to a clock of its own",
+		func(ctx SpecContext) {
+			auto := openAs(ctx, automation, valve, other)
+			// The valve pauses at each frame of the other channel, and moves at its
+			// 64th pause.
+			for i := range 65 {
+				stamp := 10*s + telem.TimeStamp(2*i)
+				auto.write(commands(auto.clock, stamp))
+				auto.write(frame.NewMulti(
+					channel.Keys{auto.clock, other},
+					[]telem.Series{
+						telem.NewSeriesV(stamp + 1),
+						telem.NewSeriesV[uint8](1),
+					},
+				))
+			}
+			sent, late := auto.write(commands(auto.clock, 10*s, 12*s, 13*s))
+			Expect(valuesIn(sent)).To(Equal([]uint8{1, 2}))
+			Expect(late).To(Equal([]writer.Late{{
+				Clock:   auto.clock,
+				Keys:    channel.Keys{valve},
+				Samples: 1,
+				Stamp:   10 * s,
+				Last:    10*s + 128,
+				Outcome: writer.LateOutcomeLeftOut,
+			}}))
+			Expect(stored(ctx)).To(ContainElements(12*s, 13*s))
+		},
+	)
+
+	It("Should count a command of a channel that moved to a clock of its own", func(
+		ctx SpecContext,
+	) {
+		w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
+			ControlSubject: person,
+			Keys:           channel.Keys{valve, other},
+			Start:          10 * s,
+			Authorities:    []control.Authority{200},
+		}))
+		clock := w.Clocks[valve]
+		send := func(key channel.Key, stamp telem.TimeStamp) frame.Frame {
+			GinkgoHelper()
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{clock, key},
+				[]telem.Series{telem.NewSeriesV(stamp), telem.NewSeriesV[uint8](1)},
+			))).To(BeTrue())
+			return streamed(ctx)
+		}
+		authority := func(a control.Authority) {
+			GinkgoHelper()
+			Expect(w.SetAuthority(writer.Config{
+				Keys:        channel.Keys{valve, other},
+				Authorities: []control.Authority{a},
+			})).To(Succeed())
+		}
+		for i := range 65 {
+			send(valve, 10*s+telem.TimeStamp(2*i))
+			send(other, 10*s+telem.TimeStamp(2*i+1))
+		}
+		auto := openAs(ctx, automation, valve)
+		authority(50)
+		sent, late := auto.write(commands(auto.clock, 10500*ms))
+		Expect(stampsIn(sent, auto.clock)).To(Equal([]telem.TimeStamp{10500 * ms}))
+		Expect(late).To(BeEmpty())
+		authority(200)
+		click := send(valve, 13*s)
+		Expect(click.Get(valve).Series[0].Clock).ToNot(Equal(uint32(clock)))
+		Expect(w.Close()).To(Succeed())
+		sent, late = auto.write(commands(auto.clock, 11*s))
+		Expect(stampsIn(sent, auto.clock)).To(BeEmpty())
+		Expect(late).To(Equal([]writer.Late{old(auto, 1, 11*s, 13*s)}))
 	})
 })

@@ -67,19 +67,7 @@ var _ = Describe("Calculation records upgrade checks", func() {
 			ctx SpecContext,
 		) {
 			n := testutil.NewNode(ctx)
-			keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-				{Name: "broken", Leaseholder: node.KeyFree, Virtual: true},
-			}))
-			broken := channelv1.Channel{
-				Name:        keys[0].Name,
-				Leaseholder: node.KeyFree,
-				LocalKey:    keys[0].LocalKey,
-				DataType:    telem.Float32T,
-				Virtual:     true,
-				Expression:  "return no_such_channel * 2",
-			}
-			Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
-				Set(ctx, &broken)).To(Succeed())
+			broken := storeCalculatedV1(ctx, n, "broken", "return no_such_channel * 2")
 
 			l := MustOpenContext(layer.Open(ctx, n))
 

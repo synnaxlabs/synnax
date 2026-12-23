@@ -225,28 +225,6 @@ var _ = Describe("Writer that skips late samples", func() {
 				})
 			})
 
-			It("Should go on after a sample that another writer stored in between",
-				func(ctx SpecContext) {
-					cfg := config(5 * s)
-					cfg.SkipsLate, cfg.Inheriting = true, true
-					w := MustSucceed(db.OpenWriter(ctx, cfg))
-					mustWrite(ctx, w, at(8*s))
-					taker := config(5 * s)
-					taker.Inheriting = true
-					other := MustSucceed(db.OpenWriter(ctx, taker))
-					Expect(db.Handoff(ctx, clock, w, other)).To(Succeed())
-					mustWrite(ctx, other, at(10*s))
-					Expect(db.Handoff(ctx, clock, other, w)).To(Succeed())
-					Expect(other.Close(ctx)).To(Succeed())
-					Expect(w.Write(ctx, at(10*s), nil)).Error().
-						To(matchLate(10*s, 10*s))
-					mustWrite(ctx, w, at(11*s))
-					Expect(w.Close(ctx)).To(Succeed())
-					Expect(
-						stored(ctx),
-					).To(Equal([]telem.TimeStamp{8 * s, 10 * s, 11 * s}))
-				})
-
 			Describe(
 				"When a channel comes back from a writer of another clock",
 				func() {

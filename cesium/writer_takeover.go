@@ -13,7 +13,9 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -74,6 +76,63 @@ func (db *DB) Takeover(
 	}
 }
 
+// retryMove calls move with the locks of both writers held, until it does not fail with
+// a flightError or an error that wraps state.ErrStampsNotDurable. move returns the
+// group of from and the group of to that it moves keys between. It chooses them at each
+// call, since a pause can move a key to another group while no call holds the locks.
+// Between the calls, retryMove waits for the sync or the stamps that the error names,
+// with both locks free.
+func retryMove(
+	ctx context.Context,
+	from, to *Writer,
+	move func() (old, next *logWriter, err error),
+) error {
+	locked := func() (*logWriter, *logWriter, error) {
+		defer lockBoth(from, to)()
+		return move()
+	}
+	for {
+		old, next, err := locked()
+		if f, ok := errors.AsType[flightError](err); ok {
+			select {
+			case <-f.done:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+			continue
+		}
+		if !errors.Is(err, state.ErrStampsNotDurable) {
+			return err
+		}
+		if err = from.waitStamps(ctx, old); err != nil {
+			return err
+		}
+		if err = to.waitStamps(ctx, next); err != nil {
+			return err
+		}
+	}
+}
+
+// flightError is the error of a move that has to wait for a sync of one of its groups,
+// which needs both locks free.
+type flightError struct{ done <-chan struct{} }
+
+func (flightError) Error() string { return "a sync of the writer is in progress" }
+
+// lockBoth takes the locks of a and b in the order of their opens, and returns the
+// function that releases them.
+func lockBoth(a, b *Writer) func() {
+	if b.order < a.order {
+		a, b = b, a
+	}
+	a.lock.Lock()
+	b.lock.Lock()
+	return func() {
+		b.lock.Unlock()
+		a.lock.Unlock()
+	}
+}
+
 // crossing returns a group of from that claims one of keys and the group of to that
 // writes and does not claim it, or nil when there is no such key. It returns an error
 // that wraps errors.ErrUnsupported when one of the two groups of a key has TimeOf, and
@@ -99,7 +158,7 @@ func crossing(
 					"a takeover needs two writers that store samples on two clocks",
 				)
 			}
-			if moved, _ := old.movable(next, keys); len(moved) > 0 {
+			if len(old.movable(next, keys)) > 0 {
 				return old, next, nil
 			}
 		}
@@ -134,7 +193,7 @@ func (db *DB) takeover(
 	old, next *logWriter,
 	keys []ChannelKey,
 ) error {
-	moved, _ := old.movable(next, keys)
+	moved := old.movable(next, keys)
 	for _, g := range []*logWriter{old, next} {
 		if g.flight != nil {
 			return flightError{done: g.flight.done}
@@ -143,8 +202,11 @@ func (db *DB) takeover(
 	if _, err := old.commitVisible(ctx, nil); err != nil {
 		return errors.Mark(from.fail(err), ErrHandoffRefused)
 	}
-	if err := syncMove(ctx, from, to, old, next, false); err != nil {
+	err := old.syncStored(ctx)
+	if errors.Is(err, state.ErrStampsNotDurable) {
 		return err
+	} else if err != nil {
+		return errors.Mark(from.fail(err), ErrHandoffRefused)
 	}
 	old.dropUnstamped(moved)
 	moving := make([]ChannelKey, len(moved))
@@ -178,4 +240,68 @@ func (db *DB) takeover(
 	old.readUnclaimed()
 	next.readUnclaimed()
 	return to.fail(next.takeOver(taken, next.start))
+}
+
+// placeAfter makes the next sample of w, a writer of data against the stored stamps of
+// its clock, go on after the newest stored sample of moved, the keys that a claim of
+// free keys gave it, when w would place that sample at or before it. The claims of
+// moved start after that sample, so a place at or before it overlaps it at the commit.
+func (w *logWriter) placeAfter(moved []*logKey) {
+	p := w.stamps
+	if p == nil || p.stopped {
+		return
+	}
+	var (
+		last  state.Pointer
+		found bool
+	)
+	for _, lk := range moved {
+		ch := w.e.state.Channel(lk.ch.Key)
+		if ch == nil {
+			continue
+		}
+		r, ok := ch.At(ch.SearchLE(telem.TimeStampMax))
+		if ok && r.Segment.Clock == w.clock && (!found || r.Pointer.Last > last.Last) {
+			last, found = r.Pointer, true
+		}
+	}
+	if !found || !p.placesBy(last) {
+		return
+	}
+	// rejoin finds the pointer of the clock that holds the stamp of the last sample at
+	// the next place call, as for samples that went ahead of the visible stamps.
+	p.started, p.ahead = true, true
+	p.next, p.from = last.Alignment.AddSamples(last.Samples), last.First
+}
+
+// placesBy reports whether p places its next sample at or before the last sample of
+// last, a stored pointer of a key on the clock of p. The stretches of a clock do not
+// overlap in time, so a next sample in another stretch than last comes before it when
+// the first stamp of the pointer of the clock that holds it does.
+func (p *placer) placesBy(last state.Pointer) bool {
+	switch {
+	case !p.started:
+		return p.start <= last.Last
+	case p.next.DomainIndex() == last.Alignment.DomainIndex():
+		return p.next < last.Alignment.AddSamples(last.Samples)
+	default:
+		return p.from <= last.Last
+	}
+}
+
+// waitStamps waits until the stamps that the commits of g need are durable, with the
+// lock of w free. It returns nil when the clock took them back, which the next sync of
+// g reports.
+func (w *Writer) waitStamps(ctx context.Context, g *logWriter) error {
+	if !g.e.appends.enter() {
+		return ErrDBClosed
+	}
+	defer g.e.appends.exit()
+	w.lock.Lock()
+	defer w.lock.Unlock()
+	err := g.waitStamps(ctx, true)
+	if waitEnded(err) || errors.Is(err, ErrDBClosed) {
+		return err
+	}
+	return nil
 }

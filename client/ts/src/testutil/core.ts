@@ -731,7 +731,7 @@ export class SyntheticCore {
     const dataType = this.isIndex(key)
       ? DataType.TIMESTAMP
       : (this.dataTypes.get(key) ?? DataType.FLOAT32);
-    if (this.isIndex(key)) {
+    if (dataType.equals(DataType.TIMESTAMP)) {
       const times = new BigInt64Array(n);
       for (let i = 0; i < n; i++) times[i] = this.time(from + i);
       data = times;
@@ -777,9 +777,10 @@ export class SyntheticCore {
     const perGroup = minMax ? 2 : 1;
     const head = Math.floor(first / size);
     const groups = Math.floor((last - 1) / size) - head + 1;
-    const isIndex = this.isIndex(key);
-    const times = isIndex ? new BigInt64Array(groups * perGroup) : null;
-    const values = isIndex ? null : new Float32Array(groups * perGroup);
+    const isTime =
+      this.isIndex(key) || this.dataTypes.get(key)?.equals(DataType.TIMESTAMP) === true;
+    const times = isTime ? new BigInt64Array(groups * perGroup) : null;
+    const values = isTime ? null : new Float32Array(groups * perGroup);
     for (let g = 0; g < groups; g++) {
       const lo = Math.max((head + g) * size, first);
       const hi = Math.min((head + g + 1) * size, last) - 1;
@@ -796,7 +797,7 @@ export class SyntheticCore {
     }
     return new Series({
       data: times ?? values!,
-      dataType: isIndex ? DataType.TIMESTAMP : DataType.FLOAT32,
+      dataType: isTime ? DataType.TIMESTAMP : DataType.FLOAT32,
       timeRange: bound(this.range(0, this.written()), tr),
       alignment: DOMAIN + BigInt(head * size),
       alignmentMultiple: BigInt(minMax ? size / 2 : size),

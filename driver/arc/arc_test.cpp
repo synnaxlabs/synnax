@@ -429,6 +429,147 @@ TEST(ArcTests, testCalcDoubling) {
     );
 }
 
+/// @brief returns each value that a task wrote to the channel of key, with its stamp.
+std::vector<std::pair<float, std::int64_t>>
+outputs_of(const pipeline::testutil::WriterFactory &writer, const std::uint32_t key) {
+    std::vector<std::pair<float, std::int64_t>> outputs;
+    for (size_t i = 0; i < writer.writes->size(); i++) {
+        const auto &frame = writer.writes->at(i);
+        if (!frame.contains(key)) continue;
+        const auto &groups = writer.config.time_groups;
+        const auto group = std::ranges::find_if(groups, [key](const auto &keys) {
+            return std::ranges::contains(keys, key);
+        });
+        const auto *time = frame.time(group - groups.begin());
+        for (const auto &[k, series]: frame)
+            for (size_t j = 0; k == key && j < series.size(); j++)
+                outputs.emplace_back(
+                    series.at<float>(static_cast<int>(j)),
+                    time->at<std::int64_t>(static_cast<int>(j))
+                );
+    }
+    return outputs;
+}
+
+/// @brief moves the times of fr into a frame of their own.
+x::telem::Frame take_times(x::telem::Frame &fr) {
+    x::telem::Frame times;
+    times.times = std::move(fr.times);
+    return times;
+}
+
+/// @brief it should give a program, and a calculation that it reads, each sample at its
+/// stamp when the stamp comes with the sample, after it, and before it.
+TEST(ArcTests, PairsASampleWithAStampOfAnotherFrame) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto in = create_stored(client, "late_in", x::telem::FLOAT32_T);
+    const auto out = create_stored(client, "late_out", x::telem::FLOAT32_T);
+    const auto calc_out = create_stored(client, "late_calc_out", x::telem::FLOAT32_T);
+    const auto calc = ASSERT_NIL_P(create_calculated_channel(
+        *client,
+        make_unique_channel_name("late_calc"),
+        "return " + in.name + " * 2"
+    ));
+    synnax::arc::AutomationArc automation{
+        {.name = make_unique_channel_name("late_stamps")}
+    };
+    automation.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = in.name + " -> " + out.name + "\n" + calc.name + " -> " +
+                   calc_out.name + "\n"
+        }
+    };
+    ASSERT_NIL(create_automation(client, automation));
+    const auto now = x::telem::Timestamp::now();
+    const auto sample = [&](const std::uint32_t i) {
+        return stamped(
+            in,
+            now + x::telem::SECOND * i,
+            static_cast<float>(i),
+            x::telem::Alignment(1, i)
+        );
+    };
+    auto frames = std::make_shared<std::vector<x::telem::Frame>>();
+    frames->push_back(sample(1));
+    auto after = sample(2);
+    auto after_time = take_times(after);
+    frames->push_back(std::move(after));
+    frames->push_back(std::move(after_time));
+    auto before = sample(3);
+    frames->push_back(take_times(before));
+    frames->push_back(std::move(before));
+    auto [task_meta, task_cfg] = configure_task(client, "late_stamps", automation);
+    auto writer = std::make_shared<pipeline::testutil::WriterFactory>();
+    auto ctx = create_context(client);
+    auto task = create_task(
+        task_meta,
+        ctx,
+        task_cfg,
+        writer,
+        pipeline::testutil::simple_streamer_factory({in.key}, frames)
+    );
+    task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(outputs_of(*writer, out.key).size(), 3);
+    ASSERT_EVENTUALLY_GE(outputs_of(*writer, calc_out.key).size(), 3);
+    std::vector<std::pair<float, std::int64_t>> plain, doubled;
+    for (int i = 1; i <= 3; i++) {
+        const auto stamp = (now + x::telem::SECOND * i).nanoseconds();
+        plain.emplace_back(static_cast<float>(i), stamp);
+        doubled.emplace_back(static_cast<float>(2 * i), stamp);
+    }
+    EXPECT_EQ(outputs_of(*writer, out.key), plain);
+    EXPECT_EQ(outputs_of(*writer, calc_out.key), doubled);
+}
+
+/// @brief it should not give a stage a sample from before its entry whose stamp comes
+/// after the entry.
+TEST(ArcTests, DropsASampleFromBeforeTheEntryWhoseStampComesAfterIt) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto in = create_stored(client, "entry_in", x::telem::FLOAT32_T);
+    const auto enter = create_stored(client, "entry_start", x::telem::UINT8_T);
+    const auto out = create_stored(client, "entry_out", x::telem::FLOAT32_T);
+    synnax::arc::AutomationArc automation{
+        {.name = make_unique_channel_name("entry_stamps")}
+    };
+    automation.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "sequence main() {\n    stage copy {\n        " + in.name + " -> " +
+                   out.name + "\n    }\n}\n" + enter.name + " => main()\n"
+        }
+    };
+    ASSERT_NIL(create_automation(client, automation));
+    // The stamps are after the entry, so only the arrival can drop the first sample.
+    const auto later = x::telem::Timestamp::now() + x::telem::HOUR;
+    auto frames = std::make_shared<std::vector<x::telem::Frame>>();
+    auto first = stamped(in, later, 1.0F, x::telem::Alignment(1, 0));
+    auto first_time = take_times(first);
+    frames->push_back(std::move(first));
+    frames->push_back(
+        stamped(enter, x::telem::Timestamp::now(), static_cast<std::uint8_t>(1))
+    );
+    frames->push_back(std::move(first_time));
+    const auto second = later + x::telem::SECOND;
+    frames->push_back(stamped(in, second, 2.0F, x::telem::Alignment(1, 1)));
+    auto [task_meta, task_cfg] = configure_task(client, "entry_stamps", automation);
+    auto writer = std::make_shared<pipeline::testutil::WriterFactory>();
+    auto ctx = create_context(client);
+    auto task = create_task(
+        task_meta,
+        ctx,
+        task_cfg,
+        writer,
+        pipeline::testutil::simple_streamer_factory({in.key, enter.key}, frames)
+    );
+    task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(outputs_of(*writer, out.key).size(), 1);
+    EXPECT_EQ(
+        outputs_of(*writer, out.key),
+        (std::vector<std::pair<float, std::int64_t>>{{2.0F, second.nanoseconds()}})
+    );
+}
+
 /// @brief it should take the RT core at start and return it at stop, so a task built
 /// beside a running one gets the core once the running one stops.
 TEST(ArcTests, testRTCoreHeldOnlyWhileRunning) {
@@ -5379,8 +5520,8 @@ TEST_F(OutageTest, RestartClearsCalculations) {
 /// now computes the calculation through a join.
 TEST_F(OutageTest, RunsAV0621TaskOverACalculationOfAStoredInput) {
     const auto a = this->create_stored("a");
-    const auto b = this->create_channel("b", x::telem::FLOAT32_T);
-    const auto out = this->create_channel("out", x::telem::FLOAT32_T);
+    const auto b = this->create_channel("b", x::telem::FLOAT64_T);
+    const auto out = this->create_channel("out", x::telem::FLOAT64_T);
     const auto sum = this->create_calculated("sum", a.name + " + " + b.name);
     // The task config exactly as v0.62.1 stores it (arc task config v4), but for its
     // arc_key, which create_task sets.
@@ -5399,9 +5540,9 @@ TEST_F(OutageTest, RunsAV0621TaskOverACalculationOfAStoredInput) {
     );
     this->start(*task);
     x::defer::defer stop([&] { task->stop("test_stop", true); });
-    this->publish(b.key, 5.0f);
+    this->publish(b.key, 5.0);
     this->publish_timed(a, {40}, {x::telem::Timestamp::now()});
-    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 45.0f));
+    ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 45.0));
     EXPECT_EQ(this->warning(), "");
 }
 

@@ -24,11 +24,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/x/confluence"
-	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -87,31 +85,19 @@ var _ = Describe("Arc that writes a calculated channel", func() {
 			return err
 		})).To(Succeed())
 
-		streamer := MustSucceed(l.Framer.NewStreamer(ctx, framer.StreamerConfig{
-			Keys:        channel.Keys{output.Key()},
-			SendOpenAck: true,
-		}))
-		requests, responses := confluencetestutil.Attach(streamer, 2)
-		sCtx, cancel := signal.WithCancel(ctx)
-		shutdown := signal.NewHardShutdown(sCtx, cancel)
-		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-		DeferCleanup(func() {
-			requests.Close()
-			confluence.Drain(responses)
-			Expect(shutdown.Close()).To(Succeed())
-		})
-		Eventually(responses.Outlet(), 5*time.Second).Should(Receive())
+		responses := svctestutil.OpenStreamer(ctx, l.Framer, output.Key())
 
-		open := func(keys ...channel.Key) *framer.Writer {
+		open := func(arrivalTimed bool, keys ...channel.Key) *framer.Writer {
 			GinkgoHelper()
 			return MustSucceed(l.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Keys:           keys,
 				Start:          telem.Now(),
-				ArrivalTimed:   new(true),
+				ArrivalTimed:   new(arrivalTimed),
 				ControlSubject: control.Subject{Name: "person"},
 			}))
 		}
-		command := open(l.Task.CommandChannelKey())
+		// The command channel is virtual, so it has no stored time.
+		command := open(false, l.Task.CommandChannelKey())
 		send := func(kind string) {
 			GinkgoHelper()
 			Expect(command.Write(frame.NewUnary(
@@ -123,7 +109,7 @@ var _ = Describe("Arc that writes a calculated channel", func() {
 		}
 		send("start")
 		expectStarted(ctx, n, l, tsk)
-		inputs := DeferClose(open(sent.Key(), trigger.Key()))
+		inputs := DeferClose(open(true, sent.Key(), trigger.Key()))
 		// got holds the stamps that the stream gave.
 		var got []telem.TimeStamp
 		collect := func(res framer.StreamerResponse) []telem.TimeStamp {

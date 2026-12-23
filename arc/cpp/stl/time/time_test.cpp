@@ -2568,6 +2568,27 @@ TEST(OfTest, BodyGivesZeroWithNoTime) {
     EXPECT_EQ(stamp, 0);
 }
 
+/// @brief it should give a body, and an of node, the stamps that come for a sample in a
+/// later frame.
+TEST(OfTest, GivesTheStampsOfALaterFrame) {
+    OfFixture f(
+        {{.key = 1, .data_type = x::telem::FLOAT64_T}},
+        {{.key = "of", .type = "of", .channel = 1}}
+    );
+    f.state->ingest(x::telem::Frame(1, on_clock(x::telem::Series(3.0), 2, 1)));
+    EXPECT_FALSE(f.next("of").has_value());
+    x::telem::Frame out;
+    f.state->flush_into(out, x::telem::Timestamp(1));
+    x::telem::Frame times;
+    times.emplace_time(x::telem::NO_GROUP, stamps_on({100, 200}, 2, 0));
+    f.state->ingest(times);
+    EXPECT_EQ(f.read_and_of(1).second, 200);
+    const auto fired = f.next("of");
+    ASSERT_TRUE(fired.has_value());
+    EXPECT_EQ(fired.value().data, std::vector<int64_t>{200});
+    EXPECT_EQ(fired.value().time, std::vector<int64_t>{200});
+}
+
 /// @brief it should give a virtual series one set of arrival stamps, which a body
 /// takes from an on node that made them first.
 TEST(OfTest, VirtualSeriesGivesTheBodyTheStampsOfOn) {

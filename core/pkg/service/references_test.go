@@ -206,16 +206,10 @@ var _ = Describe("References", Ordered, func() {
 					"channel": ch.Key(),
 				}},
 			})
-			var value schematic.ReadoutNodeConfig
-			value.SetDefaults()
-			value.Channel = ch.Key()
 			sch := schematic.Schematic{
 				Name:    "pid",
 				Project: &proj.Key,
-				Nodes: []schematic.Node{{
-					Key:    "value",
-					Config: schematic.NodeConfig{Variant: value},
-				}},
+				Nodes:   []schematic.Node{readoutNode(ch.Key())},
 			}
 			plot := defaults.Fill(lineplot.LinePlot{Name: "plot", Project: &proj.Key})
 			plot.Channels.Y1 = []channel.Key{ch.Key()}
@@ -730,16 +724,10 @@ var _ = Describe("References", Ordered, func() {
 		}
 
 		valueSchematic := func(key channel.Key) schematic.Schematic {
-			var value schematic.ReadoutNodeConfig
-			value.SetDefaults()
-			value.Channel = key
 			return schematic.Schematic{
 				Name:    "pid",
 				Project: &proj.Key,
-				Nodes: []schematic.Node{{
-					Key:    "value",
-					Config: schematic.NodeConfig{Variant: value},
-				}},
+				Nodes:   []schematic.Node{readoutNode(key)},
 			}
 		}
 
@@ -881,3 +869,11 @@ var _ = Describe("References", Ordered, func() {
 		},
 	)
 })
+
+// readoutNode returns a schematic node with the key value that reads ch.
+func readoutNode(ch channel.Key) schematic.Node {
+	var value schematic.ReadoutNodeConfig
+	value.SetDefaults()
+	value.Channel = ch
+	return schematic.Node{Key: "value", Config: schematic.NodeConfig{Variant: value}}
+}

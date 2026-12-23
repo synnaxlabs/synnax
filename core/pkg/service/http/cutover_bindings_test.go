@@ -11,10 +11,13 @@ package http_test
 
 import (
 	"context"
+	"encoding/json/v2"
+	"os"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -31,6 +34,40 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// requestVectorsPath holds the HTTP requests that the Driver, the Console, and the
+// Python client also fill.
+const requestVectorsPath = "../../../testdata/httprequest/vectors.json"
+
+// requestCase is one request of requestVectorsPath: its path, its parameters, and the
+// path and the query parameters, in any order, that it sends.
+type requestCase struct {
+	Name       string `json:"name"`
+	Path       string `json:"path"`
+	Parameters []struct {
+		Name     string                    `json:"name"`
+		Location icd.HTTPParameterLocation `json:"location"`
+		Value    *string                   `json:"value"`
+		Default  *string                   `json:"default"`
+	} `json:"parameters"`
+	Expected struct {
+		Path  string             `json:"path"`
+		Query []xhttp.QueryParam `json:"query"`
+	} `json:"expected"`
+}
+
+// requestEntries returns an entry for each case of requestVectorsPath.
+func requestEntries() []TableEntry {
+	GinkgoHelper()
+	var vectors struct {
+		Cases []requestCase `json:"cases"`
+	}
+	Expect(json.Unmarshal(MustSucceed(os.ReadFile(requestVectorsPath)), &vectors)).
+		To(Succeed())
+	return lo.Map(vectors.Cases, func(c requestCase, _ int) TableEntry {
+		return Entry(c.Name, c)
+	})
+}
 
 var _ = Describe("DeviceMigration bindings", func() {
 	var (
@@ -392,50 +429,43 @@ var _ = Describe("DeviceMigration bindings", func() {
 		Expect(s.Writes).To(BeEmpty())
 	})
 
-	It("Should put each path parameter into the path, and send the default of a "+
-		"parameter with no value", func(ctx SpecContext) {
-		unit := icd.HTTPParameter{
-			Key:      uuid.New(),
-			Name:     "unit",
-			Location: icd.HTTPParameterLocationPath,
-		}
-		mode := icd.HTTPParameter{
-			Key:      uuid.New(),
-			Name:     "mode",
-			Location: icd.HTTPParameterLocationQuery,
-			Default:  new("fast"),
-		}
-		token := icd.HTTPParameter{
-			Key:      uuid.New(),
-			Name:     "X-Token",
-			Location: icd.HTTPParameterLocationHeader,
+	DescribeTable("Should fill each request as the Driver, the Console, and the "+
+		"Python client fill it", func(ctx SpecContext, c requestCase) {
+		params := make([]icd.HTTPParameter, len(c.Parameters))
+		var given []icd.WriteBinding
+		for i, p := range c.Parameters {
+			params[i] = icd.HTTPParameter{
+				Key:      uuid.New(),
+				Name:     p.Name,
+				Location: p.Location,
+				Default:  p.Default,
+			}
+			if p.Value != nil {
+				given = append(given, sends(params[i].Key, *p.Value))
+			}
 		}
 		req := request(
 			icd.Payload{Variant: icd.TextPayload{Delimiter: ","}},
 			xhttp.MethodGet,
-			"/units/{unit}/status{other}",
-			unit,
-			mode,
-			token,
+			c.Path,
+			params...,
 		)
 		r := read("/ignored", bind(1, value.Key()))
-		r.Request = &icd.WriteMessage{
-			Message: req.Key,
-			Bindings: []icd.WriteBinding{
-				sends(unit.Key, "pump 1/a%"),
-				sends(token.Key, "abc"),
-			},
-		}
+		r.Request = &icd.WriteMessage{Message: req.Key, Bindings: given}
 		store(ctx, []http.ReadEndpoint{r}, nil)
+		query := BeEmpty()
+		if len(c.Expected.Query) > 0 {
+			query = ConsistOf(c.Expected.Query)
+		}
 		Expect(move(ctx).Reads).To(HaveExactElements(HaveField(
 			"Request",
-			server.ReadRequest{
-				Method: xhttp.MethodGet,
-				Path:   "/units/pump%201%2Fa%25/status{other}",
-				Query:  []xhttp.QueryParam{{Parameter: "mode", Value: "fast"}},
-			},
+			SatisfyAll(
+				HaveField("Method", xhttp.MethodGet),
+				HaveField("Path", c.Expected.Path),
+				HaveField("Query", query),
+			),
 		)))
-	})
+	}, requestEntries())
 
 	It("Should skip a read from an ICD that no longer exists", func(ctx SpecContext) {
 		r := read("/status", bind(1, value.Key()))

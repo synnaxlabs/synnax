@@ -467,12 +467,9 @@ func dropRepeats(
 		slices.SortStableFunc(ports, func(a, b device.PortChannel) int {
 			return device.ComparePorts(a.Port, b.Port)
 		})
-		keep := 0
-		if i := slices.IndexFunc(ports, func(pc device.PortChannel) bool {
+		keep := max(0, slices.IndexFunc(ports, func(pc device.PortChannel) bool {
 			return paired[ch].Contains(pc.Port)
-		}); i >= 0 {
-			keep = i
-		}
+		}))
 		for i, pc := range ports {
 			if i != keep {
 				pc.Drop()

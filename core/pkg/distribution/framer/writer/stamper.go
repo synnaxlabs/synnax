@@ -186,18 +186,17 @@ func (st *timeStamper) check(fr cesium.Frame, g *stampGroup) (bool, error) {
 	case stampArrival:
 		if g.clockAt >= 0 {
 			return false, channelInvalid(
-				channel.Key(g.clock),
-				`is time, and the writer takes its time on arrival, so a write `+
-					`cannot hold "time"`,
+				g.keys[0],
+				`takes its time on arrival, so a write cannot hold "time"`,
 			)
 		}
 		return lacks, nil
 	case stampTimeOf:
 		if g.clockAt >= 0 {
 			return false, channelInvalid(
-				channel.Key(g.clock),
-				`is time, and the writer takes its time from its time_of channel, so `+
-					`a write cannot hold "time"`,
+				g.keys[0],
+				`takes its time from its time_of channel, so a write cannot hold `+
+					`"time"`,
 			)
 		}
 		return false, nil

@@ -129,34 +129,6 @@ var _ = Describe("Writer groups", func() {
 		Expect(read(ctx, data).Data).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
 	})
 
-	It("Should hand the keys of a clock to another writer of it", func(
-		ctx SpecContext,
-	) {
-		write := func(w *cesium.Writer, second telem.TimeStamp, value int64) {
-			GinkgoHelper()
-			mustWrite(ctx, w, telem.MultiFrame(
-				[]cesium.ChannelKey{index, data},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(second),
-					telem.NewSeriesV(value),
-				},
-			))
-			MustSucceed2(w.Commit(ctx, nil))
-		}
-		from := MustSucceed(db.OpenWriter(ctx, onIndex(index, data)))
-		write(from, 10, 1)
-		cfg := onIndex(index, data)
-		cfg.Start = 10*telem.SecondTS + 1
-		cfg.Inheriting = true
-		to := MustSucceed(db.OpenWriter(ctx, cfg))
-		Expect(db.Handoff(ctx, index, from, to)).To(Succeed())
-		Expect(from.Close(ctx)).To(Succeed())
-		write(to, 11, 2)
-		Expect(to.Close(ctx)).To(Succeed())
-		Expect(read(ctx, index).Data).To(Equal(telem.NewSeriesSecondsTSV(10, 11).Data))
-		Expect(read(ctx, data).Data).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
-	})
-
 	It(
 		"Should refuse a writer with neither its clock in the channels nor a start",
 		func(
@@ -267,6 +239,19 @@ var _ = Describe("Writer groups", func() {
 					Get(key).Len()).To(BeZero())
 			}
 		}
+
+		It("Should name a channel of the group whose time goes back", func(
+			ctx SpecContext,
+		) {
+			w := MustSucceed(db.OpenWriter(ctx, both()))
+			MustSucceed2(w.Write(ctx, frame(w, 10, 30), nil))
+			Expect(w.Write(ctx, frame(w, 11, 29), nil)).Error().To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("channel <%d>: time out of order", data2)),
+				Not(MatchError(ContainSubstring("channel <%d>", data))),
+			))
+			Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
+		})
 
 		It("Should write each group on its own clock", func(ctx SpecContext) {
 			w := MustSucceed(db.OpenWriter(ctx, both()))

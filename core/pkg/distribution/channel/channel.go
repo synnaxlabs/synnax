@@ -137,14 +137,6 @@ func (c Channel) Key() Key { return NewKey(c.Leaseholder, c.LocalKey) }
 // storage, and the framer of its leaseholder writes it.
 func (c Channel) LeasedVirtual() bool { return c.Virtual && !c.Leaseholder.Free() }
 
-// Index returns the key for the Channel's index channel.
-func (c Channel) Index() Key {
-	if c.LocalIndex == 0 {
-		return 0
-	}
-	return NewKey(c.Leaseholder, c.LocalIndex)
-}
-
 // Lease returns the key of the node that leases the channel.
 func (c Channel) Lease() node.Key { return c.Leaseholder }
 

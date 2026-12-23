@@ -304,7 +304,7 @@ var _ = Describe("Pause moves", func() {
 				)).Error().To(And(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(
-						fmt.Sprintf("channel <%d>: needs the index", d1),
+						fmt.Sprintf("channel <%d>: needs timestamps", d1),
 					)),
 					Not(MatchError(ContainSubstring(fmt.Sprintf("channel <%d>", d2)))),
 				))
@@ -465,6 +465,51 @@ var _ = Describe("Pause moves", func() {
 				Expect(all(ctx, d1)).To(HaveLen(1 + 64 + 1000))
 				Expect(handled.list()).To(BeEmpty())
 			}, SpecTimeout(5*time.Minute))
+
+			DescribeTable(
+				"Should refuse a late write of a moved key with the clock "+
+					"that Clocks returns, and store the next one",
+				func(
+					ctx SpecContext,
+					late func() telem.TimeStamp,
+				) {
+					other := open(
+						ctx,
+						cesium.WriterConfig{Start: 1000 * telem.SecondTS},
+						d1,
+					)
+					MustSucceed2(
+						other.Write(ctx, frameAt(other.Clocks()[0], 1000, d1), nil),
+					)
+					mustCommit(ctx, other)
+					Expect(other.Close(ctx)).To(Succeed())
+					w := open(ctx, cesium.WriterConfig{SkipsLate: true}, d1, d2)
+					declared := w.Clocks()[0]
+					step(ctx, w, d1, d2)
+					fr := pause(ctx, w, 64, keys(d1), d2)
+					Expect(clockOf(fr, d1)).ToNot(Equal(declared))
+					Expect(
+						w.Write(ctx, frameAt(declared, late(), d1), nil),
+					).Error().
+						To(And(
+							MatchError(ContainSubstring("channel <%d>: ", d1)),
+							WithTransform(func(err error) cesium.ChannelKey {
+								late, _ := errors.AsType[cesium.LateError](err)
+								return late.Clock
+							}, Equal(declared)),
+						))
+					at := int64(next)
+					step(ctx, w, d1, d2)
+					mustCommit(ctx, w)
+					Expect(w.Close(ctx)).To(Succeed())
+					Expect(all(ctx, d1)).To(ContainElement(at))
+				},
+				Entry("at its last sample", func() telem.TimeStamp { return next - 1 }),
+				Entry(
+					"at a stored sample ahead",
+					func() telem.TimeStamp { return 1000 },
+				),
+			)
 
 			DescribeTable(
 				"Should count no pause at a frame that writes no sample of "+
@@ -1258,7 +1303,7 @@ var _ = Describe("Pause moves", func() {
 			})
 		})
 
-		It("Should not stall a sync or a handoff of another session while a move "+
+		It("Should not stall a sync or a takeover of another session while a move "+
 			"leases a clock", func(ctx SpecContext) {
 			from := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Types:    chTypes,
@@ -1274,10 +1319,13 @@ var _ = Describe("Pause moves", func() {
 				},
 			))
 			mustCommit(ctx, from)
+			theirs := GenerateChannelKey()
+			theirTypes := maps.Clone(chTypes)
+			theirTypes[theirs] = telem.TimestampT
 			to := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Types:      chTypes,
-				Clock:      idx,
-				Channels:   keys(idx, d7),
+				Types:      theirTypes,
+				Clock:      theirs,
+				Channels:   keys(theirs, d7),
 				Start:      telem.SecondTS + 1,
 				Inheriting: true,
 			}))
@@ -1289,7 +1337,7 @@ var _ = Describe("Pause moves", func() {
 			leased := false
 			lease.during = func() {
 				Expect(from.SyncClock(ctx, idx)).To(Succeed())
-				Expect(db.Handoff(ctx, idx, from, to)).To(Succeed())
+				Expect(db.Takeover(ctx, from, to, d7)).To(Succeed())
 				leased = true
 			}
 			fr := step(ctx, w, d1, d2)
@@ -1300,7 +1348,7 @@ var _ = Describe("Pause moves", func() {
 			Expect(to.Close(ctx)).To(Succeed())
 		}, SpecTimeout(time.Minute))
 
-		It("Should let another session sync and hand off its clock while keys move, "+
+		It("Should let another session sync and take a channel over while keys move, "+
 			"and lose no sample of either", func(ctx SpecContext) {
 			holder := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Types:    chTypes,
@@ -1308,10 +1356,13 @@ var _ = Describe("Pause moves", func() {
 				Channels: keys(idx, d7),
 				Start:    telem.SecondTS,
 			}))
+			theirs := GenerateChannelKey()
+			theirTypes := maps.Clone(chTypes)
+			theirTypes[theirs] = telem.TimestampT
 			other := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Types:      chTypes,
-				Clock:      idx,
-				Channels:   keys(idx, d7),
+				Types:      theirTypes,
+				Clock:      theirs,
+				Channels:   keys(theirs, d7),
 				Start:      telem.SecondTS,
 				Inheriting: true,
 			}))
@@ -1319,8 +1370,8 @@ var _ = Describe("Pause moves", func() {
 				done    = make(chan struct{})
 				written = make(chan int, 1)
 			)
-			// The session writes, commits, syncs, and hands its clock to its other
-			// writer, until the moves end.
+			// The session writes, commits, syncs, and gives its channel to its other
+			// writer, on another clock, until the moves end.
 			go func() {
 				defer GinkgoRecover()
 				n := 0
@@ -1332,16 +1383,17 @@ var _ = Describe("Pause moves", func() {
 					default:
 					}
 					n++
+					clock := holder.Clocks()[0]
 					mustWrite(ctx, holder, telem.MultiFrame(
-						keys(idx, d7),
+						keys(clock, d7),
 						[]telem.Series{
 							telem.NewSeriesSecondsTSV(telem.TimeStamp(n)),
 							telem.NewSeriesV(int64(n)),
 						},
 					))
 					mustCommit(ctx, holder)
-					Expect(holder.SyncClock(ctx, idx)).To(Succeed())
-					Expect(db.Handoff(ctx, idx, holder, other)).To(Succeed())
+					Expect(holder.SyncClock(ctx, clock)).To(Succeed())
+					Expect(db.Takeover(ctx, holder, other, d7)).To(Succeed())
 					holder, other = other, holder
 				}
 			}()
@@ -1370,38 +1422,6 @@ var _ = Describe("Pause moves", func() {
 			Expect(all(ctx, d7)).To(HaveLen(n))
 			Expect(handled.list()).To(BeEmpty())
 		}, SpecTimeout(5*time.Minute))
-
-		It("Should refuse a handoff of the clock whose segments a move left to a "+
-			"session on the same keys, since its open picks another clock", func(
-			ctx SpecContext,
-		) {
-			w := open(ctx, cesium.WriterConfig{}, d1, d2)
-			declared := w.Clocks()[0]
-			step(ctx, w, d1, d2)
-			fr := pause(ctx, w, 64, keys(d1), d2)
-			moved := clockOf(fr, d1)
-			Expect(moved).To(Equal(firstLeased + 1))
-			mustCommit(ctx, w)
-			to := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Types:      chTypes,
-				Groups:     []cesium.Group{{Keys: keys(d1, d2), Adaptive: true}},
-				Start:      next * telem.SecondTS,
-				Inheriting: true,
-			}))
-			Expect(to.Clocks()).To(HaveLen(1))
-			Expect(to.Clocks()[0]).ToNot(BeElementOf(declared, moved))
-			Expect(db.Handoff(ctx, declared, w, to)).To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("needs two writers that store samples")),
-			))
-			Expect(w.Close(ctx)).To(Succeed())
-			Expect(to.Close(ctx)).To(Succeed())
-			shut(ctx)
-			start(ctx)
-			Expect(all(ctx, d1)).To(HaveLen(1 + 64))
-			Expect(all(ctx, d2)).To(HaveLen(1 + 2*64))
-			Expect(handled.list()).To(BeEmpty())
-		})
 	})
 
 	Describe("A crash", func() {

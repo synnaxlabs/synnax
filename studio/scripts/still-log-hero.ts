@@ -44,15 +44,9 @@ const ALARMS: Alarm[] = [
 const startAlarms = async (
   client: Synnax,
 ): Promise<{ key: channel.Key; stop: () => Promise<void> }> => {
-  const index = await client.channels.create({
-    name: "alarm_log_time",
-    isIndex: true,
-    dataType: "timestamp",
-  });
   const alarmLog = await client.channels.create({
     name: "alarm_log",
     dataType: "string",
-    index: index.key,
   });
   const sensors = await client.channels.retrieve([
     ...new Set(ALARMS.map((a) => a.sensor)),

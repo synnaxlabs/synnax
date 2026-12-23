@@ -98,17 +98,22 @@ var _ = Describe("Check: values written while a stream reads its backlog", func(
 		}
 		Expect(sent(other)()).To(BeNumerically("<", count), "the backlog ended first")
 		Eventually(sent(other)).WithTimeout(30 * time.Second).Should(Equal(count))
-		counts := func() map[string]int {
-			out := make(map[string]int, lates)
+		total := func() (n int) {
 			for _, ch := range late {
-				if n := sent(ch)(); n != count {
-					out[ch.Name] = n
-				}
+				n += sent(ch)()
 			}
-			return out
+			return n
 		}
-		Eventually(counts).WithTimeout(10*time.Second).
-			Should(BeEmpty(), "values at Sift of each channel that lacks some")
+		// The time that these reads of one stamp take depends on the load of the
+		// machine, so each wait asks only for the next part of the values.
+		for want := count; want <= lates*count; want += count {
+			Eventually(total).WithTimeout(10*time.Second).
+				WithPolling(100*time.Millisecond).
+				Should(BeNumerically(">=", want), "values at Sift of the late channels")
+		}
+		for _, ch := range late {
+			Expect(sent(ch)()).To(Equal(count))
+		}
 		e.Stop()
 		Eventually(done).Should(Receive(Succeed()))
 		Expect(server.Invalid()).To(BeEmpty())

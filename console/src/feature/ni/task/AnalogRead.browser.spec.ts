@@ -1789,17 +1789,11 @@ describe("AnalogRead stored channels", () => {
     unmount();
   };
 
-  it("should keep a channel on an index and give a new port one with no index", async () => {
+  it("should keep its channel and give a new port a new one", async () => {
     const dev = await createNIDevice(client);
-    const index = await client.channels.create({
-      name: uniqueName("old_time"),
-      dataType: "timestamp",
-      isIndex: true,
-    });
     const ai0 = await client.channels.create({
       name: uniqueName("ai_0"),
       dataType: "float32",
-      index: index.key,
     });
     await client.ni.devices.dispatch(
       dev.key,
@@ -1807,8 +1801,7 @@ describe("AnalogRead stored channels", () => {
     );
     const { channels } = await deploy(dev.key, [0, 1]);
     expect(channels[0].channel).toBe(ai0.key);
-    const ai1 = await client.channels.retrieve(channels[1].channel);
-    expect(ai1.index).toBe(0);
+    expect([0, ai0.key]).not.toContain(channels[1].channel);
   });
 
   it("should refuse a second device with the same identifier", async () => {

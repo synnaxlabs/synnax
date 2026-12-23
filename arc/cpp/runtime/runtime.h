@@ -10,11 +10,14 @@
 #pragma once
 
 #include <algorithm>
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <set>
+#include <span>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include "absl/log/log.h"
 
@@ -312,6 +315,20 @@ public:
     }
 
     bool read(Output &out) { return this->outputs.pop(out); }
+
+    /// @brief finds the times that the newest series of the channels can use. See
+    /// stl::channels::State::use_times. Call it only on a runtime that is not started.
+    [[nodiscard]] bool use_times(
+        const std::vector<x::telem::GroupTime> &times,
+        const std::span<const std::size_t> by_clock,
+        std::vector<std::size_t> &used
+    ) const {
+        return this->state->use_times(times, by_clock, used);
+    }
+
+    /// @brief keeps the times of frame for samples that come later, with no cycle. Call
+    /// it only on a runtime that is not started.
+    void hold(const x::telem::Frame &frame) { this->state->hold(frame); }
 
     /// @brief runs the program on frame on the caller's thread, one cycle after
     /// another until each series of frame had its cycle and a cycle writes nothing.

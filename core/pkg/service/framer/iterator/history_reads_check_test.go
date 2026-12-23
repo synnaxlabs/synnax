@@ -209,23 +209,7 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 						owns[ch.Key()] = compiler.OwnClock(ch.Key())
 					}
 				}
-				// A read of each calculation alone, of all of them in two orders, and
-				// of some sets in an order of their own.
-				sets := make([]channel.Keys, 0, 2*len(keys))
-				for _, key := range keys {
-					sets = append(sets, channel.Keys{key})
-				}
-				back := slices.Clone(keys)
-				slices.Reverse(back)
-				sets = append(sets, keys, back)
-				random := rand.New(rand.NewPCG(7653, 1))
-				for range 8 {
-					set := slices.Clone(keys)
-					random.Shuffle(len(set), func(i, j int) {
-						set[i], set[j] = set[j], set[i]
-					})
-					sets = append(sets, set[:2+random.IntN(3)])
-				}
+				sets := readSets(keys, 8)
 				var (
 					wrong []string
 					count int
@@ -252,89 +236,16 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 								fmt.Sprintf(format, args...),
 							))
 						}
-						iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
-							Keys: set,
-							Bounds: telem.TimeRange{
-								Start: secs(r.from), End: secs(r.to),
-							},
-							ChunkSize: r.chunk,
-						}))
-						var (
-							stamps = make(map[channel.Key][]telem.TimeStamp)
-							values = make(map[channel.Key][]float32)
-							timed  = true
-							steps  = 200
-							span   = iterator.AutoSpan
+						stamps, values, ok := readSet(
+							ctx,
+							iteratorSvc,
+							set,
+							names,
+							owns,
+							r,
+							fail,
 						)
-						if r.span != 0 {
-							// A step over a gap holds no sample, and does not end the
-							// read.
-							span, steps = r.span, 2
-							if span != telem.TimeSpanMax {
-								steps = int(60*telem.Second/span) + 2
-							}
-						}
-						seek, step := iter.SeekFirst, iter.Next
-						if r.back {
-							seek, step = iter.SeekLast, iter.Prev
-						}
-						Expect(seek()).To(BeTrue())
-						// ofRead returns true when k is the own clock of a calculation
-						// that the read asks for.
-						ofRead := func(k channel.Key) bool {
-							return slices.ContainsFunc(set, func(c channel.Key) bool {
-								return owns[c] == k
-							})
-						}
-						var private []channel.Key
-						for i := 0; ; i++ {
-							if i == steps {
-								if r.span == 0 {
-									fail("no end after %d steps", steps)
-								}
-								break
-							}
-							if !step(span) {
-								if r.span == 0 {
-									break
-								}
-								continue
-							}
-							// A key below 2^20 is of no stored channel. Only the clock
-							// of a calculation of the read can be one.
-							for key, s := range iter.Value().Entries() {
-								clock := channel.Key(s.Clock)
-								if own, ok := owns[key]; ok && s.Len() > 0 &&
-									clock != own {
-									fail("%s is on the clock %v, not %v",
-										names[key], clock, own)
-								}
-								for _, k := range []channel.Key{key, clock} {
-									if k != 0 && k < 1<<20 && !ofRead(k) {
-										private = append(private, k)
-									}
-								}
-							}
-							for _, key := range set {
-								var ok bool
-								stamps[key], values[key], ok = appendSamples(
-									iter.Value(),
-									key,
-									stamps[key],
-									values[key],
-								)
-								timed = timed && ok
-							}
-						}
-						if err := iter.Error(); err != nil {
-							fail("error %v", err)
-						}
-						Expect(iter.Close()).To(Succeed())
-						if len(private) > 0 {
-							fail("the frames hold the private keys %v", private)
-						}
-						if !timed {
-							fail("a series has no stamps")
+						if !ok {
 							continue
 						}
 						for _, key := range set {
@@ -350,10 +261,6 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 										byKey[key](float32(s)),
 									)
 								}
-							}
-							if r.back {
-								// A back read gives the last step first.
-								sort.Stable(byStamp{stamps[key], values[key]})
 							}
 							if !slices.Equal(stamps[key], wantStamps) {
 								got := make([]float64, len(stamps[key]))
@@ -438,6 +345,152 @@ var _ = Describe("Check: each history read of calculations gives the same sample
 		)
 	},
 )
+
+// readSets returns the sets of keys that a table reads: each key alone, all of them in
+// two orders, and shuffles sets of two to four of them.
+func readSets(keys channel.Keys, shuffles int) []channel.Keys {
+	sets := make([]channel.Keys, 0, 2*len(keys))
+	for _, key := range keys {
+		sets = append(sets, channel.Keys{key})
+	}
+	back := slices.Clone(keys)
+	slices.Reverse(back)
+	sets = append(sets, keys, back)
+	random := rand.New(rand.NewPCG(7653, 1))
+	for range shuffles {
+		set := slices.Clone(keys)
+		random.Shuffle(len(set), func(i, j int) {
+			set[i], set[j] = set[j], set[i]
+		})
+		sets = append(sets, set[:2+random.IntN(3)])
+	}
+	return sets
+}
+
+// readSet reads the calculations of set with r and returns the stamps and the values
+// of each, in stamp order. names holds the name of each calculation, and owns holds the
+// clock of each calculation that has a clock of its own. It calls fail with each fault
+// of the read, and returns false when a series has no stamps.
+func readSet(
+	ctx SpecContext, svc *iterator.Service,
+	set channel.Keys,
+	names map[channel.Key]string,
+	owns map[channel.Key]channel.Key,
+	r historyRead,
+	fail func(format string, args ...any),
+) (map[channel.Key][]telem.TimeStamp, map[channel.Key][]float32, bool) {
+	GinkgoHelper()
+	iter, step := openRead(ctx, svc, set, r)
+	var (
+		stamps      = make(map[channel.Key][]telem.TimeStamp)
+		values      = make(map[channel.Key][]float32)
+		timed       = true
+		span, steps = readSteps(r)
+	)
+	var private []channel.Key
+	for i := 0; ; i++ {
+		if i == steps {
+			if r.span == 0 {
+				fail("no end after %d steps", steps)
+			}
+			break
+		}
+		if !step(span) {
+			if r.span == 0 {
+				break
+			}
+			continue
+		}
+		private = appendPrivate(private, iter.Value(), set, names, owns, fail)
+		for _, key := range set {
+			timed = appendSamples(iter.Value(), key, stamps, values) &&
+				timed
+		}
+	}
+	if err := iter.Error(); err != nil {
+		fail("error %v", err)
+	}
+	Expect(iter.Close()).To(Succeed())
+	if len(private) > 0 {
+		fail("the frames hold the private keys %v", private)
+	}
+	if !timed {
+		fail("a series has no stamps")
+		return nil, nil, false
+	}
+	if r.back {
+		// A back read gives the last step first.
+		for _, key := range set {
+			sort.Stable(byStamp{stamps[key], values[key]})
+		}
+	}
+	return stamps, values, true
+}
+
+// openRead opens the iterator of r over keys and seeks it to the start of r. It returns
+// the iterator and the function that takes its next step.
+func openRead(
+	ctx SpecContext,
+	svc *iterator.Service,
+	keys channel.Keys,
+	r historyRead,
+) (*iterator.Iterator, func(telem.TimeSpan) bool) {
+	GinkgoHelper()
+	iter := MustSucceed(svc.Open(ctx, iterator.Config{
+		Keys:      keys,
+		Bounds:    telem.TimeRange{Start: secs(r.from), End: secs(r.to)},
+		ChunkSize: r.chunk,
+	}))
+	seek, step := iter.SeekFirst, iter.Next
+	if r.back {
+		seek, step = iter.SeekLast, iter.Prev
+	}
+	Expect(seek()).To(BeTrue())
+	return iter, step
+}
+
+// readSteps returns the span of each step of r and the most steps that it takes.
+func readSteps(r historyRead) (telem.TimeSpan, int) {
+	if r.span == 0 {
+		return iterator.AutoSpan, 200
+	}
+	// A step over a gap holds no sample, and does not end the read.
+	if r.span == telem.TimeSpanMax {
+		return r.span, 2
+	}
+	return r.span, int(60*telem.Second/r.span) + 2
+}
+
+// appendPrivate appends each key of fr and of its clocks that is of no stored channel,
+// which is each key below 2^20, to keys. The own clock of a calculation of set is not
+// private. It calls fail with the name in names of each calculation in owns that has a
+// series not on its own clock.
+func appendPrivate(
+	keys []channel.Key,
+	fr framer.Frame,
+	set channel.Keys,
+	names map[channel.Key]string,
+	owns map[channel.Key]channel.Key,
+	fail func(format string, args ...any),
+) []channel.Key {
+	ofRead := func(k channel.Key) bool {
+		return slices.ContainsFunc(set, func(c channel.Key) bool {
+			return owns[c] == k
+		})
+	}
+	for key, s := range fr.Entries() {
+		clock := channel.Key(s.Clock)
+		if own, ok := owns[key]; ok && s.Len() > 0 && clock != own {
+			fail("%s is on the clock %v, not %v", names[key], clock, own)
+		}
+		for _, k := range []channel.Key{key, clock} {
+			if k != 0 && k < 1<<20 && !ofRead(k) {
+				keys = append(keys, k)
+			}
+		}
+	}
+	return keys
+}
 
 // byStamp sorts values by their stamps.
 type byStamp struct {
@@ -565,14 +618,15 @@ func storeTurns(
 	}
 }
 
-// appendSamples appends the value of key at each stamp of fr to values and stamps. It
-// returns false when a series of key has no stamps in fr for its alignments.
+// appendSamples appends the value of key at each stamp of fr to values[key] and
+// stamps[key]. It returns false when a series of key has no stamps in fr for its
+// alignments.
 func appendSamples(
 	fr framer.Frame,
 	key channel.Key,
-	stamps []telem.TimeStamp,
-	values []float32,
-) ([]telem.TimeStamp, []float32, bool) {
+	stamps map[channel.Key][]telem.TimeStamp,
+	values map[channel.Key][]float32,
+) bool {
 	for _, d := range fr.Get(key).Series {
 		if d.Len() == 0 {
 			continue
@@ -584,17 +638,17 @@ func appendSamples(
 				continue
 			}
 			from := int(bounds.Lower - held.Lower)
-			stamps = append(
-				stamps,
+			stamps[key] = append(
+				stamps[key],
 				t.Unmarshal[telem.TimeStamp]()[from:from+int(d.Len())]...,
 			)
 			found = true
 			break
 		}
 		if !found {
-			return stamps, values, false
+			return false
 		}
-		values = append(values, d.Unmarshal[float32]()...)
+		values[key] = append(values[key], d.Unmarshal[float32]()...)
 	}
-	return stamps, values, true
+	return true
 }

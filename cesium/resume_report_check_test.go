@@ -11,10 +11,8 @@ package cesium_test
 
 import (
 	"os"
-	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -33,8 +31,7 @@ var _ = Describe("Check: a take over whose resume finds a corrupt trailer", func
 	It("Should report the segment to the error handler, seal it, and start a new one",
 		func(ctx SpecContext) {
 			var (
-				mu   sync.Mutex
-				errs []error
+				errs errorLog
 				fs   = xfs.NewMem()
 			)
 			db := MustOpenContext(cesium.Open(
@@ -42,18 +39,9 @@ var _ = Describe("Check: a take over whose resume finds a corrupt trailer", func
 				"",
 				cesium.WithFS(fs),
 				cesium.WithLogFileSize(minLogFileSize),
-				cesium.WithErrorHandler(func(err error) {
-					mu.Lock()
-					errs = append(errs, err)
-					mu.Unlock()
-				}),
+				errs.handler(),
 			))
 			StartRun(db.Run)
-			sent := func() []error {
-				mu.Lock()
-				defer mu.Unlock()
-				return slices.Clone(errs)
-			}
 			idx, text := GenerateChannelKey(), GenerateChannelKey()
 			keys := []cesium.ChannelKey{idx, text}
 			types := testutil.Types(
@@ -108,9 +96,9 @@ var _ = Describe("Check: a take over whose resume finds a corrupt trailer", func
 			b[0] ^= 0xFF
 			MustSucceed(f.WriteAt(b, segment.BlockSize))
 			Expect(f.Close()).To(Succeed())
-			Expect(sent()).To(BeEmpty())
+			Expect(errs.sent()).To(BeEmpty())
 			session(20*telem.SecondTS, "c", "d")
-			Eventually(sent).Should(ConsistOf(SatisfyAll(
+			Eventually(errs.sent).Should(ConsistOf(SatisfyAll(
 				MatchError(place.ErrCorrupt),
 				MatchError(
 					MatchRegexp(
