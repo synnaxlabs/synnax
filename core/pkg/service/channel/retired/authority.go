@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
@@ -68,8 +69,9 @@ type call struct {
 	// value is the text of the level, and level what it can be.
 	value string
 	level levels
-	// trigger tells what makes the call. Two calls with one trigger act together.
-	trigger string
+	// triggers tell what makes the call. Two calls with one trigger act together. A
+	// call at the start of a stage has one for each way to start the stage.
+	triggers []string
 	// source is the index of the text of the call, or -1 for the graph node.
 	source int
 	node   string
@@ -89,6 +91,9 @@ type call struct {
 	waits bool
 	// late is true when the call acts after those of its moment that are not late.
 	late bool
+	// fails is the text of the expression before the call when it can give no value for
+	// a sample, so the call can act later than the others of its trigger.
+	fails string
 }
 
 // copies reports whether the program can make another call beside c. A copy of its flow
@@ -126,28 +131,61 @@ func (a authority) node(key string) int {
 	})
 }
 
-// moments returns the indices of the calls that act together, for each trigger.
-func (a authority) moments() [][]int {
+// maxParts is the most parts of one trigger that can act apart.
+const maxParts = 8
+
+// moments returns the indices of the calls that can act together, or false when there
+// are too many. A call acts once, at the first value that it gets. So the calls behind
+// an expression that can fail can act later than the others of their trigger, and there
+// is a moment for each set of such parts.
+func (a authority) moments() ([][]int, bool) {
+	var out [][]int
+	for _, together := range a.triggered() {
+		part := func(i, _ int) string { return a.calls[i].fails }
+		parts := lo.Uniq(lo.Map(together, part))
+		if len(parts) > maxParts {
+			return nil, false
+		}
+		for left := range 1<<len(parts) - 1 {
+			out = append(out, lo.Filter(together, func(i, _ int) bool {
+				return left&(1<<slices.Index(parts, part(i, 0))) == 0
+			}))
+		}
+	}
+	return out, true
+}
+
+// triggered returns the indices of the calls of each trigger.
+func (a authority) triggered() [][]int {
 	var out [][]int
 	at := make(map[string]int)
 	for i, c := range a.calls {
-		m, ok := at[c.trigger]
-		if !ok || c.trigger == "" {
-			m = len(out)
-			at[c.trigger] = m
-			out = append(out, nil)
+		for _, trigger := range c.triggers {
+			m, ok := at[trigger]
+			if !ok || trigger == "" {
+				m = len(out)
+				at[trigger] = m
+				out = append(out, nil)
+			}
+			out[m] = append(out[m], i)
 		}
-		out[m] = append(out[m], i)
 	}
 	return out
 }
 
 // last returns the index of the call that gives k its level in moment, or -1.
 func (a authority) last(moment []int, k channel.Key) int {
+	return a.latest(moment, func(i int) bool {
+		return a.calls[i].key == k || a.calls[i].key == 0
+	})
+}
+
+// latest returns the index of the call of moment that acts last of those that match, or
+// -1.
+func (a authority) latest(moment []int, match func(i int) bool) int {
 	last := -1
 	for _, i := range moment {
-		if c := a.calls[i]; (c.key == k || c.key == 0) &&
-			(last < 0 || c.late || !a.calls[last].late) {
+		if match(i) && (last < 0 || a.calls[i].late || !a.calls[last].late) {
 			last = i
 		}
 	}
@@ -166,14 +204,17 @@ func fixed(v int) level {
 	return level{lo: v, hi: v, text: strconv.Itoa(v), moment: -1}
 }
 
-// given returns the level that the call at index i sets in moment.
-func (a authority) given(i, moment int) level {
-	c := a.calls[i]
-	if c.level.constant() {
-		return fixed(c.level.lo)
+// given returns the level that a call with the text value sets in moment.
+func given(value string, moment int) level {
+	l := levelOf(value)
+	if l.constant() {
+		return fixed(l.lo)
 	}
-	return level{levels: c.level, text: c.value, moment: moment}
+	return level{levels: l, text: value, moment: moment}
 }
+
+// given returns the level that the call at index i sets in moment.
+func (a authority) given(i, moment int) level { return given(a.calls[i].value, moment) }
 
 // lower returns the lower one of a and b, or false when that is not known.
 func lower(a, b level) (level, bool) {
@@ -305,7 +346,10 @@ func (l limit) leaves(
 // keep adds to p the calls that give u its levels of v0.62, or returns false when no
 // text does. A call can give one level only, so a moment that leaves two has none.
 func (l limit) keep(p *levelPlan, u User) bool {
-	moments := l.moments()
+	moments, ok := l.moments()
+	if !ok {
+		return false
+	}
 	states, ok := l.states(moments)
 	if !ok {
 		return false
@@ -328,16 +372,55 @@ func (l limit) keep(p *levelPlan, u User) bool {
 			p.calls[step] = []setting{{user: u, value: to.text}}
 		}
 	}
+	// A call can act in more than one moment, and its level must be right in each.
+	for m, moment := range moments {
+		to, one, stays := l.leaves(states, moment, m)
+		if value, ok := l.gives(p, u, moment); ok {
+			stays = one && to == given(value, m)
+		}
+		if !stays {
+			return false
+		}
+	}
 	return true
+}
+
+// gives returns the text of the level that the calls of p give u in moment, or false
+// when none does.
+func (l limit) gives(p *levelPlan, u User, moment []int) (string, bool) {
+	value := func(i int) (string, bool) {
+		if s, ok := lo.Find(p.calls[i], func(s setting) bool {
+			return s.user.Key == u.Key
+		}); ok {
+			return s.value, true
+		}
+		if v, ok := p.lowered[i]; ok && l.calls[i].key == u.Key {
+			return v, true
+		}
+		key := l.calls[i].key
+		return l.calls[i].value, key == 0 || (key == u.Key && l.held)
+	}
+	last := l.latest(moment, func(i int) bool {
+		_, ok := value(i)
+		return ok
+	})
+	if last < 0 {
+		return "", false
+	}
+	return value(last)
 }
 
 // set makes moment leave u the level to, or returns false when no text does.
 func (l limit) set(p *levelPlan, u User, moment []int, to level) bool {
-	if own := l.last(moment, l.user); own >= 0 && l.calls[own].key != 0 {
+	at, own := l.last(moment, l.time), l.last(moment, l.user)
+	// The level of a call that can fail goes in its place, not in a call that acts
+	// without it.
+	alone := at >= 0 && l.calls[at].key == l.time && l.calls[at].fails != "" &&
+		l.latest(moment, func(i int) bool { return i == at || i == own }) == at
+	if own >= 0 && l.calls[own].key != 0 && !alone {
 		p.lowered[own] = to.text
 		return true
 	}
-	at := l.last(moment, l.time)
 	if at < 0 {
 		at = moment[max(0, slices.IndexFunc(moment, func(i int) bool {
 			return l.calls[i].copies()
@@ -347,7 +430,7 @@ func (l limit) set(p *levelPlan, u User, moment []int, to level) bool {
 	if beside && !l.calls[at].copies() {
 		return false
 	}
-	p.calls[at] = append(p.calls[at], setting{user: u, value: to.text})
+	p.calls[at] = lo.Union(p.calls[at], []setting{{user: u, value: to.text}})
 	return true
 }
 
@@ -446,12 +529,12 @@ func newAuthority(texts []*source, nodes []nodeUse) authority {
 	for _, n := range nodes {
 		if n.role == roleCommand {
 			a.calls = append(a.calls, call{
-				key:     n.key,
-				value:   n.value,
-				level:   levelOf(n.value),
-				trigger: n.trigger,
-				source:  -1,
-				node:    n.node,
+				key:      n.key,
+				value:    n.value,
+				level:    levelOf(n.value),
+				triggers: []string{n.trigger},
+				source:   -1,
+				node:     n.node,
 			})
 		}
 	}
@@ -475,7 +558,7 @@ func (s *source) call(fn parser.IFunctionContext, at *symbol.Symbol) call {
 	scope := fmt.Sprintf("%d %p ", s.index, at)
 	if item, ok := fn.GetParent().(parser.ISingleInvocationContext); ok {
 		c.start, c.end = c.begin, item.GetStop().GetStop()+1
-		c.trigger = scope + strconv.Itoa(together(item, fn))
+		c.triggers = s.together(item, fn)
 		return c
 	}
 	flow, entry, before := flowTo(fn)
@@ -487,8 +570,8 @@ func (s *source) call(fn parser.IFunctionContext, at *symbol.Symbol) call {
 	if entry != nil {
 		c.calls = true
 		start := entry.GetStart().GetStart()
-		c.trigger = scope + string(s.runes[c.start:c.sourceEnd]) +
-			string(s.runes[start:c.begin])
+		c.triggers = []string{scope + string(s.runes[c.start:c.sourceEnd]) +
+			string(s.runes[start:c.begin])}
 		table, ok := entry.GetParent().(parser.IRoutingTableContext)
 		if ok && len(table.AllRoutingEntry()) > 1 {
 			c.start, c.sourceEnd = start, start
@@ -498,13 +581,26 @@ func (s *source) call(fn parser.IFunctionContext, at *symbol.Symbol) call {
 	}
 	switch {
 	case acts(flow.GetParent(), fn):
-		c.trigger = scope + strconv.Itoa(together(flow, fn))
+		c.triggers = s.together(flow, fn)
 		c.late = kind(flow) == inStage
 	case kind(flow) == inSequence:
 		// The value comes after the step before it, and the next step acts with it.
-		c.trigger, c.waits = scope+strconv.Itoa(c.start), true
+		c.triggers, c.waits = []string{s.moment(c.start)}, true
 	default:
-		c.trigger = scope + string(s.runes[c.start:c.begin])
+		from := string(s.runes[c.start:c.begin])
+		// The value of an expression comes after the one of the channel that it reads.
+		c.late = !slices.ContainsFunc(s.names, func(ref text.Reference) bool {
+			return ref.Start == c.start && ref.End == c.sourceEnd
+		})
+		if key := s.reads(c.start, c.sourceEnd); key != 0 &&
+			!hasCall(before) && flow.GetChildCount() == 3 &&
+			flow.FlowOperator(0).ARROW() != nil {
+			from = fmt.Sprintf("channel %d", key)
+			if canFail(before) {
+				c.fails = before.GetText()
+			}
+		}
+		c.triggers = []string{scope + from}
 	}
 	c.calls = slices.ContainsFunc(
 		flow.GetChildren()[:flow.GetChildCount()-1], hasCall,
@@ -512,9 +608,60 @@ func (s *source) call(fn parser.IFunctionContext, at *symbol.Symbol) call {
 	return c
 }
 
+// isNumber reports whether e is a number above zero.
+func isNumber[T antlr.ParserRuleContext](e T) bool {
+	return constant.MatchString(e.GetText())
+}
+
+// canFail reports whether the expression tree can give no value for a sample: one with
+// an index, a series, a division by what is not a number, or a sum that can be of
+// strings.
+func canFail(tree antlr.Tree) bool {
+	switch tree := tree.(type) {
+	case parser.IIndexOrSliceContext, parser.ISeriesLiteralContext:
+		return true
+	case parser.IMultiplicativeExpressionContext:
+		for i, child := range tree.GetChildren() {
+			if op, ok := child.(antlr.TerminalNode); ok && op.GetText() != "*" &&
+				!isNumber(tree.UnaryExpression((i+1)/2)) {
+				return true
+			}
+		}
+	case parser.IAdditiveExpressionContext:
+		if len(tree.AllPLUS()) > 0 &&
+			!slices.ContainsFunc(tree.AllMultiplicativeExpression(), isNumber) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(tree.GetChildren(), canFail)
+}
+
+// moment returns the trigger of the calls that act with the statement at start.
+func (s *source) moment(start int) string {
+	return fmt.Sprintf("%d %d", s.index, start)
+}
+
+// reads returns the channel that the text from start to end reads when that is the only
+// name in it, or 0.
+func (s *source) reads(start, end int) (key channel.Key) {
+	for _, ref := range s.names {
+		if ref.Start < start || ref.Start >= end {
+			continue
+		}
+		st, _ := lo.Find(s.sites, func(st site) bool {
+			return st.ref.Start == ref.Start
+		})
+		if st.key == 0 || (key != 0 && st.key != key) {
+			return 0
+		}
+		key = st.key
+	}
+	return key
+}
+
 // arguments returns the call of set_authority that fn is, with its channel and level.
 func (s *source) arguments(fn parser.IFunctionContext) call {
-	c := call{source: s.index, level: levels{hi: absolute}}
+	c := call{source: s.index, level: levels{hi: absolute}, triggers: []string{""}}
 	give := func(name string, e parser.IExpressionContext) {
 		start, end := e.GetStart().GetStart(), e.GetStop().GetStop()+1
 		if name == "value" {
@@ -615,34 +762,62 @@ func acts(tree antlr.Tree, fn parser.IFunctionContext) bool {
 	return own || (to != nil && callee(to) == callee(fn))
 }
 
-// together returns the start of the first of the calls that act in one cycle with item,
-// a statement that acts. All of a stage do. A sequence makes the calls of steps that
-// follow each other in one cycle.
-func together(item antlr.Tree, fn parser.IFunctionContext) int {
+// together returns the triggers of the call fn, which item, a statement that acts,
+// makes. All calls of a stage act in one cycle, and so do those of steps that follow
+// each other in a sequence. The start of a stage or a sequence acts with the statements
+// beside it, and a flow that starts it too is a second trigger.
+func (s *source) together(item antlr.Tree, fn parser.IFunctionContext) []string {
 	own, ok := item.GetParent().(parser.IBodyItemContext)
 	if !ok {
-		return fn.GetStart().GetStart()
+		return []string{s.moment(fn.GetStart().GetStart())}
 	}
 	body, ok := own.GetParent().(parser.IBodyContext)
 	if !ok {
-		return fn.GetStart().GetStart()
+		return []string{s.moment(fn.GetStart().GetStart())}
 	}
-	if kind(item) == inStage {
-		return body.GetStart().GetStart()
-	}
-	first := own.GetStart().GetStart()
-	for _, other := range slices.Backward(body.AllBodyItem()) {
-		if start := other.GetStart().GetStart(); start < first {
-			if !acts(other, fn) {
-				if ends(other, fn) {
-					first = start
-				}
-				break
-			}
-			first = start
+	begin := body.BodyItem(0).GetStart().GetStart()
+	first := begin
+	if kind(item) == inSequence {
+		var waits bool
+		if first, waits = firstStep(body, own, fn); waits {
+			return []string{s.moment(first)}
 		}
 	}
-	return first
+	alone, outer := []string{s.moment(first)}, body.GetParent()
+	if first != begin || kind(outer) == inProgram {
+		return alone
+	}
+	out := s.together(outer, fn)
+	if n, ok := outer.(interface{ IDENTIFIER() antlr.TerminalNode }); ok &&
+		n.IDENTIFIER() != nil && s.entered.Contains(n.IDENTIFIER().GetText()) {
+		out = append(out, alone...)
+	}
+	return out
+}
+
+// firstStep returns the start of the first step of body that acts in one cycle with the
+// step own, which makes the call fn. waits is true when that is the step before the
+// calls, whose value starts them.
+func firstStep(
+	body parser.IBodyContext,
+	own parser.IBodyItemContext,
+	fn parser.IFunctionContext,
+) (first int, waits bool) {
+	first = own.GetStart().GetStart()
+	for _, step := range slices.Backward(body.AllBodyItem()) {
+		start := step.GetStart().GetStart()
+		if start >= first {
+			continue
+		}
+		if !acts(step, fn) {
+			if ends(step, fn) {
+				return start, true
+			}
+			return first, false
+		}
+		first = start
+	}
+	return first, false
 }
 
 // ends reports whether item is a flow that ends in a call of what fn calls.

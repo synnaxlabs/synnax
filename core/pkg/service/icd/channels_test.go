@@ -27,11 +27,12 @@ import (
 
 var _ = Describe("ReadChannels", Ordered, func() {
 	var (
-		core     testutil.Node
-		channels v0.Channels
-		idx      channel.Channel
-		data     channel.Channel
-		virtual  channel.Channel
+		core       testutil.Node
+		channels   v0.Channels
+		channelSvc *channel.Service
+		idx        channel.Channel
+		data       channel.Channel
+		virtual    channel.Channel
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -41,7 +42,7 @@ var _ = Describe("ReadChannels", Ordered, func() {
 			DB: core.DB,
 		}))
 		groupSvc := OpenGroups(ctx, core.DB)
-		channelSvc := OpenService(ctx, core, statusSvc, groupSvc)
+		channelSvc = OpenService(ctx, core, statusSvc, groupSvc)
 		channels = icd.ReadChannels(channelSvc)
 		idx = channel.Channel{
 			Name:     UniqueChannelName(),
@@ -110,5 +111,34 @@ var _ = Describe("ReadChannels", Ordered, func() {
 					IndexKey: idx.Key(),
 				},
 			}))
+	})
+
+	It("Should know an index channel that the upgrade removed only for an import", func(
+		ctx SpecContext,
+	) {
+		removed := distchannel.NewKey(core.Identity.HostKey, 60001)
+		Expect(gorp.WrapWriter[channel.Key, *channel.RetiredClock](core.DB).
+			Set(ctx, &channel.RetiredClock{
+				Key: removed, Path: "daq_time", Users: channel.Keys{virtual.Key()},
+			})).To(Succeed())
+		keys := []channel.Key{removed, virtual.Key()}
+		imported := icd.ImportChannels(channelSvc)
+		Expect(imported(ctx, core.DB, keys)).To(Equal(map[channel.Key]v0.Channel{
+			removed: {
+				Name:     "daq_time",
+				DataType: telem.TimestampT,
+				Index:    true,
+				IndexKey: removed,
+			},
+			virtual.Key(): {
+				Name:     virtual.Name,
+				DataType: telem.Float32T,
+				Virtual:  true,
+				IndexKey: removed,
+			},
+		}))
+		Expect(channels(ctx, core.DB, keys)).To(HaveLen(1))
+		By("Leaving out the removed channel when none of its channels is asked for")
+		Expect(imported(ctx, core.DB, keys[:1])).To(BeEmpty())
 	})
 })

@@ -154,9 +154,10 @@ func convertGraph(
 		if slices.ContainsFunc(res.Stops, func(s Stop) bool {
 			return s.Node == u.node && s.Channel.Key == u.key
 		}) {
-			// A node with the key of a deleted channel compiles, but null does not.
+			// The key of a deleted channel compiles, and so does null after an export
+			// and an import. A number that is no channel key never does.
 			inputs := maps.Clone(g.Inputs[u.node])
-			inputs[u.param] = nil
+			inputs[u.param] = float64(-1)
 			g.Inputs[u.node] = inputs
 		}
 	}

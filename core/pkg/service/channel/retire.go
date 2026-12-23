@@ -73,9 +73,11 @@ func RetiringIndexes(facts map[Key]IndexFact, stored []cesium.StoredKey) Keys {
 // no tombstone, so a new channel at the path of one takes over none of its links.
 //
 // kept maps an index of keys to the channel, in the same folder, that takes its name.
-// When no channel can have the path of the index any more, or gone holds the index, it
-// takes FreeName. An index of gone that is not in keys stays, and takes FreeName
-// itself.
+// When no channel can have the path of the index any more, it takes the first free name
+// after that.
+//
+// gone maps an index to its new name of FreeName. The channel of kept takes that name,
+// or the index itself when keys does not hold it.
 //
 // extra maps an index of keys to a channel of CreateExtra in the same transaction. The
 // next Service.CopyExtraTimes after the commit copies the stamps of the index that time
@@ -84,7 +86,7 @@ func (w Writer) RetireIndexes(
 	ctx context.Context,
 	keys Keys,
 	kept, extra map[Key]Key,
-	gone set.Set[Key],
+	gone map[Key]string,
 ) error {
 	names, err := w.newNames(ctx, keys, kept, gone)
 	if err != nil {
@@ -98,13 +100,7 @@ func (w Writer) RetireIndexes(
 		return err
 	}
 	users := usersOf(facts, keys)
-	var channels []Channel
-	if err = gorp.BindValues(w.svc.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, *Channel](keys...)), &channels).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	if err = w.createRetired(ctx, channels, users, extra); err != nil {
+	if err = w.createRetired(ctx, users, extra); err != nil {
 		return err
 	}
 	if err = ClearIndexFacts(
@@ -135,6 +131,21 @@ func (w Writer) RetireIndexes(
 	return nil
 }
 
+// RecordUsers writes a RetiredClock for each index channel of keys that times a
+// channel.
+// It is for the indexes that RetireIndexes does not get, before they stop timing their
+// channels or lose their records.
+func (w Writer) RecordUsers(ctx context.Context, keys Keys) error {
+	facts, err := IndexFacts(ctx, w.tx)
+	if err != nil {
+		return err
+	}
+	return w.createRetired(ctx, lo.PickBy(
+		usersOf(facts, keys),
+		func(_ Key, users Keys) bool { return len(users) > 0 },
+	), nil)
+}
+
 // usersOf returns the data channels in facts that each index of indexes times, in key
 // order.
 func usersOf(facts map[Key]IndexFact, indexes Keys) map[Key]Keys {
@@ -151,14 +162,23 @@ func usersOf(facts map[Key]IndexFact, indexes Keys) map[Key]Keys {
 	return users
 }
 
-// createRetired writes the RetiredClock of each of indexes, with its channels in users
-// and its channel in extra.
+// createRetired writes the RetiredClock of each index that users holds, with its
+// channels, and its channel in extra.
 func (w Writer) createRetired(
 	ctx context.Context,
-	indexes []Channel,
 	users map[Key]Keys,
 	extra map[Key]Key,
 ) error {
+	if len(users) == 0 {
+		return nil
+	}
+	var indexes []Channel
+	if err := gorp.BindValues(w.svc.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, *Channel](slices.Sorted(maps.Keys(users))...)),
+		&indexes).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
 	paths, err := Paths(ctx, w.tx, indexes)
 	if err != nil {
 		return err
@@ -175,13 +195,17 @@ func (w Writer) createRetired(
 }
 
 // FreeName returns the first free name after the one of the channel with key in its
-// folder: the name with _2, _3, and so on.
-func (w Writer) FreeName(ctx context.Context, key Key) (string, error) {
+// folder: the name with _2, _3, and so on. It steps over the names of promised.
+func (w Writer) FreeName(
+	ctx context.Context,
+	key Key,
+	promised set.Set[string],
+) (string, error) {
 	ch, err := w.index(ctx, key)
 	if err != nil {
 		return "", err
 	}
-	return w.freeName(ctx, ch.Name, ch.Group)
+	return w.freeName(ctx, ch.Name, ch.Group, promised)
 }
 
 // ExtraName returns the name that CreateExtra gives the channel for the index with key:
@@ -199,7 +223,7 @@ func (w Writer) extraName(ctx context.Context, index Channel) (string, error) {
 	if held, err := w.nameHeld(ctx, name, index.Group); err != nil || !held {
 		return name, err
 	}
-	return w.freeName(ctx, name, index.Group)
+	return w.freeName(ctx, name, index.Group, nil)
 }
 
 // CreateExtra creates a timestamp channel for the stamps of the index with key that
@@ -243,7 +267,7 @@ func (w Writer) newNames(
 	ctx context.Context,
 	retired Keys,
 	kept map[Key]Key,
-	gone set.Set[Key],
+	gone map[Key]string,
 ) (map[Key]string, error) {
 	names := make(map[Key]string, len(kept)+len(gone))
 	for key, to := range kept {
@@ -252,16 +276,17 @@ func (w Writer) newNames(
 			return nil, err
 		}
 		names[to] = c.Name
-		if gone.Contains(key) || checkPath(c.Group, c.Name) != nil {
-			if names[to], err = w.freeName(ctx, c.Name, c.Group); err != nil {
+		if name, ok := gone[key]; ok {
+			names[to] = name
+		} else if checkPath(c.Group, c.Name) != nil {
+			if names[to], err = w.freeName(ctx, c.Name, c.Group, nil); err != nil {
 				return nil, err
 			}
 		}
 	}
-	for key := range gone.Difference(set.New(retired...)) {
-		var err error
-		if names[key], err = w.FreeName(ctx, key); err != nil {
-			return nil, err
+	for key, name := range gone {
+		if !slices.Contains(retired, key) {
+			names[key] = name
 		}
 	}
 	return names, nil
@@ -349,8 +374,9 @@ func (s *Service) CopyExtraTimes(ctx context.Context) error {
 	})
 }
 
-// RetiredClocks returns the entry of each index channel that RetireIndexes removed, by
-// key. An entry stays while storage names the key of the index, while a copy to its
+// RetiredClocks returns the entry of each index channel that the upgrade from v0.62
+// removed or that no longer times its channels, by key. An entry stays while storage
+// names the key of the index, while a copy to its
 // extra channel is still to do, and while a channel that the index timed has a record.
 func RetiredClocks(
 	ctx context.Context,

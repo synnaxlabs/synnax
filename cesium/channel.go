@@ -51,9 +51,7 @@ type StoredKey struct {
 	Size telem.Size
 	// Deleted is true when a delete of the channel has not yet removed its files.
 	Deleted bool
-	// Users are the other keys whose kept segments or part records can name Key as
-	// their clock, in rising order. A part that is not packed counts each key of its
-	// clocks.
+	// Users are the other keys whose stored samples Key times, in rising order.
 	Users []ChannelKey
 }
 
@@ -62,8 +60,11 @@ type StoredKey struct {
 // directory that an older Core wrote for a virtual channel, and each channel directory
 // that Open skipped or found torn. It leaves out a directory that holds only the files
 // of an undone pointer log layout. A deleted key leaves the list once Run takes it out
-// of the state, while a read may still hold its segment files. A part that it cannot
-// read goes to the error handler, and the Users that only that part names stay out.
+// of the state, while a read may still hold its segment files.
+//
+// A part that it cannot read goes to the error handler with an error that wraps
+// ErrPartReadFailed, and the Users that only that part names stay out. A caller that
+// removes a key because it has no Users must then remove nothing.
 func (db *DB) Keys() ([]StoredKey, error) {
 	db.guard.check()
 	if db.closed.Load() {
@@ -72,7 +73,10 @@ func (db *DB) Keys() ([]StoredKey, error) {
 	db.mu.RLock()
 	defer db.mu.RUnlock()
 	var keys []StoredKey
-	users := db.engine.clockUsers()
+	users, err := db.engine.clockUsers()
+	if err != nil {
+		return nil, err
+	}
 	for key := range db.engine.state.Keys() {
 		if db.mu.deleting.Contains(key) || db.mu.skippedDirs.Contains(key) ||
 			db.mu.torn.Contains(key) || !db.engine.known(key) {

@@ -77,11 +77,7 @@ var _ = Describe("Users of a retired clock", func() {
 			keys[i] = key(l)
 		}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			w := svc.NewWriter(tx)
-			if err := w.RetireIndexes(ctx, keys, nil, nil, nil); err != nil {
-				return err
-			}
-			return w.DeleteIndexFacts(ctx)
+			return svc.NewWriter(tx).RetireIndexes(ctx, keys, nil, nil, nil)
 		})).To(Succeed())
 	}
 	remove := func(ctx SpecContext, local distchannel.LocalKey) {
@@ -158,6 +154,33 @@ var _ = Describe("Users of a retired clock", func() {
 			Expect(clocks[key(second)].Users).To(Equal([]channel.Key{key(dataA)}))
 		},
 	)
+
+	It("Should write an entry with RecordUsers for each index that times a channel, "+
+		"and change no channel", func(ctx SpecContext) {
+		createV062(
+			ctx,
+			n.DB,
+			stored("clock", first, first),
+			stored("other", second, second),
+			stored("a", dataA, first),
+		)
+		cfg, _ = serviceConfig(ctx, n, n.DB)
+		open(ctx)
+		DeferCleanup(func() { Expect(svc.Close()).To(Succeed()) })
+		before := MustSucceed(channel.IndexFacts(ctx, n.DB))
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).
+				RecordUsers(ctx, channel.Keys{key(first), key(second)})
+		})).To(Succeed())
+		Expect(retired(ctx)).To(Equal(map[channel.Key]channel.RetiredClock{
+			key(first): {
+				Key:   key(first),
+				Path:  "clock",
+				Users: channel.Keys{key(dataA)},
+			},
+		}))
+		Expect(channel.IndexFacts(ctx, n.DB)).To(Equal(before))
+	})
 
 	It("Should keep the list when a data channel is deleted", func(ctx SpecContext) {
 		upgrade(
