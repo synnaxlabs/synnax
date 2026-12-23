@@ -11,12 +11,14 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstring>
 #include <exception>
 #include <functional>
 #include <future>
 #include <map>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <span>
 #include <string>
@@ -151,6 +153,10 @@ private:
     std::vector<size_t> by_clock;
     /// @brief the positions of the times that the running calculation can use.
     std::vector<size_t> uses;
+    /// @brief the positions of all the times with no group in that frame, those of
+    /// results included, in the order of their clocks. The times of one clock are in
+    /// the order in which they last came, a repeat that the frame left out included.
+    std::vector<size_t> on_clocks;
 
     /// @brief returns the key of the clock that a calculation of channel has when no
     /// input leads all of its outputs: the key of the channel in its Core. No channel
@@ -587,13 +593,62 @@ private:
         frame = std::move(merged);
     }
 
+    /// @brief returns the part of on_clocks that holds the times of clock in times.
+    std::ranges::subrange<std::vector<size_t>::iterator>
+    times_on(const std::vector<x::telem::GroupTime> &times, const std::uint32_t clock) {
+        return std::ranges::equal_range(
+            this->on_clocks,
+            clock,
+            {},
+            [&times](const size_t i) { return times[i].series.clock; }
+        );
+    }
+
+    /// @brief adds time, the time of a result, to frame, unless frame holds the same
+    /// stamps for the same samples. The results of one input repeat its time, and each
+    /// calculation takes in all the times of its clock. A time that only holds the
+    /// samples of the result does not do, as an average takes the place of its first
+    /// sample and the stamp of its last one.
+    void add_time(x::telem::Frame &frame, x::telem::Series &&time) {
+        if (frame.times == nullptr)
+            frame.times = std::make_unique<std::vector<x::telem::GroupTime>>();
+        const auto held = this->times_on(*frame.times, time.clock);
+        const auto same = std::ranges::find_if(held, [&](const size_t i) {
+            const auto &other = (*frame.times)[i].series;
+            return other.alignment == time.alignment && other.size() == time.size() &&
+                   other.data_type() == time.data_type() &&
+                   std::memcmp(other.data(), time.data(), time.byte_size()) == 0;
+        });
+        if (same != held.end()) {
+            std::rotate(same, same + 1, held.end());
+            return;
+        }
+        this->on_clocks.insert(held.end(), frame.times->size());
+        frame.emplace_time(x::telem::NO_GROUP, std::move(time));
+    }
+
+    /// @brief adds the time of clock that last came in frame to the end of to, which
+    /// holds the times of frame on clock, when add_time left out its repeat and another
+    /// time follows it. A runtime holds the last time of a clock for the samples that
+    /// come in a later frame.
+    void repeat_last_time(
+        const x::telem::Frame &frame,
+        const std::uint32_t clock,
+        x::telem::Frame &to
+    ) {
+        const auto held = this->times_on(*frame.times, clock);
+        if (held.empty()) return;
+        const auto last = held.back();
+        if (last == std::ranges::max(held)) return;
+        to.emplace_time(x::telem::NO_GROUP, (*frame.times)[last].series.shallow_copy());
+    }
+
     /// @brief adds to frame the result that the runtime of m wrote to out, with its
     /// time beside the channels: on the clock of m, or as a group of its own when m
     /// is grouped. The stamps repeat stamps of the primary input, so an Arc must not
     /// read them as samples of a channel. A result with neither has no time.
     /// @returns whether out holds samples of the result.
-    static bool
-    add_result(const Module &m, x::telem::Frame &frame, x::telem::Frame out) {
+    bool add_result(const Module &m, x::telem::Frame &frame, x::telem::Frame out) {
         if (m.grouped) merge(out, m.channel);
         auto output = false;
         for (auto [key, series]: out) {
@@ -618,7 +673,10 @@ private:
         }
         for (auto &t: *out.times) {
             t.series.clock = m.clock;
-            frame.emplace_time(group, std::move(t.series));
+            if (m.grouped)
+                frame.emplace_time(group, std::move(t.series));
+            else
+                this->add_time(frame, std::move(t.series));
         }
         return output;
     }
@@ -762,6 +820,7 @@ public:
                 return std::pair(times[i].series.clock, i);
             });
         }
+        this->on_clocks = this->by_clock;
         for (size_t i = 0; i < this->modules.size(); i++) {
             auto &m = this->modules[i];
             const auto &reads = m.reads;
@@ -793,6 +852,14 @@ public:
             auto in = frame.keep([&reads](const ::arc::types::ChannelKey key) {
                 return reads.contains(key);
             });
+            if (in.has_times())
+                for (size_t j = 0; j < in.size(); j++) {
+                    const auto clock = in.series->at(j).clock;
+                    const auto before = std::span(*in.series).first(j);
+                    if (std::ranges::find(before, clock, &x::telem::Series::clock) ==
+                        before.end())
+                        this->repeat_last_time(frame, clock, in);
+                }
             // The times of samples in other frames.
             for (const auto j: uses)
                 if (const auto &t = (*frame.times)[j]; !in.timed_by(t))
@@ -820,6 +887,12 @@ public:
             m.shown = missing;
             changed = true;
         }
+        const auto clock_at = [&](const size_t i) {
+            return (*frame.times)[this->on_clocks[i]].series.clock;
+        };
+        for (size_t i = 0; i < this->on_clocks.size(); i++)
+            if (i == 0 || clock_at(i) != clock_at(i - 1))
+                this->repeat_last_time(frame, clock_at(i), frame);
         // A new open sends its state once, so that it replaces the warning of the
         // calculator it replaced. With no join, no input can be missing, so that state
         // is known at the first compute.
