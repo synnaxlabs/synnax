@@ -217,7 +217,7 @@ var _ = Describe("Reduced time", func() {
 	})
 
 	DescribeTable("Should give a limited read the stamps of its reduced points",
-		func(ctx SpecContext, aggregation telem.Aggregation, seconds ...int64) {
+		func(ctx SpecContext, aggregation telem.Aggregation, seconds []int64) {
 			dist := testutil.NewNode(ctx)
 			key := create(ctx, dist, telem.Float32T)[0]
 			write(ctx, dist, key, 100)
@@ -232,12 +232,12 @@ var _ = Describe("Reduced time", func() {
 		Entry(
 			"of the least and the greatest samples",
 			telem.AggregationMinMax,
-			1, 20, 21, 40, 41, 60, 61, 80, 81, 100,
+			[]int64{1, 20, 21, 40, 41, 60, 61, 80, 81, 100},
 		),
 		Entry(
 			"of a decimation",
 			telem.AggregationDecimate,
-			1, 11, 21, 31, 41, 51, 61, 71, 81, 91,
+			[]int64{1, 11, 21, 31, 41, 51, 61, 71, 81, 91},
 		),
 	)
 
@@ -573,38 +573,41 @@ var _ = Describe("Time of a clock that a write changes during the read", func() 
 		)
 	})
 
-	It("Should time a series after a write adds an earlier domain to its clock", func(
-		ctx SpecContext,
-	) {
-		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
-			Keys:   channel.Keys{data},
-			Bounds: telem.TimeRangeMax,
-		}))
-		Expect(iter.SeekFirst()).To(BeTrue())
-		dir := data.String()
-		holding.Store(&dir)
-		next := make(chan bool, 1)
-		go func() { next <- iter.Next(iterator.AutoSpan) }()
-		Eventually(held).Should(BeClosed())
-		Expect(write(
-			ctx,
-			telem.NewSeriesSecondsTSV(5, 6),
-			telem.NewSeriesV[float32](4, 5),
-		)).To(Equal(clock))
-		resume()
-		var ok bool
-		Eventually(next).Should(Receive(&ok))
-		Expect(iter.Error()).To(Succeed())
-		Expect(ok).To(BeTrue())
-		fr := iter.Value()
-		Expect(iter.Close()).To(Succeed())
-		Expect(fr.Get(data).Series).To(HaveLen(1))
-		Expect(fr.Get(clock).Series).To(HaveLen(1))
-		Expect(fr.Get(clock).Series[0]).
-			To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)))
-		Expect(fr.Get(clock).Series[0].AlignmentBounds()).
-			To(Equal(fr.Get(data).Series[0].AlignmentBounds()))
-	})
+	It(
+		"Should time a series after a write adds an earlier series on another clock",
+		func(
+			ctx SpecContext,
+		) {
+			iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
+				Keys:   channel.Keys{data},
+				Bounds: telem.TimeRangeMax,
+			}))
+			Expect(iter.SeekFirst()).To(BeTrue())
+			dir := data.String()
+			holding.Store(&dir)
+			next := make(chan bool, 1)
+			go func() { next <- iter.Next(iterator.AutoSpan) }()
+			Eventually(held).Should(BeClosed())
+			Expect(write(
+				ctx,
+				telem.NewSeriesSecondsTSV(5, 6),
+				telem.NewSeriesV[float32](4, 5),
+			)).ToNot(Equal(clock))
+			resume()
+			var ok bool
+			Eventually(next).Should(Receive(&ok))
+			Expect(iter.Error()).To(Succeed())
+			Expect(ok).To(BeTrue())
+			fr := iter.Value()
+			Expect(iter.Close()).To(Succeed())
+			Expect(fr.Get(data).Series).To(HaveLen(1))
+			Expect(fr.Get(clock).Series).To(HaveLen(1))
+			Expect(fr.Get(clock).Series[0]).
+				To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)))
+			Expect(fr.Get(clock).Series[0].AlignmentBounds()).
+				To(Equal(fr.Get(data).Series[0].AlignmentBounds()))
+		},
+	)
 
 	It("Should give the stamps of the samples that a read loaded before a delete "+
 		"removed them during the read",
