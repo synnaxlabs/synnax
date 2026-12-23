@@ -230,6 +230,13 @@ const RequestSection = ({ epKey }: RequestSectionProps) => {
   const icdKey = PForm.useFieldValue(path.icd);
   const handleAddressChange = () =>
     ctx.set(path.message, ICD.Write.unbind(ctx.get(path.message).value));
+  const shared = () => {
+    const all = ctx.get(root.config.endpoints).value;
+    const sent = all.find(({ key }) => key === epKey)?.message?.message;
+    return (
+      sent != null && all.some((ep) => ep.key !== epKey && ep.message?.message === sent)
+    );
+  };
   return (
     <PForm.Section title="Request">
       <RequestFields
@@ -238,6 +245,7 @@ const RequestSection = ({ epKey }: RequestSectionProps) => {
         methods={WRITE_METHODS}
         idempotent
         onAddressChange={handleAddressChange}
+        shared={shared}
       />
     </PForm.Section>
   );

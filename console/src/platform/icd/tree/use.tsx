@@ -13,7 +13,16 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Tree } from "@synnaxlabs/lyra/tree";
 import { ICD as PICD } from "@synnaxlabs/pluto";
-import { deep, id, map, type payload, type record, unique, uuid } from "@synnaxlabs/x";
+import {
+  array,
+  deep,
+  id,
+  map,
+  type payload,
+  type record,
+  unique,
+  uuid,
+} from "@synnaxlabs/x";
 import type {
   Dispatch,
   FC,
@@ -316,17 +325,18 @@ export interface UseReturn {
    */
   addMessage: (source: string) => void;
   /**
-   * Makes a source that reads one message read a message of any ICD, and each field of
-   * it that the Core can read. When the message has one timestamp field, and that
-   * field has no constant default, the source takes its time from it. The message that
-   * the source read leaves its ICD when the task made it, it has no fields, and no
-   * other source reads it. `made` holds only the messages made while the form is open,
-   * so after a reload or a reopened tab, an empty message stays.
+   * Makes a source read messages of any ICD, one read each, and each field of them that
+   * the Core can read. When a message has one timestamp field, and that field has no
+   * constant default, its read takes its time from it. A message that the source
+   * already reads in the same ICD keeps its read. Each message that the source stops
+   * reading leaves its ICD when the task made it, it has no fields, and no other
+   * source reads it. `made` holds only the messages made while the form is open, so
+   * after a reload or a reopened tab, an empty message stays.
    */
-  setMessage: (source: string, icdKey: icd.Key, message: icd.Message) => void;
+  setMessages: (source: string, icdKey: icd.Key, messages: icd.Message[]) => void;
   /**
    * Adds a message of the format with no fields to the ICD of a source that reads one
-   * message, and makes the source read it, as setMessage does. It takes the name that
+   * message, and makes the source read it, as setMessages does. It takes the name that
    * addMessage gives.
    */
   setNewMessage: (source: string, format: payload.Format) => void;
@@ -442,36 +452,46 @@ export const use = <
     treeRef.current?.focus();
   };
 
-  const setMessage = (sourceKey: string, icdKey: icd.Key, message: icd.Message) => {
+  const setMessages = (sourceKey: string, icdKey: icd.Key, messages: icd.Message[]) => {
     const path = pathOf(sourceKey);
     const source = ctx.get(path).value;
-    const [prior] = source.messages;
-    if (source.icd === icdKey && prior.message === message.key) return;
-    const fields = message.payload.fields;
-    const readable = fields.filter(isReadable);
-    const timestamps = fields.filter((f) => "type" in f && f.type === "timestamp");
-    const time =
-      timestamps.length === 1 && givesTime(timestamps[0]) ? timestamps[0] : undefined;
-    removeMade({
-      formats,
-      made: made.current,
-      icd: source.icd,
-      message: prior.message,
-      usedElsewhere: all().some(
-        (s) =>
-          s.key !== sourceKey &&
-          sourceOf(s)?.messages.some((m) => m.message === prior.message),
-      ),
-    });
+    const keys = messages.map(({ key }) => key);
+    const prior = source.messages.map(({ message }) => message);
+    if (source.icd === icdKey && array.equal(prior, keys)) return;
+    const others = all().filter((s) => s.key !== sourceKey);
+    for (const message of prior) {
+      if (source.icd === icdKey && keys.includes(message)) continue;
+      removeMade({
+        formats,
+        made: made.current,
+        icd: source.icd,
+        message,
+        usedElsewhere: others.some((s) =>
+          sourceOf(s)?.messages.some((m) => m.message === message),
+        ),
+      });
+    }
+    const kept = (message: icd.MessageKey) =>
+      source.icd === icdKey
+        ? source.messages.find((m) => m.message === message)
+        : undefined;
     ctx.batch(() => {
       ctx.set(path.icd, icdKey);
-      ctx.set(path.messages, [{ message: message.key, bindings: [] }]);
-      for (const field of readable) read(sourceKey, 0, treeFieldOf(field), true, field);
-      if (time != null)
+      ctx.set(
+        path.messages,
+        keys.map((message) => kept(message) ?? { message, bindings: [] }),
+      );
+      messages.forEach(({ key, payload: { fields } }, r) => {
+        if (kept(key) != null) return;
+        for (const field of fields.filter(isReadable))
+          read(sourceKey, r, treeFieldOf(field), true, field);
+        const timestamps = fields.filter((f) => "type" in f && f.type === "timestamp");
+        if (timestamps.length !== 1 || !givesTime(timestamps[0])) return;
         ctx.set(
-          path.messages[0],
-          withTime(ctx.get(path.messages[0]).value, time.key, false),
+          path.messages[r],
+          withTime(ctx.get(path.messages[r]).value, timestamps[0].key, false),
         );
+      });
     });
   };
 
@@ -487,7 +507,7 @@ export const use = <
     };
     form.insert(PICD.formPath.messages, message, held.at(-1)?.key);
     made.current.add(message.key);
-    setMessage(sourceKey, icdKey, message);
+    setMessages(sourceKey, icdKey, [message]);
   };
 
   /** @returns the message of a read of a source, when the ICD holds it. */
@@ -797,7 +817,7 @@ export const use = <
     currentGroup,
     addField,
     addMessage,
-    setMessage,
+    setMessages,
     setNewMessage,
   };
 };

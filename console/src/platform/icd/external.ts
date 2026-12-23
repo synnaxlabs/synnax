@@ -36,6 +36,7 @@ export * from "@/platform/icd/redeploy";
 export * from "@/platform/icd/Replies";
 export * from "@/platform/icd/reuse";
 export * from "@/platform/icd/route";
+export { removeMessage } from "@/platform/icd/sources";
 export * from "@/platform/icd/SpanField";
 export * from "@/platform/icd/stored";
 export { configureTargets } from "@/platform/icd/targetChannels";

@@ -42,6 +42,9 @@ export interface FormattedInputProps<V> {
   /** The status of the value, shown while the text parses. */
   status?: Status.Crude;
   preview?: boolean;
+  /** Takes several lines of text. */
+  area?: boolean;
+  className?: string;
   format: (value: V) => string;
   parse: (text: string) => Parsed<V>;
 }
@@ -62,6 +65,8 @@ export const FormattedInput = <V,>({
   optional = false,
   status,
   preview = false,
+  area = false,
+  className,
   format,
   parse,
 }: FormattedInputProps<V>): ReactElement => {
@@ -92,6 +97,8 @@ export const FormattedInput = <V,>({
         endContent={unit}
         onlyChangeOnBlur
         preview={preview}
+        area={area}
+        className={className}
       />
     </Input.Item>
   );

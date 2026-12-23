@@ -178,6 +178,21 @@ export const request = (message: icd.Message): icd.WriteMessage => {
 };
 
 /**
+ * @returns the first status of a write of a message at path that no field of its
+ * values shows: one at the write, or at the key of its message.
+ */
+export const statusOf = (
+  statuses: Status.Crude[],
+  path: deep.Path<icd.WriteMessage>,
+): Status.Crude | undefined =>
+  statuses.find(
+    ({ key }) =>
+      key != null &&
+      deep.pathsMatch(key, String(path)) &&
+      !deep.pathsMatch(key, String(path.bindings)),
+  );
+
+/**
  * @returns bindings with no channel on a field in never, and a new channel on each
  * other field of fields that has no default and no binding.
  */

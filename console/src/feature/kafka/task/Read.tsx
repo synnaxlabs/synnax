@@ -542,7 +542,7 @@ const Records: FC<RecordsProps> = ({
     currentGroup,
     addField,
     addMessage,
-    setMessage,
+    setMessages,
     setNewMessage,
   } = ICD.Tree.use({
     groups: {
@@ -923,7 +923,7 @@ const Records: FC<RecordsProps> = ({
           device={device}
           onAddField={() => addField(rec.key, 0)}
           onAddMessage={() => addMessage(rec.key)}
-          onFormatChange={(icdKey, message) => setMessage(rec.key, icdKey, message)}
+          onFormatChange={(icdKey, message) => setMessages(rec.key, icdKey, [message])}
           onFormatCreate={(format) => setNewMessage(rec.key, format)}
           bindDisabled={bindDisabled}
           lastPayload={lastPayload}

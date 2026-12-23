@@ -61,6 +61,10 @@ export const Message = ({ path, autoFocus = false }: MessageProps): ReactElement
   const format = Form.useFieldValue(payloadPath.format);
   const key = Form.useFieldValue(path.key);
   const sentOverHTTP = Form.useFieldValue(path.http, { optional: true }) != null;
+  // An HTTP request waits for its response, so it takes no reply time. The field still
+  // shows a reply time that a request holds, so the user can clear it.
+  const replyTime = Form.useFieldValue(path.replyTime, { optional: true });
+  const timesReplies = !sentOverHTTP || replyTime != null;
   const { key: icdKey } = Panel.useTabResource();
   const confirm = ICD.useConfirm();
   // Uses that did not load can hold tasks, so the switch asks then too.
@@ -116,12 +120,14 @@ export const Message = ({ path, autoFocus = false }: MessageProps): ReactElement
             placeholder="None"
             toValue={(span) => span}
           />
-          <ICD.SpanField
-            path={path.replyTime}
-            label="Reply time"
-            placeholder="100 ms"
-            toValue={(span) => span}
-          />
+          {timesReplies && (
+            <ICD.SpanField
+              path={path.replyTime}
+              label="Reply time"
+              placeholder="100 ms"
+              toValue={(span) => span}
+            />
+          )}
         </Flex.Box>
         <ICD.RepliesField message={key} />
       </Form.Section>

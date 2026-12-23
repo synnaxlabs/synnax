@@ -16,6 +16,7 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { ICD as PICD } from "@synnaxlabs/pluto";
 import { deep, type payload } from "@synnaxlabs/x";
 import type { ReactElement, RefObject } from "react";
@@ -30,7 +31,7 @@ import { OpenValues } from "@/platform/icd/OpenValues";
 import { RepliesField } from "@/platform/icd/Replies";
 import { removeMessage } from "@/platform/icd/sources";
 import { formatTyped, mergeTyped, parseTyped } from "@/platform/icd/typed";
-import { request } from "@/platform/icd/write/write";
+import { request, statusOf } from "@/platform/icd/write/write";
 import { Task } from "@/platform/task";
 
 const ENTRIES = deep.path<{ config: { entries: bus.ReadEntry[] } }>().config.entries;
@@ -84,6 +85,8 @@ interface RequestRowProps {
   made: RefObject<Set<string>>;
   /** The rate field of a request. */
   rate?: ReactElement;
+  /** The status that the Core gives the request. */
+  status?: Status.Crude;
 }
 
 /**
@@ -105,6 +108,7 @@ const RequestRow = ({
   onChange,
   made,
   rate,
+  status,
 }: RequestRowProps): ReactElement => {
   const ctx = PForm.useContext();
   const isPreview = Task.useIsPreview();
@@ -162,7 +166,12 @@ const RequestRow = ({
   };
   return (
     <>
-      <Input.Item label={label} padHelpText={false}>
+      <Input.Item
+        label={label}
+        padHelpText={false}
+        helpText={status?.message}
+        status={status?.variant}
+      >
         <Flex.Box x align="center">
           <Select.Simple<icd.MessageKey>
             resourceName="message"
@@ -249,6 +258,8 @@ export const Requests = ({
   const icdKey = PForm.useFieldValue(path.icd);
   const start = PForm.useFieldValue(path.startRequest, { optional: true });
   const requests = PForm.useFieldValue(path.requests);
+  const startStatuses = PForm.useStatuses(path.startRequest);
+  const requestStatuses = PForm.useStatuses(path.requests);
   const form = useFormats().get(icdKey);
   if (form == null) return null;
   const shared = { entry, icdKey, form, format, made };
@@ -261,6 +272,7 @@ export const Requests = ({
         kind="start"
         path={start == null ? undefined : deep.present(path.startRequest)}
         value={start ?? undefined}
+        status={statusOf(startStatuses, deep.present(path.startRequest))}
         onChange={(write) => ctx.set(path.startRequest, write)}
       />
       {requests.map(({ key, message }, i) => {
@@ -273,6 +285,7 @@ export const Requests = ({
             kind="request"
             path={path.requests[key].message}
             value={message}
+            status={statusOf(requestStatuses, path.requests[key].message)}
             onChange={(write) => {
               if (write == null) list.remove(key);
               else ctx.set(path.requests[key].message, write);

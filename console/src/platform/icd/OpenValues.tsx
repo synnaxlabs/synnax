@@ -23,6 +23,10 @@ import { hasWords } from "@/platform/icd/words";
 import { initialValue } from "@/platform/icd/write/write";
 import { Task } from "@/platform/task";
 
+/** @returns the text that says a field with no default needs a value to send. */
+export const needsValue = (name: string): string =>
+  `${name} has no default, so it needs a value.`;
+
 export interface OpenValuesProps {
   /** The write of the request in the task form. */
   path: deep.Path<icd.WriteMessage>;
@@ -71,9 +75,7 @@ export const OpenValues = ({ path, message }: OpenValuesProps): ReactElement | n
         })}
         {missing.map((field) => (
           <Flex.Box key={field.key} x align="center">
-            <Text.Text status="error">
-              {field.name} has no default, so it needs a value.
-            </Text.Text>
+            <Text.Text status="error">{needsValue(field.name)}</Text.Text>
             {!isPreview && (
               <Button.Button
                 variant="text"

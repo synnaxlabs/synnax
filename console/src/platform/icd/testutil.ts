@@ -39,13 +39,18 @@ export const createSecondKey = (): icd.Key =>
  * name of an ICD or of a message, and waits for the search to answer: every option
  * shows term. Until then the list shows its first page, and the answer replaces those
  * rows, so a row found there can be detached by the next read.
+ * @param listed - What the field lists, as its search field names them.
  * @returns the dialog.
  */
-export const searchMessageFormats = async (current: string, term: string) => {
+export const searchMessageFormats = async (
+  current: string,
+  term: string,
+  listed: string = "message formats",
+) => {
   fireEvent.click(await findDialogTriggerByText(current));
   const dialogs = await screen.findAllByRole("dialog");
   const dialog = within(dialogs[dialogs.length - 1]);
-  fireEvent.change(await dialog.findByPlaceholderText("Search message formats..."), {
+  fireEvent.change(await dialog.findByPlaceholderText(`Search ${listed}...`), {
     target: { value: term },
   });
   await waitFor(() => {
@@ -59,13 +64,17 @@ export const searchMessageFormats = async (current: string, term: string) => {
   return dialog;
 };
 
-/** Picks the message next of the ICD named icdName in the field that shows current. */
+/**
+ * Picks the message next of the ICD named icdName in the field that shows current.
+ * listed is as in searchMessageFormats.
+ */
 export const pickMessageFormat = async (
   current: string,
   next: string,
   icdName: string,
+  listed?: string,
 ): Promise<void> => {
-  const dialog = await searchMessageFormats(current, icdName);
+  const dialog = await searchMessageFormats(current, icdName, listed);
   const option = await waitFor(() => {
     const options = within(dialog.getByRole("listbox")).queryAllByRole("option");
     const match = options.find((o) => within(o).queryByText(next) != null);
