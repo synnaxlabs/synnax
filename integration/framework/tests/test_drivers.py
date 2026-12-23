@@ -106,7 +106,7 @@ class TestProcess:
         """Should ask the Driver to stop with a STOP line on stdin."""
         log_path = tmp_path / "driver.log"
         process = start(binary, log_path)
-        process.stop()
+        assert process.stop()
         assert process._popen.returncode == 0
         assert "stopped" in log_path.read_text()
 
@@ -116,7 +116,7 @@ class TestProcess:
         """Should kill a Driver that does not stop in time."""
         monkeypatch.setenv("FAKE_DRIVER_DEAF", "1")
         process = start(binary, tmp_path / "driver.log", stop_timeout=0.2)
-        process.stop()
+        assert not process.stop()
         assert process._popen.returncode is not None
         assert process._popen.returncode < 0
 

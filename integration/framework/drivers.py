@@ -104,12 +104,16 @@ class Process:
         self._launch()
         return exited
 
-    def stop(self) -> None:
+    def stop(self) -> bool:
         """Asks the Driver to stop its tasks and exit, then kills a Driver that does
-        not exit in time. Removes the state directory."""
-        self._halt()
+        not exit in time. Removes the state directory.
+
+        :returns: False if the Driver did not exit in time, so this killed it.
+        """
+        exited = self._halt()
         self._log.close()
         shutil.rmtree(self._state, ignore_errors=True)
+        return exited
 
     def _halt(self) -> bool:
         """Returns False if it killed the Driver."""
