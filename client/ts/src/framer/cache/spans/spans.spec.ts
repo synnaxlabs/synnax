@@ -118,6 +118,48 @@ describe("Spans", () => {
       expect(spans.end).toEqual(START.add(TimeSpan.seconds(11)).add(1));
     });
 
+    it.each(["average", "min_max", "decimate"] as const)(
+      "should match a reduction of the samples in its window as it moves: %s",
+      (aggregation) => {
+        const spans = create({
+          aggregation,
+          count: aggregation === "min_max" ? 20 : 10,
+        });
+        const seconds = Array.from({ length: 400 }, (_, i) => i * 0.13);
+        const values = seconds.map((_, i) => (i * 37) % 101);
+        for (let i = 0; i < seconds.length; i += 7)
+          spans.add(at(seconds.slice(i, i + 7), values.slice(i, i + 7)));
+        const first = Math.floor(seconds[seconds.length - 1] - 10);
+        const expected: number[] = [];
+        for (let s = first; s <= seconds[seconds.length - 1]; s++) {
+          const held = values.filter((_, i) => Math.floor(seconds[i]) === s);
+          if (aggregation === "min_max")
+            expected.push(Math.min(...held), Math.max(...held));
+          else if (aggregation === "decimate") expected.push(held[0]);
+          else expected.push(held.reduce((a, b) => a + b) / held.length);
+        }
+        const actual = valuesOf(spans);
+        expect(actual).toHaveLength(expected.length);
+        actual.forEach((v, i) => expect(v).toBeCloseTo(expected[i]));
+      },
+    );
+
+    it("should hold nothing old after a sample far ahead", () => {
+      const spans = create();
+      spans.add(at([0, 1, 2, 3], [1, 2, 3, 4]));
+      spans.add(at([500], [9]));
+      expect(valuesOf(spans)).toEqual([9]);
+    });
+
+    it("should take older samples once its newest ones leave", () => {
+      const spans = create();
+      spans.add(at([10, 20], [1, 2]));
+      spans.replace(range(15, 21), [], TimeStamp.MAX);
+      expect(spans.end).toEqual(START.add(TimeSpan.seconds(10)).add(1));
+      spans.replace(range(0, 5), [at([2], [7])], TimeStamp.MAX);
+      expect(valuesOf(spans)).toEqual([7, 1]);
+    });
+
     it("should take older samples after all of its samples leave", () => {
       const spans = create();
       const year = 365 * 24 * 3600;

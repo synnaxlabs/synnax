@@ -25,23 +25,24 @@ export interface Timed {
   time: Series;
 }
 
-// The samples that one source gave a span. A sample that is not a number leaves no
-// trace. end is just after the stamp of the last sample.
-interface Tally {
-  count: number;
-  sum: number;
-  min: number;
-  max: number;
-  first: number;
-  end: bigint;
+// The samples that one source gave the spans, by the slot of each. A span with a count
+// of zero has none. A sample that is not a number leaves no trace.
+interface Tallies {
+  counts: Uint32Array;
+  // The sum of an average, the least of a min_max, or the first of a decimate.
+  values: Float64Array;
+  // The greatest of a min_max. Empty for the others.
+  maxes: Float64Array;
+  // The time just after the last sample.
+  ends: BigInt64Array;
 }
 
-// A span keeps the samples it read apart from the ones it streamed, since one sample
-// can arrive both ways.
-interface Span {
-  read?: Tally;
-  streamed?: Tally;
-}
+const createTallies = (slots: number, aggregation: Aggregation): Tallies => ({
+  counts: new Uint32Array(slots),
+  values: new Float64Array(slots),
+  maxes: new Float64Array(aggregation === "min_max" ? slots : 0),
+  ends: new BigInt64Array(slots),
+});
 
 // The narrowest span. An index of it is exact in a number for any stamp.
 const MIN_WIDTH = TimeSpan.MICROSECOND.valueOf();
@@ -62,7 +63,16 @@ export interface SpansProps {
 export class Spans {
   /** The time that one span covers, in nanoseconds. */
   readonly width: bigint;
-  private readonly spans = new Map<number, Span>();
+  // The spans in memory end at head, and each sits in the slot of its index modulo the
+  // slots. head is null with no samples.
+  private readonly slots: number;
+  private head: number | null = null;
+  // A span keeps the samples it read apart from the ones it streamed, since one sample
+  // can arrive both ways.
+  private readonly read: Tallies;
+  private readonly streamed: Tallies;
+  // The stamp of each point, by slot. It is fixed for a span, so a read only copies it.
+  private readonly stamps: BigInt64Array;
 
   constructor(private readonly props: SpansProps) {
     const { window, count } = props;
@@ -72,6 +82,11 @@ export class Spans {
         : new TimeRange(window.timeRange).span.valueOf();
     const spans = BigInt(Math.max(1, Math.ceil(count / this.pointsPerSpan)));
     this.width = maxOf((time + spans - 1n) / spans, MIN_WIDTH);
+    // The window can start and end inside a span.
+    this.slots = Number(spans) + 1;
+    this.read = createTallies(this.slots, props.aggregation);
+    this.streamed = createTallies(this.slots, props.aggregation);
+    this.stamps = new BigInt64Array(this.slots * this.pointsPerSpan);
   }
 
   /** The points that one span with samples gives. */
@@ -81,9 +96,9 @@ export class Spans {
 
   /** The time just after the newest sample, or null with no samples. */
   get end(): TimeStamp | null {
-    const newest = this.spans.get(Math.max(...this.spans.keys()));
-    if (newest == null) return null;
-    return new TimeStamp(maxOf(newest.read?.end ?? 0n, newest.streamed?.end ?? 0n));
+    if (this.head == null) return null;
+    const slot = this.head % this.slots;
+    return new TimeStamp(maxOf(this.read.ends[slot], this.streamed.ends[slot]));
   }
 
   /** @returns the range moved out to the edges of its spans, inside a static window. */
@@ -106,8 +121,7 @@ export class Spans {
 
   /** Adds streamed samples. */
   add(samples: Timed): void {
-    this.fold("streamed", samples);
-    this.slide();
+    this.fold(this.streamed, samples);
   }
 
   /**
@@ -117,58 +131,75 @@ export class Spans {
   replace(tr: TimeRange, reads: Timed[], committed: TimeStamp): void {
     const from = this.indexOf(tr.start.valueOf());
     const to = this.indexOf(tr.end.valueOf() - 1n);
-    for (const [i, span] of this.spans) {
-      if (i < from || i > to) continue;
-      span.read = undefined;
-      if (this.startOf(i + 1) <= committed.valueOf()) span.streamed = undefined;
-      if (span.streamed == null) this.spans.delete(i);
-    }
-    reads.forEach((r) => this.fold("read", r));
-    this.slide();
+    if (this.head != null)
+      for (let i = Math.max(from, this.tail); i <= Math.min(to, this.head); i++) {
+        this.clear(this.read, i);
+        if (this.startOf(i + 1) <= committed.valueOf()) this.clear(this.streamed, i);
+      }
+    // The head moves back to the newest span left, so older spans fit again.
+    const { tail } = this;
+    while (this.head != null && this.isEmpty(this.head))
+      this.head = this.head > tail ? this.head - 1 : null;
+    reads.forEach((r) => this.fold(this.read, r));
   }
 
   /** @returns the points of the window in time order. */
   points(): Timed {
     const { aggregation, window } = this.props;
-    const per = this.pointsPerSpan;
-    const values = new Float64Array(this.spans.size * per);
-    const stamps = new BigInt64Array(this.spans.size * per);
-    const { width } = this;
-    // A point stays inside the window and does not pass the newest sample.
-    const newest = (this.end?.valueOf() ?? 1n) - 1n;
-    const oldest =
-      window.variant === "static"
-        ? new TimeRange(window.timeRange).start.valueOf()
-        : 0n;
-    const clamp = (t: bigint): bigint => minOf(maxOf(t, oldest), newest);
+    const { read, streamed, head, slots, pointsPerSpan: per } = this;
+    const values = new Float64Array(slots * per);
+    const stamps = new BigInt64Array(slots * per);
+    const end = this.end?.valueOf() ?? 1n;
+    let i = this.tail;
+    if (window.variant === "dynamic")
+      i = Math.max(i, this.indexOf(maxOf(end - BigInt(window.timeSpan), 0n)));
     let n = 0;
-    const last = Math.max(...this.spans.keys());
-    for (let i = Math.min(...this.spans.keys()); i <= last; i++) {
-      const span = this.spans.get(i);
-      if (span == null) continue;
-      const { read, streamed } = span;
-      const start = this.startOf(i);
-      if (aggregation === "min_max") {
-        // The pair sits evenly around the middle, where the other aggregations draw.
-        stamps[n] = clamp(start + width / 4n);
-        values[n++] = Math.min(read?.min ?? Infinity, streamed?.min ?? Infinity);
-        stamps[n] = clamp(start + (3n * width) / 4n);
-        values[n++] = Math.max(read?.max ?? -Infinity, streamed?.max ?? -Infinity);
-        continue;
-      }
-      stamps[n] = clamp(start + width / 2n);
-      if (aggregation === "decimate") values[n++] = (read ?? streamed)!.first;
+    for (; head != null && i <= head; i++) {
+      const slot = i % slots;
+      const reads = read.counts[slot];
+      const streams = streamed.counts[slot];
+      if (reads === 0 && streams === 0) continue;
+      stamps[n] = this.stamps[slot * per];
+      if (aggregation === "average") {
+        const { values: sums } = reads >= streams ? read : streamed;
+        values[n++] = sums[slot] / Math.max(reads, streams);
+      } else if (aggregation === "decimate")
+        values[n++] = (reads === 0 ? streamed : read).values[slot];
       else {
-        const { sum, count } =
-          (read?.count ?? 0) >= (streamed?.count ?? 0) ? read! : streamed!;
-        values[n++] = sum / count;
+        const [least, greatest] = [n++, n++];
+        stamps[greatest] = this.stamps[slot * per + 1];
+        if (reads === 0 || streams === 0) {
+          const side = reads === 0 ? streamed : read;
+          values[least] = side.values[slot];
+          values[greatest] = side.maxes[slot];
+        } else {
+          values[least] = Math.min(read.values[slot], streamed.values[slot]);
+          values[greatest] = Math.max(read.maxes[slot], streamed.maxes[slot]);
+        }
       }
+    }
+    // A point stays inside the window and does not pass the newest sample. Only the
+    // spans at the ends can.
+    for (let j = 0; j < Math.min(per, n); j++) {
+      if (window.variant === "static") {
+        const { start } = new TimeRange(window.timeRange);
+        stamps[j] = maxOf(stamps[j], start.valueOf());
+      }
+      stamps[n - 1 - j] = minOf(stamps[n - 1 - j], end - 1n);
     }
     const timeRange =
       n === 0 ? TimeRange.ZERO : new TimeRange(stamps[0], stamps[n - 1] + 1n);
     return {
-      series: new Series({ data: values, dataType: DataType.FLOAT64, timeRange }),
-      time: new Series({ data: stamps, dataType: DataType.TIMESTAMP, timeRange }),
+      series: new Series({
+        data: values.subarray(0, n),
+        dataType: DataType.FLOAT64,
+        timeRange,
+      }),
+      time: new Series({
+        data: stamps.subarray(0, n),
+        dataType: DataType.TIMESTAMP,
+        timeRange,
+      }),
     };
   }
 
@@ -180,16 +211,44 @@ export class Spans {
     return BigInt(index) * this.width;
   }
 
-  // Drops the spans before a dynamic window.
-  private slide(): void {
-    const { window } = this.props;
-    const { end } = this;
-    if (window.variant !== "dynamic" || end == null) return;
-    const start = this.indexOf(end.valueOf() - BigInt(window.timeSpan));
-    for (const i of this.spans.keys()) if (i < start) this.spans.delete(i);
+  // The oldest span that the slots can hold.
+  private get tail(): number {
+    return Math.max(0, (this.head ?? 0) - this.slots + 1);
   }
 
-  private fold(side: keyof Span, { series, time }: Timed): void {
+  private isEmpty(index: number): boolean {
+    const slot = index % this.slots;
+    return this.read.counts[slot] === 0 && this.streamed.counts[slot] === 0;
+  }
+
+  private clear({ counts, ends }: Tallies, index: number): void {
+    const slot = index % this.slots;
+    counts[slot] = 0;
+    ends[slot] = 0n;
+  }
+
+  // A pair sits evenly around the middle of its span, where a single point sits.
+  private stamp(index: number): void {
+    const start = this.startOf(index);
+    const at = (index % this.slots) * this.pointsPerSpan;
+    if (this.pointsPerSpan === 1) this.stamps[at] = start + this.width / 2n;
+    else {
+      this.stamps[at] = start + this.width / 4n;
+      this.stamps[at + 1] = start + (3n * this.width) / 4n;
+    }
+  }
+
+  // Moves the head up to a span, which drops the spans that lose their slots.
+  private advance(index: number): void {
+    if (this.head != null)
+      for (let i = Math.max(this.head + 1, index - this.slots + 1); i <= index; i++) {
+        this.clear(this.read, i);
+        this.clear(this.streamed, i);
+      }
+    this.head = index;
+  }
+
+  private fold(side: Tallies, { series, time }: Timed): void {
     const { data } = series;
     const stamps = time.data as BigInt64Array;
     const offset = Number(series.sampleOffset);
@@ -210,9 +269,15 @@ export class Spans {
       }
       return;
     }
+    if (from >= end) return;
+    // A live frame seldom crosses the edge of a span.
+    const last = this.indexOf(stamps[end - 1]);
     while (from < end) {
       const at = this.indexOf(stamps[from]);
-      const to = Math.min(block.search(time, this.startOf(at + 1), from + 1), end);
+      const to =
+        at === last
+          ? end
+          : Math.min(block.search(time, this.startOf(at + 1), from + 1), end);
       this.tally(at, side, data, from, to, offset, weight, stamps[to - 1] + 1n);
       from = to;
     }
@@ -222,7 +287,7 @@ export class Spans {
   // samples of the channel.
   private tally(
     index: number,
-    side: keyof Span,
+    side: Tallies,
     data: Series["data"],
     from: number,
     to: number,
@@ -230,21 +295,35 @@ export class Spans {
     weight: number,
     end: bigint,
   ): void {
-    let held = this.spans.get(index)?.[side];
+    if (this.head != null && index < this.tail) return;
+    const { aggregation } = this.props;
+    let added = 0;
+    let sum = 0;
+    let first = NaN;
+    let min = Infinity;
+    let max = -Infinity;
     for (let i = from; i < to; i++) {
       const v = Number(data[i]) + offset;
       if (Number.isNaN(v)) continue;
-      if (held == null) {
-        held = { count: 0, sum: 0, min: v, max: v, first: v, end };
-        const span = this.spans.get(index);
-        if (span != null) span[side] = held;
-        else this.spans.set(index, { [side]: held });
-      }
-      held.count += weight;
-      held.sum += v * weight;
-      if (v < held.min) held.min = v;
-      if (v > held.max) held.max = v;
+      if (added === 0) first = v;
+      added += weight;
+      sum += v * weight;
+      if (v < min) min = v;
+      if (v > max) max = v;
     }
-    if (held != null && end > held.end) held.end = end;
+    if (added === 0) return;
+    if (this.head == null || index > this.head) this.advance(index);
+    if (this.isEmpty(index)) this.stamp(index);
+    const slot = index % this.slots;
+    const { counts, values, maxes, ends } = side;
+    const held = counts[slot] > 0;
+    if (aggregation === "average") values[slot] = held ? values[slot] + sum : sum;
+    else if (aggregation === "decimate") values[slot] = held ? values[slot] : first;
+    else {
+      values[slot] = held ? Math.min(values[slot], min) : min;
+      maxes[slot] = held ? Math.max(maxes[slot], max) : max;
+    }
+    counts[slot] += added;
+    ends[slot] = maxOf(ends[slot], end);
   }
 }
