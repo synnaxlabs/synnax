@@ -30,11 +30,12 @@
 #                             than the saved one changes nothing.
 #   preview upgrade           Gets the wildcard certificate, restarts the GitHub login,
 #                             rewrites the site of each preview, starts Caddy or
-#                             recreates it without its access log mount, and applies
-#                             the CPU limit and priority to the running previews.
-#                             Memory limits apply from the next deploy. It also sets
-#                             how many commands the SSM agent runs and holds, which
-#                             takes effect when the agent restarts.
+#                             recreates it when it runs another image or lacks its
+#                             access log mount, and applies the CPU limit and priority
+#                             to the running previews. Memory limits apply from the
+#                             next deploy. It also sets how many commands the SSM agent
+#                             runs and holds, which takes effect when the agent
+#                             restarts.
 #   preview down <pr> [<time>]
 #                             Removes the Core for a pull request, closed at <time>
 #                             (Unix seconds, default now). It does nothing when an up
