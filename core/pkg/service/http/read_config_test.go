@@ -797,9 +797,14 @@ var _ = Describe("Read config", func() {
 			},
 		)
 
-		It("Should refuse deleting a status or header channel of an endpoint and list "+
-			"the task as its write use",
-			func(ctx SpecContext) {
+		DescribeTable(
+			"Should refuse deleting a channel of an endpoint and list the task as its "+
+				"write use",
+			func(
+				ctx SpecContext,
+				ref string,
+				pick func(status, mode channel.Channel) channel.Channel,
+			) {
 				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
 				status := createChannel(ctx, telem.Int32T, idx)
 				mode := createChannel(ctx, telem.StringT, idx)
@@ -807,26 +812,30 @@ var _ = Describe("Read config", func() {
 					"endpoints": []any{responseEndpoint(ctx, "/a", status, mode)},
 				}))
 				holder := gorp.NewTarget("http_read_config", key)
-				for ref, ch := range map[string]channel.Channel{
-					"endpoints.status_channel":           status,
-					"endpoints.response_headers.channel": mode,
-				} {
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return channelSvc.NewWriter(tx).Delete(ctx, ch.Key(), false)
-					})).To(MatchError(gorp.RestrictError{
-						Target:    gorp.NewTarget("channel", ch.Key()),
-						Holder:    holder,
-						Reference: ref,
-					}))
-				}
-				use := channel.Use{Holder: holder, Direction: channel.DirectionWrite}
-				Expect(channelSvc.Uses(
-					ctx, db, []channel.Key{status.Key(), mode.Key()},
-				)).To(HaveExactElements(
-					HaveExactElements(use),
-					HaveExactElements(use),
-				))
+				ch := pick(status, mode)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Delete(ctx, ch.Key(), false)
+				})).To(MatchError(gorp.RestrictError{
+					Target:    gorp.NewTarget("channel", ch.Key()),
+					Holder:    holder,
+					Reference: ref,
+				}))
+				Expect(channelSvc.Uses(ctx, db, []channel.Key{ch.Key()})).To(
+					HaveExactElements(HaveExactElements(
+						channel.Use{Holder: holder, Direction: channel.DirectionWrite},
+					)),
+				)
 			},
+			Entry(
+				"the status channel",
+				"endpoints.status_channel",
+				func(status, _ channel.Channel) channel.Channel { return status },
+			),
+			Entry(
+				"a header channel",
+				"endpoints.response_headers.channel",
+				func(_, mode channel.Channel) channel.Channel { return mode },
+			),
 		)
 
 		It("Should pass the start check with an endpoint that reads no messages and "+
