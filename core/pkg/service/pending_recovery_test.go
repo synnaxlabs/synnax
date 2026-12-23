@@ -321,8 +321,8 @@ var _ = Describe("Start on storage that cannot add to its log", func() {
 				change(ctx, l, *to),
 			).To(MatchError(distchannel.Error{Key: *to, Err: errors.Wrap(
 				validate.ErrValidation,
-				"the Core still copies old times of `daq_time` to this channel. Start "+
-					"the Core again to finish the copy",
+				"old times of `daq_time` are not copied to this channel yet. Start "+
+					"the Core again to copy them",
 			)}))
 			Expect(l.Close(ctx)).To(Succeed())
 			l = restart(ctx)

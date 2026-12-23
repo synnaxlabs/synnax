@@ -606,8 +606,7 @@ var _ = Describe("RetireIndexes", func() {
 		}
 
 		// failCopy makes the copy of the stamps of index to bare fail: storage refuses
-		// a
-		// copy to a channel that holds other samples.
+		// a copy to a channel that holds other samples.
 		failCopy := func(ctx SpecContext) {
 			GinkgoHelper()
 			keys := []cesium.ChannelKey{uint32(empty.Key()), uint32(bare.Key())}
@@ -804,8 +803,8 @@ var _ = Describe("RetireIndexes", func() {
 			failCopy(ctx)
 			refused := MatchError(distchannel.Error{Key: bare.Key(), Err: errors.Wrap(
 				validate.ErrValidation,
-				"the Core still copies old times of `daq.clock` to this channel. Start "+
-					"the Core again to finish the copy",
+				"old times of `daq.clock` are not copied to this channel yet. Start "+
+					"the Core again to copy them",
 			)})
 			Expect(svc.CheckOwedTimes(data.Key(), bare.Key())).To(refused)
 			Expect(svc.CheckOwedTimes(data.Key(), index.Key())).To(Succeed())

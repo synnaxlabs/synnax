@@ -315,10 +315,10 @@ const extraTimesStatusKey = "channel_extra_times"
 // CopyExtraTimes makes each copy that RetireIndexes left to do, and clears its mark. A
 // copy that a crash or an error ended goes on where it stopped. A copy that fails
 // raises a warning status that names its clock and keeps its mark for the next start.
-// Until then, CheckOwedTimes refuses the channel that the copy goes to.
-// CopyExtraTimes returns an error when it cannot read or write the marks, and when ctx
-// ends. It runs outside a transaction, since storage follows none, and before any
-// writer opens.
+// Until a copy succeeds, CheckOwedTimes refuses the channel that it goes to. While
+// storage cannot read a file of the clock, the copy fails at each start. CopyExtraTimes
+// returns an error when it cannot read or write the marks, and when ctx ends. It runs
+// outside a transaction, since storage follows none, and before any writer opens.
 func (s *Service) CopyExtraTimes(ctx context.Context) error {
 	clocks, err := RetiredClocks(ctx, s.db)
 	if err != nil {
@@ -394,8 +394,8 @@ func (s *Service) CheckOwedTimes(keys ...Key) error {
 		if path, ok := s.mu.owedTimes[key]; ok {
 			return channel.Error{Key: key, Err: errors.Wrapf(
 				validate.ErrValidation,
-				"the Core still copies old times of `%s` to this channel. Start the "+
-					"Core again to finish the copy",
+				"old times of `%s` are not copied to this channel yet. Start the Core "+
+					"again to copy them",
 				path,
 			)}
 		}

@@ -181,9 +181,8 @@ type Service struct {
 		// and takes them out again when its commit fails. A write removes keys only
 		// after its commit.
 		externalNonVirtualSet set.Integer[Key]
-		// owedTimes maps each channel that the last CopyExtraTimes failed to copy to,
-		// to
-		// the path of the clock of the copy.
+		// owedTimes holds each channel that the last CopyExtraTimes failed to copy to,
+		// with the path of the clock of the copy.
 		owedTimes map[Key]string
 	}
 }
