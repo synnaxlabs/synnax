@@ -60,7 +60,8 @@ func (y *MemFS) Open(fullName string, flag int) (File, error) {
 
 			if flag&os.O_TRUNC != 0 {
 				n.mu.Lock()
-				n.mu.data, n.mu.size = n.mu.data[:0], 0
+				n.hold(0)
+				n.mu.size = 0
 				n.touch()
 				n.mu.Unlock()
 			}
@@ -291,11 +292,12 @@ type memNode struct {
 	// a directory.
 	mu struct {
 		modTime time.Time
-		// data holds the start of the file, and the bytes from len(data) to size are
-		// zeros that the node does not hold. Zeros written at or past the end of data
-		// change only size, so a file that a disk preallocates costs no memory.
-		data []byte
-		size int64
+		// blocks holds the start of the file, and the bytes from held to size are zeros
+		// that the node does not hold. Zeros written at or past held change only size,
+		// so a file that a disk preallocates costs no memory. Each block but the last
+		// holds blockSize bytes, so a file grows without a copy of what it holds.
+		blocks [][]byte
+		size   int64
 		sync.Mutex
 	}
 	refs  atomic.Int32
@@ -330,28 +332,75 @@ func (f *memNode) touch() {
 	f.mu.modTime = now
 }
 
+// blockSize is the size of a full block of a file.
+const blockSize = 256 << 10
+
+// held returns the number of bytes in the blocks of f. The caller must hold f.mu.
+func (f *memNode) held() int64 {
+	last := len(f.mu.blocks) - 1
+	if last < 0 {
+		return 0
+	}
+	return int64(last)*blockSize + int64(len(f.mu.blocks[last]))
+}
+
+// hold cuts the blocks of f to the first n bytes, or grows them to n bytes with zeros.
+// The caller must hold f.mu.
+func (f *memNode) hold(n int64) {
+	count := int((n + blockSize - 1) / blockSize)
+	if count < len(f.mu.blocks) {
+		clear(f.mu.blocks[count:])
+		f.mu.blocks = f.mu.blocks[:count]
+	}
+	for i := max(len(f.mu.blocks)-1, 0); i < count; i++ {
+		if i == len(f.mu.blocks) {
+			f.mu.blocks = append(f.mu.blocks, nil)
+		}
+		block, size := f.mu.blocks[i], int(min(n-int64(i)*blockSize, blockSize))
+		held := len(block)
+		if size > cap(block) {
+			// A file that fills one block can fill the next one too. The first block
+			// doubles, so a small file stays small.
+			grown := blockSize
+			if i == 0 {
+				grown = min(max(size, 2*cap(block)), blockSize)
+			}
+			block = append(make([]byte, 0, grown), block...)
+		}
+		block = block[:size]
+		clear(block[min(held, size):])
+		f.mu.blocks[i] = block
+	}
+}
+
 // readAt copies the bytes of f from off into p, up to the size of f, and returns their
 // number. The caller must hold f.mu.
 func (f *memNode) readAt(p []byte, off int64) int {
 	n := int(max(min(int64(len(p)), f.mu.size-off), 0))
-	held := copy(p[:n], f.mu.data[min(off, int64(len(f.mu.data))):])
-	clear(p[held:n])
+	p = p[:n]
+	for held := f.held(); len(p) > 0 && off < held; {
+		c := copy(p, f.mu.blocks[off/blockSize][off%blockSize:])
+		p, off = p[c:], off+int64(c)
+	}
+	clear(p)
 	return n
 }
 
 // writeAt puts p in f at off. Zeros at or past the held bytes of f change only its
 // size. The caller must hold f.mu.
 func (f *memNode) writeAt(p []byte, off int64) {
-	end := off + int64(len(p))
+	end, held := off+int64(len(p)), f.held()
 	f.mu.size = max(f.mu.size, end)
-	held := int64(len(f.mu.data))
 	if off >= held && allZero(p) {
 		return
 	}
 	if end > held {
-		f.mu.data = append(f.mu.data, make([]byte, end-held)...)
+		f.hold(end)
 	}
-	copy(f.mu.data[off:end], p)
+	for len(p) > 0 {
+		c := copy(f.mu.blocks[off/blockSize][off%blockSize:], p)
+		p, off = p[c:], off+int64(c)
+	}
 }
 
 // zeroBlock is the block of zeros that allZero compares against.
@@ -589,7 +638,7 @@ func (f *memFile) Truncate(size int64) error {
 	f.n.mu.Lock()
 	defer f.n.mu.Unlock()
 	f.n.touch()
-	f.n.mu.data = f.n.mu.data[:min(size, int64(len(f.n.mu.data)))]
+	f.n.hold(min(size, f.n.held()))
 	f.n.mu.size = size
 	return nil
 }

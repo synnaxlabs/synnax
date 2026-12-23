@@ -12,6 +12,7 @@ package fs_test
 import (
 	"bytes"
 	"io"
+	"math/rand/v2"
 	"os"
 	"runtime"
 	"strconv"
@@ -196,6 +197,62 @@ var _ = Describe("Mem", func() {
 		runtime.ReadMemStats(&after)
 		Expect(after.TotalAlloc - before.TotalAlloc).To(BeNumerically("<", 1<<20))
 		Expect(MustSucceed(f.Stat()).Size()).To(BeEquivalentTo(size))
+	})
+
+	It("Should grow a large file without a copy of what it holds", func() {
+		const size = 64 << 20
+		f := MustOpen(fs.NewMem().Open("f.bin", os.O_CREATE|os.O_RDWR))
+		data := bytes.Repeat([]byte{0xff}, 160<<10)
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		for off := int64(0); off < size; off += int64(len(data)) {
+			MustSucceed(f.WriteAt(data, off))
+		}
+		runtime.ReadMemStats(&after)
+		Expect(after.TotalAlloc - before.TotalAlloc).
+			To(BeNumerically("<", size+size/8))
+	})
+
+	It("Should hold the same bytes as a slice after writes and truncates", func() {
+		const limit = 2 << 20
+		var (
+			rng  = rand.New(rand.NewPCG(uint64(GinkgoRandomSeed()), 0))
+			f    = MustOpen(fs.NewMem().Open("f.bin", os.O_CREATE|os.O_RDWR))
+			want []byte
+		)
+		// resize cuts want to size bytes, or grows it with zeros.
+		resize := func(size int) {
+			grown := make([]byte, size)
+			copy(grown, want)
+			want = grown
+		}
+		// offset returns a byte of the file, on a 64 KiB border half of the time.
+		offset := func() int {
+			off := rng.IntN(limit)
+			if rng.IntN(2) == 0 {
+				off &^= 64<<10 - 1
+			}
+			return off
+		}
+		for range 200 {
+			off := offset()
+			if rng.IntN(4) == 0 {
+				Expect(f.Truncate(int64(off))).To(Succeed())
+				resize(off)
+			} else {
+				p := bytes.Repeat([]byte{byte(rng.IntN(3))}, rng.IntN(600<<10))
+				Expect(f.WriteAt(p, int64(off))).To(Equal(len(p)))
+				resize(max(len(want), off+len(p)))
+				copy(want[off:], p)
+			}
+			Expect(MustSucceed(f.Stat()).Size()).To(BeEquivalentTo(len(want)))
+			got := make([]byte, len(want))
+			if len(want) > 0 {
+				Expect(f.ReadAt(got, 0)).To(Equal(len(want)))
+			}
+			// Equal prints both slices of a failure.
+			Expect(bytes.Equal(got, want)).To(BeTrue())
+		}
 	})
 
 	It("Should read zeros past the bytes of a file that zeros grew", func() {

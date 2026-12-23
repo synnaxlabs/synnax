@@ -14,6 +14,7 @@ import (
 	"context"
 	"math"
 	"slices"
+	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -235,13 +236,16 @@ func (c *useCore) stream(
 		framer.StreamerResponse,
 	](s)
 	s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-	Eventually(outlet.Outlet()).Should(Receive())
-	return useStream{responses: outlet.Outlet(), close: func() {
+	closeStream := sync.OnceFunc(func() {
 		inlet.Close()
 		for range outlet.Outlet() {
 		}
 		cancel()
-	}}
+	})
+	// A spec that fails does not reach its own close.
+	DeferCleanup(closeStream)
+	Eventually(ctx, outlet.Outlet()).Should(Receive())
+	return useStream{responses: outlet.Outlet(), close: closeStream}
 }
 
 // useInput is one stored input of a use case, with the seconds of its samples from
@@ -711,29 +715,29 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 				}()
 				s := c.stream(ctx, output, echo)
 				var got, echoed []useOutput
-				take := func() {
-					GinkgoHelper()
-					fr := s.next(
-						"open %d: %d outputs, %d echoes",
-						open,
-						len(got),
-						len(echoed),
+				// The writer goes on until both have enough samples, so a lost frame
+				// shows as a gap in the stamps, never as a wait for a last frame.
+				for min(len(got), len(echoed)) < 4*frameSize {
+					var (
+						res framer.StreamerResponse
+						ok  bool
 					)
-					got = outputsOf(fr, output, got)
-					echoed = outputsOf(fr, echo, echoed)
-				}
-				for len(echoed) < 4*frameSize {
-					take()
+					select {
+					case res, ok = <-s.responses:
+					case <-done:
+					case <-ctx.Done():
+					}
+					Expect(ok).To(BeTrue(), "open %d: %d outputs, %d echoes",
+						open, len(got), len(echoed))
+					got = outputsOf(res.Frame, output, got)
+					echoed = outputsOf(res.Frame, echo, echoed)
 				}
 				close(stop)
-				Eventually(done).Should(BeClosed())
-				last := useSeconds(useOrigin.Add(step * telem.TimeSpan(next-1)))
-				for len(echoed) == 0 || echoed[len(echoed)-1].stamp < last ||
-					len(got) < len(echoed) {
-					take()
-				}
+				Eventually(ctx, done).Should(BeClosed())
 				s.close()
 				MustSucceed2(w.Commit())
+				both := min(len(got), len(echoed))
+				got, echoed = got[:both], echoed[:both]
 				stampsOf := func(outputs []useOutput) []float64 {
 					stamps := make([]float64, len(outputs))
 					for i, o := range outputs {
@@ -742,8 +746,9 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 					return stamps
 				}
 				Expect(stampsOf(got)).To(Equal(stampsOf(echoed)), "open %d", open)
-				Expect(got).To(Equal(c.history(ctx, output, got[0].stamp, last)),
-					"open %d", open)
+				Expect(got).To(Equal(
+					c.history(ctx, output, got[0].stamp, got[both-1].stamp),
+				), "open %d", open)
 			}
 			Expect(w.Close()).To(Succeed())
 		},
