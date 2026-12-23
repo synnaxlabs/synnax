@@ -317,13 +317,14 @@ var _ = Describe("Start on storage that cannot add to its log", func() {
 			to := owed(ctx)
 			Expect(to).ToNot(BeNil())
 			disk.SetOptions()
-			Expect(
-				change(ctx, l, *to),
-			).To(MatchError(distchannel.Error{Key: *to, Err: errors.Wrap(
-				validate.ErrValidation,
-				"old times of `daq_time` are not copied to this channel yet. Start "+
-					"the Core again to copy them",
-			)}))
+			Expect(change(ctx, l, *to)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"channel <%d>: old times of `daq_time` are not copied to this channel "+
+						"yet. Start the Core again to copy them",
+					*to,
+				)),
+			))
 			Expect(l.Close(ctx)).To(Succeed())
 			l = restart(ctx)
 			Expect(owed(ctx)).To(BeNil())

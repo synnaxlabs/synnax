@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
-	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -801,11 +800,14 @@ var _ = Describe("RetireIndexes", func() {
 		) {
 			Expect(svc.CheckOwedTimes(bare.Key())).To(Succeed())
 			failCopy(ctx)
-			refused := MatchError(distchannel.Error{Key: bare.Key(), Err: errors.Wrap(
-				validate.ErrValidation,
-				"old times of `daq.clock` are not copied to this channel yet. Start "+
-					"the Core again to copy them",
-			)})
+			refused := SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"channel <%d>: old times of `daq.clock` are not copied to this channel "+
+						"yet. Start the Core again to copy them",
+					bare.Key(),
+				)),
+			)
 			Expect(svc.CheckOwedTimes(data.Key(), bare.Key())).To(refused)
 			Expect(svc.CheckOwedTimes(data.Key(), index.Key())).To(Succeed())
 			Expect(inTx(ctx, func(w channel.Writer) error {
