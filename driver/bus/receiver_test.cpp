@@ -1775,10 +1775,11 @@ TEST(Receiver, ReadsNoReplyOfRequestThatNamesTwoRepliesWithNoPrefix) {
         text("?"),
         Replies{u.x.read.message, u.y.read.message}
     );
+    const auto qx = u.x.request(text("?X"));
     auto second = u.second;
     second.requests = {u.x.request(text("?Y"), Replies{u.y.read.message})};
     auto r = ASSERT_NIL_P(receiver(
-        {u.x.entry({both, u.x.request(text("?X"))}), second},
+        {u.x.entry({both, qx}), second},
         {u.x.ic},
         merged(u.x.channels, u.y.channels),
         false

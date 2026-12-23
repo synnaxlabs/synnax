@@ -27,14 +27,14 @@ import (
 )
 
 const (
-	// MaxStandardCANID is the largest 11-bit CAN identifier.
-	MaxStandardCANID = 0x7FF
-	// MaxExtendedCANID is the largest 29-bit CAN identifier.
-	MaxExtendedCANID = 0x1FFFFFFF
-	// MaxCANLength is the most bytes that a classic CAN frame holds.
-	MaxCANLength = 8
-	// MaxCANFDLength is the most bytes that a CAN FD frame holds.
-	MaxCANFDLength = 64
+	// maxStandardCANID is the largest 11-bit CAN identifier.
+	maxStandardCANID = 0x7FF
+	// maxExtendedCANID is the largest 29-bit CAN identifier.
+	maxExtendedCANID = 0x1FFFFFFF
+	// maxCANLength is the most bytes that a classic CAN frame holds.
+	maxCANLength = 8
+	// maxCANFDLength is the most bytes that a CAN FD frame holds.
+	maxCANFDLength = 64
 	// maxJ1939Length is the most bytes the J1939-21 transport protocol joins: 255
 	// frames of 7 bytes.
 	maxJ1939Length = 1785
@@ -1091,9 +1091,9 @@ func validBitLength(n uint8) bool { return n >= 1 && n <= maxBitLength }
 // standard ID, and 29 for an extended one.
 func MaxCANID(id CANIdentifier) uint32 {
 	if id.Extended {
-		return MaxExtendedCANID
+		return maxExtendedCANID
 	}
-	return MaxStandardCANID
+	return maxStandardCANID
 }
 
 // CANLength returns the most bytes a message with the given identifier carries, and
@@ -1106,9 +1106,9 @@ func CANLength(id CANIdentifier) (maxLength uint16, carrier string) {
 		return maxFastPacketLength, "an NMEA 2000 fast packet"
 	}
 	if id.Fd {
-		return MaxCANFDLength, "a CAN frame"
+		return maxCANFDLength, "a CAN frame"
 	}
-	return MaxCANLength, "a CAN frame"
+	return maxCANLength, "a CAN frame"
 }
 
 // MultiFrame reports whether a message with the given identifier can cross the bus in
