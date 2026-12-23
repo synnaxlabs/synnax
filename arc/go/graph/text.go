@@ -643,7 +643,13 @@ func number(f float64) (string, bool) {
 	if math.IsNaN(f) || math.IsInf(f, 0) {
 		return "", false
 	}
-	return strconv.FormatFloat(f, 'f', -1, 64), true
+	text := strconv.FormatFloat(f, 'f', -1, 64)
+	// Arc reads digits with no point as an integer literal, which holds at most 63
+	// bits for a target that is not u64 or a float.
+	if math.Abs(f) >= 0x1p63 {
+		text += ".0"
+	}
+	return text, true
 }
 
 // quote returns s as an Arc string literal, with only the escapes that Arc decodes.
