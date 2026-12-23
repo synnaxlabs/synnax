@@ -12,6 +12,7 @@ package streamer_test
 import (
 	"context"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -763,6 +764,164 @@ var _ = Describe("Streamer", Ordered, func() {
 				Eventually(outlet.Outlet()).Should(BeClosed())
 			},
 		)
+
+		for _, m := range []struct {
+			size int
+			gap  telem.TimeSpan
+		}{
+			{1, telem.Second},
+			{3, telem.Second},
+			{10, telem.Second},
+			{10, 100 * telem.Millisecond},
+		} {
+			It(
+				fmt.Sprintf("MEASURE blocks of %d, a sample each %s", m.size, m.gap),
+				func(
+					ctx SpecContext,
+				) {
+					var (
+						keys    [2]channel.Keys
+						data    [2]*channel.Channel
+						writers [2]*framer.Writer
+					)
+					for i := range 2 {
+						index := &channel.Channel{
+							Name:     UniqueChannelName(),
+							DataType: telem.TimestampT,
+							IsIndex:  true,
+						}
+						Create(ctx, node.DB, channelSvc, index)
+						data[i] = &channel.Channel{
+							Name:       UniqueChannelName(),
+							DataType:   telem.Float32T,
+							LocalIndex: index.LocalKey,
+						}
+						Create(ctx, node.DB, channelSvc, data[i])
+						keys[i] = channel.Keys{index.Key(), data[i].Key()}
+					}
+					calculation := MustSucceed(
+						creator.Create(ctx, calctestutil.Calculation{
+							Name:     UniqueChannelName(),
+							DataType: telem.Float32T,
+							Expression: fmt.Sprintf(
+								"return %s + %s", data[0].Name, data[1].Name,
+							),
+						}),
+					)
+					for i := range 2 {
+						writers[i] = MustOpen(
+							node.Framer.OpenWriter(ctx, framer.WriterConfig{
+								Start:          telem.SecondTS,
+								Keys:           keys[i],
+								ControlSubject: testSubject,
+							}),
+						)
+					}
+					s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
+						Keys:        []channel.Key{calculation.Key()},
+						SendOpenAck: true,
+					}))
+					sCtx, cancel := signal.WithCancel(ctx)
+					inlet, outlet := confluencetestutil.Attach(s)
+					defer cancel()
+					s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+					Eventually(outlet.Outlet()).Should(Receive())
+					const blocks = 60
+					var (
+						given    = map[int]int{}
+						total    int
+						old      int
+						order    [blocks]int
+						firstOut = -1
+					)
+					for b := range blocks {
+						order[b] = rand.IntN(2)
+						for k := range 2 {
+							i := (order[b] + k) % 2
+							stamps := make([]telem.TimeStamp, m.size)
+							values := make([]float32, m.size)
+							for j := range m.size {
+								n := b*m.size + j + 1
+								stamps[j] = telem.SecondTS.Add(
+									telem.TimeSpan(n) * m.gap,
+								)
+								values[j] = float32(n)
+								if i == 0 {
+									values[j] *= 1000
+								}
+							}
+							Expect(writers[i].Write(clocked(frame.NewMulti(
+								keys[i],
+								[]telem.Series{
+									telem.NewSeries(stamps), telem.NewSeries(values),
+								},
+							)))).To(BeTrue())
+						}
+						end := time.After(time.Second)
+					drain:
+						for {
+							select {
+							case <-end:
+								break drain
+							case res := <-outlet.Outlet():
+								for _, s := range res.Frame.Get(calculation.Key()).Series {
+									for _, v := range s.Unmarshal[float32]() {
+										total++
+										n := int(v) / 1000
+										if int(v) != 1001*n {
+											old++
+											continue
+										}
+										given[n]++
+										if firstOut < 0 {
+											firstOut = n
+										}
+									}
+								}
+							}
+						}
+					}
+					var missing [2]int
+					var firstBlock, last, lost int
+					for b := range blocks {
+						for j := range m.size {
+							n := b*m.size + j + 1
+							if given[n] > 0 {
+								continue
+							}
+							if b == 0 {
+								firstBlock++
+								continue
+							}
+							missing[order[b]]++
+							lost++
+							if j == m.size-1 {
+								last++
+							}
+						}
+					}
+					fmt.Printf(
+						"\nMEASURE size=%d gap=%s outputs=%d of %d stamps, with an old "+
+							"value=%d, stamps with no right value: first block=%d, "+
+							"later=%d (a first %d, b first %d; the newest of a block %d), "+
+							"first right=%d\n",
+						m.size,
+						m.gap,
+						total,
+						blocks*m.size,
+						old,
+						firstBlock,
+						lost,
+						missing[0],
+						missing[1],
+						last,
+						firstOut,
+					)
+					inlet.Close()
+					Eventually(outlet.Outlet()).Should(BeClosed())
+				},
+			)
+		}
 
 		It("Should send the time of a calculated channel with its values", func(
 			ctx SpecContext,
