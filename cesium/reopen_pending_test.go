@@ -489,6 +489,8 @@ var _ = Describe("Pending pointer log recovery", func() {
 		defer stop()
 		done := run(work, db)
 		Expect(db.ClockGroups(ctx, keys, tr)).To(Equal([][]cesium.ChannelKey{keys}))
+		Expect(db.LatestClockGroups(ctx, keys)).
+			To(Equal([][]cesium.ChannelKey{keys}))
 		Expect(db.Types(ctx, 1, tr)).To(Equal([]telem.DataType{telem.TimestampT}))
 		stop()
 		Eventually(done).Should(Receive(BeNil()))
@@ -503,6 +505,17 @@ var _ = Describe("Pending pointer log recovery", func() {
 		Expect(db.Clocks(ctx, keys, tr)).Error().To(MatchError(syscall.ENOSPC))
 		Expect(db.Close(ctx)).To(Succeed())
 		Expect(db.Clocks(ctx, keys, tr)).Error().To(MatchError(cesium.ErrDBClosed))
+	}, SpecTimeout(10*time.Second))
+
+	It("refuses to find and to copy the unused stamps of a clock", func(
+		ctx SpecContext,
+	) {
+		db := MustSucceed(cesium.Open(ctx, "db", opts...))
+		Eventually(notices).Should(Receive(MatchError(syscall.ENOSPC)))
+		Expect(db.UnusedStamps(ctx, keys)).Error().To(MatchError(syscall.ENOSPC))
+		Expect(db.CopyUnusedStamps(ctx, 1, 2)).Error().
+			To(MatchError(syscall.ENOSPC))
+		Expect(db.Close(ctx)).To(Succeed())
 	}, SpecTimeout(10*time.Second))
 
 	It(

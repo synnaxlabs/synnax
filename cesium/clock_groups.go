@@ -65,7 +65,7 @@ func (db *DB) LatestClockGroups(
 	keys []ChannelKey,
 ) ([][]ChannelKey, error) {
 	db.guard.check()
-	if err := db.waitForRange(ctx, telem.TimeRange{}); err != nil {
+	if err := db.checkRange(ctx, telem.TimeRange{}); err != nil {
 		return nil, err
 	}
 	// The registered count keeps each part that the reads of parts use.
