@@ -3532,7 +3532,8 @@ var _ = Describe("Writer Behavior", func() {
 						})).Error().To(And(
 							MatchError(validate.ErrValidation),
 							MatchError(ContainSubstring(
-								"channel <%d>: writer clock is not an index",
+								"channel <%d>: writer clock has samples that another "+
+									"clock times",
 								data,
 							)),
 						))
@@ -4207,11 +4208,9 @@ var _ = Describe("Writer Behavior", func() {
 							Expect(err).To(MatchError(validate.ErrValidation))
 							Expect(err).To(MatchError(
 								ContainSubstring(fmt.Sprintf(
-									"channel <%d>: frame must have exactly one "+
-										"series for each data channel of the index: "+
-										"channel <%d>: frame has no series for the "+
-										"channel: validation error",
-									idx,
+									"channel <%d>: frame has no series for the "+
+										"channel, but has one for a channel that "+
+										"shares its timestamps: validation error",
 									data,
 								)),
 							))
@@ -4243,7 +4242,7 @@ var _ = Describe("Writer Behavior", func() {
 							err := w.Close(ctx)
 							Expect(err).To(MatchError(validate.ErrValidation))
 							Expect(err).To(MatchError(ContainSubstring(
-								"received no data for index channel",
+								"received no timestamps",
 							)))
 						},
 					)
@@ -4280,15 +4279,15 @@ var _ = Describe("Writer Behavior", func() {
 							slices.Sort(data)
 							lines := make([]string, 0, 9)
 							lines = append(lines, fmt.Sprintf(
-								"channel <%d>: received no data for index channel, "+
-									"which must be provided when writing to its "+
-									"data channels: validation error",
+								"channel <%d>: received no timestamps, which each "+
+									"frame must hold with its data channels: "+
+									"validation error",
 								index,
 							))
 							for _, k := range data[:min(count, 8)] {
 								lines = append(
 									lines,
-									fmt.Sprintf("channel <%d>: needs the index", k),
+									fmt.Sprintf("channel <%d>: needs timestamps", k),
 								)
 							}
 							Expect(w.Close(ctx)).To(MatchError(ContainSubstring(

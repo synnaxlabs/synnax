@@ -104,17 +104,18 @@ var (
 	// record of the identity causes it, and so does an undo that left the files of the
 	// pointer log in place.
 	ErrIdentity = errors.New("the root holds the files of another database")
-	// ErrSamplesDropped marks the samples of a channel that a writer on the pointer log
-	// layout did not store, because the index of the channel has no stamps for them.
-	// Close returns it for the samples that a commit asked to store and that the
-	// writer dropped: at the close, at a handoff of the channel, or when the writer
-	// takes the index. Write returns it when it refuses samples that would pass the
-	// bytes that a writer keeps before the index has a stamp at its start. Each error
-	// names the channel, the count of samples, and the index channel as a ChannelError,
-	// and says what the caller must do first.
+	// ErrSamplesDropped marks the samples of a channel that a writer did not store,
+	// because the channel that times them has no samples for them: the Group.TimeOf of
+	// the writer, or else its clock. Close returns it for the samples that a commit
+	// asked to store and that the writer dropped: at the close, at a handoff of the
+	// channel, or when the writer takes the clock. Write returns it when it refuses
+	// samples that would pass the bytes that a writer keeps before the channel that
+	// times them has a sample at its start. Each error names the channel, the count of
+	// samples, and the channel that times them as a ChannelError, and says what the
+	// caller must do first.
 	ErrSamplesDropped = errors.Wrap(
 		index.ErrDiscontinuous,
-		"dropped samples that the index has no stamps for",
+		"dropped samples with no timestamps",
 	)
 )
 
