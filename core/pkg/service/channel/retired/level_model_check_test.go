@@ -187,16 +187,12 @@ func openLevelProgram(
 		})
 		Expect(err).ToNot(HaveOccurred(), "node %s of\n%s", n.Key, text)
 		if strings.HasSuffix(n.Type, "set_authority") {
-			source := p.source(n.Key)
-			trigger := scopes[n.Key] + ": " + source
-			if key, ok := p.reads(n.Key); ok {
-				trigger = fmt.Sprintf("%s: channel %d", scopes[n.Key], key)
-			}
+			trigger, start := p.trigger(n.Key, scopes[n.Key])
 			p.setters.Add(n.Key)
 			created = levelNode{
 				Node: created, auth: auth, act: func(c control.AuthorityChange) {
 					call := levelCall{
-						level: int(c.Authority), trigger: trigger, start: source == "",
+						level: int(c.Authority), trigger: trigger, start: start,
 					}
 					if c.Channel != nil {
 						call.key = channel.Key(*c.Channel)
@@ -301,6 +297,16 @@ func (p *levelProgram) source(key string) string {
 	}
 	slices.Sort(parts)
 	return strings.Join(parts, ",")
+}
+
+// trigger returns what makes the call of the node key in scope, and whether the call
+// acts with the start of its stage.
+func (p *levelProgram) trigger(key, scope string) (trigger string, start bool) {
+	source := p.source(key)
+	if read, ok := p.reads(key); ok {
+		return fmt.Sprintf("%s: channel %d", scope, read), source == ""
+	}
+	return scope + ": " + source, source == ""
 }
 
 // reads returns the channel whose samples alone make the call of the node key by ->, as
@@ -1122,6 +1128,29 @@ func (l *levelsBefore) watch(effects map[string]levelEffect, calls []levelCall) 
 	return crossed
 }
 
+// play compares the two programs of fault in orders orders of samples. It returns the
+// first differences, and whether one start made calls in two places.
+func (n *levelCount) play(
+	ctx context.Context,
+	m levelMaker,
+	c levelCluster,
+	fault levelFault,
+	orders, cycles int,
+) (all levelDifference, started bool) {
+	GinkgoHelper()
+	for range orders {
+		p := openLevelPair(ctx, c, fault.before, fault.after)
+		d := p.compare(ctx, m.inputs, cycles)
+		started = started || p.started
+		all.before = cmp.Or(all.before, d.before)
+		all.after = cmp.Or(all.after, d.after)
+		if d.met {
+			n.met++
+		}
+	}
+	return all, started
+}
+
 // add converts before and compares its levels in orders of samples.
 func (n *levelCount) add(
 	ctx context.Context,
@@ -1160,18 +1189,7 @@ func (n *levelCount) add(
 	if always {
 		n.always++
 	}
-	var all levelDifference
-	started := false
-	for range orders {
-		p := openLevelPair(ctx, c, before, fault.after)
-		d := p.compare(ctx, m.inputs, cycles)
-		started = started || p.started
-		all.before = cmp.Or(all.before, d.before)
-		all.after = cmp.Or(all.after, d.after)
-		if d.met {
-			n.met++
-		}
-	}
+	all, started := n.play(ctx, m, c, fault, orders, cycles)
 	if started {
 		n.started++
 		fault.note += ", one start in two places"

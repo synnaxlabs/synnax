@@ -159,9 +159,11 @@ sequence {
     }
 }
 `, levelNamesBefore)
-		Expect(p.step(ctx, nil)).To(HaveExactElements(
-			HaveField("level", 1), HaveField("level", 2), HaveField("level", 3),
-		))
+		var levels []int
+		for _, c := range p.step(ctx, nil) {
+			levels = append(levels, c.level)
+		}
+		Expect(levels).To(Equal([]int{1, 2, 3}))
 	})
 
 	// These calls act in one cycle each time, by one trigger or one start. The level 1
@@ -279,9 +281,13 @@ sequence {
 				return map[channel.Key]float64{c1: 1}
 			}, 5,
 		)
+		// The stage does not act on a sample of the cycle that starts it.
+		first := openLevelPair(ctx, c, head+page, head+byHand)
+		first.step(ctx, map[channel.Key]float64{c1: 1})
 		AddReportEntry("the page", fmt.Sprintf(
-			"PAGE with no import: %v\n%sstops %+v\na text by hand: %q\nEND",
-			err, report.String(), res.Stops, d.String(),
+			"PAGE with no import: %v\n%sstops %+v\na text by hand: %q\n"+
+				"with a sample in the first cycle: %q\nEND",
+			err, report.String(), res.Stops, d.String(), first.difference(),
 		))
 		Expect(levels.of(ai0)).To(Equal(255))
 		Expect(res.Stops).ToNot(BeEmpty())
