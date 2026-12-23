@@ -17,7 +17,6 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
-	"maps"
 	"slices"
 
 	"github.com/synnaxlabs/alamos"
@@ -26,7 +25,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
-	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	svcauth "github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -568,118 +566,16 @@ func (s *Service) untimed(
 	return untimed, nil
 }
 
-// replyClocks returns each distinct index of the stored channels in channels that
-// channels or writable holds, then each distinct clock of picked, which maps each
-// stored channel with no index to the clock that storage picked for it. A virtual
-// channel has no clock.
-func replyClocks(
-	channels []channel.Channel,
-	writable channel.Keys,
-	picked framer.PickedClocks,
-) channel.Keys {
-	var (
-		keys    = set.New(channel.KeysFromChannels(channels)...)
-		allowed = set.New(writable...)
-		seen    = set.New[channel.Key]()
-		clocks  channel.Keys
-	)
+// replyClocks returns each distinct clock of picked, which maps each stored channel to
+// the clock that storage picked for it, in the order of channels.
+func replyClocks(channels []channel.Channel, picked framer.PickedClocks) channel.Keys {
+	var clocks channel.Keys
 	for _, ch := range channels {
-		index := ch.Index()
-		if ch.Virtual || index == 0 || seen.Contains(index) ||
-			(!keys.Contains(index) && !allowed.Contains(index)) {
-			continue
-		}
-		seen.Add(index)
-		clocks = append(clocks, index)
-	}
-	for _, ch := range channels {
-		if clock, ok := picked[ch.Key()]; ok && !seen.Contains(clock) {
-			seen.Add(clock)
+		if clock, ok := picked[ch.Key()]; ok && !clocks.Contains(clock) {
 			clocks = append(clocks, clock)
 		}
 	}
 	return clocks
-}
-
-// writableClocks returns the index of each channel in channels that channels does not
-// hold and that subject may create, by enforcer. A writer of channels writes only these
-// indexes.
-func writableClocks(
-	ctx context.Context,
-	enforcer *rbac.Enforcer,
-	subject resource.ID,
-	channels []channel.Channel,
-) (channel.Keys, error) {
-	allowed, err := enforcer.Allowed(ctx, subject, access.ActionCreate)
-	if err != nil {
-		return nil, err
-	}
-	var (
-		keys    = set.New(channel.KeysFromChannels(channels)...)
-		checked = set.New[channel.Key]()
-		clocks  channel.Keys
-	)
-	for _, ch := range channels {
-		index := ch.Index()
-		if index == 0 || keys.Contains(index) || checked.Contains(index) {
-			continue
-		}
-		checked.Add(index)
-		if allowed(framer.ResourceIDs(channel.Keys{index})[0]) {
-			clocks = append(clocks, index)
-		}
-	}
-	return clocks, nil
-}
-
-// enforceSource enforces retrieve access of subject on source, the channel whose stamps
-// a writer takes, and on its index, since the writer copies the stamps of the index. A
-// source with no record is left to the writer, which refuses it.
-func (s *Service) enforceSource(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	enforcer *rbac.Enforcer,
-	subject resource.ID,
-	source channel.Key,
-) error {
-	var found []channel.Channel
-	if err := s.channel.NewRetrieve().
-		Entries(&found).
-		Where(channel.MatchKeys(source)).
-		Exec(ctx, snap); err != nil && !errors.Is(err, query.ErrNotFound) {
-		return err
-	}
-	keys := channel.Keys{source}
-	if len(found) > 0 && found[0].Index() != 0 && found[0].Index() != source {
-		keys = append(keys, found[0].Index())
-	}
-	return enforcer.Enforce(ctx, access.Request{
-		Subject: subject,
-		Action:  access.ActionRetrieve,
-		Objects: framer.ResourceIDs(keys),
-	})
-}
-
-// unopenedIndexes returns each index that a writer of channels that auto indexes
-// stamps and that channels does not hold, once each.
-func unopenedIndexes(channels []channel.Channel) channel.Keys {
-	dist := make([]distchannel.Channel, len(channels))
-	for i, ch := range channels {
-		dist[i] = ch.Distribution()
-	}
-	var (
-		keys    = set.New(channel.KeysFromChannels(channels)...)
-		stamped = distchannel.StampedIndexes(dist)
-		indexes channel.Keys
-	)
-	for _, ch := range dist {
-		index, ok := stamped[ch.Key()]
-		if ok && !keys.Contains(index) {
-			keys.Add(index)
-			indexes = append(indexes, index)
-		}
-	}
-	return indexes
 }
 
 // untimedKeys returns untimed with the keys that untimed adds for the channels of keys.
@@ -1264,10 +1160,7 @@ func (s *Service) openWriter(
 		)
 	}
 
-	var (
-		clocks   channel.Keys
-		channels []channel.Channel
-	)
+	var channels []channel.Channel
 	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
 		enforcer := s.access.NewEnforcer(snap)
 		if err = enforcer.Enforce(ctx, access.Request{
@@ -1283,27 +1176,15 @@ func (s *Service) openWriter(
 			Exec(ctx, snap); err != nil {
 			return err
 		}
-		if req.Config.AutoIndex || req.Config.ArrivalTimed ||
-			len(req.Config.TimeGroups) > 0 {
-			if indexes := unopenedIndexes(channels); len(indexes) > 0 {
-				if err = enforcer.Enforce(ctx, access.Request{
-					Subject: subject,
-					Action:  access.ActionCreate,
-					Objects: framer.ResourceIDs(indexes),
-				}); err != nil {
-					return err
-				}
-			}
+		if req.Config.TimeOf == 0 {
+			return nil
 		}
-		if req.Config.TimeOf != 0 {
-			if err = s.enforceSource(
-				ctx, snap, enforcer, subject, req.Config.TimeOf,
-			); err != nil {
-				return err
-			}
-		}
-		clocks, err = writableClocks(ctx, enforcer, subject, channels)
-		return err
+		// The writer copies the stamps of the source, so its subject must read it.
+		return enforcer.Enforce(ctx, access.Request{
+			Subject: subject,
+			Action:  access.ActionRetrieve,
+			Objects: framer.ResourceIDs(channel.Keys{req.Config.TimeOf}),
+		})
 	}); err != nil {
 		return nil, err
 	}
@@ -1323,7 +1204,6 @@ func (s *Service) openWriter(
 		ControlSubject:           req.Config.ControlSubject,
 		Start:                    req.Config.Start,
 		Keys:                     req.Config.Keys,
-		Clocks:                   clocks,
 		Authorities:              authorities,
 		Mode:                     req.Config.Mode,
 		ErrOnUnauthorized:        new(req.Config.ErrOnUnauthorized),
@@ -1345,14 +1225,9 @@ func (s *Service) openWriter(
 		}
 		return nil, err
 	}
-	replied := replyClocks(channels, clocks, picked)
+	replied := replyClocks(channels, picked)
 	if len(cfg.TimeGroups) > 0 {
-		indexes := make(map[channel.Key]channel.Key, len(channels))
-		for _, ch := range channels {
-			indexes[ch.Key()] = ch.Index()
-		}
-		maps.Copy(indexes, picked)
-		replied = cfg.GroupClocks(func(k channel.Key) channel.Key { return indexes[k] })
+		replied = cfg.GroupClocks(picked)
 	}
 
 	// Let the client know the writer is ready to receive segments.
