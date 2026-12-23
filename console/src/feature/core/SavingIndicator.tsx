@@ -11,7 +11,6 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Status } from "@synnaxlabs/pluto";
-import { location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 /** The key of the status that the Core sets while its disk is full. */
@@ -22,7 +21,7 @@ export const SavingIndicator = (): ReactElement | null => {
   const status = Status.useResult({ key: DISK_FULL_STATUS_KEY }).data;
   if (status == null) return null;
   return (
-    <Tooltip.Dialog location={location.BOTTOM_LEFT}>
+    <Tooltip.Dialog location="bottom">
       {status.description}
       <Text.Text level="small" status="error" weight={500} role="status">
         <Icon.Warning />

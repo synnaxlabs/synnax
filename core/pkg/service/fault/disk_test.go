@@ -171,4 +171,21 @@ var _ = Describe("Disk statuses", func() {
 			HavePrefix("Data from " + since.Time().Local().Format("Jan 2, 3:04 PM")),
 		)
 	})
+
+	It("Should give the seconds of a stretch of less than a minute", func(
+		ctx SpecContext,
+	) {
+		since = telem.Now() - telem.TimeStamp(3*telem.Second)
+		reporter.Bind(store.db, store.statuses)
+		reporter.Handle(storage.DiskFullError{Since: since})
+		Eventually(shown).WithArguments(ctx).Should(beFull(since))
+		reporter.Clear(storage.ErrDiskFull)
+		Eventually(shown).WithArguments(ctx).Should(HaveLen(1))
+		Eventually(func() string { return lo.Values(shown(ctx))[0].Message }).Should(
+			MatchRegexp(
+				`^Data from .*%s to .*\d+:\d\d:\d\d [AP]M .+ was not saved$`,
+				since.Time().Local().Format("3:04:05 PM"),
+			),
+		)
+	})
 })

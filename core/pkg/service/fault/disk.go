@@ -47,7 +47,11 @@ func diskLowDescription(err error) string {
 
 // unsavedStatus returns the status of a full disk that left tr unsaved.
 func unsavedStatus(tr telem.TimeRange) status.Status[any] {
-	const clock, date = "3:04 PM", "Jan 2, 3:04 PM"
+	clock := "3:04 PM"
+	if tr.Span() < telem.Minute {
+		clock = "3:04:05 PM"
+	}
+	date := "Jan 2, " + clock
 	start, end := tr.Start.Time().Local(), tr.End.Time().Local()
 	layout := clock
 	if start.YearDay() != end.YearDay() || start.Year() != end.Year() {
