@@ -47,6 +47,7 @@ from synnax.framer.writer import (
     AsyncWriter,
     Writer,
     WriterCommand,
+    WriterRequest,
 )
 from tests.channel import (
     RetrieveCounter,
@@ -734,6 +735,14 @@ class TestWriter:
             granted = low.commit_result()
             assert granted.authorized
             assert granted.end == 2 * sy.TimeSpan.SECOND.nanoseconds + 1
+
+    def test_commit_result_unsaved(self) -> None:
+        """Should say that the Core did not save samples."""
+        transport = _EndableTransport()
+        writer = _open_endable(transport)
+        assert not writer.commit_result().unsaved
+        transport.end.unsaved = True
+        assert writer.commit_result().unsaved
 
     def test_commit_result_stream_ended_during_commit(self) -> None:
         transport = _EndableTransport()
@@ -1618,10 +1627,12 @@ class TestAsyncWriterLoop:
 
 
 class _End:
-    """Whether a spec ended the writer stream, as the Core would."""
+    """Whether a spec ended the writer stream, as the Core would, and whether the Core
+    says that it did not save samples."""
 
     ended = False
     send_closed = False
+    unsaved = False
 
 
 class _EndableStream[RQ: BaseModel, RS: BaseModel]:
@@ -1630,17 +1641,21 @@ class _EndableStream[RQ: BaseModel, RS: BaseModel]:
     def __init__(self, res_t: type[RS], end: _End) -> None:
         self._res_t = res_t
         self._end = end
+        self._command = WriterCommand.OPEN
 
-    def send(self, request: RQ) -> None: ...
+    def send(self, request: RQ) -> None:
+        if isinstance(request, WriterRequest):
+            self._command = request.command
 
     def receive(self, *, timeout: float | None = None) -> RS:
         if self._end.ended or self._end.send_closed:
             raise EOF()
         return self._res_t(
-            command=WriterCommand.OPEN,
+            command=self._command,
             end=sy.Timestamp(0),
-            err=ExceptionPayload(type=None, data=None),
+            err=ExceptionPayload(type="nil", data=""),
             authorized=True,
+            unsaved=self._end.unsaved,
         )
 
     def received(self) -> bool:

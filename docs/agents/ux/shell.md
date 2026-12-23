@@ -6,6 +6,9 @@
   docs ("?"), the Library, the Settings gear, then the Core badge, the order Jira and
   Confluence use. Synnax Desktop shows "Reconnecting" there in place of the badge, and
   only while the Core is down.
+- A red "Not saving" text with a warning icon comes first at that end while the disk of
+  the Core is full. It shows in every window, on hover it says what to do, and nothing
+  hides it. A toast alone can be missed, and lost data cannot be recovered.
 - The Core badge is a pack of two standard outlined buttons: the avatar of the logged-in
   user, then the connection status icon. Neither shows text, and each opens its own
   menu. The avatar sits inset in its button.

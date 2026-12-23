@@ -19,13 +19,14 @@ import (
 	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -38,7 +39,7 @@ var _ = Describe("Writes on a full disk", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = openTestDB(ctx, fs.NewMem())
-		keys = nil
+		keys = make(channel.Keys, 0, 2)
 		for range 2 {
 			key := GenerateChannelKey()
 			Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
@@ -69,22 +70,31 @@ var _ = Describe("Writes on a full disk", func() {
 			telem.NewSeriesV(int64(second)),
 		)))
 	}
-	// streamed returns the value and the alignment that the next frame of the relay
-	// holds for each key, and checks that the frame holds the time of each.
+	// streamed returns the value and the alignment that the next frames of the relay
+	// hold for each key, and checks that a frame holds the time of its data.
 	streamed := func(ctx SpecContext) (values []int64, at []telem.Alignment) {
 		GinkgoHelper()
-		// A write that lacks control streams a frame with no series.
-		var res relay.Response
-		for res.Frame.Empty() {
-			res = receive(ctx, db.writes.Outlet())
+		// A write that lacks control streams a frame with no series, and each group
+		// streams its own frame.
+		var fr frame.Frame
+		for len(fr.Get(keys[0]).Series) == 0 || len(fr.Get(keys[1]).Series) == 0 {
+			fr = fr.Extend(receive(ctx, db.writes.Outlet()).Frame)
 		}
 		for _, key := range keys {
-			series := res.Frame.Get(key).Series
+			series := fr.Get(key).Series
 			Expect(series).To(HaveLen(1))
-			times := res.Frame.Get(channel.Key(series[0].Clock)).Series
-			Expect(times).To(HaveLen(1))
-			Expect(times[0].Alignment).To(Equal(series[0].Alignment))
-			values = append(values, series[0].Unmarshal[int64]()...)
+			value := series[0].ValueAt[int64](0)
+			var times []telem.TimeStamp
+			for _, t := range fr.Entries() {
+				if t.DataType == telem.TimestampT &&
+					t.Alignment == series[0].Alignment {
+					times = append(times, t.Unmarshal[telem.TimeStamp]()...)
+				}
+			}
+			Expect(times).To(Equal([]telem.TimeStamp{
+				telem.TimeStamp(value) * telem.SecondTS,
+			}))
+			values = append(values, value)
 			at = append(at, series[0].Alignment)
 		}
 		return values, at
@@ -94,16 +104,19 @@ var _ = Describe("Writes on a full disk", func() {
 		return db.values(ctx, telem.TimeRangeMax, cesium.ChannelKey(keys[0]))
 	}
 
-	DescribeTable("Should keep streaming under control, and store again once the disk "+
-		"has room",
-		func(ctx SpecContext, autoCommit bool) {
-			w := open(ctx, "task", 200, autoCommit)
-			waiting := open(ctx, "waiting", 100, autoCommit)
+	DescribeTable(
+		"Should keep streaming under control, and store again once the disk "+
+			"has room",
+		func(ctx SpecContext, configure func(*writer.Config)) {
+			cfg := controlConfig("task", 200, keys...)
+			configure(&cfg)
+			w := MustOpen(db.svc.Open(ctx, cfg))
+			waiting := open(ctx, "waiting", 100, true)
 			var transfers int
 			DeferCleanup(db.OnControlUpdate(func(u controlUpdate) {
 				transfers += len(u.Transfers)
 			}))
-			seen := make(map[telem.Alignment]bool)
+			seen := make(set.Set[telem.Alignment])
 			for second := telem.TimeStamp(10); second < 19; second++ {
 				db.setFull(second >= 13 && second < 16)
 				Expect(write(waiting, second)).To(BeFalse())
@@ -111,14 +124,95 @@ var _ = Describe("Writes on a full disk", func() {
 				values, at := streamed(ctx)
 				Expect(values).To(Equal([]int64{int64(second), int64(second)}))
 				Expect(seen).ToNot(HaveKey(at[0]))
-				seen[at[0]] = true
-				if !autoCommit {
+				seen.Add(at[0])
+				if !*cfg.EnableAutoCommit {
 					_, authorized := MustSucceed2(w.Commit())
 					Expect(authorized).To(BeTrue())
 				}
 			}
 			Expect(transfers).To(BeZero())
 			Expect(stored(ctx)).To(Equal([]int64{10, 11, 12, 16, 17, 18}))
+		},
+		Entry("with auto commit", func(cfg *writer.Config) {
+			cfg.EnableAutoCommit = new(true)
+		}),
+		Entry("with explicit commits", func(*writer.Config) {}),
+		Entry(
+			"with a time for each channel, a sync of each commit, and an error for a "+
+				"lack of control",
+			func(cfg *writer.Config) {
+				cfg.EnableAutoCommit = new(true)
+				cfg.ErrOnUnauthorized = new(true)
+				cfg.AutoIndexPersistInterval = writer.AlwaysIndexPersistOnAutoCommit
+				cfg.TimeGroups = []channel.Keys{{keys[0]}, {keys[1]}}
+			},
+		),
+	)
+
+	DescribeTable("Should let another writer take one channel and give it back",
+		func(ctx SpecContext, full bool, expected []int64) {
+			task := open(ctx, "task", 100, true)
+			cfg := controlConfig("other", 50, keys[1])
+			cfg.EnableAutoCommit = new(true)
+			other := MustOpen(db.svc.Open(ctx, cfg))
+			// writes checks that task writes both channels, or the first alone.
+			writes := func(second telem.TimeStamp, both bool) {
+				GinkgoHelper()
+				Expect(write(task, second)).To(Equal(both))
+				fr := receive(ctx, db.writes.Outlet()).Frame
+				first := fr.Get(keys[0]).Series
+				Expect(first).To(HaveLen(1))
+				Expect(first[0].Unmarshal[int64]()).To(Equal([]int64{int64(second)}))
+				Expect(fr.Get(keys[1]).Series).To(HaveLen(lo.Ternary(both, 1, 0)))
+			}
+			setAuthority := func(authority control.Authority) {
+				GinkgoHelper()
+				Expect(other.SetAuthority(writer.Config{
+					Authorities: []control.Authority{authority},
+				})).To(Succeed())
+			}
+			writes(10, true)
+			db.setFull(full)
+			writes(11, true)
+			setAuthority(200)
+			writes(12, false)
+			setAuthority(50)
+			writes(13, true)
+			db.setFull(false)
+			writes(14, true)
+			Expect(stored(ctx)).To(Equal(expected))
+		},
+		Entry("on a disk with room", false, []int64{10, 11, 12, 13, 14}),
+		Entry("on a full disk", true, []int64{10, 14}),
+	)
+
+	DescribeTable("Should keep the samples from before the disk fills through a crash",
+		func(ctx SpecContext, autoCommit bool) {
+			disk := MustSucceed(fault.New(fault.Config{}))
+			db = openTestDB(ctx, disk)
+			key := GenerateChannelKey()
+			Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
+				Key:      key,
+				DataType: telem.Int64T,
+			})).To(Succeed())
+			keys = channel.Keys{channel.Key(key)}
+			cfg := controlConfig("task", 200, keys...)
+			cfg.EnableAutoCommit = new(autoCommit)
+			cfg.AutoIndexPersistInterval = 10 * telem.Millisecond
+			w := MustOpen(db.svc.Open(ctx, cfg))
+			for second := telem.TimeStamp(10); second < 13; second++ {
+				db.setFull(second == 12)
+				Expect(w.Write(timedFrame(
+					w, []telem.TimeStamp{second}, keys, telem.NewSeriesV(int64(second)),
+				))).To(BeTrue())
+			}
+			if !autoCommit {
+				MustCommit(w)
+			}
+			Eventually(func() []int64 {
+				image := MustSucceed(disk.Crash(fault.CrashConfig{}))
+				return openTestDB(ctx, image).values(ctx, telem.TimeRangeMax, key)
+			}).Should(Equal([]int64{10, 11}))
 		},
 		Entry("with auto commit", true),
 		Entry("with explicit commits", false),
@@ -291,10 +385,9 @@ var _ = Describe("Writes on a full disk", func() {
 				db.setFull(i == 1)
 				step(source, derive)
 			}
-			closed := d.Close()
+			Expect(d.Close()).To(MatchError(storage.ErrDiskFull))
 			values := db.values(ctx, telem.TimeRangeMax, derived)
 			Expect(failed).To(MatchError(storage.ErrDiskFull))
-			Expect(closed).To(MatchError(storage.ErrDiskFull))
 			Expect(db.stamps(ctx, derived)).To(Equal(lo.Map(
 				values,
 				func(v int64, _ int) telem.TimeStamp {
