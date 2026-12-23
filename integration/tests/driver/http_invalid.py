@@ -71,7 +71,7 @@ class HTTPInvalidConfig(SimulatorCase):
         self.log("Testing: No messages")
         task = self._read_task(
             "HTTP No Messages Test",
-            self._float_channel("http_no_msg_idx", "http_no_msg_ch"),
+            self._float_channel("http_no_msg_ch"),
         )
         task.config.endpoints[0].messages = []
         message = assert_start_rejected(self.client, task, "no messages")
@@ -87,7 +87,7 @@ class HTTPInvalidConfig(SimulatorCase):
         self.log("Testing: Open parameter")
         task = self._read_task(
             "HTTP Open Parameter Test",
-            self._float_channel("http_open_param_idx", "http_open_param_ch"),
+            self._float_channel("http_open_param_ch"),
             path="/api/v1/{unit}",
             parameters=[(sy.icd.HTTPParameter(name="unit", location="path"), None)],
         )
