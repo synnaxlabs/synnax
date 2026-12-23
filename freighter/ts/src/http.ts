@@ -140,13 +140,13 @@ const isGoAwayRefusal = (err: unknown): boolean =>
 
 const BROWSER_CERTIFICATE_HINT =
   "The server may be down, may not use TLS, or the browser may not trust its " +
-  "certificate";
+  "certificate.";
 
-const BROWSER_PLAIN_HINT = "The server may be down, or it may use TLS";
+const BROWSER_PLAIN_HINT = "The server may be down, or it may use TLS.";
 
 const MIXED_CONTENT_HINT =
   "The page uses HTTPS, so the browser may block a connection without TLS. Connect " +
-  "with TLS, or load the page over HTTP";
+  "with TLS, or load the page over HTTP.";
 
 // Browsers let a page over HTTPS reach a loopback host without TLS.
 const LOOPBACK = /^(localhost|127(\.\d{1,3}){3}|\[?::1\]?)$|\.localhost$/i;

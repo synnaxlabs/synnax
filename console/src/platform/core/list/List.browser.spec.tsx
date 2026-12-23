@@ -302,7 +302,7 @@ describe("Core List", () => {
     expect(
       within(tooltip).getByText(
         `Cannot reach Core at ${BRAVO.host}:${BRAVO.port}. The server may be down, ` +
-          "or it may use TLS",
+          "or it may use TLS.",
       ),
     ).toBeTruthy();
   });
