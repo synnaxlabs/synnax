@@ -13,7 +13,9 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/user"
@@ -222,6 +224,10 @@ func Start() error {
 	_, err := run("systemctl", "start", name)
 	return err
 }
+
+// startAndWait starts the Core service. It does not wait until the Core serves, because
+// systemd cannot tell.
+func startAndWait(context.Context, io.Writer) error { return Start() }
 
 // Stop stops the Core service and waits until the Core exits. It does nothing when the
 // service is not running.

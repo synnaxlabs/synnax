@@ -7,15 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package service provides the commands that run the Core as a Linux or Windows
-// service, and the controls that `synnax update` and `synnax purge` use on it.
+// Package service provides the commands that run the Core as a service of the operating
+// system, and the controls that `synnax update` and `synnax purge` use on it.
 package service
 
 import (
 	"path/filepath"
 
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 )
 
 // Installation is the Core service on this host.
@@ -40,3 +42,7 @@ func DataDir() (string, error) {
 	}
 	return filepath.Abs(viper.GetString(cmdstart.FlagData))
 }
+
+// CheckHold returns an error while an administrator holds the Core, which must not
+// start then. Linux has no hold.
+func CheckHold() error { return launch.CheckHold(installation.StateDir()) }
