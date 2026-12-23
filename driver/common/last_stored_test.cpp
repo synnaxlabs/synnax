@@ -400,6 +400,22 @@ TEST(LastBefore, GivesTheLastSampleOfOneStamp) {
     EXPECT_FALSE(last_before(x::telem::Frame(), channel, at(12)).has_value());
 }
 
+/// @brief it should give the last sample of a series that is its own clock, with its
+/// own stamp.
+TEST(LastBefore, GivesTheLastSampleOfASeriesThatIsItsOwnClock) {
+    constexpr synnax::channel::Key channel = 5;
+    x::telem::Series series(std::vector{at(10), at(11)});
+    series.clock = channel;
+    const x::telem::Frame frame(channel, std::move(series));
+    EXPECT_FALSE(last_before(frame, channel, at(10)).has_value());
+    const auto last = last_before(frame, channel, at(11));
+    ASSERT_TRUE(last.has_value());
+    EXPECT_EQ(
+        stamped<x::telem::Timestamp>(last.value(), channel),
+        (std::vector<Stamped<x::telem::Timestamp>>{{at(11), at(11)}})
+    );
+}
+
 /// @brief it should give no stamps for a series whose clock the frame holds no time
 /// for.
 TEST(StampsOf, ReturnsNothingWithoutATime) {
@@ -407,5 +423,21 @@ TEST(StampsOf, ReturnsNothingWithoutATime) {
     series.clock = 7;
     const x::telem::Frame frame;
     EXPECT_FALSE(stamps_of(frame, 5, series).has_value());
+}
+
+/// @brief it should give the samples of a series that is its own clock as their own
+/// stamps, when the frame holds no time.
+TEST(StampsOf, ReturnsASeriesThatIsItsOwnClock) {
+    constexpr synnax::channel::Key channel = 5;
+    x::telem::Series series(std::vector{at(10), at(11)});
+    series.clock = channel;
+    series.alignment = x::telem::Alignment(3, 4);
+    const x::telem::Frame frame;
+    const auto stamps = stamps_of(frame, channel, series);
+    ASSERT_TRUE(stamps.has_value());
+    EXPECT_EQ(stamps->values<x::telem::Timestamp>(), (std::vector{at(10), at(11)}));
+    EXPECT_EQ(stamps->alignment, series.alignment);
+    EXPECT_EQ(stamps->clock, channel);
+    EXPECT_FALSE(stamps_of(frame, 6, series).has_value());
 }
 }
