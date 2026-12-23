@@ -57,8 +57,8 @@ func assignKeys(
 	return nil
 }
 
-// Reserve raises the counters, so that no later Allocate or ClockLease gives a key at or
-// under any key in keys that is not free. A free key raises nothing.
+// Reserve raises the counters, so that no later Allocate or ClockLease gives a key at
+// or under any key in keys that is not free. A free key raises nothing.
 func (s *Service) Reserve(ctx context.Context, keys Keys) error {
 	var (
 		highestLocal LocalKey
@@ -94,9 +94,9 @@ func (s *Service) Issued(k Key) bool {
 }
 
 // IssuedAtFirstOpen reports whether the Core had given key k to a channel at the first
-// open of the service on its storage, before any Allocate. A key that another node of an
-// old cluster leases counts. Later opens keep the answer, so a start that stops before
-// it finishes does not change it.
+// open of the service on its storage, before any Allocate. A key that another node of
+// an old cluster leases counts. Later opens keep the answer, so a start that stops
+// before it finishes does not change it.
 func (s *Service) IssuedAtFirstOpen(k Key) bool {
 	switch {
 	case k.Free():

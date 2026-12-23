@@ -115,26 +115,37 @@ func unrecorded(
 	db *gorp.DB,
 	keys []cesium.ChannelKey,
 ) ([]cesium.ChannelKey, error) {
-	if len(keys) == 0 {
-		return nil, nil
-	}
-	var records []Channel
-	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Channel]().
-		Where(gorp.MatchKeys[Key, *Channel](KeysFromUint32(keys)...)).
-		SkipMissingKeys(), &records).
-		Exec(ctx, db); err != nil {
+	recorded, err := recordedKeys(ctx, db, KeysFromUint32(keys))
+	if err != nil {
 		return nil, err
 	}
-	recorded := set.New(KeysFromChannels(records)...)
 	return lo.Reject(keys, func(k cesium.ChannelKey, _ int) bool {
 		return recorded.Contains(Key(k))
 	}), nil
 }
 
+// recordedKeys returns the keys of keys that have a channel record in db. It decodes no
+// record, so it also reads the table of a store that no Core of this version opened.
+func recordedKeys(ctx context.Context, db *gorp.DB, keys Keys) (set.Set[Key], error) {
+	recorded := make(set.Set[Key], len(keys))
+	for _, k := range keys {
+		ok, err := gorp.NewRetrieve[Key, *Channel]().
+			Where(gorp.MatchKeys[Key, *Channel](k)).
+			Exists(ctx, db)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			recorded.Add(k)
+		}
+	}
+	return recorded, nil
+}
+
 // syncRecordedClocks gives storage the key of each index channel that IndexFacts tells
-// of, so no writer takes one as the clock of a group with no index. recordedMu orders the calls,
-// so the last read of the table wins. A failed read logs its error and leaves the set
-// as it was.
+// of, so no writer takes one as the clock of a group with no index. recordedMu orders
+// the calls, so the last read of the table wins. A failed read logs its error and
+// leaves the set as it was.
 func (s *Service) syncRecordedClocks(ctx context.Context) {
 	s.recordedMu.Lock()
 	defer s.recordedMu.Unlock()

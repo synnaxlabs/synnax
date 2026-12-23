@@ -528,8 +528,8 @@ func checkCreatedNames(channels []Channel, stored set.Set[int]) error {
 	return validateRepeatedNames(siblings(channels))
 }
 
-// prepareCreate clears the key of each channel, which the Core assigns. A channel with a
-// free key gets a new free key.
+// prepareCreate clears the key of each channel, which the Core assigns. A channel with
+// a free key gets a new free key.
 func prepareCreate(channels []Channel) {
 	for i, ch := range channels {
 		if ch.Free() {

@@ -45,8 +45,8 @@ var (
 
 // newKeyCounter returns the counter of the keys that channels and clocks share. Its
 // first key is the first key above the lease of host, so no key that a Core of v0.62
-// gave to a channel of host comes from it. Its record has the name of the clock counter,
-// which it was at first.
+// gave to a channel of host comes from it. Its record has the name of the clock
+// counter, which it was at first.
 func newKeyCounter(
 	ctx context.Context,
 	db kv.ReadWriter,
@@ -67,9 +67,9 @@ func newKeyCounter(
 
 // ClockLeaseConfig is the configuration of a ClockLease.
 type ClockLeaseConfig struct {
-	// ErrorHandler gets each error that the lease survives: ErrKeysHalfUsed at the first
-	// lease that reaches half of the keys, and the error of each failed lease that Run
-	// takes. It must not block.
+	// ErrorHandler gets each error that the lease survives: ErrKeysHalfUsed at the
+	// first lease that reaches half of the keys, and the error of each failed lease
+	// that Run takes. It must not block.
 	//
 	// [REQUIRED]
 	ErrorHandler func(error)
@@ -199,8 +199,9 @@ func (l *ClockLease) begin() chan struct{} {
 	return done
 }
 
-// lease adds size keys to the key counter of svc, adds them to the keys left, and closes
-// done. It reports ErrKeysHalfUsed for the first lease that reaches half of the keys.
+// lease adds size keys to the key counter of svc, adds them to the keys left, and
+// closes done. It reports ErrKeysHalfUsed for the first lease that reaches half of the
+// keys.
 func (l *ClockLease) lease(
 	ctx context.Context,
 	svc *Service,

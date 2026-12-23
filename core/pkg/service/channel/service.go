@@ -284,8 +284,8 @@ func (s *Service) openTable(ctx context.Context) (*gorp.Table[Key, *Channel], er
 	})
 }
 
-// Leaseholder returns the node that leases the channel with key: node.KeyFree for a free
-// channel, and the host for every other one.
+// Leaseholder returns the node that leases the channel with key: node.KeyFree for a
+// free channel, and the host for every other one.
 func (s *Service) Leaseholder(key Key) node.Key {
 	if key.Free() {
 		return node.KeyFree
