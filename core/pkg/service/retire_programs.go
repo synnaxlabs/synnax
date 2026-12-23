@@ -39,6 +39,8 @@ type storedProgram struct {
 	retired.Program
 	// name names the record for a person, and kind says what it is.
 	name, kind string
+	// held are the channels that its lists and its graph nodes hold.
+	held []channel.Key
 	// ambient holds the symbols that its text reads with no import.
 	ambient []*symbol.Symbol
 	// store stores the converted program.
@@ -60,105 +62,105 @@ func (p *retirePass) programs(
 		Exec(ctx, p.tx); err != nil {
 		return nil, nil, err
 	}
-	var (
-		found  []storedProgram
-		named  = make(set.Set[channel.Key])
-		names  = resolver.New(p.channels, p.tx)
-		timing = make(map[channel.Key]channel.Keys)
-	)
+	timing := make(map[channel.Key]channel.Keys)
 	for _, index := range retiring {
 		for _, user := range p.users[index] {
 			timing[user] = append(timing[user], index)
 		}
 	}
-	add := func(prog storedProgram, held []channel.Key) error {
+	all, err := p.storedPrograms(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	var (
+		found []storedProgram
+		named = make(set.Set[channel.Key])
+		names = resolver.New(p.channels, p.tx)
+	)
+	for _, prog := range all {
 		leveled, err := retired.Held(
 			ctx, prog.Program, retired.Facts{Names: names, Ambient: prog.ambient},
 		)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
-		used := false
+		used := make(set.Set[channel.Key])
 		for key := range leveled {
-			for _, index := range timing[key] {
-				used = true
-				named.Add(index)
-			}
+			used.Add(timing[key]...)
 		}
 		for _, index := range indexes {
-			if slices.Contains(held, index.Key()) || lo.SomeBy(
+			if slices.Contains(prog.held, index.Key()) || lo.SomeBy(
 				prog.Sources,
 				func(src channelv1.Source) bool { return canName(src.Text, index.Name) },
 			) {
-				used = true
-				named.Add(index.Key())
+				used.Add(index.Key())
 			}
 		}
-		if used {
+		if len(used) > 0 {
 			found = append(found, prog)
-		}
-		return nil
-	}
-	arcs, err := storedArcs(ctx, p.tx)
-	if err != nil {
-		return nil, nil, err
-	}
-	for _, a := range arcs {
-		prog, held := p.arcProgram(a)
-		if err = add(prog, held); err != nil {
-			return nil, nil, err
-		}
-	}
-	var calcs []calculation.Calculation
-	if err = p.calculations.NewRetrieve().
-		Entries(&calcs).
-		Exec(ctx, p.tx); err != nil {
-		return nil, nil, err
-	}
-	for _, c := range calcs {
-		output, err := p.path(ctx, c.Output)
-		if err != nil {
-			return nil, nil, err
-		}
-		if err = add(storedProgram{
-			Sources: []channelv1.Source{{
-				Text: c.Expression,
-				Form: channelv1.FormCalculation,
-			}},
-			name:    output,
-			kind:    "calculated channel",
-			ambient: stl.NewSymbols(),
-			store: func(ctx context.Context, res retired.Result) error {
-				return p.storeCalculation(ctx, c, res)
-			},
-		}, c.Reads); err != nil {
-			return nil, nil, err
+			named.Add(used.Slice()...)
 		}
 	}
 	return found, named, nil
 }
 
-// arcProgram returns the program of a, and the channels that its lists and its graph
-// nodes hold.
-func (p *retirePass) arcProgram(a arc.Arc) (storedProgram, []channel.Key) {
+// storedPrograms returns each Arc and calculation of the Core.
+func (p *retirePass) storedPrograms(ctx context.Context) ([]storedProgram, error) {
+	arcs, err := storedArcs(ctx, p.tx)
+	if err != nil {
+		return nil, err
+	}
+	programs := lo.Map(arcs, func(a arc.Arc, _ int) storedProgram {
+		return p.arcProgram(a)
+	})
+	var calcs []calculation.Calculation
+	if err = p.calculations.NewRetrieve().
+		Entries(&calcs).
+		Exec(ctx, p.tx); err != nil {
+		return nil, err
+	}
+	for _, c := range calcs {
+		output, err := p.path(ctx, c.Output)
+		if err != nil {
+			return nil, err
+		}
+		programs = append(programs, storedProgram{
+			Program: retired.Program{Sources: []channelv1.Source{{
+				Text: c.Expression,
+				Form: channelv1.FormCalculation,
+			}}},
+			name:    output,
+			kind:    "calculated channel",
+			held:    c.Reads,
+			ambient: stl.NewSymbols(),
+			store: func(ctx context.Context, res retired.Result) error {
+				return p.storeCalculation(ctx, c, res)
+			},
+		})
+	}
+	return programs, nil
+}
+
+// arcProgram returns the program of a.
+func (p *retirePass) arcProgram(a arc.Arc) storedProgram {
 	b := a.Base()
 	prog := storedProgram{
 		Sources: arc.Texts(a.Type(), b.Source),
 		name:    b.Name,
 		kind:    "Arc",
+		held:    slices.Concat(b.Reads, b.Writes),
 		ambient: storedArcSymbols(),
 		store: func(ctx context.Context, res retired.Result) error {
 			return p.storeArc(ctx, a, res)
 		},
 	}
-	held := slices.Concat(b.Reads, b.Writes)
 	if src, ok := b.Source.Variant.(arc.GraphSource); ok {
 		prog.Graph = &src.Graph
 		for _, in := range p.arcs.NodeInputs(b.Source) {
-			held = append(held, in.Channel)
+			prog.held = append(prog.held, in.Channel)
 		}
 	}
-	return prog, held
+	return prog
 }
 
 // canName reports whether text can hold a path whose last segment is name. Arc compares

@@ -716,7 +716,9 @@ var _ = Describe("Convert", func() {
 	DescribeTable("Should warn of a call in a module that could raise a level",
 		func(ctx SpecContext, text, converted, want string) {
 			const imports = "import control\nimport rig.valves\n\n"
-			res := MustSucceed(retired.Convert(ctx, program(imports+text), facts()))
+			f := facts()
+			delete(f.Channels, spaced)
+			res := MustSucceed(retired.Convert(ctx, program(imports+text), f))
 			Expect(res.Program.Sources[0].Text).To(Equal(imports + converted))
 			Expect(res.Stops).To(BeEmpty())
 			Expect(retired.Description(res)).To(Equal(want))
@@ -1231,7 +1233,8 @@ var _ = Describe("Description", func() {
 
 	It("Should name the other program that keeps a read from its channel", func() {
 		stop := retired.Stop{
-			Site:    retired.Site{Line: 3, Column: 1},
+			Line:    3,
+			Column:  1,
 			Channel: retired.Channel{Path: "daq_time", StoppedBy: "the Arc `fill`"},
 			Read:    true,
 			Source:  retired.User{Path: "ai_0"},

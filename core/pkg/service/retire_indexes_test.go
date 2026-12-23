@@ -341,44 +341,38 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 	DescribeTable("Should keep the levels of a text", func(
 		ctx SpecContext,
 		raw, want string,
-		variant status.Variant,
 	) {
 		const imports = "import control\n\n"
 		key := storeArcV062(ctx, n, imports+raw)
 		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(sourceOf(ctx, n, key)).To(Equal(imports + want))
-		Expect(lo.Map(
-			told(ctx, l, "text"),
-			func(s status.Status[any], _ int) status.Variant { return s.Variant },
-		)).To(Equal(lo.Compact([]status.Variant{variant})))
+		Expect(told(ctx, l, "text")).To(BeEmpty())
 	},
 		Entry("that names the time channel",
 			"authority (daq_time 50)\n1.0 -> ai_0",
-			"authority (ai_0 50)\n1.0 -> ai_0", status.VariantInfo),
+			"authority (ai_0 50)\n1.0 -> ai_0"),
 		Entry("with an entry for the data alone",
 			"authority (50 ai_0 200)\n1.0 -> ai_0",
-			"authority (50 ai_0 50)\n1.0 -> ai_0", status.VariantInfo),
+			"authority (50 ai_0 50)\n1.0 -> ai_0"),
 		Entry("with an entry for the data and a call for another channel",
 			"authority (50 ai_0 200)\n1.0 -> ai_0\n"+
-				"trig -> control.set_authority(value=1, channel=stamp_in)",
+				"u8(trig) -> control.set_authority(value=1, channel=stamp_in)",
 			"authority (50 ai_0 50)\n1.0 -> ai_0\n"+
-				"trig -> control.set_authority(value=1, channel=stamp_in)\n"+
-				"trig -> control.set_authority(value=200, channel=ai_0)",
-			status.VariantInfo),
+				"u8(trig) -> control.set_authority(value=1, channel=stamp_in)\n"+
+				"u8(trig) -> control.set_authority(value=200, channel=ai_0)"),
 		Entry("with a call for every channel and one for the data on one trigger",
 			"authority 50\n1.0 -> ai_0\n"+
-				"trig -> control.set_authority(value=100)\n"+
-				"trig -> control.set_authority(value=150, channel=ai_0)",
+				"u8(trig) -> control.set_authority(value=100)\n"+
+				"u8(trig) -> control.set_authority(value=150, channel=ai_0)",
 			"authority 50\n1.0 -> ai_0\n"+
-				"trig -> control.set_authority(value=100)\n"+
-				"trig -> control.set_authority(value=100, channel=ai_0)",
-			status.VariantInfo),
+				"u8(trig) -> control.set_authority(value=100)\n"+
+				"u8(trig) -> control.set_authority(value=100, channel=ai_0)"),
 		Entry("with one level for all", "authority 50\n1.0 -> ai_0",
-			"authority 50\n1.0 -> ai_0", status.Variant("")),
+			"authority 50\n1.0 -> ai_0"),
 		Entry("whose data has no time channel",
 			"authority (50 trig 200)\n1.0 -> trig",
-			"authority (50 trig 200)\n1.0 -> trig", status.Variant("")),
-		Entry("with no level", "1.0 -> ai_0", "1.0 -> ai_0", status.Variant("")),
+			"authority (50 trig 200)\n1.0 -> trig"),
+		Entry("with no level", "1.0 -> ai_0", "1.0 -> ai_0"),
 	)
 
 	Describe("a graph", func() {
@@ -399,6 +393,8 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			levels ...msgpack.EncodedJSON,
 		) (*service.Layer, map[string]msgpack.EncodedJSON) {
 			GinkgoHelper()
+			// The step takes the keys that n issued after its first open for unissued.
+			markApplied(ctx, n.DB, "Composition", "v63_clear_unissued_channel_links")
 			g := graph.Graph{
 				Nodes: graph.Nodes{{Key: "on"}, {Key: "write"}},
 				Inputs: map[string]msgpack.EncodedJSON{
@@ -437,8 +433,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		) {
 			l, got := upgrade(ctx, level(100, daqTime))
 			Expect(got["level_0"]).To(Equal(level(100, ai0)))
-			Expect(told(ctx, l, "text")).
-				To(HaveExactElements(HaveField("Variant", status.VariantInfo)))
+			Expect(told(ctx, l, "text")).To(BeEmpty())
 		})
 
 		It("Should keep the level of nodes that do not name the time channel", func(
@@ -447,8 +442,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			l, got := upgrade(ctx, level(100, channelv1.Channel{}), level(150, ai0))
 			Expect(got["level_0"]).To(Equal(level(100, channelv1.Channel{})))
 			Expect(got["level_1"]).To(Equal(level(100, ai0)))
-			Expect(told(ctx, l, "text")).
-				To(HaveExactElements(HaveField("Variant", status.VariantInfo)))
+			Expect(told(ctx, l, "text")).To(BeEmpty())
 		})
 
 		It("Should change nothing with no level", func(ctx SpecContext) {
