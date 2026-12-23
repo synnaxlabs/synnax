@@ -295,13 +295,11 @@ var _ = Describe("Time", func() {
 				},
 			))).To(BeTrue())
 		}
-		// sentUntilMark returns the values of data and the stamps of the clock of
-		// source
-		// that res sends before the value of mark. Each series of the values must name
-		// that clock and have an alignment of the leading domain.
+		// sentUntilMark returns the series of data and of the clock of source that res
+		// sends before the value of mark. Each series of data must name that clock.
 		sentUntilMark := func(
 			res confluence.Outlet[relay.Response],
-		) (sent []float32, stamps []telem.TimeStamp) {
+		) (sent, stamps []telem.Series) {
 			GinkgoHelper()
 			clock := sw.Clocks[source]
 			for {
@@ -311,15 +309,11 @@ var _ = Describe("Time", func() {
 					values[0].ValueAt[float32](0) == markValue {
 					return sent, stamps
 				}
-				for _, s := range fr.Get(clock).Series {
-					stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
-				}
 				for _, s := range values {
 					Expect(s.Clock).To(Equal(uint32(clock)))
-					Expect(s.Alignment.DomainIndex()).
-						To(BeNumerically(">=", telem.LeadingDomain))
-					sent = append(sent, s.Unmarshal[float32]()...)
 				}
+				sent = append(sent, values...)
+				stamps = append(stamps, fr.Get(clock).Series...)
 			}
 		}
 		later := telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14)
@@ -336,8 +330,9 @@ var _ = Describe("Time", func() {
 			Expect(sw.Close()).To(Succeed())
 			mark(ctx)
 			sent, stamps := sentUntilMark(res)
-			Expect(sent).To(Equal([]float32{1, 2, 3, 4, 5}))
-			Expect(stamps).To(Equal(later.Unmarshal[telem.TimeStamp]()))
+			Expect(sent).To(ConsistOf(MatchSeriesDataV[float32](1, 2, 3, 4, 5)))
+			Expect(stamps).To(ConsistOf(MatchSeriesData(later)))
+			Expect(stamps[0].AlignmentBounds()).To(Equal(sent[0].AlignmentBounds()))
 			values, stored := read(ctx)
 			Expect(values).To(Equal([]float32{1, 2, 3, 4, 5}))
 			Expect(stored).To(Equal(later.Unmarshal[telem.TimeStamp]()))
@@ -356,7 +351,7 @@ var _ = Describe("Time", func() {
 			Expect(sw.Close()).To(Succeed())
 			mark(ctx)
 			sent, _ := sentUntilMark(res)
-			Expect(sent).To(Equal([]float32{1, 2, 3, 4, 5}))
+			Expect(sent).To(ConsistOf(MatchSeriesDataV[float32](1, 2, 3, 4, 5)))
 			Expect(read(ctx)).To(BeEmpty())
 		})
 	})
