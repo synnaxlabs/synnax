@@ -184,6 +184,33 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 	)
 
 	It(
+		"Should key enum validation of a camelCase field by its wire name",
+		func() {
+			source := `
+			@go output "core/pkg/service/x"
+
+			Level enum {
+				h1 = "h1"
+				h2 = "h2"
+			}
+
+			Cfg struct {
+				labelLevel Level
+				keyLevels  map<Level, string>
+			}
+		`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"`json:\"label_level\" msgpack:\"label_level\"`",
+				`v.Ternaryf("label_level", !c.LabelLevel.IsValid(), `+
+					`"invalid label_level: %v", c.LabelLevel)`,
+				`v.Ternaryf("key_levels", !key.IsValid(), `+
+					`"invalid key_levels key: %v", key)`,
+			)
+		},
+	)
+
+	It(
 		"Should validate an optional enum only when it is present",
 		func() {
 			source := `
