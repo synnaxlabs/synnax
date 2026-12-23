@@ -7,19 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { can } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { assertDefined } from "@synnaxlabs/x/testutil";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { CAN } from "@/feature/can";
 import { createBus, createBusRack } from "@/feature/can/testutil";
+import { expectRefused, typeText } from "@/platform/icd/testutil";
 import {
   awaitEditableForm,
   clickListButton,
   findDetailsButton,
   preloadForms,
   renderTaskFormTab,
-  selectFromDropdown,
 } from "@/platform/task/testutil";
 
 await preloadForms(CAN.Task.FORMS);
@@ -28,9 +30,15 @@ const client = createTestClient();
 
 const NO_CAN_ID = "Message has no CAN identifier";
 
-/** Opens a new CAN read task, adds an entry, and returns the entry's tree item. */
-const addEntry = async (): Promise<HTMLElement> => {
-  const dev = await createBus(client, (await createBusRack(client)).key);
+/** The key of the task that the last call to addEntry opened. */
+let taskKey = "";
+
+/**
+ * Opens a new CAN read task on a bus with props, adds an entry, and returns the entry's
+ * tree item.
+ */
+const addEntry = async (props: Partial<can.bus.New> = {}): Promise<HTMLElement> => {
+  const dev = await createBus(client, (await createBusRack(client)).key, props);
   const draft = await client.tasks.create(
     {
       name: "read task",
@@ -39,6 +47,7 @@ const addEntry = async (): Promise<HTMLElement> => {
     },
     CAN.Task.READ_SCHEMAS,
   );
+  taskKey = draft.key;
   await renderTaskFormTab(CAN.Task.FORMS[CAN.Task.READ_TYPE], {
     client,
     taskKey: draft.key,
@@ -48,12 +57,65 @@ const addEntry = async (): Promise<HTMLElement> => {
   return await screen.findByRole("treeitem", { name: new RegExp(dev.name) });
 };
 
+/** @returns the entries of the task that addEntry opened, once one has a request. */
+const awaitRequest = async () =>
+  await waitFor(async () => {
+    const { entries } = (
+      await client.tasks.retrieve({ key: taskKey, schemas: CAN.Task.READ_SCHEMAS })
+    ).config;
+    expect(entries[0].requests).toHaveLength(1);
+    return entries;
+  });
+
 describe("CAN read task form", () => {
-  it("should offer no requests on an entry, since a CAN device sends on its own", async () => {
+  it("should make a request from a typed CAN ID and bytes", async () => {
     await addEntry();
-    await findDetailsButton("Add message");
-    expect(screen.queryByLabelText(/^Start request/)).toBeNull();
-    expect(screen.queryByLabelText(/^Add request/)).toBeNull();
+    await typeText(/^Add request bytes/, "7df#02 01 0D");
+    const [entry] = await awaitRequest();
+    const { messages } = await client.icds.retrieve(entry.icd);
+    const made = messages.find((m) => m.key === entry.requests[0].message.message);
+    expect(made?.replies).toEqual([entry.messages[0].message]);
+    expect(made?.payload).toMatchObject({
+      format: "binary",
+      identifier: { type: "can", id: 0x7df, extended: false, fd: false },
+      fields: [{ default: "2" }, { default: "1" }, { default: "13" }],
+    });
+    expect(
+      await screen.findByLabelText<HTMLInputElement>(/^Request 1 bytes/),
+    ).toHaveValue("7DF#02 01 0D");
+  });
+
+  it("should make a CAN FD request with an extended ID that switches its bitrate", async () => {
+    await addEntry({ fd: { dataBitrate: 2_000_000 } });
+    await typeText(/^Add request bytes/, "18DB33F1##1 02 01 0D");
+    const [entry] = await awaitRequest();
+    const { messages } = await client.icds.retrieve(entry.icd);
+    const made = messages.find((m) => m.key === entry.requests[0].message.message);
+    expect(made?.payload).toMatchObject({
+      identifier: { id: 0x18db33f1, extended: true, fd: true, bitrateSwitched: true },
+    });
+  });
+
+  it("should refuse bytes with no CAN ID, and add no request", async () => {
+    await addEntry();
+    await expectRefused(
+      await typeText(/^Add request bytes/, "02 01 0D"),
+      "02 01 0D",
+      "A CAN frame must be an ID and bytes, such as 7DF#02 01 0D",
+    );
+    const { entries } = (
+      await client.tasks.retrieve({ key: taskKey, schemas: CAN.Task.READ_SCHEMAS })
+    ).config;
+    expect(entries[0].requests).toEqual([]);
+  });
+
+  it("should refuse a standard CAN ID past 11 bits", async () => {
+    await addEntry();
+    await expectRefused(
+      await typeText(/^Add request bytes/, "800#01"),
+      "800#01",
+      "An 11-bit CAN ID is at most 7FF",
+    );
   });
 
   it("should mark a new entry until its message has a CAN identifier", async () => {
@@ -61,7 +123,12 @@ describe("CAN read task form", () => {
     fireEvent.click(await findDetailsButton("Add field"));
     await within(item).findByRole("img", { name: NO_CAN_ID });
     fireEvent.click(item);
-    await selectFromDropdown("None", "CAN");
+    const trigger = await screen.findByRole("button", { name: /^Identifier/ });
+    await act(async () => fireEvent.click(trigger));
+    const dialog = await waitFor(() => screen.getAllByRole("dialog").at(-1));
+    assertDefined(dialog, "no dialog of the identifier");
+    const option = await within(dialog).findByText("CAN");
+    await act(async () => fireEvent.click(option));
     await waitFor(() =>
       expect(within(item).queryByRole("img", { name: NO_CAN_ID })).toBeNull(),
     );

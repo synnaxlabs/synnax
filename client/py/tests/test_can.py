@@ -158,14 +158,26 @@ class TestCANTask:
         assert parsed.config.targets[0].period == 100 * sy.TimeSpan.MILLISECOND
         assert parsed.config.targets == task.config.targets
 
-    def test_reject_requests(
+    def test_configure_and_retrieve_read_task_with_requests(
         self, client: sy.Synnax, task_targets: TaskTargets
     ) -> None:
-        """Should refuse a read entry that sends requests, since a CAN bus sends frames
-        on its own."""
+        """Should store a read config whose entry sends an ICD message as a request."""
         bus = _create_bus(client, task_targets.rack)
         task = _read_task(client, task_targets, bus, requested=True)
-        with pytest.raises(sy.ValidationError, match="remove the requests"):
+        client.tasks.configure(task)
+        parsed = sy.can.ReadTask(client.tasks.retrieve(key=task.key))
+        assert parsed.config.entries[0].requests[0].rate == sy.Rate(5)
+        assert parsed.config.entries == task.config.entries
+
+    def test_reject_requests_on_listen_only_bus(
+        self, client: sy.Synnax, task_targets: TaskTargets
+    ) -> None:
+        """Should refuse a read entry that sends requests on a listen-only bus."""
+        bus = _create_bus(client, task_targets.rack, listen_only=True)
+        task = _read_task(client, task_targets, bus, requested=True)
+        with pytest.raises(
+            sy.ValidationError, match="a read task cannot send requests on it"
+        ):
             client.tasks.configure(task)
 
     def test_save_message_with_no_identifier(

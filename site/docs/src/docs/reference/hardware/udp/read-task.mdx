@@ -222,9 +222,10 @@ such a device its requests in the **Requests** section of the entry:
 3. For a request, enter how many times a second the task sends it next to **Hz**.
 
 Typed bytes make a message in the ICD that sends those bytes, named **Request** or
-**Start request**. To change the bytes, type over them. To remove a request, clear its
-bytes, or click <Icon.Close /> next to it. When a message that you select has a field
-with no default, give the field a value under the request.
+**Start request**. To change the bytes, type over them. The new bytes change the message
+for every task that sends it. To remove a request, clear its bytes, or click <Icon.Close
+/> next to it. When a message that you select has a field with no default, give the
+field a value under the request.
 
 The task sends each request in one datagram to the remote address of the device, in the
 framing of the ICD when it has one. Requests of all entries on one device take turns.

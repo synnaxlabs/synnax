@@ -216,9 +216,10 @@ Give the entry of such a device its requests in the **Requests** section of the 
 3. For a request, enter how many times a second the task sends it next to **Hz**.
 
 Typed bytes make a message in the ICD that sends those bytes, named **Request** or
-**Start request**. To change the bytes, type over them. To remove a request, clear its
-bytes, or click <Icon.Close /> next to it. When a message that you select has a field
-with no default, give the field a value under the request.
+**Start request**. To change the bytes, type over them. The new bytes change the message
+for every task that sends it. To remove a request, clear its bytes, or click <Icon.Close
+/> next to it. When a message that you select has a field with no default, give the
+field a value under the request.
 
 The task puts each request in the framing of the ICD before it sends it, so a delimited
 framing adds the delimiter. Requests of all entries on one port take turns.
