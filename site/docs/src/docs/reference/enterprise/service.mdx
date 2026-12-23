@@ -131,7 +131,7 @@ logs a warning with the path of the first file in it that another account owns. 
 can be more. Check the files in that folder, and remove each link that you do not know,
 because the next commands follow links. Then, in an administrator terminal, make the
 Administrators group the owner of the files and remove the access that was given on
-them:
+them. Use the folder that the warning names, such as the default data folder:
 
 ```powershell
 icacls C:\ProgramData\Synnax\data /setowner *S-1-5-32-544 /T
