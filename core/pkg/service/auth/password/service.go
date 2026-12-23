@@ -455,8 +455,9 @@ func (s *Service) rehash(
 }
 
 // Unapproved returns the user name of each stored password whose hash FIPS mode
-// refuses: every hash that is not PBKDF2. It skips each password that it cannot
-// decrypt, and returns their errors joined.
+// refuses: every hash that is not PBKDF2. It skips each password whose hash a reset of
+// the secrets key cleared. It also skips each password that it cannot decrypt, and
+// returns their errors joined.
 func (s *Service) Unapproved(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -470,6 +471,9 @@ func (s *Service) Unapproved(
 		errs  []error
 	)
 	for _, p := range stored {
+		if len(p.Hash) == 0 {
+			continue
+		}
 		hash, err := s.open(p)
 		if err != nil {
 			errs = append(errs, err)

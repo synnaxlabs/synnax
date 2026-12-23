@@ -520,6 +520,12 @@ var _ = Describe("Service", func() {
 			Entry("HMAC-SHA-512", func() []byte { return pbkdf2SHA512("p", 1) }),
 			Entry("HMAC-SHA-256", func() []byte { return pbkdf2SHA256("p") }),
 		)
+		It("Should skip a cleared hash without an error", func(ctx SpecContext) {
+			name := uuid.New().String()
+			createHash(ctx, ownDB, owner(), name, argon2idHash(8, 1))
+			createCleared(ctx, ownDB, owner(), uuid.New().String())
+			Expect(ownSvc.Unapproved(ctx, ownDB)).To(ConsistOf(name))
+		})
 		It("Should skip a record it cannot decrypt and name the others", func(
 			ctx SpecContext,
 		) {
