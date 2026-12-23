@@ -174,7 +174,9 @@ func newLogView(e *engine, ins alamos.Instrumentation, keys int) *logView {
 func (v *logView) free() {
 	e := v.e
 	clear(v.chs)
-	clear(v.next)
+	// A take loads fewer keys than the view holds, so next can hold more past its
+	// length.
+	clear(v.next[:cap(v.next)])
 	clear(v.loads)
 	clear(v.cursors)
 	clear(v.sources)
@@ -195,6 +197,15 @@ func (v *logView) free() {
 		clockArr: [1]*viewClock{&v.clock0},
 	}
 	e.views.Put(v)
+}
+
+// channels returns the visible state of each of keys, or nil for a key that the state
+// does not hold, all from one load. They stay valid until the next call of v that
+// loads.
+func (v *logView) channels(keys []ChannelKey) []*state.Channel {
+	v.next = slices.Grow(v.next[:0], len(keys))[:len(keys)]
+	v.e.state.Load(keys, v.next)
+	return v.next
 }
 
 // clock returns the clock of v with key, or nil.
