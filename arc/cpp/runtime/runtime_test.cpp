@@ -895,11 +895,15 @@ TEST(RuntimeClockTest, MovesALateStampPastReservedStamps) {
     x::defer::defer stop([&] { runtime->stop(); });
     Output first;
     ASSERT_TRUE(runtime->read(first));
-    EXPECT_EQ(first.frame.at<int64_t>(2, 0), start.nanoseconds());
-    EXPECT_EQ(first.frame.at<int64_t>(2, 1), start.nanoseconds() + 1);
+    const auto *time = first.frame.time(0);
+    ASSERT_NE(time, nullptr);
+    EXPECT_EQ(time->at<int64_t>(0), start.nanoseconds());
+    EXPECT_EQ(time->at<int64_t>(1), start.nanoseconds() + 1);
     Output second;
     ASSERT_TRUE(runtime->read(second));
-    EXPECT_EQ(second.frame.at<int64_t>(2, 0), start.nanoseconds() + 2);
+    time = second.frame.time(0);
+    ASSERT_NE(time, nullptr);
+    EXPECT_EQ(time->at<int64_t>(0), start.nanoseconds() + 2);
 }
 
 /// @brief a runtime that is never started, with a WriteNode as its only node.
