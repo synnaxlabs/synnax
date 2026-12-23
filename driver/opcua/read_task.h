@@ -384,7 +384,7 @@ public:
                 "updates its clock."
             );
         if (sentences.empty()) return {};
-        std::string message = "Index timestamps not increasing";
+        std::string message = "Timestamps not increasing";
         if (this->bad)
             message = "Received bad values";
         else if (!this->problems.empty())

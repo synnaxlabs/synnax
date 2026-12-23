@@ -104,22 +104,10 @@ Body body(const synnax::icd::Message &msg, std::int64_t &first) {
     return b;
 }
 
-/// @brief returns the time that the group on index channel index of the read rm takes
-/// for a response with the field times of b, by the time rule: the field that writes
-/// index, or else the time field when it writes no index channel, or else arrival.
-std::int64_t expected_time(
-    const synnax::icd::ReadMessage &rm,
-    const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
-    const Body &b,
-    const synnax::channel::Key index
-) {
-    for (const auto &binding: rm.bindings)
-        if (binding.channel == index) return b.times.at(binding.field);
-    if (!rm.time.has_value()) return RECEIVED.nanoseconds();
-    for (const auto &binding: rm.bindings)
-        if (binding.field == *rm.time && channels.at(binding.channel).is_index)
-            return RECEIVED.nanoseconds();
-    return b.times.at(*rm.time);
+/// @brief returns the time that the read rm takes for a response with the field times
+/// of b: its time field, or else arrival.
+std::int64_t expected_time(const synnax::icd::ReadMessage &rm, const Body &b) {
+    return rm.time.has_value() ? b.times.at(*rm.time) : RECEIVED.nanoseconds();
 }
 
 /// @brief returns the times of the time group at position group in fr.
@@ -135,10 +123,9 @@ std::vector<std::int64_t> times(const x::telem::Frame &fr, const std::uint32_t g
 }
 }
 
-/// @brief it should read each endpoint of each stored task fixture into a time group
-/// for each index channel, timed by the time rule, and open its writer on each index
-/// channel.
-TEST(ReadTaskFixtures, TimeEachIndexByTheTimeRule) {
+/// @brief it should read each message of each stored task fixture into one time group,
+/// timed by the time field of the message, or else by arrival.
+TEST(ReadTaskFixtures, TimesEachMessageOnce) {
     const auto paths = codec::testutil::fixture_paths(FIXTURES);
     ASSERT_FALSE(paths.empty());
     for (const auto &path: paths) {
@@ -163,6 +150,7 @@ TEST(ReadTaskFixtures, TimeEachIndexByTheTimeRule) {
             auto &reader = readers.endpoints[i];
             const auto &ic = *std::ranges::find(icds, *ep.icd, &synnax::icd::ICD::key);
             const auto groups = reader.time_groups();
+            EXPECT_EQ(groups.size(), ep.messages.size());
             for (const auto &rm: ep.messages) {
                 const auto &msg = *std::ranges::find(
                     ic.messages,
@@ -177,7 +165,6 @@ TEST(ReadTaskFixtures, TimeEachIndexByTheTimeRule) {
                 );
                 EXPECT_TRUE(reader.failures().empty());
                 for (std::size_t g = 0; g < groups.size(); g++) {
-                    const auto index = channels.at(groups[g].front()).index;
                     const bool of_message = std::ranges::any_of(
                         rm.bindings,
                         [&](const synnax::icd::ReadBinding &binding) {
@@ -187,10 +174,8 @@ TEST(ReadTaskFixtures, TimeEachIndexByTheTimeRule) {
                     if (!of_message) continue;
                     EXPECT_EQ(
                         times(fr, group + static_cast<std::uint32_t>(g)),
-                        (std::vector{expected_time(rm, channels, b, index)})
-                    ) << "index channel "
-                      << index;
-                    EXPECT_TRUE(std::ranges::contains(reader.indexes(), index));
+                        (std::vector{expected_time(rm, b)})
+                    );
                 }
             }
             group += static_cast<std::uint32_t>(groups.size());
@@ -218,7 +203,6 @@ TEST(ReadTaskFixtures, NumbersGroupsOfEachEndpointAfterTheLast) {
     for (const auto &[key, ch]: std::map(channels)) {
         auto copy = ch;
         copy.key = key + 10;
-        if (!copy.is_index) copy.index += 10;
         channels.emplace(copy.key, copy);
     }
     cfg.endpoints.push_back(second);
@@ -242,46 +226,4 @@ TEST(ReadTaskFixtures, NumbersGroupsOfEachEndpointAfterTheLast) {
         EXPECT_GE(t.group, first);
 }
 
-/// @brief it should refuse two endpoints whose channels share one index channel, and
-/// name both endpoints.
-TEST(ReadTaskFixtures, RejectsIndexOfTwoEndpoints) {
-    const auto doc = nlohmann::json::parse(
-        codec::testutil::read_fixture(FIXTURES / "v4_two_time_fields.json")
-    );
-    x::json::Parser parser(doc.at("config"));
-    auto cfg = ::synnax::http::ReadConfig::parse(parser);
-    ASSERT_TRUE(parser.ok()) << parser.error_json().dump();
-    std::map<synnax::channel::Key, synnax::channel::Channel> channels;
-    for (auto &ch: parse_all<synnax::channel::Channel>(doc.at("channels")))
-        channels.emplace(ch.key, std::move(ch));
-    synnax::channel::Channel beside;
-    beside.key = 20;
-    beside.name = "beside";
-    beside.data_type = x::telem::FLOAT64_T;
-    beside.index = 3;
-    channels.emplace(beside.key, beside);
-    auto second = cfg.endpoints[0];
-    second.path = "/api/other";
-    auto &rm = second.messages[0];
-    rm.time.reset();
-    std::erase_if(rm.bindings, [&](const synnax::icd::ReadBinding &binding) {
-        return binding.channel != 4;
-    });
-    rm.bindings[0].channel = beside.key;
-    cfg.endpoints.push_back(second);
-    const auto err = build_readers(
-                         icd::Resources{
-                             .icds = parse_all<synnax::icd::ICD>(doc.at("icds")),
-                             .channels = channels,
-                         },
-                         cfg.endpoints
-    )
-                         .second;
-    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    EXPECT_EQ(
-        err.data(),
-        "endpoint GET /api/status and endpoint GET /api/other write to the same "
-        "channel 3"
-    );
-}
 }

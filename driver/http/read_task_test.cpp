@@ -68,14 +68,11 @@ group_time(const x::telem::Frame &fr, const std::uint32_t group, const int i = 0
 /// @brief Endpoint is a read endpoint and the channel of each field of its message.
 struct Endpoint {
     ReadEndpoint endpoint;
-    /// @brief index indexes every channel of the message.
-    synnax::channel::Channel index;
     std::vector<synnax::channel::Channel> channels;
 };
 
 /// @brief creates a GET endpoint at path whose ICD holds one message of payload. Field
-/// i of payload writes a new channel of data_types[i], and one new index channel
-/// indexes them all.
+/// i of payload writes a new channel of data_types[i].
 Endpoint create_message_endpoint(
     const synnax::Synnax &client,
     const std::string &path,
@@ -83,7 +80,6 @@ Endpoint create_message_endpoint(
     const std::vector<x::telem::DataType> &data_types
 ) {
     Endpoint ep;
-    ep.index = create_index_channel(client, "idx");
     synnax::icd::Message m;
     m.key = x::uuid::create();
     m.name = "Status";
@@ -92,12 +88,7 @@ Endpoint create_message_endpoint(
         [&](const auto &p) {
             for (std::size_t i = 0; i < p.fields.size(); i++) {
                 const auto &base = synnax::icd::base(p.fields[i]);
-                auto ch = create_indexed_channel(
-                    client,
-                    base.name,
-                    data_types.at(i),
-                    ep.index.key
-                );
+                auto ch = create_stored_channel(client, data_types.at(i));
                 rm.bindings.push_back({.field = base.key, .channel = ch.key});
                 ep.channels.push_back(std::move(ch));
             }
@@ -119,8 +110,7 @@ Endpoint create_message_endpoint(
 }
 
 /// @brief creates a GET endpoint at path whose ICD holds one JSON message of fields.
-/// Each field writes a new channel of the data type beside it, and one new index
-/// channel indexes them all.
+/// Each field writes a new channel of the data type beside it.
 Endpoint create_endpoint(
     const synnax::Synnax &client,
     const std::string &path,
@@ -161,7 +151,7 @@ Endpoint create_timed_endpoint(const synnax::Synnax &client, const std::string &
          {time, x::telem::TIMESTAMP_T}}
     );
     auto &rm = ep.endpoint.messages[0];
-    rm.bindings[1].channel = ep.index.key;
+    rm.bindings.pop_back();
     rm.time = time.key;
     ep.channels.pop_back();
     return ep;
@@ -489,7 +479,7 @@ TEST(HTTPReadTask, BinaryMessage) {
 }
 
 /// @brief it should name each text field that is missing or does not convert, and
-/// write nothing for their index group.
+/// write nothing for their message.
 TEST(HTTPReadTask, TextFieldFailures) {
     testutil::Server server(
         testutil::ServerConfig{
@@ -533,7 +523,7 @@ TEST(HTTPReadTask, TextFieldFailures) {
 }
 
 /// @brief it should name a binary field that the response body is too short for, and
-/// write nothing for its index group.
+/// write nothing for its message.
 TEST(HTTPReadTask, BinaryFieldMissing) {
     testutil::Server server(
         testutil::ServerConfig{
@@ -572,9 +562,8 @@ TEST(HTTPReadTask, BinaryFieldMissing) {
     EXPECT_EQ(fr.size(), 0);
 }
 
-/// @brief it should write the midpoint of the request to the index channel of a
-/// message with no index field.
-TEST(HTTPReadTask, SoftwareTimingIndex) {
+/// @brief it should time a message with no time field by the midpoint of the request.
+TEST(HTTPReadTask, TimesMessageByRequestMidpoint) {
     testutil::Server server(
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 42.0})")}}
     );
@@ -707,9 +696,9 @@ TEST(HTTPReadTask, RepeatedReads) {
     breaker.stop();
 }
 
-/// @brief it should drop the samples of a poll whose index field repeats the Unix
-/// seconds of the last poll, and not warn before the index stalls.
-TEST(HTTPReadTask, DropsRepeatedIndexTimestamp) {
+/// @brief it should drop the samples of a poll whose time field repeats the Unix
+/// seconds of the last poll, and not warn before the time stalls.
+TEST(HTTPReadTask, DropsRepeatedTimestamp) {
     testutil::Server server(
         testutil::ServerConfig{
             .routes = {route("/api/data", R"({"value": 1.5, "time": 1700000000})")}
@@ -740,7 +729,7 @@ TEST(HTTPReadTask, DropsRepeatedIndexTimestamp) {
     EXPECT_TRUE(res.warning.empty());
 }
 
-/// @brief it should warn when the index field of an endpoint stops increasing for the
+/// @brief it should warn when the time field of an endpoint stops increasing for the
 /// stall delay.
 TEST(HTTPReadTask, WarnsWhenIndexTimestampStalls) {
     testutil::Server server(
@@ -770,15 +759,14 @@ TEST(HTTPReadTask, WarnsWhenIndexTimestampStalls) {
     EXPECT_EQ(res.warning.message, "Failed to read some data");
     EXPECT_EQ(
         res.warning.description,
-        "The timestamps of " + ep.index.name +
-            " have not increased for 0ns or more, so the Driver drops their samples. "
-            "Check that the device updates its clock (/api/data)"
+        "The timestamps of time have not increased for 0ns or more, so the Driver drops their samples. "
+        "Check that the device updates its clock (/api/data)"
     );
 }
 
-/// @brief it should keep the last timestamp of an index field across a stop and a
+/// @brief it should keep the last timestamp of a time field across a stop and a
 /// start, so it never writes a timestamp that the Core already holds.
-TEST(HTTPReadTask, KeepsLastIndexTimestampAcrossRestart) {
+TEST(HTTPReadTask, KeepsLastTimestampAcrossRestart) {
     testutil::Server server(
         testutil::ServerConfig{
             .routes = {route("/api/data", R"({"value": 1.5, "time": 1700000000})")}
@@ -843,8 +831,7 @@ TEST(HTTPReadTask, UnboundTimeFieldFailures) {
 }
 
 /// @brief it should write each channel of each endpoint, time each endpoint in its own
-/// group from the first group on, open the writer on each index channel, and tare
-/// only the channels of the bindings.
+/// group from the first group on, and tare the channels of the bindings.
 TEST(HTTPReadTask, WriterConfigHoldsEachChannelOfEachEndpoint) {
     const auto client = new_test_client();
     const auto a = create_float_endpoint(client, "/a");
@@ -856,9 +843,7 @@ TEST(HTTPReadTask, WriterConfigHoldsEachChannelOfEachEndpoint) {
     );
     EXPECT_EQ(
         source->writer_config().channels,
-        std::vector<synnax::channel::Key>(
-            {a.channels[0].key, b.channels[0].key, a.index.key, b.index.key}
-        )
+        std::vector<synnax::channel::Key>({a.channels[0].key, b.channels[0].key})
     );
     EXPECT_EQ(
         source->writer_config().time_groups,
@@ -1638,7 +1623,7 @@ TEST(HTTPReadTask, EndpointHeaders) {
 
 namespace {
 /// @brief Pressures is one read of an endpoint whose message holds a field p2 and a
-/// float field p3 on one index channel.
+/// float field p3.
 struct Pressures {
     Endpoint endpoint;
     x::telem::Frame frame;
@@ -1680,7 +1665,7 @@ float_p2(const x::telem::DataType &data_type = x::telem::FLOAT64_T) {
 }
 }
 
-/// @brief it should write nothing for the index group of a float field that the
+/// @brief it should write nothing for the message of a float field that the
 /// response lacks when NaN fill is off.
 TEST(HTTPReadTask, MissingFloatDropsGroupByDefault) {
     const auto p = read_pressures(
@@ -1743,7 +1728,7 @@ TEST(HTTPReadTask, FieldWithDefaultDoesNotWarn) {
     EXPECT_EQ(p.frame.at<double>(p.endpoint.channels[0].key, 0), 5.0);
 }
 
-/// @brief it should write nothing for the index group of a non-float field that fails
+/// @brief it should write nothing for the message of a non-float field that fails
 /// to convert, even when NaN fill is on.
 TEST(HTTPReadTask, InvalidIntegerDropsGroupWhenFilled) {
     const auto p = read_pressures(
@@ -1871,28 +1856,6 @@ TEST(HTTPReadTask, BuildReadersRejectsChannelOfTwoEndpoints) {
         err.data(),
         "endpoint GET /a and endpoint GET /b write to the same channel " +
             std::to_string(a.channels[0].key)
-    );
-}
-
-/// @brief it should reject two endpoints whose channels share one index channel, since
-/// each would write it with its own arrival time.
-TEST(HTTPReadTask, BuildReadersRejectsIndexOfTwoEndpoints) {
-    const auto client = new_test_client();
-    const auto a = create_float_endpoint(client, "/a");
-    const auto beside = create_indexed_channel(
-        client,
-        "value",
-        x::telem::FLOAT64_T,
-        a.index.key
-    );
-    auto b = create_float_endpoint(client, "/b");
-    b.endpoint.messages[0].bindings[0].channel = beside.key;
-    const auto err = build_readers(client, {a.endpoint, b.endpoint}).second;
-    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    EXPECT_EQ(
-        err.data(),
-        "endpoint GET /a and endpoint GET /b write to the same channel " +
-            std::to_string(a.index.key)
     );
 }
 

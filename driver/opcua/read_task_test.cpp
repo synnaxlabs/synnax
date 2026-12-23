@@ -810,7 +810,7 @@ TEST_F(TestReadTask, testWarnsWhenTimeStopsIncreasing) {
     ASSERT_NIL(source->read(breaker, fr).error);
     auto res = source->read(breaker, fr);
     ASSERT_NIL(res.error);
-    EXPECT_EQ(res.warning.message, "Index timestamps not increasing");
+    EXPECT_EQ(res.warning.message, "Timestamps not increasing");
     EXPECT_EQ(res.warning.description, stalled);
     ASSERT_NIL(source->stop());
 
@@ -860,7 +860,7 @@ TEST_F(TestReadTask, testDoesNotWarnAboutBlockThatOverlapsLastOne) {
     expect(5, "");
     this->set_times({at(4), at(5), at(6), at(7), at(8)});
     expect(4, "");
-    expect(0, "Index timestamps not increasing");
+    expect(0, "Timestamps not increasing");
     ASSERT_NIL(source.stop());
 }
 
@@ -996,7 +996,7 @@ TEST_F(TestReadTask, testContinuesAfterLastStoredTime) {
         EXPECT_NIL(restarted->stop());
         return res.warning.message;
     };
-    EXPECT_EQ(warning(x::telem::NANOSECOND), "Index timestamps not increasing");
+    EXPECT_EQ(warning(x::telem::NANOSECOND), "Timestamps not increasing");
     EXPECT_EQ(warning(STALL_WARNING_DELAY), "");
     const auto source = this->create_source(cfg);
     ASSERT_NIL(source->start("start_cmd", this->cancel));
@@ -3017,7 +3017,7 @@ TEST_F(TestReadTask, testDropsReadingWhoseTimeNodeDoesNotIncrease) {
     const auto res = source->read(breaker, fr);
     ASSERT_NIL(res.error);
     EXPECT_TRUE(fr.empty());
-    EXPECT_EQ(res.warning.message, "Index timestamps not increasing");
+    EXPECT_EQ(res.warning.message, "Timestamps not increasing");
     EXPECT_EQ(
         res.warning.description,
         "The timestamps of Test Times have not increased for 1ns or more, so the "
