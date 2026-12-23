@@ -411,7 +411,7 @@ func (j *Join) emitEqual(place int, end telem.TimeStamp, out *Output) int {
 	return n
 }
 
-// emitAlone joins the next stamps of the input at place up to end in bulk while no
+// emitAlone joins the next stamps of the input at place up to end in bulk, while no
 // other
 // input has a sample, and returns how many. That input leads.
 func (j *Join) emitAlone(place int, end telem.TimeStamp, out *Output) int {
