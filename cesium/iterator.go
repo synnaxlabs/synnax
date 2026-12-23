@@ -56,8 +56,8 @@ type IteratorConfig struct {
 // Iterator reads the channels of a DB in time order. It is not safe for concurrent use.
 // Each seek, Next, Prev, and SetBounds reads the newest state of the DB, so a write or
 // a delete between two calls shows at the second, and an idle iterator keeps no file
-// that a delete or a compaction frees. On the pointer log, a channel with no sample at
-// the open reads nothing until the first seek or SetBounds after a commit of it. A
+// that a delete or a compaction frees. On the pointer log, a channel with no sample in
+// the bounds can read nothing until the first seek or SetBounds after a commit of it. A
 // Delete of a channel that the read opened with a sample, or took later, makes each
 // later seek, Next, Prev, and chunk read fail with ErrChannelNotFound until Close, also
 // when a create makes the key again.
