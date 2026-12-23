@@ -508,8 +508,8 @@ describe("Frame.time", () => {
     expect(() => fr.time(between)).toThrow(NotFoundError);
     expect(() => fr.time(between)).toThrow(
       "The frame holds no time for the series. The read marked it untimed, or its " +
-        "stamps are in another frame of the read. To get them in this frame, " +
-        "leave its index out of the read",
+        "stamps are in another frame of the read. If channel 1 is in the read, " +
+        "leave it out to get them in this frame",
     );
   });
 
@@ -518,8 +518,8 @@ describe("Frame.time", () => {
     expect(() => fr.time(3)).toThrow(NotFoundError);
     expect(() => fr.time(3)).toThrow(
       "The frame holds no time for 3. The read marked it untimed, or its " +
-        "stamps are in another frame of the read. To get them in this frame, " +
-        "leave its index out of the read",
+        "stamps are in another frame of the read. If channel 1 is in the read, " +
+        "leave it out to get them in this frame",
     );
   });
 
@@ -580,7 +580,7 @@ describe("Frame.time", () => {
 const payload = (
   key: channel.Key,
   index: channel.Key,
-  more: Pick<Partial<channel.New>, "name" | "dataType" | "isIndex" | "virtual"> = {},
+  more: Partial<channel.Payload> = {},
 ): channel.Payload =>
   new channel.Channel({
     key,
@@ -774,16 +774,25 @@ describe("the time of a write", () => {
     expect(columns(fr)).toEqual({ 4: [1], 9: [5] });
   });
 
-  it.each([
-    ["an index channel", indexPayload(1, "time")],
-    ["a data channel", payload(1, 2, { name: "time" })],
-  ])("should write %s named time when the open names it", async (_, time) => {
-    const adapter = await openWrite(["time", "d"], [time, stored], [1]);
-    expect(columns(await adapter.adapt({ time: [5n], d: [1] }))).toEqual({
-      1: [5],
+  it("should refuse an open that names time", async () => {
+    await expect(
+      openWrite(["time", "d"], [indexPayload(1, "time"), stored], [1]),
+    ).rejects.toThrow(
+      '"time" is not a channel. Writes take time under "time", and frame.time(channel) gives a channel\'s time.',
+    );
+  });
+
+  it("should write a channel named time by its key", async () => {
+    const adapter = await openWrite(
+      [5, "d"],
+      [payload(5, 1, { name: "time" }), stored],
+      [1],
+    );
+    expect(columns(await adapter.adapt({ time: [5n], 5: [7], d: [1] }))).toEqual({
+      5: [7],
       3: [1],
+      1: [5],
     });
-    expect(columns(await adapter.adapt("time", [6n]))).toEqual({ 1: [6] });
   });
 
   it.each<[string, Record<string, CrudeSeries>]>([

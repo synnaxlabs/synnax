@@ -15,7 +15,7 @@ import {
   type panel,
   video,
 } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -28,16 +28,20 @@ import { createConsoleWrapper, resolveFocusedTab, selectTestProject } from "@/te
 const client = createTestClient();
 
 const createIndexed = async () => {
-  const index = await client.channels.create({
-    name: uniqueName("time"),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  });
-  const data = await client.channels.create({
-    name: uniqueName("data"),
-    dataType: DataType.FLOAT32,
-    index: index.key,
-  });
+  const [index] = await createOldChannels(client, [
+    {
+      name: uniqueName("time"),
+      dataType: DataType.TIMESTAMP,
+      isIndex: true,
+    },
+  ]);
+  const [data] = await createOldChannels(client, [
+    {
+      name: uniqueName("data"),
+      dataType: DataType.FLOAT32,
+      index: index.key,
+    },
+  ]);
   return { index, data };
 };
 

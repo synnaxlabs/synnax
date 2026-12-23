@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, type lineplot, ranger } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Ranger } from "@synnaxlabs/pluto";
 import {
@@ -634,11 +634,13 @@ describe("lineplot/toolbar/Data", () => {
   });
 
   it("clears the X channel with the clear button on its icon", async () => {
-    const index = await client.channels.create({
-      name: uniqueName("x_index"),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
+    const [index] = await createOldChannels(client, [
+      {
+        name: uniqueName("x_index"),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      },
+    ]);
     const { key } = await renderLinePlot(Toolbar, {
       linePlot: { channels: { x1: index.key } },
     });
@@ -659,12 +661,14 @@ describe("lineplot/toolbar/Data", () => {
 
   it("leaves the bytes channels out of the Y axis channel list", async () => {
     const prefix = uniqueName("plottable");
-    const index = await client.channels.create({
-      name: `${prefix}_time`,
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
-    const [numeric, bytes] = await client.channels.create([
+    const [index] = await createOldChannels(client, [
+      {
+        name: `${prefix}_time`,
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      },
+    ]);
+    const [numeric, bytes] = await createOldChannels(client, [
       { name: `${prefix}_numeric`, dataType: DataType.FLOAT32, index: index.key },
       { name: `${prefix}_bytes`, dataType: DataType.BYTES, index: index.key },
     ]);
@@ -680,16 +684,20 @@ describe("lineplot/toolbar/Data", () => {
 
   it("plots against the values of a channel picked for X", async () => {
     const prefix = uniqueName("x_pick");
-    const index = await client.channels.create({
-      name: `${prefix}_time`,
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
-    const data = await client.channels.create({
-      name: `${prefix}_data`,
-      dataType: DataType.FLOAT32,
-      index: index.key,
-    });
+    const [index] = await createOldChannels(client, [
+      {
+        name: `${prefix}_time`,
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      },
+    ]);
+    const [data] = await createOldChannels(client, [
+      {
+        name: `${prefix}_data`,
+        dataType: DataType.FLOAT32,
+        index: index.key,
+      },
+    ]);
     const { key } = await renderData();
     fireEvent.click(within(getInputItem("X1")).getByRole("button"));
     fireEvent.change(await screen.findByPlaceholderText("Search channels..."), {
@@ -704,11 +712,13 @@ describe("lineplot/toolbar/Data", () => {
   });
 
   it("returns the X channel to time with the pinned time option", async () => {
-    const index = await client.channels.create({
-      name: uniqueName("x_index"),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
+    const [index] = await createOldChannels(client, [
+      {
+        name: uniqueName("x_index"),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      },
+    ]);
     const { key } = await renderLinePlot(Toolbar, {
       linePlot: { channels: { x1: index.key } },
     });

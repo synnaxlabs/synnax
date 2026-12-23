@@ -9,6 +9,7 @@
 
 import { DataType, sift, task } from "@synnaxlabs/client";
 import {
+  createOldChannels,
   createTestClient,
   newCalculatedChannel,
   newIndexedPair,
@@ -259,16 +260,20 @@ describe("Sift stream form", () => {
 
   it("should not list calculated channels, which the Core does not store", async () => {
     const prefix = uniqueName("sift_stored");
-    const index = await client.channels.create({
-      name: `${prefix}_time`,
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
-    const data = await client.channels.create({
-      name: `${prefix}_data`,
-      dataType: DataType.FLOAT64,
-      index: index.key,
-    });
+    const [index] = await createOldChannels(client, [
+      {
+        name: `${prefix}_time`,
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      },
+    ]);
+    const [data] = await createOldChannels(client, [
+      {
+        name: `${prefix}_data`,
+        dataType: DataType.FLOAT64,
+        index: index.key,
+      },
+    ]);
     await newCalculatedChannel(client, `return ${data.name} * 2`, `${prefix}_calc`);
     await renderStream();
     fireEvent.click(screen.getByText("Select channels to send"));

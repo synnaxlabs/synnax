@@ -36,6 +36,7 @@ import {
   ValidationError,
 } from "@/index";
 import {
+  createOldChannels,
   createTestClient,
   newIndexedPair,
   randomSeries,
@@ -79,11 +80,13 @@ describe("Writer", () => {
 
     test("should store each sample of each key written before its stamp at its own time", async () => {
       const [index, data] = await newIndexedPair(client);
-      const text = await client.channels.create({
-        name: `${data.name}_text`,
-        dataType: DataType.STRING,
-        index: index.key,
-      });
+      const [text] = await createOldChannels(client, [
+        {
+          name: `${data.name}_text`,
+          dataType: DataType.STRING,
+          index: index.key,
+        },
+      ]);
       const values = Array.from({ length: 10 }, (_, i) => i);
       const texts = values.map((v) => `s${v}`);
       const dataWriter = await client.openWriter({
@@ -214,11 +217,13 @@ describe("Writer", () => {
 
     test("should send one time for two groups that share an index channel", async () => {
       const [index, a] = await newIndexedPair(client);
-      const b = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [b] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: DataType.FLOAT64,
+          index: index.key,
+        },
+      ]);
       await using writer = await client.openWriter({
         start: TimeStamp.seconds(1),
         channels: [a, b],
@@ -248,11 +253,13 @@ describe("Writer", () => {
       const [, a] = await newIndexedPair(client);
       const [indexB, b] = await newIndexedPair(client);
       const [indexC, c] = await newIndexedPair(client);
-      const d = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: indexB.key,
-      });
+      const [d] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: DataType.FLOAT64,
+          index: indexB.key,
+        },
+      ]);
       await using writer = await client.openWriter({
         start: TimeStamp.seconds(1),
         channels: [a, b, c, d],
@@ -279,11 +286,13 @@ describe("Writer", () => {
         time: stamps(1, 3),
         [source.key]: [1, 2, 3],
       });
-      const derived = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [derived] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: DataType.FLOAT64,
+          index: index.key,
+        },
+      ]);
       await using writer = await client.openWriter({
         start: TimeStamp.seconds(1),
         channels: derived,
@@ -563,17 +572,21 @@ describe("Writer", () => {
     });
 
     test("write with out of order timestamp", async () => {
-      const indexCh = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
+      const [indexCh] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: DataType.TIMESTAMP,
+          isIndex: true,
+        },
+      ]);
 
-      const dataCh = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: indexCh.key,
-      });
+      const [dataCh] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: DataType.FLOAT64,
+          index: indexCh.key,
+        },
+      ]);
 
       const writer = await client.openWriter({
         start: TimeStamp.seconds(1),
@@ -1172,12 +1185,14 @@ describe("Writer", () => {
 
     test("write mixed fixed and variable channels", async () => {
       const [index, floatCh] = await newIndexedPair(client, DataType.FLOAT64);
-      const strCh = await client.channels.create({
-        name: id.create(),
-        index: index.key,
-        dataType: DataType.STRING,
-        leaseholder: 1,
-      });
+      const [strCh] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          index: index.key,
+          dataType: DataType.STRING,
+          leaseholder: 1,
+        },
+      ]);
       await writeAndCommit([index, floatCh, strCh], {
         [index.key]: secondsLinspace(1, 3),
         [floatCh.key]: new Float64Array([1.1, 2.2, 3.3]),

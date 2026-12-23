@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, modbus, type Synnax, type task } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -73,16 +73,20 @@ const createIndexedCoil = async (): Promise<{
   index: channel.Key;
   channel: channel.Key;
 }> => {
-  const index = await client.channels.create({
-    name: uniqueName("modbus_time"),
-    dataType: "timestamp",
-    isIndex: true,
-  });
-  const ch = await client.channels.create({
-    name: uniqueName("modbus_coil"),
-    dataType: "uint8",
-    index: index.key,
-  });
+  const [index] = await createOldChannels(client, [
+    {
+      name: uniqueName("modbus_time"),
+      dataType: "timestamp",
+      isIndex: true,
+    },
+  ]);
+  const [ch] = await createOldChannels(client, [
+    {
+      name: uniqueName("modbus_coil"),
+      dataType: "uint8",
+      index: index.key,
+    },
+  ]);
   return { index: index.key, channel: ch.key };
 };
 

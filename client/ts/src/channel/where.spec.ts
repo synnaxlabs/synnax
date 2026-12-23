@@ -15,6 +15,7 @@ import { framer } from "@/framer";
 import { group } from "@/group";
 import {
   createChannelGroup,
+  createOldChannels,
   createTestClient,
   createTestClientWithPolicy,
   newCalculatedChannel,
@@ -44,7 +45,8 @@ describe("Where", () => {
         target: "/channel/retrieve",
         prepare: async (records) => {
           const create = async (batch: typeof records) => {
-            const created = await client.channels.create(
+            const created = await createOldChannels(
+              client,
               batch.map(([, ch]) => ({
                 name: `where_${id.create()}`,
                 dataType: ch.dataType,

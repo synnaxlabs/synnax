@@ -8,7 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, DataType } from "@synnaxlabs/client";
-import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
+import {
+  createOldChannels,
+  createTestClient,
+  RoleClients,
+} from "@synnaxlabs/client/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -52,12 +56,14 @@ const createGroupedChannel = async (
 ): Promise<{ ch: channel.Channel; groupName: string }> => {
   const groupName = uniqueName("grp");
   const grp = await client.groups.create({ scope: "channel", name: groupName });
-  const ch = await client.channels.create({
-    name,
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-    group: grp.key,
-  });
+  const [ch] = await createOldChannels(client, [
+    {
+      name,
+      dataType: DataType.TIMESTAMP,
+      isIndex: true,
+      group: grp.key,
+    },
+  ]);
   return { ch, groupName };
 };
 

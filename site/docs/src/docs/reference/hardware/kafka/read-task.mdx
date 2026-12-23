@@ -91,19 +91,15 @@ message** on a record when one key carries more than one message.
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create one index channel for each message first, and an
-ICD that holds the message.
+Python does not create channels. Create the channels and the ICD first.
 
 ```python
 import synnax as sy
 from synnax import icd, kafka
 
 cluster = client.kafka.clusters.retrieve(name="Plant cluster")
-time = client.channels.create(
-    name="oven_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
 temperature = client.channels.create(
-    name="oven_temperature", index=time.key, data_type=sy.DataType.FLOAT64
+    name="oven_temperature", data_type=sy.DataType.FLOAT64
 )
 
 field = icd.FloatJSONField(name="temperature", pointer="/temperature")
@@ -142,8 +138,7 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create one index channel for each message first,
-and an ICD that holds the message.
+TypeScript does not create channels. Create the channels and the ICD first.
 
 ```typescript
 import { icd, kafka } from "@synnaxlabs/client";
@@ -151,14 +146,8 @@ import { icd, kafka } from "@synnaxlabs/client";
 const [cluster] = await client.kafka.clusters.retrieve({
   where: { name: { eq: "Plant cluster" } },
 });
-const time = await client.channels.create({
-  name: "oven_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const temperature = await client.channels.create({
   name: "oven_temperature",
-  index: time.key,
   dataType: "float64",
 });
 

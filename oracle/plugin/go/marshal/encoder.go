@@ -406,10 +406,12 @@ func (b *encoderBuilder) processFields(
 			if f.Type.TypeParam.HasDefault() {
 				f.Type = *f.Type.TypeParam.Default
 			} else {
+				// An optional field holds a *T, which takes the EncodeOrc of T but
+				// whose address, a **T, has no DecodeOrc, so it goes as JSON both ways.
 				if err := b.processTypeParamField(
 					getPath,
 					setPath,
-					marshalDirective == "json_only",
+					marshalDirective == "json_only" || f.Optional,
 				); err != nil {
 					return err
 				}

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { kafka } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
 import { DataType, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
@@ -30,16 +30,20 @@ const read = (overrides: Partial<kafka.cluster.Read> = {}): kafka.cluster.Read =
 
 /** Creates an index channel and a float channel on it. */
 const createIndexed = async () => {
-  const index = await client.channels.create({
-    name: uniqueName("time"),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  });
-  const data = await client.channels.create({
-    name: uniqueName("value"),
-    dataType: DataType.FLOAT64,
-    index: index.key,
-  });
+  const [index] = await createOldChannels(client, [
+    {
+      name: uniqueName("time"),
+      dataType: DataType.TIMESTAMP,
+      isIndex: true,
+    },
+  ]);
+  const [data] = await createOldChannels(client, [
+    {
+      name: uniqueName("value"),
+      dataType: DataType.FLOAT64,
+      index: index.key,
+    },
+  ]);
   return { index, data };
 };
 

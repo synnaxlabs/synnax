@@ -68,12 +68,7 @@ import synnax as sy
 from synnax import ni
 
 dev = client.ni.devices.retrieve(key="<device key>")
-time = client.channels.create(
-    name="dev1_di_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-limit = client.channels.create(
-    name="limit_switch", index=time.key, data_type=sy.DataType.UINT8
-)
+limit = client.channels.create(name="limit_switch", data_type=sy.DataType.UINT8)
 
 task = ni.DigitalReadTask(
     name="Limit switches",
@@ -94,14 +89,8 @@ TypeScript does not create channels. Create them first.
 import { ni } from "@synnaxlabs/client";
 
 const dev = await client.ni.devices.retrieve({ key: "<device key>" });
-const time = await client.channels.create({
-  name: "dev1_di_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const limit = await client.channels.create({
   name: "limit_switch",
-  index: time.key,
   dataType: "uint8",
 });
 

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
@@ -18,7 +18,7 @@ const client = createTestClient();
 
 describe("UDP.Socket.CHANNELS", async () => {
   const rack = await client.racks.create({ name: uniqueName("udp_rack") });
-  const [index, field, a, b] = await client.channels.create([
+  const [index, field, a, b] = await createOldChannels(client, [
     { name: uniqueName("udp_time"), dataType: "timestamp", isIndex: true },
     { name: uniqueName("udp_field"), dataType: "float64", virtual: true },
     { name: uniqueName("udp_a"), dataType: "float64", virtual: true },
