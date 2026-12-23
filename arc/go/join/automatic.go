@@ -206,10 +206,12 @@ func (j *Join) arrive(i int) {
 	in.quietFrom = in.arrived
 }
 
-// start counts the stop time of each input that has not pushed from the first push of a
-// fast one. So inputs that were all quiet since the join's start wait for each other. A
-// push of a slow input, such as a button, does not start the wait again.
-func (j *Join) start() {
+// restartStops counts the stop time of each input that has not pushed from the first
+// push of a fast one. So inputs that were all quiet since the join's start wait for
+// each other. A push of a slow input, such as a button, does not restart them. Next
+// calls it,
+// as an input can also become fast by a load after its push.
+func (j *Join) restartStops() {
 	a := j.auto
 	for i := range a.inputs {
 		if !a.inputs[i].pushed || !j.fast(i) {
@@ -276,7 +278,7 @@ func (j *Join) nextAutomatic(until telem.TimeStamp, out *Output) {
 	a := j.auto
 	a.until, a.wake = until, 0
 	if j.live && !a.started {
-		j.start()
+		j.restartStops()
 	}
 	for {
 		if n := j.together(until); n > 0 {
@@ -469,12 +471,7 @@ func (j *Join) emitTogether(n int, out *Output) {
 	n = int(min(int64(n), 1<<32-int64(alignment.SampleIndex())))
 	stamps := first.stamps[first.first : first.first+n]
 	run := j.runAt(out, alignment, stamps[0])
-	j.record(run, telem.AlignmentStretch{First: alignment, Step: 1, Count: n})
-	run.Time.Data = append(
-		run.Time.Data,
-		unsafe.CastSlice[telem.TimeStamp, byte](stamps)...,
-	)
-	run.Time.TimeRange.End = after(stamps[n-1])
+	j.emitStamps(run, alignment, 1, stamps)
 	for i, in := range j.inputs {
 		values := &run.Values[i]
 		start := in.first * in.density
@@ -488,7 +485,6 @@ func (j *Join) emitTogether(n int, out *Output) {
 		in.skip(n)
 	}
 	a.passed = first.heldStamp
-	j.last, j.joined = alignment+telem.Alignment(n-1), true
 }
 
 // lead returns the input that leads at stamp, with place -1 when none does. It returns

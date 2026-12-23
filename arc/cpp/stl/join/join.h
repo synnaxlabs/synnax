@@ -345,9 +345,9 @@ class Join {
     void arrive(size_t i);
     /// @brief counts the stop time of each input that has not pushed from the first
     /// push of a fast one. So inputs that were all quiet since the join's start wait
-    /// for each other. A push of a slow input, such as a button, does not start the
-    /// wait again.
-    void start();
+    /// for each other. A push of a slow input, such as a button, does not restart
+    /// them. next calls it, as an input can also become fast by a load after its push.
+    void restart_stops();
     /// @brief leaves the pause that a push of input i ends out of the stop times. A
     /// pause is the time since the last push of a fast input, when i is fast and each
     /// fast input that has pushed is past its limit, which counts from quiet_from. An

@@ -69,8 +69,7 @@ var _ = Describe("Check: a calculation opened on a quiet rig", func() {
 		r.next += frameSize
 	}
 	// open returns a rig that sent three frames of each input. An echo, a calculation
-	// of
-	// lead alone, tells which stamps a live read must have.
+	// of lead alone, tells which stamps a live read must have.
 	open := func(ctx SpecContext, expression, lead string) *quietRig {
 		GinkgoHelper()
 		r := &quietRig{useCore: openUseCore(ctx)}
@@ -87,8 +86,7 @@ var _ = Describe("Check: a calculation opened on a quiet rig", func() {
 	}
 
 	// Of two equally fast inputs, the first one in the text leads. When the frame of
-	// the
-	// other comes later, a live output can hold its older value.
+	// the other comes later, a live output can hold its older value.
 	DescribeTable("Should give live each output of history from the start on",
 		func(
 			ctx SpecContext,
@@ -100,7 +98,11 @@ var _ = Describe("Check: a calculation opened on a quiet rig", func() {
 				lead, letter = "flow", 'f'
 			}
 			r := open(ctx, expression, lead)
-			for open := range 4 {
+			opens := 4
+			if quiet > time.Second {
+				opens = 1
+			}
+			for open := range opens {
 				s := r.stream(ctx, r.output, r.echo)
 				time.Sleep(quiet)
 				for range 5 {

@@ -16,7 +16,6 @@ import (
 	"sort"
 
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/unsafe"
 )
 
 // widest is the most by which the median of an input that leads alone can change over a
@@ -410,13 +409,7 @@ func (j *Join) emitEqual(place int, end telem.TimeStamp, out *Output) int {
 		j.auto.inputs[i].held.alignment = in.alignments[to-1]
 		in.skip(n - 1)
 	}
-	j.record(run, telem.AlignmentStretch{First: number, Step: step, Count: n})
-	run.Time.Data = append(
-		run.Time.Data,
-		unsafe.CastSlice[telem.TimeStamp, byte](stamps[:n])...,
-	)
-	run.Time.TimeRange.End = after(stamps[n-1])
-	j.last, j.joined = number+telem.Alignment(n-1)*step, true
+	j.emitStamps(run, number, step, stamps[:n])
 	return n
 }
 
@@ -458,13 +451,7 @@ func (j *Join) emitLed(place int, end telem.TimeStamp, size int, out *Output) in
 		run.Values[i].Data = in.appendAt(run.Values[i].Data, stamps)
 	}
 	j.passSettled(stamps[n-1])
-	j.record(run, telem.AlignmentStretch{First: number, Step: step, Count: n})
-	run.Time.Data = append(
-		run.Time.Data,
-		unsafe.CastSlice[telem.TimeStamp, byte](stamps)...,
-	)
-	run.Time.TimeRange.End = after(stamps[n-1])
-	j.last, j.joined = number+telem.Alignment(n-1)*step, true
+	j.emitStamps(run, number, step, stamps)
 	return n
 }
 
