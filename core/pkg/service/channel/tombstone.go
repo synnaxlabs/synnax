@@ -107,8 +107,9 @@ func (s *Service) hasTombstone(
 	name string,
 	g *group.Key,
 ) (bool, error) {
-	_, found, err := s.tombstones.paths.Key(ctx, snap, pathOf(name, g))
-	return found, err
+	return s.tombstones.table.NewRetrieve().
+		Where(s.tombstones.paths.Filter(pathOf(name, g))).
+		Exists(ctx, snap)
 }
 
 // DeleteTombstones deletes the tombstones of the channels deleted from groups.
