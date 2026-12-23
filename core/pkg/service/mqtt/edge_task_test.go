@@ -640,7 +640,7 @@ var _ = Describe("Edge task", func() {
 					g.Expect(values()).To(ContainElement(five))
 				}).Should(Succeed())
 				Expect(old.Close()).To(Succeed())
-				stream(ctx, channel.Channel{}, ch, telem.NewSeriesV(7.0, 2.5),
+				stream(ctx, ch, telem.NewSeriesV(7.0, 2.5),
 					func(g Gomega, _ []telem.TimeStamp) {
 						g.Expect(values()).To(ContainElement(seven))
 						stat := taskStatus(ctx, t)
@@ -663,7 +663,6 @@ var _ = Describe("Edge task", func() {
 				_, t := start(ctx, edgeConfig(dev, edgeTag("count", ch, "int32")))
 				stream(
 					ctx,
-					channel.Channel{},
 					ch,
 					telem.NewSeriesV(1.5),
 					func(g Gomega, _ []telem.TimeStamp) {

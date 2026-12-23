@@ -370,7 +370,9 @@ var _ = Describe("Write task with targets", func() {
 			// stamps writes source, and commands writes data at the times of source.
 			stamps, commands *framer.Writer
 		)
-		BeforeEach(func(ctx SpecContext) {
+		// open starts the task and opens both writers.
+		open := func(ctx context.Context) {
+			GinkgoHelper()
 			source = createChannel(ctx, telem.Float64T)
 			data = createChannel(ctx, telem.Float64T)
 			dev := createCluster(ctx, clusterProperties())
@@ -382,7 +384,7 @@ var _ = Describe("Write task with targets", func() {
 				},
 			})
 			// A stamp must be stored before the commands that take it arrive.
-			stamps = MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+			stamps = MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 				Keys:           channel.Keys{source.Key()},
 				Start:          stamp,
 				ControlSubject: testSubject,
@@ -391,14 +393,28 @@ var _ = Describe("Write task with targets", func() {
 			Expect(MustSucceed(stamps.Write(timed(
 				stamps, source, []telem.TimeStamp{stamp}, telem.NewSeriesV(0.0),
 			)))).To(BeTrue())
-			commands = MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+			commands = MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 				Keys:           channel.Keys{data.Key()},
 				TimeOf:         source.Key(),
 				Start:          stamp,
 				ControlSubject: testSubject,
 				Sync:           new(true),
 			}))
-		})
+		}
+
+		// finish gives the last command its time, one second after stamp, and closes
+		// both writers.
+		finish := func() {
+			GinkgoHelper()
+			Expect(MustSucceed(stamps.Write(timed(
+				stamps,
+				source,
+				[]telem.TimeStamp{stamp + telem.SecondTS},
+				telem.NewSeriesV(0.0),
+			)))).To(BeTrue())
+			Expect(stamps.Close()).To(Succeed())
+			Expect(commands.Close()).To(Succeed())
+		}
 
 		expectOneSkipped := func(ctx context.Context) {
 			GinkgoHelper()
@@ -416,6 +432,7 @@ var _ = Describe("Write task with targets", func() {
 		It("Should drop a command that arrives without its time", func(
 			ctx SpecContext,
 		) {
+			open(ctx)
 			Expect(MustSucceed(commands.Write(
 				frame.NewUnary(data.Key(), telem.NewSeriesV(1.5, 2.5)),
 			))).To(BeTrue())
@@ -423,24 +440,21 @@ var _ = Describe("Write task with targets", func() {
 			Expect(decode(recs[0])).To(Equal(map[string]any{"value": 1.5}))
 			Expect(recs[0].Timestamp.UnixMilli()).To(Equal(int64(20_000)))
 			expectOneSkipped(ctx)
+			finish()
 		})
 
 		It("Should not send a dropped command when its time arrives", func(
 			ctx SpecContext,
 		) {
+			open(ctx)
 			for _, v := range []float64{1.5, 2.5} {
 				Expect(MustSucceed(commands.Write(
 					frame.NewUnary(data.Key(), telem.NewSeriesV(v)),
 				))).To(BeTrue())
 			}
 			expectOneSkipped(ctx)
-			later := stamp + telem.SecondTS
-			Expect(MustSucceed(stamps.Write(timed(
-				stamps, source, []telem.TimeStamp{later}, telem.NewSeriesV(0.0),
-			)))).To(BeTrue())
-			Expect(stamps.Close()).To(Succeed())
-			Expect(commands.Close()).To(Succeed())
-			last := later + telem.SecondTS
+			finish()
+			last := stamp + 2*telem.SecondTS
 			writeFrame(ctx, data, []telem.TimeStamp{last}, telem.NewSeriesV(3.5))
 			recs := consume(ctx, topic, 2)
 			Expect(decode(recs[0])).To(Equal(map[string]any{"value": 1.5}))
