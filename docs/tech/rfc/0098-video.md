@@ -269,7 +269,7 @@ Open: how a reader asks for it. By default, the camera task writes the time of e
 keyframe to a small channel of its own. `SeekLE` on that channel then finds a keyframe,
 with no iterator command for video and no change to the segments. The answer comes
 before Phase 12, which writes that channel. `last_key` has no reader without a keyframe
-seek, so if it passes the measurement below, Phase 13 adds one that keeps principle 4.
+seek, so if it passes the measurement below, Phase 11 adds one that keeps principle 4.
 
 What each layout reads, at 10 Mbit/s and 30 fps, with a keyframe 10 times the size of
 another frame (calculated, not measured):
