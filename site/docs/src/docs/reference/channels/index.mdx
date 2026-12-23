@@ -159,9 +159,10 @@ Three kinds of channel can stay in place of an index channel:
 - **A `timestamp` channel whose name ends in `_extra`** -> the index channel held times
   at which no data channel has a sample.
 - **The index channel itself, as a `timestamp` channel** -> a task writes it, or it held
-  samples and none of its data channels did. When an automation must stop because of it,
-  the channel gets a new name, such as `tank_time_2`. The task and the views use the
-  channel under its new name.
+  samples and none of its data channels did.
+
+When an automation must stop because of the index channel, the channel that stays gets a
+new name, such as `tank_time_2`. The tasks and the views use it under that name.
 
 Channels that you write together share their times, and Synnax stores those times once.
 Here, one write gives the samples of two channels:
