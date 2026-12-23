@@ -842,7 +842,8 @@ var _ = Describe("Cutover", func() {
 		}
 		node := func(name string) string { return "ns=2;s=" + name }
 
-		migrate := func(ctx SpecContext, entries []entry) opcua.ReadConfig {
+		// store stores a v1 config with entries, and returns its key.
+		store := func(ctx SpecContext, entries []entry) uuid.UUID {
 			GinkgoHelper()
 			var old v1.ReadConfig
 			old.Key = uuid.New()
@@ -864,15 +865,176 @@ var _ = Describe("Cutover", func() {
 				Entry(&old).
 				Exec(ctx, e.db)).To(Succeed())
 			Expect(stored.Close()).To(Succeed())
-			svc := MustSucceed(opcua.OpenService(ctx, serviceConfig()))
-			Expect(svc.Close()).To(Succeed())
+			return old.Key
+		}
+
+		// read returns the stored config with key.
+		read := func(ctx SpecContext, key uuid.UUID) opcua.ReadConfig {
+			GinkgoHelper()
 			got := new(opcua.ReadConfig)
 			Expect(gorp.NewRetrieve[uuid.UUID, *opcua.ReadConfig]().
-				Where(gorp.MatchKeys[uuid.UUID, *opcua.ReadConfig](old.Key)).
+				Where(gorp.MatchKeys[uuid.UUID, *opcua.ReadConfig](key)).
 				Entry(&got).
 				Exec(ctx, e.db)).To(Succeed())
 			return *got
 		}
+
+		migrate := func(ctx SpecContext, entries []entry) opcua.ReadConfig {
+			GinkgoHelper()
+			key := store(ctx, entries)
+			svc := MustSucceed(opcua.OpenService(ctx, serviceConfig()))
+			Expect(svc.Close()).To(Succeed())
+			return read(ctx, key)
+		}
+
+		// part is a config after TimeMigration: the node of its time, or "" for none,
+		// and the nodes of its entries.
+		type part struct {
+			time    string
+			entries []string
+		}
+		partOf := func(c opcua.ReadConfig) part {
+			var p part
+			if c.Time != nil {
+				p.time = c.Time.NodeID
+			}
+			for _, ch := range c.Channels {
+				p.entries = append(p.entries, ch.NodeID)
+			}
+			return p
+		}
+
+		DescribeTable("Should give each stored config one time",
+			func(ctx SpecContext, in []entry, want ...part) {
+				key := store(ctx, in)
+				svc := open(ctx)
+				var added []uuid.UUID
+				split := config.SplitTask(func(
+					_ context.Context,
+					_ gorp.Tx,
+					from uuid.UUID,
+					configs ...msgpack.EncodedJSON,
+				) ([]uuid.UUID, error) {
+					Expect(from).To(Equal(key))
+					for range configs {
+						added = append(added, uuid.New())
+					}
+					return added, nil
+				})
+				Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.TimeMigration(split).
+						Run(ctx, tx, alamos.Instrumentation{})
+				})).To(Succeed())
+				first := read(ctx, key)
+				got := []part{partOf(first)}
+				for _, k := range added {
+					c := read(ctx, k)
+					Expect(c.SampleRate).To(Equal(first.SampleRate))
+					Expect(c.StreamRate).To(Equal(first.StreamRate))
+					got = append(got, partOf(c))
+				}
+				for i := range want {
+					if want[i].time != "" {
+						want[i].time = node(want[i].time)
+					}
+					for j, name := range want[i].entries {
+						want[i].entries[j] = node(name)
+					}
+				}
+				Expect(got).To(Equal(want))
+			},
+			Entry("with one time node",
+				[]entry{{name: "A"}, {name: "a"}},
+				part{time: "A", entries: []string{"a"}},
+			),
+			Entry("with two time nodes that time data, in two tasks",
+				[]entry{{name: "A"}, {name: "a"}, {name: "B"}, {name: "b"}},
+				part{time: "A", entries: []string{"a"}},
+				part{time: "B", entries: []string{"b"}},
+			),
+			Entry("with a time node and data that the Driver stamped, in two tasks",
+				[]entry{{name: "b"}, {name: "A"}, {name: "a"}},
+				part{time: "A", entries: []string{"a"}},
+				part{entries: []string{"b"}},
+			),
+			Entry("with data on two indexes that the Driver stamped, in one task",
+				[]entry{{name: "a"}, {name: "b"}},
+				part{entries: []string{"a", "b"}},
+			),
+			Entry("with a time node that times no entry, which stays an entry",
+				[]entry{{name: "A"}, {name: "b"}},
+				part{entries: []string{"A", "b"}},
+			),
+			Entry("with entries that have no time of their own, in the first task",
+				[]entry{
+					{name: "draft"},
+					{name: "gone"},
+					{name: "virt"},
+					{name: "A"},
+					{name: "a"},
+					{name: "B"},
+					{name: "b"},
+				},
+				part{time: "A", entries: []string{"draft", "gone", "virt", "a"}},
+				part{time: "B", entries: []string{"b"}},
+			),
+			Entry("with a disabled time node, whose data the Driver stamped",
+				[]entry{
+					{name: "A"}, {name: "a"}, {name: "B", disabled: true}, {name: "b"},
+				},
+				part{time: "A", entries: []string{"a", "B"}},
+				part{entries: []string{"b"}},
+			),
+		)
+
+		It("Should disable the entries of an import that have a second time", func(
+			ctx SpecContext,
+		) {
+			svc := open(ctx)
+			data := func(name, label string) map[string]any {
+				return map[string]any{
+					"key": name, "name": label,
+					"node_id": node(name), "channel": keys[name],
+				}
+			}
+			in := msgpack.EncodedJSON{"channels": []any{
+				data("A", "Times"), data("a", "Pressure"),
+				data("B", ""), data("b", "Flow"),
+			}}
+			decoded := MustSucceed(svc.Read.Decode(ctx, v2.Version, in))
+			var out msgpack.EncodedJSON
+			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				out, err = decoded.Import(ctx, tx, "Tank farm")
+				return err
+			})).To(Succeed())
+			Expect(out["time"]).To(HaveKeyWithValue("node_id", node("A")))
+			Expect(out["channels"]).To(HaveExactElements(
+				SatisfyAll(
+					HaveKeyWithValue("node_id", node("a")),
+					HaveKeyWithValue("disabled", false),
+				),
+				SatisfyAll(
+					HaveKeyWithValue("node_id", node("B")),
+					HaveKeyWithValue("disabled", true),
+				),
+				SatisfyAll(
+					HaveKeyWithValue("node_id", node("b")),
+					HaveKeyWithValue("disabled", true),
+				),
+			))
+			var stats []status.Status[any]
+			Expect(e.statuses.NewRetrieve[any]().
+				Entries(&stats).
+				Exec(ctx, e.db)).To(Succeed())
+			Expect(stats).To(ContainElement(SatisfyAll(
+				HaveField("Name", "Tank farm"),
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Message", "Imported a task with some channels disabled"),
+				HaveField("Description", ContainSubstring(
+					`disabled: "`+node("B")+`", "Flow"`,
+				)),
+			)))
+		})
 
 		DescribeTable("Should keep the time source of a v0.62 task",
 			func(ctx SpecContext, in []entry, time string, want []entry) {

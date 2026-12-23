@@ -1012,8 +1012,12 @@ var _ = Describe("Service", func() {
 			decoding  *config.Service[arctask.Config, *arctask.Config]
 			reconcile func(context.Context, gorp.Tx, *arctask.Config) error
 			upgrade   func(*arctask.Config)
+			// imported holds the name that each call of ImportEntry got.
+			imported  []string
+			importErr error
 		)
 		BeforeEach(func(ctx SpecContext) {
+			imported, importErr = nil, nil
 			upgrade = func(*arctask.Config) {}
 			reconcile = func(context.Context, gorp.Tx, *arctask.Config) error {
 				return errors.New("ran the reconcile hook in Decode")
@@ -1038,6 +1042,16 @@ var _ = Describe("Service", func() {
 					) error {
 						return reconcile(ctx, tx, c)
 					},
+					ImportEntry: func(
+						_ context.Context,
+						_ gorp.Tx,
+						name string,
+						c *arctask.Config,
+					) error {
+						imported = append(imported, name)
+						c.Performance = arctask.PerformanceLow
+						return importErr
+					},
 					Legacy: &legacy.Rewrite{
 						Post: func(cfg msgpack.EncodedJSON) {
 							legacy.RenameKey(cfg, "module", "arc_key")
@@ -1051,6 +1065,41 @@ var _ = Describe("Service", func() {
 					},
 				},
 			))
+		})
+
+		It("Should change an older entry on an import alone, after it reconciles", func(
+			ctx SpecContext,
+		) {
+			reconcile = infallible(func(c *arctask.Config) {
+				c.Performance = arctask.PerformanceHigh
+			})
+			decoded := MustSucceed(decoding.Decode(ctx, 0, msgpack.EncodedJSON{
+				"module": uuid.New().String(),
+			}))
+			Expect(decoded.Normalize(ctx, db)).
+				To(HaveKeyWithValue("performance", string(arctask.PerformanceHigh)))
+			Expect(imported).To(BeEmpty())
+			Expect(decoded.Import(ctx, db, "Tank farm")).
+				To(HaveKeyWithValue("performance", string(arctask.PerformanceLow)))
+			Expect(imported).To(Equal([]string{"Tank farm"}))
+		})
+
+		It("Should import an entry of the latest version as it normalizes it", func(
+			ctx SpecContext,
+		) {
+			decoded := MustSucceed(decoding.Decode(
+				ctx, arcversions.Latest, msgpack.EncodedJSON{},
+			))
+			Expect(decoded.Import(ctx, db, "Tank farm")).
+				To(Equal(MustSucceed(decoded.Normalize(ctx, db))))
+			Expect(imported).To(BeEmpty())
+		})
+
+		It("Should return the error of an import", func(ctx SpecContext) {
+			importErr = errors.New("no import")
+			decoded := MustSucceed(decoding.Decode(ctx, 0, msgpack.EncodedJSON{}))
+			Expect(decoded.Import(ctx, db, "Tank farm")).
+				Error().To(MatchError(importErr))
 		})
 
 		It("Should defer reconciliation to Normalize", func(ctx SpecContext) {

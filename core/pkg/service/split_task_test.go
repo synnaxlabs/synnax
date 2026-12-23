@@ -1,0 +1,272 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package service_test
+
+import (
+	"context"
+	"encoding/json/v2"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/http"
+	"github.com/synnaxlabs/synnax/pkg/service/http/server"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
+	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+// timedReadConfig returns the v0.62 HTTP read config of two endpoints. The first has
+// two time fields, sent and received, with one value each, and the second has one time
+// field. chs holds each index channel before the channel that it times.
+func timedReadConfig(chs []channelv1.Channel, autoStart bool) map[string]any {
+	stamp := func(name string, ch channelv1.Channel) map[string]any {
+		return map[string]any{
+			"key":         name,
+			"name":        name,
+			"pointer":     "/" + name,
+			"channel":     ch.Key(),
+			"data_type":   "timestamp",
+			"time_format": "unix_ms",
+		}
+	}
+	value := func(name string, ch channelv1.Channel) map[string]any {
+		return map[string]any{
+			"key":       name,
+			"name":      name,
+			"pointer":   "/" + name,
+			"channel":   ch.Key(),
+			"data_type": "float32",
+		}
+	}
+	return map[string]any{
+		"device":     "weather-api",
+		"rate":       2,
+		"auto_start": autoStart,
+		"endpoints": []any{
+			map[string]any{
+				"key": "status", "method": "GET", "path": "/status", "index": "sent",
+				"fields": []any{
+					stamp("sent", chs[0]), value("pressure", chs[1]),
+					stamp("received", chs[2]), value("level", chs[3]),
+				},
+			},
+			map[string]any{
+				"key": "wind", "method": "GET", "path": "/wind", "index": "at",
+				"fields": []any{stamp("at", chs[4]), value("speed", chs[5])},
+			},
+		},
+	}
+}
+
+// storeTimedChannels stores the channels of timedReadConfig as v0.62 leaves them.
+func storeTimedChannels(ctx context.Context, n testutil.Node) []channelv1.Channel {
+	GinkgoHelper()
+	names := []string{
+		"sent_time", "pressure", "received_time", "level", "wind_time", "speed",
+	}
+	return storeV062(ctx, n, names, func(cs []channelv1.Channel) {
+		for i := 0; i < len(cs); i += 2 {
+			cs[i].DataType = telem.TimestampT
+			cs[i].IsIndex = true
+			cs[i].LocalIndex = cs[i].LocalKey
+			cs[i+1].LocalIndex = cs[i].LocalKey
+		}
+	})
+}
+
+// retrieveTasks returns the HTTP read tasks of l by name.
+func retrieveTasks(
+	ctx context.Context,
+	n testutil.Node,
+	l *service.Layer,
+) map[string]task.Task {
+	GinkgoHelper()
+	var tasks []task.Task
+	Expect(l.Task.NewRetrieve().
+		Where(task.MatchTypes("http_read")).
+		Entries(&tasks).
+		Exec(ctx, n.DB)).To(Succeed())
+	return lo.KeyBy(tasks, func(t task.Task) string { return t.Name })
+}
+
+// retrieveWarnings returns the warning statuses of l with message.
+func retrieveWarnings(
+	ctx context.Context,
+	n testutil.Node,
+	l *service.Layer,
+	message string,
+) []status.Status[any] {
+	GinkgoHelper()
+	var all []status.Status[any]
+	Expect(l.Status.NewRetrieve[any]().Entries(&all).Exec(ctx, n.DB)).To(Succeed())
+	return lo.Filter(all, func(s status.Status[any], _ int) bool {
+		return s.Variant == status.VariantWarning && s.Message == message
+	})
+}
+
+// readChannels returns the channels that each endpoint of the config of t writes, and
+// whether a field gives their time.
+func readChannels(
+	ctx context.Context,
+	n testutil.Node,
+	l *service.Layer,
+	t task.Task,
+) (http.ReadConfig, [][]channel.Key) {
+	GinkgoHelper()
+	var cfg http.ReadConfig
+	Expect(
+		MustSucceed(l.HTTP.Read.Read(ctx, n.DB, t.Key)).Unmarshal(&cfg),
+	).To(Succeed())
+	return cfg, lo.Map(cfg.Endpoints, func(
+		ep http.ReadEndpoint,
+		_ int,
+	) []channel.Key {
+		Expect(ep.Messages).To(HaveLen(1))
+		Expect(ep.Messages[0].Time).ToNot(BeNil())
+		keys := make([]channel.Key, len(ep.Messages[0].Bindings))
+		for i, b := range ep.Messages[0].Bindings {
+			keys[i] = b.Channel
+		}
+		return keys
+	})
+}
+
+var _ = Describe("Split of a task with two times", func() {
+	const splitMessage = "Split task by time"
+
+	var (
+		node    testutil.Node
+		rackKey rack.Key
+		chs     []channelv1.Channel
+	)
+	BeforeEach(func(ctx SpecContext) {
+		node, rackKey = newLegacyDeviceNode(ctx, device.Device{
+			Key:        "weather-api",
+			Location:   "api.example.com:8443",
+			Make:       "http",
+			Model:      "HTTP server",
+			Name:       "Weather API",
+			Properties: map[string]any{"version": 1, "secure": false},
+		})
+		chs = storeTimedChannels(ctx, node)
+	})
+
+	DescribeTable("Should move the second time of an HTTP endpoint to a new task",
+		func(ctx SpecContext, autoStart bool) {
+			markTaskChain(ctx, node.DB, "v62_task_drop_snapshot")
+			key := uuid.New()
+			Expect(gorp.WrapWriter[taskv4.Key, *taskv4.Task](node.DB).Set(
+				ctx,
+				&taskv4.Task{
+					Key:  key,
+					Rack: rackKey,
+					Name: "Weather",
+					Type: "http_read",
+				},
+			)).To(Succeed())
+			Expect(storeReadConfigV4(
+				ctx, node.DB, key, timedReadConfig(chs, autoStart),
+			)).To(Succeed())
+			layer := MustSucceed(svclayer.Open(ctx, node))
+
+			tasks := retrieveTasks(ctx, node, layer)
+			Expect(tasks).To(HaveLen(2))
+			first, second := tasks["Weather"], tasks["Weather (time 2)"]
+			Expect(first.Key).To(Equal(key))
+			Expect(second.Rack).To(HaveValue(Equal(rackKey)))
+			Expect(first.Rack).To(HaveValue(Equal(rackKey)))
+			firstCfg, firstReads := readChannels(ctx, node, layer, first)
+			secondCfg, secondReads := readChannels(ctx, node, layer, second)
+			Expect(firstReads).To(Equal([][]channel.Key{
+				{chs[1].Key()}, {chs[5].Key()},
+			}))
+			Expect(secondReads).To(Equal([][]channel.Key{{chs[3].Key()}}))
+			for _, cfg := range []http.ReadConfig{firstCfg, secondCfg} {
+				Expect(cfg.Device).
+					To(HaveValue(Equal(device.TypedKey("weather-api"))))
+				Expect(cfg.Rate).To(Equal(telem.Rate(2)))
+				Expect(cfg.AutoStart).To(Equal(autoStart))
+			}
+			Expect(secondCfg.Endpoints[0].ICD).To(Equal(firstCfg.Endpoints[0].ICD))
+			Expect(second.ConfigHash).
+				To(Equal(MustSucceed(layer.HTTP.Read.Hash(ctx, node.DB, second.Key))))
+			Expect(layer.HTTP.Servers.NewRetrieve().
+				Where(server.MatchKeys(device.TypedKey("weather-api"))).
+				Exists(ctx, node.DB)).To(BeTrue())
+			By("Reporting the new task")
+			warnings := retrieveWarnings(ctx, node, layer, splitMessage)
+			Expect(warnings).To(HaveLen(1))
+			Expect(warnings[0].Name).To(Equal("Weather"))
+			Expect(warnings[0].Description).
+				To(ContainSubstring(`the new task "Weather (time 2)"`))
+			By("Reporting that the new task can start")
+			var stat task.Status
+			Expect(layer.Status.NewRetrieve[task.StatusDetails]().
+				Where(status.MatchOwners[task.StatusDetails](second.ResourceID())).
+				Entry(&stat).
+				Exec(ctx, node.DB)).To(Succeed())
+			Expect(stat.Variant).To(Equal(status.VariantDisabled), stat.Description)
+
+			By("Changing nothing at a second start")
+			Expect(layer.Close(ctx)).To(Succeed())
+			layer = MustOpenContext(svclayer.Open(ctx, node))
+			Expect(retrieveTasks(ctx, node, layer)).To(Equal(tasks))
+			again, _ := readChannels(ctx, node, layer, second)
+			Expect(again).To(Equal(secondCfg))
+			Expect(retrieveWarnings(ctx, node, layer, splitMessage)).To(HaveLen(1))
+		},
+		Entry("of a task that a person starts", false),
+		Entry("of a task that starts with the Driver", true),
+	)
+
+	It("Should import one task and name each field that it does not read", func(
+		ctx SpecContext,
+	) {
+		layer := MustOpenContext(svclayer.Open(ctx, node))
+		cfg := timedReadConfig(chs, false)
+		delete(cfg, "device")
+		var env imex.Envelope
+		Expect(json.Unmarshal(MustSucceed(json.Marshal(lo.Assign(
+			map[string]any{"version": 4, "type": "http_read", "name": "Weather"},
+			cfg,
+		))), &env)).To(Succeed())
+		var id resource.ID
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+			id, err = layer.ImEx.Import(ctx, tx, env, imex.ImportOptions{})
+			return err
+		})).To(Succeed())
+		tasks := retrieveTasks(ctx, node, layer)
+		Expect(tasks).To(HaveLen(1))
+		Expect(tasks["Weather"].Key.String()).To(Equal(id.Key))
+		_, reads := readChannels(ctx, node, layer, tasks["Weather"])
+		Expect(reads).To(Equal([][]channel.Key{{chs[1].Key()}, {chs[5].Key()}}))
+		warnings := retrieveWarnings(
+			ctx, node, layer, "Imported a task without some of its fields",
+		)
+		Expect(warnings).To(HaveLen(1))
+		Expect(warnings[0].Name).To(Equal("Weather"))
+		Expect(warnings[0].Description).
+			To(ContainSubstring(`"level" of endpoint GET /status`))
+	})
+})

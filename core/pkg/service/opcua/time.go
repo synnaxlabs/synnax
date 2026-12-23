@@ -11,6 +11,9 @@ package opcua
 
 import (
 	"context"
+	"fmt"
+	"strconv"
+	"strings"
 	"uuid"
 
 	"github.com/synnaxlabs/alamos"
@@ -18,6 +21,9 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // readEntry is the part of a read channel that timeEntry reads.
@@ -135,8 +141,135 @@ func reconcileTime(
 	if i < 0 {
 		return nil
 	}
-	ch := c.Channels[i]
-	c.Time = &TimeNode{NodeID: ch.NodeID, NodeName: ch.NodeName, Field: ch.Field}
+	c.Time = timeNodeOf(c.Channels[i])
 	c.Channels = append(c.Channels[:i:i], c.Channels[i+1:]...)
 	return nil
+}
+
+// readParts returns the entries of c split by their times, as config.SplitTimes does. A
+// config with a time node has one part.
+func readParts(
+	ctx context.Context,
+	tx gorp.Tx,
+	c *ReadConfig,
+) ([]config.TimePart, error) {
+	if c.Time != nil {
+		return make([]config.TimePart, 1), nil
+	}
+	entries := make([]readEntry, len(c.Channels))
+	for i, ch := range c.Channels {
+		entries[i] = readEntry{channel: ch.Channel, disabled: ch.Disabled}
+	}
+	facts, err := entryFacts(ctx, tx, entries)
+	if err != nil {
+		return nil, err
+	}
+	timed := make([]config.TimedEntry, len(entries))
+	for i, e := range entries {
+		timed[i] = config.TimedEntry{Fact: facts[e.channel], Disabled: e.disabled}
+	}
+	return config.SplitTimes(timed, -1), nil
+}
+
+// timeNodeOf returns the time node of the entry ch.
+func timeNodeOf(ch ReadChannel) *TimeNode {
+	return &TimeNode{NodeID: ch.NodeID, NodeName: ch.NodeName, Field: ch.Field}
+}
+
+// TimeMigration returns the migration that gives each stored read config one time. A
+// config whose entries have more than one time keeps the entries of the first, and each
+// other time goes to a new task that split creates. The Driver stamped the data of each
+// index with no time node, so those entries share one time.
+func (s *Service) TimeMigration(split config.SplitTask) gorp.Migration {
+	return migrate.New(
+		"v63_opcua_read_times",
+		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+			var cfgs []ReadConfig
+			if err := gorp.BindValues(
+				gorp.NewRetrieve[uuid.UUID, *ReadConfig](), &cfgs,
+			).Exec(ctx, tx); err != nil {
+				return err
+			}
+			w := gorp.WrapWriter[uuid.UUID, *ReadConfig](tx)
+			for i := range cfgs {
+				c := &cfgs[i]
+				parts, err := readParts(ctx, tx, c)
+				if err != nil {
+					return err
+				}
+				if len(parts) == 1 {
+					continue
+				}
+				further := make([]ReadConfig, len(parts))
+				for j, p := range parts {
+					further[j] = *c
+					further[j].Channels = make([]ReadChannel, len(p.Entries))
+					for k, at := range p.Entries {
+						further[j].Channels[k] = c.Channels[at]
+					}
+					if p.Time >= 0 {
+						further[j].Time = timeNodeOf(c.Channels[p.Time])
+					}
+				}
+				if err = w.Set(ctx, &further[0]); err != nil {
+					return err
+				}
+				if err = split.Store(ctx, tx, c.Key, further[1:]); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	)
+}
+
+// importTimes gives the config c of an imported task its first time. It disables the
+// entries with another time, and writes a warning status that names them.
+func importTimes(
+	ctx context.Context,
+	statuses *status.Service,
+	tx gorp.Tx,
+	name string,
+	c *ReadConfig,
+) error {
+	parts, err := readParts(ctx, tx, c)
+	if err != nil || len(parts) == 1 {
+		return err
+	}
+	var disabled []string
+	disable := func(i int) {
+		ch := &c.Channels[i]
+		if ch.Disabled {
+			return
+		}
+		ch.Disabled = true
+		label := ch.Name
+		if label == "" {
+			label = ch.NodeID
+		}
+		disabled = append(disabled, strconv.Quote(label))
+	}
+	for _, p := range parts[1:] {
+		if p.Time >= 0 {
+			disable(p.Time)
+		}
+		for _, i := range p.Entries {
+			disable(i)
+		}
+	}
+	at := parts[0].Time
+	c.Time = timeNodeOf(c.Channels[at])
+	c.Channels = append(c.Channels[:at:at], c.Channels[at+1:]...)
+	return statuses.NewWriter(tx).Set(ctx, &status.Status[any]{
+		Name:    name,
+		Variant: status.VariantWarning,
+		Message: "Imported a task with some channels disabled",
+		Description: fmt.Sprintf(
+			"A read now stores all its values at one time. The file gives more than "+
+				"one time to a read, so these channels are disabled: %s. To read "+
+				"them, create a second task that has their time.",
+			strings.Join(disabled, ", "),
+		),
+		Time: telem.Now(),
+	})
 }

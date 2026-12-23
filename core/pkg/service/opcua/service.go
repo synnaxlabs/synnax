@@ -166,6 +166,14 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			ReconcileEntry: func(ctx context.Context, tx gorp.Tx, c *ReadConfig) error {
 				return reconcileTime(ctx, tx, c)
 			},
+			ImportEntry: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				name string,
+				c *ReadConfig,
+			) error {
+				return importTimes(ctx, cfg.Status, tx, name, c)
+			},
 			ValidateEntry: validateReadConfig,
 		},
 	); !ok(err, s.Read) {

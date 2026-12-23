@@ -124,6 +124,11 @@ type Store interface {
 // stored resources. Only a Store builds one.
 type Decoded struct {
 	normalize func(ctx context.Context, tx gorp.Tx) (msgpack.EncodedJSON, error)
+	importAs  func(
+		ctx context.Context,
+		tx gorp.Tx,
+		name string,
+	) (msgpack.EncodedJSON, error)
 }
 
 // Normalize drops each target of the config's references that does not exist in tx and
@@ -133,6 +138,17 @@ func (d Decoded) Normalize(
 	tx gorp.Tx,
 ) (msgpack.EncodedJSON, error) {
 	return d.normalize(ctx, tx)
+}
+
+// Import returns the config as Normalize does, for a file whose task takes the name
+// name. It also makes the changes that only an import needs, and it can report them to
+// the user through tx.
+func (d Decoded) Import(
+	ctx context.Context,
+	tx gorp.Tx,
+	name string,
+) (msgpack.EncodedJSON, error) {
+	return d.importAs(ctx, tx, name)
 }
 
 // Record is a validated configuration record that is not written yet. Only a Store
@@ -260,6 +276,13 @@ type ServiceConfig[T any, E entry[T]] struct {
 	//
 	// [OPTIONAL] - nil when every such config passes as it is.
 	ReconcileEntry func(ctx context.Context, tx gorp.Tx, e E) error
+	// ImportEntry changes an entry that Decode decoded from a file of a version older
+	// than Ladder.Latest, after ReconcileEntry. name is the name of the imported task.
+	// Import runs it. Normalize does not, since a stored config takes the same change
+	// from a migration.
+	//
+	// [OPTIONAL] - nil when an import needs no change of its own.
+	ImportEntry func(ctx context.Context, tx gorp.Tx, name string, e E) error
 	// ValidateEntry checks a decoded entry before it is stored.
 	//
 	// [OPTIONAL] - nil when the entry type has no validation rules.
@@ -292,6 +315,7 @@ func (c ServiceConfig[T, E]) Override(other ServiceConfig[T, E]) ServiceConfig[T
 	c.ResolveEntry = override.Nil(c.ResolveEntry, other.ResolveEntry)
 	c.UpgradeEntry = override.Nil(c.UpgradeEntry, other.UpgradeEntry)
 	c.ReconcileEntry = override.Nil(c.ReconcileEntry, other.ReconcileEntry)
+	c.ImportEntry = override.Nil(c.ImportEntry, other.ImportEntry)
 	c.ValidateEntry = override.Nil(c.ValidateEntry, other.ValidateEntry)
 	c.Rates = override.Nil(c.Rates, other.Rates)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
@@ -722,20 +746,38 @@ func (s *Service[T, E]) Decode(
 			s.cfg.UpgradeEntry(e)
 		}
 	}
-	return Decoded{normalize: func(
-		ctx context.Context,
-		tx gorp.Tx,
-	) (msgpack.EncodedJSON, error) {
+	normalize := func(ctx context.Context, tx gorp.Tx) error {
 		if _, err := s.table.DropDangling(ctx, tx, e); err != nil {
-			return nil, err
+			return err
 		}
 		if s.cfg.ReconcileEntry != nil {
-			if err := s.cfg.ReconcileEntry(ctx, tx, e); err != nil {
+			return s.cfg.ReconcileEntry(ctx, tx, e)
+		}
+		return nil
+	}
+	return Decoded{
+		normalize: func(ctx context.Context, tx gorp.Tx) (msgpack.EncodedJSON, error) {
+			if err := normalize(ctx, tx); err != nil {
 				return nil, err
 			}
-		}
-		return encode(e)
-	}}, nil
+			return encode(e)
+		},
+		importAs: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			name string,
+		) (msgpack.EncodedJSON, error) {
+			if err := normalize(ctx, tx); err != nil {
+				return nil, err
+			}
+			if older && s.cfg.ImportEntry != nil {
+				if err := s.cfg.ImportEntry(ctx, tx, name, e); err != nil {
+					return nil, err
+				}
+			}
+			return encode(e)
+		},
+	}, nil
 }
 
 // Version implements Store.

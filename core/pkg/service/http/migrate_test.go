@@ -187,7 +187,12 @@ var _ = Describe("ICDMigration", func() {
 		// asked holds the keys of each lookup call.
 		asked  [][]uuid.UUID
 		lookup config.TaskNames
-		ins    alamos.Instrumentation
+		// splits holds the config key of each call of the task split, and added the
+		// keys
+		// of the tasks that it returns.
+		splits, added []uuid.UUID
+		split         config.SplitTask
+		ins           alamos.Instrumentation
 		// logs holds the warnings that the migration logs.
 		logs *observer.ObservedLogs
 	)
@@ -214,6 +219,19 @@ var _ = Describe("ICDMigration", func() {
 		) (map[uuid.UUID]string, error) {
 			asked = append(asked, keys)
 			return names, nil
+		}
+		splits, added = nil, nil
+		split = func(
+			_ context.Context,
+			_ gorp.Tx,
+			from uuid.UUID,
+			configs ...msgpack.EncodedJSON,
+		) ([]uuid.UUID, error) {
+			splits = append(splits, from)
+			for range configs {
+				added = append(added, uuid.New())
+			}
+			return added, nil
 		}
 	})
 
@@ -254,7 +272,7 @@ var _ = Describe("ICDMigration", func() {
 	}
 	run := func(ctx SpecContext) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.ICDMigration(lookup).Run(ctx, tx, ins)
+			return svc.ICDMigration(lookup, split).Run(ctx, tx, ins)
 		})
 	}
 	read := func(ctx SpecContext, key uuid.UUID) http.ReadConfig {
@@ -346,7 +364,7 @@ var _ = Describe("ICDMigration", func() {
 		Expect(MustBeOk(f, ok).Default).To(HaveValue(BeEquivalentTo(2)))
 	})
 
-	It("Should lift two time fields on two index channels and accept a later save",
+	It("Should keep two time fields that time no other field as data fields",
 		func(ctx SpecContext) {
 			sent := createChannel(ctx, telem.TimestampT, channel.Channel{})
 			received := createChannel(ctx, telem.TimestampT, channel.Channel{})
@@ -372,18 +390,65 @@ var _ = Describe("ICDMigration", func() {
 			Expect(run(ctx)).To(Succeed())
 			ep := read(ctx, key).Endpoints[0]
 			Expect(ep.Messages).To(HaveLen(1))
-			Expect(ep.Messages[0].Time).ToNot(BeNil())
+			Expect(ep.Messages[0].Time).To(BeNil())
 			Expect(ep.Messages[0].Bindings).To(HaveExactElements(
-				SatisfyAll(
-					HaveField("Field", *ep.Messages[0].Time),
-					HaveField("Channel", sent.Key()),
-				),
+				HaveField("Channel", sent.Key()),
 				HaveField("Channel", received.Key()),
 			))
+			Expect(splits).To(BeEmpty())
 			Expect(logs.FilterMessage("changed an HTTP read field to v5").All()).
-				To(BeEmpty())
+				To(HaveLen(1))
 			data := MustSucceed(svc.Read.Read(ctx, db, key))
 			MustSucceed(svc.Read.Prepare(ctx, db, key, "Tank farm", data))
+		},
+	)
+
+	It("Should store the fields of a second time in the config of a new task",
+		func(ctx SpecContext) {
+			sent := createChannel(ctx, telem.TimestampT, channel.Channel{})
+			level := createChannel(ctx, telem.Float64T, sent)
+			polled := createChannel(ctx, telem.TimestampT, channel.Channel{})
+			flow := createChannel(ctx, telem.Float64T, polled)
+			key := stageEndpoint(
+				ctx,
+				"Tank farm",
+				"sent",
+				http.ReadField{
+					Key:      "sent",
+					Channel:  sent.Key(),
+					Pointer:  "/sent",
+					DataType: telem.TimestampT,
+				},
+				http.ReadField{
+					Key:      "level",
+					Channel:  level.Key(),
+					Pointer:  "/level",
+					DataType: telem.Float64T,
+				},
+				http.ReadField{
+					Key:      "flow",
+					Channel:  flow.Key(),
+					Pointer:  "/flow",
+					DataType: telem.Float64T,
+				},
+			)
+			Expect(run(ctx)).To(Succeed())
+			Expect(splits).To(Equal([]uuid.UUID{key}))
+			Expect(added).To(HaveLen(1))
+			first, second := read(ctx, key), read(ctx, added[0])
+			Expect(second.Rate).To(Equal(first.Rate))
+			Expect(second.Endpoints[0].ICD).To(Equal(first.Endpoints[0].ICD))
+			at, other := first.Endpoints[0].Messages[0], second.Endpoints[0].Messages[0]
+			Expect(at.Time).ToNot(BeNil())
+			Expect(at.Bindings).To(HaveExactElements(HaveField("Channel", level.Key())))
+			Expect(other.Message).To(Equal(at.Message))
+			Expect(other.Time).To(BeNil())
+			Expect(other.Bindings).
+				To(HaveExactElements(HaveField("Channel", flow.Key())))
+			for _, k := range []uuid.UUID{key, added[0]} {
+				data := MustSucceed(svc.Read.Read(ctx, db, k))
+				MustSucceed(svc.Read.Prepare(ctx, db, k, "Tank farm", data))
+			}
 		},
 	)
 })
