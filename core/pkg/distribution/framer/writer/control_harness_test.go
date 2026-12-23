@@ -514,14 +514,26 @@ func (w *storageWriter) frame(
 	seconds ...telem.TimeStamp,
 ) cesium.Frame {
 	GinkgoHelper()
+	return clockedFrame(w.w, channel.KeysFromUint32(keys), seconds...).ToStorage()
+}
+
+// clockedFrame returns a frame for w that holds a sample of each of keys, stored int64
+// channels, at each of seconds. The value of a sample is its second.
+func clockedFrame(
+	w *writer.Writer,
+	keys channel.Keys,
+	seconds ...telem.TimeStamp,
+) frame.Frame {
+	GinkgoHelper()
 	var (
-		fr     cesium.Frame
+		fr     frame.Frame
 		values = lo.Map(seconds, func(s telem.TimeStamp, _ int) int64 {
 			return int64(s)
 		})
 	)
 	for _, key := range keys {
-		clock := w.clock(key)
+		Expect(w.Clocks).To(HaveKey(key))
+		clock := w.Clocks[key]
 		if len(fr.Get(clock).Series) == 0 {
 			fr = fr.Append(clock, telem.NewSeriesSecondsTSV(seconds...))
 		}
