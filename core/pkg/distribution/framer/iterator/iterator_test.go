@@ -323,6 +323,7 @@ var _ = Describe("Read failure", func() {
 				)),
 			),
 		}
+		store.TS.SetRecordedClocks(nil)
 		StartRun(store.Run)
 		host := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
 		channels := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
