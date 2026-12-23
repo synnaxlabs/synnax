@@ -26,6 +26,7 @@ inline Subject Subject::parse(x::json::Parser parser) {
         .key = parser.required_field<std::string>("key"),
         .name = parser.required_field<std::string>("name"),
         .group = parser.field<std::uint32_t>("group", 0),
+        .person = parser.field<bool>("person", false),
     };
 }
 
@@ -34,6 +35,7 @@ inline x::json::json Subject::to_json() const {
     j["key"] = this->key;
     j["name"] = this->name;
     j["group"] = this->group;
+    j["person"] = this->person;
     return j;
 }
 

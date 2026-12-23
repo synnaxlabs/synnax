@@ -268,18 +268,7 @@ func (c Config) validateDataTypes() error {
 
 // Override implements config.Config.
 func (c Config) Override(other Config) Config {
-	c.ControlSubject.Name = override.String(
-		c.ControlSubject.Name,
-		other.ControlSubject.Name,
-	)
-	c.ControlSubject.Key = override.String(
-		c.ControlSubject.Key,
-		other.ControlSubject.Key,
-	)
-	c.ControlSubject.Group = override.Numeric(
-		c.ControlSubject.Group,
-		other.ControlSubject.Group,
-	)
+	c.ControlSubject = c.ControlSubject.Override(other.ControlSubject)
 	c.Keys = override.Slice(c.Keys, other.Keys.Unique())
 	c.Start = override.Zero(c.Start, other.Start)
 	c.Authorities = override.Slice(c.Authorities, other.Authorities)

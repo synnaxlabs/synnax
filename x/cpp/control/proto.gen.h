@@ -66,6 +66,7 @@ Subject::to_proto() const {
     pb.set_key(this->key);
     pb.set_name(this->name);
     pb.set_group(this->group);
+    pb.set_person(this->person);
     return {pb, x::errors::NIL};
 }
 
@@ -75,6 +76,7 @@ Subject::from_proto(const ::x::control::pb::Subject &pb) {
     cpp.key = pb.key();
     cpp.name = pb.name();
     cpp.group = pb.group();
+    cpp.person = pb.person();
     return {cpp, x::errors::NIL};
 }
 

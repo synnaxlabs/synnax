@@ -42,6 +42,9 @@ type Subject struct {
 	// Group is an optional identifier shared by subjects from the same logical group
 	// (e.g., all writers from the same Driver rack).
 	Group uint32 `json:"group" msgpack:"group"`
+	// Person is true when a person commands through the subject, such as an operator on
+	// a schematic. False means an automation, such as an Arc program or a script.
+	Person bool `json:"person" msgpack:"person"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
