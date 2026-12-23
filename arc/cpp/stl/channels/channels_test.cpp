@@ -4439,8 +4439,8 @@ TEST(JoinSeriesTest, GivesEachSampleItsOwnTime) {
     );
 }
 
-/// @brief it should give the series with no clock of each frame at once, each sample with
-/// a later time.
+/// @brief it should give the series with no clock of each frame at once, each sample
+/// with a later time.
 TEST(JoinSeriesTest, GivesEachSeriesWithNoClockOfEachFrame) {
     const OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T, 0}});
     const auto checker = ASSERT_NIL_P(on.s->node("source"));
