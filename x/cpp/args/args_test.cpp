@@ -293,7 +293,7 @@ TEST_F(ArgsTest, TestMixedFormatArguments) {
     const auto name = parser.field<std::string>("--name");
     const auto count = parser.field<int>("--count");
     const auto verbose = parser.flag("--verbose");
-    const auto debug = parser.flag("--debug");
+    const auto debug = parser.field<bool>("--debug");
 
     ASSERT_NIL(parser.error());
     ASSERT_EQ(name, "test");
