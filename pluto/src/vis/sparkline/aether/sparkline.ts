@@ -230,7 +230,10 @@ class Reader {
     onChange: () => void,
   ): void {
     this.stop();
-    this.average = telem.useSource(ctx, average, this.average);
+    const prev = this.average;
+    this.average = telem.useSource(ctx, average, prev);
+    // A new source serves another channel, so the points held are not its own.
+    if (this.average !== prev) this.held = [];
     this.stops.push(this.average.onChange(onChange));
     if (extremes == null) {
       this.extremes?.cleanup?.();

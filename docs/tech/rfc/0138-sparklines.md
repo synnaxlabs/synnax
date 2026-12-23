@@ -178,7 +178,7 @@ interface PlotLimit {
 - `plot` is the `points` code of today under a new name, with no change in behavior.
   `cache/points` moves to `cache/plot`. Its callers are the three requests in
   `pluto/src/telem/aether/remote.ts`. The XY request passes none of the four options, so
-  the compiler does not flag it, and a spec pins it.
+  its return type, `PlotRequest`, is what keeps it on `plot`.
 - `stretches`, `streaming`, and `timeStatus` of the `Snapshot` belong to `plot`.
 - The feed exists only in TypeScript, and no client docs show it.
 
@@ -303,7 +303,8 @@ the other limits. Specs pin the read counts, because those do not depend on the 
 The build of Phase 1 measured these on 2026-12-23, on a Mac busy with other work: 0.3 to
 0.5 MB, 0.7 to 1.9 s with the file cache warm, 1.9 ms a frame, and 39 kB. The memory
 limit was 10 kB before the build, which was too low: the points and their stamps alone
-take 6 kB.
+take 6 kB. The 1 h read was not measured with a cold cache. That must happen before the
+release.
 
 ## 4 What this RFC does not cover
 
@@ -333,7 +334,7 @@ Two pull requests. Phase 1 is useful with no palette, and Phase 2 reuses it.
   changes from `points` to `plot`, which `docs/agents/client.md` allows with no old form
   kept.
 
-| Phase | Scope                                   | Touches                                                                                                                                                                                                                                       | Depends on |
-| ----- | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Add a sparkline to the table value cell | `schemas/synnax`, `core/pkg/service/table`, `client/ts/src/framer`, `client/py`, `pluto/src/telem`, `pluto/src/vis/sparkline`, `pluto/src/vis/value`, `pluto/src/table`, `console/src/feature/table`, `integration/console`, `docs/agents/ux` | -          |
-| 2     | Show a live plot of a channel in search | `pluto/src/vis/render`, `pluto/src/vis/canvas`, `pluto/src/vis/sparkline`, `console/src/feature/channel`, `docs/agents/ux`, `docs/tech/rfc`                                                                                                   | 1          |
+| Phase | Scope                                   | Touches                                                                                                                                                                                                                       | Depends on |
+| ----- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Add a sparkline to the table value cell | `schemas/synnax`, `core/pkg/service/table`, `client/ts/src/framer`, `client/py`, `pluto/src/telem`, `pluto/src/vis/sparkline`, `pluto/src/vis/value`, `pluto/src/table`, `integration/console`, `docs/agents/ux`, `site/docs` | -          |
+| 2     | Show a live plot of a channel in search | `pluto/src/vis/render`, `pluto/src/vis/canvas`, `pluto/src/vis/sparkline`, `console/src/feature/channel`, `docs/agents/ux`, `docs/tech/rfc`                                                                                   | 1          |

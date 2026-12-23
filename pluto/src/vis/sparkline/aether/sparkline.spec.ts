@@ -279,6 +279,18 @@ describe("sparkline", () => {
       expect(layout()?.line).toEqual(before);
     });
 
+    it("should ask for new points only when a resize crosses a step", () => {
+      const average = ramp();
+      const value = vi.spyOn(average.source, "value");
+      const { layout } = setup({ average });
+      const askedAt = (width: number): number | undefined => {
+        layout({ box: box.construct(box.topLeft(BOX), { width, height: 40 }) });
+        return value.mock.lastCall?.[0]?.points;
+      };
+      expect([240, 260, 285].map(askedAt)).toEqual([128, 128, 128]);
+      expect(askedAt(400)).toBe(256);
+    });
+
     it("should ask to draw again when a source changes", () => {
       const average = ramp(10);
       const { onChange } = setup({ average });
@@ -452,6 +464,34 @@ describe("sparkline", () => {
   });
 
   describe("sources", () => {
+    // Serves no points, as a source does until its first read lands.
+    const loading = (): telem.SeriesSourceSpec => {
+      const { source } = createPoints([]);
+      source.status = { ...source.status, variant: "loading" };
+      return telemTest.seriesSourceSpec(source);
+    };
+
+    it("should drop the line of a channel it no longer draws", () => {
+      const { h, layout } = setup({ average: ramp() });
+      expect(layout()).not.toBeNull();
+      h.setState(({ sparkline }) => ({
+        sparkline: { ...sparkline, average: loading() },
+      }));
+      expect(layout()).toBeNull();
+    });
+
+    it("should not draw a removed line in place of the one after it", () => {
+      const { h, layout } = setup({
+        average: ramp(),
+        others: [createPoints([1, 2, 3]), createPoints([4, 5, 6])],
+      });
+      expect(layout()?.others.map((l) => l.length)).toEqual([1, 1]);
+      h.setState(({ sparkline }) => ({
+        sparkline: { ...sparkline, others: [loading()] },
+      }));
+      expect(layout()?.others).toEqual([[]]);
+    });
+
     it("should stop listening to a channel it no longer draws", () => {
       const other = createPoints([1, 2, 3]);
       const { h, onChange } = setup({ average: ramp(), others: [other] });

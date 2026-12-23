@@ -127,6 +127,15 @@ describe("ValueForm", () => {
       expect(methods.get(path.sparkline.style).value).toBe("area");
     });
 
+    it("should say when it holds all the extra channels a sparkline draws", () => {
+      const { queryByText } = show();
+      const help = "A sparkline draws up to four extra channels";
+      act(() => methods.set(path.sparkline.channels, [1, 2, 3]));
+      expect(queryByText(help)).toBeNull();
+      act(() => methods.set(path.sparkline.channels, [1, 2, 3, 4]));
+      expect(queryByText(help)).not.toBeNull();
+    });
+
     it("should write each place of the value", () => {
       const { getByLabelText } = show();
       expect(getByLabelText("Left").ariaPressed ?? "true").toBe("true");

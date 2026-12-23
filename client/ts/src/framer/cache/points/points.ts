@@ -258,7 +258,8 @@ export class Points {
         if (!signal.aborted && this.readable)
           if (due == null) await this.fetch(late!, signal);
           else await this.fill(due, signal);
-        if (!signal.aborted && this.readable) await this.extend(signal);
+        if (!signal.aborted && (this.readable || this.window.variant === "static"))
+          await this.extend(signal);
         if (signal.aborted) return;
         this.failure = null;
         this.land();
@@ -295,8 +296,9 @@ export class Points {
   // Reads what is due. A dynamic window that ended long ago reads from now again, since
   // a change can bring newer samples.
   private async fill(due: TimeRange | "window", signal: AbortSignal): Promise<void> {
-    // The stream delivers every sample written after the ack.
-    if (this.streaming) await this.props.streamer.waitAcked([this.key], signal);
+    // The stream delivers every sample written after the ack. A calculation found after
+    // its window seemed to commit has no stream until this read lands.
+    if (this.demand != null) await this.props.streamer.waitAcked([this.key], signal);
     const { window } = this;
     if (window.variant === "static") {
       const bound = new TimeRange(window.timeRange);
@@ -333,7 +335,7 @@ export class Points {
     if (signal.aborted || end == null) return;
     const span = new TimeSpan(window.timeSpan);
     const start = end.sub(span);
-    if (this.readFrom.sub(span.div(SLACK)).after(start))
+    if (this.readFrom.after(start))
       await this.fetch(new TimeRange(start, TimeStamp.min(this.readFrom, end)), signal);
   }
 

@@ -64,9 +64,9 @@
 
 ## Sparklines
 
-- A sparkline is a setting of a value, never a component of its own. It draws the last 2
-  min of the value's channel, with no axis, no time labels, and no hover. A person who
-  needs those opens a line plot.
+- A sparkline is a setting of a value, never a component of its own. It draws the recent
+  samples of the value's channel, by default the last 2 min, with no axis, no time
+  labels, and no hover. A person who needs those opens a line plot.
 - The number stays fixed: a new sample never moves it, and it draws over the line. With
   overlay off, the line takes the free space beside, above, or below the number. With no
   free space, it draws behind the number, lighter.

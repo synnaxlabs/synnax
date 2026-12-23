@@ -320,7 +320,7 @@ describe("value/aether/Value", () => {
 
   describe("sparkline", () => {
     // Serves three points, one second apart.
-    const points = (): telem.SeriesSourceSpec => {
+    const createPoints = (): telemTest.TestSource<[bounds.Bounds, MultiSeries]> => {
       const series = new Series({
         data: new Float64Array([1, 2, 3]),
         timeRange: new TimeRange(0, 1),
@@ -333,8 +333,11 @@ describe("value/aether/Value", () => {
       source.time = new MultiSeries([
         new Series({ data: new BigInt64Array(stamps), dataType: DataType.TIMESTAMP }),
       ]);
-      return telemTest.seriesSourceSpec(source);
+      return source;
     };
+
+    const points = (): telem.SeriesSourceSpec =>
+      telemTest.seriesSourceSpec(createPoints());
 
     const sparkline = (): Record<string, unknown> => ({
       average: points(),
@@ -354,6 +357,20 @@ describe("value/aether/Value", () => {
       expect(ops.indexOf("fillRect")).toBeGreaterThanOrEqual(0);
       expect(ops.indexOf("stroke")).toBeGreaterThan(ops.indexOf("fillRect"));
       expect(ops.indexOf("fillText")).toBeGreaterThan(ops.lastIndexOf("stroke"));
+    });
+
+    it("should read no points before it draws", () => {
+      const average = createPoints();
+      const read = vi.spyOn(average, "value");
+      const { draw } = setup({
+        value: "5",
+        state: {
+          sparkline: { ...sparkline(), average: telemTest.seriesSourceSpec(average) },
+        },
+      });
+      expect(read).not.toHaveBeenCalled();
+      draw();
+      expect(read).toHaveBeenCalled();
     });
 
     it("should keep the number in place", () => {

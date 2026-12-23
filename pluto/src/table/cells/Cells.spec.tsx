@@ -186,7 +186,6 @@ describe("Cells.Value", () => {
     );
   });
 
-  // A cell with no data stays blank, as a readout with no data does not.
   describe("sparkline", () => {
     const stateOf = async (
       sparkline: Partial<table.Sparkline>,
@@ -264,6 +263,7 @@ describe("Cells.Value", () => {
     });
   });
 
+  // A cell with no data stays blank, as a readout with no data does not.
   it("should send an empty placeholder to the worker", async () => {
     const before = CapturingValue.states.length;
     renderValue({});

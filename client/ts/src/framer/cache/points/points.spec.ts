@@ -320,6 +320,35 @@ describe("Points", () => {
       expectTrue(core, points);
     });
 
+    it("should fill a window whose newest sample is just past the slack", async () => {
+      const core = createCore({ lag: TimeSpan.seconds(18) });
+      await using h = createHarness(core);
+      const points = h.subscribe(core.data[0].key);
+      await succeed(points);
+      expect(points.value().series.length).toBeGreaterThanOrEqual(COUNT);
+      expectTrue(core, points);
+    });
+
+    it("should fill the window of a slow channel with one read", async () => {
+      const core = createCore({ rate: Rate.hz(0.2) });
+      await using h = createHarness(core);
+      const points = h.subscribe(core.data[0].key, WINDOW, LINE);
+      await succeed(points);
+      expect(points.value().series.length).toBeGreaterThanOrEqual(24);
+      expect(h.reads).toHaveLength(1);
+    });
+
+    it("should draw a calculation from its history and its stream", async () => {
+      const core = createCore({ derived: true });
+      await using h = createHarness(core);
+      const points = h.subscribe(core.calculated!.key);
+      await succeed(points);
+      expect(points.value().series.length).toBeGreaterThanOrEqual(COUNT);
+      const { end } = points.value();
+      core.advance(TimeSpan.seconds(4));
+      await expect.poll(() => points.value().end!.after(end!), POLL).toBe(true);
+    });
+
     it("should stop reading a channel that stopped", async () => {
       const core = createCore({ end: START.add(TimeSpan.minutes(3)) });
       await using h = createHarness(core);
@@ -368,6 +397,33 @@ describe("Points", () => {
       await expect.poll(() => core.streams(core.data[0].key), POLL).toBe(false);
       expect(points.value().end!.after(end)).toBe(false);
       expectTrue(core, points);
+    });
+
+    it("should read a window of a calculation that ended a moment ago", async () => {
+      const core = createCore({ derived: true });
+      await using h = createHarness(core);
+      const end = NOW.sub(TimeSpan.seconds(3));
+      const window = staticWindow(new TimeRange(end.sub(MINUTES), end));
+      const points = h.subscribe(core.calculated!.key, window);
+      await succeed(points);
+      expect(points.value().series.length).toBeGreaterThanOrEqual(COUNT);
+    });
+
+    it("should stop the stream of a virtual channel once the window commits", async () => {
+      const core = createCore({ derived: true });
+      await using h = createHarness(core);
+      const { key } = core.virtual!;
+      const end = NOW.add(TimeSpan.seconds(2));
+      const points = h.subscribe(
+        key,
+        staticWindow(new TimeRange(end.sub(MINUTES), end)),
+      );
+      await succeed(points);
+      await expect.poll(() => core.streams(key), POLL).toBe(true);
+      core.advance(TimeSpan.seconds(2));
+      core.advance(SETTLE);
+      await expect.poll(() => core.streams(key), POLL).toBe(false);
+      expect(h.reads).toHaveLength(0);
     });
   });
 

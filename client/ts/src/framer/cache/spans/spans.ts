@@ -178,8 +178,8 @@ export class Spans {
         }
       }
     }
-    // A point stays inside the window and does not pass the newest sample. Only the
-    // spans at the ends can.
+    // A point does not pass the newest sample, and stays inside a static window. Only
+    // the spans at the ends can.
     for (let j = 0; j < Math.min(per, n); j++) {
       if (window.variant === "static") {
         const { start } = new TimeRange(window.timeRange);

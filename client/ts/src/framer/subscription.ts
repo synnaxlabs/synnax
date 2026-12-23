@@ -21,7 +21,8 @@ import type { status } from "@/status";
 
 /**
  * Draws a channel across a window with about count points, live or stored. It reads the
- * window reduced, and folds the samples that stream after it into the same points.
+ * window reduced, and folds the samples that stream after it into the same points. Each
+ * point is a float64 at a fixed place in its span, not at the time of a sample.
  */
 export interface PointsLimit {
   variant: "points";
@@ -143,8 +144,9 @@ export interface Snapshot {
   /**
    * The end of the newest sample's span: of any stored or streamed sample for a dynamic
    * window, of any in the window for a static one that streams, and of the streamed
-   * samples otherwise. A points request gives it to half a point's time until a sample
-   * streams in. A video request gives none.
+   * samples otherwise. A points request gives that of the newest sample in its window,
+   * which can be early by up to half a point's time until a sample streams in. A video
+   * request gives none.
    */
   end?: TimeStamp;
   /**
@@ -183,9 +185,9 @@ export interface Subscription {
    */
   value: (key: channel.Key) => Snapshot;
   /**
-   * @returns the Core's stamp of the channel's sample at alignment, else null. Points
-   * and video requests return null, and so does a sample whose read or stream brought
-   * no time. The channel must be in the request.
+   * @returns the Core's stamp of the channel's sample at alignment, else null. Points,
+   * plot, and video requests return null, and so does a sample whose read or stream
+   * brought no time. The channel must be in the request.
    */
   timeAt: (key: channel.Key, alignment: bigint) => TimeStamp | null;
   /**
