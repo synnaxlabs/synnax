@@ -193,7 +193,7 @@ func unaccounted(
 	db *gorp.DB,
 	stored []cesium.StoredKey,
 ) ([]cesium.StoredKey, error) {
-	keys := lo.Map(stored, func(k cesium.StoredKey, _ int) Key { return Key(k.Key) })
+	keys := storedKeys(stored)
 	var records []Channel
 	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Channel]().
 		Where(gorp.MatchKeys[Key, *Channel](keys...)).
@@ -217,6 +217,10 @@ func unaccounted(
 				return accounted.Contains(Key(u))
 			})
 	}), nil
+}
+
+func storedKeys(stored []cesium.StoredKey) Keys {
+	return lo.Map(stored, func(k cesium.StoredKey, _ int) Key { return Key(k.Key) })
 }
 
 // pendingKeys returns the keys of each pending drop in db.

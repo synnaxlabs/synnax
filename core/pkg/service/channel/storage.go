@@ -175,7 +175,7 @@ func (s *Service) checkStorage(ctx context.Context, recorded Keys) error {
 	if err != nil {
 		return err
 	}
-	if err = s.forgetRetired(ctx, stored); err != nil {
+	if err = s.forgetRetired(ctx, stored, recorded); err != nil {
 		return err
 	}
 	keys := slices.Grow(recorded, len(stored))
