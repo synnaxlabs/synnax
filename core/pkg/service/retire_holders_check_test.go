@@ -868,6 +868,88 @@ var _ = Describe("Check: the Arcs of an index that a read task still writes", fu
 		Entry("at the second start", 2),
 	)
 
+	// remove deletes one of daq_time and ai_0, or its samples.
+	type remove func(
+		ctx SpecContext, db *gorp.DB, l *service.Layer, index, data channel.Key,
+	) error
+	deleteChannel := func(
+		ctx SpecContext, db *gorp.DB, l *service.Layer, key channel.Key,
+	) error {
+		return db.WithTx(ctx, func(tx gorp.Tx) error {
+			return l.Channel.NewWriter(tx).Delete(ctx, key, false)
+		})
+	}
+
+	DescribeTable("Should keep the samples of the others through a delete", func(
+		ctx SpecContext, starts int, del remove, indexStays, dataStays bool,
+	) {
+		n := testutil.NewNode(ctx)
+		_, data, _ := store(ctx, n, kafkaRead(true), "trig -> stamp_in", false)
+		for range starts - 1 {
+			Expect(MustSucceed(layer.Open(ctx, n)).Close(ctx)).To(Succeed())
+		}
+		l := MustSucceed(layer.Open(ctx, n))
+		var index channel.Channel
+		Expect(l.Channel.NewRetrieve().
+			Where(channel.MatchPaths("daq_time")).
+			Entry(&index).
+			Exec(ctx, n.DB)).To(Succeed())
+		if err := del(ctx, n.DB, l, index.Key(), data[0]); err != nil {
+			// A refused delete must take nothing.
+			AddReportEntry("refused", err.Error())
+			indexStays, dataStays = true, true
+		}
+		stamps := []telem.TimeStamp{
+			telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS,
+		}
+		check := func(l *service.Layer) {
+			GinkgoHelper()
+			Expect(timesOf(ctx, l, data[1])).To(Equal(stamps), "ai_1")
+			if dataStays {
+				Expect(timesOf(ctx, l, data[0])).To(Equal(stamps), "ai_0")
+			}
+			if indexStays {
+				Expect(readTimes(ctx, l, index.Key())).To(Equal(stamps), "daq_time")
+			}
+		}
+		check(l)
+		// The close waits for the storage delete, which has its own worker.
+		Expect(l.Close(ctx)).To(Succeed())
+		check(MustOpenContext(layer.Open(ctx, n)))
+	},
+		lo.FlatMap([]int{1, 2}, func(starts, _ int) []TableEntry {
+			name := func(what string) string {
+				return fmt.Sprintf("of %s after start %d", what, starts)
+			}
+			return []TableEntry{
+				Entry(name("ai_0"), starts, remove(func(
+					ctx SpecContext, db *gorp.DB, l *service.Layer, _, data channel.Key,
+				) error {
+					return deleteChannel(ctx, db, l, data)
+				}), true, false),
+				Entry(name("the samples of ai_0"), starts, remove(func(
+					ctx SpecContext, _ *gorp.DB, l *service.Layer, _, data channel.Key,
+				) error {
+					return l.Framer.DeleteTimeRange(
+						ctx, channel.Keys{data}, telem.TimeRangeMax,
+					)
+				}), true, false),
+				Entry(name("daq_time"), starts, remove(func(
+					ctx SpecContext, db *gorp.DB, l *service.Layer, index, _ channel.Key,
+				) error {
+					return deleteChannel(ctx, db, l, index)
+				}), false, true),
+				Entry(name("the samples of daq_time"), starts, remove(func(
+					ctx SpecContext, _ *gorp.DB, l *service.Layer, index, _ channel.Key,
+				) error {
+					return l.Framer.DeleteTimeRange(
+						ctx, channel.Keys{index}, telem.TimeRangeMax,
+					)
+				}), false, true),
+			}
+		}),
+	)
+
 	DescribeTable("Should store no sample at another time than the Arc gave", func(
 		ctx SpecContext, empty bool,
 	) {
