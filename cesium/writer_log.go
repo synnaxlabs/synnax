@@ -16,6 +16,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"sync"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
@@ -26,6 +27,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/invariants"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -286,6 +288,9 @@ func (db *DB) openLogWriters(
 	opens := make([]logGroup, len(groups))
 	writers := make([]*logWriter, len(groups))
 	lock, due := new(writerLock), make(chan struct{}, 1)
+	clocks := sync.OnceValues(func() (set.Set[ChannelKey], error) {
+		return db.engine.clocksOfOthers(groups)
+	})
 	for i, g := range groups {
 		cfg.Clock, cfg.Channels = g.Index, lo.Uniq(g.Keys)
 		var err error
@@ -300,7 +305,7 @@ func (db *DB) openLogWriters(
 				return nil, err
 			}
 		}
-		if opens[i], err = db.newLogGroup(cfg, i, g.TimeOf); err != nil {
+		if opens[i], err = db.newLogGroup(cfg, i, g.TimeOf, clocks); err != nil {
 			return nil, err
 		}
 		opens[i].cfg.Start, opens[i].cfg.Idle = start, idle
@@ -339,12 +344,14 @@ func (db *DB) openLogWriters(
 
 // newLogGroup returns the group at index i of an open, whose writer writes the clock
 // and the channels of cfg and is not open yet, against the samples of source when it is
-// not zero. The config of its state writer has no start. It holds db.mu only while it
-// reads the channels of cfg, since the open of the state writer can wait.
+// not zero. clocks gives clocksOfOthers of the open. The config of its state writer has
+// no start. It holds db.mu only while it reads the channels of cfg, since the open of
+// the state writer can wait.
 func (db *DB) newLogGroup(
 	cfg WriterConfig,
 	i int,
 	source ChannelKey,
+	clocks func() (set.Set[ChannelKey], error),
 ) (logGroup, error) {
 	w := &logWriter{
 		e:          db.engine,
@@ -359,7 +366,7 @@ func (db *DB) newLogGroup(
 		fresh:      true,
 	}
 	w.skipHeldKeys = w.heldOrSkipped
-	stateCfg, err := db.readLogChannels(w, cfg, i, source)
+	stateCfg, err := db.readLogChannels(w, cfg, i, source, clocks)
 	if err != nil {
 		return logGroup{}, err
 	}
@@ -375,6 +382,7 @@ func (db *DB) readLogChannels(
 	cfg WriterConfig,
 	i int,
 	source ChannelKey,
+	clocks func() (set.Set[ChannelKey], error),
 ) (state.WriterConfig, error) {
 	picked, timed := cfg.Clock == 0, source != 0
 	if err := db.checkWriterKeys(cfg, picked || timed); err != nil {
@@ -425,7 +433,9 @@ func (db *DB) readLogChannels(
 			own = own || db.anyRecorded(key)
 			times := false
 			if own && err == nil && (picked || timed) {
-				times, err = db.engine.partFault(db.engine.timesOne(key, cfg))
+				var others set.Set[ChannelKey]
+				others, err = clocks()
+				times = others.Contains(key)
 			}
 			switch {
 			case err != nil:
@@ -543,42 +553,40 @@ func (e *engine) timedByOther(key ChannelKey) (bool, error) {
 	return known && !own, err
 }
 
-// timesOne reports whether a segment or a part of another key of cfg, or of a source of
-// its groups, names clock as its clock. It returns the error of a part that it cannot
-// read.
-func (e *engine) timesOne(clock ChannelKey, cfg WriterConfig) (bool, error) {
-	keys := cfg.Channels
-	for _, g := range cfg.Groups {
-		keys = append(slices.Concat(keys, g.Keys), g.TimeOf)
+// clocksOfOthers returns each clock that a live record of another key names, among the
+// keys of groups and their sources. A part that it cannot read gives none, and goes to
+// the error handler.
+func (e *engine) clocksOfOthers(groups []Group) (set.Set[ChannelKey], error) {
+	var keys []ChannelKey
+	for _, g := range groups {
+		keys = append(append(keys, g.Keys...), g.TimeOf)
 	}
-	for _, key := range lo.Uniq(keys) {
-		if key == clock {
-			continue
-		}
-		if named, err := e.names(key, clock); named || err != nil {
-			return named, err
-		}
-	}
-	return false, nil
-}
-
-// names reports whether a segment or a part of key names clock as its clock. It returns
-// the error of a part that it cannot read.
-func (e *engine) names(key, clock ChannelKey) (bool, error) {
-	ch := e.state.Channel(key)
-	if ch == nil {
-		return false, nil
-	}
-	if slices.Contains(ch.Clocks(), clock) || ch.Oldest == 0 {
-		return slices.Contains(ch.Clocks(), clock), nil
-	}
+	keys = lo.Uniq(keys)
 	count := e.register()
 	defer e.unregister(count)
-	if ch = e.loadChannel(key); ch == nil {
-		return false, nil
+	chs := make([]*state.Channel, len(keys))
+	e.state.Load(keys, chs)
+	others := set.New[ChannelKey]()
+	for i, ch := range chs {
+		if ch == nil {
+			continue
+		}
+		var parted []ChannelKey
+		if ch.Oldest != 0 {
+			var err error
+			// Without a range, a large part gives the clocks of all its keys.
+			parted, err = e.partClocks(ch, telem.TimeRangeMax)
+			if _, err = e.partFault(false, err); err != nil {
+				return nil, err
+			}
+		}
+		for _, clock := range slices.Concat(ch.Clocks(), parted) {
+			if clock != keys[i] {
+				others.Add(clock)
+			}
+		}
 	}
-	clocks, err := e.ckpt.Cache().Clocks(ch)
-	return slices.Contains(clocks, clock), err
+	return others, nil
 }
 
 // partFault returns found, or false with the error handler given err when err is the

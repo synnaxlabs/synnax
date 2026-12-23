@@ -695,6 +695,39 @@ var _ = Describe("Picked clocks", func() {
 				To(Equal([]int64{20, 21, 30, 31}))
 		})
 
+		It(
+			"Should share a picked clock with a key whose records lie beside its own in "+
+				"a large part, and not with a key that it times there",
+			func(ctx SpecContext) {
+				stop()
+				Expect(db.Close(ctx)).To(Succeed())
+				now := timetestutil.NewClock(
+					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+				)
+				watch, taken := watchHeads()
+				start(ctx, cesium.WithClock(now), watch, cesium.WithPartSize(1))
+				wroteOn(ctx, idx, seconds(10, 11), d1)
+				// A part of more than one chunk names its clocks for all its keys.
+				many := make([]cesium.ChannelKey, 2000)
+				for i := range many {
+					many[i] = GenerateChannelKey()
+					chTypes[many[i]] = telem.Int64T
+				}
+				wroteOn(ctx, other, seconds(10, 11), append(many, onOther)...)
+				switchTwice(now, taken)
+				Expect(MustSucceed(fs.Stat(partFile)).Size()).
+					To(BeNumerically(">", 128*telem.Kilobyte))
+				Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types:  chTypes,
+					Groups: []cesium.Group{group(idx, d1)},
+					Start:  20 * telem.SecondTS,
+				})).Error().To(matchTimesAnother("groups.0.keys"))
+				w := open(ctx, 20, idx, onOther)
+				Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{firstLeased}))
+				Expect(w.Close(ctx)).To(Succeed())
+			},
+		)
+
 		It("Should delete a range across the change", func(ctx SpecContext) {
 			wroteOn(ctx, idx, seconds(10, 11, 12))
 			writeData(ctx, seconds(20, 21, 22), seconds(120, 121, 122))
