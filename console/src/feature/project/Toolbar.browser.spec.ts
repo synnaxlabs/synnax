@@ -59,12 +59,12 @@ const getList = (): Element => {
 };
 
 describe("visualizations toolbar", () => {
-  it("should list only the open project's folders and loose visualizations", async () => {
+  it("should list only the open project's groups and loose visualizations", async () => {
     const open = await createProject();
     const other = await createProject();
-    const folder = await client.groups.create({
+    const g = await client.groups.create({
       parent: project.resourceID(open.key),
-      name: uniqueName("folder"),
+      name: uniqueName("group"),
     });
     const s = await client.schematics.create({
       project: open.key,
@@ -75,7 +75,7 @@ describe("visualizations toolbar", () => {
       name: uniqueName("plot"),
     });
     await renderFor(open.key);
-    expect(await findTreeRow(folder.name)).toBeTruthy();
+    expect(await findTreeRow(g.name)).toBeTruthy();
     expect(await findTreeRow(s.name)).toBeTruthy();
     expect(screen.queryByText(elsewhere.name)).toBeNull();
     expect(screen.queryByText(open.name)).toBeNull();

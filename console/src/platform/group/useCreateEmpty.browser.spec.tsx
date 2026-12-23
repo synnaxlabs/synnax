@@ -20,6 +20,7 @@ import {
   createGroupItem,
   createScopeTree,
   getTreeRow,
+  openTreeRootContextMenu,
   renderLiveTree,
   retrieveChildGroupKeys,
 } from "@/platform/tree/testutil";
@@ -60,9 +61,7 @@ const renderScopeTree = async () => {
 
 const createAtRoot = async () => {
   const fixture = await renderScopeTree();
-  const tree = document.querySelector(".lyra-tree");
-  if (tree == null) throw new Error("tree not found");
-  fireEvent.contextMenu(tree);
+  await openTreeRootContextMenu();
   fireEvent.click(await screen.findByText("New group"));
   return { ...fixture, editable: await awaitTextEditingElement() };
 };
@@ -110,9 +109,7 @@ describe("useCreateEmpty", () => {
       ],
     });
     await screen.findByText(existing.name);
-    const tree = document.querySelector(".lyra-tree");
-    if (tree == null) throw new Error("tree not found");
-    fireEvent.contextMenu(tree);
+    await openTreeRootContextMenu();
     fireEvent.click(await screen.findByText("New group"));
     const editable = await awaitTextEditingElement();
     const name = uniqueName("grp");
