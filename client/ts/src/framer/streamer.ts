@@ -16,7 +16,6 @@ import * as z from "zod";
 import { channel } from "@/channel";
 import { UnexpectedError } from "@/errors";
 import { type ChannelRetriever, ReadAdapter } from "@/framer/adapter";
-import type { ClockReader } from "@/framer/clockAccess";
 import { createStreamerCodec } from "@/framer/codec";
 import { Frame, frameZ, seriesFromPayload } from "@/framer/frame";
 import { StreamProxy } from "@/framer/streamProxy";
@@ -164,24 +163,13 @@ export interface StreamOpener {
  * Creates a function that opens streamers with the given channel resolver and client.
  * @param retrieveChannels - Resolves channel params to payloads for the codec
  * @param client - The WebSocket client to use for streaming
- * @param readClock - Asks the Core to read a clock
  * @returns A function that opens streamers with the given configuration
  */
 export const createStreamOpener =
-  (
-    retrieveChannels: ChannelRetriever,
-    client: WebSocketClient,
-    readClock?: ClockReader,
-  ): StreamOpener =>
+  (retrieveChannels: ChannelRetriever, client: WebSocketClient): StreamOpener =>
   async (config) => {
     const cfg = zod.parse(streamerConfigZ, config, { label: "streamer config" });
-    // A stream with untimed keys lacks their time by request.
-    const timed = cfg.untimedKeys.length === 0;
-    const adapter = await ReadAdapter.open(
-      retrieveChannels,
-      cfg.channels,
-      timed ? readClock : undefined,
-    );
+    const adapter = await ReadAdapter.open(retrieveChannels, cfg.channels);
     client = client.withCodec(createStreamerCodec(adapter.codec));
     const stream = await client.stream("/frame/stream", reqZ, resZ);
     const onMissed =
@@ -216,16 +204,13 @@ export const createStreamOpener =
  * Opens a new streamer with the given configuration.
  * @param retrieveChannels - Resolves channel params to payloads for the codec
  * @param client - The WebSocket client to use for streaming
- * @param readClock - Asks the Core to read a clock
  * @returns A promise that resolves to a new streamer
  */
 export const openStreamer = async (
   retrieveChannels: ChannelRetriever,
   client: WebSocketClient,
   config: StreamerConfig,
-  readClock?: ClockReader,
-): Promise<Streamer> =>
-  await createStreamOpener(retrieveChannels, client, readClock)(config);
+): Promise<Streamer> => await createStreamOpener(retrieveChannels, client)(config);
 
 class BaseStreamer implements Streamer {
   declare [Symbol.dispose]: () => void;
