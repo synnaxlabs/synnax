@@ -702,10 +702,11 @@ var _ = Describe("Picked clocks", func() {
 				start(ctx, cesium.WithClock(now), watch, cesium.WithPartSize(1))
 				wroteOn(ctx, idx, seconds(10, 11), d1)
 				// A part of more than one chunk names its clocks for all its keys.
-				many := make([]cesium.ChannelKey, 2000)
-				for i := range many {
-					many[i] = GenerateChannelKey()
-					chTypes[many[i]] = telem.Int64T
+				many := make([]cesium.ChannelKey, 0, 2001)
+				for range 2000 {
+					key := GenerateChannelKey()
+					chTypes[key] = telem.Int64T
+					many = append(many, key)
 				}
 				wroteOn(ctx, other, seconds(10, 11), append(many, onOther)...)
 				switchTwice(now, taken)
@@ -745,34 +746,29 @@ var _ = Describe("Picked clocks", func() {
 			}).Should(Succeed())
 		})
 
-		It(
-			"Should take the time of a stored channel from inside a commit of its clock",
-			func(
-				ctx SpecContext,
-			) {
-				wroteOn(ctx, idx, seconds(10, 11))
-				// A read before the change makes the engine hold idx as an index.
-				stampsOf(ctx, telem.TimeRangeMax)
-				wrote(ctx, seconds(20, 21, 22, 23), onOther)
-				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Types: chTypes,
-					Groups: []cesium.Group{{
-						TimeOf: onOther, Keys: []cesium.ChannelKey{idx},
-					}},
-					Start: 22 * telem.SecondTS,
-				}))
-				mustWrite(
-					ctx,
-					w,
-					telem.UnaryFrame(idx, telem.NewSeriesSecondsTSV(122, 123)),
-				)
-				mustCommit(ctx, w)
-				Expect(w.Close(ctx)).To(Succeed())
-				samples, times := stampsOf(ctx, telem.TimeRangeMax)
-				Expect(samples).To(Equal([]int64{10, 11, 122, 123}))
-				Expect(times).To(Equal([]int64{22, 23}))
-			},
-		)
+		It("Should take the times of a part of a commit", func(ctx SpecContext) {
+			wroteOn(ctx, idx, seconds(10, 11))
+			// A read before the change makes the engine hold idx as an index.
+			stampsOf(ctx, telem.TimeRangeMax)
+			wrote(ctx, seconds(20, 21, 22, 23), onOther)
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types: chTypes,
+				Groups: []cesium.Group{{
+					TimeOf: onOther, Keys: []cesium.ChannelKey{idx},
+				}},
+				Start: 22 * telem.SecondTS,
+			}))
+			mustWrite(
+				ctx,
+				w,
+				telem.UnaryFrame(idx, telem.NewSeriesSecondsTSV(122, 123)),
+			)
+			mustCommit(ctx, w)
+			Expect(w.Close(ctx)).To(Succeed())
+			samples, times := stampsOf(ctx, telem.TimeRangeMax)
+			Expect(samples).To(Equal([]int64{10, 11, 122, 123}))
+			Expect(times).To(Equal([]int64{22, 23}))
+		})
 	})
 
 	Describe("A clock with no channel", func() {
