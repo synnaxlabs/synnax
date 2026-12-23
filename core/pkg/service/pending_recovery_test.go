@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -37,11 +38,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // logFS refuses each write that adds to a log while full is true, as a full disk can.
@@ -301,6 +304,71 @@ var _ = Describe("Start on storage that cannot add to its log", func() {
 			Expect(l.Close(ctx)).To(Succeed())
 		},
 		SpecTimeout(30*time.Second),
+	)
+
+	DescribeTable("Should refuse a change of the channel of a copy to do",
+		func(
+			ctx SpecContext,
+			change func(context.Context, *service.Layer, channel.Key) error,
+		) {
+			disk.SetOptions(WithFailWhere(FaultOpSync, func(name string) bool {
+				return strings.HasSuffix(name, ".seg")
+			}))
+			l := MustSucceed(layer.Open(ctx, n))
+			to := owed(ctx)
+			Expect(to).ToNot(BeNil())
+			disk.SetOptions()
+			Expect(change(ctx, l, *to)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"channel <%d>: old times of `daq_time` are not copied to this channel "+
+						"yet. Start the Core again to copy them",
+					*to,
+				)),
+			))
+			Expect(l.Close(ctx)).To(Succeed())
+			l = restart(ctx)
+			Expect(owed(ctx)).To(BeNil())
+			expectExtra(ctx, l)
+			Expect(change(ctx, l, *to)).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+		},
+		Entry("a delete", func(
+			ctx context.Context,
+			l *service.Layer,
+			key channel.Key,
+		) error {
+			return n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return l.Channel.NewWriter(tx).Delete(ctx, key, false)
+			})
+		}),
+		Entry("a write", func(
+			ctx context.Context,
+			l *service.Layer,
+			key channel.Key,
+		) (err error) {
+			stamps := telem.NewSeriesSecondsTSV(100)
+			w, err := l.Framer.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{key},
+				Start:          100 * telem.SecondTS,
+				ControlSubject: control.Subject{Name: "person"},
+			})
+			if err != nil {
+				return err
+			}
+			defer func() { err = errors.Combine(err, w.Close()) }()
+			fr := frame.NewUnary(key, stamps)
+			if clock := w.Clocks()[key]; clock != key {
+				fr = frame.NewMulti(
+					channel.Keys{clock, key}, []telem.Series{stamps, stamps},
+				)
+			}
+			if _, err = w.Write(fr); err != nil {
+				return err
+			}
+			_, _, err = w.Commit()
+			return err
+		}),
 	)
 
 	It("Should start with a delete to finish, and finish it at the next start",
