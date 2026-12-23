@@ -18,7 +18,8 @@
 
 #include "arc/cpp/stl/channels/state.h"
 
-namespace arc::stl::channels { namespace {
+namespace arc::stl::channels {
+namespace {
 constexpr std::uint32_t CLOCK = 1000001, IDLE_CLOCK = 1000002, IDLE = 1000003;
 
 /// @brief returns one sample at alignment on clock.
