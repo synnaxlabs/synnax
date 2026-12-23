@@ -95,6 +95,7 @@ var _ = Describe("Run", func() {
 		errs := run(runCtx)
 		Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
 		Expect(read().Version).To(Equal(version.Get()))
+		Expect(read().Data).To(BeEmpty())
 		stop()
 		Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
 		Expect(read().Phase).To(Equal(installation.PhaseStopped))
@@ -154,6 +155,7 @@ var _ = Describe("Run", func() {
 			Eventually(run(ctx)).WithContext(ctx).Should(Receive(BeNil()))
 			Expect(read().Phase).To(Equal(installation.PhaseFailed))
 			Expect(read().Step).To(Equal(installation.StepConfig))
+			Expect(read().Data).To(BeEmpty())
 			Expect(read().Cause.Variant).
 				To(BeAssignableToTypeOf(installation.ConfigInvalidCause{}))
 			Expect(read().Cause.Base().Message).To(And(
@@ -163,8 +165,9 @@ var _ = Describe("Run", func() {
 		})
 
 		It("Should report a config that is not valid", func(ctx SpecContext) {
-			write(valid + "session-idle-timeout: never\n")
+			write(onDisk + "session-idle-timeout: never\ndata: synnax-data\n")
 			Eventually(run(ctx)).WithContext(ctx).Should(Receive(BeNil()))
+			Expect(read().Data).To(Equal(MustSucceed(filepath.Abs("synnax-data"))))
 			Expect(read().Cause.Variant).
 				To(BeAssignableToTypeOf(installation.ConfigInvalidCause{}))
 		})
@@ -182,6 +185,7 @@ var _ = Describe("Run", func() {
 			Expect(read().Phase).To(Equal(installation.PhaseFailed))
 			Expect(read().Cause.Variant).
 				To(BeAssignableToTypeOf(installation.DataRefusedCause{}))
+			Expect(read().Data).To(Equal(data))
 		}, SpecTimeout(time.Minute))
 	})
 

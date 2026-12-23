@@ -45,11 +45,12 @@ type Config struct {
 // after each stop that the service manager asked for, and for an error that a new start
 // cannot fix.
 func Run(ctx context.Context, cfg Config) error {
-	ins, configErr := readConfig(cfg.Path)
+	ins, data, configErr := readConfig(cfg.Path)
 	reporter, err := installation.OpenReporter(installation.ReporterConfig{
 		Instrumentation: ins.Child("installation"),
 		Dir:             cfg.StateDir,
 		Version:         version.Get(),
+		Data:            data,
 	})
 	if err != nil {
 		ins.L.Warn("the Core reports no state", zap.Error(err))
@@ -70,15 +71,32 @@ func Run(ctx context.Context, cfg Config) error {
 	return err
 }
 
-func readConfig(path string) (alamos.Instrumentation, error) {
+// readConfig reads the config file at path. It returns the data folder that the file
+// names also when another value in the file is wrong.
+func readConfig(path string) (alamos.Instrumentation, string, error) {
 	viper.SetConfigFile(path)
 	if err := viper.ReadInConfig(); err != nil {
-		return alamos.Instrumentation{}, errors.Mark(
+		return alamos.Instrumentation{}, "", errors.Mark(
 			errors.Wrap(err, "failed to read service configuration"),
 			validate.ErrValidation,
 		)
 	}
-	return instrumentation.Configure()
+	data, err := dataDir()
+	if err != nil {
+		return alamos.Instrumentation{}, "", err
+	}
+	ins, err := instrumentation.Configure()
+	return ins, data, err
+}
+
+// dataDir returns the absolute path of the data folder in the config, or an empty path
+// when the config names none or keeps the data in memory.
+func dataDir() (string, error) {
+	data := viper.GetString(start.FlagData)
+	if data == "" || viper.GetBool(start.FlagMem) {
+		return "", nil
+	}
+	return filepath.Abs(data)
 }
 
 func run(

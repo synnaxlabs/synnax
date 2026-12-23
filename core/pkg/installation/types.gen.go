@@ -572,6 +572,10 @@ type Address struct {
 type State struct {
 	// Version is the version of the Core.
 	Version string `json:"version" msgpack:"version"`
+	// Data is the absolute path of the folder that holds the data of the Core. It is
+	// empty for a Core that keeps its data in memory, or that could not read its config
+	// file.
+	Data string `json:"data" msgpack:"data"`
 	// Phase is where the Core is between its start and its stop.
 	Phase Phase `json:"phase" msgpack:"phase"`
 	// Step is the last step of the start that the Core reached.

@@ -87,6 +87,14 @@ var _ = Describe("Reporter", func() {
 			Expect(state.Cause).To(BeNil())
 		})
 
+		It("Should name the data folder from the first state to the last", func() {
+			cfg.Data = filepath.Join(GinkgoT().TempDir(), "data")
+			r := open()
+			Expect(read().Data).To(Equal(cfg.Data))
+			r.Close(cause)
+			Expect(read().Data).To(Equal(cfg.Data))
+		})
+
 		It("Should keep the cause of the last failure until the Core serves", func() {
 			open().Close(cause)
 			r := open()

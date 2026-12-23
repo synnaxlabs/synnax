@@ -124,6 +124,13 @@ State struct {
     version    string          {
         @doc value "is the version of the Core."
     }
+    data       string          {
+        @doc value """
+            is the absolute path of the folder that holds the data of the Core. It is
+            empty for a Core that keeps its data in memory, or that could not read its
+            config file.
+        """
+    }
     phase      Phase           {
         @doc value "is where the Core is between its start and its stop."
     }
