@@ -3496,6 +3496,18 @@ TEST(OnClockTest, StartsTheMarkAgainOnEachClockChange) {
     t.expect_fire(3);
 }
 
+/// @brief it should fire on a series that has its time after a series of another clock
+/// that has none.
+TEST(OnClockTest, FiresPastASeriesOfAnotherClockWithNoTime) {
+    const Stretches t(10, {{10, ::x::telem::FLOAT32_T}});
+    t.write_data(10, 31, 1, ::x::telem::Alignment(0, 5));
+    t.write(10, 99, 2, 200, ::x::telem::Alignment(0, 0));
+    const auto fired = t.fire();
+    ASSERT_TRUE(fired.has_value());
+    EXPECT_EQ(fired.value(), (std::pair{2.0f, int64_t{200}}));
+    EXPECT_FALSE(t.fire().has_value());
+}
+
 /// @brief it should keep the mark through a series of another clock that has no
 /// time, so that a series behind the mark does not fire again.
 TEST(OnClockTest, KeepsTheMarkThroughASeriesOfAnotherClockWithNoTime) {
@@ -3669,6 +3681,23 @@ TEST(OnGroupTimeTest, StartsTheMarkAgainForANewWriter) {
     ASSERT_TRUE(fired.has_value()) << "the new writer's series is not behind the mark";
     EXPECT_FLOAT_EQ(fired.value().first, 2);
     EXPECT_EQ(fired.value().second, 200);
+}
+
+/// @brief it should give each sample once, with its time, when a channel comes first
+/// from a writer on the bus, then from the Core on the clock that storage picked.
+TEST(OnGroupTimeTest, GivesEachSampleOnceWhenAChannelGoesFromTheBusToTheCore) {
+    const Stretches t(10, {{10, ::x::telem::FLOAT32_T}});
+    t.on.s->ingest(
+        bus_frame(7, 10, aligned_at(::x::telem::Series(1.0f), 5), 0, stamp_at(100, 5))
+    );
+    EXPECT_EQ(t.fire(), (std::pair{1.0f, int64_t{100}}));
+    t.clear_reads();
+    ::x::telem::Frame core(1);
+    core.emplace(10, clocked(aligned_at(::x::telem::Series(2.0f), 0), 21));
+    core.emplace_time(::x::telem::NO_GROUP, clocked(stamp_at(200, 0), 21));
+    t.on.s->ingest(core);
+    EXPECT_EQ(t.fire(), (std::pair{2.0f, int64_t{200}}));
+    EXPECT_FALSE(t.fire().has_value());
 }
 
 /// @brief it should keep the mark for one writer, so that a series behind it does
