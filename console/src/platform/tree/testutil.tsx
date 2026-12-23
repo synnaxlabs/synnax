@@ -516,8 +516,8 @@ const findTreeLabel = async (text: Matcher): Promise<HTMLElement> => {
   };
   let label = screen.queryByText(text, QUERY_OPTIONS);
   // One attempt on a tall tree can outlast the timeout, and a row that lands above the
-  // sweep waits for the next attempt. So the last attempt starts after the deadline, and
-  // no row lands during it.
+  // sweep waits for the next attempt. So the last attempt starts after the deadline,
+  // and no row lands during it.
   while (label == null) {
     const late = performance.now() >= deadline;
     const height = rowsHeight();
