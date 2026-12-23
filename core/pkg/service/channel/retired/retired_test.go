@@ -346,6 +346,91 @@ var _ = Describe("Convert", func() {
 			"authority (100)\ntrig -> 'rig.ai 1'\n"+
 				"cmd -> control.set_authority(value=220, channel=ai_0)\n"+
 				"u8(guard) -> control.set_authority(value=220, channel='rig.ai 1')"),
+		Entry("a call in a step before a stage with one for the data",
+			"sequence {\n"+
+				"    control.set_authority(value=100, channel=daq_time)\n"+
+				"    stage {\n"+
+				"        control.set_authority(value=150, channel=ai_0)\n"+
+				"    }\n"+
+				"}",
+			"sequence {\n"+
+				"    stage {\n"+
+				"        control.set_authority(value=100, channel=ai_0)\n"+
+				"    }\n"+
+				"}"),
+		Entry("a call in the stage after a step with one for the data",
+			"sequence {\n"+
+				"    control.set_authority(value=150, channel=ai_0)\n"+
+				"    stage {\n"+
+				"        control.set_authority(value=100, channel=daq_time)\n"+
+				"    }\n"+
+				"}",
+			"sequence {\n"+
+				"    control.set_authority(value=100, channel=ai_0)\n"+
+				"    stage {\n"+
+				"    }\n"+
+				"}"),
+		Entry("a call two steps before a stage",
+			"sequence {\n"+
+				"    control.set_authority(value=100, channel=daq_time)\n"+
+				"    control.set_authority(value=20, channel='rig.ai 1')\n"+
+				"    stage {\n"+
+				"        control.set_authority(value=150, channel=ai_0)\n"+
+				"    }\n"+
+				"}",
+			"sequence {\n"+
+				"    control.set_authority(value=20, channel='rig.ai 1')\n"+
+				"    stage {\n"+
+				"        control.set_authority(value=100, channel=ai_0)\n"+
+				"    }\n"+
+				"}"),
+		Entry("a call in a step that waits before a stage",
+			"sequence {\n"+
+				"    u8(guard) -> control.set_authority(value=100, channel=daq_time)\n"+
+				"    stage {\n"+
+				"        control.set_authority(value=150, channel=ai_0)\n"+
+				"    }\n"+
+				"}",
+			"sequence {\n"+
+				"    u8(guard) -> control.set_authority(value=100, channel=ai_0)\n"+
+				"    stage {\n"+
+				"        control.set_authority(value=100, channel=ai_0)\n"+
+				"    }\n"+
+				"}"),
+		Entry("a call before a stage that another stage starts at the same level",
+			"sequence {\n"+
+				"    control.set_authority(value=100, channel=daq_time)\n"+
+				"    stage first {\n"+
+				"        control.set_authority(value=100, channel=ai_0)\n"+
+				"        cmd => next\n"+
+				"    }\n"+
+				"    stage second {\n"+
+				"        u8(guard) => first\n"+
+				"    }\n"+
+				"}",
+			"sequence {\n"+
+				"    stage first {\n"+
+				"        control.set_authority(value=100, channel=ai_0)\n"+
+				"        cmd => next\n"+
+				"    }\n"+
+				"    stage second {\n"+
+				"        u8(guard) => first\n"+
+				"    }\n"+
+				"}"),
+		Entry("a call in a stage with one for the data in a stage inside it",
+			"sequence {\n    stage {\n"+
+				"        control.set_authority(value=100, channel=daq_time)\n"+
+				"        sequence {\n            stage {\n"+
+				"                control.set_authority(value=150, channel=ai_0)\n"+
+				"            }\n        }\n    }\n}",
+			"sequence {\n    stage {\n"+
+				"        sequence {\n            stage {\n"+
+				"                control.set_authority(value=100, channel=ai_0)\n"+
+				"            }\n        }\n    }\n}"),
+		Entry("calls that a channel and a number of it make",
+			"cmd -> control.set_authority(value=50, channel=daq_time)\n"+
+				"u8(cmd > 0) -> control.set_authority(value=200, channel=ai_0)",
+			"u8(cmd > 0) -> control.set_authority(value=50, channel=ai_0)"),
 		Entry("the same call twice",
 			"cmd -> control.set_authority(value=100, channel=daq_time)\n"+
 				"cmd -> control.set_authority(value=100, channel=daq_time)",
@@ -644,6 +729,21 @@ var _ = Describe("Convert", func() {
 				"cmd -> control.set_authority(value=100, channel=ai_0)\n"+
 				"u8(trig) -> control.set_authority(value=1, channel=valve)",
 			3, "ai_0"),
+		Entry("a call in a stage before a step inside it that waits",
+			"sequence {\n    stage {\n"+
+				"        control.set_authority(value=100, channel=daq_time)\n"+
+				"        sequence {\n"+
+				"            u8(guard) -> control.set_authority(value=1, channel=valve)\n"+
+				"            control.set_authority(value=50, channel=ai_0)\n"+
+				"        }\n    }\n}",
+			5, "ai_0"),
+		Entry("a call before a stage that another stage starts at another level",
+			"sequence {\n    control.set_authority(value=100, channel=daq_time)\n"+
+				"    stage first {\n"+
+				"        control.set_authority(value=150, channel=ai_0)\n"+
+				"        cmd => next\n    }\n"+
+				"    stage second {\n        u8(guard) => first\n    }\n}",
+			4, "ai_0"),
 		Entry("a call for another channel behind a function",
 			"authority (200 daq_time 50)\n"+
 				"func f() {x u8} u8 {\n"+
@@ -1189,7 +1289,7 @@ var _ = Describe("Convert", func() {
 				To(HaveKeyWithValue("channel", float64(daqTime)))
 			before.Graph.Inputs["aw"] = node(
 				"write",
-				msgpack.EncodedJSON{"channel": nil},
+				msgpack.EncodedJSON{"channel": float64(-1)},
 			)
 			Expect(res.Program).To(Equal(before))
 			Expect(compileGraph(ctx, res.Program)).
@@ -1298,7 +1398,7 @@ var _ = Describe("Convert", func() {
 			before.Graph.Inputs["own"] = level(50, ai0)
 			before.Graph.Edges = append(before.Graph.Edges, trigger("br", "own"))
 			res := MustSucceed(retired.Convert(ctx, before, facts()))
-			before.Graph.Inputs["auth"]["channel"] = nil
+			before.Graph.Inputs["auth"]["channel"] = float64(-1)
 			Expect(res.Program).To(Equal(before))
 			Expect(compileGraph(ctx, res.Program)).
 				To(MatchError(ContainSubstring("node 'auth' parameter 'channel'")))

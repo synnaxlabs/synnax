@@ -50,10 +50,9 @@ type Channel struct {
 	// Extra is the path of the channel that takes the times that a program writes with
 	// no data.
 	Extra string
-	// Stays is true when the channel stays, since a task writes it or since only its
-	// own
-	// samples tell of it, and only stops timing Users. A program can still read and
-	// write it. Extra is then its new path, or empty when it keeps Path.
+	// Stays is true when the channel only stops timing Users: a task writes it, or it
+	// has samples and Users have none. A program can still read and write it. Extra is
+	// then its new path, or empty when it keeps Path.
 	Stays bool
 }
 

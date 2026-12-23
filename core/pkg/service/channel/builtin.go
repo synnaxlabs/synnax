@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -190,7 +191,7 @@ func (w Writer) rehome(ctx context.Context, h Channel) error {
 			h.Name,
 		)
 	}
-	name, err := w.freeName(ctx, h.Name, h.Group)
+	name, err := w.freeName(ctx, h.Name, h.Group, nil)
 	if err != nil {
 		return err
 	}
@@ -218,7 +219,7 @@ func (w Writer) rehomeFolder(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	next, err := w.freeName(ctx, name, nil)
+	next, err := w.freeName(ctx, name, nil, nil)
 	if err != nil {
 		return err
 	}
@@ -255,15 +256,19 @@ func (w Writer) warnRenamed(ctx context.Context, noun, from, next, todo string) 
 	})
 }
 
-// freeName returns name with the first suffix (_2, _3) that no channel, folder, or
-// tombstone holds in the folder g.
+// freeName returns name with the first suffix (_2, _3) that promised does not hold, nor
+// a channel, folder, or tombstone in the folder g.
 func (w Writer) freeName(
 	ctx context.Context,
 	name string,
 	g *group.Key,
+	promised set.Set[string],
 ) (string, error) {
 	for i := 2; ; i++ {
 		candidate := fmt.Sprintf("%s_%d", name, i)
+		if promised.Contains(candidate) {
+			continue
+		}
 		if taken, err := w.nameHeld(ctx, candidate, g); err != nil || !taken {
 			return candidate, err
 		}

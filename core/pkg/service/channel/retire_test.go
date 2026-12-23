@@ -330,13 +330,13 @@ var _ = Describe("RetireIndexes", func() {
 			kept := channel.Channel{
 				Name: "stands_in", DataType: telem.TimestampT, Virtual: true,
 			}
-			gone := make(set.Set[channel.Key])
-			if stops {
-				gone.Add(index.Key())
-			}
+			gone := make(map[channel.Key]string)
 			Expect(inTx(ctx, func(w channel.Writer) error {
 				if err := w.Create(ctx, &kept); err != nil {
 					return err
+				}
+				if stops {
+					gone[index.Key()] = MustSucceed(w.FreeName(ctx, index.Key(), nil))
 				}
 				return w.RetireIndexes(
 					ctx,
@@ -370,7 +370,8 @@ var _ = Describe("RetireIndexes", func() {
 				keys = make(channel.Keys, 0, 2*pairs)
 				got  = make(channel.Keys, 0, 2*pairs)
 				kept = make(map[channel.Key]channel.Key)
-				gone = make(set.Set[channel.Key])
+				gone = make(map[channel.Key]string)
+				left = make(channel.Keys, 0, 2*pairs)
 			)
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				w := svc.NewWriter(tx)
@@ -400,7 +401,7 @@ var _ = Describe("RetireIndexes", func() {
 							return err
 						}
 						if stops || j == 1 {
-							gone.Add(ch.Key())
+							left = append(left, ch.Key())
 						}
 						if !goes {
 							got = append(got, ch.Key())
@@ -416,6 +417,9 @@ var _ = Describe("RetireIndexes", func() {
 						keys, kept[ch.Key()] = append(keys, ch.Key()), to.Key()
 						got = append(got, to.Key())
 					}
+				}
+				for _, key := range left {
+					gone[key] = MustSucceed(w.FreeName(ctx, key, nil))
 				}
 				return w.RetireIndexes(ctx, keys, kept, nil, gone)
 			})).To(Succeed())
@@ -436,20 +440,26 @@ var _ = Describe("RetireIndexes", func() {
 			"time", "time_2", 1, true, false, "time_3", "time_2_2"),
 	)
 
-	It("Should give an index that stays FreeName when a program must not find it", func(
-		ctx SpecContext,
-	) {
-		Expect(inTx(ctx, func(w channel.Writer) error {
-			Expect(
-				MustSucceed(w.FreeName(ctx, index.Key())),
-			).To(Equal(index.Name + "_2"))
-			return w.RetireIndexes(ctx, nil, nil, nil, set.New(index.Key()))
-		})).To(Succeed())
-		var got channel.Channel
-		Expect(svc.NewRetrieve().Where(channel.MatchKeys(index.Key())).Entry(&got).
-			Exec(ctx, node.DB)).To(Succeed())
-		Expect(got.Name).To(Equal(index.Name + "_2"))
-	})
+	It(
+		"Should give an index that stays its name of gone, after the promised names",
+		func(
+			ctx SpecContext,
+		) {
+			Expect(inTx(ctx, func(w channel.Writer) error {
+				Expect(w.FreeName(ctx, index.Key(), nil)).To(Equal(index.Name + "_2"))
+				name := MustSucceed(w.FreeName(
+					ctx, index.Key(), set.New(index.Name+"_2", index.Name+"_4"),
+				))
+				return w.RetireIndexes(
+					ctx, nil, nil, nil, map[channel.Key]string{index.Key(): name},
+				)
+			})).To(Succeed())
+			var got channel.Channel
+			Expect(svc.NewRetrieve().Where(channel.MatchKeys(index.Key())).Entry(&got).
+				Exec(ctx, node.DB)).To(Succeed())
+			Expect(got.Name).To(Equal(index.Name + "_3"))
+		},
+	)
 
 	It("Should take the channels out of the count of the channel limit", func(
 		ctx SpecContext,
@@ -776,6 +786,8 @@ var _ = Describe("RetireIndexes", func() {
 				Expect(w.ExtraName(ctx, missing)).Error().
 					To(MatchError(query.ErrNotFound))
 				Expect(w.CreateExtra(ctx, missing)).Error().
+					To(MatchError(query.ErrNotFound))
+				Expect(w.FreeName(ctx, missing, nil)).Error().
 					To(MatchError(query.ErrNotFound))
 				return nil
 			})).To(Succeed())

@@ -550,13 +550,12 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			in["value"] = value
 			return in
 		}
-		// store stores a graph that writes ai_0 and has a node with each of nodes on
-		// one
-		// trigger, and opens the Core.
-		store := func(
+		// put stores a graph that writes ai_0 and has a node with each of nodes on one
+		// trigger.
+		put := func(
 			ctx SpecContext,
 			nodes ...msgpack.EncodedJSON,
-		) (*service.Layer, svcarc.Key) {
+		) svcarc.Key {
 			GinkgoHelper()
 			// The step takes the keys that n issued after its first open for unissued.
 			markApplied(ctx, n.DB, "Composition", "v63_clear_unissued_channel_links")
@@ -584,9 +583,17 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 				}
 				connect(node, param)
 			}
-			key := storeNamedArcV062(
+			return storeNamedArcV062(
 				ctx, n, "text", arcv4.Source{Variant: arcv4.GraphSource{Graph: g}},
 			)
+		}
+		// store is put, but also opens the Core.
+		store := func(
+			ctx SpecContext,
+			nodes ...msgpack.EncodedJSON,
+		) (*service.Layer, svcarc.Key) {
+			GinkgoHelper()
+			key := put(ctx, nodes...)
 			return MustOpenContext(layer.Open(ctx, n)), key
 		}
 		// nodesOf returns the inputs of the nodes of the stored Arc with key.
@@ -643,6 +650,26 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			Expect(l.Arc.CompileProgram(ctx, key)).Error().
 				To(MatchError(ContainSubstring("node 'node_0' parameter 'channel'")))
 			Expect(told(ctx, l, "text")).To(HaveExactElements(stopped))
+		})
+
+		It("Should hold no channel at a node that stops it, also after a restart", func(
+			ctx SpecContext,
+		) {
+			key := put(ctx, inputs("write", daqTime))
+			first := MustSucceed(layer.Open(ctx, n))
+			got := nodesOf(ctx, key)
+			Expect(got["node_0"]).To(HaveKeyWithValue("channel", float64(-1)))
+			var a svcarc.Arc
+			Expect(first.Arc.NewRetrieve().Where(svcarc.MatchKeys(key)).Entry(&a).
+				Exec(ctx, n.DB)).To(Succeed())
+			Expect(first.Arc.NodeInputs(a.Base().Source)).To(ConsistOf(
+				HaveField("Channel", ai0.Key()), HaveField("Channel", ai1.Key()),
+			))
+			Expect(first.Close(ctx)).To(Succeed())
+			again := MustOpenContext(layer.Open(ctx, n))
+			Expect(nodesOf(ctx, key)).To(Equal(got))
+			Expect(again.Arc.CompileProgram(ctx, key)).Error().
+				To(MatchError(ContainSubstring("node 'node_0' parameter 'channel'")))
 		})
 
 		It(
@@ -774,6 +801,51 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 				4 * telem.SecondTS, 9 * telem.SecondTS,
 			}))
 		},
+	)
+
+	DescribeTable(
+		"Should give an index that a task writes no name that the times of another take",
+		func(ctx SpecContext, raw, want string) {
+			write(ctx, telem.NewSeriesSecondsTSV(5, 7))
+			marks := storeNamedArcV062(ctx, n, "marks", arcv4.Source{
+				Variant: arcv4.TextSource{Text: text.Text{Doc: text.Create(raw)}},
+			})
+			keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
+				{Name: "daq_time_extra"}, {Name: "ai_2"},
+			}))
+			// The task writes daqTime.
+			daqTime = channelv1.Channel{
+				Name: "daq_time_extra", Leaseholder: keys[0].Leaseholder,
+				LocalKey: keys[0].LocalKey, LocalIndex: keys[0].LocalKey,
+				DataType: telem.TimestampT, IsIndex: true,
+			}
+			Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+				Set(ctx, &daqTime, &channelv1.Channel{
+					Name: "ai_2", Leaseholder: keys[1].Leaseholder,
+					LocalKey: keys[1].LocalKey, LocalIndex: keys[0].LocalKey,
+					DataType: telem.Float32T,
+				})).To(Succeed())
+			storeKafkaRead(ctx)
+			storeNamedArcV062(ctx, n, "fill", arcv4.Source{
+				Variant: arcv4.TextSource{Text: text.Text{Doc: text.Create(
+					"stamp_in -> daq_time_extra\n1.0 -> ai_2",
+				)}},
+			})
+			reader := storeArcV062(ctx, n, "daq_time_extra -> stamp_in")
+			l := MustOpenContext(layer.Open(ctx, n))
+			Expect(channelsOf(ctx, l)).To(ContainElement(SatisfyAll(
+				HaveField("Name", "daq_time_extra_3"),
+				HaveField("LocalKey", daqTime.LocalKey),
+			)))
+			Expect(sourceOf(ctx, n, reader)).To(Equal("daq_time_extra_3 -> stamp_in"))
+			Expect(sourceOf(ctx, n, marks)).To(Equal(want))
+			Expect(stampsAt(ctx, l, "daq_time_extra_2")).To(Equal(
+				[]telem.TimeStamp{5 * telem.SecondTS, 7 * telem.SecondTS},
+			))
+		},
+		Entry("that no Arc names", "1.0 -> trig", "1.0 -> trig"),
+		Entry("that an Arc writes",
+			"stamp_in -> daq_time", "stamp_in -> daq_time_extra_2"),
 	)
 
 	DescribeTable(
