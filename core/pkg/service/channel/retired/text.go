@@ -69,6 +69,10 @@ type source struct {
 	sites []site
 	// writes are the channels that the functions of the text write.
 	writes set.Set[channel.Key]
+	// def is the default level of the authority block, or nil with none.
+	def *int
+	// calls are the calls of set_authority.
+	calls []call
 	// errors is the number of errors that the analysis reports.
 	errors int
 	// time is the name of the time module in the text, or "" when the text does not
@@ -126,10 +130,11 @@ func (c converter) read(
 	if src.Form == channelv1.FormProgram || src.Form == channelv1.FormModule {
 		s.time = importedTime(a.Scope)
 	}
-	uses := make(roles)
+	uses := newRoles()
 	if src.Form != channelv1.FormCalculation {
 		uses.walk(a.AST)
 	}
+	s.def = uses.def
 	for _, ref := range text.References(src.Text, parser.Config{}) {
 		column := ref.Column
 		if ref.Line == 1 {
@@ -143,13 +148,16 @@ func (c converter) read(
 		if !bound || sym == nil {
 			continue
 		}
-		st := uses[ref.Start]
+		st := uses.sites[ref.Start]
 		st.ref, st.key, st.scope = ref, channel.Key(sym.ID), at
 		if st.role == roleRead {
 			st.role = s.argument(ref)
 		}
 		if st.role == roleRead && st.callee.Head != "" {
-			if fn, err := at.ResolveName(ctx, st.callee); err == nil && st.writes(fn) {
+			fn, err := at.ResolveName(ctx, st.callee)
+			if err == nil && setsAuthority(fn) {
+				st.role = roleCommand
+			} else if err == nil && st.writes(fn) {
 				st.role = roleWrite
 			}
 		}
@@ -163,6 +171,15 @@ func (c converter) read(
 			}
 		}
 		s.sites = append(s.sites, st)
+	}
+	for _, fn := range uses.calls {
+		start := fn.GetStart()
+		column := start.GetColumn()
+		at := symbol.ScopeAt(a.Scope, start.GetLine(), column)
+		if sym, err := at.ResolveName(ctx, uses.callee(fn)); err == nil &&
+			setsAuthority(sym) {
+			s.calls = append(s.calls, s.call(fn, at))
+		}
 	}
 	return s, true, nil
 }
@@ -213,12 +230,13 @@ func importedTime(root *symbol.Symbol) string {
 	return ""
 }
 
-var (
-	// timeOfCall matches the text before the argument of time.of.
-	timeOfCall = regexp.MustCompile(`(\w+)\s*\.\s*of\s*\(\s*(?:channel\s*=\s*)?$`)
-	// authorityCall matches the text before the channel of set_authority.
-	authorityCall = regexp.MustCompile(`set_authority\s*\([^()]*channel\s*=\s*$`)
-)
+// setsAuthority reports whether sym is the function that sets a level.
+func setsAuthority(sym *symbol.Symbol) bool {
+	return sym.Name == setAuthority && !sym.UserDefined && sym.AST == nil
+}
+
+// timeOfCall matches the text before the argument of time.of.
+var timeOfCall = regexp.MustCompile(`(\w+)\s*\.\s*of\s*\(\s*(?:channel\s*=\s*)?$`)
 
 // argument returns the role of ref, which is not the target of a write.
 func (s *source) argument(ref text.Reference) role {
@@ -226,18 +244,23 @@ func (s *source) argument(ref text.Reference) role {
 	if m := timeOfCall.FindStringSubmatch(before); m != nil && m[1] == s.time {
 		return roleTimeOf
 	}
-	if authorityCall.MatchString(before) {
-		return roleCommand
-	}
 	return roleRead
 }
 
-// roles holds the uses of a text that are not reads, by the offset in runes of the
-// name.
-type roles map[int]site
+// roles is what the parse tree of a text says about its names.
+type roles struct {
+	// sites holds the uses that are not plain reads, by the offset in runes of the name.
+	sites map[int]site
+	// calls are the calls that are nodes of a flow and take inputs.
+	calls []parser.IFunctionContext
+	// def is the default level of the authority block, or nil with none.
+	def *int
+}
+
+func newRoles() *roles { return &roles{sites: make(map[int]site)} }
 
 // name returns the name that text, which roles took from a flow, holds.
-func (roles) name(text string) parser.Name {
+func (*roles) name(text string) parser.Name {
 	if strings.HasPrefix(text, "'") {
 		return parser.QuotedName(text)
 	}
@@ -245,18 +268,24 @@ func (roles) name(text string) parser.Name {
 	return parser.Name{Head: head, Tail: tail}
 }
 
-func (r roles) walk(tree antlr.Tree) {
+func (r *roles) walk(tree antlr.Tree) {
 	switch n := tree.(type) {
 	case parser.IAssignmentContext:
-		r[n.GetStart().GetStart()] = site{role: roleWrite}
+		r.sites[n.GetStart().GetStart()] = site{role: roleWrite}
 	case parser.IAuthorityEntryContext:
 		if name := parser.AuthorityEntryName(n); name.Head != "" {
 			start := n.GetStart().GetStart()
-			r[start] = site{
+			r.sites[start] = site{
 				role:  roleAuthority,
 				start: start,
 				end:   n.GetStop().GetStop() + 1,
 			}
+		} else if n.INTEGER_LITERAL() != nil {
+			r.def = new(levelOf(n.INTEGER_LITERAL().GetText()).lo)
+		}
+	case parser.IAuthorityBlockContext:
+		if n.INTEGER_LITERAL() != nil {
+			r.def = new(levelOf(n.INTEGER_LITERAL().GetText()).lo)
 		}
 	case parser.IFlowStatementContext:
 		if nodes := n.AllFlowNode(); len(nodes) > 0 &&
@@ -281,21 +310,17 @@ func (r roles) walk(tree antlr.Tree) {
 }
 
 // inputs marks the channels that the inputs of fn, a node of a flow, take.
-func (r roles) inputs(fn parser.IFunctionContext) {
-	callee := parser.Name{}
-	if q := fn.QualifiedIdentifier(); q != nil {
-		callee = r.name(q.GetText())
-	} else if id := fn.IDENTIFIER(); id != nil {
-		callee.Head = id.GetText()
-	}
+func (r *roles) inputs(fn parser.IFunctionContext) {
 	values := fn.InputValues()
 	if values == nil {
 		return
 	}
+	r.calls = append(r.calls, fn)
+	callee := r.callee(fn)
 	if named := values.NamedInputValues(); named != nil {
 		for _, v := range named.AllNamedInputValue() {
 			if e := v.Expression(); e != nil {
-				r[e.GetStart().GetStart()] = site{
+				r.sites[e.GetStart().GetStart()] = site{
 					callee: callee, param: v.IDENTIFIER().GetText(),
 				}
 			}
@@ -303,23 +328,34 @@ func (r roles) inputs(fn parser.IFunctionContext) {
 	}
 	if anonymous := values.AnonymousInputValues(); anonymous != nil {
 		for i, e := range anonymous.AllExpression() {
-			r[e.GetStart().GetStart()] = site{callee: callee, index: i}
+			r.sites[e.GetStart().GetStart()] = site{callee: callee, index: i}
 		}
 	}
 }
 
+// callee returns the name that fn calls.
+func (r *roles) callee(fn parser.IFunctionContext) parser.Name {
+	if q := fn.QualifiedIdentifier(); q != nil {
+		return r.name(q.GetText())
+	}
+	if id := fn.IDENTIFIER(); id != nil {
+		return parser.Name{Head: id.GetText()}
+	}
+	return parser.Name{}
+}
+
 // sink marks the last node of a flow, which writes the channel that it names.
-func (r roles) sink(node parser.IFlowNodeContext, from string) {
+func (r *roles) sink(node parser.IFlowNodeContext, from string) {
 	if id := node.Identifier(); id != nil {
-		r[id.GetStart().GetStart()] = site{role: roleWrite, from: from}
+		r.sites[id.GetStart().GetStart()] = site{role: roleWrite, from: from}
 	}
 }
 
-// change is an edit with what it does for the result.
+// change is the edits of one use, with what they do for the result.
 type change struct {
-	edit text.Edit
-	site site
-	plan plan
+	edits []text.Edit
+	site  site
+	plan  plan
 	// reads is true when the edit replaces a read.
 	reads bool
 }
@@ -330,16 +366,21 @@ func (c converter) convert(
 	ctx context.Context,
 	s *source,
 	plans map[channel.Key]plan,
+	levels authority,
 	res *Result,
 ) (string, error) {
 	var changes []change
 	stop := func(st site, p plan, writes []Write) {
-		res.Stops = append(res.Stops, Stop{
+		stop := Stop{
 			Site:    s.at(st),
 			Channel: p.channel,
 			Writes:  writes,
 			Source:  p.source,
-		})
+		}
+		if st.role == roleCommand || st.role == roleAuthority {
+			stop.Authority = p.levels.users
+		}
+		res.Stops = append(res.Stops, stop)
 	}
 	for _, st := range s.sites {
 		p, ok := plans[st.key]
@@ -350,15 +391,53 @@ func (c converter) convert(
 		switch {
 		case ok:
 			changes = append(changes, change{
-				edit:  edit,
+				edits: []text.Edit{edit},
 				site:  st,
 				plan:  p,
 				reads: st.role == roleRead || st.role == roleTimeOf,
 			})
 		case st.role == roleWrite || p.indirect:
 			stop(st, p, p.writes)
-		default:
+		case st.role != roleCommand && st.role != roleAuthority:
 			stop(st, p, nil)
+		}
+	}
+	for i, call := range levels.calls {
+		p, ok := plans[call.key]
+		if !ok || call.source != s.index || p.extra {
+			continue
+		}
+		var inner []text.Edit
+		for _, ch := range changes {
+			for _, e := range ch.edits {
+				if e.Start >= call.start && e.End <= call.end {
+					inner = append(inner, e)
+				}
+			}
+		}
+		if p.levels.calls != nil {
+			if edits, ok := s.settle(call, p.levels.calls[i], inner); ok {
+				if len(p.levels.calls[i]) == 0 {
+					// The edits inside the removed text go with it.
+					changes = slices.DeleteFunc(changes, func(ch change) bool {
+						return ch.edits[0].Start >= edits[0].Start &&
+							ch.edits[0].End <= edits[0].End
+					})
+				}
+				changes = append(changes, change{edits: edits, site: call.site, plan: p})
+				continue
+			}
+		}
+		stop(call.site, p, nil)
+	}
+	for _, st := range s.sites {
+		if p, ok := plans[st.key]; ok && st.role == roleAuthority && !p.extra {
+			if p.levels.calls == nil {
+				stop(st, p, nil)
+				continue
+			}
+			edits := s.rebase(levels, levels.entries[st.key], p.levels)
+			changes = append(changes, change{edits: edits, site: st, plan: p})
 		}
 	}
 	good, err := c.good(ctx, s, changes)
@@ -396,15 +475,11 @@ func (s *source) at(st site) Site {
 // edit returns the edit of st under p, or false when st stays.
 func (s *source) edit(st site, p plan) (text.Edit, bool) {
 	switch st.role {
-	case roleAuthority:
-		return s.removal(st), true
-	case roleWrite:
+	case roleWrite, roleAuthority, roleCommand:
 		if !p.extra {
 			return text.Edit{}, false
 		}
 		return st.ref.Edit(p.channel.Extra, st.scope.Captures)
-	case roleCommand:
-		return text.Edit{}, false
 	}
 	if p.indirect {
 		return text.Edit{}, false
@@ -426,22 +501,35 @@ func (s *source) module() string {
 	return s.time
 }
 
-// removal returns the edit that removes the authority entry of st, with its line when
-// the line holds nothing else.
-func (s *source) removal(st site) text.Edit {
-	blank := func(r rune) bool { return r == ' ' || r == '\t' }
-	start, end := st.start, st.end
+func blank(r rune) bool { return r == ' ' || r == '\t' }
+
+// line returns the runes from start to end with the blank runes around them, and
+// whether their lines hold nothing else.
+func (s *source) line(start, end int) (int, int, bool) {
 	for start > 0 && blank(s.runes[start-1]) {
 		start--
 	}
 	for end < len(s.runes) && blank(s.runes[end]) {
 		end++
 	}
-	if start > 0 && s.runes[start-1] == '\n' && end < len(s.runes) &&
-		s.runes[end] == '\n' {
-		return text.Edit{Start: start, End: end + 1}
+	return start, end, (start == 0 || s.runes[start-1] == '\n') &&
+		(end == len(s.runes) || s.runes[end] == '\n')
+}
+
+// removal returns the edit that removes the runes from start to end, with their lines
+// when those hold nothing else.
+func (s *source) removal(start, end int) text.Edit {
+	from, to, alone := s.line(start, end)
+	if !alone {
+		if to < len(s.runes) && s.runes[to] == ')' {
+			return text.Edit{Start: from, End: to}
+		}
+		return text.Edit{Start: start, End: to}
 	}
-	return text.Edit{Start: st.start, End: end}
+	if to < len(s.runes) {
+		to++
+	}
+	return text.Edit{Start: from, End: to}
 }
 
 // apply returns the text of s with changes, and the import that they need.
@@ -449,7 +537,7 @@ func (s *source) apply(changes []change) string {
 	edits := make([]text.Edit, 0, len(changes)+1)
 	calls := false
 	for _, ch := range changes {
-		edits = append(edits, ch.edit)
+		edits = append(edits, ch.edits...)
 		calls = calls || ch.site.role == roleRead
 	}
 	out := text.Rewrite(s.src.Text, edits)

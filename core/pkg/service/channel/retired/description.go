@@ -54,11 +54,15 @@ func Description(res Result) string {
 // byChannel returns stops in groups of one channel and one kind, in their order.
 func byChannel(stops []Stop) [][]Stop {
 	type kind struct {
-		channel channel.Key
-		writes  bool
+		channel           channel.Key
+		writes, authority bool
 	}
 	groups := lo.PartitionBy(stops, func(s Stop) kind {
-		return kind{channel: s.Channel.Key, writes: len(s.Writes) > 0}
+		return kind{
+			channel:   s.Channel.Key,
+			writes:    len(s.Writes) > 0,
+			authority: len(s.Authority) > 0,
+		}
 	})
 	return groups
 }
@@ -66,6 +70,15 @@ func byChannel(stops []Stop) [][]Stop {
 // stopText returns the text for stops, the uses of one channel that need one change.
 func stopText(stops []Stop) string {
 	first, where := stops[0], places(stops)
+	if len(first.Authority) > 0 {
+		return fmt.Sprintf(
+			"`%s` is gone. On %s, set the authority of %s in its place.",
+			first.Channel.Path, where,
+			join(lo.Map(first.Authority, func(u User, _ int) string {
+				return "`" + u.Path + "`"
+			})),
+		)
+	}
 	if len(first.Writes) == 0 {
 		return fmt.Sprintf(
 			"`%s` is gone. Change %s, for example to `time.of(%s)`.",

@@ -1,0 +1,378 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package retired
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/antlr4-go/antlr/v4"
+	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+)
+
+// In v0.62, a sample of a data channel was stored only when its writer held both the
+// data channel and its time channel, so the level of an Arc on a data channel was the
+// lower one of its two levels. A call that set the level of a data channel, with none
+// for the time channel beside it, also set the level of the time channel to the highest
+// of its data channels, so the time channel did not limit them any more.
+
+// setAuthority is the name of the function that sets a level.
+const setAuthority = "set_authority"
+
+// absolute is the level of a channel that nothing sets.
+const absolute = 255
+
+// levels are the levels that a value can have, from lo to hi.
+type levels struct{ lo, hi int }
+
+// levelOf returns the levels of a value with the given text, which are all of them for
+// a value that is not a number.
+func levelOf(text string) levels {
+	if v, err := strconv.ParseUint(text, 10, 8); err == nil {
+		return levels{lo: int(v), hi: int(v)}
+	}
+	return levels{hi: absolute}
+}
+
+func (l levels) constant() bool { return l.lo == l.hi }
+
+// entry is the entry of a channel in an authority block.
+type entry struct {
+	site  site
+	level int
+	// start and end are the runes of the number.
+	start, end int
+}
+
+// call is a call of set_authority, in a text or as a graph node.
+type call struct {
+	// key is the channel whose level the call sets, or 0 for every channel.
+	key channel.Key
+	// value is the text of the level, and level what it can be.
+	value string
+	level levels
+	// trigger tells what makes the call. Two calls with one trigger act together.
+	trigger string
+	// source is the index of the text of the call, or -1 for the graph node.
+	source int
+	node   string
+	site   site
+	// valueStart and valueEnd are the runes of the level.
+	valueStart, valueEnd int
+	// start and end are the runes of the flow that ends in the call, and sourceEnd the
+	// end of its node before the call. They are 0 when the call ends no flow.
+	start, sourceEnd, end int
+	// calls is true when the flow calls another function before the call.
+	calls bool
+}
+
+// authority is what a program sets the levels of its channels to.
+type authority struct {
+	// def is the level of each channel with no entry.
+	def     int
+	entries map[channel.Key]entry
+	calls   []call
+}
+
+// base returns the level of k before any call.
+func (a authority) base(k channel.Key) int {
+	if e, ok := a.entries[k]; ok {
+		return e.level
+	}
+	return a.def
+}
+
+// sets reports whether a names k, so the program holds the channel.
+func (a authority) sets(k channel.Key) bool {
+	_, ok := a.entries[k]
+	return ok || slices.ContainsFunc(a.calls, func(c call) bool { return c.key == k })
+}
+
+// reach returns the lowest and the highest level that the program gives k.
+func (a authority) reach(k channel.Key) levels {
+	l := levels{lo: a.base(k), hi: a.base(k)}
+	for _, c := range a.calls {
+		if c.key == k || c.key == 0 {
+			l.lo, l.hi = min(l.lo, c.level.lo), max(l.hi, c.level.hi)
+		}
+	}
+	return l
+}
+
+// beside reports whether a call for k acts together with c, with the value of c when
+// same is true.
+func (a authority) beside(c call, k channel.Key, same bool) bool {
+	return slices.ContainsFunc(a.calls, func(o call) bool {
+		return o.key == k && c.trigger != "" && o.trigger == c.trigger &&
+			(!same || o.value == c.value)
+	})
+}
+
+// setting is a level that a program gives to a data channel.
+type setting struct {
+	user User
+	// value is the text of the level.
+	value string
+}
+
+// levelPlan is what happens to the levels that a program gives a time channel.
+type levelPlan struct {
+	// users are the data channels that take them over.
+	users []User
+	// base are the levels of data channels before any call that change.
+	base []setting
+	// calls holds the calls that take the place of each call for the time channel, by
+	// its index in authority.calls. It is nil when no text gives the levels of v0.62.
+	calls map[int][]setting
+}
+
+// plan returns what happens to the levels that a gives ch, whose data channels held
+// are those that the program holds.
+func (a authority) plan(ch Channel, held []User) levelPlan {
+	p := levelPlan{users: held, calls: make(map[int][]setting)}
+	if len(held) == 0 {
+		// The program kept other writers from every data channel of ch.
+		p.users = ch.Users
+	}
+	time := a.reach(ch.Key)
+	for _, u := range p.users {
+		if low := min(a.base(ch.Key), a.base(u.Key)); low < a.base(u.Key) {
+			p.base = append(p.base, setting{user: u, value: strconv.Itoa(low)})
+		}
+		data := a.reach(u.Key)
+		if time.lo >= data.hi {
+			continue
+		}
+		if a.lifted(ch.Key, u.Key, p.users) {
+			p.calls = nil
+			return p
+		}
+		for i, c := range a.calls {
+			if c.key != ch.Key || a.beside(c, u.Key, true) {
+				continue
+			}
+			value := c.value
+			switch {
+			case a.beside(c, u.Key, false):
+				// One of two values that act together would win by chance.
+				p.calls = nil
+				return p
+			case c.level.hi <= data.lo:
+			case c.level.constant() && data.constant():
+				value = strconv.Itoa(min(c.level.lo, data.lo))
+			default:
+				p.calls = nil
+				return p
+			}
+			p.calls[i] = append(p.calls[i], setting{user: u, value: value})
+		}
+	}
+	return p
+}
+
+// lifted reports whether a call for another one of users ends the limit that the time
+// channel puts on user, which no call for user shows.
+func (a authority) lifted(time, user channel.Key, users []User) bool {
+	return slices.ContainsFunc(a.calls, func(c call) bool {
+		return c.key != user &&
+			slices.ContainsFunc(users, func(u User) bool { return u.Key == c.key }) &&
+			!a.beside(c, time, false) && !a.beside(c, user, false)
+	})
+}
+
+// newAuthority returns what the texts and the graph nodes of a program set.
+func newAuthority(texts []*source, nodes []nodeUse) authority {
+	a := authority{def: absolute, entries: make(map[channel.Key]entry)}
+	for _, t := range texts {
+		if t.def != nil {
+			a.def = *t.def
+		}
+		for _, st := range t.sites {
+			if st.role == roleAuthority {
+				a.entries[st.key] = st.entry(t)
+			}
+		}
+		a.calls = append(a.calls, t.calls...)
+	}
+	for _, n := range nodes {
+		if n.role == roleCommand {
+			a.calls = append(a.calls, call{
+				key:     n.key,
+				value:   n.value,
+				level:   levelOf(n.value),
+				trigger: n.trigger,
+				source:  -1,
+				node:    n.node,
+			})
+		}
+	}
+	return a
+}
+
+// entry returns the entry of an authority block that st names.
+func (st site) entry(s *source) entry {
+	e := entry{site: st, end: st.end, start: st.end}
+	for e.start > st.ref.End && s.runes[e.start-1] >= '0' && s.runes[e.start-1] <= '9' {
+		e.start--
+	}
+	e.level = levelOf(string(s.runes[e.start:e.end])).lo
+	return e
+}
+
+// call returns the call of set_authority that fn, a node of a flow in the scope at, is.
+func (s *source) call(fn parser.IFunctionContext, at *symbol.Symbol) call {
+	c := call{source: s.index, level: levels{hi: absolute}}
+	give := func(name string, e parser.IExpressionContext) {
+		start, end := e.GetStart().GetStart(), e.GetStop().GetStop()+1
+		if name == "value" {
+			c.value = string(s.runes[start:end])
+			c.level = levelOf(c.value)
+			c.valueStart, c.valueEnd = start, end
+			return
+		}
+		if i := slices.IndexFunc(s.sites, func(st site) bool {
+			return st.ref.Start == start
+		}); i >= 0 {
+			c.site, c.key = s.sites[i], s.sites[i].key
+		}
+	}
+	if named := fn.InputValues().NamedInputValues(); named != nil {
+		for _, v := range named.AllNamedInputValue() {
+			give(v.IDENTIFIER().GetText(), v.Expression())
+		}
+	} else if positions := fn.InputValues().AnonymousInputValues(); positions != nil {
+		for i, e := range positions.AllExpression() {
+			give([]string{"value", channelInput}[min(i, 1)], e)
+		}
+	}
+	node, ok := fn.GetParent().(parser.IFlowNodeContext)
+	if !ok {
+		return c
+	}
+	flow, ok := node.GetParent().(parser.IFlowStatementContext)
+	if !ok || antlr.Tree(node) != flow.GetChild(flow.GetChildCount()-1) {
+		return c
+	}
+	before, ok := flow.GetChild(flow.GetChildCount() - 3).(antlr.ParserRuleContext)
+	if !ok {
+		return c
+	}
+	c.start, c.end = flow.GetStart().GetStart(), flow.GetStop().GetStop()+1
+	c.sourceEnd = before.GetStop().GetStop() + 1
+	c.trigger = fmt.Sprintf(
+		"%d %p %s", s.index, at,
+		string(s.runes[c.start:fn.GetStart().GetStart()]),
+	)
+	for _, child := range flow.GetChildren()[:flow.GetChildCount()-1] {
+		c.calls = c.calls || hasCall(child)
+	}
+	return c
+}
+
+// hasCall reports whether tree calls a function.
+func hasCall(tree antlr.Tree) bool {
+	switch tree.(type) {
+	case parser.IFunctionContext, parser.IFunctionCallSuffixContext:
+		return true
+	}
+	return slices.ContainsFunc(tree.GetChildren(), hasCall)
+}
+
+// settle returns the edits that put to in the place of c, or false when no text does.
+// inner are the edits of the other references of the flow of c.
+func (s *source) settle(c call, to []setting, inner []text.Edit) ([]text.Edit, bool) {
+	taken := c.site.scope.Captures
+	set := func(to setting) ([]text.Edit, bool) {
+		edit, ok := c.site.ref.Edit(to.user.Path, taken)
+		edits := []text.Edit{edit}
+		if to.value != c.value {
+			edits = append(edits, text.Edit{
+				Start: c.valueStart, End: c.valueEnd, Text: to.value,
+			})
+		}
+		return edits, ok
+	}
+	if len(to) == 0 {
+		switch {
+		case c.end == 0:
+			return nil, false
+		case c.calls:
+			return []text.Edit{{Start: c.sourceEnd, End: c.end}}, true
+		}
+		return []text.Edit{s.removal(c.start, c.end)}, true
+	}
+	edits, ok := set(to[0])
+	if !ok || (len(to) > 1 && (c.end == 0 || c.calls)) {
+		return nil, false
+	}
+	var more strings.Builder
+	for _, t := range to[1:] {
+		own, ok := set(t)
+		if !ok {
+			return nil, false
+		}
+		own = append(own, inner...)
+		for i := range own {
+			own[i].Start -= c.start
+			own[i].End -= c.start
+		}
+		more.WriteString("\n" + s.indent(c.start))
+		more.WriteString(text.Rewrite(string(s.runes[c.start:c.end]), own))
+	}
+	if more.Len() > 0 {
+		edits = append(edits, text.Edit{Start: c.end, End: c.end, Text: more.String()})
+	}
+	return edits, true
+}
+
+// indent returns the blank runes that start the line of the rune at i.
+func (s *source) indent(i int) string {
+	start := i
+	for start > 0 && s.runes[start-1] != '\n' {
+		start--
+	}
+	end := start
+	for end < i && blank(s.runes[end]) {
+		end++
+	}
+	return string(s.runes[start:end])
+}
+
+// rebase returns the edit that puts the changed levels of p in the place of the entry e
+// of the time channel.
+func (s *source) rebase(a authority, e entry, p levelPlan) []text.Edit {
+	var (
+		edits []text.Edit
+		added []string
+	)
+	for _, b := range p.base {
+		if own, ok := a.entries[b.user.Key]; ok {
+			edits = append(edits, text.Edit{Start: own.start, End: own.end, Text: b.value})
+			continue
+		}
+		added = append(added, parser.ChannelText(b.user.Path, e.site.scope.Captures)+
+			" "+b.value)
+	}
+	if len(added) == 0 {
+		return append(edits, s.removal(e.site.start, e.site.end))
+	}
+	sep := " "
+	if _, _, alone := s.line(e.site.start, e.site.end); alone {
+		sep = "\n" + s.indent(e.site.start)
+	}
+	return append(edits, text.Edit{
+		Start: e.site.start, End: e.site.end, Text: strings.Join(added, sep),
+	})
+}

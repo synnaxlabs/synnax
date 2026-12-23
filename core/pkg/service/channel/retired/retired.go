@@ -18,6 +18,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
@@ -132,6 +133,9 @@ type Stop struct {
 	Writes []Write
 	// Source is the data channel whose times stand in for those of Channel.
 	Source User
+	// Authority are the data channels whose levels a person must set in place of the one
+	// of Channel. It is empty for any use that sets no level.
+	Authority []User
 }
 
 // Result is what Convert made of a program.
@@ -152,8 +156,8 @@ type Result struct {
 }
 
 // Convert returns program with each use of a channel in facts replaced, as long as the
-// meaning stays: a read becomes time.of of a data channel, an authority entry goes, and
-// a write goes to Channel.Extra when the program writes no data channel that the
+// meaning stays: a read becomes time.of of a data channel, a level of control authority
+// goes to the data channels that the channel timed, and a write goes to Channel.Extra when the program writes no data channel that the
 // channel timed. When it does, each write stays, and Result.Stops names it. A channel
 // with no user stays everywhere. Convert changes nothing that program holds, and
 // returns the error of a lookup that fails.
@@ -181,11 +185,15 @@ func Convert(ctx context.Context, program Program, facts Facts) (Result, error) 
 	}
 	nodes := c.nodes(program.Graph)
 	use := newUse(texts, nodes)
+	levels := newAuthority(texts, nodes)
 	res := Result{Program: program, Parsed: true}
 	plans := make(map[channel.Key]plan)
 	for _, key := range slices.Sorted(maps.Keys(facts.Channels)) {
 		ch := facts.Channels[key]
 		if p, ok := use.plan(ch); ok {
+			p.levels = levels.plan(ch, lo.Filter(ch.Users, func(u User, _ int) bool {
+				return use.writes.Contains(u.Key) || levels.sets(u.Key)
+			}))
 			plans[key] = p
 			if p.extra {
 				res.Extra = append(res.Extra, ch)
@@ -194,14 +202,14 @@ func Convert(ctx context.Context, program Program, facts Facts) (Result, error) 
 	}
 	res.Program.Sources = slices.Clone(program.Sources)
 	for i, t := range texts {
-		text, err := c.convert(ctx, t, plans, &res)
+		text, err := c.convert(ctx, t, plans, levels, &res)
 		if err != nil {
 			return unchanged, err
 		}
 		res.Program.Sources[i].Text = text
 	}
 	if program.Graph != nil {
-		g := convertGraph(*program.Graph, nodes, plans, &res)
+		g := convertGraph(*program.Graph, nodes, plans, levels, &res)
 		for _, src := range res.Program.Sources {
 			if src.Form == channelv1.FormBody && src.Index < len(g.Functions) {
 				g.Functions[src.Index].Body.Raw = src.Text
@@ -239,6 +247,8 @@ type plan struct {
 	// indirect is true when the program writes the channel, but no use names it as the
 	// target of a write, so each use can be one.
 	indirect bool
+	// levels is what happens to the levels that the program gives the channel.
+	levels levelPlan
 }
 
 // use is what a whole program reads and writes.
