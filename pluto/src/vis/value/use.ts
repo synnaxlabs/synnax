@@ -17,7 +17,7 @@ import { value } from "@/vis/value/aether";
 
 export const basePropsZ = value.Value.z
   .partial({ color: true })
-  .omit({ stale: true, received: true, width: true, groupWidth: true })
+  .omit({ stale: true, received: true, width: true, groupWidth: true, empty: true })
   .extend({ level: text.levelZ.optional() });
 
 export interface UseProps extends z.input<typeof basePropsZ> {
@@ -31,6 +31,8 @@ export interface UseReturn {
   stale: boolean;
   /** Whether a sample has arrived. */
   received: boolean;
+  /** Whether the read of the sparkline ended and found no samples. */
+  empty: boolean;
 }
 
 export const use = ({
@@ -84,5 +86,6 @@ export const use = ({
     groupWidth: state.groupWidth,
     stale: state.stale,
     received: state.received,
+    empty: state.empty,
   };
 };

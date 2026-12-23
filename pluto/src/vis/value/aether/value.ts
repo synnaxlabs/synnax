@@ -91,6 +91,8 @@ const valueState = staleness.stateZ.extend({
   sparkline: sparkline.stateZ.optional(),
   // groupWidth is the width that a group asks its host for.
   groupWidth: z.number().optional(),
+  // empty reports that the read of the sparkline ended and found no samples.
+  empty: z.boolean().default(false),
 });
 
 type GroupState = NonNullable<z.infer<typeof valueState>["group"]>;
@@ -161,6 +163,8 @@ interface Layout extends render.BoxedLayout {
   /** The width that the value asks main for after this frame. */
   width: number;
   groupWidth?: number;
+  /** True when the sparkline has no samples to draw. */
+  empty: boolean;
 }
 
 // nextWidth returns the width that a value needs to hold required. It grows at once and
@@ -468,6 +472,7 @@ export class Value
       sparkline: plot ?? null,
       width,
       groupWidth: group?.groupWidth,
+      empty: this.internal.sparkline?.empty ?? false,
     };
   }
 
@@ -548,12 +553,14 @@ export class Value
   afterDraw(layout: Layout | null): void {
     if (layout == null) return;
     if (this.internal.fade.easing) this.internal.requestRender("tool");
-    const { width, groupWidth } = layout;
-    if (width === this.state.width && groupWidth === this.state.groupWidth) return;
-    this.setState((p) => ({ ...p, width, groupWidth }));
+    const { width, groupWidth, empty } = layout;
+    const { state } = this;
+    if (
+      width === state.width &&
+      groupWidth === state.groupWidth &&
+      empty === state.empty
+    )
+      return;
+    this.setState((p) => ({ ...p, width, groupWidth, empty }));
   }
 }
-
-export const REGISTRY: aether.ComponentRegistry = {
-  [Value.TYPE]: Value,
-};

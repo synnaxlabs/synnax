@@ -224,6 +224,12 @@ class Reader {
   private stops: destructor.Destructor[] = [];
   // held serves while a source loads, so a line never mixes points of two requests.
   private held: Point[] = [];
+  private loaded = false;
+
+  /** True once a read ended and found no samples. */
+  get empty(): boolean {
+    return this.loaded && this.held.length === 0;
+  }
 
   update(
     ctx: aether.Context,
@@ -235,7 +241,10 @@ class Reader {
     const prev = this.average;
     this.average = telem.useSource(ctx, average, prev);
     // A new source serves another channel, so the points held are not its own.
-    if (this.average !== prev) this.held = [];
+    if (this.average !== prev) {
+      this.held = [];
+      this.loaded = false;
+    }
     this.stops.push(this.average.onChange(onChange));
     if (extremes == null) {
       this.extremes?.cleanup?.();
@@ -254,6 +263,8 @@ class Reader {
     if (average.status.variant === "loading") return this.held;
     if (extremes?.status.variant === "loading") return this.held;
     this.held = this.merge(average, extremes);
+    // A source with no Core to read from succeeds too, but gives no times.
+    this.loaded = average.status.variant === "success" && average.time != null;
     return this.held;
   }
 
@@ -348,6 +359,11 @@ export class Sparkline {
         next: smooth && next != null ? fillOf(next.color) : undefined,
       };
     });
+  }
+
+  /** True once the read of the channel ended and found no samples. */
+  get empty(): boolean {
+    return this.line.empty;
   }
 
   cleanup(): void {

@@ -11,20 +11,21 @@ import { channel, type group, type Synnax } from "@synnaxlabs/client";
 import {
   createChannelGroup,
   createTestClient,
+  newStoredChannel,
   newVirtualChannel,
 } from "@synnaxlabs/client/testutil";
 import { computed, resolve } from "@synnaxlabs/lyra/styletest";
-import { DataType, id } from "@synnaxlabs/x";
+import { DataType, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Channel } from "@/feature/channel";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { findLastButton } from "@/platform/modals/testutil";
-import { renderPane, renderRows } from "@/platform/search/testutil";
+import { renderPane, renderPanes, renderRows } from "@/platform/search/testutil";
 import { createResource } from "@/platform/tree/testutil";
-import { createTestClientWithGrants, MONACO_TIMEOUT } from "@/testutil";
+import { createTestClientWithGrants, getBySelector, MONACO_TIMEOUT } from "@/testutil";
 
 const client = createTestClient();
 
@@ -87,6 +88,78 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
     );
     expect(await screen.findByText("Rename")).toBeTruthy();
     expect(screen.queryByText("Edit calculation")).toBeNull();
+  });
+});
+
+describe("channel/search preview", () => {
+  const getPreview = (): HTMLElement =>
+    getBySelector(document.body, ".console-channel-preview");
+
+  const renderChannelPanes = async (channels: channel.Channel[]) =>
+    await renderPanes({
+      client,
+      listItem: Channel.SEARCH_LIST_ITEMS.channel,
+      items: channels.map((ch) => createResource(channel.resourceID(ch.key), ch.name)),
+    });
+
+  it("should show the last 2 min of data of a channel", async () => {
+    const ch = await newStoredChannel(client);
+    const start = TimeStamp.now().sub(TimeSpan.seconds(3));
+    await client.write(start, {
+      time: [0, 1, 2].map((s) => start.add(TimeSpan.seconds(s))),
+      [ch.key]: [1, 2, 3],
+    });
+    await renderChannelPanes([ch]);
+    await screen.findByText("Last 2 min of data");
+  });
+
+  it("should say so when a channel has no data", async () => {
+    await renderChannelPanes([await newStoredChannel(client)]);
+    await screen.findByText("No data yet");
+  });
+
+  it("should hold its room before it draws, and open no WebGL context", async () => {
+    await renderChannelPanes([await newStoredChannel(client)]);
+    await screen.findByText("Data");
+    const { height } = getPreview().getBoundingClientRect();
+    expect(height).toBeGreaterThan(0);
+    expect(getPreview().querySelector("canvas")).toBeNull();
+    await screen.findByText("No data yet");
+    expect(getPreview().getBoundingClientRect().height).toBe(height);
+    expect(getPreview().querySelectorAll("canvas")).toHaveLength(2);
+    expect(getPreview().querySelector(".pluto-canvas--gl")).toBeNull();
+  });
+
+  it("should draw nothing for a channel that the user passes", async () => {
+    const channels = await Promise.all(
+      Array.from({ length: 5 }, async () => await newStoredChannel(client)),
+    );
+    const { highlight } = await renderChannelPanes(channels);
+    // The first pane rests, so every channel is in the cache before the passes start.
+    await screen.findByText("No data yet");
+    const transfer = vi.spyOn(
+      HTMLCanvasElement.prototype,
+      "transferControlToOffscreen",
+    );
+    onTestFinished(() => transfer.mockRestore());
+    for (let i = 1; i < channels.length; i++) {
+      highlight(i);
+      await screen.findByText(channels[i].name);
+    }
+    expect(transfer).not.toHaveBeenCalled();
+    await waitFor(() => expect(transfer).toHaveBeenCalledTimes(2));
+  });
+
+  it("should show no preview for a channel that opens in a log", async () => {
+    await renderChannelPanes([
+      await client.channels.create({
+        name: `ch_${id.create()}`,
+        dataType: DataType.STRING,
+        virtual: true,
+      }),
+    ]);
+    await screen.findByText("New log");
+    expect(document.querySelector(".console-channel-preview")).toBeNull();
   });
 });
 

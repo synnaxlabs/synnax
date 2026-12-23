@@ -9,7 +9,7 @@
 
 import { theme } from "@synnaxlabs/lyra/theme";
 import {
-  type bounds,
+  bounds,
   box,
   color,
   DataType,
@@ -379,6 +379,23 @@ describe("value/aether/Value", () => {
       const lined = setup({ value: "5", state: { sparkline: sparkline() } });
       lined.draw();
       expect(fillTextAt(lined.recorder, "5")).toEqual(fillTextAt(plain.recorder, "5"));
+    });
+
+    it("should report a sparkline that has no samples, until one arrives", () => {
+      const average = createPoints();
+      const full = average.value().data;
+      average.setValue([bounds.INVALID, new MultiSeries()]);
+      const { component, draw } = setup({
+        state: {
+          sparkline: { ...sparkline(), average: telemTest.seriesSourceSpec(average) },
+        },
+      });
+      expect(component.state.empty).toBe(false);
+      draw();
+      expect(component.state.empty).toBe(true);
+      average.setValue(full);
+      draw();
+      expect(component.state.empty).toBe(false);
     });
 
     it("should draw nothing once its state drops the sparkline", () => {
