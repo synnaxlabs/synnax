@@ -1489,7 +1489,7 @@ describe("StreamMultiChannelLog", () => {
       expect(log.exhausted).toBe(true);
     });
 
-    it("should not be exhausted while stored samples wait for their times", async () => {
+    it("should be exhausted only once no stored sample waits for its time", async () => {
       const core = createCore();
       const [a] = core.data.map((c) => c.key);
       const statuses: cstatus.Crude[] = [];
@@ -1517,8 +1517,8 @@ describe("StreamMultiChannelLog", () => {
       expect(log.exhausted).toBe(false);
       core.pause([a], PAST_WAIT_LIMIT);
       await expect.poll(() => statuses.length, POLL).toBe(1);
-      // An older page can still read the dropped samples.
-      expect(log.exhausted).toBe(false);
+      // No sample has a time, so there is no time to read an older page from.
+      expect(log.exhausted).toBe(true);
     });
 
     it("should not be exhausted while older samples are stored", async () => {
