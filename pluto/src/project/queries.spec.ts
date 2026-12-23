@@ -364,13 +364,13 @@ describe("queries", () => {
         [],
       ));
 
-    it("should reject a resource that belongs to no project", async () =>
+    it("should reject a resource that is not a visualization", async () =>
       await expect(
         Project.retrieveSiblings(client, {
           resourceID: { type: "channel", key: "1" },
           types: ["schematic"],
         }),
-      ).rejects.toThrow("a channel does not belong to a project"));
+      ).rejects.toThrow("a channel is not a visualization"));
 
     it("should find siblings inside groups", async () => {
       const proj = await client.projects.create({ name: "grouped_ws" });
