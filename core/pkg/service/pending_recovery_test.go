@@ -189,15 +189,17 @@ var _ = Describe("Start on storage that cannot write its log", func() {
 		Expect(clocks).To(HaveKey(daqTime.Key()))
 		return clocks[daqTime.Key()].Extra
 	}
-	statusKeys := func(ctx SpecContext, l *service.Layer) []string {
+	// told returns the statuses with key, which are one or none.
+	told := func(ctx SpecContext, l *service.Layer, key string) []status.Status[any] {
 		GinkgoHelper()
 		var statuses []status.Status[any]
 		Expect(l.Status.NewRetrieve[any]().Entries(&statuses).Exec(ctx, n.DB)).
 			To(Succeed())
-		return lo.Map(statuses, func(s status.Status[any], _ int) string {
-			return s.Key
+		return lo.Filter(statuses, func(s status.Status[any], _ int) bool {
+			return s.Key == key
 		})
 	}
+	namesCause := HaveField("Description", ContainSubstring(ErrFault.Error()))
 	restart := func(ctx SpecContext) *service.Layer {
 		GinkgoHelper()
 		stop()
@@ -227,18 +229,25 @@ var _ = Describe("Start on storage that cannot write its log", func() {
 				return strings.HasSuffix(name, ".seg")
 			}))
 			l := MustSucceed(layer.Open(ctx, n))
-			Expect(owed(ctx)).ToNot(BeNil())
+			to := owed(ctx)
+			Expect(to).ToNot(BeNil())
+			const key = "channel_extra_times"
+			first := told(ctx, l, key)
+			Expect(first).To(HaveExactElements(namesCause))
 			Expect(l.Close(ctx)).To(Succeed())
 			refuse()
 			l = restart(ctx)
-			Expect(owed(ctx)).ToNot(BeNil())
-			Expect(statusKeys(ctx, l)).To(ContainElement("channel_extra_times"))
+			Expect(owed(ctx)).To(Equal(to))
+			Expect(told(ctx, l, key)).To(HaveExactElements(SatisfyAll(
+				namesCause,
+				HaveField("Time", BeNumerically(">", first[0].Time)),
+			)))
 			expectSamples(ctx, l)
 			Expect(l.Close(ctx)).To(Succeed())
 			disk.SetOptions()
 			l = restart(ctx)
 			Expect(owed(ctx)).To(BeNil())
-			Expect(statusKeys(ctx, l)).ToNot(ContainElement("channel_extra_times"))
+			Expect(told(ctx, l, key)).To(BeEmpty())
 			expectExtra(ctx, l)
 			Expect(l.Close(ctx)).To(Succeed())
 		},
@@ -265,12 +274,12 @@ var _ = Describe("Start on storage that cannot write its log", func() {
 			}
 			refuse()
 			l = restart(ctx)
-			Expect(statusKeys(ctx, l)).To(ContainElement(failed))
+			Expect(told(ctx, l, failed)).To(HaveExactElements(namesCause))
 			Expect(storedKeys()).To(ContainElement(uint32(ai0.Key())))
 			Expect(l.Close(ctx)).To(Succeed())
 			disk.SetOptions()
 			l = restart(ctx)
-			Expect(statusKeys(ctx, l)).ToNot(ContainElement(failed))
+			Expect(told(ctx, l, failed)).To(BeEmpty())
 			Expect(storedKeys()).ToNot(ContainElement(uint32(ai0.Key())))
 			Expect(l.Close(ctx)).To(Succeed())
 		},
