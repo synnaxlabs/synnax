@@ -18,7 +18,6 @@ import (
 	"sync"
 
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
@@ -100,11 +99,9 @@ type Graph struct {
 	disconnect             observe.Disconnect
 	disconnectCalculations observe.Disconnect
 	// outputs maps the key of each calculation to the key of its output, so a delete of
-	// a calculation, which carries no value, reaches its output. It also holds the
-	// Repick of each output that the Graph has not reconciled yet.
+	// a calculation, which carries no value, reaches its output.
 	outputs struct {
-		keys    map[calculation.Key]channel.Key
-		repicks map[channel.Key]calculation.Repick
+		keys map[calculation.Key]channel.Key
 		sync.Mutex
 	}
 	// changed reconciles the latest change to each channel that commits change, since a
@@ -141,8 +138,8 @@ type Config struct {
 	// [REQUIRED]
 	Channel *channel.Service
 	// Calculation holds the calculation of each calculated channel, on the same DB. The
-	// Graph reads the changes to calculations and their Repicks from it, so an edit of
-	// a calculation re-inspects its output.
+	// Graph reads the changes to calculations from it, so an edit of a calculation
+	// re-inspects its output.
 	//
 	// [REQUIRED]
 	Calculation *calculation.Service
@@ -206,7 +203,6 @@ func Open(ctx context.Context, cfgs ...Config) (*Graph, error) {
 	g.mu.rejected = make(set.Set[channel.Key])
 	g.mu.reported = make(map[channel.Key]string)
 	g.outputs.keys = make(map[calculation.Key]channel.Key)
-	g.outputs.repicks = make(map[channel.Key]calculation.Repick)
 	if err := g.db.WithTx(ctx, func(tx gorp.Tx) error {
 		return g.hydrate(ctx, tx)
 	}); err != nil {
@@ -280,13 +276,13 @@ func (g *Graph) RejectDefinition(
 // SetRuntimeStatus persists a status reported by the calculation runtime for the
 // channel with the given key when the report changes the stored status. expression is
 // the expression that the runtime ran, and the Graph clears the status once the
-// calculation holds another. A success changes only a stored error. Any other report
-// changes a stored status with a different variant, message, or description. Routing
-// runtime reports through the Graph keeps a single writer on the status record, so a
-// report and a validity clear apply in submission order. The Graph drops a report for a
-// deleted channel, and a report for a channel it holds as invalid or rejected: that
-// record describes the channel definition. A report that changes nothing takes only the
-// read lock of the DB.
+// calculation holds another. A success changes only a stored error or warning. Any
+// other report changes a stored status with a different variant, message, or
+// description. Routing runtime reports through the Graph keeps a single writer on the
+// status record, so a report and a validity clear apply in submission order. The Graph
+// drops a report for a deleted channel, and a report for a channel it holds as invalid
+// or rejected: that record describes the channel definition. A report that changes
+// nothing takes only the read lock of the DB.
 func (g *Graph) SetRuntimeStatus(
 	ctx context.Context,
 	key channel.Key,
@@ -319,21 +315,26 @@ func (g *Graph) SetRuntimeStatus(
 
 func changes(stored calculation.Status, found bool, next *calculation.Status) bool {
 	if next.Variant == status.VariantSuccess {
-		return found && stored.Variant == status.VariantError
+		return found && unhealthy(stored)
 	}
 	return !found || stored.Variant != next.Variant ||
 		stored.Message != next.Message || stored.Description != next.Description
 }
 
+// unhealthy returns true for a status that the next output of its calculation clears.
+func unhealthy(st calculation.Status) bool {
+	return st.Variant == status.VariantError || st.Variant == status.VariantWarning
+}
+
 // Failed returns true when the stored status of the channel with the given key is an
-// error.
+// error or a warning, which the next output of its calculation clears.
 func (g *Graph) Failed(ctx context.Context, key channel.Key) (bool, error) {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
 	var failed bool
 	err := g.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		stored, found, err := g.retrieveStatus(ctx, snap, key)
-		failed = found && stored.Variant == status.VariantError
+		failed = found && unhealthy(stored)
 		return err
 	})
 	return failed, err
@@ -402,8 +403,7 @@ func (g *Graph) AcceptDefinition(ctx context.Context, key channel.Key) error {
 
 // ClearRuntimeStatus removes the status record for the channel with the given key after
 // the calculation runtime recovers. A node the Graph holds as invalid keeps its status,
-// and so does a status of variant info that names a new primary input: those records
-// describe the channel definition, not the runtime.
+// which describes the channel definition, not the runtime.
 func (g *Graph) ClearRuntimeStatus(ctx context.Context, key channel.Key) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -420,7 +420,7 @@ func (g *Graph) clearRuntimeStatus(ctx context.Context, key channel.Key) error {
 		if err != nil || !ok {
 			return err
 		}
-		return g.clearExceptRepick(ctx, tx, c)
+		return g.status.NewWriter(tx).DeleteOwned(ctx, calculation.ResourceID(c.Key))
 	})
 }
 
@@ -503,22 +503,14 @@ func keepDeletedName(waiting, added channelChange) channelChange {
 }
 
 // observeCalculations hands the output of each calculation that commit changes to the
-// Graph, which inspects the output again with its stored calculation, and holds each
-// Repick of the commit until then.
+// Graph, which inspects the output again with its stored calculation.
 func (g *Graph) observeCalculations(_ context.Context, commit gorp.Commit) {
 	g.outputs.Lock()
 	defer g.outputs.Unlock()
-	for _, r := range g.calculations.Repicks(commit) {
-		if held, ok := g.outputs.repicks[r.Output]; ok {
-			r.From = held.From
-		}
-		g.outputs.repicks[r.Output] = r
-	}
 	for c := range g.calculations.Changes(commit) {
 		output, ok := g.outputs.keys[c.Key]
 		if c.Kind == gorp.ChangeDelete {
 			delete(g.outputs.keys, c.Key)
-			delete(g.outputs.repicks, output)
 		} else {
 			output, ok = c.Value.Output, true
 			g.outputs.keys[c.Key] = output
@@ -568,7 +560,7 @@ func (g *Graph) hydrate(ctx context.Context, tx gorp.Tx) error {
 		invalidCount = 0
 		for i, ch := range channels {
 			c := byOutput[ch.Key()]
-			nd, err := g.inspectNode(ctx, tx, ch, c, analyzer)
+			nd, err := g.inspectNode(ctx, ch, c, analyzer)
 			if err != nil {
 				statuses[ch.Key()] = calculation.StatusFromError(c.Key, ch.Name, err)
 				invalidCount++
@@ -616,7 +608,8 @@ func (g *Graph) hydrate(ctx context.Context, tx gorp.Tx) error {
 	for key, st := range statuses {
 		if st != nil {
 			g.setNodeStatus(ctx, tx, st)
-		} else if err := g.clearExceptRepick(ctx, tx, byOutput[key]); err != nil {
+		} else if err := g.status.NewWriter(tx).
+			DeleteOwned(ctx, calculation.ResourceID(byOutput[key].Key)); err != nil {
 			g.L.Warn(
 				"failed to clear status for channel",
 				zap.Stringer("channel", key),
@@ -889,7 +882,6 @@ func (g *Graph) applyUpdate(
 	key := ch.Key()
 	prev, tracked := g.mu.nodes[key]
 	c, calculated := calcs[key]
-	repick := g.takeRepick(key)
 	if !calculated {
 		delete(g.mu.reported, key)
 		if tracked {
@@ -903,7 +895,7 @@ func (g *Graph) applyUpdate(
 	if tracked {
 		held = &prev
 	}
-	update, changed := g.applyCalculated(ctx, tx, ch, c, held, repick, analyzer)
+	update, changed := g.applyCalculated(ctx, tx, ch, c, held, analyzer)
 	g.enqueueDependents(key, queued)
 	return update, changed
 }
@@ -922,22 +914,20 @@ func (g *Graph) applyDelete(key channel.Key, queued set.Set[channel.Key]) {
 }
 
 // applyCalculated inspects the calculated channel ch with calculation c and stores its
-// node. prev is the node that the Graph held for ch, or nil when it held none, and
-// repick is the Repick of c since the Graph last inspected it, or nil. It returns ch
-// with its new data type, and reports whether the data type changed.
+// node. prev is the node that the Graph held for ch, or nil when it held none. It
+// returns ch with its new data type, and reports whether the data type changed.
 func (g *Graph) applyCalculated(
 	ctx context.Context,
 	tx gorp.Tx,
 	ch channel.Channel,
 	c calculation.Calculation,
 	prev *node,
-	repick *calculation.Repick,
 	analyzer *compiler.Analyzer,
 ) (channel.Channel, bool) {
 	if prev != nil && prev.Name != ch.Name {
 		g.renameStatus(ctx, tx, c, ch.Name)
 	}
-	nd, err := g.inspectNode(ctx, tx, ch, c, analyzer)
+	nd, err := g.inspectNode(ctx, ch, c, analyzer)
 	if err != nil {
 		g.L.Info("calculated channel has invalid expression",
 			zap.Stringer("channel", ch.Key()),
@@ -957,11 +947,6 @@ func (g *Graph) applyCalculated(
 		}
 		if (prev != nil && prev.invalid) || g.stale(ch.Key(), heldExpression, c) {
 			g.clearNodeStatus(ctx, tx, c)
-		} else if prev != nil {
-			g.clearRepick(ctx, tx, c, prev.calculation)
-		}
-		if repick != nil {
-			g.announceRepick(ctx, tx, ch, c, *repick)
 		}
 	}
 	changed := !nd.invalid && nd.DataType != ch.DataType
@@ -1041,21 +1026,15 @@ func (g *Graph) clearNodeStatus(
 }
 
 func (g *Graph) newAnalyzer(tx gorp.Tx) *compiler.Analyzer {
-	return compiler.NewAnalyzer(resolver.New(g.svc, tx), tx, parser.Config{
-		AllowDashedNames: resolver.AllowDashedNames(g.svc),
-	}).WithChannels(g.svc, nil)
+	return compiler.NewAnalyzer(resolver.New(g.svc, tx), tx).WithChannels(g.svc, nil)
 }
 
 func (g *Graph) inspectNode(
 	ctx context.Context,
-	tx gorp.Tx,
 	ch channel.Channel,
 	c calculation.Calculation,
 	analyzer *compiler.Analyzer,
 ) (node, error) {
-	if analyzer == nil {
-		analyzer = g.newAnalyzer(tx)
-	}
 	if ch.Key() == 0 {
 		return node{}, errors.Newf("channel %q has no key, cannot inspect", ch.Name)
 	}
@@ -1124,7 +1103,7 @@ func (g *Graph) reconcileQueued(
 				}
 				continue
 			}
-			newNode, err := g.inspectNode(ctx, tx, refetched, c, analyzer)
+			newNode, err := g.inspectNode(ctx, refetched, c, analyzer)
 			oldInvalid := nd.invalid
 			oldType := nd.DataType
 			g.upsertNode(newNode)

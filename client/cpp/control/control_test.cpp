@@ -23,13 +23,18 @@ TEST(ControlTests, testRetrieveHeld) {
             std::vector{ch.key},
             x::telem::Timestamp::now(),
             std::vector{x::control::AUTHORITY_ABSOLUTE},
-            x::control::Subject{"philadelphia", "philadelphia"},
+            x::control::Subject{
+                .key = "philadelphia",
+                .name = "philadelphia",
+                .person = true,
+            },
         }
     ));
     const auto states = ASSERT_NIL_P(client.control.retrieve(std::vector{ch.key}));
     ASSERT_EQ(states.size(), 1);
     ASSERT_EQ(states[0].resource, ch.key);
     ASSERT_EQ(states[0].subject.name, "philadelphia");
+    ASSERT_TRUE(states[0].subject.person);
     ASSERT_EQ(states[0].authority, x::control::AUTHORITY_ABSOLUTE);
     ASSERT_NIL(writer.close());
 }

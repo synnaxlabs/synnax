@@ -31,17 +31,13 @@ class OffPageReference(Symbol):
         self._page_name = page_name
 
     def set_label(self, label: str) -> None:
-        """Set the label via the Properties panel.
-
-        The off-page reference form has a flat layout with the Text field
-        directly in Properties (no "Style" tab like other symbols).
-        """
+        """Name the symbol, which its label draws. Its form has no tabs."""
         self.click()
         selected_node = self.page.locator(".react-flow__node.selected")
         selected_node.wait_for(state="visible", timeout=5000)
         self.layout.show_visualization_toolbar()
         self.open_properties_tab()
-        self.layout.fill_input_field("Text", label)
+        self.layout.form_item("Label", "Name").locator("input").fill(label)
         self.label = label
 
     def _apply_properties(self) -> None:

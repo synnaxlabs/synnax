@@ -61,7 +61,7 @@ export const TimeModeSelect = (): ReactElement | null => {
   return (
     <Select.Buttons<Mode>
       variant="outlined"
-      value={timeMode ?? "absolute"}
+      value={timeMode}
       onChange={handleChange}
       className={CSS.BE("line-plot", "toolbar", "time-mode")}
     >

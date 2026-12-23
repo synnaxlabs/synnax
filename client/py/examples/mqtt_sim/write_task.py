@@ -32,15 +32,8 @@ client = sy.Synnax()
 
 broker = client.mqtt.brokers.retrieve(name="MQTT Broker")
 
-cmd_time = client.channels.create(
-    name="mqtt_valve_cmd_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
 cmd = client.channels.create(
     name="mqtt_valve_cmd",
-    index=cmd_time.key,
     data_type=sy.DataType.FLOAT64,
     retrieve_if_name_exists=True,
 )
@@ -89,11 +82,11 @@ try:
     with tsk.run():
         with client.open_writer(
             start=sy.Timestamp.now(),
-            channels=[cmd_time.key, cmd.key],
+            channels=[cmd.name],
         ) as writer:
             position = 0.0
             while True:
-                writer.write({cmd_time.key: sy.Timestamp.now(), cmd.key: position})
+                writer.write({"time": sy.Timestamp.now(), cmd.name: position})
                 print(f"position={position:.0f}", end="\r", flush=True)
                 position = (position + 10) % 100
                 sy.sleep(1)

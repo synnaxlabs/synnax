@@ -64,7 +64,7 @@ const runBehavior = (v: BehaviorVector): crdt.Text[] => {
       assertDefined(doc);
       const ops = doc.delete(s.index, s.length ?? 0);
       generated.push({ owner: s.replica - 1, apply: (t) => t.applyDelete(...ops) });
-    } else if (s.type === "sync") sync();
+    } else sync();
   sync();
   return docs;
 };

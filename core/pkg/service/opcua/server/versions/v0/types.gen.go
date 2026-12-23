@@ -681,8 +681,6 @@ type Read struct {
 	// Field is the path to a member of the node's structure value. Names join with '.',
 	// and '&' escapes the next character. Empty binds the whole value.
 	Field string `json:"field" msgpack:"field"`
-	// Index is the index channel of the channel.
-	Index channel.Key `json:"index" msgpack:"index"`
 	// Channel is the channel that holds the samples of the node.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 }
@@ -695,7 +693,6 @@ func (r Read) Validate() error {
 	if r.Node != "" {
 		v.MaxBytes("node", r.Node, 4096)
 	}
-	v.NonZero("index", r.Index)
 	v.NonZero("channel", r.Channel)
 	return v.Error()
 }

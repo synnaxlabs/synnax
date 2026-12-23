@@ -70,3 +70,17 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_test(
+    name = "join_series_check_test",
+    srcs = ["join_series_check_test.cpp"],
+    deps = [
+        "//arc/cpp/ir",
+        "//arc/cpp/runtime/state",
+        "//arc/cpp/runtime/testutil",
+        "//arc/cpp/stl/channels",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)

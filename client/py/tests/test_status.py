@@ -167,7 +167,9 @@ class TestStatusClient:
         created = client.statuses.set(
             sy.Status(variant=sy.status.VARIANT_INFO, message="Kept")
         )
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match=r"\[message\]: the path names no editable field"
+        ):
             client.statuses.dispatch(
                 created.key,
                 sy.status.set(sy.status.SetPayload(path=["message"], value="New")),

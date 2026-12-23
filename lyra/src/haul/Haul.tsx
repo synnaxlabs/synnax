@@ -52,9 +52,6 @@ export type Item<
   elementID?: string;
 } & (undefined extends Data ? { data?: Data } : { data: Data });
 
-/** Zod schema for {@link DraggingState}. */
-export const draggingStateZ = z.object({ source: itemZ, items: z.array(itemZ) });
-
 /** The item a drag originated from (`source`) and everything hauled with it. */
 export interface DraggingState {
   source: Item;
@@ -297,12 +294,10 @@ export const Provider = memo(
       // A drag already finalized by a drop leaves nothing to end: dragend still fires
       // after it.
       if (ref.current.items.length === 0) return;
-      let claimed: DropProps | null = null;
-      interceptors.current.forEach((interceptor) => {
-        if (claimed != null) return;
-        claimed = interceptor(ref.current, cursor);
-      });
-      if (claimed != null) return drop(claimed);
+      for (const interceptor of interceptors.current) {
+        const claimed = interceptor(ref.current, cursor);
+        if (claimed != null) return drop(claimed);
+      }
       if (!dropped) cancel(ref.current.key);
     };
 
@@ -613,11 +608,7 @@ export const useDropTarget = (props: UseDropProps): UseDropTargetReturn => {
 };
 
 /** Props for {@link useDragAndDrop}; `type`/`key` serve as both source and target. */
-export interface UseDragAndDropProps
-  extends
-    Omit<UseDragProps, "source">,
-    Omit<UseDropProps, "target">,
-    optional.Optional<Item, "key"> {}
+export interface UseDragAndDropProps extends UseDropProps {}
 
 /** Return value of {@link useDragAndDrop}. */
 export interface UseDragAndDropReturn extends UseDragReturn, UseDropTargetReturn {}
@@ -647,8 +638,3 @@ export const canDropOfType =
 /** Returns the subset of `entities` whose type is `type`. */
 export const filterByType = (type: string, entities: Item[]): Item[] =>
   entities.filter((entity) => entity.type === type);
-
-/** Props for a drop handled outside the normal tree; `onDrop` also gets the cursor. */
-export interface UseDropOutsideProps extends Omit<UseDropProps, "onDrop"> {
-  onDrop: (props: OnDropProps, cursor: xy.XY) => Item[];
-}

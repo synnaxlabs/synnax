@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap"
@@ -62,6 +63,7 @@ func launchCore(flags ...string) (*gexec.Session, io.WriteCloser) {
 		MustSucceed(os.Executable()),
 		append([]string{
 			"start", "--mem", "--insecure", "--no-driver",
+			"--password", "test-password",
 			"--listen", "127.0.0.1:0", "--data", dir,
 		}, flags...)...,
 	)
@@ -156,7 +158,7 @@ func createData(ctx context.Context, dir string) {
 	GinkgoHelper()
 	layer := MustSucceed(storage.OpenLayer(
 		ctx,
-		storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
+		storage.LayerConfig{Dirname: dir, Version: "0.63.0", LogFileSize: LogFileSize},
 	))
 	Expect(layer.KV.Set(ctx, []byte("key"), []byte("value"))).To(Succeed())
 	Expect(layer.Close(ctx)).To(Succeed())
@@ -171,7 +173,7 @@ func expectData(ctx context.Context, dir, version string) {
 	Expect(filepath.Join(dir, "UPDATE_FAILED")).ToNot(BeAnExistingFile())
 	layer := MustSucceed(storage.OpenLayer(
 		ctx,
-		storage.LayerConfig{Dirname: dir, Version: version},
+		storage.LayerConfig{Dirname: dir, Version: version, LogFileSize: LogFileSize},
 	))
 	Expect(layer.Update).To(BeNil())
 	value, closer := MustSucceed2(layer.KV.Get([]byte("key")))

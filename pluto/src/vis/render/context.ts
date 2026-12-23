@@ -8,28 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import type { theme } from "@synnaxlabs/lyra/theme";
-import {
-  box,
-  color,
-  type destructor,
-  dimensions,
-  id,
-  type runtime,
-  scale,
-  xy,
-} from "@synnaxlabs/x";
+import { box, type destructor, dimensions, scale, xy } from "@synnaxlabs/x";
 
-import type { aether } from "@/aether/aether";
+import { aether } from "@/aether/aether";
 import { CSS } from "@/css";
 import { status } from "@/status/aether";
 import { text } from "@/text/aether";
 import { theming } from "@/theming/aether";
 import { draw2d } from "@/vis/draw2d";
-import { Buffers, GLData } from "@/vis/render/buffers";
-import { clear } from "@/vis/render/clear";
-import { GPUTimer } from "@/vis/render/gpu";
 import { Loop } from "@/vis/render/loop";
-import { createCountedGL, Stats } from "@/vis/render/stats";
+import { Stats } from "@/vis/render/stats";
 
 export type Canvas2DVariant = "upper2d" | "lower2d";
 export type CanvasGLVariant = "gl";
@@ -38,9 +26,7 @@ export type CanvasVariant = Canvas2DVariant | CanvasGLVariant;
 /** A frame of bitmaps, holding only the canvases that changed since the last frame. */
 export type Frame = Partial<Record<CanvasVariant, ImageBitmap>>;
 
-const CANVAS_VARIANTS: CanvasVariant[] = ["lower2d", "gl", "upper2d"];
 const CANVAS_2D_VARIANTS: Canvas2DVariant[] = ["lower2d", "upper2d"];
-const MAX_MSAA_SAMPLES = 4;
 
 const createMeasureContext = (): OffscreenCanvasRenderingContext2D => {
   const ctx = new OffscreenCanvas(1, 1).getContext("2d");
@@ -48,29 +34,8 @@ const createMeasureContext = (): OffscreenCanvasRenderingContext2D => {
   return ctx;
 };
 
-const WEBGL_OPTS: WebGLContextAttributes = {
-  preserveDrawingBuffer: true,
-  powerPreference: "high-performance",
-  stencil: false,
-  depth: false,
-};
-
-// A transfer to a bitmap clears the drawing buffer, so the GL draws go to a back buffer
-// that keeps its pixels and resolves the multisampling.
-const BITMAP_WEBGL_OPTS: WebGLContextAttributes = {
-  ...WEBGL_OPTS,
-  preserveDrawingBuffer: false,
-  antialias: false,
-};
-
-interface BackBuffer {
-  framebuffer: WebGLFramebuffer;
-  renderbuffer: WebGLRenderbuffer;
-}
-
 interface Frames {
   port: MessagePort;
-  backBuffer: BackBuffer;
   /** A transfer also clears a 2D canvas, so frames copy each one here to transfer. */
   copy: OffscreenCanvasRenderingContext2D;
   /** The canvases that changed since the last frame. */
@@ -79,100 +44,54 @@ interface Frames {
   inFlight: boolean;
 }
 
+export interface ContextProps {
+  lower2dCanvas: OffscreenCanvas;
+  upper2dCanvas: OffscreenCanvas;
+  /**
+   * When set, the context posts each frame to it as a {@link Frame} instead of drawing
+   * on canvases shown on the page.
+   */
+  framePort?: MessagePort;
+}
+
 /**
- * A hybrid rendering context containing both 2D and WebGL canvases and contexts.
- * Implements several utility methods for correctly scaling the canvas, restricting
- * drawing to a region, and erasing portions of the canvas.
+ * A rendering context that draws on two 2D canvases, one above the other. Implements
+ * several utility methods for correctly scaling the canvases, restricting drawing to a
+ * region, and erasing portions of them. A {@link GLContext} also draws on a WebGL
+ * canvas between the two.
  */
 export class Context {
-  /** The canvas of the WebGL context. */
-  readonly glCanvas: OffscreenCanvas;
-  /** The canvas of the 2D context that sits above the WebGL canvas. */
+  /** The canvas of the upper 2D context. */
   readonly upper2dCanvas: OffscreenCanvas;
-  /** The canvas of the 2D context that sits below the WebGL canvas. */
+  /** The canvas of the lower 2D context. */
   readonly lower2dCanvas: OffscreenCanvas;
-  /** The WebGL rendering context.  */
-  readonly gl: WebGL2RenderingContext;
-  /** A 2D canvas that sits below the WebGL canvas. */
+  /** Draws on the lower 2D canvas. */
   readonly lower2d: draw2d.Canvas;
-  /** A 2D canvas that sits above the WebGL canvas. */
+  /** Draws on the upper 2D canvas. */
   readonly upper2d: draw2d.Canvas;
   /** Measures text, and holds the glyph atlases that both 2D canvases draw with. */
   readonly text = new text.Service(createMeasureContext);
   /** The region the canvas occupies in pixel space */
-  region: box.Box;
+  region: box.Box = box.ZERO;
   /** The device pixel ratio of the canvas */
-  dpr: number;
+  dpr = 1;
   /** Runs render requests on each animation frame. */
   readonly loop: Loop;
   /** Records what each frame draws while on. See {@link enableStats}. */
   readonly stats = new Stats();
-  /** The GL data of each series, shared by its buffer and the reduction of lines. */
-  readonly glData = new GLData();
-  /** Buffers series data on the GL context, and counts each buffer in the stats. */
-  readonly buffers: Buffers;
-  /** See the @link{clear.Program} for why this is necessary. */
-  private clearProgram?: clear.Program;
-  private readonly os: runtime.OS;
-  private static readonly CONTEXT_KEY = CSS.B("render-context");
-  private readonly addStatus: status.Adder;
-  /** One key for the lost and restored statuses, so the restore replaces the loss. */
-  private readonly statusKey = id.create();
-  private _generation = 0;
-  private readonly restoreHandlers = new Set<() => void>();
+  private static readonly CONTEXT_KEY = aether.createContextKey<Context>(
+    CSS.B("render-context"),
+  );
   private readonly restore2DHandlers = new Set<() => void>();
   private theme?: theme.Theme;
   private frames?: Frames;
-  // glScissors holds the box of each GL scissor in place, outermost first.
-  private readonly glScissors: box.Box[] = [];
 
-  /**
-   * Creates a render context and sets it on ctx.
-   * @param framePort - When set, the context posts each frame to it as a
-   * {@link Frame} instead of drawing on canvases shown on the page.
-   * @returns null when the canvas gives no WebGL2 context.
-   */
-  static create(
+  constructor(
     ctx: aether.Context,
-    glCanvas: OffscreenCanvas,
-    lower2dCanvas: OffscreenCanvas,
-    upper2dCanvas: OffscreenCanvas,
-    os: runtime.OS,
-    framePort?: MessagePort,
-  ): Context | null {
-    const opts = framePort == null ? WEBGL_OPTS : BITMAP_WEBGL_OPTS;
-    const gl = glCanvas.getContext("webgl2", opts);
-    if (gl == null) return null;
-    const render = new Context(
-      gl,
-      glCanvas,
-      lower2dCanvas,
-      upper2dCanvas,
-      os,
-      status.useAdder(ctx),
-      status.useErrorHandler(ctx),
-      framePort,
-    );
-    ctx.set(Context.CONTEXT_KEY, render);
-    return render;
-  }
-
-  private constructor(
-    gl: WebGL2RenderingContext,
-    glCanvas: OffscreenCanvas,
-    lower2dCanvas: OffscreenCanvas,
-    upper2dCanvas: OffscreenCanvas,
-    os: runtime.OS,
-    addStatus: status.Adder,
-    handleError: status.ErrorHandler,
-    framePort?: MessagePort,
+    { lower2dCanvas, upper2dCanvas, framePort }: ContextProps,
   ) {
     this.upper2dCanvas = upper2dCanvas;
     this.lower2dCanvas = lower2dCanvas;
-    this.glCanvas = glCanvas;
-    this.os = os;
-    this.addStatus = addStatus;
-    this.dpr = 1;
 
     const countText = (): void => this.stats.addText();
     const lowerCtx = this.lower2dCanvas.getContext("2d");
@@ -182,20 +101,11 @@ export class Context {
     if (upperCtx == null) throw new Error("Could not get 2D context");
     this.upper2d = new draw2d.Canvas(upperCtx, this.text, countText);
 
-    this.gl = gl;
-    this.buffers = new Buffers(
-      createCountedGL(this.stats, gl),
-      () => this._generation,
-      this.glData,
-    );
-    this.configureGL();
     if (framePort != null) {
       const copy = new OffscreenCanvas(0, 0).getContext("2d");
       if (copy == null) throw new Error("Could not get 2D context");
-      const backBuffer = this.createBackBuffer();
       const frames: Frames = {
         port: framePort,
-        backBuffer,
         copy,
         dirty: new Set(),
         inFlight: false,
@@ -207,33 +117,25 @@ export class Context {
       this.frames = frames;
     }
 
-    this.glCanvas.addEventListener("webglcontextlost", (e) => this.lose(e));
-    this.glCanvas.addEventListener("webglcontextrestored", () =>
-      handleError(() => this.restore(), "Failed to restore WebGL context"),
-    );
-
     this.loop = new Loop({
-      afterRender: () => this.gl.flush(),
+      afterRender: () => this.afterRender(),
       present: framePort == null ? undefined : (drawn) => this.present(drawn),
       stats: this.stats,
-      handleError,
+      handleError: status.useErrorHandler(ctx),
       clear: (region, canvases) => this.clearRegion(region, canvases),
       clip: (boxes, canvases) => this.clip(boxes, canvases),
     });
-
-    this.region = box.ZERO;
-
-    if (this.os === "Windows") this.clearProgram = new clear.Program(this);
   }
 
   static useOptional(ctx: aether.Context): Context | null {
-    return ctx.getOptional<Context>(Context.CONTEXT_KEY);
+    return ctx.getOptional(Context.CONTEXT_KEY);
   }
 
   static use(ctx: aether.Context): Context {
-    return ctx.get<Context>(Context.CONTEXT_KEY);
+    return ctx.get(Context.CONTEXT_KEY);
   }
 
+  /** Sets the context on ctx, for the components below it. */
   update(ctx: aether.Context): void {
     // A new theme can bring fonts that loaded after the atlases drew their glyphs.
     const next = theming.use(ctx);
@@ -243,28 +145,7 @@ export class Context {
   }
 
   /**
-   * Increments each time the WebGL context is restored after a loss. A restore destroys
-   * every GL object made in an earlier generation.
-   */
-  get generation(): number {
-    return this._generation;
-  }
-
-  /**
-   * Calls f each time the WebGL context is restored after a loss. The restore clears
-   * every canvas and destroys every GL object made before it.
-   * @returns a function that stops the calls.
-   */
-  onRestore(f: () => void): destructor.Destructor {
-    this.restoreHandlers.add(f);
-    return () => {
-      this.restoreHandlers.delete(f);
-    };
-  }
-
-  /**
-   * Calls f each time a restore rebuilds the 2D canvases, which clears them. The calls
-   * happen even when the rest of the restore fails.
+   * Calls f each time a restore rebuilds the 2D canvases, which clears them.
    * @returns a function that stops the calls.
    */
   on2DRestore(f: () => void): destructor.Destructor {
@@ -274,64 +155,18 @@ export class Context {
     };
   }
 
-  /**
-   * Turns render stats on or off. While on, the context also times the GPU work of some
-   * frames, when the GL context can.
-   */
+  /** Turns render stats on or off. */
   enableStats(enabled: boolean): void {
-    if (this.stats.enabled === enabled) return;
     this.stats.enabled = enabled;
-    this.resetGPUTimer();
   }
 
-  private resetGPUTimer(): void {
-    const { stats } = this;
-    stats.gpu?.delete();
-    stats.gpu = stats.enabled && !this.loop.glLost ? GPUTimer.create(this.gl) : null;
-  }
-
-  private configureGL(): void {
-    const { gl } = this;
-    gl.disable(gl.DEPTH_TEST);
-    gl.disable(gl.STENCIL_TEST);
-    gl.disable(gl.CULL_FACE);
-    gl.disable(gl.DITHER);
-  }
-
-  private lose(event: Event): void {
-    // The browser restores only a context whose loss event was canceled.
-    event.preventDefault();
-    this.loop.glLost = true;
-    this.resetGPUTimer();
-    this.addStatus({
-      key: this.statusKey,
-      variant: "error",
-      message: "WebGL context lost",
-      description: "Plots draw again once the browser restores the context.",
-    });
-  }
-
-  private restore(): void {
-    this.restore2D();
-    this._generation++;
-    this.configureGL();
-    if (this.frames != null) this.frames.backBuffer = this.createBackBuffer();
-    this.markDirty(["gl"]);
-    if (this.os === "Windows") this.clearProgram = new clear.Program(this);
-    this.restoreHandlers.forEach((f) => f());
-    this.loop.glLost = false;
-    this.resetGPUTimer();
-    this.addStatus({
-      key: this.statusKey,
-      variant: "success",
-      message: "WebGL context restored",
-    });
-  }
-
-  // WebKit fires no event for 2D canvases when its GPU process dies. Their pixels and
-  // draw state are gone while getTransform still reports the old values. Only a new
-  // bitmap repairs them, and WebKit keeps the bitmap unless the size really changes.
-  private restore2D(): void {
+  /**
+   * Rebuilds the 2D canvases after a loss of the GPU. WebKit fires no event for them
+   * when its GPU process dies. Their pixels and draw state are gone while getTransform
+   * still reports the old values. Only a new bitmap repairs them, and WebKit keeps the
+   * bitmap unless the size really changes.
+   */
+  restore2D(): void {
     this.text.clear();
     this.upper2dCanvas.width = 0;
     this.lower2dCanvas.width = 0;
@@ -357,87 +192,44 @@ export class Context {
     if (box.equals(this.region, region) && this.dpr === dpr) return;
     this.region = region;
     this.dpr = dpr;
-    this.resizeCanvas(this.glCanvas);
-    this.reset2D();
-    this.gl.viewport(0, 0, box.width(region) * dpr, box.height(region) * dpr);
-    if (this.frames != null) this.sizeBackBuffer(this.frames.backBuffer);
-    this.markDirty(CANVAS_VARIANTS);
+    this.resizeCanvases();
   }
 
-  private markDirty(canvases: CanvasVariant[]): void {
+  /** Sizes each canvas to the region, which clears it. */
+  protected resizeCanvases(): void {
+    this.reset2D();
+    this.markDirty(CANVAS_2D_VARIANTS);
+  }
+
+  protected resizeCanvas(canvas: OffscreenCanvas): void {
+    canvas.width = box.width(this.region) * this.dpr;
+    canvas.height = box.height(this.region) * this.dpr;
+  }
+
+  /** Marks canvases as changed, so the next frame posts them. */
+  protected markDirty(canvases: CanvasVariant[]): void {
     const { frames } = this;
     if (frames == null) return;
     canvases.forEach((c) => frames.dirty.add(c));
     this.loop.wake();
   }
 
-  private createBackBuffer(): BackBuffer {
-    const { gl } = this;
-    const backBuffer = {
-      framebuffer: gl.createFramebuffer(),
-      renderbuffer: gl.createRenderbuffer(),
-    };
-    gl.bindFramebuffer(gl.FRAMEBUFFER, backBuffer.framebuffer);
-    this.sizeBackBuffer(backBuffer);
-    gl.framebufferRenderbuffer(
-      gl.FRAMEBUFFER,
-      gl.COLOR_ATTACHMENT0,
-      gl.RENDERBUFFER,
-      backBuffer.renderbuffer,
-    );
-    return backBuffer;
-  }
-
-  /** Sizes the back buffer to the GL canvas, which clears it. */
-  private sizeBackBuffer({ renderbuffer }: BackBuffer): void {
-    const { gl, glCanvas } = this;
-    gl.bindRenderbuffer(gl.RENDERBUFFER, renderbuffer);
-    gl.renderbufferStorageMultisample(
-      gl.RENDERBUFFER,
-      Math.min(MAX_MSAA_SAMPLES, gl.getParameter(gl.MAX_SAMPLES)),
-      gl.RGBA8,
-      Math.max(glCanvas.width, 1),
-      Math.max(glCanvas.height, 1),
-    );
-  }
+  /** Runs after each frame that drew. */
+  protected afterRender(): void {}
 
   /** Posts a bitmap of each changed canvas. The page keeps showing the others. */
   private present(drawn: Set<CanvasVariant>): void {
-    const { gl, glCanvas, frames } = this;
+    const { frames, upper2dCanvas } = this;
     if (frames == null) return;
-    const { dirty, copy, backBuffer } = frames;
+    const { dirty } = frames;
     drawn.forEach((c) => dirty.add(c));
-    const { width, height } = glCanvas;
+    const { width, height } = upper2dCanvas;
     if (frames.inFlight || dirty.size === 0 || width === 0 || height === 0) return;
     const frame: Frame = {};
-    if (dirty.has("gl") && !this.loop.glLost) {
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, backBuffer.framebuffer);
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
-      gl.blitFramebuffer(
-        0,
-        0,
-        width,
-        height,
-        0,
-        0,
-        width,
-        height,
-        gl.COLOR_BUFFER_BIT,
-        gl.NEAREST,
-      );
-      gl.bindFramebuffer(gl.FRAMEBUFFER, backBuffer.framebuffer);
-      frame.gl = glCanvas.transferToImageBitmap();
-      dirty.delete("gl");
-    }
-    if (copy.canvas.width !== width || copy.canvas.height !== height) {
-      copy.canvas.width = width;
-      copy.canvas.height = height;
-    }
-    copy.globalCompositeOperation = "copy";
-    CANVAS_2D_VARIANTS.forEach((c) => {
-      if (!dirty.has(c)) return;
-      copy.drawImage(c === "lower2d" ? this.lower2dCanvas : this.upper2dCanvas, 0, 0);
-      frame[c] = copy.canvas.transferToImageBitmap();
+    dirty.forEach((c) => {
+      const bitmap = this.toBitmap(c);
+      if (bitmap == null) return;
+      frame[c] = bitmap;
       dirty.delete(c);
     });
     const bitmaps = Object.values(frame);
@@ -446,15 +238,25 @@ export class Context {
     frames.port.postMessage(frame, bitmaps);
   }
 
+  /** @returns the pixels of a canvas, or null when it has none to post yet. */
+  protected toBitmap(variant: CanvasVariant): ImageBitmap | null {
+    if (this.frames == null || variant === "gl") return null;
+    const { copy } = this.frames;
+    const canvas = variant === "lower2d" ? this.lower2dCanvas : this.upper2dCanvas;
+    const { width, height } = canvas;
+    if (copy.canvas.width !== width || copy.canvas.height !== height) {
+      copy.canvas.width = width;
+      copy.canvas.height = height;
+    }
+    copy.globalCompositeOperation = "copy";
+    copy.drawImage(canvas, 0, 0);
+    return copy.canvas.transferToImageBitmap();
+  }
+
   /** Closes the frame port, after which the context posts no more frames. */
   close(): void {
     this.frames?.port.close();
     this.frames = undefined;
-  }
-
-  private resizeCanvas(canvas: OffscreenCanvas): void {
-    canvas.width = box.width(this.region) * this.dpr;
-    canvas.height = box.height(this.region) * this.dpr;
   }
 
   /** @returns the aspect ratio of the canvas. */
@@ -496,69 +298,21 @@ export class Context {
       destructor.push(this.upper2d.scissor(region, overScan));
     if (canvases.includes("lower2d"))
       destructor.push(this.lower2d.scissor(region, overScan));
-    if (canvases.includes("gl")) destructor.push(this.scissorGL(region, overScan));
     return () => destructor.forEach((d) => d());
   }
 
-  /**
-   * Draws on each of canvases only inside boxes until the returned destructor runs.
-   * WebGL draws inside the box that bounds them.
-   */
+  /** Draws on each of canvases only inside boxes until the returned destructor runs. */
   clip(boxes: readonly box.Box[], canvases: CanvasVariant[]): destructor.Destructor {
     const destructor: destructor.Destructor[] = [];
     if (canvases.includes("upper2d")) destructor.push(this.upper2d.clip(boxes));
     if (canvases.includes("lower2d")) destructor.push(this.lower2d.clip(boxes));
-    if (canvases.includes("gl")) destructor.push(this.scissorGL(box.bound(boxes)));
     return () => destructor.forEach((d) => d());
   }
 
-  // A GL scissor inside another draws only where both boxes overlap. Its cleanup puts
-  // back the box before it.
-  private scissorGL(region: box.Box, overscan: xy.XY = xy.ZERO): destructor.Destructor {
-    const outer = this.glScissors.at(-1);
-    const b = draw2d.applyOverScan(region, overscan);
-    const clipped = outer == null ? b : box.intersection(outer, b);
-    this.glScissors.push(clipped);
-    this.applyGLScissor(clipped);
-    return () => {
-      this.glScissors.pop();
-      const prev = this.glScissors.at(-1);
-      if (prev == null) this.gl.disable(this.gl.SCISSOR_TEST);
-      else this.applyGLScissor(prev);
-    };
-  }
-
-  // applyGLScissor rounds each edge to a device pixel, so two boxes that meet share an
-  // edge. GL truncates each argument, which leaves a gap between them.
-  private applyGLScissor(region: box.Box): void {
-    this.gl.enable(this.gl.SCISSOR_TEST);
-    const px = (v: number): number => Math.round(v * this.dpr);
-    const height = box.height(this.region);
-    const left = px(box.left(region));
-    const bottom = px(height - box.bottom(region));
-    this.gl.scissor(
-      left,
-      bottom,
-      px(box.right(region)) - left,
-      px(height - box.top(region)) - bottom,
-    );
-  }
-
-  private clearRegion(region: box.Box, canvases: CanvasVariant[]): void {
+  protected clearRegion(region: box.Box, canvases: CanvasVariant[]): void {
     if (canvases.includes("upper2d")) this.clearCanvas(this.upper2d, region);
     if (canvases.includes("lower2d")) this.clearCanvas(this.lower2d, region);
-    if (canvases.includes("gl")) this.clearGL(region);
     this.markDirty(canvases);
-  }
-
-  private clearGL(region: box.Box): void {
-    const { gl } = this;
-    const removeScissor = this.scissorGL(region);
-    gl.clearColor(...color.rgba1(color.TRANSPARENT));
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    // See the documentation for the clear program for why this is necessary.
-    if (this.os === "Windows") this.clearProgram?.exec();
-    removeScissor();
   }
 
   private clearCanvas(c: draw2d.Canvas, region: box.Box): void {

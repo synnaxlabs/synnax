@@ -108,15 +108,16 @@ func stampedMessage(name string, match *icd.JSONMatch) icd.Message {
 	)
 }
 
-// read returns the read of m that writes field i to channels[i], indexed by the field
-// named ts when m has one.
+// read returns the read of m that writes the fields of m to channels in order, but for
+// the field named ts, which gives the time of the message and has no channel.
 func read(m icd.Message, channels ...channel.Channel) icd.ReadMessage {
 	GinkgoHelper()
 	rm := icd.ReadMessage{Message: m.Key}
-	for i, ch := range channels {
-		rm.Bindings = append(rm.Bindings, bind(m, i, ch))
-		if base := jsonFields(m)[i].Base(); base.Name == "ts" {
-			rm.Index = &base.Key
+	for i, f := range jsonFields(m) {
+		if f.Base().Name == "ts" {
+			rm.Time = new(f.Base().Key)
+		} else if n := len(rm.Bindings); n < len(channels) {
+			rm.Bindings = append(rm.Bindings, bind(m, i, channels[n]))
 		}
 	}
 	return rm

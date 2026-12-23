@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vite
 import { Log } from "@/log";
 import { createAetherSetup, DEFAULT_STATE, initialStateOf } from "@/log/testutil";
 import { createSynnaxWrapper } from "@/testutil";
+import { canvasTest } from "@/vis/render/testutil";
 
 // Controls the worker-computed log state, such as empty, scrolling, and selectionStart.
 const mockAetherUse = vi.hoisted(() => vi.fn());
@@ -34,7 +35,10 @@ const BINDINGS: Record<string, string[]> = {
   [Log.HOLD_COMMAND]: ["H"],
 };
 
-const SynnaxWrapper = createSynnaxWrapper({ client: null });
+const SynnaxWrapper = createSynnaxWrapper({
+  client: null,
+  renderContext: canvasTest.record(),
+});
 const Wrapper: FC<PropsWithChildren> = ({ children }) => (
   <SynnaxWrapper>
     <Shortcut.Provider bindings={BINDINGS} os="Linux">
@@ -120,11 +124,13 @@ describe("log/Base", () => {
       expect(screen.getByTestId("overlay")).toBeDefined();
     });
 
-    it("should give children the count of new lines", () => {
-      setupAether({ empty: false, newLines: 4 });
-      const Count = (): ReactElement => <span>{Log.useNewLines()} new</span>;
-      renderLog({ children: <Count /> });
-      expect(screen.getByText("4 new")).toBeDefined();
+    it("should tell children that lines arrived unseen", () => {
+      setupAether({ empty: false, unseen: true });
+      const Dot = (): ReactElement => (
+        <span>{Log.useUnseen() ? "unseen" : "seen"}</span>
+      );
+      renderLog({ children: <Dot /> });
+      expect(screen.getByText("unseen")).toBeDefined();
     });
 
     it("should not render children when empty", () => {

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
+import { zod } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import {
@@ -30,7 +31,7 @@ export interface CreateParams {
 
 const createReqZ = setUsernamePayloadZ.extend({
   subject: resource.idZ.optional(),
-  password: z.string(),
+  password: zod.sensitive(z.string()),
 });
 
 export interface SetParams {
@@ -44,11 +45,14 @@ export interface SetParams {
 
 const setReqZ = z.object({
   subject: resource.idZ.optional(),
-  password: z.string(),
-  currentPassword: z.string().optional(),
+  password: zod.sensitive(z.string()),
+  currentPassword: zod.sensitive(z.string()).optional(),
   cookie: z.boolean().optional(),
 });
-const setResZ = z.object({ token: z.string(), session: sessionZ.optional() });
+const setResZ = z.object({
+  token: zod.sensitive(z.string()),
+  session: sessionZ.optional(),
+});
 
 export interface RetrieveParams {
   /** The users whose passwords to list. */
@@ -120,8 +124,9 @@ export class Client {
    * @throws {PasswordExistsError} when the user already has a password.
    * @throws {ValidationError} when the password is empty.
    * @throws {ValidationError} when the username breaks the username rule of the Core.
-   * @throws {Error} when the username is empty or has more than 64 characters. The
-   * client checks it before it sends the request.
+   * @throws {Error} when the username is empty, has more than 64 characters, or holds
+   * a space, a control character, or an invisible character. The client checks it
+   * before it sends the request.
    */
   async create(params: CreateParams): Promise<void> {
     await this.client.send(CREATE_ENDPOINT, params, createReqZ, emptyResZ);
@@ -183,8 +188,9 @@ export class Client {
    * @throws {NotFoundError} when no password has the key.
    * @throws {ValidationError} when an action sets a username that breaks the
    * username rule of the Core.
-   * @throws {Error} when an action sets a username that is empty or has more than 64
-   * characters. The client checks it before it sends the request.
+   * @throws {Error} when an action sets a username that is empty, has more than 64
+   * characters, or holds a space, a control character, or an invisible character. The
+   * client checks it before it sends the request.
    */
   async dispatch(key: Key, ...actions: Action[]): Promise<void> {
     const generation = this.config.generation();

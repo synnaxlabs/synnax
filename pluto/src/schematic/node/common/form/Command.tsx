@@ -66,6 +66,7 @@ export const Command = ({
   onTabChange,
   stateSection,
   appearance,
+  places,
 }: CommandProps): ReactElement => (
   <Properties.Tabs
     tabs={["control", "style", "label"]}
@@ -88,7 +89,7 @@ export const Command = ({
       </Base.Sections>
     </Tabs.Content>
     <Tabs.Content itemKey="label">
-      <LabelSections />
+      <LabelSections places={places} />
     </Tabs.Content>
     <Tabs.Content itemKey="control">
       <CommandTelemForm stateSection={stateSection} />
