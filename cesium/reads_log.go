@@ -32,10 +32,10 @@ type clockedReads struct {
 	clock ChannelKey
 }
 
-// stateSegment returns the segment of the last visible sample of key, else its newest
-// open segment. It returns parted true when only parts hold key. It reads no part.
-func (e *engine) stateSegment(key ChannelKey) (seg state.Segment, ok, parted bool) {
-	ch := e.state.Channel(key)
+// stateSegment returns the segment of the last visible sample of ch, else its newest
+// open segment. It returns parted true when only parts hold ch, which can be nil. It
+// reads no part.
+func stateSegment(ch *state.Channel) (seg state.Segment, ok, parted bool) {
 	if ch == nil {
 		return state.Segment{}, false, false
 	}
@@ -59,7 +59,8 @@ func (e *engine) partSegment(
 	key ChannelKey,
 	bounds telem.TimeRange,
 ) (state.Segment, bool, error) {
-	if _, _, parted := e.stateSegment(key); !parted || bounds.Span() <= 0 {
+	_, _, parted := stateSegment(e.state.Channel(key))
+	if !parted || bounds.Span() <= 0 {
 		return state.Segment{}, false, nil
 	}
 	count := e.register()
@@ -75,16 +76,21 @@ func (e *engine) partSegment(
 	return r.Segment, ok, err
 }
 
-// readsAt returns the Reads of key and its home clock, the clock of its newest segment.
-// It returns nil Reads when a delete of key runs or the state holds no segment of key,
-// with parted true when only parts hold key and the engine holds no Reads of it yet.
-// The caller then finds the newest record with partSegment and gives it to
-// readsOfSegment. readsAt reads no part. The caller holds db.mu.
-func (db *DB) readsAt(key ChannelKey) (*unary.Reads, ChannelKey, bool) {
+// readsAt returns the Reads of key and its home clock, the clock of its newest segment
+// in ch, which a load of the state gave key. A read of several keys takes each ch from
+// one load, so it gets a key and its clock together or neither. readsAt returns nil
+// Reads when a delete of key runs or ch holds no segment, with parted true when only
+// parts hold key and the engine holds no Reads of it yet. The caller then finds the
+// newest record with partSegment and gives it to readsOfSegment. readsAt reads no part.
+// The caller holds db.mu since before the load.
+func (db *DB) readsAt(
+	key ChannelKey,
+	ch *state.Channel,
+) (_ *unary.Reads, _ ChannelKey, parted bool) {
 	if db.deleteRunning(key) {
 		return nil, 0, false
 	}
-	seg, ok, parted := db.engine.stateSegment(key)
+	seg, ok, parted := stateSegment(ch)
 	if ok {
 		return db.engine.readsOfSegment(key, seg), seg.Clock, false
 	}

@@ -15,11 +15,15 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // A late key is a key of a read that held no segment when the read opened.
@@ -171,6 +175,59 @@ var _ = Describe("Late keys of a read", func() {
 			Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
 			Expect(valuesOf(iter, data)).To(Equal([]int64{21}))
 		},
+	)
+
+	// The read takes its late keys in order and logs each one. The hook commits the
+	// first samples of idx and data after the read looked at idx and before it looks at
+	// data.
+	DescribeTable("Should take a late key and its index together or not at all",
+		func(
+			ctx SpecContext,
+			step func(context.Context, *cesium.Iterator),
+			move func(*cesium.Iterator, context.Context, telem.TimeSpan) bool,
+		) {
+			var between func()
+			core, _ := observer.New(zapcore.DebugLevel)
+			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+				ZapLogger: zap.New(core, zap.Hooks(func(e zapcore.Entry) error {
+					if f := between; f != nil &&
+						e.Message == "a read takes a late key" {
+						between = nil
+						f()
+					}
+					return nil
+				})),
+			}))
+			db = mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithInstrumentation(
+				alamos.New("late", alamos.WithLogger(logger)),
+			))
+			otherIdx, other := GenerateChannelKey(), GenerateChannelKey()
+			iter := read(idx, other, data)
+			store(ctx, 10, otherIdx, other)
+			w := open(ctx, 10, idx, data)
+			committed := false
+			between = func() {
+				defer GinkgoRecover()
+				commit(ctx, w, 10, idx, data)
+				committed = true
+			}
+			step(ctx, iter)
+			Expect(committed).To(BeTrue())
+			Expect(move(iter, ctx, telem.TimeSpanMax)).To(BeTrue())
+			Expect(valuesOf(iter, other)).To(Equal([]int64{10, 11}))
+			Expect(iter.Value().Get(data).Len()).To(Equal(iter.Value().Get(idx).Len()))
+			Expect(iter.SeekFirst(ctx)).To(BeTrue())
+			Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+			Expect(iter.Value().Get(idx).Len()).To(BeEquivalentTo(2))
+			Expect(valuesOf(iter, data)).To(Equal([]int64{10, 11}))
+			Expect(w.Close(ctx)).To(Succeed())
+		},
+		Entry("in a seek", func(ctx context.Context, iter *cesium.Iterator) {
+			Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		}, (*cesium.Iterator).Next),
+		Entry("in new bounds", func(ctx context.Context, iter *cesium.Iterator) {
+			iter.SetBounds(telem.TimeRange{Start: 1, End: 100 * telem.SecondTS})
+		}, (*cesium.Iterator).Prev),
 	)
 
 	It("Should read each late key in a read on more clocks than its open scans", func(
