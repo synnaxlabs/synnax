@@ -1457,7 +1457,7 @@ class TestRangeData:
             time_range=start.span_range(4 * sy.TimeSpan.SECOND),
         )
         rng.write(data_ch.key, [1.0, 2.0], time=stamps)
-        times = client.read(sy.TimeRange.MAX, data_ch.key).time
+        times = client.read(sy.TimeRange.MAX, [data_ch.key]).time(data_ch.key)
         assert list(times) == [int(s) for s in stamps]
 
     def test_write_arrival_timed(self, client: sy.Synnax) -> None:
@@ -1469,7 +1469,7 @@ class TestRangeData:
             time_range=start.span_range(4 * sy.TimeSpan.SECOND),
         )
         rng.write(data_ch.key, [1.0, 2.0], arrival_timed=True)
-        times = client.read(sy.TimeRange.MAX, data_ch.key).time
+        times = client.read(sy.TimeRange.MAX, [data_ch.key]).time(data_ch.key)
         assert len(times) == 2
         assert int(times.to_numpy()[0]) >= int(start)
 

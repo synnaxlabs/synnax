@@ -518,7 +518,7 @@ class TestFrameToDF:
         _set_clocks(f, {1: 1, 2: 1, 3: 0})
         df = f.to_df()
         assert isinstance(df.index, pd.RangeIndex)
-        assert list(df.columns) == [1, 2, 3]
+        assert df.columns.equals(pd.Index([1, 2, 3]))
 
     def test_time_with_no_clock(self) -> None:
         """Should take the time of a channel from the channel that its clock names, when
@@ -527,7 +527,7 @@ class TestFrameToDF:
         _set_clocks(f, {1: 0, 2: 1})
         df = f.to_df()
         assert df.index.astype("int64").tolist() == [10, 20]
-        assert list(df.columns) == [2]
+        assert df.columns.equals(pd.Index([2]))
 
     def test_empty_frame(self) -> None:
         """Should convert an empty frame to an empty DataFrame."""

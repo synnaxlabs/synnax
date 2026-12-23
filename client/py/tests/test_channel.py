@@ -698,21 +698,6 @@ class TestChannelRetrieveFilters:
         )
         assert self.keys(either) == {calc.output}
 
-    def test_is_index(
-        self,
-        client: sy.Synnax,
-        create_channels: tuple[sy.Channel, sy.Channel, sy.Channel],
-    ) -> None:
-        """Should keep only index or only non-index channels"""
-        names = self.names(create_channels)
-        assert self.keys(client.channels.retrieve(names, is_index=True)) == {
-            create_channels[0].key
-        }
-        assert self.keys(client.channels.retrieve(names, is_index=False)) == {
-            create_channels[1].key,
-            create_channels[2].key,
-        }
-
     def test_builtin(
         self,
         client: sy.Synnax,
@@ -760,10 +745,9 @@ class TestChannelRetrieveFilters:
         res = client.channels.retrieve(
             name={"starts_with": prefix},
             leaseholder=idx.leaseholder,
-            is_index=False,
             virtual=False,
         )
-        assert self.keys(res) == {data.key}
+        assert self.keys(res) == {idx.key, data.key}
 
     def test_plain_key_beside_fields(
         self,
@@ -773,7 +757,7 @@ class TestChannelRetrieveFilters:
         """Should return one channel for a plain key or name beside other fields"""
         _, data, virt = create_channels
         assert client.channels.retrieve(key=virt.key, virtual=True).key == virt.key
-        assert client.channels.retrieve(name=data.name, is_index=False).key == data.key
+        assert client.channels.retrieve(name=data.name, virtual=False).key == data.key
         with pytest.raises(sy.NotFoundError):
             client.channels.retrieve(key=virt.key, virtual=False)
 
@@ -946,7 +930,8 @@ class TestChannelWriteRead:
         stamps = seconds_linspace(1, count=10)
         channel.write(start, d, time=stamps)
         data = channel.read(start, start + len(d) * sy.TimeSpan.SECOND)
-        assert list(data.time) == list(stamps)
+        timed = client.read(sy.TimeRange.MAX, [channel.key])
+        assert list(timed.time(channel.key)) == list(stamps)
         assert data.time_range is not None
         assert data.time_range.start == start
         assert len(d) == len(data)

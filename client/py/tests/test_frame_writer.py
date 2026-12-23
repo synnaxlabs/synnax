@@ -151,7 +151,7 @@ class TestWriteTime:
         data = stored_channel
         stamps = seconds_linspace(1, count=3)
         client.write(stamps[0], {"time": stamps, data.key: [1.0, 2.0, 3.0]})
-        assert list(data.read(sy.TimeRange.MAX).time) == stamps
+        assert _times(client, data) == [int(t) for t in stamps]
 
     def test_one_call_dataframe(
         self, stored_channel: sy.Channel, client: sy.Synnax
@@ -160,7 +160,7 @@ class TestWriteTime:
         data = stored_channel
         stamps = seconds_linspace(1, count=2)
         client.write(stamps[0], pd.DataFrame({"time": stamps, data.name: [1.0, 2.0]}))
-        assert list(data.read(sy.TimeRange.MAX).time) == stamps
+        assert _times(client, data) == [int(t) for t in stamps]
 
     def test_channel_with_no_index(self, client: sy.Synnax) -> None:
         """Should store and read back the time of a data channel that has no index
@@ -1119,10 +1119,8 @@ class TestWriter:
         if how == "frame_of_df":
             written = sy.Frame(df)
         elif how == "frame_of_dict":
-            cols: dict[sy.channel.Key | str, pd.Series | np.ndarray] = {
-                "time": df["time"]
-            }
-            cols.update({ch.key: df[ch.name].to_numpy() for ch in dst})
+            cols: dict[str, pd.Series | np.ndarray] = {"time": df["time"]}
+            cols.update({ch.name: df[ch.name].to_numpy() for ch in dst})
             written = sy.Frame(cols)
         client.write(1 * sy.TimeSpan.SECOND, written)
         f = client.read(sy.TimeRange.MAX, [c.key for c in dst])
