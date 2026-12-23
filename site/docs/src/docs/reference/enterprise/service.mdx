@@ -122,8 +122,8 @@ Only administrators, SYSTEM, and the owner of the folder can open
 files that other accounts need in the data folder. The service checks this access each
 time it starts. It cannot protect a data folder that is on a network share or is the
 root of a drive, such as `D:\`. It keeps access that you give an account on the folder
-itself. For example, to let a backup account read the data, run this as an
-administrator:
+itself, or on a file or folder in it. For example, to let a backup account read the
+data, run this as an administrator:
 
 ```powershell
 icacls C:\ProgramData\Synnax\data /grant "backup:(OI)(CI)RX"
