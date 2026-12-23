@@ -264,7 +264,7 @@ var _ = Describe("Check: the last sample of a channel of several data types", fu
 		var (
 			random = rand.New(rand.NewPCG(8205, 1))
 			// clocks holds the clock of each sample.
-			clocks []channel.Key
+			clocks = make([]channel.Key, 0, 12*700)
 			next   int
 		)
 		for part := range 12 {

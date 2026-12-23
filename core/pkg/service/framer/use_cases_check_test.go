@@ -176,7 +176,7 @@ func outputsOf(fr framer.Frame, ch channel.Channel, outputs []useOutput) []useOu
 }
 
 func useRequest(calculations ...channel.Channel) channel.Keys {
-	var keys channel.Keys
+	keys := make(channel.Keys, 0, len(calculations))
 	for _, ch := range calculations {
 		keys = append(keys, ch.Key())
 	}
