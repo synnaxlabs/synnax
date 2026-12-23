@@ -283,7 +283,11 @@ func (s *Service) reportRepeats(
 			reads = "No top-level channel holds the name, so the Arc does not " +
 				"compile until its text reads one of them by its path."
 		}
-		if len(live) < len(repeated) {
+		if len(live) == 0 {
+			reads = "Each of them was a time channel that is gone, so the Arc does not " +
+				"compile until its text reads the time of a data channel, such as " +
+				"`time.of(ai_0)`."
+		} else if len(live) < len(repeated) {
 			reads += " One of them was a time channel that is gone. If the text means " +
 				"it, write `time.of` and a data channel, such as `time.of(ai_0)`."
 		}

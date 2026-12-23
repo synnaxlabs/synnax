@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
@@ -520,6 +521,51 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			To(Equal("daq_time -> stamp_in"))
 		Expect(told(ctx, l, "pump")).To(Equal(told(ctx, l, "text")))
 	})
+
+	DescribeTable("Should find a time channel in a folder", func(
+		ctx SpecContext,
+		raw, want, message, description string,
+	) {
+		n = testutil.NewNode(ctx)
+		folders := []groupv1.Group{folder("Stand A"), folder("Stand B")}
+		storeV062(
+			ctx,
+			n,
+			[]string{"clock", "pressure", "clock", "pressure", "stamp_in"},
+			func(cs []channelv1.Channel) {
+				for i := range 4 {
+					cs[i].Group = &folders[i/2].Key
+					cs[i].LocalIndex = cs[i/2*2].LocalKey
+				}
+				cs[0].DataType, cs[0].IsIndex = telem.TimestampT, true
+				cs[2].DataType, cs[2].IsIndex = telem.TimestampT, true
+				cs[4].DataType = telem.TimestampT
+			},
+			folders...,
+		)
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(importText(ctx, l, before, raw)).To(Equal(want))
+		Expect(told(ctx, l, "pump")).To(HaveExactElements(SatisfyAll(
+			HaveField("message", message),
+			HaveField("description", ContainSubstring(description)),
+		)))
+	},
+		Entry("by its quoted path",
+			"\"Stand A.clock\" -> stamp_in",
+			"import time\n\ntime.of('Stand A'.pressure) -> stamp_in",
+			"Moved to the time of a data channel",
+			"clock"),
+		Entry(
+			"but not by a name that two folders have",
+			"clock -> stamp_in",
+			"clock -> stamp_in",
+			"Kept a channel name that several channels hold",
+			"which 2 channels hold. A file from an older Core cannot tell which one it "+
+				"means, so the import kept the name. Each of them was a time channel "+
+				"that is gone, so the Arc does not compile until its text reads the "+
+				"time of a data channel, such as `time.of(ai_0)`.",
+		),
+	)
 
 	It("Should name each name that no channel of this Core has", func(ctx SpecContext) {
 		l := upgrade(ctx)
