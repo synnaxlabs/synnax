@@ -858,6 +858,69 @@ type Test struct {
 				},
 			)
 
+			It(
+				"Should write out an array of structs that hold an array of unions",
+				func() {
+					resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Circle struct { r float64 }
+
+					Shape union on type {
+						circle Circle
+					}
+
+					Holder struct { pair Shape[2] }
+
+					Test struct {
+						holders Holder[2]
+					}
+				`, "test", loader, marshalPlugin)
+					content := MustContentOf(resp, "codec_gen_test.go")
+					Expect(content).ToNot(ContainSubstring("[2]test.Holder{}"))
+					Expect(content).To(MatchRegexp(
+						`Holders: \[2\]test\.Holder\{\s*` +
+							`test\.Holder\{Pair: \[2\]test\.Shape\{[^\n]*\},\s*` +
+							`test\.Holder\{Pair: \[2\]test\.Shape\{`,
+					))
+				},
+			)
+
+			DescribeTable(
+				"Should keep one element of a fixed-size array whose zero value encodes",
+				func(item string) {
+					resp := MustGenerate(`
+						@go output "core/pkg/test"
+						@go marshal
+
+						Circle struct { r float64 }
+
+						Shape union on type {
+							circle Circle
+						}
+
+						Box struct<T?> { value T }
+
+						`+item+`
+
+						Test struct {
+							items Item[2]
+						}
+					`, "test", loader, marshalPlugin)
+					content := MustContentOf(resp, "codec_gen_test.go")
+					Expect(content).To(ContainSubstring("Items: [2]test.Item{}"))
+					Expect(content).To(MatchRegexp(
+						`Items: \[2\]test\.Item\{\s*test\.Item\{`,
+					))
+					Expect(content).ToNot(MatchRegexp(`\},\s*test\.Item\{`))
+				},
+				Entry("an optional union", "Item struct { s Shape? }"),
+				Entry("an empty array of unions", "Item struct { none Shape[0] }"),
+				Entry("a struct twice", "Item struct { a Circle b Circle }"),
+				Entry("an omitted type argument", "Item struct { a int32 b Box }"),
+			)
+
 			It("Should keep one element of a fixed-size array of numbers", func() {
 				resp := MustGenerate(`
 					@go output "core/pkg/test"
