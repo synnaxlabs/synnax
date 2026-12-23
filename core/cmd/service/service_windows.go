@@ -325,8 +325,10 @@ func (s *synnaxService) Execute(
 ) (bool, uint32) {
 	const accepts = svc.AcceptStop | svc.AcceptShutdown
 	defer func() { changes <- svc.Status{State: svc.Stopped} }()
+	// The first start of a new version can take minutes, so a start accepts a stop too.
 	status := svc.Status{
 		State:    svc.StartPending,
+		Accepts:  accepts,
 		WaitHint: uint32((3 * startCheckpointInterval).Milliseconds()),
 	}
 	changes <- status

@@ -15,20 +15,28 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // logFile matches the path, from the Cesium directory, of a file of the pointer log.
@@ -54,6 +62,41 @@ func treeOf(dir string) map[string]string {
 		return err
 	})).To(Succeed())
 	return files
+}
+
+// openHookFS calls hook before each open of the file name with all the bits of flag.
+// The
+// name ends the path of the file.
+type openHookFS struct {
+	xfs.FS
+	dir, name string
+	flag      int
+	hook      func()
+}
+
+func (f openHookFS) Sub(dir string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(dir)
+	if err != nil {
+		return nil, err
+	}
+	f.FS, f.dir = sub, path.Join(f.dir, filepath.ToSlash(dir))
+	return f, nil
+}
+
+func (f openHookFS) Open(name string, flag int) (xfs.File, error) {
+	file := path.Join(f.dir, name)
+	if strings.HasSuffix(file, "/cesium/"+f.name) && flag&f.flag == f.flag {
+		f.hook()
+	}
+	return f.FS.Open(name, flag)
+}
+
+// newestBackup returns the name of the newest backup of the data directory dir.
+func newestBackup(dir string) string {
+	GinkgoHelper()
+	backups := MustSucceed(newBackups(dir).List())
+	Expect(backups).ToNot(BeEmpty())
+	return backups[len(backups)-1].Name
 }
 
 // closedFS fails each open of a file in the extracted store of a backup.
@@ -98,11 +141,12 @@ var _ = Describe("Undo of an update that converted", func() {
 		Expect(live).To(ContainElements("0000000000000001.head", "1/channel"))
 		return l.Update
 	}
-	// stop undoes u as a start that stops on request does.
-	stop := func(ctx context.Context, u *storage.Update) error {
-		ctx, cancel := context.WithCancel(ctx)
-		cancel()
-		return u.Undo(ctx, context.Canceled)
+	// undo undoes u as a start that fails does, and lets the next start update again.
+	undo := func(ctx context.Context, u *storage.Update) {
+		GinkgoHelper()
+		Expect(u.Undo(ctx, errors.New("crashed"))).
+			To(MatchError(HavePrefix("Update to Core " + u.To + " failed: crashed.")))
+		Expect(newBackups(dir).Retry()).To(Equal(u.To))
 	}
 	// expectConverts checks that an update converts the samples of the old layout.
 	expectConverts := func(ctx context.Context) {
@@ -130,7 +174,6 @@ var _ = Describe("Undo of an update that converted", func() {
 		func(
 			ctx SpecContext,
 			fail func(ctx context.Context),
-			failed bool,
 		) {
 			tree := treeOf(filepath.Join(dir, "cesium"))
 			for range 3 {
@@ -142,9 +185,7 @@ var _ = Describe("Undo of an update that converted", func() {
 				for name, b := range tree {
 					Expect(after).To(HaveKeyWithValue(name, b))
 				}
-				if failed {
-					Expect(newBackups(dir).Retry()).To(Equal("0.63.0"))
-				}
+				Expect(newBackups(dir).Retry()).To(Equal("0.63.0"))
 			}
 			expectConverts(ctx)
 		},
@@ -155,12 +196,7 @@ var _ = Describe("Undo of an update that converted", func() {
 				Expect(start(ctx).Undo(ctx, errors.New("no space left on device"))).
 					To(MatchError(ContainSubstring("no space left on device")))
 			},
-			true,
 		),
-		Entry("after a start that stops on request", func(ctx context.Context) {
-			GinkgoHelper()
-			Expect(stop(ctx, start(ctx))).To(MatchError(context.Canceled))
-		}, false),
 		Entry("after an open that fails before Cesium stores the identity",
 			func(ctx context.Context) {
 				GinkgoHelper()
@@ -168,7 +204,7 @@ var _ = Describe("Undo of an update that converted", func() {
 				stopped.TSFS = headStopFS{FS: xfs.Default, early: true}
 				Expect(storage.OpenLayer(ctx, stopped)).Error().
 					To(MatchError(ContainSubstring(errHeadStopped.Error())))
-			}, true),
+			}),
 		Entry("after a crash inside the write of head 1, whose update the next start "+
 			"undoes", func(ctx context.Context) {
 			GinkgoHelper()
@@ -183,28 +219,140 @@ var _ = Describe("Undo of an update that converted", func() {
 			writeFile(log, string(make([]byte, MustSucceed(os.Stat(log)).Size())))
 			Expect(storage.OpenLayer(ctx, cfg)).Error().
 				To(MatchError(ContainSubstring("Update to Core 0.63.0 failed")))
-		}, true),
+		}),
 		Entry("after an open that fails once head 1 exists", func(ctx context.Context) {
 			GinkgoHelper()
 			stopped := cfg
 			stopped.TSFS = headStopFS{FS: xfs.Default}
 			Expect(storage.OpenLayer(ctx, stopped)).Error().
 				To(MatchError(ContainSubstring(errHeadStopped.Error())))
-		}, true),
+		}),
 		Entry("after a start that a crash ends, whose update the next start undoes",
 			func(ctx context.Context) {
 				GinkgoHelper()
 				start(ctx)
 				Expect(storage.OpenLayer(ctx, cfg)).Error().
 					To(MatchError(ContainSubstring("Update to Core 0.63.0 failed")))
-			}, true),
+			}),
 	)
+
+	It("Should end a conversion at a stop, and convert again at each next start", func(
+		ctx SpecContext,
+	) {
+		for range 3 {
+			startCtx, stop := context.WithCancel(ctx)
+			stopped := cfg
+			stopped.TSFS = openHookFS{FS: xfs.Default, name: "1/1.domain", hook: stop}
+			Expect(storage.OpenLayer(startCtx, stopped)).Error().
+				To(MatchError(context.Canceled))
+			Expect(fs.ReadFile(os.DirFS(dir), updateMarkerFile)).
+				To(BeEquivalentTo(newestBackup(dir) + "\n0.63.0\nstopped"))
+			live, _ := files()
+			Expect(live).ToNot(ContainElement(HaveSuffix(".head")))
+		}
+		expectConverts(ctx)
+		_, undone := files()
+		Expect(undone).To(BeEmpty())
+		Expect(filepath.Join(dir, failedUpdateFile)).ToNot(BeAnExistingFile())
+	})
+
+	Describe("Messages", func() {
+		// watched returns cfg with its log, and a file system that lets 25 seconds pass
+		// at the first open of the file name with flag.
+		watched := func(name string, flag int) (
+			storage.LayerConfig,
+			*observer.ObservedLogs,
+			string,
+		) {
+			GinkgoHelper()
+			ins, logs := ObservedInstrumentation(zapcore.InfoLevel)
+			clock := timetestutil.NewClock(time.Unix(1_800_000_000, 0))
+			watched, continues := cfg, "still converting the time-series data"
+			if flag != 0 {
+				continues = "still putting back the data of a backup"
+			}
+			watched.Instrumentation, watched.Clock = ins, clock
+			watched.TSFS = openHookFS{
+				FS:   xfs.Default,
+				name: name,
+				flag: flag,
+				hook: sync.OnceFunc(func() {
+					for i := range 2 {
+						clock.Advance(10 * time.Second)
+						Eventually(func() int {
+							return logs.FilterMessage(continues).Len()
+						}).
+							Should(Equal(i + 1))
+					}
+					clock.Advance(5 * time.Second)
+				}),
+			}
+			return watched, logs, continues
+		}
+		fieldsOf := func(logs *observer.ObservedLogs, msg string) []map[string]any {
+			return lo.Map(
+				logs.FilterMessage(msg).All(),
+				func(e observer.LoggedEntry, _ int) map[string]any {
+					return e.ContextMap()
+				},
+			)
+		}
+
+		It("Should log the start, the count of channels, and the end of a conversion",
+			func(ctx SpecContext) {
+				cfg, logs, continues := watched("1/1.domain", 0)
+				l, closeLayer := MustSucceed2(openOnLog(ctx, cfg))
+				Expect(l.TS.Identity().Converted).To(BeTrue())
+				Expect(closeLayer()).To(Succeed())
+				count := map[string]any{
+					"channels_done": int64(0),
+					"channels":      int64(2),
+				}
+				Expect(fieldsOf(
+					logs,
+					"converting the time-series data to the layout of this version",
+				)).To(ConsistOf(count))
+				Expect(fieldsOf(logs, continues)).To(ConsistOf(count, count))
+				Expect(fieldsOf(logs, "converted the time-series data")).To(ConsistOf(
+					HaveKeyWithValue("duration", 25*time.Second),
+				))
+			})
+
+		It("Should log the start, the count of channels, and the end of an undo", func(
+			ctx SpecContext,
+		) {
+			start(ctx)
+			backup := onlyBackup(dir)
+			cfg, logs, continues := watched("2/meta.json", os.O_CREATE)
+			Expect(storage.OpenLayer(ctx, cfg)).Error().
+				To(MatchError(ContainSubstring("Update to Core 0.63.0 failed")))
+			Expect(fieldsOf(logs, "putting back the data of a backup")).
+				To(ConsistOf(HaveKeyWithValue("backup", backup)))
+			count := map[string]any{"channels_done": int64(1), "channels": int64(2)}
+			Expect(fieldsOf(logs, continues)).To(ConsistOf(count, count))
+			Expect(fieldsOf(logs, "put back the data of a backup")).To(ConsistOf(
+				SatisfyAll(
+					HaveKeyWithValue("backup", backup),
+					HaveKeyWithValue("duration", 25*time.Second),
+				),
+			))
+		})
+
+		It("Should log nothing of a conversion for data that needs none", func(
+			ctx SpecContext,
+		) {
+			expectConverts(ctx)
+			cfg, logs, _ := watched("1/1.domain", 0)
+			Expect(MustSucceed(storage.OpenLayer(ctx, cfg)).Close(ctx)).To(Succeed())
+			Expect(logs.FilterMessageSnippet("converti").Len()).To(BeZero())
+		})
+	})
 
 	// expectMovedAside checks that an undo of u keeps each file of the pointer log.
 	expectMovedAside := func(ctx context.Context, u *storage.Update) {
 		GinkgoHelper()
 		made, earlier := files()
-		Expect(stop(ctx, u)).To(MatchError(context.Canceled))
+		undo(ctx, u)
 		live, undone := files()
 		Expect(live).To(BeEmpty())
 		Expect(undone).To(HaveLen(len(made) + len(earlier)))
@@ -319,7 +467,7 @@ var _ = Describe("Undo of an update that converted", func() {
 		}
 		Expect(earlier).ToNot(BeEmpty())
 
-		Expect(stop(ctx, start(ctx))).To(MatchError(context.Canceled))
+		undo(ctx, start(ctx))
 		live, undone := files()
 		Expect(live).To(BeEmpty())
 		kept := make(map[string]string)
@@ -342,7 +490,7 @@ var _ = Describe("Undo of an update that converted", func() {
 		Expect(id.Converted).To(BeFalse())
 		Expect(l.Close(ctx)).To(Succeed())
 		tree := treeOf(filepath.Join(dir, "cesium"))
-		Expect(stop(ctx, l.Update)).To(MatchError(context.Canceled))
+		MustSucceed(newBackups(dir).Undo())
 		Expect(treeOf(filepath.Join(dir, "cesium"))).To(Equal(tree))
 		l, closeLayer = MustSucceed2(openOnLog(ctx, cfg))
 		Expect(l.TS.Identity()).To(Equal(id))
