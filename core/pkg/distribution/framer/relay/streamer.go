@@ -157,9 +157,8 @@ func (s *streamer) setKeys(keys, untimed channel.Keys) {
 
 // accepts reports whether r comes from a group the streamer does not exclude, and holds
 // any of the streamer's channels or the time series of a clock that the streamer is
-// owed. It returns r with its owed clocks and, unless r is Aligned, the stamps that the
-// streamer already got of the clocks that r repeats. It owes the clocks that the kept
-// series of r go past. A change to the streamer's keys clears every owed clock.
+// owed. It returns r with its owed clocks, and owes the clocks that the kept series of r
+// go past. A change to the streamer's keys clears every owed clock.
 func (s *streamer) accepts(r Response) (Response, bool) {
 	if r.Group != 0 && slices.Contains(s.excludeGroups, r.Group) {
 		return r, false
@@ -170,12 +169,6 @@ func (s *streamer) accepts(r Response) (Response, bool) {
 		s.owedFor = ks
 	}
 	r.owed = s.owed.settle(r.Frame, nil)
-	if len(r.Repeats) > 0 && !r.Aligned {
-		r.sent = s.owed.repeated(r.Frame, r.Repeats)
-	}
-	if len(r.owed) > 0 {
-		s.owed.send(r.Frame, r.owed)
-	}
 	s.owed.owe(r.ahead, ks.keys, ks.untimed)
 	if len(r.owed) > 0 {
 		return r, true
@@ -189,9 +182,7 @@ func (s *streamer) accepts(r Response) (Response, bool) {
 }
 
 // takeOwed owes s the clocks that the streamers of replaced are owed, for the channels
-// that s keeps. It does not take the stamps that they already got, since the reader of
-// s can need those for other channels. It runs on the delta's goroutine, before s
-// accepts a response.
+// that s keeps. It runs on the delta's goroutine, before s accepts a response.
 func (s *streamer) takeOwed(replaced []*streamer) {
 	ks := s.keys.Load()
 	s.owedFor = ks
@@ -208,10 +199,6 @@ func (s *streamer) takeOwed(replaced []*streamer) {
 		}
 	}
 }
-
-// dropped clears the sent stamps of each clock that the streamer was owed in r, since
-// the relay dropped r before the streamer got it.
-func (s *streamer) dropped(r Response) { s.owed.unsend(r.owed) }
 
 func (s *streamer) Flow(ctx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
@@ -390,8 +377,8 @@ func (s *streamer) forward(
 
 // dropRepeats returns the frame of r without the series of each clock of r.Repeats that
 // the streamer is not owed and that no series of keys outside untimed, of another
-// channel, names as its clock. It also drops from the series of those clocks the stamps
-// that the streamer already got.
+// channel, names as its clock. The kept series can hold stamps that the streamer already
+// got, since its reader can need them again for the samples of another writer.
 func dropRepeats(r *Response, keys, untimed set.Set[channel.Key]) frame.Frame {
 	fr := r.Frame
 	var drop channel.Keys
@@ -400,10 +387,10 @@ func dropRepeats(r *Response, keys, untimed set.Set[channel.Key]) frame.Frame {
 			drop = append(drop, clock)
 		}
 	}
-	if len(drop) > 0 {
-		fr = fr.ExcludeKeys(drop)
+	if len(drop) == 0 {
+		return fr
 	}
-	return trimSent(fr, r.sent)
+	return fr.ExcludeKeys(drop)
 }
 
 // named reports whether a series of fr of keys outside untimed, of another channel,
