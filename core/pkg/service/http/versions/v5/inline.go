@@ -45,22 +45,24 @@ type ResolvedRead struct {
 
 // ResolveReadConfig moves the staged requests and fields of cfg into a new ICD named
 // name. Each staged endpoint gets a request message, named after its method and path,
-// as liftRequest makes it, and a JSON reply message named after the request with
-// " response". The request goes before its reply in the ICD. Each endpoint sends its
+// as liftRequest makes it, and a JSON reply message named after the request with "
+// response". The request goes before its reply in the ICD. Each endpoint sends its
 // request and reads its reply. ResolveReadConfig returns the ICD, which the caller must
 // create, and false when cfg holds no inline fields. A field takes the kind of its
 // channel, read through snap with channels. A field binds no channel when it is
 // disabled, when its channel does not exist, or when an earlier field writes that
 // channel. A field that writes an index channel becomes the time field of the fields on
 // the data channels of that index, and then binds no channel. The other fields take the
-// time of arrival. A read has one time, so cfg keeps the fields of one, and the configs
-// in Further take the fields of the others, in the order that config.SplitTimes gives.
-// A field that writes an index channel takes no fill value. Any other fill value
-// becomes the default of its field, and an optional float field with no fill value
-// takes the default NaN. A number or boolean field with enum values then gets states
-// through intern, as icdv1.InternStates gives them. An endpoint whose fields are all
-// disabled becomes disabled. note receives the path and each change. ResolveReadConfig
-// returns an error when a staged endpoint is not an endpoint of cfg.
+// time of arrival. When no field writes an index channel, the index field of the
+// endpoint gives the time of each field if its own channel does not exist, and it binds
+// no channel beside another enabled field. A read has one time, so cfg keeps the fields
+// of one, and the configs in Further take the fields of the others, in the order that
+// config.SplitTimes gives. A field that writes an index channel takes no fill value.
+// Any other fill value becomes the default of its field, and an optional float field
+// with no fill value takes the default NaN. A number or boolean field with enum values
+// then gets states through intern, as icdv1.InternStates gives them. An endpoint whose
+// fields are all disabled becomes disabled. note receives the path and each change.
+// ResolveReadConfig returns an error when a staged endpoint is not an endpoint of cfg.
 func ResolveReadConfig(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -109,8 +111,8 @@ func ResolveReadConfig(
 		}
 		ep := &cfg.Endpoints[at]
 		paths[i] = "endpoints." + strconv.Itoa(at)
-		fields, index, onIndexes := readFields(e, found, claimed, paths[i], note)
-		timed[i] = onIndexes
+		fields, index, times := readFields(e, found, claimed, paths[i], note)
+		timed[i] = times
 		inline[i] = fields
 		msg, read := icdv0.LiftMessage(fields, index, found, paths[i], note)
 		r := stagedRequest{
@@ -137,12 +139,11 @@ func ResolveReadConfig(
 		)
 		ep.Request = &request
 		ep.ICD = new(lifted.Key)
-		liftedRead, err := icdv1.MigrateReadMessage(ctx, read)
+		reads, err := splitTimes(ctx, read, found)
 		if err != nil {
 			return ResolvedRead{}, false, err
 		}
-		reads := splitTimes(liftedRead, found)
-		if liftedRead.Time != nil && reads[0].Time == nil {
+		if read.Index != nil && reads[0].Time == nil {
 			note(paths[i]+".index", "field "+index+" gives no time, because no other "+
 				"field writes a channel on its index channel")
 		}
@@ -185,18 +186,25 @@ func ResolveReadConfig(
 	}, true, nil
 }
 
-// splitTimes returns one read of the message of read for each part that
+// splitTimes returns one read of the message of read, lifted to v1, for each part that
 // config.SplitTimes makes of its bindings, with the index facts in found. The part of
-// the time field of read leads.
+// the index field of read leads. An index field whose channel found lacks gives the
+// time of the part that no channel times.
 func splitTimes(
-	read icdv1.ReadMessage,
+	ctx context.Context,
+	read icdv0.ReadMessage,
 	found map[channel.Key]icdv0.Channel,
-) []icdv1.ReadMessage {
-	first := slices.IndexFunc(read.Bindings, func(b icdv1.ReadBinding) bool {
-		return read.Time != nil && *read.Time == b.Field
+) ([]icdv1.ReadMessage, error) {
+	first := slices.IndexFunc(read.Bindings, func(b icdv0.ReadBinding) bool {
+		return read.Index != nil && *read.Index == b.Field
 	})
+	missing := false
+	if first >= 0 {
+		_, exists := found[read.Bindings[first].Channel]
+		missing = !exists
+	}
 	parts := config.SplitTimes(
-		lo.Map(read.Bindings, func(b icdv1.ReadBinding, _ int) config.TimedEntry {
+		lo.Map(read.Bindings, func(b icdv0.ReadBinding, _ int) config.TimedEntry {
 			ch, ok := found[b.Channel]
 			if !ok {
 				return config.TimedEntry{}
@@ -207,26 +215,35 @@ func splitTimes(
 		}),
 		first,
 	)
-	return lo.Map(parts, func(p config.TimePart, _ int) icdv1.ReadMessage {
-		next := icdv1.ReadMessage{
+	reads := make([]icdv1.ReadMessage, len(parts))
+	for i, p := range parts {
+		next := icdv0.ReadMessage{
 			Message:  read.Message,
-			Bindings: make([]icdv1.ReadBinding, len(p.Entries)),
+			Bindings: make([]icdv0.ReadBinding, len(p.Entries)),
 		}
-		if p.Time >= 0 {
-			next.Time = new(read.Bindings[p.Time].Field)
+		switch {
+		case p.Time >= 0:
+			next.Index = new(read.Bindings[p.Time].Field)
+		case missing:
+			next.Index = read.Index
 		}
-		for i, at := range p.Entries {
-			next.Bindings[i] = read.Bindings[at]
+		for j, at := range p.Entries {
+			next.Bindings[j] = read.Bindings[at]
 		}
-		return next
-	})
+		var err error
+		if reads[i], err = icdv1.MigrateReadMessage(ctx, next); err != nil {
+			return nil, err
+		}
+	}
+	return reads, nil
 }
 
 // readFields returns the fields of e to lift, the key of its index field, and the keys
-// of each field that writes an index channel in found. The index field is one of them,
-// preferring the field that e names. A field binds no channel when claimed holds an
-// earlier field that writes it. readFields adds each field it binds to claimed, and
-// note receives each change at path.
+// of each field that can give a time: those that write an index channel in found, or,
+// when none does, the enabled field that e names as its index if found lacks its
+// channel. The index field is one of them, preferring the field that e names. A field
+// binds no channel when claimed holds an earlier field that writes it. readFields adds
+// each field it binds to claimed, and note receives each change at path.
 func readFields(
 	e InlineEndpoint,
 	found map[channel.Key]icdv0.Channel,
@@ -236,11 +253,16 @@ func readFields(
 ) ([]icdv0.InlineField, string, set.Set[string]) {
 	fields := lo.Map(e.Fields, toInline)
 	index := ""
-	onIndexes := make(set.Set[string])
+	missing := false
+	times := make(set.Set[string])
 	for j := range fields {
 		f := &fields[j]
+		if f.Disabled {
+			continue
+		}
 		ch, exists := found[f.Channel]
-		if f.Disabled || !exists {
+		if !exists {
+			missing = missing || (e.Index != "" && f.Key == e.Index)
 			continue
 		}
 		at := path + ".fields." + strconv.Itoa(j)
@@ -254,10 +276,14 @@ func readFields(
 		if !ch.Index {
 			continue
 		}
-		onIndexes.Add(f.Key)
+		times.Add(f.Key)
 		if index == "" || f.Key == e.Index {
 			index = f.Key
 		}
+	}
+	if index == "" && missing {
+		index = e.Index
+		times.Add(index)
 	}
 	switch index {
 	case e.Index:
@@ -268,7 +294,7 @@ func readFields(
 		note(path+".index", "field "+index+
 			" became the index, because it writes an index channel")
 	}
-	return fields, index, onIndexes
+	return fields, index, times
 }
 
 // liftFills turns the fill value of each field of staged into the default of its field
@@ -307,8 +333,8 @@ func liftFills(
 					)
 				}
 			case timed[i].Contains(f.Key):
-				note(at, "fill value was dropped, because a field that writes an "+
-					"index channel takes no default")
+				note(at, "fill value was dropped, because an index field takes no "+
+					"default")
 			default:
 				err := liftFill(&p.Fields[j], oldPayload.Fields[j], *f.FillValue)
 				if err != nil {
