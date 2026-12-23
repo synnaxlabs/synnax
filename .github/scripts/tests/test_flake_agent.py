@@ -58,13 +58,23 @@ def issue(
     return out
 
 
+PERMISSIONS = {"admin": "admin", "writer": "write", "reader": "read"}
+
+
+def can(user: dict[str, Any]) -> bool:
+    return PERMISSIONS.get(user["login"]) in ("admin", "write")
+
+
 def comment(
     body: str, *, ago: timedelta, login: str = ACTIONS, association: str = "NONE"
 ) -> dict[str, Any]:
     return {
         "event": "commented",
         "created_at": (NOW - ago).isoformat().replace("+00:00", "Z"),
-        "user": {"login": login},
+        "user": {
+            "login": login,
+            "type": "Bot" if login.endswith("[bot]") else "User",
+        },
         "author_association": association,
         "body": body,
     }
@@ -98,8 +108,15 @@ class Api:
         self.timelines: dict[int, list[dict[str, Any]]] = {}
         self.writes: list[tuple[str, ...]] = []
         self.fail: set[str] = set()
+        self.asked: list[str] = []
 
     def read(self, path: str, *args: str) -> str:
+        if "/collaborators/" in path:
+            login = path.split("/")[-2]
+            self.asked.append(login)
+            if login not in PERMISSIONS:
+                raise subprocess.CalledProcessError(1, "gh")
+            return PERMISSIONS[login] + "\n"
         path = path.removeprefix(f"repos/{REPO}/issues")
         if path.startswith("?labels=flake&state=open"):
             rows = [i for i in self.issues.values() if i["state"] == "open"]
@@ -178,47 +195,49 @@ class TestDispatch:
 
 class TestSkip:
     def test_should_run_on_a_new_issue(self) -> None:
-        assert skip(issue(), [], NOW, AGENTS) == ""
+        assert skip(issue(), [], NOW, AGENTS, can) == ""
 
     def test_should_skip_an_issue_the_sweep_did_not_file(self) -> None:
-        reason = skip(issue(author="someone"), [], NOW, AGENTS)
+        reason = skip(issue(author="someone"), [], NOW, AGENTS, can)
         assert reason == "the sweep did not file the issue"
 
     def test_should_skip_a_closed_issue(self) -> None:
-        assert skip(issue(state="closed"), [], NOW, AGENTS) == "the issue is closed"
+        assert (
+            skip(issue(state="closed"), [], NOW, AGENTS, can) == "the issue is closed"
+        )
 
     def test_should_skip_an_issue_without_the_flake_label(self) -> None:
-        assert "no flake label" in skip(issue(labels=("bug",)), [], NOW, AGENTS)
+        assert "no flake label" in skip(issue(labels=("bug",)), [], NOW, AGENTS, can)
 
     def test_should_skip_a_pull_request(self) -> None:
-        assert skip(issue(pr=True), [], NOW, AGENTS) == "it is a pull request"
+        assert skip(issue(pr=True), [], NOW, AGENTS, can) == "it is a pull request"
 
     def test_should_skip_an_issue_that_an_open_pull_request_names(self) -> None:
         timeline = [reference(11400), reference(11401, state="closed")]
-        reason = skip(issue(), timeline, NOW, AGENTS)
+        reason = skip(issue(), timeline, NOW, AGENTS, can)
         assert reason == "open pull request #11400 names it"
 
     def test_should_run_when_only_closed_pull_requests_name_it(self) -> None:
         timeline = [reference(11401, state="closed"), reference(11402, pr=False)]
-        assert skip(issue(), timeline, NOW, AGENTS) == ""
+        assert skip(issue(), timeline, NOW, AGENTS, can) == ""
 
     def test_should_skip_an_issue_an_agent_started_on_in_the_last_day(self) -> None:
         timeline = [start(ago=timedelta(hours=23)), again(ago=timedelta(minutes=5))]
         assert "an agent started on it at 2026-12-12 13:00 UTC" in skip(
-            issue(), timeline, NOW, AGENTS
+            issue(), timeline, NOW, AGENTS, can
         )
 
     def test_should_run_again_a_day_after_the_last_agent(self) -> None:
         timeline = [start(ago=timedelta(hours=25)), again(ago=timedelta(minutes=5))]
-        assert skip(issue(), timeline, NOW, AGENTS) == ""
+        assert skip(issue(), timeline, NOW, AGENTS, can) == ""
 
     def test_should_count_only_the_newest_agent(self) -> None:
         timeline = [start(ago=timedelta(hours=1)), start(ago=timedelta(hours=30))]
-        assert skip(issue(), timeline, NOW, AGENTS) != ""
+        assert skip(issue(), timeline, NOW, AGENTS, can) != ""
 
     def test_should_ignore_a_marker_that_a_person_wrote(self) -> None:
         timeline = [start(ago=timedelta(hours=1), login="someone")]
-        assert skip(issue(), timeline, NOW, AGENTS) == ""
+        assert skip(issue(), timeline, NOW, AGENTS, can) == ""
 
     def test_should_skip_an_issue_an_agent_ended_with_no_pull_request(self) -> None:
         timeline = [
@@ -226,22 +245,58 @@ class TestSkip:
             done(ago=timedelta(days=3)),
             again(ago=timedelta(minutes=5)),
         ]
-        assert "ended with no pull request" in skip(issue(), timeline, NOW, AGENTS)
+        assert "ended with no pull request" in skip(issue(), timeline, NOW, AGENTS, can)
 
 
 class TestEnded:
     def test_should_be_false_before_any_agent_ended(self) -> None:
-        assert not ended([start(ago=timedelta(days=2))], AGENTS)
+        assert not ended([start(ago=timedelta(days=2))], AGENTS, can)
 
     def test_should_be_true_after_an_agent_ended(self) -> None:
-        assert ended([done(ago=timedelta(days=2))], AGENTS)
+        assert ended([done(ago=timedelta(days=2))], AGENTS, can)
 
-    def test_should_clear_when_a_maintainer_comments_after(self) -> None:
+    @pytest.mark.parametrize("login", ["admin", "writer"])
+    @pytest.mark.parametrize("association", ["MEMBER", "CONTRIBUTOR"])
+    def test_should_clear_when_a_person_with_write_access_comments_after(
+        self, login: str, association: str
+    ) -> None:
         timeline = [
             done(ago=timedelta(days=2)),
-            comment("Try again.", ago=timedelta(days=1), association="MEMBER"),
+            comment(
+                "Try again.",
+                ago=timedelta(days=1),
+                login=login,
+                association=association,
+            ),
         ]
-        assert not ended(timeline, AGENTS)
+        assert not ended(timeline, AGENTS, can)
+
+    @pytest.mark.parametrize("association", ["MEMBER", "COLLABORATOR"])
+    def test_should_not_clear_for_a_member_who_can_only_read(
+        self, association: str
+    ) -> None:
+        timeline = [
+            done(ago=timedelta(days=2)),
+            comment(
+                "Try again.",
+                ago=timedelta(days=1),
+                login="reader",
+                association=association,
+            ),
+        ]
+        assert ended(timeline, AGENTS, can)
+
+    def test_should_not_clear_for_an_earlier_comment(self) -> None:
+        timeline = [
+            comment(
+                "Look at this.",
+                ago=timedelta(days=3),
+                login="writer",
+                association="MEMBER",
+            ),
+            done(ago=timedelta(days=2)),
+        ]
+        assert ended(timeline, AGENTS, can)
 
     def test_should_not_clear_for_anyone_else(self) -> None:
         timeline = [
@@ -249,10 +304,10 @@ class TestEnded:
             comment("Try again.", ago=timedelta(days=1), login="someone"),
             again(ago=timedelta(hours=1)),
         ]
-        assert ended(timeline, AGENTS)
+        assert ended(timeline, AGENTS, can)
 
     def test_should_ignore_a_done_marker_that_no_agent_wrote(self) -> None:
-        assert not ended([done(ago=timedelta(days=2), login="someone")], AGENTS)
+        assert not ended([done(ago=timedelta(days=2), login="someone")], AGENTS, can)
 
 
 class TestEvidence:
@@ -296,6 +351,35 @@ class TestGate:
         verdict, prompt = run_gate(api)
         assert verdict.startswith("skip an agent started on it")
         assert prompt == ""
+        assert api.writes == []
+
+    @pytest.mark.parametrize(
+        ("login", "verdict"), [("writer", "run"), ("reader", "skip")]
+    )
+    def test_should_start_again_only_for_a_person_with_write_access(
+        self, login: str, verdict: str
+    ) -> None:
+        api = Api()
+        ask = comment(
+            "Try again.", ago=timedelta(days=1), login=login, association="MEMBER"
+        )
+        api.timelines[11395] = [done(ago=timedelta(days=2)), ask, ask]
+        assert run_gate(api)[0].split()[0] == verdict
+        assert api.asked == [login]
+
+    def test_should_start_no_agent_when_a_permission_cannot_be_read(self) -> None:
+        api = Api()
+        api.timelines[11395] = [
+            done(ago=timedelta(days=2)),
+            comment(
+                "Try again.",
+                ago=timedelta(days=1),
+                login="unknown",
+                association="MEMBER",
+            ),
+        ]
+        with pytest.raises(subprocess.CalledProcessError):
+            run_gate(api)
         assert api.writes == []
 
     def test_should_take_the_open_issues_of_the_same_test_file(self) -> None:
