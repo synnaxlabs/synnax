@@ -2255,18 +2255,42 @@ class Forwarder {
         /// @brief the read offset after the frame.
         std::uint64_t end = 0;
         /// @brief the times that show whether the Core holds the frame.
-        spool::FrameTimes times;
+        std::vector<spool::ChannelTime> times;
+        /// @brief the samples of orphaned channels removed from the frames between the
+        /// stored read offset and end.
+        std::uint64_t stripped = 0;
     };
 
-    /// @returns the Sent of fr, a frame of a segment with header whose read offset
-    /// after it is end.
-    [[nodiscard]] static Sent
-    sent_of(const spool::Header &header, const x::telem::Frame &fr, std::uint64_t end) {
+    /// @returns the Sent of fr, the last frame that reader read, with no remap.
+    [[nodiscard]] static Sent sent_of(
+        const spool::Reader &reader,
+        const x::telem::Frame &fr,
+        const std::uint64_t stripped
+    ) {
         return {
-            .start = spool::first_timestamp(header, fr),
-            .end = end,
-            .times = spool::frame_times(header, fr),
+            .start = spool::first_timestamp(reader.header, fr),
+            .end = reader.offset(),
+            .times = spool::frame_times(reader.header, fr),
+            .stripped = stripped,
         };
+    }
+
+    /// @brief removes the orphaned channels from fr, the last frame that reader read,
+    /// as the backlog writer does, and adds what is left to sent.
+    /// @param stripped the samples that it removed since the stored read offset.
+    static void add_sent(
+        const spool::Reader &reader,
+        x::telem::Frame &fr,
+        std::vector<Sent> &sent,
+        std::uint64_t &stripped
+    ) {
+        if (!reader.dropped().empty()) {
+            auto dropped = reader.dropped();
+            std::ranges::sort(dropped);
+            stripped += spool::strip(spool::orphans(reader.header, dropped), fr);
+            if (fr.empty()) return;
+        }
+        sent.push_back(sent_of(reader, fr, stripped));
     }
 
     /// @brief a replay that the Core refused as an overlap, which waits for the
@@ -2322,19 +2346,18 @@ class Forwarder {
     held_samples(const spool::Header &header, const std::vector<Sent> &sent) {
         if (this->read_samples == nullptr || sent.empty())
             return {std::nullopt, x::errors::NIL};
-        std::vector<spool::FrameTimes> times;
+        if (!header.time_groups.empty() && this->channel_indexes == nullptr)
+            return {std::nullopt, x::errors::NIL};
+        std::vector<std::vector<spool::ChannelTime>> times;
         times.reserve(sent.size());
         for (const auto &s: sent) {
-            if (s.times.empty() ||
-                (!s.times.groups.empty() && this->channel_indexes == nullptr))
-                return {std::nullopt, x::errors::NIL};
+            if (s.times.empty()) return {std::nullopt, x::errors::NIL};
             times.push_back(s.times);
         }
         std::unordered_map<std::uint32_t, std::uint32_t> known;
         if (this->channel_indexes != nullptr) known = this->channel_indexes();
         auto [held, err] = spool::held_frames(
-            header,
-            times,
+            std::move(times),
             [&known](const std::uint32_t key) -> std::uint32_t {
                 const auto it = known.find(key);
                 return it == known.end() ? 0 : it->second;
@@ -2501,14 +2524,19 @@ class Forwarder {
     ) {
         this->search_failed = false;
         const auto stored = [&](const size_t held) {
-            if (held > 0)
-                if (const auto o_err = reader.commit(sent[held - 1].end))
+            if (held > 0) {
+                const auto &last = sent[held - 1];
+                if (const auto o_err = reader.commit(last.end))
                     // A backoff keeps a failing disk from a reopen loop.
                     return x::errors::Error(
                         SPILL_UNREAD,
                         "segment " + std::to_string(key) +
                             ": failed to store the read offset: " + o_err.message()
                     );
+                std::lock_guard lock(this->mu);
+                this->drops.uncontrolled_samples += last.stripped;
+                this->dropped_total = this->drops.total();
+            }
             return x::errors::Error(
                 SPILL_STORED,
                 "segment " + std::to_string(key) + ": " + err.message()
@@ -2520,12 +2548,14 @@ class Forwarder {
             return stored(marked ? 1 : 0);
         };
         // The marked frames after a marked one go into the search too.
-        if (marked)
+        if (marked) {
+            auto stripped = sent.back().stripped;
             while (true) {
                 auto [fr, read_err] = reader.read();
                 if (read_err || !fr || !reader.sent(reader.offset())) break;
-                sent.push_back(sent_of(reader.header, *fr, reader.offset()));
+                add_sent(reader, *fr, sent, stripped);
             }
+        }
         const auto [held, read_err] = this->held_samples(reader.header, sent);
         // A guess could skip frames that the Core lost, so the next reopen reads the
         // samples again after a backoff.
@@ -2670,6 +2700,9 @@ class Forwarder {
             // The samples of orphaned channels removed from the frames after the
             // stored read offset. They count once the read offset moves past them.
             std::uint64_t stripped = 0;
+            // fr keeps the group positions of the segment. Only the copy for the writer
+            // has the positions of the writer.
+            const bool remaps = ordered && !this->backlog_map.empty();
             const auto count_stripped = [&] {
                 if (stripped == 0) return;
                 std::lock_guard lock(this->mu);
@@ -2747,8 +2780,6 @@ class Forwarder {
                     }
                     stripped += spool::strip(this->backlog_orphans, *fr);
                     if (fr->empty()) continue;
-                    if (!this->backlog_map.empty())
-                        *fr = spool::remap(*fr, this->backlog_map);
                 }
                 // An earlier writer sent a marked frame, so the replay commits each one
                 // alone to learn whether the Core holds it.
@@ -2783,7 +2814,13 @@ class Forwarder {
                     this->split->end == reader->offset()) {
                     if (unconfirmed > 0)
                         if (const auto c_err = confirm(before)) return c_err;
-                    if (const auto s_err = this->send_split(writer, reader, *fr, key))
+                    if (const auto s_err = this->send_split(
+                            writer,
+                            reader,
+                            remaps ? spool::remap(*fr, this->backlog_map)
+                                   : fr->shallow_copy(),
+                            key
+                        ))
                         return s_err;
                     sent.clear();
                     continue;
@@ -2798,7 +2835,11 @@ class Forwarder {
                         if (fr->empty()) continue;
                     }
                 if (fr) {
-                    if (const auto w_err = writer.write(*fr)) {
+                    if (const auto w_err = remaps
+                                             ? writer.write(
+                                                   spool::remap(*fr, this->backlog_map)
+                                               )
+                                             : writer.write(*fr)) {
                         if (w_err.matches(HELD)) {
                             this->held_frames = frames + 1;
                             reader.reset();
@@ -2806,9 +2847,7 @@ class Forwarder {
                         }
                         // With auto-commit, the Core reports an overlap at a write.
                         if (w_err.matches(x::errors::OVERLAP)) {
-                            sent.push_back(
-                                sent_of(reader->header, *fr, reader->offset())
-                            );
+                            sent.push_back(sent_of(*reader, *fr, stripped));
                             return this->defer_held(
                                 std::move(reader),
                                 std::move(sent),
@@ -2823,7 +2862,7 @@ class Forwarder {
                         reader.reset();
                         return w_err;
                     }
-                    sent.push_back(sent_of(reader->header, *fr, reader->offset()));
+                    sent.push_back(sent_of(*reader, *fr, stripped));
                     unconfirmed += frame_bytes(*fr);
                     frames++;
                     const auto now = std::chrono::steady_clock::now();
@@ -3194,11 +3233,12 @@ class Forwarder {
             auto [opened, err] = this->spool->open_reader(key);
             if (err) return x::errors::Error(SPILL_UNREAD, err.message());
             reader = std::move(opened);
+            std::uint64_t stripped = 0;
             while (sent.size() < this->commit_frames) {
                 auto [fr, r_err] = reader->read();
                 if (r_err) return x::errors::Error(SPILL_UNREAD, r_err.message());
                 if (!fr) break;
-                sent.push_back(sent_of(reader->header, *fr, reader->offset()));
+                add_sent(*reader, *fr, sent, stripped);
             }
             if (!sent.empty()) break;
             reader.reset();

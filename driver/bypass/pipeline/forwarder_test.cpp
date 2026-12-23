@@ -22,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -6226,65 +6227,119 @@ TEST_F(
     ASSERT_EQ(read.load(), 1);
 }
 
-/// @brief the time groups of a backlog, and a channel on which the Core can miss the
-/// times of some frames.
+/// @brief the channels of a backlog, and a channel on which the Core can miss the times
+/// of some frames.
 struct HeldShape {
     std::string name;
+    /// @brief the time groups of the segment. With none, its frames take their times
+    /// from index channels.
     std::vector<std::vector<std::uint32_t>> groups;
-    /// @brief the index of each channel, or 0 for none.
-    std::unordered_map<std::uint32_t, std::uint32_t> indexes;
+    /// @brief the index of each data channel, or 0 for none.
+    std::map<std::uint32_t, std::uint32_t> indexes;
     /// @brief the index or the channel with no index that misses the times.
     std::uint32_t partial;
+    /// @brief the channels that the authority filter dropped.
+    std::vector<std::uint32_t> dropped = {};
+    /// @brief the channels with no samples in the frames.
+    std::vector<std::uint32_t> absent = {};
+    /// @brief true when the indexes are channels of the segment.
+    bool index_channels = false;
+    /// @brief the samples that the replay leaves out as their index was dropped.
+    size_t orphaned = 0;
 };
 
-class ForwarderHeldTest : public ForwarderSpoolTest,
-                          public ::testing::WithParamInterface<HeldShape> {
+/// @brief how the Core reports the overlap of a frame that it holds.
+enum class Refusal { OPEN, WRITE, COMMIT };
+
+class ForwarderHeldTest
+    : public ForwarderSpoolTest,
+      public ::testing::WithParamInterface<std::tuple<HeldShape, Refusal>> {
 protected:
     /// @brief replays a backlog of four frames of the shape over a Core that stores
     /// data from the first to the last, and holds frames 1 and 2 on each channel but
     /// missing.
     /// @returns the frames that the forwarder dropped.
     Drops replay(const std::uint32_t missing) {
-        const auto &shape = GetParam();
-        auto header = task_header();
-        header.channels = {1, 2};
-        header.indexes = {0, 0};
-        header.data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T};
-        header.time_groups = shape.groups;
-        // Group 1 has its times after those of group 0, which starts each frame.
-        const auto time = [](const int value, const std::size_t group) {
-            return stamp(static_cast<float>(value)) +
-                   x::telem::TimeSpan(static_cast<std::int64_t>(group) * 100);
+        const auto &[shape, refusal] = GetParam();
+        const auto in = [](const std::vector<std::uint32_t> &keys,
+                           const std::uint32_t key) {
+            return std::ranges::find(keys, key) != keys.end();
         };
-        const auto grouped = [&](const int value) {
-            auto fr = stamped(static_cast<float>(value));
-            fr.emplace(2, x::telem::Series(static_cast<float>(value)));
+        auto header = task_header();
+        header.channels.clear();
+        header.indexes.clear();
+        header.data_types.clear();
+        header.time_groups = shape.groups;
+        std::unordered_map<std::uint32_t, std::uint32_t> known;
+        for (const auto &[key, index]: shape.indexes) {
+            known[key] = index;
+            header.channels.push_back(key);
+            header.indexes.push_back(shape.index_channels ? index : 0);
+            header.data_types.push_back(x::telem::FLOAT32_T);
+        }
+        if (shape.index_channels)
+            for (const auto &[key, index]: shape.indexes) {
+                known[index] = index;
+                header.channels.push_back(index);
+                header.indexes.push_back(index);
+                header.data_types.push_back(x::telem::TIMESTAMP_T);
+            }
+        // Each group, or each index with no groups, has its own times.
+        const auto time = [&](const int value, const std::uint32_t key) {
+            std::int64_t offset = key;
             for (std::size_t g = 0; g < shape.groups.size(); g++)
-                fr.emplace_time(
-                    static_cast<std::uint32_t>(g),
-                    x::telem::Series(std::vector{time(value, g)})
-                );
+                if (in(shape.groups[g], key)) offset = static_cast<std::int64_t>(g);
+            return stamp(static_cast<float>(value)) + x::telem::TimeSpan(offset * 100);
+        };
+        const auto frame_at = [&](const int value,
+                                  const std::vector<std::uint32_t> &gone) {
+            x::telem::Frame fr;
+            for (const auto &[key, index]: shape.indexes) {
+                if (!in(gone, key))
+                    fr.emplace(key, x::telem::Series(static_cast<float>(value)));
+                if (shape.groups.empty() && !in(gone, index))
+                    fr.emplace(index, x::telem::Series(time(value, key)));
+            }
+            for (std::size_t g = 0; g < shape.groups.size(); g++)
+                if (!std::ranges::all_of(shape.groups[g], [&](const auto key) {
+                        return in(gone, key);
+                    }))
+                    fr.emplace_time(
+                        static_cast<std::uint32_t>(g),
+                        x::telem::Series(
+                            std::vector{time(value, shape.groups[g].front())}
+                        )
+                    );
             return fr;
         };
+        auto gone = shape.dropped;
+        gone.insert(gone.end(), shape.absent.begin(), shape.absent.end());
         std::map<std::uint32_t, std::set<x::telem::Timestamp>> stored;
-        for (std::size_t g = 0; g < shape.groups.size(); g++)
-            for (const auto key: shape.groups[g]) {
-                const auto index = shape.indexes.at(key);
-                const auto channel = index == 0 ? key : index;
-                for (int i = 0; i < 4; i++)
-                    if (channel != missing || i == 0 || i == 3)
-                        stored[channel].insert(time(i, g));
-            }
+        auto end = x::telem::TIMESTAMP_MAX;
+        for (const auto &[key, index]: shape.indexes) {
+            // The Core never gets a channel whose index the filter dropped.
+            if (in(gone, key) || in(gone, index)) continue;
+            const auto channel = index == 0 ? key : index;
+            for (int i = 0; i < 4; i++)
+                if (channel != missing || i == 0 || i == 3)
+                    stored[channel].insert(time(i, key));
+            end = std::min(end, time(3, key));
+        }
         const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
         for (int i = 0; i < 4; i++)
-            EXPECT_NIL(writer->write(grouped(i)));
+            EXPECT_NIL(writer->write(frame_at(i, gone), shape.dropped));
         EXPECT_NIL(writer->close());
         const auto server = std::make_shared<GatedFactory>();
-        server->hold({0, 1, 2, 3}, stamp(3));
+        // Stored data that ends before the backlog refuses no open.
+        server->hold(
+            {0, 1, 2, 3},
+            refusal == Refusal::OPEN ? end : x::telem::Timestamp(0)
+        );
+        server->auto_commit = refusal == Refusal::WRITE;
         server->allow(1000);
         Forwarder forwarder(
             server,
-            {.channels = {1, 2}, .time_groups = shape.groups},
+            {.channels = header.channels, .time_groups = shape.groups},
             {.breaker = {.base_interval = x::telem::MILLISECOND},
              .spool = this->spool,
              .segment_header = fixed_header(header),
@@ -6295,13 +6350,15 @@ protected:
                      const std::shared_ptr<freighter::Canceler> &
                  ) {
                      std::vector<x::telem::Timestamp> times;
-                     for (const auto t: stored.at(channel))
-                         if (t >= bounds.start && t < bounds.end) times.push_back(t);
+                     if (const auto it = stored.find(channel); it != stored.end())
+                         for (const auto t: it->second)
+                             if (t >= bounds.start && t < bounds.end)
+                                 times.push_back(t);
                      return std::pair{times, x::errors::NIL};
                  },
-             .channel_indexes = [&shape] { return shape.indexes; }}
+             .channel_indexes = [&known] { return known; }}
         );
-        EXPECT_NIL(forwarder.write(grouped(4)));
+        EXPECT_NIL(forwarder.write(frame_at(4, gone)));
         EXPECT_TRUE(this->awaited(
             [&] { return this->spool->segments().empty(); },
             "an empty spool"
@@ -6311,32 +6368,132 @@ protected:
     }
 };
 
-/// @brief it should skip the backlog frames that the Core holds, and count no drop.
+/// @brief it should skip the backlog frames that the Core holds, and count none as
+/// refused.
 TEST_P(ForwarderHeldTest, SkipsFramesThatTheCoreHolds) {
-    ASSERT_EQ(this->replay(0).total(), 0);
+    const auto dropped = this->replay(0);
+    const auto orphaned = std::get<0>(GetParam()).orphaned;
+    ASSERT_EQ(dropped.refused, 0);
+    ASSERT_EQ(dropped.uncontrolled_samples, orphaned);
+    ASSERT_EQ(dropped.total(), orphaned);
 }
 
 /// @brief it should count as refused the backlog frames whose times the Core misses on
 /// one index or on one channel with no index.
 TEST_P(ForwarderHeldTest, CountsFramesThatTheCoreHoldsInPart) {
-    const auto dropped = this->replay(GetParam().partial);
+    const auto &shape = std::get<0>(GetParam());
+    const auto dropped = this->replay(shape.partial);
     ASSERT_EQ(dropped.refused, 2);
-    ASSERT_EQ(dropped.total(), 2);
+    ASSERT_EQ(dropped.uncontrolled_samples, shape.orphaned);
+    ASSERT_EQ(dropped.total(), 2 + shape.orphaned);
 }
 
-INSTANTIATE_TEST_SUITE_P(
-    Shapes,
-    ForwarderHeldTest,
-    ::testing::Values(
+/// @returns the shapes that the replay checks.
+std::vector<HeldShape> held_shapes() {
+    return {
         HeldShape{"NoIndex", {{1, 2}}, {{1, 0}, {2, 0}}, 2},
         HeldShape{"IndexAndNoIndex", {{1, 2}}, {{1, 11}, {2, 0}}, 2},
         HeldShape{"NoIndexAndIndex", {{1, 2}}, {{1, 0}, {2, 12}}, 1},
         HeldShape{"TwoIndexes", {{1, 2}}, {{1, 11}, {2, 12}}, 12},
         HeldShape{"TwoGroupsWithIndexes", {{1}, {2}}, {{1, 11}, {2, 12}}, 12},
-        HeldShape{"TwoGroupsWithNoIndex", {{1}, {2}}, {{1, 0}, {2, 0}}, 2}
+        HeldShape{"TwoGroupsWithNoIndex", {{1}, {2}}, {{1, 0}, {2, 0}}, 2},
+        HeldShape{
+            "DroppedFirstGroup",
+            {{2}, {1}, {3}},
+            {{1, 0}, {2, 0}, {3, 0}},
+            3,
+            {2}
+        },
+        HeldShape{
+            "DroppedMiddleGroup",
+            {{1}, {2}, {3}},
+            {{1, 0}, {2, 0}, {3, 13}},
+            13,
+            {2}
+        },
+        HeldShape{
+            "DroppedLastGroup",
+            {{1}, {3}, {2}},
+            {{1, 0}, {2, 0}, {3, 0}},
+            3,
+            {2}
+        },
+        HeldShape{
+            "PartlyDroppedGroup",
+            {{2, 1}, {3}},
+            {{1, 11}, {2, 12}, {3, 0}},
+            3,
+            {2}
+        },
+        HeldShape{
+            "GroupWithNoSamples",
+            {{2}, {1}, {3}},
+            {{1, 0}, {2, 0}, {3, 0}},
+            3,
+            {},
+            {2}
+        },
+        HeldShape{
+            "GroupWithADroppedIndex",
+            {{2}, {1}},
+            {{1, 11}, {2, 12}},
+            11,
+            {12},
+            {},
+            true,
+            4
+        },
+        HeldShape{"IndexChannels", {}, {{1, 11}, {2, 12}}, 12, {}, {}, true},
+        HeldShape{"DroppedIndexChannel", {}, {{1, 11}, {2, 12}}, 11, {12}, {}, true, 4}
+    };
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Shapes,
+    ForwarderHeldTest,
+    ::testing::Combine(
+        ::testing::ValuesIn(held_shapes()),
+        ::testing::Values(Refusal::OPEN, Refusal::WRITE, Refusal::COMMIT)
     ),
-    [](const auto &info) { return info.param.name; }
+    [](const auto &info) {
+        const auto &shape = std::get<0>(info.param);
+        const auto refusal = std::get<1>(info.param);
+        if (refusal == Refusal::OPEN) return shape.name + "AtOpen";
+        return shape.name + (refusal == Refusal::WRITE ? "AtWrite" : "AtCommit");
+    }
 );
+
+/// @brief it should count a refused backlog frame after a frame that keeps no channel,
+/// as the authority filter dropped the index of its only channel.
+TEST_F(ForwarderSpoolTest, CountsAFrameThatTheCoreDoesNotHoldAfterAFrameWithNoIndex) {
+    const auto header = indexed_header();
+    {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+        ASSERT_NIL(writer->write(indexed(0)));
+        ASSERT_NIL(writer->write(stamped(1), {2}));
+        ASSERT_NIL(writer->write(indexed(2)));
+        ASSERT_NIL(writer->write(indexed(3)));
+        ASSERT_NIL(writer->close());
+    }
+    const auto server = std::make_shared<GatedFactory>();
+    server->hold({0, 3}, stamp(3));
+    server->allow(1000);
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2}},
+        {.breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
+         .segment_header = fixed_header(header),
+         .read_samples = server->read_samples()}
+    );
+    ASSERT_NIL(forwarder.write(indexed(4)));
+    ASSERT_TRUE(
+        this->awaited([&] { return this->spool->segments().empty(); }, "an empty spool")
+    );
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(forwarder.dropped().refused, 1);
+    ASSERT_EQ(forwarder.dropped().uncontrolled_samples, 1);
+}
 
 /// @brief it should open the live writer with no start when the Core holds the end of
 /// the backlog, such as the frames of a live writer from before a restart, so the open

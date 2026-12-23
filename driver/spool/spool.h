@@ -205,36 +205,29 @@ x::telem::Frame place_times(
     const std::vector<std::vector<std::uint32_t>> &indexes
 );
 
-/// @brief the times that show whether the Core holds a frame.
-struct FrameTimes {
-    /// @brief the first sample of each index channel of the frame, by key.
-    std::vector<std::pair<std::uint32_t, x::telem::Timestamp>> indexes;
-    /// @brief the first time of each time group of the frame, by position.
-    std::vector<std::pair<std::uint32_t, x::telem::Timestamp>> groups;
-    /// @brief the channels of the frame, or none when it has no time by group.
-    std::vector<std::uint32_t> channels;
-
-    /// @returns true when the frame has no time.
-    [[nodiscard]] bool empty() const {
-        return this->indexes.empty() && this->groups.empty();
-    }
+/// @brief the first time of a channel in a frame.
+struct ChannelTime {
+    std::uint32_t channel;
+    x::telem::Timestamp time;
 };
 
-/// @returns the times of fr, a frame of a segment with header.
-FrameTimes frame_times(const Header &header, const x::telem::Frame &fr);
+/// @returns the times that show whether the Core holds fr: the first sample of each
+/// index channel, and for each channel of a time group the first time of the group.
+/// @param header the header whose time groups fr names by position, so the header of
+/// its reader, before a remap.
+std::vector<ChannelTime> frame_times(const Header &header, const x::telem::Frame &fr);
 
-/// @brief checks which frames the Core holds. It holds a frame when it stores the first
-/// sample of each index channel of the frame, and the first time of each time group of
-/// the frame on the index of each channel of the frame in the group, or on the channel
-/// itself when it has no index. It does not hold a frame with no time.
-/// @param header the header whose time groups the frames name by position.
-/// @param index_of returns the index of a channel, or 0 when it has none.
+/// @brief checks which frames the Core holds. It holds a frame when it stores each time
+/// of the frame on the index of its channel, or on the channel itself when it has no
+/// index. It does not hold a frame with no time.
+/// @param frames the times of each frame, from frame_times.
+/// @param index_of returns the index of a channel, the channel itself for an index, or
+/// 0 when the channel has no index or is unknown.
 /// @param read reads the times that the Core stores on a channel within bounds, in
 /// order. Called at most once for each channel.
 /// @returns true for each frame that the Core holds, or the first error of read.
 std::pair<std::vector<bool>, x::errors::Error> held_frames(
-    const Header &header,
-    const std::vector<FrameTimes> &frames,
+    std::vector<std::vector<ChannelTime>> frames,
     const std::function<std::uint32_t(std::uint32_t)> &index_of,
     const std::function<std::pair<std::vector<x::telem::Timestamp>, x::errors::Error>(
         std::uint32_t channel,

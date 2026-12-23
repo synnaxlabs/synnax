@@ -954,8 +954,8 @@ x::telem::Frame place_times(
     return out;
 }
 
-FrameTimes frame_times(const Header &header, const x::telem::Frame &fr) {
-    FrameTimes out;
+std::vector<ChannelTime> frame_times(const Header &header, const x::telem::Frame &fr) {
+    std::vector<ChannelTime> out;
     for (std::size_t i = 0; i < fr.size(); i++) {
         const auto &series = fr.series->at(i);
         if (series.empty() || series.data_type() != x::telem::TIMESTAMP_T) continue;
@@ -964,67 +964,57 @@ FrameTimes frame_times(const Header &header, const x::telem::Frame &fr) {
             std::ranges::find(header.channels, key) - header.channels.begin()
         );
         if (pos < header.indexes.size() && header.indexes[pos] == key)
-            out.indexes.emplace_back(key, series.at<std::int64_t>(0));
+            out.push_back(
+                {.channel = key,
+                 .time = x::telem::Timestamp(series.at<std::int64_t>(0))}
+            );
     }
-    if (fr.times == nullptr) return out;
-    for (const auto &t: *fr.times)
-        if (!t.series.empty())
-            out.groups.emplace_back(t.group, t.series.at<std::int64_t>(0));
-    if (!out.groups.empty() && fr.channels != nullptr) out.channels = *fr.channels;
+    if (fr.times == nullptr || fr.channels == nullptr) return out;
+    // A frame can have many channels, so a search of a sorted copy beats a scan.
+    auto channels = *fr.channels;
+    std::ranges::sort(channels);
+    for (const auto &t: *fr.times) {
+        if (t.group >= header.time_groups.size() || t.series.empty()) continue;
+        const x::telem::Timestamp time(t.series.at<std::int64_t>(0));
+        for (const auto key: header.time_groups[t.group])
+            if (std::ranges::binary_search(channels, key))
+                out.push_back({.channel = key, .time = time});
+    }
     return out;
 }
 
 std::pair<std::vector<bool>, x::errors::Error> held_frames(
-    const Header &header,
-    const std::vector<FrameTimes> &frames,
+    std::vector<std::vector<ChannelTime>> frames,
     const std::function<std::uint32_t(std::uint32_t)> &index_of,
     const std::function<std::pair<std::vector<x::telem::Timestamp>, x::errors::Error>(
         std::uint32_t channel,
         x::telem::TimeRange bounds
     )> &read
 ) {
-    // The time group of each channel, and the channel that stores its time.
-    std::unordered_map<std::uint32_t, std::pair<std::uint32_t, std::uint32_t>> stores;
-    for (std::size_t g = 0; g < header.time_groups.size(); g++)
-        for (const auto key: header.time_groups[g]) {
-            const auto index = index_of(key);
-            stores[key] = {static_cast<std::uint32_t>(g), index == 0 ? key : index};
-        }
-    std::vector<std::vector<std::pair<std::uint32_t, x::telem::Timestamp>>> times;
-    times.reserve(frames.size());
     std::map<std::uint32_t, x::telem::TimeRange> bounds;
-    for (const auto &fr: frames) {
-        auto &at = times.emplace_back(fr.indexes);
-        for (const auto key: fr.channels) {
-            const auto it = stores.find(key);
-            if (it == stores.end()) continue;
-            const auto &[group, store] = it->second;
-            for (const auto &[g, t]: fr.groups)
-                // The channels of one index come together in most frames.
-                if (g == group && (at.empty() || at.back() != std::pair{store, t}))
-                    at.emplace_back(store, t);
-        }
-        for (const auto &[channel, t]: at) {
+    for (auto &times: frames)
+        for (auto &[channel, t]: times) {
+            if (const auto index = index_of(channel); index != 0) channel = index;
             const x::telem::TimeRange span{t, t + x::telem::TimeSpan(1)};
             const auto [it, added] = bounds.try_emplace(channel, span);
             if (added) continue;
             it->second.start = std::min(it->second.start, span.start);
             it->second.end = std::max(it->second.end, span.end);
         }
-    }
-    std::map<std::uint32_t, std::vector<x::telem::Timestamp>> samples;
+    std::map<std::uint32_t, std::vector<x::telem::Timestamp>> stored;
     for (const auto &[channel, range]: bounds) {
         auto [found, err] = read(channel, range);
         if (err) return {{}, err};
-        samples[channel] = std::move(found);
+        stored[channel] = std::move(found);
     }
-    std::vector<bool> held(frames.size(), false);
-    for (std::size_t i = 0; i < times.size(); i++)
-        held[i] = !times[i].empty() &&
-                  std::ranges::all_of(times[i], [&](const auto &channel_time) {
-                      const auto &[channel, t] = channel_time;
-                      return std::ranges::binary_search(samples[channel], t);
-                  });
+    std::vector<bool> held;
+    held.reserve(frames.size());
+    for (const auto &times: frames)
+        held.push_back(
+            !times.empty() && std::ranges::all_of(times, [&](const ChannelTime &t) {
+                return std::ranges::binary_search(stored[t.channel], t.time);
+            })
+        );
     return {std::move(held), x::errors::NIL};
 }
 

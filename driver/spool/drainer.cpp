@@ -401,14 +401,18 @@ std::pair<std::vector<bool>, x::errors::Error> Drainer::stored_frames(
 ) const {
     if (!header.time_groups.empty())
         if (const auto err = this->find_indexes(header)) return {{}, err};
-    const auto map = group_map(reader.header, header);
-    std::vector<FrameTimes> times;
+    // The Core has no data on the channels that prune removed from header.
+    const std::set<std::uint32_t> kept(header.channels.begin(), header.channels.end());
+    std::vector<std::vector<ChannelTime>> times;
     times.reserve(to - from);
-    for (std::size_t i = from; i < to; i++)
-        times.push_back(frame_times(header, remap(frames[i], map)));
+    for (std::size_t i = from; i < to; i++) {
+        auto &at = times.emplace_back(frame_times(reader.header, frames[i]));
+        std::erase_if(at, [&kept](const ChannelTime &t) {
+            return !kept.contains(t.channel);
+        });
+    }
     return held_frames(
-        header,
-        times,
+        std::move(times),
         [this](const std::uint32_t key) -> std::uint32_t {
             const auto it = this->index_of.find(key);
             return it == this->index_of.end() ? 0 : it->second;
