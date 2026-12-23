@@ -118,6 +118,8 @@ type Iterator struct {
 	// means the read has no limit.
 	aggregation telem.Aggregation
 	pointLimit  uint32
+	// autoCap is the most samples of the next chunk of AutoSpan when it is positive.
+	autoCap int64
 	// groupSize is the number of samples per aggregation group over bounds on the clock
 	// of the current range. groups holds the size of each clock that the iterator sized
 	// since bounds last changed, and groupArr backs it for one clock.
@@ -448,7 +450,7 @@ func (i *Iterator) nextChunk(ctx context.Context) bool {
 	// it replaces the end once the read reaches it.
 	i.reset(i.view.End.Range(i.bounds.End))
 	var (
-		nRemaining = i.AutoChunkSize
+		nRemaining = i.autoSize()
 		end        = i.view.Start
 		closed     bool
 		more       bool
@@ -525,7 +527,7 @@ func (i *Iterator) autoPrev(ctx context.Context) bool {
 func (i *Iterator) prevChunk(ctx context.Context) bool {
 	i.reset(i.bounds.Start.Range(i.view.Start))
 	var (
-		nRemaining = i.AutoChunkSize
+		nRemaining = i.autoSize()
 		start      = i.view.End
 		closed     bool
 		more       bool
@@ -1078,6 +1080,7 @@ func (i *Iterator) readSegment(
 	offset, err := i.resolver.byteOffset(
 		ctx,
 		&i.internal,
+		r,
 		start,
 	)
 	if err != nil {
@@ -1086,6 +1089,7 @@ func (i *Iterator) readSegment(
 	endOffset, err := i.resolver.byteOffset(
 		ctx,
 		&i.internal,
+		r,
 		start+seg.Len,
 	)
 	if err != nil {

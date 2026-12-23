@@ -7,8 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { readFileSync } from "node:fs";
-
 import { EOF, type WebSocketClient } from "@synnaxlabs/freighter";
 import { type CrudeSeries, DataType, Series, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
@@ -24,6 +22,8 @@ import {
   WriteAdapter,
 } from "@/framer/adapter";
 import { AccessDeniedError, Frame, NotFoundError, Unreachable } from "@/index";
+
+import vectors from "../../../../../core/testdata/frametimes/vectors.json";
 
 const INDEX = new channel.Channel({
   key: 1,
@@ -459,17 +459,7 @@ describe("Frame.time", () => {
       ),
     });
     // The cases that the Python client shares.
-    const { cases } = casesZ.parse(
-      JSON.parse(
-        readFileSync(
-          new URL(
-            "../../../../../core/testdata/frametimes/vectors.json",
-            import.meta.url,
-          ),
-          "utf-8",
-        ),
-      ),
-    );
+    const { cases } = casesZ.parse(vectors);
 
     it.each(cases)("should give the times of $name", async ({ frames, lookups }) => {
       const adapter = await ReadAdapter.open(retrieveChannels, [4]);

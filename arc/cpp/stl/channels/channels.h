@@ -10,6 +10,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -120,6 +121,13 @@ class On : public runtime::node::Node {
     /// else zero. A series of another writer starts the mark again, as each writer
     /// aligns its groups with no clock on its own.
     std::uint64_t mark_writer = 0;
+    /// @brief bounds the stretches of a bound clock that the node holds.
+    static constexpr size_t MAX_STRETCHES = 64;
+    /// @brief the highest end alignment that the node took or dropped in each of up to
+    /// MAX_STRETCHES stretches of a bound clock: the current one and the highest of the
+    /// others. Another writer can bring the stamps of an earlier stretch again, and the
+    /// mark holds only the current stretch.
+    std::map<std::uint32_t, ::x::telem::Alignment> stretches;
     /// @brief the cycle stamp of the last reset. Samples stamped earlier were taken
     /// before the stage was entered and are dropped.
     ::x::telem::Timestamp entry_stamp{0};
@@ -136,6 +144,7 @@ class On : public runtime::node::Node {
         this->mark = ::x::telem::Alignment(0);
         this->mark_clock = 0;
         this->mark_writer = 0;
+        this->stretches.clear();
         this->skip_buffered();
     }
 
@@ -148,10 +157,16 @@ class On : public runtime::node::Node {
         this->raise(read.data.series.back(), read.writers.back());
     }
 
-    /// @brief reports whether the mark holds the start of ser, which writer wrote.
+    /// @brief reports whether the mark holds the start of ser, which writer wrote, or,
+    /// for a series of a bound clock, whether its own stretch does.
     [[nodiscard]] bool
     marked(const ::x::telem::Series &ser, const std::uint64_t writer) const {
         const auto lower = ser.alignment;
+        if (ser.clock == this->curr_key) {
+            const auto held = this->stretches.find(lower.domain_index());
+            return held != this->stretches.end() &&
+                   lower.uint64() < held->second.uint64();
+        }
         return ser.clock == this->mark_clock && writer == this->mark_writer &&
                lower.domain_index() == this->mark.domain_index() &&
                lower.uint64() < this->mark.uint64();
@@ -162,6 +177,15 @@ class On : public runtime::node::Node {
     /// Alignments on two clocks, or of two writers, do not compare.
     void raise(const ::x::telem::Series &ser, const std::uint64_t writer) {
         const auto end = end_of(ser);
+        if (ser.clock == this->curr_key) {
+            const auto stretch = end.domain_index();
+            if (!this->stretches.contains(stretch) &&
+                this->stretches.size() == MAX_STRETCHES)
+                this->stretches.erase(this->stretches.begin());
+            auto &held = this->stretches[stretch];
+            if (end.uint64() > held.uint64()) held = end;
+            return;
+        }
         if (ser.clock != this->mark_clock || writer != this->mark_writer ||
             end.domain_index() != this->mark.domain_index() ||
             end.uint64() > this->mark.uint64()) {
@@ -222,23 +246,30 @@ public:
         auto read = this->state.read_series(this->curr_key);
         if (!read.ok) return x::errors::NIL;
 
+        Series given, given_time;
         for (size_t i = 0; i < read.data.series.size(); i++) {
             auto &ser = read.data.series[i];
             const auto number = read.first + i;
             const auto writer = read.writers[i];
             if (number < this->cursor) continue;
+            if (given != nullptr && (!this->state.joins_series() || ser.clock == 0))
+                break;
             // The samples of ser that fired before.
             std::uint64_t fired = 0;
             if (this->marked(ser, writer)) {
                 // A writer of other data can repeat stamps of the bound clock together
                 // with stamps that the clock has not brought yet.
-                fired = this->mark.uint64() - ser.alignment.uint64();
-                if (ser.clock != this->curr_key || fired >= ser.size()) {
+                const auto bound = ser.clock == this->curr_key;
+                const auto held = bound
+                                    ? this->stretches.at(ser.alignment.domain_index())
+                                    : this->mark;
+                fired = held.uint64() - ser.alignment.uint64();
+                if (!bound || fired >= ser.size()) {
                     this->take(number, ser, writer);
                     continue;
                 }
                 auto rest = tail(ser, fired);
-                rest.alignment = this->mark;
+                rest.alignment = held;
                 ser = std::move(rest);
             }
             const auto lower = ser.alignment;
@@ -271,16 +302,26 @@ public:
             }
             out_data.alignment = ::x::telem::Alignment(lower.uint64() + from);
             out_time.alignment = out_data.alignment;
-            this->state.output(0) = x::mem::make_local_shared<::x::telem::Series>(
+            const auto data = x::mem::make_local_shared<::x::telem::Series>(
                 std::move(out_data)
             );
-            this->state.output_time(0) = x::mem::make_local_shared<::x::telem::Series>(
+            const auto stamps = x::mem::make_local_shared<::x::telem::Series>(
                 std::move(out_time)
             );
+            if (given == nullptr) {
+                given = data;
+                given_time = stamps;
+            } else {
+                append_series(given, data);
+                append_series(given_time, stamps);
+                given->clock = given_time->clock = ser.clock;
+            }
             this->take(number, ser, writer);
-            this->state.emit(ctx.mark_changed, 0);
-            return x::errors::NIL;
         }
+        if (given == nullptr) return x::errors::NIL;
+        this->state.output(0) = std::move(given);
+        this->state.output_time(0) = std::move(given_time);
+        this->state.emit(ctx.mark_changed, 0);
         return x::errors::NIL;
     }
 

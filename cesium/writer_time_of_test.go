@@ -86,9 +86,10 @@ var _ = Describe("Writers timed by a source", func() {
 	openSource := func(ctx context.Context, at telem.TimeStamp) *cesium.Writer {
 		GinkgoHelper()
 		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Types:  testutil.Types(chs...),
-			Groups: []cesium.Group{{Index: idx, Keys: []cesium.ChannelKey{idx, src}}},
-			Start:  at * telem.SecondTS,
+			Types:    testutil.Types(chs...),
+			Clock:    idx,
+			Channels: []cesium.ChannelKey{idx, src},
+			Start:    at * telem.SecondTS,
 		}))
 	}
 	// stamp writes the seconds s to w, a writer of src on clock, and commits them.
@@ -363,22 +364,22 @@ var _ = Describe("Writers timed by a source", func() {
 				faults.segmentHold.Store(h)
 				return h, release
 			}
-			idx2, d := GenerateChannelKey(), GenerateChannelKey()
-			chs = append(chs, withIndex(idx2, d, telem.Int64T)...)
-			db.SetRecordedClocks([]cesium.ChannelKey{idx, idx2})
+			d := GenerateChannelKey()
+			chs = append(chs, testutil.Channel{Key: d, DataType: telem.Int64T})
 			writeSource(ctx, 10, 11)
 			Expect(writePicked(ctx, 12, 13)).ToNot(Equal(idx))
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Types: testutil.Types(chs...),
 				Groups: []cesium.Group{
 					{TimeOf: src, Keys: []cesium.ChannelKey{a}},
-					{Index: idx2, Keys: []cesium.ChannelKey{idx2, d}},
+					{Keys: []cesium.ChannelKey{d}},
 				},
 				Start: sec(10),
 			}))
+			clock := w.Clocks()[1]
 			frame := func(v []int64, stamps ...telem.TimeStamp) cesium.Frame {
 				return telem.MultiFrame(
-					[]cesium.ChannelKey{a, idx2, d},
+					[]cesium.ChannelKey{a, clock, d},
 					[]telem.Series{
 						telem.NewSeriesV(v...),
 						telem.NewSeriesSecondsTSV(stamps...),
@@ -414,54 +415,48 @@ var _ = Describe("Writers timed by a source", func() {
 			Eventually(reports).Should(Receive(MatchError(errSyncFault)))
 		})
 
-	DescribeTable(
-		"Should keep the commits of a writer that closes while the writer of "+
-			"its stamps closes another group",
-		func(ctx SpecContext, picked, timed bool) {
-			other := GenerateChannelKey()
-			chs = append(chs, testutil.Channel{
-				Key:      other,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			})
-			chs[4].Index = other
-			db.SetRecordedClocks([]cesium.ChannelKey{idx, other})
+	It(
+		"Should keep the commits of a writer that closes while the writer of its stamps "+
+			"closes another group",
+		func(ctx SpecContext) {
+			first := GenerateChannelKey()
+			chs = append(chs, testutil.Channel{Key: first, DataType: telem.Int64T})
 			open := func(groups ...cesium.Group) *cesium.Writer {
 				GinkgoHelper()
 				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Types:  testutil.Types(chs...),
 					Groups: groups,
-					Start:  10 * telem.SecondTS,
+					Start:  sec(10),
 				}))
 			}
-			// The first group of source needs the stamps of other, which its own writer
-			// has not synced, so the Close of source holds in SyncClock before it
-			// closes
-			// the group of src.
-			stamps := open(cesium.Group{Index: other, Keys: []cesium.ChannelKey{other}})
-			MustSucceed2(stamps.Write(
-				ctx,
-				telem.UnaryFrame(other, telem.NewSeriesSecondsTSV(10, 11)),
-				nil,
+			// The first group of source needs the stamps of first, which their own
+			// writer has not synced, so the Close of source holds in SyncClock before
+			// it closes the group of src.
+			stamps := open(cesium.Group{Keys: []cesium.ChannelKey{first}})
+			other := stamps.Clocks()[0]
+			mustWrite(ctx, stamps, telem.MultiFrame(
+				[]cesium.ChannelKey{other, first},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11),
+					telem.NewSeriesV[int64](10, 11),
+				},
 			))
 			MustSucceed2(stamps.Commit(ctx, nil))
 			entered, resume := make(chan struct{}), make(chan struct{})
 			release := sync.OnceFunc(func() { close(resume) })
 			DeferCleanup(release)
-			held := cesium.Group{
-				Index: other,
-				Keys:  []cesium.ChannelKey{c},
-				SyncClock: func(ctx context.Context) error {
-					close(entered)
-					<-resume
-					return stamps.SyncClock(ctx, other)
+			source := open(
+				cesium.Group{
+					TimeOf: first,
+					Keys:   []cesium.ChannelKey{c},
+					SyncClock: func(ctx context.Context) error {
+						close(entered)
+						<-resume
+						return stamps.SyncClock(ctx, other)
+					},
 				},
-			}
-			group := cesium.Group{Index: idx, Keys: []cesium.ChannelKey{idx, src}}
-			if picked {
-				group = cesium.Group{Keys: []cesium.ChannelKey{src}}
-			}
-			source := open(held, group)
+				cesium.Group{Keys: []cesium.ChannelKey{src}},
+			)
 			clock := source.Clocks()[1]
 			MustSucceed2(source.Write(
 				ctx,
@@ -469,20 +464,16 @@ var _ = Describe("Writers timed by a source", func() {
 				nil,
 			))
 			MustSucceed2(source.Commit(ctx, nil))
-			follower := cesium.Group{
-				Index: clock,
-				Keys:  []cesium.ChannelKey{a},
+			w := open(cesium.Group{
+				TimeOf: src,
+				Keys:   []cesium.ChannelKey{a},
 				SyncClock: func(ctx context.Context) error {
 					return errors.Skip(
 						source.SyncClock(ctx, clock),
 						cesium.ErrWriterClosed,
 					)
 				},
-			}
-			if timed {
-				follower.Index, follower.TimeOf = 0, src
-			}
-			w := open(follower)
+			})
 			MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 5, 6), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 			closed := make(chan error, 1)
@@ -502,68 +493,70 @@ var _ = Describe("Writers timed by a source", func() {
 					To(Equal(telem.NewSeries(want).Data))
 			}
 		},
-		Entry("on an index", false, false),
-		Entry("on the index of a source", false, true),
-		Entry("on the clock that the open picked for a source", true, true),
 	)
 
 	It("Should close two writers at once that each write against stamps of the other",
 		func(ctx SpecContext) {
-			other := GenerateChannelKey()
-			chs = append(chs, testutil.Channel{
-				Key:      other,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			})
-			chs[4].Index = other
-			db.SetRecordedClocks([]cesium.ChannelKey{idx, other})
-			// open opens a writer of a clock and of data against the clock of *peer.
+			first := GenerateChannelKey()
+			chs = append(chs, testutil.Channel{Key: first, DataType: telem.Int64T})
+			at := func(
+				clock, key cesium.ChannelKey,
+				s ...telem.TimeStamp,
+			) cesium.Frame {
+				return telem.MultiFrame([]cesium.ChannelKey{clock, key}, []telem.Series{
+					telem.NewSeriesSecondsTSV(slices.Clone(s)...),
+					telem.NewSeriesV(seconds(s...)...),
+				})
+			}
+			// before claims first while one opens against its stamps. It closes then,
+			// so that two continues its clock.
+			before := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:  testutil.Types(chs...),
+				Groups: []cesium.Group{{Keys: []cesium.ChannelKey{first}}},
+				Start:  sec(5),
+			}))
+			mustWrite(ctx, before, at(before.Clocks()[0], first, 5))
+			MustSucceed2(before.Commit(ctx, nil))
+			// open opens a writer of own on a clock of its own, and of key at the
+			// stamps of source, which *peer writes on the first of its clocks.
 			open := func(
-				own cesium.Group,
+				own cesium.ChannelKey,
 				peer **cesium.Writer,
-				clock, data cesium.ChannelKey,
+				source, key cesium.ChannelKey,
 			) *cesium.Writer {
 				GinkgoHelper()
 				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Types: testutil.Types(chs...),
-					Groups: []cesium.Group{own, {
-						Index: clock,
-						Keys:  []cesium.ChannelKey{data},
-						SyncClock: func(ctx context.Context) error {
-							return errors.Skip(
-								(*peer).SyncClock(ctx, clock),
-								cesium.ErrWriterClosed,
-							)
+					Groups: []cesium.Group{
+						{Keys: []cesium.ChannelKey{own}},
+						{
+							TimeOf: source,
+							Keys:   []cesium.ChannelKey{key},
+							SyncClock: func(ctx context.Context) error {
+								return errors.Skip(
+									(*peer).SyncClock(ctx, (*peer).Clocks()[0]),
+									cesium.ErrWriterClosed,
+								)
+							},
 						},
-					}},
-					Start: 10 * telem.SecondTS,
+					},
+					Start: sec(10),
 				}))
 			}
-			var first, second *cesium.Writer
-			first = open(
-				cesium.Group{Index: idx, Keys: []cesium.ChannelKey{idx, src}},
-				&second,
-				other,
-				c,
-			)
-			second = open(
-				cesium.Group{Index: other, Keys: []cesium.ChannelKey{other}},
-				&first,
-				idx,
-				a,
-			)
-			stamp(ctx, first, idx, 10, 11)
-			MustSucceed2(second.Write(
-				ctx,
-				telem.UnaryFrame(other, telem.NewSeriesSecondsTSV(10, 11)).
-					Append(a, telem.NewSeriesV[int64](5, 6)),
-				nil,
-			))
-			MustSucceed2(second.Commit(ctx, nil))
-			MustSucceed2(first.Write(ctx, values([]cesium.ChannelKey{c}, 1, 2), nil))
-			MustSucceed2(first.Commit(ctx, nil))
+			var one, two *cesium.Writer
+			one = open(src, &two, first, c)
+			Expect(before.Close(ctx)).To(Succeed())
+			two = open(first, &one, src, a)
+			Expect(two.Clocks()[0]).To(Equal(before.Clocks()[0]))
+			mustWrite(ctx, one, at(one.Clocks()[0], src, 10, 11))
+			MustSucceed2(one.Commit(ctx, nil))
+			mustWrite(ctx, two, at(two.Clocks()[0], first, 10, 11).
+				Append(a, telem.NewSeriesV[int64](5, 6)))
+			MustSucceed2(two.Commit(ctx, nil))
+			mustWrite(ctx, one, values([]cesium.ChannelKey{c}, 1, 2))
+			MustSucceed2(one.Commit(ctx, nil))
 			closed := make(chan error, 2)
-			for _, w := range []*cesium.Writer{first, second} {
+			for _, w := range []*cesium.Writer{one, two} {
 				go func() { closed <- w.Close(ctx) }()
 			}
 			for range 2 {
@@ -586,13 +579,11 @@ var _ = Describe("Writers timed by a source", func() {
 			writeSource(ctx, 6, 7)
 			Expect(writePicked(ctx, 12, 13)).ToNot(Equal(idx))
 			source := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Types: testutil.Types(chs...),
-				Groups: []cesium.Group{{
-					Index: idx,
-					Keys:  []cesium.ChannelKey{idx, src},
-				}},
-				Start:   sec(10),
-				Bounded: true,
+				Types:    testutil.Types(chs...),
+				Clock:    idx,
+				Channels: []cesium.ChannelKey{idx, src},
+				Start:    sec(10),
+				Bounded:  true,
 			}))
 			// The stamps of the first frame stay not durable until source syncs.
 			stamp(ctx, source, idx, 10, 11)
@@ -655,8 +646,9 @@ var _ = Describe("Writers timed by a source", func() {
 			Eventually(reports).Should(Receive(MatchError(errSyncFault)))
 		})
 
-	It("Should refuse a frame, and store none of it, when a Handoff takes the keys of "+
-		"another group while the frame waits for a Sync to move to another clock",
+	It(
+		"Should refuse a frame, and store none of it, when a Takeover takes the keys of "+
+			"another group while the frame waits for a Sync to move to another clock",
 		func(ctx SpecContext) {
 			hold := &syncHold{
 				dirs:    []string{strconv.FormatUint(uint64(a), 10)},
@@ -666,15 +658,14 @@ var _ = Describe("Writers timed by a source", func() {
 			release := sync.OnceFunc(func() { close(hold.release) })
 			DeferCleanup(release)
 			openDB(ctx, holdSyncFS{FS: xfs.NewMem(), h: hold})
-			idx2, d := GenerateChannelKey(), GenerateChannelKey()
-			chs = append(chs, withIndex(idx2, d, telem.Int64T)...)
-			db.SetRecordedClocks([]cesium.ChannelKey{idx, idx2})
+			d := GenerateChannelKey()
+			chs = append(chs, testutil.Channel{Key: d, DataType: telem.Int64T})
 			writeSource(ctx, 10, 11)
 			moved := writePicked(ctx, 12, 13)
 			Expect(moved).ToNot(Equal(idx))
 			sources := read(ctx, src)
 			Expect(sources).To(HaveLen(2))
-			plain := cesium.Group{Index: idx2, Keys: []cesium.ChannelKey{idx2, d}}
+			plain := cesium.Group{Keys: []cesium.ChannelKey{d}}
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Types: testutil.Types(chs...),
 				Groups: []cesium.Group{
@@ -683,6 +674,7 @@ var _ = Describe("Writers timed by a source", func() {
 				},
 				Start: sec(10),
 			}))
+			clock := w.Clocks()[1]
 			next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Types:      testutil.Types(chs...),
 				Groups:     []cesium.Group{plain},
@@ -692,7 +684,7 @@ var _ = Describe("Writers timed by a source", func() {
 			}))
 			frame := func(v []int64, stamps ...telem.TimeStamp) cesium.Frame {
 				return telem.MultiFrame(
-					[]cesium.ChannelKey{a, idx2, d},
+					[]cesium.ChannelKey{a, clock, d},
 					[]telem.Series{
 						telem.NewSeriesV(v...),
 						telem.NewSeriesSecondsTSV(stamps...),
@@ -713,7 +705,7 @@ var _ = Describe("Writers timed by a source", func() {
 			// The plan of the move commits the samples of a before it waits.
 			Eventually(func() int { return len(read(ctx, a)) }).Should(Equal(1))
 			handed := make(chan error, 1)
-			go func() { handed <- db.Handoff(ctx, idx2, w, next) }()
+			go func() { handed <- db.Takeover(ctx, w, next, d) }()
 			Eventually(handed).Should(Receive(Succeed()))
 			Expect(written).ToNot(Receive())
 			release()
@@ -738,22 +730,24 @@ var _ = Describe("Writers timed by a source", func() {
 			Expect(plainData[0]).To(MatchSeriesDataV[int64](1, 2))
 			Expect(plainData[0].TimeRange).To(Equal(sec(10).Range(sec(11) + 1)))
 			Expect(reports).ToNot(Receive())
-		})
+		},
+	)
 
 	// pending opens a bounded writer of src from the second s[0], on idx or else on the
 	// clock that the open picks, and commits the stamps s with no sync.
 	pending := func(ctx context.Context, onIdx bool, s ...telem.TimeStamp) *cesium.Writer {
 		GinkgoHelper()
-		g := cesium.Group{Keys: []cesium.ChannelKey{src}}
-		if onIdx {
-			g = cesium.Group{Index: idx, Keys: []cesium.ChannelKey{idx, src}}
-		}
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+		cfg := cesium.WriterConfig{
 			Types:   testutil.Types(chs...),
-			Groups:  []cesium.Group{g},
 			Start:   s[0] * telem.SecondTS,
 			Bounded: true,
-		}))
+		}
+		if onIdx {
+			cfg.Clock, cfg.Channels = idx, []cesium.ChannelKey{idx, src}
+		} else {
+			cfg.Groups = []cesium.Group{{Keys: []cesium.ChannelKey{src}}}
+		}
+		w := MustSucceed(db.OpenWriter(ctx, cfg))
 		stamp(ctx, w, w.Clocks()[0], s...)
 		return w
 	}
@@ -1063,9 +1057,10 @@ var _ = Describe("Writers timed by a source", func() {
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(sec(7)))
 		Expect(s.Close(ctx)).To(Succeed())
 		holder := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Types:  testutil.Types(chs...),
-			Groups: []cesium.Group{{Index: idx, Keys: []cesium.ChannelKey{idx}}},
-			Start:  sec(20),
+			Types:    testutil.Types(chs...),
+			Clock:    idx,
+			Channels: []cesium.ChannelKey{idx},
+			Start:    sec(20),
 		}))
 		picked := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Types:  testutil.Types(chs...),
@@ -1150,50 +1145,29 @@ var _ = Describe("Writers timed by a source", func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("is the source of the group")),
 		)),
-		Entry("with an index", func() cesium.Group {
-			return cesium.Group{TimeOf: src, Index: idx, Keys: []cesium.ChannelKey{a}}
-		}, SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("cannot be set with an index")),
-		)),
 		Entry("with an index channel in its keys", func() cesium.Group {
 			return cesium.Group{TimeOf: src, Keys: []cesium.ChannelKey{idx}}
 		}, matchTimesAnother("groups.0.keys")),
 	)
 
-	DescribeTable("Should refuse an open with a group whose source is on the clock of "+
-		"another group", func(ctx SpecContext, groups func() []cesium.Group, at int) {
+	It("Should refuse an open with two groups that have the same source", func(
+		ctx SpecContext,
+	) {
 		writeSource(ctx, 10, 11)
 		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
-			Types:  testutil.Types(chs...),
-			Groups: groups(),
-			Start:  sec(10),
+			Types: testutil.Types(chs...),
+			Groups: []cesium.Group{
+				{TimeOf: src, Keys: []cesium.ChannelKey{a}},
+				{TimeOf: src, Keys: []cesium.ChannelKey{b}},
+			},
+			Start: sec(10),
 		})).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("groups.%d.time_of", at)),
+			MatchError(ContainSubstring("groups.0.time_of")),
 			MatchError(ContainSubstring("channel <%d>", src)),
 			MatchError(ContainSubstring("is the clock of group")),
 		))
-	},
-		Entry("after it", func() []cesium.Group {
-			return []cesium.Group{
-				{TimeOf: src, Keys: []cesium.ChannelKey{a}},
-				{Index: idx, Keys: []cesium.ChannelKey{b}},
-			}
-		}, 0),
-		Entry("before it", func() []cesium.Group {
-			return []cesium.Group{
-				{Index: idx, Keys: []cesium.ChannelKey{b}},
-				{TimeOf: src, Keys: []cesium.ChannelKey{a}},
-			}
-		}, 1),
-		Entry("that has the same source", func() []cesium.Group {
-			return []cesium.Group{
-				{TimeOf: src, Keys: []cesium.ChannelKey{a}},
-				{TimeOf: src, Keys: []cesium.ChannelKey{b}},
-			}
-		}, 0),
-	)
+	})
 
 	It("Should refuse a writer with a source and no start", func(ctx SpecContext) {
 		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -1329,10 +1303,9 @@ var _ = Describe("Writers timed by a source", func() {
 			SpecTimeout(10*time.Second),
 			func(ctx SpecContext, w, _ *cesium.Writer) {
 				to := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Types: testutil.Types(chs...),
-					Groups: []cesium.Group{
-						{Index: idx, Keys: []cesium.ChannelKey{idx, a}},
-					},
+					Types:      testutil.Types(chs...),
+					Clock:      idx,
+					Channels:   []cesium.ChannelKey{idx, a},
 					Start:      sec(14),
 					Inheriting: true,
 				}))
@@ -1360,11 +1333,10 @@ var _ = Describe("Writers timed by a source", func() {
 		It("Should refuse to move a key into a group with a source, and move nothing",
 			func(ctx SpecContext) {
 				from := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Types: testutil.Types(chs...),
-					Groups: []cesium.Group{
-						{Index: idx, Keys: []cesium.ChannelKey{idx, src, a}},
-					},
-					Start: sec(10),
+					Types:    testutil.Types(chs...),
+					Clock:    idx,
+					Channels: []cesium.ChannelKey{idx, src, a},
+					Start:    sec(10),
 				}))
 				MustSucceed2(
 					from.Write(ctx, sourceOf([]telem.TimeStamp{10, 11}, 1, 2), nil),
@@ -1390,10 +1362,9 @@ var _ = Describe("Writers timed by a source", func() {
 				MustSucceed2(from.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2), nil))
 				MustSucceed2(from.Commit(ctx, nil))
 				to := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Types: testutil.Types(chs...),
-					Groups: []cesium.Group{
-						{Index: idx, Keys: []cesium.ChannelKey{idx, a}},
-					},
+					Types:      testutil.Types(chs...),
+					Clock:      idx,
+					Channels:   []cesium.ChannelKey{idx, a},
 					Start:      sec(13),
 					Inheriting: true,
 				}))

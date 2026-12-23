@@ -253,6 +253,9 @@ public:
     /// @brief returns the buffered reads of a channel: its data series, the time series
     /// of each clock they carry, and the ingest number of the first data series.
     [[nodiscard]] stl::channels::Read read_series(types::ChannelKey key) const;
+    /// @brief reports whether a source gives all of its series in this cycle. See
+    /// stl::channels::State::join_series.
+    [[nodiscard]] bool joins_series() const;
 
     /// @brief returns the time of the series of key at position i of its buffered
     /// reads, as stl::channels::State::time_of gives it.
@@ -463,6 +466,9 @@ public:
     /// @brief drops the reads that no later cycle needs. See
     /// stl::channels::State::clear_reads.
     void clear_reads(x::telem::Timestamp now);
+    /// @brief makes each source give all of its series at once until the reads are
+    /// cleared. See stl::channels::State::join_series.
+    void join_series();
     /// @brief returns the most series that ingest added to one channel since the reads
     /// were cleared.
     [[nodiscard]] std::uint64_t most_added() const;

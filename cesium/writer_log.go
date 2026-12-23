@@ -57,7 +57,7 @@ type logWriter struct {
 	// skipsLate is WriterConfig.SkipsLate.
 	skipsLate bool
 	// room is the stamp of the first stored sample after the stretch of a writer with
-	// skipsLate.
+	// skipsLate, or telem.TimeStampMin when the next write must read it again.
 	room telem.TimeStamp
 	// unclaimed counts the keys of w that another writer claims.
 	unclaimed int
@@ -265,15 +265,15 @@ type keyRange struct {
 // openLogWriters opens a log writer for each group of cfg on the pointer log layout, or
 // for its clock and channels when it has no group. It reads the channels of every group
 // before it opens the first, and closes each writer that it opened when a later one
-// fails. When a group names no index, it first checks that every group can open, so an
-// open that it refuses there takes no clock key.
+// fails. Before it picks a clock, it checks that every group can open, so an open that
+// it refuses there takes no clock key.
 func (db *DB) openLogWriters(
 	ctx context.Context,
 	cfg WriterConfig,
 ) ([]*logWriter, error) {
 	groups := cfg.Groups
 	if len(groups) == 0 {
-		groups = []Group{{Index: cfg.Clock, Keys: cfg.Channels}}
+		groups = []Group{{Keys: cfg.Channels, SyncClock: cfg.SyncClock}}
 	}
 	start, idle := cfg.Start, cfg.Start.IsZero()
 	if idle {
@@ -291,11 +291,12 @@ func (db *DB) openLogWriters(
 	clocks := sync.OnceValues(func() (set.Set[ChannelKey], error) {
 		return db.engine.clocksOfOthers(groups)
 	})
+	named := cfg.Clock
 	for i, g := range groups {
-		cfg.Clock, cfg.Channels = g.Index, lo.Uniq(g.Keys)
+		cfg.Clock, cfg.Channels = named, lo.Uniq(g.Keys)
 		var err error
-		// The writer of a group with no index writes the stamps of the clock it picks.
-		if g.Index != 0 {
+		// A writer whose open picks its clock writes the stamps of that clock.
+		if named != 0 {
 			if err = db.checkStart(cfg); err != nil {
 				return nil, err
 			}
@@ -1985,15 +1986,19 @@ func (w *logWriter) dropUnstamped(moved []*logKey) {
 }
 
 // readUnclaimed reads the refusal of a write of each key of w that another writer
-// claims from the state.
+// claims from the state. The other writer of a key that comes back to w can have stored
+// samples in the room of the stretch, so the next write reads the room again.
 func (w *logWriter) readUnclaimed() {
 	w.unclaimed = 0
 	if w.unstored {
 		return
 	}
 	for _, lk := range w.keys {
+		held := lk.unclaimed != nil
 		if lk.unclaimed = w.st.Unclaimed(lk.ch.Key); lk.unclaimed != nil {
 			w.unclaimed++
+		} else if held {
+			w.room = telem.TimeStampMin
 		}
 	}
 }

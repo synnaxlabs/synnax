@@ -318,7 +318,11 @@ describe("deepMerge", () => {
       ]);
       const base = { a: { x: 0 } };
       const snapshot = deep.copy(base);
-      const out = deep.overrideValidItems(base, { a: { x: "bad", y: 2 } }, union);
+      const out = deep.overrideValidItems<z.infer<typeof union>>(
+        base,
+        { a: { x: "bad", y: 2 } },
+        union,
+      );
       expect(out).toEqual({ a: { x: 0, y: 2 } });
       expect(base).toEqual(snapshot);
     });

@@ -10,6 +10,8 @@
 package cesium_test
 
 import (
+	"context"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
@@ -244,6 +246,118 @@ var _ = Describe("Writer that skips late samples", func() {
 						stored(ctx),
 					).To(Equal([]telem.TimeStamp{8 * s, 10 * s, 11 * s}))
 				})
+
+			Describe(
+				"When a channel comes back from a writer of another clock",
+				func() {
+					// takeBack writes a sample at 10 s with a writer, and one at 20 s
+					// with another one that takes data over to a clock of its own. It
+					// then gives
+					// data back with the function, and returns the first writer.
+					type giveBack = func(ctx context.Context, w, other *cesium.Writer)
+					takeBack := func(ctx context.Context, back giveBack) *cesium.Writer {
+						GinkgoHelper()
+						theirs := GenerateChannelKey()
+						cfg := config(5 * s)
+						cfg.SkipsLate, cfg.Inheriting = true, true
+						w := MustSucceed(db.OpenWriter(ctx, cfg))
+						mustWrite(ctx, w, at(10*s))
+						other := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+							Channels: []cesium.ChannelKey{theirs, data},
+							Types: map[cesium.ChannelKey]telem.DataType{
+								theirs: telem.TimestampT, data: telem.Int64T,
+							},
+							Clock:            theirs,
+							Start:            5 * s,
+							EnableAutoCommit: new(true),
+							Inheriting:       true,
+						}))
+						Expect(db.Takeover(ctx, w, other, data)).To(Succeed())
+						mustWrite(ctx, other, telem.MultiFrame(
+							[]cesium.ChannelKey{theirs, data},
+							[]telem.Series{
+								telem.NewSeriesSecondsTSV(
+									20,
+								),
+								telem.NewSeriesV[int64](20),
+							},
+						))
+						back(ctx, w, other)
+						return w
+					}
+					free := func(ctx context.Context, _, other *cesium.Writer) {
+						GinkgoHelper()
+						Expect(other.Close(ctx)).To(Succeed())
+					}
+					take := func(ctx context.Context, w, other *cesium.Writer) {
+						GinkgoHelper()
+						Expect(db.Takeover(ctx, other, w, data)).To(Succeed())
+						DeferCleanup(func(ctx SpecContext) {
+							Expect(other.Close(ctx)).To(Succeed())
+						})
+					}
+					// expectStored closes w and expects the seconds of the samples of
+					// its
+					// clock and of data.
+					expectStored := func(
+						ctx context.Context,
+						w *cesium.Writer,
+						ours, all []int64,
+					) {
+						GinkgoHelper()
+						Expect(w.Close(ctx)).To(Succeed())
+						fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, clock, data))
+						var times, values []int64
+						for _, series := range fr.Get(clock).Series {
+							for _, stamp := range series.Unmarshal[telem.TimeStamp]() {
+								times = append(times, int64(stamp/s))
+							}
+						}
+						for _, series := range fr.Get(data).Series {
+							values = append(values, series.Unmarshal[int64]()...)
+						}
+						Expect(times).To(Equal(ours))
+						Expect(values).To(Equal(all))
+					}
+
+					DescribeTable(
+						"Should refuse a late write, and store the next one",
+						func(ctx SpecContext, back giveBack, late ...telem.TimeStamp) {
+							w := takeBack(ctx, back)
+							Expect(w.Write(ctx, at(late...), nil)).Error().
+								To(matchLate(late[0], 20*s))
+							mustWrite(ctx, w, at(25*s))
+							expectStored(ctx, w, []int64{10, 25}, []int64{10, 20, 25})
+						},
+						Entry("at its stamp, after a close", free, 20*s),
+						Entry("on both sides of it, after a close", free, 19*s, 21*s),
+						Entry("at its stamp, after a takeover", take, 20*s),
+						Entry(
+							"on both sides of it, after a takeover",
+							take,
+							19*s,
+							21*s,
+						),
+					)
+
+					DescribeTable(
+						"Should store samples before and after those of the other writer",
+						func(ctx SpecContext, back giveBack) {
+							w := takeBack(ctx, back)
+							mustWrite(ctx, w, at(15*s))
+							mustWrite(ctx, w, at(16*s))
+							mustWrite(ctx, w, at(25*s))
+							expectStored(
+								ctx, w,
+								[]int64{10, 15, 16, 25},
+								[]int64{10, 15, 16, 20, 25},
+							)
+						},
+						Entry("after a close", free),
+						Entry("after a takeover", take),
+					)
+				},
+			)
 
 			It("Should break on samples of a wrong type", func(ctx SpecContext) {
 				w := openLive(ctx, true)

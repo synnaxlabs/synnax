@@ -168,7 +168,7 @@ var _ = Describe("Picked clocks", func() {
 	group := func(keys ...cesium.ChannelKey) cesium.Group {
 		return cesium.Group{Keys: keys}
 	}
-	// open opens a writer of one group of keys with no index, from the second at.
+	// open opens a writer of one group of keys, from the second at.
 	open := func(
 		ctx SpecContext,
 		at telem.TimeStamp,
@@ -190,12 +190,10 @@ var _ = Describe("Picked clocks", func() {
 	) *cesium.Writer {
 		GinkgoHelper()
 		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Types: chTypes,
-			Groups: []cesium.Group{{
-				Index: index,
-				Keys:  append([]cesium.ChannelKey{index}, keys...),
-			}},
-			Start: at * telem.SecondTS,
+			Types:    chTypes,
+			Clock:    index,
+			Channels: append([]cesium.ChannelKey{index}, keys...),
+			Start:    at * telem.SecondTS,
 		}))
 	}
 	// frame holds the stamps of seconds under clock, and the seconds as the samples of
@@ -484,18 +482,14 @@ var _ = Describe("Picked clocks", func() {
 	It("Should return the clock of each group in the order of the groups", func(
 		ctx SpecContext,
 	) {
+		continued := wrote(ctx, seconds(5), d2)
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Types: chTypes,
-			Groups: []cesium.Group{
-				{Index: idx, Keys: []cesium.ChannelKey{idx, d1}},
-				group(d2),
-				{Index: other, Keys: []cesium.ChannelKey{other, onOther}},
-				group(d3),
-			},
-			Start: 10 * telem.SecondTS,
+			Types:  chTypes,
+			Groups: []cesium.Group{group(d1), group(d2), group(d3)},
+			Start:  10 * telem.SecondTS,
 		}))
 		Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{
-			idx, firstLeased, other, firstLeased + 1,
+			firstLeased + 1, continued, firstLeased + 2,
 		}))
 		Expect(w.Close(ctx)).To(Succeed())
 		one := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -708,10 +702,11 @@ var _ = Describe("Picked clocks", func() {
 				start(ctx, cesium.WithClock(now), watch, cesium.WithPartSize(1))
 				wroteOn(ctx, idx, seconds(10, 11), d1)
 				// A part of more than one chunk names its clocks for all its keys.
-				many := make([]cesium.ChannelKey, 2000)
-				for i := range many {
-					many[i] = GenerateChannelKey()
-					chTypes[many[i]] = telem.Int64T
+				many := make([]cesium.ChannelKey, 0, 2001)
+				for range 2000 {
+					key := GenerateChannelKey()
+					chTypes[key] = telem.Int64T
+					many = append(many, key)
 				}
 				wroteOn(ctx, other, seconds(10, 11), append(many, onOther)...)
 				switchTwice(now, taken)
@@ -751,26 +746,28 @@ var _ = Describe("Picked clocks", func() {
 			}).Should(Succeed())
 		})
 
-		It("Should take the time of a stored channel", func(ctx SpecContext) {
+		It("Should take the times of a part of a commit", func(ctx SpecContext) {
 			wroteOn(ctx, idx, seconds(10, 11))
-			wrote(ctx, seconds(20, 21), onOther)
+			// A read before the change makes the engine hold idx as an index.
+			stampsOf(ctx, telem.TimeRangeMax)
+			wrote(ctx, seconds(20, 21, 22, 23), onOther)
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Types: chTypes,
 				Groups: []cesium.Group{{
 					TimeOf: onOther, Keys: []cesium.ChannelKey{idx},
 				}},
-				Start: 20 * telem.SecondTS,
+				Start: 22 * telem.SecondTS,
 			}))
 			mustWrite(
 				ctx,
 				w,
-				telem.UnaryFrame(idx, telem.NewSeriesSecondsTSV(120, 121)),
+				telem.UnaryFrame(idx, telem.NewSeriesSecondsTSV(122, 123)),
 			)
 			mustCommit(ctx, w)
 			Expect(w.Close(ctx)).To(Succeed())
 			samples, times := stampsOf(ctx, telem.TimeRangeMax)
-			Expect(samples).To(Equal([]int64{10, 11, 120, 121}))
-			Expect(times).To(Equal([]int64{20, 21}))
+			Expect(samples).To(Equal([]int64{10, 11, 122, 123}))
+			Expect(times).To(Equal([]int64{22, 23}))
 		})
 	})
 
@@ -1049,21 +1046,21 @@ var _ = Describe("Picked clocks", func() {
 			Expect(lease.count()).To(Equal(leased))
 			Expect(countFiles(fs, "")).To(Equal(files))
 		},
-		Entry("of a group with no index that holds the clock of another of its keys",
+		Entry("of a group that holds the clock of another of its keys",
 			func(ctx SpecContext) ([]cesium.Group, telem.TimeStamp) {
 				wroteOn(ctx, idx, seconds(1), d1)
 				return []cesium.Group{group(d2), group(idx, d1)}, 10
 			},
 			func() types.GomegaMatcher { return matchTimesAnother("groups.1.keys") },
 		),
-		Entry("of a group with no index that holds the clock of a key of another group",
+		Entry("of a group that holds the clock of a key of another group",
 			func(ctx SpecContext) ([]cesium.Group, telem.TimeStamp) {
 				wroteOn(ctx, idx, seconds(1), d1)
 				return []cesium.Group{group(d1), group(idx)}, 10
 			},
 			func() types.GomegaMatcher { return matchTimesAnother("groups.1.keys") },
 		),
-		Entry("of a group with no index that holds the older clock of a key",
+		Entry("of a group that holds the older clock of a key",
 			func(ctx SpecContext) ([]cesium.Group, telem.TimeStamp) {
 				wroteOn(ctx, idx, seconds(1), d1)
 				wrote(ctx, seconds(2), d1)
@@ -1112,10 +1109,7 @@ var _ = Describe("Picked clocks", func() {
 		Entry("whose later group starts inside stored data",
 			func(ctx SpecContext) ([]cesium.Group, telem.TimeStamp) {
 				wroteOn(ctx, other, seconds(10, 11, 12), onOther)
-				return []cesium.Group{
-					group(d1),
-					{Index: other, Keys: []cesium.ChannelKey{other, onOther}},
-				}, 11
+				return []cesium.Group{group(d1), group(onOther)}, 11
 			},
 			func() types.GomegaMatcher {
 				return SatisfyAll(

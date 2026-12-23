@@ -390,6 +390,28 @@ func (s *source) Reset(ctx node.Context) {
 	s.skipBuffered()
 }
 
+// gathered is what a source gives in one cycle.
+type gathered struct {
+	data, time telem.Series
+	// series counts the series that data holds the samples of.
+	series int
+}
+
+// add appends the samples of data and their time to g.
+func (g *gathered) add(data, time telem.Series) {
+	switch g.series {
+	case 0:
+		g.data, g.time = data, time
+	case 1:
+		// The first series can share its bytes with the read buffer.
+		g.data.Data, g.time.Data = slices.Clip(g.data.Data), slices.Clip(g.time.Data)
+		fallthrough
+	default:
+		g.data, g.time = appendSeries(g.data, data), appendSeries(g.time, time)
+	}
+	g.series++
+}
+
 func (s *source) Next(ctx node.Context) {
 	if key := boundKey(s.State, s.channelIdx, s.key); key != s.currKey {
 		s.rebindTo(key)
@@ -399,11 +421,17 @@ func (s *source) Next(ctx node.Context) {
 	if data == nil {
 		return
 	}
-	first := data.first()
+	var (
+		first = data.first()
+		given gathered
+	)
 	for i, ser := range data.Series {
 		number := first + uint64(i)
 		if number < s.cursor {
 			continue
+		}
+		if given.series > 0 && (!s.state.joins || ser.Clock == 0) {
+			break
 		}
 		ab := ser.AlignmentBounds()
 		if s.marked(ser) {
@@ -437,12 +465,15 @@ func (s *source) Next(ctx node.Context) {
 			s.take(number, ser, ab)
 			continue
 		}
-		*s.Output(0) = out
-		*s.OutputTime(0) = timeSeries
+		given.add(out, timeSeries)
 		s.take(number, ser, ab)
-		s.Emit(ctx, 0)
+	}
+	if given.series == 0 {
 		return
 	}
+	*s.Output(0) = given.data
+	*s.OutputTime(0) = given.time
+	s.Emit(ctx, 0)
 }
 
 // alignToClock returns ser, whose ingest number is number and whose alignment bounds

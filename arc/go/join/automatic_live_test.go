@@ -66,11 +66,14 @@ func (in liveInput) stopsAt() telem.TimeStamp {
 // ns after the last passed stamp. An input stops by the time it was quiet, without the
 // first time after its last push in which each fast input was quiet past its limit.
 // Before the first push of an input, a stamp also waits for a loaded sample that the
-// push can still bring, but the first stamp does not.
+// push can still bring, but the first stamp does not. The first push of a fast input
+// starts the stop time of each input that has not pushed again.
 type liveReference struct {
 	inputs []leadInput
 	live   []liveInput
 	passed telem.TimeStamp
+	// begun is the time of the first push of a fast input, or 0.
+	begun telem.TimeStamp
 }
 
 func newLiveReference(inputs []leadInput, start telem.TimeStamp) *liveReference {
@@ -149,6 +152,7 @@ func (l *liveReference) next(now telem.TimeStamp) (
 	wake telem.TimeStamp,
 ) {
 	outputs = []leadOutput{}
+	l.begin()
 	for {
 		stamp := telem.TimeStampMax
 		for i, in := range l.live {
@@ -183,6 +187,23 @@ func (l *liveReference) next(now telem.TimeStamp) (
 		l.passed = stamp
 		for i, k := range o.Samples {
 			l.live[i].passed = max(l.live[i].passed, k+1)
+		}
+	}
+}
+
+// begin starts the stop times again at the first push of a fast input.
+func (l *liveReference) begin() {
+	if l.begun != 0 {
+		return
+	}
+	for i, in := range l.live {
+		if in.pushed && in.fast(l.inputs[i]) {
+			l.begun = max(l.begun, in.arrived)
+		}
+	}
+	for i := range l.live {
+		if in := &l.live[i]; !in.pushed {
+			in.quiet = max(in.quiet, l.begun)
 		}
 	}
 }

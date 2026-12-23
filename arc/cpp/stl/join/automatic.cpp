@@ -161,6 +161,17 @@ void Join::arrive(const size_t i) {
     in.arrive(now);
 }
 
+void Join::restart_stops() {
+    auto &a = *this->automatic;
+    for (size_t i = 0; i < a.inputs.size(); i++) {
+        if (!a.inputs[i].pushed || !this->fast(i)) continue;
+        a.started = true;
+        for (auto &in: a.inputs)
+            if (!in.pushed)
+                in.quiet_from = std::max(in.quiet_from, a.inputs[i].arrived);
+    }
+}
+
 void Join::resume(const size_t i, const std::int64_t now) {
     if (!this->fast(i)) return;
     auto &a = *this->automatic;
@@ -214,6 +225,7 @@ x::errors::Error Join::automate(const Config &cfg) {
 void Join::next_automatic(const std::int64_t until, Output &out) {
     auto &a = *this->automatic;
     a.wake.reset();
+    if (!a.started) this->restart_stops();
     while (true) {
         if (const auto n = this->together(until); n > 0) {
             this->emit_together(n, out);
