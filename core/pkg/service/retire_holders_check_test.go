@@ -312,7 +312,7 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 		})
 	}
 
-	It("Should give a log and the function of an Arc the same channel", func(
+	It("Should give the function of an Arc a data channel beside a log", func(
 		ctx SpecContext,
 	) {
 		const raw = "func log(c chan i64 ns) {\n\tstamp_in = c\n}\n" +
@@ -322,7 +322,10 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 		l := upgrade(ctx)
 		calc := outputOf(ctx, l, "daq_time")
 		Expect(calc.Expression).To(Equal("return time.of(ai_1)"))
-		Expect(sourceOf(ctx, n, key)).To(Equal(raw))
+		Expect(sourceOf(ctx, n, key)).To(Equal(
+			"import time\n\nfunc log(c chan f32) {\n\tstamp_in = time.of(c)\n}\n" +
+				"trig -> log(c=ai_1)",
+		))
 		var gotLog log.Log
 		Expect(l.Log.NewRetrieve().
 			Where(log.MatchKeys(logKey)).
