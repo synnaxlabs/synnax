@@ -708,7 +708,8 @@ var _ = Describe("Writer control moved from Cesium", func() {
 						Expect(
 							live.EndDomain(ctx, live.clock(data)),
 						).To(MatchError(control.ErrUnauthorized))
-						MustSucceed(live.Commit(ctx))
+						Expect(live.Commit(ctx)).Error().
+							To(MatchError(control.ErrUnauthorized))
 						Expect(read(ctx, other).Len()).To(Equal(int64(2)))
 						Expect(holder.Close()).To(Succeed())
 						Expect(live.Close()).To(Succeed())

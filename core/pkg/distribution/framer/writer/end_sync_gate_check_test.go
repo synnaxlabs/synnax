@@ -77,7 +77,9 @@ func openEndGateDB(
 		cesium.WithIdentity(id),
 		cesium.WithFS(fsys),
 		cesium.WithLogFileSize(logFileSize),
+		cesium.WithClockKeys(newClockKeys),
 	)...))
+	ts.SetRecordedClocks(nil)
 	DeferCleanup(func(ctx SpecContext) {
 		Expect(endGateWithin(
 			"the close of the DB",
