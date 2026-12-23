@@ -8,7 +8,6 @@
 #  included in the file licenses/APL.txt.
 
 import re
-import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -72,8 +71,8 @@ class OutageDiskFull(OutageCase):
         return self._volume.path
 
     def setup(self) -> None:
-        if not Volume.supported:
-            self.skip(f"A small volume needs admin rights on {sys.platform}")
+        if not Volume.available():
+            self.skip("A small volume needs macOS, or Linux with sudo and no password")
         super().setup()
 
     def run(self) -> None:

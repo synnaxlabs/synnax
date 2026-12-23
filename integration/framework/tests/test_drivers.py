@@ -181,6 +181,8 @@ class TestProcess:
             (spool / "1.seg").write_bytes(bytes(10))
             (spool / "2.seg").write_bytes(bytes(5))
             (spool / "3.seg.bad").write_bytes(bytes(3))
+            # Lists but has no file, as a segment that the Driver removes meanwhile.
+            (spool / "4.seg").symlink_to(spool / "gone")
             assert process.spooled() == 15
         finally:
             process.stop()

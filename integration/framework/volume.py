@@ -39,7 +39,28 @@ class Volume:
     """A volume of its own size, apart from the disk of the host. Linux mounts it with
     sudo, which must not ask for a password. Windows has no support."""
 
-    supported = sys.platform in ("darwin", "linux")
+    @staticmethod
+    def available(platform: str = sys.platform) -> bool:
+        """Returns true if the host can mount a volume.
+
+        :param platform: The platform of the host, as in sys.platform.
+        :raises RuntimeError: If a Linux CI runner has no sudo without a password, so
+            that a broken runner does not skip its tests.
+        """
+        if platform != "linux":
+            return platform == "darwin"
+        sudo = shutil.which("sudo")
+        if sudo is not None:
+            result = subprocess.run(
+                [sudo, "-n", "true"], capture_output=True, check=False
+            )
+            if result.returncode == 0:
+                return True
+        if os.environ.get("CI"):
+            raise RuntimeError(
+                "This CI runner cannot mount a volume: it needs sudo with no password"
+            )
+        return False
 
     def __init__(self, size: int) -> None:
         """Mounts a new volume, after it removes each one that a killed run left.
@@ -53,7 +74,8 @@ class Volume:
             (self._root / _OWNER).write_text(str(os.getpid()), encoding="utf-8")
             mount = self._root / _MOUNT
             mount.mkdir()
-            _mount(mount, size)
+            for command in mount_commands(mount, size):
+                _run(*command)
             # macOS keeps files of its own in the root of a volume.
             self.path = mount / "data"
             self.path.mkdir()
@@ -85,29 +107,47 @@ class Volume:
         _remove(self._root)
 
 
-def _mount(path: Path, size: int) -> None:
-    if sys.platform == "darwin":
-        image = path.parent / "image.sparseimage"
-        sectors = f"{size // 512}b"
-        create = ["hdiutil", "create", "-size", sectors, "-type", "SPARSE"]
-        _run(*create, "-fs", "APFS", "-volname", _PREFIX + "test", str(image))
-        _run("hdiutil", "attach", str(image), "-mountpoint", str(path), "-nobrowse")
-    elif sys.platform == "linux":
-        options = f"size={size},mode=0700,uid={os.getuid()},gid={os.getgid()}"
-        _run("sudo", "-n", "mount", "-t", "tmpfs", "-o", options, "tmpfs", str(path))
-    else:
-        raise RuntimeError(f"Volume does not support {sys.platform}")
+def mount_commands(
+    path: Path, size: int, platform: str = sys.platform
+) -> list[list[str]]:
+    """Returns the commands that mount a new volume of size bytes at path.
+
+    :raises RuntimeError: If the platform has no support.
+    """
+    if platform == "darwin":
+        image = str(path.parent / "image.sparseimage")
+        create = ["hdiutil", "create", "-size", f"{size // 512}b", "-type", "SPARSE"]
+        create += ["-fs", "APFS", "-volname", _PREFIX + "test", image]
+        attach = ["hdiutil", "attach", image, "-mountpoint", str(path), "-nobrowse"]
+        return [create, attach]
+    if platform == "linux":
+        mount = ["sudo", "-n", "mount", "-t", "tmpfs", "-o", f"size={size}"]
+        return [[*mount, "tmpfs", str(path)]]
+    raise RuntimeError(f"Volume does not support {platform}")
+
+
+def unmount_command(path: Path, platform: str = sys.platform) -> list[str]:
+    """Returns the command that unmounts the volume at path, also while a Core that a
+    killed run left holds a file of it."""
+    if platform == "darwin":
+        return ["hdiutil", "detach", str(path), "-force"]
+    return ["sudo", "-n", "umount", "--lazy", str(path)]
 
 
 def _remove(root: Path) -> None:
+    """Another run can remove the same stale root at the same time, so a volume that is
+    already unmounted or gone is done."""
     mount = root / _MOUNT
     if os.path.ismount(mount):
-        if sys.platform == "darwin":
-            _run("hdiutil", "detach", str(mount), "-force")
-        else:
-            # A Core that a killed run left can still hold a file of the volume.
-            _run("sudo", "-n", "umount", "--lazy", str(mount))
-    shutil.rmtree(root)
+        try:
+            _run(*unmount_command(mount))
+        except RuntimeError:
+            if os.path.ismount(mount):
+                raise
+    try:
+        shutil.rmtree(root)
+    except FileNotFoundError:
+        pass
 
 
 def remove_stale() -> None:
