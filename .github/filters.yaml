@@ -593,6 +593,7 @@ windows_installer:
   - core/cmd/service/**
   - core/cmd/start/**
   - core/cmd/update/**
+  - core/pkg/installation/**
 
 # Only the code that serves TLS from the Core or trusts its CA in a client, and the
 # toolchains and pins that code runs on. Nightly runs the tests on every change.

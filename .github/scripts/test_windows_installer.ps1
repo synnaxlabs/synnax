@@ -35,6 +35,7 @@ $config = "$state\config.yaml"
 $data = "$state\data"
 $password = "$data\root-password"
 $log = "$state\logs\synnax.log"
+$synnax = "$program\synnax-server.exe"
 $registry = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
 # The installer is a 32-bit program, so its entry in the list of programs is here.
 $listed = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\" +
@@ -134,6 +135,41 @@ function Uninstall-Core([int]$seconds = 90) {
     }
 }
 
+# Starts the service, and returns the exit code and the output of the command.
+function Start-Core {
+    # With Stop, Windows PowerShell throws at the first line of the error output.
+    $ErrorActionPreference = "Continue"
+    $output = (& $synnax service start 2>&1 | ForEach-Object { "$_" }) -join "`n"
+    Write-Host $output
+    return [pscustomobject]@{ Code = $LASTEXITCODE; Output = $output }
+}
+
+# Runs a script as a local user who is not an administrator, and returns its output.
+function Invoke-User([string]$script) {
+    $user = "SynnaxUser"
+    $folder = "$env:SystemDrive\synnax-user"
+    New-Item -ItemType Directory $folder | Out-Null
+    icacls $folder /grant "*S-1-5-32-545:(OI)(CI)M" | Out-Null
+    Set-Content "$folder\script.ps1" -Encoding UTF8 `
+        -Value "& {`n$script`n} | Set-Content '$folder\out.txt'"
+    $secret = ConvertTo-SecureString "Aa1!$([guid]::NewGuid().ToString('N'))" `
+        -AsPlainText -Force
+    New-LocalUser $user -Password $secret | Out-Null
+    try {
+        Add-LocalGroupMember -SID "S-1-5-32-545" -Member $user
+        $process = Start-Process powershell.exe -PassThru -WorkingDirectory $folder `
+            -Credential (New-Object PSCredential $user, $secret) `
+            -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File $folder\script.ps1"
+        if (-not $process.WaitForExit(120000)) { throw "the script of the user hangs" }
+        $output = Get-Content "$folder\out.txt" -Raw
+        Write-Host $output
+        return $output
+    } finally {
+        Remove-LocalUser $user
+        Remove-Item -Recurse -Force $folder
+    }
+}
+
 function Get-Hash([string]$path) { return (Get-FileHash $path).Hash }
 
 $admin = ([Security.Principal.WindowsPrincipal](
@@ -190,7 +226,7 @@ Test-Check "A silent install of the same version keeps the Core running" {
 }
 
 Test-Check "A silent install of the same version starts a stopped Core" {
-    & "$program\synnax-server.exe" service stop
+    & $synnax service stop
     Assert ((Get-Core).State -eq "Stopped") "the command did not stop the service"
     $code = Install-Core $New
     Assert ($code -eq 0) "the installer exited with $code, not 0"
@@ -205,12 +241,112 @@ Test-Check "A refused update exits with an error and keeps the Core running" {
     Assert ((Get-Core).ProcessId -eq $process) "the installer restarted the service"
 }
 
+Test-Check "A user can start a stopped Core, and cannot stop it" {
+    & $synnax service stop
+    Assert ((Get-Core).State -eq "Stopped") "the command did not stop the service"
+    $output = Invoke-User @"
+& '$synnax' service start
+"start: `$LASTEXITCODE"
+& '$synnax' service stop
+"stop: `$LASTEXITCODE"
+"@
+    Assert ($output -match "start: 0") "the user could not start the Core"
+    Assert ($output -match "stop: [1-9]") "the user could stop the Core"
+    $null = Wait-Core $newVersion
+}
+
+Test-Check "A user can read the state of the Core, and nothing beside it" {
+    $output = Invoke-User @"
+foreach (`$file in '$state\state\core.json', '$config', '$log', '$password') {
+    try {
+        `$null = [IO.File]::ReadAllBytes(`$file)
+        "read `$file"
+    } catch {
+        "no `$file"
+    }
+}
+try {
+    [IO.File]::WriteAllText('$state\state\hold.json', '{}')
+    "wrote"
+} catch {
+    "no write"
+}
+& '$synnax' service status
+"@
+    Assert ($output.Contains("read $state\state\core.json")) `
+        "the user could not read the state"
+    foreach ($file in $config, $log, $password) {
+        Assert ($output.Contains("no $file")) "the user could read $file"
+    }
+    Assert ($output -match "no write") "the user could write a file of the state"
+    Assert ($output -match "Status: +Running") "the user got no status"
+}
+
+# This check comes before the ones with a restart, because Windows waits longer after
+# each one. With the first wait of 5 s, 15 s without a restart mean none.
+Test-Check "Windows does not restart a Core that needs a person" {
+    & $synnax service stop
+    $kept = [IO.File]::ReadAllBytes($config)
+    $marker = "$data\RESTORING"
+    try {
+        Add-Content $config "listen: ["
+        $start = Start-Core
+        Assert ($start.Code -ne 0) "a start with a broken config exited with 0"
+        Start-Sleep -Seconds 15
+        Assert ((Get-Core).State -eq "Stopped") `
+            "Windows restarted a Core with a broken config"
+        [IO.File]::WriteAllBytes($config, $kept)
+
+        Set-Content $marker "0000000001-$oldVersion" -NoNewline
+        $start = Start-Core
+        Assert ($start.Output -match "did not finish") `
+            "the start did not say why the Core refuses its data"
+        Start-Sleep -Seconds 15
+        Assert ((Get-Core).State -eq "Stopped") `
+            "Windows restarted a Core that refuses its data"
+    } finally {
+        [IO.File]::WriteAllBytes($config, $kept)
+        Remove-Item $marker -ErrorAction SilentlyContinue
+    }
+    Assert ((Start-Core).Code -eq 0) "the Core did not start again"
+    $null = Wait-Core $newVersion
+}
+
 Test-Check "Windows restarts a Core that crashes" {
     $process = (Get-Core).ProcessId
     Stop-Process -Id $process -Force
     Wait-Process -Id $process -Timeout 30 -ErrorAction SilentlyContinue
     $null = Wait-Core $newVersion
     Assert ((Get-Core).ProcessId -ne $process) "the process of the Core did not stop"
+}
+
+Test-Check "Windows restarts a Core that stops with an error" {
+    & $synnax service stop
+    $listener = [Net.Sockets.TcpListener]::Create($port)
+    $listener.ExclusiveAddressUse = $true
+    $listener.Start()
+    try { $start = Start-Core } finally { $listener.Stop() }
+    Assert ($start.Code -ne 0) "a start with port $port in use exited with 0"
+    Assert ($start.Output -match "port $port is in use by (powershell|pwsh)") `
+        "the start did not name the program that uses the port"
+    $null = Wait-Core $newVersion
+}
+
+Test-Check "A hold keeps the Core stopped until an administrator starts it" {
+    & $synnax service stop --hold
+    $core = Get-Core
+    Assert ($core.State -eq "Stopped") "the command did not stop the service"
+    Assert ($core.StartMode -eq "Disabled") "the start mode is '$($core.StartMode)'"
+    $output = Invoke-User "& '$synnax' service start`n`"start: `$LASTEXITCODE`""
+    Assert ($output -match "start: [1-9]") "the user could start the Core"
+    $code = Install-Core $New
+    Assert ($code -ne 0) "an install during a hold exited with 0"
+    Assert ((Get-Core).State -eq "Stopped") "the installer started the Core"
+
+    Assert ((Start-Core).Code -eq 0) "the administrator could not start the Core"
+    $null = Wait-Core $newVersion
+    $mode = (Get-Core).StartMode
+    Assert ($mode -eq "Auto") "the start mode of the service is '$mode', not 'Auto'"
 }
 
 Test-Check "The uninstaller removes the Core and keeps its data" {
@@ -233,13 +369,12 @@ Test-Check "A silent install with /NOSERVICE leaves no service" {
     $code = Install-Core $New "/S /NOSERVICE"
     Assert ($code -eq 0) "the installer exited with $code, not 0"
     Assert ($null -eq (Get-Core)) "the installer left the $name service"
-    Assert (Test-Path "$program\synnax-server.exe") "the installer left no Core"
+    Assert (Test-Path $synnax) "the installer left no Core"
 }
 
 Test-Check "An install that cannot replace the Core exits with an error" {
-    $binary = "$program\synnax-server.exe"
     # Like a Core that runs, this lets others run the file but not replace it.
-    $lock = [IO.File]::Open($binary, "Open", "Read", "Read")
+    $lock = [IO.File]::Open($synnax, "Open", "Read", "Read")
     try { $code = Install-Core $New } finally { $lock.Close() }
     Assert ($code -ne 0) "the installer kept the old file, but the exit code is 0"
     Assert ($null -eq (Get-Core)) "the installer made a service of the old file"

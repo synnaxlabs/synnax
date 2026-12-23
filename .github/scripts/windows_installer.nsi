@@ -126,12 +126,9 @@ Section "MainSection" SEC01
         SetOutPath "$INSTDIR"
 
         ; An update to the same version does not start a service that is stopped.
-        nsExec::ExecToStack 'sc start SynnaxCore'
+        nsExec::ExecToLog '"$INSTDIR\synnax-server.exe" service start'
         Pop $0
-        Pop $1
-        ; 1056: the service runs already.
         ${If} $0 != 0
-        ${AndIf} $0 != 1056
             DetailPrint "Warning: Service start returned: $0"
             SetErrorLevel 2
         ${EndIf}
