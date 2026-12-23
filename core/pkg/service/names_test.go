@@ -218,20 +218,25 @@ func storeModule(ctx context.Context, n testutil.Node, raw string) svcarc.Key {
 }
 
 // sourceOf returns the text of the Arc with key, or the body of the function of a graph
-// Arc, which the upgrade writes as text.
+// Arc, also when the upgrade wrote the graph as text.
 func sourceOf(ctx context.Context, n testutil.Node, key svcarc.Key) string {
 	GinkgoHelper()
 	var a svcarc.Arc
 	Expect(gorp.BindValue(gorp.NewRetrieve[svcarc.Key, *svcarc.Arc]().
 		Where(gorp.MatchKeys[svcarc.Key, *svcarc.Arc](key)), &a).
 		Exec(ctx, n.DB)).To(Succeed())
-	src, ok := a.Base().Source.Variant.(svcarc.TextSource)
-	Expect(ok).To(BeTrue(), "expected text, got %T", a.Base().Source.Variant)
-	raw := src.Text.Materialize().Raw
-	if a.Base().Name == "graph" {
-		return graphBodies(raw)[0]
+	switch src := a.Base().Source.Variant.(type) {
+	case svcarc.TextSource:
+		raw := src.Text.Materialize().Raw
+		if a.Base().Name == "graph" {
+			return graphBodies(raw)[0]
+		}
+		return raw
+	case svcarc.GraphSource:
+		return src.Graph.Functions[0].Body.Raw
 	}
-	return raw
+	Fail("unexpected source")
+	return ""
 }
 
 // graphBodies returns the body of each function of a graph that the upgrade wrote as
