@@ -436,11 +436,11 @@ TEST(StampsOf, ReturnsASeriesThatIsItsOwnClock) {
     const auto stamps = stamps_of(frame, channel, series);
     ASSERT_TRUE(stamps.has_value());
     EXPECT_EQ(
-        stamps->values<std::int64_t>(),
+        stamps.value().values<std::int64_t>(),
         (std::vector{at(10).nanoseconds(), at(11).nanoseconds()})
     );
-    EXPECT_EQ(stamps->alignment, series.alignment);
-    EXPECT_EQ(stamps->clock, channel);
+    EXPECT_EQ(stamps.value().alignment, series.alignment);
+    EXPECT_EQ(stamps.value().clock, channel);
     EXPECT_FALSE(stamps_of(frame, 6, series).has_value());
 }
 }
