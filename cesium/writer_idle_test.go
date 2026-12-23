@@ -240,8 +240,7 @@ var _ = Describe("Writer with no start on the pointer log", func() {
 		"a delete", func(ctx SpecContext) {
 		f.fill(ctx, 1, f.at(1))
 		live := f.open(ctx, cesium.WriterConfig{})
-		// The delete holds its time before it logs its Tombstones, which hold its
-		// range.
+		// The delete claims its range before it logs the Tombstones that name it.
 		f.log.hold(binary.LittleEndian.AppendUint64(
 			binary.LittleEndian.AppendUint64(nil, uint64(f.at(0))),
 			uint64(f.at(20)),
