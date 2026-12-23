@@ -157,6 +157,9 @@ struct BrowseResult {
     /// @brief whether the browse stopped at its limit before the server listed every
     /// child, so references holds only the first ones.
     bool truncated = false;
+    /// @brief the number of children that references leaves out because their string
+    /// identifiers are not valid UTF-8, so no node ID text can name them.
+    std::size_t unnamed = 0;
 };
 
 class Variant {

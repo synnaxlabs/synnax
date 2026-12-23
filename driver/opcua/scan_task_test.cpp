@@ -1688,6 +1688,11 @@ TEST_F(TestScanTask, testHealthCheckParksInvalidNamespaceURI) {
     const auto status = scan(scanner, server);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(status.message, "Failed to resolve node IDs");
+    EXPECT_EQ(
+        status.description,
+        "Node ns=2;s=Tank1 stays unresolved: the URI of its namespace is not valid "
+        "UTF-8."
+    );
     const auto stored = ASSERT_NIL_P(client->opcua.servers.retrieve(server.key));
     EXPECT_TRUE(stored.reads.empty());
     ASSERT_EQ(stored.unresolved.size(), 1);
@@ -1771,6 +1776,77 @@ TEST_F(TestScanTask, testBrowsesStructureMembers) {
     EXPECT_EQ(channels[1]["data_type"], "boolean");
     EXPECT_EQ(channels[2]["field"], "Position");
     motor_server->stop();
+}
+
+/// @brief it should leave out a structure member whose name is not valid UTF-8, and
+/// list the other members with a warning.
+TEST_F(TestScanTask, testBrowseLeavesOutInvalidMemberNames) {
+    auto cfg = testutil::ServerConfig::create_default();
+    cfg.motor = testutil::Motor{.speed = 1.0, .running = true, .position = {}};
+    cfg.motor_running_name = "Run\xFF";
+    testutil::Server motor_server(cfg);
+    ASSERT_TRUE(motor_server.start_and_wait());
+    const auto status = browse_node(
+        ctx,
+        task,
+        conn_pool,
+        store,
+        motor_server.endpoint(),
+        "NS=1;S=TestMotor",
+        ""
+    );
+    ASSERT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(
+        status.description,
+        "Members left out because their names are not valid UTF-8: 1."
+    );
+    const auto &channels = status.details.data.value().at("channels");
+    ASSERT_EQ(channels.size(), 2);
+    EXPECT_EQ(channels[0]["name"], "Speed");
+    EXPECT_EQ(channels[1]["name"], "Position");
+    motor_server.stop();
+}
+
+/// @brief it should list the other nodes, with a warning or a skipped reason, when the
+/// identifier of a node is not valid UTF-8.
+TEST_F(TestScanTask, testBrowseWarnsAboutInvalidIdentifiers) {
+    UA_Double value = 1.0;
+    UA_Variant variant;
+    UA_Variant_setScalar(&variant, &value, &UA_TYPES[UA_TYPES_DOUBLE]);
+    auto cfg = testutil::ServerConfig::create_default();
+    cfg.test_nodes = {
+        {1, "Bad\xFF", &UA_TYPES[UA_TYPES_DOUBLE], variant, "Bad"},
+        {1, "Good", &UA_TYPES[UA_TYPES_DOUBLE], variant, "Good"},
+    };
+    testutil::Server bad_server(cfg);
+    ASSERT_TRUE(bad_server.start_and_wait());
+    const auto has_good = [](const synnax::task::Status &status) {
+        const x::json::json data = status.details.data.value();
+        return std::ranges::any_of(data.at("channels"), [](const auto &ch) {
+            return ch["name"] == "Good";
+        });
+    };
+    const std::string text = "Nodes left out because their identifiers are not "
+                             "valid UTF-8: 1.";
+    const auto browsed = this->run_command(
+        BROWSE_CMD_TYPE,
+        bad_server.endpoint(),
+        {{"node_id", "i=85"}}
+    );
+    EXPECT_EQ(browsed.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(browsed.message, "Failed to list all nodes");
+    EXPECT_EQ(browsed.description, text);
+    EXPECT_TRUE(has_good(browsed));
+    const auto found = this->run_command(
+        BROWSE_VARIABLES_CMD_TYPE,
+        bad_server.endpoint(),
+        {{"node_id", "i=85"}}
+    );
+    ASSERT_EQ(found.variant, synnax::status::VARIANT_SUCCESS) << found.description;
+    EXPECT_TRUE(has_good(found));
+    const x::json::json data = found.details.data.value();
+    EXPECT_TRUE(std::ranges::contains(data.at("skipped"), "NS=0;I=85: " + text));
+    bad_server.stop();
 }
 
 /// @brief it should list the members of a nested structure member.

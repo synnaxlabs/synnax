@@ -820,8 +820,8 @@ TEST_F(ConnectionPoolTest, BrowseListsChildren) {
     EXPECT_EQ(results[0].references[2].node_class, UA_NODECLASS_OBJECT);
 }
 
-/// @brief it should leave out a child whose identifier is not valid UTF-8, and list the
-/// other children.
+/// @brief it should leave out and count a child whose identifier is not valid UTF-8,
+/// and list the other children.
 TEST_F(ConnectionPoolTest, BrowseLeavesOutInvalidIdentifiers) {
     UA_Double value = 1.0;
     UA_Variant variant;
@@ -840,6 +840,7 @@ TEST_F(ConnectionPoolTest, BrowseLeavesOutInvalidIdentifiers) {
     const auto found = names(results[0]);
     EXPECT_TRUE(std::ranges::contains(found, "Good"));
     EXPECT_FALSE(std::ranges::contains(found, "Bad\xFF"));
+    EXPECT_EQ(results[0].unnamed, 1);
 }
 
 /// @brief it should follow continuation points until the server returns every child.
