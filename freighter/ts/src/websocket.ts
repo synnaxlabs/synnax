@@ -552,9 +552,7 @@ export class WebSocketClient extends MiddlewareCollector implements StreamClient
     await this.executeMiddleware(
       { target, protocol: "websocket", params: {}, role: "client" },
       async (ctx: Context): Promise<Context> => {
-        const { [AUTHORIZATION_HEADER_KEY]: _, ...params } = ctx.params;
-        const authorization = ctx.params[AUTHORIZATION_HEADER_KEY] as
-          string | undefined;
+        const { [AUTHORIZATION_HEADER_KEY]: authorization, ...params } = ctx.params;
         const headers: Record<string, string> =
           authorization == null ? {} : { [AUTHORIZATION_HEADER_KEY]: authorization };
         const ws = await this.connector.dial(this.buildURL(target, params), headers);
