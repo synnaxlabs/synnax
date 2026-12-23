@@ -56,11 +56,10 @@ type IteratorConfig struct {
 // Iterator reads the channels of a DB in time order. It is not safe for concurrent use.
 // Each seek, Next, Prev, and SetBounds reads the newest state of the DB, so a write or
 // a delete between two calls shows at the second, and an idle iterator keeps no file
-// that a delete or a compaction frees. On the pointer log, a channel with no segment at
-// the open reads nothing until the first seek or SetBounds after a write of it. A
-// Delete of a channel of the read that holds a segment makes each later seek, Next,
-// Prev, and chunk read fail with ErrChannelNotFound until Close, also when a create
-// makes the key again.
+// that a delete or a compaction frees. A channel with no sample at the open reads
+// nothing until the first seek or SetBounds after a commit of it. A Delete of a channel
+// of the read that holds a segment makes each later seek, Next, Prev, and chunk read
+// fail with ErrChannelNotFound until Close, also when a create makes the key again.
 type Iterator struct {
 	internal []*unary.Iterator
 	// cache is shared by every iterator in internal, so channels on one index resolve
@@ -95,9 +94,9 @@ type Iterator struct {
 	// last check saw.
 	db      *DB
 	deletes uint64
-	// pending holds the channels of a read on the pointer log that held no segment at
-	// the open or at the last take. late is the configuration that take opens them
-	// with, bounds the bounds of the read, and timed the timed channels of the read.
+	// pending holds the channels of a read that join left at the open or at the last
+	// take. late is the configuration that join opens channels with, bounds the bounds
+	// of the read, and timed the timed channels of the read.
 	pending []ChannelKey
 	// untaken is true from an open that left a key whose newest segment only a part
 	// holds to the first take, so the first Next or Prev takes it too. taken holds the

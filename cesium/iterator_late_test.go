@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -150,6 +151,81 @@ var _ = Describe("Late keys of a read", func() {
 			return iter
 		}),
 	)
+
+	// The writer makes the segments of a frame key by key, in the order of the frame.
+	// The gate holds it after the first segment, so the state holds one key only.
+	DescribeTable(
+		"Should show a key and its index together when the read takes its keys between "+
+			"their first segments",
+		func(ctx SpecContext, indexFirst, seek bool) {
+			files := newOpGateFS(xfs.NewMem())
+			db = mustOpenDBOnFS(ctx, files)
+			w := open(ctx, 10, idx, data)
+			frame := func(second telem.TimeStamp) cesium.Frame {
+				keys := []cesium.ChannelKey{data, idx}
+				series := []telem.Series{
+					telem.NewSeriesV(int64(second)),
+					telem.NewSeriesSecondsTSV(second),
+				}
+				if indexFirst {
+					slices.Reverse(keys)
+					slices.Reverse(series)
+				}
+				return telem.MultiFrame(keys, series)
+			}
+			files.arm("create", ".seg")
+			written := make(chan struct{})
+			go func() {
+				defer GinkgoRecover()
+				defer close(written)
+				MustSucceed2(w.Write(ctx, frame(10), nil))
+			}()
+			Eventually(files.waiting).Should(Receive())
+			iter := read(idx, data)
+			// The open puts the view at the end of the bounds.
+			step := iter.Prev
+			if seek {
+				Expect(iter.SeekFirst(ctx)).To(BeFalse())
+				step = iter.Next
+			}
+			close(files.release)
+			Eventually(written).Should(BeClosed())
+			MustSucceed2(w.Commit(ctx, nil))
+			step(ctx, telem.TimeSpanMax)
+			Expect(iter.Error()).To(Succeed())
+			Expect(iter.Value().Get(data).Len()).
+				To(Equal(iter.Value().Get(idx).Len()))
+			Expect(iter.SeekFirst(ctx)).To(BeTrue())
+			Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+			Expect(iter.Value().Get(idx).Len()).To(BeEquivalentTo(1))
+			Expect(valuesOf(iter, data)).To(Equal([]int64{10}))
+			Expect(w.Close(ctx)).To(Succeed())
+		},
+		Entry("at a seek, with the data first", false, true),
+		Entry("at a seek, with the index first", true, true),
+		Entry("at the open, with the data first", false, false),
+		Entry("at the open, with the index first", true, false),
+	)
+
+	It("Should read a key from its first commit when its index held a sample at the "+
+		"open", func(ctx SpecContext) {
+		store(ctx, 10, idx)
+		w := open(ctx, 30, idx, data)
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(
+			[]cesium.ChannelKey{idx, data},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(30, 31),
+				telem.NewSeriesV[int64](30, 31),
+			},
+		), nil))
+		iter := read(data, idx)
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+		Expect(iter.Value().Get(idx).Len()).To(BeEquivalentTo(4))
+		Expect(valuesOf(iter, data)).To(Equal([]int64{30, 31}))
+		Expect(w.Close(ctx)).To(Succeed())
+	})
 
 	It(
 		"Should keep the stamps of a key with samples on two clocks when a late key joins "+

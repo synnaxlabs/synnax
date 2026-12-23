@@ -412,6 +412,16 @@ func (v *logView) load() {
 	v.cur, v.at, v.loaded = count, loaded, true
 }
 
+// peek returns the Channel of each of keys, from one load of the state. The next peek
+// or load of v overwrites them. They hold no count, so the caller must not read their
+// files
+// or their parts.
+func (v *logView) peek(keys []ChannelKey) []*state.Channel {
+	v.next = slices.Grow(v.next[:0], len(keys))[:len(keys)]
+	v.e.state.Load(keys, v.next)
+	return v.next
+}
+
 // takeKept takes back the load that the last park kept when count, which the load
 // registered, is the count that the kept load returned, and reports whether it did. The
 // count only grows, so an equal count means that the state published nothing since the
