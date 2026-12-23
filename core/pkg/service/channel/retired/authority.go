@@ -91,6 +91,9 @@ type call struct {
 	waits bool
 	// late is true when the call acts after those of its moment that are not late.
 	late bool
+	// fails is the text of the expression before the call when it can give no value for
+	// a sample, so the call can act later than the others of its trigger.
+	fails string
 }
 
 // copies reports whether the program can make another call beside c. A copy of its flow
@@ -128,8 +131,32 @@ func (a authority) node(key string) int {
 	})
 }
 
-// moments returns the indices of the calls that act together, for each trigger.
-func (a authority) moments() [][]int {
+// maxParts is the most parts of one trigger that can act apart.
+const maxParts = 8
+
+// moments returns the indices of the calls that can act together, or false when there
+// are too many. A call acts once, at the first value that it gets. So the calls behind
+// an expression that can fail can act later than the others of their trigger, and there
+// is a moment for each set of such parts.
+func (a authority) moments() ([][]int, bool) {
+	var out [][]int
+	for _, together := range a.triggered() {
+		part := func(i, _ int) string { return a.calls[i].fails }
+		parts := lo.Uniq(lo.Map(together, part))
+		if len(parts) > maxParts {
+			return nil, false
+		}
+		for left := range 1<<len(parts) - 1 {
+			out = append(out, lo.Filter(together, func(i, _ int) bool {
+				return left&(1<<slices.Index(parts, part(i, 0))) == 0
+			}))
+		}
+	}
+	return out, true
+}
+
+// triggered returns the indices of the calls of each trigger.
+func (a authority) triggered() [][]int {
 	var out [][]int
 	at := make(map[string]int)
 	for i, c := range a.calls {
@@ -148,10 +175,17 @@ func (a authority) moments() [][]int {
 
 // last returns the index of the call that gives k its level in moment, or -1.
 func (a authority) last(moment []int, k channel.Key) int {
+	return a.latest(moment, func(i int) bool {
+		return a.calls[i].key == k || a.calls[i].key == 0
+	})
+}
+
+// latest returns the index of the call of moment that acts last of those that match, or
+// -1.
+func (a authority) latest(moment []int, match func(i int) bool) int {
 	last := -1
 	for _, i := range moment {
-		if c := a.calls[i]; (c.key == k || c.key == 0) &&
-			(last < 0 || c.late || !a.calls[last].late) {
+		if match(i) && (last < 0 || a.calls[i].late || !a.calls[last].late) {
 			last = i
 		}
 	}
@@ -170,14 +204,17 @@ func fixed(v int) level {
 	return level{lo: v, hi: v, text: strconv.Itoa(v), moment: -1}
 }
 
-// given returns the level that the call at index i sets in moment.
-func (a authority) given(i, moment int) level {
-	c := a.calls[i]
-	if c.level.constant() {
-		return fixed(c.level.lo)
+// given returns the level that a call with the text value sets in moment.
+func given(value string, moment int) level {
+	l := levelOf(value)
+	if l.constant() {
+		return fixed(l.lo)
 	}
-	return level{levels: c.level, text: c.value, moment: moment}
+	return level{levels: l, text: value, moment: moment}
 }
+
+// given returns the level that the call at index i sets in moment.
+func (a authority) given(i, moment int) level { return given(a.calls[i].value, moment) }
 
 // lower returns the lower one of a and b, or false when that is not known.
 func lower(a, b level) (level, bool) {
@@ -309,7 +346,10 @@ func (l limit) leaves(
 // keep adds to p the calls that give u its levels of v0.62, or returns false when no
 // text does. A call can give one level only, so a moment that leaves two has none.
 func (l limit) keep(p *levelPlan, u User) bool {
-	moments := l.moments()
+	moments, ok := l.moments()
+	if !ok {
+		return false
+	}
 	states, ok := l.states(moments)
 	if !ok {
 		return false
@@ -332,32 +372,55 @@ func (l limit) keep(p *levelPlan, u User) bool {
 			p.calls[step] = []setting{{user: u, value: to.text}}
 		}
 	}
-	// A call of two moments has one level, which must be right in both.
+	// A call can act in more than one moment, and its level must be right in each.
 	for m, moment := range moments {
-		to, one, _ := l.leaves(states, moment, m)
-		for _, i := range moment {
-			given := lo.FilterMap(p.calls[i], func(s setting, _ int) (string, bool) {
-				return s.value, s.user.Key == u.Key
-			})
-			if v, ok := p.lowered[i]; ok && l.calls[i].key == u.Key {
-				given = append(given, v)
-			}
-			if len(l.calls[i].triggers) > 1 && len(given) > 0 &&
-				(!one || !lo.Every([]string{to.text}, given)) {
-				return false
-			}
+		to, one, stays := l.leaves(states, moment, m)
+		if value, ok := l.gives(p, u, moment); ok {
+			stays = one && to == given(value, m)
+		}
+		if !stays {
+			return false
 		}
 	}
 	return true
 }
 
+// gives returns the text of the level that the calls of p give u in moment, or false
+// when none does.
+func (l limit) gives(p *levelPlan, u User, moment []int) (string, bool) {
+	value := func(i int) (string, bool) {
+		if s, ok := lo.Find(p.calls[i], func(s setting) bool {
+			return s.user.Key == u.Key
+		}); ok {
+			return s.value, true
+		}
+		if v, ok := p.lowered[i]; ok && l.calls[i].key == u.Key {
+			return v, true
+		}
+		key := l.calls[i].key
+		return l.calls[i].value, key == 0 || (key == u.Key && l.held)
+	}
+	last := l.latest(moment, func(i int) bool {
+		_, ok := value(i)
+		return ok
+	})
+	if last < 0 {
+		return "", false
+	}
+	return value(last)
+}
+
 // set makes moment leave u the level to, or returns false when no text does.
 func (l limit) set(p *levelPlan, u User, moment []int, to level) bool {
-	if own := l.last(moment, l.user); own >= 0 && l.calls[own].key != 0 {
+	at, own := l.last(moment, l.time), l.last(moment, l.user)
+	// The level of a call that can fail goes in its place, not in a call that acts
+	// without it.
+	alone := at >= 0 && l.calls[at].key == l.time && l.calls[at].fails != "" &&
+		l.latest(moment, func(i int) bool { return i == at || i == own }) == at
+	if own >= 0 && l.calls[own].key != 0 && !alone {
 		p.lowered[own] = to.text
 		return true
 	}
-	at := l.last(moment, l.time)
 	if at < 0 {
 		at = moment[max(0, slices.IndexFunc(moment, func(i int) bool {
 			return l.calls[i].copies()
@@ -525,10 +588,17 @@ func (s *source) call(fn parser.IFunctionContext, at *symbol.Symbol) call {
 		c.triggers, c.waits = []string{s.moment(c.start)}, true
 	default:
 		from := string(s.runes[c.start:c.begin])
+		// The value of an expression comes after the one of the channel that it reads.
+		c.late = !slices.ContainsFunc(s.names, func(ref text.Reference) bool {
+			return ref.Start == c.start && ref.End == c.sourceEnd
+		})
 		if key := s.reads(c.start, c.sourceEnd); key != 0 &&
 			!hasCall(before) && flow.GetChildCount() == 3 &&
 			flow.FlowOperator(0).ARROW() != nil {
 			from = fmt.Sprintf("channel %d", key)
+			if canFail(before) {
+				c.fails = before.GetText()
+			}
 		}
 		c.triggers = []string{scope + from}
 	}
@@ -536,6 +606,34 @@ func (s *source) call(fn parser.IFunctionContext, at *symbol.Symbol) call {
 		flow.GetChildren()[:flow.GetChildCount()-1], hasCall,
 	)
 	return c
+}
+
+// isNumber reports whether e is a number above zero.
+func isNumber[T antlr.ParserRuleContext](e T) bool {
+	return constant.MatchString(e.GetText())
+}
+
+// canFail reports whether the expression tree can give no value for a sample: one with
+// an index, a series, a division by what is not a number, or a sum that can be of
+// strings.
+func canFail(tree antlr.Tree) bool {
+	switch tree := tree.(type) {
+	case parser.IIndexOrSliceContext, parser.ISeriesLiteralContext:
+		return true
+	case parser.IMultiplicativeExpressionContext:
+		for i, child := range tree.GetChildren() {
+			if op, ok := child.(antlr.TerminalNode); ok && op.GetText() != "*" &&
+				!isNumber(tree.UnaryExpression((i+1)/2)) {
+				return true
+			}
+		}
+	case parser.IAdditiveExpressionContext:
+		if len(tree.AllPLUS()) > 0 &&
+			!slices.ContainsFunc(tree.AllMultiplicativeExpression(), isNumber) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(tree.GetChildren(), canFail)
 }
 
 // moment returns the trigger of the calls that act with the statement at start.
