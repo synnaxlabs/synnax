@@ -518,7 +518,7 @@ func (c *conversion) names(ctx context.Context, resolver symbol.Resolver) error 
 			continue
 		}
 		edit, ok := c.edit(st, p)
-		ok = ok && !(st.taken && st.role == roleRead)
+		ok = ok && (!st.taken || st.role != roleRead)
 		switch {
 		case ok:
 			c.changes = append(c.changes, change{
@@ -536,11 +536,10 @@ func (c *conversion) names(ctx context.Context, resolver symbol.Resolver) error 
 	return nil
 }
 
-// retype gives in, an input that takes a retired channel, the data channel in its
-// place: each call names the data channel, in gets the data type of it, and each read
-// of
-// in becomes time.of. The calls stay when one of them gives in a channel with another
-// data type or a channel that does not go, or when the function writes in.
+// retype gives in, an input that takes a retired channel, the data channel in place of
+// it: each call names the data channel, in gets its data type, and each read of in
+// becomes time.of. The calls stay when one of them gives in another data type or a
+// channel that does not go, or when the function writes in.
 func (c *conversion) retype(
 	ctx context.Context, resolver symbol.Resolver, in *symbol.Symbol,
 ) error {
