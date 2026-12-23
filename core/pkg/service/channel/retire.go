@@ -74,7 +74,8 @@ func RetiringIndexes(facts map[Key]IndexFact, stored []cesium.StoredKey) Keys {
 //
 // kept maps an index of keys to the channel, in the same folder, that takes its name.
 // When no channel can have the path of the index any more, or gone holds the index, it
-// takes the first free name after that: the name with _2, _3, and so on.
+// takes FreeName. An index of gone that is not in keys stays, and takes FreeName
+// itself.
 //
 // extra maps an index of keys to a channel of CreateExtra in the same transaction. The
 // next Service.CopyExtraTimes after the commit copies the stamps of the index that time
@@ -85,6 +86,9 @@ func (w Writer) RetireIndexes(
 	kept, extra map[Key]Key,
 	gone set.Set[Key],
 ) error {
+	if err := w.leaveNames(ctx, gone.Difference(set.New(keys...)).Slice()); err != nil {
+		return err
+	}
 	if len(keys) == 0 {
 		return nil
 	}
@@ -157,6 +161,16 @@ func (w Writer) createRetired(
 	return w.svc.retiredClocks.NewCreate().Entries(&clocks).Exec(ctx, w.tx)
 }
 
+// FreeName returns the first free name after the one of the channel with key in its
+// folder: the name with _2, _3, and so on.
+func (w Writer) FreeName(ctx context.Context, key Key) (string, error) {
+	ch, err := w.index(ctx, key)
+	if err != nil {
+		return "", err
+	}
+	return w.freeName(ctx, ch.Name, ch.Group)
+}
+
 // ExtraName returns the name that CreateExtra gives the channel for the index with key:
 // the name of the index with _extra, or the first free name after that in its folder.
 func (w Writer) ExtraName(ctx context.Context, key Key) (string, error) {
@@ -207,6 +221,26 @@ func (w Writer) index(ctx context.Context, key Key) (Channel, error) {
 	var ch Channel
 	err := w.svc.NewRetrieve().Where(MatchKeys(key)).Entry(&ch).Exec(ctx, w.tx)
 	return ch, err
+}
+
+// leaveNames gives each channel of keys its FreeName.
+func (w Writer) leaveNames(ctx context.Context, keys Keys) error {
+	for _, key := range keys {
+		name, err := w.FreeName(ctx, key)
+		if err != nil {
+			return err
+		}
+		if err = w.svc.table.NewUpdate().
+			Where(gorp.MatchKeys[Key, *Channel](key)).
+			Change(func(_ gorp.Context, c *Channel) *Channel {
+				c.Name = name
+				return c
+			}).
+			Exec(ctx, w.tx); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // takeNames gives each channel that kept maps one of retired to the name of the retired

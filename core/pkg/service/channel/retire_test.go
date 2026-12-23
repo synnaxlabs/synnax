@@ -356,6 +356,21 @@ var _ = Describe("RetireIndexes", func() {
 		Entry("a name that a stopped program uses", "daq_time", "daq_time_2", true),
 	)
 
+	It("Should give an index that stays FreeName when a program must not find it", func(
+		ctx SpecContext,
+	) {
+		Expect(inTx(ctx, func(w channel.Writer) error {
+			Expect(
+				MustSucceed(w.FreeName(ctx, index.Key())),
+			).To(Equal(index.Name + "_2"))
+			return w.RetireIndexes(ctx, nil, nil, nil, set.New(index.Key()))
+		})).To(Succeed())
+		var got channel.Channel
+		Expect(svc.NewRetrieve().Where(channel.MatchKeys(index.Key())).Entry(&got).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(got.Name).To(Equal(index.Name + "_2"))
+	})
+
 	It("Should take the channels out of the count of the channel limit", func(
 		ctx SpecContext,
 	) {

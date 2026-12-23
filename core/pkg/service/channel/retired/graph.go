@@ -126,6 +126,10 @@ func convertGraph(
 		}
 		site := Site{Source: -1, Node: u.node}
 		switch {
+		case p.stays(u.role != roleWrite):
+			if u.role != roleWrite {
+				res.Stays = append(res.Stays, Stop{Site: site, Channel: p.channel})
+			}
 		case p.extra && u.role == roleWrite:
 			// Retarget moves the node once the new channel has a key.
 		case u.role == roleWrite:
@@ -144,6 +148,16 @@ func convertGraph(
 			res.Stops = append(res.Stops, Stop{
 				Site: site, Channel: p.channel, Input: true, Source: p.source,
 			})
+		}
+	}
+	for _, u := range uses {
+		if slices.ContainsFunc(res.Stops, func(s Stop) bool {
+			return s.Node == u.node && s.Channel.Key == u.key
+		}) {
+			// A node with the key of a deleted channel compiles, but null does not.
+			inputs := maps.Clone(g.Inputs[u.node])
+			inputs[u.param] = nil
+			g.Inputs[u.node] = inputs
 		}
 	}
 	return g

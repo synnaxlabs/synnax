@@ -98,6 +98,7 @@ func (r indexRetirement) migration() gorp.Migration {
 				facts:           facts,
 				users:           usersOf(facts),
 				kept:            make(map[channel.Key]channel.Key),
+				stays:           make(set.Set[channel.Key]),
 				gone:            make(set.Set[channel.Key]),
 				extra:           make(map[channel.Key]channel.Key),
 				owed:            make(map[channel.Key]channel.Key),
@@ -132,6 +133,8 @@ type retirePass struct {
 	// kept maps each index that a record reads to the calculated channel that takes its
 	// place.
 	kept map[channel.Key]channel.Key
+	// stays holds each index that stays and timed a channel.
+	stays set.Set[channel.Key]
 	// gone are the indexes whose name no channel takes, since a program must stop on
 	// each.
 	gone set.Set[channel.Key]
@@ -159,7 +162,8 @@ func (p *retirePass) exec(
 	}
 	// The plots go first: a plot against an index needs no calculated channel, and the
 	// move of a plot would put its x-axis on one.
-	if err = p.plots.NewWriter(p.tx).ClearX(ctx, retiring); err != nil {
+	if err = p.plots.NewWriter(p.tx).
+		ClearX(ctx, slices.Concat(retiring, p.stays.Slice())); err != nil {
 		return err
 	}
 	if _, effects, err = p.channels.PlanDelete(ctx, p.tx, retiring); err != nil {
@@ -334,6 +338,12 @@ func (p *retirePass) stay(
 		}
 		if err = w.Delete(ctx, key, false); err != nil {
 			return err
+		}
+		staying.Remove(key)
+	}
+	for key := range staying {
+		if len(p.users[key]) > 0 {
+			p.stays.Add(key)
 		}
 	}
 	return nil
