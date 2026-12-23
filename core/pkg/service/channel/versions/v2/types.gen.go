@@ -32,9 +32,8 @@ type Key = v1.Key
 // channel key within a node. Combined with a node.Key to form the global channel Key.
 type LocalKey = v1.LocalKey
 
-// Name is a human-readable name for a channel. Must start with a letter or underscore
-// and contain only letters, digits, and underscores. Names are not guaranteed to be
-// unique across channels.
+// Name is a human-readable name for a channel. It can hold any visible text, but no '.'
+// and no invisible character. A name is unique in its group.
 type Name = v1.Name
 
 // CommandStatePair is the pair of channels that writes to one port.
@@ -102,8 +101,7 @@ type Where struct {
 	IsIndex *filter.Bool `json:"is_index,omitzero" msgpack:"is_index,omitempty"`
 	// Builtin matches the built-in channels, or every other channel when false.
 	Builtin *filter.Bool `json:"builtin,omitzero" msgpack:"builtin,omitempty"`
-	// Virtual matches virtual channels, or every other channel when false. The channel
-	// API counts the output of a calculation as not virtual.
+	// Virtual matches virtual channels, or every other channel when false.
 	Virtual *bool `json:"virtual,omitzero" msgpack:"virtual,omitempty"`
 	// Path matches the channels at full paths: the names of the folders from the top,
 	// then the channel's name, joined by '.'.
@@ -115,6 +113,13 @@ type Where struct {
 	Within []group.Key `json:"within,omitzero" msgpack:"within,omitempty"`
 	// Grouped matches the channels in a group, or in no group when false.
 	Grouped *bool `json:"grouped,omitzero" msgpack:"grouped,omitempty"`
+	// Calculated matches the channels that calculations write, or every other channel
+	// when false. It counts every calculation, also one that the subject cannot
+	// retrieve.
+	Calculated *bool `json:"calculated,omitzero" msgpack:"calculated,omitempty"`
+	// Used matches channels that a record reads or writes through a stored link, or
+	// channels with no such link when false. Records the caller cannot retrieve count.
+	Used *filter.Bool `json:"used,omitzero" msgpack:"used,omitempty"`
 }
 
 // Tombstone keeps the path of a deleted channel that a display still holds, so a

@@ -66,3 +66,16 @@ type Column = v7.Column
 // Tables support multiple columns, channel data sources, and customizable formatting
 // options.
 type Table = v7.Table
+
+// SparklineStyle is how a sparkline draws its samples.
+type SparklineStyle = v7.SparklineStyle
+
+const (
+	// SparklineStyleLine draws a line.
+	SparklineStyleLine SparklineStyle = v7.SparklineStyleLine
+	// SparklineStyleArea draws a line and fills the space under it.
+	SparklineStyleArea SparklineStyle = v7.SparklineStyleArea
+)
+
+// Sparkline is a small plot of recent samples, which a value cell draws.
+type Sparkline = v7.Sparkline

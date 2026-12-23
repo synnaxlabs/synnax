@@ -115,24 +115,22 @@ const renderEditor = async (
 
 /**
  * Renders the editor for a client whose reads of the tasks that use an ICD fail until
- * the test finishes. Returns once the editor logged the failed read.
+ * the test finishes. Returns once a read of the uses failed. The cache retries the read
+ * and reports it only after the retries, so the editor never learns the uses.
  */
 const renderWithoutUses = async (ic: icd.ICD): Promise<void> => {
-  const error = vi.spyOn(console, "error").mockImplementation(() => {});
-  const failed = new Error("uses lookup failed");
+  vi.spyOn(console, "error").mockImplementation(() => {});
   const c = createTestClient();
-  failRequests(
+  const { failed } = failRequests(
     c,
     (target, req) =>
       target === "/icd/retrieve" &&
       icd.retrieveRequestZ.parse(req).includeUses === true,
-    failed,
+    new Error("uses lookup failed"),
   );
   await renderEditor(ic, c, [], undefined, false, false);
   await screen.findByRole("button", { name: "Import" });
-  await waitFor(() =>
-    expect(error).toHaveBeenCalledWith(expect.objectContaining({ cause: failed })),
-  );
+  await waitFor(() => expect(failed()).toBeGreaterThan(0));
 };
 
 const cell = (column: string, row: number): HTMLInputElement =>
@@ -166,6 +164,7 @@ const createMessage = (
   key: uuid.create(),
   name,
   payload: { format: "binary", fields },
+  replies: [],
 });
 
 const createJSONBase = (name: string, pointer: string) => ({
@@ -186,12 +185,14 @@ const createJSONMessage = (fields: icd.JSONField[]): icd.Message => ({
   key: uuid.create(),
   name: "Reading",
   payload: { format: "json", fields },
+  replies: [],
 });
 
 const createTextMessage = (): icd.Message => ({
   key: uuid.create(),
   name: "Line",
   payload: { format: "text", delimiter: ",", prefix: "", fields: [] },
+  replies: [],
 });
 
 const retrieveMessage = async (key: icd.Key): Promise<icd.Message> => {
@@ -629,6 +630,7 @@ describe("ICD editor", () => {
             extended: false,
             fd: false,
             bitrateSwitched: false,
+            transport: { type: "frame" },
           },
         },
       },
@@ -703,6 +705,7 @@ describe("ICD editor", () => {
             extended: false,
             fd: true,
             bitrateSwitched: true,
+            transport: { type: "frame" },
           },
         },
       },
@@ -824,7 +827,10 @@ describe("ICD editor", () => {
   });
 
   describe("CAN identifier", () => {
-    const renderCAN = async (extended: boolean = false): Promise<icd.ICD> => {
+    const renderCAN = async (
+      extended: boolean = false,
+      transport: icd.TransportType = "frame",
+    ): Promise<icd.ICD> => {
       const ic = await createICD([
         {
           ...createMessage([]),
@@ -837,6 +843,7 @@ describe("ICD editor", () => {
               extended,
               fd: false,
               bitrateSwitched: false,
+              transport: { type: transport },
             },
           },
         },
@@ -909,6 +916,73 @@ describe("ICD editor", () => {
       await pressInPage(id, "Escape");
       await waitFor(() => expect(id.value).toBe("0x100"));
       expect(id.getAttribute("aria-invalid")).toBeNull();
+    });
+
+    it.each([
+      ["J1939", "j1939"],
+      ["NMEA 2000 fast packet", "fast_packet"],
+    ])(
+      "should store %s with an extended ID and no CAN FD, and lock both",
+      async (name, type) => {
+        const ic = await renderCAN();
+        const fd = screen.getByLabelText<HTMLInputElement>("CAN FD");
+        fireEvent.click(fd);
+        await waitFor(() => expect(fd.checked).toBe(true));
+        fireEvent.click(screen.getByLabelText("Bitrate switch"));
+        await waitFor(async () =>
+          expect((await retrieveMessage(ic.key)).payload).toMatchObject({
+            identifier: { fd: true, bitrateSwitched: true },
+          }),
+        );
+        fireEvent.click(screen.getByRole("button", { name }));
+        await waitFor(async () =>
+          expect((await retrieveMessage(ic.key)).payload).toMatchObject({
+            identifier: {
+              id: 0x100,
+              extended: true,
+              fd: false,
+              bitrateSwitched: false,
+              transport: { type },
+            },
+          }),
+        );
+        expect(screen.getByLabelText("Extended ID")).toHaveProperty("disabled", true);
+        expect(fd.disabled).toBe(true);
+      },
+    );
+
+    it("should unlock the frame flags when the transport is a single frame again", async () => {
+      const ic = await renderCAN(true);
+      fireEvent.click(screen.getByRole("button", { name: "J1939" }));
+      const fd = screen.getByLabelText<HTMLInputElement>("CAN FD");
+      await waitFor(() => expect(fd.disabled).toBe(true));
+      fireEvent.click(screen.getByRole("button", { name: "Single frame" }));
+      await waitFor(() => expect(fd.disabled).toBe(false));
+      expect(screen.getByLabelText("Extended ID")).toHaveProperty("disabled", false);
+      await waitFor(async () =>
+        expect((await retrieveMessage(ic.key)).payload).toMatchObject({
+          identifier: { extended: true, transport: { type: "frame" } },
+        }),
+      );
+    });
+
+    it("should let a person fix a J1939 message that another client saved with a standard ID", async () => {
+      const ic = await renderCAN(false, "j1939");
+      await screen.findByText("a J1939 message needs an extended identifier");
+      const extended = screen.getByLabelText<HTMLInputElement>("Extended ID");
+      expect(extended.disabled).toBe(false);
+      fireEvent.click(extended);
+      await waitFor(async () =>
+        expect((await retrieveMessage(ic.key)).payload).toMatchObject({
+          identifier: { extended: true, transport: { type: "j1939" } },
+        }),
+      );
+      expect(extended.disabled).toBe(true);
+      await waitFor(() =>
+        expect(
+          screen.queryByText("a J1939 message needs an extended identifier"),
+        ).toBeNull(),
+      );
     });
 
     it("should refuse a mask that is not a hex number", async () => {
@@ -1078,6 +1152,50 @@ describe("ICD editor", () => {
         expect((await retrieveMessage(ic.key)).payload.format).toBe("json"),
       );
     });
+  });
+
+  it("should take the replies of a removed message out of the other messages", async () => {
+    const reading = createMessage([], "Reading");
+    const status = createMessage([], "Status");
+    const query = { ...createMessage([], "Query"), replies: [reading.key, status.key] };
+    const ic = await createICD([reading, status, query]);
+    await renderEditor(ic);
+    await removeFromContextMenu(await findMessageItem("Reading"));
+    await waitFor(async () => {
+      const { messages } = await client.icds.retrieve({ key: ic.key });
+      expect(messages.map(({ name, replies }) => ({ name, replies }))).toEqual([
+        { name: "Status", replies: [] },
+        { name: "Query", replies: [status.key] },
+      ]);
+    });
+  });
+
+  it("should name the replies of a message from the other messages", async () => {
+    const query = createMessage([], "Query");
+    const reading = createMessage([], "Reading");
+    const ic = await createICD([query, reading]);
+    await renderEditor(ic, client, [query.key]);
+    fireEvent.click(await screen.findByRole("button", { name: /^Replies/ }));
+    expect(screen.queryByRole("option", { name: "Query" })).toBeNull();
+    fireEvent.click(await screen.findByRole("option", { name: "Reading" }));
+    await waitFor(async () =>
+      expect((await retrieveMessage(ic.key)).replies).toEqual([reading.key]),
+    );
+  });
+
+  it("should store the reply time of a message", async () => {
+    const ic = await createICD([createMessage([])]);
+    await renderEditor(ic);
+    expect(await screen.findByLabelText<HTMLInputElement>("Reply time")).toHaveProperty(
+      "placeholder",
+      "100 ms",
+    );
+    await typeCycle("Reply time", "250");
+    await waitFor(async () =>
+      expect((await retrieveMessage(ic.key)).replyTime).toEqual(
+        TimeSpan.milliseconds(250),
+      ),
+    );
   });
 
   it.each([
@@ -1496,6 +1614,7 @@ describe("ICD editor", () => {
             },
           ],
         },
+        replies: [],
       } satisfies icd.Message,
     },
   ])("should keep and mark $kind default that is not a number", async ({ message }) => {
@@ -2418,6 +2537,7 @@ describe("ICD editor", () => {
         key: uuid.create(),
         name: "Line",
         payload: { format: "text", delimiter: ",", prefix: "", fields: [speed] },
+        replies: [],
       },
     ]);
     await renderEditor(ic);
@@ -2453,6 +2573,80 @@ describe("ICD editor", () => {
     picker.selectFiles([fakePickedFile("engine.csv", ENGINE_CSV)]);
     await findMessageItem("Engine");
     expect(cell("Name", 1).value).toBe("Rpm");
+  });
+
+  describe("HTTP request", () => {
+    /** Creates an ICD of one JSON message that a task sends as the request. */
+    const createRequestICD = async (
+      http?: Partial<icd.HTTPRequest>,
+    ): Promise<{ ic: icd.ICD; message: icd.Message }> => {
+      const message = icd.messageZ.parse({
+        name: "Poll",
+        payload: { format: "json" },
+        http: http == null ? undefined : icd.httpRequestZ.parse(http),
+      });
+      return { ic: await createICD([message]), message };
+    };
+
+    it("should store the method, path, and idempotence of the request of a message", async () => {
+      const { ic, message } = await createRequestICD({ path: "/a" });
+      await renderEditor(ic, client, [message.key]);
+      await screen.findByText("HTTP request");
+      await pick(/^Method/, "POST");
+      await typeText(/^Path/, "/units/{unit}");
+      fireEvent.click(screen.getByRole("checkbox", { name: "Idempotent" }));
+      await waitFor(async () =>
+        expect((await retrieveStored(ic.key)).messages[0].http).toEqual({
+          method: "POST",
+          path: "/units/{unit}",
+          parameters: [],
+          idempotent: true,
+        }),
+      );
+    });
+
+    it("should store a parameter with its name, location, and default", async () => {
+      const { ic, message } = await createRequestICD({ path: "/units/{unit}" });
+      await renderEditor(ic, client, [message.key]);
+      fireEvent.click(await screen.findByRole("button", { name: "Add parameter" }));
+      await commit("Name", 1, "unit");
+      await pick(/^Location 1/, "Path");
+      await commit("Default", 1, "pump");
+      await waitFor(async () =>
+        expect((await retrieveStored(ic.key)).messages[0].http?.parameters).toEqual([
+          { key: expect.any(String), name: "unit", location: "path", default: "pump" },
+        ]),
+      );
+      await commit("Default", 1, "");
+      await waitFor(async () => {
+        const [parameter] = (await retrieveStored(ic.key)).messages[0].http
+          ?.parameters ?? [undefined];
+        expect(parameter).toMatchObject({ name: "unit", location: "path" });
+        expect(parameter?.default).toBeUndefined();
+      });
+    });
+
+    it("should remove a parameter of the request", async () => {
+      const unit = icd.httpParameterZ.parse({ name: "unit", location: "path" });
+      const page = icd.httpParameterZ.parse({ name: "page", location: "query" });
+      const { ic, message } = await createRequestICD({ parameters: [unit, page] });
+      await renderEditor(ic, client, [message.key]);
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Remove parameter 1" }),
+      );
+      await waitFor(async () =>
+        expect((await retrieveStored(ic.key)).messages[0].http?.parameters).toEqual([
+          page,
+        ]),
+      );
+    });
+
+    it("should show no HTTP request for a message that no endpoint sends", async () => {
+      const { ic, message } = await createRequestICD();
+      await renderEditor(ic, client, [message.key]);
+      await screen.findByText("Message");
+      expect(screen.queryByText("HTTP request")).toBeNull();
+    });
   });
 
   describe("framing", () => {

@@ -220,17 +220,31 @@ describe("log/aether/Log", () => {
       );
     });
 
-    it("should center the ink box within the row", () => {
-      const { leaf, recorder } = measure(metrics(8, 2));
-      // inkTop = fontAscent - actualAscent = 10 - 8 = 2
-      // inkHeight = actualAscent + actualDescent = 8 + 2 = 10
-      expect(selectionY(recorder)).toBeCloseTo(6 + 2 - (leaf.lineHeight - 10) / 2);
+    it("should draw the selection band over the row of its entry", () => {
+      const entries = Array.from({ length: 10 }, (_, i) => makeEntry(i));
+      const overrides = { selectionStart: 3, selectionEnd: 3, timestampsHidden: true };
+      const { leaf, recorder } = setup(entries, REGION_500, overrides);
+      recorder.clear();
+      leaf.render();
+      const band = recorder.lower2d.calls.find(
+        ({ op, args }) => op === "rect" && args[2] === box.width(REGION_500),
+      );
+      assert(band != null);
+      const row = leaf.layout().rows.findIndex((r) => r.entry === 3 && r.day !== true);
+      const [x, y, width, height] = band.args as number[];
+      expect({ x, y, width, height }).toEqual({
+        x: box.left(REGION_500),
+        y: box.top(REGION_500) + 6 + row * leaf.lineHeight,
+        width: box.width(REGION_500),
+        height: leaf.lineHeight,
+      });
     });
 
-    it("should offset by the ink top when the row exactly fits the ink", () => {
-      const { leaf } = setup();
-      const { recorder } = measure(metrics(leaf.lineHeight - 2, 2));
-      expect(selectionY(recorder)).toBeCloseTo(6 + 12 - leaf.lineHeight);
+    it("should center the ink in its row", () => {
+      const { leaf, recorder } = measure(metrics(8, 2));
+      const [prefix] = recorder.lower2d.calls.filter(({ op }) => op === "fillText");
+      const inkTop = Number(prefix.args[2]) - 8;
+      expect(inkTop + 10 / 2).toBeCloseTo(selectionY(recorder) + leaf.lineHeight / 2);
     });
 
     it("should set the code font before measuring", () => {
@@ -460,78 +474,74 @@ describe("log/aether/Log", () => {
     });
   });
 
-  describe("unread", () => {
-    const pausedAfter = (streamedLines: number) => {
+  describe("unseen", () => {
+    const paused = () => {
       const entries = Array.from({ length: 100 }, (_, i) => makeEntry(i));
       const result = setup(entries);
-      result.source.streamedLines = streamedLines;
       result.updateState({ scrolling: false, empty: false });
-      result.updateState({ scrolling: true, empty: false });
+      result.leaf.hold(true);
       return result;
     };
 
-    it("should mark lines that stream in while paused", () => {
-      const { leaf, source } = pausedAfter(40);
-      expect(leaf.state.unread).toBe(false);
-      source.streamedLines = 47;
+    const arrive = (source: logTest.MockSource): void => {
+      source.streamedIn = true;
       source.notify();
-      expect(leaf.state.unread).toBe(true);
+    };
+
+    it("should mark lines that stream in while paused", () => {
+      const { leaf, source } = paused();
+      expect(leaf.state.unseen).toBe(false);
+      arrive(source);
+      expect(leaf.state.unseen).toBe(true);
     });
 
-    it("should mark nothing while live", () => {
+    it("should stay clear while live", () => {
       const { leaf, source, updateState } = setup([makeEntry(0)]);
       updateState({ scrolling: false, empty: false });
-      source.streamedLines = 5;
-      source.notify();
-      expect(leaf.state.unread).toBe(false);
+      arrive(source);
+      expect(leaf.state.unseen).toBe(false);
     });
 
-    it("should clear the mark on resume", () => {
-      const { leaf, source, updateState } = pausedAfter(0);
-      source.streamedLines = 3;
+    it("should stay marked after a change without new lines", () => {
+      const { leaf, source } = paused();
+      arrive(source);
       source.notify();
+      expect(leaf.state.unseen).toBe(true);
+    });
+
+    it("should clear on resume", () => {
+      const { leaf, source } = paused();
+      arrive(source);
+      leaf.hold(false);
+      expect(leaf.state.unseen).toBe(false);
+    });
+
+    it("should clear when a scroll reaches the newest line", () => {
+      const { leaf, source } = paused();
+      leaf.wheel(-10 * leaf.lineHeight);
+      arrive(source);
+      expect(leaf.state.unseen).toBe(true);
+      leaf.wheel(20 * leaf.lineHeight);
+      expect(leaf.state.scrolling).toBe(false);
+      expect(leaf.state.unseen).toBe(false);
+    });
+
+    it("should not mark lines that arrived before the pause", () => {
+      const { leaf, source, updateState } = setup([makeEntry(0)]);
       updateState({ scrolling: false, empty: false });
-      expect(leaf.state.unread).toBe(false);
+      arrive(source);
+      leaf.hold(true);
+      expect(leaf.state.unseen).toBe(false);
     });
 
-    it("should mark lines from a source that replaces the one it paused on", () => {
-      const { h } = pausedAfter(40);
-      const testId = `log-test-${++testIdCounter}`;
-      const replaced = new logTest.MockSource();
-      logTest.registerMockSource(testId, replaced);
-      h.setState(() =>
-        log.logStateZ.parse(
-          baseInput(testId, REGION_500, { scrolling: true, empty: false }),
-        ),
-      );
-      replaced.streamedLines = 3;
-      replaced.notify();
-      expect(h.component.state.unread).toBe(true);
-    });
-
-    it("should keep the mark when the search changes", () => {
-      const { leaf, source, updateState } = pausedAfter(0);
-      source.streamedLines = 3;
-      source.notify();
-      expect(leaf.state.unread).toBe(true);
+    it("should stay marked when the search changes", () => {
+      const { leaf, source, updateState } = paused();
+      arrive(source);
       updateState({
-        scrolling: true,
-        empty: false,
+        ...leaf.state,
         search: { text: "1", mode: "text", filtered: true },
       });
-      expect(leaf.state.unread).toBe(true);
-    });
-
-    it("should mark only lines that arrive after the next pause", () => {
-      const { leaf, source, updateState } = pausedAfter(0);
-      source.streamedLines = 3;
-      source.notify();
-      updateState({ scrolling: false, empty: false });
-      updateState({ scrolling: true, empty: false });
-      expect(leaf.state.unread).toBe(false);
-      source.streamedLines = 5;
-      source.notify();
-      expect(leaf.state.unread).toBe(true);
+      expect(leaf.state.unseen).toBe(true);
     });
   });
 
@@ -1615,6 +1625,26 @@ describe("log/aether/Log", () => {
 
       expect(leaf.state.selectionStart).toBe(5);
       expect(leaf.state.selectionEnd).toBe(10);
+    });
+
+    it("should keep an end evicted with the newest entries on the newest entry", () => {
+      const entries = Array.from({ length: 20 }, (_, i) => makeEntry(i));
+      const { leaf, source, updateState } = setup(entries);
+
+      updateState({ ...LIVE, selectionStart: 5, selectionEnd: 10 });
+
+      // An older page adds 3 entries, and the entries past 7 are evicted.
+      const older = [-3, -2, -1].map((i) => makeEntry(i));
+      source.setEntries([...older, ...entries.slice(0, 8)]);
+      source.notify();
+
+      expect(leaf.state.selectionStart).toBe(8);
+      expect(leaf.state.selectionEnd).toBe(10);
+      expect(leaf.selection().lines.map(({ text }) => text.at(-1))).toEqual([
+        "5",
+        "6",
+        "7",
+      ]);
     });
 
     it("should clamp selectionStart to 0 when partially evicted", () => {
@@ -3471,6 +3501,26 @@ describe("log/aether/Log", () => {
       });
       leaf.selectAll();
       expect(leaf.state.selectionStartChar).toBe(-1);
+    });
+
+    it("should end a selection with the newest line when its end is evicted", () => {
+      const entries = Array.from({ length: 5 }, (_, i) => makeEntry(i));
+      const { leaf, source, updateState } = setup(entries);
+      updateState({
+        ...LIVE,
+        selectionStart: 1,
+        selectionStartChar: 0,
+        selectionEnd: 4,
+        selectionEndChar: 2,
+      });
+      source.setEntries(entries.slice(0, 3));
+      source.notify();
+      expect(leaf.state).toMatchObject({
+        selectionStart: 1,
+        selectionStartChar: 0,
+        selectionEnd: 2,
+      });
+      expect(leaf.selection().lines.map(({ text }) => text.at(-1))).toEqual(["1", "2"]);
     });
 
     it("should start a selection at the oldest line when its start is evicted", () => {

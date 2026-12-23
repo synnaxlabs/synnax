@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { type CrudeTimeStamp, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 
 import { Text as TelemText } from "@/telem/text";
 
@@ -141,11 +141,7 @@ export const parseTimeStamp = (text: string, anchors: Anchors): ParseResult => {
   return { ok: true, ...absolute };
 };
 
-/**
- * Rounds a form value (nanoseconds as a float64) to the nearest step. The step
- * defaults to the microsecond: a float holds about 0.25 us at today's epoch, so finer
- * digits of an instant are noise.
- */
+/** Rounds float64 nanoseconds to the nearest step, a microsecond by default. */
 export const roundNumeric = (
   value: number,
   step: TimeSpan = TimeSpan.MICROSECOND,
@@ -157,21 +153,18 @@ export const roundNumeric = (
   return ((ns + (ns < 0n ? -half : half)) / size) * size;
 };
 
-/** Converts a form value to an instant, rounded by {@link roundNumeric}. */
-export const fromNumeric = (value: number): TimeStamp =>
-  new TimeStamp(roundNumeric(value));
-
 /**
  * An instant the way a reading names it: `Today 14:05`. Digits below `resolution` are
  * dropped.
  */
 export const formatInstant = (
-  value: number,
-  now: TimeStamp,
+  value: CrudeTimeStamp,
+  now: CrudeTimeStamp,
   resolution?: TimeSpan,
 ): string => {
-  const ts = fromNumeric(value);
-  return `${TelemText.describeDay(ts, now)} ${TelemText.formatTime(ts, resolution)}`;
+  const ts = new TimeStamp(value);
+  const day = TelemText.describeDay(ts, new TimeStamp(now));
+  return `${day} ${TelemText.formatTime(ts, resolution)}`;
 };
 
 /** A unit of the fixed layout, in caret order. */

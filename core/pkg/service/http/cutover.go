@@ -225,30 +225,31 @@ func (m *move) warn(msg string) {
 }
 
 // parseLocation splits a legacy location of the form host[:port][/base/path] into an
-// address and a base path.
+// address and a base path. Its errors hold no text of location, which can hold
+// credentials.
 func parseLocation(location string) (net.Address, string, error) {
 	rest := location
 	for _, scheme := range []string{"http://", "https://"} {
 		rest = strings.TrimPrefix(rest, scheme)
 	}
 	u, err := url.Parse("http://" + rest)
-	if err != nil {
-		return net.Address{}, "", errors.Wrapf(err, "location %q", location)
-	}
-	if u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return net.Address{}, "", errors.Newf(
-			"location %q is not host:port/path",
-			location,
-		)
+	switch {
+	case err != nil:
+		return net.Address{}, "", errors.New("location is not a valid URL")
+	case u.Hostname() == "":
+		return net.Address{}, "", errors.New("location has no host")
+	case u.User != nil:
+		return net.Address{}, "", errors.New("location has user info")
+	case u.RawQuery != "":
+		return net.Address{}, "", errors.New("location has a query")
+	case u.Fragment != "":
+		return net.Address{}, "", errors.New("location has a fragment")
 	}
 	addr := net.Address{Host: u.Hostname()}
 	if p := u.Port(); p != "" {
 		port, err := strconv.ParseUint(p, 10, 16)
 		if err != nil || port == 0 {
-			return net.Address{}, "", errors.Newf(
-				"location %q has a bad port",
-				location,
-			)
+			return net.Address{}, "", errors.New("location has a bad port")
 		}
 		addr.Port = new(uint16(port))
 	}
@@ -313,6 +314,11 @@ func (m *move) auth(ctx context.Context, p legacyProperties) (auth.Auth, error) 
 		v   auth.AuthVariant
 		err error
 	)
+	// A secret cannot be empty, and an empty value sends no credentials.
+	if (a.Type == "bearer" && a.Token == "") || (a.Type == "api_key" && a.Key == "") {
+		m.warn("moved an HTTP device with an empty token or API key with no auth")
+		a.Type = "none"
+	}
 	switch a.Type {
 	case "", "none":
 		v = auth.NoneAuth{}
@@ -321,9 +327,13 @@ func (m *move) auth(ctx context.Context, p legacyProperties) (auth.Auth, error) 
 		token, err = m.store(ctx, "token", a.Token)
 		v = auth.BearerAuth{Token: token}
 	case "basic":
-		var password secret.Key
-		password, err = m.store(ctx, "password", a.Password)
-		v = auth.BasicAuth{Username: a.Username, Password: password}
+		basic := auth.BasicAuth{Username: a.Username}
+		if a.Password != "" {
+			var password secret.Key
+			password, err = m.store(ctx, "password", a.Password)
+			basic.Password = &password
+		}
+		v = basic
 	case "api_key":
 		var key secret.Key
 		key, err = m.store(ctx, "API key", a.Key)

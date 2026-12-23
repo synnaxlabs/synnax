@@ -591,8 +591,16 @@ type Calculation struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// channel is the key of the calculated channel.
 	Channel uint32 `protobuf:"varint,1,opt,name=channel,proto3" json:"channel,omitempty"`
+	// primary is the key of the input whose stamps time the channel: each output takes
+	// the clock of the series of primary that it came from. It is zero when the channel
+	// has a clock of its own, and when the inputs pair by arrival, so the outputs have no
+	// clock.
+	Primary uint32 `protobuf:"varint,2,opt,name=primary,proto3" json:"primary,omitempty"`
 	// program is the compiled module that computes the channel.
-	Program       *pb1.Program `protobuf:"bytes,2,opt,name=program,proto3" json:"program,omitempty"`
+	Program *pb1.Program `protobuf:"bytes,3,opt,name=program,proto3" json:"program,omitempty"`
+	// cumulative is true when a value of the channel depends on every sample since the
+	// calculation started, so a read of stored samples cannot give a live value.
+	Cumulative    bool `protobuf:"varint,4,opt,name=cumulative,proto3" json:"cumulative,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -634,11 +642,25 @@ func (x *Calculation) GetChannel() uint32 {
 	return 0
 }
 
+func (x *Calculation) GetPrimary() uint32 {
+	if x != nil {
+		return x.Primary
+	}
+	return 0
+}
+
 func (x *Calculation) GetProgram() *pb1.Program {
 	if x != nil {
 		return x.Program
 	}
 	return nil
+}
+
+func (x *Calculation) GetCumulative() bool {
+	if x != nil {
+		return x.Cumulative
+	}
+	return false
 }
 
 type SourceTextPayload struct {
@@ -736,10 +758,7 @@ type ArcAutomationPayload struct {
 	// program is the compiled module output including IR and WebAssembly bytecode.
 	Program *pb1.Program `protobuf:"bytes,1,opt,name=program,proto3,oneof" json:"program,omitempty"`
 	// changes is what changed in the automation since its task was deployed.
-	Changes []*Change `protobuf:"bytes,4,rep,name=changes,proto3" json:"changes,omitempty"`
-	// calculations are the calculated channels that the program reads, nested ones
-	// included. Dependencies come before the channels that read them.
-	Calculations  []*Calculation `protobuf:"bytes,3,rep,name=calculations,proto3" json:"calculations,omitempty"`
+	Changes       []*Change `protobuf:"bytes,4,rep,name=changes,proto3" json:"changes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -784,13 +803,6 @@ func (x *ArcAutomationPayload) GetProgram() *pb1.Program {
 func (x *ArcAutomationPayload) GetChanges() []*Change {
 	if x != nil {
 		return x.Changes
-	}
-	return nil
-}
-
-func (x *ArcAutomationPayload) GetCalculations() []*Calculation {
-	if x != nil {
-		return x.Calculations
 	}
 	return nil
 }
@@ -1050,20 +1062,23 @@ const file_core_pkg_service_arc_pb_arc_proto_rawDesc = "" +
 	"\vdirectories\x18\x06 \x01(\v2\x18.service.arc.pb.UuidListR\vdirectoriesB\x06\n" +
 	"\x04_notB\x06\n" +
 	"\x04_keyB\a\n" +
-	"\x05_name\"Z\n" +
+	"\x05_name\"\x94\x01\n" +
 	"\vCalculation\x12\x18\n" +
-	"\achannel\x18\x01 \x01(\rR\achannel\x121\n" +
-	"\aprogram\x18\x02 \x01(\v2\x17.arc.program.pb.ProgramR\aprogram\":\n" +
+	"\achannel\x18\x01 \x01(\rR\achannel\x12\x18\n" +
+	"\aprimary\x18\x02 \x01(\rR\aprimary\x121\n" +
+	"\aprogram\x18\x03 \x01(\v2\x17.arc.program.pb.ProgramR\aprogram\x12\x1e\n" +
+	"\n" +
+	"cumulative\x18\x04 \x01(\bR\n" +
+	"cumulative\":\n" +
 	"\x11SourceTextPayload\x12%\n" +
 	"\x04text\x18\x01 \x01(\v2\x11.arc.text.pb.TextR\x04text\"?\n" +
 	"\x12SourceGraphPayload\x12)\n" +
-	"\x05graph\x18\x01 \x01(\v2\x13.arc.graph.pb.GraphR\x05graph\"\xd3\x01\n" +
+	"\x05graph\x18\x01 \x01(\v2\x13.arc.graph.pb.GraphR\x05graph\"\x98\x01\n" +
 	"\x14ArcAutomationPayload\x126\n" +
 	"\aprogram\x18\x01 \x01(\v2\x17.arc.program.pb.ProgramH\x00R\aprogram\x88\x01\x01\x120\n" +
-	"\achanges\x18\x04 \x03(\v2\x16.service.arc.pb.ChangeR\achanges\x12?\n" +
-	"\fcalculations\x18\x03 \x03(\v2\x1b.service.arc.pb.CalculationR\fcalculationsB\n" +
+	"\achanges\x18\x04 \x03(\v2\x16.service.arc.pb.ChangeR\achangesB\n" +
 	"\n" +
-	"\b_programJ\x04\b\x02\x10\x03\"U\n" +
+	"\b_programJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04\"U\n" +
 	"\x10ArcModulePayload\x126\n" +
 	"\x06status\x18\x01 \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01B\t\n" +
 	"\a_status\"\x88\x01\n" +
@@ -1149,18 +1164,17 @@ var file_core_pkg_service_arc_pb_arc_proto_depIdxs = []int32{
 	19, // 13: service.arc.pb.SourceGraphPayload.graph:type_name -> arc.graph.pb.Graph
 	17, // 14: service.arc.pb.ArcAutomationPayload.program:type_name -> arc.program.pb.Program
 	4,  // 15: service.arc.pb.ArcAutomationPayload.changes:type_name -> service.arc.pb.Change
-	9,  // 16: service.arc.pb.ArcAutomationPayload.calculations:type_name -> service.arc.pb.Calculation
-	20, // 17: service.arc.pb.ArcModulePayload.status:type_name -> service.status.pb.Status
-	10, // 18: service.arc.pb.Source.text:type_name -> service.arc.pb.SourceTextPayload
-	11, // 19: service.arc.pb.Source.graph:type_name -> service.arc.pb.SourceGraphPayload
-	3,  // 20: service.arc.pb.Arc.base:type_name -> service.arc.pb.Base
-	12, // 21: service.arc.pb.Arc.automation:type_name -> service.arc.pb.ArcAutomationPayload
-	13, // 22: service.arc.pb.Arc.module:type_name -> service.arc.pb.ArcModulePayload
-	23, // [23:23] is the sub-list for method output_type
-	23, // [23:23] is the sub-list for method input_type
-	23, // [23:23] is the sub-list for extension type_name
-	23, // [23:23] is the sub-list for extension extendee
-	0,  // [0:23] is the sub-list for field type_name
+	20, // 16: service.arc.pb.ArcModulePayload.status:type_name -> service.status.pb.Status
+	10, // 17: service.arc.pb.Source.text:type_name -> service.arc.pb.SourceTextPayload
+	11, // 18: service.arc.pb.Source.graph:type_name -> service.arc.pb.SourceGraphPayload
+	3,  // 19: service.arc.pb.Arc.base:type_name -> service.arc.pb.Base
+	12, // 20: service.arc.pb.Arc.automation:type_name -> service.arc.pb.ArcAutomationPayload
+	13, // 21: service.arc.pb.Arc.module:type_name -> service.arc.pb.ArcModulePayload
+	22, // [22:22] is the sub-list for method output_type
+	22, // [22:22] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_arc_pb_arc_proto_init() }

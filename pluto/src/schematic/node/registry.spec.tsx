@@ -9,12 +9,13 @@
 
 import { NotFoundError, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { deep, TimeSpan, uuid } from "@synnaxlabs/x";
+import { deep, location, TimeSpan, uuid } from "@synnaxlabs/x";
 import { fireEvent } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { GroupBox } from "@/schematic/node/groupBox";
+import { CreatePromptStub } from "@/schematic/node/testutil";
 import { createSynnaxWrapper, renderForm } from "@/testutil";
 
 const createSetpoint = (input: object = {}): Node.Config =>
@@ -90,6 +91,197 @@ describe("Schematic.Node.teeLookOf", () => {
   });
 });
 
+describe("Schematic.Node.takesReadout", () => {
+  const VALVE = uuid.create();
+  const PUMP = uuid.create();
+  const SPECS = new Map([
+    [VALVE, Node.BUILTINS.get("valve")],
+    [PUMP, Node.BUILTINS.get("pump")],
+  ]);
+  const specOf: Node.SpecOf = (key) => SPECS.get(key);
+  const createCustom = (key: string) =>
+    schematic.nodeConfigZ.parse({ variant: "symbol", spec: { type: "custom", key } });
+
+  it.each([
+    "valve",
+    "solenoid_valve",
+    "normally_open_solenoid_valve",
+    "four_way_valve",
+    "relief_valve",
+    "breather_valve",
+    "iso_gate_valve",
+    "pump",
+    "compressor",
+    "iso_pump",
+    "switch",
+    "process_switch",
+    "light",
+    "agitator",
+  ])("should take a readout on %s", (name) => {
+    expect(Node.takesReadout(createBuiltin(name), specOf)).toBe(true);
+  });
+
+  it.each([
+    "check_valve",
+    "regulator",
+    "mass_flow_controller",
+    "flange",
+    "instrument_bubble",
+  ])("should take no readout on %s, which has no state to name", (name) => {
+    expect(Node.takesReadout(createBuiltin(name), specOf)).toBe(false);
+  });
+
+  it("should take a readout on a custom symbol with the state of a valve", () => {
+    expect(Node.takesReadout(createCustom(VALVE), specOf)).toBe(true);
+  });
+
+  it("should take a readout on a custom symbol with the states of a pump", () => {
+    expect(Node.takesReadout(createCustom(PUMP), specOf)).toBe(true);
+  });
+
+  it("should take no readout on a custom symbol that is not loaded", () => {
+    expect(Node.takesReadout(createCustom(uuid.create()), specOf)).toBe(false);
+  });
+
+  it("should take no readout on a symbol that was deleted", () => {
+    const config = schematic.nodeConfigZ.parse({
+      variant: "symbol",
+      spec: { type: "missing", key: uuid.create() },
+    });
+    expect(Node.takesReadout(config, specOf)).toBe(false);
+  });
+
+  it("should take no readout on another variant", () => {
+    expect(Node.takesReadout(Node.createConfig({ variant: "tank" }), specOf)).toBe(
+      false,
+    );
+  });
+});
+
+describe("Schematic.Node.showsReadout", () => {
+  const specOf: Node.SpecOf = () => undefined;
+  const rate = schematic.stateBindingZ.parse({
+    key: "rate",
+    source: { type: "channel", key: 7 },
+  });
+
+  it.each([
+    ["a valve", createBuiltin("valve")],
+    [
+      "a pump with a rate",
+      schematic.symbolNodeConfigZ.parse({
+        variant: "symbol",
+        spec: { type: "builtin", name: "pump" },
+        states: [rate],
+      }),
+    ],
+  ] as [string, schematic.SymbolNodeConfig][])(
+    "should show the readout of %s by default",
+    (_, config) => {
+      expect(Node.showsReadout(config, specOf)).toBe(true);
+    },
+  );
+
+  it.each([
+    ["an on/off pump", "pump"],
+    ["a switch", "switch"],
+    ["a contact", "process_switch"],
+    ["a light", "light"],
+    ["a symbol with no readout", "regulator"],
+  ])("should hide the readout of %s by default", (_, name) => {
+    expect(Node.showsReadout(createBuiltin(name), specOf)).toBe(false);
+  });
+
+  it("should follow the choice that the config stores", () => {
+    const valve = createBuiltin("valve");
+    expect(Node.showsReadout({ ...valve, readout: { hidden: true } }, specOf)).toBe(
+      false,
+    );
+    const pump = createBuiltin("pump");
+    expect(Node.showsReadout({ ...pump, readout: { hidden: false } }, specOf)).toBe(
+      true,
+    );
+  });
+});
+
+describe("Schematic.Node.itemsOf", () => {
+  const specOf: Node.SpecOf = () => undefined;
+  const itemsOf = (input: object): string[] =>
+    Node.itemsOf(
+      schematic.symbolNodeConfigZ.parse({
+        variant: "symbol",
+        spec: { type: "builtin", name: "valve" },
+        ...input,
+      }),
+      specOf,
+    ).map(({ itemKey, location }) => `${itemKey} ${location}`);
+  const states = [{ key: "active", source: { type: "channel", key: 7 } }];
+
+  it("should give the label and a readout that has a channel", () => {
+    expect(itemsOf({ states })).toEqual(["label top", "readout bottom"]);
+  });
+
+  it("should start the readout away from the actuator", () => {
+    expect(itemsOf({ states, orientation: "top" })).toEqual([
+      "label top",
+      "readout right",
+    ]);
+  });
+
+  it.each([
+    ["a readout with no channel", {}, ["label top"]],
+    ["a hidden readout", { states, readout: { hidden: true } }, ["label top"]],
+    ["a hidden label", { states, label: { hidden: true } }, ["readout bottom"]],
+  ])("should leave out %s", (_, input, expected) => {
+    expect(itemsOf(input)).toEqual(expected);
+  });
+
+  it("should give the control chip once a command has a channel", () => {
+    const keysOf = (input: object) => {
+      const config = createSetpoint(input);
+      if (!Node.isLabeled(config)) throw new Error("the setpoint has no label");
+      return Node.itemsOf(config, specOf).map((i) => i.itemKey);
+    };
+    expect(keysOf({})).toEqual(["label"]);
+    expect(keysOf({ commandChannel: 9 })).toEqual(["label", "control"]);
+    expect(keysOf({ commandChannel: 9, control: { hidden: true } })).toEqual(["label"]);
+  });
+
+  it.each(["button", "off_page_reference", "text_box"] as const)(
+    "should leave out the label of a %s, which is its face",
+    (variant) => {
+      const config = schematic.nodeConfigZ.parse({ variant });
+      if (!Node.isLabeled(config)) throw new Error(`the ${variant} has no label`);
+      expect(Node.itemsOf(config, specOf).map((i) => i.itemKey)).not.toContain("label");
+    },
+  );
+});
+
+describe("Schematic.Node.withReadoutShown", () => {
+  const specOf: Node.SpecOf = () => undefined;
+
+  it("should store a choice that differs from the default of the symbol", () => {
+    expect(Node.withReadoutShown(createBuiltin("light"), specOf, true).readout).toEqual(
+      { hidden: false },
+    );
+    expect(
+      Node.withReadoutShown(createBuiltin("valve"), specOf, false).readout,
+    ).toEqual({ hidden: true });
+  });
+
+  it("should clear a choice that is the default of the symbol", () => {
+    const valve = { ...createBuiltin("valve"), readout: { hidden: true } };
+    const next = Node.withReadoutShown(valve, specOf, true);
+    expect(next.readout.hidden).toBeUndefined();
+    expect(Node.showsReadout(next, specOf)).toBe(true);
+  });
+
+  it("should leave a config that takes no readout as it is", () => {
+    const regulator = createBuiltin("regulator");
+    expect(Node.withReadoutShown(regulator, specOf, true)).toBe(regulator);
+  });
+});
+
 describe("Schematic.Node.takesEnds", () => {
   it.each(["t_junction", "valve", "rotary_mixer"])("should take ends on %s", (name) => {
     expect(Node.takesEnds(createBuiltin(name))).toBe(true);
@@ -102,8 +294,26 @@ describe("Schematic.Node.takesEnds", () => {
     "agitator",
     "side_entry_agitator",
     "heat_exchanger_plate",
+    "vacuum_chamber",
+    "ion_pump",
+    "vacuum_gauge",
+    "residual_gas_analyzer",
+    "leak_detector",
   ])("should take no ends on %s, which draws its own", (name) =>
     expect(Node.takesEnds(createBuiltin(name))).toBe(false),
+  );
+
+  it.each([
+    ["cryopump", ["1"], ["2", "3"]],
+    ["cold_trap", ["1", "2"], ["3"]],
+  ] as const)(
+    "should take ends only on the unflanged ports of %s",
+    (name, fixed, open) => {
+      const config = createBuiltin(name);
+      expect(Node.takesEnds(config)).toBe(true);
+      for (const port of fixed) expect(Node.takesEnds(config, port)).toBe(false);
+      for (const port of open) expect(Node.takesEnds(config, port)).toBe(true);
+    },
   );
 
   it("should take ends on a tank", () => {
@@ -117,26 +327,18 @@ describe("Schematic.Node.takesEnds", () => {
 
 describe("Schematic.Node.createConfig", () => {
   it("should fill the schema defaults for the variant", () => {
-    const config = Node.createConfig({ variant: "value" });
-    expect(config.variant).toBe("value");
-    expect(config.inlineSize).toBe(70);
+    const config = Node.createConfig({ variant: "readout" });
+    expect(config.variant).toBe("readout");
+    expect(config.inlineSize).toBeUndefined();
     expect(config.stalenessTimeout).toBe(TimeSpan.seconds(5).nanoseconds);
   });
 
-  it("should name the label after the spec when the input sets none", () => {
-    const spec = Node.resolveSpec("tank");
-    expect(Node.createConfig({ variant: "tank" }).label.label).toBe(
-      spec.label ?? spec.name,
-    );
-  });
-
-  it("should keep a label the input sets", () => {
-    const config = Node.createConfig({ variant: "tank", label: { label: "T-100" } });
-    expect(config.label.label).toBe("T-100");
+  it("should give a label no text of its own, so that it draws the name", () => {
+    expect(Node.createConfig({ variant: "tank" }).label.text).toBe("");
   });
 
   it("should keep the input's fields over the defaults", () => {
-    const config = Node.createConfig({ variant: "value", channel: 42, units: "bar" });
+    const config = Node.createConfig({ variant: "readout", channel: 42, units: "bar" });
     expect(config.channel).toBe(42);
     expect(config.units).toBe("bar");
   });
@@ -188,7 +390,7 @@ describe("Schematic.Node.symbolKey", () => {
 describe("Schematic.Node.channelsOf", () => {
   it("should return the channel that a value reads", () => {
     expect(
-      Node.channelsOf(Node.createConfig({ variant: "value", channel: 12 })),
+      Node.channelsOf(Node.createConfig({ variant: "readout", channel: 12 })),
     ).toEqual([12]);
   });
 
@@ -212,8 +414,49 @@ describe("Schematic.Node.channelsOf", () => {
   });
 
   it("should return no channels for a symbol with none set", () => {
-    expect(Node.channelsOf(Node.createConfig({ variant: "value" }))).toEqual([]);
+    expect(Node.channelsOf(Node.createConfig({ variant: "readout" }))).toEqual([]);
     expect(Node.channelsOf(Node.createConfig({ variant: "tank" }))).toEqual([]);
+  });
+});
+
+describe("Schematic.Node.defaultName", () => {
+  const ofSymbol = (spec: schematic.SymbolNodeConfig["spec"]): Node.Config =>
+    Node.createConfig({ variant: "symbol", spec });
+
+  it("should return the name of the spec", () => {
+    expect(Node.defaultName(Node.createConfig({ variant: "tank" }))).toBe("Tank");
+  });
+
+  it("should return the label of a built-in symbol", () => {
+    const config = ofSymbol({ type: "builtin", name: "normally_open_solenoid_valve" });
+    expect(Node.defaultName(config)).toBe("Normally open solenoid");
+  });
+
+  it.each(["text_box", "line", "group_box"] as const)(
+    "should leave a %s without a name, as it draws no label",
+    (variant) => expect(Node.defaultName(Node.createConfig({ variant }))).toBe(""),
+  );
+
+  it("should return the name of a custom symbol when the caller knows it", () => {
+    const config = ofSymbol({ type: "custom", key: uuid.create() });
+    expect(Node.defaultName(config, "Injector")).toBe("Injector");
+    expect(Node.defaultName(config)).toBeUndefined();
+  });
+});
+
+describe("Schematic.Node.followName", () => {
+  it("should take the default of the new symbol over the default of the old", () => {
+    expect(Node.followName("Gate valve", "Gate valve", "Ball valve")).toBe(
+      "Ball valve",
+    );
+  });
+
+  it("should keep a name that a person wrote", () => {
+    expect(Node.followName("OX-1", "Gate valve", "Ball valve")).toBe("OX-1");
+  });
+
+  it("should keep the name when the new symbol has no known default", () => {
+    expect(Node.followName("Gate valve", "Gate valve", undefined)).toBe("Gate valve");
   });
 });
 
@@ -275,7 +518,7 @@ describe("Schematic.Node.changeConfig", () => {
 
   it("should keep each field the new variant accepts", () => {
     const setpoint = createSetpoint({
-      label: { label: "OX-1" },
+      label: { text: "OX-1" },
       orientation: "top",
       stateChannel: 12,
     });
@@ -286,9 +529,30 @@ describe("Schematic.Node.changeConfig", () => {
     expect(changed).toMatchObject({
       variant: "symbol",
       spec: { type: "builtin", name: "solenoid_valve" },
-      label: { label: "OX-1" },
+      label: { text: "OX-1" },
       orientation: "top",
     });
+  });
+
+  const VALVE = {
+    variant: "symbol",
+    spec: { type: "builtin", name: "valve" },
+  } as const;
+
+  describe.each([
+    ["a tank that changes to a valve", { variant: "tank" }, VALVE],
+    ["a valve that changes to a tank", VALVE, { variant: "tank" }],
+  ] as const)("on %s", (_, from, to) => {
+    it.each(location.OUTER_LOCATIONS)(
+      "should keep the label on its side of the screen, turned to the %s",
+      (orientation) => {
+        const base = Node.createConfig({ ...from, orientation });
+        location.OUTER_LOCATIONS.forEach((side) => {
+          const config = { ...base, places: Node.moveLabel(base, side) };
+          expect(Node.labelSide(Node.changeConfig(config, to))).toBe(side);
+        });
+      },
+    );
   });
 
   it("should drop the fields the new variant does not accept", () => {
@@ -300,9 +564,10 @@ describe("Schematic.Node.changeConfig", () => {
 
   it("should fill the new variant's defaults", () => {
     const changed = Node.changeConfig(Node.createConfig({ variant: "box" }), {
-      variant: "value",
+      variant: "readout",
     });
-    expect(changed.inlineSize).toBe(70);
+    expect(changed.inlineSize).toBeUndefined();
+    expect(changed.stalenessTimeout).toBe(TimeSpan.seconds(5).nanoseconds);
   });
 
   it("should keep only dimensions supported by the replacement symbol", () => {
@@ -380,7 +645,7 @@ const channelBinding = (
 describe("Schematic.Node.slotChannelsOf", () => {
   it("should read the channel of a value as its state", () => {
     expect(
-      Node.slotChannelsOf(Node.createConfig({ variant: "value", channel: 4 })),
+      Node.slotChannelsOf(Node.createConfig({ variant: "readout", channel: 4 })),
     ).toEqual({
       state: 4,
       command: undefined,
@@ -422,7 +687,7 @@ describe("Schematic.Node.slotChannelsOf", () => {
 
 describe("Schematic.Node.slotsIn", () => {
   it("should give a value a state slot only", () => {
-    expect(Node.slotsIn(Node.createConfig({ variant: "value" }))).toEqual(["state"]);
+    expect(Node.slotsIn(Node.createConfig({ variant: "readout" }))).toEqual(["state"]);
   });
 
   it("should give a button a command slot only", () => {
@@ -447,8 +712,8 @@ describe("Schematic.Node.slotsIn", () => {
 
 describe("Schematic.Node.bind", () => {
   it("should bind the channel of a value", () => {
-    const config = Node.bind(Node.createConfig({ variant: "value" }), { state: 4 });
-    expect(config).toMatchObject({ variant: "value", channel: 4 });
+    const config = Node.bind(Node.createConfig({ variant: "readout" }), { state: 4 });
+    expect(config).toMatchObject({ variant: "readout", channel: 4 });
   });
 
   it("should bind the state and command channels of a setpoint", () => {
@@ -459,7 +724,7 @@ describe("Schematic.Node.bind", () => {
   });
 
   it("should leave out a slot the config lacks", () => {
-    const config = Node.bind(Node.createConfig({ variant: "value" }), { command: 5 });
+    const config = Node.bind(Node.createConfig({ variant: "readout" }), { command: 5 });
     expect(config).not.toHaveProperty("commandChannel");
   });
 
@@ -519,10 +784,10 @@ describe("Schematic.Node.bind", () => {
 });
 
 describe("Schematic.Node.changeConfig slots", () => {
-  it("should keep the channel of a value that changes to a valve", () => {
-    const value = Node.createConfig({ variant: "value", channel: 4 });
+  it("should keep the channel of a readout that changes to a valve", () => {
+    const readout = Node.createConfig({ variant: "readout", channel: 4 });
     const changed = Node.changeConfig(
-      value,
+      readout,
       { variant: "symbol", spec: { type: "builtin", name: "valve" } },
       builtin("valve"),
     );
@@ -538,12 +803,12 @@ describe("Schematic.Node.changeConfig slots", () => {
     expect(changed.states).toEqual([channelBinding("active", { key: 4, command: 5 })]);
   });
 
-  it("should keep the state channel of a valve that changes to a value", () => {
+  it("should keep the state channel of a valve that changes to a readout", () => {
     const valve = createSymbol("valve", [
       channelBinding("active", { key: 4, command: 5 }),
     ]);
-    expect(Node.changeConfig(valve, { variant: "value" })).toMatchObject({
-      variant: "value",
+    expect(Node.changeConfig(valve, { variant: "readout" })).toMatchObject({
+      variant: "readout",
       channel: 4,
     });
   });
@@ -586,7 +851,7 @@ describe("Schematic.Node.changeConfig slots", () => {
 
   it("should keep the channel that a slot of the new config already holds", () => {
     const changed = Node.changeConfig(
-      Node.createConfig({ variant: "value", channel: 4 }),
+      Node.createConfig({ variant: "readout", channel: 4 }),
       { variant: "setpoint", stateChannel: 9 },
     );
     expect(changed).toMatchObject({ stateChannel: 9 });
@@ -630,7 +895,7 @@ describe("Schematic.Node.REGISTRY forms", () => {
       expected: 81,
     },
     {
-      variant: "value",
+      variant: "readout",
       tab: "style",
       label: "Width",
       field: "inlineSize",
@@ -638,7 +903,7 @@ describe("Schematic.Node.REGISTRY forms", () => {
       expected: 81,
     },
     {
-      variant: "value",
+      variant: "readout",
       tab: "telemetry",
       label: "Averaging window",
       field: "rollingAverage",
@@ -658,7 +923,9 @@ describe("Schematic.Node.REGISTRY forms", () => {
     ({ variant, tab, label, field, typed, expected }) => {
       const { Form } = Node.REGISTRY[variant];
       const { container, value } = renderForm(
-        <Form tab={tab} />,
+        <CreatePromptStub>
+          <Form tab={tab} />
+        </CreatePromptStub>,
         Node.createConfig({ variant }),
         schematic.nodeConfigZ,
         createSynnaxWrapper({ client: null }),

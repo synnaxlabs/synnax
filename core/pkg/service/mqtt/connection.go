@@ -172,7 +172,7 @@ func (c *connection) configure(cfg clientConfig) {
 		// The old client must leave first: a broker allows one session per client ID.
 		old.stop()
 	}
-	lp := newLoop(c, cfg)
+	lp := newLoop(func(ctx context.Context, settle func()) { c.run(ctx, cfg, settle) })
 	c.mu.Lock()
 	c.mu.loop = lp
 	c.mu.Unlock()
@@ -197,16 +197,15 @@ func (cfg clientConfig) equal(other clientConfig) bool {
 		cfg.hostID == other.hostID
 }
 
-// run runs lp on ctx, the context of Factory.Run, until ctx ends or lp stops. A client
-// that is still connected then publishes the offline STATE before it leaves.
-func (c *connection) run(ctx context.Context, lp *loop) {
-	defer lp.end()
-	client, disconnect := c.connect(lp.connectContext(ctx), lp.cfg, lp.settle)
+// run keeps a client connected with cfg until ctx ends. A client that is still
+// connected then publishes the offline STATE before it leaves.
+func (c *connection) run(ctx context.Context, cfg clientConfig, settle func()) {
+	client, disconnect := c.connect(ctx, cfg, settle)
 	if client == nil {
 		return
 	}
 	defer disconnect()
-	c.publishOffline(client, lp.cfg.hostID)
+	c.publishOffline(client, cfg.hostID)
 }
 
 // connect keeps one client connected to the broker of cfg until ctx is cancelled, and
@@ -734,9 +733,7 @@ func (a *attachment) subscribe(ctx context.Context, filter string, qos byte) err
 	}
 	sub.attachments.Add(a)
 	needed := !ok || qos > sub.qos
-	if qos > sub.qos {
-		sub.qos = qos
-	}
+	sub.qos = max(sub.qos, qos)
 	client := c.mu.client
 	refused := sub.refused
 	c.mu.Unlock()
@@ -1077,9 +1074,7 @@ func (p *pool) connection(key broker.Key) *connection {
 	conn, ok := p.conns[key]
 	if !ok {
 		conn = newConnection(
-			p.ins.Child(
-				key.String(),
-			),
+			p.ins.Child(key.String()),
 			p.rebirthInterval,
 			p.operationTimeout,
 			p.reconnectInterval,
@@ -1110,11 +1105,7 @@ func (p *pool) state(key broker.Key) (open, connected bool, err error) {
 func (p *pool) keys() []broker.Key {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	keys := make([]broker.Key, 0, len(p.conns))
-	for k := range p.conns {
-		keys = append(keys, k)
-	}
-	return keys
+	return slices.Collect(maps.Keys(p.conns))
 }
 
 // reconfigure points the open connection of the broker key at the current settings of
@@ -1259,7 +1250,7 @@ func open(
 			if err != nil {
 				return nil, err
 			}
-			if err = nc.set(conn); err != nil {
+			if err := nc.set(conn); err != nil {
 				return nil, err
 			}
 			return conn, nil

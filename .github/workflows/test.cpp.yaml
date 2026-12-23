@@ -51,6 +51,13 @@ on:
         required: false
         type: boolean
         default: false
+      native_artifact:
+        description:
+          The prefix of the build.core.cross.yaml artifact names. When set with
+          core_image, Windows starts a native Core from it, or empty to start none
+        required: false
+        type: string
+        default: ""
       sanitizers:
         description: Whether to build with the sanitizer configs
         required: false
@@ -143,6 +150,7 @@ jobs:
           SYNNAX_VERBOSE: true
           SYNNAX_INSECURE: true
           SYNNAX_MEM: true
+          SYNNAX_PASSWORD: synnax-test-password
           SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
         with:
           name: synnax
@@ -151,6 +159,7 @@ jobs:
           token: ${{ github.token }}
           variables: >-
             SYNNAX_LISTEN SYNNAX_VERBOSE SYNNAX_INSECURE SYNNAX_MEM SYNNAX_LICENSE_KEY
+            SYNNAX_PASSWORD
 
       - name: Install packages
         timeout-minutes: 10
@@ -204,12 +213,50 @@ jobs:
         if: runner.os == 'Linux' && inputs.directories != ''
         run: python3 scripts/check_client_includes_cpp.py
 
+      # The Core image is only for Linux, so Windows runs a native Core. A bot hosts
+      # several runners, so each runner's Core takes a port from its name, and the specs
+      # read it from SYNNAX_TEST_PORT. The port stays the same across jobs, which keeps
+      # the cached test results.
+      - name: Choose the native Core port
+        if:
+          &native runner.os == 'Windows' && inputs.core_image != '' &&
+          inputs.native_artifact != ''
+        shell: bash
+        run: |
+          sum=$(printf '%s' "$RUNNER_NAME" | cksum | cut -d ' ' -f 1)
+          echo "SYNNAX_TEST_PORT=$((10000 + sum % 30000))" >> "$GITHUB_ENV"
+
+      # The bot keeps its processes between jobs, so a Core that an earlier job on this
+      # runner left running stops first.
+      - name: Stop the native Core
+        if: *native
+        shell: powershell
+        run: &stop-native |
+          Get-Process synnax -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -like "$env:RUNNER_TEMP\native\*" } |
+            Stop-Process -Force
+
+      - name: Start the native Core
+        if: *native
+        uses: ./.github/actions/start-native
+        env:
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+        with:
+          artifact: ${{ inputs.native_artifact }}
+          core: true
+          port: ${{ env.SYNNAX_TEST_PORT }}
+
+      # A test tagged requires-core needs the external tag, unless its job passes
+      # --nocache_test_results as the C++ client job does. The Core is not in the test's
+      # cache key, so without either Bazel serves a stale result after a Core change.
       - name: Choose the test tags
         id: tags
         shell: bash
         env:
           EXTRA: ${{ inputs.test_tags }}
-          CORE: ${{ runner.os == 'Linux' && inputs.core_image != '' }}
+          CORE:
+            ${{ runner.os == 'Linux' && inputs.core_image != '' || runner.os ==
+            'Windows' && inputs.core_image != '' && inputs.native_artifact != '' }}
         run: |
           tags=()
           if [ "$RUNNER_OS" = macOS ]; then tags+=(-no-asan); fi
@@ -234,9 +281,9 @@ jobs:
           exec bazel test ${{ inputs.sanitizers && '--config=asan' || '' }} \
             --test_output=errors "${args[@]}"
 
-      # The Ubuntu C++ bots have 32 GB and the build bots 16 GB, and both swap only in
-      # RAM. A sanitized compile takes up to 3.5 GB and the Bazel server up to 4 GB, so
-      # the job count comes from the memory free at the start, up to four.
+      # The Ubuntu C++ bots swap only in RAM. A sanitized compile takes up to 3.5 GB and
+      # the Bazel server up to 4 GB, so the job count comes from the memory free at the
+      # start, up to four.
       - name: Test (Ubuntu)
         if: runner.os == 'Linux'
         shell: bash
@@ -299,6 +346,16 @@ jobs:
           read -ra args <<< "$BAZEL_REMOTE_CACHE_FLAGS $TARGETS $TAG_FLAG $TEST_FLAGS"
           scripts/run_bazel.sh test --test_output=errors "${args[@]}"
 
+      - name: Show the native Core log
+        if: failure() && runner.os == 'Windows' && inputs.native_artifact != ''
+        shell: bash
+        run: tail -n +1 "$RUNNER_TEMP/core.log" || true
+
+      - name: Stop the native Core after the tests
+        if: always() && runner.os == 'Windows' && inputs.native_artifact != ''
+        shell: powershell
+        run: *stop-native
+
       - name: Clean build caches (Windows)
         if: always() && runner.os == 'Windows'
         shell: powershell
@@ -309,7 +366,8 @@ jobs:
         run: docker rm --force synnax 2> /dev/null || true
 
   # The merge queue skips clang-tidy, because the pull request ran it, unless a lint
-  # input changed on main after the pull request branched.
+  # input changed on main after the pull request branched. Both lint only the targets
+  # that own a changed file. Every other event, such as Nightly, lints all the targets.
   lint:
     name: Lint
     if:
@@ -317,11 +375,13 @@ jobs:
       inputs.lint_inputs_moved) && (github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-cpp-bot
-    timeout-minutes: 60
+    # Nightly can lint every file with a cold cache, which passes 60 minutes.
+    timeout-minutes: 120
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Clean build caches
@@ -347,21 +407,44 @@ jobs:
           disk-cache: false
           repository-cache: false
 
-      # A clang-tidy action peaks near 2.7 GB and the Bazel server near 1 GB. The bots
-      # swap only in RAM and other processes can hold memory, so the job count comes
-      # from the memory free at the start, up to four, one for each vCPU.
-      - name: Lint
+      # The first parent is the base of a pull request, or the group ahead of a merge
+      # group.
+      - name: Choose the targets
+        id: targets
         env:
+          CHANGED_ONLY:
+            ${{ github.event_name == 'pull_request' || github.event_name ==
+            'merge_group' }}
           TARGETS: ${{ inputs.targets }}
         run: |
-          read -ra args <<< "$BAZEL_REMOTE_CACHE_FLAGS $TARGETS"
+          read -ra targets <<< "$TARGETS"
+          file="$RUNNER_TEMP/lint_targets"
+          if [ "$CHANGED_ONLY" = true ]; then
+            python3 .github/scripts/cpp_lint_targets.py "$(git rev-parse HEAD^1)" \
+              "${targets[@]}" > "$file"
+          else
+            printf '%s\n' "${targets[@]}" > "$file"
+          fi
+          echo "Targets to lint:"
+          cat "$file"
+          if [ -s "$file" ]; then echo "lint=true" >> "$GITHUB_OUTPUT"; fi
+
+      # A clang-tidy action peaks near 2.7 GB and the Bazel server near 1 GB. The bots
+      # swap only in RAM and other processes can hold memory, so the job count comes
+      # from the memory free at the start, up to four, one for each vCPU. Without the
+      # skip flag, a named target that does not build on Linux fails the build.
+      - name: Lint
+        if: steps.targets.outputs.lint == 'true'
+        run: |
+          read -ra args <<< "$BAZEL_REMOTE_CACHE_FLAGS"
           avail=$(awk '/MemAvailable/{print int($2 / 1024)}' /proc/meminfo)
           jobs=$(((avail - 1024) / 2700))
           jobs=$((jobs > 4 ? 4 : jobs < 1 ? 1 : jobs))
           echo "MemAvailable ${avail} MB, running ${jobs} clang-tidy jobs"
           if ((jobs < 4)); then ps -eo rss=,args= --sort=-rss | head -10 | cut -c1-200; fi
           exec bazel build --jobs="$jobs" --config=clang-tidy --keep_going \
-            "${args[@]}"
+            --skip_incompatible_explicit_targets \
+            --target_pattern_file="$RUNNER_TEMP/lint_targets" "${args[@]}"
 
   fork-release:
     name: Fork into a release branch

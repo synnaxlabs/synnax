@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
 from synnax import group as group_, project as project_
+from synnax.group import member as group_member
 from synnax.log import actions_gen
 from synnax.log.types_gen import (
     Key,
@@ -199,3 +200,12 @@ class Client:
         self._client.send(
             "/log/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
+
+    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
+        """Moves logs into a group, or out of their group when group is None.
+
+        :param keys: The key of the record to move, or a list of keys.
+        :param group: The key of the group to move the logs into.
+        :raises ValidationError: If the group does not exist.
+        """
+        group_member.set_group(self._client, "/log/dispatch", keys, group)

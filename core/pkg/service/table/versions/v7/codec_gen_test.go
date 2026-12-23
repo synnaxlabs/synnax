@@ -22,9 +22,10 @@ import (
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/table/versions/v7"
-	xcolor "github.com/synnaxlabs/x/color/versions/v2"
+	xcolor "github.com/synnaxlabs/x/color/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
+	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 	text "github.com/synnaxlabs/x/text/versions/v0"
@@ -97,7 +98,7 @@ var _ = Describe("Codec", func() {
 			Entry("value variant", v7.CellConfig{Variant: v7.ValueCellConfig{
 				Channel:        channel.Key(2),
 				RollingAverage: 3,
-				Precision:      new(int32(4)),
+				Precision:      new(uint8(4)),
 				Notation:       notation.Notation("standard"),
 				Redline: xcolor.Scale{
 					Bands: []xcolor.Band{
@@ -106,22 +107,35 @@ var _ = Describe("Codec", func() {
 							Threshold: 8.5,
 							Color:     xcolor.Color{},
 							Flashing:  false,
+							Normal:    true,
 						},
 					},
-					Smooth: true,
+					Smooth: false,
 				},
 				FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
 				}}),
 				Level: text.Level("h1"),
 				TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"),
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
 				}}),
-				Units:            "test_17",
-				StalenessTimeout: telem.TimeSpan(19),
+				Units:            "test_18",
+				StalenessTimeout: telem.TimeSpan(20),
 				StalenessColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
 				}}),
+				Sparkline: v7.Sparkline{
+					Visible: true,
+					ValueLocation: spatial.LocationXY{
+						X: spatial.XCenterLocation("left"),
+						Y: spatial.YCenterLocation("top"),
+					},
+					Overlaid:       true,
+					Style:          v7.SparklineStyle("line"),
+					RedlineVisible: true,
+					TimeSpan:       telem.TimeSpan(31),
+					Channels:       []channel.Key{channel.Key(32)},
+				},
 			}}),
 		)
 	})
@@ -166,6 +180,55 @@ var _ = Describe("Codec", func() {
 				Key:   "test_1",
 				Size:  2.5,
 				Cells: []v7.Cell{},
+			}),
+		)
+	})
+	Describe("Sparkline", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v7.Sparkline) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v7.Sparkline
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v7.Sparkline{
+				Visible: true,
+				ValueLocation: spatial.LocationXY{
+					X: spatial.XCenterLocation("left"),
+					Y: spatial.YCenterLocation("top"),
+				},
+				Overlaid:       true,
+				Style:          v7.SparklineStyle("line"),
+				RedlineVisible: true,
+				TimeSpan:       telem.TimeSpan(9),
+				Channels:       []channel.Key{channel.Key(10)},
+			}),
+			Entry("zero values", v7.Sparkline{
+				Visible: false,
+				ValueLocation: spatial.LocationXY{
+					X: spatial.XCenterLocation(""),
+					Y: spatial.YCenterLocation(""),
+				},
+				Overlaid:       false,
+				Style:          v7.SparklineStyle(""),
+				RedlineVisible: false,
+				TimeSpan:       telem.TimeSpan(0),
+				Channels:       []channel.Key{},
+			}),
+			Entry("empty collections", v7.Sparkline{
+				Visible: true,
+				ValueLocation: spatial.LocationXY{
+					X: spatial.XCenterLocation("left"),
+					Y: spatial.YCenterLocation("top"),
+				},
+				Overlaid:       true,
+				Style:          v7.SparklineStyle("line"),
+				RedlineVisible: true,
+				TimeSpan:       telem.TimeSpan(9),
+				Channels:       []channel.Key{},
 			}),
 		)
 	})
@@ -326,6 +389,34 @@ func BenchmarkEncodeDecodeRow(b *testing.B) {
 	}
 }
 
+func BenchmarkEncodeDecodeSparkline(b *testing.B) {
+	seed := v7.Sparkline{
+		Visible: true,
+		ValueLocation: spatial.LocationXY{
+			X: spatial.XCenterLocation("left"),
+			Y: spatial.YCenterLocation("top"),
+		},
+		Overlaid:       true,
+		Style:          v7.SparklineStyle("line"),
+		RedlineVisible: true,
+		TimeSpan:       telem.TimeSpan(9),
+		Channels:       []channel.Key{channel.Key(10)},
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v7.Sparkline
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeTable(b *testing.B) {
 	seed := v7.Table{
 		Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -455,7 +546,7 @@ func FuzzDecodeCellConfig(f *testing.F) {
 		seed := v7.CellConfig{Variant: v7.ValueCellConfig{
 			Channel:        channel.Key(2),
 			RollingAverage: 3,
-			Precision:      new(int32(4)),
+			Precision:      new(uint8(4)),
 			Notation:       notation.Notation("standard"),
 			Redline: xcolor.Scale{
 				Bands: []xcolor.Band{
@@ -464,22 +555,35 @@ func FuzzDecodeCellConfig(f *testing.F) {
 						Threshold: 8.5,
 						Color:     xcolor.Color{},
 						Flashing:  false,
+						Normal:    true,
 					},
 				},
-				Smooth: true,
+				Smooth: false,
 			},
 			FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
 			}}),
 			Level: text.Level("h1"),
 			TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"),
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
 			}}),
-			Units:            "test_17",
-			StalenessTimeout: telem.TimeSpan(19),
+			Units:            "test_18",
+			StalenessTimeout: telem.TimeSpan(20),
 			StalenessColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
 			}}),
+			Sparkline: v7.Sparkline{
+				Visible: true,
+				ValueLocation: spatial.LocationXY{
+					X: spatial.XCenterLocation("left"),
+					Y: spatial.YCenterLocation("top"),
+				},
+				Overlaid:       true,
+				Style:          v7.SparklineStyle("line"),
+				RedlineVisible: true,
+				TimeSpan:       telem.TimeSpan(31),
+				Channels:       []channel.Key{channel.Key(32)},
+			},
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -574,6 +678,86 @@ func FuzzDecodeRow(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v7.Row
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeSparkline(f *testing.F) {
+	{
+		seed := v7.Sparkline{
+			Visible: true,
+			ValueLocation: spatial.LocationXY{
+				X: spatial.XCenterLocation("left"),
+				Y: spatial.YCenterLocation("top"),
+			},
+			Overlaid:       true,
+			Style:          v7.SparklineStyle("line"),
+			RedlineVisible: true,
+			TimeSpan:       telem.TimeSpan(9),
+			Channels:       []channel.Key{channel.Key(10)},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v7.Sparkline{
+			Visible: false,
+			ValueLocation: spatial.LocationXY{
+				X: spatial.XCenterLocation(""),
+				Y: spatial.YCenterLocation(""),
+			},
+			Overlaid:       false,
+			Style:          v7.SparklineStyle(""),
+			RedlineVisible: false,
+			TimeSpan:       telem.TimeSpan(0),
+			Channels:       []channel.Key{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v7.Sparkline{
+			Visible: true,
+			ValueLocation: spatial.LocationXY{
+				X: spatial.XCenterLocation("left"),
+				Y: spatial.YCenterLocation("top"),
+			},
+			Overlaid:       true,
+			Style:          v7.SparklineStyle("line"),
+			RedlineVisible: true,
+			TimeSpan:       telem.TimeSpan(9),
+			Channels:       []channel.Key{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v7.Sparkline
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v7.Sparkline
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

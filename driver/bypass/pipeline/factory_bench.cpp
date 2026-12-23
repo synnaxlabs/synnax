@@ -17,24 +17,9 @@
 #include "driver/bypass/bypass.h"
 #include "driver/bypass/pipeline/writer.h"
 #include "driver/control/state.h"
+#include "driver/pipeline/testutil/pipeline.h"
 
 namespace {
-class NullWriter final : public driver::pipeline::Writer {
-public:
-    x::errors::Error write(const x::telem::Frame &) override { return x::errors::NIL; }
-    x::errors::Error close() override { return x::errors::NIL; }
-};
-
-class NullFactory final : public driver::pipeline::WriterFactory {
-public:
-    std::pair<std::unique_ptr<driver::pipeline::Writer>, x::errors::Error> open_writer(
-        const synnax::framer::WriterConfig &,
-        const std::shared_ptr<freighter::Canceler> &
-    ) override {
-        return {std::make_unique<NullWriter>(), x::errors::NIL};
-    }
-};
-
 std::pair<std::vector<synnax::channel::Channel>, x::errors::Error> retrieve(
     const std::vector<synnax::channel::Key> &keys,
     const std::shared_ptr<freighter::Canceler> &
@@ -74,7 +59,7 @@ struct Writers {
     ):
         states(std::move(states)),
         factory(
-            std::make_shared<NullFactory>(),
+            std::make_shared<driver::pipeline::testutil::NullWriterFactory>(),
             std::make_shared<driver::bypass::Bus>(),
             this->states,
             0,
@@ -122,12 +107,11 @@ public:
 
     x::telem::Frame &next_frame(benchmark::State &state) {
         if (this->next == this->frames.size()) {
-            state.PauseTiming();
+            const benchmark::ScopedPauseTiming pause(state);
             this->frames.clear();
             for (size_t i = 0; i < BATCH; i++)
                 this->frames.push_back(make_frame(this->channels));
             this->next = 0;
-            state.ResumeTiming();
         }
         return this->frames[this->next++];
     }

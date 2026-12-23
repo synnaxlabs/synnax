@@ -239,8 +239,9 @@ export const anchorsOf = (
 
 /**
  * @returns the selection moved back onto its anchored entries, or null when it does
- * not change. An evicted end moves to the oldest entry, and a selection with both ends
- * evicted clears.
+ * not change. An end evicted with the oldest entries moves to the oldest entry, and an
+ * end evicted with the newest entries moves to the newest entry. A selection with both
+ * ends evicted clears.
  */
 export const reanchor = (
   entries: LogEntry[],
@@ -254,14 +255,23 @@ export const reanchor = (
   const newEnd = end == null ? selectionEnd : locate(entries, end);
   if (newStart < 0 && newEnd < 0)
     return { selectionStart: -1, selectionEnd: -1, ...WHOLE };
-  // An evicted point moves to the start of the oldest line.
-  const charOf = (located: number, char: number): number =>
-    located < 0 && char > 0 ? 0 : char;
+  const newest = entries.at(-1)?.timestamp.valueOf();
+  // An evicted point moves to the outer edge of the oldest or newest line.
+  const held = (i: number, char: number, anchor: LogEntry | undefined): Point => {
+    if (i >= 0) return { entry: i, char };
+    const evictedNewest =
+      anchor != null && newest != null && anchor.timestamp.valueOf() > newest;
+    return evictedNewest
+      ? { entry: entries.length - 1, char: char < 0 ? char : LINE_END }
+      : { entry: 0, char: Math.min(char, 0) };
+  };
+  const heldStart = held(newStart, s.selectionStartChar, start);
+  const heldEnd = held(newEnd, s.selectionEndChar, end);
   const next = {
-    selectionStart: Math.max(0, newStart),
-    selectionEnd: Math.max(0, newEnd),
-    selectionStartChar: charOf(newStart, s.selectionStartChar),
-    selectionEndChar: charOf(newEnd, s.selectionEndChar),
+    selectionStart: heldStart.entry,
+    selectionEnd: heldEnd.entry,
+    selectionStartChar: heldStart.char,
+    selectionEndChar: heldEnd.char,
   };
   const same =
     next.selectionStart === selectionStart &&

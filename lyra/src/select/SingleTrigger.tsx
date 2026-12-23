@@ -70,7 +70,10 @@ export interface SingleTriggerProps extends Omit<
    * `haulType` that is not selected.
    */
   canDrop?: Haul.CanDrop;
-  /** Takes a drop and returns the items it used. Defaults to selecting the first. */
+  /**
+   * Takes a drop and returns the items it used. Defaults to selecting the first dropped
+   * entry that is not selected.
+   */
   onDrop?: Haul.OnDrop;
   /**
    * Renders content from the selected entry at the trailing edge, before the caret. An

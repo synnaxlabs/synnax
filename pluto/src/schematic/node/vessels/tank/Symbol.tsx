@@ -8,13 +8,17 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { box, type dimensions, primitive, xy } from "@synnaxlabs/x";
+import { theme } from "@synnaxlabs/lyra/theme";
+import { Theming } from "@synnaxlabs/lyra/theming";
+import { box, color, type dimensions, primitive, xy } from "@synnaxlabs/x";
 import { type ReactElement, useRef } from "react";
 
 import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { useHasCoil } from "@/schematic/assembly/coilHosts";
 import { COIL_MIN_HEIGHT, fitCoil } from "@/schematic/assembly/geometry";
+import { Flow } from "@/schematic/flow";
+import { Lens } from "@/schematic/lens";
 import { Border } from "@/schematic/node/common/border";
 import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
@@ -47,20 +51,26 @@ interface VesselProps extends NodeProps<schematic.TankNodeConfig> {
 interface BodyProps extends VesselProps {
   live?: boolean;
   staleIndicated: boolean;
+  /** Whether a sample of the level has arrived. */
+  received: boolean;
 }
 
 const Body = ({
   nodeKey,
+  name,
+  onNameChange,
   onConfigChange,
   selected,
   config,
   staleIndicated,
+  received,
   geometry,
   live,
 }: BodyProps): ReactElement => {
   const resolve = Color.useResolve();
   const {
     label,
+    places,
     fillColor,
     strokeColor,
     dimensions = Border.DEFAULT_DIMENSIONS,
@@ -68,6 +78,15 @@ const Body = ({
     supports,
   } = config;
   const deleted = Channel.useDeleted(config.channel);
+  Lens.useReport(nodeKey, {
+    lost: Lens.isLost({
+      channel: config.channel,
+      stale: staleIndicated,
+      received,
+      deleted,
+    }),
+  });
+  const showsLevel = live === true && !deleted;
   // The node's box holds the supports below the tank, which keep their height.
   const hasCoil = useHasCoil(nodeKey);
   const below = floor(shape, supports);
@@ -78,6 +97,8 @@ const Body = ({
       allowRotate={false}
       editable={selected}
       nodeKey={nodeKey}
+      places={places}
+      onPlacesChange={onConfigChange}
       resizeHandles={config.jacketCoverage == null ? undefined : []}
       keepAspectRatio={shape === "sphere"}
       minHeight={(hasCoil ? COIL_MIN_HEIGHT : MIN_HEIGHT) + below}
@@ -85,6 +106,7 @@ const Body = ({
       onResizeStart={(from) => {
         start.current = { box: from, tank: dimensions };
       }}
+      resizeValue={dimensions}
       onResize={({ width, height }) => {
         // A drag that keeps the aspect keeps the aspect of the node's box, supports
         // included, so the tank keeps its own aspect and its supports their height.
@@ -101,14 +123,21 @@ const Body = ({
         return { width: size.width, height: size.height + below };
       }}
     >
-      <Label.Label config={label} onChange={onConfigChange} />
-      <Indicator.Slot stale={staleIndicated} />
+      <Label.Label
+        config={label}
+        name={name}
+        onChange={onConfigChange}
+        onNameChange={onNameChange}
+      />
+      <Indicator.Corner stale={staleIndicated} />
       {deleted && <Deleted.Item />}
       <Drawing
         strokeColor={resolve(strokeColor)}
-        fillColor={resolve(fillColor)}
+        // The canvas paints the fill under a live level, which the DOM would cover.
+        fillColor={showsLevel ? undefined : resolve(fillColor)}
         geometry={geometry}
-        live={live && !deleted}
+        live={showsLevel}
+        tint={fillColor == null && !showsLevel ? Flow.TINT.rest : undefined}
       />
     </Grid.Grid>
   );
@@ -130,11 +159,25 @@ const Filled = (props: VesselProps): ReactElement => {
     caretHidden: !caretVisible,
     scaleHidden: !scaleVisible,
   });
-  const { outer, openings } = props.geometry;
-  const covers = openings.flatMap((o) => o.covers);
+  const t = Theming.use();
+  const resolve = Color.useResolve();
+  // An unset fill or level color is Auto: the medium in the color the wall draws in,
+  // mixed over the ground so the canvas paints it opaque.
+  const wall = theme.legible(resolve(config.strokeColor) ?? t.colors.gray.l11, t);
+  const ground = t.colors.gray.l0;
+  const autoLevel = config.levelColor == null;
+  const { outer, covers, coverPath } = props.geometry;
   const origin = position ?? xy.ZERO;
-  const { stale } = VisScale.use({
+  const faded = Lens.useFaded(nodeKey);
+  const { stale, received } = VisScale.use({
+    faded,
     ...vis,
+    color: autoLevel ? color.over(wall, ground, Flow.TINT.level) : vis.color,
+    surfaceColor: autoLevel ? color.setOpacity(wall, 1) : undefined,
+    backgroundColor:
+      config.fillColor == null
+        ? color.over(wall, ground, Flow.TINT.rest)
+        : resolve(config.fillColor),
     telem,
     aetherKey: nodeKey,
     box: box.construct(xy.translate(position ?? xy.ZERO, OVERLAP), {
@@ -147,7 +190,7 @@ const Filled = (props: VesselProps): ReactElement => {
     outline:
       covers.length === 0
         ? level(outer, dims, Tube.WALL)
-        : contents(outer, dims, Tube.WALL) + covers.map((c) => c.d).join(""),
+        : contents(outer, dims, Tube.WALL) + coverPath,
     extent:
       covers.length === 0
         ? undefined
@@ -159,7 +202,9 @@ const Filled = (props: VesselProps): ReactElement => {
             ),
           },
   });
-  return <Body {...props} live={vis.showFill} staleIndicated={stale} />;
+  return (
+    <Body {...props} live={vis.showFill} staleIndicated={stale} received={received} />
+  );
 };
 
 export const Symbol = (props: NodeProps<schematic.TankNodeConfig>): ReactElement => {
@@ -167,7 +212,7 @@ export const Symbol = (props: NodeProps<schematic.TankNodeConfig>): ReactElement
   return primitive.isNonZero(props.config.channel) ? (
     <Filled {...props} geometry={geometry} />
   ) : (
-    <Body {...props} geometry={geometry} staleIndicated={false} />
+    <Body {...props} geometry={geometry} staleIndicated={false} received={false} />
   );
 };
 /**
@@ -200,6 +245,7 @@ export const Preview = ({
       dimensions={previewBox(rest.shape)}
       strokeColor={resolve(strokeColor)}
       fillColor={resolve(fillColor)}
+      tint={fillColor == null ? Flow.TINT.rest : undefined}
     />
   );
 };

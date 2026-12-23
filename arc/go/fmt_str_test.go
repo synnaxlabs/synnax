@@ -21,10 +21,11 @@ import (
 )
 
 var _ = Describe("format-string end-to-end runtime", func() {
-	lastString := func(fr telem.Frame[uint32], key uint32) string {
+	// lastString returns the last value in fr of log, channel 101.
+	lastString := func(fr telem.Frame[uint32]) string {
 		GinkgoHelper()
-		ch := fr.Get(key)
-		Expect(ch.Series).ToNot(BeEmpty(), "channel %d not written", key)
+		ch := fr.Get(101)
+		Expect(ch.Series).ToNot(BeEmpty(), "log not written")
 		s := ch.Series[len(ch.Series)-1]
 		vals := s.Unmarshal[string]()
 		Expect(vals).ToNot(BeEmpty())
@@ -52,7 +53,7 @@ var _ = Describe("format-string end-to-end runtime", func() {
 			h.channelState.ClearReads()
 		}
 		out, _ := h.Flush()
-		return lastString(out, 101)
+		return lastString(out)
 	}
 
 	// Runs a whole program that writes to log, driven by a u8 trigger.
@@ -70,7 +71,7 @@ var _ = Describe("format-string end-to-end runtime", func() {
 		h.Ingest(100, telem.NewSeriesV[uint8](1))
 		h.Tick(ctx, telem.Millisecond)
 		out, _ := h.Flush()
-		return lastString(out, 101)
+		return lastString(out)
 	}
 
 	runFmtChannel := func(
@@ -100,7 +101,7 @@ var _ = Describe("format-string end-to-end runtime", func() {
 			h.channelState.ClearReads()
 		}
 		out, _ := h.Flush()
-		return lastString(out, 101)
+		return lastString(out)
 	}
 
 	Describe("Literal raw strings (no placeholders)", func() {
@@ -254,7 +255,7 @@ var _ = Describe("format-string end-to-end runtime", func() {
 					h.channelState.ClearReads()
 				}
 				out, _ := h.Flush()
-				Expect(lastString(out, 101)).To(Equal("hello, probe"))
+				Expect(lastString(out)).To(Equal("hello, probe"))
 			},
 		)
 	})
@@ -388,28 +389,28 @@ trig -> f"v={q}" -> log`, "v=14.7"),
 			Entry("variable value at the top level", `v := 1.23
 msg := f"{v}"
 msg -> log`, "1.23"),
-			Entry("variable value in a sequence", `sequence main {
+			Entry("variable value in a sequence", `sequence main() {
     v := 1.23
     msg := f"{v}"
     msg -> log
 }
-trig => main`, "1.23"),
-			Entry("variable value in a stage", `sequence main {
+trig => main()`, "1.23"),
+			Entry("variable value in a stage", `sequence main() {
     stage s1 {
         v := 1.23
         msg := f"{v}"
         msg -> log
     }
 }
-trig => main`, "1.23"),
-			Entry("stateful variable value", `sequence main {
+trig => main()`, "1.23"),
+			Entry("stateful variable value", `sequence main() {
     v := 1.23
     msg str $= f"{v}"
     stage s1 {
         msg -> log
     }
 }
-trig => main`, "1.23"),
+trig => main()`, "1.23"),
 			Entry("function input", `func show(s str) {
     log = s
 }
@@ -446,13 +447,13 @@ trig -> show()`, "7"),
     log = s
 }
 trig -> show()`, "1.23"),
-			Entry("assignment in a sequence", `sequence main {
+			Entry("assignment in a sequence", `sequence main() {
     x := 1.23
     s := "a"
     s = f"{x}"
     s -> log
 }
-trig => main`, "1.23"),
+trig => main()`, "1.23"),
 			Entry("named function input", `func show(s str) {
     log = s
 }
@@ -461,7 +462,7 @@ trig -> show(s=f"{x}")`, "1.23"),
 		)
 
 		It("Should take a transition on a placeholder string", func(ctx SpecContext) {
-			Expect(runSensor(ctx, `sequence main {
+			Expect(runSensor(ctx, `sequence main() {
     stage s1 {
         f"{sensor}" => next
     }
@@ -469,7 +470,7 @@ trig -> show(s=f"{x}")`, "1.23"),
         "moved" -> log
     }
 }
-true => main`, 1.5, 2.5)).To(Equal([]string{"moved"}))
+true => main()`, 1.5, 2.5)).To(Equal([]string{"moved"}))
 		})
 
 		DescribeTable("follows a channel",
@@ -501,12 +502,12 @@ sensor -> tag(f"p{sensor}") -> log`, []string{"p1.5|", "p2.5|"}),
     log = s
 }
 f"{sensor}" -> show()`, []string{"1.5", "2.5"}),
-			Entry("reassigned variable value", `sequence main {
+			Entry("reassigned variable value", `sequence main() {
     msg := "a"
     msg = f"{sensor}"
     msg -> log
 }
-trig => main`, []string{"1.5", "2.5"}),
+trig => main()`, []string{"1.5", "2.5"}),
 			Entry("format string in a placeholder", "f\"a{f`{sensor}`}\" -> log",
 				[]string{"a1.5", "a2.5"}),
 			Entry("assignment in a function", `func show() {
@@ -532,14 +533,14 @@ f"{x}" -> log`, []string{"1.5", "2.5", "3.5"}),
 			Entry("channel-read variable in a variable value", `x := sensor * 2.0
 msg := f"{x}"
 msg -> log`, []string{"3", "5", "7"}),
-			Entry("flow write to a variable in a stage", `sequence main {
+			Entry("flow write to a variable in a stage", `sequence main() {
     stage s1 {
         s := "a"
         f"{sensor}" -> s
         s -> log
     }
 }
-trig => main`, []string{"a", "1.5", "2.5", "3.5"}),
+trig => main()`, []string{"a", "1.5", "2.5", "3.5"}),
 			Entry("inside a larger expression", `f"{sensor}" + "!" -> log`,
 				[]string{"1.5!", "2.5!", "3.5!"}),
 			Entry("function input", `func show(s str) {
@@ -576,14 +577,14 @@ trig -> f"{x}" -> log`),
 		It("Should follow a channel through an assignment in a stage", func(
 			ctx SpecContext,
 		) {
-			logged := run(ctx, `sequence main {
+			logged := run(ctx, `sequence main() {
     stage s1 {
         s := "a"
         s = f"{sensor}"
         s -> log
     }
 }
-trig => main`, fire, value(1.5), value(2.5), value(3.5))
+trig => main()`, fire, value(1.5), value(2.5), value(3.5))
 			// The assignment runs on each pass, so each value repeats.
 			Expect(slices.Compact(logged)).To(Equal(
 				[]string{"a", "0", "1.5", "2.5", "3.5"},
@@ -593,13 +594,13 @@ trig => main`, fire, value(1.5), value(2.5), value(3.5))
 		It("Should follow a channel through a string joined to a format string", func(
 			ctx SpecContext,
 		) {
-			logged := run(ctx, `sequence main {
+			logged := run(ctx, `sequence main() {
     stage s1 {
         s2 := "const" + text + f" {text}"
         s2 -> log
     }
 }
-trig => main`, fire, say("x"), say("y"), say("z"))
+trig => main()`, fire, say("x"), say("y"), say("z"))
 			Expect(logged).To(Equal([]string{"constx x", "consty y", "constz z"}))
 		})
 
@@ -619,7 +620,7 @@ func create(name str) str {
 }
 a := c.layout
 
-true => inline sequence {
+true => sequence {
     key := create(f"Daily Range ({time.format(time.now(), a)})")
     time.wait(5s)
 }`, map[string]string{"codes": `export layout := "day"`}, resolver,
@@ -640,14 +641,14 @@ true => inline sequence {
 			"Should render the entry value and then the reassigned value on a timer",
 			func(ctx SpecContext) {
 				logged := runSensor(ctx, `import time
-sequence main {
+sequence main() {
     stage s1 {
         v := 0.5
         v = 1.23
         time.interval(2ms) -> f"{v}" -> log
     }
 }
-true => main`, 1.5)
+true => main()`, 1.5)
 				Expect(logged).To(Equal([]string{"0.5", "1.23", "1.23"}))
 			},
 		)
@@ -655,12 +656,12 @@ true => main`, 1.5)
 		It(
 			"Should read a reassigned variable inside a larger expression",
 			func(ctx SpecContext) {
-				logged := runSensor(ctx, `sequence main {
+				logged := runSensor(ctx, `sequence main() {
     v := 0.5
     v = 1.23
     f"{v}" + "!" -> log
 }
-trig => main`, 1.5)
+trig => main()`, 1.5)
 				Expect(logged).To(Equal([]string{"1.23!"}))
 			},
 		)
@@ -935,7 +936,7 @@ f"{v}" + "!" -> log`, 1.5, 2.5)
 				h.channelState.ClearReads()
 			}
 			out, _ := h.Flush()
-			return lastString(out, 101)
+			return lastString(out)
 		}
 		DescribeTable(
 			"each documented spec produces the documented output",
@@ -1026,7 +1027,7 @@ f"{v}" + "!" -> log`, 1.5, 2.5)
 					h.channelState.ClearReads()
 				}
 				out, _ := h.Flush()
-				Expect(lastString(out, 101)).To(Equal("v=3.14"))
+				Expect(lastString(out)).To(Equal("v=3.14"))
 			},
 		)
 
@@ -1049,7 +1050,7 @@ f"{v}" + "!" -> log`, 1.5, 2.5)
 					h.channelState.ClearReads()
 				}
 				out, _ := h.Flush()
-				Expect(lastString(out, 101)).To(Equal("v=3.14"))
+				Expect(lastString(out)).To(Equal("v=3.14"))
 			},
 		)
 
@@ -1075,7 +1076,7 @@ f"{v}" + "!" -> log`, 1.5, 2.5)
 					h.channelState.ClearReads()
 				}
 				out, _ := h.Flush()
-				Expect(lastString(out, 101)).To(Equal("v=3.14 t=7"))
+				Expect(lastString(out)).To(Equal("v=3.14 t=7"))
 			},
 		)
 
@@ -1101,7 +1102,7 @@ f"{v}" + "!" -> log`, 1.5, 2.5)
 					h.channelState.ClearReads()
 				}
 				out, _ := h.Flush()
-				Expect(lastString(out, 101)).To(Equal("path\\to: 3.14\nt=7"))
+				Expect(lastString(out)).To(Equal("path\\to: 3.14\nt=7"))
 			},
 		)
 
@@ -1124,7 +1125,7 @@ f"{v}" + "!" -> log`, 1.5, 2.5)
 					h.channelState.ClearReads()
 				}
 				out, _ := h.Flush()
-				Expect(lastString(out, 101)).To(Equal(`path\to: 3.14`))
+				Expect(lastString(out)).To(Equal(`path\to: 3.14`))
 			},
 		)
 
@@ -1150,7 +1151,7 @@ f"{v}" + "!" -> log`, 1.5, 2.5)
 					h.channelState.ClearReads()
 				}
 				out, _ := h.Flush()
-				Expect(lastString(out, 101)).To(Equal("v=3.14\nt=7"))
+				Expect(lastString(out)).To(Equal("v=3.14\nt=7"))
 			},
 		)
 
@@ -1173,7 +1174,7 @@ f"{v}" + "!" -> log`, 1.5, 2.5)
 					h.channelState.ClearReads()
 				}
 				out, _ := h.Flush()
-				Expect(lastString(out, 101)).To(Equal("static"))
+				Expect(lastString(out)).To(Equal("static"))
 			},
 		)
 
@@ -1196,7 +1197,7 @@ f"{v}" + "!" -> log`, 1.5, 2.5)
 					h.channelState.ClearReads()
 				}
 				out, _ := h.Flush()
-				Expect(lastString(out, 101)).To(Equal(`C:\logs\{abc}.txt`))
+				Expect(lastString(out)).To(Equal(`C:\logs\{abc}.txt`))
 			},
 		)
 	})
@@ -1225,7 +1226,7 @@ f"{v}" + "!" -> log`, 1.5, 2.5)
 			h.Ingest(100, telem.NewSeriesV[float32](2))
 			h.Tick(ctx, telem.Millisecond)
 			out, _ := h.Flush()
-			return lastString(out, 101)
+			return lastString(out)
 		}
 
 		DescribeTable("Should render a placeholder at its analyzed type",

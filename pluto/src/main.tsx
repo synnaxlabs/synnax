@@ -26,7 +26,7 @@ const Main = (): ReactElement => (
       port: CORE_PORT,
       insecure: true,
       username: "synnax",
-      password: "seldon",
+      password: "synnax-test-password",
     }}
     shortcut={SHORTCUT}
   >

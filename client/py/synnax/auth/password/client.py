@@ -10,31 +10,35 @@
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
 from synnax import resource
-from synnax.auth.password.actions_gen import Action
+from synnax.auth.password.actions_gen import (
+    Action,
+    SetUsernamePayload,
+    set_username,
+)
 from synnax.auth.password.types_gen import Key, Password
 from synnax.auth.types_gen import Session
 from synnax.exceptions import AuthError, NotFoundError, ValidationError
 from synnax.util import DispatchRequest
+from x.sensitive import SensitiveModel
 
 
-class _CreateRequest(BaseModel):
+class _CreateRequest(SensitiveModel, SetUsernamePayload):
     subject: resource.ID | None = None
-    username: str
-    password: str
+    password: str = Field(repr=False)
 
 
-class _SetRequest(BaseModel):
+class _SetRequest(SensitiveModel):
     subject: resource.ID | None = None
-    password: str
-    current_password: str | None = None
+    password: str = Field(repr=False)
+    current_password: str | None = Field(default=None, repr=False)
 
 
-class _SetResponse(BaseModel):
-    token: str
+class _SetResponse(SensitiveModel):
+    token: str = Field(repr=False)
     session: Session | None = None
 
 
@@ -103,7 +107,11 @@ class Client:
             or the subject already has a password.
         :raises AccessDenied: if the caller may not create and update the subject.
         :raises NotFoundError: if the subject does not exist.
-        :raises ValidationError: if the username or password is empty.
+        :raises ValidationError: if the password is empty.
+        :raises ValidationError: if the username breaks the username rule of the Core.
+        :raises pydantic.ValidationError: if the username is empty, has more than 64
+            characters, or holds a space, a control character, or an invisible
+            character.
         """
         self._client.send(
             _CREATE_ENDPOINT,
@@ -176,6 +184,24 @@ class Client:
         )
         return res.passwords
 
+    def change_username(self, subject: resource.ID, username: str) -> None:
+        """Changes the username of the subject's password, as dispatch does.
+
+        :raises NotFoundError: if the subject has no password.
+        :raises AuthError: if another user holds the username.
+        :raises AccessDenied: if the caller may not retrieve or update the subject.
+        :raises ValidationError: if the username breaks the username rule of the Core.
+        :raises pydantic.ValidationError: if the username is empty, has more than 64
+            characters, or holds a space, a control character, or an invisible
+            character.
+        """
+        passwords = self.retrieve(subjects=[subject])
+        if len(passwords) == 0:
+            raise NotFoundError(f"{subject} has no password")
+        self.dispatch(
+            passwords[0].key, set_username(SetUsernamePayload(username=username))
+        )
+
     def dispatch(self, key: Key, *actions: Action) -> None:
         """Applies the actions in order to the password with the given key. Sessions
         stay open. When the client logged in with the password, it logs in again under
@@ -184,7 +210,8 @@ class Client:
         :raises AuthError: if another user holds the username that the actions set.
         :raises AccessDenied: if the caller may not update the password's user.
         :raises NotFoundError: if no password has the key.
-        :raises ValidationError: if an action sets an empty username.
+        :raises ValidationError: if an action sets a username that breaks the
+            username rule of the Core.
         """
         self._client.send(
             _DISPATCH_ENDPOINT,

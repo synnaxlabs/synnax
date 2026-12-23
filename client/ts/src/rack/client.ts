@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, deep, filter } from "@synnaxlabs/x";
+import { array, deep } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import type { role } from "@/access/role";
@@ -55,10 +55,7 @@ import { util } from "@/util";
 export const ACTION_CHANNEL_NAME = "sy_rack_action_set";
 export const DELETE_CHANNEL_NAME = "sy_rack_delete";
 
-const retrieveMultiParamsZ = filter.requestInputZ(
-  retrieveRequestZ,
-  retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
-);
+const retrieveMultiParamsZ = util.requestInputZ(retrieveRequestZ, retrieveInputZ);
 export const rackZ = payloadZ;
 
 const singleRetrieveParamsZ = z.union([
@@ -138,6 +135,7 @@ export class Client extends query.Retriever<
   private readonly dispatcher: actions.Controller<Key, Omit<Payload, "status">, Action>;
   /** Builds requests that move racks between groups. */
   readonly setGroupRequest: group.MoveRequest<Key>;
+  readonly setGroup: group.SetGroup<Key>;
 
   constructor(cfg: ClientConfig) {
     const { cache, statuses } = cfg;
@@ -211,6 +209,7 @@ export class Client extends query.Retriever<
     this.setGroupRequest = group.createMoveRequest((key, acts) =>
       dispatcher.request("/rack/dispatch", key, acts, dispatchResZ),
     );
+    this.setGroup = group.createSetGroup(cfg.unary, this.setGroupRequest);
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {

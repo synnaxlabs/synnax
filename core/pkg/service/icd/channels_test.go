@@ -31,6 +31,7 @@ var _ = Describe("ReadChannels", Ordered, func() {
 		channels v0.Channels
 		idx      channel.Channel
 		data     channel.Channel
+		virtual  channel.Channel
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -60,15 +61,23 @@ var _ = Describe("ReadChannels", Ordered, func() {
 		Expect(core.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Create(ctx, &data)
 		})).To(Succeed())
+		virtual = channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		Expect(core.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &virtual)
+		})).To(Succeed())
 	})
 
 	It(
-		"Should return the name, data type, and index of each channel",
+		"Should return the part of each channel that a field must agree with",
 		func(ctx SpecContext) {
 			found := MustSucceed(channels(
 				ctx,
 				core.DB,
-				[]channel.Key{idx.Key(), data.Key()},
+				[]channel.Key{idx.Key(), data.Key(), virtual.Key()},
 			))
 			Expect(found).To(Equal(map[channel.Key]v0.Channel{
 				idx.Key(): {
@@ -81,6 +90,11 @@ var _ = Describe("ReadChannels", Ordered, func() {
 					Name:     data.Name,
 					DataType: telem.Float32T,
 					IndexKey: idx.Key(),
+				},
+				virtual.Key(): {
+					Name:     virtual.Name,
+					DataType: telem.Float32T,
+					Virtual:  true,
 				},
 			}))
 		},

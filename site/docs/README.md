@@ -48,10 +48,45 @@ their date from the release listing above: the day, in Mountain Time, that the s
 and no links. Never set a `date` in the notes of 0.59 or later. Earlier notes keep it,
 because their tags are `synnax-v*`.
 
-Draft notes for an unreleased version go in `src/releases/X-Y-Z.draft.md`. The site, the
-search index, and the redirects read only `.mdx` files, so a draft is not served. To
-publish a draft, rename it to `.mdx` and copy the imports, export, and frontmatter of
-the newest `.mdx` notes.
+### Notes for the next release
+
+Each PR writes its note to its own file in `src/releases/next/`, so two PRs never edit
+the same file. Name the file after the branch, such as `sy-1234-change-any-symbol.md`.
+The collection reads only `.mdx` files in `src/releases`, so the site does not serve the
+notes. The front matter names the section of the page:
+
+- `section: feature` takes a `###` heading and its paragraphs.
+- `section: minor` is one bullet under "Minor improvements and bug fixes".
+- `section: breaking` is one bullet under "Breaking changes", and `topic` names the
+  `####` heading it goes under, such as `topic: Channels`. Use a topic the other notes
+  use when one fits.
+
+```md
+---
+section: breaking
+topic: Channels
+---
+
+- A channel name is now unique in its group, not in the whole Core.
+```
+
+The notes in `next/` publish with the next minor release. A note for a patch of a minor
+that has a page goes in that page, as the end of "Versions" says, because `join` writes
+only an `X-Y-0.mdx` page.
+
+`src/releases/next/_page.md` is optional. Its front matter sets the `title` and
+`desktopVersion` of the page, and its body is the text at the top of the page.
+
+`python3 scripts/release_notes.py check` validates each note, and the "Release notes" CI
+job runs it. To see the page, run
+`python3 scripts/release_notes.py preview --version X.Y.Z`. It puts the features first,
+in file name order, then the minor notes, then the breaking notes grouped by topic in
+alphabetical order.
+
+To publish the notes, run `python3 scripts/release_notes.py join --version X.Y.Z`. It
+writes `src/releases/X-Y-Z.mdx` with the frontmatter, imports, and export that a page
+needs, and deletes the note files. Then edit the page: add the hero and the opening
+text, and put the sections in the order a reader needs.
 
 ## Versions
 

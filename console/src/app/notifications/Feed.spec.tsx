@@ -7,7 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { can, labjack, type rack, serial, task, udp } from "@synnaxlabs/client";
+import {
+  can,
+  labjack,
+  type rack,
+  rtsp,
+  serial,
+  task,
+  tcp,
+  udp,
+} from "@synnaxlabs/client";
 import { createTestClient, waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -24,6 +33,7 @@ import { MQTT } from "@/feature/mqtt";
 import { OPCUA } from "@/feature/opcua";
 import { createPort, createPortRack } from "@/feature/serial/testutil";
 import { Sift } from "@/feature/sift";
+import { createServer as createTCPServer } from "@/feature/tcp/testutil";
 import { createFileRack } from "@/platform/file-browser/testutil";
 import {
   settleWrites,
@@ -149,6 +159,7 @@ describe("Notifications.useForward", () => {
 
   // Each dialog that sends a command to these scanners shows the reply in place.
   it.each([
+    ["CAN", can.SCAN_TYPE, async () => {}],
     [
       "HTTP",
       HTTP.Device.SCAN_TYPE,
@@ -219,6 +230,22 @@ describe("Notifications.useForward", () => {
     expect(await screen.findByText(message)).toBeTruthy();
   });
 
+  it("should notify a TCP server warning only after 5 s", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    await renderForward();
+    const r = await client.racks.create({ name: uniqueName("rack") });
+    const s = await createTCPServer(client, r.key);
+    await settleWrites(client);
+    const message = await writeStatus(client, tcp.server.resourceID(s.key), "warning");
+    await settleWrites(client);
+    expect(screen.queryByText(message)).toBeNull();
+    act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
+    expect(await screen.findByText(message)).toBeTruthy();
+  });
+
   it("should notify a CAN bus warning only after 5 s", async () => {
     vi.useFakeTimers({
       toFake: ["setTimeout", "clearTimeout"],
@@ -233,6 +260,30 @@ describe("Notifications.useForward", () => {
     });
     await settleWrites(client);
     const message = await writeStatus(client, can.bus.resourceID(b.key), "warning");
+    await settleWrites(client);
+    expect(screen.queryByText(message)).toBeNull();
+    act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
+    expect(await screen.findByText(message)).toBeTruthy();
+  });
+
+  it("should notify an RTSP camera warning only after 5 s", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    await renderForward();
+    const r = await client.racks.create({
+      name: uniqueName("rack"),
+      integrations: ["rtsp"],
+    });
+    const c = await client.rtsp.cameras.create({
+      rack: r.key,
+      name: uniqueName("camera"),
+      address: { host: "camera.local" },
+    });
+    await settleWrites(client);
+    expect(screen.queryByText("Waiting for the Driver")).toBeNull();
+    const message = await writeStatus(client, rtsp.camera.resourceID(c.key), "warning");
     await settleWrites(client);
     expect(screen.queryByText(message)).toBeNull();
     act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));

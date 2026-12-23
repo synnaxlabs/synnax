@@ -43,6 +43,37 @@ func (r *Row) Patch(c patch.Cursor) error {
 func (r *Row) PatchKey() string { return r.Key }
 
 // Patch applies the path action at c, which is not done, to the value.
+func (s *Sparkline) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "visible":
+		return patch.Value(&s.Visible, c.Next())
+	case "value_location":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&s.ValueLocation, c, func(def *Sparkline) {
+				s.ValueLocation = def.ValueLocation
+			})
+		}
+		return s.ValueLocation.Patch(c)
+	case "overlaid":
+		return patch.Value(&s.Overlaid, c.Next())
+	case "style":
+		return patch.Defaulted(&s.Style, c.Next(), func(def *Sparkline) {
+			s.Style = def.Style
+		})
+	case "redline_visible":
+		return patch.Value(&s.RedlineVisible, c.Next())
+	case "time_span":
+		return patch.Defaulted(&s.TimeSpan, c.Next(), func(def *Sparkline) {
+			s.TimeSpan = def.TimeSpan
+		})
+	case "channels":
+		return patch.Value(&s.Channels, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (t *Table) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "name":
@@ -196,6 +227,13 @@ func (vcc *ValueCellConfig) Patch(c patch.Cursor) error {
 		}
 		vcc.StalenessColor = &next
 		return nil
+	case "sparkline":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&vcc.Sparkline, c, func(def *ValueCellConfig) {
+				vcc.Sparkline = def.Sparkline
+			})
+		}
+		return vcc.Sparkline.Patch(c)
 	default:
 		return c.UnknownField()
 	}

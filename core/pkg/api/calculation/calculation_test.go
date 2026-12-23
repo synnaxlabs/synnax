@@ -212,74 +212,43 @@ var _ = Describe("Calculation", func() {
 			output := retrieveChannel(ctx, res.Calculations[0].Output)
 			Expect(output.Name).To(Equal(name))
 			Expect(output.Virtual).To(BeTrue())
+			Expect(output.Index()).To(BeZero())
 			Expect(output.DataType).To(Equal(input.DataType))
 			Expect(output.Group).To(Equal(&g.Key))
 		})
 
-		Describe("Index", func() {
-			var output channel.Channel
-			BeforeEach(func(ctx SpecContext) {
-				res := MustSucceed(createInput(ctx, apicalculation.Input{
-					Calculation: calculation.Calculation{Expression: "return 2"},
-					Name:        "made_" + uuid.New().String()[:8],
-				}))
-				output = retrieveChannel(ctx, res.Calculations[0].Output)
-				Expect(output.Index()).ToNot(BeZero())
-			})
-
-			It("Should delete the index of a made output with the output", func(
-				ctx SpecContext,
-			) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.Channel.NewWriter(tx).Delete(ctx, output.Key(), false)
-				})).To(Succeed())
-				Expect(svc.Channel.NewRetrieve().
-					Where(channel.MatchKeys(output.Index())).
-					Exists(ctx, db)).To(BeFalse())
-			})
-
-			It("Should move the index of a made output with the output", func(
-				ctx SpecContext,
-			) {
-				g := createGroup(ctx)
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.Channel.NewWriter(tx).SetGroup(ctx, &g.Key, output.Key())
-				})).To(Succeed())
-				Expect(retrieveChannel(ctx, output.Index()).Group).To(Equal(&g.Key))
-			})
+		It("Should give a made output its description", func(ctx SpecContext) {
+			res := MustSucceed(createInput(ctx, apicalculation.Input{
+				Calculation: calculation.Calculation{Expression: "return 2"},
+				Name:        "made_" + uuid.New().String()[:8],
+				Description: "Twice one",
+			}))
+			output := retrieveChannel(ctx, res.Calculations[0].Output)
+			Expect(output.Description).To(Equal("Twice one"))
 		})
 
-		It("Should refuse an input that names its output and sets a name", func(
-			ctx SpecContext,
-		) {
-			out := createVirtual(ctx)
-			Expect(createInput(ctx, apicalculation.Input{
-				Calculation: calculation.Calculation{
+		DescribeTable(
+			"Should refuse an input that names its output and sets a field of "+
+				"one to make",
+			func(ctx SpecContext, field string, in apicalculation.Input) {
+				out := createVirtual(ctx)
+				in.Calculation = calculation.Calculation{
 					Output:     out.Key(),
 					Expression: "return 2",
-				},
-				Name: "made",
-			})).Error().To(And(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("calculations.0.name")),
-			))
-		})
-
-		It("Should refuse an input that names its output and sets a group", func(
-			ctx SpecContext,
-		) {
-			out := createVirtual(ctx)
-			Expect(createInput(ctx, apicalculation.Input{
-				Calculation: calculation.Calculation{
-					Output:     out.Key(),
-					Expression: "return 2",
-				},
-				Group: new(uuid.New()),
-			})).Error().To(And(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("calculations.0.group")),
-			))
-		})
+				}
+				Expect(createInput(ctx, in)).Error().To(And(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("calculations.0."+field)),
+				))
+			},
+			Entry("name", "name", apicalculation.Input{Name: "made"}),
+			Entry("group", "group", apicalculation.Input{Group: new(uuid.New())}),
+			Entry(
+				"description",
+				"description",
+				apicalculation.Input{Description: "Twice one"},
+			),
+		)
 
 		It("Should refuse an input that names no output and no name", func(
 			ctx SpecContext,
@@ -289,6 +258,25 @@ var _ = Describe("Calculation", func() {
 			})).Error().To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("calculations.0.name")),
+			))
+		})
+
+		It("Should refuse a made output in a folder that does not exist at its "+
+			"position", func(ctx SpecContext) {
+			missing := uuid.New()
+			made := func(folder *group.Key) apicalculation.Input {
+				return apicalculation.Input{
+					Calculation: calculation.Calculation{Expression: "return 2"},
+					Name:        "made_" + uuid.New().String()[:8],
+					Group:       folder,
+				}
+			}
+			Expect(create(AuthedCtx(ctx, u), apicalculation.CreateRequest{
+				Calculations: []apicalculation.Input{made(nil), made(&missing)},
+			})).Error().To(And(
+				MatchError(validate.ErrValidation),
+				MatchError("calculations.1.group: group "+missing.String()+
+					" does not exist: validation error"),
 			))
 		})
 	})
@@ -564,8 +552,9 @@ var _ = Describe("Calculation", func() {
 		})
 	})
 
-	It("Should return a set of the reads and the primary that a new expression "+
-		"changes", func(ctx SpecContext) {
+	It("Should return a set of the reads that a new expression changes", func(
+		ctx SpecContext,
+	) {
 		u := createUser(ctx)
 		grant(ctx, access.AllActions, u.ResourceID(), anyCalculation, anyChannel)
 		input := createVirtual(ctx)
@@ -590,10 +579,6 @@ var _ = Describe("Calculation", func() {
 			calculation.NewSetAction(calculation.SetPayload{
 				Path:  []string{"reads"},
 				Value: []channel.Key{input.Key()},
-			}),
-			calculation.NewSetAction(calculation.SetPayload{
-				Path:  []string{"primary"},
-				Value: input.Key(),
 			}),
 		}))
 	})

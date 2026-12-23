@@ -348,6 +348,26 @@ class TestNITask:
         }
         sy.ni.AnalogReadConfig.model_validate(data)
 
+    def test_analog_read_config_bounds_samples_per_read(self) -> None:
+        """Should refuse a read that holds more than 100,000,000 samples, counting
+        only the enabled channels of every variant."""
+
+        def config(stream_rate: float) -> sy.ni.AnalogReadConfig:
+            return sy.ni.AnalogReadConfig.model_validate(
+                {
+                    "sample_rate": 1e9,
+                    "stream_rate": stream_rate,
+                    "channels": [
+                        {"type": "ai_voltage", "key": "a", "port": 0},
+                        {"type": "ai_temp_builtin", "key": "b", "disabled": True},
+                    ],
+                }
+            )
+
+        with pytest.raises(ValidationError, match="sample_rate: must be at most"):
+            config(9.9)
+        assert config(10).stream_rate == sy.Rate(10)
+
     def test_analog_read_channel_without_device(self) -> None:
         """Should leave the device of an analog input channel that names none absent."""
         ch = sy.ni.AIVoltageChannel.model_validate(
@@ -776,10 +796,8 @@ class TestNIResources:
                 "name": "PXI-6255",
                 "resource_name": "Mod1",
                 "model": "PXI-6255",
-                "analog_input": {"index": 1, "channels": {"3": 2}},
-                "digital_output": {
-                    "0": {"state_index": 4, "lines": {"7": {"command": 5, "state": 6}}}
-                },
+                "analog_input": {"channels": {"3": 2}},
+                "digital_output": {"0": {"lines": {"7": {"command": 5, "state": 6}}}},
             }
         )
         assert device.analog_input.channels == {3: 2}

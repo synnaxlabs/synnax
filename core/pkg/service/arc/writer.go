@@ -228,9 +228,10 @@ func retrieveTaskKeys(
 
 // TaskUpdate holds the fields of an arc's task to change. A nil field stays as it is.
 type TaskUpdate struct {
-	// Rack binds the arc to the rack, creating its task or moving the existing one. A
-	// zero rack unbinds the arc, deleting its task.
+	// Rack binds the arc to the rack, creating its task or moving the existing one.
 	Rack *rack.Key
+	// Unbind removes the arc from its rack, deleting its task.
+	Unbind bool
 	// Performance sets how closely the task's runtime holds timer deadlines.
 	Performance *taskversions.Performance
 	// AutoStart sets whether the task starts when its Driver starts.
@@ -241,26 +242,39 @@ type TaskUpdate struct {
 	Build Build
 }
 
+// Validate returns an error wrapping validate.ErrValidation when Rack is zero, or when
+// the update both unbinds the arc and sets a task field.
+func (u TaskUpdate) Validate() error {
+	v := validate.New()
+	if u.Rack != nil {
+		v.Ternary("rack", *u.Rack == 0, "must be a rack, not 0")
+	}
+	if u.Unbind {
+		const msg = "must be empty when unbinding"
+		v.Ternary("rack", u.Rack != nil, msg)
+		v.Ternary("performance", u.Performance != nil, msg)
+		v.Ternary("auto_start", u.AutoStart != nil, msg)
+	}
+	return v.Error()
+}
+
 // UpdateTask changes the task of the arc with the given key. It returns the task, or
-// nil after an unbind. It returns an error wrapping validate.ErrValidation when
-// unbinding a running task, when unbinding and setting a task setting in one update, or
-// when setting a task setting of an arc with no task.
+// nil after an unbind. It returns an error wrapping validate.ErrValidation when the
+// update fails Validate, when unbinding a running task, or when setting a task setting
+// of an arc with no task.
 func (w Writer) UpdateTask(
 	ctx context.Context,
 	key Key,
 	update TaskUpdate,
 ) (*task.Task, error) {
+	if err := update.Validate(); err != nil {
+		return nil, err
+	}
 	existing, err := retrieveTaskKeys(ctx, w.tasks, w.tx, w.matchTasks(key))
 	if err != nil {
 		return nil, err
 	}
-	if update.Rack != nil && *update.Rack == 0 {
-		if update.Performance != nil || update.AutoStart != nil {
-			return nil, errors.Wrap(
-				validate.ErrValidation,
-				"cannot set the task settings of an arc while unbinding it",
-			)
-		}
+	if update.Unbind {
 		return nil, w.clearRack(ctx, existing)
 	}
 	a, err := w.retrieveBindable(ctx, key)
@@ -334,7 +348,7 @@ func (w Writer) updatedTask(
 		cfg.SetDefaults()
 	}
 	if update.Rack != nil {
-		tsk.Rack = *update.Rack
+		tsk.Rack = new(*update.Rack)
 	}
 	if update.Performance != nil {
 		cfg.Performance = *update.Performance
@@ -355,8 +369,8 @@ func (w Writer) current(ctx context.Context, b Build, key Key) (Build, error) {
 	if err != nil {
 		return Build{}, err
 	}
-	// A compile here would hold the write lock. A channel change schedules no resync
-	// of its own.
+	// A compile here would hold the write lock. A write of a channel that the stored
+	// lists do not hold schedules no resync of its own.
 	if !same {
 		w.resyncs.Add(w.tx, key)
 	}
@@ -467,13 +481,14 @@ func (w Writer) syncStatus(ctx context.Context, module ModuleArc, b Build) error
 }
 
 // writeTask creates the arc's task on rackKey with cfg, or applies the arc's name,
-// rackKey, and cfg to the existing task, stamping the arc's key into cfg. cfg.Hash is
-// the arc's compiled hash, so the task's config hash tracks the arc's content and the
-// task drift mechanism reports arc content drift with no extra machinery.
+// rackKey when present, and cfg to the existing task, stamping the arc's key into cfg.
+// cfg.Hash is the arc's compiled hash, so the task's config hash tracks the arc's
+// content and the task drift mechanism reports arc content drift with no extra
+// machinery.
 func (w Writer) writeTask(
 	ctx context.Context,
 	a Base,
-	rackKey rack.Key,
+	rackKey *rack.Key,
 	existing []task.Key,
 	cfg taskversions.Config,
 ) (*task.Task, error) {
@@ -488,19 +503,29 @@ func (w Writer) writeTask(
 	}
 	tw := w.tasks.NewWriter(w.tx)
 	if len(existing) == 0 {
-		tsk := task.Task{Rack: rackKey, Name: a.Name, Type: TaskType, Config: encoded}
+		tsk := task.Task{
+			Rack:   rackKey,
+			Name:   a.Name,
+			Type:   TaskType,
+			Config: encoded,
+		}
 		if err = tw.Create(ctx, &tsk); err != nil {
 			return nil, err
 		}
 		return &tsk, nil
 	}
-	if _, err = tw.Apply(
-		ctx,
-		existing[0],
+	actions := []task.Action{
 		task.NewSetAction(task.SetPayload{Path: []string{"name"}, Value: a.Name}),
-		task.NewSetAction(task.SetPayload{Path: []string{"rack"}, Value: rackKey}),
-		task.NewSetAction(task.SetPayload{Path: []string{"config"}, Value: encoded}),
-	); err != nil {
+	}
+	if rackKey != nil {
+		actions = append(actions, task.NewSetAction(
+			task.SetPayload{Path: []string{"rack"}, Value: *rackKey},
+		))
+	}
+	actions = append(actions, task.NewSetAction(
+		task.SetPayload{Path: []string{"config"}, Value: encoded},
+	))
+	if _, err = tw.Apply(ctx, existing[0], actions...); err != nil {
 		return nil, err
 	}
 	tsk, _, err := w.retrieveTask(ctx, existing[0])
@@ -525,7 +550,8 @@ func (w Writer) retrieveTask(
 		Exec(ctx, w.tx); err != nil {
 		return tsk, cfg, err
 	}
-	return tsk, cfg, tsk.Config.Unmarshal(&cfg)
+	err := tsk.Config.Unmarshal(&cfg)
+	return tsk, cfg, err
 }
 
 // syncTask applies the arc's name and compiled hash to the arc's task, and rewrites its

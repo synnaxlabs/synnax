@@ -123,8 +123,6 @@ func (s *Service) Create(
 }
 
 // DispatchRequest carries an action sequence to apply to a single line plot.
-// DispatchKey identifies the originating client's batch so cluster broadcasts can be
-// deduplicated against the local optimistic update.
 type DispatchRequest = actions.DispatchRequest[lineplot.Key, lineplot.Action]
 
 // DispatchResponse carries the actions that the Core added to a dispatch, such as a set

@@ -149,7 +149,7 @@ const writeZSchema = z.object({
   /** channel is the channel whose commands send the request. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
   /** field is the ICD field whose values the commands of the channel set, if any. */
-  field: icd.fieldKeyZ.optional(),
+  field: zod.nullToUndefined(icd.fieldKeyZ),
 });
 type WriteZSchema = typeof writeZSchema;
 export interface WriteZ extends WriteZSchema {}
@@ -163,8 +163,6 @@ const readZSchema = z.object({
   request: readRequestZ,
   /** pointer is the JSON Pointer to the value in the response body. */
   pointer: payload.pointerZ.default(""),
-  /** index is the index channel of the channel. */
-  index: channel.keyZ.refine((v) => v !== 0, "Index is required"),
   /** channel is the channel that holds the samples of the value. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });
@@ -178,7 +176,7 @@ const statusDetailsZSchema = z.object({
   rack: rack.keyZ,
   /** server is the key of the server. */
   server: keyZ,
-  /** connected is true when the server passed the last health check. */
+  /** connected is true when the server answered the last health check. */
   connected: z.boolean().default(false),
 });
 type StatusDetailsZSchema = typeof statusDetailsZSchema;
@@ -309,7 +307,7 @@ const serverZSchema = z.object({
   /** status is the current connection status of the server. */
   status: statusZ.optional(),
   /** group is the group the server sits in, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
 });
 type ServerZSchema = typeof serverZSchema;
 export interface ServerZ extends ServerZSchema {}

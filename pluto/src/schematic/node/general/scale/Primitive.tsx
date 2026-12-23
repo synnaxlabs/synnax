@@ -19,7 +19,6 @@ interface RenderProps extends Partial<
 > {
   levelColor?: color.Crude;
   axisColor?: color.Crude;
-  className?: string;
 }
 
 // Authored at the size the picker shows: neighbors get 0.75 from Primitive.Div, a
@@ -49,7 +48,6 @@ export const Scale = ({
   axisColor,
   levelHidden,
   caretHidden,
-  className,
 }: RenderProps): ReactElement => {
   const style: CSSProperties = {
     [Primitive.SYMBOL_COLOR]: color.rgbaString(levelColor),
@@ -58,13 +56,22 @@ export const Scale = ({
   // The view box lets a host that bounds the svg, such as a thumbnail, scale it down.
   return (
     <svg
-      className={CSS.cls(CSS.symbolColored, className)}
+      className={CSS.symbolColored}
       style={style}
       width={WIDTH}
       height={HEIGHT}
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
     >
-      {!levelHidden && (
+      {levelHidden ? (
+        <line
+          x1={BAR_RIGHT}
+          y1={BAR_TOP}
+          x2={BAR_RIGHT}
+          y2={BAR_BOTTOM}
+          stroke={axis}
+          strokeWidth={1}
+        />
+      ) : (
         <>
           <rect
             x={BAR_LEFT}
@@ -85,16 +92,6 @@ export const Scale = ({
             fill="var(--pluto-symbol-display)"
           />
         </>
-      )}
-      {levelHidden && (
-        <line
-          x1={BAR_RIGHT}
-          y1={BAR_TOP}
-          x2={BAR_RIGHT}
-          y2={BAR_BOTTOM}
-          stroke={axis}
-          strokeWidth={1}
-        />
       )}
       {TICK_YS.map((y) => (
         <line

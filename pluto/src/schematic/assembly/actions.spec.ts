@@ -61,6 +61,17 @@ const add = (s: schematic.Schematic, kind: Parameters<typeof attach>[1]) => {
 };
 
 describe("Tank assembly", () => {
+  it("should start a mounted agitator with a whole shaft length", () => {
+    const state = initial();
+    const host = state.nodes.find((n) => n.key === "t");
+    assert(host != null && isHost(host));
+    host.config.dimensions.height = 201;
+    const mounted = add(state, "agitator");
+    expect(mounted.nodes.find((n) => kindOf(n) === "agitator")?.config).toMatchObject({
+      shaftLength: 151,
+    });
+  });
+
   it("should keep the original tank and the new parts in their own group, with no duplicate parts", () => {
     const s = add(add(add(initial(), "coil"), "jacket"), "agitator");
     const host = s.nodes.find((n) => n.key === "t");
@@ -308,12 +319,16 @@ describe("Tank assembly", () => {
     ]);
     const next = edit(
       prior,
-      placement({ key: "new", config, position: { x: 60, y: 80 } }),
+      placement({ key: "new", name: "HX-1", config, position: { x: 60, y: 80 } }),
     );
     expect(next.nodes.find((n) => n.key === "old")?.config).toEqual(config);
-    expect(next.nodes.find((n) => n.key === "new")?.config).toMatchObject({
-      variant: "group_box",
-      assembly: true,
+    expect(next.nodes.find((n) => n.key === "new")).toMatchObject({
+      name: "Tank assembly",
+      config: { variant: "group_box", assembly: true },
     });
+    const tank = next.nodes.find(
+      (n) => n.parent === "new" && n.config.variant === "tank",
+    );
+    expect(tank?.name).toBe("HX-1");
   });
 });

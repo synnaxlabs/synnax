@@ -46,6 +46,7 @@ var (
 	secretType      = resource.ID{Type: resource.TypeSecret}
 	deviceType      = resource.ID{Type: resource.TypeDevice}
 	certificateType = resource.ID{Type: resource.TypeCertificate}
+	taskType        = resource.ID{Type: resource.TypeTask}
 	rackType        = resource.ID{Type: resource.TypeRack}
 	all             = access.AllActions
 )
@@ -427,7 +428,7 @@ var _ = Describe("Service", func() {
 					s := createSecret(ctx, "Routing key", "rk")
 					t := task.Task{
 						Type: pagerduty.AlertTaskType,
-						Rack: svc.Rack.EmbeddedKey,
+						Rack: new(svc.Rack.EmbeddedKey),
 						Name: "Alerts",
 						Config: msgpack.EncodedJSON{
 							"routing_key": s.Base().Key.String(),
@@ -604,7 +605,7 @@ var _ = Describe("Service", func() {
 			GinkgoHelper()
 			t := task.Task{
 				Type:   sift.ScanTaskType,
-				Rack:   rk,
+				Rack:   new(rk),
 				Name:   "Scanner",
 				Config: msgpack.EncodedJSON{"rate": 1},
 			}
@@ -632,6 +633,7 @@ var _ = Describe("Service", func() {
 				[]access.Action{access.ActionRetrieve},
 				secretType,
 				certificateType,
+				taskType,
 			)
 		}
 		createFileCertificate := func(ctx SpecContext, r rack.Key) certificate.Key {
@@ -817,6 +819,25 @@ var _ = Describe("Service", func() {
 				))
 			},
 		)
+		It("Should refuse a grant whose task is on no rack",
+			func(ctx SpecContext) {
+				draft := task.Task{Type: sift.ScanTaskType, Name: "Draft"}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Task.NewWriter(tx).Create(ctx, &draft)
+				})).To(Succeed())
+				cmd.Task = draft.Key
+				u := createUser(ctx)
+				allowGrants(ctx, u)
+				s := createSecret(ctx, "A", "v")
+				Expect(createGrant(
+					SubjectCtx(ctx, u.ResourceID()),
+					grantReq(s.Base().Key),
+				)).Error().To(SatisfyAll(
+					BeAssignableToTypeOf(validate.PathError{}),
+					MatchError(ContainSubstring("command.task: ")),
+				))
+			},
+		)
 		It("Should return not found for a grant to a missing task",
 			func(ctx SpecContext) {
 				cmd.Task = uuid.New()
@@ -854,6 +875,29 @@ var _ = Describe("Service", func() {
 					SubjectCtx(ctx, u.ResourceID()),
 					grantReq(s.Base().Key),
 				)).Error().To(MatchError(access.ErrDenied))
+			},
+		)
+		It("Should deny a grant for a task the user cannot retrieve",
+			func(ctx SpecContext) {
+				other := rack.Rack{Name: "Other"}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Rack.NewWriter(tx).Create(ctx, &other)
+				})).To(Succeed())
+				cmd.Task = createTask(ctx, other.Key).Key
+				u := createUser(ctx)
+				allow(
+					ctx,
+					u.ResourceID(),
+					[]access.Action{access.ActionCreate},
+					deviceType,
+				)
+				Expect(createGrant(
+					SubjectCtx(ctx, u.ResourceID()),
+					grantReq(),
+				)).Error().To(SatisfyAll(
+					MatchError(access.ErrDenied),
+					Not(MatchError(ContainSubstring("Scanner"))),
+				))
 			},
 		)
 		It("Should deny a grant to a rack", func(ctx SpecContext) {
@@ -919,7 +963,7 @@ var _ = Describe("Service", func() {
 			routingKey = createSecret(ctx, "Routing key", "rk")
 			t := task.Task{
 				Type: pagerduty.AlertTaskType,
-				Rack: svc.Rack.EmbeddedKey,
+				Rack: new(svc.Rack.EmbeddedKey),
 				Name: "Alerts",
 				Config: msgpack.EncodedJSON{
 					"routing_key": routingKey.Base().Key.String(),

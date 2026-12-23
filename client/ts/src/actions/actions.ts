@@ -50,10 +50,12 @@ export interface ReduceAllResult<S, A> {
 export const snapshotDraft = <T>(v: T): T => (isDraft(v) ? current(v as Draft<T>) : v);
 
 // The slot that holds one part of a path in a node: a field of an object, or the index
-// of the list entry with that key.
+// of the list entry with that key. A string entry is its own key.
 const slotOf = (node: record.Unknown, part: string): string | number =>
   Array.isArray(node)
-    ? node.findIndex((e: unknown) => narrow.isObject(e) && e.key === part)
+    ? node.findIndex(
+        (e: unknown) => e === part || (narrow.isObject(e) && e.key === part),
+      )
     : part;
 
 // Parses value through schema. On a failure, each field of an object or list parses on
@@ -73,9 +75,14 @@ const decode = (schema: z.ZodType, value: unknown): unknown => {
   return Array.isArray(value) ? value.map(decodeChild) : record.map(value, decodeChild);
 };
 
+// Reports whether schema is an optional field that does not take null.
+const isOptional = (schema: z.ZodType): boolean =>
+  schema._zod.def.type === "optional" && !schema.safeParse(null).success;
+
 // Decodes the value that a set or insert placed in the document through the schema at
 // its path, so a value such as a TimeStamp holds its class. The decode runs after the
-// apply, which copies the value and drops its classes.
+// apply, which copies the value and drops its classes. The Core sends a cleared field
+// as a set of null, so a null in an optional field of an object removes the field.
 const decodePlaced = (doc: record.Unknown, action: patch.Action, schema: z.ZodType) => {
   if (action.type !== "set" && action.type !== "insert") return;
   const path = patch.pathOf(action);
@@ -88,7 +95,9 @@ const decodePlaced = (doc: record.Unknown, action: patch.Action, schema: z.ZodTy
     .slice(0, -1)
     .reduce((node, part) => node[slotOf(node, part)] as record.Unknown, doc);
   const slot = slotOf(parent, path[path.length - 1]);
-  parent[slot] = decode(valueZ, parent[slot]);
+  if (parent[slot] === null && !Array.isArray(parent) && isOptional(valueZ))
+    delete parent[slot];
+  else parent[slot] = decode(valueZ, parent[slot]);
 };
 
 const applyInverse = <S extends object>(

@@ -385,29 +385,25 @@ var _ = Describe("Sequence parameters", func() {
 		t.Inputs = inputs
 		return t
 	}
-	DescribeTable("IsParameterized",
-		func(sym symbol.Symbol, parameterized bool) {
-			Expect(sym.IsParameterized()).To(Equal(parameterized))
+	DescribeTable("NamesBodyCopy",
+		func(sym symbol.Symbol, names bool) {
+			Expect(sym.NamesBodyCopy()).To(Equal(names))
 		},
-		Entry(
-			"a sequence with inputs",
+		Entry("a variable with a target",
 			symbol.Symbol{
-				Kind: symbol.KindSequence,
-				Type: withInputs(types.Sequence()),
+				Kind:   symbol.KindVariable,
+				Type:   types.Sequence(),
+				Target: &symbol.Symbol{Kind: symbol.KindSequence},
 			},
-			true,
-		),
-		Entry("a sequence with no inputs",
+			true),
+		Entry("a variable with the type of a sequence and no target",
+			symbol.Symbol{Kind: symbol.KindVariable, Type: types.Sequence()},
+			false),
+		Entry("a sequence",
 			symbol.Symbol{Kind: symbol.KindSequence, Type: types.Sequence()},
 			false),
-		Entry("a stage with inputs",
-			symbol.Symbol{Kind: symbol.KindStage, Type: withInputs(types.Stage())},
-			true),
-		Entry("a function with inputs",
-			symbol.Symbol{
-				Kind: symbol.KindFunction,
-				Type: types.Function(types.FunctionProperties{Inputs: inputs}),
-			},
+		Entry("a variable with a value",
+			symbol.Symbol{Kind: symbol.KindVariable, Type: types.F64()},
 			false),
 	)
 
@@ -434,11 +430,11 @@ var _ = Describe("Sequence parameters", func() {
 			}))
 			Expect(sym.IsTemplate()).To(Equal(template))
 		},
-		Entry("a named sequence at the top level", "sequence main {}", false, true),
-		Entry("a named stage at the top level", "stage main {}", false, true),
+		Entry("a named sequence at the top level", "sequence main() {}", false, true),
+		Entry("a named stage at the top level", "stage main() {}", false, true),
 		Entry("an anonymous sequence at the top level", "sequence {}", false, false),
-		Entry("a named sequence inside a sequence", "sequence main {}", true, false),
-		Entry("a named stage inside a sequence", "stage main {}", true, false),
+		Entry("a named sequence inside a sequence", "sequence main() {}", true, false),
+		Entry("a named stage inside a sequence", "stage main() {}", true, false),
 	)
 
 	DescribeTable(
@@ -467,6 +463,76 @@ var _ = Describe("Sequence parameters", func() {
 	It("Should not treat a symbol with no parent as a sequence input", func() {
 		sym := symbol.Symbol{Kind: symbol.KindInput, Type: types.F64()}
 		Expect(sym.IsSequenceInput()).To(BeFalse())
+	})
+
+	DescribeTable(
+		"IsBodyInput",
+		func(bCtx SpecContext, parent symbol.Kind, t types.Type, input bool) {
+			root := symbol.NewRoot(nil, nil)
+			scope := MustSucceed(
+				root.Add(bCtx, symbol.Symbol{Name: "main", Kind: parent}),
+			)
+			sym := MustSucceed(scope.Add(bCtx, symbol.Symbol{
+				Name: "target", Kind: symbol.KindInput, Type: t,
+			}))
+			Expect(sym.IsBodyInput()).To(Equal(input))
+		},
+		Entry("a stage input of a stage", symbol.KindStage, types.Stage(), true),
+		Entry(
+			"a sequence input of a sequence",
+			symbol.KindSequence,
+			types.Sequence(),
+			true,
+		),
+		Entry("a value input of a stage", symbol.KindStage, types.F64(), false),
+		Entry(
+			"a channel input of a stage",
+			symbol.KindStage,
+			types.Chan(types.F64()),
+			false,
+		),
+		Entry("a stage input of a function", symbol.KindFunction, types.Stage(), false),
+	)
+
+	It("Should find a stage or sequence input by name from a scope in its body", func(
+		bCtx SpecContext,
+	) {
+		root := symbol.NewRoot(nil, nil)
+		main := MustSucceed(
+			root.Add(bCtx, symbol.Symbol{Name: "main", Kind: symbol.KindStage}),
+		)
+		target := MustSucceed(main.Add(bCtx, symbol.Symbol{
+			Name: "target", Kind: symbol.KindInput, Type: types.Stage(),
+		}))
+		MustSucceed(main.Add(bCtx, symbol.Symbol{
+			Name: "limit", Kind: symbol.KindInput, Type: types.F64(),
+		}))
+		inner := MustSucceed(
+			main.Add(bCtx, symbol.Symbol{Name: "inner", Kind: symbol.KindStage}),
+		)
+		Expect(inner.BodyInput(parser.Name{Head: "target"})).To(BeIdenticalTo(target))
+		Expect(inner.BodyInput(parser.Name{Head: "limit"})).To(BeNil())
+		Expect(inner.BodyInput(parser.Name{Head: "nope"})).To(BeNil())
+		Expect(inner.BodyInput(parser.Name{Head: "target", Quoted: true})).To(BeNil())
+		Expect(root.BodyInput(parser.Name{Head: "target"})).To(BeNil())
+	})
+
+	It("Should find a stage or sequence input by a second name", func(
+		bCtx SpecContext,
+	) {
+		root := symbol.NewRoot(nil, nil)
+		main := MustSucceed(
+			root.Add(bCtx, symbol.Symbol{Name: "main", Kind: symbol.KindStage}),
+		)
+		target := MustSucceed(main.Add(bCtx, symbol.Symbol{
+			Name: "target", Kind: symbol.KindInput, Type: types.Stage(),
+		}))
+		MustSucceed(main.Add(bCtx, symbol.Symbol{
+			Name: "t", Kind: symbol.KindVariable, Type: types.Stage(), Origin: target,
+		}))
+		Expect(main.BodyInput(parser.Name{Head: "t"})).To(BeIdenticalTo(target))
+		Expect(main.Resolve(bCtx, "t")).To(BeIdenticalTo(target))
+		Expect(main.Resolve(bCtx, "t", symbol.AsDeclared)).To(HaveField("Name", "t"))
 	})
 
 	Describe("ResolveMember", func() {

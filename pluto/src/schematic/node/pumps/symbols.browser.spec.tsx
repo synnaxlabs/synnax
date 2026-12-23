@@ -49,15 +49,6 @@ const SUCTIONS: Array<[name: string, handle: string]> = [
   ["ejection_pump", "4"],
 ];
 
-/** WIDE are the pumps whose casing holds the widest pipe. */
-const WIDE = [
-  "pump",
-  "screw_pump",
-  "turbo_compressor",
-  "roller_vane_compressor",
-  "liquid_ring_compressor",
-];
-
 /** Reach is how far each thing at a port reaches past the center of its handle, in
  * pixels along the way out of the handle. */
 interface Reach {
@@ -101,6 +92,8 @@ const renderPump = async (
         nodeKey={id}
         selected={selected}
         config={config}
+        name=""
+        onNameChange={NOOP}
         onConfigChange={NOOP}
       />
     ),
@@ -223,9 +216,11 @@ const expectMeetsAt = ({ handle, ends }: Rendered, key: string, tube: number): v
   const port = handle(key);
   const across = key === "4" ? "x" : "y";
   const along = key === "4" ? "y" : "x";
-  // Each wall ends a pixel past its port.
+  // The ejector's side walls can pass close to its bottom port. Only the two ends
+  // one pixel past this port belong to it.
+  const end = port[along] + (key === "1" ? -LAP : LAP);
   const meeting = ends
-    .filter((e) => Math.abs(e[along] - port[along]) < LAP + 1)
+    .filter((e) => Math.abs(e[along] - end) < TOLERANCE)
     .map((e) => e[across] - port[across])
     .sort((a, b) => a - b);
   const half = tube / 2 - WALL / 2;
@@ -305,22 +300,6 @@ describe("Pump symbols", () => {
     });
   });
 
-  it.each(WIDE)("should meet the walls of a pipe 20 wide with %s", async (name) => {
-    await expectMeets(name, "1", 20);
-  });
-
-  it.each(SUCTIONS.filter(([, key]) => key === "1").map(([name]) => name))(
-    "should meet a suction pipe 12 wide and a discharge pipe 8 wide with %s",
-    async (name) => {
-      const rendered = await renderPump(name, [
-        ["1", 12],
-        ["2", 8],
-      ]);
-      expectMeetsAt(rendered, "1", 12);
-      expectMeetsAt(rendered, "2", 8);
-    },
-  );
-
   it("should meet a motive pipe 12 wide and a suction stub 6 wide", async () => {
     const rendered = await renderPump("ejection_pump", [
       ["1", 12],
@@ -352,22 +331,44 @@ describe("Pump symbols", () => {
 
   describe.each(KINDS)("%s", (name, keys) => {
     it.each([
+      [12, 8, 1],
+      [6, 20, 0.5],
+      [20, 6, 0.5],
+    ])(
+      "should meet suction %i and discharge %i at scale %s",
+      async (suction, discharge, scale) => {
+        const rendered = await renderPump(
+          name,
+          [
+            ["1", suction],
+            ["2", discharge],
+          ],
+          scale,
+        );
+        expectMeetsAt(rendered, "1", suction);
+        expectMeetsAt(rendered, "2", discharge);
+      },
+    );
+
+    it.each([
       [10, 0.5],
       [10, 1],
       [10, 2],
+      [14, 1],
       [20, 0.5],
       [20, 1],
       [20, 2],
     ])(
       "should run its casing past the end of a pipe %i wide at scale %s",
       async (tube, scale) => {
-        const { reach } = await renderPump(
+        const rendered = await renderPump(
           name,
           keys.map((key): [string, number] => [key, tube]),
           scale,
         );
         for (const key of keys) {
-          const { pipe, casing, walls } = reach(key, tube);
+          expectMeetsAt(rendered, key, tube);
+          const { pipe, casing, walls } = rendered.reach(key, tube);
           expect(casing, `casing at port ${key}`).toBeGreaterThan(pipe);
           expect(walls, `walls at port ${key}`).toBeGreaterThan(pipe);
           expect(Math.abs(casing - LAP), `lap at port ${key}`).toBeLessThan(TOLERANCE);

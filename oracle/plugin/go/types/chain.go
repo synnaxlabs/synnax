@@ -45,17 +45,15 @@ func chainPredecessors(
 			return nil, err
 		}
 		prev, _ := e.chain.Predecessor(e.version)
-		surf, err := req.Versions.Surface(e.livePath, prev)
+		defs, err := predecessorAliases(req, e.livePath, f, prev)
 		if err != nil {
 			return nil, err
 		}
-		aliased := make(set.Set[string], len(f.Aliases))
-		names := make(map[string]string, len(f.Aliases))
-		for name := range f.Aliases {
+		aliased := make(set.Set[string], len(defs))
+		names := make(map[string]string, len(defs))
+		for name, def := range defs {
 			aliased.Add(e.resource + "." + name)
-			if def, ok := surf[name]; ok {
-				names[e.resource+"."+name] = naming.GetGoName(def.Type)
-			}
+			names[e.resource+"."+name] = naming.GetGoName(def.Type)
 		}
 		preds[versioning.VersionedPath(origPath, e.version)] = predecessor{
 			path:    versioning.VersionedPath(origPath, prev),
@@ -64,6 +62,44 @@ func chainPredecessors(
 		}
 	}
 	return preds, nil
+}
+
+// predecessorAliases maps each alias line of f to its definition in the surface of
+// f's predecessor prev. A Go alias names the predecessor package, so an alias line must
+// resolve to the definer that prev carries.
+func predecessorAliases(
+	req *plugin.Request,
+	livePath string,
+	f *versions.File,
+	prev int,
+) (map[string]versions.Definition, error) {
+	prevSurf, err := req.Versions.Surface(livePath, prev)
+	if err != nil {
+		return nil, err
+	}
+	surf, err := req.Versions.Surface(livePath, f.N)
+	if err != nil {
+		return nil, err
+	}
+	defs := make(map[string]versions.Definition, len(f.Aliases))
+	for name := range f.Aliases {
+		def, ok := prevSurf[name]
+		if !ok {
+			return nil, errors.Newf(
+				"%s v%d aliases %s, which v%d does not carry",
+				livePath, f.N, name, prev,
+			)
+		}
+		got := surf[name].Type.QualifiedName
+		if got != def.Type.QualifiedName {
+			return nil, errors.Newf(
+				"%s v%d aliases %s to %s, but v%d carries %s as %s",
+				livePath, f.N, name, got, prev, name, def.Type.QualifiedName,
+			)
+		}
+		defs[name] = def
+	}
+	return defs, nil
 }
 
 // chainOrders maps every current version package to its version file's declaration
@@ -308,6 +344,9 @@ func frozenFile(
 	}
 	pred := predecessor{}
 	if prev, has := f.Chain.Predecessor(k); has {
+		if _, err := predecessorAliases(req, livePath, f, prev); err != nil {
+			return plugin.File{}, err
+		}
 		pred = predecessor{
 			path:    versioning.VersionedPath(origPath, prev),
 			aliased: make(set.Set[string], len(f.Aliases)),

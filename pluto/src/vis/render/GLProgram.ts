@@ -9,7 +9,7 @@
 
 import { color, type destructor, xy } from "@synnaxlabs/x";
 
-import type { Context } from "@/vis/render/context";
+import type { GLContext } from "@/vis/render/GLContext";
 
 const errorCompile = (msg: string): Error =>
   new Error(`failed to compile webgl program: ${msg}`);
@@ -17,7 +17,7 @@ const errorCompile = (msg: string): Error =>
 /** A general purpose compiler and utility container for workign with WebGL programs. */
 export class GLProgram {
   /** The render context used by this program. */
-  readonly renderCtx: Context;
+  readonly renderCtx: GLContext;
   /** The underlying webgl program. */
   readonly prog: WebGLProgram;
   /** The code for the vertex shader. */
@@ -33,7 +33,7 @@ export class GLProgram {
    * @param vertShader - The vertex shader code.
    * @param fragShader - The fragment shader code.
    */
-  constructor(ctx: Context, vertShader: string, fragShader: string) {
+  constructor(ctx: GLContext, vertShader: string, fragShader: string) {
     this.renderCtx = ctx;
     const prog = ctx.gl.createProgram();
     if (prog == null) throw errorCompile("failed to create program");

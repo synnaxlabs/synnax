@@ -69,7 +69,7 @@ const usernameAuthZSchema = z.object({
   /** username is the user name to authenticate with. */
   username: z.string().min(1, "Username is required"),
   /** password is the secret that holds the password. Absent sends no password. */
-  password: secret.keyZ.optional(),
+  password: zod.nullToUndefined(secret.keyZ),
 });
 type UsernameAuthZSchema = typeof usernameAuthZSchema;
 export interface UsernameAuthZ extends UsernameAuthZSchema {}
@@ -152,8 +152,6 @@ const plainReadZSchema = z.object({
     .refine((v) => v !== "00000000-0000-0000-0000-000000000000", "Message is required"),
   /** pointer is the JSON Pointer to the value in the message. */
   pointer: payload.pointerZ.default(""),
-  /** index is the index channel of the channel. */
-  index: channel.keyZ.refine((v) => v !== 0, "Index is required"),
   /** channel is the channel that holds the samples of the value. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });
@@ -173,8 +171,6 @@ const sparkplugReadZSchema = z.object({
   device: z.string().default(""),
   /** tag is the name of the tag. */
   tag: z.string().min(1, "Tag is required"),
-  /** index is the index channel of the channel. */
-  index: channel.keyZ.refine((v) => v !== 0, "Index is required"),
   /** channel is the channel that holds the samples of the tag. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });
@@ -366,7 +362,7 @@ const brokerZSchema = z.object({
    * clientId is the MQTT client ID. Absent derives one from the key of the broker. A
    * broker only has to accept IDs of 1 to 23 bytes.
    */
-  clientId: z.string().min(1, "Client ID is required").optional(),
+  clientId: zod.nullToUndefined(z.string().min(1, "Client ID is required")),
   /** keepAlive is the keep alive interval, in whole seconds. */
   keepAlive: telem.numericTimeSpanZ
     .check(z.gte(1000000000), z.lte(65535000000000))
@@ -382,7 +378,7 @@ const brokerZSchema = z.object({
   /** status is the current connection status of the broker. */
   status: statusZ.optional(),
   /** group is the group the broker sits in, if any. */
-  group: group.keyZ.optional(),
+  group: zod.nullToUndefined(group.keyZ),
 });
 type BrokerZSchema = typeof brokerZSchema;
 export interface BrokerZ extends BrokerZSchema {}

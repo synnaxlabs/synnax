@@ -19,9 +19,26 @@ device. For example, a valve on a schematic can switch `DIO4`, and a setpoint ca
 `DAC0`.
 
 Each output has a command channel and a
-[state channel](/reference/hardware/tasks#write-tasks). When you deploy the task, every
-output starts at 0. When you stop and start the task from the tasks toolbar or from
-code, the outputs go back to the last commanded values.
+[state channel](/reference/hardware/tasks#state-channels). The task writes to an output
+only when a command for that output comes. When the task starts, it writes no output, so
+each output keeps the value that the device has.
+
+The state channel shows the last command that the task sent, not the value of the
+output:
+
+- Before the first command after you configure the task, it holds 0.
+- After you stop and start the task, it holds the last command of the earlier run.
+- If the Driver loses the device, the task tries a failed command again, at most 1 s
+  apart. If the device does not take it within 5 s, the task drops it, shows a "Dropped
+  command" warning, and the state channel keeps the last command that the device took.
+  The task does not send old commands when the device comes back.
+- If the device loses power or restarts, or its watchdog acts, its outputs can be at
+  their power-up or watchdog values. The state channel still shows the last command, so
+  a schematic that shows it can show the wrong state. Send the command again to set the
+  output.
+
+To record the real value of an output, wire it to an input, such as `DAC0` to `AIN0`,
+and read that input with a [read task](/reference/hardware/labjack/read-task).
 
 Before you start, you need a
 [configured device](/reference/hardware/labjack/configure-device).
@@ -29,10 +46,6 @@ Before you start, you need a
 <Divider.Divider x />
 
 ## Create a LabJack write task
-
-When you create command channels with a client library, give each one its own index
-channel. A writer that holds several commands on one index must write all of them in
-every frame.
 
 <Client.Tabs>
   <Fragment slot="console">
@@ -47,8 +60,7 @@ every frame.
 5. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates the channels. For a device with the identifier `lj1`, the output
-`DIO4` gives the command channel `lj1_DIO4_cmd` with the index `lj1_DIO4_cmd_time`, and
-the state channel `lj1_DIO4_state` with the index `lj1_write_state_time`.
+`DIO4` gives the command channel `lj1_DIO4_cmd` and the state channel `lj1_DIO4_state`.
 
 <Video id="hardware/labjack/write-task" label="Create and start a LabJack write task" />
 
@@ -62,18 +74,8 @@ import synnax as sy
 from synnax import labjack
 
 dev = client.labjack.devices.retrieve(name="T7-8422")
-state_time = client.channels.create(
-    name="lj1_write_state_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-state = client.channels.create(
-    name="lj1_DIO4_state", index=state_time.key, data_type=sy.DataType.UINT8
-)
-cmd_time = client.channels.create(
-    name="lj1_DIO4_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-cmd = client.channels.create(
-    name="lj1_DIO4_cmd", index=cmd_time.key, data_type=sy.DataType.UINT8
-)
+state = client.channels.create(name="lj1_DIO4_state", data_type=sy.DataType.UINT8)
+cmd = client.channels.create(name="lj1_DIO4_cmd", data_type=sy.DataType.UINT8)
 
 task = labjack.WriteTask(
     name="Valves",
@@ -123,12 +125,12 @@ await task.start();
 
 ## Task options
 
-| Console label     | Python field           | Default | Notes                                                     |
-| ----------------- | ---------------------- | ------- | --------------------------------------------------------- |
-| Device            | `device`               |         | The key of the LabJack device.                            |
-| State update rate | `state_rate`           | 10 Hz   | How often the task writes the state channels.             |
-| Data saving       | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
-| Auto start        | `auto_start`           | Off     | Starts the task each time the Driver starts.              |
+| Field                  | Default | Notes                                                     |
+| ---------------------- | ------- | --------------------------------------------------------- |
+| `device`               |         | The key of the LabJack device.                            |
+| `state_rate`           | 10 Hz   | How often the task writes the state channels.             |
+| `data_saving_disabled` | `false` | See [data saving](/reference/hardware/tasks#data-saving). |
+| `auto_start`           | `false` | Starts the task each time the Driver starts.              |
 
 <Divider.Divider x />
 
@@ -146,9 +148,9 @@ Each channel has a `cmd_channel` and a `state_channel`. Both are required.
 
 Outputs a voltage. The command is in volts, as `float32`.
 
-| Setting               | Default | Notes         |
-| --------------------- | ------- | ------------- |
-| <small>`port`</small> | `DAC0`  | A `DAC` port. |
+| Field  | Default  | Notes         |
+| ------ | -------- | ------------- |
+| `port` | `"DAC0"` | A `DAC` port. |
 
 </Channel.Type>
 
@@ -160,9 +162,9 @@ Outputs a voltage. The command is in volts, as `float32`.
 
 Sets a digital line. The command is 0 or 1, as `uint8`.
 
-| Setting               | Default | Notes         |
-| --------------------- | ------- | ------------- |
-| <small>`port`</small> | `DIO4`  | A `DIO` port. |
+| Field  | Default  | Notes         |
+| ------ | -------- | ------------- |
+| `port` | `"DIO4"` | A `DIO` port. |
 
 </Channel.Type>
 
@@ -201,6 +203,9 @@ Select a different port for one of the channels, or disable one of them.
 </Problem.Item>
 
 </Problem.List>
+
+For the warnings "Dropped command" and "Skipped earlier commands", see
+[commands during an outage](/reference/hardware/tasks#commands-during-an-outage).
 
 For other problems, see
 [Configure a LabJack device](/reference/hardware/labjack/configure-device#troubleshooting)

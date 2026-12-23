@@ -14,6 +14,7 @@ package validate
 
 import (
 	"fmt"
+	stdmath "math"
 	"reflect"
 	"strconv"
 	"unicode/utf8"
@@ -295,6 +296,31 @@ func (v *Validator) Increasing(
 		attached = true
 	}
 	return attached
+}
+
+// MaxSamplesPerRead returns true and attaches msg to v at field if one read holds more
+// than limit samples. A read holds floor(sampleRate / streamRate) samples of each of
+// the n items that counted reports, or of one item when none counts. A nil counted
+// counts every item. It attaches nothing while streamRate is not positive.
+func (v *Validator) MaxSamplesPerRead(
+	field string,
+	sampleRate, streamRate float64,
+	n int,
+	counted func(i int) bool,
+	limit int64,
+	msg string,
+) bool {
+	if streamRate <= 0 {
+		return false
+	}
+	items := 0
+	for i := range n {
+		if counted == nil || counted(i) {
+			items++
+		}
+	}
+	samples := stdmath.Floor(sampleRate/streamRate) * float64(max(items, 1))
+	return v.Ternary(field, !(samples <= float64(limit)), msg)
 }
 
 // MultipleOf returns true and attaches an error to v if the integer value is not a

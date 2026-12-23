@@ -128,7 +128,7 @@ const SelectMultiple = ({
   );
 };
 
-const NOW = Number(TimeStamp.now().valueOf());
+const NOW = String(TimeStamp.now().valueOf());
 
 const formSchema = z.object({
   name: z.string(),

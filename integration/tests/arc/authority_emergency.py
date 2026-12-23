@@ -16,9 +16,9 @@ ARC_EMERGENCY_SOURCE = """
 import control
 authority 100
 
-start_seq_cmd => main
+start_seq_cmd => main()
 
-sequence main {
+sequence main() {
     stage normal {
         1 -> press_vlv_cmd
         press_pt > 50 => emergency
@@ -70,12 +70,12 @@ class AuthorityEmergency(ArcCase):
         self.log("Phase 2: Opening Python writer at authority 200 on press_vlv_cmd...")
         with self.client.open_writer(
             sy.Timestamp.now(),
-            ["press_vlv_cmd_time", "press_vlv_cmd"],
+            ["press_vlv_cmd"],
             authorities=200,
         ) as writer:
             writer.write(
                 {
-                    "press_vlv_cmd_time": sy.Timestamp.now(),
+                    "time": sy.Timestamp.now(),
                     "press_vlv_cmd": 1,
                 }
             )

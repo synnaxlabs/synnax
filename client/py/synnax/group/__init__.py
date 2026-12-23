@@ -7,6 +7,21 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from synnax.group.actions_gen import (
+    Action,
+    CreatePayload,
+    InsertPayload,
+    MovePayload,
+    RemovePayload,
+    SetParentPayload,
+    SetPayload,
+    create,
+    insert,
+    move,
+    remove,
+    set,
+    set_parent,
+)
 from synnax.group.client import Client
 from synnax.group.types_gen import (
     TYPE_RESOURCE_ID,
@@ -21,12 +36,25 @@ from synnax.group.types_gen import (
 
 __all__ = [
     "TYPE_RESOURCE_ID",
+    "Action",
     "Client",
+    "CreatePayload",
     "Cursor",
     "Group",
+    "InsertPayload",
     "Key",
+    "MovePayload",
     "Order",
+    "RemovePayload",
+    "SetParentPayload",
+    "SetPayload",
     "Where",
     "WhereInput",
+    "create",
+    "insert",
+    "move",
+    "remove",
     "resource_id",
+    "set",
+    "set_parent",
 ]

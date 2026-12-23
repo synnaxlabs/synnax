@@ -10,7 +10,6 @@
 package checkpoint_test
 
 import (
-	"context"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -25,15 +24,13 @@ import (
 
 var errRemove = errors.New("remove failed")
 
-// running runs c until stop, which closes c, waits for Run, and returns the errors that
+// running runs c until stop, which stops c, waits for Run, and returns the errors that
 // c reported to failed, its OnFailed hook, joined.
 func running(c *checkpoint.Owner, failed *calls) (stop func() error) {
-	ran := make(chan error, 1)
-	go func() { ran <- c.Run(context.Background()) }()
+	stopRun := start(c)
 	return func() error {
 		GinkgoHelper()
-		c.Close()
-		Eventually(ran).Should(Receive(BeNil()))
+		stopRun()
 		failed.mu.Lock()
 		defer failed.mu.Unlock()
 		return errors.Join(failed.errs...)
@@ -55,7 +52,7 @@ func lastFailure(failed *calls) (uint64, error) {
 func loadIDs(fs xfs.FS, generation uint64) []uint64 {
 	GinkgoHelper()
 	h, s := MustSucceed2(checkpoint.Read(fs, generation))
-	MustSucceed(checkpoint.LoadParts(fs, h, s))
+	MustSucceed(scanParts(fs, h, s))
 	var ids []uint64
 	for _, ch := range s.Channels {
 		for seg := range ch.All() {

@@ -51,7 +51,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=bug-hunt-plan" \
+          run=$(.github/scripts/gh_api.sh \
+            "repos/$GITHUB_REPOSITORY/actions/artifacts?name=bug-hunt-plan" \
             --jq '[.artifacts[] | select((.expired | not)
               and .workflow_run.head_branch == "main")][0].workflow_run.id // empty')
           if [ -n "$run" ]; then
@@ -68,7 +69,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+          created=$(.github/scripts/gh_api.sh \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             --jq .created_at)
           python3 -I .github/scripts/agent_progress.py plan \
             --areas .github/agents/bug-hunt-areas.json \
@@ -122,8 +124,6 @@ jobs:
 
         ${{ matrix.slice.list }}
 
-        The reviewer for a `review/human` PR is
-        `${{ vars.AGENT_REVIEWER || 'pjdotson' }}`.
         End each PR body with the line `Bug hunt run ${{ github.run_id }}`.
       agent: ${{ vars.AGENT_DEFAULT || 'claude' }}
       output: report
@@ -195,7 +195,8 @@ jobs:
               --dir "$RUNNER_TEMP/posted" --pattern 'posted-prs-*' || true
           fi
           jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs"
-          gh api --paginate "$jobs?filter=latest&per_page=100" --jq '.jobs[]' |
+          .github/scripts/gh_api.sh --paginate "$jobs?filter=latest&per_page=100" \
+            --jq '.jobs[]' |
             jq --slurp . > "$RUNNER_TEMP/jobs.json"
           if ! timeout 300 gh run download "$GITHUB_RUN_ID" \
             --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/run" \

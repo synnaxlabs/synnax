@@ -10,6 +10,7 @@
 import { schematic } from "@synnaxlabs/client";
 import { type dimensions, patch, unique, uuid, xy } from "@synnaxlabs/x";
 
+import { depthOf } from "@/schematic/group/depth";
 import { Node } from "@/schematic/node";
 import type { Diagram } from "@/vis/diagram";
 
@@ -500,8 +501,9 @@ export interface RetargetParams {
  * retargetMoves moves what a dragged member belongs to in place of the member: the
  * outermost selected group around it, or else its outermost group below the focus. A
  * symbol moves alone only when the focus holds it directly, and a selected junction
- * always moves alone. A selected group counts as a group around itself. The change of a
- * group that moves by itself wins over the changes of its members.
+ * always moves alone. Only a mounted agitator can move alone in a focused assembly.
+ * A selected group counts as a group around itself. The change of a group that moves
+ * by itself wins over the changes of its members.
  */
 export const retargetMoves = ({
   changes,
@@ -512,15 +514,9 @@ export const retargetMoves = ({
 }: RetargetParams): Diagram.NodeChange[] => {
   if (parentOf.size === 0) return changes;
   const groups = new Set(parentOf.values());
-  // Inside an assembly the parts edit separately, but share a drag with the tank.
-  const focused = nodes.find((n) => n.key === focus)?.config;
-  const together = focused?.variant === "group_box" && focused.assembly === true;
-  const junctions = new Set(
-    nodes
-      .filter((n) => Node.isConfig(n.config) && Node.isJunction(n.config))
-      .map((n) => n.key),
-  );
-  const at = new Map(nodes.map((n) => [n.key, n.position]));
+  const byKey = new Map(nodes.map((n) => [n.key, n]));
+  const focused = focus == null ? undefined : byKey.get(focus)?.config;
+  const assembly = isConfig(focused) && focused.assembly ? focus : null;
   const direct = new Set(
     changes.flatMap((c) => (c.type === "position" ? [c.key] : [])),
   );
@@ -534,16 +530,27 @@ export const retargetMoves = ({
       p = parentOf.get(p)
     )
       chain.push(p);
-    if (together && focus != null && parentOf.get(change.key) === focus)
-      chain.push(focus);
+    const member = byKey.get(change.key);
+    if (
+      assembly != null &&
+      parentOf.get(change.key) === assembly &&
+      !(
+        member?.config.variant === "symbol" &&
+        member.config.spec.type === "builtin" &&
+        Node.mounted(member.config.spec.name)
+      )
+    )
+      chain.push(assembly);
+    const junction =
+      member != null && Node.isConfig(member.config) && Node.isJunction(member.config);
     const picked = chain.filter(
-      (k, i) => selected.has(k) && (i > 0 || groups.has(k) || junctions.has(k)),
+      (k, i) => selected.has(k) && (i > 0 || groups.has(k) || junction),
     );
     const target = picked.at(-1) ?? chain[chain.length - 1];
     if (target === change.key) return [change];
     if (direct.has(target) || retargeted.has(target)) return [];
-    const from = at.get(change.key);
-    const base = at.get(target);
+    const from = member?.position;
+    const base = byKey.get(target)?.position;
     if (from == null || base == null) return [];
     retargeted.add(target);
     const position = xy.translate(base, xy.sub(change.position, from));
@@ -616,17 +623,18 @@ export const refitBoxes = (
     const key = reparentedOf(a);
     if (key != null) reparented.set(key, a.type === "set" ? String(a.set.value) : null);
   }
+  // A removed node leaves its group, and the members of a removed group move up to the
+  // nearest group that stays.
   if (removed.size > 0) {
-    const assemblies = new Map(
-      current.nodes
-        .filter((n) => n.config.variant === "group_box" && n.config.assembly)
-        .map((n) => [n.key, n.parent]),
-    );
+    const parentOf = buildParentOf(current.nodes);
     for (const { key, parent } of current.nodes) {
-      if (parent == null || !assemblies.has(parent)) continue;
+      if (parent == null) continue;
       if (removed.has(key)) reparented.set(key, null);
-      else if (removed.has(parent) && !reparented.has(key))
-        reparented.set(key, assemblies.get(parent) ?? null);
+      else if (removed.has(parent) && !reparented.has(key)) {
+        let next = parentOf.get(parent);
+        while (next != null && removed.has(next)) next = parentOf.get(next);
+        reparented.set(key, next ?? null);
+      }
     }
   }
   if (moved.size === 0 && reparented.size === 0) return actions;
@@ -654,16 +662,13 @@ export const refitBoxes = (
     climb(nextParentOf.get(key));
   }
   if (boxes.size === 0) return actions;
-  const depthOf = (key: string): number => {
-    let depth = 0;
-    for (let p = nextParentOf.get(key); p != null; p = nextParentOf.get(p)) depth++;
-    return depth;
-  };
   const children = childrenOf(nextParentOf);
   const at = new Map(current.nodes.map((n) => [n.key, n.position]));
   for (const [key, position] of moved) at.set(key, position);
   const out = [...actions];
-  for (const g of [...boxes].sort((a, b) => depthOf(b) - depthOf(a))) {
+  for (const g of [...boxes].sort(
+    (a, b) => depthOf(b, nextParentOf) - depthOf(a, nextParentOf),
+  )) {
     let minX = Infinity;
     let minY = Infinity;
     for (const m of children.get(g) ?? []) {
@@ -687,13 +692,6 @@ export interface SettleParams {
   /** centerOf returns the center of a node as drawn, or null before it has a size. */
   centerOf: (key: string) => xy.XY | null;
 }
-
-// depthOf returns how many groups hold the key.
-const depthOf = (key: string, parentOf: Map<string, string>): number => {
-  let depth = 0;
-  for (let p = parentOf.get(key); p != null; p = parentOf.get(p)) depth++;
-  return depth;
-};
 
 // holds returns whether the wall of a container whose top left is at position holds the
 // point.
@@ -784,9 +782,9 @@ const CONVERTED_KIND: schematic.WallKind = "scope";
 
 /**
  * convertActions returns the actions that make a box or a group box a container of the
- * size it draws at now, in place. A box becomes a group box with its label as its
- * name. A group keeps its members. The container takes in each node beside it whose
- * center its wall holds, as a drop inside it would. Returns null for any other node.
+ * size it draws at now, in place. A box becomes a group box and keeps its name. A group
+ * keeps its members. The container takes in each node beside it whose center its wall
+ * holds, as a drop inside it would. Returns null for any other node.
  */
 export const convertActions = ({
   nodes,
@@ -806,16 +804,15 @@ export const convertActions = ({
   if (isConfig(config)) {
     if (config.wall != null || config.assembly) return null;
     converted = schematic.set({ path: ["nodes", key, "config", "wall"], value: wall });
-  } else if (config.variant === "box") {
-    const name = config.label.label;
+  } else if (config.variant === "box")
     converted = schematic.setNode({
       node: {
         ...node,
         zIndex: -1,
-        config: { variant: Node.GroupBox.VARIANT, name, wall },
+        config: { variant: Node.GroupBox.VARIANT, wall },
       },
     });
-  } else return null;
+  else return null;
   const parent = node.parent ?? null;
   const adopted = nodes.filter((n) => {
     if (n.key === key || (n.parent ?? null) !== parent) return false;

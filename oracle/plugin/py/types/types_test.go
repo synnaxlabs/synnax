@@ -542,6 +542,38 @@ var _ = Describe("Python Types Plugin", func() {
 			Expect(content).To(ContainSubstring(`pattern="^t"`))
 		})
 
+		It("Should check a Python pattern in place of the portable one", func() {
+			source := `
+				@py output "out"
+
+				Name = string { @py validate pattern "^\\p{L}+$" }
+
+				Device struct {
+					name string {
+						@py validate pattern "^[^\\p{Z}\u200C]+$"
+						@ts validate pattern "^ts$"
+					}
+					label Name
+					labels Name[]
+					tag string { @ts validate pattern "^ts$" }
+				}
+			`
+			table, diag := Analyze(source, "device", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			resp := MustSucceed(
+				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+			)
+			content := string(resp.Files[0].Content)
+			Expect(content).To(ContainSubstring(
+				`name: str = Field(pattern="^[^\\p{Z}\u200c]+$")`,
+			))
+			Expect(content).To(ContainSubstring(`pattern="^\\p{L}+$"`))
+			Expect(content).To(ContainSubstring(
+				`list[Annotated[Name, Field(pattern="^\\p{L}+$")]]`,
+			))
+			Expect(content).ToNot(ContainSubstring("^ts$"))
+		})
+
 		It("Should check the pattern of a field's type", func() {
 			source := `
 				@py output "out"
@@ -645,6 +677,27 @@ var _ = Describe("Python Types Plugin", func() {
 				))
 				Expect(content).To(ContainSubstring(`from x import validate`))
 				Expect(content).To(ContainSubstring(`parent: UUID | None`))
+			},
+		)
+
+		It(
+			"Should refuse the nil UUID for a present optional UUID with non_nil",
+			func() {
+				source := `
+				@py output "out"
+
+				Item struct {
+					parent uuid? @validate { non_nil }
+				}
+			`
+				table, diag := Analyze(source, "item", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				resp := MustSucceed(
+					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+				)
+				Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+					`parent: Annotated[UUID, AfterValidator(validate.non_nil_uuid)] | None`,
+				))
 			},
 		)
 
@@ -1516,6 +1569,28 @@ var _ = Describe("Python Types Plugin", func() {
 			).To(ContainSubstring(`default_factory=lambda: Point(x=1, y=2)`))
 		})
 
+		It("Should bind a generic struct's type arguments in a struct default", func() {
+			source := `
+				@py output "out"
+
+				Point struct {
+					x int32
+				}
+
+				Box struct<T> {
+					value T
+				}
+
+				Config struct {
+					box Box<Point> = { value = { x = 1 } }
+				}
+			`
+			resp := MustGenerate(source, "config", loader, typesPlugin)
+			Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+				`default_factory=lambda: Box(value=Point(x=1))`,
+			))
+		})
+
 		It(
 			"Should emit an empty record default as default_factory=dict",
 			func() {
@@ -1634,6 +1709,41 @@ var _ = Describe("Python Types Plugin", func() {
 				Expect(
 					content,
 				).To(ContainSubstring(`duration: telem.TimeSpan = Field(default=telem.TimeSpan(0), ge=-9223372036854775808, le=9223372036854775807)`))
+			},
+		)
+
+		It(
+			"Should wrap the elements of an array default in the distinct type constructor",
+			func() {
+				loader.Add("schemas/telem", `
+				@py output "client/py/synnax/telem"
+
+				TimeSpan int64 {
+					@py hand
+				}
+
+				Rate float64 {
+					@py hand
+				}
+			`)
+				source := `
+				import "schemas/telem"
+
+				@py output "client/py/synnax/channel"
+
+				Operation struct {
+					windows telem.TimeSpan[] = [100, 0]
+					rates   telem.Rate[] = [2.5]
+				}
+			`
+				resp := MustGenerate(source, "channel", loader, typesPlugin)
+				content := MustContentOf(resp, "types_gen.py")
+				Expect(content).To(ContainSubstring(
+					`default_factory=lambda: [telem.TimeSpan(100), telem.TimeSpan(0)]`,
+				))
+				Expect(content).To(ContainSubstring(
+					`default_factory=lambda: [telem.Rate(2.500000)]`,
+				))
 			},
 		)
 
@@ -4692,6 +4802,97 @@ var _ = Describe("Collection type aliases and maps", func() {
             raise ValueError("lower: must be less than upper")
         return self`,
 		)
+	})
+
+	It("Should validate a struct with a max_samples_per_read rule", func() {
+		loader := NewMockFileLoader()
+		typesPlugin := types.New(types.DefaultOptions())
+		source := `
+			@py output "out"
+
+			Chan struct {
+				disabled bool = false
+				enabled  bool = false
+			}
+
+			Cfg struct {
+				sample_rate float64
+				stream_rate float64
+				channels    Chan[]
+
+				@validate max_samples_per_read 100 sample_rate stream_rate channels unless disabled
+			}
+
+			On struct {
+				sample_rate float64
+				stream_rate float64
+				channels    Chan[]
+
+				@validate max_samples_per_read 100 sample_rate stream_rate channels if enabled
+			}
+
+			All struct {
+				sample_rate float64
+				stream_rate float64
+				channels    Chan[]
+
+				@validate max_samples_per_read 100 sample_rate stream_rate channels
+			}
+		`
+		resp := MustGenerate(source, "cfg", loader, typesPlugin)
+		ExpectContent(resp, "types_gen.py").ToContain(
+			"from typing import Self",
+			`    @model_validator(mode="after")
+    def _check_max_samples_per_read(self) -> Self:
+        if self.stream_rate <= 0:
+            return self
+        counted = sum(1 for c in self.channels if not c.disabled)
+        samples = (self.sample_rate / self.stream_rate) // 1 * max(counted, 1)
+        if not samples <= 100:
+            raise ValueError(
+                "sample_rate: must be at most 100 times the stream rate, divided by "
+                "the number of channels that are not disabled, or by 1 when there are "
+                "none"
+            )
+        return self`,
+			`counted = sum(1 for c in self.channels if c.enabled)`,
+			`counted = len(self.channels)`,
+		)
+	})
+
+	It("Should keep the validator of an extending struct with no own fields", func() {
+		loader := NewMockFileLoader()
+		typesPlugin := types.New(types.DefaultOptions())
+		source := `
+			@py output "out"
+
+			Base struct {
+				sample_rate float64
+				stream_rate float64
+				channels    float64[]
+			}
+
+			Cfg struct extends Base {
+				@validate max_samples_per_read 100 sample_rate stream_rate channels
+			}
+
+			Doc struct extends Base {
+				@doc value "is a config."
+				@validate max_samples_per_read 100 sample_rate stream_rate channels
+			}
+		`
+		resp := MustGenerate(source, "cfg", loader, typesPlugin)
+		ExpectContent(resp, "types_gen.py").
+			ToContain(
+				"class Cfg(Base):\n"+
+					`    @model_validator(mode="after")`+"\n"+
+					"    def _check_max_samples_per_read(self) -> Self:",
+				"class Doc(Base):\n"+
+					`    """Is a config.`+"\n"+
+					`    """`+"\n\n"+
+					`    @model_validator(mode="after")`,
+			).
+			ToNotContain("    pass")
 	})
 
 	It(

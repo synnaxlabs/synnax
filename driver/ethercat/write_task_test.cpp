@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
 #include <memory>
 #include <thread>
 
@@ -14,6 +15,7 @@
 
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
+#include "x/cpp/loop/loop.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/ethercat/ethercat.h"
@@ -58,18 +60,14 @@ protected:
         };
     }
 
-    /// @returns a channel indexed by the fixture's index channel, after it creates the
-    /// channel in the Core.
+    /// @returns a new channel that the Core stores.
     synnax::channel::Channel create_cmd_channel(
         const std::string &name,
         const x::telem::DataType &data_type = x::telem::INT16_T
     ) {
-        return ASSERT_NIL_P(this->client->channels.create(
-            make_unique_channel_name(name),
-            data_type,
-            this->index_channel.key,
-            false
-        ));
+        return ASSERT_NIL_P(
+            this->client->channels.create(make_unique_channel_name(name), data_type)
+        );
     }
 
     /// @returns a sink on the fixture's engine for the write task that cfg configures.
@@ -80,12 +78,48 @@ protected:
         return WriteTaskSink(this->engine, std::move(task_cfg));
     }
 
+    /// @brief gives the fixture an engine on the host clock with a jump, which a spec
+    /// moves so that a command gets old at once.
+    /// @returns the jump in nanoseconds.
+    std::shared_ptr<std::atomic<int64_t>> use_jumping_clock() {
+        const auto jumped = std::make_shared<std::atomic<int64_t>>(0);
+        engine::Config engine_cfg;
+        engine_cfg.host_clock = x::loop::HostClock(
+            x::loop::Clock{
+                .now =
+                    [jumped] {
+                        return std::chrono::steady_clock::now() +
+                               std::chrono::nanoseconds(jumped->load());
+                    },
+                .sleep = [](
+                             const x::telem::TimeSpan span
+                         ) { std::this_thread::sleep_for(span.chrono()); },
+            }
+        );
+        this->engine = std::make_shared<engine::Engine>(
+            NETWORK_INTERFACE,
+            this->mock_master,
+            engine_cfg
+        );
+        return jumped;
+    }
+
     x::json::json create_base_config() {
         return {
             {"data_saving_disabled", true},
             {"state_rate", 10.0},
             {"channels", x::json::json::array()}
         };
+    }
+
+    /// @returns a base config with one channel that writes command_key to the control
+    /// word.
+    x::json::json create_control_word_config(const synnax::channel::Key &command_key) {
+        auto cfg = this->create_base_config();
+        cfg["channels"].push_back(
+            this->create_output_channel_config(command_key, 0x7000, 1, "int16")
+        );
+        return cfg;
     }
 
     x::json::json create_output_channel_config(
@@ -168,10 +202,7 @@ TEST_F(EtherCATWriteTest, ParseConfigRejectsTwoChannelsOnOneEntry) {
         create_output_channel_config(ch2.key, 0x7000, 1, "int16")
     );
 
-    auto parser = x::json::Parser(cfg);
-    WriteTaskConfig task_cfg(client, parser);
-    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
-    const auto errors = parser.error_json()["errors"];
+    const auto errors = this->config_errors<WriteTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels.1.index");
     EXPECT_EQ(
@@ -194,10 +225,7 @@ TEST_F(EtherCATWriteTest, ParseConfigReportsEachChannelWithNoEntry) {
         create_unresolved_output_channel_config(ch2.key, "Missing")
     );
 
-    auto parser = x::json::Parser(cfg);
-    WriteTaskConfig task_cfg(client, parser);
-    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
-    const auto errors = parser.error_json()["errors"];
+    const auto errors = this->config_errors<WriteTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 2);
     EXPECT_EQ(errors[0]["path"], "channels.0.pdo");
     EXPECT_EQ(errors[1]["path"], "channels.1.pdo");
@@ -274,10 +302,7 @@ TEST_F(EtherCATWriteTest, InvalidSlaveDevice) {
     second["sub_index"] = 2;
     cfg["channels"].push_back(second);
 
-    auto parser = x::json::Parser(cfg);
-    WriteTaskConfig task_cfg(this->client, parser);
-    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
-    const auto errors = parser.error_json()["errors"];
+    const auto errors = this->config_errors<WriteTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 2);
     EXPECT_EQ(errors[0]["path"], "channels.0.device");
     EXPECT_EQ(errors[1]["path"], "channels.1.device");
@@ -316,25 +341,12 @@ TEST_F(EtherCATWriteTest, StopDuringAStartSendsNoStatusForTheStart) {
     };
     auto [first, first_task] = configure("first", 1, x::telem::INT16_T);
     auto [second, second_task] = configure("second", 2, x::telem::INT32_T);
-    this->mock_master->hold_activate();
-    std::thread starter([&] {
-        synnax::task::Command start{.task = first.key, .type = "start", .key = "a"};
-        first_task->exec(start, this->cancel);
-    });
-    this->mock_master->wait_until_activating();
-    x::breaker::Breaker canceled;
-    synnax::task::Command start{.task = second.key, .type = "start", .key = "b"};
-    second_task->exec(start, canceled);
-    this->mock_master->release_activate();
-    starter.join();
-    for (const auto &status: this->ctx->snapshot()) {
-        if (status.details.cmd == "b") {
-            EXPECT_EQ(status.variant, synnax::status::VARIANT_LOADING)
-                << status.message;
-        }
-    }
-    synnax::task::Command stop{.task = first.key, .type = "stop"};
-    first_task->exec(stop, this->cancel);
+    this->expect_stopped_start_sends_no_status(
+        first,
+        *first_task,
+        second,
+        *second_task
+    );
 }
 
 /// @brief it should start a write task that the Factory configures, with the bus at the
@@ -370,19 +382,7 @@ TEST_F(EtherCATWriteTest, FactoryStartsAWriteTaskAtItsExecutionRate) {
         std::string("Started task")
     );
     const auto statuses = this->ctx->snapshot();
-    std::vector<std::string> messages;
-    for (const auto &status: statuses) {
-        messages.push_back(status.message);
-        EXPECT_EQ(status.details.cmd, "start_cmd");
-    }
-    // Only the latest step waits to be sent, so the sender can skip the scan.
-    const std::vector<std::string> every{
-        "Scanning eth0",
-        "Starting eth0",
-        "Started task"
-    };
-    const std::vector<std::string> latest{"Starting eth0", "Started task"};
-    ASSERT_TRUE(messages == every || messages == latest) << messages.size();
+    ASSERT_NO_FATAL_FAILURE(expect_start_steps(statuses));
     EXPECT_EQ(statuses[statuses.size() - 2].variant, synnax::status::VARIANT_LOADING);
     EXPECT_EQ(this->mock_master->plan().period, x::telem::MILLISECOND * 4);
 }
@@ -394,10 +394,7 @@ TEST_F(EtherCATWriteTest, ParseConfigRejectsATaskWithNoEnabledChannel) {
     cfg["channels"].push_back(
         create_output_channel_config(ch.key, 0x7000, 1, "int16", 0, true)
     );
-    auto parser = x::json::Parser(cfg);
-    WriteTaskConfig task_cfg(this->client, parser);
-    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
-    const auto errors = parser.error_json()["errors"];
+    const auto errors = this->config_errors<WriteTaskConfig>(cfg);
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels");
     EXPECT_EQ(errors[0]["message"], "task must have at least one enabled channel");
@@ -407,38 +404,8 @@ TEST_F(EtherCATWriteTest, ParseConfigRejectsATaskWithNoEnabledChannel) {
 /// slaves to OP.
 TEST_F(EtherCATWriteTest, SinkStartBehindAnotherStartWaitsWhileTheSlavesReachOP) {
     const auto cmd_ch = this->create_cmd_channel("cmd", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16")
-    );
-    engine::Config engine_cfg;
-    engine_cfg.start_timeout = x::telem::MILLISECOND * 100;
-    this->engine = std::make_shared<engine::Engine>(
-        NETWORK_INTERFACE,
-        this->mock_master,
-        engine_cfg
-    );
-    const auto sink = [&] {
-        auto parser = x::json::Parser(cfg);
-        WriteTaskConfig task_cfg(this->client, parser);
-        EXPECT_NIL(parser.error());
-        return std::make_unique<WriteTaskSink>(this->engine, std::move(task_cfg));
-    };
-    const auto first = sink();
-    const auto second = sink();
-    this->mock_master->hold_activate();
-    std::thread starter([&] { ASSERT_NIL(first->start("first", this->cancel)); });
-    this->mock_master->wait_until_activating();
-    std::thread releaser([this] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(300));
-        this->mock_master->release_activate();
-    });
-    const auto err = second->start("second", this->cancel);
-    releaser.join();
-    starter.join();
-    ASSERT_NIL(err);
-    ASSERT_NIL(second->stop());
-    ASSERT_NIL(first->stop());
+    auto cfg = this->create_control_word_config(cmd_ch.key);
+    this->expect_start_behind_another_start<WriteTaskSink, WriteTaskConfig>(cfg);
 }
 
 /// @brief it should write the stop value of each channel when the task stops.
@@ -498,10 +465,7 @@ TEST_F(EtherCATWriteTest, SinkHoldsAWarningForSkippedStartupSettings) {
         engine_cfg
     );
     const auto cmd_ch = this->create_cmd_channel("cmd", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16")
-    );
+    auto cfg = this->create_control_word_config(cmd_ch.key);
     auto sink = this->create_sink(cfg);
     ASSERT_NIL(sink.start("start_cmd", this->cancel));
     EXPECT_EQ(
@@ -520,10 +484,7 @@ TEST_F(EtherCATWriteTest, SinkHoldsAWarningForSkippedStartupSettings) {
 /// returns, and end the warning at the next command.
 TEST_F(EtherCATWriteTest, SinkHoldsAWarningWhileItsSlaveIsLost) {
     const auto cmd_ch = this->create_cmd_channel("cmd", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16")
-    );
+    auto cfg = this->create_control_word_config(cmd_ch.key);
     auto sink = this->create_sink(cfg);
     ASSERT_NIL(sink.start("start_cmd", this->cancel));
     EXPECT_TRUE(sink.held_warning().empty());
@@ -553,10 +514,7 @@ TEST_F(EtherCATWriteTest, SinkWritesASlaveThatMoved) {
     this->mock_master->replace_slave(1, slave_properties(1, 999));
     this->mock_master->add_slave(slave_properties(2, SLAVE_SERIAL));
     const auto cmd_ch = this->create_cmd_channel("cmd", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16")
-    );
+    auto cfg = this->create_control_word_config(cmd_ch.key);
     auto sink = this->create_sink(cfg);
     ASSERT_NIL(sink.start("start_cmd", this->cancel));
     x::telem::Frame frame(cmd_ch.key, x::telem::Series(static_cast<int16_t>(0x5678)));
@@ -607,10 +565,7 @@ TEST_F(EtherCATWriteTest, SinkStateReadWakesForCommandSetBeforeWait) {
 TEST_F(EtherCATWriteTest, SinkLastWriteWins) {
     auto cmd_ch = this->create_cmd_channel("cmd");
 
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16")
-    );
+    auto cfg = this->create_control_word_config(cmd_ch.key);
 
     auto sink = this->create_sink(cfg);
     ASSERT_NIL(sink.start("start_cmd", this->cancel));
@@ -673,10 +628,7 @@ TEST_F(EtherCATWriteTest, SinkWritesMultipleChannels) {
 TEST_F(EtherCATWriteTest, SinkIgnoresMissingChannelInFrame) {
     auto cmd_ch = this->create_cmd_channel("cmd");
 
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16")
-    );
+    auto cfg = this->create_control_word_config(cmd_ch.key);
 
     auto sink = this->create_sink(cfg);
     ASSERT_NIL(sink.start("start_cmd", this->cancel));
@@ -692,31 +644,13 @@ TEST_F(EtherCATWriteTest, SinkIgnoresMissingChannelInFrame) {
 TEST_F(EtherCATWriteTest, SinkStartFailsOnTopologyMismatch) {
     auto cmd_ch = this->create_cmd_channel("cmd");
 
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16")
-    );
+    auto cfg = this->create_control_word_config(cmd_ch.key);
 
     auto parser = x::json::Parser(cfg);
     WriteTaskConfig task_cfg(this->client, parser);
     ASSERT_NIL(parser.error());
 
-    auto mismatched_master = std::make_shared<testutil::Master>();
-    mismatched_master->add_slave(
-        slave::Properties{
-            .position = 1,
-            .vendor_id = 0x99,
-            .product_code = 0x2,
-            .serial = SLAVE_SERIAL,
-            .name = "Test Module",
-        }
-    );
-    auto mismatched_engine = std::make_shared<engine::Engine>(
-        NETWORK_INTERFACE,
-        mismatched_master
-    );
-
-    auto sink = WriteTaskSink(mismatched_engine, std::move(task_cfg));
+    auto sink = WriteTaskSink(create_mismatched_engine(), std::move(task_cfg));
     const auto err = sink.start("start_cmd", this->cancel);
     ASSERT_OCCURRED_AS(err, errors::TOPOLOGY_MISMATCH);
     EXPECT_EQ(err.data(), "Test Module (serial 12345) is not on the bus.");
@@ -726,10 +660,7 @@ TEST_F(EtherCATWriteTest, SinkStartFailsOnTopologyMismatch) {
 /// entry, and skip with a warning only the entry whose data type cannot hold it.
 TEST_F(EtherCATWriteTest, SharedCommandChannelSkipsOnlyTheEntryThatCannotHoldIt) {
     const auto cmd_ch = this->create_cmd_channel("cmd", x::telem::INT32_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16")
-    );
+    auto cfg = this->create_control_word_config(cmd_ch.key);
     cfg["channels"].push_back(
         create_output_channel_config(cmd_ch.key, 0x7000, 2, "int32")
     );
@@ -769,4 +700,94 @@ TEST_F(EtherCATWriteTest, SharedCommandChannelSkipsOnlyTheEntryThatCannotHoldIt)
     );
 }
 
+/// @brief it should name the channel of a command that its lost slave did not take
+/// within 5 s in the status of the task.
+TEST_F(EtherCATWriteTest, StatusNamesTheCommandThatALostSlaveMissed) {
+    const auto jumped = this->use_jumping_clock();
+    const auto cmd_ch = this->create_cmd_channel("cmd", x::telem::INT16_T);
+    auto parser = x::json::Parser(this->create_control_word_config(cmd_ch.key));
+    WriteTaskConfig task_cfg(this->client, parser);
+    ASSERT_NIL(parser.error());
+    const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    reads->emplace_back(cmd_ch.key, x::telem::Series(static_cast<int16_t>(9)));
+    common::WriteTask wt(
+        synnax::task::Task{
+            .rack = this->rack.key,
+            .name = "late_cmd",
+            .type = "ethercat_write"
+        },
+        this->ctx,
+        x::breaker::default_config("late_cmd"),
+        std::make_unique<WriteTaskSink>(this->engine, std::move(task_cfg)),
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        pipeline::testutil::simple_streamer_factory({cmd_ch.key}, reads)
+    );
+    this->mock_master->set_slave_lost(1, true);
+    ASSERT_TRUE(wt.start("start_cmd", this->cancel));
+    x::defer::defer stop([&] { wt.stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_EQ(
+        this->mock_master->get_output<int16_t>(0),
+        static_cast<int16_t>(9)
+    );
+    const auto checks = this->mock_master->call_count("check");
+    ASSERT_EVENTUALLY_GE(this->mock_master->call_count("check"), checks + 2);
+    jumped->fetch_add((x::telem::SECOND * 10).nanoseconds());
+    ASSERT_EVENTUALLY_EQ(this->mock_master->get_output<int16_t>(0), 0);
+    // A status can wait out the window of the one before it.
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        [&] {
+            for (const auto &status: this->ctx->snapshot())
+                if (status.message == "Dropped command") return status.description;
+            return std::string();
+        },
+        "The hardware did not take the last command on " + cmd_ch.name +
+            " within 5 s. Check the hardware, then send the command again. "
+            "Interrupted outputs: Lost contact with module 1 (Test Module).",
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(5)
+    );
+}
+
+/// @brief it should set the state of an output back to the value that its slave took
+/// when the engine drops a later command, and then take the next command.
+TEST_F(EtherCATWriteTest, StateGoesBackWhenALostSlaveMissesACommand) {
+    const auto jumped = this->use_jumping_clock();
+    const auto cmd_ch = this->create_cmd_channel("cmd", x::telem::INT16_T);
+    const auto state_ch = this->create_cmd_channel("state", x::telem::INT16_T);
+    auto cfg = this->create_base_config();
+    cfg["channels"].push_back(
+        create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16", state_ch.key)
+    );
+    auto sink = this->create_sink(cfg);
+    ASSERT_NIL(sink.start("start_cmd", this->cancel));
+    const auto command = [&](const int16_t value) {
+        x::telem::Frame frame(cmd_ch.key, x::telem::Series(value));
+        ASSERT_NIL(sink.write(frame));
+    };
+    const auto state = [&] {
+        x::breaker::Breaker breaker;
+        x::telem::Frame frame;
+        pipeline::Authorities authorities;
+        EXPECT_NIL(sink.read(breaker, frame, authorities));
+        return frame.at<int16_t>(state_ch.key, 0);
+    };
+    const auto wait_for_checks = [&] {
+        const auto checks = this->mock_master->call_count("check");
+        ASSERT_EVENTUALLY_GE(this->mock_master->call_count("check"), checks + 4);
+    };
+    command(5);
+    ASSERT_NO_FATAL_FAILURE(wait_for_checks());
+    this->mock_master->set_slave_lost(1, true);
+    ASSERT_NO_FATAL_FAILURE(wait_for_checks());
+    command(9);
+    EXPECT_EQ(state(), 9);
+    jumped->fetch_add((x::telem::SECOND * 10).nanoseconds());
+    ASSERT_EVENTUALLY_EQ_F(state, 5);
+    this->mock_master->set_slave_lost(1, false);
+    ASSERT_NO_FATAL_FAILURE(wait_for_checks());
+    EXPECT_EQ(state(), 5);
+    command(7);
+    EXPECT_EQ(state(), 7);
+    ASSERT_NIL(sink.stop());
+}
 }

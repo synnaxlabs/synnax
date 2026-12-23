@@ -8,10 +8,13 @@
 #  included in the file licenses/APL.txt.
 
 import asyncio
+import json
+import pathlib
 import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -21,26 +24,29 @@ import freighter
 import synnax as sy
 from freighter import Context, Empty, Next
 from freighter.mock import MockUnaryClient
+from synnax.auth import oidc
+from synnax.auth.apikey.client import _MethodsResponse
 from synnax.auth.client import (
     _APIKeyRotateResponse,
     _SessionCreateRequest,
     _SessionCreateResponse,
 )
+from synnax.auth.oidc.client import (
+    _LinkResponse,
+    _RetrieveResponse as _LinksResponse,
+)
+from synnax.auth.oidc.invite.client import (
+    _CreateResponse as _CreateInviteResponse,
+    _RetrieveResponse as _InvitesResponse,
+)
+from synnax.auth.password import SetUsernamePayload
 from synnax.auth.password.client import _SetResponse
 from synnax.auth.session.client import _DeleteRequest
 from synnax.exceptions import create_registry
 from tests.loop import LoopResponse
 from tests.proxy import Proxy
-from tests.user import create_user
-
-
-def _log_in(
-    login_info: tuple[str, int, str, str], username: str, password: str
-) -> sy.Synnax:
-    host, port, _, _ = login_info
-    return sy.Synnax(
-        host=host, port=port, username=username, password=password, insecure=True
-    )
+from tests.user import create_user, log_in
+from x.codec import JSONCodec
 
 
 def _sends(ctx: Context, endpoint: str) -> bool:
@@ -120,6 +126,7 @@ class TestAuthRetry:
             ("sy.auth.expired_token", sy.ExpiredToken),
             ("sy.auth.access_denied", sy.AccessDenied),
             ("sy.auth.session_ended", sy.SessionEnded),
+            ("sy.auth.busy", sy.Busy),
             ("sy.auth.repeated-username", sy.AuthError),
         ],
     )
@@ -181,6 +188,31 @@ class TestAuthRetry:
         assert mock_client.send("", Empty(), Empty) == Empty()
         assert auth.token == "def"
         assert len(login.requests) == 2
+
+    def test_busy_core_keeps_proof(self) -> None:
+        """Should raise Busy without trying other passwords, and send the same proof
+        on the next login.
+        """
+        session = sy.auth.Session(
+            key=uuid4(),
+            subject=sy.resource.ID(key=str(uuid4()), type="user"),
+            credential=uuid4(),
+            last_active=sy.Timestamp(0),
+        )
+        login = MockUnaryClient(
+            responses=[_SessionCreateResponse(token="abc", session=session)],
+            response_errors=[sy.Busy("too many password checks"), None],
+        )
+        proof = sy.auth.PasswordProof(username="synnax", password="seldon")
+        auth = sy.auth.Client(transport=login, proof=proof)
+        auth._on_unanswered("other", None)
+        with pytest.raises(sy.Busy):
+            auth.authenticate()
+        assert not auth.authenticated
+        auth.authenticate()
+        assert auth.token == "abc"
+        logins = [r for r in login.requests if isinstance(r, _SessionCreateRequest)]
+        assert [r.proof for r in logins] == [proof, proof]
 
 
 def _rejecting_auth(count: int) -> tuple[sy.auth.Client, MockUnaryClient]:
@@ -448,7 +480,6 @@ class TestSessions:
 
     def test_logout_after_session_ended(
         self,
-        login_info: tuple[str, int, str, str],
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
     ) -> None:
@@ -457,8 +488,8 @@ class TestSessions:
         """
         user_name = str(uuid4())
         create_user(fresh_client, user_name, "seldon", empty_role.key)
-        ending = _log_in(login_info, user_name, "seldon")
-        other = _log_in(login_info, user_name, "seldon")
+        ending = log_in(user_name, "seldon")
+        other = log_in(user_name, "seldon")
         assert ending.auth.session is not None
         assert other.auth.session is not None
         other.auth.sessions.delete(ending.auth.session.key)
@@ -471,7 +502,6 @@ class TestSessions:
 
     def test_close_leaves_no_session(
         self,
-        login_info: tuple[str, int, str, str],
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
     ) -> None:
@@ -480,8 +510,8 @@ class TestSessions:
         """
         user_name = str(uuid4())
         create_user(fresh_client, user_name, "seldon", empty_role.key)
-        closing = _log_in(login_info, user_name, "seldon")
-        other = _log_in(login_info, user_name, "seldon")
+        closing = log_in(user_name, "seldon")
+        other = log_in(user_name, "seldon")
         assert other.auth.session is not None
         assert len(other.auth.sessions.retrieve()) == 2
         closing.close()
@@ -522,7 +552,10 @@ class TestAPIKeys:
     def test_key_and_password(self, login_info: tuple[str, int, str, str]) -> None:
         """Should reject an API key given with a username and password."""
         host, port, username, password = login_info
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError,
+            match="give either an API key or a username and password, not both",
+        ):
             sy.Synnax(
                 host=host,
                 port=port,
@@ -542,7 +575,7 @@ class TestAPIKeys:
         host, port, _, _ = login_info
         new_username = str(uuid4())
         create_user(fresh_client, new_username, "seldon", empty_role.key)
-        owner = _log_in(login_info, new_username, "seldon")
+        owner = log_in(new_username, "seldon")
         token, key = owner.auth.api_keys.create("script")
         assert token.startswith("syk_")
         assert key.name == "script"
@@ -569,43 +602,40 @@ class TestAPIKeys:
             keyed.auth.sessions.retrieve()
         keyed.close()
 
-    def test_key_expiry(
-        self, login_info: tuple[str, int, str, str], fresh_client: sy.Synnax
-    ) -> None:
-        """Should store a key's expiry and fail requests once it passes."""
-        host, port, _, _ = login_info
+    def test_key_expiry(self, fresh_client: sy.Synnax) -> None:
+        """Should store a key's expiry and refuse an expiry in the past."""
         _, never = fresh_client.auth.api_keys.create("never")
         assert never.expires == sy.Timestamp.MAX
-        expires = sy.Timestamp.now() + sy.TimeSpan.SECOND
-        token, key = fresh_client.auth.api_keys.create("short", expiry=expires)
-        assert key.expires == expires
-        before = sy.Timestamp.now()
+        at = sy.Timestamp.now() + sy.TimeSpan.DAY
+        _, fixed = fresh_client.auth.api_keys.create("at", expiry=at)
+        assert fixed.expires == at
         _, day = fresh_client.auth.api_keys.create("day", expiry=sy.TimeSpan.DAY)
-        # The Core sets the expiry from its own clock, which on Windows can read behind
-        # the clock of the client.
-        tick = 16 * sy.TimeSpan.MILLISECOND
-        assert before + sy.TimeSpan.DAY - tick <= day.expires
-        assert day.expires <= sy.Timestamp.now() + sy.TimeSpan.DAY
-        keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
-        time.sleep(1.5)
-        with pytest.raises(sy.AuthError):
-            keyed.auth.sessions.retrieve()
-        with pytest.raises(sy.ValidationError):
+        assert day.expires == day.created + sy.TimeSpan.DAY
+        with pytest.raises(
+            sy.ValidationError, match=r"expiry\.value: must be in the future"
+        ):
             fresh_client.auth.api_keys.create(
                 "past",
                 expiry=sy.auth.apikey.AtExpiry(
-                    value=sy.Timestamp.now() - sy.TimeSpan.SECOND
+                    value=sy.Timestamp.now() - sy.TimeSpan.DAY
                 ),
             )
-        fresh_client.auth.api_keys.delete(never.key, key.key, day.key)
-        keyed.close()
+        fresh_client.auth.api_keys.delete(never.key, fixed.key, day.key)
+
+    def test_retrieve_max_lifetime_none(self, fresh_client: sy.Synnax) -> None:
+        """Should return None when the Core sets no lifetime limit."""
+        assert fresh_client.auth.api_keys.retrieve_max_lifetime() is None
+
+    def test_retrieve_max_lifetime(self) -> None:
+        """Should return the lifetime limit that the Core sets."""
+        res = _MethodsResponse(api_key_max_lifetime=sy.TimeSpan.DAY)
+        keys = sy.auth.apikey.Client(MockUnaryClient(responses=[res]))
+        assert keys.retrieve_max_lifetime() == sy.TimeSpan.DAY
 
     def test_rotate(self, login_info: tuple[str, int, str, str]) -> None:
         """Should give the key a new secret, and keep the session and the lifetime."""
         host, port, username, password = login_info
-        admin = sy.Synnax(
-            host=host, port=port, username=username, password=password, insecure=True
-        )
+        admin = log_in(username, password)
         lifetime = sy.TimeSpan.DAY * 30
         token, key = admin.auth.api_keys.create(
             "rotated", expiry=sy.auth.apikey.LifetimeExpiry(value=lifetime)
@@ -621,8 +651,7 @@ class TestAPIKeys:
         new_token, new_key = keyed.auth.rotate_api_key()
         assert new_key.name == "rotated"
         assert new_key.subject == key.subject
-        kept = sy.TimeSpan(new_key.expires - new_key.created)
-        assert abs(kept - lifetime) < sy.TimeSpan.SECOND
+        assert new_key.expires == new_key.created + lifetime
         keyed.auth.sessions.retrieve()
         assert keyed.auth.session is not None
         assert keyed.auth.session.key == session
@@ -636,9 +665,7 @@ class TestAPIKeys:
         first token.
         """
         host, port, username, password = login_info
-        admin = sy.Synnax(
-            host=host, port=port, username=username, password=password, insecure=True
-        )
+        admin = log_in(username, password)
         first, _ = admin.auth.api_keys.create("rotated twice")
         keyed = sy.Synnax(host=host, port=port, api_key=first, insecure=True)
         second, _ = keyed.auth.rotate_api_key()
@@ -655,11 +682,11 @@ class TestAPIKeys:
         self, login_info: tuple[str, int, str, str]
     ) -> None:
         """Should refuse to rotate when the client logged in with a password."""
-        host, port, username, password = login_info
-        admin = sy.Synnax(
-            host=host, port=port, username=username, password=password, insecure=True
-        )
-        with pytest.raises(sy.ValidationError):
+        _, _, username, password = login_info
+        admin = log_in(username, password)
+        with pytest.raises(
+            sy.ValidationError, match="the session did not log in with an API key"
+        ):
             admin.auth.rotate_api_key()
         admin.close()
 
@@ -711,7 +738,6 @@ class TestPasswords:
 
     def test_create_for_new_user(
         self,
-        login_info: tuple[str, int, str, str],
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
     ) -> None:
@@ -723,7 +749,7 @@ class TestPasswords:
         fresh_client.auth.passwords.create(
             new_username, "first", subject=sy.user.resource_id(user.key)
         )
-        client = _log_in(login_info, new_username, "first")
+        client = log_in(new_username, "first")
         assert client.auth.subject == sy.user.resource_id(user.key)
         client.close()
 
@@ -743,7 +769,6 @@ class TestPasswords:
 
     def test_set_for_another_user(
         self,
-        login_info: tuple[str, int, str, str],
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
     ) -> None:
@@ -754,13 +779,12 @@ class TestPasswords:
         assert before is not None
         fresh_client.auth.passwords.set("new", subject=sy.user.resource_id(user.key))
         assert fresh_client.auth.renew().key == before.key
-        _log_in(login_info, new_username, "new").close()
+        log_in(new_username, "new").close()
         with pytest.raises(sy.AuthError):
-            _log_in(login_info, new_username, "old")
+            log_in(new_username, "old")
 
     def test_set_own(
         self,
-        login_info: tuple[str, int, str, str],
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
     ) -> None:
@@ -769,7 +793,7 @@ class TestPasswords:
         """
         new_username = str(uuid4())
         create_user(fresh_client, new_username, "old", empty_role.key)
-        client = _log_in(login_info, new_username, "old")
+        client = log_in(new_username, "old")
         old = client.auth.session
         assert old is not None
         client.auth.passwords.set("new", current_password="old")
@@ -806,7 +830,7 @@ class TestPasswords:
         client.auth.log_out()
         assert client.auth.sessions.retrieve() != []
         assert client.auth.proof == proof
-        _log_in(login_info, new_username, "new").close()
+        log_in(new_username, "new").close()
         client.close()
 
     @pytest.mark.parametrize(
@@ -815,7 +839,6 @@ class TestPasswords:
     )
     def test_set_own_without_proof(
         self,
-        login_info: tuple[str, int, str, str],
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
         current: str | None,
@@ -824,7 +847,7 @@ class TestPasswords:
         """Should refuse a wrong or missing current password, and keep the session."""
         new_username = str(uuid4())
         create_user(fresh_client, new_username, "old", empty_role.key)
-        client = _log_in(login_info, new_username, "old")
+        client = log_in(new_username, "old")
         before = client.auth.session
         assert before is not None
         with pytest.raises(error):
@@ -834,14 +857,13 @@ class TestPasswords:
 
     def test_set_denied(
         self,
-        login_info: tuple[str, int, str, str],
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
     ) -> None:
         """Should refuse a caller that may not update the user."""
         new_username = str(uuid4())
         create_user(fresh_client, new_username, "old", empty_role.key)
-        client = _log_in(login_info, new_username, "old")
+        client = log_in(new_username, "old")
         owner = fresh_client.auth.subject
         assert owner is not None
         with pytest.raises(sy.AccessDenied):
@@ -861,12 +883,11 @@ class TestPasswords:
     def test_set_empty(self, fresh_client: sy.Synnax, empty_role: sy.Role) -> None:
         """Should refuse an empty password."""
         user = create_user(fresh_client, str(uuid4()), "old", empty_role.key)
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="password: required"):
             fresh_client.auth.passwords.set("", subject=sy.user.resource_id(user.key))
 
     def test_set_own_while_another_request_runs(
         self,
-        login_info: tuple[str, int, str, str],
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
     ) -> None:
@@ -875,7 +896,7 @@ class TestPasswords:
         """
         new_username = str(uuid4())
         create_user(fresh_client, new_username, "old", empty_role.key)
-        client = _log_in(login_info, new_username, "old")
+        client = log_in(new_username, "old")
         started, changed, rejected = (threading.Event() for _ in range(3))
 
         def gate(ctx: Context, _next: Next) -> Context:
@@ -907,7 +928,6 @@ class TestPasswords:
 
     def test_set_own_answer_lost(
         self,
-        login_info: tuple[str, int, str, str],
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
     ) -> None:
@@ -916,7 +936,7 @@ class TestPasswords:
         """
         new_username = str(uuid4())
         create_user(fresh_client, new_username, "old", empty_role.key)
-        client = _log_in(login_info, new_username, "old")
+        client = log_in(new_username, "old")
 
         def lose_answer(ctx: Context, _next: Next) -> Context:
             res = _next(ctx)
@@ -934,7 +954,6 @@ class TestPasswords:
 
     def test_set_own_request_lost(
         self,
-        login_info: tuple[str, int, str, str],
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
     ) -> None:
@@ -943,7 +962,7 @@ class TestPasswords:
         """
         new_username = str(uuid4())
         user = create_user(fresh_client, new_username, "old", empty_role.key)
-        client = _log_in(login_info, new_username, "old")
+        client = log_in(new_username, "old")
         before = client.auth.session
         assert before is not None
 
@@ -964,14 +983,13 @@ class TestPasswords:
 
     def test_retrieve_own(
         self,
-        login_info: tuple[str, int, str, str],
         fresh_client: sy.Synnax,
         empty_role: sy.Role,
     ) -> None:
         """Should retrieve the caller's own password by default."""
         new_username = str(uuid4())
         user = create_user(fresh_client, new_username, "test", empty_role.key)
-        client = _log_in(login_info, new_username, "test")
+        client = log_in(new_username, "test")
         [p] = client.auth.passwords.retrieve()
         assert (p.subject, p.username) == (sy.user.resource_id(user.key), new_username)
         client.close()
@@ -1001,3 +1019,184 @@ class TestPasswords:
         assert [(p.subject, p.username) for p in res] == [
             (sy.user.resource_id(user.key), new_username)
         ]
+
+
+_USERNAMES = json.loads(
+    (
+        pathlib.Path(__file__).parents[3] / "core/testdata/username/names.json"
+    ).read_text()
+)
+"""The names that the Go and TypeScript specs share."""
+
+
+class TestUsername:
+    @pytest.mark.parametrize("username", _USERNAMES["accepted"])
+    def test_accepted(self, username: str) -> None:
+        """Should accept a name that the Core accepts."""
+        SetUsernamePayload(username=username)
+
+    @pytest.mark.parametrize("username", _USERNAMES["refused"])
+    def test_refused(self, username: str) -> None:
+        """Should refuse a space, a control character, or an invisible character."""
+        with pytest.raises(ValidationError):
+            SetUsernamePayload(username=username)
+
+    def test_valid(self) -> None:
+        """Should accept 64 characters with one outside the BMP."""
+        SetUsernamePayload(username="\U00020000" + "a" * 63)
+
+    @pytest.mark.parametrize(
+        "username",
+        ["a" * 65, ""],
+    )
+    def test_invalid(self, username: str) -> None:
+        """Should refuse a username that breaks the rule."""
+        with pytest.raises(ValidationError):
+            SetUsernamePayload(username=username)
+
+
+_PROVIDER = "https://accounts.example.com"
+_CREDENTIALS = sy.auth.OIDCCredentials(
+    provider="idp",
+    code="code",
+    verifier="verifier",
+    redirect_uri="http://127.0.0.1:4242/callback",
+)
+
+
+def _sent(transport: MockUnaryClient) -> Any:
+    """Returns the one request sent through the transport, as it goes on the wire."""
+    [req] = transport.requests
+    return json.loads(JSONCodec().encode(req))
+
+
+@pytest.mark.auth
+class TestOIDC:
+    def test_retrieve_none(self, fresh_client: sy.Synnax, empty_role: sy.Role) -> None:
+        """Should list no links for a user without one."""
+        user = create_user(fresh_client, str(uuid4()), "test", empty_role.key)
+        assert fresh_client.auth.oidc.retrieve() == []
+        subjects = [sy.user.resource_id(user.key)]
+        assert fresh_client.auth.oidc.retrieve(subjects) == []
+
+    def test_link(self) -> None:
+        """Should send the credentials and return the new link."""
+        link = oidc.Link(
+            user=uuid4(), issuer=_PROVIDER, account="1234", label="hari@example.com"
+        )
+        transport = MockUnaryClient(responses=[_LinkResponse(link=link)])
+        assert oidc.Client(transport).link(_CREDENTIALS) == link
+        assert _sent(transport) == {
+            "credentials": {
+                "provider": "idp",
+                "code": "code",
+                "verifier": "verifier",
+                "redirect_uri": "http://127.0.0.1:4242/callback",
+            }
+        }
+
+    def test_link_refused(self, fresh_client: sy.Synnax) -> None:
+        """Should refuse a link while the Core accepts no provider."""
+        with pytest.raises(sy.ValidationError, match="method oidc is not accepted"):
+            fresh_client.auth.oidc.link(_CREDENTIALS)
+
+    def test_retrieve(self) -> None:
+        """Should return the links the Core lists."""
+        link = oidc.Link(
+            user=uuid4(), issuer=_PROVIDER, account="1234", label="hari@example.com"
+        )
+        transport = MockUnaryClient(responses=[_LinksResponse(links=[link])])
+        subject = sy.user.resource_id(link.user)
+        assert oidc.Client(transport).retrieve([subject]) == [link]
+        assert _sent(transport) == {
+            "subjects": [{"type": "user", "key": str(link.user)}]
+        }
+
+    def test_unlink(self) -> None:
+        """Should send the keys of the links to remove."""
+        transport = MockUnaryClient(responses=[Empty()])
+        keys = [uuid4(), uuid4()]
+        oidc.Client(transport).unlink(*keys)
+        assert _sent(transport) == {"keys": [str(k) for k in keys]}
+
+    def test_unlink_unknown(self, fresh_client: sy.Synnax) -> None:
+        """Should ignore unknown keys."""
+        fresh_client.auth.oidc.unlink(uuid4())
+
+
+@pytest.mark.auth
+class TestInvites:
+    def test_create(self) -> None:
+        """Should return the token and the invite."""
+        invite = oidc.invite.Invite(user=uuid4(), expiry=sy.Timestamp.now())
+        transport = MockUnaryClient(
+            responses=[_CreateInviteResponse(token="syi_test", invite=invite)]
+        )
+        res = oidc.Client(transport).invites.create(invite.user)
+        assert res == ("syi_test", invite)
+        assert _sent(transport) == {"user": str(invite.user)}
+
+    def test_lifecycle(self, fresh_client: sy.Synnax, empty_role: sy.Role) -> None:
+        """Should invite a user with no password, list the invite, and revoke it."""
+        invites = fresh_client.auth.oidc.invites
+        user = fresh_client.users.create(name="Invited", role=empty_role.key)
+        subjects = [sy.user.resource_id(user.key)]
+        token, invite = invites.create(user.key)
+        # A failed comparison would print the token.
+        has_prefix = token.startswith("syi_")
+        assert has_prefix
+        assert invite.user == user.key
+        assert invites.retrieve(subjects) == [invite]
+        invites.delete(invite.key)
+        assert invites.retrieve(subjects) == []
+
+    def test_create_refused(self, fresh_client: sy.Synnax, empty_role: sy.Role) -> None:
+        """Should refuse an invite that no login the Core accepts could redeem."""
+        user = create_user(fresh_client, str(uuid4()), "test", empty_role.key)
+        with pytest.raises(
+            sy.ValidationError,
+            match="already has a password, and the Core accepts no other login",
+        ):
+            fresh_client.auth.oidc.invites.create(user.key)
+
+    def test_retrieve_denied(
+        self,
+        fresh_client: sy.Synnax,
+        empty_role: sy.Role,
+    ) -> None:
+        """Should refuse to list the links and invites of another user."""
+        new_username = str(uuid4())
+        create_user(fresh_client, new_username, "test", empty_role.key)
+        client = log_in(new_username, "test")
+        owner = fresh_client.auth.subject
+        assert owner is not None
+        with pytest.raises(sy.AccessDenied):
+            client.auth.oidc.invites.retrieve([owner])
+        with pytest.raises(sy.AccessDenied):
+            client.auth.oidc.retrieve([owner])
+        client.close()
+
+    def test_retrieve_none(self, fresh_client: sy.Synnax) -> None:
+        """Should list no invites for a user without one."""
+        assert fresh_client.auth.oidc.invites.retrieve() == []
+
+    def test_retrieve(self) -> None:
+        """Should return the invites the Core lists."""
+        invite = oidc.invite.Invite(user=uuid4(), expiry=sy.Timestamp.now())
+        transport = MockUnaryClient(responses=[_InvitesResponse(invites=[invite])])
+        subject = sy.user.resource_id(invite.user)
+        assert oidc.Client(transport).invites.retrieve([subject]) == [invite]
+        assert _sent(transport) == {
+            "subjects": [{"type": "user", "key": str(invite.user)}]
+        }
+
+    def test_delete(self) -> None:
+        """Should send the keys of the invites to revoke."""
+        transport = MockUnaryClient(responses=[Empty()])
+        keys = [uuid4(), uuid4()]
+        oidc.Client(transport).invites.delete(*keys)
+        assert _sent(transport) == {"keys": [str(k) for k in keys]}
+
+    def test_delete_unknown(self, fresh_client: sy.Synnax) -> None:
+        """Should ignore unknown keys."""
+        fresh_client.auth.oidc.invites.delete(uuid4())

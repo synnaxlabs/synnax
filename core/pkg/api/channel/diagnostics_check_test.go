@@ -14,24 +14,24 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
+	apicalculation "github.com/synnaxlabs/synnax/pkg/api/calculation"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Calculated channel diagnostics check", func() {
-	It("Should keep the diagnostics of an old API create that does not compile", func(
-		ctx SpecContext,
-	) {
+	It("Should keep the diagnostics of a create that makes an output and does not "+
+		"compile, and make no output", func(ctx SpecContext) {
 		u := MustSucceed(rbactestutil.CreateUser(
 			ctx,
 			db,
@@ -46,19 +46,22 @@ var _ = Describe("Calculated channel diagnostics check", func() {
 			resource.ID{Type: resource.TypeChannel},
 			resource.ID{Type: resource.TypeCalculation},
 		)
-		_, err := createChannels(AuthedCtx(ctx, u), apichannel.CreateRequest{
-			Channels: []apichannel.Channel{{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Float32T,
-				Virtual:    true,
-				Expression: "return missing * 2",
+		name := UniqueChannelName()
+		_, err := createCalculations(AuthedCtx(ctx, u), apicalculation.CreateRequest{
+			Calculations: []apicalculation.Input{{
+				Name: name,
+				Calculation: calculation.Calculation{
+					Expression: "return missing * 2",
+				},
 			}},
 		})
 		Expect(err).To(MatchError(ContainSubstring("missing")))
 		_, ok := errors.AsType[*diagnostics.Diagnostics](err)
 		Expect(ok).To(BeTrue(), "%v holds diagnostics", err)
 		pathErr := MustBeOk(errors.AsType[validate.PathError](err))
-		Expect(pathErr.Path).To(HaveLen(2))
-		Expect(pathErr.Path[1]).To(Equal("expression"))
+		Expect(pathErr.Path).To(Equal([]string{"calculations", "0", "expression"}))
+		Expect(MustSucceed(channelSvc.NewRetrieve().
+			Where(channel.MatchNames(name, name+"_time")).
+			Exists(ctx, db))).To(BeFalse())
 	})
 })

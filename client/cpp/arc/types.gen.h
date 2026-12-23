@@ -31,8 +31,26 @@
 #include "arc/cpp/graph/types.gen.h"
 #include "arc/cpp/program/types.gen.h"
 #include "arc/cpp/text/types.gen.h"
-#include "core/pkg/api/arc/pb/arc.pb.h"
-#include "core/pkg/service/arc/pb/arc.pb.h"
+
+namespace api::arc::pb {
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::arc::pb {
+class Arc;
+class ArcAutomationPayload;
+class ArcModulePayload;
+class Base;
+class Calculation;
+class Change;
+class Source;
+class SourceGraphPayload;
+class SourceTextPayload;
+class Where;
+}
 
 namespace synnax::arc {
 
@@ -66,8 +84,17 @@ using Status = ::synnax::status::Status<std::monostate>;
 struct Calculation {
     /// @brief channel is the key of the calculated channel.
     ::synnax::channel::Key channel = 0;
+    /// @brief primary is the key of the input whose stamps time the channel: each
+    /// output takes the clock of the series of primary that it came from. It is zero
+    /// when the channel has a clock of its own, and when the inputs pair by arrival, so
+    /// the outputs have no clock.
+    ::synnax::channel::Key primary = 0;
     /// @brief program is the compiled module that computes the channel.
     ::arc::program::Program program;
+    /// @brief cumulative is true when a value of the channel depends on every sample
+    /// since the calculation started, so a read of stored samples cannot give a live
+    /// value.
+    bool cumulative = false;
 
     static Calculation parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -323,9 +350,6 @@ struct AutomationArc : public Base {
     std::optional<::arc::program::Program> program;
     /// @brief changes is what changed in the automation since its task was deployed.
     std::vector<Change> changes;
-    /// @brief calculations are the calculated channels that the program reads, nested
-    /// ones included. Dependencies come before the channels that read them.
-    std::vector<Calculation> calculations;
 
     static AutomationArc parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

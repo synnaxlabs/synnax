@@ -19,6 +19,7 @@ import {
   createTestClient,
   createTestUser,
   FAST_RETRY,
+  TEST_CREDENTIALS,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Access, Credential, Synnax } from "@synnaxlabs/pluto";
@@ -608,7 +609,7 @@ describe("auth guard", () => {
     ["shows the login surface over the session for an invite", "syi_code", false],
   ])("should %s", async (_, code, sessionShown) => {
     // a Core with a password has a login, so only the invite can hide the session
-    const loggedIn = { ...LOCAL, username: "synnax", password: "seldon" };
+    const loggedIn = { ...LOCAL, ...TEST_CREDENTIALS };
     await renderWithConsole(
       <Auth.Guard>
         <span>authenticated content</span>
@@ -644,7 +645,7 @@ describe("auth guard", () => {
   it("should select the Core after a successful login", async () => {
     pinLocationOrigin(`http://${CONNECTION_PARAMS.host}:${CONNECTION_PARAMS.port}`);
     const store = await renderGuard();
-    submitCredentials("synnax", "seldon");
+    submitCredentials(TEST_CREDENTIALS.username, TEST_CREDENTIALS.password);
     // A session sees one served Core, so every login lands on that one entry rather
     // than minting another.
     await waitFor(() =>
@@ -682,7 +683,7 @@ describe("auth guard", () => {
     expect(await screen.findByText("Incorrect username or password.")).toBeTruthy();
     expect(screen.getAllByText("Log in").length).toBeGreaterThan(0);
     expect(screen.queryByText("authenticated content")).toBeNull();
-    submitCredentials("synnax", "seldon");
+    submitCredentials(TEST_CREDENTIALS.username, TEST_CREDENTIALS.password);
     await waitFor(
       () => expect(document.querySelector(".lyra--status-success")).toBeTruthy(),
       { timeout: 10000 },

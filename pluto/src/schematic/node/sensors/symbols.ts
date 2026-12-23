@@ -23,6 +23,7 @@ import {
   drawOnLine,
   type FixedKindName,
   type LineKindName,
+  MOUNT,
   PROBE_TIP,
 } from "@/schematic/node/sensors/drawing";
 import { Tube } from "@/schematic/tube";
@@ -91,6 +92,59 @@ export const BUILTINS: Record<
   ),
   ...record.map(SIZED, (s) => s.draw()),
   ...record.map(FIXED, ([kind, behavior]) => drawFixed(kind, behavior)),
+};
+
+type Mountable = "pressure_transmitter" | "process_switch" | "level_transmitter";
+
+export const isMountable = (name: string): name is Mountable =>
+  name === "pressure_transmitter" ||
+  name === "process_switch" ||
+  name === "level_transmitter";
+
+const mountSize = (name: Mountable, config: schematic.SymbolNodeConfig) => {
+  const min = MOUNT[ON_LINE[name][0]];
+  return { min, value: Math.max(min, config.mountingHeight ?? min) };
+};
+
+/** The head rises from the near pipe wall or the seam of the level flange. */
+export const mountingDimension = (
+  name: Mountable,
+  base: schematic.symbol.Spec,
+  config: schematic.SymbolNodeConfig,
+  tube?: number,
+): Custom.Dimension => {
+  const box = Region.measure(base.drawing.markup)!;
+  const { value, min } = mountSize(name, config);
+  const width =
+    tube == null ? Tube.DEFAULT_WIDTH : tube / Primitive.resolveScale(config.scale);
+  const mount = name === "level_transmitter" ? 0 : width / 2;
+  return {
+    key: "mountingHeight",
+    label: "Mounting height",
+    value,
+    min,
+    max: 10000,
+    at: { x: box.width / 2, y: box.height / 2 - mount - value },
+    axis: "y",
+    multiplier: -1,
+  };
+};
+
+export const drawMounted = (
+  name: Mountable,
+  config: schematic.SymbolNodeConfig,
+  tube?: number,
+  scale = config.scale,
+): schematic.symbol.Spec => {
+  const [kind, ports, behavior] = ON_LINE[name];
+  return drawOnLine(
+    kind,
+    ports,
+    behavior,
+    tube,
+    tube == null ? 1 : scale,
+    mountSize(name, config).value,
+  );
 };
 
 type Probe = "temperature_transmitter" | "humidity_transmitter" | "thermowell";

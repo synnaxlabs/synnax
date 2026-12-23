@@ -10,11 +10,13 @@
 package v3_test
 
 import (
+	"encoding/json"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v3"
@@ -52,8 +54,13 @@ var _ = Describe("Server keys", func() {
 		Expect(cfg.Device).To(HaveValue(Equal(typed)))
 		Expect(cfg.Key).To(Equal(old.Key))
 		Expect(cfg.AutoStart).To(BeTrue())
-		Expect(cfg.DataSavingDisabled).To(BeTrue())
 		Expect(cfg.Channels).To(Equal(old.Channels))
+	})
+
+	It("Should drop the data saving setting of a write task", func(ctx SpecContext) {
+		cfg := MustSucceed(v3.MigrateWriteConfig(ctx, writeConfig(legacyKey)))
+		Expect(string(MustSucceed(json.Marshal(cfg)))).
+			ToNot(ContainSubstring("data_saving_disabled"))
 	})
 
 	It("Should leave a blank legacy device key absent", func(ctx SpecContext) {
@@ -101,5 +108,102 @@ var _ = Describe("Server keys", func() {
 			Where(gorp.MatchKeys[uuid.UUID, *v3.WriteConfig](write.Key)),
 			&gotWrite).Exec(ctx, db)).To(Succeed())
 		Expect(gotWrite.Device).To(HaveValue(Equal(typed)))
+	})
+})
+
+var _ = Describe("Time node", func() {
+	read := func(
+		node string,
+		ch uint32,
+		isIndex, disabled bool,
+	) v2.ReadChannel {
+		var c v2.ReadChannel
+		c.Key = node
+		c.NodeID = node
+		c.NodeName = node + " name"
+		c.Disabled = disabled
+		c.Channel = channel.Key(ch)
+		c.IsIndex = isIndex
+		return c
+	}
+	nodes := func(cfg v3.ReadConfig) []string {
+		out := make([]string, len(cfg.Channels))
+		for i, c := range cfg.Channels {
+			out[i] = c.NodeID
+		}
+		return out
+	}
+
+	It("Should make the first enabled index entry the time node", func(
+		ctx SpecContext,
+	) {
+		in := read("ns=2;s=Clock", 1, true, false)
+		in.Field = "Time"
+		cfg := MustSucceed(v3.MigrateReadConfig(ctx, v2.ReadConfig{
+			Channels: []v2.ReadChannel{read("ns=2;s=Temp", 2, false, false), in},
+		}))
+		Expect(cfg.Time).To(HaveValue(Equal(v3.TimeNode{
+			NodeID:   "ns=2;s=Clock",
+			NodeName: "ns=2;s=Clock name",
+			Field:    "Time",
+		})))
+		Expect(nodes(cfg)).To(Equal([]string{"ns=2;s=Temp"}))
+		Expect(cfg.Channels[0].Channel).To(Equal(channel.Key(2)))
+	})
+
+	It("Should keep a second enabled index entry with its channel", func(
+		ctx SpecContext,
+	) {
+		cfg := MustSucceed(v3.MigrateReadConfig(ctx, v2.ReadConfig{
+			Channels: []v2.ReadChannel{
+				read("ns=2;s=A", 1, true, false),
+				read("ns=2;s=B", 2, true, false),
+			},
+		}))
+		Expect(cfg.Time).To(HaveValue(HaveField("NodeID", "ns=2;s=A")))
+		Expect(nodes(cfg)).To(Equal([]string{"ns=2;s=B"}))
+		Expect(cfg.Channels[0].Channel).To(Equal(channel.Key(2)))
+	})
+
+	It("Should keep a disabled index entry, disabled, with no channel", func(
+		ctx SpecContext,
+	) {
+		cfg := MustSucceed(v3.MigrateReadConfig(ctx, v2.ReadConfig{
+			Channels: []v2.ReadChannel{
+				read("ns=2;s=Clock", 1, true, true),
+				read("ns=2;s=Temp", 2, false, false),
+			},
+		}))
+		Expect(cfg.Time).To(BeNil())
+		Expect(nodes(cfg)).To(Equal([]string{"ns=2;s=Clock", "ns=2;s=Temp"}))
+		Expect(cfg.Channels[0].Disabled).To(BeTrue())
+		Expect(cfg.Channels[0].Channel).To(BeZero())
+		Expect(cfg.Channels[1].Channel).To(Equal(channel.Key(2)))
+	})
+
+	DescribeTable("Should keep the index of a task that reads only its index", func(
+		ctx SpecContext,
+		channels []v2.ReadChannel,
+	) {
+		cfg := MustSucceed(v3.MigrateReadConfig(ctx, v2.ReadConfig{Channels: channels}))
+		Expect(cfg.Time).To(BeNil())
+		Expect(nodes(cfg)).To(ContainElement("ns=2;s=Clock"))
+		Expect(cfg.Channels[0].Channel).To(Equal(channel.Key(1)))
+	},
+		Entry("alone", []v2.ReadChannel{read("ns=2;s=Clock", 1, true, false)}),
+		Entry("beside a disabled channel", []v2.ReadChannel{
+			read("ns=2;s=Clock", 1, true, false),
+			read("ns=2;s=Temp", 2, false, true),
+		}),
+	)
+
+	It("Should give a config with no index entry no time node", func(
+		ctx SpecContext,
+	) {
+		cfg := MustSucceed(v3.MigrateReadConfig(ctx, v2.ReadConfig{
+			Channels: []v2.ReadChannel{read("ns=2;s=Temp", 2, false, false)},
+		}))
+		Expect(cfg.Time).To(BeNil())
+		Expect(nodes(cfg)).To(Equal([]string{"ns=2;s=Temp"}))
 	})
 })

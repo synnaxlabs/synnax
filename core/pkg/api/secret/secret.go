@@ -362,10 +362,10 @@ type GrantCreateResponse struct {
 
 // CreateGrant creates a grant that lets the subject run the command once with the
 // secrets and certificates, within a minute. Only a user with create access on devices
-// and retrieve access on each secret and certificate may call it. It returns
-// query.ErrNotFound when the task of the command or a certificate does not exist, and a
-// validation error when the task is not on the subject rack or a certificate is not a
-// file of the subject rack.
+// and retrieve access on the task and on each secret and certificate may call it. It
+// returns query.ErrNotFound when the task of the command or a certificate does not
+// exist, and a validation error when the task is not on the subject rack or a
+// certificate is not a file of the subject rack.
 func (s *Service) CreateGrant(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -387,7 +387,7 @@ func (s *Service) CreateGrant(
 	v := validate.New()
 	if v.Ternaryf(
 		"command.task",
-		t.Rack.ResourceID() != req.Subject,
+		t.Rack == nil || t.Rack.ResourceID() != req.Subject,
 		"%s is not on %s",
 		t,
 		req.Subject,
@@ -443,13 +443,14 @@ func (s *Service) enforceGrant(
 	}); err != nil {
 		return err
 	}
+	objects := append(
+		secret.ResourceIDs(req.Secrets),
+		task.ResourceID(req.Command.Task),
+	)
 	return enforcer.Enforce(ctx, access.Request{
 		Subject: subject,
 		Action:  access.ActionRetrieve,
-		Objects: append(
-			secret.ResourceIDs(req.Secrets),
-			certificate.ResourceIDs(req.Certificates)...,
-		),
+		Objects: append(objects, certificate.ResourceIDs(req.Certificates)...),
 	})
 }
 

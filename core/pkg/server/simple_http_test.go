@@ -15,6 +15,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/server"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
+	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -24,10 +26,10 @@ var _ = Describe("SimpleHTTPBranch", func() {
 		BeforeEach(func() { exits = &ExitRecorder{} })
 
 		// get serves a handler that panics with value and requests it once.
-		get := func(os string, value any) {
+		get := func(ctx SpecContext, os string, value any) {
 			GinkgoHelper()
 			b := MustSucceed(server.Serve(server.Config{
-				Listeners:  []server.Listener{{Address: "localhost:0"}},
+				Listeners:  []server.Listener{{Address: localhost}},
 				Security:   server.SecurityConfig{Insecure: new(true)},
 				FaultGuard: exits.Guard(os),
 				Branches: []server.Branch{server.NewSimpleHTTPBranch(
@@ -41,23 +43,32 @@ var _ = Describe("SimpleHTTPBranch", func() {
 			tr := &http.Transport{DisableKeepAlives: true}
 			DeferCleanup(tr.CloseIdleConnections)
 			client := &http.Client{Transport: tr}
-			Expect(client.Get("http://" + b.Addresses()[0].String())).
+			req := MustSucceed(http.NewRequestWithContext(
+				ctx,
+				http.MethodGet,
+				"http://"+xnet.HostPort(b.Addresses()[0], 0),
+				nil,
+			))
+			Expect(httptestutil.Send(client.Do, req)).
 				Error().To(MatchError(ContainSubstring("EOF")))
 		}
 
-		It("Should exit on a hardware fault on Windows", func() {
-			get("windows", HardwareFault)
+		It("Should exit on a hardware fault on Windows", func(ctx SpecContext) {
+			get(ctx, "windows", HardwareFault)
 			Expect(exits.Codes()).To(Equal([]int{2}))
 		})
 
-		It("Should leave a hardware fault to net/http on other OSes", func() {
-			get("linux", HardwareFault)
-			Expect(exits.Codes()).To(BeEmpty())
-		})
+		It(
+			"Should leave a hardware fault to net/http on other OSes",
+			func(ctx SpecContext) {
+				get(ctx, "linux", HardwareFault)
+				Expect(exits.Codes()).To(BeEmpty())
+			},
+		)
 
 		DescribeTable("Should leave a software panic to net/http",
-			func(os string) {
-				get(os, "boom")
+			func(ctx SpecContext, os string) {
+				get(ctx, os, "boom")
 				Expect(exits.Codes()).To(BeEmpty())
 			},
 			Entry("on Windows", "windows"),

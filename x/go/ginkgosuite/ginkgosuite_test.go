@@ -157,6 +157,26 @@ var _ = Describe("Check", func() {
 			},
 			[]string{},
 		),
+		Entry("specs with a suite only in files the go command ignores",
+			map[string]string{
+				"a/a_test.go":      dotSpecs,
+				"a/_suite_test.go": dotSuite,
+				"b/b_test.go":      dotSpecs,
+				"b/.suite_test.go": dotSuite,
+			},
+			[]string{"a", "b"},
+		),
+		Entry("specs with no suite only in files the go command ignores",
+			map[string]string{
+				"a/_a_test.go": dotSpecs,
+				"b/.b_test.go": dotSpecs,
+			},
+			[]string{},
+		),
+		Entry("specs with no suite in a directory with glob characters",
+			map[string]string{"a[b]/a_test.go": dotSpecs},
+			[]string{"a[b]"},
+		),
 		Entry(
 			"specs with no suite in a nested module",
 			map[string]string{

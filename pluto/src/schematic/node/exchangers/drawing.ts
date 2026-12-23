@@ -11,6 +11,7 @@ import type { schematic } from "@synnaxlabs/client";
 import type { dimensions, location } from "@synnaxlabs/x";
 
 import { COIL_HEIGHT, COIL_MIN_SCALE, COIL_WIDTH } from "@/schematic/assembly/geometry";
+import { Flow } from "@/schematic/flow";
 import { Custom } from "@/schematic/node/common/custom";
 import { Part } from "@/schematic/node/common/part";
 import { Primitive } from "@/schematic/node/common/primitive";
@@ -25,8 +26,8 @@ const { WALL } = Tube;
 const LIQUID = 0.3;
 const GAS = 0.1;
 /** BORE is how strongly a liquid tints a passage, as strongly as it tints the bore of a
- * pipe, so a passage runs on from its pipe with no seam. */
-const BORE = 0.28;
+ * pipe at rest, so a passage runs on from its pipe with no seam. */
+const BORE = Flow.TINT.rest;
 /** FROST is how strongly ice whitens a cold surface. */
 const FROST = 0.2;
 /** BEND is the radius of the bends of a pipe as wide as the default. */
@@ -48,24 +49,17 @@ const WALL_CLASS = "pluto-exchanger__wall";
 /** ROTOR marks the blades of a fan, which are lit while it runs. */
 const ROTOR = "pluto-exchanger__rotor";
 
-const n = (v: number): number => Math.round(v * 100) / 100;
-const xy = ([x, y]: Point): string => `${n(x)} ${n(y)}`;
+const { round: n, polyline, xy, part, front: F } = Sketch;
 const Q = Math.PI / 2;
 
-const polyline = (pts: Point[]): string =>
-  pts.map((p, i) => `${i === 0 ? "M" : "L"}${xy(p)}`).join("");
-
 const closed = (pts: Point[]): string => (pts.length === 0 ? "" : `${polyline(pts)}Z`);
-
-/** F paints shapes in the steel in front. */
-const F = (...shapes: Sketch.Shape[]): string => Sketch.paint(Sketch.STEEL, ...shapes);
 
 /** walls strokes d in the node's color, w wide. extra holds more attributes, each with
  * a leading space. */
 const walls = (
   d: string,
   w: number = WALL,
-  cap: "round" | "butt" = "round",
+  cap: "round" | "butt" = "butt",
   extra: string = "",
 ): string =>
   d === ""
@@ -226,21 +220,24 @@ interface ShellTubeDrawn extends Sketch.Box {
  * bolt together, and the bundle and its baffles inside the shell. The tube side enters
  * the front head cool and leaves warm, from the head of a fixed bundle at the far end.
  */
-const shellTube = ({
-  rear,
-  channel = false,
-  feed,
-  drain,
-  cool = "bottom",
-  warm = "top",
-  level,
-}: ShellTube): ShellTubeDrawn => {
+const shellTube = (
+  {
+    rear,
+    channel = false,
+    feed,
+    drain,
+    cool = "bottom",
+    warm = "top",
+    level,
+  }: ShellTube,
+  sizing: Sizing,
+): ShellTubeDrawn => {
   const { w, h } = SHELL;
   const [x0, x1] = [-w / 2, w / 2];
   const xt = x0 + HEAD;
   const fixed = rear === "fixed";
   const xr = fixed ? x1 - HEAD : x1;
-  const front = vessel(
+  const front = shellOf(
     channel ? barrel(x0 + 3, xt, h) : bonnet(x0, xt, h),
     fixed
       ? [{ side: cool, at: xt - 18 }]
@@ -248,12 +245,19 @@ const shellTube = ({
           { side: cool, at: xt - 18 },
           { side: warm, at: xt - 18 },
         ],
+    fixed ? portsOf(sizing, 1) : portsOf(sizing, 2, 1),
   );
-  const shell = vessel(fixed ? barrel(xt, xr, h) : dished(xt, x1, h), [
-    { side: "top", at: feed },
-    { side: "bottom", at: drain },
-  ]);
-  const back = fixed ? vessel(dished(xr, x1, h), [{ side: warm, at: xr + 18 }]) : null;
+  const shell = shellOf(
+    fixed ? barrel(xt, xr, h) : dished(xt, x1, h),
+    [
+      { side: "top", at: feed },
+      { side: "bottom", at: drain },
+    ],
+    portsOf(sizing, 3, fixed ? 2 : 4),
+  );
+  const back = fixed
+    ? shellOf(dished(xr, x1, h), [{ side: warm, at: xr + 18 }], portsOf(sizing, 4))
+    : null;
   const r = h / 2 + WALL / 2;
   const pairs = [flanges(xt, r)];
   if (fixed) pairs.push(flanges(xr, r));
@@ -341,8 +345,8 @@ const mirror = (e: Exchanger): Exchanger => {
  * M exchanger met their pipes. Handles 1 and 2 leave the head's top and bottom, 3 and
  * 4 the shell's, and 5 the apex of the shell's far end, which has no nozzle.
  */
-const uTube = (): Exchanger => {
-  const s = shellTube({ rear: "u", feed: -40, drain: 50, level: 0.1 });
+const uTube = (sizing: Sizing): Exchanger => {
+  const s = shellTube({ rear: "u", feed: -40, drain: 50, level: 0.1 }, sizing);
   return mirror({
     ...s,
     handles: [
@@ -361,14 +365,17 @@ const uTube = (): Exchanger => {
  * top, 4 on the rear head's bottom, and 5 and 6 at the apex of each head, which has no
  * nozzle.
  */
-const fixedTubeSheet = (): Exchanger => {
-  const s = shellTube({
-    rear: "fixed",
-    feed: 60,
-    drain: -60,
-    cool: "top",
-    warm: "bottom",
-  });
+const fixedTubeSheet = (sizing: Sizing): Exchanger => {
+  const s = shellTube(
+    {
+      rear: "fixed",
+      feed: 60,
+      drain: -60,
+      cool: "top",
+      warm: "bottom",
+    },
+    sizing,
+  );
   return {
     ...s,
     handles: [
@@ -384,8 +391,8 @@ const fixedTubeSheet = (): Exchanger => {
 
 /** floatingHead draws a floating head exchanger: a channel with a flat cover, and tubes
  * that turn in a head that floats inside the shell. */
-const floatingHead = (): Exchanger => {
-  const s = shellTube({ rear: "float", channel: true, feed: 60, drain: -50 });
+const floatingHead = (sizing: Sizing): Exchanger => {
+  const s = shellTube({ rear: "float", channel: true, feed: 60, drain: -50 }, sizing);
   return {
     ...s,
     handles: [
@@ -403,7 +410,7 @@ const floatingHead = (): Exchanger => {
  * and the liquid past it stands lower. Steam enters the head on top and leaves as
  * condensate below, which fills its lower half.
  */
-const kettle = (): Exchanger => {
+const kettle = (sizing: Sizing): Exchanger => {
   const [w, h, H] = [280, 56, 100];
   const [x0, x1] = [-w / 2, w / 2];
   const xt = x0 + HEAD;
@@ -417,7 +424,7 @@ const kettle = (): Exchanger => {
   const k0 = xt - 10;
   const [xa, xc] = [k0 + 36, k0 + 58];
   const dome = H / 4;
-  const shell = vessel(
+  const shell = shellOf(
     [
       [xt, yn],
       [xa, yn],
@@ -430,11 +437,16 @@ const kettle = (): Exchanger => {
       { side: "top", at: (xt + 48 + xw) / 2 },
       { side: "bottom", at: xw + 12 },
     ],
+    portsOf(sizing, 4, 3, 5),
   );
-  const head = vessel(bonnet(x0, xt, h), [
-    { side: "top", at: xt - 18 },
-    { side: "bottom", at: xt - 18 },
-  ]);
+  const head = shellOf(
+    bonnet(x0, xt, h),
+    [
+      { side: "top", at: xt - 18 },
+      { side: "bottom", at: xt - 18 },
+    ],
+    portsOf(sizing, 1, 2),
+  );
   const before = Sketch.cut(shell.points, "x", xw, -1);
   const past = Sketch.cut(shell.points, "x", xw);
   const liquid =
@@ -492,28 +504,47 @@ const pack = (x0: number, count: number, y0: number, y1: number): string =>
  * media take turns between the plates. All four ports leave the frame plate, flanged:
  * the hot inlet, the cold outlet, the cold inlet, and the hot outlet, from the top.
  */
-const plates = (): Exchanger => {
+const plates = (sizing: Sizing): Exchanger => {
   const count = 9;
   const span = count * PITCH - PLATE.gap;
   const [p0, p1] = [-span / 2, span / 2];
-  const [top, floor] = [-66, 76];
+  const radii = sizing.widths.map((width) => width / (2 * sizing.px));
+  // Leave room for both flange rings and a gap between neighboring pipes.
+  const gap = (i: number) => radii[i] + radii[i + 1] + 2 * Part.OUT + 2;
+  const middle = Math.max(24, gap(1) / 2);
+  const ys = [
+    -middle - Math.max(18, gap(0)),
+    -middle,
+    middle,
+    middle + Math.max(18, gap(2)),
+  ];
+  const extra = Math.max(
+    0,
+    -ys[0] + radii[0] + Part.OUT - 66,
+    ys[3] + radii[3] + Part.OUT - 73,
+  );
+  const [top, floor] = [-66 - extra, 76 + extra];
   const fx = p0 - 13;
   const col = p1 + 46;
-  const ys = [-42, -24, 24, 42];
   const port = fx - 3;
   return {
     shapes:
       F(
         Sketch.plate(fx, top, 11, floor - 3 - top),
         Sketch.plate(fx + 11, top + 2, col - fx - 11, 5),
-        Sketch.plate(fx + 11, 56, col - fx - 11, 4),
-        Sketch.plate(p1 + 2, top + 8, 8, 114),
+        Sketch.plate(fx + 11, 56 + extra, col - fx - 11, 4),
+        Sketch.plate(p1 + 2, top + 8, 8, 114 + 2 * extra),
         Sketch.plate(col, top, 8, floor - 3 - top),
         Sketch.plate(fx - 4, floor - 3, 19, 3),
         Sketch.plate(col - 5.5, floor - 3, 19, 3),
       ) +
-      passage(pack(p0 + PLATE.w / 2, count, -48, 48), PLATE.w, BORE, "round") +
-      flanged(ys.map((y) => flanges(port, Tube.DEFAULT_WIDTH / 2, y))),
+      passage(
+        pack(p0 + PLATE.w / 2, count, -48 - extra, 48 + extra),
+        PLATE.w,
+        BORE,
+        "round",
+      ) +
+      flanged(ys.map((y, i) => flanges(port, radii[i], y))),
     x0: port - HALF,
     x1: col - 5.5 + 19 + 0.5,
     y0: top - 0.5,
@@ -530,19 +561,23 @@ const HEADER = 14;
  * a half round header for each of three streams on its top and its bottom faces. Each
  * stream takes every third passage.
  */
-const plateFin = (): Exchanger => {
+const plateFin = (sizing: Sizing): Exchanger => {
   const count = 12;
   const span = count * PITCH - PLATE.gap;
   const [x0, x1] = [-span / 2 - 3, span / 2 + 3];
   const [y0, y1] = [-70, 70];
   const core = Sketch.rounded(0, 0, x1 - x0, y1 - y0, 2);
-  const headers = [-34, 0, 34].flatMap((x) => [
-    vessel(Sketch.arcPoints([x, y0], HEADER, HEADER, 2 * Q, 4 * Q, 49), [
-      { side: "top", at: x },
-    ]),
-    vessel(Sketch.arcPoints([x, y1], HEADER, HEADER, 0, 2 * Q, 49), [
-      { side: "bottom", at: x },
-    ]),
+  const headers = [-34, 0, 34].flatMap((x, i) => [
+    shellOf(
+      Sketch.arcPoints([x, y0], HEADER, HEADER, 2 * Q, 4 * Q, 49),
+      [{ side: "top", at: x }],
+      portsOf(sizing, i + 1),
+    ),
+    shellOf(
+      Sketch.arcPoints([x, y1], HEADER, HEADER, 0, 2 * Q, 49),
+      [{ side: "bottom", at: x }],
+      portsOf(sizing, i + 4),
+    ),
   ]);
   const outlines = headers.map((v) => v.outline).join("");
   return {
@@ -588,6 +623,12 @@ interface Sizing {
   px: number;
 }
 
+// Map numbered handles to the order in which their vessel cuts the openings.
+const portsOf = ({ widths, px }: Sizing, ...keys: number[]): Sizing => ({
+  widths: keys.map((key) => widths[key - 1]),
+  px,
+});
+
 // Leave a pixel of bore between the walls when a smaller node crowds the turns.
 const windingWidth = (width: number, px: number): number =>
   Math.max(2 * WALL + 1, width * Math.min(1, px));
@@ -598,35 +639,18 @@ const tapers = (
   w: number,
   axis: "x" | "y",
   { widths, px }: Sizing,
+  opacity = BORE,
 ): string => {
-  const shape = (inset: number): string =>
-    ports
-      .map(([u, v], i) => {
-        const [x, y1] = axis === "x" ? [v, u] : [u, v];
-        const s = Math.sign(y1);
-        const y0 = y1 - s * TAPER;
-        const a = (w / 2 - inset) / px;
-        const b = (widths[i] / 2 - inset) / px;
-        // Overlap the passage at both edges. The bore reaches past the end of
-        // the outer fill so its antialiased edge cannot cut a seam across the tube.
-        const start = y0 - (s * LAP * (inset === 0 ? 1 : 2)) / px;
-        const pts: Point[] = [
-          [x - a, start],
-          [x + a, start],
-          [x + a, y0],
-          [x + b, y1],
-          [x + b, y1 + (s * LAP) / px],
-          [x - b, y1 + (s * LAP) / px],
-          [x - b, y1],
-          [x - a, y0],
-        ];
-        return closed(axis === "x" ? pts.map(([l, r]) => [r, l]) : pts);
-      })
-      .join("");
+  const paths = ports.map((at, i) => {
+    const side =
+      axis === "x" ? (at[0] < 0 ? "left" : "right") : at[1] < 0 ? "top" : "bottom";
+    return Sketch.taper(at, side, TAPER, w, widths[i], px);
+  });
+  const inner = paths.map((path) => path.inner).join("");
   return (
-    Sketch.fill(shape(0), Sketch.COLOR, Custom.SOLID) +
-    ground(shape(WALL)) +
-    tint(shape(WALL), BORE)
+    Sketch.fill(paths.map((path) => path.outer).join(""), Sketch.COLOR, Custom.SOLID) +
+    ground(inner) +
+    tint(inner, opacity)
   );
 };
 
@@ -713,6 +737,7 @@ const shellOf = (
   pts: Point[],
   nozzles: Nozzle[],
   { widths, px }: Sizing,
+  span = 18,
 ): Sketch.Opened => {
   const base = vessel(pts, nozzles);
   if (px === 1 && widths.every((width) => width === Tube.DEFAULT_WIDTH)) return base;
@@ -721,14 +746,26 @@ const shellOf = (
     nozzles.map((nozzle, i) => {
       const horizontal = nozzle.side === "left" || nozzle.side === "right";
       const at = base.ports[i][horizontal ? 0 : 1];
-      // The smallest shell holds a nozzle up to half its diameter between the fillets.
+      // Taper beyond the fillets when a wide pipe exceeds the space on a header.
       const portSize = (widths[i] - WALL) / px + WALL;
-      const size = Math.min(40 + WALL, portSize);
+      const size = Math.min(span + WALL, portSize);
       const opening = { ...nozzle, size };
       const reach = Sketch.reachTo(pts, opening, at);
       if (portSize > size) return { ...opening, portSize, reach, fillet: reach / 2 };
       return { ...opening, reach, fillet: Math.min(reach, Sketch.VESSEL_FILLET) };
     }),
+  );
+};
+
+// Two tangent arcs join the winding to a fixed port. A deep offset adds a vertical
+// stretch between quarter turns. For a shallow one each arc covers half the rise.
+const offset = ([x, y]: Point, [endX, endY]: Point): string => {
+  const dx = (endX - x) / 2;
+  const dy = Math.min(dx, (endY - y) / 2);
+  const r = n((dx * dx + dy * dy) / (2 * dy));
+  return (
+    `A${r} ${r} 0 0 1 ${xy([x + dx, y + dy])}` +
+    `V${n(endY - dy)}A${r} ${r} 0 0 0 ${xy([endX, endY])}`
   );
 };
 
@@ -739,12 +776,16 @@ const winding = (
   turns: number,
   sizing: Sizing,
   radius = Math.max(COIL, size / sizing.px) / 2 + 0.75,
+  inset = 0,
 ): string => {
-  const [[left, top], [right, bottom]] = ports;
+  const [[left, inlet], [right, outlet]] = ports;
+  const top = inlet + inset;
+  const bottom = outlet - inset;
   const bend = Math.min((bottom - top) / (4 * turns), radius);
   const span = halfSpan - bend;
   const drop = (bottom - top - 4 * turns * bend) / (2 * turns - 1);
-  let path = `M${n(left + TAPER)} ${top}`;
+  let path = `M${n(left + TAPER)} ${inlet}`;
+  if (n(inset) > 0) path += offset([left + TAPER, inlet], [-span, top]);
   let behind = "";
   for (let i = 0; i < 2 * turns; i++) {
     const front = i % 2 === 0;
@@ -752,7 +793,10 @@ const winding = (
     path += `L${front ? span : -span} ${n(y)}a${bend} ${bend} 0 0 ${front ? 1 : 0} 0 ${2 * bend}`;
     if (!front) behind += `M${span} ${n(y - drop)}L${-span} ${n(y)}`;
   }
-  path += `H${n(right - TAPER)}`;
+  path +=
+    n(inset) > 0
+      ? `H${span}${offset([span, bottom], [right - TAPER, outlet])}`
+      : `H${n(right - TAPER)}`;
   return (
     passage(path, size) +
     Sketch.stroke(behind, Sketch.GROUND, size, { extra: ' stroke-opacity="0.15"' }) +
@@ -777,6 +821,7 @@ const bath = (sizing: Sizing): Exchanger => {
       { side: "right", at: -40 },
     ],
     sizing,
+    40,
   );
   const surface = surfaceOf(-h / 2, h / 2, 0.84);
   const size = windingWidth(COIL, sizing.px);
@@ -807,7 +852,7 @@ const bath = (sizing: Sizing): Exchanger => {
  * medium enters low on the left and leaves high on the right. The vessel's drain passes
  * through the jacket.
  */
-const jacketed = (): Exchanger => {
+const jacketed = (sizing: Sizing): Exchanger => {
   const [w, h, gap] = [80, 130, 8];
   const top = -h / 2 + 34;
   const knee = h / 2 - w / 4;
@@ -817,16 +862,24 @@ const jacketed = (): Exchanger => {
     "y",
     top,
   );
-  const jacket = vessel(outer, [
-    { side: "left", at: knee - 8 },
-    { side: "right", at: top + 24 },
-    { side: "bottom", at: 0 },
-  ]);
+  const jacket = shellOf(
+    outer,
+    [
+      { side: "left", at: knee - 8 },
+      { side: "right", at: top + 24 },
+      { side: "bottom", at: 0 },
+    ],
+    portsOf(sizing, 3, 4, 2),
+  );
   const drain: Nozzle = { side: "bottom", at: 0 };
-  const v = vessel(inner, [
-    { side: "top", at: 0 },
-    { ...drain, reach: Sketch.reachTo(inner, drain, jacket.ports[2][1]) },
-  ]);
+  const v = shellOf(
+    inner,
+    [
+      { side: "top", at: 0 },
+      { ...drain, reach: Sketch.reachTo(inner, drain, jacket.ports[2][1]) },
+    ],
+    portsOf(sizing, 1, 2),
+  );
   const surface = surfaceOf(-h / 2, h / 2, 0.62);
   return {
     shapes:
@@ -850,30 +903,45 @@ const jacketed = (): Exchanger => {
   };
 };
 
+const JACKET_DIAMETER = 34;
+
 /**
  * pipeInPipe draws a jacket around one length of line. The line runs through the
  * jacket, and the jacket's medium enters on the bottom right and leaves on the top
  * left.
  */
-const pipeInPipe = (): Exchanger => {
-  const [w, h] = [220, 34];
-  const jacket = vessel(Sketch.boxPoints(0, 0, w, h, 8), [
-    { side: "bottom", at: w / 2 - 22 },
-    { side: "top", at: -w / 2 + 22 },
-  ]);
+const pipeInPipe = (sizing: Sizing): Exchanger => {
+  const [w, h] = [220, JACKET_DIAMETER];
+  const jacket = shellOf(
+    Sketch.boxPoints(0, 0, w, h, 8),
+    [
+      { side: "bottom", at: w / 2 - 22 },
+      { side: "top", at: -w / 2 + 22 },
+    ],
+    portsOf(sizing, 4, 3),
+  );
+  const size = windingWidth(Tube.DEFAULT_WIDTH, sizing.px);
+  const straight =
+    sizing.px === 1 && sizing.widths.slice(0, 2).every((v) => v === size);
+  const end = straight ? w / 2 + LAP : w / 2 - TAPER;
+  const ports: Point[] = [
+    [-w / 2, 0],
+    [w / 2, 0],
+  ];
   return {
     shapes:
       ground(jacket.outline) +
       tint(jacket.outline, LIQUID) +
       walls(jacket.walls) +
-      passage(`M${-w / 2 - LAP} 0H${w / 2 + LAP}`, Tube.DEFAULT_WIDTH),
+      passage(`M${-end} 0H${end}`, size) +
+      (straight ? "" : tapers(ports, size, "x", sizing)),
     x0: -w / 2 - LAP,
     x1: w / 2 + LAP,
     y0: jacket.ports[1][1],
     y1: jacket.ports[0][1],
     handles: [
-      ["1", "left", [-w / 2, 0]],
-      ["2", "right", [w / 2, 0]],
+      ["1", "left", ports[0]],
+      ["2", "right", ports[1]],
       ["3", "top", jacket.ports[1]],
       ["4", "bottom", jacket.ports[0]],
     ],
@@ -886,12 +954,20 @@ const pipeInPipe = (): Exchanger => {
  * tubes. The medium enters the left header and leaves the right one. The fan's blades
  * are lit while it runs.
  */
-const airCooled = (): Exchanger => {
+const airCooled = (sizing: Sizing): Exchanger => {
   const w = 220;
   const xh = w / 2;
   const headers = [
-    vessel(Sketch.boxPoints(-xh, 0, 16, 52, 8), [{ side: "left", at: -12 }]),
-    vessel(Sketch.boxPoints(xh, 0, 16, 52, 8), [{ side: "right", at: 12 }]),
+    shellOf(
+      Sketch.boxPoints(-xh, 0, 16, 52, 8),
+      [{ side: "left", at: -12 }],
+      portsOf(sizing, 1),
+    ),
+    shellOf(
+      Sketch.boxPoints(xh, 0, 16, 52, 8),
+      [{ side: "right", at: 12 }],
+      portsOf(sizing, 2),
+    ),
   ];
   const [xa, xb] = [-xh + 8, xh - 8];
   const rows = [-12, 0, 12];
@@ -938,7 +1014,7 @@ const airCooled = (): Exchanger => {
  * legs, warmed by the air around them, and leaves as gas. It boils at the bend between
  * the second leg and the third. Frost covers the first leg and the top of the second.
  */
-const vaporizer = (): Exchanger => {
+const vaporizer = (sizing: Sizing): Exchanger => {
   const xs = [-54, -18, 18, 54];
   const [yt, yb, foot] = [-72, 64, 84];
   const mid = (yt + yb) / 2;
@@ -950,9 +1026,16 @@ const vaporizer = (): Exchanger => {
   // The frost on the second leg ends at the middle of its height.
   const top = Sketch.cut(Sketch.boxPoints(xs[1], mid, slabW, slabH, 2), "y", mid, -1);
   const frost = Sketch.rounded(xs[0], mid, slabW, slabH, 2) + closed(top);
+  const size = windingWidth(Tube.DEFAULT_WIDTH, sizing.px);
+  const straight = sizing.px === 1 && sizing.widths.every((v) => v === size);
+  const end = straight ? foot + LAP : foot - TAPER;
+  const ports: Point[] = [
+    [xs[0], foot],
+    [xs[3], foot],
+  ];
   const liquid = Sketch.curve(
     [
-      [xs[0], foot + LAP],
+      [xs[0], end],
       [xs[0], yt],
       [xs[1], yt],
       [xs[1], yb],
@@ -966,27 +1049,31 @@ const vaporizer = (): Exchanger => {
       [xs[2], yb],
       [xs[2], yt],
       [xs[3], yt],
-      [xs[3], foot + LAP],
+      [xs[3], end],
     ],
     BEND,
   );
-  const bore = Tube.DEFAULT_WIDTH - 2 * WALL;
+  const bore = size - 2 * WALL;
   return {
     shapes:
       ground(slabs) +
       Sketch.stroke(slabs + fins, LINE, 1, { cap: "butt" }) +
       Sketch.fill(frost, Sketch.KEY, undefined, ` fill-opacity="${FROST}"`) +
-      walls(liquid + gas, Tube.DEFAULT_WIDTH, "butt") +
+      walls(liquid + gas, size, "butt") +
       Sketch.stroke(liquid + gas, Sketch.GROUND, bore, { cap: "butt" }) +
       walls(liquid, bore, "butt", ` stroke-opacity="${BORE}"`) +
-      walls(gas, bore, "butt", ` stroke-opacity="${GAS}"`),
+      walls(gas, bore, "butt", ` stroke-opacity="${GAS}"`) +
+      (straight
+        ? ""
+        : tapers([ports[0]], size, "y", sizing) +
+          tapers([ports[1]], size, "y", portsOf(sizing, 2), GAS)),
     x0: xs[0] - slabW / 2 - 0.5,
     x1: xs[3] + slabW / 2 + 0.5,
     y0: yt - Tube.DEFAULT_WIDTH / 2,
     y1: foot + LAP,
     handles: [
-      ["1", "bottom", [xs[0], foot]],
-      ["2", "bottom", [xs[3], foot]],
+      ["1", "bottom", ports[0]],
+      ["2", "bottom", ports[1]],
     ],
   };
 };
@@ -1010,6 +1097,7 @@ const general = (sizing: Sizing): Exchanger => {
       { side: "bottom", at: 0 },
     ],
     sizing,
+    40,
   );
   const zig = Sketch.curve(
     [
@@ -1053,21 +1141,16 @@ const KINDS = {
   pipeInPipe,
   airCooled,
   vaporizer,
-} as const satisfies Record<string, () => Exchanger>;
+  general,
+  spiral,
+  bath,
+} as const satisfies Record<string, (sizing: Sizing) => Exchanger>;
 
 /** KindName names a kind of heat exchanger. */
-export type KindName = keyof typeof KINDS;
+type KindName = keyof typeof KINDS;
 
 /** Behavior names what an exchanger shows: a fan that runs, or nothing. */
-export type Behavior = "machine" | "still";
-
-const ACTIVE = "active";
-
-const part = (key: string, name: string, className: string): schematic.symbol.Part => ({
-  key,
-  name,
-  selectors: [`.${className}`],
-});
+type Behavior = "machine" | "still";
 
 /**
  * looksOf returns the parts and looks of an exchanger whose drawing is shapes. Its
@@ -1088,7 +1171,7 @@ const looksOf = (shapes: string): Pick<schematic.symbol.Spec, "parts" | "looks">
     looks.push({
       key: "rotor",
       part: "rotor",
-      when: { type: "equals", state: ACTIVE, values: [1] },
+      when: Custom.whenActive(1),
       stroke: Custom.LIT,
     });
   }
@@ -1124,29 +1207,94 @@ const specOf = (
 };
 
 type CoilConfig = Partial<
-  Pick<schematic.SymbolNodeConfig, "turns" | "tubeSize" | "scale">
+  Pick<
+    schematic.SymbolNodeConfig,
+    "turns" | "tubeSize" | "scale" | "coilDepth" | "coilSpan"
+  >
 >;
 
-// Reserve room for either end to take the largest pipe without moving its port.
-const coilReach = (px: number): number =>
-  (COIL_HEIGHT * Math.max(COIL_MIN_SCALE, px) - Math.max(...Tube.WIDTHS)) / 2;
-
-/** The winding and limits that fit the current scale. Keep the requested size if
- * one turn fits. Shrinking the coil leaves the saved settings intact. */
-export const coilLimits = ({ turns = 4, tubeSize = 1, scale }: CoilConfig) => {
-  const reach = coilReach(Primitive.resolveScale(scale));
-  const sizes = (count: number) =>
-    Tube.WIDTHS.findLastIndex((width) => count * (width + WALL) <= reach) + 1;
-  const fittedSize = Math.min(tubeSize, sizes(1));
-  const pitch = Tube.WIDTHS[fittedSize - 1] + WALL;
-  const maxTurns = Math.min(12, Math.floor(reach / pitch));
-  const fittedTurns = Math.min(turns, maxTurns);
+// The bath sets the frame. Reserve room for the largest pipe on both ends before
+// fitting the tube size and turns. Editing depth leaves the fitted winding intact.
+const fitWinding = (config: CoilConfig, scale = config.scale) => {
+  const { turns = 4, tubeSize = 1, coilDepth, coilSpan } = config;
+  const px = Primitive.resolveScale(scale);
+  const factor = Math.max(1, COIL_MIN_SCALE / px);
+  const span = (COIL_WIDTH * factor) / 2;
+  const height = (COIL_HEIGHT * factor) / 2;
+  const room = COIL_HEIGHT * Math.max(COIL_MIN_SCALE, px) - Math.max(...Tube.WIDTHS);
+  const sizes = (count: number, depth: number) =>
+    Tube.WIDTHS.findLastIndex((width) => 2 * count * (width + WALL) <= depth) + 1;
+  const fittedSize = Math.min(tubeSize, sizes(1, room));
+  const size = Tube.WIDTHS[fittedSize - 1];
+  const pitch = 2 * (size + WALL);
+  const fittedTurns = Math.min(turns, Math.floor(room / pitch));
+  const minimum = fittedTurns * pitch;
+  const depth =
+    coilDepth == null ? room : Math.max(minimum, Math.min(room, coilDepth * px));
+  const radius = (size + WALL) / (2 * px);
+  const maxSpan = 2 * (span - TAPER - radius);
+  // Leave space for both bends and at least half a turn's rise so a narrow
+  // winding still reads as a coil at full depth.
+  const minSpan = Math.min(
+    maxSpan,
+    Math.max(4 * radius, room / (2 * fittedTurns * px)),
+  );
+  const width = Math.max(minSpan, Math.min(maxSpan, coilSpan ?? 92 * factor));
   return {
-    turns: fittedTurns,
-    tubeSize: fittedSize,
-    maxTurns,
-    maxTubeSize: sizes(fittedTurns),
+    px,
+    span,
+    height,
+    radius,
+    size,
+    width,
+    minSpan,
+    maxSpan,
+    depth: depth / px,
+    minDepth: minimum / px,
+    maxDepth: room / px,
+    limits: {
+      turns: fittedTurns,
+      tubeSize: fittedSize,
+      maxTurns: Math.min(12, Math.floor(depth / pitch)),
+      maxTubeSize: sizes(fittedTurns, depth),
+    },
   };
+};
+
+/** The turns and tubing that fit the winding at the current scale. */
+export const coilLimits = (config: CoilConfig) => fitWinding(config).limits;
+
+/** The winding expands about the center of its frame without moving the ports. */
+export const coilDimensions = (config: CoilConfig): Custom.Dimension[] => {
+  const { width, minSpan, maxSpan, depth, minDepth, maxDepth, radius, limits } =
+    fitWinding(config);
+  const x = COIL_WIDTH / 2;
+  const y = COIL_HEIGHT / 2;
+  // Use the right bend nearest the center, away from the corner controls.
+  const step = (depth - 2 * radius) / (2 * limits.turns - 1);
+  const gripY = y + (limits.turns % 2 === 0 ? step : -step) / 2;
+  return [
+    {
+      key: "coilSpan",
+      label: "Coil span",
+      value: width,
+      min: minSpan,
+      max: maxSpan,
+      axis: "x",
+      multiplier: 2,
+      at: { x: x + width / 2, y: gripY },
+    },
+    {
+      key: "coilDepth",
+      label: "Coil depth",
+      value: depth,
+      min: minDepth,
+      max: maxDepth,
+      axis: "y",
+      multiplier: 2,
+      at: { x, y: y + depth / 2 },
+    },
+  ];
 };
 
 /** Draws the coil independently of the bath. Each end takes the width of the
@@ -1156,28 +1304,28 @@ export const coil = (
   tubes?: Custom.Tubes,
   scale = config.scale,
 ): schematic.symbol.Spec => {
-  const px = Primitive.resolveScale(scale);
-  const { turns, tubeSize } = coilLimits({
-    turns: config.turns,
-    tubeSize: config.tubeSize,
+  const { px, size, span, height, width, depth, maxDepth, radius, limits } = fitWinding(
+    config,
     scale,
-  });
-  const size = Tube.WIDTHS[tubeSize - 1];
+  );
   const widths = ["1", "2"].map((key) => tubes?.get(key) ?? size);
-  const y = coilReach(px) / px;
-  const factor = Math.max(1, COIL_MIN_SCALE / px);
-  const span = (COIL_WIDTH * factor) / 2;
-  const height = (COIL_HEIGHT * factor) / 2;
+  const y = maxDepth / 2;
   const ports: Point[] = [
     [-span, -y],
     [span, y],
   ];
-  const radius = (size + WALL) / (2 * px);
-  const halfSpan = Math.min(46 * factor, span - TAPER - radius);
   const inset = (width: number) => height - y - Math.max(width, size) / (2 * px);
   return specOf(
     {
-      shapes: winding(ports, halfSpan, size, turns, { widths, px }, radius),
+      shapes: winding(
+        ports,
+        width / 2,
+        size,
+        limits.turns,
+        { widths, px },
+        radius,
+        (maxDepth - depth) / 2,
+      ),
       x0: -span,
       x1: span,
       y0: -height,
@@ -1193,42 +1341,45 @@ export const coil = (
   );
 };
 
-/** draw returns the spec of an exchanger that keeps one size, centered when it draws
- * in a frame of another size. */
-export const draw = (
-  kind: KindName,
-  behavior: Behavior,
-  centered: boolean = false,
-): schematic.symbol.Spec => specOf(KINDS[kind](), behavior, centered);
+// Keep one wall of clearance between adjacent ports. The plate frame already
+// spaces its flanges individually.
+const fit = (kind: KindName, initial: Exchanger, sizing: Sizing): Exchanger => {
+  const build = KINDS[kind];
+  if (kind === "plates") return build(sizing);
+  const { widths, px } = sizing;
+  let scale = px;
+  if (kind === "pipeInPipe")
+    scale = Math.max(px, (Math.max(widths[0], widths[1]) + 2 * WALL) / JACKET_DIAMETER);
+  scale = Sketch.clearance(initial.handles, widths, scale);
+  const e = build({ widths, px: scale });
+  return scale === px ? e : Sketch.expand(e, scale / px);
+};
 
-const PASSAGES = { general, spiral, bath };
 const KEPT = 32;
 
 /** sized draws the passages of an exchanger to meet the pipes on its handles. */
 export const sized = (
-  kind: keyof typeof PASSAGES,
+  kind: KindName,
   dimensions?: dimensions.Dimensions,
 ): Custom.Sized => {
-  const build = PASSAGES[kind];
+  const build = KINDS[kind];
+  const behavior = kind === "airCooled" ? "machine" : "still";
   const initial = build({
     px: 1,
-    widths: [
-      Tube.DEFAULT_WIDTH,
-      Tube.DEFAULT_WIDTH,
-      Tube.DEFAULT_WIDTH,
-      Tube.DEFAULT_WIDTH,
-    ],
+    widths: Array.from({ length: 6 }, () => Tube.DEFAULT_WIDTH),
   });
-  const base = specOf(initial, "still", dimensions != null);
+  const base = specOf(initial, behavior, dimensions != null);
   const drawn = new Map<string, schematic.symbol.Spec>();
   return {
     frame: {
       dimensions: dimensions ?? {
-        width: n(initial.x1 - initial.x0),
-        height: n(initial.y1 - initial.y0),
+        width: n(n(initial.x1) - n(initial.x0)),
+        height: n(n(initial.y1) - n(initial.y0)),
       },
     },
     draw: (tubes, scale) => {
+      if (!tubes?.size && kind !== "general" && kind !== "spiral" && kind !== "bath")
+        return base;
       const px = Primitive.resolveScale(scale);
       const widths = initial.handles.map(
         ([key]) => tubes?.get(key) ?? Tube.DEFAULT_WIDTH,
@@ -1238,7 +1389,7 @@ export const sized = (
       const key = `${px} ${widths.join(" ")}`;
       let spec = drawn.get(key);
       if (spec == null) {
-        spec = specOf(build({ widths, px }), "still", dimensions != null);
+        spec = specOf(fit(kind, initial, { widths, px }), behavior, dimensions != null);
         for (const old of drawn.keys()) {
           if (drawn.size < KEPT) break;
           drawn.delete(old);

@@ -59,7 +59,6 @@ func serveBench(b *testing.B, router *fhttp.Router) address.Address {
 func newBenchRouter(b *testing.B) *fhttp.Router {
 	b.Helper()
 	router, err := fhttp.NewRouter(
-		b.Context(),
 		fhttp.RouterConfig{Errors: errorCodec()},
 	)
 	if err != nil {

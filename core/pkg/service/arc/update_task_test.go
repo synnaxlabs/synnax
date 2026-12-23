@@ -55,12 +55,12 @@ var _ = Describe("UpdateTask", func() {
 	)
 	BeforeEach(func() { tx = DeferClose(db.OpenTx()) })
 
-	createArc := func(ctx SpecContext, raw string) {
+	createArc := func(ctx SpecContext) {
 		GinkgoHelper()
 		a = newAutomation(
 			arc.Base{
 				Name:   "deployable",
-				Source: arc.Source{Variant: arc.TextSource{Text: newText(raw)}},
+				Source: arc.Source{Variant: arc.TextSource{Text: newText("a -> b")}},
 			},
 		)
 		Expect(svc.NewWriter(tx).Create(ctx, &a)).To(Succeed())
@@ -89,13 +89,13 @@ var _ = Describe("UpdateTask", func() {
 	It(
 		"Should create a task on the rack stamped with the arc's hash",
 		func(ctx SpecContext) {
-			createArc(ctx, "a -> b")
+			createArc(ctx)
 			tsk := MustSucceed(
 				svc.NewWriter(tx).
 					UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{Rack: new(testRack.Key)}),
 			)
 			Expect(tsk).ToNot(BeNil())
-			Expect(tsk.Rack).To(Equal(testRack.Key))
+			Expect(tsk.Rack).To(HaveValue(Equal(testRack.Key)))
 			Expect(tsk.Type).To(Equal(arc.TaskType))
 			Expect(tsk.Name).To(Equal(a.Base().Name))
 			Expect(tsk.Config).To(HaveKeyWithValue("arc_key", a.Base().Key.String()))
@@ -106,7 +106,7 @@ var _ = Describe("UpdateTask", func() {
 	)
 
 	It("Should reuse the task when the rack is set again", func(ctx SpecContext) {
-		createArc(ctx, "a -> b")
+		createArc(ctx)
 		w := svc.NewWriter(tx)
 		first := MustSucceed(
 			w.UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{Rack: new(testRack.Key)}),
@@ -120,7 +120,7 @@ var _ = Describe("UpdateTask", func() {
 	})
 
 	It("Should keep the task's identity on a rack move", func(ctx SpecContext) {
-		createArc(ctx, "a -> b")
+		createArc(ctx)
 		other := &rack.Rack{Name: "Other Rack"}
 		Expect(rackSvc.NewWriter(tx).Create(ctx, other)).To(Succeed())
 		w := svc.NewWriter(tx)
@@ -131,13 +131,13 @@ var _ = Describe("UpdateTask", func() {
 			w.UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{Rack: new(other.Key)}),
 		)
 		Expect(moved.Key).To(Equal(first.Key))
-		Expect(retrieveTask(ctx, first.Key).Rack).To(Equal(other.Key))
+		Expect(retrieveTask(ctx, first.Key).Rack).To(HaveValue(Equal(other.Key)))
 	})
 
 	It(
 		"Should restamp the hash when the rack is set after a program change",
 		func(ctx SpecContext) {
-			createArc(ctx, "a -> b")
+			createArc(ctx)
 			w := svc.NewWriter(tx)
 			first := MustSucceed(
 				w.UpdateTask(
@@ -163,15 +163,15 @@ var _ = Describe("UpdateTask", func() {
 		},
 	)
 
-	It("Should clear the rack by deleting the task", func(ctx SpecContext) {
-		createArc(ctx, "a -> b")
+	It("Should unbind the arc by deleting its task", func(ctx SpecContext) {
+		createArc(ctx)
 		w := svc.NewWriter(tx)
 		tsk := MustSucceed(
 			w.UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{Rack: new(testRack.Key)}),
 		)
 		Expect(
 			MustSucceed(
-				w.UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{Rack: new(rack.Key(0))}),
+				w.UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{Unbind: true}),
 			),
 		).To(BeNil())
 		Expect(taskSvc.NewRetrieve().Where(task.MatchKeys(tsk.Key)).Exec(ctx, tx)).
@@ -179,20 +179,20 @@ var _ = Describe("UpdateTask", func() {
 	})
 
 	It(
-		"Should be a no-op to clear the rack of an arc with no task",
+		"Should be a no-op to unbind an arc with no task",
 		func(ctx SpecContext) {
-			createArc(ctx, "a -> b")
+			createArc(ctx)
 			Expect(
 				MustSucceed(
 					svc.NewWriter(tx).
-						UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{Rack: new(rack.Key(0))}),
+						UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{Unbind: true}),
 				),
 			).To(BeNil())
 		},
 	)
 
-	It("Should reject clearing the rack of a running arc", func(ctx SpecContext) {
-		createArc(ctx, "a -> b")
+	It("Should reject unbinding a running arc", func(ctx SpecContext) {
+		createArc(ctx)
 		w := svc.NewWriter(tx)
 		tsk := MustSucceed(
 			w.UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{Rack: new(testRack.Key)}),
@@ -208,7 +208,7 @@ var _ = Describe("UpdateTask", func() {
 		}
 		Expect(statusSvc.NewWriter(tx).Set(ctx, &stat)).To(Succeed())
 		Expect(
-			w.UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{Rack: new(rack.Key(0))}),
+			w.UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{Unbind: true}),
 		).Error().
 			To(MatchError(validate.ErrValidation))
 		Expect(taskSvc.NewRetrieve().Where(task.MatchKeys(tsk.Key)).Exec(ctx, tx)).
@@ -222,7 +222,7 @@ var _ = Describe("UpdateTask", func() {
 		}
 
 		It("Should default a new task to auto", func(ctx SpecContext) {
-			createArc(ctx, "a -> b")
+			createArc(ctx)
 			w := svc.NewWriter(tx)
 			tsk := MustSucceed(
 				w.UpdateTask(
@@ -235,7 +235,7 @@ var _ = Describe("UpdateTask", func() {
 		})
 
 		It("Should set the performance with the rack", func(ctx SpecContext) {
-			createArc(ctx, "a -> b")
+			createArc(ctx)
 			tsk := MustSucceed(
 				svc.NewWriter(tx).UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{
 					Rack:        new(testRack.Key),
@@ -246,7 +246,7 @@ var _ = Describe("UpdateTask", func() {
 		})
 
 		It("Should set the performance of a bound arc", func(ctx SpecContext) {
-			createArc(ctx, "a -> b")
+			createArc(ctx)
 			w := svc.NewWriter(tx)
 			first := MustSucceed(
 				w.UpdateTask(
@@ -260,14 +260,14 @@ var _ = Describe("UpdateTask", func() {
 				Performance: new(arctask.PerformanceLow),
 			}))
 			Expect(second.Key).To(Equal(first.Key))
-			Expect(second.Rack).To(Equal(testRack.Key))
+			Expect(second.Rack).To(HaveValue(Equal(testRack.Key)))
 			stored := retrieveTask(ctx, first.Key)
 			Expect(stored.Config["performance"]).To(Equal("low"))
 			Expect(stored.ConfigHash).ToNot(Equal(firstHash))
 		})
 
 		It("Should keep the performance on a rack move", func(ctx SpecContext) {
-			createArc(ctx, "a -> b")
+			createArc(ctx)
 			other := &rack.Rack{Name: "Other Rack"}
 			Expect(rackSvc.NewWriter(tx).Create(ctx, other)).To(Succeed())
 			w := svc.NewWriter(tx)
@@ -282,7 +282,7 @@ var _ = Describe("UpdateTask", func() {
 		})
 
 		It("Should reject an unknown performance", func(ctx SpecContext) {
-			createArc(ctx, "a -> b")
+			createArc(ctx)
 			Expect(svc.NewWriter(tx).UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{
 				Rack:        new(testRack.Key),
 				Performance: new(arctask.Performance("extreme")),
@@ -297,7 +297,7 @@ var _ = Describe("UpdateTask", func() {
 		}
 
 		It("Should default a new task to off", func(ctx SpecContext) {
-			createArc(ctx, "a -> b")
+			createArc(ctx)
 			tsk := MustSucceed(
 				svc.NewWriter(tx).UpdateTask(
 					ctx,
@@ -309,7 +309,7 @@ var _ = Describe("UpdateTask", func() {
 		})
 
 		It("Should set auto start of a bound arc", func(ctx SpecContext) {
-			createArc(ctx, "a -> b")
+			createArc(ctx)
 			w := svc.NewWriter(tx)
 			first := MustSucceed(w.UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{
 				Rack:        new(testRack.Key),
@@ -325,7 +325,7 @@ var _ = Describe("UpdateTask", func() {
 		})
 
 		It("Should keep auto start on a rack move", func(ctx SpecContext) {
-			createArc(ctx, "a -> b")
+			createArc(ctx)
 			other := &rack.Rack{Name: "Other Rack"}
 			Expect(rackSvc.NewWriter(tx).Create(ctx, other)).To(Succeed())
 			w := svc.NewWriter(tx)
@@ -343,7 +343,7 @@ var _ = Describe("UpdateTask", func() {
 	DescribeTable(
 		"Should reject a task setting of an arc with no rack",
 		func(ctx SpecContext, update arc.TaskUpdate) {
-			createArc(ctx, "a -> b")
+			createArc(ctx)
 			w := svc.NewWriter(tx)
 			Expect(w.UpdateTask(ctx, a.Base().Key, update)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -357,9 +357,9 @@ var _ = Describe("UpdateTask", func() {
 	)
 
 	DescribeTable(
-		"Should reject a task setting on an unbind",
-		func(ctx SpecContext, update arc.TaskUpdate) {
-			createArc(ctx, "a -> b")
+		"Should reject a task field on an unbind",
+		func(ctx SpecContext, update arc.TaskUpdate, field string) {
+			createArc(ctx)
 			w := svc.NewWriter(tx)
 			tsk := MustSucceed(
 				w.UpdateTask(
@@ -368,19 +368,38 @@ var _ = Describe("UpdateTask", func() {
 					arc.TaskUpdate{Rack: new(testRack.Key)},
 				),
 			)
-			update.Rack = new(rack.Key(0))
+			update.Unbind = true
 			Expect(w.UpdateTask(ctx, a.Base().Key, update)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"cannot set the task settings of an arc while unbinding it",
-				)),
+				MatchError(ContainSubstring(field+": must be empty when unbinding")),
 			))
 			Expect(taskSvc.NewRetrieve().Where(task.MatchKeys(tsk.Key)).Exec(ctx, tx)).
 				To(Succeed())
 		},
-		Entry("performance", arc.TaskUpdate{Performance: new(arctask.PerformanceHigh)}),
-		Entry("auto start", arc.TaskUpdate{AutoStart: new(true)}),
+		Entry("rack", arc.TaskUpdate{Rack: new(rack.Key(1))}, "rack"),
+		Entry(
+			"performance",
+			arc.TaskUpdate{Performance: new(arctask.PerformanceHigh)},
+			"performance",
+		),
+		Entry("auto start", arc.TaskUpdate{AutoStart: new(true)}, "auto_start"),
 	)
+
+	It("Should reject a rack of 0", func(ctx SpecContext) {
+		createArc(ctx)
+		w := svc.NewWriter(tx)
+		tsk := MustSucceed(
+			w.UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{Rack: new(testRack.Key)}),
+		)
+		Expect(
+			w.UpdateTask(ctx, a.Base().Key, arc.TaskUpdate{Rack: new(rack.Key(0))}),
+		).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("rack: must be a rack, not 0")),
+		))
+		Expect(taskSvc.NewRetrieve().Where(task.MatchKeys(tsk.Key)).Exec(ctx, tx)).
+			To(Succeed())
+	})
 
 	It("Should return not found for a nonexistent arc", func(ctx SpecContext) {
 		Expect(
@@ -390,6 +409,43 @@ var _ = Describe("UpdateTask", func() {
 			To(MatchError(query.ErrNotFound))
 	})
 })
+
+var _ = DescribeTable(
+	"TaskUpdate.Validate",
+	func(update arc.TaskUpdate, msg string) {
+		if msg == "" {
+			Expect(update.Validate()).To(Succeed())
+			return
+		}
+		Expect(update.Validate()).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(msg)),
+		))
+	},
+	Entry("an empty update", arc.TaskUpdate{}, ""),
+	Entry("a rack", arc.TaskUpdate{Rack: new(rack.Key(1))}, ""),
+	Entry("an unbind", arc.TaskUpdate{Unbind: true}, ""),
+	Entry(
+		"a rack of 0",
+		arc.TaskUpdate{Rack: new(rack.Key(0))},
+		"rack: must be a rack, not 0",
+	),
+	Entry(
+		"an unbind with a rack",
+		arc.TaskUpdate{Unbind: true, Rack: new(rack.Key(1))},
+		"rack: must be empty when unbinding",
+	),
+	Entry(
+		"an unbind with a performance",
+		arc.TaskUpdate{Unbind: true, Performance: new(arctask.PerformanceHigh)},
+		"performance: must be empty when unbinding",
+	),
+	Entry(
+		"an unbind with auto start",
+		arc.TaskUpdate{Unbind: true, AutoStart: new(false)},
+		"auto_start: must be empty when unbinding",
+	),
+)
 
 var _ = Describe("Task sync", func() {
 	var a arc.Arc
@@ -588,7 +644,7 @@ var _ = Describe("Task sync", func() {
 			return err
 		})).To(Succeed())
 		Expect(moved.Key).To(Equal(tsk.Key))
-		Expect(moved.Rack).To(Equal(other.Key))
+		Expect(moved.Rack).To(HaveValue(Equal(other.Key)))
 		frames := lo.Filter(rec.Snapshot(), func(
 			f actions.Scoped[task.Key, task.Action],
 			_ int,

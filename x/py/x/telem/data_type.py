@@ -37,6 +37,7 @@ from x.telem.types_gen import (
     DATA_TYPE_NAME_UINT32,
     DATA_TYPE_NAME_UINT64,
     DATA_TYPE_NAME_UUID,
+    DATA_TYPE_NAME_VIDEO,
 )
 
 JSON_SAMPLE_TYPES: Final[tuple[type, ...]] = (list, dict, str, int, float, type(None))
@@ -64,6 +65,7 @@ class DataType(StrEnum):
     STRING = DATA_TYPE_NAME_STRING
     JSON = DATA_TYPE_NAME_JSON
     BYTES = DATA_TYPE_NAME_BYTES
+    VIDEO = DATA_TYPE_NAME_VIDEO
 
     ALL: ClassVar[tuple[DataType, ...]]
 
@@ -191,9 +193,7 @@ class DataType(StrEnum):
 
     @property
     def is_variable(self) -> bool:
-        return (
-            self == DataType.STRING or self == DataType.JSON or self == DataType.BYTES
-        )
+        return self in _VARIABLE
 
     @property
     def has_np(self) -> bool:
@@ -207,13 +207,15 @@ class DataType(StrEnum):
         """
         return _DENSITIES.get(self, Density.UNKNOWN)
 
-    def widen(self, other: DataType) -> DataType:
+    def widen(self, other: CrudeDataType) -> DataType:
         """:returns: the one data type that holds samples of both this type and other,
         by the NumPy rule for numbers: int64 with float64 gives float64, which loses
         integers above 2^53. A boolean widens to any number type, and int64 with
         timestamp gives int64.
         :raises TypeError: When no type holds both, such as text against numbers.
+        :raises ValueError: When other names no data type.
         """
+        other = DataType(other)
         if self == other:
             return self
         if {self, other} == {DataType.INT64, DataType.TIMESTAMP}:
@@ -288,6 +290,8 @@ _FROM_NUMPY: dict[DTypeLike, DataType] = {
     np.dtype(np.bool_): DataType.BOOLEAN,
 }
 
+_VARIABLE = frozenset({DataType.STRING, DataType.JSON, DataType.BYTES, DataType.VIDEO})
+
 _DENSITIES: dict[DataType, Density] = {
     DataType.UUID: Density.BIT128,
     DataType.FLOAT64: Density.BIT64,
@@ -304,5 +308,6 @@ _DENSITIES: dict[DataType, Density] = {
     DataType.STRING: Density.UNKNOWN,
     DataType.JSON: Density.UNKNOWN,
     DataType.BYTES: Density.UNKNOWN,
+    DataType.VIDEO: Density.UNKNOWN,
     DataType.BOOLEAN: Density.BIT8,
 }

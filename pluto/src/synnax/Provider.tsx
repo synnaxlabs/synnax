@@ -53,6 +53,17 @@ const [StatusContext, useStatusContext] = context.create<connection.Status>({
 
 export const use = (): Synnax | null => useClientContext();
 
+const [CurrentContext, useIsCurrent] = context.create<boolean>({
+  defaultValue: true,
+  displayName: "Synnax.CurrentContext",
+});
+
+/** Returns the page client only while it belongs to the selected Core. */
+export const useCurrent = (): Synnax | null => {
+  const client = useClientContext();
+  return useIsCurrent() ? client : null;
+};
+
 export const useConnectionStatus = (): connection.Status => useStatusContext();
 
 export interface ConnParams extends SynnaxParams {
@@ -250,11 +261,13 @@ export const Provider = ({
 
   return (
     <ClientContext value={pageClient}>
-      <StatusContext value={state.status}>
-        <Errors.ResetProvider value={resetKey}>
-          <Aether.Composite path={path}>{children}</Aether.Composite>
-        </Errors.ResetProvider>
-      </StatusContext>
+      <CurrentContext value={current}>
+        <StatusContext value={state.status}>
+          <Errors.ResetProvider value={resetKey}>
+            <Aether.Composite path={path}>{children}</Aether.Composite>
+          </Errors.ResetProvider>
+        </StatusContext>
+      </CurrentContext>
     </ClientContext>
   );
 };

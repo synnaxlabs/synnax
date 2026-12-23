@@ -20,6 +20,7 @@ import (
 	v6 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v6"
 	v7 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v7"
 	color "github.com/synnaxlabs/x/color/versions/v2"
+	colorv3 "github.com/synnaxlabs/x/color/versions/v3"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -28,6 +29,9 @@ import (
 var _ = Describe("MigrateCellConfig", func() {
 	c := color.Color{R: 1, G: 2, A: 128}
 	fixed := &servicecolor.Ref{Variant: servicecolor.FixedRef{Value: c}}
+	noBands := colorv3.Scale{Bands: []colorv3.Band{}}
+	var sparkline v7.Sparkline
+	sparkline.SetDefaults()
 	DescribeTable("Should store each cell color as a fixed color",
 		func(ctx SpecContext, old v6.CellConfig, expected v7.CellConfig) {
 			Expect(v7.MigrateCellConfig(ctx, old)).To(Equal(expected))
@@ -50,10 +54,13 @@ var _ = Describe("MigrateCellConfig", func() {
 			}},
 			v7.CellConfig{Variant: v7.ValueCellConfig{
 				Channel:          1,
+				RollingAverage:   1,
 				FillColor:        fixed,
 				TextColor:        fixed,
 				StalenessColor:   fixed,
 				StalenessTimeout: 5 * telem.Second,
+				Redline:          noBands,
+				Sparkline:        sparkline,
 			}},
 		),
 		Entry("text with absent colors",
@@ -63,7 +70,11 @@ var _ = Describe("MigrateCellConfig", func() {
 		Entry("value with absent colors",
 			v6.CellConfig{Variant: v6.ValueCellConfig{Channel: 1, StalenessTimeout: 5}},
 			v7.CellConfig{Variant: v7.ValueCellConfig{
-				Channel: 1, StalenessTimeout: 5 * telem.Second,
+				Channel:          1,
+				RollingAverage:   1,
+				StalenessTimeout: 5 * telem.Second,
+				Redline:          noBands,
+				Sparkline:        sparkline,
 			}},
 		),
 	)
@@ -87,10 +98,41 @@ var _ = Describe("MigrateCellConfig", func() {
 		Entry("too large", 1e12, telem.TimeSpan(1<<53-1)),
 		Entry("infinite", math.Inf(1), telem.TimeSpan(1<<53-1)),
 	)
+	DescribeTable("Should clamp the rolling average to 1 through 65535",
+		func(ctx SpecContext, old int32, expected uint16) {
+			c := MustSucceed(v7.MigrateCellConfig(ctx, v6.CellConfig{
+				Variant: v6.ValueCellConfig{RollingAverage: old},
+			}))
+			v, ok := c.Variant.(v7.ValueCellConfig)
+			Expect(ok).To(BeTrue())
+			Expect(v.RollingAverage).To(Equal(expected))
+		},
+		Entry("negative", int32(-3), uint16(1)),
+		Entry("zero", int32(0), uint16(1)),
+		Entry("one", int32(1), uint16(1)),
+		Entry("in range", int32(10), uint16(10)),
+		Entry("too large", int32(math.MaxInt32), uint16(math.MaxUint16)),
+	)
+	DescribeTable("Should clamp the precision to 0 through 17",
+		func(ctx SpecContext, old *int32, expected *uint8) {
+			c := MustSucceed(v7.MigrateCellConfig(ctx, v6.CellConfig{
+				Variant: v6.ValueCellConfig{Precision: old},
+			}))
+			v, ok := c.Variant.(v7.ValueCellConfig)
+			Expect(ok).To(BeTrue())
+			Expect(v.Precision).To(Equal(expected))
+		},
+		Entry("absent", nil, nil),
+		Entry("negative", new(int32(-1)), new(uint8(0))),
+		Entry("zero", new(int32(0)), new(uint8(0))),
+		Entry("in range", new(int32(4)), new(uint8(4))),
+		Entry("maximum", new(int32(17)), new(uint8(17))),
+		Entry("too large", new(int32(200)), new(uint8(17))),
+	)
 })
 
 var _ = Describe("Migration", func() {
-	It("Should store the colors and staleness timeout of a table that v0.62 stored",
+	It("Should migrate the colors, timeout, and bounds of a table that v0.62 stored",
 		func(ctx SpecContext) {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
@@ -104,12 +146,14 @@ var _ = Describe("Migration", func() {
 						Value: "Pressure", FillColor: c(1),
 					}}},
 					{Key: "value", Config: v6.CellConfig{Variant: v6.ValueCellConfig{
+						RollingAverage:   -1,
+						Precision:        new(int32(200)),
 						FillColor:        c(3),
 						TextColor:        c(4),
 						StalenessColor:   c(5),
 						StalenessTimeout: 2.5,
 						Redline: color.Scale{Bands: []color.Band{
-							{Key: "b", Color: *c(6)},
+							{Key: "b", Threshold: 7, Color: *c(6), Flashing: true},
 						}},
 					}}},
 				}}},
@@ -142,9 +186,14 @@ var _ = Describe("Migration", func() {
 			Expect(value.TextColor).To(Equal(fixed(4)))
 			Expect(value.StalenessColor).To(Equal(fixed(5)))
 			Expect(value.StalenessTimeout).To(Equal(2500 * telem.Millisecond))
-			Expect(
-				value.Redline.Bands,
-			).To(Equal([]color.Band{{Key: "b", Color: *c(6)}}))
+			Expect(value.RollingAverage).To(Equal(uint16(1)))
+			Expect(value.Precision).To(Equal(new(uint8(17))))
+			Expect(value.Redline.Bands).To(Equal([]colorv3.Band{
+				{Key: "b", Threshold: 7, Color: *c(6), Flashing: true, Normal: false},
+			}))
+			Expect(value.Sparkline.Visible).To(BeFalse())
+			Expect(value.Sparkline.TimeSpan).To(Equal(2 * telem.Minute))
+			Expect(value.Sparkline.Validate()).To(Succeed())
 		},
 	)
 })

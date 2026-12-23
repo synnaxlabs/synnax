@@ -44,6 +44,10 @@ class _ReplaceRequest(BaseModel):
     to: Key
 
 
+class _RetrieveBuiltinsResponse(BaseModel):
+    enumerations: list[Enumeration] = []
+
+
 class Client:
     """Client for creating, retrieving, changing, and deleting enumerations in a
     Core."""
@@ -269,3 +273,11 @@ class Client:
         """
         req = _ReplaceRequest(from_=from_, to=to)
         self._client.send("/enumeration/replace", req, Empty)
+
+    def retrieve_builtins(self) -> list[Enumeration]:
+        """Retrieves the enumerations that the Core ships, with their shipped values. A
+        stored built-in can differ from its shipped values, because users can edit it.
+        """
+        return self._client.send(
+            "/enumeration/retrieve-builtins", Empty(), _RetrieveBuiltinsResponse
+        ).enumerations

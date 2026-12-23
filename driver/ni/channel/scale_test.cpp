@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <memory>
+
 #include "gtest/gtest.h"
 #include "nlohmann/json.hpp"
 
@@ -20,6 +22,17 @@ std::pair<std::unique_ptr<Scale>, x::errors::Error>
 parse_test_scale(x::json::Parser &p) {
     auto child = p.child("scale");
     return channel::make_scale(::synnax::ni::parse_scale(child));
+}
+
+/// @returns the scale that j parses to, or nullptr when it is not a T.
+template<typename T>
+std::unique_ptr<T> parse_scale_as(const x::json::json &j) {
+    x::json::Parser p(j);
+    auto scale = ASSERT_NIL_P(parse_test_scale(p));
+    EXPECT_NIL(p.error());
+    EXPECT_FALSE(scale == nullptr || scale->is_none());
+    if (dynamic_cast<T *>(scale.get()) == nullptr) return nullptr;
+    return std::unique_ptr<T>(static_cast<T *>(scale.release()));
 }
 
 TEST(Scale, None) {
@@ -40,13 +53,7 @@ TEST(Scale, Linear) {
           {"pre_scaled_units", "Volts"},
           {"scaled_units", "Pascals"}}}
     };
-    x::json::Parser p(j);
-    const auto scale = ASSERT_NIL_P(parse_test_scale(p));
-    ASSERT_NIL(p.error());
-    ASSERT_NE(scale, nullptr);
-    EXPECT_FALSE(scale->is_none());
-
-    auto *linear_scale = dynamic_cast<channel::LinearScale *>(scale.get());
+    const auto linear_scale = parse_scale_as<LinearScale>(j);
     ASSERT_NE(linear_scale, nullptr);
     EXPECT_EQ(linear_scale->slope, 2.0);
     EXPECT_EQ(linear_scale->offset, 1.0);
@@ -65,12 +72,7 @@ TEST(Scale, Map) {
           {"pre_scaled_units", "Volts"},
           {"scaled_units", "Pascals"}}}
     };
-    x::json::Parser p(j);
-    const auto scale = ASSERT_NIL_P(parse_test_scale(p));
-    ASSERT_NIL(p.error());
-    EXPECT_FALSE(scale->is_none());
-
-    auto *map_scale = dynamic_cast<channel::MapScale *>(scale.get());
+    const auto map_scale = parse_scale_as<MapScale>(j);
     ASSERT_NE(map_scale, nullptr);
     EXPECT_EQ(map_scale->pre_scaled_min, 0.0);
     EXPECT_EQ(map_scale->pre_scaled_max, 10.0);
@@ -89,13 +91,7 @@ TEST(Scale, Polynomial) {
           {"pre_scaled_units", "Volts"},
           {"scaled_units", "Pascals"}}}
     };
-    x::json::Parser p(j);
-    const auto scale = ASSERT_NIL_P(parse_test_scale(p));
-    ASSERT_NIL(p.error());
-    ASSERT_NE(scale, nullptr);
-    EXPECT_FALSE(scale->is_none());
-
-    auto *poly_scale = dynamic_cast<channel::PolynomialScale *>(scale.get());
+    const auto poly_scale = parse_scale_as<PolynomialScale>(j);
     ASSERT_NE(poly_scale, nullptr);
     EXPECT_EQ(poly_scale->pre_scaled_units, DAQmx_Val_Volts);
     EXPECT_EQ(poly_scale->scaled_units, "Pascals");
@@ -129,13 +125,7 @@ TEST(Scale, Table) {
           {"pre_scaled_units", "Volts"},
           {"scaled_units", "Pascals"}}}
     };
-    x::json::Parser p(j);
-    const auto scale = ASSERT_NIL_P(parse_test_scale(p));
-    ASSERT_NIL(p.error());
-    ASSERT_NE(scale, nullptr);
-    EXPECT_FALSE(scale->is_none());
-
-    auto *table_scale = dynamic_cast<channel::TableScale *>(scale.get());
+    const auto table_scale = parse_scale_as<TableScale>(j);
     ASSERT_NE(table_scale, nullptr);
     EXPECT_EQ(table_scale->pre_scaled.size(), 3);
     EXPECT_EQ(table_scale->scaled.size(), 3);
@@ -161,13 +151,7 @@ TEST(Scale, DefaultUnits) {
     const x::json::json j = {
         {"scale", {{"type", "linear"}, {"slope", 2.0}, {"y_intercept", 1.0}}}
     };
-    x::json::Parser p(j);
-    const auto scale = ASSERT_NIL_P(parse_test_scale(p));
-    ASSERT_NIL(p.error());
-    ASSERT_NE(scale, nullptr);
-    EXPECT_FALSE(scale->is_none());
-
-    auto *linear_scale = dynamic_cast<channel::LinearScale *>(scale.get());
+    const auto linear_scale = parse_scale_as<LinearScale>(j);
     ASSERT_NE(linear_scale, nullptr);
     EXPECT_EQ(linear_scale->pre_scaled_units, DAQmx_Val_Volts);
     EXPECT_EQ(linear_scale->scaled_units, "Volts");

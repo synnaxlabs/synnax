@@ -93,7 +93,7 @@ def multiple_of[T: int](step: int) -> Callable[[T], T]:
 
 
 def non_nil_uuid(value: UUID) -> UUID:
-    """Refuses the nil UUID, which a required UUID field cannot hold."""
+    """Refuses the nil UUID, which a required or non_nil UUID field cannot hold."""
     if value.int == 0:
         raise ValueError("must be non-zero")
     return value

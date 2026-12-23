@@ -19,6 +19,7 @@ import {
   deep,
   destructor,
   primitive,
+  stringTimeRangeZ,
   TimeRange,
   unique,
   verbs,
@@ -153,11 +154,10 @@ export const { useResult: useResultList } = Flux.createRetrieve<
   ...flux.listReads(({ client, query }) => client.ranges.watch(query)),
 });
 
-const timeRangeZ = z
-  .object({ start: z.number(), end: z.number() })
-  .refine(({ start, end }) => end >= start, {
-    error: "End time must be after start time",
-  });
+const timeRangeZ = stringTimeRangeZ.refine(
+  ({ start, end }) => BigInt(end) >= BigInt(start),
+  { error: "End time must be after start time" },
+);
 
 export const createFormSchema = z.object({
   ...ranger.newZ.omit({ timeRange: true }).shape,
@@ -172,7 +172,7 @@ const ZERO_CREATE_FORM_VALUES: z.infer<typeof createFormSchema> = {
   name: "",
   labels: [],
   parent: "",
-  timeRange: { start: 0, end: 0 },
+  timeRange: { start: "0", end: "0" },
 };
 
 /** A form that creates a range when the caller saves it. */
@@ -189,7 +189,7 @@ export const useCreateForm = Flux.createForm<null, typeof createFormSchema>({
     reset({
       ...value,
       ...rng.payload,
-      timeRange: rng.timeRange.numeric,
+      timeRange: rng.timeRange.string,
       parent: value.parent,
     });
   },
@@ -212,7 +212,7 @@ export const useForm = Flux.createDocumentForm<
   schema: formSchema,
   domain: (client) => client.ranges,
   useEnsure,
-  toValues: ({ name, timeRange }) => ({ name, timeRange: timeRange.numeric }),
+  toValues: ({ name, timeRange }) => ({ name, timeRange: timeRange.string }),
 });
 
 export const useLabels = (key: ranger.Key | null): label.Label[] | undefined => {

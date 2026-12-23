@@ -40,9 +40,8 @@ var memberRules = map[resource.Type]memberRule{
 	resource.TypeNIChassis:       {scope: resource.TypeDevice, pinned: true},
 	resource.TypeNIDevice:        {scope: resource.TypeDevice, pinned: true},
 	resource.TypeOPCUAServer:     {scope: resource.TypeDevice, pinned: true},
-	resource.TypePanel:           {scope: resource.TypeProject},
-	resource.TypeProject:         {scope: resource.TypeProject, pinned: true},
 	resource.TypeRack:            {scope: resource.TypeDevice, pinned: true},
+	resource.TypeRTSPCamera:      {scope: resource.TypeDevice, pinned: true},
 	resource.TypeSchematic:       {scope: resource.TypeProject},
 	resource.TypeSchematicSymbol: {scope: resource.TypeSchematicSymbol},
 	resource.TypeSerialPort:      {scope: resource.TypeDevice, pinned: true},
@@ -50,5 +49,6 @@ var memberRules = map[resource.Type]memberRule{
 	resource.TypeTable:           {scope: resource.TypeProject},
 	resource.TypeTCPServer:       {scope: resource.TypeDevice, pinned: true},
 	resource.TypeUDPSocket:       {scope: resource.TypeDevice, pinned: true},
+	resource.TypeVideo:           {scope: resource.TypeProject},
 	resource.TypeWebsocketServer: {scope: resource.TypeDevice, pinned: true},
 }

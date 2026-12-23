@@ -37,7 +37,6 @@ topLevelItem
     | EXPORT? stageDeclaration
     | EXPORT? variableDeclaration
     | assignment
-    | inlineBody
     ;
 
 // =============================================================================
@@ -77,6 +76,7 @@ authorityEntry
     : INTEGER_LITERAL
     | IDENTIFIER INTEGER_LITERAL
     | qualifiedIdentifier INTEGER_LITERAL
+    | CHANNEL_PATH INTEGER_LITERAL
     ;
 
 // =============================================================================
@@ -117,7 +117,13 @@ inputList
     ;
 
 input
-    : IDENTIFIER type (ASSIGN literal)?
+    : IDENTIFIER (type | bodyType) (ASSIGN literal)?
+    ;
+
+// The type of a parameter that takes a stage or a sequence.
+bodyType
+    : STAGE
+    | SEQUENCE
     ;
 
 // =============================================================================
@@ -148,20 +154,7 @@ bodyItem
     | variableDeclaration
     | assignment
     | flowStatement
-    | inlineBody
     | singleInvocation
-    ;
-
-// inline stage { items... }
-// inline abort
-// inline watch(500)
-inlineBody
-    : INLINE
-      ( stageDeclaration
-      | sequenceDeclaration
-      | function
-      | {!p.CalleeTouchesParen()}? identifier
-      )
     ;
 
 singleInvocation
@@ -205,22 +198,27 @@ routingKey
 // stay two items. The guard is a left-edge predicate so prediction sees it.
 flowNode
     : {!p.CalleeTouchesParen()}? identifier // Channel, stage, or sequence name
-    | function
+    | function memberPath?  // A call, or a new copy that starts at a member
     | expression
     | stageDeclaration      // Anonymous stage body as a routing target
     | sequenceDeclaration   // Anonymous sequence body as a routing target
-    | inlineBody            // A copy of a stage or sequence that runs in place
     | NEXT              // Continue to next stage
     ;
 
 identifier
     : IDENTIFIER
     | qualifiedIdentifier
+    | CHANNEL_PATH
     ;
 
 function
     : {p.CalleeTouchesParen()}? qualifiedIdentifier inputValues
     | {p.CalleeTouchesParen()}? IDENTIFIER inputValues
+    ;
+
+// The .three of tour().three
+memberPath
+    : (DOT IDENTIFIER)+
     ;
 
 // AUTHORITY is a lexer keyword but also a valid module name
@@ -280,8 +278,14 @@ variableDeclaration
     ;
 
 localVariable
-    : IDENTIFIER DECLARE expression
+    : IDENTIFIER DECLARE (expression | variableBody)
     | IDENTIFIER type DECLARE expression
+    ;
+
+// The sequence { items... } of main := sequence { items... }
+variableBody
+    : sequenceDeclaration
+    | stageDeclaration
     ;
 
 statefulVariable
@@ -296,6 +300,10 @@ assignment
     | IDENTIFIER indexOrSlice compoundOp expression
     | qualifiedIdentifier ASSIGN expression
     | qualifiedIdentifier compoundOp expression
+    | CHANNEL_PATH ASSIGN expression
+    | CHANNEL_PATH indexOrSlice ASSIGN expression
+    | CHANNEL_PATH compoundOp expression
+    | CHANNEL_PATH indexOrSlice compoundOp expression
     ;
 
 compoundOp
@@ -437,13 +445,14 @@ indexOrSlice
     ;
 
 functionCallSuffix
-    : CALL_LPAREN argumentList? RPAREN
+    : CALL_LPAREN (namedInputValues | argumentList)? RPAREN
     ;
 
 primaryExpression
     : literal
     | qualifiedIdentifier
     | IDENTIFIER
+    | CHANNEL_PATH
     | LPAREN expression RPAREN
     | typeCast
     ;
