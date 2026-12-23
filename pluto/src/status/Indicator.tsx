@@ -14,18 +14,36 @@ import { Status as Base } from "@synnaxlabs/lyra/status";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 
 import { CSS } from "@/css";
+import { Synnax } from "@/synnax";
 
 export interface IndicatorProps {
   status?: Pick<clientStatus.Status, "variant" | "message">;
   tooltipLocation?: Tooltip.DialogProps["location"];
+  /** Whether nothing checks the device, so its status holds in an outage. */
+  unmonitored?: boolean;
 }
 
-export const Indicator = ({ status, tooltipLocation = "right" }: IndicatorProps) => {
-  const variant = status?.variant ?? "disabled";
-  const message = status?.message ?? "Device status unknown";
+/**
+ * The status dot of a device, with the message in a tooltip. While the Core is out of
+ * reach, the dot is gray and the tooltip gives the last status.
+ */
+export const Indicator = ({
+  status,
+  tooltipLocation = "right",
+  unmonitored = false,
+}: IndicatorProps) => {
+  const unknown = Synnax.useUnknownStatus(unmonitored ? null : status);
+  const { variant, message } = unknown ??
+    status ?? { variant: "disabled", message: "Device status unknown" };
   return (
     <Tooltip.Dialog location={tooltipLocation}>
-      <Base.Summary variant={variant} hideIcon level="small" weight={450}>
+      <Base.Summary
+        variant={variant}
+        description={unknown?.description}
+        hideIcon
+        level="small"
+        weight={450}
+      >
         {message}
       </Base.Summary>
       <Base.Indicator variant={variant} className={CSS.BE("status", "indicator")} />

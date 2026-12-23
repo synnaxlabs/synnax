@@ -16,7 +16,7 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Pane } from "@synnaxlabs/lyra/pane";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Rack as PRack } from "@synnaxlabs/pluto";
+import { Rack as PRack, Synnax } from "@synnaxlabs/pluto";
 import { type ReactElement, startTransition, useState } from "react";
 
 import { ConfigureHardware } from "@/feature/device/Configure";
@@ -104,6 +104,7 @@ interface PickerProps {
 }
 
 const Picker = ({ racks, rack: rackKey, onSelect }: PickerProps): ReactElement => {
+  const unreachable = Synnax.useUnreachable();
   const getReason = ({ key, name }: PlatformDevice.Integration): string | null =>
     racks == null
       ? null
@@ -111,6 +112,7 @@ const Picker = ({ racks, rack: rackKey, onSelect }: PickerProps): ReactElement =
           integration: key,
           name,
           rack: rackKey,
+          unreachable,
         })?.message ?? null);
   return (
     <PlatformDevice.ConnectFrame className={CSS.B("device-connect")}>

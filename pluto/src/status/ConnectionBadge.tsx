@@ -13,6 +13,8 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import type { ReactElement } from "react";
 
+import { Synnax } from "@/synnax";
+
 /** A status whose details say whether the Driver reaches the hardware. */
 export interface ConnectionStatus extends Pick<
   status.Status,
@@ -28,22 +30,28 @@ export interface ConnectionBadgeProps {
 /**
  * Says whether the Driver can reach a piece of hardware, in the color of its status. A
  * tooltip shows the status message and description. With no status, it shows a gray
- * "Unknown" badge with no tooltip.
+ * "Unknown" badge with no tooltip. While the Core is out of reach, it shows a gray
+ * "Unknown" badge whose tooltip gives the last status.
  */
 export const ConnectionBadge = ({ status }: ConnectionBadgeProps): ReactElement => {
+  const unknown = Synnax.useUnknownStatus(status);
   if (status == null) return <Badge.Badge>Unknown</Badge.Badge>;
+  const { variant, message, description } = unknown ?? status;
+  const label = status.details.connected ? "Connected" : "Disconnected";
   return (
     <Tooltip.Dialog location="bottom">
       <Status.Summary
-        variant={status.variant}
-        message={status.message}
-        description={status.description}
+        variant={variant}
+        message={message}
+        description={description}
         hideIcon
         level="small"
       />
-      <Badge.Badge status={status.variant}>
-        {status.details.connected ? "Connected" : "Disconnected"}
-      </Badge.Badge>
+      {unknown != null ? (
+        <Badge.Badge>Unknown</Badge.Badge>
+      ) : (
+        <Badge.Badge status={variant}>{label}</Badge.Badge>
+      )}
     </Tooltip.Dialog>
   );
 };

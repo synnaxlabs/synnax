@@ -226,37 +226,78 @@ const RackCard = ({
   devices,
   scanned,
   onConfigure,
-}: RackCardProps): ReactElement => (
-  <Pane.Pane>
-    <Pane.Header level="p">
-      <Header.Title weight={500} color={11}>
-        <Icon.Rack />
-        {r.name}
-      </Header.Title>
-      <Header.Actions>
-        {devices.length > 0 && (
-          <Text.Text level="small" color={9}>
-            {strings.count(devices.length, "device")}
-          </Text.Text>
-        )}
-        <PRack.StatusIndicator status={r.status} />
-      </Header.Actions>
-    </Pane.Header>
-    <ScannerState rack={r} scanner={scanner} name={name} ScanAction={ScanAction} />
-    {scanned && <ScanResult devices={devices} name={name} />}
-    {devices.map((d) => (
-      <DeviceItem
-        key={d.key}
-        device={d}
-        modelNames={modelNames}
-        onConfigure={onConfigure}
-      />
-    ))}
-    {devices.length === 0 && isScanning(r, scanner) && (
-      <State variant="loading" message={`Looking for ${name} hardware`} />
-    )}
-  </Pane.Pane>
-);
+}: RackCardProps): ReactElement => {
+  const unknown = Synnax.useUnknownStatus(r.status);
+  return (
+    <Pane.Pane>
+      <Pane.Header level="p">
+        <Header.Title weight={500} color={11}>
+          <Icon.Rack />
+          {r.name}
+        </Header.Title>
+        <Header.Actions>
+          {devices.length > 0 && (
+            <Text.Text level="small" color={9}>
+              {strings.count(devices.length, "device")}
+            </Text.Text>
+          )}
+          <PRack.StatusIndicator status={r.status} />
+        </Header.Actions>
+      </Pane.Header>
+      {unknown != null ? (
+        <State {...unknown} />
+      ) : (
+        <ScannerState rack={r} scanner={scanner} name={name} ScanAction={ScanAction} />
+      )}
+      {unknown == null && scanned && <ScanResult devices={devices} name={name} />}
+      {devices.map((d) => (
+        <DeviceItem
+          key={d.key}
+          device={d}
+          modelNames={modelNames}
+          onConfigure={onConfigure}
+        />
+      ))}
+      {unknown == null && devices.length === 0 && isScanning(r, scanner) && (
+        <State variant="loading" message={`Looking for ${name} hardware`} />
+      )}
+    </Pane.Pane>
+  );
+};
+
+interface EmptyArgs {
+  name: string;
+  /** The rack that the view lists, when it lists only one. */
+  scope: rack.Rack | undefined;
+  /** Whether some Driver runs. */
+  running: boolean;
+  unreachable: boolean;
+}
+
+/** Says why no Driver in the view looks for the hardware. */
+const emptyReason = ({
+  name,
+  scope,
+  running,
+  unreachable,
+}: EmptyArgs): Required<Rack.BlockedReason> => {
+  const off = `${name} is off when the Driver configuration disables it, or when the Driver's computer cannot run it. See the checks below.`;
+  if (scope != null)
+    return {
+      message: `${scope.name} does not have ${name} enabled`,
+      description: off,
+    };
+  if (unreachable) return Rack.UNKNOWN_REASON;
+  if (running)
+    return {
+      message: `Your Driver is running, but ${name} is off`,
+      description: off,
+    };
+  return {
+    message: "No Driver is running",
+    description: "Start the Synnax Driver on the computer the hardware connects to.",
+  };
+};
 
 interface ChecksProps {
   checks: string[];
@@ -305,6 +346,8 @@ const View = ({
   const allRacks = PRack.useResultMultiple({}).data;
   const scope = allRacks?.find((r) => r.key === rackKey);
   const running = allRacks?.some(Rack.isReady) === true;
+  const unreachable = Synnax.useUnreachable();
+  const empty = emptyReason({ name, scope, running, unreachable });
   const racks = allRacks?.filter(
     (r) => r.integrations.includes(key) && (rackKey == null || r.key === rackKey),
   );
@@ -352,16 +395,10 @@ const View = ({
             >
               <Icon.Tile>{icon}</Icon.Tile>
               <Text.Text level="p" weight={500} color={11}>
-                {scope != null
-                  ? `${scope.name} does not have ${name} enabled`
-                  : running
-                    ? `Your Driver is running, but ${name} is off`
-                    : "No Driver is running"}
+                {empty.message}
               </Text.Text>
               <Text.Text level="small" color={9}>
-                {scope != null || running
-                  ? `${name} is off when the Driver configuration disables it, or when the Driver's computer cannot run it. See the checks below.`
-                  : "Start the Synnax Driver on the computer the hardware connects to."}
+                {empty.description}
               </Text.Text>
             </Flex.Box>
           </Pane.Pane>

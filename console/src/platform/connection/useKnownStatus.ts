@@ -19,14 +19,7 @@ import { Synnax } from "@synnaxlabs/pluto";
 export const useKnownStatus = <S extends status.Status | undefined>(
   last: S,
 ): S | status.Status => {
-  const unreachable = Synnax.useUnreachable();
-  if (last == null || last.variant === "disabled" || !unreachable) return last;
-  const was = last.message === "" ? "" : ` The last status was "${last.message}".`;
-  return status.create({
-    name: last.name,
-    variant: "disabled",
-    message: "Status unknown",
-    description: `The Console cannot reach the Core.${was}`,
-    time: last.time,
-  });
+  const unknown = Synnax.useUnknownStatus(last);
+  if (last == null || last.variant === "disabled" || unknown == null) return last;
+  return status.create({ name: last.name, ...unknown, time: last.time });
 };

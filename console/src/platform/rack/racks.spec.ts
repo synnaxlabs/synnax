@@ -95,6 +95,30 @@ describe("getBlockedReason", () => {
     });
   });
 
+  describe("while the Core is out of reach", () => {
+    const UNREACHABLE = { ...OPC, unreachable: true };
+
+    it("should not say that a Driver is not running", () => {
+      const racks = [createRack(1, ["opc"], false)];
+      for (const args of [UNREACHABLE, { ...UNREACHABLE, rack: 1 }])
+        expect(Rack.getBlockedReason(racks, args)).toEqual({
+          message: "Driver status unknown",
+          description: "The Console cannot reach the Core.",
+        });
+    });
+
+    it("should not block a rack that last ran the integration", () => {
+      const racks = [createRack(1, ["opc"], true)];
+      expect(Rack.getBlockedReason(racks, UNREACHABLE)).toBeNull();
+    });
+
+    it("should still say that the rack lacks the integration", () => {
+      const racks = [createRack(1, [], true)];
+      const reason = Rack.getBlockedReason(racks, { ...UNREACHABLE, rack: 1 });
+      expect(reason?.message).toBe("Rack 1 does not have OPC UA enabled");
+    });
+  });
+
   describe("for an integration that some platforms cannot run", () => {
     it("should name the platform when no rack runs CAN", () => {
       const racks = [createRack(1, ["opc"], true)];
