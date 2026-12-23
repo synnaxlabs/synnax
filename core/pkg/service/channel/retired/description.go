@@ -63,6 +63,21 @@ func Description(res Result) string {
 			))
 		}
 	}
+	for _, group := range byChannel(res.Stays) {
+		ch := group[0].Channel
+		path := "`" + ch.Path + "`"
+		if ch.Extra != "" {
+			path = fmt.Sprintf("`%s`, the new name of `%s`", ch.Extra, ch.Path)
+		}
+		lines = append(lines, fmt.Sprintf(
+			"On %s, it reads %s. That channel no longer gets the times of %s, only "+
+				"those that a task or an Arc writes to it.",
+			places(group), path,
+			join(lo.Map(ch.Users, func(u User, _ int) string {
+				return "`" + u.Path + "`"
+			})),
+		))
+	}
 	kept := make(set.Set[channel.Key])
 	for _, c := range res.Kept {
 		if !kept.Contains(c.Key) {

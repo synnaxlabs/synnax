@@ -126,6 +126,10 @@ func convertGraph(
 		}
 		site := Site{Source: -1, Node: u.node}
 		switch {
+		case p.stays(u.role != roleWrite):
+			if u.role != roleWrite {
+				res.Stays = append(res.Stays, Stop{Site: site, Channel: p.channel})
+			}
 		case p.extra && u.role == roleWrite:
 			// Retarget moves the node once the new channel has a key.
 		case u.role == roleWrite:

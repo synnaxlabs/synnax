@@ -98,6 +98,7 @@ func (r indexRetirement) migration() gorp.Migration {
 				facts:           facts,
 				users:           usersOf(facts, stored),
 				kept:            make(map[channel.Key]channel.Key),
+				stays:           make(set.Set[channel.Key]),
 				gone:            make(map[channel.Key]string),
 				extra:           make(map[channel.Key]channel.Key),
 				owed:            make(map[channel.Key]channel.Key),
@@ -142,6 +143,8 @@ type retirePass struct {
 	// kept maps each index that a record reads to the calculated channel that takes its
 	// place.
 	kept map[channel.Key]channel.Key
+	// stays holds each index that stays and timed a channel.
+	stays set.Set[channel.Key]
 	// gone maps each index whose name no channel takes to the first program that must
 	// stop on it.
 	gone map[channel.Key]string
@@ -341,6 +344,12 @@ func (p *retirePass) stay(
 		}
 		if err = w.Delete(ctx, key, false); err != nil {
 			return err
+		}
+		staying.Remove(key)
+	}
+	for key := range staying {
+		if len(p.users[key]) > 0 {
+			p.stays.Add(key)
 		}
 	}
 	return nil

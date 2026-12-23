@@ -34,6 +34,9 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
+// noChannel is a key that no channel has.
+const noChannel = ^channel.Key(0)
+
 // storedProgram is an Arc or a calculation that uses an index.
 type storedProgram struct {
 	retired.Program
@@ -45,17 +48,19 @@ type storedProgram struct {
 	store func(context.Context, retired.Result) error
 }
 
-// programs returns each Arc and calculation that uses an index of retiring, with the
-// indexes that any of them uses. A text can name an index that no list of its record
+// programs returns each Arc and calculation that uses an index of retiring or p.stays,
+// with the indexes that any of them uses. A text can name an index that no list of its
+// record
 // holds yet, so programs looks for the names in the texts. A program that sets a level
 // also uses the index of each data channel that it holds (retired.Held).
 func (p *retirePass) programs(
 	ctx context.Context,
 	retiring channel.Keys,
 ) ([]storedProgram, set.Set[channel.Key], error) {
+	using := slices.Concat(retiring, p.stays.Slice())
 	var indexes []channel.Channel
 	if err := p.channels.NewRetrieve().
-		Where(channel.MatchKeys(retiring...)).
+		Where(channel.MatchKeys(using...)).
 		Entries(&indexes).
 		Exec(ctx, p.tx); err != nil {
 		return nil, nil, err
@@ -66,7 +71,7 @@ func (p *retirePass) programs(
 		names  = resolver.New(p.channels, p.tx)
 		timing = make(map[channel.Key]channel.Keys)
 	)
-	for _, index := range retiring {
+	for _, index := range using {
 		for _, user := range p.users[index] {
 			timing[user] = append(timing[user], index)
 		}
@@ -192,12 +197,13 @@ func (p *retirePass) convert(
 		if err != nil {
 			return nil, nil, err
 		}
-		name, err := p.channels.NewWriter(p.tx).ExtraName(ctx, key)
-		if err != nil {
-			return nil, nil, err
+		if ch.Stays = p.stays.Contains(key); !ch.Stays {
+			name, err := p.channels.NewWriter(p.tx).ExtraName(ctx, key)
+			if err != nil {
+				return nil, nil, err
+			}
+			ch.Extra = sibling(ch.Path, name)
 		}
-		last := strings.LastIndexByte(ch.Path, channel.PathSeparator)
-		ch.Extra = ch.Path[:last+1] + name
 		facts.Channels[key] = ch
 	}
 	results, err := p.convertKeeping(ctx, programs, facts)
@@ -206,7 +212,9 @@ func (p *retirePass) convert(
 	}
 	for _, res := range results {
 		for _, ch := range res.Extra {
-			needed = append(needed, ch.Key)
+			if !ch.Stays {
+				needed = append(needed, ch.Key)
+			}
 		}
 	}
 	return needed.Unique(), func(ctx context.Context) error {
@@ -217,6 +225,11 @@ func (p *retirePass) convert(
 		}
 		return nil
 	}, nil
+}
+
+// sibling returns the path of name in the folder of the channel at path.
+func sibling(path, name string) string {
+	return path[:strings.LastIndexByte(path, channel.PathSeparator)+1] + name
 }
 
 // convertKeeping returns what retired.Convert makes of each of programs. A read that no
@@ -253,8 +266,17 @@ func (p *retirePass) convertKeeping(
 	}
 	found := false
 	for key, ch := range facts.Channels {
-		if _, ok := p.kept[key]; ok && !lo.HasKey(p.gone, key) {
+		_, gone := p.gone[key]
+		if _, ok := p.kept[key]; ok && !gone {
 			ch.Kept, found = true, true
+			facts.Channels[key] = ch
+		}
+		if ch.Stays && gone {
+			name, err := p.channels.NewWriter(p.tx).FreeName(ctx, key)
+			if err != nil {
+				return nil, err
+			}
+			ch.Extra, found = sibling(ch.Path, name), true
 			facts.Channels[key] = ch
 		}
 	}
@@ -313,7 +335,16 @@ func (p *retirePass) storeProgram(
 	if res.Parsed {
 		to := lo.OmitByKeys(p.kept, lo.Keys(p.gone))
 		for _, ch := range res.Extra {
-			to[ch.Key] = p.extra[ch.Key]
+			if !ch.Stays {
+				to[ch.Key] = p.extra[ch.Key]
+			}
+		}
+		for _, s := range res.Stops {
+			// A graph holds the key of a channel that stays, so only another key stops
+			// it.
+			if s.Channel.Stays {
+				to[s.Channel.Key] = noChannel
+			}
 		}
 		res.Program = retired.Retarget(res.Program, facts, to)
 		if !reflect.DeepEqual(res.Program, prog.Program) {
@@ -407,6 +438,8 @@ func (p *retirePass) reportProgram(
 		variant, message = status.VariantError, "Stopped until you change the text"
 	case len(res.Limits) > 0:
 		variant, message = status.VariantWarning, "Check a control authority"
+	case len(res.Stays) > 0:
+		variant, message = status.VariantWarning, "Check a time channel"
 	}
 	return p.statuses.NewWriter(p.tx).Set(ctx, &status.Status[any]{
 		Name:        name,

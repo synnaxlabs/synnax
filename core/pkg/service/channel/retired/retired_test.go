@@ -971,6 +971,43 @@ var _ = Describe("Convert", func() {
 		),
 	)
 
+	DescribeTable("Should convert a program that uses a channel that stays",
+		func(ctx SpecContext, newPath, text, want, description string) {
+			f := facts()
+			stays := daq
+			stays.Stays, stays.Extra = true, newPath
+			f.Channels = map[channel.Key]retired.Channel{daqTime: stays}
+			res := MustSucceed(retired.Convert(ctx, program(text), f))
+			Expect(res.Program.Sources[0].Text).To(Equal(want))
+			Expect(retired.Description(res)).To(Equal(description))
+		},
+		Entry("a read", "", "daq_time -> stamp_in", "daq_time -> stamp_in",
+			"On line 1, it reads `daq_time`. That channel no longer gets the times of "+
+				"`ai_0` and `rig.ai 1`, only those that a task or an Arc writes to it."),
+		Entry(
+			"a read under a new name",
+			"daq_time_2",
+			"daq_time -> stamp_in",
+			"daq_time_2 -> stamp_in",
+			"On line 1, it reads `daq_time_2`, the new name of `daq_time`. That channel "+
+				"no longer gets the times of `ai_0` and `rig.ai 1`, only those that a "+
+				"task or an Arc writes to it.",
+		),
+		Entry("a write with no data, and its level", "",
+			"authority (200 daq_time 50)\nstamp_in -> daq_time",
+			"authority (200 daq_time 50)\nstamp_in -> daq_time", ""),
+		Entry("a write with no data under a new name", "daq_time_2",
+			"authority (200 daq_time 50)\nstamp_in -> daq_time",
+			"authority (200 daq_time_2 50)\nstamp_in -> daq_time_2",
+			"It writes to `daq_time_2` in place of `daq_time`, which is gone."),
+		Entry("a write beside its data", "",
+			"stamp_in -> daq_time\ntrig -> ai_0", "stamp_in -> daq_time\ntrig -> ai_0",
+			"`daq_time` is gone. Remove line 1, which writes it. Then `ai_0` has the "+
+				"time of `trig`."),
+		Entry("a level", "", "authority (200 daq_time 50)\ntrig -> ai_0",
+			"authority (200 ai_0 50)\ntrig -> ai_0", ""),
+	)
+
 	It("Should replace a read in a calculation with no import", func(ctx SpecContext) {
 		calc := retired.Program{Sources: []channelv1.Source{
 			{Text: "return daq_time", Form: channelv1.FormCalculation},

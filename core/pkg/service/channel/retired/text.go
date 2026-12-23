@@ -450,13 +450,27 @@ func (c *conversion) names() {
 			continue
 		}
 		edit, ok := c.edit(st, p)
+		reads := st.role == roleRead || st.role == roleTimeOf
+		if p.stays(reads) {
+			if reads {
+				c.res.Stays = append(
+					c.res.Stays,
+					Stop{Site: c.at(st), Channel: p.channel},
+				)
+			}
+			if p.channel.Extra == "" {
+				continue
+			}
+			edit, ok = st.ref.Edit(p.channel.Extra, st.scope.Captures)
+			reads = false
+		}
 		switch {
 		case ok:
 			c.changes = append(c.changes, change{
 				edits: []text.Edit{edit},
 				site:  st,
 				plan:  p,
-				reads: st.role == roleRead || st.role == roleTimeOf,
+				reads: reads,
 			})
 		case st.role == roleWrite || p.indirect:
 			c.stop(st, p, p.writes, false)
