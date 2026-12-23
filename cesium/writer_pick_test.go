@@ -669,6 +669,32 @@ var _ = Describe("Picked clocks", func() {
 			Entry("once SetRecordedClocks does not name it", false),
 		)
 
+		It("Should share a picked clock with a key that has no samples", func(
+			ctx SpecContext,
+		) {
+			wroteOn(ctx, idx, seconds(10, 11))
+			db.SetRecordedClocks([]cesium.ChannelKey{other})
+			w := open(ctx, 20, idx, d1)
+			clock := w.Clocks()[0]
+			mustWrite(ctx, w, telem.MultiFrame(
+				[]cesium.ChannelKey{clock, idx, d1},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(20, 21),
+					telem.NewSeriesSecondsTSV(120, 121),
+					telem.NewSeriesV[int64](20, 21),
+				},
+			))
+			mustCommit(ctx, w)
+			Expect(w.Close(ctx)).To(Succeed())
+			Expect(clock).To(Equal(firstLeased))
+			Expect(wrote(ctx, seconds(30, 31), d1)).To(Equal(clock))
+			samples, times := stampsOf(ctx, telem.TimeRangeMax)
+			Expect(samples).To(Equal([]int64{10, 11, 120, 121}))
+			Expect(times).To(Equal([]int64{20, 21}))
+			Expect(values(ctx, telem.TimeRangeMax, d1)).
+				To(Equal([]int64{20, 21, 30, 31}))
+		})
+
 		It("Should delete a range across the change", func(ctx SpecContext) {
 			wroteOn(ctx, idx, seconds(10, 11, 12))
 			writeData(ctx, seconds(20, 21, 22), seconds(120, 121, 122))
