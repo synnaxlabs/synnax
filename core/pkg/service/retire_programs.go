@@ -374,6 +374,9 @@ func (p *retirePass) reportProgram(
 		variant, message = status.VariantWarning, "Failed to read the text"
 	case len(res.Stops) > 0:
 		variant, message = status.VariantError, "Stopped until you change the text"
+		if res.Program.Graph != nil {
+			message = "Stopped until you write it again as text"
+		}
 	case len(res.Limits) > 0:
 		variant, message = status.VariantWarning, "Check a control authority"
 	case len(res.Stays) > 0 || lo.SomeBy(res.Reads, retired.Read.Apart):

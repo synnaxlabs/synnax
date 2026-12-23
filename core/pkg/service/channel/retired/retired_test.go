@@ -1164,8 +1164,8 @@ var _ = Describe("Convert", func() {
 			Expect(compileGraph(ctx, res.Program)).
 				To(MatchError(ContainSubstring("node 'aw' parameter 'channel'")))
 			Expect(retired.Description(res)).To(Equal(
-				"`daq_time` is gone. Remove node `aw`, which writes it. Then `ai_0` " +
-					"gets the time at which the Arc writes it.",
+				"`daq_time` is gone. The time of `ai_0` is written to it by node `aw`. " +
+					"The Console cannot edit a graph Arc. Write it again as text.",
 			))
 		})
 
@@ -1271,8 +1271,8 @@ var _ = Describe("Convert", func() {
 			Expect(compileGraph(ctx, res.Program)).
 				To(MatchError(ContainSubstring("node 'auth' parameter 'channel'")))
 			Expect(retired.Description(res)).To(Equal(
-				"`daq_time` is gone. On node `auth`, set the authority of `ai_0` and " +
-					"`rig.ai 1` in its place.",
+				"`daq_time` is gone. The authority of `ai_0` and `rig.ai 1` is set on " +
+					"it by node `auth`. The Console cannot edit a graph Arc. Write it again as text.",
 			))
 		})
 

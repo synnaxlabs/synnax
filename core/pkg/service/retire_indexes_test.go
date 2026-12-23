@@ -543,7 +543,9 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			Expect(gorp.BindValue(gorp.NewRetrieve[svcarc.Key, *svcarc.Arc]().
 				Where(gorp.MatchKeys[svcarc.Key, *svcarc.Arc](key)), &a).
 				Exec(ctx, n.DB)).To(Succeed())
-			return MustBeOk(a.Base().Source.Variant.(svcarc.GraphSource)).Graph.Inputs
+			src, ok := a.Base().Source.Variant.(svcarc.GraphSource)
+			Expect(ok).To(BeTrue())
+			return src.Graph.Inputs
 		}
 		// upgrade is store, but returns the inputs of the nodes.
 		upgrade := func(

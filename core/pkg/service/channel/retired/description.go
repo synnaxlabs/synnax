@@ -34,6 +34,11 @@ func Description(res Result) string {
 	for _, group := range byChannel(res.Stops) {
 		lines = append(lines, stopText(group))
 	}
+	if len(res.Stops) > 0 && res.Program.Graph != nil {
+		lines = append(
+			lines, "The Console cannot edit a graph Arc. Write it again as text.",
+		)
+	}
 	for _, l := range res.Limits {
 		was := ""
 		if l.Level >= 0 {
@@ -99,7 +104,8 @@ func Description(res Result) string {
 func byChannel(stops []Stop) [][]Stop {
 	type kind struct {
 		channel                  channel.Key
-		writes, authority, input bool
+		// node is true for a graph node, which nobody can edit.
+		writes, authority, input, node bool
 	}
 	groups := lo.PartitionBy(stops, func(s Stop) kind {
 		return kind{
@@ -107,6 +113,7 @@ func byChannel(stops []Stop) [][]Stop {
 			writes:    len(s.Writes) > 0,
 			authority: len(s.Authority) > 0,
 			input:     s.Input,
+			node:      s.Node != "",
 		}
 	})
 	return groups
@@ -116,6 +123,9 @@ func byChannel(stops []Stop) [][]Stop {
 func stopText(stops []Stop) string {
 	first, where := stops[0], places(stops)
 	state := fmt.Sprintf("`%s` is gone.", first.Channel.Path)
+	if first.Node != "" {
+		return state + " " + nodeText(stops)
+	}
 	if len(first.Authority) > 0 {
 		return fmt.Sprintf(
 			"%s On %s, set the authority of %s in its place.",
@@ -169,6 +179,32 @@ func stopText(stops []Stop) string {
 		}
 	}
 	return out.String()
+}
+
+// nodeText returns what the graph nodes of stops, which need one change, do with their
+// channel.
+func nodeText(stops []Stop) string {
+	first, where := stops[0], places(stops)
+	paths := func(users []User) string {
+		return join(lo.Map(users, func(u User, _ int) string {
+			return "`" + u.Path + "`"
+		}))
+	}
+	switch {
+	case len(first.Authority) > 0:
+		return fmt.Sprintf(
+			"The authority of %s is set on it by %s.", paths(first.Authority), where,
+		)
+	case len(first.Writes) > 0:
+		return fmt.Sprintf(
+			"The time of %s is written to it by %s.",
+			paths(lo.Map(first.Writes, func(w Write, _ int) User { return w.User })),
+			where,
+		)
+	}
+	return fmt.Sprintf(
+		"The time of `%s` is read from it by %s.", first.Source.Path, where,
+	)
 }
 
 // places returns the places of stops, such as "lines 3 and 5 of `f`".
