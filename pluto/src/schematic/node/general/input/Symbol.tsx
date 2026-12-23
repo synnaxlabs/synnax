@@ -10,10 +10,11 @@
 import type { channel, schematic } from "@synnaxlabs/client";
 import type { Component } from "@synnaxlabs/lyra/component";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import type { xy } from "@synnaxlabs/x";
+import { primitive, type xy } from "@synnaxlabs/x";
 import type { ReactElement, RefCallback } from "react";
 
 import { Color } from "@/color";
+import { Lens } from "@/schematic/lens";
 import { Control } from "@/schematic/node/common/control";
 import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
@@ -37,6 +38,7 @@ interface UseReadbackProps {
 
 interface UseReadbackReturn {
   stale: boolean;
+  received: boolean;
   valueRef: RefCallback<HTMLParagraphElement>;
 }
 
@@ -49,15 +51,17 @@ const useReadback = ({
 }: UseReadbackProps): UseReadbackReturn => {
   const theme = Theming.use();
   const cell = BasePrimitive.useCanvasBox<HTMLParagraphElement>(position);
-  const { stale } = StringValue.use({
+  const faded = Lens.useFaded(nodeKey);
+  const { stale, received } = StringValue.use({
     aetherKey: `${nodeKey}-readback`,
+    faded,
     box: cell.box,
     telem: telem.streamChannelStringValue({ channel }),
     level: BasePrimitive.READOUT_LEVELS[size],
     color: theme.colors.gray.l10,
     stalenessTimeout,
   });
-  return { stale, valueRef: cell.ref };
+  return { stale, received, valueRef: cell.ref };
 };
 
 export const Symbol = ({
@@ -85,7 +89,7 @@ export const Symbol = ({
   const source = telem.streamChannelStringValue({ channel: commandChannel });
   const { set, value } = InputTelem.use({ aetherKey: nodeKey, sink, source });
   const deleted = Deleted.useEither(stateChannel, commandChannel);
-  const { stale, valueRef } = useReadback({
+  const { stale, received, valueRef } = useReadback({
     nodeKey,
     position,
     channel: stateChannel,
@@ -95,6 +99,11 @@ export const Symbol = ({
   const resize = Grid.useInlineResize(inlineSize, (inlineSize) =>
     onConfigChange({ inlineSize }),
   );
+  Lens.useReport(nodeKey, {
+    control: primitive.isNonZero(commandChannel) && !rest.disabled,
+    reading: primitive.isNonZero(stateChannel),
+    lost: Lens.isLost({ channel: stateChannel, stale, received, deleted }),
+  });
   return (
     <Grid.Grid
       nodeKey={nodeKey}

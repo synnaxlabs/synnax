@@ -34,6 +34,9 @@ type Range struct {
 	Location domain.Location
 	// Samples is the count of samples.
 	Samples int64
+	// Offsets are the offsets of the samples of a Seekable range of a variable type, or
+	// nil for a range that is not Seekable.
+	Offsets []int64
 	// DataType is the data type of the samples, or empty for the type of the channel.
 	DataType telem.DataType
 	// Data is the bytes of the range.
@@ -150,6 +153,8 @@ func (r *ranges) Clock() uint32 { return r.at.Clock }
 
 func (r *ranges) Samples() int64 { return r.at.Samples }
 
+func (r *ranges) Seekable() bool { return r.at.Offsets != nil }
+
 func (r *ranges) DataType() telem.DataType { return r.at.DataType }
 
 func (r *ranges) Location() domain.Location {
@@ -164,7 +169,7 @@ func (r *ranges) OpenReader(context.Context) (domain.RangeReader, error) {
 	if r.src.Readers == r.src.FailReader {
 		return nil, fstestutil.ErrFault
 	}
-	return &rangeReader{src: r.src, data: r.at.Data}, nil
+	return &rangeReader{src: r.src, data: r.at.Data, offsets: r.at.Offsets}, nil
 }
 
 func (r *ranges) Error() error { return r.err }
@@ -172,8 +177,32 @@ func (r *ranges) Error() error { return r.err }
 func (r *ranges) Close() error { return r.err }
 
 type rangeReader struct {
-	src  *Source
-	data []byte
+	src     *Source
+	data    []byte
+	offsets []int64
+}
+
+func (r *rangeReader) SampleOffset(n int64) (int64, error) { return r.offsets[n], nil }
+
+func (r *rangeReader) CountWithin(off int64, size telem.Size) (int64, error) {
+	var n int64
+	for _, start := range append(slices.Clone(r.offsets), int64(len(r.data))) {
+		if start > off && start <= off+int64(size) {
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (r *rangeReader) Keyframe(n int64) (at int64, ok bool, err error) {
+	for i, data := int64(0), r.data; i <= n; i++ {
+		sample, size := telem.UnmarshalVariableSample(data)
+		if telem.IsVideoKeyframe(sample) {
+			at, ok = i, true
+		}
+		data = data[size:]
+	}
+	return at, ok, nil
 }
 
 func (r *rangeReader) ReadAt(p []byte, off int64) (int, error) {

@@ -7,8 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { readFileSync } from "node:fs";
-
 import {
   DataType,
   dynamicWindow,
@@ -27,6 +25,8 @@ import { framer } from "@/framer";
 import { grid } from "@/framer/cache/grid";
 import { addTime } from "@/framer/testutil";
 import { SyntheticCore } from "@/testutil";
+
+import lead from "../../../../../../x/testdata/hold/lead.json";
 
 // The clock of a calculation is the low 20 bits of its key, which no channel has.
 const CLOCK = 7;
@@ -85,12 +85,7 @@ interface Case {
   series: number;
   outputs: Array<{ stamp: string; number: string }>;
 }
-const CASES: Case[] = JSON.parse(
-  readFileSync(
-    new URL("../../../../../../x/testdata/hold/lead.json", import.meta.url),
-    "utf8",
-  ),
-).cases;
+const CASES: Case[] = lead.cases;
 
 // Returns the outputs of a case, with the first one at ms.
 const outputsOf = ({ outputs }: Case, ms: number): Out[] =>

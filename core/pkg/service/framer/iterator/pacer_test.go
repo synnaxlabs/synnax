@@ -11,6 +11,7 @@ package iterator_test
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"math"
 	"os"
@@ -34,11 +35,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // secs returns the stamp of s seconds.
@@ -2660,6 +2664,187 @@ var _ = Describe("Pacer", Ordered, func() {
 			},
 			Entry("of a stored channel", "valid_stored", false),
 			Entry("of a calculated channel", "valid_calc", true),
+		)
+	})
+
+	Describe("CommandSeekKeyframe", func() {
+		// open flows a stream iterator on keys and returns its pipeline.
+		open := func(
+			ctx context.Context,
+			keys ...channel.Key,
+		) *framer.IteratorPipeline {
+			GinkgoHelper()
+			stream := MustSucceed(iteratorSvc.NewStream(ctx, iterator.Config{
+				Keys: keys, Bounds: telem.TimeRangeMax, ChunkSize: 5,
+			}))
+			req := confluence.NewStream[iterator.Request]()
+			res := confluence.NewStream[iterator.Response](1)
+			stream.InFrom(req)
+			stream.OutTo(res)
+			sCtx, cancel := signal.WithCancel(ctx)
+			stream.Flow(
+				sCtx, confluence.CloseOutputInletsOnExit(), confluence.CancelOnFail(),
+			)
+			return &framer.IteratorPipeline{
+				Requests: req, Responses: res, Shutdown: cancel, WaitGroup: sCtx,
+			}
+		}
+
+		// record stores ten frames, one at each second from 1 to 10, with a keyframe at
+		// 1 and 6 seconds, to a video channel with the given name, and returns its key.
+		record := func(ctx context.Context, name string) channel.Key {
+			GinkgoHelper()
+			index := &channel.Channel{
+				Name: name + "_time", IsIndex: true, DataType: telem.TimestampT,
+			}
+			channeltestutil.Create(ctx, node.DB, channelSvc, index)
+			camera := &channel.Channel{
+				Name: name, LocalIndex: index.LocalKey, DataType: telem.BytesT,
+			}
+			channeltestutil.Create(ctx, node.DB, channelSvc, camera)
+			// The channel service refuses a stored video channel, so the spec writes
+			// the type to the record.
+			camera.DataType = telem.VideoT
+			Expect(gorp.NewCreate[channel.Key, *channel.Channel]().
+				Entry(camera).
+				Exec(ctx, node.DB)).To(Succeed())
+			video := camera.Key()
+			frames := make([][]byte, 10)
+			for i := range frames {
+				frames[i] = telem.EncodeVideoSample(telem.VideoSample{
+					Codec:    telem.VideoCodecH264,
+					Keyframe: i%5 == 0,
+					Data:     []byte{byte(i)},
+				})
+			}
+			series := telem.NewSeries(frames)
+			series.DataType = telem.VideoT
+			keys := channel.Keys{index.Key(), video}
+			w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+				Keys: keys, Start: secs(1), ControlSubject: testSubject,
+			}))
+			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+				telem.NewSeries(stampsAt(span(1, 10)...)), series,
+			}))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+			return video
+		}
+
+		It("Should read from the last keyframe at or before a time", func(
+			ctx SpecContext,
+		) {
+			video := record(ctx, "camera")
+			pipe := open(ctx, video)
+			var out []iterator.Response
+			Expect(pipe.Exec(iterator.Request{
+				Command: iterator.CommandSeekKeyframe, Stamp: secs(9),
+			}, &out).Ack).To(BeTrue())
+			Expect(pipe.Exec(iterator.Request{
+				Command: iterator.CommandNext, Span: 4 * telem.Second,
+			}, &out).Ack).To(BeTrue())
+			Expect(out).To(HaveLen(1))
+			Expect(
+				stamps(stampsOf(out[0].Frame, video).Series),
+			).To(Equal(stampsAt(6, 7, 8, 9)))
+			Expect(pipe.Close()).To(Succeed())
+		})
+
+		It(
+			"Should read the video beside a calculated channel that fails the seek",
+			func(
+				ctx SpecContext,
+			) {
+				video := record(ctx, "camera_beside")
+				create(ctx, "keyframe_beside_input", span(1, 12), seconds)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "keyframe_beside",
+					Expression: "return keyframe_beside_input * 2",
+				}))
+				pipe := open(ctx, video, calc.Key())
+				var out []iterator.Response
+				Expect(pipe.Exec(
+					iterator.Request{Command: iterator.CommandSeekFirst}, &out,
+				).Ack).To(BeTrue())
+				Expect(pipe.Exec(iterator.Request{
+					Command: iterator.CommandSeekKeyframe, Stamp: secs(9),
+				}, &out).Ack).To(BeTrue())
+				Expect(pipe.Exec(iterator.Request{
+					Command: iterator.CommandNext, Span: 4 * telem.Second,
+				}, &out).Ack).To(BeTrue())
+				Expect(out).To(HaveLen(1))
+				Expect(
+					stamps(stampsOf(out[0].Frame, video).Series),
+				).To(Equal(stampsAt(6, 7, 8, 9)))
+				Expect(pipe.Close()).To(MatchError(validate.ErrValidation))
+			},
+		)
+
+		It("Should give no output after a Prev of AutoSpan until the next seek", func(
+			ctx SpecContext,
+		) {
+			create(ctx, "keyframe_apart_input", span(1, 12), seconds)
+			keys := make([]channel.Key, 2)
+			for i := range keys {
+				keys[i] = MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       fmt.Sprintf("keyframe_apart_%d", i),
+					Expression: fmt.Sprintf("return keyframe_apart_input * %d", i+2),
+				})).Key()
+			}
+			pipe := open(ctx, keys...)
+			var out []iterator.Response
+			Expect(pipe.Exec(
+				iterator.Request{Command: iterator.CommandSeekLast}, &out,
+			).Ack).To(BeTrue())
+			Expect(pipe.Exec(iterator.Request{
+				Command: iterator.CommandPrev, Span: iterator.AutoSpan,
+			}, &out).Ack).To(BeTrue())
+			Expect(out).ToNot(BeEmpty())
+			out = nil
+			Expect(pipe.Exec(iterator.Request{
+				Command: iterator.CommandSeekKeyframe, Stamp: secs(5),
+			}, &out).Ack).To(BeFalse())
+			Expect(pipe.Exec(iterator.Request{
+				Command: iterator.CommandNext, Span: 4 * telem.Second,
+			}, &out).Ack).To(BeFalse())
+			Expect(pipe.Exec(iterator.Request{
+				Command: iterator.CommandPrev, Span: iterator.AutoSpan,
+			}, &out).Ack).To(BeFalse())
+			Expect(out).To(BeEmpty())
+			Expect(pipe.Close()).To(MatchError(validate.ErrValidation))
+		})
+
+		DescribeTable("Should fail when a channel is not video, until the next seek",
+			func(ctx SpecContext, prefix string, calculated bool) {
+				ch, _ := create(ctx, prefix+"_input", span(1, 12), seconds)
+				key := ch.Key()
+				if calculated {
+					calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+						Name:       prefix,
+						Expression: "return " + prefix + "_input * 2",
+					}))
+					key = calc.Key()
+				}
+				pipe := open(ctx, key)
+				var out []iterator.Response
+				seek := iterator.Request{
+					Command: iterator.CommandSeekKeyframe, Stamp: secs(5),
+				}
+				Expect(pipe.Exec(seek, &out).Ack).To(BeFalse())
+				Expect(pipe.Exec(
+					iterator.Request{Command: iterator.CommandError}, &out,
+				).Error).To(MatchError(validate.ErrValidation))
+				Expect(pipe.Exec(
+					iterator.Request{Command: iterator.CommandSeekFirst}, &out,
+				).Ack).To(BeTrue())
+				Expect(pipe.Exec(
+					iterator.Request{Command: iterator.CommandError}, &out,
+				).Error).ToNot(HaveOccurred())
+				Expect(pipe.Exec(seek, &out).Ack).To(BeFalse())
+				Expect(out).To(BeEmpty())
+				Expect(pipe.Close()).To(MatchError(validate.ErrValidation))
+			},
+			Entry("of a stored channel", "keyframe_stored", false),
+			Entry("of a calculated channel", "keyframe_calc", true),
 		)
 	})
 

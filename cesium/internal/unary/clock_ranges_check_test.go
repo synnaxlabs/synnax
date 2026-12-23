@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/unary"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -103,6 +104,9 @@ func (r *ckRanges) Size() telem.Size { return telem.Size(len(r.in[r.pos].data)) 
 // Samples returns 0, as the fake stores no count of samples.
 func (r *ckRanges) Samples() int64 { return 0 }
 
+// Seekable returns false, as the fake finds no sample by its position.
+func (r *ckRanges) Seekable() bool { return false }
+
 // DataType returns the empty type, so the iterator takes the type of its channel.
 func (r *ckRanges) DataType() telem.DataType { return "" }
 
@@ -136,6 +140,18 @@ func (b ckReader) ReadAt(p []byte, off int64) (int, error) {
 		return n, io.EOF
 	}
 	return n, nil
+}
+
+func (ckReader) SampleOffset(int64) (int64, error) {
+	return 0, errors.New("a ckReader finds no sample by its position")
+}
+
+func (ckReader) CountWithin(int64, telem.Size) (int64, error) {
+	return 0, errors.New("a ckReader finds no sample by its position")
+}
+
+func (ckReader) Keyframe(int64) (int64, bool, error) {
+	return 0, false, errors.New("a ckReader finds no keyframe")
 }
 
 func (b ckReader) Search(stamp telem.TimeStamp) (lower, upper int64, err error) {

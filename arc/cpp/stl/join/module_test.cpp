@@ -355,9 +355,11 @@ TEST(JoinNode, TakesTheSeriesOfOneStepAsOneArrival) {
         if (i == 3) other.push_back(s + 0.75);
         setup.write(1, other, other, 0, 2);
         setup.write(0, {s}, {s}, 0, 1);
+        ctx.cycle.first = true;
         ctx.cycle.more = true;
         ASSERT_NIL(node->next(ctx));
         setup.write(0, {s + 0.5}, {s + 0.5}, 1, 1);
+        ctx.cycle.first = false;
         ctx.cycle.more = false;
         ASSERT_NIL(node->next(ctx));
     }
@@ -367,6 +369,37 @@ TEST(JoinNode, TakesTheSeriesOfOneStepAsOneArrival) {
         static_cast<double>(secs(7)),
         static_cast<double>(x::telem::MILLISECOND.nanoseconds())
     );
+}
+
+/// @brief it should take the time again in the first cycle of a step when the step
+/// before it stopped before its last cycle, as a step that uses up its loop budget
+/// does.
+TEST(JoinNode, TakesTheTimeAgainAfterAStepThatStoppedEarly) {
+    Program setup(false, types::Kind::F64, true);
+    std::int64_t now = 0;
+    std::optional<std::int64_t> wake;
+    ModuleConfig cfg;
+    cfg.clock = 9;
+    cfg.now = [&now] { return now; };
+    cfg.wake = [&wake](const std::optional<std::int64_t> at) { wake = at; };
+    auto node = setup.create(cfg);
+    Counts counts;
+    auto ctx = counts.context();
+    for (int i = 0; i < 4; i++) {
+        const auto s = static_cast<double>(i) / 2;
+        now = secs(1) + i * secs(1) / 2;
+        // The last frame has a sample of input 1 that waits for input 0, which leads.
+        auto other = std::vector{s};
+        if (i == 3) other.push_back(s + 0.25);
+        setup.write(1, other, other, 0, 2);
+        setup.write(0, {s}, {s}, 0, 1);
+        // No step but the last one reaches its last cycle.
+        ctx.cycle.more = i < 3;
+        ASSERT_NIL(node->next(ctx));
+    }
+    ASSERT_TRUE(wake.has_value());
+    // The first nanosecond past 1.5 s after the last arrival, at 2.5 s.
+    EXPECT_EQ(wake.value(), secs(4) + 1);
 }
 
 /// @brief it should hold the newest sample of an arrival-timed input.

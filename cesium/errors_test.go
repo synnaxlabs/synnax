@@ -57,9 +57,10 @@ var _ = Describe("ErrorProvider", func() {
 		db := mustOpenDBOnFS(ctx, xfs.NewMem())
 		const index, data cesium.ChannelKey = 1, 2
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Groups: []cesium.Group{{Index: index, Keys: []cesium.ChannelKey{data}}},
-			Start:  10 * telem.SecondTS,
-			Types:  testutil.Types(withIndex(index, data, telem.Float64T)...),
+			Clock:    index,
+			Channels: []cesium.ChannelKey{data},
+			Start:    10 * telem.SecondTS,
+			Types:    testutil.Types(withIndex(index, data, telem.Float64T)...),
 		}))
 		MustSucceed2(w.Write(
 			ctx,
