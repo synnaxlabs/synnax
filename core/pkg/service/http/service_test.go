@@ -384,6 +384,7 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext) {
 				idx := createChannel(ctx, telem.TimestampT)
 				value := createChannel(ctx, telem.Float32T)
+				stageIndex(ctx, idx, value)
 				data := MustSucceed(
 					MustSucceed(svc.Read.Decode(ctx, 4, msgpack.EncodedJSON{
 						"endpoints": []any{map[string]any{
