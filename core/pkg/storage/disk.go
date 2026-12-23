@@ -61,11 +61,12 @@ func (DiskLowError) Unwrap() error { return ErrDiskLow }
 const diskFullType = "sy.storage.full"
 
 // ErrorProvider encodes and decodes ErrDiskFull for an errors.Codec, so a client can
-// tell a write to try again later from a write that can never pass.
+// tell a write to try again later from a write that can never pass. A "no space left"
+// error of the operating system encodes as ErrDiskFull too.
 func ErrorProvider() errors.Provider {
 	return errors.Provider{
 		Encode: func(_ *errors.Codec, err error) (errors.Payload, bool) {
-			if !errors.CheapIs(err, ErrDiskFull) {
+			if !errors.CheapIs(err, ErrDiskFull) && !vfs.IsNoSpaceError(err) {
 				return errors.Payload{}, false
 			}
 			return errors.Payload{
