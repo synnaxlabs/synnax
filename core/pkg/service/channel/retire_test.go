@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -186,8 +187,8 @@ var _ = Describe("RetireIndexes", func() {
 		svc = open(ctx)
 		DeferCleanup(func() { Expect(svc.Close()).To(Succeed()) })
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			g, err := groups.NewWriter(tx).Create(ctx, "daq", group.Key{})
-			if err != nil {
+			g := group.Group{Name: "daq", Scope: resource.TypeChannel}
+			if err := groups.NewWriter(tx).Create(ctx, &g); err != nil {
 				return err
 			}
 			folder = g.Key
@@ -201,7 +202,7 @@ var _ = Describe("RetireIndexes", func() {
 			empty = channel.Channel{
 				Name: "empty_time", DataType: telem.TimestampT, IsIndex: true,
 			}
-			if err = errors.Join(
+			if err := errors.Join(
 				w.Create(ctx, &index),
 				w.Create(ctx, &empty),
 			); err != nil {
