@@ -427,6 +427,164 @@ var _ = Describe("ProgramState", func() {
 			)).To(MatchSeriesDataV[float32](5))
 		})
 
+		// step is one frame of a live program, the samples of channel 1 that its
+		// source then gives, and their times in seconds.
+		type step struct {
+			parts  []part
+			values []float32
+			times  []telem.TimeStamp
+		}
+		DescribeTable("Should give each sample that waited for its time once",
+			func(steps ...step) {
+				values := newSource(s, 1, types.F32())
+				for i, st := range steps {
+					ingest(s, st.parts...)
+					s.JoinSeries()
+					data, time := values.read()
+					var (
+						got   []float32
+						times []telem.TimeStamp
+					)
+					for j := range data {
+						got = append(got, data[j].Unmarshal[float32]()...)
+						times = append(times, time[j].Unmarshal[telem.TimeStamp]()...)
+					}
+					for j := range times {
+						times[j] /= telem.SecondTS
+					}
+					Expect(got).To(Equal(st.values), "values after frame %d", i)
+					Expect(times).To(Equal(st.times), "times after frame %d", i)
+					s.ClearReads()
+				}
+			},
+			Entry("when one time series holds two that wait",
+				step{parts: []part{{1, 0, floats(1)}}},
+				step{parts: []part{{1, 1, floats(2)}}},
+				step{
+					parts:  []part{{2, 0, seconds(1, 2)}},
+					values: []float32{1, 2}, times: []telem.TimeStamp{1, 2},
+				},
+			),
+			Entry("when each of two that wait has a time series",
+				step{parts: []part{{1, 0, floats(1)}}},
+				step{parts: []part{{1, 1, floats(2)}}},
+				step{
+					parts:  []part{{2, 0, seconds(1)}, {2, 1, seconds(2)}},
+					values: []float32{1, 2}, times: []telem.TimeStamp{1, 2},
+				},
+			),
+			Entry("when the times come one frame for each sample",
+				step{parts: []part{{1, 0, floats(1, 2, 3)}}},
+				step{parts: []part{{2, 0, seconds(1)}}},
+				step{parts: []part{{2, 1, seconds(2)}}},
+				step{
+					parts:  []part{{2, 2, seconds(3)}},
+					values: []float32{1, 2, 3}, times: []telem.TimeStamp{1, 2, 3},
+				},
+			),
+			Entry("when the times come in parts of one frame",
+				step{parts: []part{{1, 0, floats(1, 2, 3)}}},
+				step{
+					parts: []part{
+						{2, 0, seconds(1)}, {2, 1, seconds(2)}, {2, 2, seconds(3)},
+					},
+					values: []float32{1, 2, 3}, times: []telem.TimeStamp{1, 2, 3},
+				},
+			),
+			Entry("when a time series ends inside the second that waits",
+				step{parts: []part{{1, 0, floats(1, 2)}}},
+				step{parts: []part{{1, 2, floats(3, 4)}}},
+				step{
+					parts:  []part{{2, 0, seconds(1, 2, 3)}},
+					values: []float32{1, 2}, times: []telem.TimeStamp{1, 2},
+				},
+				step{
+					parts:  []part{{2, 3, seconds(4)}},
+					values: []float32{3, 4}, times: []telem.TimeStamp{3, 4},
+				},
+			),
+			Entry("when the last time comes beside the next sample",
+				step{parts: []part{{1, 0, floats(1, 2)}}},
+				step{parts: []part{{2, 0, seconds(1)}}},
+				step{
+					parts:  []part{{2, 1, seconds(2, 3)}, {1, 2, floats(3)}},
+					values: []float32{1, 2, 3}, times: []telem.TimeStamp{1, 2, 3},
+				},
+			),
+			Entry("when two time series overlap",
+				step{parts: []part{{1, 0, floats(1, 2, 3)}}},
+				step{parts: []part{{2, 0, seconds(1, 2)}}},
+				step{
+					parts:  []part{{2, 1, seconds(2, 3)}},
+					values: []float32{1, 2, 3}, times: []telem.TimeStamp{1, 2, 3},
+				},
+			),
+			Entry("but not one whose clock is in a later domain",
+				step{parts: []part{{1, 0, floats(1, 2)}}},
+				step{parts: []part{{2, 0, seconds(1)}}},
+				step{
+					parts: []part{
+						{1, telem.NewAlignment(1, 0), floats(3)},
+						{2, telem.NewAlignment(1, 0), seconds(3)},
+					},
+					values: []float32{3}, times: []telem.TimeStamp{3},
+				},
+				step{parts: []part{{2, 1, seconds(2)}}},
+			),
+			Entry("but not one whose time the clock passed",
+				step{parts: []part{{1, 0, floats(1, 2)}}},
+				step{parts: []part{{2, 0, seconds(1)}}},
+				step{parts: []part{{2, 4, seconds(5)}}},
+				step{
+					parts:  []part{{1, 5, floats(6)}, {2, 5, seconds(6)}},
+					values: []float32{6}, times: []telem.TimeStamp{6},
+				},
+			),
+		)
+
+		It(
+			"Should not hold a series with its times for an older one that waits",
+			func() {
+				values := newSource(s, 1, types.F32())
+				next := func(fr telem.Frame[uint32]) []telem.Series {
+					s.Ingest(fr)
+					s.JoinSeries()
+					data, _ := values.read()
+					s.ClearReads()
+					return data
+				}
+				Expect(
+					next(telem.UnaryFrame[uint32](1, onClock(floats(1), 2))),
+				).To(BeEmpty())
+				data := next(
+					telem.UnaryFrame[uint32](1, onClock(aligned(floats(2), 9), 7)).
+						Append(7, onClock(aligned(seconds(2), 9), 7)),
+				)
+				Expect(data).To(HaveLen(1))
+				Expect(data[0]).To(MatchSeriesDataV[float32](2))
+				Expect(
+					next(telem.UnaryFrame[uint32](2, onClock(seconds(1), 2))),
+				).To(BeEmpty())
+			},
+		)
+
+		It("Should not write to the times of a frame that it joins", func() {
+			// The bytes of the first time series have room for the second.
+			held := seconds(1, 7, 7)
+			first := held
+			first.Data = held.Data[:8]
+			values := newSource(s, 1, types.F32())
+			for _, parts := range [][]part{
+				{{1, 0, floats(1, 2)}}, {{2, 0, first}}, {{2, 1, seconds(2)}},
+			} {
+				ingest(s, parts...)
+				s.JoinSeries()
+				values.read()
+				s.ClearReads()
+			}
+			Expect(held).To(MatchSeriesData(seconds(1, 7, 7)))
+		})
+
 		It("Should give nothing of a frame that came before a reset", func() {
 			values := newSource(s, 1, types.F32())
 			ingest(
