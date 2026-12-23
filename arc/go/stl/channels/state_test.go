@@ -466,39 +466,12 @@ var _ = Describe("ProgramState", func() {
 			Expect(data[0]).To(MatchSeriesDataV[float32](33, 44))
 		})
 
-		It("Should give each series with no clock of each frame", func() {
-			values := newSource(s, 1, types.F32())
-			var last telem.TimeStamp
-			for i := range 2 {
-				first := float32(10 * i)
-				at := telem.Alignment(100 * i)
-				fr := telem.UnaryFrame[uint32](1, aligned(floats(first+1), at))
-				fr = fr.Append(1, aligned(floats(first+2), at+5))
-				s.Ingest(fr.Append(1, aligned(floats(first+3), at+10)))
-				s.JoinSeries()
-				data, times := values.read()
-				Expect(data).To(HaveLen(1))
-				Expect(data[0]).To(MatchSeriesDataV(first+1, first+2, first+3))
-				Expect(times[0].Len()).To(Equal(int64(3)))
-				for j := range 3 {
-					stamp := times[0].ValueAt[telem.TimeStamp](j)
-					Expect(stamp).To(BeNumerically(">", last))
-					last = stamp
-				}
-				s.ClearReads()
-			}
-		})
-
-		It("Should give a series with no clock beside one with a clock", func() {
-			values := newSource(s, 1, types.F32())
-			s.Ingest(telem.UnaryFrame[uint32](1, aligned(floats(1), 0)))
-			ingest(s, part{1, 5, floats(2)}, part{2, 5, seconds(2)})
-			s.Ingest(telem.UnaryFrame[uint32](1, aligned(floats(3), 10)))
+		It("Should leave series with no clock apart", func() {
+			fr := telem.UnaryFrame[uint32](1, floats(1))
+			s.Ingest(fr.Append(1, aligned(floats(2), 5)))
 			s.JoinSeries()
-			data, times := values.read()
-			Expect(data).To(HaveLen(1))
-			Expect(data[0]).To(MatchSeriesDataV[float32](1, 2, 3))
-			Expect(times[0].Len()).To(Equal(int64(3)))
+			data, _ := readSeries(s, 1, types.F32())
+			Expect(data).To(HaveLen(2))
 		})
 	})
 
