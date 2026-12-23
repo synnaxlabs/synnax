@@ -380,12 +380,8 @@ func (v *logView) load(take func() uint64) {
 		return
 	}
 	v.moved = false
-	if take != nil && v.kept {
-		// The load that v kept lacks the keys that take adds.
-		v.unkeep()
-	}
 	count := v.e.register()
-	if v.takeKept(count) {
+	if v.takeKept(count, take != nil) {
 		return
 	}
 	original := len(v.keys)
@@ -440,12 +436,13 @@ func (v *logView) load(take func() uint64) {
 // takeKept takes back the load that the last park kept when count, which the load
 // registered, is the count that the kept load returned, and reports whether it did. The
 // count only grows, so an equal count means that the state published nothing since the
-// kept load. Otherwise it drops the kept load.
-func (v *logView) takeKept(count uint64) bool {
+// kept load. Otherwise, or when the load takes keys that the kept one lacks, it drops
+// the kept load.
+func (v *logView) takeKept(count uint64, takes bool) bool {
 	if !v.kept {
 		return false
 	}
-	if count != v.at {
+	if takes || count != v.at {
 		v.unkeep()
 		return false
 	}
