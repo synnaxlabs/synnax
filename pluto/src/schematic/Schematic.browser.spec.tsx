@@ -177,20 +177,14 @@ const STALE_REGISTRY: aether.ComponentRegistry = {
 };
 
 describe("Schematic", () => {
-  // Canvas.useRegion measures against the lower2d canvas and bails without it.
-  const canvas = document.createElement("div");
-
   beforeAll(() => {
     vi.stubGlobal("ResizeObserver", ImmediateResizeObserver);
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(RECT);
     vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(RECT.width);
     vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(RECT.height);
-    canvas.className = "pluto-canvas--lower2d";
-    document.body.appendChild(canvas);
   });
 
   afterAll(() => {
-    canvas.remove();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });

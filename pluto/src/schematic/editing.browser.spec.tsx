@@ -27,16 +27,7 @@ import {
 } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, useEffect, useState } from "react";
-import {
-  afterAll,
-  assert,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  onTestFinished,
-  vi,
-} from "vitest";
+import { assert, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import { Channel } from "@/channel";
@@ -808,17 +799,10 @@ const FRAME: NewNode = {
 };
 
 describe("Schematic editing", () => {
-  // Canvas.useRegion measures against the lower2d canvas and bails without it.
-  const canvas = document.createElement("div");
-
   beforeAll(async () => {
     // A menu here draws each item 75 px tall, so the page is tall enough for it.
     await page.viewport(1200, 1000);
-    canvas.className = "pluto-canvas--lower2d";
-    document.body.appendChild(canvas);
   });
-
-  afterAll(() => canvas.remove());
 
   describe("pen", () => {
     const NODES = [valve("a", { x: 100, y: 100 }), valve("b", { x: 500, y: 300 })];
