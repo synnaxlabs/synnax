@@ -557,11 +557,12 @@ func (p *retirePass) warnExtra(ctx context.Context, copied, unread []string) err
 
 // lastStamp returns the time of the newest stored sample of the channel with key, or 0
 // when it has none. A sample that storage cannot read is none.
-func (p *retirePass) lastStamp(
+func lastStamp(
 	ctx context.Context,
+	frames *framer.Service,
 	key channel.Key,
 ) (telem.TimeStamp, error) {
-	it, err := p.framer.OpenIterator(ctx, framer.IteratorConfig{
+	it, err := frames.OpenIterator(ctx, framer.IteratorConfig{
 		Keys:      channel.Keys{key},
 		Bounds:    telem.TimeRangeMax,
 		ChunkSize: 1,

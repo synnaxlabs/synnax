@@ -41,6 +41,36 @@ func (w Writer) CreateTimeOf(
 	return c.Output, nil
 }
 
+// TimesOf returns the calculated channels of the times of the samples of source, as
+// CreateTimeOf creates one, in key order. It returns an error wrapping
+// query.ErrNotFound
+// when source does not exist.
+func (s *Service) TimesOf(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	source channel.Key,
+) (channel.Keys, error) {
+	text, err := s.channelText(ctx, snap, source)
+	if err != nil {
+		return nil, err
+	}
+	var readers []Calculation
+	if err = s.NewRetrieve().
+		Where(MatchReads(source)).
+		Entries(&readers).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	var keys channel.Keys
+	for _, c := range readers {
+		if c.Expression == timesOf(text) && len(c.Operations) == 0 {
+			keys = append(keys, c.Output)
+		}
+	}
+	slices.Sort(keys)
+	return keys, nil
+}
+
 // timesOf returns the expression of the times of the channel that Arc names by text.
 func timesOf(text string) string { return "return time.of(" + text + ")" }
 
