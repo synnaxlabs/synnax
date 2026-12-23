@@ -857,11 +857,7 @@ func (c *checker) checkIdentifier(
 	idPath := pathOf(path, "identifier")
 	switch id := p.Identifier.Variant.(type) {
 	case CANIdentifier:
-		limit := uint32(MaxStandardCANID)
-		if id.Extended {
-			limit = MaxExtendedCANID
-		}
-		if id.ID > limit {
+		if limit := MaxCANID(id); id.ID > limit {
 			c.addf(
 				pathOf(idPath, "id"),
 				"id 0x%X exceeds the maximum 0x%X",
@@ -875,8 +871,8 @@ func (c *checker) checkIdentifier(
 				"only a CAN FD frame can switch bitrates",
 			)
 		}
-		maxLength, carrier := canLength(id)
-		if multiFrame(id) {
+		maxLength, carrier := CANLength(id)
+		if MultiFrame(id) {
 			if !id.Extended {
 				c.addf(
 					pathOf(idPath, "extended"),
@@ -943,7 +939,7 @@ func (c *checker) checkBinaryField(path []string, p BinaryPayload, f BinaryField
 	if !ok {
 		return
 	}
-	if maxLength, carrier := canLength(id); lastByte(base) >= int(maxLength) {
+	if maxLength, carrier := CANLength(id); lastByte(base) >= int(maxLength) {
 		c.addf(
 			pathOf(path, "start_bit"),
 			"field extends past the %d bytes %s carries",
@@ -1091,9 +1087,18 @@ func coveredBits(f BinaryBaseField) []int {
 
 func validBitLength(n uint8) bool { return n >= 1 && n <= maxBitLength }
 
-// canLength returns the most bytes a message with the given identifier carries, and
+// MaxCANID returns the largest CAN ID that the width of id holds: 11 bits for a
+// standard ID, and 29 for an extended one.
+func MaxCANID(id CANIdentifier) uint32 {
+	if id.Extended {
+		return MaxExtendedCANID
+	}
+	return MaxStandardCANID
+}
+
+// CANLength returns the most bytes a message with the given identifier carries, and
 // what carries them.
-func canLength(id CANIdentifier) (maxLength uint16, carrier string) {
+func CANLength(id CANIdentifier) (maxLength uint16, carrier string) {
 	switch id.Transport.Variant.(type) {
 	case J1939Transport:
 		return maxJ1939Length, "a J1939 message"
@@ -1106,9 +1111,9 @@ func canLength(id CANIdentifier) (maxLength uint16, carrier string) {
 	return MaxCANLength, "a CAN frame"
 }
 
-// multiFrame reports whether a message with the given identifier can cross the bus in
+// MultiFrame reports whether a message with the given identifier can cross the bus in
 // more than one frame.
-func multiFrame(id CANIdentifier) bool {
+func MultiFrame(id CANIdentifier) bool {
 	switch id.Transport.Variant.(type) {
 	case J1939Transport, FastPacketTransport:
 		return true
