@@ -133,6 +133,63 @@ describe("visualizations toolbar", () => {
     });
   });
 
+  it("should keep a visualization in its group on a drop on a sibling in the group", async () => {
+    const p = await createProject();
+    const g = await client.groups.create({
+      parent: project.resourceID(p.key),
+      name: uniqueName("group"),
+    });
+    const dragged = await client.logs.create({
+      project: p.key,
+      name: uniqueName("log"),
+    });
+    const sibling = await client.logs.create({
+      project: p.key,
+      name: uniqueName("log"),
+    });
+    await client.batch.send(
+      client.logs.setGroupRequest([dragged.key, sibling.key], g.key),
+    );
+    await renderFor(p.key);
+    await waitFor(() => expandTreeRow(g.name));
+    await findTreeRow(sibling.name);
+    fireEvent.dragStart(getTreeRow(dragged.name), { dataTransfer: new DataTransfer() });
+    fireEvent.dragOver(getTreeRow(sibling.name), { dataTransfer: new DataTransfer() });
+    expect(getList().hasAttribute("data-drag-over")).toBe(false);
+    const taken = !fireEvent.drop(getTreeRow(sibling.name), {
+      dataTransfer: new DataTransfer(),
+    });
+    expect(taken).toBe(false);
+    const [kept] = await client.logs.retrieve({ key: [dragged.key] });
+    expect(kept.group).toBe(g.key);
+  });
+
+  it("should move a visualization out of its group on a drop on a row at the top", async () => {
+    const p = await createProject();
+    const g = await client.groups.create({
+      parent: project.resourceID(p.key),
+      name: uniqueName("group"),
+    });
+    const dragged = await client.logs.create({
+      project: p.key,
+      name: uniqueName("log"),
+    });
+    const top = await client.logs.create({ project: p.key, name: uniqueName("log") });
+    await client.batch.send(client.logs.setGroupRequest(dragged.key, g.key));
+    await renderFor(p.key);
+    await waitFor(() => expandTreeRow(g.name));
+    await findTreeRow(dragged.name);
+    fireEvent.dragStart(getTreeRow(dragged.name), { dataTransfer: new DataTransfer() });
+    fireEvent.dragOver(getTreeRow(top.name), { dataTransfer: new DataTransfer() });
+    expect(getList().hasAttribute("data-drag-over")).toBe(true);
+    fireEvent.drop(getTreeRow(top.name), { dataTransfer: new DataTransfer() });
+    await waitFor(async () => {
+      const [moved] = await client.logs.retrieve({ key: [dragged.key] });
+      expect(moved.project).toBe(p.key);
+      expect(moved.group).toBeUndefined();
+    });
+  });
+
   it("should refuse a drop on empty space of a visualization already at the top", async () => {
     const p = await createProject();
     const l = await client.logs.create({ project: p.key, name: uniqueName("log") });
