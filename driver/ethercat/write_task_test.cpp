@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
 #include <memory>
 #include <thread>
 
@@ -14,6 +15,7 @@
 
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
+#include "x/cpp/loop/loop.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/ethercat/ethercat.h"
@@ -74,6 +76,32 @@ protected:
         WriteTaskConfig task_cfg(this->client, parser);
         EXPECT_NIL(parser.error());
         return WriteTaskSink(this->engine, std::move(task_cfg));
+    }
+
+    /// @brief gives the fixture an engine on the host clock with a jump, which a spec
+    /// moves so that a command gets old at once.
+    /// @returns the jump in nanoseconds.
+    std::shared_ptr<std::atomic<int64_t>> use_jumping_clock() {
+        const auto jumped = std::make_shared<std::atomic<int64_t>>(0);
+        engine::Config engine_cfg;
+        engine_cfg.host_clock = x::loop::HostClock(
+            x::loop::Clock{
+                .now =
+                    [jumped] {
+                        return std::chrono::steady_clock::now() +
+                               std::chrono::nanoseconds(jumped->load());
+                    },
+                .sleep = [](
+                             const x::telem::TimeSpan span
+                         ) { std::this_thread::sleep_for(span.chrono()); },
+            }
+        );
+        this->engine = std::make_shared<engine::Engine>(
+            NETWORK_INTERFACE,
+            this->mock_master,
+            engine_cfg
+        );
+        return jumped;
     }
 
     x::json::json create_base_config() {
@@ -672,4 +700,94 @@ TEST_F(EtherCATWriteTest, SharedCommandChannelSkipsOnlyTheEntryThatCannotHoldIt)
     );
 }
 
+/// @brief it should name the channel of a command that its lost slave did not take
+/// within 5 s in the status of the task.
+TEST_F(EtherCATWriteTest, StatusNamesTheCommandThatALostSlaveMissed) {
+    const auto jumped = this->use_jumping_clock();
+    const auto cmd_ch = this->create_cmd_channel("cmd", x::telem::INT16_T);
+    auto parser = x::json::Parser(this->create_control_word_config(cmd_ch.key));
+    WriteTaskConfig task_cfg(this->client, parser);
+    ASSERT_NIL(parser.error());
+    const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    reads->emplace_back(cmd_ch.key, x::telem::Series(static_cast<int16_t>(9)));
+    common::WriteTask wt(
+        synnax::task::Task{
+            .rack = this->rack.key,
+            .name = "late_cmd",
+            .type = "ethercat_write"
+        },
+        this->ctx,
+        x::breaker::default_config("late_cmd"),
+        std::make_unique<WriteTaskSink>(this->engine, std::move(task_cfg)),
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        pipeline::testutil::simple_streamer_factory({cmd_ch.key}, reads)
+    );
+    this->mock_master->set_slave_lost(1, true);
+    ASSERT_TRUE(wt.start("start_cmd", this->cancel));
+    x::defer::defer stop([&] { wt.stop("stop_cmd", true); });
+    ASSERT_EVENTUALLY_EQ(
+        this->mock_master->get_output<int16_t>(0),
+        static_cast<int16_t>(9)
+    );
+    const auto checks = this->mock_master->call_count("check");
+    ASSERT_EVENTUALLY_GE(this->mock_master->call_count("check"), checks + 2);
+    jumped->fetch_add((x::telem::SECOND * 10).nanoseconds());
+    ASSERT_EVENTUALLY_EQ(this->mock_master->get_output<int16_t>(0), 0);
+    // A status can wait out the window of the one before it.
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        [&] {
+            for (const auto &status: this->ctx->snapshot())
+                if (status.message == "Dropped command") return status.description;
+            return std::string();
+        },
+        "The hardware did not take the last command on " + cmd_ch.name +
+            " within 5 s. Check the hardware, then send the command again. "
+            "Interrupted outputs: Lost contact with module 1 (Test Module).",
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(5)
+    );
+}
+
+/// @brief it should set the state of an output back to the value that its slave took
+/// when the engine drops a later command, and then take the next command.
+TEST_F(EtherCATWriteTest, StateGoesBackWhenALostSlaveMissesACommand) {
+    const auto jumped = this->use_jumping_clock();
+    const auto cmd_ch = this->create_cmd_channel("cmd", x::telem::INT16_T);
+    const auto state_ch = this->create_cmd_channel("state", x::telem::INT16_T);
+    auto cfg = this->create_base_config();
+    cfg["channels"].push_back(
+        create_output_channel_config(cmd_ch.key, 0x7000, 1, "int16", state_ch.key)
+    );
+    auto sink = this->create_sink(cfg);
+    ASSERT_NIL(sink.start("start_cmd", this->cancel));
+    const auto command = [&](const int16_t value) {
+        x::telem::Frame frame(cmd_ch.key, x::telem::Series(value));
+        ASSERT_NIL(sink.write(frame));
+    };
+    const auto state = [&] {
+        x::breaker::Breaker breaker;
+        x::telem::Frame frame;
+        pipeline::Authorities authorities;
+        EXPECT_NIL(sink.read(breaker, frame, authorities));
+        return frame.at<int16_t>(state_ch.key, 0);
+    };
+    const auto wait_for_checks = [&] {
+        const auto checks = this->mock_master->call_count("check");
+        ASSERT_EVENTUALLY_GE(this->mock_master->call_count("check"), checks + 4);
+    };
+    command(5);
+    ASSERT_NO_FATAL_FAILURE(wait_for_checks());
+    this->mock_master->set_slave_lost(1, true);
+    ASSERT_NO_FATAL_FAILURE(wait_for_checks());
+    command(9);
+    EXPECT_EQ(state(), 9);
+    jumped->fetch_add((x::telem::SECOND * 10).nanoseconds());
+    ASSERT_EVENTUALLY_EQ_F(state, 5);
+    this->mock_master->set_slave_lost(1, false);
+    ASSERT_NO_FATAL_FAILURE(wait_for_checks());
+    EXPECT_EQ(state(), 5);
+    command(7);
+    EXPECT_EQ(state(), 7);
+    ASSERT_NIL(sink.stop());
+}
 }

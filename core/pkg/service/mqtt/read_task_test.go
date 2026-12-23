@@ -200,8 +200,8 @@ func newBurstFactory(b *testBroker, topic string, burst int) driver.Factory {
 	})
 }
 
-// Subscribe implements paho.Client. It does not call GinkgoHelper: its caller is the
-// read task, so the helper would move the location of a failure into connection.go.
+// Subscribe implements paho.Client. It asserts with an offset, not GinkgoHelper: its
+// caller is the read task, so the helper would move a failure into connection.go.
 func (c *burstClient) Subscribe(
 	topic string,
 	qos byte,
@@ -211,12 +211,12 @@ func (c *burstClient) Subscribe(
 	if topic != c.topic {
 		return token
 	}
-	Eventually(token.Done()).Should(BeClosed())
-	Expect(token.Error()).To(Succeed())
+	EventuallyWithOffset(0, token.Done()).Should(BeClosed())
+	ExpectWithOffset(0, token.Error()).To(Succeed())
 	for i := range c.burst {
 		c.broker.publish(topic, strconv.Itoa(i), false)
 	}
-	Eventually(c.heard.Load).Should(BeEquivalentTo(c.burst))
+	EventuallyWithOffset(0, c.heard.Load).Should(BeEquivalentTo(c.burst))
 	return token
 }
 

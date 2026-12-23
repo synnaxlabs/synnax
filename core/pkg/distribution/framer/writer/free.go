@@ -20,12 +20,15 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	xtime "github.com/synnaxlabs/x/time"
 )
 
 // freeWriteAlignments tracks a monotonically increasing alignment counter for each free
 // index channel and each free channel with no index, shared across every writer opened
 // on the service.
 type freeWriteAlignments struct {
+	// clock times the start of each counter.
+	clock    xtime.Clock
 	counters map[channel.Key]*telem.AlignmentCounter
 	mu       sync.Mutex
 }
@@ -49,7 +52,9 @@ func (f *freeWriteAlignments) reserve(
 		}
 		c, ok := f.counters[idx]
 		if !ok {
-			c = telem.NewAlignmentCounter(telem.LeadingDomain)
+			c = telem.NewAlignmentCounter(
+				telem.LeadingDomainAt(telem.NewTimeStamp(f.clock.Now())),
+			)
 			f.counters[idx] = c
 		}
 		a, err := c.Next()

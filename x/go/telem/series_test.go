@@ -1062,6 +1062,49 @@ var _ = Describe("Series", func() {
 		})
 	})
 
+	Describe("SplitAt", func() {
+		DescribeTable("Should split at each position",
+			func(s telem.Series, samples ...string) {
+				s.Alignment = telem.NewAlignment(2, 5)
+				s.TimeRange = telem.NewRangeSeconds(1, 9)
+				text := func(part telem.Series) []string {
+					values := make([]string, 0, len(samples))
+					for sample := range part.Samples() {
+						values = append(values, string(sample))
+					}
+					return values
+				}
+				for n := range len(samples) + 1 {
+					head, tail := s.SplitAt(int64(n))
+					Expect(text(head)).To(Equal(samples[:n]))
+					Expect(text(tail)).To(Equal(samples[n:]))
+					Expect(head.Alignment).To(Equal(s.Alignment))
+					Expect(tail.Alignment).
+						To(Equal(telem.NewAlignment(2, 5+uint32(n)*s.Multiple())))
+					Expect(head.DataType).To(Equal(s.DataType))
+					Expect(tail.TimeRange).To(Equal(s.TimeRange))
+				}
+			},
+			Entry("of fixed samples",
+				telem.NewSeriesV[uint8]('a', 'b', 'c'), "a", "b", "c"),
+			Entry("of variable samples",
+				telem.NewSeriesV("one", "", "three"), "one", "", "three"),
+			Entry("of samples more than one step apart", func() telem.Series {
+				s := telem.NewSeriesV[uint8]('a', 'b', 'c')
+				s.AlignmentMultiple = 3
+				return s
+			}(), "a", "b", "c"),
+		)
+
+		DescribeTable("Should panic past the end",
+			func(s telem.Series) {
+				Expect(func() { s.SplitAt(3) }).To(Panic())
+			},
+			Entry("of fixed samples", telem.NewSeriesV[int64](1, 2)),
+			Entry("of variable samples", telem.NewSeriesV("one", "two")),
+		)
+	})
+
 	Describe("Samples", func() {
 		It("iterates fixed length correctly", func() {
 			s := telem.NewSeriesV[int64](1, 2, 3, 4, 5)

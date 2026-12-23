@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/arc/stl/stable"
 	"github.com/synnaxlabs/arc/stl/stateful"
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
+	stltime "github.com/synnaxlabs/arc/stl/time"
 	"github.com/synnaxlabs/arc/stl/variable"
 	"github.com/synnaxlabs/arc/stl/wasm"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
@@ -181,16 +182,17 @@ type Config struct {
 	// [OPTIONAL] - Defaults to false.
 	Failed bool
 	// Load returns the stored samples of a channel of Module.JoinInputs that the read
-	// or stream may not bring, with their stamps. The join calls it once for each input
-	// other than the primary that has an index. When live, at is the first stamp of the
-	// primary, and Load returns the newest sample at or before it and each later one.
-	// For a history read, at is From, and Load returns the newest sample before it.
+	// or stream may not bring, with their stamps: the newest sample at or before at and
+	// each later one, of the samples before the stamp before. The join calls it once
+	// for each input other than the primary that has an index. When live, at is the
+	// first stamp of the primary, and before is the first streamed stamp of ch, or
+	// telem.TimeStampMax when it has none. For a history read, both are From.
 	//
 	// [OPTIONAL]
 	Load func(
 		ctx context.Context,
 		ch channel.Channel,
-		at telem.TimeStamp,
+		at, before telem.TimeStamp,
 	) (data, time telem.Series, err error)
 	// From is the first stamp of a history read that gets an output.
 	//
@@ -319,13 +321,17 @@ func newJoinHost(cfg Config, js *joinState) (*stljoin.Host, error) {
 		Missing: js.addMissing,
 	}
 	if cfg.Load != nil {
-		inputs := cfg.Module.JoinInputs
+		inputs, times := cfg.Module.JoinInputs, cfg.Module.JoinTimes
 		jc.Load = func(
 			ctx context.Context,
 			i int,
-			at telem.TimeStamp,
+			at, before telem.TimeStamp,
 		) (telem.Series, telem.Series, error) {
-			return cfg.Load(ctx, inputs[i], at)
+			data, stamps, err := cfg.Load(ctx, inputs[i], at, before)
+			if times.Contains(i) {
+				data = stamps
+			}
+			return data, stamps, err
 		}
 	}
 	return stljoin.NewHost(jc)
@@ -387,8 +393,13 @@ func newHostFactory(ctx context.Context, cs calcState) (node.CompoundFactory, er
 	if err != nil {
 		return nil, err
 	}
+	timeMod, err := stltime.NewHost(ctx, nil, nil, cs.channel, nil)
+	if err != nil {
+		return nil, err
+	}
 	return node.CompoundFactory{
 		channelMod,
+		timeMod,
 		selector.NewHost(),
 		constant.NewHost(),
 		variable.NewHost(),

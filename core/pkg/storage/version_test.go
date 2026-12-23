@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/kv/pebblekv"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -56,8 +57,9 @@ func entries(dir string) []string {
 func writeNewerLayout(ctx context.Context, dir string) {
 	GinkgoHelper()
 	l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-		Dirname: dir,
-		Version: "0.0.0",
+		Dirname:     dir,
+		Version:     "0.0.0",
+		LogFileSize: LogFileSize,
 	}))
 	stop := StartRun(l.Run)
 	write(ctx, l, 10, indexCh.Key)
@@ -152,7 +154,11 @@ var _ = Describe("Recorded version", func() {
 			openAt(ctx, dir, recorded)
 			Expect(storage.OpenLayer(
 				ctx,
-				storage.LayerConfig{Dirname: dir, Version: current},
+				storage.LayerConfig{
+					Dirname:     dir,
+					Version:     current,
+					LogFileSize: LogFileSize,
+				},
 			)).Error().To(And(
 				beRefused(),
 				MatchError("Data was last opened by Core "+recorded+". Run Core "+
@@ -174,7 +180,11 @@ var _ = Describe("Recorded version", func() {
 		writeNewerLayout(ctx, dir)
 		Expect(storage.OpenLayer(
 			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.63.0"},
+			storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.63.0",
+				LogFileSize: LogFileSize,
+			},
 		)).Error().To(And(
 			beRefused(),
 			MatchError(ContainSubstring("Data was last opened by Core 0.64.0.")),
@@ -187,8 +197,9 @@ var _ = Describe("Recorded version", func() {
 		openAt(ctx, dir, "0.62.0")
 		writeNewerLayout(ctx, dir)
 		l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-			Dirname: dir,
-			Version: "0.64.0",
+			Dirname:     dir,
+			Version:     "0.64.0",
+			LogFileSize: LogFileSize,
 		}))
 		Expect(MustSucceed(l.TS.Read(ctx, telem.TimeRangeMax, indexCh.Key)).Len()).
 			To(BeEquivalentTo(3))
@@ -239,7 +250,11 @@ var _ = Describe("Recorded version", func() {
 			for _, version := range []string{"0.60.0", "0.61.0"} {
 				Expect(storage.OpenLayer(
 					ctx,
-					storage.LayerConfig{Dirname: dir, Version: version},
+					storage.LayerConfig{
+						Dirname:     dir,
+						Version:     version,
+						LogFileSize: LogFileSize,
+					},
 				)).Error().To(And(
 					MatchError(ContainSubstring(
 						"no data at %s: mount its disk, or put the directory back",
@@ -279,7 +294,11 @@ var _ = Describe("Recorded version", func() {
 			names, channels := entries(dir), files(filepath.Join(dir, "cesium"))
 			Expect(storage.OpenLayer(
 				ctx,
-				storage.LayerConfig{Dirname: dir, Version: version},
+				storage.LayerConfig{
+					Dirname:     dir,
+					Version:     version,
+					LogFileSize: LogFileSize,
+				},
 			)).Error().To(And(
 				MatchError(ContainSubstring(
 					"no data at %s: mount its disk, or put the directory back. To "+
@@ -325,7 +344,11 @@ var _ = Describe("Recorded version", func() {
 			for range 2 {
 				Expect(storage.OpenLayer(
 					ctx,
-					storage.LayerConfig{Dirname: dir, Version: version},
+					storage.LayerConfig{
+						Dirname:     dir,
+						Version:     version,
+						LogFileSize: LogFileSize,
+					},
 				)).Error().To(MatchError(ContainSubstring("no data at %s", store)))
 				Expect(files(dir)).To(Equal(before))
 			}
@@ -349,20 +372,26 @@ var _ = Describe("Recorded version", func() {
 			filepath.Glob(filepath.Join(store, "marker.format-version.*")),
 		)
 		Expect(markers).To(HaveLen(1))
-		marker := MustSucceed(os.ReadFile(markers[0]))
-		Expect(os.Remove(markers[0])).To(Succeed())
+		root := MustOpen(os.OpenRoot(store))
+		markerName := filepath.Base(markers[0])
+		marker := MustSucceed(root.ReadFile(markerName))
+		Expect(root.Remove(markerName)).To(Succeed())
 		before := files(store)
 		for range 2 {
 			Expect(storage.OpenLayer(
 				ctx,
-				storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
+				storage.LayerConfig{
+					Dirname:     dir,
+					Version:     "0.60.0",
+					LogFileSize: LogFileSize,
+				},
 			)).Error().To(MatchError(pebble.ErrDBNotPristine))
 			after := files(store)
 			for name, data := range before {
 				Expect(after).To(HaveKeyWithValue(name, data))
 			}
 		}
-		Expect(os.WriteFile(markers[0], marker, 0o600)).To(Succeed())
+		Expect(root.WriteFile(markerName, marker, 0o600)).To(Succeed())
 		l = openLayer(ctx, dir, "0.60.0")
 		Expect(readValue(l)).To(Equal("before"))
 		Expect(l.Close(ctx)).To(Succeed())
@@ -394,7 +423,11 @@ var _ = Describe("Recorded version", func() {
 			To(Succeed())
 		Expect(storage.OpenLayer(
 			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
+			storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.60.0",
+				LogFileSize: LogFileSize,
+			},
 		)).Error().To(MatchError(ContainSubstring(`invalid version "garbage"`)))
 	})
 
@@ -404,7 +437,11 @@ var _ = Describe("Recorded version", func() {
 		Expect(os.WriteFile(filepath.Join(dir, "backups"), nil, 0o600)).To(Succeed())
 		Expect(storage.OpenLayer(
 			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
+			storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.60.0",
+				LogFileSize: LogFileSize,
+			},
 		)).Error().To(MatchError(ContainSubstring("failed to back up metadata")))
 		Expect(recordedVersion(dir)).To(Equal("0.59.0"))
 		Expect(os.Remove(filepath.Join(dir, "backups"))).To(Succeed())

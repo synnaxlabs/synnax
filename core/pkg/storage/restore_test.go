@@ -28,6 +28,7 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -125,8 +126,9 @@ var _ = Describe("Restore", func() {
 			writeOld(dir, 1, indexCh.Key, dataCh.Key)
 
 			l, closeLayer := MustSucceed2(openOnLog(ctx, storage.LayerConfig{
-				Dirname: dir,
-				Version: "0.60.0",
+				Dirname:     dir,
+				Version:     "0.60.0",
+				LogFileSize: LogFileSize,
 			}))
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
 			write(ctx, l, 10, indexCh.Key, dataCh.Key, addedCh.Key)
@@ -153,8 +155,9 @@ var _ = Describe("Restore", func() {
 			})).To(BeTrue())
 
 			l, closeLayer = MustSucceed2(openOnLog(ctx, storage.LayerConfig{
-				Dirname: dir,
-				Version: "0.59.0",
+				Dirname:     dir,
+				Version:     "0.59.0",
+				LogFileSize: LogFileSize,
 			}))
 			value, closer := MustSucceed2(l.KV.Get([]byte("key")))
 			Expect(string(value)).To(Equal("before"))
@@ -227,6 +230,7 @@ var _ = Describe("Restore", func() {
 			Instrumentation: ins,
 			Dirname:         dir,
 			Version:         "0.60.0",
+			LogFileSize:     LogFileSize,
 		}))
 		Expect(l.Update.Commit()).To(Succeed())
 		Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
@@ -334,8 +338,9 @@ var _ = Describe("Restore", func() {
 		moved := make([]string, 0, 2)
 		for range 2 {
 			l, closeLayer := MustSucceed2(openOnLog(ctx, storage.LayerConfig{
-				Dirname: dir,
-				Version: "0.60.0",
+				Dirname:     dir,
+				Version:     "0.60.0",
+				LogFileSize: LogFileSize,
 			}))
 			write(ctx, l, 1, indexCh.Key, addedCh.Key)
 			Expect(closeLayer()).To(Succeed())
@@ -381,7 +386,11 @@ var _ = Describe("Restore", func() {
 			before := entries(dir)
 			Expect(storage.OpenLayer(
 				ctx,
-				storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
+				storage.LayerConfig{
+					Dirname:     dir,
+					Version:     "0.60.0",
+					LogFileSize: LogFileSize,
+				},
 			)).Error().To(MatchError(ContainSubstring(
 				"Run `synnax update undo %s` again", name,
 			)))
@@ -458,7 +467,11 @@ var _ = Describe("Restore", func() {
 			To(MatchError(ContainSubstring("VERSION.tmp")))
 		Expect(storage.OpenLayer(
 			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
+			storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.60.0",
+				LogFileSize: LogFileSize,
+			},
 		)).Error().To(And(
 			beRefused(),
 			MatchError(
@@ -527,7 +540,11 @@ var _ = Describe("Restore", func() {
 		writeFile(filepath.Join(dir, "kv", "marker.format-version.999999.999"), "")
 		Expect(storage.OpenLayer(
 			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.59.0"},
+			storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.59.0",
+				LogFileSize: LogFileSize,
+			},
 		)).Error().To(beRefused())
 		MustSucceed(newBackups(dir).Restore(onlyBackup(dir)))
 		openAt(ctx, dir, "0.59.0")
@@ -673,7 +690,11 @@ var _ = Describe("Restore", func() {
 		name := onlyBackup(dir)
 		MustOpenContext(storage.OpenLayer(
 			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
+			storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.60.0",
+				LogFileSize: LogFileSize,
+			},
 		))
 		Expect(newBackups(dir).Restore(name)).Error().
 			To(MatchError(ContainSubstring("Failed to acquire lock")))
@@ -777,7 +798,11 @@ var _ = Describe("Undo", func() {
 			MustSucceed(newBackups(dir).Undo())
 			MustOpenContext(storage.OpenLayer(
 				ctx,
-				storage.LayerConfig{Dirname: dir, Version: "0.59.0"},
+				storage.LayerConfig{
+					Dirname:     dir,
+					Version:     "0.59.0",
+					LogFileSize: LogFileSize,
+				},
 			))
 			Expect(newBackups(dir).Undo()).Error().
 				To(MatchError(ContainSubstring("Failed to acquire lock")))

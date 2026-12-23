@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <set>
@@ -74,33 +75,64 @@ struct Read {
     /// @brief the buffered series of the channel, in the order the program ingested
     /// them.
     x::telem::MultiSeries data;
-    /// @brief the buffered time series of the clocks that data carries. A clock with
-    /// no buffered time adds none.
-    x::telem::MultiSeries time;
     /// @brief the ingest number of the first series of data. The program numbers the
     /// series of a channel from 0 in the order it ingests them.
     std::uint64_t first = 0;
     /// @brief whether data holds a series.
     bool ok = false;
-    /// @brief the time that the frame of each series of data held beside its channels,
-    /// in the order of data: the time that the writer gave the time group of a series
-    /// with clock zero, or a time of the clock of the series that holds its alignments.
-    /// Nullopt for every other series.
-    std::vector<std::optional<x::telem::Series>> frame_times;
     /// @brief the writer of each series of data that has a group time, in the order
     /// of data. Zero for every other series.
     std::vector<std::uint64_t> writers;
+};
+
+/// @brief returns the first of n consecutive stamps that the clock of the current cycle
+/// gives out.
+using ReserveStamps = std::function<x::telem::Timestamp(size_t n)>;
+
+/// @brief the time of a buffered series of a channel.
+struct Time {
+    /// @brief one stamp for each sample of the series.
+    x::telem::Series series;
+    /// @brief whether series holds stamps of the arrival of a series with no clock and
+    /// no group time.
+    bool arrival = false;
+};
+
+/// @brief a channel whose samples lose their fraction when the program reads them,
+/// because its data type changed after the compile.
+struct Truncation {
+    /// @brief the name and key of the channel, as errors give them.
+    std::string channel;
+    /// @brief the data type of the samples that arrived.
+    x::telem::DataType from;
+    /// @brief the integer type that the program reads them as.
+    x::telem::DataType to;
 };
 
 class State {
     /// @brief a series that the program read, and the time that came with it.
     struct Buffered {
         Series data;
-        /// @brief the time that the frame of data held for it beside its channels, or
-        /// null for none. See Read::frame_times.
+        /// @brief the time that the frame of data held beside its channels: the time
+        /// that the writer gave the time group of a series with clock zero, or a time
+        /// of the clock of data that holds its alignments. Null for none.
         Series time;
         /// @brief the writer of data when time is the time of a group, else zero.
         std::uint64_t writer = 0;
+        /// @brief the stamps of the arrival of data when it has no clock and no group
+        /// time, made on the first ask, else null.
+        Series arrival;
+        /// @brief the stamp of the cycle that ingested data, when it has no clock and
+        /// no group time and no read asked for arrival in that cycle.
+        std::optional<x::telem::Timestamp> arrived;
+    };
+
+    /// @brief where the stamps of a buffered series are: the index of the stamp of its
+    /// first sample in series, which is null when its time is not buffered.
+    struct Stamps {
+        const x::telem::Series *series = nullptr;
+        size_t offset = 0;
+        bool arrival = false;
     };
 
     /// @brief holds the series of a channel that the program read and has not cleared.
@@ -109,6 +141,9 @@ class State {
         /// @brief counts every series the program ingested for the channel. A reset
         /// keeps it, so an ingest number never repeats.
         std::uint64_t ingested = 0;
+        /// @brief is true once ingest recorded a truncation of the channel. A reset
+        /// clears it.
+        bool truncated = false;
     };
 
     /// @brief holds the sample counts of a channel's body writes and timestamped writes
@@ -168,6 +203,18 @@ class State {
     std::vector<size_t> writers;
     /// @brief the first body write error since the last take_write_error.
     x::errors::Error write_err;
+    /// @brief makes the arrival stamps that read_stamp asks for.
+    ReserveStamps reserve;
+
+    /// @brief returns the stamps of b, a buffered series: the time series of its clock
+    /// that holds its alignments, else the time that its writer gave its group, else
+    /// the stamps of its arrival, made with reserve on the first ask. A time series of
+    /// the clock with the alignments of b comes first, so that a result that holds
+    /// fewer samples than its input, such as an average, takes its own time.
+    Stamps find_stamps(Buffered &b, const ReserveStamps &reserve);
+
+    /// @brief the truncations since the last take_truncations.
+    std::vector<Truncation> truncations;
 
     /// @brief returns data in the data type of the channel of key.
     [[nodiscard]] std::pair<Series, x::errors::Error>
@@ -179,8 +226,9 @@ class State {
 
     /// @brief drops each buffered series but the newest of its channel and those that
     /// time the newest series of another channel. It drops a clock that the program
-    /// does not name once it times no such series.
-    void clear_reads();
+    /// does not name once it times no such series. now is the stamp of the cycle, which
+    /// each series with no time that it keeps takes as its arrival.
+    void clear_reads(x::telem::Timestamp now);
 
     /// @brief the number of a group that no key is in.
     static constexpr auto NO_GROUP = std::numeric_limits<size_t>::max();
@@ -299,8 +347,13 @@ public:
 
     /// @brief buffers each series of frame for reading, and moves it out of frame. A
     /// series with clock zero and a time group keeps the time that the writer of frame
-    /// gave the group in frame.
+    /// gave the group in frame. It records a truncation for the first float series of
+    /// each channel that the program reads as an integer.
     void ingest(const x::telem::Frame &frame);
+
+    /// @brief returns and clears the truncations that ingest recorded, at most one for
+    /// each channel until a reset.
+    [[nodiscard]] std::vector<Truncation> take_truncations();
 
     std::pair<x::telem::MultiSeries, bool> read_value(types::ChannelKey key);
 
@@ -325,6 +378,11 @@ public:
     /// or "channel <key>" when no digest names it.
     [[nodiscard]] std::string channel_text(types::ChannelKey key) const;
 
+    /// @brief returns the error of the conversion of ser to the data type of the
+    /// channel of key, or nil when it converts.
+    [[nodiscard]] x::errors::Error
+    conversion_error(types::ChannelKey key, const x::telem::Series &ser) const;
+
     void write_channel_u8(types::ChannelKey key, uint8_t value);
     void write_channel_u16(types::ChannelKey key, uint16_t value);
     void write_channel_u32(types::ChannelKey key, uint32_t value);
@@ -337,9 +395,29 @@ public:
     void write_channel_f64(types::ChannelKey key, double value);
     void write_channel_bool(types::ChannelKey key, bool value);
 
-    /// @brief returns the buffered reads of key, with the buffered time of each clock
-    /// that its data carries, and the group time and writer of each series.
+    /// @brief returns the buffered reads of key, and the writer of each series.
     Read read_series(types::ChannelKey key);
+
+    /// @brief returns the time of the series of key at position i of its buffered
+    /// reads: the time series of its clock that holds its alignments, else the time
+    /// that its writer gave its group, else the stamps of its arrival. The stamps of
+    /// the arrival are made with reserve on the first ask, and kept until the series is
+    /// dropped. Nullopt when the time of the series is not buffered, or i is out of
+    /// range.
+    [[nodiscard]] std::optional<Time>
+    time_of(types::ChannelKey key, size_t i, const ReserveStamps &reserve);
+
+    /// @brief returns the stamp of the sample that a read of key gives, as time_of
+    /// times it, or zero when key has no sample or its time is not buffered. Stamps of
+    /// an arrival are made with the function of set_reserve_stamps. The arrival of a
+    /// sample from an earlier cycle is the stamp of that cycle.
+    [[nodiscard]] x::telem::Timestamp read_stamp(types::ChannelKey key);
+
+    /// @brief sets the function that read_stamp makes stamps of an arrival with. Call
+    /// it before each call into the program in a cycle.
+    void set_reserve_stamps(ReserveStamps reserve) {
+        this->reserve = std::move(reserve);
+    }
 
     /// @brief buffers data and time as write_value does, and returns its error.
     [[nodiscard]] x::errors::Error

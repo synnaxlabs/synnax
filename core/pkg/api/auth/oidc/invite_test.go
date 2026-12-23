@@ -315,6 +315,23 @@ var _ = Describe("OIDC invites", func() {
 			Expect(MustSucceed(authSvc.Authenticate(ctx, next)).Subject).
 				To(Equal(carol.ResourceID()))
 		})
+		It("Should hand the account's picture over once redeemed", func(
+			ctx SpecContext,
+		) {
+			sub := uuid.New().String()
+			linkAccount(ctx, bobToken, sub)
+			token := create(ctx).Token
+			for len(pictures) > 0 {
+				Expect(pictures).To(Receive())
+			}
+			Expect(redeem(ctx, token, grantAccount(sub))).Error().
+				To(MatchError(ContainSubstring("linked to another user")))
+			Expect(pictures).ToNot(Receive())
+			MustSucceed(redeem(ctx, token, grantAccount(uuid.New().String())))
+			var l oidc.Link
+			Expect(pictures).To(Receive(&l))
+			Expect(l.User).To(Equal(carol.Key))
+		})
 		It(
 			"Should bring in an account that user creation refuses",
 			func(ctx SpecContext) {

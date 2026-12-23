@@ -91,10 +91,7 @@ channel.
 
 The Console creates the channels. For the server `Pump skid PLC`, a `float32` holding
 register at address 0 gives `Pump_skid_PLC_holding_register_input_0_f32`, and a coil at
-address 3 gives `Pump_skid_PLC_coil_input_3`. The new channels use the index channel of
-the channels of the task. A task with none uses the index channel of the other reads of
-the server. When there is none, the Console creates the index channel
-`Pump_skid_PLC_time`.
+address 3 gives `Pump_skid_PLC_coil_input_3`.
 
 <Video id="hardware/modbus/read-task" label="Create and start a Modbus read task" />
 

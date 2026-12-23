@@ -225,20 +225,15 @@ var _ = Describe("State.Check", func() {
 			})
 		})
 	}
-	// checking starts the Check of segment of key at the stamp at, waits until it is
-	// the nth entry of the log that holds a Check, and returns its records and the
+	// checking starts the Check of segment 3 of key 6 at the stamp at, waits until it
+	// is the only entry of the log that holds a Check, and returns its records and the
 	// channel of its result.
-	checking := func(
-		segment uint64,
-		key uint32,
-		at int64,
-		n int,
-	) ([]log.Record, chan error) {
+	checking := func(at int64) ([]log.Record, chan error) {
 		GinkgoHelper()
 		done := make(chan error, 1)
-		go func() { done <- s.Check(&log.Check{Segment: segment, Key: key, At: at}) }()
-		Eventually(checkEntries).Should(HaveLen(n))
-		return checkEntries()[n-1], done
+		go func() { done <- s.Check(&log.Check{Segment: 3, Key: 6, At: at}) }()
+		Eventually(checkEntries).Should(HaveLen(1))
+		return checkEntries()[0], done
 	}
 	stale := func(message string) OmegaMatcher {
 		return SatisfyAll(
@@ -249,7 +244,7 @@ var _ = Describe("State.Check", func() {
 
 	It("Should log the Check in its own entry, and return once the entry applies",
 		func() {
-			records, done := checking(3, 6, 30, 1)
+			records, done := checking(30)
 			Expect(records).To(Equal([]log.Record{
 				&log.Check{Segment: 3, Key: 6, At: 30},
 			}))
@@ -262,7 +257,7 @@ var _ = Describe("State.Check", func() {
 
 	It("Should return the error of the log that refused its entry", func() {
 		errFull := errors.New("disk full")
-		records, done := checking(3, 6, 30, 1)
+		records, done := checking(30)
 		Expect(s.Refused(records, errFull)).To(Succeed())
 		Eventually(done).Should(Receive(MatchError(errFull)))
 		Expect(segments(s.Channel(6))[0].Checked).To(BeFalse())
@@ -285,7 +280,7 @@ var _ = Describe("State.Check", func() {
 		go func() { done <- s.Check(&log.Check{Segment: 3, Key: 6, At: 30}) }()
 		Eventually(done).Should(Receive(stale("segment 3 no longer reaches 30")))
 		Expect(checkEntries()).To(BeEmpty())
-		records, done := checking(3, 6, 20, 1)
+		records, done := checking(20)
 		Expect(a.durable(records)).To(Succeed())
 		Eventually(done).Should(Receive(Succeed()))
 		Expect(segments(s.Channel(6))[0].Checked).To(BeTrue())
@@ -310,7 +305,7 @@ var _ = Describe("State.Check", func() {
 	It("Should log the Check of a segment that the claim of a delete of its key "+
 		"does not reach", func() {
 		d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 100, 200))
-		records, done := checking(3, 6, 30, 1)
+		records, done := checking(30)
 		Expect(a.durable(records)).To(Succeed())
 		Eventually(done).Should(Receive(Succeed()))
 		Expect(d.Release()).To(Succeed())
@@ -329,7 +324,7 @@ var _ = Describe("State.Check", func() {
 
 	It("Should hold a second Check until the one in flight applies, then check it "+
 		"on the state that the first leaves", func() {
-		records, done := checking(3, 6, 30, 1)
+		records, done := checking(30)
 		second := make(chan error, 1)
 		go func() { second <- s.Check(&log.Check{Segment: 3, Key: 6, At: 30}) }()
 		Consistently(second, 20*time.Millisecond).ShouldNot(Receive())
@@ -346,7 +341,7 @@ var _ = Describe("State.Check", func() {
 		"Should hold a delete of the key or the clock of the segment until the Check "+
 			"applies",
 		func(key uint32) {
-			records, done := checking(3, 6, 30, 1)
+			records, done := checking(30)
 			began := make(chan *state.Delete, 1)
 			go func() {
 				defer GinkgoRecover()

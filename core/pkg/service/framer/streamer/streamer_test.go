@@ -896,8 +896,11 @@ var _ = Describe("Streamer", Ordered, func() {
 				Channel:     channelSvc,
 				Calculation: calc,
 				Now: func() telem.TimeStamp {
+					// A count before the load would let a spec move the time in
+					// between.
+					now := telem.TimeStamp(s.now.Load())
 					s.reads.Add(1)
-					return telem.TimeStamp(s.now.Load())
+					return now
 				},
 			}))
 			cfg.Keys = channel.Keys{s.video, s.number}
@@ -1703,11 +1706,12 @@ var _ = Describe("Streamer", Ordered, func() {
 			}
 		}
 
-		// write writes count frames of size samples, one second apart, after the first
+		// write writes count frames of 4 samples, one second apart, after the first
 		// skip samples of src, and returns the stamps of the samples that a stream
 		// with factor keeps.
-		write := func(src source, skip, count, size int, factor uint32) []telem.TimeStamp {
+		write := func(src source, skip, count int, factor uint32) []telem.TimeStamp {
 			GinkgoHelper()
+			const size = 4
 			var kept []telem.TimeStamp
 			for i := range count {
 				stamps := make([]telem.TimeStamp, size)
@@ -1900,7 +1904,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					DownsampleFactor: factor,
 				}
 				_, outlet := open(ctx, cfg)
-				written := write(src, 0, 50, 4, factor)
+				written := write(src, 0, 50, factor)
 				stamps := make([]telem.TimeStamp, 0, len(written))
 				for _, res := range receive(
 					outlet, len(written), calcsOf(src, cfg.Keys)...,
@@ -1939,7 +1943,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				Keys:         channel.Keys{src.sum, src.double},
 				ThrottleRate: slow,
 			})
-			written := write(src, 0, 50, 4, 1)
+			written := write(src, 0, 50, 1)
 			for _, res := range receive(
 				outlet, len(written), src.sum, src.double,
 			) {
@@ -1956,7 +1960,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				Keys:         channel.Keys{src.index, src.input},
 				ThrottleRate: slow,
 			})
-			written := write(src, 0, 50, 4, 1)
+			written := write(src, 0, 50, 1)
 			inlet.Inlet() <- streamer.Config{
 				Keys:         channel.Keys{src.index, src.sum},
 				AckRequested: true,
@@ -1970,7 +1974,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			}).WithTimeout(5 * time.Second).
 				WithPolling(time.Millisecond).
 				Should(Succeed())
-			added := write(src, 200, 50, 4, 1)
+			added := write(src, 200, 50, 1)
 			for _, res := range receive(outlet, len(added), src.sum) {
 				expectTimed(Default, src, res)
 				stamps = append(stamps, shown(src, res)...)
@@ -1990,7 +1994,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			// The relay hands each frame to its streamers in the order that they
 			// opened, so the probe gets each one last.
 			_, probe := open(ctx, streamer.Config{Keys: channel.Keys{src.sum}})
-			written := write(src, 0, 5, 4, 1)
+			written := write(src, 0, 5, 1)
 			receive(probe, len(written), src.sum)
 			inlet.Inlet() <- streamer.Config{
 				Keys:         channel.Keys{src.index, src.input},
@@ -2017,7 +2021,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			// The throttle joins the five frames of the calculation.
 			Expect(responses).To(BeNumerically("<", 5))
 			Expect(stamps).To(Equal(written))
-			added := write(src, len(written), 5, 4, 1)
+			added := write(src, len(written), 5, 1)
 			after := make([]telem.TimeStamp, 0, len(added))
 			for _, res := range receive(outlet, len(added), src.input) {
 				Expect(res.Frame.Get(src.sum).Series).To(BeEmpty())

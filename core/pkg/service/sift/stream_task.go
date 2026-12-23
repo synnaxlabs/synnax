@@ -102,7 +102,7 @@ func (t *streamTask) open(
 ) (run func(context.Context) error, err error) {
 	// Data written once the task reports that it started must reach Sift.
 	start := telem.Now()
-	env, err := retrieveEnvironment(ctx, t.factoryCfg, *t.cfg.Device, t.task.Rack)
+	env, err := retrieveEnvironment(ctx, t.factoryCfg, *t.cfg.Device, *t.task.Rack)
 	if err != nil {
 		return nil, err
 	}

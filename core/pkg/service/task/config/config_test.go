@@ -987,8 +987,7 @@ var _ = Describe("Service", func() {
 						},
 					))
 					reconcile = func(context.Context, gorp.Tx, *arctask.Config) error {
-						Fail("ran the reconcile hook outside Normalize")
-						return nil
+						return errors.New("ran the reconcile hook outside Normalize")
 					}
 					key := MustSucceed(reconcileTasks.Create(ctx, reconciling,
 						msgpack.EncodedJSON{"arc_key": uuid.New().String()},
@@ -1017,8 +1016,7 @@ var _ = Describe("Service", func() {
 		BeforeEach(func(ctx SpecContext) {
 			upgrade = func(*arctask.Config) {}
 			reconcile = func(context.Context, gorp.Tx, *arctask.Config) error {
-				Fail("ran the reconcile hook in Decode")
-				return nil
+				return errors.New("ran the reconcile hook in Decode")
 			}
 			configDB := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(configDB.Run)

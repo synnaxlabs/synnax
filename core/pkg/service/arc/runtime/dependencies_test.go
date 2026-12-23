@@ -78,6 +78,32 @@ var _ = Describe("Dependencies", Ordered, func() {
 		return create(ctx, channel.Channel{Name: name, Virtual: true, DataType: dt})
 	}
 
+	Describe("RetrieveDataTypes", func() {
+		It("Should return the types of the channels that exist", func(ctx SpecContext) {
+			read := createVirtual(ctx, "typed_read", telem.Float32T)
+			written := createVirtual(ctx, "typed_write", telem.Int64T)
+			prog := program("node", "on", types.Channels{
+				Read: map[uint32]string{
+					uint32(read.Key()): read.Name,
+					999999:             "nonexistent",
+				},
+				Write: map[uint32]string{uint32(written.Key()): written.Name},
+			})
+			Expect(runtime.RetrieveDataTypes(ctx, db, channelSvc, prog)).
+				To(Equal(map[channel.Key]telem.DataType{
+					read.Key():    telem.Float32T,
+					written.Key(): telem.Int64T,
+				}))
+		})
+
+		It("Should return no types for a program with no channels", func(
+			ctx SpecContext,
+		) {
+			prog := program("node", "constant", types.Channels{})
+			Expect(runtime.RetrieveDataTypes(ctx, db, channelSvc, prog)).To(BeEmpty())
+		})
+	})
+
 	Describe("NewDependencies", func() {
 		It("Should build dependencies with read node channels", func(ctx SpecContext) {
 			ch := createVirtual(ctx, "sensor_1", telem.Float32T)
@@ -479,10 +505,10 @@ var _ = Describe("Dependencies", Ordered, func() {
 	})
 
 	Describe("Groups", func() {
-		create := func(ctx SpecContext, ch *channel.Channel, opts ...channel.CreateOption) {
+		create := func(ctx SpecContext, ch *channel.Channel) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, ch, opts...)
+				return channelSvc.NewWriter(tx).Create(ctx, ch)
 			})).To(Succeed())
 		}
 		newIndex := func(ctx SpecContext) *channel.Channel {

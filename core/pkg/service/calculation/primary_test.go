@@ -178,7 +178,13 @@ var _ = Describe("LastSample", func() {
 		}
 		Expect(write("first", 10, 1, 12)).ToNot(Equal(write("second", 200, 13, 20)))
 		d, t := MustSucceed2(
-			calculation.SamplesFrom(ctx, node.Framer, data, seconds(4, 4)[0]),
+			calculation.SamplesFrom(
+				ctx,
+				node.Framer,
+				data,
+				seconds(4, 4)[0],
+				telem.TimeStampMax,
+			),
 		)
 		Expect(d.Unmarshal[float64]()).To(Equal(values(1, 20)))
 		Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(1, 20)))
@@ -259,7 +265,13 @@ var _ = Describe("LastSample", func() {
 			Expect(d.Len()).To(Equal(want.Len()))
 			Expect(t.Len()).To(Equal(want.Len()))
 			from, fromTime := MustSucceed2(
-				calculation.SamplesFrom(ctx, node.Framer, data, telem.TimeStampMax),
+				calculation.SamplesFrom(
+					ctx,
+					node.Framer,
+					data,
+					telem.TimeStampMax,
+					telem.TimeStampMax,
+				),
 			)
 			Expect(from.Data).To(Equal(d.Data))
 			Expect(fromTime.Len()).To(Equal(want.Len()))
@@ -312,7 +324,13 @@ var _ = Describe("LastSample", func() {
 		func(ctx SpecContext) {
 			data, _ := stored(ctx, 20)
 			d, t := MustSucceed2(
-				calculation.SamplesFrom(ctx, node.Framer, data, 86_400*telem.SecondTS),
+				calculation.SamplesFrom(
+					ctx,
+					node.Framer,
+					data,
+					86_400*telem.SecondTS,
+					telem.TimeStampMax,
+				),
 			)
 			Expect(d.Unmarshal[float64]()).To(Equal(values(20, 20)))
 			Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(20, 20)))
@@ -322,7 +340,7 @@ var _ = Describe("LastSample", func() {
 		func(ctx SpecContext, at telem.TimeStamp, oldest int) {
 			data, _ := stored(ctx, 5000)
 			d, t := MustSucceed2(
-				calculation.SamplesFrom(ctx, node.Framer, data, at),
+				calculation.SamplesFrom(ctx, node.Framer, data, at, telem.TimeStampMax),
 			)
 			first := int(t.ValueAt[telem.TimeStamp](0) / telem.SecondTS)
 			Expect(first).To(BeNumerically("<=", oldest))
@@ -340,7 +358,13 @@ var _ = Describe("LastSample", func() {
 		func(ctx SpecContext, before, after telem.Series, first int, want telem.Series) {
 			data := retyped(ctx, before, after, want.DataType)
 			d, t := MustSucceed2(
-				calculation.SamplesFrom(ctx, node.Framer, data, telem.SecondTS),
+				calculation.SamplesFrom(
+					ctx,
+					node.Framer,
+					data,
+					telem.SecondTS,
+					telem.TimeStampMax,
+				),
 			)
 			Expect(d.DataType).To(Equal(want.DataType))
 			Expect(d.Data).To(Equal(want.Data))
@@ -368,12 +392,30 @@ var _ = Describe("LastSample", func() {
 			const n = 1<<16 + 10_000
 			data, _ := stored(ctx, n)
 			_, t := MustSucceed2(
-				calculation.SamplesFrom(ctx, node.Framer, data, telem.SecondTS),
+				calculation.SamplesFrom(
+					ctx,
+					node.Framer,
+					data,
+					telem.SecondTS,
+					telem.TimeStampMax,
+				),
 			)
 			Expect(t.Len()).To(BeNumerically(">=", 1<<16))
 			Expect(t.Len()).To(BeNumerically("<", n))
 			Expect(t.ValueAt[telem.TimeStamp](-1)).To(Equal(n * telem.SecondTS))
 		})
+
+	It("Should return the sample at a stamp that more samples than a live join keeps "+
+		"follow, when the read ends before them", func(ctx SpecContext) {
+		data, _ := stored(ctx, 1<<16+10_000)
+		d, t := MustSucceed2(calculation.SamplesFrom(
+			ctx, node.Framer, data, 100*telem.SecondTS, 103*telem.SecondTS,
+		))
+		first := int(t.ValueAt[telem.TimeStamp](0) / telem.SecondTS)
+		Expect(first).To(BeNumerically("<=", 100))
+		Expect(d.Unmarshal[float64]()).To(Equal(values(first, 102)))
+		Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(first, 102)))
+	})
 
 	It("Should read no further back than 64 MiB of large samples", func(
 		ctx SpecContext,
@@ -384,7 +426,13 @@ var _ = Describe("LastSample", func() {
 		}
 		data := retyped(ctx, telem.NewSeriesV(large...), telem.Series{}, telem.StringT)
 		_, t := MustSucceed2(
-			calculation.SamplesFrom(ctx, node.Framer, data, telem.SecondTS),
+			calculation.SamplesFrom(
+				ctx,
+				node.Framer,
+				data,
+				telem.SecondTS,
+				telem.TimeStampMax,
+			),
 		)
 		Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(7, 70)))
 	})
@@ -403,7 +451,9 @@ var _ = Describe("LastSample", func() {
 		)
 		Expect(d.Len()).To(BeZero())
 		Expect(t.Len()).To(BeZero())
-		d, t = MustSucceed2(calculation.SamplesFrom(ctx, node.Framer, virtual, 1))
+		d, t = MustSucceed2(
+			calculation.SamplesFrom(ctx, node.Framer, virtual, 1, telem.TimeStampMax),
+		)
 		Expect(d.Len()).To(BeZero())
 		Expect(t.Len()).To(BeZero())
 	})

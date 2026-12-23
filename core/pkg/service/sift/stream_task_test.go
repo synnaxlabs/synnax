@@ -226,7 +226,7 @@ var _ = Describe("Stream task", func() {
 		f = openFactory(cfg)
 		t = task.Task{
 			Key:    uuid.New(),
-			Rack:   rackSvc.EmbeddedKey,
+			Rack:   new(rackSvc.EmbeddedKey),
 			Name:   "driver stop",
 			Type:   sift.StreamTaskType,
 			Config: toJSON(streamConfig()),

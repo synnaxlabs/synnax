@@ -168,6 +168,7 @@ func newPartLoadRun(ctx context.Context, sizeCap telem.Size) *partLoadRun {
 		hook:    &partLoadHook{},
 		changes: &partLoadChanges{},
 	}
+	r.watch, r.taken = watchHeads()
 	r.open(ctx)
 	return r
 }
@@ -179,6 +180,7 @@ func (r *partLoadRun) open(ctx context.Context) {
 		partLoadFS{FS: r.disk, hook: r.hook},
 		r.clock,
 		r.sizeCap,
+		r.watch,
 	))
 	r.db.OnHistoryChange(r.changes.add)
 	r.stop = StartRun(r.db.Run)
