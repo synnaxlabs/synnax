@@ -143,7 +143,8 @@ func AddFlags(cmd *cobra.Command) {
 		defaultDiskReserve,
 		"Free disk space in megabytes at which the Core stops saving telemetry. Live "+
 			"values and control go on, and saving starts again once the disk has room. "+
-			"Zero never stops it. The default on a disk under 20 GB is 5 % of the disk",
+			"Zero never stops it and never warns. The default on a disk under 20 GB is "+
+			"5 % of the disk",
 	)
 	cmd.Flags().Bool(
 		FlagStopOnStdinClose,

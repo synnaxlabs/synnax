@@ -116,7 +116,8 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to the OS file system, or to memory when InMemory is true.
 	TSFS xfs.FS
-	// Clock is the clock that the time-series engine reads the time from.
+	// Clock is the clock that the time-series engine and the watch of the free space
+	// read the time from.
 	//
 	// [OPTIONAL] - Defaults to the clock of the engine.
 	Clock xtime.Clock
@@ -176,7 +177,8 @@ type LayerConfig struct {
 	// [OPTIONAL] - Defaults to false.
 	UpdateDisabled *bool
 	// DiskReserve is the free space of the disk of the time-series engine at which
-	// saving stops. It starts again at 1.25 times the reserve. Zero never stops it.
+	// saving stops. It starts again at 1.25 times the reserve. Zero never stops saving
+	// and never reports a disk that fills.
 	//
 	// [OPTIONAL] - Defaults to the smaller of 1 GB and 5 % of the disk. A Layer with
 	// InMemory true never stops saving.
@@ -188,13 +190,13 @@ type LayerConfig struct {
 	// [OPTIONAL] - Defaults to 500 ms. Zero means the default.
 	GorpWaitWarning time.Duration
 	// ErrorHandler gets each error that the time-series engine survives and no call
-	// returns. It must not block.
+	// returns, a DiskFullError, and a DiskLowError. It must not block.
 	//
-	// [OPTIONAL] - Defaults to the engine's log of the error at the Error level.
+	// [OPTIONAL] - Defaults to a log of the error at the Error level.
 	ErrorHandler func(error)
 	// ClearHandler gets the marker of each kind of fault of ErrorHandler that cleared,
 	// such as cesium.ErrCheckpointFailed, which it also gets at the first checkpoint of
-	// each open. It must not block.
+	// each open, ErrDiskFull, or ErrDiskLow. It must not block.
 	//
 	// [OPTIONAL] - Defaults to none.
 	ClearHandler func(error)
@@ -453,10 +455,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	return l, nil
 }
 
-// Run runs the time-series engine and the Gorp DB until ctx ends or one of them fails,
-// then waits for both to stop and returns the first error. Writes to the engine, its
-// streamers, and the opening of Gorp tables with indexes or references need Run to
-// run. Call Run once.
+// Run runs the time-series engine, the Gorp DB, and the watch of the free space until
+// ctx ends or one of them fails, then waits for all to stop and returns the first
+// error. Writes to the engine, its streamers, and the opening of Gorp tables with
+// indexes or references need Run to run. Call Run once.
 func (s *Layer) Run(ctx context.Context) error {
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error { return s.TS.Run(ctx) })

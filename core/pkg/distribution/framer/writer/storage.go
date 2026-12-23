@@ -266,16 +266,16 @@ func pickedClocks(ws []*clockWriter, shared *cesium.Writer) (PickedClocks, error
 	return picked, nil
 }
 
-// storageGroup returns the storage group of c, a handle of the session of cfg that has
-// no writer yet. A group is adaptive when cfg has no time groups and no source, so a
-// frame can hold some of its channels.
+// storageGroup returns the storage group of c, a handle of the session of cfg. A group
+// is adaptive when cfg has no time groups and no source, so a frame can hold some of
+// its channels. A handle whose stored writer picked a clock streams over that clock.
 func (cs *controls) storageGroup(cfg Config, c *clockWriter) cesium.Group {
 	g := cesium.Group{
 		Keys:     c.member.keys,
 		TimeOf:   uint32(cfg.TimeOf),
 		Adaptive: cfg.TimeOf == 0 && len(cfg.TimeGroups) == 0,
 	}
-	if cfg.Mode == ModeStreamOnly && cfg.TimeOf == 0 {
+	if cfg.Mode == ModeStreamOnly {
 		g.Clock = c.clock
 	}
 	if c.group.source != nil {
