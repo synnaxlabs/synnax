@@ -1,12 +1,3 @@
-// Copyright 2026 Synnax Labs, Inc.
-//
-// Use of this software is governed by the Business Source License included in the file
-// licenses/BSL.txt.
-//
-// As of the Change Date specified in that file, in accordance with the Business Source
-// License, use of this software will be governed by the Apache License, Version 2.0,
-// included in the file licenses/APL.txt.
-
 /**
  * Name: LabJackM.h
  * Desc: Header file describing C-style exposed
@@ -17,7 +8,7 @@
 #ifndef LAB_JACK_M_HEADER
 #define LAB_JACK_M_HEADER
 
-#define LJM_VERSION 1.2302
+#define LJM_VERSION 1.2304
 	// Format: xx.yyzz
 	// xx is the major version (left of the decimal).
 	// yy is the minor version (the two places to the right of the decimal).

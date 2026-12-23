@@ -25,6 +25,9 @@ cc_library(
     ],
 )
 
+# LabJackM.h is an exact copy from LJM 1.2304, which LabJack publishes under the MIT
+# license in LICENSE. LabJackMModbusMap.h states its own version, that of the LJM
+# constants.
 cc_library(
     name = "ljm_official",
     srcs = [],
