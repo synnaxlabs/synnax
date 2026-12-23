@@ -13,7 +13,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"regexp"
 	"uuid"
 
@@ -256,7 +258,9 @@ var _ = Describe("Fixture", func() {
 					{Key: number, Name: name, DataType: telem.Float64T},
 				},
 			}))
-			want := MustSucceed(os.ReadFile(path))
+			want := MustSucceed(fs.ReadFile(
+				os.DirFS(filepath.Dir(path)), filepath.Base(path),
+			))
 			Expect(numberUUIDs(out)).To(MatchJSON(want))
 		}
 		expectFixture(

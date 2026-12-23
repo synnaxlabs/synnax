@@ -1098,10 +1098,9 @@ var _ = Describe("Service", func() {
 		It("Should finish the change of an older entry with its old data", func(
 			ctx SpecContext,
 		) {
-			reconcile = func(context.Context, gorp.Tx, *arctask.Config) error {
+			reconcile = infallible(func(*arctask.Config) {
 				Expect(migrated).ToNot(BeEmpty())
-				return nil
-			}
+			})
 			arcKey := uuid.New().String()
 			older := MustSucceed(decoding.Decode(ctx, 0, msgpack.EncodedJSON{
 				"module": arcKey,

@@ -926,7 +926,8 @@ var _ = Describe("Cutover", func() {
 						Run(ctx, tx, alamos.Instrumentation{})
 				})).To(Succeed())
 				first := read(ctx, key)
-				got := []part{partOf(first)}
+				got := make([]part, 0, 1+len(added))
+				got = append(got, partOf(first))
 				for _, k := range added {
 					c := read(ctx, k)
 					Expect(c.SampleRate).To(Equal(first.SampleRate))

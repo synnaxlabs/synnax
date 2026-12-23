@@ -663,7 +663,7 @@ var _ = Describe("ResolveReadConfig", func() {
 				resolved, cfg, _ := resolveSplit(ctx, staged(ctx, v4.ReadEndpoint{
 					Key: "ep", Index: index, Fields: fields,
 				}), found)
-				got := []reads{}
+				got := make([]reads, 0, 1+len(resolved.Further))
 				for _, c := range append([]v5.ReadConfig{cfg}, resolved.Further...) {
 					Expect(check(ctx, resolved.ICD, c, found)).To(Succeed())
 					Expect(c.Endpoints).To(HaveLen(1))

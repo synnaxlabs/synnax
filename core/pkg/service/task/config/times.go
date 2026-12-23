@@ -119,7 +119,7 @@ type SplitTask func(
 func (split SplitTask) Store[E any, PE interface {
 	*E
 	gorp.Entry[uuid.UUID]
-	SetKey(uuid.UUID)
+	SetKey(key uuid.UUID)
 }](ctx context.Context, tx gorp.Tx, from uuid.UUID, parts []E) error {
 	if len(parts) == 0 {
 		return nil
