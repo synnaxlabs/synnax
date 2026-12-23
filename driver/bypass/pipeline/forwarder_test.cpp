@@ -23,7 +23,6 @@
 #include <string_view>
 #include <thread>
 #include <type_traits>
-#include <unordered_map>
 #include <utility>
 
 #include "gtest/gtest.h"
@@ -7225,7 +7224,7 @@ TEST_F(ForwarderSpoolTest, SpillsFramesBeforeAChangeWithTheFilterBeforeIt) {
 }
 
 /// @brief a Core that refuses a frame on channel 1 older than the last one it took, as
-/// the Core refuses an index out of order.
+/// the Core refuses times out of order.
 class OrderedCore final : public ::driver::pipeline::WriterFactory {
     std::mutex mu;
     x::telem::Timestamp last{0};
@@ -7265,10 +7264,7 @@ class OrderedCore final : public ::driver::pipeline::WriterFactory {
                 }
                 this->others_only = false;
                 if (series.time_range.start < this->core.last)
-                    return x::errors::Error(
-                        x::errors::VALIDATION,
-                        "index out of order"
-                    );
+                    return x::errors::Error(x::errors::VALIDATION, "time out of order");
                 this->core.last = series.time_range.start;
                 this->core.values.push_back(series.at<float>(0));
             }
@@ -7296,7 +7292,7 @@ class OrderedCore final : public ::driver::pipeline::WriterFactory {
                 --this->core.refuse_commits;
                 this->core.values.resize(this->committed_size);
                 this->core.last = this->committed_last;
-                return x::errors::Error(x::errors::VALIDATION, "index out of order");
+                return x::errors::Error(x::errors::VALIDATION, "time out of order");
             }
             this->committed_size = this->core.values.size();
             this->committed_last = this->core.last;
@@ -7840,7 +7836,7 @@ TEST_F(ForwarderSpoolTest, SkipsTheRefusedFramesOfAStoredRangeWithOneReopen) {
     ASSERT_NIL(forwarder.close());
 }
 
-/// @brief it should skip the refused index group of the later frames in the stored
+/// @brief it should skip the refused time group of the later frames in the stored
 /// range of that group with a few reopens, not two for each frame of several groups.
 TEST_F(ForwarderSpoolTest, SkipsARefusedGroupOfAStoredRangeWithFewReopens) {
     const auto core = std::make_shared<OrderedCore>();
@@ -7889,7 +7885,7 @@ TEST_F(ForwarderSpoolTest, SkipsARefusedGroupOfAStoredRangeWithFewReopens) {
     ASSERT_NIL(forwarder.close());
 }
 
-/// @brief it should send the samples of a refused index group that come after its
+/// @brief it should send the samples of a refused time group that come after its
 /// stored range, when another group of the same frame starts in that range.
 TEST_F(ForwarderSpoolTest, SendsARefusedGroupPastItsStoredRange) {
     const auto core = std::make_shared<OrderedCore>();
@@ -7980,9 +7976,9 @@ TEST_F(ForwarderSpoolTest, SkipsRefusedFramesOneByOneWhenTheStoredReadFails) {
     ASSERT_NIL(forwarder.close());
 }
 
-/// @brief it should send a refused replayed frame of several index groups again one
+/// @brief it should send a refused replayed frame of several time groups again one
 /// group at a time, and drop only the groups that the Core refuses.
-TEST_F(ForwarderSpoolTest, KeepsTheValidIndexGroupsOfARefusedFrame) {
+TEST_F(ForwarderSpoolTest, KeepsTheValidTimeGroupsOfARefusedFrame) {
     const auto core = std::make_shared<OrderedCore>();
     const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     Forwarder forwarder(
@@ -8014,9 +8010,9 @@ TEST_F(ForwarderSpoolTest, KeepsTheValidIndexGroupsOfARefusedFrame) {
     ASSERT_TRUE(this->spool->segments().empty());
 }
 
-/// @brief it should wait for an index group of a refused frame that another writer
+/// @brief it should wait for a time group of a refused frame that another writer
 /// holds, and send it once the hold ends, instead of dropping it as refused.
-TEST_F(ForwarderSpoolTest, WaitsForAHeldIndexGroupOfARefusedFrame) {
+TEST_F(ForwarderSpoolTest, WaitsForAHeldTimeGroupOfARefusedFrame) {
     const auto core = std::make_shared<OrderedCore>();
     const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
     const auto budget = std::make_shared<Budget>(OutageConfig{}.queue_size);
@@ -8340,7 +8336,7 @@ class ControlCore final : public ::driver::pipeline::WriterFactory {
     std::uint64_t drops = 0;
     std::vector<float> values;
     std::vector<float> left_out;
-    /// @brief the start of the last frame that the Core took, as for a shared index.
+    /// @brief the start of the last frame that the Core took, as for a shared channel.
     x::telem::Timestamp last{0};
     /// @brief the start of each frame that the Core took.
     std::set<x::telem::Timestamp> starts;
@@ -8401,12 +8397,12 @@ class ControlCore final : public ::driver::pipeline::WriterFactory {
                     this->core.cv.notify_all();
                     return this->refusal;
                 }
-                // As on the Core, a frame older than the last one on the index ends
+                // As on the Core, a frame older than the last one on the channel ends
                 // the stream.
                 if (start < this->core.last) {
                     this->refusal = x::errors::Error(
                         x::errors::VALIDATION,
-                        "index out of order"
+                        "time out of order"
                     );
                     this->core.cv.notify_all();
                     return this->refusal;
@@ -8838,7 +8834,7 @@ class SteppedCore final : public ::driver::pipeline::WriterFactory {
             if (series.time_range.start <= this->core.last) {
                 this->err = this->took ? x::errors::Error(
                                              x::errors::VALIDATION,
-                                             "index out of order"
+                                             "time out of order"
                                          )
                                        : x::errors::Error(x::errors::OVERLAP, "");
                 return x::errors::NIL;
@@ -8900,7 +8896,7 @@ TEST(ForwarderTest, GoesOnWithNoSpoolWhenTheClockOfTheHostStepsBack) {
     EXPECT_EQ(forwarder.dropped().total(), 5);
     EXPECT_TRUE(std::ranges::any_of(warnings->snapshot(), [](const auto &w) {
         return w.first == "The Core refused frames" &&
-               w.second.contains("index out of order") &&
+               w.second.contains("time out of order") &&
                w.second.contains("Dropped 1 frame");
     }));
     ASSERT_NIL(forwarder.close());
@@ -8966,7 +8962,7 @@ TEST_F(ForwarderSpoolTest, StopsWhenTheCoreRefusesAFrameOfEachWriter) {
 }
 
 /// @brief it should go on after the Core refuses a frame of a writer that takes a
-/// shared index, when another writer sent a later frame first.
+/// shared channel, when another writer sent a later frame first.
 TEST_F(ForwarderSpoolTest, GoesOnAfterTheCoreRefusesALateFrameOfATaker) {
     const auto core = std::make_shared<ControlCore>();
     const auto high_warnings = std::make_shared<Warnings>();

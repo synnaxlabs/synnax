@@ -731,7 +731,7 @@ TEST(HTTPReadTask, DropsRepeatedTimestamp) {
 
 /// @brief it should warn when the time field of an endpoint stops increasing for the
 /// stall delay.
-TEST(HTTPReadTask, WarnsWhenIndexTimestampStalls) {
+TEST(HTTPReadTask, WarnsWhenTheTimestampStalls) {
     testutil::Server server(
         testutil::ServerConfig{
             .routes = {route("/api/data", R"({"value": 1.5, "time": 1700000000})")}

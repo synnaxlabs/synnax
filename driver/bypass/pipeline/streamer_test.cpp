@@ -11,7 +11,6 @@
 #include <chrono>
 #include <future>
 #include <memory>
-#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <thread>

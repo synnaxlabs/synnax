@@ -191,11 +191,11 @@ public:
     /// channel of that message to fr, and one time for each of its groups. A group
     /// takes no sample when the multiplexors of payload select none of its fields,
     /// when the decoder cannot decode one of its fields, or when the decoder cannot
-    /// decode the time field. A virtual channel whose field the decoder
-    /// cannot decode takes no sample. failures lists the fields that the decoder could
-    /// not decode. A group whose time comes from a field also takes no sample when the
-    /// time is at or before the last one the reader wrote for it, because the Core
-    /// rejects times that do not strictly increase. drops lists these groups.
+    /// decode the time field. A virtual channel whose field the decoder cannot decode
+    /// takes no sample. failures lists the fields that the decoder could not decode. A
+    /// group whose time comes from a field also takes no sample when the time is at or
+    /// before the last one the reader wrote for it, because the Core rejects times that
+    /// do not strictly increase. drops lists these groups.
     /// @param cap the capacity of each series and time that read adds to fr. A series
     /// or a time that fr already holds takes the sample instead, and must have room
     /// for it.
