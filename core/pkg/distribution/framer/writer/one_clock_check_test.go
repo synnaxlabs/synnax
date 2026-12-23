@@ -247,7 +247,7 @@ var _ = Describe("One clock check", func() {
 		}
 		var r writer.Response
 		Eventually(ctx, res.Outlet()).Should(Receive(&r))
-		Expect(r.Err).To(MatchError(ContainSubstring("index out of order")))
+		Expect(r.Err).To(MatchError(ContainSubstring("time out of order")))
 		// The first error sticks, so the set authority does not run.
 		req.Inlet() <- writer.Request{
 			Command: writer.CommandSetAuthority,
@@ -255,7 +255,7 @@ var _ = Describe("One clock check", func() {
 		}
 		Eventually(ctx, res.Outlet()).Should(Receive(&r))
 		Expect(r.Command).To(Equal(writer.CommandSetAuthority))
-		Expect(r.Err).To(MatchError(ContainSubstring("index out of order")))
+		Expect(r.Err).To(MatchError(ContainSubstring("time out of order")))
 		req.Close()
 		Eventually(ctx, res.Outlet()).Should(BeClosed())
 		written := MustSucceed(waiting.Write(ctx, waiting.frame(keys, 20, 21)))
