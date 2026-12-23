@@ -138,14 +138,16 @@ TEST(JoinSeriesCheck, KeepsEachValueWithItsTimeForAnyMixOfSeries) {
         // A trial has one clock and one data type in every second case.
         const bool even = pick(2) == 0;
         std::vector<std::vector<Part>> frames(3);
-        std::uint64_t alignment = 0;
+        // Alignments on two clocks do not compare, so each clock counts its own.
+        std::vector<std::uint64_t> next(3);
         std::int64_t stamp = 1;
         std::vector<Sample> want;
         for (auto &parts: frames)
             for (int i = pick(4); i >= 0; i--) {
+                const int clock = even ? 0 : pick(3);
                 Part p{
-                    .alignment = alignment,
-                    .clock = even ? CLOCK : CLOCK + static_cast<std::uint32_t>(pick(3)),
+                    .alignment = next[clock],
+                    .clock = CLOCK + static_cast<std::uint32_t>(clock),
                     .wide = !even && pick(4) == 0,
                 };
                 for (int j = pick(3); j >= 0; j--) {
@@ -153,7 +155,7 @@ TEST(JoinSeriesCheck, KeepsEachValueWithItsTimeForAnyMixOfSeries) {
                     want.emplace_back(stamp, stamp);
                     stamp += 1 + pick(3);
                 }
-                alignment += p.stamps.size() + pick(3);
+                next[clock] += p.stamps.size() + pick(3);
                 parts.push_back(p);
             }
         SCOPED_TRACE(testing::Message() << "trial " << trial);
