@@ -455,9 +455,11 @@ func (s *Service[R, W, PR, PW]) checkWriteStart(
 	if err := s.checkWrite(ctx, snap, cfg, nil); err != nil {
 		return err
 	}
-	if err := s.writes.CheckBound(ctx, snap, s.writesOf(cfg)); err != nil ||
-		s.writeStart == nil {
+	if err := s.writes.CheckBound(ctx, snap, s.writesOf(cfg)); err != nil {
 		return err
+	}
+	if s.writeStart == nil {
+		return nil
 	}
 	return s.writeStart(ctx, snap, cfg)
 }
