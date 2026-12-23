@@ -392,7 +392,9 @@ var _ = Describe("Service", func() {
 			return auth.PasswordProof{Username: username, Password: password}
 		}
 		It("Should reject a wrong proof", func(ctx SpecContext) {
-			Expect(svc.HashProven(ctx, credentials("wrong"), "new")).Error().
+			Expect(
+				svc.HashProven(ctx, credentials("wrong"), "the-new-password"),
+			).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should refuse a short new password after a short stored one proves", func(
@@ -638,7 +640,7 @@ var _ = Describe("Hash slots", func() {
 					Username: known,
 					Password: "synnax-password",
 				}
-				_, err := svc.HashProven(ctx, creds, "new")
+				_, err := svc.HashProven(ctx, creds, "the-new-password")
 				return err
 			},
 			auth.ErrBusy,

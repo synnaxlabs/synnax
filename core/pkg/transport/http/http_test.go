@@ -684,8 +684,11 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/auth/oidc/invite/redeem-password",
 				"",
 				apioidc.RedeemInviteWithPasswordRequest{
-					Token:       "syi_wrong",
-					Credentials: auth.Credentials{Username: "u", Password: "p"},
+					Token: "syi_wrong",
+					Credentials: auth.Credentials{
+						Username: "u",
+						Password: "synnax-password",
+					},
 				},
 			)
 			Expect(string(body)).To(ContainSubstring("invalid credentials"))

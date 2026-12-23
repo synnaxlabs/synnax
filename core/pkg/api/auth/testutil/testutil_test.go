@@ -145,12 +145,12 @@ var _ = Describe("Testutil", func() {
 		It(
 			"Should create a user that logs in with the password",
 			func(ctx SpecContext) {
-				u := services.CreateUser(ctx, "alice", "alice-synnax-password")
+				u := services.CreateUser(ctx, "alice", "synnax-password")
 				Expect(u.Name).To(Equal("alice"))
 				authSvc := services.OpenAuth(ctx, nil)
 				c := auth.Credentials{
 					Username: "alice",
-					Password: "alice-synnax-password",
+					Password: "synnax-password",
 				}
 				session, _ := MustSucceed2(authSvc.LogIn(ctx, passwordProof(c)))
 				Expect(session.Subject).To(Equal(u.ResourceID()))
@@ -196,11 +196,11 @@ var _ = Describe("Testutil", func() {
 		It(
 			"Should return a context whose subject owns the token",
 			func(ctx SpecContext) {
-				u := services.CreateUser(ctx, "dave", "dave-synnax-password")
+				u := services.CreateUser(ctx, "dave", "synnax-password")
 				authSvc := services.OpenAuth(ctx, nil)
 				c := auth.Credentials{
 					Username: "dave",
-					Password: "dave-synnax-password",
+					Password: "synnax-password",
 				}
 				_, token := MustSucceed2(authSvc.LogIn(ctx, passwordProof(c)))
 				authed := Authed(ctx, authSvc, token)

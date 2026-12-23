@@ -142,7 +142,7 @@ var _ = Describe("Writer", func() {
 			stale := MustSucceed(svc.HashProven(
 				ctx,
 				auth.PasswordProof{Username: name, Password: "synnax-password"},
-				"stale",
+				"the-new-password",
 			))
 			Expect(setHash(ctx, alice, hash(svc, "changed-password"))).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -170,7 +170,7 @@ var _ = Describe("Writer", func() {
 			stale := MustSucceed(svc.HashProven(
 				ctx,
 				auth.PasswordProof{Username: name, Password: "synnax-password"},
-				"stale",
+				"the-new-password",
 			))
 			Expect(setHash(ctx, alice, hash(svc, "changed-password"))).To(Succeed())
 			Expect(setHash(ctx, alice, stale)).

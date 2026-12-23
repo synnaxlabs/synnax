@@ -334,7 +334,7 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 	)
 	It("Should promote a user that holds the username", func(ctx SpecContext) {
 		provision(ctx, "old-root", "synnax-password")
-		before := createUser(ctx, "gamma", "x", false)
+		before := createUser(ctx, "gamma", "synnax-password", false)
 		after := provision(ctx, "gamma", "third-password-3")
 		Expect(after.Key).To(Equal(before.Key))
 		Expect(after.RootUser).To(BeTrue())
@@ -343,13 +343,13 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		Expect(findUser(ctx, "old-root").RootUser).To(BeFalse())
 		Expect(rootUsers(ctx)).To(HaveLen(1))
 		MustSucceed(logIn(ctx, "gamma", "third-password-3"))
-		Expect(logIn(ctx, "gamma", "x")).Error().
+		Expect(logIn(ctx, "gamma", "synnax-password")).Error().
 			To(MatchError(auth.ErrInvalidCredentials))
 	})
 	It("Should promote a user that holds the username in another case", func(
 		ctx SpecContext,
 	) {
-		before := createUser(ctx, "Delta", "x", false)
+		before := createUser(ctx, "Delta", "synnax-password", false)
 		after := provision(ctx, "delta", "synnax-password")
 		Expect(after.Key).To(Equal(before.Key))
 		Expect(after.RootUser).To(BeTrue())
@@ -358,7 +358,7 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 	})
 	It("Should broadcast the promotion and the demotion", func(ctx SpecContext) {
 		prev := provision(ctx, "old-root", "synnax-password")
-		next := createUser(ctx, "gamma", "x", false)
+		next := createUser(ctx, "gamma", "synnax-password", false)
 		rec := &Recorder[user.Key, user.Action]{}
 		DeferCleanup(svc.Actions().OnChange(rec.Record))
 		provision(ctx, "gamma", "third-password-3")
@@ -383,10 +383,10 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 	})
 	It("Should demote every stale root", func(ctx SpecContext) {
 		provision(ctx, "root-bootstrap", "synnax-password")
-		createUser(ctx, "stale1", "x", true)
-		createUser(ctx, "stale2", "x", true)
+		createUser(ctx, "stale1", "synnax-password", true)
+		createUser(ctx, "stale2", "synnax-password", true)
 		Expect(rootUsers(ctx)).To(HaveLen(3))
-		provision(ctx, "fresh", "p4")
+		provision(ctx, "fresh", "fourth-password-4")
 		Expect(findUser(ctx, "stale1").RootUser).To(BeFalse())
 		Expect(findUser(ctx, "stale2").RootUser).To(BeFalse())
 		Expect(findUser(ctx, "fresh").RootUser).To(BeTrue())
