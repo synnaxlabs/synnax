@@ -143,21 +143,21 @@ func Launch(ctx context.Context, w io.Writer, cfg Config) error {
 		if err != nil {
 			return err
 		}
-		switch progress {
-		case ProgressServes:
+		if progress == ProgressServes {
 			return nil
-		case ProgressStopped:
+		}
+		if progress == ProgressStopped {
 			return stopError(cfg.Dir, began)
-		case ProgressMoves:
+		}
+		if progress == ProgressMoves {
 			moved = time.Now()
-		case ProgressNone:
-			if time.Since(moved) > cfg.Quiet {
-				return errors.Newf(
-					"the start of the Core shows no progress for %s. %s",
-					cfg.Quiet,
-					logHint,
-				)
-			}
+		}
+		if time.Since(moved) > cfg.Quiet {
+			return errors.Newf(
+				"the start of the Core shows no progress for %s. %s",
+				cfg.Quiet,
+				logHint,
+			)
 		}
 		if state != nil && state.Step != step {
 			step = state.Step

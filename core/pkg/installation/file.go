@@ -66,7 +66,7 @@ func read[T content](dir, name string) (*T, error) {
 	if ok, err := trusted(dir, true); err != nil || !ok {
 		return nil, err
 	}
-	data, err := os.ReadFile(filepath.Join(dir, name))
+	data, err := os.ReadFile(filepath.Clean(filepath.Join(dir, name)))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

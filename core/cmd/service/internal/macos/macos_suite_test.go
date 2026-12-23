@@ -83,7 +83,7 @@ func (l launchctl) set(name string) {
 func (l launchctl) calls() []string {
 	GinkgoHelper()
 	path := filepath.Join(l.dir, "calls")
-	data := MustSucceed(os.ReadFile(path))
+	data := MustSucceed(os.ReadFile(filepath.Clean(path)))
 	Expect(os.Remove(path)).To(Succeed())
 	return strings.Split(strings.TrimSpace(string(data)), "\n")
 }

@@ -186,7 +186,7 @@ var _ = Describe("Run", func() {
 	})
 
 	It("Should return an error that a new start can fix", func(ctx SpecContext) {
-		held := DeferClose(MustSucceed(net.Listen("tcp", ":0")))
+		held := DeferClose(MustSucceed(net.Listen("tcp", "[::]:0")))
 		_, port := MustSucceed2(net.SplitHostPort(held.Addr().String()))
 		write(strings.Replace(valid, ":0", ":"+port, 1))
 		Eventually(run(ctx)).WithContext(ctx).

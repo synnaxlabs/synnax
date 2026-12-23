@@ -336,7 +336,7 @@ const (
 // launchd refuses a file that a user other than root can write.
 func (h Host) writeJob(label, job string) (bool, error) {
 	path := h.jobPath(label)
-	old, err := os.ReadFile(path)
+	old, err := os.ReadFile(filepath.Clean(path))
 	if errors.Skip(err, os.ErrNotExist) != nil {
 		return false, err
 	}

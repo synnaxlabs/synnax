@@ -46,8 +46,7 @@ var _ = Describe("macOS service", func() {
 		if installed {
 			Skip("this computer has the Core service")
 		}
-		_, found, err := service.Lookup()
-		Expect(err).ToNot(HaveOccurred())
+		_, found := MustSucceed2(service.Lookup())
 		Expect(found).To(BeFalse())
 		Expect(service.CheckHold()).To(Succeed())
 		Expect(execute("status")).To(ContainSubstring("Status:  Not installed"))

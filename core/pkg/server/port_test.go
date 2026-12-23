@@ -45,7 +45,8 @@ var _ = Describe("PortInUseError", func() {
 			ContainSubstring("port %d is in use by %s: ", port, inUse.Program),
 			ContainSubstring("bind"),
 		)))
-		MustBeOk(errors.AsType[*net.OpError](inUse.Unwrap()))
+		Expect(MustBeOk(errors.AsType[*net.OpError](inUse.Unwrap())).Op).
+			To(Equal("listen"))
 	})
 
 	It("Should say that the program is not known when it has no name", func() {

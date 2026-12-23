@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service/internal/launch"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -240,7 +241,7 @@ var _ = Describe("ProgressOf", func() {
 
 var _ = Describe("StepText", func() {
 	It("Should describe each step with its own sentence", func() {
-		texts := make(map[string]struct{})
+		texts := make(set.Set[string])
 		for _, step := range []installation.Step{
 			installation.StepConfig,
 			installation.StepData,
@@ -250,7 +251,7 @@ var _ = Describe("StepText", func() {
 		} {
 			text := launch.StepText(step)
 			Expect(text).To(HaveSuffix("."))
-			texts[text] = struct{}{}
+			texts.Add(text)
 		}
 		Expect(texts).To(HaveLen(5))
 	})

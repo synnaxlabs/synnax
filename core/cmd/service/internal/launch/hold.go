@@ -30,7 +30,7 @@ type Gate interface {
 	// TurnOff blocks each start of the service. It does not stop the service.
 	TurnOff() error
 	// TurnOn ends TurnOff, and sets when the operating system starts the service.
-	TurnOn(installation.StartType) error
+	TurnOn(startType installation.StartType) error
 }
 
 // Hold blocks each start of the service until EndHold, and records in the state folder

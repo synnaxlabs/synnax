@@ -139,12 +139,13 @@ var _ = Describe("Core", func() {
 		It("Should report the step that failed", func(ctx SpecContext) {
 			// The Core binds each interface, and macOS lets it share a port that is
 			// bound on one interface only.
-			held := DeferClose(MustSucceed(net.Listen("tcp", ":0")))
+			held := DeferClose(MustSucceed(net.Listen("tcp", "[::]:0")))
 			addr, ok := held.Addr().(*net.TCPAddr)
 			Expect(ok).To(BeTrue())
 			viper.Set(listener.FlagListen, fmt.Sprintf("127.0.0.1:%d", addr.Port))
 			err := newCore(start.CoreConfig{Reporter: reporter}).Run(ctx)
-			MustBeOk(errors.AsType[*server.PortInUseError](err))
+			Expect(MustBeOk(errors.AsType[*server.PortInUseError](err)).Port).
+				To(BeEquivalentTo(addr.Port))
 			reporter.Close(exit.Cause(err))
 			state := MustSucceed(installation.ReadState(dir))
 			Expect(state.Phase).To(Equal(installation.PhaseFailed))

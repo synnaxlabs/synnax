@@ -56,7 +56,7 @@ var _ = Describe("Host", func() {
 	})
 	read := func(path string) string {
 		GinkgoHelper()
-		return string(MustSucceed(os.ReadFile(path)))
+		return string(MustSucceed(os.ReadFile(filepath.Clean(path))))
 	}
 
 	It("Should default to this computer", func() {

@@ -102,8 +102,8 @@ func run(
 		return err
 	}
 	result := make(chan error, 1)
-	// The Core gets no ctx, because a canceled context does not let it stop cleanly.
-	go func() { result <- core.Run(context.Background()) }()
+	// A canceled context does not let the Core stop cleanly.
+	go func() { result <- core.Run(context.WithoutCancel(ctx)) }()
 	select {
 	case err = <-result:
 		return err
