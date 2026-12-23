@@ -148,8 +148,8 @@ public:
     /// @brief the channels of each stored output group with no index, in group order.
     /// The writer of the outputs declares them as its time groups.
     std::vector<std::vector<types::ChannelKey>> time_groups;
-    /// @brief the type of each output that is not an index, as the program was compiled
-    /// for it. The writer of the outputs names these types.
+    /// @brief the type of each output, as the program was compiled for it. The writer
+    /// of the outputs names these types.
     std::unordered_map<types::ChannelKey, x::telem::DataType> data_types;
     Runtime(
         const Config &cfg,
