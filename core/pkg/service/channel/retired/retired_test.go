@@ -116,6 +116,50 @@ func compile(ctx context.Context, text string) error {
 	return err
 }
 
+var _ = Describe("Held", func() {
+	DescribeTable("Should return the channels of a program that sets a level",
+		func(ctx SpecContext, text string, want ...channel.Key) {
+			f := facts()
+			f.Channels = nil
+			held := MustSucceed(
+				retired.Held(ctx, program("import control\n\n"+text), f),
+			)
+			Expect(held.Slice()).To(ConsistOf(want))
+		},
+		Entry("a write and an entry of another channel",
+			"authority (50 ai_0 200)\ntrig -> valve", ai0, valve),
+		Entry("a write under a default", "authority 50\ntrig -> 'rig.ai 1'", ai1),
+		Entry("a call for one channel",
+			"cmd -> control.set_authority(value=5, channel=ai_0)", ai0),
+		Entry("a call for every channel beside the write of a function",
+			"func f() {\n    ai_0 = trig\n}\ntrig -> f()\n"+
+				"cmd -> control.set_authority(value=5)", ai0),
+		Entry("the time channel", "authority (daq_time 50)", daqTime),
+		Entry("no level", "trig -> ai_0"),
+		Entry("a text that does not parse", "authority (((\ntrig -> ai_0"),
+	)
+
+	It("Should return the channels of a graph that sets a level", func(
+		ctx SpecContext,
+	) {
+		inputs := func(function string, key channel.Key) msgpack.EncodedJSON {
+			return msgpack.EncodedJSON{"type": function, "channel": float64(key)}
+		}
+		p := retired.Program{Graph: &graph.Graph{
+			Nodes: []graph.Node{{Key: "a"}, {Key: "b"}, {Key: "c"}},
+			Inputs: map[string]msgpack.EncodedJSON{
+				"a": inputs("write", ai0),
+				"b": inputs("set_authority", ai1),
+				"c": inputs("on", trig),
+			},
+		}}
+		Expect(MustSucceed(retired.Held(ctx, p, facts())).Slice()).
+			To(ConsistOf(ai0, ai1))
+		p.Graph.Nodes = p.Graph.Nodes[:1]
+		Expect(MustSucceed(retired.Held(ctx, p, facts()))).To(BeEmpty())
+	})
+})
+
 var _ = Describe("Convert", func() {
 	DescribeTable("Should replace a read and compile",
 		func(ctx SpecContext, text, want, source string) {
@@ -492,6 +536,32 @@ var _ = Describe("Convert", func() {
 				"    1 -> control.set_authority(value=70, channel=ai_0)\n"+
 				"    control.set_authority(value=50, channel=ai_0)\n"+
 				"}"),
+		Entry("a step that waits and the call for the data after it",
+			"sequence hold() {\n"+
+				"    cmd -> control.set_authority(value=100, channel=daq_time)\n"+
+				"    control.set_authority(value=150, channel=ai_0)\n"+
+				"}",
+			"sequence hold() {\n"+
+				"    cmd -> control.set_authority(value=100, channel=ai_0)\n"+
+				"    control.set_authority(value=100, channel=ai_0)\n"+
+				"}"),
+		Entry("a step that waits and a higher level for the time after it",
+			"sequence hold() {\n"+
+				"    cmd -> control.set_authority(value=50, channel=daq_time)\n"+
+				"    control.set_authority(value=100, channel=daq_time)\n"+
+				"}",
+			"sequence hold() {\n"+
+				"    cmd -> control.set_authority(value=100, channel=ai_0)\n"+
+				"    control.set_authority(value=100, channel=ai_0)\n"+
+				"}"),
+		Entry("a decimal number that flows to a call of a stage",
+			"stage hold() {\n"+
+				"    control.set_authority(value=100, channel=daq_time)\n"+
+				"    1.0 -> control.set_authority(value=150, channel=ai_0)\n"+
+				"}",
+			"stage hold() {\n"+
+				"    1.0 -> control.set_authority(value=100, channel=ai_0)\n"+
+				"}"),
 		Entry("a step that waits, for two data channels",
 			"trig -> 'rig.ai 1'\n"+
 				"sequence hold() {\n"+
@@ -642,6 +712,38 @@ var _ = Describe("Convert", func() {
 		}))
 		Expect(compile(ctx, res.Program.Sources[0].Text)).To(Succeed())
 	})
+
+	DescribeTable("Should warn of a call in a module that could raise a level",
+		func(ctx SpecContext, text, converted, want string) {
+			const imports = "import control\nimport rig.valves\n\n"
+			f := facts()
+			delete(f.Channels, spaced)
+			res := MustSucceed(retired.Convert(ctx, program(imports+text), f))
+			Expect(res.Program.Sources[0].Text).To(Equal(imports + converted))
+			Expect(res.Stops).To(BeEmpty())
+			Expect(retired.Description(res)).To(Equal(want))
+		},
+		Entry("with an entry for the data",
+			"authority (50 ai_0 200)\ntrig -> ai_0\ntrig -> valves.open()",
+			"authority (50 ai_0 50)\ntrig -> ai_0\ntrig -> valves.open()",
+			"The authority of `ai_0` on line 4 depended on its time channel, which is "+
+				"gone. In v0.62, it was 50 until the first call of `set_authority`. "+
+				"That call can be in a module that this program imports. Set the "+
+				"authority that you want."),
+		Entry("with an entry for the time channel",
+			"authority (daq_time 50)\ntrig -> ai_0\ntrig -> valves.open()",
+			"authority (ai_0 50)\ntrig -> ai_0\ntrig -> valves.open()",
+			"The authority of `ai_0` on line 4 depended on its time channel, which is "+
+				"gone. In v0.62, it was 50 until the first call of `set_authority`. "+
+				"That call can be in a module that this program imports. Set the "+
+				"authority that you want."),
+		Entry("but not with one level for all",
+			"authority 50\ntrig -> ai_0\ntrig -> valves.open()",
+			"authority 50\ntrig -> ai_0\ntrig -> valves.open()", ""),
+		Entry("but not with no level",
+			"trig -> ai_0\ntrig -> valves.open()",
+			"trig -> ai_0\ntrig -> valves.open()", ""),
+	)
 
 	It("Should name the lines of levels that no text gives in their order", func(
 		ctx SpecContext,
@@ -1127,6 +1229,20 @@ var _ = Describe("Description", func() {
 	})
 	It("Should be empty for a program with no change", func() {
 		Expect(retired.Description(retired.Result{Parsed: true})).To(BeEmpty())
+	})
+
+	It("Should name the other program that keeps a read from its channel", func() {
+		stop := retired.Stop{
+			Line:    3,
+			Column:  1,
+			Channel: retired.Channel{Path: "daq_time", StoppedBy: "the Arc `fill`"},
+			Read:    true,
+			Source:  retired.User{Path: "ai_0"},
+		}
+		Expect(retired.Description(retired.Result{
+			Parsed: true, Stops: []retired.Stop{stop},
+		})).To(Equal("`daq_time` is gone, since the Arc `fill` had to stop on it. " +
+			"Change line 3, for example to `time.of(ai_0)`."))
 	})
 	It("Should name the channel of event marks", func() {
 		Expect(retired.Description(retired.Result{
