@@ -1970,6 +1970,37 @@ TEST(CalculatorJoinTest, JoinsWhenTheTimeOfOneInputComes) {
     EXPECT_EQ(joined_of(late), std::vector<double>{7});
 }
 
+/// @brief it should take the next series of an input in the step that also brings the
+/// time of the one before it, when one input or each input waits.
+TEST(CalculatorJoinTest, TakesASeriesBesideTheTimeOfTheOneBeforeIt) {
+    for (const auto both: {false, true}) {
+        SCOPED_TRACE(both);
+        auto heard = std::make_shared<Heard>();
+        auto calculator = load_joined({join_calculation(B)}, heard, nullptr);
+        EXPECT_EQ(step(calculator, 1, true), std::vector<double>{1});
+        auto early = a_frame({2}, {2}, 2);
+        add(early, B, B_CLOCK, {2}, {2}, 2);
+        x::telem::Frame waiting;
+        x::telem::Frame late;
+        for (size_t i = 0; i < early.size(); i++) {
+            const auto key = early.channels->at(i);
+            if (key == A && !both) continue;
+            waiting.emplace(key, early.series->at(i).shallow_copy());
+            const auto &time = early.times->at(i);
+            late.emplace_time(time.group, time.series.shallow_copy());
+        }
+        calculator.compute(waiting);
+        EXPECT_TRUE(joined_of(waiting).empty());
+        if (both) add(late, A, A_CLOCK, {3}, {3}, 3);
+        add(late, B, B_CLOCK, {3}, {3}, 3);
+        calculator.compute(late);
+        const auto want = both ? std::vector<double>{2, 3} : std::vector<double>{};
+        EXPECT_EQ(joined_of(late), want);
+        EXPECT_EQ(step(calculator, 4, true), std::vector<double>{4});
+        EXPECT_EQ(step(calculator, 5, true), std::vector<double>{5});
+    }
+}
+
 /// @brief it should name once an input that a join reads for its samples and stamps.
 TEST(CalculatorJoinTest, NamesOnceAMissingInputReadForItsSamplesAndStamps) {
     auto c = join_calculation(B);

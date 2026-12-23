@@ -160,7 +160,7 @@ void State::ingest(const x::telem::Frame &frame) {
                 );
     for (size_t i = 0; i < frame.size(); i++) {
         const auto key = frame.channels->at(i);
-        auto &[series, ingested, added, truncated] = this->reads[key];
+        auto &[series, ingested, added, truncated, waits] = this->reads[key];
         const auto type = this->data_types.find(key);
         const auto digested = type != this->data_types.end();
         if (!truncated && digested) {
@@ -191,7 +191,13 @@ void State::ingest(const x::telem::Frame &frame) {
             this->clock_times[key].push_back({buffered.data});
         series.push_back(std::move(buffered));
         ingested++;
-        if (digested) this->most = std::max(this->most, ++added);
+        if (!digested) continue;
+        // A series that waited for its time gives its samples beside the new one.
+        if (waits && this->held_time(*series.front().data) != nullptr) {
+            waits = false;
+            added++;
+        }
+        this->most = std::max(this->most, ++added);
     }
 }
 
@@ -727,6 +733,8 @@ void State::clear_reads(const x::telem::Timestamp now) {
         if (last.data->clock == 0 && last.time == nullptr && last.arrival == nullptr &&
             !last.arrived.has_value())
             last.arrived = now;
+        buf.waits = last.data->clock != 0 && last.time == nullptr &&
+                    this->held_time(*last.data) == nullptr;
     }
     this->clear_times();
 }
@@ -782,6 +790,7 @@ void State::reset() {
         buffer.series.clear();
         buffer.added = 0;
         buffer.truncated = false;
+        buffer.waits = false;
     }
     this->clock_times.clear();
     this->most = 0;

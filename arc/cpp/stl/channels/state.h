@@ -139,11 +139,14 @@ class State {
         /// @brief counts every series the program ingested for the channel. A reset
         /// keeps it, so an ingest number never repeats.
         std::uint64_t ingested = 0;
-        /// @brief counts the series ingested since the last clear_reads.
+        /// @brief counts the series ingested since the last clear_reads, and one that
+        /// waited for its time when the time came beside a new series.
         std::uint64_t added = 0;
         /// @brief is true once ingest recorded a truncation of the channel. A reset
         /// clears it.
         bool truncated = false;
+        /// @brief true while the series that the last clear_reads kept has no time.
+        bool waits = false;
     };
 
     /// @brief holds the sample counts of a channel's body writes and timestamped writes
@@ -457,8 +460,9 @@ public:
     ) const;
 
     /// @brief returns the most series that ingest added to one channel since the last
-    /// clear_reads. A source gives one series of its channel each cycle, so after that
-    /// many cycles each source has given all of them.
+    /// clear_reads, with one that waited for its time until then. A source gives one
+    /// series of its channel each cycle, so after that many cycles each source has
+    /// given all of them.
     [[nodiscard]] std::uint64_t most_added() const { return this->most; }
 
     /// @brief makes each source give all of its series at once until the next
