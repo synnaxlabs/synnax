@@ -88,8 +88,7 @@ Channel struct {
         """
     }
     data_type   telem.DataType      {
-        @doc value         "is the data type of samples stored in this channel."
-        @validate required
+        @doc value "is the data type of samples stored in this channel."
     }
     is_index    bool                {
         @doc value """
@@ -124,9 +123,8 @@ Channel struct {
         @ref on_delete    detach
     }
     description string = "" {
-        @doc value           "is free text that says what the channel holds."
+        @doc value        "is free text that says what the channel holds."
         @search secondary
-        @validate max_length 1024
     }
 
     action Create {
