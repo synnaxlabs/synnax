@@ -143,7 +143,7 @@ const useIndex = <S extends Source>(
   const groups = new Set<string>();
   const sourceNode = ([source, reads]: Sources[number]): Tree.Node => {
     byKey.set(source, { kind: "source", source });
-    if (reads == null) return { key: source };
+    if (reads == null || reads.length === 0) return { key: source };
     const fieldNodes = (
       read: number,
       message: icd.MessageKey,

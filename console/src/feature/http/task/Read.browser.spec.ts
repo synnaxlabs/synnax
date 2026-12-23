@@ -1648,6 +1648,18 @@ describe("Read response", () => {
     return dialog;
   };
 
+  it("should show no expand arrow on an endpoint that reads no messages", async () => {
+    const reading = await createEndpoint({
+      key: "ep2",
+      path: "/data",
+      fields: [createField("v")],
+    });
+    await renderWithServer([await createHealthEndpoint(), reading]);
+    const item = (name: RegExp) => screen.findByRole("treeitem", { name });
+    expect((await item(/\/data/)).getAttribute("aria-expanded")).toBe("true");
+    expect((await item(/\/health/)).hasAttribute("aria-expanded")).toBe(false);
+  });
+
   it("should save the status code channel that the user picks", async () => {
     const status = await createIndexed("status");
     const { draft } = await renderEndpoint(await createHealthEndpoint());
