@@ -56,6 +56,8 @@ index.
 
 A data channel can have an index channel for its timestamps. Create the index channel
 first, then set it when you create the data channel. You cannot change the index later.
+The Console creates data channels with no index channel. To create an index channel, use
+a script.
 
 - Data channels that you write at the same times can share one index. For example,
   sensors that one script reads in the same loop.
@@ -79,11 +81,9 @@ first, then set it when you create the data channel. You cannot change the index
    [command palette](/reference/get-started/ui-overview#search-and-command-palette).
 2. Enter a name.
 3. To put the channel in a folder, select the folder under **Folder**, or create one.
-4. For an index channel, select **Index**. The data type changes to `timestamp`.
-5. For a data channel, keep **Data** selected, then select the data type. To use an
-   index channel, select it under **Index**.
-6. To say what the channel holds, type it under **Description**.
-7. Click **Create**. To keep the dialog open for the next channel, turn on **Create
+4. Keep **Data** selected, then select the data type.
+5. To say what the channel holds, type it under **Description**.
+6. Click **Create**. To keep the dialog open for the next channel, turn on **Create
    more** first.
 
 To create a channel in a folder, you can also right-click the folder in the channels

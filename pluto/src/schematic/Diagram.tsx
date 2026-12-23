@@ -36,6 +36,7 @@ import {
   useHighlighted,
 } from "@/schematic/highlight";
 import { Keepout } from "@/schematic/keepout";
+import { Lens } from "@/schematic/lens";
 import { useLock } from "@/schematic/lock";
 import { Node } from "@/schematic/node";
 import {
@@ -137,6 +138,8 @@ const NodeRenderer = ({
   const covered = useAnySelected(parent == null ? [] : [parent], selected);
   const focused = useFocusContext() === nodeKey;
   const highlighted = useHighlighted(nodeKey);
+  const faded = Lens.useFaded(nodeKey);
+  const hover = Lens.useHover();
   const lock = useLock();
   const handleLockChange = (next: boolean) => lock.set([nodeKey], next);
   Node.Handle.useRefresh(nodeKey, handlesKeyOf(config));
@@ -175,7 +178,10 @@ const NodeRenderer = ({
         covered && CSS.BEM("schematic", "node", "covered"),
         focused && CSS.BEM("schematic", "node", "focused"),
         highlighted && CSS.BEM("schematic", "node", "highlighted"),
+        faded && CSS.BEM("schematic", "node", "faded"),
       )}
+      onPointerEnter={() => hover(nodeKey)}
+      onPointerLeave={() => hover(null)}
     >
       {content}
     </div>

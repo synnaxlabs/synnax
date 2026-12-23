@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <fstream>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -22,11 +23,13 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "arc/cpp/runtime/testutil/module.h"
 #include "driver/arc/calculator.h"
 #include "driver/arc/task.h"
+#include "wasmtime/wat.hh"
 
 namespace driver::arc {
 class CalculatorTest : public ::testing::Test {
@@ -265,6 +268,8 @@ constexpr ::arc::types::ChannelKey PLAIN = 3;
 constexpr ::arc::types::ChannelKey CALC = 10;
 /// @brief a calculated channel that reads CALC.
 constexpr ::arc::types::ChannelKey OUTER = 20;
+/// @brief a calculated channel of timestamps.
+constexpr ::arc::types::ChannelKey STAMPS = 30;
 
 /// @brief returns a FLOAT64 param named name.
 ::arc::types::Param f64_param(const std::string &name) {
@@ -346,9 +351,96 @@ synnax::arc::Calculation calculation(
     return c;
 }
 
-/// @brief loads a calculator for calculations with no Core. CALC and OUTER are virtual
-/// and have no index, as calculated channels are.
-Calculator load_local(const std::vector<synnax::arc::Calculation> &calculations) {
+/// @brief returns the param named name of the Arc timestamp type.
+::arc::types::Param timestamp_param(const std::string &name) {
+    ::arc::types::Param p;
+    p.name = name;
+    p.type.kind = ::arc::types::Kind::I64;
+    ::arc::types::Unit unit;
+    unit.dimensions.time = 1;
+    unit.scale = 1;
+    unit.name = "ns";
+    p.type.unit = unit;
+    return p;
+}
+
+/// @brief returns the compiled calculation `return time.of(in)` into out: a time.of
+/// node on in feeds the hidden timestamp input of the function beside the value of in.
+synnax::arc::Calculation time_of_calculation(
+    const ::arc::types::ChannelKey in,
+    const ::arc::types::ChannelKey out
+) {
+    synnax::arc::Calculation c{.channel = out, .primary = in};
+    auto &prog = c.program;
+    prog.root.mode = ::arc::ir::ScopeMode::Parallel;
+    prog.root.liveness = ::arc::ir::Liveness::Always;
+    ::arc::ir::Node on;
+    on.key = "on";
+    on.type = "on";
+    on.inputs.push_back(channel_param(in));
+    on.outputs.push_back(f64_param(::arc::ir::default_output_param));
+    on.channels.read[in] = "channel";
+    ::arc::ir::Node of;
+    of.key = "of";
+    of.type = "time.of";
+    of.inputs.push_back(channel_param(in));
+    of.outputs.push_back(timestamp_param(::arc::ir::default_output_param));
+    of.channels.read[in] = "channel";
+    ::arc::ir::Function fn{.key = "calculation"};
+    fn.inputs.push_back(f64_param("in"));
+    fn.inputs.push_back(timestamp_param("in_time"));
+    fn.outputs.push_back(timestamp_param(::arc::ir::default_output_param));
+    ::arc::ir::Node calc;
+    calc.key = "calculation";
+    calc.type = "calculation";
+    calc.inputs = fn.inputs;
+    calc.outputs = fn.outputs;
+    ::arc::ir::Node write;
+    write.key = "write";
+    write.type = "write";
+    write.inputs.push_back(timestamp_param(::arc::ir::default_input_param));
+    write.inputs.push_back(channel_param(out));
+    write.outputs.push_back(timestamp_param(::arc::ir::default_output_param));
+    write.channels.write[out] = "channel";
+    prog.functions.push_back(fn);
+    for (const auto &n: {on, of, calc, write})
+        prog.nodes.push_back(n);
+    prog.edges.emplace_back(
+        ::arc::ir::Handle{"on", ::arc::ir::default_output_param},
+        ::arc::ir::Handle{"calculation", "in"},
+        ::arc::ir::EdgeKind::Continuous
+    );
+    prog.edges.emplace_back(
+        ::arc::ir::Handle{"of", ::arc::ir::default_output_param},
+        ::arc::ir::Handle{"calculation", "in_time"},
+        ::arc::ir::EdgeKind::Continuous
+    );
+    prog.edges.emplace_back(
+        ::arc::ir::Handle{"calculation", ::arc::ir::default_output_param},
+        ::arc::ir::Handle{"write", ::arc::ir::default_input_param},
+        ::arc::ir::EdgeKind::Continuous
+    );
+    prog.root.strata.push_back(
+        {::arc::ir::node_member("on"), ::arc::ir::node_member("of")}
+    );
+    for (const auto &key: {"calculation", "write"})
+        prog.root.strata.push_back({::arc::ir::node_member(key)});
+    prog.wasm = wasmtime::wat2wasm(R"((module
+        (memory (export "memory") 1)
+        (global (export "$loop_budget") (mut i64) (i64.const 0))
+        (func (export "calculation") (param f64 i64) (result i64) (local.get 1))
+    ))")
+                    .unwrap();
+    return c;
+}
+
+/// @brief loads a calculator for calculations with no Core. CALC, OUTER, and STAMPS are
+/// virtual and have no index, as calculated channels are.
+Calculator load_local(
+    const std::vector<synnax::arc::Calculation> &calculations,
+    ::arc::runtime::scheduler::ErrorHandler on_error =
+        ::arc::runtime::scheduler::noop_handler
+) {
     const ::arc::runtime::Config cfg{
         .retrieve_channels = [](const std::vector<::arc::types::ChannelKey> &keys)
             -> std::pair<
@@ -373,6 +465,10 @@ Calculator load_local(const std::vector<synnax::arc::Calculation> &calculations)
                      {.key = OUTER,
                       .data_type = x::telem::FLOAT64_T,
                       .is_virtual = true}},
+                    {STAMPS,
+                     {.key = STAMPS,
+                      .data_type = x::telem::TIMESTAMP_T,
+                      .is_virtual = true}},
             };
             std::vector<::arc::runtime::state::ChannelDigest> found;
             found.reserve(keys.size());
@@ -383,11 +479,7 @@ Calculator load_local(const std::vector<synnax::arc::Calculation> &calculations)
         .report = [](const std::string &, const std::string &) {},
     };
     return ASSERT_NIL_P(
-        Calculator::load(
-            calculations,
-            cfg,
-            {.on_error = ::arc::runtime::scheduler::noop_handler}
-        )
+        Calculator::load(calculations, cfg, {.on_error = std::move(on_error)})
     );
 }
 
@@ -618,10 +710,32 @@ TEST(CalculatorClockTest, GivesANestedResultTheClockOfItsIndex) {
     EXPECT_EQ(times_of(frame, OUTER), std::vector<std::int64_t>({100, 200, 300}));
 }
 
+/// @brief it should give each sample of a calculation that uses time.of its own stamp,
+/// the stamp of the input sample.
+TEST(CalculatorClockTest, GivesEachSampleOfTimeOfItsOwnStamp) {
+    std::vector<std::string> errors;
+    auto calculator = load_local(
+        {time_of_calculation(BASE, STAMPS)},
+        [&errors](const ::arc::ir::Node &node, const x::errors::Error &err) {
+            errors.push_back(node.key + ": " + err.message());
+        }
+    );
+    auto frame = base_frame();
+    calculator.compute(frame);
+    std::vector<std::int64_t> stamps;
+    for (size_t i = 0; i < frame.size(); i++)
+        if (frame.channels->at(i) == STAMPS)
+            stamps = frame.series->at(i).values<std::int64_t>();
+    EXPECT_TRUE(errors.empty()) << errors.front();
+    EXPECT_EQ(stamps, std::vector<std::int64_t>({100, 200, 300}));
+    EXPECT_EQ(clocks_of(frame, STAMPS), std::vector<std::uint32_t>{INDEX});
+    EXPECT_EQ(times_of(frame, STAMPS), std::vector<std::int64_t>({100, 200, 300}));
+}
+
 namespace {
 /// @brief the channels of the join calculations below: A on index A_INDEX, B on index
-/// B_INDEX, the virtual V, the stored U with no index, and JOINED on the clock of
-/// A_INDEX, which the join computes.
+/// B_INDEX, the virtual V, the stored U with no index, and JOINED and JOINED_STAMPS on
+/// the clock of A_INDEX, which the join computes.
 constexpr ::arc::types::ChannelKey A = 101;
 constexpr ::arc::types::ChannelKey A_INDEX = 102;
 constexpr ::arc::types::ChannelKey B = 103;
@@ -629,6 +743,7 @@ constexpr ::arc::types::ChannelKey B_INDEX = 104;
 constexpr ::arc::types::ChannelKey V = 105;
 constexpr ::arc::types::ChannelKey U = 106;
 constexpr ::arc::types::ChannelKey JOINED = 110;
+constexpr ::arc::types::ChannelKey JOINED_STAMPS = 111;
 
 /// @brief returns an on node keyed key over ch.
 ::arc::ir::Node on_node(const std::string &key, const ::arc::types::ChannelKey ch) {
@@ -643,34 +758,43 @@ constexpr ::arc::types::ChannelKey JOINED = 110;
 
 /// @brief returns the compiled calculation of JOINED as the samples of second that A
 /// joins at its stamps: A, the primary, feeds input 0 of a join and second input 1,
-/// as the Core compiles a calculation over channels of two clocks.
-synnax::arc::Calculation
-join_calculation(const ::arc::types::ChannelKey second, const bool arrival = false) {
-    synnax::arc::Calculation c{.channel = JOINED, .primary = A};
+/// as the Core compiles a calculation over channels of two clocks. With times, it is
+/// the compiled calculation of JOINED_STAMPS as the stamps of second.
+synnax::arc::Calculation join_calculation(
+    const ::arc::types::ChannelKey second,
+    const bool arrival = false,
+    const bool times = false
+) {
+    const auto out = times ? JOINED_STAMPS : JOINED;
+    const auto second_param = times ? timestamp_param : f64_param;
+    synnax::arc::Calculation c{.channel = out, .primary = A};
     c.program.root.mode = ::arc::ir::ScopeMode::Parallel;
     c.program.root.liveness = ::arc::ir::Liveness::Always;
     c.program.nodes.push_back(on_node("read_a", A));
-    c.program.nodes.push_back(on_node("read_b", second));
+    auto read_b = on_node("read_b", second);
+    if (times) read_b.type = "time.of";
+    read_b.outputs = {second_param(::arc::ir::default_output_param)};
+    c.program.nodes.push_back(read_b);
     ::arc::ir::Node join;
     join.key = "join";
     join.type = std::string(::arc::stl::join::TYPE);
     join.inputs.push_back(f64_param("in_0"));
-    join.inputs.push_back(f64_param("in_1"));
+    join.inputs.push_back(second_param("in_1"));
     join.inputs.push_back(valued_param("primary", ::arc::types::Kind::I64, 0));
     join.inputs.push_back(valued_param("arrival_0", ::arc::types::Kind::U8, 0));
     join.inputs.push_back(
         valued_param("arrival_1", ::arc::types::Kind::U8, arrival ? 1 : 0)
     );
     join.outputs.push_back(f64_param("out_0"));
-    join.outputs.push_back(f64_param("out_1"));
+    join.outputs.push_back(second_param("out_1"));
     c.program.nodes.push_back(join);
     ::arc::ir::Node write;
     write.key = "write";
     write.type = "write";
-    write.inputs.push_back(f64_param(::arc::ir::default_input_param));
-    write.inputs.push_back(channel_param(JOINED));
-    write.outputs.push_back(f64_param(::arc::ir::default_output_param));
-    write.channels.write[JOINED] = "channel";
+    write.inputs.push_back(second_param(::arc::ir::default_input_param));
+    write.inputs.push_back(channel_param(out));
+    write.outputs.push_back(second_param(::arc::ir::default_output_param));
+    write.channels.write[out] = "channel";
     c.program.nodes.push_back(write);
     c.program.edges.emplace_back(
         ::arc::ir::Handle{"read_a", ::arc::ir::default_output_param},
@@ -706,18 +830,20 @@ struct Heard {
 };
 
 /// @brief loads a calculator of calculations with no Core, with read as its read of
-/// stored samples, and hooks that write to heard.
+/// stored samples, and hooks that write to heard. extra are channels to retrieve
+/// beside the ones above.
 Calculator load_joined(
     const std::vector<synnax::arc::Calculation> &calculations,
     const std::shared_ptr<Heard> &heard,
-    Calculator::ReadStored read
+    Calculator::ReadStored read,
+    const std::vector<::arc::runtime::state::ChannelDigest> &extra = {}
 ) {
     const ::arc::runtime::Config cfg{
-        .retrieve_channels = [](const std::vector<::arc::types::ChannelKey> &keys)
+        .retrieve_channels = [extra](const std::vector<::arc::types::ChannelKey> &keys)
             -> std::pair<
                 std::vector<::arc::runtime::state::ChannelDigest>,
                 x::errors::Error> {
-            const std::unordered_map<
+            std::unordered_map<
                 ::arc::types::ChannelKey,
                 ::arc::runtime::state::ChannelDigest>
                 all{
@@ -752,7 +878,14 @@ Calculator load_joined(
                       .data_type = x::telem::FLOAT64_T,
                       .is_virtual = true,
                       .name = "joined"}},
+                    {JOINED_STAMPS,
+                     {.key = JOINED_STAMPS,
+                      .data_type = x::telem::TIMESTAMP_T,
+                      .is_virtual = true,
+                      .name = "joined_stamps"}},
             };
+            for (const auto &d: extra)
+                all.emplace(d.key, d);
             std::vector<::arc::runtime::state::ChannelDigest> found;
             found.reserve(keys.size());
             for (const auto key: keys)
@@ -898,6 +1031,23 @@ x::telem::Frame b_history() {
     add_stored(frame, x::telem::Series(values), 2, 0);
     return frame;
 }
+
+/// @brief computes frames of A, one sample a millisecond from 18 s, until one gives
+/// JOINED_STAMPS or 5 s pass, and returns its samples.
+std::vector<std::int64_t> compute_until_stamped(Calculator &calculator) {
+    for (int i = 0; i < 5000; i++) {
+        const auto s = 18 + i * 0.001;
+        auto frame = a_frame({s}, {s}, i);
+        calculator.compute(frame);
+        for (const auto &[key, series]: frame)
+            if (key == JOINED_STAMPS) {
+                EXPECT_EQ(series.data_type(), x::telem::TIMESTAMP_T);
+                return series.values<std::int64_t>();
+            }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return {};
+}
 }
 
 /// @brief it should start the read of stored samples at the first compute, not at the
@@ -937,12 +1087,13 @@ TEST(CalculatorJoinTest, ReadsStoredSamplesOnlyAtTheFirstCompute) {
 
 /// @brief it should read stored samples from the first stamp of the primary up to the
 /// first live stamp of the input, or with no limit when the input has no live sample.
+/// An input that time.of feeds stops at the same stamp.
 TEST(CalculatorJoinTest, ReadsStoredSamplesUpToTheFirstLiveOne) {
     using Bounds = std::pair<x::telem::Timestamp, x::telem::Timestamp>;
-    const auto asked_for = [](const bool live) {
+    const auto asked_for = [](const bool live, const bool times) {
         const auto asked = std::make_shared<std::promise<Bounds>>();
         auto calculator = load_joined(
-            {join_calculation(B)},
+            {join_calculation(B, false, times)},
             std::make_shared<Heard>(),
             [asked](
                 const ::arc::runtime::state::ChannelDigest &,
@@ -959,8 +1110,11 @@ TEST(CalculatorJoinTest, ReadsStoredSamplesUpToTheFirstLiveOne) {
         return asked->get_future().get();
     };
     const x::telem::Timestamp at(secs(18));
-    EXPECT_EQ(asked_for(true), Bounds(at, x::telem::Timestamp(secs(19))));
-    EXPECT_EQ(asked_for(false), Bounds(at, x::telem::TIMESTAMP_MAX));
+    for (const bool times: {false, true}) {
+        SCOPED_TRACE(times);
+        EXPECT_EQ(asked_for(true, times), Bounds(at, x::telem::Timestamp(secs(19))));
+        EXPECT_EQ(asked_for(false, times), Bounds(at, x::telem::TIMESTAMP_MAX));
+    }
 }
 
 /// @brief it should hold the stored samples of a read that lands after the first
@@ -1163,6 +1317,36 @@ TEST(CalculatorJoinTest, HoldsNoStoredSampleThatDoesNotConvert) {
     EXPECT_TRUE(heard->warnings.empty());
 }
 
+/// @brief it should load no stamp when the newest stored sample does not convert to the
+/// data type of its channel, and take the stamp of its first live sample.
+TEST(CalculatorJoinTest, LoadsNoStampOfASampleThatDoesNotConvert) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B, false, true)},
+        heard,
+        b_in_two_types(
+            x::telem::Series(numbers<double>(2, 10)),
+            x::telem::Series(std::vector<std::string>(8, "text"))
+        )
+    );
+    for (int i = 0; i < 100; i++) {
+        auto frame = a_frame({1}, {19 + i * 0.001}, i);
+        calculator.compute(frame);
+        for (const auto &[key, _]: frame)
+            EXPECT_NE(key, JOINED_STAMPS);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    auto frame = a_frame({1}, {30}, 100);
+    add(frame, B, B_INDEX, {7}, {30}, 0);
+    calculator.compute(frame);
+    std::vector<std::int64_t> stamps;
+    for (const auto &[key, series]: frame)
+        if (key == JOINED_STAMPS) stamps = series.values<std::int64_t>();
+    EXPECT_EQ(stamps, std::vector<std::int64_t>{secs(30)});
+    std::lock_guard lock(heard->mu);
+    EXPECT_TRUE(heard->warnings.empty());
+}
+
 /// @brief it should give each stored sample of an input with no index the stamp of its
 /// own clock, when the input moved between clocks.
 TEST(CalculatorJoinTest, LoadsStoredSamplesOnTwoClocks) {
@@ -1209,6 +1393,124 @@ TEST(CalculatorJoinTest, LoadsStoredSamplesInsideALongerTime) {
     EXPECT_EQ(compute_until_joined(calculator, 18.5, align), std::vector<double>{18});
     std::lock_guard lock(heard->mu);
     EXPECT_TRUE(heard->warnings.empty());
+}
+
+/// @brief it should load the stored stamps of an input that time.of feeds as its
+/// samples, and name the input by its channel.
+TEST(CalculatorJoinTest, LoadsTheStoredStampsOfATimeOfInput) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B, false, true)},
+        heard,
+        read_of(b_history())
+    );
+    EXPECT_EQ(compute_until_stamped(calculator), std::vector<std::int64_t>{secs(18)});
+    std::lock_guard lock(heard->mu);
+    ASSERT_EQ(heard->reads.size(), 1U);
+    EXPECT_EQ(heard->reads[0].key, B);
+    EXPECT_TRUE(heard->warnings.empty());
+}
+
+/// @brief it should load the stamp that the Core loads in each case that the two share.
+TEST(CalculatorJoinTest, LoadsTheStampOfEachSharedCase) {
+    std::ifstream file("x/testdata/hold/loaded_stamps.json");
+    ASSERT_TRUE(file.is_open());
+    const auto doc = x::json::json::parse(file);
+    ASSERT_FALSE(doc["cases"].empty());
+    for (const auto &c: doc["cases"]) {
+        SCOPED_TRACE(c["name"].get<std::string>());
+        x::telem::Frame frame(1);
+        add_stored(
+            frame,
+            x::telem::Series(c["stored"]["values"].get<std::vector<double>>()),
+            c["stored"]["start"].get<double>(),
+            0
+        );
+        auto calculator = load_joined(
+            {join_calculation(B, false, true)},
+            std::make_shared<Heard>(),
+            read_of(std::move(frame))
+        );
+        EXPECT_EQ(
+            compute_until_stamped(calculator),
+            std::vector<std::int64_t>{secs(c["out"].get<double>())}
+        );
+    }
+}
+
+/// @brief it should load the stored stamps of a time.of input on a stored channel with
+/// no index.
+TEST(CalculatorJoinTest, LoadsTheStoredStampsOfATimeOfInputWithNoIndex) {
+    auto heard = std::make_shared<Heard>();
+    x::telem::Frame frame(1);
+    add_stored(frame, x::telem::Series(numbers<double>(2, 18)), 2, 0, 901, U);
+    auto calculator = load_joined(
+        {join_calculation(U, false, true)},
+        heard,
+        read_of(std::move(frame))
+    );
+    EXPECT_EQ(compute_until_stamped(calculator), std::vector<std::int64_t>{secs(18)});
+    std::lock_guard lock(heard->mu);
+    EXPECT_TRUE(heard->warnings.empty());
+}
+
+/// @brief it should load from a Core the stored stamps of an input that is an index
+/// channel, as its samples and as its time.
+TEST(CalculatorJoinTest, LoadsAnIndexChannelInputFromTheCore) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    synnax::channel::Channel index{
+        .name = make_unique_channel_name("join_index"),
+        .data_type = x::telem::TIMESTAMP_T,
+        .is_index = true,
+    };
+    ASSERT_NIL(client->channels.create(index));
+    auto writer = ASSERT_NIL_P(client->telem.open_writer(
+        absolute_writer_config({index.key}, x::telem::Timestamp(secs(2)))
+    ));
+    std::vector<x::telem::Timestamp> stamps;
+    for (int s = 2; s <= 18; s++)
+        stamps.emplace_back(secs(s));
+    x::telem::Frame written(1);
+    written.emplace(index.key, x::telem::Series(stamps));
+    ASSERT_NIL(writer.write(written));
+    ASSERT_NIL_P(writer.commit());
+    ASSERT_NIL(writer.close());
+
+    for (const std::string type: {"on", "time.of"}) {
+        SCOPED_TRACE(type);
+        auto calculation = join_calculation(index.key, false, true);
+        for (auto &node: calculation.program.nodes)
+            if (node.key == "read_b") node.type = type;
+        auto heard = std::make_shared<Heard>();
+        auto calculator = load_joined(
+            {calculation},
+            heard,
+            [client](
+                const ::arc::runtime::state::ChannelDigest &ch,
+                const x::telem::Timestamp at,
+                const x::telem::Timestamp before
+            ) {
+                return common::samples_from(
+                    client->telem,
+                    ch.key,
+                    ch.data_type,
+                    at,
+                    before
+                );
+            },
+            {{.key = index.key,
+              .data_type = x::telem::TIMESTAMP_T,
+              .index = index.key,
+              .name = index.name}}
+        );
+        EXPECT_EQ(
+            compute_until_stamped(calculator),
+            std::vector<std::int64_t>{secs(18)}
+        );
+        std::lock_guard lock(heard->mu);
+        EXPECT_EQ(heard->reads.size(), 1U);
+        EXPECT_TRUE(heard->warnings.empty());
+    }
 }
 
 /// @brief it should send one warning for a read that fails, and join the input from
@@ -1318,6 +1620,35 @@ TEST(CalculatorJoinTest, SetsAndClearsTheMissingWarning) {
     EXPECT_EQ(step(calculator, 6, true), std::vector<double>{6});
     ASSERT_EQ(heard->missing.size(), 2U);
     EXPECT_TRUE(heard->missing[1].empty());
+}
+
+/// @brief it should name once an input that a join reads for its samples and stamps.
+TEST(CalculatorJoinTest, NamesOnceAMissingInputReadForItsSamplesAndStamps) {
+    auto c = join_calculation(B);
+    auto of = on_node("of_b", B);
+    of.type = "time.of";
+    of.outputs = {timestamp_param(::arc::ir::default_output_param)};
+    c.program.nodes.push_back(of);
+    for (auto &n: c.program.nodes)
+        if (n.key == "join") {
+            n.inputs.push_back(timestamp_param("in_2"));
+            n.outputs.push_back(timestamp_param("out_2"));
+        }
+    c.program.edges.emplace_back(
+        ::arc::ir::Handle{"of_b", ::arc::ir::default_output_param},
+        ::arc::ir::Handle{"join", "in_2"},
+        ::arc::ir::EdgeKind::Continuous
+    );
+    c.program.root.strata[0].push_back(::arc::ir::node_member("of_b"));
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined({c}, heard, nullptr);
+    for (int s = 0; s < 4; s++)
+        EXPECT_TRUE(step(calculator, s, false).empty());
+    ASSERT_EQ(heard->missing.size(), 1U);
+    EXPECT_EQ(
+        heard->missing[0].description,
+        "b has no value yet, so joined has no output."
+    );
 }
 
 /// @brief it should clear the missing warning at the first compute of a reloaded

@@ -467,7 +467,7 @@ func (f *Factory) configureRead(
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, false, err
 	}
-	b, err := f.brokers.onRack(ctx, "device", cfg.Device, t.Rack)
+	b, err := f.brokers.onRack(ctx, "device", cfg.Device, *t.Rack)
 	if err != nil {
 		return nil, cfg.AutoStart, err
 	}
@@ -640,7 +640,7 @@ func (f *Factory) configureWrite(
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, false, err
 	}
-	b, err := f.brokers.onRack(ctx, "device", cfg.Device, t.Rack)
+	b, err := f.brokers.onRack(ctx, "device", cfg.Device, *t.Rack)
 	if err != nil {
 		return nil, cfg.AutoStart, err
 	}
@@ -794,7 +794,7 @@ func (f *Factory) configureEdge(
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, false, err
 	}
-	b, err := f.brokers.onRack(ctx, "device", cfg.Device, t.Rack)
+	b, err := f.brokers.onRack(ctx, "device", cfg.Device, *t.Rack)
 	if err != nil {
 		return nil, cfg.AutoStart, err
 	}
@@ -924,13 +924,13 @@ func (f *Factory) configureScan(t task.Task) (autoStarter, bool, error) {
 			ins:              f.cfg.Instrumentation,
 			pool:             f.pool,
 			brokers:          f.brokers,
-			rack:             t.Rack,
+			rack:             *t.Rack,
 			operationTimeout: f.cfg.OperationTimeout,
 		},
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,
 		Channel:            f.cfg.Channel,
-		Resources:          brokerResources(f.cfg.Brokers, t.Rack),
+		Resources:          brokerResources(f.cfg.Brokers, *t.Rack),
 		ReachableMessage:   "Broker connected",
 		UnreachableMessage: "Failed to reach broker",
 		Task:               t,

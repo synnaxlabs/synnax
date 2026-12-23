@@ -13,18 +13,14 @@ import urllib.request
 from examples.http_sim import STATS_PATH, HTTPSlowSim
 
 import synnax as sy
+from framework.utils import create_channel
 from synnax import http
 from tests.driver.http_task import (
     HTTPReadTaskCase,
     create_read_endpoint,
     read_channel_keys,
 )
-from tests.driver.task import (
-    assert_streamed_values,
-    create_channel,
-    create_index,
-    create_states,
-)
+from tests.driver.task import assert_streamed_values, create_states
 
 
 class HTTPReadFloat(HTTPReadTaskCase):
@@ -34,19 +30,16 @@ class HTTPReadFloat(HTTPReadTaskCase):
     def create_channels(
         client: sy.Synnax,
     ) -> tuple[list[http.ReadEndpoint], list[int]]:
-        idx = create_index(client, "http_float_index")
         temp_key = create_channel(
             client,
             name="http_temperature",
             data_type=sy.DataType.FLOAT64,
-            index=idx.key,
-        )
+        ).key
         pressure_key = create_channel(
             client,
             name="http_pressure",
             data_type=sy.DataType.FLOAT64,
-            index=idx.key,
-        )
+        ).key
         endpoints = [
             create_read_endpoint(
                 client,
@@ -75,20 +68,16 @@ class HTTPReadMultipleEndpoints(HTTPReadTaskCase):
     def create_channels(
         client: sy.Synnax,
     ) -> tuple[list[http.ReadEndpoint], list[int]]:
-        idx1 = create_index(client, "http_data_ep_index")
-        idx2 = create_index(client, "http_metrics_ep_index")
         temp_key = create_channel(
             client,
             name="http_data_temperature",
             data_type=sy.DataType.FLOAT64,
-            index=idx1.key,
-        )
+        ).key
         sensor_key = create_channel(
             client,
             name="http_metrics_sensor_0",
             data_type=sy.DataType.FLOAT64,
-            index=idx2.key,
-        )
+        ).key
         endpoints = [
             create_read_endpoint(
                 client,
@@ -156,27 +145,14 @@ class HTTPReadParameters(HTTPReadTaskCase):
     def create_channels(
         client: sy.Synnax,
     ) -> tuple[list[http.ReadEndpoint], list[int]]:
-        # Each endpoint writes its own index, because two endpoints that stamp their
-        # samples on arrival cannot write one index.
         f64, i64, u8 = sy.DataType.FLOAT64, sy.DataType.INT64, sy.DataType.UINT8
         temp_key = create_channel(
-            client,
-            name="http_parameters_temperature",
-            data_type=f64,
-            index=create_index(client, "http_parameters_temperature_index").key,
-        )
+            client, name="http_parameters_temperature", data_type=f64
+        ).key
         count_key = create_channel(
-            client,
-            name="http_parameters_count",
-            data_type=i64,
-            index=create_index(client, "http_parameters_count_index").key,
-        )
-        auth_key = create_channel(
-            client,
-            name="http_parameters_auth",
-            data_type=u8,
-            index=create_index(client, "http_parameters_auth_index").key,
-        )
+            client, name="http_parameters_count", data_type=i64
+        ).key
+        auth_key = create_channel(client, name="http_parameters_auth", data_type=u8).key
         endpoints = [
             create_read_endpoint(
                 client,
@@ -285,13 +261,11 @@ class HTTPReadCappedFanOut(HTTPReadTaskCase):
         endpoints = []
         keys = []
         for i, (path, pointer) in enumerate(HTTPReadCappedFanOut.POINTERS):
-            idx = create_index(client, f"http_capped_{i}_index")
             key = create_channel(
                 client,
                 name=f"http_capped_{i}",
                 data_type=sy.DataType.FLOAT64,
-                index=idx.key,
-            )
+            ).key
             keys.append(key)
             endpoints.append(
                 create_read_endpoint(

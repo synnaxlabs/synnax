@@ -31,6 +31,7 @@ namespace arc::runtime {
 std::shared_ptr<stl::time::Module> make_time_module() {
     return std::make_shared<stl::time::Module>(
         std::make_shared<stl::strings::State>(),
+        std::make_shared<stl::channels::State>(),
         [](const std::string &, const std::string &) {}
     );
 }
@@ -221,6 +222,40 @@ TEST(RuntimeTest, LoadMergesTheOutputsOfACompiledTimeGroup) {
         rt->time_groups,
         std::vector<std::vector<types::ChannelKey>>({{5, 8}, {9}})
     );
+}
+
+/// @brief it should ask once for a stored channel with no index that the program reads
+/// and writes, and declare it in one time group.
+TEST(RuntimeTest, LoadDeclaresOneTimeGroupForAnOutputThatTheProgramReads) {
+    auto cfg = authority_config({
+        {.key = 8, .data_type = x::telem::FLOAT64_T, .index = 0},
+    });
+    ir::Node on;
+    on.key = "source";
+    on.type = "on";
+    on.channels.read[8] = "heater_cmd";
+    types::Param channel;
+    channel.name = "channel";
+    channel.type.kind = types::Kind::U32;
+    channel.value = types::ChannelKey(8);
+    on.inputs.push_back(channel);
+    types::Param output;
+    output.name = ir::default_output_param;
+    output.type.kind = types::Kind::F64;
+    on.outputs.push_back(output);
+    cfg.program.nodes = {on};
+    std::vector<types::ChannelKey> asked;
+    cfg.retrieve_channels = [&asked, retrieve = cfg.retrieve_channels](
+                                const std::vector<types::ChannelKey> &keys
+                            ) {
+        asked = keys;
+        return retrieve(keys);
+    };
+    const auto rt = ASSERT_NIL_P(load(cfg));
+    EXPECT_EQ(asked, std::vector<types::ChannelKey>({8}));
+    EXPECT_EQ(rt->read_channels, std::vector<types::ChannelKey>({8}));
+    EXPECT_EQ(rt->write_channels, std::vector<types::ChannelKey>({8}));
+    EXPECT_EQ(rt->time_groups, std::vector<std::vector<types::ChannelKey>>({{8}}));
 }
 
 /// @brief it should declare no time group when every output has an index.

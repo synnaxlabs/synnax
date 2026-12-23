@@ -15,15 +15,9 @@ from typing import Unpack, override
 
 import synnax as sy
 from framework.test_case import Config
+from framework.utils import create_channel
 from tests.driver.simulator_case import SimulatorCase
-from tests.driver.task import (
-    ConnectionEditCase,
-    ReadTask,
-    Task,
-    WriteTaskCase,
-    create_channel,
-    create_index,
-)
+from tests.driver.task import ConnectionEditCase, ReadTask, Task, WriteTaskCase
 
 READING = ("temperature", "pressure")
 """The names of the fields that a read case reads."""
@@ -93,11 +87,6 @@ class BusReadCase[ReadTaskT: ReadTask](SimulatorCase, ConnectionEditCase[ReadTas
         )
         return sy.ICD(name=name, messages=[message], framing=sy.icd.DelimitedFraming())
 
-    def create_indexes(self) -> list[int]:
-        """Return the index of the temperature channel and the index of the pressure
-        channel. By default they share one."""
-        return [create_index(self.client, f"{self.channel_prefix}_time").key] * 2
-
     @override
     def create_task(self) -> ReadTaskT:
         self._channels = [
@@ -105,9 +94,8 @@ class BusReadCase[ReadTaskT: ReadTask](SimulatorCase, ConnectionEditCase[ReadTas
                 self.client,
                 name=f"{self.channel_prefix}_{name}",
                 data_type=sy.DataType.FLOAT64,
-                index=index,
-            )
-            for name, index in zip(READING, self.create_indexes(), strict=True)
+            ).key
+            for name in READING
         ]
         ic = self.client.icds.create(self.icd(self.device_name))
         self.track_test_icds([ic])
@@ -176,13 +164,11 @@ class BusWriteCase[TaskT: Task](SimulatorCase, WriteTaskCase[TaskT]):
 
     @override
     def create_task(self) -> TaskT:
-        idx = create_index(self.client, f"{self.channel_prefix}_cmd_time")
         cmd = create_channel(
             self.client,
             name=f"{self.channel_prefix}_setpoint_cmd",
             data_type=sy.DataType.FLOAT64,
-            index=idx.key,
-        )
+        ).key
         self._channels = [cmd]
         ic = self.client.icds.create(self.icd(self.device_name))
         self.track_test_icds([ic])

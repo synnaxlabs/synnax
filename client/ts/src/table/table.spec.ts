@@ -161,7 +161,15 @@ describe("Table", () => {
       expect(cfg.precision).toEqual(3);
       expect(cfg.notation).toEqual("scientific");
       expect(cfg.redline).toEqual({
-        bands: [{ key: "hi", threshold: 90, color: [255, 0, 0, 255], flashing: true }],
+        bands: [
+          {
+            key: "hi",
+            threshold: 90,
+            color: [255, 0, 0, 255],
+            flashing: true,
+            normal: false,
+          },
+        ],
         smooth: true,
       });
       expect(cfg.fillColor).toEqual({ type: "fixed", value: [0, 255, 0, 255] });

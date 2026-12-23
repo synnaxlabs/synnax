@@ -113,7 +113,7 @@ func createGroup(ctx SpecContext, name string, parent resource.ID) group.Group {
 func createTask(ctx SpecContext) task.Task {
 	GinkgoHelper()
 	t := task.Task{
-		Rack: testRack.Key,
+		Rack: new(testRack.Key),
 		Name: "Sequence",
 		Type: pagerduty.AlertTaskType,
 	}

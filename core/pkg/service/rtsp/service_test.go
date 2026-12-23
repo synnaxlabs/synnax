@@ -55,7 +55,7 @@ var _ = Describe("Service", func() {
 		t := task.Task{
 			Name:   "Flame Trench Video",
 			Type:   readTaskType,
-			Rack:   c.Rack,
+			Rack:   new(c.Rack),
 			Config: config,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

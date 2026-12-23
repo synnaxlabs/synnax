@@ -28,8 +28,6 @@ import { COIL_MIN_HEIGHT, coilMinWidth } from "@/schematic/assembly/geometry";
 import { Ends } from "@/schematic/ends";
 import { Border } from "@/schematic/node/common/border";
 import { Form } from "@/schematic/node/common/form";
-import { Label } from "@/schematic/node/common/label";
-import { Orientation } from "@/schematic/node/common/orientation";
 import { Scale } from "@/schematic/node/common/scale";
 import type { FormProps as NodeFormProps } from "@/schematic/node/spec";
 import { turned, vesselBox } from "@/schematic/node/vessels/tank/shape";
@@ -318,6 +316,7 @@ const FillForm = (): ReactElement => {
 export const TankForm = ({
   nodeKey,
   accessories,
+  places,
   tab,
   onTabChange,
   showBorderRadius = false,
@@ -337,12 +336,7 @@ export const TankForm = ({
         }
       : Form.DIMENSIONS_INPUT_PROPS;
   const jacket = Base.useFieldValue(path.jacketCoverage, { optional: true }) != null;
-  const label = (
-    <Base.Section title="Label">
-      <Label.Form path={path.label} />
-      <Orientation.Field path={path} hideInner showOuterCenter label="Position" />
-    </Base.Section>
-  );
+  const label = <Form.LabelSection places={places} />;
   const appearance = (
     <>
       <Base.Section title="Appearance">

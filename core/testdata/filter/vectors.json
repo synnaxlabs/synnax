@@ -940,13 +940,20 @@
         "rack": 131073,
         "config": {},
         "internal": false
+      },
+      "d": {
+        "key": "00000000-0000-4000-8000-00000000000d",
+        "name": "Draft",
+        "type": "labjack_read",
+        "config": {},
+        "internal": false
       }
     },
     "cases": [
       {
         "name": "an empty where matches every task",
         "where": {},
-        "expected": ["a", "b", "c"]
+        "expected": ["a", "b", "c", "d"]
       },
       {
         "name": "key eq",
@@ -1079,6 +1086,16 @@
         "expected": ["c"]
       },
       {
+        "name": "on_rack true matches the tasks on a rack",
+        "where": { "on_rack": true },
+        "expected": ["a", "b", "c"]
+      },
+      {
+        "name": "on_rack false matches the drafts on no rack",
+        "where": { "on_rack": false },
+        "expected": ["d"]
+      },
+      {
         "name": "internal eq true",
         "where": {
           "internal": {
@@ -1094,7 +1111,7 @@
             "eq": false
           }
         },
-        "expected": ["a", "c"]
+        "expected": ["a", "c", "d"]
       },
       {
         "name": "the slots on one node are ANDed",
@@ -1113,7 +1130,7 @@
         "where": {
           "and": []
         },
-        "expected": ["a", "b", "c"]
+        "expected": ["a", "b", "c", "d"]
       },
       {
         "name": "an empty or matches nothing",
@@ -1169,7 +1186,7 @@
             }
           }
         },
-        "expected": ["c"]
+        "expected": ["c", "d"]
       },
       {
         "name": "not of an empty node matches nothing",

@@ -19,6 +19,7 @@ import (
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	border "github.com/synnaxlabs/x/border/versions/v0"
+	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
@@ -46,6 +47,52 @@ func (cb *CommandBinding) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		cb.Channel = channel.Key(rawV)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (csc ControlStateConfig) EncodeOrc(w *orc.Writer) error {
+	if csc.Authority != nil {
+		w.Bool(true)
+		w.Uint8(uint8(*csc.Authority))
+	} else {
+		w.Bool(false)
+	}
+	w.Bool(csc.Hidden)
+	w.Bool(csc.ChipHidden)
+	w.Bool(csc.IndicatorHidden)
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (csc *ControlStateConfig) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv control.Authority
+			{
+				rawV, err := r.Uint8()
+				if err != nil {
+					return err
+				}
+				hv = control.Authority(rawV)
+			}
+			csc.Authority = &hv
+		}
+	}
+	if csc.Hidden, err = r.Bool(); err != nil {
+		return err
+	}
+	if csc.ChipHidden, err = r.Bool(); err != nil {
+		return err
+	}
+	if csc.IndicatorHidden, err = r.Bool(); err != nil {
+		return err
 	}
 	return nil
 }
@@ -381,7 +428,6 @@ func (fc *FormatConfig) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (lc LabelConfig) EncodeOrc(w *orc.Writer) error {
 	w.String(string(lc.Level))
-	w.String(string(lc.Orientation))
 	w.String(string(lc.Direction))
 	w.Uint16(uint16(lc.MaxInlineSize))
 	w.String(string(lc.Align))
@@ -399,13 +445,6 @@ func (lc *LabelConfig) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		lc.Level = text.Level(rawV)
-	}
-	{
-		rawV, err := r.String()
-		if err != nil {
-			return err
-		}
-		lc.Orientation = spatial.Location(rawV)
 	}
 	{
 		rawV, err := r.String()
@@ -439,6 +478,9 @@ func (lc LabeledConfig) EncodeOrc(w *orc.Writer) error {
 		return err
 	}
 	w.String(string(lc.Orientation))
+	if err := lc.Places.EncodeOrc(w); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -454,6 +496,9 @@ func (lc *LabeledConfig) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		lc.Orientation = spatial.OuterLocation(rawV)
+	}
+	if err = lc.Places.DecodeOrc(r); err != nil {
+		return err
 	}
 	return nil
 }
@@ -2496,16 +2541,107 @@ func (nv *Nozzle) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (pi PlacedItem) EncodeOrc(w *orc.Writer) error {
+	w.String(string(pi.Item))
+	w.String(string(pi.Side))
+	if err := pi.Nudge.EncodeOrc(w); err != nil {
+		return err
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (pi *PlacedItem) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		pi.Item = ItemKind(rawV)
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		pi.Side = spatial.Location(rawV)
+	}
+	if err = pi.Nudge.DecodeOrc(r); err != nil {
+		return err
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (p Places) EncodeOrc(w *orc.Writer) error {
+	w.Bool(p.Items != nil)
+	if p.Items != nil {
+		w.Uint32(uint32(len(p.Items)))
+		for i := range p.Items {
+			if err := p.Items[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	w.Bool(p.Sides != nil)
+	if p.Sides != nil {
+		w.Uint32(uint32(len(p.Sides)))
+		for i := range p.Sides {
+			if err := p.Sides[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (p *Places) DecodeOrc(r *orc.Reader) error {
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			p.Items = make([]PlacedItem, n)
+			for i := range p.Items {
+				if err = p.Items[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			p.Sides = make([]SideLayout, n)
+			for i := range p.Sides {
+				if err = p.Sides[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (rc ReadoutConfig) EncodeOrc(w *orc.Writer) error {
 	if rc.Hidden != nil {
 		w.Bool(true)
 		w.Bool(*rc.Hidden)
-	} else {
-		w.Bool(false)
-	}
-	if rc.Orientation != nil {
-		w.Bool(true)
-		w.String(string(*rc.Orientation))
 	} else {
 		w.Bool(false)
 	}
@@ -2525,23 +2661,6 @@ func (rc *ReadoutConfig) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			rc.Hidden = &hv
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv spatial.OuterLocation
-			{
-				rawV, err := r.String()
-				if err != nil {
-					return err
-				}
-				hv = spatial.OuterLocation(rawV)
-			}
-			rc.Orientation = &hv
 		}
 	}
 	return nil
@@ -2975,6 +3094,40 @@ func (sec *SegmentedEdgeConfig) DecodeOrc(r *orc.Reader) error {
 				}
 			}
 		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (sl SideLayout) EncodeOrc(w *orc.Writer) error {
+	w.String(string(sl.Side))
+	w.String(string(sl.Direction))
+	w.String(string(sl.Align))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (sl *SideLayout) DecodeOrc(r *orc.Reader) error {
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		sl.Side = spatial.Location(rawV)
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		sl.Direction = spatial.Direction(rawV)
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		sl.Align = SideAlign(rawV)
 	}
 	return nil
 }

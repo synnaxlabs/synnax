@@ -265,6 +265,43 @@ var _ = Describe("storage", func() {
 			Expect(info.Size()).To(Equal(int64(8 << 20)))
 		})
 
+	DescribeTable("Should use small log files in memory",
+		func(ctx SpecContext, reserve telem.Size, expected int64) {
+			tsFS := xfs.NewMem()
+			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+				InMemory:         new(true),
+				TSFS:             tsFS,
+				LogDeleteReserve: reserve,
+			}))
+			StartRun(l.Run)
+			info := MustSucceed(tsFS.Stat("cesium/0000000000000001.log"))
+			Expect(info.Size()).To(Equal(expected))
+		},
+		Entry("with the default delete reserve", telem.Size(0), int64(8<<20)),
+		Entry("with a small delete reserve", telem.Size(64<<10), int64(8<<20)),
+		Entry("with a large delete reserve", telem.Size(2<<20), int64(16<<20)),
+	)
+
+	It("Should keep a small WAL in memory", func(ctx SpecContext) {
+		kvFS := vfs.NewMem()
+		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+			InMemory: new(true),
+			KVFS:     kvFS,
+		}))
+		StartRun(l.Run)
+		value := make([]byte, 1<<20)
+		for range 256 {
+			Expect(l.KV.Set(ctx, []byte("heartbeat"), value)).To(Succeed())
+		}
+		var wal int64
+		for _, name := range MustSucceed(kvFS.List("kv")) {
+			if path.Ext(name) == ".log" {
+				wal += MustSucceed(kvFS.Stat(path.Join("kv", name))).Size()
+			}
+		}
+		Expect(wal).To(BeNumerically("<=", 32<<20))
+	})
+
 	It("Should refuse a log file size below the minimum of the pointer log", func(
 		ctx SpecContext,
 	) {

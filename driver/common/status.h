@@ -77,10 +77,13 @@ enum class Background {
     Forwarder,
     /// @brief an input of a calculation has no value yet.
     MissingInput,
+    /// @brief the Core left out samples of the task, or did not send on old commands,
+    /// since its start.
+    LateSamples,
 };
 
 /// @brief the number of Background sources.
-constexpr size_t BACKGROUND_SOURCES = 3;
+constexpr size_t BACKGROUND_SOURCES = 4;
 
 /// @brief a utility structure for managing the state of tasks. A status that answers no
 /// command is sent at most once per window, and only when it changes. Safe to call from

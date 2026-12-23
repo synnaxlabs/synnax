@@ -88,6 +88,7 @@ func lineKeysOf(lines []lineplot.Line) []string {
 }
 
 func fixed(hex string) *color.Ref {
+	GinkgoHelper()
 	return &color.Ref{Variant: color.FixedRef{Value: MustSucceed(xcolor.Parse(hex))}}
 }
 
@@ -2052,6 +2053,7 @@ var _ = Describe("Range compare", func() {
 
 	Describe("T0", func() {
 		keyRef := func(r ranger.Ref) ranger.KeyRef {
+			GinkgoHelper()
 			k, ok := r.Variant.(ranger.KeyRef)
 			Expect(ok).To(BeTrue())
 			return k

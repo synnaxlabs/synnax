@@ -36,32 +36,21 @@ client = sy.Synnax()
 
 srv = client.http.servers.retrieve(name="HTTP Server")
 
-# Create an index channel for timestamps
-http_time = client.channels.create(
-    name="http_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
-
 # Create data channels
 temperature = client.channels.create(
     name="http_temperature",
-    index=http_time.key,
     data_type=sy.DataType.FLOAT64,
     retrieve_if_name_exists=True,
 )
 
 pressure = client.channels.create(
     name="http_pressure",
-    index=http_time.key,
     data_type=sy.DataType.FLOAT64,
     retrieve_if_name_exists=True,
 )
 
 humidity = client.channels.create(
     name="http_humidity",
-    index=http_time.key,
     data_type=sy.DataType.FLOAT64,
     retrieve_if_name_exists=True,
 )

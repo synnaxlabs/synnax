@@ -64,6 +64,7 @@ var (
 	db             *gorp.DB
 	rackSvc        *rack.Service
 	deviceSvc      *device.Service
+	calcSvc        *calculation.Service
 	channelSvc     *channel.Service
 	framerSvc      *framer.Service
 	statusSvc      *status.Service
@@ -143,7 +144,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Status:  statusSvc,
 		Group:   groups,
 	}))
-	calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+	calcSvc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 		DB:      db,
 		Channel: channelSvc,
 		Framer:  core.Framer,
@@ -162,6 +163,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Calculation:  calcSvc,
 		ChannelGraph: channelGraph,
 	}))
+	StartRun(framerSvc.Run)
 	enumerationSvc = MustOpen(enumeration.OpenService(
 		ctx,
 		enumeration.ServiceConfig{DB: db},
@@ -266,6 +268,8 @@ func (h *subscribeHook) Provides(b byte) bool {
 	return b == mochi.OnSubscribed || b == mochi.OnRetainPublished
 }
 
+// OnSubscribed implements mochi.Hook. The broker calls it, so the offset keeps a
+// failure on this line.
 func (h *subscribeHook) OnSubscribed(
 	cl *mochi.Client,
 	pk packets.Packet,
@@ -274,8 +278,10 @@ func (h *subscribeHook) OnSubscribed(
 	defer GinkgoRecover()
 	b := h.broker
 	if early := b.early.Load(); early != nil {
-		Expect(b.server.Publish(early.topic, []byte(early.payload), false, 0)).
-			To(Succeed())
+		ExpectWithOffset(
+			0,
+			b.server.Publish(early.topic, []byte(early.payload), false, 0),
+		).To(Succeed())
 	}
 	// Mochi sends the retained messages of an inline subscription without
 	// OnRetainPublished.

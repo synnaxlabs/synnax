@@ -32,6 +32,7 @@ enum class IteratorCommand : std::uint8_t {
     SeekGe = 6,
     Valid = 7,
     Error = 8,
+    SeekKeyframe = 10,
 };
 
 enum class IteratorResponseVariant : std::uint8_t {

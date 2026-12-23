@@ -68,6 +68,20 @@ export interface WallKindZ extends WallKindZSchema {}
 export const wallKindZ: WallKindZ = wallKindZSchema;
 export type WallKind = z.infer<typeof wallKindZ>;
 
+export const ITEM_KINDS = ["label", "readout", "control"] as const;
+const itemKindZSchema = z.enum(ITEM_KINDS);
+type ItemKindZSchema = typeof itemKindZSchema;
+export interface ItemKindZ extends ItemKindZSchema {}
+export const itemKindZ: ItemKindZ = itemKindZSchema;
+export type ItemKind = z.infer<typeof itemKindZ>;
+
+export const SIDE_ALIGNS = ["start", "center", "end"] as const;
+const sideAlignZSchema = z.enum(SIDE_ALIGNS);
+type SideAlignZSchema = typeof sideAlignZSchema;
+export interface SideAlignZ extends SideAlignZSchema {}
+export const sideAlignZ: SideAlignZ = sideAlignZSchema;
+export type SideAlign = z.infer<typeof sideAlignZ>;
+
 export const ORDER_FIELDS = ["name"] as const;
 const orderFieldZSchema = z.enum(ORDER_FIELDS);
 type OrderFieldZSchema = typeof orderFieldZSchema;
@@ -137,8 +151,6 @@ export interface Segment extends z.infer<typeof segmentZ> {}
 const labelConfigZSchema = z.object({
   /** level is the typography level of the label text. */
   level: text.levelZ.default("h5"),
-  /** orientation is the placement of the label relative to the symbol. */
-  orientation: spatial.locationZ.default("top"),
   /** direction is the axis along which the label text flows. */
   direction: spatial.directionZ.default("x"),
   /**
@@ -172,10 +184,6 @@ const controlStateConfigZSchema = z.object({
   chipHidden: z.boolean().default(false),
   /** indicatorHidden hides the state indicator. */
   indicatorHidden: z.boolean().default(false),
-  /**
-   * orientation is the placement of the control state widget relative to the symbol.
-   */
-  orientation: spatial.locationZ.default("bottom"),
 });
 type ControlStateConfigZSchema = typeof controlStateConfigZSchema;
 export interface ControlStateConfigZ extends ControlStateConfigZSchema {}
@@ -191,11 +199,6 @@ const readoutConfigZSchema = z.object({
    * or a rate shows, and every other readout hides.
    */
   hidden: zod.nullToUndefined(z.boolean()),
-  /**
-   * orientation is the side of the symbol that the readout sits on. Absent puts it on
-   * the side away from the actuator.
-   */
-  orientation: zod.nullToUndefined(spatial.outerLocationZ),
 });
 type ReadoutConfigZSchema = typeof readoutConfigZSchema;
 export interface ReadoutConfigZ extends ReadoutConfigZSchema {}
@@ -339,6 +342,38 @@ export interface WallZ extends WallZSchema {}
 /** Wall is the wall of a container: a group box that holds parts inside it. */
 export const wallZ: WallZ = wallZSchema;
 export interface Wall extends z.infer<typeof wallZ> {}
+const placedItemZSchema = z.object({
+  /** item is the item that this entry places. */
+  item: itemKindZ,
+  /**
+   * side is the side of the symbol that the item sits on, before the symbol flips and
+   * turns.
+   */
+  side: spatial.locationZ,
+  /**
+   * nudge is how far the item sits from its place on the side in pixels, before the
+   * symbol flips and turns.
+   */
+  nudge: spatial.xyZ.prefault({ x: 0, y: 0 }),
+});
+type PlacedItemZSchema = typeof placedItemZSchema;
+export interface PlacedItemZ extends PlacedItemZSchema {}
+/** PlacedItem places one item around a symbol. */
+export const placedItemZ: PlacedItemZ = placedItemZSchema;
+export interface PlacedItem extends z.infer<typeof placedItemZ> {}
+const sideLayoutZSchema = z.object({
+  /** side is the side that this entry lays out, before the symbol flips and turns. */
+  side: spatial.locationZ,
+  /** direction is y to stack the items, and x to set them side by side. */
+  direction: spatial.directionZ,
+  /** align is where the items line up along the side. */
+  align: sideAlignZ.default("center"),
+});
+type SideLayoutZSchema = typeof sideLayoutZSchema;
+export interface SideLayoutZ extends SideLayoutZSchema {}
+/** SideLayout lays out the items on one side of a symbol. */
+export const sideLayoutZ: SideLayoutZ = sideLayoutZSchema;
+export interface SideLayout extends z.infer<typeof sideLayoutZ> {}
 const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 type OrderZSchema = typeof orderZSchema;
 export interface OrderZ extends OrderZSchema {}
@@ -393,17 +428,6 @@ export const SOURCE_SCHEMAS: {
   channel: channelSourceZ,
   local: localSourceZ,
 };
-const labeledConfigZSchema = z.object({
-  /** label is the symbol's label configuration. */
-  label: labelConfigZ.prefault({}),
-  /** orientation is the orientation of the symbol's primitive within the diagram. */
-  orientation: spatial.outerLocationZ.default("left"),
-});
-type LabeledConfigZSchema = typeof labeledConfigZSchema;
-export interface LabeledConfigZ extends LabeledConfigZSchema {}
-/** LabeledConfig is the base configuration for any symbol that carries a label. */
-export const labeledConfigZ: LabeledConfigZ = labeledConfigZSchema;
-export interface LabeledConfig extends z.infer<typeof labeledConfigZ> {}
 
 const scaleIndicatorConfigZSchema = numericTelemConfigZ
   .extend(stalenessConfigZ.shape)
@@ -445,6 +469,30 @@ export interface EdgeLabelZ extends EdgeLabelZSchema {}
 /** EdgeLabel is the text written along an edge. */
 export const edgeLabelZ: EdgeLabelZ = edgeLabelZSchema;
 export interface EdgeLabel extends z.infer<typeof edgeLabelZ> {}
+const placesZSchema = z.object({
+  /**
+   * items are the items that a person moved, in the order they sit on their side. An
+   * item with no entry sits at its default place.
+   */
+  items: placedItemZ
+    .array()
+    .check(zod.uniqueBy<PlacedItem, "item">("item", () => "must be unique"))
+    .default(() => []),
+  /**
+   * sides are the sides that a person laid out. A side with no entry stacks its items
+   * above and below the symbol, sets them side by side at its left and right, and
+   * centers them.
+   */
+  sides: sideLayoutZ
+    .array()
+    .check(zod.uniqueBy<SideLayout, "side">("side", () => "must be unique"))
+    .default(() => []),
+});
+type PlacesZSchema = typeof placesZSchema;
+export interface PlacesZ extends PlacesZSchema {}
+/** Places is where the label, the readout, and the control state of a symbol sit. */
+export const placesZ: PlacesZ = placesZSchema;
+export interface Places extends z.infer<typeof placesZ> {}
 
 /** Where is a filter that selects schematics. */
 export type Where = {
@@ -496,6 +544,19 @@ type StateBindingZSchema = typeof stateBindingZSchema;
 export interface StateBindingZ extends StateBindingZSchema {}
 export const stateBindingZ: StateBindingZ = stateBindingZSchema;
 export interface StateBinding extends z.infer<typeof stateBindingZ> {}
+const labeledConfigZSchema = z.object({
+  /** label is the symbol's label configuration. */
+  label: labelConfigZ.prefault({}),
+  /** orientation is the orientation of the symbol's primitive within the diagram. */
+  orientation: spatial.outerLocationZ.default("left"),
+  /** places is where the items around the symbol sit. */
+  places: placesZ.prefault({}),
+});
+type LabeledConfigZSchema = typeof labeledConfigZSchema;
+export interface LabeledConfigZ extends LabeledConfigZSchema {}
+/** LabeledConfig is the base configuration for any symbol that carries a label. */
+export const labeledConfigZ: LabeledConfigZ = labeledConfigZSchema;
+export interface LabeledConfig extends z.infer<typeof labeledConfigZ> {}
 const retrieveRequestZSchema = /* @__PURE__ */ filter.retrieveRequestZ(whereZ, {
   /** searchTerm keeps the schematics that match the term, closest match first. */
   searchTerm: z.string().optional(),

@@ -89,7 +89,7 @@ jobs:
             exit 0
           fi
           status=0
-          pnpm dlx turbo@2.11.13 query affected --packages "$PACKAGE" --base "$base" \
+          pnpm dlx turbo@2.11.17 query affected --packages "$PACKAGE" --base "$base" \
             --exit-code || status=$?
           case "$status" in
             0) echo "affected=false" >> "$GITHUB_OUTPUT" ;;

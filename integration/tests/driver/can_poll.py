@@ -11,9 +11,7 @@ from examples.can_sim import COOLANT_TEMPERATURE, INTAKE_PRESSURE, CANSim, obd_r
 
 import synnax as sy
 from synnax import can
-from tests.driver.bus_task import READING
 from tests.driver.can_read import CANRead
-from tests.driver.task import create_index
 from x import payload
 
 
@@ -25,13 +23,6 @@ class CANPoll(CANRead):
 
     task_name = "CAN Poll"
     channel_prefix = "can_poll"
-
-    def create_indexes(self) -> list[int]:
-        # Each reply holds one of the two values, so each value has its own times.
-        return [
-            create_index(self.client, f"{self.channel_prefix}_{name}_time").key
-            for name in READING
-        ]
 
     def icd(self, name: str) -> sy.ICD:
         parameter = sy.icd.UnsignedBinaryField(name="parameter", start_bit=16)

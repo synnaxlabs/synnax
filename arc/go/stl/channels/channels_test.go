@@ -1765,6 +1765,27 @@ var _ = Describe("Channel", func() {
 			)
 
 			It(
+				"Should fire on unstored data of a lower stretch, but not twice on one place",
+				func(ctx SpecContext) {
+					src := newSource("s0", 30)
+					write := func(value float32, a telem.Alignment) {
+						ser := telem.NewSeriesV(value)
+						ser.Alignment = a
+						channelState.Ingest(telem.UnaryFrame[uint32](30, ser))
+					}
+					write(1, st(telem.LeadingDomain+100, 0))
+					expectFire(ctx, src, 1)
+					channelState.ClearReads()
+					// The clock of the Core went back before it started again.
+					write(2, st(telem.LeadingDomain+40, 0))
+					expectFire(ctx, src, 2)
+					channelState.ClearReads()
+					write(2, st(telem.LeadingDomain+40, 0))
+					Expect(firesOn(ctx, src)).To(BeFalse())
+				},
+			)
+
+			It(
 				"Should fire on each series of a buffer of two stretches on two passes",
 				func(ctx SpecContext) {
 					src := newSource("s0", 30)
