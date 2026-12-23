@@ -142,7 +142,8 @@ class TestIterator:
         self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
     ) -> None:
         """Should fail to seek a keyframe in a channel that is not video."""
-        _, data_ch = indexed_pair
+        idx_ch, data_ch = indexed_pair
+        _write_ten(idx_ch, data_ch)
         iterator = client.open_iterator(sy.TimeRange.MAX, data_ch.key)
         assert not iterator.seek_keyframe(sy.Timestamp(sy.TimeSpan.SECOND))
         with pytest.raises(sy.ValidationError):
@@ -580,7 +581,8 @@ class TestAsyncIterator:
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
     ) -> None:
         """Should fail to seek a keyframe in a channel that is not video."""
-        _, data_ch = indexed_pair
+        idx_ch, data_ch = indexed_pair
+        _write_ten(idx_ch, data_ch)
         iterator = await client.open_async_iterator(sy.TimeRange.MAX, data_ch.key)
         assert not await iterator.seek_keyframe(sy.Timestamp(sy.TimeSpan.SECOND))
         with pytest.raises(sy.ValidationError):

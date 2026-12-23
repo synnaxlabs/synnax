@@ -21,13 +21,13 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
-	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
@@ -1340,12 +1340,21 @@ var _ = Describe("Pacer", Ordered, func() {
 		It("Should read from the last keyframe at or before a time", func(
 			ctx SpecContext,
 		) {
-			index := MustSucceed(node.CreateChannels(ctx, []distchannel.Channel{{
+			index := &channel.Channel{
 				Name: "camera_time", IsIndex: true, DataType: telem.TimestampT,
-			}}))[0].Key()
-			video := MustSucceed(node.CreateChannels(ctx, []distchannel.Channel{{
-				Name: "camera", LocalIndex: index.LocalKey(), DataType: telem.VideoT,
-			}}))[0].Key()
+			}
+			channeltestutil.Create(ctx, node.DB, channelSvc, index)
+			camera := &channel.Channel{
+				Name: "camera", LocalIndex: index.LocalKey, DataType: telem.BytesT,
+			}
+			channeltestutil.Create(ctx, node.DB, channelSvc, camera)
+			// The channel service refuses a stored video channel, so the spec writes
+			// the type to the record.
+			camera.DataType = telem.VideoT
+			Expect(gorp.NewCreate[channel.Key, *channel.Channel]().
+				Entry(camera).
+				Exec(ctx, node.DB)).To(Succeed())
+			video := camera.Key()
 			frames := make([][]byte, 10)
 			for i := range frames {
 				frames[i] = telem.EncodeVideoSample(telem.VideoSample{
@@ -1356,7 +1365,7 @@ var _ = Describe("Pacer", Ordered, func() {
 			}
 			series := telem.NewSeries(frames)
 			series.DataType = telem.VideoT
-			keys := channel.Keys{index, video}
+			keys := channel.Keys{index.Key(), video}
 			w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Keys: keys, Start: secs(1), ControlSubject: testSubject,
 			}))
@@ -1401,6 +1410,16 @@ var _ = Describe("Pacer", Ordered, func() {
 			Entry("of a stored channel", "keyframe_stored", false),
 			Entry("of a calculated channel", "keyframe_calc", true),
 		)
+
+		It("Should return the error from Close", func(ctx SpecContext) {
+			ch, _ := create(ctx, "keyframe_close", span(1, 12), seconds)
+			iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+				Keys:   []channel.Key{ch.Key()},
+				Bounds: telem.TimeRangeMax,
+			}))
+			Expect(iter.SeekKeyframe(secs(5))).To(BeFalse())
+			Expect(iter.Close()).To(MatchError(validate.ErrValidation))
+		})
 	})
 
 	Describe("Cuts", func() {
