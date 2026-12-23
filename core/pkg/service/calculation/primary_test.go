@@ -117,13 +117,13 @@ var _ = Describe("Stored samples of an input", func() {
 			LocalIndex: index.LocalKey,
 		}
 		channeltestutil.Create(ctx, node.DB, channels, &data)
-		keys := []cesium.ChannelKey{index.StorageKey(), data.StorageKey()}
+		keys := []cesium.ChannelKey{uint32(index.Key()), uint32(data.Key())}
 		w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
-			Clock:    index.StorageKey(),
+			Clock:    uint32(index.Key()),
 			Types: map[cesium.ChannelKey]telem.DataType{
-				index.StorageKey(): telem.TimestampT,
-				data.StorageKey():  telem.Float64T,
+				uint32(index.Key()): telem.TimestampT,
+				uint32(data.Key()):  telem.Float64T,
 			},
 			Start: telem.SecondTS,
 		}))

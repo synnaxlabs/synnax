@@ -30,10 +30,11 @@ type leasedChannels struct {
 	release func()
 }
 
-// newStorage opens the session that writes the stored channels of cfg and the channels of
-// leased. gated holds both, in the order of the writer, which is the order the session
-// opens their gates in. The session releases the hold of leased when it closes, but not
-// when newStorage fails. It also returns the clock that storage picked for each channel.
+// newStorage opens the session that writes the stored channels of cfg and the channels
+// of leased. gated holds both, in the order of the writer, which is the order the
+// session opens their gates in. The session releases the hold of leased when it closes,
+// but not when newStorage fails. It also returns the clock that storage picked for each
+// channel.
 func (s *Service) newStorage(
 	ctx context.Context,
 	cfg Config,
@@ -234,26 +235,26 @@ func groupsOf(
 }
 
 // pickedClocks sets the clock of each handle of ws to the clock that storage picked for
-// it, from the clocks of the shared writer, or else of the own writer of the handle, and
-// returns the picked clock of each of their keys.
+// it, from the clocks of the shared writer, or else of the own writer of the handle,
+// and returns the picked clock of each of their keys.
 func pickedClocks(ws []*clockWriter, shared *cesium.Writer) (PickedClocks, error) {
 	if len(ws) == 0 {
 		return nil, nil
 	}
 	picked := make(PickedClocks)
 	for i, c := range ws {
-		w, at := shared, i
+		w := shared
 		if w == nil {
-			w, at = c.own, 0
+			w, i = c.own, 0
 		}
 		clocks := w.Clocks()
-		if at >= len(clocks) || clocks[at] == 0 {
+		if i >= len(clocks) || clocks[i] == 0 {
 			return nil, errors.Newf(
 				"writer: storage picked no clock for the group of channel %d",
 				c.member.keys[0],
 			)
 		}
-		c.clock = clocks[at]
+		c.clock = clocks[i]
 		for _, key := range c.member.keys {
 			picked[channel.Key(key)] = channel.Key(c.clock)
 		}

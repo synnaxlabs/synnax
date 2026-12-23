@@ -119,8 +119,8 @@ type Config struct {
 	TimeOf channel.Key
 	// ArrivalTimed causes the writer to stamp each group of a frame on arrival. The
 	// first sample of the group is stamped with telem.Now(), or 1ns after Start or
-	// after the last stamp of the group when either is later. The remaining samples of the
-	// frame are spaced 1ns apart. A frame that holds time fails.
+	// after the last stamp of the group when either is later. The remaining samples of
+	// the frame are spaced 1ns apart. A frame that holds time fails.
 	//
 	// [OPTIONAL] - Defaults to false.
 	ArrivalTimed *bool
