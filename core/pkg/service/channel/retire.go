@@ -19,7 +19,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -215,21 +214,15 @@ func (w Writer) ExtraName(ctx context.Context, key Key) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return w.ExtraNameIn(ctx, index.Name, index.Group)
+	return w.extraName(ctx, index)
 }
 
-// ExtraNameIn is ExtraName for an index named index in folder, or at the top level when
-// folder is nil. The index needs no record.
-func (w Writer) ExtraNameIn(
-	ctx context.Context,
-	index string,
-	folder *group.Key,
-) (string, error) {
-	name := index + "_extra"
-	if held, err := w.nameHeld(ctx, name, folder); err != nil || !held {
+func (w Writer) extraName(ctx context.Context, index Channel) (string, error) {
+	name := index.Name + "_extra"
+	if held, err := w.nameHeld(ctx, name, index.Group); err != nil || !held {
 		return name, err
 	}
-	return w.freeName(ctx, name, folder, nil)
+	return w.freeName(ctx, name, index.Group, nil)
 }
 
 // CreateExtra creates a timestamp channel for the stamps of the index with key that
@@ -242,7 +235,7 @@ func (w Writer) CreateExtra(ctx context.Context, key Key) (Channel, error) {
 	if err != nil {
 		return Channel{}, err
 	}
-	name, err := w.ExtraNameIn(ctx, index.Name, index.Group)
+	name, err := w.extraName(ctx, index)
 	if err != nil {
 		return Channel{}, err
 	}
