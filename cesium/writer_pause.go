@@ -140,8 +140,7 @@ func (a *adaptive) load(w *logWriter, keys []*logKey) error {
 
 // recount starts the count of lk again when lk has no open segment, as the checked
 // frame then starts one, or when lk has another open segment than the one that p
-// counts, such as one that it took over. It then counts the pauses in that
-// segment.
+// counts, such as one that it took over. It then counts the pauses in that segment.
 func (a *adaptive) recount(w *logWriter, lk *logKey, p *pauses) error {
 	if lk.w == nil {
 		p.n, p.segment = 0, 0

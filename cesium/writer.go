@@ -215,8 +215,7 @@ func (w *Writer) eachGroup(f func(*logWriter) error) error {
 // each channel that it does not skip. Close returns an error that wraps
 // ErrSamplesDropped for the asked samples that the clock does not stamp, and for those
 // that a takeover or a take of the clock dropped. A broken writer stores none of them.
-// A
-// sample that Close drops streamed with an alignment that a later stamp of the clock
+// A sample that Close drops streamed with an alignment that a later stamp of the clock
 // can take, and Close does not wait for the stamps of its commits against the stored
 // stamps of the clock. When they are still not durable after SyncClock, it takes back
 // the commits that no sync made durable, and returns an error. Close returns the error
