@@ -7,30 +7,65 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id } from "@synnaxlabs/x";
+import { type CrudeDataType, DataType, id } from "@synnaxlabs/x";
+import * as z from "zod";
 
 import { channel } from "@/channel";
 import type Synnax from "@/client";
 import { group } from "@/group";
 import type { RequestCount, spyOnSend } from "@/testutil/client";
 
-/** @returns a new index channel and a data channel of dataType that it indexes. */
+/** @returns a new channel of dataType whose samples the Core stores. */
+export const newStoredChannel = async (
+  client: Synnax,
+  dataType: DataType = DataType.FLOAT64,
+): Promise<channel.Channel> =>
+  await client.channels.create({ name: id.create(), dataType });
+
+/**
+ * Creates channels as an earlier release made them, with index channels. The client no
+ * longer makes such channels, so this sends them to the Core itself.
+ */
+export const createOldChannels = async (
+  client: Synnax,
+  channels: Array<
+    { name: string; dataType: CrudeDataType } & Partial<
+      Omit<channel.Payload, "name" | "dataType">
+    >
+  >,
+  field: "transport" = "transport",
+): Promise<channel.Channel[]> => {
+  const { channels: created } = await client[field].unary.send(
+    "/channel/create",
+    {
+      channels: channels.map((ch) => ({ ...ch, dataType: new DataType(ch.dataType) })),
+      retrieveIfNameExists: false,
+    },
+    z.object({
+      channels: channel.payloadZ.array(),
+      retrieveIfNameExists: z.boolean(),
+    }),
+    z.object({ channels: channel.payloadZ.array() }),
+  );
+  return await Promise.all(
+    created.map(async ({ key }) => await client.channels.retrieve(key)),
+  );
+};
+
+/**
+ * @returns an index channel and a data channel of dataType that it indexes, as an
+ * earlier release made them. Use it only in a spec of such channels.
+ */
 export const newIndexedPair = async (
   client: Synnax,
   dataType: DataType = DataType.FLOAT64,
 ): Promise<[channel.Channel, channel.Channel]> => {
-  const index = await client.channels.create({
-    leaseholder: 1,
-    name: id.create(),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  });
-  const data = await client.channels.create({
-    leaseholder: 1,
-    name: id.create(),
-    dataType,
-    index: index.key,
-  });
+  const [index] = await createOldChannels(client, [
+    { name: id.create(), dataType: DataType.TIMESTAMP, isIndex: true },
+  ]);
+  const [data] = await createOldChannels(client, [
+    { name: id.create(), dataType, index: index.key },
+  ]);
   return [index, data];
 };
 

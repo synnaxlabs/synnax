@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -40,13 +40,15 @@ describe("LabJack.Device properties with typed devices", async () => {
     });
   const createChannel = async (isIndex: boolean, index?: number): Promise<number> =>
     (
-      await client.channels.create({
-        name: uniqueName("labjack_ch"),
-        dataType: isIndex ? "timestamp" : "float32",
-        isIndex,
-        index,
-      })
-    ).key;
+      await createOldChannels(client, [
+        {
+          name: uniqueName("labjack_ch"),
+          dataType: isIndex ? "timestamp" : "float32",
+          isIndex,
+          index,
+        },
+      ])
+    )[0].key;
 
   it("should store read and write channels on the typed device", async () => {
     const dev = await create();
@@ -261,7 +263,9 @@ describe("LabJack.Device properties with typed devices", async () => {
   it("should take back a channel on an index that has the default name", async () => {
     const index = await createChannel(true);
     const name = uniqueName("labjack_port");
-    const old = await client.channels.create({ name, dataType: "float32", index });
+    const [old] = await createOldChannels(client, [
+      { name, dataType: "float32", index },
+    ]);
     const [again] = await createPort("", name);
     expect(again.key).toBe(old.key);
   });
