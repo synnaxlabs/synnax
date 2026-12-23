@@ -365,15 +365,31 @@ func write(
 	values telem.Series,
 ) {
 	GinkgoHelper()
+	writeTogether(ctx, channel.Keys{ch.Key()}, stamps, values)
+}
+
+// writeTogether writes the samples of keys at stamps to storage, on one clock, with one
+// series of values for each key.
+func writeTogether(
+	ctx context.Context,
+	keys channel.Keys,
+	stamps []telem.TimeStamp,
+	values ...telem.Series,
+) {
+	GinkgoHelper()
+	types := make(map[channel.Key]telem.DataType, len(keys))
+	for i, key := range keys {
+		types[key] = values[i].DataType
+	}
 	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-		Keys:           channel.Keys{ch.Key()},
+		Keys:           keys,
 		Start:          stamps[0],
 		ControlSubject: testSubject,
-		DataTypes:      map[channel.Key]telem.DataType{ch.Key(): values.DataType},
+		DataTypes:      types,
 	}))
 	Expect(MustSucceed(w.Write(frame.NewMulti(
-		channel.Keys{w.Clocks()[ch.Key()], ch.Key()},
-		[]telem.Series{telem.NewSeries(stamps), values},
+		append(channel.Keys{w.Clocks()[keys[0]]}, keys...),
+		append([]telem.Series{telem.NewSeries(stamps)}, values...),
 	)))).To(BeTrue())
 	Expect(w.Close()).To(Succeed())
 }

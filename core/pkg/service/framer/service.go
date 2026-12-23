@@ -254,6 +254,26 @@ func (s *Service) NewStreamIterator(
 	return s.iterator.NewStream(ctx, cfg)
 }
 
+// ClockGroups returns keys in groups whose samples in tr are on the same clocks, or in
+// all of the history when tr is zero. The keys with no samples there form one group.
+func (s *Service) ClockGroups(
+	ctx context.Context,
+	keys channel.Keys,
+	tr telem.TimeRange,
+) ([]channel.Keys, error) {
+	return s.cfg.Framer.ClockGroups(ctx, keys, tr)
+}
+
+// LatestClockGroups returns keys in groups by the clock of the newest sample of each
+// key. The keys with no sample, and those whose newest sample storage cannot read, form
+// the last group.
+func (s *Service) LatestClockGroups(
+	ctx context.Context,
+	keys channel.Keys,
+) ([]channel.Keys, error) {
+	return s.cfg.Framer.LatestClockGroups(ctx, keys)
+}
+
 // NewStreamer opens a Streamer that delivers live writes to the channels in cfg as they
 // occur, driven through confluence inlet requests and outlet responses. It returns an
 // error if cfg is invalid or any channel in cfg.Keys cannot be resolved.

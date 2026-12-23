@@ -187,11 +187,41 @@ func (c configConn) Invoke(
 }
 
 // sentConn records the time of each value that a client sends on an ingest stream, by
-// the place of its channel in the flow.
+// the name of its channel. The client must make its ingestion config through it.
 type sentConn struct {
 	grpc.ClientConnInterface
-	mu   sync.Mutex
-	sent map[int][]telem.TimeStamp
+	mu sync.Mutex
+	// channels holds the names of the channels of each flow, by the name of the flow.
+	channels map[string][]string
+	sent     map[string][]telem.TimeStamp
+}
+
+func newSentConn(conn grpc.ClientConnInterface) *sentConn {
+	return &sentConn{
+		ClientConnInterface: conn,
+		channels:            make(map[string][]string),
+		sent:                make(map[string][]telem.TimeStamp),
+	}
+}
+
+func (c *sentConn) Invoke(
+	ctx context.Context,
+	method string,
+	args, reply any,
+	opts ...grpc.CallOption,
+) error {
+	if req, ok := args.(*ingestionconfigsv2.CreateIngestionConfigRequest); ok {
+		c.mu.Lock()
+		for _, f := range req.Flows {
+			names := make([]string, len(f.Channels))
+			for i, ch := range f.Channels {
+				names[i] = ch.Name
+			}
+			c.channels[f.Name] = names
+		}
+		c.mu.Unlock()
+	}
+	return c.ClientConnInterface.Invoke(ctx, method, args, reply, opts...)
 }
 
 func (c *sentConn) NewStream(
@@ -207,12 +237,12 @@ func (c *sentConn) NewStream(
 	return sentStream{ClientStream: s, conn: c}, nil
 }
 
-// times returns the time of each value sent for the channel at place, in the order that
-// the client sent them.
-func (c *sentConn) times(place int) []telem.TimeStamp {
+// times returns the time of each value sent for ch, in the order that the client sent
+// them.
+func (c *sentConn) times(ch channel.Channel) []telem.TimeStamp {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return slices.Clone(c.sent[place])
+	return slices.Clone(c.sent[ch.Name])
 }
 
 type sentStream struct {
@@ -226,7 +256,8 @@ func (s sentStream) SendMsg(m any) error {
 		for i, v := range req.ChannelValues {
 			if v.GetEmpty() == nil {
 				ts := telem.TimeStamp(req.Timestamp.AsTime().UnixNano())
-				s.conn.sent[i] = append(s.conn.sent[i], ts)
+				name := s.conn.channels[req.Flow][i]
+				s.conn.sent[name] = append(s.conn.sent[name], ts)
 			}
 		}
 		s.conn.mu.Unlock()
@@ -414,10 +445,7 @@ var _ = Describe("Engine", func() {
 	// engine is live, since no checkpoint reads from storage. The connection records
 	// what the engine sends.
 	liveConfig := func() (ingest.Config, *sentConn) {
-		sent := &sentConn{
-			ClientConnInterface: conn,
-			sent:                make(map[int][]telem.TimeStamp),
-		}
+		sent := newSentConn(conn)
 		return ingest.Config{
 			Conn:               sent,
 			CheckpointInterval: telem.Hour,
@@ -501,16 +529,11 @@ var _ = Describe("Engine", func() {
 			))
 		})
 
-		DescribeTable("Should reject a channel with a name Sift cannot take",
-			func(ctx SpecContext, longIndex bool) {
+		It("Should reject a channel with a name Sift cannot take",
+			func(ctx SpecContext) {
 				ch := createData(ctx, telem.Float64T)
-				idx := createIndex(ctx, &ch)
-				long := &ch
-				if longIndex {
-					long = &idx
-				}
-				long.Name = strings.Repeat("a", 248) + uuid.New().String()[:8]
-				store(ctx, long)
+				ch.Name = strings.Repeat("a", 248) + uuid.New().String()[:8]
+				store(ctx, &ch)
 				Expect(ingest.New(ctx, ingest.Config{
 					DB:           db,
 					Framer:       framerSvc,
@@ -521,29 +544,10 @@ var _ = Describe("Engine", func() {
 					OnCheckpoint: rec.onCheckpoint,
 				})).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError("channel "+long.Name+" has a name longer than the 255 "+
+					MatchError("channel "+ch.Name+" has a name longer than the 255 "+
 						"characters Sift allows"),
 				))
-			},
-			Entry("a data channel", false),
-			Entry("the index that timed it", true),
-		)
-
-		It("Should reject a set of only index channels", func(ctx SpecContext) {
-			idx := createIndex(ctx)
-			Expect(ingest.New(ctx, ingest.Config{
-				DB:           db,
-				Framer:       framerSvc,
-				Channel:      channelSvc,
-				Conn:         conn,
-				Asset:        "stand",
-				Keys:         channel.Keys{idx.Key()},
-				OnCheckpoint: rec.onCheckpoint,
-			})).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError("select at least one channel that is not an index"),
-			))
-		})
+			})
 
 		It("Should return not found for a channel that does not exist",
 			func(ctx SpecContext) {
@@ -616,7 +620,7 @@ var _ = Describe("Engine", func() {
 		DescribeTable("Should take the stored types of a channel from its own start",
 			func(
 				ctx SpecContext,
-				since func(idx, ch, idle channel.Channel) channel.Key,
+				since func(ch, idle channel.Channel) channel.Key,
 				dropped int,
 			) {
 				ch, idle := createData(
@@ -626,21 +630,18 @@ var _ = Describe("Engine", func() {
 					ctx,
 					telem.Float32T,
 				)
-				idx := createIndex(ctx, &ch)
 				writeAs(ctx, ch, 1, telem.NewSeriesV("open"))
 				writeAs(ctx, ch, 3, telem.NewSeriesV[float32](2.5))
 				e := open(ctx, channel.Keys{ch.Key(), idle.Key()}, ingest.Config{
 					TimeRange: telem.TimeRange{Start: at(2), End: at(10)},
-					Since:     ingest.Positions{since(idx, ch, idle): at(0)},
+					Since:     ingest.Positions{since(ch, idle): at(0)},
 				})
 				Expect(e.Dropped()).To(HaveLen(dropped))
 			},
-			Entry("With an earlier start of the index that timed it",
-				func(idx, _, _ channel.Channel) channel.Key { return idx.Key() }, 1),
 			Entry("With an earlier start of its own",
-				func(_, ch, _ channel.Channel) channel.Key { return ch.Key() }, 1),
+				func(ch, _ channel.Channel) channel.Key { return ch.Key() }, 1),
 			Entry("With an earlier start of another channel",
-				func(_, _, idle channel.Channel) channel.Key { return idle.Key() }, 0),
+				func(_, idle channel.Channel) channel.Key { return idle.Key() }, 0),
 		)
 
 		It("Should take the stored types of a channel from the start of its fill",
@@ -755,6 +756,36 @@ var _ = Describe("Engine", func() {
 	})
 
 	Describe("Validate", func() {
+		It("Should refuse two channels with one name, by their paths", func(
+			ctx SpecContext,
+		) {
+			east, west := createFolder(ctx), createFolder(ctx)
+			a, b := createIn(ctx, east, "temp"), createIn(ctx, west, "temp")
+			other := createData(ctx, telem.Float64T)
+			keys := channel.Keys{a.Key(), other.Key(), b.Key()}
+			Expect(ingest.Validate(ctx, db, channelSvc, keys)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(SatisfyAll(
+					ContainSubstring(east.Name+".temp"),
+					ContainSubstring(west.Name+".temp"),
+					ContainSubstring("have one name, and Sift would store them as one "+
+						"channel. Rename one of them, or send only one"),
+				)),
+			))
+			Expect(ingest.New(ctx, ingest.Config{
+				DB:           db,
+				Framer:       framerSvc,
+				Channel:      channelSvc,
+				Conn:         conn,
+				Asset:        "stand",
+				Keys:         keys,
+				OnCheckpoint: rec.onCheckpoint,
+			})).Error().To(MatchError(ContainSubstring("have one name")))
+			Expect(ingest.Validate(
+				ctx, db, channelSvc, channel.Keys{a.Key(), other.Key()},
+			)).To(Succeed())
+		})
+
 		It("Should accept stored channels", func(ctx SpecContext) {
 			ch := createData(ctx, telem.Float64T)
 			Expect(ingest.Validate(ctx, db, channelSvc, channel.Keys{ch.Key()})).
@@ -795,25 +826,19 @@ var _ = Describe("Engine", func() {
 	})
 
 	Describe("Positions", func() {
-		It(
-			"Should give a channel its own position, else the one of the index that timed "+
-				"it, else the start",
+		It("Should give a channel its own position, else the start",
 			func(ctx SpecContext) {
 				a, b := createData(ctx, telem.Float64T), createData(ctx, telem.Float64T)
-				c := createData(ctx, telem.Float64T)
-				idx, other := createIndex(ctx, &a, &b), createIndex(ctx)
-				e := open(ctx, channel.Keys{a.Key(), b.Key(), c.Key(), idx.Key()})
+				other := createData(ctx, telem.Float64T)
+				e := open(ctx, channel.Keys{a.Key(), b.Key()})
 				Expect(e.Positions(ingest.Positions{
-					idx.Key():   at(3),
-					b.Key():     at(1),
+					a.Key():     at(3),
 					other.Key(): at(2),
 				}, at(5))).To(Equal(ingest.Positions{
 					a.Key(): at(3),
-					b.Key(): at(1),
-					c.Key(): at(5),
+					b.Key(): at(5),
 				}))
-			},
-		)
+			})
 	})
 
 	Describe("Upload", func() {
@@ -870,49 +895,6 @@ var _ = Describe("Engine", func() {
 			),
 			Entry("bytes", telem.NewSeriesV([]byte{1, 2}), []byte{1, 2}),
 		)
-
-		It("Should send one flow for each index that timed the channels",
-			func(ctx SpecContext) {
-				a, b := createData(ctx, telem.Float64T), createData(ctx, telem.Int32T)
-				idxA, idxB := createIndex(ctx, &a), createIndex(ctx, &b)
-				write(ctx, []telem.TimeStamp{at(1)},
-					map[channel.Key]telem.Series{a.Key(): telem.NewSeriesV(1.0)})
-				write(ctx, []telem.TimeStamp{at(2)},
-					map[channel.Key]telem.Series{b.Key(): telem.NewSeriesV[int32](2)})
-				e := open(ctx, channel.Keys{a.Key(), b.Key()})
-				Expect(e.Upload(ctx, telem.TimeRange{Start: at(0), End: at(3)}, nil)).
-					To(Succeed())
-				Expect(server.Points("stand", a.Name)).To(Equal([]fake.Point{
-					point(at(1), 1.0),
-				}))
-				Expect(server.Points("stand", b.Name)).To(Equal([]fake.Point{
-					point(at(2), int32(2)),
-				}))
-				Expect(server.IngestionConfigs()).To(HaveLen(1))
-				Expect(server.FlowNames("stand")).To(ConsistOf(idxA.Name, idxB.Name))
-			})
-
-		It("Should start a channel at the position of the index that timed it",
-			func(ctx SpecContext) {
-				ch := createData(ctx, telem.Float64T)
-				idx := createIndex(ctx, &ch)
-				write(ctx, []telem.TimeStamp{at(1), at(2), at(3)},
-					map[channel.Key]telem.Series{
-						ch.Key(): telem.NewSeriesV(1.0, 2.0, 3.0),
-					})
-				e := open(ctx, channel.Keys{ch.Key()})
-				Expect(e.Upload(
-					ctx,
-					telem.TimeRange{Start: at(0), End: at(4)},
-					ingest.Positions{idx.Key(): at(2) + 1},
-				)).To(Succeed())
-				Expect(server.Points("stand", ch.Name)).To(Equal([]fake.Point{
-					point(at(3), 3.0),
-				}))
-				Expect(rec.last().Positions).To(Equal(ingest.Positions{
-					ch.Key(): at(4),
-				}))
-			})
 
 		It("Should send an empty value where a channel has no sample",
 			func(ctx SpecContext) {
@@ -1144,31 +1126,83 @@ var _ = Describe("Engine", func() {
 			return func() []fake.Point { return server.Points("stand", ch.Name) }
 		}
 
-		It(
-			"Should send the channels of every clock on one flow",
+		It("Should refuse one name in two folders, on two clocks", func(
+			ctx SpecContext,
+		) {
+			east, west := createFolder(ctx), createFolder(ctx)
+			a, b := createIn(ctx, east, "temp"), createIn(ctx, west, "temp")
+			w := openGroups(ctx, 1, channel.Keys{a.Key()}, channel.Keys{b.Key()})
+			Expect(w.Clocks[a.Key()]).ToNot(Equal(w.Clocks[b.Key()]))
+			for _, key := range []channel.Key{a.Key(), b.Key()} {
+				put(w, []int{1}, map[channel.Key]telem.Series{
+					key: telem.NewSeriesV(1.0),
+				})
+			}
+			Expect(w.Close()).To(Succeed())
+			Expect(ingest.New(ctx, ingest.Config{
+				DB:           db,
+				Framer:       framerSvc,
+				Channel:      channelSvc,
+				Conn:         conn,
+				Asset:        "stand",
+				Keys:         channel.Keys{a.Key(), b.Key()},
+				TimeRange:    all,
+				OnCheckpoint: rec.onCheckpoint,
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(east.Name+".temp")),
+				MatchError(ContainSubstring(west.Name+".temp")),
+			))
+			Expect(server.IngestionConfigs()).To(BeEmpty())
+		})
+
+		It("Should send a flow for each clock, with the name of its first channel",
 			func(ctx SpecContext) {
-				a, b := free(ctx), free(ctx)
-				w := openGroups(ctx, 1, channel.Keys{a.Key()}, channel.Keys{b.Key()})
+				a, b, c := free(ctx), free(ctx), free(ctx)
+				w := openGroups(
+					ctx,
+					1,
+					channel.Keys{a.Key(), c.Key()},
+					channel.Keys{b.Key()},
+				)
 				Expect(w.Clocks[a.Key()]).ToNot(Equal(w.Clocks[b.Key()]))
 				put(w, []int{1, 3}, map[channel.Key]telem.Series{
 					a.Key(): telem.NewSeriesV(1.0, 3.0),
+					c.Key(): telem.NewSeriesV(10.0, 30.0),
 				})
 				put(w, []int{2, 3}, map[channel.Key]telem.Series{
-					b.Key(): telem.NewSeriesV(2.0, 30.0),
+					b.Key(): telem.NewSeriesV(2.0, 4.0),
 				})
 				Expect(w.Close()).To(Succeed())
 				var created []*ingestionconfigsv2.CreateIngestionConfigRequest
-				e := open(ctx, channel.Keys{a.Key(), b.Key()}, ingest.Config{
-					Conn: configConn{ClientConnInterface: conn, created: &created},
-					Flow: "Stream to Sift",
-				})
+				e := open(
+					ctx,
+					channel.Keys{c.Key(), b.Key(), a.Key()},
+					ingest.Config{
+						Conn: configConn{
+							ClientConnInterface: conn,
+							created:             &created,
+						},
+						TimeRange: all,
+					},
+				)
 				Expect(e.Upload(ctx, all, nil)).To(Succeed())
 				Expect(created).To(HaveLen(1))
-				Expect(created[0].Flows).To(HaveLen(1))
-				Expect(created[0].Flows[0].Name).To(Equal("Stream to Sift"))
-				Expect(created[0].Flows[0].Channels).To(HaveExactElements(
-					HaveField("Name", a.Name),
-					HaveField("Name", b.Name),
+				Expect(created[0].Flows).To(HaveExactElements(
+					SatisfyAll(
+						HaveField("Name", a.Name),
+						HaveField("Channels", HaveExactElements(
+							HaveField("Name", a.Name),
+							HaveField("Name", c.Name),
+						)),
+					),
+					SatisfyAll(
+						HaveField("Name", b.Name),
+						HaveField(
+							"Channels",
+							HaveExactElements(HaveField("Name", b.Name)),
+						),
+					),
 				))
 				Expect(points(a)()).To(Equal([]fake.Point{
 					point(at(1), 1.0),
@@ -1176,71 +1210,156 @@ var _ = Describe("Engine", func() {
 				}))
 				Expect(points(b)()).To(Equal([]fake.Point{
 					point(at(2), 2.0),
+					point(at(3), 4.0),
+				}))
+				Expect(points(c)()).To(Equal([]fake.Point{
+					point(at(1), 10.0),
 					point(at(3), 30.0),
 				}))
-				// The clocks share no request, though both have a stamp at 3 s.
 				Expect(server.Received()).To(Equal(4))
 				Expect(server.Invalid()).To(BeEmpty())
 				Expect(rec.last().Positions).To(Equal(ingest.Positions{
 					a.Key(): all.End,
 					b.Key(): all.End,
+					c.Key(): all.End,
 				}))
-			},
-		)
+			})
 
-		It("Should send a flow for each index beside the flow of the other channels",
+		It("Should group the channels of an upload by the clocks in its time range",
 			func(ctx SpecContext) {
-				indexed, ch := free(ctx), free(ctx)
-				idx := createIndex(ctx, &indexed)
-				w := openGroups(
-					ctx,
-					1,
-					channel.Keys{indexed.Key()},
-					channel.Keys{ch.Key()},
-				)
+				a, b := free(ctx), free(ctx)
+				w := openGroups(ctx, 1, channel.Keys{a.Key(), b.Key()})
 				put(w, []int{1}, map[channel.Key]telem.Series{
-					indexed.Key(): telem.NewSeriesV(1.0),
+					a.Key(): telem.NewSeriesV(1.0),
+					b.Key(): telem.NewSeriesV(10.0),
+				})
+				Expect(w.Close()).To(Succeed())
+				w = openGroups(ctx, 5, channel.Keys{a.Key()}, channel.Keys{b.Key()})
+				put(w, []int{5}, map[channel.Key]telem.Series{
+					a.Key(): telem.NewSeriesV(5.0),
+				})
+				put(w, []int{6}, map[channel.Key]telem.Series{
+					b.Key(): telem.NewSeriesV(60.0),
+				})
+				Expect(w.Close()).To(Succeed())
+				tr := telem.TimeRange{Start: at(0), End: at(3)}
+				keys := channel.Keys{a.Key(), b.Key()}
+				e := open(ctx, keys, ingest.Config{TimeRange: tr})
+				Expect(e.Upload(ctx, tr, nil)).To(Succeed())
+				Expect(server.FlowNames("stand")).To(HaveExactElements(a.Name))
+			})
+
+		It("Should use the same ingestion config each time it opens over the same data",
+			func(ctx SpecContext) {
+				a, b, idle := free(ctx), free(ctx), free(ctx)
+				w := openGroups(ctx, 1, channel.Keys{b.Key()}, channel.Keys{a.Key()})
+				put(w, []int{1}, map[channel.Key]telem.Series{
+					a.Key(): telem.NewSeriesV(1.0),
 				})
 				put(w, []int{2}, map[channel.Key]telem.Series{
-					ch.Key(): telem.NewSeriesV(2.0),
+					b.Key(): telem.NewSeriesV(2.0),
 				})
 				Expect(w.Close()).To(Succeed())
 				var created []*ingestionconfigsv2.CreateIngestionConfigRequest
-				e := open(ctx, channel.Keys{ch.Key(), indexed.Key()}, ingest.Config{
-					Conn: configConn{ClientConnInterface: conn, created: &created},
-				})
-				Expect(e.Upload(ctx, all, nil)).To(Succeed())
-				Expect(created).To(HaveLen(1))
-				// With no Flow in the config, the flow has the name of its first
-				// channel.
-				Expect(created[0].Flows).To(HaveExactElements(
-					HaveField("Name", idx.Name),
-					HaveField("Name", ch.Name),
+				for _, keys := range []channel.Keys{
+					{a.Key(), b.Key(), idle.Key()},
+					{idle.Key(), b.Key(), a.Key()},
+				} {
+					e := open(ctx, keys, ingest.Config{
+						Conn: configConn{ClientConnInterface: conn, created: &created},
+					})
+					Expect(e.Upload(ctx, all, nil)).To(Succeed())
+				}
+				keys := make([]string, len(created))
+				for i, c := range created {
+					keys[i] = c.ClientKey
+				}
+				Expect(keys).ToNot(BeEmpty())
+				Expect(keys).To(HaveEach(keys[0]))
+				Expect(server.IngestionConfigs()).To(HaveLen(1))
+				Expect(server.FlowNames("stand")).To(ConsistOf(
+					a.Name, b.Name, idle.Name,
 				))
-				Expect(points(indexed)()).To(Equal([]fake.Point{point(at(1), 1.0)}))
-				Expect(points(ch)()).To(Equal([]fake.Point{point(at(2), 2.0)}))
-				Expect(rec.last().Positions).To(Equal(ingest.Positions{
-					indexed.Key(): all.End,
-					ch.Key():      all.End,
-				}))
 			})
 
-		It("Should name the flow after its first channel when an index has the name "+
-			"in the config", func(ctx SpecContext) {
-			indexed, ch := free(ctx), free(ctx)
-			idx := createIndex(ctx, &indexed)
-			var created []*ingestionconfigsv2.CreateIngestionConfigRequest
-			e := open(ctx, channel.Keys{indexed.Key(), ch.Key()}, ingest.Config{
-				Conn: configConn{ClientConnInterface: conn, created: &created},
-				Flow: idx.Name,
+		It("Should send the channels that had no sample when it opened, on one flow",
+			func(ctx SpecContext) {
+				a, idle, late := free(ctx), free(ctx), free(ctx)
+				w := openGroups(ctx, 1, channel.Keys{a.Key()})
+				put(w, []int{1}, map[channel.Key]telem.Series{
+					a.Key(): telem.NewSeriesV(1.0),
+				})
+				Expect(w.Close()).To(Succeed())
+				keys := channel.Keys{a.Key(), idle.Key(), late.Key()}
+				e := open(ctx, keys, ingest.Config{
+					CheckpointInterval: 10 * telem.Millisecond,
+				})
+				w = openGroups(
+					ctx,
+					2,
+					channel.Keys{idle.Key()},
+					channel.Keys{late.Key()},
+				)
+				put(w, []int{2}, map[channel.Key]telem.Series{
+					idle.Key(): telem.NewSeriesV(2.0),
+				})
+				put(w, []int{3}, map[channel.Key]telem.Series{
+					late.Key(): telem.NewSeriesV(3.0),
+				})
+				Expect(w.Close()).To(Succeed())
+				stop := stream(ctx, e, ingest.Positions{
+					a.Key(): at(0), idle.Key(): at(0), late.Key(): at(0),
+				})
+				Eventually(points(idle)).Should(Equal([]fake.Point{point(at(2), 2.0)}))
+				Eventually(points(late)).Should(Equal([]fake.Point{point(at(3), 3.0)}))
+				Expect(stop()).To(Succeed())
+				Expect(server.FlowNames("stand")).To(ConsistOf(a.Name, idle.Name))
 			})
-			Expect(e.Upload(ctx, all, nil)).To(Succeed())
-			Expect(created).To(HaveLen(1))
-			Expect(created[0].Flows).To(HaveExactElements(
-				HaveField("Name", idx.Name),
-				HaveField("Name", ch.Name),
-			))
-		})
+
+		It("Should send each sample once when the clocks change between two opens",
+			func(ctx SpecContext) {
+				a, b := free(ctx), free(ctx)
+				keys := channel.Keys{a.Key(), b.Key()}
+				w := openGroups(ctx, 1, keys)
+				put(w, []int{1, 2}, map[channel.Key]telem.Series{
+					a.Key(): telem.NewSeriesV(1.0, 2.0),
+					b.Key(): telem.NewSeriesV(10.0, 20.0),
+				})
+				Expect(w.Close()).To(Succeed())
+				cfg := ingest.Config{CheckpointInterval: 10 * telem.Millisecond}
+				stop := stream(ctx, open(ctx, keys, cfg), ingest.Positions{
+					a.Key(): at(0), b.Key(): at(0),
+				})
+				Eventually(points(b)).Should(HaveLen(2))
+				Expect(stop()).To(Succeed())
+				from := rec.last().Positions
+				w = openGroups(ctx, 3, channel.Keys{a.Key()}, channel.Keys{b.Key()})
+				put(w, []int{3, 5}, map[channel.Key]telem.Series{
+					a.Key(): telem.NewSeriesV(3.0, 5.0),
+				})
+				put(w, []int{4}, map[channel.Key]telem.Series{
+					b.Key(): telem.NewSeriesV(40.0),
+				})
+				Expect(w.Close()).To(Succeed())
+				stop = stream(ctx, open(ctx, keys, cfg), from)
+				Eventually(points(a)).Should(HaveLen(4))
+				Eventually(points(b)).Should(HaveLen(3))
+				Expect(stop()).To(Succeed())
+				Expect(points(a)()).To(Equal([]fake.Point{
+					point(at(1), 1.0),
+					point(at(2), 2.0),
+					point(at(3), 3.0),
+					point(at(5), 5.0),
+				}))
+				Expect(points(b)()).To(Equal([]fake.Point{
+					point(at(1), 10.0),
+					point(at(2), 20.0),
+					point(at(4), 40.0),
+				}))
+				Expect(rec.samples()).To(BeEquivalentTo(7))
+				// The first open had one flow for both channels.
+				Expect(server.FlowNames("stand")).To(ConsistOf(a.Name, a.Name, b.Name))
+			})
 
 		It("Should send more samples than one batch holds, on two clocks, once and in "+
 			"time order", func(ctx SpecContext) {
@@ -1271,10 +1390,7 @@ var _ = Describe("Engine", func() {
 			)
 			Expect(w.Clocks[ch.Key()]).ToNot(Equal(clock))
 			send(w, count+1, ch)
-			sent := &sentConn{
-				ClientConnInterface: conn,
-				sent:                make(map[int][]telem.TimeStamp),
-			}
+			sent := newSentConn(conn)
 			e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{Conn: sent})
 			tr := telem.TimeRange{Start: at(0), End: at(2*count + 1)}
 			Expect(e.Upload(ctx, tr, nil)).To(Succeed())
@@ -1282,46 +1398,9 @@ var _ = Describe("Engine", func() {
 			for i := range want {
 				want[i] = at(i + 1)
 			}
-			Expect(sent.times(0)).To(Equal(want))
+			Expect(sent.times(ch)).To(Equal(want))
 			Expect(rec.samples()).To(BeEquivalentTo(2 * count))
 		})
-
-		It("Should make the ingestion config that v0.62 made when each channel had an "+
-			"index", func(ctx SpecContext) {
-			ch := free(ctx)
-			idx := createIndex(ctx, &ch)
-			ch.Name, idx.Name = "v062_value", "v062_time"
-			store(ctx, &ch, &idx)
-			var created []*ingestionconfigsv2.CreateIngestionConfigRequest
-			e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
-				Conn: configConn{ClientConnInterface: conn, created: &created},
-				Flow: "Stream to Sift",
-			})
-			Expect(e.Upload(ctx, all, nil)).To(Succeed())
-			Expect(created).To(HaveLen(1))
-			Expect(created[0].ClientKey).To(
-				Equal("synnax-5e422cce26b86fe23e4ed328a39a08fc"),
-			)
-			Expect(created[0].Flows).To(HaveExactElements(HaveField("Name", idx.Name)))
-		})
-
-		It(
-			"Should name the flow after its first channel when the name in the config is "+
-				"too long",
-			func(ctx SpecContext) {
-				ch := free(ctx)
-				var created []*ingestionconfigsv2.CreateIngestionConfigRequest
-				e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
-					Conn: configConn{ClientConnInterface: conn, created: &created},
-					Flow: strings.Repeat("a", 256),
-				})
-				Expect(e.Upload(ctx, all, nil)).To(Succeed())
-				Expect(created).To(HaveLen(1))
-				Expect(
-					created[0].Flows,
-				).To(HaveExactElements(HaveField("Name", ch.Name)))
-			},
-		)
 
 		It("Should send each sample once when a read holds part of the data",
 			func(ctx SpecContext) {
@@ -1428,11 +1507,9 @@ var _ = Describe("Engine", func() {
 		})
 
 		It(
-			"Should send samples on new clocks once, from the position of the index that "+
-				"timed the channels and in its flow",
+			"Should send samples on new clocks once, from the position of each channel",
 			func(ctx SpecContext) {
 				a, b := free(ctx), free(ctx)
-				idx := createIndex(ctx, &a, &b)
 				w := openGroups(ctx, 1, channel.Keys{a.Key(), b.Key()})
 				first := w.Clocks[b.Key()]
 				put(w, []int{1, 2, 3}, map[channel.Key]telem.Series{
@@ -1451,9 +1528,11 @@ var _ = Describe("Engine", func() {
 				})
 				e := open(ctx, channel.Keys{a.Key(), b.Key()}, ingest.Config{
 					CheckpointInterval: 10 * telem.Millisecond,
-					Flow:               "Stream to Sift",
 				})
-				stop := stream(ctx, e, ingest.Positions{idx.Key(): at(2) + 1})
+				stop := stream(ctx, e, ingest.Positions{
+					a.Key(): at(2) + 1,
+					b.Key(): at(2) + 1,
+				})
 				live()
 				put(w, []int{7}, map[channel.Key]telem.Series{
 					a.Key(): telem.NewSeriesV(7.0),
@@ -1475,7 +1554,7 @@ var _ = Describe("Engine", func() {
 					a.Key(): at(7) + 1,
 					b.Key(): at(5) + 1,
 				}))
-				Expect(server.FlowNames("stand")).To(HaveExactElements(idx.Name))
+				Expect(server.FlowNames("stand")).To(ConsistOf(a.Name, b.Name))
 			},
 		)
 
@@ -1496,11 +1575,11 @@ var _ = Describe("Engine", func() {
 			}
 
 			// openProbe returns a channel whose samples storage never holds, and a
-			// function that writes it until the engine sends one of its samples, at
-			// place in the flow. The engine is live by then.
+			// function that writes it until the engine sends one of its samples. The
+			// engine is live by then.
 			openProbe := func(ctx context.Context) (
 				channel.Channel,
-				func(sent *sentConn, place int),
+				func(sent *sentConn),
 			) {
 				GinkgoHelper()
 				probe := free(ctx)
@@ -1513,15 +1592,15 @@ var _ = Describe("Engine", func() {
 				}))
 				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 				second := 100
-				return probe, func(sent *sentConn, place int) {
+				return probe, func(sent *sentConn) {
 					GinkgoHelper()
-					before := len(sent.times(place))
+					before := len(sent.times(probe))
 					Eventually(func() int {
 						put(w, []int{second}, map[channel.Key]telem.Series{
 							probe.Key(): telem.NewSeriesV(0.0),
 						})
 						second++
-						return len(sent.times(place))
+						return len(sent.times(probe))
 					}).Should(BeNumerically(">", before))
 				}
 			}
@@ -1543,19 +1622,19 @@ var _ = Describe("Engine", func() {
 					b.Key():     at(0),
 					probe.Key(): at(0),
 				})
-				waitLive(sent, 2)
-				timesOf := func(place int) func() []telem.TimeStamp {
-					return func() []telem.TimeStamp { return sent.times(place) }
+				waitLive(sent)
+				timesOf := func(ch channel.Channel) func() []telem.TimeStamp {
+					return func() []telem.TimeStamp { return sent.times(ch) }
 				}
-				Expect(timesOf(0)()).To(Equal([]telem.TimeStamp{at(1)}))
-				Expect(timesOf(1)()).To(Equal([]telem.TimeStamp{at(1)}))
+				Expect(timesOf(a)()).To(Equal([]telem.TimeStamp{at(1)}))
+				Expect(timesOf(b)()).To(Equal([]telem.TimeStamp{at(1)}))
 				first := w.Clocks[b.Key()]
 				put(w, []int{2}, map[channel.Key]telem.Series{
 					a.Key(): telem.NewSeriesV(2.0),
 					b.Key(): telem.NewSeriesV(20.0),
 				})
-				Eventually(timesOf(0)).Should(Equal([]telem.TimeStamp{at(1), at(2)}))
-				Eventually(timesOf(1)).Should(Equal([]telem.TimeStamp{at(1), at(2)}))
+				Eventually(timesOf(a)).Should(Equal([]telem.TimeStamp{at(1), at(2)}))
+				Eventually(timesOf(b)).Should(Equal([]telem.TimeStamp{at(1), at(2)}))
 				Expect(w.Close()).To(Succeed())
 				w = openGroups(ctx, 3, channel.Keys{a.Key()}, channel.Keys{b.Key()})
 				Expect([]channel.Key{w.Clocks[a.Key()], w.Clocks[b.Key()]}).
@@ -1566,10 +1645,10 @@ var _ = Describe("Engine", func() {
 				put(w, []int{4}, map[channel.Key]telem.Series{
 					b.Key(): telem.NewSeriesV(40.0),
 				})
-				Eventually(timesOf(0)).Should(Equal(
+				Eventually(timesOf(a)).Should(Equal(
 					[]telem.TimeStamp{at(1), at(2), at(3), at(5)},
 				))
-				Eventually(timesOf(1)).Should(Equal(
+				Eventually(timesOf(b)).Should(Equal(
 					[]telem.TimeStamp{at(1), at(2), at(4)},
 				))
 				Expect(w.Close()).To(Succeed())
@@ -1598,7 +1677,7 @@ var _ = Describe("Engine", func() {
 						ch.Key():    at(0),
 						probe.Key(): at(0),
 					})
-					waitLive(sent, 1)
+					waitLive(sent)
 					w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 						Keys:           channel.Keys{ch.Key()},
 						Mode:           framer.WriterModePersistOnly,
@@ -1615,7 +1694,7 @@ var _ = Describe("Engine", func() {
 						ch.Key(): telem.NewSeriesV(3.0),
 					})
 					Expect(w.Close()).To(Succeed())
-					Eventually(func() []telem.TimeStamp { return sent.times(0) }).
+					Eventually(func() []telem.TimeStamp { return sent.times(ch) }).
 						Should(Equal([]telem.TimeStamp{at(1), at(2), at(3)}))
 					Expect(stop()).To(Succeed())
 				})
@@ -1640,7 +1719,7 @@ var _ = Describe("Engine", func() {
 						ch.Key():    at(0),
 						probe.Key(): at(0),
 					})
-					waitLive(sent, 1)
+					waitLive(sent)
 					// A batch holds 256 requests, so the 256th sample ends the first
 					// one.
 					const count, batch = 300, 256
@@ -1657,7 +1736,7 @@ var _ = Describe("Engine", func() {
 					put(w, seconds, map[channel.Key]telem.Series{
 						ch.Key(): telem.NewSeries(data),
 					})
-					Eventually(func() []telem.TimeStamp { return sent.times(0) }).
+					Eventually(func() []telem.TimeStamp { return sent.times(ch) }).
 						Should(Equal(want))
 					Expect(stop()).To(Succeed())
 				})
@@ -1744,7 +1823,7 @@ var _ = Describe("Engine", func() {
 					ch.Key():    at(0),
 					probe.Key(): at(0),
 				})
-				waitLive(sent, 1)
+				waitLive(sent)
 				// The clock has no stamp for the first value until the source writes.
 				value(2)
 				put(clock, []int{2, 3, 4}, map[channel.Key]telem.Series{
@@ -1754,19 +1833,19 @@ var _ = Describe("Engine", func() {
 				// Storage holds the first two values by now, whether or not it held
 				// them when the engine got the second one.
 				value(4)
-				Eventually(func() []telem.TimeStamp { return sent.times(0) }).
+				Eventually(func() []telem.TimeStamp { return sent.times(ch) }).
 					Should(Equal([]telem.TimeStamp{at(2), at(3), at(4)}))
 				Expect(stop()).To(Succeed())
 				saved := rec.last().Positions
 				Expect(saved).To(HaveKeyWithValue(ch.Key(), at(4)+1))
 
 				stop = stream(ctx, open(ctx, keys, cfg), saved)
-				waitLive(sent, 1)
+				waitLive(sent)
 				put(clock, []int{5}, map[channel.Key]telem.Series{
 					source.Key(): telem.NewSeriesV(5.0),
 				})
 				value(5)
-				Eventually(func() []telem.TimeStamp { return sent.times(0) }).
+				Eventually(func() []telem.TimeStamp { return sent.times(ch) }).
 					Should(Equal([]telem.TimeStamp{at(2), at(3), at(4), at(5)}))
 				Expect(stop()).To(Succeed())
 				Expect(points(ch)()).To(Equal([]fake.Point{
