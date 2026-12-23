@@ -440,21 +440,23 @@ func timesIn(
 	// channels' series, and a data series can cover only part of the time series that
 	// holds it. A time series with the same bounds wins over one that holds it: an
 	// averaged result is one sample at the first alignment of a wider input.
-	holder := -1
-	for i, t := range times {
-		bounds := t.AlignmentBounds()
+	var (
+		t     telem.Series
+		found bool
+	)
+	for _, time := range times {
+		bounds := time.AlignmentBounds()
 		if bounds == ab {
-			return t, true
+			return time, true
 		}
-		if holder == -1 && within(bounds, ab) {
-			holder = i
+		if !found && within(bounds, ab) {
+			t, found = time, true
 		}
 	}
-	if holder == -1 {
+	if !found {
 		return telem.Series{}, false
 	}
 	var (
-		t       = times[holder]
 		density = int64(t.DataType.Density())
 		start   = int64(ser.Alignment-t.Alignment) * density
 	)
@@ -888,7 +890,7 @@ func (ps *ProgramState) ClearReads() {
 				ps.inUse.Add(lastClock)
 			}
 			if times := ps.reads[last.Clock]; times != nil && len(times.Series) > 0 {
-				newest = times.Series[len(times.Series)-1].AlignmentBounds()
+				newest = times.lastTime().AlignmentBounds()
 			}
 		}
 		// The usual case: one new series, which has its times.
@@ -914,6 +916,7 @@ func (ps *ProgramState) ClearReads() {
 			delete(ps.reads, t.clock)
 			continue
 		}
+		t.b.Series[len(t.b.Series)-1] = t.b.lastTime()
 		t.b.keepLast(1)
 		if awaited {
 			t.b.trimRuns(from)
@@ -1001,6 +1004,20 @@ func (ps *ProgramState) canCome(clock uint32, end telem.Alignment) bool {
 		times.Series,
 		func(t telem.Series) bool { return t.AlignmentBounds().Upper >= end },
 	)
+}
+
+// lastTime returns the time in b, the buffer of a clock, that brings the last stamps. A
+// result, and a time that comes again, only repeat stamps, so they replace no time.
+func (b *buffer) lastTime() telem.Series {
+	last := b.Series[0]
+	for _, t := range b.Series[1:] {
+		end, lastEnd := t.AlignmentBounds().Upper, last.AlignmentBounds().Upper
+		if t.Alignment.DomainIndex() != last.Alignment.DomainIndex() ||
+			end > lastEnd || (end == lastEnd && t.Len() > last.Len()) {
+			last = t
+		}
+	}
+	return last
 }
 
 // keepLast leaves the last n series in b.

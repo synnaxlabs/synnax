@@ -1567,6 +1567,52 @@ TEST(WaitTest, ReportsAChannelOnceWhenItsClockPassesTheTimesOfItsSamples) {
     }
 }
 
+/// @brief it should give samples that come after their stamps those stamps when older
+/// stamps came again or a result repeated some of them, and report a channel whose
+/// samples came once their stamps passed.
+TEST(WaitTest, HoldsTheLastStampsOfAClockWhenOthersComeAgain) {
+    struct Case {
+        std::string name;
+        std::vector<std::vector<WaitPart>> frames;
+        WaitPart samples;
+        std::vector<std::int64_t> want;
+    };
+    const auto first = stamps_at(0, {1, 2, 3}), second = stamps_at(3, {4, 5, 6});
+    for (const auto &[name, frames, samples, want]: std::vector<Case>{
+             {"older stamps came again",
+              {{second}, {first}},
+              samples_at(3, {4, 5, 6}),
+              {4, 5, 6}},
+             {"a result repeated the last stamp",
+              {{second}, {stamps_at(5, {6})}},
+              samples_at(3, {4, 5, 6}),
+              {4, 5, 6}},
+             {"a result came in the frame of its stamps",
+              {{second, stamps_at(5, {6})}},
+              samples_at(3, {4, 5, 6}),
+              {4, 5, 6}},
+             {"a result came before the stamps it ends with",
+              {{stamps_at(5, {6})}, {second}},
+              samples_at(3, {4, 5, 6}),
+              {4, 5, 6}},
+             {"the stamps of the samples passed",
+              {{second}, {first}},
+              samples_at(2, {3, 4}),
+              {}},
+         }) {
+        SCOPED_TRACE(name);
+        const OnUnderTest source(WAITS, {{WAITS, ::x::telem::FLOAT32_T}});
+        const auto given = [&source](const std::vector<WaitPart> &parts) {
+            return given_of(source, frame_of(parts), true);
+        };
+        EXPECT_EQ(given({samples_at(0, {1}), first}), std::vector<std::int64_t>{1});
+        for (const auto &frame: frames)
+            EXPECT_TRUE(given(frame).empty());
+        EXPECT_EQ(given({samples}), want);
+        EXPECT_EQ(source.s->take_skips().size(), want.empty() ? 1 : 0);
+    }
+}
+
 /// @brief it should give the newest series of a channel, also while it waits.
 TEST(WaitTest, Newest_GivesASeriesThatWaits) {
     State state = state_of({{WAITS, ::x::telem::FLOAT32_T}});
