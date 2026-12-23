@@ -58,16 +58,21 @@ const createVirtual = async (): Promise<channel.Channel> =>
 
 /** Creates an index and a data channel, which is what a controller writes through. */
 const createIndexed = async (): Promise<channel.Channel> => {
-  const index = await client.channels.create({
-    name: `control_index_${id.create()}`,
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  });
-  return await client.channels.create({
-    name: `control_data_${id.create()}`,
-    dataType: DataType.FLOAT32,
-    index: index.key,
-  });
+  const [index] = await createOldChannels(client, [
+    {
+      name: `control_index_${id.create()}`,
+      dataType: DataType.TIMESTAMP,
+      isIndex: true,
+    },
+  ]);
+  const [data] = await createOldChannels(client, [
+    {
+      name: `control_data_${id.create()}`,
+      dataType: DataType.FLOAT32,
+      index: index.key,
+    },
+  ]);
+  return data;
 };
 
 interface Holder {
@@ -554,11 +559,13 @@ describe("control/aether/Controller", SUITE, () => {
 
   it("should write two channels on one index together and refuse one alone", async () => {
     const a = await createIndexed();
-    const b = await client.channels.create({
-      name: `control_data_${id.create()}`,
-      dataType: DataType.FLOAT32,
-      index: a.index,
-    });
+    const [b] = await createOldChannels(client, [
+      {
+        name: `control_data_${id.create()}`,
+        dataType: DataType.FLOAT32,
+        index: a.index,
+      },
+    ]);
     const { controller, source, handle } = await setup([a.key, b.key]);
     controller.create(control.setChannelValue({ channel: a.key }));
     controller.create(control.setChannelValue({ channel: b.key }));

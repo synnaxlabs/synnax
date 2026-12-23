@@ -1093,15 +1093,9 @@ describe("lineplot queries", () => {
 
     it("useXAxis returns the value kind of a non-timestamp channel", async () => {
       const suffix = uuid.create().replace(/-/g, "");
-      const index = await client.channels.create({
-        name: `lp_idx_${suffix}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
       const data = await client.channels.create({
         name: `lp_data_${suffix}`,
         dataType: DataType.FLOAT32,
-        index: index.key,
       });
       const created = await createPlot();
       const { result } = await loadAndUse(created.key, () => ({
@@ -1574,20 +1568,13 @@ describe("lineplot queries", () => {
 
     it("useLine keeps a stable reference when a different line changes", async () => {
       const suffix = uuid.create().replace(/-/g, "");
-      const index = await client.channels.create({
-        name: `lnstab_idx_${suffix}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
       const chA = await client.channels.create({
         name: `lnstab_a_${suffix}`,
         dataType: DataType.FLOAT32,
-        index: index.key,
       });
       const chB = await client.channels.create({
         name: `lnstab_b_${suffix}`,
         dataType: DataType.FLOAT32,
-        index: index.key,
       });
       const created = await createPlot();
       const lineA = lineplotClient.lineKey(created.key, {

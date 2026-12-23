@@ -494,12 +494,12 @@ export class Latest {
     if (this.stamps != null) this.stamps = new cacheStamps.Stamps();
   }
 
-  // Keeps the stamps of writes only for a live channel with no clock. A calculated
-  // channel names no clock, so its series tell whether it has one.
+  // Keeps the stamps of writes only for a live channel. Its series tell whether it has a
+  // clock.
   private setFound(p: channel.Payload): void {
     if (this.found) return;
     this.found = true;
-    if (!p.virtual || p.isIndex || p.index !== 0) this.stamps = null;
+    if (!p.virtual) this.stamps = null;
   }
 
   // Returns the closed series and the leading buffer, oldest first.

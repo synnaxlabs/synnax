@@ -460,11 +460,10 @@ describe("LinePlot", () => {
       let x: channel.Key | undefined;
       if (relative) await setRelative(key, lines);
       else if (xChannel) {
-        ({ key: x } = await client.channels.create({
-          name: id.create(),
-          dataType: "float32",
-          index: index.key,
-        }));
+        const [ch] = await createOldChannels(client, [
+          { name: id.create(), dataType: "float32", index: index.key },
+        ]);
+        x = ch.key;
         await setX(key, { channel: x, kind: { type: "value" } }, lines);
       }
       const plot = (p: Partial<LinePlot.LinePlotProps>): ReactElement => (
@@ -1624,16 +1623,9 @@ describe("LinePlot", () => {
         timeRange: { start, end: start.add(TimeSpan.seconds(1)) },
       });
       projectKey = (await client.projects.create({ name: id.create() })).key;
-      const [index] = await createOldChannels(client, [
-        {
-          name: id.create(),
-          dataType: DataType.TIMESTAMP,
-          isIndex: true,
-        },
-      ]);
       channels = await client.channels.create([
-        { name: id.create(), dataType: DataType.FLOAT32, index: index.key },
-        { name: id.create(), dataType: DataType.FLOAT32, index: index.key },
+        { name: id.create(), dataType: DataType.FLOAT32 },
+        { name: id.create(), dataType: DataType.FLOAT32 },
       ]);
     });
 

@@ -136,17 +136,13 @@ describe("queries", () => {
     const expectCount = async (data: number | undefined) =>
       expect(data).toBe(await client.channels.countLimited());
 
-    const createIndex = async () =>
-      await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
+    const createStored = async () =>
+      await client.channels.create({ name: id.create(), dataType: DataType.FLOAT64 });
 
     it("should fetch the count again when a channel is created or deleted", async () => {
       const { result } = renderHook(() => Channel.useResultCountLimited(), { wrapper });
       await waitFor(async () => await expectCount(result.current.data));
-      const ch = await createIndex();
+      const ch = await createStored();
       await waitFor(async () => await expectCount(result.current.data));
       await client.channels.delete(ch.key);
       await waitFor(async () => await expectCount(result.current.data));
@@ -156,7 +152,7 @@ describe("queries", () => {
       const first = renderHook(() => Channel.useResultCountLimited(), { wrapper });
       await waitFor(async () => await expectCount(first.result.current.data));
       first.unmount();
-      await createIndex();
+      await createStored();
       const { result } = renderHook(() => Channel.useResultCountLimited(), { wrapper });
       await waitFor(async () => await expectCount(result.current.data));
     });

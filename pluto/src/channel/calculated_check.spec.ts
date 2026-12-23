@@ -10,7 +10,6 @@
 import type { channel, group, Synnax as Client } from "@synnaxlabs/client";
 import {
   createChannelGroup,
-  createOldChannels,
   createTestClient,
   newCalculatedChannel,
   newIndexedPair,
@@ -52,22 +51,12 @@ const newFolder = async (): Promise<Folder> => {
       virtual: true,
       group: key,
     });
-  const stored = async () => {
-    const [index] = await createOldChannels(root, [
-      {
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-        group: key,
-      },
-    ]);
-    return await root.channels.create({
+  const stored = async () =>
+    await root.channels.create({
       name: id.create(),
       dataType: DataType.FLOAT64,
-      index: index.key,
       group: key,
     });
-  };
   const calculated = async () => {
     const src = await virtual();
     const { output } = await root.calculations.create({
