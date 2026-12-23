@@ -45,12 +45,12 @@ import (
 //
 // A live join does not wait for an input that cannot change the lead. An input that can
 // has stopped when no samples of it arrived for Stop, or for 3 of its usual intervals
-// between arrivals if that is longer. A time in which every fast input was quiet past
-// its own limit does not count. Before the first push of an input, the join also waits
-// where it would pass a loaded sample that a push can still bring. The first stamp that
-// it passes does not wait so. A sample that arrives after the join passed its stamp
-// counts 1 ns after the last passed stamp, or makes no output when the join passed it
-// as a loaded one.
+// between arrivals if that is longer. The first time after its last push in which every
+// fast input was quiet past its own limit does not count. Before the first push of an
+// input, the join also waits where it would pass a loaded sample that a push can still
+// bring. The first stamp that it passes does not wait so. A sample that arrives after
+// the join passed its stamp counts 1 ns after the last passed stamp, or makes no output
+// when the join passed it as a loaded one.
 const Automatic = -1
 
 // Stop is the longest interval between two samples over which an input leads.
@@ -97,6 +97,8 @@ type auto struct {
 	// running is a buffer for the fast inputs that run at a stamp, and unknown for
 	// those that run at it if they send again in time.
 	running, unknown []running
+	// started is true once a fast input has pushed to a live join.
+	started bool
 	// newest is a buffer for the inputs that hold the newest sample on each clock.
 	newest []int
 	// counted is a buffer for the samples that the number of an output counts.
@@ -115,11 +117,11 @@ type timed struct {
 	// last push, or of the join's start before one.
 	arrivals median
 	arrived  telem.TimeStamp
-	// quiet is the time from which its stop counts: arrived, moved on by the
-	// first pause of the fast inputs after it.
-	quiet  telem.TimeStamp
-	pushed bool
-	held   sample
+	// quietFrom is the time from which its stop counts: arrived, moved on by the first
+	// pause of the fast inputs after it.
+	quietFrom telem.TimeStamp
+	pushed    bool
+	held      sample
 }
 
 // sample is what the number of an output takes from a sample.
@@ -165,7 +167,7 @@ func (j *Join) automate(cfg Config) error {
 		a.bulk = a.bulk && !in.DataType.IsVariable() && !in.ArrivalTimed
 		if cfg.Live {
 			a.inputs[i].arrived = cfg.Now()
-			a.inputs[i].quiet = a.inputs[i].arrived
+			a.inputs[i].quietFrom = a.inputs[i].arrived
 		}
 	}
 	if !stamped {
@@ -201,7 +203,26 @@ func (j *Join) arrive(i int) {
 		in.arrivals.add(telem.TimeSpan(now - in.arrived))
 	}
 	in.arrived, in.pushed = max(in.arrived, now), true
-	in.quiet = in.arrived
+	in.quietFrom = in.arrived
+}
+
+// restartStops counts the stop time of each input that has not pushed from the first
+// push of a fast one. So inputs that were all quiet since the join's start wait for
+// each other. A push of a slow input, such as a button, does not restart them. Next
+// calls it, as an input can also become fast by a load after its push.
+func (j *Join) restartStops() {
+	a := j.auto
+	for i := range a.inputs {
+		if !a.inputs[i].pushed || !j.fast(i) {
+			continue
+		}
+		a.started = true
+		for k := range a.inputs {
+			if in := &a.inputs[k]; !in.pushed {
+				in.quietFrom = max(in.quietFrom, a.inputs[i].arrived)
+			}
+		}
+	}
 }
 
 // resume leaves the pause that a push of input i ends out of the stop times. A pause is
@@ -226,8 +247,8 @@ func (j *Join) resume(i int, now telem.TimeStamp) {
 	}
 	for k := range j.auto.inputs {
 		in := &j.auto.inputs[k]
-		if in.pushed && in.quiet == in.arrived && last < in.stopsAt() && j.fast(k) {
-			in.quiet += now - last
+		if in.pushed && in.quietFrom == in.arrived && last < in.stopsAt() && j.fast(k) {
+			in.quietFrom += now - last
 		}
 	}
 }
@@ -248,13 +269,16 @@ func (t *timed) stopsAt() telem.TimeStamp {
 	if usual, ok := t.arrivals.low(); ok {
 		limit = max(limit, frames*usual)
 	}
-	return t.quiet + telem.TimeStamp(limit) + 1
+	return t.quietFrom + telem.TimeStamp(limit) + 1
 }
 
 // nextAutomatic is Next for a join with no primary.
 func (j *Join) nextAutomatic(until telem.TimeStamp, out *Output) {
 	a := j.auto
 	a.until, a.wake = until, 0
+	if j.live && !a.started {
+		j.restartStops()
+	}
 	for {
 		if n := j.together(until); n > 0 {
 			j.emitTogether(n, out)
@@ -446,12 +470,7 @@ func (j *Join) emitTogether(n int, out *Output) {
 	n = int(min(int64(n), 1<<32-int64(alignment.SampleIndex())))
 	stamps := first.stamps[first.first : first.first+n]
 	run := j.runAt(out, alignment, stamps[0])
-	j.record(run, telem.AlignmentStretch{First: alignment, Step: 1, Count: n})
-	run.Time.Data = append(
-		run.Time.Data,
-		unsafe.CastSlice[telem.TimeStamp, byte](stamps)...,
-	)
-	run.Time.TimeRange.End = after(stamps[n-1])
+	j.emitStamps(run, alignment, 1, stamps)
 	for i, in := range j.inputs {
 		values := &run.Values[i]
 		start := in.first * in.density
@@ -465,7 +484,6 @@ func (j *Join) emitTogether(n int, out *Output) {
 		in.skip(n)
 	}
 	a.passed = first.heldStamp
-	j.last, j.joined = alignment+telem.Alignment(n-1), true
 }
 
 // lead returns the input that leads at stamp, with place -1 when none does. It returns
