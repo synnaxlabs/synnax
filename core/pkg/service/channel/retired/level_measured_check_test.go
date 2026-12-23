@@ -76,7 +76,10 @@ func playLevels(
 	key channel.Key,
 ) (was, is string) {
 	GinkgoHelper()
-	var old, now []string
+	var (
+		old = make([]string, 0, len(measuredOrders))
+		now = make([]string, 0, len(measuredOrders))
+	)
 	for _, order := range measuredOrders {
 		var (
 			p            = openLevelPair(ctx, measuredCluster, before, after)

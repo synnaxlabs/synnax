@@ -763,13 +763,12 @@ func wrongLimit(
 // stop counts the stopped program of fault.
 func (n *levelCount) stop(fault levelFault, need needOfStop, forms stopForms) {
 	n.stopped = append(n.stopped, fault)
-	switch need {
-	case needed:
+	if need == needed {
 		n.needed++
-	case needless:
+	}
+	if need == needless {
 		fault.note += ", a text with each level exists"
 		n.idle = append(n.idle, fault)
-	case unclear:
 	}
 	switch {
 	case forms.crossed && forms.freed:
@@ -967,48 +966,55 @@ func (m levelMaker) alwaysMeets(
 ) bool {
 	GinkgoHelper()
 	const cycles = 12
-	var (
-		met   = make(set.Set[[2]string])
-		alone = make(set.Set[[2]string])
-		seen  = make(set.Set[string])
-	)
+	pairs := metPairs{
+		met:   make(set.Set[[2]string]),
+		alone: make(set.Set[[2]string]),
+		seen:  make(set.Set[string]),
+	}
 	for range orders {
 		p := openLevelProgram(ctx, before, c.before)
-		for cycle := range cycles {
-			in := make(map[channel.Key]float64)
-			if cycle > 0 {
-				in = m.inputs()
-			}
-			calls := p.step(ctx, in)
-			acted := make(set.Set[string])
-			for _, call := range calls {
-				acted.Add(call.trigger)
-				seen.Add(call.trigger)
-			}
-			for _, a := range calls {
-				for _, b := range calls {
-					if slices.ContainsFunc(c.clocks, func(clock levelClock) bool {
-						return meet([]levelCall{a, b}, clock.key)
-					}) {
-						met.Add([2]string{a.trigger, b.trigger})
-					}
-				}
-			}
-			for a := range acted {
-				for b := range seen {
-					if !acted.Contains(b) {
-						alone.Add([2]string{a, b}, [2]string{b, a})
-					}
-				}
+		pairs.add(c, p.step(ctx, nil))
+		for range cycles - 1 {
+			pairs.add(c, p.step(ctx, m.inputs()))
+		}
+	}
+	return slices.ContainsFunc(slices.Collect(maps.Keys(pairs.met)), func(
+		pair [2]string,
+	) bool {
+		return !pairs.alone.Contains(pair)
+	})
+}
+
+// metPairs are pairs of triggers, by the cycles in which they acted.
+type metPairs struct {
+	// met are the pairs whose calls met in a cycle, and alone are the pairs of which
+	// only one acted in a cycle.
+	met, alone set.Set[[2]string]
+	// seen are the triggers that acted.
+	seen set.Set[string]
+}
+
+// add takes in the calls of one cycle.
+func (p metPairs) add(c levelCluster, calls []levelCall) {
+	acted := make(set.Set[string])
+	for _, a := range calls {
+		acted.Add(a.trigger)
+		p.seen.Add(a.trigger)
+		for _, b := range calls {
+			if slices.ContainsFunc(c.clocks, func(clock levelClock) bool {
+				return meet([]levelCall{a, b}, clock.key)
+			}) {
+				p.met.Add([2]string{a.trigger, b.trigger})
 			}
 		}
 	}
-	for pair := range met {
-		if !alone.Contains(pair) {
-			return true
+	for a := range acted {
+		for b := range p.seen {
+			if !acted.Contains(b) {
+				p.alone.Add([2]string{a, b}, [2]string{b, a})
+			}
 		}
 	}
-	return false
 }
 
 // levelEffect is what the same calls did to a data channel in all states so far.
