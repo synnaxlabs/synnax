@@ -102,52 +102,83 @@ func (f rolledFall) oldStamps() map[int]telem.TimeStamp {
 	return out
 }
 
+// convertedStamps converts f, and returns the stamp of each sample of key 2 that the
+// conversion keeps.
+func (f rolledFall) convertedStamps() map[int]telem.TimeStamp {
+	GinkgoHelper()
+	fs := xfs.NewMem()
+	keys := f.keys()
+	Expect(oldlayout.Write(fs, keys...)).To(Succeed())
+	p := MustSucceed(convert.Read(convert.Config{
+		FS:       fs,
+		Codec:    rollCodec,
+		Pointers: 4096,
+	}))
+	aligns, stamps := samplesOf(p.Snapshot.Channels[0], keys[0].Files)
+	at := make(map[telem.Alignment]telem.TimeStamp, len(stamps))
+	for i, a := range aligns {
+		at[a] = stamps[i]
+	}
+	out := make(map[int]telem.TimeStamp)
+	if len(p.Snapshot.Channels) < 2 {
+		return out
+	}
+	aligns, values := samplesOf(p.Snapshot.Channels[1], keys[1].Files)
+	for i, v := range values {
+		out[int(v)] = at[aligns[i]]
+	}
+	return out
+}
+
 var _ = Describe("Check: the conversion of a clock that fell back and rolled", func() {
+	const second = telem.SecondTS
+	DescribeTable("Should keep the written stamp, which v0.62.1 gives, of each sample "+
+		"of a record that starts after a fall in a later pointer of the clock",
+		func(f rolledFall, want map[int]telem.TimeStamp) {
+			Expect(f.oldStamps()).To(Equal(want))
+			for i, t := range want {
+				Expect(f.stamps[i]).To(Equal(t), "sample %d", i)
+			}
+			Expect(f.convertedStamps()).To(Equal(want))
+		},
+		Entry("when the first stamp of that pointer is past the start of the record",
+			rolledFall{
+				fall: fall{
+					stamps: []telem.TimeStamp{
+						100 * second,
+						110 * second,
+						101 * second,
+						106 * second,
+						120 * second,
+					},
+					records: [][2]int{{3, 5}},
+				},
+				clock: [][2]int{{0, 1}, {1, 5}},
+			},
+			map[int]telem.TimeStamp{3: 106 * second, 4: 120 * second},
+		),
+	)
 	It("Should give each sample that it keeps the stamp that v0.62.1 gives it", func() {
 		var kept, timed, rolled int
 		wrong := []string{}
-		for seed := range uint64(4000) {
-			f := rolledFalls(rand.New(rand.NewPCG(seed, 11)), 1+int(seed%2))
+		for root := range uint64(4000) {
+			f := rolledFalls(rand.New(rand.NewPCG(root, 11)), 1+int(root%2))
 			rolled += len(f.clock) - 1
-			fs := xfs.NewMem()
-			keys := f.keys()
-			Expect(oldlayout.Write(fs, keys...)).To(Succeed())
-			p := MustSucceed(convert.Read(convert.Config{
-				FS:       fs,
-				Codec:    rollCodec,
-				Pointers: 4096,
-			}))
-			aligns, stamps := samplesOf(p.Snapshot.Channels[0], keys[0].Files)
-			at := make(map[telem.Alignment]telem.TimeStamp, len(stamps))
-			for i, a := range aligns {
-				at[a] = stamps[i]
-			}
-			want := f.oldStamps()
-			timed += len(want)
-			if len(p.Snapshot.Channels) < 2 {
-				continue
-			}
-			aligns, values := samplesOf(p.Snapshot.Channels[1], keys[1].Files)
-			kept += len(values)
-			right, bad := 0, false
-			for i, v := range values {
-				if t, ok := want[int(v)]; ok && t == at[aligns[i]] {
+			want, got := f.oldStamps(), f.convertedStamps()
+			timed, kept = timed+len(want), kept+len(got)
+			right := 0
+			for v, t := range got {
+				if old, ok := want[v]; ok && old == t {
 					right++
-				} else if !bad {
-					bad = true
-					wrong = append(wrong, fmt.Sprintf(
-						"seed %d: sample %d has %v, want %v. stamps %v, clock %v, records %v",
-						seed,
-						v,
-						at[aligns[i]],
-						t,
-						f.stamps,
-						f.clock,
-						f.records,
-					))
 				}
 			}
-			GinkgoWriter.Printf("ROOT %d %d %d\n", seed, len(values), right)
+			if right < len(got) {
+				wrong = append(wrong, fmt.Sprintf(
+					"root %d: got %v, want %v. stamps %v, clock %v, records %v",
+					root, got, want, f.stamps, f.clock, f.records,
+				))
+			}
+			GinkgoWriter.Printf("ROOT %d %d %d\n", root, len(got), right)
 		}
 		GinkgoWriter.Printf(
 			"COUNT kept %d of %d timed, %d rolls, %d roots wrong\n",
