@@ -122,6 +122,9 @@ type Service struct {
 	cfg      ServiceConfig
 }
 
+// ScanTaskType is the type of the task that tests, samples, and watches HTTP servers.
+const ScanTaskType = "http_scan"
+
 // OpenService opens the HTTP service with the provided configuration. If error is nil,
 // the service is ready for use and must be closed by calling Close to prevent resource
 // leaks.
@@ -216,7 +219,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
-			Type:            "http_scan",
+			Type:            ScanTaskType,
 			Rates:           scanRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.ScanConfigLadder,

@@ -16,6 +16,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
+	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
@@ -26,17 +28,23 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// probe is a scan task type whose commands can connect to a target that the command
-// arguments give, not a stored record.
+// probe is a scan task type whose commands can connect to a target, or send a request,
+// that the command arguments give, not a stored record.
 type probe struct {
 	// target is the type of the stored records that the task connects to.
 	target resource.Type
-	// fromArgs returns whether cmd connects to a target that its arguments give.
+	// fromArgs returns whether cmd connects to a target, or sends a request, that its
+	// arguments give.
 	fromArgs func(cmd task.Command) bool
 }
 
 // probes maps each scan task type to its probe.
 var probes = map[string]probe{
+	ethercat.ScanTaskType: {
+		target:   resource.TypeEtherCATMaster,
+		fromArgs: isType("test_interface"),
+	},
+	http.ScanTaskType: {target: resource.TypeHTTPServer, fromArgs: httpFromArgs},
 	kafka.ScanTaskType: {
 		target:   resource.TypeKafkaCluster,
 		fromArgs: isType("test_connection"),
@@ -52,7 +60,22 @@ func isType(t string) func(task.Command) bool {
 	return func(cmd task.Command) bool { return cmd.Type == t }
 }
 
-// anyFromArgs returns whether cmd connects to a target in its arguments for any probe.
+// hasGrant returns whether cmd carries a grant. The Driver runs the command of a grant
+// in place of the command that carries it, so a command with a grant can connect to any
+// server.
+func hasGrant(cmd task.Command) bool {
+	_, ok := cmd.Args["grant"]
+	return ok
+}
+
+// httpFromArgs returns whether an HTTP scan command sends a request that its arguments
+// give. A sample names a stored server, but its arguments give the method, path, and
+// body.
+func httpFromArgs(cmd task.Command) bool {
+	return hasGrant(cmd) || cmd.Type == "test_connection" || cmd.Type == "sample"
+}
+
+// anyFromArgs returns whether fromArgs of any probe holds for cmd.
 func anyFromArgs(cmd task.Command) bool {
 	for _, p := range probes {
 		if p.fromArgs(cmd) {
@@ -64,10 +87,9 @@ func anyFromArgs(cmd task.Command) bool {
 
 // opcuaFromArgs returns whether an OPC UA scan command connects to the server in its
 // arguments. A browse or a read uses the stored server named by "device" when it has
-// one. The Driver runs the command of a grant in place of the command that carries it,
-// so a command with a grant can connect to any server.
+// one.
 func opcuaFromArgs(cmd task.Command) bool {
-	if _, ok := cmd.Args["grant"]; ok {
+	if hasGrant(cmd) {
 		return true
 	}
 	switch cmd.Type {
@@ -81,10 +103,10 @@ func opcuaFromArgs(cmd task.Command) bool {
 }
 
 // checkCommands returns an error wrapping access.ErrDenied when fr holds a command that
-// connects to a target in its arguments, and the subject may neither update the task
-// nor create records of the target type. Such a command whose task does not exist
-// needs update access on the task. A sample on the command channel that is not a
-// command is a validation error.
+// connects to a target or sends a request that its arguments give, and the subject may
+// neither update the task nor create records of the target type. Such a command whose
+// task does not exist needs update access on the task. A sample on the command channel
+// that is not a command is a validation error.
 func (s *Service) checkCommands(
 	ctx context.Context,
 	subject resource.ID,
@@ -126,9 +148,10 @@ func (s *Service) checkCommands(
 	})
 }
 
-// argsCommands returns the commands in fr that may connect to a target in their
-// arguments. A sample on the command channel that is not a command is a validation
-// error.
+// argsCommands returns the commands in fr that may connect to a target or send a
+// request
+// that their arguments give. A sample on the command channel that is not a command is a
+// validation error.
 func (s *Service) argsCommands(fr Frame) ([]task.Command, error) {
 	var cmds []task.Command
 	for key, sr := range fr.Entries() {
