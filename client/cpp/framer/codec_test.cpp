@@ -849,6 +849,18 @@ x::telem::Series timed(const float v, const std::uint32_t clock) {
     return s;
 }
 
+/// @brief encodes frame with a new codec of one float32 channel, 10, and returns the
+/// bytes.
+std::vector<uint8_t> encode_one(
+    const x::telem::Frame &frame,
+    const std::vector<std::uint32_t> &clocks = {}
+) {
+    Codec codec({10}, {x::telem::FLOAT32_T});
+    std::vector<uint8_t> out;
+    EXPECT_NIL(codec.encode(frame, out, clocks));
+    return out;
+}
+
 /// @brief returns the error of encoding frame with a codec of channel 10.
 x::errors::Error
 encode_err(const x::telem::Frame &frame, const std::vector<std::uint32_t> &clocks) {
