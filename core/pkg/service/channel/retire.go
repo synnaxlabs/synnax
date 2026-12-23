@@ -113,8 +113,8 @@ func (w Writer) RetireIndexes(
 		return err
 	}
 	texts := PathTexts(paths)
-	clocks := lo.Map(channels, func(c Channel, i int) RetiredClock {
-		return RetiredClock{Key: c.Key(), Path: texts[i]}
+	clocks := lo.Map(channels, func(c Channel, i int) *RetiredClock {
+		return &RetiredClock{Key: c.Key(), Path: texts[i]}
 	})
 	if err = w.svc.retiredClocks.NewCreate().
 		Entries(&clocks).

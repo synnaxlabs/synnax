@@ -151,6 +151,29 @@ func (pd *PendingDrop) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (rc RetiredClock) EncodeOrc(w *orc.Writer) error {
+	w.Uint32(uint32(rc.Key))
+	w.String(rc.Path)
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (rc *RetiredClock) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		rc.Key = Key(rawV)
+	}
+	if rc.Path, err = r.String(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (t Tombstone) EncodeOrc(w *orc.Writer) error {
 	w.Uint32(uint32(t.Key))
 	w.String(t.Name)

@@ -152,3 +152,14 @@ type PendingDrop struct {
 	// drops.
 	Keys []Key `json:"keys" msgpack:"keys"`
 }
+
+// RetiredClock is an index channel of v0.62 whose record the upgrade removed. Its
+// samples stay as the clock of the channels that it timed. An import of a v0.62 file
+// finds the channel that its path or key named here. A start deletes the entry once
+// storage holds no sample of the key.
+type RetiredClock struct {
+	// Key is the key of the index channel, which still names its samples.
+	Key Key `json:"key" msgpack:"key"`
+	// Path is the path that the index channel had.
+	Path string `json:"path" msgpack:"path"`
+}

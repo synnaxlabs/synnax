@@ -46,3 +46,9 @@ type Where = v2.Where
 // storage is gone. Each start drops the storage of every pending drop left, then clears
 // it.
 type PendingDrop = v2.PendingDrop
+
+// RetiredClock is an index channel of v0.62 whose record the upgrade removed. Its
+// samples stay as the clock of the channels that it timed. An import of a v0.62 file
+// finds the channel that its path or key named here. A start deletes the entry once
+// storage holds no sample of the key.
+type RetiredClock = v2.RetiredClock
