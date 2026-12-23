@@ -7236,6 +7236,33 @@ TEST_F(ForwarderSpoolTest, SendsQueuedFramesWithDroppedChannelsThroughTheirOwnWr
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
+/// @brief it should count the queued frames that lack channels the authority filter
+/// dropped when the full disk of the Core does not store them.
+TEST_F(ForwarderSpoolTest, CountsQueuedFramesWithDroppedChannelsOnAFullDisk) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->hold_opens = true;
+    server->disk_full = true;
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2, 3}},
+        {.spool = this->spool,
+         .segment_header = trio_header(),
+         .filter = drop_second_while(std::make_shared<std::atomic<bool>>(true))}
+    );
+    x::defer::defer release([&server] {
+        server->release_opens();
+        server->allow(1000);
+    });
+    for (int i = 0; i < 3; i++)
+        ASSERT_NIL(forwarder.write(trio_frame(static_cast<float>(i))));
+    server->release_opens();
+    server->allow(1000);
+    ASSERT_AWAITED_SAME(forwarder.dropped().unspooled, 3);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_TRUE(server->persisted_values().empty());
+    ASSERT_EQ(forwarder.dropped().total(), 3);
+}
+
 /// @brief it should mark the Core unreachable when the open after a reopen for a spill
 /// fails, so later writes do not wait for the Core.
 TEST_F(ForwarderSpoolTest, MarksTheCoreUnreachableWhenTheReopenForASpillFails) {

@@ -213,8 +213,9 @@ struct Drops {
     /// @brief frames still queued when a Core error stopped the forwarder.
     size_t failed = 0;
     /// @brief frames that the spool can never take, as they are too large or do not
-    /// match the channels of their segment, and spilled frames that the spool refused
-    /// while the Core was unreachable.
+    /// match the channels of their segment, spilled frames that the spool refused
+    /// while the Core was unreachable, and queued frames that lack channels when the
+    /// full disk of the Core does not store them.
     size_t unspooled = 0;
     /// @brief replayed frames in a commit that the Core took without control of all
     /// of their channels, so it may have dropped them.
@@ -3485,8 +3486,11 @@ class Forwarder {
             *dropped_of(this->batch.front()),
             std::move(frames)
         );
-        // As for each live frame, the Core reports the time that it did not store.
-        return err.matches(synnax::errors::DISK_FULL) ? x::errors::NIL : err;
+        if (!err.matches(synnax::errors::DISK_FULL)) return err;
+        // The frames waited through an outage, so they can be older than the time that
+        // the Core reports as not saved.
+        this->count_unspooled(n);
+        return x::errors::NIL;
     }
 
     /// @brief returns how long the Core takes no op, or a write waits, before the
