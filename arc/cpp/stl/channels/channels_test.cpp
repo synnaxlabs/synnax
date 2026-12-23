@@ -1514,8 +1514,8 @@ TEST(WaitTest, GivesASeriesBeforeAnOlderOneThatWaits) {
 TEST(WaitTest, WritesNothingToTheTimesOfAFrame) {
     const OnUnderTest source(WAITS, {{WAITS, ::x::telem::FLOAT32_T}});
     // The buffer of the first time has room for the second one.
-    ::x::telem::Series first(::x::telem::TIMESTAMP_T, 3);
-    first.write(::x::telem::Timestamp(1));
+    ::x::telem::Series first(::x::telem::INT64_T, 3);
+    first.write(static_cast<std::int64_t>(1));
     first.clock = WAITS_CLOCK;
     const auto *bytes = reinterpret_cast<const std::int64_t *>(first.data());
     const auto after = bytes[1];
@@ -1661,9 +1661,9 @@ TEST(WaitTest, DropsTheOldestSeriesPastTheBytesOfTheProgram) {
     EXPECT_EQ(skips[0].key, OTHER);
 }
 
-/// @brief it should find each time on the clock of a newest series once, and tell
-/// whether one of them times a series that waits.
-TEST(ChannelStateTest, UseTimes_FindsTheTimesOfTheNewestSeries) {
+/// @brief it should find each time on the clock of a series that clear_reads kept once,
+/// and tell whether a series stops waiting with one of them.
+TEST(ChannelStateTest, UseTimes_FindsTheTimesOfTheKeptSeries) {
     auto channel_state = state_of(
         std::vector<Digest>{
             {.key = 1, .data_type = ::x::telem::FLOAT32_T},
@@ -1688,14 +1688,16 @@ TEST(ChannelStateTest, UseTimes_FindsTheTimesOfTheNewestSeries) {
         channel_state.ingest(
             ::x::telem::Frame(key, clocked(::x::telem::Series(1.0f), 8))
         );
+    channel_state.clear_reads(FLUSH_NOW);
     EXPECT_TRUE(channel_state.use_times(times, by_clock, used));
     EXPECT_EQ(used, (std::vector<size_t>{1, 2}));
-    EXPECT_FALSE(channel_state.use_times(times, std::vector<size_t>{1}, used))
-        << "the time holds no sample that waits";
+    EXPECT_TRUE(channel_state.use_times(times, std::vector<size_t>{1}, used))
+        << "the time passes the samples that wait";
     EXPECT_EQ(used, std::vector<size_t>{1});
     ::x::telem::Frame late;
     late.emplace_time(times[2].group, times[2].series.shallow_copy());
-    channel_state.hold(late);
+    channel_state.ingest(late);
+    channel_state.clear_reads(FLUSH_NOW);
     EXPECT_FALSE(channel_state.use_times(times, by_clock, used))
         << "each series has its time";
     EXPECT_EQ(used, (std::vector<size_t>{1, 2}));
@@ -3508,22 +3510,22 @@ TEST(OnStretchTest, FiresOnEachSeriesThatWaitsForItsTime) {
     EXPECT_FALSE(t.fire().has_value());
 }
 
-/// @brief it should fire on the newest of the series that wait over a flush, which
-/// drops the others.
-TEST(OnStretchTest, FiresOnTheNewestSeriesThatWaitsOverAFlush) {
+/// @brief it should fire on each of the series that wait over a flush.
+TEST(OnStretchTest, FiresOnEachSeriesThatWaitsOverAFlush) {
     const Stretches t(10, {{10, ::x::telem::FLOAT32_T}});
     t.write_data(10, 99, 1, ::x::telem::Alignment(1, 0));
     t.write_data(10, 99, 2, ::x::telem::Alignment(1, 1));
     EXPECT_FALSE(t.fire().has_value());
     t.clear_reads();
     t.write_times(99, {100, 200}, ::x::telem::Alignment(1, 0));
+    t.expect_fire(1);
     t.expect_fire(2);
     EXPECT_FALSE(t.fire().has_value());
 }
 
-/// @brief it should fire on a series whose stamps came in an earlier frame, for another
-/// channel, since the Core does not stream them again.
-TEST(OnStretchTest, FiresOnASeriesWhoseTimeCameInAnEarlierFrame) {
+/// @brief it should fire on a series of a writer that is behind another one on its
+/// clock. The Core streams the stamps again with the series.
+TEST(OnStretchTest, FiresOnASeriesBehindTheNewestTimeOfItsClock) {
     const Stretches t(10, {{10, ::x::telem::FLOAT32_T}, {12, ::x::telem::FLOAT32_T}});
     t.write_data(12, 99, 9, ::x::telem::Alignment(1, 0));
     t.clear_reads();
@@ -3531,7 +3533,7 @@ TEST(OnStretchTest, FiresOnASeriesWhoseTimeCameInAnEarlierFrame) {
     t.clear_reads();
     t.write_times(99, {200}, ::x::telem::Alignment(1, 1));
     t.clear_reads();
-    t.write_data(10, 99, 1, ::x::telem::Alignment(1, 0));
+    t.write(10, 99, 1, 100, ::x::telem::Alignment(1, 0));
     const auto fired = t.fire();
     ASSERT_TRUE(fired.has_value());
     EXPECT_FLOAT_EQ(fired.value().first, 1);
