@@ -16,12 +16,9 @@ import { Tree } from "@/platform/tree";
 
 const DROPPABLE_TYPES = new Set<resource.Type>([...Base.VISUALIZATION_TYPES, "group"]);
 
-// Panels are left out: the panel strip lists every one.
-export const LISTED_TYPES = Base.VISUALIZATION_TYPES.filter((type) => type !== "panel");
-
 const children: Tree.Children = ({ client, id }) => [
   Tree.createSource(client.groups, { parents: [id] }, Tree.toResource("group")),
-  ...LISTED_TYPES.map((type) =>
+  ...Base.VISUALIZATION_TYPES.map((type) =>
     Tree.createSource(
       Base.VISUALIZATIONS[type](client),
       { projects: [id.key], grouped: false },

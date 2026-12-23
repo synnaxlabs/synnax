@@ -109,19 +109,37 @@ export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
   },
 });
 
-/** A record type that belongs to a project. */
-export type VisualizationType =
-  "schematic" | "lineplot" | "log" | "table" | "video" | "panel";
+/** A record type that sits in the groups of a project. A panel shows these. */
+export type VisualizationType = "schematic" | "lineplot" | "log" | "table" | "video";
 
-/** A visualization of any type. */
+/** A record type that belongs to a project. */
+export type MemberType = VisualizationType | "panel";
+
+/** A record of any member type. */
+export interface Member extends record.KeyedNamed<string>, project.Member {}
+
+/** The flat where fields that every member client takes. */
+export interface MemberQuery {
+  key?: string[];
+  projects?: project.Key[];
+}
+
+/** The calls that every member client answers. */
+export interface MemberClient {
+  retrieve(query: MemberQuery): Promise<Member[]>;
+  watch(
+    query: MemberQuery & { order?: { field: "name" } },
+  ): query.list.List<Member, unknown>;
+  readonly setProjectRequest: project.MoveRequest<string>;
+}
+
+/** A record of any visualization type. */
 export interface Visualization extends record.KeyedNamed<string>, project.Movable {}
 
 /** The flat where fields that every visualization client takes. */
-export interface VisualizationQuery {
-  key?: string[];
+export interface VisualizationQuery extends MemberQuery {
   groups?: group.Key[];
   grouped?: boolean;
-  projects?: project.Key[];
 }
 
 /** The calls that every visualization client answers. */
@@ -143,7 +161,6 @@ export const VISUALIZATIONS: Record<
   log: (client) => client.logs,
   table: (client) => client.tables,
   video: (client) => client.videos,
-  panel: (client) => client.panels,
 };
 
 export const VISUALIZATION_TYPES = record.keys(VISUALIZATIONS);
@@ -151,38 +168,48 @@ export const VISUALIZATION_TYPES = record.keys(VISUALIZATIONS);
 export const isVisualizationType = (type: resource.Type): type is VisualizationType =>
   type in VISUALIZATIONS;
 
+/** Returns the client of each member type. */
+export const MEMBERS: Record<MemberType, (client: Synnax) => MemberClient> = {
+  ...VISUALIZATIONS,
+  panel: (client) => client.panels,
+};
+
+const isMemberType = (type: resource.Type): type is MemberType => type in MEMBERS;
+
 export type RetrieveSiblingsQuery = {
   resourceID?: resource.ID;
-  types: VisualizationType[];
+  types: MemberType[];
 };
 
 export interface Sibling extends record.KeyedNamed<string> {
-  type: VisualizationType;
+  type: MemberType;
 }
 
 /**
- * Retrieves the visualizations of the given types that share the queried
- * visualization's project, excluding the visualization itself. Returns an empty list
- * when the visualization belongs to no project.
- * @throws if the resource is not a visualization.
+ * Retrieves the members of the given types that share the queried member's project,
+ * excluding the member itself. Returns an empty list when the member belongs to no
+ * project.
+ * @throws if the resource is not a member of a project.
  */
 export const retrieveSiblings = async (
   client: Synnax,
   { resourceID, types }: RetrieveSiblingsQuery,
 ): Promise<Sibling[]> => {
   if (resourceID == null) return [];
-  if (!isVisualizationType(resourceID.type))
+  if (!isMemberType(resourceID.type))
     throw new UnexpectedError(`a ${resourceID.type} does not belong to a project`);
-  const [source] = await VISUALIZATIONS[resourceID.type](client).retrieve({
+  const [source] = await MEMBERS[resourceID.type](client).retrieve({
     key: [resourceID.key],
   });
   if (source?.project == null) return [];
   const projects = [source.project];
   const siblings = await Promise.all(
     types.map(async (type) =>
-      (await VISUALIZATIONS[type](client).retrieve({ projects })).map(
-        ({ key, name }) => ({ key, name, type }),
-      ),
+      (await MEMBERS[type](client).retrieve({ projects })).map(({ key, name }) => ({
+        key,
+        name,
+        type,
+      })),
     ),
   );
   return siblings.flat().filter(({ key }) => key !== resourceID.key);

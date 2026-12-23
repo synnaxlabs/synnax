@@ -69,6 +69,7 @@ describe("project tree item", () => {
     expect(canDrop("log:abc")).toBe(true);
     expect(canDrop("schematic:abc")).toBe(true);
     expect(canDrop("group:abc")).toBe(true);
+    expect(canDrop("panel:abc")).toBe(false);
     expect(canDrop("channel:1")).toBe(false);
   });
 
