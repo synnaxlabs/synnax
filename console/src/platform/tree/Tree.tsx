@@ -21,6 +21,8 @@ import { Tree as Base } from "@synnaxlabs/lyra/tree";
 import { Access, Synnax } from "@synnaxlabs/pluto";
 import { array, state as xstate } from "@synnaxlabs/x";
 import {
+  type DragEvent,
+  type DragEventHandler,
   type FC,
   type KeyboardEvent,
   type ReactElement,
@@ -69,6 +71,11 @@ interface InternalProps
   emptyContent?: ReactNode;
   /** The menu for a right-click on empty space. Defaults to the provider's menu. */
   rootContextMenu?: FC<RootContextMenuProps>;
+  /**
+   * Whether a drop on empty space, or on a row at the top of the tree, moves the items
+   * to the top of the root.
+   */
+  rootDroppable?: boolean;
   results?: Store.Results;
   className?: string;
 }
@@ -114,15 +121,13 @@ const ResourceItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
   const id = resource.parseID(itemKey);
   const treeResource = List.useItem<string, Resource>(itemKey);
   const Item = useItems()[id.type] ?? DefaultItem;
-  const { store, onDrop, onDragStart, onDragEnd } = useContext("Tree.itemRenderProp");
+  const { store, canDrop, onDrop, onDragStart, onDragEnd } =
+    useContext("Tree.itemRenderProp");
   const drop = Item.useDrop();
   const loading = useSyncExternalStore(
     (handler) => store.subscribeKey(handler, itemKey),
     () => store.isLoading(itemKey),
   );
-  // A drop re-parents the dragged items, so the grant is read on them and not on the
-  // destination. The item itself carries the same grant to leave its parent.
-  const client = Synnax.use();
   const canMove = Access.useUpdateGranted(id);
 
   const [draggingOver, setDraggingOver] = useState(false);
@@ -130,14 +135,9 @@ const ResourceItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
   const onDropDrops = Haul.useDrop({
     type: Base.HAUL_TYPE,
     key: itemKey,
-    canDrop: ({ items: entities, source }) => {
-      const keys = entities.map((item) => item.key);
+    canDrop: (dragging) => {
       setDraggingOver(false);
-      if (source.type !== Base.HAUL_TYPE || keys.includes(itemKey)) return false;
-      return Access.updateGranted({
-        client,
-        id: Base.filterHaulItems(entities).map(({ key }) => resource.idZ.parse(key)),
-      });
+      return canDrop(itemKey, dragging);
     },
     onDrop: (props) => onDrop(itemKey, props, drop),
     onDragOver: () => setDraggingOver(true),
@@ -170,6 +170,8 @@ const TreeItem = (props: Base.ItemProps<string>) =>
   );
 
 const itemRenderProp = Component.renderProp(TreeItem);
+
+const ROW_SELECTOR = '[role="treeitem"]';
 
 const MENU_COMMANDS: MenuCommands = {
   copy: Shortcut.COPY_COMMAND,
@@ -256,12 +258,66 @@ const createStore = ({
     results,
   });
 
+interface RootDropTargetProps {
+  onDragOver?: DragEventHandler;
+  onDrop?: DragEventHandler;
+  onDragLeave: () => void;
+  "data-droppable"?: true;
+  "data-drag-over"?: true;
+}
+
+interface RootDropProps {
+  enabled: boolean;
+  children: (props: RootDropTargetProps) => ReactElement;
+}
+
+// The list takes a drop that no row claims, but only over empty space or over a row at
+// the top of the tree. Over a row inside a group, it would silently pull the dragged
+// items out of that group.
+const RootDrop = ({ enabled, children }: RootDropProps): ReactElement => {
+  const { store, root, canDrop, onDrop } = useContext("Tree.RootDrop");
+  const rootKey = resource.idToString(root);
+  const RootItem = useItems()[root.type] ?? DefaultItem;
+  const drop = RootItem.useDrop();
+  const [over, setOver] = useState(false);
+  const dropProps = Haul.useDrop({
+    type: Base.HAUL_TYPE,
+    key: rootKey,
+    canDrop: (dragging) => {
+      setOver(false);
+      return enabled && canDrop(rootKey, dragging);
+    },
+    onDrop: (props) => {
+      setOver(false);
+      return onDrop(rootKey, props, drop);
+    },
+    onDragOver: () => setOver(true),
+  });
+  const takes = ({ target }: DragEvent): boolean => {
+    const row = target instanceof Element ? target.closest(ROW_SELECTOR) : null;
+    return row == null || store.getParent(row.id) === rootKey;
+  };
+  const handleDragOver: DragEventHandler = (event) => {
+    if (takes(event)) dropProps.onDragOver(event);
+    else setOver(false);
+  };
+  const handleDrop: DragEventHandler = (event) => {
+    if (takes(event)) dropProps.onDrop(event);
+  };
+  return children({
+    ...(enabled && { onDragOver: handleDragOver, onDrop: handleDrop }),
+    onDragLeave: () => setOver(false),
+    ...(over && { "data-droppable": true, "data-drag-over": true }),
+  });
+};
+
 const Internal = ({
   client,
   root,
   listRoot,
   emptyContent,
   rootContextMenu,
+  rootDroppable = false,
   results,
   className,
   Selection,
@@ -409,28 +465,33 @@ const Internal = ({
       ) : (
         <RenameKeys treeRef={treeRef} />
       )}
-      <Base.Tree<string, Resource>
-        {...treeProps}
-        showRules
-        shape={shape}
-        subscribe={store.subscribeKey}
-        // Not getResource: it throws, and a resource may not be cached before
-        // the tree attempts to render it.
-        getItem={getItem}
-        // The root's children are unknown until its lists answer, and an empty answer
-        // alone shows the empty content.
-        emptyContent={store.getChildren(rootKey) == null ? null : emptyContent}
-        className={className}
-        // A draft's row stays mounted, so its rename can start out of view. Focusing
-        // the editable then scrolls the row into view.
-        pinned={shape.keys.filter(store.isDraft)}
-        onContextMenu={menuProps.open}
-        {...copyProps}
-        ref={combinedRef}
-        onKeyDown={onKeyDown}
-      >
-        {itemRenderProp}
-      </Base.Tree>
+      <RootDrop enabled={rootDroppable}>
+        {(rootDropProps) => (
+          <Base.Tree<string, Resource>
+            {...treeProps}
+            showRules
+            shape={shape}
+            subscribe={store.subscribeKey}
+            // Not getResource: it throws, and a resource may not be cached before
+            // the tree attempts to render it.
+            getItem={getItem}
+            // The root's children are unknown until its lists answer, and an empty
+            // answer alone shows the empty content.
+            emptyContent={store.getChildren(rootKey) == null ? null : emptyContent}
+            className={className}
+            // A draft's row stays mounted, so its rename can start out of view.
+            // Focusing the editable then scrolls the row into view.
+            pinned={shape.keys.filter(store.isDraft)}
+            onContextMenu={menuProps.open}
+            {...copyProps}
+            {...rootDropProps}
+            ref={combinedRef}
+            onKeyDown={onKeyDown}
+          >
+            {itemRenderProp}
+          </Base.Tree>
+        )}
+      </RootDrop>
       {Selection != null && (
         <Selection
           state={state}
@@ -532,6 +593,11 @@ export interface TreeProps {
   emptyContent?: ReactNode;
   /** The menu for a right-click on empty space. Defaults to the provider's menu. */
   rootContextMenu?: FC<RootContextMenuProps>;
+  /**
+   * Whether a drop on empty space moves the items to the top of the root, through the
+   * drop of the root's item. For a root that no row shows, such as a project.
+   */
+  rootDroppable?: boolean;
   /** Shows the search answer in place of the tree while the search has one. */
   search?: Search;
   /** Shows when the search finds nothing. Defaults to a line that names the term. */
@@ -545,6 +611,7 @@ export const Tree = ({
   listRoot,
   emptyContent,
   rootContextMenu,
+  rootDroppable,
   search,
   emptyMatches,
   Selection,
@@ -578,6 +645,7 @@ export const Tree = ({
         Selection={search?.answer == null ? Selection : undefined}
         emptyContent={emptyContent}
         rootContextMenu={rootContextMenu}
+        rootDroppable={rootDroppable}
         className={search?.answer != null ? CSS.BM("tree", "hidden") : undefined}
       />
     </>

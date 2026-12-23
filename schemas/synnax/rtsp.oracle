@@ -1,0 +1,49 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/rtsp_camera"
+import "schemas/synnax/task"
+
+@go output "core/pkg/service/rtsp"
+@py output "client/py/synnax/rtsp"
+@ts output "client/ts/src/rtsp"
+
+ScanConfig struct extends task.ScanConfig {
+    @doc value  "configures an RTSP scan task, which checks the cameras of its rack."
+    @go entry   "rtsp_scan_config"
+    @go imex    body
+    @go marshal
+    @go migrate
+    @patch
+}
+
+ReadConfig struct extends task.StartConfig {
+    device rtsp_camera.Key? {
+        @doc value     "is the key of the RTSP camera to read from, if any."
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    path   string = "" {
+        @doc value """
+            is the path of the stream to read. The camera binds it to the channel that
+            receives the video.
+        """
+    }
+
+    @doc value           """
+        configures an RTSP read task, which reads one stream of a camera into a video
+        channel.
+    """
+    @go entry            "rtsp_read_config"
+    @go imex             body
+    @go marshal
+    @go migrate
+    @patch
+    @retrieve references
+}

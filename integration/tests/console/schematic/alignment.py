@@ -29,7 +29,7 @@ from console.schematic.symbol import (
     box_right,
     box_top,
 )
-from framework.utils import create_time_index
+from framework.utils import create_channel
 from x.spatial import AngularDirection
 
 CHANNEL_NAME = "alignment_command_channel"
@@ -309,9 +309,6 @@ def _assert_group_rotation_transform(
         )
 
 
-INDEX_NAME = "alignment_idx_channel"
-
-
 class Alignment(ConsoleCase):
     """
     Test the alignment of symbols in the schematic
@@ -319,14 +316,7 @@ class Alignment(ConsoleCase):
 
     def setup(self) -> None:
         super().setup()
-        index_ch = create_time_index(self.client, INDEX_NAME)
-        self.client.channels.create(
-            name=CHANNEL_NAME,
-            data_type=sy.DataType.FLOAT64,
-            is_index=False,
-            index=index_ch.key,
-            retrieve_if_name_exists=True,
-        )
+        create_channel(self.client, CHANNEL_NAME, data_type=sy.DataType.FLOAT64)
 
     def run(self) -> None:
         console = self.console
@@ -354,13 +344,9 @@ class Alignment(ConsoleCase):
         )
         valve_threeway_ball.move(delta_x=150, delta_y=-20)
 
-        valve = schematic.create_symbol(
-            Valve(
-                label=CHANNEL_NAME,
-                state_channel=CHANNEL_NAME,
-                command_channel=CHANNEL_NAME,
-            )
-        )
+        # With no channel the valve has no readout or badges, which would cover the
+        # center of the symbol below it once the symbols share a column.
+        valve = schematic.create_symbol(Valve(label=CHANNEL_NAME))
         valve.move(delta_x=0, delta_y=50)
 
         setpoint = schematic.create_symbol(

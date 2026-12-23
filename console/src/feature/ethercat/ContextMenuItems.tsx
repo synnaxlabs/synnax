@@ -10,6 +10,7 @@
 import { ethercat, task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Access } from "@synnaxlabs/pluto";
 import { unique } from "@synnaxlabs/x";
 
@@ -52,14 +53,15 @@ interface CreateTaskItemConfig {
  */
 const createTaskItem = ({ itemKey, label, useCreate }: CreateTaskItemConfig) => {
   const Item = ({ slaves, onConfigure }: CreateTaskItemProps) => {
+    const handleError = Status.useErrorHandler();
     const createTask = useCreate();
     const { updateAsync: configureMany } = Device.useConfigureMany();
     const handleClick = () => {
       const deviceKeys = slaves.map(({ key }) => key);
       if (slaves.length > 1) {
-        void (async () => {
+        handleError(async () => {
           if (await configureMany({ keys: deviceKeys })) createTask({ deviceKeys });
-        })();
+        }, "Failed to create task");
         return;
       }
       if (!Device.isConfigured(slaves[0])) onConfigure(slaves[0].key);

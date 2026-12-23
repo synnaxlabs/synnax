@@ -156,74 +156,6 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Retrieve", func() {
-		It("Should page by name in both directions, ignoring case", func(
-			ctx SpecContext,
-		) {
-			prefix := uuid.New().String()
-			named := func(name string) environment.Key {
-				GinkgoHelper()
-				return createEnvironment(
-					ctx,
-					func(e *environment.Environment) { e.Name = prefix + name },
-				).Key
-			}
-			beta := named("beta")
-			alpha := named("Alpha")
-			gamma := named("gamma")
-			grantRetrieve(ctx)
-			page := func(order apienvironment.Order) []environment.Key {
-				GinkgoHelper()
-				var (
-					keys  []environment.Key
-					after *apienvironment.Cursor
-				)
-				for {
-					res := MustSucceed(retrieve(
-						testutil.AuthedCtx(ctx, u),
-						apienvironment.RetrieveRequest{
-							Where: &environment.Where{Name: &filter.String{
-								In: []string{
-									prefix + "beta",
-									prefix + "Alpha",
-									prefix + "gamma",
-								},
-							}},
-							Order: &order,
-							After: after,
-							Limit: new(uint32(1)),
-						},
-					))
-					if len(res.Environments) == 0 {
-						return keys
-					}
-					last := res.Environments[len(res.Environments)-1]
-					keys = append(keys, last.Key)
-					after = &apienvironment.Cursor{Key: last.Key, Name: &last.Name}
-				}
-			}
-			Expect(page(apienvironment.Order{Field: apienvironment.OrderFieldName})).
-				To(Equal([]environment.Key{alpha, beta, gamma}))
-			Expect(page(apienvironment.Order{
-				Field:      apienvironment.OrderFieldName,
-				Descending: true,
-			})).To(Equal([]environment.Key{gamma, beta, alpha}))
-		})
-
-		It("Should reject a request that resumes an order by name without a name",
-			func(ctx SpecContext) {
-				grantRetrieve(ctx)
-				Expect(retrieve(
-					testutil.AuthedCtx(ctx, u),
-					apienvironment.RetrieveRequest{
-						Order: &apienvironment.Order{
-							Field: apienvironment.OrderFieldName,
-						},
-						After: &apienvironment.Cursor{Key: uuid.New()},
-					},
-				)).Error().To(MatchError(validate.ErrValidation))
-			},
-		)
-
 		It("Should reject a named environment when retrieve is not granted", func(
 			ctx SpecContext,
 		) {
@@ -271,19 +203,6 @@ var _ = Describe("Service", func() {
 			Expect(res.Environments[0].Status.Details.Connected).To(BeTrue())
 		})
 
-		It("Should leave out the environments the subject cannot retrieve", func(
-			ctx SpecContext,
-		) {
-			name := createEnvironment(ctx).Name
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apienvironment.RetrieveRequest{
-					Where: &environment.Where{Name: &filter.String{Eq: &name}},
-				},
-			))
-			Expect(res.Environments).To(BeEmpty())
-		})
-
 		It("Should find an environment by its name", func(ctx SpecContext) {
 			d := createEnvironment(
 				ctx,
@@ -304,54 +223,6 @@ var _ = Describe("Service", func() {
 			).To(ContainElement(d.Key))
 		})
 
-		It("Should cap the results at the limit", func(ctx SpecContext) {
-			a := createEnvironment(ctx)
-			b := createEnvironment(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apienvironment.RetrieveRequest{
-					Where: &environment.Where{Key: &filter.Set[environment.Key]{
-						In: []environment.Key{a.Key, b.Key},
-					}},
-					Limit: new(uint32(1)),
-				},
-			))
-			Expect(res.Environments).To(HaveLen(1))
-		})
-
-		It("Should page past the after key", func(ctx SpecContext) {
-			a := createEnvironment(ctx)
-			b := createEnvironment(ctx)
-			grantRetrieve(ctx)
-			authed := testutil.AuthedCtx(ctx, u)
-			req := apienvironment.RetrieveRequest{
-				Where: &environment.Where{Key: &filter.Set[environment.Key]{
-					In: []environment.Key{a.Key, b.Key},
-				}},
-				Limit: new(uint32(1)),
-			}
-			first := MustSucceed(retrieve(authed, req))
-			Expect(first.Environments).To(HaveLen(1))
-			req.After = &apienvironment.Cursor{Key: first.Environments[0].Key}
-			second := MustSucceed(retrieve(authed, req))
-			Expect(second.Environments).To(HaveLen(1))
-			Expect(second.Environments[0].Key).
-				ToNot(Equal(first.Environments[0].Key))
-		})
-
-		It("Should reject a search that resumes after a key", func(ctx SpecContext) {
-			d := createEnvironment(ctx)
-			grantRetrieve(ctx)
-			Expect(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apienvironment.RetrieveRequest{
-					SearchTerm: d.Name,
-					After:      &apienvironment.Cursor{Key: d.Key},
-				},
-			)).Error().To(MatchError(validate.ErrValidation))
-		})
-
 		It("Should return a path error for a malformed where", func(ctx SpecContext) {
 			grantRetrieve(ctx)
 			Expect(retrieve(testutil.AuthedCtx(ctx, u), apienvironment.RetrieveRequest{
@@ -361,16 +232,6 @@ var _ = Describe("Service", func() {
 				MatchError(ContainSubstring("where.name.regex: error parsing regexp")),
 				MatchError(validate.ErrValidation),
 			))
-		})
-
-		It("Should return no environments for a zero limit", func(ctx SpecContext) {
-			createEnvironment(ctx)
-			grantRetrieve(ctx)
-			res := MustSucceed(retrieve(
-				testutil.AuthedCtx(ctx, u),
-				apienvironment.RetrieveRequest{Limit: new(uint32(0))},
-			))
-			Expect(res.Environments).To(BeEmpty())
 		})
 
 		It("Should return no environments for a missing key", func(ctx SpecContext) {
@@ -385,6 +246,59 @@ var _ = Describe("Service", func() {
 				},
 			))
 			Expect(res.Environments).To(BeEmpty())
+		})
+
+		testutil.DescribeRetrieve(func() testutil.NameOrder[environment.Key] {
+			return testutil.NameOrder[environment.Key]{
+				Create: func(ctx SpecContext, name string) environment.Key {
+					return createEnvironment(
+						ctx,
+						func(e *environment.Environment) { e.Name = name },
+					).Key
+				},
+				Grant: grantRetrieve,
+				Retrieve: func(
+					ctx SpecContext,
+					q testutil.OrderQuery[environment.Key],
+				) ([]testutil.Named[environment.Key], error) {
+					req := apienvironment.RetrieveRequest{
+						SearchTerm: q.SearchTerm,
+						Limit:      q.Limit,
+					}
+					if q.Names != nil {
+						req.Where = &environment.Where{
+							Name: &filter.String{In: q.Names},
+						}
+					}
+					if q.Field != "" {
+						req.Order = &apienvironment.Order{
+							Field:      apienvironment.OrderField(q.Field),
+							Descending: q.Descending,
+						}
+					}
+					if q.After != nil {
+						req.After = &apienvironment.Cursor{
+							Key:  *q.After,
+							Name: q.AfterName,
+						}
+					}
+					res, err := retrieve(testutil.AuthedCtx(ctx, u), req)
+					if err != nil {
+						return nil, err
+					}
+					named := make(
+						[]testutil.Named[environment.Key],
+						len(res.Environments),
+					)
+					for i, e := range res.Environments {
+						named[i] = testutil.Named[environment.Key]{
+							Key:  e.Key,
+							Name: e.Name,
+						}
+					}
+					return named, nil
+				},
+			}
 		})
 	})
 

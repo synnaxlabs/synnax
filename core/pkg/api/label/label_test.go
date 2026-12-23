@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	apilabel "github.com/synnaxlabs/synnax/pkg/api/label"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -185,21 +184,14 @@ var _ = Describe("Create", func() {
 			Expect(labels).To(HaveLen(1))
 		})
 
-		It(
-			"Should return a not found error for a deleted label",
-			func(ctx SpecContext) {
-				first := MustSucceed(send(ctx, key))
+		ItFailsStaleReplay(
+			send,
+			func(ctx context.Context, res apilabel.CreateResponse) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.Label.NewWriter(tx).Delete(ctx, first.Labels[0].Key)
+					return svc.Label.NewWriter(tx).Delete(ctx, res.Labels[0].Key)
 				})).To(Succeed())
-				Expect(send(ctx, key)).Error().To(MatchError(query.ErrNotFound))
 			},
 		)
-
-		It("Should return a mismatch for another request", func(ctx SpecContext) {
-			MustSucceed(send(ctx, key))
-			Expect(send(ctx, "other")).Error().To(MatchError(idempotency.ErrMismatch))
-		})
 	})
 
 	It(

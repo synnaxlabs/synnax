@@ -23,7 +23,7 @@ export class Host extends aether.Composite<typeof Host.stateZ> {
   override schema = Host.stateZ;
 
   override afterUpdate(ctx: aether.Context): void {
-    Context.create(ctx, render.Context.use(ctx));
+    Context.create(ctx, render.GLContext.use(ctx));
     render.control(ctx, () => {});
   }
 }

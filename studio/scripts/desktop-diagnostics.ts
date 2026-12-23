@@ -23,10 +23,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   await openProject(session);
   await capture.clearPanel(session);
   await capture.hideBottomToolbar(session);
-  await session.moveTo({ x: 800, y: 450 });
-
-  session.startRecording();
-  await session.hold(1500);
+  await capture.startShot(session);
 
   await capture.commandPalette(session, "Open diagnostics");
   const modal = page.locator(capture.MODAL).first();

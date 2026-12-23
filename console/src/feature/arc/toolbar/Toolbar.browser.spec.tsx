@@ -48,7 +48,7 @@ const createArc = async (name: string = uniqueName("arc")) =>
   await client.arcs.create({
     name,
     type: "automation",
-    source: { mode: "graph", graph: { nodes: [], edges: [] } },
+    source: { mode: "text" },
   });
 
 const createModule = async () =>

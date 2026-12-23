@@ -15,11 +15,7 @@ import {
   schematic,
   type Synnax as Client,
 } from "@synnaxlabs/client";
-import {
-  createTestClient,
-  TEST_CREDENTIALS,
-  testCoreAddress,
-} from "@synnaxlabs/client/testutil";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Synnax } from "@synnaxlabs/pluto";
@@ -33,6 +29,7 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vite
 import { Link } from "@/feature/link";
 import { Link as PlatformLink } from "@/platform/link";
 import { Session } from "@/session";
+import { CONNECTION_PARAMS } from "@/session/core/testutil";
 import {
   createSessionConsoleWrapper,
   renderHookWithConsole,
@@ -65,16 +62,17 @@ const createPanel = async (projectKey: project.Key): Promise<panel.Panel> => {
 };
 
 interface Harness {
-  connect: ReturnType<typeof vi.fn>;
-  handlers: Record<string, ReturnType<typeof vi.fn>>;
+  connect: Mock<PlatformLink.Connect>;
+  handlers: Record<string, Mock<PlatformLink.Handler>>;
   deps: PlatformLink.Deps;
   openURL: (urls: string[]) => void;
 }
 
-const setup = async (overrides: Partial<PlatformLink.Deps> = {}): Promise<Harness> => {
+/** @returns mocked link deps whose openURL opens links as the OS would. */
+const createHarness = (overrides: Partial<PlatformLink.Deps> = {}): Harness => {
   const resolved = client;
-  const connect = vi.fn(async () => resolved);
-  const handlers = {
+  const connect: Mock<PlatformLink.Connect> = vi.fn(async () => resolved);
+  const handlers: Record<string, Mock<PlatformLink.Handler>> = {
     schematic: vi.fn(async () => {}),
     range: vi.fn(async () => {}),
   };
@@ -91,6 +89,12 @@ const setup = async (overrides: Partial<PlatformLink.Deps> = {}): Promise<Harnes
     onOpenURL,
     ...overrides,
   };
+  return { connect, handlers, deps, openURL: (urls) => openURL(urls) };
+};
+
+const setup = async (overrides: Partial<PlatformLink.Deps> = {}): Promise<Harness> => {
+  const harness = createHarness(overrides);
+  const { connect, handlers, deps } = harness;
   // A preloaded project and panel selection meets the readiness gates up front. The
   // harness has no client, so the panel retrieve before placement is a no-op.
   await renderHookWithConsole(() => Link.useDeep(connect, handlers, deps), {
@@ -106,8 +110,26 @@ const setup = async (overrides: Partial<PlatformLink.Deps> = {}): Promise<Harnes
       },
     }),
   });
-  return { connect, handlers, deps, openURL: (urls) => openURL(urls) };
+  return harness;
 };
+
+/** Waits until handler opens the resource with the key. */
+const waitForOpen = async (handler: Mock, key: string): Promise<void> =>
+  await waitFor(() =>
+    expect(handler).toHaveBeenCalledWith(expect.objectContaining({ key })),
+  );
+
+/** Dispatches the action to store inside act. */
+const dispatch = (store: TestStore, action: Parameters<TestStore["dispatch"]>[0]) =>
+  act(() => {
+    store.dispatch(action);
+  });
+
+/** Passes the time a link waits for the workspace to settle. */
+const passSettleTimeout = async (): Promise<void> =>
+  await act(async () => {
+    vi.advanceTimersByTime(Number(TimeSpan.seconds(31).milliseconds));
+  });
 
 const PAGE = "https://core.example.com/console/";
 
@@ -129,38 +151,15 @@ const THIRD_CORE_KEY = "third";
 const createCoreState = (): Session.Core.SliceState => ({
   ...Session.Core.ZERO_SLICE_STATE,
   cores: {
-    [CORE_KEY]: {
-      key: CORE_KEY,
-      name: "Local",
-      ...testCoreAddress(),
-      ...TEST_CREDENTIALS,
-      insecure: true,
-      cnsa2: false,
-    },
-    [OTHER_CORE_KEY]: {
-      key: OTHER_CORE_KEY,
-      name: "Other",
-      ...testCoreAddress(),
-      ...TEST_CREDENTIALS,
-      insecure: true,
-      cnsa2: false,
-    },
-    [THIRD_CORE_KEY]: {
-      key: THIRD_CORE_KEY,
-      name: "Third",
-      ...testCoreAddress(),
-      ...TEST_CREDENTIALS,
-      insecure: true,
-      cnsa2: false,
-    },
+    [CORE_KEY]: { key: CORE_KEY, name: "Local", ...CONNECTION_PARAMS },
+    [OTHER_CORE_KEY]: { key: OTHER_CORE_KEY, name: "Other", ...CONNECTION_PARAMS },
+    [THIRD_CORE_KEY]: { key: THIRD_CORE_KEY, name: "Third", ...CONNECTION_PARAMS },
   },
   order: [CORE_KEY, OTHER_CORE_KEY, THIRD_CORE_KEY],
   selected: CORE_KEY,
 });
 
-interface SettledHarness extends Omit<Harness, "connect" | "handlers"> {
-  connect: Mock<PlatformLink.Connect>;
-  handlers: Record<string, Mock<PlatformLink.Handler>>;
+interface SettledHarness extends Harness {
   store: TestStore;
   settled: () => boolean;
   statuses: () => Status.NotificationSpec[];
@@ -199,25 +198,8 @@ const setupSettled = async (
     panelSelected = true,
     coreSelected = true,
   } = options;
-  const resolved = client;
-  const connect: Mock<PlatformLink.Connect> = vi.fn(async () => resolved);
-  const handlers: Record<string, Mock<PlatformLink.Handler>> = {
-    schematic: vi.fn(async () => {}),
-    range: vi.fn(async () => {}),
-  };
-  let openURL: (urls: string[]) => void = () => {};
-  const onOpenURL = vi.fn(
-    async (handler: (urls: string[]) => void): Promise<UnlistenFn> => {
-      openURL = handler;
-      return () => {};
-    },
-  );
-  const deps: PlatformLink.Deps = {
-    getCurrentURLs: async () => null,
-    markHandled: () => {},
-    onOpenURL,
-    ...depOverrides,
-  };
+  const harness = createHarness(depOverrides);
+  const { connect, handlers, deps } = harness;
   const proj = await client.projects.create({
     name: uniqueName("proj"),
   });
@@ -254,10 +236,7 @@ const setupSettled = async (
     { wrapper: Wrapper },
   );
   return {
-    connect,
-    handlers,
-    deps,
-    openURL: (urls) => openURL(urls),
+    ...harness,
     store,
     settled: () => result.current.settled,
     statuses: () => result.current.statuses,
@@ -277,11 +256,7 @@ describe("useDeep", () => {
       getCurrentURLs: async () => ["synnax://cluster/c1/schematic/s1"],
     });
     await waitFor(() => expect(connect).toHaveBeenCalledWith("c1"));
-    await waitFor(() =>
-      expect(handlers.schematic).toHaveBeenCalledWith(
-        expect.objectContaining({ key: "s1" }),
-      ),
-    );
+    await waitForOpen(handlers.schematic, "s1");
   });
 
   it("should connect without placing a layout for a Core-only link", async () => {
@@ -299,11 +274,7 @@ describe("useDeep", () => {
     expect(connect).not.toHaveBeenCalled();
     openURL(["synnax://cluster/c2/range/r9"]);
     await waitFor(() => expect(connect).toHaveBeenCalledWith("c2"));
-    await waitFor(() =>
-      expect(handlers.range).toHaveBeenCalledWith(
-        expect.objectContaining({ key: "r9" }),
-      ),
-    );
+    await waitForOpen(handlers.range, "r9");
   });
 
   it("should not route a malformed link", async () => {
@@ -336,11 +307,7 @@ describe("useDeep", () => {
     act(() => {
       store.dispatch(Session.Persist.endSwap());
     });
-    await waitFor(() =>
-      expect(handlers.range).toHaveBeenCalledWith(
-        expect.objectContaining({ key: "r1" }),
-      ),
-    );
+    await waitForOpen(handlers.range, "r1");
   });
 
   it("should hold a launch link until the workspace settles", async () => {
@@ -354,11 +321,7 @@ describe("useDeep", () => {
     act(() => {
       store.dispatch(Session.Persist.endSwap());
     });
-    await waitFor(() =>
-      expect(handlers.schematic).toHaveBeenCalledWith(
-        expect.objectContaining({ key: "s1" }),
-      ),
-    );
+    await waitForOpen(handlers.schematic, "s1");
   });
 
   it("should invoke the handler only once the workspace has settled", async () => {
@@ -368,14 +331,10 @@ describe("useDeep", () => {
     h.handlers.range.mockImplementation(async () => {
       settledAtInvoke = h.settled();
     });
-    act(() => {
-      h.store.dispatch(Session.Persist.beginSwap());
-    });
+    dispatch(h.store, Session.Persist.beginSwap());
     h.openURL(["synnax://cluster/c1/range/r1"]);
     await waitFor(() => expect(h.connect).toHaveBeenCalledWith("c1"));
-    act(() => {
-      h.store.dispatch(Session.Persist.endSwap());
-    });
+    dispatch(h.store, Session.Persist.endSwap());
     await waitFor(() => expect(h.handlers.range).toHaveBeenCalled());
     expect(settledAtInvoke).toBe(true);
   });
@@ -383,18 +342,14 @@ describe("useDeep", () => {
   it("should hold every link fired while unsettled and release them together", async () => {
     const h = await setupSettled();
     await waitFor(() => expect(h.settled()).toBe(true));
-    act(() => {
-      h.store.dispatch(Session.Persist.beginSwap());
-    });
+    dispatch(h.store, Session.Persist.beginSwap());
     h.openURL(["synnax://cluster/c1/range/r1"]);
     h.openURL(["synnax://cluster/c1/schematic/s1"]);
     await waitFor(() => expect(h.connect).toHaveBeenCalledTimes(2));
     await act(async () => {});
     expect(h.handlers.range).not.toHaveBeenCalled();
     expect(h.handlers.schematic).not.toHaveBeenCalled();
-    act(() => {
-      h.store.dispatch(Session.Persist.endSwap());
-    });
+    dispatch(h.store, Session.Persist.endSwap());
     await waitFor(() => {
       expect(h.handlers.range).toHaveBeenCalledWith(
         expect.objectContaining({ key: "r1" }),
@@ -417,22 +372,14 @@ describe("useDeep", () => {
     await waitFor(() => expect(h.connect).toHaveBeenCalledWith("c2"));
     await act(async () => {});
     expect(h.handlers.schematic).not.toHaveBeenCalled();
-    act(() => {
-      h.store.dispatch(Session.Persist.endSwap());
-    });
-    await waitFor(() =>
-      expect(h.handlers.schematic).toHaveBeenCalledWith(
-        expect.objectContaining({ key: "s2" }),
-      ),
-    );
+    dispatch(h.store, Session.Persist.endSwap());
+    await waitForOpen(h.handlers.schematic, "s2");
   });
 
   it("should drop a held link superseded by a Core switch", async () => {
     const h = await setupSettled();
     await waitFor(() => expect(h.settled()).toBe(true));
-    act(() => {
-      h.store.dispatch(Session.Persist.beginSwap());
-    });
+    dispatch(h.store, Session.Persist.beginSwap());
     h.openURL(["synnax://cluster/c1/range/r1"]);
     await waitFor(() => expect(h.connect).toHaveBeenCalledWith("c1"));
     // The second link switches Cores, so the provider swaps to a fresh client.
@@ -443,14 +390,8 @@ describe("useDeep", () => {
     h.openURL(["synnax://cluster/c2/schematic/s2"]);
     await waitFor(() => expect(h.connect).toHaveBeenCalledWith("c2"));
     await act(async () => {});
-    act(() => {
-      h.store.dispatch(Session.Persist.endSwap());
-    });
-    await waitFor(() =>
-      expect(h.handlers.schematic).toHaveBeenCalledWith(
-        expect.objectContaining({ key: "s2" }),
-      ),
-    );
+    dispatch(h.store, Session.Persist.endSwap());
+    await waitForOpen(h.handlers.schematic, "s2");
     await act(async () => {});
     expect(h.handlers.range).not.toHaveBeenCalled();
   });
@@ -458,9 +399,7 @@ describe("useDeep", () => {
   it("should run only the latest of two links racing to different Cores", async () => {
     const h = await setupSettled();
     await waitFor(() => expect(h.settled()).toBe(true));
-    act(() => {
-      h.store.dispatch(Session.Persist.beginSwap());
-    });
+    dispatch(h.store, Session.Persist.beginSwap());
     h.openURL(["synnax://cluster/c1/range/r1"]);
     await waitFor(() => expect(h.connect).toHaveBeenCalledWith("c1"));
     h.connect.mockImplementation(async () => {
@@ -470,14 +409,8 @@ describe("useDeep", () => {
     h.openURL(["synnax://cluster/c2/range/r2"]);
     await waitFor(() => expect(h.connect).toHaveBeenCalledWith("c2"));
     await act(async () => {});
-    act(() => {
-      h.store.dispatch(Session.Persist.endSwap());
-    });
-    await waitFor(() =>
-      expect(h.handlers.range).toHaveBeenCalledWith(
-        expect.objectContaining({ key: "r2" }),
-      ),
-    );
+    dispatch(h.store, Session.Persist.endSwap());
+    await waitForOpen(h.handlers.range, "r2");
     await act(async () => {});
     expect(h.handlers.range).toHaveBeenCalledTimes(1);
   });
@@ -495,14 +428,8 @@ describe("useDeep", () => {
     h.openURL(["synnax://cluster/c2/schematic/s2"]);
     await waitFor(() => expect(h.connect).toHaveBeenCalledWith("c2"));
     await act(async () => {});
-    act(() => {
-      h.store.dispatch(Session.Persist.endSwap());
-    });
-    await waitFor(() =>
-      expect(h.handlers.schematic).toHaveBeenCalledWith(
-        expect.objectContaining({ key: "s2" }),
-      ),
-    );
+    dispatch(h.store, Session.Persist.endSwap());
+    await waitForOpen(h.handlers.schematic, "s2");
     await act(async () => {});
     expect(h.handlers.range).not.toHaveBeenCalled();
   });
@@ -514,9 +441,7 @@ describe("useDeep", () => {
       h.store.dispatch(Session.Core.select(key));
       return client;
     };
-    act(() => {
-      h.store.dispatch(Session.Persist.beginSwap());
-    });
+    dispatch(h.store, Session.Persist.beginSwap());
     h.openURL(["synnax://cluster/c1/range/r1"]);
     await waitFor(() => expect(h.connect).toHaveBeenCalledWith("c1"));
     h.connect.mockImplementation(switchTo(OTHER_CORE_KEY));
@@ -526,14 +451,8 @@ describe("useDeep", () => {
     h.openURL(["synnax://cluster/c3/range/r3"]);
     await waitFor(() => expect(h.connect).toHaveBeenCalledWith("c3"));
     await act(async () => {});
-    act(() => {
-      h.store.dispatch(Session.Persist.endSwap());
-    });
-    await waitFor(() =>
-      expect(h.handlers.range).toHaveBeenCalledWith(
-        expect.objectContaining({ key: "r3" }),
-      ),
-    );
+    dispatch(h.store, Session.Persist.endSwap());
+    await waitForOpen(h.handlers.range, "r3");
     await act(async () => {});
     expect(h.handlers.range).toHaveBeenCalledTimes(1);
     expect(h.handlers.schematic).not.toHaveBeenCalled();
@@ -542,21 +461,15 @@ describe("useDeep", () => {
   it("should not run a timed-out link when the workspace settles later", async () => {
     const h = await setupSettled();
     await waitFor(() => expect(h.settled()).toBe(true));
-    act(() => {
-      h.store.dispatch(Session.Persist.beginSwap());
-    });
+    dispatch(h.store, Session.Persist.beginSwap());
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     h.openURL(["synnax://cluster/c1/range/r1"]);
     await act(async () => {});
     expect(h.connect).toHaveBeenCalledWith("c1");
-    await act(async () => {
-      vi.advanceTimersByTime(Number(TimeSpan.seconds(31).milliseconds));
-    });
+    await passSettleTimeout();
     vi.useRealTimers();
     await act(async () => {});
-    act(() => {
-      h.store.dispatch(Session.Persist.endSwap());
-    });
+    dispatch(h.store, Session.Persist.endSwap());
     await waitFor(() => expect(h.settled()).toBe(true));
     await act(async () => {});
     expect(h.handlers.range).not.toHaveBeenCalled();
@@ -565,16 +478,12 @@ describe("useDeep", () => {
   it("should fail a link with an error status when the workspace never settles", async () => {
     const h = await setupSettled();
     await waitFor(() => expect(h.settled()).toBe(true));
-    act(() => {
-      h.store.dispatch(Session.Persist.beginSwap());
-    });
+    dispatch(h.store, Session.Persist.beginSwap());
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     h.openURL(["synnax://cluster/c1/range/r1"]);
     await act(async () => {});
     expect(h.connect).toHaveBeenCalledWith("c1");
-    await act(async () => {
-      vi.advanceTimersByTime(Number(TimeSpan.seconds(31).milliseconds));
-    });
+    await passSettleTimeout();
     vi.useRealTimers();
     await waitFor(() =>
       expect(h.statuses()).toContainEqual(
@@ -592,54 +501,32 @@ describe("useDeep", () => {
   it("should not fail a link released before the settle timeout", async () => {
     const h = await setupSettled();
     await waitFor(() => expect(h.settled()).toBe(true));
-    act(() => {
-      h.store.dispatch(Session.Persist.beginSwap());
-    });
+    dispatch(h.store, Session.Persist.beginSwap());
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     h.openURL(["synnax://cluster/c1/range/r1"]);
     await act(async () => {});
     expect(h.connect).toHaveBeenCalledWith("c1");
-    act(() => {
-      h.store.dispatch(Session.Persist.endSwap());
-    });
+    dispatch(h.store, Session.Persist.endSwap());
     await act(async () => {});
-    await act(async () => {
-      vi.advanceTimersByTime(Number(TimeSpan.seconds(31).milliseconds));
-    });
+    await passSettleTimeout();
     vi.useRealTimers();
-    await waitFor(() =>
-      expect(h.handlers.range).toHaveBeenCalledWith(
-        expect.objectContaining({ key: "r1" }),
-      ),
-    );
+    await waitForOpen(h.handlers.range, "r1");
     expect(h.statuses().some((s) => s.message.includes("Failed to open"))).toBe(false);
   });
 
   it("should hold a link fired after a settle cycle re-arms the wait", async () => {
     const h = await setupSettled();
     await waitFor(() => expect(h.settled()).toBe(true));
-    act(() => {
-      h.store.dispatch(Session.Persist.beginSwap());
-    });
-    act(() => {
-      h.store.dispatch(Session.Persist.endSwap());
-    });
+    dispatch(h.store, Session.Persist.beginSwap());
+    dispatch(h.store, Session.Persist.endSwap());
     await waitFor(() => expect(h.settled()).toBe(true));
-    act(() => {
-      h.store.dispatch(Session.Persist.beginSwap());
-    });
+    dispatch(h.store, Session.Persist.beginSwap());
     h.openURL(["synnax://cluster/c1/range/r2"]);
     await waitFor(() => expect(h.connect).toHaveBeenCalledWith("c1"));
     await act(async () => {});
     expect(h.handlers.range).not.toHaveBeenCalled();
-    act(() => {
-      h.store.dispatch(Session.Persist.endSwap());
-    });
-    await waitFor(() =>
-      expect(h.handlers.range).toHaveBeenCalledWith(
-        expect.objectContaining({ key: "r2" }),
-      ),
-    );
+    dispatch(h.store, Session.Persist.endSwap());
+    await waitForOpen(h.handlers.range, "r2");
   });
 
   it("should hold a link until a project is selected", async () => {
@@ -649,14 +536,8 @@ describe("useDeep", () => {
     await waitFor(() => expect(h.connect).toHaveBeenCalledWith("c1"));
     await act(async () => {});
     expect(h.handlers.range).not.toHaveBeenCalled();
-    act(() => {
-      h.store.dispatch(Session.Project.select(h.projectKey));
-    });
-    await waitFor(() =>
-      expect(h.handlers.range).toHaveBeenCalledWith(
-        expect.objectContaining({ key: "r1" }),
-      ),
-    );
+    dispatch(h.store, Session.Project.select(h.projectKey));
+    await waitForOpen(h.handlers.range, "r1");
   });
 
   it("should flag the project wait only while a link waits on it", async () => {
@@ -665,9 +546,7 @@ describe("useDeep", () => {
     expect(h.awaitingProject()).toBe(false);
     h.openURL(["synnax://cluster/c1/range/r1"]);
     await waitFor(() => expect(h.awaitingProject()).toBe(true));
-    act(() => {
-      h.store.dispatch(Session.Project.select(h.projectKey));
-    });
+    dispatch(h.store, Session.Project.select(h.projectKey));
     await waitFor(() => expect(h.handlers.range).toHaveBeenCalled());
     expect(h.awaitingProject()).toBe(false);
   });
@@ -678,24 +557,14 @@ describe("useDeep", () => {
     await waitFor(() => expect(first.awaitingProject()).toBe(true));
     const next = await setupSettled({ projectSelected: false, deps });
     await waitFor(() => expect(next.awaitingProject()).toBe(true));
-    act(() => {
-      next.store.dispatch(Session.Project.select(next.projectKey));
-    });
-    await waitFor(() =>
-      expect(next.handlers.range).toHaveBeenCalledWith(
-        expect.objectContaining({ key: "r1" }),
-      ),
-    );
+    dispatch(next.store, Session.Project.select(next.projectKey));
+    await waitForOpen(next.handlers.range, "r1");
   });
 
   it("should open a page address link on the page's Core", async () => {
     const page = createPage({ type: "schematic", key: "s1" });
     const h = await setupSettled({ deps: PlatformLink.createWebDeps(page) });
-    await waitFor(() =>
-      expect(h.handlers.schematic).toHaveBeenCalledWith(
-        expect.objectContaining({ key: "s1" }),
-      ),
-    );
+    await waitForOpen(h.handlers.schematic, "s1");
     expect(h.connect).not.toHaveBeenCalled();
     await waitFor(() => expect(page.location.href).toBe(`${PAGE}?tab=2`));
   });
@@ -705,14 +574,8 @@ describe("useDeep", () => {
     const h = await setupSettled({ coreSelected: false, deps });
     await act(async () => {});
     expect(h.handlers.range).not.toHaveBeenCalled();
-    act(() => {
-      h.store.dispatch(Session.Core.select(CORE_KEY));
-    });
-    await waitFor(() =>
-      expect(h.handlers.range).toHaveBeenCalledWith(
-        expect.objectContaining({ key: "r1" }),
-      ),
-    );
+    dispatch(h.store, Session.Core.select(CORE_KEY));
+    await waitForOpen(h.handlers.range, "r1");
   });
 
   it("should not time out a page address link while the login fails", async () => {
@@ -732,9 +595,7 @@ describe("useDeep", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     h.openURL([link]);
     await act(async () => {});
-    await act(async () => {
-      vi.advanceTimersByTime(Number(TimeSpan.seconds(31).milliseconds));
-    });
+    await passSettleTimeout();
     vi.useRealTimers();
     await act(async () => {});
     expect(h.statuses()).not.toContainEqual(
@@ -749,14 +610,8 @@ describe("useDeep", () => {
     const h = await setupSettled({ projectSelected: false, deps });
     await waitFor(() => expect(h.awaitingProject()).toBe(true));
     expect(h.handlers.range).not.toHaveBeenCalled();
-    act(() => {
-      h.store.dispatch(Session.Project.select(h.projectKey));
-    });
-    await waitFor(() =>
-      expect(h.handlers.range).toHaveBeenCalledWith(
-        expect.objectContaining({ key: "r1" }),
-      ),
-    );
+    dispatch(h.store, Session.Project.select(h.projectKey));
+    await waitForOpen(h.handlers.range, "r1");
   });
 
   it("should hold a link until a panel is selected", async () => {
@@ -767,14 +622,8 @@ describe("useDeep", () => {
     await act(async () => {});
     expect(h.handlers.schematic).not.toHaveBeenCalled();
     const doc = await createPanel(h.projectKey);
-    act(() => {
-      h.store.dispatch(Session.Panel.select({ key: doc.key, windowKey: MAIN_WINDOW }));
-    });
-    await waitFor(() =>
-      expect(h.handlers.schematic).toHaveBeenCalledWith(
-        expect.objectContaining({ key: "s1" }),
-      ),
-    );
+    dispatch(h.store, Session.Panel.select({ key: doc.key, windowKey: MAIN_WINDOW }));
+    await waitForOpen(h.handlers.schematic, "s1");
   });
 
   it("should warm the panel cache before the handler runs", async () => {

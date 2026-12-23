@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, mqtt, type Synnax } from "@synnaxlabs/client";
+import { type channel, icd, mqtt, type Synnax } from "@synnaxlabs/client";
 import { caseconv, deep } from "@synnaxlabs/x";
 
 import { sparkplugPropertiesKey } from "@/feature/mqtt/task/sparkplug";
@@ -59,6 +59,23 @@ const parseTag = (key: string): ParsedTag | null => {
   return { group, edgeNode, device, tag: tag.join("/") };
 };
 
+type ParsedKey =
+  { type: "plain"; topic: string; key: string } | ({ type: "sparkplug" } & ParsedTag);
+
+/**
+ * @returns the topic and key, or the tag IDs, of a key, or null when it names neither.
+ * A plain topic can be in the Sparkplug B namespace, so a key that ends in the UUID of
+ * a message or field is plain.
+ */
+const parseKey = (key: string): ParsedKey | null => {
+  const plain = parsePlain(key);
+  if (plain != null && icd.fieldKeyZ.safeParse(plain[1]).success)
+    return { type: "plain", topic: plain[0], key: plain[1] };
+  const tag = parseTag(key);
+  if (tag != null) return { type: "sparkplug", ...tag };
+  return plain == null ? null : { type: "plain", topic: plain[0], key: plain[1] };
+};
+
 /** @returns the key of the topic and message, or of the tag, that r reads. */
 const readKey = (r: mqtt.broker.Read): string =>
   r.type === "plain" ? plainKey(r.topic, r.message) : sparkplugPropertiesKey(r);
@@ -73,8 +90,8 @@ const storedOf = ({
   for (const r of reads) {
     const key = readKey(r);
     const pointer = r.type === "plain" ? r.pointer : "";
-    read[key] ??= { index: r.index, channels: {} };
-    if (read[key].index === r.index) read[key].channels[pointer] ??= r.channel;
+    read[key] ??= { channels: {} };
+    read[key].channels[pointer] ??= r.channel;
   }
   const write: Record<string, channel.Key> = {};
   for (const w of writes) {
@@ -102,8 +119,8 @@ export const storedBrokerOf = (
 });
 
 /**
- * @returns the bindings of stored. A binding with no channel, a read with no index, and
- * a key that names no topic or tag are left out.
+ * @returns the bindings of stored. A binding with no channel and a key that names no
+ * topic or tag are left out.
  */
 export const bindingsOf = ({
   read,
@@ -111,32 +128,30 @@ export const bindingsOf = ({
   edge,
 }: StoredProperties): Pick<mqtt.broker.Broker, "reads" | "writes" | "edgeCommands"> => {
   const reads: mqtt.broker.Read[] = [];
-  for (const [key, { index, channels }] of Object.entries(read)) {
-    if (index === 0) continue;
-    const tag = parseTag(key);
-    if (tag != null) {
+  for (const [key, { channels }] of Object.entries(read)) {
+    const parsed = parseKey(key);
+    if (parsed == null) continue;
+    if (parsed.type === "sparkplug") {
       const ch = channels[""] ?? Object.values(channels)[0] ?? 0;
-      if (ch !== 0) reads.push({ type: "sparkplug", ...tag, index, channel: ch });
+      if (ch !== 0) reads.push({ ...parsed, channel: ch });
       continue;
     }
-    const plain = parsePlain(key);
-    if (plain == null) continue;
-    const [topic, message] = plain;
+    const { topic, key: message } = parsed;
     for (const [pointer, ch] of Object.entries(channels))
-      if (ch !== 0)
-        reads.push({ type: "plain", topic, message, pointer, index, channel: ch });
+      if (ch !== 0) reads.push({ type: "plain", topic, message, pointer, channel: ch });
   }
   const writes: mqtt.broker.Write[] = [];
   for (const [key, ch] of Object.entries(write)) {
     if (ch === 0) continue;
-    const tag = parseTag(key);
-    if (tag != null) {
-      writes.push({ type: "sparkplug", ...tag, channel: ch });
-      continue;
-    }
-    const plain = parsePlain(key);
-    if (plain != null)
-      writes.push({ type: "plain", topic: plain[0], field: plain[1], channel: ch });
+    const parsed = parseKey(key);
+    if (parsed?.type === "sparkplug") writes.push({ ...parsed, channel: ch });
+    else if (parsed != null)
+      writes.push({
+        type: "plain",
+        topic: parsed.topic,
+        field: parsed.key,
+        channel: ch,
+      });
   }
   const edgeCommands: mqtt.broker.EdgeCommand[] = [];
   for (const [key, ch] of Object.entries(edge)) {
@@ -186,8 +201,8 @@ type Bindings = Pick<mqtt.broker.Broker, "reads" | "writes" | "edgeCommands">;
 /**
  * @returns the bindings that a broker that stores fresh holds after a deploy changes
  * its channels from before to after. The reads of each topic and message, or tag, that
- * the deploy leaves alone stay as fresh holds them, because the task forms keep one
- * index for each.
+ * the deploy leaves alone stay as fresh holds them, as another deploy can have changed
+ * them.
  */
 const nextBindings = (
   fresh: Bindings,
