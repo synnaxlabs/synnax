@@ -59,30 +59,21 @@ type, so it also accepts `NS=2;S=Tank1.Pressure`.
 5. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates a channel for each node, named from the browse name of the node. To
-choose a name, edit the name of the channel before you start. The new channels use the
-index channel of the first channel that the server already maps. When there is none, the
-Console creates an index channel named `<server>_time_for_<task>`. If another channel
-has that name, the new index channel gets a number, such as `_2`.
+choose a name, edit the name of the channel before you start.
 
 <Video id="hardware/opc-ua/read-task" label="Create and start an OPC UA read task" />
 
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create an index channel and a channel for each node
-first.
+Python does not create channels. Create a channel for each node first.
 
 ```python
 import synnax as sy
 from synnax import opcua
 
 server = client.opcua.servers.retrieve(name="Line 1 PLC")
-time = client.channels.create(
-    name="plc_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-pressure = client.channels.create(
-    name="tank_1_pressure", index=time.key, data_type=sy.DataType.FLOAT64
-)
+pressure = client.channels.create(name="tank_1_pressure", data_type=sy.DataType.FLOAT64)
 
 task = opcua.ReadTask(
     name="Line 1 PLC read",
@@ -103,21 +94,14 @@ not to the Console defaults.
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create an index channel and a channel for each node
-first.
+TypeScript does not create channels. Create a channel for each node first.
 
 ```typescript
 import { opcua } from "@synnaxlabs/client";
 
 const server = await client.opcua.servers.retrieve({ name: "Line 1 PLC" });
-const time = await client.channels.create({
-  name: "plc_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const pressure = await client.channels.create({
   name: "tank_1_pressure",
-  index: time.key,
   dataType: "float64",
 });
 

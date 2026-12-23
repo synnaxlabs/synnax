@@ -13,7 +13,7 @@ import { DataType } from "@synnaxlabs/x";
 import { Node } from "@/schematic/node";
 
 /** Channel is what a drop reads from each channel it takes. */
-export type Channel = Pick<channel.Channel, "key" | "name" | "dataType" | "isIndex">;
+export type Channel = Pick<channel.Channel, "key" | "name" | "dataType">;
 
 const COMMAND = "_cmd";
 const STATE = "_state";
@@ -28,9 +28,9 @@ const SLOT_KINDS: Partial<Record<Node.Variant, readonly Kind[]>> = {
 };
 const NUMBERS: readonly Kind[] = ["number"];
 
-// Index channels and channels of a type that no symbol shows make no symbol.
-const kindOf = ({ dataType, isIndex }: Channel): Kind | null => {
-  if (isIndex || dataType.equals(DataType.VIDEO)) return null;
+// Channels of a type that no symbol shows make no symbol.
+const kindOf = ({ dataType }: Channel): Kind | null => {
+  if (dataType.matches(DataType.TIMESTAMP, DataType.VIDEO)) return null;
   if (dataType.isVariable) return "text";
   return dataType.isNumeric ? "number" : null;
 };
@@ -53,9 +53,7 @@ const pairOf = (ch: Channel, channels: Channel[]): Pair | null => {
   const base = asCommand ?? baseOf(ch.name, STATE);
   if (base == null) return null;
   const name = `${base}${asCommand == null ? COMMAND : STATE}`;
-  const other = channels.find(
-    (c) => c.name === name && c.dataType.equals(ch.dataType) && !c.isIndex,
-  );
+  const other = channels.find((c) => c.name === name && c.dataType.equals(ch.dataType));
   if (other == null) return null;
   return asCommand == null
     ? { base, state: ch, command: other }
@@ -86,7 +84,7 @@ export type Dropped = Pick<schematic.Node, "name" | "config">;
  * @returns the name and config of each symbol that a drop of the channels makes, in
  * their order. A numeric, string, JSON, or bytes channel makes a readout. A <base>_cmd
  * and a <base>_state channel of one numeric data type make one symbol, at the place of
- * the first of the two: a valve for uint8, else a setpoint. Index channels and UUID
+ * the first of the two: a valve for uint8, else a setpoint. Timestamp and UUID
  * channels make none. Each symbol takes the name of its channel, and a pair takes its
  * base.
  */

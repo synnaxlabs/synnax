@@ -23,19 +23,18 @@ export type View = "plot" | "log" | "video";
 
 /**
  * Returns the visualization that a channel opens in. A video view shows a video
- * channel. A log shows the samples of a virtual channel that no calculation writes, an
- * index, and a channel whose data type a plot cannot draw. A calculated channel plots
- * like a stored one.
+ * channel. A log shows the samples of a virtual channel that no calculation writes, a
+ * timestamp channel, and a channel whose data type a plot cannot draw. A calculated
+ * channel plots like a stored one.
  */
 export const viewOf = ({
   virtual,
   calculated,
-  isIndex,
   dataType,
-}: Pick<channel.Payload, "virtual" | "calculated" | "isIndex" | "dataType">): View => {
+}: Pick<channel.Payload, "virtual" | "calculated" | "dataType">): View => {
   if (dataType.equals(DataType.VIDEO)) return "video";
   const inLog =
-    isIndex ||
+    dataType.equals(DataType.TIMESTAMP) ||
     (virtual && !calculated) ||
     PLinePlot.UNPLOTTABLE_DATA_TYPES.some((t) => t.equals(dataType));
   return inLog ? "log" : "plot";

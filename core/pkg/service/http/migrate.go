@@ -20,8 +20,13 @@ import (
 )
 
 // ICDMigration returns the migration that moves the staged fields of each read config
-// into an ICD named after its task. A field with enum values gets an enumeration.
-func (s *Service) ICDMigration(names config.TaskNames) gorp.Migration {
+// into an ICD named after its task. A field with enum values gets an enumeration. An
+// endpoint whose fields have more than one time keeps the fields of one, and each other
+// time goes to a new task that split creates.
+func (s *Service) ICDMigration(
+	names config.TaskNames,
+	split config.SplitTask,
+) gorp.Migration {
 	const key = "v63_http_read_icd"
 	return migrate.New(
 		key,
@@ -40,7 +45,7 @@ func (s *Service) ICDMigration(names config.TaskNames) gorp.Migration {
 					staged v5.InlineRead,
 				) error {
 					cfg.Inline = &staged
-					ic, _, err := v5.ResolveReadConfig(
+					resolved, _, err := v5.ResolveReadConfig(
 						ctx,
 						tx,
 						s.resolver.channels,
@@ -52,7 +57,11 @@ func (s *Service) ICDMigration(names config.TaskNames) gorp.Migration {
 					if err != nil {
 						return err
 					}
-					return s.resolver.icds.NewWriter(tx).Create(ctx, &ic)
+					if err = s.resolver.icds.NewWriter(tx).
+						Create(ctx, &resolved.ICD); err != nil {
+						return err
+					}
+					return split.Store(ctx, tx, cfg.Key, resolved.Further)
 				},
 			).Run(ctx, tx, ins)
 		},

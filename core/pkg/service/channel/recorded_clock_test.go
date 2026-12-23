@@ -77,7 +77,8 @@ var _ = Describe("Recorded clocks", func() {
 		GinkgoHelper()
 		keys := []cesium.ChannelKey{uint32(index), uint32(data)}
 		w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-			Groups: []cesium.Group{{Index: uint32(index), Keys: keys}},
+			Channels: keys,
+			Clock:    uint32(index),
 			Types: map[cesium.ChannelKey]telem.DataType{
 				uint32(index): telem.TimestampT,
 				uint32(data):  telem.Float64T,

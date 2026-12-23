@@ -469,8 +469,8 @@ The example value is 86 B, or 81 B without `primary`. The Pebble key is
   plan that retargets `reset` or `primary` compiles the calculation in the same action,
   so `reads` changes with them; if that compile fails, the calculation stays as it was
   and the plan notes it. `primary` is one of the channels in `reads`, read by RFC 0120
-  §4.7. A save whose text stops reading that channel picks a primary again by the rule
-  of RFC 0120 §4.7 and announces it with a computed `Set`.
+  §4.7. A save whose text stops reading that channel removes the primary and announces
+  it with a computed `Remove`.
 - **Status**: `calculation` joins the owner types
   (`schemas/synnax/status.oracle:98-106`). `channel` stays, since a stored status can
   name any channel. The calculation graph stays the one writer. A rename of the output

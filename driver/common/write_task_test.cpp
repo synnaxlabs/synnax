@@ -41,12 +41,11 @@ std::shared_ptr<task::MockContext> create_context() {
     );
 }
 
-/// @brief returns a uint8 state channel with key 3 on the index with key 2.
+/// @brief returns a uint8 state channel with key 3.
 synnax::channel::Channel state_channel() {
     synnax::channel::Channel state;
     state.key = 3;
     state.data_type = x::telem::UINT8_T;
-    state.index = 2;
     return state;
 }
 }
@@ -265,11 +264,9 @@ TEST(TestCommonWriteTask, SharedCommandChannelEchoesEachState) {
     synnax::channel::Channel precise;
     precise.key = 3;
     precise.data_type = x::telem::FLOAT64_T;
-    precise.index = 2;
     synnax::channel::Channel coarse;
     coarse.key = 5;
     coarse.data_type = x::telem::UINT8_T;
-    coarse.index = 2;
     MockSink sink(
         x::telem::HERTZ * 10,
         {{1, precise, x::telem::FLOAT64_T, "cmd"},
@@ -277,10 +274,7 @@ TEST(TestCommonWriteTask, SharedCommandChannelEchoesEachState) {
         false
     );
     EXPECT_EQ(sink.streamer_config().channels, (std::vector<synnax::channel::Key>{1}));
-    EXPECT_EQ(
-        sink.writer_config().channels,
-        (std::vector<synnax::channel::Key>{3, 5, 2})
-    );
+    EXPECT_EQ(sink.writer_config().channels, (std::vector<synnax::channel::Key>{3, 5}));
     x::telem::Frame fr(1, x::telem::Series(2.5));
     ASSERT_NIL(sink.write(fr));
     EXPECT_EQ(std::get<double>(sink.chan_state.at(3)), 2.5);
@@ -297,20 +291,19 @@ TEST(TestCommonWriteTask, SharedCommandChannelEchoesEachState) {
     );
 }
 
-/// @brief it should put the stored state channels on two indexes in one time group,
-/// open on both indexes in no group, and give each state frame one time.
-TEST(TestCommonWriteTask, StatesOnTwoIndexesShareOneTime) {
+/// @brief it should put the stored state channels in one time group, and give each
+/// state frame one time.
+TEST(TestCommonWriteTask, StatesShareOneTime) {
     auto first = state_channel();
     auto second = state_channel();
     second.key = 5;
-    second.index = 6;
     MockSink sink(
         x::telem::HERTZ * 10,
         {{1, first, x::telem::UINT8_T, "one"}, {4, second, x::telem::UINT8_T, "four"}},
         false
     );
     const auto cfg = sink.writer_config();
-    EXPECT_EQ(cfg.channels, (std::vector<synnax::channel::Key>{3, 5, 2, 6}));
+    EXPECT_EQ(cfg.channels, (std::vector<synnax::channel::Key>{3, 5}));
     EXPECT_EQ(
         cfg.time_groups,
         (std::vector<std::vector<synnax::channel::Key>>{{3, 5}})
@@ -321,8 +314,6 @@ TEST(TestCommonWriteTask, StatesOnTwoIndexesShareOneTime) {
     const auto before = x::telem::Timestamp::now();
     ASSERT_NIL(sink.read(breaker, fr, authorities));
     EXPECT_EQ(fr.size(), 2);
-    EXPECT_FALSE(fr.contains(2));
-    EXPECT_FALSE(fr.contains(6));
     ASSERT_NE(fr.times, nullptr);
     ASSERT_EQ(fr.times->size(), 1);
     EXPECT_EQ(fr.times->at(0).group, 0);
@@ -330,7 +321,7 @@ TEST(TestCommonWriteTask, StatesOnTwoIndexesShareOneTime) {
     EXPECT_GE(fr.times->at(0).series.at<x::telem::Timestamp>(0), before);
 }
 
-/// @brief it should name the type of each state channel, and no type for an index.
+/// @brief it should name the type of each state channel.
 TEST(TestCommonWriteTask, NamesTheTypesOfItsStates) {
     auto first = state_channel();
     first.data_type = x::telem::UINT8_T;
@@ -352,13 +343,11 @@ TEST(TestCommonWriteTask, NamesTheTypesOfItsStates) {
     );
 }
 
-/// @brief it should write a virtual state channel with no group and no time, and keep
-/// its index out of the writer.
+/// @brief it should write a virtual state channel with no group and no time.
 TEST(TestCommonWriteTask, VirtualStateHasNoGroup) {
     auto stored = state_channel();
     auto live = state_channel();
     live.key = 5;
-    live.index = 0;
     live.is_virtual = true;
     MockSink sink(
         x::telem::HERTZ * 10,
@@ -366,7 +355,7 @@ TEST(TestCommonWriteTask, VirtualStateHasNoGroup) {
         false
     );
     const auto cfg = sink.writer_config();
-    EXPECT_EQ(cfg.channels, (std::vector<synnax::channel::Key>{3, 5, 2}));
+    EXPECT_EQ(cfg.channels, (std::vector<synnax::channel::Key>{3, 5}));
     EXPECT_EQ(cfg.time_groups, (std::vector<std::vector<synnax::channel::Key>>{{3}}));
     MockSink only_virtual(
         x::telem::HERTZ * 10,
@@ -396,7 +385,7 @@ TEST(TestCommonWriteTask, OutputWithoutStateChannelReportsNoState) {
         sink.streamer_config().channels,
         (std::vector<synnax::channel::Key>{1, 4})
     );
-    EXPECT_EQ(sink.writer_config().channels, (std::vector<synnax::channel::Key>{3, 2}));
+    EXPECT_EQ(sink.writer_config().channels, (std::vector<synnax::channel::Key>{3}));
     x::telem::Frame fr(1);
     fr.emplace(1, x::telem::Series(static_cast<uint8_t>(10)));
     ASSERT_NIL(sink.write(fr));
@@ -1034,7 +1023,8 @@ TEST(TestCommonWriteTask, ReplacesASkipWithADropOfTheSameChannel) {
     );
 }
 
-/// @brief it should not name the index that the Core streams with a dropped command.
+/// @brief it should not name a channel of the frame of a dropped command that is not a
+/// command channel of the task.
 TEST(TestCommonWriteTask, NamesOnlyCommandChannelsOfADroppedCommand) {
     BusTest t(1, x::telem::MILLISECOND);
     t.sink->failure_time = x::telem::MINUTE;
@@ -1705,6 +1695,7 @@ TEST(TestCommonWriteTask, LogsFailedCommandWithItsError) {
 class HoldingSink final : public Sink {
     std::mutex mu;
     Warning held;
+    std::vector<synnax::channel::Key> dropped_channels;
 
 public:
     /// @brief the frames the sink wrote.
@@ -1758,6 +1749,20 @@ public:
         if (!this->running) ++this->stopped_reads;
         std::lock_guard lock(this->mu);
         return this->held;
+    }
+
+    std::vector<synnax::channel::Key> held_drops() override {
+        std::lock_guard lock(this->mu);
+        return this->dropped_channels;
+    }
+
+    /// @brief reports the channels of the commands that the sink dropped by itself.
+    void drop(std::vector<synnax::channel::Key> channels) {
+        {
+            std::lock_guard lock(this->mu);
+            this->dropped_channels = std::move(channels);
+        }
+        this->warning_changed();
     }
 
     /// @brief holds warning, as the hardware thread of a sink does.
@@ -1845,6 +1850,31 @@ TEST(TestCommonWriteTask, ShowsAHeldWarningBesideADroppedCommand) {
     EXPECT_EQ(w.message(), "Dropped command");
     w.sink->hold({});
     ASSERT_NO_FATAL_FAILURE(wait_for(dropped));
+}
+
+/// @brief it should name a command that the sink dropped by itself, through a later
+/// write that the hardware has not taken, until the sink clears it.
+TEST(TestCommonWriteTask, NamesACommandThatTheSinkDropped) {
+    HoldingWrite w({1});
+    w.sink->drop({1});
+    ASSERT_TRUE(w.task->start("start", w.cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
+    ASSERT_EVENTUALLY_EQ(w.sink->writes->size(), 1);
+    ASSERT_EVENTUALLY_EQ_F(
+        [&] { return w.description(); },
+        std::string(
+            "The hardware did not take the last command on channel 1 within 5 s. "
+            "Check the hardware, then send the command again."
+        )
+    );
+    EXPECT_EQ(w.message(), "Dropped command");
+    w.sink->drop({});
+    // A status can wait out the window of the one before it.
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        w.message() != "Dropped command",
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(5)
+    );
 }
 
 /// @brief it should show a failed write of the commands that the sink held at the

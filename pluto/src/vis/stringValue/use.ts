@@ -14,12 +14,17 @@ import type { z } from "zod";
 import { Aether } from "@/aether";
 import { stringValue } from "@/vis/stringValue/aether";
 
-export interface UseProps extends Omit<z.input<typeof stringValue.stateZ>, "stale"> {
+export interface UseProps extends Omit<
+  z.input<typeof stringValue.stateZ>,
+  "stale" | "received"
+> {
   aetherKey: string;
 }
 
 export interface UseReturn {
   stale: boolean;
+  /** Whether a sample has arrived. */
+  received: boolean;
 }
 
 /**
@@ -38,7 +43,8 @@ export const use = ({ aetherKey, ...rest }: UseProps): UseReturn => {
     () => setState((state) => ({ ...state, ...memoProps })),
     [memoProps, setState],
   );
-  // Selects only the staleness, so a state push re-renders only on a transition.
+  // Selects only the two booleans, so a state push re-renders only on a transition.
   const stale = useSyncExternalStore(subscribe, () => getSnapshot().stale);
-  return { stale };
+  const received = useSyncExternalStore(subscribe, () => getSnapshot().received);
+  return { stale, received };
 };

@@ -8,10 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+import { primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { Color } from "@/color";
+import { Lens } from "@/schematic/lens";
 import { Control } from "@/schematic/node/common/control";
 import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
@@ -44,6 +46,10 @@ export const Symbol = ({
     mode,
   });
   const deleted = Channel.useDeleted(commandChannel);
+  Lens.useReport(nodeKey, {
+    control: primitive.isNonZero(commandChannel),
+    lost: deleted,
+  });
   return (
     <Grid.Grid
       orientation={orientation}

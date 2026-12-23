@@ -41,6 +41,7 @@ type IteratorRequest struct {
 	Stamp         int64                  `protobuf:"varint,4,opt,name=stamp,proto3" json:"stamp,omitempty"`
 	Keys          []uint32               `protobuf:"varint,5,rep,packed,name=keys,proto3" json:"keys,omitempty"`
 	ChunkSize     int64                  `protobuf:"varint,6,opt,name=chunk_size,json=chunkSize,proto3" json:"chunk_size,omitempty"`
+	Contiguous    bool                   `protobuf:"varint,7,opt,name=contiguous,proto3" json:"contiguous,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -115,6 +116,13 @@ func (x *IteratorRequest) GetChunkSize() int64 {
 		return x.ChunkSize
 	}
 	return 0
+}
+
+func (x *IteratorRequest) GetContiguous() bool {
+	if x != nil {
+		return x.Contiguous
+	}
+	return false
 }
 
 type IteratorResponse struct {
@@ -211,7 +219,6 @@ type WriterConfig struct {
 	EnableAutoCommit         bool                   `protobuf:"varint,6,opt,name=enable_auto_commit,json=enableAutoCommit,proto3" json:"enable_auto_commit,omitempty"`
 	AutoIndexPersistInterval int64                  `protobuf:"varint,7,opt,name=auto_index_persist_interval,json=autoIndexPersistInterval,proto3" json:"auto_index_persist_interval,omitempty"`
 	ErrOnUnauthorized        bool                   `protobuf:"varint,8,opt,name=err_on_unauthorized,json=errOnUnauthorized,proto3" json:"err_on_unauthorized,omitempty"`
-	AutoIndex                bool                   `protobuf:"varint,9,opt,name=auto_index,json=autoIndex,proto3" json:"auto_index,omitempty"`
 	// arrival_timed makes the Core stamp each frame on arrival. A frame that holds time
 	// fails.
 	ArrivalTimed bool `protobuf:"varint,10,opt,name=arrival_timed,json=arrivalTimed,proto3" json:"arrival_timed,omitempty"`
@@ -314,13 +321,6 @@ func (x *WriterConfig) GetAutoIndexPersistInterval() int64 {
 func (x *WriterConfig) GetErrOnUnauthorized() bool {
 	if x != nil {
 		return x.ErrOnUnauthorized
-	}
-	return false
-}
-
-func (x *WriterConfig) GetAutoIndex() bool {
-	if x != nil {
-		return x.AutoIndex
 	}
 	return false
 }
@@ -829,7 +829,7 @@ var File_core_pkg_transport_grpc_framer_framer_proto protoreflect.FileDescriptor
 
 const file_core_pkg_transport_grpc_framer_framer_proto_rawDesc = "" +
 	"\n" +
-	"+core/pkg/transport/grpc/framer/framer.proto\x12\vgrpc.framer\x1a\x1dx/go/control/pb/control.proto\x1a\x18x/go/errors/errors.proto\x1a\x19x/go/telem/pb/frame.proto\x1a\x19x/go/telem/pb/telem.proto\"\xb7\x01\n" +
+	"+core/pkg/transport/grpc/framer/framer.proto\x12\vgrpc.framer\x1a\x1dx/go/control/pb/control.proto\x1a\x18x/go/errors/errors.proto\x1a\x19x/go/telem/pb/frame.proto\x1a\x19x/go/telem/pb/telem.proto\"\xd7\x01\n" +
 	"\x0fIteratorRequest\x12\x18\n" +
 	"\acommand\x18\x01 \x01(\x05R\acommand\x12\x12\n" +
 	"\x04span\x18\x02 \x01(\x03R\x04span\x12-\n" +
@@ -837,14 +837,17 @@ const file_core_pkg_transport_grpc_framer_framer_proto_rawDesc = "" +
 	"\x05stamp\x18\x04 \x01(\x03R\x05stamp\x12\x12\n" +
 	"\x04keys\x18\x05 \x03(\rR\x04keys\x12\x1d\n" +
 	"\n" +
-	"chunk_size\x18\x06 \x01(\x03R\tchunkSize\"\xc2\x01\n" +
+	"chunk_size\x18\x06 \x01(\x03R\tchunkSize\x12\x1e\n" +
+	"\n" +
+	"contiguous\x18\a \x01(\bR\n" +
+	"contiguous\"\xc2\x01\n" +
 	"\x10IteratorResponse\x12\x18\n" +
 	"\avariant\x18\x01 \x01(\x05R\avariant\x12\x18\n" +
 	"\acommand\x18\x02 \x01(\x05R\acommand\x12'\n" +
 	"\x05frame\x18\x03 \x01(\v2\x11.x.telem.pb.FrameR\x05frame\x12\x10\n" +
 	"\x03ack\x18\x04 \x01(\bR\x03ack\x12'\n" +
 	"\x05error\x18\x05 \x01(\v2\x11.errors.PBPayloadR\x05error\x12\x16\n" +
-	"\x06buffer\x18\x06 \x01(\fR\x06buffer\"\x87\x05\n" +
+	"\x06buffer\x18\x06 \x01(\fR\x06buffer\"\xee\x04\n" +
 	"\fWriterConfig\x12\x12\n" +
 	"\x04keys\x18\x01 \x03(\rR\x04keys\x12 \n" +
 	"\vauthorities\x18\x02 \x03(\rR\vauthorities\x12\x14\n" +
@@ -853,9 +856,7 @@ const file_core_pkg_transport_grpc_framer_framer_proto_rawDesc = "" +
 	"\x04mode\x18\x05 \x01(\x05R\x04mode\x12,\n" +
 	"\x12enable_auto_commit\x18\x06 \x01(\bR\x10enableAutoCommit\x12=\n" +
 	"\x1bauto_index_persist_interval\x18\a \x01(\x03R\x18autoIndexPersistInterval\x12.\n" +
-	"\x13err_on_unauthorized\x18\b \x01(\bR\x11errOnUnauthorized\x12\x1d\n" +
-	"\n" +
-	"auto_index\x18\t \x01(\bR\tautoIndex\x12#\n" +
+	"\x13err_on_unauthorized\x18\b \x01(\bR\x11errOnUnauthorized\x12#\n" +
 	"\rarrival_timed\x18\n" +
 	" \x01(\bR\farrivalTimed\x12\x17\n" +
 	"\atime_of\x18\v \x01(\rR\x06timeOf\x127\n" +
@@ -867,7 +868,8 @@ const file_core_pkg_transport_grpc_framer_framer_proto_rawDesc = "" +
 	"skips_late\x18\x0e \x01(\bR\tskipsLate\x1a<\n" +
 	"\x0eDataTypesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x1f\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\t\x10\n" +
+	"\"\x1f\n" +
 	"\tTimeGroup\x12\x12\n" +
 	"\x04keys\x18\x01 \x03(\rR\x04keys\"\x9d\x01\n" +
 	"\rWriterRequest\x12\x18\n" +

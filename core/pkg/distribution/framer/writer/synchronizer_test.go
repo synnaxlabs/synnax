@@ -28,16 +28,9 @@ var _ = Describe("Synchronizer", func() {
 	It("Should answer each request that a writer of stored and free channels gets "+
 		"before it answers the last", func(ctx SpecContext) {
 		host := testutil.NewNode(ctx)
-		idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-			Name:        "sync_time",
-			IsIndex:     true,
-			DataType:    telem.TimestampT,
-			Leaseholder: 1,
-		}}))[0]
 		data := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
 			Name:        "sync_data",
 			DataType:    telem.Int64T,
-			LocalIndex:  idx.LocalKey,
 			Leaseholder: 1,
 		}}))[0]
 		free := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
@@ -46,14 +39,16 @@ var _ = Describe("Synchronizer", func() {
 			Leaseholder: node.KeyFree,
 			DataType:    telem.Int64T,
 		}}))[0]
-		keys := channel.Keys{idx.Key(), data.Key(), free.Key()}
-		stream := MustSucceed(host.Framer.NewStreamWriter(ctx, writer.Config{
-			Keys:             keys,
-			Start:            10 * telem.SecondTS,
-			EnableAutoCommit: new(false),
-			Sync:             new(true),
-			ControlSubject:   testSubject,
-		}))
+		stream, clocks := MustSucceed2(
+			host.Framer.NewTimedStreamWriter(ctx, writer.Config{
+				Keys:             channel.Keys{data.Key(), free.Key()},
+				Start:            10 * telem.SecondTS,
+				EnableAutoCommit: new(false),
+				Sync:             new(true),
+				ControlSubject:   testSubject,
+			}),
+		)
+		keys := channel.Keys{clocks[data.Key()], data.Key(), free.Key()}
 		const n = 50
 		requests, responses := confluencetestutil.Attach(stream, 2*n)
 		sCtx, cancel := signal.Isolated()
@@ -85,16 +80,9 @@ var _ = Describe("Synchronizer", func() {
 	It("Should name the late samples of a write in the one response of both branches",
 		func(ctx SpecContext) {
 			host := testutil.NewNode(ctx)
-			idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-				Name:        "late_time",
-				IsIndex:     true,
-				DataType:    telem.TimestampT,
-				Leaseholder: 1,
-			}}))[0]
 			data := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
 				Name:        "late_data",
 				DataType:    telem.Int64T,
-				LocalIndex:  idx.LocalKey,
 				Leaseholder: 1,
 			}}))[0]
 			free := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
@@ -103,14 +91,17 @@ var _ = Describe("Synchronizer", func() {
 				Leaseholder: node.KeyFree,
 				DataType:    telem.Int64T,
 			}}))[0]
-			keys := channel.Keys{idx.Key(), data.Key(), free.Key()}
-			stream := MustSucceed(host.Framer.NewStreamWriter(ctx, writer.Config{
-				Keys:           keys,
-				Start:          10 * telem.SecondTS,
-				Sync:           new(true),
-				SkipsLate:      new(true),
-				ControlSubject: testSubject,
-			}))
+			stream, clocks := MustSucceed2(host.Framer.NewTimedStreamWriter(
+				ctx,
+				writer.Config{
+					Keys:           channel.Keys{data.Key(), free.Key()},
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+					SkipsLate:      new(true),
+					ControlSubject: testSubject,
+				},
+			))
+			keys := channel.Keys{clocks[data.Key()], data.Key(), free.Key()}
 			// Either branch can answer a write first, so one write does not try both
 			// orders.
 			const n = 50
@@ -138,7 +129,7 @@ var _ = Describe("Synchronizer", func() {
 					continue
 				}
 				Expect(res.Late).To(Equal([]writer.Late{{
-					Clock:   idx.Key(),
+					Clock:   clocks[data.Key()],
 					Keys:    channel.Keys{data.Key()},
 					Samples: 1,
 					Stamp:   10 * telem.SecondTS,

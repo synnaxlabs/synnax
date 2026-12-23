@@ -45,12 +45,6 @@ synnax::channel::Key base_key(const int thread) {
     return static_cast<synnax::channel::Key>(1 + thread * 1000);
 }
 
-/// @returns the key of the index of the channels of the writer on thread, above the
-/// data keys of every thread.
-synnax::channel::Key index_key(const int thread) {
-    return static_cast<synnax::channel::Key>(1'000'000 + thread);
-}
-
 /// @brief the bus and control mirror that every writer thread of one run shares.
 struct Rig {
     std::shared_ptr<driver::bypass::Bus> bus = std::make_shared<driver::bypass::Bus>();
@@ -67,24 +61,12 @@ struct Rig {
         const bool grouped,
         int threads) {
         std::vector<synnax::channel::Key> all;
-        std::vector<synnax::channel::Channel> records;
         for (int t = 0; t < threads; t++) {
             for (uint32_t c = 0; c < channels; c++) {
                 all.push_back(base_key(t) + c);
-                synnax::channel::Channel ch;
-                ch.key = base_key(t) + c;
-                if (grouped) ch.index = index_key(t);
-                records.push_back(ch);
                 this->states->apply(transfer(base_key(t) + c, writer_subject(t)));
             }
-            if (!grouped) continue;
-            synnax::channel::Channel index;
-            index.key = index_key(t);
-            index.is_index = true;
-            index.index = index.key;
-            records.push_back(index);
         }
-        this->bus->register_channels(records);
         if (subscribed) {
             this->sub = this->bus->subscribe(all);
             this->drainer = std::thread([this] {

@@ -17,28 +17,22 @@ import { ICD } from "@/platform/icd";
 
 const root = deep.path<{ sources: Record<string, ICD.ReadSource> }>();
 
-const createPlan = (newIndex: string): ICD.MessagePlan => ({
+const createPlan = (time: string): ICD.MessagePlan => ({
+  time,
   fields: [],
-  channels: {
-    props: null,
-    index: 0,
-    newIndex,
-    channels: {},
-    creates: [],
-    renames: [],
-  },
+  channels: { props: null, channels: {}, creates: [], renames: [] },
 });
 
 const Reader = ({ source }: { source: string }): ReactElement => {
   const plan = ICD.usePlan(root.sources[source], 0);
-  return <span>{`${source}: ${plan?.channels.newIndex ?? "none"}`}</span>;
+  return <span>{`${source}: ${plan?.time ?? "none"}`}</span>;
 };
 
 const planned = (plans: Record<string, string>): ICD.PlannedRead[] =>
-  Object.entries(plans).map(([source, newIndex]) => ({
+  Object.entries(plans).map(([source, time]) => ({
     path: root.sources[source],
     read: 0,
-    plan: createPlan(newIndex),
+    plan: createPlan(time),
   }));
 
 describe("Plans", () => {

@@ -18,6 +18,7 @@ import type { ComponentType } from "react";
 import * as z from "zod";
 
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
+import { inPointer, POINTER_REGISTRY } from "@/platform/vis/testutil";
 import { createConsoleWrapper, renderEnsured } from "@/testutil";
 
 export const client = createTestClient();
@@ -68,19 +69,23 @@ export const renderVideo = async (
   });
   const { wrapper: Wrapper, store } = await createConsoleWrapper({
     client: as,
-    additionalRegistry: { [WorkerStub.TYPE]: live ? LiveWorkerStub : WorkerStub },
+    additionalRegistry: {
+      [WorkerStub.TYPE]: live ? LiveWorkerStub : WorkerStub,
+      ...POINTER_REGISTRY,
+    },
     bindings,
   });
   await renderEnsured(Wrapper, Video.useEnsure, { key });
   const { panelKey, tabKey } = await createResourceTab(client, video.resourceID(key));
   await primePanel(Wrapper, panelKey);
+  const Content = inPointer(Component);
   // The toolbar suspends on channel fetches; a tree that suspends inside a sync act
   // never commits, so the mount needs an async act.
   await act(async () => {
     render(
       <PlutoPanel.Scope.Provider value={panelKey}>
         <PlutoPanel.TabScope.Provider value={tabKey}>
-          <Component />
+          <Content />
         </PlutoPanel.TabScope.Provider>
       </PlutoPanel.Scope.Provider>,
       { wrapper: Wrapper },

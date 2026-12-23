@@ -343,6 +343,22 @@ var _ = Describe("Window", func() {
 		))
 	})
 
+	It("Should report the variable types of only the parts that it holds", func() {
+		open()
+		segs := make([]state.Segment, 0, 4)
+		for i := range 4 {
+			seg := sealed(uint64(i+1), telem.TimeStamp(10*(i+1)))
+			if i == 3 {
+				seg.DataType = uint8(telem.CodeOf(telem.StringT))
+			}
+			segs = append(segs, seg)
+			switchTo(uint64(i+2), snapshot(segs...))
+		}
+		ch := named(5, nil)
+		Expect(MustSucceed(c.Cache().Window(ch, 10, 15)).Variable()).To(BeFalse())
+		Expect(MustSucceed(c.Cache().Window(ch, 35, 45)).Variable()).To(BeTrue())
+	})
+
 	DescribeTable("Should use the alignment of the neighbor at the exclusive end",
 		func(linked bool, start telem.TimeStamp, atEnd uint64) {
 			open()

@@ -412,6 +412,9 @@ describe("Readout", () => {
       const s = await setup(pump(), { [READING]: 10 });
       await expectNumber(s, "10.00");
       await expectInside(s);
+      // The first sample renders the symbol once, as it then has data.
+      s.sources.get(READING)?.setValue(15);
+      await expectNumber(s, "15.00");
       const before = renders();
       for (const v of [20, 30, 40]) {
         s.sources.get(READING)?.setValue(v);

@@ -46,9 +46,9 @@ return.
   The type of each sample. In TypeScript, `Channel.dataType` is a `DataType`. You can
   pass a [type name](#data-types) at creation. When you [change the
   type](/reference/channels#can-i-change-the-data-type-of-a-channel), stored samples
-  keep their type. An index always has type `timestamp`. In Python, `is_index=True` sets
-  it for you. You cannot set the type of a calculated channel directly. Synnax infers it
-  from the expression. A derivative gives `float64`.
+  keep their type. An index always has type `timestamp`. You cannot set the type of a
+  calculated channel directly. Synnax infers it from the expression. A derivative gives
+  `float64`.
 </Field.Item>
 
 <Field.Item
@@ -142,9 +142,9 @@ the values of one calculated channel.
 </Field.Item>
 
 <Field.Item label="Primary input" field="primary" type="channel key" changeable>
-  The primary input of the calculation. It must be a channel that the expression reads.
-  By default, Synnax picks it when you save. See [primary
-  input](/reference/channels/calculated#primary-input).
+  The input whose samples set the output times. It must be a channel that the expression
+  reads. By default, Synnax sets the times from all inputs. See [output
+  times](/reference/channels/calculated#output-times).
 </Field.Item>
 
 </Field.List>

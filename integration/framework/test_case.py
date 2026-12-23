@@ -35,8 +35,7 @@ from framework.recorder import Notifications, TaskStatus
 from framework.streamer import Streamer
 from framework.telemetry import Sample, TelemetryWriter
 from framework.utils import (
-    create_indexed_channel,
-    create_time_index,
+    create_channel,
     read_latest_value,
 )
 from framework.websocket import is_websocket_error, suppress_websocket_errors
@@ -148,7 +147,6 @@ class TestCase(ABC):
         # name ends in its unit, such as wait_20ms_spread_ms.
         self.metrics: dict[str, float] = {}
 
-        self._ch_time = f"{self.name}_time"
         self._ch_uptime = f"{self.name}_uptime"
         self._ch_state = f"{self.name}_state"
         self._ch_log = f"{self.name}_log"
@@ -176,11 +174,7 @@ class TestCase(ABC):
         self._should_stop = False
         self.is_running = True
 
-        self.time_index = create_time_index(self.client, self._ch_time)
-
-        self.tlm: dict[str, Sample] = {
-            self._ch_time: sy.Timestamp.now(),
-        }
+        self.tlm: dict[str, Sample] = {"time": sy.Timestamp.now()}
 
         self.add_channel(name="uptime", data_type=sy.DataType.UINT32, initial_value=0)
         self.add_channel(
@@ -190,7 +184,7 @@ class TestCase(ABC):
     def _update_tlm(
         self, tlm: dict[str, Sample], now: sy.Timestamp, uptime: float
     ) -> None:
-        tlm[self._ch_time] = now
+        tlm["time"] = now
         tlm[self._ch_uptime] = uptime
         tlm[self._ch_state] = self._status.value
 
@@ -213,7 +207,7 @@ class TestCase(ABC):
         self._telemetry_writer = TelemetryWriter(
             client=self.client,
             tlm=self.tlm,
-            channels=list(self.tlm.keys()),
+            channels=[name for name in self.tlm if name != "time"],
             update=self._update_tlm,
             should_stop=lambda: self._should_stop,
             rate=self.TELEMETRY_RATE,
@@ -284,9 +278,7 @@ class TestCase(ABC):
         """Create a telemetry channel with name {self.name}_{name}."""
         tlm_name = f"{self.name}_{name}" if append_name else name
 
-        create_indexed_channel(
-            self.client, tlm_name, data_type=data_type, index_key=self.time_index.key
-        )
+        create_channel(self.client, tlm_name, data_type=data_type)
 
         self.tlm[tlm_name] = initial_value
 
@@ -568,7 +560,7 @@ class TestCase(ABC):
 
     @property
     def time(self) -> float:
-        return float(self.tlm.get(self._ch_time, -1))
+        return float(self.tlm.get("time", -1))
 
     @property
     def state(self) -> float:

@@ -246,7 +246,8 @@ describe("import through the change dialog", () => {
       { name: "Paths.json", text: logFile([pathOf(folder, ch)]) },
     ]);
     await screen.findByRole("heading", { name: "Import Paths.json" });
-    screen.getByText("Imports the file.");
+    // The dialog can open before the plan loads, and shows another text until then.
+    await screen.findByText("Imports the file.");
     release();
     await waitFor(async () => expect(await logChannelsIn(proj)).toEqual([[ch.key]]));
   });

@@ -51,22 +51,19 @@ export const streamConfigZ: StreamConfigZ = streamConfigZSchema;
 export interface StreamConfig extends z.infer<typeof streamConfigZ> {}
 const positionZSchema = z.object({
   /**
-   * index is the channel the position belongs to: an index, or a data channel with no
-   * index.
+   * index is the data channel the position belongs to. A position that a v0.62 Core
+   * saved can belong to an index instead.
    */
   index: channel.keyZ,
   /**
-   * time is the time before which Sift confirmed every sample of the channels on the
-   * index, or of the channel with no index.
+   * time is the time before which Sift confirmed every sample of the channel, or of
+   * each channel on the index.
    */
   time: telem.timeStampZ,
 });
 type PositionZSchema = typeof positionZSchema;
 export interface PositionZ extends PositionZSchema {}
-/**
- * Position is how far a transfer to Sift has reached on one index, or on one channel
- * with no index.
- */
+/** Position is how far a transfer to Sift has reached on one channel. */
 export const positionZ: PositionZ = positionZSchema;
 export interface Position extends z.infer<typeof positionZ> {}
 const channelPositionZSchema = z.object({
@@ -111,10 +108,7 @@ const uploadDetailsZSchema = z.object({
   channels: channel.keyZ.array().default(() => []),
   /** asset is the name of the Sift asset that receives the data. */
   asset: z.string(),
-  /**
-   * positions holds, for each index and each channel with no index, how far Sift has
-   * confirmed the upload.
-   */
+  /** positions holds, for each data channel, how far Sift has confirmed the upload. */
   positions: positionZ.array().default(() => []),
   /** samples is the number of values Sift has confirmed. */
   samples: z.int().nonnegative().default(0),
@@ -132,10 +126,7 @@ const streamDetailsZSchema = z.object({
    * it gets no run.
    */
   start: telem.timeStampZ,
-  /**
-   * positions holds, for each index and each channel with no index, how far Sift has
-   * confirmed the stream.
-   */
+  /** positions holds, for each data channel, how far Sift has confirmed the stream. */
   positions: positionZ.array().default(() => []),
   /** runsThrough is the time before which every labeled range that ended has a run. */
   runsThrough: telem.timeStampZ,

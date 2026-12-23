@@ -18,6 +18,7 @@ import {
   type MenuItemKey,
 } from "@/feature/channel/ContextMenu";
 import { Open } from "@/feature/channel/open";
+import { Preview } from "@/feature/channel/Preview";
 import { Channel } from "@/platform/channel";
 import { Code } from "@/platform/code";
 import { Impact } from "@/platform/impact";
@@ -111,9 +112,6 @@ const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
 
 const Pane = ({ item }: Search.PartProps): ReactElement => {
   const ch = useChannel(item);
-  const index = PChannel.useResult(
-    ch == null || ch.index === 0 || ch.isIndex ? null : { key: ch.index },
-  ).data;
   const calculationKey = ch?.payload.calculation;
   const calculation = Calculation.useResult(
     calculationKey == null ? null : { key: calculationKey },
@@ -137,7 +135,6 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
                     <Search.Description>{ch.description}</Search.Description>
                   ),
               },
-              { value: index == null ? null : `Indexed by ${index.name}` },
               {
                 value:
                   calculation == null ? null : (
@@ -146,6 +143,9 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
               },
             ]}
           />
+        )}
+        {ch != null && Open.viewOf(ch.payload) === "plot" && (
+          <Preview channel={ch.key} />
         )}
       </Search.Detail>
       <Palette.ActionBar actions={actions} />

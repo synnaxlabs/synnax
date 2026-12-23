@@ -100,39 +100,6 @@ synnax::channel::Channel create_stored_channel(
     );
 }
 
-synnax::channel::Channel
-create_index_channel(const synnax::Synnax &client, const std::string &name) {
-    synnax::channel::Channel ch{
-        .name = make_unique_channel_name(name),
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-    };
-    EXPECT_NIL(client.channels.create(ch));
-    return ch;
-}
-
-synnax::channel::Channel create_indexed_channel(
-    const synnax::Synnax &client,
-    const std::string &name,
-    const x::telem::DataType &data_type,
-    const synnax::channel::Key index
-) {
-    synnax::channel::Channel ch{
-        .name = make_unique_channel_name(name),
-        .data_type = data_type,
-        .index = index,
-    };
-    EXPECT_NIL(client.channels.create(ch));
-    return ch;
-}
-
-std::pair<synnax::channel::Channel, synnax::channel::Channel>
-create_indexed_pair(const synnax::Synnax &client) {
-    auto idx = create_index_channel(client);
-    auto data = create_indexed_channel(client, "data", x::telem::FLOAT32_T, idx.key);
-    return {std::move(idx), std::move(data)};
-}
-
 synnax::framer::WriterConfig absolute_writer_config(
     const std::vector<synnax::channel::Key> &keys,
     const x::telem::Timestamp start,

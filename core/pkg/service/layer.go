@@ -116,6 +116,7 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -620,7 +621,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Log.MoveGroups,
 				l.Video.MoveGroups,
 				l.Table.MoveGroups,
-				l.Panel.MoveGroups,
 			} {
 				if err := move(ctx, tx, groups, top); err != nil {
 					return err
@@ -1678,13 +1678,15 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			newGroupRemovalReport(l.Resource, l.Status),
 			ontologyDropMigration,
 			l.Group.BuiltinDeleteMigration(),
+			l.Group.ProjectFolderDeleteMigration(),
 			rangeAliasDropMigration,
 			l.PagerDuty.SecretMigration(taskNames(l.Task)),
 			l.Sift.DeviceMigration(l.Device),
 			l.Kafka.ICDMigration(taskNames(l.Task)),
 			l.Kafka.WriteICDMigration(taskNames(l.Task)),
 			l.Kafka.DeviceMigration(l.Device),
-			l.HTTP.ICDMigration(taskNames(l.Task)),
+			l.OPCUA.TimeMigration(splitTask(l.Task, l.Status)),
+			l.HTTP.ICDMigration(taskNames(l.Task), splitTask(l.Task, l.Status)),
 			l.HTTP.WriteICDMigration(taskNames(l.Task)),
 			l.HTTP.DeviceMigration(l.Device),
 			l.MQTT.ICDMigration(taskNames(l.Task)),
@@ -1704,7 +1706,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.Device.DropMigration(l.RBAC.Policy),
 			newTimeNameMigration(l.Arc, timeUses),
 			newPathMigration(l.Status),
-			l.Calculation.PrimaryMigration(),
 			l.Calculation.ClockMigration(calculation.ClockMigrationConfig{
 				Status:   l.Status,
 				Name:     holderName(l.Resource, l.TaskHolders),
@@ -2009,6 +2010,7 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "schematic", Name: "nodes.config.states.source.command"}: keep,
 			{Table: "schematic", Name: "nodes.config.states.source.key"}:     retarget,
 			{Table: "table", Name: "rows.cells.config.channel"}:              retarget,
+			{Table: "table", Name: "rows.cells.config.sparkline.channels"}:   retarget,
 			{Table: "lineplot", Name: "channels"}:                            retarget,
 			{Table: "log", Name: "channels.channel"}:                         retarget,
 			{Table: "video", Name: "channel"}:                                retarget,
@@ -2063,6 +2065,7 @@ var channelViews = set.New(
 	gorp.ReferenceID{Table: "schematic", Name: "nodes.config.states.source.key"},
 	gorp.ReferenceID{Table: "schematic", Name: "edges.config.states.source.key"},
 	gorp.ReferenceID{Table: "table", Name: "rows.cells.config.channel"},
+	gorp.ReferenceID{Table: "table", Name: "rows.cells.config.sparkline.channels"},
 	gorp.ReferenceID{Table: "lineplot", Name: "channels"},
 	gorp.ReferenceID{Table: "log", Name: "channels.channel"},
 	gorp.ReferenceID{Table: "video", Name: "channel"},
@@ -2335,18 +2338,16 @@ func openSecretsFolder(dir string) (fs.FS, error) {
 	return os.DirFS(dir), nil
 }
 
-// generateRootPassword returns a random password when no password holds username, and
-// an empty password when one does.
+// generateRootPassword returns a random password when no password holds username in
+// any letter case, and an empty password when one does.
 func generateRootPassword(
 	ctx context.Context,
 	db *gorp.DB,
 	passwords *password.Service,
 	username string,
 ) (string, error) {
-	exists, err := passwords.NewRetrieve().
-		Where(password.MatchUsernames(username)).
-		Exists(ctx, db)
-	if err != nil || exists {
+	_, err := passwords.Find(ctx, db, username)
+	if !errors.Is(err, query.ErrNotFound) {
 		return "", err
 	}
 	// 26 base32 characters (A-Z, 2-7) hold 130 random bits.

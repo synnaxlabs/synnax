@@ -12,7 +12,7 @@ from examples.modbus import ModbusSim
 import synnax as sy
 from framework import wait
 from framework.proxy import SeverableProxy
-from framework.utils import create_time_index
+from framework.utils import create_channel
 from tests.driver.outage_case import Fault, ModbusOutageCase, eventually
 from tests.driver.task import is_running
 from x import net
@@ -99,10 +99,7 @@ class _OutageStatuses(ModbusOutageCase):
         scanner.execute_command_sync("start")
 
     def _start_read(self, name: str) -> sy.task.Key:
-        index = create_time_index(self.core, f"{name}_time")
-        channel = self.core.channels.create(
-            name=name, data_type=sy.DataType.UINT8, index=index.key
-        )
+        channel = create_channel(self.core, name, data_type=sy.DataType.UINT8)
         task = self.core.tasks.configure(
             sy.modbus.ReadTask(
                 name=name,

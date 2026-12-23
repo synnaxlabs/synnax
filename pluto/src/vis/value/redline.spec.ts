@@ -21,6 +21,7 @@ const band = (flashing: boolean): color.Band => ({
   threshold: 0,
   color: RED,
   flashing,
+  normal: false,
 });
 
 describe("backgroundTelem", () => {

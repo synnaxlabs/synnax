@@ -889,11 +889,11 @@ func (w *logWriter) refuseEarly(ctx context.Context, fr Frame) error {
 		size += int64(len(fr.RawSeriesAt(i).Data))
 		refused = append(refused, newUnstamped(
 			k,
-			w.byKey[k].ch.Index,
+			w.stamps.walked(),
 			"refused samples with no timestamps",
 			uint32(w.in.n),
-			"the writer keeps no more such samples; write and commit those "+
-				"timestamps before you write more samples",
+			"the writer keeps no more such samples; write and commit its samples "+
+				"before you write more",
 		))
 	}
 	if size <= w.e.entryLimit {

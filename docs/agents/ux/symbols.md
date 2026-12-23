@@ -282,6 +282,9 @@
   color. A flashing band dims the fill to 25% over the box for the second half of each
   second, never the number, and every flashing readout dims on one shared clock. A stale
   value does not flash. A stale fill stays in place, faded to 40% over the box.
+- Each band has a Normal toggle, off by default. A band with a color that is not marked
+  normal marks its values as off nominal. A table has no toggle, because nothing there
+  reads it.
 - A symbol that names its state through an enumeration can show that state in a readout,
   such as Open or Closed: a valve, a pump, a switch, a contact, a light, or a custom
   symbol. A pump or compressor that reads a rate shows the rate. The readout is the box
@@ -303,6 +306,25 @@
   state, or only a command has no reading, so it shows no readout.
 - Lines do not route around a readout, because its width can change with live data.
 - The rotate button of a selected symbol keeps clear of its label and its readout.
+
+## Lenses
+
+- The lens picker is three buttons, All, Active, and Controls, first in the controls at
+  the top right. It hides while the schematic is edited, and no lens applies then.
+- Active keeps open and running symbols, moving lines, and readings that are off
+  nominal. The rate of a pump alone never makes it active. Controls keeps every reading,
+  a sensor whose readout hides included, and each symbol, button, and input that can
+  send a command and is not disabled.
+- Everything else fades, tanks included: to 25% over the canvas at a saturation of 0.45,
+  over 160 ms. A fade keeps the hue, and never recolors, moves, or hides a part. A faded
+  part stays solid, so no line shows through it.
+- Stale, missing, and deleted data never fades.
+- A part brightens at once, and fades only after one second at rest.
+- A part under the pointer shows at full strength.
+- A pointer on a button previews its lens after 120 ms, then at once on the next button.
+  A click keeps it, and the highlight stays on the kept lens. A touch previews nothing.
+- Escape returns to All. The controls stay shown while a lens other than All is kept.
+- The kept lens belongs to the window, never to the schematic.
 
 ## Sensors
 
@@ -901,9 +923,9 @@
 - A dropped channel picks its symbol by data type, with no prompt: a number or text
   makes a readout. Built-in channels drop the same way. A `<base>_cmd` and
   `<base>_state` pair of one numeric type dragged together makes one valve for uint8,
-  else a setpoint, named `<base>`. Index, UUID, and video channels make none. Symbols
-  stack in a column from the pointer, are selected, and undo in one step. A drop on a
-  symbol fills its state or command slot, by the `_cmd` name, and never changes its
+  else a setpoint, named `<base>`. Timestamp, UUID, and video channels make none.
+  Symbols stack in a column from the pointer, are selected, and undo in one step. A drop
+  on a symbol fills its state or command slot, by the `_cmd` name, and never changes its
   type. A misfit falls through to the canvas. A drop gives the canvas the focus.
 - Change symbol keeps the channels in the state and command slots, across shapes:
   `channel` and `stateChannel` map to the first state's source key, and `commandChannel`
