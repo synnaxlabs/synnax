@@ -120,12 +120,13 @@ jobs:
           set -o pipefail
           log=$(mktemp)
           for attempt in 1 2 3; do
-            if npx --yes vercel@63.1.2 deploy --cwd "$GITHUB_WORKSPACE" \
+            if npx --yes vercel@69.4.0 deploy --cwd "$GITHUB_WORKSPACE" \
               --prebuilt --archive=tgz --prod 2>&1 | tee "$log"; then
               exit 0
             fi
             # Only a dropped connection or a Vercel fault gets a retry.
-            grep -qE "fetch failed|Unexpected error. Please try again later" "$log" &&
+            grep -q -e "fetch failed" -e "Couldn't reach" \
+              -e "Unexpected error. Please try again later" "$log" &&
               [ "$attempt" -lt 3 ] || exit 1
             echo "Deploy attempt $attempt failed with a transient error"
             sleep 10

@@ -241,12 +241,16 @@ jobs:
       - name: Install gh-stack
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          VERSION: v0.3.0
         run: |
+          installed() {
+            grep -qE "github/gh-stack[[:space:]]+$VERSION$" <<< "$(gh extension list)"
+          }
           # Runners on one instance share the extension, so another job can install it
-          # first.
-          grep -q 'github/gh-stack' <<< "$(gh extension list)" ||
-            gh extension install github/gh-stack --pin v0.2.1 ||
-            grep -q 'github/gh-stack' <<< "$(gh extension list)"
+          # first. Without --force, gh keeps an older version and exits 0.
+          installed ||
+            gh extension install github/gh-stack --pin "$VERSION" --force ||
+            installed
 
       # The sandbox needs bubblewrap and socat. Ubuntu 24.04 lets bubblewrap make a user
       # namespace only with an AppArmor profile. The jobs of a seat share both.
@@ -340,7 +344,7 @@ jobs:
             -H "X-aws-ec2-metadata-token-ttl-seconds: 60")
           login=$(curl -fsS -H "X-aws-ec2-metadata-token: $imds_token" \
             "$imds/meta-data/tags/instance/login")
-          token=$(uvx --from awscli==1.46.2 aws secretsmanager get-secret-value \
+          token=$(uvx --from awscli==1.46.3 aws secretsmanager get-secret-value \
             --region us-east-1 --secret-id "synnax-agents/logins/$login" \
             --query SecretString --output text)
           echo "::add-mask::$token"
