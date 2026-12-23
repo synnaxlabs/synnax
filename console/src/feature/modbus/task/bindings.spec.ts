@@ -29,7 +29,8 @@ const createChannels = async (count: number, dataType = DataType.UINT16) => {
       isIndex: true,
     },
   ]);
-  const channels = await client.channels.create(
+  const channels = await createOldChannels(
+    client,
     Array.from({ length: count }, () => ({
       name: uniqueName("modbus"),
       dataType,
