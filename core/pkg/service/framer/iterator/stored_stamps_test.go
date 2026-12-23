@@ -34,8 +34,8 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// oldKey returns the directory of ch, whose index is the channel index, in the layout of
-// v0.62, with one domain that holds data at stamps.
+// oldKey returns the directory of ch, whose index is the channel index, in the layout
+// of v0.62, with one domain that holds data at stamps.
 func oldKey(
 	ch, index channel.Channel,
 	stamps []telem.TimeStamp,

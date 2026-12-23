@@ -19,7 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	v2 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -31,8 +31,9 @@ var _ = Describe("Staged index facts", func() {
 	key := func(local distchannel.LocalKey) channel.Key {
 		return distchannel.NewKey(n.Identity.HostKey, local)
 	}
-	// write commits three samples of data on the clock index, as a v0.62 Core did.
-	write := func(ctx SpecContext, index, data channel.Key) {
+	// write commits three samples of data, 1 s apart from start, on the clock index, as
+	// a v0.62 Core did.
+	write := func(ctx SpecContext, index, data channel.Key, start telem.TimeStamp) {
 		GinkgoHelper()
 		keys := []cesium.ChannelKey{uint32(index), uint32(data)}
 		w := MustSucceed(n.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
@@ -42,10 +43,12 @@ var _ = Describe("Staged index facts", func() {
 				uint32(index): telem.TimestampT,
 				uint32(data):  telem.Float64T,
 			},
-			Start: telem.SecondTS,
+			Start: start,
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesV(
+				start, start.Add(telem.Second), start.Add(2*telem.Second),
+			),
 			telem.NewSeriesV(1.0, 2.0, 3.0),
 		}), nil))
 		MustSucceed2(w.Commit(ctx, nil))
@@ -65,24 +68,24 @@ var _ = Describe("Staged index facts", func() {
 		Expect(clocks).To(HaveLen(1))
 		return channel.Key(clocks[0])
 	}
-	// storeV2 stores the records of an index channel and a data channel that it times,
-	// as they were before channel v3.
-	storeV2 := func(ctx SpecContext, index, data channel.Key) {
+	// storeV062 stores the records of an index channel and a data channel that it times,
+	// as a v0.62 Core left them.
+	storeV062 := func(ctx SpecContext, index, data channel.Key) {
 		GinkgoHelper()
-		Expect(gorp.WrapWriter[v2.Key, *v2.Channel](n.DB).Set(ctx, &v2.Channel{
+		createV062(ctx, n.DB, v1.Channel{
 			Name:        "daq_time",
 			Leaseholder: index.Lease(),
 			LocalKey:    index.LocalKey(),
 			LocalIndex:  index.LocalKey(),
 			DataType:    telem.TimestampT,
 			IsIndex:     true,
-		}, &v2.Channel{
+		}, v1.Channel{
 			Name:        "ai_0",
 			Leaseholder: data.Lease(),
 			LocalKey:    data.LocalKey(),
 			LocalIndex:  index.LocalKey(),
 			DataType:    telem.Float64T,
-		})).To(Succeed())
+		})
 	}
 	facts := func(ctx SpecContext) map[channel.Key]channel.IndexFact {
 		GinkgoHelper()
@@ -92,11 +95,11 @@ var _ = Describe("Staged index facts", func() {
 		)
 	}
 
-	It("Should hold the facts of an upgraded store until a writer deletes them, over a "+
-		"start between", func(ctx SpecContext) {
+	It("Should hold the facts of an upgraded store until a writer deletes them, "+
+		"over a start between", func(ctx SpecContext) {
 		index, data := key(901), key(902)
-		storeV2(ctx, index, data)
-		write(ctx, index, data)
+		storeV062(ctx, index, data)
+		write(ctx, index, data, telem.SecondTS)
 		want := map[channel.Key]channel.IndexFact{
 			index: {Key: index, Name: "daq_time", Index: index, IsIndex: true},
 			data:  {Key: data, Name: "ai_0", Index: index},
@@ -130,8 +133,8 @@ var _ = Describe("Staged index facts", func() {
 		ctx SpecContext,
 	) {
 		index, data := key(901), key(902)
-		storeV2(ctx, index, data)
-		write(ctx, index, data)
+		storeV062(ctx, index, data)
+		write(ctx, index, data, telem.SecondTS)
 		svc := openService(ctx, n)
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).DeleteIndexFacts(ctx)
@@ -143,7 +146,7 @@ var _ = Describe("Staged index facts", func() {
 		ctx SpecContext,
 	) {
 		index, data := key(901), key(902)
-		storeV2(ctx, index, data)
+		storeV062(ctx, index, data)
 		openService(ctx, n)
 		moved := key(903)
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -162,14 +165,16 @@ var _ = Describe("Staged index facts", func() {
 	It("Should keep the data of each channel of a store that no Core of this version "+
 		"opened when a purge removes other data", func(ctx SpecContext) {
 		index, data, lost := key(901), key(902), key(903)
-		storeV2(ctx, index, data)
-		write(ctx, index, data)
-		write(ctx, index, lost)
+		storeV062(ctx, index, data)
+		write(ctx, index, data, telem.SecondTS)
+		write(ctx, index, lost, 10*telem.SecondTS)
 		kept := func() []channel.Key {
 			GinkgoHelper()
 			return lo.Map(
 				MustSucceed(channel.KeptData(ctx, n.DB, n.Storage.TS)),
-				func(k cesium.StoredKey, _ int) channel.Key { return channel.Key(k.Key) },
+				func(k cesium.StoredKey, _ int) channel.Key {
+					return channel.Key(k.Key)
+				},
 			)
 		}
 		Expect(kept()).To(Equal([]channel.Key{lost}))
@@ -183,7 +188,7 @@ var _ = Describe("Staged index facts", func() {
 		series := MustSucceed(n.Storage.TS.Read(
 			ctx, telem.TimeRangeMax, uint32(index), uint32(data),
 		))
-		Expect(series.Get(uint32(index)).Len()).To(BeEquivalentTo(3))
+		Expect(series.Get(uint32(index)).Len()).To(BeEquivalentTo(6))
 		Expect(series.Get(uint32(data)).Len()).To(BeEquivalentTo(3))
 	})
 
@@ -191,8 +196,8 @@ var _ = Describe("Staged index facts", func() {
 		ctx SpecContext,
 	) {
 		index, lost := key(901), key(903)
-		storeV2(ctx, index, key(902))
-		write(ctx, index, lost)
+		storeV062(ctx, index, key(902))
+		write(ctx, index, lost, telem.SecondTS)
 		Expect(channel.Purge(ctx, n.DB, n.Storage.TS, []channel.Key{lost})).
 			To(BeEmpty())
 		Expect(MustSucceed(n.Storage.TS.Read(
@@ -219,7 +224,10 @@ var _ = Describe("Leaseholder", func() {
 		svc := openService(ctx, n)
 		stored := channel.Channel{Name: "stored", DataType: telem.Float32T}
 		free := channel.Channel{
-			Name: "free", DataType: telem.Float32T, Virtual: true, RawKey: channel.FreeKey,
+			RawKey:   channel.FreeKey,
+			Name:     "free",
+			DataType: telem.Float32T,
+			Virtual:  true,
 		}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			w := svc.NewWriter(tx)

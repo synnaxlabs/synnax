@@ -52,13 +52,13 @@ type ObservablePublisherConfig struct {
 	Name string
 	// SetChannel is the channel used to propagate set operations. Only Name and
 	// DataType need to be provided. The config will automatically set the key to
-	// channel.FreeKey and Virtual to true. Leave Name empty to disable the set channel; in that
-	// case sets from the observable are dropped.
+	// channel.FreeKey and Virtual to true. Leave Name empty to disable the set channel;
+	// in that case sets from the observable are dropped.
 	SetChannel channel.Channel
 	// DeleteChannel is the channel used to propagate delete operations. Only Name and
 	// DataType need to be provided. The config will automatically set the key to
-	// channel.FreeKey and Virtual to true. Leave Name empty to disable the delete channel; in that
-	// case deletes from the observable are dropped.
+	// channel.FreeKey and Virtual to true. Leave Name empty to disable the delete
+	// channel; in that case deletes from the observable are dropped.
 	DeleteChannel channel.Channel
 }
 

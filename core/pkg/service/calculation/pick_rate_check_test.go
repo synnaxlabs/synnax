@@ -103,8 +103,10 @@ var _ = Describe("Pick rate checks", func() {
 		winner string,
 	) {
 		clocks := map[string]channel.Key{
-			"rated":  upgrade.index(ctx, stored(ctx, "rated", intervals...)),
-			"steady": upgrade.index(ctx, stored(ctx, "steady", repeat(16, steadySpan)...)),
+			"rated": upgrade.index(ctx, stored(ctx, "rated", intervals...)),
+			"steady": upgrade.index(
+				ctx, stored(ctx, "steady", repeat(16, steadySpan)...),
+			),
 		}
 		Expect(clockOf(ctx, "return rated + steady")).To(Equal(clocks[winner]))
 	},

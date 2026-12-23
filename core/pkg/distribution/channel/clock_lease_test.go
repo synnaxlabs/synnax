@@ -251,7 +251,8 @@ var _ = Describe("ClockLease", func() {
 			l := openLease(svc)
 			allocate := func() channel.Key {
 				GinkgoHelper()
-				return MustSucceed(svc.Allocate(ctx, make([]channel.Channel, 1)))[0].Key()
+				out := MustSucceed(svc.Allocate(ctx, make([]channel.Channel, 1)))
+				return out[0].Key()
 			}
 			first := channel.NewKey(2, 0)
 			Expect(allocate()).To(Equal(first))

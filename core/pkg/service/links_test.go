@@ -303,8 +303,8 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 			)))
 	})
 
-	It("Should keep a key of another node of an old cluster up to the last stored one, "+
-		"and clear a later key, which a new channel can take", func(ctx SpecContext) {
+	It("Should keep a key of another node of an old cluster up to the last stored "+
+		"one, and clear a later key, which a new channel can take", func(ctx SpecContext) {
 		old := openOld(ctx)
 		last := channel.Channel{
 			RawKey:   distchannel.NewKey(3, 9),

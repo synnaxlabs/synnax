@@ -1244,8 +1244,8 @@ var _ = Describe("Relay", func() {
 		It(
 			"Should deliver the open ack when the streamer subscribes only to stored channels",
 			func(ctx SpecContext) {
-				// The storage tap serves stored channels. This exercises the ack path for
-				// a demand whose keys are all stored.
+				// The storage tap serves stored channels. This exercises the ack path
+				// for a demand whose keys are all stored.
 				chs := MustSucceed(svc.CreateChannels(ctx, newChannelSet()))
 				keys := channel.KeysFromChannels(chs)
 
