@@ -182,7 +182,7 @@ var _ = Describe("Calculation", Ordered, func() {
 		calculations []calctestutil.Calculation,
 		streamKeys func([]channel.Channel) channel.Keys,
 	) (
-		*framer.Writer,
+		*writer.Writer,
 		confluence.Outlet[streamer.Response],
 		[]channel.Channel,
 		context.CancelFunc,
@@ -203,15 +203,12 @@ var _ = Describe("Calculation", Ordered, func() {
 		// in its own cleanup. A leaked streamer blocks the relay from closing.
 		sCtx, cancel := signal.WithCancel(GinkgoT().Context())
 		DeferCleanup(cancel)
-		w := MustSucceed(dist.Framer.OpenWriter(
-			ctx,
-			framer.WriterConfig{
-				Start:          1 * telem.SecondTS,
-				Keys:           writerKeys,
-				TimeGroups:     groups,
-				ControlSubject: testSubject,
-			},
-		))
+		w := MustSucceed(writerSvc.Open(ctx, writer.Config{
+			Start:          1 * telem.SecondTS,
+			Keys:           writerKeys,
+			TimeGroups:     groups,
+			ControlSubject: testSubject,
+		}))
 		streamer := MustSucceed(
 			dist.Framer.NewStreamer(
 				framer.StreamerConfig{
@@ -562,6 +559,25 @@ var _ = Describe("Calculation", Ordered, func() {
 	})
 
 	Describe("Data type changes", func() {
+		// writeReopened closes w and writes samples to ch through a new writer: an open
+		// writer keeps the data type that it opened with.
+		writeReopened := func(
+			ctx context.Context,
+			w *writer.Writer,
+			ch channel.Channel,
+			samples telem.Series,
+		) {
+			GinkgoHelper()
+			Expect(w.Close()).To(Succeed())
+			reopened := MustSucceed(writerSvc.Open(ctx, writer.Config{
+				Start:          1 * telem.SecondTS,
+				Keys:           channel.Keys{ch.Key()},
+				ControlSubject: testSubject,
+			}))
+			Expect(reopened.Write(frame.NewUnary(ch.Key(), samples))).To(BeTrue())
+			Expect(reopened.Close()).To(Succeed())
+		}
+
 		It("Should recompile a calculation when a channel it reads changes type", func(
 			ctx SpecContext,
 		) {
@@ -611,10 +627,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				g.Expect(stored.DataType).To(Equal(telem.Float32T))
 			}).Should(Succeed())
 			flushChanges(ctx)
-			Expect(w.Write(frame.NewUnary(
-				bases[0].Key(),
-				telem.NewSeriesV[float32](1.5, 2.5),
-			))).To(BeTrue())
+			writeReopened(ctx, w, bases[0], telem.NewSeriesV[float32](1.5, 2.5))
 			Eventually(sOutlet.Outlet()).Should(Receive(&res))
 			Expect(res.Frame.Get(calcCh.Key()).Series[0]).
 				To(MatchSeriesDataV[float32](3, 5))
@@ -659,10 +672,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				return err
 			})).To(Succeed())
 			flushChanges(ctx)
-			Expect(w.Write(frame.NewUnary(
-				bases[0].Key(),
-				telem.NewSeriesV[float32](1.5, 2.5),
-			))).To(BeTrue())
+			writeReopened(ctx, w, bases[0], telem.NewSeriesV[float32](1.5, 2.5))
 			Eventually(sOutlet.Outlet()).Should(Receive(&res))
 			series := res.Frame.Get(calcs[0].Key()).Series[0]
 			Expect(series.DataType).To(Equal(before))
@@ -860,7 +870,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				// Each sum has a series of its own, since inputs this slow have no
 				// lead.
 				stamps := telem.NewSeriesSecondsTSV(2, 4, 6, 8)
-				w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
+				w := MustSucceed(writerSvc.Open(ctx, writer.Config{
 					Start: 2 * telem.SecondTS,
 					Keys:  channel.Keys{a.Key(), b.Key(), trigger.Key()},
 					TimeGroups: []channel.Keys{
@@ -872,9 +882,9 @@ var _ = Describe("Calculation", Ordered, func() {
 				}))
 				Expect(w.Write(frame.NewMulti(
 					channel.Keys{
-						w.Clocks[a.Key()],
+						w.Clocks()[a.Key()],
 						a.Key(),
-						w.Clocks[b.Key()],
+						w.Clocks()[b.Key()],
 						b.Key(),
 					},
 					[]telem.Series{
@@ -883,7 +893,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					},
 				))).To(BeTrue())
 				Expect(w.Write(frame.NewMulti(
-					channel.Keys{w.Clocks[trigger.Key()], trigger.Key()},
+					channel.Keys{w.Clocks()[trigger.Key()], trigger.Key()},
 					[]telem.Series{stamps, telem.NewSeriesV[int64](100, 200, 300, 400)},
 				))).To(BeTrue())
 				want := telem.NewSeriesV[int64](111, 222, 333, 444).Data
@@ -1587,7 +1597,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			defer cancel()
 			baseCh := bases[0]
 			calcCh := calcs[0]
-			clock := w.Clocks[baseCh.Key()]
+			clock := w.Clocks()[baseCh.Key()]
 			Expect(w.Write(frame.NewMulti(
 				[]channel.Key{clock, baseCh.Key()},
 				[]telem.Series{
@@ -1642,7 +1652,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				calcCh := calcs[0]
 				Expect(w.Write(frame.NewMulti(
 					[]channel.Key{
-						w.Clocks[baseCh1.Key()],
+						w.Clocks()[baseCh1.Key()],
 						baseCh1.Key(),
 						baseCh2.Key(),
 					},
@@ -1752,7 +1762,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				}
 				Expect(w.Write(frame.NewMulti(
 					[]channel.Key{
-						w.Clocks[bases[0].Key()], bases[0].Key(), bases[1].Key(),
+						w.Clocks()[bases[0].Key()], bases[0].Key(), bases[1].Key(),
 					},
 					[]telem.Series{
 						telem.NewSeries(stamps),
@@ -1793,12 +1803,12 @@ var _ = Describe("Calculation", Ordered, func() {
 					},
 				)
 				defer cancel()
-				clock := w.Clocks[bases[0].Key()]
+				clock := w.Clocks()[bases[0].Key()]
 				Expect(w.Write(frame.NewMulti(
 					[]channel.Key{
 						clock,
 						bases[0].Key(),
-						w.Clocks[bases[1].Key()],
+						w.Clocks()[bases[1].Key()],
 						bases[1].Key(),
 					},
 					[]telem.Series{
@@ -1874,8 +1884,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				)
 				Expect(w.Write(frame.NewMulti(
 					[]channel.Key{
-						w.Clocks[baseCh1.Key()],
-						w.Clocks[baseCh2.Key()],
+						w.Clocks()[baseCh1.Key()],
+						w.Clocks()[baseCh2.Key()],
 						baseCh1.Key(),
 						baseCh2.Key(),
 					},
@@ -1938,14 +1948,14 @@ var _ = Describe("Calculation", Ordered, func() {
 				// A live join waits for no input, so the input other than the primary
 				// writes first.
 				Expect(w.Write(frame.NewMulti(
-					[]channel.Key{w.Clocks[baseCh2.Key()], baseCh2.Key()},
+					[]channel.Key{w.Clocks()[baseCh2.Key()], baseCh2.Key()},
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(1, 2),
 						telem.NewSeriesV[float32](2, 4),
 					},
 				))).To(BeTrue())
 				Expect(w.Write(frame.NewMulti(
-					[]channel.Key{w.Clocks[baseCh1.Key()], baseCh1.Key()},
+					[]channel.Key{w.Clocks()[baseCh1.Key()], baseCh1.Key()},
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(3, 4),
 						telem.NewSeriesV[float32](2, 4),
@@ -2005,14 +2015,14 @@ var _ = Describe("Calculation", Ordered, func() {
 				// samples arrive between the two, so the join gets them from the load
 				// and from the stream, and keeps each once.
 				Expect(w.Write(frame.NewMulti(
-					[]channel.Key{w.Clocks[baseCh2.Key()], baseCh2.Key()},
+					[]channel.Key{w.Clocks()[baseCh2.Key()], baseCh2.Key()},
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(1, 2),
 						telem.NewSeriesV[float32](3, 5),
 					},
 				))).To(BeTrue())
 				Expect(w.Write(frame.NewMulti(
-					[]channel.Key{w.Clocks[baseCh1.Key()], baseCh1.Key()},
+					[]channel.Key{w.Clocks()[baseCh1.Key()], baseCh1.Key()},
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(2, 3),
 						telem.NewSeriesV[float32](2, 4),
@@ -3317,7 +3327,7 @@ var _ = Describe("Calculation", Ordered, func() {
 
 		Describe("Runtime", func() {
 			var (
-				w      *framer.Writer
+				w      *writer.Writer
 				out    confluence.Outlet[streamer.Response]
 				base   channel.Channel
 				calc   channel.Channel

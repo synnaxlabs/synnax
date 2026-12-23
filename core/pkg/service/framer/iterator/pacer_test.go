@@ -2541,10 +2541,10 @@ var _ = Describe("Pacer", Ordered, func() {
 				seek(iter)
 				Expect(move(iter)).To(BeTrue())
 				Expect(
-					stamps(stampsOf(iter.Value(), fast.Key()).Series),
+					stamps(iter.Value().TimeOf(fast.Key()).Series),
 				).To(Equal(want))
 				Expect(
-					stamps(stampsOf(iter.Value(), calc.Key()).Series),
+					stamps(iter.Value().TimeOf(calc.Key()).Series),
 				).To(Equal(want))
 				Expect(iter.Close()).To(Succeed())
 			},
