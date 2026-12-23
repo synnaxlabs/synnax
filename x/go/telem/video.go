@@ -74,6 +74,6 @@ func DecodeVideoSample(sample []byte) (VideoSample, error) {
 	return VideoSample{
 		Data:     sample[videoHeaderSize:],
 		Codec:    codec,
-		Keyframe: sample[0]&videoKeyframeFlag != 0,
+		Keyframe: IsVideoKeyframe(sample),
 	}, nil
 }

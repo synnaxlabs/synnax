@@ -40,6 +40,18 @@ func frames(keys []int, sizes ...int) ([]byte, []int64) {
 	return stream, starts
 }
 
+// readCounts counts the reads of an io.ReaderAt at each offset.
+type readCounts struct {
+	io.ReaderAt
+	at map[int64]int
+}
+
+// ReadAt implements io.ReaderAt.
+func (c readCounts) ReadAt(p []byte, off int64) (int, error) {
+	c.at[off]++
+	return c.ReaderAt.ReadAt(p, off)
+}
+
 // isKeyframe reports whether b starts with the length and the body of a keyframe.
 func isKeyframe(b []byte) bool {
 	return binary.LittleEndian.Uint32(b) > 0 && b[4]&1 != 0
@@ -168,12 +180,28 @@ var _ = Describe("Keyframe", func() {
 	)
 
 	It("Should fail when a length leads past the sample", func() {
-		stream, starts := frames(nil, 9, 9, 9)
+		stream, starts := frames(nil, repeat(30_000, 40)...)
 		h, s := write(stream)
-		Expect(h.WriteAt(binary.LittleEndian.AppendUint32(nil, 12), starts[0])).
+		// The seek to sample 39 reads no length of the block before that of the sample,
+		// so only the walk back reads this one.
+		at := varCfg.FileOffset(starts[36])
+		Expect(h.WriteAt(binary.LittleEndian.AppendUint32(nil, 90_000), at)).
 			To(Equal(4))
-		// The seek starts at the sample itself, so only the walk back reads the length.
-		Expect(s.KeyframeBack(nil, h, make([]byte, 64), starts[0], 2)).Error().
-			To(MatchError(place.ErrCorrupt))
+		Expect(s.KeyframeBack(nil, h, make([]byte, 64), 0, 39)).Error().To(SatisfyAll(
+			MatchError(place.ErrCorrupt),
+			MatchError(ContainSubstring("no sample starts at stream offset")),
+		))
+	})
+
+	It("Should read each length and each trailer once on the way back", func() {
+		stream, _ := frames(nil, repeat(30_000, 40)...)
+		h, s := write(stream)
+		seek, back := readCounts{h, map[int64]int{}}, readCounts{h, map[int64]int{}}
+		MustSucceed(s.SeekFrom(nil, seek, make([]byte, 64), 0, 39))
+		_, ok := MustSucceed2(s.KeyframeBack(nil, back, make([]byte, 64), 0, 39))
+		Expect(ok).To(BeFalse())
+		for off, n := range back.at {
+			Expect(n-seek.at[off]).To(BeNumerically("<=", 1), "file offset %d", off)
+		}
 	})
 })

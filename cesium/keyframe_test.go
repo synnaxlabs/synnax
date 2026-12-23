@@ -11,7 +11,6 @@ package cesium_test
 
 import (
 	"context"
-	"encoding/binary"
 	"slices"
 	"strconv"
 	"strings"
@@ -62,8 +61,7 @@ var _ = Describe("SeekKeyframe", func() {
 					Keyframe: i%gop == 0,
 					Data:     slices.Repeat([]byte{byte(i)}, size),
 				})
-				data = binary.LittleEndian.AppendUint32(data, uint32(len(sample)))
-				data = append(data, sample...)
+				data = append(data, telem.MarshalVariableSample(sample)...)
 			}
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 				telem.NewSeries(stamps), {DataType: telem.VideoT, Data: data},
