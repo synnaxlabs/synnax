@@ -483,6 +483,56 @@ var _ = Describe("The clocks that storage picks", func() {
 		Entry("in chunks", int64(2)),
 	)
 
+	DescribeTable(
+		"Should send each sample of a timestamp channel once in a read with a "+
+			"calculation whose primary it is, and the calculation at its times",
+		func(ctx SpecContext, chunk int64, ownClock bool) {
+			ch := channel.Channel{Name: "timestamps", DataType: telem.TimestampT}
+			channeltestutil.Create(ctx, node.DB, channelSvc, &ch)
+			samples := stampsAt(span(1, 6)...)
+			at := samples
+			if ownClock {
+				storeOnIndex(
+					ctx,
+					node,
+					ch,
+					at[0],
+					[]channel.Channel{ch},
+					telem.NewSeries(samples),
+				)
+			} else {
+				at = stampsAt(span(11, 16)...)
+				writeSamples(
+					ctx,
+					node,
+					channel.Keys{ch.Key()},
+					telem.NewSeries(at),
+					telem.NewSeries(samples),
+				)
+			}
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "timestamp_seconds",
+				Expression: "return f32(timestamps) / 1000000000.0",
+				Primary:    new(ch.Key()),
+			}))
+			fr := readAll(ctx, iterator.Config{
+				Keys:      channel.Keys{ch.Key(), calc.Key()},
+				Bounds:    telem.TimeRangeMax,
+				ChunkSize: chunk,
+			}, iterator.AutoSpan)
+			Expect(merged(fr.Get(ch.Key()).Series).Unmarshal[telem.TimeStamp]()).
+				To(Equal(samples))
+			Expect(merged(fr.Get(calc.Key()).Series).Unmarshal[float32]()).
+				To(Equal([]float32{1, 2, 3, 4, 5, 6}))
+			Expect(merged(fr.TimeOf(calc.Key()).Series).Unmarshal[telem.TimeStamp]()).
+				To(Equal(at))
+		},
+		Entry("samples that are their own clock, in one chunk", int64(100), true),
+		Entry("samples that are their own clock, in chunks", int64(2), true),
+		Entry("samples on a clock that storage picks, in one chunk", int64(100), false),
+		Entry("samples on a clock that storage picks, in chunks", int64(2), false),
+	)
+
 	Describe("Group sizes of a limited read beside a calculation", func() {
 		const limit = 10
 		// readLimited reads ch beside a calculation in an average of about limit

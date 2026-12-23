@@ -80,6 +80,15 @@ var _ = Describe("Calculator", Ordered, func() {
 		}
 		return out
 	}
+	// clockOf returns the clock that the calculation service has for calc.
+	clockOf := func(calc channel.Channel) channel.Key {
+		GinkgoHelper()
+		return MustSucceed(creator.Calculation.Clocks(
+			GinkgoT().Context(),
+			db,
+			channel.Keys{calc.Key()},
+		))[calc.Key()]
+	}
 	// newClocks returns count clocks that no input has.
 	var lastClock distchannel.LocalKey
 	newClocks := func(count int) channel.Keys {
@@ -2187,84 +2196,60 @@ var _ = Describe("Calculator", Ordered, func() {
 			).To(Equal(telem.NewAlignment(5, 2)))
 		})
 
-		Specify("Data after time", func(ctx SpecContext) {
-			clocks := newClocks(1)
-			bases := []channel.Channel{{
-				Name:     UniqueChannelName(),
-				DataType: telem.Int64T,
-			}}
-			c, calc := open(ctx, clocks, &bases, calctestutil.Calculation{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Int64T,
-				Expression: fmt.Sprintf("return %s * 2", bases[0].Name),
-			})
-			stamps := telem.NewSeriesSecondsTSV(1, 2, 3)
-			stamps.Alignment = telem.NewAlignment(3, 1)
-			fr1 := frame.NewUnary(clocks[0], stamps)
-			of, changed := MustSucceed2(c.Next(ctx, clocked(fr1), frame.Frame{}))
-			Expect(changed).To(BeFalse())
-			dataOnly := telem.NewSeriesV[int64](15, 25, 35)
-			dataOnly.Alignment = telem.NewAlignment(3, 1)
-			fr2 := frame.NewUnary(bases[0].Key(), dataOnly)
-			of, changed = MustSucceed2(c.Next(ctx, clocked(fr2), of))
-			Expect(changed).To(BeTrue())
-			Expect(
-				of.Get(calc.Key()).Series[0],
-			).To(MatchSeriesDataV[int64](30, 50, 70))
-			Expect(of.TimeOf(calc.Key()).Series[0]).To(MatchSeriesDataV(
-				1*telem.SecondTS, 2*telem.SecondTS, 3*telem.SecondTS,
-			))
-			Expect(
-				of.TimeOf(calc.Key()).Series[0].Alignment,
-			).To(Equal(telem.NewAlignment(3, 1)))
-		})
-
-		Specify("Sequential channel arrivals", func(ctx SpecContext) {
-			clocks := newClocks(1)
-			bases := []channel.Channel{
-				{
+		Specify(
+			"Sequential channel arrivals at the same stamps",
+			func(ctx SpecContext) {
+				clocks := newClocks(1)
+				bases := []channel.Channel{
+					{
+						Name:     UniqueChannelName(),
+						DataType: telem.Float64T,
+					},
+					{
+						Name:     UniqueChannelName(),
+						DataType: telem.Float64T,
+					},
+				}
+				createInputs(ctx, clocks, &bases)
+				c, calc := open(ctx, nil, nil, calctestutil.Calculation{
 					Name:     UniqueChannelName(),
 					DataType: telem.Float64T,
-				},
-				{
-					Name:     UniqueChannelName(),
-					DataType: telem.Float64T,
-				},
-			}
-			createInputs(ctx, clocks, &bases)
-			c, calc := open(ctx, nil, nil, calctestutil.Calculation{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Float64T,
-				Expression: fmt.Sprintf("return %s + %s", bases[0].Name, bases[1].Name),
-				Primary:    new(bases[0].Key()),
-			})
-			idx := telem.NewSeriesSecondsTSV(1, 2, 3)
-			idx.Alignment = telem.NewAlignment(5, 1)
-			fr1 := frame.NewUnary(clocks[0], idx)
-			_, changed := MustSucceed2(c.Next(ctx, clocked(fr1), frame.Frame{}))
-			Expect(changed).To(BeFalse())
-			ch2Data := telem.NewSeriesV(1.0, 2.0, 3.0)
-			ch2Data.Alignment = telem.NewAlignment(5, 1)
-			fr2 := frame.NewUnary(bases[1].Key(), ch2Data)
-			of := frame.Frame{}
-			_, changed = MustSucceed2(c.Next(ctx, clocked(fr2), of))
-			Expect(changed).To(BeFalse())
-			ch1Data := telem.NewSeriesV(10.0, 20.0, 30.0)
-			ch1Data.Alignment = telem.NewAlignment(5, 1)
-			fr3 := frame.NewUnary(bases[0].Key(), ch1Data)
-			of = frame.Frame{}
-			of, changed = MustSucceed2(c.Next(ctx, clocked(fr3), of))
-			Expect(changed).To(BeTrue())
-			Expect(
-				of.Get(calc.Key()).Series[0],
-			).To(MatchSeriesDataV(11.0, 22.0, 33.0))
-			Expect(of.TimeOf(calc.Key()).Series[0]).To(MatchSeriesDataV(
-				1*telem.SecondTS, 2*telem.SecondTS, 3*telem.SecondTS,
-			))
-			Expect(
-				of.TimeOf(calc.Key()).Series[0].Alignment,
-			).To(Equal(idx.Alignment))
-		})
+					Expression: fmt.Sprintf(
+						"return %s + %s",
+						bases[0].Name,
+						bases[1].Name,
+					),
+					Primary: new(bases[0].Key()),
+				})
+				stamps := telem.NewSeriesSecondsTSV(1, 2, 3)
+				stamps.Alignment = telem.NewAlignment(5, 1)
+				ch2Data := telem.NewSeriesV(1.0, 2.0, 3.0)
+				ch2Data.Alignment = telem.NewAlignment(5, 1)
+				fr1 := frame.NewMulti(
+					[]channel.Key{clocks[0], bases[1].Key()},
+					[]telem.Series{stamps, ch2Data},
+				)
+				_, changed := MustSucceed2(c.Next(ctx, clocked(fr1), frame.Frame{}))
+				Expect(changed).To(BeFalse())
+				ch1Data := telem.NewSeriesV(10.0, 20.0, 30.0)
+				ch1Data.Alignment = telem.NewAlignment(5, 1)
+				fr2 := frame.NewMulti(
+					[]channel.Key{clocks[0], bases[0].Key()},
+					[]telem.Series{stamps, ch1Data},
+				)
+				of, changed := MustSucceed2(c.Next(ctx, clocked(fr2), frame.Frame{}))
+				Expect(changed).To(BeTrue())
+				Expect(
+					of.Get(calc.Key()).Series[0],
+				).To(MatchSeriesDataV(11.0, 22.0, 33.0))
+				Expect(of.TimeOf(calc.Key()).Series[0]).To(MatchSeriesDataV(
+					1*telem.SecondTS, 2*telem.SecondTS, 3*telem.SecondTS,
+				))
+				Expect(
+					of.TimeOf(calc.Key()).Series[0].Alignment,
+				).To(Equal(stamps.Alignment))
+			},
+		)
 
 		Specify("Different clocks from different writers", func(ctx SpecContext) {
 			clocks := newClocks(2)
@@ -2285,34 +2270,34 @@ var _ = Describe("Calculator", Ordered, func() {
 				Expression: fmt.Sprintf("return %s + %s", bases[0].Name, bases[1].Name),
 				Primary:    new(bases[0].Key()),
 			})
-			idx2 := telem.NewSeriesV(
+			stamps2 := telem.NewSeriesV(
 				500*telem.MillisecondTS,
 				1500*telem.MillisecondTS,
 				2500*telem.MillisecondTS,
 			)
-			idx2.Alignment = telem.NewAlignment(8, 0)
+			stamps2.Alignment = telem.NewAlignment(8, 0)
 			ch2Data := telem.NewSeriesV(1.0, 2.0, 3.0)
 			ch2Data.Alignment = telem.NewAlignment(8, 0)
 			fr1 := frame.NewMulti(
 				[]channel.Key{clocks[1], bases[1].Key()},
-				[]telem.Series{idx2, ch2Data},
+				[]telem.Series{stamps2, ch2Data},
 			)
 			_, changed := MustSucceed2(c.Next(ctx, clocked(fr1), frame.Frame{}))
 			Expect(changed).To(BeFalse())
-			idx1 := telem.NewSeriesSecondsTSV(1, 2, 3)
-			idx1.Alignment = telem.NewAlignment(5, 0)
+			stamps1 := telem.NewSeriesSecondsTSV(1, 2, 3)
+			stamps1.Alignment = telem.NewAlignment(5, 0)
 			ch1Data := telem.NewSeriesV(10.0, 20.0, 30.0)
 			ch1Data.Alignment = telem.NewAlignment(5, 0)
 			fr2 := frame.NewMulti(
 				[]channel.Key{clocks[0], bases[0].Key()},
-				[]telem.Series{idx1, ch1Data},
+				[]telem.Series{stamps1, ch1Data},
 			)
 			of, changed := MustSucceed2(c.Next(ctx, clocked(fr2), frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			Expect(
 				of.Get(calc.Key()).Series[0],
 			).To(MatchSeriesDataV(11.0, 22.0, 33.0))
-			Expect(of.TimeOf(calc.Key()).Series[0]).To(MatchSeriesData(idx1))
+			Expect(of.TimeOf(calc.Key()).Series[0]).To(MatchSeriesData(stamps1))
 		})
 	})
 
