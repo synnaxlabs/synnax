@@ -186,7 +186,7 @@ func (s *Service) NewStreamWriter(
 }
 
 // NewTimedStreamWriter returns a writer as NewStreamWriter does, and also the clock
-// that storage picked for each stored channel of the writer with no index channel.
+// that storage picked for each stored channel of the writer.
 func (s *Service) NewTimedStreamWriter(
 	ctx context.Context,
 	cfg WriterConfig,

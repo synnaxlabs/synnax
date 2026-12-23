@@ -139,6 +139,9 @@ struct Header {
     std::vector<std::vector<std::uint32_t>> time_groups;
 };
 
+/// @returns the data type of each channel of header, by key.
+std::unordered_map<std::uint32_t, x::telem::DataType> types_of(const Header &header);
+
 /// @returns the earliest time in fr, or the earliest time range start of its series
 /// when it holds no time, or std::nullopt when it has none.
 std::optional<x::telem::Timestamp> first_timestamp(const x::telem::Frame &fr);
@@ -165,12 +168,35 @@ std::vector<std::uint32_t> group_map(const Header &from, const Header &to);
 /// x::telem::NO_GROUP.
 x::telem::Frame remap(const x::telem::Frame &fr, const std::vector<std::uint32_t> &map);
 
-/// @returns the position in fr of the channel whose stored times tell whether the Core
-/// holds the samples of the time group group in fr: the first of the group with a fixed
-/// sample size, as it costs the least to read, or else its first. std::nullopt when fr
-/// holds no channel of the group.
+/// @returns the position in fr of the channel to read the stored data of the time group
+/// group by: the first of the group with a fixed sample size, as it costs the least to
+/// read, or else its first. std::nullopt when fr holds no channel of the group.
 std::optional<std::size_t>
 group_channel(const x::telem::Frame &fr, std::uint32_t group);
+
+/// @brief the first time of a channel in a frame.
+struct ChannelTime {
+    std::uint32_t channel = 0;
+    x::telem::Timestamp time;
+};
+
+/// @returns the times that show whether the Core holds fr: for each channel of a time
+/// group, the first time of the group.
+std::vector<ChannelTime> frame_times(const x::telem::Frame &fr);
+
+/// @brief checks which frames the Core holds. It holds a frame when it stores each time
+/// of the frame on its channel. It does not hold a frame with no time.
+/// @param frames the times of each frame, from frame_times.
+/// @param read reads the times that the Core stores on a channel within bounds, in
+/// order. Called at most once for each channel.
+/// @returns true for each frame that the Core holds, or the first error of read.
+std::pair<std::vector<bool>, x::errors::Error> held_frames(
+    const std::vector<std::vector<ChannelTime>> &frames,
+    const std::function<std::pair<std::vector<x::telem::Timestamp>, x::errors::Error>(
+        std::uint32_t channel,
+        x::telem::TimeRange bounds
+    )> &read
+);
 
 /// @brief a segment file that the spool set aside because it failed its checks.
 struct BadSegment {

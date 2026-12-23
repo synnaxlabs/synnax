@@ -28,28 +28,15 @@ import (
 
 var _ = Describe("One clock check", func() {
 	var (
-		db        *testDB
-		idx, data cesium.ChannelKey
-		keys      []cesium.ChannelKey
+		db   *testDB
+		data cesium.ChannelKey
+		keys []cesium.ChannelKey
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenDBOnFS(ctx, FileSystems["memFS"]())
-		idx, data = db.createIndexed(ctx, telem.Int64T)
-		keys = []cesium.ChannelKey{idx, data}
+		data = db.createStored(ctx, telem.Int64T)
+		keys = []cesium.ChannelKey{data}
 	})
-	fr := func(stamps []telem.TimeStamp, values ...int64) cesium.Frame {
-		return telem.MultiFrame(keys, []telem.Series{
-			telem.NewSeries(stamps),
-			telem.NewSeries(values),
-		})
-	}
-	secs := func(s ...int64) []telem.TimeStamp {
-		out := make([]telem.TimeStamp, len(s))
-		for i, v := range s {
-			out[i] = telem.TimeStamp(v) * telem.SecondTS
-		}
-		return out
-	}
 	openFramer := func(ctx SpecContext, cfg writer.Config) *writer.Writer {
 		GinkgoHelper()
 		w := MustSucceed(db.svc.Open(ctx, cfg))
@@ -66,8 +53,9 @@ var _ = Describe("One clock check", func() {
 			EnableAutoCommit: new(false),
 			Sync:             new(true),
 		})
-		Expect(w.Write(frame.NewFromStorage(fr(secs(10, 11, 12, 13), 1, 2, 3, 4)))).
-			To(BeTrue())
+		Expect(w.Write(
+			clockedFrame(w, channel.KeysFromUint32(keys), 10, 11, 12, 13),
+		)).To(BeTrue())
 		Eventually(db.writes.Outlet()).Should(Receive())
 		end, authorized := MustSucceed2(w.Commit())
 		Expect(authorized).To(BeTrue())
@@ -85,7 +73,7 @@ var _ = Describe("One clock check", func() {
 					Start:          10 * telem.SecondTS,
 				},
 			)
-			persisted := MustSucceed(p.Write(ctx, fr(secs(10, 11, 12), 1, 2, 3)))
+			persisted := MustSucceed(p.Write(ctx, p.frame(keys, 10, 11, 12)))
 			MustSucceed(p.Commit(ctx))
 			Expect(p.Close()).To(Succeed())
 			s := db.mustOpenWriter(ctx, storageConfig{
@@ -94,7 +82,7 @@ var _ = Describe("One clock check", func() {
 				Start:          20 * telem.SecondTS,
 				Mode:           writer.ModeStreamOnly,
 			})
-			streamed := MustSucceed(s.Write(ctx, fr(secs(20, 21), 4, 5)))
+			streamed := MustSucceed(s.Write(ctx, s.frame(keys, 20, 21)))
 			a1 := persisted.Get(data).Series[0].Alignment
 			a2 := streamed.Get(data).Series[0].Alignment
 			Expect(a2.DomainIndex()).ToNot(
@@ -107,8 +95,8 @@ var _ = Describe("One clock check", func() {
 	)
 
 	It(
-		"Should report a stream-only end of domain over an index that another writer "+
-			"controls as not authorized",
+		"Should report a stream-only end of domain of a channel that another "+
+			"writer controls as not authorized",
 		func(ctx SpecContext) {
 			db.mustOpenWriter(ctx, storageConfig{
 				ControlSubject: control.Subject{Key: "holder", Name: "holder"},
@@ -125,12 +113,12 @@ var _ = Describe("One clock check", func() {
 				EnableAutoCommit: new(false),
 				Sync:             new(true),
 			})
-			Expect(s.EndDomain(channel.Keys{channel.Key(idx)})).To(BeFalse())
+			Expect(s.EndDomain(clocksOf(s, channel.KeysFromUint32(keys)))).To(BeFalse())
 		},
 	)
 
 	It(
-		"Should stream nothing of a group whose index a stream-only writer does not "+
+		"Should stream nothing of a group that a stream-only writer does not "+
 			"control",
 		func(ctx SpecContext) {
 			db.mustOpenWriter(ctx, storageConfig{
@@ -144,57 +132,57 @@ var _ = Describe("One clock check", func() {
 				Channels:       keys,
 				Start:          10 * telem.SecondTS,
 				Mode:           writer.ModeStreamOnly,
-				Authorities:    []control.Authority{50, 200},
+				Authorities:    []control.Authority{50},
 			})
-			written, err := s.Write(ctx, fr(secs(10, 11), 1, 2))
+			written, err := s.Write(ctx, s.frame(keys, 10, 11))
 			Expect(err).To(MatchError(control.ErrUnauthorized))
 			Expect(written.Get(data).Len()).To(
 				BeZero(),
-				"streamed %v of a group whose index the writer lacks",
+				"streamed %v of a channel that the writer lacks",
 				written.Get(data).Series,
 			)
+			Expect(written.Get(s.clock(data)).Len()).To(BeZero())
 		},
 	)
 
 	DescribeTable(
 		"Should refuse an invalid frame of stored channels in stream-only mode",
-		func(ctx SpecContext, bad func() cesium.Frame, msg string) {
+		func(ctx SpecContext, data telem.Series, timed bool, msg string) {
 			s := db.mustOpenWriter(ctx, storageConfig{
 				ControlSubject: testSubject,
 				Channels:       keys,
 				Start:          10 * telem.SecondTS,
 				Mode:           writer.ModeStreamOnly,
 			})
-			_, err := s.Write(ctx, bad())
+			clock, key := s.clock(keys[0]), keys[0]
+			fr := telem.UnaryFrame(key, data)
+			if timed {
+				fr = telem.MultiFrame(
+					[]cesium.ChannelKey{clock, key},
+					[]telem.Series{telem.NewSeriesSecondsTSV(10, 11), data},
+				)
+			}
+			_, err := s.Write(ctx, fr)
 			Expect(err).To(MatchError(validate.ErrValidation))
 			Expect(err).To(MatchError(ContainSubstring(msg)))
 		},
 		Entry(
 			"wrong data type",
-			func() cesium.Frame {
-				return telem.MultiFrame(keys, []telem.Series{
-					telem.NewSeriesSecondsTSV(10, 11),
-					telem.NewSeriesV[float64](1, 2),
-				})
-			},
+			telem.NewSeriesV[float64](1, 2),
+			true,
 			"invalid data type, expected int64, got float64",
 		),
 		Entry(
 			"series of different lengths",
-			func() cesium.Frame {
-				return telem.MultiFrame(keys, []telem.Series{
-					telem.NewSeriesSecondsTSV(10, 11, 12),
-					telem.NewSeriesV[int64](1, 2),
-				})
-			},
+			telem.NewSeriesV[int64](1, 2, 3),
+			true,
 			"frame must have the same length for all series",
 		),
 		Entry(
-			"no index series",
-			func() cesium.Frame {
-				return telem.UnaryFrame(data, telem.NewSeriesV[int64](1, 2))
-			},
-			"received no data for index channel",
+			"no time",
+			telem.NewSeriesV[int64](1, 2),
+			false,
+			"has no time in the write",
 		),
 	)
 
@@ -210,7 +198,7 @@ var _ = Describe("One clock check", func() {
 					Start:          10 * telem.SecondTS,
 				},
 			)
-			MustSucceed(p.Write(ctx, fr(secs(10, 11, 12), 1, 2, 3)))
+			MustSucceed(p.Write(ctx, p.frame(keys, 10, 11, 12)))
 			MustSucceed(p.Commit(ctx))
 			Expect(p.Close()).To(Succeed())
 			s := MustSucceed(db.OpenWriter(ctx, storageConfig{
@@ -219,15 +207,11 @@ var _ = Describe("One clock check", func() {
 				Start:          11 * telem.SecondTS,
 				Mode:           writer.ModeStreamOnly,
 			}))
-			MustSucceed(s.Write(ctx, fr(secs(11, 12), 7, 8)))
+			MustSucceed(s.Write(ctx, s.frame(keys, 11, 12)))
 			MustSucceed(s.Commit(ctx))
 			Expect(s.Close()).To(Succeed())
-			stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data)
-			values := make([]int64, 0, 3)
-			for _, sr := range stored.Series {
-				values = append(values, sr.Unmarshal[int64]()...)
-			}
-			Expect(values).To(Equal([]int64{1, 2, 3}))
+			Expect(db.values(ctx, telem.TimeRangeMax, data)).
+				To(Equal([]int64{10, 11, 12}))
 		},
 	)
 
@@ -239,7 +223,7 @@ var _ = Describe("One clock check", func() {
 			Start:          10 * telem.SecondTS,
 			Authorities:    []control.Authority{100},
 		})
-		sw := MustSucceed(db.svc.NewStream(ctx, writer.Config{
+		sw, clocks := MustSucceed2(db.svc.NewTimedStream(ctx, writer.Config{
 			ControlSubject:   control.Subject{Key: "failing", Name: "failing"},
 			Keys:             channel.KeysFromUint32(keys),
 			Start:            10 * telem.SecondTS,
@@ -253,7 +237,13 @@ var _ = Describe("One clock check", func() {
 		sw.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 		req.Inlet() <- writer.Request{
 			Command: writer.CommandWrite,
-			Frame:   frame.NewFromStorage(fr(secs(12, 11), 1, 2)),
+			Frame: frame.NewMulti(
+				channel.Keys{clocks[channel.Key(data)], channel.Key(data)},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(12, 11),
+					telem.NewSeriesV[int64](1, 2),
+				},
+			),
 		}
 		var r writer.Response
 		Eventually(ctx, res.Outlet()).Should(Receive(&r))
@@ -268,7 +258,7 @@ var _ = Describe("One clock check", func() {
 		Expect(r.Err).To(MatchError(ContainSubstring("index out of order")))
 		req.Close()
 		Eventually(ctx, res.Outlet()).Should(BeClosed())
-		written := MustSucceed(waiting.Write(ctx, fr(secs(20, 21), 1, 2)))
+		written := MustSucceed(waiting.Write(ctx, waiting.frame(keys, 20, 21)))
 		Expect(written.Get(data).Len()).To(Equal(int64(2)))
 	})
 })

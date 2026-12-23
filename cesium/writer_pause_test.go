@@ -388,9 +388,9 @@ var _ = Describe("Pause moves", func() {
 				"it", func(ctx SpecContext) {
 				w := open(ctx, cesium.WriterConfig{}, d1, d2)
 				step(ctx, w, d1, d2)
-				pause(ctx, w, 64, keys(d1), d2)
+				fr := pause(ctx, w, 64, keys(d1), d2)
+				Expect(clockOf(fr, d1)).ToNot(Equal(clockOf(fr, d2)))
 				mustCommit(ctx, w)
-				Expect(w.Clocks()).To(HaveLen(2))
 				at := int64(next)
 				step(ctx, w, d1, d2)
 				_, skipped := writeSkip(ctx, w, func(k cesium.ChannelKey) bool {

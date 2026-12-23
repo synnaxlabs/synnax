@@ -35,7 +35,7 @@ func (p *pacer) part(ctx context.Context) error {
 				continue
 			}
 			cfg := p.cfg
-			cfg.keep, cfg.stored, cfg.modules = set.New(key), nil, nil
+			cfg.keep, cfg.storedTimes, cfg.modules = set.New(key), nil, nil
 			for _, j := range p.chain(i) {
 				cfg.modules = append(cfg.modules, p.modules[j].Module)
 			}

@@ -204,10 +204,10 @@ type pacer struct {
 	// hidden holds the own clocks of the untimed calculations. Their samples stay in
 	// the frames until the alignments of the outputs are set.
 	hidden channel.Keys
-	// storedClocks holds the clocks of the calculations that the stored read sends, so
-	// the pacer does not send their samples again.
-	storedClocks channel.Keys
-	// storedStamps holds the series of storedClocks that the stored read sent for the
+	// storedTimes holds the timestamp channels that the stored read sends. One can be
+	// the clock of a calculation, and the pacer does not send its samples again.
+	storedTimes channel.Keys
+	// storedStamps holds the series of storedTimes that the stored read sent for the
 	// current request.
 	storedStamps framer.Frame
 	bounds       telem.TimeRange
@@ -259,10 +259,10 @@ type pacerConfig struct {
 	// keep holds the requested calculated channels, and untimed the ones among them
 	// that the read takes with no time.
 	keep, untimed set.Set[channel.Key]
-	// stored holds the channels that the stored read sends.
-	stored    set.Set[channel.Key]
-	bounds    telem.TimeRange
-	chunkSize int64
+	// storedTimes holds the timestamp channels that the stored read sends.
+	storedTimes channel.Keys
+	bounds      telem.TimeRange
+	chunkSize   int64
 }
 
 // openPacer opens a pacer with the clocks of cfg's calculations.
@@ -326,10 +326,6 @@ func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 		}
 		if cfg.keep.Contains(m.Channel.Key()) {
 			leads.Add(m.leads...)
-		}
-		if m.Clock != 0 && cfg.stored.Contains(m.Clock) &&
-			!slices.Contains(p.storedClocks, m.Clock) {
-			p.storedClocks = append(p.storedClocks, m.Clock)
 		}
 	}
 	p.leads = leads.Slice()
@@ -593,7 +589,7 @@ func (p *pacer) exec(ctx context.Context, req Request) error {
 	ack := Response{Variant: ResponseVariantAck, Command: req.Command}
 	p.storedStamps = framer.Frame{}
 	if p.storedPipe != nil {
-		clocks := set.New(p.storedClocks...)
+		clocks := set.New(p.storedTimes...)
 		stored := p.storedPipe.ExecFunc(req, func(res Response) error {
 			if len(clocks) > 0 {
 				p.storedStamps = p.storedStamps.Extend(res.Frame.KeepKeys(clocks))
@@ -1027,7 +1023,7 @@ func (p *pacer) emit(fr framer.Frame, sent *bool, send func(framer.Frame) error)
 	if p.apart {
 		fr = p.withStamps(fr)
 	} else {
-		fr = fr.KeepTimed(p.keep, p.untimed, p.hidden).ExcludeKeys(p.storedClocks)
+		fr = fr.KeepTimed(p.keep, p.untimed, p.hidden).ExcludeKeys(p.storedTimes)
 	}
 	if fr.Count() == 0 {
 		return nil

@@ -659,8 +659,8 @@ func sampleCount(n uint64) string {
 
 func toPositions(p ingest.Positions) []Position {
 	positions := make([]Position, 0, len(p))
-	for index, t := range p {
-		positions = append(positions, Position{Index: index, Time: t})
+	for key, t := range p {
+		positions = append(positions, Position{Index: key, Time: t})
 	}
 	slices.SortFunc(positions, func(a, b Position) int {
 		return cmp.Compare(a.Index, b.Index)
