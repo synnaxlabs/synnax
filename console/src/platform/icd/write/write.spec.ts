@@ -29,6 +29,7 @@ const createMessage = (payload: icd.Message["payload"]): icd.Message => ({
   key: uuid.create(),
   name: "command",
   payload,
+  replies: [],
 });
 
 const createJSONMessage = (fields: icd.JSONField[]): icd.Message =>

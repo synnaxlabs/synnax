@@ -116,6 +116,11 @@ inline Message Message::parse(x::json::Parser parser) {
         .name = parser.field<std::string>("name"),
         .payload = parse_payload(parser.child("payload")),
         .cycle_time = parser.field<std::optional<::x::telem::TimeSpan>>("cycle_time"),
+        .replies = parser.field<std::vector<MessageKey>>(
+            "replies",
+            std::vector<MessageKey>{}
+        ),
+        .reply_time = parser.field<std::optional<::x::telem::TimeSpan>>("reply_time"),
     };
     if (!parser.field_has_err("name") && result.name.empty())
         parser.field_err("name", "This field is required");
@@ -128,6 +133,13 @@ inline x::json::json Message::to_json() const {
     j["name"] = this->name;
     j["payload"] = ::synnax::icd::to_json(this->payload);
     if (this->cycle_time.has_value()) j["cycle_time"] = this->cycle_time->nanoseconds();
+    {
+        auto arr = x::json::json::array();
+        for (const auto &item: this->replies)
+            arr.push_back(item.to_json());
+        j["replies"] = arr;
+    }
+    if (this->reply_time.has_value()) j["reply_time"] = this->reply_time->nanoseconds();
     return j;
 }
 

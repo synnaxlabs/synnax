@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
@@ -274,6 +275,31 @@ var _ = Describe("Import", func() {
 		oldTemp := text.Messages[0].Payload.FieldBases()[0].Key
 		Expect(fieldNamed(m, "temp").Key).To(Equal(oldTemp))
 		Expect(fieldNamed(m, "rh").Key).ToNot(Equal(oldTemp))
+	})
+
+	It("Should keep the replies and the reply time of each matched message", func(
+		ctx SpecContext,
+	) {
+		reading := binaryMessage("Reading", binaryField("value", 0, 8))
+		reading.Key = uuid.New()
+		status := binaryMessage("Status", binaryField("code", 0, 8))
+		status.Key = uuid.New()
+		query := binaryMessage("Query", binaryField("id", 0, 8))
+		query.Key = uuid.New()
+		query.Replies = []icd.MessageKey{reading.Key, status.Key}
+		query.ReplyTime = new(50 * telem.Millisecond)
+		polled := icd.ICD{
+			Name:     "Polled",
+			Messages: []icd.Message{query, reading, status},
+		}
+		Expect(svc.NewWriter(tx).Create(ctx, &polled)).To(Succeed())
+		res := MustSucceed(importICD(ctx, polled.Key, icd.ImportFormatCSV,
+			"message,field,start_bit,bit_length\nQuery,id,0,8\nReading,value,0,8\n",
+		))
+		m := messageNamed(res.Messages, "Query")
+		Expect(m.Replies).To(Equal([]icd.MessageKey{reading.Key}))
+		Expect(m.ReplyTime).To(HaveValue(Equal(50 * telem.Millisecond)))
+		Expect(retrieveICD(ctx, svc, tx, polled.Key)).To(Equal(res))
 	})
 
 	It("Should reject data that does not parse", func(ctx SpecContext) {

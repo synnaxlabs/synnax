@@ -218,9 +218,11 @@ var _ = Describe("Codec", func() {
 							},
 						}},
 						CycleTime: new(telem.TimeSpan(18)),
+						Replies:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812")},
+						ReplyTime: new(telem.TimeSpan(20)),
 					},
 				},
-				Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_19"}}),
+				Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_21"}}),
 			}),
 			Entry("zero values", v1.ICD{
 				Key:      uuid.Nil(),
@@ -394,6 +396,8 @@ var _ = Describe("Codec", func() {
 					},
 				}},
 				CycleTime: new(telem.TimeSpan(15)),
+				Replies:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f")},
+				ReplyTime: new(telem.TimeSpan(17)),
 			}),
 			Entry("zero values", v1.Message{
 				Key:  uuid.Nil(),
@@ -404,6 +408,27 @@ var _ = Describe("Codec", func() {
 					Fields:     []v1.BinaryField{},
 				}},
 				CycleTime: nil,
+				Replies:   []uuid.UUID{},
+				ReplyTime: nil,
+			}),
+			Entry("empty collections", v1.Message{
+				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Name: "test_2",
+				Payload: v1.Payload{Variant: v1.BinaryPayload{
+					Length: new(uint16(5)),
+					Identifier: new(v1.Identifier{Variant: v1.CANIdentifier{
+						ID:              7,
+						Extended:        true,
+						Fd:              false,
+						BitrateSwitched: true,
+						Mask:            new(uint32(11)),
+						Transport:       v1.Transport{Variant: v1.FrameTransport{}},
+					}}),
+					Fields: []v1.BinaryField{},
+				}},
+				CycleTime: new(telem.TimeSpan(14)),
+				Replies:   []uuid.UUID{},
+				ReplyTime: new(telem.TimeSpan(16)),
 			}),
 		)
 	})
@@ -843,9 +868,11 @@ func BenchmarkEncodeDecodeICD(b *testing.B) {
 					},
 				}},
 				CycleTime: new(telem.TimeSpan(18)),
+				Replies:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812")},
+				ReplyTime: new(telem.TimeSpan(20)),
 			},
 		},
-		Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_19"}}),
+		Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_21"}}),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -952,6 +979,8 @@ func BenchmarkEncodeDecodeMessage(b *testing.B) {
 			},
 		}},
 		CycleTime: new(telem.TimeSpan(15)),
+		Replies:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f")},
+		ReplyTime: new(telem.TimeSpan(17)),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1543,9 +1572,11 @@ func FuzzDecodeICD(f *testing.F) {
 						},
 					}},
 					CycleTime: new(telem.TimeSpan(18)),
+					Replies:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812")},
+					ReplyTime: new(telem.TimeSpan(20)),
 				},
 			},
-			Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_19"}}),
+			Framing: new(v1.Framing{Variant: v1.DelimitedFraming{Delimiter: "test_21"}}),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1895,6 +1926,8 @@ func FuzzDecodeMessage(f *testing.F) {
 				},
 			}},
 			CycleTime: new(telem.TimeSpan(15)),
+			Replies:   []uuid.UUID{uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f")},
+			ReplyTime: new(telem.TimeSpan(17)),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1912,6 +1945,34 @@ func FuzzDecodeMessage(f *testing.F) {
 				Fields:     []v1.BinaryField{},
 			}},
 			CycleTime: nil,
+			Replies:   []uuid.UUID{},
+			ReplyTime: nil,
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v1.Message{
+			Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Name: "test_2",
+			Payload: v1.Payload{Variant: v1.BinaryPayload{
+				Length: new(uint16(5)),
+				Identifier: new(v1.Identifier{Variant: v1.CANIdentifier{
+					ID:              7,
+					Extended:        true,
+					Fd:              false,
+					BitrateSwitched: true,
+					Mask:            new(uint32(11)),
+					Transport:       v1.Transport{Variant: v1.FrameTransport{}},
+				}}),
+				Fields: []v1.BinaryField{},
+			}},
+			CycleTime: new(telem.TimeSpan(14)),
+			Replies:   []uuid.UUID{},
+			ReplyTime: new(telem.TimeSpan(16)),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

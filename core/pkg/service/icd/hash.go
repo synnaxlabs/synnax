@@ -60,6 +60,25 @@ func HashMessage(
 	return nil
 }
 
+// HashReplies writes to h the replies and the reply time of the message of ic with key,
+// which a task that sends the message as a request waits for, so an edit to either
+// changes the hash. It writes only that the message is absent when ic lacks it.
+func HashReplies(h *content.Hash, ic ICD, key MessageKey) {
+	m, ok := ic.Message(key)
+	h.Bool(ok)
+	if !ok {
+		return
+	}
+	h.Len(len(m.Replies))
+	for _, r := range m.Replies {
+		h.String(r.String())
+	}
+	h.Bool(m.ReplyTime != nil)
+	if m.ReplyTime != nil {
+		h.Uint(uint64(*m.ReplyTime))
+	}
+}
+
 // HashChannelTypes writes to h the data type of each channel of keys, read through snap
 // with channels, so a change to the data type of a bound channel changes the hash. For
 // a key with no channel, it writes only that the channel is absent.

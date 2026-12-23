@@ -1367,6 +1367,16 @@ const messageZSchema = z.object({
    * the protocol states none.
    */
   cycleTime: telem.timeSpanZ.optional(),
+  /**
+   * replies are the keys of the messages of the ICD that answer the message when a task
+   * sends it as a request. Empty when no message answers it.
+   */
+  replies: messageKeyZ.array().default(() => []),
+  /**
+   * replyTime is the longest time that the device takes to answer the message. When
+   * absent a task waits 100 ms.
+   */
+  replyTime: telem.timeSpanZ.optional(),
 });
 type MessageZSchema = typeof messageZSchema;
 export interface MessageZ extends MessageZSchema {}

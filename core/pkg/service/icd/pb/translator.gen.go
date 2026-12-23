@@ -315,10 +315,15 @@ func MessageToPB(r icd.Message) (*Message, error) {
 		Name:    r.Name,
 		Key:     r.Key.String(),
 		Payload: payloadVal,
+		Replies: lo.Map(r.Replies, func(u icd.MessageKey, _ int) string { return uuid.UUID(u).String() }),
 	}
 	if r.CycleTime != nil {
 		v := int64(*r.CycleTime)
 		pb.CycleTime = &v
+	}
+	if r.ReplyTime != nil {
+		v := int64(*r.ReplyTime)
+		pb.ReplyTime = &v
 	}
 	return pb, nil
 }
@@ -344,10 +349,28 @@ func MessageFromPB(pb *Message) (icd.Message, error) {
 			return icd.Message{}, err
 		}
 	}
+	r.Replies, err = func() ([]icd.MessageKey, error) {
+		result := make([]icd.MessageKey, len(pb.Replies))
+		for i, s := range pb.Replies {
+			parsed, err := uuid.Parse(s)
+			if err != nil {
+				return nil, err
+			}
+			result[i] = icd.MessageKey(parsed)
+		}
+		return result, nil
+	}()
+	if err != nil {
+		return icd.Message{}, err
+	}
 	r.Name = pb.Name
 	if pb.CycleTime != nil {
 		v := telem.TimeSpan(*pb.CycleTime)
 		r.CycleTime = &v
+	}
+	if pb.ReplyTime != nil {
+		v := telem.TimeSpan(*pb.ReplyTime)
+		r.ReplyTime = &v
 	}
 	defaults.FillGroups(&r)
 	return r, nil

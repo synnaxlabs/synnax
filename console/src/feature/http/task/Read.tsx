@@ -522,6 +522,7 @@ const Endpoints: FC<EndpointsProps> = ({
       key: uuid.create(),
       name: messageName(ep, held),
       payload: { format: "json", fields: [] },
+      replies: [],
     };
     let icdKey: icd.Key;
     if (format == null) {

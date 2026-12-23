@@ -195,12 +195,24 @@ func framed(w write.Write) write.Write {
 	return w
 }
 
-// writeAt returns the write of wm of the ICD with key, at targets.i of a config.
+// writeAt returns the write of wm of the ICD with key, at targets.i.message of a
+// config.
 func writeAt(i int, key icd.Key, wm icd.WriteMessage) write.Write {
 	return write.Write{
-		Path:    []string{"targets", strconv.Itoa(i)},
+		Path:    []string{"targets", strconv.Itoa(i), "message"},
 		ICD:     key,
 		Message: wm,
+	}
+}
+
+// requestOf returns wm of the ICD with key as a request at entries.0.requests.0.message
+// of a config.
+func requestOf(key icd.Key, wm icd.WriteMessage) write.Write {
+	return write.Write{
+		Path:    []string{"entries", "0", "requests", "0", "message"},
+		ICD:     key,
+		Message: wm,
+		Request: true,
 	}
 }
 
@@ -293,6 +305,69 @@ var _ = Describe("Resolver", func() {
 					"no field on a channel"))
 			},
 		)
+
+		Describe("A request", func() {
+			It("Should accept a request that gives each field with no default a value",
+				func(ctx SpecContext) {
+					Expect(check(ctx, requestOf(given.Key,
+						writeOf(setpoint, fixed(temp, icd.FloatWriteValue{Value: 5})),
+					))).To(Succeed())
+				},
+			)
+
+			It("Should accept a request with no bindings of a message that needs none",
+				func(ctx SpecContext) {
+					Expect(check(ctx, requestOf(given.Key, writeOf(ping)))).
+						To(Succeed())
+				},
+			)
+
+			It("Should refuse a request that puts a field on a channel", func(
+				ctx SpecContext,
+			) {
+				Expect(check(ctx, requestOf(given.Key,
+					writeOf(setpoint, bind(temp)),
+				))).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(
+						"entries.0.requests.0.message.bindings.0: field temp of "+
+							"a request takes a value, not a channel",
+					),
+				))
+			})
+
+			It("Should refuse a request that leaves a field with no value and no "+
+				"default", func(ctx SpecContext) {
+				Expect(check(ctx, requestOf(given.Key, writeOf(setpoint)))).
+					To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError("entries.0.requests.0.message.bindings."+
+							temp.Base().Key.String()+": message Setpoint: field temp "+
+							"needs a value or a default"),
+					))
+			})
+
+			It("Should refuse a value that does not fit its field", func(
+				ctx SpecContext,
+			) {
+				Expect(check(ctx, requestOf(given.Key,
+					writeOf(
+						setpoint,
+						fixed(temp, icd.FloatWriteValue{Value: 5}),
+						fixed(mode, icd.FloatWriteValue{Value: 1}),
+					),
+				))).To(MatchError("entries.0.requests.0.message.bindings.1.value: " +
+					"field mode of kind string needs a value of its kind"))
+			})
+
+			It("Should refuse a message that the ICD lacks", func(ctx SpecContext) {
+				Expect(
+					check(ctx, requestOf(given.Key, writeOf(jsonMessage("Gone")))),
+				).
+					To(MatchError(`entries.0.requests.0.message.message: the ICD ` +
+						given.Name + ` does not have the message`))
+			})
+		})
 
 		Describe("A field with a zero scale", func() {
 			flat := withScale(
@@ -831,6 +906,9 @@ var _ = Describe("Resolver", func() {
 			Entry("a write of a message that does not exist", func() write.Write {
 				return writeAt(0, stored.Key, writeOf(jsonMessage("Gone")))
 			}),
+			Entry("a request with no bindings", func() write.Write {
+				return requestOf(stored.Key, writeOf(tagged))
+			}),
 		)
 	})
 
@@ -1027,6 +1105,50 @@ var _ = Describe("Resolver", func() {
 			Expect(sum(ctx, w)).To(Equal(before))
 			setOpen(2, "Opened")
 			Expect(sum(ctx, w)).ToNot(Equal(before))
+		})
+
+		Describe("A request", func() {
+			// setReply sets the value at segments of the message m of stored.
+			setReply := func(
+				ctx context.Context,
+				m icd.Message,
+				value any,
+				segments ...string,
+			) {
+				GinkgoHelper()
+				path := append([]string{"messages", m.Key.String()}, segments...)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return icdSvc.NewWriter(tx).Apply(ctx, stored.Key, icd.NewSetAction(
+						icd.SetPayload{Path: path, Value: value},
+					))
+				})).To(Succeed())
+			}
+
+			It("Should change when the replies of the request message change", func(
+				ctx SpecContext,
+			) {
+				w := requestOf(stored.Key, writeOf(setpoint))
+				before := sum(ctx, w)
+				setReply(ctx, setpoint, []string{tagged.Key.String()}, "replies")
+				Expect(sum(ctx, w)).ToNot(Equal(before))
+			})
+
+			It("Should change when the reply time of the request message changes",
+				func(ctx SpecContext) {
+					w := requestOf(stored.Key, writeOf(setpoint))
+					before := sum(ctx, w)
+					setReply(ctx, setpoint, int64(50*telem.Millisecond), "reply_time")
+					Expect(sum(ctx, w)).ToNot(Equal(before))
+				},
+			)
+
+			It("Should not change when the reply time of a message that a write "+
+				"sends changes", func(ctx SpecContext) {
+				w := writeAt(0, stored.Key, writeOf(setpoint, bind(temp)))
+				before := sum(ctx, w)
+				setReply(ctx, setpoint, int64(50*telem.Millisecond), "reply_time")
+				Expect(sum(ctx, w)).To(Equal(before))
+			})
 		})
 
 		It("Should fail for an ICD that does not exist", func(ctx SpecContext) {
