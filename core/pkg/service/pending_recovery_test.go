@@ -192,8 +192,13 @@ var _ = Describe("Start on storage that cannot add to its log", func() {
 			telem.TimeSpanMax,
 		) {
 			fr := it.Value()
-			samples = append(samples, fr.Get(key).Series...)
-			times = append(times, fr.Times()...)
+			frTimes := fr.Times()
+			for i, k := range fr.RawKeys() {
+				if k == key {
+					samples = append(samples, fr.RawSeriesAt(i))
+					times = append(times, frTimes[i])
+				}
+			}
 		}
 		return samples, times
 	}
