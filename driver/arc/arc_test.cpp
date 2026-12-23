@@ -1344,6 +1344,9 @@ TEST(ArcErrorHandling, NodeWarningSendsItsOwnMessage) {
     idx_series.alignment = x::telem::Alignment(1, 0);
     auto value_series = x::telem::Series(std::vector<double>{1, 2, 3, 4});
     value_series.alignment = x::telem::Alignment(1, 0);
+    // The mock streamer stands in for the Core, which stamps each series' clock.
+    idx_series.clock = io.input_idx.key;
+    value_series.clock = io.input_idx.key;
     fr.emplace(io.input_idx.key, std::move(idx_series));
     fr.emplace(io.input_ch.key, std::move(value_series));
     input_frames->push_back(std::move(fr));
