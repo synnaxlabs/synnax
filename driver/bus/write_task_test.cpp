@@ -27,6 +27,7 @@
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/sync/list.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
@@ -89,9 +90,7 @@ command(const synnax::channel::Key key, const std::string &name) {
 
 /// @brief Wire keeps the bytes of each write that a Port takes.
 struct Wire {
-    std::vector<std::string> writes;
-    /// @brief written is true once writes holds a write.
-    std::atomic<bool> written = false;
+    x::sync::List<std::string> writes;
     /// @brief err is the error of each write, which then keeps no bytes.
     x::errors::Error err;
 };
@@ -114,8 +113,7 @@ public:
         x::telem::TimeSpan /*timeout*/
     ) override {
         if (this->wire->err) return this->wire->err;
-        this->wire->writes.emplace_back(data.begin(), data.end());
-        this->wire->written = true;
+        this->wire->writes.push_back(std::string(data.begin(), data.end()));
         return x::errors::NIL;
     }
 };
@@ -312,13 +310,10 @@ TEST(Sink, DropsLateCommandOfTargetWithPeriod) {
     ASSERT_TRUE(control.start());
     EXPECT_EVENTUALLY_TRUE(drops->dropped_any.load());
     on->store(true);
-    // The control pipeline can open the device before a send, so the open is no proof
-    // of a send.
-    EXPECT_EVENTUALLY_TRUE(wire->written.load());
+    EXPECT_EVENTUALLY_FALSE(wire->writes.empty());
     control.stop();
     ASSERT_NIL(sink.stop());
-    ASSERT_FALSE(wire->writes.empty());
-    for (const auto &write: wire->writes)
+    for (const auto &write: wire->writes.snapshot())
         EXPECT_EQ(write, "0\n");
 }
 
@@ -437,7 +432,11 @@ TEST(Sink, GivesBackWaitingCommandAfterRefusedCommandOfItsChannel) {
     ASSERT_NIL(sink.write(fr));
     x::telem::Frame pumps(pump.key, x::telem::Series(5.0));
     ASSERT_NIL(sink.write(pumps));
-    EXPECT_EQ(wire->writes, (std::vector<std::string>{"7\n", "1,5\n"}));
+    const auto writes = wire->writes.snapshot();
+    EXPECT_EQ(
+        std::vector<std::string>(writes.begin(), writes.end()),
+        (std::vector<std::string>{"7\n", "1,5\n"})
+    );
     ASSERT_NIL(sink.stop());
 }
 }
