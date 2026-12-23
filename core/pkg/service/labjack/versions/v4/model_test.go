@@ -122,6 +122,66 @@ var _ = Describe("ToModel", func() {
 	})
 })
 
+var _ = Describe("FitReadConfig", func() {
+	configOn := func(dev *device.Key) v4.ReadConfig {
+		return v4.ReadConfig{
+			Device:   dev,
+			Channels: []v4.ReadChannel{analogChannel(12, nil)},
+		}
+	}
+
+	It("Should fit a config with no device as a T7", func(ctx SpecContext) {
+		cfg := configOn(nil)
+		losses := MustSucceed(v4.FitReadConfig(ctx, &cfg, func(
+			context.Context,
+			device.Key,
+		) (device.Model, bool, error) {
+			Fail("asked for the model of a config with no device")
+			return "", false, nil
+		}))
+		Expect(losses).To(ConsistOf(HaveField("Channel", "ai")))
+		Expect(rangeOf(cfg.Channels[0])).To(Equal(10.0))
+	})
+
+	It("Should fit a config with a missing device as a T7", func(ctx SpecContext) {
+		cfg := configOn(new(legacy.TypedKey(legacyKey)))
+		losses := MustSucceed(v4.FitReadConfig(ctx, &cfg, noDevices))
+		Expect(losses).To(ConsistOf(HaveField("Channel", "ai")))
+		Expect(rangeOf(cfg.Channels[0])).To(Equal(10.0))
+	})
+
+	It("Should fit a config to the model of its device", func(ctx SpecContext) {
+		key := legacy.TypedKey(legacyKey)
+		cfg := configOn(&key)
+		var asked device.Key
+		losses := MustSucceed(v4.FitReadConfig(ctx, &cfg, func(
+			_ context.Context,
+			k device.Key,
+		) (device.Model, bool, error) {
+			asked = k
+			return device.ModelT8, true, nil
+		}))
+		Expect(asked).To(Equal(key))
+		Expect(losses).To(ConsistOf(HaveField("Channel", "ai")))
+		Expect(rangeOf(cfg.Channels[0])).To(Equal(11.0))
+	})
+
+	It("Should return the error of the device models and change nothing", func(
+		ctx SpecContext,
+	) {
+		cfg := configOn(new(legacy.TypedKey(legacyKey)))
+		losses, err := v4.FitReadConfig(ctx, &cfg, func(
+			context.Context,
+			device.Key,
+		) (device.Model, bool, error) {
+			return "", false, errors.New("cat")
+		})
+		Expect(err).To(MatchError("cat"))
+		Expect(losses).To(BeNil())
+		Expect(rangeOf(cfg.Channels[0])).To(Equal(12.0))
+	})
+})
+
 var _ = Describe("MigrateReadConfig", func() {
 	It("Should fail when the context gives no device models", func(ctx SpecContext) {
 		Expect(v4.MigrateReadConfig(ctx, v3.ReadConfig{})).Error().
