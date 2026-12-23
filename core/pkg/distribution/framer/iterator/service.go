@@ -13,6 +13,7 @@ import (
 	"context"
 	"sync/atomic"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -108,14 +109,14 @@ func (cfg ServiceConfig) Validate() error {
 // Service is the distribution layer entry point for using iterators within Synnax.
 // Iterators allow for reading chunks of historical data from channels.
 type Service struct {
-	// resolver looks up the index of each channel of a read. Set once at startup via
+	// resolver finds the virtual channels of a read. Set once at startup via
 	// SetChannelResolver; an open fails until it is set.
 	resolver atomic.Pointer[channel.Resolver]
 	cfg      ServiceConfig
 }
 
-// SetChannelResolver injects the resolver that looks up the index of each channel of a
-// read. It must be called before opening iterators.
+// SetChannelResolver injects the resolver that finds the virtual channels of a read. It
+// must be called before opening iterators.
 func (s *Service) SetChannelResolver(r channel.Resolver) { s.resolver.Store(&r) }
 
 // NewService opens a new iterator service using the provided configuration. If the
@@ -161,6 +162,23 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
 		Shutdown:  cancel,
 		WaitGroup: sCtx,
 	}}, nil
+}
+
+// ClockGroups returns keys in groups whose samples in tr are on the same clocks, or in
+// all of the history when tr is zero. The keys with no samples there form one group. The
+// groups are in the order of their first key.
+func (s *Service) ClockGroups(
+	ctx context.Context,
+	keys channel.Keys,
+	tr telem.TimeRange,
+) ([]channel.Keys, error) {
+	stored, err := s.cfg.TS.ClockGroups(ctx, keys.Uint32(), tr)
+	if err != nil {
+		return nil, err
+	}
+	return lo.Map(stored, func(group []cesium.ChannelKey, _ int) channel.Keys {
+		return channel.KeysFromUint32(group)
+	}), nil
 }
 
 // NewStream returns an iterator for reading historical data from channels. The returned
