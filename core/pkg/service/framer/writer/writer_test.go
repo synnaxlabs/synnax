@@ -124,7 +124,7 @@ var _ = Describe("Writer", func() {
 			EnableAutoCommit: new(false),
 			Sync:             new(true),
 		}))
-		var written channel.Keys
+		written := make(channel.Keys, 0, 2*len(keys))
 		for _, key := range keys {
 			written = append(written, timed(fill, key)...)
 		}
