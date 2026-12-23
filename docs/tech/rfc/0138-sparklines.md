@@ -254,9 +254,10 @@ beside the line streams every sample.
 - The pane of a channel that opens in a plot shows its newest value and a plot of its
   last 2 min of data, 144 px high, under the facts. A channel that opens in a log or a
   video view shows no plot. That leaves out a numeric virtual channel that no
-  calculation writes: it stores no samples, so it has no last 2 min to show. The two are
-  one `Value` with a sparkline, as in a table, in a worker view of its own
-  (`value.View`), because the pane has no table to draw it.
+  calculation writes: it stores no samples, so it has no last 2 min to show. A user who
+  may not read the data of the channel sees no plot either. The two are one `Value` with
+  a sparkline, as in a table, in a worker view of its own (`value.View`), because the
+  pane has no table to draw it.
 - A label names the span: "Last 2 min of data". It stays true for a channel that stopped
   long ago, whose plot ends at its newest sample. The number of a stopped channel takes
   the warning color and its line dims, as in a table.

@@ -9,8 +9,8 @@
 
 import "@/feature/channel/Preview.css";
 
-import type { channel } from "@synnaxlabs/client";
-import { Value } from "@synnaxlabs/pluto";
+import { type channel, framer } from "@synnaxlabs/client";
+import { Access, Value } from "@synnaxlabs/pluto";
 import { TimeSpan } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useState } from "react";
 
@@ -26,14 +26,17 @@ export interface PreviewProps {
 /**
  * Shows the newest value and a small plot of a channel. It holds its room from the
  * start, and reads and draws only after it has been mounted for a moment, so a result
- * that the user passes costs nothing.
+ * that the user passes costs nothing. It shows nothing to a user who cannot read the
+ * data of the channel.
  */
-export const Preview = ({ channel }: PreviewProps): ReactElement => {
+export const Preview = ({ channel }: PreviewProps): ReactElement | null => {
+  const canRead = Access.useRetrieveGranted(framer.resourceID(channel.toString()));
   const [settled, setSettled] = useState(false);
   useEffect(() => {
     const timeout = setTimeout(() => setSettled(true), WAIT.milliseconds);
     return () => clearTimeout(timeout);
   }, []);
+  if (!canRead) return null;
   return (
     <div className={CSS.B("channel-preview")}>
       {settled && (

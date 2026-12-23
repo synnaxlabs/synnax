@@ -7,11 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type group, lineplot, log, type Synnax } from "@synnaxlabs/client";
+import {
+  access,
+  channel,
+  framer,
+  type group,
+  lineplot,
+  log,
+  type Synnax,
+  user,
+} from "@synnaxlabs/client";
 import {
   createChannelGroup,
   createPanelProject,
   createTestClient,
+  createTestClientWithPolicy,
   newStoredChannel,
   newVirtualChannel,
 } from "@synnaxlabs/client/testutil";
@@ -170,9 +180,9 @@ describe("channel/search preview", () => {
   const getPreview = (): HTMLElement =>
     getBySelector(document.body, ".console-channel-preview");
 
-  const renderChannelPanes = async (channels: channel.Channel[]) =>
+  const renderChannelPanes = async (channels: channel.Channel[], as: Synnax = client) =>
     await renderPanes({
-      client,
+      client: as,
       listItem: Channel.SEARCH_LIST_ITEMS.channel,
       items: channels.map((ch) => createResource(channel.resourceID(ch.key), ch.name)),
     });
@@ -226,6 +236,29 @@ describe("channel/search preview", () => {
     });
     wait(1);
     expect(getPreview().querySelectorAll("canvas")).toHaveLength(2);
+  });
+
+  it("should show no preview to a user who cannot read the data", async () => {
+    const [readable, hidden] = [
+      await newStoredChannel(client),
+      await newStoredChannel(client),
+    ];
+    const limited = await createTestClientWithPolicy(client, {
+      name: id.create(),
+      objects: [
+        user.TYPE_RESOURCE_ID,
+        access.role.TYPE_RESOURCE_ID,
+        access.policy.TYPE_RESOURCE_ID,
+        channel.TYPE_RESOURCE_ID,
+        framer.resourceID(readable.key.toString()),
+      ],
+      actions: ["retrieve"],
+    });
+    const { highlight } = await renderChannelPanes([readable, hidden], limited);
+    await screen.findByText("No data yet");
+    highlight(1);
+    await screen.findByText("Data");
+    expect(document.querySelector(".console-channel-preview")).toBeNull();
   });
 
   it("should show no preview for a channel that opens in a log", async () => {
