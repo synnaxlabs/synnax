@@ -60,8 +60,7 @@ var _ = Describe("Planned delete", Ordered, func() {
 	It("Should refuse to plan the delete of a built-in channel", func(ctx SpecContext) {
 		builtin := channel.Channel{
 			Name:        UniqueChannelName(),
-			DataType:    telem.TimestampT,
-			IsIndex:     true,
+			DataType:    telem.Float64T,
 			Leaseholder: 1,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
