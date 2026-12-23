@@ -22,9 +22,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/confluence"
@@ -150,24 +148,25 @@ var _ = Describe("Storage stream check", func() {
 		stream.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 		return s
 	}
-	// write writes the stamps 10 to 19 seconds to the index, first in keys, and the
-	// values 0 to 9 to every other channel of keys.
-	write := func(ctx context.Context, dist testutil.Node, keys channel.Keys) {
+	// write writes the values 0 to 9 to each channel of keys at 10 to 19 seconds, and
+	// returns their clock.
+	write := func(
+		ctx context.Context,
+		dist testutil.Node,
+		keys channel.Keys,
+	) channel.Key {
 		GinkgoHelper()
-		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           keys,
-			Start:          10 * telem.SecondTS,
-			Sync:           new(true),
-			ControlSubject: testSubject,
-		}))
-		series := make([]telem.Series, len(keys))
-		series[0] = telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16, 17, 18, 19)
-		for i := range keys[1:] {
-			series[i+1] = telem.NewSeriesV[int64](0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+		values := make([]telem.Series, len(keys))
+		for i := range values {
+			values[i] = telem.NewSeriesV[int64](0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
 		}
-		Expect(w.Write(frame.NewMulti(keys, series))).To(BeTrue())
-		MustCommit(w)
-		Expect(w.Close()).To(Succeed())
+		return writeClocked(
+			ctx,
+			dist,
+			keys,
+			secondStamps(10, 11, 12, 13, 14, 15, 16, 17, 18, 19),
+			values...,
+		)
 	}
 	seconds := func(from, to int) []telem.TimeStamp {
 		var stamps []telem.TimeStamp
@@ -381,15 +380,22 @@ var _ = Describe("Storage stream check", func() {
 	})
 
 	// faulty opens a node whose Cesium reads fail in the directory that the returned
-	// fail names, and whose error logs go to the returned logs. It creates an index and
-	// n data channels on it, writes them, and returns their keys, the index first.
+	// fail names, and whose error logs go to the returned logs. It creates n channels,
+	// writes them, and returns their clock and their keys.
 	faulty := func(
 		ctx context.Context,
 		n int,
 		opts ...cesium.Option,
-	) (testutil.Node, channel.Keys, func(channel.Key), *observer.ObservedLogs) {
+	) (
+		dist testutil.Node,
+		clock channel.Key,
+		keys channel.Keys,
+		fail func(channel.Key),
+		logs *observer.ObservedLogs,
+	) {
 		GinkgoHelper()
-		core, logs := observer.New(zapcore.ErrorLevel)
+		var core zapcore.Core
+		core, logs = observer.New(zapcore.ErrorLevel)
 		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 			ZapLogger: zap.New(core),
 		}))
@@ -406,35 +412,29 @@ var _ = Describe("Storage stream check", func() {
 				append([]cesium.Option{
 					cesium.WithFS(readFaultFS{FS: xfs.NewMem(), failing: failing}),
 					cesium.WithInstrumentation(ins),
+					cesium.WithClockKeys(newClockKeys),
 				}, opts...)...,
 			))),
 		}
 		StartRun(store.Run)
-		dist := testutil.NewNode(ctx, distribution.LayerConfig{
+		dist = testutil.NewNode(ctx, distribution.LayerConfig{
 			Storage:         store,
 			Instrumentation: ins,
 		})
-		idx := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
-			Name:     "check_time",
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		}}))[0]
-		keys := make(channel.Keys, 1, 1+n)
-		keys[0] = idx.Key()
-		for i := range n {
-			data := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
-				Name:       fmt.Sprintf("check_data_%d", i),
-				LocalIndex: idx.LocalKey,
-				DataType:   telem.Int64T,
-			}}))[0]
-			keys = append(keys, data.Key())
+		data := make([]channel.Channel, n)
+		for i := range data {
+			data[i] = channel.Channel{
+				Name:     fmt.Sprintf("check_data_%d", i),
+				DataType: telem.Int64T,
+			}
 		}
-		write(ctx, dist, keys)
-		fail := func(key channel.Key) {
+		keys = channel.KeysFromChannels(MustSucceed(dist.CreateChannels(ctx, data)))
+		clock = write(ctx, dist, keys)
+		fail = func(key channel.Key) {
 			dir := key.String()
 			failing.Store(&dir)
 		}
-		return dist, keys, fail, logs
+		return dist, clock, keys, fail, logs
 	}
 	// failedOnce checks that logs hold one failed read, of the channel key.
 	failedOnce := func(logs *observer.ObservedLogs, key channel.Key) {
@@ -455,11 +455,11 @@ var _ = Describe("Storage stream check", func() {
 	DescribeTable(
 		"Should keep the error of a failed chunk end lookup for Error and Close",
 		func(ctx SpecContext, seek, read iterator.Command) {
-			dist, keys, fail, _ := faulty(ctx, 1, cesium.WithChunkSize(4))
+			dist, clock, keys, fail, _ := faulty(ctx, 1, cesium.WithChunkSize(4))
 			stream := flow(ctx, dist, keys)
 			_, ack := stream.exec(iterator.Request{Command: seek})
 			Expect(ack.Ack).To(BeTrue())
-			fail(keys[0])
+			fail(clock)
 			_, ack = stream.exec(
 				iterator.Request{Command: read, Span: 20 * telem.Second},
 			)
@@ -475,11 +475,11 @@ var _ = Describe("Storage stream check", func() {
 
 	DescribeTable("Should read the other channels when the read of one channel fails",
 		func(ctx SpecContext, span telem.TimeSpan) {
-			dist, keys, fail, logs := faulty(ctx, 2)
+			dist, _, keys, fail, logs := faulty(ctx, 2)
 			stream := flow(ctx, dist, keys)
 			_, ack := stream.exec(iterator.Request{Command: iterator.CommandSeekFirst})
 			Expect(ack.Ack).To(BeTrue())
-			fail(keys[1])
+			fail(keys[0])
 			read, ack := stream.exec(iterator.Request{
 				Command: iterator.CommandNext,
 				Span:    span,
@@ -494,7 +494,7 @@ var _ = Describe("Storage stream check", func() {
 			})
 			Expect(read).To(BeEmpty())
 			Expect(ack.Ack).To(BeFalse())
-			failedOnce(logs, keys[1])
+			failedOnce(logs, keys[0])
 			_, ack = stream.exec(iterator.Request{Command: iterator.CommandError})
 			Expect(ack.Error).To(MatchError(ErrFault))
 			Expect(stream.close()).To(MatchError(ErrFault))

@@ -424,8 +424,9 @@ var _ = Describe("Old commands", func() {
 		Expect(late).To(Equal([]writer.Late{old(auto, 1, 11*s, 13*s)}))
 	})
 
-	It("Should send the new command of a writer that takes its time from a channel that "+
-		"was written in several sessions",
+	It(
+		"Should send the new command of a writer that takes its time from a channel that "+
+			"was written in several sessions",
 		func(ctx SpecContext) {
 			// Cesium cuts the one frame of commands at each session of the source.
 			for _, stamp := range []telem.TimeStamp{10 * s, 12500 * ms} {

@@ -12,7 +12,6 @@ package deleter
 
 import (
 	"context"
-	"slices"
 	"sync/atomic"
 
 	"github.com/samber/lo"
@@ -122,8 +121,8 @@ func (s *Service) unrecordedClocks(
 	return unrecorded, nil
 }
 
-// stored returns the keys of keys that are neither free nor virtual, the data channels
-// first. It returns the cesium.ErrChannelNotFound of a key with no record.
+// stored returns the keys of keys that are neither free nor virtual, in order. It
+// returns the cesium.ErrChannelNotFound of a key with no record.
 func (s *Service) stored(ctx context.Context, keys channel.Keys) (channel.Keys, error) {
 	notFree := lo.Reject(keys, func(k channel.Key, _ int) bool { return k.Free() })
 	if len(notFree) == 0 {
@@ -144,17 +143,8 @@ func (s *Service) stored(ctx context.Context, keys channel.Keys) (channel.Keys, 
 			return nil, channel.Error{Key: k, Err: cesium.ErrChannelNotFound}
 		}
 	}
-	kept := lo.Reject(
+	return lo.Reject(
 		notFree,
 		func(k channel.Key, _ int) bool { return records[k].LeasedVirtual() },
-	)
-	// Storage refuses a delete with the first key whose range a writer holds, and a
-	// writer on a data channel also holds the range of its index. Storage cannot tell
-	// an index with no stamps from a data channel, so the data channels go first, and
-	// the refusal names the channel that the writer controls.
-	data, indexes := lo.FilterReject(
-		kept,
-		func(k channel.Key, _ int) bool { return !records[k].IsIndex },
-	)
-	return slices.Concat(data, indexes), nil
+	), nil
 }
