@@ -196,14 +196,41 @@ var _ = Describe("Update with a Core service", func() {
 			Expect(systemctl.Calls()).To(BeEmpty())
 		})
 
-		It("Should start the service when the output fails after the stop", func() {
+		runFailingOutput := func(args ...string) error {
 			cmd := update.NewCmd(cfg)
 			cmd.SetOut(&failAfter{n: 1})
 			cmd.SetErr(io.Discard)
-			cmd.SetArgs([]string{"--file", next})
-			Expect(cmd.Execute()).To(MatchError(errWrite))
+			cmd.SetArgs(args)
+			return cmd.Execute()
+		}
+
+		It("Should finish the update when the output fails after the stop", func() {
+			systemctl.OnStart(fmt.Sprintf(
+				"printf 0.61.0 > %q",
+				filepath.Join(data, "VERSION"),
+			))
+			Expect(runFailingOutput("--file", next)).To(MatchError(errWrite))
 			Expect(systemctl.Calls()).To(Equal([]string{"stop synnax", "start synnax"}))
+			Expect(coreAt(binary)).To(ContainSubstring("0.61.0"))
 		})
+
+		It("Should start the old Core when the output fails and the update is undone",
+			func() {
+				systemctl.OnStart(fmt.Sprintf(
+					"printf 0.61.0 > %q",
+					filepath.Join(data, "UPDATE_FAILED"),
+				))
+				Expect(runFailingOutput("--file", next)).To(MatchError(HavePrefix(
+					"Update to Core 0.61.0 failed. Core 0.60.0 runs again.",
+				)))
+				Expect(systemctl.Calls()).To(Equal([]string{
+					"stop synnax",
+					"start synnax",
+					"stop synnax",
+					"start synnax",
+				}))
+				Expect(coreAt(binary)).To(ContainSubstring("0.60.0"))
+			})
 
 		It("Should stop waiting at the timeout", func() {
 			Expect(run("--file", next, "--timeout", "500ms")).To(MatchError(
