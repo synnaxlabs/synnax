@@ -494,6 +494,44 @@ var _ = Describe("Purge", func() {
 		Expect(filepath.Join(dir, "cesium", "12")).ToNot(BeAnExistingFile())
 	})
 
+	It("Should remove nothing when storage cannot read which keys an index times",
+		func(ctx SpecContext) {
+			if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+				Skip("only a user other than root on Unix cannot read a file with no " +
+					"read access")
+			}
+			l := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.0.0",
+				LogFileSize: LogFileSize,
+				PartSize:    telem.Byte,
+			}))
+			stop := StartRun(l.Run)
+			var parts []string
+			Eventually(func(g Gomega) {
+				parts = MustSucceed(
+					filepath.Glob(filepath.Join(dir, "cesium", "*.part")),
+				)
+				g.Expect(parts).ToNot(BeEmpty())
+			}).Should(Succeed())
+			stop()
+			Expect(l.Close(ctx)).To(Succeed())
+			for _, part := range parts {
+				Expect(os.Chmod(part, 0)).To(Succeed())
+			}
+			out, err := run("12")
+			Expect(err).To(SatisfyAll(
+				MatchError(cesium.ErrPartReadFailed),
+				MatchError(ContainSubstring("so the purge removes nothing")),
+			))
+			Expect(out).ToNot(ContainSubstring("Removed"))
+			for _, part := range parts {
+				Expect(os.Chmod(part, 0o600)).To(Succeed())
+			}
+			Expect(MustSucceed(run("12"))).
+				To(Equal("Removed the data of channel 12.\n"))
+		})
+
 	It("Should name a key given twice once", func() {
 		Expect(MustSucceed(run("12", "12"))).
 			To(Equal("Removed the data of channel 12.\n"))

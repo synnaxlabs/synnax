@@ -402,48 +402,24 @@ func (e *engine) usedInParts(
 	)
 }
 
-// clockUsers returns, for each clock, the other keys whose segments in the state or
-// whose part records can name it. A part that is not packed counts each key of its
-// clocks. A part that it cannot read goes to the error handler, and the users that only
-// that part names stay out.
-func (e *engine) clockUsers() map[ChannelKey]set.Set[ChannelKey] {
+// clockUsers returns, for each clock, the other keys with samples on it. It reads the
+// records of all keys in one pass. A part that it cannot read goes to the error
+// handler, and the users that only that part names stay out.
+func (e *engine) clockUsers() (map[ChannelKey]set.Set[ChannelKey], error) {
 	users := make(map[ChannelKey]set.Set[ChannelKey])
-	add := func(clock, key ChannelKey) {
-		if clock == key {
-			return
-		}
-		if users[clock] == nil {
-			users[clock] = set.New[ChannelKey]()
-		}
-		users[clock].Add(key)
-	}
-	count := e.register()
-	defer e.unregister(count)
-	for key := range e.state.Keys() {
-		ch := e.loadChannel(key)
-		if ch == nil {
-			continue
-		}
-		for seg := range ch.All() {
-			add(seg.Clock, key)
-		}
-		if ch.Oldest == 0 {
-			continue
-		}
-		clocks, err := e.ckpt.Cache().Clocks(ch)
-		if err != nil {
-			e.errorHandler(errors.Wrapf(
-				err,
-				"failed to read the clocks of channel %d in parts",
-				key,
-			))
-			continue
-		}
-		for _, clock := range clocks {
-			add(clock, key)
-		}
-	}
-	return users
+	return users, e.scanSegments(
+		slices.Sorted(e.state.Keys()),
+		func(key ChannelKey, seg state.Segment) {
+			if seg.Clock == key || seg.Pointers.Len() == 0 {
+				return
+			}
+			if users[seg.Clock] == nil {
+				users[seg.Clock] = set.New[ChannelKey]()
+			}
+			users[seg.Clock].Add(key)
+		},
+		func(state.Part, []*state.Channel) {},
+	)
 }
 
 // clockUsers returns, for each clock in s, the other keys that store a segment on it.

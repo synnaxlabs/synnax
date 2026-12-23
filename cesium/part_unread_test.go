@@ -676,10 +676,7 @@ var _ = Describe("Unread parts", func() {
 			))
 			Expect(r.failures()[failed:]).To(SatisfyAll(
 				Not(BeEmpty()),
-				HaveEach(SatisfyAll(
-					readError(cause),
-					MatchError(ContainSubstring("clocks of channel")),
-				)),
+				HaveEach(readError(cause)),
 			))
 			heal()
 		},
