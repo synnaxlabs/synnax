@@ -132,6 +132,9 @@ type Stop struct {
 	Site
 	// Channel is the channel that goes.
 	Channel Channel
+	// Read is true for a read that no replacement fits, such as a channel that a
+	// function takes. Its program goes on when Channel is kept.
+	Read bool
 	// Writes are the data channels of Channel that the program writes too. With none,
 	// the use is one that no replacement fits.
 	Writes []Write
@@ -155,6 +158,9 @@ type Result struct {
 	// that writes one still holds its key: move it with Retarget once the new channel
 	// has a key.
 	Extra []Channel
+	// Kept are the kept channels that the program still reads, since no replacement
+	// fits.
+	Kept []Channel
 	// Stops are the uses that stay.
 	Stops []Stop
 }

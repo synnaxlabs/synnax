@@ -488,13 +488,13 @@ func (c *conversion) settleCalls() {
 			continue
 		}
 		if p.levels.calls == nil {
-			c.stop(call.site, p, nil)
+			c.stop(call.site, p, nil, false)
 			continue
 		}
 		to := p.levels.calls[i]
 		edits, ok := c.settle(call, to, c.inside(call))
 		if !ok {
-			c.stop(call.site, p, nil)
+			c.stop(call.site, p, nil, false)
 			continue
 		}
 		if len(to) == 0 {
@@ -529,7 +529,7 @@ func (c *conversion) settleEntries() {
 			continue
 		}
 		if p.levels.calls == nil {
-			c.stop(st, p, nil)
+			c.stop(st, p, nil, false)
 			continue
 		}
 		edits := c.rebase(c.levels, c.levels.entries[st.key], p.levels)
