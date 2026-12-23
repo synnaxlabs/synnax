@@ -158,6 +158,38 @@ class Table(ConsolePage):
         inputs = self._open_redline_bands(row, col).locator(".lyra-list__item input")
         return [inputs.nth(i).input_value() for i in range(inputs.count())]
 
+    def show_sparkline(self, row: int, col: int) -> None:
+        """Show the sparkline of a value cell.
+
+        :param row: Row index (0-based)
+        :param col: Column index (0-based)
+        """
+        self._open_style(row, col)
+        toggle = self.page.get_by_label("Visible", exact=True)
+        if not toggle.is_checked():
+            toggle.click()
+
+    def set_value_position(self, row: int, col: int, position: str) -> None:
+        """Pick the place of the number in a value cell that shows a sparkline.
+
+        :param row: Row index (0-based)
+        :param col: Column index (0-based)
+        :param position: The name of the place, such as "Top right"
+        """
+        self._open_style(row, col)
+        self.page.get_by_role("button", name=position, exact=True).click()
+
+    def expect_value_position(self, row: int, col: int, position: str) -> None:
+        """Wait until the form of a value cell shows the place of its number."""
+        self._open_style(row, col)
+        spot = self.page.get_by_role("button", name=position, exact=True)
+        expect(spot).to_have_class(re.compile(r"lyra--selected"))
+
+    def _open_style(self, row: int, col: int) -> None:
+        """Open the style tab of a cell."""
+        self._select_cell(row, col)
+        self.page.get_by_role("tab", name="Style", exact=True).click()
+
     def _open_redline_bands(self, row: int, col: int) -> Locator:
         """Open the redline tab of a cell and return its band list."""
         self._select_cell(row, col)

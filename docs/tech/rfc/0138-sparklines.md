@@ -13,10 +13,10 @@ shape are in §3.2, which was rewritten after it.
 
 A table's value cell can draw the last two minutes of its channel beside its number, and
 the search palette shows the same small plot for the channel it highlights. Both ask the
-client's feed for about one hundred points of a window, with the `points` limit it has
-today. That limit now keeps its promise for a short live window: the Core reduces the
-history, and the client folds live samples in as they stream. The work ships in two pull
-requests: tables, then the palette.
+client's feed for about one hundred points of a window, with the `points` limit. That
+limit now keeps its promise for a short live window: the Core reduces the history, and
+the client folds live samples in as they stream. The work ships in two pull requests:
+tables, then the palette.
 
 ## 1 Motivation
 
@@ -25,8 +25,8 @@ operator opens a line plot to learn that, and a person who searches for a channe
 it by name alone.
 
 The samples a small plot needs are few, but no read gives them cheaply. The `points`
-limit draws a dynamic window of up to 131 s from raw samples only (`Points.rawFrom`,
-`client/ts/src/framer/cache/points/points.ts`), whatever point count it is asked for.
+limit drew a dynamic window of up to 131 s from raw samples only (`Plot.rawFrom`,
+`client/ts/src/framer/cache/plot/plot.ts`), whatever point count it was asked for.
 
 These are the costs on a local Core that keeps its data in memory, on 2026-12-23. Bytes
 hold on any machine. Times are a best case, because the Core used no disk and no
@@ -66,13 +66,13 @@ of raw samples and reads of its own.
 ### 3.0 The value cell
 
 The sparkline is a setting of the value cell, not a new cell type. The Style tab of the
-cell gets a "Value position" section with a picker of nine places, and a "Sparkline"
-section.
+cell gets a "Sparkline" section. While the sparkline is visible, it also gets a "Value"
+section, with a picker of nine places for the number.
 
 | Setting        | Choices                                                 | Default     |
 | -------------- | ------------------------------------------------------- | ----------- |
 | Visible        | on, off                                                 | off         |
-| Value position | nine places: left, center, right by top, center, bottom | left center |
+| Position       | nine places: left, center, right by top, center, bottom | left center |
 | Overlay        | on, off                                                 | off         |
 | Style          | line, line and fill                                     | line        |
 | Redline        | on, off                                                 | off         |
@@ -80,7 +80,7 @@ section.
 | Extra channels | up to four numeric channels, drawn as gray lines        | none        |
 
 - A table cell centers its number today. While the sparkline is visible, the number sits
-  at its value position, so the default moves it from the center to the left. Hiding the
+  at its position, so the default moves it from the center to the left. Hiding the
   sparkline puts it back.
 - With overlay on, the line fills the cell behind the number and is lighter.
 - With overlay off, the line takes the free space beside a left or right number, or
@@ -89,11 +89,13 @@ section.
 - The vertical scale is automatic. It has no setting. A move smaller than one step of
   the number's last digit never fills the height, and noise fills at most a quarter.
 - Redline tints the zones of the cell's existing redline where the scale reaches them.
+  The cell keeps its own redline fill.
 - The line ends at the newest sample, not at the clock, so a stopped signal keeps its
   last picture and dims with the stale number.
-- A stretch with no samples breaks the line when it is longer than three spans (§3.2)
-  and longer than eight times the average time between samples. A slow channel then
-  draws one line, not a break at each sample.
+- A stretch with no samples breaks the line when it is longer than three spans (§3.2).
+  When most points of the channel lie further apart than a span, the limit is eight
+  times their usual distance instead. A slow channel then draws one line, not a break at
+  each sample.
 - Extra channels share one vertical scale with the cell's channel, so they suit channels
   of one unit.
 
@@ -121,8 +123,9 @@ value { ...  sparkline Sparkline = {} }
   `schemas/x/versions/spatial/v0` for its type, and writes the default with the enum
   members, as `schemas/synnax/versions/schematic/v9.oracle` does.
 - A stable release has shipped table versions 0 to 6, not 7, so version 7 takes the
-  group in place, with no new version and no migration. If a release ships version 7
-  first, the group goes into version 8.
+  group in place, with no new version. The upgrade from version 6 sets the defaults of
+  the group (`core/pkg/service/table/versions/v7/migrate.go`). If a release ships
+  version 7 first, the group goes into version 8.
 - `time_span` stops at 1 h because the Core reads every sample of the span to reduce it:
   100 channels at 1 kHz hold 360 million samples in 1 h. §3.5 sets a time limit for that
   case, and a miss lowers the cap to 10 min before the release. A cap is easy to raise
@@ -140,7 +143,7 @@ A sparkline asks for its channel with the request that `feed.subscribe` has toda
 ```ts
 feed.subscribe({
   keys: [pressure],
-  window: dynamicWindow(TimeSpan.minutes(2)),
+  window: { variant: "dynamic", timeSpan: TimeSpan.minutes(2) },
   limit: { variant: "points", count: 128, aggregation: "min_max" },
 });
 ```
@@ -185,13 +188,14 @@ subscribes once, for its average.
 
 **How `points` works** (`client/ts/src/framer/cache/points`): the window splits into
 equal spans with edges fixed in time, one for each point of an `average` and one for
-each two points of a `min_max`. Fixed edges keep the shape of a span while the line
-moves, and let cells that open together ask for the same range.
+each two points of a `min_max` (`client/ts/src/framer/cache/spans`). Fixed edges keep
+the shape of a span while the line moves, and let cells that open together ask for the
+same range.
 
 1. **Stream, then read.** It opens the stream, waits for the Core's ack, reads the
-   window reduced, and draws. One commit margin of the channel after the ack
-   (`store.commitMargin`), it reads that last margin again, for samples that were
-   written before the ack and committed after the read.
+   window reduced, and draws. Once the channel's commit point (`store.commitPoint`)
+   passes the end of that read, it reads the part that was not committed again, for
+   samples that were written before the ack and committed after the read.
 2. **One operation.** The first read, the late read, and every repair do the same thing:
    read a range, and replace what earlier reads gave its spans. A minimum or maximum can
    then go away after a history change.
@@ -199,18 +203,21 @@ moves, and let cells that open together ask for the same range.
    keeps what it read apart from what it streamed. The minimum and maximum use both. The
    average uses the side with more samples, so a sample that arrives twice does not bias
    it.
-4. **Repair.** Missed frames and a history change name a range, and only that range
-   reads again. A change that lands during a read starts the read again. After a dropped
-   stream, it waits for the new ack, then reads the window once.
+4. **Repair.** The store reports each history change, the frames the stream missed, and
+   a stream that opens again (`store.onInvalidate`). It names a range, and only that
+   range reads again. A change that lands during a read reads after it.
 
 - The Core groups by sample count, not by time (`x/go/telem/reduce.go`). The read asks
   for two groups for each span, and each group goes into the span that holds its middle.
 - Reads of one range, count, and aggregation share one request, in a batch of 50 ms like
   the one of `tile.Reader`. When a shared request fails, each channel reads alone, so
   one refused channel does not blank the others.
-- A dynamic window ends at the newest sample. When that sample is older than a tenth of
-  the window, the missing start reads too. A window with no samples reads the newest
-  stored sample, then the window that ends there.
+- A dynamic window ends at the newest sample. The first read covers a tenth of the
+  window more, and when the newest sample is older than that, the missing start reads
+  too. A window with no samples reads the newest stored sample, then the window that
+  ends there.
+- The spans are flat columns, not an object for each span, which holds a third of the
+  memory.
 - The Core refuses to read a calculation over virtual channels. Its line fills from the
   stream only, as `latest` does.
 - No signal names a history change of a calculated channel, so an old value stays in its
@@ -224,24 +231,29 @@ beside the line streams every sample.
 
 ### 3.3 Drawing
 
-- `pluto/src/vis/sparkline` draws from the spans on the Aether worker, on the 2D canvas
-  the table already has. It opens no WebGL context. Browsers allow only a few.
-- Its telemetry source sits in `pluto/src/telem/aether` beside `ChannelData`, and
-  subscribes when the cell first lays out. A cell that has not been on screen reads
-  nothing. A cell that was shown and then hidden keeps its stream, as its number does.
+- `pluto/src/vis/sparkline` draws on the Aether worker, on the 2D canvas the table
+  already has. It opens no WebGL context. Browsers allow only a few.
+- `Value` (`pluto/src/vis/value/aether/value.ts`) owns the sparkline, as it owns its
+  fade. It knows the width of the number, so it can place the line beside it, and it
+  draws the fill, the line, and the number in that order. A separate Aether component
+  was rejected: the main thread would then have to guess the size of the number.
+- The telemetry source is `ChannelPoints` in `pluto/src/telem/aether`, beside
+  `ChannelData`. It subscribes when the cell first lays out. A cell that has not been on
+  screen reads nothing. A cell that was shown and then hidden keeps its stream, as its
+  number does.
 - The number of spans is the plot's width over 1.5 px, rounded up to 64, 128, 256, or
   512, so dragging a column edge reads again at most once per step.
-- `Value` (`pluto/src/vis/value/aether/value.ts`) places a number at the left or center
-  of its box, at middle height only. It gains the right, the top, and the bottom.
-- It asks for a redraw only when its picture changes: the newest sample moves the line
-  by half a device pixel, or changes the minimum or maximum of its span.
+- `Value` placed a number at the left or center of its box, at middle height only. It
+  gains the right, the top, and the bottom.
+- The line moves by whole device pixels, so a line at rest does not shimmer.
 - The line is the average, over a band from the minimum to the maximum, so a spike of
   one sample shows in the band and does not bend the line.
 
 ### 3.4 The palette
 
 - The pane of a numeric channel shows its newest value and a plot of the last 2 min, 144
-  px high, under the facts. Text, index, and video channels show no plot.
+  px high, under the facts. Text, index, and video channels show no plot. The two are
+  one `Value` with a sparkline, as in a table.
 - **Wait for a stop**: The name, folder, and facts show at once. The plot's space is
   held open, so nothing shifts. The plot mounts once the same result has been
   highlighted for 150 ms. A result that a person passes creates no canvas, no read, and
@@ -277,7 +289,7 @@ of its §3, and the "no live data" line of `docs/agents/ux/shell.md`.
 | ------------------------------------------------------------------ | ------------------------------------ |
 | Open a table with 100 sparklines on 1 kHz channels, 128 spans each | 1 MB read, gap reads included        |
 | First lines of 100 sparklines at 1 kHz over 1 h, read from disk    | 2 s, or the cap drops to 10 min      |
-| Memory kept for each line of 128 spans                             | 10 kB                                |
+| Client memory kept for each line of 128 spans                      | 50 kB                                |
 | Lay out and draw 100 sparklines                                    | 2 ms a frame on an M-series Mac      |
 | From a stop on a result to its line, on a local Core               | 300 ms, the 150 ms wait included     |
 | Hold an arrow key through 90 results                               | at most two previews, no extra WebGL |
@@ -285,8 +297,12 @@ of its §3, and the "no live data" line of `docs/agents/ux/shell.md`.
 | Time a key press waits on a preview                                | none                                 |
 | A table with no sparkline against `main`                           | no change past noise                 |
 
-`points.bench.ts` pins the fold beside the benches of the other limits. Specs pin the
-byte and read counts, because those do not depend on the machine.
+`client/ts/src/framer/cache/spans/spans.bench.ts` pins the fold beside the benches of
+the other limits. Specs pin the read counts, because those do not depend on the machine.
+
+The build of Phase 1 measured the first three on 2026-12-23: 0.3 to 0.5 MB, 0.7 to 1.9 s
+with the file cache warm and other work on the Mac, and 39 kB. The memory limit was 10
+kB before the build, which was too low: the points and their stamps alone take 6 kB.
 
 ## 4 What this RFC does not cover
 
@@ -311,9 +327,10 @@ Two pull requests. Phase 1 is useful with no palette, and Phase 2 reuses it.
   that a held key opens at most two previews, that a late read is dropped, that the
   facts do not wait, that 40 steps open no WebGL context, that a canvas in a dialog
   measures from itself, and that the 2D-only form draws in both handoff modes.
-- **Compatibility**: The new group has a default for every field, so stored and imported
-  tables need no migration. In the TypeScript client, a line plot's request changes from
-  `points` to `plot`, which `docs/agents/client.md` allows with no old form kept.
+- **Compatibility**: The upgrade from table version 6 gives the new group its defaults,
+  for stored and imported tables. In the TypeScript client, a line plot's request
+  changes from `points` to `plot`, which `docs/agents/client.md` allows with no old form
+  kept.
 
 | Phase | Scope                                   | Touches                                                                                                                                                                                                                                       | Depends on |
 | ----- | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
