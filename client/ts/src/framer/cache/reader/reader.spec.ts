@@ -10,7 +10,6 @@
 import { Unreachable } from "@synnaxlabs/freighter";
 import {
   DataType,
-  id,
   MultiSeries,
   Rate,
   Series,
