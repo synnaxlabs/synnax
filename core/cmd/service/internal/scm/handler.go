@@ -49,8 +49,10 @@ func (h Handler) Execute(
 	requests <-chan svc.ChangeRequest,
 	changes chan<- svc.Status,
 ) (bool, uint32) {
+	const accepts = svc.AcceptStop | svc.AcceptShutdown
 	status := svc.Status{
 		State:    svc.StartPending,
+		Accepts:  accepts,
 		WaitHint: uint32((3 * startCheckpointInterval).Milliseconds()),
 	}
 	changes <- status
@@ -76,10 +78,7 @@ func (h Handler) Execute(
 		select {
 		case <-served:
 			served, checkpoint = nil, nil
-			status = svc.Status{
-				State:   svc.Running,
-				Accepts: svc.AcceptStop | svc.AcceptShutdown,
-			}
+			status = svc.Status{State: svc.Running, Accepts: accepts}
 			changes <- status
 		case <-checkpoint:
 			status.CheckPoint++

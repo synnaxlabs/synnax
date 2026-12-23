@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -35,14 +34,14 @@ var _ = Describe("OpenCrashLog", func() {
 		cmd := exec.CommandContext(ctx, MustSucceed(os.Executable()))
 		cmd.Env = append(os.Environ(), crashLogEnv+"="+path)
 		out, err := cmd.CombinedOutput()
-		MustBeOk(errors.AsType[*exec.ExitError](err))
+		Expect(MustBeOk(errors.AsType[*exec.ExitError](err)).ExitCode()).To(Equal(2))
 		Expect(string(out)).To(ContainSubstring(text))
 	}
 
 	It("Should add the text of each crash to the file", func(ctx SpecContext) {
 		Expect(os.WriteFile(path, []byte("an old crash\n"), 0o600)).To(Succeed())
 		crash(ctx)
-		Expect(string(MustSucceed(os.ReadFile(path)))).
+		Expect(string(MustSucceed(os.ReadFile(filepath.Clean(path))))).
 			To(And(HavePrefix("an old crash\n"), ContainSubstring(text)))
 	})
 
@@ -50,11 +49,13 @@ var _ = Describe("OpenCrashLog", func() {
 		Expect(os.WriteFile(path, nil, 0o600)).To(Succeed())
 		Expect(os.Truncate(path, 11<<20)).To(Succeed())
 		crash(ctx)
-		Expect(string(MustSucceed(os.ReadFile(path)))).To(HavePrefix(text))
+		Expect(
+			string(MustSucceed(os.ReadFile(filepath.Clean(path)))),
+		).To(HavePrefix(text))
 	})
 
 	It("Should fail when the folder does not exist", func() {
 		Expect(installation.OpenCrashLog(filepath.Join(path, "missing"))).
-			To(MatchError(syscall.ENOENT))
+			To(MatchError(os.ErrNotExist))
 	})
 })

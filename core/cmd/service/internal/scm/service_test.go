@@ -71,12 +71,11 @@ var _ = Describe("Service", func() {
 				config,
 				stateDir,
 			)).To(Succeed())
-			DeferCleanup(func() {
-				// Windows starts no disabled service again after an error.
-				Expect(service.TurnOff()).To(Succeed())
-				Expect(service.Stop()).To(Succeed())
-				Expect(service.Uninstall()).To(Succeed())
-			})
+			// Ginkgo calls the last one first, and each one also after a failure.
+			DeferCleanup(service.Uninstall)
+			DeferCleanup(service.Stop)
+			// Windows starts no disabled service again after an error.
+			DeferCleanup(service.TurnOff)
 		})
 		writeConfig := func(content string) {
 			GinkgoHelper()
@@ -112,6 +111,13 @@ var _ = Describe("Service", func() {
 			Expect(service.Status()).To(Equal(scm.Status{State: "Stopped"}))
 			Expect(service.Stop()).To(Succeed())
 		}, SpecTimeout(startTimeout))
+
+		It("Should stop while it starts", func() {
+			writeConfig(validConfig)
+			Expect(service.Start()).To(Succeed())
+			Expect(service.Stop()).To(Succeed())
+			Expect(service.Status()).To(Equal(scm.Status{State: "Stopped"}))
+		})
 
 		It("Should keep the path of its program", func() {
 			Expect(service.Binary()).To(BeEquivalentTo(exe))
@@ -211,7 +217,7 @@ var _ = Describe("Service", func() {
 		It("Should return the cause of an error and start the Core again", func(
 			ctx SpecContext,
 		) {
-			held := MustSucceed(net.Listen("tcp", ":0"))
+			held := MustSucceed(net.Listen("tcp", "[::]:0"))
 			addr, ok := held.Addr().(*net.TCPAddr)
 			Expect(ok).To(BeTrue())
 			writeConfig(fmt.Sprintf(

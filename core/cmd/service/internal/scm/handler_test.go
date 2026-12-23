@@ -45,6 +45,7 @@ var _ = Describe("Handler", func() {
 		GinkgoT().Setenv("LocalAppData", cache)
 		viper.Reset()
 		DeferCleanup(viper.Reset)
+		Expect(bindDefaults()).To(Succeed())
 		dir := GinkgoT().TempDir()
 		handler = scm.Handler{
 			// The Core logs that it cannot set up a service that does not exist.

@@ -13,12 +13,25 @@ package scm_test
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/service/internal/scm"
+	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	"golang.org/x/sys/windows/svc"
 )
+
+// bindDefaults gives each setting its default, which synnax service install writes to
+// the config file.
+func bindDefaults() error {
+	cmd := &cobra.Command{}
+	start.AddFlags(cmd)
+	return viper.BindPFlags(cmd.Flags())
+}
 
 // TestMain runs the Core when Windows starts the test binary as a service, so a spec
 // can install a real service without a Core binary. The arguments are the name of the
@@ -29,6 +42,13 @@ func TestMain(m *testing.M) {
 		os.Exit(m.Run())
 	}
 	msgpack.RegisterUUID()
+	if err = errors.Combine(
+		bindDefaults(),
+		// The account of the service has a cache folder that an installed Core uses.
+		os.Setenv("LocalAppData", filepath.Dir(os.Args[2])),
+	); err != nil {
+		os.Exit(1)
+	}
 	if err = svc.Run(os.Args[1], scm.Handler{
 		Service:    scm.Service{Name: os.Args[1]},
 		ConfigPath: os.Args[2],

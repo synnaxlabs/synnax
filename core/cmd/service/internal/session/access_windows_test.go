@@ -27,10 +27,14 @@ import (
 )
 
 var _ = Describe("Access to the folders of the service", func() {
-	// readable matches the access to a file or folder that users can read, and that
-	// only SYSTEM and administrators can change.
-	const readable = `^D:(P|PAI|AI)\(A;(OICI|ID);FA;;;SY\)\(A;(OICI|ID);FA;;;BA\)` +
-		`\(A;(OICI|ID);0x1200a9;;;BU\)$`
+	// Users can read the folder and its files, and only SYSTEM and administrators can
+	// change them. The folder inherits nothing from the one that holds it.
+	const (
+		folderAccess = `D:P(AI)?\(A;OICI;FA;;;SY\)\(A;OICI;FA;;;BA\)` +
+			`\(A;OICI;0x1200a9;;;BU\)$`
+		fileAccess = `D:(AI)?\(A;ID;FA;;;SY\)\(A;ID;FA;;;BA\)` +
+			`\(A;ID;0x1200a9;;;BU\)$`
+	)
 	var config, state string
 	BeforeEach(func() {
 		isolate()
@@ -66,8 +70,8 @@ var _ = Describe("Access to the folders of the service", func() {
 	// expectAccess checks that a user can read the state, and nothing beside it.
 	expectAccess := func() {
 		GinkgoHelper()
-		Expect(access(state)).To(MatchRegexp(readable))
-		Expect(access(filepath.Join(state, "core.json"))).To(MatchRegexp(readable))
+		Expect(access(state)).To(MatchRegexp(folderAccess))
+		Expect(access(filepath.Join(state, "core.json"))).To(MatchRegexp(fileAccess))
 		for _, path := range []string{filepath.Dir(config), config} {
 			Expect(AllowedSIDs(path)).ToNot(ContainElement(EveryoneSID))
 			Expect(access(path)).ToNot(ContainSubstring(";;;BU)"))

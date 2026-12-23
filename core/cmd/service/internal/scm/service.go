@@ -143,10 +143,11 @@ func (s Service) Stop() error {
 				return errors.Newf("%s did not stop within %s", s.Name, stopTimeout)
 			}
 			if st.State != svc.StopPending {
-				// Windows passes no stop to a service that starts, so the loop tries
-				// again.
+				// The Core takes a stop once its process answers Windows, so the loop
+				// tries again.
 				if _, err = service.Control(svc.Stop); errors.Skip(
 					err,
+					windows.ERROR_INVALID_SERVICE_CONTROL,
 					windows.ERROR_SERVICE_CANNOT_ACCEPT_CTRL,
 					windows.ERROR_SERVICE_NOT_ACTIVE,
 				) != nil {
@@ -269,12 +270,14 @@ func (s Service) config() (cfg mgr.Config, err error) {
 func (s Service) StartType() (installation.StartType, error) {
 	cfg, err := s.config()
 	switch {
+	case err != nil:
+		return "", err
 	case cfg.StartType != mgr.StartAutomatic:
-		return installation.StartTypeManual, err
+		return installation.StartTypeManual, nil
 	case cfg.DelayedAutoStart:
-		return installation.StartTypeDelayed, err
+		return installation.StartTypeDelayed, nil
 	default:
-		return installation.StartTypeAutomatic, err
+		return installation.StartTypeAutomatic, nil
 	}
 }
 
