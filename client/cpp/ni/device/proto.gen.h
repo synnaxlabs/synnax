@@ -931,7 +931,11 @@ AnalogInputPort::to_proto() const {
 inline std::pair<AnalogInputPort, x::errors::Error>
 AnalogInputPort::from_proto(const ::service::ni_device::pb::AnalogInputPort &pb) {
     AnalogInputPort cpp;
-    cpp.port = pb.port();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.port());
+        if (err) return {{}, err};
+        cpp.port = v;
+    }
     for (const auto &item: pb.terminal_configs()) {
         auto [v, err] = terminal_config_from_pb(
             static_cast<::service::ni_device::pb::TerminalConfig>(item)
@@ -951,7 +955,11 @@ AnalogInputPort::from_proto(const ::service::ni_device::pb::AnalogInputPort &pb)
         if (err) return {{}, err};
         cpp.types.push_back(v);
     }
-    if (pb.has_negative()) cpp.negative = pb.negative();
+    if (pb.has_negative()) {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.negative());
+        if (err) return {{}, err};
+        cpp.negative = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -975,7 +983,11 @@ AnalogOutputPort::to_proto() const {
 inline std::pair<AnalogOutputPort, x::errors::Error>
 AnalogOutputPort::from_proto(const ::service::ni_device::pb::AnalogOutputPort &pb) {
     AnalogOutputPort cpp;
-    cpp.port = pb.port();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.port());
+        if (err) return {{}, err};
+        cpp.port = v;
+    }
     for (const auto &item: pb.terminal_configs()) {
         auto [v, err] = terminal_config_from_pb(
             static_cast<::service::ni_device::pb::TerminalConfig>(item)
@@ -1008,7 +1020,11 @@ CounterPort::to_proto() const {
 inline std::pair<CounterPort, x::errors::Error>
 CounterPort::from_proto(const ::service::ni_device::pb::CounterPort &pb) {
     CounterPort cpp;
-    cpp.port = pb.port();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.port());
+        if (err) return {{}, err};
+        cpp.port = v;
+    }
     for (const auto &item: pb.types()) {
         auto [v, err] = ci_channel_type_from_pb(
             static_cast<::service::ni_device::pb::CIChannelType>(item)
@@ -1032,8 +1048,16 @@ DigitalPort::to_proto() const {
 inline std::pair<DigitalPort, x::errors::Error>
 DigitalPort::from_proto(const ::service::ni_device::pb::DigitalPort &pb) {
     DigitalPort cpp;
-    cpp.port = pb.port();
-    cpp.lines = pb.lines();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.port());
+        if (err) return {{}, err};
+        cpp.port = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.lines());
+        if (err) return {{}, err};
+        cpp.lines = v;
+    }
     cpp.input = pb.input();
     cpp.output = pb.output();
     return {cpp, x::errors::NIL};
