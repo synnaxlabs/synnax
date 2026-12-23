@@ -22,7 +22,8 @@ import (
 )
 
 var _ = Describe("ClearX", func() {
-	const old, other, data channel.Key = 1048577, 1048578, 1048579
+	var old, other, data channel.Key
+	BeforeEach(func() { old, other, data = ch1, ch2, ch3 })
 	// create stores a plot of old and data on y1 against x, on a time axis with bounds
 	// that a person set.
 	create := func(ctx SpecContext, x channel.Key) lineplot.LinePlot {
