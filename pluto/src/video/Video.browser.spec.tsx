@@ -90,8 +90,6 @@ describe("Video", () => {
     await renderThemed(
       <Wrapper>
         <Suspense>
-          {/* Stands in for the canvas that the region is relative to. */}
-          <canvas className="pluto-canvas--lower2d" />
           <DragSource channelKey={dragged} />
           <Video.Suspended videoKey={key}>
             <Video.Video {...props} />

@@ -66,7 +66,6 @@ const Host = (): ReactElement => {
   const [hold, setHold] = useState(false);
   return (
     <>
-      <div className="pluto-canvas--lower2d" />
       <Log.Base telem={logTest.mockSourceSpec(TEST_ID)} hold={hold} onHold={setHold}>
         <Controls hold={hold} onToggle={() => setHold((h) => !h)} />
       </Log.Base>

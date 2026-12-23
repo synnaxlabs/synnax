@@ -65,7 +65,6 @@ describe("LinePlot.Frame", () => {
       });
       const { container } = render(
         <>
-          <div className="pluto-canvas--lower2d" />
           <LinePlot.Frame aetherKey="plot">
             <LinePlot.Title value="Pressure" />
             <LinePlot.YAxis aetherKey="y1" axisKey="y1" location="left" />
@@ -127,7 +126,6 @@ describe("LinePlot.Frame", () => {
       });
       const { container } = render(
         <>
-          <div className="pluto-canvas--lower2d" />
           <LinePlot.Frame aetherKey="plot" />
         </>,
         { wrapper },
