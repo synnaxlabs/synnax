@@ -31,9 +31,9 @@ const _RoutineState_name = "RoutineStateStartingRoutineStateRunningRoutineStateS
 var _RoutineState_index = [...]uint8{0, 20, 39, 59, 77, 95, 122, 142}
 
 func (i RoutineState) String() string {
-	idx := int(i) - 0
-	if i < 0 || idx >= len(_RoutineState_index)-1 {
+	if i < 0 || i > 6 {
 		return "RoutineState(" + strconv.FormatInt(int64(i), 10) + ")"
 	}
+	idx := uint64(i) - 0
 	return _RoutineState_name[_RoutineState_index[idx]:_RoutineState_index[idx+1]]
 }

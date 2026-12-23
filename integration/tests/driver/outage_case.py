@@ -242,6 +242,11 @@ class OutageCase(TestCase):
         """Returns the Driver binary that setup starts."""
         return self.options.driver_binary
 
+    def samples_dir(self) -> Path | None:
+        """Returns the folder that takes the samples of the Core, or None for its data
+        directory. Setup calls it once, before it starts the Core."""
+        return None
+
     def prepare_link(self, proxy: SeverableProxy) -> None:
         """Runs before the Driver first dials the Core through proxy."""
 
@@ -255,6 +260,7 @@ class OutageCase(TestCase):
             binary=core_binary,
             login=self.synnax_connection,
             log_path=self.results_dir / "core.log",
+            samples=self.samples_dir(),
         )
         connection = self._core.core.connection
         self._proxy = SeverableProxy(target_port=connection.port)

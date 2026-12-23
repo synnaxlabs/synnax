@@ -44,11 +44,11 @@ var _ = Describe("Stamps", func() {
 		return s
 	}
 	al := func(sample uint32) telem.Alignment { return telem.NewAlignment(1, sample) }
-	// write ingests data of key and the stamps of its index at alignment a.
-	write := func(key, index uint32, data, stamps telem.Series, a telem.Alignment) {
+	// write ingests data of channel 10 and stamps of its index, 99, at alignment a.
+	write := func(data, stamps telem.Series, a telem.Alignment) {
 		fr := telem.Frame[uint32]{}
-		fr = fr.Append(index, at(stamps, a))
-		fr = fr.Append(key, at(data, a))
+		fr = fr.Append(99, at(stamps, a))
+		fr = fr.Append(10, at(data, a))
 		cs.Ingest(clocked(digests, fr))
 	}
 
@@ -59,8 +59,6 @@ var _ = Describe("Stamps", func() {
 
 		It("Should return the stamp of the last sample of a channel", func() {
 			write(
-				10,
-				99,
 				telem.NewSeriesV[float32](1, 2, 3),
 				telem.NewSeriesSecondsTSV(5, 6, 7),
 				al(0),
@@ -92,8 +90,6 @@ var _ = Describe("Stamps", func() {
 
 		It("Should follow a channel from one clock to the next", func() {
 			write(
-				10,
-				99,
 				telem.NewSeriesV[float32](1),
 				telem.NewSeriesSecondsTSV(5),
 				al(0),
@@ -254,8 +250,6 @@ var _ = Describe("Stamps", func() {
 					cs,
 				))
 				write(
-					10,
-					99,
 					telem.NewSeriesV[float32](1, 2),
 					telem.NewSeriesSecondsTSV(5, 6),
 					al(0),
@@ -267,8 +261,6 @@ var _ = Describe("Stamps", func() {
 				Expect(*progState.Node("of_a").OutputTime(0)).
 					To(MatchSeriesData(telem.NewSeriesSecondsTSV(5, 6)))
 				write(
-					10,
-					99,
 					telem.NewSeriesV[float32](3),
 					telem.NewSeriesSecondsTSV(7),
 					al(2),
