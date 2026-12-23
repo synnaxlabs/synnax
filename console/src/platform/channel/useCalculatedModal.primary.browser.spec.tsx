@@ -263,15 +263,9 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
 
     it("should show the Core refusal of a primary input under the field on create", async () => {
       const [untimed] = await createInputs();
-      const index = await client.channels.create({
-        name: uniqueName("time"),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
       const timed = await client.channels.create({
         name: uniqueName("timed"),
         dataType: DataType.FLOAT32,
-        index: index.key,
       });
       const name = uniqueName("calc");
       await openModal();
