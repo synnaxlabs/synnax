@@ -11,7 +11,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { fireDragEvent } from "@synnaxlabs/lyra/testutil";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -59,7 +59,47 @@ const leaf = (key: number): Element => {
 
 const DRAG = { dataTransfer: new DataTransfer() };
 
+const TabSource = (): ReactElement => {
+  const { startDrag } = Haul.useDrag({ type: "test-source", key: "source" });
+  return (
+    <button
+      hidden
+      data-testid="drag-source"
+      onDragStart={(event) =>
+        startDrag({ event, items: [Mosaic.createTabDropHaulItem("x")], preview: null })
+      }
+    />
+  );
+};
+
 describe("Mosaic", () => {
+  it("should keep its drop shield under an overlay above the mosaic", async () => {
+    await renderThemed(
+      <div style={{ position: "relative", width: WIDTH, height: HEIGHT }}>
+        <Haul.Provider>
+          <TabSource />
+          <Mosaic.Frame>
+            <LeafTabs nodeKey={1} tabs={["a"]} />
+          </Mosaic.Frame>
+          <div
+            data-testid="overlay"
+            style={{ position: "absolute", zIndex: 200, top: 200, left: 0, width: 100 }}
+          >
+            Overlay
+          </div>
+        </Haul.Provider>
+      </div>,
+    );
+    fireEvent.dragStart(screen.getByTestId("drag-source"), DRAG);
+    await waitFor(() =>
+      expect(document.querySelector(`.${CSS.BE("mosaic", "shield")}`)).not.toBeNull(),
+    );
+    // The overlay sits over the leaf's content, below the tab strip.
+    const overlay = screen.getByTestId("overlay");
+    const rect = overlay.getBoundingClientRect();
+    expect(document.elementFromPoint(rect.left + 10, rect.top + 5)).toBe(overlay);
+  });
+
   it("should fill its container", async () => {
     const rect = (await renderMosaic()).getBoundingClientRect();
     expect(rect.width).toBe(WIDTH);
