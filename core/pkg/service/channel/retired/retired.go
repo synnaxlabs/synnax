@@ -133,8 +133,8 @@ type Stop struct {
 	Writes []Write
 	// Source is the data channel whose times stand in for those of Channel.
 	Source User
-	// Authority are the data channels whose levels a person must set in place of the one
-	// of Channel. It is empty for any use that sets no level.
+	// Authority are the data channels whose levels a person must set in the place of the
+	// level of Channel. It is empty for a use that sets no level.
 	Authority []User
 }
 
@@ -157,10 +157,10 @@ type Result struct {
 
 // Convert returns program with each use of a channel in facts replaced, as long as the
 // meaning stays: a read becomes time.of of a data channel, a level of control authority
-// goes to the data channels that the channel timed, and a write goes to Channel.Extra when the program writes no data channel that the
-// channel timed. When it does, each write stays, and Result.Stops names it. A channel
-// with no user stays everywhere. Convert changes nothing that program holds, and
-// returns the error of a lookup that fails.
+// goes to the data channels that the channel timed, and a write goes to Channel.Extra
+// when the program writes none of those data channels. When it writes one, each write
+// stays, and Result.Stops names it. A channel with no user stays everywhere. Convert
+// changes nothing that program holds, and returns the error of a lookup that fails.
 func Convert(ctx context.Context, program Program, facts Facts) (Result, error) {
 	c := converter{facts: facts, names: names{Resolver: facts.Names}}
 	c.names.extra = make(map[string]*symbol.Symbol, len(facts.Channels))

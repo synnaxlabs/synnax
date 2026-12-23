@@ -136,52 +136,65 @@ func (c converter) read(
 	}
 	s.def = uses.def
 	for _, ref := range text.References(src.Text, parser.Config{}) {
-		column := ref.Column
-		if ref.Line == 1 {
-			column += a.Shift
-		}
-		at := symbol.ScopeAt(a.Scope, ref.Line, column)
-		sym, bound, err := text.Bind(ctx, at, ref.Name)
+		st, ok, err := s.site(ctx, a, uses, ref)
 		if err != nil {
 			return nil, false, err
 		}
-		if !bound || sym == nil {
-			continue
+		if ok {
+			s.sites = append(s.sites, st)
 		}
-		st := uses.sites[ref.Start]
-		st.ref, st.key, st.scope = ref, channel.Key(sym.ID), at
-		if st.role == roleRead {
-			st.role = s.argument(ref)
-		}
-		if st.role == roleRead && st.callee.Head != "" {
-			fn, err := at.ResolveName(ctx, st.callee)
-			if err == nil && setsAuthority(fn) {
-				st.role = roleCommand
-			} else if err == nil && st.writes(fn) {
-				st.role = roleWrite
-			}
-		}
-		if st.from != "" {
-			from, _, err := text.Bind(ctx, at, uses.name(st.from))
-			if err != nil {
-				return nil, false, err
-			}
-			if from == nil {
-				st.from = ""
-			}
-		}
-		s.sites = append(s.sites, st)
 	}
 	for _, fn := range uses.calls {
 		start := fn.GetStart()
-		column := start.GetColumn()
-		at := symbol.ScopeAt(a.Scope, start.GetLine(), column)
-		if sym, err := at.ResolveName(ctx, uses.callee(fn)); err == nil &&
-			setsAuthority(sym) {
+		at := symbol.ScopeAt(a.Scope, start.GetLine(), start.GetColumn())
+		sym, err := at.ResolveName(ctx, uses.callee(fn))
+		if err == nil && setsAuthority(sym) {
 			s.calls = append(s.calls, s.call(fn, at))
 		}
 	}
 	return s, true, nil
+}
+
+// site returns the use that ref is in the text with the analysis a, or false when ref
+// names no symbol.
+func (s *source) site(
+	ctx context.Context,
+	a channelv1.Analysis,
+	uses *roles,
+	ref text.Reference,
+) (site, bool, error) {
+	column := ref.Column
+	if ref.Line == 1 {
+		column += a.Shift
+	}
+	at := symbol.ScopeAt(a.Scope, ref.Line, column)
+	sym, bound, err := text.Bind(ctx, at, ref.Name)
+	if err != nil || !bound || sym == nil {
+		return site{}, false, err
+	}
+	st := uses.sites[ref.Start]
+	st.ref, st.key, st.scope = ref, channel.Key(sym.ID), at
+	if st.role == roleRead {
+		st.role = s.argument(ref)
+	}
+	if st.role == roleRead && st.callee.Head != "" {
+		fn, err := at.ResolveName(ctx, st.callee)
+		if err == nil && setsAuthority(fn) {
+			st.role = roleCommand
+		} else if err == nil && st.writes(fn) {
+			st.role = roleWrite
+		}
+	}
+	if st.from != "" {
+		from, _, err := text.Bind(ctx, at, uses.name(st.from))
+		if err != nil {
+			return site{}, false, err
+		}
+		if from == nil {
+			st.from = ""
+		}
+	}
+	return st, true, nil
 }
 
 // collect adds to s.writes the channels that the functions at and under sym write.
@@ -360,6 +373,15 @@ type change struct {
 	reads bool
 }
 
+// conversion is the change of one text.
+type conversion struct {
+	*source
+	plans   map[channel.Key]plan
+	levels  authority
+	res     *Result
+	changes []change
+}
+
 // convert returns the text of s with the changes of plans, and adds to res what it
 // changed and what stays.
 func (c converter) convert(
@@ -369,85 +391,18 @@ func (c converter) convert(
 	levels authority,
 	res *Result,
 ) (string, error) {
-	var changes []change
-	stop := func(st site, p plan, writes []Write) {
-		stop := Stop{
-			Site:    s.at(st),
-			Channel: p.channel,
-			Writes:  writes,
-			Source:  p.source,
-		}
-		if st.role == roleCommand || st.role == roleAuthority {
-			stop.Authority = p.levels.users
-		}
-		res.Stops = append(res.Stops, stop)
-	}
-	for _, st := range s.sites {
-		p, ok := plans[st.key]
-		if !ok {
-			continue
-		}
-		edit, ok := s.edit(st, p)
-		switch {
-		case ok:
-			changes = append(changes, change{
-				edits: []text.Edit{edit},
-				site:  st,
-				plan:  p,
-				reads: st.role == roleRead || st.role == roleTimeOf,
-			})
-		case st.role == roleWrite || p.indirect:
-			stop(st, p, p.writes)
-		case st.role != roleCommand && st.role != roleAuthority:
-			stop(st, p, nil)
-		}
-	}
-	for i, call := range levels.calls {
-		p, ok := plans[call.key]
-		if !ok || call.source != s.index || p.extra {
-			continue
-		}
-		var inner []text.Edit
-		for _, ch := range changes {
-			for _, e := range ch.edits {
-				if e.Start >= call.start && e.End <= call.end {
-					inner = append(inner, e)
-				}
-			}
-		}
-		if p.levels.calls != nil {
-			if edits, ok := s.settle(call, p.levels.calls[i], inner); ok {
-				if len(p.levels.calls[i]) == 0 {
-					// The edits inside the removed text go with it.
-					changes = slices.DeleteFunc(changes, func(ch change) bool {
-						return ch.edits[0].Start >= edits[0].Start &&
-							ch.edits[0].End <= edits[0].End
-					})
-				}
-				changes = append(changes, change{edits: edits, site: call.site, plan: p})
-				continue
-			}
-		}
-		stop(call.site, p, nil)
-	}
-	for _, st := range s.sites {
-		if p, ok := plans[st.key]; ok && st.role == roleAuthority && !p.extra {
-			if p.levels.calls == nil {
-				stop(st, p, nil)
-				continue
-			}
-			edits := s.rebase(levels, levels.entries[st.key], p.levels)
-			changes = append(changes, change{edits: edits, site: st, plan: p})
-		}
-	}
-	good, err := c.good(ctx, s, changes)
+	conv := conversion{source: s, plans: plans, levels: levels, res: res}
+	conv.names()
+	conv.settleCalls()
+	conv.settleEntries()
+	good, err := c.good(ctx, s, conv.changes)
 	if err != nil {
 		return "", err
 	}
-	kept := changes[:0:0]
-	for i, ch := range changes {
+	var kept []change
+	for i, ch := range conv.changes {
 		if !good[i] {
-			stop(ch.site, ch.plan, nil)
+			conv.stop(ch.site, ch.plan, nil)
 			continue
 		}
 		kept = append(kept, ch)
@@ -460,6 +415,40 @@ func (c converter) convert(
 		}
 	}
 	return s.apply(kept), nil
+}
+
+// names changes the uses that take another name or time.of. It leaves the levels, which
+// settleCalls and settleEntries change, unless they go to the extra channel.
+func (c *conversion) names() {
+	for _, st := range c.sites {
+		p, ok := c.plans[st.key]
+		if !ok || (st.setsLevel() && !p.extra) {
+			continue
+		}
+		edit, ok := c.edit(st, p)
+		switch {
+		case ok:
+			c.changes = append(c.changes, change{
+				edits: []text.Edit{edit},
+				site:  st,
+				plan:  p,
+				reads: st.role == roleRead || st.role == roleTimeOf,
+			})
+		case st.role == roleWrite || p.indirect:
+			c.stop(st, p, p.writes)
+		default:
+			c.stop(st, p, nil)
+		}
+	}
+}
+
+// stop adds to the result that st stays.
+func (c *conversion) stop(st site, p plan, writes []Write) {
+	s := Stop{Site: c.at(st), Channel: p.channel, Writes: writes, Source: p.source}
+	if st.setsLevel() {
+		s.Authority = p.levels.users
+	}
+	c.res.Stops = append(c.res.Stops, s)
 }
 
 // at returns the place of st in the program.

@@ -25,6 +25,9 @@ var _ = Describe("A channel whose calculation keeps the time of another one", fu
 	BeforeEach(func(ctx SpecContext) {
 		data = channeltestutil.UniqueChannelName()
 		createIn(ctx, "", data)
+		calculations := calctestutil.Creator{
+			DB: db, Channel: channelSvc, Calculation: calculationSvc,
+		}
 		timestamps := func(expression string) string {
 			GinkgoHelper()
 			return MustSucceed(calculations.Create(ctx, calctestutil.Calculation{
@@ -41,8 +44,7 @@ var _ = Describe("A channel whose calculation keeps the time of another one", fu
 			Name:   channeltestutil.UniqueChannelName(),
 			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{Raw: raw}}},
 		})
-		create(ctx, &a)
-		_, err := svc.CompileProgram(ctx, a.Base().Key)
+		_, err := svc.CompileProgram(ctx, createScoped(ctx, &a))
 		return err
 	}
 

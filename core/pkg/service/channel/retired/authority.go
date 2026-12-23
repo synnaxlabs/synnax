@@ -290,6 +290,68 @@ func hasCall(tree antlr.Tree) bool {
 	return slices.ContainsFunc(tree.GetChildren(), hasCall)
 }
 
+// setsLevel reports whether st gives a level to its channel.
+func (st site) setsLevel() bool {
+	return st.role == roleCommand || st.role == roleAuthority
+}
+
+// settleCalls changes the calls that set the level of a channel in the plans.
+func (c *conversion) settleCalls() {
+	for i, call := range c.levels.calls {
+		p, ok := c.plans[call.key]
+		if !ok || call.source != c.index || p.extra {
+			continue
+		}
+		if p.levels.calls == nil {
+			c.stop(call.site, p, nil)
+			continue
+		}
+		to := p.levels.calls[i]
+		edits, ok := c.settle(call, to, c.inside(call))
+		if !ok {
+			c.stop(call.site, p, nil)
+			continue
+		}
+		if len(to) == 0 {
+			// The edits inside the removed text go with it.
+			c.changes = slices.DeleteFunc(c.changes, func(ch change) bool {
+				return ch.edits[0].Start >= edits[0].Start &&
+					ch.edits[0].End <= edits[0].End
+			})
+		}
+		c.changes = append(c.changes, change{edits: edits, site: call.site, plan: p})
+	}
+}
+
+// inside returns the edits so far in the flow of call.
+func (c *conversion) inside(call call) []text.Edit {
+	var edits []text.Edit
+	for _, ch := range c.changes {
+		for _, e := range ch.edits {
+			if e.Start >= call.start && e.End <= call.end {
+				edits = append(edits, e)
+			}
+		}
+	}
+	return edits
+}
+
+// settleEntries changes the entries of the authority block for channels in the plans.
+func (c *conversion) settleEntries() {
+	for _, st := range c.sites {
+		p, ok := c.plans[st.key]
+		if !ok || st.role != roleAuthority || p.extra {
+			continue
+		}
+		if p.levels.calls == nil {
+			c.stop(st, p, nil)
+			continue
+		}
+		edits := c.rebase(c.levels, c.levels.entries[st.key], p.levels)
+		c.changes = append(c.changes, change{edits: edits, site: st, plan: p})
+	}
+}
+
 // settle returns the edits that put to in the place of c, or false when no text does.
 // inner are the edits of the other references of the flow of c.
 func (s *source) settle(c call, to []setting, inner []text.Edit) ([]text.Edit, bool) {
@@ -359,7 +421,9 @@ func (s *source) rebase(a authority, e entry, p levelPlan) []text.Edit {
 	)
 	for _, b := range p.base {
 		if own, ok := a.entries[b.user.Key]; ok {
-			edits = append(edits, text.Edit{Start: own.start, End: own.end, Text: b.value})
+			edits = append(
+				edits, text.Edit{Start: own.start, End: own.end, Text: b.value},
+			)
 			continue
 		}
 		added = append(added, parser.ChannelText(b.user.Path, e.site.scope.Captures)+

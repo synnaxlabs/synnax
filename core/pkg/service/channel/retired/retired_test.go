@@ -156,8 +156,8 @@ var _ = Describe("Convert", func() {
 			"import time\n\ntime.of('rig.ai 1') -> stamp_in", "rig.ai 1"),
 	)
 
-	// Both v0.62 engines stored a sample only for a writer that held the data channel and
-	// its time channel, so the level of an Arc was the lower one of the two.
+	// Both v0.62 engines stored a sample only for a writer that held the data channel
+	// and its time channel, so the level of an Arc was the lower one of the two.
 	DescribeTable("Should give the authority of the time to its data and compile",
 		func(ctx SpecContext, text, want string) {
 			const (
@@ -196,8 +196,10 @@ var _ = Describe("Convert", func() {
 				"        cmd -> control.set_authority(value=5, channel='rig.ai 1')\n"+
 				"    }\n}"),
 		Entry("a call above the level of the data",
-			"authority 50\ncmd -> control.set_authority(value=200, channel=daq_time)",
-			"authority 50\ncmd -> control.set_authority(value=50, channel=ai_0)"),
+			"authority (50 daq_time 20)\n"+
+				"cmd -> control.set_authority(value=200, channel=daq_time)",
+			"authority (50 ai_0 20)\n"+
+				"cmd -> control.set_authority(value=50, channel=ai_0)"),
 		Entry("a call down and a call back up",
 			"authority 200\ncmd -> control.set_authority(value=50, channel=daq_time)\n"+
 				"u8(guard) -> control.set_authority(value=250, channel=daq_time)",
@@ -210,7 +212,7 @@ var _ = Describe("Convert", func() {
 		Entry("a call that never gives less than the data has",
 			"authority (50 daq_time 100)\n"+
 				"cmd -> control.set_authority(value=60, channel=daq_time)",
-			"authority (50)\n"),
+			"authority (50)"),
 		Entry("a call for the data after a low level of the time",
 			"authority (200 daq_time 50)\n"+
 				"cmd -> control.set_authority(value=150, channel=ai_0)",
