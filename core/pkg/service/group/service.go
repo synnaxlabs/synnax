@@ -147,13 +147,9 @@ func (s *Service) BuiltinDeleteMigration() gorp.Migration {
 
 // ProjectFolderDeleteMigration returns a migration that deletes every project folder: a
 // project group whose chain has no project at its top, such as a group that held
-// projects, a group under one, or a group in a cycle. It logs a warning for each one
-// and
-// calls report with them in the same transaction. The service layer runs it after the
-// project chain drops the group of each project.
-func (s *Service) ProjectFolderDeleteMigration(
-	report func(ctx context.Context, tx gorp.Tx, deleted []Group) error,
-) gorp.Migration {
+// projects, a group under one, or a group in a cycle. It logs a warning for each one.
+// The service layer runs it after the project chain drops the group of each project.
+func (s *Service) ProjectFolderDeleteMigration() gorp.Migration {
 	return migrate.New(
 		"v63_delete_project_folders",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
@@ -166,10 +162,7 @@ func (s *Service) ProjectFolderDeleteMigration(
 			for _, g := range all {
 				byKey[g.Key.String()] = g
 			}
-			var (
-				folders []Group
-				keys    []Key
-			)
+			var keys []Key
 			for _, g := range all {
 				if g.Scope != resource.TypeProject {
 					continue
@@ -183,17 +176,14 @@ func (s *Service) ProjectFolderDeleteMigration(
 					zap.Stringer("key", g.Key),
 					zap.String("name", g.Name),
 				)
-				folders, keys = append(folders, g), append(keys, g.Key)
+				keys = append(keys, g.Key)
 			}
-			if len(folders) == 0 {
+			if len(keys) == 0 {
 				return nil
 			}
-			if err := s.table.NewDelete().
+			return s.table.NewDelete().
 				Where(gorp.MatchKeys[Key, *Group](keys...)).
-				Exec(ctx, tx); err != nil {
-				return err
-			}
-			return report(ctx, tx, folders)
+				Exec(ctx, tx)
 		},
 	)
 }

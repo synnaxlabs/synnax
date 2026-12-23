@@ -120,30 +120,6 @@ func newGroupRemovalReport(
 	)
 }
 
-// reportProjectFolders returns the report of group.ProjectFolderDeleteMigration. It
-// writes a warning status for each project folder that the migration deleted.
-func reportProjectFolders(
-	statuses *status.Service,
-) func(context.Context, gorp.Tx, []group.Group) error {
-	return func(ctx context.Context, tx gorp.Tx, deleted []group.Group) error {
-		w := statuses.NewWriter(tx)
-		for _, g := range deleted {
-			s := status.Status[any]{
-				Name:    g.Name,
-				Variant: status.VariantWarning,
-				Message: "Removed project folder",
-				Description: "Synnax no longer keeps projects in folders. The projects " +
-					"in this folder now sit at the top of the project list.",
-				Time: telem.Now(),
-			}
-			if err := w.Set(ctx, &s); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-}
-
 // dashedArcMigration rewrites each name with a '-' in the text of each Arc and in the
 // function bodies of each graph (channelv1.Dashes). It runs before every pass that
 // reads those texts, which read a '-' as a minus.

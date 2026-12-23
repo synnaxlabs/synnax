@@ -28,13 +28,12 @@ import (
 	projectversions "github.com/synnaxlabs/synnax/pkg/service/project/versions"
 	projectv3 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Project folder upgrade", func() {
-	It("Should delete the project folders of a v0.62 store and report each one",
+	It("Should delete the project folders of a v0.62 store and keep its projects",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
 			p1 := projectv3.Project{Key: uuid.New(), Name: "Stand"}
@@ -112,26 +111,6 @@ var _ = Describe("Project folder upgrade", func() {
 			Expect(lo.Map(groups, func(g group.Group, _ int) group.Key {
 				return g.Key
 			})).NotTo(ContainElements(rigs.Key, oldRigs.Key))
-
-			By("Writing a warning status for each project folder")
-			var statuses []status.Status[any]
-			Expect(l.Status.NewRetrieve[any]().
-				Entries(&statuses).
-				Exec(ctx, n.DB)).To(Succeed())
-			type report struct{ name, description string }
-			var reports []report
-			for _, s := range statuses {
-				if s.Message == "Removed project folder" {
-					Expect(s.Variant).To(Equal(status.VariantWarning))
-					reports = append(reports, report{s.Name, s.Description})
-				}
-			}
-			const description = "Synnax no longer keeps projects in folders. The " +
-				"projects in this folder now sit at the top of the project list."
-			Expect(reports).To(ConsistOf(
-				report{name: "Rigs", description: description},
-				report{name: "Old rigs", description: description},
-			))
 
 			By("Taking the panel out of its group and keeping it in its project")
 			var stored panel.Panel

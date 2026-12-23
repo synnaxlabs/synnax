@@ -154,25 +154,22 @@ var _ = Describe("Project groups", func() {
 				Parent: parent,
 			}
 		}
-		migrate := func(ctx context.Context) ([]group.Group, *observer.ObservedLogs) {
+		// migrate runs the migration and returns the name of each folder it logged.
+		migrate := func(ctx context.Context) []any {
 			GinkgoHelper()
 			core, logs := observer.New(zapcore.WarnLevel)
 			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 				ZapLogger: zap.New(core),
 			}))
 			ins := alamos.New("test", alamos.WithLogger(logger))
-			var reported []group.Group
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.ProjectFolderDeleteMigration(func(
-					_ context.Context,
-					_ gorp.Tx,
-					deleted []group.Group,
-				) error {
-					reported = deleted
-					return nil
-				}).Run(ctx, tx, ins)
+				return svc.ProjectFolderDeleteMigration().Run(ctx, tx, ins)
 			})).To(Succeed())
-			return reported, logs
+			deleted := logs.FilterMessage("deleted a project folder").All()
+			Expect(deleted).To(HaveLen(logs.Len()))
+			return lo.Map(deleted, func(e observer.LoggedEntry, _ int) any {
+				return e.ContextMap()["name"]
+			})
 		}
 		remaining := func(ctx context.Context) []group.Key {
 			GinkgoHelper()
@@ -199,23 +196,17 @@ var _ = Describe("Project groups", func() {
 				Scope: resource.TypeDevice,
 			}
 			store(ctx, top, nested, plots, valves, channels, devices)
-			reported, logs := migrate(ctx)
-			Expect(reported).To(ConsistOf(top, nested))
+			Expect(migrate(ctx)).To(ConsistOf("Rigs", "Old rigs"))
 			Expect(remaining(ctx)).To(ConsistOf(
 				plots.Key, valves.Key, channels.Key, devices.Key,
 			))
-			deleted := logs.FilterMessage("deleted a project folder").All()
-			Expect(lo.Map(deleted, func(e observer.LoggedEntry, _ int) any {
-				return e.ContextMap()["name"]
-			})).To(ConsistOf("Rigs", "Old rigs"))
 		})
 
 		It("Should delete the groups of a stored cycle", func(ctx SpecContext) {
 			a, b := projectGroup("A", nil), projectGroup("B", nil)
 			a.Parent, b.Parent = new(b.ResourceID()), new(a.ResourceID())
 			store(ctx, a, b)
-			reported, _ := migrate(ctx)
-			Expect(reported).To(ConsistOf(a, b))
+			Expect(migrate(ctx)).To(ConsistOf("A", "B"))
 			Expect(remaining(ctx)).To(BeEmpty())
 		})
 
@@ -227,8 +218,7 @@ var _ = Describe("Project groups", func() {
 				&resource.ID{Type: resource.TypeGroup, Key: uuid.New().String()},
 			)
 			store(ctx, orphan)
-			reported, _ := migrate(ctx)
-			Expect(reported).To(ConsistOf(orphan))
+			Expect(migrate(ctx)).To(ConsistOf("Orphan"))
 			Expect(remaining(ctx)).To(BeEmpty())
 		})
 
@@ -245,7 +235,7 @@ var _ = Describe("Project groups", func() {
 			Expect(pins.NewCreate().
 				Entry(&pin{Key: "held", Group: top.Key}).
 				Exec(ctx, db)).To(Succeed())
-			migrate(ctx)
+			Expect(migrate(ctx)).To(ConsistOf("Rigs"))
 			var held pin
 			Expect(gorp.BindValue(
 				pins.NewRetrieve().Where(gorp.MatchKeys[string, *pin]("held")),
@@ -254,14 +244,12 @@ var _ = Describe("Project groups", func() {
 			Expect(held.Group).To(Equal(uuid.Nil()))
 		})
 
-		It("Should report nothing on a store with no project folder", func(
+		It("Should delete and log nothing on a store with no project folder", func(
 			ctx SpecContext,
 		) {
 			plots := projectGroup("Plots", &p1)
 			store(ctx, plots)
-			reported, logs := migrate(ctx)
-			Expect(reported).To(BeEmpty())
-			Expect(logs.Len()).To(BeZero())
+			Expect(migrate(ctx)).To(BeEmpty())
 			Expect(remaining(ctx)).To(Equal([]group.Key{plots.Key}))
 		})
 	})
