@@ -549,13 +549,15 @@ private:
     }
 
     /// @brief adds to frame the result that the runtime of m wrote to out, with its
-    /// time beside the channels: on the clock of m, or as a group of its own when m
-    /// is grouped. The stamps repeat stamps of the primary input, so an Arc must not
-    /// read them as samples of a channel. A result with neither has no time.
+    /// time beside the channels: on the clock of m, or, when m is grouped, each
+    /// series as a group of its own. The stamps repeat stamps of the primary input, so
+    /// an Arc must not read them as samples of a channel. A result with neither has no
+    /// time.
     /// @returns whether out holds samples of the result.
     static bool
     add_result(const Module &m, x::telem::Frame &frame, x::telem::Frame out) {
         auto output = false;
+        const auto first = frame.size();
         for (auto [key, series]: out) {
             if (key != m.channel) continue;
             series.clock = m.clock;
@@ -564,21 +566,26 @@ private:
         }
         if (!output || out.times == nullptr || (m.clock == 0 && !m.grouped))
             return output;
-        auto group = x::telem::NO_GROUP;
-        if (m.grouped) {
-            group = 0;
-            if (frame.groups == nullptr)
-                frame.groups = std::make_unique<std::vector<std::uint32_t>>(
-                    frame.size(),
-                    x::telem::NO_GROUP
-                );
-            for (const auto g: *frame.groups)
-                if (g != x::telem::NO_GROUP) group = std::max(group, g + 1);
-            frame.groups->back() = group;
-        }
-        for (auto &t: *out.times) {
+        for (auto &t: *out.times)
             t.series.clock = m.clock;
-            frame.emplace_time(group, std::move(t.series));
+        if (!m.grouped) {
+            for (auto &t: *out.times)
+                frame.emplace_time(x::telem::NO_GROUP, std::move(t.series));
+            return output;
+        }
+        if (frame.groups == nullptr)
+            frame.groups = std::make_unique<std::vector<std::uint32_t>>(
+                frame.size(),
+                x::telem::NO_GROUP
+            );
+        std::uint32_t group = 0;
+        for (const auto g: *frame.groups)
+            if (g != x::telem::NO_GROUP) group = std::max(group, g + 1);
+        // Each cycle of the runtime writes at most one series and its time, so the
+        // times are in the order of the series.
+        for (size_t i = 0; i < std::min(out.times->size(), frame.size() - first); i++) {
+            frame.groups->at(first + i) = group;
+            frame.emplace_time(group++, std::move(out.times->at(i).series));
         }
         return output;
     }

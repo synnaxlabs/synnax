@@ -2090,6 +2090,55 @@ TEST(CalculatorJoinTest, GroupsALateOutputOfAGroupedPrimary) {
     EXPECT_EQ(time->values<std::int64_t>(), std::vector<std::int64_t>{secs(10)});
 }
 
+/// @brief it should give each of the outputs that waited for one read, of a primary
+/// that a local writer timed by its group, a group of its own with its own time.
+TEST(CalculatorJoinTest, GroupsEachLateOutputOfAGroupedPrimary) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined(
+        {join_calculation(B)},
+        heard,
+        [](const ::arc::runtime::state::ChannelDigest &,
+           x::telem::Timestamp,
+           x::telem::Timestamp,
+           size_t) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            return std::pair{b_stored({7}, {1}), x::errors::NIL};
+        }
+    );
+    for (const std::uint32_t i: {0U, 1U}) {
+        x::telem::Series data(std::vector<double>{5});
+        data.alignment = x::telem::Alignment(i + 1, 0);
+        x::telem::Frame frame(A, std::move(data));
+        frame.writer = 9;
+        frame.groups = std::make_unique<std::vector<std::uint32_t>>(1, 3);
+        x::telem::Series time(std::vector{x::telem::Timestamp(secs(10 + i))});
+        time.alignment = x::telem::Alignment(i + 1, 0);
+        frame.emplace_time(3, std::move(time));
+        calculator.compute(frame);
+        ASSERT_TRUE(joined_of(frame).empty());
+    }
+    const auto end = Calculator::now() + 5 * x::telem::SECOND.nanoseconds();
+    x::telem::Frame woken;
+    while (joined_of(woken).empty() && Calculator::now() < end) {
+        woken = x::telem::Frame();
+        calculator.compute(woken);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_EQ(joined_of(woken), std::vector<double>({7, 7}));
+    ASSERT_EQ(woken.size(), 2U);
+    ASSERT_NE(woken.groups, nullptr);
+    EXPECT_NE(woken.groups->at(0), woken.groups->at(1));
+    for (const size_t i: {0U, 1U}) {
+        SCOPED_TRACE(i);
+        const auto *time = woken.time(woken.groups->at(i));
+        ASSERT_NE(time, nullptr);
+        EXPECT_EQ(
+            time->values<std::int64_t>(),
+            std::vector<std::int64_t>{secs(10 + static_cast<double>(i))}
+        );
+    }
+}
+
 /// @brief it should read no stored sample for a calculation with no join.
 TEST(CalculatorJoinTest, ReadsNothingWithoutAJoin) {
     auto heard = std::make_shared<Heard>();
