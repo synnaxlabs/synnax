@@ -178,14 +178,6 @@
     "site/common/src/media/Lightbox.astro": ["lyra-progress"],
     "site/common/src/note/Note.css": ["lyra--error", "lyra--info", "lyra--warning"],
     "site/common/src/text/Step.astro": ["lyra-text"],
-    "site/docs/src/components/article/Article.astro": [
-      "lyra-btn",
-      "lyra-divider",
-      "lyra-icon",
-      "lyra-icon--caret-right",
-      "lyra-tabs__content",
-      "lyra-text"
-    ],
     "site/docs/src/components/article/NextPrev.astro": ["lyra-icon"],
     "site/docs/src/components/blog/OneBillionRowsTile.astro": ["lyra-text--h1"],
     "site/docs/src/components/channel/Type.astro": ["lyra-icon"],
@@ -254,7 +246,6 @@
     "site/common/src/outline/OutlineBar.astro",
     "site/common/src/rule/Item.astro",
     "site/common/src/text/Step.astro",
-    "site/docs/src/components/article/Article.astro",
     "site/docs/src/components/article/NextPrev.astro",
     "site/docs/src/components/blog/ArcTile.astro",
     "site/docs/src/components/blog/OneBillionRowsTile.astro",
