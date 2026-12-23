@@ -47,6 +47,19 @@ func writeCore(path, version string) {
 	Expect(os.WriteFile(path, fakeCore(version), 0o755)).To(Succeed())
 }
 
+var errWrite = errors.New("write failed")
+
+// failAfter is a writer that accepts n writes, then fails each write with errWrite.
+type failAfter struct{ n int }
+
+func (w *failAfter) Write(p []byte) (int, error) {
+	if w.n == 0 {
+		return 0, errWrite
+	}
+	w.n--
+	return len(p), nil
+}
+
 func coreAt(path string) string {
 	GinkgoHelper()
 	return string(MustSucceed(os.ReadFile(filepath.Clean(path))))
@@ -181,6 +194,15 @@ var _ = Describe("Update with a Core service", func() {
 				next + " is not a Core binary for this computer",
 			)))
 			Expect(systemctl.Calls()).To(BeEmpty())
+		})
+
+		It("Should start the service when the output fails after the stop", func() {
+			cmd := update.NewCmd(cfg)
+			cmd.SetOut(&failAfter{n: 1})
+			cmd.SetErr(io.Discard)
+			cmd.SetArgs([]string{"--file", next})
+			Expect(cmd.Execute()).To(MatchError(errWrite))
+			Expect(systemctl.Calls()).To(Equal([]string{"stop synnax", "start synnax"}))
 		})
 
 		It("Should stop waiting at the timeout", func() {
