@@ -23,6 +23,7 @@ import * as z from "zod";
 import { Log } from "@/feature/log";
 import { ProbeMosaic, probeText } from "@/feature/panel/testutil";
 import { Range } from "@/platform/range";
+import { inPointer, POINTER_REGISTRY } from "@/platform/vis/testutil";
 import { Session } from "@/session";
 import {
   createConsoleWrapper,
@@ -41,9 +42,11 @@ class WorkerStub extends aether.Leaf<typeof stateZ> {
   override schema = stateZ;
 }
 
-const REGISTRY = { [WorkerStub.TYPE]: WorkerStub };
+const REGISTRY = { ...POINTER_REGISTRY, [WorkerStub.TYPE]: WorkerStub };
 
 await Log.TABS[log.TYPE_RESOURCE_ID.type].Content.preload();
+
+const Layout = inPointer(() => <ProbeMosaic types={["range"]} tabs={Log.TABS} />);
 
 const RangeSource = ({ range }: { range: ranger.Payload }): ReactElement => {
   const { startDrag, onDragEnd } = Haul.useDrag({ type: "range_source" });
@@ -101,7 +104,7 @@ const renderLogPanel = async () => {
     render(
       <HaulProvider>
         <RangeSource range={rng.payload} />
-        <ProbeMosaic types={["range"]} tabs={Log.TABS} />
+        <Layout />
       </HaulProvider>,
       { wrapper },
     );
