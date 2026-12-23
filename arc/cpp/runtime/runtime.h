@@ -331,6 +331,7 @@ public:
                 .now = this->clock.now(),
                 .elapsed = this->stopwatch.elapsed(),
                 .reason = node::RunReason::ChannelInput,
+                .first = cycles == 1,
                 .more = cycles < least,
             };
             this->time_module->set_now(cycle.now);
