@@ -365,11 +365,7 @@ func (t *readTask) resetGroups(ctx context.Context) error {
 		if g.Virtual {
 			continue
 		}
-		keys := g.Channels
-		if g.Index != 0 {
-			keys = channel.Keys{g.Index}
-		}
-		last, err := driver.LastStored(ctx, t.factoryCfg.Framer, keys...)
+		last, err := driver.LastStored(ctx, t.factoryCfg.Framer, g.Channels...)
 		if err != nil {
 			return err
 		}
@@ -440,9 +436,9 @@ func (t *readTask) openWriter(ctx context.Context) (*framer.Writer, error) {
 		timeGroups []channel.Keys
 	)
 	for _, g := range t.groups {
-		g.keys = g.Keys()
+		g.keys = g.Channels
 		keys = append(keys, g.keys...)
-		if g.Index == 0 && !g.Virtual {
+		if !g.Virtual {
 			timeGroups = append(timeGroups, g.Channels)
 		}
 	}

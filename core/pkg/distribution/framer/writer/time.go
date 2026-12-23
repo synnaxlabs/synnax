@@ -52,8 +52,7 @@ func (c Config) validateTime() error {
 	if !c.declaresTime() {
 		return nil
 	}
-	if (c.AutoIndex != nil && *c.AutoIndex) ||
-		(c.arrivalTimed() && c.TimeOf != 0) ||
+	if (c.arrivalTimed() && c.TimeOf != 0) ||
 		(c.TimeOf != 0 && len(c.TimeGroups) > 0) {
 		return validate.PathedError(
 			invalid(

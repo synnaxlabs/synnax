@@ -474,7 +474,7 @@ var _ = Describe("DeviceMigration", func() {
 				jsonField("speed", "/speed", icd.FloatJSONField{}),
 			)
 			ic = createICD(ctx, m)
-			_, data = createIndexed(ctx, telem.Float64T, telem.Float64T)
+			data = createChannels(ctx, telem.Float64T, telem.Float64T)
 			cmd = createVirtual(ctx, telem.Float64T)
 			virtual = createVirtual(ctx, telem.Float64T)
 			dev = create(ctx, "mqtt", map[string]any{})

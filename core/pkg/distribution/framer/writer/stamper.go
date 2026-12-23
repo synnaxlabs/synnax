@@ -20,10 +20,10 @@ import (
 )
 
 // timeStamper adds the time of each group that a frame lacks, and checks the time of
-// each frame. AutoIndex and ArrivalTimed stamp a group on arrival: a series spaces its
-// stamps 1ns apart and starts after the last stamp of its group, so the stamps of a
-// group rise across frames. TimeOf takes the stamps of the source, so a frame holds no
-// time. It is not safe for concurrent use.
+// each frame. ArrivalTimed stamps a group on arrival: a series spaces its stamps 1ns
+// apart and starts after the last stamp of its group, so the stamps of a group rise
+// across frames. TimeOf takes the stamps of the source, so a frame holds no time. It is
+// not safe for concurrent use.
 type timeStamper struct {
 	groups []*stampGroup
 	// groupOf maps the clock of each group and each of its channels to the group.
@@ -40,9 +40,6 @@ type stampKind uint8
 const (
 	// stampSupplied fails a frame that holds a group without its time.
 	stampSupplied stampKind = iota
-	// stampAuto stamps a group whose time a frame lacks, and keeps the stamps that a
-	// frame holds.
-	stampAuto
 	// stampArrival stamps each group of a frame, and fails a frame that holds time.
 	stampArrival
 	// stampTimeOf fails a frame that holds time, and adds nothing.
@@ -85,8 +82,6 @@ func newTimeStamper(cfg Config, picked PickedClocks) *timeStamper {
 		kind:    stampSupplied,
 	}
 	switch {
-	case *cfg.AutoIndex:
-		st.kind = stampAuto
 	case cfg.arrivalTimed():
 		st.kind = stampArrival
 	case cfg.TimeOf != 0:
@@ -188,8 +183,6 @@ func (st *timeStamper) check(fr cesium.Frame, g *stampGroup) (bool, error) {
 			)
 		}
 		return false, nil
-	case stampAuto:
-		return lacks, nil
 	case stampArrival:
 		if g.clockAt >= 0 {
 			return false, channelInvalid(
