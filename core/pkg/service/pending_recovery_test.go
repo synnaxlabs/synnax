@@ -127,7 +127,8 @@ var _ = Describe("Start on storage that cannot add to its log", func() {
 	write := func(ctx SpecContext, stamps telem.Series, channels ...channelv1.Channel) {
 		GinkgoHelper()
 		clock := uint32(daqTime.Key())
-		keys, series := []cesium.ChannelKey{clock}, []telem.Series{stamps}
+		keys := append(make([]cesium.ChannelKey, 0, 1+len(channels)), clock)
+		series := append(make([]telem.Series, 0, 1+len(channels)), stamps)
 		types := map[cesium.ChannelKey]telem.DataType{clock: telem.TimestampT}
 		for _, ch := range channels {
 			keys = append(keys, uint32(ch.Key()))
@@ -221,7 +222,7 @@ var _ = Describe("Start on storage that cannot add to its log", func() {
 			Entry(&ch).
 			Exec(ctx, n.DB)).To(Succeed())
 		samples, _ := read(ctx, l, ch.Key())
-		var stamps []telem.TimeStamp
+		stamps := make([]telem.TimeStamp, 0, len(extra))
 		for _, s := range samples {
 			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
 		}
