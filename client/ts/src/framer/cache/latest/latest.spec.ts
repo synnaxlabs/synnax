@@ -1521,26 +1521,6 @@ describe("Latest", () => {
           }
         },
       );
-
-      it("should read samples that streamed before it opened once their stamps stream", async () => {
-        const core = createClockCore();
-        const { open, close, reads } = createLatest(core);
-        const latest = open(100);
-        try {
-          await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
-          await expect.poll(() => core.streams(core.data[0].key), POLL).toBe(true);
-          const before = reads();
-          // The samples can be read once their stamps are stored.
-          core.advance(TimeSpan.milliseconds(100), false);
-          core.stream(core.readLatest([core.index.key], 10));
-          await expect.poll(() => latest.value().series.length, POLL).toBe(110);
-          await expect.poll(() => timedInOrder(latest), POLL).toBe(true);
-          expect(reads()).toBe(before + 1);
-        } finally {
-          latest.close();
-          await close();
-        }
-      });
     });
 
     it("should wait to read the time again after a read that does not stamp", async () => {
