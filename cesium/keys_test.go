@@ -71,6 +71,12 @@ var _ = Describe("Keys", func() {
 
 	const key cesium.ChannelKey = 1
 	index := oldlayout.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT}
+	// lost is one old pointer, which takes 26 bytes of the index file.
+	lost := []oldlayout.Pointer{{
+		TimeRange: telem.SecondTS.Range(3*telem.SecondTS + 1),
+		File:      1,
+		Size:      24,
+	}}
 	// sizeAfter converts fs, opens it once more, and returns the size of key, which is
 	// the same after both opens.
 	sizeAfter := func(ctx SpecContext, fs xfs.FS) telem.Size {
@@ -122,6 +128,15 @@ var _ = Describe("Keys", func() {
 				Leftovers: map[string][]byte{"index.domain": make([]byte, 5)},
 			},
 			telem.Size(5)),
+		Entry("when a pointer names the bytes of a data file that is empty",
+			oldlayout.Key{
+				Counter:  1,
+				Pointers: lost,
+				Files:    map[uint16][]byte{1: {}},
+			},
+			telem.Size(26)),
+		Entry("when a pointer names the bytes of a data file that is missing",
+			oldlayout.Key{Counter: 1, Pointers: lost}, telem.Size(26)),
 		Entry("when an old compaction left a file",
 			oldlayout.Key{Leftovers: map[string][]byte{"1.domain_temp": {1, 2, 3}}},
 			telem.Size(3)),
