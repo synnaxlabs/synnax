@@ -31,6 +31,7 @@
 #include "client/cpp/arc/arc.h"
 #include "client/cpp/errors/errors.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/mem/local_shared.h"
 #include "x/cpp/telem/convert.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
@@ -38,6 +39,7 @@
 
 #include "arc/cpp/ir/ir.h"
 #include "arc/cpp/runtime/runtime.h"
+#include "arc/cpp/stl/channels/state.h"
 #include "arc/cpp/stl/join/join.h"
 #include "arc/cpp/stl/join/module.h"
 #include "driver/common/common.h"
@@ -156,29 +158,40 @@ private:
     /// writer, by the id of the writer and the position of the group.
     std::map<std::pair<std::uint64_t, std::uint32_t>, ::arc::types::ChannelKey>
         local_clocks;
+    /// @brief the clock that it sees for each grouped result, by the calculated
+    /// channel. The group of a result depends on what else its frame holds, and the
+    /// frame of a late result has no writer.
+    std::map<::arc::types::ChannelKey, ::arc::types::ChannelKey> result_clocks;
 
-    /// @brief gives each series of frame that has the time of a group of a local writer
-    /// the clock of that group in local_clocks in place of the group, and its time the
-    /// same one. It also replaces the clock of a series whose index the bus knows. The
-    /// keys have the last node key, which no Core has.
+    /// @brief gives each series of frame that has the time of a group its clock in
+    /// result_clocks or local_clocks in place of the group, and its time the same one.
+    /// It also replaces the clock of a series whose index the bus knows. The keys have
+    /// the last node key, which no Core has.
     void name_groups(x::telem::Frame &frame) {
         if (frame.groups == nullptr) return;
-        const auto clock_of = [&](const std::uint32_t group) {
+        std::map<std::uint32_t, ::arc::types::ChannelKey> clocks;
+        for (size_t i = 0; i < frame.size(); i++) {
+            const auto group = std::exchange(frame.groups->at(i), x::telem::NO_GROUP);
+            if (group == x::telem::NO_GROUP) continue;
+            const auto key = frame.channels->at(i);
             const auto next = 0xFFF00000U +
-                              static_cast<std::uint32_t>(this->local_clocks.size());
-            return this->local_clocks.try_emplace({frame.writer, group}, next)
-                .first->second;
-        };
-        const auto name = [&](std::uint32_t &group, x::telem::Series &series) {
-            if (group == x::telem::NO_GROUP) return;
-            series.clock = clock_of(group);
-            group = x::telem::NO_GROUP;
-        };
-        for (size_t i = 0; i < frame.size(); i++)
-            name(frame.groups->at(i), frame.series->at(i));
+                              static_cast<std::uint32_t>(
+                                  this->local_clocks.size() + this->result_clocks.size()
+                              );
+            const auto
+                clock = this->computed.contains(key)
+                          ? this->result_clocks.try_emplace(key, next).first->second
+                          : this->local_clocks.try_emplace({frame.writer, group}, next)
+                                .first->second;
+            clocks.emplace(group, clock);
+            frame.series->at(i).clock = clock;
+        }
         if (frame.times == nullptr) return;
         for (auto &t: *frame.times)
-            name(t.group, t.series);
+            if (const auto it = clocks.find(t.group); it != clocks.end()) {
+                t.series.clock = it->second;
+                t.group = x::telem::NO_GROUP;
+            }
     }
 
     /// @brief reports whether program has a join with no primary.
@@ -548,6 +561,28 @@ private:
         }
     }
 
+    /// @brief makes the series of key in frame, and the times of frame, which are in
+    /// the same order, one series with one time, as a time group has one time.
+    static void merge(x::telem::Frame &frame, const ::arc::types::ChannelKey key) {
+        if (frame.size() < 2 || frame.times == nullptr) return;
+        ::arc::stl::channels::Series data, time;
+        for (const auto [k, series]: frame)
+            if (k == key)
+                ::arc::stl::channels::append_series(
+                    data,
+                    x::mem::make_local_shared<x::telem::Series>(series.shallow_copy())
+                );
+        for (const auto &t: *frame.times)
+            ::arc::stl::channels::append_series(
+                time,
+                x::mem::make_local_shared<x::telem::Series>(t.series.shallow_copy())
+            );
+        if (data == nullptr || time == nullptr) return;
+        x::telem::Frame merged(key, std::move(*data));
+        merged.emplace_time(x::telem::NO_GROUP, std::move(*time));
+        frame = std::move(merged);
+    }
+
     /// @brief adds to frame the result that the runtime of m wrote to out, with its
     /// time beside the channels: on the clock of m, or as a group of its own when m
     /// is grouped. The stamps repeat stamps of the primary input, so an Arc must not
@@ -555,6 +590,7 @@ private:
     /// @returns whether out holds samples of the result.
     static bool
     add_result(const Module &m, x::telem::Frame &frame, x::telem::Frame out) {
+        if (m.grouped) merge(out, m.channel);
         auto output = false;
         for (auto [key, series]: out) {
             if (key != m.channel) continue;
