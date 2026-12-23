@@ -120,17 +120,20 @@
         cursor: crosshair;
         touch-action: none;
         user-select: none;
-
-        &:focus-visible {
-            outline: 2px solid var(--pluto-primary-z);
-            outline-offset: var(--pluto-focus-ring-offset);
-        }
     }
 
     .lyra-color-picker__slider {
         --pluto-slider-track-size: 100%;
 
         height: 2rem;
+    }
+
+    .lyra-color-picker__plane,
+    .lyra-color-picker__slider {
+        &:focus-visible {
+            outline: 2px solid var(--pluto-primary-z);
+            outline-offset: var(--pluto-focus-ring-offset);
+        }
     }
 
     .lyra-color-picker__thumb {

@@ -13,8 +13,6 @@ import type { RefObject } from "react";
 import { useVirtualDrag } from "@/cursor/virtual";
 import { useSyncedRef } from "@/hooks";
 
-const UNIT = bounds.construct(0, 1);
-
 /**
  * Calls `onChange` with the pointer's position inside the element, normalized to 0-1 on
  * each axis and clamped to the element, from the press through every move.
@@ -29,8 +27,8 @@ export const useNormalizedDrag = (
     if (ref.current == null) return;
     const b = box.construct(ref.current);
     onChangeRef.current({
-      x: bounds.clamp(UNIT, (point.x - box.left(b)) / box.width(b)),
-      y: bounds.clamp(UNIT, (point.y - box.top(b)) / box.height(b)),
+      x: bounds.clamp(bounds.DECIMAL, (point.x - box.left(b)) / box.width(b)),
+      y: bounds.clamp(bounds.DECIMAL, (point.y - box.top(b)) / box.height(b)),
     });
   };
   useVirtualDrag({

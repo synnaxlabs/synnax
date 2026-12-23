@@ -166,6 +166,16 @@ describe("User.ProfileSettings picture", () => {
     ]);
   });
 
+  it("should store the center of a photo too large to hold in full", async () => {
+    const { pickAndSave, retrieve } = await open();
+    await press(UPLOAD);
+    const bands = BANDS.map(({ color }) => ({ color, size: 3000 }));
+    await pickAndSave(await createImage(bands, "image/jpeg"));
+    await screen.findByLabelText(CHANGE);
+    const { colorAt } = await readStored((await retrieve())[0]);
+    expect([colorAt(8, 128), colorAt(247, 128)]).toEqual([GREEN, GREEN]);
+  });
+
   it("should store the part of the photo that the user frames", async () => {
     const { pick, retrieve } = await open();
     await press(UPLOAD);

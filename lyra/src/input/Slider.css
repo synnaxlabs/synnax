@@ -27,7 +27,7 @@
     user-select: none;
 
     &:focus-visible {
-        outline: 2px solid var(--pluto-primary-z);
+        outline: 1px solid var(--pluto-primary-z);
         outline-offset: var(--pluto-focus-ring-offset);
     }
 

@@ -17,7 +17,6 @@ import { type ReactElement, useState } from "react";
 
 import { type Framed, rotatePicture, SIDE } from "@/feature/user/pickPicture";
 import { Modals } from "@/platform/modals";
-import type { Session } from "@/session";
 
 export interface CropModalParams {
   picture: OffscreenCanvas;
@@ -26,7 +25,7 @@ export interface CropModalParams {
 const CropModal = ({
   picture,
   close,
-}: Session.Modals.ContentProps<CropModalParams, Framed>): ReactElement => {
+}: Modals.ContentProps<CropModalParams, Framed>): ReactElement => {
   const [framed, setFramed] = useState<Framed>(() => ({
     picture,
     square: Crop.center(picture),

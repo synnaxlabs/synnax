@@ -63,26 +63,28 @@ export interface Framed {
 }
 
 /**
- * Lets the user pick a picture file and frame it. Shrinks the framed square, so a photo
- * of any size fits in one request, and returns it as a PNG file, so the Core's JPEG is
- * the only lossy copy.
- * @param frame - Asks the user for the square to keep. Null cancels.
- * @returns null when the user picks no file or cancels.
+ * Cuts out the framed square and shrinks it, so a photo of any size fits in one request.
+ * @returns a PNG file, so the Core's JPEG is the only lossy copy.
+ */
+export const cropPicture = async ({
+  picture,
+  square: { x, y, side },
+}: Framed): Promise<Uint8Array<ArrayBuffer>> => {
+  const [canvas, ctx] = createCanvas(SIDE, SIDE);
+  ctx.drawImage(picture, x, y, side, side, 0, 0, SIDE, SIDE);
+  const png = await canvas.convertToBlob({ type: "image/png" });
+  return new Uint8Array(await png.arrayBuffer());
+};
+
+/**
+ * Lets the user pick a picture file.
+ * @returns null when the user picks no file.
  * @throws if the browser cannot decode the file.
  */
-export const pickPicture = async (
-  frame: (picture: OffscreenCanvas) => Promise<Framed | null>,
-): Promise<Uint8Array<ArrayBuffer> | null> => {
+export const pickPicture = async (): Promise<OffscreenCanvas | null> => {
   const file = await Runtime.pickFiles({
     title: "Choose a picture",
     extension: EXTENSIONS,
   });
-  if (file == null) return null;
-  const framed = await frame(await decode(await file.read()));
-  if (framed == null) return null;
-  const { x, y, side } = framed.square;
-  const [canvas, ctx] = createCanvas(SIDE, SIDE);
-  ctx.drawImage(framed.picture, x, y, side, side, 0, 0, SIDE, SIDE);
-  const png = await canvas.convertToBlob({ type: "image/png" });
-  return new Uint8Array(await png.arrayBuffer());
+  return file == null ? null : await decode(await file.read());
 };

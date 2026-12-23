@@ -29,7 +29,7 @@
     }
 
     &:focus-visible {
-        outline: 2px solid var(--pluto-primary-z);
+        outline: 1px solid var(--pluto-primary-z);
         outline-offset: var(--pluto-focus-ring-offset);
     }
 }
@@ -65,24 +65,19 @@
         border: 2px solid #fff;
     }
 
-    /* Thirds help to place a face. They show only while a drag moves the image. */
+    /* Thirds help to place a face. They show only while a drag moves the image. The
+       border covers the last line on each axis. */
     &::before {
         background:
-            linear-gradient(
+            repeating-linear-gradient(
                 to right,
-                transparent calc(100% / 3 - 1px),
-                var(--pluto-crop-grid-line) 0 calc(100% / 3),
-                transparent 0 calc(200% / 3 - 1px),
-                var(--pluto-crop-grid-line) 0 calc(200% / 3),
-                transparent 0
+                transparent 0 calc(100% / 3 - 1px),
+                var(--pluto-crop-grid-line) 0 calc(100% / 3)
             ),
-            linear-gradient(
+            repeating-linear-gradient(
                 to bottom,
-                transparent calc(100% / 3 - 1px),
-                var(--pluto-crop-grid-line) 0 calc(100% / 3),
-                transparent 0 calc(200% / 3 - 1px),
-                var(--pluto-crop-grid-line) 0 calc(200% / 3),
-                transparent 0
+                transparent 0 calc(100% / 3 - 1px),
+                var(--pluto-crop-grid-line) 0 calc(100% / 3)
             );
         opacity: 0;
         transition: opacity 0.15s;
