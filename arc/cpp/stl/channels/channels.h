@@ -296,7 +296,6 @@ public:
             } else {
                 append_series(given, data);
                 append_series(given_time, stamps);
-                given->clock = given_time->clock = ser.clock;
             }
             this->take(number, ser, writer);
         }
