@@ -29,14 +29,15 @@ import (
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
-var validatePattern0 = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+var validatePattern0 = regexp.MustCompile("^$|^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 
 // ReadField is a single value extracted from an endpoint's JSON response.
 type ReadField = v4.ReadField
 
 // ResponseHeader is a response header that a read endpoint writes to a channel.
 type ResponseHeader struct {
-	// Name is the name of the header, matched without regard to case.
+	// Name is the name of the header, matched without regard to case. Empty only in a
+	// draft, which the task refuses to run.
 	Name string `json:"name" msgpack:"name"`
 	// Channel is the channel that the value of the header is written to. A string
 	// channel takes the text of the value, and any other channel the number that the

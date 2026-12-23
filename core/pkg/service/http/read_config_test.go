@@ -862,6 +862,33 @@ var _ = Describe("Read config", func() {
 			Entry("with no ICD", "icd", "request"),
 		)
 
+		It("Should save a header with no name, then refuse to run with an error that "+
+			"gives its position",
+			func(ctx SpecContext) {
+				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
+				mode := createChannel(ctx, telem.StringT, idx)
+				ep := responseEndpoint(ctx, "/a", channel.Channel{}, mode)
+				ep["response_headers"] = append(
+					ep["response_headers"].([]any),
+					map[string]any{"name": ""},
+				)
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"endpoints": []any{ep},
+				}))
+				data := MustSucceed(svc.Read.Read(ctx, db, key))
+				Expect(data["endpoints"]).To(HaveExactElements(
+					HaveKeyWithValue("response_headers", HaveLen(2)),
+				))
+				Expect(svc.Read.Check(ctx, db, key)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(
+						"endpoints.0.response_headers.1.name: response header 2 of "+
+							"endpoint GET /a has no name",
+					),
+				))
+			},
+		)
+
 		Describe("A header with no channel", func() {
 			var key task.Key
 			BeforeEach(func(ctx SpecContext) {

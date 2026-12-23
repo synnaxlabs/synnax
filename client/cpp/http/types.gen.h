@@ -33,7 +33,8 @@ struct ReadConfig;
 
 /// @brief ResponseHeader is a response header that a read endpoint writes to a channel.
 struct ResponseHeader {
-    /// @brief name is the name of the header, matched without regard to case.
+    /// @brief name is the name of the header, matched without regard to case. Empty
+    /// only in a draft, which the task refuses to run.
     std::string name;
     /// @brief channel is the channel that the value of the header is written to. A
     /// string channel takes the text of the value, and any other channel the number

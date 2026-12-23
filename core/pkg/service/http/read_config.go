@@ -512,10 +512,11 @@ func requestsOf(cfg *ReadConfig, icds map[icd.Key]icd.ICD) []write.Write {
 }
 
 // checkEndpoints returns a validation error for an enabled endpoint of cfg that has no
-// request, that reads no message and writes no status code or header, that writes a
-// header to no channel, or that reads a message that is not a reply of its request. An
-// HTTP task reads the response of each request as one of the replies of the request. It
-// skips an endpoint whose ICD or request message icds lacks, which other checks report.
+// request, that reads no message and writes no status code or header, that has a
+// response header with no name or no channel, or that reads a message that is not a
+// reply of its request. An HTTP task reads the response of each request as one of the
+// replies of the request. It skips an endpoint whose ICD or request message icds lacks,
+// which other checks report.
 func checkEndpoints(cfg *ReadConfig, icds map[icd.Key]icd.ICD) error {
 	for i, ep := range cfg.Endpoints {
 		if ep.Disabled {
@@ -544,6 +545,15 @@ func checkEndpoints(cfg *ReadConfig, icds map[icd.Key]icd.ICD) error {
 			)
 		}
 		for k, h := range ep.ResponseHeaders {
+			if h.Name == "" {
+				return validate.PathedError(
+					validate.Errorf(
+						"response header %d of %s has no name",
+						k+1, readName(ep, icds),
+					),
+					append(path, "response_headers", strconv.Itoa(k), "name")...,
+				)
+			}
 			if h.Channel != nil {
 				continue
 			}

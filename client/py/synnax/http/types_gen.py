@@ -25,7 +25,8 @@ class ResponseHeader(BaseModel):
     """Is a response header that a read endpoint writes to a channel.
 
     Attributes:
-        name: Is the name of the header, matched without regard to case.
+        name: Is the name of the header, matched without regard to case. Empty only in a
+            draft, which the task refuses to run.
         channel: Is the channel that the value of the header is written to. A string
             channel takes the text of the value, and any other channel the number that
             the text holds. Absent only in a draft, which the task refuses to run.

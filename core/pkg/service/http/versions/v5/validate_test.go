@@ -84,11 +84,6 @@ var _ = Describe("Validate", func() {
 			"pointer",
 		),
 		Entry(
-			"a response header with no name",
-			v5.ResponseHeader{Channel: new(channel.Key(1))},
-			"name",
-		),
-		Entry(
 			"a response header name with a space",
 			v5.ResponseHeader{Name: "X Mode", Channel: new(channel.Key(1))},
 			"name",
@@ -126,5 +121,10 @@ var _ = Describe("Validate", func() {
 			v5.ResponseHeader{Name: "X-Mode", Channel: new(channel.Key(1))},
 		),
 		Entry("a response header with no channel", v5.ResponseHeader{Name: "X-Mode"}),
+		Entry(
+			"a response header with no name",
+			v5.ResponseHeader{Channel: new(channel.Key(1))},
+		),
+		Entry("a new response header", v5.ResponseHeader{}),
 	)
 })

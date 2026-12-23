@@ -19,8 +19,11 @@ ReadField = v4.ReadField
 
 ResponseHeader struct {
     name    string       {
-        @doc value   "is the name of the header, matched without regard to case."
-        @go validate pattern "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" "Header name must be a token, with no spaces or separators"
+        @doc value   """
+            is the name of the header, matched without regard to case. Empty only in a
+            draft, which the task refuses to run.
+        """
+        @go validate pattern "^$|^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" "Header name must be a token, with no spaces or separators"
     }
     channel channel.Key? {
         @doc value     """

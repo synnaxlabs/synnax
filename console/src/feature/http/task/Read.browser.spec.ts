@@ -1684,6 +1684,11 @@ describe("Read response", () => {
     const mode = await createFloat("mode");
     const { draft } = await renderEndpoint(await createHealthEndpoint());
     fireEvent.click(screen.getByRole("button", { name: "Add response header" }));
+    await waitFor(async () =>
+      expect((await retrieveEndpoints(draft.key))[0].responseHeaders).toEqual([
+        { name: "" },
+      ]),
+    );
     const name = await screen.findByRole("textbox", { name: "Header 1" });
     fireEvent.change(name, { target: { value: "X-Mode" } });
     const row = name.closest("tr");

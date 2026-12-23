@@ -17,7 +17,10 @@ import { httpServer } from "@/http/server";
 import { icd } from "@/icd";
 import { task } from "@/task";
 const responseHeaderZSchema = z.object({
-  /** name is the name of the header, matched without regard to case. */
+  /**
+   * name is the name of the header, matched without regard to case. Empty only in a
+   * draft, which the task refuses to run.
+   */
   name: z.string(),
   /**
    * channel is the channel that the value of the header is written to. A string channel
