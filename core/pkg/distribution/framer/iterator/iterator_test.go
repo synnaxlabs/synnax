@@ -39,30 +39,27 @@ var _ = Describe("Iterator", func() {
 			BeforeAll(func(ctx SpecContext) {
 				ShouldNotLeakGoroutines()
 				s = DeferClose(openScenario(ctx))
-				writer := MustSucceed(s.dist.Framer.OpenWriter(ctx, writer.Config{
+				w := MustSucceed(s.dist.Framer.OpenWriter(ctx, writer.Config{
 					Keys:           s.keys,
 					Start:          10 * telem.SecondTS,
 					Sync:           new(true),
 					ControlSubject: testSubject,
 				}))
-				writeBatch := func(ts ...telem.TimeStamp) {
+				writeBatch := func(seconds ...int64) {
 					GinkgoHelper()
-					series := make([]telem.Series, len(s.keys))
-					for i := range s.keys {
-						cp := make([]telem.TimeStamp, len(ts))
-						copy(cp, ts)
-						series[i] = telem.NewSeriesSecondsTSV(cp...)
-					}
-					Expect(writer.Write(frame.NewMulti(s.keys, series))).
-						To(BeTrue())
+					Expect(w.Write(frame.NewMulti(
+						channel.Keys{w.Clocks[s.keys[0]], s.keys[0]},
+						[]telem.Series{
+							secondStamps(seconds...),
+							telem.NewSeries(seconds),
+						},
+					))).To(BeTrue())
 				}
 				writeBatch(10, 11, 12)
 				writeBatch(13, 14, 15, 16, 17)
 				writeBatch(18, 19, 20, 21, 22)
-				Expect(
-					MustCommit(writer),
-				).To(BeNumerically("==", telem.SecondTS*22+1))
-				Expect(writer.Close()).To(Succeed())
+				Expect(MustCommit(w)).To(BeNumerically("==", telem.SecondTS*22+1))
+				Expect(w.Close()).To(Succeed())
 			})
 			It(
 				"Should iterate over the written telemetry",
@@ -75,30 +72,35 @@ var _ = Describe("Iterator", func() {
 					)
 					Expect(iter.SeekFirst()).To(BeTrue())
 					Expect(iter.Next(4 * telem.Second)).To(BeTrue())
-					Expect(
-						SeriesAt(iter.Value(), 0),
-					).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(10, 11, 12, 13)))
+					expectSeconds(iter.Value(), s.keys[0], 10, 11, 12, 13)
 					Expect(iter.SeekLast()).To(BeTrue())
 					Expect(iter.Prev(6 * telem.Second)).To(BeTrue())
-					Expect(
-						SeriesAt(iter.Value(), 0),
-					).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(17, 18, 19, 20, 21, 22)))
+					expectSeconds(iter.Value(), s.keys[0], 17, 18, 19, 20, 21, 22)
 
 					Expect(iter.SeekGE(100 * telem.SecondTS)).To(BeFalse())
 					Expect(iter.Valid()).To(BeFalse())
 					Expect(iter.SeekLE(22*telem.SecondTS + 1)).To(BeTrue())
 					Expect(iter.Prev(2 * telem.Second)).To(BeTrue())
-					Expect(
-						SeriesAt(iter.Value(), 0),
-					).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(21, 22)))
+					expectSeconds(iter.Value(), s.keys[0], 21, 22)
 
 					Expect(iter.SeekLE(0 * telem.SecondTS)).To(BeFalse())
 					Expect(iter.Valid()).To(BeFalse())
 					Expect(iter.SeekGE(13 * telem.SecondTS)).To(BeTrue())
 					Expect(iter.Next(20 * telem.Second)).To(BeTrue())
-					Expect(
-						SeriesAt(iter.Value(), 0),
-					).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(13, 14, 15, 16, 17, 18, 19, 20, 21, 22)))
+					expectSeconds(
+						iter.Value(),
+						s.keys[0],
+						13,
+						14,
+						15,
+						16,
+						17,
+						18,
+						19,
+						20,
+						21,
+						22,
+					)
 
 					Expect(iter.Close()).To(Succeed())
 				},
@@ -115,13 +117,11 @@ var _ = Describe("Iterator", func() {
 				}))
 				Expect(iter.SeekFirst()).To(BeTrue())
 				Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
+				expectSeconds(iter.Value(), s.keys[0], 10, 17, 18, 22)
 				for series := range iter.Value().Series() {
-					Expect(series).To(MatchSeriesData(
-						telem.NewSeriesSecondsTSV(10, 17, 18, 22),
-					))
 					Expect(series.AlignmentMultiple).To(Equal(uint32(4)))
 				}
-				Expect(iter.Value().Count()).To(Equal(len(s.keys)))
+				Expect(iter.Value().Count()).To(Equal(2))
 				Expect(iter.Close()).To(Succeed())
 			})
 
@@ -133,17 +133,11 @@ var _ = Describe("Iterator", func() {
 				}))
 				Expect(iter.SeekFirst()).To(BeTrue())
 				Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
-				Expect(
-					SeriesAt(iter.Value(), 0),
-				).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(10, 11, 12)))
+				expectSeconds(iter.Value(), s.keys[0], 10, 11, 12)
 				Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
-				Expect(
-					SeriesAt(iter.Value(), 0),
-				).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(13, 14, 15)))
+				expectSeconds(iter.Value(), s.keys[0], 13, 14, 15)
 				Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
-				Expect(
-					SeriesAt(iter.Value(), 0),
-				).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(16, 17, 18)))
+				expectSeconds(iter.Value(), s.keys[0], 16, 17, 18)
 
 				Expect(iter.Close()).To(Succeed())
 			})
@@ -156,25 +150,15 @@ var _ = Describe("Iterator", func() {
 				}))
 				Expect(iter.SeekLast()).To(BeTrue())
 				Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
-				Expect(
-					SeriesAt(iter.Value(), 0),
-				).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(20, 21, 22)))
+				expectSeconds(iter.Value(), s.keys[0], 20, 21, 22)
 				Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
-				Expect(
-					SeriesAt(iter.Value(), 0),
-				).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(17, 18, 19)))
+				expectSeconds(iter.Value(), s.keys[0], 17, 18, 19)
 				Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
-				Expect(
-					SeriesAt(iter.Value(), 0),
-				).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(14, 15, 16)))
+				expectSeconds(iter.Value(), s.keys[0], 14, 15, 16)
 				Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
-				Expect(
-					SeriesAt(iter.Value(), 0),
-				).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(11, 12, 13)))
+				expectSeconds(iter.Value(), s.keys[0], 11, 12, 13)
 				Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
-				Expect(
-					SeriesAt(iter.Value(), 0),
-				).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(10)))
+				expectSeconds(iter.Value(), s.keys[0], 10)
 				Expect(iter.Prev(iterator.AutoSpan)).To(BeFalse())
 				Expect(iter.Close()).To(Succeed())
 			})
@@ -189,11 +173,9 @@ var _ = Describe("Iterator", func() {
 				}))
 				Expect(iter.SeekFirst()).To(BeTrue())
 				Expect(iter.Next(20 * telem.Second)).To(BeTrue())
+				expectSeconds(iter.Value(), s.keys[0], 10, 13, 16, 19, 22)
 				Expect(
-					SeriesAt(iter.Value(), 0),
-				).To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 13, 16, 19, 22)))
-				Expect(
-					SeriesAt(iter.Value(), 0).AlignmentMultiple,
+					iter.Value().Get(s.keys[0]).Series[0].AlignmentMultiple,
 				).To(Equal(uint32(3)))
 				Expect(iter.Close()).To(Succeed())
 			})
@@ -241,30 +223,28 @@ var _ = Describe("Read failure", func() {
 			KV:   kv,
 			Gorp: gorp.Wrap(kv),
 			TS: DeferCloseContext(
-				MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faulty))),
+				MustSucceed(cesium.Open(
+					ctx,
+					"",
+					cesium.WithFS(faulty),
+					cesium.WithClockKeys(newClockKeys),
+				)),
 			),
 		}
 		StartRun(store.Run)
 		host := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
 		channels := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
 			Name:     "failure",
-			IsIndex:  true,
-			DataType: telem.TimestampT,
+			DataType: telem.Int64T,
 		}}))
 		keys := channel.KeysFromChannels(channels)
-		w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           keys,
-			Start:          10 * telem.SecondTS,
-			Sync:           new(true),
-			ControlSubject: testSubject,
-		}))
-		series := make([]telem.Series, len(keys))
-		for i := range keys {
-			series[i] = telem.NewSeriesSecondsTSV(10, 11, 12)
-		}
-		Expect(w.Write(frame.NewMulti(keys, series))).To(BeTrue())
-		MustCommit(w)
-		Expect(w.Close()).To(Succeed())
+		writeClocked(
+			ctx,
+			host,
+			keys,
+			telem.NewSeriesSecondsTSV(10, 11, 12),
+			telem.NewSeriesV[int64](10, 11, 12),
+		)
 
 		iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
 			Keys:   keys,
@@ -282,33 +262,24 @@ var _ = Describe("Read failure", func() {
 var _ = Describe("Time", func() {
 	var (
 		dist        testutil.Node
-		index, data channel.Channel
+		data, other channel.Key
+		clock       channel.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
 		dist = testutil.NewNode(ctx)
-		index = MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
-			Name:     "clock",
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		}}))[0]
-		data = MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
-			Name:       "clocked",
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
-		}}))[0]
-		keys := channel.Keys{index.Key(), data.Key()}
-		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           keys,
-			Start:          10 * telem.SecondTS,
-			Sync:           new(true),
-			ControlSubject: testSubject,
+		chs := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{
+			{Name: "clocked", DataType: telem.Float32T},
+			{Name: "clocked_other", DataType: telem.Float32T},
 		}))
-		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+		data, other = chs[0].Key(), chs[1].Key()
+		clock = writeClocked(
+			ctx,
+			dist,
+			channel.Keys{data, other},
 			telem.NewSeriesSecondsTSV(10, 11, 12),
 			telem.NewSeriesV[float32](1, 2, 3),
-		}))).To(BeTrue())
-		MustCommit(w)
-		Expect(w.Close()).To(Succeed())
+			telem.NewSeriesV[float32](4, 5, 6),
+		)
 	})
 	// read returns the frame of the first auto span of a read of cfg.
 	read := func(ctx SpecContext, cfg iterator.Config) frame.Frame {
@@ -322,13 +293,15 @@ var _ = Describe("Time", func() {
 		return fr
 	}
 
-	It("Should send the stamps of a data channel's index with its series", func(
+	It("Should send the stamps of a channel's clock with its series", func(
 		ctx SpecContext,
 	) {
-		fr := read(ctx, iterator.Config{Keys: channel.Keys{data.Key()}})
-		values := fr.Get(data.Key()).Series
+		fr := read(ctx, iterator.Config{Keys: channel.Keys{data}})
+		values := fr.Get(data).Series
 		Expect(values).To(HaveLen(1))
-		stamps := fr.Get(index.Key()).Series
+		Expect(values[0]).To(MatchSeriesData(telem.NewSeriesV[float32](1, 2, 3)))
+		Expect(values[0].Clock).To(Equal(uint32(clock)))
+		stamps := fr.Get(clock).Series
 		Expect(stamps).To(HaveLen(1))
 		Expect(stamps[0].AlignmentBounds()).To(Equal(values[0].AlignmentBounds()))
 		Expect(stamps[0]).To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)))
@@ -336,109 +309,52 @@ var _ = Describe("Time", func() {
 
 	It("Should send no time for an untimed key", func(ctx SpecContext) {
 		fr := read(ctx, iterator.Config{
-			Keys:        channel.Keys{data.Key()},
-			UntimedKeys: channel.Keys{data.Key()},
+			Keys:        channel.Keys{data},
+			UntimedKeys: channel.Keys{data},
 		})
-		Expect(fr.KeysSlice()).To(Equal([]channel.Key{data.Key()}))
+		Expect(fr.KeysSlice()).To(Equal([]channel.Key{data}))
 	})
 
-	It("Should send an index read alone with no other time", func(ctx SpecContext) {
-		fr := read(ctx, iterator.Config{Keys: channel.Keys{index.Key()}})
-		Expect(fr.KeysSlice()).To(Equal([]channel.Key{index.Key()}))
-		Expect(fr.Get(index.Key()).Series).To(HaveLen(1))
-	})
-
-	It("Should send the stamps of a requested index once beside a data channel", func(
+	It("Should send the stamps of a clock once beside two channels that it times", func(
 		ctx SpecContext,
 	) {
-		fr := read(ctx, iterator.Config{Keys: channel.Keys{data.Key(), index.Key()}})
-		Expect(fr.Get(data.Key()).Series).To(HaveLen(1))
-		Expect(fr.Get(index.Key()).Series).To(HaveLen(1))
+		fr := read(ctx, iterator.Config{Keys: channel.Keys{data, other}})
+		Expect(fr.Get(data).Series).To(HaveLen(1))
+		Expect(fr.Get(other).Series).To(HaveLen(1))
+		Expect(fr.Get(clock).Series).To(HaveLen(1))
 	})
 
-	It("Should time a key beside an untimed key of the same index", func(
+	It("Should time a key beside an untimed key of the same clock", func(
 		ctx SpecContext,
 	) {
-		other := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
-			Name:       "clocked_other",
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
-		}}))[0]
-		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           channel.Keys{other.Key()},
-			Start:          10 * telem.SecondTS,
-			Sync:           new(true),
-			ControlSubject: testSubject,
-		}))
-		Expect(w.Write(frame.NewUnary(
-			other.Key(),
-			telem.NewSeriesV[float32](4, 5, 6),
-		))).To(BeTrue())
-		MustCommit(w)
-		Expect(w.Close()).To(Succeed())
 		fr := read(ctx, iterator.Config{
-			Keys:        channel.Keys{data.Key(), other.Key()},
-			UntimedKeys: channel.Keys{data.Key()},
+			Keys:        channel.Keys{data, other},
+			UntimedKeys: channel.Keys{data},
 		})
-		Expect(fr.Get(index.Key()).Series).To(HaveLen(1))
-		Expect(fr.Get(index.Key()).Series[0]).To(
+		Expect(fr.Get(clock).Series).To(HaveLen(1))
+		Expect(fr.Get(clock).Series[0]).To(
 			MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)),
 		)
 	})
 
-	It("Should send a requested index at the alignments of each series that it times "+
-		"in a read of a fixed span", func(ctx SpecContext) {
+	It("Should send the stamps of each series in a read of a fixed span", func(
+		ctx SpecContext,
+	) {
 		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
-			Keys:   channel.Keys{index.Key(), data.Key()},
+			Keys:   channel.Keys{data},
 			Bounds: telem.TimeRangeMax,
 		}))
 		Expect(iter.SeekFirst()).To(BeTrue())
-		var timed int
+		var stamps []telem.Series
 		for iter.Next(2 * telem.Second) {
-			fr := iter.Value()
-			for _, s := range fr.Get(data.Key()).Series {
-				Expect(fr.Get(index.Key()).Series).To(ContainElement(WithTransform(
-					telem.Series.AlignmentBounds,
-					Equal(s.AlignmentBounds()),
-				)))
-				timed++
+			for _, s := range iter.Value().Get(data).Series {
+				stamps = append(stamps, timeOf(iter.Value(), s))
 			}
 		}
 		Expect(iter.Close()).To(Succeed())
-		Expect(timed).To(Equal(2))
-	})
-
-	It("Should send each sample of a requested index once beside a key it times", func(
-		ctx SpecContext,
-	) {
-		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           channel.Keys{index.Key()},
-			Start:          5 * telem.SecondTS,
-			Sync:           new(true),
-			ControlSubject: testSubject,
-		}))
-		Expect(w.Write(frame.NewUnary(
-			index.Key(),
-			telem.NewSeriesSecondsTSV(5, 6, 7),
-		))).To(BeTrue())
-		MustCommit(w)
-		Expect(w.Close()).To(Succeed())
-		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
-			Keys:      channel.Keys{index.Key(), data.Key()},
-			Bounds:    telem.TimeRangeMax,
-			ChunkSize: 3,
-		}))
-		var fr frame.Frame
-		Expect(iter.SeekFirst()).To(BeTrue())
-		for iter.Next(iterator.AutoSpan) {
-			fr = fr.Extend(iter.Value())
-		}
-		Expect(iter.Close()).To(Succeed())
-		Expect(DataOf(fr.Get(index.Key()))).To(Equal(
-			telem.NewSeriesSecondsTSV(5, 6, 7, 10, 11, 12).Data,
-		))
-		Expect(DataOf(fr.Get(data.Key()))).To(Equal(
-			telem.NewSeriesV[float32](1, 2, 3).Data,
+		Expect(stamps).To(HaveExactElements(
+			MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11)),
+			MatchSeriesData(telem.NewSeriesSecondsTSV(12)),
 		))
 	})
 })
@@ -456,8 +372,7 @@ func newChannelSet() []channel.Channel {
 	return []channel.Channel{
 		{
 			Name:     "test1",
-			IsIndex:  true,
-			DataType: telem.TimestampT,
+			DataType: telem.Int64T,
 		},
 	}
 }
