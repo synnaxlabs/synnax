@@ -26,6 +26,8 @@ sets:
 - **systemd** -> `journalctl -u synnax -a`.
 - **Windows service** -> `C:\ProgramData\Synnax\logs\synnax.log`, or
   `synnax service status` for the last errors.
+- **macOS service** -> `/Library/Application Support/synnax-core/logs/synnax.log`, or
+  `sudo synnax service status` for the last errors.
 - **Other** -> the terminal, or the file that `--log-file-path` sets.
 
 For more detail, start the Core with `--verbose`.

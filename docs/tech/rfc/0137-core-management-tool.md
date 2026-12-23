@@ -105,8 +105,10 @@ stops the Core. Nothing on the frame path touches it.
   steps that passed, for "Checks" in the window. `starting` keeps the last cause, so a
   Core that restarts again and again does not flicker.
 - **Activity**: `core/pkg/service/activity` computes it from the task statuses and a new
-  list of open writers that save data. The Driver opens a task's writers with the task
-  key as the control subject (`driver/common/read_task.h:275`), so no task counts twice.
+  list of open writers that save data. The API layer adds each writer to the list,
+  because it knows which writers belong to a client. The Driver opens a task's writers
+  with the task key as the control subject (`driver/common/read_task.h:275`), so no task
+  counts twice.
 - **Shape**: The three shapes are declared in Oracle, which generates the Go types and
   the TypeScript parsers. They need no migration: each start writes a full file, and a
   reader ignores a field it does not know.
@@ -421,15 +423,15 @@ PR description names.
   on it. It adds the verbs of the control job that need an administrator.
 - **Phase 4** comes before phase 5, so that phase 5 changes both installers at once.
 
-| Phase | Scope                                               | Touches                                                                                                                                                                          | Depends on |
-| ----- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Run the Core as a service that reports its state    | `core/pkg/installation`, `core/pkg/service/activity`, `core/pkg/distribution/framer/writer`, `core/cmd/start`, `core/cmd/exit`, `core/cmd/service`, `core/cmd/update`, `schemas` | -          |
-| 2     | Add the tool and install it with the Core           | `manager`, `lyra`, `console`, `core/pkg/manager`, `core/cmd/service`, `core/cmd/update`, `.github`                                                                               | 1          |
-| 3     | Update the Core from the tool                       | `core/cmd/update`, `core/cmd/service`, `core/pkg/installation`, `manager`                                                                                                        | 2          |
-| 4     | Ship a macOS installer and finish setup in the tool | `.github`, `core/cmd/service`, `core/cmd/start`, `manager`                                                                                                                       | 2          |
-| 5     | Encrypt new installs and trust them in the Console  | `core/pkg/server`, `core/pkg/security`, `core/cmd/listener`, `core/cmd/service`, `.github`, `manager`, `console`                                                                 | 4          |
-| 6     | Show the health and log of the Core in the Console  | `core/pkg/api/installation`, `core/pkg/installation`, `core/cmd/service`, `client/ts`, `console`, `manager`                                                                      | 2          |
-| 7     | Update the Core from the Console                    | `core/pkg/api/installation`, `client/ts`, `console`, `manager`                                                                                                                   | 3, 5, 6    |
+| Phase | Scope                                               | Touches                                                                                                                                                          | Depends on |
+| ----- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Run the Core as a service that reports its state    | `core/pkg/installation`, `core/pkg/service/activity`, `core/pkg/api/framer`, `core/cmd/start`, `core/cmd/exit`, `core/cmd/service`, `core/cmd/update`, `schemas` | -          |
+| 2     | Add the tool and install it with the Core           | `manager`, `lyra`, `console`, `core/pkg/manager`, `core/cmd/service`, `core/cmd/update`, `.github`                                                               | 1          |
+| 3     | Update the Core from the tool                       | `core/cmd/update`, `core/cmd/service`, `core/pkg/installation`, `manager`                                                                                        | 2          |
+| 4     | Ship a macOS installer and finish setup in the tool | `.github`, `core/cmd/service`, `core/cmd/start`, `manager`                                                                                                       | 2          |
+| 5     | Encrypt new installs and trust them in the Console  | `core/pkg/server`, `core/pkg/security`, `core/cmd/listener`, `core/cmd/service`, `.github`, `manager`, `console`                                                 | 4          |
+| 6     | Show the health and log of the Core in the Console  | `core/pkg/api/installation`, `core/pkg/installation`, `core/cmd/service`, `client/ts`, `console`, `manager`                                                      | 2          |
+| 7     | Update the Core from the Console                    | `core/pkg/api/installation`, `client/ts`, `console`, `manager`                                                                                                   | 3, 5, 6    |
 
 ### 8.0 Compatibility
 

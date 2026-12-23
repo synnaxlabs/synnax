@@ -2,7 +2,7 @@
 title: "Run the Core as a service"
 description:
   "Start a Synnax Core when the computer boots, and restart it after a failure."
-platforms: ["Linux", "Windows", "Docker"]
+platforms: ["Linux", "Windows", "macOS", "Docker"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -12,13 +12,14 @@ import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
 A Synnax Core started from a terminal stops when the terminal closes. As a service, the
-Core starts when the computer boots and starts again after a crash.
+Core starts when the computer boots, with no user logged in, and starts again after a
+crash or an error.
 
 <Divider.Divider x />
 
 ## Run the Core as a service
 
-<Platform.Tabs exclude={["macOS"]}>
+<Platform.Tabs>
 
 <Fragment slot="Linux">
 
@@ -117,13 +118,67 @@ the service yourself:
 The service is named `SynnaxCore`, with the display name "Synnax Core". It keeps its
 settings in `C:\ProgramData\Synnax\config.yaml`, its data in
 `C:\ProgramData\Synnax\data`, and its log in `C:\ProgramData\Synnax\logs\synnax.log`.
-When the Core crashes, Windows restarts it after 5 seconds, then 30 seconds, then 60
-seconds. A Core that stops with an error does not restart.
+When the Core crashes or stops with an error, Windows starts it again after 5 seconds,
+then 30 seconds, then 60 seconds, except after an error that only you can fix, such as a
+config value that is not valid. After an update from version 0.62 or earlier, restart
+the computer once: until then, Windows starts the Core again after a crash, but not
+after an error.
 
 To change a setting, edit `config.yaml`, then run `synnax service stop` and
 `synnax service start`. Running `synnax service install` again does not change
 `config.yaml` when it exists. For each `service` command, see the
 [CLI reference](/reference/enterprise/cli-reference#service).
+
+</Fragment>
+
+<Fragment slot="macOS">
+
+1. Install the Core at `/usr/local/bin/synnax`. See
+   [Set up Synnax Enterprise](/reference/enterprise#install-the-core).
+2. Install the service with the flags for the Core:
+
+   ```bash
+   sudo synnax service install --listen=synnax.example.com:9090 --auto-cert \
+     --license-file="/Library/Application Support/synnax-core/license.lic"
+   ```
+
+   Change `--listen` to the name that clients use to reach the Core. For a different
+   certificate, see [Set up TLS](/reference/enterprise/tls).
+
+3. [Get the license key](/reference/enterprise/license#activate-at-start) for the
+   computer from the portal, and copy the `.lic` file into the folder of the service:
+
+   ```bash
+   sudo cp synnax.lic "/Library/Application Support/synnax-core/license.lic"
+   ```
+
+4. Start the service. The command waits until the Core is ready:
+
+   ```bash
+   synnax service start
+   ```
+
+The service is a launchd job, `com.synnaxlabs.core`, and it runs as root. The install
+copies the Core into `/Library/Application Support/synnax-core` and makes
+`/usr/local/bin/synnax` a link to the copy. The same folder holds the settings in
+`config.yaml`, which only root can read, the data in `data`, the certificates in
+`certs`, and the log in `logs/synnax.log`. When the Core crashes or stops with an error,
+macOS starts it again, except after an error that only you can fix, such as a config
+value that is not valid.
+
+To change a setting, edit `config.yaml`, then run `sudo synnax service stop` and
+`synnax service start`. Running `synnax service install` again does not change
+`config.yaml` when it exists. For each `service` command, see the
+[CLI reference](/reference/enterprise/cli-reference#service).
+
+A Mac stays off after a power failure. To make it start when the power comes back:
+
+```bash
+sudo pmset -a autorestart 1
+```
+
+With FileVault on, the Mac then waits at its login screen, and the Core does not start
+until a person enters a password.
 
 </Fragment>
 
@@ -152,8 +207,30 @@ the container, so `--cap-add SYS_NICE` does not do this.
 
 </Platform.Tabs>
 
-On macOS, use [Synnax Desktop](/reference/get-started/install-desktop), which starts the
-Core with the app.
+For a Core that runs only while you use the computer, use
+[Synnax Desktop](/reference/get-started/install-desktop).
+
+<Divider.Divider x />
+
+## Start, stop, and check the service
+
+These apply to Windows and macOS:
+
+- **Start** -> every user who is logged in to the computer can run
+  `synnax service start`. It prints each step and waits until the Core is ready. When
+  the Core cannot start, it prints the cause, such as the program that uses the port.
+- **Stop** -> only an administrator can run `synnax service stop`. The Core starts again
+  when the computer starts.
+- **Keep the Core stopped** -> an administrator runs `synnax service stop --hold`. The
+  Core then stays stopped, also after a restart of the computer, until an administrator
+  runs `synnax service start`. `synnax update` refuses until then.
+- **Status** -> every user can run `synnax service status`. It shows why the Core
+  stopped, its addresses, and the tasks and clients that save data now. An administrator
+  also sees the settings and the last errors.
+
+The Core keeps this status in a folder that each user of the computer can read:
+`C:\ProgramData\Synnax\state`, or `/Library/Application Support/synnax-core/state`. It
+holds the names of tasks and clients, but no telemetry and no password.
 
 <Divider.Divider x />
 
@@ -175,11 +252,13 @@ Core with the app.
   fills.
 - **Logs** -> the Core writes logs to its output. On Linux, journald keeps them. It also
   writes them to the file set by `--log-file-path`, which is
-  `C:\ProgramData\Synnax\logs\synnax.log` for a Windows service and empty for a Linux
-  service. The file rotates at 50 MB and keeps 5 old files for 30 days, so it uses up to
-  300 MB of disk. When the Core creates the folder of the file, only the user of the
-  service, SYSTEM, and the local Administrators group can read it. To change these
-  values, see the [CLI reference](/reference/enterprise/cli-reference#start).
+  `C:\ProgramData\Synnax\logs\synnax.log` for a Windows service,
+  `/Library/Application Support/synnax-core/logs/synnax.log` for a macOS service, and
+  empty for a Linux service. On Windows and macOS, `crash.log` beside it holds the text
+  of a crash. The log file rotates at 50 MB and keeps 5 old files for 30 days, so it
+  uses up to 300 MB of disk. When the Core creates the folder of the file, only the user
+  of the service, SYSTEM, and the local Administrators group can read it. To change
+  these values, see the [CLI reference](/reference/enterprise/cli-reference#start).
 
 <Note.Note variant="warning">
   Do not start a Core in production with `--debug`. It serves profiling routes to every
