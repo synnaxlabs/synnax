@@ -164,7 +164,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			HashEntry:     (*ReadConfig).HashContent,
 			UpgradeEntry:  fitRead,
 			ReconcileEntry: func(ctx context.Context, tx gorp.Tx, c *ReadConfig) error {
-				return reconcileTime(ctx, cfg.Channel, tx, c)
+				return reconcileTime(ctx, tx, c)
 			},
 			ValidateEntry: validateReadConfig,
 		},

@@ -30,19 +30,19 @@ type readEntry struct {
 // entry, or -1 when none does. That entry is enabled, its channel is an index channel,
 // and every other enabled entry whose channel stores data is a data channel of that
 // index. At least one such entry must exist.
-func timeEntry(entries []readEntry, records map[channel.Key]channel.Channel) int {
+func timeEntry(entries []readEntry, facts map[channel.Key]channel.IndexFact) int {
 	for i, e := range entries {
-		idx, ok := records[e.channel]
+		idx, ok := facts[e.channel]
 		if e.disabled || !ok || !idx.IsIndex {
 			continue
 		}
 		timed := 0
 		for j, o := range entries {
-			ch, ok := records[o.channel]
+			ch, ok := facts[o.channel]
 			if j == i || o.disabled || !ok || ch.Virtual {
 				continue
 			}
-			if ch.IsIndex || ch.Index() != idx.Key() {
+			if ch.IsIndex || ch.Index != idx.Key {
 				return -1
 			}
 			timed++
@@ -55,43 +55,26 @@ func timeEntry(entries []readEntry, records map[channel.Key]channel.Channel) int
 	return -1
 }
 
-// retrieveRecords returns the records of the channels of entries that exist, keyed by
-// channel.
-func retrieveRecords(
+// entryFacts returns the index fact of each channel of entries that exists, by key.
+func entryFacts(
 	ctx context.Context,
-	channels *channel.Service,
 	tx gorp.Tx,
 	entries []readEntry,
-) (map[channel.Key]channel.Channel, error) {
-	keys := make([]channel.Key, 0, len(entries))
+) (map[channel.Key]channel.IndexFact, error) {
+	keys := make(channel.Keys, 0, len(entries))
 	for _, e := range entries {
 		if e.channel != 0 {
 			keys = append(keys, e.channel)
 		}
 	}
-	records := make(map[channel.Key]channel.Channel, len(keys))
-	if len(keys) == 0 {
-		return records, nil
-	}
-	var chs []channel.Channel
-	if err := channels.NewRetrieve().
-		Where(channel.MatchKeys(keys...)).
-		SkipMissingKeys().
-		Entries(&chs).
-		Exec(ctx, tx); err != nil {
-		return nil, err
-	}
-	for _, ch := range chs {
-		records[ch.Key()] = ch
-	}
-	return records, nil
+	return channel.IndexFactsOf(ctx, tx, keys)
 }
 
 // readIndexMigration sets the index flag of each stored v2 read channel from its
 // channel record, since a client could leave the flag off an index channel or set it on
 // a data channel. The flag is on only for the entry that timeEntry picks. An entry with
 // no channel, or with a deleted one, keeps its flag. So does a disabled entry.
-func readIndexMigration(channels *channel.Service) gorp.Migration {
+func readIndexMigration() gorp.Migration {
 	return migrate.New(
 		"v63_opcua_read_index_flag",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
@@ -108,14 +91,14 @@ func readIndexMigration(channels *channel.Service) gorp.Migration {
 				for j, ch := range c.Channels {
 					entries[j] = readEntry{channel: ch.Channel, disabled: ch.Disabled}
 				}
-				records, err := retrieveRecords(ctx, channels, tx, entries)
+				facts, err := entryFacts(ctx, tx, entries)
 				if err != nil {
 					return err
 				}
-				timed := timeEntry(entries, records)
+				timed := timeEntry(entries, facts)
 				for j := range c.Channels {
 					ch := &c.Channels[j]
-					if _, ok := records[ch.Channel]; ok && !ch.Disabled {
+					if _, ok := facts[ch.Channel]; ok && !ch.Disabled {
 						ch.IsIndex = j == timed
 					}
 				}
@@ -134,7 +117,6 @@ func readIndexMigration(channels *channel.Service) gorp.Migration {
 // config with a time node keeps it.
 func reconcileTime(
 	ctx context.Context,
-	channels *channel.Service,
 	tx gorp.Tx,
 	c *ReadConfig,
 ) error {
@@ -145,11 +127,11 @@ func reconcileTime(
 	for i, ch := range c.Channels {
 		entries[i] = readEntry{channel: ch.Channel, disabled: ch.Disabled}
 	}
-	records, err := retrieveRecords(ctx, channels, tx, entries)
+	facts, err := entryFacts(ctx, tx, entries)
 	if err != nil {
 		return err
 	}
-	i := timeEntry(entries, records)
+	i := timeEntry(entries, facts)
 	if i < 0 {
 		return nil
 	}

@@ -67,6 +67,11 @@ var _ = Describe("Pick rate checks", func() {
 			DataType: telem.TimestampT,
 			IsIndex:  true,
 		})
+		data := createChannel(ctx, channel.Channel{
+			Name:       name,
+			DataType:   telem.Float32T,
+			LocalIndex: index.LocalKey,
+		})
 		if len(intervals) > 0 {
 			stamps := make([]telem.TimeStamp, len(intervals)+1)
 			stamps[0] = start
@@ -74,22 +79,23 @@ var _ = Describe("Pick rate checks", func() {
 				stamps[i+1] = stamps[i].Add(span)
 			}
 			w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
-				Keys:           channel.Keys{index.Key()},
+				Keys:           channel.Keys{index.Key(), data.Key()},
 				Start:          start,
 				Sync:           new(true),
 				ControlSubject: control.Subject{Name: "pick_rate_check"},
 			}))
-			Expect(w.Write(frame.NewUnary(index.Key(), telem.NewSeriesV(stamps...)))).
-				To(BeTrue())
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{index.Key(), data.Key()},
+				[]telem.Series{
+					telem.NewSeriesV(stamps...),
+					telem.MakeSeries(telem.Float32T, len(stamps)),
+				},
+			))).To(BeTrue())
 			_, authorized := MustSucceed2(w.Commit())
 			Expect(authorized).To(BeTrue())
 			Expect(w.Close()).To(Succeed())
 		}
-		return createChannel(ctx, channel.Channel{
-			Name:       name,
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
-		})
+		return data
 	}
 	repeat := func(n int, span telem.TimeSpan) []telem.TimeSpan {
 		return slices.Repeat([]telem.TimeSpan{span}, n)

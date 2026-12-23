@@ -189,7 +189,7 @@ var _ = Describe("time.of", func() {
 		Expect(nodesOf(mod, stljoin.Type)).To(BeEmpty())
 		Expect(mod.JoinInputs).To(BeEmpty())
 		Expect(mod.Primary).To(Equal(a.Key()))
-		Expect(mod.Clock).To(Equal(a.Index()))
+		Expect(mod.Clock).To(BeZero())
 		// The C++ scheduler runs a source only from the first stratum.
 		Expect(mod.Root.Strata).ToNot(BeEmpty())
 		first := lo.FilterMap(

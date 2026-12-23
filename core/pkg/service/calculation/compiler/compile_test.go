@@ -564,12 +564,12 @@ var _ = Describe("Join", func() {
 			Clock:    uint32(clock),
 		}}))
 	},
-		Entry("an input with an index", "time_index", func(
+		Entry("a stored input that a v0.62 index times", "time_index", func(
 			ctx SpecContext,
 			name string,
 		) (string, channel.Channel, channel.Key) {
 			a := timed(ctx, name+"_a")
-			return "return " + name + "_a * 2", a, a.Index()
+			return "return " + name + "_a * 2", a, 0
 		}),
 		Entry("a stored input with no index", "time_no_index", func(
 			ctx SpecContext,
@@ -603,10 +603,9 @@ var _ = Describe("Join", func() {
 			func(c *calculation.Calculation) { c.Primary = new(a.Key()) },
 		))
 		Expect(mod.Primary).To(Equal(a.Key()))
-		Expect(mod.Clock).To(Equal(a.Index()))
+		Expect(mod.Clock).To(BeZero())
 		Expect(mod.Dependencies.Groups).To(Equal([]stlchannels.Group{{
 			Channels: []uint32{uint32(mod.Channel.Key())},
-			Clock:    uint32(a.Index()),
 		}}))
 	})
 
