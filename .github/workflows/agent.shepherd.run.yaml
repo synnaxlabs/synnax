@@ -54,6 +54,7 @@ jobs:
       prompt: ${{ steps.gate.outputs.prompt }}
       ci: ${{ steps.gate.outputs.ci }}
       queue: ${{ steps.gate.outputs.queue }}
+      merge: ${{ steps.gate.outputs.merge }}
     timeout-minutes: 10
     steps:
       - name: Checkout repository
@@ -75,6 +76,17 @@ jobs:
           [ "$verdict" != skip ] || exit 0
           WORK=$(.github/scripts/shepherd_work.sh "$PR")
           echo "Work: ${WORK:-none}"
+          [ -n "$WORK" ] || exit 0
+          # Relay - Review leaves Merge - Auto to this run when it wakes it for a
+          # person's approval with a body. A queue removal by the Review gate alone
+          # needs no agent: Check - Review and Merge - Auto judge it again. A label
+          # that GITHUB_TOKEN adds starts no workflow, so at the cap Merge - Auto turns
+          # auto-merge off here.
+          if [ "$verdict" = stop ] \
+            || grep -q -E '^(review |queue-gate$)' <<< "$WORK"; then
+            echo merge=true >> "$GITHUB_OUTPUT"
+          fi
+          WORK=$(grep -v '^queue-gate$' <<< "$WORK" || true)
           [ -n "$WORK" ] || exit 0
           RUN_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           COMMENTS="repos/$GITHUB_REPOSITORY/issues/$PR/comments"
@@ -159,3 +171,36 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/workflows/merge.auto.yaml/dispatches" \
             -X POST -f ref="$REF" -f "inputs[pr]=$PR"
+
+  # The Review gate of an agent pull request waits for the answer to each review body,
+  # and the answer is a comment, which starts no workflow.
+  merge:
+    name: Start Check - Review and Merge - Auto
+    needs:
+      - gate
+      - agent
+    # A second start is safe, so a failed gate starts it in case it found an approval.
+    if:
+      always() && (needs.gate.outputs.merge == 'true' || needs.gate.result != 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    timeout-minutes: 10
+    steps:
+      - name: Start Check - Review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          gh api -X POST -f ref="$REF" -f "inputs[pr]=$PR" \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/check.review.yaml/dispatches"
+
+      - name: Start Merge - Auto
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          gh api -X POST -f ref="$REF" -f "inputs[pr]=$PR" \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/merge.auto.yaml/dispatches"

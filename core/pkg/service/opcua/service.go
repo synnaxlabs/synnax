@@ -15,7 +15,6 @@ import (
 	"context"
 	"slices"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
@@ -64,9 +63,10 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Legacy *legacydevice.Service
-	// Channel gives the index of each read binding that open moves from Legacy.
+	// Channel reads the channels of read configs and of the read bindings that open
+	// moves from Legacy, to find which entry gives the time of a task.
 	//
-	// [REQUIRED] when Legacy is set.
+	// [REQUIRED]
 	Channel *channel.Service
 	alamos.Instrumentation
 }
@@ -93,9 +93,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
 	v.NotNil("certificate", c.Certificate)
-	if c.Legacy != nil {
-		v.NotNil("channel", c.Channel)
-	}
+	v.NotNil("channel", c.Channel)
 	return v.Error()
 }
 
@@ -153,16 +151,28 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Instrumentation: cfg.Instrumentation,
 			Type:            "opc_read",
 			Rates:           readRates,
-			Migrations: slices.Concat(readMigrations, []gorp.Migration{
+			Migrations: slices.Concat(readMigrations(), []gorp.Migration{
 				v3.ReadMigration,
 				gorp.DanglingMigration(danglingServers),
+				readSamplesMigration,
 			}),
-			LegacyVersion: legacy.LastVersion,
-			Ladder:        versions.ReadConfigLadder,
-			Legacy:        &legacy.Read,
-			SetEntryKey:   (*ReadConfig).SetKey,
-			PatchEntry:    (*ReadConfig).Patch,
-			HashEntry:     (*ReadConfig).HashContent,
+			LegacyVersion:  legacy.LastVersion,
+			Ladder:         versions.ReadConfigLadder,
+			Legacy:         &legacy.Read,
+			SetEntryKey:    (*ReadConfig).SetKey,
+			PatchEntry:     (*ReadConfig).Patch,
+			HashEntry:      (*ReadConfig).HashContent,
+			UpgradeEntry:   fitRead,
+			MigrateEntry:   restoreTimeEntry,
+			ReconcileEntry: reconcileTime,
+			ImportEntry: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				name string,
+				c *ReadConfig,
+			) error {
+				return importTimes(ctx, cfg.Status, tx, name, c)
+			},
 			ValidateEntry: validateReadConfig,
 		},
 	); !ok(err, s.Read) {
@@ -223,12 +233,6 @@ func validateReadConfig(c *ReadConfig) error {
 	v.Exec(c.Validate)
 	if _, array := c.Sampling.Variant.(ArraySampling); !array {
 		v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
-		config.ValidateReadSize(
-			v,
-			c.SampleRate,
-			c.StreamRate,
-			lo.CountBy(c.Channels, func(ch ReadChannel) bool { return !ch.Disabled }),
-		)
 	}
 	return v.Error()
 }

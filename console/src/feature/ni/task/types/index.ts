@@ -59,11 +59,11 @@ export type CJCType = ni.CJCType;
 // scale schemas the Console exposes.
 const mapScaleZ = ni.mapScaleZ
   .refine(({ preScaledMin, preScaledMax }) => preScaledMin < preScaledMax, {
-    message: "Pre-scaled min must be less than pre-scaled max",
+    error: "Pre-scaled min must be less than pre-scaled max",
     path: ["preScaledMin"],
   })
   .refine(({ scaledMin, scaledMax }) => scaledMin < scaledMax, {
-    message: "Scaled min must be less than scaled max",
+    error: "Scaled min must be less than scaled max",
     path: ["scaledMin"],
   });
 
@@ -108,7 +108,7 @@ const tableScaleZ = ni.tableScaleZ
 
 const polynomialScaleZ = ni.polynomialScaleZ.refine(
   ({ reverseCoeffs }) => reverseCoeffs.length > 0,
-  { message: "Reverse coefficients are required", path: ["reverseCoeffs"] },
+  { error: "Reverse coefficients are required", path: ["reverseCoeffs"] },
 );
 
 export const SCALE_SCHEMAS = {
@@ -390,7 +390,7 @@ const deployStateRateZ = z.number().positive().max(50000);
 export const analogReadConfigZ = ni.analogReadConfigZ;
 
 export const deployAnalogReadConfigZ = ni.analogReadConfigZ
-  .extend({
+  .safeExtend({
     ...deployReadRateShape,
     channels: z
       .array(ni.aiChannelZ)
@@ -414,7 +414,7 @@ export type AnalogReadSchemas = typeof ANALOG_READ_SCHEMAS;
 export const counterReadConfigZ = ni.counterReadConfigZ;
 
 export const deployCounterReadConfigZ = ni.counterReadConfigZ
-  .extend({
+  .safeExtend({
     ...deployReadRateShape,
     channels: z
       .array(ni.ciChannelZ)
@@ -470,7 +470,7 @@ export type AnalogWriteSchemas = typeof ANALOG_WRITE_SCHEMAS;
 export const digitalReadConfigZ = ni.digitalReadConfigZ;
 
 export const deployDigitalReadConfigZ = ni.digitalReadConfigZ
-  .extend({
+  .safeExtend({
     ...deployReadRateShape,
     channels: z
       .array(ni.diChannelZ)
@@ -512,9 +512,3 @@ export const DIGITAL_WRITE_SCHEMAS = {
 export type DigitalWriteSchemas = typeof DIGITAL_WRITE_SCHEMAS;
 
 export const SCAN_TYPE = `${PREFIX}_scanner`;
-
-export const SCAN_SCHEMAS = {
-  type: z.literal(SCAN_TYPE),
-  config: ni.scanConfigZ,
-  statusData: z.unknown().optional(),
-} as const satisfies task.Schemas;

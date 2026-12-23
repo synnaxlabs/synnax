@@ -152,10 +152,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				v3.ReadMigration,
 				v4.ReadMigration,
 				gorp.DanglingMigration(danglingSlaves),
+				readSamplesMigration,
 			},
-			SetEntryKey: (*ReadConfig).SetKey,
-			PatchEntry:  (*ReadConfig).Patch,
-			HashEntry:   (*ReadConfig).HashContent,
+			SetEntryKey:    (*ReadConfig).SetKey,
+			PatchEntry:     (*ReadConfig).Patch,
+			HashEntry:      (*ReadConfig).HashContent,
+			HashReferences: s.hashRead,
+			HashedTables:   hashedTables(),
 			ResolveEntry: func(
 				ctx context.Context,
 				snap gorp.Snapshot,
@@ -164,19 +167,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			) (func(context.Context, gorp.Tx) error, error) {
 				return nil, v4.ResolveReadConfig(ctx, snap, slaves, c)
 			},
+			UpgradeEntry: fitRead,
 			ValidateEntry: func(c *ReadConfig) error {
 				v := validate.New()
 				v.Exec(c.Validate)
 				v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
-				config.ValidateReadSize(
-					v,
-					c.SampleRate,
-					c.StreamRate,
-					lo.CountBy(
-						c.Channels,
-						func(ch ReadChannel) bool { return !ch.Base().Disabled },
-					),
-				)
 				return v.Error()
 			},
 		},
@@ -199,9 +194,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				v4.WriteMigration,
 				gorp.DanglingMigration(danglingSlaves),
 			},
-			SetEntryKey: (*WriteConfig).SetKey,
-			PatchEntry:  (*WriteConfig).Patch,
-			HashEntry:   (*WriteConfig).HashContent,
+			SetEntryKey:    (*WriteConfig).SetKey,
+			PatchEntry:     (*WriteConfig).Patch,
+			HashEntry:      (*WriteConfig).HashContent,
+			HashReferences: s.hashWrite,
+			HashedTables:   hashedTables(),
 			ResolveEntry: func(
 				ctx context.Context,
 				snap gorp.Snapshot,

@@ -7,8 +7,9 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Starts the Core on port 9090, the Freighter test server on port 8080, or both, as
+# Starts the Core on the given port, the Freighter test server on port 8080, or both, as
 # native processes from a build.core.cross.yaml artifact, and waits until they answer.
+# It fails when something already answers on the Core port.
 # The Core reads its license from SYNNAX_LICENSE_KEY. The logs go to RUNNER_TEMP, as
 # core.log and freighter.log.
 name: Start native services
@@ -26,6 +27,10 @@ inputs:
     description: Whether to start the Freighter test server
     required: false
     default: "false"
+  port:
+    description: The port the Core listens on
+    required: false
+    default: "9090"
 
 runs:
   using: composite
@@ -37,13 +42,24 @@ runs:
         goos=linux goarch=amd64 exe=""
         if [ "$RUNNER_ARCH" = ARM64 ]; then goarch=arm64; fi
         if [ "$RUNNER_OS" = macOS ]; then goos=darwin; fi
-        # Windows on ARM64 runs the x64 build.
-        if [ "$RUNNER_OS" = Windows ]; then goos=windows goarch=amd64 exe=.exe; fi
+        if [ "$RUNNER_OS" = Windows ]; then goos=windows exe=.exe; fi
         {
           echo "platform=$goos-$goarch"
           echo "exe=$exe"
           echo "dir=$RUNNER_TEMP/native"
         } >> "$GITHUB_OUTPUT"
+
+    # Otherwise the wait passes against a Core that another job started.
+    - name: Check that the Core port is free
+      if: inputs.core == 'true'
+      shell: bash
+      env:
+        PORT: ${{ inputs.port }}
+      run: |
+        if curl --silent --max-time 5 --output /dev/null "http://localhost:$PORT/"; then
+          echo "::error::Something already listens on port $PORT."
+          exit 1
+        fi
 
     # A re-run of failed jobs after the artifact expires builds the services instead.
     - name: Download the services
@@ -70,7 +86,7 @@ runs:
         EXE: ${{ steps.name.outputs.exe }}
         FREIGHTER: ${{ inputs.freighter }}
       run: |
-        if [ "$CORE" = true ]; then go -C core build -o "$DIR/synnax$EXE" .; fi
+        if [ "$CORE" = true ]; then (cd core && ./go.sh build -o "$DIR/synnax$EXE" .); fi
         if [ "$FREIGHTER" = true ]; then
           go -C freighter/integration build -o "$DIR/freighter$EXE" .
         fi
@@ -83,30 +99,33 @@ runs:
         CORE: ${{ inputs.core }}
         DIR: ${{ steps.name.outputs.dir }}
         FREIGHTER: ${{ inputs.freighter }}
+        PORT: ${{ inputs.port }}
       run: |
         chmod +x "$DIR"/*
         if [ "$CORE" = true ]; then
           nohup "$DIR/synnax" start --mem --insecure --no-driver --verbose \
-            --listen localhost:9090 --password synnax-test-password \
+            --listen "localhost:$PORT" --password synnax-test-password \
             > "$RUNNER_TEMP/core.log" 2>&1 &
         fi
         if [ "$FREIGHTER" = true ]; then
           nohup "$DIR/freighter" > "$RUNNER_TEMP/freighter.log" 2>&1 &
         fi
 
-    # A process that Git Bash starts can end with its step on Windows.
+    # A process that Git Bash starts can end with its step on Windows. Windows
+    # PowerShell is on every Windows runner, the build bots too.
     - name: Start the services on Windows
       if: runner.os == 'Windows'
-      shell: pwsh
+      shell: powershell
       env:
         CORE: ${{ inputs.core }}
         DIR: ${{ steps.name.outputs.dir }}
         FREIGHTER: ${{ inputs.freighter }}
+        PORT: ${{ inputs.port }}
       run: |
         $services = @{}
         if ($env:CORE -eq "true") {
           $services["core"] = "`"$env:DIR\synnax.exe`" start --mem --insecure " +
-            "--no-driver --verbose --listen localhost:9090 " +
+            "--no-driver --verbose --listen localhost:$env:PORT " +
             "--password synnax-test-password"
         }
         if ($env:FREIGHTER -eq "true") {
@@ -123,12 +142,13 @@ runs:
       env:
         CORE: ${{ inputs.core }}
         FREIGHTER: ${{ inputs.freighter }}
+        PORT: ${{ inputs.port }}
       run: |
         # Any answer from the Freighter server means it listens.
         up() {
           if [ "$CORE" = true ] && ! curl --fail --silent --output /dev/null \
             --request POST --data '{}' --header "Content-Type: application/json" \
-            http://localhost:9090/api/v1/connectivity/check; then
+            "http://localhost:$PORT/api/v1/connectivity/check"; then
             return 1
           fi
           if [ "$FREIGHTER" = true ] && ! curl --silent --output /dev/null \

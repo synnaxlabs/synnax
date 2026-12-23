@@ -10,6 +10,7 @@
 import "@/feature/channel/explorer/Explorer.css";
 
 import { channel, type group, status, view } from "@synnaxlabs/client";
+import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -35,6 +36,7 @@ import { type ReactElement, useState } from "react";
 import { ContextMenu } from "@/feature/channel/ContextMenu";
 import { TAB_TYPE } from "@/feature/channel/explorer/external";
 import { Filter } from "@/feature/channel/explorer/filter";
+import { ListSelection, TreeSelection } from "@/feature/channel/explorer/Inspector";
 import { Open } from "@/feature/channel/open";
 import { listTreeRoot } from "@/feature/channel/tree";
 import { Channel } from "@/platform/channel";
@@ -44,6 +46,7 @@ import { Group } from "@/platform/group";
 import type { Panel } from "@/platform/panel";
 import { Tree } from "@/platform/tree";
 import { View } from "@/platform/view";
+import { Session } from "@/session";
 
 // A checkable line holds its checkbox 12 px from its top and bottom edges.
 const ITEM_HEIGHT = 40;
@@ -109,6 +112,7 @@ const NoChannels = (): ReactElement => {
 const NO_CHANNELS = <NoChannels />;
 
 interface TreeLayoutProps {
+  inspecting: boolean;
   where: channel.Where | undefined;
   term: string;
 }
@@ -117,7 +121,7 @@ interface TreeLayoutProps {
  * Shows the channels under their groups, as the sidebar does. A filter or a search
  * shows only the matches, each under the groups that hold it.
  */
-const TreeLayout = ({ where, term }: TreeLayoutProps): ReactElement => {
+const TreeLayout = ({ where, term, inspecting }: TreeLayoutProps): ReactElement => {
   const search = useSearch(channel.TYPE_RESOURCE_ID, {
     term,
     filter: where,
@@ -132,6 +136,7 @@ const TreeLayout = ({ where, term }: TreeLayoutProps): ReactElement => {
         emptyContent={NO_CHANNELS}
         emptyMatches={NO_CHANNELS}
         search={search}
+        Selection={inspecting && !search.loading ? TreeSelection : undefined}
       />
     </Flex.Box>
   );
@@ -404,6 +409,8 @@ const Internal = (): ReactElement => {
   const { term } = View.useSearch();
   const initial = View.useInitialView("channel");
   const [where, setWhere] = useState(initial.where);
+  const [inspecting, setInspecting] = useState(false);
+  const visible = Session.Panel.useSelectIsTabVisible();
   const [layout, setLayout] = View.useField("channel", "layout");
   const list = PChannel.useList({
     query: layout === "list" ? { where, order: BY_NAME } : null,
@@ -420,6 +427,17 @@ const Internal = (): ReactElement => {
     >
       <View.Toolbar properties={Filter.PROPERTIES}>
         <LayoutSelect value={layout} onChange={setLayout} preview={!editable} />
+        <Button.Toggle
+          value={inspecting}
+          onChange={setInspecting}
+          variant="text"
+          size="medium"
+          aria-label="Inspector"
+          tooltip="Inspector"
+          tooltipLocation={location.BOTTOM_LEFT}
+        >
+          <Icon.Sidebar />
+        </Button.Toggle>
         {canCreate && (
           <CreateButton
             onCreate={() => openCreate()}
@@ -428,10 +446,15 @@ const Internal = (): ReactElement => {
         )}
       </View.Toolbar>
       {layout === "tree" ? (
-        <TreeLayout where={where} term={term} />
+        <TreeLayout where={where} term={term} inspecting={inspecting && visible} />
       ) : (
         <ListLayout list={list} />
       )}
+      {inspecting &&
+        visible &&
+        layout === "list" &&
+        term === list.searchTerm &&
+        list.variant === "success" && <ListSelection list={list} />}
     </View.Form>
   );
 };

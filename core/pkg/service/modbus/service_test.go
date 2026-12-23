@@ -10,6 +10,8 @@
 package modbus_test
 
 import (
+	"context"
+	"encoding/json/v2"
 	"maps"
 	"uuid"
 
@@ -18,11 +20,13 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	bustestutil "github.com/synnaxlabs/synnax/pkg/service/bus/testutil"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v1"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -32,6 +36,7 @@ import (
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -55,7 +60,11 @@ func channel(cfg msgpack.EncodedJSON) map[string]any {
 	return ch
 }
 
-func openRack(ctx SpecContext, db *gorp.DB, statusSvc *status.Service) *rack.Service {
+func openRack(
+	ctx context.Context,
+	db *gorp.DB,
+	statusSvc *status.Service,
+) *rack.Service {
 	GinkgoHelper()
 	roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
 	return MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
@@ -466,6 +475,45 @@ var _ = Describe("Service", func() {
 			)))
 		})
 
+		It("Should bound the samples that one read holds", func(ctx SpecContext) {
+			in := msgpack.EncodedJSON{
+				"sample_rate": 1e9,
+				"stream_rate": 1,
+				"channels": []any{
+					map[string]any{"type": "coil", "key": "a"},
+					map[string]any{"type": "coil", "key": "b", "disabled": true},
+				},
+			}
+			By("Refusing the config in the generated validation")
+			var parsed modbus.ReadConfig
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(in)), &parsed)).To(Succeed())
+			Expect(parsed.Validate()).To(MatchError(ContainSubstring(
+				"sample_rate: must be at most 100,000,000 times the stream rate",
+			)))
+			parsed.StreamRate = 10
+			if err := parsed.Validate(); err != nil {
+				Expect(err.Error()).ToNot(ContainSubstring("sample_rate"))
+			}
+			By("Refusing an import at the current version as a save refuses it")
+			_, saveErr := svc.Read.Prepare(ctx, db, uuid.New(), "", in)
+			Expect(saveErr).To(MatchError(ContainSubstring(
+				"sample_rate: must be at most 100,000,000 times the stream rate",
+			)))
+			current := MustSucceed(
+				MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(), in)).
+					Normalize(ctx, db),
+			)
+			Expect(current["stream_rate"]).To(BeNumerically("==", 1))
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", current)).
+				Error().To(MatchError(saveErr.Error()))
+			By("Raising the stream rate of an older import, counting enabled channels")
+			older := MustSucceed(
+				MustSucceed(svc.Read.Decode(ctx, svc.Read.Version()-1, in)).
+					Normalize(ctx, db),
+			)
+			Expect(older["stream_rate"]).To(BeNumerically("~", 10, 1e-9))
+		})
+
 		It("Should drop the channels and servers that do not exist on normalize", func(
 			ctx SpecContext,
 		) {
@@ -612,12 +660,6 @@ var _ = Describe("Service", func() {
 			2e9,
 			"stream_rate: must be less than or equal to 1e+09",
 		),
-		Entry(
-			"too many samples per read",
-			1e17,
-			1.0,
-			"sample_rate: must be at most 100000000 times the stream rate",
-		),
 	)
 
 	DescribeTable("Should leave disabled channels out of the read-size bound",
@@ -638,7 +680,7 @@ var _ = Describe("Service", func() {
 			}
 			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", cfg)).
 				Error().To(MatchError(ContainSubstring(
-				"sample_rate: must be at most 100000000 times the stream rate",
+				"sample_rate: must be at most 100,000,000 times the stream rate",
 			)))
 		},
 		Entry("an enabled channel", false),
@@ -677,3 +719,41 @@ var _ = Describe("Service", func() {
 		Expect(older["rate"]).To(BeNumerically("==", 1e9))
 	})
 })
+
+var _ = bustestutil.DescribeDeviceEdits(
+	func(ctx context.Context) bustestutil.Devices {
+		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		svc := MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{
+			DB:     db,
+			Status: statusSvc,
+		}))
+		return bustestutil.Devices{
+			Services: bustestutil.Services{
+				DB:     db,
+				Status: statusSvc,
+				Rack:   openRack(ctx, db, statusSvc),
+			},
+			Stores: []config.Store{svc.Read, svc.Write},
+			Create: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				key uuid.UUID,
+				rack rack.Key,
+			) error {
+				srv := modbustestutil.NewServer(rack)
+				srv.Key = key
+				return svc.Servers.NewWriter(tx).Create(ctx, &srv)
+			},
+			Set: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				key uuid.UUID,
+				set patch.Set,
+			) error {
+				act := server.NewSetAction(server.SetPayload(set))
+				return svc.Servers.NewWriter(tx).Apply(ctx, key, act)
+			},
+		}
+	},
+	patch.Set{Path: []string{"connection", "address", "host"}, Value: "10.0.0.6"},
+)

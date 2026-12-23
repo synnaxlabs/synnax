@@ -16,7 +16,6 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/arc/graph"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
@@ -42,7 +41,6 @@ func (s *Service) ConvertGraph(ctx context.Context, tx gorp.Tx, a *Arc) error {
 			snap:     tx,
 		},
 		standardSymbols(),
-		symbol.WithParserConfig(parser.Config{AllowDashedNames: s.allowDashedNames()}),
 	)
 	raw, convErr := graph.ToText(ctx, src.Graph, root)
 	if errors.Is(convErr, graph.ErrNoText) {

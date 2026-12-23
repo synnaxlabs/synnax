@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 )
 
 var _ = Describe("Duration defaults", func() {
@@ -34,7 +35,7 @@ var _ = Describe("Duration defaults", func() {
 					timeout telem.TimeSpan = `+lit+`
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			form := resolution.MustForm[resolution.StructForm](
 				table.MustGet("test.Cfg"),
 			)
@@ -60,7 +61,7 @@ var _ = Describe("Duration defaults", func() {
 				timeout telem.NumericTimeSpan = 5s
 			}
 		`, "test", loader)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 	})
 
 	It("Should accept a duration on a distinct type over TimeSpan", func() {
@@ -71,7 +72,7 @@ var _ = Describe("Duration defaults", func() {
 				timeout Timeout = 5s
 			}
 		`, "test", loader)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 	})
 
 	It("Should accept a duration on an override of a TimeSpan field", func() {
@@ -84,7 +85,7 @@ var _ = Describe("Duration defaults", func() {
 				timeout = 5s
 			}
 		`, "test", loader)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		Expect(diag).To(HaveNoDiagnostics())
 	})
 
 	It("Should reject a duration on a field that is not a TimeSpan", func() {
@@ -131,7 +132,7 @@ var _ = Describe("Duration defaults", func() {
 					keep_alive telem.TimeSpan = 60s { @validate multiple_of 1s }
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 			form := resolution.MustForm[resolution.StructForm](
 				table.MustGet("test.Cfg"),
 			)
@@ -146,7 +147,7 @@ var _ = Describe("Duration defaults", func() {
 					count int32 { @validate multiple_of 4 }
 				}
 			`, "test", loader)
-			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(diag).To(HaveNoDiagnostics())
 		})
 
 		DescribeTable("Should reject a rule that cannot apply",

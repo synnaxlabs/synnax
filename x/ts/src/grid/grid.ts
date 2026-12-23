@@ -7,20 +7,23 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { bounds, type dimensions, xy } from "@/spatial";
+import { bounds, dimensions, xy } from "@/spatial";
 
 /** Reports whether a cell lies inside a grid of the given dimensions. */
-export const contains = (dims: dimensions.Dimensions, cell: xy.XY): boolean =>
-  cell.x >= 0 && cell.x < dims.width && cell.y >= 0 && cell.y < dims.height;
+export const contains = (dims: dimensions.Crude, cell: xy.Crude): boolean => {
+  const { width, height } = dimensions.construct(dims);
+  const { x, y } = xy.construct(cell);
+  return x >= 0 && x < width && y >= 0 && y < height;
+};
 
 /**
  * Steps a cell by a delta.
  * @returns The moved cell, or null when the step leaves the grid.
  */
 export const move = (
-  dims: dimensions.Dimensions,
-  cell: xy.XY,
-  delta: xy.XY,
+  dims: dimensions.Crude,
+  cell: xy.Crude,
+  delta: xy.Crude,
 ): xy.XY | null => {
   const next = xy.translate(cell, delta);
   return contains(dims, next) ? next : null;
@@ -32,10 +35,12 @@ export const move = (
  * @returns The next cell, or null at the grid's first or last cell.
  */
 export const next = (
-  dims: dimensions.Dimensions,
-  cell: xy.XY,
+  crudeDims: dimensions.Crude,
+  crudeCell: xy.Crude,
   dir: 1 | -1,
 ): xy.XY | null => {
+  const dims = dimensions.construct(crudeDims);
+  const cell = xy.construct(crudeCell);
   if (!contains(dims, cell)) return null;
   const x = cell.x + dir;
   if (x >= 0 && x < dims.width) return { x, y: cell.y };
@@ -48,7 +53,9 @@ export const next = (
  * Lists the cells inside the inclusive rectangle the two corners define, in row-major
  * order.
  */
-export const region = (start: xy.XY, end: xy.XY): xy.XY[] => {
+export const region = (crudeStart: xy.Crude, crudeEnd: xy.Crude): xy.XY[] => {
+  const start = xy.construct(crudeStart);
+  const end = xy.construct(crudeEnd);
   const cells: xy.XY[] = [];
   const minX = Math.min(start.x, end.x);
   const maxX = Math.max(start.x, end.x);
@@ -82,10 +89,12 @@ export interface Plan<V> {
  * and then writes each position.
  */
 export const plan = <V>(
-  dims: dimensions.Dimensions,
-  anchor: xy.XY,
+  crudeDims: dimensions.Crude,
+  crudeAnchor: xy.Crude,
   block: V[][],
 ): Plan<V> => {
+  const dims = dimensions.construct(crudeDims);
+  const anchor = xy.construct(crudeAnchor);
   const start: xy.XY = {
     x: bounds.clamp({ lower: 0, upper: dims.width }, anchor.x),
     y: bounds.clamp({ lower: 0, upper: dims.height }, anchor.y),

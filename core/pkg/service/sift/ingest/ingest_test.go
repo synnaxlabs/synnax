@@ -11,6 +11,8 @@ package ingest_test
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,17 +21,24 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/gleak"
+	ingestv1 "github.com/sift-stack/sift/go/gen/sift/ingest/v1"
+	ingestionconfigsv2 "github.com/sift-stack/sift/go/gen/sift/ingestion_configs/v2"
 	runsv2 "github.com/sift-stack/sift/go/gen/sift/runs/v2"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/ingest"
 	"github.com/synnaxlabs/x/breaker"
-	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	xuuid "github.com/synnaxlabs/x/uuid"
@@ -76,6 +85,17 @@ func (r *recorder) last() ingest.Checkpoint {
 	return r.checkpoints[len(r.checkpoints)-1]
 }
 
+// positions returns the position of index in each checkpoint.
+func (r *recorder) positions(index channel.Key) []telem.TimeStamp {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	positions := make([]telem.TimeStamp, len(r.checkpoints))
+	for i, cp := range r.checkpoints {
+		positions[i] = cp.Positions[index]
+	}
+	return positions
+}
+
 func (r *recorder) samples() uint64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -96,6 +116,23 @@ func (r *recorder) runRetryErrors() []error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]error(nil), r.runRetries...)
+}
+
+// persist stores one frame of data at stamps with a writer that streams nothing.
+func persist(
+	ctx context.Context,
+	stamps []telem.TimeStamp,
+	data map[channel.Key]telem.Series,
+) {
+	GinkgoHelper()
+	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+		Keys:           slices.Collect(maps.Keys(data)),
+		Start:          stamps[0],
+		Mode:           framer.WriterModePersistOnly,
+		ControlSubject: testSubject,
+	}))
+	Expect(MustSucceed(w.Write(timed(w, stamps, data)))).To(BeTrue())
+	Expect(w.Close()).To(Succeed())
 }
 
 // at returns the timestamp s seconds after the epoch.
@@ -129,6 +166,146 @@ func (c racingConn) Invoke(
 		}
 	}
 	return c.ClientConnInterface.Invoke(ctx, method, args, reply, opts...)
+}
+
+// configConn keeps each request that creates an ingestion config.
+type configConn struct {
+	grpc.ClientConnInterface
+	created *[]*ingestionconfigsv2.CreateIngestionConfigRequest
+}
+
+func (c configConn) Invoke(
+	ctx context.Context,
+	method string,
+	args, reply any,
+	opts ...grpc.CallOption,
+) error {
+	if req, ok := args.(*ingestionconfigsv2.CreateIngestionConfigRequest); ok {
+		*c.created = append(*c.created, req)
+	}
+	return c.ClientConnInterface.Invoke(ctx, method, args, reply, opts...)
+}
+
+// sentConn records the time of each value that a client sends on an ingest stream, by
+// the place of its channel in the flow.
+type sentConn struct {
+	grpc.ClientConnInterface
+	mu   sync.Mutex
+	sent map[int][]telem.TimeStamp
+}
+
+func (c *sentConn) NewStream(
+	ctx context.Context,
+	desc *grpc.StreamDesc,
+	method string,
+	opts ...grpc.CallOption,
+) (grpc.ClientStream, error) {
+	s, err := c.ClientConnInterface.NewStream(ctx, desc, method, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return sentStream{ClientStream: s, conn: c}, nil
+}
+
+// times returns the time of each value sent for the channel at place, in the order that
+// the client sent them.
+func (c *sentConn) times(place int) []telem.TimeStamp {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.sent[place])
+}
+
+type sentStream struct {
+	grpc.ClientStream
+	conn *sentConn
+}
+
+func (s sentStream) SendMsg(m any) error {
+	if req, ok := m.(*ingestv1.IngestWithConfigDataStreamRequest); ok {
+		s.conn.mu.Lock()
+		for i, v := range req.ChannelValues {
+			if v.GetEmpty() == nil {
+				ts := telem.TimeStamp(req.Timestamp.AsTime().UnixNano())
+				s.conn.sent[i] = append(s.conn.sent[i], ts)
+			}
+		}
+		s.conn.mu.Unlock()
+	}
+	return s.ClientStream.SendMsg(m)
+}
+
+// openStallConn holds each open of a stream until its context ends, as a client does
+// that waits for a connection.
+type openStallConn struct {
+	grpc.ClientConnInterface
+	stalled chan<- struct{}
+}
+
+func (c openStallConn) NewStream(
+	ctx context.Context,
+	_ *grpc.StreamDesc,
+	_ string,
+	_ ...grpc.CallOption,
+) (grpc.ClientStream, error) {
+	c.stalled <- struct{}{}
+	<-ctx.Done()
+	return nil, status.FromContextError(ctx.Err()).Err()
+}
+
+// confirmStallConn holds the confirm of each stream until the context of the stream
+// ends. The confirm then fails while the contexts next to that of the stream can still
+// be open.
+type confirmStallConn struct {
+	grpc.ClientConnInterface
+	stalled chan<- struct{}
+}
+
+func (c confirmStallConn) NewStream(
+	ctx context.Context,
+	desc *grpc.StreamDesc,
+	method string,
+	opts ...grpc.CallOption,
+) (grpc.ClientStream, error) {
+	s, err := c.ClientConnInterface.NewStream(ctx, desc, method, opts...)
+	if err != nil {
+		return nil, err
+	}
+	// A context ends its children one at a time, so many children of ctx hold up the
+	// end of the contexts next to it.
+	cancels := make([]context.CancelFunc, 10_000)
+	for i := range cancels {
+		_, cancels[i] = context.WithCancel(ctx)
+	}
+	DeferCleanup(func() {
+		for _, cancel := range cancels {
+			cancel()
+		}
+	})
+	return confirmStallStream{ClientStream: s, ctx: ctx, stalled: c.stalled}, nil
+}
+
+type confirmStallStream struct {
+	grpc.ClientStream
+	ctx     context.Context
+	stalled chan<- struct{}
+}
+
+func (s confirmStallStream) RecvMsg(any) error {
+	s.stalled <- struct{}{}
+	<-s.ctx.Done()
+	return status.FromContextError(s.ctx.Err()).Err()
+}
+
+// errHookCtx calls hook before each Err. The engine calls Err on the context of the
+// caller only between the end of an attempt and its next step.
+type errHookCtx struct {
+	context.Context
+	hook func()
+}
+
+func (c errHookCtx) Err() error {
+	c.hook()
+	return c.Context.Err()
 }
 
 // stallConn holds each call that lists ingestion configs until release closes or the
@@ -207,6 +384,46 @@ var _ = Describe("Engine", func() {
 		}}, cfgs...)...))
 	}
 
+	stream := func(
+		ctx context.Context,
+		e *ingest.Engine,
+		from ingest.Positions,
+	) (stop func() error) {
+		GinkgoHelper()
+		done := make(chan error, 1)
+		go func() { done <- e.Stream(ctx, from) }()
+		return func() error {
+			e.Stop()
+			var err error
+			Eventually(done).Should(Receive(&err))
+			return err
+		}
+	}
+
+	// live waits until the engine sends live samples, which it reports as a position at
+	// the current time while no samples arrive.
+	live := func() {
+		GinkgoHelper()
+		start := telem.Now()
+		Eventually(func() telem.TimeStamp {
+			return rec.last().Through
+		}).Should(BeNumerically(">", start))
+	}
+
+	// liveConfig returns a config with which only the live path sends samples once the
+	// engine is live, since no checkpoint reads from storage. The connection records
+	// what the engine sends.
+	liveConfig := func() (ingest.Config, *sentConn) {
+		sent := &sentConn{
+			ClientConnInterface: conn,
+			sent:                make(map[int][]telem.TimeStamp),
+		}
+		return ingest.Config{
+			Conn:               sent,
+			CheckpointInterval: telem.Hour,
+		}, sent
+	}
+
 	Describe("DefaultConfig", func() {
 		It("Should read 100,000 index samples at a time", func() {
 			Expect(ingest.DefaultConfig.ChunkSize).To(BeEquivalentTo(100_000))
@@ -263,7 +480,7 @@ var _ = Describe("Engine", func() {
 		})
 
 		It("Should reject a calculated channel", func(ctx SpecContext) {
-			data := createData(ctx, createIndex(ctx), telem.Float64T)
+			data := createData(ctx, telem.Float64T)
 			ch := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       "calculated_" + uuid.New().String()[:8],
 				DataType:   telem.Float64T,
@@ -286,45 +503,30 @@ var _ = Describe("Engine", func() {
 
 		DescribeTable("Should reject a channel with a name Sift cannot take",
 			func(ctx SpecContext, longIndex bool) {
-				name := strings.Repeat("a", 248) + uuid.New().String()[:8]
-				idx := channel.Channel{
-					Name:     "time_" + uuid.New().String()[:8],
-					DataType: telem.TimestampT,
-					IsIndex:  true,
-				}
-				data := channel.Channel{
-					Name:     "data_" + uuid.New().String()[:8],
-					DataType: telem.Float64T,
-				}
+				ch := createData(ctx, telem.Float64T)
+				idx := createIndex(ctx, &ch)
+				long := &ch
 				if longIndex {
-					idx.Name = name
-				} else {
-					data.Name = name
+					long = &idx
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					w := channelSvc.NewWriter(tx)
-					if err := w.Create(ctx, &idx); err != nil {
-						return err
-					}
-					data.LocalIndex = idx.LocalKey
-					return w.Create(ctx, &data)
-				})).To(Succeed())
+				long.Name = strings.Repeat("a", 248) + uuid.New().String()[:8]
+				store(ctx, long)
 				Expect(ingest.New(ctx, ingest.Config{
 					DB:           db,
 					Framer:       framerSvc,
 					Channel:      channelSvc,
 					Conn:         conn,
 					Asset:        "stand",
-					Keys:         channel.Keys{data.Key()},
+					Keys:         channel.Keys{ch.Key()},
 					OnCheckpoint: rec.onCheckpoint,
 				})).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError("channel "+name+" has a name longer than the 255 "+
+					MatchError("channel "+long.Name+" has a name longer than the 255 "+
 						"characters Sift allows"),
 				))
 			},
 			Entry("a data channel", false),
-			Entry("an index", true),
+			Entry("the index that timed it", true),
 		)
 
 		It("Should reject a set of only index channels", func(ctx SpecContext) {
@@ -357,9 +559,210 @@ var _ = Describe("Engine", func() {
 			})
 	})
 
+	Describe("Data types", func() {
+		// writeAs writes one sample of s to ch at the given second, in the type of s.
+		writeAs := func(
+			ctx context.Context,
+			ch channel.Channel,
+			second int,
+			s telem.Series,
+		) {
+			GinkgoHelper()
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{ch.Key()},
+				Start:          at(second),
+				ControlSubject: testSubject,
+				DataTypes:      map[channel.Key]telem.DataType{ch.Key(): s.DataType},
+			}))
+			Expect(MustSucceed(w.Write(timed(
+				w,
+				[]telem.TimeStamp{at(second)},
+				map[channel.Key]telem.Series{ch.Key(): s},
+			)))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+		}
+		all := telem.TimeRange{Start: at(0), End: at(10)}
+
+		It("Should send a channel in the one type that holds each of its stored "+
+			"types", func(ctx SpecContext) {
+			ch := createData(ctx, telem.Float32T)
+			writeAs(ctx, ch, 1, telem.NewSeriesV[float32](1.5))
+			writeAs(ctx, ch, 2, telem.NewSeriesV[int32](7))
+			e := open(ctx, channel.Keys{ch.Key()})
+			Expect(e.Dropped()).To(BeEmpty())
+			Expect(e.Upload(ctx, all, nil)).To(Succeed())
+			Expect(server.Points("stand", ch.Name)).To(Equal([]fake.Point{
+				point(at(1), 1.5),
+				point(at(2), 7.0),
+			}))
+		})
+
+		It("Should take only the stored types in its time range", func(
+			ctx SpecContext,
+		) {
+			ch := createData(ctx, telem.Float32T)
+			writeAs(ctx, ch, 1, telem.NewSeriesV[int32](7))
+			writeAs(ctx, ch, 2, telem.NewSeriesV[float32](2.5))
+			e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+				TimeRange: telem.TimeRange{Start: at(2), End: at(10)},
+			})
+			Expect(e.Upload(ctx, telem.TimeRange{Start: at(2), End: at(10)}, nil)).
+				To(Succeed())
+			Expect(server.Points("stand", ch.Name)).To(Equal([]fake.Point{
+				point(at(2), float32(2.5)),
+			}))
+		})
+
+		DescribeTable("Should take the stored types of a channel from its own start",
+			func(
+				ctx SpecContext,
+				since func(idx, ch, idle channel.Channel) channel.Key,
+				dropped int,
+			) {
+				ch, idle := createData(
+					ctx,
+					telem.Float32T,
+				), createData(
+					ctx,
+					telem.Float32T,
+				)
+				idx := createIndex(ctx, &ch)
+				writeAs(ctx, ch, 1, telem.NewSeriesV("open"))
+				writeAs(ctx, ch, 3, telem.NewSeriesV[float32](2.5))
+				e := open(ctx, channel.Keys{ch.Key(), idle.Key()}, ingest.Config{
+					TimeRange: telem.TimeRange{Start: at(2), End: at(10)},
+					Since:     ingest.Positions{since(idx, ch, idle): at(0)},
+				})
+				Expect(e.Dropped()).To(HaveLen(dropped))
+			},
+			Entry("With an earlier start of the index that timed it",
+				func(idx, _, _ channel.Channel) channel.Key { return idx.Key() }, 1),
+			Entry("With an earlier start of its own",
+				func(_, ch, _ channel.Channel) channel.Key { return ch.Key() }, 1),
+			Entry("With an earlier start of another channel",
+				func(_, _, idle channel.Channel) channel.Key { return idle.Key() }, 0),
+		)
+
+		It("Should take the stored types of a channel from the start of its fill",
+			func(ctx SpecContext) {
+				mixed := createData(ctx, telem.Float32T)
+				kept := createData(ctx, telem.Float32T)
+				writeAs(ctx, mixed, 1, telem.NewSeriesV("open"))
+				keys := channel.Keys{mixed.Key(), kept.Key()}
+				fills := ingest.NewFills()
+				fills.Track(keys)
+				fills.Start(at(0), ingest.Fill{
+					Channel:   mixed.Key(),
+					TimeRange: telem.TimeRange{Start: at(1), End: at(2)},
+				})
+				e := open(ctx, keys, ingest.Config{
+					TimeRange: telem.TimeRange{Start: at(2), End: at(10)},
+					Fills:     fills,
+				})
+				Expect(e.Dropped()).To(HaveExactElements(
+					MatchError(ContainSubstring(mixed.Name)),
+				))
+			},
+		)
+
+		It("Should leave out a channel with text and numbers, and send the others",
+			func(ctx SpecContext) {
+				mixed := createData(ctx, telem.Float32T)
+				kept := createData(ctx, telem.Float64T)
+				writeAs(ctx, mixed, 1, telem.NewSeriesV[float32](1.5))
+				writeAs(ctx, mixed, 2, telem.NewSeriesV("open"))
+				write(ctx, []telem.TimeStamp{at(3)},
+					map[channel.Key]telem.Series{kept.Key(): telem.NewSeriesV(3.0)})
+				e := open(ctx, channel.Keys{mixed.Key(), kept.Key()})
+				Expect(e.Dropped()).To(HaveExactElements(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"channel %s holds samples of the data types float32, string",
+						mixed.Name,
+					)),
+				)))
+				Expect(e.Upload(ctx, all, nil)).To(Succeed())
+				Expect(server.Points("stand", kept.Name)).To(Equal([]fake.Point{
+					point(at(3), 3.0),
+				}))
+				Expect(server.Points("stand", mixed.Name)).To(BeEmpty())
+			},
+		)
+
+		It("Should fail a new engine that leaves out every channel", func(
+			ctx SpecContext,
+		) {
+			ch := createData(ctx, telem.Float32T)
+			writeAs(ctx, ch, 1, telem.NewSeriesV("open"))
+			Expect(ingest.New(ctx, ingest.Config{
+				DB:           db,
+				Framer:       framerSvc,
+				Channel:      channelSvc,
+				Conn:         conn,
+				Asset:        "stand",
+				Keys:         channel.Keys{ch.Key()},
+				OnCheckpoint: rec.onCheckpoint,
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"channel %s holds samples of the data types float32, string",
+					ch.Name,
+				)),
+			))
+		})
+
+		It("Should end an upload with no retry on a sample that does not convert",
+			func(ctx SpecContext) {
+				ch := createData(ctx, telem.Float32T)
+				writeAs(ctx, ch, 1, telem.NewSeriesV[float32](1.5))
+				e := open(ctx, channel.Keys{ch.Key()})
+				writeAs(ctx, ch, 2, telem.NewSeriesV("open"))
+				Expect(e.Upload(ctx, all, nil)).To(MatchError(ContainSubstring(
+					"channel %s: cannot convert a string series to float32",
+					ch.Name,
+				)))
+				Expect(rec.retryErrors()).To(BeEmpty())
+			},
+		)
+
+		It("Should end an upload with no retry on a sample that converts with loss",
+			func(ctx SpecContext) {
+				ch := createData(ctx, telem.Int32T)
+				writeAs(ctx, ch, 1, telem.NewSeriesV[int32](1))
+				e := open(ctx, channel.Keys{ch.Key()})
+				writeAs(ctx, ch, 2, telem.NewSeriesV[float32](1.5))
+				Expect(e.Upload(ctx, all, nil)).To(MatchError(ContainSubstring(
+					"channel %s: value 1.5 of a float32 series is not a whole number",
+					ch.Name,
+				)))
+				Expect(rec.retryErrors()).To(BeEmpty())
+			},
+		)
+
+		It("Should send a sample of a new type that converts exactly",
+			func(ctx SpecContext) {
+				ch := createData(ctx, telem.Int32T)
+				writeAs(ctx, ch, 1, telem.NewSeriesV[int32](1))
+				e := open(ctx, channel.Keys{ch.Key()})
+				writeAs(ctx, ch, 2, telem.NewSeriesV[float32](2))
+				Expect(e.Upload(ctx, all, nil)).To(Succeed())
+				Expect(server.Points("stand", ch.Name)).To(Equal([]fake.Point{
+					point(at(1), int32(1)),
+					point(at(2), int32(2)),
+				}))
+			},
+		)
+	})
+
 	Describe("Validate", func() {
 		It("Should accept stored channels", func(ctx SpecContext) {
-			ch := createData(ctx, createIndex(ctx), telem.Float64T)
+			ch := createData(ctx, telem.Float64T)
+			Expect(ingest.Validate(ctx, db, channelSvc, channel.Keys{ch.Key()})).
+				To(Succeed())
+		})
+
+		It("Should accept a stored channel with no index", func(ctx SpecContext) {
+			ch := createData(ctx, telem.Float64T)
 			Expect(ingest.Validate(ctx, db, channelSvc, channel.Keys{ch.Key()})).
 				To(Succeed())
 		})
@@ -391,22 +794,32 @@ var _ = Describe("Engine", func() {
 			})
 	})
 
-	Describe("Indexes", func() {
-		It("Should return the index of each channel in key order",
+	Describe("Positions", func() {
+		It(
+			"Should give a channel its own position, else the one of the index that timed "+
+				"it, else the start",
 			func(ctx SpecContext) {
-				idxA, idxB := createIndex(ctx), createIndex(ctx)
-				a := createData(ctx, idxA, telem.Float64T)
-				b := createData(ctx, idxB, telem.Float64T)
-				e := open(ctx, channel.Keys{b.Key(), a.Key(), idxA.Key()})
-				Expect(e.Indexes()).To(Equal(channel.Keys{idxA.Key(), idxB.Key()}))
-			})
+				a, b := createData(ctx, telem.Float64T), createData(ctx, telem.Float64T)
+				c := createData(ctx, telem.Float64T)
+				idx, other := createIndex(ctx, &a, &b), createIndex(ctx)
+				e := open(ctx, channel.Keys{a.Key(), b.Key(), c.Key(), idx.Key()})
+				Expect(e.Positions(ingest.Positions{
+					idx.Key():   at(3),
+					b.Key():     at(1),
+					other.Key(): at(2),
+				}, at(5))).To(Equal(ingest.Positions{
+					a.Key(): at(3),
+					b.Key(): at(1),
+					c.Key(): at(5),
+				}))
+			},
+		)
 	})
 
 	Describe("Upload", func() {
 		It("Should send the samples in the time range", func(ctx SpecContext) {
-			idx := createIndex(ctx)
-			ch := createData(ctx, idx, telem.Float64T)
-			write(ctx, idx, []telem.TimeStamp{at(1), at(2), at(3), at(4)},
+			ch := createData(ctx, telem.Float64T)
+			write(ctx, []telem.TimeStamp{at(1), at(2), at(3), at(4)},
 				map[channel.Key]telem.Series{
 					ch.Key(): telem.NewSeriesV(1.0, 2.0, 3.0, 4.0),
 				})
@@ -417,15 +830,14 @@ var _ = Describe("Engine", func() {
 				point(at(2), 2.0),
 				point(at(3), 3.0),
 			}))
-			Expect(rec.last().Positions).To(Equal(ingest.Positions{idx.Key(): at(4)}))
+			Expect(rec.last().Positions).To(Equal(ingest.Positions{ch.Key(): at(4)}))
 			Expect(rec.samples()).To(Equal(uint64(2)))
 		})
 
 		DescribeTable("Should convert each data type",
 			func(ctx SpecContext, s telem.Series, expected any) {
-				idx := createIndex(ctx)
-				ch := createData(ctx, idx, s.DataType)
-				write(ctx, idx, []telem.TimeStamp{at(1)},
+				ch := createData(ctx, s.DataType)
+				write(ctx, []telem.TimeStamp{at(1)},
 					map[channel.Key]telem.Series{ch.Key(): s})
 				e := open(ctx, channel.Keys{ch.Key()})
 				Expect(e.Upload(ctx, telem.TimeRange{Start: at(0), End: at(2)}, nil)).
@@ -459,84 +871,56 @@ var _ = Describe("Engine", func() {
 			Entry("bytes", telem.NewSeriesV([]byte{1, 2}), []byte{1, 2}),
 		)
 
-		It("Should send every sample of a channel that starts after its index",
+		It("Should send one flow for each index that timed the channels",
 			func(ctx SpecContext) {
-				const chunkSize, before, count = 100, 150, 120
-				idx := createIndex(ctx)
-				stamps := make([]telem.TimeStamp, before)
-				for i := range before {
-					stamps[i] = at(1) + telem.TimeStamp(i)
-				}
-				write(ctx, idx, stamps, nil)
-				ch := createData(ctx, idx, telem.Float64T)
-				later := make([]telem.TimeStamp, count)
-				values := make([]float64, count)
-				for i := range count {
-					later[i] = at(2) + telem.TimeStamp(i)
-					values[i] = float64(i)
-				}
-				write(ctx, idx, later,
-					map[channel.Key]telem.Series{ch.Key(): telem.NewSeries(values)})
-				e := open(
-					ctx,
-					channel.Keys{ch.Key()},
-					ingest.Config{ChunkSize: chunkSize},
-				)
+				a, b := createData(ctx, telem.Float64T), createData(ctx, telem.Int32T)
+				idxA, idxB := createIndex(ctx, &a), createIndex(ctx, &b)
+				write(ctx, []telem.TimeStamp{at(1)},
+					map[channel.Key]telem.Series{a.Key(): telem.NewSeriesV(1.0)})
+				write(ctx, []telem.TimeStamp{at(2)},
+					map[channel.Key]telem.Series{b.Key(): telem.NewSeriesV[int32](2)})
+				e := open(ctx, channel.Keys{a.Key(), b.Key()})
 				Expect(e.Upload(ctx, telem.TimeRange{Start: at(0), End: at(3)}, nil)).
 					To(Succeed())
-				points := server.Points("stand", ch.Name)
-				Expect(points).To(HaveLen(count))
-				Expect(
-					points[count-1],
-				).To(Equal(point(later[count-1], float64(count-1))))
+				Expect(server.Points("stand", a.Name)).To(Equal([]fake.Point{
+					point(at(1), 1.0),
+				}))
+				Expect(server.Points("stand", b.Name)).To(Equal([]fake.Point{
+					point(at(2), int32(2)),
+				}))
+				Expect(server.IngestionConfigs()).To(HaveLen(1))
+				Expect(server.FlowNames("stand")).To(ConsistOf(idxA.Name, idxB.Name))
 			})
 
-		It("Should send one flow per index", func(ctx SpecContext) {
-			idxA, idxB := createIndex(ctx), createIndex(ctx)
-			a := createData(ctx, idxA, telem.Float64T)
-			b := createData(ctx, idxB, telem.Int32T)
-			write(ctx, idxA, []telem.TimeStamp{at(1)},
-				map[channel.Key]telem.Series{a.Key(): telem.NewSeriesV(1.0)})
-			write(ctx, idxB, []telem.TimeStamp{at(2)},
-				map[channel.Key]telem.Series{b.Key(): telem.NewSeriesV[int32](2)})
-			e := open(ctx, channel.Keys{a.Key(), b.Key()})
-			Expect(e.Upload(ctx, telem.TimeRange{Start: at(0), End: at(3)}, nil)).
-				To(Succeed())
-			Expect(server.Points("stand", a.Name)).To(Equal([]fake.Point{
-				point(at(1), 1.0),
-			}))
-			Expect(server.Points("stand", b.Name)).To(Equal([]fake.Point{
-				point(at(2), int32(2)),
-			}))
-			Expect(server.IngestionConfigs()).To(HaveLen(1))
-		})
-
-		It("Should start each index at its position", func(ctx SpecContext) {
-			idx := createIndex(ctx)
-			ch := createData(ctx, idx, telem.Float64T)
-			write(ctx, idx, []telem.TimeStamp{at(1), at(2), at(3)},
-				map[channel.Key]telem.Series{
-					ch.Key(): telem.NewSeriesV(1.0, 2.0, 3.0),
-				})
-			e := open(ctx, channel.Keys{ch.Key()})
-			Expect(e.Upload(
-				ctx,
-				telem.TimeRange{Start: at(0), End: at(4)},
-				ingest.Positions{idx.Key(): at(2) + 1},
-			)).To(Succeed())
-			Expect(server.Points("stand", ch.Name)).To(Equal([]fake.Point{
-				point(at(3), 3.0),
-			}))
-		})
+		It("Should start a channel at the position of the index that timed it",
+			func(ctx SpecContext) {
+				ch := createData(ctx, telem.Float64T)
+				idx := createIndex(ctx, &ch)
+				write(ctx, []telem.TimeStamp{at(1), at(2), at(3)},
+					map[channel.Key]telem.Series{
+						ch.Key(): telem.NewSeriesV(1.0, 2.0, 3.0),
+					})
+				e := open(ctx, channel.Keys{ch.Key()})
+				Expect(e.Upload(
+					ctx,
+					telem.TimeRange{Start: at(0), End: at(4)},
+					ingest.Positions{idx.Key(): at(2) + 1},
+				)).To(Succeed())
+				Expect(server.Points("stand", ch.Name)).To(Equal([]fake.Point{
+					point(at(3), 3.0),
+				}))
+				Expect(rec.last().Positions).To(Equal(ingest.Positions{
+					ch.Key(): at(4),
+				}))
+			})
 
 		It("Should send an empty value where a channel has no sample",
 			func(ctx SpecContext) {
-				idx := createIndex(ctx)
-				a := createData(ctx, idx, telem.Float64T)
-				b := createData(ctx, idx, telem.Float64T)
-				write(ctx, idx, []telem.TimeStamp{at(1)},
+				a := createData(ctx, telem.Float64T)
+				b := createData(ctx, telem.Float64T)
+				write(ctx, []telem.TimeStamp{at(1)},
 					map[channel.Key]telem.Series{a.Key(): telem.NewSeriesV(1.0)})
-				write(ctx, idx, []telem.TimeStamp{at(2)},
+				write(ctx, []telem.TimeStamp{at(2)},
 					map[channel.Key]telem.Series{
 						a.Key(): telem.NewSeriesV(2.0),
 						b.Key(): telem.NewSeriesV(20.0),
@@ -553,9 +937,8 @@ var _ = Describe("Engine", func() {
 
 		It("Should reuse the ingestion config of an earlier engine",
 			func(ctx SpecContext) {
-				idx := createIndex(ctx)
-				ch := createData(ctx, idx, telem.Float64T)
-				write(ctx, idx, []telem.TimeStamp{at(1)},
+				ch := createData(ctx, telem.Float64T)
+				write(ctx, []telem.TimeStamp{at(1)},
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
 				tr := telem.TimeRange{Start: at(0), End: at(2)}
 				Expect(open(ctx, channel.Keys{ch.Key()}).Upload(ctx, tr, nil)).
@@ -567,9 +950,8 @@ var _ = Describe("Engine", func() {
 
 		It("Should retry when Sift reports an ingestion config that it does not list",
 			func(ctx SpecContext) {
-				idx := createIndex(ctx)
-				ch := createData(ctx, idx, telem.Float64T)
-				write(ctx, idx, []telem.TimeStamp{at(1)},
+				ch := createData(ctx, telem.Float64T)
+				write(ctx, []telem.TimeStamp{at(1)},
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
 				server.FailConfigs(status.Error(codes.AlreadyExists, "exists"))
 				e := open(ctx, channel.Keys{ch.Key()})
@@ -583,9 +965,8 @@ var _ = Describe("Engine", func() {
 
 		It("Should retry a temporary failure from the confirmed positions",
 			func(ctx SpecContext) {
-				idx := createIndex(ctx)
-				ch := createData(ctx, idx, telem.Float64T)
-				write(ctx, idx, []telem.TimeStamp{at(1), at(2)},
+				ch := createData(ctx, telem.Float64T)
+				write(ctx, []telem.TimeStamp{at(1), at(2)},
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0, 2.0)})
 				server.Fail(status.Error(codes.Unavailable, "down"))
 				e := open(ctx, channel.Keys{ch.Key()})
@@ -599,9 +980,8 @@ var _ = Describe("Engine", func() {
 
 		It("Should return the last error once it runs out of retries",
 			func(ctx SpecContext) {
-				idx := createIndex(ctx)
-				ch := createData(ctx, idx, telem.Float64T)
-				write(ctx, idx, []telem.TimeStamp{at(1)},
+				ch := createData(ctx, telem.Float64T)
+				write(ctx, []telem.TimeStamp{at(1)},
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
 				server.Fail(
 					status.Error(codes.Unavailable, "down"),
@@ -621,8 +1001,7 @@ var _ = Describe("Engine", func() {
 				secured.Address(),
 				grpc.WithTransportCredentials(insecure.NewCredentials()),
 			))
-			idx := createIndex(ctx)
-			ch := createData(ctx, idx, telem.Float64T)
+			ch := createData(ctx, telem.Float64T)
 			e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{Conn: securedConn})
 			Expect(e.Upload(ctx, telem.TimeRange{Start: at(0), End: at(1)}, nil)).
 				To(MatchError(ContainSubstring("Sift rejected the API key")))
@@ -630,8 +1009,7 @@ var _ = Describe("Engine", func() {
 		})
 
 		It("Should return the context error when cancelled", func(ctx SpecContext) {
-			idx := createIndex(ctx)
-			ch := createData(ctx, idx, telem.Float64T)
+			ch := createData(ctx, telem.Float64T)
 			server.Fail(
 				status.Error(codes.Unavailable, "down"),
 				status.Error(codes.Unavailable, "down"),
@@ -640,7 +1018,7 @@ var _ = Describe("Engine", func() {
 			e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
 				OnRetry: func(context.Context, error) { cancel() },
 			})
-			write(ctx, idx, []telem.TimeStamp{at(1)},
+			write(ctx, []telem.TimeStamp{at(1)},
 				map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
 			Expect(e.Upload(cancelCtx, telem.TimeRange{Start: at(0), End: at(2)}, nil)).
 				To(MatchError(context.Canceled))
@@ -649,15 +1027,14 @@ var _ = Describe("Engine", func() {
 		It("Should stop sending and confirm what it sent when stopped",
 			func(ctx SpecContext) {
 				const count = 200_000
-				idx := createIndex(ctx)
-				ch := createData(ctx, idx, telem.Float64T)
+				ch := createData(ctx, telem.Float64T)
 				stamps := make([]telem.TimeStamp, count)
 				values := make([]float64, count)
 				for i := range count {
 					stamps[i] = at(1) + telem.TimeStamp(i)
 					values[i] = float64(i)
 				}
-				write(ctx, idx, stamps,
+				write(ctx, stamps,
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeries(values)})
 				e := open(ctx, channel.Keys{ch.Key()})
 				done := make(chan error, 1)
@@ -675,14 +1052,13 @@ var _ = Describe("Engine", func() {
 				Expect(len(points)).To(BeNumerically("<", count))
 				Expect(rec.samples()).To(BeEquivalentTo(len(points)))
 				Expect(rec.last().Positions).To(Equal(ingest.Positions{
-					idx.Key(): stamps[len(points)-1] + 1,
+					ch.Key(): stamps[len(points)-1] + 1,
 				}))
 			})
 
 		It("Should send nothing after a stop", func(ctx SpecContext) {
-			idx := createIndex(ctx)
-			ch := createData(ctx, idx, telem.Float64T)
-			write(ctx, idx, []telem.TimeStamp{at(1)},
+			ch := createData(ctx, telem.Float64T)
+			write(ctx, []telem.TimeStamp{at(1)},
 				map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
 			e := open(ctx, channel.Keys{ch.Key()})
 			e.Stop()
@@ -692,9 +1068,8 @@ var _ = Describe("Engine", func() {
 		})
 
 		It("Should stop while it waits to retry", func(ctx SpecContext) {
-			idx := createIndex(ctx)
-			ch := createData(ctx, idx, telem.Float64T)
-			write(ctx, idx, []telem.TimeStamp{at(1)},
+			ch := createData(ctx, telem.Float64T)
+			write(ctx, []telem.TimeStamp{at(1)},
 				map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
 			server.Fail(status.Error(codes.Unavailable, "down"))
 			e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
@@ -710,6 +1085,763 @@ var _ = Describe("Engine", func() {
 		})
 	})
 
+	Describe("Clocks of the channels", func() {
+		all := telem.TimeRange{Start: at(0), End: at(100)}
+
+		free := func(ctx context.Context) channel.Channel {
+			GinkgoHelper()
+			return createData(ctx, telem.Float64T)
+		}
+
+		// openGroups opens a writer that starts at the given second and gives each of
+		// groups its own clock.
+		openGroups := func(
+			ctx context.Context,
+			second int,
+			groups ...channel.Keys,
+		) *writer.Writer {
+			GinkgoHelper()
+			return MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+				Keys:             slices.Concat(groups...),
+				TimeGroups:       groups,
+				Start:            at(second),
+				ControlSubject:   testSubject,
+				EnableAutoCommit: new(true),
+				Sync:             new(true),
+			}))
+		}
+
+		// put writes data, whose channels share one clock of w, at the given seconds.
+		// It names the clock on each series, as the framer service does for its
+		// callers.
+		put := func(
+			w *writer.Writer,
+			seconds []int,
+			data map[channel.Key]telem.Series,
+		) {
+			GinkgoHelper()
+			var (
+				stamps = make([]telem.TimeStamp, len(seconds))
+				clock  channel.Key
+				keys   = make(channel.Keys, 1, len(data)+1)
+				series = make([]telem.Series, 1, len(data)+1)
+			)
+			for i, s := range seconds {
+				stamps[i] = at(s)
+			}
+			for key, s := range data {
+				clock = w.Clocks[key]
+				s.Clock = uint32(clock)
+				keys, series = append(keys, key), append(series, s)
+			}
+			keys[0], series[0] = clock, telem.NewSeries(stamps)
+			series[0].Clock = uint32(clock)
+			Expect(MustSucceed(w.Write(frame.NewMulti(keys, series)))).To(BeTrue())
+		}
+
+		// points returns the points Sift stores for ch.
+		points := func(ch channel.Channel) func() []fake.Point {
+			return func() []fake.Point { return server.Points("stand", ch.Name) }
+		}
+
+		It(
+			"Should send the channels of every clock on one flow",
+			func(ctx SpecContext) {
+				a, b := free(ctx), free(ctx)
+				w := openGroups(ctx, 1, channel.Keys{a.Key()}, channel.Keys{b.Key()})
+				Expect(w.Clocks[a.Key()]).ToNot(Equal(w.Clocks[b.Key()]))
+				put(w, []int{1, 3}, map[channel.Key]telem.Series{
+					a.Key(): telem.NewSeriesV(1.0, 3.0),
+				})
+				put(w, []int{2, 3}, map[channel.Key]telem.Series{
+					b.Key(): telem.NewSeriesV(2.0, 30.0),
+				})
+				Expect(w.Close()).To(Succeed())
+				var created []*ingestionconfigsv2.CreateIngestionConfigRequest
+				e := open(ctx, channel.Keys{a.Key(), b.Key()}, ingest.Config{
+					Conn: configConn{ClientConnInterface: conn, created: &created},
+					Flow: "Stream to Sift",
+				})
+				Expect(e.Upload(ctx, all, nil)).To(Succeed())
+				Expect(created).To(HaveLen(1))
+				Expect(created[0].Flows).To(HaveLen(1))
+				Expect(created[0].Flows[0].Name).To(Equal("Stream to Sift"))
+				Expect(created[0].Flows[0].Channels).To(HaveExactElements(
+					HaveField("Name", a.Name),
+					HaveField("Name", b.Name),
+				))
+				Expect(points(a)()).To(Equal([]fake.Point{
+					point(at(1), 1.0),
+					point(at(3), 3.0),
+				}))
+				Expect(points(b)()).To(Equal([]fake.Point{
+					point(at(2), 2.0),
+					point(at(3), 30.0),
+				}))
+				// The clocks share no request, though both have a stamp at 3 s.
+				Expect(server.Received()).To(Equal(4))
+				Expect(server.Invalid()).To(BeEmpty())
+				Expect(rec.last().Positions).To(Equal(ingest.Positions{
+					a.Key(): all.End,
+					b.Key(): all.End,
+				}))
+			},
+		)
+
+		It("Should send a flow for each index beside the flow of the other channels",
+			func(ctx SpecContext) {
+				indexed, ch := free(ctx), free(ctx)
+				idx := createIndex(ctx, &indexed)
+				w := openGroups(
+					ctx,
+					1,
+					channel.Keys{indexed.Key()},
+					channel.Keys{ch.Key()},
+				)
+				put(w, []int{1}, map[channel.Key]telem.Series{
+					indexed.Key(): telem.NewSeriesV(1.0),
+				})
+				put(w, []int{2}, map[channel.Key]telem.Series{
+					ch.Key(): telem.NewSeriesV(2.0),
+				})
+				Expect(w.Close()).To(Succeed())
+				var created []*ingestionconfigsv2.CreateIngestionConfigRequest
+				e := open(ctx, channel.Keys{ch.Key(), indexed.Key()}, ingest.Config{
+					Conn: configConn{ClientConnInterface: conn, created: &created},
+				})
+				Expect(e.Upload(ctx, all, nil)).To(Succeed())
+				Expect(created).To(HaveLen(1))
+				// With no Flow in the config, the flow has the name of its first
+				// channel.
+				Expect(created[0].Flows).To(HaveExactElements(
+					HaveField("Name", idx.Name),
+					HaveField("Name", ch.Name),
+				))
+				Expect(points(indexed)()).To(Equal([]fake.Point{point(at(1), 1.0)}))
+				Expect(points(ch)()).To(Equal([]fake.Point{point(at(2), 2.0)}))
+				Expect(rec.last().Positions).To(Equal(ingest.Positions{
+					indexed.Key(): all.End,
+					ch.Key():      all.End,
+				}))
+			})
+
+		It("Should name the flow after its first channel when an index has the name "+
+			"in the config", func(ctx SpecContext) {
+			indexed, ch := free(ctx), free(ctx)
+			idx := createIndex(ctx, &indexed)
+			var created []*ingestionconfigsv2.CreateIngestionConfigRequest
+			e := open(ctx, channel.Keys{indexed.Key(), ch.Key()}, ingest.Config{
+				Conn: configConn{ClientConnInterface: conn, created: &created},
+				Flow: idx.Name,
+			})
+			Expect(e.Upload(ctx, all, nil)).To(Succeed())
+			Expect(created).To(HaveLen(1))
+			Expect(created[0].Flows).To(HaveExactElements(
+				HaveField("Name", idx.Name),
+				HaveField("Name", ch.Name),
+			))
+		})
+
+		It("Should send more samples than one batch holds, on two clocks, once and in "+
+			"time order", func(ctx SpecContext) {
+			const count = 300
+			other, ch := free(ctx), free(ctx)
+			send := func(w *writer.Writer, first int, channels ...channel.Channel) {
+				GinkgoHelper()
+				seconds, data := make([]int, count), make([]float64, count)
+				for i := range count {
+					seconds[i], data[i] = first+i, float64(first+i)
+				}
+				series := make(map[channel.Key]telem.Series, len(channels))
+				for _, c := range channels {
+					series[c.Key()] = telem.NewSeries(data)
+				}
+				put(w, seconds, series)
+				Expect(w.Close()).To(Succeed())
+			}
+			w := openGroups(ctx, 1, channel.Keys{ch.Key(), other.Key()})
+			clock := w.Clocks[ch.Key()]
+			send(w, 1, ch, other)
+			// The group of the older channel keeps the clock, so ch moves to a new one.
+			w = openGroups(
+				ctx,
+				count+1,
+				channel.Keys{other.Key()},
+				channel.Keys{ch.Key()},
+			)
+			Expect(w.Clocks[ch.Key()]).ToNot(Equal(clock))
+			send(w, count+1, ch)
+			sent := &sentConn{
+				ClientConnInterface: conn,
+				sent:                make(map[int][]telem.TimeStamp),
+			}
+			e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{Conn: sent})
+			tr := telem.TimeRange{Start: at(0), End: at(2*count + 1)}
+			Expect(e.Upload(ctx, tr, nil)).To(Succeed())
+			want := make([]telem.TimeStamp, 2*count)
+			for i := range want {
+				want[i] = at(i + 1)
+			}
+			Expect(sent.times(0)).To(Equal(want))
+			Expect(rec.samples()).To(BeEquivalentTo(2 * count))
+		})
+
+		It("Should make the ingestion config that v0.62 made when each channel had an "+
+			"index", func(ctx SpecContext) {
+			ch := free(ctx)
+			idx := createIndex(ctx, &ch)
+			ch.Name, idx.Name = "v062_value", "v062_time"
+			store(ctx, &ch, &idx)
+			var created []*ingestionconfigsv2.CreateIngestionConfigRequest
+			e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+				Conn: configConn{ClientConnInterface: conn, created: &created},
+				Flow: "Stream to Sift",
+			})
+			Expect(e.Upload(ctx, all, nil)).To(Succeed())
+			Expect(created).To(HaveLen(1))
+			Expect(created[0].ClientKey).To(
+				Equal("synnax-5e422cce26b86fe23e4ed328a39a08fc"),
+			)
+			Expect(created[0].Flows).To(HaveExactElements(HaveField("Name", idx.Name)))
+		})
+
+		It(
+			"Should name the flow after its first channel when the name in the config is "+
+				"too long",
+			func(ctx SpecContext) {
+				ch := free(ctx)
+				var created []*ingestionconfigsv2.CreateIngestionConfigRequest
+				e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+					Conn: configConn{ClientConnInterface: conn, created: &created},
+					Flow: strings.Repeat("a", 256),
+				})
+				Expect(e.Upload(ctx, all, nil)).To(Succeed())
+				Expect(created).To(HaveLen(1))
+				Expect(
+					created[0].Flows,
+				).To(HaveExactElements(HaveField("Name", ch.Name)))
+			},
+		)
+
+		It("Should send each sample once when a read holds part of the data",
+			func(ctx SpecContext) {
+				a, b := free(ctx), free(ctx)
+				w := openGroups(ctx, 1, channel.Keys{a.Key(), b.Key()})
+				put(w, []int{1, 2, 3}, map[channel.Key]telem.Series{
+					a.Key(): telem.NewSeriesV(1.0, 2.0, 3.0),
+					b.Key(): telem.NewSeriesV(10.0, 20.0, 30.0),
+				})
+				Expect(w.Close()).To(Succeed())
+				// b has no sample at 4 s and 5 s.
+				w = openGroups(ctx, 4, channel.Keys{a.Key()})
+				put(w, []int{4, 5}, map[channel.Key]telem.Series{
+					a.Key(): telem.NewSeriesV(4.0, 5.0),
+				})
+				Expect(w.Close()).To(Succeed())
+				w = openGroups(ctx, 6, channel.Keys{a.Key(), b.Key()})
+				put(w, []int{6, 7}, map[channel.Key]telem.Series{
+					a.Key(): telem.NewSeriesV(6.0, 7.0),
+					b.Key(): telem.NewSeriesV(60.0, 70.0),
+				})
+				Expect(w.Close()).To(Succeed())
+				e := open(ctx, channel.Keys{a.Key(), b.Key()}, ingest.Config{
+					ChunkSize: 2,
+				})
+				Expect(e.Upload(ctx, all, nil)).To(Succeed())
+				Expect(points(a)()).To(Equal([]fake.Point{
+					point(at(1), 1.0),
+					point(at(2), 2.0),
+					point(at(3), 3.0),
+					point(at(4), 4.0),
+					point(at(5), 5.0),
+					point(at(6), 6.0),
+					point(at(7), 7.0),
+				}))
+				Expect(points(b)()).To(Equal([]fake.Point{
+					point(at(1), 10.0),
+					point(at(2), 20.0),
+					point(at(3), 30.0),
+					point(at(6), 60.0),
+					point(at(7), 70.0),
+				}))
+				Expect(rec.samples()).To(BeEquivalentTo(12))
+				Expect(server.Invalid()).To(BeEmpty())
+			})
+
+		It("Should send each sample once when the channels have different rates",
+			func(ctx SpecContext) {
+				fast, beside, slow := free(ctx), free(ctx), free(ctx)
+				w := openGroups(
+					ctx,
+					1,
+					channel.Keys{fast.Key(), beside.Key()},
+					channel.Keys{slow.Key()},
+				)
+				var fastPoints, slowPoints []fake.Point
+				for i := 1; i <= 40; i++ {
+					sample := telem.NewSeriesV(float64(i))
+					put(w, []int{i}, map[channel.Key]telem.Series{
+						fast.Key():   sample,
+						beside.Key(): sample,
+					})
+					fastPoints = append(fastPoints, point(at(i), float64(i)))
+					if i%10 == 0 {
+						put(w, []int{i}, map[channel.Key]telem.Series{
+							slow.Key(): sample,
+						})
+						slowPoints = append(slowPoints, point(at(i), float64(i)))
+					}
+				}
+				Expect(w.Close()).To(Succeed())
+				e := open(
+					ctx,
+					channel.Keys{fast.Key(), beside.Key(), slow.Key()},
+					ingest.Config{ChunkSize: 3},
+				)
+				Expect(e.Upload(ctx, all, nil)).To(Succeed())
+				Expect(points(fast)()).To(Equal(fastPoints))
+				Expect(points(beside)()).To(Equal(fastPoints))
+				Expect(points(slow)()).To(Equal(slowPoints))
+				Expect(rec.samples()).To(BeEquivalentTo(84))
+				Expect(server.Invalid()).To(BeEmpty())
+			})
+
+		It("Should start each channel at its own position", func(ctx SpecContext) {
+			a, b := free(ctx), free(ctx)
+			w := openGroups(ctx, 1, channel.Keys{a.Key(), b.Key()})
+			put(w, []int{1, 2, 3}, map[channel.Key]telem.Series{
+				a.Key(): telem.NewSeriesV(1.0, 2.0, 3.0),
+				b.Key(): telem.NewSeriesV(10.0, 20.0, 30.0),
+			})
+			Expect(w.Close()).To(Succeed())
+			e := open(ctx, channel.Keys{a.Key(), b.Key()})
+			Expect(e.Upload(ctx, all, ingest.Positions{
+				a.Key(): at(2) + 1,
+				b.Key(): at(1) + 1,
+			})).To(Succeed())
+			Expect(points(a)()).To(Equal([]fake.Point{point(at(3), 3.0)}))
+			Expect(points(b)()).To(Equal([]fake.Point{
+				point(at(2), 20.0),
+				point(at(3), 30.0),
+			}))
+			Expect(rec.samples()).To(BeEquivalentTo(3))
+		})
+
+		It(
+			"Should send samples on new clocks once, from the position of the index that "+
+				"timed the channels and in its flow",
+			func(ctx SpecContext) {
+				a, b := free(ctx), free(ctx)
+				idx := createIndex(ctx, &a, &b)
+				w := openGroups(ctx, 1, channel.Keys{a.Key(), b.Key()})
+				first := w.Clocks[b.Key()]
+				put(w, []int{1, 2, 3}, map[channel.Key]telem.Series{
+					a.Key(): telem.NewSeriesV(1.0, 2.0, 3.0),
+					b.Key(): telem.NewSeriesV(10.0, 20.0, 30.0),
+				})
+				Expect(w.Close()).To(Succeed())
+				w = openGroups(ctx, 4, channel.Keys{a.Key()}, channel.Keys{b.Key()})
+				Expect([]channel.Key{w.Clocks[a.Key()], w.Clocks[b.Key()]}).
+					ToNot(HaveEach(first))
+				put(w, []int{4, 6}, map[channel.Key]telem.Series{
+					a.Key(): telem.NewSeriesV(4.0, 6.0),
+				})
+				put(w, []int{5}, map[channel.Key]telem.Series{
+					b.Key(): telem.NewSeriesV(50.0),
+				})
+				e := open(ctx, channel.Keys{a.Key(), b.Key()}, ingest.Config{
+					CheckpointInterval: 10 * telem.Millisecond,
+					Flow:               "Stream to Sift",
+				})
+				stop := stream(ctx, e, ingest.Positions{idx.Key(): at(2) + 1})
+				live()
+				put(w, []int{7}, map[channel.Key]telem.Series{
+					a.Key(): telem.NewSeriesV(7.0),
+				})
+				Expect(w.Close()).To(Succeed())
+				Eventually(points(a)).Should(Equal([]fake.Point{
+					point(at(3), 3.0),
+					point(at(4), 4.0),
+					point(at(6), 6.0),
+					point(at(7), 7.0),
+				}))
+				Eventually(points(b)).Should(Equal([]fake.Point{
+					point(at(3), 30.0),
+					point(at(5), 50.0),
+				}))
+				Expect(stop()).To(Succeed())
+				Expect(rec.samples()).To(BeEquivalentTo(6))
+				Expect(rec.last().Positions).To(Equal(ingest.Positions{
+					a.Key(): at(7) + 1,
+					b.Key(): at(5) + 1,
+				}))
+				Expect(server.FlowNames("stand")).To(HaveExactElements(idx.Name))
+			},
+		)
+
+		Describe("Stream", func() {
+			// openStream opens an engine for channels that checks its progress often.
+			openStream := func(
+				ctx context.Context,
+				channels ...channel.Channel,
+			) *ingest.Engine {
+				GinkgoHelper()
+				keys := make(channel.Keys, len(channels))
+				for i, ch := range channels {
+					keys[i] = ch.Key()
+				}
+				return open(ctx, keys, ingest.Config{
+					CheckpointInterval: 50 * telem.Millisecond,
+				})
+			}
+
+			// openProbe returns a channel whose samples storage never holds, and a
+			// function that writes it until the engine sends one of its samples, at
+			// place in the flow. The engine is live by then.
+			openProbe := func(ctx context.Context) (
+				channel.Channel,
+				func(sent *sentConn, place int),
+			) {
+				GinkgoHelper()
+				probe := free(ctx)
+				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{probe.Key()},
+					Mode:           framer.WriterModeStreamOnly,
+					Start:          at(100),
+					ControlSubject: testSubject,
+					Sync:           new(true),
+				}))
+				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+				second := 100
+				return probe, func(sent *sentConn, place int) {
+					GinkgoHelper()
+					before := len(sent.times(place))
+					Eventually(func() int {
+						put(w, []int{second}, map[channel.Key]telem.Series{
+							probe.Key(): telem.NewSeriesV(0.0),
+						})
+						second++
+						return len(sent.times(place))
+					}).Should(BeNumerically(">", before))
+				}
+			}
+
+			It("Should send live samples, and samples on a new clock", func(
+				ctx SpecContext,
+			) {
+				a, b := free(ctx), free(ctx)
+				probe, waitLive := openProbe(ctx)
+				w := openGroups(ctx, 1, channel.Keys{a.Key(), b.Key()})
+				put(w, []int{1}, map[channel.Key]telem.Series{
+					a.Key(): telem.NewSeriesV(1.0),
+					b.Key(): telem.NewSeriesV(10.0),
+				})
+				cfg, sent := liveConfig()
+				e := open(ctx, channel.Keys{a.Key(), b.Key(), probe.Key()}, cfg)
+				stop := stream(ctx, e, ingest.Positions{
+					a.Key():     at(0),
+					b.Key():     at(0),
+					probe.Key(): at(0),
+				})
+				waitLive(sent, 2)
+				timesOf := func(place int) func() []telem.TimeStamp {
+					return func() []telem.TimeStamp { return sent.times(place) }
+				}
+				Expect(timesOf(0)()).To(Equal([]telem.TimeStamp{at(1)}))
+				Expect(timesOf(1)()).To(Equal([]telem.TimeStamp{at(1)}))
+				first := w.Clocks[b.Key()]
+				put(w, []int{2}, map[channel.Key]telem.Series{
+					a.Key(): telem.NewSeriesV(2.0),
+					b.Key(): telem.NewSeriesV(20.0),
+				})
+				Eventually(timesOf(0)).Should(Equal([]telem.TimeStamp{at(1), at(2)}))
+				Eventually(timesOf(1)).Should(Equal([]telem.TimeStamp{at(1), at(2)}))
+				Expect(w.Close()).To(Succeed())
+				w = openGroups(ctx, 3, channel.Keys{a.Key()}, channel.Keys{b.Key()})
+				Expect([]channel.Key{w.Clocks[a.Key()], w.Clocks[b.Key()]}).
+					ToNot(HaveEach(first))
+				put(w, []int{3, 5}, map[channel.Key]telem.Series{
+					a.Key(): telem.NewSeriesV(3.0, 5.0),
+				})
+				put(w, []int{4}, map[channel.Key]telem.Series{
+					b.Key(): telem.NewSeriesV(40.0),
+				})
+				Eventually(timesOf(0)).Should(Equal(
+					[]telem.TimeStamp{at(1), at(2), at(3), at(5)},
+				))
+				Eventually(timesOf(1)).Should(Equal(
+					[]telem.TimeStamp{at(1), at(2), at(4)},
+				))
+				Expect(w.Close()).To(Succeed())
+				Expect(stop()).To(Succeed())
+				Expect(points(a)()).To(Equal([]fake.Point{
+					point(at(1), 1.0),
+					point(at(2), 2.0),
+					point(at(3), 3.0),
+					point(at(5), 5.0),
+				}))
+				Expect(points(b)()).To(Equal([]fake.Point{
+					point(at(1), 10.0),
+					point(at(2), 20.0),
+					point(at(4), 40.0),
+				}))
+				Expect(server.Invalid()).To(BeEmpty())
+			})
+
+			It("Should send the samples that only storage holds before a live one",
+				func(ctx SpecContext) {
+					ch := free(ctx)
+					probe, waitLive := openProbe(ctx)
+					cfg, sent := liveConfig()
+					keys := channel.Keys{ch.Key(), probe.Key()}
+					stop := stream(ctx, open(ctx, keys, cfg), ingest.Positions{
+						ch.Key():    at(0),
+						probe.Key(): at(0),
+					})
+					waitLive(sent, 1)
+					w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+						Keys:           channel.Keys{ch.Key()},
+						Mode:           framer.WriterModePersistOnly,
+						Start:          at(1),
+						ControlSubject: testSubject,
+						Sync:           new(true),
+					}))
+					put(w, []int{1, 2}, map[channel.Key]telem.Series{
+						ch.Key(): telem.NewSeriesV(1.0, 2.0),
+					})
+					Expect(w.Close()).To(Succeed())
+					w = openGroups(ctx, 3, channel.Keys{ch.Key()})
+					put(w, []int{3}, map[channel.Key]telem.Series{
+						ch.Key(): telem.NewSeriesV(3.0),
+					})
+					Expect(w.Close()).To(Succeed())
+					Eventually(func() []telem.TimeStamp { return sent.times(0) }).
+						Should(Equal([]telem.TimeStamp{at(1), at(2), at(3)}))
+					Expect(stop()).To(Succeed())
+				})
+
+			It("Should send two samples with one stamp when a batch ends between them",
+				func(ctx SpecContext) {
+					ch := free(ctx)
+					probe, waitLive := openProbe(ctx)
+					// Storage refuses a stamp twice on one clock, so only a writer that
+					// stores nothing can send one.
+					w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+						Keys:           channel.Keys{ch.Key()},
+						Mode:           framer.WriterModeStreamOnly,
+						Start:          at(1),
+						ControlSubject: testSubject,
+						Sync:           new(true),
+					}))
+					DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+					cfg, sent := liveConfig()
+					keys := channel.Keys{ch.Key(), probe.Key()}
+					stop := stream(ctx, open(ctx, keys, cfg), ingest.Positions{
+						ch.Key():    at(0),
+						probe.Key(): at(0),
+					})
+					waitLive(sent, 1)
+					// A batch holds 256 requests, so the 256th sample ends the first
+					// one.
+					const count, batch = 300, 256
+					seconds, data := make([]int, count), make([]float64, count)
+					want := make([]telem.TimeStamp, count)
+					for i := range count {
+						seconds[i], data[i] = i+1, float64(i)
+						if i >= batch {
+							seconds[i] = i
+						}
+						want[i] = at(seconds[i])
+					}
+					Expect(want[batch]).To(Equal(want[batch-1]))
+					put(w, seconds, map[channel.Key]telem.Series{
+						ch.Key(): telem.NewSeries(data),
+					})
+					Eventually(func() []telem.TimeStamp { return sent.times(0) }).
+						Should(Equal(want))
+					Expect(stop()).To(Succeed())
+				})
+
+			It("Should resume a channel that moved to another clock with no repeat",
+				func(ctx SpecContext) {
+					a, b := free(ctx), free(ctx)
+					w := openGroups(ctx, 1, channel.Keys{a.Key(), b.Key()})
+					first := w.Clocks[b.Key()]
+					put(w, []int{1, 2}, map[channel.Key]telem.Series{
+						a.Key(): telem.NewSeriesV(1.0, 2.0),
+						b.Key(): telem.NewSeriesV(10.0, 20.0),
+					})
+					Expect(w.Close()).To(Succeed())
+					stop := stream(ctx, openStream(ctx, a, b), ingest.Positions{
+						a.Key(): at(0),
+						b.Key(): at(0),
+					})
+					Eventually(points(b)).Should(HaveLen(2))
+					Expect(stop()).To(Succeed())
+					saved := rec.last().Positions
+					Expect(saved).To(Equal(ingest.Positions{
+						a.Key(): at(2) + 1,
+						b.Key(): at(2) + 1,
+					}))
+
+					w = openGroups(ctx, 3, channel.Keys{a.Key()}, channel.Keys{b.Key()})
+					Expect([]channel.Key{w.Clocks[a.Key()], w.Clocks[b.Key()]}).
+						ToNot(HaveEach(first))
+					put(w, []int{3}, map[channel.Key]telem.Series{
+						a.Key(): telem.NewSeriesV(3.0),
+					})
+					put(w, []int{4}, map[channel.Key]telem.Series{
+						b.Key(): telem.NewSeriesV(40.0),
+					})
+					Expect(w.Close()).To(Succeed())
+					stop = stream(ctx, openStream(ctx, a, b), saved)
+					Eventually(points(a)).Should(Equal([]fake.Point{
+						point(at(1), 1.0),
+						point(at(2), 2.0),
+						point(at(3), 3.0),
+					}))
+					Eventually(points(b)).Should(Equal([]fake.Point{
+						point(at(1), 10.0),
+						point(at(2), 20.0),
+						point(at(4), 40.0),
+					}))
+					Expect(stop()).To(Succeed())
+					Expect(rec.samples()).To(BeEquivalentTo(6))
+					Expect(rec.last().Positions).To(Equal(ingest.Positions{
+						a.Key(): at(3) + 1,
+						b.Key(): at(4) + 1,
+					}))
+				})
+
+			It("Should send a live value that streamed without its clock once, before "+
+				"a later value and across a restart", func(ctx SpecContext) {
+				ch, source := free(ctx), free(ctx)
+				probe, waitLive := openProbe(ctx)
+				clock := openGroups(ctx, 1, channel.Keys{source.Key()})
+				DeferCleanup(func() { Expect(clock.Close()).To(Succeed()) })
+				put(clock, []int{1}, map[channel.Key]telem.Series{
+					source.Key(): telem.NewSeriesV(1.0),
+				})
+				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Keys:             channel.Keys{ch.Key()},
+					TimeOf:           source.Key(),
+					Start:            at(2),
+					ControlSubject:   testSubject,
+					EnableAutoCommit: new(true),
+					Sync:             new(true),
+				}))
+				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+				value := func(v float64) {
+					GinkgoHelper()
+					Expect(MustSucceed(w.Write(frame.NewUnary(
+						ch.Key(),
+						telem.NewSeriesV(v),
+					)))).To(BeTrue())
+				}
+				cfg, sent := liveConfig()
+				keys := channel.Keys{ch.Key(), probe.Key()}
+				stop := stream(ctx, open(ctx, keys, cfg), ingest.Positions{
+					ch.Key():    at(0),
+					probe.Key(): at(0),
+				})
+				waitLive(sent, 1)
+				// The clock has no stamp for the first value until the source writes.
+				value(2)
+				put(clock, []int{2, 3, 4}, map[channel.Key]telem.Series{
+					source.Key(): telem.NewSeriesV(2.0, 3.0, 4.0),
+				})
+				value(3)
+				// Storage holds the first two values by now, whether or not it held
+				// them when the engine got the second one.
+				value(4)
+				Eventually(func() []telem.TimeStamp { return sent.times(0) }).
+					Should(Equal([]telem.TimeStamp{at(2), at(3), at(4)}))
+				Expect(stop()).To(Succeed())
+				saved := rec.last().Positions
+				Expect(saved).To(HaveKeyWithValue(ch.Key(), at(4)+1))
+
+				stop = stream(ctx, open(ctx, keys, cfg), saved)
+				waitLive(sent, 1)
+				put(clock, []int{5}, map[channel.Key]telem.Series{
+					source.Key(): telem.NewSeriesV(5.0),
+				})
+				value(5)
+				Eventually(func() []telem.TimeStamp { return sent.times(0) }).
+					Should(Equal([]telem.TimeStamp{at(2), at(3), at(4), at(5)}))
+				Expect(stop()).To(Succeed())
+				Expect(points(ch)()).To(Equal([]fake.Point{
+					point(at(2), 2.0),
+					point(at(3), 3.0),
+					point(at(4), 4.0),
+					point(at(5), 5.0),
+				}))
+			})
+
+			It(
+				"Should not read an active channel again from the position of an idle one",
+				func(ctx SpecContext) {
+					idle, active := free(ctx), free(ctx)
+					w := openGroups(ctx, 1, channel.Keys{idle.Key()})
+					put(w, []int{1}, map[channel.Key]telem.Series{
+						idle.Key(): telem.NewSeriesV(1.0),
+					})
+					Expect(w.Close()).To(Succeed())
+					// A read of this sample fails, since text does not convert to the
+					// type of the channel.
+					w = MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+						Keys:           channel.Keys{active.Key()},
+						Start:          at(2),
+						ControlSubject: testSubject,
+						DataTypes: map[channel.Key]telem.DataType{
+							active.Key(): telem.StringT,
+						},
+						Sync: new(true),
+					}))
+					put(w, []int{2}, map[channel.Key]telem.Series{
+						active.Key(): telem.NewSeriesV("open"),
+					})
+					Expect(w.Close()).To(Succeed())
+
+					month := 30 * 24 * 60 * 60
+					e := open(
+						ctx,
+						channel.Keys{idle.Key(), active.Key()},
+						ingest.Config{
+							CheckpointInterval: 10 * telem.Millisecond,
+							TimeRange: telem.TimeRange{
+								Start: at(month),
+								End:   telem.TimeStampMax,
+							},
+						},
+					)
+					stop := stream(ctx, e, ingest.Positions{
+						idle.Key():   at(1) + 1,
+						active.Key(): at(month),
+					})
+					live()
+					w = openGroups(ctx, month, channel.Keys{active.Key()})
+					want := make([]fake.Point, 0, 3)
+					for i := range 3 {
+						put(w, []int{month + i}, map[channel.Key]telem.Series{
+							active.Key(): telem.NewSeriesV(float64(i)),
+						})
+						want = append(want, point(at(month+i), float64(i)))
+						Eventually(points(active)).Should(Equal(want))
+						live()
+					}
+					Expect(w.Close()).To(Succeed())
+					Expect(stop()).To(Succeed())
+					Expect(rec.retryErrors()).To(BeEmpty())
+					Expect(rec.samples()).To(BeEquivalentTo(3))
+					Expect(rec.last().Positions).To(Equal(ingest.Positions{
+						idle.Key():   at(1) + 1,
+						active.Key(): at(month+2) + 1,
+					}))
+				},
+			)
+		})
+	})
+
 	Describe("SetRun", func() {
 		var (
 			ch  channel.Channel
@@ -717,7 +1849,7 @@ var _ = Describe("Engine", func() {
 		)
 
 		BeforeEach(func(ctx SpecContext) {
-			ch = createData(ctx, createIndex(ctx), telem.Float64T)
+			ch = createData(ctx, telem.Float64T)
 			run = ingest.Run{
 				Key:       uuid.New().String(),
 				Name:      "hotfire 1",
@@ -936,9 +2068,8 @@ var _ = Describe("Engine", func() {
 			})
 
 		It("Should set a run while Upload runs", func(ctx SpecContext) {
-			idx := createIndex(ctx)
-			data := createData(ctx, idx, telem.Float64T)
-			write(ctx, idx, []telem.TimeStamp{at(1), at(2)},
+			data := createData(ctx, telem.Float64T)
+			write(ctx, []telem.TimeStamp{at(1), at(2)},
 				map[channel.Key]telem.Series{data.Key(): telem.NewSeriesV(1.0, 2.0)})
 			e := open(ctx, channel.Keys{data.Key()})
 			done := make(chan error, 1)
@@ -1054,7 +2185,7 @@ var _ = Describe("Engine", func() {
 		)
 
 		BeforeEach(func(ctx SpecContext) {
-			ch := createData(ctx, createIndex(ctx), telem.Float64T)
+			ch := createData(ctx, telem.Float64T)
 			e = open(ctx, channel.Keys{ch.Key()})
 			run = ingest.Run{
 				Key:       uuid.New().String(),
@@ -1102,36 +2233,19 @@ var _ = Describe("Engine", func() {
 	})
 
 	Describe("Stream", func() {
-		stream := func(
-			ctx context.Context,
-			e *ingest.Engine,
-			from ingest.Positions,
-		) (stop func() error) {
-			GinkgoHelper()
-			done := make(chan error, 1)
-			go func() { done <- e.Stream(ctx, from, nil) }()
-			return func() error {
-				e.Stop()
-				var err error
-				Eventually(done).Should(Receive(&err))
-				return err
-			}
-		}
-
 		It("Should send stored samples after the positions, then live samples",
 			func(ctx SpecContext) {
-				idx := createIndex(ctx)
-				ch := createData(ctx, idx, telem.Float64T)
-				write(ctx, idx, []telem.TimeStamp{at(1), at(2)},
+				ch := createData(ctx, telem.Float64T)
+				write(ctx, []telem.TimeStamp{at(1), at(2)},
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0, 2.0)})
 				e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
 					CheckpointInterval: 10 * telem.Millisecond,
 				})
-				stop := stream(ctx, e, ingest.Positions{idx.Key(): at(2)})
+				stop := stream(ctx, e, ingest.Positions{ch.Key(): at(2)})
 				Eventually(func() []fake.Point {
 					return server.Points("stand", ch.Name)
 				}).Should(Equal([]fake.Point{point(at(2), 2.0)}))
-				write(ctx, idx, []telem.TimeStamp{at(3)},
+				write(ctx, []telem.TimeStamp{at(3)},
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(3.0)})
 				Eventually(func() []fake.Point {
 					return server.Points("stand", ch.Name)
@@ -1141,15 +2255,14 @@ var _ = Describe("Engine", func() {
 				}))
 				Expect(stop()).To(Succeed())
 				Expect(rec.last().Positions).To(Equal(ingest.Positions{
-					idx.Key(): at(3) + 1,
+					ch.Key(): at(3) + 1,
 				}))
 			})
 
 		It("Should start an index without a position at the current time",
 			func(ctx SpecContext) {
-				idx := createIndex(ctx)
-				ch := createData(ctx, idx, telem.Float64T)
-				write(ctx, idx, []telem.TimeStamp{at(1)},
+				ch := createData(ctx, telem.Float64T)
+				write(ctx, []telem.TimeStamp{at(1)},
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
 				e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
 					CheckpointInterval: 10 * telem.Millisecond,
@@ -1157,7 +2270,7 @@ var _ = Describe("Engine", func() {
 				stop := stream(ctx, e, nil)
 				// Stream reads the current time on its own goroutine, so write later.
 				later := telem.Now() + telem.SecondTS
-				write(ctx, idx, []telem.TimeStamp{later},
+				write(ctx, []telem.TimeStamp{later},
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(2.0)})
 				Eventually(func() []fake.Point {
 					return server.Points("stand", ch.Name)
@@ -1167,16 +2280,14 @@ var _ = Describe("Engine", func() {
 
 		It("Should report the latest live position, though an index gets no samples",
 			func(ctx SpecContext) {
-				idleIdx := createIndex(ctx)
-				idle := createData(ctx, idleIdx, telem.Float64T)
-				idx := createIndex(ctx)
-				ch := createData(ctx, idx, telem.Float64T)
+				idle := createData(ctx, telem.Float64T)
+				ch := createData(ctx, telem.Float64T)
 				e := open(ctx, channel.Keys{idle.Key(), ch.Key()}, ingest.Config{
 					CheckpointInterval: 10 * telem.Millisecond,
 				})
 				stop := stream(ctx, e, ingest.Positions{
-					idleIdx.Key(): at(0),
-					idx.Key():     at(0),
+					idle.Key(): at(0),
+					ch.Key():   at(0),
 				})
 				// A sample written before the live stream opens arrives in a catch-up,
 				// where the idle index holds the position back, so write until one
@@ -1184,40 +2295,226 @@ var _ = Describe("Engine", func() {
 				i := 0
 				Eventually(func() telem.TimeStamp {
 					i++
-					write(ctx, idx, []telem.TimeStamp{at(i)},
+					write(ctx, []telem.TimeStamp{at(i)},
 						map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
 					return rec.last().Through
 				}).Should(BeNumerically(">", at(0)))
 				Expect(stop()).To(Succeed())
 				last := rec.last()
-				Expect(last.Through).To(BeNumerically(">=", last.Positions[idx.Key()]))
-				Expect(last.Positions[idleIdx.Key()]).To(Equal(at(0)))
+				Expect(last.Through).To(BeNumerically(">=", last.Positions[ch.Key()]))
+				Expect(last.Positions[idle.Key()]).To(Equal(at(0)))
 			})
 
 		It("Should report the time it caught up to while it gets no samples",
 			func(ctx SpecContext) {
-				idx := createIndex(ctx)
-				ch := createData(ctx, idx, telem.Float64T)
+				ch := createData(ctx, telem.Float64T)
 				e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
 					CheckpointInterval: 10 * telem.Millisecond,
 				})
 				start := telem.Now()
-				stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
+				stop := stream(ctx, e, ingest.Positions{ch.Key(): at(0)})
 				Eventually(func() telem.TimeStamp { return rec.last().Through }).
 					Should(BeNumerically(">", start))
 				Expect(stop()).To(Succeed())
 				Expect(
 					rec.last().Positions,
-				).To(Equal(ingest.Positions{idx.Key(): at(0)}))
+				).To(Equal(ingest.Positions{ch.Key(): at(0)}))
 				Expect(rec.samples()).To(BeZero())
 			})
 
+		It("Should send samples that a writer streamed before the live stream opened "+
+			"and stored after the catch-up", func(ctx SpecContext) {
+			ch := createData(ctx, telem.Float64T)
+			e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+				CheckpointInterval: 10 * telem.Millisecond,
+			})
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:             channel.Keys{ch.Key()},
+				Start:            at(1),
+				ControlSubject:   testSubject,
+				EnableAutoCommit: new(false),
+			}))
+			Expect(
+				MustSucceed(
+					w.Write(
+						timed(
+							w,
+							[]telem.TimeStamp{at(1)},
+							map[channel.Key]telem.Series{
+								ch.Key(): telem.NewSeriesV(1.0),
+							},
+						),
+					),
+				),
+			).To(BeTrue())
+			start := telem.Now()
+			stop := stream(ctx, e, ingest.Positions{ch.Key(): at(0)})
+			Eventually(func() telem.TimeStamp { return rec.last().Through }).
+				Should(BeNumerically(">", start))
+			Expect(
+				MustSucceed(
+					w.Write(
+						timed(
+							w,
+							[]telem.TimeStamp{at(2)},
+							map[channel.Key]telem.Series{
+								ch.Key(): telem.NewSeriesV(2.0),
+							},
+						),
+					),
+				),
+			).To(BeTrue())
+			written := telem.Now()
+			Eventually(func() telem.TimeStamp { return rec.last().Through }).
+				Should(BeNumerically(">", written))
+			_, authorized := MustSucceed2(w.Commit())
+			Expect(authorized).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+			Eventually(func() []fake.Point {
+				return server.Points("stand", ch.Name)
+			}).Should(Equal([]fake.Point{point(at(1), 1.0), point(at(2), 2.0)}))
+			Expect(stop()).To(Succeed())
+		})
+
+		It("Should send the live samples of a stream-only writer that started before "+
+			"the live stream opened", func(ctx SpecContext) {
+			ch := createData(ctx, telem.Float64T)
+			e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+				CheckpointInterval: 10 * telem.Millisecond,
+			})
+			keys := channel.Keys{ch.Key()}
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           keys,
+				Start:          at(1),
+				Mode:           framer.WriterModeStreamOnly,
+				ControlSubject: testSubject,
+			}))
+			// The relay sends a frame only to the streamers open when it arrives, so a
+			// frame that this streamer receives never reaches the live stream.
+			probe := MustSucceed(framerSvc.NewStreamer(ctx, framer.StreamerConfig{
+				Keys:        keys,
+				SendOpenAck: true,
+			}))
+			requests, responses := confluencetestutil.Attach(probe, 1)
+			sCtx, cancel := signal.Isolated()
+			probe.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			Eventually(responses.Outlet()).Should(Receive())
+			Expect(
+				MustSucceed(
+					w.Write(
+						timed(
+							w,
+							[]telem.TimeStamp{at(1)},
+							map[channel.Key]telem.Series{
+								ch.Key(): telem.NewSeriesV(1.0),
+							},
+						),
+					),
+				),
+			).To(BeTrue())
+			Eventually(responses.Outlet()).Should(Receive())
+			requests.Close()
+			confluence.Drain(responses)
+			Expect(signal.NewHardShutdown(sCtx, cancel).Close()).To(Succeed())
+			start := telem.Now()
+			stop := stream(ctx, e, ingest.Positions{ch.Key(): at(0)})
+			Eventually(func() telem.TimeStamp { return rec.last().Through }).
+				Should(BeNumerically(">", start))
+			Expect(
+				MustSucceed(
+					w.Write(
+						timed(
+							w,
+							[]telem.TimeStamp{at(2)},
+							map[channel.Key]telem.Series{
+								ch.Key(): telem.NewSeriesV(2.0),
+							},
+						),
+					),
+				),
+			).To(BeTrue())
+			Eventually(func() []fake.Point {
+				return server.Points("stand", ch.Name)
+			}).Should(Equal([]fake.Point{point(at(2), 2.0)}))
+			Expect(w.Close()).To(Succeed())
+			Expect(stop()).To(Succeed())
+		})
+
+		It("Should close its live stream when the context ends", func(ctx SpecContext) {
+			ch := createData(ctx, telem.Float64T)
+			e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+				CheckpointInterval: 10 * telem.Millisecond,
+			})
+			before := gleak.Goroutines()
+			sCtx, cancel := context.WithCancel(ctx)
+			done := make(chan error, 1)
+			go func() { done <- e.Stream(sCtx, ingest.Positions{ch.Key(): at(0)}) }()
+			write(ctx, []telem.TimeStamp{at(1)},
+				map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
+			Eventually(func() []fake.Point {
+				return server.Points("stand", ch.Name)
+			}).Should(Equal([]fake.Point{point(at(1), 1.0)}))
+			cancel()
+			Eventually(done).Should(Receive(MatchError(context.Canceled)))
+			// The connection to Sift stays open until the spec ends.
+			Eventually(gleak.Goroutines).ShouldNot(gleak.HaveLeaked(
+				before,
+				gleak.IgnoringCreator("google.golang.org/grpc/internal/transport..."),
+				gleak.IgnoringCreator("google.golang.org/grpc.(*Server).handleRawConn"),
+			))
+		})
+
+		It("Should return an error when it cannot open its live stream",
+			func(ctx SpecContext) {
+				ch := createData(ctx, telem.Float64T)
+				e := open(ctx, channel.Keys{ch.Key()})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Delete(ctx, ch.Key(), false)
+				})).To(Succeed())
+				Expect(e.Stream(ctx, ingest.Positions{ch.Key(): at(0)})).
+					To(MatchError(query.ErrNotFound))
+				Expect(server.Streams()).To(BeZero())
+			})
+
+		It("Should return nil when stopped while its live stream fails to open",
+			func(ctx SpecContext) {
+				ch := createData(ctx, telem.Float64T)
+				e := open(ctx, channel.Keys{ch.Key()})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Delete(ctx, ch.Key(), false)
+				})).To(Succeed())
+				e.Stop()
+				Expect(e.Stream(ctx, ingest.Positions{ch.Key(): at(0)})).
+					To(Succeed())
+				Expect(server.Streams()).To(BeZero())
+			})
+
+		It("Should return nil when stopped while its live stream opens",
+			func(ctx SpecContext) {
+				ch := createData(ctx, telem.Float64T)
+				e := open(ctx, channel.Keys{ch.Key()})
+				e.Stop()
+				Expect(e.Stream(ctx, ingest.Positions{ch.Key(): at(0)})).
+					To(Succeed())
+				Expect(server.Streams()).To(BeZero())
+			})
+
+		It("Should not open its live stream when the context has ended",
+			func(ctx SpecContext) {
+				ch := createData(ctx, telem.Float64T)
+				e := open(ctx, channel.Keys{ch.Key()})
+				sCtx, cancel := context.WithCancel(ctx)
+				cancel()
+				Expect(e.Stream(sCtx, ingest.Positions{ch.Key(): at(0)})).
+					To(MatchError(context.Canceled))
+				Expect(server.Streams()).To(BeZero())
+			})
+
 		It("Should confirm what it sent when stopped", func(ctx SpecContext) {
-			idx := createIndex(ctx)
-			ch := createData(ctx, idx, telem.Float64T)
+			ch := createData(ctx, telem.Float64T)
 			e := open(ctx, channel.Keys{ch.Key()})
-			stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
-			write(ctx, idx, []telem.TimeStamp{at(1)},
+			stop := stream(ctx, e, ingest.Positions{ch.Key(): at(0)})
+			write(ctx, []telem.TimeStamp{at(1)},
 				map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
 			Eventually(server.Received).Should(Equal(1))
 			Expect(server.Points("stand", ch.Name)).To(BeEmpty())
@@ -1226,22 +2523,21 @@ var _ = Describe("Engine", func() {
 				point(at(1), 1.0),
 			}))
 			Expect(rec.last().Positions).To(Equal(ingest.Positions{
-				idx.Key(): at(1) + 1,
+				ch.Key(): at(1) + 1,
 			}))
 		})
 
 		It("Should not report what Sift did not confirm when stopped during a confirm",
 			func(ctx SpecContext) {
-				idx := createIndex(ctx)
-				ch := createData(ctx, idx, telem.Float64T)
+				ch := createData(ctx, telem.Float64T)
 				e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
 					CheckpointInterval: telem.Millisecond,
 				})
 				server.Pause()
 				server.Fail(status.Error(codes.Unavailable, "down"))
 				done := make(chan error, 1)
-				go func() { done <- e.Stream(ctx, ingest.Positions{idx.Key(): at(0)}, nil) }()
-				write(ctx, idx, []telem.TimeStamp{at(1)},
+				go func() { done <- e.Stream(ctx, ingest.Positions{ch.Key(): at(0)}) }()
+				write(ctx, []telem.TimeStamp{at(1)},
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
 				Eventually(server.Streams).Should(Equal(1))
 				// Gives the engine time to start waiting for the confirm.
@@ -1250,20 +2546,19 @@ var _ = Describe("Engine", func() {
 				server.Resume()
 				Eventually(done).Should(Receive())
 				// An idle tick may report the start, but never the unconfirmed sample.
-				Expect(rec.last().Positions[idx.Key()]).To(Equal(at(0)))
+				Expect(rec.last().Positions[ch.Key()]).To(Equal(at(0)))
 				Expect(server.Points("stand", ch.Name)).To(BeEmpty())
 			})
 
 		It("Should stop within the confirm timeout when Sift stops reading",
 			func(ctx SpecContext) {
-				idx := createIndex(ctx)
-				ch := createData(ctx, idx, telem.Float64T)
+				ch := createData(ctx, telem.Float64T)
 				const count = 10_000
 				stamps := make([]telem.TimeStamp, count)
 				for i := range stamps {
 					stamps[i] = at(1) + telem.TimeStamp(i)*telem.MicrosecondTS
 				}
-				write(ctx, idx, stamps, map[channel.Key]telem.Series{
+				write(ctx, stamps, map[channel.Key]telem.Series{
 					ch.Key(): telem.NewSeries(make([]float64, count)),
 				})
 				e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
@@ -1272,32 +2567,25 @@ var _ = Describe("Engine", func() {
 				server.Pause()
 				DeferCleanup(server.Resume)
 				done := make(chan error, 1)
-				go func() { done <- e.Stream(ctx, ingest.Positions{idx.Key(): at(0)}, nil) }()
+				go func() { done <- e.Stream(ctx, ingest.Positions{ch.Key(): at(0)}) }()
 				Eventually(server.Streams).Should(Equal(1))
 				Consistently(done, 200*time.Millisecond).ShouldNot(Receive())
 				e.Stop()
-				// The stop returns nil when a blocked send fails first, and the error
-				// of the final confirm otherwise.
-				Eventually(done).WithTimeout(2 * time.Second).Should(Receive(Or(
-					BeNil(),
-					WithTransform(status.Code, BeElementOf(
-						codes.Canceled,
-						codes.DeadlineExceeded,
-					)),
-				)))
-				Expect(rec.last().Positions[idx.Key()]).To(Equal(at(0)))
+				Eventually(done).WithTimeout(2 * time.Second).Should(Receive(
+					WithTransform(status.Code, Equal(codes.DeadlineExceeded)),
+				))
+				Expect(rec.last().Positions[ch.Key()]).To(Equal(at(0)))
 			})
 
 		It("Should stop within the stop timeout when Sift stops reading",
 			func(ctx SpecContext) {
-				idx := createIndex(ctx)
-				ch := createData(ctx, idx, telem.Float64T)
+				ch := createData(ctx, telem.Float64T)
 				const count = 10_000
 				stamps := make([]telem.TimeStamp, count)
 				for i := range stamps {
 					stamps[i] = at(1) + telem.TimeStamp(i)*telem.MicrosecondTS
 				}
-				write(ctx, idx, stamps, map[channel.Key]telem.Series{
+				write(ctx, stamps, map[channel.Key]telem.Series{
 					ch.Key(): telem.NewSeries(make([]float64, count)),
 				})
 				e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
@@ -1306,31 +2594,66 @@ var _ = Describe("Engine", func() {
 				server.Pause()
 				DeferCleanup(server.Resume)
 				done := make(chan error, 1)
-				go func() { done <- e.Stream(ctx, ingest.Positions{idx.Key(): at(0)}, nil) }()
+				go func() { done <- e.Stream(ctx, ingest.Positions{ch.Key(): at(0)}) }()
 				Eventually(server.Streams).Should(Equal(1))
 				Consistently(done, 200*time.Millisecond).ShouldNot(Receive())
 				e.Stop()
-				// The stop returns nil when a blocked send fails first, and the error
-				// of the final confirm otherwise.
-				Eventually(done).WithTimeout(2 * time.Second).Should(Receive(Or(
-					BeNil(),
-					WithTransform(status.Code, BeElementOf(
-						codes.Canceled,
-						codes.DeadlineExceeded,
-					)),
-				)))
+				Eventually(done).WithTimeout(2 * time.Second).Should(Receive(
+					WithTransform(status.Code, Equal(codes.DeadlineExceeded)),
+				))
 			})
+
+		DescribeTable(
+			"Should say that Sift did not confirm when the stop timeout ends",
+			func(ctx SpecContext, stall func(chan<- struct{}) grpc.ClientConnInterface) {
+				ch := createData(ctx, telem.Float64T)
+				write(ctx, []telem.TimeStamp{at(1)}, map[channel.Key]telem.Series{
+					ch.Key(): telem.NewSeriesV(1.0),
+				})
+				stalled := make(chan struct{}, 1)
+				// Contexts end in a random order, so one stop can miss the error.
+				const stops = 10
+				for range stops {
+					e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+						Conn:        stall(stalled),
+						StopTimeout: telem.Millisecond,
+					})
+					done := make(chan error, 1)
+					go func() {
+						done <- e.Upload(
+							ctx,
+							telem.TimeRange{Start: at(0), End: at(2)},
+							nil,
+						)
+					}()
+					Eventually(stalled).Should(Receive())
+					e.Stop()
+					Eventually(done).Should(Receive(
+						WithTransform(status.Code, Equal(codes.DeadlineExceeded)),
+					))
+				}
+			},
+			Entry("while a stream opens",
+				func(stalled chan<- struct{}) grpc.ClientConnInterface {
+					return openStallConn{ClientConnInterface: conn, stalled: stalled}
+				},
+			),
+			Entry("while Sift confirms",
+				func(stalled chan<- struct{}) grpc.ClientConnInterface {
+					return confirmStallConn{ClientConnInterface: conn, stalled: stalled}
+				},
+			),
+		)
 
 		It("Should end at once when ctx ends, whatever the stop timeout",
 			func(ctx SpecContext) {
-				idx := createIndex(ctx)
-				ch := createData(ctx, idx, telem.Float64T)
+				ch := createData(ctx, telem.Float64T)
 				const count = 10_000
 				stamps := make([]telem.TimeStamp, count)
 				for i := range stamps {
 					stamps[i] = at(1) + telem.TimeStamp(i)*telem.MicrosecondTS
 				}
-				write(ctx, idx, stamps, map[channel.Key]telem.Series{
+				write(ctx, stamps, map[channel.Key]telem.Series{
 					ch.Key(): telem.NewSeries(make([]float64, count)),
 				})
 				e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
@@ -1341,28 +2664,27 @@ var _ = Describe("Engine", func() {
 				runCtx, cancel := context.WithCancel(ctx)
 				done := make(chan error, 1)
 				go func() {
-					done <- e.Stream(runCtx, ingest.Positions{idx.Key(): at(0)}, nil)
+					done <- e.Stream(runCtx, ingest.Positions{ch.Key(): at(0)})
 				}()
 				Eventually(server.Streams).Should(Equal(1))
 				cancel()
 				Eventually(done).WithTimeout(2 * time.Second).Should(Receive(
 					MatchError(context.Canceled),
 				))
-				Expect(rec.last().Positions[idx.Key()]).To(BeNumerically("<=", at(0)))
+				Expect(rec.last().Positions[ch.Key()]).To(BeNumerically("<=", at(0)))
 			})
 
 		It("Should read from storage when it falls behind the live samples",
 			func(ctx SpecContext) {
-				idx := createIndex(ctx)
-				ch := createData(ctx, idx, telem.Float64T)
+				ch := createData(ctx, telem.Float64T)
 				e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
 					CheckpointInterval: 10 * telem.Millisecond,
 				})
 				server.Pause()
-				stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
+				stop := stream(ctx, e, ingest.Positions{ch.Key(): at(0)})
 				const count = 1500
 				for i := range count {
-					write(ctx, idx, []telem.TimeStamp{at(i + 1)},
+					write(ctx, []telem.TimeStamp{at(i + 1)},
 						map[channel.Key]telem.Series{
 							ch.Key(): telem.NewSeriesV(float64(i)),
 						})
@@ -1375,611 +2697,388 @@ var _ = Describe("Engine", func() {
 			})
 
 		Describe("Samples missing from the live stream", func() {
-			// live waits until the engine sends live samples, which it reports as a
-			// position at the current time while no samples arrive.
-			live := func() {
-				GinkgoHelper()
-				start := telem.Now()
-				Eventually(func() telem.TimeStamp {
-					return rec.last().Through
-				}).Should(BeNumerically(">", start))
-			}
-
-			openWriter := func(
-				ctx context.Context,
-				keys channel.Keys,
-				cfg framer.WriterConfig,
-			) func(...telem.Series) {
-				GinkgoHelper()
-				cfg.Keys = keys
-				cfg.EnableAutoCommit = new(true)
-				w := MustSucceed(framerSvc.OpenWriter(ctx, cfg))
-				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-				return func(series ...telem.Series) {
-					GinkgoHelper()
-					Expect(MustSucceed(w.Write(frame.NewMulti(keys, series)))).
-						To(BeTrue())
-				}
-			}
-
 			It("Should send a stored frame that the live stream did not carry",
 				func(ctx SpecContext) {
-					idx := createIndex(ctx)
-					ch := createData(ctx, idx, telem.Float64T)
+					ch := createData(ctx, telem.Float64T)
 					e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
 						CheckpointInterval: 10 * telem.Millisecond,
 					})
-					stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
+					stop := stream(ctx, e, ingest.Positions{ch.Key(): at(0)})
 					live()
-					write(ctx, idx, []telem.TimeStamp{at(1)},
+					write(ctx, []telem.TimeStamp{at(1)},
 						map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
 					Eventually(func() []fake.Point {
 						return server.Points("stand", ch.Name)
 					}).Should(HaveLen(1))
-					keys := channel.Keys{idx.Key(), ch.Key()}
+					keys := channel.Keys{ch.Key()}
 					stored := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 						Keys:           keys,
 						Start:          at(2),
 						Mode:           framer.WriterModePersistOnly,
 						ControlSubject: testSubject,
 					}))
-					Expect(MustSucceed(stored.Write(frame.NewMulti(keys, []telem.Series{
-						telem.NewSeries([]telem.TimeStamp{at(2)}),
-						telem.NewSeriesV(2.0),
-					})))).To(BeTrue())
-					Expect(stored.Close()).To(Succeed())
-					write(ctx, idx, []telem.TimeStamp{at(3)},
-						map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(3.0)})
-					Eventually(func() []fake.Point {
-						return server.Points("stand", ch.Name)
-					}).Should(Equal([]fake.Point{
-						point(at(1), 1.0),
-						point(at(2), 2.0),
-						point(at(3), 3.0),
-					}))
-					Expect(stop()).To(Succeed())
-					Expect(server.Invalid()).To(BeEmpty())
-				})
-
-			It("Should send the values of a channel written without its index",
-				func(ctx SpecContext) {
-					idx := createIndex(ctx)
-					ch := createData(ctx, idx, telem.Float64T)
-					other := createData(ctx, idx, telem.Float64T)
-					e := open(ctx, channel.Keys{ch.Key(), other.Key()}, ingest.Config{
-						CheckpointInterval: 10 * telem.Millisecond,
-					})
-					stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
-					live()
-					openWriter(
-						ctx,
-						channel.Keys{idx.Key(), other.Key()},
-						framer.WriterConfig{Start: at(1), ControlSubject: testSubject},
-					)(
-						telem.NewSeries([]telem.TimeStamp{at(1), at(2)}),
-						telem.NewSeriesV(10.0, 20.0),
-					)
-					Eventually(func() []fake.Point {
-						return server.Points("stand", other.Name)
-					}).Should(HaveLen(2))
-					openWriter(
-						ctx,
-						channel.Keys{ch.Key()},
-						framer.WriterConfig{Start: at(1), ControlSubject: testSubject},
-					)(telem.NewSeriesV(1.0, 2.0))
-					Eventually(func() []fake.Point {
-						return server.Points("stand", ch.Name)
-					}).Should(Equal([]fake.Point{
-						point(at(1), 1.0),
-						point(at(2), 2.0),
-					}))
-					Expect(stop()).To(Succeed())
-					Expect(server.Points("stand", other.Name)).To(HaveLen(2))
-					Expect(server.Invalid()).To(BeEmpty())
-				})
-
-			It("Should resend the values of a channel written without its index",
-				func(ctx SpecContext) {
-					idx := createIndex(ctx)
-					ch := createData(ctx, idx, telem.Float64T)
-					other := createData(ctx, idx, telem.Float64T)
-					e := open(ctx, channel.Keys{ch.Key(), other.Key()}, ingest.Config{
-						CheckpointInterval: 10 * telem.Millisecond,
-						Retry: breaker.Config{
-							BaseInterval: 300 * time.Millisecond,
-						},
-					})
-					points := func(name string) func() []fake.Point {
-						return func() []fake.Point { return server.Points("stand", name) }
-					}
-					stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
-					live()
-					write(
-						ctx,
-						idx,
-						[]telem.TimeStamp{at(1), at(2)},
-						map[channel.Key]telem.Series{
-							other.Key(): telem.NewSeriesV(1.0, 2.0),
-						},
-					)
-					Eventually(points(other.Name)).Should(HaveLen(2))
-					server.Fail(status.Error(codes.Unavailable, "sift is down"))
-					keys := channel.Keys{ch.Key()}
-					w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-						Keys:           keys,
-						Start:          at(1),
-						ControlSubject: testSubject,
-					}))
-					Expect(MustSucceed(w.Write(frame.NewMulti(keys, []telem.Series{
-						telem.NewSeriesV(1.0, 2.0),
-					})))).To(BeTrue())
-					Expect(w.Close()).To(Succeed())
-					Eventually(rec.retryErrors).Should(HaveLen(1))
-					// The next attempt catches up past this value of the channel.
-					write(ctx, idx, []telem.TimeStamp{at(3)},
-						map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(3.0)})
-					want := []fake.Point{
-						point(at(1), 1.0),
-						point(at(2), 2.0),
-						point(at(3), 3.0),
-					}
-					Eventually(points(ch.Name)).Should(Equal(want))
-					Expect(stop()).To(Succeed())
-					Expect(server.Points("stand", ch.Name)).To(Equal(want))
-					Expect(server.Points("stand", other.Name)).To(HaveLen(2))
-					Expect(server.Invalid()).To(BeEmpty())
-				})
-
-			It("Should send the values of a marked channel before a later value of it",
-				func(ctx SpecContext) {
-					idx := createIndex(ctx)
-					ch := createData(ctx, idx, telem.Float64T)
-					other := createData(ctx, idx, telem.Float64T)
-					e := open(ctx, channel.Keys{ch.Key(), other.Key()}, ingest.Config{
-						CheckpointInterval: 300 * telem.Millisecond,
-					})
-					points := func(name string) func() []fake.Point {
-						return func() []fake.Point { return server.Points("stand", name) }
-					}
-					stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
-					live()
-					write(
-						ctx,
-						idx,
-						[]telem.TimeStamp{at(1), at(2)},
-						map[channel.Key]telem.Series{
-							other.Key(): telem.NewSeriesV(1.0, 2.0),
-						},
-					)
-					Eventually(points(other.Name)).Should(HaveLen(2))
-					keys := channel.Keys{ch.Key()}
-					w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-						Keys:           keys,
-						Start:          at(1),
-						ControlSubject: testSubject,
-					}))
-					Expect(MustSucceed(w.Write(frame.NewMulti(keys, []telem.Series{
-						telem.NewSeriesV(1.0, 2.0),
-					})))).To(BeTrue())
-					Expect(w.Close()).To(Succeed())
-					write(ctx, idx, []telem.TimeStamp{at(3)},
-						map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(3.0)})
-					want := []fake.Point{
-						point(at(1), 1.0),
-						point(at(2), 2.0),
-						point(at(3), 3.0),
-					}
-					Eventually(points(ch.Name)).Should(Equal(want))
-					Expect(stop()).To(Succeed())
-					Expect(server.Points("stand", ch.Name)).To(Equal(want))
-					Expect(server.Invalid()).To(BeEmpty())
-				})
-
-			It(
-				"Should resend the values of a channel written without its index after a restart",
-				func(ctx SpecContext) {
-					idx := createIndex(ctx)
-					ch := createData(ctx, idx, telem.Float64T)
-					other := createData(ctx, idx, telem.Float64T)
-					keys := channel.Keys{ch.Key(), other.Key()}
-					cfg := ingest.Config{
-						CheckpointInterval: 10 * telem.Millisecond,
-						Retry: breaker.Config{
-							BaseInterval: 10 * time.Second,
-						},
-					}
-					points := func(name string) func() []fake.Point {
-						return func() []fake.Point { return server.Points("stand", name) }
-					}
-					stop := stream(
-						ctx,
-						open(ctx, keys, cfg),
-						ingest.Positions{idx.Key(): at(0)},
-					)
-					live()
-					write(
-						ctx,
-						idx,
-						[]telem.TimeStamp{at(1), at(2)},
-						map[channel.Key]telem.Series{
-							other.Key(): telem.NewSeriesV(1.0, 2.0),
-						},
-					)
-					Eventually(points(other.Name)).Should(HaveLen(2))
-					Expect(rec.last().Behind).To(BeEmpty())
-					server.Fail(status.Error(codes.Unavailable, "sift is down"))
-					w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-						Keys:           channel.Keys{ch.Key()},
-						Start:          at(1),
-						ControlSubject: testSubject,
-					}))
-					Expect(MustSucceed(w.Write(frame.NewMulti(
-						channel.Keys{ch.Key()},
-						[]telem.Series{telem.NewSeriesV(1.0, 2.0)},
-					)))).To(BeTrue())
-					Expect(w.Close()).To(Succeed())
-					Eventually(rec.retryErrors).Should(HaveLen(1))
-					Expect(stop()).To(Succeed())
-					cp := rec.last()
 					Expect(
-						cp.Behind,
-					).To(Equal(ingest.ChannelPositions{ch.Key(): at(0)}))
-					e := open(ctx, keys, cfg)
-					done := make(chan error, 1)
-					go func() { done <- e.Stream(ctx, cp.Positions, cp.Behind) }()
-					want := []fake.Point{point(at(1), 1.0), point(at(2), 2.0)}
-					Eventually(points(ch.Name)).Should(Equal(want))
-					Eventually(func() ingest.ChannelPositions {
-						return rec.last().Behind
-					}).Should(BeEmpty())
-					e.Stop()
-					Eventually(done).Should(Receive(Succeed()))
-					Expect(server.Points("stand", ch.Name)).To(Equal(want))
-					Expect(server.Points("stand", other.Name)).To(HaveLen(2))
-				},
-			)
-
-			Describe("Marks that an attempt did not report", func() {
-				var (
-					idx, ch, other channel.Channel
-					cfg            ingest.Config
-				)
-				BeforeEach(func(ctx SpecContext) {
-					idx = createIndex(ctx)
-					ch = createData(ctx, idx, telem.Float64T)
-					other = createData(ctx, idx, telem.Float64T)
-					cfg = ingest.Config{
-						CheckpointInterval: 10 * telem.Millisecond,
-						Retry: breaker.Config{
-							BaseInterval: 10 * time.Second,
-						},
-					}
+						MustSucceed(
+							stored.Write(
+								timed(
+									stored,
+									[]telem.TimeStamp{at(2)},
+									map[channel.Key]telem.Series{
+										ch.Key(): telem.NewSeriesV(2.0),
+									},
+								),
+							),
+						),
+					).To(BeTrue())
+					Expect(stored.Close()).To(Succeed())
+					write(ctx, []telem.TimeStamp{at(3)},
+						map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(3.0)})
+					Eventually(func() []fake.Point {
+						return server.Points("stand", ch.Name)
+					}).Should(Equal([]fake.Point{
+						point(at(1), 1.0),
+						point(at(2), 2.0),
+						point(at(3), 3.0),
+					}))
+					Expect(stop()).To(Succeed())
+					Expect(server.Invalid()).To(BeEmpty())
 				})
 
-				// sendOther returns once the engine reports that Sift confirmed other.
-				// The engine then has no open stream that closing Sift could fail.
-				sendOther := func(ctx context.Context) {
-					GinkgoHelper()
-					live()
-					write(ctx, idx, []telem.TimeStamp{at(1), at(2)},
-						map[channel.Key]telem.Series{
-							other.Key(): telem.NewSeriesV(1.0, 2.0),
-						})
-					Eventually(rec.samples).Should(BeEquivalentTo(2))
-				}
-
-				It("Should report a mark that OnCheckpoint failed to report",
-					func(ctx SpecContext) {
-						failed := false
-						cfg.OnCheckpoint = func(
-							ctx context.Context,
-							cp ingest.Checkpoint,
-						) error {
-							if len(cp.Behind) > 0 && !failed {
-								failed = true
-								return errors.New("the store is down")
-							}
-							return rec.onCheckpoint(ctx, cp)
-						}
-						e := open(ctx, channel.Keys{ch.Key(), other.Key()}, cfg)
-						stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
-						sendOther(ctx)
-						openWriter(
-							ctx,
-							channel.Keys{ch.Key()},
-							framer.WriterConfig{
-								Start:          at(1),
-								ControlSubject: testSubject,
-							},
-						)(
-							telem.NewSeriesV(1.0, 2.0),
-						)
-						Eventually(rec.retryErrors).Should(HaveExactElements(
-							MatchError("the store is down"),
-						))
-						Expect(stop()).To(Succeed())
-						Expect(rec.last().Behind).
-							To(Equal(ingest.ChannelPositions{ch.Key(): at(0)}))
-					})
-
-				It("Should report a mark in a frame that fails to send",
-					func(ctx SpecContext) {
-						// The spec closes this server, so that every send fails.
-						sift := MustSucceed(fake.Open(fake.Config{}))
-						cfg.Conn = MustOpen(grpc.NewClient(
-							sift.Address(),
-							grpc.WithTransportCredentials(insecure.NewCredentials()),
-						))
-						failing := createIndex(ctx)
-						data := createData(ctx, failing, telem.Float64T)
-						e := open(
-							ctx,
-							channel.Keys{ch.Key(), other.Key(), data.Key()},
-							cfg,
-						)
-						stop := stream(ctx, e, ingest.Positions{
-							idx.Key():     at(0),
-							failing.Key(): at(0),
-						})
-						sendOther(ctx)
-						Expect(sift.Close()).To(Succeed())
-						openWriter(
-							ctx,
-							channel.Keys{ch.Key(), failing.Key(), data.Key()},
-							framer.WriterConfig{
-								Start:          at(1),
-								ControlSubject: testSubject,
-							},
-						)(
-							telem.NewSeriesV(1.0, 2.0),
-							telem.NewSeries([]telem.TimeStamp{at(1)}),
-							telem.NewSeriesV(1.0),
-						)
-						Eventually(rec.retryErrors).Should(HaveLen(1))
-						Expect(stop()).To(Succeed())
-						Expect(rec.last().Behind).
-							To(Equal(ingest.ChannelPositions{ch.Key(): at(0)}))
-					})
+			It("Should send every stored value of a channel that a writer takes from "+
+				"a writer that has not committed", func(ctx SpecContext) {
+				ch := createData(ctx, telem.Float64T)
+				e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+					CheckpointInterval: 10 * telem.Millisecond,
+				})
+				stop := stream(ctx, e, ingest.Positions{ch.Key(): at(0)})
+				live()
+				a := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:             channel.Keys{ch.Key()},
+					Start:            at(1),
+					ControlSubject:   control.Subject{Name: "a"},
+					Authorities:      []control.Authority{100},
+					EnableAutoCommit: new(false),
+					Sync:             new(true),
+				}))
+				Expect(MustSucceed(a.Write(timed(
+					a,
+					[]telem.TimeStamp{at(1), at(2)},
+					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0, 2.0)},
+				)))).To(BeTrue())
+				b := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{ch.Key()},
+					Start:          at(3),
+					ControlSubject: control.Subject{Name: "b"},
+				}))
+				Expect(MustSucceed(b.Write(timed(
+					b,
+					[]telem.TimeStamp{at(3), at(4)},
+					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(3.0, 4.0)},
+				)))).To(BeTrue())
+				Expect(b.Close()).To(Succeed())
+				_, authorized := MustSucceed2(a.Commit())
+				Expect(authorized).To(BeTrue())
+				Expect(a.Close()).To(Succeed())
+				Eventually(func() []fake.Point {
+					return server.Points("stand", ch.Name)
+				}).Should(Equal([]fake.Point{
+					point(at(1), 1.0),
+					point(at(2), 2.0),
+					point(at(3), 3.0),
+					point(at(4), 4.0),
+				}))
+				Expect(stop()).To(Succeed())
+				Expect(rec.samples()).To(BeEquivalentTo(4))
 			})
 
-			It("Should send the values of a channel written without its index in a "+
-				"frame the live stream dropped", func(ctx SpecContext) {
-				idx := createIndex(ctx)
-				ch := createData(ctx, idx, telem.Float64T)
-				other := createData(ctx, idx, telem.Float64T)
+			It("Should send the values that a writer commits after the stream falls "+
+				"behind", func(ctx SpecContext) {
+				ch := createData(ctx, telem.Float64T)
+				other := createData(ctx, telem.Float64T)
 				e := open(ctx, channel.Keys{ch.Key(), other.Key()}, ingest.Config{
 					CheckpointInterval: 10 * telem.Millisecond,
 				})
-				points := func(name string) func() []fake.Point {
-					return func() []fake.Point { return server.Points("stand", name) }
-				}
-				stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
+				stop := stream(ctx, e, ingest.Positions{
+					ch.Key():    at(0),
+					other.Key(): at(0),
+				})
 				live()
-				write(
-					ctx,
-					idx,
-					[]telem.TimeStamp{at(1), at(2)},
-					map[channel.Key]telem.Series{
-						other.Key(): telem.NewSeriesV(1.0, 2.0),
-					},
-				)
-				Eventually(points(other.Name)).Should(HaveLen(2))
-				server.Pause()
-				const count = 1100
-				writeOther := func(i int) {
+				tick := func(i int) {
 					GinkgoHelper()
-					write(ctx, idx, []telem.TimeStamp{at(i + 3)},
+					write(ctx, []telem.TimeStamp{at(i)},
 						map[channel.Key]telem.Series{
 							other.Key(): telem.NewSeriesV(float64(i)),
 						})
 				}
-				writeOther(0)
-				// Gives the engine time to wait for a confirm, so that the live frames
-				// fill its buffer.
-				Consistently(points(other.Name), 50*time.Millisecond).Should(HaveLen(2))
-				for i := 1; i < count; i++ {
-					writeOther(i)
+				tick(1)
+				tick(2)
+				Eventually(func() []fake.Point {
+					return server.Points("stand", other.Name)
+				}).Should(HaveLen(2))
+				server.Pause()
+				// More frames than the live buffer holds, so the stream falls behind.
+				for i := 3; i <= 3000; i++ {
+					tick(i)
 				}
-				openWriter(
-					ctx,
-					channel.Keys{ch.Key()},
-					framer.WriterConfig{Start: at(1), ControlSubject: testSubject},
-				)(telem.NewSeriesV(1.0, 2.0))
+				values := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:             channel.Keys{ch.Key()},
+					Start:            at(1),
+					ControlSubject:   testSubject,
+					EnableAutoCommit: new(false),
+				}))
+				Expect(MustSucceed(values.Write(timed(
+					values,
+					[]telem.TimeStamp{at(1), at(2)},
+					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0, 2.0)},
+				)))).To(BeTrue())
+				_, authorized := MustSucceed2(values.Commit())
+				Expect(authorized).To(BeTrue())
+				Expect(MustSucceed(values.Write(timed(
+					values,
+					[]telem.TimeStamp{at(3), at(4)},
+					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(3.0, 4.0)},
+				)))).To(BeTrue())
 				server.Resume()
-				Eventually(points(ch.Name)).WithTimeout(10 * time.Second).Should(Equal(
-					[]fake.Point{point(at(1), 1.0), point(at(2), 2.0)},
+				chPoints := func() []fake.Point { return server.Points("stand", ch.Name) }
+				Eventually(chPoints).WithTimeout(5 * time.Second).Should(HaveLen(2))
+				_, authorized = MustSucceed2(values.Commit())
+				Expect(authorized).To(BeTrue())
+				Expect(values.Close()).To(Succeed())
+				Eventually(chPoints).WithTimeout(5 * time.Second).Should(Equal(
+					[]fake.Point{
+						point(at(1), 1.0),
+						point(at(2), 2.0),
+						point(at(3), 3.0),
+						point(at(4), 4.0),
+					},
 				))
 				Expect(stop()).To(Succeed())
-				Expect(server.Points("stand", other.Name)).To(HaveLen(count + 2))
-			})
-
-			It("Should send the values of a channel written without its index while "+
-				"Sift is unavailable", func(ctx SpecContext) {
-				idx := createIndex(ctx)
-				ch := createData(ctx, idx, telem.Float64T)
-				other := createData(ctx, idx, telem.Float64T)
-				e := open(ctx, channel.Keys{ch.Key(), other.Key()}, ingest.Config{
-					CheckpointInterval: 10 * telem.Millisecond,
-					Retry: breaker.Config{
-						BaseInterval: 300 * time.Millisecond,
-					},
-				})
-				points := func(name string) func() []fake.Point {
-					return func() []fake.Point { return server.Points("stand", name) }
-				}
-				stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
-				live()
-				write(
-					ctx,
-					idx,
-					[]telem.TimeStamp{at(1), at(2)},
-					map[channel.Key]telem.Series{
-						other.Key(): telem.NewSeriesV(1.0, 2.0),
-					},
-				)
-				Eventually(points(other.Name)).Should(HaveLen(2))
-				server.Fail(status.Error(codes.Unavailable, "sift is down"))
-				write(ctx, idx, []telem.TimeStamp{at(3)},
-					map[channel.Key]telem.Series{other.Key(): telem.NewSeriesV(3.0)})
-				Eventually(rec.retryErrors).Should(HaveLen(1))
-				// The engine waits to try again, and Sift confirmed these stamps.
-				openWriter(
-					ctx,
-					channel.Keys{ch.Key()},
-					framer.WriterConfig{Start: at(1), ControlSubject: testSubject},
-				)(telem.NewSeriesV(1.0, 2.0))
-				want := []fake.Point{point(at(1), 1.0), point(at(2), 2.0)}
-				Eventually(points(ch.Name)).Should(Equal(want))
-				Expect(stop()).To(Succeed())
-				Expect(server.Points("stand", ch.Name)).To(Equal(want))
-				Expect(server.Points("stand", other.Name)).To(Equal([]fake.Point{
-					point(at(1), 1.0),
-					point(at(2), 2.0),
-					point(at(3), 3.0),
-				}))
 				Expect(server.Invalid()).To(BeEmpty())
 			})
 
-			It("Should send the values of a channel written without its index while "+
-				"catching up", func(ctx SpecContext) {
-				idx := createIndex(ctx)
-				ch := createData(ctx, idx, telem.Float64T)
-				other := createData(ctx, idx, telem.Float64T)
+			It("Should return nil when a stop comes just after an attempt fails",
+				func(ctx SpecContext) {
+					ch := createData(ctx, telem.Float64T)
+					var (
+						e             *ingest.Engine
+						failed, ended atomic.Bool
+					)
+					e = open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+						CheckpointInterval: 10 * telem.Millisecond,
+						OnRetry: func(ctx context.Context, err error) {
+							rec.onRetry(ctx, err)
+							failed.Store(true)
+						},
+					})
+					stop := stream(errHookCtx{Context: ctx, hook: func() {
+						if failed.Load() && !ended.Swap(true) {
+							e.Stop()
+						}
+					}}, e, ingest.Positions{ch.Key(): at(0)})
+					live()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return channelSvc.NewWriter(tx).Delete(ctx, ch.Key(), false)
+					})).To(Succeed())
+					Eventually(ended.Load).Should(BeTrue())
+					Expect(stop()).To(Succeed())
+					Expect(rec.retryErrors()).To(HaveEach(
+						MatchError(query.ErrNotFound),
+					))
+				})
+
+			Describe("A frame that streamed while the stream caught up", func() {
 				const count = 10_000
-				stamps := make([]telem.TimeStamp, count)
-				for i := range stamps {
-					stamps[i] = at(1) + telem.TimeStamp(i)*telem.MicrosecondTS
+				var (
+					ch     channel.Channel
+					keys   channel.Keys
+					points func() []fake.Point
+				)
+
+				BeforeEach(func(ctx SpecContext) {
+					ch = createData(ctx, telem.Float64T)
+					keys = channel.Keys{ch.Key()}
+					stamps := make([]telem.TimeStamp, count)
+					for i := range stamps {
+						stamps[i] = at(1) + telem.TimeStamp(i)*telem.MicrosecondTS
+					}
+					write(ctx, stamps, map[channel.Key]telem.Series{
+						ch.Key(): telem.NewSeries(make([]float64, count)),
+					})
+					points = func() []fake.Point {
+						return server.Points("stand", ch.Name)
+					}
+				})
+
+				// dropWhileCatchingUp streams e from positions and writes a frame at
+				// at(2) with a writer that does not commit, while Sift does not read
+				// and the stream still catches up, so the stream drops it. It returns
+				// the writer once Sift holds the stored samples and the stream had a
+				// stretch to go live.
+				dropWhileCatchingUp := func(
+					ctx context.Context,
+					e *ingest.Engine,
+					positions ingest.Positions,
+				) (*framer.Writer, func() error) {
+					GinkgoHelper()
+					server.Pause()
+					DeferCleanup(server.Resume)
+					stop := stream(ctx, e, positions)
+					Eventually(server.Streams).Should(Equal(1))
+					w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						Keys:             keys,
+						Start:            at(2),
+						ControlSubject:   testSubject,
+						EnableAutoCommit: new(false),
+					}))
+					Expect(
+						MustSucceed(
+							w.Write(
+								timed(
+									w,
+									[]telem.TimeStamp{at(2)},
+									map[channel.Key]telem.Series{
+										ch.Key(): telem.NewSeriesV(1.0),
+									},
+								),
+							),
+						),
+					).To(BeTrue())
+					server.Resume()
+					Eventually(
+						points,
+					).WithTimeout(10 * time.Second).
+						Should(HaveLen(count))
+					Consistently(points).WithTimeout(250 * time.Millisecond).
+						Should(HaveLen(count))
+					return w, stop
 				}
-				write(ctx, idx, stamps, map[channel.Key]telem.Series{
-					other.Key(): telem.NewSeries(make([]float64, count)),
-				})
-				e := open(ctx, channel.Keys{ch.Key(), other.Key()}, ingest.Config{
-					CheckpointInterval: 10 * telem.Millisecond,
-				})
-				server.Pause()
-				DeferCleanup(server.Resume)
-				done := make(chan error, 1)
-				go func() { done <- e.Stream(ctx, ingest.Positions{idx.Key(): at(0)}, nil) }()
-				Eventually(server.Streams).Should(Equal(1))
-				// Gives the sends time to fill the stream that Sift does not read.
-				Consistently(done, 200*time.Millisecond).ShouldNot(Receive())
-				openWriter(
-					ctx,
-					channel.Keys{ch.Key()},
-					framer.WriterConfig{Start: at(1), ControlSubject: testSubject},
-				)(telem.NewSeriesV(1.0, 2.0))
-				server.Resume()
-				Eventually(func() []fake.Point {
-					return server.Points("stand", ch.Name)
-				}).WithTimeout(10 * time.Second).Should(Equal([]fake.Point{
-					point(stamps[0], 1.0),
-					point(stamps[1], 2.0),
-				}))
-				e.Stop()
-				Eventually(done).Should(Receive(Succeed()))
+
+				commit := func(w *framer.Writer) {
+					GinkgoHelper()
+					_, authorized := MustSucceed2(w.Commit())
+					Expect(authorized).To(BeTrue())
+					Expect(w.Close()).To(Succeed())
+				}
+
+				It(
+					"Should send the dropped frame once storage holds it, with no later frame",
+					func(ctx SpecContext) {
+						e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+							CheckpointInterval: 10 * telem.Millisecond,
+						})
+						w, stop := dropWhileCatchingUp(
+							ctx,
+							e,
+							ingest.Positions{ch.Key(): at(0)},
+						)
+						commit(w)
+						Eventually(points).Should(HaveLen(count + 1))
+						Expect(points()[count]).To(Equal(point(at(2), 1.0)))
+						Expect(stop()).To(Succeed())
+						Expect(server.Invalid()).To(BeEmpty())
+					},
+				)
+
+				It("Should hold a later live frame until storage holds the dropped one",
+					func(ctx SpecContext) {
+						e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+							CheckpointInterval: 10 * telem.Millisecond,
+						})
+						w, stop := dropWhileCatchingUp(
+							ctx,
+							e,
+							ingest.Positions{ch.Key(): at(0)},
+						)
+						Expect(
+							MustSucceed(
+								w.Write(
+									timed(
+										w,
+										[]telem.TimeStamp{at(3)},
+										map[channel.Key]telem.Series{
+											ch.Key(): telem.NewSeriesV(2.0),
+										},
+									),
+								),
+							),
+						).To(BeTrue())
+						Consistently(points).WithTimeout(250 * time.Millisecond).
+							Should(HaveLen(count))
+						Expect(rec.positions(ch.Key())).
+							To(HaveEach(BeNumerically("<=", at(2))))
+						commit(w)
+						Eventually(points).Should(HaveLen(count + 2))
+						Expect(points()[count:]).To(Equal([]fake.Point{
+							point(at(2), 1.0),
+							point(at(3), 2.0),
+						}))
+						Expect(stop()).To(Succeed())
+						Expect(server.Invalid()).To(BeEmpty())
+					})
 			})
 
-			It("Should stop reading the stored values of a channel once it sent them",
+			It(
+				"Should send samples that a writer that only persists stores behind the "+
+					"time reported while no samples arrived",
 				func(ctx SpecContext) {
-					idx := createIndex(ctx)
-					ch := createData(ctx, idx, telem.Float64T)
-					other := createData(ctx, idx, telem.Float64T)
-					e := open(ctx, channel.Keys{ch.Key(), other.Key()}, ingest.Config{
+					ch := createData(ctx, telem.Float64T)
+					e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
 						CheckpointInterval: 10 * telem.Millisecond,
 					})
-					writeCh := func(start telem.TimeStamp, mode framer.WriterMode) {
-						GinkgoHelper()
-						keys := channel.Keys{ch.Key()}
-						w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-							Keys:           keys,
-							Start:          start,
-							Mode:           mode,
-							ControlSubject: testSubject,
-						}))
-						Expect(MustSucceed(w.Write(frame.NewMulti(keys, []telem.Series{
-							telem.NewSeriesV(1.0, 2.0),
-						})))).To(BeTrue())
-						Expect(w.Close()).To(Succeed())
-					}
-					writeOther := func(stamps ...telem.TimeStamp) {
-						GinkgoHelper()
-						write(ctx, idx, stamps, map[channel.Key]telem.Series{
-							other.Key(): telem.NewSeriesV(1.0, 2.0),
-						})
-					}
-					points := func(name string) func() []fake.Point {
-						return func() []fake.Point { return server.Points("stand", name) }
-					}
-					stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
+					stop := stream(ctx, e, ingest.Positions{ch.Key(): at(0)})
 					live()
-					writeOther(at(1), at(2))
-					Eventually(points(other.Name)).Should(HaveLen(2))
-					writeCh(at(1), framer.WriterModePersistStream)
-					Eventually(points(ch.Name)).Should(HaveLen(2))
-					writeOther(at(3), at(4))
-					Eventually(points(other.Name)).Should(HaveLen(4))
-					// Only a read of the stored values of ch can find this write.
-					writeCh(at(3), framer.WriterModePersistOnly)
-					Consistently(points(ch.Name)).Should(HaveLen(2))
+					first := telem.Now()
+					write(ctx, []telem.TimeStamp{first},
+						map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
+					points := func() []fake.Point { return server.Points("stand", ch.Name) }
+					Eventually(points).Should(Equal([]fake.Point{point(first, 1.0)}))
+					behind := first + 10*telem.MillisecondTS
+					Eventually(func() telem.TimeStamp {
+						return rec.last().Through
+					}).Should(BeNumerically(">", behind))
+					keys := channel.Keys{ch.Key()}
+					stored := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+						Keys:             keys,
+						Start:            behind,
+						Mode:             framer.WriterModePersistOnly,
+						ControlSubject:   testSubject,
+						EnableAutoCommit: new(false),
+					}))
+					Expect(
+						MustSucceed(
+							stored.Write(
+								timed(
+									stored,
+									[]telem.TimeStamp{behind},
+									map[channel.Key]telem.Series{
+										ch.Key(): telem.NewSeriesV(2.0),
+									},
+								),
+							),
+						),
+					).To(BeTrue())
+					_, authorized := MustSucceed2(stored.Commit())
+					Expect(authorized).To(BeTrue())
+					Expect(stored.Close()).To(Succeed())
+					Eventually(points).Should(Equal([]fake.Point{
+						point(first, 1.0),
+						point(behind, 2.0),
+					}))
 					Expect(stop()).To(Succeed())
-				})
-
-			It("Should stop within the confirm timeout when Sift stops reading the "+
-				"values of a channel written without its index", func(ctx SpecContext) {
-				idx := createIndex(ctx)
-				ch := createData(ctx, idx, telem.Float64T)
-				e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
-					CheckpointInterval: 500 * telem.Millisecond,
-					ConfirmTimeout:     100 * telem.Millisecond,
-				})
-				const count = 10_000
-				stamps := make([]telem.TimeStamp, count)
-				for i := range stamps {
-					stamps[i] = at(1) + telem.TimeStamp(i)*telem.MicrosecondTS
-				}
-				done := make(chan error, 1)
-				go func() { done <- e.Stream(ctx, ingest.Positions{idx.Key(): at(0)}, nil) }()
-				live()
-				// The index alone sends nothing, so no stream is open at the stop.
-				write(ctx, idx, stamps, nil)
-				server.Pause()
-				DeferCleanup(server.Resume)
-				keys := channel.Keys{ch.Key()}
-				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:           keys,
-					Start:          stamps[0],
-					ControlSubject: testSubject,
-				}))
-				Expect(MustSucceed(w.Write(frame.NewMulti(keys, []telem.Series{
-					telem.NewSeries(make([]float64, count)),
-				})))).To(BeTrue())
-				Expect(w.Close()).To(Succeed())
-				behind := ingest.ChannelPositions{ch.Key(): at(0)}
-				Eventually(func() ingest.ChannelPositions { return rec.last().Behind }).
-					Should(Equal(behind))
-				e.Stop()
-				// The stop reads no more samples, so it leaves the values of ch to the
-				// next start, unless a checkpoint had begun to send them.
-				Eventually(done).WithTimeout(2 * time.Second).Should(Receive(Or(
-					BeNil(),
-					WithTransform(status.Code, Equal(codes.DeadlineExceeded)),
-				)))
-				// An idle checkpoint can confirm the index before ch arrives, but the
-				// stop never confirms the values of ch.
-				Expect(rec.last().Behind).To(Equal(behind))
-			})
+					Expect(server.Invalid()).To(BeEmpty())
+				},
+			)
 		})
 
 		It("Should retry a temporary failure", func(ctx SpecContext) {
-			idx := createIndex(ctx)
-			ch := createData(ctx, idx, telem.Float64T)
-			write(ctx, idx, []telem.TimeStamp{at(1)},
+			ch := createData(ctx, telem.Float64T)
+			write(ctx, []telem.TimeStamp{at(1)},
 				map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(1.0)})
 			server.Fail(status.Error(codes.Unavailable, "down"))
 			e := open(ctx, channel.Keys{ch.Key()}, ingest.Config{
 				CheckpointInterval: 10 * telem.Millisecond,
 			})
-			stop := stream(ctx, e, ingest.Positions{idx.Key(): at(0)})
+			stop := stream(ctx, e, ingest.Positions{ch.Key(): at(0)})
 			Eventually(func() []fake.Point {
 				return server.Points("stand", ch.Name)
 			}).Should(Equal([]fake.Point{point(at(1), 1.0)}))

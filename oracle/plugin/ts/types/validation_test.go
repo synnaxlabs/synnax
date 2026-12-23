@@ -698,6 +698,32 @@ var _ = Describe("Validation Rules", func() {
 	)
 
 	It(
+		"Should bind a generic struct's type arguments in a struct default",
+		func() {
+			source := `
+			@ts output "out"
+
+			Level enum {
+				low  = "low"
+				high = "high"
+			}
+
+			Box struct<T> {
+				value T
+			}
+
+			Item struct {
+				b Box<Level> = { value = high }
+			}
+		`
+			resp := MustGenerate(source, "item", loader, p)
+			Expect(MustContentOf(resp, "types.gen.ts")).To(
+				ContainSubstring(`b: boxZ(levelZ).prefault({ value: "high" }),`),
+			)
+		},
+	)
+
+	It(
 		"Should emit .prefault() for a struct override in an extending input struct, not .partial()",
 		func() {
 			source := `
@@ -1159,9 +1185,54 @@ var _ = Describe("Validation Rules", func() {
 		resp := MustGenerate(source, "range", loader, p)
 		ExpectContent(resp, "types.gen.ts").ToContain(
 			`.refine((v) => v.lower < v.upper, { path: ["lower"], `+
-				`message: "must be less than upper" })`,
+				`error: "must be less than upper" })`,
 			`.refine((v) => v.lower < v.upper, { path: ["lower"], `+
-				`message: "lower must be below upper" })`,
+				`error: "lower must be below upper" })`,
+		)
+	})
+
+	It("Should refine a struct with a max_samples_per_read rule", func() {
+		source := `
+			@ts output "out"
+
+			Chan struct {
+				disabled bool = false
+				enabled  bool = false
+			}
+
+			Cfg struct {
+				sample_rate float64
+				stream_rate float64
+				channels    Chan[]
+
+				@validate max_samples_per_read 100 sample_rate stream_rate channels unless disabled
+			}
+
+			On struct {
+				sample_rate float64
+				stream_rate float64
+				channels    Chan[]
+
+				@validate max_samples_per_read 100 sample_rate stream_rate channels if enabled
+			}
+
+			All struct {
+				sample_rate float64
+				stream_rate float64
+				channels    Chan[]
+
+				@validate max_samples_per_read 100 sample_rate stream_rate channels
+			}
+		`
+		resp := MustGenerate(source, "cfg", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`.refine((v) => v.streamRate <= 0 || Math.floor(v.sampleRate / v.streamRate) * `+
+				`Math.max(v.channels.filter((c) => !c.disabled).length, 1) <= 100, `+
+				`{ path: ["sampleRate"], error: "must be at most 100 times the stream `+
+				`rate, divided by the number of channels that are not disabled, or by 1 `+
+				`when there are none" })`,
+			`Math.max(v.channels.filter((c) => c.enabled).length, 1) <= 100`,
+			`Math.max(v.channels.length, 1) <= 100`,
 		)
 	})
 

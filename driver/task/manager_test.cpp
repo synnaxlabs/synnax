@@ -14,6 +14,7 @@
 #include <functional>
 #include <future>
 #include <mutex>
+#include <new>
 #include <optional>
 #include <set>
 #include <string>
@@ -25,6 +26,8 @@
 #include "gtest/gtest.h"
 #include "nlohmann/json.hpp"
 
+#include "client/cpp/can/bus/bus.h"
+#include "client/cpp/can/bus/types.gen.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/status/status.h"
 #include "client/cpp/tcp/server/types.gen.h"
@@ -35,6 +38,9 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "core/pkg/transport/grpc/control/control.pb.h"
+#include "core/pkg/transport/grpc/framer/framer.pb.h"
+#include "core/pkg/transport/grpc/status/status.pb.h"
 #include "driver/outbox/testutil/testutil.h"
 #include "driver/task/task.h"
 
@@ -643,6 +649,29 @@ void edit_task(
     task = ASSERT_NIL_P(client->tasks.retrieve(task.key));
 }
 
+/// @brief reads frames from streamer until found returns true for one, for at most
+/// timeout. read has no deadline, so at the timeout this closes the sending side of
+/// streamer, which ends a read that waits for a frame that never comes. streamer
+/// then reads nothing more.
+/// @returns true if found returned true before the timeout.
+bool read_until(
+    synnax::framer::Streamer &streamer,
+    const std::function<bool(const x::telem::Frame &)> &found,
+    const std::chrono::milliseconds timeout
+) {
+    auto read = std::async(std::launch::async, [&] {
+        while (true) {
+            auto [frame, err] = streamer.read();
+            if (err) return false;
+            if (found(frame)) return true;
+        }
+    });
+    if (read.wait_for(timeout) == std::future_status::ready) return read.get();
+    streamer.close_send();
+    read.wait();
+    return false;
+}
+
 synnax::task::Status wait_for_task_status(
     synnax::framer::Streamer &streamer,
     const synnax::task::Task &task,
@@ -652,10 +681,9 @@ synnax::task::Status wait_for_task_status(
     x::telem::TimeSpan timeout = 5 * x::telem::SECOND
 ) {
     synnax::task::Status result;
-    const auto waited = x::testutil::eventually(
-        [&]() {
-            auto [frame, err] = streamer.read();
-            if (err) return false;
+    const auto found = read_until(
+        streamer,
+        [&](const x::telem::Frame &frame) {
             for (const auto &j: frame.series->at(0).json_values()) {
                 auto parser = x::json::Parser(j);
                 auto s = synnax::task::Status::parse(parser);
@@ -666,10 +694,11 @@ synnax::task::Status wait_for_task_status(
             }
             return false;
         },
-        [&]() { return "Timed out waiting for task status"; },
         std::chrono::duration_cast<std::chrono::milliseconds>(timeout.chrono())
     );
-    if (!waited) ADD_FAILURE_AT(file, line) << waited.message();
+    if (!found)
+        ADD_FAILURE_AT(file, line)
+            << "Timed out waiting for a status of task " << task.key;
     return result;
 }
 
@@ -797,15 +826,24 @@ protected:
         ASSERT_EVENTUALLY_EQ(state->exec_count.load(), 1);
     }
 
-    void start_manager(std::unique_ptr<Factory> factory, ManagerConfig cfg = {}) {
+    /// @brief starts a manager and waits for its run to start. With via set, the
+    /// manager reaches the Core through via instead of client.
+    void start_manager(
+        std::unique_ptr<Factory> factory,
+        ManagerConfig cfg = {},
+        const std::shared_ptr<synnax::Synnax> &via = nullptr
+    ) {
+        auto c = client;
+        auto r = rack;
+        if (via != nullptr) {
+            c = via;
+            r = ASSERT_NIL_P(via->racks.retrieve(rack.key));
+        }
         manager = std::make_unique<Manager>(
-            rack,
-            client,
+            r,
+            c,
             std::move(factory),
-            std::pair{
-                ::driver::outbox::testutil::open(client->statuses),
-                x::errors::NIL
-            },
+            std::pair{::driver::outbox::testutil::open(c->statuses), x::errors::NIL},
             cfg
         );
         std::promise<void> started;
@@ -859,33 +897,20 @@ protected:
         )> &done
     ) {
         std::unordered_map<synnax::resource::ID, synnax::task::Status> statuses;
-        std::promise<bool> ended;
-        auto read_all = ended.get_future();
-        std::thread reader([&] {
-            while (true) {
-                auto [frame, err] = streamer.read();
-                if (err) {
-                    ended.set_value(false);
-                    return;
-                }
+        const auto read_all = read_until(
+            streamer,
+            [&](const x::telem::Frame &frame) {
                 for (const auto &j: frame.series->at(0).json_values()) {
                     auto parser = x::json::Parser(j);
                     auto s = synnax::task::Status::parse(parser);
                     if (s.details.rack == rack.key && s.time >= since)
                         statuses[s.owner.value()] = s;
                 }
-                if (done(statuses)) {
-                    ended.set_value(true);
-                    return;
-                }
-            }
-        });
-        // read has no deadline, so closing the stream is what ends a read that waits
-        // for a status that never comes.
-        if (read_all.wait_for(std::chrono::seconds(5)) != std::future_status::ready)
-            streamer.close_send();
-        reader.join();
-        if (!read_all.get()) ADD_FAILURE() << "Timed out waiting for task statuses";
+                return done(statuses);
+            },
+            std::chrono::seconds(5)
+        );
+        if (!read_all) ADD_FAILURE() << "Timed out waiting for task statuses";
         return statuses;
     }
 
@@ -924,8 +949,7 @@ TEST_F(TaskManagerTest, DeployOnStart) {
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     auto s = WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.variant == synnax::status::VARIANT_SUCCESS &&
-               s.message == "configured";
+        return s.details.running;
     });
     ASSERT_EQ(s.owner, synnax::task::resource_id(task.key));
     ASSERT_FALSE(task.config_hash.empty());
@@ -1160,10 +1184,14 @@ TEST_F(TaskManagerTest, BootLeavesAnAutoStartTaskOnItsOwnStatus) {
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     store_status(client, task, synnax::status::VARIANT_SUCCESS, "Started task", true);
     start_manager(std::make_unique<AutoStartTaskFactory>());
-    const auto got = statuses_until_command(task);
-    EXPECT_TRUE(std::ranges::any_of(got, [](const synnax::task::Status &s) {
+    // Read before the command, whose answer can replace a status that still waits.
+    std::vector<synnax::task::Status> got;
+    WAIT_FOR_TASK_STATUS(streamer, task, [&](const synnax::task::Status &s) {
+        got.push_back(s);
         return s.message == "Started task" && s.description != "stored";
-    }));
+    });
+    const auto after = statuses_until_command(task);
+    got.insert(got.end(), after.begin(), after.end());
     for (const auto &s: got)
         EXPECT_NE(s.message, "Task stopped");
 }
@@ -1494,6 +1522,73 @@ TEST_F(TaskManagerTest, AnswersAStartSentWhileItBoots) {
     );
     EXPECT_EQ(s.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_TRUE(s.details.running);
+}
+
+/// @brief a task that writes no status and records its stop.
+class StopFlagTask final : public Task {
+    const std::shared_ptr<std::atomic<bool>> stopped;
+
+public:
+    explicit StopFlagTask(std::shared_ptr<std::atomic<bool>> stopped):
+        stopped(std::move(stopped)) {}
+
+    [[nodiscard]] std::string name() const override { return "stop flag"; }
+
+    void exec(synnax::task::Command &, x::breaker::Breaker &) override {}
+
+    void stop(bool) override { *this->stopped = true; }
+};
+
+/// @brief builds stop flag tasks, and runs at_boot from the boot of the factories,
+/// after the task manager read the tasks.
+class BootHookFactory final : public Factory {
+    const std::function<void()> at_boot;
+
+public:
+    const std::shared_ptr<std::atomic<bool>>
+        stopped = std::make_shared<std::atomic<bool>>(false);
+
+    explicit BootHookFactory(std::function<void()> at_boot):
+        at_boot(std::move(at_boot)) {}
+
+    std::vector<std::pair<synnax::task::Task, std::unique_ptr<Task>>>
+    configure_initial_tasks(
+        const std::shared_ptr<Context> &,
+        const synnax::rack::Rack &,
+        x::breaker::Breaker &
+    ) override {
+        this->at_boot();
+        return {};
+    }
+
+    std::pair<std::unique_ptr<Task>, bool> configure_task(
+        const std::shared_ptr<Context> &,
+        const synnax::task::Task &task,
+        const std::string &,
+        x::breaker::Breaker &
+    ) override {
+        if (task.type != SYNTHETIC_TASK_TYPE) return {nullptr, false};
+        return {std::make_unique<StopFlagTask>(this->stopped), true};
+    }
+};
+
+/// @brief it should remove a task deleted after it read the tasks and before it
+/// served.
+TEST_F(TaskManagerTest, RemovesATaskDeletedWhileItBoots) {
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
+    store_status(client, task, synnax::status::VARIANT_SUCCESS, "Started task", true);
+    auto factory = std::make_unique<BootHookFactory>([&] {
+        // The boot deploy writes this status after it checks the stored config, so a
+        // delete after it reaches the task manager only through the stream.
+        WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
+            return s.message == "Task stopped";
+        });
+        ASSERT_NIL(rack.tasks.del(task.key));
+    });
+    const auto stopped = factory->stopped;
+    start_manager(std::move(factory));
+    ASSERT_EVENTUALLY_TRUE(stopped->load());
 }
 
 /// @brief it should stop a task with no live instance left running when the Core
@@ -1929,22 +2024,23 @@ TEST_F(TaskManagerTest, CloseStopsTheTasksOfARunThatLostTheCore) {
     manager->close();
     EXPECT_TRUE(state->stopped.load());
     EXPECT_FALSE(state->stop_will_reconfigure.load());
-    EXPECT_FALSE(manager->worker_detached());
+    EXPECT_FALSE(manager->detached_worker_running());
 }
 
-/// @brief it should build a running task whose config changed during a Core outage
-/// before it stops the live instance, then start the new one. The Core marks the task
+/// @brief it should keep a running task on its deployed config when an edit was saved
+/// during a Core outage, and deploy the edit at the next start. The Core marks the task
 /// as stopped responding meanwhile, so only the Driver knows that it runs.
-TEST_F(TaskManagerTest, RunningTaskChangedDuringAnOutageIsReplacedAndStarted) {
+TEST_F(TaskManagerTest, RunningTaskChangedDuringAnOutageKeepsItsDeployedConfig) {
     auto factory = std::make_unique<RunningTaskFactory>();
     auto *f = factory.get();
     start_piped_manager(std::move(factory));
     ASSERT_TRUE(wait_for_run(1));
     synnax::task::Task task;
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
-    send_start(client, task);
+    send_start(client, task, unique_key("start-1"));
     ASSERT_EVENTUALLY_EQ(built(*f).size(), 1);
-    ASSERT_EVENTUALLY_EQ(built(*f)[0]->exec_count.load(), 1);
+    const auto state = built(*f)[0];
+    ASSERT_EVENTUALLY_EQ(state->exec_count.load(), 1);
     const auto deployed = task.config_hash;
     pipe->pause();
     store_status(
@@ -1959,20 +2055,66 @@ TEST_F(TaskManagerTest, RunningTaskChangedDuringAnOutageIsReplacedAndStarted) {
         task,
         {synnax::task::set({.path = {"config", "rate"}, .value = 100})}
     );
+    ASSERT_NE(task.config_hash, deployed);
     pipe->resume();
     ASSERT_TRUE(wait_for_run(2));
-    ASSERT_EVENTUALLY_EQ(built(*f).size(), 2);
-    const auto states = built(*f);
-    ASSERT_EVENTUALLY_EQ(states[1]->exec_count.load(), 1);
-    EXPECT_TRUE(states[0]->stopped.load());
-    EXPECT_TRUE(states[0]->stop_will_reconfigure.load());
-    EXPECT_FALSE(states[1]->stopped.load());
-    const auto replacement = builds(*f).at(1);
-    EXPECT_EQ(replacement.cmd_key, REDEPLOY);
-    EXPECT_EQ(replacement.live, 1);
-    ASSERT_TRUE(replacement.latest.has_value());
-    EXPECT_TRUE(replacement.latest.value().details.running);
-    EXPECT_EQ(replacement.latest.value().details.config_hash, deployed);
+    const auto last = statuses_until_command(task).back();
+    EXPECT_TRUE(last.details.running);
+    EXPECT_EQ(last.details.config_hash, deployed);
+    EXPECT_EQ(built(*f).size(), 1);
+    EXPECT_FALSE(state->stopped.load());
+    send_start(client, task, unique_key("start-2"));
+    const auto redeployed = WAIT_FOR_TASK_STATUS(
+        streamer,
+        task,
+        [](const synnax::task::Status &s) {
+            return s.details.cmd == unique_key("start-2") &&
+                   s.variant != synnax::status::VARIANT_LOADING;
+        }
+    );
+    EXPECT_TRUE(redeployed.details.running);
+    EXPECT_EQ(redeployed.details.config_hash, task.config_hash);
+    EXPECT_EQ(built(*f).size(), 2);
+    EXPECT_TRUE(state->stopped.load());
+}
+
+/// @brief it should keep a running task on its deployed config over a lost Core
+/// connection when the task last reported a warning.
+TEST_F(TaskManagerTest, RunningTaskWithAWarningKeepsItsDeployedConfig) {
+    auto factory = std::make_unique<RunningTaskFactory>();
+    auto *f = factory.get();
+    start_piped_manager(std::move(factory));
+    ASSERT_TRUE(wait_for_run(1));
+    synnax::task::Task task;
+    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
+    send_start(client, task);
+    ASSERT_EVENTUALLY_EQ(built(*f).size(), 1);
+    const auto state = built(*f)[0];
+    ASSERT_EVENTUALLY_EQ(state->exec_count.load(), 1);
+    std::shared_ptr<Context> ctx;
+    {
+        std::lock_guard lock(f->mu);
+        ctx = f->ctx;
+    }
+    report(
+        ctx,
+        task.key,
+        true,
+        "",
+        synnax::status::VARIANT_WARNING,
+        "Failed to reach a device",
+        task.config_hash
+    );
+    edit_task(
+        client,
+        task,
+        {synnax::task::set({.path = {"config", "rate"}, .value = 100})}
+    );
+    pipe->cut();
+    ASSERT_TRUE(wait_for_run(2));
+    EXPECT_TRUE(statuses_until_command(task).back().details.running);
+    EXPECT_EQ(built(*f).size(), 1);
+    EXPECT_FALSE(state->stopped.load());
 }
 
 /// @brief it should leave the replacement of a stopped task stopped when its config
@@ -2010,34 +2152,6 @@ TEST_F(TaskManagerTest, StoppedTaskChangedDuringAnOutageIsReplacedStopped) {
     EXPECT_TRUE(states[0]->stopped.load());
     EXPECT_FALSE(states[0]->stop_will_reconfigure.load());
     EXPECT_EQ(builds(*f).at(1).cmd_key, REDEPLOY);
-}
-
-/// @brief it should keep a running task running on its last deployed config when the
-/// config it got during a Core outage fails to build.
-TEST_F(TaskManagerTest, RunningTaskKeepsRunningWhenItsRedeployFails) {
-    auto factory = std::make_unique<RunningTaskFactory>();
-    auto *f = factory.get();
-    start_piped_manager(std::move(factory));
-    ASSERT_TRUE(wait_for_run(1));
-    synnax::task::Task task;
-    ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
-    send_start(client, task);
-    ASSERT_EVENTUALLY_EQ(built(*f).size(), 1);
-    const auto state = built(*f)[0];
-    ASSERT_EVENTUALLY_EQ(state->exec_count.load(), 1);
-    pipe->pause();
-    edit_task(
-        client,
-        task,
-        {synnax::task::set({.path = {"config", "rate"}, .value = BROKEN_RATE})}
-    );
-    pipe->resume();
-    ASSERT_TRUE(wait_for_run(2));
-    ASSERT_EVENTUALLY_EQ(builds(*f).size(), 2);
-    statuses_until_command(task);
-    EXPECT_EQ(state->exec_count.load(), 2);
-    EXPECT_FALSE(state->stopped.load());
-    EXPECT_EQ(built(*f).size(), 1);
 }
 
 /// @brief it should build a running task whose config changed before it stops the live
@@ -2508,7 +2622,7 @@ TEST_F(TaskManagerTest, Command) {
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.message == "configured";
+        return s.details.running;
     });
 
     send_cmd(
@@ -2586,8 +2700,8 @@ TEST_F(TaskManagerTest, StartAnswersWithErrorWhenConfigureThrows) {
     EXPECT_EQ(s.message, "Failed to configure task");
     EXPECT_EQ(
         s.description,
-        "The Driver could not configure the task: std::bad_alloc. Check the task "
-        "configuration."
+        "The Driver could not configure the task: " +
+            std::string(std::bad_alloc().what()) + ". Check the task configuration."
     );
     EXPECT_EQ(s.details.cmd, unique_key("start-cmd"));
     EXPECT_FALSE(s.details.running);
@@ -2604,8 +2718,8 @@ TEST_F(TaskManagerTest, BootSetsAnErrorWhenConfigureThrows) {
     EXPECT_EQ(s.message, "Failed to configure task");
     EXPECT_EQ(
         s.description,
-        "The Driver could not configure the task: std::bad_alloc. Check the task "
-        "configuration."
+        "The Driver could not configure the task: " +
+            std::string(std::bad_alloc().what()) + ". Check the task configuration."
     );
     EXPECT_TRUE(s.details.cmd.empty());
     EXPECT_FALSE(s.details.running);
@@ -2618,7 +2732,7 @@ TEST_F(TaskManagerTest, StopOnShutdown) {
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.message == "configured";
+        return s.details.running;
     });
     manager->stop();
     thread.join();
@@ -2644,7 +2758,7 @@ TEST_F(TaskManagerTest, ParallelConfig) {
     ASSERT_NO_FATAL_FAILURE(create_task(echo, rack, "e"));
     send_start(client, echo, unique_key("start-e"));
     auto s = WAIT_FOR_TASK_STATUS(streamer, echo, [](const synnax::task::Status &s) {
-        return s.message == "configured";
+        return s.details.running;
     });
     ASSERT_EQ(s.owner, synnax::task::resource_id(echo.key));
 
@@ -2666,7 +2780,7 @@ TEST_F(TaskManagerTest, CommandForUnconfigured) {
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task);
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.message == "configured";
+        return s.details.running;
     });
 }
 
@@ -2860,7 +2974,7 @@ TEST_F(TaskManagerTest, RapidReconfigure) {
     ASSERT_NO_FATAL_FAILURE(create_task(task, rack));
     send_start(client, task, unique_key("start-0"));
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.message == "configured";
+        return s.details.running;
     });
 
     for (int i = 0; i < 5; i++) {
@@ -3712,15 +3826,17 @@ TEST_F(TaskManagerTest, StopRunsAfterAQueuedBootDeploy) {
     );
     EXPECT_EQ(start.message, "Stopped task");
     f->released = true;
-    std::vector<synnax::task::Status> got;
-    WAIT_FOR_TASK_STATUS(streamer, queued, [&](const synnax::task::Status &s) {
-        got.push_back(s);
-        return s.details.cmd == unique_key("queued-stop");
-    });
-    EXPECT_TRUE(std::ranges::any_of(got, [](const synnax::task::Status &s) {
-        return s.message == "Started task";
-    }));
-    EXPECT_NE(got.back().description, "The stop cancelled the start.");
+    const auto stop = WAIT_FOR_TASK_STATUS(
+        streamer,
+        queued,
+        [](const synnax::task::Status &s) {
+            return s.details.cmd == unique_key("queued-stop");
+        }
+    );
+    // The instance that the deploy built answers the stop.
+    EXPECT_EQ(f->configures.load(), 2);
+    EXPECT_EQ(stop.details.config_hash, queued.config_hash);
+    EXPECT_NE(stop.description, "The stop cancelled the start.");
 }
 
 /// @brief it should cancel the start that a worker runs and answer a second start of
@@ -4307,11 +4423,15 @@ protected:
         manager->stop();
         if (thread.joinable()) thread.join();
         manager->close();
-        // A detached worker still uses the manager, so it lives until the binary exits,
-        // as in Rack::~Rack.
-        if (manager->worker_detached()) {
-            [[maybe_unused]] const auto *const leaked = manager.release();
-        }
+        // A detached worker that is still running uses the manager, so the manager
+        // must outlive it.
+        x::defer::defer keep([this] {
+            if (manager->detached_worker_running()) {
+                [[maybe_unused]] const auto *const leaked = manager.release();
+            }
+        });
+        // Each test releases its stuck task when it ends, so a detached worker returns.
+        ASSERT_EVENTUALLY_FALSE(manager->detached_worker_running());
     }
 };
 
@@ -4385,7 +4505,7 @@ TEST_F(ShutdownTest, WithPendingOps) {
         join.wait_for((5 * x::telem::SECOND).chrono()),
         std::future_status::ready
     );
-    EXPECT_FALSE(manager->worker_detached());
+    EXPECT_FALSE(manager->detached_worker_running());
 }
 
 /// @brief Task that blocks forever on stop() - used to test shutdown timeout.
@@ -4480,7 +4600,7 @@ TEST_F(ShutdownTest, TimeoutDetachesStuckWorkers) {
         join.wait_for((3 * x::telem::SECOND).chrono()),
         std::future_status::ready
     );
-    EXPECT_TRUE(manager->worker_detached());
+    EXPECT_TRUE(manager->detached_worker_running());
 }
 
 /// @brief Task that takes a fixed time to stop - used to test parallel stopping.
@@ -4688,7 +4808,32 @@ protected:
             .name = "cut",
             .type = SYNTHETIC_TASK_TYPE,
         };
+        const auto set_ch = ASSERT_NIL_P(
+            this->client->channels.retrieve(synnax::task::SET_CHANNEL)
+        );
+        auto sets = ASSERT_NIL_P(
+            this->client->telem.open_streamer({.channels = {set_ch.key}})
+        );
         ASSERT_NIL(this->rack.tasks.create(task));
+        // The Driver answers a cut start only for a task that it knows is on its rack,
+        // and the Core can send the set of a task after its create returns. Every
+        // streamer gets the frames in one order, so the start reaches the Driver after
+        // the set.
+        const auto set = read_until(
+            sets,
+            [&](const x::telem::Frame &frame) {
+                return std::ranges::any_of(
+                    frame.series->at(0).strings(),
+                    [&](const std::string &meta) {
+                        return x::json::Parser(meta).field<synnax::task::Key>("key") ==
+                               task.key;
+                    }
+                );
+            },
+            x::testutil::DEFAULT_TIMEOUT
+        );
+        ASSERT_NIL(sets.close());
+        ASSERT_TRUE(set) << "The Core sent no set of task " << task.key;
         before_start();
         send_start(this->client, task);
         ASSERT_EVENTUALLY_GE(this->pipe.lost(), 1);
@@ -4696,7 +4841,7 @@ protected:
         EXPECT_TRUE(this->canceler->is_cancelled());
         auto join = std::async(std::launch::async, [&] { this->thread.join(); });
         ASSERT_EQ(join.wait_for(std::chrono::seconds(5)), std::future_status::ready);
-        this->manager->send_cut_statuses(this->client->statuses);
+        this->manager->finish_statuses(this->client->statuses);
         const auto tasks = ASSERT_NIL_P(this->rack.tasks.retrieve(
             synnax::task::Where{},
             synnax::task::RetrieveOptions{.include_status = true}
@@ -5046,34 +5191,26 @@ TEST_F(TaskManagerTest, ControlStateUpdatesPropagate) {
     ASSERT_NIL(rack.tasks.create(task));
     send_start(client, task);
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.variant == synnax::status::VARIANT_SUCCESS &&
-               s.message == "configured";
+        return s.details.running;
     });
 
     auto states = factory_ptr->captured_ctx->control_states();
     ASSERT_NE(states, nullptr);
 
-    auto index_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("ctrl_test_idx"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
     auto data_ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("ctrl_test_data"),
-        x::telem::FLOAT32_T,
-        index_ch.key,
-        false
+        x::telem::FLOAT32_T
     ));
 
     const x::control::Subject writer_sub{"test_writer", "tw-1"};
     const x::control::Subject other_sub{"other", "other-1"};
     auto writer = ASSERT_NIL_P(client->telem.open_writer(
         synnax::framer::WriterConfig{
-            .channels = {index_ch.key, data_ch.key},
+            .channels = {data_ch.key},
             .start = x::telem::Timestamp::now(),
             .authorities = {200},
             .subject = writer_sub,
+            .time_groups = {{data_ch.key}},
         }
     ));
 
@@ -5092,17 +5229,9 @@ TEST_F(TaskManagerTest, ControlStateUpdatesPropagate) {
 /// @brief it should give the task context the control states that writers held before
 /// the manager started.
 TEST_F(TaskManagerTest, RetrievesInitialControlStateOnStart) {
-    auto index_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("initial_state_idx"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
     auto data_ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("initial_state_data"),
-        x::telem::FLOAT32_T,
-        index_ch.key,
-        false
+        x::telem::FLOAT32_T
     ));
 
     const x::control::Subject writer_sub{"initial_writer", "sw-1"};
@@ -5111,10 +5240,11 @@ TEST_F(TaskManagerTest, RetrievesInitialControlStateOnStart) {
     // only the initial retrieve can put it in the mirror.
     auto writer = ASSERT_NIL_P(client->telem.open_writer(
         synnax::framer::WriterConfig{
-            .channels = {index_ch.key, data_ch.key},
+            .channels = {data_ch.key},
             .start = x::telem::Timestamp::now(),
             .authorities = {200},
             .subject = writer_sub,
+            .time_groups = {{data_ch.key}},
         }
     ));
 
@@ -5130,8 +5260,7 @@ TEST_F(TaskManagerTest, RetrievesInitialControlStateOnStart) {
     ASSERT_NIL(rack.tasks.create(task));
     send_start(client, task);
     WAIT_FOR_TASK_STATUS(streamer, task, [](const synnax::task::Status &s) {
-        return s.variant == synnax::status::VARIANT_SUCCESS &&
-               s.message == "configured";
+        return s.details.running;
     });
 
     auto states = factory_ptr->captured_ctx->control_states();
@@ -5323,6 +5452,51 @@ TEST_F(SynnaxContextTest, WritesADeviceStatusWithItsNameAndRack) {
     EXPECT_EQ(stored.status.value().details.rack, rack.key);
 }
 
+/// @brief it should write the status of a CAN bus with the name and rack of the bus.
+TEST_F(SynnaxContextTest, WritesTheStatusOfACANBus) {
+    const auto ctx = std::make_shared<SynnaxContext>(
+        client,
+        std::make_shared<StatusCache>(client->statuses),
+        std::make_shared<DeviceStatusCache>(client, rack.key),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL},
+        nullptr,
+        nullptr,
+        rack.key
+    );
+    synnax::can::bus::Bus bus{
+        .rack = rack.key,
+        .name = "engine",
+        .adapter = synnax::can::bus::SocketcanAdapter{.interface = "can0"},
+    };
+    ASSERT_NIL(client->can.buses.create(bus));
+    const synnax::can::bus::Status status{
+        .variant = synnax::status::VARIANT_ERROR,
+        .message = "Bus off",
+        .time = x::telem::Timestamp::now(),
+        .details =
+            {
+                .bus = bus.key,
+                .connected = true,
+                .state = synnax::can::bus::STATE_BUS_OFF,
+                .error_frames = 5,
+            },
+        .owner = synnax::can::bus::resource_id(bus.key),
+    };
+    ctx->set_device_status(
+        synnax::status::Status<x::json::json>::parse(x::json::Parser(status.to_json()))
+    );
+    ASSERT_NIL(ctx->flush_device_statuses());
+    const auto stored = ASSERT_NIL_P(
+        client->can.buses.retrieve(bus.key, {.include_status = true})
+    );
+    ASSERT_TRUE(stored.status.has_value());
+    EXPECT_EQ(stored.status.value().message, "Bus off");
+    EXPECT_EQ(stored.status.value().name, "engine");
+    EXPECT_EQ(stored.status.value().details.rack, rack.key);
+    EXPECT_EQ(stored.status.value().details.state, synnax::can::bus::STATE_BUS_OFF);
+    EXPECT_EQ(stored.status.value().details.error_frames, 5);
+}
+
 /// @brief it should keep each device status that a task reports until cleared.
 TEST(MockContextTest, KeepsDeviceStatuses) {
     MockContext ctx(nullptr);
@@ -5496,6 +5670,114 @@ TEST_F(TaskManagerTest, RackMoveBackWritesStatusesAgain) {
     });
 }
 
+namespace {
+/// @brief a status set transport that holds the writes of one task until released,
+/// and echoes and records the others.
+class HoldTaskSetClient final : public synnax::status::SetClient {
+    std::mutex mu;
+    std::condition_variable cv;
+    bool released = false;
+    std::vector<synnax::task::Status> statuses;
+
+public:
+    /// @brief the owner whose writes wait. Set it before the first status.
+    synnax::resource::ID held;
+    std::atomic<bool> holding = false;
+
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<::grpc::status::SetResponse, x::errors::Error> send_with(
+        const std::string &,
+        ::grpc::status::SetRequest &req,
+        const freighter::SendOptions &
+    ) override {
+        std::unique_lock lock{this->mu};
+        for (const auto &pb: req.statuses()) {
+            auto [status, err] = synnax::task::Status::from_proto(pb);
+            if (err) return {{}, err};
+            if (status.owner == this->held) {
+                this->holding = true;
+                this->cv.wait(lock, [this] { return this->released; });
+            }
+            this->statuses.push_back(std::move(status));
+        }
+        ::grpc::status::SetResponse res;
+        *res.mutable_statuses() = req.statuses();
+        return {res, x::errors::NIL};
+    }
+
+    /// @returns the statuses of owner that arrived, in order.
+    std::vector<synnax::task::Status> of(const synnax::resource::ID &owner) {
+        std::lock_guard lock{this->mu};
+        std::vector<synnax::task::Status> out;
+        std::ranges::copy_if(this->statuses, std::back_inserter(out), [&](auto &s) {
+            return s.owner == owner;
+        });
+        return out;
+    }
+
+    void release() {
+        {
+            std::lock_guard lock{this->mu};
+            this->released = true;
+        }
+        this->cv.notify_all();
+    }
+};
+}
+
+/// @brief it should write the answer to a start that still waits when the manager
+/// handles the delete of the task, and no status that answers nothing.
+TEST_F(TaskManagerTest, DeleteWritesAWaitingAnswer) {
+    auto held = synnax::task::Task{
+        .rack = rack.key,
+        .name = "held",
+        .type = SYNTHETIC_TASK_TYPE,
+    };
+    auto deleted = synnax::task::Task{
+        .rack = rack.key,
+        .name = "deleted",
+        .type = SYNTHETIC_TASK_TYPE,
+    };
+    const auto transport = std::make_shared<HoldTaskSetClient>();
+    const auto held_client = std::make_shared<synnax::Synnax>(new_test_client());
+    held_client
+        ->statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
+    auto factory = std::make_unique<ContextCaptureFactory>();
+    auto *f = factory.get();
+    manager = std::make_unique<Manager>(
+        rack,
+        held_client,
+        std::move(factory),
+        std::pair{::driver::outbox::testutil::open(client->statuses), x::errors::NIL}
+    );
+    x::defer::defer release([&] { transport->release(); });
+    std::promise<void> started;
+    thread = std::thread([&] { manager->run([&] { started.set_value(); }); });
+    ASSERT_EQ(
+        started.get_future().wait_for(std::chrono::seconds(10)),
+        std::future_status::ready
+    );
+    ASSERT_NIL(rack.tasks.create(held));
+    ASSERT_NIL(rack.tasks.create(deleted));
+    transport->held = synnax::task::resource_id(held.key);
+    send_start(client, held);
+    ASSERT_EVENTUALLY_TRUE(transport->holding.load());
+    const auto ctx = f->captured_ctx;
+    send_start(client, deleted, unique_key("s1"));
+    ASSERT_EVENTUALLY_TRUE(
+        ctx->latest_status(deleted.key).value_or(synnax::task::Status{}).details.running
+    );
+    const auto owner = synnax::task::resource_id(deleted.key);
+    ASSERT_TRUE(transport->of(owner).empty());
+    ASSERT_NIL(rack.tasks.del(deleted.key));
+    ASSERT_EVENTUALLY_TRUE(std::ranges::any_of(transport->of(owner), [](auto &s) {
+        return s.details.cmd == unique_key("s1") && s.details.running;
+    }));
+    for (const auto &s: transport->of(owner))
+        EXPECT_EQ(s.details.cmd, unique_key("s1"));
+}
+
 /// @brief it should not send the status of a deleted task again.
 TEST_F(TaskManagerTest, DeleteDropsStatusFromResend) {
     auto factory = std::make_unique<ContextCaptureFactory>();
@@ -5632,6 +5914,22 @@ public:
         return {std::make_unique<Handle>(this->scripted), x::errors::NIL};
     }
 };
+
+/// @brief returns a client whose streamer reads from stream, and queues the open ack.
+std::shared_ptr<synnax::Synnax> scripted_client(
+    const std::shared_ptr<ScriptedStream> &stream,
+    const synnax::Config &conn = test_client_config()
+) {
+    const auto c = std::make_shared<synnax::Synnax>(conn);
+    c->telem = synnax::framer::Client(
+        std::make_unique<ScriptedStreamerClient>(stream),
+        nullptr,
+        nullptr,
+        c->channels
+    );
+    stream->push({});
+    return c;
+}
 }
 
 /// @brief it should apply a command that arrived before a missed marker, remove a task
@@ -5652,29 +5950,8 @@ TEST_F(TaskManagerTest, MissedTaskChangesSyncTasksInPlace) {
     auto factory = std::make_unique<RunningTaskFactory>();
     auto *f = factory.get();
     const auto stream = std::make_shared<ScriptedStream>();
-    const auto managed = std::make_shared<synnax::Synnax>(new_test_client());
-    managed->telem = synnax::framer::Client(
-        std::make_unique<ScriptedStreamerClient>(stream),
-        nullptr,
-        nullptr,
-        managed->channels
-    );
-    // The open ack.
-    stream->push({});
-    const auto managed_rack = ASSERT_NIL_P(managed->racks.retrieve(rack.key));
-    manager = std::make_unique<Manager>(
-        managed_rack,
-        managed,
-        std::move(factory),
-        std::pair{::driver::outbox::testutil::open(managed->statuses), x::errors::NIL}
-    );
-    std::promise<void> started;
-    thread = std::thread([&] {
-        ASSERT_NIL(manager->run([&] { started.set_value(); }));
-    });
-    ASSERT_EQ(
-        started.get_future().wait_for((5 * x::telem::SECOND).chrono()),
-        std::future_status::ready
+    ASSERT_NO_FATAL_FAILURE(
+        start_manager(std::move(factory), {}, scripted_client(stream))
     );
     ASSERT_EVENTUALLY_EQ(built(*f).size(), 2);
     // The stream never delivers this delete.
@@ -5717,44 +5994,15 @@ TEST_F(TaskManagerTest, MissedTaskChangesSyncTasksInPlace) {
 /// @brief it should read the control state and the rack name again after a missed
 /// marker, so a transfer and a rename that the stream dropped still apply.
 TEST_F(TaskManagerTest, MissedChangesReadControlStateAndRackNameAgain) {
-    auto index_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("missed_ctrl_idx"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
     auto data_ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("missed_ctrl_data"),
-        x::telem::FLOAT32_T,
-        index_ch.key,
-        false
+        x::telem::FLOAT32_T
     ));
     auto factory = std::make_unique<ContextCaptureFactory>();
     auto *f = factory.get();
     const auto stream = std::make_shared<ScriptedStream>();
-    const auto managed = std::make_shared<synnax::Synnax>(new_test_client());
-    managed->telem = synnax::framer::Client(
-        std::make_unique<ScriptedStreamerClient>(stream),
-        nullptr,
-        nullptr,
-        managed->channels
-    );
-    // The open ack.
-    stream->push({});
-    const auto managed_rack = ASSERT_NIL_P(managed->racks.retrieve(rack.key));
-    manager = std::make_unique<Manager>(
-        managed_rack,
-        managed,
-        std::move(factory),
-        std::pair{::driver::outbox::testutil::open(managed->statuses), x::errors::NIL}
-    );
-    std::promise<void> started;
-    thread = std::thread([&] {
-        ASSERT_NIL(manager->run([&] { started.set_value(); }));
-    });
-    ASSERT_EQ(
-        started.get_future().wait_for((5 * x::telem::SECOND).chrono()),
-        std::future_status::ready
+    ASSERT_NO_FATAL_FAILURE(
+        start_manager(std::move(factory), {}, scripted_client(stream))
     );
     ASSERT_NE(f->captured_ctx, nullptr);
     const auto states = f->captured_ctx->control_states();
@@ -5762,10 +6010,11 @@ TEST_F(TaskManagerTest, MissedChangesReadControlStateAndRackNameAgain) {
     const x::control::Subject writer_sub{"missed_writer", "mw-1"};
     auto writer = ASSERT_NIL_P(client->telem.open_writer(
         synnax::framer::WriterConfig{
-            .channels = {index_ch.key, data_ch.key},
+            .channels = {data_ch.key},
             .start = x::telem::Timestamp::now(),
             .authorities = {200},
             .subject = writer_sub,
+            .time_groups = {{data_ch.key}},
         }
     ));
     ASSERT_NIL(client->racks.dispatch(
@@ -5787,43 +6036,28 @@ TEST_F(TaskManagerTest, MissedChangesReadControlStateAndRackNameAgain) {
 /// after a missed marker fails, and end the run with no error when the task sync after
 /// it fails too, so the rack starts another run.
 TEST_F(TaskManagerTest, FailedControlReadOnAMissKeepsTheMirror) {
-    auto index_ch = ASSERT_NIL_P(client->channels.create(
-        make_unique_channel_name("missed_fail_idx"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
     auto data_ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("missed_fail_data"),
-        x::telem::FLOAT32_T,
-        index_ch.key,
-        false
+        x::telem::FLOAT32_T
     ));
     const x::control::Subject writer_sub{"held_writer", "hw-1"};
     const x::control::Subject other_sub{"other", "other-4"};
     // Opened before the manager starts, so the initial read puts it in the mirror.
     auto writer = ASSERT_NIL_P(client->telem.open_writer(
         synnax::framer::WriterConfig{
-            .channels = {index_ch.key, data_ch.key},
+            .channels = {data_ch.key},
             .start = x::telem::Timestamp::now(),
             .authorities = {200},
             .subject = writer_sub,
+            .time_groups = {{data_ch.key}},
         }
     ));
     pipe = std::make_unique<CorePipe>(test_client_config().port);
     auto conn = test_client_config();
     conn.host = "127.0.0.1";
     conn.port = pipe->port;
-    const auto managed = std::make_shared<synnax::Synnax>(conn);
     const auto stream = std::make_shared<ScriptedStream>();
-    managed->telem = synnax::framer::Client(
-        std::make_unique<ScriptedStreamerClient>(stream),
-        nullptr,
-        nullptr,
-        managed->channels
-    );
-    // The open ack.
-    stream->push({});
+    const auto managed = scripted_client(stream, conn);
     auto factory = std::make_unique<ContextCaptureFactory>();
     auto *f = factory.get();
     const auto managed_rack = ASSERT_NIL_P(managed->racks.retrieve(rack.key));
@@ -6034,37 +6268,15 @@ protected:
             conn.host = "127.0.0.1";
             conn.port = pipe->port;
         }
-        const auto managed = std::make_shared<synnax::Synnax>(conn);
-        managed->telem = synnax::framer::Client(
-            std::make_unique<ScriptedStreamerClient>(this->scripted.stream),
-            nullptr,
-            nullptr,
-            managed->channels
-        );
+        const auto managed = scripted_client(this->scripted.stream, conn);
         managed->control = synnax::control::Client(this->scripted.control);
-        // The open ack.
-        this->scripted.stream->push({});
         first();
         auto factory = std::make_unique<ContextCaptureFactory>();
         this->scripted.factory = factory.get();
-        const auto managed_rack = ASSERT_NIL_P(managed->racks.retrieve(rack.key));
-        manager = std::make_unique<Manager>(
-            managed_rack,
-            managed,
+        start_manager(
             std::move(factory),
-            std::pair{
-                ::driver::outbox::testutil::open(managed->statuses),
-                x::errors::NIL
-            },
-            ManagerConfig{.poll_interval = poll_interval}
-        );
-        std::promise<void> started;
-        thread = std::thread([&] {
-            ASSERT_NIL(manager->run([&] { started.set_value(); }));
-        });
-        ASSERT_EQ(
-            started.get_future().wait_for((5 * x::telem::SECOND).chrono()),
-            std::future_status::ready
+            ManagerConfig{.poll_interval = poll_interval},
+            managed
         );
     }
 

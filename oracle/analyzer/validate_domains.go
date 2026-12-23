@@ -64,43 +64,7 @@ func validateOmitRefs(
 			continue
 		}
 		check := func(ref resolution.TypeRef, context string) {
-			var visit func(r resolution.TypeRef)
-			visit = func(r resolution.TypeRef) {
-				for _, arg := range r.TypeArgs {
-					visit(arg)
-				}
-				resolved, ok := r.Resolve(table)
-				if !ok {
-					return
-				}
-				if omit.IsType(resolved, lang) {
-					d := diagnostics.Errorf(
-						nil,
-						"%s generates for %s but %s references %s, which is omitted in %s",
-						t.QualifiedName,
-						lang,
-						context,
-						resolved.QualifiedName,
-						lang,
-					)
-					diag.Report(t.Namespace+".oracle", d)
-					return
-				}
-				if !hasOutput(resolved, lang, table) {
-					d := diagnostics.Errorf(
-						nil,
-						"%s generates for %s but %s references %s, which has no %s "+
-							"output",
-						t.QualifiedName,
-						lang,
-						context,
-						resolved.QualifiedName,
-						lang,
-					)
-					diag.Report(t.Namespace+".oracle", d)
-				}
-			}
-			visit(ref)
+			checkOmitRef(table, lang, diag, t, ref, context)
 		}
 		switch form := t.Form.(type) {
 		case resolution.UnionForm:
@@ -132,6 +96,50 @@ func validateOmitRefs(
 				check(f.Type, "field "+f.Name)
 			}
 		}
+	}
+}
+
+// checkOmitRef reports when ref or one of its type arguments resolves to a type that
+// is omitted in lang or has no output there. context names where t holds ref.
+func checkOmitRef(
+	table *resolution.Table,
+	lang string,
+	diag *diagnostics.Files,
+	t resolution.Type,
+	ref resolution.TypeRef,
+	context string,
+) {
+	for _, arg := range ref.TypeArgs {
+		checkOmitRef(table, lang, diag, t, arg, context)
+	}
+	resolved, ok := ref.Resolve(table)
+	if !ok {
+		return
+	}
+	if omit.IsType(resolved, lang) {
+		d := diagnostics.Errorf(
+			nil,
+			"%s generates for %s but %s references %s, which is omitted in %s",
+			t.QualifiedName,
+			lang,
+			context,
+			resolved.QualifiedName,
+			lang,
+		)
+		diag.Report(t.Namespace+".oracle", d)
+		return
+	}
+	if !hasOutput(resolved, lang, table) {
+		d := diagnostics.Errorf(
+			nil,
+			"%s generates for %s but %s references %s, which has no %s output",
+			t.QualifiedName,
+			lang,
+			context,
+			resolved.QualifiedName,
+			lang,
+		)
+		diag.Report(t.Namespace+".oracle", d)
 	}
 }
 
@@ -286,52 +294,58 @@ func validateFieldOmits(c *analysisCtx, types []resolution.Type) {
 			continue
 		}
 		for _, f := range form.Fields {
-			name := t.QualifiedName + "." + f.Name
-			if omit.IsField(f, "go") {
-				c.report(diagnostics.Errorf(nil,
-					"%s omits go; use @go marshal omit or @go wire omit instead", name,
-				))
-			}
-			if wire := getFieldString(f, "go", "wire"); wire != "" && wire != "omit" {
-				c.report(diagnostics.Errorf(nil,
-					"%s has @go wire %s; the only value is omit", name, wire,
-				))
-			}
-			isKey := key.HasKey(f)
-			if isKey && getFieldString(f, "go", "wire") == "omit" {
-				c.report(diagnostics.Errorf(nil,
-					"%s is a key and cannot carry @go wire omit", name,
-				))
-			}
-			var generating, omitted int
-			for _, lang := range fieldOmitLangs {
-				generates := generatesIn(t, lang)
-				if generates {
-					generating++
-				}
-				if lang == "go" || !omit.IsField(f, lang) {
-					continue
-				}
-				omitted++
-				if isKey {
-					c.report(diagnostics.Errorf(nil,
-						"%s is a key and cannot omit %s", name, lang,
-					))
-				}
-				if !generates {
-					c.report(diagnostics.Errorf(nil,
-						"%s omits %s, but %s does not generate in %s",
-						name, lang, t.QualifiedName, lang,
-					))
-				}
-			}
-			if omitted > 0 && omitted == generating {
-				c.report(diagnostics.Errorf(nil,
-					"%s is omitted in every language %s generates in; remove the field",
-					name, t.QualifiedName,
-				))
-			}
+			validateFieldOmit(c, t, f)
 		}
+	}
+}
+
+// validateFieldOmit errors on an illegal omit of field f of t, as validateFieldOmits
+// describes.
+func validateFieldOmit(c *analysisCtx, t resolution.Type, f resolution.Field) {
+	name := t.QualifiedName + "." + f.Name
+	if omit.IsField(f, "go") {
+		c.report(diagnostics.Errorf(nil,
+			"%s omits go; use @go marshal omit or @go wire omit instead", name,
+		))
+	}
+	if wire := getFieldString(f, "go", "wire"); wire != "" && wire != "omit" {
+		c.report(diagnostics.Errorf(nil,
+			"%s has @go wire %s; the only value is omit", name, wire,
+		))
+	}
+	isKey := key.HasKey(f)
+	if isKey && getFieldString(f, "go", "wire") == "omit" {
+		c.report(diagnostics.Errorf(nil,
+			"%s is a key and cannot carry @go wire omit", name,
+		))
+	}
+	var generating, omitted int
+	for _, lang := range fieldOmitLangs {
+		generates := generatesIn(t, lang)
+		if generates {
+			generating++
+		}
+		if lang == "go" || !omit.IsField(f, lang) {
+			continue
+		}
+		omitted++
+		if isKey {
+			c.report(diagnostics.Errorf(nil,
+				"%s is a key and cannot omit %s", name, lang,
+			))
+		}
+		if !generates {
+			c.report(diagnostics.Errorf(nil,
+				"%s omits %s, but %s does not generate in %s",
+				name, lang, t.QualifiedName, lang,
+			))
+		}
+	}
+	if omitted > 0 && omitted == generating {
+		c.report(diagnostics.Errorf(nil,
+			"%s is omitted in every language %s generates in; remove the field",
+			name, t.QualifiedName,
+		))
 	}
 }
 
@@ -754,24 +768,37 @@ func structComparisonProblems(
 			))
 			continue
 		}
-		prefix := name + " is less than " + lt.Field + ", but "
-		other, ok := lo.Find(fields, func(o resolution.Field) bool {
-			return o.Name == lt.Field
-		})
-		switch {
-		case lt.Field == f.Name:
-			problems = append(problems, prefix+"a field cannot be less than itself")
-		case !ok:
-			problems = append(problems, fmt.Sprintf(
-				"%s%s has no field %s", prefix, t.QualifiedName, lt.Field,
-			))
-		case !isRequiredNumber(f, table) || !isRequiredNumber(other, table):
-			problems = append(problems, prefix+"both must be required numbers")
-		case typeName(f.Type, table) != typeName(other.Type, table):
-			problems = append(problems, prefix+"the two have different types")
+		if p := lessThanProblem(t, f, fields, lt.Field, table); p != "" {
+			problems = append(problems, p)
 		}
 	}
 	return problems
+}
+
+// lessThanProblem returns the problem of the rule that field f of t is less than the
+// field named less, or an empty string when the rule holds. fields are the fields of t.
+func lessThanProblem(
+	t resolution.Type,
+	f resolution.Field,
+	fields []resolution.Field,
+	less string,
+	table *resolution.Table,
+) string {
+	prefix := t.QualifiedName + "." + f.Name + " is less than " + less + ", but "
+	other, ok := lo.Find(fields, func(o resolution.Field) bool {
+		return o.Name == less
+	})
+	switch {
+	case less == f.Name:
+		return prefix + "a field cannot be less than itself"
+	case !ok:
+		return fmt.Sprintf("%s%s has no field %s", prefix, t.QualifiedName, less)
+	case !isRequiredNumber(f, table) || !isRequiredNumber(other, table):
+		return prefix + "both must be required numbers"
+	case typeName(f.Type, table) != typeName(other.Type, table):
+		return prefix + "the two have different types"
+	}
+	return ""
 }
 
 // itemMatches returns the pattern rule for lang that the item type of a list,
@@ -878,26 +905,8 @@ func validatePatternRules(table *resolution.Table, diag *diagnostics.Files) {
 			ref resolution.TypeRef,
 			chain []resolution.Type,
 		) {
-			for _, p := range portablePatternProblems(name, domains, ref, table) {
+			for _, p := range patternProblems(name, domains, ref, chain, table) {
 				report(p)
-			}
-			own := hasPattern(domains)
-			typePattern := validation.TypeRules(chain).Pattern != nil
-			if own && typePattern {
-				report(name + " has a pattern rule, but its type already sets one")
-			}
-			for _, lang := range patternLangs {
-				ownLang := validation.Matches(domains, lang) != nil
-				typeLang := validation.TypeMatches(chain, lang) != nil
-				if (ownLang && (own || typePattern)) || (own && typeLang) {
-					report(fmt.Sprintf(
-						"%s has both a @validate and a @%s validate pattern rule",
-						name, lang,
-					))
-				}
-				if ownLang && typeLang {
-					report(name + " has a pattern rule, but its type already sets one")
-				}
 			}
 		}
 		switch form := t.Form.(type) {
@@ -914,6 +923,43 @@ func validatePatternRules(table *resolution.Table, diag *diagnostics.Files) {
 			}
 		}
 	}
+}
+
+// patternProblems returns the problems of the pattern rules in domains, set on the
+// field or type name of type ref, whose type chain is chain.
+func patternProblems(
+	name string,
+	domains map[string]resolution.Domain,
+	ref resolution.TypeRef,
+	chain []resolution.Type,
+	table *resolution.Table,
+) []string {
+	problems := portablePatternProblems(name, domains, ref, table)
+	own := hasPattern(domains)
+	typePattern := validation.TypeRules(chain).Pattern != nil
+	if own && typePattern {
+		problems = append(
+			problems,
+			name+" has a pattern rule, but its type already sets one",
+		)
+	}
+	for _, lang := range patternLangs {
+		ownLang := validation.Matches(domains, lang) != nil
+		typeLang := validation.TypeMatches(chain, lang) != nil
+		if (ownLang && (own || typePattern)) || (own && typeLang) {
+			problems = append(problems, fmt.Sprintf(
+				"%s has both a @validate and a @%s validate pattern rule",
+				name, lang,
+			))
+		}
+		if ownLang && typeLang {
+			problems = append(
+				problems,
+				name+" has a pattern rule, but its type already sets one",
+			)
+		}
+	}
+	return problems
 }
 
 // validateRuleRanges errors on a field or a type whose merged rules no value can
@@ -1563,4 +1609,108 @@ func validateUnitRules(table *resolution.Table, diag *diagnostics.Files) {
 			}
 		}
 	}
+}
+
+// validateSamplesPerReadRules errors on a malformed max_samples_per_read rule, on one
+// outside a struct, and on one whose named fields do not exist or have the wrong types.
+func validateSamplesPerReadRules(table *resolution.Table, diag *diagnostics.Files) {
+	report := func(t resolution.Type, name, problem string) {
+		diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
+			"%s has a max_samples_per_read rule, but %s", name, problem,
+		))
+	}
+	for _, t := range table.Types {
+		form, isStruct := t.Form.(resolution.StructForm)
+		if isStruct {
+			for _, f := range form.Fields {
+				if _, set := f.Domains["validate"].Expressions.Find(
+					validation.MaxSamplesPerReadRule,
+				); set {
+					report(t, t.QualifiedName+"."+f.Name, "only a struct can have one")
+				}
+			}
+		}
+		rule, err := validation.ParseSamplesPerRead(t.Domains)
+		if err != nil {
+			report(t, t.QualifiedName, err.Error())
+			continue
+		}
+		if rule == nil {
+			continue
+		}
+		if !isStruct {
+			report(t, t.QualifiedName, "only a struct can have one")
+			continue
+		}
+		if len(resolution.NonDefaultedTypeParams(form.TypeParams)) > 0 {
+			report(t, t.QualifiedName, "it has a type parameter with no default")
+			continue
+		}
+		if problem := samplesPerReadProblem(t, *rule, table); problem != "" {
+			report(t, t.QualifiedName, problem)
+		}
+	}
+}
+
+// samplesPerReadProblem returns why rule cannot apply to the struct t, or "" when it
+// can.
+func samplesPerReadProblem(
+	t resolution.Type,
+	rule validation.SamplesPerRead,
+	table *resolution.Table,
+) string {
+	fields := lo.KeyBy(
+		resolution.UnifiedFields(t, table),
+		func(f resolution.Field) string { return f.Name },
+	)
+	for _, name := range []string{rule.SampleRate, rule.StreamRate} {
+		f, ok := fields[name]
+		if !ok {
+			return fmt.Sprintf("%s has no field %s", t.QualifiedName, name)
+		}
+		if f.Optional ||
+			!resolution.IsNumberPrimitive(resolution.PrimitiveBase(f.Type, table)) {
+			return fmt.Sprintf("its rate %s is not a required number field", name)
+		}
+	}
+	items, ok := fields[rule.Items]
+	if !ok {
+		return fmt.Sprintf("%s has no field %s", t.QualifiedName, rule.Items)
+	}
+	if items.Optional || !validation.IsList(items.Type) ||
+		len(items.Type.TypeArgs) == 0 {
+		return fmt.Sprintf("its items %s are not a required T[] field", rule.Items)
+	}
+	if rule.Flag == "" {
+		return ""
+	}
+	item, _, ok := resolution.Dealias(items.Type.TypeArgs[0], table)
+	if !ok {
+		return fmt.Sprintf("the items of %s are not structs or unions", rule.Items)
+	}
+	var shapes [][]resolution.Field
+	switch form := item.Form.(type) {
+	case resolution.StructForm:
+		shapes = [][]resolution.Field{resolution.UnifiedFields(item, table)}
+	case resolution.UnionForm:
+		for _, v := range form.Variants {
+			shapes = append(shapes, resolution.UnifiedVariantFields(item, v, table))
+		}
+	default:
+		return fmt.Sprintf("the items of %s are not structs or unions", rule.Items)
+	}
+	for _, shape := range shapes {
+		flag, ok := lo.Find(
+			shape,
+			func(f resolution.Field) bool { return f.Name == rule.Flag },
+		)
+		if !ok || flag.Optional ||
+			resolution.PrimitiveBase(flag.Type, table) != "bool" {
+			return fmt.Sprintf(
+				"%s does not give each item a required bool field %s",
+				item.QualifiedName, rule.Flag,
+			)
+		}
+	}
+	return ""
 }

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/versions/channel/v0"
+import "schemas/synnax/versions/color/v0"
 import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/project/v3"
 import "schemas/synnax/versions/ranger/v4"
@@ -15,23 +17,43 @@ import "schemas/x/versions/text/v0"
 
 Key = v0.Key
 
-TickType = v5.TickType
-
 Aggregation = v7.Aggregation
 
 Detail = v7.Detail
 
-XAxisKey = v5.XAxisKey
+XAxisKey enum {
+    x1 = "x1" {
+        @doc value "is the x-axis at the bottom of the plot."
+    }
+
+    @doc value "names the x-axis. The x-axis carries a single channel."
+}
 
 YAxisKey = v5.YAxisKey
 
-AxisKey = v5.AxisKey
+AxisKey enum extends XAxisKey, YAxisKey {
+    @doc value "names one of the five fixed plot axes."
+}
 
 Title = v5.Title
 
 Legend = v5.Legend
 
-Channels = v5.Channels
+Channels struct extends v5.Channels {
+    -x2
+    x1 channel.Key? {
+        @doc value    """
+            is the channel rendered on the x1 axis. Absent to plot the lines against
+            time.
+        """
+        @validate min 1
+    }
+
+    @doc value """
+        binds channel keys to each axis. x1 holds a single channel; y1 through y4 carry
+        zero or more channels each.
+    """
+}
 
 ManualBounds = v5.ManualBounds
 
@@ -43,27 +65,131 @@ TimeMode enum {
         @doc value "draws each range from its zero, its start or a custom T0."
     }
 
-    @doc value "selects where an x axis draws the ranges of a line plot."
+    @doc value "selects where a time x-axis draws the ranges of a line plot."
 }
 
-Axis struct extends v5.Axis {
-    bounds    spatial.ClosedBounds? {
+XAxisKind union on type {
+    time {
+        mode TimeMode = absolute {
+            @doc value "selects where the axis draws the ranges."
+        }
+
+        @doc value """
+            plots the lines against time. The x channel is absent or a timestamp
+            channel.
+        """
+    }
+    value {
+        @doc value """
+            plots the lines against the values of the x channel, which is not a
+            timestamp channel.
+        """
+    }
+
+    @doc value  """
+        is what the x-axis plots against. The Core keeps it in step with the data type
+        of the x channel.
+    """
+    @go marshal
+}
+
+XAxis struct {
+    key             XAxisKey              {
+        @doc value "identifies the x-axis."
+    }
+    label           string = "" {
+        @doc value "is the human-readable label rendered along the axis."
+    }
+    label_direction spatial.Direction = spatial.DirectionX {
+        @doc value "is the orientation in which the label text is laid out."
+    }
+    label_level     text.Level = text.LevelSmall {
+        @doc value "is the typography level of the label."
+    }
+    bounds          spatial.ClosedBounds? {
         @doc value """
             is the value-space window of the axis. Absent while both edges are auto. An
             edge whose matching entry in manual_bounds is false is overwritten locally
             on every render; a manual edge is the user-set bound.
         """
     }
-    type
-    time_mode TimeMode?             {
-        @doc value "selects where an x axis draws the ranges. Null is absolute."
+    manual_bounds   ManualBounds = {} {
+        @doc value "controls per-edge manual bound override."
+    }
+    tick_spacing    float64 = 75 {
+        @doc value "is the target pixel distance between adjacent tick marks."
+    }
+    kind            XAxisKind = time {
+        @doc value "is what the axis plots against."
+    }
+
+    @doc value  "is the configuration of the x-axis."
+    @go marshal
+}
+
+YAxis struct {
+    key             YAxisKey              {
+        @doc value "identifies which of the four y-axes this configuration applies to."
+    }
+    label           string = "" {
+        @doc value "is the human-readable label rendered along the axis."
+    }
+    label_direction spatial.Direction = spatial.DirectionY {
+        @doc value "is the orientation in which the label text is laid out."
+    }
+    label_level     text.Level = text.LevelSmall {
+        @doc value "is the typography level of the label."
+    }
+    bounds          spatial.ClosedBounds? {
+        @doc value """
+            is the value-space window of the axis. Absent while both edges are auto. An
+            edge whose matching entry in manual_bounds is false is overwritten locally
+            on every render; a manual edge is the user-set bound.
+        """
+    }
+    manual_bounds   ManualBounds = {} {
+        @doc value "controls per-edge manual bound override."
+    }
+    tick_spacing    float64 = 75 {
+        @doc value "is the target pixel distance between adjacent tick marks."
+    }
+
+    @doc value  "is the configuration of one y-axis."
+    @go marshal
+}
+
+Axes struct {
+    x1 XAxis = { key = XAxisKeyX1 } {
+        @doc value "is the x1 axis configuration."
+    }
+    y1 YAxis = { key = YAxisKeyY1 } {
+        @doc value "is the y1 axis configuration."
+    }
+    y2 YAxis = { key = YAxisKeyY2 } {
+        @doc value "is the y2 axis configuration."
+    }
+    y3 YAxis = { key = YAxisKeyY3 } {
+        @doc value "is the y3 axis configuration."
+    }
+    y4 YAxis = { key = YAxisKeyY4 } {
+        @doc value "is the y4 axis configuration."
+    }
+
+    @doc value  "bundles configuration for all five fixed plot axes."
+    @go marshal
+}
+
+Line struct extends v10.Line {
+    -x_channel
+    key {
+        @doc value """
+            is the line's stable identity, a UUID string. It is a function of the plot's
+            key, the line's y-axis and y-channel, and the x1 channel, so the Core and
+            the Console derive the same key for the same line.
+        """
     }
 }
 
-Axes struct extends v5.Axes {}
-
-Line = v10.Line
-
-Rule = v10.Rule
+Rule struct extends v10.Rule {}
 
 LinePlot struct extends v10.LinePlot {}

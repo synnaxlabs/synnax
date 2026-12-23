@@ -10,12 +10,13 @@
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from synnax.certificate.types_gen import FileCertificate, Key
+from x.sensitive import SensitiveModel
 
 
-class NewStored(BaseModel):
+class NewStored(SensitiveModel):
     """A certificate whose contents the Core stores. The Core reads its details from the
     PEM.
 
@@ -29,7 +30,7 @@ class NewStored(BaseModel):
     name: str
     source: Literal["stored"] = "stored"
     pem: str
-    private_key_pem: str | None = None
+    private_key_pem: str | None = Field(default=None, repr=False)
 
 
 New = Annotated[NewStored | FileCertificate, Field(discriminator="source")]

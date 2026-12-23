@@ -141,12 +141,9 @@ func (s *Service) RequiresLinks(envelope Envelope) (bool, error) {
 // importerOf returns the Importer of envelope and its type, which ResolveType finds
 // when envelope has none.
 func (s *Service) importerOf(envelope Envelope) (Importer, string, error) {
-	typ := envelope.Type
-	if typ == "" {
-		var err error
-		if typ, err = s.ResolveType(envelope); err != nil {
-			return nil, "", err
-		}
+	typ, err := s.ResolveType(envelope)
+	if err != nil {
+		return nil, "", err
 	}
 	s.mu.RLock()
 	importer, ok := s.importers[typ]

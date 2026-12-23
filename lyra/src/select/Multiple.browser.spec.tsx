@@ -82,6 +82,26 @@ describe("Select.Multiple", () => {
     };
   };
 
+  it("should show the missing text of a tag whose key names no item", () => {
+    const { SelectMultiple } = createSelectMultiple(["1", "gone"]);
+    const c = render(
+      <SelectMultiple
+        renderTag={({ key, ...props }) => (
+          <Select.MultipleTag key={key} {...props} missing="Deleted item" />
+        )}
+      />,
+    );
+    expect(c.getByText("First Item")).toBeTruthy();
+    expect(c.getByText("Deleted item")).toBeTruthy();
+    expect(c.queryByText("gone")).toBeNull();
+  });
+
+  it("should show the key of a tag that names no item by default", () => {
+    const { SelectMultiple } = createSelectMultiple(["gone"]);
+    const c = render(<SelectMultiple />);
+    expect(c.getByText("gone")).toBeTruthy();
+  });
+
   it("should render a selection trigger", () => {
     const { SelectMultiple } = createSelectMultiple();
     const c = render(<SelectMultiple />);

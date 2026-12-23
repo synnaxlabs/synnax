@@ -105,7 +105,7 @@ const deployReadChannelZ = z.discriminatedUnion("type", [
 const deviceKeyZ = Task.deviceKeyZ.pipe(labjack.device.keyZ);
 
 export const deployReadConfigZ = labjack.readConfigZ
-  .extend({
+  .safeExtend({
     device: deviceKeyZ,
     channels: z
       .array(deployReadChannelZ)

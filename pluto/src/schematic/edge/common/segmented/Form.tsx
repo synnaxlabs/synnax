@@ -9,30 +9,28 @@
 
 import "@/schematic/edge/common/segmented/Segmented.css";
 
-import type { color, schematic } from "@synnaxlabs/client";
+import type { schematic } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Form as Base } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
-import { deep, type xy } from "@synnaxlabs/x";
+import { deep } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
 
+import { Channel } from "@/channel";
 import { CSS } from "@/css";
+import { changeVariant, states } from "@/schematic/edge/common/segmented/states";
 import type { Variant } from "@/schematic/edge/registry";
+import { Flow } from "@/schematic/flow";
 import { Form as NodeForm } from "@/schematic/node/common/form";
+import { Label } from "@/schematic/node/common/label";
+import { Properties } from "@/vis/properties";
+import { Staleness } from "@/vis/staleness";
 
-const path = deep.path<{
-  strokeColor?: color.Ref;
-  strokeWidth: number;
-  variant: Variant;
-  bends: xy.XY[];
-  segments: schematic.Segment[];
-  label: schematic.EdgeLabel;
-}>();
-
-const LABEL_INPUT_PROPS: Partial<Input.TextProps> = { selectOnFocus: true };
+const path = deep.path<schematic.SegmentedEdgeConfig & { variant: Variant }>();
 
 /** Props for the input of a line's width. */
 export const WIDTH_INPUT_PROPS: Partial<Input.NumericProps> = {
@@ -59,6 +57,8 @@ export const SelectVariant = (props: SelectVariantProps): ReactElement => (
     <Select.Item itemKey="jacketed">Jacketed</Select.Item>
     <Select.Item itemKey="connection">Connection</Select.Item>
     <Select.Item itemKey="capillary">Capillary</Select.Item>
+    <Select.Item itemKey="vacuum">Vacuum</Select.Item>
+    <Select.Item itemKey="power">Power</Select.Item>
     <Select.Item itemKey="electric">Electric signal</Select.Item>
     <Select.Item itemKey="pneumatic">Pneumatic signal</Select.Item>
     <Select.Item itemKey="hydraulic">Hydraulic signal</Select.Item>
@@ -119,14 +119,21 @@ const Route = (): ReactElement => {
   return <RouteSection manual={drawn || dragged} onReset={handleReset} />;
 };
 
-/** Edits a line: its type, color, and width, its label, and its path. */
-export const Form = (): ReactElement => (
-  <Base.Sections x>
-    <Base.Section title="Style">
-      <Base.Field path={path.variant} label="Type" padHelpText={false}>
-        {(p) => <SelectVariant {...p} />}
-      </Base.Field>
-      <NodeForm.ColorField path={path.strokeColor} label="Color" />
+const Style = (): ReactElement => {
+  const ctx = Base.useContext<typeof schematic.edgeConfigZ>();
+  const variant = Base.useFieldValue(path.variant);
+  const handleChange = (next: Variant): void => {
+    const config = ctx.value();
+    Base.setChanged(ctx, path, config, changeVariant(config, next));
+  };
+  return (
+    <Base.Section title="Line style">
+      <Input.Item label="Type" padHelpText={false}>
+        <SelectVariant value={variant} onChange={handleChange} />
+      </Input.Item>
+      {variant !== "vacuum" && (
+        <NodeForm.ColorField path={path.strokeColor} label="Color" />
+      )}
       <Base.NumericField
         path={path.strokeWidth}
         label="Width"
@@ -134,19 +141,105 @@ export const Form = (): ReactElement => (
         inputProps={WIDTH_INPUT_PROPS}
       />
     </Base.Section>
-    <Base.Section title="Label">
-      <Base.TextField
-        path={path.label.text}
-        label="Text"
-        padHelpText={false}
-        inputProps={LABEL_INPUT_PROPS}
-      />
-      <Base.Field path={path.label.level} label="Size" padHelpText={false}>
-        {({ value, onChange }) => (
-          <Select.Text.Level value={value} onChange={onChange} />
-        )}
-      </Base.Field>
+  );
+};
+
+interface NumberSourceProps {
+  state: schematic.symbol.NumberState;
+}
+
+const NumberSource = ({ state }: NumberSourceProps): ReactElement => {
+  const [binding, onChange] = NodeForm.useBinding(state.key);
+  const channel = binding.source?.type === "channel" ? binding.source.key : undefined;
+  const { data: dataType } = Channel.useResultDataType(
+    channel == null ? null : { key: channel },
+  );
+  // On moves the line at its nominal rate, so a state channel needs no nominal.
+  const rated = dataType == null || !Flow.showsState(dataType);
+  return (
+    <Base.Section
+      title={state.name}
+      actions={rated && <NodeForm.ResetNominal binding={binding} onChange={onChange} />}
+    >
+      <NodeForm.SourceField binding={binding} onChange={onChange} />
+      {rated && (
+        <NodeForm.NominalField
+          value={binding.bounds?.upper ?? state.bounds.upper}
+          onChange={(bounds) => onChange({ bounds })}
+        />
+      )}
     </Base.Section>
-    <Route />
-  </Base.Sections>
+  );
+};
+
+interface EnumerationSourceProps {
+  state: schematic.symbol.EnumerationState;
+}
+
+const EnumerationSource = ({ state }: EnumerationSourceProps): ReactElement => {
+  const [binding, onChange] = NodeForm.useBinding(state.key);
+  return (
+    <Base.Section title={state.name}>
+      <NodeForm.SourceField
+        binding={binding}
+        onChange={onChange}
+        enumeration={state.enumeration}
+        localDefault={state.default}
+      />
+    </Base.Section>
+  );
+};
+
+const Telemetry = (): ReactElement => {
+  const inputs = states(Base.useFieldValue(path.variant));
+  return (
+    <Base.Sections x>
+      {inputs.map((state) =>
+        state.type === "number" ? (
+          <NumberSource key={state.key} state={state} />
+        ) : (
+          <EnumerationSource key={state.key} state={state} />
+        ),
+      )}
+      <Base.Section title="Staleness">
+        <Staleness.TimeoutField />
+      </Base.Section>
+    </Base.Sections>
+  );
+};
+
+export const Form = ({ tab, onTabChange }: Properties.SelectionProps): ReactElement => (
+  <Properties.Tabs
+    tabs={["style", "label", "telemetry", "arrange"]}
+    tab={tab}
+    onTabChange={onTabChange}
+  >
+    <Tabs.Content itemKey="style">
+      <Base.Sections x>
+        <Style />
+      </Base.Sections>
+    </Tabs.Content>
+    <Tabs.Content itemKey="label">
+      <Base.Sections x>
+        <Base.Section title="Label">
+          <Label.NameField />
+          <Label.TextField path={path.label.text} />
+          <Label.ShowField path={path.label.hidden} />
+          <Base.Field path={path.label.level} label="Size" padHelpText={false}>
+            {({ value, onChange }) => (
+              <Select.Text.Level value={value} onChange={onChange} />
+            )}
+          </Base.Field>
+        </Base.Section>
+      </Base.Sections>
+    </Tabs.Content>
+    <Tabs.Content itemKey="telemetry">
+      <Telemetry />
+    </Tabs.Content>
+    <Tabs.Content itemKey="arrange">
+      <Base.Sections x>
+        <Route />
+      </Base.Sections>
+    </Tabs.Content>
+  </Properties.Tabs>
 );

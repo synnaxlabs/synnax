@@ -13,7 +13,6 @@ package device
 
 import (
 	"context"
-	"strconv"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -23,9 +22,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/labjack/device/pb"
 	svcdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	devicepb "github.com/synnaxlabs/synnax/pkg/service/labjack/device/pb"
-	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/common"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -111,20 +109,11 @@ func (dispatchRequestTranslator) Backward(
 ) (device.DispatchRequest, error) {
 	key, err := uuid.Parse(req.Key)
 	if err != nil {
-		return device.DispatchRequest{}, validate.PathedError(
-			errors.Wrap(validate.ErrValidation, err.Error()),
-			"key",
-		)
+		return device.DispatchRequest{}, common.Invalid(err, "key")
 	}
-	acts := make([]svcdevice.Action, len(req.Actions))
-	for i, b := range req.Actions {
-		if err = json.Codec.Decode(b, &acts[i]); err != nil {
-			return device.DispatchRequest{}, validate.PathedError(
-				errors.Wrap(validate.ErrValidation, err.Error()),
-				"actions",
-				strconv.Itoa(i),
-			)
-		}
+	acts, err := common.DecodeActions[svcdevice.Action](req.Actions)
+	if err != nil {
+		return device.DispatchRequest{}, err
 	}
 	return device.DispatchRequest{
 		Key:         key,

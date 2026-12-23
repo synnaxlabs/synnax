@@ -37,10 +37,12 @@ func newCalculatedFilters(
 	return calculatedFilters{in: in, out: gorp.Not(in)}
 }
 
-func matchCalculated(r Retrieve) gorp.Filter[Key, *Channel] { return r.calculated.in }
+func matchCalculated(r Retrieve) gorp.Filter[Key, *Channel] {
+	return r.filters.calculated.in
+}
 
 func matchNotCalculated(r Retrieve) gorp.Filter[Key, *Channel] {
-	return r.calculated.out
+	return r.filters.calculated.out
 }
 
 // MatchCalculated returns a filter for the channels that calculations write when

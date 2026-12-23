@@ -282,8 +282,7 @@ func (s *Service) attachStatuses(
 	return nil
 }
 
-// DispatchRequest carries an action sequence to apply to one calculation. DispatchKey
-// is echoed on the broadcast so the sender recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one calculation.
 type DispatchRequest = actions.DispatchRequest[calculation.Key, calculation.Action]
 
 // DispatchResponse holds the actions that the Core adds to a dispatch, such as a set of

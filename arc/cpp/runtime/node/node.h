@@ -39,6 +39,11 @@ struct Cycle {
     /// @brief Indicates what triggered this scheduler run.
     /// Time-based nodes should only fire when reason is TimerTick.
     RunReason reason;
+    /// @brief true in the first cycle of a step.
+    bool first = true;
+    /// @brief true when a later cycle of the same step can give more of its input. A
+    /// node that pairs samples of several inputs waits for the last one.
+    bool more = false;
 };
 
 /// @brief a time at which a timer node must run.

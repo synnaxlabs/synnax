@@ -10,9 +10,9 @@
 import type { license as client } from "@synnaxlabs/client";
 
 import type { schema } from "@/server/db";
+import { bind } from "@/server/license/fingerprint";
 
 export const CLAIMS_VERSION = 1;
-export const FINGERPRINT_SCHEME = 1;
 
 const EDITION_CODES: Record<schema.Edition, client.Edition> = {
   desktop: "d",
@@ -23,23 +23,33 @@ export interface BuildArgs {
   license: schema.License;
   /** Machine fingerprints to bind the license key to. Empty for a floating key. */
   fingerprint: string[];
+  /** scheme is the key's fingerprint scheme. Defaults to what the fingerprint asks. */
+  scheme?: number;
   now: Date;
 }
 
 const seconds = (date: Date): number => Math.floor(date.getTime() / 1000);
 
 /** build assembles the claim set a Core verifies from a stored license. */
-export const build = ({ license, fingerprint, now }: BuildArgs): client.License => ({
-  jti: license.key,
-  iat: seconds(now),
-  exp: license.expiresAt == null ? undefined : seconds(license.expiresAt),
-  claimsVersion: CLAIMS_VERSION,
-  organization: license.organization,
-  edition: EDITION_CODES[license.edition],
-  fingerprints: fingerprint,
-  fingerprintScheme: FINGERPRINT_SCHEME,
-  machines: license.nodes,
-  channels: license.channels,
-  maxVersion: license.maxVersion ?? undefined,
-  required: [],
-});
+export const build = ({
+  license,
+  fingerprint,
+  scheme: keyScheme,
+  now,
+}: BuildArgs): client.License => {
+  const { scheme, hashes } = bind(fingerprint, keyScheme);
+  return {
+    jti: license.key,
+    iat: seconds(now),
+    exp: license.expiresAt == null ? undefined : seconds(license.expiresAt),
+    claimsVersion: CLAIMS_VERSION,
+    organization: license.organization,
+    edition: EDITION_CODES[license.edition],
+    fingerprints: hashes,
+    fingerprintScheme: scheme,
+    machines: license.nodes,
+    channels: license.channels,
+    maxVersion: license.maxVersion ?? undefined,
+    required: [],
+  };
+};

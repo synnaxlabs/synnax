@@ -20,7 +20,7 @@ import { deep, strings } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useState } from "react";
 import * as z from "zod";
 
-import { read } from "@/server/license/fingerprint";
+import { countAdapters, read } from "@/server/license/fingerprint";
 import { MAX_NAME_LENGTH } from "@/server/license/limits";
 import type { Held, Owned } from "@/server/license/list";
 import { post, save } from "@/ui/api";
@@ -319,7 +319,7 @@ const Fields = ({
             <Fingerprint />
           ) : (
             <Received
-              count={machine?.fingerprint.length ?? 0}
+              count={countAdapters(machine?.fingerprint ?? [])}
               onChange={() => setEditing(true)}
             />
           )}
@@ -407,7 +407,7 @@ const Fingerprint = (): ReactElement => {
   const text = Form.useFieldValue(path.fingerprint) ?? "";
   let found: string | null = null;
   try {
-    found = adapters(read(text).length);
+    found = adapters(countAdapters(read(text)));
   } catch {
     // The field reports the problem when the form is submitted.
   }

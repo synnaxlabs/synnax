@@ -299,7 +299,8 @@ var _ = Describe("Range alias drop", func() {
 })
 
 var _ = Describe("Metrics upgrade", func() {
-	It("Should keep every metrics channel in the Metrics group", func(ctx SpecContext) {
+	It("Should keep every metrics channel but the index of the calculated one in the "+
+		"Metrics group", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		legacyDB := gorp.Wrap(n.DB.KV(), gorp.WithCodec(msgpack.Codec))
 		prefix := fmt.Sprintf("sy_node_%s_metrics_", n.Identity.HostKey)
@@ -323,8 +324,6 @@ var _ = Describe("Metrics upgrade", func() {
 			[]distchannel.Channel{idx},
 			MustSucceed(n.Channel.Allocate(ctx, data))...,
 		)
-		Expect(n.Storage.TS.CreateChannel(ctx, distchannel.ToStorage(stored)...)).
-			To(Succeed())
 		calcIdx := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{{
 			Name:        prefix + "total_size_gb_time",
 			Leaseholder: node.KeyFree,
@@ -395,7 +394,15 @@ var _ = Describe("Metrics upgrade", func() {
 			)...)).
 			Entries(&chs).
 			Exec(ctx, n.DB)).To(Succeed())
-		Expect(chs).To(HaveLen(len(records)))
+		names := append(
+			lo.Map(
+				stored,
+				func(ch distchannel.Channel, _ int) string { return ch.Name },
+			),
+			calc.Name,
+		)
+		Expect(lo.Map(chs, func(ch channel.Channel, _ int) string { return ch.Name })).
+			To(ConsistOf(names))
 		for _, ch := range chs {
 			Expect(ch.Group).To(HaveValue(Equal(metrics.Key)), ch.Name)
 		}

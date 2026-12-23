@@ -27,12 +27,7 @@ import (
 	"go.lsp.dev/uri"
 )
 
-// defaultNewRoot builds an STL-populated root with no dynamic resolver.
-// Used as the default for test servers that don't override NewRoot.
-func defaultNewRoot() *symbol.Symbol {
-	root := symbol.NewRoot(nil, stl.NewSymbols())
-	return root
-}
+func defaultNewRoot() *symbol.Symbol { return symbol.NewRoot(nil, stl.NewSymbols()) }
 
 // NewModuleRoot builds an STL-populated root that imports the user modules in
 // sources, keyed by import path.
@@ -58,11 +53,7 @@ func NewModuleRoot(sources map[string]string) *symbol.Symbol {
 // is applied that builds an STL-populated root with no dynamic resolver.
 func SetupTestServer(cfgs ...lsp.Config) (*lsp.Server, uri.URI) {
 	ginkgo.GinkgoHelper()
-	cfgs = withDefaultNewRoot(cfgs)
-	server := xutil.MustSucceed(lsp.New(cfgs...))
-	xutil.StartRun(server.Run)
-	docURI := uri.URI("file:///test.arc")
-	server.SetClient(&testutil.MockClient{})
+	server, docURI, _ := SetupTestServerWithClient(cfgs...)
 	return server, docURI
 }
 
@@ -83,10 +74,8 @@ func SetupTestServerWithClient(
 }
 
 func withDefaultNewRoot(cfgs []lsp.Config) []lsp.Config {
-	for _, c := range cfgs {
-		if c.NewRoot != nil {
-			return cfgs
-		}
+	if slices.ContainsFunc(cfgs, func(c lsp.Config) bool { return c.NewRoot != nil }) {
+		return cfgs
 	}
 	return append(cfgs, lsp.Config{NewRoot: defaultNewRoot})
 }

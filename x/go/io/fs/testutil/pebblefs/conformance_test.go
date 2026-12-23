@@ -99,6 +99,7 @@ type crashTarget struct {
 }
 
 func crashTargets() map[string]crashTarget {
+	GinkgoHelper()
 	mem := vfs.NewCrashableMem()
 	disk := MustSucceed(fault.New(fault.Config{}))
 	return map[string]crashTarget{

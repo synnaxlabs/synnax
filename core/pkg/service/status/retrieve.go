@@ -147,7 +147,7 @@ func MatchNames[D any](names ...string) Filter[D] {
 				}
 				// Scan when the index failed to populate, as an index Filter does.
 				var matches []Status[D]
-				if err = gorp.BindValues(gorp.NewRetrieve[Key, *Status[D]]().
+				if err := gorp.BindValues(gorp.NewRetrieve[Key, *Status[D]]().
 					Where(named), &matches).
 					Exec(ctx, ctx.Snapshot); err != nil {
 					return nil, err
