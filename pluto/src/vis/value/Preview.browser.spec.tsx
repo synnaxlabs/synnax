@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { SyntheticCore } from "@synnaxlabs/client/testutil";
+import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { Rate, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
-import { render } from "vitest-browser-react";
 
 import { telemTest } from "@/telem/aether/testutil";
 import { createSynnaxWrapper } from "@/testutil";
@@ -52,7 +52,7 @@ const setup = async ({
     additionalRegistry: { ...canvas.REGISTRY, ...value.REGISTRY },
     telemFactories: [telemTest.createRemoteFactory(core)],
   });
-  const screen = await render(
+  const screen = await renderThemed(
     <Wrapper>
       <div data-testid="parent" style={{ ...SIZE, height }}>
         <Canvas.Canvas webgl={false} style={{ width: "100%", height: "100%" }}>
