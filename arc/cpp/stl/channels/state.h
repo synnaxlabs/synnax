@@ -10,11 +10,13 @@
 #pragma once
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <limits>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -137,11 +139,14 @@ class State {
         /// @brief counts every series the program ingested for the channel. A reset
         /// keeps it, so an ingest number never repeats.
         std::uint64_t ingested = 0;
-        /// @brief counts the series ingested since the last clear_reads.
+        /// @brief counts the series ingested since the last clear_reads, and one that
+        /// waited for its time when the time came beside a new series.
         std::uint64_t added = 0;
         /// @brief is true once ingest recorded a truncation of the channel. A reset
         /// clears it.
         bool truncated = false;
+        /// @brief true while the series that the last clear_reads kept has no time.
+        bool waits = false;
     };
 
     /// @brief holds the sample counts of a channel's body writes and timestamped writes
@@ -209,6 +214,8 @@ class State {
     /// @brief returns the held time of the clock of ser that holds its alignments, one
     /// with those alignments alone first, or null for none.
     [[nodiscard]] const x::telem::Series *held_time(const x::telem::Series &ser) const;
+    /// @brief drops each time that clear_reads does not keep.
+    void clear_times();
 
     /// @brief the truncations since the last take_truncations.
     std::vector<Truncation> truncations;
@@ -436,12 +443,26 @@ public:
     /// takes as its arrival.
     void clear_reads(x::telem::Timestamp now);
 
-    /// @brief returns true if the newest series of a channel is on clock.
-    [[nodiscard]] bool reads_clock(types::ChannelKey clock) const;
+    /// @brief keeps the times of frame, which holds no series, for samples that come
+    /// later. Of each clock it keeps the times that clear_reads does.
+    void hold(const x::telem::Frame &frame);
+
+    /// @brief finds the times that the newest series of the channels can use.
+    /// @param times the times of a frame.
+    /// @param by_clock the positions in times to look at, in the order of their clocks.
+    /// @param used takes the position of each time on the clock of such a series, once.
+    /// @returns true if one of them times a series that has no time yet, so that the
+    /// next cycle can use the series.
+    [[nodiscard]] bool use_times(
+        const std::vector<x::telem::GroupTime> &times,
+        std::span<const std::size_t> by_clock,
+        std::vector<std::size_t> &used
+    ) const;
 
     /// @brief returns the most series that ingest added to one channel since the last
-    /// clear_reads. A source gives one series of its channel each cycle, so after that
-    /// many cycles each source has given all of them.
+    /// clear_reads, with one that waited for its time until then. A source gives one
+    /// series of its channel each cycle, so after that many cycles each source has
+    /// given all of them.
     [[nodiscard]] std::uint64_t most_added() const { return this->most; }
 
     /// @brief makes each source give all of its series at once until the next

@@ -146,6 +146,11 @@ private:
         missing = std::make_shared<std::vector<MissingInputs>>();
     /// @brief true once the missing warning holds the state of this open.
     bool missing_sent = false;
+    /// @brief the positions of the times with no group in the frame of the running
+    /// compute, in the order of their clocks.
+    std::vector<size_t> by_clock;
+    /// @brief the positions of the times that the running calculation can use.
+    std::vector<size_t> uses;
 
     /// @brief returns the key of the clock that a calculation of channel has when no
     /// input leads all of its outputs: the key of the channel in its Core. No channel
@@ -742,12 +747,21 @@ public:
     /// @brief adds to frame the series of each calculated channel that its inputs in
     /// frame let it compute, and the time of each to the times of frame. A calculation
     /// reads the series that the ones before it added. A calculation with no input in
-    /// frame does not run, unless frame holds a time for its inputs or its time to wake
-    /// has come.
+    /// frame does not run, unless frame holds the time that an input waits for or its
+    /// time to wake has come.
     void compute(x::telem::Frame &frame) {
         this->used = true;
         auto changed = false;
         auto any_output = false;
+        this->by_clock.clear();
+        if (frame.has_times()) {
+            const auto &times = *frame.times;
+            for (size_t i = 0; i < times.size(); i++)
+                if (times[i].group == x::telem::NO_GROUP) this->by_clock.push_back(i);
+            std::ranges::sort(this->by_clock, {}, [&times](const size_t i) {
+                return std::pair(times[i].series.clock, i);
+            });
+        }
         for (size_t i = 0; i < this->modules.size(); i++) {
             auto &m = this->modules[i];
             const auto &reads = m.reads;
@@ -758,22 +772,31 @@ public:
                     read = true;
                     break;
                 }
-            const auto uses = [&m](const x::telem::GroupTime &t) {
-                return t.group == x::telem::NO_GROUP &&
-                       m.runtime->reads_clock(t.series.clock);
-            };
-            if (!read &&
-                (!frame.has_times() || !std::ranges::any_of(*frame.times, uses)))
+            auto &uses = this->uses;
+            uses.clear();
+            const auto completes = !this->by_clock.empty() && m.runtime->use_times(
+                                                                  *frame.times,
+                                                                  this->by_clock,
+                                                                  uses
+                                                              );
+            if (!read && !completes) {
+                if (uses.empty()) continue;
+                x::telem::Frame held;
+                for (const auto j: uses) {
+                    const auto &t = (*frame.times)[j];
+                    held.emplace_time(t.group, t.series.shallow_copy());
+                }
+                m.runtime->hold(held);
                 continue;
+            }
             follow_primary(m, frame);
             auto in = frame.keep([&reads](const ::arc::types::ChannelKey key) {
                 return reads.contains(key);
             });
             // The times of samples in other frames.
-            if (frame.has_times())
-                for (const auto &t: *frame.times)
-                    if (!in.timed_by(t) && uses(t))
-                        in.emplace_time(t.group, t.series.shallow_copy());
+            for (const auto j: uses)
+                if (const auto &t = (*frame.times)[j]; !in.timed_by(t))
+                    in.emplace_time(t.group, t.series.shallow_copy());
             if (m.primary == 0 && m.clock != 0) this->name_groups(in);
             auto &missing = (*this->missing)[i];
             missing.clear();

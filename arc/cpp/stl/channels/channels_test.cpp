@@ -1303,6 +1303,82 @@ TEST(ChannelStateTest, FlushInto_DropsTheStampsOfAClockThatEveryChannelLeft) {
     EXPECT_FALSE(write(8, 1, false));
 }
 
+/// @brief it should count a series that waited in the ingest that brings its time
+/// beside a new series, once.
+TEST(ChannelStateTest, MostAdded_CountsASeriesThatWaited) {
+    auto channel_state = state_of(
+        std::vector<Digest>{{.key = 1, .data_type = ::x::telem::FLOAT32_T}}
+    );
+    const auto ingest = [&](const std::vector<std::uint32_t> &samples,
+                            const std::vector<std::uint32_t> &times) {
+        ::x::telem::Frame frame;
+        const auto at = [](::x::telem::Series series, const std::uint32_t sample) {
+            series = clocked(std::move(series), 8);
+            series.alignment = ::x::telem::Alignment(0, sample);
+            return series;
+        };
+        for (const auto s: samples)
+            frame.emplace(1, at(::x::telem::Series(1.0f), s));
+        for (const auto s: times)
+            frame.emplace_time(
+                ::x::telem::NO_GROUP,
+                at(::x::telem::Series(static_cast<int64_t>(100)), s)
+            );
+        channel_state.ingest(frame);
+        return channel_state.most_added();
+    };
+    EXPECT_EQ(ingest({0}, {}), 1);
+    channel_state.clear_reads(FLUSH_NOW);
+    EXPECT_EQ(ingest({1}, {1}), 1) << "the time of the first series is missing";
+    channel_state.clear_reads(FLUSH_NOW);
+    EXPECT_EQ(ingest({2}, {}), 1);
+    channel_state.clear_reads(FLUSH_NOW);
+    EXPECT_EQ(ingest({3}, {2, 3}), 2);
+    EXPECT_EQ(ingest({4}, {4}), 3);
+    channel_state.clear_reads(FLUSH_NOW);
+    EXPECT_EQ(ingest({5}, {5}), 1);
+}
+
+/// @brief it should find each time on the clock of a newest series once, and tell
+/// whether one of them times a series that waits.
+TEST(ChannelStateTest, UseTimes_FindsTheTimesOfTheNewestSeries) {
+    auto channel_state = state_of(
+        std::vector<Digest>{
+            {.key = 1, .data_type = ::x::telem::FLOAT32_T},
+            {.key = 2, .data_type = ::x::telem::FLOAT32_T},
+        }
+    );
+    std::vector<::x::telem::GroupTime> times;
+    const auto add = [&times](const std::uint32_t clock, const std::uint32_t sample) {
+        auto time = clocked(::x::telem::Series(static_cast<int64_t>(100)), clock);
+        time.alignment = ::x::telem::Alignment(0, sample);
+        times.push_back({.group = ::x::telem::NO_GROUP, .series = std::move(time)});
+    };
+    add(9, 0);
+    add(8, 5);
+    add(8, 0);
+    add(7, 0);
+    const std::vector<size_t> by_clock{3, 1, 2, 0};
+    std::vector<size_t> used{42};
+    EXPECT_FALSE(channel_state.use_times(times, by_clock, used));
+    EXPECT_TRUE(used.empty());
+    for (const auto key: {1U, 2U})
+        channel_state.ingest(
+            ::x::telem::Frame(key, clocked(::x::telem::Series(1.0f), 8))
+        );
+    EXPECT_TRUE(channel_state.use_times(times, by_clock, used));
+    EXPECT_EQ(used, (std::vector<size_t>{1, 2}));
+    EXPECT_FALSE(channel_state.use_times(times, std::vector<size_t>{1}, used))
+        << "the time holds no sample that waits";
+    EXPECT_EQ(used, std::vector<size_t>{1});
+    ::x::telem::Frame late;
+    late.emplace_time(times[2].group, times[2].series.shallow_copy());
+    channel_state.hold(late);
+    EXPECT_FALSE(channel_state.use_times(times, by_clock, used))
+        << "each series has its time";
+    EXPECT_EQ(used, (std::vector<size_t>{1, 2}));
+}
+
 /// @brief it should make the arrival stamps of a series once and give the same ones on
 /// each ask, until a reset drops the series.
 TEST(ChannelStateTest, TimeOf_MakesArrivalStampsOnce) {

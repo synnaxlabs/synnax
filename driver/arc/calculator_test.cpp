@@ -435,7 +435,8 @@ synnax::arc::Calculation time_of_calculation(
 Calculator load_local(
     const std::vector<synnax::arc::Calculation> &calculations,
     ::arc::runtime::scheduler::ErrorHandler on_error =
-        ::arc::runtime::scheduler::noop_handler
+        ::arc::runtime::scheduler::noop_handler,
+    x::telem::NowFunc now = nullptr
 ) {
     const ::arc::runtime::Config cfg{
         .retrieve_channels = [](const std::vector<::arc::types::ChannelKey> &keys)
@@ -467,6 +468,7 @@ Calculator load_local(
                 found.push_back(all.at(key));
             return {found, x::errors::NIL};
         },
+        .now = std::move(now),
         .report = [](const std::string &, const std::string &) {},
     };
     return ASSERT_NIL_P(
@@ -560,16 +562,17 @@ TEST(CalculatorClockTest, ComputesAnInputWhoseTimeCameBefore) {
     auto first = base_frame();
     calculator.compute(first);
     ASSERT_TRUE(first.contains(CALC));
-    const auto on_clock = [](x::telem::Series series) {
+    const auto on_clock = [](x::telem::Series series, const std::uint32_t sample = 4) {
         series.clock = CLOCK;
-        series.alignment = x::telem::Alignment(1, 3);
+        series.alignment = x::telem::Alignment(1, sample);
         return series;
     };
     x::telem::Frame times;
-    times.emplace_time(
-        x::telem::NO_GROUP,
-        on_clock(x::telem::Series(static_cast<std::int64_t>(400)))
-    );
+    for (const auto sample: {3U, 4U})
+        times.emplace_time(
+            x::telem::NO_GROUP,
+            on_clock(x::telem::Series(static_cast<std::int64_t>(100) * sample), sample)
+        );
     calculator.compute(times);
     EXPECT_FALSE(times.contains(CALC));
     x::telem::Frame data(BASE, on_clock(x::telem::Series(4.0)));
@@ -577,6 +580,65 @@ TEST(CalculatorClockTest, ComputesAnInputWhoseTimeCameBefore) {
     ASSERT_TRUE(data.contains(CALC));
     EXPECT_EQ(data.at<double>(CALC, 0), -4.0);
     EXPECT_EQ(times_of(data, CALC), std::vector<std::int64_t>{400});
+}
+
+/// @brief it should run no cycle for a time that no input waits for, and one for the
+/// time that an input waits for.
+TEST(CalculatorClockTest, RunsNoCycleForATimeThatNoInputWaitsFor) {
+    int cycles = 0;
+    auto calculator = load_local(
+        {calculation(BASE, CALC, "neg")},
+        ::arc::runtime::scheduler::noop_handler,
+        // The runtime reads the clock once a cycle.
+        [&cycles] {
+            cycles++;
+            return x::telem::Timestamp::now();
+        }
+    );
+    const auto cycles_of = [&](x::telem::Frame &frame) {
+        const auto before = cycles;
+        calculator.compute(frame);
+        return cycles - before;
+    };
+    const auto time_at = [](const std::uint32_t sample) {
+        x::telem::Series time(static_cast<std::int64_t>(100) * (sample + 1));
+        time.clock = CLOCK;
+        time.alignment = x::telem::Alignment(1, sample);
+        x::telem::Frame frame;
+        frame.emplace_time(x::telem::NO_GROUP, std::move(time));
+        return frame;
+    };
+    auto first = base_frame();
+    EXPECT_GT(cycles_of(first), 0);
+    auto next = time_at(3);
+    EXPECT_EQ(cycles_of(next), 0) << "each sample has its time";
+    x::telem::Series value(4.0);
+    value.clock = CLOCK;
+    value.alignment = x::telem::Alignment(1, 5);
+    x::telem::Frame data(BASE, std::move(value));
+    EXPECT_GT(cycles_of(data), 0);
+    EXPECT_FALSE(data.contains(CALC));
+    auto other = time_at(4);
+    EXPECT_EQ(cycles_of(other), 0) << "the time is of another sample";
+    auto own = time_at(5);
+    EXPECT_GT(cycles_of(own), 0);
+    ASSERT_TRUE(own.contains(CALC));
+    EXPECT_EQ(own.at<double>(CALC, 0), -4.0);
+    EXPECT_EQ(times_of(own, CALC), std::vector<std::int64_t>{600});
+}
+
+/// @brief it should compute an input that is its own clock, as a time channel is.
+TEST(CalculatorClockTest, ComputesAnInputThatIsItsOwnClock) {
+    auto calculator = load_local({time_of_calculation(BASE, STAMPS)});
+    x::telem::Series time(std::vector<std::int64_t>{100, 200});
+    time.clock = BASE;
+    time.alignment = x::telem::Alignment(1, 0);
+    x::telem::Frame frame(BASE, std::move(time));
+    calculator.compute(frame);
+    std::vector<std::int64_t> stamps;
+    for (const auto &[key, series]: frame)
+        if (key == STAMPS) stamps = series.values<std::int64_t>();
+    EXPECT_EQ(stamps, std::vector<std::int64_t>({100, 200}));
 }
 
 /// @brief it should give an averaged result the clock of its input and the time of the
@@ -1876,6 +1938,69 @@ TEST(CalculatorJoinTest, SetsAndClearsTheMissingWarning) {
     EXPECT_TRUE(heard->missing[1].empty());
 }
 
+/// @brief it should count no frame that holds only times toward the missing warning.
+TEST(CalculatorJoinTest, CountsNoFrameOfTimesTowardTheMissingWarning) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined({join_calculation(B)}, heard, nullptr);
+    for (int s = 0; s < 3; s++)
+        EXPECT_TRUE(step(calculator, s, false).empty());
+    for (std::uint64_t i = 0; i < 10; i++) {
+        auto frame = a_frame({0}, {4}, 100 + i);
+        x::telem::Frame times;
+        times.times = std::move(frame.times);
+        calculator.compute(times);
+        EXPECT_TRUE(times.empty());
+    }
+    EXPECT_TRUE(heard->missing.empty());
+    EXPECT_TRUE(step(calculator, 3, false).empty());
+    EXPECT_EQ(heard->missing.size(), 1U);
+}
+
+/// @brief it should join once the time of the one input that waits for it comes.
+TEST(CalculatorJoinTest, JoinsWhenTheTimeOfOneInputComes) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined({join_calculation(B)}, heard, nullptr);
+    auto frame = a_frame({1}, {5}, 0);
+    x::telem::Frame late;
+    late.times = std::move(frame.times);
+    add(frame, B, B_CLOCK, {7}, {5}, 0);
+    calculator.compute(frame);
+    EXPECT_TRUE(joined_of(frame).empty());
+    calculator.compute(late);
+    EXPECT_EQ(joined_of(late), std::vector<double>{7});
+}
+
+/// @brief it should take the next series of an input in the step that also brings the
+/// time of the one before it, when one input or each input waits.
+TEST(CalculatorJoinTest, TakesASeriesBesideTheTimeOfTheOneBeforeIt) {
+    for (const auto both: {false, true}) {
+        SCOPED_TRACE(both);
+        auto heard = std::make_shared<Heard>();
+        auto calculator = load_joined({join_calculation(B)}, heard, nullptr);
+        EXPECT_EQ(step(calculator, 1, true), std::vector<double>{1});
+        auto early = a_frame({2}, {2}, 2);
+        add(early, B, B_CLOCK, {2}, {2}, 2);
+        x::telem::Frame waiting;
+        x::telem::Frame late;
+        for (size_t i = 0; i < early.size(); i++) {
+            const auto key = early.channels->at(i);
+            if (key == A && !both) continue;
+            waiting.emplace(key, early.series->at(i).shallow_copy());
+            const auto &time = early.times->at(i);
+            late.emplace_time(time.group, time.series.shallow_copy());
+        }
+        calculator.compute(waiting);
+        EXPECT_TRUE(joined_of(waiting).empty());
+        if (both) add(late, A, A_CLOCK, {3}, {3}, 3);
+        add(late, B, B_CLOCK, {3}, {3}, 3);
+        calculator.compute(late);
+        const auto want = both ? std::vector<double>{2, 3} : std::vector<double>{};
+        EXPECT_EQ(joined_of(late), want);
+        EXPECT_EQ(step(calculator, 4, true), std::vector<double>{4});
+        EXPECT_EQ(step(calculator, 5, true), std::vector<double>{5});
+    }
+}
+
 /// @brief it should name once an input that a join reads for its samples and stamps.
 TEST(CalculatorJoinTest, NamesOnceAMissingInputReadForItsSamplesAndStamps) {
     auto c = join_calculation(B);
@@ -2467,7 +2592,10 @@ TEST(CalculatorAutomaticTest, WakesWhenTheLeadStops) {
     std::this_thread::sleep_for(
         std::chrono::nanoseconds(at.value() - Calculator::now())
     );
+    // A frame of only times, which no input waits for, wakes it as an empty one does.
+    auto ahead = a_frame({2}, {2}, 41);
     x::telem::Frame woken;
+    woken.times = std::move(ahead.times);
     calculator.compute(woken);
     EXPECT_EQ(joined_of(woken), std::vector<double>{7});
     EXPECT_FALSE(calculator.wakes_at().has_value());
