@@ -341,8 +341,22 @@ var _ = Describe("RestrictDir", func() {
 		link := filepath.Join(parent, "link")
 		LinkDir(ctx, link, dir)
 		Expect(os.Remove(dir)).To(Succeed())
-		Expect(xfs.RestrictDir(link)).Error().To(MatchError(os.ErrNotExist))
+		Expect(xfs.RestrictDir(link)).Error().To(MatchError(os.ErrExist))
 		Expect(dir).ToNot(BeADirectory())
+	})
+
+	It("Should not change a folder below a link to a network share", func() {
+		Expect(os.MkdirAll(dir, xfs.UserRWX)).To(Succeed())
+		// Windows shares each drive with administrators, such as C: as C$.
+		share := `\\localhost\` + strings.Replace(parent, ":", "$", 1)
+		if _, err := os.Stat(share); err != nil {
+			Skip("this computer does not share its drives")
+		}
+		link := filepath.Join(GinkgoT().TempDir(), "share")
+		Expect(os.Symlink(share, link)).To(Succeed())
+		Expect(xfs.RestrictDir(filepath.Join(link, "Synnax", "data"))).Error().
+			To(MatchError(validate.ErrValidation))
+		Expect(AllowedSIDs(dir)).To(ContainElement(EveryoneSID))
 	})
 
 	DescribeTable("Should fail for a path that names no folder of its own",

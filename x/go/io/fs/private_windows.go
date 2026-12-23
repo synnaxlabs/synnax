@@ -148,26 +148,26 @@ const restrictingFile = "RESTRICTING"
 // The change takes time for each file in the folder. When it stops partway, it leaves a
 // file named RESTRICTING in the folder, and the next RestrictDir changes all files.
 //
-// RestrictDir returns validate.ErrValidation when path, or the folder that it links to,
-// is not on a local drive or is the root of one. On a network share, the service has an
-// account of its own, which could lose its access. RestrictDir fails if a file is at
-// path, and if path is a link to a folder that does not exist.
+// RestrictDir returns validate.ErrValidation when path, or the folder that it leads to
+// through links and mapped drives, is not on a local drive or is the root of one. On a
+// network share, the service has an account of its own, which could lose its access.
+// RestrictDir fails if a file is at path, and if path is a link to a folder that does
+// not exist.
 func RestrictDir(path string) (Restriction, error) {
 	path = filepath.Clean(path)
 	err := checkLocalDir(path)
 	if err != nil {
 		return Restriction{}, err
 	}
-	// A link has access entries of its own, which do not protect its target.
-	if _, err = os.Readlink(path); err == nil {
-		if path, err = finalPath(path); err != nil {
-			return Restriction{}, err
-		}
-		if err = checkLocalDir(path); err != nil {
-			return Restriction{}, err
-		}
-	}
 	if err = os.MkdirAll(path, 0o755); err != nil {
+		return Restriction{}, err
+	}
+	// A link has access entries of its own, which do not protect its target. A mapped
+	// drive, or a link above path, can lead to a network share.
+	if path, err = finalPath(path); err != nil {
+		return Restriction{}, err
+	}
+	if err = checkLocalDir(path); err != nil {
 		return Restriction{}, err
 	}
 	sids := []string{systemSID, adminsSID}
