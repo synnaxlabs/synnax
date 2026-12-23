@@ -801,10 +801,14 @@ func (l liveRule) expect(got []useOutput, resumed, cut bool) {
 				late := l.passed(w.stamp, o.stamp) || l.behind && l.overtaken(w.stamp)
 				if started && !late {
 					Fail(fmt.Sprintf(
-						"no output at %v s, frame %d: output %d is %v, frame %d, "+
+						"no output at %v s, arrived %+v: output %d is %v, arrived %+v, "+
 							"the first are %v",
-						w.stamp, l.arrival(w.stamp).order,
-						i, o, l.arrival(o.stamp).order, got[:min(5, len(got))],
+						w.stamp,
+						l.arrival(w.stamp),
+						i,
+						o,
+						l.arrival(o.stamp),
+						got[:min(5, len(got))],
 					))
 				}
 			}
