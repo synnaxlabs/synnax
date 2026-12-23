@@ -297,6 +297,13 @@ func (k viewKey) names() (lists [3][]uint32) {
 	return lists
 }
 
+// variable reports whether the read can reach samples of a variable type in k. The type
+// of each segment counts, as a channel can change its type.
+func (k viewKey) variable() bool {
+	return !k.outside && k.fault == nil &&
+		(k.ch != nil && k.ch.Variable() || k.win != nil && k.win.Variable())
+}
+
 // countClocks returns the sum over the data keys of v of the clocks that each names,
 // and at least one for each key.
 func (v *logView) countClocks() int {
@@ -1398,6 +1405,17 @@ func (r *logReader) CountWithin(off int64, size telem.Size) (int64, error) {
 	rd, buf := r.seeker()
 	n, err := r.seg.CountWithin(rd, r.file, buf, from, from+int64(size))
 	return int64(n), err
+}
+
+// Keyframe implements domain.RangeReader.
+func (r *logReader) Keyframe(n int64) (int64, bool, error) {
+	r.live()
+	rd, buf := r.seeker()
+	back, ok, err := r.seg.KeyframeBack(rd, r.file, buf, int64(r.offset), uint32(n))
+	if err != nil || !ok {
+		return 0, false, err
+	}
+	return n - int64(back), true, nil
 }
 
 // seeker returns the segment reader that a search for a sample reads through, or nil

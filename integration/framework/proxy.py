@@ -16,6 +16,15 @@ from collections.abc import Callable
 import synnax as sy
 
 
+def _send_at_once(s: socket.socket) -> None:
+    # As gRPC does. Without it, the kernel can hold a chunk for 40 ms, until the peer
+    # acks the chunk before it. macOS refuses the option once the peer has closed.
+    try:
+        s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    except OSError:
+        pass
+
+
 def _shutdown(s: socket.socket) -> None:
     try:
         s.shutdown(socket.SHUT_RDWR)
@@ -112,6 +121,8 @@ class SeverableProxy:
         # create_connection leaves its connect timeout on the socket, where it would
         # expire on a quiet stream and drop a healthy link.
         upstream.settimeout(None)
+        _send_at_once(downstream)
+        _send_at_once(upstream)
         with self._lock:
             live = not self._severed
             if live:

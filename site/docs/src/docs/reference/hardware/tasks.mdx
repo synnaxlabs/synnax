@@ -180,8 +180,8 @@ them:
 | Dropped command          | The last command waited more than 5 seconds. Check the hardware, then send the command again.                                     |
 | Skipped earlier commands | The hardware took the last command, but may have missed earlier ones. For a pulse of 1 and then 0, it may have gotten only the 0. |
 
-These rules apply to CAN, LabJack, Modbus, NI, OPC UA, serial, TCP, UDP, and WebSocket
-write tasks, with these limits:
+These rules apply to CAN, EtherCAT, LabJack, Modbus, NI, OPC UA, serial, TCP, UDP, and
+WebSocket write tasks, with these limits:
 
 - A target with a period takes a command when the connection is open, and sends it at
   each period from then on, also after an outage. If the connection closes between the
@@ -189,6 +189,9 @@ write tasks, with these limits:
   when that is more than 5 seconds later.
 - An NI write task stops with an error after about 17 minutes of failed tries. Start it
   again.
+- An EtherCAT write task applies them to each module that is out of operation, and shows
+  "Interrupted outputs". An output with a dropped command takes the value from before
+  that command. The task does not show "Skipped earlier commands".
 - A command can arrive twice when the connection is lost before the hardware answers.
 - When a cable is pulled, a TCP or WebSocket connection can look healthy for a time. The
   commands of that time can arrive late, with no warning, when the link returns.

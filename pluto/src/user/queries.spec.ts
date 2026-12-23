@@ -401,6 +401,22 @@ describe("User.formSchema", () => {
     expect(errorPaths({ password: "seldon" })).toEqual(["username"]);
   });
 
+  it.each([
+    ["a space", "bad name"],
+    ["more than 64 characters", "a".repeat(65)],
+  ])("should report %s in the username on its field", (_, username) => {
+    expect(errorPaths({ username, password: "seldon" })).toEqual(["username"]);
+  });
+
+  it("should report a bad username and a missing password together", () => {
+    expect(errorPaths({ username: "bad name" })).toEqual(["password", "username"]);
+  });
+
+  it("should report every bad field together", () => {
+    const paths = errorPaths({ name: "", role: "", username: "bad name" });
+    expect(new Set(paths)).toEqual(new Set(["name", "password", "role", "username"]));
+  });
+
   it("should report the name and the pair together", () => {
     expect(errorPaths({ name: "", username: "ada" })).toEqual(["name", "password"]);
   });
