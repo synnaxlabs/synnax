@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <map>
 #include <memory>
@@ -54,11 +55,13 @@ common::Warning dropped(const Drops &drops) {
 Source::Source(
     Subscribe subscribe,
     icd::Reader reader,
+    Requester requester,
     std::vector<synnax::channel::Channel> bound,
     const bool data_saving_disabled
 ):
     subscribe(std::move(subscribe)),
     reader(std::move(reader)),
+    requester(std::move(requester)),
     bound(std::move(bound)),
     data_saving_disabled(data_saving_disabled) {}
 
@@ -78,6 +81,7 @@ x::errors::Error Source::start(const std::string &, x::breaker::Breaker &) {
     auto [sub, err] = this->subscribe();
     if (err) return err;
     this->sub = std::move(sub);
+    this->requester.reset();
     return x::errors::NIL;
 }
 
@@ -87,15 +91,30 @@ x::errors::Error Source::stop() {
 }
 
 common::ReadResult Source::read(x::breaker::Breaker &, x::telem::Frame &fr) {
-    const auto [drops, err] = this->sub
-                                  ->read(this->messages, bus::READ_TIMEOUT, bus::BATCH);
-    if (err) return {.error = err};
+    const auto [drops, err] = this->sub->read(
+        this->messages,
+        this->requester.wait(),
+        bus::BATCH
+    );
+    if (err) {
+        // The device may have reset while the bus was down, so the start requests and
+        // the requests go out again as soon as the bus is back.
+        this->requester.reset();
+        return {.error = err};
+    }
     common::ReadResult res{.warning = dropped(drops)};
     const auto parse = [this, &fr](const auto &m) {
         this->stamp = std::max(m.time, this->stamp + x::telem::NANOSECOND);
-        return this->reader
-            .read(m.id, m.extended, m.payload(), this->stamp, fr, bus::BATCH)
-            .second;
+        const auto [i, parse_err] = this->reader.read(
+            m.id,
+            m.extended,
+            m.payload(),
+            this->stamp,
+            fr,
+            bus::BATCH
+        );
+        if (i.has_value()) this->requester.received(*i, m.id, m.extended);
+        return parse_err;
     };
     for (const auto &m: this->messages) {
         auto parse_err = std::visit(parse, m);
@@ -116,6 +135,8 @@ common::ReadResult Source::read(x::breaker::Breaker &, x::telem::Frame &fr) {
                                        "a message this short, set a default in the ICD "
                                        "for each field past its end.";
     }
+    this->requester.send(this->sub->session());
+    if (res.warning.empty()) res.warning = this->requester.warning();
     return res;
 }
 
@@ -175,6 +196,14 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
         resources.enumerations
     );
     if (reader_err) return {common::ConfigureResult{}, reader_err};
+    auto [requester, requester_err] = Requester::create(
+        dev,
+        entries,
+        resources.icds,
+        resources.enumerations,
+        std::chrono::steady_clock::now
+    );
+    if (requester_err) return {common::ConfigureResult{}, requester_err};
     std::vector<synnax::channel::Channel> bound;
     bound.reserve(resources.channels.size());
     for (const auto &[_, ch]: resources.channels)
@@ -194,6 +223,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
                         return sessions->subscribe(props, report, selected);
                     },
                     std::move(reader),
+                    std::move(requester),
                     std::move(bound),
                     cfg.data_saving_disabled
                 )
