@@ -122,11 +122,11 @@ var _ = Describe("Siblings under a bad parent", func() {
 			)
 			suffix := uuid.New().String()
 			nfd := MustSucceed(svc.CreateOrRetrieve(
-				ctx, "A\u030A "+suffix, resource.TypeProject,
+				ctx, "A\u030A "+suffix, resource.TypeSchematicSymbol,
 			))
 			Expect(nfd.Name).To(Equal("A\u030A " + suffix))
 			again := MustSucceed(svc.CreateOrRetrieve(
-				ctx, "A\u030A "+suffix, resource.TypeProject,
+				ctx, "A\u030A "+suffix, resource.TypeSchematicSymbol,
 			))
 			Expect(again.Key).To(Equal(nfd.Key))
 		},

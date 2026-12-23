@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/vis/value/LocationField";
+export * from "@/vis/value/Preview";
 export * from "@/vis/value/redline";
 export * from "@/vis/value/RedlineForm";
 export * from "@/vis/value/telem";

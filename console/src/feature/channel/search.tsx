@@ -18,6 +18,7 @@ import {
   type MenuItemKey,
 } from "@/feature/channel/ContextMenu";
 import { Open } from "@/feature/channel/open";
+import { Preview } from "@/feature/channel/Preview";
 import { Channel } from "@/platform/channel";
 import { Code } from "@/platform/code";
 import { Impact } from "@/platform/impact";
@@ -142,6 +143,9 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
               },
             ]}
           />
+        )}
+        {ch != null && Open.viewOf(ch.payload) === "plot" && (
+          <Preview channel={ch.key} />
         )}
       </Search.Detail>
       <Palette.ActionBar actions={actions} />

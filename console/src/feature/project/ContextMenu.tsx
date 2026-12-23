@@ -51,8 +51,6 @@ export interface ContextMenuProps {
   primaryMenuItems?: ReactNode;
   /** Edits the name of the project. Without it, Rename is absent. */
   onRename?: (record: project.Project) => void;
-  /** Items the surface adds after Rename, such as Group selection in a tree. */
-  editMenuItems?: ReactNode;
   /** Items the surface adds among the copy and export items. */
   extraMenuItems?: ReactNode;
 }
@@ -67,7 +65,6 @@ export const ContextMenu = ({
   keys,
   primaryMenuItems,
   onRename,
-  editMenuItems,
   extraMenuItems,
 }: ContextMenuProps): ReactElement => {
   const projects = Project.useResultMultiple({ keys }).data ?? [];
@@ -114,13 +111,8 @@ export const ContextMenu = ({
     <Base.Menu>
       {primaryMenuItems}
       <Menu.Divider />
-      {canUpdate && (
-        <>
-          {single != null && onRename != null && (
-            <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
-          )}
-          {editMenuItems}
-        </>
+      {canUpdate && single != null && onRename != null && (
+        <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
       )}
       <Menu.Divider />
       {single != null && (

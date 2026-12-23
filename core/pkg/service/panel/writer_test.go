@@ -280,7 +280,7 @@ var _ = Describe("Writer", func() {
 				panel.ResizeSplitPayload{Split: 1, Size: size},
 			)
 			Expect(svc.NewWriter(tx).Apply(ctx, p.Key, resize)).
-				Error().To(MatchError(ContainSubstring(expected)))
+				To(MatchError(ContainSubstring(expected)))
 		},
 		Entry("above 1", 1.5, "size: must be less than or equal to 1"),
 		Entry("below 0", -0.1, "size: must be greater than or equal to 0"),
@@ -294,7 +294,7 @@ var _ = Describe("Writer", func() {
 			p := panel.Panel{Name: "moved", Project: &proj.Key}
 			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
 			Expect(svc.NewWriter(tx).Apply(ctx, p.Key, setProject(other.Key))).
-				To(BeEmpty())
+				To(Succeed())
 			Expect(retrieve(ctx, tx, p.Key).Project).To(HaveValue(Equal(other.Key)))
 		})
 
@@ -303,7 +303,19 @@ var _ = Describe("Writer", func() {
 			p := panel.Panel{Name: "stuck", Project: &proj.Key}
 			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
 			Expect(svc.NewWriter(tx).Apply(ctx, p.Key, setProject(uuid.New()))).
-				Error().To(MatchError(ContainSubstring("does not exist")))
+				To(MatchError(ContainSubstring("does not exist")))
+		})
+
+		It("Should reject a set of a group", func(ctx SpecContext) {
+			tx := DeferClose(db.OpenTx())
+			p := panel.Panel{Name: "ungrouped", Project: &proj.Key}
+			Expect(svc.NewWriter(tx).Create(ctx, &p)).To(Succeed())
+			set := panel.NewSetAction(
+				panel.SetPayload{Path: []string{"group"}, Value: uuid.New()},
+			)
+			Expect(svc.NewWriter(tx).Apply(ctx, p.Key, set)).
+				To(MatchError(validate.ErrValidation))
+			Expect(retrieve(ctx, tx, p.Key).Project).To(HaveValue(Equal(proj.Key)))
 		})
 	})
 
@@ -545,3 +557,10 @@ var _ = Describe("Writer", func() {
 		)
 	})
 })
+
+// setProject returns the action that moves a panel into the project with key p.
+func setProject(p project.Key) panel.Action {
+	return panel.NewSetAction(
+		panel.SetPayload{Path: []string{"project"}, Value: p},
+	)
+}

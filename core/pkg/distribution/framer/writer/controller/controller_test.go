@@ -73,6 +73,13 @@ var _ = Describe("Control", func() {
 				},
 			)
 
+			It("Should report that the subject is a person in the transfer", func() {
+				cfg := baseConfig()
+				cfg.Subject = control.Subject{Key: "ana", Name: "Ana", Person: true}
+				_, t := MustSucceed2(c.OpenGate(cfg))
+				Expect(t.To.Subject).To(Equal(cfg.Subject))
+			})
+
 			It(
 				"Should not create a new region if the time range is already in the controller",
 				func() {

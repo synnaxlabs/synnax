@@ -49,6 +49,10 @@ struct Subject {
     /// @brief group is an optional identifier shared by subjects from the same logical
     /// group (e.g., all writers from the same Driver rack).
     std::uint32_t group = 0;
+    /// @brief person is true when a person commands through the subject, such as an
+    /// operator on a schematic. False means an automation, such as an Arc program or a
+    /// script.
+    bool person = false;
 
     static Subject parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
