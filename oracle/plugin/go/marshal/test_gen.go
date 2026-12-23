@@ -627,28 +627,84 @@ func (b *testValueBuilder) tooDeep(name string) bool {
 	return b.depth > 2 || b.visits[name] > 1
 }
 
-// cutsStruct reports whether structExpr cuts a value of the struct typ to an empty
-// literal: typ repeats on the path, or it nests too deep and its zero value encodes.
-// Go has no struct that holds itself in a required field, so building a deep struct
-// that holds a union ends.
-func (b *testValueBuilder) cutsStruct(typ resolution.Type) bool {
+// cutsStruct reports whether structExpr cuts a value of the struct typ, with the type
+// arguments args, to an empty literal: typ repeats on the path, or it nests too deep
+// and its zero value encodes. Go has no struct that holds itself in a required field,
+// so building a deep struct that holds a union ends.
+func (b *testValueBuilder) cutsStruct(
+	typ resolution.Type,
+	args []resolution.TypeRef,
+) bool {
 	return b.visits[typ.QualifiedName] > 1 ||
-		(b.depth > 2 && !holdsUnion(typ, b.table, set.New[string]()))
+		(b.depth > 2 && !holdsUnion(typ, args, b.table, set.New[string]()))
 }
 
-// cutsToInvalid reports whether structExpr cuts a value of ref to an empty literal that
-// does not encode, since it holds a union with no variant. A collection or optional
-// value then holds no element.
+// cutsToInvalid reports whether building a value of ref cuts a struct, itself or one it
+// holds in a required field, to an empty literal that does not encode, since the struct
+// holds a union with no variant. A collection or optional value then holds no element.
 func (b *testValueBuilder) cutsToInvalid(
-	resolved resolution.Type,
+	_ resolution.Type,
 	ref resolution.TypeRef,
 ) bool {
-	actual, _ := typemap.UnwrapTypeRef(resolved, ref, b.table)
-	if _, ok := actual.Form.(resolution.StructForm); !ok {
+	return b.reachesInvalidCut(ref, set.New[string]())
+}
+
+// reachesInvalidCut reports whether ref, or a type that ref holds through required
+// fields, is a struct that repeats on the path and holds a union. seen guards against
+// cycles.
+func (b *testValueBuilder) reachesInvalidCut(
+	ref resolution.TypeRef,
+	seen set.Set[string],
+) bool {
+	if size, fixed := resolution.ArraySize(ref, b.table); fixed {
+		elem, ok := resolution.ArrayElement(ref, b.table)
+		return ok && size > 0 && b.reachesInvalidCut(elem, seen)
+	}
+	resolved, ok := ref.Resolve(b.table)
+	if !ok {
 		return false
 	}
-	return b.visits[actual.QualifiedName] > 1 &&
-		holdsUnion(actual, b.table, set.New[string]())
+	actual, args := typemap.UnwrapTypeRef(resolved, ref, b.table)
+	if _, ok := actual.Form.(resolution.StructForm); !ok ||
+		seen.Contains(actual.QualifiedName) {
+		return false
+	}
+	seen.Add(actual.QualifiedName)
+	if b.visits[actual.QualifiedName] > 1 &&
+		holdsUnion(actual, args, b.table, set.New[string]()) {
+		return true
+	}
+	argMap := resolution.TypeArgMap(resolution.TypeParams(actual.Form), args)
+	for _, f := range resolution.UnifiedFields(actual, b.table) {
+		if f.Optional || f.Type.Name == "nil" ||
+			domain.GetStringFromField(f, "go", "marshal") == "omit" {
+			continue
+		}
+		if b.reachesInvalidCut(resolution.SubstituteTypeRef(f.Type, argMap), seen) {
+			return true
+		}
+	}
+	return false
+}
+
+// cutVariant returns the variant that a union cut at the nesting limit holds: the
+// first variant whose empty payload encodes, or v when none does.
+func cutVariant(
+	form resolution.UnionForm,
+	v resolution.UnionVariant,
+	table *resolution.Table,
+) resolution.UnionVariant {
+	for _, ext := range form.Extends {
+		if refHoldsUnion(ext, table, set.New[string]()) {
+			return v
+		}
+	}
+	for _, candidate := range form.Variants {
+		if !refHoldsUnion(candidate.Type, table, set.New[string]()) {
+			return candidate
+		}
+	}
+	return v
 }
 
 func (b *testValueBuilder) formatComposite(typeName string, entries []string) string {
@@ -919,7 +975,7 @@ func (b *testValueBuilder) structExpr(
 			return "", err
 		}
 	}
-	if b.cutsStruct(actual) {
+	if b.cutsStruct(actual, effectiveTypeArgs) {
 		goType, err := b.goTypeName(actual)
 		if err != nil {
 			return "", err
@@ -1033,7 +1089,13 @@ func (b *testValueBuilder) unionExpr(
 		)
 	}
 	if b.tooDeep(actual.QualifiedName) {
-		return fmt.Sprintf("%s{Variant: %s{}}", goType, variantType), nil
+		cut := cutVariant(form, v, b.table)
+		return fmt.Sprintf(
+			"%s{Variant: %s%s{}}",
+			goType,
+			strings.TrimSuffix(goType, goName),
+			casing.VariantTypeName(goName, cut.Name),
+		), nil
 	}
 	b.depth++
 	defer func() { b.depth-- }()

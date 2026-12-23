@@ -907,6 +907,56 @@ type Test struct {
 				Expect(content).To(ContainSubstring("map[string]test.Node{}"))
 			})
 
+			It(
+				"Should leave out an optional value that repeats a union holder below it",
+				func() {
+					resp := MustGenerate(`
+						@go output "core/pkg/test"
+						@go marshal
+
+						Circle struct { r float64 }
+
+						Shape union on type {
+							circle Circle
+						}
+
+						Node struct {
+							s    Shape
+							wrap Wrap?
+						}
+
+						Wrap struct { node Node }
+
+						Test struct { n Node }
+					`, "test", loader, marshalPlugin)
+					content := MustContentOf(resp, "codec_gen_test.go")
+					Expect(content).ToNot(MatchRegexp(`[^\]]test\.Node\{\}`))
+				},
+			)
+
+			It(
+				"Should cut a recursive union to a variant whose payload encodes",
+				func() {
+					resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Expr union on type {
+						add {
+							l Expr
+							r Expr
+						}
+						lit { v float64 }
+					}
+
+					Test struct { e Expr }
+				`, "test", loader, marshalPlugin)
+					content := MustContentOf(resp, "codec_gen_test.go")
+					Expect(content).ToNot(ContainSubstring("Variant: test.AddExpr{}"))
+					Expect(content).To(ContainSubstring("Variant: test.LitExpr{}"))
+				},
+			)
+
 			It("Should give a deep struct that holds a union a variant", func() {
 				resp := MustGenerate(source, "test", loader, marshalPlugin)
 				content := MustContentOf(resp, "codec_gen_test.go")
