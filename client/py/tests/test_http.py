@@ -290,13 +290,7 @@ class TestHTTPReadTask:
                 ),
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-http-read-task",
-            type="http_read",
-            config=task.config.model_dump(exclude_none=True),
-        )
+        created = task_targets.create(task, "test-http-read-task")
         sy.http.ReadTask(created)
 
     def test_configure_binds_the_pointers_on_the_server(
@@ -531,7 +525,6 @@ class TestHTTPWriteTask:
 
     def test_create_and_retrieve_write_task(
         self,
-        client: sy.Synnax,
         task_targets: TaskTargets,
         http_server: sy.http.server.Key,
     ) -> None:
@@ -543,13 +536,7 @@ class TestHTTPWriteTask:
                 sy.http.WriteEndpoint(key="ep-1"),
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-http-write-task",
-            type="http_write",
-            config=task.config.model_dump(exclude_none=True),
-        )
+        created = task_targets.create(task, "test-http-write-task")
         sy.http.WriteTask(created)
 
     def test_write_task_serialization_round_trip(
@@ -587,13 +574,7 @@ class TestHTTPWriteTask:
                 ),
             ],
         )
-        task_targets.attach(original.config)
-        created = client.tasks.create(
-            rack=task_targets.rack,
-            name="test-round-trip",
-            type="http_write",
-            config=original.config.model_dump(exclude_none=True),
-        )
+        created = task_targets.create(original, "test-round-trip")
         retrieved = sy.http.WriteTask(created)
         assert retrieved.config.device == original.config.device
         assert len(retrieved.config.endpoints) == len(original.config.endpoints)
