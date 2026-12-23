@@ -15,7 +15,7 @@ from console.plot import Plot
 from console.schematic import Setpoint, Valve
 from console.schematic.schematic import Schematic
 from console.table import Table
-from framework.utils import create_indexed_channel, create_time_index
+from framework.utils import create_channel
 from x import random_name
 
 PASSWORD = "testpassword123"
@@ -103,12 +103,9 @@ class ReadOnlyPanelCase(RoleCase):
         super().setup()
 
     def _create_channel(self, prefix: str, data_type: sy.DataType) -> str:
-        """Creates a channel and its index, and returns the name of the channel."""
-        idx = create_time_index(self.client, f"{prefix}_idx_{random_name()}")
+        """Creates a channel and returns its name."""
         name = f"{prefix}_{random_name()}"
-        create_indexed_channel(
-            self.client, name, data_type=data_type, index_key=idx.key
-        )
+        create_channel(self.client, name, data_type=data_type)
         return name
 
     def setpoint(self) -> Setpoint:

@@ -18,8 +18,15 @@ import {
 
 import { channel } from "@/channel";
 import { NotFoundError, ValidationError } from "@/errors";
+import { ClockAccess, type ClockReader } from "@/framer/clockAccess";
 import { Codec } from "@/framer/codec";
-import { addTime, type CrudeFrame, Frame } from "@/framer/frame";
+import {
+  addTime,
+  type CrudeFrame,
+  Frame,
+  holdsClock,
+  setClockAccess,
+} from "@/framer/frame";
 
 /**
  * Looks up the channel of each lookup, in order, a repeat included. No lookups return
@@ -48,19 +55,27 @@ export class ReadAdapter {
   private clocks = new Set<number>();
   // calculated holds the requested channels that calculations write.
   private calculated = new Set<channel.Key>();
+  private readonly readClock: ClockReader | undefined;
+  private clockAccess: ClockAccess | undefined;
 
-  private constructor(retrieveChannels: ChannelRetriever) {
+  private constructor(retrieveChannels: ChannelRetriever, readClock?: ClockReader) {
     this.retrieveChannels = retrieveChannels;
+    this.readClock = readClock;
     this.adapter = null;
     this.keys = new Set();
     this.codec = new Codec();
   }
 
+  /**
+   * @param readClock - Asks the Core to read a clock, so that a frame can tell a time
+   * that the caller may not read. Leave it out of a read that asks for no time.
+   */
   static async open(
     retrieveChannels: ChannelRetriever,
     channels: channel.Params,
+    readClock?: ClockReader,
   ): Promise<ReadAdapter> {
-    const adapter = new ReadAdapter(retrieveChannels);
+    const adapter = new ReadAdapter(retrieveChannels, readClock);
     await adapter.update(channels);
     adapter.advance();
     return adapter;
@@ -91,6 +106,8 @@ export class ReadAdapter {
     if (newKeys.size === this.keys.size && newKeys.isSubsetOf(this.keys)) return false;
     this.fetched = distinct(fetched);
     this.keys = newKeys;
+    if (this.readClock != null)
+      this.clockAccess = new ClockAccess(this.readClock, this.fetched);
     return true;
   }
 
@@ -124,6 +141,24 @@ export class ReadAdapter {
     frm.forEach((k, s) => {
       if (s.clock === k && this.requestsClock(out, k)) addTime(out, s);
     });
+    if (this.clockAccess != null) setClockAccess(out, this.clockAccess);
+    return out;
+  }
+
+  /**
+   * Adapts a frame of a read of stored samples, as adapt does, and asks the Core about
+   * each clock whose time the frame lacks, so that the frame can name a refused one.
+   */
+  async adaptStored(frm: Frame): Promise<Frame> {
+    const out = this.adapt(frm);
+    const { clockAccess } = this;
+    if (clockAccess == null) return out;
+    const clocks = new Set<channel.Key>();
+    out.series.forEach((s) => {
+      if (s.clock !== 0 && s.length > 0) clocks.add(s.clock);
+    });
+    const missing = [...clocks].filter((c) => !holdsClock(out, c));
+    await Promise.all(missing.map(async (c) => await clockAccess.ask(c)));
     return out;
   }
 

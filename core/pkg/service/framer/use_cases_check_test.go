@@ -720,29 +720,30 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 				// A spec that fails must stop the writer before the Core closes.
 				DeferCleanup(stopWriter)
 				s := c.stream(ctx, output, echo)
+				stopWriter()
+				// The writer is faster than the calculations, so a set number of frames
+				// after the open bounds what the read must catch up on.
+				for range 4 {
+					write()
+				}
 				var got, echoed []useOutput
-				// The writer goes on until both have enough samples, so a lost frame
-				// shows as a gap in the stamps, never as a wait for a last frame.
-				for min(len(got), len(echoed)) < 4*frameSize {
-					var (
-						res framer.StreamerResponse
-						ok  bool
+				last := useSeconds(useOrigin.Add(step * telem.TimeSpan(next-1)))
+				// Only stamps end the read, so a lost output fails a comparison.
+				reached := func(outputs []useOutput) bool {
+					return len(outputs) > 0 && outputs[len(outputs)-1].stamp >= last
+				}
+				for !reached(got) || !reached(echoed) {
+					var res framer.StreamerResponse
+					Eventually(ctx, s.responses).Should(
+						Receive(&res),
+						"open %d: %d outputs, %d echoes",
+						open, len(got), len(echoed),
 					)
-					select {
-					case res, ok = <-s.responses:
-					case <-done:
-					case <-ctx.Done():
-					}
-					Expect(ok).To(BeTrue(), "open %d: %d outputs, %d echoes",
-						open, len(got), len(echoed))
 					got = outputsOf(res.Frame, output, got)
 					echoed = outputsOf(res.Frame, echo, echoed)
 				}
-				stopWriter()
 				s.close()
 				MustSucceed2(w.Commit())
-				both := min(len(got), len(echoed))
-				got, echoed = got[:both], echoed[:both]
 				stampsOf := func(outputs []useOutput) []float64 {
 					stamps := make([]float64, len(outputs))
 					for i, o := range outputs {
@@ -751,9 +752,8 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 					return stamps
 				}
 				Expect(stampsOf(got)).To(Equal(stampsOf(echoed)), "open %d", open)
-				Expect(got).To(Equal(
-					c.history(ctx, output, got[0].stamp, got[both-1].stamp),
-				), "open %d", open)
+				Expect(got).To(Equal(c.history(ctx, output, got[0].stamp, last)),
+					"open %d", open)
 			}
 			Expect(w.Close()).To(Succeed())
 		},
@@ -763,13 +763,8 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 			SpecTimeout(5*time.Minute), 1000, telem.Millisecond*2, false),
 		Entry("20,000 samples per frame, both inputs in one frame",
 			SpecTimeout(5*time.Minute), 20_000, telem.Millisecond*2, true),
-		Entry(
-			"one sample per frame",
-			SpecTimeout(5*time.Minute),
-			1,
-			telem.Millisecond*10,
-			true,
-		),
+		Entry("one sample per frame",
+			SpecTimeout(5*time.Minute), 1, telem.Millisecond*10, true),
 	)
 
 	// The Core stores a frame before it streams it, so a calculation that takes a frame
