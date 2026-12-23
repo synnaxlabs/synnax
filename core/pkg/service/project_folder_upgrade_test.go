@@ -105,12 +105,13 @@ var _ = Describe("Project folder upgrade", func() {
 			var groups []group.Group
 			Expect(l.Group.NewRetrieve().Entries(&groups).Exec(ctx, n.DB)).
 				To(Succeed())
-			Expect(lo.Map(groups, func(g group.Group, _ int) group.Key {
-				return g.Key
-			})).To(ContainElements(plots.Key, channels.Key))
-			Expect(lo.Map(groups, func(g group.Group, _ int) group.Key {
-				return g.Key
-			})).NotTo(ContainElements(rigs.Key, oldRigs.Key))
+			keys := lo.Map(
+				groups,
+				func(g group.Group, _ int) group.Key { return g.Key },
+			)
+			Expect(keys).To(ContainElements(plots.Key, channels.Key))
+			Expect(keys).NotTo(ContainElement(rigs.Key))
+			Expect(keys).NotTo(ContainElement(oldRigs.Key))
 
 			By("Taking the panel out of its group and keeping it in its project")
 			var stored panel.Panel

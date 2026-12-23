@@ -126,8 +126,7 @@ var _ = Describe("Layer", func() {
 		return sch
 	}
 	// folderBody returns a batch that creates a folder with key under the project of
-	// sch
-	// and moves sch into the group with key into.
+	// sch and moves sch into the group with key into.
 	folderBody := func(key uuid.UUID, sch schematic.Schematic, into uuid.UUID) string {
 		return fmt.Sprintf(`{"requests": [
 			{
@@ -451,8 +450,7 @@ var _ = Describe("Layer", func() {
 			})).To(Succeed())
 		})
 		// moveBody returns a batch that moves the schematic, symbol, and rack into
-		// their
-		// groups with a set of the group on each.
+		// their groups with a set of the group on each.
 		moveBody := func() string {
 			return fmt.Sprintf(`{"requests": [
 				{"endpoint": "/schematic/dispatch", "payload": {"key": %[1]q, "actions": [
