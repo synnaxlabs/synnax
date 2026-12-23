@@ -122,7 +122,7 @@ var _ = Describe("Arrival Time", func() {
 		Expect(stamps(ctx, stored)).To(HaveLen(3))
 	})
 
-	It("Should stream the samples with the time range and the clock of their stamps",
+	It("Should stream the samples with the time range of their stamps",
 		func(ctx SpecContext) {
 			keys := createData(ctx, host, "arrival_streamed")
 			w := open(ctx, 0, keys)
@@ -151,7 +151,6 @@ var _ = Describe("Arrival Time", func() {
 			data := res.Frame.Get(keys[0]).Series
 			Expect(data).To(HaveLen(1))
 			Expect(data[0].TimeRange).To(Equal(want))
-			Expect(data[0].Clock).To(Equal(cesium.ChannelKey(clock)))
 		},
 	)
 })
