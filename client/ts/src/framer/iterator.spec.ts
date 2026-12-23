@@ -144,13 +144,13 @@ describe("Iterator", () => {
   });
 
   test("should fail to seek a keyframe in a channel that is not video", async () => {
-    const [index, data] = await newIndexedPair(client);
+    const data = await newStoredChannel(client);
     await using writer = await client.openWriter({
       start: TimeStamp.seconds(1),
-      channels: [index, data],
+      channels: data,
     });
     await writer.write({
-      [index.key]: secondsLinspace(1, 3),
+      time: secondsLinspace(1, 3),
       [data.key]: randomSeries(3, data.dataType),
     });
     await writer.commit();
