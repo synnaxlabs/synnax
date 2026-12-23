@@ -543,23 +543,20 @@ var _ = Describe("Calculation primaries upgrade", func() {
 			createV062Store(ctx, n, &plain, &doubled, &windowed)
 			// The records of ghost and its index have no storage channels, so a read of
 			// the index fails.
-			keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-				{Name: "ghost_time"},
-				{Name: "ghost"},
-			}))
+			indexKey, dataKey := hostKeyV062(n, 1), hostKeyV062(n, 2)
 			index := channelv1.Channel{
 				Name:        "ghost_time",
-				Leaseholder: keys[0].Key().Lease(),
-				LocalKey:    keys[0].Key().LocalKey(),
-				LocalIndex:  keys[0].Key().LocalKey(),
+				Leaseholder: indexKey.Lease(),
+				LocalKey:    indexKey.LocalKey(),
+				LocalIndex:  indexKey.LocalKey(),
 				IsIndex:     true,
 				DataType:    telem.TimestampT,
 			}
 			ghost = channelv1.Channel{
 				Name:        "ghost",
-				Leaseholder: keys[1].Key().Lease(),
-				LocalKey:    keys[1].Key().LocalKey(),
-				LocalIndex:  keys[0].Key().LocalKey(),
+				Leaseholder: dataKey.Lease(),
+				LocalKey:    dataKey.LocalKey(),
+				LocalIndex:  indexKey.LocalKey(),
 				DataType:    telem.Float32T,
 			}
 			Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).

@@ -74,15 +74,14 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		storeV062(ctx, n, []string{"trig", "stamp_in"}, func(cs []channelv1.Channel) {
 			cs[1].DataType = telem.TimestampT
 		})
-		keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-			{Name: "daq_time"}, {Name: "ai_0"}, {Name: "ai_1"},
-		}))
-		stored := lo.Map(keys, func(k distchannel.Channel, _ int) channelv1.Channel {
+		names := []string{"daq_time", "ai_0", "ai_1"}
+		stored := lo.Map(names, func(name string, i int) channelv1.Channel {
+			key := hostKeyV062(n, distchannel.LocalKey(i+1))
 			return channelv1.Channel{
-				Name:        k.Name,
-				Leaseholder: k.Key().Lease(),
-				LocalKey:    k.Key().LocalKey(),
-				LocalIndex:  keys[0].Key().LocalKey(),
+				Name:        name,
+				Leaseholder: key.Lease(),
+				LocalKey:    key.LocalKey(),
+				LocalIndex:  1,
 				DataType:    telem.Float32T,
 			}
 		})

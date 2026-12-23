@@ -303,24 +303,23 @@ var _ = Describe("Metrics upgrade", func() {
 		n := testutil.NewNode(ctx)
 		legacyDB := gorp.Wrap(n.DB.KV(), gorp.WithCodec(msgpack.Codec))
 		prefix := fmt.Sprintf("sy_node_%s_metrics_", n.Identity.HostKey)
-		idx := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{{
+		idx := distchannel.Channel{
+			RawKey:   hostKeyV062(n, 1),
 			Name:     prefix + "time",
 			DataType: telem.TimestampT,
-		}}))[0]
+		}
 		dataNames := []string{
 			"cpu_percentage", "mem_percentage", "ts_size_gb", "kv_size_gb",
 		}
 		data := make([]distchannel.Channel, len(dataNames))
 		for i, name := range dataNames {
 			data[i] = distchannel.Channel{
+				RawKey:   hostKeyV062(n, distchannel.LocalKey(i+2)),
 				Name:     prefix + name,
 				DataType: telem.Float32T,
 			}
 		}
-		stored := append(
-			[]distchannel.Channel{idx},
-			MustSucceed(n.Channel.Allocate(ctx, data))...,
-		)
+		stored := append([]distchannel.Channel{idx}, data...)
 		calcIdx := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{{
 			Name:     prefix + "total_size_gb_time",
 			RawKey:   distchannel.FreeKey,

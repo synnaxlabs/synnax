@@ -38,16 +38,14 @@ var _ = Describe("Index facts of an upgrade", func() {
 	BeforeEach(func(ctx SpecContext) {
 		n = testutil.NewNode(ctx)
 		storeV062(ctx, n, []string{"trig"}, func([]channelv1.Channel) {})
-		keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-			{Name: "daq_time"}, {Name: "ai_0"},
-		}))
-		index := keys[0].Key().LocalKey()
-		stored := lo.Map(keys, func(k distchannel.Channel, _ int) channelv1.Channel {
+		names := []string{"daq_time", "ai_0"}
+		stored := lo.Map(names, func(name string, i int) channelv1.Channel {
+			key := hostKeyV062(n, distchannel.LocalKey(i+1))
 			return channelv1.Channel{
-				Name:        k.Name,
-				Leaseholder: k.Key().Lease(),
-				LocalKey:    k.Key().LocalKey(),
-				LocalIndex:  index,
+				Name:        name,
+				Leaseholder: key.Lease(),
+				LocalKey:    key.LocalKey(),
+				LocalIndex:  1,
 				DataType:    telem.Float32T,
 			}
 		})
