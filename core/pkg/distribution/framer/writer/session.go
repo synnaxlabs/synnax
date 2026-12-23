@@ -320,6 +320,7 @@ func (s *session) write(
 	if err != nil {
 		return false, s.fail(err)
 	}
+	s.unsaved = s.unsaved || (s.live && !st.Empty())
 	// The writes that lost control to this one send first. The leased virtual channels
 	// wait here, and each group waited before its call.
 	if _, err = s.gates.drain(ctx, nil); err != nil {
@@ -357,7 +358,6 @@ func (s *session) writeClocks(
 	if err := s.checkDisk(ctx); err != nil {
 		return st, false, err
 	}
-	s.unsaved = s.unsaved || s.live
 	write := s.writeClock
 	if s.w != nil && !s.live {
 		write = s.writeShared
@@ -410,7 +410,7 @@ func (s *session) checkDisk(ctx context.Context) error {
 	_, err := s.w.EndDomain(ctx, s.lacks)
 	s.readUnlockEntries()
 	s.live = err == nil
-	return s.fail(err)
+	return err
 }
 
 // writeFitting writes in, the series of one group, with write. When a sample of in is
@@ -524,6 +524,7 @@ func (s *session) split(fr frame.Frame) (stored, leased frame.Frame) {
 // a channel with samples to commit.
 func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 	if s.w != nil {
+		// The own writers hold the samples that the session streamed on a full disk.
 		for _, w := range s.ws {
 			if w.own == nil {
 				continue

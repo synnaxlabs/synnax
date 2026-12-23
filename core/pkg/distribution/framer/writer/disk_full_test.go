@@ -103,6 +103,40 @@ var _ = Describe("Writes on a full disk", func() {
 		GinkgoHelper()
 		return db.values(ctx, telem.TimeRangeMax, cesium.ChannelKey(keys[0]))
 	}
+	createVirtual := func(ctx SpecContext) channel.Key {
+		GinkgoHelper()
+		key := GenerateChannelKey()
+		Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
+			Key:      key,
+			Virtual:  true,
+			DataType: telem.Int64T,
+		})).To(Succeed())
+		return channel.Key(key)
+	}
+	// flow opens a writer of cfg, and returns a function that sends a request to it and
+	// returns the response. The writer closes when the spec ends.
+	flow := func(ctx SpecContext, cfg writer.Config) (
+		func(writer.Request) writer.Response,
+		writer.PickedClocks,
+	) {
+		GinkgoHelper()
+		w, clocks := MustSucceed2(db.svc.NewTimedStream(ctx, cfg))
+		sCtx, cancel := signal.Isolated()
+		DeferCleanup(cancel)
+		in, out := confluencetestutil.Attach(w, 1)
+		w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+		DeferCleanup(func() {
+			in.Close()
+			Expect(sCtx.Wait()).To(Succeed())
+		})
+		return func(req writer.Request) writer.Response {
+			GinkgoHelper()
+			in.Inlet() <- req
+			res := receive(ctx, out.Outlet())
+			Expect(res.Err).ToNot(HaveOccurred())
+			return res
+		}, clocks
+	}
 
 	DescribeTable(
 		"Should keep streaming under control, and store again once the disk "+
@@ -222,24 +256,12 @@ var _ = Describe("Writes on a full disk", func() {
 		func(ctx SpecContext, withVirtual bool) {
 			cfg := controlConfig("task", 200, keys...)
 			if withVirtual {
-				virtual := GenerateChannelKey()
-				Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
-					Key:      virtual,
-					Virtual:  true,
-					DataType: telem.Int64T,
-				})).To(Succeed())
-				cfg.Keys = append(slices.Clone(keys), channel.Key(virtual))
+				cfg.Keys = append(slices.Clone(keys), createVirtual(ctx))
 			}
-			w, clocks := MustSucceed2(db.svc.NewTimedStream(ctx, cfg))
-			sCtx, cancel := signal.Isolated()
-			DeferCleanup(cancel)
-			in, out := confluencetestutil.Attach(w, 1)
-			w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			send, clocks := flow(ctx, cfg)
 			exec := func(req writer.Request) writer.Response {
 				GinkgoHelper()
-				in.Inlet() <- req
-				res := receive(ctx, out.Outlet())
-				Expect(res.Err).ToNot(HaveOccurred())
+				res := send(req)
 				Expect(res.Authorized).To(BeTrue())
 				return res
 			}
@@ -263,13 +285,47 @@ var _ = Describe("Writes on a full disk", func() {
 				Expect(exec(writer.Request{Command: writer.CommandCommit}).Unsaved).
 					To(Equal(second == 13))
 			}
-			in.Close()
-			Expect(sCtx.Wait()).To(Succeed())
 			Expect(stored(ctx)).To(Equal([]int64{10, 11, 14, 15}))
 		},
 		Entry("of stored channels", false),
 		Entry("of stored and virtual channels", true),
 	)
+
+	It("Should not say that a write was not saved when it lacked control", func(
+		ctx SpecContext,
+	) {
+		open(ctx, "holder", 200, true)
+		send, clocks := flow(ctx, controlConfig("task", 100, keys...))
+		db.setFull(true)
+		Expect(send(writer.Request{
+			Command: writer.CommandWrite,
+			Frame: frame.NewMulti(
+				channel.Keys{clocks[keys[0]], keys[0], keys[1]},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(10),
+					telem.NewSeriesV[int64](10),
+					telem.NewSeriesV[int64](10),
+				},
+			),
+		}).Authorized).To(BeFalse())
+		Expect(send(writer.Request{Command: writer.CommandCommit}).Unsaved).
+			To(BeFalse())
+	})
+
+	It("Should not say that a write was not saved when it held only virtual channels",
+		func(ctx SpecContext) {
+			virtual := createVirtual(ctx)
+			send, _ := flow(ctx, controlConfig(
+				"task", 200, append(slices.Clone(keys), virtual)...,
+			))
+			db.setFull(true)
+			Expect(send(writer.Request{
+				Command: writer.CommandWrite,
+				Frame:   frame.NewUnary(virtual, telem.NewSeriesV[int64](10)),
+			}).Authorized).To(BeTrue())
+			Expect(send(writer.Request{Command: writer.CommandCommit}).Unsaved).
+				To(BeFalse())
+		})
 
 	It("Should store the samples that no commit covers when the disk fills", func(
 		ctx SpecContext,
