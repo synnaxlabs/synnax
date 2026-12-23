@@ -28,12 +28,12 @@ from log import Log
 from publisher import Publisher, on_change
 from subscription import Subscription
 
-# False closes the gate, true opens it. Stored on its own <name>_time index.
+# False closes the gate, true opens it. Stored on its own times, <name>_time.
 GATE_CMD = "global_gh_cmd"
 GATE_ENABLED = "runner_gh_global_set"
-GATE_ENABLED_INDEX = "runner_gh_global_set_index"
+GATE_ENABLED_TIME = "runner_gh_global_set_index"
 GATE_LOG = "runner_gh_log"
-GATE_STATE_INDEX = "gh_state_time"
+GATE_STATE_TIME = "gh_state_time"
 DRAIN_TIMEOUT = sy.TimeSpan.MILLISECOND * 10
 
 
@@ -61,7 +61,7 @@ class Gate:
         self.sent: bool | None = None
         self.known: set[str] = set()
         self.state = Publisher(
-            client=client, name=GATE_STATE_INDEX, channels=[], report=log.error
+            client=client, name=GATE_STATE_TIME, channels=[], report=log.error
         )
         self.published: dict[str, bool] = {}
         self.writes = Subscription(
@@ -95,11 +95,10 @@ class Gate:
             return
         self.known = runners
         names = [self.state_channel(r) for r in sorted(runners)]
-        index = self.channels.index(GATE_STATE_INDEX)
-        self.channels.data(
-            index=index, channels=dict.fromkeys(names, sy.DataType.BOOLEAN)
+        self.channels.timed(
+            GATE_STATE_TIME, channels=dict.fromkeys(names, sy.DataType.BOOLEAN)
         )
-        self.state.retarget([GATE_STATE_INDEX, *names])
+        self.state.retarget_timed({GATE_STATE_TIME: names})
         self.writes.retarget([self.commander.channel(r) for r in sorted(runners)])
         self.create_commanded(runners - set(self.commander.commanded))
 
@@ -132,10 +131,10 @@ class Gate:
         # Stamped after every blocking call of the step, since the write may open the
         # writer. The Core rejects a sample before the writer's start.
         now = sy.TimeStamp.now()
-        frame = on_change(
-            GATE_STATE_INDEX, last=self.published, current=current, now=now
+        samples = on_change(
+            GATE_STATE_TIME, last=self.published, current=current, now=now
         )
-        if frame is not None and self.state.write(frame):
+        if samples and self.state.write_stamped(samples):
             self.published = current
 
     def close(self) -> None:
