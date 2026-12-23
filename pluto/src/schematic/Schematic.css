@@ -18,8 +18,28 @@
     z-index: 10;
 }
 
+/* The box that a lens filters. It matches the node of React Flow around it exactly. */
 .pluto-schematic__node {
-    display: contents;
+    --pluto-lens-ease: saturate(
+            calc(1 - (1 - var(--pluto-lens-saturation)) * var(--pluto-lens-fade))
+        )
+        invert(var(--pluto-lens-invert))
+        brightness(calc(1 - (1 - var(--pluto-lens-strength)) * var(--pluto-lens-fade)))
+        invert(var(--pluto-lens-invert));
+
+    display: flow-root;
+    height: 100%;
+}
+
+.pluto-schematic__lens-filter {
+    position: absolute;
+}
+
+/* How far a symbol has faded, from 0 to 1. */
+@property --pluto-lens-fade {
+    syntax: "<number>";
+    inherits: true;
+    initial-value: 0;
 }
 
 .pluto-schematic {
@@ -80,6 +100,11 @@
     .react-flow__node {
         pointer-events: all !important;
         border: var(--pluto-border-width) solid transparent !important;
+        transition: --pluto-lens-fade 160ms ease-out;
+
+        &:has(> .pluto-schematic__node--faded) {
+            --pluto-lens-fade: 1;
+        }
     }
 
     /* A junction's grip leaves its lines pressable. Its own handles take no press. */
@@ -348,5 +373,24 @@
                 background: var(--pluto-primary-z);
             }
         }
+    }
+}
+
+/* A filter keeps the hue of a faded symbol and keeps it solid over its lines. */
+.pluto-schematic__node--faded {
+    filter: var(--pluto-lens-filter);
+}
+
+/* No browser eases the color matrix, so filter functions that end on the same look take
+   its place while a symbol fades or returns. */
+@container not style(--pluto-lens-fade: 1) {
+    .pluto-schematic__node--faded {
+        filter: var(--pluto-lens-ease);
+    }
+}
+
+@container not style(--pluto-lens-fade: 0) {
+    .pluto-schematic__node:not(.pluto-schematic__node--faded) {
+        filter: var(--pluto-lens-ease);
     }
 }

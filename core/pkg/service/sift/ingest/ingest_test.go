@@ -298,6 +298,18 @@ func (s confirmStallStream) RecvMsg(any) error {
 	return status.FromContextError(s.ctx.Err()).Err()
 }
 
+// errHookCtx calls hook before each Err. The engine calls Err on the context of the
+// caller only between the end of an attempt and its next step.
+type errHookCtx struct {
+	context.Context
+	hook func()
+}
+
+func (c errHookCtx) Err() error {
+	c.hook()
+	return c.Context.Err()
+}
+
 // stallConn holds each call that lists ingestion configs until release closes or the
 // context of the call ends.
 type stallConn struct {
@@ -3410,6 +3422,37 @@ var _ = Describe("Engine", func() {
 				Expect(stop()).To(Succeed())
 				Expect(clock.Close()).To(Succeed())
 			})
+
+			It("Should return nil when a stop comes just after an attempt fails",
+				func(ctx SpecContext) {
+					idx := createIndex(ctx)
+					ch := createData(ctx, idx, telem.Float64T)
+					var (
+						e             *ingest.Engine
+						failed, ended atomic.Bool
+					)
+					e = open(ctx, channel.Keys{ch.Key()}, ingest.Config{
+						CheckpointInterval: 10 * telem.Millisecond,
+						OnRetry: func(ctx context.Context, err error) {
+							rec.onRetry(ctx, err)
+							failed.Store(true)
+						},
+					})
+					stop := stream(errHookCtx{Context: ctx, hook: func() {
+						if failed.Load() && !ended.Swap(true) {
+							e.Stop()
+						}
+					}}, e, ingest.Positions{idx.Key(): at(0)})
+					live()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return channelSvc.NewWriter(tx).Delete(ctx, ch.Key(), false)
+					})).To(Succeed())
+					Eventually(ended.Load).Should(BeTrue())
+					Expect(stop()).To(Succeed())
+					Expect(rec.retryErrors()).To(HaveEach(
+						MatchError(query.ErrNotFound),
+					))
+				})
 
 			It("Should resend the values of a channel written without its index",
 				func(ctx SpecContext) {

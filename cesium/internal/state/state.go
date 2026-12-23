@@ -74,6 +74,11 @@ type Segment struct {
 	Kept bool
 }
 
+// variable reports whether s holds samples of a variable type.
+func (s *Segment) variable() bool {
+	return telem.DataTypeCode(s.DataType).DataType().IsVariable()
+}
+
 // Channel is the state of one key. A Channel that the state publishes never changes.
 // Read its segments with All, and its pointers in time order with At.
 type Channel struct {
@@ -108,7 +113,9 @@ type Channel struct {
 	// clocks holds the clocks that the segments name, in rising order. Published
 	// Channels share it.
 	clocks []uint32
-	last   telem.TimeStamp
+	// variable is true when a segment holds samples of a variable type.
+	variable bool
+	last     telem.TimeStamp
 }
 
 // ref names pointer ptr of segment seg, whose First is first.
@@ -161,6 +168,7 @@ func NewChannel(key uint32, segs ...Segment) *Channel {
 		c.order = appendRefs(c.order, &seg, 0)
 		c.last = max(c.last, spanOf(seg.Pointers).last)
 		c.clocks = addClock(c.clocks, seg.Clock)
+		c.variable = c.variable || seg.variable()
 	}
 	sortRefs(c.order)
 	return c
@@ -205,6 +213,10 @@ func (c *Channel) NewestClock() (uint32, bool) {
 // Clocks returns the clocks that the segments of c name, in rising order. The caller
 // must not change them.
 func (c *Channel) Clocks() []uint32 { return c.clocks }
+
+// Variable reports whether a segment of c holds samples of a variable type. A channel
+// that changed its type can also hold segments of a fixed type.
+func (c *Channel) Variable() bool { return c.variable }
 
 // Last returns a stamp that no sample of c comes after, or telem.TimeStampMin when c
 // holds no sample: the later of PartedLast and the last stamp of the pointers of c.

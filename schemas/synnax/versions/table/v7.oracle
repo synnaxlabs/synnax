@@ -12,7 +12,7 @@ import "schemas/synnax/versions/color/v0"
 import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/project/v3"
 import "schemas/synnax/versions/ranger/v1"
-import "schemas/x/versions/color/v2"
+import "schemas/x/versions/color/v3"
 import "schemas/x/versions/notation/v0"
 import "schemas/x/versions/telem/v0"
 import "schemas/x/versions/text/v0"
@@ -50,6 +50,9 @@ CellConfig union on variant extends v6.CellConfig {
                 is the number of decimal places shown, from 0 to 17. Absent shows 2.
             """
             @validate max 17
+        }
+        redline           color.Scale = {} {
+            @doc value "is the threshold band mapping applied to the background."
         }
         fill_color        color.Ref?     {
             @doc value """

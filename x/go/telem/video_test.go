@@ -79,4 +79,17 @@ var _ = Describe("VideoSample", func() {
 			MatchError(ContainSubstring("unknown flags 0x03")),
 		))
 	})
+
+	DescribeTable("IsVideoKeyframe", func(sample []byte, keyframe bool) {
+		Expect(telem.IsVideoKeyframe(sample)).To(Equal(keyframe))
+	},
+		Entry("Should be true for a keyframe", telem.EncodeVideoSample(
+			telem.VideoSample{Codec: telem.VideoCodecH264, Keyframe: true},
+		), true),
+		Entry("Should be true for the first byte of a keyframe", []byte{1}, true),
+		Entry("Should be false for another frame", telem.EncodeVideoSample(
+			telem.VideoSample{Codec: telem.VideoCodecH265, Data: []byte{1}},
+		), false),
+		Entry("Should be false for an empty sample", nil, false),
+	)
 })
