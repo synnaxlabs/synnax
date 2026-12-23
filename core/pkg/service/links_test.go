@@ -321,25 +321,29 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 		Expect(tableKeys(ctx, c, tbl.Key)).To(Equal([]channel.Key{dead, 0}))
 	})
 
-	It("Should let a write hold a key of another node of an old cluster up to the last "+
-		"stored one", func(ctx SpecContext) {
-		c := openOld(ctx)
-		Expect(c.node.Channel.Reserve(
-			ctx, channel.Keys{distchannel.NewKey(3, 9)},
-		)).To(Succeed())
-		write := func(key channel.Key) error {
-			return c.db.WithTx(ctx, func(tx gorp.Tx) error {
-				return c.layer.Schematic.NewWriter(tx).Create(ctx, &schematic.Schematic{
-					Name:    "other node",
-					Project: &proj.Key,
-					Nodes:   []schematic.Node{readoutNode(key)},
+	It(
+		"Should let a write hold a key of another node of an old cluster up to the last "+
+			"stored one",
+		func(ctx SpecContext) {
+			c := openOld(ctx)
+			Expect(c.node.Channel.Reserve(
+				ctx, channel.Keys{distchannel.NewKey(3, 9)},
+			)).To(Succeed())
+			write := func(key channel.Key) error {
+				return c.db.WithTx(ctx, func(tx gorp.Tx) error {
+					return c.layer.Schematic.NewWriter(tx).
+						Create(ctx, &schematic.Schematic{
+							Name:    "other node",
+							Project: &proj.Key,
+							Nodes:   []schematic.Node{readoutNode(key)},
+						})
 				})
-			})
-		}
-		Expect(write(distchannel.NewKey(3, 4))).To(Succeed())
-		Expect(write(distchannel.NewKey(4, 1))).
-			To(MatchError(ContainSubstring("was never issued")))
-	})
+			}
+			Expect(write(distchannel.NewKey(3, 4))).To(Succeed())
+			Expect(write(distchannel.NewKey(4, 1))).
+				To(MatchError(ContainSubstring("was never issued")))
+		},
+	)
 
 	It("Should let the removal of an upgraded symbol be undone", func(ctx SpecContext) {
 		old := openOld(ctx)
