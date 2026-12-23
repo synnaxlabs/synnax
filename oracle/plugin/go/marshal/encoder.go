@@ -24,12 +24,15 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/versioning"
+	goprimitives "github.com/synnaxlabs/oracle/plugin/go/primitives"
 	"github.com/synnaxlabs/oracle/plugin/output"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 )
+
+var goPrimitives = goprimitives.Mapper()
 
 type concreteCodec struct {
 	GoName     string
@@ -1340,6 +1343,11 @@ func (b *encoderBuilder) processLeaf(
 			return errors.Newf("unsupported primitive type: %s", primName)
 		}
 		writerMethod := strings.ToUpper(goPrim[:1]) + goPrim[1:]
+		if goTypeCast == "" && goPrim != primName {
+			if goTypeCast, err = primitiveGoType(primName, b.imports); err != nil {
+				return err
+			}
+		}
 		b.addIntLeaf(
 			ind,
 			valPath,
@@ -1426,36 +1434,33 @@ func (b *encoderBuilder) takeNonNil() bool {
 	return known
 }
 
-// recordGoType returns the Go type of a `record` nested in a generic container, and
-// adds its import to imports. A `record` field is a msgpack.EncodedJSON (a typed
-// map[string]any), and a nested one must match it, or the codec emits a map[string]any
-// that the declared type cannot take. The import keeps any alias the file already gave
-// it (flex methods register "xmsgpack"), so the file never imports it twice.
-func recordGoType(imports map[string]string) string {
-	const importPath = "github.com/synnaxlabs/x/encoding/msgpack"
+// primitiveGoType returns the Go type that the types plugin gives the primitive prim,
+// and adds its import to imports. The import keeps any alias the file already gave it
+// (flex methods register "xmsgpack" for the package of `record`), so the file never
+// imports it twice.
+func primitiveGoType(prim string, imports map[string]string) (string, error) {
+	if _, ok := typemap.PrimitiveGoType(prim); !ok {
+		return "", errors.Newf("unsupported primitive type: %s", prim)
+	}
+	mapping := goPrimitives.Map(prim)
+	if len(mapping.Imports) == 0 {
+		return mapping.TargetType, nil
+	}
+	importPath := mapping.Imports[0].Path
 	alias, registered := imports[importPath]
 	if !registered {
 		imports[importPath] = ""
 	}
 	if alias == "" {
-		alias = "msgpack"
+		return mapping.TargetType, nil
 	}
-	return alias + ".EncodedJSON"
+	_, name, _ := strings.Cut(mapping.TargetType, ".")
+	return alias + "." + name, nil
 }
 
 func (b *encoderBuilder) goTypeName(typ resolution.Type) (string, error) {
 	if prim, ok := typ.Form.(resolution.PrimitiveForm); ok {
-		if prim.Name == "record" {
-			return recordGoType(b.imports), nil
-		}
-		goType, ok := typemap.PrimitiveGoType(prim.Name)
-		if !ok {
-			return "", errors.Newf("unsupported primitive type: %s", prim.Name)
-		}
-		if typemap.IsUUID(prim.Name) {
-			b.imports["uuid"] = ""
-		}
-		return goType, nil
+		return primitiveGoType(prim.Name, b.imports)
 	}
 	goName := naming.GetGoName(typ)
 	goPath := output.GetPath(typ, "go")

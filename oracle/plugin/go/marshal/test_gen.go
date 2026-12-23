@@ -156,8 +156,15 @@ func renderTestCodecFile(
 	if len(r.fo.Tests) == 0 && len(r.fo.GenericTests) == 0 {
 		return nil, nil
 	}
-	if r.fo.NeedsTypes && importsName(imports, "types") {
-		r.fo.TypesAlias = "xtypes"
+	if r.fo.NeedsTypes {
+		const typesImport = "github.com/synnaxlabs/x/types"
+		if alias, ok := imports[typesImport]; ok {
+			// A uint12 or uint20 value already imports it.
+			delete(imports, typesImport)
+			r.fo.TypesAlias = alias
+		} else if importsName(imports, "types") {
+			r.fo.TypesAlias = "xtypes"
+		}
 	}
 	tmpl, err := template.New("codec_test").Funcs(template.FuncMap{
 		"concreteGoType": concreteGoTypeForConstraint,
@@ -1321,17 +1328,12 @@ func (b *testValueBuilder) mapExpr(keyRef, valRef resolution.TypeRef) (string, e
 
 func (b *testValueBuilder) goTypeName(typ resolution.Type) (string, error) {
 	if prim, ok := typ.Form.(resolution.PrimitiveForm); ok {
-		if prim.Name == "record" {
-			return recordGoType(b.imports), nil
-		}
-		goType, ok := typemap.PrimitiveGoType(prim.Name)
-		if !ok {
-			return "", errors.Newf("unsupported primitive: %s", prim.Name)
-		}
+		// The template imports uuid itself.
 		if typemap.IsUUID(prim.Name) {
 			b.needsUUID = true
+			return goPrimitives.Map(prim.Name).TargetType, nil
 		}
-		return goType, nil
+		return primitiveGoType(prim.Name, b.imports)
 	}
 	goName := naming.GetGoName(typ)
 	goPath := output.GetPath(typ, "go")
