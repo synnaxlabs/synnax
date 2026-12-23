@@ -38,6 +38,13 @@ REGISTRY = (
     ' "https://ghcr.io/v2/synnaxlabs/synnax/manifests/latest": denied: denied\n'
     "2026-12-07T10:00:01.0000000Z ##[error]Process completed with exit code 1."
 )
+REGISTRY_TIMEOUT = (
+    "2026-12-22T21:01:10.0000000Z #16 ERROR: failed to push"
+    " ghcr.io/synnaxlabs/synnax:src-80756a27: failed to authorize: DeadlineExceeded:"
+    " context deadline exceeded\n"
+    "2026-12-22T21:01:10.0000000Z ##[error]buildx failed with: failed to build: failed"
+    " to solve: DeadlineExceeded: context deadline exceeded"
+)
 RATE_LIMIT = (
     "2026-12-07T10:00:00.0000000Z gh: API rate limit exceeded for installation ID 1."
     " (HTTP 403)\n"
@@ -431,6 +438,10 @@ class TestReadInfra:
 
     def test_should_find_a_denied_registry_pull(self) -> None:
         assert read(REGISTRY).reason == "registry"
+
+    def test_should_find_a_registry_that_did_not_answer_a_push(self) -> None:
+        verdict = read(REGISTRY_TIMEOUT)
+        assert (verdict.kind, verdict.reason) == ("infra", "registry")
 
     def test_should_find_a_rate_limit(self) -> None:
         assert read(RATE_LIMIT).reason == "rate limit"

@@ -16,15 +16,10 @@ from uuid import UUID, uuid5
 from examples.kafka_sim import KafkaSim
 
 import synnax as sy
-from framework.utils import get_core_fixture_path
+from framework.utils import create_channel, get_core_fixture_path
 from synnax import kafka
 from tests.driver.kafka_task import KafkaCase, open_consumer, wait_for_match, watermarks
-from tests.driver.task import (
-    assert_sample_counts_in_range,
-    collect_samples,
-    create_channel,
-    create_index,
-)
+from tests.driver.task import assert_sample_counts_in_range, collect_samples
 from x import net
 
 DURATION = 3 * sy.TimeSpan.SECOND
@@ -119,13 +114,16 @@ class KafkaUpgrade(KafkaCase):
     def test_read(self) -> None:
         self.log("Testing: A 0.62 read task reads the timed topic")
         file = load("kafka_read")
-        idx = create_index(self.client, "kafka_v062_time")
-        value = create_channel(
-            self.client,
+        # A 0.62 read task writes its times to the index channel of its data.
+        idx = self.client.channels.create(
+            name="kafka_v062_time", is_index=True, retrieve_if_name_exists=True
+        )
+        value = self.client.channels.create(
             name="kafka_v062_value",
             data_type=sy.DataType.FLOAT64,
             index=idx.key,
-        )
+            retrieve_if_name_exists=True,
+        ).key
         created = {"kafka_timed_time": idx.key, "kafka_timed_value": value}
         fields = file["records"][0]["fields"]
         draft = self.import_file(
@@ -148,11 +146,8 @@ class KafkaUpgrade(KafkaCase):
     def test_write(self) -> None:
         self.log("Testing: A 0.62 write task sends a command")
         file = load("kafka_write")
-        idx = create_index(self.client, "kafka_v062_cmd_time")
         name = "kafka_v062_cmd"
-        cmd = create_channel(
-            self.client, name=name, data_type=sy.DataType.FLOAT64, index=idx.key
-        )
+        cmd = create_channel(self.client, name=name, data_type=sy.DataType.FLOAT64).key
         draft = self.import_file(
             file, {file["channels"][0]["channel"]: cmd}, "Kafka Upgrade Write"
         )
@@ -161,8 +156,8 @@ class KafkaUpgrade(KafkaCase):
         with open_consumer() as consumer, tsk.run():
             start = watermarks(consumer, topic)[1]
             sent = sy.Timestamp.now()
-            with self.client.open_writer(start=sent, channels=[idx.key, cmd]) as w:
-                w.write({idx.key: sent, cmd: COMMAND})
+            with self.client.open_writer(start=sent, channels=cmd) as w:
+                w.write({"time": sent, cmd: COMMAND})
             # The 0.62 record sends the value, the channel name, and the write time.
             wait_for_match(
                 consumer,

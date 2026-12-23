@@ -11,13 +11,14 @@ from string import Template
 
 import synnax as sy
 from framework.utils import (
-    create_indexed_pair,
+    create_channel,
     create_virtual_channel,
     create_virtual_channels,
     hold,
 )
 from tests.arc.arc import ArcCase
 from x import random_name
+from x.telem import to_int
 
 # The exported sequence calls one that the module keeps private.
 LIBRARY_SOURCE = """
@@ -802,12 +803,12 @@ HELD: dict[str, int] = {
 }
 OUTPUTS |= dict.fromkeys(HELD, BOOL)
 
-# Each of these has an index, so the Driver stamps the samples that time a wait.
+# Each of these is stored, so the Driver stamps the samples that time a wait.
 STAMPED: list[str] = [
     f"pb_wait_{body}_{edge}" for body in ("seq", "stage") for edge in ("begin", "end")
 ]
 
-# Each of these has an index, so the case can count the samples that the copies wrote.
+# Each of these is stored, so the case can count the samples that the copies wrote.
 COUNTED: list[str] = [
     "pb_copy_stage",
     "pb_copy_sequence",
@@ -897,7 +898,7 @@ class ParameterizedBodies(ArcCase):
     def setup(self) -> None:
         create_virtual_channels(self.client, list((INPUTS | OUTPUTS).items()))
         for name in [*STAMPED, *COUNTED]:
-            create_indexed_pair(self.client, name, data_type=BOOL)
+            create_channel(self.client, name, data_type=BOOL)
         self.folders, self.relays = {}, []
         for body in ("seq", "stage"):
             folder = self.client.groups.create(
@@ -1106,11 +1107,11 @@ class ParameterizedBodies(ArcCase):
         self.log("Each instance must write 1 s after it starts its wait")
         span = sy.TimeRange(self.start, sy.TimeStamp.MAX)
         for body in ("seq", "stage"):
-            begin, end = f"pb_wait_{body}_begin_time", f"pb_wait_{body}_end_time"
-            self.wait_for_eq(f"pb_wait_{body}_end", 1)
+            begin, end = f"pb_wait_{body}_begin", f"pb_wait_{body}_end"
+            self.wait_for_eq(end, 1)
             frame = self.client.read(span, [begin, end])
             held = sy.TimeSpan(
-                int(frame[end].to_numpy()[0]) - int(frame[begin].to_numpy()[0])
+                to_int(frame.time(end)[0]) - to_int(frame.time(begin)[0])
             )
             if held < 500 * sy.TimeSpan.MILLISECOND:
                 self.fail(f"pb_wait_{body} held its wait of 1 s for only {held}")

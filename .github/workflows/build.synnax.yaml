@@ -459,6 +459,11 @@ jobs:
           read -ra flags <<< "$BAZEL_BUILD_FLAGS"
           exec bazel build "${flags[@]}" --config=opt-unix //driver
 
+      - name: Check the macOS floor
+        if:
+          inputs.driver && env.DRIVER_REF_RUN_ID == '' && startsWith(matrix.os, 'macos')
+        run: python3 .github/scripts/check_macos_floor.py bazel-bin/driver/driver
+
       - name: Extract debug symbols (macOS)
         if:
           inputs.driver && env.DRIVER_REF_RUN_ID == '' && inputs.debug &&
@@ -920,6 +925,12 @@ jobs:
               -X github.com/synnaxlabs/synnax/pkg/version.gitCommit=$GITHUB_SHA \
               -X github.com/synnaxlabs/synnax/pkg/version.buildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             -o "synnax-v$VERSION$EXE"
+
+      - name: Check the macOS floor of the Core
+        if:
+          inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true' &&
+          startsWith(matrix.os, 'macos')
+        run: python3 .github/scripts/check_macos_floor.py "core/synnax-v$VERSION"
 
       - name: Check the cryptography of the Core
         if: inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true'
@@ -1473,17 +1484,15 @@ jobs:
 
       - name: Login to Docker Hub
         if: inputs.release_tag != ''
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ secrets.DOCKER_USERNAME }}
-          password: ${{ secrets.DOCKER_PASSWORD }}
+        env:
+          TOKEN: ${{ secrets.DOCKER_PASSWORD }}
+          USERNAME: ${{ secrets.DOCKER_USERNAME }}
+        run: .github/scripts/registry_login.sh docker.io "$USERNAME"
 
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
+        env:
+          TOKEN: ${{ github.token }}
+        run: .github/scripts/registry_login.sh ghcr.io "$GITHUB_ACTOR"
 
       # A rerun after a newer Core release must not move the channel back.
       - name: Resolve the channel
@@ -1496,9 +1505,37 @@ jobs:
             | .github/scripts/image_channel.sh "$CHANNEL" "$VERSION")
           echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
 
-      - name: Build and push Docker images
+      # The builder keeps the layers, so each push below reuses them. A build error fails
+      # this step, which nothing retries.
+      - name: Build the Docker image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
+          context: .
+          file: ./core/Dockerfile
+          platforms: linux/amd64
+          outputs: type=cacheonly
+          cache-from:
+            &cache type=gha,scope=synnax-docker-${{ inputs.driver && inputs.console &&
+            'full' || inputs.driver && 'driver' || inputs.console && 'console' || 'base'
+            }}
+          cache-to:
+            type=gha,mode=min,scope=synnax-docker-${{ inputs.driver && inputs.console &&
+            'full' || inputs.driver && 'driver' || inputs.console && 'console' || 'base'
+            }}
+          build-args: &build_args |
+            DRIVER_ENABLED=${{ inputs.driver || inputs.driver_release != '' }}
+            CONSOLE_ENABLED=${{ inputs.console || inputs.console_release != '' }}
+            VERSION=${{ needs.setup.outputs.VERSION }}
+            GIT_COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ github.event.repository.updated_at }}
+
+      # A registry sometimes does not answer, so the push gets three tries.
+      - name: Push the image
+        id: push
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with: &push
           context: .
           file: ./core/Dockerfile
           platforms: linux/amd64
@@ -1509,21 +1546,25 @@ jobs:
             ${{ inputs.release_tag != '' && format('synnaxlabs/synnax:{0}', needs.setup.outputs.VERSION) || '' }}
             ${{ steps.channel.outputs.channel != '' && format('ghcr.io/synnaxlabs/synnax:{0}', steps.channel.outputs.channel) || '' }}
             ${{ steps.channel.outputs.channel != '' && format('synnaxlabs/synnax:{0}', steps.channel.outputs.channel) || '' }}
-          cache-from:
-            type=gha,scope=synnax-docker-${{ inputs.driver && inputs.console && 'full'
-            || inputs.driver && 'driver' || inputs.console && 'console' || 'base' }}
-          cache-to:
-            type=gha,mode=min,scope=synnax-docker-${{ inputs.driver && inputs.console &&
-            'full' || inputs.driver && 'driver' || inputs.console && 'console' || 'base'
-            }}
           sbom: ${{ inputs.release_tag != '' }}
           provenance: ${{ inputs.release_tag != '' && 'mode=max' || 'false' }}
-          build-args: |
-            DRIVER_ENABLED=${{ inputs.driver || inputs.driver_release != '' }}
-            CONSOLE_ENABLED=${{ inputs.console || inputs.console_release != '' }}
-            VERSION=${{ needs.setup.outputs.VERSION }}
-            GIT_COMMIT=${{ github.sha }}
-            BUILD_DATE=${{ github.event.repository.updated_at }}
+          cache-from: *cache
+          build-args: *build_args
+
+      - name: Push the image again
+        id: push-again
+        if: steps.push.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with: *push
+
+      - name: Push the image one last time
+        id: push-last
+        if: steps.push-again.outcome == 'failure'
+        timeout-minutes: 10
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with: *push
 
   build-console-tauri:
     name: Build Console app

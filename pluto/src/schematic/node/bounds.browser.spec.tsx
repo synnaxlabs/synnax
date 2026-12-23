@@ -38,7 +38,8 @@ const createTypes = (side?: location.Outer): NodeTypes => ({
         ...(side == null
           ? {}
           : {
-              label: { text: "Unit 1", orientation: side },
+              label: { text: "Unit 1" },
+              places: { items: [{ item: "label", side }] },
               states: [{ key: "active", source: { type: "local", value: 1 } }],
             }),
       })}

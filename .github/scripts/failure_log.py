@@ -74,7 +74,8 @@ _SOFT = (
     (
         "registry",
         r"\btoomanyrequests\b|(ghcr\.io|docker\.io)\S*.*\b(denied|unauthorized"
-        r"|50[234]|i/o timeout|TLS handshake timeout|connection reset by peer)",
+        r"|50[234]|i/o timeout|TLS handshake timeout|connection reset by peer"
+        r"|failed to authorize)",
     ),
     (
         "rate limit",

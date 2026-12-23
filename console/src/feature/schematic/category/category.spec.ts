@@ -9,7 +9,7 @@
 
 import { type color, DataType, schematic } from "@synnaxlabs/client";
 import { Schematic } from "@synnaxlabs/pluto";
-import { border } from "@synnaxlabs/x";
+import { border, location } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Category } from "@/feature/schematic/category";
@@ -31,11 +31,11 @@ const createValve = (): Schematic.ElementConfig => ({
     text: "V-1",
     hidden: false,
     level: "h3",
-    orientation: "bottom",
     direction: "x",
     maxInlineSize: 120,
     align: "center",
   },
+  places: schematic.placesZ.parse({ items: [{ item: "label", side: "bottom" }] }),
 });
 
 const createPipe = (): Schematic.ElementConfig =>
@@ -414,9 +414,9 @@ describe("Category", () => {
         readout,
       });
       it("should paste a hidden readout onto a symbol that hides it by default", () => {
-        const source = builtin("valve", { hidden: true, orientation: "left" });
+        const source = builtin("valve", { hidden: true });
         const pasted = Category.paste(source, builtin("pump"), ["telemetry"]);
-        expect(readoutOf(pasted)).toEqual({ orientation: "left" });
+        expect(readoutOf(pasted)).toEqual({});
       });
 
       it("should show the readout of a light when the source shows its own", () => {
@@ -537,19 +537,43 @@ describe("Category", () => {
         label: { text: "P-1" },
       });
       expect(Category.paste(createValve(), pump, ["label"])).toMatchObject({
-        label: { text: "P-1", level: "h3", orientation: "bottom", maxInlineSize: 120 },
+        label: { text: "P-1", level: "h3", maxInlineSize: 120 },
+        places: { items: [{ item: "label", side: "bottom" }] },
       });
     });
 
-    it("should keep a label above a valve when a bubble's label inside it pastes", () => {
+    it("should clear the places of a valve when a bubble that stores none pastes", () => {
       const bubble = Schematic.Node.createConfig({
         variant: "symbol",
         spec: { type: "builtin", name: "instrument_bubble" },
-        label: { text: "PT-1", orientation: "center" },
+        label: { text: "PT-1" },
       });
       expect(Category.paste(bubble, createValve(), ["label"])).toMatchObject({
-        label: { text: "V-1", orientation: "top" },
+        label: { text: "V-1" },
+        places: { items: [], sides: [] },
       });
+    });
+
+    const createTurned = (orientation: location.Outer, mirrored = false) =>
+      Schematic.Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name: "valve" },
+        orientation,
+        mirrored,
+      });
+
+    it.each<[string, Schematic.ElementConfig]>([
+      ["a valve that faces another way", createTurned("top")],
+      ["a mirrored valve", createTurned("left", true)],
+      ["a tank, which never turns", Schematic.Node.createConfig({ variant: "tank" })],
+    ])("should keep a label on its side of the screen on %s", (_, target) => {
+      const valve = createTurned("bottom");
+      for (const side of location.OUTER_LOCATIONS) {
+        const source = { ...valve, places: Schematic.Node.moveLabel(valve, side) };
+        const pasted = Category.paste(source, target, ["label"]);
+        if (!("places" in pasted)) throw new Error("the paste has no places");
+        expect(Schematic.Node.labelSide(pasted)).toBe(side);
+      }
     });
 
     it("should paste only the size of a label onto a line", () => {

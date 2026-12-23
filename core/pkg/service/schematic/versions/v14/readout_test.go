@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
 	v14 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
+	color "github.com/synnaxlabs/x/color/versions/v3"
 	"github.com/synnaxlabs/x/defaults"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
@@ -103,10 +104,13 @@ var _ = Describe("Readouts", func() {
 		} {
 			want := defaults.Fill(v14.ReadoutNodeConfig{})
 			want.InlineSize = new(uint16(98))
+			want.Places = unplaced
 			Expect(lift(ctx, old)).To(Equal(want))
 		}
-		Expect(lift(ctx, defaults.Fill(v13.ValueNodeConfig{}))).
-			To(Equal(defaults.Fill(v14.ReadoutNodeConfig{})))
+		want := defaults.Fill(v14.ReadoutNodeConfig{})
+		want.Places = unplaced
+		want.Redline.Bands = []color.Band{}
+		Expect(lift(ctx, defaults.Fill(v13.ValueNodeConfig{}))).To(Equal(want))
 	})
 })
 

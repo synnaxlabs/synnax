@@ -17,9 +17,10 @@ a running instance survives its server and row moving to another rack.
 from examples.http_sim import HTTPSim
 
 import synnax as sy
+from framework.utils import create_channel
 from tests.driver.http_task import create_read_endpoint, read_channel_keys
 from tests.driver.simulator_case import SimulatorCase
-from tests.driver.task import cleanup_task, create_channel, create_index
+from tests.driver.task import cleanup_task
 from x import random_name
 
 
@@ -52,7 +53,6 @@ class HTTPDeployOnStart(SimulatorCase):
         self.test_rack_move_keeps_instance_running()
 
     def _make_task(self, name: str, ch_name: str, rate: float) -> sy.http.ReadTask:
-        idx = create_index(self.client, f"{ch_name}_idx")
         return sy.http.ReadTask(
             name=name,
             device=self.server.key,
@@ -70,8 +70,7 @@ class HTTPDeployOnStart(SimulatorCase):
                                 self.client,
                                 name=ch_name,
                                 data_type=sy.DataType.FLOAT64,
-                                index=idx.key,
-                            ),
+                            ).key,
                         )
                     ],
                 ),

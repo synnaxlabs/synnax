@@ -173,7 +173,7 @@ Scanner::Scanner(
     conn_pool(std::move(conn_pool)),
     store(std::move(store)),
     reader(std::move(reader)),
-    records(this->store, this->ctx->client, this->task.rack) {}
+    records(this->store, this->ctx->client, this->task.rack.value()) {}
 
 common::ScannerConfig Scanner::config() const {
     return common::ScannerConfig{.log_prefix = SCAN_LOG_PREFIX};
@@ -181,7 +181,7 @@ common::ScannerConfig Scanner::config() const {
 
 x::errors::Error Scanner::scan(const common::ScannerContext &) {
     auto [servers, err] = this->ctx->client->opcua.servers.retrieve(
-        srv::Where{.rack = this->task.rack}
+        srv::Where{.rack = this->task.rack.value()}
     );
     if (err) return err;
     const auto renew_err = this->renew_certificate(servers);
@@ -275,7 +275,7 @@ x::errors::Error Scanner::set_statuses(std::vector<srv::Status> &statuses) const
     if (statuses.empty()) return x::errors::NIL;
     // A probe can take a full client timeout, so a server may move or go away first.
     auto [current, err] = this->ctx->client->opcua.servers.retrieve(
-        srv::Where{.rack = this->task.rack}
+        srv::Where{.rack = this->task.rack.value()}
     );
     if (err) return err;
     return common::set_server_statuses(this->ctx->client->statuses, current, statuses);

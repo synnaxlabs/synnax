@@ -736,11 +736,8 @@ var _ = Describe("Crash adapter on the channel services", func() {
 		e = MustSucceed(openCrashEngine(GinkgoT().Context(), disk))
 		DeferCleanup(func(ctx SpecContext) { Expect(e.Close(ctx)).To(Succeed()) })
 	})
-	// write creates the channels d1 and s1, and writes payload to both.
-	write := func(
-		ctx context.Context,
-		payload []byte,
-	) (channel.Channel, channel.Channel) {
+	// write creates the channels d1 and s1, writes payload to both, and returns s1.
+	write := func(ctx context.Context, payload []byte) channel.Channel {
 		GinkgoHelper()
 		data, scratch := e.samples("d1"), e.samples("s1")
 		Expect(e.create(ctx, &data)).To(Succeed())
@@ -758,7 +755,7 @@ var _ = Describe("Crash adapter on the channel services", func() {
 				telem.NewSeries(payload),
 			},
 		))).To(Succeed())
-		return data, scratch
+		return scratch
 	}
 
 	It("Should recover the samples of each data channel after a reopen",
@@ -803,7 +800,7 @@ var _ = Describe("Crash adapter on the channel services", func() {
 
 	It("Should report a deleted channel that kept its record and lost its samples",
 		func(ctx SpecContext) {
-			_, scratch := write(ctx, []byte("taco"))
+			scratch := write(ctx, []byte("taco"))
 			Expect(e.store.Set(ctx, written(scratch), nil)).To(Succeed())
 			Expect(e.cesium.Delete(
 				[]cesium.ChannelKey{cesium.ChannelKey(scratch.Key())},

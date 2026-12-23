@@ -10,13 +10,12 @@
 import re
 
 import synnax as sy
+from framework.utils import create_channel
 from synnax import kafka
 from tests.driver.kafka_task import KafkaReadTaskCase, create_topic
 from tests.driver.task import (
     StatusWatch,
     collect_samples,
-    create_channel,
-    create_index,
     create_scalar_and_timed,
     create_sensor_bindings,
     is_running,
@@ -70,20 +69,16 @@ class KafkaReadRecordKinds(KafkaReadTaskCase):
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[kafka.ReadTopic]:
-        speed_idx = create_index(client, "kafka_pump_speed_time")
         speed = create_channel(
             client,
             name="kafka_pump_speed",
             data_type=sy.DataType.FLOAT64,
-            index=speed_idx.key,
-        )
-        fault_idx = create_index(client, "kafka_pump_fault_time")
+        ).key
         fault = create_channel(
             client,
             name="kafka_pump_fault",
             data_type=sy.DataType.INT64,
-            index=fault_idx.key,
-        )
+        ).key
         speed_field = sy.icd.FloatJSONField(name="speed", pointer="/speed")
         fault_field = sy.icd.IntegerJSONField(name="fault", pointer="/fault")
         speed_msg = sy.icd.Message(
@@ -131,42 +126,30 @@ class KafkaReadRecordKinds(KafkaReadTaskCase):
 
 
 class KafkaReadDecodeFailure(KafkaReadTaskCase):
-    """Reads the count of each record into two index groups, and the value into the
-    second. A value that does not decode drops its record from the second group only,
-    and the task warns."""
+    """Reads the count and the value of each record, which share one time. A value that
+    does not decode drops its record from both channels. The task warns, and reads the
+    records after it."""
 
     task_name = "Kafka Read Decode Failure"
 
     @staticmethod
     def create_channels(client: sy.Synnax) -> list[kafka.ReadTopic]:
-        count_idx = create_index(client, "kafka_mixed_count_time")
         count = create_channel(
             client,
             name="kafka_mixed_count",
             data_type=sy.DataType.INT64,
-            index=count_idx.key,
-        )
-        value_idx = create_index(client, "kafka_mixed_value_time")
-        value_count = create_channel(
-            client,
-            name="kafka_mixed_value_count",
-            data_type=sy.DataType.INT64,
-            index=value_idx.key,
-        )
+        ).key
         value = create_channel(
             client,
             name="kafka_mixed_value",
             data_type=sy.DataType.FLOAT64,
-            index=value_idx.key,
-        )
-        count_field = sy.icd.IntegerJSONField(name="count", pointer="/count")
+        ).key
         return [
             create_topic(
                 client,
                 topic="plant.mixed",
                 bindings=[
-                    (count_field, count),
-                    (count_field, value_count),
+                    (sy.icd.IntegerJSONField(name="count", pointer="/count"), count),
                     (sy.icd.FloatJSONField(name="value", pointer="/value"), value),
                 ],
             )
@@ -175,7 +158,7 @@ class KafkaReadDecodeFailure(KafkaReadTaskCase):
     def run(self) -> None:
         assert self.tsk is not None
         self.test_task_exists()
-        count, value_count, _ = self._channel_keys(self.tsk)
+        count, value = self._channel_keys(self.tsk)
         with StatusWatch(self.client, [self.tsk.key]) as watch:
             with self.tsk.run(timeout=self.COMMAND_TIMEOUT):
                 start = collect_samples(
@@ -198,12 +181,13 @@ class KafkaReadDecodeFailure(KafkaReadTaskCase):
         if message is None or description is None or not is_running(warning):
             raise AssertionError(f"Unexpected warning: {status_text(warning)}")
         span = sy.TimeRange(start, sy.Timestamp.now())
-        counts = [to_int(c) for c in self.client.channels.retrieve(count).read(span)]
-        if counts != list(range(counts[0], counts[0] + len(counts))):
-            raise AssertionError(f"The count group dropped records: {counts}")
-        decoded = [
-            to_int(c) for c in self.client.channels.retrieve(value_count).read(span)
-        ]
-        expected = [c for c in counts if c % 10 != 0]
-        if decoded != expected or len(decoded) == len(counts):
-            raise AssertionError(f"The value group read {decoded}, expected {expected}")
+        frame = self.client.read(span, [count, value])
+        counts = [to_int(c) for c in frame[count]]
+        sent = range(counts[0], counts[-1] + 1)
+        expected = [c for c in sent if c % 10 != 0]
+        if counts != expected or len(counts) == len(sent):
+            raise AssertionError(f"The task read counts {counts}, expected {expected}")
+        if len(frame[value]) != len(counts):
+            raise AssertionError(
+                f"The task read {len(frame[value])} values, expected {len(counts)}"
+            )

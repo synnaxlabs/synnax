@@ -118,7 +118,7 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 	if err != nil {
 		return err
 	}
-	if !rewritten && t.Rack != placed {
+	if !rewritten && !sameRack(t.Rack, placed) {
 		if err := w.writeRow(ctx, *t); err != nil {
 			return err
 		}
@@ -209,7 +209,7 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 		if err := w.place(ctx, &next); err != nil {
 			return nil, err
 		}
-		if next.Rack != placed {
+		if !sameRack(next.Rack, placed) {
 			computed = append(computed, NewSetAction(SetPayload{
 				Path:  []string{"rack"},
 				Value: next.Rack,
@@ -530,7 +530,7 @@ func (w Writer) place(ctx context.Context, t *Task) error {
 	case 0:
 		return nil
 	case 1:
-		t.Rack = racks.Slice()[0]
+		t.Rack = new(racks.Slice()[0])
 		return nil
 	default:
 		return errors.Wrapf(
@@ -540,6 +540,14 @@ func (w Writer) place(ctx context.Context, t *Task) error {
 			slices.Sorted(maps.Keys(racks)),
 		)
 	}
+}
+
+// sameRack reports whether a and b hold the same rack, or are both absent.
+func sameRack(a, b *rack.Key) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // Delete deletes the task with the given key, its config record, and its associated

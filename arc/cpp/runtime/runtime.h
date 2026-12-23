@@ -390,11 +390,10 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         writes.insert(key);
     const auto outputs = writes;
 
-    std::vector<types::ChannelKey> keys;
-    keys.reserve(reads.size() + writes.size());
-    keys.insert(keys.end(), reads.begin(), reads.end());
-    keys.insert(keys.end(), writes.begin(), writes.end());
-    auto [digests, state_err] = cfg.retrieve_channels(keys);
+    // A program can read a channel that it writes, and each digest makes a time group.
+    auto named = reads;
+    named.insert(writes.begin(), writes.end());
+    auto [digests, state_err] = cfg.retrieve_channels({named.begin(), named.end()});
     if (state_err) return {nullptr, state_err};
     std::set<types::ChannelKey> indexes;
     for (const auto &d: digests)
@@ -435,7 +434,11 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
     );
     if (open_err) return {nullptr, open_err};
 
-    auto time_module = std::make_shared<stl::time::Module>(str_st, cfg.report);
+    auto time_module = std::make_shared<stl::time::Module>(
+        str_st,
+        channel_st,
+        cfg.report
+    );
     std::vector<std::shared_ptr<stl::Module>> stl_modules = {
         std::make_shared<stl::channels::Module>(channel_st, str_st),
         std::make_shared<stl::stateful::Module>(var_st, series_st, str_st),

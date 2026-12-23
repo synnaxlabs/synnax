@@ -7,7 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { imex, lineplot, log, project, schematic, table } from "@synnaxlabs/client";
+import {
+  imex,
+  lineplot,
+  log,
+  project,
+  schematic,
+  table,
+  video,
+} from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import {
@@ -17,6 +25,7 @@ import {
   Project,
   Schematic as PSchematic,
   Table as PTable,
+  Video as PVideo,
 } from "@synnaxlabs/pluto";
 import { array } from "@synnaxlabs/x";
 import type { ReactElement, ReactNode } from "react";
@@ -32,6 +41,7 @@ import { Modals } from "@/platform/modals";
 import { Schematic } from "@/platform/schematic";
 import { Table } from "@/platform/table";
 import { Tree } from "@/platform/tree";
+import { Video } from "@/platform/video";
 import { Session } from "@/session";
 
 export interface ContextMenuProps {
@@ -69,11 +79,13 @@ export const ContextMenu = ({
   const canCreateLog = Access.useCreateGranted(log.TYPE_RESOURCE_ID);
   const canCreateTable = Access.useCreateGranted(table.TYPE_RESOURCE_ID);
   const canCreateSchematic = Access.useCreateGranted(schematic.TYPE_RESOURCE_ID);
+  const canCreateVideo = Access.useCreateGranted(video.TYPE_RESOURCE_ID);
   const [firstKey] = keys;
   const createPlot = LinePlot.useCreate({ project: firstKey });
   const createLog = Log.useCreate({ project: firstKey });
   const createTable = Table.useCreate({ project: firstKey });
   const createSchematic = Schematic.useCreate({ project: firstKey });
+  const createVideo = Video.useCreate({ project: firstKey });
   const importComponent = Import.use();
   const handleLink = Core.useCopyLinkToClipboard();
   const handleExport = Export.use();
@@ -138,6 +150,12 @@ export const ContextMenu = ({
                 <Menu.Item itemKey="createSchematic" onClick={() => createSchematic()}>
                   <PSchematic.CreateIcon />
                   Create schematic
+                </Menu.Item>
+              )}
+              {canCreateVideo && (
+                <Menu.Item itemKey="createVideo" onClick={() => createVideo()}>
+                  <PVideo.CreateIcon />
+                  Create video
                 </Menu.Item>
               )}
             </>

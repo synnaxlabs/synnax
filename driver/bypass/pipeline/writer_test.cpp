@@ -727,7 +727,7 @@ TEST(WriterTest, WriteFilterEndToEnd) {
     ASSERT_EQ(received.size(), 1);
 }
 
-/// @brief it should fail a later write with a permanent Core write error, after the
+/// @brief it should fail a later write once the Core refuses a second frame, after the
 /// bus already has the frame.
 TEST(WriterTest, WriteErrorPropagatesFromCore) {
     auto bus = std::make_shared<Bus>();
@@ -737,7 +737,7 @@ TEST(WriterTest, WriteErrorPropagatesFromCore) {
         std::make_shared<x::sync::List<x::telem::Frame>>(),
         std::vector<x::errors::Error>{},
         std::vector<x::errors::Error>{},
-        std::vector<int>{0}
+        std::vector<int>{0, 0}
     );
     WriterFactory factory(mock_factory, bus, states, 0, unindexed);
     auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
@@ -1879,13 +1879,13 @@ TEST(WriterTest, PublishesAGroupWithNoIndexWhileTheCoreIsDown) {
     auto writer = ASSERT_NIL_P(
         factory.open_writer({.channels = {1}, .time_groups = {{1}}}, nullptr)
     );
-    for (const std::uint64_t want: {0, 1}) {
+    for (const std::uint32_t want: {0, 1}) {
         ASSERT_NIL(writer->write(timed({1}, {0})));
         x::telem::Frame received;
         ASSERT_TRUE(sub->try_pop(received));
-        EXPECT_EQ(received.series->at(0).alignment.uint64(), want);
+        EXPECT_EQ(received.series->at(0).alignment.sample_index(), want);
         ASSERT_EQ(time_groups(received), (std::vector<std::uint32_t>{0}));
-        EXPECT_EQ(received.times->at(0).series.alignment.uint64(), want);
+        EXPECT_EQ(received.times->at(0).series.alignment.sample_index(), want);
         EXPECT_EQ(
             received.times->at(0).series.at<x::telem::Timestamp>(0),
             x::telem::Timestamp(100)
@@ -1894,10 +1894,9 @@ TEST(WriterTest, PublishesAGroupWithNoIndexWhileTheCoreIsDown) {
     ASSERT_NIL(writer->close());
 }
 
-/// @brief it should remove the counters of a writer at its close, publish a frame
-/// held past the close with the alignments of its channels and no new counter, and
-/// start the next writer past them.
-TEST(WriterTest, MakesNoCounterForAFrameHeldPastItsClose) {
+/// @brief it should close a writer on the bus at its close, publish a frame held past
+/// the close with its time in a new stretch, and give the next writer another one.
+TEST(WriterTest, PublishesAFrameHeldPastItsCloseInANewStretch) {
     auto bus = std::make_shared<Bus>();
     auto states = std::make_shared<control::States>();
     auto sub = bus->subscribe({1});
@@ -1910,23 +1909,29 @@ TEST(WriterTest, MakesNoCounterForAFrameHeldPastItsClose) {
     );
     const synnax::framer::WriterConfig cfg{.channels = {1}, .time_groups = {{1}}};
     auto first = ASSERT_NIL_P(factory.open_writer(cfg, nullptr));
-    ASSERT_EQ(bus->counted_writers(), 1);
+    ASSERT_EQ(bus->open_writers(), 1);
     ASSERT_NIL(first->write(timed({1}, {0})));
     states->hold();
     ASSERT_NIL(first->write(timed({1}, {0})));
     ASSERT_NIL(first->close());
-    ASSERT_EQ(bus->counted_writers(), 0);
+    ASSERT_EQ(bus->open_writers(), 0);
     states->set({});
-    ASSERT_EQ(bus->counted_writers(), 0);
+    ASSERT_EQ(bus->open_writers(), 0);
     x::telem::Frame received;
     ASSERT_TRUE(sub->try_pop(received));
+    const auto opened = received.series->at(0).alignment;
     ASSERT_TRUE(sub->try_pop(received));
-    EXPECT_EQ(received.series->at(0).alignment.uint64(), 1);
-    EXPECT_EQ(received.times->at(0).series.alignment.uint64(), 1);
+    const auto held = received.series->at(0).alignment;
+    EXPECT_GT(held.domain_index(), opened.domain_index());
+    EXPECT_EQ(held.sample_index(), 0);
+    EXPECT_EQ(received.times->at(0).series.alignment.uint64(), held.uint64());
     auto second = ASSERT_NIL_P(factory.open_writer(cfg, nullptr));
     ASSERT_NIL(second->write(timed({1}, {0})));
     ASSERT_TRUE(sub->try_pop(received));
-    EXPECT_EQ(received.series->at(0).alignment.uint64(), 2);
+    const auto next = received.series->at(0).alignment;
+    EXPECT_NE(next.domain_index(), opened.domain_index());
+    EXPECT_NE(next.domain_index(), held.domain_index());
+    EXPECT_EQ(next.sample_index(), 0);
     ASSERT_NIL(second->close());
 }
 

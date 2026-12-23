@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <future>
 #include <limits>
 #include <memory>
@@ -3513,9 +3514,10 @@ x::telem::Frame clocked_input(
     const synnax::channel::Channel &idx,
     const synnax::channel::Channel &ch,
     const x::telem::Timestamp stamp,
-    const float value
+    const float value,
+    const x::telem::Alignment alignment = x::telem::Alignment(1, 0)
 ) {
-    auto fr = stamped(idx, ch, stamp, value);
+    auto fr = stamped(idx, ch, stamp, value, alignment);
     for (auto &s: *fr.series)
         s.clock = idx.key;
     return fr;
@@ -3545,6 +3547,164 @@ std::vector<T> stored_samples(
     }
     EXPECT_NIL(iter.close());
     return samples;
+}
+
+/// @brief it should go on with a warning when a second sensor commands the same
+/// channel with an earlier time, and store the commands before and after it.
+TEST(ArcErrorHandling, LateCommandOfASecondSensorSendsWarning) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto first = create_io_channels(
+        client,
+        "late_first",
+        "late_valve",
+        x::telem::FLOAT32_T
+    );
+    const auto second = create_io_channels(
+        client,
+        "late_second",
+        "late_unused",
+        x::telem::FLOAT32_T
+    );
+    synnax::arc::AutomationArc prog{{.name = make_unique_channel_name("late")}};
+    prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "func pass() {val f32} f32 { return val }\n" + first.input_ch.name +
+                   " -> pass() -> " + first.output_ch.name + "\n" +
+                   second.input_ch.name + " -> pass() -> " + first.output_ch.name + "\n"
+        }
+    };
+    ASSERT_NIL(create_automation(client, prog));
+    const auto [meta, cfg] = configure_task(client, "arc_late_test", prog);
+    const auto start = x::telem::Timestamp::now();
+    const auto at = [&start](const int seconds) {
+        return start + seconds * x::telem::SECOND;
+    };
+    auto frames = std::make_shared<std::vector<x::telem::Frame>>();
+    frames->push_back(clocked_input(first.input_idx, first.input_ch, at(2), 1.0f));
+    frames->push_back(clocked_input(second.input_idx, second.input_ch, at(1), 2.0f));
+    frames->push_back(clocked_input(
+        first.input_idx,
+        first.input_ch,
+        at(3),
+        3.0f,
+        x::telem::Alignment(1, 1)
+    ));
+    auto ctx = create_context(client);
+    auto task = create_task(
+        meta,
+        ctx,
+        cfg,
+        std::make_shared<bypass::pipeline::WriterFactory>(
+            std::make_shared<pipeline::SynnaxWriterFactory>(client),
+            std::make_shared<bypass::Bus>(),
+            std::make_shared<control::States>(),
+            0,
+            [client](
+                const std::vector<synnax::channel::Key> &keys,
+                const std::shared_ptr<freighter::Canceler> &canceler
+            ) { return client->channels.retrieve(keys, canceler); }
+        ),
+        pipeline::testutil::simple_streamer_factory({}, frames)
+    );
+    task->start("start");
+    const auto warning = [&ctx] {
+        for (const auto &s: ctx->snapshot())
+            if (s.message == "Core left out samples") return s;
+        return synnax::task::Status{};
+    };
+    EXPECT_EVENTUALLY_EQ(warning().message, "Core left out samples");
+    const auto got = warning();
+    EXPECT_EQ(got.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_TRUE(got.details.running);
+    EXPECT_TRUE(got.description.contains(first.output_ch.name + " (1)."))
+        << got.description;
+    task->stop("stop", true);
+    // A stopped task no longer says that its automation goes on.
+    EXPECT_TRUE(std::ranges::any_of(ctx->snapshot(), [](const auto &s) {
+        return s.message == "Stopped task" && !s.description.contains("left out");
+    }));
+    EXPECT_EQ(
+        stored_samples<float>(client, first.output_ch, {start, at(10)}),
+        (std::vector<float>{1, 3})
+    );
+}
+
+/// @brief it should warn when the Core stores a command that is older than one from
+/// another source and does not send it on, and send the next one.
+TEST(ArcErrorHandling, OldCommandSendsWarning) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto
+        io = create_io_channels(client, "old_sensor", "old_valve", x::telem::FLOAT32_T);
+    const auto click = x::telem::Timestamp::now();
+    auto person = ASSERT_NIL_P(client->telem.open_writer(
+        {.channels = {io.output_idx.key, io.output_ch.key},
+         .start = click,
+         .subject = {.key = make_unique_channel_name("person"), .name = "person"}}
+    ));
+    ASSERT_NIL(person.write(stamped(io.output_idx, io.output_ch, click, 1.0f)));
+    ASSERT_NIL_P(person.commit());
+    ASSERT_NIL(person.close());
+    synnax::arc::AutomationArc prog{{.name = make_unique_channel_name("old")}};
+    prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "func pass() {val f32} f32 { return val }\n" + io.input_ch.name +
+                   " -> pass() -> " + io.output_ch.name + "\n"
+        }
+    };
+    ASSERT_NIL(create_automation(client, prog));
+    const auto [meta, cfg] = configure_task(client, "arc_old_test", prog);
+    auto frames = std::make_shared<std::vector<x::telem::Frame>>();
+    frames->push_back(
+        clocked_input(io.input_idx, io.input_ch, click - 2 * x::telem::SECOND, 2.0f)
+    );
+    frames->push_back(clocked_input(
+        io.input_idx,
+        io.input_ch,
+        click + x::telem::MILLISECOND,
+        3.0f,
+        x::telem::Alignment(1, 1)
+    ));
+    auto ctx = create_context(client);
+    auto task = create_task(
+        meta,
+        ctx,
+        cfg,
+        std::make_shared<bypass::pipeline::WriterFactory>(
+            std::make_shared<pipeline::SynnaxWriterFactory>(client),
+            std::make_shared<bypass::Bus>(),
+            std::make_shared<control::States>(),
+            0,
+            [client](
+                const std::vector<synnax::channel::Key> &keys,
+                const std::shared_ptr<freighter::Canceler> &canceler
+            ) { return client->channels.retrieve(keys, canceler); }
+        ),
+        pipeline::testutil::simple_streamer_factory({}, frames)
+    );
+    task->start("start");
+    const auto warning = [&ctx] {
+        for (const auto &s: ctx->snapshot())
+            if (s.message == "Old commands stored, not sent on") return s;
+        return synnax::task::Status{};
+    };
+    EXPECT_EVENTUALLY_EQ(warning().message, "Old commands stored, not sent on");
+    const auto got = warning();
+    EXPECT_EQ(got.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_TRUE(got.details.running);
+    EXPECT_TRUE(got.description.contains(io.output_ch.name + " (1)."))
+        << got.description;
+    EXPECT_TRUE(got.description.contains(
+        "on the clock `" + io.output_idx.name + "`, 2s before the other command"
+    )) << got.description;
+    task->stop("stop", true);
+    EXPECT_EQ(
+        stored_samples<float>(
+            client,
+            io.output_ch,
+            {click - 10 * x::telem::SECOND, click + 10 * x::telem::SECOND}
+        ),
+        (std::vector<float>{2, 1, 3})
+    );
 }
 
 /// @brief it should open the writer of a program that writes an output on an index and
@@ -3645,6 +3805,92 @@ TEST(ArcTimeGroups, StoresAnIndexedOutputAndAnOutputWithNoIndexWrittenApart) {
     );
 }
 
+/// @brief it should start an Arc that writes the calculated channel of the time of a
+/// calculation, and stream live the stamps that it writes.
+TEST(ArcTests, StreamsTheStampsWrittenToACalculatedChannel) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto create_virtual = [&](const std::string &name,
+                                    const x::telem::DataType &data_type) {
+        return ASSERT_NIL_P(
+            client->channels.create(make_unique_channel_name(name), data_type, true)
+        );
+    };
+    const auto base = create_virtual("written_base", x::telem::FLOAT32_T);
+    const auto feed = create_virtual("written_feed", x::telem::TIMESTAMP_T);
+    const auto value = ASSERT_NIL_P(create_calculated_channel(
+        *client,
+        make_unique_channel_name("temp_f"),
+        "return " + base.name + " * 2"
+    ));
+    const auto value_time = ASSERT_NIL_P(create_calculated_channel(
+        *client,
+        make_unique_channel_name("temp_f_time"),
+        "return time.of(" + value.name + ")"
+    ));
+    synnax::arc::AutomationArc arc_prog{
+        {.name = make_unique_channel_name("written_time_test")}
+    };
+    arc_prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{.raw = feed.name + " -> " + value_time.name + "\n"}
+    };
+    ASSERT_NIL(create_automation(client, arc_prog));
+    auto [task_meta, task_cfg] = configure_task(
+        client,
+        "arc_written_time_test",
+        arc_prog
+    );
+
+    x::sync::List<std::int64_t> streamed;
+    auto live = ASSERT_NIL_P(client->telem.open_streamer(
+        synnax::framer::StreamerConfig{.channels = {value_time.key}}
+    ));
+    std::thread reader([&] {
+        while (true) {
+            const auto [fr, err] = live.read();
+            if (err) return;
+            for (const auto &[key, series]: fr)
+                if (key == value_time.key)
+                    for (const auto stamp: series.values<std::int64_t>())
+                        streamed.push_back(stamp);
+        }
+    });
+    x::defer::defer stop_reader([&] {
+        live.close_send();
+        reader.join();
+        EXPECT_NIL(live.close());
+    });
+
+    const auto now = x::telem::Timestamp::now();
+    const std::vector<std::int64_t> stamps{
+        now.nanoseconds(),
+        (now + x::telem::MILLISECOND).nanoseconds(),
+    };
+    auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
+    for (std::uint32_t i = 0; i < stamps.size(); i++) {
+        x::telem::Series series{x::telem::Timestamp(stamps[i])};
+        series.alignment = x::telem::Alignment(1, i);
+        input_frames->emplace_back(feed.key, std::move(series));
+    }
+    auto writers = std::make_shared<RecordingWriterFactory>(client);
+    auto ctx = create_context(client);
+    auto task = create_task(
+        task_meta,
+        ctx,
+        task_cfg,
+        writers,
+        pipeline::testutil::simple_streamer_factory({feed.key}, input_frames)
+    );
+    task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(writers->opens.load(), 1);
+    ASSERT_EVENTUALLY_GE(streamed.size(), stamps.size());
+    EXPECT_TRUE(std::ranges::equal(streamed.snapshot(), stamps));
+    EXPECT_EQ(
+        find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
+        nullptr
+    );
+}
+
 TEST(ArcTests, testReadOnlyNoWriteChannels) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
@@ -3725,6 +3971,76 @@ TEST(ArcTests, testReadOnlyNoWriteChannels) {
 
     EXPECT_EQ(mock_writer->writer_opens.load(std::memory_order_acquire), 0)
         << "Writer should not open when there are no write channels";
+}
+
+/// @brief it should open the writer of a program that writes a stored output with no
+/// index and reads it back.
+TEST(ArcTimeGroups, OpensTheWriterOfAProgramThatReadsItsOutputWithNoIndex) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto create =
+        [&client](const std::string &name, const synnax::channel::Key index) {
+            synnax::channel::Channel ch{
+                .name = make_unique_channel_name(name),
+                .data_type = x::telem::FLOAT32_T,
+                .index = index,
+            };
+            EXPECT_NIL(client->channels.create(ch));
+            return ch;
+        };
+    auto feed_idx = synnax::channel::Channel{
+        .name = make_unique_channel_name("tg_loop_in_idx"),
+        .data_type = x::telem::TIMESTAMP_T,
+        .is_index = true,
+    };
+    ASSERT_NIL(client->channels.create(feed_idx));
+    const auto feed = create("tg_loop_in", feed_idx.key);
+    const auto cmd = create("tg_loop_cmd", 0);
+    const auto echo = create("tg_loop_echo", 0);
+
+    synnax::arc::AutomationArc arc_prog{
+        {.name = make_unique_channel_name("time_groups_loop_test")}
+    };
+    arc_prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{
+            .raw = "func pass() {val f32} f32 { return val }\n" + feed.name +
+                   " -> pass() -> " + cmd.name + "\n" + cmd.name + " -> pass() -> " +
+                   echo.name + "\n"
+        }
+    };
+    ASSERT_NIL(create_automation(client, arc_prog));
+    auto [task_meta, task_cfg] = configure_task(
+        client,
+        "arc_time_groups_loop_test",
+        arc_prog
+    );
+
+    const auto now = x::telem::Timestamp::now();
+    auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
+    input_frames->push_back(
+        clocked_input(feed_idx, feed, now - x::telem::MINUTE, 7.0f)
+    );
+    auto streamer = pipeline::testutil::simple_streamer_factory(
+        {feed_idx.key, feed.key, cmd.key},
+        input_frames
+    );
+    auto writers = std::make_shared<RecordingWriterFactory>(client);
+    auto ctx = create_context(client);
+    auto task = create_task(task_meta, ctx, task_cfg, writers, streamer);
+
+    task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
+    ASSERT_EVENTUALLY_GE(writers->opens.load(), 1);
+    EXPECT_EQ(
+        writers->config().time_groups,
+        (std::vector<std::vector<synnax::channel::Key>>{{cmd.key}, {echo.key}})
+    );
+    const x::telem::TimeRange bounds(now - x::telem::HOUR, now + x::telem::HOUR);
+    ASSERT_EVENTUALLY_EQ(stored_samples<float>(client, cmd, bounds).size(), 1);
+    EXPECT_EQ(stored_samples<float>(client, cmd, bounds), std::vector{7.0f});
+    EXPECT_EQ(
+        find_status_by_variant(ctx->snapshot(), synnax::status::VARIANT_ERROR),
+        nullptr
+    );
 }
 
 TEST(ArcTests, testWriteOnlyNoReadChannels) {
@@ -5546,6 +5862,110 @@ TEST_F(OutageTest, StampsAnAverageOfTwoClocksByThePrimary) {
     this->publish_timed(b, b_time, {10}, {stamps[0] - x::telem::MILLISECOND});
     this->publish_timed(a, a_time, {1, 2, 6}, stamps);
     this->expect_written(out, out_time, {{13, stamps[2].nanoseconds()}});
+}
+
+/// @brief it should give an Arc that the time of a calculation fires the value of the
+/// same sample, for a base on a clock of the Core and for one that a local task
+/// publishes with the time of its group.
+TEST_F(OutageTest, ReadsTheValueOfTheSampleWhoseTimeFiredIt) {
+    constexpr std::uint64_t WRITER = 9;
+    using Publish = std::function<
+        void(const std::vector<double> &, const std::vector<x::telem::Timestamp> &)>;
+    // A quoted calculation has a space in its name.
+    const auto check = [&](const bool quoted,
+                           const synnax::channel::Channel &base,
+                           const std::vector<synnax::channel::Key> &inputs,
+                           const Publish &publish) {
+        const auto value = this->create_calculated(
+            quoted ? "temp f" : "temp_f",
+            base.name + " * 2"
+        );
+        const auto read = quoted ? "'" + value.name + "'" : value.name;
+        const auto stamp = this->create_calculated(
+            "temp_f_time",
+            "time.of(" + read + ")"
+        );
+        const auto kept = this->create_channel("kept", x::telem::FLOAT64_T);
+        const auto kept_time = this->create_channel("kept_time", x::telem::TIMESTAMP_T);
+        const auto task = this->create_task(
+            "func keep() {\n    " + kept.name + " = " + read + "\n    " +
+                kept_time.name + " = " + stamp.name + "\n}\n\n" + stamp.name +
+                " -> keep()",
+            inputs
+        );
+        this->start(*task);
+        x::defer::defer stop([&] { task->stop("test_stop", true); });
+        const auto now = x::telem::Timestamp::now();
+        std::vector<x::telem::Timestamp> stamps;
+        std::vector<Written> expected;
+        for (int i = 0; i < 6; i++) {
+            stamps.push_back(now + x::telem::MILLISECOND * i);
+            expected.emplace_back(2.0 * (i + 1), stamps.back().nanoseconds());
+        }
+        for (std::size_t i = 0; i < 3; i++) {
+            publish({static_cast<double>(i + 1)}, {stamps[i]});
+            this->expect_written(
+                kept,
+                kept_time,
+                {expected.begin(),
+                 expected.begin() + static_cast<std::ptrdiff_t>(i) + 1}
+            );
+        }
+        // One frame of several samples: the Arc sees the newest of both.
+        publish({4, 5, 6}, {stamps[3], stamps[4], stamps[5]});
+        ASSERT_EVENTUALLY_TRUE([&] {
+            const auto got = this->written(kept, kept_time);
+            return !got.empty() && got.back() == expected.back();
+        }());
+        for (const auto &got: this->written(kept, kept_time))
+            EXPECT_TRUE(std::ranges::contains(expected, got))
+                << got.first << " at " << got.second;
+    };
+    const auto publish_local = [&](const synnax::channel::Channel &base) -> Publish {
+        auto origin = std::make_shared<const bypass::Origin>(
+            WRITER,
+            std::vector<std::vector<synnax::channel::Key>>{{base.key}}
+        );
+        this->bus->open_writer(origin);
+        return [this, origin, key = base.key](
+                   const std::vector<double> &values,
+                   const std::vector<x::telem::Timestamp> &stamps
+               ) {
+            x::telem::Frame frame(key, x::telem::Series(values));
+            frame.emplace_time(0, x::telem::Series(stamps));
+            this->bus->publish(frame, *origin);
+        };
+    };
+    {
+        SCOPED_TRACE("from the Core");
+        const auto [base, index] = this->create_indexed("temp_a");
+        std::uint32_t alignment = 0;
+        check(
+            false,
+            base,
+            {base.key, index.key},
+            [&](const auto &values, const auto &stamps) {
+                this->publish_timed(base, index, values, stamps, alignment);
+                alignment += static_cast<std::uint32_t>(values.size());
+            }
+        );
+    }
+    {
+        SCOPED_TRACE("from a local task, on an index");
+        const auto [base, index] = this->create_indexed("temp_b");
+        check(true, base, {base.key, index.key}, publish_local(base));
+        this->bus->close_writer(WRITER);
+    }
+    {
+        SCOPED_TRACE("from a local task, with no index");
+        const auto base = ASSERT_NIL_P(this->client->channels.create(
+            make_unique_channel_name("temp_c"),
+            x::telem::FLOAT64_T,
+            false
+        ));
+        check(false, base, {base.key}, publish_local(base));
+        this->bus->close_writer(WRITER);
+    }
 }
 
 /// @brief it should hold the stored sample of an input that wrote its last one before

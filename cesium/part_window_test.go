@@ -38,8 +38,10 @@ type partedDB struct {
 	clock    *timetestutil.Clock
 	parted   bool
 	fileSize telem.Size
-	stop     func()
-	heads    int
+	// opts are more options of the next open.
+	opts  []cesium.Option
+	stop  func()
+	heads int
 	// taken sees the heads of the last open.
 	taken *heads
 }
@@ -77,16 +79,14 @@ func (d *partedDB) open(ctx context.Context) {
 	}
 	watch, taken := watchHeads()
 	d.taken = taken
-	d.DB = MustSucceed(cesium.Open(
-		ctx,
-		"",
+	d.DB = MustSucceed(cesium.Open(ctx, "", append([]cesium.Option{
 		watch,
 		cesium.WithFS(d.fs), heldIdentity(d.fs),
 		cesium.WithClock(d.clock),
 		cesium.WithLogFileSize(minLogFileSize),
 		cesium.WithFileSizeCap(d.fileSize),
 		cesium.WithPartSize(size),
-	))
+	}, d.opts...)...))
 	d.stop = StartRun(d.Run)
 	awaitSwitchArmed(d.clock)
 }

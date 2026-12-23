@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, NotFoundError, type rack, type Synnax } from "@synnaxlabs/client";
+import {
+  type channel,
+  NotFoundError,
+  type rack,
+  type Synnax,
+} from "@synnaxlabs/client";
 import { deep, errors, primitive, unique } from "@synnaxlabs/x";
 
 import { Device } from "@/feature/ni/device";
@@ -24,8 +29,6 @@ interface ReadChannel extends Task.Channel {
 /** How a read task stores the data channels of its kind on a device. */
 export interface ReadSpec<C extends ReadChannel> {
   kind: Kind;
-  /** The prefix of the index channel's name, such as "ai". */
-  prefix: string;
   dataType: channel.New["dataType"];
   /** The key of a channel's port or line among the channels of its device. */
   keyOf: (channel: C) => string;
@@ -51,16 +54,6 @@ const configureDevice = async <C extends ReadChannel>(
 ): Promise<void> => {
   const stored = dev.channels;
   const before = deep.copy(stored);
-  const identifier = channel.escapeInvalidName(dev.identifier ?? "");
-  const indexName = `${identifier}_${spec.prefix}_time`;
-  const found = await Task.planChannels(client, (planner) =>
-    Task.retrieveSharedIndex(
-      planner,
-      Object.values(stored.channels).map((key) => planner.retrieveVisible(key)),
-      indexName,
-    ),
-  );
-  let created: channel.Key = 0;
   let modified = false;
   try {
     const toCreate: C[] = [];
@@ -68,16 +61,10 @@ const configureDevice = async <C extends ReadChannel>(
       if (!(await exists(client, stored.channels[spec.keyOf(c)]))) toCreate.push(c);
     if (toCreate.length > 0) {
       modified = true;
-      let index = found;
-      if (primitive.isZero(index)) {
-        created = await Task.createSharedIndex(client, indexName);
-        index = created;
-      }
       const createdChannels = await client.channels.create(
         toCreate.map((c) => ({
           name: spec.name(c, dev),
           dataType: spec.dataType,
-          index,
         })),
       );
       createdChannels.forEach((c, i) => {
@@ -86,13 +73,13 @@ const configureDevice = async <C extends ReadChannel>(
     }
   } finally {
     if (modified)
-      await Device.writeChannels(client, dev.key, spec.kind, before, stored, created);
+      await Device.writeChannels(client, dev.key, spec.kind, before, stored);
   }
 };
 
 /**
- * Creates the index and data channels that the channels of a read task need on their
- * devices, and sets the data channel of each.
+ * Creates the data channels that the channels of a read task need on their devices, and
+ * sets the data channel of each.
  *
  * @returns the rack of the first device.
  */

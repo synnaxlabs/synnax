@@ -12,11 +12,12 @@ import type { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Direction, Schematic } from "@synnaxlabs/pluto";
-import type { direction, text } from "@synnaxlabs/x";
+import { Schematic } from "@synnaxlabs/pluto";
+import type { text } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { LineLabelSection, linesOf } from "@/feature/schematic/toolbar/LineSections";
+import { PlacesSection } from "@/feature/schematic/toolbar/PlacesSection";
 import { Reach, type TabProps, useChange } from "@/feature/schematic/toolbar/tab";
 import { MultiEdit } from "@/platform/multiedit";
 
@@ -28,11 +29,15 @@ const labelsOf = (
 ): Map<string, Label> => {
   const labels = new Map<string, Label>();
   configs.forEach((cfg, key) => {
-    if (Schematic.Node.isConfig(cfg) && "label" in cfg && cfg.label != null)
-      labels.set(key, cfg.label);
+    if (isLabeled(cfg)) labels.set(key, cfg.label);
   });
   return labels;
 };
+
+type Labeled = Schematic.Node.LabeledNodeConfig;
+
+const isLabeled = (config: Schematic.ElementConfig): config is Labeled =>
+  Schematic.Node.isConfig(config) && Schematic.Node.isLabeled(config);
 
 // The label of a button or a page reference is its face, so Show never hides it.
 const canHide = (cfg?: Schematic.ElementConfig): boolean =>
@@ -52,17 +57,19 @@ export const LabelTab = ({ configs, total }: TabProps): ReactElement => {
   const labels = labelsOf(configs);
   const common = <K extends keyof Label>(key: K): Label[K] | undefined =>
     MultiEdit.common([...labels.values()].map((l) => l[key]));
-  const handleLabel = <K extends keyof Label>(key: K, value: Label[K]): void => {
+  const update = (change: (base: Labeled) => Labeled): void => {
     const updates: schematic.SetChangedArgs[] = [];
-    configs.forEach((base, elKey) => {
-      if (!Schematic.Node.isConfig(base) || !("label" in base) || base.label == null)
-        return;
-      if (key === "hidden" && !canHide(base)) return;
-      const label = { ...base.label, [key]: value };
-      updates.push({ key: elKey, base, next: { ...base, label } });
+    configs.forEach((base, key) => {
+      if (isLabeled(base)) updates.push({ key, base, next: change(base) });
     });
-    handleChange(updates);
+    handleChange(updates.filter(({ base, next }) => next !== base));
   };
+  const handleLabel = <K extends keyof Label>(key: K, value: Label[K]): void =>
+    update((base) =>
+      key === "hidden" && !canHide(base)
+        ? base
+        : { ...base, label: { ...base.label, [key]: value } },
+    );
   const lines = linesOf(configs);
   const hideable = [...labels.keys()].find((key) => canHide(configs.get(key)));
   return (
@@ -103,24 +110,9 @@ export const LabelTab = ({ configs, total }: TabProps): ReactElement => {
               onChange={(v: Flex.Alignment) => handleLabel("align", v)}
             />
           </Input.Item>
-          <Input.Item label="Direction">
-            <Direction.Select
-              value={common("direction")}
-              onChange={(v: direction.Direction) => handleLabel("direction", v)}
-              yDirection="down"
-            />
-          </Input.Item>
-          <Input.Item label="Position">
-            <Schematic.Node.Orientation.Select
-              value={{ inner: "top", outer: common("orientation") }}
-              onChange={(v) =>
-                v.outer !== "center" && handleLabel("orientation", v.outer)
-              }
-              hideInner
-            />
-          </Input.Item>
         </Form.Section>
       )}
+      <PlacesSection configs={configs} total={total} />
       {lines.size > 0 && (
         <LineLabelSection
           configs={lines}

@@ -313,9 +313,26 @@ jobs:
           aws-region: ${{ vars.PREVIEW_REGION }}
           aws-client-timeout-ms: 10000
 
-      - uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+      # The action sets no timeout on its request and tries the Docker login only once.
+      - name: Log in to the registry
         id: ecr
         if: needs.build.result == 'success'
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+
+      - name: Log in to the registry again
+        id: ecr-again
+        if: steps.ecr.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+
+      - name: Log in to the registry one last time
+        id: ecr-last
+        if: steps.ecr-again.outcome == 'failure'
+        timeout-minutes: 2
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         if: needs.build.result == 'success'
@@ -327,7 +344,9 @@ jobs:
         id: push
         if: needs.build.result == 'success'
         env:
-          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          REGISTRY:
+            ${{ steps.ecr-last.outputs.registry || steps.ecr-again.outputs.registry ||
+            steps.ecr.outputs.registry }}
           IMAGES: ${{ runner.temp }}/images
           SHA: ${{ github.event.pull_request.head.sha }}
           COMMIT: ${{ needs.build.outputs.commit }}

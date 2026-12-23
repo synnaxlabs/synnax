@@ -27,6 +27,8 @@ bazel: &bazel
   - .gitmodules
   - MODULE.bazel
   - MODULE.bazel.lock
+  - patches/*
+  - vendor/registry/**
 
 cpp: &cpp
   - *bazel
@@ -38,6 +40,9 @@ cpp: &cpp
   - .github/scripts/apt_install.sh
   - .github/scripts/apt_lock_retry.sh
   - .github/scripts/apt_lock_timeout.sh
+  - .github/scripts/cpp_lint_targets.py
+  - .github/scripts/git.py
+  - .github/scripts/lint_inputs_moved.py
   - .github/workflows/test.cpp.yaml
   - BUILD.bazel
   - scripts/check_clang_format.sh
@@ -702,6 +707,7 @@ core_image:
   - *pluto
   - .github/scripts/compare_cpp_bench.py
   - .github/scripts/docker_source_tag.sh
+  - .github/scripts/registry_login.sh
   - .github/workflows/bench.cpp.yaml
   - .github/workflows/build.docker.yaml
 
@@ -710,4 +716,5 @@ freighter_image:
   - *freighter_py
   - *freighter_ts
   - .github/scripts/docker_source_tag.sh
+  - .github/scripts/registry_login.sh
   - .github/workflows/build.docker.yaml

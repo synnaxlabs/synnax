@@ -45,6 +45,9 @@ const (
 	CommandError
 	// CommandSetBounds sets the time bounds the iterator operates over.
 	CommandSetBounds
+	// CommandSeekKeyframe positions the iterator at the last keyframe at or before a
+	// timestamp.
+	CommandSeekKeyframe
 )
 
 // Request is a request to an Iterator.
@@ -53,7 +56,7 @@ type Request struct {
 	Keys channel.Keys `json:"keys"`
 	// Bounds should be set during calls to SetBounds.
 	Bounds telem.TimeRange `json:"bounds"`
-	// Stamp should be set during calls to SeekLE and SeekGE.
+	// Stamp should be set during calls to SeekLE, SeekGE, and SeekKeyframe.
 	Stamp telem.TimeStamp `json:"stamp"`
 	// Span should be set during calls to Next and Prev.
 	Span telem.TimeSpan `json:"span"`
