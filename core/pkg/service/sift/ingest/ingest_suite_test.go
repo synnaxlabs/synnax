@@ -27,7 +27,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -38,6 +40,7 @@ import (
 var (
 	node       testutil.Node
 	db         *gorp.DB
+	groups     *group.Service
 	channelSvc *channel.Service
 	creator    calctestutil.Creator
 	framerSvc  *framer.Service
@@ -55,7 +58,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = node.DB
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-	groups := channeltestutil.OpenGroups(ctx, node.DB)
+	groups = channeltestutil.OpenGroups(ctx, node.DB)
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
@@ -87,6 +90,29 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	StartRun(framerSvc.Run)
 })
+
+// createFolder creates a channel folder with a unique name.
+func createFolder(ctx context.Context) group.Group {
+	GinkgoHelper()
+	g := group.Group{
+		Name:  "folder_" + uuid.New().String()[:8],
+		Scope: resource.TypeChannel,
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return groups.NewWriter(tx).Create(ctx, &g)
+	})).To(Succeed())
+	return g
+}
+
+// createIn creates a data channel with name in folder.
+func createIn(ctx context.Context, folder group.Group, name string) channel.Channel {
+	GinkgoHelper()
+	ch := channel.Channel{Name: name, DataType: telem.Float64T, Group: &folder.Key}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return channelSvc.NewWriter(tx).Create(ctx, &ch)
+	})).To(Succeed())
+	return ch
+}
 
 // createData creates a data channel of dt with a unique name.
 func createData(ctx context.Context, dt telem.DataType) channel.Channel {

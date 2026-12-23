@@ -756,6 +756,36 @@ var _ = Describe("Engine", func() {
 	})
 
 	Describe("Validate", func() {
+		It("Should refuse two channels with one name, by their paths", func(
+			ctx SpecContext,
+		) {
+			east, west := createFolder(ctx), createFolder(ctx)
+			a, b := createIn(ctx, east, "temp"), createIn(ctx, west, "temp")
+			other := createData(ctx, telem.Float64T)
+			keys := channel.Keys{a.Key(), other.Key(), b.Key()}
+			Expect(ingest.Validate(ctx, db, channelSvc, keys)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(SatisfyAll(
+					ContainSubstring(east.Name+".temp"),
+					ContainSubstring(west.Name+".temp"),
+					ContainSubstring("have one name, and Sift would store them as one "+
+						"channel. Rename one of them, or send only one"),
+				)),
+			))
+			Expect(ingest.New(ctx, ingest.Config{
+				DB:           db,
+				Framer:       framerSvc,
+				Channel:      channelSvc,
+				Conn:         conn,
+				Asset:        "stand",
+				Keys:         keys,
+				OnCheckpoint: rec.onCheckpoint,
+			})).Error().To(MatchError(ContainSubstring("have one name")))
+			Expect(ingest.Validate(
+				ctx, db, channelSvc, channel.Keys{a.Key(), other.Key()},
+			)).To(Succeed())
+		})
+
 		It("Should accept stored channels", func(ctx SpecContext) {
 			ch := createData(ctx, telem.Float64T)
 			Expect(ingest.Validate(ctx, db, channelSvc, channel.Keys{ch.Key()})).
@@ -1095,6 +1125,36 @@ var _ = Describe("Engine", func() {
 		points := func(ch channel.Channel) func() []fake.Point {
 			return func() []fake.Point { return server.Points("stand", ch.Name) }
 		}
+
+		It("Should refuse one name in two folders, on two clocks", func(
+			ctx SpecContext,
+		) {
+			east, west := createFolder(ctx), createFolder(ctx)
+			a, b := createIn(ctx, east, "temp"), createIn(ctx, west, "temp")
+			w := openGroups(ctx, 1, channel.Keys{a.Key()}, channel.Keys{b.Key()})
+			Expect(w.Clocks[a.Key()]).ToNot(Equal(w.Clocks[b.Key()]))
+			for _, key := range []channel.Key{a.Key(), b.Key()} {
+				put(w, []int{1}, map[channel.Key]telem.Series{
+					key: telem.NewSeriesV(1.0),
+				})
+			}
+			Expect(w.Close()).To(Succeed())
+			Expect(ingest.New(ctx, ingest.Config{
+				DB:           db,
+				Framer:       framerSvc,
+				Channel:      channelSvc,
+				Conn:         conn,
+				Asset:        "stand",
+				Keys:         channel.Keys{a.Key(), b.Key()},
+				TimeRange:    all,
+				OnCheckpoint: rec.onCheckpoint,
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(east.Name+".temp")),
+				MatchError(ContainSubstring(west.Name+".temp")),
+			))
+			Expect(server.IngestionConfigs()).To(BeEmpty())
+		})
 
 		It("Should send a flow for each clock, with the name of its first channel",
 			func(ctx SpecContext) {
