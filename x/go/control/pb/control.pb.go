@@ -93,7 +93,10 @@ type Subject struct {
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	// group is an optional identifier shared by subjects from the same logical group
 	// (e.g., all writers from the same Driver rack).
-	Group         uint32 `protobuf:"varint,3,opt,name=group,proto3" json:"group,omitempty"`
+	Group uint32 `protobuf:"varint,3,opt,name=group,proto3" json:"group,omitempty"`
+	// person is true when a person commands through the subject, such as an operator on a
+	// schematic. False means an automation, such as an Arc program or a script.
+	Person        bool `protobuf:"varint,4,opt,name=person,proto3" json:"person,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -149,15 +152,23 @@ func (x *Subject) GetGroup() uint32 {
 	return 0
 }
 
+func (x *Subject) GetPerson() bool {
+	if x != nil {
+		return x.Person
+	}
+	return false
+}
+
 var File_x_go_control_pb_control_proto protoreflect.FileDescriptor
 
 const file_x_go_control_pb_control_proto_rawDesc = "" +
 	"\n" +
-	"\x1dx/go/control/pb/control.proto\x12\fx.control.pb\"E\n" +
+	"\x1dx/go/control/pb/control.proto\x12\fx.control.pb\"]\n" +
 	"\aSubject\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
-	"\x05group\x18\x03 \x01(\rR\x05group*]\n" +
+	"\x05group\x18\x03 \x01(\rR\x05group\x12\x16\n" +
+	"\x06person\x18\x04 \x01(\bR\x06person*]\n" +
 	"\vConcurrency\x12\x1b\n" +
 	"\x17CONCURRENCY_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15CONCURRENCY_EXCLUSIVE\x10\x01\x12\x16\n" +

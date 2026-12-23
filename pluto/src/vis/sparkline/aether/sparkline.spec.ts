@@ -136,7 +136,7 @@ const setup = ({ average, extremes, others = [], state = {} }: SetupProps) => {
     if (next != null) line.draw(upper2d, next, props.box ?? BOX, opacity, stale);
     return upper2d;
   };
-  return { h, layout, draw, onChange };
+  return { h, line, layout, draw, onChange };
 };
 
 const layoutOf = (
@@ -277,6 +277,62 @@ describe("sparkline", () => {
       average.source.status = { ...average.source.status, variant: "loading" };
       average.set([]);
       expect(layout()?.line).toEqual(before);
+    });
+
+    describe("empty", () => {
+      const setLoading = ({ source }: Points, loading: boolean): void => {
+        const variant = loading ? "loading" : "success";
+        source.status = { ...source.status, variant };
+      };
+
+      it("should be true once a read ends and finds no samples", () => {
+        const average = createPoints([]);
+        setLoading(average, true);
+        const { layout, line } = setup({ average });
+        layout();
+        expect(line.empty).toBe(false);
+        setLoading(average, false);
+        layout();
+        expect(line.empty).toBe(true);
+      });
+
+      it("should be false once samples arrive", () => {
+        const average = createPoints([]);
+        const { layout, line } = setup({ average });
+        layout();
+        average.set([1, 2, 3]);
+        layout();
+        expect(line.empty).toBe(false);
+      });
+
+      it("should be false when the read fails", () => {
+        const average = createPoints([]);
+        average.source.status = { ...average.source.status, variant: "error" };
+        const { layout, line } = setup({ average });
+        layout();
+        expect(line.empty).toBe(false);
+      });
+
+      it("should be false when there is no Core to read from", () => {
+        const average = createPoints([]);
+        average.source.time = undefined;
+        const { layout, line } = setup({ average });
+        layout();
+        expect(line.empty).toBe(false);
+      });
+
+      it("should be false while the read of another channel runs", () => {
+        const { h, layout, line } = setup({ average: createPoints([]) });
+        layout();
+        expect(line.empty).toBe(true);
+        const next = createPoints([]);
+        setLoading(next, true);
+        const { state } = h.component;
+        const average = telemTest.seriesSourceSpec(next.source);
+        h.setState({ ...state, sparkline: { ...state.sparkline, average } });
+        layout();
+        expect(line.empty).toBe(false);
+      });
     });
 
     it("should ask for new points only when a resize crosses a step", () => {
