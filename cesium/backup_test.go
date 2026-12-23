@@ -877,9 +877,12 @@ var _ = Describe("Meta backup", func() {
 				left := ConsistOf(HaveField("Key", metaIndexCh.Key))
 				Eventually(db.Keys).Should(left)
 				Consistently(db.Keys).Should(left)
-				Expect(entryNames(fs, dir)).To(ConsistOf(lo.Map(
-					kept,
-					func(file string, _ int) string { return path.Base(file) },
+				// The mark of the delete stays, so the next open finishes the removal.
+				Expect(entryNames(fs, dir)).To(ConsistOf(append(
+					lo.Map(kept, func(file string, _ int) string {
+						return path.Base(file)
+					}),
+					"0000000000000000.dropped",
 				)))
 				writeSamples(ctx, db, 30, metaIndexCh.Key, metaDataCh.Key)
 				stop()

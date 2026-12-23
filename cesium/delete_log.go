@@ -42,8 +42,8 @@ func (db *DB) deleteLog(asked []ChannelKey) error {
 	asked = lo.Uniq(asked)
 	for {
 		// isClock can read a part, so it runs between the locks, and only for the keys
-		// that can be hidden clocks. A key keeps its kind while it lives, as an open
-		// refuses a clock as a data key and a data key as a clock.
+		// that can be hidden clocks. A writer can turn a clock into a data key in
+		// between. The delete then ends it as a clock, which logs the same intent.
 		db.mu.RLock()
 		maybe := lo.Filter(asked, func(key ChannelKey, _ int) bool {
 			return db.mayHideClock(key)
@@ -462,9 +462,34 @@ func clockUsers(s *state.Snapshot) map[ChannelKey]set.Set[ChannelKey] {
 	return users
 }
 
-// dropKey removes the channel file of the deleted key, so that a crash after the Drop
-// leaves no channel to load, then logs the Drop, which takes the key's segments out of
-// the state and clears its intent. It returns the sequence of the Drop.
+// droppedFile is the empty file that marks a channel directory as that of a dropped key
+// when Open would not remove it by its files alone, such as one with files of the old
+// layout. The Drop clears the intent of the key, so only the mark tells the next Open.
+const droppedFile = "0000000000000000.dropped"
+
+// markDropped writes droppedFile in the channel directory dir when dir holds a file
+// that cutShortFile does not report. The caller syncs dir.
+func markDropped(fs xfs.FS, dir string) error {
+	infos, err := fs.List(dir)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(infos, func(info xfs.FileInfo) bool {
+		return !cutShortFile(info)
+	}) {
+		return nil
+	}
+	f, err := fs.Open(path.Join(dir, droppedFile), os.O_CREATE|os.O_WRONLY)
+	if err != nil {
+		return err
+	}
+	return errors.Join(f.Sync(), f.Close())
+}
+
+// dropKey marks the directory of the deleted key as markDropped does and removes its
+// channel file, so that a crash after the Drop leaves no channel to load, then logs the
+// Drop, which takes the key's segments out of the state and clears its intent. It
+// returns the sequence of the Drop.
 func (db *DB) dropKey(key ChannelKey) (uint64, error) {
 	dir := keyToDirName(key)
 	exists, err := db.fs.Exists(dir)
@@ -472,6 +497,9 @@ func (db *DB) dropKey(key ChannelKey) (uint64, error) {
 		return 0, err
 	}
 	if exists {
+		if err = markDropped(db.fs, dir); err != nil {
+			return 0, err
+		}
 		if err = db.fs.Remove(path.Join(dir, channelFile)); err != nil {
 			return 0, err
 		}
@@ -488,7 +516,9 @@ func (db *DB) dropKey(key ChannelKey) (uint64, error) {
 // reports whether it kept the directory. It keeps the files of an undone pointer log
 // layout and the segment files that a repair set aside, and then syncs the directory
 // so that the removals of the other files last. A failed sync is marked with
-// errUnsynced. A missing directory counts as removed.
+// errUnsynced. It removes droppedFile only once the removals of the other files last,
+// so a removal that a crash or a failed sync cuts short leaves it for the next Open. A
+// missing directory counts as removed.
 func removeLogDir(fs xfs.FS, name string) (kept bool, err error) {
 	entries, err := fs.List(name)
 	if errors.Is(err, os.ErrNotExist) {
@@ -497,19 +527,34 @@ func removeLogDir(fs xfs.FS, name string) (kept bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	keep := func(e xfs.FileInfo) bool {
-		return undoneFile(e.Name()) || unrecoveredFile(e.Name())
+	dropped := false
+	for _, e := range entries {
+		dropped = dropped || e.Name() == droppedFile
+		kept = kept || undoneFile(e.Name()) || unrecoveredFile(e.Name())
 	}
-	if !slices.ContainsFunc(entries, keep) {
+	if !kept && !dropped {
 		return false, fs.Remove(name)
 	}
 	for _, e := range entries {
-		if keep(e) {
+		file := e.Name()
+		if undoneFile(file) || unrecoveredFile(file) || file == droppedFile {
 			continue
 		}
-		if err = fs.Remove(path.Join(name, e.Name())); err != nil {
+		if err = fs.Remove(path.Join(name, file)); err != nil {
 			return true, err
 		}
+	}
+	if err = fs.SyncDir(name); err != nil {
+		return true, errors.Mark(err, errUnsynced)
+	}
+	if !dropped {
+		return true, nil
+	}
+	if !kept {
+		return false, fs.Remove(name)
+	}
+	if err = fs.Remove(path.Join(name, droppedFile)); err != nil {
+		return true, err
 	}
 	if err = fs.SyncDir(name); err != nil {
 		return true, errors.Mark(err, errUnsynced)

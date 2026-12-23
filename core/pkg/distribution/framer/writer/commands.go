@@ -86,19 +86,14 @@ func (t *commandTimes) besides(subject string) telem.TimeStamp {
 	return t.newest
 }
 
-// openCommands returns the times of each indexed data channel of ws.
+// openCommands returns the times of each channel of ws.
 func (cs *controls) openCommands(
 	ws []*clockWriter,
 ) map[cesium.ChannelKey]*commandTimes {
 	times := make(map[cesium.ChannelKey]*commandTimes)
 	for _, c := range ws {
-		if c.unindexed != nil {
-			continue
-		}
 		for _, key := range c.member.keys {
-			if key != c.clock {
-				times[key] = cs.commands.of(channel.Key(key))
-			}
+			times[key] = cs.commands.of(channel.Key(key))
 		}
 	}
 	return times
@@ -144,16 +139,13 @@ func (s *session) sendCommands(written cesium.Frame) cesium.Frame {
 // entry per channel, with those added. The stamps of a write rise, so on each channel
 // they are the first samples. A stamp stays while a channel sends its sample.
 func (s *session) removeOld(p *piece, old []Late) []Late {
-	if p.c.unindexed != nil {
-		return old
-	}
 	var (
 		stamps = p.fr.Get(p.c.clock)
 		cuts   map[cesium.ChannelKey]int64
 		first  = stamps.Len()
 	)
 	for _, key := range p.c.member.keys {
-		if key == p.c.clock || !holdsSamples(p.fr, key) {
+		if !holdsSamples(p.fr, key) {
 			continue
 		}
 		last := s.commands[key].besides(s.subject)
@@ -216,7 +208,7 @@ func (s *session) addOld(l Late) {
 func (s *session) recordCommands(p piece, arrival telem.TimeStamp) {
 	stamps := p.fr.Get(p.c.clock)
 	n := stamps.Len()
-	if p.c.unindexed != nil || n == 0 {
+	if n == 0 {
 		return
 	}
 	at := min(stampAt(stamps, n-1), arrival)

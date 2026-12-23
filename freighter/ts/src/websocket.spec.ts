@@ -124,10 +124,8 @@ describe("websocket", () => {
 
 describe("unreachable server", () => {
   test("should throw Unreachable when nothing listens on the port", async () => {
-    const server = createServer();
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-    await new Promise((resolve) => server.close(resolve));
+    // No server gets port 2 when it listens on port 0, so nothing takes it.
+    const port = 2;
     const endpoint = new url.URL({ host: "127.0.0.1", port });
     const c = new WebSocketClient({ endpoint, codec: binary.JSON_CODEC });
     const err = await c.stream("stream", messageSchema, messageSchema).then(

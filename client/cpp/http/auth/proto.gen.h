@@ -58,7 +58,7 @@ inline std::pair<::service::http_auth::pb::AuthBasicPayload, x::errors::Error>
 BasicAuth::to_proto() const {
     ::service::http_auth::pb::AuthBasicPayload pb;
     pb.set_username(this->username);
-    pb.set_password(this->password.to_string());
+    if (this->password.has_value()) pb.set_password(this->password->to_string());
     return {pb, x::errors::NIL};
 }
 
@@ -66,7 +66,7 @@ inline std::pair<BasicAuth, x::errors::Error>
 BasicAuth::from_proto(const ::service::http_auth::pb::AuthBasicPayload &pb) {
     BasicAuth cpp;
     cpp.username = pb.username();
-    {
+    if (pb.has_password()) {
         auto [v, err] = x::uuid::UUID::parse(pb.password());
         if (err) return {{}, err};
         cpp.password = v;

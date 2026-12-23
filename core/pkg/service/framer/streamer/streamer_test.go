@@ -743,50 +743,111 @@ var _ = Describe("Streamer", Ordered, func() {
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				Eventually(outlet.Outlet()).Should(Receive())
 
-				// wB waits for its write, so the frame of dataB arrives first.
-				Expect(wB.Write(clocked(frame.NewMulti(
-					keysB,
-					[]telem.Series{
-						telem.NewSeriesSecondsTSV(1, 2, 3),
-						telem.NewSeriesV[float32](1, 2, 3),
-					},
-				)))).To(BeTrue())
-
-				Expect(wA.Write(clocked(frame.NewMulti(
-					keysA,
-					[]telem.Series{
-						telem.NewSeriesSecondsTSV(1, 2, 3),
-						telem.NewSeriesV[float32](10, 20, 30),
-					},
-				)))).To(BeTrue())
-
-				var res streamer.Response
-				Eventually(outlet.Outlet()).Should(Receive(&res))
-				// The number of each output counts the samples of both inputs, so each
-				// output has a series of its own.
+				write := func(
+					w *framer.Writer,
+					keys channel.Keys,
+					stamps telem.Series,
+					data telem.Series,
+				) {
+					GinkgoHelper()
+					Expect(w.Write(clocked(frame.NewMulti(
+						keys,
+						[]telem.Series{stamps, data},
+					)))).To(BeTrue())
+				}
 				var (
-					series  = res.Frame.Get(calculation.Key()).Series
-					times   = res.Frame.TimeOf(calculation.Key()).Series
-					values  = make([]float32, 0, len(series))
-					stamps  = make([]telem.TimeStamp, 0, len(series))
+					values  []float32
+					stamps  []telem.TimeStamp
 					numbers []telem.Alignment
 				)
-				Expect(times).To(HaveLen(len(series)))
-				for i, s := range series {
-					Expect(times[i].AlignmentBounds()).To(Equal(s.AlignmentBounds()))
-					values = append(values, s.Unmarshal[float32]()...)
-					stamps = append(stamps, times[i].Unmarshal[telem.TimeStamp]()...)
-					for k := range uint32(s.Len()) {
-						numbers = append(numbers, s.Alignment.AddSamples(k))
+				// receive reads the outputs up to the one with the value last.
+				receive := func(last float32) {
+					GinkgoHelper()
+					values, stamps, numbers = nil, nil, nil
+					for !slices.Contains(values, last) {
+						var res streamer.Response
+						Eventually(outlet.Outlet()).Should(Receive(&res))
+						times := res.Frame.TimeOf(calculation.Key()).Series
+						series := res.Frame.Get(calculation.Key()).Series
+						Expect(times).To(HaveLen(len(series)))
+						for i, s := range series {
+							Expect(times[i].AlignmentBounds()).
+								To(Equal(s.AlignmentBounds()))
+							values = append(values, s.Unmarshal[float32]()...)
+							stamps = append(
+								stamps, times[i].Unmarshal[telem.TimeStamp]()...,
+							)
+							for k := range uint32(s.Len()) {
+								numbers = append(numbers, s.Alignment.AddSamples(k))
+							}
+						}
 					}
 				}
-				Expect(values).To(Equal([]float32{11, 22, 33}))
+
+				// What the first frames give depends on what is stored when the join
+				// opens. Their last output is the same.
+				write(
+					wB, keysB,
+					telem.NewSeriesSecondsTSV(1, 2, 3),
+					telem.NewSeriesV[float32](1, 2, 3),
+				)
+				write(
+					wA, keysA,
+					telem.NewSeriesSecondsTSV(1, 2, 3),
+					telem.NewSeriesV[float32](10, 20, 30),
+				)
+				receive(33)
+				before := numbers[len(numbers)-1]
+
+				// Slow inputs do not wait for each other. The first to send pairs with
+				// the
+				// old value of the other, and the last output is right again.
+				write(
+					wB, keysB,
+					telem.NewSeriesSecondsTSV(4, 5),
+					telem.NewSeriesV[float32](4, 5),
+				)
+				receive(35)
+				Expect(values).To(Equal([]float32{34, 35}))
 				Expect(stamps).To(Equal([]telem.TimeStamp{
-					telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS,
+					4 * telem.SecondTS, 5 * telem.SecondTS,
 				}))
-				Expect(numbers).To(HaveLen(3))
+				Expect(numbers[0]).To(BeNumerically(">", before))
 				Expect(numbers[1]).To(BeNumerically(">", numbers[0]))
-				Expect(numbers[2]).To(BeNumerically(">", numbers[1]))
+				before = numbers[1]
+				write(
+					wA, keysA,
+					telem.NewSeriesSecondsTSV(4, 5),
+					telem.NewSeriesV[float32](40, 50),
+				)
+				receive(55)
+				Expect(values).To(Equal([]float32{55}))
+				Expect(stamps).To(Equal([]telem.TimeStamp{5*telem.SecondTS + 1}))
+				Expect(numbers[0]).To(BeNumerically(">", before))
+				before = numbers[0]
+
+				write(
+					wA, keysA,
+					telem.NewSeriesSecondsTSV(6, 7),
+					telem.NewSeriesV[float32](60, 70),
+				)
+				receive(75)
+				Expect(values).To(Equal([]float32{65, 75}))
+				Expect(stamps).To(Equal([]telem.TimeStamp{
+					6 * telem.SecondTS, 7 * telem.SecondTS,
+				}))
+				Expect(numbers[0]).To(BeNumerically(">", before))
+				Expect(numbers[1]).To(BeNumerically(">", numbers[0]))
+				before = numbers[1]
+				write(
+					wB, keysB,
+					telem.NewSeriesSecondsTSV(6, 7),
+					telem.NewSeriesV[float32](6, 7),
+				)
+				receive(77)
+				Expect(values).To(Equal([]float32{77}))
+				Expect(stamps).To(Equal([]telem.TimeStamp{7*telem.SecondTS + 1}))
+				Expect(numbers[0]).To(BeNumerically(">", before))
 
 				inlet.Close()
 				Eventually(outlet.Outlet()).Should(BeClosed())
@@ -927,8 +988,11 @@ var _ = Describe("Streamer", Ordered, func() {
 				Channel:     channelSvc,
 				Calculation: calc,
 				Now: func() telem.TimeStamp {
+					// A count before the load would let a spec move the time in
+					// between.
+					now := telem.TimeStamp(s.now.Load())
 					s.reads.Add(1)
-					return telem.TimeStamp(s.now.Load())
+					return now
 				},
 			}))
 			cfg.Keys = channel.Keys{s.video, s.number}

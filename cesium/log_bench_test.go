@@ -57,7 +57,8 @@ func BenchmarkCommitGroupsPointerLog(b *testing.B) {
 			b.Run(fmt.Sprintf("indexes=%d/grouped=%t", indexes, grouped), func(
 				b *testing.B,
 			) {
-				db := openBenchDB(b, true)
+				db := openBenchDB(b, true, cesium.WithClockKeys((&clockLease{}).take))
+				db.SetRecordedClocks([]cesium.ChannelKey{})
 				benchmarkCommit(b, db, indexes, 32*indexes, 125, grouped)
 			})
 		}
@@ -107,13 +108,11 @@ func benchmarkCommitData(b *testing.B, channels, samples, sealed int, early bool
 	clock := openBenchClock(b, db, keys[:1])
 	start := sealClock(b, clock, keys[0], sealed)
 	data, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
-		Groups: []cesium.Group{{
-			Index:     1,
-			Keys:      keys[1:],
-			SyncClock: clock.Sync,
-		}},
-		Types: testutil.Types(chs...),
-		Start: start,
+		Clock:     1,
+		Channels:  keys[1:],
+		SyncClock: clock.Sync,
+		Types:     testutil.Types(chs...),
+		Start:     start,
 	})
 	if err != nil {
 		b.Fatal(err)
@@ -306,8 +305,9 @@ func fillBenchLog(b *testing.B, fsys xfs.FS, at int64) int {
 }
 
 // openClockWriters opens one writer for each clock of keys, in which the keys of each
-// index start at the index, or one writer with a group for each clock when grouped. chs
-// give the data type of each key.
+// index start at the index, or one writer with a group for each clock when grouped. A
+// group picks its clock, which then takes the place of the index in keys. chs give the
+// data type of each key.
 func openClockWriters(
 	b *testing.B,
 	db *cesium.DB,
@@ -317,29 +317,33 @@ func openClockWriters(
 	grouped bool,
 ) []*cesium.Writer {
 	b.Helper()
-	groups := make([]cesium.Group, indexes)
-	for i := range groups {
-		group := keys[i*(perIndex+1) : (i+1)*(perIndex+1)]
-		groups[i] = cesium.Group{Index: group[0], Keys: group}
-	}
-	perWriter := 1
-	if grouped {
-		perWriter = indexes
-	}
-	writers := make([]*cesium.Writer, indexes/perWriter)
-	for i := range writers {
-		w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
-			Groups: groups[i*perWriter : (i+1)*perWriter],
-			Types:  testutil.Types(chs...),
-			Start:  telem.SecondTS,
-		})
+	open := func(cfg cesium.WriterConfig) *cesium.Writer {
+		b.Helper()
+		cfg.Types, cfg.Start = testutil.Types(chs...), telem.SecondTS
+		w, err := db.OpenWriter(b.Context(), cfg)
 		if err != nil {
 			b.Fatal(err)
 		}
 		serveSyncDue(b, w)
-		writers[i] = w
+		return w
 	}
-	return writers
+	groups := slices.Collect(slices.Chunk(keys, perIndex+1))
+	if !grouped {
+		writers := make([]*cesium.Writer, indexes)
+		for i, group := range groups {
+			writers[i] = open(cesium.WriterConfig{Clock: group[0], Channels: group})
+		}
+		return writers
+	}
+	cfg := cesium.WriterConfig{Groups: make([]cesium.Group, indexes)}
+	for i, group := range groups {
+		cfg.Groups[i].Keys = slices.Clone(group[1:])
+	}
+	w := open(cfg)
+	for i, clock := range w.Clocks() {
+		groups[i][0] = clock
+	}
+	return []*cesium.Writer{w}
 }
 
 func benchmarkCommit(

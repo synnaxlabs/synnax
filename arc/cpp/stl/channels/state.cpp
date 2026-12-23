@@ -151,15 +151,16 @@ void State::ingest(const x::telem::Frame &frame) {
     for (size_t i = 0; i < frame.size(); i++) {
         const auto key = frame.channels->at(i);
         auto &[series, ingested, added, truncated] = this->reads[key];
-        if (!truncated) {
+        const auto type = this->data_types.find(key);
+        const auto digested = type != this->data_types.end();
+        if (!truncated && digested) {
             const auto &from = frame.series->at(i).data_type();
-            if (const auto it = this->data_types.find(key);
-                it != this->data_types.end() && x::telem::truncates(from, it->second)) {
+            if (x::telem::truncates(from, type->second)) {
                 truncated = true;
                 this->truncations.push_back({
                     .channel = this->channel_text(key),
                     .from = from,
-                    .to = it->second,
+                    .to = type->second,
                 });
             }
         }
@@ -178,7 +179,7 @@ void State::ingest(const x::telem::Frame &frame) {
         );
         series.push_back(std::move(buffered));
         ingested++;
-        if (this->data_types.contains(key)) this->most = std::max(this->most, ++added);
+        if (digested) this->most = std::max(this->most, ++added);
     }
 }
 
@@ -196,7 +197,7 @@ std::pair<x::telem::MultiSeries, bool> State::read_value(const types::ChannelKey
     return {std::move(ms), true};
 }
 
-static void append_to_write_buffer(Series &dest, const Series &src) {
+void append_series(Series &dest, const Series &src) {
     if (src == nullptr || src->empty()) return;
     if (dest == nullptr) {
         dest = x::mem::make_local_shared<x::telem::Series>(src->deep_copy());
@@ -292,7 +293,7 @@ void State::stamp_write(
     const size_t n = time == nullptr ? 0 : time->size();
     const size_t shared = std::min(have > start ? have - start : 0, n);
     if (shared == 0) {
-        append_to_write_buffer(stamps, time);
+        append_series(stamps, time);
         return;
     }
     const auto incoming = time->values<int64_t>();
@@ -309,7 +310,7 @@ void State::stamp_write(
     unshared->write(incoming.data() + shared, n - shared);
     unshared->alignment = time->alignment;
     unshared->time_range = time->time_range;
-    append_to_write_buffer(stamps, unshared);
+    append_series(stamps, unshared);
 }
 
 void State::mark_position(const types::ChannelKey key, const size_t group) {
@@ -362,7 +363,7 @@ void State::append_write(
 ) {
     auto &buf = bufs[key];
     if (buf == nullptr || buf->empty()) this->activate(key);
-    append_to_write_buffer(buf, data);
+    append_series(buf, data);
 }
 
 #define IMPL_WRITE_CHANNEL(suffix, cpptype, dt_const)                                  \
@@ -603,8 +604,8 @@ x::telem::Timestamp State::stamp_alone(
             stamps->write(highest);
         stamps->alignment = body->alignment;
         stamps->time_range = body->time_range;
-        append_to_write_buffer(times, stamps);
-        append_to_write_buffer(data, body);
+        append_series(times, stamps);
+        append_series(data, body);
         body = Series{};
         if (auto &ps = this->positions[key]; !ps.empty()) {
             order = write_order(stamped, n, ps);
@@ -622,7 +623,7 @@ x::telem::Timestamp State::stamp_group(
 ) {
     auto &data = this->writes[key];
     if (auto &body = this->unstamped[key]; body != nullptr && !body->empty()) {
-        append_to_write_buffer(data, body);
+        append_series(data, body);
         body = Series{};
     }
     this->positions[key].clear();
@@ -662,6 +663,7 @@ static void emit(x::telem::Frame &out, const types::ChannelKey key, Series &buf)
 
 void State::clear_reads(const x::telem::Timestamp now) {
     this->most = 0;
+    this->joins = false;
     for (auto &buf: this->reads | std::views::values) {
         buf.added = 0;
         auto &series = buf.series;

@@ -50,6 +50,18 @@ func (s *searchTracker) Search(
 	return s.inner.Search(ctx, term)
 }
 
+// wordResolver is a StaticResolver whose Search returns every entry, as a search by
+// word does for a term that shares one word with each.
+type wordResolver struct{ StaticResolver }
+
+func (r wordResolver) Search(context.Context, string) ([]*symbol.Symbol, error) {
+	results := make([]*symbol.Symbol, len(r.StaticResolver))
+	for i := range r.StaticResolver {
+		results[i] = &r.StaticResolver[i]
+	}
+	return results, nil
+}
+
 func resolveErr(bCtx SpecContext, scope *symbol.Symbol, name string) error {
 	_, err := scope.Resolve(bCtx, name)
 	return err
@@ -170,6 +182,64 @@ var _ = Describe("Symbol Suggestions", func() {
 			suggestions := root.SuggestSimilar(bCtx, "tset", 3)
 			Expect(suggestions).ToNot(BeEmpty())
 			Expect(suggestions[0]).To(Equal("test"))
+		})
+
+		DescribeTable(
+			"should suggest only the search results that are close to the name",
+			func(bCtx SpecContext, name, candidate string, similar bool) {
+				root := symbol.NewRoot(wordResolver{StaticResolver{
+					{Name: candidate, Kind: symbol.KindChannel},
+				}}, nil)
+				expected := BeEmpty()
+				if similar {
+					expected = Equal([]string{candidate})
+				}
+				Expect(root.SuggestSimilar(bCtx, name, 2)).To(expected)
+			},
+			Entry(
+				"a long name that shares a word",
+				"nope_channel", "Metrics.sy_node_1_metrics_time", false,
+			),
+			Entry("a short name with no letter in common", "ox", "pump", false),
+			Entry("a name 2 edits away", "tnak", "tank", true),
+			Entry("a short name with one letter in common", "tank", "tubes", false),
+			Entry(
+				"a name 3 edits from a long name",
+				"presure_sensr",
+				"pressure_sensor1",
+				true,
+			),
+			Entry("a name that starts with it", "tank", "tank_pressure_upper", true),
+			Entry("a last segment 1 edit away", "presure", "Stand A.pressure", true),
+			Entry(
+				"a last segment that starts with it",
+				"tank",
+				"rig.tank_pressure",
+				true,
+			),
+			Entry("a name in another letter case", "OX_PRESS", "ox_press", true),
+			Entry(
+				"a path whose folder has a space before it",
+				"Stand.pt_01", "Test Stand.pt_01", true,
+			),
+			Entry(
+				"a path whose folder has a dash before it",
+				"Stand.pt_01", "Test-Stand.pt_01", true,
+			),
+			Entry(
+				"a long name that ends with it inside a word",
+				"time", "Metrics.sy_node_1_metrics_time", false,
+			),
+			Entry("a path that starts with it", "tank", "tanks.valve_position", true),
+		)
+
+		It("should put a name in another letter case first", func(bCtx SpecContext) {
+			root := symbol.NewRoot(wordResolver{StaticResolver{
+				{Name: "OX_PRESS_2", Kind: symbol.KindChannel},
+				{Name: "ox_press", Kind: symbol.KindChannel},
+			}}, nil)
+			Expect(root.SuggestSimilar(bCtx, "OX_PRESS", 1)).
+				To(Equal([]string{"ox_press"}))
 		})
 
 		It("should not include exact matches", func(bCtx SpecContext) {

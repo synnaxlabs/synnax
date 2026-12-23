@@ -367,6 +367,10 @@ void State::clear_reads(const x::telem::Timestamp now) {
     this->channel->clear_reads(now);
 }
 
+void State::join_series() {
+    this->channel->join_series();
+}
+
 std::uint64_t State::most_added() const {
     return this->channel->most_added();
 }
@@ -588,6 +592,10 @@ std::pair<size_t, x::errors::Error> Node::resolve_input(const std::string &name)
 
 stl::channels::Read Node::read_series(const types::ChannelKey key) const {
     return this->state.channel->read_series(key);
+}
+
+bool Node::joins_series() const {
+    return this->state.channel->joins_series();
 }
 
 std::optional<stl::channels::Time> Node::time_of(

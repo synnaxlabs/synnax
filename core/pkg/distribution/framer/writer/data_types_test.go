@@ -15,7 +15,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -27,9 +26,9 @@ import (
 
 var _ = Describe("Data types", func() {
 	var (
-		db       *testDB
-		idx, ch  channel.Key
-		openWith = func(ctx SpecContext, cfg writer.Config) (*writer.Writer, error) {
+		db        *testDB
+		other, ch channel.Key
+		openWith  = func(ctx SpecContext, cfg writer.Config) (*writer.Writer, error) {
 			cfg.ControlSubject = testSubject
 			if cfg.Start == 0 {
 				cfg.Start = 10 * telem.SecondTS
@@ -41,20 +40,8 @@ var _ = Describe("Data types", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenLogDBOnFS(ctx, fs.NewMem())
-		idx, ch = channel.Key(GenerateChannelKey()), channel.Key(GenerateChannelKey())
-		Expect(db.CreateChannel(
-			ctx,
-			cesiumtestutil.Channel{
-				Key:      uint32(idx),
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesiumtestutil.Channel{
-				Key:      uint32(ch),
-				Index:    uint32(idx),
-				DataType: telem.Float64T,
-			},
-		)).To(Succeed())
+		other = channel.Key(db.createStored(ctx, telem.Int64T))
+		ch = channel.Key(db.createStored(ctx, telem.Float64T))
 	})
 
 	DescribeTable("Should fail an open whose data types do not fit its channels", func(
@@ -70,53 +57,39 @@ var _ = Describe("Data types", func() {
 	},
 		Entry("a type for a channel the writer does not open", func() writer.Config {
 			return writer.Config{
-				Keys:      channel.Keys{idx},
+				Keys:      channel.Keys{other},
 				DataTypes: map[channel.Key]telem.DataType{ch: telem.Float32T},
 			}
 		}, "has a data type, but the writer does not open it"),
 		Entry("an empty type", func() writer.Config {
 			return writer.Config{
-				Keys:      channel.Keys{idx, ch},
+				Keys:      channel.Keys{other, ch},
 				DataTypes: map[channel.Key]telem.DataType{ch: ""},
 			}
 		}, "has an empty data type"),
 		Entry("an unknown type", func() writer.Config {
 			return writer.Config{
-				Keys:      channel.Keys{idx, ch},
+				Keys:      channel.Keys{other, ch},
 				DataTypes: map[channel.Key]telem.DataType{ch: "float"},
 			}
 		}, `has an unknown data type "float"`),
-		Entry("another type for an index", func() writer.Config {
-			return writer.Config{
-				Keys:      channel.Keys{idx, ch},
-				DataTypes: map[channel.Key]telem.DataType{idx: telem.Int64T},
-			}
-		}, "is an index of type timestamp, so the writer cannot write it as int64"),
 		Entry("video for a stored channel", func() writer.Config {
 			return writer.Config{
-				Keys:      channel.Keys{idx, ch},
+				Keys:      channel.Keys{other, ch},
 				DataTypes: map[channel.Key]telem.DataType{ch: telem.VideoT},
 			}
 		}, "is not virtual, so the writer cannot write it as video"),
 	)
 
-	It("Should open with the type of an index named", func(ctx SpecContext) {
-		w := MustSucceed(openWith(ctx, writer.Config{
-			Keys:      channel.Keys{idx, ch},
-			DataTypes: map[channel.Key]telem.DataType{idx: telem.TimestampT},
-		}))
-		Expect(w.Close()).To(Succeed())
-	})
-
 	It("Should write a stored channel in the type that the writer names, beside its "+
 		"segments of the declared type", func(ctx SpecContext) {
 		write := func(cfg writer.Config, values telem.Series, seconds ...telem.TimeStamp) {
 			GinkgoHelper()
-			cfg.Keys = channel.Keys{idx, ch}
+			cfg.Keys = channel.Keys{ch}
 			cfg.Start = seconds[0] * telem.SecondTS
 			w := MustSucceed(openWith(ctx, cfg))
 			Expect(w.Write(frame.NewMulti(
-				channel.Keys{idx, ch},
+				channel.Keys{w.Clocks[ch], ch},
 				[]telem.Series{telem.NewSeriesSecondsTSV(seconds...), values},
 			))).To(BeTrue())
 			MustCommit(w)

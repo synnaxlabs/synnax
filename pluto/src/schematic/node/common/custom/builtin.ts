@@ -74,6 +74,25 @@ export const AT_REST: ReadonlyMap<string, number> = new Map([
   [FAMILIES.pump.enumeration, 0],
 ]);
 
+const BUILTIN_ENUMERATIONS: ReadonlySet<string> = new Set(
+  Object.values(FAMILIES).map(({ enumeration }) => enumeration),
+);
+
+/**
+ * @param state - The state with the bindings of its node.
+ * @param own - The same state of the drawing. The default of a node is only a look, so
+ * it never says what rest is.
+ * @returns the value of an enumeration state at rest: that of its family of equipment,
+ * 0 for a built-in switch or light, or the default of the drawing for any other.
+ */
+export const restOf = (
+  { enumeration }: schematic.symbol.EnumerationState,
+  own: schematic.symbol.EnumerationState,
+): number => {
+  if (enumeration == null || !BUILTIN_ENUMERATIONS.has(enumeration)) return own.default;
+  return AT_REST.get(enumeration) ?? 0;
+};
+
 const VALVES: ReadonlySet<string> = new Set([
   FAMILIES.valve.enumeration,
   FAMILIES.normallyOpenValve.enumeration,

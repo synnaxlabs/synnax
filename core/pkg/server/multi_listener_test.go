@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/errors"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
@@ -274,12 +275,10 @@ var _ = Describe("MultiListener", func() {
 					bytes.NewReader(MustSucceed(json.Marshal(1))),
 				))
 				req.Header.Set("Content-Type", "application/json")
-				res := MustSucceed(client.Do(req))
-				body := MustSucceed(io.ReadAll(res.Body))
-				Expect(res.Body.Close()).To(Succeed())
+				res := MustSucceed(httptestutil.Send(client.Do, req))
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
 				var got int
-				Expect(json.Unmarshal(body, &got)).To(Succeed())
+				Expect(json.Unmarshal(res.Body, &got)).To(Succeed())
 				Expect(got).To(Equal(2))
 
 				By("Serving gRPC on " + host)
