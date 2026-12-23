@@ -35,7 +35,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Index channels of v0.62 with no samples and no data channel", func() {
+var _ = Describe("Index channels of v0.62 with no samples or no data with samples", func() {
 	// upgrade writes a store of v0.62 with index and with an index that has a sample,
 	// and with a log that shows both when logged is true. A stored index has a sample
 	// at each of stamps, and damage, which may be nil, changes its directory. upgrade
@@ -162,4 +162,18 @@ var _ = Describe("Index channels of v0.62 with no samples and no data channel", 
 			return fs.WriteFile(dir, "meta.json", []byte("{"))
 		}),
 	)
+
+	It("Should keep one with samples whose data channel has none", func(
+		ctx SpecContext,
+	) {
+		s := writeSourceStore(ctx, false, []telem.TimeStamp{telem.SecondTS})
+		index, data := s.times[0], s.datas[0]
+		disk := MustSucceed(s.disk.Sub("cesium"))
+		Expect(disk.Remove(strconv.FormatUint(uint64(data.Key()), 10))).To(Succeed())
+		Expect(oldlayout.Write(disk, oldDirectory(data, index.Key(), nil))).
+			To(Succeed())
+		l, n := s.open(ctx)
+		Expect(retrieve(ctx, l, n, index.Key())).To(Succeed())
+		Expect(storedKeys(n)).To(ContainElement(cesium.ChannelKey(index.Key())))
+	})
 })
