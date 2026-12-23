@@ -66,7 +66,7 @@ var _ = Describe("ReplaceFile", func() {
 		}
 		Expect(os.Symlink(other, path)).To(Succeed())
 		Expect(xfs.ReplaceFile(path, strings.NewReader("one"), 0o644)).To(Succeed())
-		Expect(os.ReadFile(other)).To(BeEquivalentTo("other"))
+		Expect(os.ReadFile(filepath.Clean(other))).To(BeEquivalentTo("other"))
 		Expect(os.ReadFile(filepath.Clean(path))).To(BeEquivalentTo("one"))
 	})
 
