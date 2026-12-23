@@ -107,8 +107,10 @@
   The pane shows the description first among the facts, with the line breaks its author
   typed, up to three lines.
 - The pane beside the list shows the highlighted result: its name and type, the facts
-  that describe it, then its actions at the foot. The pane shows no live data, such as
-  values or sparklines.
+  that describe it, then its actions at the foot. A channel that opens in a plot also
+  shows its newest value and a plot of its last 2 min of data. The plot's room is held
+  from the start, and the plot loads once the result has been highlighted for 150 ms. No
+  other type shows live data.
 - Enter does what a click does. Cmd+Enter does the same in a new place: beside the
   focused tab, or in a new plot or log. Alt+Enter is the most used other action of the
   type, and a type can have none. Cmd+E renames the result, and on a calculated channel

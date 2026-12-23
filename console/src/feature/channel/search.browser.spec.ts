@@ -16,7 +16,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { computed, resolve } from "@synnaxlabs/lyra/styletest";
 import { DataType, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -135,19 +135,33 @@ describe("channel/search preview", () => {
       Array.from({ length: 5 }, async () => await newStoredChannel(client)),
     );
     const { highlight } = await renderChannelPanes(channels);
-    // The first pane rests, so every channel is in the cache before the passes start.
     await screen.findByText("No data yet");
-    const transfer = vi.spyOn(
-      HTMLCanvasElement.prototype,
-      "transferControlToOffscreen",
-    );
-    onTestFinished(() => transfer.mockRestore());
-    for (let i = 1; i < channels.length; i++) {
-      highlight(i);
-      await screen.findByText(channels[i].name);
-    }
-    expect(transfer).not.toHaveBeenCalled();
-    await waitFor(() => expect(transfer).toHaveBeenCalledTimes(2));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const wait = (ms: number): void => act(() => vi.advanceTimersByTime(ms));
+    channels.slice(1).forEach((_, i) => {
+      highlight(i + 1);
+      wait(149);
+      expect(getPreview().querySelector("canvas")).toBeNull();
+    });
+    wait(1);
+    expect(getPreview().querySelectorAll("canvas")).toHaveLength(2);
+  });
+
+  it("should drop the read of a channel that the user leaves", async () => {
+    const [written, empty] = await Promise.all([
+      newStoredChannel(client),
+      newStoredChannel(client),
+    ]);
+    const start = TimeStamp.now().sub(TimeSpan.seconds(1));
+    await client.write(start, { time: [start], [written.key]: [1] });
+    const { highlight } = await renderChannelPanes([written, empty]);
+    await waitFor(() => expect(getPreview().querySelector("canvas")).toBeTruthy());
+    highlight(1);
+    await screen.findByText("No data yet");
+    expect(screen.queryByText("Last 2 min of data")).toBeNull();
   });
 
   it("should show no preview for a channel that opens in a log", async () => {

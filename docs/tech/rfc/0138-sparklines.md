@@ -251,9 +251,12 @@ beside the line streams every sample.
 
 ### 3.4 The palette
 
-- The pane of a numeric channel shows its newest value and a plot of the last 2 min, 144
-  px high, under the facts. Text, index, and video channels show no plot. The two are
-  one `Value` with a sparkline, as in a table.
+- The pane of a channel that opens in a plot shows its newest value and a plot of its
+  last 2 min of data, 144 px high, under the facts. A channel that opens in a log or a
+  video view shows no plot. The two are one `Value` with a sparkline, as in a table, in
+  a worker view of its own (`value.View`), because the pane has no table to draw it.
+- A label names the span: "Last 2 min of data". It stays true for a channel that stopped
+  long ago, whose plot ends at its newest sample.
 - **Wait for a stop**: The name, folder, and facts show at once. The plot's space is
   held open, so nothing shifts. The plot mounts once the same result has been
   highlighted for 150 ms. A result that a person passes creates no canvas, no read, and
@@ -276,9 +279,10 @@ beside the line streams every sample.
   own with no `gl`, not a stub, and it works in both ways that `Canvas` hands its
   surfaces to the worker. Opening WebGL on first use was rejected, because each surface
   compiles its line programs and reports a missing GPU when it opens.
-- `Canvas.useRegion` measures from the first canvas on the page
-  (`pluto/src/vis/canvas/Canvas.tsx`), so a part in a second canvas gets the wrong
-  origin. Phase 2 makes it measure from the canvas that holds the part.
+- `Canvas.useRegion` measured from the first canvas on the page
+  (`pluto/src/vis/canvas/Canvas.tsx`), so a part in a second canvas got the wrong
+  origin. Phase 2 makes it measure from the canvas that holds the part, and throw when
+  there is none.
 
 For channels only, this replaces principle 5 and §5.4 of RFC 0124, the live values line
 of its §3, and the "no live data" line of `docs/agents/ux/shell.md`.
