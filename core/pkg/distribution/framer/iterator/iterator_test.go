@@ -30,7 +30,6 @@ import (
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
-	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Iterator", func() {
@@ -230,75 +229,6 @@ var _ = Describe("Context", func() {
 		Eventually(iter.Error).Should(MatchError(context.Canceled))
 		Expect(iter.SeekFirst()).To(BeFalse())
 		Expect(iter.Close()).To(MatchError(context.Canceled))
-		Expect(iter.Close()).To(Succeed())
-	})
-})
-
-var _ = Describe("SeekKeyframe", func() {
-	// record stores ten frames, one at each second from 1 to 10, with a keyframe at 1
-	// and 6 seconds. It returns the key of the index and the key of the video.
-	record := func(ctx context.Context, dist testutil.Node) (index, video channel.Key) {
-		GinkgoHelper()
-		channels := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{
-			{Name: "camera_time", IsIndex: true, DataType: telem.TimestampT},
-		}))
-		index = channels[0].Key()
-		video = MustSucceed(dist.CreateChannels(ctx, []channel.Channel{
-			{Name: "camera", LocalIndex: index.LocalKey(), DataType: telem.VideoT},
-		}))[0].Key()
-		keys := channel.Keys{index, video}
-		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           keys,
-			Start:          telem.SecondTS,
-			Sync:           new(true),
-			ControlSubject: testSubject,
-		}))
-		frames := make([][]byte, 10)
-		for i := range frames {
-			frames[i] = telem.EncodeVideoSample(telem.VideoSample{
-				Codec:    telem.VideoCodecH264,
-				Keyframe: i%5 == 0,
-				Data:     []byte{byte(i)},
-			})
-		}
-		series := telem.NewSeries(frames)
-		series.DataType = telem.VideoT
-		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), series,
-		}))).To(BeTrue())
-		MustCommit(w)
-		Expect(w.Close()).To(Succeed())
-		return index, video
-	}
-
-	It("Should read from the last keyframe at or before a time", func(
-		ctx SpecContext,
-	) {
-		dist := testutil.NewNode(ctx)
-		_, video := record(ctx, dist)
-		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
-			Keys: channel.Keys{video}, Bounds: telem.TimeRangeMax,
-		}))
-		Expect(iter.SeekKeyframe(9 * telem.SecondTS)).To(BeTrue())
-		Expect(iter.Next(4 * telem.Second)).To(BeTrue())
-		Expect(iter.Value().TimeOf(video).Series[0]).To(MatchWrittenSeries(
-			telem.NewSeriesSecondsTSV(6, 7, 8, 9),
-		))
-		Expect(iter.SeekKeyframe(telem.SecondTS - 1)).To(BeFalse())
-		Expect(iter.Close()).To(Succeed())
-	})
-
-	It("Should fail on a channel that is not video, until the next seek", func(
-		ctx SpecContext,
-	) {
-		dist := testutil.NewNode(ctx)
-		index, _ := record(ctx, dist)
-		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
-			Keys: channel.Keys{index}, Bounds: telem.TimeRangeMax,
-		}))
-		Expect(iter.SeekKeyframe(9 * telem.SecondTS)).To(BeFalse())
-		Expect(iter.Error()).To(MatchError(validate.ErrValidation))
-		Expect(iter.SeekFirst()).To(BeTrue())
 		Expect(iter.Close()).To(Succeed())
 	})
 })

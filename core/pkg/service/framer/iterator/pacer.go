@@ -1057,7 +1057,7 @@ func (p *pacer) closeCalculators(ctx context.Context) error {
 }
 
 // close closes the calculators on ctx, the clocks, and the stream of the stored
-// channels.
+// channels. When none of them holds an error, it returns the error of the pacer.
 func (p *pacer) close(ctx context.Context) error {
 	err := p.closeCalculators(ctx)
 	for _, c := range p.clocks {
@@ -1066,5 +1066,5 @@ func (p *pacer) close(ctx context.Context) error {
 	if p.storedPipe != nil {
 		err = errors.Join(err, p.storedPipe.Close())
 	}
-	return err
+	return errors.Combine(err, p.err)
 }

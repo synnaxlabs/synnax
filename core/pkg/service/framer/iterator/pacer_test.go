@@ -11,6 +11,7 @@ package iterator_test
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"math"
 	"os"
@@ -31,8 +32,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -1336,7 +1339,26 @@ var _ = Describe("Pacer", Ordered, func() {
 		)
 	})
 
-	Describe("SeekKeyframe", func() {
+	Describe("CommandSeekKeyframe", func() {
+		// open flows a stream iterator on key and returns its pipeline.
+		open := func(ctx context.Context, key channel.Key) *framer.IteratorPipeline {
+			GinkgoHelper()
+			stream := MustSucceed(iteratorSvc.NewStream(ctx, iterator.Config{
+				Keys: []channel.Key{key}, Bounds: telem.TimeRangeMax,
+			}))
+			req := confluence.NewStream[iterator.Request]()
+			res := confluence.NewStream[iterator.Response](1)
+			stream.InFrom(req)
+			stream.OutTo(res)
+			sCtx, cancel := signal.WithCancel(ctx)
+			stream.Flow(
+				sCtx, confluence.CloseOutputInletsOnExit(), confluence.CancelOnFail(),
+			)
+			return &framer.IteratorPipeline{
+				Requests: req, Responses: res, Shutdown: cancel, WaitGroup: sCtx,
+			}
+		}
+
 		It("Should read from the last keyframe at or before a time", func(
 			ctx SpecContext,
 		) {
@@ -1373,15 +1395,19 @@ var _ = Describe("Pacer", Ordered, func() {
 				telem.NewSeries(stampsAt(span(1, 10)...)), series,
 			}))).To(BeTrue())
 			Expect(w.Close()).To(Succeed())
-			iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
-				Keys: []channel.Key{video}, Bounds: telem.TimeRangeMax,
-			}))
-			Expect(iter.SeekKeyframe(secs(9))).To(BeTrue())
-			Expect(iter.Next(4 * telem.Second)).To(BeTrue())
+			pipe := open(ctx, video)
+			var out []iterator.Response
+			Expect(pipe.Exec(iterator.Request{
+				Command: iterator.CommandSeekKeyframe, Stamp: secs(9),
+			}, &out).Ack).To(BeTrue())
+			Expect(pipe.Exec(iterator.Request{
+				Command: iterator.CommandNext, Span: 4 * telem.Second,
+			}, &out).Ack).To(BeTrue())
+			Expect(out).To(HaveLen(1))
 			Expect(
-				stamps(stampsOf(iter.Value(), video).Series),
+				stamps(stampsOf(out[0].Frame, video).Series),
 			).To(Equal(stampsAt(6, 7, 8, 9)))
-			Expect(iter.Close()).To(Succeed())
+			Expect(pipe.Close()).To(Succeed())
 		})
 
 		DescribeTable("Should fail when a channel is not video, until the next seek",
@@ -1395,31 +1421,28 @@ var _ = Describe("Pacer", Ordered, func() {
 					}))
 					key = calc.Key()
 				}
-				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
-					Keys:   []channel.Key{key},
-					Bounds: telem.TimeRangeMax,
-				}))
-				Expect(iter.SeekKeyframe(secs(5))).To(BeFalse())
-				Expect(iter.Next(telem.Second)).To(BeFalse())
-				Expect(iter.Error()).To(MatchError(validate.ErrValidation))
-				Expect(iter.SeekFirst()).To(BeTrue())
-				Expect(iter.Error()).ToNot(HaveOccurred())
-				Expect(iter.Next(telem.Second)).To(BeTrue())
-				Expect(iter.Close()).To(Succeed())
+				pipe := open(ctx, key)
+				var out []iterator.Response
+				seek := iterator.Request{
+					Command: iterator.CommandSeekKeyframe, Stamp: secs(5),
+				}
+				Expect(pipe.Exec(seek, &out).Ack).To(BeFalse())
+				Expect(pipe.Exec(
+					iterator.Request{Command: iterator.CommandError}, &out,
+				).Error).To(MatchError(validate.ErrValidation))
+				Expect(pipe.Exec(
+					iterator.Request{Command: iterator.CommandSeekFirst}, &out,
+				).Ack).To(BeTrue())
+				Expect(pipe.Exec(
+					iterator.Request{Command: iterator.CommandError}, &out,
+				).Error).ToNot(HaveOccurred())
+				Expect(pipe.Exec(seek, &out).Ack).To(BeFalse())
+				Expect(out).To(BeEmpty())
+				Expect(pipe.Close()).To(MatchError(validate.ErrValidation))
 			},
 			Entry("of a stored channel", "keyframe_stored", false),
 			Entry("of a calculated channel", "keyframe_calc", true),
 		)
-
-		It("Should return the error from Close", func(ctx SpecContext) {
-			ch, _ := create(ctx, "keyframe_close", span(1, 12), seconds)
-			iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
-				Keys:   []channel.Key{ch.Key()},
-				Bounds: telem.TimeRangeMax,
-			}))
-			Expect(iter.SeekKeyframe(secs(5))).To(BeFalse())
-			Expect(iter.Close()).To(MatchError(validate.ErrValidation))
-		})
 	})
 
 	Describe("Cuts", func() {

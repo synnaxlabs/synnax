@@ -286,6 +286,84 @@ var _ = Describe("Storage stream check", func() {
 		),
 	)
 
+	Describe("CommandSeekKeyframe", func() {
+		// record stores ten frames, one at each second from 1 to 10, with a keyframe at
+		// 1
+		// and 6 seconds. It returns the key of the index and the key of the video.
+		record := func(ctx context.Context, dist testutil.Node) (index, video channel.Key) {
+			GinkgoHelper()
+			channels := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{
+				{Name: "camera_time", IsIndex: true, DataType: telem.TimestampT},
+			}))
+			index = channels[0].Key()
+			video = MustSucceed(dist.CreateChannels(ctx, []channel.Channel{
+				{Name: "camera", LocalIndex: index.LocalKey(), DataType: telem.VideoT},
+			}))[0].Key()
+			keys := channel.Keys{index, video}
+			w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
+				Keys:           keys,
+				Start:          telem.SecondTS,
+				Sync:           new(true),
+				ControlSubject: testSubject,
+			}))
+			frames := make([][]byte, 10)
+			for i := range frames {
+				frames[i] = telem.EncodeVideoSample(telem.VideoSample{
+					Codec:    telem.VideoCodecH264,
+					Keyframe: i%5 == 0,
+					Data:     []byte{byte(i)},
+				})
+			}
+			series := telem.NewSeries(frames)
+			series.DataType = telem.VideoT
+			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), series,
+			}))).To(BeTrue())
+			MustCommit(w)
+			Expect(w.Close()).To(Succeed())
+			return index, video
+		}
+
+		It("Should read from the last keyframe at or before a time", func(
+			ctx SpecContext,
+		) {
+			dist := testutil.NewNode(ctx)
+			_, video := record(ctx, dist)
+			stream := flow(ctx, dist, channel.Keys{video})
+			_, ack := stream.exec(iterator.Request{
+				Command: iterator.CommandSeekKeyframe, Stamp: 9 * telem.SecondTS,
+			})
+			Expect(ack.Ack).To(BeTrue())
+			data, ack := stream.exec(iterator.Request{
+				Command: iterator.CommandNext, Span: 4 * telem.Second,
+			})
+			Expect(ack.Ack).To(BeTrue())
+			Expect(data).To(Equal(seconds(6, 9)))
+			_, ack = stream.exec(iterator.Request{
+				Command: iterator.CommandSeekKeyframe, Stamp: telem.SecondTS - 1,
+			})
+			Expect(ack.Ack).To(BeFalse())
+			Expect(stream.close()).To(Succeed())
+		})
+
+		It("Should fail on a channel that is not video, until the next seek", func(
+			ctx SpecContext,
+		) {
+			dist := testutil.NewNode(ctx)
+			index, _ := record(ctx, dist)
+			stream := flow(ctx, dist, channel.Keys{index})
+			_, ack := stream.exec(iterator.Request{
+				Command: iterator.CommandSeekKeyframe, Stamp: 9 * telem.SecondTS,
+			})
+			Expect(ack.Ack).To(BeFalse())
+			_, ack = stream.exec(iterator.Request{Command: iterator.CommandError})
+			Expect(ack.Error).To(MatchError(validate.ErrValidation))
+			_, ack = stream.exec(iterator.Request{Command: iterator.CommandSeekFirst})
+			Expect(ack.Ack).To(BeTrue())
+			Expect(stream.close()).To(Succeed())
+		})
+	})
+
 	// faulty opens a node whose Cesium reads fail in the directory that the returned
 	// fail names, and whose error logs go to the returned logs. It creates an index and
 	// n data channels on it, writes them, and returns their keys, the index first.
