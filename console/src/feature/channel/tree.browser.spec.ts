@@ -219,10 +219,7 @@ describe("channel/tree", () => {
     );
 
     it("should open a plot of a channel dropped on the layout", async () => {
-      const ch = await createChannel({
-        dataType: DataType.FLOAT32,
-        isIndex: false,
-      });
+      const ch = await createChannel();
       const { store } = await renderChannelTree(hostChannels(ch), layoutWithGrant);
       await screen.findByText("Create panel");
       await screen.findByText(PLOT_GRANTED);
@@ -238,11 +235,7 @@ describe("channel/tree", () => {
     });
 
     it("should open no plot of a channel a plot cannot draw", async () => {
-      const ch = await createChannel({
-        dataType: DataType.STRING,
-        isIndex: false,
-        virtual: true,
-      });
+      const ch = await createChannel({ dataType: DataType.STRING, virtual: true });
       const { store } = await renderChannelTree(hostChannels(ch), layoutWithGrant);
       await screen.findByText("Create panel");
       await screen.findByText(PLOT_GRANTED);
