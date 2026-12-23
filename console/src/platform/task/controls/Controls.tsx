@@ -148,10 +148,9 @@ export const Controls = ({
   if (!running)
     if (configuring) disabledReason = "Configuring task";
     else if (blocked != null)
-      disabledReason =
-        blocked.description == null
-          ? blocked.message
-          : `${blocked.message}. ${blocked.description}`;
+      disabledReason = [blocked.message, blocked.description]
+        .filter((part) => part != null)
+        .join(". ");
   let startStopVariant = status.keepVariants(taskStatus?.variant, "loading");
   // On a running task, a loading variant disables Redeploy and keeps Stop enabled.
   if (configuring) startStopVariant = running ? "loading" : undefined;
