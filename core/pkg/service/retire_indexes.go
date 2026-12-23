@@ -175,6 +175,9 @@ func (p *retirePass) exec(
 	if err = p.unlistAll(ctx, retiring, effects.Restricts); err != nil {
 		return err
 	}
+	if err = p.warnWritten(ctx, retiring, effects); err != nil {
+		return err
+	}
 	needed, storePrograms, err := p.convert(ctx, retiring)
 	if err != nil {
 		return err
