@@ -49,9 +49,9 @@ var _ = Describe("Statuses of the upgrade of the index channels", func() {
 		return statuses
 	}
 
-	DescribeTable("Should warn of an Arc that it leaves as it is", func(
+	DescribeTable("Should warn of an Arc whose text a person has to check", func(
 		ctx SpecContext,
-		raw, message, description string,
+		raw, want, message, description string,
 	) {
 		n := testutil.NewNode(ctx)
 		storeV062(
@@ -80,7 +80,7 @@ var _ = Describe("Statuses of the upgrade of the index channels", func() {
 			Set(ctx, stored...)).To(Succeed())
 		key := storeArcV062(ctx, n, raw)
 		l := MustOpenContext(layer.Open(ctx, n))
-		Expect(sourceOf(ctx, n, key)).To(Equal(raw))
+		Expect(sourceOf(ctx, n, key)).To(Equal(want))
 		Expect(told(ctx, n, l, "text")).To(HaveExactElements(SatisfyAll(
 			HaveField("Variant", status.VariantWarning),
 			HaveField("Message", message),
@@ -91,11 +91,15 @@ var _ = Describe("Statuses of the upgrade of the index channels", func() {
 			"import control\n\nauthority (50 ai_0 200)\n1.0 -> ai_0\n"+
 				"cmd -> control.set_authority(value=100, channel=ai_0)\n"+
 				"cmd -> control.set_authority(value=20, channel=valve)",
+			"import control\n\nauthority (50 ai_0 50)\n1.0 -> ai_0\n"+
+				"cmd -> control.set_authority(value=100, channel=ai_0)\n"+
+				"cmd -> control.set_authority(value=20, channel=valve)",
 			"Check a control authority",
 			"The authority of `ai_0` on line 3 depended on its time channel, which "+
 				"is gone. In v0.62, it was 50 until the first call of "+
 				"`set_authority`. Set the authority that you want."),
 		Entry("when its text does not parse",
+			"daq_time -> -> stamp_in",
 			"daq_time -> -> stamp_in",
 			"Failed to read the text",
 			"The upgrade could not read this program. If it uses a time channel, "+
