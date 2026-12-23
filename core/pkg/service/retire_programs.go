@@ -338,7 +338,7 @@ func (p *retirePass) retiredChannel(
 		}
 		// The newest sample picks between users.
 		if len(p.users[key]) > 1 && !p.facts[user].Virtual {
-			if u.Last, err = p.lastStamp(ctx, user); err != nil {
+			if u.Last, err = lastStamp(ctx, p.ins, p.framer, user); err != nil {
 				return retired.Channel{}, err
 			}
 		}
