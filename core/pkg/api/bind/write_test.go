@@ -29,7 +29,6 @@ import (
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	opcua "github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
@@ -278,7 +277,7 @@ func createTask(ctx context.Context) task.Task {
 	GinkgoHelper()
 	t := task.Task{
 		Type: pagerduty.AlertTaskType,
-		Rack: svc.Rack.EmbeddedKey,
+		Rack: new(svc.Rack.EmbeddedKey),
 		Name: "task",
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -562,7 +561,7 @@ var _ = Describe("Write", func() {
 			return rule{
 				write: func(ctx context.Context, tx gorp.Tx) error {
 					_, _, err := svc.APIKey.NewWriter(tx).
-						Create(ctx, other.ResourceID(), "key", 0)
+						Create(ctx, other.ResourceID(), "key", apikey.Expiry{})
 					return err
 				},
 				needed: need{access.ActionCreate, other.ResourceID()},
@@ -575,7 +574,7 @@ var _ = Describe("Write", func() {
 				var k apikey.APIKey
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					k, _, err = svc.APIKey.NewWriter(tx).
-						Create(ctx, other.ResourceID(), "key", 0)
+						Create(ctx, other.ResourceID(), "key", apikey.Expiry{})
 					return err
 				})).To(Succeed())
 				return rule{
@@ -795,7 +794,8 @@ var _ = Describe("Write", func() {
 		u := newUser(ctx)
 		var k apikey.APIKey
 		Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) (err error) {
-			k, _, err = svc.APIKey.NewWriter(tx).Create(ctx, u.ResourceID(), "own", 0)
+			k, _, err = svc.APIKey.NewWriter(tx).
+				Create(ctx, u.ResourceID(), "own", apikey.Expiry{})
 			return err
 		})).To(Succeed())
 		Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
@@ -810,7 +810,7 @@ var _ = Describe("Write", func() {
 			var k apikey.APIKey
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 				k, _, err = svc.APIKey.NewWriter(tx).
-					Create(ctx, other.ResourceID(), "key", 0)
+					Create(ctx, other.ResourceID(), "key", apikey.Expiry{})
 				return err
 			})).To(Succeed())
 			Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
@@ -1211,16 +1211,11 @@ var _ = Describe("Owned records", func() {
 		})).To(Succeed())
 		grant(ctx, owner, access.ActionRetrieve, proj.ResourceID())
 	})
-	createDraftIn := func(
-		ctx context.Context,
-		by, of user.User,
-		g *group.Key,
-	) (panel.Panel, error) {
+	createDraft := func(ctx context.Context, by, of user.User) (panel.Panel, error) {
 		p := panel.Panel{
 			Key:     uuid.New(),
 			Name:    "draft",
 			Project: &proj.Key,
-			Group:   g,
 			Owner:   &of.Key,
 		}
 		if err := write(ctx, by, func(ctx context.Context, tx gorp.Tx) error {
@@ -1229,27 +1224,6 @@ var _ = Describe("Owned records", func() {
 			return panel.Panel{}, err
 		}
 		return p, nil
-	}
-	createDraft := func(ctx context.Context, by, of user.User) (panel.Panel, error) {
-		return createDraftIn(ctx, by, of, nil)
-	}
-	createGroup := func(ctx context.Context) group.Group {
-		g := group.Group{Name: "shared", Parent: new(proj.ResourceID())}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Group.NewWriter(tx).Create(ctx, &g)
-		})).To(Succeed())
-		return g
-	}
-	setGroup := func(key panel.Key, to *group.Key) apply {
-		return func(ctx context.Context, tx gorp.Tx) error {
-			return gorp.NewUpdate[panel.Key, *panel.Panel]().
-				Where(gorp.MatchKeys[panel.Key, *panel.Panel](key)).
-				Change(func(_ gorp.Context, p *panel.Panel) *panel.Panel {
-					p.Group = to
-					return p
-				}).
-				Exec(ctx, tx)
-		}
 	}
 	setOwner := func(key panel.Key, to *user.Key) apply {
 		return func(ctx context.Context, tx gorp.Tx) error {
@@ -1268,12 +1242,11 @@ var _ = Describe("Owned records", func() {
 		func(ctx SpecContext) {
 			p := MustSucceed(createDraft(ctx, owner, owner))
 			Expect(write(ctx, owner, func(ctx context.Context, tx gorp.Tx) error {
-				_, err := svc.Panel.NewWriter(tx).Apply(
+				return svc.Panel.NewWriter(tx).Apply(
 					ctx,
 					p.Key,
 					panel.NewSetAction(panel.SetPayload{Path: []string{"name"}, Value: "x"}),
 				)
-				return err
 			})).To(Succeed())
 			Expect(write(ctx, owner, func(ctx context.Context, tx gorp.Tx) error {
 				return svc.Panel.NewWriter(tx).Delete(ctx, p.Key)
@@ -1289,37 +1262,6 @@ var _ = Describe("Owned records", func() {
 	It("Should require create to make a draft for another user", func(ctx SpecContext) {
 		Expect(createDraft(ctx, owner, other)).
 			Error().To(MatchError(access.ErrDenied))
-	})
-
-	It("Should require update on a group to put an own draft in it", func(
-		ctx SpecContext,
-	) {
-		g := createGroup(ctx)
-		grant(ctx, owner, access.ActionRetrieve, g.ResourceID())
-		Expect(createDraftIn(ctx, owner, owner, &g.Key)).
-			Error().To(denied(owner, access.ActionUpdate, g.ResourceID()))
-		p := MustSucceed(createDraft(ctx, owner, owner))
-		Expect(write(ctx, owner, setGroup(p.Key, &g.Key))).
-			To(denied(owner, access.ActionUpdate, g.ResourceID()))
-	})
-
-	It("Should require update on a group to take an own draft out of it", func(
-		ctx SpecContext,
-	) {
-		g := createGroup(ctx)
-		grant(ctx, owner, access.ActionRetrieve, g.ResourceID())
-		p := panel.Panel{
-			Key:     uuid.New(),
-			Name:    "draft",
-			Project: &proj.Key,
-			Group:   &g.Key,
-			Owner:   &owner.Key,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Panel.NewWriter(tx).Create(ctx, &p)
-		})).To(Succeed())
-		Expect(write(ctx, owner, setGroup(p.Key, nil))).
-			To(denied(owner, access.ActionUpdate, g.ResourceID()))
 	})
 
 	It(
@@ -1653,7 +1595,11 @@ var _ = Describe("Vouched records", func() {
 		// createAlertTask creates an alert task on rck, then applies acts to it.
 		createAlertTask := func(ctx SpecContext, acts ...task.Action) task.Task {
 			GinkgoHelper()
-			t := task.Task{Type: pagerduty.AlertTaskType, Rack: rck.Key, Name: "Alerts"}
+			t := task.Task{
+				Type: pagerduty.AlertTaskType,
+				Rack: new(rck.Key),
+				Name: "Alerts",
+			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				w := svc.Task.NewWriter(tx)
 				if err := w.Create(ctx, &t); err != nil || len(acts) == 0 {
@@ -1815,7 +1761,8 @@ var _ = Describe("RehearseRetrievable", func() {
 		_ bind.Retrievable,
 		l label.Label,
 	) (label.Label, error) {
-		return l, svc.Label.NewWriter(tx).Create(ctx, &l)
+		err := svc.Label.NewWriter(tx).Create(ctx, &l)
+		return l, err
 	}
 
 	It("Should return the error that the write fails with", func(ctx SpecContext) {
@@ -1882,7 +1829,8 @@ var _ = Describe("WriteUnchecked", func() {
 		l := MustSucceed(bind.WriteUnchecked(
 			db,
 			func(ctx context.Context, tx gorp.Tx, l label.Label) (label.Label, error) {
-				return l, svc.Label.NewWriter(tx).Create(ctx, &l)
+				err := svc.Label.NewWriter(tx).Create(ctx, &l)
+				return l, err
 			},
 		)(ctx, label.Label{Name: "label", Color: labelColor}))
 		Expect(labelExists(ctx, l.Key)).To(BeTrue())

@@ -44,7 +44,14 @@ export const renderOnPipe = async (
   });
   const nodeTypes: NodeTypes = {
     symbol: ({ id }) => (
-      <SymbolNode nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
+      <SymbolNode
+        nodeKey={id}
+        selected={false}
+        config={config}
+        name=""
+        onNameChange={NOOP}
+        onConfigChange={NOOP}
+      />
     ),
   };
   const occupied = Node.Handle.occupiedOf([
@@ -147,7 +154,14 @@ export const asNode = async (
   });
   const nodeTypes: NodeTypes = {
     symbol: ({ id }) => (
-      <SymbolNode nodeKey={id} selected={false} config={config} onConfigChange={NOOP} />
+      <SymbolNode
+        nodeKey={id}
+        selected={false}
+        config={config}
+        name=""
+        onNameChange={NOOP}
+        onConfigChange={NOOP}
+      />
     ),
   };
   const { container } = await renderThemed(

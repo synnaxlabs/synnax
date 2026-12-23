@@ -42,12 +42,13 @@ var _ = Describe("KindOf", func() {
 	)
 
 	DescribeTable(
-		"should not map an unknown data type",
+		"should not map a data type that no payload field holds",
 		func(dt telem.DataType) {
 			k, ok := payload.KindOf(dt)
 			Expect(ok).To(BeFalse())
 			Expect(k).To(BeZero())
 		},
+		Entry("video", telem.VideoT),
 		Entry("unknown", telem.DataType("custom")),
 		Entry("unlisted", telem.DataType("complex128")),
 	)

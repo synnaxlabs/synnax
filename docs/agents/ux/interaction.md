@@ -39,13 +39,14 @@ never so small that it is hard to read.
 
 - **Objects** use `Haul.Preview`: a tile, the name, then one line of facts. The frame
   stays the same, and each type fills the tile and the facts. A channel shows its data
-  type and index. A range shows its color, start, and length, or "Planned" when it has
-  no start. Other tree resources show their type name.
+  type, and its kind when it is calculated or virtual. A range shows its color, start,
+  and length, or "Planned" when it has no start. Other tree resources show their type
+  name.
 - **Colors** fill the tile: a swatch, a palette color, or a range with a color.
 - **Many objects** show the grabbed object's preview with two plates behind it and a
   count.
-- **Schematic symbols and Arc stages** drag as the drawing alone, at canvas size, with
-  the top-left corner on the pointer, where the drop places the node.
+- **Schematic symbols** drag as the drawing alone, at canvas size, with the top-left
+  corner on the pointer, where the drop places the node.
 - **Tabs and panel tabs** drag as `Haul.Copy` of the tab at rest: its icon stays, its
   close button goes, and the copy holds the grab point.
 - **The source dims** to 40% opacity until the drag ends. A selection dims every

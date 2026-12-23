@@ -15,8 +15,9 @@ computes only while something streams or reads it. See
 [Arc, calculated channels, or Python](/reference/control/arc#arc-calculated-channels-or-python).
 
 Before you start, [create](/reference/channels/create) each output channel, such as
-`tank_pt_kpa`. To store it, give it its own new index channel. The automation writes the
-index too. If the output channel does not exist, the code does not compile.
+`tank_pt_kpa`. To store its values, make it a data channel. If you give it an index
+channel, use a new one for each output, because the automation writes the index too. If
+the output channel does not exist, the code does not compile.
 
 Each recipe below is a complete program. To run one,
 [create an Arc automation](/reference/control/arc/automations#create-an-arc-automation),

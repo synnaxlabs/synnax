@@ -27,5 +27,5 @@ func syncDir(name string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Combine(err, dir.Close()) }()
-	return dir.Sync()
+	return syncFile(dir)
 }

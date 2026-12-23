@@ -72,7 +72,17 @@ var _ = Describe("Line bindings", func() {
 		),
 		Entry(
 			"a repeated key",
-			[]schematic.StateBinding{{Key: "rate"}, {Key: "rate"}},
+			[]schematic.StateBinding{{Key: "flow"}, {Key: "flow"}},
+			"1.key",
+		),
+		Entry(
+			"a state beside the flow",
+			[]schematic.StateBinding{{Key: "flow"}, {Key: "active"}},
+			"1.key",
+		),
+		Entry(
+			"a rate beside the flow",
+			[]schematic.StateBinding{{Key: "flow"}, {Key: "rate"}},
 			"1.key",
 		),
 		Entry(
@@ -83,11 +93,11 @@ var _ = Describe("Line bindings", func() {
 			"0.bounds",
 		),
 		Entry(
-			"a different flow switch enumeration",
+			"an enumeration on the flow",
 			[]schematic.StateBinding{
-				{Key: "active", Enumeration: &enumeration.ValveKey},
+				{Key: "flow", Enumeration: &enumeration.ValveKey},
 			},
-			"0",
+			"0.enumeration",
 		),
 		Entry(
 			"a different contents enumeration",
@@ -100,7 +110,7 @@ var _ = Describe("Line bindings", func() {
 			"a command",
 			[]schematic.StateBinding{
 				{
-					Key: "rate",
+					Key: "flow",
 					Source: &schematic.Source{
 						Variant: schematic.ChannelSource{Command: new(ch1)},
 					},
@@ -110,7 +120,7 @@ var _ = Describe("Line bindings", func() {
 		),
 	)
 	It("Should refuse a line kind that lacks a bound state", func(ctx SpecContext) {
-		s := diagram(schematic.StateBinding{Key: "rate"})
+		s := diagram(schematic.StateBinding{Key: "flow"})
 		createSchematic(ctx, &s)
 		Expect(dispatch(ctx, s.Key, "", []schematic.Action{
 			schematic.NewSetAction(schematic.SetPayload{
@@ -136,7 +146,7 @@ var _ = Describe("Line bindings", func() {
 			}
 			Expect(add(e)).To(MatchError(validate.ErrValidation))
 			Expect(
-				add(diagram(schematic.StateBinding{Key: "rate"}).Edges[0]),
+				add(diagram(schematic.StateBinding{Key: "flow"}).Edges[0]),
 			).To(Succeed())
 			Expect(dispatch(ctx, s.Key, "", []schematic.Action{
 				schematic.NewSetAction(
@@ -146,7 +156,7 @@ var _ = Describe("Line bindings", func() {
 							"supply",
 							"config",
 							"states",
-							"rate",
+							"flow",
 							"default",
 						},
 						Value: 1,
@@ -158,30 +168,26 @@ var _ = Describe("Line bindings", func() {
 	It(
 		"Should keep live links on import and drop orphan bindings and overrides",
 		func(ctx SpecContext) {
-			rate := schematic.StateBinding{
-				Key:    "rate",
+			flow := schematic.StateBinding{
+				Key:    "flow",
 				Bounds: &spatial.ClosedBounds{Upper: 20},
 				Source: &schematic.Source{
 					Variant: schematic.ChannelSource{Key: new(ch1)},
 				},
 			}
-			active := schematic.StateBinding{
-				Key: "active",
-				Source: &schematic.Source{
-					Variant: schematic.ChannelSource{Key: new(ch2)},
-				},
-			}
-			s := diagram(rate, active)
+			s := diagram(flow)
 			createSchematic(ctx, &s)
 			env := WireRoundTrip(
 				MustSucceed(svc.Export(ctx, db, schematic.ResourceID(s.Key))),
 			)
 			file := MustSucceed(env.Decode[schematic.Schematic]())
 			cfg := as[schematic.PipeEdgeConfig](file.Edges[0].Config.Variant)
-			Expect(cfg.States).To(Equal([]schematic.StateBinding{rate, active}))
-			cfg.States[1].Default = new(1.0)
+			Expect(cfg.States).To(Equal([]schematic.StateBinding{flow}))
+			cfg.States[0].Default = new(1.0)
 			cfg.States = append(
 				cfg.States,
+				schematic.StateBinding{Key: "active"},
+				schematic.StateBinding{Key: "rate"},
 				schematic.StateBinding{Key: "messages"},
 				schematic.StateBinding{
 					Key:     "contents",
@@ -200,7 +206,7 @@ var _ = Describe("Line bindings", func() {
 			Expect(
 				as[schematic.PipeEdgeConfig](got.Edges[0].Config.Variant).States,
 			).To(Equal([]schematic.StateBinding{
-				rate, active,
+				flow,
 				{
 					Key: "contents",
 					Source: &schematic.Source{
@@ -220,7 +226,7 @@ var _ = Describe("Line bindings", func() {
 		cfg := as[schematic.PipeEdgeConfig](file.Edges[0].Config.Variant)
 		cfg.States = []schematic.StateBinding{
 			{
-				Key: "rate",
+				Key: "flow",
 				Source: &schematic.Source{
 					Variant: schematic.ChannelSource{
 						Key: new(distchannel.NewKey(ch1.Lease(), ch1.LocalKey()+1000)),

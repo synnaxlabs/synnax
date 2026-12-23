@@ -19,6 +19,7 @@ import (
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	border "github.com/synnaxlabs/x/border/versions/v0"
+	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
@@ -51,6 +52,52 @@ func (cb *CommandBinding) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (csc ControlStateConfig) EncodeOrc(w *orc.Writer) error {
+	if csc.Authority != nil {
+		w.Bool(true)
+		w.Uint8(uint8(*csc.Authority))
+	} else {
+		w.Bool(false)
+	}
+	w.Bool(csc.Hidden)
+	w.Bool(csc.ChipHidden)
+	w.Bool(csc.IndicatorHidden)
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (csc *ControlStateConfig) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv control.Authority
+			{
+				rawV, err := r.Uint8()
+				if err != nil {
+					return err
+				}
+				hv = control.Authority(rawV)
+			}
+			csc.Authority = &hv
+		}
+	}
+	if csc.Hidden, err = r.Bool(); err != nil {
+		return err
+	}
+	if csc.ChipHidden, err = r.Bool(); err != nil {
+		return err
+	}
+	if csc.IndicatorHidden, err = r.Bool(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (e Edge) EncodeOrc(w *orc.Writer) error {
 	w.String(e.Key)
 	if err := e.Source.EncodeOrc(w); err != nil {
@@ -60,6 +107,7 @@ func (e Edge) EncodeOrc(w *orc.Writer) error {
 		return err
 	}
 	w.Int16(int16(e.ZIndex))
+	w.String(e.Name)
 	if err := e.Config.EncodeOrc(w); err != nil {
 		return err
 	}
@@ -79,6 +127,9 @@ func (e *Edge) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	if e.ZIndex, err = r.Int16(); err != nil {
+		return err
+	}
+	if e.Name, err = r.String(); err != nil {
 		return err
 	}
 	if err = e.Config.DecodeOrc(r); err != nil {
@@ -233,6 +284,7 @@ func (ec *EdgeConfig) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (el EdgeLabel) EncodeOrc(w *orc.Writer) error {
 	w.String(el.Text)
+	w.Bool(el.Hidden)
 	w.String(string(el.Level))
 	w.Bool(el.Positions != nil)
 	if el.Positions != nil {
@@ -250,6 +302,9 @@ func (el EdgeLabel) EncodeOrc(w *orc.Writer) error {
 func (el *EdgeLabel) DecodeOrc(r *orc.Reader) error {
 	var err error
 	if el.Text, err = r.String(); err != nil {
+		return err
+	}
+	if el.Hidden, err = r.Bool(); err != nil {
 		return err
 	}
 	{
@@ -371,6 +426,84 @@ func (fc *FormatConfig) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (lc LabelConfig) EncodeOrc(w *orc.Writer) error {
+	w.String(string(lc.Level))
+	w.String(string(lc.Direction))
+	w.Uint16(uint16(lc.MaxInlineSize))
+	w.String(string(lc.Align))
+	w.String(lc.Text)
+	w.Bool(lc.Hidden)
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (lc *LabelConfig) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		lc.Level = text.Level(rawV)
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		lc.Direction = spatial.Direction(rawV)
+	}
+	if lc.MaxInlineSize, err = r.Uint16(); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		lc.Align = FlexAlignment(rawV)
+	}
+	if lc.Text, err = r.String(); err != nil {
+		return err
+	}
+	if lc.Hidden, err = r.Bool(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (lc LabeledConfig) EncodeOrc(w *orc.Writer) error {
+	if err := lc.Label.EncodeOrc(w); err != nil {
+		return err
+	}
+	w.String(string(lc.Orientation))
+	if err := lc.Places.EncodeOrc(w); err != nil {
+		return err
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (lc *LabeledConfig) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if err = lc.Label.DecodeOrc(r); err != nil {
+		return err
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		lc.Orientation = spatial.OuterLocation(rawV)
+	}
+	if err = lc.Places.DecodeOrc(r); err != nil {
+		return err
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (nv Node) EncodeOrc(w *orc.Writer) error {
 	w.String(nv.Key)
 	if err := nv.Position.EncodeOrc(w); err != nil {
@@ -387,6 +520,7 @@ func (nv Node) EncodeOrc(w *orc.Writer) error {
 		w.Bool(false)
 	}
 	w.Bool(nv.Locked)
+	w.String(nv.Name)
 	return nil
 }
 
@@ -419,6 +553,9 @@ func (nv *Node) DecodeOrc(r *orc.Reader) error {
 		}
 	}
 	if nv.Locked, err = r.Bool(); err != nil {
+		return err
+	}
+	if nv.Name, err = r.String(); err != nil {
 		return err
 	}
 	return nil
@@ -522,9 +659,6 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		if err := v.StalenessConfig.EncodeOrc(w); err != nil {
 			return err
 		}
-		if err := v.Position.EncodeOrc(w); err != nil {
-			return err
-		}
 		if v.StrokeColor != nil {
 			w.Bool(true)
 			if err := v.StrokeColor.EncodeOrc(w); err != nil {
@@ -537,9 +671,6 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 			return err
 		}
 		w.Uint16(uint16(v.BarWidth))
-		if err := v.Location.EncodeOrc(w); err != nil {
-			return err
-		}
 		w.String(v.Units)
 		w.String(string(v.Level))
 	case InputNodeConfig:
@@ -674,9 +805,6 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		if err := v.ScaleIndicatorConfig.EncodeOrc(w); err != nil {
 			return err
 		}
-		if err := v.Position.EncodeOrc(w); err != nil {
-			return err
-		}
 		if err := v.Dimensions.EncodeOrc(w); err != nil {
 			return err
 		}
@@ -709,65 +837,6 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		if err := v.Control.EncodeOrc(w); err != nil {
 			return err
 		}
-	case StateIndicatorNodeConfig:
-		w.String("state_indicator")
-		if err := v.LabeledConfig.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.StalenessConfig.EncodeOrc(w); err != nil {
-			return err
-		}
-		w.Uint32(uint32(v.Channel))
-		if v.StrokeColor != nil {
-			w.Bool(true)
-			if err := v.StrokeColor.EncodeOrc(w); err != nil {
-				return err
-			}
-		} else {
-			w.Bool(false)
-		}
-		if v.Enumeration != nil {
-			w.Bool(true)
-			w.Write((*v.Enumeration)[:])
-		} else {
-			w.Bool(false)
-		}
-		w.Uint16(uint16(v.InlineSize))
-		w.String(string(v.Size))
-	case StringDisplayNodeConfig:
-		w.String("string_display")
-		if err := v.LabeledConfig.EncodeOrc(w); err != nil {
-			return err
-		}
-		if err := v.StalenessConfig.EncodeOrc(w); err != nil {
-			return err
-		}
-		if v.StrokeColor != nil {
-			w.Bool(true)
-			if err := v.StrokeColor.EncodeOrc(w); err != nil {
-				return err
-			}
-		} else {
-			w.Bool(false)
-		}
-		if v.TextColor != nil {
-			w.Bool(true)
-			if err := v.TextColor.EncodeOrc(w); err != nil {
-				return err
-			}
-		} else {
-			w.Bool(false)
-		}
-		w.Bool(v.Tooltip != nil)
-		if v.Tooltip != nil {
-			w.Uint32(uint32(len(v.Tooltip)))
-			for i := range v.Tooltip {
-				w.String(v.Tooltip[i])
-			}
-		}
-		w.Uint16(uint16(v.InlineSize))
-		w.Uint32(uint32(v.Channel))
-		w.String(string(v.Level))
 	case TextBoxNodeConfig:
 		w.String("text_box")
 		if err := v.LabeledConfig.EncodeOrc(w); err != nil {
@@ -786,8 +855,8 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		w.Bool(v.AutoFitDisabled)
 		w.String(string(v.Level))
 		w.String(v.Value)
-	case ValueNodeConfig:
-		w.String("value")
+	case ReadoutNodeConfig:
+		w.String("readout")
 		if err := v.LabeledConfig.EncodeOrc(w); err != nil {
 			return err
 		}
@@ -797,8 +866,11 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		if err := v.StalenessConfig.EncodeOrc(w); err != nil {
 			return err
 		}
-		if err := v.Position.EncodeOrc(w); err != nil {
-			return err
+		if v.Enumeration != nil {
+			w.Bool(true)
+			w.Write((*v.Enumeration)[:])
+		} else {
+			w.Bool(false)
 		}
 		if v.StrokeColor != nil {
 			w.Bool(true)
@@ -824,22 +896,17 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
-		w.Bool(v.Tooltip != nil)
-		if v.Tooltip != nil {
-			w.Uint32(uint32(len(v.Tooltip)))
-			for i := range v.Tooltip {
-				w.String(v.Tooltip[i])
-			}
-		}
 		if err := v.Redline.EncodeOrc(w); err != nil {
 			return err
 		}
 		w.String(v.Units)
-		w.Uint16(uint16(v.InlineSize))
-		w.String(string(v.Level))
-		if err := v.Location.EncodeOrc(w); err != nil {
-			return err
+		if v.InlineSize != nil {
+			w.Bool(true)
+			w.Uint16(uint16(*v.InlineSize))
+		} else {
+			w.Bool(false)
 		}
+		w.String(string(v.Level))
 	case CylinderNodeConfig:
 		w.String("cylinder")
 		if err := v.LabeledConfig.EncodeOrc(w); err != nil {
@@ -921,9 +988,6 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		w.Bool(v.LevelHidden)
 		w.String(string(v.CaretSide))
 		w.String(string(v.Level))
-		if err := v.Position.EncodeOrc(w); err != nil {
-			return err
-		}
 		if v.StrokeColor != nil {
 			w.Bool(true)
 			if err := v.StrokeColor.EncodeOrc(w); err != nil {
@@ -1002,7 +1066,6 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 		} else {
 			w.Bool(false)
 		}
-		w.String(v.Name)
 		if v.Wall != nil {
 			w.Bool(true)
 			if err := v.Wall.EncodeOrc(w); err != nil {
@@ -1139,6 +1202,9 @@ func (nc NodeConfig) EncodeOrc(w *orc.Writer) error {
 			}
 		} else {
 			w.Bool(false)
+		}
+		if err := v.Readout.EncodeOrc(w); err != nil {
+			return err
 		}
 		w.Bool(v.Mirrored)
 	default:
@@ -1324,9 +1390,6 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 		if err := v.StalenessConfig.DecodeOrc(r); err != nil {
 			return err
 		}
-		if err = v.Position.DecodeOrc(r); err != nil {
-			return err
-		}
 		{
 			present, err := r.Bool()
 			if err != nil {
@@ -1344,9 +1407,6 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		if v.BarWidth, err = r.Uint16(); err != nil {
-			return err
-		}
-		if err = v.Location.DecodeOrc(r); err != nil {
 			return err
 		}
 		if v.Units, err = r.String(); err != nil {
@@ -1609,9 +1669,6 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 		if err := v.ScaleIndicatorConfig.DecodeOrc(r); err != nil {
 			return err
 		}
-		if err = v.Position.DecodeOrc(r); err != nil {
-			return err
-		}
 		if err = v.Dimensions.DecodeOrc(r); err != nil {
 			return err
 		}
@@ -1681,128 +1738,6 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		nc.Variant = v
-	case "state_indicator":
-		var v StateIndicatorNodeConfig
-		if err := v.LabeledConfig.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.StalenessConfig.DecodeOrc(r); err != nil {
-			return err
-		}
-		{
-			rawV, err := r.Uint32()
-			if err != nil {
-				return err
-			}
-			v.Channel = channel.Key(rawV)
-		}
-		{
-			present, err := r.Bool()
-			if err != nil {
-				return err
-			}
-			if present {
-				var hv color.Ref
-				if err = hv.DecodeOrc(r); err != nil {
-					return err
-				}
-				v.StrokeColor = &hv
-			}
-		}
-		{
-			present, err := r.Bool()
-			if err != nil {
-				return err
-			}
-			if present {
-				var hv enumeration.Key
-				if _, err := r.Read(hv[:]); err != nil {
-					return err
-				}
-				v.Enumeration = &hv
-			}
-		}
-		if v.InlineSize, err = r.Uint16(); err != nil {
-			return err
-		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.Size = ComponentSize(rawV)
-		}
-		nc.Variant = v
-	case "string_display":
-		var v StringDisplayNodeConfig
-		if err := v.LabeledConfig.DecodeOrc(r); err != nil {
-			return err
-		}
-		if err := v.StalenessConfig.DecodeOrc(r); err != nil {
-			return err
-		}
-		{
-			present, err := r.Bool()
-			if err != nil {
-				return err
-			}
-			if present {
-				var hv color.Ref
-				if err = hv.DecodeOrc(r); err != nil {
-					return err
-				}
-				v.StrokeColor = &hv
-			}
-		}
-		{
-			present, err := r.Bool()
-			if err != nil {
-				return err
-			}
-			if present {
-				var hv color.Ref
-				if err = hv.DecodeOrc(r); err != nil {
-					return err
-				}
-				v.TextColor = &hv
-			}
-		}
-		{
-			present, err := r.Bool()
-			if err != nil {
-				return err
-			}
-			if present {
-				n, err := r.CollectionLen()
-				if err != nil {
-					return err
-				}
-				v.Tooltip = make([]string, n)
-				for i := range v.Tooltip {
-					if v.Tooltip[i], err = r.String(); err != nil {
-						return err
-					}
-				}
-			}
-		}
-		if v.InlineSize, err = r.Uint16(); err != nil {
-			return err
-		}
-		{
-			rawV, err := r.Uint32()
-			if err != nil {
-				return err
-			}
-			v.Channel = channel.Key(rawV)
-		}
-		{
-			rawV, err := r.String()
-			if err != nil {
-				return err
-			}
-			v.Level = text.Level(rawV)
-		}
-		nc.Variant = v
 	case "text_box":
 		var v TextBoxNodeConfig
 		if err := v.LabeledConfig.DecodeOrc(r); err != nil {
@@ -1845,8 +1780,8 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		nc.Variant = v
-	case "value":
-		var v ValueNodeConfig
+	case "readout":
+		var v ReadoutNodeConfig
 		if err := v.LabeledConfig.DecodeOrc(r); err != nil {
 			return err
 		}
@@ -1856,8 +1791,18 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 		if err := v.StalenessConfig.DecodeOrc(r); err != nil {
 			return err
 		}
-		if err = v.Position.DecodeOrc(r); err != nil {
-			return err
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv enumeration.Key
+				if _, err := r.Read(hv[:]); err != nil {
+					return err
+				}
+				v.Enumeration = &hv
+			}
 		}
 		{
 			present, err := r.Bool()
@@ -1898,32 +1843,24 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 				v.FillColor = &hv
 			}
 		}
-		{
-			present, err := r.Bool()
-			if err != nil {
-				return err
-			}
-			if present {
-				n, err := r.CollectionLen()
-				if err != nil {
-					return err
-				}
-				v.Tooltip = make([]string, n)
-				for i := range v.Tooltip {
-					if v.Tooltip[i], err = r.String(); err != nil {
-						return err
-					}
-				}
-			}
-		}
 		if err = v.Redline.DecodeOrc(r); err != nil {
 			return err
 		}
 		if v.Units, err = r.String(); err != nil {
 			return err
 		}
-		if v.InlineSize, err = r.Uint16(); err != nil {
-			return err
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv uint16
+				if hv, err = r.Uint16(); err != nil {
+					return err
+				}
+				v.InlineSize = &hv
+			}
 		}
 		{
 			rawV, err := r.String()
@@ -1931,9 +1868,6 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			v.Level = text.Level(rawV)
-		}
-		if err = v.Location.DecodeOrc(r); err != nil {
-			return err
 		}
 		nc.Variant = v
 	case "cylinder":
@@ -2090,9 +2024,6 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			v.Level = text.Level(rawV)
-		}
-		if err = v.Position.DecodeOrc(r); err != nil {
-			return err
 		}
 		{
 			present, err := r.Bool()
@@ -2269,9 +2200,6 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 				}
 				v.Assembly = &hv
 			}
-		}
-		if v.Name, err = r.String(); err != nil {
-			return err
 		}
 		{
 			present, err := r.Bool()
@@ -2549,6 +2477,9 @@ func (nc *NodeConfig) DecodeOrc(r *orc.Reader) error {
 				v.Control = &hv
 			}
 		}
+		if err = v.Readout.DecodeOrc(r); err != nil {
+			return err
+		}
 		if v.Mirrored, err = r.Bool(); err != nil {
 			return err
 		}
@@ -2604,6 +2535,132 @@ func (nv *Nozzle) DecodeOrc(r *orc.Reader) error {
 				hv = Ends(rawV)
 			}
 			nv.Ends = &hv
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (pi PlacedItem) EncodeOrc(w *orc.Writer) error {
+	w.String(string(pi.Item))
+	w.String(string(pi.Side))
+	if err := pi.Nudge.EncodeOrc(w); err != nil {
+		return err
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (pi *PlacedItem) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		pi.Item = ItemKind(rawV)
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		pi.Side = spatial.Location(rawV)
+	}
+	if err = pi.Nudge.DecodeOrc(r); err != nil {
+		return err
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (p Places) EncodeOrc(w *orc.Writer) error {
+	w.Bool(p.Items != nil)
+	if p.Items != nil {
+		w.Uint32(uint32(len(p.Items)))
+		for i := range p.Items {
+			if err := p.Items[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	w.Bool(p.Sides != nil)
+	if p.Sides != nil {
+		w.Uint32(uint32(len(p.Sides)))
+		for i := range p.Sides {
+			if err := p.Sides[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (p *Places) DecodeOrc(r *orc.Reader) error {
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			p.Items = make([]PlacedItem, n)
+			for i := range p.Items {
+				if err = p.Items[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			p.Sides = make([]SideLayout, n)
+			for i := range p.Sides {
+				if err = p.Sides[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (rc ReadoutConfig) EncodeOrc(w *orc.Writer) error {
+	if rc.Hidden != nil {
+		w.Bool(true)
+		w.Bool(*rc.Hidden)
+	} else {
+		w.Bool(false)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (rc *ReadoutConfig) DecodeOrc(r *orc.Reader) error {
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv bool
+			if hv, err = r.Bool(); err != nil {
+				return err
+			}
+			rc.Hidden = &hv
 		}
 	}
 	return nil
@@ -2952,7 +3009,6 @@ func (sec SegmentedEdgeConfig) EncodeOrc(w *orc.Writer) error {
 			}
 		}
 	}
-	w.String(string(sec.Glow))
 	return nil
 }
 
@@ -3039,12 +3095,39 @@ func (sec *SegmentedEdgeConfig) DecodeOrc(r *orc.Reader) error {
 			}
 		}
 	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (sl SideLayout) EncodeOrc(w *orc.Writer) error {
+	w.String(string(sl.Side))
+	w.String(string(sl.Direction))
+	w.String(string(sl.Align))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (sl *SideLayout) DecodeOrc(r *orc.Reader) error {
 	{
 		rawV, err := r.String()
 		if err != nil {
 			return err
 		}
-		sec.Glow = Glow(rawV)
+		sl.Side = spatial.Location(rawV)
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		sl.Direction = spatial.Direction(rawV)
+	}
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		sl.Align = SideAlign(rawV)
 	}
 	return nil
 }

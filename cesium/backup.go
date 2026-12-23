@@ -18,6 +18,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/meta"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
@@ -31,18 +32,20 @@ const undoneSuffix = ".undone"
 func undoneFile(name string) bool { return strings.HasSuffix(name, undoneSuffix) }
 
 // layoutFile reports whether name has the form that the pointer log layout gives each
-// file but channelFile: 16 hex digits and one extension. Each kind of file that a later
-// version adds must keep this form, because the undo of an older version sets a file
-// aside by its form and not by its extension.
+// file but channelFile: 16 hex digits and one extension, which the suffix of a segment
+// file that a repair set aside can follow. Each kind of file that a later version adds
+// must keep this form, because the undo of an older version sets a file aside by its
+// form and not by its extension.
 func layoutFile(name string) bool {
+	name = asideStem(name)
 	ext := path.Ext(name)
-	_, ok := generationOf(name, ext)
+	_, ok := numberOf(name, ext)
 	return ok && ext != ""
 }
 
 // MetaFiles returns the paths in fs of the metadata files of every channel of the
-// database in fs. A copy of these files is a backup of the database without telemetry.
-// No DB may be open on fs.
+// database in fs. A copy of these files is a backup of the old layout without
+// telemetry. No DB may be open on fs.
 func MetaFiles(fs xfs.FS) ([]string, error) {
 	keys, err := channelKeys(fs)
 	if err != nil {
@@ -62,20 +65,26 @@ func MetaFiles(fs xfs.FS) ([]string, error) {
 	return files, nil
 }
 
+// HoldsPointerLog reports whether fs holds a database of the pointer log: a head, also
+// an incomplete one, or a part or a segment file whose heads and logs are lost. Any
+// other root is on the old layout: a backup of a root on the pointer log holds no file
+// of fs, and its restore leaves fs as it is. No DB may be open on fs.
+func HoldsPointerLog(fs xfs.FS) (bool, error) {
+	r := &recovery{fs: fs}
+	if _, err := r.list(); err != nil {
+		return false, err
+	}
+	if len(r.heads) > 0 {
+		return true, nil
+	}
+	name, err := r.dataFile()
+	return name != "", err
+}
+
 // OrphansDir is the name of a directory in the root that holds channels which a caller
 // of RestoreMeta set aside. A dash and a number can follow it. Open skips these
 // directories.
 const OrphansDir = "orphaned"
-
-func isOrphansDir(name string) bool {
-	suffix, ok := strings.CutPrefix(name, OrphansDir)
-	if !ok || suffix == "" {
-		return ok
-	}
-	number, ok := strings.CutPrefix(suffix, "-")
-	_, err := strconv.ParseUint(number, 10, 64)
-	return ok && err == nil
-}
 
 // RestoreMeta puts the metadata files in backup, at the paths that MetaFiles returns,
 // back into the database in fs, and keeps the telemetry. It first renames each file of
@@ -89,10 +98,10 @@ func isOrphansDir(name string) bool {
 // It then clears the deletes. Its changes are durable when it returns, and a power loss
 // before then loses no channel. No DB may be open on fs.
 func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
-	if err = undoPointerLog(fs); err != nil {
+	if _, err = UndoPointerLog(fs); err != nil {
 		return err
 	}
-	in, _, err := openIntents(fs)
+	in, err := openIntents(fs)
 	if err != nil {
 		return err
 	}
@@ -145,68 +154,248 @@ func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
 	return in.reset()
 }
 
-// undoPointerLog renames each file of the pointer log layout in fs, also of a kind that
-// only a newer version knows, to <name>.<identity>.undone. When files of an earlier
-// undo take that identity, it takes the next identity up that no file takes. It renames
-// the files of the channel directories, then those of the root, then the file it read
-// the identity from, and syncs each directory after its renames. So an undo that a
-// crash cuts short reads the same identity again from that file, and takes the same
-// suffix again.
-func undoPointerLog(fs xfs.FS) error {
+// UndoPointerLog renames each file of the pointer log layout in fs, also of a kind that
+// only a newer version knows, to <name>.<identity>.undone, so the old layout opens fs
+// again and the next Open on the pointer log converts the old layout again. When files
+// of an earlier undo take the identity of the database, it takes the next identity up
+// that no file takes. It returns the suffix that it gave the files. It renames the
+// files of the channel directories, then those of the root, then the file it read the
+// identity from, and syncs each directory after its renames. So an undo that a crash
+// cuts short reads the same identity again from that file, and takes the same suffix
+// again. No DB may be open on fs.
+func UndoPointerLog(fs xfs.FS) (string, error) {
+	u, err := undoOf(fs)
+	if err != nil {
+		return "", err
+	}
+	suffix := undoneSuffixOf(u.id)
+	if err = u.each(fs, func(name string) error {
+		return fs.Rename(name, name+suffix)
+	}); err != nil {
+		return "", err
+	}
+	return suffix, nil
+}
+
+// RemoveConversion removes the files that an UndoPointerLog of fs would rename, when a
+// conversion of the old layout made all of them, and reports whether it did. Call it
+// only when nothing wrote to the database since the conversion, so the old files hold
+// each of its samples. id is the identity that the conversion had its caller store, or
+// 0 when it stored none. The files are those of the conversion in two cases:
+//
+//   - id is not 0, and the newest head that passes its checks names id, or no head
+//     passes. A conversion removes each earlier head and log before it draws id.
+//   - The files are only channel files, and log 1 with no frame, so the conversion
+//     stopped before it had its caller store an identity.
+//
+// It removes nothing when an UndoPointerLog of these files stopped before its end, and
+// it keeps the files of each earlier undo. It removes the files in the order of
+// UndoPointerLog, so a RemoveConversion that a crash cuts short can run again. No DB
+// may be open on fs.
+func RemoveConversion(fs xfs.FS, id uint64) (bool, error) {
+	u, err := undoOf(fs)
+	if err != nil || u.begun || u.empty() {
+		return false, err
+	}
+	if head := u.headDB(); id == 0 || (head != 0 && head != id) {
+		if unwritten, err := u.unwritten(fs); err != nil || !unwritten {
+			return false, err
+		}
+	}
+	err = u.each(fs, fs.Remove)
+	return err == nil, err
+}
+
+// RootIdentity returns the identity of the database whose files the root of fs holds:
+// the one that the newest head that passes its checks names, which an Open on the
+// pointer log compares with the identity that its caller holds. It returns 0 when no
+// head passes. cut is true when an UndoPointerLog of that database stopped before it
+// renamed each file, so an Open finds only a part of the files.
+func RootIdentity(fs xfs.FS) (id uint64, cut bool, err error) {
+	u, err := undoOf(fs)
+	if err != nil {
+		return 0, false, err
+	}
+	id = u.headDB()
+	return id, id != 0 && u.begun, nil
+}
+
+// undo is what an UndoPointerLog renames, or a RemoveConversion removes.
+type undo struct {
+	// db is the identity of the database, and id the identity in the suffix.
+	db, id uint64
+	// begun is true when files with that suffix exist, which an undo that stopped
+	// before its end renamed.
+	begun bool
+	// keys are the channel directories, and dirs the files to rename in each.
+	keys []ChannelKey
+	dirs [][]string
+	// root holds the logs, parts, and heads without source, which holds the file that
+	// names db, or nothing when no file does.
+	root, source []string
+}
+
+// empty reports whether u holds no file.
+func (u undo) empty() bool {
+	return len(u.root)+len(u.source)+len(lo.Flatten(u.dirs)) == 0
+}
+
+// headDB returns the identity that the newest head that passes its checks names, or 0
+// when none passes.
+func (u undo) headDB() uint64 {
+	if len(u.source) == 0 {
+		return 0
+	}
+	if _, head := numberOf(u.source[0], ".head"); !head {
+		return 0
+	}
+	return u.db
+}
+
+// unwritten reports whether the files of u in fs are only channel files, and log 1 with
+// no frame.
+func (u undo) unwritten(fs xfs.FS) (bool, error) {
+	for _, name := range lo.Flatten(u.dirs) {
+		if path.Base(name) != channelFile {
+			return false, nil
+		}
+	}
+	r := &recovery{fs: fs}
+	for _, name := range slices.Concat(u.root, u.source) {
+		g, ok := numberOf(name, ".log")
+		if !ok || g != 1 {
+			return false, nil
+		}
+		if empty, err := r.logEmpty(g); err != nil || !empty {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// each calls act with the name of each file of u in fs: the files of the channel
+// directories, then root, then source. It syncs each directory after its files.
+func (u undo) each(fs xfs.FS, act func(name string) error) error {
+	all := func(dir string, names []string) error {
+		for _, name := range names {
+			if err := act(name); err != nil {
+				return err
+			}
+		}
+		if len(names) == 0 {
+			return nil
+		}
+		return fs.SyncDir(dir)
+	}
+	for i, key := range u.keys {
+		if err := all(keyToDirName(key), u.dirs[i]); err != nil {
+			return err
+		}
+	}
+	if err := all("", u.root); err != nil {
+		return err
+	}
+	return all("", u.source)
+}
+
+// undoOf returns what an UndoPointerLog of fs renames.
+func undoOf(fs xfs.FS) (undo, error) {
 	r := &recovery{fs: fs}
 	if _, err := r.list(); err != nil {
-		return err
+		return undo{}, err
 	}
 	db, source, err := r.identity()
 	if err != nil {
-		return err
+		return undo{}, err
 	}
-	keys, err := channelKeys(fs)
-	if err != nil {
-		return err
+	u := undo{db: db}
+	if u.keys, err = channelKeys(fs); err != nil {
+		return undo{}, err
 	}
 	infos, err := fs.List("")
 	if err != nil {
-		return err
+		return undo{}, err
 	}
 	ids := make(map[string][]uint64)
 	undoneIDs(ids, "", infos)
-	dirs := make([][]string, len(keys))
-	for i, key := range keys {
+	u.dirs = make([][]string, len(u.keys))
+	for i, key := range u.keys {
 		dir := keyToDirName(key)
 		infos, err := fs.List(dir)
 		if err != nil {
-			return err
+			return undo{}, err
 		}
 		undoneIDs(ids, dir, infos)
 		for _, info := range infos {
 			name := info.Name()
 			if !info.IsDir() && (name == channelFile || layoutFile(name)) {
-				dirs[i] = append(dirs[i], path.Join(dir, name))
+				u.dirs[i] = append(u.dirs[i], path.Join(dir, name))
 			}
 		}
 	}
-	var root, last []string
+	u.root = rootFiles(infos, source)
+	if source != "" {
+		u.source = []string{source}
+	}
+	live := set.New(slices.Concat(lo.Flatten(u.dirs), u.root, u.source)...)
+	u.id = freeID(db, live, ids)
+	for _, named := range ids {
+		u.begun = u.begun || slices.Contains(named, u.id)
+	}
+	return u, nil
+}
+
+// UndoneSuffixes returns the suffix of each set of files that an UndoPointerLog moved
+// aside in fs, in its root or in a channel directory, in rising order. It returns no
+// suffix for a root that holds none of them.
+func UndoneSuffixes(fs xfs.FS) ([]string, error) {
+	infos, err := fs.List("")
+	if err != nil {
+		return nil, err
+	}
+	ids := make(map[string][]uint64)
+	undoneIDs(ids, "", infos)
+	keys, err := channelKeys(fs)
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range keys {
+		dir := keyToDirName(key)
+		infos, err := fs.List(dir)
+		if err != nil {
+			return nil, err
+		}
+		undoneIDs(ids, dir, infos)
+	}
+	found := set.New[uint64]()
+	for _, named := range ids {
+		found.Add(named...)
+	}
+	sorted := found.Slice()
+	slices.Sort(sorted)
+	return lo.Map(
+		sorted,
+		func(id uint64, _ int) string { return undoneSuffixOf(id) },
+	), nil
+}
+
+// undoneSuffixOf returns the suffix that an undo gives the files of the database whose
+// identity is id.
+func undoneSuffixOf(id uint64) string {
+	return fmt.Sprintf(".%016x%s", id, undoneSuffix)
+}
+
+// rootFiles returns the names of the files of the pointer log layout in the root but
+// source. infos lists the root.
+func rootFiles(infos []xfs.FileInfo, source string) []string {
+	var root []string
 	for _, info := range infos {
 		name := info.Name()
 		if !info.IsDir() && layoutFile(name) && name != source {
 			root = append(root, name)
 		}
 	}
-	if source != "" {
-		last = []string{source}
-	}
-	live := set.New(slices.Concat(lo.Flatten(dirs), root, last)...)
-	suffix := fmt.Sprintf(".%016x%s", freeID(db, live, ids), undoneSuffix)
-	for i, key := range keys {
-		if err = renameAll(fs, keyToDirName(key), dirs[i], suffix); err != nil {
-			return err
-		}
-	}
-	if err = renameAll(fs, "", root, suffix); err != nil {
-		return err
-	}
-	return renameAll(fs, "", last, suffix)
+	return root
 }
 
 // undoneIDs adds to ids the identity of each file of infos, in directory dir, that an
@@ -251,20 +440,6 @@ func freeID(id uint64, live set.Set[string], ids map[string][]uint64) uint64 {
 	return id
 }
 
-// renameAll renames each of names, in directory dir of fs, to the name with suffix
-// after it, then syncs dir when it renamed any.
-func renameAll(fs xfs.FS, dir string, names []string, suffix string) error {
-	for _, name := range names {
-		if err := fs.Rename(name, name+suffix); err != nil {
-			return err
-		}
-	}
-	if len(names) == 0 {
-		return nil
-	}
-	return fs.SyncDir(dir)
-}
-
 // ClearDeletes clears each delete that has not finished in the database in fs, so the
 // next Open drops none of their channels. No DB may be open on fs.
 func ClearDeletes(fs xfs.FS) (err error) {
@@ -272,7 +447,7 @@ func ClearDeletes(fs xfs.FS) (err error) {
 	if err != nil || !exists {
 		return err
 	}
-	in, _, err := openIntents(fs)
+	in, err := openIntents(fs)
 	if err != nil {
 		return err
 	}
@@ -306,6 +481,24 @@ func keptIndexes(fs xfs.FS, in *intents) (set.Set[ChannelKey], error) {
 		}
 	}
 	return kept, nil
+}
+
+// namedIndex returns the index that the metadata file in dir names, or zero when the
+// file is missing, does not decode, or names no index. It reads the file as stored, so
+// it finds the index of a channel whose metadata does not validate.
+func namedIndex(dir xfs.FS, codec encoding.Codec) (ChannelKey, error) {
+	exists, err := dir.Exists(meta.File)
+	if err != nil || !exists {
+		return 0, err
+	}
+	ch, err := meta.Read(dir, codec)
+	if errors.Is(err, meta.ErrInvalid) {
+		return 0, nil
+	}
+	if err != nil || ch.IsIndex {
+		return 0, err
+	}
+	return ch.Index, nil
 }
 
 // finishIntents removes the directory of each key in keys that fs holds, then syncs the

@@ -24,12 +24,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("HttpRedirect", func() {
-	It("Should redirect HTTP requests to HTTPS", func() {
+	It("Should redirect HTTP requests to HTTPS", func(ctx SpecContext) {
 		fs := xfs.NewMem()
 		testutil.GenerateCerts(fs)
 		prov := MustSucceed(security.NewProvider(security.ProviderConfig{
@@ -43,7 +45,7 @@ var _ = Describe("HttpRedirect", func() {
 		received := false
 		b := MustSucceed(server.Serve(server.Config{
 			Listeners: []server.Listener{{
-				Address:  "localhost:0",
+				Address:  localhost,
 				TLS:      prov.TLSConfigFor(src),
 				Loopback: true,
 			}},
@@ -71,7 +73,16 @@ var _ = Describe("HttpRedirect", func() {
 			},
 		}
 		client := &http.Client{Transport: tr}
-		resp := MustSucceed(client.Get("http://" + b.Addresses()[0].String()))
+		DeferCleanup(client.CloseIdleConnections)
+		resp := MustSucceed(httptestutil.Send(
+			client.Do,
+			MustSucceed(http.NewRequestWithContext(
+				ctx,
+				http.MethodGet,
+				"http://"+xnet.HostPort(b.Addresses()[0], 0),
+				nil,
+			)),
+		))
 		Expect(resp.StatusCode).To(Equal(http.StatusOK))
 		Expect(received).To(BeTrue())
 		Expect(b.Close()).To(Succeed())
@@ -93,12 +104,15 @@ var _ = Describe("HttpRedirect", func() {
 			b = MustOpen(server.Serve(server.Config{
 				Listeners: []server.Listener{
 					{
-						Address:  "localhost:0",
+						Address:  localhost,
 						TLS:      prov.TLSConfigFor(src),
 						Loopback: true,
 					},
 					{
-						Address:  "synnax.test:0",
+						Address: xnet.Address{
+							Host: "synnax.test",
+							Port: new(uint16(0)),
+						},
 						TLS:      prov.TLSConfigFor(src),
 						Loopback: true,
 					},
@@ -111,15 +125,14 @@ var _ = Describe("HttpRedirect", func() {
 			loopback = 0
 			named    = 1
 		)
-		respond := func(listener int, host string) *http.Response {
+		respond := func(listener int, host string) httptestutil.Response {
 			GinkgoHelper()
 			addr := b.Addresses()[listener]
-			conn := MustOpen(net.Dial("tcp", "127.0.0.1"+addr.PortString()))
+			conn := MustOpen(net.Dial("tcp", onLoopback(addr)))
 			MustSucceed(fmt.Fprintf(
 				conn, "GET /a/b?c=d HTTP/1.1\r\nHost: %s\r\n\r\n", host,
 			))
-			res := MustSucceed(http.ReadResponse(bufio.NewReader(conn), nil))
-			Expect(res.Body.Close()).To(Succeed())
+			res := receive(conn)
 			Expect(res.StatusCode).To(Equal(http.StatusMovedPermanently))
 			return res
 		}
@@ -133,7 +146,7 @@ var _ = Describe("HttpRedirect", func() {
 			)).To(Equal("*"))
 		})
 		target := func(listener int, host string) string {
-			return "https://" + host + b.Addresses()[listener].PortString() + "/a/b?c=d"
+			return "https://" + host + ":" + port(b.Addresses()[listener]) + "/a/b?c=d"
 		}
 		DescribeTable(
 			"Should redirect to the configured host of a named Listener when the "+
@@ -165,18 +178,28 @@ var _ = Describe("HttpRedirect", func() {
 			Expect(redirect(loopback, "[::1]")).To(Equal(target(loopback, "[::1]")))
 		})
 		It("Should redirect an absolute-form request to its path and query", func() {
-			addr := "127.0.0.1" + b.Addresses()[named].PortString()
+			addr := onLoopback(b.Addresses()[named])
 			conn := MustOpen(net.Dial("tcp", addr))
 			MustSucceed(fmt.Fprint(
 				conn,
 				"GET http://localhost:9443/a/b?c=d HTTP/1.1\r\n"+
 					"Host: localhost:9443\r\n\r\n",
 			))
-			res := MustSucceed(http.ReadResponse(bufio.NewReader(conn), nil))
-			Expect(res.Body.Close()).To(Succeed())
+			res := receive(conn)
 			Expect(res.StatusCode).To(Equal(http.StatusMovedPermanently))
 			Expect(res.Header.Get("Location")).
 				To(Equal("https://localhost:9443/a/b?c=d"))
 		})
 	})
 })
+
+// receive reads the response to a raw request on conn.
+func receive(conn net.Conn) httptestutil.Response {
+	GinkgoHelper()
+	return MustSucceed(httptestutil.Send(
+		func(req *http.Request) (*http.Response, error) {
+			return http.ReadResponse(bufio.NewReader(conn), req)
+		},
+		nil,
+	))
+}
