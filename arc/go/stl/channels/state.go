@@ -310,6 +310,7 @@ func (ps *ProgramState) MostAdded() uint64 { return ps.mostAdded }
 // ClearReads: one series with exactly the samples that it would give if each series had
 // a cycle of its own. A frame has several series of a channel when their alignments do
 // not follow each other, as the outputs of a calculation with no leading input do not.
+// Series with no clock still get one cycle each.
 func (ps *ProgramState) JoinSeries() { ps.joins = true }
 
 // SetReserveStamps sets the function that takes timestamps from the clock of the cycle

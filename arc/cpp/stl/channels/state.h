@@ -469,7 +469,7 @@ public:
     /// clear_reads: one series with exactly the samples that it would give if each
     /// series had a cycle of its own. A frame has several series of a channel when
     /// their alignments do not follow each other, as the outputs of a calculation with
-    /// no leading input do not.
+    /// no leading input do not. Series with no clock still get one cycle each.
     void join_series() { this->joins = true; }
     /// @brief reports whether join_series holds in this cycle.
     [[nodiscard]] bool joins_series() const { return this->joins; }
