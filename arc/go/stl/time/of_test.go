@@ -31,8 +31,8 @@ import (
 
 var _ = Describe("Of", func() {
 	digests := []channels.Digest{
-		{Key: 10, DataType: telem.Float32T, Index: 99},
-		{Key: 99, DataType: telem.TimestampT, Index: 99},
+		{Key: 10, DataType: telem.Float32T},
+		{Key: 99, DataType: telem.TimestampT},
 	}
 	newChannels := func() *channels.ProgramState {
 		return channels.NewProgramState(

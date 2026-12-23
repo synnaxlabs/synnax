@@ -27,15 +27,16 @@ import (
 )
 
 var _ = Describe("Stamps", func() {
-	// Channels 10 and 12 share index 99, 30 has index 31, and 40 has no index.
+	// Channels 10 and 12 are on clock 99, 30 is on clock 31, and 40 has no clock.
 	var (
 		digests = []channels.Digest{
-			{Key: 10, DataType: telem.Float32T, Index: 99},
-			{Key: 12, DataType: telem.Float32T, Index: 99},
-			{Key: 30, DataType: telem.Float32T, Index: 31},
+			{Key: 10, DataType: telem.Float32T},
+			{Key: 12, DataType: telem.Float32T},
+			{Key: 30, DataType: telem.Float32T},
 			{Key: 40, DataType: telem.Float32T, Virtual: true},
 		}
-		cs *channels.ProgramState
+		clocks = map[uint32]uint32{10: 99, 12: 99, 30: 31}
+		cs     *channels.ProgramState
 	)
 	BeforeEach(func() { cs = newState(digests) })
 
@@ -44,12 +45,12 @@ var _ = Describe("Stamps", func() {
 		return s
 	}
 	al := func(sample uint32) telem.Alignment { return telem.NewAlignment(1, sample) }
-	// write ingests data of key and the stamps of its index at alignment a.
-	write := func(key, index uint32, data, stamps telem.Series, a telem.Alignment) {
+	// write ingests data of key and the stamps of its clock at alignment a.
+	write := func(key, clock uint32, data, stamps telem.Series, a telem.Alignment) {
 		fr := telem.Frame[uint32]{}
-		fr = fr.Append(index, at(stamps, a))
+		fr = fr.Append(clock, at(stamps, a))
 		fr = fr.Append(key, at(data, a))
-		cs.Ingest(clocked(digests, fr))
+		cs.Ingest(clocked(clocks, fr))
 	}
 
 	Describe("ReadStamp", func() {
@@ -73,7 +74,7 @@ var _ = Describe("Stamps", func() {
 
 		It("Should return zero for a sample whose time is absent", func() {
 			cs.Ingest(clocked(
-				digests,
+				clocks,
 				telem.UnaryFrame[uint32](10, at(telem.NewSeriesV[float32](1), al(0))),
 			))
 			Expect(cs.ReadStamp(10)).To(BeZero())
@@ -85,7 +86,7 @@ var _ = Describe("Stamps", func() {
 			fr = fr.Append(31, at(telem.NewSeriesSecondsTSV(9), al(0)))
 			fr = fr.Append(10, at(telem.NewSeriesV[float32](1), al(0)))
 			fr = fr.Append(30, at(telem.NewSeriesV[float32](2), al(0)))
-			cs.Ingest(clocked(digests, fr))
+			cs.Ingest(clocked(clocks, fr))
 			Expect(cs.ReadStamp(10)).To(Equal(5 * telem.SecondTS))
 			Expect(cs.ReadStamp(30)).To(Equal(9 * telem.SecondTS))
 		})
@@ -106,11 +107,11 @@ var _ = Describe("Stamps", func() {
 		})
 
 		It("Should cut the stamps of a series that a wider time series holds", func() {
-			cs.Ingest(clocked(digests, telem.UnaryFrame[uint32](
+			cs.Ingest(clocked(clocks, telem.UnaryFrame[uint32](
 				99,
 				at(telem.NewSeriesSecondsTSV(5, 6, 7, 8), al(0)),
 			)))
-			cs.Ingest(clocked(digests, telem.UnaryFrame[uint32](
+			cs.Ingest(clocked(clocks, telem.UnaryFrame[uint32](
 				10,
 				at(telem.NewSeriesV[float32](1, 2), al(1)),
 			)))
@@ -294,7 +295,7 @@ var _ = Describe("Stamps", func() {
 				fr = fr.Append(31, at(telem.NewSeriesSecondsTSV(9), al(0)))
 				fr = fr.Append(10, at(telem.NewSeriesV[float32](1), al(0)))
 				fr = fr.Append(30, at(telem.NewSeriesV[float32](2), al(0)))
-				cs.Ingest(clocked(digests, fr))
+				cs.Ingest(clocked(clocks, fr))
 				Expect(next(ctx, ofA, 0)).To(BeTrue())
 				Expect(next(ctx, ofB, 0)).To(BeTrue())
 				Expect(output("of_a")).To(MatchSeriesData(telem.NewSeriesSecondsTSV(5)))

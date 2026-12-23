@@ -586,14 +586,9 @@ func (c *Calculator) Module() compiler.Module { return c.cfg.Module }
 // properties like name, key, index, data type, and dependency count.
 func (c *Calculator) String() string {
 	ch := c.cfg.Module.Channel
-	indexStr := ""
-	if idx := ch.Index(); idx != 0 {
-		indexStr = fmt.Sprintf(" index=%d", idx)
-	}
-	return fmt.Sprintf("%s (key=%d%s type=%s deps=%d)",
+	return fmt.Sprintf("%s (key=%d type=%s deps=%d)",
 		ch.Name,
 		ch.Key(),
-		indexStr,
 		ch.DataType,
 		len(c.ReadFrom()),
 	)

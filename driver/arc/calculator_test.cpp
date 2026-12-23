@@ -2511,7 +2511,7 @@ TEST(CalculatorAutomaticTest, JoinsGroupedResultsOfSeveralSeries) {
 /// a read and come in a frame with no writer.
 TEST(CalculatorAutomaticTest, KeepsTheClockOfALateGroupedResult) {
     constexpr ::arc::types::ChannelKey over = (1U << 20) + 112, other = 113,
-                                       other_index = 114;
+                                       other_clock = 114;
     const auto outputs = [&](const bool grouped) {
         auto over_both = join_calculation(NEGATED, false, true);
         over_both.channel = over;
@@ -2537,14 +2537,7 @@ TEST(CalculatorAutomaticTest, KeepsTheClockOfALateGroupedResult) {
               .data_type = x::telem::FLOAT64_T,
               .is_virtual = true,
               .name = "over"},
-             {.key = other,
-              .data_type = x::telem::FLOAT64_T,
-              .index = other_index,
-              .name = "other"},
-             {.key = other_index,
-              .data_type = x::telem::TIMESTAMP_T,
-              .index = other_index,
-              .name = "other_time"}}
+             {.key = other, .data_type = x::telem::FLOAT64_T, .name = "other"}}
         );
         std::vector<std::pair<double, std::int64_t>> all;
         // Returns whether frame, once computed, holds a sample of JOINED.
@@ -2566,11 +2559,11 @@ TEST(CalculatorAutomaticTest, KeepsTheClockOfALateGroupedResult) {
         const auto live = [&](const int i) {
             x::telem::Frame frame(4);
             const auto give = [&](const ::arc::types::ChannelKey key,
-                                  const ::arc::types::ChannelKey index,
+                                  const std::uint32_t clock,
                                   const std::uint32_t group,
                                   const double at) {
                 if (!grouped) {
-                    add(frame, key, index, {at}, {at}, i);
+                    add(frame, key, clock, {at}, {at}, i);
                     return;
                 }
                 x::telem::Series data(std::vector{at});
@@ -2584,8 +2577,8 @@ TEST(CalculatorAutomaticTest, KeepsTheClockOfALateGroupedResult) {
                 frame.writer = 9;
                 frame.groups = std::make_unique<std::vector<std::uint32_t>>();
             }
-            give(A, A_INDEX, 3, 10 + i);
-            give(other, other_index, 4, 10.5 + i);
+            give(A, A_CLOCK, 3, 10 + i);
+            give(other, other_clock, 4, 10.5 + i);
             return compute(std::move(frame));
         };
         for (int i = 0; i < 10; i++)
@@ -2629,12 +2622,12 @@ TEST(CalculatorAutomaticTest, KeepsTheClockOfAGroupedResultWhenAnotherIsMissing)
             const auto s = 1 + i * 0.01;
             x::telem::Frame frame(4);
             const auto give = [&](const ::arc::types::ChannelKey key,
-                                  const ::arc::types::ChannelKey index,
+                                  const std::uint32_t clock,
                                   const std::uint32_t group,
                                   const double at,
                                   const std::uint64_t alignment) {
                 if (!grouped) {
-                    add(frame, key, index, {at}, {at}, alignment);
+                    add(frame, key, clock, {at}, {at}, alignment);
                     return;
                 }
                 x::telem::Series data(std::vector{at});
@@ -2649,8 +2642,8 @@ TEST(CalculatorAutomaticTest, KeepsTheClockOfAGroupedResultWhenAnotherIsMissing)
                 frame.writer = 9;
                 frame.groups = std::make_unique<std::vector<std::uint32_t>>();
             }
-            if (i % every == 0) give(A, A_INDEX, 3, s, taken++);
-            give(B, B_INDEX, 4, s + 0.005, i);
+            if (i % every == 0) give(A, A_CLOCK, 3, s, taken++);
+            give(B, B_CLOCK, 4, s + 0.005, i);
             calculator.compute(frame);
             for (const auto &[key, series]: frame) {
                 if (key != JOINED) continue;

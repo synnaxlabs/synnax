@@ -153,6 +153,18 @@ func (s *Service) NewStreamIterator(
 	return s.iterator.NewStream(ctx, cfg)
 }
 
+// ClockGroups returns keys in groups whose samples in tr are on the same clocks, or in
+// all of the history when tr is zero. One iterator can read a group with chunks of the
+// same time. The keys with no samples there form one group, and the groups are in the
+// order of their first key.
+func (s *Service) ClockGroups(
+	ctx context.Context,
+	keys channel.Keys,
+	tr telem.TimeRange,
+) ([]channel.Keys, error) {
+	return s.iterator.ClockGroups(ctx, keys, tr)
+}
+
 // OpenWriter opens a new writer for writing data to channels. If the returned error is
 // nil, the writer must be closed after use. For information on configuration
 // parameters, see the WriterConfig struct.
