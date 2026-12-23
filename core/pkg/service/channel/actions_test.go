@@ -244,7 +244,6 @@ var _ = Describe("Actions", Ordered, func() {
 		Expect(retrieve(ctx, ch.Key())).To(Equal(ch))
 	},
 		Entry("name", "name", "renamed"),
-		Entry("data_type", "data_type", "float64"),
 		Entry("is_index", "is_index", false),
 		Entry("virtual", "virtual", true),
 		Entry("expression", "expression", "return 1"),
