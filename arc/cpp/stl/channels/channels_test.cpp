@@ -4278,4 +4278,140 @@ TEST(OnGroupTimeTest, SkipsAGroupTimeOfAnotherLength) {
     EXPECT_FLOAT_EQ(fired.value().first, 3);
     EXPECT_EQ(fired.value().second, 300);
 }
+
+/// @brief adds to frame a series of channel key on clock at alignment, and its time
+/// beside the channels unless stamps is empty.
+void emplace_part(
+    ::x::telem::Frame &frame,
+    const std::uint32_t key,
+    ::x::telem::Series data,
+    const std::vector<int64_t> &stamps,
+    const std::uint32_t clock,
+    const uint64_t alignment
+) {
+    frame.emplace(key, clocked(aligned_at(std::move(data), alignment), clock));
+    if (!stamps.empty())
+        frame.emplace_time(
+            ::x::telem::NO_GROUP,
+            clocked(aligned_at(::x::telem::Series(stamps), alignment), clock)
+        );
+}
+
+/// @brief it should give the samples of the series that a frame added, and their times,
+/// in one cycle, and then those of the next frame alone.
+TEST(JoinSeriesTest, GivesTheSamplesOfAllSeriesWithTheirTimesAtOnce) {
+    OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T, 0}});
+    auto checker = ASSERT_NIL_P(on.s->node("source"));
+    bool changed = false;
+    for (const int64_t first: {1, 4}) {
+        ::x::telem::Frame frame(3);
+        for (auto i = first; i < first + 3; i++)
+            emplace_part(
+                frame,
+                10,
+                ::x::telem::Series(static_cast<float>(11 * i)),
+                {i},
+                12,
+                2 * i
+            );
+        on.s->ingest(frame);
+        on.s->join_series();
+        EXPECT_EQ(on.next(changed), (std::pair<size_t, size_t>{3, 3}));
+        const auto f = static_cast<float>(11 * first);
+        EXPECT_EQ(
+            checker.output(0)->values<float>(),
+            (std::vector<float>{f, f + 11, f + 22})
+        );
+        EXPECT_EQ(
+            checker.output_time(0)->values<int64_t>(),
+            (std::vector<int64_t>{first, first + 1, first + 2})
+        );
+        on.next(changed);
+        EXPECT_FALSE(changed);
+        ::x::telem::Frame out;
+        on.s->flush_into(out, FLUSH_NOW);
+    }
+}
+
+/// @brief it should join two channels of one clock alike, and leave a channel that got
+/// one series as it is.
+TEST(JoinSeriesTest, KeepsEachTimeWithItsData) {
+    auto s = state_of(
+        std::vector<Digest>{
+            {.key = 10, .data_type = ::x::telem::FLOAT32_T, .index = 0},
+            {.key = 11, .data_type = ::x::telem::FLOAT32_T, .index = 0},
+            {.key = 20, .data_type = ::x::telem::FLOAT32_T, .index = 0}
+        }
+    );
+    ::x::telem::Frame frame(5);
+    for (const int64_t i: {0, 1}) {
+        const auto v = static_cast<float>(i);
+        emplace_part(frame, 10, ::x::telem::Series(v), {i}, 12, 2 * i);
+        emplace_part(frame, 11, ::x::telem::Series(v), {}, 12, 2 * i);
+    }
+    emplace_part(
+        frame,
+        20,
+        ::x::telem::Series(std::vector<float>{7, 8}),
+        {5, 6},
+        21,
+        9
+    );
+    s.ingest(frame);
+    s.join_series();
+    for (const types::ChannelKey key: {10, 11, 20}) {
+        const auto read = s.read_series(key).data;
+        ASSERT_EQ(read.series.size(), 1) << key;
+        EXPECT_EQ(read.series[0].size(), 2) << key;
+        const auto time = s.time_of(key, 0, nullptr);
+        ASSERT_TRUE(time.has_value()) << key;
+        EXPECT_EQ(time.value().series.size(), 2) << key;
+    }
+}
+
+/// @brief it should leave series apart whose time one series cannot hold.
+TEST(JoinSeriesTest, LeavesOtherSeriesApart) {
+    const auto parts = [](const auto &fill) {
+        auto s = state_of(
+            std::vector<Digest>{
+                {.key = 10, .data_type = ::x::telem::FLOAT32_T, .index = 0}
+            }
+        );
+        ::x::telem::Frame frame(2);
+        fill(frame);
+        s.ingest(frame);
+        s.join_series();
+        return s.read_series(10).data.series.size();
+    };
+    const ::x::telem::Series one(1.0f);
+    // No clock.
+    EXPECT_EQ(
+        parts([&](auto &fr) {
+            emplace_part(fr, 10, one.deep_copy(), {}, 0, 0);
+            emplace_part(fr, 10, one.deep_copy(), {}, 0, 2);
+        }),
+        2
+    );
+    // One time over both.
+    EXPECT_EQ(
+        parts([&](auto &fr) {
+            emplace_part(fr, 10, one.deep_copy(), {}, 12, 0);
+            emplace_part(fr, 10, one.deep_copy(), {}, 12, 2);
+            fr.emplace_time(
+                ::x::telem::NO_GROUP,
+                clocked(::x::telem::Series(std::vector<int64_t>{1, 2, 3}), 12)
+            );
+        }),
+        2
+    );
+    // Two data types.
+    EXPECT_EQ(
+        parts([&](auto &fr) {
+            emplace_part(fr, 10, one.deep_copy(), {1}, 12, 0);
+            emplace_part(fr, 10, ::x::telem::Series(2.0), {2}, 12, 2);
+        }),
+        2
+    );
+}
+
 }

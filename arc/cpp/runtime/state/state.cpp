@@ -367,6 +367,10 @@ void State::clear_reads(const x::telem::Timestamp now) {
     this->channel->clear_reads(now);
 }
 
+void State::join_series() {
+    this->channel->join_series();
+}
+
 std::uint64_t State::most_added() const {
     return this->channel->most_added();
 }

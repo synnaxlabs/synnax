@@ -463,6 +463,9 @@ public:
     /// @brief drops the reads that no later cycle needs. See
     /// stl::channels::State::clear_reads.
     void clear_reads(x::telem::Timestamp now);
+    /// @brief joins the series that ingest added to a channel since the reads were
+    /// cleared. See stl::channels::State::join_series.
+    void join_series();
     /// @brief returns the most series that ingest added to one channel since the reads
     /// were cleared.
     [[nodiscard]] std::uint64_t most_added() const;
