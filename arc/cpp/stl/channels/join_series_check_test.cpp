@@ -146,6 +146,7 @@ std::vector<Sample> fired(
 /// @brief it should give each value with its own time, and each sample once, for any
 /// mix of data types and of places of the time.
 TEST(JoinSeriesCheck, KeepsEachValueWithItsTimeForAnyMixOfSeries) {
+    // NOLINTNEXTLINE(bugprone-random-generator-seed): the trials must repeat.
     std::mt19937 rng(20261223);
     const auto pick = [&rng](const int n) {
         return std::uniform_int_distribution(0, n - 1)(rng);
@@ -192,6 +193,7 @@ TEST(JoinSeriesCheck, KeepsEachValueWithItsTimeForAnyMixOfSeries) {
 /// @brief it should give the samples that it gives without a join, when one index has
 /// the sessions of several writers and a writer repeats series that came before.
 TEST(JoinSeriesCheck, GivesTheSameSamplesForSessionsAndRepeats) {
+    // NOLINTNEXTLINE(bugprone-random-generator-seed): the trials must repeat.
     std::mt19937 rng(20261224);
     const auto pick = [&rng](const int n) {
         return std::uniform_int_distribution(0, n - 1)(rng);
@@ -203,6 +205,7 @@ TEST(JoinSeriesCheck, GivesTheSameSamplesForSessionsAndRepeats) {
         const auto place = static_cast<Place>(pick(2));
         const int sessions = 1 + pick(3);
         std::vector<std::uint64_t> next;
+        next.reserve(sessions);
         for (int i = 0; i < sessions; i++)
             next.push_back(::x::telem::Alignment(5 + i, 0).uint64());
         std::vector<Part> sent;
@@ -233,7 +236,7 @@ TEST(JoinSeriesCheck, GivesTheSameSamplesForSessionsAndRepeats) {
                            std::to_string(p.stamps.front()) + ".." +
                            std::to_string(p.stamps.back()) + "]";
                 }
-                out += "\n";
+                out += '\n';
             }
             return out;
         };
