@@ -274,8 +274,12 @@ var _ = Describe("RetireIndexes", func() {
 			To(ConsistOf(data.Key(), bare.Key()))
 		Expect(left).To(HaveEach(HaveField("LocalIndex", BeZero())))
 		Expect(retired(ctx)).To(Equal(map[channel.Key]channel.RetiredClock{
-			index.Key(): {Key: index.Key(), Path: "daq.clock"},
-			empty.Key(): {Key: empty.Key(), Path: "empty_time"},
+			index.Key(): {
+				Key: index.Key(), Path: "daq.clock", Users: channel.Keys{data.Key()},
+			},
+			empty.Key(): {
+				Key: empty.Key(), Path: "empty_time", Users: channel.Keys{},
+			},
 		}))
 		samples, times := read(ctx)
 		Expect(samples).To(Equal([]float64{1, 2, 3}))
