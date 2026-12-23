@@ -499,7 +499,7 @@ const pageTo = async (text: Matcher): Promise<HTMLElement | null> => {
  * window and loading the next pages of a folder. The tree keeps only the rows near the
  * window mounted, so a label further down reaches the DOM the same way a user reaches
  * it. Tries again until the label loads or the async util timeout passes, and finds a
- * label that loaded before the timeout. Leaves the tree scrolled where the label was
+ * label that loaded before it gives up. Leaves the tree scrolled where the label was
  * found.
  */
 const findTreeLabel = async (text: Matcher): Promise<HTMLElement> => {
@@ -516,11 +516,13 @@ const findTreeLabel = async (text: Matcher): Promise<HTMLElement> => {
   };
   let label = screen.queryByText(text, QUERY_OPTIONS);
   // One attempt on a tall tree can outlast the timeout, and a row that lands above the
-  // sweep waits for the next attempt. So the last attempt starts after the deadline.
+  // sweep waits for the next attempt. So the last attempt starts after the deadline, and
+  // no row lands during it.
   while (label == null) {
-    const last = performance.now() >= deadline;
+    const late = performance.now() >= deadline;
+    const height = rowsHeight();
     label = await attempt();
-    if (label != null || last) break;
+    if (label != null || (late && rowsHeight() === height)) break;
     await act(async () => await sleep.sleep(SWEEP_INTERVAL));
   }
   return label ?? screen.getByText(text, QUERY_OPTIONS);
