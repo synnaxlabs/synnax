@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { status } from "@synnaxlabs/client";
+import { rack, status } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -17,7 +17,7 @@ import { Nav } from "@synnaxlabs/lyra/nav";
 import { Note } from "@synnaxlabs/lyra/note";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Rack, Synnax } from "@synnaxlabs/pluto";
+import { Access, Rack, Synnax } from "@synnaxlabs/pluto";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 
 import { Code } from "@/platform/code";
@@ -128,3 +128,13 @@ const Create = ({
 
 /** Opens a modal that creates a rack together with the API key its Driver uses. */
 export const useCreateModal = Modals.create(Create);
+
+/**
+ * Reports whether the subject may create a rack together with its API key. The key
+ * needs create and update on the rack.
+ */
+export const useCreateGranted = (): boolean => {
+  const create = Access.useCreateGranted(rack.TYPE_RESOURCE_ID);
+  const update = Access.useUpdateGranted(rack.TYPE_RESOURCE_ID);
+  return create && update;
+};

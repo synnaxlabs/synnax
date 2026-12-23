@@ -46,7 +46,8 @@ type Returns interface {
 //     that the subject owns before and after the change needs none of these;
 //   - for a changed record with no resource type, update on the record that it is
 //     placed in, its owner. A held record (ServiceConfig.Held) needs the action of the
-//     change on its owner instead, unless the subject is that owner;
+//     change on its owner instead, unless the subject is that owner. A new credential
+//     (ServiceConfig.Credentials) needs update on that owner too;
 //   - update on the target of each place link added or removed, except a link to the
 //     owner or to an owned record that the subject owns. For an owned record, a target
 //     in ServiceConfig.OwnedPlaces needs only retrieve;
@@ -388,7 +389,7 @@ func (s *Service) recordNeeds(
 	if err != nil {
 		return gorp.Target{}, err
 	}
-	if action, ok := s.ownerAction(c, owner, subject, createdOrDeleted); ok {
+	for _, action := range s.ownerActions(c, owner, subject, createdOrDeleted) {
 		if err = needs.add(action, owner); err != nil {
 			return gorp.Target{}, err
 		}
@@ -663,23 +664,35 @@ func ownerOf(c gorp.Change) (gorp.Target, error) {
 	return places[0].Target, nil
 }
 
-// ownerAction returns the action that c needs on owner, and false when it needs none.
-func (s *Service) ownerAction(
+// ownerActions returns the actions that c needs on owner.
+func (s *Service) ownerActions(
 	c gorp.Change,
 	owner gorp.Target,
 	subject resource.ID,
 	createdOrDeleted set.Set[gorp.Target],
-) (access.Action, bool) {
+) []access.Action {
 	if createdOrDeleted.Contains(owner) {
-		return "", false
+		return nil
 	}
 	if !slices.Contains(s.cfg.Held, c.Record.Table) {
-		return access.ActionUpdate, true
+		return []access.Action{access.ActionUpdate}
 	}
 	if id, ok := resourceOf(owner); ok && id == subject {
-		return "", false
+		return nil
 	}
-	return actionOf(c.Kind), true
+	if c.Kind == gorp.ChangeCreate {
+		return s.holderCreateActions(c.Record.Table)
+	}
+	return []access.Action{actionOf(c.Kind)}
+}
+
+// holderCreateActions returns the actions that a new held record of table needs on a
+// holder other than the subject.
+func (s *Service) holderCreateActions(table string) []access.Action {
+	if slices.Contains(s.cfg.Credentials, table) {
+		return []access.Action{access.ActionCreate, access.ActionUpdate}
+	}
+	return []access.Action{access.ActionCreate}
 }
 
 // resourceOf returns the resource of a record, and false when the table of the record

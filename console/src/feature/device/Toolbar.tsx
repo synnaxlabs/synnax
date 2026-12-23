@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { rack, type Synnax } from "@synnaxlabs/client";
+import type { rack, Synnax } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Rack as PRack } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
@@ -36,7 +36,7 @@ const listTreeRoot = (client: Synnax): Tree.Source[] => [
 const Content = (): ReactElement => {
   const openConnect = useConnectModal();
   const canCreate = Access.useCreateGranted(Device.SCOPE_RESOURCE_ID);
-  const canCreateRack = Access.useCreateGranted(rack.TYPE_RESOURCE_ID);
+  const canCreateRack = Rack.useCreateGranted();
   const openCreateRack = Rack.useCreateModal();
   const search = useSearch(Device.SCOPE_RESOURCE_ID);
   return (

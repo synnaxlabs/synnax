@@ -1561,6 +1561,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		DB:                cfg.Distribution.DB,
 		RBAC:              cfg.Service.RBAC,
 		Held:              auth.HeldTables(),
+		Credentials:       auth.CredentialTables(),
 		Owned:             append(panel.OwnedTables(), certificate.OwnedTables()...),
 		OwnedPlaces:       panel.OwnedPlaces(),
 		Mirrors:           svcchannel.MirrorTables(),

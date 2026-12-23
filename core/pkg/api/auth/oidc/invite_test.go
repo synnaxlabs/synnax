@@ -221,6 +221,28 @@ var _ = Describe("OIDC invites", func() {
 				apioidc.CreateInviteRequest{User: carol.Key},
 			)).Error().To(MatchError(access.ErrDenied))
 		})
+		It("Should let a caller that may create and update a user invite it", func(
+			ctx SpecContext,
+		) {
+			services.Grant(ctx, bob.Key, access.ActionCreate, carol.ResourceID())
+			services.Grant(ctx, bob.Key, access.ActionUpdate, carol.ResourceID())
+			Expect(MustSucceed(createInvite(
+				authed(ctx, bobToken),
+				apioidc.CreateInviteRequest{User: carol.Key},
+			)).Invite.User).To(Equal(carol.Key))
+		})
+		DescribeTable(
+			"Should deny an invite for another user to a caller with one grant",
+			func(ctx SpecContext, action access.Action) {
+				services.Grant(ctx, bob.Key, action, carol.ResourceID())
+				Expect(createInvite(
+					authed(ctx, bobToken),
+					apioidc.CreateInviteRequest{User: carol.Key},
+				)).Error().To(MatchError(access.ErrDenied))
+			},
+			Entry("create", access.ActionCreate),
+			Entry("update", access.ActionUpdate),
+		)
 		It("Should refuse an unknown user", func(ctx SpecContext) {
 			Expect(createInvite(
 				authed(ctx, rootToken),

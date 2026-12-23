@@ -519,7 +519,20 @@ describe("useModal", () => {
     expect(screen.queryByText("Delete")).toBeNull();
   });
 
-  it("should offer a rack key to a caller who may change the rack", async () => {
+  it("should offer a rack key to a caller who may create and update racks", async () => {
+    const owner = createTestClient();
+    const r = await owner.racks.create({ name: uniqueName("rack") });
+    const id = rack.resourceID(r.key);
+    const changer = await createTestClientWithGrants(owner, {
+      retrieve: [rack.TYPE_RESOURCE_ID],
+      create: [rack.TYPE_RESOURCE_ID],
+      update: [rack.TYPE_RESOURCE_ID],
+    });
+    await openModal(Credential.useModal, { client: changer, params: { subject: id } });
+    expect(await screen.findByText("Create key")).toBeTruthy();
+  });
+
+  it("should offer no rack key to a caller who may only update racks", async () => {
     const owner = createTestClient();
     const r = await owner.racks.create({ name: uniqueName("rack") });
     const id = rack.resourceID(r.key);
@@ -528,7 +541,8 @@ describe("useModal", () => {
       update: [rack.TYPE_RESOURCE_ID],
     });
     await openModal(Credential.useModal, { client: changer, params: { subject: id } });
-    expect(await screen.findByText("Create key")).toBeTruthy();
+    await screen.findByText("No API keys");
+    await expectAlways(() => expect(screen.queryByText("Create key")).toBeNull());
   });
 
   it("should set the caller's own password given the current one", async () => {
