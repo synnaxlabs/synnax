@@ -15,13 +15,16 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -259,6 +262,48 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 			"Kept time channels as calculated channels",
 			ContainSubstring("`daq_time` has the times of `ai_1`"),
 		))
+	})
+
+	It("Should give a log and the function of an Arc the same channel", func(
+		ctx SpecContext,
+	) {
+		const raw = "func log(c chan i64 ns) {\n\tstamp_in = c\n}\n" +
+			"trig -> log(c=daq_time)"
+		logKey := storeLog(ctx)
+		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+			Name: "text",
+			Source: arc.Source{Variant: arc.TextSource{
+				Text: text.Text{Doc: text.Create(raw)},
+			}},
+		}}}
+		store(ctx, func(tx gorp.Tx) error {
+			w := old.Channel.NewWriter(tx)
+			for _, ch := range []channel.Channel{
+				{Name: "trig", DataType: telem.Uint8T},
+				{Name: "stamp_in", DataType: telem.TimestampT},
+			} {
+				ch.Virtual, ch.Leaseholder = true, node.KeyFree
+				if err := w.Create(ctx, &ch); err != nil {
+					return err
+				}
+			}
+			return old.Arc.NewWriter(tx).Create(ctx, &a)
+		})
+		l := upgrade(ctx)
+		calc := outputOf(ctx, l, "daq_time")
+		Expect(calc.Expression).To(Equal("return time.of(ai_1)"))
+		Expect(sourceOf(ctx, n, a.Base().Key)).To(Equal(raw))
+		var gotLog log.Log
+		Expect(l.Log.NewRetrieve().
+			Where(log.MatchKeys(logKey)).
+			Entry(&gotLog).
+			Exec(ctx, n.DB)).To(Succeed())
+		Expect(gotLog.Channels).
+			To(ContainElement(HaveField("Channel", calc.Output)))
+		var calcs []calculation.Calculation
+		Expect(l.Calculation.NewRetrieve().Entries(&calcs).Exec(ctx, n.DB)).
+			To(Succeed())
+		Expect(calcs).To(HaveLen(1))
 	})
 
 	It("Should plot against time in place of the index", func(ctx SpecContext) {
