@@ -11,6 +11,7 @@ package retired_test
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"strings"
 
@@ -244,6 +245,58 @@ var _ = Describe("Convert", func() {
 		Entry("a call for every channel",
 			"authority (200 daq_time 50)\ncmd -> control.set_authority(value=150)",
 			"authority (200 ai_0 50)\ncmd -> control.set_authority(value=150)"),
+		Entry("a call in a stage, for one data channel",
+			"stage hold {\n    control.set_authority(value=5, channel=daq_time)\n}",
+			"stage hold {\n    control.set_authority(value=5, channel=ai_0)\n}"),
+		Entry("a call in a stage, for two data channels",
+			"trig -> 'rig.ai 1'\nstage hold {\n"+
+				"    control.set_authority(value=5, channel=daq_time)\n}",
+			"trig -> 'rig.ai 1'\nstage hold {\n"+
+				"    control.set_authority(value=5, channel=ai_0)\n"+
+				"    control.set_authority(value=5, channel='rig.ai 1')\n}"),
+		Entry("a call in a sequence, for two data channels",
+			"trig -> 'rig.ai 1'\nsequence hold {\n"+
+				"    control.set_authority(value=5, channel=daq_time)\n}",
+			"trig -> 'rig.ai 1'\nsequence hold {\n"+
+				"    control.set_authority(value=5, channel=ai_0)\n"+
+				"    control.set_authority(value=5, channel='rig.ai 1')\n}"),
+		Entry("stages that raise and lower the time with its data",
+			"authority 100\ntrig -> 'rig.ai 1'\nsequence {\n    stage {\n"+
+				"        control.set_authority(value=220, channel=daq_time)\n"+
+				"        control.set_authority(value=220, channel=ai_0)\n"+
+				"        control.set_authority(value=220, channel='rig.ai 1')\n"+
+				"        cmd => next\n    }\n    stage {\n"+
+				"        control.set_authority(value=90, channel=daq_time)\n"+
+				"        control.set_authority(value=90, channel=ai_0)\n"+
+				"        control.set_authority(value=90, channel='rig.ai 1')\n"+
+				"    }\n}",
+			"authority 100\ntrig -> 'rig.ai 1'\nsequence {\n    stage {\n"+
+				"        control.set_authority(value=220, channel=ai_0)\n"+
+				"        control.set_authority(value=220, channel='rig.ai 1')\n"+
+				"        cmd => next\n    }\n    stage {\n"+
+				"        control.set_authority(value=90, channel=ai_0)\n"+
+				"        control.set_authority(value=90, channel='rig.ai 1')\n"+
+				"    }\n}"),
+		Entry("a call in a stage beside a higher one for the data",
+			"stage hold {\n    control.set_authority(value=100, channel=daq_time)\n"+
+				"    control.set_authority(value=150, channel=ai_0)\n}",
+			"stage hold {\n    control.set_authority(value=100, channel=ai_0)\n}"),
+		Entry("a call in a stage that never gives less than the data has",
+			"authority 50\nstage hold {\n"+
+				"    control.set_authority(value=60, channel=daq_time)\n}",
+			"authority 50\nstage hold {\n}"),
+		Entry("a call that a comma ends and that never gives less than the data has",
+			"authority 50\nstage hold {\n"+
+				"    control.set_authority(value=60, channel=daq_time),\n"+
+				"    trig -> valve,\n}",
+			"authority 50\nstage hold {\n    trig -> valve,\n}"),
+		Entry("an entry at the level of data that calls raise one at a time",
+			"authority (100 daq_time 100)\ntrig -> 'rig.ai 1'\n"+
+				"cmd -> control.set_authority(value=220, channel=ai_0)\n"+
+				"u8(guard) -> control.set_authority(value=220, channel='rig.ai 1')",
+			"authority (100)\ntrig -> 'rig.ai 1'\n"+
+				"cmd -> control.set_authority(value=220, channel=ai_0)\n"+
+				"u8(guard) -> control.set_authority(value=220, channel='rig.ai 1')"),
 		Entry("a call behind a function, for one data channel",
 			"func f() {x u8} u8 {\n    return x\n}\n"+
 				"cmd -> f() -> control.set_authority(value=5, channel=daq_time)",
@@ -263,7 +316,17 @@ var _ = Describe("Convert", func() {
 				return u.Path
 			})
 			Expect(paths).To(Equal(users))
+			quoted := lo.Map(users, func(path string, _ int) string {
+				return "`" + path + "`"
+			})
+			Expect(retired.Description(res)).To(Equal(fmt.Sprintf(
+				"`daq_time` is gone. On line %d, set the authority of %s in its place.",
+				line, strings.Join(quoted, " and "),
+			)))
 		},
+		Entry("a level that is not a number, under the level of the data",
+			"authority 100\ncmd -> control.set_authority(value=cmd, channel=daq_time)",
+			4, "ai_0"),
 		Entry("levels that cross",
 			"cmd -> control.set_authority(value=100, channel=daq_time)\n"+
 				"u8(trig) -> control.set_authority(value=50, channel=ai_0)", 3, "ai_0"),
@@ -285,16 +348,6 @@ var _ = Describe("Convert", func() {
 				"cmd -> f() -> control.set_authority(value=5, channel=daq_time)",
 			7, "ai_0", "rig.ai 1"),
 	)
-
-	It("Should say what to do about a level that no text gives", func(ctx SpecContext) {
-		const text = "import control\n\n" +
-			"cmd -> control.set_authority(value=100, channel=daq_time)\n" +
-			"u8(trig) -> control.set_authority(value=50, channel=ai_0)\ntrig -> ai_0"
-		res := MustSucceed(retired.Convert(ctx, program(text), facts()))
-		Expect(retired.Description(res)).To(Equal(
-			"`daq_time` is gone. On line 3, set the authority of `ai_0` in its place.",
-		))
-	})
 
 	It("Should name the lines of levels that no text gives in their order", func(
 		ctx SpecContext,
