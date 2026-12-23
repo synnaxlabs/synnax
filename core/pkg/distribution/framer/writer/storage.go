@@ -30,25 +30,23 @@ type leasedChannels struct {
 	release func()
 }
 
-// newStorage opens the session that writes the stored channels of cfg, whose records
-// are channels, and the channels of leased. gated holds both, in the order of
-// the writer, which is the order the session opens their gates in. The session
-// releases the hold of leased when it closes, but not when newStorage fails. It also
-// returns the clock that storage picked for each channel.
+// newStorage opens the session that writes the stored channels of cfg and the channels of
+// leased. gated holds both, in the order of the writer, which is the order the session
+// opens their gates in. The session releases the hold of leased when it closes, but not
+// when newStorage fails. It also returns the clock that storage picked for each channel.
 func (s *Service) newStorage(
 	ctx context.Context,
 	cfg Config,
 	gated Config,
-	channels []channel.Channel,
 	leased leasedChannels,
 ) (StreamWriter, PickedClocks, error) {
 	releaseStored, err := s.claims.hold(ctx, cfg.Keys)
 	if err != nil {
 		return nil, nil, err
 	}
-	// The hold waits out a delete claim, so the channels are read again once held: a
-	// channel that a delete removed fails as not found.
-	channels, err = s.storedRecords(ctx, cfg.Keys)
+	// The hold waits out a delete claim, so the channels are read once held: a channel
+	// that a delete removed fails as not found.
+	channels, err := s.storedRecords(ctx, cfg.Keys)
 	if err != nil {
 		releaseStored()
 		return nil, nil, err
