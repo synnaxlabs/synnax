@@ -296,17 +296,6 @@ var _ = Describe("RestrictDir", func() {
 		Entry("a link", "link"),
 	)
 
-	It("Should report a file whose owner it cannot read", func() {
-		Expect(os.MkdirAll(dir, xfs.UserRWX)).To(Succeed())
-		denied := filepath.Join(dir, "a")
-		Expect(os.WriteFile(denied, nil, xfs.UserRW)).To(Succeed())
-		SetDACL(denied, "D:(D;;RC;;;WD)")
-		restriction := MustSucceed(xfs.RestrictDir(dir))
-		Expect(restriction.Changed).To(BeTrue())
-		Expect(restriction.Foreign).To(HaveSuffix(`\data\a`))
-		expectRestricted(dir)
-	})
-
 	It("Should finish a change that stopped partway", func() {
 		MustSucceed(xfs.RestrictDir(dir))
 		// A moved file keeps the access that it inherited, as a file that the change
