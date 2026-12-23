@@ -25,6 +25,7 @@ import (
 
 // AnalyzeCall validates args against fnType.Inputs and runs the hook, accounting for
 // the trigger in positional binding; externallySatisfied names aren't reported missing.
+// float64Input names the input that must not resolve to i64 ns, or is empty.
 func AnalyzeCall[T antlr.ParserRuleContext](
 	ctx acontext.Context[T],
 	noun, fnName string,
@@ -34,6 +35,7 @@ func AnalyzeCall[T antlr.ParserRuleContext](
 	site antlr.ParserRuleContext,
 	trigger string,
 	reciprocalInput string,
+	float64Input string,
 	externallySatisfied ...string,
 ) {
 	signature := ir.FormatFunctionSignature(fnName, fnType)
@@ -60,6 +62,13 @@ func AnalyzeCall[T antlr.ParserRuleContext](
 				fnName,
 			).WithNote("signature: " + signature))
 		}
+	}
+	if param, ok := fnType.Inputs.Get(float64Input); ok {
+		*ctx.Float64Inputs = append(*ctx.Float64Inputs, acontext.Float64Input{
+			Func:  fnName,
+			Param: param,
+			Site:  site,
+		})
 	}
 	if hook != nil {
 		hook(ctx.Diagnostics, site, args)

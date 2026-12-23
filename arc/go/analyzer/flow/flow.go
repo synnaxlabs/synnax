@@ -65,6 +65,7 @@ func AnalyzeSingleFunction(ctx context.Context[parser.IFunctionContext]) {
 		ctx.AST,
 		funcType.Trigger.Target,
 		funcType.ReciprocalInput,
+		funcType.Float64Input,
 	)
 }
 
@@ -257,6 +258,7 @@ func parseFunction(
 		ctx.AST,
 		funcType.Trigger.Target,
 		funcType.ReciprocalInput,
+		funcType.Float64Input,
 		externallySatisfied...,
 	)
 
@@ -1231,6 +1233,7 @@ func analyzeRoutingTargetWithParam(
 			fn,
 			fnType.Trigger.Target,
 			fnType.ReciprocalInput,
+			fnType.Float64Input,
 			externallySatisfied...,
 		)
 

@@ -2295,6 +2295,36 @@ TEST(MathMovingAvgTest, RefusesAWindowThatIsNotExactlyOneOfCountOrDuration) {
     }
 }
 
+/// @brief it should refuse an i64 ns input, as the Go runtime does.
+TEST(MathMovingAvgTest, RefusesATimestampInput) {
+    TestSetup setup(
+        types::Kind::I64,
+        "moving_avg",
+        {window_param("count", 2)},
+        false,
+        types::Kind::F64
+    );
+    const auto create = [&setup] {
+        Module module;
+        return module
+            .create(
+                runtime::node::Config(
+                    setup.ir,
+                    setup.ir.nodes[1],
+                    setup.make_target_node()
+                )
+            )
+            .second;
+    };
+    ASSERT_NIL(create());
+    setup.ir.nodes[1].inputs[0].type.unit = types::Unit{
+        .dimensions = {.time = 1},
+        .scale = 1,
+        .name = "ns"
+    };
+    ASSERT_OCCURRED_AS(create(), x::errors::VALIDATION);
+}
+
 /// @brief it should report an invalid live window once and again after it recovers.
 TEST(MathMovingAvgTest, ReportsAnInvalidLiveWindowOnce) {
     TestSetup setup(

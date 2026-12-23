@@ -189,6 +189,29 @@ var _ = Describe("MovingAvg", func() {
 		Entry("a zero count", countParam(0)),
 	)
 
+	It("Should refuse an i64 ns input", func(ctx SpecContext) {
+		prog := ir.IR{Nodes: ir.Nodes{{
+			Key:  "math",
+			Type: "moving_avg",
+			Inputs: types.Params{
+				{
+					Name:  ir.DefaultInputParam,
+					Type:  types.TimeStamp(),
+					Value: telem.SecondTS,
+				},
+				countParam(2),
+			},
+			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
+		}}}
+		s := MustSucceed(node.New(prog))
+		host := MustSucceed(stlmath.NewHost(ctx, nil))
+		Expect(host.Create(node.Config{
+			Node:    prog.Nodes[0],
+			State:   s.Node("math"),
+			Program: program.Program{IR: prog},
+		})).Error().To(MatchError(ContainSubstring("does not support data type")))
+	})
+
 	It("Should report an invalid live window once", func(ctx SpecContext) {
 		g := makeMathGraph("math.moving_avg", types.F64(), nil)
 		analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
@@ -300,8 +323,8 @@ var _ = Describe("MovingAvg", func() {
 	})
 })
 
-var _ = Describe("moving_avg window arguments", func() {
-	compile := func(ctx SpecContext, args string) error {
+var _ = Describe("moving_avg arguments", func() {
+	compileFlow := func(ctx SpecContext, flow string) error {
 		root := symbol.NewRoot(nil, stl.NewSymbols())
 		root.Parent.AddChild(
 			&symbol.Symbol{
@@ -316,12 +339,46 @@ var _ = Describe("moving_avg window arguments", func() {
 				Type: types.Chan(types.F64()),
 				ID:   2,
 			},
+			&symbol.Symbol{
+				Name: "stamps",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.TimeStamp()),
+				ID:   3,
+			},
+			&symbol.Symbol{
+				Name: "counts",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.I64()),
+				ID:   4,
+			},
 		)
 		_, err := arc.CompileText(ctx, arc.Text{
-			Raw: "import math\n\nsensor -> math.moving_avg(" + args + ") -> out",
+			Raw: "import math\nimport time\n\n" + flow + " -> out",
 		}, root)
 		return err
 	}
+	compile := func(ctx SpecContext, args string) error {
+		return compileFlow(ctx, "sensor -> math.moving_avg("+args+")")
+	}
+	DescribeTable("Should reject an i64 ns input at the call",
+		func(ctx SpecContext, flow string) {
+			Expect(compileFlow(ctx, flow)).To(MatchError(SatisfyAll(
+				ContainSubstring("[E2001]: type mismatch"),
+				ContainSubstring("moving_avg' does not take an i64 ns value"),
+			)))
+		},
+		Entry("a timestamp channel", "stamps -> math.moving_avg(count=2)"),
+		Entry("a time span expression", "stamps - stamps -> math.moving_avg(count=2)"),
+		Entry("the output of a generic function",
+			"stamps -> math.avg(count=2) -> math.moving_avg(count=2)"),
+	)
+	DescribeTable("Should accept a numeric input that is not i64 ns",
+		func(ctx SpecContext, flow string) {
+			Expect(compileFlow(ctx, flow)).To(Succeed())
+		},
+		Entry("i64", "counts -> math.moving_avg(count=2)"),
+		Entry("a timestamp cast to f64", "f64(stamps) -> math.moving_avg(count=2)"),
+	)
 	DescribeTable("Should accept exactly one window",
 		func(ctx SpecContext, args string) {
 			Expect(compile(ctx, args)).To(Succeed())

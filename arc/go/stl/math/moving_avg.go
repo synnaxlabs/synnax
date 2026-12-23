@@ -72,6 +72,7 @@ func newMovingAvgSymbol() *symbol.Symbol {
 			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
 		}),
 		Trigger:          symbol.TriggerInput(ir.DefaultInputParam),
+		Float64Input:     ir.DefaultInputParam,
 		Doc:              movingAvgDoc,
 		AnalyzeArguments: analyzeWindowArguments,
 	}

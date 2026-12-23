@@ -61,6 +61,24 @@ func AnalyzeProgram(ctx acontext.Context[parser.IProgramContext]) {
 	}
 	constant.Check(ctx)
 	checkComputedReads(ctx)
+	checkFloat64Inputs(ctx)
+}
+
+// checkFloat64Inputs rejects an i64 ns value in an input that converts to f64. It runs
+// after unification, so a generic input has the type of its value.
+func checkFloat64Inputs(ctx acontext.Context[parser.IProgramContext]) {
+	for _, in := range *ctx.Float64Inputs {
+		t := ctx.Constraints.ApplySubstitutions(in.Param.Type)
+		if !types.Equal(t, types.TimeStamp()) {
+			continue
+		}
+		ctx.Diagnostics.Add(codes.TypeMismatch.Atf(
+			in.Site,
+			"func '%s' does not take an %s value: f64 cannot hold it exactly",
+			in.Func,
+			t,
+		))
+	}
 }
 
 // checkComputedReads rejects a func that reads a computed top-level variable. It runs
