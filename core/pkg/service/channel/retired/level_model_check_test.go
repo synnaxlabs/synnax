@@ -303,10 +303,7 @@ func (l *levelsBefore) apply(calls []levelCall) {
 }
 
 func (l *levelsBefore) of(key channel.Key) int {
-	if level, ok := l.data[key]; ok {
-		return min(level, l.time)
-	}
-	return l.time
+	return min(l.data[key], l.time)
 }
 
 // levelsAfter are the levels of a program after the upgrade.
@@ -479,14 +476,9 @@ func convertLevels(
 	return res
 }
 
-// openLevels returns the levels on v0.62 that p opens the users of clock with, and
-// which of them p holds. A program that holds only the time channel kept other writers
-// from each user.
-func openLevels(
-	p *levelProgram,
-	clock levelClock,
-) (levels *levelsBefore, held []channel.Key) {
-	levels = &levelsBefore{
+// openLevels returns the levels on v0.62 that p opens the users of clock with.
+func openLevels(p *levelProgram, clock levelClock) *levelsBefore {
+	levels := &levelsBefore{
 		clock: clock.key,
 		time:  p.opens(clock.key),
 		data:  make(map[channel.Key]int),
@@ -495,15 +487,97 @@ func openLevels(
 	for _, u := range clock.users {
 		if writes.Contains(uint32(u.Key)) {
 			levels.data[u.Key] = p.opens(u.Key)
-			held = append(held, u.Key)
 		}
 	}
-	if len(held) == 0 && writes.Contains(uint32(clock.key)) {
-		for _, u := range clock.users {
-			held = append(held, u.Key)
+	return levels
+}
+
+// levelPair is a program before and after the upgrade, with its levels. It holds the
+// levels of the data channels that the program holds: one that holds only a time
+// channel stores no sample, so it is not checked.
+type levelPair struct {
+	old, converted *levelProgram
+	was            []*levelsBefore
+	is             levelsAfter
+}
+
+func openLevelPair(
+	ctx context.Context,
+	clocks []levelClock,
+	before, after string,
+) *levelPair {
+	GinkgoHelper()
+	p := &levelPair{
+		old:       openLevelProgram(ctx, before, levelNamesBefore),
+		converted: openLevelProgram(ctx, after, levelNames),
+		is:        make(levelsAfter),
+	}
+	writes := p.converted.writes()
+	for _, c := range clocks {
+		p.was = append(p.was, openLevels(p.old, c))
+		for _, u := range c.users {
+			if writes.Contains(uint32(u.Key)) {
+				p.is[u.Key] = p.converted.opens(u.Key)
+			}
 		}
 	}
-	return levels, held
+	return p
+}
+
+// step executes one cycle of both programs. It reports false when calls that may
+// change the levels meet in it.
+func (p *levelPair) step(ctx context.Context, inputs map[channel.Key]uint8) bool {
+	calls, later := p.old.step(ctx, inputs), p.converted.step(ctx, inputs)
+	for _, levels := range p.was {
+		if meet(calls, levels.clock) {
+			return false
+		}
+		levels.apply(calls)
+	}
+	p.is.apply(later)
+	return true
+}
+
+// difference tells the first channel that has another level, or "".
+func (p *levelPair) difference() string {
+	for _, levels := range p.was {
+		for _, key := range slices.Sorted(maps.Keys(levels.data)) {
+			if was := levels.of(key); p.is[key] != was {
+				return fmt.Sprintf("channel %d had %d and has %d", key, was, p.is[key])
+			}
+		}
+	}
+	return ""
+}
+
+// compare executes a program before and after the upgrade with random samples. It tells
+// the first difference, or "", and whether it ended because calls met.
+func (m levelMaker) compare(
+	ctx context.Context,
+	clocks []levelClock,
+	before, after string,
+	cycles int,
+) (difference string, met bool) {
+	GinkgoHelper()
+	p := openLevelPair(ctx, clocks, before, after)
+	if d := p.difference(); d != "" {
+		return "at the open: " + d, false
+	}
+	var said []string
+	for i := range cycles {
+		var in map[channel.Key]uint8
+		if i > 0 {
+			in = m.inputs()
+		}
+		if !p.step(ctx, in) {
+			return "", true
+		}
+		said = append(said, fmt.Sprint(in))
+		if d := p.difference(); d != "" {
+			return "after " + strings.Join(said, ", ") + ": " + d, false
+		}
+	}
+	return "", false
 }
 
 // levelFault is a program whose levels the upgrade changes.
@@ -544,11 +618,7 @@ var _ = Describe("Check: the levels of a program before and after the upgrade", 
 			p := openLevelProgram(
 				ctx, head+text+"\ntrig -> ai_0\ntrig -> 'rig.ai 1'\n", levelNamesBefore,
 			)
-			levels, held := openLevels(
-				p,
-				levelClock{key: daqTime, users: levelUsers[:2]},
-			)
-			Expect(held).To(Equal([]channel.Key{ai0, ai1}))
+			levels := openLevels(p, levelClock{key: daqTime, users: levelUsers[:2]})
 			stores := func() [2]bool {
 				return [2]bool{levels.of(ai0) > 100, levels.of(ai1) > 100}
 			}
@@ -636,8 +706,9 @@ var _ = Describe("Check: the levels of a program before and after the upgrade", 
 	for sequence := range uint64(sequences) {
 		entries = append(entries, Entry(fmt.Sprintf("sequence %d", sequence), sequence))
 	}
-	// Two results may differ: a program that the upgrade stops, and one where calls for
-	// the time and for its data meet in one cycle.
+	// Two results may differ: a program with calls that the upgrade stops, and one
+	// where
+	// calls for the time and for its data meet in one cycle by different triggers.
 	DescribeTable("Should keep the level of each data channel",
 		func(ctx SpecContext, sequence uint64) {
 			const programs, orders, cycles = 250, 6, 8
@@ -645,69 +716,6 @@ var _ = Describe("Check: the levels of a program before and after the upgrade", 
 				faults, stops []levelFault
 				kept, met     int
 			)
-			check := func(
-				m levelMaker, clocks []levelClock, before, after string,
-			) (string, bool) {
-				var (
-					old       = openLevelProgram(ctx, before, levelNamesBefore)
-					converted = openLevelProgram(ctx, after, levelNames)
-					was       = make(map[channel.Key]*levelsBefore)
-					is        = make(levelsAfter)
-					writes    = converted.writes()
-					said      []string
-				)
-				for _, c := range clocks {
-					levels, held := openLevels(old, c)
-					for _, key := range held {
-						was[key] = levels
-					}
-					for _, u := range c.users {
-						if writes.Contains(uint32(u.Key)) {
-							is[u.Key] = converted.opens(u.Key)
-						}
-					}
-				}
-				differ := func() bool {
-					for _, key := range slices.Sorted(maps.Keys(was)) {
-						if level := was[key].of(key); is[key] != level {
-							said = append(said, fmt.Sprintf(
-								"channel %d had %d and has %d", key, level, is[key],
-							))
-							return true
-						}
-					}
-					return false
-				}
-				if differ() {
-					return "at the open: " + strings.Join(said, ", "), false
-				}
-				for i := range cycles {
-					var in map[channel.Key]uint8
-					if i > 0 {
-						in = m.inputs()
-					}
-					calls, later := old.step(ctx, in), converted.step(ctx, in)
-					if slices.ContainsFunc(clocks, func(c levelClock) bool {
-						return meet(calls, c.key)
-					}) {
-						met++
-						return "", true
-					}
-					applied := make(set.Set[*levelsBefore])
-					for _, levels := range was {
-						if !applied.Contains(levels) {
-							levels.apply(calls)
-							applied.Add(levels)
-						}
-					}
-					is.apply(later)
-					said = append(said, fmt.Sprint(in))
-					if differ() {
-						return "after " + strings.Join(said, ", "), false
-					}
-				}
-				return "", true
-			}
 			for i := range uint64(programs) {
 				m := levelMaker{Rand: rand.New(rand.NewPCG(sequence, i))}
 				m.users = levelUsers[:1+m.IntN(len(levelUsers))]
@@ -716,14 +724,24 @@ var _ = Describe("Check: the levels of a program before and after the upgrade", 
 				res := convertLevels(ctx, before, clocks)
 				after := res.Program.Sources[0].Text
 				if len(res.Stops) > 0 {
-					stops = append(stops, levelFault{
+					stop := levelFault{
 						before: before, note: fmt.Sprintf("%d users", len(m.users)),
-					})
+					}
+					stops = append(stops, stop)
+					// Each level that the upgrade cannot keep comes from a call.
+					if !strings.Contains(before, "set_authority") {
+						stop.after, stop.note = after, stop.note+", stopped with no call"
+						faults = append(faults, stop)
+					}
 					continue
 				}
 				kept++
 				for range orders {
-					if note, ok := check(m, clocks, before, after); !ok {
+					note, ended := m.compare(ctx, clocks, before, after, cycles)
+					if ended {
+						met++
+					}
+					if note != "" {
 						faults = append(faults, levelFault{
 							before: before, after: after,
 							note: fmt.Sprintf("%d users, %s", len(m.users), note),
@@ -739,7 +757,8 @@ var _ = Describe("Check: the levels of a program before and after the upgrade", 
 			Expect(kept).To(BeNumerically(">", programs/4))
 			if len(faults) > 0 {
 				Fail(fmt.Sprintf(
-					"%d of %d converted programs have other levels, the shortest are\n%s",
+					"%d programs have other levels or stop with no call, beside %d converted "+
+						"ones, the shortest are\n%s",
 					len(faults),
 					kept,
 					shortest(faults, 8),
