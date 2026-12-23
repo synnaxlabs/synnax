@@ -24,16 +24,19 @@ import (
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
 	arcv4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -48,6 +51,8 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		n testutil.Node
 		// daqTime timed ai0 and ai1.
 		daqTime, ai0, ai1 channelv1.Channel
+		// allows are the rights of the importer.
+		allows func(access.Action, resource.ID) bool
 	)
 	// write stores a sample of each of channels at each of stamps on daqTime.
 	write := func(ctx SpecContext, stamps telem.Series, channels ...channelv1.Channel) {
@@ -73,6 +78,7 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		Expect(w.Close(ctx)).To(Succeed())
 	}
 	BeforeEach(func(ctx SpecContext) {
+		allows = func(access.Action, resource.ID) bool { return true }
 		n = testutil.NewNode(ctx)
 		storeV062(ctx, n, []string{"trig", "stamp_in"}, func(cs []channelv1.Channel) {
 			cs[1].DataType = telem.TimestampT
@@ -120,7 +126,12 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		})), &env)).To(Succeed())
 		var key svcarc.Key
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			id, err := importFile(ctx, tx, l, env)
+			imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, nil)
+			write, err := imp.Decode(env, "pump.json")
+			if err = errors.Combine(err, imp.Err()); err != nil {
+				return err
+			}
+			id, err := write(ctx, tx, imex.ImportOptions{Allows: allows})
 			if err == nil {
 				key = uuid.MustParse(id.Key)
 			}
@@ -326,6 +337,56 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		Expect(lo.Count(names(ctx, l), "daq_time_extra")).To(Equal(1))
 		Expect(importText(ctx, l, before, "daq_time -> stamp_in")).
 			To(Equal("import time\n\ntime.of(stand.ai_1) -> stamp_in"))
+	})
+
+	DescribeTable("Should create no channel for marks that the importer may not create",
+		func(ctx SpecContext, action access.Action, table resource.Type, want string) {
+			l := upgrade(ctx)
+			folder := group.Group{Name: "stand", Scope: resource.TypeChannel}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := l.Group.NewWriter(tx).Create(ctx, &folder); err != nil {
+					return err
+				}
+				return l.Channel.NewWriter(tx).
+					SetGroup(ctx, &folder.Key, ai0.Key(), ai1.Key())
+			})).To(Succeed())
+			allows = func(a access.Action, id resource.ID) bool {
+				return a != action || id.Type != table
+			}
+			channels := names(ctx, l)
+			Expect(importText(ctx, l, before, "stamp_in -> daq_time")).
+				To(Equal("stamp_in -> daq_time"))
+			Expect(names(ctx, l)).To(ConsistOf(channels))
+			Expect(told(ctx, l, "pump")).To(HaveExactElements(SatisfyAll(
+				HaveField("variant", status.VariantWarning),
+				HaveField("description", ContainSubstring(want)),
+			)))
+			// A text that needs no new channel converts.
+			Expect(importText(ctx, l, before, "daq_time -> stamp_in")).
+				To(Equal("import time\n\ntime.of(stand.ai_1) -> stamp_in"))
+		},
+		Entry("for no channel", access.ActionCreate, resource.TypeChannel,
+			"you may not create channels"),
+		Entry("in the folder", access.ActionUpdate, resource.TypeGroup,
+			"you may not change the folder"),
+	)
+
+	It("Should name no channel that the importer may not retrieve", func(
+		ctx SpecContext,
+	) {
+		l := upgrade(ctx)
+		allows = func(a access.Action, id resource.ID) bool {
+			return a != access.ActionRetrieve || id.Type != resource.TypeChannel ||
+				id.Key != ai1.Key().String()
+		}
+		Expect(importText(ctx, l, before, "daq_time -> stamp_in")).
+			To(Equal("import time\n\ntime.of(ai_0) -> stamp_in"))
+		allows = nil
+		Expect(importText(ctx, l, before, "daq_time -> stamp_in")).
+			To(Equal("daq_time -> stamp_in"))
+		Expect(told(ctx, l, "pump")).ToNot(ContainElement(
+			HaveField("description", ContainSubstring("ai_1")),
+		))
 	})
 
 	It("Should keep a name that a new channel took, and warn once", func(

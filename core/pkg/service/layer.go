@@ -1202,12 +1202,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Project) {
 		return nil, err
 	}
-	l.ImEx = imex.NewService(indexImport{
+	imports := indexImport{
 		framer:       cfg.Distribution.Framer,
 		channels:     l.Channel,
 		calculations: l.Calculation,
 		statuses:     l.Status,
-	}.config())
+	}
+	l.ImEx = imex.NewService(imports.config())
 	if l.Schematic, err = schematic.OpenService(ctx, schematic.ServiceConfig{
 		Instrumentation: cfg.Child("schematic"),
 		DB:              cfg.Distribution.DB,
@@ -1596,13 +1597,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				opts imex.ImportOptions,
 			) (arc.RetiredIndexes, error) {
 				return programImport{
-					indexImport: indexImport{
-						framer:       cfg.Distribution.Framer,
-						calculations: l.Calculation,
-					},
-					channels: l.Channel,
-					arcs:     l.Arc,
-					statuses: l.Status,
+					indexImport: imports, arcs: l.Arc,
 				}.retired(ctx, tx, a, opts)
 			},
 		},

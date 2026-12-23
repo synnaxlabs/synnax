@@ -21,11 +21,13 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/retired"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -40,9 +42,7 @@ import (
 // retirePass.convert moved each stored one.
 type programImport struct {
 	indexImport
-	channels *channel.Service
-	arcs     *arc.Service
-	statuses *status.Service
+	arcs *arc.Service
 }
 
 // retired returns the index channels that a, the Arc of a v0.62 file, can name, and
@@ -57,8 +57,10 @@ func (i programImport) retired(
 	if err != nil {
 		return arc.RetiredIndexes{}, err
 	}
+	allows := allowsOf(opts)
 	p := importPass{
 		programImport: i,
+		allows:        allows,
 		pass: retirePass{
 			indexRetirement: indexRetirement{arcs: i.arcs, statuses: i.statuses},
 			tx:              tx,
@@ -70,7 +72,7 @@ func (i programImport) retired(
 			stands:   make(map[channel.Key]channel.Key),
 		},
 		readable: func(id resource.ID) bool {
-			return opts.Retrievable == nil || opts.Retrievable(id)
+			return allows(access.ActionRetrieve, id)
 		},
 	}
 	names, err := p.bind(ctx, p.pass.arcProgram(a))
@@ -84,7 +86,9 @@ type importPass struct {
 	clocks map[channel.Key]channel.RetiredClock
 	// names resolves the names of the file.
 	names importNames
-	// readable reports whether the importer can retrieve a record.
+	// allows reports whether the importer can do an action to a record, and readable
+	// whether it can retrieve one.
+	allows   func(access.Action, resource.ID) bool
 	readable func(resource.ID) bool
 }
 
@@ -203,7 +207,7 @@ func (p importPass) standing(
 		return 0, 0, err
 	}
 	for _, c := range live {
-		if c.Key() == index.Key() || c.Key() == kept {
+		if c.Key() == index.Key() || c.Key() == kept.Key() {
 			stand = c.Key()
 		} else {
 			others++
@@ -223,9 +227,9 @@ func (p importPass) convert(ctx context.Context, a *arc.Arc) error {
 			return err
 		}
 		return p.warn(ctx, name, "Failed to move to the time of a data channel",
-			"The import kept the text of the file, so an old time channel in it reads "+
-				"nothing. Replace it with `time.of` and a data channel, such as "+
-				"`time.of(ai_0)`. "+err.Error())
+			"The import kept the text of the file, so the Arc does not start when it "+
+				"uses an old time channel. To read one, write `time.of` and a data "+
+				"channel, such as `time.of(ai_0)`. The cause: "+err.Error())
 	}
 	*a = converted
 	if err = p.pass.reportProgram(ctx, name, res); err != nil {
@@ -289,6 +293,8 @@ func (p importPass) index(
 	if err != nil || len(ch.Users) == 0 {
 		return ch, err
 	}
+	// A status names the channel by this path, and the importer may not see its folder.
+	ch.Path = indexChannel(clock).Name
 	_, paths, err := retrieveReadable(
 		ctx, p.pass.tx, channel.Keys{clock.Key}, p.readable,
 	)
@@ -296,7 +302,7 @@ func (p importPass) index(
 		return retired.Channel{}, err
 	}
 	if ch.Stays = len(paths) > 0; ch.Stays {
-		if paths[0] != ch.Path {
+		if paths[0] != clock.Path {
 			ch.Extra = paths[0]
 		}
 		return ch, nil
@@ -311,7 +317,7 @@ func (p importPass) index(
 
 // extraChannel returns the channel that takes the times that a program writes to index
 // with no data: the one that the upgrade created, when no other channel has its name,
-// or else a new one in the folder of a data channel of index, which has no key yet.
+// or else a new one beside a data channel of index, which has no key yet.
 func (p importPass) extraChannel(
 	ctx context.Context,
 	index retired.Channel,
@@ -335,13 +341,15 @@ func (p importPass) extraChannel(
 	if err != nil {
 		return channel.Channel{}, err
 	}
-	c := channel.Channel{
+	place, _, err := p.channels.VacantPlace(
+		ctx, p.pass.tx, beside(source.Path, name+"_extra"),
+	)
+	return channel.Channel{
+		Name:     place.Name,
+		Group:    place.Group,
 		DataType: telem.TimestampT,
-		Group:    users[0].Group,
 		Virtual:  users[0].Virtual,
-	}
-	c.Name, err = p.channels.NewWriter(p.pass.tx).ExtraNameIn(ctx, name, c.Group)
-	return c, err
+	}, err
 }
 
 // pathOf returns the path of c, which can have no record yet.
@@ -375,6 +383,17 @@ func (p importPass) extra(
 		if c.Key() != 0 {
 			to[index.Key] = c.Key()
 			continue
+		}
+		if !p.allows(access.ActionCreate, channel.ResourceID(0)) {
+			return nil, errors.New(
+				"the Arc writes times that need a new channel, and " +
+					"you may not create channels",
+			)
+		}
+		if g := c.Group; g != nil &&
+			!p.allows(access.ActionUpdate, group.ResourceID(*g)) {
+			return nil, errors.New("the Arc writes times that need a new channel in " +
+				"the folder of the data channel, and you may not change the folder")
 		}
 		created, of = append(created, c), append(of, index.Key)
 	}

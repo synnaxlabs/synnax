@@ -112,7 +112,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 				retired RetiredIndexes
 				err     error
 			)
-			if s.cfg.ImportRetired != nil {
+			if s.cfg.ImportRetired != nil && opts.Move != nil {
 				if retired, err = s.cfg.ImportRetired(ctx, tx, a, opts); err != nil {
 					return resource.ID{}, err
 				}
