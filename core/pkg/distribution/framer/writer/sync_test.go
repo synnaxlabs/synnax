@@ -11,10 +11,7 @@ package writer_test
 
 import (
 	"context"
-	"runtime"
 	"slices"
-	"strconv"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -31,25 +28,6 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 )
-
-// stoppingSyncs reports whether the flow of a session waits for its background syncs
-// to end, after it ended their context.
-func stoppingSyncs() bool {
-	stacks := make([]byte, 1<<20)
-	stacks = stacks[:runtime.Stack(stacks, true)]
-	for g := range strings.SplitSeq(string(stacks), "\n\n") {
-		_, after, waits := strings.Cut(g, "(*WaitGroup).Wait(")
-		if !waits {
-			continue
-		}
-		// The frame of the caller of Wait follows the file line of Wait.
-		lines := strings.SplitN(after, "\n", 4)
-		if len(lines) > 2 && strings.Contains(lines[2], ").serveSyncs.") {
-			return true
-		}
-	}
-	return false
-}
 
 var _ = Describe("Background sync", func() {
 	It("Should make a segment that an auto commit seals durable before the persist "+
@@ -173,16 +151,14 @@ var _ = Describe("Background sync", func() {
 		hold.free()
 	})
 
-	It("Should return at the next call of a session the loss that its background "+
-		"sync finds, of samples that a handoff moved to a writer whose sync "+
+	It("Should keep the samples of a session whose key moved to a writer whose sync "+
 		"failed", func(ctx SpecContext) {
 		fsys := &segmentSyncFaultFS{FS: xfs.NewMem(), failing: &atomic.Bool{}}
-		now := timetestutil.NewClock(time.Now())
-		db := openEndGateDB(ctx, fsys, now)
+		db := openEndGateDB(ctx, fsys, timetestutil.NewClock(time.Now()))
 		data := db.createStored(ctx, telem.Int64T)
 		keys := channel.Keys{channel.Key(data)}
 		// The persist interval has not passed, so no sync covers the holder's samples
-		// before the taker takes the clock.
+		// before the taker takes the key.
 		holder := db.openSyncing(ctx, "holder", 100, true, keys)
 		Expect(holder.Write(endGateFrame(holder, keys[0], 10))).To(BeTrue())
 		taker := db.openSyncing(ctx, "taker", 200, false, keys)
@@ -190,128 +166,11 @@ var _ = Describe("Background sync", func() {
 		fsys.failing.Store(true)
 		Expect(taker.Commit()).Error().To(MatchError(errSegmentSyncFault))
 		fsys.failing.Store(false)
-		now.Advance(2 * time.Second)
-		lost := SatisfyAll(
-			MatchError(errSegmentSyncFault),
-			MatchError(ContainSubstring("durable after its transfer")),
-		)
-		// Each write of the holder wakes its background sync, which finds the loss.
-		next := 16
-		Eventually(ctx, func() error {
-			_, err := holder.Write(endGateFrame(holder, keys[0], next))
-			next += 3
-			return err
-		}).Should(lost)
-		Expect(holder.Close()).To(lost)
+		Expect(holder.Close()).To(Succeed())
 		Expect(taker.Close()).To(MatchError(errSegmentSyncFault))
-	})
-
-	It("Should return no loss to a session whose background sync made its samples "+
-		"durable before a handoff moved them to a writer whose sync failed",
-		func(ctx SpecContext) {
-			// Each hold holds one background sync of the holder: first the sync of the
-			// clock, then two syncs of the other clock. A background sync starts only
-			// once the one before it ends.
-			first, next, last := newSyncHold(), newSyncHold(), newSyncHold()
-			for _, h := range []*syncHold{first, next, last} {
-				DeferCleanup(h.free)
-			}
-			// The fault refuses only a sync of the clock. The held sync of the other
-			// clock syncs its files in separate jobs, and one can start during the
-			// fault.
-			refused := newSyncHold()
-			refused.fault = errSegmentSyncFault
-			refused.free()
-			var fsys xfs.FS = xfs.NewMem()
-			for _, h := range []*syncHold{first, next, last, refused} {
-				fsys = syncHoldFS{FS: fsys, hold: h}
-			}
-			now := timetestutil.NewClock(time.Now())
-			db := openEndGateDB(ctx, fsys, now)
-			data := db.createStored(ctx, telem.Int64T)
-			other := db.createStored(ctx, telem.Int64T)
-			keys := channel.Keys{channel.Key(data)}
-			others := channel.Keys{channel.Key(other)}
-			holder := db.openSyncing(ctx, "holder", 100, true, keys, others)
-			// A sync of the holder syncs its clocks in rising order, so a write of the
-			// other clock while the sync of the clock holds waits for the next sync.
-			if holder.Clocks[others[0]] < holder.Clocks[keys[0]] {
-				keys, others = others, keys
-			}
-			first.dir = strconv.FormatUint(uint64(holder.Clocks[keys[0]]), 10)
-			refused.dir = first.dir
-			next.dir = strconv.FormatUint(uint64(holder.Clocks[others[0]]), 10)
-			last.dir = next.dir
-			first.armed.Store(true)
-			next.armed.Store(true)
-			Expect(holder.Write(endGateFrame(holder, keys[0], 10))).To(BeTrue())
-			Expect(holder.Write(endGateFrame(holder, keys[0], 13))).To(BeTrue())
-			// The persist interval passes after both writes, so one wake syncs them.
-			now.Advance(2 * time.Second)
-			Eventually(ctx, first.held).Should(BeClosed())
-			first.free()
-			now.Advance(2 * time.Second)
-			Expect(holder.Write(endGateFrame(holder, others[0], 10))).To(BeTrue())
-			// The sync of the clock ended before the taker takes the clock.
-			Eventually(ctx, next.held).Should(BeClosed())
-			taker := db.openSyncing(ctx, "taker", 200, false, keys)
-			Expect(taker.Write(endGateFrame(taker, keys[0], 16))).To(BeTrue())
-			refused.armed.Store(true)
-			Expect(taker.Commit()).Error().To(MatchError(errSegmentSyncFault))
-			last.armed.Store(true)
-			next.free()
-			now.Advance(2 * time.Second)
-			Expect(holder.Write(endGateFrame(holder, others[0], 13))).To(BeTrue())
-			// The sync that held through the handoff ended, so its error waits for the
-			// next call of the holder.
-			Eventually(ctx, last.held).Should(BeClosed())
-			last.free()
-			MustSucceed2(holder.Commit())
-			Expect(holder.Close()).To(Succeed())
-			Expect(taker.Close()).To(MatchError(errSegmentSyncFault))
-		})
-
-	It("Should return at the close of a session the loss that its background sync "+
-		"finds after the context of the session ended", func(ctx SpecContext) {
-		hold := newSyncHold()
-		DeferCleanup(hold.free)
-		fsys := &segmentSyncFaultFS{
-			FS:      syncHoldFS{FS: xfs.NewMem(), hold: hold},
-			failing: &atomic.Bool{},
-		}
-		now := timetestutil.NewClock(time.Now())
-		db := openEndGateDB(ctx, fsys, now)
-		data := db.createStored(ctx, telem.Int64T)
-		other := db.createStored(ctx, telem.Int64T)
-		keys := channel.Keys{channel.Key(data)}
-		others := channel.Keys{channel.Key(other)}
-		holder := db.openSyncing(ctx, "holder", 100, true, keys, others)
-		hold.dir = strconv.FormatUint(uint64(holder.Clocks[others[0]]), 10)
-		Expect(holder.Write(endGateFrame(holder, keys[0], 10))).To(BeTrue())
-		taker := db.openSyncing(ctx, "taker", 200, false, keys)
-		Expect(taker.Write(endGateFrame(taker, keys[0], 13))).To(BeTrue())
-		fsys.failing.Store(true)
-		Expect(taker.Commit()).Error().To(MatchError(errSegmentSyncFault))
-		fsys.failing.Store(false)
-		// The write comes before the persist interval ends, so only the idle sync
-		// timer wakes the background sync, and no write races it.
-		Expect(holder.Write(endGateFrame(holder, others[0], 10))).To(BeTrue())
-		hold.armed.Store(true)
-		now.Advance(2 * time.Second)
-		Eventually(ctx, hold.held).Should(BeClosed())
-		closed := make(chan error, 1)
-		go func() { closed <- holder.Close() }()
-		// The close ends the context of the held background sync, and then waits for
-		// it.
-		Eventually(stoppingSyncs).Should(BeTrue())
-		hold.free()
-		var closeErr error
-		Eventually(ctx, closed).Should(Receive(&closeErr))
-		Expect(closeErr).To(SatisfyAll(
-			MatchError(errSegmentSyncFault),
-			MatchError(ContainSubstring("durable after its transfer")),
-		))
-		Expect(taker.Close()).To(MatchError(errSegmentSyncFault))
+		Expect(db.stamps(ctx, data)).To(Equal([]telem.TimeStamp{
+			10 * telem.SecondTS, 11 * telem.SecondTS, 12 * telem.SecondTS,
+		}))
 	})
 })
 

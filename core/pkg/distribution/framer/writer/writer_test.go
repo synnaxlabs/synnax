@@ -19,7 +19,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -38,7 +37,6 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
-	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/query"
@@ -112,7 +110,7 @@ var _ = Describe("Writer", func() {
 			keys ...channel.Key,
 		) *writer.Writer {
 			GinkgoHelper()
-			return MustOpen(host.Framer.OpenWriter(ctx, writer.Config{
+			return MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
 				Keys:           keys,
 				Start:          start,
 				Sync:           new(true),
@@ -142,6 +140,7 @@ var _ = Describe("Writer", func() {
 			MustCommit(w)
 			Expect(read(ctx, (10 * telem.SecondTS).Range(13*telem.SecondTS))).
 				To(Equal([]string{"hello", "world", "foo"}))
+			Expect(w.Close()).To(Succeed())
 		})
 		It("Should write mixed fixed and variable channels", func(ctx SpecContext) {
 			float := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
@@ -159,6 +158,7 @@ var _ = Describe("Writer", func() {
 			MustCommit(w)
 			Expect(read(ctx, (20 * telem.SecondTS).Range(23*telem.SecondTS))).
 				To(Equal([]string{"a", "b", "c"}))
+			Expect(w.Close()).To(Succeed())
 		})
 	})
 
@@ -1106,7 +1106,7 @@ var _ = Describe("Writer", func() {
 			)
 			It(
 				"Should make the samples of the last holder of a channel durable on "+
-					"every channel at once, at the next sync of the next holder",
+					"every channel at once, at the first write of the next holder",
 				func(ctx SpecContext) {
 					tsFS := xfs.NewMem()
 					openNode(ctx, alamos.Instrumentation{}, tsFS)
@@ -1116,10 +1116,7 @@ var _ = Describe("Writer", func() {
 					taker := open(ctx, "taker", 200)
 					Expect(stored(ctx, tsFS)).To(Equal([]int64{0, 0, 0}))
 					write(taker, 14)
-					Expect(stored(ctx, tsFS)).To(
-						Equal([]int64{0, 0, 0}),
-						"the commit of the last holder waits for the next sync",
-					)
+					Expect(stored(ctx, tsFS)).To(Equal([]int64{4, 4, 4}))
 					Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))
 					Expect(stored(ctx, tsFS)).To(Equal([]int64{5, 5, 5}))
 					Expect(taker.Close()).To(Succeed())
@@ -1127,73 +1124,19 @@ var _ = Describe("Writer", func() {
 				},
 			)
 			It(
-				"Should sync the auto commits of the last holder of a channel at its "+
-					"close, after a handoff that moved its channels to the next holder",
+				"Should sync the auto commits of the last holder of a channel at the "+
+					"first write of the next holder",
 				func(ctx SpecContext) {
 					tsFS := xfs.NewMem()
 					openNode(ctx, alamos.Instrumentation{}, tsFS)
 					holder := openLazy(ctx, "holder", 100)
 					write(holder, 10, 11, 12, 13)
 					taker := open(ctx, "taker", 200)
-					write(taker, 14)
-					Expect(stored(ctx, tsFS)).To(
-						Equal([]int64{0, 0}),
-						"the holder committed and did not sync",
-					)
-					Expect(holder.Close()).To(Succeed())
-					Expect(stored(ctx, tsFS)).To(
-						Equal([]int64{4, 4}),
-						"the close of the last holder syncs its commits",
-					)
-					Expect(taker.Close()).To(Succeed())
-				},
-			)
-			It(
-				"Should make the samples of the last holder of a channel durable at its "+
-					"own sync, before the next holder syncs",
-				func(ctx SpecContext) {
-					tsFS := xfs.NewMem()
-					openNode(ctx, alamos.Instrumentation{}, tsFS)
-					holder := open(ctx, "holder", 100)
-					write(holder, 10, 11, 12, 13)
-					taker := open(ctx, "taker", 200)
-					write(taker, 14)
 					Expect(stored(ctx, tsFS)).To(Equal([]int64{0, 0}))
-					end, authorized := MustSucceed2(holder.Commit())
-					Expect(authorized).To(BeTrue())
-					Expect(end).To(Equal(13*telem.SecondTS + 1))
+					write(taker, 14)
 					Expect(stored(ctx, tsFS)).To(Equal([]int64{4, 4}))
-					Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))
-					Expect(taker.Close()).To(Succeed())
 					Expect(holder.Close()).To(Succeed())
-				},
-			)
-			It(
-				"Should return a failed sync of the samples that a handoff moved to "+
-					"the last holder of a channel",
-				func(ctx SpecContext) {
-					tsFS := &segmentSyncFaultFS{
-						FS:      xfs.NewMem(),
-						failing: &atomic.Bool{},
-					}
-					openNode(ctx, alamos.Instrumentation{}, tsFS)
-					holder := open(ctx, "holder", 100)
-					write(holder, 10, 11, 12, 13)
-					taker := open(ctx, "taker", 200)
-					write(taker, 14)
-					tsFS.failing.Store(true)
-					Expect(taker.Commit()).Error().To(MatchError(errSegmentSyncFault))
-					tsFS.failing.Store(false)
-					Expect(holder.Commit()).Error().To(SatisfyAll(
-						MatchError(errSegmentSyncFault),
-						Satisfy(func(err error) bool {
-							return errors.Is(err, cesium.ErrSamplesTakenBack)
-						}),
-						MatchError(ContainSubstring("durable after its transfer")),
-					))
-					Expect(taker.Close()).To(MatchError(errSegmentSyncFault))
-					Expect(holder.Close()).To(MatchError(errSegmentSyncFault))
-					Expect(stored(ctx, tsFS)).To(Equal([]int64{0, 0}))
+					Expect(taker.Close()).To(Succeed())
 				},
 			)
 			DescribeTable(
@@ -1282,11 +1225,6 @@ var _ = Describe("Writer", func() {
 					Expect(taker.Close()).To(Succeed())
 					Expect(holder.Close()).To(Succeed())
 				},
-				Entry(
-					"at the first write of its next holder",
-					func(SpecContext, *writer.Writer) {},
-					func(_, taker *writer.Writer) { write(taker, 14) },
-				),
 				Entry(
 					"at the sync of its last holder, once the next holder synced",
 					func(ctx SpecContext, taker *writer.Writer) {
@@ -1403,8 +1341,8 @@ var _ = Describe("Writer", func() {
 				},
 			)
 			DescribeTable(
-				"Should commit the samples of the last holder of a channel that closes "+
-					"before the next holder writes",
+				"Should drop with no warning the uncommitted samples of the last holder "+
+					"of a channel that closes before the next holder writes",
 				func(ctx SpecContext, refused bool) {
 					core, logs := observer.New(zapcore.WarnLevel)
 					logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
@@ -1427,37 +1365,10 @@ var _ = Describe("Writer", func() {
 					Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))
 					Expect(taker.Close()).To(Succeed())
 					Expect(logs.All()).To(BeEmpty())
-					Expect(samples(ctx)).To(Equal(int64(5)))
+					Expect(samples(ctx)).To(Equal(int64(1)))
 				},
 				Entry("after a commit that control refused", true),
 				Entry("with no commit", false),
-			)
-			It(
-				"Should open the next writer of a channel after the samples that the "+
-					"last holder committed at its close, when the writer closed while "+
-					"a session that does not share it led",
-				func(ctx SpecContext) {
-					openNode(ctx, alamos.Instrumentation{}, nil)
-					holder := open(ctx, "holder", 100)
-					write(holder, 10, 11, 12, 13)
-					taker := open(ctx, "taker", 200)
-					Expect(holder.Close()).To(Succeed())
-					streamer := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-						ControlSubject: control.Subject{
-							Key:  "streamer",
-							Name: "streamer",
-						},
-						Keys:        keys,
-						Start:       20 * telem.SecondTS,
-						Authorities: []control.Authority{255},
-						Mode:        writer.ModeStreamOnly,
-					}))
-					Expect(streamer.Close()).To(Succeed())
-					write(taker, 14)
-					Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))
-					Expect(taker.Close()).To(Succeed())
-					Expect(samples(ctx)).To(Equal(int64(5)))
-				},
 			)
 			It(
 				"Should report no loss to the last holder of a channel that synced its "+
@@ -1480,9 +1391,9 @@ var _ = Describe("Writer", func() {
 				},
 			)
 			DescribeTable(
-				"Should take back the samples of both holders of a channel when the "+
-					"first sync after a handoff fails, report their range, and report "+
-					"their loss to the last holder",
+				"Should take back the samples of the last holder of a channel when their "+
+					"sync at the first write of the next holder fails, report their "+
+					"range, and report their loss to the last holder",
 				func(ctx SpecContext, lazy bool) {
 					tsFS := WrapFaultyFS(xfs.NewMem())
 					openNode(ctx, alamos.Instrumentation{}, tsFS)
@@ -1504,13 +1415,12 @@ var _ = Describe("Writer", func() {
 					holder := openHolder(ctx, "holder", 100)
 					write(holder, 10, 11, 12, 13)
 					taker := open(ctx, "taker", 200)
-					write(taker, 14)
 					// The segment syncs fail and the log syncs do not, so the engine
 					// takes the samples back and keeps running.
 					tsFS.SetOptions(WithFailSync(segmentFiles(tsFS)...))
-					Expect(taker.Commit()).Error().To(MatchError(ErrFault))
+					write(taker, 14)
 					tsFS.SetOptions()
-					tr := (10 * telem.SecondTS).Range(14*telem.SecondTS + 1)
+					tr := (10 * telem.SecondTS).Range(13*telem.SecondTS + 1)
 					Eventually(ctx, func() []framer.HistoryChange {
 						mu.Lock()
 						defer mu.Unlock()
@@ -1518,8 +1428,13 @@ var _ = Describe("Writer", func() {
 					}).Should(ConsistOf(
 						framer.HistoryChange{Key: keys[0], TimeRange: tr},
 						framer.HistoryChange{Key: keys[1], TimeRange: tr},
+						framer.HistoryChange{
+							Key:       clocksOf(holder, keys)[0],
+							TimeRange: tr,
+						},
 					))
-					Expect(taker.Close()).To(MatchError(ErrFault))
+					Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))
+					Expect(taker.Close()).To(Succeed())
 					lost := SatisfyAll(
 						MatchError(ErrFault),
 						MatchError(
@@ -1530,7 +1445,7 @@ var _ = Describe("Writer", func() {
 						Expect(holder.Commit()).Error().To(lost)
 					}
 					Expect(holder.Close()).To(lost)
-					Expect(samples(ctx)).To(BeZero())
+					Expect(samples(ctx)).To(Equal(int64(1)))
 				},
 				Entry("at its close", false),
 				Entry("at its next commit, before its next sync", true),

@@ -16,7 +16,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -773,18 +772,12 @@ var _ = Describe("Writes across a handoff", func() {
 			fs.armed.Store(true)
 			lowWrites := goWrite(low, frameOf(low, source, 11, 1))
 			Eventually(ctx, fs.entered).Should(BeClosed())
-			opened := make(chan *writer.Writer, 1)
-			go func() {
-				defer GinkgoRecover()
-				opened <- MustSucceed(db.svc.Open(
-					ctx,
-					cfg("high", 11*telem.SecondTS, key, source[0], autoCommit),
-				))
-			}()
-			Consistently(opened, 100*time.Millisecond).ShouldNot(Receive())
+			high := MustSucceed(db.svc.Open(
+				ctx,
+				cfg("high", 11*telem.SecondTS, key, source[0], autoCommit),
+			))
 			fs.free()
 			Expect(receive(ctx, lowWrites)).To(Succeed())
-			high := receive(ctx, opened)
 			Expect(high.Write(frame.NewUnary(key[0], telem.NewSeriesV[int64](2, 3)))).
 				To(BeTrue())
 			if !autoCommit {

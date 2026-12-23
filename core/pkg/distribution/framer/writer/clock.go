@@ -582,8 +582,12 @@ func (c *clockWriter) readControl(
 }
 
 // lackedAtRead reports whether the session lacked control of key when the running call
-// read control.
+// read control. It lacked the clock when it lacked each of its channels on it, so a
+// call stores and sends no time without data.
 func (c *clockWriter) lackedAtRead(key cesium.ChannelKey) bool {
+	if key == c.clock {
+		return len(c.lacked) == len(c.member.keys)
+	}
 	return slices.Contains(c.lacked, key)
 }
 

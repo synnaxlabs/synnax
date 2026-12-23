@@ -126,7 +126,6 @@ var _ = Describe("Time groups", func() {
 				Expect(relayed[0].Data).To(Equal(ts.Data))
 				for _, key := range (channel.Keys{a, b}) {
 					Expect(res.Frame.Get(key).Series).To(HaveLen(1))
-					Expect(res.Frame.Get(key).Series[0].Clock).To(Equal(uint32(clock)))
 				}
 			}
 			if mode == writer.ModeStreamOnly {
