@@ -324,6 +324,9 @@ func (j *Join) emitSettled(place int, end telem.TimeStamp, out *Output) {
 	a := j.auto
 	n := j.emitEqual(place, end, out)
 	for ; ; n++ {
+		if place >= 0 {
+			n += j.emitAlone(place, end, out)
+		}
 		stamp, found := end, false
 		for i, in := range j.inputs {
 			if (place < 0 || i == place) && in.first < len(in.stamps) &&
@@ -398,6 +401,65 @@ func (j *Join) emitEqual(place int, end telem.TimeStamp, out *Output) int {
 		j.auto.inputs[i].held.alignment = in.alignments[to-1]
 		in.skip(n - 1)
 	}
+	j.record(run, telem.AlignmentStretch{First: number, Step: step, Count: n})
+	run.Time.Data = append(
+		run.Time.Data,
+		unsafe.CastSlice[telem.TimeStamp, byte](stamps[:n])...,
+	)
+	run.Time.TimeRange.End = after(stamps[n-1])
+	j.last, j.joined = number+telem.Alignment(n-1)*step, true
+	return n
+}
+
+// emitAlone joins the next stamps of the input at place up to end in bulk while no
+// other
+// input has a sample, and returns how many. That input leads.
+func (j *Join) emitAlone(place int, end telem.TimeStamp, out *Output) int {
+	lead := j.inputs[place]
+	stamps := lead.stamps[lead.first:]
+	if lead.density == 0 || len(stamps) < 2 {
+		return 0
+	}
+	for i, in := range j.inputs {
+		if i != place && in.first < len(in.stamps) {
+			end = min(end, in.stamps[in.first]-1)
+		}
+	}
+	if stamps[1] > end {
+		return 0
+	}
+	n := sort.Search(len(stamps), func(k int) bool { return stamps[k] > end })
+	if n = even(lead.alignments[lead.first : lead.first+n]); n < 2 {
+		return 0
+	}
+	j.passSettled(stamps[0])
+	number := j.number(place)
+	step := lead.alignments[lead.first] - lead.alignments[lead.first-1]
+	// The number of an output steps by the steps of the lead while it counts no other
+	// input.
+	counted := j.auto.newest
+	if len(counted) != 1 || counted[0] != place || !j.whole && step != 1 ||
+		uint64(number.SampleIndex())+uint64(step)*uint64(n-1) > math.MaxUint32 {
+		j.emitHeld(number, stamps[0], out)
+		return 1
+	}
+	run := j.runAt(out, number, stamps[0])
+	from := lead.first - 1
+	for i, in := range j.inputs {
+		values := &run.Values[i]
+		if i != place {
+			for range n {
+				values.Data = append(values.Data, in.held...)
+			}
+			continue
+		}
+		values.Data = append(
+			values.Data,
+			lead.data[from*lead.density:(from+n)*lead.density]...,
+		)
+	}
+	j.auto.inputs[place].held.alignment = lead.alignments[from+n-1]
+	lead.skip(n - 1)
 	j.record(run, telem.AlignmentStretch{First: number, Step: step, Count: n})
 	run.Time.Data = append(
 		run.Time.Data,
