@@ -55,6 +55,20 @@ using nlohmann::json;
     }
 }
 
+/// @brief writes JSON as text for display.
+/// @param j the JSON to write.
+/// @returns the text, with U+FFFD in place of bytes that are not valid UTF-8.
+[[nodiscard]] inline std::string encode_display(const json &j) {
+    return j.dump(-1, ' ', false, json::error_handler_t::replace);
+}
+
+/// @brief makes text valid UTF-8 for display.
+/// @param text the text to convert.
+/// @returns text, with U+FFFD in place of bytes that are not valid UTF-8.
+[[nodiscard]] inline std::string display_text(const std::string &text) {
+    return json::parse(encode_display(text)).get<std::string>();
+}
+
 /// @brief Type trait to detect std::vector types
 template<typename T>
 struct is_vector : std::false_type {

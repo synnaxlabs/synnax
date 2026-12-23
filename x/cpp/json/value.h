@@ -42,8 +42,10 @@ inline std::pair<json, errors::Error> from_value(const google::protobuf::Value &
 /// @param pb Pointer to the Value to populate.
 /// @returns An error if the conversion failed.
 inline errors::Error to_value(const nlohmann::json &j, google::protobuf::Value *pb) {
-    const auto text = j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
-    const auto status = google::protobuf::util::JsonStringToMessage(text, pb);
+    const auto status = google::protobuf::util::JsonStringToMessage(
+        encode_display(j),
+        pb
+    );
     if (!status.ok())
         return errors::Error(errors::VALIDATION, std::string(status.message()));
     return errors::NIL;

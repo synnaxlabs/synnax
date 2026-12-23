@@ -23,9 +23,23 @@
 #include "core/pkg/transport/grpc/status/status.pb.h"
 
 namespace synnax::status::wire {
+namespace {
+/// @brief converts status to protobuf, with its display text as valid UTF-8, since
+/// protobuf refuses a string that is not. The key and the owner stay exact.
+std::pair<::service::status::pb::Status, x::errors::Error>
+encode(const Status<x::json::json> &status) {
+    auto [pb, err] = status.to_proto();
+    if (err) return {{}, err};
+    pb.set_name(x::json::display_text(status.name));
+    pb.set_message(x::json::display_text(status.message));
+    pb.set_description(x::json::display_text(status.description));
+    return {std::move(pb), x::errors::NIL};
+}
+}
+
 x::errors::Error set(SetClient &client, Status<x::json::json> &status) {
     grpc::status::SetRequest req;
-    auto [pb, pb_err] = status.to_proto();
+    auto [pb, pb_err] = encode(status);
     if (pb_err) return pb_err;
     *req.add_statuses() = std::move(pb);
     auto [res, err] = client.send("/status/set", req);
@@ -42,7 +56,7 @@ set(SetClient &client, std::vector<Status<x::json::json>> &statuses) {
     grpc::status::SetRequest req;
     req.mutable_statuses()->Reserve(static_cast<int>(statuses.size()));
     for (const auto &s: statuses) {
-        auto [pb, pb_err] = s.to_proto();
+        auto [pb, pb_err] = encode(s);
         if (pb_err) return {0, {pb_err, "status " + s.key + ": " + pb_err.data()}};
         *req.add_statuses() = std::move(pb);
     }

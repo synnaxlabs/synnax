@@ -192,4 +192,47 @@ TEST(StatusWireTest, RetrieveTypedDetails) {
     EXPECT_EQ(got[0].key, s.key);
     EXPECT_EQ(got[0].labels, s.labels);
 }
+
+/// @brief it should send the name, message, and description of a status as valid UTF-8,
+/// alone and in a batch.
+TEST(StatusWireTest, SetReplacesInvalidUTF8) {
+    auto s = sample(x::json::json());
+    s.name = "Pump \xFF";
+    s.message = "Read caf\xE9 failed";
+    s.description = "Tank \xC3\xA9 \xFF";
+    const auto res = echo({ASSERT_NIL_P(sample(x::json::json()).to_proto())});
+    auto set = std::make_shared<MockSet>(
+        std::vector{res, res},
+        std::vector{x::errors::NIL, x::errors::NIL}
+    );
+    std::vector batch{s};
+    ASSERT_NIL(client_of(set).set(s));
+    ASSERT_NIL(client_of(set).set(batch));
+    ASSERT_EQ(set->requests.size(), 2);
+    for (const auto &req: set->requests) {
+        ASSERT_EQ(req.statuses_size(), 1);
+        EXPECT_EQ(req.statuses(0).name(), "Pump \xEF\xBF\xBD");
+        EXPECT_EQ(req.statuses(0).message(), "Read caf\xEF\xBF\xBD failed");
+        EXPECT_EQ(req.statuses(0).description(), "Tank \xC3\xA9 \xEF\xBF\xBD");
+    }
+}
+
+/// @brief it should send the message of a set by key or name as valid UTF-8.
+TEST(StatusWireTest, SetByKeyOrNameReplacesInvalidUTF8) {
+    auto set = std::make_shared<freighter::testutil::UnaryClient<
+        grpc::status::SetByKeyOrNameRequest,
+        grpc::status::SetByKeyOrNameResponse>>(
+        grpc::status::SetByKeyOrNameResponse(),
+        x::errors::NIL
+    );
+    const Client client(nullptr, nullptr, nullptr, set);
+    ASSERT_NIL_P(client.set_by_key_or_name(
+        "pump",
+        "Bad \xFF",
+        VARIANT_WARNING,
+        x::telem::Timestamp(1)
+    ));
+    ASSERT_EQ(set->requests.size(), 1);
+    EXPECT_EQ(set->requests[0].message(), "Bad \xEF\xBF\xBD");
+}
 }
