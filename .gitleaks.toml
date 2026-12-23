@@ -20,7 +20,6 @@ paths = [
     '''^freighter/cpp/grpc/(mock|testutil)/test_(leaf_)?key\.pem$''',
     '''^freighter/cpp/grpc/testutil/test_ml_dsa_(signed_rsa_)?leaf_key\.pem$''',
     '''^freighter/cpp/grpc/testutil/test_rsa_signed_ml_dsa_leaf_key\.pem$''',
-    '''^driver/websocket/testutil/testutil\.h$''',
     '''^core/pkg/service/driver/testdata/critical_extension_key\.pem$''',
     '''^console/src-tauri/testdata/test_key\.pem$''',
     '''^core/pkg/service/certificate/testdata/rsa1024_key\.pem$''',
@@ -78,9 +77,12 @@ regexes = [
 ]
 
 [[allowlists]]
-description = "Throwaway RSA keys that only the X.509 specs read."
+description = "Throwaway keys in the C++ source of the X.509 and WebSocket specs."
 targetRules = ["private-key"]
-paths = ['''^x/cpp/x509/x509_test\.cpp$''']
+paths = [
+    '''^driver/websocket/testutil/testutil\.h$''',
+    '''^x/cpp/x509/x509_test\.cpp$''',
+]
 
 [[allowlists]]
 description = "Made-up logins in the curl commands that the parser specs read."
