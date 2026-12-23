@@ -65,8 +65,7 @@ func treeOf(dir string) map[string]string {
 }
 
 // openHookFS calls hook before each open of the file name with all the bits of flag.
-// The
-// name ends the path of the file.
+// name is a path from the Cesium directory of the data, not of a backup.
 type openHookFS struct {
 	xfs.FS
 	dir, name string
@@ -85,7 +84,8 @@ func (f openHookFS) Sub(dir string) (xfs.FS, error) {
 
 func (f openHookFS) Open(name string, flag int) (xfs.File, error) {
 	file := path.Join(f.dir, name)
-	if strings.HasSuffix(file, "/cesium/"+f.name) && flag&f.flag == f.flag {
+	live := !strings.Contains(file, "/backups/")
+	if live && strings.HasSuffix(file, "/cesium/"+f.name) && flag&f.flag == f.flag {
 		f.hook()
 	}
 	return f.FS.Open(name, flag)
