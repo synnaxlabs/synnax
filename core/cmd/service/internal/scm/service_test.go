@@ -172,8 +172,7 @@ var _ = Describe("Service", func() {
 				users := MustSucceed(windows.CreateWellKnownSid(
 					windows.WinInteractiveSid,
 				))
-				old, _, err := read().DACL()
-				Expect(err).ToNot(HaveOccurred())
+				old, _ := MustSucceed2(read().DACL())
 				acl := MustSucceed(windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{{
 					AccessPermissions: access,
 					AccessMode:        mode,
