@@ -560,8 +560,7 @@ func (p *retirePass) warnExtra(ctx context.Context, copied, unread []string) err
 
 // lastStamp returns the time of the newest stored sample of the channel with key, or 0
 // when it has none. When storage cannot read it, lastStamp logs a warning with the
-// error
-// and returns 0, so that a start or an import does not fail on a damaged file.
+// error and returns 0, so that a damaged file does not stop the start of the Core.
 func lastStamp(
 	ctx context.Context,
 	ins alamos.Instrumentation,
