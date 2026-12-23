@@ -50,8 +50,7 @@ const isVideo = (request: SubscribeRequest): request is VideoRequest =>
 
 /**
  * A subscription that serves each channel through a points, plot, latest, or video
- * consumer.
- * Its change handlers run once per microtask, however many changes it holds.
+ * consumer. Its change handlers run once per microtask, however many changes it holds.
  */
 export class Handle implements Subscription {
   private request: SubscribeRequest | null = null;
