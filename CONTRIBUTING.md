@@ -10,8 +10,9 @@ design in the [RFCs](docs/tech/rfc), and code style in [AGENTS.md](AGENTS.md).
 
 `pnpm install` points Git at the hooks in `.githooks`. On each commit, the `pre-commit`
 hook runs `scripts/fix.sh --staged`, which adds copyright headers to the staged files,
-formats them, and stages the fixes. Skip it with `git commit --no-verify`. In a checkout
-made before the hooks, run `pnpm prepare` once. Hooks in `.git/hooks` no longer run;
+formats them, and stages the fixes. A commit that ends a merge fixes only the files that
+differ from both sides. Skip the hook with `git commit --no-verify`. In a checkout made
+before the hooks, run `pnpm prepare` once. Hooks in `.git/hooks` no longer run;
 `.githooks` holds the Git LFS hooks.
 
 ## Branches and pull requests
