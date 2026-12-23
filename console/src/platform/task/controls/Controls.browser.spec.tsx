@@ -140,7 +140,7 @@ describe("Controls disabled reason", () => {
   it("should say that a stopped task configures while it deploys", async () => {
     await renderInTaskFormWithClient(
       <Task.Controls.Controls configuring onDeploy={vi.fn()} onStop={vi.fn()} />,
-      { client, values: { key: "1" } },
+      { client, values: { key: "1", configHash: "edited" } },
     );
     await expectButtonTooltip("Deploy and start", "Configuring task");
   });
