@@ -247,7 +247,7 @@ var _ = Describe("Factory", func() {
 	// readConfig and writeConfig build a minimal task config on the cluster dev.
 	readConfig := func(ctx context.Context, dev kcluster.Key, autoStart bool) any {
 		GinkgoHelper()
-		_, data := createIndexed(ctx, telem.Float64T)
+		data := createChannel(ctx, telem.Float64T)
 		return kafka.ReadConfig{
 			AutoStart: autoStart,
 			Device:    &dev,
@@ -261,7 +261,7 @@ var _ = Describe("Factory", func() {
 	}
 	writeConfig := func(ctx context.Context, dev kcluster.Key, autoStart bool) any {
 		GinkgoHelper()
-		_, data := createIndexed(ctx, telem.Float64T)
+		data := createChannel(ctx, telem.Float64T)
 		m := jsonMessage(
 			"Setpoint", nil, jsonField("value", "/value", icd.FloatJSONField{}),
 		)
