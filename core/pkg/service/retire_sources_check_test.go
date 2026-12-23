@@ -328,7 +328,7 @@ func oldDirectory(
 		})).Data
 	}
 	size := uint32(ch.DataType.Density())
-	return oldlayout.Key{
+	key := oldlayout.Key{
 		Channel: oldlayout.Channel{
 			Name:     ch.Name,
 			DataType: ch.DataType,
@@ -337,8 +337,6 @@ func oldDirectory(
 			IsIndex:  ch.IsIndex,
 			Version:  3,
 		},
-		Counter: 1,
-		Files:   map[uint16][]byte{1: data},
 		Pointers: lo.Map(stamps, func(s telem.TimeStamp, i int) oldlayout.Pointer {
 			return oldlayout.Pointer{
 				Start:  s,
@@ -349,4 +347,9 @@ func oldDirectory(
 			}
 		}),
 	}
+	// A channel that no writer opened has no data file, and its counter is empty.
+	if len(stamps) > 0 {
+		key.Counter, key.Files = 1, map[uint16][]byte{1: data}
+	}
+	return key
 }
