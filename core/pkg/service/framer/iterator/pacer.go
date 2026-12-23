@@ -694,7 +694,7 @@ func (p *pacer) run(
 	return ok, err
 }
 
-// clearErr clears the errors of the pacer and of each clock, so that Close does not
+// clearErr clears the error of the pacer and of each clock, so that Close does not
 // return a fault that a seek or SetBounds has cleared. A clock keeps the error of a
 // read only when the pacer does, so a pacer with no error has no clock to clear.
 func (p *pacer) clearErr() {

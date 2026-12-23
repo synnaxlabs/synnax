@@ -267,16 +267,18 @@ Playback needs the last keyframe at or before a time (§4.3).
 
 Open: how a reader asks for it. By default, the camera task writes the time of each
 keyframe to a small channel of its own. `SeekLE` on that channel then finds a keyframe,
-with no iterator command for video and no change to the segments.
+with no iterator command for video and no change to the segments. The answer comes
+before Phase 12, which writes that channel. `last_key` has no reader without a keyframe
+seek, so if it passes the measurement below, it needs one that keeps principle 4.
 
 What each layout reads, at 10 Mbit/s and 30 fps, with a keyframe 10 times the size of
 another frame (calculated, not measured):
 
-| Job                                   | Plain variable trailer | With `last_key` |
-| ------------------------------------- | ---------------------- | --------------- |
-| Show an exact time, keyframe each 2 s | 1.5 MB                 | 1.4 MB          |
-| Show one keyframe, each 2 s           | 1.5 MB                 | 0.4 MB          |
-| Show one keyframe, each 10 s          | 6.5 MB                 | 0.4 MB          |
+| Job                                   | Plain trailer, a walk back | Plain trailer, a channel of keyframe times | With `last_key` |
+| ------------------------------------- | -------------------------- | ------------------------------------------ | --------------- |
+| Show an exact time, keyframe each 2 s | 1.5 MB                     | 1.4 MB                                     | 1.4 MB          |
+| Show one keyframe, each 2 s           | 1.5 MB                     | 0.4 MB                                     | 0.4 MB          |
+| Show one keyframe, each 10 s          | 6.5 MB                     | 0.4 MB                                     | 0.4 MB          |
 
 The layout is permanent once a stable release stores video, so Phase 11 measures it
 first, on footage from two real cameras. It ships only if 100 keyframes across an hour
