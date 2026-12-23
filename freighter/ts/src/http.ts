@@ -66,6 +66,7 @@ const UNREACHABLE_CODES = new Set([
   "ETIMEDOUT",
   "EPIPE",
   "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_PRX_CONN",
   "UND_ERR_SOCKET",
 ]);
 
@@ -74,8 +75,13 @@ const DENO_TCP_CONNECT_ERROR = "client error (Connect): tcp connect error";
 // Undici's ProxyAgent fails with this when the proxy cannot reach the target.
 const PROXY_TUNNEL_FAILURE = /^Proxy response \(50[234]\) !== 200 when HTTP Tunneling$/;
 
-// These codes come before the connection opens, so the request was never sent.
-const UNSENT_CODES = new Set(["ECONNREFUSED", "UND_ERR_CONNECT_TIMEOUT"]);
+// These codes come before the connection opens, so the request was never sent. Undici
+// gives UND_ERR_PRX_CONN when a proxy closes the connection before it opens the tunnel.
+const UNSENT_CODES = new Set([
+  "ECONNREFUSED",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_PRX_CONN",
+]);
 
 type CodedError = Error & { code?: unknown; errno?: unknown };
 

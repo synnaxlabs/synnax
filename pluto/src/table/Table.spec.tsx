@@ -97,10 +97,6 @@ describe("Table", () => {
   beforeEach(async () => {
     vi.stubGlobal("ResizeObserver", ImmediateResizeObserver);
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(RECT);
-    // Canvas.useRegion measures against the lower2d canvas and bails without it.
-    const canvas = document.createElement("div");
-    canvas.className = "pluto-canvas--lower2d";
-    document.body.appendChild(canvas);
     recorder = canvasTest.record();
     wrapper = await createAsyncSynnaxWrapper({
       client,
@@ -124,10 +120,7 @@ describe("Table", () => {
     await loadTable(wrapper, key);
   });
 
-  afterEach(() => {
-    vi.restoreAllMocks();
-    document.querySelector(".pluto-canvas--lower2d")?.remove();
-  });
+  afterEach(() => vi.restoreAllMocks());
 
   const renderTable = (centered: boolean) => {
     const Wrapped = (): ReactElement => (
@@ -487,6 +480,33 @@ describe("Table", () => {
       act(pressDelete);
       await act(async () => {});
       expect(c.getByText("before")).toBeTruthy();
+    });
+  });
+
+  describe("adding rows", () => {
+    it("should add a whole number of rows when the user types a fraction", async () => {
+      const c = render(
+        <Table.Suspended tableKey={key}>
+          <Table.Table editable visible />
+        </Table.Suspended>,
+        { wrapper },
+      );
+      const control = await waitFor(() => {
+        const el = c.container.querySelector<HTMLElement>(
+          ".pluto-table-frame__add-row",
+        );
+        if (el == null) throw new Error("the add row control did not render");
+        return el;
+      });
+      const input = control.querySelector("input");
+      const button = control.querySelector("button");
+      if (input == null || button == null) throw new Error("the control is incomplete");
+      fireEvent.change(input, { target: { value: "2.4" } });
+      fireEvent.blur(input);
+      fireEvent.click(button);
+      await waitFor(async () =>
+        expect((await client.tables.retrieve(key)).rows).toHaveLength(3),
+      );
     });
   });
 

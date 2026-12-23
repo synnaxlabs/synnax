@@ -370,15 +370,12 @@ describe("Write", () => {
     const doCmd = await client.channels.retrieve(doCh.cmdChannel);
     expect(doCmd.name).toBe(`${identifier}_DIO4_cmd`);
     expect(doCmd.dataType.toString()).toBe("uint8");
-    const doCmdIndex = await client.channels.retrieve(doCmd.index);
-    expect(doCmdIndex.name).toBe(`${identifier}_DIO4_cmd_time`);
     const doState = await client.channels.retrieve(doCh.stateChannel);
     expect(doState.name).toBe(`${identifier}_DIO4_state`);
     const aoCmd = await client.channels.retrieve(aoCh.cmdChannel);
     expect(aoCmd.dataType.toString()).toBe("float32");
 
     const updated = await LabJack.Device.retrieveTarget(client, dev.key);
-    expect(updated.properties.writeStateIndex).not.toBe(0);
     expect(updated.properties.DO.channels.DIO4).toEqual({
       command: doCh.cmdChannel,
       state: doCh.stateChannel,
@@ -387,11 +384,10 @@ describe("Write", () => {
       command: aoCh.cmdChannel,
       state: aoCh.stateChannel,
     });
-    const stateIndex = await client.channels.retrieve(
-      updated.properties.writeStateIndex,
-    );
-    expect(stateIndex.name).toBe(`${identifier}_write_state_time`);
-    expect(stateIndex.isIndex).toBe(true);
+    const aoState = await client.channels.retrieve(aoCh.stateChannel);
+    expect([doCmd, doState, aoCmd, aoState].map(({ index }) => index)).toEqual([
+      0, 0, 0, 0,
+    ]);
   });
 
   it("should honor custom command and state channel names", async () => {
@@ -409,8 +405,6 @@ describe("Write", () => {
     const [ch] = created.config.channels;
     const cmd = await client.channels.retrieve(ch.cmdChannel);
     expect(cmd.name).toBe(cmdName);
-    const cmdIndex = await client.channels.retrieve(cmd.index);
-    expect(cmdIndex.name).toBe(`${cmdName}_time`);
     const state = await client.channels.retrieve(ch.stateChannel);
     expect(state.name).toBe(stateName);
   });
@@ -453,9 +447,7 @@ describe("Write", () => {
     );
   });
 
-  // The command channels hold indexes of their own, so a new state index must leave
-  // them bound. Recreating them fails on their names, which they still hold.
-  it("should keep the command channels when the state index is recreated", async () => {
+  it("should keep the command channel when its state channel is created again", async () => {
     const dev = await createLabJackDevice(client);
     const config = createConfig(dev.key, [createDigitalWriteChannel("DIO4")]);
     const first = await deploy(config);
@@ -466,37 +458,23 @@ describe("Write", () => {
     // The Core refuses to delete a channel that the device holds, so clear it first.
     await LabJack.Device.writeProperties(client, dev.key, deployed.properties, {
       ...deployed.properties,
-      writeStateIndex: 0,
       DO: { channels: { DIO4: { command: original.cmdChannel, state: 0 } } },
     });
     await client.channels.delete(original.stateChannel);
-    await client.channels.delete(deployed.properties.writeStateIndex);
 
     const second = await deploy(config);
     expect(second.task.config.channels[0].cmdChannel).toBe(original.cmdChannel);
     expect(second.task.config.channels[0].stateChannel).not.toBe(original.stateChannel);
   });
 
-  it("should reuse the channels a device maps with no state index", async () => {
-    const stateIndex = await client.channels.create({
-      name: uniqueName("lj_state_time"),
-      dataType: "timestamp",
-      isIndex: true,
-    });
+  it("should keep its channels and give a new port new ones", async () => {
     const state = await client.channels.create({
       name: uniqueName("lj_state"),
       dataType: "uint8",
-      index: stateIndex.key,
-    });
-    const cmdIndex = await client.channels.create({
-      name: uniqueName("lj_cmd_time"),
-      dataType: "timestamp",
-      isIndex: true,
     });
     const cmd = await client.channels.create({
       name: uniqueName("lj_cmd"),
       dataType: "uint8",
-      index: cmdIndex.key,
     });
     const dev = await createLabJackDevice(client, {
       properties: {
@@ -504,12 +482,16 @@ describe("Write", () => {
       },
     });
     const { task: created } = await deploy(
-      createConfig(dev.key, [createDigitalWriteChannel("DIO4")]),
+      createConfig(dev.key, [
+        createDigitalWriteChannel("DIO4"),
+        createDigitalWriteChannel("DIO5"),
+      ]),
     );
-    expect(created.config.channels[0].cmdChannel).toBe(cmd.key);
-    expect(created.config.channels[0].stateChannel).toBe(state.key);
-    const updated = await LabJack.Device.retrieveTarget(client, dev.key);
-    expect(updated.properties.writeStateIndex).toBe(stateIndex.key);
+    const [dio4, dio5] = created.config.channels;
+    expect(dio4.cmdChannel).toBe(cmd.key);
+    expect(dio4.stateChannel).toBe(state.key);
+    const added = [dio5.cmdChannel, dio5.stateChannel];
+    expect(new Set([0, cmd.key, state.key, ...added]).size).toBe(5);
   });
 
   it("should show the names deploying gives each channel in the list", async () => {

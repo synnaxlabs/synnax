@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
@@ -257,7 +256,7 @@ var _ = Describe("NewClashMigration", func() {
 		text := []gorp.Migration{
 			v1.NameRuleMigration,
 			v1.NewClashMigration(host),
-			v1.NewCalculationTextMigration(parser.Config{}),
+			v1.CalculationTextMigration,
 		}
 		expressionOf := func(ctx context.Context, local v1.LocalKey) string {
 			GinkgoHelper()
@@ -307,11 +306,10 @@ var _ = Describe("NewClashMigration", func() {
 				}))
 			})
 
-		It("Should write the new name of a renamed channel in a folder that Arc "+
-			"cannot read bare yet", func(ctx SpecContext) {
+		It("Should write the new name of a renamed channel in a folder with a space, "+
+			"whose path a later pass writes", func(ctx SpecContext) {
 			// "pt" reads the user's channel, the higher key, and the built-in of the
-			// name in its folder takes the name from it. Until a bare name reads the
-			// top level, Arc reaches pt_2 in any folder.
+			// name in its folder takes the name from it.
 			builtin := channel(1, "pt", &first)
 			builtin.Internal = true
 			calc := channel(3, "doubled", nil)
@@ -384,18 +382,16 @@ var _ = Describe("TextRename", func() {
 		ctx SpecContext,
 	) {
 		stage(ctx, v1.StagedRename{ID: id(3), From: "Metrics"})
-		rename := MustSucceed(v1.TextRename(
+		Expect(v1.TextRename(
 			db,
 			named(map[v1.Key]string{3: "Metrics_2", 7: "Metrics"}),
-		))
-		_, ok := rename.Rename("Metrics")
-		Expect(ok).To(BeFalse())
+		)).To(BeNil())
 	})
 
 	It("Should map a name by the bytes that each channel held before the upgrade",
 		func(ctx SpecContext) {
 			// v0.62 bound the NFD form to the channel that held it, which the upgrade
-			// renamed. The NFC form reads the channel that keeps it.
+			// renamed. The NFC form reads the channel that keeps it, in quotes.
 			stage(ctx, v1.StagedRename{ID: id(3), From: "cafe\u0301"})
 			rename := MustSucceed(v1.TextRename(
 				db,
@@ -404,8 +400,9 @@ var _ = Describe("TextRename", func() {
 			to, ok := rename.Rename("cafe\u0301")
 			Expect(ok).To(BeTrue())
 			Expect(to).To(Equal("cafe_2"))
-			_, ok = rename.Rename("café")
-			Expect(ok).To(BeFalse())
+			to, ok = rename.Rename("café")
+			Expect(ok).To(BeTrue())
+			Expect(to).To(Equal("café"))
 		})
 
 	It("Should map no name that only a folder held", func(ctx SpecContext) {
@@ -413,9 +410,7 @@ var _ = Describe("TextRename", func() {
 			ID:   resource.ID{Type: resource.TypeGroup, Key: uuid.New().String()},
 			From: "Rigs",
 		})
-		rename := MustSucceed(v1.TextRename(db, named(map[v1.Key]string{3: "pt"})))
-		_, ok := rename.Rename("Rigs")
-		Expect(ok).To(BeFalse())
+		Expect(v1.TextRename(db, named(map[v1.Key]string{3: "pt"}))).To(BeNil())
 	})
 
 	It("Should find no channel by key", func(ctx SpecContext) {

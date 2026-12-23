@@ -16,6 +16,21 @@ import { Primitive } from "@/schematic/node/common/primitive";
 
 const ACTIVE = "active";
 
+/** VALUE is the key of the number state of a reading, charge, or position. */
+export const VALUE = "value";
+
+/** VALUE_STATES holds the number state of VALUE, from 0 to 100. */
+export const VALUE_STATES: schematic.symbol.State[] = [
+  { type: "number", key: VALUE, name: "Value", bounds: { lower: 0, upper: 100 } },
+];
+
+/** @returns a condition that holds while the active state is value. */
+export const whenActive = (value: number): schematic.symbol.Condition => ({
+  type: "equals",
+  state: ACTIVE,
+  values: [value],
+});
+
 // The root of each built-in drawing carries its stroke width, so a copy draws as wide.
 const STROKE_WIDTH = 2;
 
@@ -49,25 +64,66 @@ const FAMILIES = {
 } as const satisfies Record<string, Family>;
 
 /**
- * MUTED maps the enumeration of each family of driven equipment to the value of its
- * entry at rest: a shut valve, or a stopped pump. Equipment at rest draws muted, in the
- * theme's line gray, unless its entry has a color of its own.
+ * AT_REST maps the enumeration of each family of driven equipment to the value of its
+ * entry at rest: a shut valve, or a stopped pump. Equipment whose channel has no data
+ * draws at rest.
  */
-export const MUTED: ReadonlyMap<string, number> = new Map([
+export const AT_REST: ReadonlyMap<string, number> = new Map([
   [FAMILIES.valve.enumeration, 0],
   [FAMILIES.normallyOpenValve.enumeration, 1],
   [FAMILIES.pump.enumeration, 0],
 ]);
 
+const BUILTIN_ENUMERATIONS: ReadonlySet<string> = new Set(
+  Object.values(FAMILIES).map(({ enumeration }) => enumeration),
+);
+
 /**
- * VALVES holds the enumerations of the built-in valve families. A built-in valve whose
- * state has no source shows no state unless its node sets its default, so it draws
- * hollow in its color.
+ * @param state - The state with the bindings of its node.
+ * @param own - The same state of the drawing. The default of a node is only a look, so
+ * it never says what rest is.
+ * @returns the value of an enumeration state at rest: that of its family of equipment,
+ * 0 for a built-in switch or light, or the default of the drawing for any other.
  */
-export const VALVES: ReadonlySet<string> = new Set([
+export const restOf = (
+  { enumeration }: schematic.symbol.EnumerationState,
+  own: schematic.symbol.EnumerationState,
+): number => {
+  if (enumeration == null || !BUILTIN_ENUMERATIONS.has(enumeration)) return own.default;
+  return AT_REST.get(enumeration) ?? 0;
+};
+
+const VALVES: ReadonlySet<string> = new Set([
   FAMILIES.valve.enumeration,
   FAMILIES.normallyOpenValve.enumeration,
 ]);
+
+// The enumeration of each family whose readout shows while its node stores no choice.
+const SHOWN_READOUTS: ReadonlySet<string> = new Set([
+  FAMILIES.valve.enumeration,
+  FAMILIES.normallyOpenValve.enumeration,
+]);
+
+/**
+ * @returns whether the readout of state shows while its node stores no choice. The
+ * state of a valve and a rate show. Every other readout hides, such as the state of an
+ * on/off pump, whose motion shows it, or of a switch, a contact, a light, or a custom
+ * enumeration. state is the drawing's own, so a node that picks another enumeration
+ * keeps the default of its drawing.
+ */
+export const showsReadoutByDefault = (state: schematic.symbol.State): boolean =>
+  state.type === "number" ||
+  (state.enumeration != null && SHOWN_READOUTS.has(state.enumeration));
+
+/**
+ * @returns whether state reads the enumeration of a built-in valve family. A built-in
+ * valve whose state has no source shows no state unless its node sets its default, so
+ * it draws hollow in its color.
+ */
+export const isValve = (state: schematic.symbol.State): boolean =>
+  state.type === "enumeration" &&
+  state.enumeration != null &&
+  VALVES.has(state.enumeration);
 
 /** FamilyKey names the states and commands that one kind of equipment shares. */
 export type FamilyKey = keyof typeof FAMILIES;
@@ -95,7 +151,7 @@ export const createFillLook = (
 ): schematic.symbol.Look => ({
   key: part ?? "fill",
   part,
-  when: { type: "equals", state: ACTIVE, values: [value] },
+  when: whenActive(value),
   fill: ENTRY,
 });
 
@@ -112,7 +168,7 @@ export const DETAIL_LINES: Pick<schematic.symbol.Spec, "parts" | "looks"> = {
     {
       key: "detail",
       part: "detail",
-      when: { type: "equals", state: ACTIVE, values: [1] },
+      when: whenActive(1),
       stroke: { type: "contrast", state: ACTIVE },
     },
   ],

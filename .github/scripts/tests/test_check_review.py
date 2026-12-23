@@ -7,13 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env
 
 SCRIPT = Path(__file__).resolve().parents[1] / "check_review.sh"
 
@@ -48,11 +47,7 @@ class Harness:
 
     def __init__(self, path: Path) -> None:
         self.gh = FakeGH(path)
-        self.env = {
-            **os.environ,
-            "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-        }
+        self.env = stub_env(self.gh.bin_dir, GITHUB_REPOSITORY="synnaxlabs/synnax")
         self.node: dict[str, Any] = {}
         self.bodies: list[dict[str, Any]] = []
         self.answers([])
@@ -120,11 +115,15 @@ class Harness:
         """Sets the Sedosaur Review check runs of a commit."""
         self.gh.serve(f"api */commits/{sha}/check-runs*", {"check_runs": list(runs)})
 
-    def report(self) -> tuple[str, str, str]:
-        """Runs the script and returns the (state, description, head) it reports."""
-        result = subprocess.run(
+    def execute(self) -> subprocess.CompletedProcess[str]:
+        """Runs the script on pull request 42."""
+        return subprocess.run(
             [str(SCRIPT), "42"], env=self.env, capture_output=True, text=True
         )
+
+    def report(self) -> tuple[str, str, str]:
+        """Runs the script and returns the (state, description, head) it reports."""
+        result = self.execute()
         assert result.returncode == 0, result.stderr
         state, description, head = result.stdout.rstrip("\n").split("\t")
         return state, description, head
@@ -327,9 +326,7 @@ class TestFork:
 
     def test_fails_loud_when_the_reviews_cannot_be_read(self, harness: Harness) -> None:
         harness.gh.fail("api */pulls/42/reviews*", "HTTP 404", times=1)
-        result = subprocess.run(
-            [str(SCRIPT), "42"], env=harness.env, capture_output=True, text=True
-        )
+        result = harness.execute()
         assert result.returncode != 0
         assert result.stdout == ""
 
@@ -337,9 +334,7 @@ class TestFork:
         self, harness: Harness
     ) -> None:
         harness.gh.fail("api */collaborators/maintainer/permission", "HTTP 403")
-        result = subprocess.run(
-            [str(SCRIPT), "42"], env=harness.env, capture_output=True, text=True
-        )
+        result = harness.execute()
         assert result.returncode != 0
         assert result.stdout == ""
 
@@ -504,6 +499,7 @@ class TestReviewBodies:
     @pytest.fixture(autouse=True)
     def agent(self, harness: Harness) -> None:
         harness.pull(AGENT)
+        TestFork.permission(harness, "maintainer", "write")
 
     def test_passes_without_a_body(self, harness: Harness) -> None:
         assert harness.run() == ("success", "Sedosaur scored the head 5/5")
@@ -524,6 +520,11 @@ class TestReviewBodies:
         assert harness.run()[1].startswith(
             "waiting for agent answers to review bodies: 2 "
         )
+
+    def test_passes_a_body_without_write_access(self, harness: Harness) -> None:
+        TestFork.permission(harness, "reader", "read")
+        harness.review_bodies(body(login="reader"))
+        assert harness.run() == ("success", "Sedosaur scored the head 5/5")
 
     def test_passes_once_an_agent_answers(self, harness: Harness) -> None:
         harness.review_bodies(body())
@@ -561,17 +562,13 @@ class TestReviewBodies:
         harness.review_bodies(body())
         harness.gh.fail("api */issues/42/comments*", "HTTP 502", times=9)
         harness.env["GH_API_RETRY_DELAY"] = "0"
-        result = subprocess.run(
-            [str(SCRIPT), "42"], env=harness.env, capture_output=True, text=True
-        )
+        result = harness.execute()
         assert result.returncode != 0
         assert result.stdout == ""
 
     def test_fails_loud_when_the_agent_gate_cannot_read(self, harness: Harness) -> None:
         harness.gh.fail("api */pulls/42", "HTTP 502", times=9)
         harness.env["GH_API_RETRY_DELAY"] = "0"
-        result = subprocess.run(
-            [str(SCRIPT), "42"], env=harness.env, capture_output=True, text=True
-        )
+        result = harness.execute()
         assert result.returncode != 0
         assert result.stdout == ""

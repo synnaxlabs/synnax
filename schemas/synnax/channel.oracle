@@ -70,9 +70,8 @@ Tombstone struct {
 Channel struct {
     name        string              {
         @doc value    """
-            is the human-readable channel name. It must start with a letter or
-            underscore and contain only letters, digits, and underscores. Names are not
-            guaranteed to be unique across channels.
+            is the human-readable channel name. It can hold any visible text, but no '.'
+            and no invisible character. A name is unique in its group.
         """
         @index sorted
         @search

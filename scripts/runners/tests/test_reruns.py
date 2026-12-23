@@ -12,10 +12,8 @@ from pathlib import Path
 import pytest
 import synnax as sy
 
-from common import Channels
-from conftest import Client, Clock, Server, github
+from conftest import Client, Clock, Server, disabled_log, github
 from github import API, REPO
-from log import Log
 from reruns import CHECK_INTERVAL, Reruns, outside
 
 RUNNER = "ubuntu-build-bot-i-00cd"
@@ -52,9 +50,7 @@ def state(tmp_path: Path) -> Path:
 
 
 def create(client: Client, server: Server, state: Path) -> Reruns:
-    log = Log(
-        client=client, channels=Channels(client=client, enabled=False), channel="log"
-    )
+    log = disabled_log(client)
     return Reruns(github=github(server), log=log, path=state)
 
 

@@ -86,9 +86,9 @@ describe("ICD data types", () => {
   );
 
   it.each(casesOf(table.indexes))(
-    "should report whether a read can index on a $format field $field",
+    "should report whether a read can take its time from a $format field $field",
     ({ format, field, accepted }) => {
-      expect(ICD.isIndexable(fieldOf(format, field))).toBe(accepted);
+      expect(ICD.givesTime(fieldOf(format, field))).toBe(accepted);
     },
   );
 

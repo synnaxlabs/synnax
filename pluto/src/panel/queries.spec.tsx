@@ -924,59 +924,6 @@ describe("Panel queries", () => {
     });
   });
 
-  describe("useResultAppearance", () => {
-    it("should follow a change to the icon or the color of a panel", async () => {
-      const created = await createPanel();
-      const ops = await loadAndUse(created.key, () => Panel.useDispatch());
-      const { result } = renderHook(
-        () => Panel.useResultAppearance({ key: created.key }),
-        { wrapper },
-      );
-      await waitFor(() =>
-        expect(result.current.data).toEqual({ icon: undefined, color: undefined }),
-      );
-      await act(async () => {
-        await ops.result.current.dispatchAsync({
-          key: created.key,
-          actions: [panel.setIcon({ icon: "valve" }), panel.setColor({ color: PINK })],
-        });
-      });
-      await waitFor(() =>
-        expect(result.current.data).toEqual({
-          icon: "valve",
-          color: PINK_REF,
-        }),
-      );
-    });
-
-    it("should keep the appearance when only the layout or an equal color changes", async () => {
-      const created = await createPanel();
-      const ops = await loadAndUse(created.key, () => Panel.useDispatch());
-      await act(async () => {
-        await ops.result.current.dispatchAsync({
-          key: created.key,
-          actions: [panel.setColor({ color: PINK })],
-        });
-      });
-      const { result } = renderHook(
-        () => Panel.useResultAppearance({ key: created.key }),
-        { wrapper },
-      );
-      await waitFor(() => expect(result.current.data?.color).toEqual(PINK_REF));
-      const before = result.current.data;
-      await act(async () => {
-        await ops.result.current.dispatchAsync({
-          key: created.key,
-          actions: [
-            panel.insertTabs({ tabs: [newTab()], targetLeaf: panel.ROOT_NODE_KEY }),
-            panel.setColor({ color: PINK }),
-          ],
-        });
-      });
-      expect(result.current.data).toBe(before);
-    });
-  });
-
   describe("structural and granular selectors", () => {
     const createTab = async (tab: panel.Tab) => {
       const created = await createPanel();

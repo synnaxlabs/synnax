@@ -49,6 +49,7 @@ const createStreamedClient = async (recordCap?: number) => {
     unary,
     file: new HTTPClient({ endpoint: coreURL, codec: binary.JSON_CODEC }),
     retrieveChannels: async () => [],
+    retrieveTopLevel: async () => [],
   });
   const statuses = new status.Client({ unary, cache });
   const tasks = new task.Client({ unary, framer: frames, cache, statuses });
@@ -137,7 +138,6 @@ describe("task.Client", () => {
     const untyped = (tasks: task.Client, config: record.Unknown): task.Task =>
       tasks.sugar({
         key: KEY,
-        rack: 0,
         name: "alert",
         type: "pagerduty_alert",
         config,

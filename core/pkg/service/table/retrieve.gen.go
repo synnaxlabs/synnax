@@ -13,6 +13,7 @@ package table
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	"github.com/synnaxlabs/gorp"
@@ -46,6 +47,7 @@ type indexes struct {
 	rowsCellsConfigTextColorKey      *gorp.KeyReference[Key, *Table, color.Key]
 	rowsCellsConfigChannel           *gorp.KeyReference[Key, *Table, channel.Key]
 	rowsCellsConfigStalenessColorKey *gorp.KeyReference[Key, *Table, color.Key]
+	rowsCellsConfigSparklineChannels *gorp.KeyReference[Key, *Table, channel.Key]
 	search                           *gorp.SearchIndex[Key, *Table]
 }
 
@@ -605,6 +607,84 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
+		rowsCellsConfigSparklineChannels: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Table, channel.Key]{
+			Name:     "rows.cells.config.sparkline.channels",
+			Table:    "channel",
+			OnDelete: gorp.Weak,
+			Kind:     gorp.Use,
+			Tag:      1, // direction read
+			Targets: func(e *Table) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Rows {
+					for _, v2 := range v1.Cells {
+						switch v3 := v2.Config.Variant.(type) {
+						case ValueCellConfig:
+							for _, k4 := range v3.Sparkline.Channels {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Rows))
+								}
+								targets = append(targets, k4)
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Table, t channel.Key) []string {
+				for i13, v14 := range e.Rows {
+					for i15, v16 := range v14.Cells {
+						switch v17 := v16.Config.Variant.(type) {
+						case ValueCellConfig:
+							for i18, k19 := range v17.Sparkline.Channels {
+								if k19 == t {
+									return []string{"rows", strconv.Itoa(i13), "cells", strconv.Itoa(i15), "config", "sparkline", "channels", strconv.Itoa(i18)}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Table, t channel.Key) {
+				for i5 := range e.Rows {
+					for i6 := range e.Rows[i5].Cells {
+						switch v7 := e.Rows[i5].Cells[i6].Config.Variant.(type) {
+						case ValueCellConfig:
+							v7.Sparkline.Channels = slices.DeleteFunc(v7.Sparkline.Channels, func(k8 channel.Key) bool {
+								return k8 == t
+							})
+							e.Rows[i5].Cells[i6].Config.Variant = v7
+						}
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i9 := range e.Rows {
+					for i10 := range e.Rows[i9].Cells {
+						switch v11 := e.Rows[i9].Cells[i10].Config.Variant.(type) {
+						case ValueCellConfig:
+							v11.Sparkline.Channels = gorp.RetargetEach(
+								v11.Sparkline.Channels,
+								to,
+								func(k12 channel.Key) channel.Key {
+									return k12
+								},
+								func(k12 *channel.Key, t channel.Key) {
+									*k12 = t
+								},
+							)
+							e.Rows[i9].Cells[i10].Config.Variant = v11
+						}
+					}
+				}
+				return nil
+			},
+		}),
 		search: gorp.NewSearchIndex[Key, *Table](
 			"search",
 			func(e *Table) []string {
@@ -633,6 +713,7 @@ func (i indexes) references() []gorp.Reference[Key, *Table] {
 		i.rowsCellsConfigTextColorKey,
 		i.rowsCellsConfigChannel,
 		i.rowsCellsConfigStalenessColorKey,
+		i.rowsCellsConfigSparklineChannels,
 	}
 }
 

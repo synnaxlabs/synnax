@@ -63,8 +63,6 @@ export interface LineZ extends LineZSchema {}
 export const lineZ: LineZ = lineZSchema;
 export interface Line extends z.infer<typeof lineZ> {}
 const readChannelsZSchema = z.object({
-  /** index is the index channel of the message's fields. */
-  index: channel.keyZ.default(0),
   /**
    * channels maps the pointer of each JSON field, and the key of each other field, to
    * the channel that holds it.

@@ -142,6 +142,27 @@ describe("caseconv", () => {
       ]);
     });
   });
+  describe("inherited key names", () => {
+    const schema = z.object({ sampleRate: z.number() });
+
+    it("should convert keys that name Object.prototype members", () => {
+      const input = { sample_rate: 1, constructor: 2, to_string: 3, value_of: 4 };
+      expect(caseconv.snakeToCamel(input, { schema })).toEqual({
+        sampleRate: 1,
+        constructor: 2,
+        toString: 3,
+        valueOf: 4,
+      });
+    });
+
+    it("should convert a path segment that names an Object.prototype member", () => {
+      const { path } = caseconv.snakeToCamelPath(["has_own_property", "inner_key"], {
+        schema,
+      });
+      expect(path).toEqual(["hasOwnProperty", "innerKey"]);
+    });
+  });
+
   describe("preserveKeys", () => {
     const configZ = z.object({
       variant: z.string(),

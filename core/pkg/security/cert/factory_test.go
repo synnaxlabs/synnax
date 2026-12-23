@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -215,6 +216,24 @@ var _ = Describe("Factory", func() {
 			Expect(f.CreateCAPairIfMissing()).To(Succeed())
 			after, _ := MustSucceed2(f.Loader.LoadCAPair())
 			Expect(after.Equal(before)).To(BeTrue())
+		})
+		It("Should create one pair when called from many goroutines at once", func() {
+			for range 10 {
+				f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+					FS:      MustSucceed(xfs.Default.Sub(GinkgoT().TempDir())),
+					KeySize: testutil.SmallKeySize,
+				}))
+				var wg sync.WaitGroup
+				for range 8 {
+					wg.Go(func() {
+						defer GinkgoRecover()
+						Expect(f.CreateCAPairIfMissing()).To(Succeed())
+					})
+				}
+				wg.Wait()
+				Expect(f.Loader.LoadCAPair()).Error().ToNot(HaveOccurred())
+				Expect(f.Loader.LoadCAs()).To(HaveLen(1))
+			}
 		})
 	})
 	Describe("Node Generation", func() {

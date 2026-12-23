@@ -39,9 +39,8 @@ type CommandStatePair = v1.CommandStatePair
 // cluster-routing metadata. This type is used internally by the server; clients should
 // use APIChannel instead.
 type Channel struct {
-	// Name is the human-readable channel name. It must start with a letter or
-	// underscore and contain only letters, digits, and underscores. Names are not
-	// guaranteed to be unique across channels.
+	// Name is the human-readable channel name. It can hold any visible text, but no '.'
+	// and no invisible character. A name is unique in its group.
 	Name string `json:"name" msgpack:"name"`
 	// Leaseholder is the node that holds the lease for this channel and is authorized
 	// to accept writes.

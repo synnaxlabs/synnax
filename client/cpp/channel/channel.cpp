@@ -17,6 +17,9 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/strings/strings.h"
 
+#include "core/pkg/api/channel/pb/channel.pb.h"
+#include "core/pkg/transport/grpc/channel/channel.pb.h"
+
 namespace synnax::channel {
 x::errors::Error Client::create(Channel &channel) const {
     auto req = grpc::channel::CreateRequest();
@@ -30,22 +33,6 @@ x::errors::Error Client::create(Channel &channel) const {
     if (parse_err) return parse_err;
     channel = ch;
     return x::errors::NIL;
-}
-
-std::pair<Channel, x::errors::Error> Client::create(
-    const std::string &name,
-    const x::telem::DataType &data_type,
-    const Key index,
-    const bool is_index
-) const {
-    auto ch = Channel{
-        .name = name,
-        .data_type = data_type,
-        .is_index = is_index,
-        .index = index,
-    };
-    auto err = create(ch);
-    return {ch, err};
 }
 
 std::pair<Channel, x::errors::Error> Client::create(

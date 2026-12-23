@@ -12,19 +12,37 @@ import * as z from "zod";
 
 import { type Key, type Payload, payloadZ } from "@/channel/types.gen";
 
-/** Contains parameters for creating a new channel. Only the Core sets builtin. */
-export type New = Omit<z.input<typeof payloadZ>, "builtin">;
-
-/** One or many channels, named by key or by name. */
-export type PrimitiveParams = Key | string | Key[] | string[];
-
 /**
- * Zod schema for {@link Params}, resolving every form to an array of lookups. A string
- * stays a string for the Core to read.
+ * Zod schema for {@link New}. It refuses a field that the Core sets, and any other
+ * field it does not know.
  */
+export const newZ = z.strictObject(
+  payloadZ.pick({
+    name: true,
+    leaseholder: true,
+    dataType: true,
+    virtual: true,
+    concurrency: true,
+    group: true,
+    description: true,
+  }).shape,
+);
+
+/** The properties of a new channel. */
+export type New = z.input<typeof newZ>;
+
+/** A channel as a caller names it: a key, or a path that the Core reads. */
+export type Lookup = Key | string;
+
+/** Zod schema for {@link Lookup}. A string stays a string for the Core to read. */
+export const lookupZ = z.union([z.uint32(), payloadZ.shape.name]);
+
+/** One or many channels, each named by key or by path. */
+export type PrimitiveParams = Lookup | Lookup[];
+
+/** Zod schema for {@link Params}, resolving every form to an array of lookups. */
 export const paramsZ = z.union([
-  zod.toArray(z.uint32()),
-  zod.toArray(payloadZ.shape.name),
+  zod.toArray(lookupZ),
   zod.toArray(payloadZ).transform((p) => p.map((c) => c.key)),
 ]);
 /** Anything that names one or many channels. */
@@ -32,18 +50,16 @@ export type Params = PrimitiveParams | Payload | Payload[];
 
 const CHAR_REGEX = /[a-zA-Z0-9_]/;
 
-const VALID_NAME_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
-
-/** @returns whether name is a valid channel name. */
-export const isValidName = (name: string): boolean => VALID_NAME_PATTERN.test(name);
+const IDENTIFIER_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 
 /**
- * Rewrites a channel name into a valid identifier, replacing every other character with
- * an underscore and prefixing a leading digit.
+ * Rewrites text into an identifier, a channel name that Arc reads without quotes. It
+ * replaces every other character with an underscore, and adds one before a leading
+ * digit.
  */
 export const escapeInvalidName = (name: string, changeEmptyToUnderscore = false) => {
   if (name === "") return changeEmptyToUnderscore ? "_" : "";
-  if (isValidName(name)) return name;
+  if (IDENTIFIER_PATTERN.test(name)) return name;
   // if it doesn't match, convert non-alphanumeric characters to underscores and prepend
   // an underscore if the first character is a digit
   let result = "";
@@ -61,18 +77,26 @@ export const escapeInvalidName = (name: string, changeEmptyToUnderscore = false)
 export const isCalculationReadable = ({ calculation }: Payload): boolean =>
   calculation != null;
 
-/** A channel as a caller names it: a key, or a path that the Core reads. */
-export type Lookup = Key | string;
-
 /**
- * @returns the lookup that the text names: a key when the text holds only digits and
- * the number fits a key, as the Core reads it, and a path otherwise.
+ * @returns the lookup that a property of a record names. JavaScript makes a number
+ * property a string, so text that holds only digits and fits a key is a key, and any
+ * other text is a path. Outside a record, a string is always a path.
  */
-export const lookupOf = (text: string): Lookup => {
+export const recordLookup = (text: string): Lookup => {
   if (!/^\d+$/.test(text)) return text;
   const key = Number(text);
   return key <= math.MAX_UINT32 ? key : text;
 };
+
+/** The lowest key that a channel can have: a key holds its Core above 20 bits. */
+export const MIN_KEY = 2 ** 20;
+
+/**
+ * @returns true when the clock of a series is a calculation's own, which is no channel.
+ * Such a clock gives each stamp one sample.
+ */
+export const isCalculationClock = (clock: number): boolean =>
+  clock > 0 && clock < MIN_KEY;
 
 /** @returns the lookup of each channel of params, in order. A payload gives its key. */
 export const lookups = (params: Params): Lookup[] =>

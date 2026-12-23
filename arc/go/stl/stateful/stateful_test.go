@@ -39,11 +39,11 @@ var _ = Describe("Vars", func() {
 	callU64 := func(ctx SpecContext, fn string, args ...uint64) uint64 {
 		return call(ctx, fn, args...)[0]
 	}
-	callF32 := func(ctx SpecContext, fn string, args ...uint64) float32 {
-		return testutil.AsF32(call(ctx, fn, args...)[0])
+	loadF32 := func(ctx SpecContext, args ...uint64) float32 {
+		return testutil.AsF32(call(ctx, "load_f32", args...)[0])
 	}
-	callF64 := func(ctx SpecContext, fn string, args ...uint64) float64 {
-		return testutil.AsF64(call(ctx, fn, args...)[0])
+	loadF64 := func(ctx SpecContext, args ...uint64) float64 {
+		return testutil.AsF64(call(ctx, "load_f64", args...)[0])
 	}
 
 	BeforeEach(func(ctx SpecContext) {
@@ -162,7 +162,7 @@ var _ = Describe("Vars", func() {
 		It("Should load and store f32", func(ctx SpecContext) {
 			mod.SetNodeKey("node1")
 			Expect(
-				callF32(ctx, "load_f32", testutil.U32(0), testutil.F32(3.14)),
+				loadF32(ctx, testutil.U32(0), testutil.F32(3.14)),
 			).To(Equal(float32(3.14)))
 			rt.CallVoid(
 				ctx,
@@ -172,7 +172,7 @@ var _ = Describe("Vars", func() {
 				testutil.F32(2.718),
 			)
 			Expect(
-				callF32(ctx, "load_f32", testutil.U32(0), testutil.F32(0)),
+				loadF32(ctx, testutil.U32(0), testutil.F32(0)),
 			).To(Equal(float32(2.718)))
 		})
 
@@ -188,7 +188,7 @@ var _ = Describe("Vars", func() {
 					testutil.F32(1.5),
 				)
 				Expect(
-					callF32(ctx, "load_f32", testutil.U32(0), testutil.F32(0)),
+					loadF32(ctx, testutil.U32(0), testutil.F32(0)),
 				).To(Equal(float32(1.5)))
 			},
 		)
@@ -196,7 +196,7 @@ var _ = Describe("Vars", func() {
 		It("Should load and store f64", func(ctx SpecContext) {
 			mod.SetNodeKey("node1")
 			Expect(
-				callF64(ctx, "load_f64", testutil.U32(0), testutil.F64(3.14159)),
+				loadF64(ctx, testutil.U32(0), testutil.F64(3.14159)),
 			).To(Equal(3.14159))
 			rt.CallVoid(
 				ctx,
@@ -206,7 +206,7 @@ var _ = Describe("Vars", func() {
 				testutil.F64(2.71828),
 			)
 			Expect(
-				callF64(ctx, "load_f64", testutil.U32(0), testutil.F64(0)),
+				loadF64(ctx, testutil.U32(0), testutil.F64(0)),
 			).To(Equal(2.71828))
 		})
 
@@ -222,7 +222,7 @@ var _ = Describe("Vars", func() {
 					testutil.F64(9.99),
 				)
 				Expect(
-					callF64(ctx, "load_f64", testutil.U32(0), testutil.F64(0)),
+					loadF64(ctx, testutil.U32(0), testutil.F64(0)),
 				).To(Equal(9.99))
 			},
 		)
@@ -657,10 +657,10 @@ var _ = Describe("Vars", func() {
 				callU64(ctx, "load_i64", testutil.U32(0), testutil.I64(207)),
 			).To(Equal(uint64(207)))
 			Expect(
-				callF32(ctx, "load_f32", testutil.U32(0), testutil.F32(20.5)),
+				loadF32(ctx, testutil.U32(0), testutil.F32(20.5)),
 			).To(Equal(float32(20.5)))
 			Expect(
-				callF64(ctx, "load_f64", testutil.U32(0), testutil.F64(21.5)),
+				loadF64(ctx, testutil.U32(0), testutil.F64(21.5)),
 			).To(Equal(21.5))
 			Expect(
 				callU32(ctx, "load_bool", testutil.U32(0), testutil.U32(0)),
