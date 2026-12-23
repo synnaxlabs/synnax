@@ -662,7 +662,6 @@ TEST(NodeTest, OmittedChannelHoldsThroughTwoOmissions) {
 TEST(NodeTest, NextReportsErrorOnWasmTrap) {
     const auto client = new_test_client();
 
-    auto idx_name = make_unique_channel_name("time");
     auto input_name = make_unique_channel_name("input");
     auto output_name = make_unique_channel_name("output");
 
@@ -818,7 +817,6 @@ TEST(NodeTest, IsOutputTruthyReturnsFalseForNonexistent) {
 TEST(NodeTest, IsOutputTruthyEvaluatesOutputValues) {
     const auto client = new_test_client();
 
-    auto idx_name = make_unique_channel_name("time");
     auto input_name = make_unique_channel_name("input");
     auto output_name = make_unique_channel_name("output");
 
@@ -1260,7 +1258,6 @@ func multi_config(a i32, b i32){c i32} i32 {
 TEST(NodeTest, StatefulVariablesAreIsolatedBetweenNodeInstances) {
     const auto client = new_test_client();
 
-    auto idx_name = make_unique_channel_name("time");
     auto trigger_name = make_unique_channel_name("trigger");
     auto output_a_name = make_unique_channel_name("output_a");
     auto output_b_name = make_unique_channel_name("output_b");
@@ -1665,7 +1662,6 @@ func read_chan(ch chan f32){trigger u8} f32 {
 TEST(NodeTest, StringChannelInputConvertedToHandles) {
     const auto client = new_test_client();
 
-    auto idx_name = make_unique_channel_name("time");
     auto input_name = make_unique_channel_name("str_input");
 
     auto input_ch = synnax::channel::Channel{
@@ -1733,7 +1729,6 @@ func str_len() {s str} i64 {
 TEST(NodeTest, NamedStringOutputMemoryLayout) {
     const auto client = new_test_client();
 
-    auto idx_name = make_unique_channel_name("time");
     auto input_name = make_unique_channel_name("input");
     auto label_out_name = make_unique_channel_name("label_out");
     auto value_out_name = make_unique_channel_name("value_out");
@@ -1822,7 +1817,6 @@ func labeler() {x i64} (label str, value i64) {
 TEST(NodeTest, StringChannelInputWithQualifiedStringLen) {
     const auto client = new_test_client();
 
-    auto idx_name = make_unique_channel_name("time");
     auto input_name = make_unique_channel_name("str_input");
 
     auto input_ch = synnax::channel::Channel{
@@ -1955,7 +1949,6 @@ TEST(NodeTest, FlowExpressionStringConcatDefaultOutput) {
 TEST(NodeTest, DISABLED_StringConcatWithChannelData) {
     const auto client = new_test_client();
 
-    auto idx_name = make_unique_channel_name("time");
     auto input_a_name = make_unique_channel_name("str_a");
     auto input_b_name = make_unique_channel_name("str_b");
 
@@ -2530,7 +2523,6 @@ func range_i16_only() i16 {
 TEST(ForLoopTest, DISABLED_StatefulAccumulationAcrossCalls) {
     const auto client = new_test_client();
 
-    auto idx_name = make_unique_channel_name("time");
     auto trigger_name = make_unique_channel_name("trigger");
 
     auto trigger_ch = synnax::channel::Channel{
