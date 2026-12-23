@@ -81,7 +81,7 @@ var _ = Describe("Keys", func() {
 	// the same after both opens.
 	sizeAfter := func(ctx SpecContext, fs xfs.FS) telem.Size {
 		GinkgoHelper()
-		var sizes []telem.Size
+		sizes := make([]telem.Size, 0, 2)
 		for range 2 {
 			db, closeDB := openConverted(
 				ctx, fs, cesium.WithErrorHandler(func(error) {}),
@@ -179,6 +179,44 @@ var _ = Describe("Keys", func() {
 	},
 		Entry("when it is the index file of an index", index, "index.domain"),
 		Entry("when it is the data file of an index", index, "1.domain"),
+	)
+
+	DescribeTable("Should give each channel a size above zero when an old file of a "+
+		"channel or of its index is unread", func(ctx SpecContext, unread string) {
+		mem := xfs.NewMem()
+		stamps := telem.NewSeriesSecondsTSV(1, 2, 3)
+		pointers := []oldlayout.Pointer{{
+			TimeRange: telem.SecondTS.Range(3*telem.SecondTS + 1),
+			File:      1,
+			Size:      uint32(len(stamps.Data)),
+		}}
+		data := oldlayout.Channel{Key: 2, Index: key, DataType: telem.Int64T}
+		for _, ch := range []oldlayout.Channel{index, data} {
+			Expect(oldlayout.Write(mem, oldlayout.Key{
+				Channel:  ch,
+				Counter:  1,
+				Pointers: pointers,
+				Files:    map[uint16][]byte{1: stamps.Data},
+			})).To(Succeed())
+		}
+		for range 2 {
+			db, closeDB := openConverted(
+				ctx,
+				unsteadyFS{FS: mem, name: unread},
+				cesium.WithErrorHandler(func(error) {}),
+			)
+			keys := MustSucceed(db.Keys())
+			Expect(keys).To(HaveLen(2))
+			for _, k := range keys {
+				Expect(k.Size).To(BeNumerically(">=", len(stamps.Data)))
+			}
+			closeDB()
+		}
+	},
+		Entry("when it is the index file of the index", "1/index.domain"),
+		Entry("when it is the data file of the index", "1/1.domain"),
+		Entry("when it is the index file of the channel", "2/index.domain"),
+		Entry("when it is the data file of the channel", "2/1.domain"),
 	)
 
 	It("Should return ErrDBClosed once the DB is closed", func(ctx SpecContext) {
