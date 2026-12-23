@@ -105,11 +105,14 @@ var _ = Describe("Index channels of v0.62 with no samples or empty data", func()
 			Entry(&ch).
 			Exec(ctx, n.DB)
 	}
+	// storedKeys returns the keys in storage that no delete has taken.
 	storedKeys := func(n testutil.Node) []cesium.ChannelKey {
 		GinkgoHelper()
-		return lo.Map(
+		return lo.FilterMap(
 			MustSucceed(n.Storage.TS.Keys()),
-			func(k cesium.StoredKey, _ int) cesium.ChannelKey { return k.Key },
+			func(k cesium.StoredKey, _ int) (cesium.ChannelKey, bool) {
+				return k.Key, !k.Deleted
+			},
 		)
 	}
 
@@ -117,7 +120,7 @@ var _ = Describe("Index channels of v0.62 with no samples or empty data", func()
 		Name: "lonely_time", DataType: telem.TimestampT, IsIndex: true,
 	}
 
-	It("Should delete a stored one with its directory", func(ctx SpecContext) {
+	It("Should delete a stored one and its storage", func(ctx SpecContext) {
 		l, n, key := upgrade(ctx, stored, false, nil, nil)
 		Expect(retrieve(ctx, l, n, key)).To(MatchError(query.ErrNotFound))
 		Eventually(func() []cesium.ChannelKey { return storedKeys(n) }).

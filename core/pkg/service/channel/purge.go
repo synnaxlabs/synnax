@@ -63,9 +63,9 @@ func Purge(
 	if err = checkClocks(stored, removed); err != nil {
 		return nil, err
 	}
-	// A purge runs with no channel service, so it gives storage the recorded indexes
-	// that the delete must not end as clocks.
-	if err = setRecordedClocks(ctx, db, ts); err != nil {
+	// A purge runs with no channel service, so it gives storage the recorded clocks
+	// that the delete must not end.
+	if _, err = setRecordedClocks(ctx, db, ts); err != nil {
 		return nil, err
 	}
 	if err = deleteKeys(ctx, db, ts, removed); err != nil {

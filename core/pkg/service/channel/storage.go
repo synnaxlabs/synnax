@@ -133,37 +133,68 @@ func unheld(
 	}), nil
 }
 
-// syncRecordedClocks gives storage the key of each index channel in the table, so no
-// writer takes one as the clock of a group with no index. recordedMu orders the calls,
-// so the last read of the table wins. A failed read logs its error and leaves the set
-// as it was.
+// syncRecordedClocks calls setRecordedClocks for the table of s. recordedMu orders the
+// calls, so the last read of the table wins. A failed read logs its error and leaves
+// the set as it was.
 func (s *Service) syncRecordedClocks(ctx context.Context) {
 	s.recordedMu.Lock()
 	defer s.recordedMu.Unlock()
-	if err := setRecordedClocks(ctx, s.db, s.cfg.TS); err != nil {
-		s.cfg.L.Error("failed to read the index channels for storage", zap.Error(err))
+	recorded, err := setRecordedClocks(ctx, s.db, s.cfg.TS)
+	if err != nil {
+		s.cfg.L.Error("failed to read the time channels for storage", zap.Error(err))
+		return
+	}
+	s.recorded = recorded
+}
+
+// forgetRecorded calls syncRecordedClocks when storage has one of keys as a recorded
+// clock. Call it once their records are gone and before a delete of their storage,
+// which must keep the stamps of each channel that one of them still times.
+func (s *Service) forgetRecorded(ctx context.Context, keys Keys) {
+	s.recordedMu.Lock()
+	recorded := slices.ContainsFunc(keys, s.recorded.Contains)
+	s.recordedMu.Unlock()
+	if recorded {
+		s.syncRecordedClocks(ctx)
 	}
 }
 
-// setRecordedClocks gives ts the storage key of each index channel in the table of db.
-// A failed read leaves the set of ts as it was.
-func setRecordedClocks(ctx context.Context, db *gorp.DB, ts *cesium.DB) error {
-	facts, err := IndexFacts(ctx, db)
+// setRecordedClocks gives ts the key of each stored channel in the table of db whose
+// samples can be the stamps of other channels, so no writer adds the stamps of its data
+// to one, and no delete of data takes samples of one. It returns the keys. A failed
+// read leaves the set of ts as it was.
+func setRecordedClocks(
+	ctx context.Context,
+	db *gorp.DB,
+	ts *cesium.DB,
+) (set.Set[Key], error) {
+	retired, err := RetiredClocks(ctx, db)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	keys := make([]cesium.ChannelKey, 0, len(facts))
-	for key, f := range facts {
-		if f.IsIndex && !f.Virtual && !key.Free() {
-			keys = append(keys, cesium.ChannelKey(key))
+	var channels []Channel
+	if err = gorp.BindValues(gorp.NewRetrieve[Key, *Channel](), &channels).
+		Exec(ctx, db); err != nil {
+		return nil, err
+	}
+	recorded := make(set.Set[Key])
+	for _, c := range channels {
+		// A channel that timed others keeps their stamps when its data type changes.
+		if _, timed := retired[c.Key()]; recordsClock(c) || timed && isStored(c) {
+			recorded.Add(c.Key())
 		}
 	}
-	ts.SetRecordedClocks(keys)
-	return nil
+	ts.SetRecordedClocks(Keys(recorded.Slice()).Uint32())
+	return recorded, nil
 }
 
-// recordsClock reports whether c is an index channel that storage holds.
-func recordsClock(c Channel) bool { return c.IsIndex && !c.Virtual && !c.Key().Free() }
+// isStored reports whether storage holds c.
+func isStored(c Channel) bool { return !c.Virtual && !c.Key().Free() }
+
+// recordsClock reports whether c is a channel of timestamps that storage holds.
+func recordsClock(c Channel) bool {
+	return c.DataType == telem.TimestampT && isStored(c)
+}
 
 // checkStorage drops the storage of each pending drop left, then raises the key
 // counters above each key that storage holds and each key in recorded, the keys of the

@@ -795,10 +795,10 @@ func (w Writer) allocateAndWrite(
 		w.svc.mu.Unlock()
 		return nil
 	})
-	madeIndex := slices.ContainsFunc(toCreate, recordsClock)
+	madeClock := slices.ContainsFunc(toCreate, recordsClock)
 	gorp.AfterEnd(w.tx, func(committed bool) {
 		if committed {
-			if madeIndex {
+			if madeClock {
 				w.svc.syncRecordedClocks(context.Background())
 			}
 			return
@@ -999,17 +999,13 @@ func (w Writer) delete(
 	if planned != nil {
 		del = del.Planned(*planned)
 	}
-	var (
-		claimed      Keys
-		droppedIndex bool
-	)
+	var claimed Keys
 	if err := del.
 		Where(gorp.MatchKeys[Key, *Channel](keys...)).
 		Guard(func(_ gorp.Context, c *Channel) error {
 			if !c.Key().Free() {
 				claimed = append(claimed, c.Key())
 			}
-			droppedIndex = droppedIndex || recordsClock(*c)
 			return nil
 		}).
 		Exec(ctx, w.tx); err != nil {
@@ -1044,9 +1040,7 @@ func (w Writer) delete(
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Remove(keys...)
 		w.svc.mu.Unlock()
-		if droppedIndex {
-			w.svc.syncRecordedClocks(context.Background())
-		}
+		w.svc.forgetRecorded(context.Background(), claimed)
 		if release != nil {
 			// A hook must not commit, so the storage delete runs on the drops worker.
 			w.svc.drops.push(pending, release)

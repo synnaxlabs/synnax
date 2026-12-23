@@ -171,9 +171,11 @@ type Service struct {
 	healing atomic.Bool
 	// overLimit is true while the status of ReportLimit is raised.
 	overLimit atomic.Bool
-	// recordedMu orders the calls of syncRecordedClocks.
+	// recordedMu guards recorded and orders the calls of syncRecordedClocks.
 	recordedMu sync.Mutex
-	mu         struct {
+	// recorded holds the keys that storage has as recorded clocks.
+	recorded set.Set[Key]
+	mu       struct {
 		sync.RWMutex
 		// externalNonVirtualSet holds the keys of the non-virtual channels that are not
 		// built-in, which count toward the channel limit. It never holds fewer keys
@@ -248,7 +250,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	s.mu.externalNonVirtualSet.Insert(nonVirtual...)
 	// The pending drops that checkStorage runs end their clocks only once storage knows
 	// the recorded ones.
-	if err = setRecordedClocks(ctx, cfg.DB, cfg.TS); !ok(err, nil) {
+	if s.recorded, err = setRecordedClocks(ctx, cfg.DB, cfg.TS); !ok(err, nil) {
 		return nil, err
 	}
 	if err = s.checkStorage(ctx, keys); !ok(err, nil) {
