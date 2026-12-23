@@ -22,8 +22,8 @@ import { UnexpectedError, UnsupportedError } from "@/errors";
 import type { ChannelRetriever } from "@/framer/adapter";
 import { stamps as cacheStamps } from "@/framer/cache/stamps";
 import { RECONNECTING, STREAMING, SUBSCRIBING } from "@/framer/cache/status";
-import { streamer as cacheStreamer } from "@/framer/cache/streamer";
-import type { Frame } from "@/framer/frame";
+import type { streamer as cacheStreamer } from "@/framer/cache/streamer";
+import { type Frame, heldTime } from "@/framer/frame";
 import { createBreaker, isDefinitive } from "@/framer/retry";
 import type { Snapshot } from "@/framer/subscription";
 import { status } from "@/status";
@@ -52,7 +52,7 @@ const lastKeyframe = (series: Series): number => {
 // Returns the stamps of the series: those of its clock, or for a channel with no clock,
 // that of the write.
 const timeOf = (frame: Frame, series: Series): Series | undefined => {
-  if (series.clock !== 0) return cacheStreamer.timeIn(frame, series);
+  if (series.clock !== 0) return heldTime(frame, series);
   const stamps = new cacheStamps.Stamps();
   stamps.record(series);
   return stamps.timeOf(series.alignmentBounds);

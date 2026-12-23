@@ -32,11 +32,7 @@ class ChannelContextMenu(SharedChannelsCase):
         data_name = f"rename_data_{suffix}"
         new_name = f"renamed_data_{suffix}"
 
-        console.channels.create(
-            name=data_name,
-            data_type=sy.DataType.FLOAT32,
-            index=self.shared_index,
-        )
+        console.channels.create(name=data_name, data_type=sy.DataType.FLOAT32)
 
         console.channels.rename(names=data_name, new_names=new_name)
 
@@ -52,18 +48,11 @@ class ChannelContextMenu(SharedChannelsCase):
         console = self.console
 
         suffix = random_name()
-        index_name = f"delete_idx_{suffix}"
         data_name = f"delete_data_{suffix}"
 
-        console.channels.create(name=index_name, is_index=True)
-        console.channels.create(
-            name=data_name,
-            data_type=sy.DataType.FLOAT32,
-            index=index_name,
-        )
+        console.channels.create(name=data_name, data_type=sy.DataType.FLOAT32)
 
         console.channels.delete([data_name])
-        console.channels.delete([index_name])
 
     def test_copy_link(self) -> None:
         """Test copying a channel link via context menu."""

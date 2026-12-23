@@ -77,6 +77,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		}, opts...)...))
 		var runCtx context.Context
 		runCtx, cancel = context.WithCancel(context.Background())
+		DeferCleanup(cancel)
 		ran = make(chan error, 1)
 		go func() { ran <- db.Run(runCtx) }()
 	}

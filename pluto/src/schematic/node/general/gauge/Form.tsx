@@ -43,7 +43,7 @@ const handleLevelChange = (v: text.Level, { set }: Base.ContextValue): void => {
   else set(path.barWidth, 10);
 };
 
-export const GaugeForm = ({ tab, onTabChange }: FormProps): ReactElement => (
+export const GaugeForm = ({ places, tab, onTabChange }: FormProps): ReactElement => (
   <Properties.Tabs
     tabs={["telemetry", "style", "label"]}
     tab={tab}
@@ -77,7 +77,7 @@ export const GaugeForm = ({ tab, onTabChange }: FormProps): ReactElement => (
       </Base.Sections>
     </Tabs.Content>
     <Tabs.Content itemKey="label">
-      <Form.LabelSections />
+      <Form.LabelSections places={places} />
     </Tabs.Content>
     <Tabs.Content itemKey="telemetry">
       <Base.Sections x>

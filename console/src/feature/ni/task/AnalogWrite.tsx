@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type ni, NotFoundError, type Synnax } from "@synnaxlabs/client";
+import { type ni, NotFoundError, type Synnax } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { deep, errors, primitive, unique } from "@synnaxlabs/x";
+import { deep, errors, unique } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Device } from "@/feature/ni/device";
@@ -186,16 +186,6 @@ const configureDevice = async (
 ): Promise<void> => {
   const ao = dev.channels;
   const before = deep.copy(ao);
-  const identifier = channel.escapeInvalidName(dev.identifier ?? "");
-  const stateIndexName = `${identifier}_ao_state_time`;
-  const found = await Task.planChannels(client, (planner) =>
-    Task.retrieveSharedIndex(
-      planner,
-      Object.values(ao.channels).map(({ state }) => planner.retrieveVisible(state)),
-      stateIndexName,
-    ),
-  );
-  let created: channel.Key = 0;
   let modified = false;
   try {
     const commandsToCreate: CommandedChannel[] = [];
@@ -223,15 +213,9 @@ const configureDevice = async (
     }
     if (statesToCreate.length > 0) {
       modified = true;
-      let stateIndex = found;
-      if (primitive.isZero(stateIndex)) {
-        created = await Task.createSharedIndex(client, stateIndexName);
-        stateIndex = created;
-      }
       const states = await client.channels.create(
         statesToCreate.map((c) => ({
           name: analogOutputStateName(c, dev),
-          index: stateIndex,
           dataType: "float32",
         })),
       );
@@ -243,30 +227,12 @@ const configureDevice = async (
     }
     if (commandsToCreate.length > 0) {
       modified = true;
-      const commandIndexes = await client.channels.create(
+      const commands = await client.channels.create(
         commandsToCreate.map((c) => ({
-          name: primitive.isNonZero(c.cmdChannelName)
-            ? `${c.cmdChannelName}_time`
-            : `${identifier}_ao_${c.port}_cmd_time`,
-          dataType: "timestamp",
-          isIndex: true,
+          name: ANALOG_OUTPUT.name(c, dev),
+          dataType: "float32",
         })),
       );
-      // Left in place, the new indexes would take their names from a retry.
-      const commands = await client.channels
-        .create(
-          commandsToCreate.map((c, i) => ({
-            name: ANALOG_OUTPUT.name(c, dev),
-            index: commandIndexes[i].key,
-            dataType: "float32",
-          })),
-        )
-        .catch(async (e: unknown) => {
-          await client.channels
-            .delete(commandIndexes.map(({ key }) => key))
-            .catch(console.error);
-          throw errors.fromUnknown(e);
-        });
       commands.forEach((s, i) => {
         const key = commandsToCreate[i].port.toString();
         if (!(key in ao.channels)) ao.channels[key] = { state: 0, command: s.key };
@@ -275,7 +241,7 @@ const configureDevice = async (
     }
   } finally {
     if (modified)
-      await Device.writeChannels(client, dev.key, "analogOutput", before, ao, created);
+      await Device.writeChannels(client, dev.key, "analogOutput", before, ao);
   }
 };
 

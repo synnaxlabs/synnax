@@ -152,4 +152,5 @@ When unsure, use `prose`.
 - Menus, dropdowns, dialogs, and the palette keep their motion. Use the durations that
   exist: 0.1 s for dropdowns and menus (`--pluto-dialog-animation`), and 0.15 s for
   modals (`--pluto-modal-animation`) and button colors (`--pluto-btn-transition`). Do
-  not add a duration or a curve.
+  not add a duration or a curve. One exception is locked: a schematic lens fades over
+  160 ms.

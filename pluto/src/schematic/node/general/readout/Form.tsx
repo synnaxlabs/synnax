@@ -95,7 +95,7 @@ const WidthField = (): ReactElement => (
   </Base.Field>
 );
 
-export const ReadoutForm = ({ tab, onTabChange }: FormProps): ReactElement => {
+export const ReadoutForm = ({ places, tab, onTabChange }: FormProps): ReactElement => {
   const content = useContent();
   const tabs: Properties.TabKey[] = ["telemetry", "style", "label"];
   // Redlines color a number by its size, which text and the name of an entry have not.
@@ -114,7 +114,7 @@ export const ReadoutForm = ({ tab, onTabChange }: FormProps): ReactElement => {
         </Base.Sections>
       </Tabs.Content>
       <Tabs.Content itemKey="label">
-        <Form.LabelSections />
+        <Form.LabelSections places={places} />
       </Tabs.Content>
       <Tabs.Content itemKey="telemetry">
         <TelemForm {...content} />

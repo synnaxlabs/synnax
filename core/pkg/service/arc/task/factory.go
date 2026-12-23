@@ -174,7 +174,7 @@ func (f *factory) ConfigureTask(
 		f.reporter.Report(ctx, t, cmdKey, err)
 		return nil, err
 	}
-	prog, err := f.cfg.GetProgram(ctx, cfg.ArcKey, t.Rack)
+	prog, err := f.cfg.GetProgram(ctx, cfg.ArcKey, *t.Rack)
 	if err != nil {
 		f.reporter.Report(ctx, t, cmdKey, err)
 		return nil, err

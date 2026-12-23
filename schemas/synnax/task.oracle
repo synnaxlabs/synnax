@@ -24,7 +24,7 @@ Key = uuid {
 }
 
 StatusDetails struct<Data? = record> {
-    running     bool     {
+    running     bool      {
         @doc value "is true if the task is currently executing."
     }
     cmd         string = "" {
@@ -36,10 +36,13 @@ StatusDetails struct<Data? = record> {
             when no instance exists.
         """
     }
-    rack        rack.Key = 0 {
-        @doc value "is the key of the rack running the task instance."
+    rack        rack.Key? {
+        @doc value """
+            is the key of the rack running the task instance. Absent when no rack runs
+            it.
+        """
     }
-    data        Data?    {
+    data        Data?     {
         @doc value "contains task-specific status data."
     }
 
@@ -65,9 +68,9 @@ Task struct<
         @doc value "is the unique identifier for this task."
         @key
     }
-    rack        rack.Key = 0 {
+    rack        rack.Key?           {
         @doc value     """
-            is the key of the rack this task deploys to. Zero for a draft that has not
+            is the key of the rack this task deploys to. Absent for a draft that has not
             been assigned a rack; required to start.
         """
         @patch
@@ -148,6 +151,9 @@ Where filter Task {
     name
     type
     rack
+    on_rack  bool   {
+        @doc value "matches the tasks on a rack, or the drafts on no rack when false."
+    }
     internal
     arcs     uuid[] {
         @cpp omit

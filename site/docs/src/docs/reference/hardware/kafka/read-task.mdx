@@ -41,9 +41,9 @@ The task reads a field into a channel only when the record binds the field to on
 - **Values** -> each record value must be a JSON, text, or binary message. The task does
   not read Avro or Protobuf.
 - **Multiplexed fields** -> binary fields with no default whose channels share an index
-  channel must have the same multiplexor values. The Console gives the fields of each
-  set of values their own index channel. For a payload whose multiplexor does not select
-  a field, the task writes the default of the field, or nothing when it has none.
+  channel must have the same multiplexor values. For a payload whose multiplexor does
+  not select a field, the task writes the default of the field, or nothing when it has
+  none.
 - **Strings** -> a string channel records the text. The **Enum mapping** of a string
   field maps text labels to channel values. A number or boolean field reads a
   [word](/reference/hardware/icds/reference#words) as the value of an entry of its
@@ -79,13 +79,12 @@ key reads them too, into new channels, so the key keeps every field.
 To read another topic later, click **Add data** again and select it. The tree shows each
 topic above its records. Select a topic to change its **Name**.
 
-The Console creates a channel for each field that the task reads, and an index channel
-for each message with a field of fixed size, such as a number. A message with only
-string, JSON, or bytes fields gets no index channel: its channels stream the values and
-do not store them. The Console names the channels from the cluster, the topic, the
-record key, and the field. A message after the first adds its name. To rename a channel,
-edit **Channel** after you start. Click the dot of a field to stop or start reading it.
-Click **Add message** on a record when one key carries more than one message.
+The Console creates a channel for each field that the task reads. The channels of a
+message with only string, JSON, or bytes fields stream the values and do not store them.
+The Console names the channels from the cluster, the topic, the record key, and the
+field. A message after the first adds its name. To rename a channel, edit **Channel**
+after you start. Click the dot of a field to stop or start reading it. Click **Add
+message** on a record when one key carries more than one message.
 
 <Video id="hardware/kafka/read-task" label="Create and start a Kafka read task" />
 

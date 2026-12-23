@@ -32,6 +32,7 @@ import (
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
+	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -50,22 +51,20 @@ var _ = Describe("Writer on the pointer log", func() {
 		DeferCleanup(func() { fs, db, stop = nil, nil, nil })
 	})
 	BeforeEach(func() { DeferCleanup(func() { fs, db, stop = nil, nil, nil }) })
-	open := func(ctx context.Context) {
+	open := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
-		db = MustOpenContext(cesium.Open(
-			ctx,
-			"",
+		db = MustOpenContext(cesium.Open(ctx, "", append([]cesium.Option{
 			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithLogFileSize(minLogFileSize),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
-		))
+		}, opts...)...))
 		stop = StartRun(db.Run)
 	}
-	reopen := func(ctx context.Context) {
+	reopen := func(ctx context.Context, opts ...cesium.Option) {
 		GinkgoHelper()
 		stop()
 		Expect(db.Close(ctx)).To(Succeed())
-		open(ctx)
+		open(ctx, opts...)
 	}
 	BeforeEach(func(ctx SpecContext) {
 		fs = xfs.NewMem()
@@ -112,6 +111,31 @@ var _ = Describe("Writer on the pointer log", func() {
 		).To(Equal(stamps.Alignment.AddSamples(3)))
 		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(13*telem.SecondTS + 1))
 		Expect(w.Close(ctx)).To(Succeed())
+	})
+
+	It("Should give an unstored writer no domain again after a restart", func(
+		ctx SpecContext,
+	) {
+		domainAt := func(now time.Time) uint32 {
+			GinkgoHelper()
+			reopen(ctx, cesium.WithClock(timetestutil.NewClock(now)))
+			stream := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Types:    testutil.Types(chs...),
+				Clock:    idx,
+				Channels: keys,
+				Start:    10 * telem.SecondTS,
+				Unstored: true,
+			}))
+			written, _ := MustSucceed2(stream.Write(ctx, frame(10, 11), nil))
+			Expect(stream.Close(ctx)).To(Succeed())
+			return written.Get(idx).Series[0].Alignment.DomainIndex()
+		}
+		start := time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC)
+		before := domainAt(start)
+		Expect(before).To(BeNumerically(">", telem.LeadingDomain))
+		Expect(domainAt(start.Add(time.Second))).To(Equal(before + 1))
+		By("Starting at the first leading domain when the clock is before 2026")
+		Expect(domainAt(time.Unix(0, 0))).To(Equal(telem.LeadingDomain + 1))
 	})
 
 	It("Should open an unstored writer beside a live writer of the same channels, at "+
@@ -1939,15 +1963,17 @@ var _ = Describe("Writer open on the pointer log, held after the read of its cha
 			clock.armed.Store(true)
 			opened = make(chan error, 1)
 			finished := make(chan struct{})
+			// The writer opens and closes after this node ends, and with it ctx.
+			specCtx := GinkgoT().Context()
 			go func() {
 				defer close(finished)
-				w, err := db.OpenWriter(context.Background(), cesium.WriterConfig{
+				w, err := db.OpenWriter(specCtx, cesium.WriterConfig{
 					Channels: []cesium.ChannelKey{idxKey},
 					Clock:    idxKey,
 					Types:    testutil.Types(idxCh),
 				})
 				if err == nil {
-					err = w.Close(ctx)
+					err = w.Close(specCtx)
 				}
 				opened <- err
 			}()

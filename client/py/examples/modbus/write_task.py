@@ -36,57 +36,26 @@ client = sy.Synnax()
 # Update this with the name you gave the device in the Synnax Console
 dev = client.modbus.servers.retrieve(name="Modbus Server")
 
-# Each command channel gets its own index, so a writer can command one channel at a
-# time.
-
 # Create command channels for coils (digital outputs)
-coil_cmd_0_time = client.channels.create(
-    name="coil_cmd_0_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
 coil_cmd_0 = client.channels.create(
     name="coil_cmd_0",
-    index=coil_cmd_0_time.key,
     data_type=sy.DataType.UINT8,
-    retrieve_if_name_exists=True,
-)
-coil_cmd_1_time = client.channels.create(
-    name="coil_cmd_1_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
     retrieve_if_name_exists=True,
 )
 coil_cmd_1 = client.channels.create(
     name="coil_cmd_1",
-    index=coil_cmd_1_time.key,
     data_type=sy.DataType.UINT8,
     retrieve_if_name_exists=True,
 )
 
 # Create command channels for holding registers (analog outputs)
-holding_reg_cmd_0_time = client.channels.create(
-    name="holding_reg_cmd_0_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
 holding_reg_cmd_0 = client.channels.create(
     name="holding_reg_cmd_0",
-    index=holding_reg_cmd_0_time.key,
     data_type=sy.DataType.UINT8,
-    retrieve_if_name_exists=True,
-)
-holding_reg_cmd_1_time = client.channels.create(
-    name="holding_reg_cmd_1_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
     retrieve_if_name_exists=True,
 )
 holding_reg_cmd_1 = client.channels.create(
     name="holding_reg_cmd_1",
-    index=holding_reg_cmd_1_time.key,
     data_type=sy.DataType.UINT8,
     retrieve_if_name_exists=True,
 )
@@ -140,14 +109,10 @@ with tsk.run():
     with client.open_writer(
         start=sy.Timestamp.now(),
         channels=[
-            coil_cmd_0_time.key,
-            coil_cmd_0.key,
-            coil_cmd_1_time.key,
-            coil_cmd_1.key,
-            holding_reg_cmd_0_time.key,
-            holding_reg_cmd_0.key,
-            holding_reg_cmd_1_time.key,
-            holding_reg_cmd_1.key,
+            coil_cmd_0.name,
+            coil_cmd_1.name,
+            holding_reg_cmd_0.name,
+            holding_reg_cmd_1.name,
         ],
         enable_auto_commit=True,
     ) as writer:
@@ -166,18 +131,14 @@ with tsk.run():
                 f"{hold_reg_1_val:>12}"
             )
 
-            # Write all commands with timestamp
-            now = sy.Timestamp.now()
+            # Write all the commands with one time
             writer.write(
                 {
-                    coil_cmd_0_time.key: now,
-                    coil_cmd_1_time.key: now,
-                    holding_reg_cmd_0_time.key: now,
-                    holding_reg_cmd_1_time.key: now,
-                    coil_cmd_0.key: coil_0_val,
-                    coil_cmd_1.key: coil_1_val,
-                    holding_reg_cmd_0.key: hold_reg_0_val,
-                    holding_reg_cmd_1.key: hold_reg_1_val,
+                    "time": sy.Timestamp.now(),
+                    coil_cmd_0.name: coil_0_val,
+                    coil_cmd_1.name: coil_1_val,
+                    holding_reg_cmd_0.name: hold_reg_0_val,
+                    holding_reg_cmd_1.name: hold_reg_1_val,
                 }
             )
             writer.commit()

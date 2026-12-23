@@ -129,10 +129,10 @@ def write_until(
     timer = sy.Timer()
     with client.open_streamer([watched.key]) as streamer:
         with client.open_writer(
-            start=sy.Timestamp.now(), channels=[channel.index, channel.key]
+            start=sy.Timestamp.now(), channels=channel.key
         ) as writer:
             while timer.elapsed() < WRITE_TIMEOUT:
-                writer.write({channel.index: sy.Timestamp.now(), channel.key: value})
+                writer.write({"time": sy.Timestamp.now(), channel.key: value})
                 frame = streamer.read(timeout=1)
                 if frame is None or watched.key not in frame:
                     continue

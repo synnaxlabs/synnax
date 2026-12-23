@@ -49,6 +49,7 @@ const customState: Schematic.State = {
   editable: true,
   fitViewOnResize: true,
   tooltipsDisabled: true,
+  lens: "active",
   viewport: { position: { x: 7, y: 8 }, zoom: 2, mode: "pan" },
   snap: { disabled: true, mode: "handles" },
   layers: { hidden: true, width: 320 },
@@ -212,6 +213,13 @@ describe("schematic selector hooks", () => {
       wrapper: wrapperFor(store(), KEY),
     });
     expect(result.current).toBe(true);
+  });
+
+  it("should return the lens", () => {
+    const { result } = renderHook(() => Schematic.useSelectLens(), {
+      wrapper: wrapperFor(store(), KEY),
+    });
+    expect(result.current).toBe("active");
   });
 
   it("should return the snap state", () => {

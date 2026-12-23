@@ -1109,16 +1109,15 @@ var _ = Describe("Iterator Behavior", func() {
 					return pdb
 				}
 
-				// chunks runs seek, then a Next of span, or a Prev when prev is true,
-				// and returns the samples of the data channels in each chunk of the
-				// read.
+				// chunks runs seek, then a Next of 10 seconds, or a Prev when prev is
+				// true, and returns the samples of the data channels in each chunk of
+				// the read.
 				chunks := func(
 					ctx context.Context,
 					pdb *cesium.DB,
 					cfg cesium.IteratorConfig,
 					seek func(*cesium.Iterator, context.Context) bool,
 					prev bool,
-					span telem.TimeSpan,
 					data ...cesium.ChannelKey,
 				) [][]int64 {
 					GinkgoHelper()
@@ -1148,7 +1147,7 @@ var _ = Describe("Iterator Behavior", func() {
 					if prev {
 						read = it.PrevChunks
 					}
-					Expect(read(ctx, span, emit)).To(BeTrue())
+					Expect(read(ctx, 10*telem.Second, emit)).To(BeTrue())
 					Expect(it.Close()).To(Succeed())
 					return chunks
 				}
@@ -1176,7 +1175,6 @@ var _ = Describe("Iterator Behavior", func() {
 							},
 							seek,
 							prev,
-							10*telem.Second,
 							dataA,
 							dataB,
 						)).To(Equal([][]int64{
@@ -1281,7 +1279,6 @@ var _ = Describe("Iterator Behavior", func() {
 								cfg,
 								seek,
 								prev,
-								10*telem.Second,
 								dataA,
 							)
 						}
@@ -1323,7 +1320,6 @@ var _ = Describe("Iterator Behavior", func() {
 							},
 							seek,
 							prev,
-							10*telem.Second,
 							data,
 						)
 						Expect(slices.Concat(read...)).
@@ -1363,7 +1359,6 @@ var _ = Describe("Iterator Behavior", func() {
 									cfg,
 									seek,
 									prev,
-									10*telem.Second,
 									data,
 								)...,
 							)
@@ -1461,6 +1456,60 @@ var _ = Describe("Iterator Behavior", func() {
 					Entry("Prev, one sample per chunk", int64(1), true),
 					Entry("Prev, two samples per chunk", int64(2), true),
 					Entry("Prev, three samples per chunk", int64(3), true),
+				)
+
+				DescribeTable(
+					"Should cut a chunk to its bytes, and not in a run of equal timestamps",
+					func(ctx SpecContext, span telem.TimeSpan, backward bool) {
+						// Each sample takes 10 bytes with its length, so 24 bytes hold
+						// two.
+						all := []string{
+							"1aaaaa",
+							"2aaaaa",
+							"3aaaaa",
+							"4aaaaa",
+							"5aaaaa",
+						}
+						pdb, _, data := openOld(
+							ctx,
+							telem.NewSeriesSecondsTSV(1, 2, 2, 2, 3),
+							telem.NewSeriesV(all...),
+							cesium.WithChunkSize(3),
+						)
+						i := MustOpen(pdb.OpenIterator(cesium.IteratorConfig{
+							Bounds:   (1 * telem.SecondTS).Range(4 * telem.SecondTS),
+							Channels: []cesium.ChannelKey{data},
+						}))
+						seek, move := i.SeekFirst, i.NextChunks
+						if backward {
+							seek, move = i.SeekLast, i.PrevChunks
+						}
+						Expect(seek(ctx)).To(BeTrue())
+						var got [][]string
+						emit := func(fr cesium.Frame) error {
+							chunk := make([]string, 0, len(all))
+							for _, s := range fr.RawSeries() {
+								chunk = append(chunk, s.Unmarshal[string]()...)
+							}
+							if len(chunk) > 0 {
+								got = append(got, chunk)
+							}
+							return nil
+						}
+						for MustSucceed(move(ctx, span, emit)) {
+							Expect(len(got)).To(BeNumerically("<=", 5))
+						}
+						if backward && span == cesium.AutoSpan {
+							slices.Reverse(got)
+						}
+						Expect(slices.Concat(got...)).To(Equal(all))
+						Expect(got).To(ContainElement(ContainElements(all[1:4])))
+						Expect(len(got)).To(BeNumerically(">", 1))
+					},
+					Entry("Next, auto span", cesium.AutoSpan, false),
+					Entry("Prev, auto span", cesium.AutoSpan, true),
+					Entry("Next, fixed span", telem.TimeSpanMax, false),
+					Entry("Prev, fixed span", telem.TimeSpanMax, true),
 				)
 
 				DescribeTable(

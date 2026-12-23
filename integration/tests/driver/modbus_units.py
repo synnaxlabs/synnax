@@ -19,14 +19,12 @@ from pymodbus.client import ModbusTcpClient
 
 import synnax as sy
 from framework.test_case import Config
-from framework.utils import hold
+from framework.utils import create_channel, hold
 from synnax.modbus.server import Stats
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import (
     assert_streamed_values,
     cleanup_task,
-    create_channel,
-    create_index,
     run_and_expect_rejection,
     send_and_verify_commands,
 )
@@ -83,7 +81,6 @@ class ModbusUnits(SimulatorCase):
         self, unit: int, addresses: tuple[int, ...] = (0, 1)
     ) -> sy.modbus.ReadTask:
         """Configure a task that reads holding registers of a unit."""
-        idx = create_index(self.client, f"{self.prefix}_{unit}_{addresses[0]}_time")
         task = sy.modbus.ReadTask(
             name=f"{self.prefix} {unit}",
             device=self.units[unit],
@@ -95,8 +92,7 @@ class ModbusUnits(SimulatorCase):
                         self.client,
                         name=self.channel_name(unit, address),
                         data_type=sy.DataType.UINT16,
-                        index=idx.key,
-                    ),
+                    ).key,
                     address=address,
                     data_type=sy.DataType.UINT16,
                 )
@@ -242,13 +238,11 @@ class ModbusSerialUnits(ModbusUnits):
     def test_write(self) -> None:
         """A command to unit 2 reaches it: a read task on the register sees it."""
         self.log("Testing: Write to a unit on the serial line")
-        idx = create_index(self.client, f"{self.prefix}_cmd_time")
         cmd = create_channel(
             self.client,
             name=f"{self.prefix}_cmd",
             data_type=sy.DataType.UINT16,
-            index=idx.key,
-        )
+        ).key
         write = sy.modbus.WriteTask(
             name=f"{self.prefix} write",
             device=self.units[2],
@@ -260,13 +254,11 @@ class ModbusSerialUnits(ModbusUnits):
         )
         self.client.tasks.configure(write)
         self.tasks.append(write)
-        state_idx = create_index(self.client, f"{self.prefix}_state_time")
         state = create_channel(
             self.client,
             name=f"{self.prefix}_state",
             data_type=sy.DataType.UINT16,
-            index=state_idx.key,
-        )
+        ).key
         read = sy.modbus.ReadTask(
             name=f"{self.prefix} state",
             device=self.units[2],

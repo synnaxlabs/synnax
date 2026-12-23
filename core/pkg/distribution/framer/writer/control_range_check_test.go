@@ -61,11 +61,10 @@ var _ = Describe("Check: refusals name their time range as core/v0.62.0", func()
 			Sync:             new(true),
 		}
 	}
-	open := func(ctx SpecContext, cfg writer.Config) *writer.Writer {
+	open := func(ctx SpecContext, cfg writer.Config) {
 		GinkgoHelper()
 		w := MustSucceed(svc.Open(context.WithoutCancel(ctx), cfg))
 		DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-		return w
 	}
 
 	It("Should refuse a persist only open in the time range of a live writer, "+

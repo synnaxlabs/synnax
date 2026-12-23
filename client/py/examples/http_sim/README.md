@@ -163,8 +163,8 @@ endpoint = sy.http.ReadEndpoint(
 
 ### Timestamp fields
 
-For hardware-timed data, add a timestamp field to the message, bind it to the index
-channel, and put its key in `time` on the message:
+For hardware-timed data, add a timestamp field to the message, and put its key in `time`
+on the message. It gives the time of each sample, so it needs no channel:
 
 ```python
 stamp = sy.icd.TimestampJSONField(
@@ -176,7 +176,6 @@ read = sy.icd.ReadMessage(
     message=data.key,
     time=stamp.key,
     bindings=[
-        sy.icd.ReadBinding(field=stamp.key, channel=time_ch.key),
         sy.icd.ReadBinding(field=temperature.key, channel=temp_ch.key),
     ],
 )

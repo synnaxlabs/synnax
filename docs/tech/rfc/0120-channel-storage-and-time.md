@@ -726,12 +726,16 @@ alignment and inputs of two clocks by sample time:
 - **Stored `<name>_time` records**: From Phase 21 to Phase 44 a calculation keeps its
   `<name>_time` index as its clock, and the calculator writes its primary's stamps under
   that key at the primary's alignments, so every reader that keys on a calculation's
-  index works as today. Phase 44 deletes each `<name>_time` index channel and clears the
-  index of each calculation record. First it retargets every reference to the record
-  onto the output's new clock, through the references of RFC 0119: the index of the
-  stored input at the end of the primary chain, since a primary can be another
-  calculation. A calculation whose chain ends at no stored input has no clock, so the
-  references detach. A status lists each holder that it detaches.
+  index works as today. Phase 44 clears the index of each calculation record and deletes
+  each `<name>_time` index channel that nothing uses. First it moves each view onto the
+  output's new clock, through the references of RFC 0119: the index of the stored input
+  at the end of the primary chain, since a primary can be another calculation. With no
+  such clock, the views stay. An index that an Arc, a calculation, a schematic control,
+  or a task uses keeps its key and name, and becomes the output of a new calculation,
+  `return time.of(<name>)`, so no stored text changes. An index that also times a
+  channel that no calculation writes stays an index. One that times two calculations is
+  deleted, or stays when a task refuses the delete, and a status names each use. A Sift
+  stream drops the key from its list.
 
 An XY plot whose x and y are on two clocks pairs them by time in Pluto with the same
 hold rule (`pluto/src/vis/line/aether/pair/pair.ts`). The y channel gives the stamps and
@@ -1044,18 +1048,20 @@ continuation. A partial group from a task fails loud, as a partial index group d
   Phase 41 moves Arc. Any other group names its time by position, never by a clock key,
   so it works before an open returns and while the Core is down (RFC 0113). The bus
   filter keeps the time series of each kept series' group (`filter_and_push`,
-  `bypass.h:119-156`, keeps keys only today). One alignment counter per writer and group
-  position sets the alignment of each series of the group and of its time series, in
-  place of a counter per key that starts a new key at 0 (the `Stamp` of each key,
-  `bypass.h:198-201`). A counter starts above the highest alignment that any key of its
-  group took on the bus or in a Core frame (`advance_alignments`, `:279-297`). Each
-  publish, under an exclusive hold of the bus's `stamps_mu` in place of the shared hold
-  that `publish` takes today (`:203`, `:246`), raises it to the mark of each key in the
-  frame, steps it, and raises those marks, as one step, so two writers that publish one
-  key at once never take overlapping alignments, as today. The bus keeps its mark per
-  key. The forwarder maps positions to clock keys only where it writes to the Core. A
-  local reader, such as Arc from Phase 41, pairs a series with its group's time in the
-  same frame, never by bus alignment across groups.
+  `bypass.h:119-156`, keeps keys only today). Each writer that opens takes a stretch of
+  alignments of its own, a new value of their high 32 bits, from 2^31 + 2^30 up, above
+  every stretch of the Core. One counter in that stretch sets the alignment of each
+  series of a frame and of its time series, and steps by the longest of them. So two
+  writers that publish one key at once never take overlapping alignments, and the bus
+  keeps no mark per key. A frame of no open writer takes a stretch for itself. A publish
+  takes the shared hold of the bus's `stamps_mu`, and an open, a close, and a new clock
+  of a channel take the exclusive one. The bypass streamer leaves out an index channel
+  of a Core frame when the bus gave it each of its stamps, so a reader gets each stamp
+  once. It knows at least the newest 16,384 stamps of an index, and counts every stamp
+  between the first and the last of the older ones as given. The forwarder maps
+  positions to clock keys only where it writes to the Core. A local reader, such as Arc
+  from Phase 41, pairs a series with its group's time in the same frame, never by bus
+  alignment across groups.
 - **Console forms**: From Phase 47, task forms make data channels only, with no `_time`
   channels (`console/src/feature/ni/task/configureRead.ts:58-67` and its siblings).
   Until then they make index channels as today, which form whole groups (§4.8), and the
@@ -1067,6 +1073,17 @@ continuation. A partial group from a task fails loud, as a partial index group d
   (`client/ts/src/channel/client.ts:93`), which looks up that exact path from RFC 0119's
   flip, so an index in a device's folder is found. OPC UA's "Use as index" becomes "Use
   as time" at Phase 36.
+- **Index reads that Phase 50 removes from the UI**: Phase 47 makes no index channel but
+  still reads those of older releases. Phase 50 removes the reads of `isIndex` and
+  `index` in `console/src/feature/ethercat/task/configure.ts`,
+  `console/src/feature/lineplot/toolbar/Lines.tsx`,
+  `console/src/feature/modbus/task/Read.tsx`, `console/src/feature/opcua/task/Read.tsx`,
+  `console/src/platform/channel/useEditModal.tsx`,
+  `console/src/platform/icd/configure.ts`, `console/src/platform/icd/Details.tsx`,
+  `console/src/platform/icd/stored`, `pluto/src/channel/queries.ts`,
+  `pluto/src/schematic/drop/drop.ts`, `pluto/src/schematic/tooltip/tooltip.tsx`,
+  `pluto/src/telem/aether/remote.ts`, and
+  `pluto/src/telem/control/aether/controller.ts`.
 - **Writes out**: From Phases 39 and 40, the Kafka write task and the MQTT edge writer
   take each sample's stamp from `frame.time`, in place of the index series of the frame
   (`core/pkg/service/kafka/write_sink.go:98-113`,
@@ -1114,8 +1131,13 @@ field of its typed device in a new schema version:
    hardware facts, and scales, and no clock. Until Phase 54 of this RFC the Console
    still makes data channels.
 3. **Provisioning** (Phase 54 of this RFC): Saving a hardware task makes the channels it
-   lacks in the same transaction. An injected proposer per integration gives names (the
-   port) and a folder named after the device. The folder sits at the root of the
+   lacks and updates the device bindings in the same transaction, for every integration
+   whose tasks make channels: NI, LabJack, OPC UA, EtherCAT, Modbus, HTTP, Kafka, MQTT,
+   RTSP, CAN, serial, TCP, UDP, and WebSocket. No client builds channel names or device
+   bindings after that. The save reads and writes the device inside its transaction, and
+   Gorp runs one write transaction at a time (`gorp/gorp.go`), so two saves on one
+   device keep the bindings of both. An injected proposer per integration gives names
+   (the port) and a folder named after the device. The folder sits at the root of the
    device's owner: the top of the channel tree for a Core-wide device, and the project's
    root once projects own channels. A folder name that is taken there gets a number
    (`mod1_2`), so two devices with one name get two folders.
@@ -1239,7 +1261,7 @@ opens.
 | HTTP, Kafka, MQTT, and ICD messages                                                                                                                                            | Phase 37 renames the index field to the time field in a new ICD schema version, with each schema and service that embeds `icd.ReadMessage` (HTTP, Kafka, MQTT, UDP, TCP, WebSocket, CAN, and serial), and that step registers at once, since its readers move with it. At Phase 50 a new ICD schema version, with one for each schema that embeds the message, drops the time field's binding where its key holds a retired entry, and keeps it where it binds a timestamp data channel (§4.9), so an imported `core/v0.62.0` HTTP, Kafka, or MQTT task migrates too                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | OPC UA read                                                                                                                                                                    | A read channel with `is_index` becomes the task's time node, and its binding drops. The step needs no retired index table, and it registers at Phase 36 with the Driver that reads the time node, so no stored task loses its server stamps. A channel CSV import maps a line of its `index` column to the time node (`console/src/feature/opcua/task/csv/csv.ts:17`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Sift                                                                                                                                                                           | From Phase 42 one more flow holds every channel with no index, which `core/v0.62.0` refuses. Its requests take their stamps from the clock of each series, one stamp of one clock per request. The flow takes the name of its task, or of its first channel, and no status text shows a clock key. Each such channel has a stored position under its own key, since its samples are in time order across clocks. At Phase 50 a composition step drops retired keys from `channels`, by the retired index table, before the records go, since the list is `restrict`, and turns the position of a retired key into one for each of its channels                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Line plot, log                                                                                                                                                                 | At Phase 50 a composition step, by the retired index table, sets a line plot axis that names a retired key to x 0, which shows time (`schemas/synnax/lineplot.oracle:230`), and drops a y line or a log channel that names one. Not `DropDangling`, which keeps a dead key that the Core issued (RFC 0119)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Line plot, log                                                                                                                                                                 | At Phase 50 a composition step, by the retired index table, clears a line plot axis that names a retired key, so the plot shows time (`schemas/synnax/lineplot.oracle:230`), and drops a y line or a log channel that names one. Not `DropDangling`, which keeps a dead key that the Core issued (RFC 0119)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | Arc and calculation text and graph nodes                                                                                                                                       | A read of a retired key, by the retired index table, becomes `time.of` of a data channel that it times, from `DB.Keys` (RFC 0121 §4.1): the lowest key of those that the same program reads, else, among the keys with a record, the one with the latest last stamp that `DB.Keys` returns, which the upgrade status names. A graph `on` node that names one takes the same source. A graph `write` node that names one drops, with its edges, and the upgrade status names it, since the group carries its time. A calculation's `primary` or `reset` that names one moves to the data channel of its `time.of` rewrite, and the step compiles the record in the same action, as RFC 0119's retarget does, with a spec for a calculation that reads only an index. A retired key that times no data channel stays, and the compile fails with an error that names `time.of`. The step drops `authority` entries for index channels. A text write to one stays, and the compile fails with an error that says the group carries its time; the release notes name it |
 | Schematic symbol, table cell                                                                                                                                                   | Keeps a weak link, and the Console shows a missing channel. The release notes name the loss                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
@@ -1433,24 +1455,26 @@ it opens, each part green alone.
   the cache join that does so fails on a series whose clock differs, with an error that
   names the channel and its index channel, and never drops it. A calculated channel's
   series carries its primary's stamps under its `<name>_time` key from Phase 21, and its
-  primary's clock from Phase 44, which deletes the `<name>_time` records.
+  primary's clock from Phase 44, which deletes the `<name>_time` records that nothing
+  uses.
 - **Releases**: Each phase is safe to release alone. Until Phase 50 the channels of each
   index channel form one whole group on that index's clock (§4.8), and the storage
   branch's shared clock writer keeps index channels under write control. So tasks, Arc
   programs, and scripts that use index channels keep working at every phase. The release
-  notes name the six script breaks: a read of a stored `<name>_time` record, which Phase
-  44 deletes; `is_index=` and `index=`, which Phases 46 to 49 remove from each client;
-  the CSV header, which has one `time` column from Phase 19 in place of one column per
-  index; the TDMS layout, which from Phase 19 has one `time` group that holds the float
-  channels, while each channel of another type keeps a group of its own with a `time`
-  channel, and in both formats a data channel named `time` becomes `time (<key>)`; the
-  OPC UA read channel's `is_index` and the ICD read message's `index`, which Phases 36
-  and 37 rename to the time node and `time`, and which the regenerated client models
-  then drop with no error; and from Phase 50 a read that names a retired index by name
-  or key, such as `client.read(tr, ["time", "temperature"])`, which fails with an error
-  that names `frame.time`. No old field stays as an input, since no `core/v0.62.0`
-  script is owed. Phases 36 and 37 move the repository's own integration tests and
-  examples that set the old fields.
+  notes name the six script breaks: a read of a stored `<name>_time` record that nothing
+  else uses, which Phase 44 deletes; `is_index=` and `index=`, which Phases 46 to 49
+  remove from each client; the CSV header, which has one `time` column from Phase 19 in
+  place of one column per index; the TDMS layout, which from Phase 19 has one `time`
+  group that holds the float channels, while each channel of another type keeps a group
+  of its own with a `time` channel, and in both formats a data channel named `time`
+  becomes `time (<key>)`; the OPC UA read channel's `is_index` and the ICD read
+  message's `index`, which Phases 36 and 37 rename to the time node and `time`, and
+  which the regenerated client models then drop with no error; and from Phase 50 a read
+  that names a retired index by name or key, such as
+  `client.read(tr, ["time", "temperature"])`, which fails with an error that names
+  `frame.time`. No old field stays as an input, since no `core/v0.62.0` script is owed.
+  Phases 36 and 37 move the repository's own integration tests and examples that set the
+  old fields.
 - **No channel before its readers**: No stored channel and no calculation exists with no
   index channel before Phase 44, and Phase 44 follows every reader that keys on an
   index: the export (19), Pluto (17), the cache (16, and its join by clock in Phase 44
@@ -1494,17 +1518,17 @@ Compatibility: Phase 8 changes the wire once, with the handshake of §4.2. Phase
 `WriterResponse.clocks`. Phase 28 adds the writer config fields and keeps field 9
 (`auto_index`) with its meaning on `main` until Phase 50: a write that holds the index
 uses its stamps, where an `arrival_timed` write fails. Phase 21 picks a primary for each
-calculation record that has none. Phase 44 deletes the stored `<name>_time` records
-after it retargets their references. Phases 32 to 40 mint one schema version each, with
-migrations, for each schema that the Port maps of §4.9 name: the NI device (from v2);
-the LabJack device, the OPC UA, Modbus, TCP, WebSocket, and HTTP servers, the EtherCAT
-slave, the Kafka cluster, the MQTT broker, the serial port, the UDP socket, and the CAN
-bus (each from v0); and OPC UA, HTTP, Kafka, MQTT, and ICD (from what `core/v0.62.0`
-shipped). Phase 37 mints one more for each schema that embeds the ICD message. Sift v0,
-line plot v11, and log v6 take no new shape. Phase 50 mints channel v3 from v2, and the
-ICD schema version of the holders table with one for each schema that embeds the ICD
-message. A Sift flow, named after an index channel in `core/v0.62.0`, keeps that name in
-its config from Phase 42. Keys of `core/v0.62.0` keep their numbers.
+calculation record that has none. Phase 44 deletes the stored `<name>_time` records that
+nothing uses, after it moves the views off them. Phases 32 to 40 mint one schema version
+each, with migrations, for each schema that the Port maps of §4.9 name: the NI device
+(from v2); the LabJack device, the OPC UA, Modbus, TCP, WebSocket, and HTTP servers, the
+EtherCAT slave, the Kafka cluster, the MQTT broker, the serial port, the UDP socket, and
+the CAN bus (each from v0); and OPC UA, HTTP, Kafka, MQTT, and ICD (from what
+`core/v0.62.0` shipped). Phase 37 mints one more for each schema that embeds the ICD
+message. Sift v0, line plot v11, and log v6 take no new shape. Phase 50 mints channel v3
+from v2, and the ICD schema version of the holders table with one for each schema that
+embeds the ICD message. A Sift flow, named after an index channel in `core/v0.62.0`,
+keeps that name in its config from Phase 42. Keys of `core/v0.62.0` keep their numbers.
 
 | Pieces in flight                                              | Fate                                                                  | Phases                  |
 | ------------------------------------------------------------- | --------------------------------------------------------------------- | ----------------------- |
@@ -1584,7 +1608,7 @@ what had landed when they were written. A landed phase gets no new issue.
 | 51    | Document time without index channels                         | `site/docs`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 50                                             |
 | 52    | Allow data type changes                                      | `cesium`, `cesium/internal/state`, `cesium/internal/unary`, `cesium/internal/domain`, `cesium/internal/index`, `core/pkg/distribution/framer`, `core/pkg/service/channel`, `core/pkg/service/framer`, `core/pkg/transport/grpc/framer`, `core/pkg/transport/http/framer`, `core/pkg/api/framer`, `core/pkg/service/icd`, `core/pkg/service/arc`, `console/src/feature/channel`, `core/pkg/service/sift`, `core/pkg/service/kafka`, `core/pkg/service/mqtt`, `client/cpp/framer`, `client/cpp/channel`, `driver/bypass`, `x/go/telem`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 11, 14                                         |
 | 53    | Delete the old Cesium format                                 | `cesium`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 1                                              |
-| 54    | Create task channels in the Core at task save                | `core/pkg/service/task`, `core/pkg/service/ni`, `core/pkg/service/labjack`, `core/pkg/service/opcua`, `console/src/platform/task`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | 50                                             |
+| 54    | Create task channels in the Core at task save                | `core/pkg/service/task`, `core/pkg/service/ni`, `core/pkg/service/labjack`, `core/pkg/service/opcua`, `core/pkg/service/ethercat`, `core/pkg/service/modbus`, `core/pkg/service/http`, `core/pkg/service/kafka`, `core/pkg/service/mqtt`, `core/pkg/service/rtsp`, `core/pkg/service/can`, `core/pkg/service/serial`, `core/pkg/service/tcp`, `core/pkg/service/udp`, `core/pkg/service/websocket`, `console/src/platform/task`, `console/src/platform/icd`, `console/src/platform/bus`, `console/src/feature`, `client/py/synnax`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | 50                                             |
 | 55    | Pair rack calculation inputs in a C++ join node              | `arc/cpp/stl`, `driver/arc`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | 21, 41                                         |
 
 ## 6 What this RFC does not cover
@@ -1699,7 +1723,9 @@ a failed gate. Decisions 10, 13, 19, 29, 32, and 35 to 44 settle them.
     meets the start check.
 29. **`time.of(channel)` and a text rewrite**: Arc and calculations read a channel's
     stamps with one builtin. Rejected: a hidden alias, and a compile error with no
-    rewrite, which breaks stored programs.
+    rewrite, which breaks stored programs. The upgrade rewrites no text that names the
+    `<name>_time` channel of a calculation: it keeps a used one as a visible calculation
+    of `time.of` (§4.7).
 30. **One group per command channel, stamped on arrival**: Rejected: client stamps in
     the `Controller`, which can fall behind a Pluto stamp on the same channel and fail
     the commit. Arc merges outputs only on proof. Rejected: groups by sink port and by
