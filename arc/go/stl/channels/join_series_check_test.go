@@ -31,6 +31,7 @@ import (
 // joinPart is a series of a channel, whose value at each sample equals its timestamp.
 type joinPart struct {
 	alignment telem.Alignment
+	clock     uint32
 	stamps    []int64
 	// narrow makes the series int32, a type that the channel had before.
 	narrow bool
@@ -38,7 +39,8 @@ type joinPart struct {
 
 func (p joinPart) String() string {
 	return fmt.Sprintf(
-		"%d:%d%v", p.alignment.DomainIndex(), p.alignment.SampleIndex(), p.stamps,
+		"%d@%d:%d%v",
+		p.clock, p.alignment.DomainIndex(), p.alignment.SampleIndex(), p.stamps,
 	)
 }
 
@@ -60,20 +62,14 @@ var _ = Describe("Check: a join of the series of a frame", func() {
 		Expect(found).To(HaveNoDiagnostics())
 		inter = analyzed
 	})
-	// fired returns the value and the stamp of each sample that an on node over key
+	// fired returns the value and the stamp of each sample that an on node over data
 	// gives for frames. With a join, it must give all samples of a frame in the first
 	// cycle after the frame. Without one, it gives each series in a cycle of its own.
 	fired := func(
-		ctx SpecContext, frames [][]joinPart, join, named bool, key uint32,
+		ctx SpecContext, frames [][]joinPart, join bool,
 	) [][2]int64 {
 		GinkgoHelper()
-		digests := []channels.Digest{{Key: data, DataType: telem.Int64T, Index: clock}}
-		if named {
-			digests = append(digests, channels.Digest{
-				Key: clock, DataType: telem.TimestampT, Index: clock,
-			})
-		}
-		s := newState(digests)
+		s := newState([]channels.Digest{{Key: data, DataType: telem.Int64T}})
 		state := MustSucceed(rnode.New(inter))
 		output := types.Params{{Name: ir.DefaultOutputParam, Type: types.I64()}}
 		source := MustSucceed(MustSucceed(channels.NewHost(ctx, nil, s, nil)).Create(
@@ -82,7 +78,7 @@ var _ = Describe("Check: a join of the series of a frame", func() {
 					Type:    "on",
 					Outputs: output,
 					Inputs: types.Params{
-						{Name: "channel", Type: types.U32(), Value: key},
+						{Name: "channel", Type: types.U32(), Value: data},
 					},
 				},
 				State: state.Node("s0"),
@@ -97,9 +93,9 @@ var _ = Describe("Check: a join of the series of a frame", func() {
 				if p.narrow {
 					values = MustSucceed(telem.Convert(values, telem.Int32T))
 				}
-				values.Alignment, values.Clock = p.alignment, clock
-				times.Alignment, times.Clock = p.alignment, clock
-				fr = fr.Append(data, values).Append(clock, times)
+				values.Alignment, values.Clock = p.alignment, p.clock
+				times.Alignment, times.Clock = p.alignment, p.clock
+				fr = fr.Append(data, values).Append(p.clock, times)
 			}
 			s.Ingest(fr)
 			if join {
@@ -134,14 +130,21 @@ var _ = Describe("Check: a join of the series of a frame", func() {
 			for try := range uint64(2000) {
 				var (
 					r      = rand.New(rand.NewPCG(8204, try))
-					named  = r.IntN(2) == 0
+					own    = r.IntN(2) == 0
 					next   = make([]telem.Alignment, sessions)
+					clocks = make([]uint32, sessions)
 					frames = make([][]joinPart, 4)
 					sent   []joinPart
+					want   [][2]int64
 					stamp  int64
 				)
 				for i := range next {
-					next[i] = telem.NewAlignment(uint32(5+i), 0)
+					next[i], clocks[i] = telem.NewAlignment(uint32(5+i), 0), clock
+					if own {
+						// Alignments on two clocks do not compare, so they can be
+						// equal.
+						next[i], clocks[i] = telem.NewAlignment(5, 0), clock+uint32(i)
+					}
 				}
 				for f := range frames {
 					for range 1 + r.IntN(4) {
@@ -150,24 +153,27 @@ var _ = Describe("Check: a join of the series of a frame", func() {
 							continue
 						}
 						at := r.IntN(sessions)
-						p := joinPart{alignment: next[at], narrow: r.IntN(4) == 0}
+						p := joinPart{
+							alignment: next[at],
+							clock:     clocks[at],
+							narrow:    r.IntN(4) == 0,
+						}
 						for range 1 + r.IntN(3) {
 							stamp++
 							p.stamps = append(p.stamps, stamp)
+							want = append(want, [2]int64{stamp, stamp})
 						}
 						next[at] += telem.Alignment(len(p.stamps) + r.IntN(3))
 						sent, frames[f] = append(sent, p), append(frames[f], p)
 					}
 				}
-				for _, key := range []uint32{data, clock} {
-					if key == clock && !named {
-						continue
-					}
-					apart := fired(ctx, frames, false, named, key)
-					joined := fired(ctx, frames, true, named, key)
-					Expect(joined).To(Equal(apart), "try %d, named %v, channel %d, %v",
-						try, named, key, frames)
+				apart := fired(ctx, frames, false)
+				if !repeats {
+					Expect(apart).To(Equal(want), "try %d, %v", try, frames)
 				}
+				Expect(
+					fired(ctx, frames, true),
+				).To(Equal(apart), "try %d, %v", try, frames)
 			}
 		},
 		Entry("one session", 1, false),
