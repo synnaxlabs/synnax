@@ -169,10 +169,10 @@ func formatCore(c *cobra.Command, core installation.State, running bool) {
 	c.Println("Recording:")
 	for _, activity := range core.Activities {
 		kind := "Client"
-		if activity.Type == installation.ActivityTypeTask {
+		if activity.Type() == installation.TaskActivityType {
 			kind = "Task  "
 		}
-		c.Printf("  %s  %s\n", kind, activity.Name)
+		c.Printf("  %s  %s\n", kind, activity.Base().Name)
 	}
 }
 

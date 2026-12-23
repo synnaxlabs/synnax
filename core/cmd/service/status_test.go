@@ -69,8 +69,12 @@ var _ = Describe("FormatStatus", func() {
 			{Host: "core.local:9091", Secure: true},
 		}
 		core.Activities = []installation.Activity{
-			{Type: installation.ActivityTypeTask, Name: "Fuel pressure"},
-			{Type: installation.ActivityTypeWriter, Name: "Notebook"},
+			{Variant: installation.TaskActivity{
+				BaseActivity: installation.BaseActivity{Name: "Fuel pressure"},
+			}},
+			{Variant: installation.WriterActivity{
+				BaseActivity: installation.BaseActivity{Name: "Notebook"},
+			}},
 		}
 		Expect(format(service.StatusInfo{
 			Installed: true,

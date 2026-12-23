@@ -133,7 +133,19 @@ var _ = Describe("Reporter", func() {
 		r := open()
 		addresses := []installation.Address{{Host: "localhost:9090", Secure: true}}
 		activities := []installation.Activity{
-			{Type: installation.ActivityTypeTask, Name: "Read tank"},
+			{Variant: installation.TaskActivity{
+				BaseActivity: installation.BaseActivity{
+					Name:    "Read tank",
+					Started: 5 * telem.SecondTS,
+				},
+				AutoStart: true,
+			}},
+			{Variant: installation.WriterActivity{
+				BaseActivity: installation.BaseActivity{
+					Name:    "Notebook",
+					Started: 6 * telem.SecondTS,
+				},
+			}},
 		}
 		r.Running(addresses)
 		r.Activities(activities)

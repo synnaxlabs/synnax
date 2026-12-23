@@ -402,39 +402,162 @@ func (u *Cause) SetBase(base BaseCause) {
 	}
 }
 
-// ActivityType is what records: a task, or a client writer that belongs to no task.
+// BaseActivity carries the fields shared by every activity.
+type BaseActivity struct {
+	// Name is the name of the task, or of the control subject of the writer.
+	Name string `json:"name" msgpack:"name"`
+	// Started is when the Core first saw the task running, or when the writer opened.
+	// For writers that share a name, it is the earliest that is still open.
+	Started telem.TimeStamp `json:"started" msgpack:"started"`
+}
+
+// ActivityType is the "type" value that selects a variant of Activity.
 type ActivityType string
 
 const (
-	ActivityTypeTask   ActivityType = "task"
-	ActivityTypeWriter ActivityType = "writer"
+	// TaskActivityType is a running task.
+	TaskActivityType ActivityType = "task"
+	// WriterActivityType is a client writer that belongs to no task.
+	WriterActivityType ActivityType = "writer"
 )
 
-// IsValid reports whether a is one of the defined ActivityType
-// values.
-func (a ActivityType) IsValid() bool {
-	switch a {
-	case ActivityTypeTask, ActivityTypeWriter:
-		return true
-	default:
-		return false
-	}
+// ActivityVariant is implemented by every Activity variant.
+type ActivityVariant interface {
+	isActivityVariant()
 }
+
+// TaskActivity is a running task.
+type TaskActivity struct {
+	BaseActivity
+	// AutoStart is whether the task starts again by itself when its Driver starts. A
+	// type with no such setting, such as a scan, always does.
+	AutoStart bool `json:"auto_start" msgpack:"auto_start"`
+}
+
+func (TaskActivity) isActivityVariant() {}
+
+// WriterActivity is a client writer that belongs to no task.
+type WriterActivity struct {
+	BaseActivity
+}
+
+func (WriterActivity) isActivityVariant() {}
 
 // Activity is one thing that a stop of the Core interrupts.
 type Activity struct {
-	// Type is what records.
-	Type ActivityType `json:"type" msgpack:"type"`
-	// Name is the name of the task, or of the control subject of the writer.
-	Name string `json:"name" msgpack:"name"`
+	Variant ActivityVariant
 }
 
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (a Activity) Validate() error {
+// MarshalJSONTo encodes the active variant with its "type" tag injected.
+func (u Activity) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case TaskActivity:
+		return json.MarshalEncode(enc, struct {
+			Type ActivityType `json:"type"`
+			TaskActivity
+		}{Type: TaskActivityType, TaskActivity: v})
+	case WriterActivity:
+		return json.MarshalEncode(enc, struct {
+			Type ActivityType `json:"type"`
+			WriterActivity
+		}{Type: WriterActivityType, WriterActivity: v})
+	default:
+		return errors.Newf("Activity: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "type" field.
+func (u *Activity) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type ActivityType `json:"type"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case TaskActivityType:
+		var v struct {
+			Type ActivityType `json:"type"`
+			TaskActivity
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.TaskActivity
+	case WriterActivityType:
+		var v struct {
+			Type ActivityType `json:"type"`
+			WriterActivity
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.WriterActivity
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"Activity: unknown type %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Type returns the type of the active variant, or an empty type when there is none.
+func (u Activity) Type() ActivityType {
+	switch u.Variant.(type) {
+	case TaskActivity:
+		return TaskActivityType
+	case WriterActivity:
+		return WriterActivityType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u Activity) Validate() error {
 	v := validate.New()
-	v.Ternaryf("type", !a.Type.IsValid(), "invalid type: %v", a.Type)
+	v.Ternary("type", u.Variant == nil, "required")
 	return v.Error()
+}
+
+// Base returns the fields every variant shares, or the zero value if Variant is nil.
+func (u Activity) Base() BaseActivity {
+	switch variant := u.Variant.(type) {
+	case TaskActivity:
+		return variant.BaseActivity
+	case WriterActivity:
+		return variant.BaseActivity
+	}
+	return BaseActivity{}
+}
+
+// SetBase replaces the fields every variant shares. It panics if Variant is nil.
+func (u *Activity) SetBase(base BaseActivity) {
+	switch variant := u.Variant.(type) {
+	case TaskActivity:
+		variant.BaseActivity = base
+		u.Variant = variant
+	case WriterActivity:
+		variant.BaseActivity = base
+		u.Variant = variant
+	default:
+		panic(errors.Newf("Activity: cannot set the base of variant %T", variant))
+	}
 }
 
 // Address is one address that the Core serves.

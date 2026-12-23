@@ -951,10 +951,11 @@ var _ = Describe("Framer", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.Channel.NewWriter(tx).Create(ctx, &c)
 				})).To(Succeed())
-				entry := installation.Activity{
-					Type: installation.ActivityTypeWriter,
-					Name: c.Name + " writer",
-				}
+				name := c.Name + " writer"
+				entry := HaveField("Variant", And(
+					BeAssignableToTypeOf(installation.WriterActivity{}),
+					HaveField("Name", name),
+				))
 				client, server := newStreams(ctx)
 				done := make(chan error, 1)
 				go func() { done <- apiSvc.Write(rootCtx(ctx), server) }()
@@ -962,7 +963,7 @@ var _ = Describe("Framer", func() {
 					Config: apiframer.WriterConfig{
 						Keys:           channel.Keys{c.Key()},
 						Start:          telem.SecondTS,
-						ControlSubject: control.Subject{Key: c.Name, Name: entry.Name},
+						ControlSubject: control.Subject{Key: c.Name, Name: name},
 						Mode:           mode,
 					},
 				})).To(Succeed())
