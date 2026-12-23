@@ -9,4 +9,6 @@ topic: Windows installer
   exists, `/S` updates it as the installer window does. Before, it removed the service.
   A script that runs `synnax service install` after `/S` now fails, because the service
   exists. Remove that command, set its flags in `C:\ProgramData\Synnax\config.yaml`, and
-  restart the service. See [Run the Core as a service](/reference/enterprise/service).
+  restart the service. To run the Core without a service, run `synnax service stop` and
+  `synnax service uninstall` after `/S`. See
+  [Run the Core as a service](/reference/enterprise/service).
