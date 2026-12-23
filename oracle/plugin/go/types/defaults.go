@@ -104,14 +104,14 @@ func structDefaultFills(
 	val resolution.ExpressionValue,
 	data *templateData,
 ) []defaultFillData {
-	resolved, _, ok := resolution.Dealias(structRef, data.table)
+	resolved, ref, ok := resolution.Dealias(structRef, data.table)
 	if !ok {
 		return nil
 	}
 	if _, ok := resolved.Form.(resolution.StructForm); !ok {
 		return nil
 	}
-	fields := resolution.UnifiedFields(resolved, data.table)
+	fields := instanceFields(resolved, ref, data)
 	// SetDefaults fills a type that sets defaults before these fills run, so a zero
 	// leaf must be written out to override it.
 	defaulted := typeSetsDefaults(structRef, data, set.New[string]())
@@ -443,13 +443,7 @@ func structLiteralAssignments(
 	if !ok {
 		return nil, false
 	}
-	fields := resolution.UnifiedFields(resolved, data.table)
-	if form, ok := resolved.Form.(resolution.StructForm); ok && form.IsGeneric() {
-		fields = lo.Map(fields, func(f resolution.Field, _ int) resolution.Field {
-			f.Type = bindTypeArgs(f.Type, form.TypeParams, structRef.TypeArgs, data)
-			return f
-		})
-	}
+	fields := instanceFields(resolved, structRef, data)
 	sub, ok := fieldAssignments(selector, fields, v.Fields, defaulted, data, next)
 	if !ok {
 		return nil, false
@@ -488,6 +482,24 @@ func emptyVariantAssignments(
 		return append(lines, selector+" = &"+goType+"{Variant: "+expr+"}"), true
 	}
 	return append(lines, selector+".Variant = "+expr), true
+}
+
+// instanceFields returns the fields of the struct resolved, with the type arguments of
+// ref, its reference, bound.
+func instanceFields(
+	resolved resolution.Type,
+	ref resolution.TypeRef,
+	data *templateData,
+) []resolution.Field {
+	fields := resolution.UnifiedFields(resolved, data.table)
+	form, ok := resolved.Form.(resolution.StructForm)
+	if !ok || !form.IsGeneric() {
+		return fields
+	}
+	return lo.Map(fields, func(f resolution.Field, _ int) resolution.Field {
+		f.Type = bindTypeArgs(f.Type, form.TypeParams, ref.TypeArgs, data)
+		return f
+	})
 }
 
 // bindTypeArgs returns ref with each of params replaced by the type argument at its
