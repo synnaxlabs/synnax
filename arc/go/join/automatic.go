@@ -209,8 +209,7 @@ func (j *Join) arrive(i int) {
 // restartStops counts the stop time of each input that has not pushed from the first
 // push of a fast one. So inputs that were all quiet since the join's start wait for
 // each other. A push of a slow input, such as a button, does not restart them. Next
-// calls it,
-// as an input can also become fast by a load after its push.
+// calls it, as an input can also become fast by a load after its push.
 func (j *Join) restartStops() {
 	a := j.auto
 	for i := range a.inputs {
