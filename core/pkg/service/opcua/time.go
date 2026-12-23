@@ -52,7 +52,8 @@ func timeParts(
 	return parts
 }
 
-// entryFacts returns the index fact of each channel of entries that exists, by key.
+// entryFacts returns the v0.62 index fact of each channel of entries that exists, or
+// that was an index channel until the upgrade, by key.
 func entryFacts(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -64,7 +65,7 @@ func entryFacts(
 			keys = append(keys, e.channel)
 		}
 	}
-	return channel.IndexFactsOf(ctx, tx, keys)
+	return channel.ImportFactsOf(ctx, tx, keys)
 }
 
 // readIndexMigration sets the index flag of each stored v2 read channel from its
@@ -150,6 +151,31 @@ func restoreTimeEntry(
 	}
 	c.Time = nil
 	c.Channels = slices.Insert(c.Channels, at, entry)
+	return restoreTimeChannels(ctx, tx, before.Channels, c)
+}
+
+// restoreTimeChannels gives each entry of c the channel that its entry in before has,
+// when that channel was an index channel until the upgrade. The decode of c cleared it,
+// since it has no record. The entries of c are those of before, in order.
+func restoreTimeChannels(
+	ctx context.Context,
+	tx gorp.Tx,
+	before []v2.ReadChannel,
+	c *ReadConfig,
+) error {
+	entries := make([]readEntry, len(before))
+	for i, ch := range before {
+		entries[i] = readEntry{channel: ch.Channel}
+	}
+	facts, err := entryFacts(ctx, tx, entries)
+	if err != nil {
+		return err
+	}
+	for i, ch := range before {
+		if facts[ch.Channel].IsIndex {
+			c.Channels[i].Channel = ch.Channel
+		}
+	}
 	return nil
 }
 

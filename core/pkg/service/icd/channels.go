@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // ReadChannels returns the v0.Channels that reads channels from svc.
@@ -50,5 +51,36 @@ func ReadChannels(svc *channel.Service) v0.Channels {
 				}
 			},
 		), nil
+	}
+}
+
+// ImportChannels returns the v0.Channels that converts the inline reads of a v0.62
+// config with. Unlike ReadChannels, it knows the index channels that the upgrade
+// removed, and which channels each of them timed. It is not for a check of a config,
+// since a removed channel can take no samples.
+func ImportChannels(svc *channel.Service) v0.Channels {
+	read := ReadChannels(svc)
+	return func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		keys []channel.Key,
+	) (map[channel.Key]v0.Channel, error) {
+		found, err := read(ctx, snap, keys)
+		if err != nil {
+			return nil, err
+		}
+		facts, err := channel.ImportFactsOf(ctx, snap, keys)
+		if err != nil {
+			return nil, err
+		}
+		for key, fact := range facts {
+			ch, ok := found[key]
+			if !ok {
+				ch = v0.Channel{Name: fact.Name, DataType: telem.TimestampT}
+			}
+			ch.Index, ch.IndexKey = fact.IsIndex, fact.Index
+			found[key] = ch
+		}
+		return found, nil
 	}
 }

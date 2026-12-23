@@ -773,12 +773,26 @@ func (s *Service[T, E]) Decode(
 		}
 		return nil
 	}
+	// encodeChecked encodes e. MigrateEntry can put a reference back that has no
+	// target,
+	// for the steps after it, so an entry from an older version drops those again.
+	encodeChecked := func(
+		ctx context.Context,
+		tx gorp.Tx,
+	) (msgpack.EncodedJSON, error) {
+		if older {
+			if _, err := s.table.DropDangling(ctx, tx, e); err != nil {
+				return nil, err
+			}
+		}
+		return encode(e)
+	}
 	return Decoded{
 		normalize: func(ctx context.Context, tx gorp.Tx) (msgpack.EncodedJSON, error) {
 			if err := normalize(ctx, tx); err != nil {
 				return nil, err
 			}
-			return encode(e)
+			return encodeChecked(ctx, tx)
 		},
 		importAs: func(
 			ctx context.Context,
@@ -793,7 +807,7 @@ func (s *Service[T, E]) Decode(
 					return nil, err
 				}
 			}
-			return encode(e)
+			return encodeChecked(ctx, tx)
 		},
 	}, nil
 }

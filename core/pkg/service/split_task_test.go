@@ -24,6 +24,7 @@ import (
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
@@ -306,35 +307,130 @@ var _ = Describe("Split of a task with two times", func() {
 		Expect(expectSplit(MustOpenContext(svclayer.Open(ctx, node)))).To(Equal(tasks))
 	})
 
-	It("Should import one task and name each field that it does not read", func(
+	DescribeTable(
+		"Should import one task and name each field that it does not read",
+		func(
+			ctx SpecContext,
+			starts int,
+		) {
+			for range starts - 1 {
+				Expect(MustSucceed(svclayer.Open(ctx, node)).Close(ctx)).To(Succeed())
+			}
+			layer := MustOpenContext(svclayer.Open(ctx, node))
+			cfg := timedReadConfig(chs, false)
+			delete(cfg, "device")
+			var env imex.Envelope
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(lo.Assign(
+				map[string]any{"version": 4, "type": "http_read", "name": "Weather"},
+				cfg,
+			))), &env)).To(Succeed())
+			var id resource.ID
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				id, err = layer.ImEx.Import(ctx, tx, env, imex.ImportOptions{})
+				return err
+			})).To(Succeed())
+			tasks := retrieveTasks(ctx, node, layer, "http_read")
+			Expect(tasks).To(HaveLen(1))
+			Expect(tasks["Weather"].Key.String()).To(Equal(id.Key))
+			_, reads := readChannels(ctx, node, layer, tasks["Weather"])
+			Expect(reads).To(Equal([][]channel.Key{{chs[1].Key()}, {chs[5].Key()}}))
+			warnings := retrieveWarnings(
+				ctx, node, layer, "Imported a task without some of its fields",
+			)
+			Expect(warnings).To(HaveLen(1))
+			Expect(warnings[0].Name).To(Equal("Weather"))
+			Expect(warnings[0].Description).
+				To(ContainSubstring(
+					`"received" of endpoint GET /status, "level" of endpoint GET /status.`,
+				))
+		},
+		Entry("after the upgrade", 1),
+		Entry("after a second start, with no sample in any channel", 2),
+	)
+
+	It("Should import a task with a request that reads only a time", func(
 		ctx SpecContext,
 	) {
 		layer := MustOpenContext(svclayer.Open(ctx, node))
 		cfg := timedReadConfig(chs, false)
 		delete(cfg, "device")
+		wind := cfg["endpoints"].([]any)[1].(map[string]any)
+		wind["fields"] = wind["fields"].([]any)[:1]
 		var env imex.Envelope
 		Expect(json.Unmarshal(MustSucceed(json.Marshal(lo.Assign(
 			map[string]any{"version": 4, "type": "http_read", "name": "Weather"},
 			cfg,
 		))), &env)).To(Succeed())
-		var id resource.ID
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			id, err = layer.ImEx.Import(ctx, tx, env, imex.ImportOptions{})
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := layer.ImEx.Import(ctx, tx, env, imex.ImportOptions{})
 			return err
 		})).To(Succeed())
 		tasks := retrieveTasks(ctx, node, layer, "http_read")
 		Expect(tasks).To(HaveLen(1))
-		Expect(tasks["Weather"].Key.String()).To(Equal(id.Key))
-		_, reads := readChannels(ctx, node, layer, tasks["Weather"])
-		Expect(reads).To(Equal([][]channel.Key{{chs[1].Key()}, {chs[5].Key()}}))
+		var stored http.ReadConfig
+		Expect(MustSucceed(layer.HTTP.Read.Read(ctx, node.DB, tasks["Weather"].Key)).
+			Unmarshal(&stored)).To(Succeed())
+		Expect(lo.Map(stored.Endpoints, func(
+			ep http.ReadEndpoint,
+			_ int,
+		) []channel.Key {
+			return lo.FlatMap(ep.Messages, func(
+				m icd.ReadMessage,
+				_ int,
+			) []channel.Key {
+				return lo.Map(m.Bindings, func(b icd.ReadBinding, _ int) channel.Key {
+					return b.Channel
+				})
+			})
+		})).To(Equal([][]channel.Key{{chs[1].Key()}, {}}))
+	})
+
+	DescribeTable("Should import one OPC UA task with the time of its first node", func(
+		ctx SpecContext,
+		starts int,
+	) {
+		for range starts - 1 {
+			Expect(MustSucceed(svclayer.Open(ctx, node)).Close(ctx)).To(Succeed())
+		}
+		layer := MustOpenContext(svclayer.Open(ctx, node))
+		entries := make([]any, 4)
+		for i, name := range []string{"T1", "v1", "T2", "v2"} {
+			entries[i] = map[string]any{
+				"key": name, "node_id": "ns=2;s=" + name, "channel": chs[i].Key(),
+				"is_index": i%2 == 0,
+			}
+		}
+		var env imex.Envelope
+		Expect(json.Unmarshal(MustSucceed(json.Marshal(map[string]any{
+			"version": 2, "type": "opc_read", "name": "Press", "sample_rate": 50,
+			"stream_rate": 25, "sampling": map[string]any{"type": "unary"},
+			"channels": entries,
+		})), &env)).To(Succeed())
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := layer.ImEx.Import(ctx, tx, env, imex.ImportOptions{})
+			return err
+		})).To(Succeed())
+		tasks := retrieveTasks(ctx, node, layer, "opc_read")
+		Expect(tasks).To(HaveLen(1))
+		var cfg opcua.ReadConfig
+		Expect(MustSucceed(layer.OPCUA.Read.Read(ctx, node.DB, tasks["Press"].Key)).
+			Unmarshal(&cfg)).To(Succeed())
+		Expect(cfg.Time).To(HaveValue(HaveField("NodeID", "ns=2;s=T1")))
+		Expect(lo.FilterMap(cfg.Channels, func(
+			ch opcua.ReadChannel,
+			_ int,
+		) (channel.Key, bool) {
+			return ch.Channel, !ch.Disabled
+		})).To(Equal([]channel.Key{chs[1].Key()}))
 		warnings := retrieveWarnings(
-			ctx, node, layer, "Imported a task without some of its fields",
+			ctx, node, layer, "Imported a task with some channels disabled",
 		)
 		Expect(warnings).To(HaveLen(1))
-		Expect(warnings[0].Name).To(Equal("Weather"))
+		Expect(warnings[0].Name).To(Equal("Press"))
 		Expect(warnings[0].Description).
-			To(ContainSubstring(
-				`"received" of endpoint GET /status, "level" of endpoint GET /status.`,
-			))
-	})
+			To(ContainSubstring(`are disabled: "ns=2;s=T2", "ns=2;s=v2".`))
+	},
+		Entry("after the upgrade", 1),
+		Entry("after a second start, with no sample in any channel", 2),
+	)
 })
