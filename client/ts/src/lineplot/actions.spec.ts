@@ -472,6 +472,29 @@ describe("lineplot reducer", () => {
       expect(targets).toEqual([]);
     });
 
+    it("should reorder the channels and their lines as the Core does", () => {
+      const state = apply(
+        createEmpty({ channels: { x1: 10, y1: [], y2: [], y3: [], y4: [] } }),
+        lineplot.setChannels({ axisKey: "y1", channels: [1, 2] }),
+      );
+      const { next, targets } = lineplot.reduceAll(state, [
+        lineplot.setChannels({ axisKey: "y1", channels: [2, 1] }),
+      ]);
+      expect(next.channels.y1).toEqual([2, 1]);
+      expect(next.lines.map((l) => l.key)).toEqual([lk(2), lk(1)]);
+      expect(targets).toEqual(["channel:2", "channel:1"]);
+    });
+
+    it("should restore the previous channel order through its inverse", () => {
+      const state = createEmpty({
+        channels: { x1: undefined, y1: [1, 2], y2: [], y3: [], y4: [] },
+      });
+      expect(
+        roundTrip(state, lineplot.setChannels({ axisKey: "y1", channels: [2, 1] }))
+          .channels.y1,
+      ).toEqual([1, 2]);
+    });
+
     it("should target only the channels that changed", () => {
       const state = createEmpty({
         channels: { x1: undefined, y1: [1, 2], y2: [], y3: [], y4: [] },
