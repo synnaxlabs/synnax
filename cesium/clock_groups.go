@@ -37,7 +37,7 @@ func (db *DB) ClockGroups(
 	tr telem.TimeRange,
 ) ([][]ChannelKey, error) {
 	db.guard.check()
-	if err := db.waitForRange(ctx, tr); err != nil {
+	if err := db.checkRange(ctx, tr); err != nil {
 		return nil, err
 	}
 	// The registered count keeps each part that the reads of parts use.

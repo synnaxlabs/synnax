@@ -689,10 +689,9 @@ func (db *DB) clocksLog(
 	return db.engine.unused(snap, clocks, gone), nil
 }
 
-// waitForRange waits until db can answer a call over tr. It returns an error that wraps
-// validate.ErrValidation when tr starts after its end, ErrDBClosed after Close, and the
-// error of ctx when ctx ends first.
-func (db *DB) waitForRange(ctx context.Context, tr telem.TimeRange) error {
+// checkRange returns an error that wraps validate.ErrValidation when tr starts after
+// its end, ErrDBClosed after Close, and the error of ctx when ctx ended.
+func (db *DB) checkRange(ctx context.Context, tr telem.TimeRange) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -704,15 +703,27 @@ func (db *DB) waitForRange(ctx context.Context, tr telem.TimeRange) error {
 			tr.End,
 		)
 	}
+	if db.closed.Load() {
+		return ErrDBClosed
+	}
+	return nil
+}
+
+// waitForRange waits until db can change what tr holds. It returns the errors of
+// checkRange, and the cause while the recovery entry of Open is pending.
+func (db *DB) waitForRange(ctx context.Context, tr telem.TimeRange) error {
+	if err := db.checkRange(ctx, tr); err != nil {
+		return err
+	}
+	if err := db.restartError(); err != nil {
+		return err
+	}
 	select {
 	case <-db.engine.ready:
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	if db.closed.Load() {
-		return ErrDBClosed
-	}
-	return nil
+	return db.checkRange(ctx, tr)
 }
 
 // mayHideClocks returns each stored key that is not one of keys and for which
