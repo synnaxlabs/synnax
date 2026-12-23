@@ -498,9 +498,9 @@ const pageTo = async (text: Matcher): Promise<HTMLElement | null> => {
  * Finds the tree label matching text, scrolling the tree when the row sits outside the
  * window and loading the next pages of a folder. The tree keeps only the rows near the
  * window mounted, so a label further down reaches the DOM the same way a user reaches
- * it. Tries again until the label loads or the async util timeout passes, and finds a
- * label that loaded before it gives up. Leaves the tree scrolled where the label was
- * found.
+ * it. Tries again until the label loads, or until a try that starts after the async util
+ * timeout ends with the tree at the same height. Leaves the tree scrolled where the
+ * label was found.
  */
 const findTreeLabel = async (text: Matcher): Promise<HTMLElement> => {
   const deadline = performance.now() + getConfig().asyncUtilTimeout;
