@@ -201,12 +201,14 @@ func (s *Committed) seekBlock(
 }
 
 // maxGuesses is the most trailers that firstPast picks by a guess. Samples of like size
-// need fewer, and more would only slow a search among samples of very uneven size.
+// need fewer. With no limit, a search near a jump in the sample size could move by one
+// block a read.
 const maxGuesses = 4
 
 // firstPast returns the first of the n full blocks whose first_pos is past pos, or n.
-// It guesses the block from the counts of the trailers that it read, as if the samples
-// between them had one size, then halves the blocks that are left.
+// n is at least 1. firstPast guesses the block from the counts of the trailers that it
+// read, as if the samples between them had one size, then halves the blocks that are
+// left.
 func (s *Committed) firstPast(
 	r io.ReaderAt,
 	buf []byte,
@@ -221,8 +223,8 @@ func (s *Committed) firstPast(
 	if hiPos <= pos {
 		return n, nil
 	}
-	// The first_pos of block below is belowPos, at most pos. That of block hi is hiPos,
-	// past pos.
+	// Block below has first_pos belowPos, at most pos. Block hi has hiPos, past pos. No
+	// sample comes before block 0, so below starts there with no read.
 	var (
 		lo, below int64
 		belowPos  uint32
@@ -231,7 +233,7 @@ func (s *Committed) firstPast(
 		at := lo + (hi-lo)/2
 		if reads < maxGuesses {
 			ahead := int64(pos-belowPos) * (hi - below) / int64(hiPos-belowPos)
-			at = min(max(below+ahead+1, lo), hi-1)
+			at = min(below+ahead+1, hi-1)
 		}
 		firstPos, _, err := s.trailerAt(r, buf, at)
 		if err != nil {
