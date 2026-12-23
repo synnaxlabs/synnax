@@ -114,7 +114,7 @@ func Is() (bool, error) { return svc.IsWindowsService() }
 // Run runs the Core as a Windows service.
 func Run() error {
 	return svc.Run(name, scm.Handler{
-		Service:    core(),
+		Ready:      core().Configure,
 		ConfigPath: ConfigPath(),
 		StateDir:   installation.StateDir(),
 	})

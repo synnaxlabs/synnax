@@ -144,9 +144,8 @@ func (s *Service) OpenWriter(
 	}
 }
 
-// Retrieve returns what a stop of the Core interrupts now: the tasks by name, then the
-// writers by name. Writers with the same name count as one.
-func (s *Service) Retrieve(ctx context.Context) ([]installation.Activity, error) {
+// retrieve returns what a stop of the Core interrupts now.
+func (s *Service) retrieve(ctx context.Context) ([]installation.Activity, error) {
 	var (
 		tasks    []task.Task
 		statuses []task.Status
@@ -211,8 +210,10 @@ func (s *Service) writerNames(tasks []task.Task) []string {
 	return slices.Sorted(maps.Keys(names))
 }
 
-// Watch calls report with the result of Retrieve, at once and then after each change,
-// until ctx ends. It logs an error of Retrieve and tries again after the interval.
+// Watch calls report with what a stop of the Core interrupts, at once and then after
+// each change, until ctx ends: the tasks by name, then the writers by name. Writers
+// with the same name count as one. Watch logs an error and tries again after the
+// interval.
 func (s *Service) Watch(
 	ctx context.Context,
 	report func([]installation.Activity),
@@ -253,7 +254,7 @@ func (s *Service) Watch(
 			return nil
 		case <-changed:
 		}
-		activities, err := s.Retrieve(ctx)
+		activities, err := s.retrieve(ctx)
 		if err == nil {
 			report(activities)
 		} else if ctx.Err() == nil {

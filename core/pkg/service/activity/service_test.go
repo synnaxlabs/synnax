@@ -150,9 +150,20 @@ var _ = Describe("Service", func() {
 		return installation.Activity{Type: installation.ActivityTypeWriter, Name: name}
 	}
 
-	Describe("Retrieve", func() {
+	Describe("The first report of Watch", func() {
+		current := func(ctx SpecContext) (activities []installation.Activity) {
+			GinkgoHelper()
+			wCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			Expect(s.Watch(wCtx, func(a []installation.Activity) {
+				activities = a
+				cancel()
+			})).To(Succeed())
+			return activities
+		}
+
 		It("Should return nothing on an idle Core", func(ctx SpecContext) {
-			Expect(s.Retrieve(ctx)).To(BeEmpty())
+			Expect(current(ctx)).To(BeEmpty())
 		})
 
 		It("Should return the running tasks that are not internal", func(
@@ -162,7 +173,7 @@ var _ = Describe("Service", func() {
 			createTask(ctx, "Read engine", false, true)
 			createTask(ctx, "Stopped", false, false)
 			createTask(ctx, "Scanner", true, true)
-			Expect(s.Retrieve(ctx)).To(Equal([]installation.Activity{
+			Expect(current(ctx)).To(Equal([]installation.Activity{
 				taskNamed("Read engine"), taskNamed("Read tank"),
 			}))
 		})
@@ -170,14 +181,14 @@ var _ = Describe("Service", func() {
 		It("Should return a writer until its release", func(ctx SpecContext) {
 			release := s.OpenWriter(ctx, login, control.Subject{Name: "Script"})
 			other := s.OpenWriter(ctx, login, control.Subject{Name: "Notebook"})
-			Expect(s.Retrieve(ctx)).To(Equal([]installation.Activity{
+			Expect(current(ctx)).To(Equal([]installation.Activity{
 				writerNamed("Notebook"), writerNamed("Script"),
 			}))
 			release()
-			Expect(s.Retrieve(ctx)).
+			Expect(current(ctx)).
 				To(Equal([]installation.Activity{writerNamed("Notebook")}))
 			other()
-			Expect(s.Retrieve(ctx)).To(BeEmpty())
+			Expect(current(ctx)).To(BeEmpty())
 		})
 
 		It("Should return one entry for the writers of one name", func(
@@ -185,9 +196,9 @@ var _ = Describe("Service", func() {
 		) {
 			release := s.OpenWriter(ctx, login, control.Subject{Name: "Script"})
 			defer s.OpenWriter(ctx, login, control.Subject{Name: "Script"})()
-			Expect(s.Retrieve(ctx)).To(HaveLen(1))
+			Expect(current(ctx)).To(HaveLen(1))
 			release()
-			Expect(s.Retrieve(ctx)).To(HaveLen(1))
+			Expect(current(ctx)).To(HaveLen(1))
 		})
 
 		It("Should not count a task and its writers twice", func(ctx SpecContext) {
@@ -199,7 +210,7 @@ var _ = Describe("Service", func() {
 					control.Subject{Key: key, Name: "Read tank"},
 				)()
 			}
-			Expect(s.Retrieve(ctx)).
+			Expect(current(ctx)).
 				To(Equal([]installation.Activity{taskNamed("Read tank")}))
 		})
 
@@ -209,7 +220,7 @@ var _ = Describe("Service", func() {
 				resource.ID{Type: resource.TypeRack, Key: "65537"},
 				control.Subject{Key: uuid.New().String(), Name: "Read tank (spool)"},
 			)()
-			Expect(s.Retrieve(ctx)).To(BeEmpty())
+			Expect(current(ctx)).To(BeEmpty())
 		})
 	})
 

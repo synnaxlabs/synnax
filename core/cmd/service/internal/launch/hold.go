@@ -33,9 +33,9 @@ type Gate interface {
 	TurnOn(startType installation.StartType) error
 }
 
-// Hold blocks each start of the service until EndHold, and records in the state folder
-// dir who did it. It keeps the record of a hold that exists. The caller stops the
-// service after it.
+// Hold blocks each start of the service until Launch ends the hold, and records in the
+// state folder dir who did it. It keeps the record of a hold that exists. The caller
+// stops the service after it.
 func Hold(dir string, g Gate) error {
 	held, err := installation.ReadHold(dir)
 	if err != nil {
@@ -65,9 +65,9 @@ func Hold(dir string, g Gate) error {
 	return nil
 }
 
-// EndHold removes the hold in the state folder dir and lets the service start again. It
+// endHold removes the hold in the state folder dir and lets the service start again. It
 // does nothing when there is no hold.
-func EndHold(dir string, g Gate) error {
+func endHold(dir string, g Gate) error {
 	held, err := installation.ReadHold(dir)
 	if err != nil || held == nil {
 		return err

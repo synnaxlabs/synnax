@@ -90,27 +90,6 @@ var _ = Describe("Hold", func() {
 		Expect(installation.ReadHold(dir)).To(BeNil())
 	})
 
-	Describe("EndHold", func() {
-		It("Should give the service its old start type back", func() {
-			Expect(launch.Hold(dir, g)).To(Succeed())
-			Expect(launch.EndHold(dir, g)).To(Succeed())
-			Expect(*g).To(Equal(gate{start: installation.StartTypeDelayed}))
-			Expect(installation.ReadHold(dir)).To(BeNil())
-		})
-
-		It("Should not change a service with no hold", func() {
-			g.err = errors.New("changed")
-			Expect(launch.EndHold(dir, g)).To(Succeed())
-		})
-
-		It("Should keep the hold when the start stays off", func() {
-			Expect(launch.Hold(dir, g)).To(Succeed())
-			g.err = errors.New("denied")
-			Expect(launch.EndHold(dir, g)).To(MatchError("denied"))
-			Expect(installation.ReadHold(dir)).ToNot(BeNil())
-		})
-	})
-
 	Describe("CheckHold", func() {
 		It("Should return no error with no hold", func() {
 			Expect(launch.CheckHold(dir)).To(Succeed())

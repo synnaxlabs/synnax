@@ -115,7 +115,7 @@ const logHint = "Run `synnax service status` as an administrator for its last er
 func Launch(ctx context.Context, w io.Writer, cfg Config) error {
 	cfg.Interval = cmp.Or(cfg.Interval, 250*time.Millisecond)
 	cfg.Quiet = cmp.Or(cfg.Quiet, time.Minute)
-	if err := EndHold(cfg.Dir, cfg.Gate); err != nil {
+	if err := endHold(cfg.Dir, cfg.Gate); err != nil {
 		held := CheckHold(cfg.Dir)
 		switch {
 		case held == nil:

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-//go:build unix
+//go:build darwin
 
 package macos_test
 
@@ -17,7 +17,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -47,6 +46,7 @@ func (c *conn) SetDeadline(t time.Time) error {
 var _ = Describe("Control job", func() {
 	var (
 		root      string
+		socket    string
 		launchctl launchctl
 		host      macos.Host
 	)
@@ -56,7 +56,8 @@ var _ = Describe("Control job", func() {
 		DeferCleanup(func() { Expect(os.RemoveAll(root)).To(Succeed()) })
 		Expect(os.MkdirAll(filepath.Join(root, "Library", "LaunchDaemons"), 0o755)).
 			To(Succeed())
-		Expect(os.MkdirAll(filepath.Join(root, "var", "run"), 0o755)).To(Succeed())
+		socket = filepath.Join(root, "var", "run", controlLabel+".sock")
+		Expect(os.MkdirAll(filepath.Dir(socket), 0o755)).To(Succeed())
 		binary := filepath.Join(root, "synnax-core")
 		Expect(os.WriteFile(binary, []byte("core"), 0o700)).To(Succeed())
 		launchctl = newLaunchctl()
@@ -115,9 +116,6 @@ var _ = Describe("Control job", func() {
 		})
 
 		It("Should write a job that launchd can read", func() {
-			if runtime.GOOS != "darwin" {
-				Skip("only macOS has plutil")
-			}
 			value := func(key string) string {
 				GinkgoHelper()
 				out := MustSucceed(exec.Command(
@@ -131,18 +129,18 @@ var _ = Describe("Control job", func() {
 			Expect(value("ProgramArguments.1")).To(Equal("service"))
 			Expect(value("ProgramArguments.2")).To(Equal("control"))
 			Expect(value("EnvironmentVariables.HOME")).To(Equal(host.Dir()))
-			Expect(value("Sockets.Control.SockPathName")).To(Equal(host.Socket()))
+			Expect(value("Sockets.Control.SockPathName")).To(Equal(socket))
 			Expect(value("Sockets.Control.SockPathMode")).To(Equal("438"))
 			Expect(value("inetdCompatibility.Wait")).To(Equal("false"))
 		})
 
 		It("Should remove the job with the service", func() {
 			launchctl.calls()
-			Expect(os.WriteFile(host.Socket(), nil, 0o600)).To(Succeed())
+			Expect(os.WriteFile(socket, nil, 0o600)).To(Succeed())
 			Expect(host.Uninstall()).To(Succeed())
 			Expect(launchctl.calls()).To(ContainElement("bootout " + controlTarget))
 			Expect(job()).ToNot(BeAnExistingFile())
-			Expect(host.Socket()).ToNot(BeAnExistingFile())
+			Expect(socket).ToNot(BeAnExistingFile())
 		})
 	})
 
@@ -202,7 +200,7 @@ var _ = Describe("Control job", func() {
 		// serve answers one connection to the socket, as launchd makes the job do.
 		serve := func(answer func(net.Conn)) {
 			GinkgoHelper()
-			listener := MustSucceed(net.Listen("unix", host.Socket()))
+			listener := MustSucceed(net.Listen("unix", socket))
 			done := make(chan struct{})
 			go func() {
 				defer GinkgoRecover()

@@ -10,6 +10,7 @@
 package framer_test
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"time"
@@ -927,6 +928,18 @@ var _ = Describe("Framer", func() {
 			return res.Clocks[0]
 		}
 
+		// activities returns the first report of Watch.
+		activities := func(ctx SpecContext) (first []installation.Activity) {
+			GinkgoHelper()
+			wCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			Expect(svc.Activity.Watch(wCtx, func(a []installation.Activity) {
+				first = a
+				cancel()
+			})).To(Succeed())
+			return first
+		}
+
 		DescribeTable(
 			"Should list only an open writer that saves data",
 			func(ctx SpecContext, virtual bool, mode svcframer.WriterMode, listed bool) {
@@ -959,10 +972,10 @@ var _ = Describe("Framer", func() {
 				if listed {
 					want = ContainElement(entry)
 				}
-				Expect(svc.Activity.Retrieve(ctx)).To(want)
+				Expect(activities(ctx)).To(want)
 				Expect(client.CloseSend()).To(Succeed())
 				Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
-				Expect(svc.Activity.Retrieve(ctx)).ToNot(ContainElement(entry))
+				Expect(activities(ctx)).ToNot(ContainElement(entry))
 			},
 			Entry("on a stored channel", false, svcframer.WriterMode(0), true),
 			Entry("that only persists", false, svcframer.WriterModePersistOnly, true),

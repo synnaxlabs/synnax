@@ -285,9 +285,8 @@ var _ = Describe("Service", func() {
 				Expect(launch.Hold(stateDir, service)).To(Succeed())
 				Expect(service.Start()).To(MatchError(windows.ERROR_SERVICE_DISABLED))
 				Expect(service.StartType()).To(Equal(installation.StartTypeManual))
-				Expect(launch.EndHold(stateDir, service)).To(Succeed())
+				Expect(start(ctx)).To(Succeed())
 				Expect(service.StartType()).To(Equal(t))
-				Expect(service.Start()).To(Succeed())
 			},
 			Entry(
 				"automatic",

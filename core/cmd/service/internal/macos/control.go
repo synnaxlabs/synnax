@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+//go:build darwin
+
 package macos
 
 import (
@@ -74,12 +76,12 @@ func (h Host) controlJob() string {
 		controlLabel,
 		escape(h.Binary()),
 		escape(h.Dir()),
-		escape(h.Socket()),
+		escape(h.socket()),
 	)
 }
 
-// Socket returns the path of the socket of the control job.
-func (h Host) Socket() string {
+// socket returns the path of the socket of the control job.
+func (h Host) socket() string {
 	return filepath.Join(h.Root, "var", "run", controlLabel+".sock")
 }
 
@@ -111,7 +113,7 @@ func (h Host) removeControl() error {
 			return err
 		}
 	}
-	for _, path := range []string{h.jobPath(controlLabel), h.Socket()} {
+	for _, path := range []string{h.jobPath(controlLabel), h.socket()} {
 		if err = os.Remove(path); errors.Skip(err, os.ErrNotExist) != nil {
 			return err
 		}
@@ -168,7 +170,7 @@ func (h Host) RequestStart() (err error) {
 	} else if !installed {
 		return errNotInstalled
 	}
-	conn, err := net.DialTimeout("unix", h.Socket(), requestTimeout)
+	conn, err := net.DialTimeout("unix", h.socket(), requestTimeout)
 	if err != nil {
 		return errors.Wrap(err, "failed to ask macOS to start the Core")
 	}

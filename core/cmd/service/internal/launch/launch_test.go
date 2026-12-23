@@ -164,6 +164,15 @@ var _ = Describe("Launch", func() {
 		Expect(launch.Launch(ctx, out, cfg)).To(MatchError("no service"))
 	})
 
+	It("Should not change a service with no hold", func(ctx SpecContext) {
+		g.err = errors.New("changed")
+		cfg.Start = func() error {
+			open().Running([]installation.Address{})
+			return nil
+		}
+		Expect(launch.Launch(ctx, out, cfg)).To(Succeed())
+	})
+
 	Describe("Hold", func() {
 		BeforeEach(func() {
 			Expect(installation.WriteHold(dir, installation.Hold{

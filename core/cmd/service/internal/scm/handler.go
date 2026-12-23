@@ -31,8 +31,8 @@ const (
 // Handler runs the Core in this process, which Windows started as the service. Pass it
 // to svc.Run.
 type Handler struct {
-	// Service is the service that runs. The Handler sets it up once the Core serves.
-	Service Service
+	// Ready is called once the Core serves. The Handler logs its error.
+	Ready func() error
 	// ConfigPath is the path of the config file of the Core.
 	ConfigPath string
 	// StateDir is the state folder.
@@ -67,7 +67,7 @@ func (h Handler) Execute(
 			StopTimeout: shutdownTimeout,
 			Ready: func() error {
 				close(ready)
-				return h.Service.Configure()
+				return h.Ready()
 			},
 		})
 	}()
