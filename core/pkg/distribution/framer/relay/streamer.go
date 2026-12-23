@@ -158,16 +158,12 @@ func (s *streamer) setKeys(keys, untimed channel.Keys) {
 // accepts reports whether r comes from a group the streamer does not exclude, and holds
 // any of the streamer's channels or the time series of a clock that the streamer is
 // owed. It returns r with its owed clocks, and owes the clocks that the kept series of r
-// go past. A change to the streamer's keys clears every owed clock.
+// go past.
 func (s *streamer) accepts(r Response) (Response, bool) {
 	if r.Group != 0 && slices.Contains(s.excludeGroups, r.Group) {
 		return r, false
 	}
-	ks := s.keys.Load()
-	if ks != s.owedFor {
-		s.owed.reset()
-		s.owedFor = ks
-	}
+	ks := s.retainOwed()
 	r.owed = s.owed.settle(r.Frame, nil)
 	s.owed.owe(r.ahead, ks.keys, ks.untimed)
 	if len(r.owed) > 0 {
@@ -181,15 +177,25 @@ func (s *streamer) accepts(r Response) (Response, bool) {
 	return r, false
 }
 
+// retainOwed returns the keys of the streamer, after it clears the owed clocks of each
+// channel that left them or that became untimed since the last call. A client asks for
+// no clock by its key, so a channel that stays keeps its owed clocks. It runs on the
+// delta's goroutine.
+func (s *streamer) retainOwed() *keySets {
+	ks := s.keys.Load()
+	if ks != s.owedFor {
+		s.owed.retain(ks.keys, ks.untimed)
+		s.owedFor = ks
+	}
+	return ks
+}
+
 // takeOwed owes s the clocks that the streamers of replaced are owed, for the channels
 // that s keeps. It runs on the delta's goroutine, before s accepts a response.
 func (s *streamer) takeOwed(replaced []*streamer) {
-	ks := s.keys.Load()
-	s.owedFor = ks
+	ks := s.retainOwed()
 	for _, old := range replaced {
-		if old.owedFor != old.keys.Load() {
-			continue
-		}
+		old.retainOwed()
 		for _, c := range old.owed.clocks {
 			s.owed.owe(
 				[]past{{key: c.by, clock: c.clock, end: c.end}},

@@ -171,19 +171,60 @@ var _ = Describe("Owed clocks", func() {
 		expectMarker(res, at(2, 1))
 	})
 
-	It(
-		"Should drop the stamps of a clock once the keys of the streamer change",
-		func() {
-			req, res := stream(channel.Keys{owedData}, nil)
-			write(values(at(1, 0), 4), telem.Series{})
-			receive(res)
-			write(telem.Series{}, stamps(at(1, 0), 10))
-			Expect(receive(res).KeysSlice()).To(Equal([]channel.Key{owedClock}))
-			req.Inlet() <- relay.Request{Keys: channel.Keys{owedData}, AckRequested: true}
-			Eventually(res.Outlet()).Should(Receive(HaveField("Ack", BeTrue())))
-			write(telem.Series{}, stamps(at(1, 1), 11))
-			expectMarker(res, at(1, 4))
-		},
+	// change gives the streamer of req the keys and waits for their ack on res.
+	change := func(
+		req confluence.Inlet[relay.Request],
+		res confluence.Outlet[relay.Response],
+		keys, untimed channel.Keys,
+	) {
+		GinkgoHelper()
+		req.Inlet() <- relay.Request{
+			Keys:         keys,
+			UntimedKeys:  untimed,
+			AckRequested: true,
+		}
+		Eventually(res.Outlet()).Should(Receive(HaveField("Ack", BeTrue())))
+	}
+
+	DescribeTable("Should keep the owed stamps of a channel that stays when the keys "+
+		"of the streamer change", func(keys channel.Keys) {
+		req, res := stream(channel.Keys{owedData}, nil)
+		write(values(at(1, 0), 4), telem.Series{})
+		receive(res)
+		change(req, res, keys, nil)
+		write(telem.Series{}, stamps(at(1, 0), 10, 11, 12, 13))
+		fr := receive(res)
+		Expect(fr.KeysSlice()).To(Equal([]channel.Key{owedClock}))
+		Expect(fr.Get(owedClock).Series).To(ConsistOf(
+			MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12, 13)),
+		))
+	},
+		Entry("with one more channel", channel.Keys{owedData, owedOther}),
+		Entry("with the same channels", channel.Keys{owedData}),
+	)
+
+	DescribeTable("Should drop the owed stamps of a channel when it", func(
+		keys, untimed channel.Keys,
+	) {
+		// The second streamer keeps the stamps in the relay once the first drops them.
+		_, still := stream(channel.Keys{owedData}, nil)
+		req, res := stream(channel.Keys{owedData, owedOther}, nil)
+		write(values(at(1, 0), 4), telem.Series{})
+		receive(res)
+		receive(still)
+		change(req, res, keys, untimed)
+		write(telem.Series{}, stamps(at(1, 0), 10, 11, 12, 13))
+		Expect(receive(still).KeysSlice()).To(Equal([]channel.Key{owedClock}))
+		writes.Inlet() <- relay.Response{
+			Frame: frame.NewUnary(owedOther, telem.NewSeriesV[float32](1)),
+		}
+		Expect(receive(res).KeysSlice()).To(Equal([]channel.Key{owedOther}))
+	},
+		Entry("leaves the streamer", channel.Keys{owedOther}, nil),
+		Entry("becomes untimed",
+			channel.Keys{owedData, owedOther},
+			channel.Keys{owedData},
+		),
 	)
 
 	It("Should owe no stamps to a streamer that wants the data untimed", func() {
