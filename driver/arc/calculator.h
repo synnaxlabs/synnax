@@ -436,9 +436,9 @@ private:
         auto missing = std::make_shared<std::vector<MissingInputs>>(
             this->calculations.size()
         );
-        // A runtime sends the time of an output with no index beside its channels only
-        // when the output is stored, so a result with a primary input, or with a clock
-        // of its own, loads as one.
+        // A runtime sends the time of an output beside its channels only when the
+        // output is stored, so a result with a primary input, or with a clock of its
+        // own, loads as one.
         std::unordered_set<::arc::types::ChannelKey> timed;
         auto runtime_cfg = this->cfg;
         runtime_cfg.retrieve_channels =
