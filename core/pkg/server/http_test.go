@@ -25,6 +25,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	fhttp "github.com/synnaxlabs/freighter/http"
+	fhttptestutil "github.com/synnaxlabs/freighter/http/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/errors"
 	httptestutil "github.com/synnaxlabs/x/http/testutil"
@@ -294,12 +295,12 @@ var _ = Describe("HTTP", func() {
 			return nil
 		})
 		StartRun(router.Run)
-		conn, res := MustSucceed2((&ws.Dialer{}).DialContext(
+		conn, _ := MustSucceed2(fhttptestutil.Dial(
 			ctx,
+			&ws.Dialer{},
 			"ws"+strings.TrimPrefix(base, "http")+"/api/stream",
 			jsonHeader(),
 		))
-		Expect(res.Body.Close()).To(Succeed())
 		DeferCleanup(conn.Close)
 		Eventually(entered).Should(BeClosed())
 		branch.Stop()
