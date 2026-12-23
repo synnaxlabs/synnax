@@ -459,15 +459,6 @@ public:
     /// many cycles each source has given all of them.
     [[nodiscard]] std::uint64_t most_added() const { return this->most; }
 
-    /// @brief joins the series that ingest added to a channel since the last
-    /// clear_reads into one, so a source gives all of their samples in one cycle. A
-    /// frame has several series of a channel when their alignments do not follow each
-    /// other, as the outputs of a calculation with no leading input do not. Only the
-    /// first sample of a joined series has its own alignment, so the time of each
-    /// series joins with it. Series stay apart unless each has the clock and the data
-    /// type of the first, and came with a time of its own beside the channels.
-    void join_series();
-
     void reset();
 };
 

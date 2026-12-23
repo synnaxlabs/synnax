@@ -216,7 +216,6 @@ public:
                 const bool timer_tick = (first && is_timer) || elapsed >= deadline.at;
                 first = false;
                 this->state->ingest(frame);
-                this->state->join_series();
                 this->report_truncations();
                 const node::Cycle cycle{
                     .now = this->clock.now(),

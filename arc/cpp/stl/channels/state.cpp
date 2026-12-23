@@ -12,7 +12,6 @@
 #include <cstring>
 #include <numeric>
 #include <ranges>
-#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -829,33 +828,6 @@ State::flush_writes(x::telem::Frame &out, const x::telem::Timestamp now) {
     }
     this->active_write_keys.clear();
     return highest;
-}
-
-void State::join_series() {
-    if (this->most < 2) return;
-    for (auto &buf: this->reads | std::views::values) {
-        const auto n = static_cast<size_t>(buf.added);
-        if (n < 2) continue;
-        const auto added = std::span(buf.series).last(n);
-        const auto clock = added.front().data->clock;
-        const auto type = added.front().data->data_type();
-        if (clock == 0 || !std::ranges::all_of(added, [&](const Buffered &b) {
-                return b.time != nullptr && b.data->data_type() == type &&
-                       b.data->clock == clock && fit_of(*b.data, *b.time) == Fit::Exact;
-            }))
-            continue;
-        Buffered joined;
-        for (const auto &b: added) {
-            append_to_write_buffer(joined.data, b.data);
-            append_to_write_buffer(joined.time, b.time);
-        }
-        if (joined.data == nullptr) continue;
-        joined.data->clock = joined.time->clock = clock;
-        buf.series.resize(buf.series.size() - n);
-        buf.series.push_back(std::move(joined));
-        buf.ingested -= n - 1;
-        buf.added = 1;
-    }
 }
 
 void State::reset() {
