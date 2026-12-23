@@ -547,6 +547,57 @@ describe("HTTP.Task.Request", () => {
         ]);
       });
 
+      describe("a fixed JSON body with fields", () => {
+        const { payload } = Request.fromCurl(
+          message,
+          [],
+          { ...post, body: '{"on":true}' },
+          READ,
+        );
+        const json = { ...message, payload: payload ?? message.payload };
+
+        it("should stay with a warning when the command sends another format", () => {
+          const next = Request.fromCurl(
+            json,
+            [],
+            {
+              ...post,
+              body: "x=1",
+              contentType: "application/x-www-form-urlencoded",
+            },
+            READ,
+          );
+          expect(next.payload).toBeUndefined();
+          expect(next.http.parameters).toEqual([]);
+          expect(next.notes).toMatchObject([
+            { variant: "warning", message: "Left out body of cURL command" },
+          ]);
+        });
+
+        it("should take the values of a JSON body and keep the keys of its fields", () => {
+          const next = Request.fromCurl(
+            json,
+            [],
+            { ...post, body: '{"on":false}' },
+            READ,
+          );
+          expect(next.payload?.fields).toMatchObject([
+            { key: json.payload.fields[0].key, default: false },
+          ]);
+          expect(next.notes).toEqual([]);
+        });
+
+        it("should be cleared by a command with no body", () => {
+          const next = Request.fromCurl(json, [], post, READ);
+          expect(next.payload).toMatchObject({
+            format: "text",
+            prefix: "",
+            fields: [],
+          });
+          expect(next.notes).toEqual([]);
+        });
+      });
+
       it("should clear the body and warn when the command sends a GET", () => {
         const next = Request.fromCurl(message, [], { ...command, body: "x=1" }, READ);
         expect(next.payload).toMatchObject({ format: "text", prefix: "", fields: [] });

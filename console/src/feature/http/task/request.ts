@@ -359,7 +359,8 @@ export interface FromCurl {
  * @returns the edits that make a write of message with bindings send command. The
  * headers and query parameters become those of command, and one that the message holds
  * keeps its key and default. A path that the request sends now keeps its path
- * parameters. A body with open fields stays, as the ICD defines it.
+ * parameters. A body with open fields stays, as the ICD defines it, and so does a body
+ * with fields when the body of command has another format.
  * @throws {Error} if methods does not hold the method of command.
  */
 export const fromCurl = (
@@ -396,8 +397,17 @@ export const fromCurl = (
         "The ICD sets the fields of the request body. To change them, open the message in the ICD editor.",
       );
   } else if (sendsBody(method)) {
-    payload = ICD.mergeTyped(message.payload, payloadOf(command.body));
-    sendsCommandBody = true;
+    const { payload: heldBody } = message;
+    const next = payloadOf(command.body);
+    const dropsFields = heldBody.fields.length > 0 && next.format !== heldBody.format;
+    if (command.body !== "" && dropsFields)
+      leaveOutBody(
+        "The request has a body of another format. To replace it, clear the body, then paste the command again.",
+      );
+    else {
+      payload = ICD.mergeTyped(heldBody, next);
+      sendsCommandBody = true;
+    }
   } else {
     payload = ICD.mergeTyped(message.payload, ICD.createPayload("text"));
     if (command.body !== "")
