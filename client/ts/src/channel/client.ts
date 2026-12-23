@@ -526,6 +526,8 @@ export class Client extends query.Retriever<
    * @returns the created channel. {@link Channel}
    * @throws {ValidationError} if any of the parameters for creating the channel are
    * invalid.
+   * @throws {zod.ParseError} if channel holds a field that {@link New} does not have,
+   * such as `isIndex` or `index`.
    *
    * @example
    * ```typescript

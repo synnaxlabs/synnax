@@ -814,8 +814,8 @@ export class ChannelData
     xChannel: channel.Key | channel.Name,
     generation: number,
   ): Promise<boolean> {
-    const { key, dataType } = await client.channels.retrieve(xChannel);
-    if (!dataType.equals(DataType.TIMESTAMP)) return false;
+    const { key, dataType, calculated } = await client.channels.retrieve(xChannel);
+    if (calculated || !dataType.equals(DataType.TIMESTAMP)) return false;
     if (generation !== this.generation) return true;
     const { promise, resolve } = Promise.withResolvers<boolean>();
     const x = client.feed.subscribe({
@@ -829,9 +829,11 @@ export class ChannelData
       resolve(true);
     };
     const decide = (): void => {
-      const { series, reading } = x.value(key);
+      const { series, reading, status } = x.value(key);
       if (series.length === 0) {
-        if (reading !== true) resolve(true);
+        // A failed read can retry without end, so the line draws over time until one
+        // lands.
+        if (reading !== true || status.variant !== "loading") resolve(true);
         return;
       }
       const own = series.series.every((s) => s.clock === key);

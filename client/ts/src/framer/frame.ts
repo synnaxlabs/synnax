@@ -382,8 +382,8 @@ export class Frame {
     }
     throw new NotFoundError(
       `The frame holds no time for ${name}. The read marked it untimed, or its stamps ` +
-        "are in another frame of the read. To get them in this frame, leave channel " +
-        `${series.clock} out of the read`,
+        `are in another frame of the read. If channel ${series.clock} is in the read, ` +
+        "leave it out to get them in this frame",
     );
   }
 

@@ -141,9 +141,9 @@ export class Latest {
   // clockRefused is true once the Core refuses a read of the clock, which it then
   // refuses every time.
   private clockRefused = false;
-  // stamps records each write until the channel turns out to have a clock, since
-  // streamed series can arrive before it is found. A live channel with no clock keeps
-  // them.
+  // stamps records each write until the channel turns out to be stored, since streamed
+  // series can arrive before it is found. A live channel keeps them for its series with
+  // no clock.
   private stamps: cacheStamps.Stamps | null;
   // carried is the held series that the stream carried before the load, and its stamps.
   // A Core that restarts gives the alignments of unstored samples again, so a later
@@ -494,8 +494,7 @@ export class Latest {
     if (this.stamps != null) this.stamps = new cacheStamps.Stamps();
   }
 
-  // Keeps the stamps of writes only for a live channel. Its series tell whether it has
-  // a clock.
+  // Keeps the stamps of writes only for a live channel, whose series can have no clock.
   private setFound(p: channel.Payload): void {
     if (this.found) return;
     this.found = true;

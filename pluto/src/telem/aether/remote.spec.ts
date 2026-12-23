@@ -1089,6 +1089,44 @@ describe("remote", () => {
         const x = subscribe.mock.results[index].value as framer.Subscription;
         expect(() => x.value(core.index.key)).toThrow();
       });
+
+      it("should close the read of an x channel with no samples on cleanup", async () => {
+        const [core, time] = createDeviceTime({ start: NOW });
+        const client = connect(core);
+        const subscribe = vi.spyOn(client.feed, "subscribe");
+        const source = await draw(core, client, time);
+        const index = subscribe.mock.calls.findIndex(([r]) => r.keys.includes(time));
+        const x = subscribe.mock.results[index].value as framer.Subscription;
+        expect(() => x.value(time)).not.toThrow();
+        source.cleanup();
+        expect(() => x.value(time)).toThrow();
+      });
+
+      it("should draw over time while the read of the x channel fails", async () => {
+        const core = createCore({ channels: 2 });
+        const client = connect(core, {
+          readLatest: async () => {
+            throw new Error("stream closed unexpectedly");
+          },
+        });
+        const source = await draw(core, client, core.index.key);
+        expect(source.value().aggregation).toBe("min_max");
+      });
+
+      it("should draw xy against a calculated time without a read of it", async () => {
+        const [core, time] = createDeviceTime({ start: NOW });
+        const { retrieve } = core.channels;
+        core.channels.retrieve = async (k) => {
+          const ch = await retrieve(k);
+          if (ch.key === time) Object.assign(ch, { calculated: true });
+          return ch;
+        };
+        const client = connect(core);
+        const subscribe = vi.spyOn(client.feed, "subscribe");
+        const source = await draw(core, client, time);
+        expect(source.value().aggregation).toBe("decimate");
+        expect(subscribe.mock.calls.some(([r]) => r.keys.includes(time))).toBe(false);
+      });
     });
 
     it("should report no stamps for a channel with no samples", async () => {
