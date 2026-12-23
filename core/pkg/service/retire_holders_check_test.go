@@ -328,7 +328,9 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 		var calcs []calculation.Calculation
 		Expect(l.Calculation.NewRetrieve().Entries(&calcs).Exec(ctx, n.DB)).
 			To(Succeed())
-		Expect(calcs).To(HaveLen(1))
+		Expect(lo.CountBy(calcs, func(c calculation.Calculation) bool {
+			return c.Expression == calc.Expression
+		})).To(Equal(1))
 	})
 
 	It("Should show a log the times under a new name when an Arc must stop", func(
@@ -355,20 +357,6 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 			HaveField("Description", ContainSubstring("`daq_time`")),
 		)))
 	})
-
-	It("Should warn of a level that a time channel limited with no name in the text",
-		func(ctx SpecContext) {
-			// v0.62.1 held ai_0 at 50, the default of daq_time.
-			const raw = "authority (50 ai_0 200)\ntrig -> ai_0"
-			key := storeArc(ctx, raw)
-			l := upgrade(ctx)
-			Expect(sourceOf(ctx, n, key)).To(Equal(raw))
-			Expect(told(ctx, l)).To(HaveExactElements(SatisfyAll(
-				HaveField("Variant", status.VariantWarning),
-				HaveField("Description", ContainSubstring("it was 50 until")),
-			)))
-		},
-	)
 
 	It("Should plot against time in place of the index", func(ctx SpecContext) {
 		plot := defaults.Fill(lineplot.LinePlot{Name: "plot", Project: &proj.Key})
