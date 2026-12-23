@@ -13,8 +13,8 @@ frame per sample. A camera is a device, and a read task in the Core reads it ove
 into a video channel. The Console shows the channel in a video view of its own.
 
 Live video ships first and changes nothing in Cesium. Recording and playback follow.
-Cesium stores the frames as the camera sent them, and seeks to the last keyframe at or
-before a time, so a reader finds a picture without a read of the frames before it.
+Cesium stores the frames as the camera sent them. A reader starts at the last keyframe
+at or before a time, so it shows a picture without a read of the frames before it.
 
 ## 1 Vocabulary
 
@@ -32,7 +32,8 @@ before a time, so a reader finds a picture without a read of the frames before i
    the loss. It never delays a writer or another viewer (RFC 0012 §2.3).
 3. **The Core never decodes**: The Core moves encoded frames. Only the viewer decodes.
 4. **Generic layers know one fact about video**: Whether a frame is a keyframe. The
-   codec stays in the ingest package and in the viewer.
+   codec stays in the ingest package and in the viewer. No command or method of a
+   generic API, such as the frame iterator, is for video only.
 5. **An old picture never looks current**: The view marks a picture that is not of the
    time it shows.
 
@@ -63,9 +64,9 @@ know. The check sits beside that of the data type
 (`core/pkg/service/framer/writer/validator.go:139`), and its error names the channel. So
 each later reader trusts the header.
 
-A `video` channel is virtual only until Phase 15: the Core refuses a stored one, both on
+A `video` channel is virtual only until Phase 11: the Core refuses a stored one, both on
 a create and on the type change that Phase 52 of RFC 0120 adds. A segment written before
-then would have the plain variable trailer, which Phase 15 can change for the type
+then would have the plain variable trailer, which Phase 11 can change for the type
 (§4.2).
 
 ### 3.1 Cameras
@@ -230,7 +231,7 @@ Two fixes come first, for strings and JSON as much as video:
 
 ### 4.2 Keyframe positions in the trailers
 
-This is the layout that Phase 15 measures. With it, a segment of a `video` channel is a
+This is the layout that Phase 11 measures. With it, a segment of a `video` channel is a
 version 1 segment (RFC 0121 §5.1) with a 20-byte trailer. `segment.Config` picks the
 trailer from a `Variable` flag (`cesium/internal/segment/segment.go:103`). A trailer
 kind (fixed, variable, or video) takes its place, so no other segment changes on disk.
@@ -262,28 +263,30 @@ segment restores `last_key` from the last trailer and the open block, as it rest
 `first_pos` today. Repair tries the 20-byte trailer for `video`
 (`cesium/repair_place.go:342`). The cost is 64 KB per GB.
 
-`SeekKeyframe`, a new iterator command beside `SeekLE` (`cesium/iterator.go:256`), moves
-to the last keyframe at or before a time, and goes to the segment before when it must.
-It returns false when a delete took the keyframe or a frame after it, or when the
-segment before holds another type, from before a type change. It fails on a channel that
-is not `video`. With `last_key`, it walks the block of that time, then takes `last_key`
-of the block before it. With the plain trailer, it steps back a block at a time and
-reads the header of each frame.
+Playback needs the last keyframe at or before a time (§4.3).
+
+Open: how a reader asks for it. By default, the camera task writes the time of each
+keyframe to a small channel of its own. `SeekLE` on that channel then finds a keyframe,
+with no iterator command for video and no change to the segments. The answer comes
+before Phase 12, which writes that channel. `last_key` has no reader without a keyframe
+seek, so if it passes the measurement below, Phase 11 adds one that keeps principle 4.
 
 What each layout reads, at 10 Mbit/s and 30 fps, with a keyframe 10 times the size of
 another frame (calculated, not measured):
 
-| Job                                   | Plain variable trailer | With `last_key` |
-| ------------------------------------- | ---------------------- | --------------- |
-| Show an exact time, keyframe each 2 s | 1.5 MB                 | 1.4 MB          |
-| Show one keyframe, each 2 s           | 1.5 MB                 | 0.4 MB          |
-| Show one keyframe, each 10 s          | 6.5 MB                 | 0.4 MB          |
+| Job                                   | Plain trailer, a walk back | Plain trailer, a channel of keyframe times | With `last_key` |
+| ------------------------------------- | -------------------------- | ------------------------------------------ | --------------- |
+| Show an exact time, keyframe each 2 s | 1.5 MB                     | 1.4 MB                                     | 1.4 MB          |
+| Show one keyframe, each 2 s           | 1.5 MB                     | 0.4 MB                                     | 0.4 MB          |
+| Show one keyframe, each 10 s          | 6.5 MB                     | 0.4 MB                                     | 0.4 MB          |
 
-Phase 11 ships `SeekKeyframe` on the plain trailer, so the API of Phase 12 does not wait
-for the layout. The layout is permanent once a stable release stores video, so Phase 15
-measures it first, on footage from two real cameras. It ships only if 100 keyframes
-across an hour load at least twice as fast as with the plain trailer. If they do not,
-video keeps the plain trailer. The Core refuses a stored `video` channel until then.
+The layout is permanent once a stable release stores video, so Phase 11 measures it
+first, on footage from two real cameras. Test code writes the keyframe times and reads
+both layouts, so the phase needs no camera task and no API. `last_key` ships only if 100
+keyframes across an hour load at least twice as fast as with the plain trailer and the
+keyframe times. Both read about the same bytes, so the gain can come only from one
+search in place of two. If it falls short, video keeps the plain trailer. The Core
+refuses a stored `video` channel until then.
 
 A video index in memory, filled as the writer writes, was the first design. It needs a
 rebuild after each start and a mode of its own in Cesium. Compression of the samples is
@@ -326,9 +329,9 @@ budget, so a `video` subscription reads by GOP and keeps its own 64 MB.
 
 ## 7 Implementation phases
 
-Phases 1 to 9 ship live video. Phases 10 to 15 ship recording and playback. Phases 10,
-11, and 15 change Cesium reads and segments, so they start after Phases 52 and 53 of
-RFC 0120. Phase 13 starts after its Phase 54, which creates task channels in the Core.
+Phases 1 to 9 ship live video. Phases 10 to 13 ship recording and playback. Phases 10
+and 11 change Cesium reads and segments, so they start after Phases 52 and 53 of
+RFC 0120. Phase 12 starts after its Phase 54, which creates task channels in the Core.
 
 Phase 5 is done when two cameras from different makers each stream for an hour with no
 broken frame.
@@ -345,13 +348,11 @@ broken frame.
 | 8     | Decode and draw video in Pluto                      | `pluto/src/video`, `pluto/src/vis/draw2d`                                                                                                                                                                                                                                                      | 2, 3, 7    |
 | 9     | Show live video in a Console tab                    | `console/src/feature/video`, `console/src/platform/video`, `console/src/app`, `pluto/src/project`, `core/pkg/service/panel`, `site/docs`                                                                                                                                                       | 6, 8       |
 | 10    | Find variable samples by trailer and bound by bytes | `cesium/internal/unary`, `cesium`                                                                                                                                                                                                                                                              | -          |
-| 11    | Seek to keyframes in Cesium                         | `x/go/telem`, `cesium/internal/segment`, `cesium/internal/domain`, `cesium/internal/unary`, `cesium`                                                                                                                                                                                           | 1, 10      |
-| 12    | Seek to keyframes through the API and clients       | `schemas/synnax/framer.oracle`, `core/pkg/distribution/framer/iterator`, `core/pkg/service/framer/iterator`, `client/ts/src/framer`, `client/py/synnax/framer`                                                                                                                                 | 11         |
-| 13    | Record video from a camera task                     | `schemas/synnax/rtsp.oracle`, `schemas/synnax/versions/rtsp`, `core/pkg/service/channel`, `core/pkg/service/rtsp`, `client/ts/src/rtsp`, `client/py/synnax/rtsp`, `console/src/feature/rtsp`                                                                                                   | 9, 15      |
-| 14    | Play back recorded video                            | `schemas/synnax/video.oracle`, `schemas/synnax/versions/video`, `core/pkg/service/video`, `client/ts/src/framer`, `client/ts/src/video`, `client/py/synnax/video`, `pluto/src/video`, `console/src/feature/video`, `site/docs`                                                                 | 12, 13     |
-| 15    | Settle the trailers of video segments               | `cesium/internal/segment`, `cesium`, `core/pkg/service/channel`                                                                                                                                                                                                                                | 5, 11      |
+| 11    | Settle the trailers of video segments               | `cesium/internal/segment`, `cesium/internal/domain`, `cesium/internal/unary`, `cesium`, `core/pkg/service/channel`                                                                                                                                                                             | 5, 10      |
+| 12    | Record video from a camera task                     | `schemas/synnax/rtsp.oracle`, `schemas/synnax/versions/rtsp`, `core/pkg/service/channel`, `core/pkg/service/rtsp`, `client/ts/src/rtsp`, `client/py/synnax/rtsp`, `console/src/feature/rtsp`                                                                                                   | 9, 11      |
+| 13    | Play back recorded video                            | `schemas/synnax/video.oracle`, `schemas/synnax/versions/video`, `core/pkg/service/video`, `client/ts/src/framer`, `client/ts/src/video`, `client/py/synnax/video`, `pluto/src/video`, `console/src/feature/video`, `site/docs`                                                                 | 12         |
 
-Nothing in a stable release changes shape before Phase 13: the data type, the camera,
-the task config, the view, and the video segment are new. Phases 13 and 14 add fields to
+Nothing in a stable release changes shape before Phase 12: the data type, the camera,
+the task config, the view, and the video segment are new. Phases 12 and 13 add fields to
 the task config and the view. Each mints a version of the record with a migration, once
 a stable release holds the version before it.
