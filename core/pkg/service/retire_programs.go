@@ -11,7 +11,6 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"reflect"
 	"slices"
@@ -37,8 +36,8 @@ import (
 // storedProgram is an Arc or a calculation that uses an index.
 type storedProgram struct {
 	retired.Program
-	// name names the record for a person, and kind says what it is.
-	name, kind string
+	// name names the record for a person.
+	name string
 	// held are the channels that its lists and its graph nodes hold.
 	held []channel.Key
 	// ambient holds the symbols that its text reads with no import.
@@ -130,7 +129,6 @@ func (p *retirePass) storedPrograms(ctx context.Context) ([]storedProgram, error
 				Form: channelv1.FormCalculation,
 			}},
 			name:    output,
-			kind:    "calculated channel",
 			held:    c.Reads,
 			ambient: stl.NewSymbols(),
 			store: func(ctx context.Context, res retired.Result) error {
@@ -147,7 +145,6 @@ func (p *retirePass) arcProgram(a arc.Arc) storedProgram {
 	prog := storedProgram{
 		Sources: arc.Texts(a.Type(), b.Source),
 		name:    b.Name,
-		kind:    "Arc",
 		held:    slices.Concat(b.Reads, b.Writes),
 		ambient: storedArcSymbols(),
 		store: func(ctx context.Context, res retired.Result) error {
@@ -202,11 +199,14 @@ func (p *retirePass) convert(
 		ch.Extra = ch.Path[:last+1] + name
 		facts.Channels[key] = ch
 	}
-	results, err := p.convertKeeping(ctx, programs, facts)
+	results, err := convertAll(ctx, programs, facts)
 	if err != nil {
 		return nil, nil, err
 	}
 	for _, res := range results {
+		for _, s := range res.Stops {
+			p.gone.Add(s.Channel.Key)
+		}
 		for _, ch := range res.Extra {
 			needed = append(needed, ch.Key)
 		}
@@ -219,72 +219,6 @@ func (p *retirePass) convert(
 		}
 		return nil
 	}, nil
-}
-
-// convertKeeping returns what retired.Convert makes of each of programs. A read that no
-// replacement fits, such as a channel that a function takes, needs the channel itself,
-// so convertKeeping keeps each such channel and marks it in facts.Channels. A program
-// can write a kept channel, so one that must stop would go on. Each channel that such a
-// program uses is gone for every program: no channel takes its name (p.gone).
-func (p *retirePass) convertKeeping(
-	ctx context.Context,
-	programs []storedProgram,
-	facts retired.Facts,
-) ([]retired.Result, error) {
-	results, err := convertAll(ctx, programs, facts)
-	if err != nil {
-		return nil, err
-	}
-	read := make(set.Set[channel.Key])
-	for i, res := range results {
-		for _, s := range res.Stops {
-			if s.Read {
-				read.Add(s.Channel.Key)
-			} else if _, ok := p.gone[s.Channel.Key]; !ok {
-				p.gone[s.Channel.Key] = fmt.Sprintf(
-					"the %s `%s`", programs[i].kind, programs[i].name,
-				)
-			}
-		}
-	}
-	read.Remove(slices.Concat(lo.Keys(p.kept), lo.Keys(p.gone))...)
-	if len(read) > 0 {
-		if err = p.createKept(ctx, read); err != nil {
-			return nil, err
-		}
-	}
-	found := false
-	for key, ch := range facts.Channels {
-		if _, ok := p.kept[key]; ok && !lo.HasKey(p.gone, key) {
-			ch.Kept, found = true, true
-			facts.Channels[key] = ch
-		}
-	}
-	if found {
-		if results, err = convertAll(ctx, programs, facts); err != nil {
-			return nil, err
-		}
-	}
-	for _, res := range results {
-		p.blame(res.Stops)
-	}
-	return results, nil
-}
-
-// blame marks each read in stops, those of one program, that only stops since another
-// program must stop on the same index.
-func (p *retirePass) blame(stops []retired.Stop) {
-	own := make(set.Set[channel.Key])
-	for _, s := range stops {
-		if !s.Read {
-			own.Add(s.Channel.Key)
-		}
-	}
-	for i, s := range stops {
-		if s.Read && !own.Contains(s.Channel.Key) {
-			stops[i].Channel.StoppedBy = p.gone[s.Channel.Key]
-		}
-	}
 }
 
 // convertAll returns what retired.Convert makes of each of programs under facts.
@@ -313,7 +247,7 @@ func (p *retirePass) storeProgram(
 	facts retired.Facts,
 ) error {
 	if res.Parsed {
-		to := lo.OmitByKeys(p.kept, lo.Keys(p.gone))
+		to := make(map[channel.Key]channel.Key, len(res.Extra))
 		for _, ch := range res.Extra {
 			to[ch.Key] = p.extra[ch.Key]
 		}

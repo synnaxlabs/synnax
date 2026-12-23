@@ -7,24 +7,17 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import platform
 from collections import deque
 from collections.abc import Callable
-from typing import Any
 
-import matplotlib
-import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.axes import Axes
 
 import synnax as sy
 from framework import resources
 from framework.utils import create_channel
 from tests.latency.latency import Latency
 from x import get_cpu_cores, get_machine_info, get_memory_info
-
-matplotlib.use("Agg")  # Use non-interactive backend
 
 
 def _equals(channel: int, value: int) -> Callable[[sy.Controller], bool]:
@@ -34,53 +27,6 @@ def _equals(channel: int, value: int) -> Callable[[sy.Controller], bool]:
 
 _LIMITS = {"mean": 5, "median": 5, "std": 4, "p90": 8, "p95": 10, "p99": 15}
 """The most latency, in ms, of each statistic of the Driver and of the loop-back."""
-
-
-def _title(label: str) -> str:
-    return "Loop-back" if label == "Loop" else label
-
-
-def _plot_jitter(ax: Axes, stats: dict[str, Any], label: str, color: str) -> None:
-    """Plots the jitter of label over time, with its average."""
-    ax.plot(
-        stats["jitter"], label=f"{label} Jitter", color=color, alpha=0.6, linewidth=0.5
-    )
-    ax.axhline(
-        y=stats["avg_jitter"],
-        color=color,
-        linestyle="--",
-        label=f"{label} Avg: {stats['avg_jitter']:.2f}ms",
-    )
-    ax.set_title(f"{_title(label)} Latency Jitter Over Time")
-    ax.set_xlabel("Sample Number")
-    ax.set_ylabel("Jitter (ms)")
-    ax.grid(True, alpha=0.3)
-    ax.legend()
-
-
-def _plot_histogram(
-    ax: Axes, latencies_ms: np.ndarray, stats: dict[str, Any], label: str, color: str
-) -> None:
-    """Plots the distribution of the latencies of label, with their mean and median."""
-    ax.hist(latencies_ms, bins=50, alpha=0.7, color=color, edgecolor="black")
-    ax.axvline(
-        x=stats["mean"],
-        color="orange",
-        linestyle=":",
-        label=f"Mean: {stats['mean']:.2f}ms",
-    )
-    ax.axvline(
-        x=stats["median"],
-        color="green",
-        linestyle="--",
-        label=f"Median: {stats['median']:.2f}ms",
-    )
-    ax.set_title(f"{_title(label)} Latency Distribution")
-    ax.set_xlabel("Latency (ms)")
-    ax.set_ylabel("Frequency")
-    ax.set_xlim(left=0)
-    ax.legend()
-    ax.grid(True, alpha=0.3)
 
 
 def _state_latencies_ms(
@@ -253,13 +199,6 @@ class DriverNIDigitalWrite(Latency):
                 }
             )
 
-        self.plot_latencies(
-            latencies_core_ms=latencies_core_ms,
-            latencies_loop_ms=latencies_loop_ms,
-            stats_core=stats_core,
-            stats_loop=stats_loop,
-        )
-
         self.check_results(stats_driver=stats_core, stats_loop=stats_loop)
 
     def calculate_stats(
@@ -309,7 +248,6 @@ class DriverNIDigitalWrite(Latency):
             "p99": p99,
             "peak_to_peak": peak_to_peak,
             "trimmed_peak_to_peak": trimmed_peak_to_peak,
-            "jitter": jitter,
             "avg_jitter": avg_jitter,
         }
 
@@ -325,91 +263,3 @@ class DriverNIDigitalWrite(Latency):
                 f"{label} trimmed peak-to-peak (P1-P99) latency is greater than 10 ms"
             )
             assert stats["avg_jitter"] < 4, f"{label} avg jitter is greater than 4 ms"
-
-    def plot_latencies(
-        self,
-        *,
-        latencies_core_ms: np.ndarray,
-        latencies_loop_ms: np.ndarray,
-        stats_core: dict[str, float],
-        stats_loop: dict[str, float],
-    ) -> None:
-        fig = plt.figure(figsize=(10, 8))
-        gs = fig.add_gridspec(3, 2, height_ratios=[2, 1, 1])
-
-        # Plot 1: Core vs Loop Latency over time (spans both columns)
-        ax1 = fig.add_subplot(gs[0, :])
-        ax1.plot(
-            latencies_core_ms,
-            label="Core Latency (Core timestamp)",
-            alpha=0.7,
-            linewidth=0.5,
-            color="blue",
-        )
-        ax1.plot(
-            latencies_loop_ms,
-            label="Loop-back Latency (Python timestamp)",
-            alpha=0.7,
-            linewidth=0.5,
-            color="red",
-        )
-        ax1.axhline(
-            y=stats_core["mean"],
-            color="blue",
-            linestyle="--",
-            alpha=0.5,
-            label=f"Core Mean: {stats_core['mean']:.2f}ms",
-        )
-        ax1.axhline(
-            y=stats_loop["mean"],
-            color="red",
-            linestyle="--",
-            alpha=0.5,
-            label=f"Loop Mean: {stats_loop['mean']:.2f}ms",
-        )
-        ax1.set_title("NI Digital Output Latency Comparison Over Time")
-        ax1.set_xlabel("Sample Number")
-        ax1.set_ylabel("Latency (ms)")
-        ax1.grid(True, alpha=0.3)
-        ax1.legend()
-
-        _plot_jitter(fig.add_subplot(gs[1, 0]), stats_core, "Core", "blue")
-        _plot_jitter(fig.add_subplot(gs[1, 1]), stats_loop, "Loop", "red")
-        _plot_histogram(
-            fig.add_subplot(gs[2, 0]), latencies_core_ms, stats_core, "Core", "blue"
-        )
-        _plot_histogram(
-            fig.add_subplot(gs[2, 1]), latencies_loop_ms, stats_loop, "Loop", "red"
-        )
-
-        machine_name = get_machine_info()
-        memory_info = get_memory_info()
-        cpu_cores = get_cpu_cores()
-
-        machine_desc = f"Machine: {machine_name}"
-        if cpu_cores:
-            machine_desc += f", {cpu_cores} cores"
-        if memory_info:
-            machine_desc += f", {memory_info}"
-        core_version = self.client.connectivity.state.node_version
-
-        plt.suptitle(
-            "NI Digital Output Latency Analysis - Core vs Loop-back",
-            fontsize=14,
-            y=0.98,
-        )
-        plt.figtext(
-            0.5,
-            0.92,
-            f"{machine_desc} | Platform Version: {core_version}",
-            fontsize=10,
-            ha="center",
-        )
-        plt.tight_layout()
-        plt.subplots_adjust(top=0.85)
-
-        os.makedirs("tests/results", exist_ok=True)
-        output_path = "tests/results/ni_do_latency_analysis.png"
-        plt.savefig(output_path, dpi=300, bbox_inches="tight")
-        self.log(f"Plot saved to: {os.path.abspath(output_path)}")
-        plt.close(fig)
