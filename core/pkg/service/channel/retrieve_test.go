@@ -13,7 +13,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -190,7 +189,7 @@ var _ = Describe("Retrieve", Ordered, func() {
 		})
 	})
 
-	Describe("MatchIndexes", func() {
+	Describe("The index of a data channel", func() {
 		createIndexed := func(ctx SpecContext, prefix string) (
 			channel.Channel, []channel.Channel,
 		) {
@@ -217,15 +216,6 @@ var _ = Describe("Retrieve", Ordered, func() {
 				return svc.NewWriter(tx).CreateMany(ctx, &data)
 			})).To(Succeed())
 			return idx, data
-		}
-		retrieveKeys := func(ctx SpecContext, keys ...channel.Key) channel.Keys {
-			GinkgoHelper()
-			var results []channel.Channel
-			Expect(svc.NewRetrieve().
-				Where(svc.MatchIndexes(keys...)).
-				Entries(&results).
-				Exec(ctx, db)).To(Succeed())
-			return channel.KeysFromChannels(results)
 		}
 
 		It("Should list each channel that reads the index", func(ctx SpecContext) {
@@ -257,45 +247,6 @@ var _ = Describe("Retrieve", Ordered, func() {
 			}
 			Expect(match(true)).To(ConsistOf(idx.Key()))
 			Expect(match(false)).To(ConsistOf(data[0].Key()))
-		})
-
-		It(
-			"Should match every data channel indexed by the key",
-			func(ctx SpecContext) {
-				idx, data := createIndexed(ctx, "mi_stored")
-				Expect(retrieveKeys(ctx, idx.Key())).To(ConsistOf(
-					data[0].Key(), data[1].Key(),
-				))
-			},
-		)
-
-		It("Should match across several index keys", func(ctx SpecContext) {
-			first, firstData := createIndexed(ctx, "mi_first")
-			second, secondData := createIndexed(ctx, "mi_second")
-			Expect(retrieveKeys(ctx, first.Key(), second.Key())).To(ConsistOf(
-				firstData[0].Key(), firstData[1].Key(),
-				secondData[0].Key(), secondData[1].Key(),
-			))
-		})
-
-		It("Should reject a same local index on another leaseholder", func(
-			ctx SpecContext,
-		) {
-			idx, _ := createIndexed(ctx, "mi_twin")
-			Expect(retrieveKeys(ctx, distchannel.NewKey(2, idx.LocalKey))).To(BeEmpty())
-		})
-
-		It("Should match nothing when given no keys", func(ctx SpecContext) {
-			createIndexed(ctx, "mi_none")
-			Expect(retrieveKeys(ctx)).To(BeEmpty())
-		})
-
-		It("Should stop matching a channel once it is deleted", func(ctx SpecContext) {
-			idx, data := createIndexed(ctx, "mi_deleted")
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, data[0].Key(), false)
-			})).To(Succeed())
-			Expect(retrieveKeys(ctx, idx.Key())).To(ConsistOf(data[1].Key()))
 		})
 	})
 

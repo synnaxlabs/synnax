@@ -757,9 +757,12 @@ var _ = Describe("Calculation clock upgrade", func() {
 			ctx,
 			"stamp",
 			"return i64(temp_f_time) + i64(temp_f)",
-			&read,
+			nil,
 		)
-		setCalculation(ctx, stamp, func(c *calculation.Calculation) { c.Reads = nil })
+		// A v0.62 Core took a time channel as the primary input.
+		setCalculation(ctx, stamp, func(c *calculation.Calculation) {
+			c.Primary, c.Reads = &read, nil
+		})
 		plot := createPlot(ctx, stampTime.Key())
 
 		l := upgrade(ctx, timeStep)
@@ -1125,16 +1128,17 @@ var _ = Describe("Calculation clock upgrade", func() {
 				for i := range stamps {
 					stamps[i] = telem.SecondTS.Add(telem.TimeSpan(i) * span)
 				}
+				keys := channel.Keys{ch.Index(), ch.Key()}
 				w := MustSucceed(old.node.Framer.OpenWriter(ctx, writer.Config{
-					Keys:           channel.Keys{ch.Index()},
+					Keys:           keys,
 					Start:          stamps[0],
 					Sync:           new(true),
 					ControlSubject: control.Subject{Name: "input"},
 				}))
-				Expect(w.Write(frame.NewUnary(
-					ch.Index(),
+				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesV(stamps...),
-				))).To(BeTrue())
+					telem.MakeSeries(telem.Float32T, len(stamps)),
+				}))).To(BeTrue())
 				_, authorized := MustSucceed2(w.Commit())
 				Expect(authorized).To(BeTrue())
 				Expect(w.Close()).To(Succeed())

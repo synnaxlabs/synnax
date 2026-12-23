@@ -136,26 +136,32 @@ var _ = Describe("Pick read failure checks", func() {
 			DataType: telem.TimestampT,
 			IsIndex:  true,
 		})
+		data := createChannel(ctx, channel.Channel{
+			Name:       name,
+			DataType:   telem.Float32T,
+			LocalIndex: index.LocalKey,
+		})
 		stamps := make([]telem.TimeStamp, 17)
 		for i := range stamps {
 			stamps[i] = start.Add(span * telem.TimeSpan(i))
 		}
 		w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           channel.Keys{index.Key()},
+			Keys:           channel.Keys{index.Key(), data.Key()},
 			Start:          start,
 			Sync:           new(true),
 			ControlSubject: control.Subject{Name: "pick_read_check"},
 		}))
-		Expect(w.Write(frame.NewUnary(index.Key(), telem.NewSeriesV(stamps...)))).
-			To(BeTrue())
+		Expect(w.Write(frame.NewMulti(
+			channel.Keys{index.Key(), data.Key()},
+			[]telem.Series{
+				telem.NewSeriesV(stamps...),
+				telem.MakeSeries(telem.Float32T, len(stamps)),
+			},
+		))).To(BeTrue())
 		_, authorized := MustSucceed2(w.Commit())
 		Expect(authorized).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
-		return createChannel(ctx, channel.Channel{
-			Name:       name,
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
-		})
+		return data
 	}
 	// withFailedReads runs f while each read of stored samples fails with an error that
 	// is not a not-found error.
