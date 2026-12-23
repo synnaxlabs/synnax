@@ -1459,6 +1459,60 @@ var _ = Describe("Iterator Behavior", func() {
 				)
 
 				DescribeTable(
+					"Should cut a chunk to its bytes, and not in a run of equal timestamps",
+					func(ctx SpecContext, span telem.TimeSpan, backward bool) {
+						// Each sample takes 10 bytes with its length, so 24 bytes hold
+						// two.
+						all := []string{
+							"1aaaaa",
+							"2aaaaa",
+							"3aaaaa",
+							"4aaaaa",
+							"5aaaaa",
+						}
+						pdb, _, data := openOld(
+							ctx,
+							telem.NewSeriesSecondsTSV(1, 2, 2, 2, 3),
+							telem.NewSeriesV(all...),
+							cesium.WithChunkSize(3),
+						)
+						i := MustOpen(pdb.OpenIterator(cesium.IteratorConfig{
+							Bounds:   (1 * telem.SecondTS).Range(4 * telem.SecondTS),
+							Channels: []cesium.ChannelKey{data},
+						}))
+						seek, move := i.SeekFirst, i.NextChunks
+						if backward {
+							seek, move = i.SeekLast, i.PrevChunks
+						}
+						Expect(seek(ctx)).To(BeTrue())
+						var got [][]string
+						emit := func(fr cesium.Frame) error {
+							chunk := make([]string, 0, len(all))
+							for _, s := range fr.RawSeries() {
+								chunk = append(chunk, s.Unmarshal[string]()...)
+							}
+							if len(chunk) > 0 {
+								got = append(got, chunk)
+							}
+							return nil
+						}
+						for MustSucceed(move(ctx, span, emit)) {
+							Expect(len(got)).To(BeNumerically("<=", 5))
+						}
+						if backward && span == cesium.AutoSpan {
+							slices.Reverse(got)
+						}
+						Expect(slices.Concat(got...)).To(Equal(all))
+						Expect(got).To(ContainElement(ContainElements(all[1:4])))
+						Expect(len(got)).To(BeNumerically(">", 1))
+					},
+					Entry("Next, auto span", cesium.AutoSpan, false),
+					Entry("Prev, auto span", cesium.AutoSpan, true),
+					Entry("Next, fixed span", telem.TimeSpanMax, false),
+					Entry("Prev, fixed span", telem.TimeSpanMax, true),
+				)
+
+				DescribeTable(
 					"Should keep a reduced group whole when a run crosses its edge",
 					func(ctx SpecContext, backward bool) {
 						pdb, _, data := openOld(
