@@ -159,82 +159,108 @@ func leader(medians []telem.TimeSpan) int {
 	return -1
 }
 
-// decide decides each stamp that it can at now.
-func (m *ruleModel) decide(now telem.TimeStamp) {
-	for {
-		stamp := telem.TimeStampMax
-		for i, samples := range m.samples {
-			if m.next[i] < len(samples) {
-				stamp = min(stamp, samples[m.next[i]].stamp)
+// ruleInput is what the rule knows of one input at a stamp.
+type ruleInput struct {
+	// held is the last sample at or before the stamp. next is the position after it, or
+	// 0 when there is none, and own is true when it lies at the stamp.
+	held string
+	next int
+	own  bool
+	// median is the median of the input when it runs at the stamp, and could the one
+	// that it has if it sends again in time. Each is 0 when it does not.
+	median, could telem.TimeSpan
+}
+
+// inputAt returns what the rule knows of input i at stamp when the time is now.
+func (m *ruleModel) inputAt(i int, stamp, now telem.TimeStamp) (in ruleInput) {
+	samples := m.samples[i]
+	for in.next < len(samples) && samples[in.next].stamp <= stamp {
+		in.next++
+	}
+	if in.next == 0 {
+		return in
+	}
+	last := samples[in.next-1]
+	in.held, in.own = strconv.Itoa(last.index), last.stamp == stamp
+	stamps := make([]telem.TimeStamp, in.next)
+	for k := range stamps {
+		stamps[k] = samples[k].stamp
+	}
+	median, ok := usual(stamps, false)
+	if !ok || median > 750*telem.Millisecond {
+		return in
+	}
+	// A median of 0 is that of repeated stamps.
+	median = max(median, 1)
+	switch {
+	case in.own:
+		in.median = median
+	case in.next < len(samples):
+		if samples[in.next].stamp-last.stamp <= 1500*ruleMilli {
+			in.median = median
+		}
+	case now <= m.stops(i):
+		in.could = median
+	}
+	return in
+}
+
+// canChange returns true when a set of the inputs that can send again gives another
+// lead than lead, the one of medians.
+func canChange(inputs []ruleInput, medians []telem.TimeSpan, lead int) bool {
+	for set := range 1 << len(inputs) {
+		then := slices.Clone(medians)
+		for i, in := range inputs {
+			if set>>i&1 == 1 && in.could > 0 {
+				then[i] = in.could
 			}
 		}
-		if stamp == telem.TimeStampMax {
-			return
+		if leader(then) != lead {
+			return true
 		}
+	}
+	return false
+}
+
+// earliest returns the first stamp that is not decided, or the maximum with none.
+func (m *ruleModel) earliest() telem.TimeStamp {
+	stamp := telem.TimeStampMax
+	for i, samples := range m.samples {
+		if m.next[i] < len(samples) {
+			stamp = min(stamp, samples[m.next[i]].stamp)
+		}
+	}
+	return stamp
+}
+
+// decide decides each stamp that it can at now.
+func (m *ruleModel) decide(now telem.TimeStamp) {
+	for stamp := m.earliest(); stamp != telem.TimeStampMax; stamp = m.earliest() {
 		// A sample that is late counts 1 ns after the last decided stamp.
 		stamp = max(stamp, m.decided+1)
 		var (
-			n       = len(m.samples)
-			held    = make([]string, n)
-			next    = make([]int, n)
-			own     = make([]bool, n)
-			medians = make([]telem.TimeSpan, n)
-			could   = make([]telem.TimeSpan, n)
+			inputs  = make([]ruleInput, len(m.samples))
+			held    = make([]string, len(m.samples))
+			medians = make([]telem.TimeSpan, len(m.samples))
 			ready   = true
 		)
-		for i, samples := range m.samples {
-			for next[i] < len(samples) && samples[next[i]].stamp <= stamp {
-				next[i]++
-			}
-			if next[i] == 0 {
-				ready = false
-				continue
-			}
-			last := samples[next[i]-1]
-			held[i] = strconv.Itoa(last.index)
-			own[i] = last.stamp == stamp
-			stamps := make([]telem.TimeStamp, next[i])
-			for k := range stamps {
-				stamps[k] = samples[k].stamp
-			}
-			median, ok := usual(stamps, false)
-			if !ok || median > 750*telem.Millisecond {
-				continue
-			}
-			// A median of 0 is that of repeated stamps.
-			median = max(median, 1)
-			switch {
-			case own[i]:
-				medians[i] = median
-			case next[i] < len(samples):
-				if samples[next[i]].stamp-last.stamp <= 1500*ruleMilli {
-					medians[i] = median
-				}
-			case now <= m.stops(i):
-				could[i] = median
-			}
+		for i := range inputs {
+			inputs[i] = m.inputAt(i, stamp, now)
+			held[i], medians[i] = inputs[i].held, inputs[i].median
+			ready = ready && inputs[i].next > 0
 		}
 		lead := leader(medians)
 		if m.oneClock {
 			lead = -1
-		} else if ready {
-			// Each set of the inputs that can send again can change the lead. A stamp
-			// before the first sample of an input does not wait for that.
-			for set := range 1 << n {
-				then := slices.Clone(medians)
-				for i, c := range could {
-					if set>>i&1 == 1 && c > 0 {
-						then[i] = c
-					}
-				}
-				if leader(then) != lead {
-					return
-				}
-			}
+		} else if ready && canChange(inputs, medians, lead) {
+			// A stamp before the first sample of an input does not wait for that.
+			return
 		}
 		m.decided = stamp
-		m.next = next
-		if ready && (lead < 0 || own[lead]) {
+		for i, in := range inputs {
+			m.next[i] = in.next
+		}
+		if ready && (lead < 0 || inputs[lead].own) {
 			m.outputs = append(
 				m.outputs,
 				ruleOutput{now, stamp, strings.Join(held, " ")},

@@ -31,13 +31,23 @@ import (
 )
 
 // timedInput is one input as the timing rule reads it: its clock and its samples, with
-// stamps in milliseconds. arrivals holds the millisecond at which each sample reaches
-// the Core.
+// stamps in milliseconds. arrivals holds when each sample reached the Core.
 type timedInput struct {
 	clock    int
 	stamps   []float64
 	values   []float64
-	arrivals []float64
+	arrivals []timedArrival
+}
+
+// timedArrival is one frame of an input as a stream of the inputs gave it. The relay
+// gives every stream its frames in one order, so a calculation got them in that order
+// too. The time at which a spec wants to send a frame does not tell this: on a slow
+// host two writers can change their order.
+type timedArrival struct {
+	// order is the number of the frame in the stream.
+	order int
+	// at is the milliseconds since the first frame was due.
+	at float64
 }
 
 // medians returns the median of the last 16 gaps at each sample, or infinity where
@@ -253,9 +263,6 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 					for _, f := range sent {
 						inputs[n].stamps = append(inputs[n].stamps, f.stamps...)
 						inputs[n].values = append(inputs[n].values, f.values...)
-						for range f.stamps {
-							inputs[n].arrivals = append(inputs[n].arrivals, f.at)
-						}
 					}
 				}
 			}
@@ -293,7 +300,35 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 			if u.speed == 0 {
 				u.speed = 1
 			}
-			began := time.Now()
+			var (
+				clocks    = make(channel.Keys, len(keys))
+				reached   = make([]map[telem.TimeStamp]timedArrival, len(keys))
+				allRead   = make(chan struct{})
+				numInputs int
+			)
+			for i := range keys {
+				clocks[i], reached[i] = keys[i][0], make(
+					map[telem.TimeStamp]timedArrival,
+				)
+			}
+			sources, began := c.streamKeys(ctx, clocks), time.Now()
+			go func() {
+				defer close(allRead)
+				for res := range sources.responses {
+					arrival := timedArrival{
+						order: numInputs,
+						at:    float64(time.Since(began)) / float64(time.Millisecond),
+					}
+					numInputs++
+					for i, clock := range clocks {
+						for _, d := range res.Frame.Get(clock).Series {
+							for _, stamp := range d.Unmarshal[telem.TimeStamp]() {
+								reached[i][stamp] = arrival
+							}
+						}
+					}
+				}
+			}()
 			go func() {
 				defer GinkgoRecover()
 				for _, f := range frames {
@@ -367,6 +402,16 @@ var _ = Describe("Check: the timing of a calculation of several inputs", func() 
 				}
 			}
 			s.close()
+			sources.close()
+			Eventually(allRead).Should(BeClosed())
+			for n := range inputs {
+				in := &inputs[n]
+				for _, ms := range in.stamps {
+					arrival, ok := reached[in.clock][useStamp(ms/1000)]
+					Expect(ok).To(BeTrue(), "no input frame with %v ms", ms)
+					in.arrivals = append(in.arrivals, arrival)
+				}
+			}
 			live := liveRule{timingCase: u, inputs: inputs, want: want}
 			if u.reconnect > 0 {
 				// History fills the outputs from between the two streams.
@@ -637,8 +682,9 @@ type liveRule struct {
 	want   []useOutput
 }
 
-// jitter is the most milliseconds by which two frames can change their order.
-const jitter = 10
+// together is the most milliseconds after the first frame of the last input in which a
+// calculation can load frames with it.
+const together = 10
 
 // at returns the index in want of the output at stamp, or -1.
 func (l liveRule) at(stamp float64) int {
@@ -652,12 +698,12 @@ func (l liveRule) at(stamp float64) int {
 }
 
 // arrival returns when the first sample at stamp reached the Core.
-func (l liveRule) arrival(stamp float64) float64 {
-	first := math.Inf(1)
+func (l liveRule) arrival(stamp float64) timedArrival {
+	first := timedArrival{order: math.MaxInt, at: math.Inf(1)}
 	for _, in := range l.inputs {
 		for k, ms := range in.stamps {
-			if seconds(ms) == stamp {
-				first = min(first, in.arrivals[k])
+			if seconds(ms) == stamp && in.arrivals[k].order < first.order {
+				first = in.arrivals[k]
 			}
 		}
 	}
@@ -667,10 +713,10 @@ func (l liveRule) arrival(stamp float64) float64 {
 // overtaken reports whether a sample with a later stamp arrived before the one at
 // stamp.
 func (l liveRule) overtaken(stamp float64) bool {
-	arrival := l.arrival(stamp)
+	arrival := l.arrival(stamp).order
 	for _, in := range l.inputs {
 		for k, ms := range in.stamps {
-			if seconds(ms) > stamp && in.arrivals[k] < arrival {
+			if seconds(ms) > stamp && in.arrivals[k].order < arrival {
 				return true
 			}
 		}
@@ -683,8 +729,7 @@ func (l liveRule) overtaken(stamp float64) bool {
 // input also holds its samples up to known.
 func (l liveRule) bounds(stamp, known float64) (least, most float64) {
 	var (
-		speed   = max(l.speed, 1)
-		arrival = l.arrival(stamp) - jitter*speed
+		arrival = l.arrival(stamp).order
 		held    = make([][2]float64, len(l.inputs))
 	)
 	for i, in := range l.inputs {
@@ -695,7 +740,7 @@ func (l liveRule) bounds(stamp, known float64) (least, most float64) {
 				break
 			}
 			high = k
-			if in.arrivals[k] <= arrival || at == stamp || at <= known {
+			if in.arrivals[k].order <= arrival || at == stamp || at <= known {
 				low = k
 			}
 		}
@@ -720,7 +765,7 @@ func (l liveRule) expect(got []useOutput, resumed, cut bool) {
 	Expect(got).ToNot(BeEmpty())
 	var ready float64
 	for _, in := range l.inputs {
-		ready = max(ready, in.arrivals[0])
+		ready = max(ready, in.arrivals[0].at)
 	}
 	// next is the index in want after the last output found, and stamp its stamp. A
 	// calculation can load the samples of the first frames together, so an output there
@@ -740,7 +785,7 @@ func (l liveRule) expect(got []useOutput, resumed, cut bool) {
 			)
 		} else {
 			for _, w := range l.want[next:n] {
-				first := !resumed && l.arrival(w.stamp) <= ready+jitter
+				first := !resumed && l.arrival(w.stamp).at <= ready+together
 				if first && i > 0 {
 					known = w.stamp
 				}
