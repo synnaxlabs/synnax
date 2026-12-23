@@ -225,6 +225,7 @@ cc_test(
         "//driver/transport",
         "//x/cpp/breaker",
         "//x/cpp/errors",
+        "//x/cpp/sync",
         "//x/cpp/telem",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
