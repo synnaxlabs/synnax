@@ -86,6 +86,10 @@ export class Iterator {
 
   private readonly stream: StreamProxy<typeof iteratorReqZ, typeof iteratorResZ>;
   private readonly adapter: ReadAdapter;
+  /**
+   * The frame that the last call read. The alignments of a calculated channel compare
+   * only inside one frame.
+   */
   value: Frame;
 
   private constructor(

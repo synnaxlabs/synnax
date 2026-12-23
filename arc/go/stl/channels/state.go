@@ -208,6 +208,8 @@ type ProgramState struct {
 	// mostAdded is the most series ingested for one channel that the program names
 	// since the last ClearReads.
 	mostAdded uint64
+	// joins is true from JoinSeries to the next ClearReads.
+	joins bool
 }
 
 // NewProgramState creates a new ProgramState from channel digests and the groups of the
@@ -303,6 +305,13 @@ func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
 // of the channels in the digests. A source gives one series of its channel each cycle,
 // so after that many cycles each source has given all of them.
 func (ps *ProgramState) MostAdded() uint64 { return ps.mostAdded }
+
+// JoinSeries makes each source give all of its series at once until the next
+// ClearReads: one series with exactly the samples that it would give if each series had
+// a cycle of its own. A frame has several series of a channel when their alignments do
+// not follow each other, as the outputs of a calculation with no leading input do not.
+// Series with no clock still get one cycle each.
+func (ps *ProgramState) JoinSeries() { ps.joins = true }
 
 // SetReserveStamps sets the function that takes timestamps from the clock of the cycle
 // for the arrival stamps that ReadStamp makes. Call it before each call of a function
@@ -803,6 +812,7 @@ type timedBuffer struct {
 // clock. It drops a clock that the program does not name once it times no such series.
 func (ps *ProgramState) ClearReads() {
 	ps.held, ps.timed, ps.mostAdded = ps.held[:0], ps.timed[:0], 0
+	ps.joins = false
 	clear(ps.inUse)
 	// Most channels end on the newest series of their clock, which is kept anyway, so
 	// the bounds of that series are found once per clock.

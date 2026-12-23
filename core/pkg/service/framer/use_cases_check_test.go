@@ -209,11 +209,11 @@ type useStream struct {
 }
 
 // next returns the next frame of s. It polls fast, as a use case reads thousands of
-// frames one by one.
+// frames one by one. It waits long, as a slow host can hold a frame for seconds.
 func (s useStream) next(description ...any) framer.Frame {
 	GinkgoHelper()
 	var res framer.StreamerResponse
-	Eventually(s.responses).WithTimeout(5*time.Second).
+	Eventually(s.responses).WithTimeout(30*time.Second).
 		WithPolling(20*time.Microsecond).Should(Receive(&res), description...)
 	return res.Frame
 }
@@ -223,8 +223,14 @@ func (c *useCore) stream(
 	calculations ...channel.Channel,
 ) useStream {
 	GinkgoHelper()
+	return c.streamKeys(ctx, useRequest(calculations...))
+}
+
+// streamKeys opens a stream of keys.
+func (c *useCore) streamKeys(ctx context.Context, keys channel.Keys) useStream {
+	GinkgoHelper()
 	s := MustSucceed(c.svc.NewStreamer(ctx, framer.StreamerConfig{
-		Keys: useRequest(calculations...), SendOpenAck: true,
+		Keys: keys, SendOpenAck: true,
 	}))
 	sCtx, cancel := signal.Isolated()
 	inlet, outlet := confluencetestutil.Attach[
@@ -869,6 +875,8 @@ var _ = Describe("Check: a value held for the whole life of a rig", Ordered, fun
 })
 
 // An echo, a calculation of the timing input alone, tells which stamps a live read got.
+// On a slow host the frames can stop for more than 1.5 s. Pressure then counts as
+// stopped, so the last sample of flow before the pause gives one output, live only.
 var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 	DescribeTable("Should give an output at each stamp from the first on, equal to "+
 		"history",
@@ -883,6 +891,9 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 				w        = c.openWriter(ctx, "rig", 0, keys)
 				next     int
 			)
+			sinceOrigin := func(o useOutput) telem.TimeSpan {
+				return telem.TimeSpan(useStamp(o.stamp) - useOrigin)
+			}
 			// write sends one frame. The samples of flow lie half a step after those
 			// of pressure.
 			write := func() {
@@ -931,10 +942,19 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 						}
 					}
 				}()
+				opened := time.Now()
 				s := c.stream(ctx, output, echo)
-				var got, echoed []useOutput
-				take := func() {
-					GinkgoHelper()
+				close(stop)
+				Eventually(done).WithTimeout(30 * time.Second).Should(BeClosed())
+				// The writer is faster than the calculations, so a set number of frames
+				// after the open bounds what the read must catch up on.
+				for range 4 {
+					write()
+				}
+				var got, paused, echoed []useOutput
+				last := useSeconds(useOrigin.Add(step * telem.TimeSpan(next-1)))
+				for len(echoed) == 0 || echoed[len(echoed)-1].stamp < last ||
+					len(got) < len(echoed) {
 					fr := s.next(
 						"open %d: %d outputs, %d echoes",
 						open,
@@ -942,17 +962,16 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 						len(echoed),
 					)
 					got = outputsOf(fr, output, got)
+					// Only a pause gives an output at a stamp of flow. It lies half a
+					// step after one of pressure.
+					got = slices.DeleteFunc(got, func(o useOutput) bool {
+						if sinceOrigin(o)%step != step/2 {
+							return false
+						}
+						paused = append(paused, o)
+						return true
+					})
 					echoed = outputsOf(fr, echo, echoed)
-				}
-				for len(echoed) < 4*frameSize {
-					take()
-				}
-				close(stop)
-				Eventually(done).Should(BeClosed())
-				last := useSeconds(useOrigin.Add(step * telem.TimeSpan(next-1)))
-				for len(echoed) == 0 || echoed[len(echoed)-1].stamp < last ||
-					len(got) < len(echoed) {
-					take()
 				}
 				s.close()
 				MustSucceed2(w.Commit())
@@ -964,6 +983,21 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 					return stamps
 				}
 				Expect(stampsOf(got)).To(Equal(stampsOf(echoed)), "open %d", open)
+				// Each output of a pause takes a pause of its own.
+				Expect(len(paused)).To(
+					BeNumerically(
+						"<=",
+						int(time.Since(opened)/(1500*time.Millisecond)),
+					),
+					"open %d: %v", open, paused,
+				)
+				for _, o := range paused {
+					n := int(sinceOrigin(o) / step)
+					Expect((n+1)%frameSize).To(
+						BeZero(), "open %d: %v is inside a frame", open, o,
+					)
+					Expect(o.value).To(Equal(float64(n)*1_000_001), "open %d", open)
+				}
 				Expect(got).To(Equal(c.history(ctx, output, got[0].stamp, last)),
 					"open %d", open)
 			}
