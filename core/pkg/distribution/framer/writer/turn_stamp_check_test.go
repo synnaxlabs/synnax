@@ -89,17 +89,18 @@ var _ = Describe("Check: the stamps of sessions that take turns on control", fun
 			}
 			read := func(key channel.Key, bounds telem.TimeRange) []int64 {
 				GinkgoHelper()
-				var out []int64
 				fr := MustSucceed(host.Storage.TS.Read(
 					ctx, bounds, cesium.ChannelKey(key),
 				))
-				for _, s := range fr.Get(cesium.ChannelKey(key)).Series {
+				series := fr.Get(cesium.ChannelKey(key))
+				out := make([]int64, 0, series.Len())
+				for _, s := range series.Series {
 					out = append(out, s.Unmarshal[int64]()...)
 				}
 				return out
 			}
 			for i, sign := range []int64{1, -1} {
-				var all []int64
+				all := make([]int64, 0, len(holders))
 				for tick, holder := range holders {
 					value := sign * (base[holder] + int64(tick))
 					all = append(all, value)
