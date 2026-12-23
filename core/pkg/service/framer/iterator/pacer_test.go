@@ -1508,9 +1508,9 @@ var _ = Describe("Pacer", Ordered, func() {
 				Expect(iter.Next(4 * telem.Second)).To(BeTrue())
 				Expect(iter.Next(4 * telem.Second)).To(BeTrue())
 				Expect(iter.Prev(4 * telem.Second)).To(BeTrue())
-				Expect(stamps(stampsOf(iter.Value(), fast.Key()).Series)).
+				Expect(stamps(iter.Value().TimeOf(fast.Key()).Series)).
 					To(Equal(stampsAt(1, 2, 3, 4)))
-				Expect(stamps(stampsOf(iter.Value(), calc.Key()).Series)).
+				Expect(stamps(iter.Value().TimeOf(calc.Key()).Series)).
 					To(Equal(stampsAt(1, 2, 3, 4)))
 				Expect(iter.Close()).To(Succeed())
 			},
@@ -1534,9 +1534,9 @@ var _ = Describe("Pacer", Ordered, func() {
 				Expect(iter.Next(4 * telem.Second)).To(BeTrue())
 				Expect(iter.Next(4 * telem.Second)).To(BeFalse())
 				Expect(iter.Prev(4 * telem.Second)).To(BeTrue())
-				Expect(stamps(stampsOf(iter.Value(), fast.Key()).Series)).
+				Expect(stamps(iter.Value().TimeOf(fast.Key()).Series)).
 					To(Equal(stampsAt(5, 6, 7, 8)))
-				Expect(stamps(stampsOf(iter.Value(), calc.Key()).Series)).
+				Expect(stamps(iter.Value().TimeOf(calc.Key()).Series)).
 					To(Equal(stampsAt(5, 6, 7, 8)))
 				Expect(iter.Close()).To(Succeed())
 			},
