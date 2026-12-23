@@ -74,7 +74,10 @@ var _ = Describe("Index channels of v0.62 with no samples and no data channel", 
 			s.times[1], s.times[1].Key(), []telem.TimeStamp{telem.SecondTS},
 		)}
 		if !index.Virtual {
-			dirs = append(dirs, oldDirectory(index, index.Key(), nil))
+			// A channel with no samples has no data file, and its counter is empty.
+			dir := oldDirectory(index, index.Key(), nil)
+			dir.Counter, dir.Files = 0, nil
+			dirs = append(dirs, dir)
 		}
 		Expect(oldlayout.Write(
 			MustSucceed(s.disk.Sub("cesium")), dirs...,
