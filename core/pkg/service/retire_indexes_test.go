@@ -35,6 +35,8 @@ import (
 	kafkav0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	logversions "github.com/synnaxlabs/synnax/pkg/service/log/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	schematicversions "github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
@@ -311,6 +313,57 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			HaveField("Description", HavePrefix("`daq_time` is gone. On line 4, give")),
 		)))
 	})
+
+	It(
+		"Should name once a schematic that writes the index, and none that reads it",
+		func(
+			ctx SpecContext,
+		) {
+			markChainApplied(ctx, n.DB, "Schematic", schematicversions.NewMigrations(
+				schematicversions.MigrationsConfig{},
+			))
+			var (
+				button   schematic.ButtonNodeConfig
+				setpoint schematic.SetpointNodeConfig
+			)
+			button.SetDefaults()
+			button.CommandChannel = daqTime.Key()
+			setpoint.SetDefaults()
+			setpoint.CommandChannel = daqTime.Key()
+			writer := schematic.Schematic{
+				Key:  uuid.New(),
+				Name: "pid",
+				Nodes: []schematic.Node{
+					{Key: "button", Config: schematic.NodeConfig{Variant: button}},
+					{Key: "setpoint", Config: schematic.NodeConfig{Variant: setpoint}},
+				},
+			}
+			reader := schematic.Schematic{
+				Key:   uuid.New(),
+				Name:  "view",
+				Nodes: []schematic.Node{readoutNode(daqTime.Key())},
+			}
+			Expect(gorp.WrapWriter[schematic.Key, *schematic.Schematic](n.DB).
+				Set(ctx, &writer, &reader)).To(Succeed())
+			first := MustSucceed(layer.Open(ctx, n))
+			statuses := told(ctx, first, "Time channels")
+			Expect(first.Close(ctx)).To(Succeed())
+			Expect(lo.Filter(statuses, func(s status.Status[any], _ int) bool {
+				return s.Message == "Removed time channels that are still in use"
+			})).To(HaveExactElements(SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				HaveField(
+					"Description",
+					"Each channel now has timestamps of its own, so "+
+						"these time channels are gone. What writes to one now shows a "+
+						"deleted channel: `daq_time`, in schematic \"pid\". Choose another "+
+						"channel there.",
+				),
+			)))
+			second := MustOpenContext(layer.Open(ctx, n))
+			Expect(told(ctx, second, "Time channels")).To(Equal(statuses))
+		},
+	)
 
 	It("Should keep an index that a task writes as data, with no warning", func(
 		ctx SpecContext,
