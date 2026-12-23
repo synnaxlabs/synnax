@@ -141,6 +141,10 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to 100,000.
 	ChunkSize int64
+	// Clock times the checkpoints and the reads of each fill.
+	//
+	// [OPTIONAL] - Defaults to the real clock.
+	Clock xtime.Clock
 	// OnCheckpoint runs each time Sift confirms what the engine sent. It also runs with
 	// Samples 0 when a channel joins Behind, so that a restart still sends its values.
 	//
@@ -173,6 +177,7 @@ var DefaultConfig = Config{
 		Clock:        xtime.Real,
 	},
 	ChunkSize:  100_000,
+	Clock:      xtime.Real,
 	TimeRange:  telem.TimeRangeMax,
 	OnRetry:    func(context.Context, error) {},
 	OnRunRetry: func(context.Context, error) {},
@@ -199,6 +204,7 @@ func (c Config) Override(other Config) Config {
 	c.StopTimeout = override.Numeric(c.StopTimeout, other.StopTimeout)
 	c.Retry = c.Retry.Override(other.Retry)
 	c.ChunkSize = override.Numeric(c.ChunkSize, other.ChunkSize)
+	c.Clock = override.Nil(c.Clock, other.Clock)
 	c.OnCheckpoint = override.Nil(c.OnCheckpoint, other.OnCheckpoint)
 	c.OnRetry = override.Nil(c.OnRetry, other.OnRetry)
 	c.OnRunRetry = override.Nil(c.OnRunRetry, other.OnRunRetry)
@@ -218,6 +224,7 @@ func (c Config) Validate() error {
 	v.Positive("confirm_timeout", c.ConfirmTimeout)
 	v.Positive("stop_timeout", c.StopTimeout)
 	v.Positive("chunk_size", c.ChunkSize)
+	v.NotNil("clock", c.Clock)
 	v.NotNil("on_checkpoint", c.OnCheckpoint)
 	v.NotNil("on_retry", c.OnRetry)
 	v.NotNil("on_run_retry", c.OnRunRetry)

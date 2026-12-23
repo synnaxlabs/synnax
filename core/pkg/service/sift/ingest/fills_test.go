@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	xtime "github.com/synnaxlabs/x/time"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -172,6 +173,8 @@ var _ = Describe("Fills", func() {
 			owed, kept [][]ingest.Fill
 			// onOwed receives the fills at each checkpoint, unless it is nil.
 			onOwed func([]ingest.Fill)
+			// clock is the clock of the engine, or the real clock when nil.
+			clock xtime.Clock
 		)
 
 		BeforeEach(func() {
@@ -180,7 +183,7 @@ var _ = Describe("Fills", func() {
 				server.Address(),
 				grpc.WithTransportCredentials(insecure.NewCredentials()),
 			))
-			rec, owed, kept, onOwed = &recorder{}, nil, nil, nil
+			rec, owed, kept, onOwed, clock = &recorder{}, nil, nil, nil, nil
 			fills = ingest.NewFills()
 			DeferCleanup(framerSvc.OnHistoryChange(
 				func(_ context.Context, c framer.HistoryChange) {
@@ -216,6 +219,7 @@ var _ = Describe("Fills", func() {
 				Asset:   "stand",
 				Keys:    keys,
 				Fills:   fills,
+				Clock:   clock,
 				OnCheckpoint: func(ctx context.Context, cp ingest.Checkpoint) error {
 					all := fills.All()
 					mu.Lock()
@@ -287,6 +291,7 @@ var _ = Describe("Fills", func() {
 
 		It("Should send a long fill in steps, each value once", func(ctx SpecContext) {
 			const count = 5000
+			clock = newStepClock(time.Millisecond)
 			idx := createIndex(ctx)
 			ch := createData(ctx, idx, telem.Float64T)
 			write(ctx, idx, []telem.TimeStamp{at(100)},
@@ -314,6 +319,7 @@ var _ = Describe("Fills", func() {
 		It("Should go on with a long fill from the last part that Sift confirmed",
 			func(ctx SpecContext) {
 				const count = 5000
+				clock = newStepClock(time.Millisecond)
 				idx := createIndex(ctx)
 				ch := createData(ctx, idx, telem.Float64T)
 				write(ctx, idx, []telem.TimeStamp{at(100)},

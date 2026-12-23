@@ -97,7 +97,7 @@ func newReader(e *Engine, p *progress, id string, out chan<- batch) *reader {
 		marks:     make(marks),
 		fresh:     make(marks),
 		holds:     maps.Clone(p.holds),
-		last:      time.Now(),
+		last:      e.cfg.Clock.Now(),
 		filled:    make(map[uint64]telem.TimeStamp),
 	}
 	for index, keys := range p.unindexed {
@@ -283,11 +283,11 @@ func (r *reader) stream(ctx context.Context, l *live) (err error) {
 // window.
 func (r *reader) catchUpUntilShort(ctx context.Context, l *live) error {
 	for {
-		start := time.Now()
+		start := r.engine.cfg.Clock.Now()
 		if err := r.catchUp(ctx, l); err != nil {
 			return err
 		}
-		if time.Since(start) < handoffWindow {
+		if r.engine.cfg.Clock.Now().Sub(start) < handoffWindow {
 			return nil
 		}
 	}
@@ -452,7 +452,8 @@ func (r *reader) encode(
 }
 
 func (r *reader) maybeCheckpoint(ctx context.Context) error {
-	if time.Since(r.last) < r.engine.cfg.CheckpointInterval.Duration() {
+	elapsed := r.engine.cfg.Clock.Now().Sub(r.last)
+	if elapsed < r.engine.cfg.CheckpointInterval.Duration() {
 		return nil
 	}
 	return r.checkpoint(ctx, false)
@@ -462,7 +463,7 @@ func (r *reader) maybeCheckpoint(ctx context.Context) error {
 // asks the sender to wait for Sift to confirm every batch so far. Unless always is set,
 // the sender reports nothing when nothing changed.
 func (r *reader) checkpoint(ctx context.Context, always bool) error {
-	r.last = time.Now()
+	r.last = r.engine.cfg.Clock.Now()
 	// A release before the reads lets them send the values that it found stored.
 	if err := r.release(ctx); err != nil {
 		return err

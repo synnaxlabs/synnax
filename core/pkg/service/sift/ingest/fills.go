@@ -337,7 +337,7 @@ func (e *Engine) fillSource(key channel.Key) (flow, []channel.Channel) {
 func (r *reader) sendFills(
 	ctx context.Context,
 ) (map[uint64]telem.TimeStamp, error) {
-	end := time.Now().Add(
+	end := r.engine.cfg.Clock.Now().Add(
 		min(maxFillWindow, r.engine.cfg.CheckpointInterval.Duration()),
 	)
 	for len(r.fills) > 0 {
@@ -353,7 +353,7 @@ func (r *reader) sendFills(
 		}
 		r.filled[q.id] = q.TimeRange.End
 		r.fills = r.fills[1:]
-		if paused || time.Now().After(end) {
+		if paused || r.engine.cfg.Clock.Now().After(end) {
 			break
 		}
 	}
@@ -368,7 +368,7 @@ func (r *reader) sendFill(ctx context.Context, q *queuedFill, end time.Time) err
 	tr := telem.TimeRange{Start: q.next, End: q.TimeRange.End}
 	moved := func(next telem.TimeStamp) error {
 		q.next = next
-		if time.Now().After(end) {
+		if r.engine.cfg.Clock.Now().After(end) {
 			return errFillWindow
 		}
 		return nil

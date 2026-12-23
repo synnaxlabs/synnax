@@ -12,6 +12,7 @@ package ingest_test
 import (
 	"context"
 	"testing"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -31,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	xtimetest "github.com/synnaxlabs/x/time/testutil"
 )
 
 var (
@@ -145,3 +147,19 @@ func write(
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var testSubject = control.Subject{Name: "test_writer"}
+
+// stepClock moves by step at each read, so a window of reads ends after the same
+// number of reads on any machine.
+type stepClock struct {
+	*xtimetest.Clock
+	step time.Duration
+}
+
+func newStepClock(step time.Duration) stepClock {
+	return stepClock{Clock: xtimetest.NewClock(time.Unix(0, 0)), step: step}
+}
+
+func (c stepClock) Now() time.Time {
+	c.Advance(c.step)
+	return c.Clock.Now()
+}
