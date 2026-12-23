@@ -18,6 +18,7 @@
 
 #include <cxxabi.h>
 #include <execinfo.h>
+#include <pthread.h>
 #include <unistd.h>
 
 #include "x/cpp/crash/crash.h"
@@ -46,15 +47,25 @@ char program_name[256] = {};
 /// unreadable flood. Only the first thread to arrive dumps and terminates the process;
 /// any other crashing thread blocks here instead.
 std::atomic_flag crash_in_progress;
+/// @brief the thread that claimed the crash, so that a fault inside its own handling
+/// ends the process instead of parking it.
+std::atomic<pthread_t> crash_owner;
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 /// @brief lets the first crashing thread through; any later thread blocks forever (the
 /// first thread takes the process down). This serializes crash handling so the trace is
 /// written once and a faulting thread never returns to re-run the faulting instruction.
-void claim_crash() {
-    if (crash_in_progress.test_and_set())
-        while (true)
-            pause();
+/// @returns false when the calling thread already holds the claim, as when its own
+/// crash handling faults. The caller must then end the process at once.
+bool claim_crash() {
+    const pthread_t self = pthread_self();
+    if (!crash_in_progress.test_and_set()) {
+        crash_owner.store(self);
+        return true;
+    }
+    if (pthread_equal(crash_owner.load(), self) != 0) return false;
+    while (true)
+        pause();
 }
 
 /// @brief writes a null-terminated string to fd. Async-signal-safe: uses only strlen
@@ -124,7 +135,14 @@ std::string demangle_line(const std::string &line) {
 }
 
 void signal_handler(const int sig) {
-    claim_crash();
+    if (!claim_crash()) {
+        write_str(STDERR_FILENO, "*** crashed while handling a crash: ");
+        write_str(STDERR_FILENO, signal_name(sig));
+        write_str(STDERR_FILENO, " ***\n");
+        std::signal(sig, SIG_DFL);
+        std::raise(sig);
+        return;
+    }
     write_str(STDERR_FILENO, "*** ");
     write_str(STDERR_FILENO, program_name);
     write_str(STDERR_FILENO, " crashed: ");
@@ -139,7 +157,10 @@ void signal_handler(const int sig) {
 }
 
 [[noreturn]] void terminate_handler() {
-    claim_crash();
+    if (!claim_crash()) {
+        std::signal(SIGABRT, SIG_DFL);
+        std::abort();
+    }
     write_str(STDERR_FILENO, "*** ");
     write_str(STDERR_FILENO, program_name);
     write_str(STDERR_FILENO, " terminated: unhandled exception ***\n");

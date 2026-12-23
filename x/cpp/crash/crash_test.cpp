@@ -17,6 +17,8 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <unistd.h>
 #endif
 
 #include "gmock/gmock.h"
@@ -166,6 +168,42 @@ TEST(CrashDeathTest, ConcurrentFatalSignalsTerminateCleanly) {
         },
         KilledBySignal(SIGABRT),
         HasSubstr("SIGABRT")
+    );
+}
+
+/// @brief an exception whose what() raises SIGABRT, as glibc does when the terminate
+/// handler allocates on a corrupted heap.
+struct AbortingException : std::exception {
+    [[nodiscard]] const char *what() const noexcept override {
+        std::raise(SIGABRT);
+        return "unreachable";
+    }
+};
+
+CRASH_TEST_NOINLINE void crash_test_aborting_thrower() {
+    throw AbortingException();
+}
+
+// NOLINTNEXTLINE(bugprone-exception-escape): the test throws through noexcept.
+CRASH_TEST_NOINLINE void crash_test_unhandled_aborting_throw() noexcept {
+    crash_test_aborting_thrower();
+}
+
+/// @brief it should still end the process when a fatal signal hits the thread that is
+/// already handling a crash, instead of parking that thread forever.
+TEST(CrashDeathTest, FatalSignalInsideTerminateHandlerTerminates) {
+    EXPECT_EXIT(
+        {
+            // A hang dies by SIGALRM, so it fails the test instead of timing it out.
+            alarm(10);
+            x::crash::install("test-driver");
+            crash_test_unhandled_aborting_throw();
+        },
+        KilledBySignal(SIGABRT),
+        AllOf(
+            HasSubstr("test-driver terminated: unhandled exception"),
+            HasSubstr("crashed while handling a crash: SIGABRT")
+        )
     );
 }
 
