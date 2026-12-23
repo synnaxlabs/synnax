@@ -97,7 +97,8 @@ x::json::json framing_of(const synnax::icd::ICD &ic) {
 /// @brief names the messages of ic that entry reads, such as message "a", messages
 /// "a", "b", or no messages. Two entries of one ICD read different messages, so the
 /// names tell them apart.
-std::string reads_of(const synnax::icd::ICD &ic, const synnax::bus::ReadEntry &entry) {
+std::string
+read_names(const synnax::icd::ICD &ic, const synnax::bus::ReadEntry &entry) {
     std::string names;
     std::size_t count = 0;
     for (const auto &read: entry.messages) {
@@ -147,7 +148,7 @@ x::errors::Error unframed(
 ) {
     return refuse(
         "the framing of ICD " + ic.name + " cannot hold the " + kind +
-        " of the entry that reads " + reads_of(ic, entry) + ": " + err.data()
+        " of the entry that reads " + read_names(ic, entry) + ": " + err.data()
     );
 }
 }
