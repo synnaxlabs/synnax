@@ -42,22 +42,6 @@ TEST(TestChannel, testCreateValidation) {
     ASSERT_OCCURRED_AS(client.channels.create(ch), x::errors::VALIDATION);
 }
 
-/// @brief it should create a channel on an index channel from a Channel that names it.
-TEST(TestChannel, testCreateIndex) {
-    const auto client = new_test_client();
-    const auto index = create_index_channel(client);
-    const auto indexed = create_indexed_channel(
-        client,
-        "test_indexed",
-        x::telem::FLOAT64_T,
-        index.key
-    );
-    ASSERT_TRUE(index.is_index);
-    ASSERT_FALSE(index.key == 0);
-    ASSERT_FALSE(indexed.key == 0);
-    ASSERT_EQ(indexed.index, index.key);
-}
-
 /// @brief it should create a stored channel with no index from a name and a data type.
 TEST(TestChannel, testCreateStoredByDefault) {
     const auto client = new_test_client();

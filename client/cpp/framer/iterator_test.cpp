@@ -44,7 +44,6 @@ stamps(const x::telem::Timestamp start, const std::vector<int> &offsets) {
 /// @brief writes one domain of samples at start plus each offset in seconds.
 void write_domain(
     Synnax &client,
-    const channel::Channel &time,
     const channel::Channel &data,
     const x::telem::Timestamp start,
     const std::vector<int> &offsets,
@@ -52,14 +51,14 @@ void write_domain(
 ) {
     const auto first = start + x::telem::SECOND * offsets.front();
     auto writer = ASSERT_NIL_P(
-        client.telem.open_writer(absolute_writer_config({time.key, data.key}, first))
+        client.telem.open_writer(timed_writer_config({data.key}, first))
     );
     std::vector<x::telem::Timestamp> times;
     times.reserve(offsets.size());
     for (const auto offset: offsets)
         times.push_back(start + x::telem::SECOND * offset);
-    auto fr = x::telem::Frame(2);
-    fr.emplace(time.key, x::telem::Series(times));
+    auto fr = x::telem::Frame(1);
+    fr.emplace_time(0, x::telem::Series(times));
     fr.emplace(data.key, x::telem::Series(values));
     ASSERT_NIL(writer.write(fr));
     ASSERT_NIL_P(writer.commit());
@@ -69,14 +68,13 @@ void write_domain(
 class IteratorTest : public ::testing::Test {
 protected:
     Synnax client = new_test_client();
-    channel::Channel time;
     channel::Channel data;
     x::telem::Timestamp start = x::telem::Timestamp::now();
 
     void SetUp() override {
-        std::tie(this->time, this->data) = create_indexed_pair(this->client);
-        write_domain(client, time, data, start, {1, 2, 3, 4, 5}, {1, 2, 3, 4, 5});
-        write_domain(client, time, data, start, {10, 11, 12}, {10, 11, 12});
+        this->data = create_stored_channel(this->client);
+        write_domain(client, data, start, {1, 2, 3, 4, 5}, {1, 2, 3, 4, 5});
+        write_domain(client, data, start, {10, 11, 12}, {10, 11, 12});
     }
 
     [[nodiscard]] IteratorConfig config(std::vector<channel::Key> keys) const {
@@ -90,12 +88,17 @@ protected:
 
 /// @brief it should read the frame at a time inside the stored data after a seek.
 TEST_F(IteratorTest, SeekGEThenNextReadsFrame) {
-    auto iter = ASSERT_NIL_P(client.telem.open_iterator(config({time.key, data.key})));
+    auto iter = ASSERT_NIL_P(client.telem.open_iterator(config({data.key})));
     ASSERT_TRUE(ASSERT_NIL_P(iter.seek_ge(start + x::telem::SECOND * 3)));
     ASSERT_FALSE(ASSERT_NIL_P(iter.valid()));
     ASSERT_TRUE(ASSERT_NIL_P(iter.next(x::telem::SECOND * 2)));
     EXPECT_EQ(values_of<float>(iter.value, data.key), (std::vector<float>{3, 4}));
-    EXPECT_EQ(values_of<std::int64_t>(iter.value, time.key), stamps(start, {3, 4}));
+    ASSERT_NE(iter.value.times, nullptr);
+    ASSERT_EQ(iter.value.times->size(), 1);
+    EXPECT_EQ(
+        iter.value.times->at(0).series.values<std::int64_t>(),
+        stamps(start, {3, 4})
+    );
     ASSERT_TRUE(ASSERT_NIL_P(iter.valid()));
     ASSERT_NIL(iter.close());
 }
@@ -152,21 +155,6 @@ TEST_F(IteratorTest, SeekWithNoData) {
     ASSERT_FALSE(ASSERT_NIL_P(iter.next()));
     ASSERT_FALSE(ASSERT_NIL_P(iter.valid()));
     ASSERT_FALSE(ASSERT_NIL_P(iter.seek_le(start)));
-    ASSERT_NIL(iter.close());
-}
-
-/// @brief it should find the stored range of an index channel around a time.
-TEST_F(IteratorTest, IndexChannelRangeAroundTime) {
-    auto iter = ASSERT_NIL_P(client.telem.open_iterator(config({time.key})));
-    ASSERT_TRUE(ASSERT_NIL_P(iter.seek_le(start + x::telem::SECOND * 11)));
-    ASSERT_TRUE(ASSERT_NIL_P(iter.prev()));
-    EXPECT_EQ(
-        values_of<std::int64_t>(iter.value, time.key),
-        stamps(start, {1, 2, 3, 4, 5, 10})
-    );
-    ASSERT_TRUE(ASSERT_NIL_P(iter.seek_ge(start + x::telem::SECOND * 11)));
-    ASSERT_TRUE(ASSERT_NIL_P(iter.next()));
-    EXPECT_EQ(values_of<std::int64_t>(iter.value, time.key), stamps(start, {11, 12}));
     ASSERT_NIL(iter.close());
 }
 
