@@ -15,22 +15,29 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// shareBytes returns the most bytes that a chunk takes from each channel of a variable
-// type, so that it holds at most chunkBytes summed over them, and false when the read
-// has no such channel.
+// isVariable reports whether channel j holds samples of a variable type in the load of
+// the step.
+func (i *Iterator) isVariable(j int) bool {
+	return i.view != nil && i.view.chs[j].variable()
+}
+
+// shareBytes returns the most bytes that a chunk takes from each channel with samples
+// of a variable type, so that it holds at most chunkBytes summed over them, and false
+// when the read has no such channel.
 func (i *Iterator) shareBytes() (telem.Size, bool) {
 	var n telem.Size
-	for _, u := range i.internal {
-		if u.Channel.DataType.IsVariable() {
+	for j := range i.internal {
+		if i.isVariable(j) {
 			n++
 		}
 	}
 	return i.chunkBytes / max(1, n), n > 0
 }
 
-// cutToBytes returns end, or the earlier chunk end at which no channel of a variable
-// type holds more than its share of chunkBytes. ends are the ends of the range of each
-// channel. A channel whose lookup fails does not move end, and its next read fails.
+// cutToBytes returns end, or the earlier chunk end at which the samples of variable
+// types of no channel hold more than its share of chunkBytes. ends are the ends of the
+// range of each channel. A channel whose lookup fails does not move end, and its next
+// read fails.
 func (i *Iterator) cutToBytes(
 	ctx context.Context,
 	ends []telem.TimeStamp,
@@ -42,7 +49,7 @@ func (i *Iterator) cutToBytes(
 	}
 	for j, u := range i.internal {
 		stop := min(end, ends[j])
-		if !u.Channel.DataType.IsVariable() || stop <= u.View().End {
+		if !i.isVariable(j) || stop <= u.View().End {
 			continue
 		}
 		if cut := u.EndWithin(ctx, stop, size); cut < stop {
@@ -52,20 +59,25 @@ func (i *Iterator) cutToBytes(
 	return end
 }
 
-// capAuto caps the next AutoSpan chunk of each channel, so that no channel of a
-// variable type holds more than its share of chunkBytes. The channels of one clock take
-// one cap, so their chunks end together and share their stamps. A channel on several
+// capAuto caps the next AutoSpan chunk of each channel, so that the samples of variable
+// types of no channel hold more than its share of chunkBytes. The channels of one clock
+// take one cap, so their chunks end together and share their stamps. A channel on
+// several
 // clocks joins them under one cap. In a limited read, a cap holds only for the channels
-// of variable types, as the other chunks count points.
+// with samples of variable types, as the other chunks count points.
 func (i *Iterator) capAuto(ctx context.Context, prev bool) {
+	i.view.load()
 	size, ok := i.shareBytes()
 	if !ok {
+		// A delete can take the last sample of a variable type.
+		for _, u := range i.internal {
+			u.CapAuto(0)
+		}
 		return
 	}
-	i.view.load()
 	caps := make(clockCaps)
 	for j, u := range i.internal {
-		if u.Error() != nil || !u.Channel.DataType.IsVariable() {
+		if u.Error() != nil || !i.isVariable(j) {
 			continue
 		}
 		n := u.FitAuto(ctx, size, prev)
@@ -90,7 +102,7 @@ func (i *Iterator) capAuto(ctx context.Context, prev bool) {
 
 // capOf returns the lowest cap of the clocks of channel j, or zero for none.
 func (i *Iterator) capOf(j int, caps clockCaps) int64 {
-	if i.limited && !i.internal[j].Channel.DataType.IsVariable() {
+	if i.limited && !i.isVariable(j) {
 		return 0
 	}
 	var n int64

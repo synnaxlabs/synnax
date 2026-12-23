@@ -267,6 +267,64 @@ var _ = Describe("Chunks of a variable type", func() {
 		return telem.NewSeries(values)
 	}
 
+	DescribeTable(
+		"Should cut the texts of a channel that changed its type to the bytes",
+		func(ctx SpecContext, textFirst, prev bool, span telem.TimeSpan) {
+			fs := xfs.NewMem()
+			numbers := telem.NewSeriesV[int64](1, 2, 3, 4)
+			older, newer := numbers, texts(4)
+			if textFirst {
+				older, newer = newer, older
+			}
+			check := func(db *cesium.DB) {
+				GinkgoHelper()
+				iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+					Bounds:   second.Range(15 * second),
+					Channels: []cesium.ChannelKey{text},
+				}))
+				seek, stream := iter.SeekFirst, iter.NextChunks
+				if prev {
+					seek, stream = iter.SeekLast, iter.PrevChunks
+				}
+				samples := 0
+				emit := func(fr cesium.Frame) error {
+					var size telem.Size
+					for _, series := range fr.Get(text).Series {
+						samples += int(series.Len())
+						if series.DataType.IsVariable() {
+							size += series.Size()
+						}
+					}
+					Expect(size).To(BeNumerically("<=", 31*8))
+					return nil
+				}
+				Expect(seek(ctx)).To(BeTrue())
+				for MustSucceed(stream(ctx, span, emit)) {
+				}
+				Expect(iter.Close()).To(Succeed())
+				Expect(samples).To(Equal(8))
+			}
+			db := openDBOnFS(ctx, fs, cesium.WithChunkSize(31))
+			stop := StartRun(db.Run)
+			store(ctx, db, idx, text, older, 1, 2, 3, 4)
+			// The read gives the engine the older type.
+			MustSucceed(db.Read(ctx, telem.TimeRangeMax, text))
+			store(ctx, db, idx, text, newer, 11, 12, 13, 14)
+			check(db)
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+			check(mustOpenDBOnFS(ctx, fs, cesium.WithChunkSize(31)))
+		},
+		Entry("text to number, forward, auto span", true, false, cesium.AutoSpan),
+		Entry("text to number, backward, auto span", true, true, cesium.AutoSpan),
+		Entry("text to number, forward, fixed span", true, false, telem.TimeSpanMax),
+		Entry("text to number, backward, fixed span", true, true, telem.TimeSpanMax),
+		Entry("number to text, forward, auto span", false, false, cesium.AutoSpan),
+		Entry("number to text, backward, auto span", false, true, cesium.AutoSpan),
+		Entry("number to text, forward, fixed span", false, false, telem.TimeSpanMax),
+		Entry("number to text, backward, fixed span", false, true, telem.TimeSpanMax),
+	)
+
 	It("Should split the bytes over the channels of variable types", func(
 		ctx SpecContext,
 	) {

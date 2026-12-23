@@ -239,3 +239,47 @@ var _ = Describe("Clocks of a key", func() {
 		},
 	)
 })
+
+var _ = Describe("Variable types of a key", func() {
+	text := func(id uint64, first telem.TimeStamp) state.Segment {
+		seg := ckClocksSegment(id, 9, first)
+		seg.DataType = uint8(telem.CodeOf(telem.StringT))
+		return seg
+	}
+
+	DescribeTable("Should report a segment of a variable type beside any other",
+		func(expected bool, segs ...state.Segment) {
+			Expect(
+				state.NewChannel(ckClocksKey, segs...).Variable(),
+			).To(Equal(expected))
+		},
+		Entry("no segment", false),
+		Entry("a fixed type", false, ckClocksSegment(1, 9, 100)),
+		Entry("a variable type", true, text(1, 100)),
+		Entry("a variable type, then a fixed one", true,
+			text(1, 100), ckClocksSegment(2, 9, 200)),
+		Entry("a fixed type, then a variable one", true,
+			ckClocksSegment(1, 9, 100), text(2, 200)),
+	)
+
+	It("Should follow the segments of a writer of a variable type", func() {
+		ctx := context.Background()
+		s := ckClocksOpen(ctx)
+		held := s.Channel(ckClocksKey)
+		Expect(held.Variable()).To(BeFalse())
+		w := MustSucceed(s.OpenWriter(ctx, state.WriterConfig{
+			Keys: []state.WriterKey{{
+				Key: ckClocksKey, DataType: uint8(telem.CodeOf(telem.StringT)),
+			}},
+			Clock:   9,
+			Start:   1000,
+			Bounded: true,
+		}))
+		DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+		MustSucceed(w.NewSegment(ckClocksKey))
+		Expect(s.Channel(ckClocksKey).Variable()).To(BeTrue())
+		Expect(held.Variable()).To(BeFalse())
+		MustSucceed2(w.TakeBack())
+		Expect(s.Channel(ckClocksKey).Variable()).To(BeFalse())
+	})
+})
