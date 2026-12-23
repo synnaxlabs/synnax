@@ -151,7 +151,7 @@ Pass one authority for every channel, or one authority for each channel:
 
 ```python
 writer = client.open_writer(
-    channels=["press_time", "press_vlv_cmd"],
+    channels=["press_vlv_cmd"],
     authorities=100,
 )
 ```
@@ -160,7 +160,7 @@ Change the authority of every channel, or of the channels you name:
 
 ```python
 writer.set_authority(200)
-writer.set_authority({"press_time": 255, "press_vlv_cmd": 255})
+writer.set_authority({"press_vlv_cmd": 255})
 ```
 
 Set `err_on_unauthorized=True` to make `open_writer` raise an error when a different
@@ -193,7 +193,7 @@ Pass one authority for every channel, or one authority for each channel:
 
 ```typescript
 const writer = await client.openWriter({
-  channels: ["press_time", "press_vlv_cmd"],
+  channels: ["press_vlv_cmd"],
   authorities: 100,
 });
 ```
@@ -202,7 +202,7 @@ Change the authority of every channel, or of the channels you name:
 
 ```typescript
 await writer.setAuthority(200);
-await writer.setAuthority({ press_time: 255, press_vlv_cmd: 255 });
+await writer.setAuthority({ press_vlv_cmd: 255 });
 ```
 
 Set `errOnUnauthorized: true` to make `openWriter` throw an error when a different

@@ -76,12 +76,7 @@ import synnax as sy
 from synnax import can
 
 bus = client.can.buses.retrieve(name="Engine")
-time = client.channels.create(
-    name="engine_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-speed = client.channels.create(
-    name="engine_speed", index=time.key, data_type=sy.DataType.FLOAT64
-)
+speed = client.channels.create(name="engine_speed", data_type=sy.DataType.FLOAT64)
 
 speed_field = sy.icd.UnsignedBinaryField(
     name="speed", start_bit=24, bit_length=16, scale=0.125, units="rpm"
@@ -125,14 +120,8 @@ TypeScript does not create channels. Create the channels and the ICD first.
 import { can } from "@synnaxlabs/client";
 
 const bus = await client.can.buses.retrieve({ name: "Engine" });
-const time = await client.channels.create({
-  name: "engine_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const speed = await client.channels.create({
   name: "engine_speed",
-  index: time.key,
   dataType: "float64",
 });
 
