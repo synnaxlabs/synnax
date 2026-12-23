@@ -57,7 +57,7 @@ type logWriter struct {
 	// skipsLate is WriterConfig.SkipsLate.
 	skipsLate bool
 	// room is the stamp of the first stored sample after the stretch of a writer with
-	// skipsLate.
+	// skipsLate, or telem.TimeStampMin when the next write must read it again.
 	room telem.TimeStamp
 	// unclaimed counts the keys of w that another writer claims.
 	unclaimed int
@@ -1986,15 +1986,19 @@ func (w *logWriter) dropUnstamped(moved []*logKey) {
 }
 
 // readUnclaimed reads the refusal of a write of each key of w that another writer
-// claims from the state.
+// claims from the state. The other writer of a key that comes back to w can have stored
+// samples in the room of the stretch, so the next write reads the room again.
 func (w *logWriter) readUnclaimed() {
 	w.unclaimed = 0
 	if w.unstored {
 		return
 	}
 	for _, lk := range w.keys {
+		held := lk.unclaimed != nil
 		if lk.unclaimed = w.st.Unclaimed(lk.ch.Key); lk.unclaimed != nil {
 			w.unclaimed++
+		} else if held {
+			w.room = telem.TimeStampMin
 		}
 	}
 }
