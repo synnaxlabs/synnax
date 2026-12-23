@@ -49,7 +49,7 @@ func openVirtual(
 		}
 	}
 	channels = xtestutil.MustSucceed(dist.CreateChannels(b.Context(), channels))
-	return dist, channel.KeysFromChannels(channels)
+	return dist, testutil.ChannelKeys(channels)
 }
 
 var paths = []struct {
@@ -157,7 +157,7 @@ func openStored(b *testing.B, n int) (testutil.Node, channel.Keys) {
 		}
 	}
 	data = xtestutil.MustSucceed(dist.CreateChannels(b.Context(), data))
-	return dist, channel.KeysFromChannels(data)
+	return dist, testutil.ChannelKeys(data)
 }
 
 // storedFrame returns a frame for w of one sample at ts for each channel of keys, which
