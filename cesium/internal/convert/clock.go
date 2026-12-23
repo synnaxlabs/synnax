@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
@@ -58,10 +57,12 @@ type clock struct {
 	// the number of lost ones after it.
 	cut, cutTail      []uint32
 	cutFirst, cutLast []telem.TimeStamp
-	// mu guards checked and fell, which the keys of a clock share. checked holds the
-	// pointers that falls took, and fell holds those of them whose stamps fall.
-	mu            sync.Mutex
-	checked, fell set.Set[int]
+	// mu guards checked and fell, which the keys of a clock share. fell holds the time
+	// ranges that the stamps went through again after a fall. checked is true once
+	// falls filled it.
+	mu      sync.Mutex
+	checked bool
+	fell    []telem.TimeRange
 }
 
 func (c *clock) count(k int) uint32 { return c.ptrs[k].size / stampSize }
@@ -487,35 +488,41 @@ func (h *handle) search(
 	return g, nil
 }
 
-// falls reports whether a stamp of pointer k of c is below one before it. It reads the
-// stamps of k once for all keys of c, and passes over the lost ones that read as zeros.
-func (h *handle) falls(c *clock, k int) (bool, error) {
+// falls returns the time ranges that the stamps of c went through again after a fall,
+// each from the lowest stamp after the fall to the highest one before it.
+func (h *handle) falls(c *clock) ([]telem.TimeRange, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.checked.Contains(k) {
-		return c.fell.Contains(k), nil
+	if c.checked {
+		return c.fell, nil
 	}
 	var (
-		last telem.TimeStamp
-		fell bool
+		fell []telem.TimeRange
+		high telem.TimeStamp
+		down bool
 	)
-	for pos := uint32(0); pos < c.count(k) && !fell; pos += scanStamps {
-		ts, err := h.stamps(c, k, pos, min(scanStamps, c.count(k)-pos))
-		if err != nil {
-			return false, err
+	for k := range c.ptrs {
+		for pos := uint32(0); pos < c.count(k); pos += scanStamps {
+			ts, err := h.stamps(c, k, pos, min(scanStamps, c.count(k)-pos))
+			if err != nil {
+				return nil, err
+			}
+			for _, t := range ts {
+				switch {
+				case t >= high:
+					down = down && t == high
+					high = t
+				case t == 0:
+				case down:
+					last := &fell[len(fell)-1]
+					last.Start = min(last.Start, t)
+				default:
+					fell, down = append(fell, t.Range(high+1)), true
+				}
+			}
 		}
-		for _, t := range ts {
-			fell = fell || t != 0 && t < last
-			last = max(last, t)
-		}
 	}
-	if c.checked == nil {
-		c.checked, c.fell = make(set.Set[int]), make(set.Set[int])
-	}
-	c.checked.Add(k)
-	if fell {
-		c.fell.Add(k)
-	}
+	c.checked, c.fell = true, fell
 	return fell, nil
 }
 
@@ -1134,10 +1141,17 @@ func (s *splitter) start(t telem.TimeStamp) (spot, error) {
 		return spot{k: k, first: c.first[k]}, nil
 	}
 	k, _ = slices.BinarySearch(c.last, t)
-	switch {
-	case k == len(c.ptrs):
+	if k == len(c.ptrs) {
 		return spot{k: k}, nil
-	case c.first[k] >= t:
+	}
+	// In stamps that fall, t can be past the start of a pointer and at or below its
+	// first stamp.
+	if t > c.ptrs[k].start {
+		if at, ok, err := s.h.oldStart(c, k, t); err != nil || ok {
+			return at, err
+		}
+	}
+	if c.first[k] >= t {
 		return spot{
 			k:     k,
 			pos:   c.cut[k],
@@ -1145,9 +1159,6 @@ func (s *splitter) start(t telem.TimeStamp) (spot, error) {
 			last:  c.cutLast[k],
 			first: c.first[k],
 		}, nil
-	}
-	if at, ok, err := s.h.oldStart(c, k, t); err != nil || ok {
-		return at, err
 	}
 	g, err := s.h.search(c, k, c.cut[k], c.first[k], t)
 	return spot{k: k, pos: g.after, lost: g.lost(), last: g.last, first: g.next}, err
