@@ -410,7 +410,7 @@ func (i *Iterator) seek(f func(*unary.Iterator) bool) (ok bool) {
 			parts    = make(lateParts)
 			takenErr error
 		)
-		i.view.load(func() (count uint64) {
+		i.view.loadWith(func() (count uint64) {
 			count, takenErr = i.takeLoaded(parts)
 			return count
 		})
@@ -515,7 +515,7 @@ func (i *Iterator) readInChunks(
 		i.stamps.Reset()
 		if i.view != nil {
 			// The chunk ends on each clock that the channels have now.
-			i.view.load(nil)
+			i.view.load()
 		}
 		n := i.share()
 		end := last

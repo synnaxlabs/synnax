@@ -62,7 +62,7 @@ func (i *Iterator) capAuto(ctx context.Context, prev bool) {
 	if !ok {
 		return
 	}
-	i.view.load(nil)
+	i.view.load()
 	caps := make(clockCaps)
 	for j, u := range i.internal {
 		if u.Error() != nil || !u.Channel.DataType.IsVariable() {

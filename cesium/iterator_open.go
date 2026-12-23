@@ -186,7 +186,8 @@ func (p lateParts) err() error {
 // and opens the iterator of each pending key that holds a sample there. The key joins
 // the view, as at the open. takeLoaded loads again while a key joins, so in the last
 // load, which it leaves in the view and whose publish count it returns, no key that
-// stays pending holds a sample. It reads the parts of a key that only parts hold
+// stays pending holds a sample. The count holds also with an error: err only joins the
+// errors of keys that stay pending. It reads the parts of a key that only parts hold
 // without db.mu, and only when a part can hold a stamp in the bounds.
 func (i *Iterator) takeLoaded(parts lateParts) (count uint64, err error) {
 	i.untaken = false
@@ -213,7 +214,8 @@ func (i *Iterator) takeLoaded(parts lateParts) (count uint64, err error) {
 // takeOnce opens the iterator of each pending key that holds a sample in one load of
 // the state, so keys that got their first samples from one commit join together, and
 // reports whether one joined. When parts lacks a key that only parts hold, takeOnce
-// opens none and returns those keys. It returns the publish count of the load.
+// opens none and returns those keys. It returns the publish count of the load, which
+// holds also with an error: err only joins the errors of keys that stay pending.
 func (i *Iterator) takeOnce(
 	parts lateParts,
 ) (count uint64, unread []ChannelKey, joined bool, err error) {

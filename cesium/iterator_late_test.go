@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"context"
 	"strconv"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -402,6 +403,59 @@ var _ = Describe("Late keys of a read", func() {
 			Expect(iter.Value().Get(clock).Len()).To(BeEquivalentTo(2))
 		}
 	})
+
+	// A text of 96 bytes takes 100, so a chunk of 248 bytes holds two texts of one key,
+	// or one of each of two keys.
+	DescribeTable(
+		"Should cut the texts of each late key to the bytes beside a key that "+
+			"stays pending",
+		func(ctx SpecContext, span telem.TimeSpan) {
+			db = mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithChunkSize(31))
+			storeTexts := func(start telem.TimeStamp, key cesium.ChannelKey) {
+				GinkgoHelper()
+				clock := GenerateChannelKey()
+				text := strings.Repeat("a", 96)
+				Expect(write(ctx, db, start*telem.SecondTS, telem.MultiFrame(
+					[]cesium.ChannelKey{clock, key},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(start, start+1, start+2, start+3),
+						telem.NewSeriesV(text, text, text, text),
+					},
+				), withIndex(clock, key, telem.StringT)...)).To(Succeed())
+			}
+			never, first, second := GenerateChannelKey(), GenerateChannelKey(),
+				GenerateChannelKey()
+			store(ctx, 10, idx, data)
+			iter := read(never, second, data, first)
+			// chunks returns the samples of each key in each chunk that holds some.
+			chunks := func() map[cesium.ChannelKey][]int64 {
+				GinkgoHelper()
+				counts := make(map[cesium.ChannelKey][]int64)
+				Expect(iter.SeekFirst(ctx)).To(BeTrue())
+				for MustSucceed(iter.NextChunks(ctx, span, func(fr cesium.Frame) error {
+					for _, key := range []cesium.ChannelKey{never, first, second, data} {
+						if n := fr.Get(key).Len(); n > 0 {
+							counts[key] = append(counts[key], n)
+						}
+					}
+					return nil
+				})) {
+				}
+				return counts
+			}
+			Expect(chunks()).To(Equal(map[cesium.ChannelKey][]int64{data: {2}}))
+			storeTexts(20, first)
+			Expect(chunks()).To(Equal(map[cesium.ChannelKey][]int64{
+				data: {2}, first: {2, 2},
+			}))
+			storeTexts(30, second)
+			Expect(chunks()).To(Equal(map[cesium.ChannelKey][]int64{
+				data: {2}, first: {1, 1, 1, 1}, second: {1, 1, 1, 1},
+			}))
+		},
+		Entry("in an auto span", cesium.AutoSpan),
+		Entry("in a fixed span", telem.TimeSpanMax),
+	)
 
 	It("Should read a key of a part that the first seek could not read from the next "+
 		"seek, with no write between them", func(ctx SpecContext) {

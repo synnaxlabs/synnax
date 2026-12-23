@@ -358,7 +358,7 @@ func (v *logView) bound(bounds telem.TimeRange) {
 // key returns key i of v in the load of the step. For a key that loads on, it also
 // returns the registered count of that load, and true.
 func (v *logView) key(i int) (viewKey, uint64, bool) {
-	v.load(nil)
+	v.load()
 	if !v.loaded || v.chs[i].frozen {
 		return v.chs[i], 0, false
 	}
@@ -368,11 +368,12 @@ func (v *logView) key(i int) (viewKey, uint64, bool) {
 // load loads the live keys of v again when the step is new and the state published
 // since the count that the last load registered, or when the bounds moved. It registers
 // the count of the load first, as register says.
-//
-// take is nil, or fills v as fill does and can add keys to v. A seek takes the pending
-// keys of its read with it, so it reads them and the keys of v from one state. take
-// needs a view that holds no load.
-func (v *logView) load(take func() uint64) {
+func (v *logView) load() { v.loadWith(nil) }
+
+// loadWith is load with take, which is nil, or fills v as fill does and can add keys to
+// v. A seek takes the pending keys of its read with it, so it reads them and the keys
+// of v from one state. take needs a view that holds no load.
+func (v *logView) loadWith(take func() uint64) {
 	if v.fresh || (v.loaded && v.live == 0 && !v.moved) {
 		return
 	}
