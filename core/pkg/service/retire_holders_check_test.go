@@ -10,6 +10,7 @@
 package service_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -465,6 +466,73 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 		Expect(at(ctx, l, "daq_time")).To(BeEmpty())
 	})
 
+	Describe("an index with samples whose data channels have none", func() {
+		// No task holds mark_time. It stays, since only its own samples tell of it.
+		var markTime, mark channel.Channel
+		BeforeEach(func(ctx SpecContext) {
+			markTime = channel.Channel{
+				Name: "mark_time", DataType: telem.TimestampT, IsIndex: true,
+			}
+			mark = channel.Channel{Name: "mark", DataType: telem.Float32T}
+			store(ctx, func(tx gorp.Tx) error {
+				w := old.Channel.NewWriter(tx)
+				if err := w.Create(ctx, &markTime); err != nil {
+					return err
+				}
+				mark.LocalIndex = markTime.LocalKey
+				return w.Create(ctx, &mark)
+			})
+			key := uint32(markTime.Key())
+			w := MustSucceed(n.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{key},
+				Types:    map[cesium.ChannelKey]telem.DataType{key: telem.TimestampT},
+				Clock:    key,
+				Start:    telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(
+				ctx, telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(1, 2)), nil,
+			))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close(ctx)).To(Succeed())
+		})
+		DescribeTable("Should tell of each Arc that it changes", func(
+			ctx SpecContext, raw string,
+		) {
+			key := storeArc(ctx, raw)
+			expectUpgraded(ctx, n, start(ctx), key)
+		},
+			Entry("one that sets a level",
+				"authority (200 mark_time 50)\ntrig -> mark"),
+			Entry("one that writes the time of its data",
+				"func log() {\n\tmark = trig\n\tmark_time = stamp_in\n}\n"+
+					"trig -> log()"),
+			Entry("one that reads the times", "mark_time -> stamp_in"),
+		)
+		It("Should keep the level of an Arc that writes only the index", func(
+			ctx SpecContext,
+		) {
+			const raw = "authority (200 mark_time 50)\nstamp_in -> mark_time"
+			key := storeArc(ctx, raw)
+			start(ctx)
+			Expect(sourceOf(ctx, n, key)).To(ContainSubstring("mark_time 50"))
+		})
+		It("Should not plot the data against the index", func(ctx SpecContext) {
+			plot := defaults.Fill(lineplot.LinePlot{Name: "plot", Project: &proj.Key})
+			plot.Channels.X1 = new(markTime.Key())
+			plot.Channels.Y1 = []channel.Key{mark.Key()}
+			store(ctx, func(tx gorp.Tx) error {
+				return old.LinePlot.NewWriter(tx).Create(ctx, &plot)
+			})
+			l := start(ctx)
+			var got lineplot.LinePlot
+			Expect(l.LinePlot.NewRetrieve().
+				Where(lineplot.MatchKeys(plot.Key)).
+				Entry(&got).
+				Exec(ctx, n.DB)).To(Succeed())
+			Expect(got.Channels.X1).To(BeNil())
+		})
+	})
+
 	It("Should keep the samples of an index when all its channels are gone", func(
 		ctx SpecContext,
 	) {
@@ -491,18 +559,133 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 	})
 })
 
-var _ = Describe("Check: the Arcs of an index that a Kafka task still writes", func() {
-	// v0.62.1 let a record write an index with no data beside it, also when the index
-	// timed data channels, such as those of the disabled fields of the record. store
-	// makes n hold such a store, with daq_time that timed ai_0 at 1 to 3 s and an Arc
-	// with the text raw. With beside, the record holds the disabled field of ai_0 too.
-	// store returns the keys of the Arc, ai_0, and the channels trig and stamp_in.
+// writesBoth is an Arc that writes samples of ai_0 and ai_1 and their time. v0.62.1
+// stores both at the time, and fails when an Arc writes one channel beside the time.
+const writesBoth = "func log() {\n\tai_0 = trig\n\tai_1 = trig\n" +
+	"\tdaq_time = stamp_in\n}\ntrig -> log()"
+
+// expectUpgraded asserts that a status tells what the upgrade did to the Arc with key,
+// which is named text, and that the status is an error when the Arc does not compile.
+func expectUpgraded(
+	ctx context.Context,
+	n testutil.Node,
+	l *service.Layer,
+	key arc.Key,
+) {
+	GinkgoHelper()
+	var statuses []status.Status[any]
+	Expect(l.Status.NewRetrieve[any]().Entries(&statuses).Exec(ctx, n.DB)).
+		To(Succeed())
+	told := lo.FilterMap(statuses, func(s status.Status[any], _ int) (string, bool) {
+		return string(s.Variant) + ": " + s.Description, s.Name == "text"
+	})
+	Expect(told).To(HaveLen(1), "the Arc changed with no status")
+	if _, err := l.Arc.CompileProgram(ctx, key); err != nil {
+		Expect(told[0]).To(HavePrefix(string(status.VariantError)))
+	}
+}
+
+// readV062 stores the v0.62 config of a read task with key that writes the index clock,
+// and returns the type of the task.
+type readV062 func(
+	ctx context.Context,
+	db *gorp.DB,
+	key uuid.UUID,
+	clock, data channel.Key,
+) string
+
+// kafkaRead reads clock from a record. With beside, the record also has the disabled
+// field of data.
+func kafkaRead(beside bool) readV062 {
+	return func(
+		ctx context.Context,
+		db *gorp.DB,
+		key uuid.UUID,
+		clock, data channel.Key,
+	) string {
+		GinkgoHelper()
+		fields := []kafkav0.ReadField{{
+			Key:        "sent",
+			Name:       "daq_time",
+			Channel:    clock,
+			Pointer:    "/sent",
+			DataType:   telem.TimestampT,
+			TimeFormat: new(payload.TimeFormatUnixSec),
+		}}
+		if beside {
+			fields = append(fields, kafkav0.ReadField{
+				Key:      "value",
+				Name:     "ai_0",
+				Channel:  data,
+				Pointer:  "/value",
+				DataType: telem.Float32T,
+				Disabled: true,
+			})
+		}
+		Expect(gorp.WrapWriter[uuid.UUID, *kafkav0.ReadConfig](db).Set(
+			ctx,
+			&kafkav0.ReadConfig{
+				Key:   key,
+				Topic: "plant.alive",
+				Records: []kafkav0.ReadRecord{
+					{Key: "alive", Index: "sent", Fields: fields},
+				},
+			},
+		)).To(Succeed())
+		return kafka.ReadTaskType
+	}
+}
+
+// httpRead reads clock from an endpoint that also has the disabled field of data.
+func httpRead(
+	ctx context.Context,
+	db *gorp.DB,
+	key uuid.UUID,
+	clock, data channel.Key,
+) string {
+	GinkgoHelper()
+	Expect(storeReadConfigV4(ctx, db, key, map[string]any{
+		"rate": 10,
+		"endpoints": []map[string]any{{
+			"key":    "alive",
+			"method": "GET",
+			"path":   "/alive",
+			"index":  "sent",
+			"fields": []map[string]any{
+				{
+					"key":         "sent",
+					"name":        "daq_time",
+					"channel":     clock,
+					"pointer":     "/sent",
+					"data_type":   "timestamp",
+					"time_format": "unix_sec",
+				},
+				{
+					"key":       "value",
+					"name":      "ai_0",
+					"channel":   data,
+					"pointer":   "/value",
+					"data_type": "float32",
+					"disabled":  true,
+				},
+			},
+		}},
+	})).To(Succeed())
+	return "http_read"
+}
+
+var _ = Describe("Check: the Arcs of an index that a read task still writes", func() {
+	// v0.62.1 let a read task write an index with no data beside it, also when the
+	// index timed data channels, such as those of its disabled fields. store makes n
+	// hold such a store, with daq_time that timed ai_0 and ai_1 at 1 to 3 s and an Arc
+	// with the text raw. store returns the key of the Arc, the keys of ai_0 and ai_1,
+	// and the keys of trig and stamp_in.
 	store := func(
 		ctx SpecContext,
 		n testutil.Node,
-		beside bool,
+		read readV062,
 		raw string,
-	) (key arc.Key, ai0 channel.Key, inputs []channel.Key) {
+	) (key arc.Key, data, inputs []channel.Key) {
 		GinkgoHelper()
 		virtual := storeV062(ctx, n, []string{"trig", "stamp_in"}, func(
 			cs []channelv1.Channel,
@@ -510,7 +693,7 @@ var _ = Describe("Check: the Arcs of an index that a Kafka task still writes", f
 			cs[1].DataType = telem.TimestampT
 		})
 		keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-			{Name: "daq_time"}, {Name: "ai_0"},
+			{Name: "daq_time"}, {Name: "ai_0"}, {Name: "ai_1"},
 		}))
 		stored := lo.Map(keys, func(k distchannel.Channel, _ int) channelv1.Channel {
 			return channelv1.Channel{
@@ -524,104 +707,97 @@ var _ = Describe("Check: the Arcs of an index that a Kafka task still writes", f
 		stored[0].DataType, stored[0].IsIndex = telem.TimestampT, true
 		Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
 			Set(ctx, lo.ToSlicePtr(stored)...)).To(Succeed())
-		clock, data := uint32(stored[0].Key()), uint32(stored[1].Key())
+		clock := uint32(stored[0].Key())
+		data = []channel.Key{stored[1].Key(), stored[2].Key()}
+		chs := []cesium.ChannelKey{clock, uint32(data[0]), uint32(data[1])}
 		stamps := telem.NewSeriesSecondsTSV(1, 2, 3)
 		w := MustSucceed(n.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: []cesium.ChannelKey{clock, data},
+			Channels: chs,
 			Types: map[cesium.ChannelKey]telem.DataType{
-				clock: telem.TimestampT, data: telem.Float32T,
+				clock: telem.TimestampT, chs[1]: telem.Float32T, chs[2]: telem.Float32T,
 			},
 			Clock: clock,
 			Start: telem.SecondTS,
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(
-			[]cesium.ChannelKey{clock, data},
-			[]telem.Series{stamps, telem.MakeSeries(telem.Float32T, 3)},
+			chs,
+			[]telem.Series{
+				stamps,
+				telem.MakeSeries(telem.Float32T, 3),
+				telem.MakeSeries(telem.Float32T, 3),
+			},
 		), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
 
 		markTaskChain(ctx, n.DB, "v62_task_drop_snapshot")
-		fields := []kafkav0.ReadField{{
-			Key:        "sent",
-			Name:       "daq_time",
-			Channel:    stored[0].Key(),
-			Pointer:    "/sent",
-			DataType:   telem.TimestampT,
-			TimeFormat: new(payload.TimeFormatUnixSec),
-		}}
-		if beside {
-			fields = append(fields, kafkav0.ReadField{
-				Key:      "value",
-				Name:     "ai_0",
-				Channel:  stored[1].Key(),
-				Pointer:  "/value",
-				DataType: telem.Float32T,
-				Disabled: true,
-			})
-		}
 		taskKey := uuid.New()
-		Expect(gorp.WrapWriter[uuid.UUID, *kafkav0.ReadConfig](n.DB).Set(
-			ctx,
-			&kafkav0.ReadConfig{
-				Key:   taskKey,
-				Topic: "plant.alive",
-				Records: []kafkav0.ReadRecord{
-					{Key: "alive", Index: "sent", Fields: fields},
-				},
-			},
-		)).To(Succeed())
 		Expect(gorp.WrapWriter[taskv4.Key, *taskv4.Task](n.DB).Set(ctx, &taskv4.Task{
 			Key:  taskKey,
 			Name: "Plant alive",
-			Type: kafka.ReadTaskType,
+			Type: read(ctx, n.DB, taskKey, stored[0].Key(), data[0]),
 		})).To(Succeed())
-		return storeArcV062(ctx, n, raw), stored[1].Key(),
+		return storeArcV062(ctx, n, raw), data,
 			[]channel.Key{virtual[0].Key(), virtual[1].Key()}
 	}
 
-	DescribeTable("Should convert or stop an Arc, or say that it changed", func(
-		ctx SpecContext,
-		beside bool,
-		raw string,
+	DescribeTable("Should move a level to the data channel", func(
+		ctx SpecContext, read readV062,
 	) {
 		n := testutil.NewNode(ctx)
-		key, _, _ := store(ctx, n, beside, raw)
-		l := MustOpenContext(layer.Open(ctx, n))
-		if sourceOf(ctx, n, key) != raw {
-			return
-		}
-		if _, err := l.Arc.CompileProgram(ctx, key); err != nil {
-			return
-		}
-		var statuses []status.Status[any]
-		Expect(l.Status.NewRetrieve[any]().Entries(&statuses).Exec(ctx, n.DB)).
-			To(Succeed())
-		Expect(statuses).To(
-			ContainElement(HaveField("Name", "text")),
-			"the text is as it was and compiles, with no status",
+		key, _, _ := store(
+			ctx, n, read, "authority (200 daq_time 50)\ntrig -> ai_0",
 		)
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(sourceOf(ctx, n, key)).
+			To(SatisfyAll(ContainSubstring("ai_0 50"), Not(ContainSubstring("daq_time"))))
+		expectUpgraded(ctx, n, l, key)
 	},
-		Entry("that sets a level, with the index alone",
-			false, "authority (200 daq_time 50)\ntrig -> ai_0"),
-		Entry("that sets a level, with the index beside a disabled field",
-			true, "authority (200 daq_time 50)\ntrig -> ai_0"),
-		Entry("that writes the time of its data, with the index alone",
-			false, "func log() {\n\tai_0 = trig\n\tdaq_time = stamp_in\n}\n"+
-				"trig -> log()"),
-		Entry("that writes the time of its data, beside a disabled field",
-			true, "func log() {\n\tai_0 = trig\n\tdaq_time = stamp_in\n}\n"+
-				"trig -> log()"),
-		Entry("that reads the times of the data, with the index alone",
-			false, "daq_time -> stamp_in"),
+		Entry("alone in a Kafka record", kafkaRead(false)),
+		Entry("beside a disabled Kafka field", kafkaRead(true)),
+		Entry("of an HTTP read", httpRead),
 	)
+
+	DescribeTable("Should stop an Arc that writes the time of its data", func(
+		ctx SpecContext, read readV062,
+	) {
+		n := testutil.NewNode(ctx)
+		key, _, _ := store(ctx, n, read, writesBoth)
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(l.Arc.CompileProgram(ctx, key)).Error().
+			To(MatchError(ContainSubstring("undefined symbol: daq_time")))
+		expectUpgraded(ctx, n, l, key)
+		var renamed channel.Channel
+		Expect(l.Channel.NewRetrieve().
+			Where(channel.MatchPaths("daq_time_2")).
+			Entry(&renamed).
+			Exec(ctx, n.DB)).To(Succeed())
+		var cfgs []kafka.ReadConfig
+		Expect(gorp.BindValues(
+			gorp.NewRetrieve[uuid.UUID, *kafka.ReadConfig](), &cfgs,
+		).Exec(ctx, n.DB)).To(Succeed())
+		Expect(cfgs).To(HaveLen(1))
+		Expect(cfgs[0].Topics[0].Records[0].Messages[0].Bindings).
+			To(ContainElement(HaveField("Channel", renamed.Key())))
+	},
+		Entry("alone in a Kafka record", kafkaRead(false)),
+		Entry("beside a disabled Kafka field", kafkaRead(true)),
+	)
+
+	It("Should warn of an Arc that reads the index", func(ctx SpecContext) {
+		n := testutil.NewNode(ctx)
+		key, _, _ := store(ctx, n, kafkaRead(true), "daq_time -> stamp_in")
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(sourceOf(ctx, n, key)).To(Equal("daq_time -> stamp_in"))
+		Expect(l.Arc.CompileProgram(ctx, key)).Error().ToNot(HaveOccurred())
+		expectUpgraded(ctx, n, l, key)
+	})
 
 	It("Should store no sample of the data at another time than the Arc gave it", func(
 		ctx SpecContext,
 	) {
 		n := testutil.NewNode(ctx)
-		key, ai0, inputs := store(ctx, n, true, "func log() {\n\tai_0 = trig\n"+
-			"\tdaq_time = stamp_in\n}\ntrig -> log()")
+		key, data, inputs := store(ctx, n, kafkaRead(true), writesBoth)
 		l := layer.Start(ctx, n)
 		if _, err := l.Arc.CompileProgram(ctx, key); err != nil {
 			// The upgrade stopped the Arc, so it writes nothing.
@@ -666,10 +842,10 @@ var _ = Describe("Check: the Arcs of an index that a Kafka task still writes", f
 			inputs,
 			[]telem.Series{telem.NewSeriesV[float32](7), telem.NewSeriesV(given)},
 		))).To(BeTrue())
-		times := func() (stamps []telem.TimeStamp) {
+		times := func(ch channel.Key) (stamps []telem.TimeStamp) {
 			GinkgoHelper()
 			it := MustSucceed(l.Framer.OpenIterator(ctx, framer.IteratorConfig{
-				Keys:   channel.Keys{ai0},
+				Keys:   channel.Keys{ch},
 				Bounds: telem.TimeRangeMax,
 			}))
 			for ok := it.SeekFirst() && it.Next(telem.TimeSpanMax); ok; ok = it.Next(
@@ -682,8 +858,10 @@ var _ = Describe("Check: the Arcs of an index that a Kafka task still writes", f
 			Expect(it.Close()).To(Succeed())
 			return stamps
 		}
-		Eventually(times, 10*time.Second).Should(HaveLen(4))
+		Eventually(times, 10*time.Second).WithArguments(data[0]).Should(HaveLen(4))
+		Eventually(times, 10*time.Second).WithArguments(data[1]).Should(HaveLen(4))
 		send("stop")
-		Expect(times()[3]).To(Equal(given))
+		Expect([]telem.TimeStamp{times(data[0])[3], times(data[1])[3]}).
+			To(Equal([]telem.TimeStamp{given, given}))
 	})
 })
