@@ -77,9 +77,8 @@ var _ = Describe("CreateTimeOf", func() {
 		Expect(expression(ctx, key)).To(Equal("return time.of(ai_0)"))
 	})
 
-	It("Should name a source in a folder by its path, in quotes when Arc needs them", func(
-		ctx SpecContext,
-	) {
+	It("Should name a source in a folder by its path, in quotes when Arc needs "+
+		"them", func(ctx SpecContext) {
 		folder := group.Group{Name: "test stand"}
 		Expect(gorp.NewCreate[group.Key, *group.Group]().Entry(&folder).
 			Exec(ctx, db)).To(Succeed())
