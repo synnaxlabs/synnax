@@ -253,9 +253,15 @@ TEST(OnTest, PairsEachChannelWithTheTimeOfItsClock) {
     channels::Module module(nullptr, nullptr);
     ::x::telem::Frame frame(4);
     frame.emplace(10, clocked(::x::telem::Series(1.0f), 11));
-    frame.emplace(11, clocked(::x::telem::Series(static_cast<int64_t>(100)), 11));
+    frame.emplace_time(
+        ::x::telem::NO_GROUP,
+        clocked(::x::telem::Series(static_cast<int64_t>(100)), 11)
+    );
     frame.emplace(20, clocked(::x::telem::Series(2.0f), 21));
-    frame.emplace(21, clocked(::x::telem::Series(static_cast<int64_t>(500)), 21));
+    frame.emplace_time(
+        ::x::telem::NO_GROUP,
+        clocked(::x::telem::Series(static_cast<int64_t>(500)), 21)
+    );
     s->ingest(frame);
     bool changed = false;
     auto ctx = make_context(&changed);
@@ -285,7 +291,7 @@ TEST(OnTest, NextReadsChannelData) {
     auto data = ::x::telem::Series(std::vector<float>{1.5f, 2.5f, 3.5f});
     auto time = ::x::telem::Series(std::vector<int64_t>{100, 101, 102});
     frame.emplace(10, clocked(std::move(data), 11));
-    frame.emplace(11, clocked(std::move(time), 11));
+    frame.emplace_time(::x::telem::NO_GROUP, clocked(std::move(time), 11));
     s->ingest(frame);
 
     bool changed = false;
@@ -323,7 +329,7 @@ TEST(OnTest, TrimmedBatchKeepsItsTimeRange) {
     auto time = ::x::telem::Series(std::vector<int64_t>{100, 101, 102});
     time.time_range = range;
     frame.emplace(10, clocked(std::move(data), 11));
-    frame.emplace(11, clocked(std::move(time), 11));
+    frame.emplace_time(::x::telem::NO_GROUP, clocked(std::move(time), 11));
     s->ingest(frame);
 
     ASSERT_NIL(node->next(ctx));
@@ -351,7 +357,7 @@ TEST(OnTest, SkipsABatchTakenEntirelyBeforeEntry) {
     auto t1 = ::x::telem::Series(std::vector<int64_t>{100, 101});
     t1.alignment = ::x::telem::Alignment(0);
     frame1.emplace(10, clocked(std::move(d1), 11));
-    frame1.emplace(11, clocked(std::move(t1), 11));
+    frame1.emplace_time(::x::telem::NO_GROUP, clocked(std::move(t1), 11));
     s->ingest(frame1);
 
     ::x::telem::Frame frame2(2);
@@ -360,7 +366,7 @@ TEST(OnTest, SkipsABatchTakenEntirelyBeforeEntry) {
     auto t2 = ::x::telem::Series(static_cast<int64_t>(201));
     t2.alignment = ::x::telem::Alignment(2);
     frame2.emplace(10, clocked(std::move(d2), 11));
-    frame2.emplace(11, clocked(std::move(t2), 11));
+    frame2.emplace_time(::x::telem::NO_GROUP, clocked(std::move(t2), 11));
     s->ingest(frame2);
 
     ASSERT_NIL(node->next(ctx));
@@ -386,8 +392,8 @@ TEST(OnTest, TrimsAStringBatchAtEntry) {
         12,
         clocked(::x::telem::Series(std::vector<std::string>{"a", "b", "c"}), 13)
     );
-    frame.emplace(
-        13,
+    frame.emplace_time(
+        ::x::telem::NO_GROUP,
         clocked(::x::telem::Series(std::vector<int64_t>{100, 101, 102}), 13)
     );
     s->ingest(frame);
@@ -449,7 +455,7 @@ TEST(OnTest, NextHandlesMultipleSeries) {
     auto t1 = ::x::telem::Series(static_cast<int64_t>(10));
     t1.alignment = ::x::telem::Alignment(0);
     frame1.emplace(10, clocked(std::move(d1), 11));
-    frame1.emplace(11, clocked(std::move(t1), 11));
+    frame1.emplace_time(::x::telem::NO_GROUP, clocked(std::move(t1), 11));
     s->ingest(frame1);
 
     ::x::telem::Frame frame2(2);
@@ -458,7 +464,7 @@ TEST(OnTest, NextHandlesMultipleSeries) {
     auto t2 = ::x::telem::Series(static_cast<int64_t>(20));
     t2.alignment = ::x::telem::Alignment(1);
     frame2.emplace(10, clocked(std::move(d2), 11));
-    frame2.emplace(11, clocked(std::move(t2), 11));
+    frame2.emplace_time(::x::telem::NO_GROUP, clocked(std::move(t2), 11));
     s->ingest(frame2);
 
     int call_count = 0;
@@ -530,7 +536,7 @@ TEST(OnTest, NextSkipsOnIndexCountMismatch) {
     auto d1 = ::x::telem::Series(1.0f);
     auto t1 = ::x::telem::Series(static_cast<int64_t>(10));
     frame1.emplace(10, clocked(std::move(d1), 11));
-    frame1.emplace(11, clocked(std::move(t1), 11));
+    frame1.emplace_time(::x::telem::NO_GROUP, clocked(std::move(t1), 11));
     s->ingest(frame1);
 
     ::x::telem::Frame frame2(1);
@@ -561,7 +567,7 @@ TEST(OnTest, NextSkipsOnAlignmentMismatch) {
     auto time = ::x::telem::Series(std::vector<int64_t>{10, 20});
     time.alignment = ::x::telem::Alignment(200);
     frame.emplace(30, clocked(std::move(data), 31));
-    frame.emplace(31, clocked(std::move(time), 31));
+    frame.emplace_time(::x::telem::NO_GROUP, clocked(std::move(time), 31));
     s->ingest(frame);
 
     int call_count = 0;
@@ -585,7 +591,7 @@ TEST(OnTest, NextCallsMarkChanged) {
     auto data = ::x::telem::Series(1.0f);
     auto time = ::x::telem::Series(static_cast<int64_t>(10));
     frame.emplace(10, clocked(std::move(data), 11));
-    frame.emplace(11, clocked(std::move(time), 11));
+    frame.emplace_time(::x::telem::NO_GROUP, clocked(std::move(time), 11));
     s->ingest(frame);
 
     std::vector<size_t> marked;
@@ -932,7 +938,7 @@ TEST(IntegrationTest, SourceToSinkFlow) {
     auto data = ::x::telem::Series(std::vector<int32_t>{42, 99});
     auto time = ::x::telem::Series(std::vector<int64_t>{10, 20});
     ingest_frame.emplace(1, clocked(std::move(data), 2));
-    ingest_frame.emplace(2, clocked(std::move(time), 2));
+    ingest_frame.emplace_time(::x::telem::NO_GROUP, clocked(std::move(time), 2));
     s->ingest(ingest_frame);
 
     auto ctx = make_context();
@@ -1062,8 +1068,10 @@ TEST(ChannelStateTest, ReadSeries_ReturnsDataAndTimeForIndexedChannel) {
 
     auto data = ::x::telem::Series(std::vector<float>{1.0f, 2.0f});
     auto time = ::x::telem::Series(std::vector<int64_t>{100, 200});
-    channel_state.ingest(::x::telem::Frame(1, clocked(std::move(data), 2)));
-    channel_state.ingest(::x::telem::Frame(2, clocked(std::move(time), 2)));
+    ::x::telem::Frame frame(1);
+    frame.emplace(1, clocked(std::move(data), 2));
+    frame.emplace_time(::x::telem::NO_GROUP, clocked(std::move(time), 2));
+    channel_state.ingest(frame);
 
     auto [result_data, first, ok, writers] = channel_state.read_series(1);
     ASSERT_TRUE(ok);
@@ -1123,37 +1131,6 @@ TEST(ChannelStateTest, ReadSeries_GivesNoTimeWhenTheClockHasNone) {
     ASSERT_EQ(result_data.series.size(), 1) << "data stays readable without its time";
     EXPECT_EQ(result_data.series[0].at<float>(0), 1.0f);
     EXPECT_FALSE(channel_state.time_of(1, 0, {}).has_value());
-}
-
-/// @brief it should drop a clock that the program does not name once no channel has its
-/// newest series on the clock.
-TEST(ChannelStateTest, FlushInto_DropsAClockThatEveryChannelLeft) {
-    auto channel_state = state_of(
-        std::vector<Digest>{
-            {.key = 1, .data_type = ::x::telem::FLOAT32_T},
-            {.key = 2, .data_type = ::x::telem::FLOAT32_T},
-        }
-    );
-    const auto write = [&](const std::uint32_t clock,
-                           const std::vector<std::uint32_t> &keys) {
-        ::x::telem::Frame frame(
-            clock,
-            clocked(::x::telem::Series(static_cast<int64_t>(100)), clock)
-        );
-        for (const auto key: keys)
-            frame.emplace(key, clocked(::x::telem::Series(1.0f), clock));
-        channel_state.ingest(frame);
-        ::x::telem::Frame out;
-        channel_state.flush_into(out, FLUSH_NOW);
-    };
-    write(8, {1, 2});
-    write(9, {1});
-    EXPECT_TRUE(channel_state.read_value(8).second)
-        << "channel 2 has its newest series on the clock";
-    EXPECT_TRUE(channel_state.time_of(2, 0, {}).has_value());
-    write(9, {2});
-    EXPECT_FALSE(channel_state.read_value(8).second);
-    EXPECT_TRUE(channel_state.read_value(9).second);
 }
 
 /// @brief it should keep a clock that the program names while no channel is on it.
@@ -1227,13 +1204,13 @@ TEST(ChannelStateTest, TimeOf_SlicesTheTimeSeriesThatHoldsTheSeries) {
     );
     auto data = clocked(::x::telem::Series(std::vector<float>{1.0f, 2.0f}), 2);
     data.alignment = ::x::telem::Alignment(1);
-    channel_state.ingest(::x::telem::Frame(1, std::move(data)));
-    channel_state.ingest(
-        ::x::telem::Frame(
-            2,
-            clocked(::x::telem::Series(std::vector<int64_t>{10, 20, 30, 40}), 2)
-        )
+    ::x::telem::Frame frame(1);
+    frame.emplace(1, std::move(data));
+    frame.emplace_time(
+        ::x::telem::NO_GROUP,
+        clocked(::x::telem::Series(std::vector<int64_t>{10, 20, 30, 40}), 2)
     );
+    channel_state.ingest(frame);
     const auto time = channel_state.time_of(1, 0, {});
     ASSERT_TRUE(time.has_value());
     EXPECT_EQ(time.value().series.values<int64_t>(), (std::vector<int64_t>{20, 30}));
@@ -2548,7 +2525,10 @@ TEST(OnTest, ConvertsEachBatchToTheOutputType) {
     OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T}});
     ::x::telem::Frame first(2);
     first.emplace(10, clocked(::x::telem::Series(std::vector<float>{1.5F}), 11));
-    first.emplace(11, clocked(::x::telem::Series(std::vector<int64_t>{100}), 11));
+    first.emplace_time(
+        ::x::telem::NO_GROUP,
+        clocked(::x::telem::Series(std::vector<int64_t>{100}), 11)
+    );
     on.s->ingest(first);
     bool changed = false;
     EXPECT_EQ(on.next(changed).first, 1);
@@ -2558,7 +2538,7 @@ TEST(OnTest, ConvertsEachBatchToTheOutputType) {
     time.alignment = ::x::telem::Alignment(1);
     ::x::telem::Frame second(2);
     second.emplace(10, std::move(data));
-    second.emplace(11, std::move(time));
+    second.emplace_time(::x::telem::NO_GROUP, std::move(time));
     on.s->ingest(second);
     EXPECT_EQ(on.next(changed).first, 2);
     const auto checker = ASSERT_NIL_P(on.s->node("source"));
@@ -2574,7 +2554,10 @@ TEST(OnTest, ReportsOutOfRangeBatchAndReadsTheNext) {
     OnUnderTest on(10, {{10, ::x::telem::INT64_T, false, "level"}}, types::Kind::U8);
     ::x::telem::Frame first(2);
     first.emplace(10, clocked(::x::telem::Series(std::vector<int64_t>{7, 300}), 11));
-    first.emplace(11, clocked(::x::telem::Series(std::vector<int64_t>{100, 101}), 11));
+    first.emplace_time(
+        ::x::telem::NO_GROUP,
+        clocked(::x::telem::Series(std::vector<int64_t>{100, 101}), 11)
+    );
     on.s->ingest(first);
     std::vector<x::errors::Error> errors;
     bool changed = false;
@@ -2594,7 +2577,7 @@ TEST(OnTest, ReportsOutOfRangeBatchAndReadsTheNext) {
     time.alignment = ::x::telem::Alignment(2);
     ::x::telem::Frame second(2);
     second.emplace(10, std::move(data));
-    second.emplace(11, std::move(time));
+    second.emplace_time(::x::telem::NO_GROUP, std::move(time));
     on.s->ingest(second);
     ASSERT_NIL(on.node->next(ctx));
     EXPECT_TRUE(changed);
@@ -2610,7 +2593,10 @@ TEST(OnTest, ReportsTextBatchAndReadsTheNext) {
     OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T, false, "flow"}});
     ::x::telem::Frame first(2);
     first.emplace(10, clocked(::x::telem::Series(std::vector<std::string>{"hot"}), 11));
-    first.emplace(11, clocked(::x::telem::Series(std::vector<int64_t>{100}), 11));
+    first.emplace_time(
+        ::x::telem::NO_GROUP,
+        clocked(::x::telem::Series(std::vector<int64_t>{100}), 11)
+    );
     on.s->ingest(first);
     std::vector<x::errors::Error> errors;
     bool changed = false;
@@ -2630,7 +2616,7 @@ TEST(OnTest, ReportsTextBatchAndReadsTheNext) {
     time.alignment = ::x::telem::Alignment(1);
     ::x::telem::Frame second(2);
     second.emplace(10, std::move(data));
-    second.emplace(11, std::move(time));
+    second.emplace_time(::x::telem::NO_GROUP, std::move(time));
     on.s->ingest(second);
     ASSERT_NIL(on.node->next(ctx));
     EXPECT_TRUE(changed);
@@ -2726,17 +2712,17 @@ TEST(OnTest, PairsEachSeriesWithTheTimeOfItsOwnClock) {
     OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T}});
     ::x::telem::Frame frame(5);
     frame.emplace(10, clocked(aligned_at(::x::telem::Series(1.0f), 0), 21));
-    frame.emplace(
-        21,
+    frame.emplace_time(
+        ::x::telem::NO_GROUP,
         clocked(aligned_at(::x::telem::Series(static_cast<int64_t>(100)), 0), 21)
     );
-    frame.emplace(
-        21,
+    frame.emplace_time(
+        ::x::telem::NO_GROUP,
         clocked(aligned_at(::x::telem::Series(static_cast<int64_t>(999)), 5), 21)
     );
     frame.emplace(10, clocked(aligned_at(::x::telem::Series(2.0f), 5), 11));
-    frame.emplace(
-        11,
+    frame.emplace_time(
+        ::x::telem::NO_GROUP,
         clocked(aligned_at(::x::telem::Series(static_cast<int64_t>(500)), 5), 11)
     );
     on.s->ingest(frame);
@@ -2754,8 +2740,8 @@ TEST(OnTest, KeepsTheClockOfTheStampsThatItCuts) {
     OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T}});
     ::x::telem::Frame frame(2);
     frame.emplace(10, clocked(aligned_at(::x::telem::Series(2.0f), 6), 11));
-    frame.emplace(
-        11,
+    frame.emplace_time(
+        ::x::telem::NO_GROUP,
         clocked(
             aligned_at(::x::telem::Series(std::vector<int64_t>{100, 200, 300}), 5),
             11
@@ -2776,8 +2762,8 @@ TEST(OnTest, KeepsTheClockOfTheStampsThatItCuts) {
 TEST(OnClockTest, StampsASeriesWithNoClockBesideAClockedSeries) {
     OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T}});
     ::x::telem::Frame frame(3);
-    frame.emplace(
-        11,
+    frame.emplace_time(
+        ::x::telem::NO_GROUP,
         clocked(aligned_at(::x::telem::Series(std::vector<int64_t>{100}), 0), 11)
     );
     frame.emplace(
@@ -2825,8 +2811,8 @@ public:
             ch,
             clocked(aligned_at(::x::telem::Series(value), a.uint64()), index)
         );
-        frame.emplace(
-            index,
+        frame.emplace_time(
+            ::x::telem::NO_GROUP,
             clocked(aligned_at(::x::telem::Series(stamp), a.uint64()), index)
         );
         this->on.s->ingest(frame);
@@ -2843,20 +2829,6 @@ public:
         frame.emplace(
             ch,
             clocked(aligned_at(::x::telem::Series(value), a.uint64()), index)
-        );
-        this->on.s->ingest(frame);
-    }
-
-    /// @brief buffers stamp on index at alignment a, with no data.
-    void write_time(
-        const types::ChannelKey index,
-        const int64_t stamp,
-        const ::x::telem::Alignment a
-    ) const {
-        ::x::telem::Frame frame(1);
-        frame.emplace(
-            index,
-            clocked(aligned_at(::x::telem::Series(stamp), a.uint64()), index)
         );
         this->on.s->ingest(frame);
     }
@@ -3017,18 +2989,6 @@ TEST(OnStretchTest, FiresOnEachSeriesOfTwoStretchesOnce) {
     EXPECT_FALSE(t.fire().has_value());
 }
 
-/// @brief it should ignore data buffered before a reset whose index arrives after it.
-TEST(OnStretchTest, IgnoresDataBufferedBeforeAResetWhoseIndexArrivesAfterIt) {
-    const Stretches t(10, {{10, ::x::telem::FLOAT32_T}});
-    t.write_data(10, 99, 1, ::x::telem::Alignment(0, 0));
-    t.reset(100);
-    t.write_time(99, 200, ::x::telem::Alignment(0, 0));
-    EXPECT_FALSE(t.fire().has_value());
-    t.clear_reads();
-    t.write(10, 99, 2, 300, ::x::telem::Alignment(0, 1));
-    t.expect_fire(2);
-}
-
 /// @brief it should keep the mark of a stretch through a stale series that it drops.
 TEST(OnStretchTest, KeepsTheMarkThroughADroppedStaleSeries) {
     const Stretches t(10, {{10, ::x::telem::FLOAT32_T}});
@@ -3052,7 +3012,6 @@ TEST(OnStretchTest, FiresOnALaterSeriesPastAnEarlierOneWithNoTime) {
     ASSERT_TRUE(later.has_value()) << "a series with no time must not hold the next";
     EXPECT_FLOAT_EQ(later.value().first, 2);
     EXPECT_EQ(later.value().second, 200);
-    t.write_time(99, 100, ::x::telem::Alignment(0, 0));
     EXPECT_FALSE(t.fire().has_value()) << "the earlier series is behind the mark";
 }
 
@@ -3345,8 +3304,8 @@ TEST(OnClockTest, PairsTwoChannelsOnOneClock) {
     ::x::telem::Frame frame(3);
     frame.emplace(10, clocked(aligned_at(::x::telem::Series(1.0f), 0), 11));
     frame.emplace(20, clocked(aligned_at(::x::telem::Series(2.0f), 0), 11));
-    frame.emplace(
-        11,
+    frame.emplace_time(
+        ::x::telem::NO_GROUP,
         clocked(aligned_at(::x::telem::Series(static_cast<int64_t>(100)), 0), 11)
     );
     on.s->ingest(frame);
@@ -3382,41 +3341,13 @@ TEST(OnClockTest, PairsASeriesWithATimeOutsideTheChannels) {
     EXPECT_FALSE(checker.read_series(11).ok);
 }
 
-/// @brief it should pair a series with the time beside the channels that has its
-/// own alignments, over a time among the channels that holds others too.
-TEST(OnClockTest, PrefersTheTimeWithItsOwnAlignments) {
-    OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T}});
-    ::x::telem::Frame frame(2);
-    frame.emplace(
-        11,
-        clocked(
-            aligned_at(::x::telem::Series(std::vector<int64_t>{100, 200, 300}), 0),
-            11
-        )
-    );
-    frame.emplace(10, clocked(aligned_at(::x::telem::Series(1.0f), 2), 11));
-    frame.emplace_time(
-        ::x::telem::NO_GROUP,
-        clocked(aligned_at(::x::telem::Series(static_cast<int64_t>(250)), 2), 11)
-    );
-    on.s->ingest(frame);
-    bool changed = false;
-    const auto [d, t] = on.next(changed);
-    ASSERT_TRUE(changed);
-    EXPECT_EQ(d, 1);
-    auto checker = ASSERT_NIL_P(on.s->node("source"));
-    EXPECT_EQ(checker.output_time(0)->at<int64_t>(0), 250);
-    // The channel of the clock keeps its own samples alone.
-    EXPECT_EQ(checker.read_series(11).data.series.size(), 1);
-}
-
 /// @brief it should pair each part of a data series that a writer split with the
 /// part of the time series of its clock that holds it.
 TEST(OnClockTest, PairsADataSeriesSplitInsideItsTime) {
     const Stretches t(10, {{10, ::x::telem::FLOAT32_T}});
     ::x::telem::Frame frame(3);
-    frame.emplace(
-        11,
+    frame.emplace_time(
+        ::x::telem::NO_GROUP,
         clocked(
             aligned_at(::x::telem::Series(std::vector<int64_t>{100, 200, 300}), 0),
             11
@@ -3443,8 +3374,8 @@ TEST(OnClockTest, PairsADataSeriesSplitInsideItsTime) {
 TEST(OnClockTest, PairsADataSeriesWithASliceOfALongerTime) {
     const Stretches t(10, {{10, ::x::telem::FLOAT32_T}});
     ::x::telem::Frame frame(2);
-    frame.emplace(
-        11,
+    frame.emplace_time(
+        ::x::telem::NO_GROUP,
         clocked(
             aligned_at(::x::telem::Series(std::vector<int64_t>{100, 200, 300}), 0),
             11
@@ -3463,22 +3394,52 @@ TEST(OnClockTest, PairsADataSeriesWithASliceOfALongerTime) {
 TEST(OnClockTest, PairsATimeOfTheSameBoundsFirst) {
     const Stretches t(10, {{10, ::x::telem::FLOAT32_T}});
     ::x::telem::Frame frame(3);
-    frame.emplace(
-        11,
+    frame.emplace_time(
+        ::x::telem::NO_GROUP,
         clocked(
             aligned_at(::x::telem::Series(std::vector<int64_t>{100, 200, 300}), 0),
             11
         )
     );
     frame.emplace(10, clocked(aligned_at(::x::telem::Series(2.0f), 0), 11));
-    frame.emplace(
-        11,
+    frame.emplace_time(
+        ::x::telem::NO_GROUP,
         clocked(aligned_at(::x::telem::Series(static_cast<int64_t>(300)), 0), 11)
     );
     t.on.s->ingest(frame);
     const auto fired = t.fire();
     ASSERT_TRUE(fired.has_value());
     EXPECT_EQ(fired.value().second, 300);
+}
+
+/// @brief it should give two channels on one clock each their own time when one of them
+/// holds fewer samples, such as an average.
+TEST(OnClockTest, GivesEachOfTwoChannelsOnOneClockItsOwnTime) {
+    auto state = state_of({
+        {.key = 1, .data_type = ::x::telem::FLOAT32_T},
+        {.key = 2, .data_type = ::x::telem::FLOAT32_T},
+    });
+    const auto on = [](::x::telem::Series series) {
+        return clocked(aligned_at(std::move(series), 0), 11);
+    };
+    ::x::telem::Frame frame(2);
+    frame.emplace(1, on(::x::telem::Series(std::vector<float>{1, 2, 3})));
+    frame.emplace(2, on(::x::telem::Series(2.0f)));
+    frame.emplace_time(
+        ::x::telem::NO_GROUP,
+        on(::x::telem::Series(std::vector<int64_t>{100, 200, 300}))
+    );
+    frame.emplace_time(
+        ::x::telem::NO_GROUP,
+        on(::x::telem::Series(static_cast<int64_t>(300)))
+    );
+    state.ingest(frame);
+    const auto stamps = [&](const types::ChannelKey key) {
+        return state.time_of(key, 0, {}).value().series.values<int64_t>();
+    };
+    EXPECT_EQ(stamps(1), (std::vector<int64_t>{100, 200, 300}));
+    EXPECT_EQ(stamps(2), std::vector<int64_t>{300});
+    EXPECT_FALSE(state.read_value(11).second) << "a time is not a sample of a channel";
 }
 
 /// @brief it should start the mark again on each change of clock, so that a series
@@ -3744,7 +3705,7 @@ TEST(OnGroupTimeTest, PairsASeriesWithAClockByItsIndex) {
         0,
         stamp_at(999, 0)
     );
-    frame.emplace(11, clocked(stamp_at(100, 0), 11));
+    frame.emplace_time(::x::telem::NO_GROUP, clocked(stamp_at(100, 0), 11));
     t.on.s->ingest(frame);
     const auto fired = t.fire();
     ASSERT_TRUE(fired.has_value());

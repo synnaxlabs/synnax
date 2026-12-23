@@ -17,7 +17,6 @@
 #include <set>
 #include <string>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -97,9 +96,11 @@ class State {
     /// @brief a series that the program read, and the time that came with it.
     struct Buffered {
         Series data;
-        /// @brief the time that the frame of data held beside its channels: the time
-        /// that the writer gave the time group of a series with clock zero, or a time
-        /// of the clock of data that holds its alignments. Null for none.
+        /// @brief the time that the frame of data held for it: the time that the writer
+        /// gave the time group of a series with clock zero, or a time of the clock of
+        /// data that holds its alignments. A time with those alignments alone comes
+        /// first, so that a result that holds fewer samples than its input, such as an
+        /// average, takes its own time. Null for none.
         Series time;
         /// @brief the writer of data when time is the time of a group, else zero.
         std::uint64_t writer = 0;
@@ -161,10 +162,6 @@ class State {
     std::unordered_map<types::ChannelKey, Buffer> reads;
     /// @brief the most series ingested for one channel since the last clear_reads.
     std::uint64_t most = 0;
-    /// @brief holds each clock that no digest names and that times the newest series of
-    /// a channel. Storage or a calculator picks it, and a channel can leave it for
-    /// good. clear_reads fills it again on each call.
-    std::unordered_set<types::ChannelKey> in_use;
     /// @brief holds this cycle's samples, except the writes that unstamped holds.
     std::unordered_map<types::ChannelKey, Series> writes;
     /// @brief holds body writes to the outputs of a group until flush_into stamps them.
@@ -185,11 +182,10 @@ class State {
     /// @brief makes the arrival stamps that read_stamp asks for.
     ReserveStamps reserve;
 
-    /// @brief returns the stamps of b, a buffered series: the time series of its clock
-    /// that holds its alignments, else the time that its writer gave its group, else
-    /// the stamps of its arrival, made with reserve on the first ask. A time series of
-    /// the clock with the alignments of b comes first, so that a result that holds
-    /// fewer samples than its input, such as an average, takes its own time.
+    /// @brief returns the stamps of b, a buffered series: the time of its clock, else
+    /// the time that its writer gave its group, else the stamps of its arrival, made
+    /// with reserve on the first ask. It returns none for a series on a clock whose
+    /// frame held no time for it.
     Stamps find_stamps(Buffered &b, const ReserveStamps &reserve);
 
     /// @brief the truncations since the last take_truncations.
@@ -198,10 +194,6 @@ class State {
     /// @brief returns data in the data type of the channel of key.
     [[nodiscard]] std::pair<Series, x::errors::Error>
     convert(types::ChannelKey key, const Series &data) const;
-
-    /// @brief returns whether time, a series of the channel of key, times the newest
-    /// series of another channel.
-    [[nodiscard]] bool times_kept(types::ChannelKey key, const Series &time) const;
 
     /// @brief the number of a group that no key is in.
     static constexpr auto NO_GROUP = std::numeric_limits<size_t>::max();
@@ -311,10 +303,10 @@ public:
 
     State() = default;
 
-    /// @brief buffers each series of frame for reading, and moves it out of frame. A
-    /// series with clock zero and a time group keeps the time that the writer of frame
-    /// gave the group in frame. It records a truncation for the first float series of
-    /// each channel that the program reads as an integer.
+    /// @brief buffers each series of frame for reading with its time, and moves it out
+    /// of frame. The time is the one that frame holds for the clock of the series, or
+    /// for its time group when it has clock zero. It records a truncation for the first
+    /// float series of each channel that the program reads as an integer.
     void ingest(const x::telem::Frame &frame);
 
     /// @brief returns and clears the truncations that ingest recorded, at most one for
@@ -365,10 +357,10 @@ public:
     Read read_series(types::ChannelKey key);
 
     /// @brief returns the time of the series of key at position i of its buffered
-    /// reads: the time series of its clock that holds its alignments, else the time
-    /// that its writer gave its group, else the stamps of its arrival. The stamps of
+    /// reads: the time that its frame held for its clock, else the time that its
+    /// writer gave its group, else the stamps of its arrival. The stamps of
     /// the arrival are made with reserve on the first ask, and kept until the series is
-    /// dropped. Nullopt when the time of the series is not buffered, or i is out of
+    /// dropped. Nullopt when its frame held no time for its clock, or i is out of
     /// range.
     [[nodiscard]] std::optional<Time>
     time_of(types::ChannelKey key, size_t i, const ReserveStamps &reserve);
@@ -414,9 +406,7 @@ public:
     /// @returns the highest timestamp it synthesized, or zero when it synthesized none.
     x::telem::Timestamp flush_writes(x::telem::Frame &out, x::telem::Timestamp now);
 
-    /// @brief drops each buffered series but the newest of its channel and those that
-    /// time the newest series of another channel. It drops a clock that the program
-    /// does not name once it times no such series.
+    /// @brief drops each buffered series but the newest of its channel.
     /// @param now the stamp of the cycle, which each series with no time that it keeps
     /// takes as its arrival.
     void clear_reads(x::telem::Timestamp now);
