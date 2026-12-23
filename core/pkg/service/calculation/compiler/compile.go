@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
+	arcjoin "github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/arc/parser"
 	stlchannels "github.com/synnaxlabs/arc/stl/channels"
 	stljoin "github.com/synnaxlabs/arc/stl/join"
@@ -33,14 +34,22 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/x/config"
 	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
 // PickedClock stands in Config.Clocks for the clocks that storage picks for the
 // segments of a stored channel with no index. It names no channel.
 const PickedClock channel.Key = math.MaxUint32
+
+// OwnClock returns the clock that a calculation with the given output has for itself:
+// one that reads several channels, at least one of them with a clock, and names none of
+// them as its primary input. It is no key of a channel, since it holds no node.
+func OwnClock(output channel.Key) channel.Key { return channel.Key(output.LocalKey()) }
+
+// IsOwnClock returns true when clock is one that OwnClock returns.
+func IsOwnClock(clock channel.Key) bool { return clock != 0 && clock.Lease() == 0 }
 
 // Config configures a calculation compilation.
 type Config struct {
@@ -183,12 +192,16 @@ type Module struct {
 	// JoinInputs holds the channel of each input of the module's join node, in input
 	// order, or nothing when the module has no join node.
 	JoinInputs []channel.Channel
-	// Clock is the clock that the time of Channel starts on: the index of the stored
-	// channel at the end of its chain of primary inputs, or zero when its inputs pair
-	// by arrival or that channel has no index.
+	// JoinTimes holds the position in JoinInputs of each input that takes the stamps of
+	// its channel as its samples.
+	JoinTimes set.Set[int]
+	// Clock is the clock that the time of Channel starts on: that of Primary, or with
+	// no Primary what OwnClock returns. It is zero when the inputs pair by arrival, or
+	// when Primary is on a clock that storage picks.
 	Clock channel.Key
-	// Primary is the input whose stamps time Channel, or zero when its inputs pair by
-	// arrival. Each output takes the clock of the series of Primary it came from.
+	// Primary is the one input of the calculation, or the one that it names, whose
+	// stamps time Channel. Each output takes the clock of the series of Primary it came
+	// from. It is zero when Channel has a clock of its own, or none.
 	Primary channel.Key
 }
 
@@ -305,6 +318,8 @@ func addOperations(g *arc.Graph, ops []calculation.Operation) {
 type input struct {
 	channel channel.Channel
 	param   types.Param
+	// times is true when the input takes the stamps of the channel, not its samples.
+	times bool
 }
 
 // inputsOf returns the channels that the calculation of cfg, which result analyzes,
@@ -346,21 +361,12 @@ func inputsOf(
 // or none of its channels has a clock, so its inputs pair by arrival, live only. A
 // stored channel has a clock, even with no index, since the clocks of its segments time
 // it. Another channel has the clock that cfg.Clocks holds for it, or else the clock of
-// its index. It returns an error that names the calculation when the calculation has no
-// primary input among inputs.
-func joinOf(cfg Config, inputs []input) (*symbol.Symbol, error) {
+// its index. The join has no primary when the calculation names none of inputs as its
+// primary.
+func joinOf(cfg Config, inputs []input) *symbol.Symbol {
 	clocked := func(in input) bool { return clockedInput(cfg, in) }
-	if len(inputs) < 2 || !slices.ContainsFunc(inputs, clocked) {
-		return nil, nil
-	}
-	primary := primaryOf(cfg, inputs)
-	if primary < 0 {
-		return nil, errors.Wrapf(
-			validate.ErrValidation,
-			"calculation %s reads %d channels and has no primary input among them",
-			cfg.Channel.Name,
-			len(inputs),
-		)
+	if channelCount(inputs) < 2 || !slices.ContainsFunc(inputs, clocked) {
+		return nil
 	}
 	var (
 		dataTypes = make([]types.Type, len(inputs))
@@ -369,7 +375,14 @@ func joinOf(cfg Config, inputs []input) (*symbol.Symbol, error) {
 	for i, in := range inputs {
 		dataTypes[i], arrival[i] = in.param.Type, !clocked(in)
 	}
-	return stljoin.Symbol(dataTypes, arrival, primary), nil
+	return stljoin.Symbol(dataTypes, arrival, primaryOf(cfg, inputs))
+}
+
+// channelCount returns the number of channels that inputs read.
+func channelCount(inputs []input) int {
+	return len(
+		lo.UniqBy(inputs, func(in input) channel.Key { return in.channel.Key() }),
+	)
 }
 
 // clockedInput returns true when in has stamps that can time a calculation: it is
@@ -388,45 +401,58 @@ func clockOf(cfg Config, in input) channel.Key {
 }
 
 // primaryOf returns the position of the primary input of the calculation of cfg among
-// inputs, or -1 when inputs does not hold it.
+// inputs, or join.Automatic when it names none of them.
 func primaryOf(cfg Config, inputs []input) int {
-	p := cfg.Calculation.Primary
-	if p == nil {
-		return -1
+	for i, in := range inputs {
+		if p := cfg.Calculation.Primary; p != nil && in.channel.Key() == *p {
+			return i
+		}
 	}
-	return slices.IndexFunc(inputs, func(in input) bool {
-		return in.channel.Key() == *p
-	})
+	return arcjoin.Automatic
 }
 
-// timingInput returns the input whose stamps time the output of the calculation of cfg,
-// which reads inputs and pairs them with join: its one input, or its primary input when
-// join is not nil. It returns false when the inputs pair by arrival, or when that input
-// has no stamps of its own.
-func timingInput(cfg Config, inputs []input, join *symbol.Symbol) (input, bool) {
-	var in input
-	switch {
-	case join != nil:
-		in = inputs[primaryOf(cfg, inputs)]
-	case len(inputs) == 1:
-		in = inputs[0]
-	default:
-		return input{}, false
+// timingOf returns the clock and the primary input that time the output of the
+// calculation of cfg, which reads inputs and pairs them with join, as Module describes
+// them. It returns false when the inputs pair by arrival, or when the primary has no
+// stamps of its own.
+func timingOf(
+	cfg Config,
+	inputs []input,
+	join *symbol.Symbol,
+) (clock, primary channel.Key, ok bool) {
+	at := 0
+	if join != nil {
+		at = primaryOf(cfg, inputs)
+	} else if channelCount(inputs) != 1 {
+		return 0, 0, false
 	}
-	return in, clockedInput(cfg, in)
+	if at == arcjoin.Automatic {
+		return OwnClock(cfg.Channel.Key()), 0, true
+	}
+	in := inputs[at]
+	if !clockedInput(cfg, in) {
+		return 0, 0, false
+	}
+	if clock = clockOf(cfg, in); clock == PickedClock {
+		clock = 0
+	}
+	return clock, in.channel.Key(), true
 }
 
 // addReads adds an input to the calculation function of g for each of inputs, fed by a
-// node that reads its channel. When join is not nil, a join node of that symbol sits
-// between the read nodes and the function.
+// node that reads its channel, or its stamps for an input of times. When join is not
+// nil, a join node of that symbol sits between the read nodes and the function.
 func addReads(g *arc.Graph, inputs []input, join *symbol.Symbol) {
 	if join != nil {
 		addNode(g, joinKey, join.Name, nil)
 	}
 	for i, in := range inputs {
 		g.Functions[0].Inputs = append(g.Functions[0].Inputs, in.param)
-		key := fmt.Sprintf("read_%d", in.channel.Key())
-		addNode(g, key, "on", xmsgpack.EncodedJSON{"channel": in.channel.Key()})
+		key, typ := fmt.Sprintf("read_%d", in.channel.Key()), "on"
+		if in.times {
+			key, typ = in.param.Name, timeOfNode
+		}
+		addNode(g, key, typ, xmsgpack.EncodedJSON{"channel": in.channel.Key()})
 		source := ir.Handle{Node: key, Param: ir.DefaultOutputParam}
 		if join != nil {
 			addEdge(
@@ -491,10 +517,13 @@ func compileAnalyzed(
 	if err != nil {
 		return Module{}, err
 	}
-	join, err := joinOf(cfg, inputs)
+	lowering, err := lowerTimeOf(ctx, cfg, result, inputs)
 	if err != nil {
 		return Module{}, err
 	}
+	g.Functions[0].Body.Raw = parser.WrapBlock(lowering.expression)
+	inputs = lowering.inputs
+	join := joinOf(cfg, inputs)
 	addReads(&g, inputs, join)
 	var extra []*symbol.Symbol
 	if join != nil {
@@ -508,12 +537,8 @@ func compileAnalyzed(
 	if err != nil {
 		return Module{}, err
 	}
-	var clock, primary channel.Key
-	if in, ok := timingInput(cfg, inputs, join); ok {
-		primary = in.channel.Key()
-		if clock = clockOf(cfg, in); clock == PickedClock {
-			clock = 0
-		}
+	clock, primary, ok := timingOf(cfg, inputs, join)
+	if ok {
 		deps = timeOutput(deps, cfg.Channel.Key(), clock)
 	}
 	mod := Module{
@@ -528,6 +553,14 @@ func compileAnalyzed(
 		mod.JoinInputs = lo.Map(inputs, func(in input, _ int) channel.Channel {
 			return in.channel
 		})
+		for i, in := range inputs {
+			if in.times {
+				if mod.JoinTimes == nil {
+					mod.JoinTimes = make(set.Set[int])
+				}
+				mod.JoinTimes.Add(i)
+			}
+		}
 	}
 	return mod, nil
 }

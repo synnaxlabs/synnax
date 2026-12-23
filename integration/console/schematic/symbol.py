@@ -304,14 +304,16 @@ class Symbol(ABC):
 
     @property
     def extent(self) -> FloatRect:
-        """Get the symbol's bounding box with its labels and badges above and below
+        """Get the symbol's bounding box with its labels above and below
         it, the box that the Console distributes vertically.
 
         :raises RuntimeError: If the symbol's bounding box cannot be retrieved
         """
         box = self.position
         top, bottom = box_top(box), box_bottom(box)
-        for item in self.locator.locator(".pluto-grid__item").all():
+        for item in self.locator.locator(
+            ".pluto-grid__item, .pluto-grid__item > *"
+        ).all():
             item_box = item.bounding_box()
             if item_box is None:
                 continue
@@ -345,21 +347,17 @@ class Symbol(ABC):
         control_chip = self.locator.locator(".pluto-control-chip").first
         self.layout.click(control_chip)
 
-    def get_properties(self, *, tab: str = "Symbols") -> Properties:
+    def get_properties(self) -> Properties:
         """
         Get the current properties of the symbol.
 
-        Base implementation opens the Properties panel and optionally selects a tab.
-        Subclasses should call super().get_properties(tab="TabName") to open the correct
-        tab.
+        Base implementation selects the symbol and opens its form. Subclasses open the
+        tab of the form that holds their properties.
 
-        :param tab: Optional tab name to select (e.g., "Control", "Telemetry", "Style")
         :returns: Empty dict - subclasses should populate with actual properties
         """
         self.click()
         self.open_properties_tab()
-        if tab:
-            click_past(self.page.get_by_text(tab).last)
         return {}
 
     def open_properties_tab(self) -> None:

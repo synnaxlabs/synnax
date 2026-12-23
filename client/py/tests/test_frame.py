@@ -7,11 +7,16 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import json
+import pathlib
+import pickle
 import subprocess
 import sys
 import uuid
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC
+from threading import Barrier, Event
 from types import MappingProxyType
 from typing import Any
 from unittest.mock import Mock
@@ -20,6 +25,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+import freighter
 import synnax as sy
 from freighter.mock import MockUnaryClient
 from synnax.channel.payload import Payload as ChannelPayload
@@ -31,6 +37,7 @@ from synnax.framer.adapter import (
     WriteFrameAdapter,
     channels_of_write,
     check_labels_of_write,
+    scope_alignments,
 )
 from synnax.framer.client import Client
 from synnax.framer.frame import FramePayload, is_dataframe
@@ -2149,6 +2156,139 @@ class TestReadFrameAdapterClocks:
         assert df["d"].tolist() == [1.0, 2.0]
 
 
+_SECOND = 10**9
+
+
+_TIME_CASES = json.loads(
+    (
+        pathlib.Path(__file__).parents[3] / "core/testdata/frametimes/vectors.json"
+    ).read_text(encoding="utf-8")
+)["cases"]
+"""The frames of joined reads that the TypeScript client shares."""
+
+
+def _pass(first: int, count: int, *, clock: int = 1) -> tuple[sy.Series, sy.Series]:
+    """Returns the values and the times of one frame of a contiguous read. Sample k has
+    the value k, the stamp k seconds, and the exact number 100 + 2k. The first sample
+    keeps its exact number, and each later one has the next."""
+    k = np.arange(first, first + count)
+    at = 100 + 2 * first
+    values = sy.Series(k.astype(np.float64), alignment=at, clock=clock)
+    times = sy.Series(
+        k * _SECOND, data_type=sy.DataType.TIMESTAMP, alignment=at, clock=clock
+    )
+    scope_alignments([values, times])
+    return values, times
+
+
+@pytest.mark.framer
+class TestScopedAlignments:
+    """Frames that join contiguous reads, whose alignments name a sample only in the
+    frame that brought them."""
+
+    @staticmethod
+    def _frame(
+        *passes: tuple[sy.Series, sy.Series], timed: list[bool] | None = None
+    ) -> sy.Frame:
+        """Joins the passes in one frame, with the times of those that are timed."""
+        fr = sy.Frame()
+        fr.indexes[4] = 1
+        for i, (values, times) in enumerate(passes):
+            fr.append(4, values)
+            if timed is None or timed[i]:
+                fr._add_time(times)
+        return fr
+
+    def _expect_own_times(self, fr: sy.Frame, series: sy.Series) -> None:
+        assert fr.time(series).to_numpy().astype(np.int64).tolist() == [
+            int(v) * _SECOND for v in series.to_numpy()
+        ]
+
+    @pytest.mark.parametrize("second", [1, 5], ids=["overlapping", "in a row"])
+    def test_joined_reads(self, second: int) -> None:
+        """Should give each sample its own time, also in each cut."""
+        one, two = _pass(0, 5), _pass(second, 5)
+        for passes in ((one, two), (two, one)):
+            fr = self._frame(*passes)
+            for values, _ in passes:
+                for start in range(5):
+                    for stop in range(start + 1, 6):
+                        self._expect_own_times(fr, values[start:stop])
+
+    def test_dataframe_of_joined_reads(self) -> None:
+        """Should index each sample by its own time."""
+        df = self._frame(_pass(0, 5), _pass(5, 5)).to_df()
+        assert (df.index.astype("int64") // _SECOND).tolist() == list(range(10))
+        assert df[4].tolist() == list(range(10))
+
+    def test_cut_with_the_bounds_of_another_read(self) -> None:
+        """Should not take the times of a read that starts at the same number and has
+        the same length."""
+        one, two = _pass(0, 5), _pass(1, 3)
+        cut = one[0][2:]
+        assert (cut.alignment, len(cut)) == (two[1].alignment, len(two[1]))
+        self._expect_own_times(self._frame(one, two), cut)
+
+    def test_untimed_beside_a_timed_read(self) -> None:
+        """Should not give the times of another read to samples read with no time."""
+        one, two = _pass(0, 5), _pass(1, 3)
+        fr = self._frame(one, two, timed=[False, True])
+        for series in (one[0], one[0][2:]):
+            with pytest.raises(sy.NotFoundError, match="holds no time for"):
+                fr.time(series)
+        self._expect_own_times(fr, two[0])
+
+    def test_untimed_with_the_numbers_of_a_timed_read(self) -> None:
+        """Should fail to_df when the times belong to another read."""
+        one, two = _pass(0, 5), _pass(0, 5)
+        fr = self._frame((one[0], two[1]))
+        with pytest.raises(ValueError, match="alignments its index does not hold"):
+            fr.to_df()
+
+    @pytest.mark.parametrize(
+        "case", _TIME_CASES, ids=[case["name"] for case in _TIME_CASES]
+    )
+    def test_shared_case(self, case: dict[str, Any]) -> None:
+        """Should give the times of the cases that the TypeScript client shares."""
+        fr = sy.Frame()
+        read: list[sy.Series] = []
+        for f in case["frames"]:
+            position = {"alignment": f["alignment"], "clock": f["clock"]}
+            values = sy.Series(np.array(f["values"] or [], np.float64), **position)
+            times = sy.Series(
+                np.array(f["times"] or [], np.int64),
+                data_type=sy.DataType.TIMESTAMP,
+                **position,
+            )
+            scope_alignments([values, times])
+            read.append(values)
+            if f["values"] is not None:
+                fr.append(4, values)
+            if f["times"] is not None:
+                fr._add_time(times)
+        for lookup in case["lookups"]:
+            cut = read[lookup["frame"]][lookup["start"] : lookup["end"]]
+            if lookup["times"] == "missing":
+                with pytest.raises(sy.NotFoundError, match="holds no time for"):
+                    fr.time(cut)
+            elif lookup["times"] == "conflict":
+                with pytest.raises(ValueError, match="two times for one sample"):
+                    fr.time(cut)
+            else:
+                assert list(fr.time(cut)) == lookup["times"]
+
+    def test_kept_by_copies(self) -> None:
+        """Should keep the frame of the numbers in a copy, a conversion, and a pickled
+        frame."""
+        one, two = _pass(0, 5), _pass(1, 3)
+        fr = pickle.loads(pickle.dumps(self._frame(one, two)))
+        self._expect_own_times(fr, fr[4].series[0][2:])
+        self._expect_own_times(self._frame(one, two), sy.Series(one[0])[2:])
+        self._expect_own_times(
+            self._frame(one, two), one[0].astype(sy.DataType.FLOAT32)[2:]
+        )
+
+
 _CALC = ChannelPayload(
     key=4,
     name="calc",
@@ -2158,11 +2298,19 @@ _CALC = ChannelPayload(
 )
 
 
-def _read(keys: list[int], frame: sy.Frame) -> sy.Frame:
+def _read(
+    keys: list[int],
+    frame: sy.Frame,
+    *,
+    read_clock: Callable[[int], None] | None = None,
+    blocking: bool = True,
+) -> sy.Frame:
     """Adapts frame as a read of keys over the fixed channels."""
     channels = [c for c in (_A, _B, _D, _CALC) if c.key in keys]
     client = MockUnaryClient(responses=[RetrieveResponse(channels=channels)])
-    adapter = ReadFrameAdapter(Retriever(client=client))
+    adapter = ReadFrameAdapter(
+        Retriever(client=client), read_clock=read_clock, blocking=blocking
+    )
     adapter.update(keys)
     return adapter.adapt(frame)
 
@@ -2668,6 +2816,154 @@ class TestFrameTime:
             r"frame, leave its index out of the read$",
         ):
             fr.time(3)
+
+    def test_no_access_to_time(self) -> None:
+        """Should name a channel whose time the caller may not read and the channel that
+        holds the time, and still give the values."""
+        asked: list[int] = []
+
+        def refuse(clock: int) -> None:
+            asked.append(clock)
+            raise sy.AccessDenied("no access")
+
+        fr = _read([3], sy.Frame([3], [_values([1.0, 2.0], 0, 1)]), read_clock=refuse)
+        assert "2.0" in str(fr)
+        assert asked == []
+        total = sy.Frame()
+        total.append(fr)
+        for copy in (
+            lambda: fr,
+            lambda: sy.Frame(fr),
+            lambda: total,
+            lambda: pickle.loads(pickle.dumps(total)),
+        ):
+            frame = copy()
+            for get in (
+                lambda f=frame: f.time(3),
+                lambda f=frame: f.time(f.series[0]),
+                frame.to_df,
+            ):
+                with pytest.raises(
+                    sy.AccessDenied,
+                    match=r"^No access to the time of d\. Its times are on channel 1\. "
+                    r"Ask an administrator for access to that channel\. You can still "
+                    r"read the values of d$",
+                ):
+                    get()
+            assert list(frame["d"]) == [1.0, 2.0]
+            assert "2.0" in str(frame)
+        assert asked == [1]
+
+    @pytest.mark.parametrize("keys", [[3, 4], [4, 3]])
+    def test_no_access_to_time_beside_no_index(self, keys: list[int]) -> None:
+        """Should refuse to_df in any order of a channel whose time the caller may not
+        read and a channel with no index."""
+
+        def refuse(clock: int) -> None:
+            raise sy.AccessDenied("no access")
+
+        series = {3: _values([1.0], 0, 1), 4: _values([5.0], 0, 0)}
+        fr = _read(keys, sy.Frame(keys, [series[k] for k in keys]), read_clock=refuse)
+        with pytest.raises(sy.AccessDenied, match="No access to the time of d"):
+            fr.to_df()
+
+    def test_select_by_value_with_no_access_to_time(self) -> None:
+        """Should select samples by value, which asks the Core for no time."""
+        asked: list[int] = []
+        fr = _read(
+            [3],
+            sy.Frame([3], [_values([1.0, 2.0, 3.0], 0, 1)]),
+            read_clock=asked.append,
+        )
+        assert list(fr[np.asarray(fr["d"]) > 1.5]["d"]) == [2.0, 3.0]
+        assert asked == []
+
+    def test_no_access_to_time_in_two_threads(self) -> None:
+        """Should name the refusal in a thread that asks while another waits."""
+        both_ask = Barrier(2, timeout=5)
+
+        def refuse(clock: int) -> None:
+            both_ask.wait()
+            raise sy.AccessDenied("no access")
+
+        fr = _read([3], sy.Frame([3], [_values([1.0], 0, 1)]), read_clock=refuse)
+        with ThreadPoolExecutor(2) as pool:
+            for asked in [pool.submit(fr.time, 3) for _ in range(2)]:
+                with pytest.raises(sy.AccessDenied, match="No access to the time of d"):
+                    asked.result()
+
+    def test_no_access_to_time_on_an_event_loop(self) -> None:
+        """Should not wait for the Core, ask it one time, and name the refusal after
+        its answer."""
+        asked: list[int] = []
+        answer = Event()
+
+        def refuse(clock: int) -> None:
+            asked.append(clock)
+            answer.wait(timeout=5)
+            raise sy.AccessDenied("no access")
+
+        fr = _read(
+            [3],
+            sy.Frame([3], [_values([1.0], 0, 1)]),
+            read_clock=refuse,
+            blocking=False,
+        )
+        for _ in range(2):
+            with pytest.raises(sy.NotFoundError, match="another frame of the read"):
+                fr.time(3)
+        answer.set()
+
+        def refused() -> bool | None:
+            try:
+                fr.time(3)
+            except sy.AccessDenied:
+                return True
+            except sy.NotFoundError:
+                return None
+            return False
+
+        assert sy.poll(refused, timeout=5, interval=0.01) is True
+        assert asked == [1]
+
+    @pytest.mark.parametrize(
+        "error", [None, sy.NotFoundError("gone"), freighter.Unreachable()]
+    )
+    def test_no_time_for_another_reason(self, error: Exception | None) -> None:
+        """Should not blame access when the Core does not refuse the clock, and ask
+        for it one time."""
+        asked: list[int] = []
+
+        def answer(clock: int) -> None:
+            asked.append(clock)
+            if error is not None:
+                raise error
+
+        fr = _read([3], sy.Frame([3], [_values([1.0], 0, 1)]), read_clock=answer)
+        for _ in range(2):
+            with pytest.raises(sy.NotFoundError, match="another frame of the read"):
+                fr.time(3)
+            assert isinstance(fr.to_df().index, pd.RangeIndex)
+        assert asked == [1]
+
+    @pytest.mark.parametrize(
+        ("keys", "frame"),
+        [
+            ([3], sy.Frame([3, 1], [_values([1.0], 0, 1), _stamps([5], 0, 1)])),
+            ([3, 1], sy.Frame([3], [_values([1.0], 0, 1)])),
+            ([4], sy.Frame([4], [_values([1.0], 0, 0)])),
+        ],
+        ids=["time arrived", "clock requested", "no clock"],
+    )
+    def test_asks_for_no_clock(self, keys: list[int], frame: sy.Frame) -> None:
+        """Should not ask the Core for a time that the frame holds, for a clock that
+        the read holds, or for a channel with no clock."""
+
+        def fail(clock: int) -> None:
+            pytest.fail(f"asked for clock {clock}")
+
+        fr = _read(keys, frame, read_clock=fail)
+        fr.to_df()
 
     def test_no_time_for_a_virtual_channel(self) -> None:
         """Should say that a virtual channel has no time."""

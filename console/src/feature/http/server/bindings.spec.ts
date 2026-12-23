@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, http, icd } from "@synnaxlabs/client";
+import { type channel, type http, icd } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { DataType } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -61,8 +61,8 @@ describe("HTTP.Server bindings", () => {
     const server = {
       reads: [read(1, "/a"), read(2, "/b"), read(3, "/a")],
     };
-    const endpoint = (bindings: icd.ReadBinding[]) => ({
-      ...http.readEndpointZ.parse({ path: "/data" }),
+    const endpoint = (bindings: icd.ReadBinding[]): HTTP.Server.StoredEndpoint => ({
+      request: GET_DATA,
       messages: [icd.readMessageZ.parse({ message: MESSAGE, bindings })],
     });
     const at = ICD.Stored.key(HTTP.Server.requestKey(GET_DATA), MESSAGE);
@@ -81,7 +81,7 @@ describe("HTTP.Server bindings", () => {
     });
 
     it("should store nothing for an endpoint with another request", () => {
-      const other = { ...endpoint([]), path: "/other" };
+      const other = { ...endpoint([]), request: { ...GET_DATA, path: "/other" } };
       expect(HTTP.Server.storedOf(server, [other])).toEqual({});
     });
   });

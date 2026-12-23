@@ -140,6 +140,33 @@ var _ = Describe("Writer", func() {
 		Expect(live.Close()).To(Succeed())
 	})
 
+	It("Should go on after late samples when it is not sync", func(ctx SpecContext) {
+		idxCh, dataCh := createIndexed(ctx, telem.Int64T)
+		keys := channel.Keys{idxCh.Key(), dataCh.Key()}
+		w := MustSucceed(writerSvc.Open(ctx, writer.Config{
+			ControlSubject: testSubject,
+			Keys:           keys,
+			Start:          10 * telem.SecondTS,
+			SkipsLate:      new(true),
+		}))
+		write := func(stamp telem.TimeStamp) {
+			GinkgoHelper()
+			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(stamp),
+				telem.NewSeriesV(int64(stamp)),
+			}))).To(BeTrue())
+		}
+		write(10)
+		// The writer reads a response or sends a request at random, so one late write
+		// does not try both.
+		for range 50 {
+			write(10)
+		}
+		write(11)
+		Expect(MustCommit(w)).To(Equal(11*telem.SecondTS + 1))
+		Expect(w.Close()).To(Succeed())
+	})
+
 	DescribeTable("Should return ErrClosed when a canceled context ends the pipeline",
 		func(ctx SpecContext, exec func(*writer.Writer, frame.Frame)) {
 			idxCh, dataCh := createIndexed(ctx, telem.Float64T)
@@ -418,7 +445,7 @@ var _ = Describe("Writer", func() {
 					telem.TimeRangeMax,
 					cesium.ChannelKey(idx.Key()),
 				))
-				Expect(stored.Get(cesium.ChannelKey(idx.Key())).Data()).
+				Expect(DataOf(stored.Get(cesium.ChannelKey(idx.Key())))).
 					To(Equal(telem.NewSeriesSecondsTSV(10, 11).Data))
 			},
 		)
@@ -456,7 +483,7 @@ var _ = Describe("Writer", func() {
 					telem.TimeRangeMax,
 					cesium.ChannelKey(free.Key()),
 				)).Get(cesium.ChannelKey(free.Key()))
-				Expect(stored.Data()).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
+				Expect(DataOf(stored)).To(Equal(telem.NewSeriesV[int64](1, 2).Data))
 				Expect(stored.Series[0].Clock).To(Equal(freeClock))
 			},
 		)
@@ -532,7 +559,7 @@ var _ = Describe("Writer", func() {
 				telem.TimeRangeMax,
 				cesium.ChannelKey(free.Key()),
 			)).Get(cesium.ChannelKey(free.Key()))
-			Expect(stored.Data()).
+			Expect(DataOf(stored)).
 				To(Equal(telem.NewSeriesV[int64](10, 11, 12, 13, 20, 21).Data))
 		})
 		It("Should return no clocks from NewTimedStream for a key with no channel",
@@ -570,7 +597,7 @@ var _ = Describe("Writer", func() {
 				telem.TimeRangeMax,
 				cesium.ChannelKey(idx.Key()),
 			))
-			Expect(stored.Get(cesium.ChannelKey(idx.Key())).Data()).
+			Expect(DataOf(stored.Get(cesium.ChannelKey(idx.Key())))).
 				To(Equal(telem.NewSeriesSecondsTSV(10, 11).Data))
 		})
 		DescribeTable("Should refuse the index of a virtual channel of the writer on "+

@@ -27,6 +27,8 @@ type Window struct {
 	sources []source
 	// clocks holds the clocks that the records name, in rising order.
 	clocks []uint32
+	// variable is true when a record is of a variable type.
+	variable bool
 	// first and last are the stamps from which and to which the sources hold every
 	// pointer that a lookup can find.
 	first, last telem.TimeStamp
@@ -47,6 +49,9 @@ type source struct {
 // Clocks returns the clocks that the records of w name, in rising order. The caller
 // must not change them.
 func (w *Window) Clocks() []uint32 { return w.clocks }
+
+// Variable reports whether a record of w is of a variable type.
+func (w *Window) Variable() bool { return w.variable }
 
 // Serves reports whether w is also the window of ch, a Channel of the key of w, for the
 // stamps from first to last. A commit to the key changes no record that a part holds,
@@ -227,6 +232,7 @@ func (w *Window) add(src *state.Channel, first, last telem.TimeStamp) {
 	}
 	r, _ := src.At(0)
 	w.sources = append(w.sources, source{ch: src, first: r.Pointer.First})
+	w.variable = w.variable || src.Variable()
 	if w.clocks == nil {
 		// Clip has an insert make a new array.
 		w.clocks = slices.Clip(src.Clocks())

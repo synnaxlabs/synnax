@@ -91,10 +91,11 @@ public:
         for (const auto &[key, val]: this->program.authorities.channels)
             writes.insert(key);
 
-        std::vector<types::ChannelKey> keys;
-        keys.insert(keys.end(), reads.begin(), reads.end());
-        keys.insert(keys.end(), writes.begin(), writes.end());
-        auto [channels, ch_err] = client.channels.retrieve(keys);
+        auto named = reads;
+        named.insert(writes.begin(), writes.end());
+        auto [channels, ch_err] = client.channels.retrieve(
+            std::vector(named.begin(), named.end())
+        );
         if (ch_err)
             throw std::runtime_error(
                 "Failed to retrieve channels: " + ch_err.message()
@@ -130,6 +131,7 @@ public:
 
         auto time_mod = std::make_shared<stl::time::Module>(
             str_st,
+            this->channel_state,
             [](const std::string &, const std::string &) {}
         );
         this->time_mod = time_mod;

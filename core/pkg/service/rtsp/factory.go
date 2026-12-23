@@ -212,7 +212,7 @@ func (f *factory) configureScan(t task.Task) (autoStarter, bool, error) {
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,
 		Channel:            f.cfg.Channel,
-		Resources:          cameraResources(f.cfg.Cameras, t.Rack),
+		Resources:          cameraResources(f.cfg.Cameras, *t.Rack),
 		ReachableMessage:   "Camera connected",
 		UnreachableMessage: "Failed to reach camera",
 		Task:               t,
@@ -286,7 +286,7 @@ func (f *factory) camera(
 	if err != nil {
 		return camera.Camera{}, err
 	}
-	if cam.Rack != t.Rack {
+	if cam.Rack != *t.Rack {
 		return camera.Camera{}, validate.Errorf(
 			"camera %s is on another rack", cam.Name,
 		)

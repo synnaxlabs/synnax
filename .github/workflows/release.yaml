@@ -483,7 +483,7 @@ jobs:
             # A rerun downloads the signatures of the first run too, and the Core and
             # Driver releases hold the statements of sign-statements.
             case "$FILE" in *.sig | *.mldsa | *.ed25519) continue ;; esac
-            npx --yes @tauri-apps/cli@2.12.6 signer sign "${ARGS[@]}" "$FILE"
+            npx --yes @tauri-apps/cli@2.13.1 signer sign "${ARGS[@]}" "$FILE"
           done
 
       - &checkout

@@ -72,8 +72,9 @@ struct StatusDetails {
     /// @brief config_hash is the hash of the config the running task instance was built
     /// from. Empty when no instance exists.
     std::string config_hash = "";
-    /// @brief rack is the key of the rack running the task instance.
-    ::synnax::rack::Key rack = ::synnax::rack::Key(0);
+    /// @brief rack is the key of the rack running the task instance. Absent when no
+    /// rack runs it.
+    std::optional<::synnax::rack::Key> rack;
     /// @brief data contains task-specific status data.
     std::optional<x::json::json::object_t> data;
 
@@ -181,6 +182,8 @@ struct Where {
     ::x::filter::Field<::x::filter::String> type;
     /// @brief rack selects by rack.
     ::x::filter::Field<::x::filter::Set<::synnax::rack::Key>> rack;
+    /// @brief on_rack matches the tasks on a rack, or the drafts on no rack when false.
+    std::optional<bool> on_rack;
     /// @brief internal selects by internal.
     ::x::filter::Field<::x::filter::Bool> internal;
 
@@ -310,9 +313,9 @@ struct Order {
 struct Task {
     /// @brief key is the unique identifier for this task.
     Key key;
-    /// @brief rack is the key of the rack this task deploys to. Zero for a draft that
+    /// @brief rack is the key of the rack this task deploys to. Absent for a draft that
     /// has not been assigned a rack; required to start.
-    ::synnax::rack::Key rack = ::synnax::rack::Key(0);
+    std::optional<::synnax::rack::Key> rack;
     /// @brief name is a human-readable name for the task.
     std::string name;
     /// @brief type is the task type (e.g., 'modbus_read', 'labjack_write', 'opc_scan').

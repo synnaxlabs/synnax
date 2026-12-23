@@ -90,11 +90,10 @@ adds a message to it. To send a message of another ICD, select it in **Message f
 
 When you start the task, the Console creates a command channel for each field that sends
 commands. For a cluster named "Plant cluster", the topic `plant.pumps`, the record key
-`pump-1`, and the field `speed`, it creates `Plant_cluster_plant_pumps_pump_1_speed_cmd`
-and its index `Plant_cluster_plant_pumps_pump_1_speed_cmd_time`. Two targets share a
-command channel when they send the same field of the same ICD message to the same topic
-with the same record key in one task. To rename a channel, edit **Channel** after you
-start.
+`pump-1`, and the field `speed`, it creates
+`Plant_cluster_plant_pumps_pump_1_speed_cmd`. Two targets share a command channel when
+they send the same field of the same ICD message to the same topic with the same record
+key in one task. To rename a channel, edit **Channel** after you start.
 
   </Fragment>
   <Fragment slot="python">

@@ -31,6 +31,7 @@ namespace arc::runtime {
 std::shared_ptr<stl::time::Module> make_time_module() {
     return std::make_shared<stl::time::Module>(
         std::make_shared<stl::strings::State>(),
+        std::make_shared<stl::channels::State>(),
         [](const std::string &, const std::string &) {}
     );
 }
@@ -221,6 +222,40 @@ TEST(RuntimeTest, LoadMergesTheOutputsOfACompiledTimeGroup) {
         rt->time_groups,
         std::vector<std::vector<types::ChannelKey>>({{5, 8}, {9}})
     );
+}
+
+/// @brief it should ask once for a stored channel with no index that the program reads
+/// and writes, and declare it in one time group.
+TEST(RuntimeTest, LoadDeclaresOneTimeGroupForAnOutputThatTheProgramReads) {
+    auto cfg = authority_config({
+        {.key = 8, .data_type = x::telem::FLOAT64_T, .index = 0},
+    });
+    ir::Node on;
+    on.key = "source";
+    on.type = "on";
+    on.channels.read[8] = "heater_cmd";
+    types::Param channel;
+    channel.name = "channel";
+    channel.type.kind = types::Kind::U32;
+    channel.value = types::ChannelKey(8);
+    on.inputs.push_back(channel);
+    types::Param output;
+    output.name = ir::default_output_param;
+    output.type.kind = types::Kind::F64;
+    on.outputs.push_back(output);
+    cfg.program.nodes = {on};
+    std::vector<types::ChannelKey> asked;
+    cfg.retrieve_channels = [&asked, retrieve = cfg.retrieve_channels](
+                                const std::vector<types::ChannelKey> &keys
+                            ) {
+        asked = keys;
+        return retrieve(keys);
+    };
+    const auto rt = ASSERT_NIL_P(load(cfg));
+    EXPECT_EQ(asked, std::vector<types::ChannelKey>({8}));
+    EXPECT_EQ(rt->read_channels, std::vector<types::ChannelKey>({8}));
+    EXPECT_EQ(rt->write_channels, std::vector<types::ChannelKey>({8}));
+    EXPECT_EQ(rt->time_groups, std::vector<std::vector<types::ChannelKey>>({{8}}));
 }
 
 /// @brief it should declare no time group when every output has an index.
@@ -941,6 +976,57 @@ struct ComputeFixture {
     }
 };
 
+/// @brief it should report a channel once when its samples lose their fraction.
+TEST(RuntimeTruncationTest, ReportsAChannelOnce) {
+    std::mutex mu;
+    std::vector<std::pair<std::string, std::string>> reports;
+    auto cfg = runtime_config();
+    cfg.report = [&](const std::string &message, const std::string &description) {
+        const std::lock_guard lock(mu);
+        reports.emplace_back(message, description);
+    };
+    const auto prog = arc::ir::testutil::Builder().build();
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = prog,
+                .channels = {
+                    {.key = 1, .data_type = x::telem::INT64_T, .name = "valve"},
+                    {.key = 2, .data_type = x::telem::INT64_T, .name = "pump"}
+                },
+            }
+        )
+    );
+    std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
+    Runtime rt(
+        cfg,
+        testutil::empty_module(),
+        state,
+        std::make_unique<scheduler::Scheduler>(prog, node_impls),
+        std::make_unique<testutil::MockLoop>(),
+        make_time_module(),
+        std::vector<arc::types::ChannelKey>{1, 2},
+        std::vector<arc::types::ChannelKey>{}
+    );
+    ASSERT_TRUE(rt.start());
+    for (const auto key: {1U, 1U, 2U})
+        ASSERT_NIL(rt.write(x::telem::Frame(key, x::telem::Series(2.5F))));
+    const auto count = [&] {
+        const std::lock_guard lock(mu);
+        return reports.size();
+    };
+    ASSERT_EVENTUALLY_EQ(count(), 2);
+    ASSERT_TRUE(rt.stop());
+    EXPECT_EQ(reports[0].first, "Channel data type changed");
+    EXPECT_EQ(
+        reports[0].second,
+        "The channel valve (1) now holds float32 samples, but the automation reads "
+        "them as int64 and drops their fractions. Deploy the automation to read the "
+        "new type."
+    );
+    EXPECT_NE(reports[1].second.find("channel pump (2)"), std::string::npos);
+}
+
 /// @brief it should run cycles until one writes nothing, and return every write.
 TEST(RuntimeComputeTest, RunsUntilACycleWritesNothing) {
     auto [runtime, node] = ComputeFixture::create(3);
@@ -965,5 +1051,94 @@ TEST(RuntimeComputeTest, LoopBudgetDiscardsWrites) {
     EXPECT_TRUE(runtime->compute(x::telem::Frame{}).empty());
     EXPECT_TRUE(runtime->compute(x::telem::Frame{}).empty());
     EXPECT_EQ(node->runs, 2);
+}
+
+/// @brief it should pass on every output of a calculation of two slow inputs, which
+/// come in one frame as series whose alignments step by 2.
+TEST(RuntimeSeriesTest, ReadsEachOutputOfACalculationOfTwoSlowInputs) {
+    const auto param =
+        [](const std::string &name, const types::Kind kind, const nlohmann::json &v) {
+            types::Param p;
+            p.name = name;
+            p.type.kind = kind;
+            p.value = v;
+            return p;
+        };
+    ir::Node on, write;
+    on.key = "sum", on.type = "on";
+    // A node that reads no channel gets one cycle for each start only.
+    on.channels.read[1] = "sum";
+    on.inputs.push_back(param("channel", types::Kind::U32, 1U));
+    on.outputs.push_back(param(ir::default_output_param, types::Kind::F64, nullptr));
+    write.key = "out", write.type = "write";
+    write.inputs.push_back(param(ir::default_input_param, types::Kind::F64, nullptr));
+    write.inputs.push_back(param("channel", types::Kind::U32, 3U));
+    write.outputs.push_back(param(ir::default_output_param, types::Kind::U8, nullptr));
+    auto prog = arc::ir::testutil::Builder()
+                    .edge(
+                        "sum",
+                        ir::default_output_param,
+                        "out",
+                        ir::default_input_param
+                    )
+                    .strata({{"sum"}, {"out"}})
+                    .build();
+    prog.nodes = {on, write};
+    const std::vector<stl::channels::Digest> digests{
+        {.key = 1, .data_type = x::telem::FLOAT64_T, .is_virtual = true},
+        {.key = 3, .data_type = x::telem::FLOAT64_T, .is_virtual = true},
+    };
+    const auto state = ASSERT_NIL_P(
+        state::State::open(state::Config{.ir = prog, .channels = digests})
+    );
+    stl::channels::Module module(nullptr, nullptr);
+    std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
+    for (const auto &n: prog.nodes)
+        node_impls[n.key] = ASSERT_NIL_P(
+            module.create(node::Config(prog, n, ASSERT_NIL_P(state->node(n.key))))
+        );
+    auto loop = std::make_unique<testutil::MockLoop>();
+    auto &waits = loop->wait_count;
+    Runtime runtime(
+        runtime_config(),
+        testutil::empty_module(),
+        state,
+        std::make_unique<scheduler::Scheduler>(prog, node_impls),
+        std::move(loop),
+        make_time_module(),
+        std::vector<arc::types::ChannelKey>{1},
+        std::vector<arc::types::ChannelKey>{3}
+    );
+    ASSERT_TRUE(runtime.start());
+    x::defer::defer stop([&] { runtime.stop(); });
+    const auto send = [&](const std::vector<int> &sums) {
+        x::telem::Frame frame(sums.size());
+        for (const auto i: sums) {
+            x::telem::Series data(11.0 * i);
+            x::telem::Series time(x::telem::Timestamp(0) + x::telem::SECOND * i);
+            data.clock = time.clock = 9;
+            data.alignment = time.alignment = x::telem::Alignment(
+                2 * static_cast<std::uint64_t>(i)
+            );
+            frame.emplace(1, std::move(data));
+            frame.emplace_time(x::telem::NO_GROUP, std::move(time));
+        }
+        ASSERT_NIL(runtime.write(std::move(frame)));
+    };
+    send({1, 2, 3});
+    send({4, 5, 6});
+    send({7});
+    // The runtime waits only when it has taken all of its input.
+    const auto before = waits.load();
+    ASSERT_EVENTUALLY_GE(waits.load(), before + 2);
+    ASSERT_TRUE(runtime.stop());
+    std::vector<double> values;
+    Output out;
+    while (runtime.read(out))
+        for (const auto &[key, series]: out.frame)
+            if (key == 3)
+                for (const auto v: series.values<double>())
+                    values.push_back(v);
+    EXPECT_EQ(values, std::vector<double>({11, 22, 33, 44, 55, 66, 77}));
 }
 }

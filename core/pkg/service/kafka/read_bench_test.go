@@ -200,13 +200,12 @@ var _ = Describe("Read task benchmark", Serial, func() {
 			b := MustSucceed(json.Marshal(res))
 			GinkgoWriter.Printf("BENCH %s\n", b)
 			if out := os.Getenv("KAFKA_BENCH_OUT"); out != "" {
-				f := MustSucceed(
-					os.OpenFile(
-						filepath.Clean(out),
-						os.O_APPEND|os.O_CREATE|os.O_WRONLY,
-						0o644,
-					),
-				)
+				root := MustOpen(os.OpenRoot(filepath.Dir(out)))
+				f := MustSucceed(root.OpenFile(
+					filepath.Base(out),
+					os.O_APPEND|os.O_CREATE|os.O_WRONLY,
+					0o644,
+				))
 				MustSucceed(f.Write(append(b, '\n')))
 				Expect(f.Close()).To(Succeed())
 			}

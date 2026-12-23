@@ -101,7 +101,7 @@ func createTask(ctx SpecContext) task.Task {
 	GinkgoHelper()
 	t := task.Task{
 		Type: pagerduty.AlertTaskType,
-		Rack: svc.Rack.EmbeddedKey,
+		Rack: new(svc.Rack.EmbeddedKey),
 		Name: "Before",
 	}
 	Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -125,7 +125,7 @@ func createSecret(ctx SpecContext) secret.Key {
 func alertsNaming(routingKey secret.Key) task.Task {
 	return task.Task{
 		Type:   pagerduty.AlertTaskType,
-		Rack:   svc.Rack.EmbeddedKey,
+		Rack:   new(svc.Rack.EmbeddedKey),
 		Name:   "Alerts",
 		Config: msgpack.EncodedJSON{"routing_key": routingKey.String()},
 	}
@@ -219,7 +219,7 @@ var _ = Describe("Dispatch", func() {
 		GinkgoHelper()
 		t := task.Task{
 			Type: pagerduty.AlertTaskType,
-			Rack: svc.Rack.EmbeddedKey,
+			Rack: new(svc.Rack.EmbeddedKey),
 			Name: "Alerts",
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -339,7 +339,7 @@ var _ = Describe("Create", func() {
 		return task.Task{
 			Key:  uuid.New(),
 			Type: pagerduty.AlertTaskType,
-			Rack: svc.Rack.EmbeddedKey,
+			Rack: new(svc.Rack.EmbeddedKey),
 			Name: "Created",
 		}
 	}
@@ -596,7 +596,7 @@ var _ = Describe("Retrieve", func() {
 		grant(ctx, access.ActionRetrieve, u.ResourceID(), resource.ID{
 			Type: resource.TypeTask,
 		})
-		createUsing := func(ic icd.ICD, r rack.Key) task.Task {
+		createUsing := func(ic icd.ICD, r *rack.Key) task.Task {
 			GinkgoHelper()
 			t := task.Task{
 				Type: kafka.WriteTaskType,
@@ -627,9 +627,9 @@ var _ = Describe("Retrieve", func() {
 			return ic
 		}
 		used := createICD()
-		saved := createUsing(used, svc.Rack.EmbeddedKey)
-		draft := createUsing(used, 0)
-		createUsing(createICD(), svc.Rack.EmbeddedKey)
+		saved := createUsing(used, new(svc.Rack.EmbeddedKey))
+		draft := createUsing(used, nil)
+		createUsing(createICD(), new(svc.Rack.EmbeddedKey))
 		createTask(ctx)
 		res := MustSucceed(retrieve(AuthedCtx(ctx, u), apitask.RetrieveRequest{
 			Where: &task.Where{ICDs: []uuid.UUID{used.Key}},
@@ -666,7 +666,7 @@ var _ = Describe("Retrieve", func() {
 		u := createUser(ctx)
 		match := task.Task{
 			Type: pagerduty.AlertTaskType,
-			Rack: svc.Rack.EmbeddedKey,
+			Rack: new(svc.Rack.EmbeddedKey),
 			Name: "Cryostat pressure",
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -716,7 +716,7 @@ func createRunningTask(ctx SpecContext, running bool) task.Task {
 	})).To(Succeed())
 	t := task.Task{
 		Type: pagerduty.AlertTaskType,
-		Rack: r.Key,
+		Rack: new(r.Key),
 		Name: "Running",
 		Status: &task.Status{
 			Variant: status.VariantSuccess,

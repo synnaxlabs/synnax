@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -114,7 +115,7 @@ var _ = Describe(
 				Eventually(closed).Should(Receive(Succeed()))
 				Expect(stamps.Close(ctx)).To(Succeed())
 				stored := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data)
-				Expect(stored.Data()).To(
+				Expect(DataOf(stored)).To(
 					Equal(telem.NewSeriesV[int64](5, 6).Data),
 					"the close of the session returned: %v", followerErr,
 				)

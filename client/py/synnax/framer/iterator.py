@@ -29,10 +29,10 @@ from freighter import (
     StreamClosed,
 )
 from freighter.transport import P
-from synnax.framer.adapter import ReadFrameAdapter
+from synnax.framer.adapter import ReadFrameAdapter, scope_alignments
 from synnax.framer.codec import LOW_PERF_SPECIAL_CHAR, WSCodec
 from synnax.framer.frame import Frame, FramePayload
-from synnax.telem import Reduction, TimeRange, TimeSpan, Timestamp
+from synnax.telem import CrudeTimestamp, Reduction, TimeRange, TimeSpan, Timestamp
 
 AUTO_SPAN = TimeSpan(-1)
 
@@ -49,6 +49,7 @@ class _Command(int, Enum):
     SEEK_GE = 6
     VALID = 7
     ERROR = 8
+    SEEK_KEYFRAME = 10
 
 
 class _ResponseVariant(int, Enum):
@@ -66,6 +67,7 @@ class _Request(BaseModel):
     untimed_keys: list[channel.Key] | None = None
     chunk_size: int | None = None
     reduction: Reduction | None = None
+    contiguous: bool | None = None
 
 
 class _Response(BaseModel):
@@ -113,10 +115,12 @@ def _open_request(
         untimed_keys=adapter.keys if untimed else None,
         chunk_size=chunk_size,
         reduction=reduction,
+        contiguous=True,
     )
 
 
 def _adapt(adapter: ReadFrameAdapter, res: _Response) -> Frame:
+    scope_alignments(res.frame.series)
     return adapter.adapt(Frame(channels=res.frame.keys, series=res.frame.series))
 
 
@@ -135,6 +139,8 @@ class Iterator:
     open: bool
     tr: TimeRange
     instrumentation: Instrumentation
+    # value is the frame that the last call read. The alignments of a calculated channel
+    # compare only inside one frame.
     value: Frame
     _chunk_size: int
     _reduction: Reduction | None
@@ -242,6 +248,21 @@ class Iterator:
         """
         return self._exec(_Request(command=_Command.SEEK_GE, stamp=stamp))
 
+    def seek_keyframe(self, stamp: CrudeTimestamp) -> bool:
+        """Seeks each channel to its last video keyframe at or before the provided
+        timestamp, so that a call to next reads frames that decode up to it. Also
+        invalidates the iterator. The iterator will not be considered valid until a
+        call to next or prev. Open the iterator on video channels only: close raises the
+        error of any other channel, an index included, unless another seek clears it.
+
+        :param stamp: The time to show a frame of.
+        :returns: False if no channel holds such a keyframe with every frame from it to
+        the timestamp.
+        """
+        return self._exec(
+            _Request(command=_Command.SEEK_KEYFRAME, stamp=Timestamp(stamp))
+        )
+
     def valid(self) -> bool:
         """Returns true if the iterator value contains a valid segment, and False
         otherwise. valid most commonly returns false when the iterator is exhausted or
@@ -316,6 +337,8 @@ class AsyncIterator:
     _reading: asyncio.Lock
 
     tr: TimeRange
+    # value is the frame that the last call read. The alignments of a calculated channel
+    # compare only inside one frame.
     value: Frame
 
     def __init__(
@@ -423,6 +446,21 @@ class AsyncIterator:
         """
         return await self._exec(_Request(command=_Command.SEEK_GE, stamp=stamp))
 
+    async def seek_keyframe(self, stamp: CrudeTimestamp) -> bool:
+        """Seeks each channel to its last video keyframe at or before the provided
+        timestamp, so that a call to next reads frames that decode up to it. Also
+        invalidates the iterator. The iterator will not be considered valid until a
+        call to next or prev. Open the iterator on video channels only: close raises the
+        error of any other channel, an index included, unless another seek clears it.
+
+        :param stamp: The time to show a frame of.
+        :returns: False if no channel holds such a keyframe with every frame from it to
+        the timestamp.
+        """
+        return await self._exec(
+            _Request(command=_Command.SEEK_KEYFRAME, stamp=Timestamp(stamp))
+        )
+
     async def valid(self) -> bool:
         """Returns true if the iterator value contains a valid segment, and False
         otherwise. valid most commonly returns false when the iterator is exhausted or
@@ -500,9 +538,11 @@ class AsyncIterator:
                 while True:
                     r = await self._stream.receive()
                     if r.variant == _ResponseVariant.ACK:
-                        self._busy = False
-                        return r.ack
+                        break
                     self.value.append(_adapt(self._adapter, r))
+            await self._adapter.ask_clocks(self.value)
+            self._busy = False
+            return r.ack
         except Exception as e:
             self._busy = False
             if self._dropped or isinstance(e, EOF):

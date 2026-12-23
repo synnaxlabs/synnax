@@ -178,7 +178,7 @@ const createDraft = (
   };
 };
 
-/** @returns the leaves of a pick, with its index. */
+/** @returns the leaves of a pick, with its timestamp. */
 const pickedLeaves = ({ shape, pointers, index }: ShapePick): Leaf[] =>
   shape.leaves.filter((l) => pointers.has(l.pointer) || l.pointer === index);
 
@@ -407,7 +407,7 @@ const planICD = (name: string, drafts: Draft[], bind: Bind): NewICD => {
       read: {
         message: messages[i].key,
         time: d.time,
-        bindings: bind(d, d.fields, messages[i].key),
+        bindings: bind(d, ICD.fieldsToBind(d.fields, d.time), messages[i].key),
       },
     })),
   );
@@ -597,13 +597,17 @@ const placeDrafts = ({
       const fields = ICD.jsonFields(grow(key, extended, appended));
       const boundKey = (key: icd.FieldKey) => ICD.boundKey(fields, planned, time, key);
       const bound = new Set(planned.map(({ key }) => boundKey(key)));
+      const heldTime = time == null ? undefined : boundKey(time);
       placement.held.push({
         key: entry.key,
         read,
-        time: time == null ? undefined : boundKey(time),
+        time: heldTime,
         bindings: bind(
           draft,
-          fields.filter(({ key }) => bound.has(key)),
+          ICD.fieldsToBind(
+            fields.filter(({ key }) => bound.has(key)),
+            heldTime,
+          ),
           extended.key,
         ),
       });
@@ -623,12 +627,16 @@ const placeDrafts = ({
         draft.fields.flatMap((f) => holderOf(fields, f, draft)?.key ?? []),
       );
       const stamp = draft.fields.find(({ key }) => key === time);
+      const heldTime = stamp == null ? undefined : holderOf(fields, stamp, draft)?.key;
       const started: Read = {
         message: grown.key,
-        time: stamp == null ? undefined : holderOf(fields, stamp, draft)?.key,
+        time: heldTime,
         bindings: bind(
           draft,
-          fields.filter(({ key }) => holders.has(key)),
+          ICD.fieldsToBind(
+            fields.filter(({ key }) => holders.has(key)),
+            heldTime,
+          ),
           grown.key,
         ),
       };
@@ -642,7 +650,7 @@ const placeDrafts = ({
     inserterOf(key).insert(PICD.formPath.messages, created, prior.at(-1)?.key);
     placed.push(...ICD.jsonFields(created));
     messages.set(key, [...prior, created]);
-    const bindings = bind(draft, draft.fields, created.key);
+    const bindings = bind(draft, ICD.fieldsToBind(draft.fields, time), created.key);
     if (entry == null)
       placement.reads.push({
         topic: draft.topic,
@@ -766,14 +774,11 @@ const useMessageProps = (
   read: number,
 ): Omit<ICD.MessageSectionsProps, "format"> => {
   const topic = PForm.useFieldValue(path.topic);
-  const { time, bindings } = PForm.useFieldValue(path.messages[read]);
   const prefix = namePrefix(device.name, topic);
   return {
     path,
     read,
     prefix,
-    // A new time field keeps the index channel of the old one.
-    indexChannel: bindings.find(({ field }) => field === time)?.channel ?? 0,
     sourceLabel: "Arrival time",
   };
 };
@@ -1486,7 +1491,6 @@ const planRead = (
       props: dev.properties.read[sparkplugPropertiesKey(entry)],
       fields: [field],
       namePrefix: field.name,
-      indexKey: "",
     });
   });
   return { messages, tags: plans };

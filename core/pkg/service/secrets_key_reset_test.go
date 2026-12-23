@@ -197,6 +197,30 @@ var _ = Describe("Secrets key reset", func() {
 			Expect(logIn(ctx, l, root)).To(MatchError(auth.ErrInvalidCredentials))
 		})
 
+		It("Should generate it for a username in another letter case", func(
+			ctx SpecContext,
+		) {
+			generated := auth.Credentials{Username: "Root"}
+			l := MustOpenContext(layer.Open(ctx, n, service.LayerConfig{
+				SecretsKey:      newKey,
+				ResetSecretsKey: true,
+				RootCredentials: generated,
+				ReportRootPassword: func(pwd string) error {
+					generated.Password = pwd
+					return nil
+				},
+			}))
+			Expect(generated.Password).ToNot(BeEmpty())
+			Expect(logIn(ctx, l, generated)).To(Succeed())
+			var roots []user.User
+			Expect(l.User.NewRetrieve().
+				Where(user.MatchRootUser(true)).
+				Entries(&roots).
+				Exec(ctx, n.DB)).To(Succeed())
+			Expect(roots).To(HaveLen(1))
+			Expect(roots[0].Name).To(Equal(root.Username))
+		})
+
 		It("Should generate it on the next start when the reset stopped first", func(
 			ctx SpecContext,
 		) {

@@ -392,7 +392,7 @@ func newTask(ctx context.Context, typ string, cfg any) task.Task {
 	GinkgoHelper()
 	t := task.Task{
 		Key:    uuid.New(),
-		Rack:   rackSvc.EmbeddedKey,
+		Rack:   new(rackSvc.EmbeddedKey),
 		Name:   "test-" + typ,
 		Type:   typ,
 		Config: toJSON(cfg, json.OmitZeroStructFields(true)),

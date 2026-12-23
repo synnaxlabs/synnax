@@ -9,7 +9,7 @@
 
 import { scheduler } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement, ReactNode } from "react";
-import { afterEach, beforeEach } from "vitest";
+import { afterEach, beforeAll, beforeEach } from "vitest";
 import { userEvent } from "vitest/browser";
 import { render, type RenderResult } from "vitest-browser-react";
 
@@ -51,6 +51,13 @@ const runReactionsBeforeObservers = (): void => {
   requestFrame(run);
 };
 
+// The browser loads a font only when text first uses it, and draws that text in a
+// fallback font until then. The late swap would move the layout during a spec.
+const loadFonts = async (): Promise<void> => {
+  const { family, codeFamily } = Theming.SYNNAX_LIGHT.typography;
+  await Promise.all([family, codeFamily].map((f) => document.fonts.load(`1em ${f}`)));
+};
+
 /**
  * Prepares the document for style specs. Call it once from a Vitest browser setup file.
  */
@@ -62,6 +69,7 @@ export const setupBrowser = (): void => {
   motion.textContent = MOTION_RULES;
   document.head.append(host, motion);
   runReactionsBeforeObservers();
+  beforeAll(loadFonts);
   // The pointer stays where a spec left it, so the next spec's element would render
   // hovered. WebKit answers a hover only after its next frame and can draw none for
   // seconds, so the pointer moves only when a spec moved it. The pointer also stays

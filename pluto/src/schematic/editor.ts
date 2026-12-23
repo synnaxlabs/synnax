@@ -114,14 +114,12 @@ export const useChangeSymbol = () => {
       if (Node.symbolKey(next) === Node.symbolKey(config)) return [];
       const from = defaultName(client, config);
       const name = Node.followName(node.name, from, defaultName(client, next));
-      if ("label" in next) {
+      // Text that a person wrote does not move inside a bubble on its own.
+      if (Node.isLabeled(next) && Node.labelSide(next) === "center") {
         const reads =
           "label" in config && config.label.text === "" && node.name === from;
-        next.label.orientation = Node.placeLabel(
-          next.label.orientation,
-          reads,
-          Node.insideOf(next),
-        );
+        const wasInside = Node.isLabeled(config) && Node.labelSide(config) === "center";
+        if (!reads && !wasInside) next.places = Node.moveLabel(next, "top");
       }
       const changed = schematic.setChanged({ key: change.key, base: config, next });
       return name === node.name

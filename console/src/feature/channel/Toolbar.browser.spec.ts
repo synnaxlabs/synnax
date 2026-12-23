@@ -67,7 +67,7 @@ describe("channel/Toolbar", () => {
     const create = await waitFor(() => getIconButton(document.body, "add"));
     fireEvent.click(create);
     expect(await screen.findByPlaceholderText("Channel name")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Index" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Virtual" })).toBeTruthy();
   });
 
   it("opens the channel explorer from the toolbar action", async () => {

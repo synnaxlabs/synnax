@@ -158,7 +158,13 @@ func bindDefaultModules(
 	stringsMod := MustSucceed(stlstrings.NewHost(ctx, r, stringsState, nil))
 	MustSucceed(stlmath.NewHost(ctx, r))
 	MustSucceed(stlerrors.NewHost(ctx, r, nil))
-	MustSucceed(stltime.NewHost(ctx, r, stringsState, discardReport)).SetNow(cycleNow)
+	MustSucceed(stltime.NewHost(
+		ctx,
+		r,
+		stringsState,
+		channelState,
+		discardReport,
+	)).SetNow(cycleNow)
 	MustSucceed(stlchannels.NewHost(ctx, r, channelState, stringsState))
 	return stringsMod, stringsState, channelState
 }
@@ -3787,6 +3793,12 @@ var _ = Describe("Compiler", func() {
 			}`, float64(-2.0)),
 		)
 
+		It("Should give the length of a series literal", func(ctx SpecContext) {
+			expectBody(ctx, `{
+				return len([1, 2, 3])
+			}`, int64(3))
+		})
+
 		DescribeTable("index wider than an i32",
 			expectBody,
 			Entry("len index", `{
@@ -4437,6 +4449,19 @@ var _ = Describe("Compiler", func() {
 	})
 
 	Describe("Function Calls", func() {
+		It("Should call a declared function named len", func(ctx SpecContext) {
+			output := MustSucceed(compile(ctx, `
+			func len(x i64) i64 {
+				return x * 2
+			}
+
+			func main() i64 {
+				return len(21)
+			}
+			`))
+			Expect(callMain(ctx, r, output)).To(Equal(uint64(42)))
+		})
+
 		It("Should call another function and return its result", func(ctx SpecContext) {
 			output := MustSucceed(compile(ctx, `
 			func add() {a i64, b i64} i64 {

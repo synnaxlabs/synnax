@@ -10,6 +10,7 @@
 import { schematic } from "@synnaxlabs/client";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Schematic } from "@synnaxlabs/pluto";
+import { unique } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Category } from "@/feature/schematic/category";
@@ -40,6 +41,20 @@ export interface TabProps {
 export const totalOf = (configs: Map<string, Schematic.ElementConfig>): number =>
   [...configs.values()].filter((c) => c.variant !== Schematic.Node.GroupBox.VARIANT)
     .length;
+
+/** @returns the specs of the custom symbols that the configs draw, by key. */
+export const useSpecOf = (
+  configs: Schematic.ElementConfig[],
+): Schematic.Node.SpecOf => {
+  const keys = unique.unique(
+    configs.map(Category.customSymbolOf).filter((key) => key != null),
+  );
+  const { data } = Schematic.Symbol.useResultMultiple(
+    keys.length === 0 ? null : { keys },
+  );
+  const specs = new Map(data?.map(({ key, data }) => [key, data]));
+  return (key) => specs.get(key);
+};
 
 /** @returns a function that applies edits to configs as one undo step. */
 export const useChange = (): ((updates: schematic.SetChangedArgs[]) => void) => {

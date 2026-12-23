@@ -6324,35 +6324,42 @@ describe("Schematic editing", () => {
       position: { x: 100, y: 100 },
       config: { variant: "symbol", spec: { type: "builtin", name: builtin }, label },
     });
-    const drawn = async (
-      s: Rendered,
-    ): Promise<Pick<schematic.Node, "name"> & { label?: schematic.LabelConfig }> => {
+    interface Drawn {
+      name: string;
+      label?: schematic.LabelConfig;
+      side?: location.Location;
+    }
+
+    const drawn = async (s: Rendered): Promise<Drawn> => {
       const node = (await s.stored()).nodes.find((n) => n.key === "a");
       if (node == null) throw new Error("the schematic lost its symbol");
       return {
         name: node.name,
-        label: "label" in node.config ? node.config.label : undefined,
+        ...(Schematic.Node.isLabeled(node.config) && {
+          label: node.config.label,
+          side: Schematic.Node.labelSide(node.config),
+        }),
       };
     };
 
     it.each([
       [
         "move a label inside a bubble above a valve",
-        symbol("instrument_bubble", "OX-PT-01", { orientation: "center" }),
+        symbol("instrument_bubble", "OX-PT-01"),
         "gate_valve",
-        { name: "OX-PT-01", label: { orientation: "top" } },
+        { name: "OX-PT-01", side: "top" },
       ],
       [
         "name a transmitter that has its default name after the bubble, with its label inside",
         symbol("pressure_transmitter", "Pressure transmitter"),
         "instrument_bubble",
-        { name: "PT 101", label: { text: "", orientation: "center" } },
+        { name: "PT 101", side: "center", label: { text: "" } },
       ],
       [
         "keep the own text of a label where it is",
         symbol("pressure_transmitter", "Pressure transmitter", { text: "Chamber" }),
         "instrument_bubble",
-        { name: "PT 101", label: { text: "Chamber", orientation: "top" } },
+        { name: "PT 101", side: "top", label: { text: "Chamber" } },
       ],
       [
         "move a label inside a tank above a valve",
@@ -6360,10 +6367,13 @@ describe("Schematic editing", () => {
           key: "a",
           name: "TK-1",
           position: { x: 100, y: 100 },
-          config: { variant: "tank", label: { orientation: "center" } },
+          config: {
+            variant: "tank",
+            places: { items: [{ item: "label", side: "center" }] },
+          },
         } satisfies NewNode,
         "gate_valve",
-        { name: "TK-1", label: { orientation: "top" } },
+        { name: "TK-1", side: "top" },
       ],
     ] as const)("should %s", async (_, node, name, expected) => {
       const s = await renderSchematic([node], [], ["a"]);
@@ -6399,6 +6409,50 @@ describe("Schematic editing", () => {
           config: { spec: { name: "gate_valve" } },
         });
       });
+    });
+  });
+
+  describe("places", () => {
+    it("should move a name to another side, and back in one undo", async () => {
+      const s = await renderSchematic(
+        [
+          { ...valve("a", { x: 100, y: 100 }), name: "Inlet" },
+          { ...valve("b", { x: 400, y: 100 }), name: "Outlet" },
+        ],
+        [],
+        ["a"],
+      );
+      const placesOf = async (key: string): Promise<schematic.Places | undefined> => {
+        const config = (await s.stored()).nodes.find((n) => n.key === key)?.config;
+        if (config == null || !Schematic.Node.isLabeled(config)) return undefined;
+        return config.places;
+      };
+      const label = await waitFor(() =>
+        query('.react-flow__node[data-id="a"] [data-grid-item="label"]'),
+      );
+      const { x, y } = box.center(box.construct(label));
+      // Synthetic events have no pointer for the browser to capture.
+      label.setPointerCapture = vi.fn();
+      const at = { pointerId: 1, clientX: x, clientY: y + 120 };
+      fireEvent.pointerDown(label, {
+        ...at,
+        clientY: y,
+        button: 0,
+        isPrimary: true,
+      });
+      fireEvent.pointerMove(label, at);
+      await act(frame);
+      fireEvent.pointerUp(label, at);
+      await waitFor(async () =>
+        expect((await placesOf("a"))?.items).toMatchObject([
+          { item: "label", side: "bottom" },
+        ]),
+      );
+      expect((await placesOf("b"))?.items).toEqual([]);
+      s.undo();
+      await waitFor(async () =>
+        expect(await placesOf("a")).toEqual({ items: [], sides: [] }),
+      );
     });
   });
 

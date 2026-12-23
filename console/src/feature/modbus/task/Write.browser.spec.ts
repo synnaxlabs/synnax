@@ -76,7 +76,7 @@ describe("Write", () => {
     );
   });
 
-  it("should create command channels and indexes for the built channels on deploy", async () => {
+  it("should create command channels for the built channels on deploy", async () => {
     const dev = await createModbusServer(client);
     const draft = await createDraft(client, {
       ...Modbus.Task.WRITE_SCHEMAS.config.parse({}),
@@ -119,9 +119,7 @@ describe("Write", () => {
     const coilCmd = await client.channels.retrieve(coil.channel);
     expect(coilCmd.name).toBe(`${dev.name}_coil_output_0_cmd`);
     expect(coilCmd.dataType.toString()).toBe("uint8");
-    const coilIndex = await client.channels.retrieve(coilCmd.index);
-    expect(coilIndex.name).toBe(`${dev.name}_coil_output_0_cmd_time`);
-    expect(coilIndex.isIndex).toBe(true);
+    expect(coilCmd.index).toBe(0);
 
     const holdingCmd = await client.channels.retrieve(holding.channel);
     expect(holdingCmd.name).toBe(`${dev.name}_holding_register_output_1_u16_cmd`);
@@ -519,23 +517,13 @@ describe("Write", () => {
       expect(stored.writes.map(({ channel }) => channel)).toEqual([created]);
     });
 
-    it("should not reuse a channel that has the typed name, and keep no index", async () => {
+    it("should not reuse a channel that has the typed name", async () => {
       const dev = await createModbusServer(client);
       const name = uniqueName("modbus_sensor");
-      const index = await client.channels.create({
-        name: `${name}_index`,
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      const sensor = await client.channels.create({
-        name,
-        dataType: "uint8",
-        index: index.key,
-      });
+      const sensor = await client.channels.create({ name, dataType: "uint8" });
       await expectDeployFails(await coilDraft(dev.key, name));
       const stored = await client.modbus.servers.retrieve({ key: dev.key });
       expect(stored.writes.map(({ channel }) => channel)).not.toContain(sensor.key);
-      expect(await client.channels.retrieve([`${name}_time`])).toHaveLength(0);
     });
   });
 

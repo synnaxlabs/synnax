@@ -219,7 +219,7 @@ public:
     }
 
 private:
-    /// @brief closes the gate of this writer and removes its counters from the bus.
+    /// @brief closes the gate of this writer and its stretch on the bus.
     /// The spool filter first keeps the authority that this writer holds now, so the
     /// queue spools with it.
     void close_gate() {
@@ -361,7 +361,6 @@ public:
     ) override {
         auto cfg = config;
         if (this->group != 0 && cfg.subject.group == 0) cfg.subject.group = this->group;
-        this->bus->register_keys(cfg.channels);
         auto forwarder_cfg = this->forwarder;
         const auto id = this->states->writer_id();
         forwarder_cfg.on_open = [states = this->states, subject = cfg.subject, id] {

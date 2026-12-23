@@ -125,6 +125,7 @@ x::errors::Error WriterConfig::to_proto(grpc::framer::WriterConfig *f) const {
     auto &types = *f->mutable_data_types();
     for (const auto &[key, dt]: this->data_types)
         types[key] = dt.name();
+    f->set_skips_late(static_cast<bool>(this->on_late));
     return x::errors::NIL;
 }
 
@@ -148,6 +149,23 @@ std::pair<CommitResult, x::errors::Error> Writer::commit_result() {
     const auto [res, err] = this->exec(req, true);
     if (err) return {CommitResult{}, err};
     return {CommitResult::from_proto(res), x::errors::NIL};
+}
+
+LateSamples LateSamples::from_proto(const grpc::framer::LateSamples &pb) {
+    return LateSamples{
+        .clock = pb.clock(),
+        .keys = {pb.keys().begin(), pb.keys().end()},
+        .samples = pb.samples(),
+        .stamp = x::telem::Timestamp(pb.stamp()),
+        .last = x::telem::Timestamp(pb.last()),
+        .outcome = static_cast<LateOutcome>(pb.outcome()),
+    };
+}
+
+void Writer::report_late(const grpc::framer::WriterResponse &res) const {
+    if (!this->cfg.on_late) return;
+    for (const auto &late: res.late())
+        this->cfg.on_late(LateSamples::from_proto(late));
 }
 
 CommitResult CommitResult::from_proto(const grpc::framer::WriterResponse &res) {
@@ -214,6 +232,7 @@ x::errors::Error Writer::close(const x::errors::Error &err) {
                                                                  : recv_err;
         else
             this->end_err = x::errors::Error(res.error());
+        this->report_late(res);
     }
     this->close_err = this->end_err;
     return this->close_err.skip(WRITER_CLOSED);
@@ -223,6 +242,7 @@ void Writer::wait() {
     std::lock_guard lock(*this->recv_mu);
     grpc::framer::WriterResponse res;
     while (!this->end_err && this->stream->read(res)) {
+        this->report_late(res);
         this->end_err = x::errors::Error(res.error());
         if (this->end_err) {
             this->pending->failed.store(true, std::memory_order_release);
@@ -289,6 +309,7 @@ Writer::exec(grpc::framer::WriterRequest &req, const bool ack) {
             read_lock.unlock();
             return {res, this->close(res_err)};
         }
+        this->report_late(res);
         if (auto err = x::errors::Error(res.error())) {
             read_lock.unlock();
             return {res, this->close(err)};

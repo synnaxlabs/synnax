@@ -21,7 +21,7 @@ import numpy as np
 
 import synnax as sy
 from framework import wait
-from framework.utils import create_indexed_pair
+from framework.utils import create_channel
 from synnax import serial
 from tests.driver.outage_case import Fault, Outage, check_gap, eventually, gap_bound
 from tests.driver.outage_counter import (
@@ -33,7 +33,6 @@ from tests.driver.outage_counter import (
     read_counts,
     start_counter,
 )
-from tests.driver.task import create_channel, create_index
 from tests.hitl.labjack import retrieve_labjack
 from tests.hitl.outage_case import (
     DRAIN_TIMEOUT,
@@ -121,13 +120,13 @@ class _Server2OutageCase(RemoteOutageCase[_Server2Outage]):
                 missing[channel] = check_run(channel, times, counts, outage=outage)
             missing[AIN] = check_rate(
                 AIN,
-                read_times(self.client, f"{AIN}_time", window),
+                read_times(self.client, AIN, window),
                 rate=T7_RATE,
                 frame=T7_FRAME,
                 outage=outage,
             )
             for channel in (CMD, STATE):
-                times = read_times(self.client, f"{channel}_time", window)
+                times = read_times(self.client, channel, window)
                 check_gap(channel, times, outage=outage, spacing=SPACING)
             self._check_commanded(outage)
 
@@ -164,10 +163,9 @@ class _Server2OutageCase(RemoteOutageCase[_Server2Outage]):
             )
         )
         self.track_test_serial_ports([device.key])
-        idx = create_index(self.client, f"{COUNT}_time")
         count = create_channel(
-            self.client, name=COUNT, data_type=sy.DataType.FLOAT64, index=idx.key
-        )
+            self.client, name=COUNT, data_type=sy.DataType.FLOAT64
+        ).key
         field = sy.icd.DelimitedTextField(name="count", position=0)
         message = sy.icd.Message(
             name="line", payload=sy.icd.TextPayload(fields=[field])
@@ -205,7 +203,7 @@ class _Server2OutageCase(RemoteOutageCase[_Server2Outage]):
             channels=[
                 sy.labjack.AnalogReadChannel(
                     port="AIN0",
-                    channel=create_indexed_pair(
+                    channel=create_channel(
                         self.client, AIN, data_type=sy.DataType.FLOAT32
                     ).key,
                     range=10.0,
@@ -219,10 +217,10 @@ class _Server2OutageCase(RemoteOutageCase[_Server2Outage]):
             channels=[
                 sy.labjack.DigitalWriteChannel(
                     port="FIO0",
-                    cmd_channel=create_indexed_pair(
+                    cmd_channel=create_channel(
                         self.client, CMD, data_type=sy.DataType.UINT8
                     ).key,
-                    state_channel=create_indexed_pair(
+                    state_channel=create_channel(
                         self.client, STATE, data_type=sy.DataType.UINT8
                     ).key,
                 )

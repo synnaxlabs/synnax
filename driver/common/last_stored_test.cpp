@@ -286,6 +286,21 @@ TEST(SamplesFrom, StopsAtTheLimitForAStampFarBehind) {
     ASSERT_LT(got.size(), MOST_SAMPLES + 1024);
     EXPECT_EQ(got.front().first, stamps[stored - got.size()]);
     EXPECT_EQ(got.back(), (Stamped<float>{stamps.back(), values.back()}));
+    // A read that ends before the later samples reaches the stamp.
+    const auto bounded = stamped<float>(
+        ASSERT_NIL_P(samples_from(
+            client.telem,
+            data.key,
+            x::telem::FLOAT32_T,
+            stamps[0],
+            stamps[2]
+        )),
+        data.key
+    );
+    EXPECT_EQ(
+        bounded,
+        (std::vector<Stamped<float>>{{stamps[0], values[0]}, {stamps[1], values[1]}})
+    );
 }
 
 /// @brief it should stop at the limit of bytes when the samples are long.
