@@ -2074,6 +2074,12 @@ class Forwarder {
         for (const auto key: run.keys)
             this->spool->share(key);
         run.keys.clear();
+        this->spool_unstored(run);
+    }
+
+    /// @brief stores the frames of run that the spool refused in the segment of the
+    /// outage, and drops and counts the ones that it refuses again.
+    void spool_unstored(Spill &run) {
         size_t unspooled = 0;
         for (const auto &fr: run.unstored)
             if (this->store(fr)) unspooled++;
@@ -2732,12 +2738,37 @@ class Forwarder {
             }
             run.keys.pop_front();
         }
+        if (const auto err = this->replay_unstored(writer, run)) return err;
+        this->spill_refused = false;
+        return x::errors::NIL;
+    }
+
+    /// @brief sends the frames of run that the spool refused, and removes them from
+    /// run.
+    /// @returns synnax::errors::DISK_FULL when the Core did not store one of them. The
+    /// frames since the last commit then stay in run.
+    x::errors::Error replay_unstored(::driver::pipeline::Writer &writer, Spill &run) {
+        std::deque<Kept> sent;
+        const auto confirm = [&]() -> x::errors::Error {
+            if (sent.empty()) return x::errors::NIL;
+            const auto err = commit_stored(writer);
+            if (err.matches(synnax::errors::DISK_FULL))
+                run.unstored.insert(
+                    run.unstored.begin(),
+                    std::make_move_iterator(sent.begin()),
+                    std::make_move_iterator(sent.end())
+                );
+            sent.clear();
+            return err.matches(x::errors::UNAUTHORIZED) ? x::errors::NIL : err;
+        };
         while (!run.unstored.empty()) {
-            const auto &kept = run.unstored.front();
+            auto &kept = run.unstored.front();
             if (kept.dropped.empty()) {
                 this->live_claimed = true;
                 if (const auto w_err = writer.write(kept.frame)) return w_err;
+                sent.push_back(std::move(kept));
             } else {
+                if (const auto c_err = confirm()) return c_err;
                 std::vector<x::telem::Frame> lone;
                 lone.push_back(kept.frame.shallow_copy());
                 if (const auto k_err = this->send_after_live(
@@ -2749,8 +2780,7 @@ class Forwarder {
             }
             run.unstored.pop_front();
         }
-        this->spill_refused = false;
-        return x::errors::NIL;
+        return confirm();
     }
 
     /// @returns the channels that the authority filter dropped from the frame of
@@ -2814,8 +2844,6 @@ class Forwarder {
             if (!err) err = writer->commit();
             if (const auto c_err = writer->close(); !err) err = c_err;
         }
-        // The live writer goes on, and the Core reports the time that it did not store.
-        if (err.matches(synnax::errors::DISK_FULL)) return x::errors::NIL;
         if (!err.matches(x::errors::UNAUTHORIZED)) return err;
         std::lock_guard lock(this->mu);
         this->drops.uncontrolled += frames.size();
@@ -3315,8 +3343,8 @@ class Forwarder {
     /// @brief sends the frames of run to the live writer. When the spill thread stored
     /// a frame that lacks channels that the authority filter dropped, it commits the
     /// live writer, and gives the segments of run to the backlog writer, which sends
-    /// whole groups. It also gives them the segments that the Core streamed and did not
-    /// store, because its disk is full.
+    /// whole groups. It also gives them the frames that the Core did not store, because
+    /// its disk is full, and counts the ones that the spool refuses.
     /// @returns SPILL_BACKLOG then, so a new live writer opens after the frames of run.
     x::errors::Error replay_live(::driver::pipeline::Writer &writer, Spill &run) {
         this->end_spill(run);
@@ -3327,13 +3355,20 @@ class Forwarder {
             c_err && !c_err.matches(x::errors::UNAUTHORIZED))
             return c_err;
         this->confirm();
+        bool full = false;
         if (!run.dropped || run.keys.empty()) {
             const auto err = this->replay(writer, run);
             if (!err.matches(synnax::errors::DISK_FULL)) return err;
+            full = true;
         }
         this->hold(run.keys, run.end);
         run.keys.clear();
-        return SPILL_BACKLOG;
+        if (full) {
+            this->spool_unstored(run);
+            this->close_segment();
+        }
+        // With nothing for the backlog writer, the live writer keeps its control.
+        return this->outage.empty() ? x::errors::NIL : SPILL_BACKLOG;
     }
 
     /// @brief applies op to writer, and keeps the authorities that a reopened writer
@@ -3445,11 +3480,13 @@ class Forwarder {
             frames.push_back(
                 std::get<x::telem::Frame>(this->batch[i].op).shallow_copy()
             );
-        return this->send_after_live(
+        const auto err = this->send_after_live(
             writer,
             *dropped_of(this->batch.front()),
             std::move(frames)
         );
+        // As for each live frame, the Core reports the time that it did not store.
+        return err.matches(synnax::errors::DISK_FULL) ? x::errors::NIL : err;
     }
 
     /// @brief returns how long the Core takes no op, or a write waits, before the

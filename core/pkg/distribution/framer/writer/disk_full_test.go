@@ -538,7 +538,10 @@ var _ = Describe("Writes on a full disk", func() {
 			if !autoCommit {
 				MustSucceed2(source.Commit())
 			}
-			closeErr := d.Close()
+			Expect(d.Close()).To(
+				MatchError(cesium.ErrSamplesDropped),
+				"stored at %v", db.stamps(ctx, derived),
+			)
 			values := db.values(ctx, telem.TimeRangeMax, derived)
 			Expect(db.stamps(ctx, derived)).To(Equal(lo.Map(
 				values,
@@ -547,7 +550,6 @@ var _ = Describe("Writes on a full disk", func() {
 				},
 			)), "values %v", values)
 			Expect(values).To(Equal([]int64{10, 11}))
-			Expect(closeErr).To(MatchError(cesium.ErrSamplesDropped))
 		},
 		Entry("with auto commit", true),
 		Entry("with explicit commits", false),

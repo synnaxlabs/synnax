@@ -3230,6 +3230,99 @@ TEST_F(ForwarderSpoolTest, KeepsASpillThatTheCoreStreamsAndDoesNotStore) {
     ASSERT_TRUE(this->spool->segments().empty());
 }
 
+/// @brief it should offer a frame that the spool refused to the spool again when the
+/// disk of the Core is full, and store it once the disk has room.
+TEST_F(ForwarderSpoolTest, KeepsARefusedSpillFrameWhileTheDiskOfTheCoreIsFull) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->disk_full = true;
+    auto calls = std::make_shared<std::atomic<int>>(0);
+    std::atomic<bool> opened = false;
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .on_open = [&opened] { opened = true; },
+         .breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
+         .segment_header = refused_first_spill(calls)}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_AWAITED_SAME(opened.load(), true);
+    // Frames 0 to 3 fill the queue, and the spool refuses frame 4.
+    for (int i = 0; i < 5; i++)
+        ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
+    ASSERT_AWAITED_AT_LEAST(calls->load(), 2);
+    server->allow(100000);
+    ASSERT_AWAITED_AT_LEAST(server->disk_full_writes.load(), 2);
+    ASSERT_EQ(server->streamed_values(), (std::vector<float>{0, 1, 2, 3, 4}));
+    server->disk_full = false;
+    ASSERT_AWAITED_SAME(server->persisted_values().size(), 1);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->persisted_values(), std::vector<float>{4});
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+    ASSERT_TRUE(this->spool->segments().empty());
+}
+
+/// @brief it should count a frame that neither the spool nor the full disk of the Core
+/// takes, and keep its live writer open.
+TEST_F(ForwarderSpoolTest, CountsARefusedSpillFrameWhileTheDiskOfTheCoreIsFull) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->disk_full = true;
+    auto calls = std::make_shared<std::atomic<int>>(0);
+    std::atomic<bool> opened = false;
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .on_open = [&opened] { opened = true; },
+         .spool = this->spool,
+         .segment_header = refused_after_claim(calls, segment_header())}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_AWAITED_SAME(opened.load(), true);
+    for (int i = 0; i < 5; i++)
+        ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
+    ASSERT_AWAITED_AT_LEAST(calls->load(), 2);
+    server->allow(100000);
+    ASSERT_AWAITED_SAME(forwarder.dropped().unspooled, 1);
+    ASSERT_NIL(forwarder.write(stamped(5)));
+    ASSERT_AWAITED_SAME(server->streamed_count.load(), 6);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->streamed_values(), (std::vector<float>{0, 1, 2, 3, 4, 5}));
+    ASSERT_EQ(server->starts().size(), 1);
+    ASSERT_EQ(forwarder.dropped().total(), 1);
+}
+
+/// @brief it should count a frame that lacks channels that the authority filter
+/// dropped, when neither the spool nor the full disk of the Core takes it.
+TEST_F(ForwarderSpoolTest, CountsARefusedSpillFrameWithDroppedChannelsOnAFullDisk) {
+    constexpr size_t TRIO_SIZE = FRAME_SIZE + 2 * (SERIES_OVERHEAD + sizeof(float));
+    const auto server = std::make_shared<GatedFactory>();
+    server->disk_full = true;
+    auto calls = std::make_shared<std::atomic<int>>(0);
+    std::atomic<bool> opened = false;
+    Forwarder forwarder(
+        server,
+        {.channels = {1, 2, 3}},
+        {.budget = std::make_shared<Budget>(4 * TRIO_SIZE),
+         .on_open = [&opened] { opened = true; },
+         .spool = this->spool,
+         .segment_header = refused_after_claim(calls, trio_header()),
+         .filter = drop_second_while(std::make_shared<std::atomic<bool>>(true))}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_AWAITED_SAME(opened.load(), true);
+    // Frames 0 to 3 fill the queue, and the spool refuses frame 4.
+    for (int i = 0; i < 5; i++)
+        ASSERT_NIL(forwarder.write(trio_frame(static_cast<float>(i))));
+    ASSERT_AWAITED_AT_LEAST(calls->load(), 2);
+    server->allow(100000);
+    ASSERT_AWAITED_SAME(forwarder.dropped().unspooled, 1);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_TRUE(server->persisted_values().empty());
+    ASSERT_EQ(forwarder.dropped().total(), 1);
+}
+
 /// @brief it should drop only the frames of an outage that another writer holds once
 /// the hold outlasts held_wait, and send the frames before and after them.
 TEST_F(ForwarderSpoolTest, DropsOnlyTheHeldFramesOfAnOutage) {

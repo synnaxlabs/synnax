@@ -426,6 +426,8 @@ class Client:
         or if "time" is the time of no channel in the write, or if a label reads as
         a key and is also the name of a top-level channel with another key.
         :raises ValueError: If a cell of a DataFrame is missing.
+        :raises DiskFullError: If the disk of the Core is full. Write the samples again
+        later.
         """
         timed: dict[channel.Key | str | channel.Payload, Any] | None = None
         if time is not None:
