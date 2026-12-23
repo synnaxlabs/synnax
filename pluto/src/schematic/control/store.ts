@@ -312,7 +312,9 @@ export class Store {
       });
     });
     this.groups = this.group();
-    if (changed) this.observer.notify();
+    // The answer ends once a command would go out.
+    if (this.notice != null && !this.isBlocked(this.notice)) this.clearNotice();
+    else if (changed) this.observer.notify();
   }
 
   private group(): Group[] {

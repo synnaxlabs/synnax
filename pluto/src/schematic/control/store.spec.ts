@@ -171,6 +171,20 @@ describe("schematic/control/Store", () => {
       expect(store.isBlocked("valve")).toBe(true);
     });
 
+    it.each([
+      ["this schematic gets the part", [held(1, SELF)], null],
+      ["the part is free", [], null],
+      ["another holder takes the part", [held(1, "abort", 200)], "valve"],
+    ])(
+      "should end the answer unless a command stays blocked when %s",
+      (_, next, notice) => {
+        store.update(CONFIG, [held(1, "purge", 100)]);
+        store.refuse("valve");
+        store.update(CONFIG, next);
+        expect(store.getNotice()).toBe(notice);
+      },
+    );
+
     it("should answer a blocked command for three seconds", () => {
       store.refuse("valve");
       vi.advanceTimersByTime(2000);
