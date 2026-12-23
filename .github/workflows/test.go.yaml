@@ -956,6 +956,8 @@ jobs:
               --test.coverprofile="$profile" --ginkgo.fail-on-empty --ginkgo.trace \
               --ginkgo.github-output) || status=1
             if [[ -f $profile ]]; then
+              # Only root can read a profile that root wrote.
+              sudo chmod a+r "$profile"
               [[ -f cover.out ]] || head -n 1 "$profile" > cover.out
               tail -n +2 "$profile" >> cover.out
               sudo rm "$profile"
