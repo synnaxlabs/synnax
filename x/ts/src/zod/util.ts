@@ -163,7 +163,7 @@ const walk = (
       const option = getDiscriminatedOption(
         schema as z.ZodDiscriminatedUnion,
         value as never,
-      );
+      ) as $ZodType | undefined;
       if (option == null) return NOT_FOUND;
       found.push({ path: [...parts.slice(0, index), discriminator], value });
       return walk(option, parts, index, values, found);

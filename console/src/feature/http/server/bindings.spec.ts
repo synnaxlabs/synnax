@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, http, icd } from "@synnaxlabs/client";
+import { type channel, type http, icd } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { DataType } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -24,15 +24,10 @@ const FIELD = "9a7e3c1b-2d4f-4a6e-8b0c-3e5f7a9c1d2b";
 
 const GET_DATA: HTTP.Server.Request = { method: "GET", path: "/data", query: [] };
 
-const read = (
-  channel: channel.Key,
-  pointer: string,
-  index: channel.Key,
-): http.server.Read => ({
+const read = (channel: channel.Key, pointer: string): http.server.Read => ({
   key: String(channel),
   request: GET_DATA,
   pointer,
-  index,
   channel,
 });
 
@@ -64,49 +59,43 @@ describe("HTTP.Server bindings", () => {
 
   describe("storedOf", () => {
     const server = {
-      reads: [read(1, "/a", 10), read(2, "/b", 20), read(3, "/a", 20)],
+      reads: [read(1, "/a"), read(2, "/b"), read(3, "/a")],
     };
-    const endpoint = (bindings: icd.ReadBinding[]) => ({
-      ...http.readEndpointZ.parse({ path: "/data" }),
+    const endpoint = (bindings: icd.ReadBinding[]): HTTP.Server.StoredEndpoint => ({
+      request: GET_DATA,
       messages: [icd.readMessageZ.parse({ message: MESSAGE, bindings })],
     });
     const at = ICD.Stored.key(HTTP.Server.requestKey(GET_DATA), MESSAGE);
 
-    it("should store the reads on the index of the first read of the request", () => {
+    it("should store every read of the request, the first read of a pointer first", () => {
       expect(HTTP.Server.storedOf(server, [endpoint([])])).toEqual({
-        [at]: { index: 10, channels: { "/a": 1 } },
+        [at]: { channels: { "/a": 1, "/b": 2 } },
       });
     });
 
-    it("should store the reads on the index of the first read that a message binds", () => {
-      const bound = endpoint([icd.readBindingZ.parse({ field: FIELD, channel: 2 })]);
+    it("should store the read that a message binds for its pointer", () => {
+      const bound = endpoint([icd.readBindingZ.parse({ field: FIELD, channel: 3 })]);
       expect(HTTP.Server.storedOf(server, [bound])).toEqual({
-        [at]: { index: 20, channels: { "/b": 2, "/a": 3 } },
+        [at]: { channels: { "/a": 3, "/b": 2 } },
       });
     });
 
     it("should store nothing for an endpoint with another request", () => {
-      const other = { ...endpoint([]), path: "/other" };
+      const other = { ...endpoint([]), request: { ...GET_DATA, path: "/other" } };
       expect(HTTP.Server.storedOf(server, [other])).toEqual({});
     });
   });
 
   describe("bind", () => {
-    const createIndexed = async (): Promise<channel.Channel[]> => {
-      const time = await client.channels.create({
-        name: uniqueName("http_time"),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      return await client.channels.create([
-        { name: uniqueName("http_a"), dataType: DataType.FLOAT64, index: time.key },
-        { name: uniqueName("http_b"), dataType: DataType.FLOAT64, index: time.key },
+    const createPair = async (): Promise<channel.Channel[]> =>
+      await client.channels.create([
+        { name: uniqueName("http_a"), dataType: DataType.FLOAT64 },
+        { name: uniqueName("http_b"), dataType: DataType.FLOAT64 },
       ]);
-    };
 
-    it("should store reads with their index and writes", async () => {
+    it("should store reads, a virtual one included, and writes", async () => {
       const server = await createHTTPServer(client);
-      const [a, b] = await createIndexed();
+      const [a, b] = await createPair();
       const virtual = await client.channels.create({
         name: uniqueName("http_virtual"),
         dataType: DataType.FLOAT64,
@@ -122,7 +111,7 @@ describe("HTTP.Server bindings", () => {
         [{ request: { ...GET_DATA, method: "PUT" }, channel: b.key, field: FIELD }],
       );
       const stored = await client.http.servers.retrieve({ key: server.key });
-      expect(stored.reads).toEqual([read(a.key, "/a", a.index)]);
+      expect(stored.reads).toEqual([read(a.key, "/a"), read(virtual.key, "/v")]);
       expect(stored.writes).toEqual([
         {
           key: String(b.key),
@@ -138,7 +127,7 @@ describe("HTTP.Server bindings", () => {
 
     it("should replace the stored write of the same request and field", async () => {
       const server = await createHTTPServer(client);
-      const [a, b] = await createIndexed();
+      const [a, b] = await createPair();
       const put: HTTP.Server.Request = { ...GET_DATA, method: "PUT" };
       await HTTP.Server.bind(
         client,
@@ -162,7 +151,7 @@ describe("HTTP.Server bindings", () => {
 
     it("should rebind a channel from a stale copy of the server", async () => {
       const stale = await createHTTPServer(client);
-      const [a] = await createIndexed();
+      const [a] = await createPair();
       await HTTP.Server.bind(
         client,
         stale,
@@ -176,13 +165,13 @@ describe("HTTP.Server bindings", () => {
         [],
       );
       const stored = await client.http.servers.retrieve({ key: stale.key });
-      expect(stored.reads).toEqual([read(a.key, "/b", a.index)]);
+      expect(stored.reads).toEqual([read(a.key, "/b")]);
     });
 
     it("should swap the pointers of two stored reads", async () => {
-      const [a, b] = await createIndexed();
+      const [a, b] = await createPair();
       const server = await createHTTPServer(client, {
-        reads: [read(a.key, "/a", a.index), read(b.key, "/b", b.index)],
+        reads: [read(a.key, "/a"), read(b.key, "/b")],
       });
       await HTTP.Server.bind(
         client,
@@ -194,11 +183,11 @@ describe("HTTP.Server bindings", () => {
         [],
       );
       const { reads } = await client.http.servers.retrieve({ key: server.key });
-      expect(reads).toEqual([read(a.key, "/b", a.index), read(b.key, "/a", b.index)]);
+      expect(reads).toEqual([read(a.key, "/b"), read(b.key, "/a")]);
     });
 
     it("should keep the first read of a request and pointer", async () => {
-      const [a, b] = await createIndexed();
+      const [a, b] = await createPair();
       const server = await createHTTPServer(client);
       await HTTP.Server.bind(
         client,
@@ -210,7 +199,7 @@ describe("HTTP.Server bindings", () => {
         [],
       );
       const { reads } = await client.http.servers.retrieve({ key: server.key });
-      expect(reads).toEqual([read(a.key, "/a", a.index)]);
+      expect(reads).toEqual([read(a.key, "/a")]);
     });
   });
 });

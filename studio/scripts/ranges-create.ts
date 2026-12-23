@@ -43,10 +43,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const explorer = page.locator(".console-range-tree__list").first();
   await session.waitFor(explorer);
   await session.settle(500);
-  await session.moveTo({ x: 800, y: 450 });
-
-  session.startRecording();
-  await session.hold(1500);
+  await capture.startShot(session);
 
   await session.click(
     page.getByRole("button", { name: "Create past range", exact: true }),

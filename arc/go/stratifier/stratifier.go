@@ -274,19 +274,11 @@ func collectMemberOwnership(m ir.Member, idx int, own map[string]int) {
 func collectScopeOwnership(s ir.Scope, idx int, own map[string]int) {
 	for _, stratum := range s.Strata {
 		for _, m := range stratum {
-			if m.NodeKey != nil {
-				own[*m.NodeKey] = idx
-			} else if m.Scope != nil {
-				collectScopeOwnership(*m.Scope, idx, own)
-			}
+			collectMemberOwnership(m, idx, own)
 		}
 	}
 	for _, m := range s.Steps {
-		if m.NodeKey != nil {
-			own[*m.NodeKey] = idx
-		} else if m.Scope != nil {
-			collectScopeOwnership(*m.Scope, idx, own)
-		}
+		collectMemberOwnership(m, idx, own)
 	}
 }
 

@@ -152,12 +152,6 @@ type Outlet[V Value] interface {
 	SetOutletAddress(addr address.Address)
 }
 
-// NopFlow implements Flow and does nothing.
-type NopFlow struct{}
-
-// Flow implements Flow.
-func (NopFlow) Flow(signal.Context, ...Option) {}
-
 // Drain drains the provided Outlet.
 func Drain[V Value](out Outlet[V]) {
 	for range out.Outlet() {

@@ -52,7 +52,7 @@ import {
   createTestClient,
   FAST_RETRY,
   newCalculatedChannel,
-  newIndexedPair,
+  newStoredChannel,
   newVirtualBoolChannel,
   newVirtualChannel,
   RECONCILE_RETRY,
@@ -72,6 +72,29 @@ const write = async (ch: channel.Channel, values: number[]): Promise<void> => {
 };
 
 describe("Streamer", () => {
+  it("should give a sample the stamp that the Core streams after it", async () => {
+    const source = await newStoredChannel(client);
+    const data = await newStoredChannel(client);
+    const start = TimeStamp.now();
+    const stamps = [0, 1, 2].map((i) => start.add(TimeSpan.milliseconds(i)));
+    await using sourceWriter = await client.openWriter({ start, channels: source.key });
+    await sourceWriter.write({ time: stamps.slice(0, 1), [source.key]: [0] });
+    await sourceWriter.commit();
+    await using writer = await client.openWriter({
+      start,
+      channels: data.key,
+      timeOf: source.key,
+    });
+    await using streamer = await client.openStreamer(data.key);
+    await writer.write(data.key, [1, 2, 3]);
+    const frame = new framer.Frame();
+    frame.push(await streamer.read());
+    expect(Array.from(frame.get(data.key))).toEqual([1, 2, 3]);
+    await sourceWriter.write({ time: stamps.slice(1), [source.key]: [0, 0] });
+    frame.push(await streamer.read());
+    expect(Array.from(frame.time(data.key))).toEqual(stamps.map((s) => s.valueOf()));
+  });
+
   describe("standard", () => {
     test("happy path", async () => {
       const ch = await newVirtualChannel(client);
@@ -94,7 +117,7 @@ describe("Streamer", () => {
      * to a and b.
      */
     const streamMixed = async (
-      lookups: string[],
+      lookups: channel.Lookup[],
       a: channel.Channel,
       b: channel.Channel,
     ): Promise<framer.Frame> => {
@@ -124,7 +147,7 @@ describe("Streamer", () => {
     test("should key each column by key when the first lookup is a key", async () => {
       const a = await newVirtualChannel(client);
       const { ch: b, path } = await createInFolder();
-      const fr = await streamMixed([String(a.key), path], a, b);
+      const fr = await streamMixed([a.key, path], a, b);
       expect(Array.from(fr.get(a.key))).toEqual([1]);
       expect(Array.from(fr.get(b.key))).toEqual([2]);
     });
@@ -132,7 +155,7 @@ describe("Streamer", () => {
     test("should label each column by text when the first lookup is a path, and a key lookup by its channel's path", async () => {
       const a = await newVirtualChannel(client);
       const { ch: b, path } = await createInFolder();
-      const fr = await streamMixed([a.name, String(b.key)], a, b);
+      const fr = await streamMixed([a.name, b.key], a, b);
       expect(Array.from(fr.get(a.name))).toEqual([1]);
       expect(Array.from(fr.get(path))).toEqual([2]);
     });
@@ -235,14 +258,16 @@ describe("Streamer", () => {
       const after = TimeStamp.now().add(skew);
       expect(series.timeRange.start.beforeEq(after)).toBe(true);
     });
-    test("should deliver series stamped with the index's time range", async () => {
-      const channels = await newIndexedPair(client);
-      const [index, data] = channels;
-      const streamer = await client.openStreamer(channels.map((c) => c.key));
-      const writer = await client.openWriter({ start: TimeStamp.seconds(1), channels });
+    test("should deliver series stamped with the time range of its samples", async () => {
+      const data = await newStoredChannel(client);
+      const streamer = await client.openStreamer(data.key);
+      const writer = await client.openWriter({
+        start: TimeStamp.seconds(1),
+        channels: data,
+      });
       try {
         await writer.write({
-          [index.key]: secondsLinspace(1, 3),
+          time: secondsLinspace(1, 3),
           [data.key]: new Float64Array([1, 2, 3]),
         });
       } finally {
@@ -252,7 +277,7 @@ describe("Streamer", () => {
       const expected = TimeStamp.seconds(1).range(
         TimeStamp.seconds(3).add(TimeSpan.nanoseconds(1)),
       );
-      expect(fr.get(index.key).series[0].timeRange?.equals(expected)).toBe(true);
+      expect(fr.time(data.key).series[0].timeRange?.equals(expected)).toBe(true);
       expect(fr.get(data.key).series[0].timeRange?.equals(expected)).toBe(true);
       streamer.close();
     });
@@ -565,23 +590,9 @@ describe("Streamer", () => {
 
     describe("calculations", () => {
       test("basic calculated channel streaming", async () => {
-        const timeChannel = await client.channels.create({
-          name: id.create(),
-          isIndex: true,
-          dataType: DataType.TIMESTAMP,
-        });
-
-        const [channelA, channelB] = await client.channels.create([
-          {
-            name: id.create(),
-            dataType: DataType.FLOAT64,
-            index: timeChannel.key,
-          },
-          {
-            name: id.create(),
-            dataType: DataType.FLOAT64,
-            index: timeChannel.key,
-          },
+        const [channelA, channelB] = await Promise.all([
+          newStoredChannel(client),
+          newStoredChannel(client),
         ]);
 
         const calcChannel = await newCalculatedChannel(
@@ -595,13 +606,13 @@ describe("Streamer", () => {
         const startTime = TimeStamp.now();
         const writer = await client.openWriter({
           start: startTime,
-          channels: [timeChannel.key, channelA.key, channelB.key],
+          channels: [channelA.key, channelB.key],
         });
 
         try {
           // Write test values - each source gets 2.5 so sum should be 5.0
           await writer.write({
-            [timeChannel.key]: [startTime],
+            time: [startTime],
             [channelA.key]: new Float64Array([2.5]),
             [channelB.key]: new Float64Array([2.5]),
           });
@@ -616,18 +627,57 @@ describe("Streamer", () => {
         }
       });
 
-      test("calculated channel with constant", async () => {
-        const timeChannel = await client.channels.create({
-          name: id.create(),
-          isIndex: true,
-          dataType: DataType.TIMESTAMP,
-        });
+      it.each([0, 60])(
+        "should stream each stamp once beside a calculation at a throttle of %i",
+        async (rate) => {
+          const data = await newStoredChannel(client);
+          const calc = await newCalculatedChannel(client, `return ${data.name} * 2`);
+          const nested = await newCalculatedChannel(client, `return ${calc.name} + 1`);
+          const streamer = await client.openStreamer({
+            channels: [data.key, calc.key, nested.key],
+            throttleRate: rate,
+          });
+          const start = TimeStamp.now();
+          const writer = await client.openWriter({ start, channels: data.key });
+          const COUNT = 50;
+          const stampOf = (sample: number): bigint =>
+            start.add(TimeSpan.seconds(sample)).valueOf();
+          const stamps: bigint[] = [];
+          let last = -1;
+          try {
+            for (let i = 0; i < COUNT; i++) {
+              await writer.write({
+                time: [start.add(TimeSpan.seconds(i))],
+                [data.key]: new Float64Array([i]),
+              });
+              await sleep.sleep(TimeSpan.milliseconds(2));
+            }
+            while (last < COUNT - 1) {
+              const frame = await streamer.read();
+              if (frame.get(data.key).length > 0)
+                stamps.push(...(Array.from(frame.time(data.key)) as bigint[]));
+              for (const [key, sampleOf] of [
+                [calc.key, (v: number) => v / 2],
+                [nested.key, (v: number) => (v - 1) / 2],
+              ] as const) {
+                const values = Array.from(frame.get(key)).map(Number);
+                if (values.length === 0) continue;
+                expect(Array.from(frame.time(key))).toEqual(
+                  values.map((v) => stampOf(sampleOf(v))),
+                );
+                if (key === nested.key) last = sampleOf(values[values.length - 1]);
+              }
+            }
+            expect(stamps).toEqual(Array.from({ length: COUNT }, (_, i) => stampOf(i)));
+          } finally {
+            await writer.close();
+            streamer.close();
+          }
+        },
+      );
 
-        const baseChannel = await client.channels.create({
-          name: id.create(),
-          dataType: DataType.FLOAT64,
-          index: timeChannel.key,
-        });
+      test("calculated channel with constant", async () => {
+        const baseChannel = await newStoredChannel(client);
 
         const calcChannel = await newCalculatedChannel(
           client,
@@ -640,7 +690,7 @@ describe("Streamer", () => {
         const startTime = TimeStamp.now();
         const writer = await client.openWriter({
           start: startTime,
-          channels: [timeChannel.key, baseChannel.key],
+          channels: [baseChannel.key],
         });
 
         try {
@@ -651,7 +701,7 @@ describe("Streamer", () => {
           ];
 
           await writer.write({
-            [timeChannel.key]: timestamps,
+            time: timestamps,
             [baseChannel.key]: new Float64Array([1, 2, 3]),
           });
 
@@ -665,21 +715,14 @@ describe("Streamer", () => {
       });
 
       test("calculated channel with multiple operations", async () => {
-        const timeChannel = await client.channels.create({
-          name: id.create(),
-          isIndex: true,
-          dataType: DataType.TIMESTAMP,
-        });
-
-        const names = [id.create(), id.create()];
-        const [channelA, channelB] = await client.channels.create([
-          { name: names[0], dataType: DataType.FLOAT64, index: timeChannel.key },
-          { name: names[1], dataType: DataType.FLOAT64, index: timeChannel.key },
+        const [channelA, channelB] = await Promise.all([
+          newStoredChannel(client),
+          newStoredChannel(client),
         ]);
 
         const calcChannel = await newCalculatedChannel(
           client,
-          `return (${names[0]} * 2) + (${names[1]} / 2)`,
+          `return (${channelA.name} * 2) + (${channelB.name} / 2)`,
         );
 
         const streamer = await client.openStreamer(calcChannel.key);
@@ -688,12 +731,12 @@ describe("Streamer", () => {
         const startTime = TimeStamp.now();
         const writer = await client.openWriter({
           start: startTime,
-          channels: [timeChannel.key, channelA.key, channelB.key],
+          channels: [channelA.key, channelB.key],
         });
 
         try {
           await writer.write({
-            [timeChannel.key]: [startTime],
+            time: [startTime],
             [channelA.key]: new Float64Array([2.0]), // Will be multiplied by 2 = 4.0
             [channelB.key]: new Float64Array([4.0]), // Will be divided by 2 = 2.0
           });

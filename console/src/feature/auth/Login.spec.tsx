@@ -325,6 +325,14 @@ describe("Auth login", () => {
     expect(screen.queryByText(ALPHA.name)).toBeNull();
   });
 
+  it("should name the Core and its address above the credentials", async () => {
+    await renderLogin();
+    fireEvent.click(await screen.findByText(BETA.name));
+    await screen.findByLabelText(USERNAME_LABEL);
+    expect(screen.getByText(BETA.name)).toBeTruthy();
+    expect(screen.getByText(`${BETA.host}:${BETA.port}`)).toBeTruthy();
+  });
+
   it("should keep the password form when the Core accepts passwords", async () => {
     let served!: () => void;
     const answered = new Promise<void>((resolve) => (served = resolve));
@@ -875,8 +883,10 @@ describe("Auth login", () => {
       await redeemWithPassword();
       await vi.waitFor(() => expect(server.held).toBe(1));
       expect(getBySelector(container, BACK).getAttribute("aria-disabled")).toBe("true");
-      expect(findButton("Log in with company-sso").getAttribute("aria-disabled")).toBe(
-        "true",
+      await vi.waitFor(() =>
+        expect(
+          findButton("Log in with company-sso").getAttribute("aria-disabled"),
+        ).toBe("true"),
       );
       fireEvent.click(getBySelector(container, BACK));
       hold.release();

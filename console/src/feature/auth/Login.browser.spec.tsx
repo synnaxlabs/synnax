@@ -90,7 +90,7 @@ const buttonOf = (text: string): HTMLElement => {
   return button;
 };
 
-const renderLogin = async () => {
+const renderCores = async () => {
   const { wrapper, store } = await createSessionConsoleWrapper({
     client: null,
     preloadedState: {
@@ -108,7 +108,13 @@ const renderLogin = async () => {
     </Auth.Guard>,
     { wrapper },
   );
-  fireEvent.click(await screen.findByText(CORE.name));
+  await screen.findByText(CORE.name);
+  return store;
+};
+
+const renderLogin = async () => {
+  const store = await renderCores();
+  fireEvent.click(screen.getByText(CORE.name));
   return store;
 };
 
@@ -124,6 +130,22 @@ describe("auth/Login", () => {
       expect(store.getState().core.cores[CORE.key].lastLogin).toBeDefined(),
     );
     expect(store.getState().core.selected).toBe(CORE.key);
+  });
+
+  it.each([
+    ["a tall window", 800],
+    ["a window too short for the card", 600],
+  ])("should keep the card's height from the Cores to the form in %s", async (_, h) => {
+    const { innerWidth, innerHeight } = window;
+    await page.viewport(1280, h);
+    onTestFinished(async () => await page.viewport(innerWidth, innerHeight));
+    serveProviders([]);
+    await renderCores();
+    const height = cardHeight();
+    expect(height).toBeLessThan(h);
+    fireEvent.click(screen.getByText(CORE.name));
+    await screen.findByText("I have an invite code");
+    await vi.waitFor(() => expect(cardHeight()).toBeCloseTo(height, 0));
   });
 
   it("should scroll many providers in a window of three whole buttons", async () => {

@@ -23,7 +23,11 @@ get samples as they arrive, [stream data](/reference/client/stream-data).
 Give `read` a time range and one or more channels. The time range includes its start and
 excludes its end, as [Time types](/reference/client/time-types#timerange) shows.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -42,10 +46,12 @@ temperature = client.read(tr, "temperature")
 print(temperature.to_numpy())
 
 # A list of channels gives a Frame.
-frame = client.read(tr, ["time", "temperature", "pressure"])
-# The columns are the channel names, in the order you request them. The index is the
-# UTC timestamps of "time", which is not a column.
+frame = client.read(tr, ["temperature", "pressure"])
+# The columns are the channel names, in the order you request them. The index, "time",
+# is the UTC timestamps of the samples.
 df = frame.to_df()
+# The timestamps of one channel.
+stamps = frame.time("temperature")
 ```
 
 A channel that you retrieved also has `read`:
@@ -72,8 +78,10 @@ const temperature = await client.read(tr, "temperature");
 console.log(Array.from(temperature));
 
 // A list of channels gives a Frame.
-const frame = await client.read(tr, ["time", "temperature", "pressure"]);
+const frame = await client.read(tr, ["temperature", "pressure"]);
 const pressure = frame.get("pressure");
+// The timestamps of one channel.
+const stamps = frame.time("pressure");
 ```
 
 A channel that you retrieved also has `read`:
@@ -89,17 +97,20 @@ const samples = await channel.read(tr);
 
 A list of channels always gives a `Frame`, even a list of one channel. When a channel
 has no data in the time range, one channel gives an empty `MultiSeries`, and a list
-gives an empty series for that channel. In Python, a list also reads the index channel
-of each channel that you leave out, after the channels that you request, so `to_df` can
-index the rows by time. A `min_max` read does not. In Python, a frame that you read by
-key also finds a channel by its name. To work with the result, see
+gives an empty series for that channel. In Python, `to_df` indexes the rows by time. For
+a `min_max` read, it numbers them instead. In Python, a frame that you read by key also
+finds a channel by its name. To work with the result, see
 [Series and frames](/reference/client/series-and-frames).
 
 <Divider.Divider x />
 
 ## Read the latest samples
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -127,7 +138,7 @@ To read the newest or oldest samples of a time range, give `latest` or `earliest
 `read`:
 
 ```typescript
-const newest = await client.read(tr, ["time", "temperature"], { latest: 10 });
+const newest = await client.read(tr, ["temperature"], { latest: 10 });
 ```
 
   </Fragment>
@@ -148,20 +159,24 @@ a plot or a quick check.
 | Stride    | Every `factor`-th sample of each channel.    | `read`, iterators, and exports |
 | Limit     | About `point_limit` points for each channel. | `read` and iterators           |
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
 
   <Fragment slot="python">
 
 ```python
 # Every 10th sample.
 frame = client.read(
-    tr, ["time", "temperature"], reduction=sy.StrideReduction(factor=10)
+    tr, ["temperature"], reduction=sy.StrideReduction(factor=10)
 )
 
 # About 2,000 points: the lowest and highest sample of each group.
 frame = client.read(
     tr,
-    ["time", "temperature"],
+    ["temperature"],
     reduction=sy.LimitReduction(aggregation="min_max", point_limit=2_000),
 )
 ```
@@ -172,12 +187,12 @@ frame = client.read(
 
 ```typescript
 // Every 10th sample.
-const strided = await client.read(tr, ["time", "temperature"], {
+const strided = await client.read(tr, ["temperature"], {
   reduction: { variant: "stride", factor: 10 },
 });
 
 // About 2,000 points: the lowest and highest sample of each group.
-const limited = await client.read(tr, ["time", "temperature"], {
+const limited = await client.read(tr, ["temperature"], {
   reduction: { variant: "limit", aggregation: "min_max", pointLimit: 2_000 },
 });
 ```
@@ -202,7 +217,11 @@ A limit does not reduce string, JSON, UUID, or bytes channels.
 
 The Core writes the CSV file, so your code never holds the whole export in memory:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "To export a CSV file in the Console, see Export data under Ranges.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -245,8 +264,7 @@ front of it, as in `'=x` or `'-flow`. Code that reads the file must remove that 
 [Export a range](/reference/ranges/export) for the full rule.
 
 To export fewer samples, give a stride as the `reduction`. An export does not take a
-limit. A channel with no index channel, such as a virtual channel, makes the export
-fail.
+limit. A virtual channel stores no samples, so it makes the export fail.
 
 <Divider.Divider x />
 
@@ -254,7 +272,11 @@ fail.
 
 Export samples to an NI TDMS file:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "To export a TDMS file in the Console, see Export data under Ranges.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -285,7 +307,7 @@ channels. An index channel that you give has no channel of its own: its timestam
 in the `time` channel. A float channel holds NaN where it has no sample, and NI tools
 read NaN as no value. Each channel of a different data type gets a group of its own,
 with a `time` channel of the timestamps of its samples, then the samples. Reductions and
-channels with no index work as in a [CSV export](#export-to-csv).
+virtual channels work as in a [CSV export](#export-to-csv).
 
 <Divider.Divider x />
 
@@ -294,12 +316,16 @@ channels with no index work as in a [CSV export](#export-to-csv).
 An iterator reads a time range in chunks, so your code holds one chunk in memory at a
 time:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
 
   <Fragment slot="python">
 
 ```python
-with client.open_iterator(tr, ["time", "temperature"]) as iterator:
+with client.open_iterator(tr, ["temperature"]) as iterator:
     for frame in iterator:
         print(len(frame["temperature"]))
 ```
@@ -311,7 +337,7 @@ The `with` block closes the iterator, also when the code raises an error.
   <Fragment slot="typescript">
 
 ```typescript
-await using iterator = await client.openIterator(tr, ["time", "temperature"]);
+await using iterator = await client.openIterator(tr, ["temperature"]);
 for await (const frame of iterator) {
   console.log(frame.get("temperature").length);
 }
@@ -329,12 +355,16 @@ block.
 Each chunk holds up to 100,000 samples of each channel by default. Set the chunk size
 when you open the iterator:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
 
   <Fragment slot="python">
 
 ```python
-iterator = client.open_iterator(tr, ["time", "temperature"], chunk_size=10_000)
+iterator = client.open_iterator(tr, ["temperature"], chunk_size=10_000)
 ```
 
   </Fragment>
@@ -342,7 +372,7 @@ iterator = client.open_iterator(tr, ["time", "temperature"], chunk_size=10_000)
   <Fragment slot="typescript">
 
 ```typescript
-const iterator = await client.openIterator(tr, ["time", "temperature"], {
+const iterator = await client.openIterator(tr, ["temperature"], {
   chunkSize: 10_000,
 });
 ```
@@ -371,12 +401,16 @@ a frame.
 With `sy.AUTO_SPAN` as the span, `next` and `prev` read one chunk. In TypeScript, the
 span is optional, and one chunk is the default.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
 
   <Fragment slot="python">
 
 ```python
-with client.open_iterator(tr, ["time", "temperature"]) as iterator:
+with client.open_iterator(tr, ["temperature"]) as iterator:
     iterator.seek_first()
     while iterator.next(sy.TimeSpan.MINUTE):
         print(iterator.value["temperature"].to_numpy().mean())
@@ -389,7 +423,7 @@ with client.open_iterator(tr, ["time", "temperature"]) as iterator:
 ```typescript
 import { TimeSpan } from "@synnaxlabs/client";
 
-await using iterator = await client.openIterator(tr, ["time", "temperature"]);
+await using iterator = await client.openIterator(tr, ["temperature"]);
 await iterator.seekFirst();
 while (await iterator.next(TimeSpan.MINUTE))
   console.log(iterator.value.get("temperature").length);
@@ -409,7 +443,7 @@ TypeScript.
 methods as `open_iterator`, and you await each method:
 
 ```python
-async with await client.open_async_iterator(tr, ["time", "temperature"]) as iterator:
+async with await client.open_async_iterator(tr, ["temperature"]) as iterator:
     async for frame in iterator:
         print(len(frame["temperature"]))
 ```
@@ -423,7 +457,11 @@ Another task can close the iterator while a loop reads it. The loop then raises
 
 ### Iterator options
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The Console plots samples and does not give them to code.",
+  }}
+>
 
   <Fragment slot="python">
 

@@ -41,8 +41,6 @@ const brokerTable = string(resource.TypeMqttBroker)
 
 // brokerBinding is one channel field of a broker.
 type brokerBinding struct {
-	// index is true when the field holds an index channel.
-	index bool
 	// set binds the field to k, and each other channel of its binding to a spare.
 	set func(b *broker.Broker, k channel.Key)
 	// ref is the name of the reference that holds the field.
@@ -59,21 +57,19 @@ func newBroker(rk rack.Key) broker.Broker {
 	return b
 }
 
-func plainRead(index, ch channel.Key) broker.Read {
+func plainRead(ch channel.Key) broker.Read {
 	return broker.Read{Variant: broker.PlainRead{
 		Topic:   "plant/tc",
 		Message: uuid.New(),
-		Index:   index,
 		Channel: ch,
 	}}
 }
 
-func sparkplugRead(index, ch channel.Key) broker.Read {
+func sparkplugRead(ch channel.Key) broker.Read {
 	return broker.Read{Variant: broker.SparkplugRead{
 		Group:    "plant",
 		EdgeNode: "edge",
 		Tag:      "tc",
-		Index:    index,
 		Channel:  ch,
 	}}
 }
@@ -102,25 +98,16 @@ var _ = Describe(
 	ContinueOnFailure,
 	func() {
 		var (
-			n         testutil.Node
-			l         *service.Layer
-			rk        rack.Rack
-			spareIdx  channel.Key
-			spareData channel.Key
+			n  testutil.Node
+			l  *service.Layer
+			rk rack.Rack
 		)
-		newChannel := func(ctx SpecContext, index bool) channel.Key {
+		newChannel := func(ctx SpecContext) channel.Key {
 			GinkgoHelper()
 			c := channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
-			}
-			if index {
-				c = channel.Channel{
-					Name:     UniqueChannelName(),
-					DataType: telem.TimestampT,
-					IsIndex:  true,
-				}
 			}
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.Channel.NewWriter(tx).Create(ctx, &c)
@@ -180,37 +167,19 @@ var _ = Describe(
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.Rack.NewWriter(tx).Create(ctx, &rk)
 			})).To(Succeed())
-			spareIdx = newChannel(ctx, true)
-			spareData = newChannel(ctx, false)
 		})
 
 		bindings := []TableEntry{
-			Entry("the index of a plain read", brokerBinding{
-				index: true,
-				set: func(b *broker.Broker, k channel.Key) {
-					b.Reads = []broker.Read{plainRead(k, spareData)}
-				},
-				ref: "reads.index",
-				dir: channel.DirectionWrite,
-			}),
 			Entry("the channel of a plain read", brokerBinding{
 				set: func(b *broker.Broker, k channel.Key) {
-					b.Reads = []broker.Read{plainRead(spareIdx, k)}
+					b.Reads = []broker.Read{plainRead(k)}
 				},
 				ref: "reads.channel",
 				dir: channel.DirectionWrite,
 			}),
-			Entry("the index of a Sparkplug read", brokerBinding{
-				index: true,
-				set: func(b *broker.Broker, k channel.Key) {
-					b.Reads = []broker.Read{sparkplugRead(k, spareData)}
-				},
-				ref: "reads.index",
-				dir: channel.DirectionWrite,
-			}),
 			Entry("the channel of a Sparkplug read", brokerBinding{
 				set: func(b *broker.Broker, k channel.Key) {
-					b.Reads = []broker.Read{sparkplugRead(spareIdx, k)}
+					b.Reads = []broker.Read{sparkplugRead(k)}
 				},
 				ref: "reads.channel",
 				dir: channel.DirectionWrite,
@@ -252,7 +221,7 @@ var _ = Describe(
 			"Should refuse the delete of a channel that a broker binds, name the "+
 				"broker, and list the broker in the uses of the channel",
 			func(ctx SpecContext, bb brokerBinding) {
-				k := newChannel(ctx, bb.index)
+				k := newChannel(ctx)
 				b := newBroker(rk.Key)
 				bb.set(&b, k)
 				Expect(create(ctx, b)).To(Succeed())
@@ -269,7 +238,7 @@ var _ = Describe(
 			"Should link a broker to each channel that it binds as a use, never as a "+
 				"place",
 			func(ctx SpecContext, bb brokerBinding) {
-				k := newChannel(ctx, bb.index)
+				k := newChannel(ctx)
 				b := newBroker(rk.Key)
 				bb.set(&b, k)
 				Expect(create(ctx, b)).To(Succeed())
@@ -296,7 +265,7 @@ var _ = Describe(
 		DescribeTable(
 			"Should refuse a broker that binds a deleted channel, and store nothing",
 			func(ctx SpecContext, bb brokerBinding) {
-				k := newChannel(ctx, bb.index)
+				k := newChannel(ctx)
 				Expect(deleteChannel(ctx, k)).To(Succeed())
 				b := newBroker(rk.Key)
 				bb.set(&b, k)
@@ -315,7 +284,7 @@ var _ = Describe(
 			"Should refuse an edit that binds a deleted channel, and keep the stored "+
 				"bindings",
 			func(ctx SpecContext, bb brokerBinding) {
-				k := newChannel(ctx, bb.index)
+				k := newChannel(ctx)
 				Expect(deleteChannel(ctx, k)).To(Succeed())
 				b := newBroker(rk.Key)
 				Expect(create(ctx, b)).To(Succeed())
@@ -350,9 +319,9 @@ var _ = Describe(
 
 		It("Should list one use for each direction of a channel that a broker reads "+
 			"and writes", func(ctx SpecContext) {
-			k := newChannel(ctx, false)
+			k := newChannel(ctx)
 			b := newBroker(rk.Key)
-			b.Reads = []broker.Read{plainRead(spareIdx, k)}
+			b.Reads = []broker.Read{plainRead(k)}
 			b.Writes = []broker.Write{plainWrite(k)}
 			Expect(create(ctx, b)).To(Succeed())
 			holder := gorp.NewTarget(brokerTable, b.Key)
@@ -366,7 +335,7 @@ var _ = Describe(
 			"Should free the channel that an edit unbinds, and refuse the delete of "+
 				"the channel that it binds instead",
 			func(ctx SpecContext) {
-				before, after := newChannel(ctx, false), newChannel(ctx, false)
+				before, after := newChannel(ctx), newChannel(ctx)
 				b := newBroker(rk.Key)
 				b.Writes = []broker.Write{plainWrite(before)}
 				Expect(create(ctx, b)).To(Succeed())
@@ -384,10 +353,9 @@ var _ = Describe(
 
 		It("Should free each channel of the bindings that an edit removes",
 			func(ctx SpecContext) {
-				idx, data, cmd := newChannel(ctx, true), newChannel(ctx, false),
-					newChannel(ctx, false)
+				data, cmd := newChannel(ctx), newChannel(ctx)
 				b := newBroker(rk.Key)
-				b.Reads = []broker.Read{sparkplugRead(idx, data)}
+				b.Reads = []broker.Read{sparkplugRead(data)}
 				b.EdgeCommands = []broker.EdgeCommand{{
 					Group:    "plant",
 					EdgeNode: "core",
@@ -402,14 +370,14 @@ var _ = Describe(
 					"edge_commands",
 					[]broker.EdgeCommand{},
 				)).To(Succeed())
-				for _, k := range []channel.Key{data, idx, cmd} {
+				for _, k := range []channel.Key{data, cmd} {
 					Expect(deleteChannel(ctx, k)).To(Succeed())
 				}
 			})
 
 		It("Should keep the bindings of an edit whose transaction aborts",
 			func(ctx SpecContext) {
-				before, after := newChannel(ctx, false), newChannel(ctx, false)
+				before, after := newChannel(ctx), newChannel(ctx)
 				b := newBroker(rk.Key)
 				b.Writes = []broker.Write{plainWrite(before)}
 				Expect(create(ctx, b)).To(Succeed())
@@ -434,7 +402,7 @@ var _ = Describe(
 
 		It("Should refuse the delete of a channel that a broker binds in the same "+
 			"transaction", func(ctx SpecContext) {
-			k := newChannel(ctx, false)
+			k := newChannel(ctx)
 			b := newBroker(rk.Key)
 			b.Writes = []broker.Write{plainWrite(k)}
 			err := n.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -447,20 +415,19 @@ var _ = Describe(
 		})
 
 		It("Should free the channels of a deleted broker", func(ctx SpecContext) {
-			idx, data := newChannel(ctx, true), newChannel(ctx, false)
+			data := newChannel(ctx)
 			b := newBroker(rk.Key)
-			b.Reads = []broker.Read{plainRead(idx, data)}
+			b.Reads = []broker.Read{plainRead(data)}
 			Expect(create(ctx, b)).To(Succeed())
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return l.MQTT.Brokers.NewWriter(tx).Delete(ctx, b.Key)
 			})).To(Succeed())
 			Expect(deleteChannel(ctx, data)).To(Succeed())
-			Expect(deleteChannel(ctx, idx)).To(Succeed())
 		})
 
 		It("Should offer only cancel for a broker in the plan of a delete of its "+
 			"channel, and refuse the delete", func(ctx SpecContext) {
-			k := newChannel(ctx, false)
+			k := newChannel(ctx)
 			b := newBroker(rk.Key)
 			b.Writes = []broker.Write{plainWrite(k)}
 			Expect(create(ctx, b)).To(Succeed())
@@ -512,11 +479,7 @@ var _ = Describe("Check: MQTT brokers stored before their channel references", f
 			DataType: telem.TimestampT,
 			IsIndex:  true,
 		}
-		data := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.Float32T,
-			Virtual:  true,
-		}
+		data := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
 		folder := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
 		dead := channel.Channel{
 			Name:     UniqueChannelName(),
@@ -533,6 +496,7 @@ var _ = Describe("Check: MQTT brokers stored before their channel references", f
 			if err := cw.Create(ctx, &idx); err != nil {
 				return err
 			}
+			data.LocalIndex = idx.LocalKey
 			if err := cw.Create(ctx, &data); err != nil {
 				return err
 			}
@@ -562,7 +526,7 @@ var _ = Describe("Check: MQTT brokers stored before their channel references", f
 		Expect(first.Close(ctx)).To(Succeed())
 
 		b := newBroker(rk.Key)
-		b.Reads = []broker.Read{plainRead(idx.Key(), data.Key())}
+		b.Reads = []broker.Read{plainRead(data.Key())}
 		b.Writes = []broker.Write{plainWrite(dead.Key())}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return gorp.WrapWriter[broker.Key, *broker.Broker](tx).Set(ctx, &b)
@@ -575,7 +539,11 @@ var _ = Describe("Check: MQTT brokers stored before their channel references", f
 			})
 		}
 		expectRestricted(deleteChannel(data.Key()), b.Key, "reads.channel")
-		expectRestricted(deleteChannel(idx.Key()), b.Key, "reads.index")
+		Expect(deleteChannel(idx.Key())).To(MatchError(gorp.RestrictError{
+			Target:    gorp.NewTarget("channel", idx.Key()),
+			Holder:    gorp.NewTarget("channel", data.Key()),
+			Reference: "index",
+		}))
 
 		live := channel.Channel{
 			Name:     dead.Name,

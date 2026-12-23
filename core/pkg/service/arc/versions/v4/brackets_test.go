@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -266,7 +267,7 @@ median3(pt_1, pt_2, pt_3) -> tank_pt`)
 			root := symboltestutil.NewRoot(nil, channels...)
 			parsed := MustSucceed(text.Parse(text.Text{Raw: got}))
 			ir, diags := text.Analyze(ctx, parsed, root)
-			Expect(diags.Ok()).To(BeTrue(), diags.String())
+			Expect(diags).To(HaveNoDiagnostics())
 			MustSucceed(compiler.Compile(ctx, ir))
 		})
 
@@ -333,7 +334,7 @@ median3(pt_1, pt_2, pt_3) -> tank_pt`)
 	DescribeTable("Should lex names as a Core with dashed names did",
 		func(old, want string) {
 			cfg := parser.Config{AllowDashedNames: true}
-			got := v4.SwapBrackets(old, cfg)
+			got := v4.SwapBrackets(old)
 			Expect(got).To(Equal(want))
 			MustSucceed(parser.Parse(got, cfg))
 		},
@@ -348,7 +349,9 @@ median3(pt_1, pt_2, pt_3) -> tank_pt`)
 		Entry("dashed call",
 			"tank-pt -> my-fn{k=2.0} -> out",
 			"tank-pt -> my-fn(k=2.0) -> out"),
-		Entry("dashed expression call", "my-fn(x) -> out", "(my-fn(x)) -> out"),
+		Entry("dashed expression call",
+			"func my-fn(x f64) f64 {\n    return x\n}\nmy-fn(x) -> out",
+			"func my-fn() {x f64} f64 {\n    return x\n}\n(my-fn(x)) -> out"),
 		Entry("spaced subtraction",
 			"func f(a f64, b f64) f64 {\n    return a - b\n}",
 			"func f() {a f64, b f64} f64 {\n    return a - b\n}"),
@@ -406,7 +409,7 @@ func analyzeAndCompile(ctx SpecContext, src string) ir.IR {
 	)
 	parsed := MustSucceed(text.Parse(text.Text{Raw: src}))
 	program, diags := text.Analyze(ctx, parsed, root)
-	Expect(diags.Ok()).To(BeTrue(), diags.String())
+	Expect(diags).To(HaveNoDiagnostics())
 	MustSucceed(compiler.Compile(ctx, program))
 	return program
 }

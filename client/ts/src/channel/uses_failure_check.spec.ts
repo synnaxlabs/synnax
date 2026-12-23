@@ -91,6 +91,7 @@ const createFake = async () => {
       unary,
       file: new HTTPClient({ endpoint: coreURL, codec: binary.JSON_CODEC }),
       retrieveChannels: async () => [],
+      retrieveTopLevel: async () => [],
     }),
     unary,
     writer: new channel.Writer(unary),
