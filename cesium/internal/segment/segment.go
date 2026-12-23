@@ -216,7 +216,7 @@ func (s *Committed) Damage(
 ) (from int64, damaged, fullFailed bool, err error) {
 	rd.Reset()
 	tail := s.Length - s.Length%BlockSize
-	disk := s.FileOffset(s.Length) &^ (diskBlock - 1)
+	disk := (s.FileOffset(s.Length) - 1) &^ (diskBlock - 1)
 	if tail > 0 && disk < s.FileOffset(tail) {
 		err = rd.hold(r, *s, tail-BlockSize, tail, false)
 		if err == nil && s.Variable {
