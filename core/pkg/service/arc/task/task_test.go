@@ -6421,7 +6421,9 @@ var _ = Describe("Task", func() {
 				secondOutputs := openReader(ctx, secondOut, 6)
 				start := telem.Now()
 				sourceWriter, keys := openTimed(ctx, framer.WriterConfig{
-					Keys: channel.Keys{source.Key()}, Start: start,
+					Keys:             channel.Keys{source.Key()},
+					Start:            start,
+					EnableAutoCommit: new(false),
 				})
 				DeferClose(sourceWriter)
 				openOn := func(ch channel.Channel) func(values ...string) {
@@ -6430,7 +6432,7 @@ var _ = Describe("Task", func() {
 						Keys:           channel.Keys{ch.Key()},
 						TimeOf:         source.Key(),
 						Start:          start,
-						ControlSubject: control.Subject{Key: ch.Name},
+						ControlSubject: control.Subject{Key: ch.Name, Name: ch.Name},
 					}))
 					DeferClose(w)
 					return func(values ...string) {
