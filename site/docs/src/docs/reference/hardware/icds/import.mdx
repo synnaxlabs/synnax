@@ -235,21 +235,21 @@ Console, an error shows under "Failed to import ICD". Fix the file and import it
 
 <Problem.Item
   message={[
-    'row 1: missing required column "<column>": a table needs message, field, start_bit, and bit_length',
+    'row <N>: missing required column "<column>": a table needs message, field, start_bit, and bit_length',
   ]}
 >
-  <Problem.Cause>The first line does not name a required column.</Problem.Cause>
-  <Problem.Fix>Add the column to the first line.</Problem.Fix>
+  <Problem.Cause>The header line does not name a required column.</Problem.Cause>
+  <Problem.Fix>Add the column to the header line.</Problem.Fix>
 </Problem.Item>
 
 <Problem.Item
   message={[
-    'row 1: unknown column "<column>": expected message, id, extended, length, field, start_bit, bit_length, byte_order, kind, scale, offset, units, min, or max',
-    'row 1: duplicate column "<column>"',
+    'row <N>: unknown column "<column>": expected message, id, extended, length, field, start_bit, bit_length, byte_order, kind, scale, offset, units, min, or max',
+    'row <N>: duplicate column "<column>"',
   ]}
 >
   <Problem.Cause>
-    The first line names a column that Synnax does not know, or names a column twice.
+    The header line names a column that Synnax does not know, or names a column twice.
   </Problem.Cause>
   <Problem.Fix>Rename or remove the column.</Problem.Fix>
 </Problem.Item>
