@@ -156,6 +156,18 @@ func (c current) apply(
 				"update if it fails.",
 		)
 	}
+	out := &errWriter{w: w}
+	err := c.applyService(ctx, out, staged, to, replaced, timeout)
+	return errors.Combine(err, out.err)
+}
+
+// applyService is apply with a Core service. It writes its output to w.
+func (c current) applyService(
+	ctx context.Context,
+	w io.Writer,
+	staged, to, replaced string,
+	timeout time.Duration,
+) error {
 	if err := c.replaceService(w, staged, to, replaced); err != nil {
 		return err
 	}
@@ -392,6 +404,20 @@ func oldVersion(ctx context.Context, binary string) (string, error) {
 		return "", err
 	}
 	return binaryVersion(ctx, old)
+}
+
+// errWriter keeps the first write error of w and drops each later write. A failed print
+// then does not stop an update of the Core service or an undo half way.
+type errWriter struct {
+	w   io.Writer
+	err error
+}
+
+func (e *errWriter) Write(p []byte) (int, error) {
+	if e.err == nil {
+		_, e.err = e.w.Write(p)
+	}
+	return len(p), nil
 }
 
 func printLines(w io.Writer, lines ...string) error {

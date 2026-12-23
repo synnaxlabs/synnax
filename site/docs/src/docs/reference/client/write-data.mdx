@@ -517,9 +517,9 @@ With no `start`, the Core uses the current time.
 
 </Client.Tabs>
 
-The writer adds the index channel of `temperature` by itself. The timestamps include the
-time that a sample takes to reach the Core. For sensor data, send the time at which you
-read each sample.
+The Core stamps the samples when each write arrives, so a write holds no time. The
+timestamps include the time that a sample takes to reach the Core. For sensor data, send
+the time at which you read each sample.
 
 <Divider.Divider x />
 
@@ -575,9 +575,12 @@ read each sample.
 </Field.Item>
 
 <Field.Item name="time_groups" id="python-time-groups" type="list[list[str | int]]">
-  The channels that share their times, as a list of groups. Each data channel is in one
-  group, and a write holds all or none of the channels of a group. Without
-  `time_groups`, the channels of one index channel are a group.
+  The channels that share their times, as a list of groups. Each data channel with no
+  index channel is in one group, and a write holds all or none of the channels of a
+  group. A channel with an index channel that is in no group takes the times of its
+  index channel. Without `time_groups`, the channels of one index channel are a group,
+  and the channels with no index channel share one time, and a write can hold some of
+  them.
 </Field.Item>
 
 <Field.Item name="time_of" id="python-time-of" type="str | int">
@@ -689,9 +692,12 @@ read each sample.
 </Field.Item>
 
 <Field.Item name="timeGroups" id="typescript-time-groups" type="(string | number)[][]">
-  The channels that share their times, as a list of groups. Each data channel is in one
-  group, and a write holds all or none of the channels of a group. Without `timeGroups`,
-  the channels of one index channel are a group.
+  The channels that share their times, as a list of groups. Each data channel with no
+  index channel is in one group, and a write holds all or none of the channels of a
+  group. A channel with an index channel that is in no group takes the times of its
+  index channel. Without `timeGroups`, the channels of one index channel are a group,
+  and the channels with no index channel share one time, and a write can hold some of
+  them.
 </Field.Item>
 
 <Field.Item name="timeOf" id="typescript-time-of" type="string | number">
