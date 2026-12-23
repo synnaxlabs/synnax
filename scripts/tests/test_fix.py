@@ -160,7 +160,8 @@ class TestFix:
         repo.git("add", ".")
         assert repo.commit().returncode == 0
         repo.git("checkout", "-q", "branch")
-        repo.git("merge", "-q", "--no-commit", "main")
+        user = ("-c", "user.name=t", "-c", "user.email=t@t")
+        repo.git(*user, "merge", "-q", "--no-commit", "main")
         assert repo.fix("--staged").returncode == 0
         assert "Copyright" in repo.git("show", ":both.sh")
         assert not repo.header("ours.sh")

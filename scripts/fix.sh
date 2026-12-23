@@ -39,13 +39,18 @@ add_files() {
 STAGED=0
 if [ "${1:-}" = "--staged" ]; then
     STAGED=1
-    add_files < <(git diff --cached --name-only --diff-filter=ACMR -z)
-    if [ ${#FILES[@]} -gt 0 ] && git rev-parse --quiet --verify MERGE_HEAD > /dev/null
-    then
-        staged=("${FILES[@]}")
-        FILES=()
-        add_files < <(git --literal-pathspecs diff --cached --name-only \
-            --diff-filter=ACMR -z MERGE_HEAD -- "${staged[@]}")
+    if git rev-parse --quiet --verify MERGE_HEAD > /dev/null; then
+        # A path in both diffs comes out of the sort twice.
+        previous=""
+        while IFS= read -r -d '' f; do
+            [ "$f" = "$previous" ] && [ -f "$f" ] && FILES+=("$f")
+            previous=$f
+        done < <({
+            git diff --cached --name-only --diff-filter=ACMR -z HEAD
+            git diff --cached --name-only --diff-filter=ACMR -z MERGE_HEAD
+        } | LC_ALL=C sort -z)
+    else
+        add_files < <(git diff --cached --name-only --diff-filter=ACMR -z)
     fi
 elif [ $# -gt 0 ]; then
     for f in "$@"; do
