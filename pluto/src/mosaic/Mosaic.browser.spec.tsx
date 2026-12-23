@@ -72,6 +72,15 @@ const TabSource = (): ReactElement => {
   );
 };
 
+const startTabDrag = async (): Promise<Element> => {
+  fireEvent.dragStart(screen.getByTestId("drag-source"), DRAG);
+  return await waitFor(() => {
+    const shield = document.querySelector(`.${CSS.BE("mosaic", "shield")}`);
+    if (shield == null) throw new Error("the drop shield did not render");
+    return shield;
+  });
+};
+
 describe("Mosaic", () => {
   it("should keep its drop shield under an overlay above the mosaic", async () => {
     await renderThemed(
@@ -90,14 +99,32 @@ describe("Mosaic", () => {
         </Haul.Provider>
       </div>,
     );
-    fireEvent.dragStart(screen.getByTestId("drag-source"), DRAG);
-    await waitFor(() =>
-      expect(document.querySelector(`.${CSS.BE("mosaic", "shield")}`)).not.toBeNull(),
-    );
+    await startTabDrag();
     // The overlay sits over the leaf's content, below the tab strip.
     const overlay = screen.getByTestId("overlay");
     const rect = overlay.getBoundingClientRect();
     expect(document.elementFromPoint(rect.left + 10, rect.top + 5)).toBe(overlay);
+  });
+
+  it("should keep its drop shield over the content of a leaf", async () => {
+    await renderThemed(
+      <Haul.Provider>
+        <TabSource />
+        <Mosaic.Frame>
+          <Mosaic.Leaf nodeKey={1}>
+            <div data-testid="content" style={{ position: "relative", zIndex: 100 }}>
+              Content
+            </div>
+            <Mosaic.Shield />
+          </Mosaic.Leaf>
+        </Mosaic.Frame>
+      </Haul.Provider>,
+    );
+    const content = screen.getByTestId("content");
+    const { left, top } = content.getBoundingClientRect();
+    expect(document.elementFromPoint(left + 5, top + 5)).toBe(content);
+    const shield = await startTabDrag();
+    expect(document.elementFromPoint(left + 5, top + 5)).toBe(shield);
   });
 
   it("should not cover the canvas that draws under its leaves", async () => {
