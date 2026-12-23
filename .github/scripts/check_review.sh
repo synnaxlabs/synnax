@@ -16,7 +16,8 @@
 # request Dependabot opened and wrote every commit of passes without a review. A fork
 # also needs a signed contributor license agreement and a maintainer's approval of the
 # head. A pull request that Agent - Shepherd works on also needs an agent answer to each
-# review body from a person with write access. Exits non-zero only when the GitHub API fails.
+# review body from a person with write access. Exits non-zero only when the GitHub API
+# fails.
 
 # shellcheck disable=SC2016 # The GraphQL queries and jq programs use their variables.
 set -euo pipefail
