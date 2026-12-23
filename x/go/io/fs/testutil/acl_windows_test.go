@@ -64,22 +64,28 @@ var _ = Describe("LinkDir", func() {
 	})
 })
 
-var _ = Describe("DropBackupPrivilege", func() {
-	It("Should stop the process from reading past the access of a file", func() {
+var _ = Describe("DropBackupPrivileges", func() {
+	It("Should stop the process from opening past the access of a file", func() {
 		path := filepath.Join(GinkgoT().TempDir(), "closed")
 		Expect(os.WriteFile(path, nil, xfs.UserRW)).To(Succeed())
 		// Without an entry for OWNER RIGHTS, an owner can always read the owner.
 		SetDACL(path, "D:(D;;RC;;;OW)(D;;RC;;;WD)")
-		DropBackupPrivilege()
-		_, err := windows.CreateFile(
-			MustSucceed(windows.UTF16PtrFromString(path)),
-			windows.READ_CONTROL,
-			windows.FILE_SHARE_READ,
-			nil,
-			windows.OPEN_EXISTING,
-			windows.FILE_FLAG_BACKUP_SEMANTICS,
-			0,
-		)
-		Expect(err).To(MatchError(windows.ERROR_ACCESS_DENIED))
+		open := func() error {
+			h, err := windows.CreateFile(
+				MustSucceed(windows.UTF16PtrFromString(path)),
+				windows.READ_CONTROL,
+				windows.FILE_SHARE_READ,
+				nil,
+				windows.OPEN_EXISTING,
+				windows.FILE_FLAG_BACKUP_SEMANTICS,
+				0,
+			)
+			if err != nil {
+				return err
+			}
+			return windows.CloseHandle(h)
+		}
+		DropBackupPrivileges()
+		Expect(open()).To(MatchError(windows.ERROR_ACCESS_DENIED))
 	})
 })
