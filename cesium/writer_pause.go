@@ -39,6 +39,9 @@ type adaptive struct {
 	holder any
 	// pauses holds the pause count of each key of the group.
 	pauses map[ChannelKey]*pauses
+	// cut is true when the running write skipped each key of the group with samples in
+	// its frame.
+	cut bool
 	// skip is the predicate of the current call. While memo is true, call keeps the
 	// answers of skip in answers, which a declared group shares with the groups that
 	// moves made from it, so that a Write asks skip once for each key.
@@ -229,7 +232,11 @@ func (w *logWriter) lands(lk *logKey) bool {
 func (w *Writer) adaptFrame(fr Frame, skip func(ChannelKey) bool) (Frame, bool) {
 	adapts := false
 	for _, g := range w.groups {
-		if g.adapt != nil && !g.moved() {
+		if g.adapt == nil {
+			continue
+		}
+		g.adapt.cut = false
+		if !g.moved() {
 			adapts = true
 			clear(g.adapt.answers.asked)
 			clear(g.adapt.answers.skipped)
@@ -244,12 +251,20 @@ func (w *Writer) adaptFrame(fr Frame, skip func(ChannelKey) bool) (Frame, bool) 
 		if g.adapt == nil || ask == nil {
 			continue
 		}
+		lost, kept := false, false
 		for i, k := range fr.RawKeys() {
-			if _, ok := g.byKey[k]; ok && k != g.clock && !fr.ShouldExcludeRaw(i) &&
-				ask(k) {
-				w.excluded = append(w.excluded, k)
+			_, ok := g.byKey[k]
+			if !ok || k == g.clock || fr.ShouldExcludeRaw(i) {
+				continue
 			}
+			if !ask(k) {
+				kept = true
+				continue
+			}
+			w.excluded = append(w.excluded, k)
+			lost = lost || fr.RawSeriesAt(i).Len() > 0
 		}
+		g.adapt.cut = lost && !kept
 	}
 	cut := len(w.excluded) > 0
 	return withStamps(fr.ExcludeKeys(w.excluded), w.groups), cut
