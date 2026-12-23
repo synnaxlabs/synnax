@@ -158,12 +158,13 @@ func (s sourceStore) longestPart() int64 {
 	return longest
 }
 
-// readTimes returns the samples of a channel of timestamps.
-func readTimes(
+// readFrames calls f with each frame of a read of all samples of the channel with key.
+func readFrames(
 	ctx context.Context,
 	l *service.Layer,
 	key channel.Key,
-) (read []telem.TimeStamp) {
+	f func(fr framer.Frame),
+) {
 	GinkgoHelper()
 	it := MustSucceed(l.Framer.OpenIterator(ctx, framer.IteratorConfig{
 		Keys: channel.Keys{key}, Bounds: telem.TimeRangeMax,
@@ -171,12 +172,42 @@ func readTimes(
 	for ok := it.SeekFirst() && it.Next(telem.TimeSpanMax); ok; ok = it.Next(
 		telem.TimeSpanMax,
 	) {
-		for _, s := range it.Value().Get(key).Series {
-			read = append(read, s.Unmarshal[telem.TimeStamp]()...)
-		}
+		f(it.Value())
 	}
 	Expect(it.Close()).To(Succeed())
+}
+
+// readTimes returns the samples of a channel of timestamps.
+func readTimes(
+	ctx context.Context,
+	l *service.Layer,
+	key channel.Key,
+) (read []telem.TimeStamp) {
+	GinkgoHelper()
+	readFrames(ctx, l, key, func(fr framer.Frame) {
+		for _, s := range fr.Get(key).Series {
+			read = append(read, s.Unmarshal[telem.TimeStamp]()...)
+		}
+	})
 	return read
+}
+
+// timesOf returns the times of the samples of a channel.
+func timesOf(
+	ctx context.Context,
+	l *service.Layer,
+	key channel.Key,
+) (times []telem.TimeStamp) {
+	GinkgoHelper()
+	readFrames(ctx, l, key, func(fr framer.Frame) {
+		for i, s := range fr.Times() {
+			// The frame can hold the time series beside the data.
+			if fr.RawKeyAt(i) == key {
+				times = append(times, s.Unmarshal[telem.TimeStamp]()...)
+			}
+		}
+	})
+	return times
 }
 
 // The first start puts the segment records of all channels in parts. A part that is
@@ -247,16 +278,7 @@ var _ = Describe("Check: the source of each kept time channel", func() {
 		Expect(calculationOf(ctx, n, l.Calculation, kept).Expression).
 			To(Equal("return time.of(data_1)"))
 		Expect(readTimes(ctx, l, kept)).To(Equal(stamps[1]))
-		fr := MustSucceed(n.Storage.TS.Read(
-			ctx, telem.TimeRangeMax, uint32(s.datas[0].Key()),
-		))
-		var moved []telem.TimeStamp
-		for i, series := range fr.Times() {
-			if fr.RawKeyAt(i) == uint32(s.datas[0].Key()) {
-				moved = append(moved, series.Unmarshal[telem.TimeStamp]()...)
-			}
-		}
-		Expect(moved).To(Equal(stamps[0]))
+		Expect(timesOf(ctx, l, s.datas[0].Key())).To(Equal(stamps[0]))
 	})
 })
 
