@@ -257,14 +257,11 @@ const useMessageProps = (
   path: deep.Path<ICDEndpoint>,
   read: number,
 ): Omit<ICD.MessageSectionsProps, "format"> => {
-  const { time, bindings } = PForm.useFieldValue(path.messages[read]);
   const prefix = usePrefix(device.name, path);
   return {
     path,
     read,
     prefix,
-    // A new time field keeps the index channel of the old one.
-    indexChannel: bindings.find(({ field }) => field === time)?.channel ?? 0,
     sourceLabel: "Poll time",
   };
 };
@@ -477,9 +474,6 @@ const Endpoints: FC<EndpointsProps> = ({
       fields,
       ICD.writtenChannels(all),
       storedChannels,
-      ep.messages[read] == null
-        ? 0
-        : ICD.Stored.indexOf(ep.messages[read], storedChannels),
     );
   };
 
@@ -639,12 +633,12 @@ const Endpoints: FC<EndpointsProps> = ({
 
   /** @returns the JSON messages that an endpoint reads, in the order of its reads. */
   const readsOf = (ep: ICDEndpoint): Source["messages"] =>
-    ep.messages.flatMap(({ message, bindings }, read) => {
+    ep.messages.flatMap(({ message, time, bindings }, read) => {
       const held = ICD.heldMessage(formats, ep.icd, message);
       if (held?.payload.format !== "json") return [];
       const bound = new Set(bindings.map(({ field }) => field));
       const pointers = held.payload.fields
-        .filter(({ key }) => bound.has(key))
+        .filter(({ key }) => key === time || bound.has(key))
         .map(({ pointer }) => pointer);
       return [{ read, name: held.name, match: held.payload.match, pointers }];
     });
@@ -702,10 +696,15 @@ const Endpoints: FC<EndpointsProps> = ({
         const added = now.filter(
           ({ key: k, pointer }) => picked.has(pointer) && !reading.has(k),
         );
+        const time = now.find(({ pointer }) => pointer === index)?.key ?? prior.time;
+        const toBind =
+          prior.bindings.length > 0
+            ? added.filter((f) => f.key !== time)
+            : ICD.fieldsToBind(added, time);
         ctx.set(path, {
           ...prior,
-          time: now.find(({ pointer }) => pointer === index)?.key ?? prior.time,
-          bindings: [...prior.bindings, ...bindingsOf(key, read, added)],
+          time,
+          bindings: [...prior.bindings, ...bindingsOf(key, read, toBind)],
         });
         tree.expand(key);
       }

@@ -183,15 +183,17 @@ var _ = Describe("Client", func() {
 
 	It("Should send a request through the proxy", func(ctx SpecContext) {
 		target := serve(hello)
+		proxied := make(chan string, 1)
 		proxy := serve(func(w http.ResponseWriter, r *http.Request) {
-			MustSucceed(io.WriteString(w, "proxied "+r.URL.String()))
+			proxied <- r.URL.String()
+			hello(w, r)
 		})
 		c := newClient(outbound.ClientConfig{
 			Trusted: []*url.URL{target},
 			Proxy:   http.ProxyURL(proxy),
 		})
-		Expect(get(ctx, c, target.String()+"/a", "")).
-			To(Equal("proxied " + target.String() + "/a"))
+		Expect(get(ctx, c, target.String()+"/a", "")).To(Equal("hello"))
+		Expect(proxied).To(Receive(Equal(target.String() + "/a")))
 	})
 
 	Describe("Redirects", func() {
@@ -223,10 +225,12 @@ var _ = Describe("Client", func() {
 			))
 		})
 		It("Should keep the token at one origin", func(ctx SpecContext) {
-			echo := func(w http.ResponseWriter, r *http.Request) {
-				MustSucceed(io.WriteString(w, r.Header.Get("Authorization")))
+			tokens := make(chan string, 1)
+			end := func(w http.ResponseWriter, r *http.Request) {
+				tokens <- r.Header.Get("Authorization")
+				hello(w, r)
 			}
-			other := serve(echo)
+			other := serve(end)
 			u := serve(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/same":
@@ -234,14 +238,16 @@ var _ = Describe("Client", func() {
 				case "/other":
 					http.Redirect(w, r, other.String(), http.StatusFound)
 				default:
-					echo(w, r)
+					end(w, r)
 				}
 			})
 			c := newClient(outbound.ClientConfig{Trusted: []*url.URL{u, other}})
-			Expect(get(ctx, c, u.String()+"/same", "Bearer t")).To(Equal("Bearer t"))
+			Expect(get(ctx, c, u.String()+"/same", "Bearer t")).To(Equal("hello"))
+			Expect(tokens).To(Receive(Equal("Bearer t")))
 			// The two servers differ only in their port, which the standard client
 			// does not compare.
-			Expect(get(ctx, c, u.String()+"/other", "Bearer t")).To(BeEmpty())
+			Expect(get(ctx, c, u.String()+"/other", "Bearer t")).To(Equal("hello"))
+			Expect(tokens).To(Receive(BeEmpty()))
 		})
 	})
 

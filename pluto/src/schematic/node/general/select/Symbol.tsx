@@ -8,12 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+import { primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
+import { Lens } from "@/schematic/lens";
 import { Control } from "@/schematic/node/common/control";
 import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
+import { Indicator } from "@/schematic/node/common/indicator";
 import { Label } from "@/schematic/node/common/label";
 import { Options } from "@/schematic/node/common/options";
 import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
@@ -21,7 +24,6 @@ import { Telem } from "@/schematic/node/common/telem";
 import { Primitive } from "@/schematic/node/general/select/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { Setpoint as BaseSetpoint } from "@/vis/setpoint";
-import { Staleness } from "@/vis/staleness";
 import { StateIndicator } from "@/vis/stateIndicator";
 
 export const Symbol = ({
@@ -34,6 +36,7 @@ export const Symbol = ({
     label,
     orientation = "left",
     control,
+    places,
     fillColor,
     commandChannel,
     stateChannel,
@@ -62,16 +65,27 @@ export const Symbol = ({
     onConfigChange({ inlineSize }),
   );
   const target = options.find((o) => o.value === value)?.key ?? null;
+  Lens.useReport(nodeKey, {
+    control: primitive.isNonZero(commandChannel) && !disabled,
+    reading: primitive.isNonZero(stateChannel),
+    lost: Lens.isLost({
+      channel: stateChannel,
+      stale,
+      received: readback != null,
+      deleted,
+    }),
+  });
   return (
-    <Grid.Grid nodeKey={nodeKey} allowRotate={false} editable={selected} {...resize}>
-      <Control.State
-        config={control}
-        channels={[commandChannel]}
-        onChange={onConfigChange}
-        deleted={deleted}
-      >
-        {stale ? <Staleness.Badge /> : null}
-      </Control.State>
+    <Grid.Grid
+      nodeKey={nodeKey}
+      allowRotate={false}
+      editable={selected}
+      places={places}
+      onPlacesChange={onConfigChange}
+      {...resize}
+    >
+      <Control.State config={control} channels={[commandChannel]} deleted={deleted} />
+      <Indicator.Corner stale={stale} />
       {deleted && <Deleted.Item />}
       <Label.Label
         config={label}

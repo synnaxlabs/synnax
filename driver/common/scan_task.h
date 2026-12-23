@@ -531,9 +531,15 @@ public:
     void stop(bool will_reconfigure) override { driver::pipeline::Base::stop(); }
 };
 
+/// @brief NO_RACK is returned when a scan task has no rack to scan for.
+inline const x::errors::Error NO_RACK = x::errors::Error(
+    x::errors::VALIDATION,
+    "a scan task must be on a rack"
+);
+
 /// @brief parses a scan task config of type Config from task, and returns a scan task
 /// that runs the scanner that create_scanner builds from the config. The task starts as
-/// soon as it is configured.
+/// soon as it is configured. Returns NO_RACK when task has no rack.
 /// @param create_scanner takes the parsed config and returns a
 /// std::unique_ptr<Scanner>.
 template<typename Config, typename CreateScanner>
@@ -543,6 +549,7 @@ std::pair<ConfigureResult, x::errors::Error> configure_scan(
     const CreateScanner &create_scanner
 ) {
     ConfigureResult result;
+    if (!task.rack.has_value()) return {std::move(result), NO_RACK};
     x::json::Parser parser(task.config);
     Config cfg(parser);
     if (parser.error()) return {std::move(result), parser.error()};

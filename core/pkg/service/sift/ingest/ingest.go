@@ -644,14 +644,14 @@ func (e *Engine) retry(
 	}
 	for {
 		confirms := p.confirms
-		err := e.attempt(ctx, p, read)
+		stopped, err := e.attempt(ctx, p, read)
 		if err == nil {
 			return nil
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if e.stopped() {
+		if stopped {
 			return err
 		}
 		if p.confirms > confirms {
@@ -696,16 +696,21 @@ func (e *Engine) backOff(ctx context.Context, brk *breaker.Breaker) bool {
 // attempt runs read, which hands batches to a sender that runs on ctx, so that Sift can
 // confirm what was sent after Stop ends the ctx of read. The sender then gets
 // StopTimeout. The failure of one side ends the other. The error of the sender wins.
+// stopped reports whether Stop came before the attempt ended. Only then can err be the
+// result of the stop, so the caller must not read the stop again to judge err.
 func (e *Engine) attempt(
 	ctx context.Context,
 	p *progress,
 	read func(context.Context, *reader) error,
-) error {
+) (stopped bool, err error) {
 	readCtx, endRead := e.untilStop(ctx)
 	defer endRead(nil)
 	id, _, err := e.ingestionConfig(readCtx)
 	if err != nil {
-		return stopError(readCtx, err)
+		if e.stopped() {
+			return true, errStopped
+		}
+		return false, err
 	}
 	sendCtx, endSend := context.WithCancelCause(ctx)
 	defer endSend(nil)
@@ -737,10 +742,14 @@ func (e *Engine) attempt(
 	for b := range batches {
 		p.merge(b.marked)
 	}
+	stopped = e.stopped()
 	if sendErr != nil {
-		return sendErr
+		return stopped, sendErr
 	}
-	return stopError(readCtx, err)
+	if err != nil && stopped {
+		return true, errStopped
+	}
+	return stopped, err
 }
 
 // ingestionConfig returns the IDs of the Sift ingestion config for the engine's flows

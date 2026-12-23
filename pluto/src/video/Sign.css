@@ -10,11 +10,9 @@
  */
 
 .pluto-video-sign {
-    position: absolute;
-    bottom: 2rem;
-    left: 2rem;
-    padding: 0.5rem 1.5rem;
+    padding: 0 1.5rem;
     border-radius: var(--pluto-border-radius-small);
-    background: var(--pluto-gray-l0);
-    pointer-events: none;
+    border: var(--pluto-border-width) solid var(--pluto-gray-l7);
+    background: var(--pluto-gray-l2);
+    white-space: nowrap;
 }

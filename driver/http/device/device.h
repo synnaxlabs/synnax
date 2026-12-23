@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -54,10 +55,12 @@ struct ConnectionConfig {
 
 /// @brief returns the connection settings of server, and reads its secrets and
 /// certificates.
+/// @param grant a spent grant that gives the secrets of a server that a command sends.
 /// @returns the error of a read.
 [[nodiscard]] std::pair<ConnectionConfig, x::errors::Error> read_connection(
     const ::synnax::http::server::Server &server,
-    const secret::Reader &reader
+    const secret::Reader &reader,
+    const std::optional<synnax::secret::Grant> &grant = std::nullopt
 );
 
 /// @brief retrieves the HTTP server with the given key and reads its connection as

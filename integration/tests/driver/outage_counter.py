@@ -14,7 +14,7 @@ import numpy as np
 
 import synnax as sy
 from framework import wait
-from framework.utils import create_indexed_pair
+from framework.utils import create_channel
 from tests.driver.outage_case import (
     Outage,
     OutageCase,
@@ -73,7 +73,7 @@ def start_counter(
         `count`.
     :returns: The Arc and its task.
     """
-    create_indexed_pair(client, channel, data_type=sy.DataType.INT64)
+    create_channel(client, channel, data_type=sy.DataType.INT64)
     # An Arc that a failed run left on a Core that persists holds the name.
     delete_arcs(client, channel)
     source = f"""
@@ -99,11 +99,10 @@ interval({PERIOD.milliseconds_int}ms) -> tick()
 def read_counts(
     client: sy.Synnax, channel: str, window: sy.TimeRange
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Returns the times and the counts of channel, whose index is `<channel>_time`, in
-    window."""
-    frame = client.read(window, [f"{channel}_time", channel])
+    """Returns the times and the counts of channel in window."""
+    frame = client.read(window, [channel])
     return (
-        frame[f"{channel}_time"].to_numpy().astype(np.int64),
+        frame.time(channel).to_numpy().astype(np.int64),
         frame[channel].to_numpy().astype(np.int64),
     )
 

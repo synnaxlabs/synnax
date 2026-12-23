@@ -8,9 +8,9 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
+from framework.utils import create_channel
 from synnax import http
 from tests.driver.http_task import HTTPWriteTaskCase
-from tests.driver.task import create_channel, create_index
 from x import http as xhttp
 
 
@@ -54,13 +54,11 @@ class HTTPWriteSetpoint(HTTPWriteTaskCase):
     def create_channels(
         client: sy.Synnax,
     ) -> tuple[list[http.WriteEndpoint], list[int]]:
-        idx = create_index(client, "http_setpoint_cmd_time")
         cmd_key = create_channel(
             client,
             name="http_setpoint_cmd",
             data_type=sy.DataType.FLOAT64,
-            index=idx.key,
-        )
+        ).key
         endpoint = create_endpoint(
             client,
             method="PUT",
@@ -77,13 +75,11 @@ class HTTPWriteControl(HTTPWriteTaskCase):
     def create_channels(
         client: sy.Synnax,
     ) -> tuple[list[http.WriteEndpoint], list[int]]:
-        idx = create_index(client, "http_control_cmd_time")
         cmd_key = create_channel(
             client,
             name="http_power_cmd",
             data_type=sy.DataType.FLOAT64,
-            index=idx.key,
-        )
+        ).key
         endpoint = create_endpoint(
             client,
             method="POST",

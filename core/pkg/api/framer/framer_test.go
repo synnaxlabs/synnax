@@ -994,6 +994,51 @@ var _ = Describe("Framer", func() {
 			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
 		})
 
+		It("Should name the late samples of a write, and go on", func(ctx SpecContext) {
+			index := createIndex(ctx)
+			client, server := newStreams(ctx)
+			done := make(chan error, 1)
+			go func() { done <- apiSvc.Write(rootCtx(ctx), server) }()
+			Expect(client.Send(apiframer.WriterRequest{
+				Config: apiframer.WriterConfig{
+					Keys:           channel.Keys{index.Key()},
+					Start:          telem.SecondTS,
+					ControlSubject: testSubject,
+					SkipsLate:      true,
+				},
+			})).To(Succeed())
+			Expect(client.Receive()).
+				To(HaveField("Command", svcframer.WriterCommandOpen))
+			for _, stamps := range []telem.Series{
+				telem.NewSeriesSecondsTSV(3), telem.NewSeriesSecondsTSV(2, 4),
+			} {
+				Expect(client.Send(apiframer.WriterRequest{
+					Command: apiframer.WriterCommandWrite,
+					Frame:   frame.NewUnary(index.Key(), stamps),
+				})).To(Succeed())
+			}
+			Expect(client.Receive()).To(And(
+				HaveField("Command", apiframer.WriterCommandWrite),
+				HaveField("Err", Equal(errors.Payload{Type: errors.TypeNil})),
+				HaveField("Late", Equal([]svcframer.WriterLate{{
+					Clock:   index.Key(),
+					Samples: 1,
+					Stamp:   2 * telem.SecondTS,
+					Last:    3 * telem.SecondTS,
+				}})),
+			))
+			Expect(client.Send(apiframer.WriterRequest{
+				Command: apiframer.WriterCommandCommit,
+			})).To(Succeed())
+			Expect(client.Receive()).To(And(
+				HaveField("Command", apiframer.WriterCommandCommit),
+				HaveField("End", 4*telem.SecondTS+1),
+				HaveField("Late", BeEmpty()),
+			))
+			Expect(client.CloseSend()).To(Succeed())
+			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
+		})
+
 		// newValidating opens a service that encodes validation errors for the client.
 		newValidating := func() *apiframer.Service {
 			GinkgoHelper()
