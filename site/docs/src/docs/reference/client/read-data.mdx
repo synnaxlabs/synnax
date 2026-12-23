@@ -470,8 +470,8 @@ Another task can close the iterator while a loop reads it. The loop then raises
 <Field.Item name="chunk_size" id="python-chunk-size" type="int" default="100000">
   The largest number of samples of each channel that one chunk reads. With a stride, the
   count is of the samples before the stride. With a limit, the count is of the points.
-  Use a smaller number when one chunk of all channels is [larger than 1
-  GB](/reference/client/troubleshooting#stream-holds-too-many-bytes-of-unread-messages).
+  Use a smaller number when one chunk of all channels is [larger than 256
+  MB](/reference/client/troubleshooting#stream-holds-more-than-268435456-bytes-of-unread-messages).
 </Field.Item>
 
 <Field.Item name="reduction" id="python-reduction" type="Reduction" default="None">

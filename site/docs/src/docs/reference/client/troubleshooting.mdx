@@ -827,24 +827,22 @@ Add the timestamps to the write as `time`, or let the Core make them. See
 
 <Divider.Divider x />
 
-## Stream holds too many bytes of unread messages
+## Stream holds more than 268435456 bytes of unread messages
 
 ```
 stream holds more than 268435456 bytes of unread messages
-stream holds more than 1073741824 bytes of unread messages
 ```
 
 <Problem.Body>
 <Problem.Cause>
 
 The client keeps in memory the data that your code has not read, and closes the stream
-when that data passes a limit. The first text is from TypeScript, with a limit of 256
-MB. The second is from Python, with a limit of 1 GB.
+when that data passes 256 MB.
 
 - In TypeScript, a streamer got frames faster than your code read them.
-- In Python, one chunk of an iterator or one `read_latest` call was larger than the
-  limit. At the default `chunk_size`, this takes more than about 1,340 channels with
-  8-byte samples.
+- In Python, one chunk of an iterator or one `read_latest` call was larger than 256 MB.
+  At the default `chunk_size`, this takes more than about 335 channels with 8-byte
+  samples.
 
 </Problem.Cause>
 <Problem.Fix>
