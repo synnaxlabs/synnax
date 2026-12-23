@@ -12,6 +12,7 @@ package join
 import (
 	"math"
 	"math/bits"
+	"slices"
 	"sort"
 
 	"github.com/synnaxlabs/x/telem"
@@ -323,9 +324,16 @@ func (p *pace) steady(last telem.TimeStamp, stamps []telem.TimeStamp) int {
 func (j *Join) emitSettled(place int, end telem.TimeStamp, out *Output) {
 	a := j.auto
 	n := j.emitEqual(place, end, out)
-	for ; ; n++ {
+	// size doubles with each full block, so a short one never pays for a long search.
+	for size := 2; ; {
 		if place >= 0 {
-			n += j.emitAlone(place, end, out)
+			joined := j.emitLed(place, end, size, out)
+			n += joined
+			if joined == size {
+				size *= 2
+				continue
+			}
+			size = 2
 		}
 		stamp, found := end, false
 		for i, in := range j.inputs {
@@ -339,6 +347,7 @@ func (j *Join) emitSettled(place int, end telem.TimeStamp, out *Output) {
 			break
 		}
 		j.emitHeld(j.number(place), stamp, out)
+		n++
 	}
 	spanned := false
 	for i, in := range j.inputs {
@@ -411,63 +420,70 @@ func (j *Join) emitEqual(place int, end telem.TimeStamp, out *Output) int {
 	return n
 }
 
-// emitAlone joins the next stamps of the input at place up to end in bulk, while no
-// other
-// input has a sample, and returns how many. That input leads.
-func (j *Join) emitAlone(place int, end telem.TimeStamp, out *Output) int {
+// emitLed joins the next size samples of the input at place in bulk, or fewer up to
+// end, and returns how many. That input leads. It returns 0 when the next sample needs
+// a join
+// of its own, as it does unless each other input on the clock of the lead has the
+// samples of the lead.
+func (j *Join) emitLed(place int, end telem.TimeStamp, size int, out *Output) int {
 	lead := j.inputs[place]
-	stamps := lead.stamps[lead.first:]
-	if lead.density == 0 || len(stamps) < 2 {
-		return 0
-	}
+	first := lead.first
+	size = min(size, len(lead.stamps)-first)
+	stamps := lead.stamps[first : first+size]
+	n := sort.Search(size, func(k int) bool { return stamps[k] > end })
+	n = even(lead.alignments[first : first+n])
 	for i, in := range j.inputs {
-		if i != place && in.first < len(in.stamps) {
-			end = min(end, in.stamps[in.first]-1)
+		if in.density == 0 {
+			return 0
+		}
+		if i != place &&
+			j.auto.inputs[i].held.clock == j.auto.inputs[place].held.clock {
+			n = prefix(in.stamps[in.first:min(in.first+n, len(in.stamps))], stamps)
+			n = prefix(in.alignments[in.first:in.first+n], lead.alignments[first:])
 		}
 	}
-	if stamps[1] > end {
+	if n < 2 {
 		return 0
 	}
-	n := sort.Search(len(stamps), func(k int) bool { return stamps[k] > end })
-	if n = even(lead.alignments[lead.first : lead.first+n]); n < 2 {
-		return 0
-	}
+	stamps = stamps[:n]
 	j.passSettled(stamps[0])
 	number := j.number(place)
-	step := lead.alignments[lead.first] - lead.alignments[lead.first-1]
-	// The number of an output steps by the steps of the lead while it counts no other
-	// input.
-	counted := j.auto.newest
-	if len(counted) != 1 || counted[0] != place || !j.whole && step != 1 ||
+	step := lead.alignments[first+1] - lead.alignments[first]
+	if !j.whole && step != 1 ||
 		uint64(number.SampleIndex())+uint64(step)*uint64(n-1) > math.MaxUint32 {
 		j.emitHeld(number, stamps[0], out)
 		return 1
 	}
 	run := j.runAt(out, number, stamps[0])
-	from := lead.first - 1
 	for i, in := range j.inputs {
-		values := &run.Values[i]
-		if i != place {
-			for range n {
-				values.Data = append(values.Data, in.held...)
-			}
-			continue
-		}
-		values.Data = append(
-			values.Data,
-			lead.data[from*lead.density:(from+n)*lead.density]...,
-		)
+		run.Values[i].Data = in.appendAt(run.Values[i].Data, stamps)
 	}
-	j.auto.inputs[place].held.alignment = lead.alignments[from+n-1]
-	lead.skip(n - 1)
+	j.passSettled(stamps[n-1])
 	j.record(run, telem.AlignmentStretch{First: number, Step: step, Count: n})
 	run.Time.Data = append(
 		run.Time.Data,
-		unsafe.CastSlice[telem.TimeStamp, byte](stamps[:n])...,
+		unsafe.CastSlice[telem.TimeStamp, byte](stamps)...,
 	)
 	run.Time.TimeRange.End = after(stamps[n-1])
 	j.last, j.joined = number+telem.Alignment(n-1)*step, true
 	return n
+}
+
+// appendAt appends to data the last sample of in at or before each of stamps, which are
+// at or after the held one.
+func (in *input) appendAt(data []byte, stamps []telem.TimeStamp) []byte {
+	data = slices.Grow(data, len(stamps)*in.density)
+	held, k := in.held, in.first
+	for _, stamp := range stamps {
+		if k < len(in.stamps) && in.stamps[k] <= stamp {
+			for k < len(in.stamps) && in.stamps[k] <= stamp {
+				k++
+			}
+			held = in.data[(k-1)*in.density : k*in.density]
+		}
+		data = append(data, held...)
+	}
+	return data
 }
 
 // countedChanges reports whether two inputs on a counted clock hold samples of other

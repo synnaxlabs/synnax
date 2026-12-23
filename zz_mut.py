@@ -7,68 +7,76 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-# mut.py N FILE: break number N of emitAlone.
 import sys
 
 n, p = int(sys.argv[1]), sys.argv[2]
 t = open(p).read()
-i = t.index("func (j *Join) emitAlone(")
-j = t.index("\n}\n", i)
+i = t.index("func (j *Join) emitLed(")
+j = t.index("// countedChanges reports", i)
 f = t[i:j]
 M = [
     (
-        "end one too far",
-        "end = min(end, in.stamps[in.first]-1)",
-        "end = min(end, in.stamps[in.first])",
+        "block one sample past the end",
+        "return stamps[k] > end })",
+        "return k > 0 && stamps[k-1] > end })",
     ),
-    ("no end at the other input", "end = min(end, in.stamps[in.first]-1)", "_ = in"),
     (
-        "one sample less in the values and stamps",
-        "if n = even(lead.alignments[lead.first : lead.first+n]); n < 2 {",
-        "if n = even(lead.alignments[lead.first : lead.first+n])-1; n < 2 {",
+        "one sample less than it says",
+        "	stamps = stamps[:n]\n",
+        "	stamps = stamps[:n-1]\n",
     ),
     (
         "alignments not even",
-        "n = even(lead.alignments[lead.first : lead.first+n])",
-        "_ = n",
+        "n = even(lead.alignments[first : first+n])",
+        "_ = even(lead.alignments[first : first+n])",
+    ),
+    (
+        "stamps of the same clock not compared",
+        "n = prefix(in.stamps[in.first:min(in.first+n, len(in.stamps))], stamps)",
+        "n = min(n, len(in.stamps)-in.first)",
+    ),
+    (
+        "alignments of the same clock not compared",
+        "n = prefix(in.alignments[in.first:in.first+n], lead.alignments[first:])",
+        "_ = 0",
     ),
     (
         "step always 1",
-        "step := lead.alignments[lead.first] - lead.alignments[lead.first-1]",
+        "step := lead.alignments[first+1] - lead.alignments[first]",
         "step := telem.Alignment(1)",
     ),
     ("step not checked when not whole", "!j.whole && step != 1", "false"),
     ("no guard at the last index", "> math.MaxUint32", "> math.MaxUint32<<8"),
-    (
-        "held alignment stays",
-        "j.auto.inputs[place].held.alignment = lead.alignments[from+n-1]",
-        "_ = place",
-    ),
-    (
-        "time range ends at the first",
-        "run.Time.TimeRange.End = after(stamps[n-1])",
-        "run.Time.TimeRange.End = after(stamps[0])",
-    ),
+    ("time range ends at the first", "after(stamps[n-1])", "after(stamps[0])"),
     (
         "last number wrong",
         "j.last, j.joined = number+telem.Alignment(n-1)*step, true",
         "j.last, j.joined = number, true",
     ),
-    ("one held value less", "for range n {", "for range n - 1 {"),
     (
-        "counted other inputs",
-        "len(counted) != 1 || counted[0] != place || ",
-        "_ = counted, ",
+        "other input one stamp late",
+        "if k < len(in.stamps) && in.stamps[k] <= stamp {",
+        "if k < len(in.stamps) && in.stamps[k] < stamp {",
     ),
-    ("count not returned", "	return n", "	return 0"),
+    (
+        "other input moves one sample only",
+        "for k < len(in.stamps) && in.stamps[k] <= stamp {",
+        "if k < len(in.stamps) && in.stamps[k] <= stamp {",
+    ),
+    (
+        "pass to the first stamp only",
+        "	j.passSettled(stamps[n-1])\n",
+        "	j.passSettled(stamps[0])\n",
+    ),
+    (
+        "held value stays",
+        "			held = in.data[(k-1)*in.density : k*in.density]\n",
+        "",
+    ),
 ]
 if n >= len(M):
     sys.exit(9)
 name, o, w = M[n]
-if name == "counted other inputs":
-    w = "len(counted) > 9 || "
-assert f.count(o) >= 1, name
-k = f.rindex(o) if name == "count not returned" else f.index(o)
-f = f[:k] + w + f[k + len(o) :]
-open(p, "w").write(t[:i] + f + t[j:])
+assert f.count(o) == 1, (name, f.count(o))
+open(p, "w").write(t[:i] + f.replace(o, w) + t[j:])
 print(n, name)
