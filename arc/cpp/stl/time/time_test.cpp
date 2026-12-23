@@ -2511,7 +2511,7 @@ TEST(OfTest, BodyGivesTheValueAndItsStamp) {
     OfFixture f({{.key = 1, .data_type = x::telem::FLOAT64_T}});
     x::telem::Frame frame(2);
     frame.emplace(1, on_clock(x::telem::Series(std::vector<double>{1.5, 2.5}), 2, 0));
-    frame.emplace(2, stamps_on({100, 200}, 2, 0));
+    frame.emplace_time(x::telem::NO_GROUP, stamps_on({100, 200}, 2, 0));
     f.state->ingest(frame);
     const auto [value, stamp] = f.read_and_of(1);
     EXPECT_DOUBLE_EQ(value, 2.5);
@@ -2527,9 +2527,9 @@ TEST(OfTest, BodyKeepsTwoClocksApart) {
     });
     x::telem::Frame frame(4);
     frame.emplace(1, on_clock(x::telem::Series(1.0), 11, 0));
-    frame.emplace(11, stamps_on({100}, 11, 0));
+    frame.emplace_time(x::telem::NO_GROUP, stamps_on({100}, 11, 0));
     frame.emplace(2, on_clock(x::telem::Series(2.0), 21, 0));
-    frame.emplace(21, stamps_on({900}, 21, 0));
+    frame.emplace_time(x::telem::NO_GROUP, stamps_on({900}, 21, 0));
     f.state->ingest(frame);
     EXPECT_EQ(f.read_and_of(1).second, 100);
     EXPECT_EQ(f.read_and_of(2).second, 900);
@@ -2540,11 +2540,11 @@ TEST(OfTest, BodyFollowsAHandoffToANewClock) {
     OfFixture f({{.key = 1, .data_type = x::telem::FLOAT64_T}});
     x::telem::Frame first(2);
     first.emplace(1, on_clock(x::telem::Series(1.0), 11, 0));
-    first.emplace(11, stamps_on({100}, 11, 0));
+    first.emplace_time(x::telem::NO_GROUP, stamps_on({100}, 11, 0));
     f.state->ingest(first);
     x::telem::Frame second(2);
     second.emplace(1, on_clock(x::telem::Series(2.0), 21, 0));
-    second.emplace(21, stamps_on({500}, 21, 0));
+    second.emplace_time(x::telem::NO_GROUP, stamps_on({500}, 21, 0));
     f.state->ingest(second);
     const auto [value, stamp] = f.read_and_of(1);
     EXPECT_DOUBLE_EQ(value, 2.0);
@@ -2655,7 +2655,7 @@ TEST(OfTest, FlowEmitsTheTimeOfEachNewSeries) {
     );
     x::telem::Frame first(2);
     first.emplace(1, on_clock(x::telem::Series(std::vector<double>{1, 2}), 2, 0));
-    first.emplace(2, stamps_on({100, 200}, 2, 0));
+    first.emplace_time(x::telem::NO_GROUP, stamps_on({100, 200}, 2, 0));
     f.state->ingest(first);
     const auto a = f.next("of");
     ASSERT_TRUE(a.has_value());
@@ -2664,7 +2664,7 @@ TEST(OfTest, FlowEmitsTheTimeOfEachNewSeries) {
     EXPECT_FALSE(f.next("of").has_value()) << "a series fires once";
     x::telem::Frame second(2);
     second.emplace(1, on_clock(x::telem::Series(3.0), 2, 2));
-    second.emplace(2, stamps_on({300}, 2, 2));
+    second.emplace_time(x::telem::NO_GROUP, stamps_on({300}, 2, 2));
     f.state->ingest(second);
     const auto b = f.next("of");
     ASSERT_TRUE(b.has_value());
@@ -2682,11 +2682,11 @@ TEST(OfTest, FlowSkipsASeriesThatOnCannotRead) {
     );
     x::telem::Frame text(2);
     text.emplace(1, on_clock(x::telem::Series(std::vector<std::string>{"x"}), 2, 0));
-    text.emplace(2, stamps_on({100}, 2, 0));
+    text.emplace_time(x::telem::NO_GROUP, stamps_on({100}, 2, 0));
     f.state->ingest(text);
     x::telem::Frame number(2);
     number.emplace(1, on_clock(x::telem::Series(3.0), 2, 1));
-    number.emplace(2, stamps_on({200}, 2, 1));
+    number.emplace_time(x::telem::NO_GROUP, stamps_on({200}, 2, 1));
     f.state->ingest(number);
     const auto on = f.next("on");
     ASSERT_EQ(f.errors.size(), 1U);
@@ -2713,9 +2713,9 @@ TEST(OfTest, FlowKeepsTwoClocksInOneFrameApart) {
     );
     x::telem::Frame frame(4);
     frame.emplace(1, on_clock(x::telem::Series(1.0), 11, 0));
-    frame.emplace(11, stamps_on({100}, 11, 0));
+    frame.emplace_time(x::telem::NO_GROUP, stamps_on({100}, 11, 0));
     frame.emplace(2, on_clock(x::telem::Series(2.0), 21, 0));
-    frame.emplace(21, stamps_on({900}, 21, 0));
+    frame.emplace_time(x::telem::NO_GROUP, stamps_on({900}, 21, 0));
     f.state->ingest(frame);
     const auto one = f.next("of_1");
     const auto two = f.next("of_2");
