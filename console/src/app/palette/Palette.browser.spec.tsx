@@ -270,17 +270,24 @@ describe("Palette", () => {
         fireEvent.change(await openPalette(), { target: { value: name } });
         await findResult(name);
         await waitFor(() => {
-          const plot = getPlot().getBoundingClientRect();
-          const pane = getBySelector<HTMLElement>(
-            document.body,
-            ".console-palette__pane-body",
-          );
-          const box = getBySelector(pane, ".console-code-preview");
-          expect(plot.height).toBeGreaterThan(0);
-          expect(plot.top).toBeGreaterThan(box.getBoundingClientRect().bottom);
-          expect(plot.bottom).toBeLessThanOrEqual(pane.getBoundingClientRect().bottom);
-          expect(within(pane).queryByText(`${lines} lines`) == null).toBe(whole);
+          getBySelector(document.body, ".console-code-preview");
+          getBySelector(getPlot(), "canvas");
         });
+        // The code counts its lines a frame after its box cuts it.
+        await new Promise((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(resolve));
+        });
+        const pane = getBySelector<HTMLElement>(
+          document.body,
+          ".console-palette__pane-body",
+        );
+        const box = getBySelector(pane, ".console-code-preview");
+        const { top, bottom, height } = getPlot().getBoundingClientRect();
+        expect(top).toBeGreaterThan(box.getBoundingClientRect().bottom);
+        expect(bottom).toBeLessThanOrEqual(pane.getBoundingClientRect().bottom);
+        const needed = Number.parseFloat(getComputedStyle(getPlot()).flexBasis);
+        expect(height).toBeGreaterThanOrEqual(needed);
+        expect(within(pane).queryByText(`${lines} lines`) == null).toBe(whole);
       },
     );
   });
