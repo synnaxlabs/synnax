@@ -578,7 +578,7 @@ func lastStamp(
 			return 0, ctx.Err()
 		}
 		ins.L.Warn(
-			"failed to read the last sample of a channel, so it counts as one with none",
+			"failed to read the last sample of a channel, so it counts as empty",
 			zap.Stringer("channel", key),
 			zap.Error(err),
 		)
