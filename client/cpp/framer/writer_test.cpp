@@ -567,6 +567,25 @@ std::vector<std::int64_t> read_stamps(
     return out;
 }
 
+/// @brief reads the clock of the first stored samples of the channel key from start on.
+channel::Key read_clock(
+    const synnax::Synnax &client,
+    const channel::Key key,
+    const x::telem::Timestamp start
+) {
+    auto iter = ASSERT_NIL_P(client.telem.open_iterator(
+        IteratorConfig{
+            .channels = {key},
+            .bounds = {start, start + x::telem::HOUR},
+        }
+    ));
+    EXPECT_TRUE(ASSERT_NIL_P(iter.seek_ge(start)));
+    EXPECT_TRUE(ASSERT_NIL_P(iter.next(AUTO_SPAN)));
+    const auto clock = iter.value.empty() ? 0 : iter.value.series->at(0).clock;
+    EXPECT_NIL(iter.close());
+    return clock;
+}
+
 /// @brief returns a writer config for keys, split into groups.
 WriterConfig grouped_config(
     const std::vector<channel::Key> &keys,
@@ -765,6 +784,8 @@ TEST(WriterTests, LeavesOutLateSamplesAndGoesOn) {
     ASSERT_NIL_P(writer.commit());
     ASSERT_NIL(writer.close());
     ASSERT_EQ(late.size(), 1);
+    EXPECT_NE(late[0].clock, 0);
+    EXPECT_EQ(late[0].clock, read_clock(client, data.key, start));
     EXPECT_EQ(late[0].keys, std::vector{data.key});
     EXPECT_EQ(late[0].samples, 2);
     EXPECT_EQ(late[0].stamp, start + 3 * x::telem::SECOND);
