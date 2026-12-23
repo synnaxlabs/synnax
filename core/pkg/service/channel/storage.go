@@ -139,53 +139,34 @@ func unheld(
 func (s *Service) syncRecordedClocks(ctx context.Context) {
 	s.recordedMu.Lock()
 	defer s.recordedMu.Unlock()
-	recorded, err := setRecordedClocks(ctx, s.db, s.cfg.TS)
-	if err != nil {
+	if err := setRecordedClocks(ctx, s.db, s.cfg.TS); err != nil {
 		s.cfg.L.Error("failed to read the time channels for storage", zap.Error(err))
-		return
-	}
-	s.recorded = recorded
-}
-
-// forgetRecorded calls syncRecordedClocks when storage has one of keys as a recorded
-// clock. Call it once their records are gone and before a delete of their storage,
-// which must keep the stamps of each channel that one of them still times.
-func (s *Service) forgetRecorded(ctx context.Context, keys Keys) {
-	s.recordedMu.Lock()
-	recorded := slices.ContainsFunc(keys, s.recorded.Contains)
-	s.recordedMu.Unlock()
-	if recorded {
-		s.syncRecordedClocks(ctx)
 	}
 }
 
 // setRecordedClocks gives ts the key of each stored channel in the table of db whose
 // samples can be the stamps of other channels, so no writer adds the stamps of its data
-// to one, and no delete of data takes samples of one. It returns the keys. A failed
-// read leaves the set of ts as it was.
-func setRecordedClocks(
-	ctx context.Context,
-	db *gorp.DB,
-	ts *cesium.DB,
-) (set.Set[Key], error) {
+// to one, and no delete of data takes samples of one. A failed read leaves the set of
+// ts as it was.
+func setRecordedClocks(ctx context.Context, db *gorp.DB, ts *cesium.DB) error {
 	retired, err := RetiredClocks(ctx, db)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	var channels []Channel
 	if err = gorp.BindValues(gorp.NewRetrieve[Key, *Channel](), &channels).
 		Exec(ctx, db); err != nil {
-		return nil, err
+		return err
 	}
-	recorded := make(set.Set[Key])
+	var recorded []cesium.ChannelKey
 	for _, c := range channels {
 		// A channel that timed others keeps their stamps when its data type changes.
 		if _, timed := retired[c.Key()]; recordsClock(c) || timed && isStored(c) {
-			recorded.Add(c.Key())
+			recorded = append(recorded, cesium.ChannelKey(c.Key()))
 		}
 	}
-	ts.SetRecordedClocks(Keys(recorded.Slice()).Uint32())
-	return recorded, nil
+	ts.SetRecordedClocks(recorded)
+	return nil
 }
 
 // isStored reports whether storage holds c.

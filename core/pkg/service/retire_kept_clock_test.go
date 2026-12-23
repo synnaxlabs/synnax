@@ -60,7 +60,7 @@ var _ = Describe("Time channels that the upgrade keeps", func() {
 			}
 		})
 		stored[0].DataType, stored[0].IsIndex = telem.TimestampT, true
-		storeV062(ctx, n, nil, nil)
+		storeV062(ctx, n, nil, func([]channelv1.Channel) {})
 		Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
 			Set(ctx, lo.ToSlicePtr(stored)...)).To(Succeed())
 		kept = stored[0].Key()
