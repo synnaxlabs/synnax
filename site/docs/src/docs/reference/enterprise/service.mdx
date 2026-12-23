@@ -103,7 +103,8 @@ To install with no questions, run the installer with `/S` as an administrator:
 It installs the service, starts it now and when Windows starts, and keeps its data in
 `C:\ProgramData\Synnax\data`. When the computer has a Core service, the installer
 updates that Core and keeps its settings. The exit code is not 0 when the install or the
-update fails.
+update fails. It does not tell whether a new Core started, so check with
+`synnax service status`.
 
 To choose the flags before the first start, clear **Install Synnax as a Windows
 Service** in the installer, then install the service yourself:
