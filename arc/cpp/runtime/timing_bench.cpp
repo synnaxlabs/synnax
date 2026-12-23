@@ -76,6 +76,10 @@ struct Recorder final : public node::Node {
     [[nodiscard]] bool is_output_truthy(const size_t output_idx) const override {
         return this->timer->is_output_truthy(output_idx);
     }
+
+    [[nodiscard]] bool has_truthy_sample(const size_t output_idx) const override {
+        return this->timer->has_truthy_sample(output_idx);
+    }
 };
 
 /// @brief Returns a program that holds one interval of period at its root.

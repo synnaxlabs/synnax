@@ -92,5 +92,11 @@ public:
     /// numeric types). A node that holds a state::Node can return
     /// state.is_output_truthy, which reads the output cache with no string lookup.
     [[nodiscard]] virtual bool is_output_truthy(size_t output_idx) const = 0;
+
+    /// @brief reports whether any sample of the output at the given 0-based ordinal is
+    /// truthy. The scheduler starts a scope on it, so that a start does not miss a
+    /// sample that others follow in its series. A node that holds a state::Node can
+    /// return state.has_truthy_sample.
+    [[nodiscard]] virtual bool has_truthy_sample(size_t output_idx) const = 0;
 };
 }

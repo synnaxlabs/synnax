@@ -56,6 +56,10 @@ public:
         if (output_idx >= this->truthy.size()) return false;
         return this->truthy[output_idx];
     }
+
+    [[nodiscard]] bool has_truthy_sample(const size_t output_idx) const override {
+        return this->is_output_truthy(output_idx);
+    }
 };
 
 /// @brief builds an ir::Node with the given key and ordered output

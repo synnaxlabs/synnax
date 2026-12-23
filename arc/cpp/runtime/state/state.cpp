@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -643,6 +644,20 @@ bool Node::is_output_truthy(size_t output_idx) const {
     if (output_idx >= this->output_idx.size()) return false;
     const auto *s = this->state.values[this->output_idx[output_idx]].data.get();
     return s != nullptr && Node::is_series_truthy(*s);
+}
+
+bool Node::has_truthy_sample(const size_t output_idx) const {
+    if (output_idx >= this->output_idx.size()) return false;
+    const auto *s = this->state.values[this->output_idx[output_idx]].data.get();
+    if (s == nullptr) return false;
+    // Each look at one sample of a variable-density series walks it from its start.
+    if (s->data_type().is_variable())
+        return std::ranges::any_of(s->strings(), [](const std::string &v) {
+            return !v.empty();
+        });
+    for (auto i = static_cast<int>(s->size()) - 1; i >= 0; i--)
+        if (Node::is_sample_truthy(*s, i)) return true;
+    return false;
 }
 
 void Node::set_current_node_key(const std::string &key) {

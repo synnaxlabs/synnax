@@ -207,6 +207,10 @@ public:
         return state.is_output_truthy(output_idx);
     }
 
+    [[nodiscard]] bool has_truthy_sample(size_t output_idx) const override {
+        return state.has_truthy_sample(output_idx);
+    }
+
 private:
     x::errors::Error run(node::Context &ctx) {
         // A $sel-only change re-points without emitting; the value fires on the

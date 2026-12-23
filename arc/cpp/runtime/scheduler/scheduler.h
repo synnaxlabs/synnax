@@ -505,13 +505,13 @@ private:
     }
 
     /// @brief returns true when transition i of state has a fresh mark and, unless
-    /// the transition is continuous, a truthy output. A firing transition consumes
-    /// its mark.
+    /// the transition is continuous, a truthy sample in its output. A firing
+    /// transition consumes its mark.
     bool fires(const ScopeState &state, const size_t i) {
         const size_t handle_idx = state.transition_on_idx[i];
         if (handle_idx == NO_INDEX || !this->marked_flags[handle_idx]) return false;
         if (state.ir.transitions[i].kind != ir::EdgeKind::Continuous &&
-            !this->nodes[state.transition_on_node[i]].node->is_output_truthy(
+            !this->nodes[state.transition_on_node[i]].node->has_truthy_sample(
                 state.transition_on_output_idx[i]
             ))
             return false;
@@ -708,9 +708,9 @@ private:
 
     /// @brief propagates the current node's output to downstream nodes, records a fresh
     /// transition mark, and starts each gated scope that this output activates, unless
-    /// it runs. Conditional edges and activations act only when the source is
-    /// truthy. Only callable from inside a node's next() — curr_node is set by
-    /// execute_member immediately before the call.
+    /// it runs. A conditional edge acts when the newest sample is truthy, and a
+    /// conditional activation when any sample is. Only callable from inside a node's
+    /// next() — curr_node is set by execute_member immediately before the call.
     void mark_changed(const size_t output_idx) {
         DCHECK(this->curr_node != NO_INDEX);
         const auto &n = this->nodes[this->curr_node];
@@ -728,7 +728,7 @@ private:
                     this->settled = false;
             }
         for (const auto &a: out.activates) {
-            if (!truthy && !a.continuous) continue;
+            if (!a.continuous && !n.node->has_truthy_sample(output_idx)) continue;
             // A start of a scope that the walk already reached costs a settle pass.
             if (this->start(a) && this->scopes[a.scope].walked == this->pass)
                 this->settled = false;

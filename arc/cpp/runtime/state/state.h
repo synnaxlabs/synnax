@@ -287,11 +287,20 @@ public:
     /// ordinal is truthy. Out-of-range ordinals report false.
     [[nodiscard]] bool is_output_truthy(size_t output_idx) const;
 
+    /// @brief reports whether any sample of the cached output at the given 0-based
+    /// ordinal is truthy. Out-of-range ordinals report false.
+    [[nodiscard]] bool has_truthy_sample(size_t output_idx) const;
+
     /// @brief Checks if a series is truthy by examining its last element.
     /// Empty series are falsy. A series with a last element of zero is falsy.
     [[nodiscard]] static bool is_series_truthy(const x::telem::Series &series) {
-        if (series.empty()) return false;
-        const auto last_value = series.at(-1);
+        return !series.empty() && Node::is_sample_truthy(series, -1);
+    }
+
+    /// @brief reports whether sample i of series is truthy. A negative i counts from
+    /// the end.
+    [[nodiscard]] static bool
+    is_sample_truthy(const x::telem::Series &series, const int i) {
         return std::visit(
             []<typename T0>(const T0 &v) -> bool {
                 using T = std::decay_t<T0>;
@@ -300,7 +309,7 @@ public:
                 else
                     return v != 0;
             },
-            last_value
+            series.at(i)
         );
     }
 

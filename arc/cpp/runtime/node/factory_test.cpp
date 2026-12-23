@@ -31,6 +31,8 @@ class MockNode final : public Node {
 public:
     x::errors::Error next(Context &) override { return x::errors::NIL; }
     [[nodiscard]] bool is_output_truthy(size_t) const override { return false; }
+
+    [[nodiscard]] bool has_truthy_sample(size_t) const override { return false; }
 };
 
 /// @brief handles a fixed set of node types under one module name and records

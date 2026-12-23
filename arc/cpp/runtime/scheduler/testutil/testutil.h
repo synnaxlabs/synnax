@@ -54,6 +54,9 @@ struct MockNode final : public node::Node {
     /// but only announces a change via mark_changed on specific cycles
     /// should set this and drive mark_changed manually from on_next.
     bool suppress_auto_mark = false;
+    /// @brief makes has_truthy_sample report true for every output, as for a series
+    /// with a truthy sample before its newest one.
+    bool peak = false;
     std::function<void(node::Context &)> on_next;
 
     /// @brief marks the given ordinal as truthy, growing output_truthy
@@ -83,6 +86,10 @@ struct MockNode final : public node::Node {
     [[nodiscard]] bool is_output_truthy(const size_t output_idx) const override {
         if (output_idx >= output_truthy.size()) return false;
         return output_truthy[output_idx];
+    }
+
+    [[nodiscard]] bool has_truthy_sample(const size_t output_idx) const override {
+        return this->peak || this->is_output_truthy(output_idx);
     }
 };
 

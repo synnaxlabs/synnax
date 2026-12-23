@@ -565,6 +565,8 @@ struct DeadlineNode final : public node::Node {
     void reset(node::Context &) override {}
 
     [[nodiscard]] bool is_output_truthy(size_t) const override { return false; }
+
+    [[nodiscard]] bool has_truthy_sample(size_t) const override { return false; }
 };
 
 /// @brief Creates a runtime with a DeadlineNode for testing timeout conversion.
@@ -613,6 +615,8 @@ struct ReserveNode final : public node::Node {
     void reset(node::Context &) override {}
 
     [[nodiscard]] bool is_output_truthy(size_t) const override { return false; }
+
+    [[nodiscard]] bool has_truthy_sample(size_t) const override { return false; }
 
     size_t cycles() {
         std::lock_guard lock(this->mu);
@@ -810,6 +814,8 @@ struct WriteNode final : public node::Node {
     void reset(node::Context &) override {}
 
     [[nodiscard]] bool is_output_truthy(size_t) const override { return false; }
+
+    [[nodiscard]] bool has_truthy_sample(size_t) const override { return false; }
 };
 
 /// @brief Mock node that writes one sample to channel 1 at a stamp it reserves, and on
@@ -834,6 +840,8 @@ struct StampNode final : public node::Node {
     void reset(node::Context &) override {}
 
     [[nodiscard]] bool is_output_truthy(size_t) const override { return false; }
+
+    [[nodiscard]] bool has_truthy_sample(size_t) const override { return false; }
 
 private:
     [[nodiscard]] x::errors::Error write(const x::telem::Timestamp stamp) const {
@@ -925,6 +933,8 @@ struct ReadNode final : public node::Node {
     void reset(node::Context &) override {}
 
     [[nodiscard]] bool is_output_truthy(size_t) const override { return false; }
+
+    [[nodiscard]] bool has_truthy_sample(size_t) const override { return false; }
 
     /// @brief returns what each run read, in order.
     std::vector<std::pair<double, double>> snapshot() {

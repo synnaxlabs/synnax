@@ -286,6 +286,10 @@ public:
     [[nodiscard]] bool is_output_truthy(size_t output_idx) const override {
         return this->state.is_output_truthy(output_idx);
     }
+
+    [[nodiscard]] bool has_truthy_sample(size_t output_idx) const override {
+        return this->state.has_truthy_sample(output_idx);
+    }
 };
 
 /// @brief Flow node for `ranges.end`. Queues an end of the keyed range at now on
@@ -326,6 +330,10 @@ public:
 
     [[nodiscard]] bool is_output_truthy(size_t output_idx) const override {
         return this->state.is_output_truthy(output_idx);
+    }
+
+    [[nodiscard]] bool has_truthy_sample(size_t output_idx) const override {
+        return this->state.has_truthy_sample(output_idx);
     }
 };
 

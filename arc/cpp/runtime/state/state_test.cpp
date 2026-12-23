@@ -826,6 +826,34 @@ TEST(StateTest, IsOutputTruthy_StringOutput) {
     EXPECT_FALSE(node.is_output_truthy(0));
 }
 
+/// @brief it should find a truthy sample at any place in the output of a node.
+TEST(StateTest, HasTruthySample_ChecksEverySample) {
+    arc::types::Param output_param;
+    output_param.name = "output";
+    output_param.type = arc::types::Type{.kind = arc::types::Kind::F64};
+    arc::ir::Node producer;
+    producer.key = "producer";
+    producer.type = "producer";
+    producer.outputs.push_back(output_param);
+    arc::ir::IR ir;
+    ir.nodes.push_back(producer);
+    const Config cfg{.ir = ir, .channels = {}};
+    const auto s = ASSERT_NIL_P(State::open(cfg, arc::runtime::errors::noop_handler));
+    auto node = ASSERT_NIL_P(s->node("producer"));
+    const auto check = [&](x::telem::Series data) {
+        *node.output(0) = std::move(data);
+        return node.has_truthy_sample(0);
+    };
+    EXPECT_TRUE(check(x::telem::Series(std::vector<double>{1, 0, 0})));
+    EXPECT_TRUE(check(x::telem::Series(std::vector<double>{0, 1, 0})));
+    EXPECT_TRUE(check(x::telem::Series(std::vector<double>{0, 0, 1})));
+    EXPECT_FALSE(check(x::telem::Series(std::vector<double>{0, 0, 0})));
+    EXPECT_FALSE(check(x::telem::Series(x::telem::FLOAT64_T, 0)));
+    EXPECT_TRUE(check(x::telem::Series(std::vector<std::string>{"", "ox_alarm", ""})));
+    EXPECT_FALSE(check(x::telem::Series(std::vector<std::string>{"", ""})));
+    EXPECT_FALSE(node.has_truthy_sample(1));
+}
+
 TEST(StateTest, SetAuthority_BufferAndFlush) {
     const auto s = create_minimal_state();
     s->set_authority(42, 200);

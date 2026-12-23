@@ -69,6 +69,8 @@ public:
     void reset(::arc::runtime::node::Context &) override { this->state.reset(); }
 
     [[nodiscard]] bool is_output_truthy(size_t) const override { return false; }
+
+    [[nodiscard]] bool has_truthy_sample(size_t) const override { return false; }
 };
 
 /// @brief the node factory of the Arc program module.

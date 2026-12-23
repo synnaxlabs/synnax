@@ -259,6 +259,8 @@ public:
     }
 
     [[nodiscard]] bool is_output_truthy(size_t) const override { return this->queued; }
+
+    [[nodiscard]] bool has_truthy_sample(size_t) const override { return this->queued; }
 };
 
 /// @brief the functions that a compiled Arc program imports, as module and name pairs.

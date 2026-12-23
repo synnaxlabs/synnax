@@ -279,6 +279,43 @@ TEST_F(SchedulerTest, ConditionalStopsFiringWhenSourceBecomesFalsy) {
     EXPECT_EQ(b.next_called, 1);
 }
 
+/// @brief it should start a scope and fire a transition on a truthy sample that is not
+/// the newest one.
+TEST_F(SchedulerTest, StartsAndTransitionsOnATruthySampleBeforeTheNewest) {
+    for (const auto *key: {"trigger", "first_node"}) {
+        auto &m = mock(key);
+        m.peak = true;
+        m.on_next = mark_on_next(0);
+    }
+    auto &second = mock("second_node");
+    auto next = output_transition("first_node", step_key_target("second"));
+    next.kind = ir::EdgeKind::Conditional;
+    const auto s = build(triggered_program(
+        {ir_node("first_node", {"output"}), ir_node("second_node")},
+        sequential_scope(
+            "main",
+            {ir::scope_member(node_scope("first", "first_node")),
+             ir::scope_member(node_scope("second", "second_node"))},
+            {next}
+        )
+    ));
+    s->next(tick(x::telem::MILLISECOND));
+    EXPECT_EQ(second.next_called, 1);
+}
+
+/// @brief it should pass a conditional edge only on the newest sample.
+TEST_F(SchedulerTest, ConditionalEdgeIgnoresATruthySampleBeforeTheNewest) {
+    auto &a = mock("A");
+    a.peak = true;
+    a.on_next = mark_on_next(0);
+    auto &b = mock("B");
+    const auto s = build(
+        two_strata_program(conditional_edge("A", "output", "B", "in"))
+    );
+    s->next(tick(x::telem::MILLISECOND));
+    EXPECT_EQ(b.next_called, 0);
+}
+
 TEST_F(SchedulerTest, ContinuousEdgesIgnoreSourceTruthiness) {
     auto &a = mock("A");
     auto &b = mock("B");
