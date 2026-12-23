@@ -124,3 +124,22 @@ PendingDrop struct {
     @go marshal
     @go migrate
 }
+
+RetiredClock struct {
+    key  Key    {
+        @doc value "is the key of the index channel, which still names its samples."
+        @key
+    }
+    path string {
+        @doc value "is the path that the index channel had."
+    }
+
+    @doc value  """
+        is an index channel of v0.62 whose record the upgrade removed. Its samples stay
+        as the clock of the channels that it timed. An import of a v0.62 file finds the
+        channel that its path or key named here. A start deletes the entry once storage
+        holds no sample of the key.
+    """
+    @go entry   "retired_clock"
+    @go marshal
+}

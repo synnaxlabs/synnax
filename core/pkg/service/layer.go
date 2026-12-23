@@ -1711,12 +1711,21 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				RecordOf: l.TaskHolders.RecordOf,
 				Uses:     timeUses,
 				Views:    channelViews,
-				Stream: gorp.ReferenceID{
-					Table: taskconfig.TableName(sift.StreamTaskType),
-					Name:  "channels",
-				},
+				Stream:   streamedChannels,
 				Unlist: unlistStreamed(l.Sift.Stream),
 			}),
+			indexRetirement{
+				storage:      cfg.Storage.TS,
+				framer:       cfg.Distribution.Framer,
+				channels:     l.Channel,
+				calculations: l.Calculation,
+				plots:        l.LinePlot,
+				policies:     l.RBAC.Policy,
+				statuses:     l.Status,
+				name:         holderName(l.Resource, l.TaskHolders),
+				stream:       streamedChannels,
+				unlist:       unlistStreamed(l.Sift.Stream),
+			}.migration(),
 		),
 	}); !ok(err, nil) {
 		return nil, err
@@ -2054,6 +2063,12 @@ func holderName(
 		}
 		return fmt.Sprintf("%s %q", noun, names[0]), nil
 	}
+}
+
+// streamedChannels is the reference of a Sift stream to the channels that it sends.
+var streamedChannels = gorp.ReferenceID{
+	Table: taskconfig.TableName(sift.StreamTaskType),
+	Name:  "channels",
 }
 
 // channelViews are the references of the records that only show a channel to a person.

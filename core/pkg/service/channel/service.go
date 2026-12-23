@@ -154,8 +154,10 @@ type Service struct {
 	table *gorp.Table[Key, *Channel]
 	// pendingDrops holds the channel deletes whose storage drop has not finished.
 	pendingDrops *gorp.Table[uuid.UUID, *PendingDrop]
-	indexes      indexes
-	state        *actions.State[Key, Action]
+	// retiredClocks holds the index channels of v0.62 whose records are gone.
+	retiredClocks *gorp.Table[Key, *RetiredClock]
+	indexes       indexes
+	state         *actions.State[Key, Action]
 	// builtins holds the keys that Writer.Declare declared. A Declare adds its key
 	// before its commit and takes it out again when the commit fails. Each change
 	// replaces the set under mu, so a read takes no lock.
@@ -214,6 +216,15 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Instrumentation: cfg.Instrumentation,
 		},
 	); !ok(err, s.pendingDrops) {
+		return nil, err
+	}
+	if s.retiredClocks, err = gorp.OpenTable(
+		ctx,
+		gorp.TableConfig[Key, *RetiredClock]{
+			DB:              cfg.DB,
+			Instrumentation: cfg.Instrumentation,
+		},
+	); !ok(err, s.retiredClocks) {
 		return nil, err
 	}
 	// The channel limit counts each non-virtual channel, and checkStorage raises the

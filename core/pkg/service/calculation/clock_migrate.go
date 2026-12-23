@@ -20,9 +20,6 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/arc/parser"
-	"github.com/synnaxlabs/arc/stl"
-	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
@@ -288,7 +285,7 @@ func (p *clockPass) convert(
 	uses []gorp.DeleteEffect,
 ) error {
 	timed := r.calcs[0]
-	name, err := p.text(ctx, timed.Output)
+	name, err := p.svc.channelText(ctx, p.tx, timed.Output)
 	if err != nil {
 		return err
 	}
@@ -299,7 +296,7 @@ func (p *clockPass) convert(
 	c := Calculation{
 		Key:        uuid.New(),
 		Output:     kept.Key(),
-		Expression: "return time.of(" + name + ")",
+		Expression: timesOf(name),
 		Operations: []Operation{},
 		Reads:      []channel.Key{timed.Output},
 	}
@@ -516,7 +513,7 @@ func (p *clockPass) reportUses(
 	}
 	outputs := make([]string, len(r.calcs))
 	for i, c := range r.calcs {
-		name, err := p.text(ctx, c.Output)
+		name, err := p.svc.channelText(ctx, p.tx, c.Output)
 		if err != nil {
 			return err
 		}
@@ -525,7 +522,7 @@ func (p *clockPass) reportUses(
 	names := strings.Join(outputs, ", ")
 	instead := "To act on each new value, use " + names + "."
 	if clock != 0 {
-		name, err := p.text(ctx, clock)
+		name, err := p.svc.channelText(ctx, p.tx, clock)
 		if err != nil {
 			return err
 		}
@@ -590,25 +587,6 @@ func (p *clockPass) holders(
 	}
 	slices.Sort(out)
 	return slices.Compact(out), nil
-}
-
-// text returns the text by which Arc names the channel with key: its path, in quotes
-// when Arc reads the path only in quotes or a symbol of the language takes it.
-func (p *clockPass) text(ctx context.Context, key channel.Key) (string, error) {
-	chs, err := p.svc.channelsByKey(ctx, p.tx, channel.Keys{key})
-	if err != nil {
-		return "", err
-	}
-	paths, err := channel.Paths(ctx, p.tx, []channel.Channel{chs[key]})
-	if err != nil {
-		return "", err
-	}
-	return parser.ChannelText(channel.PathTexts(paths)[0], func(path string) bool {
-		head, _, _ := strings.Cut(path, ".")
-		return slices.ContainsFunc(stl.NewSymbols(), func(s *symbol.Symbol) bool {
-			return s.Name == head
-		})
-	}), nil
 }
 
 // indexFate is what becomes of a retired index.

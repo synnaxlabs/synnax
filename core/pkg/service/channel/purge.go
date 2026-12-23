@@ -11,6 +11,7 @@ package channel
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"uuid"
 
@@ -183,9 +184,10 @@ func keptData(
 	), nil
 }
 
-// unaccounted returns each key of stored with no channel record in db, no pending drop,
-// and no live delete. It leaves out a clock with a user that has a record or a pending
-// drop, since that clock holds the stamps of a channel that the Core keeps.
+// unaccounted returns each key of stored with no channel record in db, no entry as a
+// retired clock, no pending drop, and no live delete. It leaves out a clock with a user
+// that has a record or a pending drop, since that clock holds the stamps of a channel
+// that the Core keeps.
 func unaccounted(
 	ctx context.Context,
 	db *gorp.DB,
@@ -204,6 +206,11 @@ func unaccounted(
 		return nil, err
 	}
 	accounted.Add(KeysFromChannels(records)...)
+	retired, err := RetiredClocks(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	accounted.Add(slices.Collect(maps.Keys(retired))...)
 	return lo.Filter(stored, func(k cesium.StoredKey, _ int) bool {
 		return !k.Deleted && !accounted.Contains(Key(k.Key)) &&
 			!slices.ContainsFunc(k.Users, func(u cesium.ChannelKey) bool {
