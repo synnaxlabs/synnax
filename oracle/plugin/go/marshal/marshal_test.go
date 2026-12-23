@@ -828,6 +828,33 @@ type Test struct {
 				},
 			)
 
+			It(
+				"Should write out a fixed-size array of generic structs of a union",
+				func() {
+					resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Circle struct { r float64 }
+
+					Shape union on type {
+						circle Circle
+					}
+
+					Box struct<T> { value T }
+
+					Test struct {
+						boxes Box<Shape>[2]
+					}
+				`, "test", loader, marshalPlugin)
+					content := MustContentOf(resp, "codec_gen_test.go")
+					Expect(content).ToNot(ContainSubstring("[2]test.Box[test.Shape]{}"))
+					Expect(content).To(MatchRegexp(
+						`(?s)Boxes: \[2\]test\.Box\[test\.Shape\]\{.*Value: .*Value: `,
+					))
+				},
+			)
+
 			It("Should keep one element of a fixed-size array of numbers", func() {
 				resp := MustGenerate(`
 					@go output "core/pkg/test"
