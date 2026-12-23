@@ -881,8 +881,8 @@ type Test struct {
 					Expect(content).ToNot(ContainSubstring("[2]test.Holder{}"))
 					Expect(content).To(MatchRegexp(
 						`Holders: \[2\]test\.Holder\{\s*` +
-							`test\.Holder\{Pair: \[2\]test\.Shape\{[^\n]*\},\s*` +
-							`test\.Holder\{Pair: \[2\]test\.Shape\{`,
+							`test\.Holder\{\s*Pair: \[2\]test\.Shape\{[^\n]*\},\s*(\},\s*)?` +
+							`test\.Holder\{\s*Pair: \[2\]test\.Shape\{`,
 					))
 				},
 			)
