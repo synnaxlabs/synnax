@@ -111,7 +111,8 @@ type WriterConfig struct {
 	// [REQUIRED] - Unless Groups is set.
 	Channels []channel.Key
 	// Clock is the key of the clock that times every channel of the writer. Only specs
-	// use it, to store samples as an older release did: other callers use Groups.
+	// use it, to store samples as an older release did, and CopyUnusedStamps, whose
+	// channel is its own clock: other callers use Groups.
 	//
 	// [REQUIRED] - Unless Groups is set.
 	Clock channel.Key
