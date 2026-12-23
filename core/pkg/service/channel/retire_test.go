@@ -67,12 +67,6 @@ var _ = Describe("RetiringIndexes", func() {
 			channel.Keys{index},
 		),
 		Entry(
-			"an index that is the clock of samples whose channel is deleted",
-			facts(stored),
-			[]cesium.StoredKey{{Key: 1, Size: 80, Users: []cesium.ChannelKey{2}}},
-			channel.Keys{index},
-		),
-		Entry(
 			"an index whose user only an unreadable part names",
 			facts(stored, timed),
 			[]cesium.StoredKey{{Key: 1, Size: 80}, {Key: 2, Size: 80}},
@@ -100,6 +94,15 @@ var _ = Describe("RetiringIndexes", func() {
 			"but no index with samples that times no channel",
 			facts(stored, plain),
 			[]cesium.StoredKey{{Key: 1, Size: 80}, {Key: 3, Size: 80}},
+			channel.Keys{},
+		),
+		Entry(
+			"but no index with samples when only storage names a channel on it",
+			facts(stored, plain),
+			[]cesium.StoredKey{
+				{Key: 1, Size: 80, Users: []cesium.ChannelKey{2, 3}},
+				{Key: 3, Size: 80},
+			},
 			channel.Keys{},
 		),
 		Entry(
