@@ -20,7 +20,9 @@ import (
 
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/testutil"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	xtestutil "github.com/synnaxlabs/x/testutil"
 )
@@ -369,38 +371,32 @@ func BenchmarkReadOneClock(b *testing.B) {
 	}
 }
 
-// BenchmarkReadTimed reads whole channels that a writer stored in 100 pieces, with the
-// stamps of each piece, on one clock or on a clock for each channel.
+// BenchmarkReadTimed reads whole channels of the old layout that a writer stored in 100
+// pieces, with the stamps of each piece, on one clock or on a clock for each channel.
 func BenchmarkReadTimed(b *testing.B) {
-	const pieces = 100
+	pieces := make([]int, 100)
+	for i := range pieces {
+		pieces[i] = i
+	}
 	for _, shape := range []struct{ clocks, perClock int }{{1, 1}, {1, 100}, {100, 1}} {
 		name := fmt.Sprintf("clocks=%d/perClock=%d", shape.clocks, shape.perClock)
 		b.Run(name, func(b *testing.B) {
-			db := openBenchDB(b, true)
-			keys, chs := createIndexedChannels(shape.clocks, shape.perClock)
-			series := make([]telem.Series, len(keys))
-			for piece := range pieces {
-				start := telem.TimeStamp(piece+1) * telem.SecondTS
-				for i := range series {
-					series[i] = telem.NewSeriesV(float32(piece))
-					if chs[i].IsIndex {
-						series[i] = telem.NewSeriesV(start)
-					}
-				}
-				fr := telem.MultiFrame(keys, series)
-				if err := write(b.Context(), db, start, fr, chs...); err != nil {
+			_, chs := createIndexedChannels(shape.clocks, shape.perClock)
+			mem := xfs.NewMem()
+			data := make([]cesium.ChannelKey, 0, len(chs))
+			for _, ch := range chs {
+				if err := oldlayout.Write(mem, oldPieces(ch, pieces)); err != nil {
 					b.Fatal(err)
 				}
-			}
-			data := make([]cesium.ChannelKey, 0, len(keys))
-			for _, ch := range chs {
 				if !ch.IsIndex {
 					data = append(data, ch.Key)
 				}
 			}
+			db := openBenchDB(b, false, cesium.WithFS(mem))
+			want := oldPieceSamples * len(pieces) * len(chs)
 			b.ReportAllocs()
 			for b.Loop() {
-				readTimed(b, db, data, pieces*(len(data)+shape.clocks))
+				readTimed(b, db, data, want)
 			}
 		})
 	}
