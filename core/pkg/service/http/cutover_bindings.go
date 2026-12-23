@@ -306,7 +306,7 @@ func (b binding) action() (server.Action, error) {
 		return server.Action{}, err
 	}
 	var obj map[string]any
-	if err = json.Unmarshal(encoded, &obj); err != nil {
+	if err := json.Unmarshal(encoded, &obj); err != nil {
 		return server.Action{}, err
 	}
 	return server.NewInsertAction(server.InsertPayload{

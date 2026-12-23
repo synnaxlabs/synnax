@@ -59,7 +59,7 @@ func migrateRoles(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) err
 		return err
 	}
 	var policies []Policy
-	if err = gorp.BindValues(gorp.NewRetrieve[Key, *Policy](), &policies).
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Policy](), &policies).
 		Exec(ctx, tx); err != nil {
 		return err
 	}
@@ -71,12 +71,12 @@ func migrateRoles(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) err
 		return err
 	}
 	set, deleted := assignRoles(policies, byPolicy)
-	if err = gorp.WrapWriter[Key, *Policy](
+	if err := gorp.WrapWriter[Key, *Policy](
 		tx,
 	).Set(ctx, lo.ToSlicePtr(set)...); err != nil {
 		return err
 	}
-	if err = gorp.WrapWriter[Key, *Policy](tx).Delete(ctx, deleted...); err != nil {
+	if err := gorp.WrapWriter[Key, *Policy](tx).Delete(ctx, deleted...); err != nil {
 		return err
 	}
 	return ontology.DeleteRelationships(ctx, tx, edges...)
