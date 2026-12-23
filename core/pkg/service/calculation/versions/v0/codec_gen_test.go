@@ -25,7 +25,7 @@ import (
 )
 
 var (
-	fullyPopulatedWindow = v0.Window{Reset: new(channel.Key(2)), Duration: telem.TimeSpan(3)}
+	fullyPopulatedWindow = v0.Window{Reset: new(channel.Key(2)), Duration: new(telem.TimeSpan(3))}
 )
 
 var _ = Describe("Codec", func() {
@@ -95,7 +95,7 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", fullyPopulatedWindow),
-			Entry("zero values", v0.Window{Reset: nil, Duration: telem.TimeSpan(0)}),
+			Entry("zero values", v0.Window{Reset: nil, Duration: nil}),
 		)
 	})
 })
@@ -291,7 +291,7 @@ func FuzzDecodeWindow(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v0.Window{Reset: nil, Duration: telem.TimeSpan(0)}
+		seed := v0.Window{Reset: nil, Duration: nil}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)

@@ -9,7 +9,7 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import { SECTIONS } from "@/app/selector/selectables";
+import { SECTIONS, VIS_SECTIONS } from "@/app/selector/selectables";
 import type { Panel } from "@/platform/panel";
 import { Selector as Base } from "@/platform/selector";
 
@@ -21,4 +21,15 @@ const Selector = Base.create({
   searchPlaceholder: "Search components",
 });
 
-export const TABS: Panel.Tabs = { [Base.TAB_TYPE]: Selector };
+const VisualizationSelector = Base.create({
+  sections: VIS_SECTIONS,
+  icon: <Icon.Visualize />,
+  tabTitle: "Create visualization",
+  text: "Create visualization",
+  searchPlaceholder: "Search visualizations",
+});
+
+export const TABS: Panel.Tabs = {
+  [Base.TAB_TYPE]: Selector,
+  [Base.VISUALIZATION_TAB_TYPE]: VisualizationSelector,
+};

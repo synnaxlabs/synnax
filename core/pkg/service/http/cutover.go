@@ -314,6 +314,11 @@ func (m *move) auth(ctx context.Context, p legacyProperties) (auth.Auth, error) 
 		v   auth.AuthVariant
 		err error
 	)
+	// A secret cannot be empty, and an empty value sends no credentials.
+	if (a.Type == "bearer" && a.Token == "") || (a.Type == "api_key" && a.Key == "") {
+		m.warn("moved an HTTP device with an empty token or API key with no auth")
+		a.Type = "none"
+	}
 	switch a.Type {
 	case "", "none":
 		v = auth.NoneAuth{}
@@ -322,9 +327,13 @@ func (m *move) auth(ctx context.Context, p legacyProperties) (auth.Auth, error) 
 		token, err = m.store(ctx, "token", a.Token)
 		v = auth.BearerAuth{Token: token}
 	case "basic":
-		var password secret.Key
-		password, err = m.store(ctx, "password", a.Password)
-		v = auth.BasicAuth{Username: a.Username, Password: password}
+		basic := auth.BasicAuth{Username: a.Username}
+		if a.Password != "" {
+			var password secret.Key
+			password, err = m.store(ctx, "password", a.Password)
+			basic.Password = &password
+		}
+		v = basic
 	case "api_key":
 		var key secret.Key
 		key, err = m.store(ctx, "API key", a.Key)

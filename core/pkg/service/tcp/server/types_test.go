@@ -29,7 +29,7 @@ var _ = Describe("Server", func() {
 		Name:    "Telemetry feed",
 		Address: net.Endpoint{Host: "10.0.0.5", Port: 5020},
 		Reads: map[string]server.ReadChannels{
-			"a#m": {Index: 1, Channels: map[string]channel.Key{"/x": 2}},
+			"a#m": {Channels: map[string]channel.Key{"/x": 2}},
 		},
 		Writes: map[string]server.WriteChannel{"t#f": {Channel: 3}},
 	}

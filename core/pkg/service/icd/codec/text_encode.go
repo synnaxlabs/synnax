@@ -267,7 +267,7 @@ func (f *textEncodeField) bind(binding int, bindings []Binding) error {
 		if f.defaulted {
 			return nil
 		}
-		return errors.Wrap(validate.ErrValidation, "needs a channel or a default")
+		return ErrUnfilled
 	}
 	if err := icd.CheckScale(f.base.Scale); err != nil {
 		return errors.Wrap(validate.ErrValidation, err.Error())

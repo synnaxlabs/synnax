@@ -81,9 +81,9 @@ const events = new Series([{ valve: "open" }, { valve: "closed" }]);
 const packets = new Series([new Uint8Array([255, 0, 254])]);
 ```
 
-All values must have the same type. A `bytes` series throws a `TypeError` for a sample
-that is not a `Uint8Array`, and a `uuid` series throws one for a string that is not a
-valid UUID. Other series do not check: a string in a number series becomes `NaN`.
+All values must have the same type. A `bytes` or `video` series throws a `TypeError` for
+a sample that is not a `Uint8Array`, and a `uuid` series throws one for a string that is
+not a valid UUID. Other series do not check: a string in a number series becomes `NaN`.
 
   </Fragment>
 
@@ -234,7 +234,7 @@ frame = sy.Frame(
     [sy.Series([20.0, 20.5]), sy.Series([21.0, 21.5])],
 )
 
-# Each column of a DataFrame becomes a series.
+# Each column of a DataFrame becomes a series. A blank or NaN cell raises a ValueError.
 frame = sy.Frame(pd.DataFrame({"tank_pressure": [20.0, 20.5, 21.0]}))
 ```
 
@@ -291,17 +291,19 @@ print(len(pressure.series))  # 2
 df = frame.to_df()
 ```
 
-`to_df` gives one column for each channel. When the frame holds the index channel of
-each channel, as a frame that you read from a list of channels does, the `DataFrame`
-index is the UTC timestamps of the samples, and the index channels are not columns. The
-index has the name of the index channel, or `time` when the frame holds more than one
-index channel. Channels with different index channels are joined on time, and a cell is
-empty when a channel has no sample at that time. Integer columns with empty cells use
-pandas nullable types, such as `Int64`, to keep large values exact. A `min_max` read is
-not indexed by time, because its samples do not keep their times. In other frames, the
-index is the sample number, and all channels must have the same number of samples.
-`frame[mask]` selects the rows of `to_df` where a boolean mask is true. The mask has one
-value for each row.
+`to_df` gives one column for each channel. When the frame holds the time of each
+channel, as a frame that you read from a list of channels does, the index of the
+`DataFrame` is the UTC timestamps of the samples, and its name is `time`. Channels with
+different times are joined on time, and a cell is empty when a channel has no sample at
+that time. Integer columns with empty cells use pandas nullable types, such as `Int64`,
+to keep large values exact. A `min_max` read is not indexed by time, because its samples
+do not keep their times. In other frames, the index is the sample number. `frame[mask]`
+selects the rows of `to_df` where a boolean mask is true. The mask has one value for
+each row.
+
+You can have access to a calculated channel and not to its times. Then `to_df` and
+`frame.time("name")` raise `AccessDenied` with the key of the channel that holds the
+times, and `frame["name"]` still gives the values.
 
 When the frame has no series for the channel, `frame["name"]` returns an empty
 `MultiSeries`, and `frame.get("name")` returns `None` or the default that you give. A
@@ -343,7 +345,7 @@ The type of value that `at` returns depends on the data type of the series:
 | --------------------------------------- | ------------------------------------------ |
 | Floats, and integers of 32 bits or less | A `number`.                                |
 | `int64`, `uint64`, and `timestamp`      | A `bigint`. A timestamp is in nanoseconds. |
-| `bytes`                                 | A `Uint8Array`.                            |
+| `bytes` and `video`                     | A `Uint8Array`.                            |
 | `boolean`                               | A `boolean`.                               |
 | `string` and `uuid`                     | A `string`.                                |
 | `json`                                  | The JSON value, with its keys as stored.   |

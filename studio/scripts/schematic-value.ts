@@ -25,10 +25,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     const value = await capture.place(session, "Value", { x: 515, y: 160 });
     await capture.deselect(session, { x: 100, y: 290 });
     await capture.fitView(session);
-    await session.moveTo({ x: 800, y: 620 });
-
-    session.startRecording();
-    await session.hold(1800);
+    await capture.startShot(session, { at: { x: 800, y: 620 }, hold: 1800 });
 
     // No zoom anywhere: the symbol and the drawer sit far apart, and the symbol must
     // stay in frame so the live value shows up the moment the channel is bound.

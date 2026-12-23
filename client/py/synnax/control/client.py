@@ -122,7 +122,9 @@ class Client:
         during operation. Any channels not on this list will not be writable by the
         controller.
         :param write_authorities: The authority that the controller holds on each
-        channel of write: one authority for all of them, or one for each channel.
+        channel of write: one authority for all of them, or one for each channel, in
+        the same order. An index channel that is not in write gets the highest authority
+        of its data channels.
         """
         return Controller(
             name=name,

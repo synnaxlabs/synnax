@@ -367,7 +367,7 @@ func (d *Driver) createInitialTasks(ctx context.Context) error {
 				if exists {
 					continue
 				}
-				t.Rack = d.rack.Key
+				t.Rack = new(d.rack.Key)
 				t.Internal = true
 				if err = w.Create(ctx, &t); err != nil {
 					return errors.Wrapf(err, "failed to create initial %s task", t.Type)
@@ -543,7 +543,7 @@ func (d *Driver) handleStart(ctx context.Context, cmd task.Command) {
 		}
 		return
 	}
-	if tsk.Rack != d.rack.Key {
+	if tsk.Rack == nil || *tsk.Rack != d.rack.Key {
 		// The task moved racks: the start deploys it on the new rack, and doubles
 		// as the teardown signal for the instance this Driver still holds. The
 		// teardown is silent: the new rack's Driver owns status reporting.
@@ -687,7 +687,7 @@ func (d *Driver) refuseCommand(
 		}
 		return
 	}
-	if tsk.Rack != d.rack.Key {
+	if tsk.Rack == nil || *tsk.Rack != d.rack.Key {
 		return
 	}
 	description := "The task is not running on this Driver. Start the task first."
@@ -901,7 +901,8 @@ func (d *Driver) replaceInterrupted(ctx context.Context, tasks []task.Task) erro
 		}
 		// A task moved here runs on its old rack until a start arrives.
 		stats = lo.Filter(stats, func(s task.Status, _ int) bool {
-			return s.Details.Running && s.Details.Rack == d.rack.Key
+			return s.Details.Running && s.Details.Rack != nil &&
+				*s.Details.Rack == d.rack.Key
 		})
 		if len(stats) == 0 {
 			return nil

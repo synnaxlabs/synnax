@@ -19,7 +19,7 @@ from dataclasses import dataclass
 import numpy as np
 
 import synnax as sy
-from framework.utils import create_indexed_pair
+from framework.utils import create_channel
 from synnax.arc.task import Performance
 from tests.arc.arc import ArcCase
 from tests.arc.wait_accuracy_samples import _WaitSamples
@@ -95,7 +95,7 @@ class _TimerSpacing(ArcCase):
     subscribe_channels: list[str] = []
 
     def setup(self) -> None:
-        create_indexed_pair(self.client, SPACING, data_type=sy.DataType.FLOAT64)
+        create_channel(self.client, SPACING, data_type=sy.DataType.FLOAT64)
         super().setup()
         self.set_manual_timeout(len(self.bounds) * 60 + 120)
 

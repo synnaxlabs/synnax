@@ -16,6 +16,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <string>
 #include <vector>
@@ -242,12 +243,24 @@ protected:
         return this->activation.err;
     }
 
-    /// @brief runs one supervisor pass: check(), then recover().
-    /// @returns what check() returns.
+    /// @brief runs check() and recover() as the supervisor does, until it waits.
+    /// @returns what the first check() returns.
     std::vector<slave::Health> supervise() {
         auto health = this->master->check(this->brk);
-        this->master->recover(this->brk);
+        while (this->master->recover(this->brk))
+            this->master->check(this->brk);
         return health;
+    }
+
+    /// @brief activates the master with count slaves and puts each in state.
+    void activate_slaves_in(const size_t count, const uint16_t state) {
+        for (size_t i = 0; i < count; ++i)
+            this->add_default_slave();
+        ASSERT_NIL_P(this->master->scan());
+        this->activate_master();
+        for (auto &info: this->mock->slave_infos)
+            info.state = state;
+        this->mock->written_slaves.clear();
     }
 
     /// @brief runs supervise() while a bus cycle exchanges process data.
@@ -2773,6 +2786,54 @@ TEST_F(SOEMMasterTest, CheckTakesNoRecoveryStep) {
     EXPECT_EQ(this->master->check(this->brk)[0].state, slave::State::SAFE_OP);
 }
 
+/// @brief it should rebuild one slave in each call, in turn, and ask for a check after
+/// each one.
+TEST_F(SOEMMasterTest, RecoverRebuildsOneSlaveInEachCall) {
+    this->activate_slaves_in(3, EC_STATE_INIT);
+    for (const std::vector<uint16_t> &rebuilt:
+         {std::vector<uint16_t>{1}, {1, 2}, {1, 2, 3}}) {
+        this->master->check(this->brk);
+        EXPECT_TRUE(this->master->recover(this->brk));
+        EXPECT_EQ(this->mock->reconfigured_slaves, rebuilt);
+    }
+    this->master->check(this->brk);
+    EXPECT_FALSE(this->master->recover(this->brk));
+    EXPECT_TRUE(this->mock->written_slaves.empty());
+    this->master->check(this->brk);
+    EXPECT_FALSE(this->master->recover(this->brk));
+    EXPECT_EQ(this->mock->written_slaves, (std::vector<uint16_t>{1, 2, 3}));
+}
+
+/// @brief it should ask each slave in SAFE-OP for OP first, and rebuild another slave
+/// only in the next call, after the caller had time to see them in OP.
+TEST_F(SOEMMasterTest, RecoverRequestsOpBeforeARebuildBlocks) {
+    this->activate_slaves_in(3, EC_STATE_SAFE_OP);
+    this->mock->slave_infos[1].state = EC_STATE_INIT;
+    this->master->check(this->brk);
+    EXPECT_FALSE(this->master->recover(this->brk));
+    EXPECT_EQ(this->mock->written_slaves, (std::vector<uint16_t>{1, 3}));
+    EXPECT_TRUE(this->mock->reconfigured_slaves.empty());
+    const auto health = this->master->check(this->brk);
+    EXPECT_EQ(health[0].state, slave::State::OP);
+    EXPECT_EQ(health[2].state, slave::State::OP);
+    EXPECT_TRUE(this->master->recover(this->brk));
+    EXPECT_EQ(this->mock->reconfigured_slaves, std::vector<uint16_t>{2});
+}
+
+/// @brief it should give each slave its step when the steps of the others fail.
+TEST_F(SOEMMasterTest, RecoverTakesTheStepOfEachSlaveWhenTheOthersFail) {
+    this->activate_slaves_in(3, EC_STATE_INIT);
+    this->mock->reset_return = 0;
+    this->supervise();
+    std::vector<uint16_t> tried;
+    for (const auto &pos: this->mock->reset_slaves | std::views::keys)
+        tried.push_back(pos);
+    EXPECT_EQ(tried, (std::vector<uint16_t>{1, 2, 3}));
+    this->mock->reset_return = 1;
+    this->supervise();
+    EXPECT_EQ(this->mock->reconfigured_slaves, (std::vector<uint16_t>{1, 2, 3}));
+}
+
 /// @brief it should report a slave in SAFE_OP with an error as faulted and acknowledge
 /// the error.
 TEST_F(SOEMMasterTest, CheckAcknowledgesSafeOpError) {
@@ -2993,6 +3054,9 @@ TEST_F(SOEMMasterTest, CheckRestoresTheReferenceClockFromTheNextDCSlave) {
     this->mock->register_values[{1, 0x0918}] = 2'000;
     this->mock->register_values[{2, 0x0918}] = 1'000'000;
     this->mock->register_values[{2, 0x0920}] = 9'000'000'000;
+    // The first pass acknowledges the error of slave 2, and the second rebuilds
+    // slave 1.
+    this->supervise_while_cycling();
     this->supervise_while_cycling();
     const std::vector<RegisterWrite> expected = {
         {.slave = 1, .address = 0x0980, .value = 0, .size = 1, .mapped = true},

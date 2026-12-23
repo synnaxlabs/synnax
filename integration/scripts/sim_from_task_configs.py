@@ -29,6 +29,7 @@ import numpy as np
 from pydantic import BaseModel, Field, TypeAdapter
 
 import synnax as sy
+from framework.utils import create_channel
 
 
 class _ChannelConfig(BaseModel):
@@ -85,21 +86,8 @@ class SimDAQ:
         self.time_offset = sy.Timestamp.now()
         self.noise = random.Random()
 
-        self.indices: dict[str, sy.Channel] = {}
-
         # Channel mapping: config_key -> {name, synnax_key}
         self.channel_mapping: list[_Mapping] = []
-
-    def get_index(self, name: str) -> sy.Channel:
-        """Get or create an index channel."""
-        if name not in self.indices:
-            self.indices[name] = self.client.channels.create(
-                name=name,
-                is_index=True,
-                data_type=sy.DataType.TIMESTAMP,
-                retrieve_if_name_exists=True,
-            )
-        return self.indices[name]
 
     def setup_channels(self) -> None:
         print("=" * 70)
@@ -139,7 +127,6 @@ class SimDAQ:
 
         print(f"\n{'=' * 70}")
         print("SETUP COMPLETE")
-        print(f"  Indices:         {len(self.indices)}")
         print(f"  Sensors:         {len(self.sensor_channels)}")
         print(f"  Valve pairs:     {len(self.valve_pairs)}")
         print(f"  Analog outputs:  {len(self.ao_pairs)}")
@@ -153,14 +140,12 @@ class SimDAQ:
         """Create digital output channels (valves)."""
         print(f"[{filename}] Digital outputs")
 
-        state_idx = self.get_index("daq_time")
-
         for ch in channels:
             if not ch.enabled:
                 continue
 
             cmd_name, state_name = self._create_output_pair(
-                ch, f"valve_{ch.line}", sy.DataType.UINT8, state_idx
+                ch, f"valve_{ch.line}", sy.DataType.UINT8
             )
             self.valve_pairs.append((cmd_name, state_name))
             self.valve_states[state_name] = 0.0
@@ -170,8 +155,6 @@ class SimDAQ:
     ) -> None:
         """Create analog input channels (sensors)."""
         print(f"[{filename}] Analog inputs")
-
-        data_idx = self.get_index("daq_time")
 
         for i, ch in enumerate(channels):
             if not ch.enabled:
@@ -184,11 +167,8 @@ class SimDAQ:
             # Generate descriptive name
             name = self._generate_sensor_name(ch, port, ch_type, i)
 
-            created_ch = self.client.channels.create(
-                name=name,
-                data_type=sy.DataType.FLOAT32,
-                index=data_idx.key,
-                retrieve_if_name_exists=True,
+            created_ch = create_channel(
+                self.client, name, data_type=sy.DataType.FLOAT32
             )
 
             self._record_mapping(name, config_key, created_ch.key)
@@ -201,14 +181,12 @@ class SimDAQ:
     ) -> None:
         print(f"[{filename}] Analog outputs")
 
-        state_idx = self.get_index("daq_time")
-
         for ch in channels:
             if not ch.enabled:
                 continue
 
             cmd_name, state_name = self._create_output_pair(
-                ch, f"ao_{ch.port}", sy.DataType.FLOAT32, state_idx
+                ch, f"ao_{ch.port}", sy.DataType.FLOAT32
             )
             self.ao_pairs.append((cmd_name, state_name))
             self.ao_states[state_name] = 0.0
@@ -218,29 +196,16 @@ class SimDAQ:
         ch: _ChannelConfig,
         prefix: str,
         data_type: sy.DataType,
-        state_idx: sy.Channel,
     ) -> tuple[str, str]:
         """Create the command and state channels <prefix>_cmd and <prefix>_state of an
-        output, and record both in the channel mapping. The command channel gets its
-        own index.
+        output, and record both in the channel mapping.
 
         :returns: The names of the command and state channels.
         """
         cmd_name = f"{prefix}_cmd"
         state_name = f"{prefix}_state"
-        cmd_idx = self.get_index(f"{cmd_name}_time")
-        cmd_ch = self.client.channels.create(
-            name=cmd_name,
-            data_type=data_type,
-            index=cmd_idx.key,
-            retrieve_if_name_exists=True,
-        )
-        state_ch = self.client.channels.create(
-            name=state_name,
-            data_type=data_type,
-            index=state_idx.key,
-            retrieve_if_name_exists=True,
-        )
+        cmd_ch = create_channel(self.client, cmd_name, data_type=data_type)
+        state_ch = create_channel(self.client, state_name, data_type=data_type)
         self._record_mapping(cmd_name, ch.cmd_channel, cmd_ch.key)
         self._record_mapping(state_name, ch.state_channel, state_ch.key)
         print(f"  ✓ {cmd_name} / {state_name}")
@@ -339,7 +304,7 @@ class SimDAQ:
         state_channels = [state for _, state in self.valve_pairs] + [
             state for _, state in self.ao_pairs
         ]
-        write_channels = ["daq_time", *sensor_names, *state_channels]
+        write_channels = [*sensor_names, *state_channels]
 
         print("\nConfiguration:")
         print(f"  Writing {len(write_channels)} channels at 100 Hz")
@@ -399,7 +364,7 @@ class SimDAQ:
                         if iteration % 1000 == 0:
                             print(f"  ⚠ Error: {e}")
 
-                frame_data: dict[str, sy.Timestamp | float] = {"daq_time": timestamp}
+                frame_data: dict[str, sy.Timestamp | float] = {"time": timestamp}
 
                 for name, ch_type in self.sensor_channels:
                     frame_data[name] = self.generate_sensor_value(

@@ -252,7 +252,7 @@ func (s *Service) roleOf(
 		resource.TypePanel, resource.TypePolicy, resource.TypeProject,
 		resource.TypeRange, resource.TypeRole,
 		resource.TypeSchematic, resource.TypeSchematicSymbol, resource.TypeStatus,
-		resource.TypeTable, resource.TypeTask, resource.TypeView,
+		resource.TypeTable, resource.TypeTask, resource.TypeVideo, resource.TypeView,
 		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
 		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
@@ -266,6 +266,7 @@ func (s *Service) roleOf(
 		resource.TypeSerialPort,
 		resource.TypeCANBus,
 		resource.TypeWebsocketServer,
+		resource.TypeRTSPCamera,
 		resource.TypeCalculation:
 		fallthrough
 	default:

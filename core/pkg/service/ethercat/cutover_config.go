@@ -301,7 +301,7 @@ func (m move) configure(r legacyRow, next *slave.Slave) {
 	}
 }
 
-// binder sets the indexes and bindings of one moved slave.
+// binder sets the bindings of one moved slave.
 type binder struct {
 	move
 	w   slave.Writer
@@ -323,24 +323,12 @@ func (b binder) set(ctx context.Context, path string, value any) (bool, error) {
 	return false, nil
 }
 
-// bind sets the indexes and bindings of the legacy slave r on the slave stored under
-// key. It drops, with a warning, an index or binding that the slave refuses, such as
-// one to a missing channel or entry. A binding whose state channel the slave refuses
-// keeps its command channel.
+// bind sets the bindings of the legacy slave r on the slave stored under key. It drops,
+// with a warning, a binding that the slave refuses, such as one to a missing channel or
+// entry, or one whose channel another binding holds. A binding whose state channel the
+// slave refuses keeps its command channel.
 func (m move) bind(ctx context.Context, r legacyRow, key slave.Key) error {
 	b := binder{move: m, w: m.svc.Slaves.NewWriter(m.tx), r: r, key: key}
-	p := r.props
-	for _, index := range []struct {
-		path string
-		key  channel.Key
-	}{{"read_index", p.ReadIndex}, {"write_state_index", p.WriteStateIndex}} {
-		if index.key == 0 {
-			continue
-		}
-		if _, err := b.set(ctx, index.path, index.key); err != nil {
-			return err
-		}
-	}
 	if err := b.reads(ctx); err != nil {
 		return err
 	}

@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	v0 "github.com/synnaxlabs/x/border/versions/v0"
+	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -64,5 +65,24 @@ var _ = Describe("Radius", func() {
 		var out v0.Radius
 		Expect(json.Unmarshal(data, &out)).To(Succeed())
 		Expect(out).To(Equal(in))
+	})
+
+	It("Should change one corner through a path", func() {
+		corner := spatial.XY{X: 4, Y: 4}
+		r := v0.Radius{
+			TopLeft:     corner,
+			TopRight:    corner,
+			BottomLeft:  corner,
+			BottomRight: corner,
+		}
+		Expect(patch.Apply(r, patch.Set{
+			Path:  []string{"top_left", "x"},
+			Value: float64(9),
+		})).To(Equal(v0.Radius{
+			TopLeft:     spatial.XY{X: 9, Y: 4},
+			TopRight:    corner,
+			BottomLeft:  corner,
+			BottomRight: corner,
+		}))
 	})
 })

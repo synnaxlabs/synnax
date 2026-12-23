@@ -348,7 +348,7 @@ func (w Writer) updatedTask(
 		cfg.SetDefaults()
 	}
 	if update.Rack != nil {
-		tsk.Rack = *update.Rack
+		tsk.Rack = new(*update.Rack)
 	}
 	if update.Performance != nil {
 		cfg.Performance = *update.Performance
@@ -369,8 +369,8 @@ func (w Writer) current(ctx context.Context, b Build, key Key) (Build, error) {
 	if err != nil {
 		return Build{}, err
 	}
-	// A compile here would hold the write lock. A channel change schedules no resync
-	// of its own.
+	// A compile here would hold the write lock. A write of a channel that the stored
+	// lists do not hold schedules no resync of its own.
 	if !same {
 		w.resyncs.Add(w.tx, key)
 	}
@@ -481,13 +481,14 @@ func (w Writer) syncStatus(ctx context.Context, module ModuleArc, b Build) error
 }
 
 // writeTask creates the arc's task on rackKey with cfg, or applies the arc's name,
-// rackKey, and cfg to the existing task, stamping the arc's key into cfg. cfg.Hash is
-// the arc's compiled hash, so the task's config hash tracks the arc's content and the
-// task drift mechanism reports arc content drift with no extra machinery.
+// rackKey when present, and cfg to the existing task, stamping the arc's key into cfg.
+// cfg.Hash is the arc's compiled hash, so the task's config hash tracks the arc's
+// content and the task drift mechanism reports arc content drift with no extra
+// machinery.
 func (w Writer) writeTask(
 	ctx context.Context,
 	a Base,
-	rackKey rack.Key,
+	rackKey *rack.Key,
 	existing []task.Key,
 	cfg taskversions.Config,
 ) (*task.Task, error) {
@@ -502,19 +503,29 @@ func (w Writer) writeTask(
 	}
 	tw := w.tasks.NewWriter(w.tx)
 	if len(existing) == 0 {
-		tsk := task.Task{Rack: rackKey, Name: a.Name, Type: TaskType, Config: encoded}
+		tsk := task.Task{
+			Rack:   rackKey,
+			Name:   a.Name,
+			Type:   TaskType,
+			Config: encoded,
+		}
 		if err := tw.Create(ctx, &tsk); err != nil {
 			return nil, err
 		}
 		return &tsk, nil
 	}
-	if _, err = tw.Apply(
-		ctx,
-		existing[0],
+	actions := []task.Action{
 		task.NewSetAction(task.SetPayload{Path: []string{"name"}, Value: a.Name}),
-		task.NewSetAction(task.SetPayload{Path: []string{"rack"}, Value: rackKey}),
-		task.NewSetAction(task.SetPayload{Path: []string{"config"}, Value: encoded}),
-	); err != nil {
+	}
+	if rackKey != nil {
+		actions = append(actions, task.NewSetAction(
+			task.SetPayload{Path: []string{"rack"}, Value: *rackKey},
+		))
+	}
+	actions = append(actions, task.NewSetAction(
+		task.SetPayload{Path: []string{"config"}, Value: encoded},
+	))
+	if _, err = tw.Apply(ctx, existing[0], actions...); err != nil {
 		return nil, err
 	}
 	tsk, _, err := w.retrieveTask(ctx, existing[0])

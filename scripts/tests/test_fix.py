@@ -39,10 +39,8 @@ class Repo:
         self.git("add", ".")
         self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "i")
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        self.prettier = path / "node_modules/.bin/prettier"
-        self.prettier.parent.mkdir(parents=True)
-        self.prettier.write_text("#!/bin/bash\n")
-        self.prettier.chmod(0o755)
+        bin_dir = write_stubs(path / "node_modules/.bin", {"prettier": "#!/bin/bash\n"})
+        self.prettier = bin_dir / "prettier"
         (path / ".git/info/exclude").write_text("node_modules/\n")
 
     def git(self, *args: str) -> str:

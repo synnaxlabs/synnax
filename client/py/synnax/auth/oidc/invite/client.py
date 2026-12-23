@@ -7,19 +7,20 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
 from synnax import resource, user
 from synnax.auth.oidc.invite.types_gen import Invite, Key
+from x.sensitive import SensitiveModel
 
 
 class _CreateRequest(BaseModel):
     user: user.Key
 
 
-class _CreateResponse(BaseModel):
-    token: str
+class _CreateResponse(SensitiveModel):
+    token: str = Field(repr=False)
     invite: Invite
 
 

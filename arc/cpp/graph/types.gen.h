@@ -21,7 +21,12 @@
 #include "x/cpp/spatial/types.gen.h"
 
 #include "arc/cpp/ir/types.gen.h"
-#include "arc/go/graph/pb/graph.pb.h"
+
+namespace arc::graph::pb {
+class Edge;
+class Graph;
+class Node;
+}
 
 namespace arc::graph {
 

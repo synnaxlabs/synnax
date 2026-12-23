@@ -117,10 +117,8 @@ message Read {
   string key = 1;
   // location is the value that the channel holds.
   Location location = 2;
-  // index is the index channel of the channel.
-  uint32 index = 3;
   // channel is the channel that holds the samples of the value.
-  uint32 channel = 4;
+  uint32 channel = 3;
 }
 
 // Write binds a value that write tasks write to its command channel.

@@ -15,7 +15,6 @@ import (
 	"encoding/json/v2"
 	"uuid"
 
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/versions/legacy"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
@@ -32,12 +31,10 @@ const PathVersion = v5.Version
 func FileType(t Type) string { return v4.FileType(t) }
 
 // DecodeImExEnvelope materializes env's body as a current-version Arc, keyless and
-// named after the envelope. cfg is the parser config of the Core that imports it. An
-// unknown version is a path-scoped validation error.
+// named after the envelope. An unknown version is a path-scoped validation error.
 func DecodeImExEnvelope(
 	ctx context.Context,
 	env imex.Envelope,
-	cfg parser.Config,
 ) (Arc, error) {
 	var (
 		a   Arc
@@ -60,12 +57,12 @@ func DecodeImExEnvelope(
 	if err != nil {
 		return Arc{}, err
 	}
-	// A file written before inline was required has anonymous bodies with none.
-	a = v5.InlineArc(a, cfg)
 	// A file written before the paren rule can hold a space before a paren.
-	a = v5.TouchArc(a, cfg)
+	a = v5.TouchArc(a)
 	// A file written before a variable declared a body has a named top-level body.
-	a = v5.BodyVariableArc(a, cfg)
+	a = v5.BodyVariableArc(a)
+	// A file written before the rule can declare a variable below another line.
+	a = v5.HoistArc(a)
 	b := a.Base()
 	// Importing always materializes a new resource, so any key on the wire is dropped
 	// and the importer mints a fresh one.

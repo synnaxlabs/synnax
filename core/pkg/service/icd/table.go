@@ -12,6 +12,7 @@ package icd
 import (
 	"bytes"
 	"encoding/csv"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -67,14 +68,22 @@ const (
 func parseCSV(data []byte) ([]Message, error) {
 	r := csv.NewReader(bytes.NewReader(bytes.TrimPrefix(data, []byte(utf8BOM))))
 	r.FieldsPerRecord = -1
-	rows, err := r.ReadAll()
-	if err != nil {
-		if perr, ok := errors.AsType[*csv.ParseError](err); ok {
-			return nil, dataErrorf("line %d: %s", perr.StartLine, perr.Err)
+	var rows []tableRow
+	for {
+		cells, err := r.Read()
+		if errors.Is(err, io.EOF) {
+			return parseTable(rows)
 		}
-		return nil, err
+		if err != nil {
+			if perr, ok := errors.AsType[*csv.ParseError](err); ok {
+				return nil, dataErrorf("line %d: %s", perr.StartLine, perr.Err)
+			}
+			return nil, err
+		}
+		// The reader skips empty lines, so a row is the line its record starts on.
+		line, _ := r.FieldPos(0)
+		rows = append(rows, tableRow{number: line, cells: cells})
 	}
-	return parseTable(rows)
 }
 
 func parseXLSX(data []byte) (messages []Message, err error) {
@@ -104,7 +113,7 @@ func parseXLSX(data []byte) (messages []Message, err error) {
 // readRows returns the raw cell values of every row of the sheet, so a number format
 // never rounds a number. Unlike excelize's GetRows, it returns an error for a row it
 // cannot read instead of dropping that row and every row after it.
-func readRows(f *excelize.File, sheet string) (table [][]string, err error) {
+func readRows(f *excelize.File, sheet string) (table []tableRow, err error) {
 	rows, err := f.Rows(sheet)
 	if err != nil {
 		return nil, dataErrorf("invalid workbook: %s", err)
@@ -120,7 +129,7 @@ func readRows(f *excelize.File, sheet string) (table [][]string, err error) {
 		if err != nil {
 			return nil, dataErrorf("row %d: %s", row, err)
 		}
-		table = append(table, cells)
+		table = append(table, tableRow{number: row, cells: cells})
 	}
 	if err = rows.Error(); err != nil {
 		return nil, dataErrorf("invalid workbook: %s", err)
@@ -146,6 +155,12 @@ func (a *attr[T]) merge(column string, row int, v T) error {
 	return nil
 }
 
+// tableRow is a row of a field table and its number in the file.
+type tableRow struct {
+	number int
+	cells  []string
+}
+
 type tableMessage struct {
 	message  Message
 	payload  BinaryPayload
@@ -154,26 +169,26 @@ type tableMessage struct {
 	length   attr[uint16]
 }
 
-// table reads the rows of a field table. Row numbers count from 1 at the header.
+// table reads the rows of a field table.
 type table struct {
 	columns  map[string]int
 	messages []*tableMessage
 	byName   map[string]*tableMessage
 }
 
-func parseTable(rows [][]string) ([]Message, error) {
+func parseTable(rows []tableRow) ([]Message, error) {
 	if len(rows) == 0 {
 		return nil, dataErrorf("missing header row")
 	}
 	t := table{
-		columns: make(map[string]int, len(rows[0])),
+		columns: make(map[string]int, len(rows[0].cells)),
 		byName:  make(map[string]*tableMessage),
 	}
 	if err := t.readHeader(rows[0]); err != nil {
 		return nil, err
 	}
-	for i, cells := range rows[1:] {
-		if err := t.readRow(i+2, cells); err != nil {
+	for _, r := range rows[1:] {
+		if err := t.readRow(r.number, r.cells); err != nil {
 			return nil, err
 		}
 	}
@@ -185,8 +200,9 @@ func parseTable(rows [][]string) ([]Message, error) {
 				extended = m.extended.value
 			}
 			m.payload.Identifier = &Identifier{Variant: CANIdentifier{
-				ID:       m.id.value,
-				Extended: extended,
+				ID:        m.id.value,
+				Extended:  extended,
+				Transport: Transport{Variant: FrameTransport{}},
 			}}
 		} else if m.extended.set {
 			return nil, rowErrorf(m.extended.row, columnExtended, "requires an id")
@@ -200,28 +216,30 @@ func parseTable(rows [][]string) ([]Message, error) {
 	return messages, nil
 }
 
-func (t *table) readHeader(cells []string) error {
-	for i, cell := range cells {
+func (t *table) readHeader(header tableRow) error {
+	for i, cell := range header.cells {
 		name := strings.ToLower(strings.TrimSpace(cell))
 		if name == "" {
 			continue
 		}
 		if !slices.Contains(knownColumns, name) {
 			return dataErrorf(
-				"row 1: unknown column %q: expected %s",
+				"row %d: unknown column %q: expected %s",
+				header.number,
 				strings.TrimSpace(cell),
 				joinNames(knownColumns, "or"),
 			)
 		}
 		if _, dup := t.columns[name]; dup {
-			return dataErrorf("row 1: duplicate column %q", name)
+			return dataErrorf("row %d: duplicate column %q", header.number, name)
 		}
 		t.columns[name] = i
 	}
 	for _, name := range requiredColumns {
 		if _, ok := t.columns[name]; !ok {
 			return dataErrorf(
-				"row 1: missing required column %q: a table needs %s",
+				"row %d: missing required column %q: a table needs %s",
+				header.number,
 				name,
 				joinNames(requiredColumns, "and"),
 			)

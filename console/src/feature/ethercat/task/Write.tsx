@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { ethercat } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
@@ -29,9 +30,7 @@ import { ChannelUsage } from "@/feature/ethercat/task/ChannelUsage";
 import { slavesZ } from "@/feature/ethercat/task/checks";
 import {
   bindOrphanedChannels,
-  checkOrCreateIndex,
   findChannelsToCreate,
-  retrieveByName,
   retrieveSlaves,
 } from "@/feature/ethercat/task/configure";
 import { createSlaveWriteChannel } from "@/feature/ethercat/task/create";
@@ -43,9 +42,7 @@ import {
   entryAt,
   entryDataType,
   type EntryWriteChannel,
-  getEntryChannelName,
   hasEntry,
-  mappedChannels,
   WRITE_SCHEMAS,
   type WriteChannel,
   writeChannelNames,
@@ -139,7 +136,6 @@ const Form: FC = () => {
         resolve={resolve}
       />
       <ChannelUsage
-        indexOptions={WRITE_INDEX_OPTIONS}
         pdoType="outputs"
         path={path.config.channels}
         slaves={slaves}
@@ -149,10 +145,15 @@ const Form: FC = () => {
   );
 };
 
-const WRITE_INDEX_OPTIONS = {
-  indexProperty: "writeStateIndex" as const,
-  nameSuffix: "_state_time" as const,
-};
+/** Sets the command and state channels of each channel from the slave bindings. */
+const setChannels = (
+  slave: ethercat.slave.Slave,
+  channels: EntryWriteChannel[],
+): void =>
+  channels.forEach((ch) => {
+    ch.cmdChannel = writeChannelOf(slave, ch, "command");
+    ch.stateChannel = writeChannelOf(slave, ch, "state");
+  });
 
 const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
@@ -167,12 +168,6 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   for (const slave of slaves) {
     const channels = channelsBySlaveKey.get(slave.key) ?? [];
     const before = deep.copy(slave);
-    const { index: stateIndex, changed } = await checkOrCreateIndex(
-      client,
-      slave,
-      WRITE_INDEX_OPTIONS,
-    );
-    let modified = changed;
     // The command and state of a pair are checked apart: deleting one must recreate
     // only that one, leaving the other bound where the device already maps it.
     const cmdMissing = await findChannelsToCreate(client, channels, (ch) =>
@@ -181,83 +176,51 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
     const stateMissing = await findChannelsToCreate(client, channels, (ch) =>
       writeChannelOf(slave, ch, "state"),
     );
-    if (cmdMissing.length > 0 || stateMissing.length > 0) modified = true;
-    const { identifier, pdos } = slave;
-    const cmdIndexName = (ch: EntryWriteChannel) =>
-      primitive.isNonZero(ch.cmdChannelName)
-        ? `${ch.cmdChannelName}_cmd_time`
-        : `${getEntryChannelName(identifier, pdos.outputs, ch)}_cmd_time`;
-    const cmdIndexNames = cmdMissing.map(cmdIndexName);
-    const orphanCmdIndexes = await retrieveByName(client, cmdIndexNames);
+    if (cmdMissing.length === 0 && stateMissing.length === 0) {
+      setChannels(slave, channels);
+      continue;
+    }
     const cmdToCreate = await bindOrphanedChannels({
       client,
-      slave: slave.key,
+      slave,
       channels: cmdMissing,
       names: cmdMissing.map((ch) => writeChannelNames(slave, ch).cmd),
-      // A custom name can be a live channel of another device. A default name holds
-      // the slave identifier, so only it is safe to reuse.
-      index: (i) =>
-        primitive.isZero(cmdMissing[i].cmdChannelName)
-          ? orphanCmdIndexes.get(cmdIndexNames[i])?.key
-          : undefined,
-      mapped: mappedChannels(slave),
+      isNamed: ({ cmdChannelName }) => primitive.isNonZero(cmdChannelName),
       bind: (ch, key) => bindWriteChannel(slave, ch, "command", key),
     });
     const stateToCreate = await bindOrphanedChannels({
       client,
+      slave,
       channels: stateMissing,
       names: stateMissing.map((ch) => writeChannelNames(slave, ch).state),
-      index: () => stateIndex,
-      mapped: mappedChannels(slave),
+      isNamed: ({ stateChannelName }) => primitive.isNonZero(stateChannelName),
       bind: (ch, key) => bindWriteChannel(slave, ch, "state", key),
     });
-
-    if (cmdToCreate.length > 0) {
-      const cmdIndexes = await client.channels.create(
+    await Task.withNewChannels(client, async (create) => {
+      const cmdChannels = await create(
         cmdToCreate.map((ch) => ({
-          name: cmdIndexName(ch),
-          dataType: "timestamp",
-          isIndex: true,
-        })),
-      );
-
-      const cmdChannels = await client.channels.create(
-        cmdToCreate.map((ch, i) => ({
           name: writeChannelNames(slave, ch).cmd,
           dataType: entryDataType(ch),
-          index: cmdIndexes[i].key,
         })),
       );
-
       cmdToCreate.forEach((ch, i) =>
         bindWriteChannel(slave, ch, "command", cmdChannels[i].key),
       );
-    }
-
-    if (stateToCreate.length > 0) {
-      const stateChannels = await client.channels.create(
+      const stateChannels = await create(
         stateToCreate.map((ch) => ({
           name: writeChannelNames(slave, ch).state,
           dataType: entryDataType(ch),
-          index: stateIndex,
         })),
       );
-
       stateToCreate.forEach((ch, i) =>
         bindWriteChannel(slave, ch, "state", stateChannels[i].key),
       );
-    }
-
-    if (modified)
       await client.ethercat.slaves.dispatch(
         slave.key,
-        diff(before, slave, ["writeStateIndex", "writeBindings"]),
+        diff(before, slave, ["writeBindings"]),
       );
-
-    channels.forEach((ch) => {
-      ch.cmdChannel = writeChannelOf(slave, ch, "command");
-      ch.stateChannel = writeChannelOf(slave, ch, "state");
     });
+    setChannels(slave, channels);
   }
 
   return [config, rack];
@@ -270,4 +233,5 @@ export const Write = Task.wrapForm({
   deployConfigZ: deployWriteConfigZ,
   type: "ethercat_write",
   onConfigure,
+  useRedeployTooltip: Task.useDeviceRedeployTooltip,
 });
