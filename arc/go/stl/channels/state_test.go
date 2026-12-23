@@ -711,7 +711,7 @@ var _ = Describe("ProgramState", func() {
 				aligned(telem.NewSeriesV[float32](2), 6),
 				aligned(telem.NewSeriesSecondsTSV(2), 6),
 			),
-			Entry("only its own stamps", 0, aligned(telem.NewSeriesSecondsTSV(1), 5)),
+			Entry("only its own stamps", 1, aligned(telem.NewSeriesSecondsTSV(1), 5)),
 		)
 
 		It("Should handle multiple channels in a single frame", func() {

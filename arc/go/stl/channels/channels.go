@@ -427,7 +427,7 @@ func (s *source) Next(ctx node.Context) {
 	)
 	for i, ser := range data.Series {
 		number := first + uint64(i)
-		if number < s.cursor {
+		if number < s.cursor || (i < data.waits && !s.state.brought) {
 			continue
 		}
 		if given.series > 0 && (!s.state.joins || ser.Clock == 0) {
@@ -449,7 +449,7 @@ func (s *source) Next(ctx node.Context) {
 		)
 		if ser.Clock == 0 {
 			timeSeries = s.state.arrivalStamps(data, i, ctx.ReserveStamps)
-		} else if out, timeSeries, ok = s.alignToClock(number, ser, ab); !ok {
+		} else if out, timeSeries, ok = s.alignToClock(data, number, ser, ab); !ok {
 			continue
 		}
 		var err error
@@ -476,17 +476,19 @@ func (s *source) Next(ctx node.Context) {
 	s.Emit(ctx, 0)
 }
 
-// alignToClock returns ser, whose ingest number is number and whose alignment bounds
-// are ab, and its timestamps from the series of its clock that holds it, trimmed to the
-// samples at or after the entry stamp. It returns false when no series of the clock
-// holds ser, and the next series of the channel may fire. It also returns false, and
-// takes ser, when no sample is at or after the entry stamp.
+// alignToClock returns ser, a series of data whose ingest number is number and whose
+// alignment bounds are ab, and its timestamps, trimmed to the samples at or after the
+// entry stamp. It returns false while ser waits for its timestamps, and the next series
+// of the channel may fire. It also returns false, and takes ser, when no sample is at
+// or
+// after the entry stamp.
 func (s *source) alignToClock(
+	data *buffer,
 	number uint64,
 	ser telem.Series,
 	ab telem.AlignmentBounds,
 ) (telem.Series, telem.Series, bool) {
-	timeSeries, ok := s.state.timesOf(ser, ab)
+	timeSeries, ok := s.state.timesOf(data, ser, ab)
 	if !ok {
 		return telem.Series{}, telem.Series{}, false
 	}
