@@ -497,17 +497,21 @@ var _ = Describe("Old commands", func() {
 		command(ctx, automation, 11*s)
 	})
 
-	It("Should leave out only the late sample of a channel that moved to a clock of its own",
+	It(
+		"Should leave out only the late sample of a channel that moved to a clock of its own",
 		func(ctx SpecContext) {
 			auto := openAs(ctx, automation, valve, other)
-			// The valve pauses at each frame of the other channel, and moves at its 64th
-			// pause.
+			// The valve pauses at each frame of the other channel, and moves at its
+			// 64th pause.
 			for i := range 65 {
 				stamp := 10*s + telem.TimeStamp(2*i)
 				auto.write(commands(auto.clock, stamp))
 				auto.write(frame.NewMulti(
 					channel.Keys{auto.clock, other},
-					[]telem.Series{telem.NewSeriesV(stamp + 1), telem.NewSeriesV[uint8](1)},
+					[]telem.Series{
+						telem.NewSeriesV(stamp + 1),
+						telem.NewSeriesV[uint8](1),
+					},
 				))
 			}
 			sent, late := auto.write(commands(auto.clock, 10*s, 12*s, 13*s))

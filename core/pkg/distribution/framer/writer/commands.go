@@ -99,9 +99,9 @@ func (cs *controls) openCommands(
 	return times
 }
 
-// piece is what one Cesium call of the running write stored for c on clock: the clock of
-// c, or one that storage moved a channel of c to. Its channels hold one sample each for
-// each stamp. Two pieces of a clock can hold other channels, since each call reads
+// piece is what one Cesium call of the running write stored for c on clock: the clock
+// of c, or one that storage moved a channel of c to. Its channels hold one sample each
+// for each stamp. Two pieces of a clock can hold other channels, since each call reads
 // control.
 type piece struct {
 	c     *clockWriter
