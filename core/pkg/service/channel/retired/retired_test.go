@@ -638,7 +638,7 @@ var _ = Describe("Convert", func() {
 		Expect(res.Stops).To(BeEmpty())
 		Expect(res.Reads).To(HaveLen(1))
 		Expect(res.Limits).To(ConsistOf(retired.Limit{
-			Site: retired.Site{Line: 3, Column: 14}, User: daq.Users[0], Level: 50,
+			Line: 3, Column: 14, User: daq.Users[0], Level: 50,
 		}))
 		Expect(compile(ctx, res.Program.Sources[0].Text)).To(Succeed())
 	})

@@ -163,7 +163,7 @@ type level struct {
 }
 
 func fixed(v int) level {
-	return level{levels: levels{lo: v, hi: v}, text: strconv.Itoa(v), moment: -1}
+	return level{lo: v, hi: v, text: strconv.Itoa(v), moment: -1}
 }
 
 // given returns the level that the call at index i sets in moment.
