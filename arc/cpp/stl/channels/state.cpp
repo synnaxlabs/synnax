@@ -192,15 +192,16 @@ void State::ingest(const x::telem::Frame &frame) {
     for (size_t i = 0; i < frame.size(); i++) {
         const auto key = frame.channels->at(i);
         auto &[series, ingested, added, truncated] = this->reads[key];
-        if (!truncated) {
+        const auto type = this->data_types.find(key);
+        const auto digested = type != this->data_types.end();
+        if (!truncated && digested) {
             const auto &from = frame.series->at(i).data_type();
-            if (const auto it = this->data_types.find(key);
-                it != this->data_types.end() && x::telem::truncates(from, it->second)) {
+            if (x::telem::truncates(from, type->second)) {
                 truncated = true;
                 this->truncations.push_back({
                     .channel = this->channel_text(key),
                     .from = from,
-                    .to = it->second,
+                    .to = type->second,
                 });
             }
         }
@@ -219,7 +220,7 @@ void State::ingest(const x::telem::Frame &frame) {
         );
         series.push_back(std::move(buffered));
         ingested++;
-        if (this->data_types.contains(key)) this->most = std::max(this->most, ++added);
+        if (digested) this->most = std::max(this->most, ++added);
     }
 }
 
