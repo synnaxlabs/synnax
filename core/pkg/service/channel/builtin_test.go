@@ -543,6 +543,26 @@ var _ = Describe("Built-in channels", func() {
 			Expect(moved).To(HaveLen(1))
 			Expect(moved[0].Key()).To(Equal(user.Key()))
 		})
+
+		It("Should rename a folder that holds the new name with a free suffix", func(
+			ctx SpecContext,
+		) {
+			old := command()
+			Expect(declare(ctx, &old)).To(Succeed())
+			held := group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
+			createFolder(ctx, &held)
+			next := held.Name
+			Expect(renameBuiltin(ctx, old.Name, next)).To(Succeed())
+			renamed := retrieve(ctx, next)
+			Expect(renamed).To(HaveLen(1))
+			Expect(renamed[0].Key()).To(Equal(old.Key()))
+			var folder group.Group
+			Expect(groupSvc.NewRetrieve().
+				Where(group.MatchKeys(held.Key)).
+				Entry(&folder).
+				Exec(ctx, db)).To(Succeed())
+			Expect(folder.Name).To(Equal(next + "_2"))
+		})
 	})
 })
 

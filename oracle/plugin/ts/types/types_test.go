@@ -3170,14 +3170,14 @@ var _ = Describe("TS Types Plugin", func() {
 					source := `
 					import "schemas/ranger"
 
-					@ts output "client/ts/src/ranger/kv"
+					@ts output "client/ts/src/ranger/metadata"
 
 					Pair struct {
 						range ranger.Key
 						key string
 					}
 				`
-					resp := MustGenerate(source, "kv", loader, typesPlugin)
+					resp := MustGenerate(source, "metadata", loader, typesPlugin)
 					ExpectContent(resp, "types.gen.ts").
 						ToContain(
 							`import * as ranger from "@/ranger/types.gen"`,
