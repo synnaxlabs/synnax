@@ -65,7 +65,6 @@ func AnalyzeSingleFunction(ctx context.Context[parser.IFunctionContext]) {
 		ctx.AST,
 		funcType.Trigger.Target,
 		funcType.ReciprocalInput,
-		funcType.Float64Input,
 	)
 }
 
@@ -258,7 +257,6 @@ func parseFunction(
 		ctx.AST,
 		funcType.Trigger.Target,
 		funcType.ReciprocalInput,
-		funcType.Float64Input,
 		externallySatisfied...,
 	)
 
@@ -435,7 +433,7 @@ func consultTrigger[T antlr.ParserRuleContext](
 			d := codes.TypeMismatch.Atf(
 				ctx.AST,
 				"upstream value type %s does not match func '%s' trigger parameter '%s' type %s",
-				upstreamType,
+				ctx.Constraints.ApplySubstitutions(upstreamType),
 				name,
 				target,
 				targetParam.Type,
@@ -1233,7 +1231,6 @@ func analyzeRoutingTargetWithParam(
 			fn,
 			fnType.Trigger.Target,
 			fnType.ReciprocalInput,
-			fnType.Float64Input,
 			externallySatisfied...,
 		)
 

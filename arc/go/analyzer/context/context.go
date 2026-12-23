@@ -85,15 +85,6 @@ type VarRead struct {
 	Site parser.IPrimaryExpressionContext
 }
 
-// Float64Input is an input of a call whose values the callee converts to f64.
-type Float64Input struct {
-	// Func is the name of the callee.
-	Func string
-	// Param is the input. Its type can hold a type variable.
-	Param types.Param
-	Site  antlr.ParserRuleContext
-}
-
 // Context is a generic container for analysis state that flows through the semantic
 // analysis pipeline. It is parametrized over AST node types to provide type-safe
 // traversal of the parse tree.
@@ -125,9 +116,6 @@ type Context[AST antlr.ParserRuleContext] struct {
 	// VarReads collects reads that a post-pass checks once each top-level variable
 	// has its final type.
 	VarReads *[]VarRead
-	// Float64Inputs collects inputs that a post-pass checks once each has its final
-	// type.
-	Float64Inputs *[]Float64Input
 	// AST is the current AST node being analyzed.
 	AST AST
 	// TypeHint is the expected type from surrounding context for type inference.
@@ -368,16 +356,15 @@ func NewRoot[ASTNode antlr.ParserRuleContext](
 		root = symbol.NewRoot(nil, nil)
 	}
 	return Context[ASTNode]{
-		Context:       ctx,
-		Scope:         root,
-		Diagnostics:   &diagnostics.Diagnostics{},
-		Constraints:   constraints.New(),
-		TypeMap:       make(map[antlr.ParserRuleContext]types.Type),
-		FmtStrings:    make(parser.FmtStrings),
-		CallEdges:     &[]CallEdge{},
-		VarReads:      &[]VarRead{},
-		Float64Inputs: &[]Float64Input{},
-		AST:           ast,
+		Context:     ctx,
+		Scope:       root,
+		Diagnostics: &diagnostics.Diagnostics{},
+		Constraints: constraints.New(),
+		TypeMap:     make(map[antlr.ParserRuleContext]types.Type),
+		FmtStrings:  make(parser.FmtStrings),
+		CallEdges:   &[]CallEdge{},
+		VarReads:    &[]VarRead{},
+		AST:         ast,
 	}
 }
 
@@ -400,7 +387,6 @@ func (ctx Context[P]) Child[N antlr.ParserRuleContext](next N) Context[N] {
 		FmtStrings:          ctx.FmtStrings,
 		CallEdges:           ctx.CallEdges,
 		VarReads:            ctx.VarReads,
-		Float64Inputs:       ctx.Float64Inputs,
 		AST:                 next,
 		TypeHint:            ctx.TypeHint,
 		InTypeInferenceMode: ctx.InTypeInferenceMode,

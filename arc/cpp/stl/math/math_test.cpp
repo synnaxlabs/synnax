@@ -2304,25 +2304,19 @@ TEST(MathMovingAvgTest, RefusesATimestampInput) {
         false,
         types::Kind::F64
     );
-    const auto create = [&setup] {
-        Module module;
-        return module
-            .create(
-                runtime::node::Config(
-                    setup.ir,
-                    setup.ir.nodes[1],
-                    setup.make_target_node()
-                )
-            )
-            .second;
+    Module module;
+    const auto create = [&] {
+        return module.create(
+            runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
+        );
     };
-    ASSERT_NIL(create());
+    ASSERT_NE(ASSERT_NIL_P(create()), nullptr);
     setup.ir.nodes[1].inputs[0].type.unit = types::Unit{
         .dimensions = {.time = 1},
         .scale = 1,
         .name = "ns"
     };
-    ASSERT_OCCURRED_AS(create(), x::errors::VALIDATION);
+    ASSERT_OCCURRED_AS_P(create(), x::errors::VALIDATION);
 }
 
 /// @brief it should report an invalid live window once and again after it recovers.

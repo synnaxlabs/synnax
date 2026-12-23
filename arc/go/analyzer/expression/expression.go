@@ -742,7 +742,6 @@ func AnalyzeCallSite[T antlr.ParserRuleContext](
 			site,
 			"",
 			callee.ReciprocalInput,
-			callee.Float64Input,
 		)
 	}
 	if callerFn == nil {

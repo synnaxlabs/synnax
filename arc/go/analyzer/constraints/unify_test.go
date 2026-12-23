@@ -353,6 +353,45 @@ var _ = Describe("Type Unification", func() {
 		})
 	})
 
+	Describe("Numeric to f64 constraint", func() {
+		toF64 := func() types.Type {
+			return types.Variable("T", new(types.NumericToF64Constraint()))
+		}
+		DescribeTable("should accept a type that is not i64 ns", func(t types.Type) {
+			system := constraints.New()
+			Expect(system.AddEquality(toF64(), t, nil, "T")).To(Succeed())
+			Expect(system.Unify()).To(Succeed())
+			Expect(system.Substitutions["T"]).To(Equal(t))
+		},
+			Entry("i64", types.I64()),
+			Entry("f32", types.F32()),
+		)
+		It("should reject i64 ns", func() {
+			Expect(constraints.New().AddEquality(toF64(), types.TimeStamp(), nil, "T")).
+				To(MatchError(ContainSubstring(
+					"i64 ns is not compatible with numeric except i64 ns",
+				)))
+		})
+		DescribeTable("should reject i64 ns that arrives through a numeric variable",
+			func(link func(toF64, numeric types.Type) (types.Type, types.Type)) {
+				var (
+					system      = constraints.New()
+					numeric     = types.Variable("U", new(types.NumericConstraint()))
+					left, right = link(toF64(), numeric)
+				)
+				Expect(system.AddEquality(left, right, nil, "link")).To(Succeed())
+				Expect(system.AddEquality(numeric, types.TimeStamp(), nil, "U")).
+					To(MatchError(ContainSubstring("is not compatible with")))
+			},
+			Entry("on the right", func(t, u types.Type) (types.Type, types.Type) {
+				return t, u
+			}),
+			Entry("on the left", func(t, u types.Type) (types.Type, types.Type) {
+				return u, t
+			}),
+		)
+	})
+
 	Describe("Error Cases", func() {
 		DescribeTable(
 			"should detect cyclic type dependencies",

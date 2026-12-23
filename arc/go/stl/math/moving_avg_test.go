@@ -363,8 +363,8 @@ var _ = Describe("moving_avg arguments", func() {
 	DescribeTable("Should reject an i64 ns input at the call",
 		func(ctx SpecContext, flow string) {
 			Expect(compileFlow(ctx, flow)).To(MatchError(SatisfyAll(
-				ContainSubstring("[E2001]: type mismatch"),
-				ContainSubstring("moving_avg' does not take an i64 ns value"),
+				ContainSubstring("E2001"),
+				ContainSubstring("i64 ns does not match func 'math.moving_avg'"),
 			)))
 		},
 		Entry("a timestamp channel", "stamps -> math.moving_avg(count=2)"),

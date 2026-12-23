@@ -48,6 +48,7 @@ const (
 var (
 	numConstraint   = types.NumericConstraint()
 	floatConstraint = types.FloatConstraint()
+	f64Constraint   = types.NumericToF64Constraint()
 )
 
 type (

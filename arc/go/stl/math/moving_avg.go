@@ -61,7 +61,7 @@ func newMovingAvgSymbol() *symbol.Symbol {
 		Exec: symbol.ExecFlow,
 		Type: types.Function(types.FunctionProperties{
 			Inputs: types.Params{
-				{Name: ir.DefaultInputParam, Type: types.Variable("T", &numConstraint)},
+				{Name: ir.DefaultInputParam, Type: types.Variable("T", &f64Constraint)},
 				{
 					Name:  durationInputParam,
 					Type:  types.TimeSpan(),
@@ -72,7 +72,6 @@ func newMovingAvgSymbol() *symbol.Symbol {
 			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
 		}),
 		Trigger:          symbol.TriggerInput(ir.DefaultInputParam),
-		Float64Input:     ir.DefaultInputParam,
 		Doc:              movingAvgDoc,
 		AnalyzeArguments: analyzeWindowArguments,
 	}

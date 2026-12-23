@@ -267,9 +267,6 @@ type Symbol struct {
 	AnalyzeArguments ArgumentsHook
 	// ReciprocalInput names the input that takes a value in the reciprocal unit.
 	ReciprocalInput string
-	// Float64Input names the input whose values the function converts to f64. The input
-	// takes no i64 ns value, because f64 cannot hold a timestamp exactly.
-	Float64Input string
 	// Trigger names the param an upstream wire binds to in flow context; the
 	// zero value (TriggerOnly) means pure activation.
 	Trigger TriggerBinding
