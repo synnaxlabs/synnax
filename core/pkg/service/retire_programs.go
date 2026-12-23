@@ -295,6 +295,8 @@ func (p *retirePass) reportProgram(
 		variant, message = status.VariantWarning, "Failed to read the text"
 	case len(res.Stops) > 0:
 		variant, message = status.VariantError, "Stopped until you change the text"
+	case len(res.Limits) > 0:
+		variant, message = status.VariantWarning, "Check a control authority"
 	}
 	return p.statuses.NewWriter(p.tx).Set(ctx, &status.Status[any]{
 		Name:        name,
