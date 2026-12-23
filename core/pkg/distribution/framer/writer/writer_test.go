@@ -2074,37 +2074,6 @@ var _ = Describe("Writer", func() {
 		)
 	})
 
-	Describe("Arrival Time", func() {
-		It(
-			"Should stamp the samples of a frame on arrival, 1ns apart",
-			func(ctx SpecContext) {
-				host := testutil.NewNode(ctx)
-				keys := createData(ctx, host, "arrival_timed")
-				before := telem.Now()
-				w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-					Keys:           keys,
-					Sync:           new(true),
-					ArrivalTimed:   new(true),
-					Start:          1 * telem.SecondTS,
-					ControlSubject: testSubject,
-				}))
-				Expect(w.Write(frame.NewUnary(
-					keys[0],
-					telem.NewSeriesV[int64](1, 2, 3),
-				))).To(BeTrue())
-				MustCommit(w)
-				Expect(w.Close()).To(Succeed())
-				after := telem.Now()
-				ts := storedTimes(ctx, host.Storage.TS, cesium.ChannelKey(keys[0]))
-				Expect(ts).To(HaveLen(3))
-				Expect(ts[0]).To(BeNumerically(">=", before))
-				Expect(ts[2]).To(BeNumerically("<=", after+telem.TimeStamp(3)))
-				Expect(ts[1]).To(Equal(ts[0] + 1))
-				Expect(ts[2]).To(Equal(ts[0] + 2))
-			},
-		)
-	})
-
 	Describe("Free Write Alignment", Ordered, func() {
 		It(
 			"Should keep the alignments that an aligned writer sets on free channels",

@@ -104,13 +104,6 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to ModePersistStream.
 	Mode Mode
-	// AutoIndex causes the writer to stamp each group of channels whose time a frame
-	// leaves out. The first sample of the group in each frame is stamped with
-	// telem.Now(), or 1ns after Start or after the last such stamp of the group when
-	// either is later. The remaining samples of the frame are spaced 1ns apart.
-	//
-	// [OPTIONAL] - Defaults to false.
-	AutoIndex *bool
 	// TimeGroups splits the stored channels of Keys into groups that each take one
 	// time, so a frame holds all channels of a group or none of them. Each stored
 	// channel of Keys is in exactly one group, and no group holds a virtual channel.
@@ -126,8 +119,11 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to no channel.
 	TimeOf channel.Key
-	// ArrivalTimed causes the writer to stamp each group of a frame on arrival, as
-	// AutoIndex does. Unlike AutoIndex, a frame that holds time fails.
+	// ArrivalTimed causes the writer to stamp each group of a frame on arrival. The
+	// first sample of the group is stamped with telem.Now(), or 1ns after Start or
+	// after
+	// the last stamp of the group when either is later. The remaining samples of the
+	// frame are spaced 1ns apart. A frame that holds time fails.
 	//
 	// [OPTIONAL] - Defaults to false.
 	ArrivalTimed *bool
@@ -174,7 +170,6 @@ func DefaultConfig() Config {
 		EnableAutoCommit:         new(true),
 		AutoIndexPersistInterval: 1 * telem.Second,
 		Sync:                     new(false),
-		AutoIndex:                new(false),
 		ArrivalTimed:             new(false),
 		Aligned:                  new(false),
 		SkipsLate:                new(false),
@@ -224,7 +219,6 @@ func (c Config) Validate() error {
 	v.NotNil("enable_auto_commit", c.EnableAutoCommit)
 	v.NotNil("sync", c.Sync)
 	v.NotNil("err_on_unauthorized", c.ErrOnUnauthorized)
-	v.NotNil("auto_index", c.AutoIndex)
 	v.NotNil("arrival_timed", c.ArrivalTimed)
 	v.NotNil("aligned", c.Aligned)
 	v.NotNil("skips_late", c.SkipsLate)
@@ -300,7 +294,6 @@ func (c Config) Override(other Config) Config {
 		other.AutoIndexPersistInterval,
 	)
 	c.Sync = override.Nil(c.Sync, other.Sync)
-	c.AutoIndex = override.Nil(c.AutoIndex, other.AutoIndex)
 	c.TimeGroups = override.Slice(c.TimeGroups, other.TimeGroups)
 	c.TimeOf = override.Numeric(c.TimeOf, other.TimeOf)
 	c.ArrivalTimed = override.Nil(c.ArrivalTimed, other.ArrivalTimed)

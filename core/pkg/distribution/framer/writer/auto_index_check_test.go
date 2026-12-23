@@ -41,7 +41,7 @@ var _ = Describe("Auto index check", func() {
 		w := MustOpen(host.Framer.OpenWriter(ctx, writer.Config{
 			Keys:           channel.Keys{data.Key()},
 			Start:          start,
-			AutoIndex:      new(true),
+			ArrivalTimed:   new(true),
 			Sync:           new(true),
 			ControlSubject: testSubject,
 		}))

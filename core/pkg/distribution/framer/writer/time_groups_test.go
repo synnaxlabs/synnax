@@ -733,13 +733,6 @@ var _ = Describe("Time groups", func() {
 					TimeGroups: []channel.Keys{{a, b}},
 				}
 			}, "time_groups.0", "is in a time group, but the writer does not open it"),
-			Entry("a group with auto_index", func() writer.Config {
-				return writer.Config{
-					Keys:       channel.Keys{a},
-					AutoIndex:  new(true),
-					TimeGroups: []channel.Keys{{a}},
-				}
-			}, "time_groups", "a writer takes one kind of time"),
 			Entry("arrival_timed with time_of", func() writer.Config {
 				return writer.Config{
 					Keys:         channel.Keys{a},

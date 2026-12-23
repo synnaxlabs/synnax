@@ -965,14 +965,6 @@ type WriterConfig struct {
 	// write, and will flush that commit to index on FS after the specified
 	// AutoIndexPersistInterval.
 	EnableAutoCommit bool `json:"enable_auto_commit"`
-	// AutoIndex causes the server to generate timestamps for any index channel in the
-	// writer's Keys that is not provided in a given Write frame. The first sample in
-	// each Write call is stamped with the Core's current time, or 1ns after Start or
-	// the last generated stamp of its index when either is later. The remaining
-	// samples are spaced 1ns apart, so the stamps of each index rise across Write
-	// calls. The writer also stamps the index of each stored data channel in Keys that
-	// Keys does not hold, so the subject needs create access to that index.
-	AutoIndex bool `json:"auto_index"`
 	// TimeGroups splits the stored data channels of Keys into groups that each take one
 	// time, so a write holds all channels of a group or none of them. A write holds the
 	// time of each group under its clock, which the reply to the open gives in the
@@ -1209,7 +1201,6 @@ func (s *Service) openWriter(
 		ErrOnUnauthorized:        new(req.Config.ErrOnUnauthorized),
 		EnableAutoCommit:         new(req.Config.EnableAutoCommit),
 		AutoIndexPersistInterval: req.Config.AutoIndexPersistInterval,
-		AutoIndex:                new(req.Config.AutoIndex),
 		TimeGroups:               req.Config.TimeGroups,
 		TimeOf:                   req.Config.TimeOf,
 		ArrivalTimed:             new(req.Config.ArrivalTimed),
