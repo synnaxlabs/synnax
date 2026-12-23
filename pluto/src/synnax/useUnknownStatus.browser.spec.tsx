@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { connection, rack, status } from "@synnaxlabs/client";
+import { connection, type rack, status } from "@synnaxlabs/client";
 import { Status as Base } from "@synnaxlabs/lyra/status";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
@@ -15,7 +15,7 @@ import { TimeSpan } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
-import * as z from "zod";
+import type { z } from "zod";
 
 import { Rack } from "@/rack";
 import { Status } from "@/status";
@@ -39,13 +39,13 @@ const UNREACHABLE: connection.Status = {
   details: { ...connection.DEFAULT_STATUS.details, reason: "unreachable" },
 };
 
-const detailsZ = z.object({ connected: z.boolean() });
+type DetailsSchema = z.ZodObject<{ connected: z.ZodBoolean }>;
 
 const createDeviceStatus = (
   variant: status.Variant,
   message: string,
 ): Status.ConnectionStatus =>
-  status.create<typeof detailsZ>({
+  status.create<DetailsSchema>({
     variant,
     message,
     details: { connected: variant === "success" },
@@ -176,7 +176,7 @@ describe("useUnknownStatus", () => {
       await expect.element(c.getByText("Connected")).toBeInTheDocument();
       await c.setConnection(UNREACHABLE);
       const badge = c.getByText("Unknown").element();
-      expect(badge.className).toBe("lyra-badge");
+      expect(Array.from(badge.classList)).toEqual(["lyra-badge"]);
       await expectTooltip(badge, unknownText("Device connected"));
       await c.setConnection(REACHED);
       await expect
