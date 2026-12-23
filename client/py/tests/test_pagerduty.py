@@ -191,12 +191,7 @@ class TestPagerDutyAlertTask:
                 ),
             ],
         )
-        task_targets.attach(task.config)
-        created = client.tasks.create(
-            name="test-pagerduty-alert",
-            type="pagerduty_alert",
-            config=task.config,
-        )
+        created = task_targets.create(task, "test-pagerduty-alert")
         tsk = sy.pagerduty.AlertTask(created)
         assert tsk.config.routing_key == routing_key
         assert tsk.config.auto_start == task.config.auto_start
@@ -234,12 +229,7 @@ class TestPagerDutyAlertTask:
                 ),
             ],
         )
-        task_targets.attach(original.config)
-        created = client.tasks.create(
-            name="test-round-trip",
-            type="pagerduty_alert",
-            config=original.config,
-        )
+        created = task_targets.create(original, "test-round-trip")
         retrieved = sy.pagerduty.AlertTask(created)
         assert retrieved.config.routing_key == routing_key
         assert retrieved.config.auto_start == original.config.auto_start

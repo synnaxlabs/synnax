@@ -13,11 +13,8 @@ import (
 	"context"
 	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
 type Writer struct {
@@ -33,21 +30,12 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
-// Create creates p in p.Group, assigning a new key when p.Key is zero. The commit
-// carries a create action that holds the stored project. Create returns an error
-// wrapping validate.ErrValidation when a project with p.Key exists.
+// Create creates p, assigning a new key when p.Key is zero. The commit carries a create
+// action that holds the stored project. Create returns an error wrapping
+// validate.ErrValidation when a project with p.Key exists.
 func (w Writer) Create(ctx context.Context, p *Project) error {
 	if p.Key == uuid.Nil() {
 		p.Key = uuid.New()
-	}
-	if err := group.CheckMember(
-		ctx,
-		w.tx,
-		p.Group,
-		resource.TypeProject,
-		nil,
-	); err != nil {
-		return err
 	}
 	if err := p.Validate(); err != nil {
 		return err
@@ -62,8 +50,8 @@ func (w Writer) Create(ctx context.Context, p *Project) error {
 // Apply applies the actions to the project with the given key and attaches them to the
 // transaction of w, so its commit broadcasts them with the dispatch key of w. Apply
 // returns an error wrapping validate.ErrValidation when an action is a create, the
-// result fails to decode or validate, or the new group cannot hold a project, and an
-// error wrapping query.ErrNotFound when no project has the key.
+// result fails to decode or validate, and an error wrapping query.ErrNotFound when no
+// project has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Project](key)).
@@ -72,19 +60,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			if err != nil {
 				return nil, err
 			}
-			if err = next.Validate(); err != nil {
-				return nil, err
-			}
-			if lo.FromPtr(next.Group) == lo.FromPtr(p.Group) {
-				return &next, nil
-			}
-			if err = group.CheckMember(
-				ctx,
-				w.tx,
-				next.Group,
-				resource.TypeProject,
-				nil,
-			); err != nil {
+			if err := next.Validate(); err != nil {
 				return nil, err
 			}
 			return &next, nil
@@ -93,18 +69,6 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, key, acts...)
-	return nil
-}
-
-// SetGroup moves the projects with keys into g, or out of their group when g is nil.
-// Each move applies a set of the group.
-func (w Writer) SetGroup(ctx context.Context, g *group.Key, keys ...Key) error {
-	set := NewSetAction(SetPayload{Path: []string{"group"}, Value: g})
-	for _, k := range keys {
-		if err := w.Apply(ctx, k, set); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 

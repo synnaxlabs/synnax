@@ -75,7 +75,6 @@ func (c ServiceConfig) Validate() error {
 
 // Service is the primary service for retrieving and modifying logs from Synnax.
 type Service struct {
-	cfg     ServiceConfig
 	closer  xio.MultiCloser
 	table   *gorp.Table[Key, *Log]
 	indexes indexes
@@ -91,7 +90,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	s = &Service{
-		cfg:     cfg,
 		state:   actions.NewState[Key, Action](cfg.DB),
 		indexes: newIndexes(),
 	}
@@ -101,13 +99,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		DB:         cfg.DB,
 		Name:       tableName,
 		Indexes:    s.indexes.all(),
-		References: s.indexes.references(),
+		References: append(s.indexes.references(), channelsReference()),
 		Migrations: append(
 			slices.Clone(versions.Migrations),
 			gorp.DanglingMigration("v61_dangling_references"),
 		),
-		// A channel or named color delete, or a retarget, rewrites the log outside any
-		// log write, so the service sends it as a create.
+		// A named color delete, or a retarget, rewrites the log outside any log write,
+		// so the service sends it as a create.
 		OnRewrite: func(_ context.Context, tx gorp.Tx, l *Log) error {
 			s.state.Dispatcher().
 				Attach(tx, l.Key, NewCreateAction(CreatePayload{Log: *l}))

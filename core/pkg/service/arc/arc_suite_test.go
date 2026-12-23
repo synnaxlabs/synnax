@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	arclang "github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/graph"
+	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
@@ -39,6 +40,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/crdt"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -222,6 +224,95 @@ func dispatch(
 	})
 }
 
+// replaceText replaces the text of the Arc b by raw, as the CRDT replica editor, and
+// dispatches the edit under dispatchKey in a transaction of its own.
+func replaceText(
+	ctx context.Context,
+	b arc.Base,
+	editor uint32,
+	dispatchKey string,
+	raw string,
+) {
+	GinkgoHelper()
+	doc := textOf(b).Doc
+	client := crdt.New(editor)
+	client.Load(doc.Inserts, doc.Deletes)
+	deletes := client.Delete(0, client.Len())
+	inserts := client.Insert(0, raw)
+	acts := make([]arc.Action, 0, len(deletes)+len(inserts))
+	for _, op := range deletes {
+		acts = append(acts, arc.NewDeleteCharAction(arc.DeleteCharPayload{ID: op.ID}))
+	}
+	for _, op := range inserts {
+		acts = append(acts, arc.NewInsertCharAction(arc.InsertCharPayload{
+			ID: op.ID, Origin: op.Origin, Side: op.Side, Char: op.Char,
+		}))
+	}
+	Expect(dispatch(ctx, b.Key, dispatchKey, acts)).To(Succeed())
+}
+
+// createScoped creates a in a transaction of its own and returns its key. The Arc is
+// deleted when the spec ends.
+func createScoped(ctx context.Context, a *arc.Arc) arc.Key {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.NewWriter(tx).Create(ctx, a)
+	})).To(Succeed())
+	key := a.Base().Key
+	DeferCleanup(func(ctx SpecContext) {
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Delete(ctx, key)
+		})).To(Succeed())
+	})
+	return key
+}
+
+// createChannels creates chs in a transaction of their own. The channels are deleted
+// when the spec ends.
+func createChannels(ctx context.Context, chs []channel.Channel) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		w := channelSvc.NewWriter(tx)
+		for i := range chs {
+			if err := w.Create(ctx, &chs[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})).To(Succeed())
+	DeferCleanup(func(ctx SpecContext) {
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := channelSvc.NewWriter(tx)
+			for _, k := range channel.KeysFromChannels(chs) {
+				if err := w.Delete(ctx, k, false); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
+	})
+}
+
+// pipeBase returns a graph-mode Arc named name whose flow writes each sample of source
+// to sink.
+func pipeBase(name string, source, sink channel.Key) arc.Base {
+	return arc.Base{
+		Name: name,
+		Source: arc.Source{Variant: arc.GraphSource{Graph: graph.Graph{
+			Nodes: graph.Nodes{{Key: "source"}, {Key: "sink"}},
+			Edges: graph.Edges{{
+				Key:    "edge",
+				Source: ir.Handle{Node: "source", Param: ir.DefaultOutputParam},
+				Target: ir.Handle{Node: "sink", Param: ir.DefaultInputParam},
+			}},
+			Inputs: map[string]msgpack.EncodedJSON{
+				"source": {"type": "on", "channel": float64(source)},
+				"sink":   {"type": "write", "channel": float64(sink)},
+			},
+		}}},
+	}
+}
+
 // write runs fn with a writer of the Arc service in a transaction of db.
 func write(ctx context.Context, fn func(arc.Writer) error) error {
 	return db.WithTx(ctx, func(tx gorp.Tx) error { return fn(svc.NewWriter(tx)) })
@@ -333,7 +424,6 @@ type compileFunc = func(
 	context.Context,
 	arc.AutomationArc,
 	*symbol.Symbol,
-	...arclang.Option,
 ) (arclang.Program, error)
 
 // openService opens a second Service over the suite's DB that compiles with compile.
@@ -363,7 +453,6 @@ func compileThen(after func(ctx context.Context, a arc.AutomationArc)) compileFu
 		ctx context.Context,
 		a arc.AutomationArc,
 		root *symbol.Symbol,
-		opts ...arclang.Option,
 	) (arclang.Program, error) {
 		var (
 			prog arclang.Program
@@ -371,9 +460,9 @@ func compileThen(after func(ctx context.Context, a arc.AutomationArc)) compileFu
 		)
 		switch src := a.Source.Variant.(type) {
 		case arc.TextSource:
-			prog, err = arclang.CompileText(ctx, src.Text.Materialize(), root, opts...)
+			prog, err = arclang.CompileText(ctx, src.Text.Materialize(), root)
 		case arc.GraphSource:
-			prog, err = arclang.CompileGraph(ctx, src.Graph, root, opts...)
+			prog, err = arclang.CompileGraph(ctx, src.Graph, root)
 		}
 		after(ctx, a)
 		return prog, err

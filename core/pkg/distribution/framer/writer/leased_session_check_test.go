@@ -33,45 +33,32 @@ import (
 
 // In core/v0.62.0 one Cesium writer held the stored and the virtual channels of a
 // writer, so the specs pin the answers of that one writer for a writer that holds a
-// stored index and a leased virtual channel.
+// stored channel and a leased virtual channel.
 var _ = Describe(
 	"Check: a writer with stored and leased channels answers as core/v0.62.0",
 	func() {
 		var (
-			db  *testDB
-			idx channel.Key
-			v   channel.Key
-			rec *controlRecorder
+			db   *testDB
+			data channel.Key
+			v    channel.Key
+			rec  *controlRecorder
 		)
 		BeforeEach(func(spec SpecContext) {
 			ctx := context.WithoutCancel(spec)
 			db = mustOpenDBOnFS(ctx, fs.NewMem())
-			stored, virtual := GenerateChannelKey(), GenerateChannelKey()
-			idx, v = channel.Key(stored), channel.Key(virtual)
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: stored, IsIndex: true, DataType: telem.TimestampT},
-				virtualChannel(virtual),
-			)).To(Succeed())
+			stored := db.createStored(ctx, telem.Int64T)
+			virtual := GenerateChannelKey()
+			data, v = channel.Key(stored), channel.Key(virtual)
+			Expect(db.CreateChannel(ctx, virtualChannel(virtual))).To(Succeed())
 			rec = &controlRecorder{}
 			DeferCleanup(db.svc.OnControlUpdate(rec.record))
 		})
-		config := func(name string, auth control.Authority, keys ...channel.Key) writer.Config {
-			return writer.Config{
-				ControlSubject:   control.Subject{Key: name, Name: name},
-				Keys:             keys,
-				Start:            10 * telem.SecondTS,
-				Authorities:      []control.Authority{auth},
-				EnableAutoCommit: new(false),
-				Sync:             new(true),
-			}
-		}
 		open := func(spec SpecContext, cfg writer.Config) *writer.Writer {
 			GinkgoHelper()
 			return MustSucceed(db.svc.Open(context.WithoutCancel(spec), cfg))
 		}
 		// delivered returns each delivered transfer as "<subject from> -> <subject to>"
-		// for idx or v.
+		// for data or v.
 		delivered := func() []string {
 			var out []string
 			name := func(s *writer.ControlState) string {
@@ -83,7 +70,7 @@ var _ = Describe(
 			for _, u := range rec.batches() {
 				for _, t := range u.Transfers {
 					key := lo.Ternary(t.From != nil, t.From, t.To).Resource
-					label := lo.Ternary(key == idx, "idx", "v")
+					label := lo.Ternary(key == data, "data", "v")
 					out = append(
 						out,
 						fmt.Sprintf("%s %s -> %s", label, name(t.From), name(t.To)),
@@ -92,22 +79,18 @@ var _ = Describe(
 			}
 			return out
 		}
-		mixedFrame := func() frame.Frame {
-			return frame.NewMulti(
-				channel.Keys{idx, v},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(10),
-					telem.NewSeriesV[int64](1),
-				},
-			)
+		mixedFrame := func(w *writer.Writer) frame.Frame {
+			GinkgoHelper()
+			return clockedFrame(w, channel.Keys{data}, 10).
+				Append(v, telem.NewSeriesV[int64](1))
 		}
 
 		It(
 			"Should deliver nothing, close the Cesium writer, and release the hold when "+
 				"a leased gate refuses the open",
 			func(spec SpecContext) {
-				holder := open(spec, config("holder", 9, v))
-				cfg := config("mixed", 5, idx, v)
+				holder := open(spec, controlConfig("holder", 9, v))
+				cfg := controlConfig("mixed", 5, data, v)
 				cfg.ErrOnUnauthorized = new(true)
 				Expect(db.svc.Open(context.WithoutCancel(spec), cfg)).Error().
 					To(MatchError(control.ErrUnauthorized))
@@ -116,8 +99,8 @@ var _ = Describe(
 				Expect(holder.Close()).To(Succeed())
 				release := MustSucceed(db.svc.ClaimDelete(channel.Keys{v}))
 				release()
-				other := open(spec, config("other", 1, idx))
-				Expect(other.Write(frame.NewUnary(idx, telem.NewSeriesSecondsTSV(10)))).
+				other := open(spec, controlConfig("other", 1, data))
+				Expect(other.Write(clockedFrame(other, channel.Keys{data}, 10))).
 					To(BeTrue())
 				_, authorized := MustSucceed2(other.Commit())
 				Expect(authorized).To(BeTrue())
@@ -127,7 +110,7 @@ var _ = Describe(
 
 		It("Should hold a leased channel against a delete until the writer closes",
 			func(spec SpecContext) {
-				mixed := open(spec, config("mixed", 5, idx, v))
+				mixed := open(spec, controlConfig("mixed", 5, data, v))
 				Expect(db.svc.ClaimDelete(channel.Keys{v})).Error().
 					To(MatchError(cesium.ErrOpen))
 				Expect(mixed.Close()).To(Succeed())
@@ -137,11 +120,11 @@ var _ = Describe(
 
 		It("Should relay a write of stored and leased channels as one frame",
 			func(spec SpecContext) {
-				mixed := open(spec, config("mixed", 5, idx, v))
-				Expect(mixed.Write(mixedFrame())).To(BeTrue())
+				mixed := open(spec, controlConfig("mixed", 5, data, v))
+				Expect(mixed.Write(mixedFrame(mixed))).To(BeTrue())
 				var res relay.Response
 				Eventually(spec, db.writes.Outlet()).Should(Receive(&res))
-				Expect(res.Frame.KeysSlice()).To(ConsistOf(idx, v))
+				Expect(res.Frame.KeysSlice()).To(ConsistOf(mixed.Clocks[data], data, v))
 				Consistently(db.writes.Outlet()).ShouldNot(Receive())
 				Expect(mixed.Close()).To(Succeed())
 			})
@@ -150,12 +133,12 @@ var _ = Describe(
 			"Should refuse a leased write without control, relay the stored series, and "+
 				"make the next commit unauthorized",
 			func(spec SpecContext) {
-				holder := open(spec, config("holder", 9, v))
-				mixed := open(spec, config("mixed", 5, idx, v))
-				Expect(mixed.Write(mixedFrame())).To(BeFalse())
+				holder := open(spec, controlConfig("holder", 9, v))
+				mixed := open(spec, controlConfig("mixed", 5, data, v))
+				Expect(mixed.Write(mixedFrame(mixed))).To(BeFalse())
 				var res relay.Response
 				Eventually(spec, db.writes.Outlet()).Should(Receive(&res))
-				Expect(res.Frame.KeysSlice()).To(ConsistOf(idx))
+				Expect(res.Frame.KeysSlice()).To(ConsistOf(mixed.Clocks[data], data))
 				end, authorized := MustSucceed2(mixed.Commit())
 				Expect(end).To(Equal(10*telem.SecondTS + 1))
 				Expect(authorized).To(BeFalse())
@@ -171,7 +154,7 @@ var _ = Describe(
 			"error, and relay nothing", func(spec SpecContext) {
 			stream := MustSucceed(db.svc.NewStream(
 				context.WithoutCancel(spec),
-				config("mixed", 5, idx, v),
+				controlConfig("mixed", 5, data, v),
 			))
 			sCtx, cancel := signal.Isolated()
 			DeferCleanup(cancel)
@@ -179,7 +162,7 @@ var _ = Describe(
 			stream.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			requests.Inlet() <- writer.Request{
 				Command: writer.CommandWrite,
-				Frame:   frame.NewUnary(idx, telem.NewSeriesV[float32](1)),
+				Frame:   frame.NewUnary(data, telem.NewSeriesV[float32](1)),
 			}
 			var res writer.Response
 			Eventually(spec, responses.Outlet()).Should(Receive(&res))

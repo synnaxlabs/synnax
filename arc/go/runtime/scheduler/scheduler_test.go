@@ -4384,6 +4384,73 @@ var _ = Describe("Scheduler", func() {
 			},
 		)
 
+		// buildStage builds holder, a triggered stage with the node gate and the scopes
+		// in members. The truthy output of gate starts each member that is gated.
+		buildStage := func(members ...ir.Scope) (*scheduler.Scheduler, *MockNode) {
+			GinkgoHelper()
+			mock("trigger", true)
+			gate := mock("gate")
+			gate.OnNext = func(c node.Context) { c.MarkSelfChanged() }
+			scopes := make(ir.Members, len(members))
+			for i := range members {
+				members[i].Activations = []ir.Activation{{
+					On:   ir.Handle{Node: "gate", Param: "output"},
+					Kind: ir.EdgeKindConditional,
+				}}
+				scopes[i] = ir.Member{Scope: &members[i]}
+			}
+			holder := parallelScope(
+				"holder",
+				stratum(ir.Member{NodeKey: new("gate")}),
+				scopes,
+			)
+			holder.Label = "holder"
+			holder.Activations = []ir.Activation{{
+				On:   ir.Handle{Node: "trigger", Param: "output"},
+				Kind: ir.EdgeKindConditional,
+			}}
+			s := build(programOf(
+				[]ir.Node{irNode("trigger", "output"), irNode("gate", "output")},
+				nil,
+				rootScope(
+					ir.Member{NodeKey: new("trigger")},
+					ir.Member{Scope: &holder},
+				),
+			))
+			return s, gate
+		}
+		// labeled returns a gated scope with no member, where the label is the key.
+		labeled := func(key string) ir.Scope {
+			sc := parallelScope(key)
+			sc.Label = key
+			return sc
+		}
+
+		It("Should report a path for each active scope in a stage", func(
+			ctx SpecContext,
+		) {
+			s, gate := buildStage(labeled("first"), labeled("second"))
+			s.SetScopeHandler(record)
+			tick(ctx, s)
+			gate.SetTruthy(0)
+			tick(ctx, s)
+			Expect(reports).To(Equal([][][]string{
+				{{"holder"}},
+				{{"holder", "first"}, {"holder", "second"}},
+			}))
+		})
+
+		It("Should leave a scope with no label in a stage out of the paths", func(
+			ctx SpecContext,
+		) {
+			s, gate := buildStage(parallelScope("first"))
+			s.SetScopeHandler(record)
+			tick(ctx, s)
+			gate.SetTruthy(0)
+			tick(ctx, s)
+			Expect(reports).To(Equal([][][]string{{{"holder"}}}))
+		})
+
 		It(
 			"Should not report a program with no top-level scope",
 			func(ctx SpecContext) {

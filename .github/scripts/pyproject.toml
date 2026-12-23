@@ -13,9 +13,9 @@ version = "0.0.0"
 description = "Synnax CI scripts"
 requires-python = ">=3.13,<4"
 dependencies = [
-    "packaging>=26.3,<27",
+    "packaging>=26.4,<27",
     "psutil>=7.2.2,<8",
-    "pyyaml>=6.0.3,<7",
+    "pyyaml>=6.0.5,<7",
 ]
 classifiers = ["Private :: Do Not Upload"]
 
@@ -25,10 +25,10 @@ dev = [
     "pytest>=9.2.0,<10",
     "pytest-cov>=7.1.0,<8",
     "pytest-timeout>=2.4.0,<3",
-    "pytest-xdist>=3.8.0,<4",
-    "ruff>=0.17.6,<1",
+    "pytest-xdist>=3.9.0,<4",
+    "ruff>=0.17.7,<1",
     "synnax-scripts-common",
-    "types-psutil>=7.2.2.20261111,<8",
+    "types-psutil>=7.2.2.20261206,<8",
     "types-pyyaml>=6.0.12.20261113,<7",
 ]
 # Only the CI dependency check installs it: it has no free-threaded wheel.
@@ -36,6 +36,11 @@ deptry = ["deptry>=0.25.1,<1"]
 
 [tool.ruff]
 extend = "../../pyproject.toml"
+
+[tool.ruff.lint]
+preview = true
+explicit-preview-rules = true
+extend-select = ["ASYNC401"]
 
 [tool.deptry]
 # pytest puts the repository scripts directory on the path.

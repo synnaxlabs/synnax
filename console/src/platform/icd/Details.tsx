@@ -28,7 +28,11 @@ import {
 } from "react";
 
 import { CSS } from "@/platform/css";
-import { keptChannels, type MessagePlan } from "@/platform/icd/configure";
+import {
+  keptChannels,
+  type MessagePlan,
+  newChannelName,
+} from "@/platform/icd/configure";
 import { converts, defaultDataType } from "@/platform/icd/dataType";
 import { BinaryField, FieldsStatus, JSONField, TextField } from "@/platform/icd/Fields";
 import { type FormatForm, useFormats } from "@/platform/icd/Formats";
@@ -40,12 +44,12 @@ import { usePlan } from "@/platform/icd/Plans";
 import {
   type Field,
   fieldsPath,
+  givesTime,
   hiddenDataTypes,
-  isIndexable,
   jsonFields,
   type ReadSource,
-  reindex,
   type TreeField,
+  withTime,
   writeFields,
 } from "@/platform/icd/read";
 import { Task } from "@/platform/task";
@@ -81,7 +85,7 @@ const previewOf = (
   defaultName: string,
 ): { channel: channel.Key; defaultName: string } => {
   if (plan == null) return { channel: ch, defaultName };
-  const planned = Task.newChannelName(plan.channels, key);
+  const planned = newChannelName(plan, key);
   if (planned != null) return { channel: 0, defaultName: planned };
   return { channel: keptChannels(plan)[key] ?? ch, defaultName };
 };
@@ -96,8 +100,6 @@ interface TimestampFieldsProps {
   fields: icd.JSONField[];
   /** The prefix of the names of the channels that deploying creates. */
   prefix: string;
-  /** The channel that a new index field reads into. */
-  indexChannel: channel.Key;
   /** Names the time that the source stamps each sample with, such as "Arrival time". */
   sourceLabel: string;
   plan?: MessagePlan;
@@ -112,27 +114,37 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
   encoding = "json",
   fields,
   prefix,
-  indexChannel,
   sourceLabel,
   plan,
 }) => {
   const { get, set } = PForm.useContext();
   const readPath = path.messages[read];
-  const held = PForm.useFieldValue(readPath.index, { optional: true });
+  const held = PForm.useFieldValue(readPath.time, { optional: true });
   const bindings = PForm.useFieldValue(readPath.bindings);
   const sourceDisabled = PForm.useFieldValue(path.disabled);
-  const indexBinding = bindings.find(({ field }) => field === held);
+  const timeBinding = bindings.find(({ field }) => field === held);
+  // Deploying gives a time field no channel when the read binds another field.
+  const showsChannel =
+    timeBinding != null && (timeBinding.channel !== 0 || bindings.length === 1);
   const timestamps = fields.filter(({ type }) => type === "timestamp");
-  const indexable = timestamps.filter(isIndexable);
-  const index = timestamps.find(({ key }) => key === held);
-  // An edit of the ICD can give the index field another type.
+  const timeable = timestamps.filter(givesTime);
+  const time = timestamps.find(({ key }) => key === held);
+  // An edit of the ICD can give the time field another type.
   const lost =
-    held != null && index == null ? fields.find(({ key }) => key === held) : undefined;
-  const setIndex = (next: string | undefined) =>
-    set(readPath, reindex(get(readPath).value, next, indexChannel));
+    held != null && time == null ? fields.find(({ key }) => key === held) : undefined;
+  // The old time field keeps a data channel, but not an index channel of an older
+  // release, so the choice waits for its channel.
+  const bound = Channel.useResult(
+    timeBinding == null || timeBinding.channel === 0
+      ? null
+      : { key: timeBinding.channel },
+  );
+  const pending = bound.variant === "loading";
+  const setTime = (next: string | undefined) =>
+    set(readPath, withTime(get(readPath).value, next, bound.data?.isIndex === true));
   const handleMode = (mode: TimingMode) =>
-    setIndex(mode === "payload" ? indexable.at(0)?.key : undefined);
-  const invalid = index != null && !isIndexable(index);
+    setTime(mode === "payload" ? timeable.at(0)?.key : undefined);
+  const invalid = time != null && !givesTime(time);
   return (
     <>
       <Input.Item
@@ -140,12 +152,12 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
         status={lost != null ? "error" : undefined}
         helpText={
           lost != null
-            ? `The field ${lost.name} is no longer a timestamp, so it cannot be the index.`
+            ? `The field ${lost.name} is no longer a timestamp, so it cannot be the time field.`
             : encoding !== "json"
               ? `A ${encoding} message has no timestamp field to read the time from.`
               : timestamps.length === 0
                 ? "Give a field a timestamp type to read the time from the payload."
-                : indexable.length === 0
+                : timeable.length === 0
                   ? "Remove the default of a timestamp field to read the time from the payload."
                   : undefined
         }
@@ -153,29 +165,31 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
         <Select.Buttons<TimingMode>
           value={held == null ? "source" : "payload"}
           onChange={handleMode}
+          disabled={pending}
         >
           <Select.Item<TimingMode> itemKey="source">{sourceLabel}</Select.Item>
-          <Select.Item<TimingMode> itemKey="payload" disabled={indexable.length === 0}>
+          <Select.Item<TimingMode> itemKey="payload" disabled={timeable.length === 0}>
             Payload value
           </Select.Item>
         </Select.Buttons>
       </Input.Item>
-      {index != null && (
+      {time != null && (
         <Input.Item
           label="Field"
           padHelpText={false}
           helpText={
             invalid
-              ? `${index.name} has a constant default, so it cannot be the index. Remove its default in the message format.`
+              ? `${time.name} has a constant default, so it cannot be the time field. Remove its default in the message format.`
               : undefined
           }
           status={invalid ? "error" : undefined}
         >
           <Select.Simple<string>
-            value={index.key}
-            onChange={setIndex}
+            value={time.key}
+            onChange={setTime}
             resourceName="field"
             allowNone={false}
+            disabled={pending}
           >
             {timestamps.map((field) => (
               <Select.Item<string>
@@ -183,13 +197,13 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
                 itemKey={field.key}
                 label={field.name}
                 textValue={field.name}
-                disabled={!isIndexable(field)}
+                disabled={!givesTime(field)}
               >
                 <Icon.Time />
                 {field.name}
-                {!isIndexable(field) && (
+                {!givesTime(field) && (
                   <Select.ItemDescription>
-                    It has a constant default, so it cannot be the index.
+                    It has a constant default, so it cannot be the time field.
                   </Select.ItemDescription>
                 )}
               </Select.Item>
@@ -197,13 +211,13 @@ const TimestampFields: FC<TimestampFieldsProps> = ({
           </Select.Simple>
         </Input.Item>
       )}
-      {indexBinding != null && (
+      {showsChannel && (
         <Task.ChannelNameField
           {...previewOf(
             plan,
-            indexBinding.field,
-            indexBinding.channel,
-            `${prefix}_${index == null ? "time" : channel.escapeInvalidName(index.name)}`,
+            timeBinding.field,
+            timeBinding.channel,
+            `${prefix}_${time == null ? "time" : channel.escapeInvalidName(time.name)}`,
           )}
           skipped={sourceDisabled}
         />
@@ -422,6 +436,10 @@ export const RequireIdentifier = ({
 }: RequireIdentifierProps): ReactElement => (
   <IdentifierContext value={type}>{children}</IdentifierContext>
 );
+
+/** @returns the type of identifier that an enclosing RequireIdentifier needs. */
+export const useRequiredIdentifier = (): icd.IdentifierType | undefined =>
+  useContext(IdentifierContext);
 
 interface ProblemArgs extends MessageErrorProps {
   /** The type of identifier that the message needs. */

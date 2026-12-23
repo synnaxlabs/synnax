@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, NotFoundError, type rack, type Synnax } from "@synnaxlabs/client";
+import {
+  type channel,
+  NotFoundError,
+  type rack,
+  type Synnax,
+} from "@synnaxlabs/client";
 import { deep, errors, primitive, unique } from "@synnaxlabs/x";
 
 import { Device } from "@/feature/ni/device";
@@ -24,8 +29,6 @@ interface ReadChannel extends Task.Channel {
 /** How a read task stores the data channels of its kind on a device. */
 export interface ReadSpec<C extends ReadChannel> {
   kind: Kind;
-  /** The prefix of the index channel's name, such as "ai". */
-  prefix: string;
   dataType: channel.New["dataType"];
   /** The key of a channel's port or line among the channels of its device. */
   keyOf: (channel: C) => string;
@@ -52,32 +55,19 @@ const configureDevice = async <C extends ReadChannel>(
   const stored = dev.channels;
   const before = deep.copy(stored);
   let modified = false;
-  const createIndex = !(await exists(client, stored.index));
-  const identifier = channel.escapeInvalidName(dev.identifier ?? "");
   try {
-    if (createIndex) {
-      modified = true;
-      const index = await client.channels.create({
-        name: `${identifier}_${spec.prefix}_time`,
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      stored.index = index.key;
-      stored.channels = {};
-    }
     const toCreate: C[] = [];
     for (const c of Task.firstPerPort(channels, spec.keyOf))
       if (!(await exists(client, stored.channels[spec.keyOf(c)]))) toCreate.push(c);
     if (toCreate.length > 0) {
       modified = true;
-      const created = await client.channels.create(
+      const createdChannels = await client.channels.create(
         toCreate.map((c) => ({
           name: spec.name(c, dev),
           dataType: spec.dataType,
-          index: stored.index,
         })),
       );
-      created.forEach((c, i) => {
+      createdChannels.forEach((c, i) => {
         stored.channels[spec.keyOf(toCreate[i])] = c.key;
       });
     }
@@ -88,8 +78,8 @@ const configureDevice = async <C extends ReadChannel>(
 };
 
 /**
- * Creates the index and data channels that the channels of a read task need on their
- * devices, and sets the data channel of each.
+ * Creates the data channels that the channels of a read task need on their devices, and
+ * sets the data channel of each.
  *
  * @returns the rack of the first device.
  */

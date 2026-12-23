@@ -19,12 +19,17 @@ export const levelColorFallback = scale.levelColorFallback;
 export const axisColorFallback = scale.axisColorFallback;
 export const textColorFallback = scale.textColorFallback;
 
-export interface UseProps extends Omit<z.input<typeof scale.Scale.z>, "stale"> {
+export interface UseProps extends Omit<
+  z.input<typeof scale.Scale.z>,
+  "stale" | "received"
+> {
   aetherKey: string;
 }
 
 export interface UseReturn {
   stale: boolean;
+  /** Whether a sample has arrived. */
+  received: boolean;
 }
 
 export const use = ({ aetherKey, ...rest }: UseProps): UseReturn => {
@@ -39,7 +44,8 @@ export const use = ({ aetherKey, ...rest }: UseProps): UseReturn => {
     () => setState((state) => ({ ...state, ...memoProps })),
     [memoProps, setState],
   );
-  // Selects only the staleness, so a state push re-renders only on a transition.
+  // Selects only the two booleans, so a state push re-renders only on a transition.
   const stale = useSyncExternalStore(subscribe, () => getSnapshot().stale);
-  return { stale };
+  const received = useSyncExternalStore(subscribe, () => getSnapshot().received);
+  return { stale, received };
 };

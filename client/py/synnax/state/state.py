@@ -29,15 +29,13 @@ class State:
     ):
         """
         :param keys: The key of each channel that the state reads, keyed by the path
-            that a handler gave for it. The state also reads each of these channels by
-            its key as text, and adds each path that it looks up, so a caller that
-            keeps keys keeps the answers.
+            that a handler gave for it. The state adds each path that it looks up, so a
+            caller that keeps keys keeps the answers.
         :param retriever: Looks up any other path in the Core the first time the state
             reads it. With none, the state reads only the paths of keys.
         :param missing: The paths that the Core found no channel at. The state adds
             each miss, so a caller that keeps missing asks the Core once for each.
         """
-        keys.update({str(k): k for k in list(keys.values())})
         self._keys = keys
         self._missing = set() if missing is None else missing
         self._retriever = retriever

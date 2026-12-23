@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -860,5 +861,30 @@ TEST(JSONEncoder, RejectsMissingEnumeration) {
         "message command: field v: states: enumeration " + en.key.to_string() +
             " does not exist"
     );
+}
+
+/// @brief it should decode a document that no match rule claims as the reply that it
+/// is given, when two messages with no match rule are replies, and as no message with
+/// no reply.
+TEST(JSON, DecodeUnclaimedDocumentAsReply) {
+    auto first = reading<icd::FloatJSONField>(x::telem::FLOAT64_T);
+    first.name = "x";
+    auto second = reading<icd::FloatJSONField>(x::telem::FLOAT64_T);
+    second.name = "y";
+    auto dec = ASSERT_NIL_P(JSON::create({first, second}, {0, 1}));
+    EXPECT_EQ(ASSERT_NIL_P(dec.decode(R"({"v": 1})", 1)), 1U);
+    EXPECT_EQ(ASSERT_NIL_P(dec.decode(R"({"v": 1})", 0)), 0U);
+    EXPECT_EQ(ASSERT_NIL_P(dec.decode(R"({"v": 1})")), std::nullopt);
+}
+
+/// @brief it should refuse two messages with no match rule unless both are replies.
+TEST(JSON, RejectTwoMessagesWithNoMatchRuleThatAreNotReplies) {
+    auto first = reading<icd::FloatJSONField>(x::telem::FLOAT64_T);
+    first.name = "x";
+    auto second = reading<icd::FloatJSONField>(x::telem::FLOAT64_T);
+    second.name = "y";
+    const auto err = JSON::create({first, second}, {0}).second;
+    ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
+    EXPECT_EQ(err.data(), "messages x and y both have no match rule");
 }
 }
