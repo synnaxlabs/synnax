@@ -119,7 +119,7 @@ export const createTreeItems = (
       )
         .flat()
         .filter((id) => !selected.has(resource.idToString(id)));
-      const parent = resource.idsEqual(parentID, rootID) ? undefined : parentID;
+      const parent = PlatformGroup.parentFor(parentID);
       const keys = ids.map(({ key }) => key);
       // A child that moves out can have the name of a group that the batch deletes
       // later, so each group first takes its key as its name.

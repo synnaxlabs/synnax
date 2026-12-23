@@ -211,23 +211,6 @@ export class Iterator {
   }
 
   /**
-   * Seeks each channel to its last video keyframe at or before the provided timestamp,
-   * so that a call to next reads frames that decode up to it. Also invalidates the
-   * iterator. The iterator will not be considered valid until a call to next or prev.
-   * Open the iterator on video channels only: close throws the error of any other
-   * channel, an index included, unless another seek clears it.
-   * @param stamp - The time to show a frame of.
-   * @returns false if no channel holds such a keyframe with every frame from it to the
-   * timestamp.
-   */
-  async seekKeyframe(stamp: CrudeTimeStamp): Promise<boolean> {
-    return await this.execute({
-      command: IteratorCommand.SeekKeyframe,
-      stamp: new TimeStamp(stamp),
-    });
-  }
-
-  /**
    * @returns true if the iterator value contains a valid segment, and false otherwise.
    * valid most commonly returns false when the iterator is exhausted or has accumulated
    * an error.

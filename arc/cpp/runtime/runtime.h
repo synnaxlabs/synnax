@@ -118,7 +118,7 @@ inline std::string
 skipped_samples(const std::string &reader, const stl::channels::Skip &skip) {
     const auto key = std::to_string(skip.key);
     const auto name = skip.name.empty() ? "channel " + key : skip.name;
-    return reader + " did not use some samples of " + name +
+    return reader + " may have left out some samples of " + name +
            (skip.name.empty() ? "" : " (" + key + ")") +
            ", because their times did not arrive. The stored data is complete. Check "
            "the writer that gives the times of " +

@@ -20,12 +20,29 @@ import type { channel } from "@/channel";
 import type { status } from "@/status";
 
 /**
- * Draws a channel across a window with about count points. Under a view, it also draws
- * the stored sample in the bound nearest each side of its tiles, so a line crosses a
- * view that holds no sample.
+ * Draws a channel across a window with about count points, live or stored. It reads the
+ * window reduced, and folds the samples that stream after it into the same points. Each
+ * point is a float64 at a fixed place in its span, not at the time of a sample.
  */
 export interface PointsLimit {
   variant: "points";
+  /**
+   * About how many points to draw across the window. The window splits into equal spans
+   * of time: one for each point, or for each two points of a min_max. A span with no
+   * samples has no point. Finite and at least 1.
+   */
+  count: number;
+  /** How a span reduces. A min_max gives its smallest sample, then its largest. */
+  aggregation: Aggregation;
+}
+
+/**
+ * Draws a channel across a view with about count points, and every raw sample near the
+ * live end. Under a view, it also draws the stored sample in the bound nearest each
+ * side of its tiles, so a line crosses a view that holds no sample.
+ */
+export interface PlotLimit {
+  variant: "plot";
   /** About how many points to draw across the view. Finite and not negative. */
   count: number;
   aggregation: Aggregation;
@@ -70,6 +87,13 @@ export interface PointsRequest {
   limit: PointsLimit;
 }
 
+/** A request that draws its channels under a plot limit. */
+export interface PlotRequest {
+  keys: channel.Key[];
+  window: Window;
+  limit: PlotLimit;
+}
+
 /** A request that keeps the newest samples of its channels. */
 export interface LatestRequest {
   keys: channel.Key[];
@@ -85,7 +109,8 @@ export interface VideoRequest {
 }
 
 /** The channels, window, and limit of a subscription. */
-export type SubscribeRequest = PointsRequest | LatestRequest | VideoRequest;
+export type SubscribeRequest =
+  PointsRequest | PlotRequest | LatestRequest | VideoRequest;
 
 /** The samples a subscription serves for one channel. */
 export interface Snapshot {
@@ -97,14 +122,14 @@ export interface Snapshot {
   series: MultiSeries;
   /**
    * The time of each sample: one series for each series of series, with the same
-   * length. Undefined while the time of one sample is unknown. A points request gives
+   * length. Undefined while the time of one sample is unknown. A plot request gives
    * no time for a channel with no clock. For a latest request, the first read of time
    * starts to load it, and the subscription notifies when it arrives. A latest or
    * video request times a channel with no stored clock by the stamps of its writes.
    */
   time?: MultiSeries;
   /**
-   * For a points request, the stretch of each series of series: the alignment number
+   * For a plot request, the stretch of each series of series: the alignment number
    * of each series' samples on its clock. A draw joins series of one stretch. Undefined
    * while the stretch of one series is unknown.
    */
@@ -114,11 +139,13 @@ export interface Snapshot {
   /**
    * The end of the newest sample's span: of any stored or streamed sample for a dynamic
    * window, of any in the window for a static one that streams, and of the streamed
-   * samples otherwise. A video request gives none.
+   * samples otherwise. A points request gives that of the newest sample in its window,
+   * which can be early by up to half a point's time until a sample streams in. A video
+   * request gives none.
    */
   end?: TimeStamp;
   /**
-   * For a points request, true while its window takes streamed samples: a dynamic
+   * For a plot request, true while its window takes streamed samples: a dynamic
    * window, or a static one whose end has not passed the commit point.
    */
   streaming?: boolean;
@@ -153,15 +180,15 @@ export interface Subscription {
    */
   value: (key: channel.Key) => Snapshot;
   /**
-   * @returns the Core's stamp of the channel's sample at alignment, else null. Points
-   * and video requests return null, and so does a sample whose read or stream brought
-   * no time. The channel must be in the request.
+   * @returns the Core's stamp of the channel's sample at alignment, else null. Points,
+   * plot, and video requests return null, and so does a sample whose read or stream
+   * brought no time. The channel must be in the request.
    */
   timeAt: (key: channel.Key, alignment: bigint) => TimeStamp | null;
   /**
    * Replaces the request. An equal request does nothing.
-   * @throws {ValidationError} if the count of a points limit is not finite or is
-   * negative.
+   * @throws {ValidationError} if the count of a points limit is below 1, that of a plot
+   * limit is negative, or either is not finite.
    */
   update: (request: SubscribeRequest) => void;
   /** Registers a handler called when new samples or a new status are available. */

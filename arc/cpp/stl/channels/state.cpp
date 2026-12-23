@@ -191,7 +191,7 @@ void State::ingest(const x::telem::Frame &frame) {
         buffer.ingested++;
         if (digested) this->most = std::max(this->most, ++buffer.added + buffer.ready);
     }
-    if (this->brought) this->find_ready();
+    this->find_ready();
 }
 
 void State::add_time(const types::ChannelKey clock, Series time) {
@@ -201,15 +201,21 @@ void State::add_time(const types::ChannelKey clock, Series time) {
 }
 
 void State::find_ready() {
-    for (auto *buffer: this->waiting) {
-        for (auto &b: std::span(buffer->series).first(buffer->waits)) {
+    const auto count = [this](Buffer &buffer, const size_t n) {
+        const auto before = buffer.ready;
+        for (auto &b: std::span(buffer.series).first(n)) {
             if (b.time != nullptr) continue;
             b.time = this->held_time(*b.data);
-            if (b.time != nullptr) buffer->ready++;
+            if (b.time != nullptr) buffer.ready++;
         }
-        if (buffer->ready > 0)
-            this->most = std::max(this->most, buffer->added + buffer->ready);
-    }
+        if (buffer.ready > before)
+            this->most = std::max(this->most, buffer.added + buffer.ready);
+    };
+    if (this->brought)
+        for (auto *buffer: this->waiting)
+            count(*buffer, buffer->waits);
+    for (auto *buffer: this->late)
+        count(*buffer, 1);
 }
 
 std::vector<Skip> State::take_skips() {
@@ -239,6 +245,7 @@ void append_series(Series &dest, const Series &src) {
     if (dest->data_type() != src->data_type())
         throw std::runtime_error("cannot append series with mismatched data types");
     const auto alignment = dest->empty() ? src->alignment : dest->alignment;
+    const auto clock = dest->empty() ? src->clock : dest->clock;
     if (dest->data_type().is_variable()) {
         const auto old_time_range = dest->time_range;
         auto merged = dest->strings();
@@ -256,12 +263,12 @@ void append_series(Series &dest, const Series &src) {
             );
             grown->write(*dest);
             grown->time_range = dest->time_range;
-            grown->alignment = dest->alignment;
             dest = std::move(grown);
         }
         dest->write(*src);
     }
     dest->alignment = alignment;
+    dest->clock = clock;
     if (dest->time_range == x::telem::TimeRange()) {
         dest->time_range = src->time_range;
     } else {
@@ -466,15 +473,12 @@ static Series holder_of(const std::vector<Series> &times, const x::telem::Series
 static void extend(Series &dest, const x::telem::Series &src) {
     const auto end = end_of(*dest);
     if (end_of(src) <= end) return;
-    const auto clock = dest->clock;
     append_series(
         dest,
         x::mem::make_local_shared<x::telem::Series>(
             tail(src, end - src.alignment.uint64())
         )
     );
-    // An append that grows the buffer makes a series with no clock.
-    dest->clock = clock;
 }
 
 /// @brief adds time to joined, which holds times that do not touch, in the order of
@@ -806,12 +810,14 @@ void State::clear_reads(const x::telem::Timestamp now) {
     this->most = 0;
     this->joins = false;
     this->waiting.clear();
+    this->late.clear();
     for (auto &clock: this->clocks | std::views::values)
         clock.used = false;
     // Whether a clock can hold an awaited span that no series waits for.
     auto stale = this->brought;
     for (auto &[key, buf]: this->reads) {
         buf.added = 0;
+        buf.ready = 0;
         if (buf.series.empty()) continue;
         auto &last = buf.series.back();
         if (last.data->clock != 0)
@@ -877,7 +883,6 @@ bool State::settle(const types::ChannelKey key, Buffer &buf) {
     }
     buf.wait_bytes = bytes;
     buf.waits = n - start;
-    buf.ready = 0;
     if (skipped && !buf.skipped) {
         buf.skipped = true;
         const auto name = this->names.find(key);
@@ -896,6 +901,10 @@ bool State::settle(const types::ChannelKey key, Buffer &buf) {
         buf.series.begin(),
         buf.series.begin() + static_cast<std::ptrdiff_t>(kept)
     );
+    const auto &newest = buf.series.back();
+    if (start == n && newest.data->clock != 0 && newest.time == nullptr &&
+        this->data_types.contains(key))
+        this->late.push_back(&buf);
     return start > 0 && old > 0;
 }
 
@@ -999,6 +1008,7 @@ void State::reset() {
     }
     this->clocks.clear();
     this->waiting.clear();
+    this->late.clear();
     this->wait_bytes = 0;
     this->brought = false;
     this->skips.clear();
