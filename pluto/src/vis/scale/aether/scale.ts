@@ -238,8 +238,8 @@ export class Scale
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
-    this.internal.fade ??= new fade.Fade();
-    this.internal.fade.update(this.state.faded);
+    i.fade ??= new fade.Fade();
+    i.fade.update(this.state.faded);
     i.render = render.Context.use(ctx);
     i.theme = theming.use(ctx);
     i.requestRender = render.useRequestor(ctx, this.key);
@@ -434,11 +434,10 @@ export class Scale
     const { text } = this.internal.render;
     const parts: Array<box.Box | xy.XY> = [bar];
     if (this.state.extent != null) parts.push(this.state.extent.box);
-    if (ticks != null)
-      ticks.forEach(({ line: [start, end], label }) => {
-        parts.push(start, end);
-        if (label != null) parts.push(draw2d.textBox(text, label));
-      });
+    ticks?.forEach(({ line: [start, end], label }) => {
+      parts.push(start, end);
+      if (label != null) parts.push(draw2d.textBox(text, label));
+    });
 
     if (readout != null) {
       parts.push(...this.caretPoints(readout.tip));
@@ -463,14 +462,14 @@ export class Scale
     if (pass === FILL) {
       if (!this.state.showFill) return;
       i.render.lower2d.setTransform(transform);
-      i.render.lower2d.globalAlpha = this.internal.fade.opacity;
+      i.render.lower2d.globalAlpha = i.fade.opacity;
       this.renderFill(i.render.lower2d, bar, ratio);
       if (surface) this.renderSurface(i.render.lower2d, bar, ratio);
       return;
     }
     const { upper2d } = i.render;
     upper2d.setTransform(transform);
-    upper2d.globalAlpha = this.internal.fade.opacity;
+    upper2d.globalAlpha = i.fade.opacity;
     if (this.showTrack)
       upper2d.box({
         region: bar,

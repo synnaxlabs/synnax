@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -57,7 +58,7 @@ var _ = Describe("Check: a chain of calculations in a folder after an upgrade", 
 		inner: innerTime, middle: middleTime, outer: outerTime,
 	}
 
-	It("Should give live values of each level on the clock of the first inputs", func(
+	It("Should pick no primary, and give live values of each level on its clock", func(
 		ctx SpecContext,
 	) {
 		n := testutil.NewNode(ctx)
@@ -77,21 +78,20 @@ var _ = Describe("Check: a chain of calculations in a folder after an upgrade", 
 		l := MustOpenContext(layer.Open(ctx, n))
 		StartRun(l.Run)
 		key := func(i int) channel.Key { return chs[i].Key() }
-		for output, primaries := range map[int][]channel.Key{
-			inner:  {key(a), key(b)},
-			middle: {key(inner)},
-			outer:  {key(middle)},
-		} {
+		for output := range calculations {
 			Expect(calculationOf(ctx, n, l.Calculation, key(output)).Primary).
-				To(HaveValue(BeElementOf(primaries)), names[output])
+				To(BeNil(), names[output])
+		}
+		// A calculation of several inputs has a clock of its own, and one of a single
+		// input has the clock of that input.
+		outputClocks := map[channel.Key]channel.Key{
+			key(inner):  compiler.OwnClock(key(inner)),
+			key(middle): compiler.OwnClock(key(inner)),
+			key(outer):  compiler.OwnClock(key(outer)),
 		}
 		Expect(MustSucceed(l.Calculation.Clocks(
 			ctx, n.DB, channel.Keys{key(inner), key(middle), key(outer)},
-		))).To(Equal(map[channel.Key]channel.Key{
-			key(inner):  key(inputTime),
-			key(middle): key(inputTime),
-			key(outer):  key(inputTime),
-		}))
+		))).To(Equal(outputClocks))
 
 		streamer := MustSucceed(l.Framer.NewStreamer(ctx, framer.StreamerConfig{
 			Keys: channel.Keys{
@@ -116,29 +116,30 @@ var _ = Describe("Check: a chain of calculations in a folder after an upgrade", 
 			Start:          telem.Now().Add(-telem.Minute),
 			ControlSubject: control.Subject{Name: "input"},
 		})))
-		// c has a clock that is 10 seconds behind, so an output on it shows.
+		// c has a clock that is 10 seconds behind, so an output at its stamps shows.
+		const behind = 10 * telem.Second
 		got := make(map[int][]float32)
-		var sent []telem.TimeStamp
-		// collect adds the values of fr to got, and checks that each has a stamp of the
-		// first inputs.
+		// sent holds the stamps that each output can have: those of its inputs.
+		sent := make(map[int][]telem.TimeStamp)
+		// collect adds the values of fr to got, and checks that each has a stamp of an
+		// input.
 		collect := func(fr framer.Frame) {
 			GinkgoHelper()
 			for output := range calculations {
 				for _, s := range fr.Get(key(output)).Series {
 					got[output] = append(got[output], s.Unmarshal[float32]()...)
-					Expect(
-						channel.Key(s.Clock),
-					).To(Equal(key(inputTime)), names[output])
+					clock := channel.Key(s.Clock)
+					Expect(clock).To(Equal(outputClocks[key(output)]), names[output])
 					bounds := s.AlignmentBounds()
 					var stamps []telem.TimeStamp
-					for _, t := range fr.Get(key(inputTime)).Series {
+					for _, t := range fr.Get(clock).Series {
 						held := t.AlignmentBounds()
 						if held.Lower <= bounds.Lower && bounds.Upper <= held.Upper {
 							stamps = t.Unmarshal[telem.TimeStamp]()
 						}
 					}
 					Expect(stamps).ToNot(BeEmpty(), "the stamps of %s", names[output])
-					Expect(sent).To(ContainElements(stamps), names[output])
+					Expect(sent[output]).To(ContainElements(stamps), names[output])
 				}
 			}
 		}
@@ -146,12 +147,14 @@ var _ = Describe("Check: a chain of calculations in a folder after an upgrade", 
 		// reads its inputs is lost.
 		Eventually(func(g Gomega) {
 			now := telem.Now()
-			sent = append(sent, now)
+			sent[inner] = append(sent[inner], now)
+			sent[middle] = append(sent[middle], now)
+			sent[outer] = append(sent[outer], now, now.Add(-behind))
 			g.Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 				telem.NewSeriesV(now),
 				telem.NewSeriesV[float32](1),
 				telem.NewSeriesV[float32](2),
-				telem.NewSeriesV(now.Add(-10 * telem.Second)),
+				telem.NewSeriesV(now.Add(-behind)),
 				telem.NewSeriesV[float32](4),
 			}))).To(BeTrue())
 			for more := true; more; more = len(responses.Outlet()) > 0 {

@@ -267,9 +267,10 @@ type ReadRequest struct {
 	// in time order.
 	TimeRanges []telem.TimeRange `json:"time_ranges"`
 	// Reduction reduces the samples of each channel. A read without one keeps every
-	// sample. A stride keeps samples by their stored position, so each range keeps the
-	// samples it keeps when read alone. A read cannot take a limit over more than one
-	// range.
+	// sample. A stride keeps samples by their stored position. Of a calculation on a
+	// clock of its own, it keeps the first sample of each range and each factor-th one
+	// after it. So each range keeps the samples it keeps when read alone. A read cannot
+	// take a limit over more than one range.
 	Reduction telem.Reduction `json:"reduction"`
 	// TimestampsIncluded also reads the index channels that timestamp Keys, when Keys
 	// leaves them out. A CSV read fails without it unless Keys holds every index.
@@ -282,6 +283,11 @@ type ReadRequest struct {
 	// 0. A CSV or TDMS read takes the oldest Earliest rows of its time column instead.
 	// A read cannot combine it with Latest, Reduction, or more than one range.
 	Earliest uint32 `json:"earliest"`
+	// Contiguous is true for a reader that uses the alignments of calculated samples
+	// only to pair the series of one frame with their times. The read then sends them
+	// in fewer series, and their alignments are not those of a live stream or of
+	// another read, so the reader never joins by them. CSV and TDMS reads ignore it.
+	Contiguous bool `json:"contiguous"`
 }
 
 // UnmarshalJSONFrom implements json.UnmarshalerFrom. It adds the time range in bounds,
@@ -324,14 +330,18 @@ type ReadResponse struct {
 	// Earliest is the request's count of oldest samples, or 0 to not limit the read to
 	// them.
 	Earliest uint32
+	// Contiguous is the request's choice of alignments for calculated samples.
+	Contiguous bool
 	// OpenIterator opens an iterator over keys within bounds and under the read's
 	// reduction. The iterator reads with no time the keys of untimed, and the keys
-	// among keys that the read reads with no time. The caller must close it.
+	// among keys that the read reads with no time. contiguous is as in the iterator's
+	// config. The caller must close it.
 	OpenIterator func(
 		ctx context.Context,
 		keys channel.Keys,
 		bounds telem.TimeRange,
 		untimed channel.Keys,
+		contiguous bool,
 	) (*framer.Iterator, error)
 	// Name returns err with each channel error in it naming its channel for the
 	// caller of the read. An encoder runs after the middleware that names errors
@@ -360,11 +370,13 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 		Reduction:   req.Reduction,
 		Latest:      req.Latest,
 		Earliest:    req.Earliest,
+		Contiguous:  req.Contiguous,
 		OpenIterator: func(
 			ctx context.Context,
 			keys channel.Keys,
 			bounds telem.TimeRange,
 			untimed channel.Keys,
+			contiguous bool,
 		) (*framer.Iterator, error) {
 			read := keys.Lookup(len(readUntimed))
 			for _, key := range readUntimed {
@@ -378,6 +390,7 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 				Bounds:      bounds,
 				Reduction:   req.Reduction,
 				ChunkSize:   int64(max(req.Latest, req.Earliest)),
+				Contiguous:  contiguous,
 			})
 		},
 		Name: func(ctx context.Context, err error) error {
@@ -495,9 +508,10 @@ func (s *Service) retrieveReadChannels(
 }
 
 // clocks returns the clock of each channel in channels, as snap sees them: its index,
-// or the clock of its primary input when a calculation writes it. The clock is zero for
-// a channel with neither, and for one on a clock that storage picks, which has no
-// record to check access to.
+// or the clock that times it when a calculation writes it. The clock is zero for a
+// channel with neither, and for one on a clock with no record to check access to: one
+// that storage picks, or one of a calculation itself, whose stamps go to each reader of
+// its output.
 func (s *Service) clocks(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -518,7 +532,7 @@ func (s *Service) clocks(
 		return nil, err
 	}
 	for key, clock := range calculated {
-		if clock == compiler.PickedClock {
+		if clock == compiler.PickedClock || compiler.IsOwnClock(clock) {
 			clock = 0
 		}
 		clocks[key] = clock
@@ -888,6 +902,7 @@ func (s *Service) openIterator(
 		UntimedKeys: req.UntimedKeys,
 		ChunkSize:   req.ChunkSize,
 		Reduction:   req.Reduction,
+		Contiguous:  req.Contiguous,
 	})
 	if err != nil {
 		return nil, err

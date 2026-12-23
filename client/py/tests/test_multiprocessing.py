@@ -95,11 +95,9 @@ class TestMultiprocessing:
             with pytest.raises(TypeError, match="Pass its key or name"):
                 pickle.dumps(record)
 
-    def test_open_streams(
-        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
-    ) -> None:
+    def test_open_streams(self, client: sy.Synnax, stored_channel: sy.Channel) -> None:
         """Should refuse to pickle a writer, streamer, iterator, or controller."""
-        keys = [c.key for c in indexed_pair]
+        keys = [stored_channel.key]
         with (
             client.open_writer(sy.Timestamp.now(), keys) as writer,
             client.open_streamer(keys) as streamer,

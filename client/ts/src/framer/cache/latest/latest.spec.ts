@@ -1014,6 +1014,12 @@ describe("Latest", () => {
         [...writes(first, 3), ...writes(second, 3)],
         [...writes(first, 2), ...writes(second, 2)],
       ],
+      [
+        "beside another one that passes its old samples",
+        100,
+        [...writes(first, 3), ...writes(second, 3)],
+        [...writes(first, 2), ...writes(second, 4)],
+      ],
       ["that drops part of the old samples", 4, writes(first, 4), writes(first, 3)],
     ])(
       "should keep the time of each sample over a Core restart: a writer %s",
@@ -1032,13 +1038,22 @@ describe("Latest", () => {
             .toEqual(all.slice(0, before.length).slice(-count));
           core.restart();
           await expect.poll(() => core.streams(key), POLL).toBe(true);
-          after.forEach((a, i) => writeAt(core, a, before.length + i));
           // A reconnect keeps the newest series of a channel that the Core does not
           // store.
+          await expect.poll(times, POLL).toEqual([all[before.length - 1]]);
+          const kept = before.at(-1)!;
+          expect(latest.timeAt(kept)).toEqual(stampAt(before.length - 1));
+          after.forEach((a, i) => writeAt(core, a, before.length + i));
           await expect
             .poll(times, POLL)
             .toEqual(all.slice(-after.length - 1).slice(-count));
-          expect(latest.timeAt(after[0])).toEqual(stampAt(before.length));
+          // A new sample can have the number of the one it kept, which comes first, so
+          // that the search starts at the kept one.
+          const newest = [...before, ...after].lastIndexOf(kept);
+          expect(latest.timeAt(kept)).toEqual(stampAt(newest));
+          expect(after.map((a) => latest.timeAt(a))).toEqual(
+            after.map((_, i) => stampAt(before.length + i)),
+          );
         } finally {
           latest.close();
           await close();

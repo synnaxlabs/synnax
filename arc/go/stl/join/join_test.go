@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
+	arcjoin "github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/arc/stl/join"
 	"github.com/synnaxlabs/arc/symbol"
@@ -154,15 +155,21 @@ type pass struct {
 	errs     []error
 }
 
-func next(ctx context.Context, n node.Node) pass {
+func next(ctx context.Context, n node.Node) pass { return nextAt(ctx, n, elapsed) }
+
+func nextAt(ctx context.Context, n node.Node, elapsed telem.TimeSpan) pass {
 	var p pass
 	n.Next(node.Context{
 		Context:         ctx,
 		Elapsed:         elapsed,
 		MarkChanged:     func(i int) { p.changed = append(p.changed, i) },
 		MarkSelfChanged: func() { p.woke = true },
-		SetDeadline:     func(d telem.TimeSpan) { p.timed, p.deadline = true, d },
-		ReportError:     func(err error) { p.errs = append(p.errs, err) },
+		SetDeadline: func(d telem.TimeSpan) {
+			if !p.timed || d < p.deadline {
+				p.timed, p.deadline = true, d
+			}
+		},
+		ReportError: func(err error) { p.errs = append(p.errs, err) },
 	})
 	return p
 }
@@ -246,6 +253,12 @@ var _ = Describe("Join", func() {
 				))
 			},
 			Entry("history with no Until", join.Config{}, "until"),
+			Entry("Give with no Given", join.Config{
+				Live: true,
+				Give: func(telem.Alignments, []arcjoin.Domain) telem.Alignment {
+					return 0
+				},
+			}, "given"),
 		)
 
 		It("Should take a complete live or history config", func() {
@@ -283,6 +296,204 @@ var _ = Describe("Join", func() {
 			Entry("an arrival-timed input in history", false, []bool{false, true}, 0,
 				"only a live join pairs by arrival"),
 		)
+	})
+
+	Describe("Next with no primary", func() {
+		const own uint32 = 3
+		// on returns a float64 series on clock.
+		on := func(clock uint32, vs ...float64) telem.Series {
+			series := telem.NewSeriesV(vs...)
+			series.Clock = clock
+			return series
+		}
+		// every returns the seconds from first to last, half a second apart.
+		every := func(first, last float64) []float64 {
+			var out []float64
+			for s := first; s <= last; s += 0.5 {
+				out = append(out, s)
+			}
+			return out
+		}
+		// drain runs passes at the given time until no run waits. It returns the
+		// seconds of the outputs, their clocks, and the last pass.
+		drain := func(ctx SpecContext, p program, n node.Node, at telem.TimeSpan) (
+			seconds []float64,
+			clocks []uint32,
+			last pass,
+		) {
+			GinkgoHelper()
+			for {
+				last = nextAt(ctx, n, at)
+				Expect(last.errs).To(BeEmpty())
+				if len(last.changed) > 0 {
+					data, t := p.output(0)
+					clocks = append(clocks, data.Clock, t.Clock)
+					for _, s := range t.Unmarshal[telem.TimeStamp]() {
+						seconds = append(seconds, float64(s)/float64(telem.Second))
+					}
+				}
+				if !last.timed || last.deadline > at {
+					return seconds, clocks, last
+				}
+			}
+		}
+
+		It("Should refuse a config with no clock for the outputs", func(
+			ctx SpecContext,
+		) {
+			p := compile(
+				ctx,
+				join.Symbol(floats(2), []bool{false, false}, arcjoin.Automatic),
+				floats(2),
+			)
+			Expect(p.create(MustSucceed(join.NewHost(live())))).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("needs a clock for its outputs")),
+			))
+		})
+
+		It("Should load each input with a clock at the first stamp of any of them",
+			func(ctx SpecContext) {
+				type load struct {
+					input      int
+					at, before telem.TimeStamp
+					count      int64
+				}
+				var loads []load
+				cfg := live()
+				cfg.Clock = own
+				cfg.Load = func(
+					_ context.Context,
+					i int,
+					at, before telem.TimeStamp,
+					count int64,
+				) ([]join.Part, error) {
+					loads = append(loads, load{i, at, before, count})
+					if i == 0 {
+						return nil, nil
+					}
+					return []join.Part{
+						{Data: on(9, 1), Time: stamps(0, 1)},
+						{Data: on(9, 2), Time: stamps(telem.NewAlignment(1, 0), 2)},
+					}, nil
+				}
+				p, n := build(ctx, cfg, []bool{false, false, true}, arcjoin.Automatic)
+				p.push(2, on(0, 7), telem.Series{DataType: telem.TimestampT})
+				Expect(next(ctx, n).changed).To(BeEmpty())
+				Expect(loads).To(BeEmpty())
+				p.push(0, on(8, 10), stamps(0, 4))
+				Expect(next(ctx, n).errs).To(BeEmpty())
+				Expect(loads).To(Equal([]load{
+					{0, secs(4), secs(4), arcjoin.LookBack},
+					{1, secs(4), telem.TimeStampMax, arcjoin.LookBack},
+				}))
+				Expect(p.data(0)).To(MatchSeriesDataV(10.0))
+				Expect(p.data(1)).To(MatchSeriesDataV(2.0))
+				Expect(p.data(2)).To(MatchSeriesDataV(7.0))
+			},
+		)
+
+		It("Should give the outputs that wait for an input once the timer finds that "+
+			"it stopped", func(ctx SpecContext) {
+			cfg := live()
+			cfg.Clock = own
+			p, n := build(ctx, cfg, []bool{false, false}, arcjoin.Automatic)
+			first, second := every(0, 3), every(0.25, 5.25)
+			p.push(0, on(8, first...), stamps(0, first...))
+			p.push(1, on(9, second...), stamps(0, second...))
+			seconds, _, waiting := drain(ctx, p, n, elapsed)
+			Expect(seconds[len(seconds)-1]).To(Equal(3.0))
+			Expect(waiting.woke).To(BeTrue())
+			// An input has stopped once it is quiet for longer than Stop.
+			Expect(waiting.deadline).To(Equal(elapsed + arcjoin.Stop + 1))
+			seconds, clocks, last := drain(ctx, p, n, waiting.deadline)
+			Expect(seconds).To(Equal(every(3.25, 5.25)))
+			Expect(clocks).To(HaveEach(own))
+			Expect(last.timed).To(BeFalse())
+		})
+
+		It("Should number the outputs by the clocks that ClockOf returns", func(
+			ctx SpecContext,
+		) {
+			numbers := func(cfg join.Config, a, b uint32) []telem.Alignment {
+				GinkgoHelper()
+				cfg.Clock = own
+				p, n := build(ctx, cfg, []bool{false, false}, arcjoin.Automatic)
+				p.push(0, on(a, 1), stamps(5, 1))
+				p.push(1, on(b, 2), stamps(6, 1))
+				Expect(next(ctx, n).errs).To(BeEmpty())
+				_, t := p.output(0)
+				Expect(t.Len()).To(BeEquivalentTo(1))
+				return []telem.Alignment{t.Alignment}
+			}
+			private := live()
+			private.ClockOf = func(clock uint32) uint32 { return clock - 100 }
+			Expect(numbers(private, 108, 109)).To(Equal(numbers(live(), 8, 9)))
+			Expect(numbers(live(), 108, 109)).ToNot(Equal(numbers(live(), 8, 9)))
+		})
+
+		It("Should give the outputs of a pass as one series that Give numbers, and "+
+			"take the alignments of an input from Given", func(ctx SpecContext) {
+			numbers := func(cfg join.Config) ([]telem.Series, []telem.Alignment) {
+				GinkgoHelper()
+				cfg.Clock = own
+				p, n := build(ctx, cfg, []bool{false, false}, arcjoin.Automatic)
+				p.push(0, on(8, 1, 2, 3), stamps(5, 1, 2, 3))
+				p.push(1, on(9, 1, 2, 3), stamps(6, 1, 2, 3))
+				var (
+					runs []telem.Series
+					all  []telem.Alignment
+				)
+				for {
+					Expect(next(ctx, n).errs).To(BeEmpty())
+					_, t := p.output(0)
+					if len(runs) > 0 && t.Alignment == runs[len(runs)-1].Alignment {
+						return runs, all
+					}
+					runs = append(runs, t)
+					all = append(all, t.Alignment)
+				}
+			}
+			cut, want := numbers(history())
+			Expect(cut).To(HaveLen(3))
+			var (
+				cfg  = history()
+				gave []telem.Alignment
+			)
+			cfg.Give = func(
+				all telem.Alignments,
+				domains []arcjoin.Domain,
+			) telem.Alignment {
+				gave = slices.AppendSeq(gave, all.All())
+				Expect(domains).To(HaveLen(1))
+				Expect(domains[0].Index).To(Equal(all[0].First.DomainIndex()))
+				return telem.NewAlignment(7, 0)
+			}
+			cfg.Given = func(t telem.Series) telem.Alignments {
+				if t.Clock != 9 {
+					return nil
+				}
+				return telem.Alignments{
+					{First: 6, Count: 1},
+					{First: 16, Step: 1, Count: 2},
+				}
+			}
+			whole, _ := numbers(cfg)
+			Expect(whole).To(HaveLen(1))
+			Expect(whole[0].Alignment).To(Equal(telem.NewAlignment(7, 0)))
+			Expect(whole[0].Len()).To(BeEquivalentTo(3))
+			Expect(gave).To(Equal([]telem.Alignment{want[0], want[1] + 9, want[2] + 9}))
+		})
+
+		It("Should give no output from To on in a history read", func(ctx SpecContext) {
+			cfg := history()
+			cfg.Clock, cfg.To = own, secs(3)
+			p, n := build(ctx, cfg, []bool{false, false}, arcjoin.Automatic)
+			p.push(0, on(8, 0, 1, 2, 3, 4), stamps(0, 0, 1, 2, 3, 4))
+			p.push(1, on(8, 0, 1, 2, 3, 4), stamps(0, 0, 1, 2, 3, 4))
+			seconds, _, _ := drain(ctx, p, n, elapsed)
+			Expect(seconds).To(Equal([]float64{0, 1, 2}))
+		})
 	})
 
 	Describe("Next", func() {
@@ -415,6 +626,26 @@ var _ = Describe("Join", func() {
 			},
 		)
 
+		It("Should give no output while More reports true, and wake itself", func(
+			ctx SpecContext,
+		) {
+			more, cfg := true, live()
+			cfg.More = func() bool { return more }
+			p, n := build(ctx, cfg, []bool{false, false}, 0)
+			p.push(0, values(1, 2, 3), stamps(0, 1, 2, 3))
+			p.push(1, values(10), stamps(0, 1))
+			held := next(ctx, n)
+			Expect(held.changed).To(BeEmpty())
+			Expect(held.woke).To(BeTrue())
+			p.push(1, values(20, 30), stamps(1, 2, 3))
+			Expect(next(ctx, n).changed).To(BeEmpty())
+			// The last pass brings no samples and gives the outputs of all of them.
+			more = false
+			Expect(next(ctx, n).changed).To(Equal([]int{0, 1}))
+			Expect(p.data(0)).To(MatchSeriesDataV[float64](1, 2, 3))
+			Expect(p.data(1)).To(MatchSeriesDataV[float64](10, 20, 30))
+		})
+
 		It("Should give no output after Until, and give it once Until moves",
 			func(ctx SpecContext) {
 				p, n := build(ctx, history(), []bool{false, false}, 0)
@@ -529,9 +760,15 @@ var _ = Describe("Join", func() {
 					_ context.Context,
 					i int,
 					at, _ telem.TimeStamp,
-				) (telem.Series, telem.Series, error) {
+					count int64,
+				) ([]join.Part, error) {
+					Expect(count).To(BeEquivalentTo(1))
 					loads = append(loads, i)
-					return load(i, at)
+					data, time, err := load(i, at)
+					if err != nil || time.Len() == 0 {
+						return nil, err
+					}
+					return []join.Part{{Data: data, Time: time}}, nil
 				}
 				return cfg
 			}
@@ -573,11 +810,16 @@ var _ = Describe("Join", func() {
 						_ context.Context,
 						i int,
 						at, before telem.TimeStamp,
-					) (telem.Series, telem.Series, error) {
+						count int64,
+					) ([]join.Part, error) {
 						Expect(at).To(Equal(secs(17)))
 						Expect(before).To(Equal(secs(17)))
+						Expect(count).To(BeEquivalentTo(1))
 						loads = append(loads, i)
-						return values(15, 16), stamps(0, 15, 16), nil
+						return []join.Part{
+							{Data: values(15), Time: stamps(0, 15)},
+							{Data: values(16), Time: stamps(1, 16)},
+						}, nil
 					}
 					p, n := build(ctx, cfg, []bool{false, false}, 0)
 					p.push(0, values(1, 2), stamps(0, 17, 18))

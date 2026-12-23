@@ -328,7 +328,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		))).To(BeTrue())
 		Expect(d.Close()).To(Succeed())
 		Expect(clock.Close()).To(Succeed())
-		Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).Data()).
+		Expect(DataOf(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data))).
 			To(Equal(telem.NewSeriesV[int64](1, 2, 3).Data))
 	})
 
@@ -494,7 +494,7 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 		}
 		stored := func(ctx context.Context, key cesium.ChannelKey) []byte {
 			GinkgoHelper()
-			return MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Data()
+			return DataOf(MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key))
 		}
 		stampsAt := func(seconds ...telem.TimeStamp) []byte {
 			return telem.NewSeriesSecondsTSV(seconds...).Data

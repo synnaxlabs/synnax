@@ -10,6 +10,7 @@
 import pytest
 
 import synnax as sy
+from tests.channel import create_indexed
 from x.strings import random_name
 
 
@@ -82,11 +83,7 @@ class TestChannelDispatch:
 
     def test_dispatch_data_type_of_index(self, client: sy.Synnax) -> None:
         """Should refuse a change of the data type of an index channel."""
-        index = client.channels.create(
-            name=f"dispatch_{random_name()}",
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
+        index, _ = create_indexed(client)
         with pytest.raises(
             sy.ValidationError,
             match=f'cannot change the data type of index channel "{index.name}"',
