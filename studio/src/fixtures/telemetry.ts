@@ -15,7 +15,7 @@ import { connect, type ConnectionOptions } from "@/fixtures/client";
 export interface TelemetryOptions extends ConnectionOptions {
   /** Wall-clock milliseconds between samples. */
   periodMs?: number;
-  /** Prefix for the channel names: "tank" creates tank_time, tank_pressure, etc. */
+  /** Prefix for the channel names: "tank" creates tank_pressure and tank_temperature. */
   prefix?: string;
   /** Center of the pressure waveform. */
   base?: number;
@@ -44,22 +44,18 @@ export const sineTelemetry = async ({
   ...opts
 }: TelemetryOptions = {}): Promise<TelemetryFixture> => {
   const client = connect(opts);
-  const time = await client.channels.create(
-    { name: `${prefix}_time`, isIndex: true, dataType: "timestamp" },
-    { retrieveIfNameExists: true },
-  );
   const pressure = await client.channels.create(
-    { name: `${prefix}_pressure`, dataType: "float32", index: time.key },
+    { name: `${prefix}_pressure`, dataType: "float32" },
     { retrieveIfNameExists: true },
   );
   const temperature = await client.channels.create(
-    { name: `${prefix}_temperature`, dataType: "float32", index: time.key },
+    { name: `${prefix}_temperature`, dataType: "float32" },
     { retrieveIfNameExists: true },
   );
 
   const writer = await client.openWriter({
     start: TimeStamp.now(),
-    channels: [time.key, pressure.key, temperature.key],
+    channels: [pressure.key, temperature.key],
   });
 
   let running = true;
@@ -69,7 +65,7 @@ export const sineTelemetry = async ({
       await sleep.sleep(TimeSpan.milliseconds(periodMs));
       i++;
       await writer.write({
-        [time.key]: TimeStamp.now(),
+        time: TimeStamp.now(),
         [pressure.key]: base + swing * Math.sin(i / 25) + 2 * Math.sin(i / 3),
         [temperature.key]: 21 + 8 * Math.cos(i / 40) + 0.4 * Math.sin(i / 5),
       });
