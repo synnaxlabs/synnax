@@ -33,12 +33,13 @@ import { createSessionConsoleWrapper, renderWithStatus } from "@/testutil";
 const CORE = createCore("alpha", { name: "Alpha", port: 9098 });
 
 const ENDED = "Your session ended. Log in again.";
-// as long as the longest note the Console writes: why the CNSA 2.0 proxy did not start
+// as tall as the longest note the Console writes: why the CNSA 2.0 proxy did not start
 const LONGEST_NOTE =
   "The Console's CNSA 2.0 proxy did not start. The CA file " +
-  "/home/operator/.config/synnax/certificates/ca-bundle.pem, which " +
-  "SYNNAX_CLIENT_CA_CERT names, does not exist. Restart the Console after you fix it.";
-const TWO_LINE_NOTE = "This user already has a password. Log in with it instead.";
+  "/home/operator/.config/synnax/" +
+  "certificates/internal/propulsion/test-stand-7/ca-bundle.pem, " +
+  "which SYNNAX_CLIENT_CA_CERT names, does not exist. Restart the Console after you " +
+  "fix it.";
 const CARD_HEIGHT = 700;
 
 const PROVIDERS: auth.OIDCLogin[] = Array.from({ length: 10 }, (_, i) => ({
@@ -222,20 +223,16 @@ describe("auth/Login", () => {
       expect(heights).toEqual(heights.map(() => CARD_HEIGHT));
     });
 
-    it("should show the longest note with no scrollbar", async () => {
-      await page.viewport(1280, 800);
-      const { form, showNote } = await renderEnded();
-      await showNote(LONGEST_NOTE);
-      expect(scrolls(form)).toBe(false);
-    });
-
-    it("should fit an invite code, providers, and a two-line note", async () => {
+    it("should fit an invite code, providers, and the longest note", async () => {
       await page.viewport(1280, 800);
       const { form, showNote } = await renderEnded(PROVIDERS);
       await screen.findByText("Log in with idp-1");
       fireEvent.click(buttonOf("I have an invite code"));
       await screen.findByText("Choose a username and password");
-      await showNote(TWO_LINE_NOTE);
+      await showNote(LONGEST_NOTE);
+      const note = screen.getByText(LONGEST_NOTE);
+      const lines = note.clientHeight / parseFloat(getComputedStyle(note).lineHeight);
+      expect(lines).toBeCloseTo(5, 1);
       expect(scrolls(form)).toBe(false);
     });
 

@@ -601,10 +601,10 @@ export const Login = (): ReactElement => {
               align="center"
               justify="center"
               grow
-              gap="huge"
+              gap="medium"
               className={CSS.BE("login", "content")}
             >
-              <Flex.Box y align="center" gap="medium" full="x">
+              <Flex.Box y align="center" gap="small" full="x">
                 <PlatformShell.Mark />
                 {target != null && (
                   <Flex.Box y align="center" gap="tiny" full="x">
@@ -617,7 +617,7 @@ export const Login = (): ReactElement => {
                   </Flex.Box>
                 )}
               </Flex.Box>
-              <Flex.Box y align="center" gap="medium" full="x">
+              <Flex.Box y align="center" gap="small" full="x">
                 {inviteShown && (
                   <Input.Item label="Invite code" full="x" padHelpText>
                     {linked == null ? (
