@@ -189,6 +189,9 @@ func openLevelProgram(
 		if strings.HasSuffix(n.Type, "set_authority") {
 			source := p.source(n.Key)
 			trigger := scopes[n.Key] + ": " + source
+			if key, ok := p.reads(n.Key); ok {
+				trigger = fmt.Sprintf("%s: channel %d", scopes[n.Key], key)
+			}
 			p.setters.Add(n.Key)
 			created = levelNode{
 				Node: created, auth: auth, act: func(c control.AuthorityChange) {
@@ -298,6 +301,37 @@ func (p *levelProgram) source(key string) string {
 	}
 	slices.Sort(parts)
 	return strings.Join(parts, ",")
+}
+
+// reads returns the channel whose samples alone make the call of the node key by ->, as
+// they are or through an expression. Such calls act on one sample, so they do not meet
+// now and then.
+func (p *levelProgram) reads(key string) (read uint32, ok bool) {
+	reads := make(set.Set[uint32])
+	for {
+		from := slices.IndexFunc(p.prog.Edges, func(e ir.Edge) bool {
+			return e.Target.Node == key
+		})
+		if from < 0 {
+			break
+		}
+		e := p.prog.Edges[from]
+		if e.Kind != ir.EdgeKindContinuous {
+			return 0, false
+		}
+		key = e.Source.Node
+		n := p.prog.Nodes[slices.IndexFunc(p.prog.Nodes, func(n ir.Node) bool {
+			return n.Key == key
+		})]
+		reads.Add(slices.Collect(maps.Keys(n.Channels.Read))...)
+		if len(n.Channels.Read) == 0 && !strings.HasPrefix(n.Type, "expression_") {
+			return 0, false
+		}
+	}
+	if keys := reads.Slice(); len(keys) == 1 {
+		return keys[0], true
+	}
+	return 0, false
 }
 
 // writes returns the channels that the program holds.
@@ -1161,6 +1195,26 @@ func (n *levelCount) add(
 	}
 }
 
+// totals returns how many programs have each verdict of verdictOf.
+func (n *levelCount) totals() [6]int {
+	return [...]int{
+		len(n.alwaysDiffers), len(n.silent), len(n.stopped), len(n.warned),
+		len(n.needless), n.exact,
+	}
+}
+
+// verdictOf returns a letter for the program that changed the totals: d when calls that
+// always meet differ, x for silent, s for stopped, w for warned, n for needless, and e
+// for exact.
+func verdictOf(was, is [6]int) byte {
+	for i := range was {
+		if is[i] > was[i] {
+			return "dxswne"[i]
+		}
+	}
+	return '?'
+}
+
 func (n *levelCount) String() string {
 	return fmt.Sprintf(
 		"exact %d stopped %d form-1 %d case-A %d both %d other %d needed %d idle %d "+
@@ -1535,8 +1589,11 @@ sequence {
 		GinkgoHelper()
 		const orders, cycles = 6, 8
 		// The unnamed programs name no time channel.
-		var named, unnamed levelCount
-		var imports importCount
+		var (
+			named, unnamed  levelCount
+			imports         importCount
+			verdicts, texts strings.Builder
+		)
 		for i := range programs {
 			m := levelMaker{
 				Rand: rand.New(rand.NewPCG(sequence, i)), expressions: expressions,
@@ -1547,15 +1604,22 @@ sequence {
 				strings.Contains(text, "vent_time") {
 				n = &named
 			}
+			was := n.totals()
 			n.add(ctx, m, text, orders, cycles)
+			verdict := verdictOf(was, n.totals())
+			verdicts.WriteByte(verdict)
+			if expressions {
+				fmt.Fprintf(&texts, "PROGRAM %d/%d %c\n%s", sequence, i, verdict, text)
+			}
 			imports.add(ctx, m.cluster(), text)
 		}
 		AddReportEntry("the programs", fmt.Sprintf(
 			"COUNT named %s\nCOUNT unnamed %s\n"+
 				"COUNT imports told %d free %d silent %d\n"+
-				"SHAPES of the other stops: %s\nNEITHER\n%s"+
+				"VERDICTS %d/%t %s\n%sSHAPES of the other stops: %s\nNEITHER\n%s"+
 				"STOPPED\n%sOTHER\n%sALWAYS\n%sWARNED\n%sNEEDLESS\n%sEND",
 			&named, &unnamed, imports.told, imports.free, len(imports.silent),
+			sequence, expressions, verdicts.String(), texts.String(),
 			shapes(slices.Concat(named.other, unnamed.other)),
 			shortest(slices.Concat(named.neither, unnamed.neither), 1000),
 			shortest(slices.Concat(named.stopped, unnamed.stopped), 4),
@@ -1590,8 +1654,29 @@ sequence {
 			const programs = 20
 			Expect(check(ctx, sequence, programs, true)).To(BeNumerically(">", 0))
 		},
-		entries[:8],
+		entries,
 	)
+
+	// Measured on v0.62.1.
+	It("Should give a failed call its level at a later sample", func(ctx SpecContext) {
+		c := levelMaker{users: levelUsers[:1]}.cluster()
+		play := func(samples ...float64) (got []int) {
+			GinkgoHelper()
+			p := openLevelProgram(ctx, head+`trig -> ai_0
+c_0 -> control.set_authority(value=50, channel=daq_time)
+u8(10 / c_0) -> control.set_authority(value=200, channel=ai_0)
+`, c.before)
+			levels := openLevels(p, c.clocks[0])
+			levels.apply(p.step(ctx, nil))
+			for _, sample := range samples {
+				levels.apply(p.step(ctx, map[channel.Key]float64{c0: sample}))
+				got = append(got, levels.of(ai0))
+			}
+			return got
+		}
+		Expect(play(0, 2)).To(Equal([]int{50, 200}))
+		Expect(play(2, 0)).To(Equal([]int{50, 50}))
+	})
 
 	// A line whose expression gives no value for a sample does not act, and the other
 	// line of the channel does. A call acts once, so the failed one can act later and
