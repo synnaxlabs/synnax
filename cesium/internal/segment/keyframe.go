@@ -31,18 +31,34 @@ func (s *Committed) KeyframeBack(
 	from int64,
 	k uint32,
 ) (uint32, bool, error) {
-	to, err := s.SeekFrom(rd, r, buf, from, k)
+	end, err := s.SeekFrom(rd, r, buf, from, k)
 	if err != nil {
 		return 0, false, err
 	}
-	at := to
-	for back := uint32(0); ; {
-		x, err := s.startBefore(r, buf, at)
-		if err != nil {
-			return 0, false, err
+	// An empty sample at the end of the stream has no byte after its length.
+	head := buf[:min(lengthSize+1, s.Length-end)]
+	if err = s.read(rd, r, head, end); err != nil {
+		return 0, false, err
+	}
+	if startsKeyframe(head) {
+		return 0, true, nil
+	}
+	b := min(end/BlockSize, s.Length/BlockSize-1)
+	if s.Bare {
+		b = 0
+	}
+	for back := uint32(0); end > from; b-- {
+		x := from
+		if b > from/BlockSize {
+			_, off, err := s.trailerAt(r, buf, b)
+			if err != nil {
+				return 0, false, err
+			}
+			if x = b*BlockSize + int64(off); off == noStart || x >= end {
+				continue
+			}
 		}
-		x = max(x, from)
-		n, key, err := s.walkKeyframes(rd, r, buf, x, to)
+		n, key, err := s.walkKeyframes(rd, r, buf, x, end)
 		if err != nil {
 			return 0, false, err
 		}
@@ -50,68 +66,44 @@ func (s *Committed) KeyframeBack(
 		if key >= 0 {
 			return back - uint32(key), true, nil
 		}
-		if x == from {
-			return 0, false, nil
-		}
-		to, at = x, x-1
+		end = x
 	}
+	return 0, false, nil
 }
 
-// startBefore returns the stream offset of the first sample of the last block where
-// that sample starts at or before stream offset at. In a bare segment, it is the first
-// sample.
-func (s *Committed) startBefore(r io.ReaderAt, buf []byte, at int64) (int64, error) {
-	if s.Bare {
-		return 0, nil
-	}
-	for b := min(at/BlockSize, s.Length/BlockSize-1); b > 0; b-- {
-		_, off, err := s.trailerAt(r, buf, b)
-		if err != nil {
-			return 0, err
-		}
-		if x := b*BlockSize + int64(off); off != noStart && x <= at {
-			return x, nil
-		}
-	}
-	return 0, nil
-}
-
-// walkKeyframes walks the samples from the one that starts at stream offset x to the
-// one that starts at to. It returns the count of the samples between them, and which of
-// the samples, counted from x, is the last keyframe, or -1.
+// walkKeyframes walks the samples from the one that starts at stream offset x up to the
+// one that starts at end. It returns the count of the samples before end, and which of
+// them, counted from x, is the last keyframe, or -1.
 func (s *Committed) walkKeyframes(
 	rd *Reader,
 	r io.ReaderAt,
 	buf []byte,
-	x, to int64,
+	x, end int64,
 ) (n uint32, key int64, err error) {
 	var lo, hi int64
-	for key = -1; ; n++ {
-		if x+lengthSize > s.Length {
-			return 0, 0, errors.Wrapf(place.ErrCorrupt,
-				"sample at stream offset %d starts past the length %d", x, s.Length)
-		}
-		// Hold the length of the sample and its first byte, unless the sample is empty
-		// and ends the stream.
-		if min(x+lengthSize+1, s.Length) > hi {
+	for key = -1; x < end; n++ {
+		if x+lengthSize+1 > hi {
 			size := min(int64(len(buf)), s.Length-x)
 			if err = s.read(rd, r, buf[:size], x); err != nil {
 				return 0, 0, err
 			}
 			lo, hi = x, x+size
 		}
-		size := int64(binary.LittleEndian.Uint32(buf[x-lo:]))
-		start := x
-		x += lengthSize
-		if size > 0 && telem.IsVideoKeyframe(buf[x-lo:hi-lo]) {
+		head := buf[x-lo : hi-lo]
+		if startsKeyframe(head) {
 			key = int64(n)
 		}
-		if start == to {
-			return n, key, nil
-		}
-		if x += size; x > to {
-			return 0, 0, errors.Wrapf(place.ErrCorrupt,
-				"no sample starts at stream offset %d", to)
-		}
+		x += lengthSize + int64(binary.LittleEndian.Uint32(head))
 	}
+	if x != end {
+		return 0, 0, errors.Wrapf(place.ErrCorrupt,
+			"no sample starts at stream offset %d", end)
+	}
+	return n, key, nil
+}
+
+// startsKeyframe reports whether b, which starts with the length of a sample of video
+// and its first byte, starts with a keyframe.
+func startsKeyframe(b []byte) bool {
+	return binary.LittleEndian.Uint32(b) > 0 && telem.IsVideoKeyframe(b[lengthSize:])
 }

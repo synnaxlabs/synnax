@@ -10,22 +10,23 @@
 package unary_test
 
 import (
-	"encoding/binary"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Iterator SeekKeyframe", func() {
-	// openFrames opens an iterator over a video channel with one frame per second from
+	// newVideo returns the store of a video channel with one frame per second from
 	// second 1. K in frames is a keyframe, f is another frame, x is a second that the
 	// clock holds and the channel does not, and | starts a range of the channel.
-	openFrames := func(frames string, bounds telem.TimeRange) *unary.Iterator {
+	newVideo := func(frames string) *store {
 		GinkgoHelper()
 		stamps := seconds(telem.SecondTS, len(strings.ReplaceAll(frames, "|", "")))
 		clock := newClock(1)
@@ -56,10 +57,13 @@ var _ = Describe("Iterator SeekKeyframe", func() {
 				Codec: telem.VideoCodecH264, Keyframe: f == 'K', Data: []byte{0, 0, 1},
 			})
 			held = append(held, stamp)
-			data = binary.LittleEndian.AppendUint32(data, uint32(len(sample)))
-			data = append(data, sample...)
+			data = append(data, telem.MarshalVariableSample(sample)...)
 		}
 		end()
+		return video
+	}
+	open := func(video *store, bounds telem.TimeRange) *unary.Iterator {
+		GinkgoHelper()
 		return MustOpen(video.OpenIterator(unary.IteratorConfig{Bounds: bounds}))
 	}
 
@@ -69,7 +73,7 @@ var _ = Describe("Iterator SeekKeyframe", func() {
 		"Should move the view to the last keyframe from which every frame up "+
 			"to the time is there",
 		func(ctx SpecContext, frames, want string) {
-			i := openFrames(frames, telem.TimeRangeMax)
+			i := open(newVideo(frames), telem.TimeRangeMax)
 			for n, w := range want {
 				ts := telem.TimeStamp(n+1) * telem.SecondTS
 				Expect(i.SeekKeyframe(ctx, ts)).To(Equal(w != '-'), "second %d", n+1)
@@ -90,10 +94,37 @@ var _ = Describe("Iterator SeekKeyframe", func() {
 	)
 
 	It("Should find no keyframe before the bounds", func(ctx SpecContext) {
-		i := openFrames("KffKf", (2 * telem.SecondTS).Range(6*telem.SecondTS))
+		i := open(newVideo("KffKf"), (2 * telem.SecondTS).Range(6*telem.SecondTS))
 		Expect(i.SeekKeyframe(ctx, 3*telem.SecondTS)).To(BeFalse())
 		Expect(i.SeekKeyframe(ctx, 5*telem.SecondTS)).To(BeTrue())
 		Expect(i.View()).To(Equal((4 * telem.SecondTS).SpanRange(0)))
+	})
+
+	DescribeTable(
+		"Should stop on a fault until the next seek",
+		func(ctx SpecContext, fail func(*Source)) {
+			video := newVideo("Kf|ff")
+			i := open(video, telem.TimeRangeMax)
+			video.src.Reset()
+			fail(video.src)
+			Expect(i.SeekKeyframe(ctx, 4*telem.SecondTS)).To(BeFalse())
+			Expect(i.Error()).To(MatchError(fstestutil.ErrFault))
+			Expect(i.SeekKeyframe(ctx, 4*telem.SecondTS)).To(BeTrue())
+			Expect(i.Error()).To(Succeed())
+			Expect(i.View()).To(Equal(telem.SecondTS.SpanRange(0)))
+		},
+		// The first move and the first reader are those of the SeekLE.
+		Entry("in the step to the range before", func(s *Source) { s.FailMove = 2 }),
+		Entry("in the read of a range", func(s *Source) { s.FailReader = 2 }),
+	)
+
+	It("Should fail once closed", func(ctx SpecContext) {
+		i := MustSucceed(newVideo("K").OpenIterator(unary.IteratorConfig{
+			Bounds: telem.TimeRangeMax,
+		}))
+		Expect(i.Close()).To(Succeed())
+		Expect(i.SeekKeyframe(ctx, telem.SecondTS)).To(BeFalse())
+		Expect(i.Error()).To(MatchError(unary.ErrIteratorClosed))
 	})
 
 	It("Should stop on a channel that is not video", func(ctx SpecContext) {
