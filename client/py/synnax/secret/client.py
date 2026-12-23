@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from typing import Any, Literal, overload
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from pydantic_core import to_jsonable_python
 
 from freighter import Empty, UnaryClient
@@ -34,9 +34,10 @@ from synnax.task import Command, Key as TaskKey
 from synnax.util import request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
+from x.sensitive import SensitiveModel
 
 
-class _CreateRequest(BaseModel):
+class _CreateRequest(SensitiveModel):
     secrets: list[New]
 
 
@@ -44,10 +45,10 @@ class _CreateResponse(BaseModel):
     secrets: list[Secret]
 
 
-class _DispatchRequest(BaseModel):
+class _DispatchRequest(SensitiveModel):
     key: Key
     dispatch_key: str = ""
-    actions: list[actions_gen.Action]
+    actions: list[actions_gen.Action] = Field(repr=False)
 
 
 class _DeleteRequest(BaseModel):

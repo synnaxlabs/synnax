@@ -16,6 +16,7 @@ import (
 
 	"github.com/samber/lo"
 	v6 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v6"
+	color "github.com/synnaxlabs/x/color/versions/v3"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -61,7 +62,7 @@ func autoMigrateCell(ctx context.Context, old v6.Cell) (Cell, error) {
 	}, nil
 }
 
-func autoMigrateCellConfig(_ context.Context, old v6.CellConfig) (CellConfig, error) {
+func autoMigrateCellConfig(ctx context.Context, old v6.CellConfig) (CellConfig, error) {
 	switch variant := old.Variant.(type) {
 	case nil:
 		return CellConfig{}, nil
@@ -73,10 +74,14 @@ func autoMigrateCellConfig(_ context.Context, old v6.CellConfig) (CellConfig, er
 			Align:  variant.Align,
 		}}, nil
 	case v6.ValueCellConfig:
+		redline, err := color.MigrateScale(ctx, variant.Redline)
+		if err != nil {
+			return CellConfig{}, err
+		}
 		return CellConfig{Variant: ValueCellConfig{
 			Channel:  variant.Channel,
 			Notation: variant.Notation,
-			Redline:  variant.Redline,
+			Redline:  redline,
 			Level:    variant.Level,
 			Units:    variant.Units,
 		}}, nil
