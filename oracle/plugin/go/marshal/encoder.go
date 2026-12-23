@@ -1110,11 +1110,11 @@ func (b *encoderBuilder) processMap(
 ) error {
 	ind := b.indent()
 	keyType, ok := keyRef.Resolve(b.table)
-	if !ok {
+	if !ok && (!keyRef.IsTypeParam() || !b.hasTypeParams) {
 		return errors.Newf("cannot resolve map key type %s", keyRef.Name)
 	}
 	valType, ok := valRef.Resolve(b.table)
-	if !ok {
+	if !ok && (!valRef.IsTypeParam() || !b.hasTypeParams) {
 		return errors.Newf("cannot resolve map value type %s", valRef.Name)
 	}
 	goKeyType, err := typemap.GoTypeRefName(keyRef, b.table, b.goTypeName)

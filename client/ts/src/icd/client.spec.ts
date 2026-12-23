@@ -724,6 +724,7 @@ describe("icd", () => {
         key: uuid.create(),
         name: "Line",
         payload: { format: "text", delimiter: ",", prefix: "", fields: [] },
+        replies: [],
       };
       await client.icds.dispatch(ic.key, [
         icd.insert({ path: ["messages"], value: line, after: ic.messages[0].key }),
@@ -789,6 +790,7 @@ describe("icd", () => {
         name: "Line",
         cycleTime: TimeSpan.milliseconds(100),
         payload: { format: "text", delimiter: ",", prefix: "", fields: [] },
+        replies: [],
       };
       await client.batch.send([
         create,

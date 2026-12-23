@@ -251,7 +251,12 @@ export const createEntry = async (
   payload: icd.Payload,
   rest: Partial<bus.ReadEntry> = {},
 ): Promise<bus.ReadEntry> => {
-  const message: icd.Message = { key: uuid.create(), name: "Message 1", payload };
+  const message: icd.Message = {
+    key: uuid.create(),
+    name: "Message 1",
+    payload,
+    replies: [],
+  };
   const format = await client.icds.create({
     name: uniqueName("icd"),
     messages: [message],
@@ -311,7 +316,12 @@ export const createTarget = async (
   payload: icd.Payload,
   rest: Partial<bus.WriteTarget> = {},
 ): Promise<bus.WriteTarget> => {
-  const message: icd.Message = { key: uuid.create(), name: "Message 1", payload };
+  const message: icd.Message = {
+    key: uuid.create(),
+    name: "Message 1",
+    payload,
+    replies: [],
+  };
   const format = await client.icds.create({
     name: uniqueName("icd"),
     messages: [message],

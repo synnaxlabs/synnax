@@ -44,6 +44,17 @@ const distinct = (payloads: channel.Payload[]): channel.Payload[] => [
   ...new Map(payloads.map((p) => [p.key, p])).values(),
 ];
 
+/**
+ * Marks the series of one decoded frame whose alignments hold in that frame only, which
+ * are those on the own clock of a calculation in a contiguous read.
+ */
+export const scopeAlignments = (series: Series[]): void => {
+  const scope = Symbol("frame");
+  series.forEach((s) => {
+    if (channel.isCalculationClock(s.clock)) s.scope = scope;
+  });
+};
+
 export class ReadAdapter {
   private adapter: Map<channel.Key, string> | null;
   private readonly retrieveChannels: ChannelRetriever;

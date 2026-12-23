@@ -39,6 +39,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -197,7 +198,7 @@ var _ = Describe("Writer time groups", func() {
 	stored := func(ctx SpecContext, ch channel.Channel) []byte {
 		GinkgoHelper()
 		key := cesium.ChannelKey(ch.Key())
-		return MustSucceed(st.TS.Read(ctx, telem.TimeRangeMax, key)).Get(key).Data()
+		return DataOf(MustSucceed(st.TS.Read(ctx, telem.TimeRangeMax, key)).Get(key))
 	}
 
 	It("Should reply with the clock of each group, in the order of the groups", func(

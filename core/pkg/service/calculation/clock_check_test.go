@@ -136,8 +136,9 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 		))
 	})
 
-	It("Should pick the first input when neither it nor the output of an unclocked "+
-		"calculation has a clock", func(ctx SpecContext) {
+	It("Should store no primary and give no clock when no input has a clock", func(
+		ctx SpecContext,
+	) {
 		out := unclocked(ctx)
 		v := virtual(ctx, unique())
 		c, next := MustSucceed2(calculate(
@@ -146,7 +147,7 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 			"return "+v.Name+" + "+out.Name,
 			nil,
 		))
-		Expect(c.Primary).To(HaveValue(Equal(v.Key())))
+		Expect(c.Primary).To(BeNil())
 		Expect(next.Index()).To(BeZero())
 		Expect(clockOf(ctx, next)).To(BeZero())
 	})

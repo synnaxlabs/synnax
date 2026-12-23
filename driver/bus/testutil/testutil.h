@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -25,6 +26,7 @@
 #include "client/cpp/synnax.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
+#include "x/cpp/payload/number.h"
 #include "x/cpp/telem/data_type.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -91,6 +93,41 @@ text_icd(const synnax::icd::DelimitedTextField &v, const Text &text = {}) {
     ic.framing = text.framing;
     ic.messages = {m};
     return ic;
+}
+
+/// @brief adds to ic a text message whose lines hold only text, and which names no
+/// replies.
+/// @returns the write of the message, which a request or a start request sends.
+inline synnax::icd::WriteMessage
+add_line(synnax::icd::ICD &ic, const std::string &text) {
+    synnax::icd::Message m;
+    m.key = x::uuid::create();
+    m.name = "request " + std::to_string(ic.messages.size());
+    m.payload = synnax::icd::TextPayload{.prefix = text};
+    ic.messages.push_back(m);
+    return {.message = m.key};
+}
+
+/// @brief adds to ic a binary message of values, one unsigned byte field with a
+/// default each, which names no replies.
+/// @returns the write of the message, which a request or a start request sends.
+inline synnax::icd::WriteMessage
+add_bytes(synnax::icd::ICD &ic, const std::vector<std::uint8_t> &values) {
+    synnax::icd::BinaryPayload p;
+    for (std::size_t i = 0; i < values.size(); i++) {
+        synnax::icd::UnsignedBinaryField f;
+        f.key = x::uuid::create();
+        f.name = "byte " + std::to_string(i);
+        f.start_bit = static_cast<std::uint16_t>(i * 8);
+        f.default_ = x::payload::Unsigned(values[i]);
+        p.fields.emplace_back(f);
+    }
+    synnax::icd::Message m;
+    m.key = x::uuid::create();
+    m.name = "request " + std::to_string(ic.messages.size());
+    m.payload = p;
+    ic.messages.push_back(m);
+    return {.message = m.key};
 }
 
 /// @returns an entry that reads the field v of the message of ic into the channel

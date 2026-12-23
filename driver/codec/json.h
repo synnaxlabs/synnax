@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -35,6 +36,7 @@
 #include "x/cpp/telem/telem.h"
 
 #include "driver/codec/binding.h"
+#include "driver/codec/fallback.h"
 
 namespace driver::codec {
 /// @brief Enumerations holds enumerations by key.
@@ -56,6 +58,9 @@ struct JSONMessage {
     /// @brief enumerations holds the enumerations that the fields of payload link. A
     /// field reads and writes each of its words as the value of the word's entry.
     Enumerations enumerations;
+    /// @brief filler names what fills a field other than its default, in the errors of
+    /// an encoder.
+    std::string filler = "a channel";
 };
 
 /// @brief JSON decodes documents that each belong to one of several JSON messages into
@@ -91,13 +96,15 @@ class JSON {
         std::map<Integer, std::size_t> integers;
         std::unordered_map<double, std::size_t> floats;
         std::vector<Present> present;
-        /// @brief fallback is the message with no match rule.
-        std::optional<std::size_t> fallback;
+        /// @brief fallback picks the message of a document that no match rule claims.
+        Fallback fallback;
         /// @brief text is scratch space for the text of a string value.
         std::string text;
 
-        static std::pair<Router, x::errors::Error>
-        create(const std::vector<JSONMessage> &messages);
+        static std::pair<Router, x::errors::Error> create(
+            const std::vector<JSONMessage> &messages,
+            const std::set<std::size_t> &replies
+        );
         /// @brief maps the value of match to message. It returns the message that
         /// already matches that value, and the value as text. rounded holds an integer
         /// rule for each float that one rounds to.
@@ -115,11 +122,14 @@ class JSON {
         /// takes their values.
         [[nodiscard]] std::vector<x::json::Pointer> pointers() const;
         /// @brief returns the message of a document, or nothing when it belongs to no
-        /// message. values starts with the values of the document at pointers().
+        /// message. values starts with the values of the document at pointers(). reply
+        /// is the message of a document that no rule claims, in place of the fallback.
         /// @returns VALIDATION, with the first of their messages, when the document
         /// meets two rules.
-        std::pair<std::optional<std::size_t>, x::errors::Error>
-        find(const std::vector<std::optional<std::string_view>> &values);
+        std::pair<std::optional<std::size_t>, x::errors::Error> find(
+            const std::vector<std::optional<std::string_view>> &values,
+            std::optional<std::size_t> reply
+        );
         /// @brief returns the message of the value rule that value meets, or nothing.
         std::pair<std::optional<std::size_t>, x::errors::Error>
         find_value(const std::optional<std::string_view> &value);
@@ -187,28 +197,35 @@ class JSON {
 public:
     /// @brief creates a JSON decoder for messages that share one source of documents. A
     /// document belongs to the message whose match rule it meets, or else to the
-    /// message with no rule.
+    /// message with no rule, as Fallback picks it.
+    /// @param replies the indexes of the messages with no match rule that a request
+    /// names as its reply.
     /// @returns CONFIG_ERROR when two value rules test different pointers, one document
     /// value can meet two value rules, a present rule tests a pointer at or above the
-    /// pointer of another rule, two messages have no match rule, a binding names no
-    /// field of its message, a bound field has a zero scale, a field does not convert
-    /// to the data type of its binding, or a field with states has no enumeration, no
-    /// entry for a word, or an entry value that its channel cannot hold.
-    static std::pair<JSON, x::errors::Error>
-    create(const std::vector<JSONMessage> &messages);
+    /// pointer of another rule, two messages have no match rule and replies does not
+    /// hold both, a binding names no field of its message, a bound field has a zero
+    /// scale, a field does not convert to the data type of its binding, or a field with
+    /// states has no enumeration, no entry for a word, or an entry value that its
+    /// channel cannot hold.
+    static std::pair<JSON, x::errors::Error> create(
+        const std::vector<JSONMessage> &messages,
+        const std::set<std::size_t> &replies = {}
+    );
 
     /// @brief finds the message that doc belongs to and decodes one sample for each of
     /// its bindings into its samples. A field with no value and no default, or with a
     /// value that does not convert, gets no sample and goes into its failures. When a
     /// field or a match rule reads the root of a document, a doc that is not JSON reads
     /// as a JSON string, so it fails only when it is not UTF-8.
+    /// @param reply the index of the message that a document that no match rule claims
+    /// belongs to, in place of the fallback, or nothing.
     /// @returns the index of the message in create order, or nothing when doc belongs
     /// to no message or is not JSON. When doc meets two match rules, the first of their
     /// messages.
     /// @returns VALIDATION when doc is not JSON, or, with the message, when it meets
     /// two match rules.
     std::pair<std::optional<std::size_t>, x::errors::Error>
-    decode(std::string_view doc);
+    decode(std::string_view doc, std::optional<std::size_t> reply = std::nullopt);
 
     /// @brief returns the samples of the last decode of message: one series for each
     /// binding, in binding order, each holding one sample, or none for a field in its

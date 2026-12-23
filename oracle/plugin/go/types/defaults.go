@@ -1212,7 +1212,7 @@ func goEnumCheck(field resolution.Field, data *templateData) (enumCheckData, boo
 	}
 	return enumCheckData{
 		GoName:    naming.GetFieldName(field),
-		FieldName: field.Name,
+		FieldName: casing.FieldSnake(field.Name),
 		Optional:  field.Optional,
 		MapKey:    mapKey,
 	}, true
