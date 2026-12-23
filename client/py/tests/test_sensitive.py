@@ -28,7 +28,7 @@ from synnax.license import client as license_
 from synnax.options import Options
 from synnax.secret import client as secret_client
 
-SECRET = "made-up-value"
+SECRET = "made-up-password"
 
 LOGIN = {"method": "password", "username": "ada", "password": SECRET}
 OIDC = {"provider": "p", "code": SECRET, "verifier": SECRET, "redirect_uri": "u"}

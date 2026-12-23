@@ -9,7 +9,7 @@
 
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, nullcontext
-from typing import Any
+from typing import Any, override
 
 from pydantic import BaseModel, Field
 
@@ -28,6 +28,9 @@ from x.sensitive import SensitiveModel
 
 
 class _NewPassword(SensitiveModel, Plaintext):
+    """Holds a password to set, and keeps it out of its repr."""
+
+    @override
     def __repr_args__(self) -> Iterator[tuple[str | None, Any]]:
         return (arg for arg in super().__repr_args__() if arg[0] != "password")
 

@@ -903,12 +903,11 @@ class TestPasswords:
     ) -> None:
         """Should refuse a password outside the limits and never show it."""
         passwords = fresh_client.auth.passwords
-        for call in (
-            lambda: passwords.set(password, current_password="p"),
-            lambda: passwords.create(str(uuid4()), password),
-        ):
-            with pytest.raises(ValidationError, match=limit) as e:
-                call()
+        with pytest.raises(ValidationError, match=limit) as set_error:
+            passwords.set(password, current_password="p")
+        with pytest.raises(ValidationError, match=limit) as create_error:
+            passwords.create(str(uuid4()), password)
+        for e in (set_error, create_error):
             assert password == "" or password not in str(e.value)
         # a refused password must not become the one that the client logs in with
         fresh_client.auth.sessions.retrieve()
