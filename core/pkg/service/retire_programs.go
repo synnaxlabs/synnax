@@ -173,32 +173,9 @@ func (p *retirePass) convert(
 		_, ch.Kept = p.kept[key]
 		facts.Channels[key] = ch
 	}
-	results, err := convertAll(ctx, programs, facts)
+	results, err := p.convertKeeping(ctx, programs, facts)
 	if err != nil {
 		return nil, nil, err
-	}
-	// A read that no replacement fits, such as a channel that a function takes, needs
-	// the channel itself.
-	read := make(set.Set[channel.Key])
-	for _, res := range results {
-		for _, s := range res.Stops {
-			if s.Read {
-				read.Add(s.Channel.Key)
-			}
-		}
-	}
-	if len(read) > 0 {
-		if err = p.createKept(ctx, read); err != nil {
-			return nil, nil, err
-		}
-		for key := range read {
-			ch := facts.Channels[key]
-			ch.Kept = true
-			facts.Channels[key] = ch
-		}
-		if results, err = convertAll(ctx, programs, facts); err != nil {
-			return nil, nil, err
-		}
 	}
 	for _, res := range results {
 		for _, ch := range res.Extra {
@@ -213,6 +190,40 @@ func (p *retirePass) convert(
 		}
 		return nil
 	}, nil
+}
+
+// convertKeeping returns what retired.Convert makes of each of programs. A read that no
+// replacement fits, such as a channel that a function takes, needs the channel itself,
+// so convertKeeping keeps each such channel and marks it in facts.Channels.
+func (p *retirePass) convertKeeping(
+	ctx context.Context,
+	programs []storedProgram,
+	facts retired.Facts,
+) ([]retired.Result, error) {
+	results, err := convertAll(ctx, programs, facts)
+	if err != nil {
+		return nil, err
+	}
+	read := make(set.Set[channel.Key])
+	for _, res := range results {
+		for _, s := range res.Stops {
+			if s.Read {
+				read.Add(s.Channel.Key)
+			}
+		}
+	}
+	if len(read) == 0 {
+		return results, nil
+	}
+	if err = p.createKept(ctx, read); err != nil {
+		return nil, err
+	}
+	for key := range read {
+		ch := facts.Channels[key]
+		ch.Kept = true
+		facts.Channels[key] = ch
+	}
+	return convertAll(ctx, programs, facts)
 }
 
 // convertAll returns what retired.Convert makes of each of programs under facts.
