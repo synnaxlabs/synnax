@@ -174,7 +174,8 @@ func newLogView(e *engine, ins alamos.Instrumentation, keys int) *logView {
 func (v *logView) free() {
 	e := v.e
 	clear(v.chs)
-	// A take loads fewer keys than the view holds, so next can hold more past its end.
+	// A load can fill fewer entries than an earlier one, so next can hold more past its
+	// end.
 	clear(v.next[:cap(v.next)])
 	clear(v.loads)
 	clear(v.cursors)

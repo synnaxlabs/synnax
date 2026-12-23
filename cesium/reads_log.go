@@ -32,11 +32,13 @@ type clockedReads struct {
 	clock ChannelKey
 }
 
-// stateSegment returns the segment of the last visible sample of ch, else its newest
-// open segment. It returns parted true when only parts hold ch, which can be nil. It
-// reads no part.
+// stateSegment returns the segment of the last visible sample of ch, or its newest open
+// segment when only parts hold samples of ch. It returns parted true when ch has only
+// parts. It returns false for a ch that is nil or holds no sample: a first write makes
+// the segment of each key on its own, but a commit shows the samples of all its keys
+// at once. It reads no part.
 func stateSegment(ch *state.Channel) (seg state.Segment, ok, parted bool) {
-	if ch == nil {
+	if ch == nil || ch.Last() == telem.TimeStampMin {
 		return state.Segment{}, false, false
 	}
 	clock, ok := ch.NewestClock()
@@ -79,7 +81,7 @@ func (e *engine) partSegment(
 // readsAt returns the Reads of key and its home clock, the clock of its newest segment
 // in ch, which a load of the state gave key. A read of several keys takes each ch from
 // one load, so it gets a key and its clock together or neither. readsAt returns nil
-// Reads when a delete of key runs or ch holds no segment, with parted true when only
+// Reads when a delete of key runs or ch holds no sample, with parted true when only
 // parts hold key and the engine holds no Reads of it yet. The caller then finds the
 // newest record with partSegment and gives it to readsOfSegment. readsAt reads no part.
 // The caller holds db.mu since before the load.

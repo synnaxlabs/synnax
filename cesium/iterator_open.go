@@ -22,7 +22,7 @@ import (
 )
 
 // OpenIterator opens an iterator over the channels of cfg. A channel that holds no
-// segment reads nothing until the first seek or SetBounds after a write of it. It
+// sample reads nothing until the first seek or SetBounds after a commit of it. It
 // returns ErrChannelNotFound for a channel whose delete has not finished, also while a
 // writer still holds its files.
 func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
@@ -89,7 +89,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			Stamps:        it.stamps,
 		}
 		// The clock of the newest segment is the first index of the key. A key with no
-		// segment, or whose newest segment only a part holds, reads nothing until
+		// sample, or whose newest segment only a part holds, reads nothing until
 		// Iterator.take opens it.
 		r, clock, parted := db.readsAt(key, chs[n])
 		if r == nil {
@@ -141,7 +141,7 @@ func (i *Iterator) openLog(
 	return i.view.e.heldReads(key).OpenIterator(src, idx, cfg)
 }
 
-// take opens the iterator of each key of the read that held no segment at the open or
+// take opens the iterator of each key of the read that held no sample at the open or
 // at the last take and now holds one, at the bounds of the read. The key joins the view
 // of the read, as at the open, so all keys read one state in each step. A seek or
 // SetBounds then places it, as it places the others. take runs only between the calls
@@ -150,14 +150,11 @@ func (i *Iterator) openLog(
 // keeps their keys for the next take.
 func (i *Iterator) take() error {
 	i.untaken = false
-	if len(i.pending) == 0 || i.closed || i.gone != nil || i.db.closed.Load() {
-		return nil
-	}
 	var (
 		parts map[ChannelKey]*state.Segment
 		errs  error
 	)
-	for {
+	for len(i.pending) > 0 && !i.closed && i.gone == nil && !i.db.closed.Load() {
 		unread, err := i.takeLoaded(parts)
 		if len(unread) == 0 {
 			return errors.Join(errs, err)
@@ -175,9 +172,10 @@ func (i *Iterator) take() error {
 			}
 		}
 	}
+	return errs
 }
 
-// takeLoaded opens the iterator of each pending key that holds a segment in one load of
+// takeLoaded opens the iterator of each pending key that holds a sample in one load of
 // the state, so keys that got their first samples from one commit join together. parts
 // holds what partSegment gave the keys that only parts hold, or nil for a key with no
 // part to read. When parts lacks such keys, takeLoaded opens none and returns them.
