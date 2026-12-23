@@ -2588,6 +2588,37 @@ var _ = Describe("Calculator", Ordered, func() {
 		Expect(series[len(series)-1].ValueAt[int64](-1)).To(BeEquivalentTo(30))
 	})
 
+	It("Should compute samples that come after their stamps once older stamps came "+
+		"again", func(ctx SpecContext) {
+		clocks := newClocks(1)
+		base := []channel.Channel{{Name: UniqueChannelName(), DataType: telem.Int64T}}
+		c, calc := open(ctx, clocks, &base, calctestutil.Calculation{
+			Name:       UniqueChannelName(),
+			DataType:   telem.Int64T,
+			Expression: "return " + base[0].Name + " * 2",
+		})
+		next := func(at uint32, key channel.Key, s telem.Series) framer.Frame {
+			GinkgoHelper()
+			s.Alignment = telem.NewAlignment(1, at)
+			o, _ := MustSucceed2(c.Next(
+				ctx, clocked(frame.NewUnary(key, s)), frame.Frame{},
+			))
+			return o
+		}
+		first := telem.NewSeriesSecondsTSV(1, 2, 3)
+		next(0, base[0].Key(), telem.NewSeriesV[int64](1))
+		next(0, clocks[0], first)
+		next(3, clocks[0], telem.NewSeriesSecondsTSV(4, 5, 6))
+		next(0, clocks[0], first)
+		o := next(3, base[0].Key(), telem.NewSeriesV[int64](4, 5, 6))
+		Expect(o.Get(calc.Key()).Series).To(HaveExactElements(
+			MatchSeriesData(telem.NewSeriesV[int64](8, 10, 12)),
+		))
+		Expect(o.TimeOf(calc.Key()).Series).To(HaveExactElements(
+			MatchSeriesData(telem.NewSeriesSecondsTSV(4, 5, 6)),
+		))
+	})
+
 	Describe("Reset channel", func() {
 		It(
 			"Should fail to compile when its reset channel is no longer a boolean",
