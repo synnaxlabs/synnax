@@ -148,6 +148,8 @@ var _ = Describe("Time channels that the upgrade keeps", func() {
 				}
 				return w.Delete(ctx, data[1], false)
 			})).To(Succeed())
+			// The next start does the storage deletes that a Core did not get to.
+			reopen(ctx)
 			Eventually(func(g Gomega) {
 				stored, err := n.Storage.TS.Keys()
 				g.Expect(err).ToNot(HaveOccurred())
