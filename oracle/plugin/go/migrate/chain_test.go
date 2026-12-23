@@ -1282,6 +1282,39 @@ Board struct {
 				"Series(old)",
 			},
 		),
+		Entry("routes a list of uint12 that becomes uint16 to a hand-written step",
+			"board",
+			`Levels = uint12[]
+
+Board struct {
+	key uuid @key
+	levels Levels
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Levels = uint16[]
+
+Board struct {
+	key uuid @key
+	levels Levels
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Levels = uint16[]
+
+Board struct {
+	key uuid @key
+	levels Levels
+}
+`,
+			true,
+			[]string{"return migrateLevels(ctx, old)"},
+			[]string{"Levels(old)"},
+		),
 		Entry("keys the converted map of a uint12-keyed map by types.Uint12",
 			"board",
 			`Item struct {
