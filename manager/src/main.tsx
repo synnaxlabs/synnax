@@ -15,16 +15,14 @@ import { isTauri } from "@tauri-apps/api/core";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
-import { Core } from "@/core";
 import { Native } from "@/native";
 import { Panel } from "@/panel";
 import { Window } from "@/window";
 
-/** A browser has no Core to show, so its address names the condition to pretend. */
-const pretend = (): Native.Bridge => {
-  const name = new URLSearchParams(window.location.search).get("condition");
-  const { data } = Core.conditionZ.safeParse(name);
-  return Native.pretend(Native.pretendSnapshot(data));
+const openBridge = async (): Promise<Native.Bridge> => {
+  if (!import.meta.env.DEV || isTauri()) return Native.tauri();
+  const { pretendPage } = await import("@/native/testutil");
+  return pretendPage(new URLSearchParams(window.location.search));
 };
 
 const root = document.getElementById("root");
@@ -36,7 +34,7 @@ const Surface = window.location.hash === "#panel" ? Panel : Window;
 createRoot(root).render(
   <StrictMode>
     <Theming.Provider>
-      <Native.Provider bridge={isTauri() ? Native.tauri() : pretend()}>
+      <Native.Provider bridge={await openBridge()}>
         <Surface />
       </Native.Provider>
     </Theming.Provider>

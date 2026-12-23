@@ -21,25 +21,147 @@ import { isMoveKey, moveIndex } from "@synnaxlabs/lyra/util";
 import { box } from "@synnaxlabs/x";
 import { type KeyboardEvent, type ReactElement, useRef } from "react";
 
+import { Activity } from "@/activity";
+import { Change } from "@/change";
 import { Core } from "@/core";
 import { CSS } from "@/css";
 import { Native } from "@/native";
 
-/** What a click on the icon opens: the state of the Core, and what to do with it. */
-export const Panel = (): ReactElement => {
-  const { closePanel, openWindow, resizePanel } = Native.useBridge();
+const Header = (): ReactElement => {
   const core = Native.useCore();
   const { variant, title, reason } = Core.describe(core);
   const { host, condition, state } = core;
-  const running = condition === "running" && state != null;
+  const running = condition === "running";
   const address = state?.addresses.at(0)?.host;
+  return (
+    <Flex.Box y gap="small" className={CSS.BE("panel", "body")}>
+      <Flex.Box x align="center" justify="between" gap="medium">
+        <Text.Text weight={500} color={10} overflow="fade">
+          {host}
+        </Text.Text>
+        <Status.Summary
+          variant={variant}
+          message={title}
+          className={CSS.BE("panel", "state")}
+        />
+      </Flex.Box>
+      {running && address != null && (
+        <Flex.Box x align="center" justify="between" gap="medium">
+          <Flex.Box x align="center" gap="small" className={CSS.BE("panel", "address")}>
+            <Text.Text level="small" color={9} overflow="fade">
+              {address}
+            </Text.Text>
+            <Button.Copy
+              variant="text"
+              size="tiny"
+              textColor={8}
+              text={address}
+              tooltip="Copy address"
+            />
+          </Flex.Box>
+          <Telem.Text.TimeSpanSince level="small" color={9} format="semantic">
+            {state?.started ?? 0}
+          </Telem.Text.TimeSpanSince>
+        </Flex.Box>
+      )}
+      {reason.length > 0 && (
+        <Text.Text
+          level="small"
+          overflow="fade"
+          color={variant === "error" ? undefined : 9}
+          status={variant === "error" ? "error" : undefined}
+        >
+          {reason}
+        </Text.Text>
+      )}
+      <Change.Failure hideError center={false} overflow="fade" />
+    </Flex.Box>
+  );
+};
+
+/** What a person most likely wants now. Empty when the Core needs nothing. */
+const Actions = (): ReactElement | null => {
+  const { closePanel, openConsole, openWindow } = Native.useBridge();
+  const { condition } = Native.useCore();
+  const buttonProps = {
+    role: "menuitem",
+    size: "small",
+    grow: true,
+    justify: "center",
+  } as const;
+  switch (condition) {
+    case "running":
+    case "starting":
+    case "stopping":
+      return null;
+    case "held":
+    case "stopped":
+    case "crashed":
+      return (
+        <Flex.Box x className={CSS.BE("panel", "actions")}>
+          <Change.Button
+            {...buttonProps}
+            change={{ type: "start" }}
+            variant={condition === "held" ? "outlined" : "filled"}
+          >
+            <Icon.Play />
+            Start Core
+          </Change.Button>
+        </Flex.Box>
+      );
+    case "failed":
+      return (
+        <Flex.Box x gap="small" className={CSS.BE("panel", "actions")}>
+          <Change.Button {...buttonProps} change={{ type: "start" }}>
+            Try again
+          </Change.Button>
+          <Button.Button
+            {...buttonProps}
+            variant="filled"
+            onClick={() => {
+              closePanel();
+              openWindow();
+            }}
+          >
+            See how to fix it
+          </Button.Button>
+        </Flex.Box>
+      );
+    case "unknown":
+      return (
+        <Flex.Box x className={CSS.BE("panel", "actions")}>
+          <Button.Button
+            {...buttonProps}
+            variant="filled"
+            onClick={() => {
+              closePanel();
+              openConsole();
+            }}
+          >
+            <Icon.Browser />
+            Open Console
+          </Button.Button>
+        </Flex.Box>
+      );
+  }
+};
+
+/** What a click on the icon opens: the state of the Core, and what to do with it. */
+export const Panel = (): ReactElement => {
+  const { check, closePanel, hideIcon, openConsole, openWindow, resizePanel } =
+    Native.useBridge();
+  const core = Native.useCore();
+  const { title } = Core.describe(core);
+  const { condition, state } = core;
+  const running = condition === "running";
+  const waiting = Core.isWaiting(core);
 
   const ref = useRef<HTMLDivElement>(null);
-  const resizeRef = useResize<HTMLDivElement>((b) => void resizePanel(box.height(b)));
+  const resizeRef = useResize<HTMLDivElement>((b) => resizePanel(box.height(b)));
   const combinedRef = useCombinedRefs(ref, resizeRef);
 
   const handleKeyDown = (e: KeyboardEvent): void => {
-    if (e.key === "Escape") return void closePanel();
+    if (e.key === "Escape") return closePanel();
     if (!isMoveKey(e.key)) return;
     e.preventDefault();
     const items = [
@@ -59,76 +181,78 @@ export const Panel = (): ReactElement => {
       className={CSS.B("panel")}
       onKeyDown={handleKeyDown}
     >
-      <Flex.Box y gap="small" className={CSS.BE("panel", "body")}>
-        <Flex.Box x align="center" justify="between" gap="medium">
-          <Text.Text weight={500} color={10} overflow="fade">
-            {host}
-          </Text.Text>
-          <Status.Summary
-            variant={variant}
-            message={title}
-            className={CSS.BE("panel", "state")}
-          />
-        </Flex.Box>
-        {running ? (
-          <Flex.Box x align="center" justify="between" gap="medium">
-            {address != null && (
-              <Flex.Box x align="center" gap="small">
-                <Text.Text level="small" color={9}>
-                  {address}
-                </Text.Text>
-                <Button.Copy
-                  variant="text"
-                  size="tiny"
-                  textColor={8}
-                  text={address}
-                  tooltip="Copy address"
-                />
-              </Flex.Box>
-            )}
-            <Telem.Text.TimeSpanSince level="small" color={9} format="semantic">
-              {state.started}
-            </Telem.Text.TimeSpanSince>
-          </Flex.Box>
-        ) : (
-          <Text.Text
-            level="small"
-            color={variant === "error" ? undefined : 9}
-            status={variant === "error" ? "error" : undefined}
-          >
-            {reason}
-          </Text.Text>
-        )}
-      </Flex.Box>
-      <Menu.Menu>
+      <Header />
+      <Actions />
+      <Menu.Menu onChange={closePanel}>
         {running && (
           <>
-            <Menu.Divider />
-            {state.activities.map(({ type, name }) => (
-              <Text.Text
-                key={`${type}:${name}`}
-                color={10}
-                gap="medium"
-                className={CSS.BE("panel", "activity")}
-              >
-                <Icon.Database />
-                <Text.Text el="span" color={10} overflow="fade" grow>
-                  {name}
-                </Text.Text>
-              </Text.Text>
-            ))}
-            {state.activities.length === 0 && (
-              <Text.Text color={9} gap="medium" className={CSS.BE("panel", "activity")}>
-                <Icon.DatabaseOff />
-                Nothing recording
-              </Text.Text>
+            {state != null && (
+              <>
+                <Menu.Divider />
+                <Activity.List
+                  activities={state.activities}
+                  className={CSS.BE("panel", "activities")}
+                />
+              </>
             )}
+            <Menu.Divider />
+            <Menu.Item itemKey="console" onClick={openConsole}>
+              <Icon.Browser />
+              Open Console
+            </Menu.Item>
+            <Menu.Divider />
+            <Menu.Item
+              itemKey="restart"
+              disabled={waiting}
+              onClick={() => openWindow("restart")}
+            >
+              <Icon.Refresh />
+              Restart Core…
+              <span className={CSS.BE("panel", "end")}>
+                <Change.Lock />
+              </span>
+            </Menu.Item>
+            <Menu.Item
+              itemKey="stop"
+              disabled={waiting}
+              className={CSS.BE("panel", "stop")}
+              onClick={() => openWindow("stop")}
+            >
+              <Icon.Stop />
+              Stop Core…
+              <span className={CSS.BE("panel", "end")}>
+                <Change.Lock />
+              </span>
+            </Menu.Item>
+          </>
+        )}
+        {condition === "unknown" && (
+          <>
+            <Menu.Divider />
+            <Menu.Item itemKey="check" onClick={check}>
+              <Icon.Refresh />
+              Check again
+            </Menu.Item>
           </>
         )}
         <Menu.Divider />
-        <Menu.Item itemKey="window" onClick={() => void openWindow()}>
+        <Menu.Item itemKey="window" onClick={() => openWindow()}>
           <Icon.OpenInNewWindow />
           Open Synnax Core
+        </Menu.Item>
+        <Menu.Item itemKey="hide" onClick={hideIcon}>
+          <Icon.Hidden />
+          Hide this icon
+          {running && (
+            <Text.Text
+              el="span"
+              level="small"
+              color={9}
+              className={CSS.BE("panel", "end")}
+            >
+              Core keeps running
+            </Text.Text>
+          )}
         </Menu.Item>
       </Menu.Menu>
     </div>

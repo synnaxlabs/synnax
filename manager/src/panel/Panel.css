@@ -11,7 +11,6 @@
 
 /* The page is the whole native panel, which clips it to the same corners. */
 .manager-panel {
-    box-sizing: border-box;
     padding: 1rem;
     color: var(--pluto-gray-l10);
     background: var(--pluto-gray-l1-l2);
@@ -28,7 +27,26 @@
     flex-shrink: 0;
 }
 
-.manager-panel__activity {
-    height: 4rem;
+.manager-panel__address {
+    min-width: 0;
+}
+
+.manager-panel__actions {
+    padding: 0.5rem 1rem 1rem;
+}
+
+/* A long list scrolls, so the panel fits a small display. */
+.manager-panel__activities {
+    max-height: 32rem;
     padding: 0 2rem;
+    overflow-y: auto;
+}
+
+.manager-panel__end {
+    display: grid;
+    margin-left: auto;
+}
+
+.manager-panel__stop > svg {
+    color: var(--pluto-error-z);
 }

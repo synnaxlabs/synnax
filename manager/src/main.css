@@ -9,6 +9,10 @@
  * included in the file licenses/APL.txt.
  */
 
+* {
+    box-sizing: border-box;
+}
+
 html,
 body {
     margin: 0;
