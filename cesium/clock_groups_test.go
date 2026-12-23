@@ -200,8 +200,11 @@ var _ = Describe("ClockGroups", func() {
 		) {
 			w1, w2 := wrote(ctx, 10, d1, d3), wrote(ctx, 10, d2)
 			shut(ctx, w1)
+			// The writer of d1 goes on with the clock of both, so d3 gets another one.
+			w1 = wrote(ctx, 20, d1)
 			w3 := wrote(ctx, 20, d3)
-			shut(ctx, w2, w3)
+			Expect(w3.Clocks()).ToNot(Equal(w1.Clocks()))
+			shut(ctx, w1, w2, w3)
 			unknown := GenerateChannelKey()
 			Expect(db.LatestClockGroups(ctx, keys(unknown, d3, d2, d1, d3))).
 				To(Equal([][]cesium.ChannelKey{{d3}, {d2}, {d1}, {unknown}}))
@@ -214,7 +217,8 @@ var _ = Describe("ClockGroups", func() {
 				ctx SpecContext,
 			) {
 				shut(ctx, wrote(ctx, 10, d1, d3), wrote(ctx, 10, d2))
-				shut(ctx, wrote(ctx, 20, d2, d3))
+				w1 := wrote(ctx, 20, d1)
+				shut(ctx, wrote(ctx, 20, d2, d3), w1)
 				Expect(db.LatestClockGroups(ctx, keys(d1, d2, d3))).
 					To(Equal([][]cesium.ChannelKey{{d1}, {d2, d3}}))
 			},
