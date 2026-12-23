@@ -565,9 +565,34 @@ var _ = Describe("Write", func() {
 						Create(ctx, other.ResourceID(), "key", apikey.Expiry{})
 					return err
 				},
-				needed: need{access.ActionCreate, other.ResourceID()},
+				granted: []need{{access.ActionUpdate, other.ResourceID()}},
+				needed:  need{access.ActionCreate, other.ResourceID()},
 			}
 		}),
+		Entry("update on the user of a new API key", func(ctx context.Context) rule {
+			other := newUser(ctx)
+			return rule{
+				write: func(ctx context.Context, tx gorp.Tx) error {
+					_, _, err := svc.APIKey.NewWriter(tx).
+						Create(ctx, other.ResourceID(), "key", apikey.Expiry{})
+					return err
+				},
+				granted: []need{{access.ActionCreate, other.ResourceID()}},
+				needed:  need{access.ActionUpdate, other.ResourceID()},
+			}
+		}),
+		Entry(
+			"only create on the user of a new avatar",
+			func(ctx context.Context) rule {
+				other := newUser(ctx)
+				return rule{
+					write: func(ctx context.Context, tx gorp.Tx) error {
+						return svc.Avatar.NewWriter(tx).Remove(ctx, other.ResourceID())
+					},
+					needed: need{access.ActionCreate, other.ResourceID()},
+				}
+			},
+		),
 		Entry(
 			"delete on the user of a deleted API key",
 			func(ctx context.Context) rule {
@@ -594,7 +619,8 @@ var _ = Describe("Write", func() {
 					return svc.Password.NewWriter(tx).
 						Set(ctx, other.ResourceID(), other.Name, h)
 				},
-				needed: need{access.ActionCreate, other.ResourceID()},
+				granted: []need{{access.ActionUpdate, other.ResourceID()}},
+				needed:  need{access.ActionCreate, other.ResourceID()},
 			}
 		}),
 		Entry(

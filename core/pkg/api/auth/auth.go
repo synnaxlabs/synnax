@@ -44,8 +44,7 @@ func HeldTables() []string {
 }
 
 // CredentialTables returns the tables of HeldTables whose records let a caller log in
-// as
-// the holder, for bind.ServiceConfig.Credentials.
+// as the holder, for bind.ServiceConfig.Credentials.
 func CredentialTables() []string {
 	return []string{
 		types.Name[apikey.APIKey](),
