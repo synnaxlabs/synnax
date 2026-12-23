@@ -713,6 +713,36 @@ var _ = Describe("Convert", func() {
 		Expect(compile(ctx, res.Program.Sources[0].Text)).To(Succeed())
 	})
 
+	DescribeTable("Should warn of a call in a module that could raise a level",
+		func(ctx SpecContext, text, converted, want string) {
+			const imports = "import control\nimport rig.valves\n\n"
+			res := MustSucceed(retired.Convert(ctx, program(imports+text), facts()))
+			Expect(res.Program.Sources[0].Text).To(Equal(imports + converted))
+			Expect(res.Stops).To(BeEmpty())
+			Expect(retired.Description(res)).To(Equal(want))
+		},
+		Entry("with an entry for the data",
+			"authority (50 ai_0 200)\ntrig -> ai_0\ntrig -> valves.open()",
+			"authority (50 ai_0 50)\ntrig -> ai_0\ntrig -> valves.open()",
+			"The authority of `ai_0` on line 4 depended on its time channel, which is "+
+				"gone. In v0.62, it was 50 until the first call of `set_authority`. "+
+				"That call can be in a module that this program imports. Set the "+
+				"authority that you want."),
+		Entry("with an entry for the time channel",
+			"authority (daq_time 50)\ntrig -> ai_0\ntrig -> valves.open()",
+			"authority (ai_0 50)\ntrig -> ai_0\ntrig -> valves.open()",
+			"The authority of `ai_0` on line 4 depended on its time channel, which is "+
+				"gone. In v0.62, it was 50 until the first call of `set_authority`. "+
+				"That call can be in a module that this program imports. Set the "+
+				"authority that you want."),
+		Entry("but not with one level for all",
+			"authority 50\ntrig -> ai_0\ntrig -> valves.open()",
+			"authority 50\ntrig -> ai_0\ntrig -> valves.open()", ""),
+		Entry("but not with no level",
+			"trig -> ai_0\ntrig -> valves.open()",
+			"trig -> ai_0\ntrig -> valves.open()", ""),
+	)
+
 	It("Should name the lines of levels that no text gives in their order", func(
 		ctx SpecContext,
 	) {
@@ -1197,6 +1227,19 @@ var _ = Describe("Description", func() {
 	})
 	It("Should be empty for a program with no change", func() {
 		Expect(retired.Description(retired.Result{Parsed: true})).To(BeEmpty())
+	})
+
+	It("Should name the other program that keeps a read from its channel", func() {
+		stop := retired.Stop{
+			Site:    retired.Site{Line: 3, Column: 1},
+			Channel: retired.Channel{Path: "daq_time", StoppedBy: "the Arc `fill`"},
+			Read:    true,
+			Source:  retired.User{Path: "ai_0"},
+		}
+		Expect(retired.Description(retired.Result{
+			Parsed: true, Stops: []retired.Stop{stop},
+		})).To(Equal("`daq_time` is gone, since the Arc `fill` had to stop on it. " +
+			"Change line 3, for example to `time.of(ai_0)`."))
 	})
 	It("Should name the channel of event marks", func() {
 		Expect(retired.Description(retired.Result{

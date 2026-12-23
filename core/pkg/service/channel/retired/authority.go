@@ -721,6 +721,30 @@ func (c *conversion) inside(call call) []text.Edit {
 	return edits
 }
 
+// warnImports adds a Limit for each level that settleEntries lowered, when a module of
+// a user can hold a call that raised it in v0.62.
+func (c *conversion) warnImports() {
+	if !c.modules {
+		return
+	}
+	for _, key := range slices.Sorted(maps.Keys(c.plans)) {
+		p := c.plans[key]
+		if p.extra || p.levels.calls == nil {
+			continue
+		}
+		for _, b := range p.levels.base {
+			e, ok := c.levels.entries[b.user.Key]
+			if !ok {
+				e = c.levels.entries[key]
+			}
+			c.res.Limits = append(c.res.Limits, Limit{
+				Site: c.at(e.site), User: b.user, Level: c.levels.base(key),
+				Imported: true,
+			})
+		}
+	}
+}
+
 // settleEntries changes the entries of the authority block for channels in the plans.
 func (c *conversion) settleEntries() {
 	for _, st := range c.sites {

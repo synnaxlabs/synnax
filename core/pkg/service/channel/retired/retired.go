@@ -54,6 +54,9 @@ type Channel struct {
 	// calculation gives the time of the user that Source returns for no reads. A
 	// program can still read the path, but not write it.
 	Kept bool
+	// StoppedBy names another program that must stop on the channel, such as "the Arc
+	// `fill`", when only that keeps a program from reading the path.
+	StoppedBy string
 }
 
 // Source returns the data channel whose times stand in for those of c in a program that
@@ -147,14 +150,17 @@ type Stop struct {
 }
 
 // Limit is a level that a program gives a data channel and that its time channel, which
-// the program does not name, limited in v0.62. No text keeps the lower level. The
-// program compiles, so it goes on with its own level.
+// the program does not name, limited in v0.62. No text keeps the lower level, or a
+// module that the program imports could raise it. The program compiles, so it goes on.
 type Limit struct {
 	Site
 	// User is the data channel.
 	User User
 	// Level is the level of User in v0.62 before any call, or -1 when Site is a call.
 	Level int
+	// Imported is true when the text has Level, but a call in a module that the program
+	// imports could raise it in v0.62.
+	Imported bool
 }
 
 // Result is what Convert made of a program.

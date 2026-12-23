@@ -42,6 +42,9 @@ func Description(res Result) string {
 				l.Level,
 			)
 		}
+		if l.Imported {
+			was += " That call can be in a module that this program imports."
+		}
 		lines = append(lines, fmt.Sprintf(
 			"The authority of `%s` on %s depended on its time channel, which is gone.%s "+
 				"Set the authority that you want.",
@@ -110,6 +113,11 @@ func stopText(stops []Stop) string {
 	state := fmt.Sprintf("`%s` is gone.", first.Channel.Path)
 	if first.Channel.Kept {
 		state = fmt.Sprintf("`%s` %s.", first.Channel.Path, shows(first.Channel))
+	} else if first.Channel.StoppedBy != "" {
+		state = fmt.Sprintf(
+			"`%s` is gone, since %s had to stop on it.",
+			first.Channel.Path, first.Channel.StoppedBy,
+		)
 	}
 	if len(first.Authority) > 0 {
 		return fmt.Sprintf(
