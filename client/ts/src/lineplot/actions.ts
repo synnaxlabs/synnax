@@ -75,9 +75,9 @@ const applyPath = (state: Draft<LinePlot>, action: patch.Action): HandlerResult 
 // else targets the specific channel/range/axis/line/rule/order so concurrent edits to
 // distinct resources neither coalesce nor invalidate each other's undoables.
 
-// orderTarget names the channel order of a y-axis. The undo of a reorder writes the
-// whole list, so a reorder targets the order. An edit that adds or removes a channel
-// only touches it, which keeps the undo of that edit per channel.
+// orderTarget names the channel order of a y-axis. The undo of setChannels writes the
+// whole list, so setChannels targets the order. An edit that adds or removes one
+// channel only touches it, which keeps the undo of that edit per channel.
 const orderTarget = (axis: YAxisKey): string => `order:${axis}`;
 
 // AnyRef is a range reference or a draft of one.
@@ -249,9 +249,9 @@ const handlers: Handlers = {
   // setChannels replaces a y-axis's whole channel set in one edit, reconciling the line
   // set once. It is the bulk form of addChannel/removeChannel for the multi-select
   // toolbar: channels new to the set add lines, channels dropped from it tear theirs
-  // down. Dropped lines are restored verbatim on undo so styling survives. A membership
-  // change targets the channels that changed. A reorder also targets the axis order,
-  // because its undo writes the whole list.
+  // down. Dropped lines are restored verbatim on undo so styling survives. An edit
+  // targets the channels that changed and the axis order, because its undo writes the
+  // whole list.
   setChannels: (state, payload) => {
     const axis = payload.axisKey;
     const current = state.channels[axis];
@@ -283,9 +283,8 @@ const handlers: Handlers = {
       ],
       targets: [
         ...[...new Set(changed)].map((channel) => `channel:${channel}`),
-        ...(sameMembers ? [orderTarget(axis)] : []),
+        orderTarget(axis),
       ],
-      touches: [orderTarget(axis)],
     };
   },
 

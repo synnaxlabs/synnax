@@ -508,14 +508,14 @@ describe("lineplot reducer", () => {
       ).toEqual([1, 2]);
     });
 
-    it("should target only the channels that changed", () => {
+    it("should target the channels that changed and the order", () => {
       const state = createEmpty({
         channels: { x1: undefined, y1: [1, 2], y2: [], y3: [], y4: [] },
       });
       const { targets } = lineplot.reduceAll(state, [
         lineplot.setChannels({ axisKey: "y1", channels: [2, 3] }),
       ]);
-      expect(targets).toEqual(["channel:1", "channel:3"]);
+      expect(targets).toEqual(["channel:1", "channel:3", "order:y1"]);
     });
 
     it("should round-trip the previous channel set through its inverse", () => {
