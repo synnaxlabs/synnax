@@ -1,0 +1,190 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package session_test
+
+import (
+	"context"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
+	"github.com/synnaxlabs/synnax/cmd/service/internal/session"
+	"github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/synnax/pkg/version"
+	"github.com/synnaxlabs/x/errors"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Run", func() {
+	const (
+		onDisk = "listen: 127.0.0.1:0\ninsecure: true\nno-driver: true\n" +
+			"password: test-password\n"
+		valid = onDisk + "mem: true\n"
+	)
+	var config, state string
+	BeforeEach(func() {
+		cache := GinkgoT().TempDir()
+		GinkgoT().Setenv("HOME", cache)
+		GinkgoT().Setenv("XDG_CACHE_HOME", cache)
+		GinkgoT().Setenv("LocalAppData", cache)
+		viper.Reset()
+		DeferCleanup(viper.Reset)
+		cmd := &cobra.Command{}
+		start.AddFlags(cmd)
+		Expect(viper.BindPFlags(cmd.Flags())).To(Succeed())
+		config = filepath.Join(GinkgoT().TempDir(), "config.yaml")
+		state = filepath.Join(GinkgoT().TempDir(), "state")
+	})
+	write := func(content string) {
+		GinkgoHelper()
+		Expect(os.WriteFile(config, []byte(content), 0o600)).To(Succeed())
+	}
+	read := func() installation.State {
+		GinkgoHelper()
+		return *MustSucceed(installation.ReadState(state))
+	}
+
+	run := func(ctx context.Context, cfgs ...session.Config) <-chan error {
+		cfg := session.Config{
+			Path:        config,
+			StateDir:    state,
+			StopTimeout: time.Minute,
+			Ready:       func() error { return nil },
+		}
+		if len(cfgs) == 1 {
+			cfg = cfgs[0]
+		}
+		errs := make(chan error, 1)
+		go func() { errs <- session.Run(ctx, cfg) }()
+		return errs
+	}
+	phase := func() (installation.Phase, error) {
+		state, err := installation.ReadState(state)
+		if err != nil || state == nil {
+			return "", err
+		}
+		return state.Phase, nil
+	}
+
+	It("Should run the Core of the config file until the stop", func(ctx SpecContext) {
+		write(valid)
+		runCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		errs := run(runCtx)
+		Eventually(phase).WithContext(ctx).Should(Equal(installation.PhaseRunning))
+		Expect(read().Version).To(Equal(version.Get()))
+		stop()
+		Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
+		Expect(read().Phase).To(Equal(installation.PhaseStopped))
+		Expect(read().Cause).To(BeNil())
+	}, SpecTimeout(2*time.Minute))
+
+	It("Should stop a Core that still starts", func(ctx SpecContext) {
+		write(valid)
+		runCtx, stop := context.WithCancel(ctx)
+		stop()
+		Eventually(run(runCtx)).WithContext(ctx).Should(Receive(BeNil()))
+		Expect(read().Phase).To(Equal(installation.PhaseStopped))
+		Expect(read().Cause).To(BeNil())
+	}, SpecTimeout(2*time.Minute))
+
+	It("Should serve when it cannot report or set up the service", func(
+		ctx SpecContext,
+	) {
+		Expect(os.WriteFile(state, nil, 0o600)).To(Succeed())
+		write(valid)
+		runCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		ready := make(chan struct{})
+		errs := run(runCtx, session.Config{
+			Path:        config,
+			StateDir:    filepath.Join(state, "below"),
+			StopTimeout: time.Minute,
+			Ready: func() error {
+				close(ready)
+				return errors.New("no rights")
+			},
+		})
+		Eventually(ready).WithContext(ctx).Should(BeClosed())
+		Consistently(errs).ShouldNot(Receive())
+		stop()
+		Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
+	}, SpecTimeout(2*time.Minute))
+
+	It("Should not return an error of a stop, so that no new start follows", func(
+		ctx SpecContext,
+	) {
+		write(valid)
+		runCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		errs := run(runCtx, session.Config{
+			Path:        config,
+			StateDir:    state,
+			StopTimeout: time.Nanosecond,
+			Ready:       func() error { stop(); return nil },
+		})
+		Eventually(errs).WithContext(ctx).Should(Receive(BeNil()))
+		Expect(read().Phase).To(Equal(installation.PhaseStopped))
+	}, SpecTimeout(2*time.Minute))
+
+	Describe("Errors that need a person", func() {
+		It("Should report a config file that does not exist", func(ctx SpecContext) {
+			Eventually(run(ctx)).WithContext(ctx).Should(Receive(BeNil()))
+			Expect(read().Phase).To(Equal(installation.PhaseFailed))
+			Expect(read().Step).To(Equal(installation.StepConfig))
+			Expect(read().Cause.Variant).
+				To(BeAssignableToTypeOf(installation.ConfigInvalidCause{}))
+			Expect(read().Cause.Base().Message).To(And(
+				ContainSubstring("failed to read service configuration"),
+				ContainSubstring(filepath.Base(config)),
+			))
+		})
+
+		It("Should report a config that is not valid", func(ctx SpecContext) {
+			write(valid + "session-idle-timeout: never\n")
+			Eventually(run(ctx)).WithContext(ctx).Should(Receive(BeNil()))
+			Expect(read().Cause.Variant).
+				To(BeAssignableToTypeOf(installation.ConfigInvalidCause{}))
+		})
+
+		It("Should report data that the Core refuses", func(ctx SpecContext) {
+			data := filepath.Join(GinkgoT().TempDir(), "data")
+			Expect(os.Mkdir(data, 0o755)).To(Succeed())
+			Expect(os.WriteFile(
+				filepath.Join(data, "RESTORING"),
+				[]byte("0000000001-0.62.0"),
+				0o600,
+			)).To(Succeed())
+			write(onDisk + "data: '" + data + "'\n")
+			Eventually(run(ctx)).WithContext(ctx).Should(Receive(BeNil()))
+			Expect(read().Phase).To(Equal(installation.PhaseFailed))
+			Expect(read().Cause.Variant).
+				To(BeAssignableToTypeOf(installation.DataRefusedCause{}))
+		}, SpecTimeout(time.Minute))
+	})
+
+	It("Should return an error that a new start can fix", func(ctx SpecContext) {
+		held := DeferClose(MustSucceed(net.Listen("tcp", ":0")))
+		_, port := MustSucceed2(net.SplitHostPort(held.Addr().String()))
+		write(strings.Replace(valid, ":0", ":"+port, 1))
+		Eventually(run(ctx)).WithContext(ctx).
+			Should(Receive(MatchError(ContainSubstring("port " + port + " is in use"))))
+		Expect(read().Phase).To(Equal(installation.PhaseFailed))
+		Expect(read().Cause.Variant).
+			To(BeAssignableToTypeOf(installation.PortInUseCause{}))
+	}, SpecTimeout(time.Minute))
+})
