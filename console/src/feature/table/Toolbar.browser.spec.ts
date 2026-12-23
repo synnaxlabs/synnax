@@ -538,6 +538,53 @@ describe("table/Toolbar", () => {
     });
   });
 
+  it("keeps the transition of each cell when a band changes", async () => {
+    const { key, result } = await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({
+          a: { variant: "value", redline: { smooth: true } },
+          b: { variant: "value", redline: { smooth: false } },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, { selectedCells: ["a", "b"], lastSelected: "b" }),
+    });
+    fireEvent.click(await screen.findByText("Add band"));
+    await waitFor(() => expect(bandInputs(result.container)).toHaveLength(1));
+    await waitFor(async () => {
+      const t = await client.tables.retrieve(key);
+      const redlines = ["a", "b"].map((k) => {
+        const c = configOf(t, k);
+        return c?.variant === "value"
+          ? { smooth: c.redline.smooth, bands: c.redline.bands.length }
+          : undefined;
+      });
+      expect(redlines).toEqual([
+        { smooth: true, bands: 1 },
+        { smooth: false, bands: 1 },
+      ]);
+    });
+  });
+
+  it("shows Mixed when only the normal marks of the bands differ", async () => {
+    await renderTable(TabToolbar, {
+      table: {
+        name: uniqueName("table"),
+        ...createCellRow({
+          a: {
+            variant: "value",
+            redline: { bands: [{ ...createBand("x", 10), normal: true }] },
+          },
+          b: { variant: "value", redline: { bands: [createBand("y", 10)] } },
+        }),
+      },
+      preloadedState: (key) =>
+        createPreloadedState(key, { selectedCells: ["a", "b"], lastSelected: "b" }),
+    });
+    expect(await screen.findByText("Mixed")).toBeDefined();
+  });
+
   it("shows Mixed below the bands when the selected fills differ", async () => {
     const { result } = await renderTable(TabToolbar, {
       table: {

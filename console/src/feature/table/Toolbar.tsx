@@ -309,11 +309,11 @@ const SYNC = { notifyOnChange: false, markTouched: false };
 
 const BANDS_PATH = String(redlinePath.redline.bands);
 
-// A band's key and its place in the stored list do not change what it paints, so
+// A band's key and its place in the stored list do not change what it means, so
 // redlines with the same bands are equal.
 const bandsOf = ({ bands }: color.Scale) =>
   bands
-    .map((b) => ({ threshold: b.threshold, color: b.color, flashing: b.flashing }))
+    .map(({ key: _, ...band }) => band)
     .toSorted((a, b) => a.threshold - b.threshold);
 
 interface RedlineSectionsProps {
@@ -338,7 +338,10 @@ const RedlineSections = ({ selection }: RedlineSectionsProps): ReactElement => {
     values: { redline, units },
     onChange: ({ values, path }) =>
       path.startsWith(BANDS_PATH)
-        ? selection.set("redline", values.redline)
+        ? selection.update("redline", (r) => ({
+            ...(r ?? EMPTY_REDLINE),
+            bands: values.redline.bands,
+          }))
         : selection.update("redline", (r) => ({
             ...values.redline,
             bands: (r ?? EMPTY_REDLINE).bands,
