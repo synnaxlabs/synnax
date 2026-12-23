@@ -134,7 +134,7 @@ func newFilterSymbol(name string, d doc.Doc) *symbol.Symbol {
 	inputs := make(types.Params, 1, 1+len(params))
 	inputs[0] = types.Param{
 		Name: ir.DefaultInputParam,
-		Type: types.Variable("T", &numConstraint),
+		Type: types.Variable("T", &f64Constraint),
 	}
 	for _, p := range params {
 		inputs = append(inputs, types.Param{Name: p, Type: hertz()})
@@ -148,7 +148,6 @@ func newFilterSymbol(name string, d doc.Doc) *symbol.Symbol {
 			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
 		}),
 		Trigger:          symbol.TriggerInput(ir.DefaultInputParam),
-		Float64Input:     ir.DefaultInputParam,
 		Doc:              d,
 		AnalyzeArguments: analyzeCutoffArguments(kind),
 	}
