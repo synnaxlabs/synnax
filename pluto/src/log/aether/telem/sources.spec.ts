@@ -19,10 +19,10 @@ import {
   user,
 } from "@synnaxlabs/client";
 import {
-  createOldChannels,
   createTestClient,
   createTestClientWithPolicy,
   newCalculatedChannel,
+  newStoredChannel,
   SyntheticCore,
   type SyntheticCoreProps,
 } from "@synnaxlabs/client/testutil";
@@ -1811,27 +1811,6 @@ describe("StreamMultiChannelLog", () => {
   });
 });
 
-// Returns a new index, and a new data channel on it.
-const createPair = async (
-  client: Synnax,
-): Promise<Record<"index" | "data", channel.Channel>> => {
-  const [index] = await createOldChannels(client, [
-    {
-      name: id.create(),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    },
-  ]);
-  const [data] = await createOldChannels(client, [
-    {
-      name: id.create(),
-      dataType: DataType.FLOAT64,
-      index: index.key,
-    },
-  ]);
-  return { index, data };
-};
-
 describe("StreamMultiChannelLog with a Core", () => {
   const admin = createTestClient();
   const closers: Array<() => Promise<void> | void> = [];
@@ -1872,24 +1851,21 @@ describe("StreamMultiChannelLog with a Core", () => {
   });
 
   it("should show each output of a two-clock calculation once as it goes on, with its time", async () => {
-    const [a, b] = await Promise.all([createPair(admin), createPair(admin)]);
-    const output = await newCalculatedChannel(
-      admin,
-      `return ${a.data.name} + ${b.data.name}`,
-    );
+    const [a, b] = await Promise.all([
+      newStoredChannel(admin),
+      newStoredChannel(admin),
+    ]);
+    const output = await newCalculatedChannel(admin, `return ${a.name} + ${b.name}`);
     const start = TimeStamp.now().sub(TimeSpan.seconds(100));
-    const writer = await admin.openWriter(
-      [a, b].flatMap(({ index, data }) => [index.key, data.key]),
-    );
+    const writer = await admin.openWriter([a.key, b.key]);
     closers.push(async () => await writer.close());
     const write = async (from: number, to: number): Promise<void> => {
       const samples = Array.from({ length: to - from }, (_, i) => from + i);
       const stamps = samples.map((i) => start.add(TimeSpan.milliseconds(100 * i)));
       await writer.write({
-        [a.index.key]: stamps,
-        [a.data.key]: samples,
-        [b.index.key]: stamps,
-        [b.data.key]: samples,
+        time: stamps,
+        [a.key]: samples,
+        [b.key]: samples,
       });
     };
     await write(0, 400);
@@ -1915,19 +1891,18 @@ describe("StreamMultiChannelLog with a Core", () => {
   });
 
   it("should show each output of a two-clock calculation once across older pages", async () => {
-    const [a, b] = await Promise.all([createPair(admin), createPair(admin)]);
-    const output = await newCalculatedChannel(
-      admin,
-      `return ${a.data.name} + ${b.data.name}`,
-    );
+    const [a, b] = await Promise.all([
+      newStoredChannel(admin),
+      newStoredChannel(admin),
+    ]);
+    const output = await newCalculatedChannel(admin, `return ${a.name} + ${b.name}`);
     const samples = Array.from({ length: PAGE + 1_500 }, (_, i) => i);
     const start = TimeStamp.now().sub(TimeSpan.seconds(2 * samples.length));
     const stamps = samples.map((i) => start.add(TimeSpan.seconds(i)));
     await admin.write(start, {
-      [a.index.key]: stamps,
-      [a.data.key]: samples,
-      [b.index.key]: stamps,
-      [b.data.key]: samples,
+      time: stamps,
+      [a.key]: samples,
+      [b.key]: samples,
     });
     const log = open(admin, [output.key]);
     const poll = { timeout: 15_000, interval: 20 };
@@ -1945,28 +1920,14 @@ describe("StreamMultiChannelLog with a Core", () => {
   }, 40_000);
 
   it("should show the history of a calculated channel to a reader that cannot read its calculation", async () => {
-    const [time] = await createOldChannels(admin, [
-      {
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      },
-    ]);
-    const [data] = await createOldChannels(admin, [
-      {
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: time.key,
-      },
-    ]);
+    const data = await newStoredChannel(admin);
     const output = await newCalculatedChannel(admin, `return ${data.name} * 2`);
     const start = TimeStamp.now().sub(TimeSpan.seconds(10));
     const stamps = [0, 1, 2].map((i) => start.add(TimeSpan.milliseconds(i)));
-    await admin.write(start, { [time.key]: stamps, [data.key]: [1, 2, 3] });
+    await admin.write(start, { time: stamps, [data.key]: [1, 2, 3] });
     const reader = await createTestClientWithPolicy(admin, {
       name: id.create(),
       objects: [
-        channel.resourceID(time.key),
         channel.resourceID(data.key),
         channel.resourceID(output.key),
         framer.TYPE_RESOURCE_ID,

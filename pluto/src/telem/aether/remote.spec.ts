@@ -17,7 +17,6 @@ import {
   ValidationError,
 } from "@synnaxlabs/client";
 import {
-  createOldChannels,
   createTestClient,
   newCalculatedChannel,
   SyntheticCore,
@@ -1719,22 +1718,9 @@ describe("remote", () => {
       const samples = Array.from({ length: 400 }, (_, i) => i);
       const names = [id.create(), id.create()];
       for (const name of names) {
-        const [index] = await createOldChannels(client, [
-          {
-            name: id.create(),
-            dataType: DataType.TIMESTAMP,
-            isIndex: true,
-          },
-        ]);
-        const [data] = await createOldChannels(client, [
-          {
-            name,
-            dataType: DataType.FLOAT64,
-            index: index.key,
-          },
-        ]);
+        const data = await client.channels.create({ name, dataType: DataType.FLOAT64 });
         await client.write(start, {
-          [index.key]: samples.map(at),
+          time: samples.map(at),
           [data.key]: samples,
         });
       }
