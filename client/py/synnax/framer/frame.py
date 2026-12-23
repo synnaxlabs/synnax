@@ -341,8 +341,8 @@ class Frame:
         )
         raise NotFoundError(
             f"The frame holds no time for {name}. The read marked it untimed, or its "
-            "stamps are in another frame of the read. To get them in this frame, read "
-            "it without the channel that holds its time"
+            f"stamps are in another frame of the read. If channel {series.clock} is in "
+            "the read, leave it out to get them in this frame"
         )
 
     def _check_clock_access(self, clock: int, name: object) -> None:
