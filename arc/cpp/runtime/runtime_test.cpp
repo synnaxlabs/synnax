@@ -168,53 +168,34 @@ Config authority_config(const std::vector<state::ChannelDigest> &digests) {
     return cfg;
 }
 
-/// @brief it should load a channel that only an authority names as an output, with its
-/// index among the channels it writes.
+/// @brief it should load a channel that only an authority names as an output.
 TEST(RuntimeTest, LoadWritesAChannelThatOnlyAnAuthorityNames) {
     const auto rt = ASSERT_NIL_P(load(authority_config({
-        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 6},
-    })));
-    EXPECT_EQ(rt->write_channels, std::vector<types::ChannelKey>({5, 6}));
-}
-
-/// @brief it should load an output with no index.
-TEST(RuntimeTest, LoadWritesAChannelWithNoIndex) {
-    const auto rt = ASSERT_NIL_P(load(authority_config({
-        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 0},
-        {.key = 7, .data_type = x::telem::FLOAT64_T, .index = 0, .is_virtual = true},
+        {.key = 5, .data_type = x::telem::FLOAT64_T},
+        {.key = 7, .data_type = x::telem::FLOAT64_T, .is_virtual = true},
     })));
     EXPECT_EQ(rt->write_channels, std::vector<types::ChannelKey>({5, 7}));
 }
 
-/// @brief it should declare a time group for a stored output with no index, and none
-/// for outputs on an index.
-TEST(RuntimeTest, LoadDeclaresATimeGroupForAStoredOutputWithNoIndex) {
+/// @brief it should declare a time group for each stored output, and none for a virtual
+/// one.
+TEST(RuntimeTest, LoadDeclaresATimeGroupForEachStoredOutput) {
     const auto rt = ASSERT_NIL_P(load(authority_config({
-        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 6},
-        {.key = 8, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 5, .data_type = x::telem::FLOAT64_T, .is_virtual = true},
+        {.key = 8, .data_type = x::telem::FLOAT64_T},
+        {.key = 9, .data_type = x::telem::FLOAT64_T},
     })));
-    EXPECT_EQ(rt->time_groups, std::vector<std::vector<types::ChannelKey>>({{8}}));
-}
-
-/// @brief it should declare a time group for each stored output with no index, and none
-/// for an output on an index beside them.
-TEST(RuntimeTest, LoadDeclaresATimeGroupForEachStoredOutputWithNoIndex) {
-    const auto rt = ASSERT_NIL_P(load(authority_config({
-        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 6},
-        {.key = 8, .data_type = x::telem::FLOAT64_T, .index = 0},
-        {.key = 9, .data_type = x::telem::FLOAT64_T, .index = 0},
-    })));
-    EXPECT_EQ(rt->write_channels, std::vector<types::ChannelKey>({5, 6, 8, 9}));
+    EXPECT_EQ(rt->write_channels, std::vector<types::ChannelKey>({5, 8, 9}));
     EXPECT_EQ(rt->time_groups, std::vector<std::vector<types::ChannelKey>>({{8}, {9}}));
 }
 
-/// @brief it should declare one time group for the stored outputs with no index that a
-/// compiled time group holds, and a group of its own for any other.
+/// @brief it should declare one time group for the stored outputs that a compiled time
+/// group holds, and a group of its own for any other.
 TEST(RuntimeTest, LoadMergesTheOutputsOfACompiledTimeGroup) {
     auto cfg = authority_config({
-        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 0},
-        {.key = 8, .data_type = x::telem::FLOAT64_T, .index = 0},
-        {.key = 9, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 5, .data_type = x::telem::FLOAT64_T},
+        {.key = 8, .data_type = x::telem::FLOAT64_T},
+        {.key = 9, .data_type = x::telem::FLOAT64_T},
     });
     cfg.program.time_groups = std::vector<arc::ir::TimeGroup>{{.channels = {5, 8}}};
     const auto rt = ASSERT_NIL_P(load(cfg));
@@ -224,11 +205,11 @@ TEST(RuntimeTest, LoadMergesTheOutputsOfACompiledTimeGroup) {
     );
 }
 
-/// @brief it should ask once for a stored channel with no index that the program reads
-/// and writes, and declare it in one time group.
+/// @brief it should ask once for a stored channel that the program reads and writes,
+/// and declare it in one time group.
 TEST(RuntimeTest, LoadDeclaresOneTimeGroupForAnOutputThatTheProgramReads) {
     auto cfg = authority_config({
-        {.key = 8, .data_type = x::telem::FLOAT64_T, .index = 0},
+        {.key = 8, .data_type = x::telem::FLOAT64_T},
     });
     ir::Node on;
     on.key = "source";
@@ -258,21 +239,11 @@ TEST(RuntimeTest, LoadDeclaresOneTimeGroupForAnOutputThatTheProgramReads) {
     EXPECT_EQ(rt->time_groups, std::vector<std::vector<types::ChannelKey>>({{8}}));
 }
 
-/// @brief it should declare no time group when every output has an index.
-TEST(RuntimeTest, LoadDeclaresNoTimeGroupForOutputsOnAnIndex) {
-    const auto rt = ASSERT_NIL_P(load(authority_config({
-        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 6},
-    })));
-    EXPECT_TRUE(rt->time_groups.empty());
-}
-
-/// @brief it should name the compiled type of each output that is not an index, and
-/// no type for an index, written or not.
+/// @brief it should name the compiled type of each output.
 TEST(RuntimeTest, LoadNamesTheTypesOfTheOutputs) {
     const auto rt = ASSERT_NIL_P(load(authority_config({
-        {.key = 5, .data_type = x::telem::FLOAT64_T, .index = 6},
-        {.key = 6, .data_type = x::telem::TIMESTAMP_T, .index = 6},
-        {.key = 8, .data_type = x::telem::INT32_T, .index = 0},
+        {.key = 5, .data_type = x::telem::FLOAT64_T},
+        {.key = 8, .data_type = x::telem::INT32_T},
     })));
     EXPECT_EQ(
         rt->data_types,
@@ -893,10 +864,9 @@ TEST(RuntimeClockTest, MovesALateStampPastReservedStamps) {
                 .ir = prog,
                 .channels =
                     {
-                        {.key = 1, .data_type = x::telem::FLOAT64_T, .index = 2},
-                        {.key = 2, .data_type = x::telem::TIMESTAMP_T, .index = 2},
+                        {.key = 1, .data_type = x::telem::FLOAT64_T},
                     },
-                .groups = {{.channels = {1}, .clock = 2}},
+                .groups = {{1}},
             }
         )
     );
