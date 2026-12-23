@@ -53,7 +53,7 @@ import {
   createTestClient,
   FAST_RETRY,
   newCalculatedChannel,
-  newIndexedPair,
+  newStoredChannel,
   newVirtualBoolChannel,
   newVirtualChannel,
   RECONCILE_RETRY,
@@ -236,14 +236,16 @@ describe("Streamer", () => {
       const after = TimeStamp.now().add(skew);
       expect(series.timeRange.start.beforeEq(after)).toBe(true);
     });
-    test("should deliver series stamped with the index's time range", async () => {
-      const channels = await newIndexedPair(client);
-      const [index, data] = channels;
-      const streamer = await client.openStreamer(channels.map((c) => c.key));
-      const writer = await client.openWriter({ start: TimeStamp.seconds(1), channels });
+    test("should deliver series stamped with the time range of its samples", async () => {
+      const data = await newStoredChannel(client);
+      const streamer = await client.openStreamer(data.key);
+      const writer = await client.openWriter({
+        start: TimeStamp.seconds(1),
+        channels: data,
+      });
       try {
         await writer.write({
-          [index.key]: secondsLinspace(1, 3),
+          time: secondsLinspace(1, 3),
           [data.key]: new Float64Array([1, 2, 3]),
         });
       } finally {
@@ -253,7 +255,7 @@ describe("Streamer", () => {
       const expected = TimeStamp.seconds(1).range(
         TimeStamp.seconds(3).add(TimeSpan.nanoseconds(1)),
       );
-      expect(fr.get(index.key).series[0].timeRange?.equals(expected)).toBe(true);
+      expect(fr.time(data.key).series[0].timeRange?.equals(expected)).toBe(true);
       expect(fr.get(data.key).series[0].timeRange?.equals(expected)).toBe(true);
       streamer.close();
     });
@@ -566,25 +568,9 @@ describe("Streamer", () => {
 
     describe("calculations", () => {
       test("basic calculated channel streaming", async () => {
-        const [timeChannel] = await createOldChannels(client, [
-          {
-            name: id.create(),
-            isIndex: true,
-            dataType: DataType.TIMESTAMP,
-          },
-        ]);
-
-        const [channelA, channelB] = await createOldChannels(client, [
-          {
-            name: id.create(),
-            dataType: DataType.FLOAT64,
-            index: timeChannel.key,
-          },
-          {
-            name: id.create(),
-            dataType: DataType.FLOAT64,
-            index: timeChannel.key,
-          },
+        const [channelA, channelB] = await Promise.all([
+          newStoredChannel(client),
+          newStoredChannel(client),
         ]);
 
         const calcChannel = await newCalculatedChannel(
@@ -598,13 +584,13 @@ describe("Streamer", () => {
         const startTime = TimeStamp.now();
         const writer = await client.openWriter({
           start: startTime,
-          channels: [timeChannel.key, channelA.key, channelB.key],
+          channels: [channelA.key, channelB.key],
         });
 
         try {
           // Write test values - each source gets 2.5 so sum should be 5.0
           await writer.write({
-            [timeChannel.key]: [startTime],
+            time: [startTime],
             [channelA.key]: new Float64Array([2.5]),
             [channelB.key]: new Float64Array([2.5]),
           });
@@ -691,21 +677,7 @@ describe("Streamer", () => {
       );
 
       test("calculated channel with constant", async () => {
-        const [timeChannel] = await createOldChannels(client, [
-          {
-            name: id.create(),
-            isIndex: true,
-            dataType: DataType.TIMESTAMP,
-          },
-        ]);
-
-        const [baseChannel] = await createOldChannels(client, [
-          {
-            name: id.create(),
-            dataType: DataType.FLOAT64,
-            index: timeChannel.key,
-          },
-        ]);
+        const baseChannel = await newStoredChannel(client);
 
         const calcChannel = await newCalculatedChannel(
           client,
@@ -718,7 +690,7 @@ describe("Streamer", () => {
         const startTime = TimeStamp.now();
         const writer = await client.openWriter({
           start: startTime,
-          channels: [timeChannel.key, baseChannel.key],
+          channels: [baseChannel.key],
         });
 
         try {
@@ -729,7 +701,7 @@ describe("Streamer", () => {
           ];
 
           await writer.write({
-            [timeChannel.key]: timestamps,
+            time: timestamps,
             [baseChannel.key]: new Float64Array([1, 2, 3]),
           });
 
@@ -743,23 +715,14 @@ describe("Streamer", () => {
       });
 
       test("calculated channel with multiple operations", async () => {
-        const [timeChannel] = await createOldChannels(client, [
-          {
-            name: id.create(),
-            isIndex: true,
-            dataType: DataType.TIMESTAMP,
-          },
-        ]);
-
-        const names = [id.create(), id.create()];
-        const [channelA, channelB] = await createOldChannels(client, [
-          { name: names[0], dataType: DataType.FLOAT64, index: timeChannel.key },
-          { name: names[1], dataType: DataType.FLOAT64, index: timeChannel.key },
+        const [channelA, channelB] = await Promise.all([
+          newStoredChannel(client),
+          newStoredChannel(client),
         ]);
 
         const calcChannel = await newCalculatedChannel(
           client,
-          `return (${names[0]} * 2) + (${names[1]} / 2)`,
+          `return (${channelA.name} * 2) + (${channelB.name} / 2)`,
         );
 
         const streamer = await client.openStreamer(calcChannel.key);
@@ -768,12 +731,12 @@ describe("Streamer", () => {
         const startTime = TimeStamp.now();
         const writer = await client.openWriter({
           start: startTime,
-          channels: [timeChannel.key, channelA.key, channelB.key],
+          channels: [channelA.key, channelB.key],
         });
 
         try {
           await writer.write({
-            [timeChannel.key]: [startTime],
+            time: [startTime],
             [channelA.key]: new Float64Array([2.0]), // Will be multiplied by 2 = 4.0
             [channelB.key]: new Float64Array([4.0]), // Will be divided by 2 = 2.0
           });
