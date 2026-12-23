@@ -7,7 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient, testClientParams } from "@synnaxlabs/client/testutil";
+import {
+  createOldChannels,
+  createTestClient,
+  testClientParams,
+} from "@synnaxlabs/client/testutil";
 import {
   bounds,
   box,
@@ -965,16 +969,20 @@ describe("LinePlot against a Core", () => {
 
   // Writes a 1 kHz sine over DURATION and returns the range it covers.
   const writeData = async () => {
-    const time = await synnax.channels.create({
-      name: id.create(),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
-    const data = await synnax.channels.create({
-      name: id.create(),
-      dataType: DataType.FLOAT32,
-      index: time.key,
-    });
+    const [time] = await createOldChannels(synnax, [
+      {
+        name: id.create(),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      },
+    ]);
+    const [data] = await createOldChannels(synnax, [
+      {
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        index: time.key,
+      },
+    ]);
     const start = TimeStamp.seconds(2_000_000);
     const count = Number(DURATION.seconds) * RATE;
     const step = TimeSpan.milliseconds(1).valueOf();
@@ -1085,16 +1093,20 @@ describe("LinePlot against a Core", () => {
   });
 
   it("should draw samples as a live writer commits them", async () => {
-    const time = await synnax.channels.create({
-      name: id.create(),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
-    const data = await synnax.channels.create({
-      name: id.create(),
-      dataType: DataType.FLOAT32,
-      index: time.key,
-    });
+    const [time] = await createOldChannels(synnax, [
+      {
+        name: id.create(),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      },
+    ]);
+    const [data] = await createOldChannels(synnax, [
+      {
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        index: time.key,
+      },
+    ]);
     const { plot, render, xBounds, find } = mount({
       channel: data.key,
       window: dynamicWindow(TimeSpan.seconds(10)),

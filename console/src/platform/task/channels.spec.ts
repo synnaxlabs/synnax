@@ -9,6 +9,7 @@
 
 import { AccessDeniedError, channel } from "@synnaxlabs/client";
 import {
+  createOldChannels,
   createTestClient,
   createTestClientWithPolicy,
   requestsTo,
@@ -205,16 +206,20 @@ describe("channels", () => {
     });
 
     it("should give a new field no index beside channels of an older release", async () => {
-      const index = await client.channels.create({
-        name: uniqueName("idx"),
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      const old = await client.channels.create({
-        name: uniqueName("old"),
-        dataType: "float64",
-        index: index.key,
-      });
+      const [index] = await createOldChannels(client, [
+        {
+          name: uniqueName("idx"),
+          dataType: "timestamp",
+          isIndex: true,
+        },
+      ]);
+      const [old] = await createOldChannels(client, [
+        {
+          name: uniqueName("old"),
+          dataType: "float64",
+          index: index.key,
+        },
+      ]);
       const fields = [
         { ...createField("f1", "/old"), channel: old.key },
         createField("f2", "/new"),

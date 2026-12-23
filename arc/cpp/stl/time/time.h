@@ -63,6 +63,17 @@ due(const x::telem::TimeSpan start, const x::telem::TimeSpan span) {
     return start + span;
 }
 
+/// @brief sets the output of s to one true sample stamped now, and emits it.
+inline void fire(runtime::state::Node &s, runtime::node::Context &ctx) {
+    const auto &o = s.output(0);
+    const auto &o_time = s.output_time(0);
+    o->resize(1);
+    o_time->resize(1);
+    o->set(0, static_cast<std::uint8_t>(1));
+    o_time->set(0, ctx.cycle.now);
+    s.emit(ctx.mark_changed, 0);
+}
+
 /// @brief guards a live timer span against non-positive values. Reports the
 /// first offense only, so a parked node does not re-report on every pass.
 class SpanGuard {
@@ -152,13 +163,7 @@ public:
         this->last_fired = deadline + late - late % period;
         ctx.mark_self_changed();
         ctx.set_deadline(due(this->last_fired, period), period);
-        const auto &o = this->state.output(0);
-        const auto &o_time = this->state.output_time(0);
-        o->resize(1);
-        o_time->resize(1);
-        o->set(0, static_cast<std::uint8_t>(1));
-        o_time->set(0, ctx.cycle.now);
-        this->state.emit(ctx.mark_changed, 0);
+        fire(this->state, ctx);
         return x::errors::NIL;
     }
 
@@ -220,13 +225,7 @@ public:
             return x::errors::NIL;
         }
         this->fired = true;
-        const auto &o = this->state.output(0);
-        const auto &o_time = this->state.output_time(0);
-        o->resize(1);
-        o_time->resize(1);
-        o->set(0, static_cast<std::uint8_t>(1));
-        o_time->set(0, ctx.cycle.now);
-        this->state.emit(ctx.mark_changed, 0);
+        fire(this->state, ctx);
         return x::errors::NIL;
     }
 

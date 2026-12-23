@@ -10,6 +10,7 @@
 package fault_test
 
 import (
+	"context"
 	"os"
 	"strconv"
 	"strings"
@@ -29,19 +30,19 @@ import (
 )
 
 var (
-	errLiveSync   = errors.New("check: sync fault")
-	errLiveRemove = errors.New("check: remove fault")
+	errCheckSync   = errors.New("check: sync fault")
+	errCheckRemove = errors.New("check: remove fault")
 )
 
-// liveRemoveFS fails each SyncDir of a channel directory while dirs is set, and each
-// Remove of the directory dir or of a file in it while removes is set.
-type liveRemoveFS struct {
+// removeFaultFS fails each SyncDir of a channel directory while dirs is set, and each
+// Remove of a name that refuses accepts while removes is set.
+type removeFaultFS struct {
 	xfs.FS
-	dir           string
+	refuses       func(name string) bool
 	dirs, removes *atomic.Bool
 }
 
-func (f liveRemoveFS) Sub(name string) (xfs.FS, error) {
+func (f removeFaultFS) Sub(name string) (xfs.FS, error) {
 	sub, err := f.FS.Sub(name)
 	if err != nil {
 		return nil, err
@@ -50,18 +51,76 @@ func (f liveRemoveFS) Sub(name string) (xfs.FS, error) {
 	return f, nil
 }
 
-func (f liveRemoveFS) SyncDir(name string) error {
+func (f removeFaultFS) SyncDir(name string) error {
 	if f.dirs.Load() && name != "" {
-		return errLiveSync
+		return errCheckSync
 	}
 	return f.FS.SyncDir(name)
 }
 
-func (f liveRemoveFS) Remove(name string) error {
-	if f.removes.Load() && (name == f.dir || strings.HasPrefix(name, f.dir+"/")) {
-		return errLiveRemove
+func (f removeFaultFS) Remove(name string) error {
+	if f.removes.Load() && f.refuses(name) {
+		return errCheckRemove
 	}
 	return f.FS.Remove(name)
+}
+
+// openReported starts a fault reporter and a DB with the identity id on fs, binds the
+// reporter to store once the DB runs, as the Core does, and returns the DB and a stop
+// of both. It sets id to the identity of the DB.
+func openReported(
+	ctx context.Context,
+	store statusStore,
+	fs xfs.FS,
+	id *uint64,
+) (*cesium.DB, func()) {
+	GinkgoHelper()
+	reporter := fault.New(fault.Config{})
+	stopReporter := StartRun(reporter.Run)
+	db := MustSucceed(cesium.Open(
+		ctx,
+		"",
+		cesium.WithFS(fs),
+		cesium.WithLogFileSize(8<<20),
+		cesium.WithErrorHandler(reporter.Handle),
+		cesium.WithIdentity(*id),
+	))
+	*id = db.Identity().DB
+	stopDB := StartRun(db.Run)
+	reporter.Bind(store.db, store.statuses)
+	return db, func() {
+		stopDB()
+		Expect(db.Close(ctx)).To(Succeed())
+		stopReporter()
+	}
+}
+
+// openSynced opens a writer on db of the index channel key, and returns it and a write
+// that writes, commits, and syncs a sample at second s.
+func openSynced(
+	ctx context.Context,
+	db *cesium.DB,
+	key cesium.ChannelKey,
+) (*cesium.Writer, func(s telem.TimeStamp)) {
+	GinkgoHelper()
+	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+		Channels: []cesium.ChannelKey{key},
+		Clock:    key,
+		Start:    telem.SecondTS,
+		Types: cesiumtestutil.Types(cesiumtestutil.Channel{
+			Key:      key,
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		}),
+	}))
+	return w, func(s telem.TimeStamp) {
+		GinkgoHelper()
+		MustSucceed2(w.Write(
+			ctx, telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(s)), nil,
+		))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Sync(ctx)).To(Succeed())
+	}
 }
 
 var _ = Describe("Check: a failed removal of the files of a channel whose samples "+
@@ -113,57 +172,20 @@ var _ = Describe("Check: a failed removal of the files of a channel whose sample
 			return len(infos)
 		}
 		var id uint64
-		// open starts a fault reporter and a DB on fs, binds the reporter once the DB
-		// runs, as the Core does, and returns the DB and a stop of both.
-		open := func(fs xfs.FS) (*cesium.DB, func()) {
-			GinkgoHelper()
-			reporter := fault.New(fault.Config{})
-			stopReporter := StartRun(reporter.Run)
-			db := MustSucceed(cesium.Open(
-				ctx,
-				"",
-				cesium.WithFS(fs),
-				cesium.WithLogFileSize(8<<20),
-				cesium.WithErrorHandler(reporter.Handle),
-				cesium.WithIdentity(id),
-			))
-			id = db.Identity().DB
-			stopDB := StartRun(db.Run)
-			reporter.Bind(store.db, store.statuses)
-			return db, func() {
-				stopDB()
-				Expect(db.Close(ctx)).To(Succeed())
-				stopReporter()
-			}
-		}
 		mem := xfs.NewMem()
 		dirs, removes := new(atomic.Bool), new(atomic.Bool)
 		removes.Store(true)
-		faulty := liveRemoveFS{
-			FS:      mem,
-			dir:     strconv.Itoa(int(data)),
+		dir := strconv.Itoa(int(data))
+		faulty := removeFaultFS{
+			FS: mem,
+			refuses: func(name string) bool {
+				return name == dir || strings.HasPrefix(name, dir+"/")
+			},
 			dirs:    dirs,
 			removes: removes,
 		}
-		db, stop := open(faulty)
-		clean := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: []cesium.ChannelKey{other},
-			Clock:    other,
-			Start:    telem.SecondTS,
-			Types: cesiumtestutil.Types(cesiumtestutil.Channel{
-				Key:      other,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			}),
-		}))
-		write := func(s telem.TimeStamp) {
-			GinkgoHelper()
-			MustSucceed2(clean.Write(
-				ctx, telem.UnaryFrame(other, telem.NewSeriesSecondsTSV(s)), nil,
-			))
-			MustSucceed2(clean.Commit(ctx, nil))
-			Expect(clean.Sync(ctx)).To(Succeed())
-		}
+		db, stop := openReported(ctx, store, faulty, &id)
+		clean, write := openSynced(ctx, db, other)
 		write(1)
 		keys := []cesium.ChannelKey{idx, data}
 		faulted := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
@@ -187,18 +209,18 @@ var _ = Describe("Check: a failed removal of the files of a channel whose sample
 		// A failed directory sync takes back the only samples of data, so that no
 		// segment of data stays. The unlink of the file of its dead segment fails.
 		dirs.Store(true)
-		Expect(faulted.Sync(ctx)).To(MatchError(errLiveSync))
+		Expect(faulted.Sync(ctx)).To(MatchError(errCheckSync))
 		dirs.Store(false)
 		write(2)
 		Eventually(faults).ShouldNot(BeEmpty())
 		Expect(deleted()).To(BeEmpty())
-		Expect(faulted.Close(ctx)).To(MatchError(errLiveSync))
+		Expect(faulted.Close(ctx)).To(MatchError(errCheckSync))
 		Expect(clean.Close(ctx)).To(Succeed())
 		stop()
 		Expect(files(mem)).ToNot(BeZero())
 
 		// The next start, whose removal of the files of data fails again.
-		_, stop = open(faulty)
+		_, stop = openReported(ctx, store, faulty, &id)
 		Eventually(faults).ShouldNot(BeEmpty())
 		Consistently(deleted, 500*time.Millisecond).Should(BeEmpty())
 		stop()
@@ -207,7 +229,7 @@ var _ = Describe("Check: a failed removal of the files of a channel whose sample
 
 		// The start after, with a working disk, removes the files and clears each
 		// status.
-		_, stop = open(mem)
+		_, stop = openReported(ctx, store, mem, &id)
 		DeferCleanup(stop)
 		Eventually(files).WithArguments(mem).Should(BeZero())
 		Eventually(faults).Should(BeEmpty())

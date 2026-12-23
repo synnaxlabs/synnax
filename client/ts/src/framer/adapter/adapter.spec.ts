@@ -18,7 +18,7 @@ import {
   WriteAdapter,
 } from "@/framer/adapter";
 import { Frame, NotFoundError, ValidationError } from "@/index";
-import { createTestClient } from "@/testutil";
+import { createOldChannels, createTestClient } from "@/testutil";
 
 const client = createTestClient();
 const retrieveChannels: ChannelRetriever = async (lookups) =>
@@ -59,11 +59,13 @@ const itReportsUpdates = ({ adapter, timeCh, dataCh }: UpdateContext): void => {
   });
 
   it("should return true when adding a new channel", async () => {
-    const newCh = await client.channels.create({
-      name: id.create(),
-      dataType: DataType.FLOAT32,
-      index: timeCh().key,
-    });
+    const [newCh] = await createOldChannels(client, [
+      {
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        index: timeCh().key,
+      },
+    ]);
     const hasChanged = await adapter().update([timeCh().key, dataCh().key, newCh.key]);
     expect(hasChanged).toBe(true);
   });
@@ -74,11 +76,13 @@ const itReportsUpdates = ({ adapter, timeCh, dataCh }: UpdateContext): void => {
   });
 
   it("should return true when replacing channels", async () => {
-    const newCh = await client.channels.create({
-      name: id.create(),
-      dataType: DataType.FLOAT32,
-      index: timeCh().key,
-    });
+    const [newCh] = await createOldChannels(client, [
+      {
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        index: timeCh().key,
+      },
+    ]);
     const hasChanged = await adapter().update([timeCh().key, newCh.key]);
     expect(hasChanged).toBe(true);
   });
@@ -102,16 +106,20 @@ describe("WriteFrameAdapter", () => {
   let adapter: WriteAdapter;
 
   beforeAll(async () => {
-    timeCh = await client.channels.create({
-      name: id.create(),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
-    dataCh = await client.channels.create({
-      name: id.create(),
-      dataType: DataType.FLOAT32,
-      index: timeCh.key,
-    });
+    [timeCh] = await createOldChannels(client, [
+      {
+        name: id.create(),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      },
+    ]);
+    [dataCh] = await createOldChannels(client, [
+      {
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        index: timeCh.key,
+      },
+    ]);
 
     adapter = await WriteAdapter.open(retrieveChannels, [timeCh.key, dataCh.key]);
   });
@@ -511,21 +519,27 @@ describe("ReadFrameAdapter", () => {
   let adapter: ReadAdapter;
 
   beforeAll(async () => {
-    timeCh = await client.channels.create({
-      name: id.create(),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
-    dataCh = await client.channels.create({
-      name: id.create(),
-      dataType: DataType.FLOAT32,
-      index: timeCh.key,
-    });
-    extraCh = await client.channels.create({
-      name: id.create(),
-      dataType: DataType.FLOAT64,
-      index: timeCh.key,
-    });
+    [timeCh] = await createOldChannels(client, [
+      {
+        name: id.create(),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      },
+    ]);
+    [dataCh] = await createOldChannels(client, [
+      {
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        index: timeCh.key,
+      },
+    ]);
+    [extraCh] = await createOldChannels(client, [
+      {
+        name: id.create(),
+        dataType: DataType.FLOAT64,
+        index: timeCh.key,
+      },
+    ]);
 
     adapter = await ReadAdapter.open(retrieveChannels, [timeCh.key, dataCh.key]);
   });
@@ -748,11 +762,13 @@ describe("ReadFrameAdapter", () => {
 
     describe("data integrity", () => {
       it("should preserve series values across multiple data types", async () => {
-        const int64Ch = await client.channels.create({
-          name: id.create(),
-          dataType: DataType.INT64,
-          index: timeCh.key,
-        });
+        const [int64Ch] = await createOldChannels(client, [
+          {
+            name: id.create(),
+            dataType: DataType.INT64,
+            index: timeCh.key,
+          },
+        ]);
 
         const testAdapter = await ReadAdapter.open(retrieveChannels, [
           timeCh.key,

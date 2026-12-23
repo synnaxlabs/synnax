@@ -17,9 +17,8 @@ export const components = mdxOverrides;
 Write samples that you already have in one call. To write samples as they arrive, open a
 writer. Every write must obey [the rules of writes](#the-rules-of-writes).
 
-The examples on this page use an index channel `time` and a data channel `temperature`
-that `time` indexes. To create channels like these, see
-[Create channels](/reference/channels/create).
+The examples on this page write to a data channel `temperature`. To create a channel
+like this, see [Create channels](/reference/channels/create).
 
 <Divider.Divider x />
 
@@ -75,7 +74,7 @@ to the Core. Use a writer instead.
 ## Write with a writer
 
 A writer stays open and writes many frames to its channels. Open it with the channels it
-writes to. Each index starts at the first timestamp written to it:
+writes to, and give the time of the samples as `time` in each write:
 
 <Client.Tabs
   unavailable={{
@@ -86,9 +85,7 @@ writes to. Each index starts at the first timestamp written to it:
   <Fragment slot="python">
 
 ```python
-with client.open_writer(
-    channels=["time", "temperature"],
-) as writer:
+with client.open_writer(channels=["temperature"]) as writer:
     for i in range(100):
         writer.write({"time": sy.Timestamp.now(), "temperature": 20 + i * 0.1})
         sy.sleep(0.1)
@@ -101,9 +98,7 @@ The `with` block closes the writer, also when the code raises an error.
   <Fragment slot="typescript">
 
 ```typescript
-await using writer = await client.openWriter({
-  channels: ["time", "temperature"],
-});
+await using writer = await client.openWriter({ channels: ["temperature"] });
 for (let i = 0; i < 100; i++) {
   await writer.write({ time: TimeStamp.now(), temperature: 20 + i * 0.1 });
   await new Promise((resolve) => setTimeout(resolve, 100));
@@ -177,8 +172,8 @@ In a write, `time` holds the time of the samples, whatever the index channels ar
 The client sends it to the index channel of each channel in the write. A write that also
 names an index channel keeps the samples given for that index channel.
 
-To write to a channel named `time`, use its key, or name it in the channels that the
-writer opens. A write fails when its `time` is the time of no channel.
+To write to a channel named `time`, use its key. A write fails when its `time` is the
+time of no channel.
 
 ### Write formats
 
@@ -332,9 +327,7 @@ methods as `open_writer`, and you await each method:
 ```python
 import asyncio
 
-async with await client.open_async_writer(
-    channels=["time", "temperature"],
-) as writer:
+async with await client.open_async_writer(channels=["temperature"]) as writer:
     for i in range(100):
         await writer.write({"time": sy.Timestamp.now(), "temperature": 20 + i * 0.1})
         await asyncio.sleep(0.1)
@@ -390,7 +383,7 @@ zero. The writer stays open, so it can write again when it gets control back. Se
 
 ```python
 with client.open_writer(
-    channels=["time", "temperature"],
+    channels=["temperature"],
     enable_auto_commit=False,
 ) as writer:
     for path in files:
@@ -405,7 +398,7 @@ with client.open_writer(
 
 ```typescript
 await using writer = await client.openWriter({
-  channels: ["time", "temperature"],
+  channels: ["temperature"],
   enableAutoCommit: false,
 });
 for (const path of files) {
@@ -456,7 +449,7 @@ and sends them to streamers. This is the default.
 
 ```python
 writer = client.open_writer(
-    channels=["time", "temperature"],
+    channels=["temperature"],
     mode="persist",
 )
 ```
@@ -467,7 +460,7 @@ writer = client.open_writer(
 
 ```typescript
 const writer = await client.openWriter({
-  channels: ["time", "temperature"],
+  channels: ["temperature"],
   mode: "persist",
 });
 ```

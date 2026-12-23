@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
 import { deep, TimeStamp } from "@synnaxlabs/x";
@@ -391,11 +391,13 @@ describe("ChannelName", () => {
       });
 
       it("should show the channel again after a delete that fails", async () => {
-        const index = await client.channels.create({
-          name: uniqueName("idx"),
-          dataType: DataType.TIMESTAMP,
-          isIndex: true,
-        });
+        const [index] = await createOldChannels(client, [
+          {
+            name: uniqueName("idx"),
+            dataType: DataType.TIMESTAMP,
+            isIndex: true,
+          },
+        ]);
         const writer = await client.openWriter({
           channels: [index.key],
           start: TimeStamp.now(),

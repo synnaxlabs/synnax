@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, type http, icd } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
 import { DataType } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
@@ -88,12 +88,14 @@ describe("HTTP.Server bindings", () => {
 
   describe("bind", () => {
     const createIndexed = async (): Promise<channel.Channel[]> => {
-      const time = await client.channels.create({
-        name: uniqueName("http_time"),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      return await client.channels.create([
+      const [time] = await createOldChannels(client, [
+        {
+          name: uniqueName("http_time"),
+          dataType: DataType.TIMESTAMP,
+          isIndex: true,
+        },
+      ]);
+      return await createOldChannels(client, [
         { name: uniqueName("http_a"), dataType: DataType.FLOAT64, index: time.key },
         { name: uniqueName("http_b"), dataType: DataType.FLOAT64, index: time.key },
       ]);

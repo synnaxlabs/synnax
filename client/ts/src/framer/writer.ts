@@ -68,8 +68,8 @@ const baseWriterConfigZ = z.object({
   /**
    * start sets where the time range that the writer claims begins. The claim keeps late
    * data and deletes of other callers out. With no start, the writer claims no time
-   * until its first write, in every mode. A writer that writes data channels without
-   * their index needs a start, and it must be a sample of that index.
+   * until its first write, in every mode. A writer opened with timeOf needs a start,
+   * and it must be a stamp of that channel.
    */
   start: TimeStamp.z.optional(),
   /**
@@ -126,11 +126,9 @@ const intermediateWriterConfigZ = baseWriterConfigZ.extend({
   channels: channel.paramsZ,
   /**
    * timeGroups sets the channels that share their times. Each item is one group, and
-   * each stored data channel with no index channel is in exactly one group. A write
-   * holds all or none of the channels of a group. A channel with an index channel that
-   * is in no group takes the times of its index channel. Without it, the channels that
-   * have one index channel share their times. The channels with no index channel then
-   * also share one time, and a write can hold some of them.
+   * each stored channel is in exactly one group. A write holds all or none of the
+   * channels of a group. Without it, the channels of the writer share one time, and a
+   * write can hold some of them.
    */
   timeGroups: channel.paramsZ.array().optional(),
   /**
@@ -316,17 +314,13 @@ export class Writer {
    *
    * @param channelsOrData - A channel key or name, or a list of them, with their data
    * in `series`. Otherwise, a frame or a record of channel keys or names to series.
-   * `time` holds the time of the samples. It is the time of each channel in the write:
-   * that of its time group, or else that of its index channel, except an index channel
-   * that the write holds. When the writer opened on a channel named `time`, `time` is
-   * that channel. The data must follow these rules:
+   * `time` holds the time of the samples, and is never a channel. The data must follow
+   * these rules:
    *
-   *    1. The channels that share their times have the same number of samples. A
-   *       write holds all or none of the channels of an index channel, and all or
-   *       none of the channels of a time group.
-   *    2. The writer writes an index channel before or together with its data
-   *       channels, unless arrivalTimed is on. Then no write holds an index channel.
-   *    3. The values of an index channel increase monotonically.
+   *    1. A write of stored channels holds `time`, unless the writer opened with
+   *       arrivalTimed or timeOf. Then no write holds it.
+   *    2. `time` and each channel have the same number of samples.
+   *    3. The values of `time` increase from sample to sample and from write to write.
    *
    * An array holds many samples, one for each item. A Uint8Array for a bytes channel
    * and an object for a json channel are each one sample. To write one json sample that

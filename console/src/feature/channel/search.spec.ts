@@ -46,7 +46,6 @@ const createChannel = async (overrides: Partial<channelClient.New> = {}) =>
   await client.channels.create({
     name: uniqueName("ch"),
     dataType: DataType.TIMESTAMP,
-    isIndex: true,
     ...overrides,
   });
 
@@ -168,7 +167,7 @@ describe("channel/search", () => {
   });
 
   it("creates a log for a virtual channel that no calculation writes", async () => {
-    const ch = await createChannel({ isIndex: false, virtual: true });
+    const ch = await createChannel({ virtual: true });
     const proj = await client.projects.create({
       name: uniqueName("proj"),
     });
@@ -186,7 +185,7 @@ describe("channel/search", () => {
   });
 
   it("adds a virtual channel to the focused log", async () => {
-    const ch = await createChannel({ isIndex: false, virtual: true });
+    const ch = await createChannel({ virtual: true });
     const proj = await client.projects.create({
       name: uniqueName("proj"),
     });
@@ -302,14 +301,13 @@ describe("channel/search pane", () => {
   });
 
   it("should log a virtual channel with no expression", async () => {
-    await renderChannelPane(await createChannel({ isIndex: false, virtual: true }));
+    await renderChannelPane(await createChannel({ virtual: true }));
     expect(await screen.findByText("Log")).toBeTruthy();
     expect(screen.getByText("New log")).toBeTruthy();
   });
 
   it("should offer a new video view for a video channel, even with a log in focus", async () => {
     const ch = await createChannel({
-      isIndex: false,
       dataType: DataType.VIDEO,
       virtual: true,
     });
@@ -338,7 +336,6 @@ describe("channel/search pane", () => {
 
   it("should show the description of the channel", async () => {
     const ch = await createChannel({
-      isIndex: false,
       dataType: DataType.FLOAT32,
       description: "Pressure at the inlet",
     });

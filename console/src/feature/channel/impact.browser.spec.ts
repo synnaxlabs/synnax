@@ -17,6 +17,7 @@ import {
 } from "@synnaxlabs/client";
 import {
   createEmptyRole,
+  createOldChannels,
   createTestClient,
   createTestClientAs,
   createTestClientWithPolicy,
@@ -73,18 +74,26 @@ const REMOVED =
 const configZ = z.object({ channels: z.object({ channel: z.number() }).array() });
 
 const createIndex = async (): Promise<channel.Channel> =>
-  await client.channels.create({
-    name: uniqueName("index"),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  });
+  (
+    await createOldChannels(client, [
+      {
+        name: uniqueName("index"),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      },
+    ])
+  )[0];
 
 const createData = async (index: channel.Channel): Promise<channel.Channel> =>
-  await client.channels.create({
-    name: uniqueName("data"),
-    dataType: DataType.UINT8,
-    index: index.key,
-  });
+  (
+    await createOldChannels(client, [
+      {
+        name: uniqueName("data"),
+        dataType: DataType.UINT8,
+        index: index.key,
+      },
+    ])
+  )[0];
 
 const deleteEnabled = (): boolean =>
   findLastButton("Delete").getAttribute("aria-disabled") == null;
