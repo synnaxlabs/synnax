@@ -596,6 +596,27 @@ describe("tile", () => {
         reader.close();
       });
 
+      it("should reject the channels when only their read together fails", async () => {
+        const calls: channel.Key[][] = [];
+        const { reader } = createReader({
+          readRemote: async (_, keys) => {
+            calls.push(keys);
+            if (keys.length > 1) throw new UnexpectedError("too many channels");
+            return new framer.Frame(keys, [new Series(new Float64Array(SAMPLES))]);
+          },
+        });
+        await Promise.all(
+          [1, 2].map(
+            async (key) =>
+              await expect(reader.read(createSpec({ key }))).rejects.toThrow(
+                "too many channels",
+              ),
+          ),
+        );
+        expect(calls).toEqual([[1, 2], [1], [2]]);
+        reader.close();
+      });
+
       it("should not read again when the Core cannot be reached", async () => {
         let reads = 0;
         const { reader } = createReader({

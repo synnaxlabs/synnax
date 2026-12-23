@@ -251,6 +251,7 @@ export class Reader {
         keys.length > 1 && !isConnectionError(err)
           ? await this.findFailures(spec, keys)
           : new Map<channel.Key, unknown>();
+      // Each further read leaves out at least one channel, so the reads always end.
       if (failures.size === 0) return group.forEach(({ reject }) => reject(err));
       const passed = group.filter(({ req, reject }) => {
         if (!failures.has(req.key)) return true;
