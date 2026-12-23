@@ -604,7 +604,7 @@ describe("control/aether/Controller", SUITE, () => {
         {
           name: CONTROLLER_NAME,
           message: "Lost control",
-          description: expect.stringContaining("index"),
+          description: expect.stringContaining("has no time in the write"),
         },
       ];
       expect(statusesOf(handle)).toEqual(reported);
