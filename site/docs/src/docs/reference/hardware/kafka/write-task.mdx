@@ -90,29 +90,22 @@ adds a message to it. To send a message of another ICD, select it in **Message f
 
 When you start the task, the Console creates a command channel for each field that sends
 commands. For a cluster named "Plant cluster", the topic `plant.pumps`, the record key
-`pump-1`, and the field `speed`, it creates `Plant_cluster_plant_pumps_pump_1_speed_cmd`
-and its index `Plant_cluster_plant_pumps_pump_1_speed_cmd_time`. Two targets share a
-command channel when they send the same field of the same ICD message to the same topic
-with the same record key in one task. To rename a channel, edit **Channel** after you
-start.
+`pump-1`, and the field `speed`, it creates
+`Plant_cluster_plant_pumps_pump_1_speed_cmd`. Two targets share a command channel when
+they send the same field of the same ICD message to the same topic with the same record
+key in one task. To rename a channel, edit **Channel** after you start.
 
   </Fragment>
   <Fragment slot="python">
 
-Python does not create channels. Create the command channel, its index, and the ICD
-first.
+Python does not create channels. Create the command channel and the ICD first.
 
 ```python
 import synnax as sy
 from synnax import kafka
 
 cluster = client.kafka.clusters.retrieve(name="Plant cluster")
-cmd_time = client.channels.create(
-    name="pump1_speed_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-cmd = client.channels.create(
-    name="pump1_speed_cmd", index=cmd_time.key, data_type=sy.DataType.FLOAT64
-)
+cmd = client.channels.create(name="pump1_speed_cmd", data_type=sy.DataType.FLOAT64)
 
 speed = sy.icd.FloatJSONField(name="speed", pointer="/speed")
 unit = sy.icd.StringJSONField(name="unit", pointer="/unit")
@@ -149,8 +142,7 @@ task.start()
   </Fragment>
   <Fragment slot="typescript">
 
-TypeScript does not create channels. Create the command channel, its index, and the ICD
-first.
+TypeScript does not create channels. Create the command channel and the ICD first.
 
 ```typescript
 import { icd, kafka } from "@synnaxlabs/client";
@@ -158,14 +150,8 @@ import { icd, kafka } from "@synnaxlabs/client";
 const [cluster] = await client.kafka.clusters.retrieve({
   where: { name: { eq: "Plant cluster" } },
 });
-const cmdTime = await client.channels.create({
-  name: "pump1_speed_cmd_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const cmd = await client.channels.create({
   name: "pump1_speed_cmd",
-  index: cmdTime.key,
   dataType: "float64",
 });
 
@@ -306,7 +292,7 @@ reason for the last one:
 
 - **A field cannot hold the command** -> such as NaN in a JSON number, or a value
   outside the min and max of the field. The field keeps its last good command.
-- **The command arrived without its index** -> a command came with no timestamp from the
+- **The command arrived without its time** -> a command came with no timestamp from the
   index channel of its command channel.
 
 The warning clears 5 seconds after the last skip.

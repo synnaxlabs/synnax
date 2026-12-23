@@ -367,6 +367,16 @@ describe("Schematic Slice", () => {
     });
   });
 
+  describe("setLens", () => {
+    it("should keep a lens for only the keyed schematic", () => {
+      store.dispatch(Schematic.create({ key: KEY }));
+      store.dispatch(Schematic.create({ key: "other" }));
+      store.dispatch(Schematic.setLens({ key: KEY, lens: "controls" }));
+      expect(read(Schematic.useGet).lens).toBe("controls");
+      expect(read(Schematic.useGet, "other").lens).toBe("all");
+    });
+  });
+
   describe("setSnap", () => {
     it("should set the snap state of only the keyed schematic", () => {
       store.dispatch(Schematic.create({ key: KEY }));
@@ -464,6 +474,36 @@ describe("Schematic Slice", () => {
     });
   });
 
+  describe("recordSymbolUse", () => {
+    const record = (...symbols: string[]) =>
+      symbols.forEach((symbol) =>
+        store.dispatch(Schematic.recordSymbolUse({ symbol })),
+      );
+
+    it("should list the symbols placed last, newest first, for every window", () => {
+      record("tank", "ball_valve");
+      const { result } = renderHook(Schematic.useSelectRecentSymbols, { wrapper });
+      expect(result.current).toEqual(["ball_valve", "tank"]);
+      expect(store.getState()[Schematic.SLICE_NAME].windows).toEqual({});
+    });
+
+    it("should move a symbol placed again to the front", () => {
+      record("tank", "ball_valve", "tank");
+      expect(store.getState()[Schematic.SLICE_NAME].recentSymbols).toEqual([
+        "tank",
+        "ball_valve",
+      ]);
+    });
+
+    it("should keep the 20 symbols placed last", () => {
+      record(...Array.from({ length: 25 }, (_, i) => `s${i}`));
+      const recent = store.getState()[Schematic.SLICE_NAME].recentSymbols;
+      expect(recent).toHaveLength(20);
+      expect(recent[0]).toBe("s24");
+      expect(recent.at(-1)).toBe("s5");
+    });
+  });
+
   describe("zero state", () => {
     it("should hold the defaults for a new schematic", () => {
       const zero = Schematic.ZERO_STATE;
@@ -475,6 +515,7 @@ describe("Schematic Slice", () => {
       expect(zero.editable).toBe(true);
       expect(zero.fitViewOnResize).toBe(false);
       expect(zero.tooltipsDisabled).toBe(false);
+      expect(zero.lens).toBe("all");
       expect(zero.snap).toEqual({ disabled: false, mode: "partner" });
       expect(zero.layers).toEqual({ hidden: false, width: 240 });
       expect(zero.selected).toEqual([]);
@@ -495,11 +536,13 @@ describe("persistence", () => {
         version: 1 as const,
         windows: inWindow(structuredClone(documents)),
         copied: schematic.elementConfigZ.parse({ variant: "pipe" }),
+        recentSymbols: ["tank", "ball_valve"],
       },
     };
     Schematic.PERSIST_EXCLUDE.forEach((exclude) => exclude(stored));
     const purged = (key: string = KEY) => documentIn(stored[Schematic.SLICE_NAME], key);
-    return Object.assign(purged, { copied: stored[Schematic.SLICE_NAME].copied });
+    const { copied, recentSymbols } = stored[Schematic.SLICE_NAME];
+    return Object.assign(purged, { copied, recentSymbols });
   };
 
   it("should release control on every schematic", () => {
@@ -539,6 +582,10 @@ describe("persistence", () => {
   // Copied properties wait for a paste in the session that copied them.
   it("should clear the copied properties", () => {
     expect(persist({}).copied).toBeNull();
+  });
+
+  it("should keep the recent symbols", () => {
+    expect(persist({}).recentSymbols).toEqual(["tank", "ball_valve"]);
   });
 });
 
@@ -602,6 +649,7 @@ describe("sliceStateZ", () => {
     expect(parsed.version).toBe(1);
     expect(parsed.windows.main.s1).toEqual({
       ...stored,
+      lens: "all",
       legend: {
         ...stored.legend,
         colors: { a: [255, 0, 0, 255], b: [0, 255, 0, 128], c: [1, 2, 3, 0] },
@@ -638,6 +686,7 @@ describe("sliceStateZ", () => {
       version: 1,
       windows: {},
       copied: null,
+      recentSymbols: [],
     });
   });
 });

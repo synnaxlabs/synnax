@@ -55,8 +55,6 @@ const readZSchema = z.object({
    * and '&' escapes the next character. Empty binds the whole value.
    */
   field: z.string().default(""),
-  /** index is the index channel of the channel. */
-  index: channel.keyZ.refine((v) => v !== 0, "Index is required"),
   /** channel is the channel that holds the samples of the node. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });

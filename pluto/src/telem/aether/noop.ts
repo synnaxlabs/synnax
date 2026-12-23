@@ -16,7 +16,6 @@ import {
   type BooleanSink,
   type BooleanSinkSpec,
   type BooleanSource,
-  type BooleanSourceSpec,
   type ColorSource,
   type ColorSourceSpec,
   type NumberSink,
@@ -25,7 +24,6 @@ import {
   type NumberSourceSpec,
   type Result,
   type SeriesSource,
-  type SeriesSourceSpec,
   type Spec,
   type StatusSourceSpec,
   type StringSink,
@@ -78,13 +76,6 @@ class NoopBooleanSource extends Noop implements BooleanSource {
     return success(false);
   }
 }
-
-export const noopBooleanSourceSpec: BooleanSourceSpec = {
-  type: NoopBooleanSource.TYPE,
-  props: {},
-  variant: "source",
-  valueType: "boolean",
-};
 
 class NumericSource extends Noop implements NumberSource {
   static readonly TYPE = "noop-numeric-source";
@@ -173,13 +164,6 @@ class NoopSeries extends Noop implements SeriesSource {
     return success([bounds.INVALID, new MultiSeries([])]);
   }
 }
-
-export const noopSeriesSourceSpec: SeriesSourceSpec = {
-  type: NoopSeries.TYPE,
-  props: {},
-  variant: "source",
-  valueType: "series",
-};
 
 const REGISTRY: Record<string, new () => Telem> = {
   [NoopBooleanSink.TYPE]: NoopBooleanSink,

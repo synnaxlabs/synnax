@@ -241,16 +241,19 @@ std::optional<x::x509::Certificate> server_certificate(UA_Client *client);
 /// first one the server presented. Nothing if the client trusts any certificate.
 std::optional<x::x509::Certificate> trusted_certificate(UA_Client *client);
 
-/// @brief what the Driver reads from a server at the start of each Session.
+/// @brief what the Driver knows about a server, which it reads at the start of each
+/// Session. A server can enforce a lower limit than it reports, so the Driver lowers a
+/// limit when the server refuses a request as too large. The connection and its pool
+/// entry share one Server, which only the user of the connection reads or changes.
 struct Server {
     /// @brief the namespace URIs of the server, by index.
     std::vector<std::string> namespaces;
-    /// @brief the most nodes that one Read request can name. 0 means no limit.
+    /// @brief the most nodes that one Read request can name. 0 means no known limit.
     uint32_t max_nodes_per_read = 0;
-    /// @brief the most nodes that one Write request can name. 0 means no limit.
+    /// @brief the most nodes that one Write request can name. 0 means no known limit.
     uint32_t max_nodes_per_write = 0;
     /// @brief the most nodes that one Browse or BrowseNext request can name. 0 means no
-    /// limit.
+    /// known limit.
     uint32_t max_nodes_per_browse = 0;
 };
 
@@ -262,7 +265,7 @@ public:
             std::shared_ptr<UA_Client> client,
             Pool *pool,
             std::string key,
-            std::shared_ptr<const Server> server = nullptr
+            std::shared_ptr<Server> server = nullptr
         ):
             client(std::move(client)),
             pool(pool),
@@ -304,13 +307,15 @@ public:
         [[nodiscard]] std::shared_ptr<UA_Client> shared() const { return this->client; }
         explicit operator bool() const { return this->client != nullptr; }
 
-        /// @returns what the Driver read from the server when the client last
+        /// @returns what the Driver learned about the server since the client last
         /// connected. Requires a connection from Pool::acquire, as do read and write.
         [[nodiscard]] const Server &server() const { return *server_info; }
 
         /// @brief reads the attributes that req names, in as many requests as the
         /// server's limit needs. Sends no request once deadline passes, so a request
-        /// sent before it can still run for the client timeout.
+        /// sent before it can still run for the client timeout. When the server refuses
+        /// a request as too large, lowers the limit in server() and sends smaller
+        /// requests, or stops when stops_when_refused is set.
         /// @returns errors::NO_CONNECTION without sending req when the connection is
         /// lost, errors::DEADLINE_EXCEEDED when deadline stops the read, the error of
         /// the service result, or errors::CRITICAL when the server returns a result
@@ -318,7 +323,8 @@ public:
         [[nodiscard]] std::pair<types::ReadResponse, x::errors::Error> read(
             const UA_ReadRequest &req,
             std::chrono::steady_clock::time_point deadline =
-                std::chrono::steady_clock::time_point::max()
+                std::chrono::steady_clock::time_point::max(),
+            bool stops_when_refused = false
         ) const;
 
         /// @brief writes the values in req, in as many requests as the server's limit
@@ -374,7 +380,7 @@ public:
         std::shared_ptr<UA_Client> client;
         Pool *pool;
         std::string key;
-        std::shared_ptr<const Server> server_info;
+        std::shared_ptr<Server> server_info;
 
         friend class Pool;
     };
@@ -413,6 +419,9 @@ public:
     ///
     /// Does not start to connect once deadline passes, and keeps a connection that
     /// opens after it. A deadline does not count as a failure.
+    /// @param command_waits true when a command waits for the connection. A cooldown
+    /// then refuses no attempt while the last failure is errors::NOT_OPENED, since
+    /// such an attempt holds no Session on the server.
     /// @returns errors::DEADLINE_EXCEEDED when deadline stops the attempt, or
     /// errors::SERVER_CERTIFICATE_UNPINNED, without an attempt, when the secured
     /// configuration validates the server certificate and pins none.
@@ -420,7 +429,8 @@ public:
         const Config &cfg,
         const std::string &log_prefix,
         std::chrono::steady_clock::time_point deadline =
-            std::chrono::steady_clock::time_point::max()
+            std::chrono::steady_clock::time_point::max(),
+        bool command_waits = false
     );
 
     /// @brief returns a connection as acquire does, except that a configuration with no
@@ -452,8 +462,8 @@ private:
 
     struct Entry {
         std::shared_ptr<UA_Client> client;
-        /// @brief what the Driver read from the server when the Session started.
-        std::shared_ptr<const Server> server;
+        /// @brief what the Driver learned about the server since the Session started.
+        std::shared_ptr<Server> server;
         bool in_use;
         /// @brief whether the connection uses a replaced client certificate. A retired
         /// connection closes when it is released.
@@ -511,7 +521,8 @@ private:
         const Config &cfg,
         const std::string &log_prefix,
         std::chrono::steady_clock::time_point deadline,
-        bool first_certificate_trusted
+        bool first_certificate_trusted,
+        bool command_waits
     );
 
     /// @brief records a reply from the server of key. Requires mu not held.

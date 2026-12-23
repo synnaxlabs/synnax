@@ -46,7 +46,7 @@ const stopMenu = (e: MouseEvent): void => {
 /**
  * Panel lists the layers of the schematic in an island over the top left of the canvas,
  * built like the Console's toolbars. Its button keeps one place, open or closed. Render
- * it as a child of the schematic.
+ * it in the overlay of the schematic.
  */
 export const Panel = (): ReactElement => {
   const key = Schematic.useKey();

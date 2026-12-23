@@ -251,7 +251,12 @@ export const createEntry = async (
   payload: icd.Payload,
   rest: Partial<bus.ReadEntry> = {},
 ): Promise<bus.ReadEntry> => {
-  const message: icd.Message = { key: uuid.create(), name: "Message 1", payload };
+  const message: icd.Message = {
+    key: uuid.create(),
+    name: "Message 1",
+    payload,
+    replies: [],
+  };
   const format = await client.icds.create({
     name: uniqueName("icd"),
     messages: [message],
@@ -266,6 +271,42 @@ export const createEntry = async (
   });
 };
 
+/** The first byte of a message, whose value selects the fields of createModeField. */
+export const MODE = icd.binaryFieldZ.parse({ name: "mode", kind: "unsigned" });
+
+/**
+ * @returns a field in a byte of a message that also holds MODE. MODE selects it at
+ * values, or each payload holds it when values is empty.
+ */
+export const createModeField = (
+  name: string,
+  byte: number,
+  values: number[] = [],
+  rest: Partial<icd.UnsignedBinaryField> = {},
+): icd.BinaryField =>
+  icd.binaryFieldZ.parse({
+    name,
+    kind: "unsigned",
+    startBit: 8 * byte,
+    ...(values.length > 0 && { multiplexor: MODE.key, multiplexValues: values }),
+    ...rest,
+  });
+
+/** @returns an entry that reads fields of a new message that also holds MODE. */
+export const createModeEntry = async (
+  client: Synnax,
+  ...fields: icd.BinaryField[]
+): Promise<bus.ReadEntry> => {
+  const held = [MODE, ...fields.filter((f) => f !== MODE)];
+  const payload = icd.binaryPayloadZ.parse({ format: "binary", fields: held });
+  const entry = await createEntry(client, payload);
+  const [read] = entry.messages;
+  read.bindings = read.bindings.filter(({ field }) =>
+    fields.some(({ key }) => key === field),
+  );
+  return entry;
+};
+
 /**
  * @returns a target that sends a new message of payload in a new ICD, with each field
  * on a channel.
@@ -275,7 +316,12 @@ export const createTarget = async (
   payload: icd.Payload,
   rest: Partial<bus.WriteTarget> = {},
 ): Promise<bus.WriteTarget> => {
-  const message: icd.Message = { key: uuid.create(), name: "Message 1", payload };
+  const message: icd.Message = {
+    key: uuid.create(),
+    name: "Message 1",
+    payload,
+    replies: [],
+  };
   const format = await client.icds.create({
     name: uniqueName("icd"),
     messages: [message],

@@ -23,9 +23,9 @@ import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
-import { Panel } from "@/feature/panel";
 import { Project } from "@/feature/project";
 import { Rack } from "@/feature/rack";
+import { RTSP } from "@/feature/rtsp";
 import { Schematic } from "@/feature/schematic";
 import { Secret } from "@/feature/secret";
 import { Serial } from "@/feature/serial";
@@ -34,6 +34,7 @@ import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
+import { Video } from "@/feature/video";
 import { WebSocket } from "@/feature/websocket";
 import { Group as PlatformGroup } from "@/platform/group";
 import { Tree } from "@/platform/tree";
@@ -56,12 +57,12 @@ const GROUP_MEMBERS: Group.Member[] = [
   Serial.GROUP_MEMBER,
   UDP.GROUP_MEMBER,
   WebSocket.GROUP_MEMBER,
-  Project.GROUP_MEMBER,
+  RTSP.GROUP_MEMBER,
   Schematic.GROUP_MEMBER,
   LinePlot.GROUP_MEMBER,
   Log.GROUP_MEMBER,
   Table.GROUP_MEMBER,
-  Panel.GROUP_MEMBER,
+  Video.GROUP_MEMBER,
 ];
 
 const GROUP_ITEMS = Group.createTreeItems(GROUP_MEMBERS);
@@ -84,16 +85,17 @@ const TREE_ITEMS: Tree.Items = {
   ...Serial.TREE_ITEMS,
   ...UDP.TREE_ITEMS,
   ...WebSocket.TREE_ITEMS,
+  ...RTSP.TREE_ITEMS,
   ...CAN.TREE_ITEMS,
   ...GROUP_ITEMS,
   ...LinePlot.TREE_ITEMS,
   ...Log.TREE_ITEMS,
-  ...Panel.TREE_ITEMS,
   ...Project.TREE_ITEMS,
   ...Rack.TREE_ITEMS,
   ...Schematic.TREE_ITEMS,
   ...Secret.TREE_ITEMS,
   ...Table.TREE_ITEMS,
+  ...Video.TREE_ITEMS,
   ...Task.TREE_ITEMS,
 };
 

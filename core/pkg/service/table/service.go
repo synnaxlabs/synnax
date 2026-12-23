@@ -76,7 +76,6 @@ func (c ServiceConfig) Validate() error {
 
 // Service is the primary service for retrieving and modifying tables from Synnax.
 type Service struct {
-	cfg     ServiceConfig
 	closer  io.MultiCloser
 	table   *gorp.Table[Key, *Table]
 	indexes indexes
@@ -92,7 +91,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	s = &Service{
-		cfg:     cfg,
 		state:   actions.NewState[Key, Action](cfg.DB),
 		indexes: newIndexes(),
 	}

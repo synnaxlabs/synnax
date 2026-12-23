@@ -37,6 +37,40 @@ const FormWrapper = ({ children }: PropsWithChildren): ReactElement => {
   );
 };
 
+describe("ValueForm style tab", () => {
+  const openTimeSpan = async () => {
+    await renderThemed(
+      <FormWrapper>
+        <Cell.ValueForm />
+      </FormWrapper>,
+    );
+    await clickInPage(page.getByText("Style", { exact: true }).first());
+    await clickInPage(page.getByLabelText("Visible"));
+    return page.getByLabelText("Time span");
+  };
+
+  it("should write the time span to the cell config in nanoseconds", async () => {
+    const input = await openTimeSpan();
+    await fillInPage(input, "5min");
+    input.element().blur();
+    await expect
+      .poll(() => methods.get(path.sparkline.timeSpan).value)
+      .toBe(TimeSpan.minutes(5).nanoseconds);
+  });
+
+  it("should refuse a time span over an hour", async () => {
+    const input = await openTimeSpan();
+    await fillInPage(input, "2h");
+    await expect
+      .element(page.getByText("Time span must be 1h or less"))
+      .toBeInTheDocument();
+    input.element().blur();
+    expect(methods.get(path.sparkline.timeSpan).value).toBe(
+      TimeSpan.minutes(2).nanoseconds,
+    );
+  });
+});
+
 describe("ValueForm telemetry tab", () => {
   it("should write the staleness timeout to the cell config in nanoseconds", async () => {
     await renderThemed(

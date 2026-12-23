@@ -134,17 +134,15 @@ var _ = Describe("Service", func() {
 			Topic:   topic,
 			Message: message,
 			Pointer: pointer,
-			Index:   ch[0],
 			Channel: ch[1],
 		}}
 	}
-	sparkplugRead := func(device, tag string) broker.Read {
+	sparkplugRead := func(device string) broker.Read {
 		return broker.Read{Variant: broker.SparkplugRead{
 			Group:    "Plant",
 			EdgeNode: "Line1",
 			Device:   device,
-			Tag:      tag,
-			Index:    ch[0],
+			Tag:      "Pressure",
 			Channel:  ch[1],
 		}}
 	}
@@ -321,20 +319,12 @@ var _ = Describe("Service", func() {
 					)),
 				))
 			},
-			Entry("a plain read index", func(b *broker.Broker) channel.Key {
-				b.Reads = []broker.Read{plainRead("plant/temp", "/t", uuid.New())}
-				return ch[0]
-			}),
 			Entry("a plain read channel", func(b *broker.Broker) channel.Key {
 				b.Reads = []broker.Read{plainRead("plant/temp", "/t", uuid.New())}
 				return ch[1]
 			}),
-			Entry("a Sparkplug read index", func(b *broker.Broker) channel.Key {
-				b.Reads = []broker.Read{sparkplugRead("", "Pressure")}
-				return ch[0]
-			}),
 			Entry("a Sparkplug read channel", func(b *broker.Broker) channel.Key {
-				b.Reads = []broker.Read{sparkplugRead("", "Pressure")}
+				b.Reads = []broker.Read{sparkplugRead("")}
 				return ch[1]
 			}),
 			Entry("a plain write channel", func(b *broker.Broker) channel.Key {
@@ -395,7 +385,7 @@ var _ = Describe("Service", func() {
 			}
 			b.Reads = []broker.Read{
 				plainRead("plant/temp", "/t", uuid.New()),
-				sparkplugRead("", "Pressure"),
+				sparkplugRead(""),
 			}
 			b.Writes = []broker.Write{
 				plainWrite("plant/valve", uuid.New()),
@@ -416,8 +406,8 @@ var _ = Describe("Service", func() {
 				plainRead("plant/temp", "/p", message),
 				plainRead("plant/temp", "/t", uuid.New()),
 				plainRead("plant/other", "/t", message),
-				sparkplugRead("", "Pressure"),
-				sparkplugRead("Pump", "Pressure"),
+				sparkplugRead(""),
+				sparkplugRead("Pump"),
 			}
 			field := uuid.New()
 			b.Writes = []broker.Write{
@@ -467,8 +457,8 @@ var _ = Describe("Service", func() {
 			}, "reads.1"),
 			Entry("a duplicate Sparkplug read", func(b *broker.Broker) {
 				b.Reads = []broker.Read{
-					sparkplugRead("Pump", "Pressure"),
-					sparkplugRead("Pump", "Pressure"),
+					sparkplugRead("Pump"),
+					sparkplugRead("Pump"),
 				}
 			}, "reads.1"),
 			Entry("a duplicate plain write", func(b *broker.Broker) {
@@ -689,7 +679,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			b := newBroker()
-			b.Reads = []broker.Read{sparkplugRead("", "Pressure")}
+			b.Reads = []broker.Read{sparkplugRead("")}
 			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
 			Expect(svc.NewWriter(tx).Apply(
 				ctx,
@@ -707,7 +697,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			b := create(ctx)
-			reads := []broker.Read{sparkplugRead("", "Pressure")}
+			reads := []broker.Read{sparkplugRead("")}
 			writes := []broker.Write{sparkplugWrite("Speed")}
 			edgeCommands := []broker.EdgeCommand{edgeCommand("Setpoint")}
 			Expect(svc.NewWriter(tx).Apply(

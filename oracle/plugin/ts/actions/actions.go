@@ -165,9 +165,8 @@ type actionData struct {
 }
 
 var templateFuncs = template.FuncMap{
-	"camelCase":  casing.TypeCamel,
-	"pascalCase": casing.TypePascal,
-	"formatDoc":  doc.FormatTS,
+	"camelCase": casing.TypeCamel,
+	"formatDoc": doc.FormatTS,
 }
 
 var fileTemplate = template.Must(
