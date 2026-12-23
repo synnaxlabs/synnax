@@ -17,21 +17,19 @@ import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Panel as PlutoPanel, Table as PTable } from "@synnaxlabs/pluto";
 import type { aether } from "@synnaxlabs/pluto/ether";
 import { id } from "@synnaxlabs/x";
-import { act, render, within } from "@testing-library/react";
-import {
-  type ComponentType,
-  type FC,
-  type PropsWithChildren,
-  type ReactElement,
-  Suspense,
-} from "react";
+import { act, render } from "@testing-library/react";
+import type { ComponentType } from "react";
 import type { z } from "zod";
 
 import { Table } from "@/feature/table";
 import { Modals } from "@/platform/modals";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
 import { Session } from "@/session";
-import { type ConsolePreloadedState, createConsoleWrapper } from "@/testutil";
+import {
+  type ConsolePreloadedState,
+  createConsoleWrapper,
+  renderEnsured,
+} from "@/testutil";
 
 export const client = createTestClient();
 
@@ -90,29 +88,6 @@ export const createCellGrid = (): Pick<table.New, "rows" | "columns"> =>
 export const configOf = (t: table.Table, key: string): table.CellConfig | undefined =>
   t.rows.flatMap((r) => r.cells).find((c) => c.key === key)?.config;
 
-// loadTable primes key's Flux cache through the production retrieve path. The
-// single-hook bootstrap keeps the suspending useEnsure from being followed by
-// other hooks, a shape that trips a React 19 concurrent-replay error.
-const loadTable = async (
-  Wrapper: FC<PropsWithChildren>,
-  key: string,
-): Promise<void> => {
-  const Bootstrap = (): ReactElement => {
-    PTable.useEnsure({ key });
-    return <div data-testid="loaded" />;
-  };
-  let utils!: ReturnType<typeof render>;
-  await act(async () => {
-    utils = render(
-      <Suspense fallback={null}>
-        <Bootstrap />
-      </Suspense>,
-      { wrapper: Wrapper },
-    );
-  });
-  await within(utils.container).findByTestId("loaded");
-};
-
 export const createPreloadedState = (
   key: string,
   tableState: Partial<Session.Table.State> = {},
@@ -157,7 +132,7 @@ export const renderTable = async (
     preloadedState: preloadedState?.(created.key),
     additionalRegistry,
   });
-  await loadTable(Wrapper, created.key);
+  await renderEnsured(Wrapper, PTable.useEnsure, { key: created.key });
   const { panelKey, tabKey } = await createResourceTab(
     client,
     clientTable.resourceID(created.key),

@@ -62,10 +62,11 @@ export const createTypedChannelStore = <
   ): A[] => {
     const actions: A[] = [];
     for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
-      if (deep.equal(before[key], after[key])) continue;
-      const value = after[key];
+      const was = before[key] === undefined ? undefined : toValue(before[key]);
+      const value = after[key] === undefined ? undefined : toValue(after[key]);
+      if (deep.equal(was, value)) continue;
       if (value === undefined) actions.push(remove({ path: [field], key }));
-      else actions.push(set({ path: [field, key], value: toValue(value) }));
+      else actions.push(set({ path: [field, key], value }));
     }
     return actions;
   };
@@ -77,7 +78,8 @@ export const createTypedChannelStore = <
     },
     store: async (client, { key, read, write }, before) => {
       const actions = [
-        ...changes("reads", before.read, read, (r) => r),
+        // The record stores no index: each channel holds its own.
+        ...changes("reads", before.read, read, ({ channels }) => ({ channels })),
         ...changes("writes", before.write, write, (channel) => ({ channel })),
       ];
       if (actions.length > 0) await dispatch(client, key, actions);

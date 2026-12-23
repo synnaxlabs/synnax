@@ -12,12 +12,14 @@ package server_test
 import (
 	"context"
 	"net"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/soheilhy/cmux"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/errors"
+	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -26,16 +28,51 @@ var _ = Describe("Server", func() {
 		It("Should keep the configured host and resolve a port bound on 0", func() {
 			s := run(server.Config{
 				Security:  server.SecurityConfig{Insecure: new(true)},
-				Listeners: []server.Listener{{Address: "localhost:0"}},
+				Listeners: []server.Listener{{Address: localhost}},
 				Branches: []server.Branch{
 					&server.SecureHTTPBranch{},
 				},
 			})
 			Expect(s.Addresses()).To(HaveLen(1))
 			addr := s.Addresses()[0]
-			Expect(addr.Host()).To(Equal("localhost"))
-			Expect(addr.Port()).ToNot(BeZero())
-			Expect(MustSucceed(net.Dial("tcp", addr.String())).Close()).To(Succeed())
+			Expect(addr.Host).To(Equal("localhost"))
+			Expect(*addr.Port).ToNot(BeZero())
+			Expect(MustSucceed(net.Dial("tcp", xnet.HostPort(addr, 0))).Close()).
+				To(Succeed())
+		})
+		It(
+			"Should bind every interface and bracket the host for an IPv6 address",
+			func() {
+				s := run(server.Config{
+					Security: server.SecurityConfig{Insecure: new(true)},
+					Listeners: []server.Listener{{
+						Address: xnet.Address{Host: "::1", Port: new(uint16(0))},
+					}},
+				})
+				addr := s.Addresses()[0]
+				Expect(addr.Host).To(Equal("::1"))
+				Expect(xnet.HostPort(addr, 0)).To(Equal("[::1]:" + port(addr)))
+				Expect(MustSucceed(net.Dial("tcp", onLoopback(addr))).Close()).
+					To(Succeed())
+			},
+		)
+	})
+	Describe("Validate", func() {
+		It("Should reject a listener with no port", func() {
+			Expect(server.Open(server.Config{
+				Security: server.SecurityConfig{Insecure: new(true)},
+				Listeners: []server.Listener{
+					{Address: xnet.Address{Host: "localhost"}},
+				},
+			})).Error().To(MatchError(ContainSubstring("address.port: a listener requires a port")))
+		})
+		It("Should reject a listener with no host", func() {
+			Expect(server.Open(server.Config{
+				Security: server.SecurityConfig{Insecure: new(true)},
+				Listeners: []server.Listener{{
+					Address: xnet.Address{Port: new(uint16(0))},
+				}},
+			})).Error().To(MatchError(ContainSubstring("address.host")))
 		})
 	})
 	It("Should end a Branch that parks in Accept when the run ends", func(
@@ -43,7 +80,7 @@ var _ = Describe("Server", func() {
 	) {
 		_, stop := start(server.Config{
 			Security:  server.SecurityConfig{Insecure: new(true)},
-			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Listeners: []server.Listener{{Address: localhost}},
 			Branches:  []server.Branch{&stuckBranch{}},
 		})
 		stop(ctx)
@@ -54,7 +91,7 @@ var _ = Describe("Server", func() {
 		branches := []*closingBranch{newClosingBranch("a"), newClosingBranch("b")}
 		_, stop := start(server.Config{
 			Security:  server.SecurityConfig{Insecure: new(true)},
-			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Listeners: []server.Listener{{Address: localhost}},
 			Branches:  []server.Branch{branches[0], branches[1]},
 		})
 		for _, b := range branches {
@@ -65,10 +102,25 @@ var _ = Describe("Server", func() {
 			Expect(b.closeErr).ToNot(HaveOccurred())
 		}
 	})
+	It("Should stop the Branches at the same time", func(ctx SpecContext) {
+		a, b := make(chan struct{}), make(chan struct{})
+		branches := []*meetingBranch{
+			{stopping: a, other: b},
+			{stopping: b, other: a},
+		}
+		_, stop := start(server.Config{
+			Security:  server.SecurityConfig{Insecure: new(true)},
+			Listeners: []server.Listener{{Address: localhost}},
+			Branches:  []server.Branch{branches[0], branches[1]},
+		})
+		stop(ctx)
+		Expect(branches[0].met).To(BeTrue())
+		Expect(branches[1].met).To(BeTrue())
+	}, SpecTimeout(10*time.Second))
 	It("Should end the run when a Branch fails", func(ctx SpecContext) {
 		s := MustOpenContext(server.Open(server.Config{
 			Security:  server.SecurityConfig{Insecure: new(true)},
-			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Listeners: []server.Listener{{Address: localhost}},
 			Branches:  []server.Branch{&stuckBranch{}, failingBranch{}},
 		}))
 		Expect(s.Run(ctx)).To(MatchError(errBranchFailed))
@@ -78,7 +130,7 @@ var _ = Describe("Server", func() {
 		BeforeEach(func() {
 			cfg = server.Config{
 				Security:  server.SecurityConfig{Insecure: new(true)},
-				Listeners: []server.Listener{{Address: "localhost:0"}},
+				Listeners: []server.Listener{{Address: localhost}},
 				Branches:  []server.Branch{&server.SecureHTTPBranch{}},
 			}
 		})
@@ -100,7 +152,7 @@ var _ = Describe("Server", func() {
 			s := MustSucceed(server.Open(cfg))
 			Expect(s.Close(ctx)).To(Succeed())
 			Expect(s.Run(ctx)).To(MatchError(ContainSubstring("after close")))
-			lis := MustSucceed(net.Listen("tcp", s.Addresses()[0].String()))
+			lis := MustSucceed(net.Listen("tcp", xnet.HostPort(s.Addresses()[0], 0)))
 			Expect(lis.Close()).To(Succeed())
 		})
 	})
@@ -170,6 +222,25 @@ func (*stuckBranch) Serve(_ context.Context, bc server.BranchContext) error {
 }
 
 func (*stuckBranch) Stop(context.Context) {}
+
+// meetingBranch waits in Stop until the Stop of another Branch starts.
+type meetingBranch struct {
+	stuckBranch
+	stopping chan<- struct{}
+	other    <-chan struct{}
+	met      bool
+}
+
+var _ server.Branch = (*meetingBranch)(nil)
+
+func (b *meetingBranch) Stop(ctx context.Context) {
+	close(b.stopping)
+	select {
+	case <-b.other:
+		b.met = true
+	case <-ctx.Done():
+	}
+}
 
 var errBranchFailed = errors.New("branch failed")
 

@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/search"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -55,6 +56,66 @@ var _ = Describe("Service", func() {
 			To(Succeed())
 		return m
 	}
+
+	Describe("Hash", func() {
+		hash := func(
+			ctx context.Context,
+			key master.Key,
+			positioned ...uuid.UUID,
+		) string {
+			GinkgoHelper()
+			h := content.NewHash()
+			Expect(svc.Hash(ctx, tx, &h, key, positioned...)).To(Succeed())
+			return h.Sum()
+		}
+		apply := func(ctx context.Context, key master.Key, path string, value any) {
+			GinkgoHelper()
+			Expect(svc.NewWriter(tx).Apply(ctx, key, master.NewSetAction(
+				master.SetPayload{Path: []string{path}, Value: value},
+			))).To(Succeed())
+		}
+
+		It("Should read the master table", func() {
+			Expect(master.HashedTables()).To(ConsistOf("ethercat_master"))
+		})
+
+		It("Should change with an edit to the interface", func(ctx SpecContext) {
+			m := create(ctx, "eth0")
+			before := hash(ctx, m.Key)
+			apply(ctx, m.Key, "interface", "eth1")
+			Expect(hash(ctx, m.Key)).ToNot(Equal(before))
+		})
+
+		It("Should not change with a rename or a new bus order", func(ctx SpecContext) {
+			m := create(ctx, "eth0")
+			before := hash(ctx, m.Key)
+			apply(ctx, m.Key, "name", "Renamed")
+			apply(ctx, m.Key, "slaves", []uuid.UUID{uuid.New()})
+			Expect(hash(ctx, m.Key)).To(Equal(before))
+		})
+
+		It("Should change when a positioned slave moves on the bus", func(
+			ctx SpecContext,
+		) {
+			m := create(ctx, "eth0")
+			a, b, c := uuid.New(), uuid.New(), uuid.New()
+			apply(ctx, m.Key, "slaves", []uuid.UUID{a, b})
+			before := hash(ctx, m.Key, a)
+			apply(ctx, m.Key, "slaves", []uuid.UUID{a, c, b})
+			Expect(hash(ctx, m.Key, a)).To(Equal(before))
+			apply(ctx, m.Key, "slaves", []uuid.UUID{b, a, c})
+			Expect(hash(ctx, m.Key, a)).ToNot(Equal(before))
+			apply(ctx, m.Key, "slaves", []uuid.UUID{b})
+			Expect(hash(ctx, m.Key, a)).ToNot(Equal(before))
+		})
+
+		It("Should hash every missing master alike", func(ctx SpecContext) {
+			m := create(ctx, "eth0")
+			missing := hash(ctx, uuid.New())
+			Expect(missing).To(Equal(hash(ctx, uuid.New())))
+			Expect(missing).ToNot(Equal(hash(ctx, m.Key)))
+		})
+	})
 
 	Describe("Idempotency", func() {
 		It("Should record the keys of a create in the index", func(ctx SpecContext) {

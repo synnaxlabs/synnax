@@ -152,8 +152,6 @@ const plainReadZSchema = z.object({
     .refine((v) => v !== "00000000-0000-0000-0000-000000000000", "Message is required"),
   /** pointer is the JSON Pointer to the value in the message. */
   pointer: payload.pointerZ.default(""),
-  /** index is the index channel of the channel. */
-  index: channel.keyZ.refine((v) => v !== 0, "Index is required"),
   /** channel is the channel that holds the samples of the value. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });
@@ -173,8 +171,6 @@ const sparkplugReadZSchema = z.object({
   device: z.string().default(""),
   /** tag is the name of the tag. */
   tag: z.string().min(1, "Tag is required"),
-  /** index is the index channel of the channel. */
-  index: channel.keyZ.refine((v) => v !== 0, "Index is required"),
   /** channel is the channel that holds the samples of the tag. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });

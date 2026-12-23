@@ -410,8 +410,6 @@ type Read struct {
 	Message icd.MessageKey `json:"message" msgpack:"message"`
 	// Pointer is the JSON Pointer to the value in the message.
 	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
-	// Index is the index channel of the channel.
-	Index channel.Key `json:"index" msgpack:"index"`
 	// Channel is the channel that holds the samples of the value.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 }
@@ -429,7 +427,6 @@ func (r Read) Validate() error {
 	}
 	v.NonZero("message", r.Message)
 	v.Ternary("pointer", !validatePattern1.MatchString(string(r.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
-	v.NonZero("index", r.Index)
 	v.NonZero("channel", r.Channel)
 	return v.Error()
 }

@@ -117,6 +117,7 @@ type Branch interface {
 	// that the Branch serves.
 	Serve(ctx context.Context, bc BranchContext) error
 	// Stop ends the connections that the Branch still serves after each Serve returns.
-	// ctx bounds a graceful end of those connections.
+	// ctx bounds a graceful end of those connections. The Server stops its Branches at
+	// the same time.
 	Stop(ctx context.Context)
 }

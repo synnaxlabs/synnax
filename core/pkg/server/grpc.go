@@ -14,7 +14,9 @@ import (
 	"context"
 	"time"
 
+	"github.com/synnaxlabs/alamos"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
+	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/keepalive"
@@ -34,6 +36,7 @@ const (
 
 // GRPCBranch is a Branch that serves gRPC traffic.
 type GRPCBranch struct {
+	ins    alamos.Instrumentation
 	server *grpc.Server
 	// Transports is a list of bindable transports that the Branch will serve.
 	Transports []fgrpc.BindableTransport
@@ -52,6 +55,10 @@ type GRPCBranch struct {
 	//
 	// [OPTIONAL] - Defaults to 20 seconds.
 	KeepaliveTimeout time.Duration
+	// ShutdownTimeout bounds how long Stop waits for the calls in flight to return.
+	//
+	// [OPTIONAL] - Defaults to 10 seconds.
+	ShutdownTimeout time.Duration
 }
 
 var _ Branch = (*GRPCBranch)(nil)
@@ -76,8 +83,10 @@ func (g *GRPCBranch) Key() string { return "grpc" }
 
 // Init implements Branch.
 func (g *GRPCBranch) Init(ctx BranchContext) {
+	g.ins = ctx.Instrumentation
 	g.server = grpc.NewServer(
 		g.credentials(ctx),
+		grpc.WaitForHandlers(true),
 		grpc.MaxConcurrentStreams(
 			cmp.Or(g.MaxConcurrentStreams, defaultMaxConcurrentStreams),
 		),
@@ -110,10 +119,24 @@ func (g *GRPCBranch) Serve(_ context.Context, bc BranchContext) error {
 	return g.server.Serve(lis)
 }
 
-// Stop implements Branch.
-func (g *GRPCBranch) Stop(context.Context) {
-	if g.server != nil {
+// Stop implements Branch. It cancels the calls in flight and waits up to
+// ShutdownTimeout for their handlers to return, so that the caller can close what the
+// handlers use, such as the storage that a frame writer syncs as it closes.
+func (g *GRPCBranch) Stop(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(g.ShutdownTimeout, shutdownTimeout))
+	defer cancel()
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
 		g.server.Stop()
+	}()
+	select {
+	case <-stopped:
+	case <-ctx.Done():
+		g.ins.L.Warn(
+			"stopped with grpc calls that did not return in time",
+			zap.Error(ctx.Err()),
+		)
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/arc/symbol"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -60,13 +61,14 @@ type deprecatedFactory struct{ mockFactory }
 func (d *deprecatedFactory) BareNames() []string { return []string{"interval"} }
 
 func newTestConfig(ctx context.Context, nodeType string) node.Config {
+	GinkgoHelper()
 	g := graph.Graph{
 		Nodes:     []graph.Node{{Key: "n1"}},
 		Inputs:    map[string]msgpack.EncodedJSON{"n1": {"type": nodeType}},
 		Functions: []ir.Function{{Key: nodeType}},
 	}
 	analyzed, diagnostics := graph.Analyze(ctx, g, symbol.NewRoot(nil, nil))
-	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+	Expect(diagnostics).To(HaveNoDiagnostics())
 	s := MustSucceed(node.New(analyzed))
 	return node.Config{
 		Node:  ir.Node{Type: nodeType},
@@ -352,7 +354,7 @@ var _ = Describe("Node", func() {
 				Functions: []ir.Function{{Key: "constant"}},
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, nil)
-			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			Expect(diagnostics).To(HaveNoDiagnostics())
 			cfg := node.Config{
 				Node:  irNode,
 				State: MustSucceed(node.New(analyzed)).Node("test"),

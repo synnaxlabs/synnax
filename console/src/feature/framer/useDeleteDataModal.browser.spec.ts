@@ -9,15 +9,12 @@
 
 import type { channel, Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { DataType, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Framer } from "@/feature/framer";
-import {
-  createTestIndexedPair,
-  type TestIndexedPair,
-} from "@/platform/channel/testutil";
 import {
   findButton,
   getSwitch,
@@ -37,14 +34,16 @@ const openModal = async (c: Synnax | null = null): Promise<ModalOpenerHandle<voi
   return handle;
 };
 
-const createWrittenPair = async (): Promise<TestIndexedPair> => {
-  const pair = await createTestIndexedPair(client);
-  const timestamps = SAMPLES.map((i) => TimeStamp.seconds(i));
-  await client.write(TimeStamp.seconds(1), {
-    [pair.index.key]: timestamps,
-    [pair.data.key]: SAMPLES,
+const createWritten = async (): Promise<channel.Channel> => {
+  const data = await client.channels.create({
+    name: uniqueName("data"),
+    dataType: DataType.FLOAT64,
   });
-  return pair;
+  await client.write(TimeStamp.seconds(1), {
+    time: SAMPLES.map((i) => TimeStamp.seconds(i)),
+    [data.key]: SAMPLES,
+  });
+  return data;
 };
 
 const selectChannel = async (name: string): Promise<void> => {
@@ -99,7 +98,7 @@ describe("DeleteModal", () => {
 
   describe("with test client", () => {
     it("should delete the channel's data through the confirm flow", async () => {
-      const { data } = await createWrittenPair();
+      const data = await createWritten();
       const before = await client.read(TimeRange.MAX, data.key);
       expect(before.data.length).toEqual(SAMPLES.length);
 
@@ -114,7 +113,7 @@ describe("DeleteModal", () => {
     });
 
     it("should delete on the shortcut the confirm step advertises", async () => {
-      const { data } = await createWrittenPair();
+      const data = await createWritten();
       await openModal(client);
       await selectChannel(data.name);
       await goToConfirmStep();
@@ -125,7 +124,7 @@ describe("DeleteModal", () => {
     });
 
     it("should preserve the selection and delete nothing when backing out of the confirmation", async () => {
-      const { data } = await createWrittenPair();
+      const data = await createWritten();
       await openModal(client);
       await selectChannel(data.name);
       await goToConfirmStep();

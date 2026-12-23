@@ -325,22 +325,14 @@ var _ = Describe("Relay", func() {
 
 	Describe("Time Range Stamping", func() {
 		It(
-			"Should deliver series stamped with the index's time range",
+			"Should deliver series stamped with the time range of their stamps",
 			func(ctx SpecContext) {
 				node := testutil.NewNode(ctx)
-				idx := channel.Channel{
-					Name:     "stamp_time",
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				}
-				idx = MustSucceed(node.CreateChannels(ctx, []channel.Channel{idx}))[0]
-				data := channel.Channel{
-					Name:       "stamp_data",
-					DataType:   telem.Float32T,
-					LocalIndex: idx.LocalKey,
-				}
-				data = MustSucceed(node.CreateChannels(ctx, []channel.Channel{data}))[0]
-				keys := channel.KeysFromChannels([]channel.Channel{idx, data})
+				data := MustSucceed(node.CreateChannels(ctx, []channel.Channel{{
+					Name:     "stamp_data",
+					DataType: telem.Float32T,
+				}}))[0].Key()
+				keys := channel.Keys{data}
 
 				reader := MustSucceed(node.Framer.NewStreamer(relay.StreamerConfig{
 					Keys:        keys,
@@ -360,7 +352,7 @@ var _ = Describe("Relay", func() {
 					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(
-					keys,
+					channel.Keys{w.Clocks[data], data},
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(10, 11, 12),
 						telem.NewSeriesV[float32](1, 2, 3),

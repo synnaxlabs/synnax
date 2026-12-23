@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/freighter"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/server"
+	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/hpack"
@@ -37,6 +38,10 @@ import (
 
 // http2Preface is the client preface and an empty SETTINGS frame.
 const http2Preface = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\x00\x00\x00\x04\x00\x00\x00\x00\x00"
+
+// passthrough skips the DNS resolver of gRPC, which holds the first call until a TXT
+// query for the host answers or times out.
+const passthrough = "passthrough:///"
 
 // grpcRequest is the client preface and the headers of a gRPC call, with no message.
 func grpcRequest() []byte {
@@ -73,10 +78,38 @@ func (t healthTransport) BindTo(reg grpc.ServiceRegistrar) {
 	healthpb.RegisterHealthServer(reg, t.Server)
 }
 
+// lingeringTransport serves a health service whose Watch closes canceled once its
+// context ends, and then returns only once release closes.
+type lingeringTransport struct {
+	healthpb.UnimplementedHealthServer
+	canceled, release chan struct{}
+}
+
+func (*lingeringTransport) Use(...freighter.Middleware) {}
+
+func (*lingeringTransport) Report() alamos.Report { return nil }
+
+func (t *lingeringTransport) BindTo(reg grpc.ServiceRegistrar) {
+	healthpb.RegisterHealthServer(reg, t)
+}
+
+func (t *lingeringTransport) Watch(
+	_ *healthpb.HealthCheckRequest,
+	stream healthpb.Health_WatchServer,
+) error {
+	if err := stream.Send(&healthpb.HealthCheckResponse{}); err != nil {
+		return err
+	}
+	<-stream.Context().Done()
+	close(t.canceled)
+	<-t.release
+	return stream.Context().Err()
+}
+
 var _ = Describe("gRPC", func() {
 	It("Should start a gRPC server", func(ctx SpecContext) {
 		_, stop := start(server.Config{
-			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Listeners: []server.Listener{{Address: localhost}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Branches:  []server.Branch{&server.GRPCBranch{}},
 		})
@@ -87,7 +120,7 @@ var _ = Describe("gRPC", func() {
 		ctx SpecContext,
 	) {
 		b := run(server.Config{
-			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Listeners: []server.Listener{{Address: localhost}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Branches: []server.Branch{&server.GRPCBranch{
 				Transports: []fgrpc.BindableTransport{
@@ -97,7 +130,7 @@ var _ = Describe("gRPC", func() {
 			}},
 		})
 		conn := MustSucceed(grpc.NewClient(
-			b.Addresses()[0].String(),
+			passthrough+xnet.HostPort(b.Addresses()[0], 0),
 			grpc.WithTransportCredentials(insecure.NewCredentials()),
 		))
 		DeferCleanup(conn.Close)
@@ -121,16 +154,85 @@ var _ = Describe("gRPC", func() {
 		Expect(watch(ctx)).To(Succeed())
 	})
 
+	Describe("Close with a call in flight", func() {
+		var transport *lingeringTransport
+		// open serves transport, opens a call on it, and ends the run.
+		open := func(ctx context.Context, timeout time.Duration) *server.Server {
+			GinkgoHelper()
+			transport = &lingeringTransport{
+				canceled: make(chan struct{}),
+				release:  make(chan struct{}),
+			}
+			b := MustOpenContext(server.Open(server.Config{
+				Listeners: []server.Listener{{Address: localhost}},
+				Security:  server.SecurityConfig{Insecure: new(true)},
+				Branches: []server.Branch{&server.GRPCBranch{
+					Transports:      []fgrpc.BindableTransport{transport},
+					ShutdownTimeout: timeout,
+				}},
+			}))
+			stopRun := StartRun(b.Run)
+			conn := MustSucceed(grpc.NewClient(
+				passthrough+xnet.HostPort(b.Addresses()[0], 0),
+				grpc.WithTransportCredentials(insecure.NewCredentials()),
+			))
+			DeferCleanup(conn.Close)
+			stream := MustSucceed(
+				healthpb.NewHealthClient(conn).
+					Watch(ctx, &healthpb.HealthCheckRequest{}),
+			)
+			MustSucceed(stream.Recv())
+			stopRun()
+			return b
+		}
+		// startClose starts to close b and waits until the call is canceled. It returns
+		// a channel that receives the result of the close.
+		startClose := func(ctx context.Context, b *server.Server) chan error {
+			GinkgoHelper()
+			closed := make(chan error, 1)
+			go func() { closed <- b.Close(ctx) }()
+			Eventually(transport.canceled).Should(BeClosed())
+			return closed
+		}
+
+		It("Should return only once the handler returns", func(ctx SpecContext) {
+			closed := startClose(ctx, open(ctx, 0))
+			Consistently(closed, 250*time.Millisecond).ShouldNot(Receive())
+			close(transport.release)
+			Eventually(closed).Should(Receive(Succeed()))
+		})
+
+		It("Should not wait past ShutdownTimeout for the handler", func(
+			ctx SpecContext,
+		) {
+			closed := startClose(ctx, open(ctx, 50*time.Millisecond))
+			DeferCleanup(func() { close(transport.release) })
+			Eventually(closed).Should(Receive(Succeed()))
+		})
+
+		It("Should not wait past the end of its context for the handler", func(
+			ctx SpecContext,
+		) {
+			b := open(ctx, time.Hour)
+			DeferCleanup(func() { close(transport.release) })
+			closeCtx, cancel := context.WithCancel(ctx)
+			closed := startClose(closeCtx, b)
+			Expect(closed).ToNot(Receive())
+			cancel()
+			Eventually(closed).Should(Receive(Succeed()))
+		})
+	})
+
 	It("Should close a connection that stops answering pings", func() {
 		b := run(server.Config{
-			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Listeners: []server.Listener{{Address: localhost}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Branches: []server.Branch{&server.GRPCBranch{
 				KeepaliveTime:    time.Second,
 				KeepaliveTimeout: 100 * time.Millisecond,
 			}},
 		})
-		conn := MustSucceed(net.Dial("tcp", b.Addresses()[0].String()))
+		conn := MustSucceed(net.Dial("tcp", xnet.HostPort(b.Addresses()[0], 0)))
 		DeferCleanup(conn.Close)
 		// The headers of a gRPC call, then silence: the client reads the Core's pings
 		// but never acknowledges them.
@@ -148,33 +250,37 @@ var _ = Describe("gRPC", func() {
 // The keepalive specs share one Core with the default keepalive settings, so their
 // waits of 35 and 45 seconds overlap.
 var _ = Describe("gRPC keepalive defaults", Ordered, ContinueOnFailure, func() {
+	type silentConn struct {
+		opened time.Time
+		closed chan time.Time
+	}
 	var (
 		started      time.Time
-		closed       chan time.Time
-		unmatched    chan time.Time
-		secureSilent chan time.Time
+		silent       silentConn
+		unmatched    silentConn
+		secureSilent silentConn
 		healthSrv    *health.Server
 		stream       healthpb.Health_WatchClient
 	)
-	// openSilent opens a connection that writes b, reads until the Core closes it, and
-	// then sends the time it closed.
-	openSilent := func(addr string, b []byte) chan time.Time {
+	// openSilent opens a connection that writes b, and reads until the Core closes it.
+	openSilent := func(addr string, b []byte) silentConn {
 		GinkgoHelper()
 		conn := MustSucceed(net.Dial("tcp", addr))
 		DeferCleanup(conn.Close)
 		MustSucceed(conn.Write(b))
-		Expect(conn.SetReadDeadline(time.Now().Add(time.Minute))).To(Succeed())
+		opened := time.Now()
+		Expect(conn.SetReadDeadline(opened.Add(time.Minute))).To(Succeed())
 		closed := make(chan time.Time, 1)
 		go func() {
 			defer GinkgoRecover()
 			MustSucceed(io.Copy(io.Discard, conn))
 			closed <- time.Now()
 		}()
-		return closed
+		return silentConn{opened: opened, closed: closed}
 	}
-	// openSilentTLS opens a TLS connection that writes b, reads until the Core closes
-	// it, and then sends the time it closed.
-	openSilentTLS := func(addr string, anchors *x509.CertPool, b []byte) chan time.Time {
+	// openSilentTLS opens a TLS connection that writes b, and reads until the Core
+	// closes it.
+	openSilentTLS := func(addr string, anchors *x509.CertPool, b []byte) silentConn {
 		GinkgoHelper()
 		conn := MustSucceed(tls.Dial("tcp", addr, &tls.Config{
 			RootCAs:    anchors,
@@ -182,7 +288,8 @@ var _ = Describe("gRPC keepalive defaults", Ordered, ContinueOnFailure, func() {
 		}))
 		DeferCleanup(conn.Close)
 		MustSucceed(conn.Write(b))
-		Expect(conn.SetReadDeadline(time.Now().Add(time.Minute))).To(Succeed())
+		opened := time.Now()
+		Expect(conn.SetReadDeadline(opened.Add(time.Minute))).To(Succeed())
 		closed := make(chan time.Time, 1)
 		go func() {
 			defer GinkgoRecover()
@@ -190,22 +297,22 @@ var _ = Describe("gRPC keepalive defaults", Ordered, ContinueOnFailure, func() {
 				To(Or(Succeed(), Not(MatchError(os.ErrDeadlineExceeded))))
 			closed <- time.Now()
 		}()
-		return closed
+		return silentConn{opened: opened, closed: closed}
 	}
-	// expectClosedAt35s expects the connection to close 35 seconds after started.
-	expectClosedAt35s := func(closed chan time.Time) {
+	// expectClosedAt35s expects the connection to close 35 seconds after it opened.
+	expectClosedAt35s := func(conn silentConn) {
 		GinkgoHelper()
 		var at time.Time
-		Eventually(closed, time.Until(started.Add(45*time.Second))).
+		Eventually(conn.closed, time.Until(conn.opened.Add(45*time.Second))).
 			Should(Receive(&at))
-		Expect(at).To(BeTemporally("~", started.Add(35*time.Second), 5*time.Second))
+		Expect(at).To(BeTemporally("~", conn.opened.Add(35*time.Second), 5*time.Second))
 	}
 
 	BeforeAll(func() {
 		ShouldNotLeakGoroutines()
 		healthSrv = health.NewServer()
 		b := run(server.Config{
-			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Listeners: []server.Listener{{Address: localhost}},
 			Security:  server.SecurityConfig{Insecure: new(true)},
 			Branches: []server.Branch{&server.GRPCBranch{
 				Transports: []fgrpc.BindableTransport{
@@ -213,15 +320,15 @@ var _ = Describe("gRPC keepalive defaults", Ordered, ContinueOnFailure, func() {
 				},
 			}},
 		})
-		closed = openSilent(b.Addresses()[0].String(), grpcRequest())
-		unmatched = openSilent(b.Addresses()[0].String(), []byte(http2Preface))
+		silent = openSilent(xnet.HostPort(b.Addresses()[0], 0), grpcRequest())
+		unmatched = openSilent(xnet.HostPort(b.Addresses()[0], 0), []byte(http2Preface))
 		secureAddr, anchors := serveSecure(
 			&server.GRPCBranch{},
 			&server.SecureHTTPBranch{},
 		)
 		secureSilent = openSilentTLS(secureAddr, anchors, []byte(http2Preface))
 		conn := MustSucceed(grpc.NewClient(
-			b.Addresses()[0].String(),
+			passthrough+xnet.HostPort(b.Addresses()[0], 0),
 			grpc.WithTransportCredentials(insecure.NewCredentials()),
 			grpc.WithKeepaliveParams(keepalive.ClientParameters{
 				Time:    10 * time.Second,
@@ -243,7 +350,7 @@ var _ = Describe("gRPC keepalive defaults", Ordered, ContinueOnFailure, func() {
 		SpecContext,
 	) {
 		// The Core pings after 15 s with no frame, and closes 20 s later.
-		expectClosedAt35s(closed)
+		expectClosedAt35s(silent)
 	}, SpecTimeout(time.Minute))
 
 	It("Should close a connection that sends no headers 35 seconds after it opens",

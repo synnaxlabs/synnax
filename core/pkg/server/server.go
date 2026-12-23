@@ -23,11 +23,11 @@ import (
 	"github.com/samber/lo"
 	"github.com/soheilhy/cmux"
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/fault"
 	"github.com/synnaxlabs/x/lifetime"
+	xnet "github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/validate"
@@ -37,8 +37,9 @@ import (
 // Listener is a single address the Server binds to. Every Listener serves the full set
 // of Branches; each may present its own TLS certificate.
 type Listener struct {
-	// Address is the address the Listener binds to.
-	Address address.Address
+	// Address is the address the Listener binds to. Its port is required, and port 0
+	// binds a port that the operating system chooses.
+	Address xnet.Address
 	// TLS is the TLS configuration served on this Listener. It is nil in insecure mode.
 	TLS *tls.Config
 	// Loopback binds the Listener to the loopback interface only. A Listener with the
@@ -59,15 +60,16 @@ const (
 // bindsIPv6Loopback reports whether the Listener also binds the IPv6 loopback
 // interface.
 func (l Listener) bindsIPv6Loopback() bool {
-	return l.Loopback && l.Address.Host() == "localhost"
+	return l.Loopback && l.Address.Host == "localhost"
 }
 
 // bindAddress returns the address the Listener passes to net.Listen.
 func (l Listener) bindAddress() string {
+	var host string
 	if l.Loopback {
-		return loopbackHost + l.Address.PortString()
+		host = loopbackHost
 	}
-	return l.Address.PortString()
+	return xnet.HostPort(xnet.Address{Host: host, Port: l.Address.Port}, 0)
 }
 
 // Config is the configuration for a Server.
@@ -92,9 +94,9 @@ type Config struct {
 // Report implements the alamos.ReportProvider interface.
 func (c Config) Report() alamos.Report {
 	base := c.Security.Report()
-	addrs := make([]address.Address, len(c.Listeners))
+	addrs := make([]string, len(c.Listeners))
 	for i, l := range c.Listeners {
-		addrs[i] = l.Address
+		addrs[i] = xnet.HostPort(l.Address, 0)
 	}
 	base["listen_addresses"] = addrs
 	base["branches"] = branchKeys(c.Branches)
@@ -149,7 +151,9 @@ func (c Config) Validate() error {
 	v := validate.New()
 	v.NotEmptySlice("listeners", c.Listeners)
 	for i, l := range c.Listeners {
-		v.NotEmptyString(fmt.Sprintf("listeners[%d].address", i), l.Address)
+		field := fmt.Sprintf("listeners[%d].address", i)
+		v.NotEmptyString(field+".host", l.Address.Host)
+		v.Ternary(field+".port", l.Address.Port == nil, "a listener requires a port")
 	}
 	return v.Error()
 }
@@ -164,7 +168,7 @@ type Server struct {
 	// more than one.
 	bound []boundListener
 	// addresses holds the resolved address of each Listener, in configuration order.
-	addresses []address.Address
+	addresses []xnet.Address
 }
 
 // boundListener is a socket that a Listener bound.
@@ -193,7 +197,7 @@ func (s *Server) bind() error {
 	s.L.Debug("config", s.Report().ZapFields()...)
 	s.initBranches()
 	s.bound = make([]boundListener, 0, len(s.Listeners))
-	s.addresses = make([]address.Address, 0, len(s.Listeners))
+	s.addresses = make([]xnet.Address, 0, len(s.Listeners))
 	for _, l := range s.Listeners {
 		bound, err := net.Listen("tcp", l.bindAddress())
 		if err != nil {
@@ -205,12 +209,10 @@ func (s *Server) bind() error {
 		if !ok {
 			panic(fmt.Sprintf("listener address is a %T", lis.Addr()))
 		}
-		s.addresses = append(
-			s.addresses,
-			address.Address(
-				net.JoinHostPort(l.Address.Host(), strconv.Itoa(tcpAddr.Port)),
-			),
-		)
+		s.addresses = append(s.addresses, xnet.Address{
+			Host: l.Address.Host,
+			Port: new(uint16(tcpAddr.Port)),
+		})
 		if l.bindsIPv6Loopback() {
 			s.bindIPv6Loopback(l, tcpAddr.Port)
 		}
@@ -227,7 +229,7 @@ func (s *Server) bindIPv6Loopback(l Listener, port int) {
 	if err != nil {
 		s.L.Warn(
 			"failed to bind the IPv6 loopback interface, serving IPv4 only",
-			zap.String("listener", l.Address.String()),
+			zap.String("listener", xnet.HostPort(l.Address, 0)),
 			zap.Error(err),
 		)
 		return
@@ -281,20 +283,24 @@ func (s *Server) serve(sCtx signal.Context, l Listener, lis net.Listener) {
 // Addresses returns the address each Listener bound to, in configuration order. A
 // Listener configured with port 0 binds to a port the operating system chooses, so its
 // resolved address is only available here.
-func (s *Server) Addresses() []address.Address { return s.addresses }
+func (s *Server) Addresses() []xnet.Address { return s.addresses }
 
 // Close ends the connections that the Branches still serve, and releases the bound
-// sockets. ctx bounds the graceful end of the connections. Call Close after Run
-// returns: while Run runs, Close returns an error and closes nothing. Calls after the
-// first do nothing.
+// sockets. It stops the Branches at the same time, and ctx bounds the graceful end of
+// their connections. Call Close after Run returns: while Run runs, Close returns an
+// error and closes nothing. Calls after the first do nothing.
 func (s *Server) Close(ctx context.Context) error {
 	first, err := s.guard.Close()
 	if err != nil || !first {
 		return err
 	}
+	// The slowest Branch bounds the drain, so it leaves the rest of the time of ctx to
+	// the layers that close after the server.
+	var wg sync.WaitGroup
 	for _, b := range s.Branches {
-		b.Stop(ctx)
+		wg.Go(func() { b.Stop(ctx) })
 	}
+	wg.Wait()
 	return s.closeListeners()
 }
 
@@ -344,7 +350,7 @@ func (s *Server) serveSecure(sCtx signal.Context, l Listener, root cmux.CMux) er
 	sCtx.Go(func(ctx context.Context) error {
 		return filterCloserError(secure.Serve())
 	},
-		signal.WithKey("secure_mux_"+l.Address.String()),
+		signal.WithKey("secure_mux_"+xnet.HostPort(l.Address, 0)),
 		signal.RecoverWithErrOnPanic(),
 		signal.CancelOnFail(),
 	)
@@ -352,7 +358,7 @@ func (s *Server) serveSecure(sCtx signal.Context, l Listener, root cmux.CMux) er
 	sCtx.Go(func(ctx context.Context) error {
 		return filterCloserError(insecure.Serve())
 	},
-		signal.WithKey("insecure_mux_"+l.Address.String()),
+		signal.WithKey("insecure_mux_"+xnet.HostPort(l.Address, 0)),
 		signal.RecoverWithErrOnPanic(),
 		signal.CancelOnFail(),
 	)
@@ -387,7 +393,7 @@ func (s *Server) startBranches(
 
 	s.L.Debug(
 		"starting branches",
-		zap.String("listener", l.Address.String()),
+		zap.String("listener", xnet.HostPort(l.Address, 0)),
 		zap.Strings("branches", branchKeys(branches)),
 		zap.Bool("insecure_mux", insecureMux),
 	)
@@ -417,7 +423,7 @@ func (s *Server) startBranches(
 		bc.Lis = listeners[i]
 		sCtx.Go(func(ctx context.Context) error {
 			return filterCloserError(b.Serve(ctx, bc))
-		}, signal.WithKey(b.Key()+"_"+l.Address.String()), signal.CancelOnFail())
+		}, signal.WithKey(b.Key()+"_"+xnet.HostPort(l.Address, 0)), signal.CancelOnFail())
 	}
 }
 
@@ -442,7 +448,7 @@ func (s *Server) baseBranchContext(l Listener) BranchContext {
 		Instrumentation: s.Instrumentation,
 		Debug:           *s.Debug,
 		Security:        s.Security,
-		ServerName:      l.Address.Host(),
+		ServerName:      l.Address.Host,
 		TLS:             l.TLS,
 		FaultGuard:      s.FaultGuard,
 	}

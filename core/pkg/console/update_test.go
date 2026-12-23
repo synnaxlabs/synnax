@@ -125,10 +125,10 @@ var _ = Describe("Update", func() {
 		return cons
 	}
 
-	get := func(app http.Handler, host, path string) *http.Response {
+	get := func(app http.Handler, path string) response {
 		GinkgoHelper()
 		req := httptest.NewRequest(http.MethodGet, path, nil)
-		req.Host = host
+		req.Host = "synnax.example.com"
 		return serve(app, req)
 	}
 
@@ -312,7 +312,6 @@ var _ = Describe("Update", func() {
 		It("Should keep the manifest out of the browser cache", func() {
 			res := get(
 				open(updateFS, false),
-				"synnax.example.com",
 				"/console/update/latest.json",
 			)
 			Expect(res.StatusCode).To(Equal(http.StatusOK))
@@ -327,7 +326,6 @@ var _ = Describe("Update", func() {
 			func(name string) {
 				res := get(
 					open(updateFS, false),
-					"synnax.example.com",
 					"/console/update/"+name,
 				)
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
@@ -344,7 +342,6 @@ var _ = Describe("Update", func() {
 			func(name string) {
 				res := get(
 					open(updateFS, false),
-					"synnax.example.com",
 					"/console/update/"+name,
 				)
 				Expect(res.StatusCode).To(Equal(http.StatusNotFound))
@@ -362,9 +359,9 @@ var _ = Describe("Update", func() {
 				fsys[name] = updateFS[name]
 			}
 			app := open(fsys, false)
-			manifestRes := get(app, "synnax.example.com", "/console/update/latest.json")
+			manifestRes := get(app, "/console/update/latest.json")
 			Expect(manifestRes.StatusCode).To(Equal(http.StatusNotFound))
-			fileRes := get(app, "synnax.example.com", "/console/update/"+appFile)
+			fileRes := get(app, "/console/update/"+appFile)
 			Expect(fileRes.StatusCode).To(Equal(http.StatusNotFound))
 		},
 		Entry("with no files"),

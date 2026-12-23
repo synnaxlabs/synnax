@@ -15,6 +15,7 @@ import (
 	"slices"
 
 	"github.com/antlr4-go/antlr/v4"
+	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/x/diagnostics"
@@ -23,8 +24,9 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
-// Reference is a name in Arc text that can name a channel: a bare identifier or a
-// dotted sequence of identifiers, in code or in a placeholder of a format string.
+// Reference is a name in Arc text that can name a channel: a bare identifier, a dotted
+// sequence of identifiers, or a quoted path, in code or in a placeholder of a format
+// string.
 type Reference struct {
 	// Name is the name that the reference holds.
 	Name parser.Name
@@ -36,6 +38,27 @@ type Reference struct {
 	Line int
 	// Column is the column of Start in runes, counted from 0.
 	Column int
+	// literal holds the flags of the format string around the reference, or nil in
+	// code.
+	literal *literal.StringFlags
+}
+
+// edit returns the edit that makes r name the channel at path. A quoted reference stays
+// quoted, and any other gets quotes when parser.ChannelText gives them. taken holds the
+// text that a symbol other than a channel takes. edit returns false when r is in a raw
+// format string that cannot hold the text.
+func (r Reference) edit(path string, taken func(string) bool) (Edit, bool) {
+	text := parser.QuotePath(path)
+	if !r.Name.Quoted {
+		text = parser.ChannelText(path, taken)
+	}
+	if r.literal != nil {
+		var ok bool
+		if text, ok = r.literal.EscapePlaceholder(text); !ok {
+			return Edit{}, false
+		}
+	}
+	return Edit{Start: r.Start, End: r.End, Text: text}, true
 }
 
 // References returns the references of src, lexed with cfg, in the order of the text.
@@ -47,8 +70,11 @@ func References(src string, cfg parser.Config) []Reference {
 	lexer.RemoveErrorListeners()
 	code := lexer.GetAllTokens()
 	refs := references(code, ImportNames(code))
-	for _, inner := range Placeholders(code, cfg) {
-		refs = append(refs, references(inner, make(set.Set[int]))...)
+	for _, holder := range Placeholders(code, cfg) {
+		for _, ref := range references(holder.Tokens, make(set.Set[int])) {
+			ref.literal = &holder.Literal
+			refs = append(refs, ref)
+		}
 	}
 	slices.SortFunc(
 		refs,
@@ -67,7 +93,7 @@ func references(tokens []antlr.Token, skip set.Set[int]) []Reference {
 	}
 	var refs []Reference
 	for _, n := range names(tokens, skip) {
-		if n.Name.Callee {
+		if n.Name.Callee && !n.Name.Quoted {
 			continue
 		}
 		first, last := tokens[n.Idents[0]], tokens[n.Idents[len(n.Idents)-1]]
@@ -103,15 +129,8 @@ func readsSymbol(tokens []antlr.Token, i int) bool {
 	}
 	switch next.GetTokenType() {
 	case parser.ArcLexerASSIGN:
-		switch prev.GetTokenType() {
-		case parser.ArcLexerLPAREN:
-			return false
-		case parser.ArcLexerCOMMA:
-			// A comma also splits the items of a stage body, where the name is the
-			// target of an assignment.
-			return opener(tokens, i) != parser.ArcLexerLPAREN
-		}
-		return true
+		_, argument := ArgumentCallee(tokens, i)
+		return !argument
 	case parser.ArcLexerCOLON:
 		return !slices.Contains(
 			[]int{parser.ArcLexerLBRACE, parser.ArcLexerCOMMA},
@@ -121,14 +140,13 @@ func readsSymbol(tokens []antlr.Token, i int) bool {
 	return true
 }
 
-// EditPaths returns an edit for each reference of src that to gives new text, in the
-// order of the text, and the references whose new text Arc would not read as a channel
-// there. scopeAt returns the scope at a line and a column, and parsed reports whether
-// src parses. For text that does not parse, scopeAt returns a root that holds only the
-// channel resolver, and only the segments of each new text are checked. to takes a
-// reference and the channel that it binds, or nil when no symbol takes it, and returns
-// the new text of the reference, or false for none. EditPaths returns the error of a
-// lookup that fails.
+// EditPaths returns an edit for each reference of src that to gives a new path, in the
+// order of the text, and the references that Reference.Edit refuses. scopeAt returns
+// the scope at a line and a column, and parsed reports whether src parses. For text
+// that does not parse, scopeAt returns a root that holds only the channel resolver, and
+// no symbol takes a new path. to takes a reference and the channel that it binds, or
+// nil when no symbol takes it, and returns the new path of the reference, or false for
+// none. EditPaths returns the error of a lookup that fails.
 func EditPaths(
 	ctx context.Context,
 	src string,
@@ -158,12 +176,12 @@ func EditPaths(
 		if !parsed {
 			taken = func(string) bool { return false }
 		}
-		text, ok := parser.ChannelText(next, cfg, taken)
+		edit, ok := ref.edit(next, taken)
 		if !ok {
 			refused = append(refused, ref)
 			continue
 		}
-		edits = append(edits, Edit{Start: ref.Start, End: ref.End, Text: text})
+		edits = append(edits, edit)
 	}
 	return edits, refused, nil
 }
@@ -192,22 +210,4 @@ func Bind(
 		return nil, false, nil
 	}
 	return nil, false, err
-}
-
-// opener returns the type of the innermost bracket that is open at i, or 0 when none
-// is.
-func opener(tokens []antlr.Token, i int) int {
-	depth := 0
-	for j := i - 1; j >= 0; j-- {
-		switch tokens[j].GetTokenType() {
-		case parser.ArcLexerRPAREN, parser.ArcLexerRBRACE, parser.ArcLexerRBRACKET:
-			depth++
-		case parser.ArcLexerLPAREN, parser.ArcLexerLBRACE, parser.ArcLexerLBRACKET:
-			if depth == 0 {
-				return tokens[j].GetTokenType()
-			}
-			depth--
-		}
-	}
-	return 0
 }

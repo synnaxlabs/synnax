@@ -26,9 +26,14 @@ import (
 // subscriber is a streamer's connection to the delta.
 type subscriber struct {
 	responses chan Response
-	// accepts reports whether the streamer wants a response. It runs on the delta's
-	// goroutine, so it must be safe to call concurrently with the streamer.
-	accepts func(Response) bool
+	// accepts reports whether the streamer wants a response, and returns it with the
+	// fields that only the streamer reads set. It runs on the delta's goroutine, so it
+	// must be safe to call concurrently with the streamer. It takes and returns the
+	// response by value, since a pointer through a func value moves it to the heap.
+	accepts func(Response) (Response, bool)
+	// onDrop receives each response that accepts took and the buffer had no room for.
+	// It runs on the delta's goroutine, as accepts does.
+	onDrop func(Response)
 	// missed receives a value for each dropped response when missedRequested is true.
 	// It holds one value, so drops that the streamer has not seen yet share one value.
 	missed          chan struct{}
@@ -39,6 +44,10 @@ type subscriber struct {
 	// dropped is true once disconnectAll closes responses. Only the delta goroutine
 	// reads or writes it, and a delta restarted after a panic runs on the same one.
 	dropped bool
+	// replaced is true once the delta closes responses because the streamer was
+	// replaced. Only the delta goroutine writes it. The receiver of responses may read
+	// it once they close.
+	replaced bool
 	// sent counts the responses the delta has put in responses. Only the delta
 	// goroutine reads or writes it.
 	sent uint64
@@ -134,15 +143,24 @@ func (s *subscriber) takeMissed(
 type delta struct {
 	confluence.AbstractUnarySink[Response]
 	ins            alamos.Instrumentation
-	connections    chan *subscriber
+	connections    chan connection
 	disconnections chan *subscriber
 	subscribers    []*subscriber
+}
+
+// connection asks the delta to connect a subscriber of a streamer.
+type connection struct {
+	sub      *subscriber
+	streamer *streamer
+	// replaces holds the streamers that get no response after the connection. Each
+	// response goes to them or to the new subscriber, never to both.
+	replaces []*streamer
 }
 
 func newDelta(ins alamos.Instrumentation) *delta {
 	return &delta{
 		ins:            ins,
-		connections:    make(chan *subscriber),
+		connections:    make(chan connection),
 		disconnections: make(chan *subscriber),
 	}
 }
@@ -155,8 +173,8 @@ func (d *delta) Flow(ctx signal.Context, opts ...confluence.Option) {
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
-			case s := <-d.connections:
-				d.subscribers = append(d.subscribers, s)
+			case c := <-d.connections:
+				d.connect(c)
 			case s := <-d.disconnections:
 				d.disconnect(s)
 			case res, ok := <-d.In.Outlet():
@@ -171,18 +189,20 @@ func (d *delta) Flow(ctx signal.Context, opts ...confluence.Option) {
 
 func (d *delta) send(res Response) {
 	for _, s := range d.subscribers {
-		if !s.accepts(res) {
+		out, ok := s.accepts(res)
+		if !ok {
 			continue
 		}
 		if len(s.responses) == 0 {
 			s.dropping = false
 		}
 		select {
-		case s.responses <- res:
+		case s.responses <- out:
 			s.sent++
 		default:
+			s.onDrop(out)
 			if s.missedRequested {
-				s.recordDrop(res)
+				s.recordDrop(out)
 			}
 			if !s.dropping {
 				s.dropping = true
@@ -195,10 +215,32 @@ func (d *delta) send(res Response) {
 	}
 }
 
+func (d *delta) connect(c connection) {
+	if c.streamer.replaced {
+		// The streamer was replaced before it connected, or while it restarted.
+		c.sub.replaced = true
+		close(c.sub.responses)
+		return
+	}
+	for _, old := range c.replaces {
+		old.replaced = true
+		if i := slices.Index(d.subscribers, old.sub); i != -1 {
+			d.subscribers = slices.Delete(d.subscribers, i, i+1)
+			old.sub.replaced = true
+			close(old.sub.responses)
+		}
+	}
+	if len(c.replaces) > 0 {
+		c.streamer.takeOwed(c.replaces)
+	}
+	c.streamer.sub = c.sub
+	d.subscribers = append(d.subscribers, c.sub)
+}
+
 func (d *delta) disconnect(s *subscriber) {
 	i := slices.Index(d.subscribers, s)
 	if i == -1 {
-		if s.dropped {
+		if s.dropped || s.replaced {
 			return
 		}
 		d.ins.L.DPanic(fmt.Sprintf(

@@ -12,8 +12,7 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
-from synnax import group as group_, project as project_, user as user_
-from synnax.group import member as group_member
+from synnax import project as project_, user as user_
 from synnax.panel import actions_gen
 from synnax.panel.types_gen import (
     Cursor,
@@ -91,15 +90,6 @@ class Client:
             "/panel/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
 
-    def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
-        """Moves panels into a group, or out of their group when group is None.
-
-        :param keys: The key of the record to move, or a list of keys.
-        :param group: The key of the group to move the panels into.
-        :raises ValidationError: If the group does not exist.
-        """
-        group_member.set_group(self._client, "/panel/dispatch", keys, group)
-
     def rename(self, key: Key, name: str) -> None:
         """Rename a panel.
 
@@ -131,8 +121,6 @@ class Client:
         *,
         key: Key,
         projects: project_.Key | list[project_.Key] = ...,
-        groups: group_.Key | list[group_.Key] = ...,
-        grouped: bool = ...,
         owners: user_.Key | list[user_.Key] = ...,
         owned: bool = ...,
         and_: list[WhereInput] = ...,
@@ -149,8 +137,6 @@ class Client:
         *,
         key: filter.SetInput[Key] = ...,
         projects: project_.Key | list[project_.Key] = ...,
-        groups: group_.Key | list[group_.Key] = ...,
-        grouped: bool = ...,
         owners: user_.Key | list[user_.Key] = ...,
         owned: bool = ...,
         and_: list[WhereInput] = ...,
@@ -168,8 +154,6 @@ class Client:
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
         projects: project_.Key | list[project_.Key] = ...,
-        groups: group_.Key | list[group_.Key] = ...,
-        grouped: bool = ...,
         owners: user_.Key | list[user_.Key] = ...,
         owned: bool = ...,
         and_: list[WhereInput] = ...,
@@ -208,9 +192,6 @@ class Client:
         :param where: A filter tree that the panels must also match.
         :param keys: Keeps panels with one of these keys.
         :param projects: Keeps the panels owned by any of these projects.
-        :param groups: Keeps panels in any of these groups.
-        :param grouped: Keeps only panels in a group when True, and only panels in no
-            group when False.
         :param owners: Keeps the drafts of any of these users.
         :param owned: Keeps only drafts when True, and only shared panels when False.
         :param search_term: A fuzzy search term matched against panel names.
