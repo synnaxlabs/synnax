@@ -86,7 +86,7 @@ class Run:
 
     dead: list[Function]
     compiled: set[str]
-    """The files the run compiled, relative to the repository."""
+    """The files the programs of the run compile, relative to the repository."""
     listed: set[str]
     """The files of the module's own packages, relative to the repository."""
 
@@ -165,17 +165,18 @@ def analyze(root: Path, module: str, build: Build, deadcode: Path) -> Run:
     if roots:
         patterns.append(f"./{roots.name}")
     try:
-        if not go("go", "list", tags, "-f", MAINS, *patterns).strip():
+        mains = go("go", "list", tags, "-f", MAINS, *patterns).split()
+        if not mains:
             # deadcode fails with no main package. Other modules' runs cover the code.
             return Run(dead=[], compiled=set(), listed=listed)
         return Run(
             dead=parse_dead(
-                go(str(deadcode), "-json", tags, "-filter", FILTER, *patterns),
+                go(str(deadcode), "-json", tags, "-filter", FILTER, *mains),
                 root,
                 module,
             ),
             compiled=parse_compiled(
-                go("go", "list", "-deps", tags, "-f", FILES, *patterns), root
+                go("go", "list", "-deps", tags, "-f", FILES, *mains), root
             ),
             listed=listed,
         )

@@ -38,6 +38,9 @@ if [ "$1" = install ]; then
   chmod +x "$GOBIN/deadcode"
 elif [[ "$*" == *'.Name'* ]]; then
   cat mains.txt 2>/dev/null || echo ex.com/main
+  for roots in _deadcoderoots*/; do
+    [ ! -d "$roots" ] || echo "ex.com/${{roots%/}}"
+  done
 elif [[ "$*" == *-deps* ]]; then
   echo "$GOOS go $*" >> ../calls.txt
   cat "compiled-$GOOS.txt" 2>/dev/null || cat compiled.txt
@@ -244,11 +247,11 @@ class TestMain:
         run(tmp_path)
         calls = (tmp_path / "calls.txt").read_text().splitlines()
         assert calls[:4] == [
-            "linux deadcode -json -tags= -filter ^github\\.com/synnaxlabs/ ./...",
-            f"linux go list -deps -tags= -f {FILES} ./...",
+            "linux deadcode -json -tags= -filter ^github\\.com/synnaxlabs/ ex.com/main",
+            f"linux go list -deps -tags= -f {FILES} ex.com/main",
             "windows deadcode -json -tags=invariants -filter "
-            "^github\\.com/synnaxlabs/ ./...",
-            f"windows go list -deps -tags=invariants -f {FILES} ./...",
+            "^github\\.com/synnaxlabs/ ex.com/main",
+            f"windows go list -deps -tags=invariants -f {FILES} ex.com/main",
         ]
 
     def test_should_report_a_function_in_a_file_another_build_leaves_out(
@@ -274,14 +277,14 @@ class TestMain:
         with pytest.raises(SystemExit):
             run(tmp_path)
         calls = (tmp_path / "calls.txt").read_text().splitlines()
-        roots = r"\./_deadcoderoots\w+"
+        roots = r"ex\.com/_deadcoderoots\w+"
         assert re.fullmatch(
             r"linux deadcode -json -tags= -filter \^github\\\.com/synnaxlabs/ "
-            rf"\./\.\.\. {roots}",
+            rf"ex\.com/main {roots}",
             calls[0],
         )
         assert re.fullmatch(
-            rf"linux go list -deps -tags= -f {re.escape(FILES)} \./\.\.\. {roots}",
+            rf"linux go list -deps -tags= -f {re.escape(FILES)} ex\.com/main {roots}",
             calls[1],
         )
         must = '\t_ "github.com/synnaxlabs/x/analyzers/must"\n'
