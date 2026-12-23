@@ -13,18 +13,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"time"
 
-	"github.com/fasthttp/websocket"
+	"github.com/gorilla/websocket"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	fhttp "github.com/synnaxlabs/freighter/http"
+	fhttptestutil "github.com/synnaxlabs/freighter/http/testutil"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	apiapikey "github.com/synnaxlabs/synnax/pkg/api/auth/apikey"
@@ -50,6 +50,7 @@ import (
 	thttp "github.com/synnaxlabs/synnax/pkg/transport/http"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -89,7 +90,7 @@ func postJSON(
 	path string,
 	headers map[string]string,
 	body any,
-) *http.Response {
+) httptestutil.Response {
 	GinkgoHelper()
 	req := httptest.NewRequest(
 		http.MethodPost,
@@ -104,15 +105,7 @@ func postJSON(
 	if host, ok := headers["Host"]; ok {
 		req.Host = host
 	}
-	return serveOne(app, req)
-}
-
-// serveOne serves req on h and returns the response.
-func serveOne(h http.Handler, req *http.Request) *http.Response {
-	GinkgoHelper()
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	return rec.Result()
+	return httptestutil.Serve(app, req)
 }
 
 // A browser sends back the name and value only, for every Core on the host.
@@ -137,7 +130,7 @@ var _ = Describe("HTTP", func() {
 
 		DescribeTable("Should register a route for each API endpoint",
 			func(method, path string) {
-				res := serveOne(app, httptest.NewRequest(method, path, nil))
+				res := httptestutil.Serve(app, httptest.NewRequest(method, path, nil))
 				Expect(res.StatusCode).ToNot(Equal(http.StatusNotFound))
 			},
 			Entry(
@@ -384,6 +377,26 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/websocket/server/delete",
 			),
 			Entry(
+				"unary RTSP camera create",
+				http.MethodPost,
+				"/api/v1/rtsp/camera/create",
+			),
+			Entry(
+				"unary RTSP camera retrieve",
+				http.MethodPost,
+				"/api/v1/rtsp/camera/retrieve",
+			),
+			Entry(
+				"unary RTSP camera dispatch",
+				http.MethodPost,
+				"/api/v1/rtsp/camera/dispatch",
+			),
+			Entry(
+				"unary RTSP camera delete",
+				http.MethodPost,
+				"/api/v1/rtsp/camera/delete",
+			),
+			Entry(
 				"unary MQTT broker dispatch",
 				http.MethodPost,
 				"/api/v1/mqtt/broker/dispatch",
@@ -520,7 +533,7 @@ var _ = Describe("HTTP", func() {
 
 		DescribeTable("Should not register a route for a deleted endpoint",
 			func(path string) {
-				res := serveOne(
+				res := httptestutil.Serve(
 					app,
 					httptest.NewRequest(http.MethodPost, "/api/v1"+path, nil),
 				)
@@ -574,7 +587,7 @@ var _ = Describe("HTTP", func() {
 		)
 
 		It("Should not register a route for an unknown path", func() {
-			res := serveOne(
+			res := httptestutil.Serve(
 				app,
 				httptest.NewRequest(http.MethodPost, "/api/v1/does-not-exist", nil),
 			)
@@ -624,8 +637,8 @@ var _ = Describe("HTTP", func() {
 			if token != "" {
 				req.Header.Set("Authorization", "Bearer "+token)
 			}
-			res := serveOne(app, req)
-			return res.StatusCode, MustSucceed(io.ReadAll(res.Body))
+			res := httptestutil.Serve(app, req)
+			return res.StatusCode, res.Body
 		}
 		logIn := func() string {
 			GinkgoHelper()
@@ -653,7 +666,7 @@ var _ = Describe("HTTP", func() {
 					),
 				)
 				req.Header.Set("Content-Type", msgpack.Codec.ContentType())
-				res := serveOne(app, req)
+				res := httptestutil.Serve(app, req)
 				Expect(res.StatusCode).To(Equal(http.StatusUnsupportedMediaType))
 			},
 			Entry("session create", "/api/v1/auth/session/create"),
@@ -763,7 +776,7 @@ var _ = Describe("HTTP", func() {
 			)
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Accept", "application/json")
-			created := serveOne(app, req)
+			created := httptestutil.Serve(app, req)
 			Expect(created.StatusCode).To(Equal(http.StatusOK))
 			cookies := created.Cookies()
 			Expect(cookies).To(HaveLen(1))
@@ -775,7 +788,7 @@ var _ = Describe("HTTP", func() {
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Accept", "application/json")
 			req.Header.Set("Cookie", cookies[0].Name+"="+cookies[0].Value)
-			res := serveOne(app, req)
+			res := httptestutil.Serve(app, req)
 			Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
 			Expect(res.Header.Get("Authorization")).To(BeEmpty())
 		})
@@ -784,7 +797,7 @@ var _ = Describe("HTTP", func() {
 		var app *fhttp.Router
 		creds := auth.Credentials{Username: "root", Password: "root"}
 		BeforeEach(func(ctx SpecContext) { app = openLicensed(ctx, creds) })
-		post := func(path string, headers map[string]string, body any) *http.Response {
+		post := func(path string, headers map[string]string, body any) httptestutil.Response {
 			GinkgoHelper()
 			return postJSON(app, path, headers, body)
 		}
@@ -798,10 +811,9 @@ var _ = Describe("HTTP", func() {
 					Cookie: true,
 				},
 			)
-			body := MustSucceed(io.ReadAll(res.Body))
-			Expect(res.StatusCode).To(Equal(http.StatusOK), string(body))
+			Expect(res.StatusCode).To(Equal(http.StatusOK), string(res.Body))
 			var parsed session.CreateResponse
-			Expect(json.Unmarshal(body, &parsed)).To(Succeed())
+			Expect(json.Unmarshal(res.Body, &parsed)).To(Succeed())
 			Expect(parsed.Token).To(BeEmpty())
 			cookies := res.Cookies()
 			Expect(cookies).To(HaveLen(1))
@@ -824,10 +836,9 @@ var _ = Describe("HTTP", func() {
 				withCookie("localhost:9090", cookie),
 				struct{}{},
 			)
-			body := MustSucceed(io.ReadAll(res.Body))
-			Expect(res.StatusCode).To(Equal(http.StatusOK), string(body))
+			Expect(res.StatusCode).To(Equal(http.StatusOK), string(res.Body))
 			var parsed session.RenewResponse
-			Expect(json.Unmarshal(body, &parsed)).To(Succeed())
+			Expect(json.Unmarshal(res.Body, &parsed)).To(Succeed())
 			Expect(parsed.User).ToNot(BeNil())
 			Expect(parsed.User.Name).To(Equal(creds.Username))
 		})
@@ -861,7 +872,7 @@ var _ = Describe("HTTP", func() {
 				headers["Origin"] = origin
 				res := post(path, headers, struct{}{})
 				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
-				body := string(MustSucceed(io.ReadAll(res.Body)))
+				body := string(res.Body)
 				Expect(body).To(ContainSubstring("sy.auth.access_denied"))
 				Expect(body).To(ContainSubstring("must forward the Host header"))
 				Expect(res.Cookies()).To(BeEmpty())
@@ -921,13 +932,13 @@ var _ = Describe("HTTP", func() {
 				headers.Set("Content-Type", "application/json")
 				headers.Set("Cookie", cookie.Name+"="+cookie.Value)
 				headers.Set("Origin", origin)
-				conn, res := MustSucceed2(websocket.DefaultDialer.DialContext(
+				conn, _ := MustSucceed2(fhttptestutil.Dial(
 					ctx,
+					websocket.DefaultDialer,
 					"ws://"+host+"/api/v1/frame/stream",
 					headers,
 				))
 				DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
-				Expect(res.Body.Close()).To(Succeed())
 				_, data := MustSucceed2(conn.ReadMessage())
 				var msg fhttp.WSMessage[struct{}]
 				Expect(json.Unmarshal(data, &msg)).To(Succeed())
@@ -998,7 +1009,7 @@ var _ = Describe("HTTP", func() {
 				)
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
 				var parsed session.RenewResponse
-				Expect(json.NewDecoder(res.Body).Decode(&parsed)).To(Succeed())
+				Expect(json.Unmarshal(res.Body, &parsed)).To(Succeed())
 				return parsed
 			}
 			Expect(renew("localhost:9090").Session.Key).
@@ -1011,8 +1022,7 @@ var _ = Describe("HTTP", func() {
 			res := post("/api/v1/frame/read", headers, apiframer.ReadRequest{
 				TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
 			})
-			body := MustSucceed(io.ReadAll(res.Body))
-			Expect(res.StatusCode).To(Equal(http.StatusOK), string(body))
+			Expect(res.StatusCode).To(Equal(http.StatusOK), string(res.Body))
 		})
 		DescribeTable(
 			"Should ignore a client-set session cookie param on a public route",
@@ -1035,14 +1045,14 @@ var _ = Describe("HTTP", func() {
 		It("Should refuse a request with neither header nor cookie", func() {
 			res := post("/api/v1/auth/session/renew", nil, struct{}{})
 			Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
-			Expect(MustSucceed(io.ReadAll(res.Body))).To(
+			Expect(res.Body).To(
 				ContainSubstring("sy.auth.missing_credentials"),
 			)
 		})
 		It("Should read the cookie on every unary route", func() {
 			const unauthenticated = "no authentication token"
 			bare := post("/api/v1/auth/session/renew", nil, struct{}{})
-			Expect(MustSucceed(io.ReadAll(bare.Body))).To(
+			Expect(bare.Body).To(
 				ContainSubstring(unauthenticated),
 			)
 			// An unknown session stops each request at the auth check.
@@ -1057,7 +1067,7 @@ var _ = Describe("HTTP", func() {
 			})
 			Expect(routes).ToNot(BeEmpty())
 			unread := lo.FilterMap(routes, func(path string, _ int) (string, bool) {
-				body := MustSucceed(io.ReadAll(post(path, headers, struct{}{}).Body))
+				body := post(path, headers, struct{}{}).Body
 				return path, strings.Contains(string(body), unauthenticated)
 			})
 			Expect(unread).To(BeEmpty())
@@ -1070,7 +1080,7 @@ var _ = Describe("HTTP", func() {
 				struct{}{},
 			)
 			var parsed session.RenewResponse
-			Expect(json.NewDecoder(renew.Body).Decode(&parsed)).To(Succeed())
+			Expect(json.Unmarshal(renew.Body, &parsed)).To(Succeed())
 			res := post(
 				"/api/v1/auth/session/delete",
 				withCookie("localhost:9090", cookie),
@@ -1091,7 +1101,7 @@ var _ = Describe("HTTP", func() {
 			Expect(again.StatusCode).To(Equal(http.StatusBadRequest))
 		})
 		Describe("Port 80 cookie on a secure Core on the default port", func() {
-			postTLS := func(path string, cookie *http.Cookie, body any) *http.Response {
+			postTLS := func(path string, cookie *http.Cookie, body any) httptestutil.Response {
 				GinkgoHelper()
 				req := httptest.NewRequest(
 					http.MethodPost,
@@ -1101,9 +1111,9 @@ var _ = Describe("HTTP", func() {
 				req.Header.Set("Content-Type", "application/json")
 				req.Header.Set("Accept", "application/json")
 				req.Header.Set("Cookie", cookie.Name+"="+cookie.Value)
-				return serveOne(app, req)
+				return httptestutil.Serve(app, req)
 			}
-			byName := func(res *http.Response) map[string]*http.Cookie {
+			byName := func(res httptestutil.Response) map[string]*http.Cookie {
 				return lo.SliceToMap(
 					res.Cookies(),
 					func(c *http.Cookie) (string, *http.Cookie) { return c.Name, c },
@@ -1135,7 +1145,7 @@ var _ = Describe("HTTP", func() {
 				renew := postTLS("/api/v1/auth/session/renew", old, struct{}{})
 				Expect(renew.StatusCode).To(Equal(http.StatusOK))
 				var parsed session.RenewResponse
-				Expect(json.NewDecoder(renew.Body).Decode(&parsed)).To(Succeed())
+				Expect(json.Unmarshal(renew.Body, &parsed)).To(Succeed())
 				res := postTLS(
 					"/api/v1/auth/session/delete",
 					old,
@@ -1163,9 +1173,8 @@ var _ = Describe("HTTP", func() {
 				map[string]string{"Authorization": "Bearer " + token},
 				body,
 			)
-			raw := MustSucceed(io.ReadAll(r.Body))
 			if r.StatusCode == http.StatusOK && res != nil {
-				Expect(json.Unmarshal(raw, res)).To(Succeed(), string(raw))
+				Expect(json.Unmarshal(r.Body, res)).To(Succeed(), string(r.Body))
 			}
 			return r.StatusCode
 		}

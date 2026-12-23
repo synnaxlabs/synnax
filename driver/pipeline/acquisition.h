@@ -13,12 +13,17 @@
 #include <mutex>
 #include <optional>
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/channel/channel.h"
+#include "client/cpp/framer/framer.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/pipeline/base.h"
+
+namespace synnax {
+class Synnax;
+}
 
 namespace driver::pipeline {
 /// @brief a batch of authority changes to apply to a writer.

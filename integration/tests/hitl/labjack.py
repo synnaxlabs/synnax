@@ -22,12 +22,8 @@ from collections.abc import Callable
 import numpy as np
 
 import synnax as sy
-from tests.driver.task import (
-    ReadTaskCase,
-    WriteTaskCase,
-    create_channel,
-    create_index,
-)
+from framework.utils import create_channel
+from tests.driver.task import ReadTaskCase, WriteTaskCase
 from tests.hitl.loopback import open_loopback
 
 T4_SERIAL = 440022190
@@ -128,7 +124,6 @@ class LabJackAnalogRead(_LabJackRead):
 
     @classmethod
     def create_channels(cls, client: sy.Synnax) -> list[sy.labjack.ReadChannel]:
-        idx = create_index(client, f"{cls.prefix}_ai_time")
         return [
             sy.labjack.AnalogReadChannel(
                 port=f"AIN{i}",
@@ -136,8 +131,7 @@ class LabJackAnalogRead(_LabJackRead):
                     client,
                     name=f"{cls.prefix}_ai_{i}",
                     data_type=sy.DataType.FLOAT32,
-                    index=idx.key,
-                ),
+                ).key,
                 range=10.0,
             )
             for i in cls.analog_inputs
@@ -153,22 +147,18 @@ class LabJackAnalogLoopback(LabJackAnalogRead):
     def run(self) -> None:
         assert self.tsk is not None
         inputs = self._channel_keys(self.tsk)
-        cmd_idx = create_index(self.client, f"{self.prefix}_loopback_cmd_time")
-        state_idx = create_index(self.client, f"{self.prefix}_loopback_state_time")
         output = sy.labjack.AnalogWriteChannel(
             port="DAC0",
             cmd_channel=create_channel(
                 self.client,
                 name=f"{self.prefix}_loopback_cmd",
                 data_type=sy.DataType.FLOAT64,
-                index=cmd_idx.key,
-            ),
+            ).key,
             state_channel=create_channel(
                 self.client,
                 name=f"{self.prefix}_loopback_state",
                 data_type=sy.DataType.FLOAT64,
-                index=state_idx.key,
-            ),
+            ).key,
         )
         write = sy.labjack.WriteTask(
             name=f"{self.task_name} Write",
@@ -221,8 +211,6 @@ class LabJackAnalogWrite(_LabJackWrite):
 
     @classmethod
     def create_channels(cls, client: sy.Synnax) -> list[sy.labjack.WriteChannel]:
-        cmd_idx = create_index(client, f"{cls.prefix}_ao_cmd_time")
-        state_idx = create_index(client, f"{cls.prefix}_ao_state_time")
         return [
             sy.labjack.AnalogWriteChannel(
                 port=f"DAC{i}",
@@ -230,14 +218,12 @@ class LabJackAnalogWrite(_LabJackWrite):
                     client,
                     name=f"{cls.prefix}_ao_cmd_{i}",
                     data_type=sy.DataType.FLOAT64,
-                    index=cmd_idx.key,
-                ),
+                ).key,
                 state_channel=create_channel(
                     client,
                     name=f"{cls.prefix}_ao_state_{i}",
                     data_type=sy.DataType.FLOAT64,
-                    index=state_idx.key,
-                ),
+                ).key,
             )
             for i in range(2)
         ]
@@ -252,7 +238,6 @@ class LabJackDigitalRead(_LabJackRead):
 
     @classmethod
     def create_channels(cls, client: sy.Synnax) -> list[sy.labjack.ReadChannel]:
-        idx = create_index(client, f"{cls.prefix}_di_time")
         return [
             sy.labjack.DigitalReadChannel(
                 port=f"FIO{i}",
@@ -260,8 +245,7 @@ class LabJackDigitalRead(_LabJackRead):
                     client,
                     name=f"{cls.prefix}_di_{i}",
                     data_type=sy.DataType.UINT8,
-                    index=idx.key,
-                ),
+                ).key,
             )
             for i in (6, 7)
         ]
@@ -286,8 +270,6 @@ class LabJackDigitalWrite(_LabJackWrite):
 
     @classmethod
     def create_channels(cls, client: sy.Synnax) -> list[sy.labjack.WriteChannel]:
-        cmd_idx = create_index(client, f"{cls.prefix}_do_cmd_time")
-        state_idx = create_index(client, f"{cls.prefix}_do_state_time")
         return [
             sy.labjack.DigitalWriteChannel(
                 port=f"FIO{i}",
@@ -295,14 +277,12 @@ class LabJackDigitalWrite(_LabJackWrite):
                     client,
                     name=f"{cls.prefix}_do_cmd_{i}",
                     data_type=sy.DataType.UINT8,
-                    index=cmd_idx.key,
-                ),
+                ).key,
                 state_channel=create_channel(
                     client,
                     name=f"{cls.prefix}_do_state_{i}",
                     data_type=sy.DataType.UINT8,
-                    index=state_idx.key,
-                ),
+                ).key,
             )
             for i in (4, 5)
         ]

@@ -27,7 +27,11 @@
 
 #include "absl/log/log.h"
 
-#include "client/cpp/synnax.h"
+#include "client/cpp/channel/channel.h"
+#include "client/cpp/framer/framer.h"
+#include "client/cpp/rack/rack.h"
+#include "client/cpp/status/status.h"
+#include "client/cpp/task/task.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/log/log.h"
 
@@ -38,6 +42,10 @@
 #include "driver/spool/spool.h"
 #include "driver/task/operation.h"
 #include "driver/task/status_cache.h"
+
+namespace synnax {
+class Synnax;
+}
 
 namespace driver::task {
 /// @brief a warning that the rack status shows. Empty when there is none.
@@ -162,7 +170,8 @@ public:
         this->current_rack_name = std::move(name);
     }
 
-    /// @brief updates the state of the task in the Synnax cluster.
+    /// @brief updates the state of the task in the Synnax cluster. Never waits for the
+    /// Core.
     virtual void set_status(synnax::task::Status &status) = 0;
 
     /// @brief reports a step of a command, such as a slow bus start.
@@ -331,10 +340,7 @@ class SynnaxContext final : public Context {
     void write(synnax::task::Status &status) {
         if (status.time == 0) status.time = x::telem::Timestamp::now();
         status.details.rack = this->rack;
-        // The cache keeps a status that a stop cut, and the stop sends it last.
-        if (const auto err = this->statuses->set(status);
-            err && !err.matches(x::errors::CANCELLED))
-            LOG(ERROR) << "[task.context] failed to write task status update: " << err;
+        this->statuses->set(status);
     }
 
 public:
@@ -498,10 +504,9 @@ public:
 /// as at boot. Nothing is waiting on the outcome.
 inline constexpr auto NO_COMMAND = "";
 
-/// @brief the cmd_key given to configure_task when the task manager replaces a live
-/// instance on its own, as after a lost Core connection. The task must not start on its
-/// own: the manager starts it if the instance it replaces ran. It answers no command,
-/// so no status carries it.
+/// @brief the cmd_key given to configure_task when the task manager replaces the
+/// instance of a stopped task on its own, as after a lost Core connection. The task
+/// must not start on its own. It answers no command, so no status carries it.
 inline constexpr auto REDEPLOY = "redeploy";
 
 class Factory {
@@ -667,36 +672,8 @@ public:
         const ManagerConfig &cfg = {},
         const bypass::OutageConfig &outage = {},
         std::shared_ptr<spool::Spool> spool = nullptr,
-        spool::Header segment_header = {},
-        std::shared_ptr<bypass::Clocks> clocks = nullptr
-    ):
-        rack(std::move(rack)),
-        control_states(std::make_shared<control::States>()),
-        statuses(std::make_shared<StatusCache>(client->statuses)),
-        device_statuses(std::make_shared<DeviceStatusCache>(client, this->rack.key)),
-        ctx(std::make_shared<SynnaxContext>(
-            client,
-            this->statuses,
-            this->device_statuses,
-            std::move(outbox),
-            std::make_shared<bypass::Bus>(std::move(clocks)),
-            this->control_states,
-            this->rack.key,
-            outage,
-            cfg.core_warning_delay,
-            std::move(spool),
-            std::move(segment_header)
-        )),
-        factory(std::move(factory)),
-        op_timeout(cfg.op_timeout),
-        poll_interval(cfg.poll_interval),
-        shutdown_timeout(cfg.shutdown_timeout),
-        worker_count(cfg.worker_count) {
-        // The bus forwards nothing until the first read of the control state. The
-        // mirror then stays in force through outages and runs.
-        this->control_states->close();
-        this->ctx->set_rack_name(this->rack.name);
-    }
+        spool::Header segment_header = {}
+    );
 
     /// @brief runs the main task manager loop, blocking until stop() is called or the
     /// connection to the Core fails. Safe to call stop() from another thread. A failed
@@ -709,19 +686,20 @@ public:
     /// whatever the Core does. Null lets each call in progress finish.
     void stop(const std::shared_ptr<freighter::Canceler> &calls = nullptr);
 
-    /// @brief writes with client the task statuses that the canceler of stop cut. Call
-    /// it once the tasks stopped.
-    void send_cut_statuses(const synnax::status::Client &client) {
-        this->statuses->send_cut(client);
+    /// @brief tries once to write with client each task status that the Core has not
+    /// taken, such as those that the canceler of stop cut. Call it once the tasks
+    /// stopped.
+    void finish_statuses(const synnax::status::Client &client) {
+        this->statuses->finish(client);
     }
 
     /// @brief stops the tasks that a failed run left running. Call it on the thread of
     /// run once no run follows. Does nothing after a run that stop() ended.
     void close();
 
-    /// @returns true once a stop left a stuck worker running. The worker still uses
-    /// this Manager, so the Manager must not be freed.
-    [[nodiscard]] bool worker_detached() const { return this->detached; }
+    /// @returns true while a worker that a stop detached still runs. The worker uses
+    /// this Manager, so the Manager must not be freed until it returns.
+    [[nodiscard]] bool detached_worker_running() const;
 
 private:
     /// @brief the rack this manager belongs to.
@@ -806,8 +784,10 @@ private:
     std::vector<Worker> workers;
     /// @brief thread that checks the step limits of running operations.
     std::thread monitor_thread;
-    /// @brief true once stop_workers detached a worker that did not finish.
-    std::atomic<bool> detached{false};
+    /// @brief guards detached.
+    mutable std::mutex detached_mu;
+    /// @brief the completion flag of each worker that stop_workers detached.
+    std::vector<std::shared_ptr<std::atomic<bool>>> detached;
     /// @brief controls worker and monitor thread lifecycle.
     x::breaker::Breaker breaker{x::breaker::Config{.name = "task.manager"}};
     /// @brief the number of runs started, which names the current run.
@@ -884,9 +864,13 @@ private:
     /// a worker. even_if_processing is for a worker's own entry. Callers must hold mu.
     /// @returns true when the entry was dropped.
     bool remove(const synnax::task::Key &key, bool even_if_processing = false);
-    /// @brief removes the entry for key like remove, then forgets the status of the
+    /// @brief removes the entry for key like remove, then drops the statuses of the
     /// task when the entry went. Takes mu, and waits for a status write of the task.
-    void discard(const synnax::task::Key &key, bool even_if_processing = false);
+    void discard(
+        const synnax::task::Key &key,
+        Departure why,
+        bool even_if_processing = false
+    );
     /// @brief starts the worker pool and monitor thread.
     void start_workers();
     /// @brief adds one worker to the pool.

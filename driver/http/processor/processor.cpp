@@ -63,6 +63,21 @@ std::string origin(const std::string &url) {
     return result;
 }
 
+/// @brief returns the path of url, or "/" if curl cannot parse it. The query is left
+/// out, since it can hold credentials.
+std::string path(const std::string &url) {
+    CURLU *u = curl_url();
+    std::string result = "/";
+    if (curl_url_set(u, CURLUPART_URL, url.c_str(), 0) == CURLUE_OK) {
+        char *value = nullptr;
+        if (curl_url_get(u, CURLUPART_PATH, &value, 0) == CURLUE_OK && value != nullptr)
+            result = value;
+        curl_free(value);
+    }
+    curl_url_cleanup(u);
+    return result;
+}
+
 /// @param tls whether the transfer used TLS.
 x::errors::Error parse_curl_error(const CURLcode code, const bool tls) {
     if (code == CURLE_OK) return x::errors::NIL;
@@ -112,9 +127,20 @@ int Processor::prereq_callback(void *data, char *, char *, int, int) {
     auto *t = static_cast<ActiveTransfer *>(data);
     char *url = nullptr;
     curl_easy_getinfo(t->handle, CURLINFO_EFFECTIVE_URL, &url);
-    const auto target = origin(url == nullptr ? "" : url);
-    if (target == t->origin) return CURL_PREREQFUNC_OK;
-    t->refused_origin = target.empty() ? "an unparsable URL" : target;
+    const std::string target_url = url == nullptr ? "" : url;
+    const auto target = origin(target_url);
+    if (target != t->origin) {
+        t->refused_origin = target.empty() ? "an unparsable URL" : target;
+        return CURL_PREREQFUNC_ABORT;
+    }
+    if (t->idempotent) return CURL_PREREQFUNC_OK;
+    // Holds the status of the previous response, or 0 before the first request.
+    long status_code = 0;
+    curl_easy_getinfo(t->handle, CURLINFO_RESPONSE_CODE, &status_code);
+    // curl sends a GET after a 302 or 303, and keeps it for every later hop.
+    if (status_code == 302 || status_code == 303) t->sends_get = true;
+    if (status_code != 301 || t->sends_get) return CURL_PREREQFUNC_OK;
+    t->moved_to = path(target_url);
     return CURL_PREREQFUNC_ABORT;
 }
 
@@ -139,6 +165,12 @@ Processor::build_result(CURL *handle, CURLcode result_code, ActiveTransfer &t) {
             "refused redirect to " + t.refused_origin +
                 ", a different scheme, host, or port than " + t.origin
         );
+    else if (!t.moved_to.empty())
+        err = x::errors::Error(
+            http::errors::CRITICAL_ERROR,
+            "the device moved the endpoint to " + t.moved_to +
+                " (301 Moved Permanently). Set the endpoint path to it."
+        );
     else if (result_code != CURLE_OK)
         err = parse_curl_error(result_code, tls);
     return {
@@ -158,7 +190,17 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
 
     curl_easy_setopt(handle, CURLOPT_URL, req.url.c_str());
     curl_easy_setopt(handle, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, 1L);
+    // A 303 becomes a GET with no body. An idempotent request keeps its method and
+    // body on any other redirect. A request that is not idempotent keeps them only on
+    // a 307 or 308, which say the device did not act on it. It becomes a GET on a
+    // 302, as in browsers, and prereq_callback stops it on a 301.
+    t.idempotent = req.idempotent || is_idempotent(req.method);
+    curl_easy_setopt(handle, CURLOPT_FOLLOWLOCATION, CURLFOLLOW_OBEYCODE);
+    curl_easy_setopt(
+        handle,
+        CURLOPT_POSTREDIR,
+        t.idempotent ? CURL_REDIR_POST_301 | CURL_REDIR_POST_302 : CURL_REDIR_GET_ALL
+    );
     curl_easy_setopt(
         handle,
         CURLOPT_MAXFILESIZE_LARGE,

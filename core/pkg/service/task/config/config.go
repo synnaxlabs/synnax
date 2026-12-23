@@ -14,6 +14,7 @@ package config
 import (
 	"context"
 	"encoding/json/v2"
+	"maps"
 	"slices"
 	"strings"
 	"uuid"
@@ -112,10 +113,10 @@ type Store interface {
 	// the delete or retarget. Set it before the store serves either.
 	OnRewrite(hook func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error)
 	// OnTargetSet sets the hook that runs in the transaction of each write that sets a
-	// record of one of HashedTables that a record uses through a Use reference, or
-	// through a chain of them, with the key of the record. The hook runs once for each
-	// record that the write sets, so it can run more than once in one write. An error
-	// from the hook fails the write. Set it before the store serves writes.
+	// record of one of HashedTables that a record depends on, as the OnTargetSet of
+	// gorp.TableConfig defines it, with the key of the record. The hook runs once for
+	// each record that the write sets, so it can run more than once in one write. An
+	// error from the hook fails the write. Set it before the store serves writes.
 	OnTargetSet(hook func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error)
 }
 
@@ -123,6 +124,11 @@ type Store interface {
 // stored resources. Only a Store builds one.
 type Decoded struct {
 	normalize func(ctx context.Context, tx gorp.Tx) (msgpack.EncodedJSON, error)
+	importAs  func(
+		ctx context.Context,
+		tx gorp.Tx,
+		name string,
+	) (msgpack.EncodedJSON, error)
 }
 
 // Normalize drops each target of the config's references that does not exist in tx and
@@ -132,6 +138,17 @@ func (d Decoded) Normalize(
 	tx gorp.Tx,
 ) (msgpack.EncodedJSON, error) {
 	return d.normalize(ctx, tx)
+}
+
+// Import returns the config as Normalize does, for a file whose task takes the name
+// name. It also makes the changes that only an import needs, and it can report them to
+// the user through tx.
+func (d Decoded) Import(
+	ctx context.Context,
+	tx gorp.Tx,
+	name string,
+) (msgpack.EncodedJSON, error) {
+	return d.importAs(ctx, tx, name)
 }
 
 // Record is a validated configuration record that is not written yet. Only a Store
@@ -252,6 +269,18 @@ type ServiceConfig[T any, E entry[T]] struct {
 	//
 	// [OPTIONAL] - nil when no later version added a rule that older entries break.
 	UpgradeEntry func(e E)
+	// MigrateEntry finishes the change of an entry that Decode decoded from a version
+	// older than Ladder.Latest, where the change needs resources read through tx. old
+	// is the entry before the change, in the shape of a version that Ladder decodes.
+	// Normalize and Import run it before ReconcileEntry.
+	//
+	// [OPTIONAL] - nil when Ladder makes the whole change.
+	MigrateEntry func(
+		ctx context.Context,
+		tx gorp.Tx,
+		old msgpack.EncodedJSON,
+		e E,
+	) error
 	// ReconcileEntry changes a normalized entry, such as to agree with other resources
 	// read through tx, so that a config from an older version or another Core passes
 	// ResolveEntry and ValidateEntry. Normalize runs it at every version. Prepare and
@@ -259,6 +288,13 @@ type ServiceConfig[T any, E entry[T]] struct {
 	//
 	// [OPTIONAL] - nil when every such config passes as it is.
 	ReconcileEntry func(ctx context.Context, tx gorp.Tx, e E) error
+	// ImportEntry changes an entry that Decode decoded from a file of a version older
+	// than Ladder.Latest, after ReconcileEntry. name is the name of the imported task.
+	// Import runs it. Normalize does not, since a stored config takes the same change
+	// from a migration.
+	//
+	// [OPTIONAL] - nil when an import needs no change of its own.
+	ImportEntry func(ctx context.Context, tx gorp.Tx, name string, e E) error
 	// ValidateEntry checks a decoded entry before it is stored.
 	//
 	// [OPTIONAL] - nil when the entry type has no validation rules.
@@ -290,7 +326,9 @@ func (c ServiceConfig[T, E]) Override(other ServiceConfig[T, E]) ServiceConfig[T
 	c.Legacy = override.Nil(c.Legacy, other.Legacy)
 	c.ResolveEntry = override.Nil(c.ResolveEntry, other.ResolveEntry)
 	c.UpgradeEntry = override.Nil(c.UpgradeEntry, other.UpgradeEntry)
+	c.MigrateEntry = override.Nil(c.MigrateEntry, other.MigrateEntry)
 	c.ReconcileEntry = override.Nil(c.ReconcileEntry, other.ReconcileEntry)
+	c.ImportEntry = override.Nil(c.ImportEntry, other.ImportEntry)
 	c.ValidateEntry = override.Nil(c.ValidateEntry, other.ValidateEntry)
 	c.Rates = override.Nil(c.Rates, other.Rates)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
@@ -721,20 +759,43 @@ func (s *Service[T, E]) Decode(
 			s.cfg.UpgradeEntry(e)
 		}
 	}
-	return Decoded{normalize: func(
-		ctx context.Context,
-		tx gorp.Tx,
-	) (msgpack.EncodedJSON, error) {
+	normalize := func(ctx context.Context, tx gorp.Tx) error {
 		if _, err := s.table.DropDangling(ctx, tx, e); err != nil {
-			return nil, err
+			return err
 		}
-		if s.cfg.ReconcileEntry != nil {
-			if err := s.cfg.ReconcileEntry(ctx, tx, e); err != nil {
-				return nil, err
+		if older && s.cfg.MigrateEntry != nil {
+			if err := s.cfg.MigrateEntry(ctx, tx, data, e); err != nil {
+				return err
 			}
 		}
-		return encode(e)
-	}}, nil
+		if s.cfg.ReconcileEntry != nil {
+			return s.cfg.ReconcileEntry(ctx, tx, e)
+		}
+		return nil
+	}
+	return Decoded{
+		normalize: func(ctx context.Context, tx gorp.Tx) (msgpack.EncodedJSON, error) {
+			if err := normalize(ctx, tx); err != nil {
+				return nil, err
+			}
+			return encode(e)
+		},
+		importAs: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			name string,
+		) (msgpack.EncodedJSON, error) {
+			if err := normalize(ctx, tx); err != nil {
+				return nil, err
+			}
+			if older && s.cfg.ImportEntry != nil {
+				if err := s.cfg.ImportEntry(ctx, tx, name, e); err != nil {
+					return nil, err
+				}
+			}
+			return encode(e)
+		},
+	}, nil
 }
 
 // Version implements Store.
@@ -808,9 +869,5 @@ func (r Registry) Store(t string) (Store, bool) {
 
 // Types returns the task types the registry routes, in no particular order.
 func (r Registry) Types() []string {
-	types := make([]string, 0, len(r.stores))
-	for t := range r.stores {
-		types = append(types, t)
-	}
-	return types
+	return slices.Collect(maps.Keys(r.stores))
 }

@@ -11,12 +11,14 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <shared_mutex>
 #include <unordered_map>
 #include <unordered_set>
@@ -27,12 +29,49 @@
 #include "client/cpp/channel/types.gen.h"
 #include "x/cpp/telem/frame.h"
 
-#include "driver/bypass/clocks.h"
-
 namespace driver::bypass {
 /// @brief maximum number of frames buffered per subscription before the oldest frames
 /// are dropped to make room for new ones.
 constexpr size_t QUEUE_CAP = 2048;
+
+/// @brief the first stretch of the bus. A stretch is the high 32 bits of an alignment.
+/// The stretches below it belong to the Core: stored data has those below 2^31, and
+/// data that is not stored has the rest.
+constexpr std::uint32_t FIRST_STRETCH = 3U << 30;
+
+/// @brief a local writer that publishes to the bus, and the time groups it opened
+/// with.
+struct Origin {
+    /// @brief the id of the writer.
+    std::uint64_t writer = 0;
+    /// @brief the time groups of the writer, by position.
+    std::vector<std::vector<synnax::channel::Key>> time_groups;
+    /// @brief the position of the time group of each channel in time_groups.
+    std::unordered_map<synnax::channel::Key, std::uint32_t> group_of;
+
+    Origin(
+        const std::uint64_t writer,
+        std::vector<std::vector<synnax::channel::Key>> time_groups
+    ):
+        writer(writer), time_groups(std::move(time_groups)) {
+        for (std::uint32_t g = 0; g < this->time_groups.size(); g++)
+            for (const auto key: this->time_groups[g])
+                this->group_of.emplace(key, g);
+    }
+
+    /// @brief sets the writer of frame and the time group of each of its series.
+    void group(x::telem::Frame &frame) const {
+        frame.writer = this->writer;
+        frame.groups = std::make_unique<std::vector<std::uint32_t>>(
+            frame.size(),
+            x::telem::NO_GROUP
+        );
+        for (size_t i = 0; i < frame.size(); i++)
+            if (const auto it = this->group_of.find(frame.channels->at(i));
+                it != this->group_of.end())
+                frame.groups->at(i) = it->second;
+    }
+};
 
 /// @brief a subscription to frames on a set of channel keys.
 class Subscription {
@@ -44,9 +83,15 @@ class Subscription {
             list(std::move(list)), set(this->list.begin(), this->list.end()) {}
     };
 
+    /// @brief a queued frame and when it was published.
+    struct Entry {
+        x::telem::Frame frame;
+        std::chrono::steady_clock::time_point at;
+    };
+
     mutable std::mutex mu;
     std::condition_variable cv;
-    std::deque<x::telem::Frame> queue;
+    std::deque<Entry> queue;
     /// Guards only the keys pointer, so a publisher never waits on the queue to filter.
     mutable std::mutex keys_mu;
     std::shared_ptr<const Keys> keys;
@@ -66,9 +111,16 @@ public:
 
     /// @brief non-blocking pop. Returns true if a frame was available.
     bool try_pop(x::telem::Frame &frame) {
+        std::chrono::steady_clock::time_point at;
+        return this->try_pop(frame, at);
+    }
+
+    /// @brief non-blocking pop that also sets at to when the frame was published.
+    bool try_pop(x::telem::Frame &frame, std::chrono::steady_clock::time_point &at) {
         std::lock_guard lock(this->mu);
         if (this->queue.empty()) return false;
-        frame = std::move(this->queue.front());
+        frame = std::move(this->queue.front().frame);
+        at = this->queue.front().at;
         this->queue.pop_front();
         return true;
     }
@@ -80,7 +132,7 @@ public:
             return !this->queue.empty() || this->closed.load();
         });
         if (this->queue.empty()) return false;
-        frame = std::move(this->queue.front());
+        frame = std::move(this->queue.front().frame);
         this->queue.pop_front();
         return true;
     }
@@ -116,51 +168,52 @@ public:
         this->on_push = std::move(fn);
     }
 
-    /// @brief filters, applies alignment and clock, and pushes a frame. Returns true if
-    /// any channel matched (frame was delivered).
+    /// @brief pushes the channels of frame that the subscription names, published at
+    /// at, with the time of each group that keeps a channel.
+    /// @returns true if any channel matched (frame was delivered).
     bool filter_and_push(
         const x::telem::Frame &frame,
-        const std::vector<x::telem::Alignment> &alignments,
-        const std::vector<std::uint32_t> &clocks
+        const std::chrono::steady_clock::time_point at
     ) {
         const auto keys = this->current_keys();
-        bool all_match = true;
-        for (const auto &[key, _]: frame) {
-            if (!keys->set.contains(key)) {
-                all_match = false;
-                break;
-            }
-        }
-        if (all_match) {
-            auto copy = frame.shallow_copy();
-            for (size_t i = 0; i < copy.size(); i++) {
-                copy.series->at(i).alignment = alignments[i];
-                copy.series->at(i).clock = clocks[i];
-            }
-            this->push(std::move(copy));
-            return true;
-        }
-        x::telem::Frame filtered;
-        bool any_match = false;
-        for (size_t i = 0; i < frame.size(); i++) {
-            auto key = frame.channels->at(i);
-            if (keys->set.contains(key)) {
-                auto s = frame.series->at(i).shallow_copy();
-                s.alignment = alignments[i];
-                s.clock = clocks[i];
-                filtered.emplace(key, std::move(s));
-                any_match = true;
-            }
-        }
-        if (!any_match) return false;
-        this->push(std::move(filtered));
+        const bool all_match = holds_all(*keys, frame);
+        auto out = all_match ? frame.shallow_copy()
+                             : frame.keep([&keys](const synnax::channel::Key key) {
+                                   return keys->set.contains(key);
+                               });
+        if (!all_match && out.empty()) return false;
+        this->push(std::move(out), at);
         return true;
     }
 
-    void push(x::telem::Frame frame) {
+    /// @brief pushes the series of frame whose channels the subscription holds, and
+    /// takes frame to do so without a copy. The frame was published at at.
+    /// @returns true if the subscription holds any channel of frame.
+    bool filter_and_push(
+        x::telem::Frame &&frame,
+        const std::chrono::steady_clock::time_point at
+    ) {
+        const auto keys = this->current_keys();
+        const bool all_match = holds_all(*keys, frame);
+        if (!all_match) {
+            frame = std::move(frame).keep([&keys](const synnax::channel::Key key) {
+                return keys->set.contains(key);
+            });
+            if (frame.empty()) return false;
+        }
+        this->push(std::move(frame), at);
+        return true;
+    }
+
+    /// @brief queues a frame published at at.
+    void push(
+        x::telem::Frame frame,
+        const std::chrono::steady_clock::time_point at =
+            std::chrono::steady_clock::now()
+    ) {
         std::lock_guard lock(this->mu);
         while (this->queue.size() >= this->cap) {
-            const auto &oldest = this->queue.front();
+            const auto &oldest = this->queue.front().frame;
             LOG_FIRST_N(WARNING, 10)
                 << "[bus] subscription to " << this->current_keys()->list.size()
                 << " channels is full at " << this->cap
@@ -169,7 +222,7 @@ public:
                 << (oldest.empty() ? 0 : oldest.channels->front());
             this->queue.pop_front();
         }
-        this->queue.push_back(std::move(frame));
+        this->queue.push_back({std::move(frame), at});
         this->cv.notify_one();
         if (this->on_push) this->on_push();
     }
@@ -179,89 +232,80 @@ private:
         std::lock_guard lock(this->keys_mu);
         return this->keys;
     }
+
+    /// @returns true if keys holds every channel of frame.
+    static bool holds_all(const Keys &keys, const x::telem::Frame &frame) {
+        for (const auto &[key, _]: frame)
+            if (!keys.set.contains(key)) return false;
+        return true;
+    }
 };
 
 /// @brief process-wide frame router that delivers frames by channel key. Subscriptions
 /// are tracked via weak_ptr so that destroying a subscription automatically expires its
 /// route entries — no explicit unsubscribe required.
 ///
-/// The Bus assigns monotonically increasing alignment to each series before delivery,
-/// fulfilling the role that Cesium plays on the server path, and the clock of each
-/// series' channel, the role of the Core's writer. Channels must be registered via
-/// register_channels before publishing. Registration locks; the publish hot path uses
-/// only atomic fetch_add. A bus with clocks keeps the clock of each registered channel
-/// on the disk, so restore_clocks can give it while the Core is unreachable. When
-/// externally-aligned frames (e.g. from Cesium) are observed, callers must invoke
-/// advance_alignments to keep the counters ahead of externally-assigned values.
+/// The Bus gives each frame one alignment, for all of its series and times. Its series
+/// have clock 0, so a reader finds the time of a series by its time group. Each writer
+/// that opens takes a stretch of its own, and its alignments only rise in it.
+/// Alignments compare only inside one stretch, so no writer, on the bus or in the Core,
+/// can make a sample of another one look old.
 class Bus {
     mutable std::shared_mutex mu;
     std::vector<std::weak_ptr<Subscription>> subscribers;
 
-    /// @brief the next alignment and the clock that the bus gives a channel's series.
-    struct Stamp {
-        std::atomic<std::uint64_t> alignment{0};
-        std::uint32_t clock = 0;
-    };
-
+    /// @brief guards writers.
     mutable std::shared_mutex stamps_mu;
-    std::unordered_map<synnax::channel::Key, std::unique_ptr<Stamp>> stamps;
-    std::shared_ptr<Clocks> clocks;
+    /// @brief the alignment of the next frame of each open writer, by id. It changes
+    /// under a shared hold of stamps_mu.
+    std::unordered_map<std::uint64_t, std::atomic<std::uint64_t>> writers;
+    /// @brief the number of stretches that the bus gave.
+    std::atomic<std::uint32_t> stretches{0};
 
 public:
-    /// @param clocks keeps the clocks of the channels across restarts. Null keeps
-    /// them only in memory.
-    explicit Bus(std::shared_ptr<Clocks> clocks = nullptr): clocks(std::move(clocks)) {}
-
-    /// @brief registers channels before their frames publish: an alignment counter for
-    /// each, and the clock that the bus gives each of its series, which is the index of
-    /// the channel, or zero for a channel with no index.
-    void register_channels(const std::vector<synnax::channel::Channel> &channels) {
-        {
-            std::unique_lock lock(this->stamps_mu);
-            for (const auto &ch: channels) {
-                auto &stamp = this->stamps[ch.key];
-                if (stamp == nullptr) stamp = std::make_unique<Stamp>();
-                stamp->clock = clock_of(ch);
-            }
-        }
-        if (this->clocks == nullptr) return;
-        if (const auto err = this->clocks->set(channels))
-            LOG(WARNING) << "[bus] failed to save the clocks of " << channels.size()
-                         << " channels: " << err;
-    }
-
-    /// @brief gives each of keys the clock that the clocks of the bus kept for it.
-    /// A key with no kept clock keeps the clock it has.
-    void restore_clocks(const std::vector<synnax::channel::Key> &keys) {
-        if (this->clocks == nullptr) return;
-        const auto known = this->clocks->get(keys);
-        if (known.empty()) return;
+    /// @brief gives the writer with the id writer a stretch of its own.
+    void open_writer(const std::uint64_t writer) {
         std::unique_lock lock(this->stamps_mu);
-        for (const auto &[key, clock]: known) {
-            auto &stamp = this->stamps[key];
-            if (stamp == nullptr) stamp = std::make_unique<Stamp>();
-            stamp->clock = clock;
-        }
+        this->writers.erase(writer);
+        this->writers.try_emplace(writer, this->take_stretch());
     }
 
-    /// @brief registers an alignment counter for each key that has none, with clock
-    /// zero until register_channels gives its clock.
-    void register_keys(const std::vector<synnax::channel::Key> &keys) {
+    /// @brief ends the stretch of the writer. Each later frame of the writer takes a
+    /// new stretch.
+    void close_writer(const std::uint64_t writer) {
         std::unique_lock lock(this->stamps_mu);
-        for (const auto key: keys) {
-            auto &stamp = this->stamps[key];
-            if (stamp == nullptr) stamp = std::make_unique<Stamp>();
-        }
+        this->writers.erase(writer);
     }
 
-    /// @brief publishes a frame to all subscribers with matching channel keys.
-    /// Alignment is computed lazily (only if a subscriber matches) and applied during
-    /// the per-subscriber copy that filter_and_push already performs.
+    /// @returns the number of open writers.
+    [[nodiscard]] size_t open_writers() const {
+        std::shared_lock lock(this->stamps_mu);
+        return this->writers.size();
+    }
+
+    /// @brief publishes a frame of no writer to all subscribers with matching channel
+    /// keys, in a stretch of its own.
     void publish(const x::telem::Frame &frame) {
-        thread_local std::vector<x::telem::Alignment> alignments;
-        thread_local std::vector<std::uint32_t> clocks;
+        static const Origin none(0, {});
+        this->publish(frame, none);
+    }
+
+    /// @brief publishes a frame of origin to all subscribers with matching channel
+    /// keys. Each frame delivered holds the writer of origin and the time group of
+    /// each series.
+    void publish(const x::telem::Frame &frame, const Origin &origin) {
+        x::telem::Frame stamped;
+        // The last subscription takes the stamped frame, so a frame is copied once for
+        // each subscription and not once more.
+        std::shared_ptr<Subscription> held;
         bool aligned = false;
         bool has_expired = false;
+        std::chrono::steady_clock::time_point at;
+        const auto routed = [&frame](const bool pushed) {
+            if (pushed)
+                VLOG(1) << "[bus] routing frame with " << frame.size()
+                        << " channels to subscription";
+        };
         {
             std::shared_lock lock(this->mu);
             for (auto &weak_sub: this->subscribers) {
@@ -271,57 +315,16 @@ public:
                     continue;
                 }
                 if (!aligned) {
-                    std::shared_lock stamps_lock(this->stamps_mu);
-                    alignments.resize(frame.size());
-                    clocks.resize(frame.size());
-                    for (size_t i = 0; i < frame.size(); i++) {
-                        const auto it = this->stamps.find(frame.channels->at(i));
-                        if (it == this->stamps.end()) {
-                            alignments[i] = x::telem::Alignment(0);
-                            clocks[i] = 0;
-                            continue;
-                        }
-                        auto &stamp = *it->second;
-                        const auto samples = frame.series->at(i).size();
-                        alignments[i] = x::telem::Alignment(stamp.alignment.fetch_add(
-                            samples > 0 ? samples : 1,
-                            std::memory_order_relaxed
-                        ));
-                        clocks[i] = stamp.clock;
-                    }
+                    stamped = this->stamp(frame, origin);
+                    at = std::chrono::steady_clock::now();
                     aligned = true;
                 }
-                if (sub->filter_and_push(frame, alignments, clocks)) {
-                    VLOG(1) << "[bus] routing frame with " << frame.size()
-                            << " channels to subscription";
-                }
+                if (held != nullptr) routed(held->filter_and_push(stamped, at));
+                held = std::move(sub);
             }
+            if (held != nullptr) routed(held->filter_and_push(std::move(stamped), at));
         }
         if (has_expired) this->sweep_expired();
-    }
-
-    /// @brief advances alignment counters so they are at least as high as
-    /// the alignments carried by the given frame. This ensures that
-    /// subsequent bus-assigned alignments will be monotonically past any
-    /// externally-assigned (e.g. Cesium) alignments observed by the caller.
-    void advance_alignments(const x::telem::Frame &frame) {
-        std::shared_lock lock(this->stamps_mu);
-        for (size_t i = 0; i < frame.size(); i++) {
-            const auto it = this->stamps.find(frame.channels->at(i));
-            if (it == this->stamps.end()) continue;
-            auto &counter = it->second->alignment;
-            const auto &s = frame.series->at(i);
-            const auto target = s.alignment.uint64() + (!s.empty() ? s.size() : 1);
-            auto current = counter.load(std::memory_order_relaxed);
-            while (current < target) {
-                if (counter.compare_exchange_weak(
-                        current,
-                        target,
-                        std::memory_order_relaxed
-                    ))
-                    break;
-            }
-        }
     }
 
     /// @brief creates a subscription for the given channel keys.
@@ -344,6 +347,67 @@ public:
     }
 
 private:
+    /// @returns the first alignment of a new stretch. The stretches start over after
+    /// 2^30 of them.
+    std::uint64_t take_stretch() {
+        const auto n = this->stretches.fetch_add(1, std::memory_order_relaxed);
+        return x::telem::Alignment(FIRST_STRETCH | (n & ~FIRST_STRETCH), 0).uint64();
+    }
+
+    /// @returns the alignment of the next frame of writer, whose longest series has
+    /// samples samples. A frame that does not fit in the stretch starts a new one.
+    std::uint64_t
+    take_alignment(std::atomic<std::uint64_t> &writer, const std::uint64_t samples) {
+        constexpr auto size = std::uint64_t{1} << 32;
+        auto next = writer.load(std::memory_order_relaxed);
+        while (true) {
+            const auto fits = (next % size) + samples <= size - 1;
+            const auto start = fits ? next : this->take_stretch();
+            if (writer.compare_exchange_weak(
+                    next,
+                    start + samples,
+                    std::memory_order_relaxed
+                ))
+                return start;
+        }
+    }
+
+    /// @returns a shallow copy of frame that holds the writer of origin, the time
+    /// group of each series, and one alignment with clock 0 for all series and times.
+    x::telem::Frame stamp(const x::telem::Frame &frame, const Origin &origin) {
+        auto out = frame.shallow_copy();
+        // The writer groups a frame with times before it routes it, and each filter
+        // keeps the groups in step with the channels.
+        if (origin.time_groups.empty())
+            out.writer = origin.writer;
+        else if (out.groups == nullptr || out.writer != origin.writer)
+            origin.group(out);
+        std::uint64_t samples = 1;
+        for (const auto &s: *out.series)
+            samples = std::max<std::uint64_t>(samples, s.size());
+        if (out.times != nullptr)
+            for (const auto &t: *out.times)
+                samples = std::max<std::uint64_t>(samples, t.series.size());
+        std::uint64_t start = 0;
+        {
+            std::shared_lock lock(this->stamps_mu);
+            const auto open = this->writers.find(origin.writer);
+            start = open == this->writers.end()
+                      ? this->take_stretch()
+                      : this->take_alignment(open->second, samples);
+        }
+        const auto align = [start](x::telem::Series &series) {
+            series.alignment = x::telem::Alignment(start);
+            series.clock = 0;
+        };
+        for (auto &s: *out.series)
+            align(s);
+        if (out.times != nullptr)
+            for (auto &t: *out.times)
+                align(t.series);
+        return out;
+    }
+
     void sweep_expired() {
         std::unique_lock lock(this->mu);
         this->subscribers.erase(

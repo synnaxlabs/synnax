@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/errors"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
@@ -144,10 +145,9 @@ var _ = Describe("HTTP/2", func() {
 				bytes.NewReader(MustSucceed(json.Marshal(i))),
 			))
 			req.Header.Set("Content-Type", "application/json")
-			res := MustSucceed(client.Do(req))
+			res := MustSucceed(httptestutil.Send(client.Do, req))
 			var got int
-			Expect(json.UnmarshalRead(res.Body, &got)).To(Succeed())
-			Expect(res.Body.Close()).To(Succeed())
+			Expect(json.Unmarshal(res.Body, &got)).To(Succeed())
 			Expect(res.ProtoMajor).To(Equal(proto))
 			Expect(got).To(Equal(i + 1))
 			Expect(secure).To(Receive(BeTrue()))
@@ -186,8 +186,7 @@ var _ = Describe("HTTP/2", func() {
 				base+"/slow",
 				body,
 			))
-			res := MustSucceed(t.RoundTrip(req))
-			Expect(res.Body.Close()).To(Succeed())
+			res := MustSucceed(httptestutil.Send(t.RoundTrip, req))
 			Expect(res.ProtoMajor).To(Equal(2))
 			Expect(res.StatusCode).To(Equal(http.StatusOK))
 		},
@@ -216,6 +215,7 @@ var _ = Describe("HTTP/2", func() {
 		go func() {
 			defer GinkgoRecover()
 			if res, err := t.RoundTrip(req); err == nil {
+				MustSucceed(io.Copy(io.Discard, res.Body))
 				Expect(res.Body.Close()).To(Succeed())
 			}
 		}()
@@ -306,7 +306,7 @@ var _ = Describe("HTTP/2", func() {
 
 	It("Should route a gRPC client by its content type", func(ctx SpecContext) {
 		conn := MustSucceed(grpc.NewClient(
-			base[len("https://"):],
+			passthrough+base[len("https://"):],
 			grpc.WithTransportCredentials(
 				credentials.NewTLS(&tls.Config{RootCAs: anchors}),
 			),

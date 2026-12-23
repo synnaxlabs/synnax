@@ -20,9 +20,10 @@ import (
 // SubjectToPB converts Subject to Subject.
 func SubjectToPB(r control.Subject) (*Subject, error) {
 	pb := &Subject{
-		Key:   r.Key,
-		Name:  r.Name,
-		Group: r.Group,
+		Key:    r.Key,
+		Name:   r.Name,
+		Group:  r.Group,
+		Person: r.Person,
 	}
 	return pb, nil
 }
@@ -40,6 +41,7 @@ func SubjectFromPB(pb *Subject) (control.Subject, error) {
 	r.Key = pb.Key
 	r.Name = pb.Name
 	r.Group = pb.Group
+	r.Person = pb.Person
 	defaults.FillGroups(&r)
 	return r, nil
 }

@@ -7,6 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-/** @returns the count of time spans that the open CSV download dialog lists. */
+/** @returns the count of time spans that the open download dialog lists. */
 export const countDownloadSpans = (): number =>
-  document.querySelectorAll(".console-download-csv__arrow").length;
+  document.querySelectorAll(".console-download__arrow").length;

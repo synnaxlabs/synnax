@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/color"
-import "schemas/synnax/group"
 import "schemas/synnax/project"
 import "schemas/synnax/resource"
 import "schemas/synnax/user"
@@ -146,12 +145,6 @@ Panel struct {
             is the color of the panel's icon, a named color or a fixed color. When null,
             the theme picks it.
         """
-    }
-    group   group.Key?   {
-        @doc value     "is the group the panel sits in, if any."
-        @group scope   project
-        @ref kind      place
-        @ref on_delete detach
     }
     project project.Key? {
         @doc value     "is the project that holds the panel."
@@ -316,12 +309,6 @@ Panel struct {
 
 Where filter Panel {
     key
-    groups   group.Key[]   {
-        @doc value "matches the panels in any of the given groups."
-    }
-    grouped  bool          {
-        @doc value "matches the panels in a group, or in no group when false."
-    }
     projects project.Key[] {
         @doc value "matches the panels in any of the given projects."
     }

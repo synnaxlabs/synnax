@@ -23,7 +23,7 @@ export const selectSelectedKey = (state: StoreState): string | undefined =>
   selectSliceState(state).selected;
 
 export const useSelectSelectedKey = (): string | undefined =>
-  useSelector((s: StoreState) => selectSelectedKey(s));
+  useSelector(selectSelectedKey);
 
 /** The Core stored under key, or nothing when key names none. */
 export const selectState = (state: StoreState, key?: string): Core | undefined =>

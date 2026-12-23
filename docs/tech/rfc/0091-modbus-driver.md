@@ -91,13 +91,20 @@ answers. On RTU, each request waits for 3.5 characters of silence after the last
 1.75 ms above 19200 baud.
 
 A temporary error (§2.4) retries at once, up to `retries` times. A socket error closes
-the connection, and the next attempt reconnects. A timeout or a bad CRC does not close
-it, because other units on the connection still answer. The next request flushes the
-connection first, so a late reply cannot answer it. After three attempts in a row time
-out waiting for a reply, a unit is demoted for 10 s: its requests fail at once with a
-temporary error, so it cannot slow the other units. A connect that times out does not
-count, because a server that is down says nothing about the unit. `delay_ms` counts from
-the end of the last request on the connection, for any unit.
+the connection, and the next attempt reconnects. A read that times out or a bad CRC does
+not close it, because other units on the connection still answer. The next request
+flushes the connection first, so a late reply cannot answer it. A write that times out
+on TCP does close it, and discards the request. Otherwise the operating system delivers
+the request when a silent link returns, however late (RFC 0093 §5.7). For the same
+reason, a write sends nothing more than 3 s after its call, whatever `timeout` and
+`retries` are. After three attempts in a row time out waiting for a reply, a unit that
+shares its connection with another unit is demoted for 10 s: its requests fail at once
+with a temporary error, so it cannot slow the other units. A unit alone on its
+connection is never demoted, so a command reaches it as soon as it answers (RFC 0093
+§5.7). Only the units that a task, a health check, or a connection test uses at that
+time count. A connect that times out does not count, because a server that is down says
+nothing about the unit. `delay_ms` counts from the end of the last request on the
+connection, for any unit.
 
 ### 2.2 Reads
 
@@ -121,10 +128,11 @@ the docs say so.
 
 ### 2.4 Errors
 
-| Kind          | Causes                                                                                     | Effect                                                                                                                       |
-| ------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| Temporary     | Timeout, socket error, bad CRC or transaction ID, exception 04 to 08, 0A, 0B, demoted unit | After `retries`, a read task retries without a limit, at most 5 s apart. A write task warns, drops the command, and runs on. |
-| Configuration | Exception 01, 02, 03                                                                       | The task stops, and the error names the channels and the address range.                                                      |
+| Kind          | Causes                                                                               | Effect                                                                                                                                                                          |
+| ------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Temporary     | Timeout, socket error, bad CRC or transaction ID, exception 06, 0A, 0B, demoted unit | After `retries`, a read task retries without a limit, at most 5 s apart. A write task warns, tries again at most 1 s apart, and drops a command older than 5 s (RFC 0093 §5.7). |
+| Refused       | Exception 04, 05, 07, 08                                                             | After `retries`, a read task does as above. A write task writes its other addresses, warns with the channels it could not write, and runs on.                                   |
+| Configuration | Exception 01, 02, 03                                                                 | The task stops, and the error names the channels and the address range.                                                                                                         |
 
 `retries` is the only retry inside a request. The read task's retry is for an outage
 that outlasts it.

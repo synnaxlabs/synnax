@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	grpcframer "github.com/synnaxlabs/synnax/pkg/transport/grpc/framer"
 	"github.com/synnaxlabs/x/telem"
 	telempb "github.com/synnaxlabs/x/telem/pb"
@@ -321,6 +322,59 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Expect(channel.Keys(write.Frame.KeysSlice())).To(Equal(keys))
 		})
 
+		It("Should translate the time fields of an open command", func(
+			ctx SpecContext,
+		) {
+			keys := createVirtualChannel(ctx, telem.Int32T)
+			requests, _ := serve(transport.FrameWriter, 1)
+			exchange(
+				MustSucceed(client.Exec(ctx)),
+				0,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+					Config: &grpcframer.WriterConfig{
+						Keys:         keys.Uint32(),
+						ArrivalTimed: true,
+						TimeOf:       7,
+						TimeGroups: []*grpcframer.TimeGroup{
+							{Keys: []uint32{3, 4}},
+							{Keys: []uint32{5}},
+						},
+					},
+				},
+			)
+			var open framer.WriterRequest
+			Eventually(requests).Should(Receive(&open))
+			Expect(open.Config.ArrivalTimed).To(BeTrue())
+			Expect(open.Config.TimeOf).To(Equal(channel.Key(7)))
+			Expect(open.Config.TimeGroups).To(Equal(
+				[]channel.Keys{{3, 4}, {5}},
+			))
+		})
+
+		It("Should translate the data types of an open command", func(
+			ctx SpecContext,
+		) {
+			keys := createVirtualChannel(ctx, telem.Int32T)
+			requests, _ := serve(transport.FrameWriter, 1)
+			exchange(
+				MustSucceed(client.Exec(ctx)),
+				0,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+					Config: &grpcframer.WriterConfig{
+						Keys:      keys.Uint32(),
+						DataTypes: map[uint32]string{uint32(keys[0]): "float32"},
+					},
+				},
+			)
+			var open framer.WriterRequest
+			Eventually(requests).Should(Receive(&open))
+			Expect(open.Config.DataTypes).To(Equal(
+				map[channel.Key]telem.DataType{keys[0]: telem.Float32T},
+			))
+		})
+
 		DescribeTable(
 			"Should send the command, end, and authorization of a response",
 			func(ctx SpecContext, authorized bool) {
@@ -343,6 +397,66 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Entry("authorized", true),
 			Entry("unauthorized", false),
 		)
+
+		It("Should send the clocks of the open reply", func(ctx SpecContext) {
+			serve(transport.FrameWriter, 1, framer.WriterResponse{
+				Command: framer.WriterCommandOpen,
+				Clocks:  channel.Keys{3, 7},
+			})
+			res := exchange(
+				MustSucceed(client.Exec(ctx)),
+				1,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+				},
+			)[0]
+			Expect(res.Clocks).To(Equal([]uint32{3, 7}))
+		})
+
+		It("Should send the late samples of a write", func(ctx SpecContext) {
+			serve(transport.FrameWriter, 1, framer.WriterResponse{
+				Command: framer.WriterCommandWrite,
+				Late: []svcframer.WriterLate{{
+					Clock:   3,
+					Keys:    channel.Keys{4, 5},
+					Samples: 2,
+					Stamp:   7,
+					Last:    9,
+					Outcome: svcframer.WriterLateOutcomeOld,
+				}},
+			})
+			res := exchange(
+				MustSucceed(client.Exec(ctx)),
+				1,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandWrite),
+				},
+			)[0]
+			Expect(res.Late).To(HaveLen(1))
+			Expect(res.Late[0].Clock).To(Equal(uint32(3)))
+			Expect(res.Late[0].Keys).To(Equal([]uint32{4, 5}))
+			Expect(res.Late[0].Samples).To(Equal(int64(2)))
+			Expect(res.Late[0].Stamp).To(Equal(int64(7)))
+			Expect(res.Late[0].Last).To(Equal(int64(9)))
+			Expect(res.Late[0].Outcome).To(Equal(int32(1)))
+		})
+
+		It("Should read the option of a writer that skips late samples", func(
+			ctx SpecContext,
+		) {
+			requests, _ := serve(transport.FrameWriter, 1)
+			exchange(
+				MustSucceed(client.Exec(ctx)),
+				0,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandOpen),
+					Config:  &grpcframer.WriterConfig{SkipsLate: true},
+				},
+			)
+			var open framer.WriterRequest
+			Eventually(requests).Should(Receive(&open))
+			Expect(open.Config.SkipsLate).To(BeTrue())
+		})
 	})
 
 	Describe("Iterator", func() {
@@ -352,12 +466,13 @@ var _ = Describe("gRPC Framer Transport", func() {
 		openRequest := func(keys channel.Keys) *grpcframer.IteratorRequest {
 			GinkgoHelper()
 			return &grpcframer.IteratorRequest{
-				Command:   int32(framer.IteratorCommandSeekGE),
-				Keys:      keys.Uint32(),
-				ChunkSize: 100,
-				Span:      5,
-				Stamp:     7,
-				Bounds:    &telempb.TimeRange{Start: 1, End: 9},
+				Command:    int32(framer.IteratorCommandSeekGE),
+				Keys:       keys.Uint32(),
+				ChunkSize:  100,
+				Span:       5,
+				Stamp:      7,
+				Bounds:     &telempb.TimeRange{Start: 1, End: 9},
+				Contiguous: true,
 			}
 		}
 
@@ -377,12 +492,13 @@ var _ = Describe("gRPC Framer Transport", func() {
 			var req framer.IteratorRequest
 			Eventually(requests).Should(Receive(&req))
 			Expect(req).To(Equal(framer.IteratorRequest{
-				Command:   framer.IteratorCommandSeekGE,
-				Keys:      keys,
-				ChunkSize: 100,
-				Span:      5,
-				Stamp:     7,
-				Bounds:    telem.TimeRange{Start: 1, End: 9},
+				Command:    framer.IteratorCommandSeekGE,
+				Keys:       keys,
+				ChunkSize:  100,
+				Span:       5,
+				Stamp:      7,
+				Bounds:     telem.TimeRange{Start: 1, End: 9},
+				Contiguous: true,
 			}))
 			Expect(res.Variant).To(Equal(int32(framer.IteratorResponseVariantData)))
 			Expect(res.Frame).To(BeNil())

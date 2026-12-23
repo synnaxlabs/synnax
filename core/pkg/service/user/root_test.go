@@ -243,6 +243,52 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		Expect(changed).To(BeFalse())
 		Expect(storedHash(ctx, "alpha")).To(Equal(before))
 	})
+	It("Should keep the stored password of a username in another case", func(
+		ctx SpecContext,
+	) {
+		before := provision(ctx, "Alpha", "p1")
+		hash := storedHash(ctx, "Alpha")
+		after, changed := MustSucceed2(user.ProvisionRoot(
+			ctx,
+			svc,
+			passwordSvc,
+			auth.Credentials{Username: "alpha"},
+			owner,
+		))
+		Expect(changed).To(BeFalse())
+		Expect(after.Key).To(Equal(before.Key))
+		Expect(storedHash(ctx, "Alpha")).To(Equal(hash))
+		MustSucceed(logIn(ctx, "alpha", "p1"))
+	})
+	It("Should keep the stored hash when the password matches in another case", func(
+		ctx SpecContext,
+	) {
+		provision(ctx, "Alpha", "p1")
+		before := storedHash(ctx, "Alpha")
+		_, changed := MustSucceed2(user.ProvisionRoot(
+			ctx,
+			svc,
+			passwordSvc,
+			auth.Credentials{Username: "alpha", Password: "p1"},
+			owner,
+		))
+		Expect(changed).To(BeFalse())
+		Expect(storedHash(ctx, "Alpha")).To(Equal(before))
+	})
+	It("Should report a rotation of a password held in another case", func(
+		ctx SpecContext,
+	) {
+		provision(ctx, "Alpha", "p1")
+		_, rotated := MustSucceed2(user.ProvisionRoot(
+			ctx,
+			svc,
+			passwordSvc,
+			auth.Credentials{Username: "alpha", Password: "p2"},
+			owner,
+		))
+		Expect(rotated).To(BeTrue())
+		MustSucceed(logIn(ctx, "alpha", "p2"))
+	})
 	It(
 		"Should demote the previous root when the username changes",
 		func(ctx SpecContext) {

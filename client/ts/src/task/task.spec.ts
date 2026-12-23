@@ -1196,7 +1196,8 @@ describe("Task", async () => {
       }
     });
     it("should timeout on a synchronously executed command", async () => {
-      const t = await testRack.createTask({
+      const r = await createRunningRack(client);
+      const t = await r.createTask({
         name: "test",
         config: {},
         type: "pagerduty_alert",
@@ -1594,6 +1595,23 @@ describe("Task", async () => {
         sleep.sleep(TimeSpan.seconds(1)).then(() => "waiting"),
       ]);
       expect(ended).toEqual([]);
+    });
+
+    it("should take the answer of a disabled task as the reply", async () => {
+      const alive = await createRunningRack(client);
+      const { t } = await createAlert(alive, "disabled");
+      const streamer = await writer.openStreamer(task.COMMAND_CHANNEL_NAME);
+      onTestFinished(() => streamer.close());
+      const wait = t.executeCommandSync({ type: "start" });
+      const { key } = await readCommand(streamer, t.key);
+      await writer.statuses.set(
+        createTaskStatus(t, "disabled", "Scanner disabled", key),
+      );
+      expect(await wait).toMatchObject({
+        variant: "disabled",
+        message: "Scanner disabled",
+        details: { cmd: key, running: false },
+      });
     });
 
     it("should end the wait when the Driver of the task goes down", async () => {
@@ -2313,6 +2331,203 @@ describe("Task", async () => {
           variant: "warning",
           message: "No response to the start command",
           details: { running: false },
+        });
+      } finally {
+        vi.useRealTimers();
+        off();
+      }
+    });
+
+    describe("a command sent while the Driver is away", () => {
+      // Once it is back, the Driver sends the status of each task again, with no
+      // command.
+      const resent = (
+        t: task.Task,
+        running: boolean,
+        overrides: Partial<task.Status> = {},
+      ): task.Status => {
+        const stat = createTaskStatus(t, "success", `resent-${id.create()}`);
+        return {
+          ...stat,
+          ...overrides,
+          details: { ...stat.details, running, configHash: t.configHash },
+        };
+      };
+      const send = async (name: string, type: string, running: boolean) => {
+        const r = await client.racks.create({ name: `away-${id.create()}` });
+        const { t, key } = await createAlert(r, name);
+        await client.tasks.retrieve({ key: t.key });
+        await setRackAliveAfterEcho(r.key);
+        await writeAndSee(resent(t, running));
+        await setRackStatus(r.key, "warning", "Driver not running");
+        await expect
+          .poll(() => client.statuses.ownedBy(rack.resourceID(r.key))?.message)
+          .toBe("Driver not running");
+        const cmd = await client.tasks.executeCommand({ task: t.key, type });
+        await expect
+          .poll(() => client.statuses.store.get(key)?.message)
+          .toBe("Driver not running");
+        return { t, key, cmd, rack: r };
+      };
+      const lostStop = {
+        variant: "warning",
+        message: "No response to the stop command",
+        description:
+          "The Driver was away from the Core and may not have got the command. The task still runs. Stop it again.",
+        details: { running: true },
+      };
+
+      it("says that a stop was lost when the task's status comes first", async () => {
+        const { t, key, cmd } = await send("task-first", "stop", true);
+        await writer.statuses.set(resent(t, true));
+        await expect
+          .poll(() => client.statuses.store.get(key))
+          .toMatchObject({ ...lostStop, details: { cmd, running: true } });
+      });
+
+      it("says that a stop was lost when the rack's status comes first", async () => {
+        const { t, key, rack: r } = await send("rack-first", "stop", true);
+        await setRackAliveAfterEcho(r.key);
+        await writer.statuses.set(resent(t, true));
+        await expect.poll(() => client.statuses.store.get(key)).toMatchObject(lostStop);
+      });
+
+      it("keeps the wait through the Core's outage copy", async () => {
+        const { t, key, rack: r } = await send("copy", "stop", true);
+        await writeAndSee(
+          resent(t, false, { variant: "warning", message: "Task stopped responding" }),
+        );
+        await setRackAliveAfterEcho(r.key);
+        await writer.statuses.set(resent(t, true));
+        await expect.poll(() => client.statuses.store.get(key)).toMatchObject(lostStop);
+      });
+
+      it("keeps the warning of a lost stop for as long as the task runs", async () => {
+        const { t, key, rack: r } = await send("sticky", "stop", true);
+        await setRackAliveAfterEcho(r.key);
+        await writer.statuses.set(resent(t, true));
+        await expect.poll(() => client.statuses.store.get(key)).toMatchObject(lostStop);
+        const later = resent(t, true);
+        const seen = Promise.withResolvers<void>();
+        const repeated: string[] = [];
+        const off = client.statuses.onWrite((s, { local }) => {
+          if (local && s.key === key) repeated.push(s.message);
+          if (s.message === later.message) seen.resolve();
+        });
+        await writer.statuses.set(later);
+        await seen.promise;
+        await expect.poll(() => client.statuses.store.get(key)).toMatchObject(lostStop);
+        off();
+        expect(repeated).toEqual([]);
+        await writeAndSee(resent(t, false));
+        await writeAndSee(resent(t, true));
+      });
+
+      it("hands the warning to write handlers after the Driver's status", async () => {
+        const { t, key, rack: r } = await send("order", "stop", true);
+        await setRackAliveAfterEcho(r.key);
+        const written: string[] = [];
+        const off = client.statuses.onWrite((s) => {
+          if (s.key === key) written.push(s.message);
+        });
+        onTestFinished(off);
+        const back = resent(t, true);
+        await writer.statuses.set(back);
+        await expect.poll(() => written).toEqual([back.message, lostStop.message]);
+      });
+
+      it("says that a stop was lost once the start it should have ended ends", async () => {
+        const { t, key, rack: r } = await send("starting", "stop", false);
+        fakeTimeouts();
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
+        await setRackAliveAfterEcho(r.key);
+        await writeAndSee(
+          resent(t, false, { variant: "loading", message: "Starting task" }),
+        );
+        await vi.advanceTimersByTimeAsync(COMMAND_DEADLINE.milliseconds);
+        expect(client.statuses.store.get(key)?.message).toBe("Starting task");
+        await writer.statuses.set(resent(t, true));
+        await expect.poll(() => client.statuses.store.get(key)).toMatchObject(lostStop);
+      });
+
+      it("shows nothing for a lost stop of a task that no longer runs", async () => {
+        const { t, rack: r } = await send("stopped", "stop", true);
+        await setRackAliveAfterEcho(r.key);
+        await writeAndSee(resent(t, false));
+      });
+
+      it("never covers an error of the Driver", async () => {
+        const { t, key, rack: r } = await send("failed", "stop", true);
+        await setRackAliveAfterEcho(r.key);
+        await writeAndSee(resent(t, true, { variant: "error", message: "Failed" }));
+        await writer.statuses.set(resent(t, true));
+        await expect.poll(() => client.statuses.store.get(key)).toMatchObject(lostStop);
+      });
+
+      it("ends the wait when the Driver answers a later command", async () => {
+        const { t, rack: r } = await send("later", "stop", true);
+        await setRackAliveAfterEcho(r.key);
+        const later = createTaskStatus(t, "success", "Scanned", id.create());
+        await writeAndSee(later);
+        await writeAndSee(resent(t, true));
+      });
+
+      it("asks to start a task that does not run again", async () => {
+        const { t, key, rack: r } = await send("start", "start", false);
+        await setRackAliveAfterEcho(r.key);
+        await writer.statuses.set(resent(t, false));
+        await expect
+          .poll(() => client.statuses.store.get(key))
+          .toMatchObject({
+            variant: "warning",
+            message: "No response to the start command",
+            description:
+              "The Driver was away from the Core and may not have got the command. Start the task again.",
+            details: { running: false },
+          });
+      });
+
+      it("says that a task runs its last deployed config after a lost redeploy", async () => {
+        const { t, key, rack: r } = await send("redeploy", "start", true);
+        await setRackAliveAfterEcho(r.key);
+        const old = resent(t, true);
+        await writer.statuses.set({
+          ...old,
+          details: { ...old.details, configHash: "deployed" },
+        });
+        await expect
+          .poll(() => client.statuses.store.get(key))
+          .toMatchObject({
+            message: "No response to the start command",
+            description:
+              "The Driver was away from the Core and may not have got the command. The task still runs its last deployed config. Start it again.",
+            details: { running: true, configHash: "deployed" },
+          });
+      });
+    });
+
+    it("keeps a running task running when no Driver answers its redeploy", async () => {
+      const alive = await createRunningRack(client);
+      const { t, key } = await createAlert(alive, "redeploy");
+      const { loading, off } = watchLoading(key);
+      try {
+        await client.tasks.retrieve({ key: t.key });
+        await setRackAliveAfterEcho(alive.key);
+        const running = createTaskStatus(t, "success", "Started task");
+        await writeAndSee({
+          ...running,
+          details: { ...running.details, configHash: "deployed" },
+        });
+        fakeTimeouts();
+        await client.tasks.executeCommand({ task: t.key, type: "start" });
+        await loading;
+        await vi.advanceTimersByTimeAsync(COMMAND_DEADLINE.milliseconds);
+        expect(client.statuses.store.get(key)).toMatchObject({
+          variant: "warning",
+          message: "No response to the start command",
+          details: { running: true, configHash: "deployed" },
         });
       } finally {
         vi.useRealTimers();

@@ -22,7 +22,6 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/arc/analyzer/codes"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
@@ -55,11 +54,9 @@ var (
 		channel("math.inf", types.F64(), 6),
 		channel("count_ch", types.I64(), 7),
 		channel("frame", types.FromTelem(telem.BytesT), 8),
-		namesake(channel("pressure", types.F64(), 9), "Stand A.pressure"),
 	}
 	// modules are the modules that an example can import.
 	modules = map[string]string{"valves": "func open() i64 {\n    return 1\n}\n"}
-	cfg     = parser.Config{AllowDashedNames: true}
 )
 
 func channel(name string, t types.Type, id int) symbol.Symbol {
@@ -69,13 +66,6 @@ func channel(name string, t types.Type, id int) symbol.Symbol {
 		Type: types.Chan(t),
 		ID:   id,
 	}
-}
-
-// namesake returns ch with path as the path of another channel of its name, in a
-// folder.
-func namesake(ch symbol.Symbol, path string) symbol.Symbol {
-	ch.Namesakes = []string{path}
-	return ch
 }
 
 func newRoot() *symbol.Symbol {
@@ -89,12 +79,7 @@ func newRoot() *symbol.Symbol {
 		},
 		Ambient: stl.NewSymbols,
 	})
-	root := symbol.NewRoot(
-		nil,
-		stl.NewSymbols(),
-		symbol.WithModules(loader),
-		symbol.WithParserConfig(cfg),
-	)
+	root := symbol.NewRoot(nil, stl.NewSymbols(), symbol.WithModules(loader))
 	for i := range channels {
 		ch := channels[i]
 		root.Parent.AddChild(&ch)
@@ -105,7 +90,7 @@ func newRoot() *symbol.Symbol {
 // report returns each diagnostic that the compiler reports for source as a program or
 // as a module.
 func report(source string, module bool) diagnostics.Diagnostics {
-	parsed, diag := text.Parse(text.Text{Raw: source}, cfg)
+	parsed, diag := text.Parse(text.Text{Raw: source})
 	if diag != nil && !diag.Ok() {
 		return *diag
 	}
@@ -113,7 +98,7 @@ func report(source string, module bool) diagnostics.Diagnostics {
 	if module {
 		analyze = text.AnalyzeModule
 	}
-	_, diag = analyze(context.Background(), parsed, newRoot(), cfg)
+	_, diag = analyze(context.Background(), parsed, newRoot())
 	if diag == nil {
 		return nil
 	}

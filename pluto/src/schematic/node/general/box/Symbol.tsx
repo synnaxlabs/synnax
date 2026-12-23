@@ -22,10 +22,13 @@ import { Tank } from "@/schematic/node/vessels/tank";
 
 export const Symbol = ({
   nodeKey,
+  name,
+  onNameChange,
   onConfigChange,
   selected,
   config: {
     label,
+    places,
     fillColor,
     borderRadius = Border.DEFAULT_BOX_RADIUS,
     strokeColor,
@@ -40,10 +43,17 @@ export const Symbol = ({
       allowRotate={false}
       editable={selected}
       nodeKey={nodeKey}
+      places={places}
+      onPlacesChange={onConfigChange}
       resizeValue={dimensions}
       onResize={(dimensions) => onConfigChange({ dimensions })}
     >
-      <Label.Label config={label} onChange={onConfigChange} />
+      <Label.Label
+        config={label}
+        name={name}
+        onChange={onConfigChange}
+        onNameChange={onNameChange}
+      />
       <Tank.Primitive
         className={CSS.B("box")}
         strokeColor={resolve(strokeColor)}

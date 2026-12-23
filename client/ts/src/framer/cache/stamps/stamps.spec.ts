@@ -93,6 +93,39 @@ describe("Stamps", () => {
     expect(s.at(3n)).toEqual(T2);
   });
 
+  describe("when two writers take turns", () => {
+    const [LOW, HIGH] = [5n << 32n, 9n << 32n];
+    const record = (): cacheStamps.Stamps => {
+      const s = new cacheStamps.Stamps();
+      s.record(write(HIGH, 1, T0));
+      s.record(write(LOW, 1, T1));
+      s.record(write(HIGH + 1n, 1, T2));
+      s.record(write(LOW + 1n, 1, T3));
+      return s;
+    };
+
+    it("should time the writes of both", () => {
+      const s = record();
+      expect([HIGH, LOW, HIGH + 1n, LOW + 1n].map((at) => s.at(at))).toEqual([
+        T0,
+        T1,
+        T2,
+        T3,
+      ]);
+    });
+
+    it("should forget only the writes of the writer that the alignment names", () => {
+      const s = record();
+      s.forget(HIGH + 2n);
+      expect([HIGH, LOW, HIGH + 1n, LOW + 1n].map((at) => s.at(at))).toEqual([
+        null,
+        T1,
+        null,
+        T3,
+      ]);
+    });
+  });
+
   it("should find every kept write after it forgets and grows", () => {
     const s = new cacheStamps.Stamps();
     for (let i = 0; i < 16; i++) s.record(write(BigInt(i) * 2n, 2, plus(T0, i * 10)));
@@ -234,6 +267,28 @@ describe("Index", () => {
     s.add([index(10n, T2, T3, T4)], [span(10n, 13n)]);
     expect(s.at(10n)).toEqual(T2);
     expect(s.at(12n)).toEqual(T4);
+  });
+
+  it("should keep the stamps on each side of a new series", () => {
+    const s = new cacheStamps.Index();
+    s.add([index(10n, T0, T1, T2), index(13n, T2, T3, T4)], [span(10n, 16n)]);
+    s.add([index(12n, T3, T4)], [span(12n, 14n)]);
+    expect([10n, 11n, 12n, 13n, 14n, 15n].map((a) => s.at(a))).toEqual([
+      T0,
+      T1,
+      T3,
+      T4,
+      T3,
+      T4,
+    ]);
+    expect(s.at(16n)).toBeNull();
+  });
+
+  it("should keep the stamps around a new series inside a held one", () => {
+    const s = new cacheStamps.Index();
+    s.add([index(10n, T0, T1, T2)], [span(10n, 13n)]);
+    s.add([index(11n, T4)], [span(11n, 12n)]);
+    expect([10n, 11n, 12n].map((a) => s.at(a))).toEqual([T0, T4, T2]);
   });
 
   it("should drop the series that no data overlaps", () => {

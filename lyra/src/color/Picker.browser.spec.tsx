@@ -29,6 +29,7 @@ import { page, userEvent } from "vitest/browser";
 
 import { Button } from "@/button";
 import { Color } from "@/color";
+import { PALETTES } from "@/color/testutil";
 import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
 import { Flex } from "@/flex";
@@ -117,24 +118,22 @@ const clickMenuItem = (name: string): Promise<void> =>
 describe("Picker", () => {
   afterEach(cleanup);
 
+  it.each([
+    { name: "Hue", background: /^linear-gradient/ },
+    { name: "Alpha", background: /^linear-gradient.*conic-gradient/ },
+  ])("should fill the $name slider with its track", async ({ name, background }) => {
+    await renderThemed(<Color.Picker value="#ff000080" onChange={() => {}} />);
+    const slider = page.getByRole("slider", { name }).element();
+    const track = getComputedStyle(slider, "::before");
+    expect(track.backgroundImage).toMatch(background);
+    expect(Number.parseFloat(track.height)).toBeCloseTo(
+      slider.getBoundingClientRect().height,
+      0,
+    );
+  });
+
   describe("library", () => {
     describe("slots", () => {
-      const PALETTES: Color.Palette[] = [
-        {
-          key: "series",
-          name: "Series",
-          colors: [
-            { key: "ocean", name: "Ocean", light: "#3e8bff", dark: "#1a4f99" },
-            { key: "moss", name: "Moss", light: "#4caf50" },
-          ],
-        },
-        {
-          key: "status",
-          name: "Status",
-          colors: [{ key: "alarm", name: "Alarm", light: "#ff0000" }],
-        },
-      ];
-
       const search = (c: RenderResult, term: string): void => {
         fireEvent.change(c.getByPlaceholderText("Search colors"), {
           target: { value: term },

@@ -124,9 +124,7 @@ class Client:
             key=key, actions=normalize(actions)
         )
         self._client.send("/rack/dispatch", req, Empty)
-        self._embedded_racks = {
-            k: r for k, r in self._embedded_racks.items() if r.key != key
-        }
+        self._forget([key])
 
     def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
         """Moves racks into a group, or out of their group when group is None.
@@ -136,6 +134,12 @@ class Client:
         :raises ValidationError: If the group does not exist.
         """
         group_member.set_group(self._client, "/rack/dispatch", keys, group)
+        self._forget(normalize(keys))
+
+    def _forget(self, keys: list[Key]) -> None:
+        self._embedded_racks = {
+            k: r for k, r in self._embedded_racks.items() if r.key not in keys
+        }
 
     @overload
     def retrieve(self, key: Key, *, include_status: bool = ...) -> Rack: ...

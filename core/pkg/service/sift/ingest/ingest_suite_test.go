@@ -11,6 +11,8 @@ package ingest_test
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"testing"
 	"uuid"
 
@@ -34,6 +36,7 @@ import (
 )
 
 var (
+	node       testutil.Node
 	db         *gorp.DB
 	channelSvc *channel.Service
 	creator    calctestutil.Creator
@@ -48,7 +51,7 @@ func TestIngest(t *testing.T) {
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
-	node := testutil.NewNode(ctx)
+	node = testutil.NewNode(ctx)
 	db = node.DB
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
@@ -85,58 +88,68 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	StartRun(framerSvc.Run)
 })
 
-// createIndex creates an index channel with a unique name.
-func createIndex(ctx context.Context) channel.Channel {
+// createData creates a data channel of dt with a unique name.
+func createData(ctx context.Context, dt telem.DataType) channel.Channel {
 	GinkgoHelper()
-	idx := channel.Channel{
-		Name:     "time_" + uuid.New().String()[:8],
-		DataType: telem.TimestampT,
-		IsIndex:  true,
-	}
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return channelSvc.NewWriter(tx).Create(ctx, &idx)
-	})).To(Succeed())
-	return idx
-}
-
-// createData creates a data channel of dt on idx with a unique name.
-func createData(
-	ctx context.Context,
-	idx channel.Channel,
-	dt telem.DataType,
-) channel.Channel {
-	GinkgoHelper()
-	ch := channel.Channel{
-		Name:       "data_" + uuid.New().String()[:8],
-		DataType:   dt,
-		LocalIndex: idx.LocalKey,
-	}
+	ch := channel.Channel{Name: "data_" + uuid.New().String()[:8], DataType: dt}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return channelSvc.NewWriter(tx).Create(ctx, &ch)
 	})).To(Succeed())
 	return ch
 }
 
-// write writes one frame of the index and data series to storage.
+// createIndex stores an index channel, as a v0.62 Core left it, that timed channels.
+func createIndex(ctx context.Context, channels ...*channel.Channel) channel.Channel {
+	GinkgoHelper()
+	idx := createData(ctx, telem.TimestampT)
+	idx.Name = "time_" + uuid.New().String()[:8]
+	idx.IsIndex, idx.LocalIndex = true, idx.LocalKey
+	for _, ch := range channels {
+		ch.LocalIndex = idx.LocalKey
+	}
+	store(ctx, append(channels, &idx)...)
+	return idx
+}
+
+// store stores the records of channels as they are.
+func store(ctx context.Context, channels ...*channel.Channel) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return gorp.WrapWriter[channel.Key, *channel.Channel](tx).Set(ctx, channels...)
+	})).To(Succeed())
+}
+
+// timed returns a frame of data at stamps for w, in which the channels of data share
+// one clock.
+func timed(
+	w *framer.Writer,
+	stamps []telem.TimeStamp,
+	data map[channel.Key]telem.Series,
+) framer.Frame {
+	var (
+		keys   = make(channel.Keys, 1, 1+len(data))
+		series = append(make([]telem.Series, 0, 1+len(data)), telem.NewSeries(stamps))
+	)
+	for key, s := range data {
+		keys[0] = w.Clocks()[key]
+		keys, series = append(keys, key), append(series, s)
+	}
+	return frame.NewMulti(keys, series)
+}
+
+// write writes one frame of data at stamps to storage.
 func write(
 	ctx context.Context,
-	idx channel.Channel,
 	stamps []telem.TimeStamp,
 	data map[channel.Key]telem.Series,
 ) {
 	GinkgoHelper()
-	keys := append(make(channel.Keys, 0, 1+len(data)), idx.Key())
-	series := append(make([]telem.Series, 0, 1+len(data)), telem.NewSeries(stamps))
-	for key, s := range data {
-		keys = append(keys, key)
-		series = append(series, s)
-	}
 	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-		Keys:           keys,
+		Keys:           slices.Collect(maps.Keys(data)),
 		Start:          stamps[0],
 		ControlSubject: testSubject,
 	}))
-	Expect(MustSucceed(w.Write(frame.NewMulti(keys, series)))).To(BeTrue())
+	Expect(MustSucceed(w.Write(timed(w, stamps, data)))).To(BeTrue())
 	Expect(w.Close()).To(Succeed())
 }
 
