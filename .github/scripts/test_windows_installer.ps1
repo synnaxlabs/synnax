@@ -149,6 +149,8 @@ Test-Check "A fresh silent install starts the service" {
     $null = Wait-Core $oldVersion
     $mode = (Get-Core).StartMode
     Assert ($mode -eq "Auto") "the start mode of the service is '$mode', not 'Auto'"
+    $path = [Environment]::GetEnvironmentVariable("Path", "Machine") -split ";"
+    Assert ($path -contains $program) "the installer did not add $program to the PATH"
 }
 
 Test-Check "A silent install of a newer version updates the Core" {
@@ -174,6 +176,8 @@ Test-Check "A silent install of a newer version updates the Core" {
     Assert ($cluster -and $answer.cluster_key -eq $cluster) `
         "the cluster key changed, so the Core started with new data"
     Assert ((Get-Hash $password) -eq $passwordHash) "the root password file changed"
+    $now = (Get-ItemProperty $listed).DisplayVersion
+    Assert ($now -eq $newVersion) "Windows lists Core '$now', not Core $newVersion"
 }
 
 Test-Check "A silent install of the same version keeps the Core running" {
