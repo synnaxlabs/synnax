@@ -799,11 +799,12 @@ TEST(ForwarderTest, SendsAGroupThatTheCoreLacksInsideTheTimesOfAnother) {
     const auto copy = create_stored_channel(*client, x::telem::UINT8_T);
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     const auto count_at = [&](const int i) {
-        return start + i * 10 * x::telem::MILLISECOND;
+        return start + i * (10 * x::telem::MILLISECOND);
     };
     // The copy gets the four samples of a read each 40 ms.
     const auto copied_at = [&](const int i) {
         std::vector<x::telem::Timestamp> times;
+        times.reserve(4);
         for (int s = 0; s < 4; s++)
             times.push_back(count_at(4 * i + s) + 1500 * x::telem::MICROSECOND);
         return times;

@@ -1697,7 +1697,7 @@ TEST_F(DrainerTest, SendsAGroupThatTheCoreLacksInsideTheTimesOfAnother) {
     std::vector<x::telem::Timestamp> copied;
     std::vector<Spooled> frames;
     for (int i = 0; i < 200; i++) {
-        counted.push_back(start + i * 10 * x::telem::MILLISECOND);
+        counted.push_back(start + i * (10 * x::telem::MILLISECOND));
         copied.push_back(counted.back() + 1500 * x::telem::MICROSECOND);
         x::telem::Frame count;
         count.emplace(counter.key, x::telem::Series(1.0f));

@@ -6531,9 +6531,11 @@ TEST_F(ForwarderMissingTest, SendsTheMissingSamplesOfLargeFramesInParts) {
     ASSERT_EQ(this->server->taken(3), at({10, 20}));
     {
         const auto reader = ASSERT_NIL_P(this->spool->open_reader(key));
-        const auto next = ASSERT_NIL_P(reader->read());
-        ASSERT_TRUE(next.has_value());
-        ASSERT_EQ(next->time(0)->at<std::int64_t>(0), 30);
+        auto next = ASSERT_NIL_P(reader->read());
+        ASSERT_EQ(
+            std::move(next).value_or(frame_at(0)).time(0)->at<std::int64_t>(0),
+            30
+        );
     }
     this->server->unblock();
     ASSERT_TRUE(this->drained());
@@ -6548,8 +6550,9 @@ TEST_F(ForwarderMissingTest, SendsTheMissingSamplesOfLargeFramesInParts) {
 TEST_F(ForwarderMissingTest, WaitsForAHoldOfASpillOfTheLiveWriter) {
     constexpr int frames = 30;
     std::vector<std::int64_t> all;
-    for (int i = 0; i < frames; i++)
-        all.push_back(10 * (i + 1));
+    all.reserve(frames);
+    for (std::int64_t i = 1; i <= frames; i++)
+        all.push_back(10 * i);
     // The queue holds fewer frames than this, so the Core holds only spilled ones.
     this->server->store(1, at({all.begin() + 10, all.end()}));
     this->server->block(2, always(), x::errors::HELD);
