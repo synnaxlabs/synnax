@@ -11,6 +11,8 @@ package service_test
 
 import (
 	"encoding/json"
+	"fmt"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -20,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -43,6 +46,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
@@ -489,14 +493,20 @@ var _ = Describe("Check: the records that hold a retired index channel", func() 
 
 var _ = Describe("Check: the Arcs of an index that a Kafka task still writes", func() {
 	// v0.62.1 let a record write an index with no data beside it, also when the index
-	// timed data channels, such as those of the disabled fields of the record.
-	DescribeTable("Should convert or stop an Arc, or say that it changed", func(
+	// timed data channels, such as those of the disabled fields of the record. store
+	// makes n hold such a store, with daq_time that timed ai_0 at 1 to 3 s and an Arc
+	// with the text raw. With beside, the record holds the disabled field of ai_0 too.
+	// store returns the keys of the Arc, ai_0, and the channels trig and stamp_in.
+	store := func(
 		ctx SpecContext,
+		n testutil.Node,
 		beside bool,
 		raw string,
-	) {
-		n := testutil.NewNode(ctx)
-		storeV062(ctx, n, []string{"trig", "stamp_in"}, func(cs []channelv1.Channel) {
+	) (key arc.Key, ai0 channel.Key, inputs []channel.Key) {
+		GinkgoHelper()
+		virtual := storeV062(ctx, n, []string{"trig", "stamp_in"}, func(
+			cs []channelv1.Channel,
+		) {
 			cs[1].DataType = telem.TimestampT
 		})
 		keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
@@ -566,8 +576,17 @@ var _ = Describe("Check: the Arcs of an index that a Kafka task still writes", f
 			Name: "Plant alive",
 			Type: kafka.ReadTaskType,
 		})).To(Succeed())
-		key := storeArcV062(ctx, n, raw)
+		return storeArcV062(ctx, n, raw), stored[1].Key(),
+			[]channel.Key{virtual[0].Key(), virtual[1].Key()}
+	}
 
+	DescribeTable("Should convert or stop an Arc, or say that it changed", func(
+		ctx SpecContext,
+		beside bool,
+		raw string,
+	) {
+		n := testutil.NewNode(ctx)
+		key, _, _ := store(ctx, n, beside, raw)
 		l := MustOpenContext(layer.Open(ctx, n))
 		if sourceOf(ctx, n, key) != raw {
 			return
@@ -596,4 +615,75 @@ var _ = Describe("Check: the Arcs of an index that a Kafka task still writes", f
 		Entry("that reads the times of the data, with the index alone",
 			false, "daq_time -> stamp_in"),
 	)
+
+	It("Should store no sample of the data at another time than the Arc gave it", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		key, ai0, inputs := store(ctx, n, true, "func log() {\n\tai_0 = trig\n"+
+			"\tdaq_time = stamp_in\n}\ntrig -> log()")
+		l := layer.Start(ctx, n)
+		if _, err := l.Arc.CompileProgram(ctx, key); err != nil {
+			// The upgrade stopped the Arc, so it writes nothing.
+			return
+		}
+		core := MustSucceed(l.Rack.RetrieveOrCreateEmbedded(
+			ctx,
+			fmt.Sprintf("Node %d", n.Identity.HostKey),
+		))
+		var tsk *task.Task
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+			tsk, err = l.Arc.NewWriter(tx).UpdateTask(
+				ctx,
+				key,
+				arc.TaskUpdate{Rack: new(core.Key)},
+			)
+			return err
+		})).To(Succeed())
+		open := func(keys ...channel.Key) *framer.Writer {
+			GinkgoHelper()
+			return DeferClose(MustSucceed(l.Framer.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           keys,
+				Start:          telem.Now(),
+				ControlSubject: control.Subject{Name: "person"},
+			})))
+		}
+		command := open(l.Task.CommandChannelKey())
+		send := func(kind string) {
+			GinkgoHelper()
+			Expect(command.Write(frame.NewUnary(
+				l.Task.CommandChannelKey(),
+				MustSucceed(telem.NewJSONSeriesV(
+					task.Command{Task: tsk.Key, Type: kind, Key: kind},
+				)),
+			))).To(BeTrue())
+		}
+		send("start")
+		expectStarted(ctx, n, l, tsk)
+		// A stamp some seconds ahead cannot be the time at which the Arc writes.
+		given := telem.Now().Add(20 * telem.Second)
+		Expect(open(inputs...).Write(frame.NewMulti(
+			inputs,
+			[]telem.Series{telem.NewSeriesV[float32](7), telem.NewSeriesV(given)},
+		))).To(BeTrue())
+		times := func() (stamps []telem.TimeStamp) {
+			GinkgoHelper()
+			it := MustSucceed(l.Framer.OpenIterator(ctx, framer.IteratorConfig{
+				Keys:   channel.Keys{ai0},
+				Bounds: telem.TimeRangeMax,
+			}))
+			for ok := it.SeekFirst() && it.Next(telem.TimeSpanMax); ok; ok = it.Next(
+				telem.TimeSpanMax,
+			) {
+				for _, series := range it.Value().Times() {
+					stamps = append(stamps, series.Unmarshal[telem.TimeStamp]()...)
+				}
+			}
+			Expect(it.Close()).To(Succeed())
+			return stamps
+		}
+		Eventually(times, 10*time.Second).Should(HaveLen(4))
+		send("stop")
+		Expect(times()[3]).To(Equal(given))
+	})
 })
