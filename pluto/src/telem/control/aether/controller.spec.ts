@@ -14,7 +14,6 @@ import {
   ValidationError,
 } from "@synnaxlabs/client";
 import {
-  createOldChannels,
   createSeverableProxy,
   createTestClient,
   FAST_RETRY,
@@ -60,25 +59,6 @@ const createVirtual = async (): Promise<channel.Channel> =>
 /** Creates a stored channel. */
 const createStored = async (): Promise<channel.Channel> =>
   await newStoredChannel(client, DataType.FLOAT32);
-
-/** Creates a data channel of an earlier release, on an index channel. */
-const createIndexed = async (): Promise<channel.Channel> => {
-  const [index] = await createOldChannels(client, [
-    {
-      name: `control_index_${id.create()}`,
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    },
-  ]);
-  const [data] = await createOldChannels(client, [
-    {
-      name: `control_data_${id.create()}`,
-      dataType: DataType.FLOAT32,
-      index: index.key,
-    },
-  ]);
-  return data;
-};
 
 interface Holder {
   subject: string;
@@ -262,7 +242,7 @@ const failClose =
 
 /**
  * A writer factory whose first writer gives the Core no time for the samples, so the
- * Core refuses each write to a channel with an index.
+ * Core refuses each write to a stored channel.
  */
 const refuseFirst = (): Intercept => {
   const intercept = interceptWrites();
@@ -336,7 +316,7 @@ describe("control/aether/Controller", SUITE, () => {
   ])(
     "should open with a time group for each stored channel of a %s list",
     async (_, stored, virtual) => {
-      const data = stored ? [await createIndexed(), await createIndexed()] : [];
+      const data = stored ? [await createStored(), await createStored()] : [];
       const channels = virtual ? [...data, await createVirtual()] : data;
       const configs: framer.WriterConfig[] = [];
       const { controller } = await setup([], async (_client, config) => {
@@ -355,9 +335,7 @@ describe("control/aether/Controller", SUITE, () => {
           arrivalTimed?: boolean;
         },
       ];
-      expect(new Set(opened)).toEqual(
-        new Set([...data.map((c) => c.index), ...channels.map((c) => c.key)]),
-      );
+      expect(new Set(opened)).toEqual(new Set(channels.map((c) => c.key)));
       expect(arrivalTimed).toEqual(stored ? true : undefined);
       expect(timeGroups?.toSorted((a, b) => a[0] - b[0])).toEqual(
         stored ? data.map((c) => [c.key]).toSorted((a, b) => a[0] - b[0]) : undefined,
@@ -429,13 +407,11 @@ describe("control/aether/Controller", SUITE, () => {
     await expect.poll(() => source.value().data.message, POLL).toEqual("Uncontrolled");
   });
 
-  it("should need control of the channel a sink writes and its index", async () => {
-    const ch = await createIndexed();
+  it("should need control of only the channel a sink writes", async () => {
+    const ch = await createStored();
     const { controller } = await setup([ch.key]);
     controller.create(control.setChannelValue({ channel: ch.key }));
-    await expect
-      .poll(() => [...controller.state.needsControlOf].sort(), POLL)
-      .toEqual([ch.key, ch.index].sort());
+    await expect.poll(() => controller.state.needsControlOf, POLL).toEqual([ch.key]);
   });
 
   it("should count a channel once when two sinks write it", async () => {
@@ -536,17 +512,15 @@ describe("control/aether/Controller", SUITE, () => {
   });
 
   it("should control the other channels when a sink's channel was deleted", async () => {
-    const ch = await createIndexed();
-    const deleted = await createIndexed();
+    const ch = await createStored();
+    const deleted = await createStored();
     await client.channels.delete(deleted.key);
     const { controller, source, handle } = await setup([ch.key]);
     controller.create(control.setChannelValue({ channel: ch.key }));
     controller.create(control.setChannelValue({ channel: deleted.key }));
     controller.acquire();
     await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
-    expect([...controller.state.needsControlOf].sort()).toEqual(
-      [ch.key, ch.index].sort(),
-    );
+    expect(controller.state.needsControlOf).toEqual([ch.key]);
     expect(statusesOf(handle)).toContainEqual({
       name: CONTROLLER_NAME,
       message: "Skipped deleted channels",
@@ -562,39 +536,8 @@ describe("control/aether/Controller", SUITE, () => {
       .toEqual(1);
   });
 
-  it("should write two channels on one index together and refuse one alone", async () => {
-    const a = await createIndexed();
-    const [b] = await createOldChannels(client, [
-      {
-        name: `control_data_${id.create()}`,
-        dataType: DataType.FLOAT32,
-        index: a.index,
-      },
-    ]);
-    const { controller, source, handle } = await setup([a.key, b.key]);
-    controller.create(control.setChannelValue({ channel: a.key }));
-    controller.create(control.setChannelValue({ channel: b.key }));
-    controller.acquire();
-    await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
-    await controller.set({ [a.key]: [1], [b.key]: [2] });
-    await expect
-      .poll(async () => (await client.read(TimeRange.MAX, b.key)).length, POLL)
-      .toEqual(1);
-    // The Core refuses the write after it returns.
-    await controller.set({ [a.key]: [3] });
-    await expect
-      .poll(() => statusesOf(handle), POLL)
-      .toEqual([
-        {
-          name: CONTROLLER_NAME,
-          message: "Lost control",
-          description: expect.stringContaining("holds both or neither"),
-        },
-      ]);
-  });
-
   it("should stamp writes later across a handoff from another writer", async () => {
-    const ch = await createIndexed();
+    const ch = await createStored();
     const other = await client.openWriter({
       start: TimeStamp.now(),
       channels: [ch.key],
@@ -609,10 +552,10 @@ describe("control/aether/Controller", SUITE, () => {
     await expect.poll(() => source.value().data.variant, POLL).toEqual("success");
     await controller.set({ [ch.key]: [2] });
     await expect
-      .poll(async () => (await client.read(TimeRange.MAX, ch.index)).length, POLL)
+      .poll(async () => (await client.read(TimeRange.MAX, ch.key)).length, POLL)
       .toEqual(2);
     const [first, second] = Array.from(
-      await client.read(TimeRange.MAX, ch.index),
+      (await client.read(TimeRange.MAX, [ch.key])).time(ch.key),
       (t) => BigInt(t as bigint),
     );
     expect(second).toBeGreaterThan(first);
@@ -836,7 +779,7 @@ describe("control/aether/Controller", SUITE, () => {
   // A record makes each key a string, which the writer reads as the name of another
   // channel when the schematic holds one with those digits as its name.
   it("should give the writer each channel by its key, never in a record", async () => {
-    const ch = await createIndexed();
+    const ch = await createStored();
     const calls: [string, unknown[]][] = [];
     const openWriter: control.OpenWriter = async (client, config) => {
       const w = await client.openWriter(config);
@@ -868,12 +811,7 @@ describe("control/aether/Controller", SUITE, () => {
     await expect.poll(() => calls.length, POLL).toEqual(2);
     takeover.set(false);
     await expect.poll(() => calls.length, POLL).toEqual(3);
-    const authorities = (value: number) => [
-      new Map([
-        [ch.key, value],
-        [ch.index, value],
-      ]),
-    ];
+    const authorities = (value: number) => [new Map([[ch.key, value]])];
     expect(calls).toEqual([
       ["write", [ch.key, [3]]],
       ["setAuthority", authorities(250)],
@@ -885,14 +823,11 @@ describe("control/aether/Controller", SUITE, () => {
   });
 
   it("should command and take control of a channel whose key is another one's name", async () => {
-    const [keyed, other] = await Promise.all([createIndexed(), createIndexed()]);
-    const [named] = await createOldChannels(client, [
-      {
-        name: String(keyed.key),
-        dataType: DataType.FLOAT32,
-        index: other.index,
-      },
-    ]);
+    const keyed = await createStored();
+    const named = await client.channels.create({
+      name: String(keyed.key),
+      dataType: DataType.FLOAT32,
+    });
     const { controller, source } = await setup([keyed.key, named.key]);
     const command = controller.create<control.SetChannelValue>(
       control.setChannelValue({ channel: keyed.key }),
