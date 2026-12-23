@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type patch, zod } from "@synnaxlabs/x";
+import { type patch } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 import * as z from "zod";
 
@@ -20,10 +20,7 @@ import {
 } from "@/project/actions.gen";
 import type { Project } from "@/project/types.gen";
 
-const documentZ = z.object({
-  name: z.string(),
-  group: zod.nullToUndefined(z.string()),
-});
+const documentZ = z.object({ name: z.string() });
 
 const applyPath = (state: Draft<Project>, action: patch.Action): HandlerResult =>
   actions.applyField(state, action, documentZ);
@@ -34,8 +31,7 @@ const handlers: Handlers = {
 };
 
 /**
- * Applies actions to a project in order. Path actions edit only the project's name and
- * group.
+ * Applies actions to a project in order. Path actions edit only the project's name.
  * @throws {Error} if the project cannot hold an action, such as a set of its key.
  */
 export const reduceAll = createReduceAll(handlers);
