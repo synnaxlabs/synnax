@@ -733,6 +733,107 @@ var _ = Describe("ProgramState", func() {
 			Expect(ser).To(MatchSeries(telem.NewSeriesV(1.0)))
 		})
 
+		Describe("TakeSkips", func() {
+			// put gives s one frame with ser of the channel key on clock.
+			put := func(key, clock uint32, ser telem.Series, at telem.Alignment) {
+				s.Ingest(telem.UnaryFrame(key, onClock(aligned(ser, at), clock)))
+			}
+			value := telem.NewSeriesV[float32](1)
+			stamp := telem.NewSeriesSecondsTSV(1)
+			skipOf := func(key uint32) OmegaMatcher {
+				return ConsistOf(HaveField("Key", key))
+			}
+
+			It(
+				"Should return nothing for a series that waits and gets its times",
+				func() {
+					put(1, 2, value, 0)
+					s.ClearReads()
+					put(2, 2, stamp, 0)
+					s.ClearReads()
+					Expect(s.TakeSkips()).To(BeEmpty())
+				},
+			)
+
+			It("Should return a channel once when its clock passed a series", func() {
+				put(1, 2, value, 0)
+				s.ClearReads()
+				Expect(s.TakeSkips()).To(BeEmpty())
+				put(2, 2, stamp, 4)
+				s.ClearReads()
+				Expect(s.TakeSkips()).To(skipOf(1))
+				Expect(s.TakeSkips()).To(BeEmpty())
+				put(1, 2, value, 5)
+				s.ClearReads()
+				put(2, 2, stamp, 8)
+				s.ClearReads()
+				Expect(s.TakeSkips()).To(BeEmpty())
+			})
+
+			It("Should not judge a frame before all of it is in", func() {
+				put(1, 2, telem.NewSeriesV[float32](1, 2), 0)
+				s.ClearReads()
+				put(2, 2, stamp, 0)
+				s.ClearReads()
+				put(2, 2, stamp, 7)
+				put(2, 2, stamp, 1)
+				s.ClearReads()
+				Expect(s.TakeSkips()).To(BeEmpty())
+			})
+
+			It(
+				"Should return a channel whose newer series on another clock has its times",
+				func() {
+					put(1, 2, value, 0)
+					s.ClearReads()
+					put(1, 7, value, 9)
+					put(7, 7, stamp, 9)
+					s.ClearReads()
+					Expect(s.TakeSkips()).To(skipOf(1))
+				},
+			)
+
+			It("Should not return a channel that no digest names", func() {
+				put(9, 2, value, 0)
+				s.ClearReads()
+				put(2, 2, stamp, 4)
+				s.ClearReads()
+				Expect(s.TakeSkips()).To(BeEmpty())
+			})
+
+			It("Should keep the newest series and 1024 older ones", func() {
+				values := newSource(s, 1, types.F32())
+				for i := range 1025 {
+					put(1, 2, value, telem.Alignment(i))
+					s.ClearReads()
+				}
+				Expect(s.TakeSkips()).To(BeEmpty())
+				put(1, 2, value, 1025)
+				s.ClearReads()
+				Expect(s.TakeSkips()).To(skipOf(1))
+				put(2, 2, telem.NewSeries(make([]telem.TimeStamp, 1026)), 0)
+				s.JoinSeries()
+				data, _ := values.read()
+				Expect(data).To(HaveLen(1))
+				Expect(data[0].Len()).To(Equal(int64(1025)))
+				Expect(data[0].Alignment).To(Equal(telem.Alignment(1)))
+			})
+
+			It("Should keep 16 MiB of older series over all channels", func() {
+				// Each series is 4 MiB, and the newest of each channel does not count.
+				large := telem.NewSeries(make([]float32, 1<<20))
+				for i := range 3 {
+					put(1, 2, large, telem.Alignment(i<<20))
+					put(3, 2, large, telem.Alignment(i<<20))
+					s.ClearReads()
+				}
+				Expect(s.TakeSkips()).To(BeEmpty())
+				put(3, 2, large, 3<<20)
+				s.ClearReads()
+				Expect(s.TakeSkips()).To(skipOf(3))
+			})
+		})
+
 		Describe("TakeTruncations", func() {
 			It("Should return a channel once when its samples lose their fraction",
 				func() {
