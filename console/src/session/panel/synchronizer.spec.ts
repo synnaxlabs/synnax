@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError, panel, project, query, user } from "@synnaxlabs/client";
+import { NotFoundError, panel, type project, query, user } from "@synnaxlabs/client";
 import {
   createEmptyRole,
   createPanelProject,
