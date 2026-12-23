@@ -102,16 +102,17 @@ var _ = Describe("Arc that writes a calculated channel", func() {
 		})
 		Eventually(responses.Outlet(), 5*time.Second).Should(Receive())
 
-		open := func(keys ...channel.Key) *framer.Writer {
+		open := func(arrivalTimed bool, keys ...channel.Key) *framer.Writer {
 			GinkgoHelper()
 			return MustSucceed(l.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Keys:           keys,
 				Start:          telem.Now(),
-				ArrivalTimed:   new(true),
+				ArrivalTimed:   new(arrivalTimed),
 				ControlSubject: control.Subject{Name: "person"},
 			}))
 		}
-		command := open(l.Task.CommandChannelKey())
+		// The command channel is virtual, so it has no stored time.
+		command := open(false, l.Task.CommandChannelKey())
 		send := func(kind string) {
 			GinkgoHelper()
 			Expect(command.Write(frame.NewUnary(
@@ -123,7 +124,7 @@ var _ = Describe("Arc that writes a calculated channel", func() {
 		}
 		send("start")
 		expectStarted(ctx, n, l, tsk)
-		inputs := DeferClose(open(sent.Key(), trigger.Key()))
+		inputs := DeferClose(open(true, sent.Key(), trigger.Key()))
 		// got holds the stamps that the stream gave.
 		var got []telem.TimeStamp
 		collect := func(res framer.StreamerResponse) []telem.TimeStamp {
