@@ -38,7 +38,7 @@ import {
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/x";
-import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   type Filter,
@@ -571,6 +571,7 @@ describe("StreamMultiChannelLog", () => {
       log.setFilter({ ...ZERO_FILTER, search: { text: "absent", mode: "text" } });
       await expect.poll(() => log.value().status.variant, POLL).toBe("success");
       const test = vi.spyOn(RegExp.prototype, "test");
+      onTestFinished(() => test.mockRestore());
       const tests = (): number =>
         test.mock.contexts.filter((re) => (re as RegExp).source === "absent").length;
       core.advance(TimeSpan.seconds(1));
@@ -625,6 +626,7 @@ describe("StreamMultiChannelLog", () => {
       const errors = textOf(core, a, HISTORY).filter((v) => v.startsWith("ERROR"));
       await settle(log, errors.length);
       const test = vi.spyOn(RegExp.prototype, "test");
+      onTestFinished(() => test.mockRestore());
       const tests = (): number =>
         test.mock.contexts.filter((re) => (re as RegExp).source === "error").length;
       core.advance(TimeSpan.seconds(1));
@@ -667,17 +669,17 @@ describe("StreamMultiChannelLog", () => {
         timestampConfig,
         dataType: "float32",
       };
+      const draw = (v: string): string =>
+        notation.stringifyNumber(Number(v), 2, "standard");
+      const raw = textOf(core, a, HISTORY);
+      const text = draw(raw[0]);
+      const matches = raw.filter((v) => draw(v) === text);
+      expect(raw).not.toContain(text);
       log.setFilter({
         ...ZERO_FILTER,
-        search: { text: "\\.91$", mode: "regex" },
+        search: { text: `${text.replace(".", "\\.")}$`, mode: "regex" },
         formats: { [a]: drawn },
       });
-      const raw = textOf(core, a, HISTORY);
-      const matches = raw.filter((v) =>
-        /\.91$/.test(notation.stringifyNumber(Number(v), 2, "standard")),
-      );
-      expect(matches.length).toBeGreaterThan(0);
-      expect(raw.some((v) => /\.91$/.test(v))).toBe(false);
       await settle(log, matches.length);
       expect(valuesOf(entriesOf(log), a)).toEqual(matches);
     });
