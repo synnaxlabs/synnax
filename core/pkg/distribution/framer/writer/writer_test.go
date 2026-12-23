@@ -929,8 +929,7 @@ var _ = Describe("Writer", func() {
 				GinkgoHelper()
 				image := xfs.NewMem()
 				// Cesium writes its log in the background. A crash leaves no frame of
-				// the
-				// log without the one before it, but a copy between two writes can.
+				// the log without the one before it, but a copy between two writes can.
 				release := make(chan struct{})
 				tsFS.SetOptions(WithBeforeWrite(func() { <-release }))
 				Expect(func() error {
