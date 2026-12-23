@@ -91,4 +91,10 @@ var _ = Describe("MigrateView", func() {
 	It("Should lift a view with no variant", func(ctx SpecContext) {
 		Expect(v4.MigrateView(ctx, v3.View{})).To(Equal(v4.View{}))
 	})
+
+	It("Should refuse a view of an unknown variant", func(ctx SpecContext) {
+		type unknown struct{ v3.RangeView }
+		Expect(v4.MigrateView(ctx, v3.View{Variant: unknown{}})).Error().
+			To(MatchError(ContainSubstring("unknown View variant")))
+	})
 })
