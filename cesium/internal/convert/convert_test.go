@@ -2409,8 +2409,8 @@ var _ = Describe("Read", func() {
 			"an earlier data pointer took", func() {
 			root.channel(idx(1))
 			// A damaged file holds stamps that do not rise.
-			root.file(1, 1, stamps(1, 2, 5, 3, 6, 2, 6, 5, 3, 7, 12, 12))
-			root.pointers(1, old{1, 13, 1, 0, 96})
+			root.file(1, 1, stamps(1, 2, 5, 3, 6, 2, 6, 5, 3, 12))
+			root.pointers(1, old{1, 13, 1, 0, 80})
 			root.channel(data(telem.Int64T))
 			root.file(
 				2,

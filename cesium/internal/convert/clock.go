@@ -14,10 +14,12 @@ import (
 	"encoding/binary"
 	"slices"
 	"sort"
+	"sync"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
@@ -56,6 +58,10 @@ type clock struct {
 	// the number of lost ones after it.
 	cut, cutTail      []uint32
 	cutFirst, cutLast []telem.TimeStamp
+	// mu guards checked and fell, which the keys of a clock share. checked holds the
+	// pointers that falls took, and fell holds those of them whose stamps fall.
+	mu            sync.Mutex
+	checked, fell set.Set[int]
 }
 
 func (c *clock) count(k int) uint32 { return c.ptrs[k].size / stampSize }
@@ -479,6 +485,38 @@ func (h *handle) search(
 		}
 	}
 	return g, nil
+}
+
+// falls reports whether a stamp of pointer k of c is below one before it. It reads the
+// stamps of k once for all keys of c, and passes over the lost ones that read as zeros.
+func (h *handle) falls(c *clock, k int) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.checked.Contains(k) {
+		return c.fell.Contains(k), nil
+	}
+	var (
+		last telem.TimeStamp
+		fell bool
+	)
+	for pos := uint32(0); pos < c.count(k) && !fell; pos += scanStamps {
+		ts, err := h.stamps(c, k, pos, min(scanStamps, c.count(k)-pos))
+		if err != nil {
+			return false, err
+		}
+		for _, t := range ts {
+			fell = fell || t != 0 && t < last
+			last = max(last, t)
+		}
+	}
+	if c.checked == nil {
+		c.checked, c.fell = make(set.Set[int]), make(set.Set[int])
+	}
+	c.checked.Add(k)
+	if fell {
+		c.fell.Add(k)
+	}
+	return fell, nil
 }
 
 // lost reports whether s is not the stamp that the old layout wrote at its position: a
@@ -1108,8 +1146,44 @@ func (s *splitter) start(t telem.TimeStamp) (spot, error) {
 			first: c.first[k],
 		}, nil
 	}
+	if at, ok, err := s.h.oldStart(c, k, t); err != nil || ok {
+		return at, err
+	}
 	g, err := s.h.search(c, k, c.cut[k], c.first[k], t)
 	return spot{k: k, pos: g.after, lost: g.lost(), last: g.last, first: g.next}, err
+}
+
+// oldStart returns the spot in pointer k of c where v0.62 starts data from t: the end
+// of a binary search over all stamps of k. In stamps that fall, the order of the reads
+// decides that spot, so this order must stay as it is. ok is false when k does not end
+// at its last stamp, as a damaged one, or when the search reads a lost stamp.
+func (h *handle) oldStart(
+	c *clock,
+	k int,
+	t telem.TimeStamp,
+) (at spot, ok bool, err error) {
+	if c.last[k] != c.ptrs[k].end-1 {
+		return spot{}, false, nil
+	}
+	at = spot{k: k, first: c.last[k]}
+	for end := c.count(k); at.pos < end; {
+		mid := (at.pos + end - 1) / 2
+		stamp, err := h.stamp(c, k, mid)
+		switch {
+		case err != nil || stamp == 0:
+			return spot{}, false, err
+		case stamp < t:
+			at.pos, at.last = mid+1, stamp
+		default:
+			end, at.first = mid, stamp
+		}
+	}
+	// The samples of the stamps that c cut go, so the first stamp is the one after
+	// them.
+	if at.pos < c.cut[k] {
+		at.first = c.first[k]
+	}
+	return at, true, nil
 }
 
 // cut logs the cut of bytes off to end of old data file file, whose samples have no
