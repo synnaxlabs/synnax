@@ -1704,7 +1704,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.Device.DropMigration(l.RBAC.Policy),
 			newTimeNameMigration(l.Arc, timeUses),
 			newPathMigration(l.Status),
-			l.Calculation.PrimaryMigration(),
 			l.Calculation.ClockMigration(calculation.ClockMigrationConfig{
 				Status:   l.Status,
 				Name:     holderName(l.Resource, l.TaskHolders),

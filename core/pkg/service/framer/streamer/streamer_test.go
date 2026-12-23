@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -52,6 +53,7 @@ var _ = Describe("Streamer", Ordered, func() {
 		calcSvc      *calcsvc.Service
 		calc         *calculation.Service
 		writerSvc    *writer.Service
+		iteratorSvc  *iterator.Service
 		channelGraph *calcgraph.Graph
 	)
 	// clocked returns fr with the clocks that the writer of the service layer sets.
@@ -96,6 +98,12 @@ var _ = Describe("Streamer", Ordered, func() {
 			Framer:  node.Framer,
 			Channel: channelSvc,
 		}))
+		iteratorSvc = MustSucceed(iterator.NewService(iterator.ServiceConfig{
+			DB:          node.DB,
+			Framer:      node.Framer,
+			Channel:     channelSvc,
+			Calculation: calcSvc,
+		}))
 		channelGraph = MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 			DB:          node.DB,
 			Calculation: calcSvc,
@@ -107,6 +115,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			DB:           node.DB,
 			Framer:       node.Framer,
 			Writer:       writerSvc,
+			Iterator:     iteratorSvc,
 			Channel:      channelSvc,
 			Calculation:  calcSvc,
 			ChannelGraph: channelGraph,
@@ -734,30 +743,111 @@ var _ = Describe("Streamer", Ordered, func() {
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				Eventually(outlet.Outlet()).Should(Receive())
 
-				// dataA is the primary input, and a live join drops a primary stamp
-				// with no dataB sample. wB waits for its write, so dataB is stored
-				// before the frame of dataA.
-				Expect(wB.Write(clocked(frame.NewMulti(
-					keysB,
-					[]telem.Series{
-						telem.NewSeriesSecondsTSV(1, 2, 3),
-						telem.NewSeriesV[float32](1, 2, 3),
-					},
-				)))).To(BeTrue())
-
-				Expect(wA.Write(clocked(frame.NewMulti(
-					keysA,
-					[]telem.Series{
-						telem.NewSeriesSecondsTSV(1, 2, 3),
-						telem.NewSeriesV[float32](10, 20, 30),
-					},
-				)))).To(BeTrue())
-
-				var res streamer.Response
-				Eventually(outlet.Outlet()).Should(Receive(&res))
-				Expect(res.Frame.Get(calculation.Key()).Series[0]).To(
-					MatchSeriesDataV[float32](11, 22, 33),
+				write := func(
+					w *framer.Writer,
+					keys channel.Keys,
+					stamps telem.Series,
+					data telem.Series,
+				) {
+					GinkgoHelper()
+					Expect(w.Write(clocked(frame.NewMulti(
+						keys,
+						[]telem.Series{stamps, data},
+					)))).To(BeTrue())
+				}
+				var (
+					values  []float32
+					stamps  []telem.TimeStamp
+					numbers []telem.Alignment
 				)
+				// receive reads the outputs up to the one with the value last.
+				receive := func(last float32) {
+					GinkgoHelper()
+					values, stamps, numbers = nil, nil, nil
+					for !slices.Contains(values, last) {
+						var res streamer.Response
+						Eventually(outlet.Outlet()).Should(Receive(&res))
+						times := res.Frame.TimeOf(calculation.Key()).Series
+						series := res.Frame.Get(calculation.Key()).Series
+						Expect(times).To(HaveLen(len(series)))
+						for i, s := range series {
+							Expect(times[i].AlignmentBounds()).
+								To(Equal(s.AlignmentBounds()))
+							values = append(values, s.Unmarshal[float32]()...)
+							stamps = append(
+								stamps, times[i].Unmarshal[telem.TimeStamp]()...,
+							)
+							for k := range uint32(s.Len()) {
+								numbers = append(numbers, s.Alignment.AddSamples(k))
+							}
+						}
+					}
+				}
+
+				// What the first frames give depends on what is stored when the join
+				// opens. Their last output is the same.
+				write(
+					wB, keysB,
+					telem.NewSeriesSecondsTSV(1, 2, 3),
+					telem.NewSeriesV[float32](1, 2, 3),
+				)
+				write(
+					wA, keysA,
+					telem.NewSeriesSecondsTSV(1, 2, 3),
+					telem.NewSeriesV[float32](10, 20, 30),
+				)
+				receive(33)
+				before := numbers[len(numbers)-1]
+
+				// Slow inputs do not wait for each other. The first to send pairs with
+				// the
+				// old value of the other, and the last output is right again.
+				write(
+					wB, keysB,
+					telem.NewSeriesSecondsTSV(4, 5),
+					telem.NewSeriesV[float32](4, 5),
+				)
+				receive(35)
+				Expect(values).To(Equal([]float32{34, 35}))
+				Expect(stamps).To(Equal([]telem.TimeStamp{
+					4 * telem.SecondTS, 5 * telem.SecondTS,
+				}))
+				Expect(numbers[0]).To(BeNumerically(">", before))
+				Expect(numbers[1]).To(BeNumerically(">", numbers[0]))
+				before = numbers[1]
+				write(
+					wA, keysA,
+					telem.NewSeriesSecondsTSV(4, 5),
+					telem.NewSeriesV[float32](40, 50),
+				)
+				receive(55)
+				Expect(values).To(Equal([]float32{55}))
+				Expect(stamps).To(Equal([]telem.TimeStamp{5*telem.SecondTS + 1}))
+				Expect(numbers[0]).To(BeNumerically(">", before))
+				before = numbers[0]
+
+				write(
+					wA, keysA,
+					telem.NewSeriesSecondsTSV(6, 7),
+					telem.NewSeriesV[float32](60, 70),
+				)
+				receive(75)
+				Expect(values).To(Equal([]float32{65, 75}))
+				Expect(stamps).To(Equal([]telem.TimeStamp{
+					6 * telem.SecondTS, 7 * telem.SecondTS,
+				}))
+				Expect(numbers[0]).To(BeNumerically(">", before))
+				Expect(numbers[1]).To(BeNumerically(">", numbers[0]))
+				before = numbers[1]
+				write(
+					wB, keysB,
+					telem.NewSeriesSecondsTSV(6, 7),
+					telem.NewSeriesV[float32](6, 7),
+				)
+				receive(77)
+				Expect(values).To(Equal([]float32{77}))
+				Expect(stamps).To(Equal([]telem.TimeStamp{7*telem.SecondTS + 1}))
+				Expect(numbers[0]).To(BeNumerically(">", before))
 
 				inlet.Close()
 				Eventually(outlet.Outlet()).Should(BeClosed())
@@ -796,11 +886,12 @@ var _ = Describe("Streamer", Ordered, func() {
 			inlet.Close()
 			Eventually(outlet.Outlet()).Should(BeClosed())
 			values := res.Frame.Get(calculation.Key()).Series
-			stamps := res.Frame.Get(indexCh.Key()).Series
+			clock := compiler.OwnClock(calculation.Key())
+			stamps := res.Frame.Get(clock).Series
 			Expect(values).To(HaveLen(1))
 			Expect(stamps).To(HaveLen(1))
-			Expect(values[0].Clock).To(Equal(uint32(indexCh.Key())))
-			Expect(stamps[0].Clock).To(Equal(uint32(indexCh.Key())))
+			Expect(values[0].Clock).To(Equal(uint32(clock)))
+			Expect(stamps[0].Clock).To(Equal(uint32(clock)))
 			Expect(stamps[0].AlignmentBounds()).To(Equal(values[0].AlignmentBounds()))
 			Expect(stamps[0]).To(MatchSeriesDataV[telem.TimeStamp](
 				telem.SecondTS, 2*telem.SecondTS, 3*telem.SecondTS,
@@ -831,6 +922,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				DB:           node.DB,
 				Framer:       node.Framer,
 				Writer:       writerSvc,
+				Iterator:     iteratorSvc,
 				Channel:      channelSvc,
 				Calculation:  calcSvc,
 				ChannelGraph: channelGraph,
@@ -1950,6 +2042,24 @@ var _ = Describe("Streamer", Ordered, func() {
 				expectTimed(Default, src, res)
 				Expect(shown(src, res)).To(BeEmpty())
 			}
+		})
+
+		It("Should send a calculation after the samples of its input", func(
+			ctx SpecContext,
+		) {
+			src := openSource(ctx)
+			_, outlet := open(ctx, streamer.Config{
+				Keys:         withInput(src),
+				ThrottleRate: slow,
+			})
+			written := write(src, 0, 50, 1)
+			var input, calculated int
+			for _, res := range receive(outlet, len(written), src.sum) {
+				input += int(res.Frame.Get(src.input).Len())
+				calculated += int(res.Frame.Get(src.sum).Len())
+				Expect(calculated).To(BeNumerically("<=", input))
+			}
+			Expect(input).To(Equal(len(written)))
 		})
 
 		It("Should show each stamp once after a key update adds the calculation", func(

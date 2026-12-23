@@ -16,9 +16,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/codec"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -162,8 +164,10 @@ func response(
 			keys svcchannel.Keys,
 			bounds telem.TimeRange,
 			untimed svcchannel.Keys,
+			contiguous bool,
 		) (*svcframer.Iterator, error) {
 			cfg.Keys, cfg.Bounds, cfg.UntimedKeys = keys, bounds, untimed
+			cfg.Contiguous = contiguous
 			return framerSvc.OpenIterator(ctx, cfg)
 		},
 		Name: func(_ context.Context, err error) error { return err },
@@ -204,7 +208,7 @@ func encodeSamples(
 	c := codec.NewStatic(svcchannel.Keys{ch.Key()}, []telem.DataType{ch.DataType})
 	samples := make([][]byte, len(data))
 	for i, record := range data {
-		samples[i] = MustSucceed(c.Decode(record)).Get(ch.Key()).Data()
+		samples[i] = DataOf(MustSucceed(c.Decode(record)).Get(ch.Key()))
 	}
 	return slices.Concat(samples...)
 }
@@ -435,6 +439,36 @@ var _ = Describe("Read", func() {
 			},
 		)
 
+		DescribeTable(
+			"Should give the alignments that the encoding needs",
+			func(ctx SpecContext, enc http.Encoder, requested, want bool) {
+				index, channels := createIndexed(ctx, telem.Float32T)
+				writeSeconds(ctx, index, channels, 1, 2)
+				res := read(ctx, index, channels...)
+				res.Contiguous = requested
+				var got []bool
+				open := res.OpenIterator
+				res.OpenIterator = func(
+					ctx context.Context,
+					keys svcchannel.Keys,
+					bounds telem.TimeRange,
+					untimed svcchannel.Keys,
+					contiguous bool,
+				) (*svcframer.Iterator, error) {
+					got = append(got, contiguous)
+					return open(ctx, keys, bounds, untimed, contiguous)
+				}
+				MustSucceed(encode(ctx, enc, res))
+				Expect(got).ToNot(BeEmpty())
+				Expect(got).To(HaveEach(want))
+			},
+			Entry("in frames", frameEncoder, false, false),
+			Entry("in frames that a caller wants contiguous",
+				frameEncoder, true, true),
+			Entry("in a CSV", csvEncoder, false, true),
+			Entry("in a TDMS", framer.NewTDMSEncoder(), false, true),
+		)
+
 		It("Should encode a read with no data as a single terminator", func(
 			ctx SpecContext,
 		) {
@@ -464,6 +498,38 @@ var _ = Describe("Read", func() {
 			Expect(json.Codec.Decode(terminator, &pld)).To(Succeed())
 			Expect(errors.NewCodec().Decode(pld)).To(MatchError(errFirstWrite.Error()))
 		})
+
+		DescribeTable("Should end the body with the error of a calculation that fails",
+			func(ctx SpecContext, latest uint32) {
+				index, channels := createIndexed(ctx, telem.Float32T)
+				write(
+					ctx,
+					index,
+					telem.NewSeriesSecondsTSV(1, 2, 3),
+					channels,
+					telem.NewSeriesV[float32](1, 2, 0),
+				)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					Expression: "return f32(100 / i64(" + channels[0].Name + "))",
+				}))
+				res := response(
+					[]svcchannel.Channel{calc},
+					nil,
+					svcframer.IteratorConfig{ChunkSize: int64(latest)},
+				)
+				res.Latest = latest
+				_, terminator := splitRecords(
+					MustSucceed(encode(ctx, frameEncoder, res)),
+				)
+				var pld errors.Payload
+				Expect(json.Codec.Decode(terminator, &pld)).To(Succeed())
+				Expect(errors.NewCodec().Decode(pld)).
+					To(MatchError(ContainSubstring("integer divide by zero")))
+			},
+			Entry("in a whole read", uint32(0)),
+			Entry("in a latest read", uint32(2)),
+		)
 
 		It("Should return an error when the value is not a read response", func(
 			ctx SpecContext,

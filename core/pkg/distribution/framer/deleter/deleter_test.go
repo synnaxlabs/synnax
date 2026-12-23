@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -86,7 +87,7 @@ var _ = Describe("Deleter", Ordered, func() {
 					Expect(i.Next(telem.TimeSpanMax)).To(BeTrue())
 					Expect(i.Value().Get(s.keys[0]).Len()).To(Equal(int64(1)))
 					Expect(
-						i.Value().Get(s.keys[0]).TimeRange(),
+						TimeRangeOf(i.Value().Get(s.keys[0])),
 					).To(Equal((12 * telem.SecondTS).Range(12*telem.SecondTS + 1)))
 				})
 				It("Should delete many channels by keys", func(ctx SpecContext) {
@@ -101,7 +102,7 @@ var _ = Describe("Deleter", Ordered, func() {
 					Expect(i.Next(telem.TimeSpanMax)).To(BeTrue())
 					Expect(i.Value().Get(s.keys[1]).Len()).To(Equal(int64(1)))
 					Expect(
-						i.Value().Get(s.keys[1]).TimeRange(),
+						TimeRangeOf(i.Value().Get(s.keys[1])),
 					).To(Equal((12 * telem.SecondTS).Range(12*telem.SecondTS + 1)))
 				})
 				It("Should delete all data in a time range", func(ctx SpecContext) {
