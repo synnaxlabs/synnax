@@ -10,7 +10,7 @@
 import { bounds, box, xy } from "@synnaxlabs/x";
 import type { RefObject } from "react";
 
-import { Cursor } from "@/cursor";
+import { useVirtualDrag } from "@/cursor/virtual";
 import { useSyncedRef } from "@/hooks";
 
 const UNIT = bounds.construct(0, 1);
@@ -33,7 +33,7 @@ export const useNormalizedDrag = (
       y: bounds.clamp(UNIT, (point.y - box.top(b)) / box.height(b)),
     });
   };
-  Cursor.useVirtualDrag({
+  useVirtualDrag({
     ref,
     onStart: handlePoint,
     onMove: (_: box.Box, e: PointerEvent) => handlePoint(xy.construct(e)),

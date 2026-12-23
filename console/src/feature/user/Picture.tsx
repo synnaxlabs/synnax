@@ -18,7 +18,8 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Credential, User } from "@synnaxlabs/pluto";
 import { type ReactElement, type ReactNode, useState } from "react";
 
-import { pickPicture } from "@/feature/user/pickPicture";
+import { type Framed, pickPicture } from "@/feature/user/pickPicture";
+import { useCropModal } from "@/feature/user/useCropModal";
 import { CSS } from "@/platform/css";
 import { Settings } from "@/platform/settings";
 
@@ -86,18 +87,21 @@ export const Picture = ({ current }: PictureProps): ReactElement => {
   // The Core copies a provider's picture only for a user who made no choice.
   const resettable =
     links.length > 0 && (source === "uploaded" || source === "removed");
+  const crop = useCropModal();
+  const frame = (picture: OffscreenCanvas): Promise<Framed | null> => {
+    setNote(null);
+    return crop({ picture });
+  };
   const upload = async (): Promise<void> => {
-    let picked: Uint8Array<ArrayBuffer> | null;
+    let image: Uint8Array<ArrayBuffer> | null;
     try {
-      picked = await pickPicture();
+      image = await pickPicture(frame);
     } catch (e) {
       console.error(e);
       setNote("unreadable");
       return;
     }
-    if (picked == null) return;
-    setNote(null);
-    setAvatar({ key: current.key, image: picked });
+    if (image != null) setAvatar({ key: current.key, image });
   };
   const handleUpload = (): void => void upload();
   const handleRemove = (): void => {

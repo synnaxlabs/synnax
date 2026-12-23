@@ -129,6 +129,7 @@ import {
   MdContentCut,
   MdContentPaste,
   MdContrast,
+  MdCrop,
   MdDarkMode,
   MdDataArray,
   MdDataObject,
@@ -374,6 +375,7 @@ export const Eyedropper = wrapSVGIcon(LuPipette, "eyedropper");
 export const Opacity = wrapSVGIcon(MdOpacity, "opacity");
 export const Cut = wrapSVGIcon(MdContentCut, "cut");
 export const Paste = wrapSVGIcon(MdContentPaste, "paste");
+export const Crop = wrapSVGIcon(MdCrop, "crop");
 export const Undo = wrapSVGIcon(MdUndo, "undo");
 export const Redo = wrapSVGIcon(MdRedo, "redo");
 export const Close = wrapSVGIcon(FaXmark, "close");
@@ -763,6 +765,7 @@ const icons = {
   Add,
   Subtract,
   Copy,
+  Crop,
   Cut,
   Paste,
   Undo,
