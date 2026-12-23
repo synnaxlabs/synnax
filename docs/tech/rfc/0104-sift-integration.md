@@ -32,9 +32,8 @@ RFC replaces it.
   channels by position.
 - **Ingestion config**: The Sift schema of an asset's flows, found by `client_key`. Its
   flows cannot change.
-- **Position**: For one index channel, the time before which Sift has confirmed every
-  sample of the channels on that index. For one channel with no index, the time before
-  which Sift has confirmed every sample of that channel.
+- **Position**: For one channel, the time before which Sift has confirmed every sample
+  of it.
 
 ## 3 Principles
 
@@ -65,28 +64,28 @@ the fake server and a local Sift.
 ### 4.1 Engine
 
 `sift/ingest` sends both modes. Its inputs are a connection, an asset, channel keys, a
-start position for each index and each channel with no index, and an optional end.
+start position for each channel, and an optional end.
 
 - **Read**: `framer.Service.OpenIterator` (`core/pkg/service/framer/service.go:215`)
-  reads from the position, one chunk of the index at a time, then reads the data
-  channels over the time span of that chunk. Each sample arrives with its timestamp,
-  even from a channel that starts after its index. An upload stops at its end.
+  reads each channel from its position, one chunk of its clock at a time. Each sample
+  arrives with its timestamp. An upload stops at its end.
 - **Catch-up**: A streaming task opens one `NewStreamer`, which stays open across
   retries. It reads storage from its positions in passes until one takes under 1 s, then
   holds live frames, makes one more pass, and sends the held and live frames. A live
-  frame that does not continue the last live samples of its index, by alignment, makes
+  frame that does not continue the last live samples of its clock, by alignment, makes
   the engine send the stored samples between them first. The engine holds at most 1,024
   live frames. When it falls behind, it confirms what it sent and reads from storage
   again.
-- **Flows**: One flow per index channel, named after it, holds the channels it indexes,
-  ordered by key. Index samples become message timestamps and are not sent as Sift
-  channels. A channel missing from a frame gets an `Empty` value, and a timestamp with
-  no values sends nothing. The channels with no index share one flow, named after the
-  task. It is named after its first channel in an upload, when an index has the name of
-  the task, or when that name is longer than Sift allows (RFC 0120 Phase 42). The engine
+- **Flows**: One flow per clock group holds the channels whose samples share their
+  times, ordered by key, and has the name of its first channel. The engine reads the
+  groups once, when it opens. An upload groups its channels by the samples in its range
+  (`framer.Service.ClockGroups`), and a stream by the newest sample of each channel
+  (`LatestClockGroups`). The channels with no sample form the last flow. A source that
+  changes its clocks later costs message size, not correctness: each request holds one
+  time, and a channel with no sample at that time gets an `Empty` value. The engine
   rejects a virtual channel, a calculated channel, and a data type Sift cannot store:
   the Core stores neither of the first two, so a restart could not send them again. Sift
-  publishes no maximum number of channels per flow, and each index sends as one flow.
+  publishes no maximum number of channels per flow.
 - **Ingestion config**: `client_key` is `synnax-` and 32 hex characters of a SHA-256 of
   the asset and the ordered flow schemas. The engine lists by key, then creates, and an
   `AlreadyExists` from a create at the same time resolves by a second list. A changed
@@ -102,12 +101,11 @@ start position for each index and each channel with no index, and an optional en
   checkpoints the same way. A live stream checkpoints on a 10 s timer, so an idle stream
   still moves forward. A stop ends the send at once and waits up to 5 s to confirm what
   was sent.
-- **Late channel writes**: A data channel can be written alone, at timestamps its index
-  already sent. One live subscription stays open across retries, and the engine sees the
-  write in it, even in a dropped frame, and sends the stored values of the channel.
-  Until Sift confirms them, each checkpoint saves the confirmed time of the channel
-  (`Behind`), so a restart sends them. The engine cannot see a late write made while no
-  engine runs.
+- **Late data**: A channel can get samples before its position, such as an import or a
+  spool of the Driver. The Core reports each such change of the history, also while the
+  task is stopped, and the progress keeps its channel and time range (`Fills`) until
+  Sift confirms the samples. The Core saves new late data each second, so a crash can
+  lose the last second of it.
 - **Failure**: `UNAUTHENTICATED`, `PERMISSION_DENIED`, `INVALID_ARGUMENT`, `NOT_FOUND`,
   `FAILED_PRECONDITION`, and `UNIMPLEMENTED` stop the upload or task with an error.
   Every other error is temporary: the engine reports it, waits 1 s doubling to 30 s (the
@@ -129,7 +127,7 @@ start position for each index and each channel with no index, and an optional en
 Channel names pass unchanged. The Core accepts only names that match
 `^[a-zA-Z_][a-zA-Z0-9_]*$` (`x/go/validate/identifier.go:14`), which Sift accepts,
 unless channel name validation is off (`core/pkg/service/channel/service.go:73`). A
-channel or index name longer than Sift's 255 characters fails configuration.
+channel name longer than Sift's 255 characters fails configuration.
 
 ### 4.2 Connection device
 
@@ -206,15 +204,15 @@ gets its own run. Range labels become run tags.
   (`core/pkg/service/ranger/service.go:142`) and to label changes. After each
   checkpoint, the task makes the run of each range that has one of its labels
   (`ranger.MatchLabels`) and ends before the position. While the task catches up, the
-  position is the earliest of its index positions. Once it sends live samples, it is the
-  latest, or the last time the task had sent every sample it received. So an idle index,
-  or a test that stops before its range ends, does not hold runs back. The checks resume
-  from a time saved in the position status, so ranges that ended while the task was
-  stopped get runs too. The first check after a start covers every ended range, so an
-  edit made while the task was stopped reaches its run. A rename, a time edit, a label
-  change, or a label rename updates the run. A range that ends before the task's start
-  gets no run, and a range that loses its last task label keeps its run. A deleted range
-  leaves its Sift run.
+  position is the earliest of its positions. Once it sends live samples, it is the
+  latest, or the last time the task had sent every sample it received. So an idle
+  channel, or a test that stops before its range ends, does not hold runs back. The
+  checks resume from a time saved in the position status, so ranges that ended while the
+  task was stopped get runs too. The first check after a start covers every ended range,
+  so an edit made while the task was stopped reaches its run. A rename, a time edit, a
+  label change, or a label rename updates the run. A range that ends before the task's
+  start gets no run, and a range that loses its last task label keeps its run. A deleted
+  range leaves its Sift run.
 - **Rejection**: When Sift rejects a run, the task warns "Failed to set Sift run" and
   tries that range again only when it changes. A rejected API key stops the task.
 
@@ -319,14 +317,12 @@ Each phase merged into `main` as one PR on 2026-11-13. In order, the phases are 
 9. **A 10 s checkpoint**: Rejected 60 s, as in `sift_stream`, because a restart would
    send up to a minute again and the progress in the Console would stand still between
    checkpoints. The trade is real: a new stream opens six times as often.
-10. **Late writes seen live**: Rejected a position for every data channel. A position
-    cannot tell a channel with no value at a timestamp from one whose value came later,
-    so it would mark sparse channels as behind forever. Rejected a position for each
-    index alone, because a restart would send the other channels of the index again.
-    Rejected a rescan, which reads all stored data on each start. The trade is real: a
-    late write made while no engine runs, at timestamps Sift has for its index, never
-    reaches Sift. Nor does one that lands as catch-up reads the same channel, or just
-    before a crash.
+10. **A position for each channel, and late data apart**: `core/v0.62.0` kept one
+    position for each index, and an earlier one for a channel written after its index.
+    Rejected, because channels with no index share no position. A position alone cannot
+    tell a channel with no value at a time from one whose value comes later, so the
+    progress keeps late data on its own. Rejected a rescan, which reads all stored data
+    on each start.
 11. **Catch up until a pass is short**: Rejected ending catch-up at the first held live
-    frame. With no new writes it waits forever, and it skips data that a second index
+    frame. With no new writes it waits forever, and it skips data that a second clock
     stored past that frame before the streamer opened.

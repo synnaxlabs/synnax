@@ -98,19 +98,6 @@ func createData(ctx context.Context, dt telem.DataType) channel.Channel {
 	return ch
 }
 
-// createIndex stores an index channel, as a v0.62 Core left it, that timed channels.
-func createIndex(ctx context.Context, channels ...*channel.Channel) channel.Channel {
-	GinkgoHelper()
-	idx := createData(ctx, telem.TimestampT)
-	idx.Name = "time_" + uuid.New().String()[:8]
-	idx.IsIndex, idx.LocalIndex = true, idx.LocalKey
-	for _, ch := range channels {
-		ch.LocalIndex = idx.LocalKey
-	}
-	store(ctx, append(channels, &idx)...)
-	return idx
-}
-
 // store stores the records of channels as they are.
 func store(ctx context.Context, channels ...*channel.Channel) {
 	GinkgoHelper()
