@@ -861,7 +861,7 @@ func (b *testValueBuilder) valueExpr(
 			if fixed {
 				prefix = fmt.Sprintf("[%d]", size)
 			}
-			return b.arrayExpr(prefix, effectiveTypeArgs[0], fixed && size == 0)
+			return b.arrayExpr(prefix, effectiveTypeArgs[0], fixed, size)
 		}
 		if form.Name == "Map" && len(effectiveTypeArgs) >= 2 {
 			return b.mapExpr(effectiveTypeArgs[0], effectiveTypeArgs[1])
@@ -1253,13 +1253,15 @@ func (b *testValueBuilder) typeArgSuffix(args []resolution.TypeRef) (string, err
 	return "[" + strings.Join(rendered, ", ") + "]", nil
 }
 
-// arrayExpr builds a literal of an array with one element, or with none when empty is
-// true. prefix is the array part of the type: [] for a slice, [N] for a fixed-size
-// array.
+// arrayExpr builds a literal of an array. prefix is the array part of the type: [] for
+// a slice, [N] for a fixed-size array. A slice holds one element, or none in the zero
+// and empty collection modes. A fixed-size array of size elements writes out each one,
+// since an element left zero may not encode, such as a union with no variant.
 func (b *testValueBuilder) arrayExpr(
 	prefix string,
 	elemRef resolution.TypeRef,
-	empty bool,
+	fixed bool,
+	size int64,
 ) (string, error) {
 	elemType, ok := elemRef.Resolve(b.table)
 	if !ok {
@@ -1269,19 +1271,28 @@ func (b *testValueBuilder) arrayExpr(
 	if err != nil {
 		return "", err
 	}
-	// A nil collection decodes as an allocated empty one, so the round-trippable zero
-	// of a collection field is the empty value, not nil.
-	if empty || b.mode == modeZeroValue || b.mode == modeEmptyCollections {
-		return fmt.Sprintf("%s%s{}", prefix, goType), nil
+	count := int64(1)
+	if fixed {
+		count = size
+	} else if b.mode == modeZeroValue || b.mode == modeEmptyCollections {
+		// A nil collection decodes as an allocated empty one, so the round-trippable
+		// zero of a collection field is the empty value, not nil.
+		count = 0
 	}
-	elemExpr, err := b.valueExpr(elemType, elemRef)
-	if err != nil {
-		return "", err
+	elems := make([]string, 0, count)
+	multiline := false
+	for range count {
+		elemExpr, err := b.valueExpr(elemType, elemRef)
+		if err != nil {
+			return "", err
+		}
+		multiline = multiline || strings.Contains(elemExpr, "\n")
+		elems = append(elems, elemExpr)
 	}
-	if strings.Contains(elemExpr, "\n") {
-		return b.formatComposite(prefix+goType, []string{elemExpr}), nil
+	if multiline {
+		return b.formatComposite(prefix+goType, elems), nil
 	}
-	return fmt.Sprintf("%s%s{%s}", prefix, goType, elemExpr), nil
+	return fmt.Sprintf("%s%s{%s}", prefix, goType, strings.Join(elems, ", ")), nil
 }
 
 func (b *testValueBuilder) mapExpr(keyRef, valRef resolution.TypeRef) (string, error) {

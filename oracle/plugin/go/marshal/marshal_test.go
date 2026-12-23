@@ -777,6 +777,31 @@ type Test struct {
 			})
 		})
 
+		Context("fixed-size array of unions", func() {
+			It("Should give every element of a test value a variant", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Circle struct { r float64 }
+
+					Shape union on type {
+						circle Circle
+					}
+
+					Test struct {
+						pair Shape[2]
+					}
+				`, "test", loader, marshalPlugin)
+				content := MustContentOf(resp, "codec_gen_test.go")
+				Expect(content).ToNot(ContainSubstring("[2]test.Shape{}"))
+				Expect(content).To(MatchRegexp(
+					`Pair: \[2\]test\.Shape\{test\.Shape\{Variant: [^\n]*\}, ` +
+						`test\.Shape\{Variant: `,
+				))
+			})
+		})
+
 		Context("zero-size array fields", func() {
 			It("Should build only empty test values for a zero-size array", func() {
 				resp := MustGenerate(`
