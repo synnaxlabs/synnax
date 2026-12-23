@@ -23,16 +23,22 @@ import (
 )
 
 var _ = Describe("Check: a second session on a data channel that another session "+
-	"writes without its index", func() {
+	"writes at the times of a source", func() {
 	DescribeTable(
 		"Should open the second session, give it control, and commit its "+
 			"samples",
 		func(ctx SpecContext, start telem.TimeStamp) {
 			db := openTestDB(ctx, fs.NewMem())
-			idx, data := db.createIndexed(ctx, telem.Int64T)
+			src, data := db.createStored(
+				ctx,
+				telem.Int64T,
+			), db.createStored(
+				ctx,
+				telem.Int64T,
+			)
 			open := func(
 				name string,
-				key cesium.ChannelKey,
+				key, timeOf cesium.ChannelKey,
 				authority xcontrol.Authority,
 				start telem.TimeStamp,
 			) *writer.Writer {
@@ -40,27 +46,27 @@ var _ = Describe("Check: a second session on a data channel that another session
 				return MustSucceed(db.OpenWriter(ctx, storageConfig{
 					ControlSubject: xcontrol.Subject{Key: name, Name: name},
 					Channels:       []cesium.ChannelKey{key},
+					TimeOf:         timeOf,
 					Authorities:    []xcontrol.Authority{authority},
 					Start:          start,
 				})).w
 			}
-			stamps := make([]telem.TimeStamp, 20)
-			for i := range stamps {
-				stamps[i] = telem.TimeStamp(20 + i)
+			seconds := make([]telem.TimeStamp, 20)
+			for i := range seconds {
+				seconds[i] = telem.TimeStamp(20 + i)
 			}
-			clock := open("clock", idx, 100, 20*telem.SecondTS)
-			Expect(clock.Write(frame.NewUnary(
-				channel.Key(idx),
-				telem.NewSeriesSecondsTSV(stamps...),
-			))).To(BeTrue())
+			clock := open("clock", src, 0, 100, 20*telem.SecondTS)
+			Expect(clock.Write(
+				clockedFrame(clock, channel.Keys{channel.Key(src)}, seconds...),
+			)).To(BeTrue())
 			_, authorized := MustSucceed2(clock.Commit())
 			Expect(authorized).To(BeTrue())
 			values := func(v ...int64) frame.Frame {
 				return frame.NewUnary(channel.Key(data), telem.NewSeriesV(v...))
 			}
-			driver := open("driver", data, 200, 20*telem.SecondTS)
+			driver := open("driver", data, src, 200, 20*telem.SecondTS)
 			Expect(driver.Write(values(1, 2, 3))).To(BeTrue())
-			console := open("console", data, 100, start)
+			console := open("console", data, src, 100, start)
 			Expect(console.SetAuthority(writer.Config{
 				Keys:           channel.Keys{channel.Key(data)},
 				Authorities:    []xcontrol.Authority{250},

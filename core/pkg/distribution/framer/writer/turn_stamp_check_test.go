@@ -22,20 +22,23 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Check: the stamps of data-only sessions that take turns on control",
+var _ = Describe(
+	"Check: the stamps of sessions on one source that take turns on control",
 	func() {
 		var (
-			host        testutil.Node
-			index, data channel.Key
+			host      testutil.Node
+			src, data channel.Key
 		)
 		BeforeEach(func(ctx SpecContext) {
 			host = testutil.NewNode(ctx)
-			index, data = createClock(ctx, host, "turn")
+			keys := createData(ctx, host, "turn_source", "turn_data")
+			src, data = keys[0], keys[1]
 		})
 		subject := func(name string) control.Subject {
 			return control.Subject{Key: name, Name: name}
 		}
-		// open opens a session of key alone at 10 s.
+		// open opens a session of key alone at 10 s. A session of data takes the times
+		// of src.
 		open := func(
 			ctx SpecContext,
 			name string,
@@ -43,14 +46,18 @@ var _ = Describe("Check: the stamps of data-only sessions that take turns on con
 			authority control.Authority,
 		) *writer.Writer {
 			GinkgoHelper()
-			w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+			cfg := writer.Config{
 				ControlSubject:   subject(name),
 				Keys:             channel.Keys{key},
 				Start:            10 * telem.SecondTS,
 				Authorities:      []control.Authority{authority},
 				EnableAutoCommit: new(false),
 				Sync:             new(true),
-			}))
+			}
+			if key == data {
+				cfg.TimeOf = src
+			}
+			w := MustSucceed(host.Framer.OpenWriter(ctx, cfg))
 			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 			return w
 		}
@@ -70,11 +77,12 @@ var _ = Describe("Check: the stamps of data-only sessions that take turns on con
 			return out
 		}
 
-		DescribeTable("Should read each sample of two data-only sessions that open "+
-			"first and take turns on control, from A to B to A, at the stamp of its "+
-			"tick",
+		DescribeTable(
+			"Should read each sample of two sessions on one source that open "+
+				"first and take turns on control, from A to B to A, at the stamp of its "+
+				"tick",
 			func(ctx SpecContext, bothWrite bool) {
-				c := open(ctx, "index", index, 100)
+				c := open(ctx, "source", src, 100)
 				a := open(ctx, "a", data, 200)
 				b := open(ctx, "b", data, 100)
 				// holders holds the session that holds control of the data channel at
@@ -96,9 +104,9 @@ var _ = Describe("Check: the stamps of data-only sessions that take turns on con
 							ControlSubject: subject("b"),
 						})).To(Succeed())
 					}
-					stamp := telem.TimeStamp(10+tick) * telem.SecondTS
-					Expect(c.Write(frame.NewUnary(index, telem.NewSeriesV(stamp)))).
-						To(BeTrue())
+					Expect(c.Write(
+						clockedFrame(c, channel.Keys{src}, telem.TimeStamp(10+tick)),
+					)).To(BeTrue())
 					_, authorized := MustSucceed2(c.Commit())
 					Expect(authorized).To(BeTrue())
 					for _, w := range []*writer.Writer{a, b} {
@@ -126,4 +134,5 @@ var _ = Describe("Check: the stamps of data-only sessions that take turns on con
 			Entry("when the session that lacks control writes at each tick too", true),
 			Entry("when only the session that holds control writes", false),
 		)
-	})
+	},
+)
