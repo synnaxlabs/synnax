@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"go.uber.org/zap"
 )
 
 // indexRetirement removes the index channels of v0.62: a time belongs to its data
@@ -79,7 +80,7 @@ var programTables = set.New(
 func (r indexRetirement) migration() gorp.Migration {
 	return migrate.New(
 		"v63_retire_indexes",
-		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			facts, err := channel.IndexFacts(ctx, tx)
 			if err != nil {
 				return err
@@ -95,6 +96,7 @@ func (r indexRetirement) migration() gorp.Migration {
 			}
 			p := retirePass{
 				indexRetirement: r,
+				ins:             ins,
 				tx:              tx,
 				facts:           facts,
 				users:           usersOf(facts),
@@ -129,6 +131,7 @@ func usersOf(facts map[channel.Key]channel.IndexFact) map[channel.Key]channel.Ke
 // retirePass is one execution of the migration.
 type retirePass struct {
 	indexRetirement
+	ins   alamos.Instrumentation
 	tx    gorp.Tx
 	facts map[channel.Key]channel.IndexFact
 	users map[channel.Key]channel.Keys
@@ -562,18 +565,32 @@ func (p *retirePass) warnExtra(ctx context.Context, copied, unread []string) err
 }
 
 // lastStamp returns the time of the newest stored sample of the channel with key, or 0
-// when it has none. A sample that storage cannot read is none.
-func (p *retirePass) lastStamp(
+// when it has none. When storage cannot read it, lastStamp logs a warning with the
+// error and returns 0, so that a damaged file does not stop the start of the Core.
+func lastStamp(
 	ctx context.Context,
+	ins alamos.Instrumentation,
+	frames *framer.Service,
 	key channel.Key,
 ) (telem.TimeStamp, error) {
-	it, err := p.framer.OpenIterator(ctx, framer.IteratorConfig{
+	unread := func(err error) (telem.TimeStamp, error) {
+		if ctx.Err() != nil {
+			return 0, ctx.Err()
+		}
+		ins.L.Warn(
+			"failed to read the last sample of a channel, so it counts as one with none",
+			zap.Stringer("channel", key),
+			zap.Error(err),
+		)
+		return 0, nil
+	}
+	it, err := frames.OpenIterator(ctx, framer.IteratorConfig{
 		Keys:      channel.Keys{key},
 		Bounds:    telem.TimeRangeMax,
 		ChunkSize: 1,
 	})
 	if err != nil {
-		return 0, ctx.Err()
+		return unread(err)
 	}
 	var last telem.TimeStamp
 	if it.SeekLast() && it.Prev(framer.IteratorAutoSpan) {
@@ -584,7 +601,7 @@ func (p *retirePass) lastStamp(
 		}
 	}
 	if err = errors.Combine(it.Error(), it.Close()); err != nil {
-		return 0, ctx.Err()
+		return unread(err)
 	}
 	return last, nil
 }
