@@ -94,8 +94,7 @@ var _ = Describe(
 				return wrote
 			}
 			// stored returns the samples of x that storage holds. The value of each is
-			// its
-			// second.
+			// its second.
 			stored := func() []int64 {
 				GinkgoHelper()
 				return tdb.values(ctx, telem.TimeRangeMax, cesium.ChannelKey(x))

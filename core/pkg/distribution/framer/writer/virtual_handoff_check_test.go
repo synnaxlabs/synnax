@@ -94,8 +94,7 @@ var _ = Describe("Check: the stream order of a control handoff", func() {
 		}
 	}
 	// sampleAt returns a frame for w that holds one sample of key at second, whose
-	// value
-	// is the second.
+	// value is the second.
 	sampleAt := func(
 		w *writer.Writer,
 		key channel.Key,

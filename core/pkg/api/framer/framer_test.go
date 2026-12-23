@@ -1235,8 +1235,7 @@ var _ = Describe("Framer", func() {
 					})
 					// open opens a writer of keys at 10s through the API, for a user
 					// that may create the channels of creatable. It returns the client
-					// stream
-					// and the error that the writer returns.
+					// stream and the error that the writer returns.
 					open := func(
 						ctx SpecContext,
 						creatable ...channel.Channel,
@@ -1447,10 +1446,12 @@ var _ = Describe("Framer", func() {
 				))
 				Expect(client.CloseSend()).To(Succeed())
 				Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
-				iter := MustSucceed(framerSvc.OpenIterator(ctx, svcframer.IteratorConfig{
-					Keys:   channel.Keys{data.Key()},
-					Bounds: telem.TimeRangeMax,
-				}))
+				iter := MustSucceed(
+					framerSvc.OpenIterator(ctx, svcframer.IteratorConfig{
+						Keys:   channel.Keys{data.Key()},
+						Bounds: telem.TimeRangeMax,
+					}),
+				)
 				Expect(iter.SeekFirst()).To(BeTrue())
 				Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
 				Expect(iter.Value().Get(data.Key()).Len()).To(Equal(int64(3)))

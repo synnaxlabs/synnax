@@ -37,6 +37,47 @@ func (failingResolver) Search(context.Context, string) ([]*symbol.Symbol, error)
 	return nil, context.Canceled
 }
 
+var _ = Describe("Reference", func() {
+	// edited returns src with its last reference changed by edit.
+	edited := func(
+		src string,
+		edit func(text.Reference) (text.Edit, bool),
+	) string {
+		GinkgoHelper()
+		refs := text.References(src, parser.Config{})
+		return text.Rewrite(src, []text.Edit{MustBeOk(edit(refs[len(refs)-1]))})
+	}
+
+	DescribeTable("Edit",
+		func(src, path, want string) {
+			Expect(edited(src, func(r text.Reference) (text.Edit, bool) {
+				return r.Edit(path, func(s string) bool { return s == "local" })
+			})).To(Equal(want))
+		},
+		Entry("a bare name", "x := pt", "rig.pt", "x := rig.pt"),
+		Entry("a path that needs quotes", "x := pt", "rig.pt 1", "x := 'rig.pt 1'"),
+		Entry("a path that another symbol takes", "x := pt", "local", "x := 'local'"),
+		Entry("a quoted name", "x := 'pt 1'", "pt", "x := 'pt'"),
+	)
+
+	DescribeTable("Replace",
+		func(src, want string) {
+			Expect(edited(src, func(r text.Reference) (text.Edit, bool) {
+				return r.Replace("time.of(pt)")
+			})).To(Equal(want))
+		},
+		Entry("a name", "x := clock", "x := time.of(pt)"),
+		Entry("a quoted path", "x := 'rig.clock 1'", "x := time.of(pt)"),
+		Entry("a name in a placeholder", `x := f"{clock}"`, `x := f"{time.of(pt)}"`),
+	)
+
+	It("Should refuse text that a raw format string cannot hold", func() {
+		refs := text.References("x := fr\"{clock}\"", parser.Config{})
+		_, ok := refs[len(refs)-1].Replace(`f("a")`)
+		Expect(ok).To(BeFalse())
+	})
+})
+
 var _ = Describe("References", func() {
 	// names returns the name of each reference of src.
 	names := func(src string) []string {
