@@ -919,6 +919,14 @@ void State::hold(const x::telem::Frame &frame) {
     this->clear_times();
 }
 
+/// @brief reports whether time brings stamps past those of held, a time of the same
+/// clock. A result, and a time that comes again, only repeat stamps.
+static bool extends(const x::telem::Series &time, const x::telem::Series &held) {
+    if (time.alignment.domain_index() != held.alignment.domain_index()) return true;
+    const auto end = end_of(time), held_end = end_of(held);
+    return end > held_end || (end == held_end && time.size() > held.size());
+}
+
 void State::clear_times() {
     std::erase_if(this->clocks, [](auto &held) {
         auto &clock = held.second;
@@ -946,8 +954,12 @@ void State::clear_times() {
             }
             clock.folded = 1;
         }
-        if (clock.times.size() > 1)
-            clock.times.erase(clock.times.begin(), clock.times.end() - 1);
+        if (clock.times.size() > 1) {
+            auto held = clock.times.front();
+            for (const auto &time: clock.times)
+                if (extends(*time, *held)) held = time;
+            clock.times.assign(1, std::move(held));
+        }
         clock.folded = std::min(clock.folded, clock.times.size());
         return false;
     });
