@@ -887,13 +887,8 @@ TEST(HTTPReadTask, UnboundTimeFieldFailures) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
-    const auto unbound = [&client](const std::string &path) {
-        auto ep = create_timed_endpoint(client, path);
-        ep.endpoint.messages[0].bindings.pop_back();
-        return ep;
-    };
-    const auto bad = unbound("/api/bad");
-    const auto gone = unbound("/api/gone");
+    const auto bad = create_timed_endpoint(client, "/api/bad");
+    const auto gone = create_timed_endpoint(client, "/api/gone");
     const auto [fr, res] = read_once(
         client,
         create_config({bad, gone}),
