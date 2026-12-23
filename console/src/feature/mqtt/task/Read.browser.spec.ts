@@ -400,11 +400,15 @@ const MISSING_TEXT =
   "The ICD no longer has this message. Pick another message format, or remove it from the task.";
 
 const createTimeChannel = async () =>
-  await client.channels.create({
-    name: uniqueName("time"),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  });
+  (
+    await createOldChannels(client, [
+      {
+        name: uniqueName("time"),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      },
+    ])
+  )[0];
 
 /** A browsed topic that a nanosecond time indexes, with a second time. */
 const TIMED_TOPIC = {
@@ -5615,11 +5619,15 @@ describe("MQTT read form", () => {
   it("should move only the message that borrows a channel on another's index when its entry turns on", async () => {
     const time = await createTimeChannel();
     const createOnTime = async (name: string) =>
-      await client.channels.create({
-        name: uniqueName(name),
-        dataType: DataType.FLOAT64,
-        index: time.key,
-      });
+      (
+        await createOldChannels(client, [
+          {
+            name: uniqueName(name),
+            dataType: DataType.FLOAT64,
+            index: time.key,
+          },
+        ])
+      )[0];
     const temperature = await createOnTime("temperature");
     const flow = await createOnTime("flow");
     const temperatureField = createField("temperature", "float");
@@ -6273,7 +6281,7 @@ describe("MQTT read form", () => {
 
     it("should replace the stored channel of a field whose kind changed and keep its name", async () => {
       const time = await createTimeChannel();
-      const [temperatureCh, countCh] = await client.channels.create([
+      const [temperatureCh, countCh] = await createOldChannels(client, [
         {
           name: uniqueName("temperature"),
           dataType: DataType.FLOAT64,

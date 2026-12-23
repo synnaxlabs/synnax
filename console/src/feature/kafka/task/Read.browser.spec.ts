@@ -361,11 +361,15 @@ const storeChannels = async (
 };
 
 const createTimeChannel = async () =>
-  await client.channels.create({
-    name: uniqueName("time"),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  });
+  (
+    await createOldChannels(client, [
+      {
+        name: uniqueName("time"),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      },
+    ])
+  )[0];
 
 /** Two keys of values that hold a time, a temperature, and a state. */
 const OVEN_SHAPE = {

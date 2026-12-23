@@ -3163,11 +3163,13 @@ describe("MQTT Write form", () => {
       });
       const dev = await createBroker(client);
       const name = `${dev.name}_plant_valve_set_count_cmd`;
-      const index = await client.channels.create({
-        name: `${name}_time`,
-        dataType: "timestamp",
-        isIndex: true,
-      });
+      const [index] = await createOldChannels(client, [
+        {
+          name: `${name}_time`,
+          dataType: "timestamp",
+          isIndex: true,
+        },
+      ]);
       const [old] = await createOldChannels(client, [
         {
           name,

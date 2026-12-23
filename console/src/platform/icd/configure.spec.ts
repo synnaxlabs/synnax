@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, icd } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
@@ -64,16 +64,22 @@ const createBound = (
 };
 
 const createIndex = async (name: string) =>
-  await client.channels.create({ name, dataType: "timestamp", isIndex: true });
+  (
+    await createOldChannels(client, [{ name, dataType: "timestamp", isIndex: true }])
+  )[0];
 
 /** @returns a function that creates a float channel stored on the index. */
 const createStoredOn =
   (index: channel.Channel, prefix: string) => async (name: string) =>
-    await client.channels.create({
-      name: `${prefix}_${name}`,
-      dataType: "float64",
-      index: index.key,
-    });
+    (
+      await createOldChannels(client, [
+        {
+          name: `${prefix}_${name}`,
+          dataType: "float64",
+          index: index.key,
+        },
+      ])
+    )[0];
 
 const retrieveBindings = async ({ bindings }: { bindings: icd.ReadBinding[] }) =>
   await Promise.all(
@@ -265,11 +271,13 @@ describe("boundMessage", () => {
     it("should keep the channel that the device stores for a field", async () => {
       const prefix = uniqueName("src");
       const index = await createIndex(`${prefix}_time`);
-      const old = await client.channels.create({
-        name: `${prefix}_old`,
-        dataType: "float64",
-        index: index.key,
-      });
+      const [old] = await createOldChannels(client, [
+        {
+          name: `${prefix}_old`,
+          dataType: "float64",
+          index: index.key,
+        },
+      ]);
       const message = createMessage();
       const [level] = message.payload.fields;
       const props = { index: index.key, channels: { [level.key]: old.key } };
@@ -317,11 +325,13 @@ describe("planMessage", () => {
   it("should plan a new channel for a field whose channel was deleted", async () => {
     const prefix = uniqueName("src");
     const index = await createIndex(`${prefix}_old_time`);
-    const old = await client.channels.create({
-      name: `${prefix}_old`,
-      dataType: "float64",
-      index: index.key,
-    });
+    const [old] = await createOldChannels(client, [
+      {
+        name: `${prefix}_old`,
+        dataType: "float64",
+        index: index.key,
+      },
+    ]);
     await client.channels.delete(old.key);
     const bound = createBound({ temp: old.key });
     const plan = await planMessage(bound, prefix);
@@ -374,11 +384,13 @@ describe("planMessage", () => {
   it("should replace the integer channel of a field that gains a scale", async () => {
     const prefix = uniqueName("src");
     const index = await createIndex(`${prefix}_time`);
-    const old = await client.channels.create({
-      name: `${prefix}_old`,
-      dataType: "int64",
-      index: index.key,
-    });
+    const [old] = await createOldChannels(client, [
+      {
+        name: `${prefix}_old`,
+        dataType: "int64",
+        index: index.key,
+      },
+    ]);
     const bound = createBound({ count: old.key }, undefined, {
       type: "integer",
       scale: 0.5,
@@ -394,11 +406,13 @@ describe("planMessage", () => {
   it("should not reuse a stored integer channel for a scaled field", async () => {
     const prefix = uniqueName("src");
     const index = await createIndex(`${prefix}_time`);
-    const old = await client.channels.create({
-      name: `${prefix}_old`,
-      dataType: "int64",
-      index: index.key,
-    });
+    const [old] = await createOldChannels(client, [
+      {
+        name: `${prefix}_old`,
+        dataType: "int64",
+        index: index.key,
+      },
+    ]);
     const bound = createBound({ count: 0 }, undefined, { type: "integer", offset: 4 });
     const props = { index: index.key, channels: { "/count": old.key } };
     const plan = await planMessage(bound, prefix, props);
@@ -439,11 +453,13 @@ describe("planMessage", () => {
   it("should plan a new channel when the stored channel was deleted", async () => {
     const prefix = uniqueName("src");
     const index = await createIndex(`${prefix}_time`);
-    const old = await client.channels.create({
-      name: `${prefix}_old`,
-      dataType: "float64",
-      index: index.key,
-    });
+    const [old] = await createOldChannels(client, [
+      {
+        name: `${prefix}_old`,
+        dataType: "float64",
+        index: index.key,
+      },
+    ]);
     await client.channels.delete(old.key);
     const bound = createBound({ temp: 0 });
     const props = { index: index.key, channels: { "/temp": old.key } };
@@ -595,11 +611,13 @@ describe("planMessage", () => {
   it("should leave the index of a stored channel that another message writes", async () => {
     const prefix = uniqueName("src");
     const index = await createIndex(`${prefix}_time`);
-    const temp = await client.channels.create({
-      name: `${prefix}_temp`,
-      dataType: "float64",
-      index: index.key,
-    });
+    const [temp] = await createOldChannels(client, [
+      {
+        name: `${prefix}_temp`,
+        dataType: "float64",
+        index: index.key,
+      },
+    ]);
     const bound = createBound({ flow: 0 });
     const plan = await planMessage(
       bound,
@@ -616,7 +634,11 @@ describe("planMessage", () => {
 
   describe("a time field", () => {
     const createTimestamp = async (name: string, index: channel.Channel) =>
-      await client.channels.create({ name, dataType: "timestamp", index: index.key });
+      (
+        await createOldChannels(client, [
+          { name, dataType: "timestamp", index: index.key },
+        ])
+      )[0];
 
     /** @returns the message that bound reads, with the fields that its read binds. */
     const rebind = (bound: ReturnType<typeof createBound>) =>
@@ -918,11 +940,13 @@ describe("planMessage", () => {
     it("should give a time field no channel when another message has one for its own", async () => {
       const prefix = uniqueName("src");
       const index = await createIndex(`${prefix}_ts`);
-      const rpm = await client.channels.create({
-        name: `${prefix}_rpm`,
-        dataType: "float64",
-        index: index.key,
-      });
+      const [rpm] = await createOldChannels(client, [
+        {
+          name: `${prefix}_rpm`,
+          dataType: "float64",
+          index: index.key,
+        },
+      ]);
       const bound = createKinds([
         { index: "ts", fields: ["rpm"], channels: { ts: index.key, rpm: rpm.key } },
         { index: "ts", fields: ["code"] },

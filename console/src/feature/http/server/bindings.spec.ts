@@ -95,7 +95,7 @@ describe("HTTP.Server bindings", () => {
           isIndex: true,
         },
       ]);
-      return await client.channels.create([
+      return await createOldChannels(client, [
         { name: uniqueName("http_a"), dataType: DataType.FLOAT64, index: time.key },
         { name: uniqueName("http_b"), dataType: DataType.FLOAT64, index: time.key },
       ]);

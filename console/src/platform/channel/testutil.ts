@@ -7,18 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createOldChannels } from "@synnaxlabs/client/testutil";
 import { type channel, DataType, type Synnax } from "@synnaxlabs/client";
+import { createOldChannels } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 
 /** Creates a real timestamp index channel on the connected Core. */
 const createTestIndexChannel = async (client: Synnax): Promise<channel.Channel> =>
-  await client.channels.create({
-    name: uniqueName("idx"),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-    leaseholder: 1,
-  });
+  (
+    await createOldChannels(client, [
+      {
+        name: uniqueName("idx"),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+        leaseholder: 1,
+      },
+    ])
+  )[0];
 
 export interface TestIndexedPair {
   index: channel.Channel;

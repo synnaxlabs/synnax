@@ -98,11 +98,13 @@ describe("MQTT.Task.saveStored", () => {
   const client = createTestClient();
 
   const createIndexed = async (name: string) => {
-    const index = await client.channels.create({
-      name: uniqueName(`${name}_time`),
-      dataType: "timestamp",
-      isIndex: true,
-    });
+    const [index] = await createOldChannels(client, [
+      {
+        name: uniqueName(`${name}_time`),
+        dataType: "timestamp",
+        isIndex: true,
+      },
+    ]);
     const [ch] = await createOldChannels(client, [
       {
         name: uniqueName(name),

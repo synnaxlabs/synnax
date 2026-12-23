@@ -481,7 +481,7 @@ describe("Write", () => {
         isIndex: true,
       },
     ]);
-    const [command, state] = await client.channels.create([
+    const [command, state] = await createOldChannels(client, [
       { name: uniqueName("ecat_old_cmd"), dataType: "uint16", index: index.key },
       { name: uniqueName("ecat_old_state"), dataType: "uint16", index: index.key },
     ]);

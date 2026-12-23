@@ -423,7 +423,7 @@ describe("Read", () => {
         isIndex: true,
       },
     ]);
-    const [held, hidden] = await client.channels.create([
+    const [held, hidden] = await createOldChannels(client, [
       { name: uniqueName("held"), dataType: "float32", index: index.key },
       { name: uniqueName("hidden"), dataType: "float32", index: index.key },
     ]);

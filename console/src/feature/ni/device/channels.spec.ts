@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { renderHook, waitFor } from "@testing-library/react";
@@ -34,21 +34,25 @@ const createDevice = async (configured = true) => {
 
 const createIndex = async (): Promise<number> =>
   (
-    await client.channels.create({
-      name: uniqueName("ni_time"),
-      dataType: "timestamp",
-      isIndex: true,
-    })
-  ).key;
+    await createOldChannels(client, [
+      {
+        name: uniqueName("ni_time"),
+        dataType: "timestamp",
+        isIndex: true,
+      },
+    ])
+  )[0].key;
 
 const createData = async (index: number): Promise<number> =>
   (
-    await client.channels.create({
-      name: uniqueName("ni_data"),
-      dataType: "float32",
-      index,
-    })
-  ).key;
+    await createOldChannels(client, [
+      {
+        name: uniqueName("ni_data"),
+        dataType: "float32",
+        index,
+      },
+    ])
+  )[0].key;
 
 describe("NI.Device read channels with typed devices", () => {
   it("should store analog input channels and the built-in sensor on the device", async () => {

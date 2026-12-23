@@ -1701,11 +1701,13 @@ describe("Read", () => {
         isIndex: true,
       },
     ]);
-    await client.channels.create({
-      name: `${identifier}_Status`,
-      dataType: "uint16",
-      index: index.key,
-    });
+    await createOldChannels(client, [
+      {
+        name: `${identifier}_Status`,
+        dataType: "uint16",
+        index: index.key,
+      },
+    ]);
     const [cmd] = await createOldChannels(client, [
       {
         name: uniqueName("ecat_cmd"),
@@ -2442,16 +2444,20 @@ describe("Read", () => {
         model: "USB-6000",
         identifier: `${base}_a`,
       });
-      const index = await client.channels.create({
-        name: `${base}_a_time`,
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      await client.channels.create({
-        name: `${base}_a_Status`,
-        dataType: "uint16",
-        index: index.key,
-      });
+      const [index] = await createOldChannels(client, [
+        {
+          name: `${base}_a_time`,
+          dataType: "timestamp",
+          isIndex: true,
+        },
+      ]);
+      await createOldChannels(client, [
+        {
+          name: `${base}_a_Status`,
+          dataType: "uint16",
+          index: index.key,
+        },
+      ]);
       const { slave, container, statuses } = await renderSlave(`${base}_a`);
       await clickDeploy(container);
       await awaitStatus(
@@ -2791,11 +2797,13 @@ describe("Read channel usage", () => {
       );
     };
     await waitFor(expectInUse);
-    await client.channels.create({
-      name: uniqueName("ecat_counted"),
-      dataType: "timestamp",
-      isIndex: true,
-    });
+    await createOldChannels(client, [
+      {
+        name: uniqueName("ecat_counted"),
+        dataType: "timestamp",
+        isIndex: true,
+      },
+    ]);
     await waitFor(expectInUse);
   });
 });

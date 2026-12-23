@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createOldChannels } from "@synnaxlabs/client/testutil";
 import { DataType, lineplot } from "@synnaxlabs/client";
+import { createOldChannels } from "@synnaxlabs/client/testutil";
 import { box, TimeRange, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -39,11 +39,15 @@ const createDataChannel = async () => {
       isIndex: true,
     },
   ]);
-  return await client.channels.create({
-    name: uniqueName("lp_menu_data"),
-    dataType: DataType.FLOAT64,
-    index: index.key,
-  });
+  return (
+    await createOldChannels(client, [
+      {
+        name: uniqueName("lp_menu_data"),
+        dataType: DataType.FLOAT64,
+        index: index.key,
+      },
+    ])
+  )[0];
 };
 
 describe("LinePlot context menu", () => {

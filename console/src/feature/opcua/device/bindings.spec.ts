@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
 import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, vi } from "vitest";
@@ -27,13 +27,15 @@ describe("OPCUA.Device bindings", async () => {
     });
   const createChannel = async (isIndex: boolean, index?: number): Promise<number> =>
     (
-      await client.channels.create({
-        name: uniqueName("opcua_ch"),
-        dataType: isIndex ? "timestamp" : "float32",
-        isIndex,
-        index,
-      })
-    ).key;
+      await createOldChannels(client, [
+        {
+          name: uniqueName("opcua_ch"),
+          dataType: isIndex ? "timestamp" : "float32",
+          isIndex,
+          index,
+        },
+      ])
+    )[0].key;
 
   it("should store reads and writes on the typed server", async () => {
     const server = await create();

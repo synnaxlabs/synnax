@@ -224,7 +224,7 @@ describe("Palette", () => {
           isIndex: true,
         },
       ]);
-      const [byName, byDescription] = await client.channels.create([
+      const [byName, byDescription] = await createOldChannels(client, [
         {
           name: `${tok}_pt`,
           dataType: DataType.FLOAT32,
