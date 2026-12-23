@@ -127,7 +127,7 @@ export const getBlockedReason = (
 
 export interface OffReasonArgs extends Omit<BlockedReasonArgs, "integration"> {}
 
-/** Returns why an integration is off, for one that the racks in question do not list. */
+/** Returns why an integration is off, when no rack in the view lists it. */
 export const getOffReason = (
   racks: rack.Payload[],
   { name, rack: key, unreachable = false }: OffReasonArgs,
