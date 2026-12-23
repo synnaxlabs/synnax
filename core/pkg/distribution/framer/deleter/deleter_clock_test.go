@@ -45,6 +45,7 @@ var _ = Describe("The end of a clock", func() {
 				},
 			},
 		))
+		store.TS.SetRecordedClocks(nil)
 		node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: store.Layer})
 		data := MustSucceed(node.CreateChannels(ctx, []channel.Channel{
 			{Name: "a", DataType: telem.Float64T},

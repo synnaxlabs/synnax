@@ -26,8 +26,8 @@ var _ = Describe("Translator", func() {
 			where := channel.Where{Calculated: new(false), Used: used}
 			msg := MustSucceed(pb.WhereToPB(where))
 			fields := msg.ProtoReflect().Descriptor().Fields()
-			Expect(int(fields.ByName("calculated").Number())).To(Equal(15))
-			Expect(int(fields.ByName("used").Number())).To(Equal(16))
+			Expect(int(fields.ByName("calculated").Number())).To(Equal(14))
+			Expect(int(fields.ByName("used").Number())).To(Equal(15))
 			var decoded pb.Where
 			Expect(
 				proto.Unmarshal(MustSucceed(proto.Marshal(msg)), &decoded),

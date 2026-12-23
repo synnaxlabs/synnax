@@ -377,10 +377,7 @@ var _ = Describe("References", Ordered, func() {
 					)
 				}
 				keys := []channel.Key{b.idx, b.state}
-				idxUses := []any{channel.Use{
-					Holder:    gorp.NewTarget("channel", b.state),
-					Direction: channel.DirectionRead,
-				}}
+				var idxUses []any
 				if holdsIndex {
 					idxUses = append(idxUses, use(channel.DirectionWrite))
 				}

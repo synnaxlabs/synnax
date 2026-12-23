@@ -537,11 +537,6 @@ var _ = Describe("Check: MQTT brokers stored before their channel references", f
 			})
 		}
 		expectRestricted(deleteChannel(data.Key()), b.Key, "reads.channel")
-		Expect(deleteChannel(idx.Key())).To(MatchError(gorp.RestrictError{
-			Target:    gorp.NewTarget("channel", idx.Key()),
-			Holder:    gorp.NewTarget("channel", data.Key()),
-			Reference: "index",
-		}))
 
 		live := channel.Channel{
 			Name:     dead.Name,

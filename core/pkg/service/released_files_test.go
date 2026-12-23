@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
@@ -66,26 +67,28 @@ var _ = Describe("Files of core/v0.62.0", func() {
 		})).To(Succeed())
 	})
 
-	// issue creates channels until the Core has issued last, and returns the name of
-	// each channel that it created.
+	// issue stores a channel for each key of the host up to last, as a v0.62 Core gave
+	// them, and returns the name of each one.
 	issue := func(ctx SpecContext, last channel.Key) map[channel.Key]string {
 		GinkgoHelper()
 		names := make(map[channel.Key]string)
-		for {
-			ch := channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.Float32T,
-				Virtual:  true,
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := gorp.WrapWriter[channel.Key, *channel.Channel](tx)
+			first := distchannel.NewKey(last.Lease(), 1)
+			for key := first; key <= last; key++ {
+				ch := channel.Channel{
+					RawKey:   key,
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+				if err := w.Set(ctx, &ch); err != nil {
+					return err
+				}
+				names[key] = ch.Name
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return l.Channel.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
-			names[ch.Key()] = ch.Name
-			if ch.Key() >= last {
-				Expect(ch.Key()).To(Equal(last))
-				return names
-			}
-		}
+			return nil
+		})).To(Succeed())
 	}
 
 	// importFile imports the file at path as the import route does, into proj when
