@@ -14,6 +14,8 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Status } from "@synnaxlabs/lyra/status";
+import type { Flux } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -23,8 +25,10 @@ import {
   formPath,
   type formSchema,
   INITIAL_VALUES,
+  type RetrieveQuery,
   useForm,
 } from "@/feature/http/server/queries";
+import { testConnection } from "@/feature/http/server/testConnection";
 import { Address } from "@/platform/address";
 import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
@@ -42,6 +46,30 @@ const Connect = ({
   onBack,
 }: PlatformDevice.ConnectProps): ReactElement => {
   const { capture } = Analytics.use();
+  const addStatus = Status.useAdder();
+  // A failed test does not block the save: the server can be down, or not yet
+  // reachable from the Driver. A warning shows the failure after the form closes.
+  const warnOnFailedTest = async ({
+    client,
+    value,
+  }: Flux.FormBeforeSaveParams<RetrieveQuery, typeof formSchema>): Promise<boolean> => {
+    const { key: _, status: __, ...server } = value();
+    let failure: string;
+    try {
+      const res = await testConnection(client, server);
+      if (res.variant !== "error") return true;
+      failure = [res.message, res.description].filter(Boolean).join(": ");
+    } catch (e) {
+      failure = e instanceof Error ? e.message : String(e);
+    }
+    addStatus({
+      variant: "warning",
+      name: server.name,
+      message: "Failed to connect to server",
+      description: failure,
+    });
+    return true;
+  };
   const {
     form,
     save,
@@ -50,6 +78,7 @@ const Connect = ({
   } = useForm({
     query: deviceKey == null ? null : { key: deviceKey },
     initialValues: { ...INITIAL_VALUES, rack: defaultRack ?? 0 },
+    beforeSave: warnOnFailedTest,
     afterSave: ({ get }) => {
       if (deviceKey == null)
         capture("device_connected", { integration: Device.INTEGRATION_KEY });

@@ -18,6 +18,7 @@
 #include "client/cpp/synnax.h"
 #include "x/cpp/json/json.h"
 
+#include "driver/curl/secrets.h"
 #include "driver/http/device/device.h"
 #include "driver/http/errors/errors.h"
 #include "driver/http/read_task.h"
@@ -79,9 +80,12 @@ validate_response(const std::optional<srv::Response> &expected, const Response &
 
 /// @returns the health check request of server, or the error of a secret read or of
 /// the method.
-std::pair<Request, x::errors::Error>
-health_check_request(const srv::Server &server, const secret::Reader &reader) {
-    auto [conn, conn_err] = device::read_connection(server, reader);
+std::pair<Request, x::errors::Error> health_check_request(
+    const srv::Server &server,
+    const secret::Reader &reader,
+    const std::optional<synnax::secret::Grant> &grant = std::nullopt
+) {
+    auto [conn, conn_err] = device::read_connection(server, reader, grant);
     if (conn_err) return {Request{}, conn_err};
     const auto &hc = server.health_check;
     auto [method, method_err] = parse_method(hc.method);
@@ -232,9 +236,86 @@ bool Scanner::exec(
     const synnax::task::Task &,
     const std::shared_ptr<task::Context> &
 ) {
-    if (cmd.type != SAMPLE_CMD_TYPE) return false;
-    this->sample(cmd);
-    return true;
+    auto [grant, err] = this->reader->spend(cmd);
+    if (err) {
+        auto status = this->command_status(cmd);
+        status.message = "Failed to spend grant";
+        status.description = err.data();
+        this->ctx->set_status(status);
+        return true;
+    }
+    const auto &run = grant.has_value() ? grant->command : cmd;
+    if (run.type == SAMPLE_CMD_TYPE) {
+        this->sample(run);
+        return true;
+    }
+    if (run.type == TEST_CONNECTION_CMD_TYPE) {
+        this->test_connection(run, grant);
+        return true;
+    }
+    return false;
+}
+
+synnax::task::Status Scanner::command_status(const synnax::task::Command &cmd) const {
+    return synnax::task::Status{
+        .name = this->task.name,
+        .variant = synnax::status::VARIANT_ERROR,
+        .details =
+            synnax::task::StatusDetails{
+                .running = true,
+                .cmd = cmd.key,
+                .config_hash = this->task.config_hash,
+            },
+        .owner = synnax::task::resource_id(this->task.key),
+    };
+}
+
+void Scanner::test_connection(
+    const synnax::task::Command &cmd,
+    const std::optional<synnax::secret::Grant> &grant
+) const {
+    x::json::Parser parser(cmd.args);
+    const auto server = srv::Server::parse(parser.child("server"));
+    auto status = this->command_status(cmd);
+    const auto fail = [&](const std::string &message, const std::string &description) {
+        status.message = message;
+        status.description = description;
+        this->ctx->set_status(status);
+    };
+    if (!parser.ok()) {
+        fail(
+            "Failed to parse test command",
+            common::config_err_description(parser.error())
+        );
+        return;
+    }
+    if (!grant.has_value() && curl::sends_secrets(server.auth, server.transport)) {
+        fail(
+            "Failed to connect to server",
+            "The command sends a server with a secret or a client certificate, so it "
+            "must carry a grant."
+        );
+        return;
+    }
+    auto [request, err] = health_check_request(server, *this->reader, grant);
+    if (err) {
+        fail("Failed to build health check", err.data());
+        return;
+    }
+    request.timeout = std::min(request.timeout, SAMPLE_MAX_TIMEOUT);
+    const auto [resp, exec_err] = this->processor->execute(request);
+    srv::Status health{
+        .variant = synnax::status::VARIANT_SUCCESS,
+        .message = "Connected to server",
+    };
+    set_reply(health, server, resp, exec_err);
+    if (health.variant != synnax::status::VARIANT_SUCCESS) {
+        fail(health.message, health.description);
+        return;
+    }
+    status.variant = synnax::status::VARIANT_SUCCESS;
+    status.message = health.message;
+    this->ctx->set_status(status);
 }
 
 Request sample_request(
@@ -254,17 +335,7 @@ void Scanner::sample(const synnax::task::Command &cmd) const {
     x::json::Parser parser(cmd.args);
     const SampleCommandArgs args(parser);
     validate_request(args.endpoint, parser);
-    synnax::task::Status status{
-        .name = this->task.name,
-        .variant = synnax::status::VARIANT_ERROR,
-        .details =
-            synnax::task::StatusDetails{
-                .running = true,
-                .cmd = cmd.key,
-                .config_hash = this->task.config_hash,
-            },
-        .owner = synnax::task::resource_id(this->task.key),
-    };
+    auto status = this->command_status(cmd);
     const auto fail = [&](const std::string &message, const std::string &description) {
         status.message = message;
         status.description = description;
