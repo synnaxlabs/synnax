@@ -17,7 +17,7 @@ import {
 } from "@synnaxlabs/client";
 import { createTestClient, newCalculatedChannel } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -214,10 +214,43 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       return [first, second];
     };
 
-    it("should show Auto for a new channel", async () => {
+    it("should name no primary input for a new channel, and say Auto once", async () => {
       await openModal();
-      const trigger = await findDialogTriggerByText("Auto");
+      const trigger = await findDialogTriggerByText("Synnax sets the times");
       expect(getInputItem("Primary input").contains(trigger)).toBe(true);
+      expect(within(trigger).getAllByText(/Auto/)).toHaveLength(1);
+    });
+
+    it("should name no primary input for a stored calculation that has none", async () => {
+      const [first, second] = await createInputs();
+      const calc = await client.calculations.create({
+        name: uniqueName("calc"),
+        expression: `return ${first.name} + ${second.name}`,
+      });
+      await openModal({ channelKey: calc.output });
+      const trigger = await findDialogTriggerByText("Synnax sets the times");
+      expect(getInputItem("Primary input").contains(trigger)).toBe(true);
+    });
+
+    it("should remove the stored primary input when the user clears it", async () => {
+      const [first, second] = await createInputs();
+      const calc = await client.calculations.create({
+        name: uniqueName("calc"),
+        expression: `return ${first.name} + ${second.name}`,
+        primary: second.key,
+      });
+      await openModal({ channelKey: calc.output });
+      fireEvent.click(await findDialogTriggerByText(second.name));
+      fireEvent.click(
+        await screen.findByRole("option", { name: /Synnax sets the times/ }),
+      );
+      await findDialogTriggerByText("Synnax sets the times");
+      await pressSave();
+      await waitFor(async () =>
+        expect(
+          (await client.calculations.retrieve({ key: calc.key })).primary,
+        ).toBeUndefined(),
+      );
     });
 
     it("should save the primary input that the user picks", async () => {
@@ -225,6 +258,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       const calc = await client.calculations.create({
         name: uniqueName("calc"),
         expression: `return ${first.name} + ${second.name}`,
+        primary: first.key,
       });
       await openModal({ channelKey: calc.output });
       fireEvent.click(await findDialogTriggerByText(first.name));

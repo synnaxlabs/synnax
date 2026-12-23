@@ -64,26 +64,26 @@ const EXTRA_MENU_ITEMS = <ContextMenu.ReloadConsoleItem />;
 
 const AUTO_BADGE_CLASS = CSS.BE("calculated", "auto-badge");
 
-// Key 0 has the Core pick the primary input.
+// Key 0 means no primary input: the samples of all inputs set the output times.
 const AUTO_OPTION = (
   <Flex.Box className={CSS.BE("calculated", "auto")} full="x">
     <Select.Item<channel.Key>
       itemKey={0}
-      textValue="Auto"
+      textValue="Synnax sets the times"
       label={
         <>
-          Auto
+          Synnax sets the times
           <Input.AutoBadge className={AUTO_BADGE_CLASS} />
         </>
       }
     >
-      <Icon.Auto />
+      <Icon.Time />
       <Text.Text>
-        Auto
+        Synnax sets the times
         <Input.AutoBadge className={AUTO_BADGE_CLASS} />
       </Text.Text>
       <Select.ItemDescription>
-        Uses the input with the highest sample rate. Best for most needs.
+        Follows the rates of the inputs. Best for most needs.
       </Select.ItemDescription>
     </Select.Item>
   </Flex.Box>
@@ -106,7 +106,7 @@ const readsOf = (tokens: Code.SemanticToken[], text: string): string[] => {
   let end = -1;
   for (const { type, text: name, offset } of tokens) {
     if (type !== "channel") continue;
-    if (reads.length > 0 && offset === end + 1 && text[end] === ".")
+    if (reads.length > 0 && text.slice(end, offset).trim() === ".")
       reads[reads.length - 1] += `.${name}`;
     else reads.push(name);
     end = offset + name.length;
@@ -206,10 +206,23 @@ const Calculated = ({
   if (typedReads != null) primaryQuery = readsQuery(typedReads);
   else if (storedReads.length > 0)
     primaryQuery = { where: { key: { in: storedReads } } };
+  // The Core removes a primary input that the expression stops reading. The form keeps
+  // the choice until the save, as the text can stop reading it for a moment in an edit.
+  const primary = Form.useFieldValue(path.primary, { ctx: form });
+  const { touched } = Form.useFieldState(path.expression, { ctx: form });
+  const primaryPath = Channel.useResult(
+    primitive.isZero(primary) ? null : { key: primary, includePath: true },
+  ).data?.path;
+  const primaryUnread =
+    touched &&
+    typedReads != null &&
+    primaryPath != null &&
+    !typedReads.includes(primaryPath);
   // A rename edits the text that names the channel, so it plans first. On Rename, the
   // other edits save before the rename, so an edit that the Core refuses renames
   // nothing.
   const handleSave = () => {
+    if (primaryUnread) form.set(path.primary, 0);
     if (channelKey == null || !isEdit || client == null) {
       save();
       return;
@@ -311,12 +324,12 @@ const Calculated = ({
           <Form.Field path={path.primary} label="Primary input">
             {({ value, onChange }) => (
               <Channel.SelectSingle
-                value={value}
+                value={primaryUnread ? 0 : value}
                 query={primaryQuery}
                 onChange={(v: channel.Key | null) => onChange(v ?? 0)}
                 allowNone
                 full="x"
-                icon={<Icon.Auto />}
+                icon={<Icon.Time />}
                 footer={AUTO_OPTION}
               />
             )}

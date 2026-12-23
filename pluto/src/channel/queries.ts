@@ -99,7 +99,7 @@ export const calculatedFormSchema = z.object({
       error: "Expression must contain a return statement",
     }),
   operations: formOperationZ.array(),
-  /** The channel whose samples time the output, or 0 for the Core to pick one. */
+  /** The one channel whose samples time the output, or 0 when the user names none. */
   primary: channel.keyZ,
   /** The channels that the stored expression reads, as its last compile found them. */
   reads: channel.keyZ.array(),
@@ -414,13 +414,11 @@ const calculationEdits = (
         value: fromFormOperations(values.operations),
       }),
     );
-  // A set to null has the Core pick the primary.
   if ((stored?.primary ?? 0) !== values.primary)
     edits.push(
-      calculation.set({
-        path: ["primary"],
-        value: values.primary === 0 ? null : values.primary,
-      }),
+      values.primary === 0
+        ? calculation.remove({ key: "primary" })
+        : calculation.set({ path: ["primary"], value: values.primary }),
     );
   return edits;
 };

@@ -754,6 +754,7 @@ describe("queries", () => {
       const calc = await client.calculations.create({
         name: id.create(),
         expression: `return ${first.name} + ${second.name}`,
+        primary: first.key,
       });
       const { result } = await renderHookSuspended(
         () => Channel.useCalculatedForm({ query: { key: calc.output } }),
@@ -767,7 +768,7 @@ describe("queries", () => {
       expect((await storedOf(calc.key)).primary).toEqual(second.key);
     });
 
-    it("should have the Core pick the primary input when the form clears it", async () => {
+    it("should remove the primary input when the form clears it", async () => {
       const first = await createSource();
       const second = await createSource();
       const calc = await client.calculations.create({
@@ -780,9 +781,10 @@ describe("queries", () => {
         { wrapper },
       );
       await waitFor(() => expect(result.current.variant).toEqual("success"));
+      expect(result.current.form.value().primary).toEqual(second.key);
       act(() => result.current.form.set(cpath.primary, 0));
       await act(async () => expect(await result.current.saveAsync()).toBe(true));
-      expect((await storedOf(calc.key)).primary).toEqual(first.key);
+      expect((await storedOf(calc.key)).primary).toBeUndefined();
     });
 
     it("should refuse to create a calculation with a primary input it does not read", async () => {
@@ -810,8 +812,8 @@ describe("queries", () => {
     it("should report a refused create with no field path as the refusal", async () => {
       const local = createTestClient();
       const localWrapper = await createAsyncSynnaxWrapper({ client: local });
-      // The Core names no field when it denies an input or fails to pick a primary.
-      const refusal = new ValidationError("no channel can time the output");
+      // The Core names no field when it denies an input.
+      const refusal = new ValidationError("the calculation reads itself");
       vi.spyOn(local.calculations, "create").mockRejectedValueOnce(
         new PathError(["calculations", "0"], refusal),
       );
@@ -825,7 +827,7 @@ describe("queries", () => {
       await act(async () => expect(await result.current.saveAsync()).toBe(false));
       const { status } = result.current;
       if (status.variant !== "error") throw new Error("expected an error status");
-      expect(status.description).toMatch(/^no channel can time the output/);
+      expect(status.description).toMatch(/^the calculation reads itself/);
       expect(status.details.error.message).toEqual(refusal.message);
       expect(PathError.matchExact(status.details.error.cause)).toBe(true);
     });
@@ -845,7 +847,7 @@ describe("queries", () => {
       act(() => result.current.form.set(cpath.primary, other.key));
       await act(async () => expect(await result.current.saveAsync()).toBe(false));
       expect(result.current.variant).toEqual("error");
-      expect((await storedOf(calc.key)).primary).toEqual(source.key);
+      expect((await storedOf(calc.key)).primary).toBeUndefined();
     });
 
     it("should save new operations of a calculated channel and leave its name", async () => {

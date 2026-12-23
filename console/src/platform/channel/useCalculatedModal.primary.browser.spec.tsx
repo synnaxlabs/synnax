@@ -30,6 +30,9 @@ const client = createTestClient();
 
 const LANGUAGES = [Arc.LANGUAGE];
 
+/** What the field shows with no primary input. */
+const EMPTY = "Synnax sets the times";
+
 // The primary input picker lists the channels that the language server finds in the
 // expression. The Console's test stack registers no language, and Monaco registers
 // languages only when it first starts on a page, so this spec keeps a file of its own.
@@ -121,9 +124,50 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
         expression: `return ${first.name}`,
       });
       await openModal(calc.output);
-      await expectPrimaryOptions(first.name, first, second);
+      await expectPrimaryOptions(EMPTY, first, second);
       await replaceAtEnd(first.name, second.name);
-      await expectPrimaryOptions(first.name, second, first);
+      await expectPrimaryOptions(EMPTY, second, first);
+    });
+
+    it("should empty the field while the expression does not read the primary input", async () => {
+      const [first, second] = await createInputs();
+      const calc = await client.calculations.create({
+        name: uniqueName("calc"),
+        expression: `return ${first.name}`,
+        primary: first.key,
+      });
+      await openModal(calc.output);
+      await findDialogTriggerByText(first.name);
+      await replaceAtEnd(first.name, second.name);
+      await findDialogTriggerByText(EMPTY);
+      await replaceAtEnd(second.name, first.name);
+      await findDialogTriggerByText(first.name);
+    });
+
+    it("should save a new channel with no primary input after the expression stops reading the choice", async () => {
+      const [first, second] = await createInputs();
+      const name = uniqueName("calc");
+      await openModal();
+      fireEvent.change(screen.getByPlaceholderText("Channel name"), {
+        target: { value: name },
+      });
+      await userEvent.click(await findEditor());
+      await userEvent.keyboard(`return ${second.name}`);
+      fireEvent.click(await findDialogTriggerByText(EMPTY));
+      await pickOption(second.name, "Search channels...");
+      await findDialogTriggerByText(second.name);
+      await replaceAtEnd(second.name, first.name);
+      await findDialogTriggerByText(EMPTY);
+      await fire(() => fireEvent.click(findButton("Create")));
+      await waitFor(async () => {
+        const { calculation } = (await client.channels.retrieve(name)).payload;
+        if (calculation == null) throw new Error("the channel has no calculation");
+        const { primary, reads } = await client.calculations.retrieve({
+          key: calculation,
+        });
+        expect(reads).toEqual([first.key]);
+        expect(primary).toBeUndefined();
+      });
     });
 
     it("should list only the channel at a path that the expression reads", async () => {
@@ -147,7 +191,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       await openModal();
       await userEvent.click(await findEditor());
       await userEvent.keyboard(`return ${folder.name}.${leaf}`);
-      const auto = await findDialogTriggerByText("Auto");
+      const auto = await findDialogTriggerByText(EMPTY);
       await fire(() => fireEvent.click(auto));
       await screen.findByPlaceholderText("Search channels...");
       // Each option carries the key of its channel as its id, and the query of the
@@ -181,7 +225,7 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       await openModal();
       await userEvent.click(await findEditor());
       await userEvent.keyboard(`return ${leaf}`);
-      const auto = await findDialogTriggerByText("Auto");
+      const auto = await findDialogTriggerByText(EMPTY);
       await fire(() => fireEvent.click(auto));
       await screen.findByPlaceholderText("Search channels...");
       const options = await screen.findAllByRole(
@@ -193,24 +237,32 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
     });
 
     it("should show the Core refusal of a primary input under the field on create", async () => {
-      const [first, second] = await createInputs();
+      const [untimed] = await createInputs();
+      const index = await client.channels.create({
+        name: uniqueName("time"),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      });
+      const timed = await client.channels.create({
+        name: uniqueName("timed"),
+        dataType: DataType.FLOAT32,
+        index: index.key,
+      });
       const name = uniqueName("calc");
       await openModal();
       fireEvent.change(screen.getByPlaceholderText("Channel name"), {
         target: { value: name },
       });
       await userEvent.click(await findEditor());
-      await userEvent.keyboard(`return ${second.name}`);
-      fireEvent.click(await findDialogTriggerByText("Auto"));
-      await pickOption(second.name, "Search channels...");
-      await findDialogTriggerByText(second.name);
-      // The picked channel stays picked after the expression stops reading it.
-      await replaceAtEnd(second.name, first.name);
+      await userEvent.keyboard(`return ${untimed.name} + ${timed.name}`);
+      fireEvent.click(await findDialogTriggerByText(EMPTY));
+      await pickOption(untimed.name, "Search channels...");
+      await findDialogTriggerByText(untimed.name);
       await act(async () => {
         fireEvent.click(findButton("Create"));
       });
       await within(getInputItem("Primary input")).findByText(
-        /is not a channel that the expression reads/,
+        /has no stored timestamps/,
         undefined,
         { timeout: MONACO_TIMEOUT },
       );
