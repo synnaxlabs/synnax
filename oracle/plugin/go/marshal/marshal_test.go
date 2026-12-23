@@ -965,6 +965,30 @@ type Test struct {
 			})
 		})
 
+		Context("optional type param field", func() {
+			It("Should encode and decode the pointer as JSON", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Set struct<T> {
+						eq T?
+						one T
+					}
+				`, "test", loader, marshalPlugin)
+				ExpectContent(resp, "codec.gen.go").
+					ToContain(
+						"json.Marshal(s.Eq)",
+						"json.Unmarshal(b, &s.Eq)",
+						"if m, ok := any(s.One).(orc.SelfEncoder); ok {",
+					).
+					ToNotContain(
+						"any(s.Eq).(orc.SelfEncoder)",
+						"any(&s.Eq).(orc.SelfDecoder)",
+					)
+			})
+		})
+
 		Context("marshal json_only on a type param field", func() {
 			It(
 				"Should always use JSON encoding without SelfEncoder/SelfDecoder type assertions",
