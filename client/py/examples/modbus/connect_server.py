@@ -23,7 +23,7 @@ Before running this example:
    uv run sy login
 
 4. Run this script:
-   uv run python examples/modbus/connect_modbus_server.py
+   uv run python examples/modbus/connect_server.py
 
 Configuration:
     Modify the constants below to match your Modbus server configuration.
