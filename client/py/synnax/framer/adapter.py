@@ -54,17 +54,13 @@ class ReadChannels:
     fetched: list[channel.Payload]
 
 
-# The keys below this one belong to channels that no node leases, such as a calculation.
-_FIRST_LEASED_KEY = 1 << 20
-
-
 def scope_alignments(series: Iterable[Series]) -> None:
     """Marks the series of one decoded frame whose alignments hold in that frame only,
     which are those on the own clock of a calculation in a contiguous read.
     """
     scope = uuid4()
     for s in series:
-        if 0 < s.clock < _FIRST_LEASED_KEY:
+        if 0 < s.clock < channel.MIN_KEY:
             s._scope = scope
 
 
