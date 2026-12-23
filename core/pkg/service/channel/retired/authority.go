@@ -935,8 +935,8 @@ func (c *conversion) settleEntries() {
 		c.join(edits[len(edits)-1])
 		c.changes = append(c.changes, change{edits: edits, site: st, plan: p})
 	}
-	// With no entry, the time channel has the default level, and only data channels with
-	// an entry have a higher one.
+	// With no entry, the time channel has the default level, and only data channels
+	// with an entry have a higher one.
 	for key, p := range c.plans {
 		if _, ok := c.levels.entries[key]; ok || p.levels.calls == nil || p.extra {
 			continue
