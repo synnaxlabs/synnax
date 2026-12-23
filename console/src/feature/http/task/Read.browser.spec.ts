@@ -2044,6 +2044,11 @@ describe("cURL", () => {
       }),
     );
     expect(statuses).toEqual([]);
+    const [ep] = await retrieveEndpoints(draft.key);
+    expect((await retrieveICD(ep)).messages.map(({ name }) => name)).toEqual([
+      "POST /rpc/Switch.Set",
+      "POST /rpc/Switch.Set response",
+    ]);
   });
 
   it("should leave the credentials of -u out of the endpoint", async () => {
