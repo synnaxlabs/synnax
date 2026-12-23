@@ -1217,9 +1217,9 @@ async def _serve_writer(
 
 
 _TIMED_CHANNELS = [
-    Payload(key=1, name="a", data_type=sy.DataType.FLOAT64, index=4),
-    Payload(key=2, name="b", data_type=sy.DataType.FLOAT64, index=5),
-    Payload(key=3, name="source", data_type=sy.DataType.FLOAT64, index=4),
+    Payload(key=1, name="a", data_type=sy.DataType.FLOAT64),
+    Payload(key=2, name="b", data_type=sy.DataType.FLOAT64),
+    Payload(key=3, name="source", data_type=sy.DataType.FLOAT64),
 ]
 
 
