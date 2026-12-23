@@ -269,7 +269,7 @@ func (e *JSONEncoder) templateField(
 		case def.err != nil:
 			err = errors.Wrap(def.err, "default")
 		case !def.defined():
-			err = errors.Wrap(validate.ErrValidation, "needs a channel or a default")
+			err = ErrUnfilled
 		default:
 			tf.Literal = def.literal
 			return -1, def.generate, nil
@@ -292,6 +292,10 @@ func (e *JSONEncoder) templateField(
 	e.slots.fields[binding] = ef
 	return binding, nil, nil
 }
+
+// ErrUnfilled is the error of a field that a message sends with no binding and no
+// default.
+var ErrUnfilled = errors.Wrap(validate.ErrValidation, "needs a channel or a default")
 
 // Report takes each error that a check of a message finds. field is the key of the
 // field whose binding the error depends on, or the zero key for an error of the ICD

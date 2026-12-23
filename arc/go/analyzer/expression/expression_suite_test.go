@@ -20,6 +20,8 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -39,12 +41,27 @@ func buildExpressionRoot(extras []symbol.Symbol) *symbol.Symbol {
 	return root
 }
 
-func expectSuccess(specCtx context.Context, code string, extras []symbol.Symbol) {
+// expectSuccess analyzes code and expects one diagnostic of each of warnings and no
+// other.
+func expectSuccess(
+	specCtx context.Context,
+	code string,
+	extras []symbol.Symbol,
+	warnings ...diagnostics.Kind,
+) {
 	GinkgoHelper()
 	ast := MustSucceed(parser.Parse(code))
 	ctx := acontext.NewRoot(specCtx, ast, buildExpressionRoot(extras))
 	analyzer.AnalyzeProgram(ctx)
-	Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+	if len(warnings) == 0 {
+		Expect(ctx.Diagnostics).To(HaveNoDiagnostics())
+		return
+	}
+	matchers := make([]any, len(warnings))
+	for i, w := range warnings {
+		matchers[i] = HaveField("Code", w.Code)
+	}
+	Expect(*ctx.Diagnostics).To(ConsistOf(matchers...))
 }
 
 func expectFailure(

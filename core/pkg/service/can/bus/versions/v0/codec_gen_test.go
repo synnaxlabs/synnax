@@ -38,6 +38,12 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("socketcan variant", v0.Adapter{Variant: v0.SocketcanAdapter{Interface: "test_1"}}),
+			Entry("kvaser variant", v0.Adapter{Variant: v0.KvaserAdapter{
+				Ean:       "test_1",
+				Serial:    3,
+				Interface: 4,
+			}}),
+			Entry("gs_usb variant", v0.Adapter{Variant: v0.GsUSBAdapter{Serial: "test_1", Interface: 3}}),
 		)
 	})
 	Describe("Bus", func() {
@@ -59,13 +65,8 @@ var _ = Describe("Codec", func() {
 				Bitrate:    7,
 				Fd:         new(v0.FD{DataBitrate: 9}),
 				ListenOnly: true,
-				Reads: map[string]v0.ReadChannels{
-					"test_10": {
-						Index:    channel.Key(12),
-						Channels: map[string]channel.Key{"test_12": channel.Key(13)},
-					},
-				},
-				Writes: map[string]v0.WriteChannel{"test_13": {Channel: channel.Key(15)}},
+				Reads:      map[string]v0.ReadChannels{"test_10": {Channels: map[string]channel.Key{"test_11": channel.Key(12)}}},
+				Writes:     map[string]v0.WriteChannel{"test_12": {Channel: channel.Key(14)}},
 			}),
 			Entry("zero values", v0.Bus{
 				Key:        uuid.Nil(),
@@ -121,12 +122,9 @@ var _ = Describe("Codec", func() {
 				Expect(decoded.DecodeOrc(r)).To(Succeed())
 				Expect(decoded).To(Equal(original))
 			},
-			Entry("fully populated", v0.ReadChannels{
-				Index:    channel.Key(2),
-				Channels: map[string]channel.Key{"test_2": channel.Key(3)},
-			}),
-			Entry("zero values", v0.ReadChannels{Index: channel.Key(0), Channels: map[string]channel.Key{}}),
-			Entry("empty collections", v0.ReadChannels{Index: channel.Key(2), Channels: map[string]channel.Key{}}),
+			Entry("fully populated", v0.ReadChannels{Channels: map[string]channel.Key{"test_1": channel.Key(2)}}),
+			Entry("zero values", v0.ReadChannels{Channels: map[string]channel.Key{}}),
+			Entry("empty collections", v0.ReadChannels{Channels: map[string]channel.Key{}}),
 		)
 	})
 	Describe("WriteChannel", func() {
@@ -172,13 +170,8 @@ func BenchmarkEncodeDecodeBus(b *testing.B) {
 		Bitrate:    7,
 		Fd:         new(v0.FD{DataBitrate: 9}),
 		ListenOnly: true,
-		Reads: map[string]v0.ReadChannels{
-			"test_10": {
-				Index:    channel.Key(12),
-				Channels: map[string]channel.Key{"test_12": channel.Key(13)},
-			},
-		},
-		Writes: map[string]v0.WriteChannel{"test_13": {Channel: channel.Key(15)}},
+		Reads:      map[string]v0.ReadChannels{"test_10": {Channels: map[string]channel.Key{"test_11": channel.Key(12)}}},
+		Writes:     map[string]v0.WriteChannel{"test_12": {Channel: channel.Key(14)}},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -213,10 +206,7 @@ func BenchmarkEncodeDecodeFD(b *testing.B) {
 }
 
 func BenchmarkEncodeDecodeReadChannels(b *testing.B) {
-	seed := v0.ReadChannels{
-		Index:    channel.Key(2),
-		Channels: map[string]channel.Key{"test_2": channel.Key(3)},
-	}
+	seed := v0.ReadChannels{Channels: map[string]channel.Key{"test_1": channel.Key(2)}}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
 	for b.Loop() {
@@ -258,6 +248,26 @@ func FuzzDecodeAdapter(f *testing.F) {
 		}
 		f.Add(w.Bytes())
 	}
+	{
+		seed := v0.Adapter{Variant: v0.KvaserAdapter{
+			Ean:       "test_1",
+			Serial:    3,
+			Interface: 4,
+		}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Adapter{Variant: v0.GsUSBAdapter{Serial: "test_1", Interface: 3}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		var decoded v0.Adapter
 		r := orc.NewReader(nil)
@@ -290,13 +300,8 @@ func FuzzDecodeBus(f *testing.F) {
 			Bitrate:    7,
 			Fd:         new(v0.FD{DataBitrate: 9}),
 			ListenOnly: true,
-			Reads: map[string]v0.ReadChannels{
-				"test_10": {
-					Index:    channel.Key(12),
-					Channels: map[string]channel.Key{"test_12": channel.Key(13)},
-				},
-			},
-			Writes: map[string]v0.WriteChannel{"test_13": {Channel: channel.Key(15)}},
+			Reads:      map[string]v0.ReadChannels{"test_10": {Channels: map[string]channel.Key{"test_11": channel.Key(12)}}},
+			Writes:     map[string]v0.WriteChannel{"test_12": {Channel: channel.Key(14)}},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -403,10 +408,7 @@ func FuzzDecodeFD(f *testing.F) {
 
 func FuzzDecodeReadChannels(f *testing.F) {
 	{
-		seed := v0.ReadChannels{
-			Index:    channel.Key(2),
-			Channels: map[string]channel.Key{"test_2": channel.Key(3)},
-		}
+		seed := v0.ReadChannels{Channels: map[string]channel.Key{"test_1": channel.Key(2)}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -414,7 +416,7 @@ func FuzzDecodeReadChannels(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v0.ReadChannels{Index: channel.Key(0), Channels: map[string]channel.Key{}}
+		seed := v0.ReadChannels{Channels: map[string]channel.Key{}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -422,7 +424,7 @@ func FuzzDecodeReadChannels(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v0.ReadChannels{Index: channel.Key(2), Channels: map[string]channel.Key{}}
+		seed := v0.ReadChannels{Channels: map[string]channel.Key{}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)

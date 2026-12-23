@@ -40,6 +40,7 @@ __lazy_modules__ = [
     "synnax.timing",
     "synnax.transport",
     "synnax.user",
+    "synnax.video",
     "synnax.view",
     "x",
     "x.color",
@@ -51,6 +52,7 @@ from synnax import (
     bus,
     calculation,
     can,
+    channel,
     color,
     enumeration,
     ethercat,
@@ -70,12 +72,14 @@ from synnax import (
     opcua,
     pagerduty,
     resource,
+    rtsp,
     serial,
     sift,
     status,
     tcp,
     tls,
     udp,
+    video,
     websocket,
 )
 from synnax.access.policy import Policy
@@ -94,6 +98,7 @@ from synnax.channel import Channel
 from synnax.control import Controller
 from synnax.exceptions import (
     AccessDenied,
+    AccountLinked,
     AuthError,
     Busy,
     ConfigurationError,
@@ -111,8 +116,10 @@ from synnax.exceptions import (
     MultipleFoundError,
     NotFoundError,
     PathError,
+    ProviderLinked,
     QueryError,
     RouteError,
+    SamplesDroppedError,
     SessionEnded,
     TooLargeError,
     UnauthorizedError,
@@ -172,6 +179,8 @@ from synnax.telem import (
     TimeSpanUnits,
     TimeStamp,
     Timestamp,
+    VideoCodec,
+    VideoSample,
     convert_time_units,
     elapsed_seconds,
 )
@@ -179,6 +188,7 @@ from synnax.timing import Loop, Timer, poll, sleep
 from synnax.transport import PostQuantumTLSWarning
 from synnax.user import User
 from synnax.version import VERSION
+from synnax.video import Video
 from synnax.view import View
 from x import filter as filter
 from x.color import Color
@@ -190,6 +200,7 @@ __all__ = [
     "AUTO_SPAN",
     "ICD",
     "AccessDenied",
+    "AccountLinked",
     "Aggregation",
     "Alignment",
     "Arc",
@@ -249,6 +260,7 @@ __all__ = [
     "Position",
     "PostQuantumTLSWarning",
     "Project",
+    "ProviderLinked",
     "QueryError",
     "Rack",
     "Range",
@@ -257,6 +269,7 @@ __all__ = [
     "Role",
     "RouteError",
     "SampleValue",
+    "SamplesDroppedError",
     "Schematic",
     "Series",
     "SessionEnded",
@@ -282,6 +295,9 @@ __all__ = [
     "Unreachable",
     "User",
     "ValidationError",
+    "Video",
+    "VideoCodec",
+    "VideoSample",
     "View",
     "Writer",
     "WriterClosed",
@@ -289,6 +305,7 @@ __all__ = [
     "bus",
     "calculation",
     "can",
+    "channel",
     "color",
     "convert_time_units",
     "elapsed_seconds",
@@ -311,6 +328,7 @@ __all__ = [
     "pagerduty",
     "poll",
     "resource",
+    "rtsp",
     "serial",
     "sift",
     "sleep",
@@ -318,5 +336,6 @@ __all__ = [
     "tcp",
     "tls",
     "udp",
+    "video",
     "websocket",
 ]

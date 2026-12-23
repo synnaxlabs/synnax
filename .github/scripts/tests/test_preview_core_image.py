@@ -8,14 +8,13 @@
 #  included in the file licenses/APL.txt.
 
 import hashlib
-import os
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
-from scripts_common import git
+from scripts_common import git, stub_env, write_stubs
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 
@@ -42,21 +41,16 @@ class Repo:
         self.output = path / "output"
         self.stderr = ""
         self.images = path / "images"
-        bin_dir = path / "bin"
-        bin_dir.mkdir()
-        docker = bin_dir / "docker"
-        docker.write_text(FAKE_DOCKER)
-        docker.chmod(0o755)
-        self.env = {
-            **os.environ,
-            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-            "FAKE_DIR": str(path),
-            "GITHUB_OUTPUT": str(self.output),
-            "GIT_AUTHOR_NAME": "test",
-            "GIT_AUTHOR_EMAIL": "test@example.com",
-            "GIT_COMMITTER_NAME": "test",
-            "GIT_COMMITTER_EMAIL": "test@example.com",
-        }
+        bin_dir = write_stubs(path / "bin", {"docker": FAKE_DOCKER})
+        self.env = stub_env(
+            bin_dir,
+            FAKE_DIR=str(path),
+            GITHUB_OUTPUT=str(self.output),
+            GIT_AUTHOR_NAME="test",
+            GIT_AUTHOR_EMAIL="test@example.com",
+            GIT_COMMITTER_NAME="test",
+            GIT_COMMITTER_EMAIL="test@example.com",
+        )
         self.path.mkdir()
         self.git("init", "--quiet", "--initial-branch=main")
         scripts = self.path / ".github" / "scripts"

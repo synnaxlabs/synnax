@@ -13,6 +13,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 )
 
@@ -24,12 +25,21 @@ type records struct {
 	mu    sync.RWMutex
 }
 
-func (r *records) add(channels []channel.Channel) {
+// add records channels, and names each stored index channel recorded to ts, so that a
+// writer never picks one as the clock of a group with no index.
+func (r *records) add(ts *cesium.DB, channels []channel.Channel) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, ch := range channels {
 		r.byKey[ch.Key()] = ch
 	}
+	clocks := make([]cesium.ChannelKey, 0, len(r.byKey))
+	for key, ch := range r.byKey {
+		if ch.IsIndex && !ch.Virtual && !key.Free() {
+			clocks = append(clocks, cesium.ChannelKey(key))
+		}
+	}
+	ts.SetRecordedClocks(clocks)
 }
 
 // Resolve implements channel.Resolver.

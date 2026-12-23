@@ -76,6 +76,20 @@ describe("SelectDataType", () => {
     await expect.element(text(c, "JSON")).not.toBeInTheDocument();
   });
 
+  it("should show a hidden data type that is selected", async () => {
+    const c = await renderThemed(
+      <Telem.SelectDataType value="video" onChange={onChange} />,
+    );
+    await expect.element(text(c, "Video")).toBeInTheDocument();
+  });
+
+  it("should hide video by default", async () => {
+    const c = await renderThemed(<SelectWrapper />);
+    await clickInPage(text(c, "Data type"));
+    await expect.element(text(c, "float64")).toBeInTheDocument();
+    await expect.element(text(c, "Video")).not.toBeInTheDocument();
+  });
+
   it("should hide specific data types when hideDataTypes is provided", async () => {
     const c = await renderThemed(
       <SelectWrapper hideDataTypes={[DataType.FLOAT32, DataType.INT64]} />,

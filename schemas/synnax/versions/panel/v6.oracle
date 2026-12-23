@@ -28,6 +28,7 @@ Node = v1.Node
 Key = v0.Key
 
 Panel struct extends v5.Panel {
+    -group
     color color.Ref? {
         @doc value """
             is the color of the panel's icon, a named color or a fixed color. When null,

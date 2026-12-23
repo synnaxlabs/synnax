@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -32,9 +33,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -54,12 +56,12 @@ var _ = Describe("MultiListener", func() {
 			FS:      fs,
 			KeySize: testutil.SmallKeySize,
 		}))
-		srcA := MustSucceed(auto.NewSource(ca, "hostA:1"))
-		srcB := MustSucceed(auto.NewSource(ca, "hostB:1"))
+		srcA := MustSucceed(auto.NewSource(ca, "hostA"))
+		srcB := MustSucceed(auto.NewSource(ca, "hostB"))
 		s := MustSucceed(server.Serve(server.Config{
 			Listeners: []server.Listener{
-				{Address: "localhost:0", TLS: prov.TLSConfigFor(srcA)},
-				{Address: "localhost:0", TLS: prov.TLSConfigFor(srcB)},
+				{Address: localhost, TLS: prov.TLSConfigFor(srcA)},
+				{Address: localhost, TLS: prov.TLSConfigFor(srcB)},
 			},
 			Security: server.SecurityConfig{Insecure: new(false)},
 			Branches: []server.Branch{
@@ -87,7 +89,7 @@ var _ = Describe("MultiListener", func() {
 			KeySize: testutil.SmallKeySize,
 		}))
 		l := MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: fs}))
-		autoSrc := MustSucceed(auto.NewSource(ca, "localhost:0"))
+		autoSrc := MustSucceed(auto.NewSource(ca, "localhost"))
 		fileSrc := MustSucceed(file.NewSource(
 			fs,
 			cert.DefaultLoaderConfig.AbsoluteNodeCertPath(),
@@ -95,8 +97,8 @@ var _ = Describe("MultiListener", func() {
 		))
 		s := MustSucceed(server.Serve(server.Config{
 			Listeners: []server.Listener{
-				{Address: "localhost:0", TLS: prov.TLSConfigFor(autoSrc)},
-				{Address: "localhost:0", TLS: prov.TLSConfigFor(fileSrc)},
+				{Address: localhost, TLS: prov.TLSConfigFor(autoSrc)},
+				{Address: localhost, TLS: prov.TLSConfigFor(fileSrc)},
 			},
 			Security: server.SecurityConfig{Insecure: new(false)},
 			Branches: []server.Branch{
@@ -140,7 +142,7 @@ var _ = Describe("MultiListener", func() {
 		))
 		s := MustSucceed(server.Serve(server.Config{
 			Listeners: []server.Listener{
-				{Address: "localhost:0", TLS: prov.TLSConfigFor(src)},
+				{Address: localhost, TLS: prov.TLSConfigFor(src)},
 			},
 			Security: server.SecurityConfig{Insecure: new(false)},
 			Branches: []server.Branch{
@@ -158,14 +160,14 @@ var _ = Describe("MultiListener", func() {
 		occupier := MustOpen(server.Serve(server.Config{
 			Debug:     new(false),
 			Security:  server.SecurityConfig{Insecure: new(true)},
-			Listeners: []server.Listener{{Address: "localhost:0"}},
+			Listeners: []server.Listener{{Address: localhost}},
 		}))
 		occupiedAddr := occupier.Addresses()[0]
 		Expect(server.Serve(server.Config{
 			Debug:    new(false),
 			Security: server.SecurityConfig{Insecure: new(true)},
 			Listeners: []server.Listener{
-				{Address: "localhost:0"},
+				{Address: localhost},
 				{Address: occupiedAddr},
 			},
 		})).Error().To(MatchError(ContainSubstring("bind")))
@@ -173,10 +175,11 @@ var _ = Describe("MultiListener", func() {
 
 	Describe("Loopback", func() {
 		// reachable reports whether a TCP dial to host on the address's port succeeds.
-		reachable := func(host string, addr address.Address) bool {
+		reachable := func(host string, addr xnet.Address) bool {
+			GinkgoHelper()
 			conn, err := net.DialTimeout(
 				"tcp",
-				net.JoinHostPort(host, addr.PortString()[1:]),
+				net.JoinHostPort(host, port(addr)),
 				250*time.Millisecond,
 			)
 			if err != nil {
@@ -195,7 +198,7 @@ var _ = Describe("MultiListener", func() {
 					Debug:    new(false),
 					Security: server.SecurityConfig{Insecure: new(true)},
 					Listeners: []server.Listener{
-						{Address: "localhost:0", Loopback: loopback},
+						{Address: localhost, Loopback: loopback},
 					},
 					Branches: []server.Branch{&server.SecureHTTPBranch{}},
 				}))
@@ -206,7 +209,7 @@ var _ = Describe("MultiListener", func() {
 			Entry("every interface by default", false),
 			Entry("only the loopback interface when Loopback is set", true),
 		)
-		serveLoopback := func(addr address.Address, rec *listenRecorder) *server.Server {
+		serveLoopback := func(addr xnet.Address, rec *listenRecorder) *server.Server {
 			GinkgoHelper()
 			return MustOpen(server.Serve(server.Config{
 				Debug:    new(false),
@@ -231,7 +234,7 @@ var _ = Describe("MultiListener", func() {
 				FS:      fs,
 				KeySize: testutil.SmallKeySize,
 			}))
-			src := MustSucceed(auto.NewSource(ca, "localhost:0"))
+			src := MustSucceed(auto.NewSource(ca, "localhost"))
 			rec := &listenRecorder{}
 			r := MustSucceed(fhttp.NewRouter(
 				fhttp.RouterConfig{Errors: errors.NewCodec()},
@@ -244,7 +247,7 @@ var _ = Describe("MultiListener", func() {
 				Debug:    new(false),
 				Security: server.SecurityConfig{Insecure: new(false)},
 				Listeners: []server.Listener{{
-					Address:  "localhost:0",
+					Address:  localhost,
 					Loopback: true,
 					TLS:      prov.TLSConfigFor(src),
 				}},
@@ -264,11 +267,11 @@ var _ = Describe("MultiListener", func() {
 			ipv4 := s.Addresses()[0]
 			Expect(rec.requested).To(Equal([]string{
 				"127.0.0.1:0",
-				net.JoinHostPort("::1", ipv4.PortString()[1:]),
+				net.JoinHostPort("::1", port(ipv4)),
 			}))
 			Expect(rec.bound).To(HaveLen(2))
 			for _, target := range []string{
-				net.JoinHostPort("127.0.0.1", ipv4.PortString()[1:]),
+				net.JoinHostPort("127.0.0.1", port(ipv4)),
 				rec.bound[1].Addr().String(),
 			} {
 				By("Serving HTTP on " + target)
@@ -283,12 +286,10 @@ var _ = Describe("MultiListener", func() {
 					bytes.NewReader(MustSucceed(json.Marshal(1))),
 				))
 				req.Header.Set("Content-Type", "application/json")
-				res := MustSucceed(client.Do(req))
-				body := MustSucceed(io.ReadAll(res.Body))
-				Expect(res.Body.Close()).To(Succeed())
+				res := MustSucceed(httptestutil.Send(client.Do, req))
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
 				var got int
-				Expect(json.Unmarshal(body, &got)).To(Succeed())
+				Expect(json.Unmarshal(res.Body, &got)).To(Succeed())
 				Expect(got).To(Equal(2))
 
 				By("Serving gRPC on " + target)
@@ -304,17 +305,20 @@ var _ = Describe("MultiListener", func() {
 		})
 		It("Should bind only IPv4 for the host 127.0.0.1", func() {
 			rec := &listenRecorder{}
-			addr := serveLoopback("127.0.0.1:0", rec).Addresses()[0]
-			Expect(addr.Host()).To(Equal("127.0.0.1"))
+			addr := serveLoopback(
+				xnet.Address{Host: "127.0.0.1", Port: new(uint16(0))},
+				rec,
+			).Addresses()[0]
+			Expect(addr.Host).To(Equal("127.0.0.1"))
 			Expect(rec.requested).To(Equal([]string{"127.0.0.1:0"}))
 			Expect(reachable("127.0.0.1", addr)).To(BeTrue())
 		})
 		It("Should serve IPv4 when the IPv6 loopback bind fails", func() {
 			rec := &listenRecorder{ipv6Failed: true}
-			addr := serveLoopback("localhost:0", rec).Addresses()[0]
+			addr := serveLoopback(localhost, rec).Addresses()[0]
 			Expect(rec.requested).To(Equal([]string{
 				"127.0.0.1:0",
-				net.JoinHostPort("::1", addr.PortString()[1:]),
+				net.JoinHostPort("::1", port(addr)),
 			}))
 			Expect(rec.bound).To(HaveLen(1))
 			Expect(reachable("127.0.0.1", addr)).To(BeTrue())
@@ -337,7 +341,7 @@ func (r *listenRecorder) listen(
 	network, addr string,
 ) (net.Listener, error) {
 	r.requested = append(r.requested, addr)
-	if address.Address(addr).Host() == "::1" {
+	if strings.HasPrefix(addr, "[::1]:") {
 		if r.ipv6Failed {
 			return nil, errors.New("bind failed")
 		}
@@ -354,6 +358,7 @@ func (r *listenRecorder) listen(
 // skipWithoutIPv6 skips the spec when this machine cannot bind the IPv6 loopback
 // interface.
 func skipWithoutIPv6() {
+	GinkgoHelper()
 	l, err := net.Listen("tcp", "[::1]:0")
 	if err != nil {
 		Skip("no IPv6 loopback interface")
@@ -364,6 +369,7 @@ func skipWithoutIPv6() {
 // externalIPv4 returns an IPv4 address of a non-loopback interface on this machine, or
 // an empty string when it has none.
 func externalIPv4() string {
+	GinkgoHelper()
 	addrs := MustSucceed(net.InterfaceAddrs())
 	for _, a := range addrs {
 		ipNet, ok := a.(*net.IPNet)
@@ -398,8 +404,8 @@ func certPool(pemBytes []byte) *x509.CertPool {
 	return pool
 }
 
-func handshake(addr address.Address, pool *x509.CertPool, serverName string) error {
-	conn, err := tls.Dial("tcp", addr.String(), &tls.Config{
+func handshake(addr xnet.Address, pool *x509.CertPool, serverName string) error {
+	conn, err := tls.Dial("tcp", xnet.HostPort(addr, 0), &tls.Config{
 		RootCAs:    pool,
 		ServerName: serverName,
 	})
