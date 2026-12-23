@@ -503,8 +503,8 @@ func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 }
 
 // commitWrite commits what the last write stored, with the control that the write read,
-// so a transfer after the write does not refuse samples that the write was let to store.
-// It returns true when the commit skipped a channel. It does not sync.
+// so a transfer after the write does not refuse samples that the write was let to
+// store. It returns true when the commit skipped a channel. It does not sync.
 func (s *session) commitWrite(ctx context.Context) (bool, error) {
 	if s.w != nil {
 		s.readLockEntries()
@@ -524,9 +524,9 @@ func (s *session) commitWrite(ctx context.Context) (bool, error) {
 }
 
 // endDomain commits and ends the domains of those of clocks that the session may end,
-// and commits the channels it controls on the clocks it refuses. It returns false when it refuses a
-// clock, or when a clock keeps its domain because the session lacks control of one of
-// its channels.
+// and commits the channels it controls on the clocks it refuses. It returns false when
+// it refuses a clock, or when a clock keeps its domain because the session lacks
+// control of one of its channels.
 func (s *session) endDomain(ctx context.Context, clocks channel.Keys) (bool, error) {
 	if s.w != nil {
 		return s.endShared(ctx, clocks)
