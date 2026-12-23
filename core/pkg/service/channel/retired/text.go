@@ -74,6 +74,8 @@ type source struct {
 	def *int
 	// calls are the calls of set_authority.
 	calls []call
+	// modules is true when the text imports a module that a user wrote.
+	modules bool
 	// errors is the number of errors that the analysis reports.
 	errors int
 	// time is the name of the time module in the text, or "" when the text does not
@@ -130,6 +132,7 @@ func (c converter) read(
 	s.collect(a.Scope)
 	if src.Form == channelv1.FormProgram || src.Form == channelv1.FormModule {
 		s.time = importedTime(a.Scope)
+		s.modules = c.importsUser(a.AST)
 	}
 	uses := newRoles()
 	if src.Form != channelv1.FormCalculation {
@@ -230,6 +233,21 @@ func (st site) writes(fn *symbol.Symbol) bool {
 	symbol.ResolveInputChannel(&c, fn, param, uint32(st.key), "")
 	_, written := c.Write[uint32(st.key)]
 	return written
+}
+
+// importsUser reports whether the program ast imports a module that a user wrote, and
+// not one of c.facts.Ambient.
+func (c converter) importsUser(ast antlr.ParserRuleContext) bool {
+	prog, ok := ast.(parser.IProgramContext)
+	return ok && slices.ContainsFunc(
+		parser.Imports(prog),
+		func(e parser.ImportEntry) bool {
+			head, _, _ := strings.Cut(e.Path, ".")
+			return !slices.ContainsFunc(c.facts.Ambient, func(s *symbol.Symbol) bool {
+				return s.Kind == symbol.KindModule && s.Name == head
+			})
+		},
+	)
 }
 
 // importedTime returns the name that root imports the time module by, or "".
@@ -396,6 +414,7 @@ func (c converter) convert(
 	conv.names()
 	conv.settleCalls()
 	conv.settleEntries()
+	conv.warnImports()
 	good, err := c.good(ctx, s, conv.changes)
 	if err != nil {
 		return "", err
@@ -403,8 +422,10 @@ func (c converter) convert(
 	var kept []change
 	for i, ch := range conv.changes {
 		if !good[i] {
-			if !ch.reads || !ch.plan.channel.Kept {
-				conv.stop(ch.site, ch.plan, nil)
+			if ch.reads && ch.plan.channel.Kept {
+				res.Kept = append(res.Kept, ch.plan.channel)
+			} else {
+				conv.stop(ch.site, ch.plan, nil, ch.reads)
 			}
 			continue
 		}
@@ -438,17 +459,24 @@ func (c *conversion) names() {
 				reads: st.role == roleRead || st.role == roleTimeOf,
 			})
 		case st.role == roleWrite || p.indirect:
-			c.stop(st, p, p.writes)
+			c.stop(st, p, p.writes, false)
 		case p.channel.Kept:
+			c.res.Kept = append(c.res.Kept, p.channel)
 		default:
-			c.stop(st, p, nil)
+			c.stop(st, p, nil, true)
 		}
 	}
 }
 
-// stop adds to the result that st stays.
-func (c *conversion) stop(st site, p plan, writes []Write) {
-	s := Stop{Site: c.at(st), Channel: p.channel, Writes: writes, Source: p.source}
+// stop adds to the result that st, which only reads when read is true, stays.
+func (c *conversion) stop(st site, p plan, writes []Write, read bool) {
+	s := Stop{
+		Site:    c.at(st),
+		Channel: p.channel,
+		Read:    read,
+		Writes:  writes,
+		Source:  p.source,
+	}
 	if st.setsLevel() {
 		s.Authority = p.levels.users
 	}

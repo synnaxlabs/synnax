@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
@@ -176,7 +177,7 @@ var _ = Describe("RetireIndexes", func() {
 	}
 	retire := func(ctx SpecContext, keys ...channel.Key) error {
 		return inTx(ctx, func(w channel.Writer) error {
-			return w.RetireIndexes(ctx, keys, nil, nil)
+			return w.RetireIndexes(ctx, keys, nil, nil, nil)
 		})
 	}
 	retired := func(ctx SpecContext) map[channel.Key]channel.RetiredClock {
@@ -315,8 +316,8 @@ var _ = Describe("RetireIndexes", func() {
 
 	DescribeTable(
 		"Should give a kept channel the name of its index, or the first free "+
-			"one when no channel can have the path",
-		func(ctx SpecContext, name, want string) {
+			"one when no channel can have the path or a program must not find it",
+		func(ctx SpecContext, name, want string, stops bool) {
 			// A v0.62 store can hold a channel that a create now refuses.
 			index.Name = name
 			index.Group = nil
@@ -324,6 +325,10 @@ var _ = Describe("RetireIndexes", func() {
 				Set(ctx, &index)).To(Succeed())
 			kept := channel.Channel{
 				Name: "stands_in", DataType: telem.TimestampT, Virtual: true,
+			}
+			gone := make(set.Set[channel.Key])
+			if stops {
+				gone.Add(index.Key())
 			}
 			Expect(inTx(ctx, func(w channel.Writer) error {
 				if err := w.Create(ctx, &kept); err != nil {
@@ -334,6 +339,7 @@ var _ = Describe("RetireIndexes", func() {
 					channel.Keys{index.Key()},
 					map[channel.Key]channel.Key{index.Key(): kept.Key()},
 					nil,
+					gone,
 				)
 			})).To(Succeed())
 			var got channel.Channel
@@ -342,8 +348,9 @@ var _ = Describe("RetireIndexes", func() {
 			Expect(got.Name).To(Equal(want))
 			Expect(retired(ctx)[index.Key()].Path).To(Equal(name))
 		},
-		Entry("a name that a channel can have", "daq_time", "daq_time"),
-		Entry("the reserved name", "time", "time_2"),
+		Entry("a name that a channel can have", "daq_time", "daq_time", false),
+		Entry("the reserved name", "time", "time_2", false),
+		Entry("a name that a stopped program uses", "daq_time", "daq_time_2", true),
 	)
 
 	It("Should take the channels out of the count of the channel limit", func(
@@ -359,7 +366,7 @@ var _ = Describe("RetireIndexes", func() {
 		failed := errors.New("a later step failed")
 		Expect(inTx(ctx, func(w channel.Writer) error {
 			return errors.Join(
-				w.RetireIndexes(ctx, channel.Keys{index.Key()}, nil, nil),
+				w.RetireIndexes(ctx, channel.Keys{index.Key()}, nil, nil, nil),
 				failed,
 			)
 		})).To(MatchError(failed))
@@ -425,7 +432,7 @@ var _ = Describe("RetireIndexes", func() {
 					ctx,
 					channel.Keys{key},
 					nil,
-					map[channel.Key]channel.Key{key: extra.Key()},
+					map[channel.Key]channel.Key{key: extra.Key()}, nil,
 				)
 			})).To(Succeed())
 			return extra
@@ -571,7 +578,7 @@ var _ = Describe("RetireIndexes", func() {
 					ctx,
 					channel.Keys{index.Key()},
 					nil,
-					map[channel.Key]channel.Key{index.Key(): lost.Key()},
+					map[channel.Key]channel.Key{index.Key(): lost.Key()}, nil,
 				), failed)
 			})).To(MatchError(failed))
 			Expect(svc.CopyExtraTimes(ctx)).To(Succeed())
@@ -622,7 +629,7 @@ var _ = Describe("RetireIndexes", func() {
 						ctx,
 						channel.Keys{index.Key()},
 						nil,
-						map[channel.Key]channel.Key{index.Key(): data.Key()},
+						map[channel.Key]channel.Key{index.Key(): data.Key()}, nil,
 					)
 				})).To(Succeed())
 				Expect(svc.CopyExtraTimes(ctx)).To(Succeed())
@@ -648,6 +655,21 @@ var _ = Describe("RetireIndexes", func() {
 					ShouldNot(ContainElement(liveKey(data.Key())))
 				Expect(node.Storage.TS.Keys()).To(ContainElement(liveKey(index.Key())))
 			},
+		)
+
+		DescribeTable("Should copy each stamp after a delete of samples over it",
+			func(ctx SpecContext, tr telem.TimeRange) {
+				extra := mark(ctx, index.Key())
+				Expect(node.Framer.DeleteTimeRange(
+					ctx, channel.Keys{data.Key()}, tr,
+				)).To(Succeed())
+				Expect(svc.CopyExtraTimes(ctx)).To(Succeed())
+				Expect(stampsOf(ctx, extra.Key())).To(ContainElements(marks))
+			},
+			Entry("a part of the samples", telem.TimeRange{
+				Start: 3 * telem.SecondTS, End: 6 * telem.SecondTS,
+			}),
+			Entry("all samples", telem.TimeRangeMax),
 		)
 
 		It("Should fail for an index with no record", func(ctx SpecContext) {

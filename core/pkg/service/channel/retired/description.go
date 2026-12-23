@@ -34,6 +34,25 @@ func Description(res Result) string {
 	for _, group := range byChannel(res.Stops) {
 		lines = append(lines, stopText(group))
 	}
+	for _, l := range res.Limits {
+		was := ""
+		if l.Level >= 0 {
+			was = fmt.Sprintf(
+				" In v0.62, it was %d until the first call of `set_authority`.",
+				l.Level,
+			)
+		}
+		if l.Imported {
+			was += " That call can be in a module that this program imports."
+		}
+		lines = append(lines, fmt.Sprintf(
+			"The authority of `%s` on %s depended on its time channel, which is gone.%s "+
+				"Set the authority that you want.",
+			l.User.Path,
+			places([]Stop{{Site: l.Site}}),
+			was,
+		))
+	}
 	read := make(set.Set[channel.Key])
 	for _, r := range res.Reads {
 		if !r.Channel.Kept && !read.Contains(r.Channel.Key) {
@@ -42,6 +61,16 @@ func Description(res Result) string {
 				"It reads the time of `%s` in place of `%s`, which is gone.",
 				r.Source.Path, r.Channel.Path,
 			))
+		}
+	}
+	kept := make(set.Set[channel.Key])
+	for _, c := range res.Kept {
+		if !kept.Contains(c.Key) {
+			kept.Add(c.Key)
+			lines = append(
+				lines,
+				fmt.Sprintf("It reads `%s`, which %s.", c.Path, shows(c)),
+			)
 		}
 	}
 	for _, c := range res.Extra {
@@ -84,6 +113,11 @@ func stopText(stops []Stop) string {
 	state := fmt.Sprintf("`%s` is gone.", first.Channel.Path)
 	if first.Channel.Kept {
 		state = fmt.Sprintf("`%s` %s.", first.Channel.Path, shows(first.Channel))
+	} else if first.Channel.StoppedBy != "" {
+		state = fmt.Sprintf(
+			"`%s` is gone, since %s had to stop on it.",
+			first.Channel.Path, first.Channel.StoppedBy,
+		)
 	}
 	if len(first.Authority) > 0 {
 		return fmt.Sprintf(

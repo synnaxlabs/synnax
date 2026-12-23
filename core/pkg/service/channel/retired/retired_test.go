@@ -11,6 +11,7 @@ package retired_test
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"strings"
 
@@ -115,6 +116,50 @@ func compile(ctx context.Context, text string) error {
 	return err
 }
 
+var _ = Describe("Held", func() {
+	DescribeTable("Should return the channels of a program that sets a level",
+		func(ctx SpecContext, text string, want ...channel.Key) {
+			f := facts()
+			f.Channels = nil
+			held := MustSucceed(
+				retired.Held(ctx, program("import control\n\n"+text), f),
+			)
+			Expect(held.Slice()).To(ConsistOf(want))
+		},
+		Entry("a write and an entry of another channel",
+			"authority (50 ai_0 200)\ntrig -> valve", ai0, valve),
+		Entry("a write under a default", "authority 50\ntrig -> 'rig.ai 1'", ai1),
+		Entry("a call for one channel",
+			"cmd -> control.set_authority(value=5, channel=ai_0)", ai0),
+		Entry("a call for every channel beside the write of a function",
+			"func f() {\n    ai_0 = trig\n}\ntrig -> f()\n"+
+				"cmd -> control.set_authority(value=5)", ai0),
+		Entry("the time channel", "authority (daq_time 50)", daqTime),
+		Entry("no level", "trig -> ai_0"),
+		Entry("a text that does not parse", "authority (((\ntrig -> ai_0"),
+	)
+
+	It("Should return the channels of a graph that sets a level", func(
+		ctx SpecContext,
+	) {
+		inputs := func(function string, key channel.Key) msgpack.EncodedJSON {
+			return msgpack.EncodedJSON{"type": function, "channel": float64(key)}
+		}
+		p := retired.Program{Graph: &graph.Graph{
+			Nodes: []graph.Node{{Key: "a"}, {Key: "b"}, {Key: "c"}},
+			Inputs: map[string]msgpack.EncodedJSON{
+				"a": inputs("write", ai0),
+				"b": inputs("set_authority", ai1),
+				"c": inputs("on", trig),
+			},
+		}}
+		Expect(MustSucceed(retired.Held(ctx, p, facts())).Slice()).
+			To(ConsistOf(ai0, ai1))
+		p.Graph.Nodes = p.Graph.Nodes[:1]
+		Expect(MustSucceed(retired.Held(ctx, p, facts()))).To(BeEmpty())
+	})
+})
+
 var _ = Describe("Convert", func() {
 	DescribeTable("Should replace a read and compile",
 		func(ctx SpecContext, text, want, source string) {
@@ -159,13 +204,18 @@ var _ = Describe("Convert", func() {
 
 	// Both v0.62 engines stored a sample only for a writer that held the data channel
 	// and its time channel, so the level of an Arc was the lower one of the two.
-	DescribeTable("Should give the authority of the time to its data and compile",
+	DescribeTable(
+		"Should give the authority of the time to its data and compile",
 		func(ctx SpecContext, text, want string) {
 			const (
 				head = "import control\n\n"
 				tail = "\ntrig -> ai_0"
 			)
-			res := MustSucceed(retired.Convert(ctx, program(head+text+tail), facts()))
+			f := facts()
+			if !strings.Contains(text, "rig.daq time") {
+				delete(f.Channels, spaced)
+			}
+			res := MustSucceed(retired.Convert(ctx, program(head+text+tail), f))
 			Expect(res.Stops).To(BeEmpty())
 			Expect(res.Extra).To(BeEmpty())
 			Expect(res.Program.Sources[0].Text).To(Equal(head + want + tail))
@@ -244,6 +294,311 @@ var _ = Describe("Convert", func() {
 		Entry("a call for every channel",
 			"authority (200 daq_time 50)\ncmd -> control.set_authority(value=150)",
 			"authority (200 ai_0 50)\ncmd -> control.set_authority(value=150)"),
+		Entry("a call in a stage, for one data channel",
+			"stage hold() {\n    control.set_authority(value=5, channel=daq_time)\n}",
+			"stage hold() {\n    control.set_authority(value=5, channel=ai_0)\n}"),
+		Entry("a call in a stage, for two data channels",
+			"trig -> 'rig.ai 1'\nstage hold() {\n"+
+				"    control.set_authority(value=5, channel=daq_time)\n}",
+			"trig -> 'rig.ai 1'\nstage hold() {\n"+
+				"    control.set_authority(value=5, channel=ai_0)\n"+
+				"    control.set_authority(value=5, channel='rig.ai 1')\n}"),
+		Entry("a call in a sequence, for two data channels",
+			"trig -> 'rig.ai 1'\nsequence hold() {\n"+
+				"    control.set_authority(value=5, channel=daq_time)\n}",
+			"trig -> 'rig.ai 1'\nsequence hold() {\n"+
+				"    control.set_authority(value=5, channel=ai_0)\n"+
+				"    control.set_authority(value=5, channel='rig.ai 1')\n}"),
+		Entry("stages that raise and lower the time with its data",
+			"authority 100\ntrig -> 'rig.ai 1'\nsequence {\n    stage {\n"+
+				"        control.set_authority(value=220, channel=daq_time)\n"+
+				"        control.set_authority(value=220, channel=ai_0)\n"+
+				"        control.set_authority(value=220, channel='rig.ai 1')\n"+
+				"        cmd => next\n    }\n    stage {\n"+
+				"        control.set_authority(value=90, channel=daq_time)\n"+
+				"        control.set_authority(value=90, channel=ai_0)\n"+
+				"        control.set_authority(value=90, channel='rig.ai 1')\n"+
+				"    }\n}",
+			"authority 100\ntrig -> 'rig.ai 1'\nsequence {\n    stage {\n"+
+				"        control.set_authority(value=220, channel=ai_0)\n"+
+				"        control.set_authority(value=220, channel='rig.ai 1')\n"+
+				"        cmd => next\n    }\n    stage {\n"+
+				"        control.set_authority(value=90, channel=ai_0)\n"+
+				"        control.set_authority(value=90, channel='rig.ai 1')\n"+
+				"    }\n}"),
+		Entry("a call in a stage beside a higher one for the data",
+			"stage hold() {\n    control.set_authority(value=100, channel=daq_time)\n"+
+				"    control.set_authority(value=150, channel=ai_0)\n}",
+			"stage hold() {\n    control.set_authority(value=100, channel=ai_0)\n}"),
+		Entry("a call in a stage that never gives less than the data has",
+			"authority 50\nstage hold() {\n"+
+				"    control.set_authority(value=60, channel=daq_time)\n}",
+			"authority 50\nstage hold() {\n}"),
+		Entry("a call that a comma ends and that never gives less than the data has",
+			"authority 50\nstage hold() {\n"+
+				"    control.set_authority(value=60, channel=daq_time),\n"+
+				"    trig -> valve,\n}",
+			"authority 50\nstage hold() {\n    trig -> valve,\n}"),
+		Entry("an entry at the level of data that calls raise one at a time",
+			"authority (100 daq_time 100)\ntrig -> 'rig.ai 1'\n"+
+				"cmd -> control.set_authority(value=220, channel=ai_0)\n"+
+				"u8(guard) -> control.set_authority(value=220, channel='rig.ai 1')",
+			"authority (100)\ntrig -> 'rig.ai 1'\n"+
+				"cmd -> control.set_authority(value=220, channel=ai_0)\n"+
+				"u8(guard) -> control.set_authority(value=220, channel='rig.ai 1')"),
+		Entry("the same call twice",
+			"cmd -> control.set_authority(value=100, channel=daq_time)\n"+
+				"cmd -> control.set_authority(value=100, channel=daq_time)",
+			"cmd -> control.set_authority(value=100, channel=ai_0)"),
+		Entry("two levels for the time at one moment",
+			"cmd -> control.set_authority(value=100, channel=daq_time)\n"+
+				"cmd -> control.set_authority(value=50, channel=daq_time)",
+			"cmd -> control.set_authority(value=50, channel=ai_0)"),
+		Entry("a pair of calls and one more for the data",
+			"cmd -> control.set_authority(value=100, channel=daq_time)\n"+
+				"cmd -> control.set_authority(value=150, channel=ai_0)\n"+
+				"u8(guard) -> control.set_authority(value=20, channel=ai_0)",
+			"cmd -> control.set_authority(value=100, channel=ai_0)\n"+
+				"u8(guard) -> control.set_authority(value=20, channel=ai_0)"),
+		Entry("a pair of calls and one more for the time",
+			"cmd -> control.set_authority(value=100, channel=daq_time)\n"+
+				"cmd -> control.set_authority(value=150, channel=ai_0)\n"+
+				"u8(guard) -> control.set_authority(value=50, channel=daq_time)",
+			"cmd -> control.set_authority(value=100, channel=ai_0)\n"+
+				"u8(guard) -> control.set_authority(value=50, channel=ai_0)"),
+		Entry("a call beside a higher one for every channel",
+			"cmd -> control.set_authority(value=100)\n"+
+				"cmd -> control.set_authority(value=50, channel=daq_time)",
+			"cmd -> control.set_authority(value=100)\n"+
+				"cmd -> control.set_authority(value=50, channel=ai_0)"),
+		Entry("a call that lowers a data channel with an entry above the default level",
+			"authority (100 ai_0 200)\n"+
+				"cmd -> control.set_authority(value=50, channel=daq_time)",
+			"authority (100 ai_0 100)\n"+
+				"cmd -> control.set_authority(value=50, channel=ai_0)"),
+		Entry("a call in a stage that a comma ends, for two data channels",
+			"trig -> 'rig.ai 1'\n"+
+				"stage hold() {\n"+
+				"    control.set_authority(value=5, channel=daq_time),\n"+
+				"    trig -> valve,\n"+
+				"}",
+			"trig -> 'rig.ai 1'\n"+
+				"stage hold() {\n"+
+				"    control.set_authority(value=5, channel=ai_0)\n"+
+				"    control.set_authority(value=5, channel='rig.ai 1'),\n"+
+				"    trig -> valve,\n"+
+				"}"),
+		Entry("steps of a sequence beside each other",
+			"sequence hold() {\n"+
+				"    control.set_authority(value=100, channel=daq_time)\n"+
+				"    control.set_authority(value=150, channel=ai_0)\n"+
+				"    trig -> valve\n"+
+				"}",
+			"sequence hold() {\n"+
+				"    control.set_authority(value=100, channel=ai_0)\n"+
+				"    trig -> valve\n"+
+				"}"),
+		Entry("a pair of calls in routing tables",
+			"trig > 5.0 -> select() -> {\n"+
+				"    true: 1 -> control.set_authority(value=100, channel=daq_time),\n"+
+				"    false: 0.0 -> valve\n"+
+				"}\n"+
+				"trig > 5.0 -> select() -> {\n"+
+				"    true: 1 -> control.set_authority(value=150, channel=ai_0),\n"+
+				"    false: 0.0 -> valve\n"+
+				"}",
+			"trig > 5.0 -> select() -> {\n"+
+				"    false: 0.0 -> valve\n"+
+				"}\n"+
+				"trig > 5.0 -> select() -> {\n"+
+				"    true: 1 -> control.set_authority(value=100, channel=ai_0),\n"+
+				"    false: 0.0 -> valve\n"+
+				"}"),
+		Entry("the calls of a routing table, for one data channel",
+			"trig > 5.0 -> select() -> {\n"+
+				"    true: 1 -> control.set_authority(value=100, channel=daq_time),\n"+
+				"    false: 1 -> control.set_authority(value=50, channel=daq_time)\n"+
+				"}",
+			"trig > 5.0 -> select() -> {\n"+
+				"    true: 1 -> control.set_authority(value=100, channel=ai_0),\n"+
+				"    false: 1 -> control.set_authority(value=50, channel=ai_0)\n"+
+				"}"),
+		Entry(
+			"the only entry of a routing table, which never gives less than the data has",
+			"authority 50\n"+
+				"trig > 5.0 -> select() -> {\n"+
+				"    true: 1 -> control.set_authority(value=60, channel=daq_time)\n"+
+				"}",
+			"authority 50\n"+
+				"trig > 5.0 -> select()",
+		),
+		Entry("a call and a flow of a stage that act together",
+			"stage hold() {\n"+
+				"    control.set_authority(value=100, channel=daq_time)\n"+
+				"    1 -> control.set_authority(value=150, channel=ai_0)\n"+
+				"}",
+			"stage hold() {\n"+
+				"    1 -> control.set_authority(value=100, channel=ai_0)\n"+
+				"}"),
+		Entry("steps of a sequence that wait for their own values",
+			"sequence hold() {\n"+
+				"    cmd -> control.set_authority(value=100, channel=daq_time)\n"+
+				"    cmd -> control.set_authority(value=150, channel=ai_0)\n"+
+				"}",
+			"sequence hold() {\n"+
+				"    cmd -> control.set_authority(value=100, channel=ai_0)\n"+
+				"    cmd -> control.set_authority(value=150, channel=ai_0)\n"+
+				"}"),
+		Entry("a pair of calls at one level beside a call for another channel",
+			"cmd -> control.set_authority(value=100, channel=daq_time)\n"+
+				"cmd -> control.set_authority(value=100, channel=ai_0)\n"+
+				"u8(guard) -> control.set_authority(value=150, channel=valve)",
+			"cmd -> control.set_authority(value=100, channel=ai_0)\n"+
+				"u8(guard) -> control.set_authority(value=150, channel=valve)"),
+		Entry("a call for another channel in one cycle with one for the time",
+			"cmd -> control.set_authority(value=50, channel=daq_time)\n"+
+				"cmd -> control.set_authority(value=150, channel=valve)",
+			"cmd -> control.set_authority(value=50, channel=ai_0)\n"+
+				"cmd -> control.set_authority(value=150, channel=valve)"),
+		Entry("a call for one of two data channels",
+			"trig -> 'rig.ai 1'\n"+
+				"cmd -> control.set_authority(value=5, channel=daq_time)\n"+
+				"u8(trig) -> control.set_authority(value=255, channel=ai_0)",
+			"trig -> 'rig.ai 1'\n"+
+				"cmd -> control.set_authority(value=5, channel=ai_0)\n"+
+				"cmd -> control.set_authority(value=5, channel='rig.ai 1')\n"+
+				"u8(trig) -> control.set_authority(value=255, channel=ai_0)\n"+
+				"u8(trig) -> control.set_authority(value=255, channel='rig.ai 1')"),
+		Entry("an entry whose limit a call for other data ends",
+			"authority (200 daq_time 50)\n"+
+				"trig -> 'rig.ai 1'\n"+
+				"cmd -> control.set_authority(value=150, channel=ai_0)",
+			"authority (200 ai_0 50 'rig.ai 1' 50)\n"+
+				"trig -> 'rig.ai 1'\n"+
+				"cmd -> control.set_authority(value=150, channel=ai_0)\n"+
+				"cmd -> control.set_authority(value=200, channel='rig.ai 1')"),
+		Entry("a call whose limit a call for a channel with no index ends",
+			"cmd -> control.set_authority(value=50, channel=daq_time)\n"+
+				"u8(trig) -> control.set_authority(value=150, channel=valve)",
+			"cmd -> control.set_authority(value=50, channel=ai_0)\n"+
+				"u8(trig) -> control.set_authority(value=150, channel=valve)\n"+
+				"u8(trig) -> control.set_authority(value=255, channel=ai_0)"),
+		Entry("a call whose limit a call for another time channel ends",
+			"cmd -> control.set_authority(value=50, channel=daq_time)\n"+
+				"u8(trig) -> control.set_authority(value=150, channel=feed_time)",
+			"cmd -> control.set_authority(value=50, channel=ai_0)\n"+
+				"u8(trig) -> control.set_authority(value=150, channel=feed_time)\n"+
+				"u8(trig) -> control.set_authority(value=255, channel=ai_0)"),
+		Entry("an entry whose limit a call for data of another time channel ends",
+			"authority (200 daq_time 50)\n"+
+				"cmd -> control.set_authority(value=150, channel=feed_a)",
+			"authority (200 ai_0 50)\n"+
+				"cmd -> control.set_authority(value=150, channel=feed_a)\n"+
+				"cmd -> control.set_authority(value=200, channel=ai_0)"),
+		Entry("an entry of the data above the default of the time",
+			"authority (50 ai_0 200)",
+			"authority (50 ai_0 50)"),
+		Entry(
+			"an entry of the data above the default that a call for another channel frees",
+			"authority (50 ai_0 200)\n"+
+				"cmd -> control.set_authority(value=1, channel=valve)",
+			"authority (50 ai_0 50)\n"+
+				"cmd -> control.set_authority(value=1, channel=valve)\n"+
+				"cmd -> control.set_authority(value=200, channel=ai_0)",
+		),
+		Entry("a call for every channel, then one for the data, on one trigger",
+			"authority 50\n"+
+				"cmd -> control.set_authority(value=100)\n"+
+				"cmd -> control.set_authority(value=150, channel=ai_0)",
+			"authority 50\n"+
+				"cmd -> control.set_authority(value=100)\n"+
+				"cmd -> control.set_authority(value=100, channel=ai_0)"),
+		Entry("a call for the data, then one for every channel, on one trigger",
+			"authority 50\n"+
+				"cmd -> control.set_authority(value=150, channel=ai_0)\n"+
+				"cmd -> control.set_authority(value=100)",
+			"authority 50\n"+
+				"cmd -> control.set_authority(value=150, channel=ai_0)\n"+
+				"cmd -> control.set_authority(value=100)"),
+		Entry("entries of two time channels and no call",
+			"authority (20 daq_time 20 'rig.daq time' 20)",
+			"authority (20)"),
+		Entry("entries of two time channels alone",
+			"authority (daq_time 255 'rig.daq time' 255)",
+			"authority ()"),
+		Entry("a call of a stage that acts before a flow above it",
+			"stage hold() {\n"+
+				"    1 -> control.set_authority(value=100, channel=ai_0)\n"+
+				"    control.set_authority(value=50, channel=ai_0)\n"+
+				"    control.set_authority(value=70, channel=daq_time)\n"+
+				"}",
+			"stage hold() {\n"+
+				"    1 -> control.set_authority(value=70, channel=ai_0)\n"+
+				"    control.set_authority(value=50, channel=ai_0)\n"+
+				"}"),
+		Entry("a step that waits and the call for the data after it",
+			"sequence hold() {\n"+
+				"    cmd -> control.set_authority(value=100, channel=daq_time)\n"+
+				"    control.set_authority(value=150, channel=ai_0)\n"+
+				"}",
+			"sequence hold() {\n"+
+				"    cmd -> control.set_authority(value=100, channel=ai_0)\n"+
+				"    control.set_authority(value=100, channel=ai_0)\n"+
+				"}"),
+		Entry("a step that waits and a higher level for the time after it",
+			"sequence hold() {\n"+
+				"    cmd -> control.set_authority(value=50, channel=daq_time)\n"+
+				"    control.set_authority(value=100, channel=daq_time)\n"+
+				"}",
+			"sequence hold() {\n"+
+				"    cmd -> control.set_authority(value=100, channel=ai_0)\n"+
+				"    control.set_authority(value=100, channel=ai_0)\n"+
+				"}"),
+		Entry("a decimal number that flows to a call of a stage",
+			"stage hold() {\n"+
+				"    control.set_authority(value=100, channel=daq_time)\n"+
+				"    1.0 -> control.set_authority(value=150, channel=ai_0)\n"+
+				"}",
+			"stage hold() {\n"+
+				"    1.0 -> control.set_authority(value=100, channel=ai_0)\n"+
+				"}"),
+		Entry("a step that waits, for two data channels",
+			"trig -> 'rig.ai 1'\n"+
+				"sequence hold() {\n"+
+				"    cmd -> control.set_authority(value=100, channel=daq_time)\n"+
+				"}",
+			"trig -> 'rig.ai 1'\n"+
+				"sequence hold() {\n"+
+				"    cmd -> control.set_authority(value=100, channel=ai_0)\n"+
+				"    control.set_authority(value=100, channel='rig.ai 1')\n"+
+				"}"),
+		Entry("a step that waits behind a function, for two data channels",
+			"func f() {x u8} u8 {\n"+
+				"    return x\n"+
+				"}\n"+
+				"trig -> 'rig.ai 1'\n"+
+				"sequence hold() {\n"+
+				"    cmd -> f() -> control.set_authority(value=100, channel=daq_time)\n"+
+				"}",
+			"func f() {x u8} u8 {\n"+
+				"    return x\n"+
+				"}\n"+
+				"trig -> 'rig.ai 1'\n"+
+				"sequence hold() {\n"+
+				"    cmd -> f() -> control.set_authority(value=100, channel=ai_0)\n"+
+				"    control.set_authority(value=100, channel='rig.ai 1')\n"+
+				"}"),
+		Entry("a step that waits and changes no level",
+			"authority 50\n"+
+				"sequence hold() {\n"+
+				"    cmd -> control.set_authority(value=100, channel=daq_time)\n"+
+				"    control.set_authority(value=20, channel=valve)\n"+
+				"}",
+			"authority 50\n"+
+				"sequence hold() {\n"+
+				"    cmd -> control.set_authority(value=50, channel=ai_0)\n"+
+				"    control.set_authority(value=20, channel=valve)\n"+
+				"}"),
 		Entry("a call behind a function, for one data channel",
 			"func f() {x u8} u8 {\n    return x\n}\n"+
 				"cmd -> f() -> control.set_authority(value=5, channel=daq_time)",
@@ -263,38 +618,132 @@ var _ = Describe("Convert", func() {
 				return u.Path
 			})
 			Expect(paths).To(Equal(users))
+			quoted := lo.Map(users, func(path string, _ int) string {
+				return "`" + path + "`"
+			})
+			Expect(retired.Description(res)).To(Equal(fmt.Sprintf(
+				"`daq_time` is gone. On line %d, set the authority of %s in its place.",
+				line, strings.Join(quoted, " and "),
+			)))
+			Expect(compile(ctx, text)).To(MatchError(ContainSubstring("daq_time")))
 		},
+		Entry("a level that is not a number, under the level of the data",
+			"authority 100\ncmd -> control.set_authority(value=cmd, channel=daq_time)",
+			4, "ai_0"),
 		Entry("levels that cross",
 			"cmd -> control.set_authority(value=100, channel=daq_time)\n"+
 				"u8(trig) -> control.set_authority(value=50, channel=ai_0)", 3, "ai_0"),
-		Entry("two levels at one time, and one more for the data",
-			"cmd -> control.set_authority(value=100, channel=daq_time)\n"+
-				"cmd -> control.set_authority(value=150, channel=ai_0)\n"+
-				"u8(trig) -> control.set_authority(value=20, channel=ai_0)", 3, "ai_0"),
-		Entry("a call for one of two data channels",
+		Entry("a pair of calls whose limit a call for other data ends",
 			"trig -> 'rig.ai 1'\n"+
-				"cmd -> control.set_authority(value=5, channel=daq_time)\n"+
-				"u8(trig) -> control.set_authority(value=255, channel=ai_0)",
+				"cmd -> control.set_authority(value=100, channel=daq_time)\n"+
+				"cmd -> control.set_authority(value=150, channel=ai_0)\n"+
+				"u8(trig) -> control.set_authority(value=200, channel='rig.ai 1')",
 			4, "ai_0", "rig.ai 1"),
-		Entry("an entry whose limit a call for other data ends",
-			"authority (200 daq_time 50)\ntrig -> 'rig.ai 1'\n"+
-				"cmd -> control.set_authority(value=150, channel=ai_0)",
-			3, "ai_0", "rig.ai 1"),
+		Entry("a level of its own before a call for another channel",
+			"authority (200 daq_time 50)\n"+
+				"cmd -> control.set_authority(value=100, channel=ai_0)\n"+
+				"u8(trig) -> control.set_authority(value=1, channel=valve)",
+			3, "ai_0"),
+		Entry("a call for another channel behind a function",
+			"authority (200 daq_time 50)\n"+
+				"func f() {x u8} u8 {\n"+
+				"    return x\n"+
+				"}\n"+
+				"cmd -> f() -> control.set_authority(value=1, channel=valve)",
+			3, "ai_0"),
 		Entry("a call behind a function, for two data channels",
 			"func f() {x u8} u8 {\n    return x\n}\ntrig -> 'rig.ai 1'\n"+
 				"cmd -> f() -> control.set_authority(value=5, channel=daq_time)",
 			7, "ai_0", "rig.ai 1"),
 	)
 
-	It("Should say what to do about a level that no text gives", func(ctx SpecContext) {
-		const text = "import control\n\n" +
-			"cmd -> control.set_authority(value=100, channel=daq_time)\n" +
-			"u8(trig) -> control.set_authority(value=50, channel=ai_0)\ntrig -> ai_0"
-		res := MustSucceed(retired.Convert(ctx, program(text), facts()))
-		Expect(retired.Description(res)).To(Equal(
-			"`daq_time` is gone. On line 3, set the authority of `ai_0` in its place.",
+	DescribeTable(
+		"Should tell the level of a program that does not name the time channel",
+		func(ctx SpecContext, text, want string) {
+			text = "import control\n\n" + text + "\ntrig -> ai_0"
+			f := facts()
+			delete(f.Channels, spaced)
+			res := MustSucceed(retired.Convert(ctx, program(text), f))
+			Expect(res.Program.Sources[0].Text).To(Equal(text))
+			Expect(res.Stops).To(BeEmpty())
+			Expect(res.Limits).To(HaveLen(1))
+			Expect(retired.Description(res)).To(Equal(want))
+			Expect(compile(ctx, text)).To(Succeed())
+		},
+		Entry("with an entry above the default and a call",
+			"authority (50 ai_0 200)\n"+
+				"cmd -> control.set_authority(value=100, channel=ai_0)\n"+
+				"u8(trig) -> control.set_authority(value=20, channel=valve)",
+			"The authority of `ai_0` on line 3 depended on its time channel, which is "+
+				"gone. In v0.62, it was 50 until the first call of `set_authority`. Set "+
+				"the authority that you want."),
+		Entry("with an entry above the default and a call behind a function",
+			"authority (50 ai_0 200)\nfunc f() {x u8} u8 {\n    return x\n}\n"+
+				"cmd -> f() -> control.set_authority(value=1, channel=valve)",
+			"The authority of `ai_0` on line 3 depended on its time channel, which is "+
+				"gone. In v0.62, it was 50 until the first call of `set_authority`. Set "+
+				"the authority that you want."),
+		Entry("with a level that is not a number for every channel",
+			"cmd -> control.set_authority(value=cmd)\n"+
+				"cmd -> control.set_authority(value=100, channel=ai_0)",
+			"The authority of `ai_0` on line 4 depended on its time channel, which is "+
+				"gone. Set the authority that you want."),
+	)
+
+	It("Should replace the reads of a program with a level to check", func(
+		ctx SpecContext,
+	) {
+		const (
+			head = "import control\n"
+			tail = "\nauthority (50 ai_0 200)\n" +
+				"cmd -> control.set_authority(value=100, channel=ai_0)\n" +
+				"u8(trig) -> control.set_authority(value=20, channel=valve)\n" +
+				"trig -> ai_0\n"
+		)
+		f := facts()
+		delete(f.Channels, spaced)
+		res := MustSucceed(retired.Convert(
+			ctx, program(head+tail+"daq_time -> stamp_in"), f,
 		))
+		Expect(res.Stops).To(BeEmpty())
+		Expect(res.Reads).To(HaveLen(1))
+		Expect(res.Limits).To(ConsistOf(retired.Limit{
+			Line: 3, Column: 14, User: daq.Users[0], Level: 50,
+		}))
+		Expect(compile(ctx, res.Program.Sources[0].Text)).To(Succeed())
 	})
+
+	DescribeTable("Should warn of a call in a module that could raise a level",
+		func(ctx SpecContext, text, converted, want string) {
+			const imports = "import control\nimport rig.valves\n\n"
+			f := facts()
+			delete(f.Channels, spaced)
+			res := MustSucceed(retired.Convert(ctx, program(imports+text), f))
+			Expect(res.Program.Sources[0].Text).To(Equal(imports + converted))
+			Expect(res.Stops).To(BeEmpty())
+			Expect(retired.Description(res)).To(Equal(want))
+		},
+		Entry("with an entry for the data",
+			"authority (50 ai_0 200)\ntrig -> ai_0\ntrig -> valves.open()",
+			"authority (50 ai_0 50)\ntrig -> ai_0\ntrig -> valves.open()",
+			"The authority of `ai_0` on line 4 depended on its time channel, which is "+
+				"gone. In v0.62, it was 50 until the first call of `set_authority`. "+
+				"That call can be in a module that this program imports. Set the "+
+				"authority that you want."),
+		Entry("with an entry for the time channel",
+			"authority (daq_time 50)\ntrig -> ai_0\ntrig -> valves.open()",
+			"authority (ai_0 50)\ntrig -> ai_0\ntrig -> valves.open()",
+			"The authority of `ai_0` on line 4 depended on its time channel, which is "+
+				"gone. In v0.62, it was 50 until the first call of `set_authority`. "+
+				"That call can be in a module that this program imports. Set the "+
+				"authority that you want."),
+		Entry("but not with one level for all",
+			"authority 50\ntrig -> ai_0\ntrig -> valves.open()",
+			"authority 50\ntrig -> ai_0\ntrig -> valves.open()", ""),
+		Entry("but not with no level",
+			"trig -> ai_0\ntrig -> valves.open()",
+			"trig -> ai_0\ntrig -> valves.open()", ""),
+	)
 
 	It("Should name the lines of levels that no text gives in their order", func(
 		ctx SpecContext,
@@ -416,6 +865,7 @@ var _ = Describe("Convert", func() {
 		Expect(res.Extra).To(BeEmpty())
 		Expect(res.Stops).To(ConsistOf(SatisfyAll(
 			HaveField("Line", 6),
+			HaveField("Read", false),
 			HaveField("Writes", ConsistOf(HaveField("Path", "ai_0"))),
 		)))
 	})
@@ -431,6 +881,8 @@ var _ = Describe("Convert", func() {
 		))
 		Expect(res.Stops).To(HaveLen(1))
 		Expect(res.Reads).To(HaveLen(1))
+		Expect(compile(ctx, res.Program.Sources[0].Text)).
+			To(MatchError(ContainSubstring("daq_time")))
 	})
 
 	It("Should name a use that no replacement fits", func(ctx SpecContext) {
@@ -438,6 +890,7 @@ var _ = Describe("Convert", func() {
 		res := MustSucceed(retired.Convert(ctx, program(text), facts()))
 		Expect(res.Program.Sources[0].Text).To(Equal(text))
 		Expect(res.Extra).To(BeEmpty())
+		Expect(res.Stops).To(HaveExactElements(HaveField("Read", true)))
 		Expect(retired.Description(res)).To(Equal(
 			"`daq_time` is gone. Change line 5, for example to `time.of('rig.ai 1')`.",
 		))
@@ -493,7 +946,7 @@ var _ = Describe("Convert", func() {
 			"a read that no replacement fits",
 			"func f(c chan i64 ns) {\n    stamp_in = c\n}\n\ntrig -> f(c=daq_time)",
 			"func f(c chan i64 ns) {\n    stamp_in = c\n}\n\ntrig -> f(c=daq_time)",
-			"",
+			"It reads `daq_time`, which now only shows the time of `rig.ai 1`.",
 		),
 		Entry("a write beside its data",
 			"stamp_in -> daq_time\ntrig -> ai_0", "stamp_in -> daq_time\ntrig -> ai_0",
@@ -504,9 +957,11 @@ var _ = Describe("Convert", func() {
 			"authority (200 ai_0 50)\ntrig -> ai_0", ""),
 		Entry("an authority entry that no text gives",
 			"import control\n\nauthority (200 daq_time 50)\ntrig -> ai_0\n"+
-				"trig -> 'rig.ai 1'\ncmd -> control.set_authority(150, ai_0)",
+				"trig -> 'rig.ai 1'\ncmd -> control.set_authority(100, ai_0)\n"+
+				"u8(trig) -> control.set_authority(1, valve)",
 			"import control\n\nauthority (200 daq_time 50)\ntrig -> ai_0\n"+
-				"trig -> 'rig.ai 1'\ncmd -> control.set_authority(150, ai_0)",
+				"trig -> 'rig.ai 1'\ncmd -> control.set_authority(100, ai_0)\n"+
+				"u8(trig) -> control.set_authority(1, valve)",
 			"`daq_time` now only shows the time of `rig.ai 1`. On line 3, set the "+
 				"authority of `ai_0` and `rig.ai 1` in its place."),
 		Entry(
@@ -663,6 +1118,30 @@ var _ = Describe("Convert", func() {
 			Expect(compileGraph(ctx, res.Program)).To(Succeed())
 		})
 
+		It(
+			"Should put a node of each data channel beside one for another channel",
+			func(
+				ctx SpecContext,
+			) {
+				before := withLevel(100)
+				before.Graph.Nodes = append(before.Graph.Nodes, graph.Node{Key: "own"})
+				before.Graph.Inputs["own"] = level(1, valve)
+				before.Graph.Nodes = append(
+					before.Graph.Nodes, graph.Node{Key: "other"},
+				)
+				before.Graph.Inputs["other"] = maps.Clone(before.Graph.Inputs["cr"])
+				before.Graph.Edges = append(before.Graph.Edges, trigger("other", "own"))
+				res := MustSucceed(retired.Convert(ctx, before, facts()))
+				Expect(res.Stops).To(BeEmpty())
+				Expect(res.Program.Graph.Inputs["own"]).To(Equal(level(1, valve)))
+				Expect(res.Program.Graph.Inputs[fmt.Sprintf("own-%d", ai0)]).
+					To(Equal(level(255, ai0)))
+				Expect(res.Program.Graph.Inputs[fmt.Sprintf("own-%d", ai1)]).
+					To(Equal(level(255, ai1)))
+				Expect(compileGraph(ctx, res.Program)).To(Succeed())
+			},
+		)
+
 		It("Should name a node whose level crosses the one of the data", func(
 			ctx SpecContext,
 		) {
@@ -750,6 +1229,20 @@ var _ = Describe("Description", func() {
 	})
 	It("Should be empty for a program with no change", func() {
 		Expect(retired.Description(retired.Result{Parsed: true})).To(BeEmpty())
+	})
+
+	It("Should name the other program that keeps a read from its channel", func() {
+		stop := retired.Stop{
+			Line:    3,
+			Column:  1,
+			Channel: retired.Channel{Path: "daq_time", StoppedBy: "the Arc `fill`"},
+			Read:    true,
+			Source:  retired.User{Path: "ai_0"},
+		}
+		Expect(retired.Description(retired.Result{
+			Parsed: true, Stops: []retired.Stop{stop},
+		})).To(Equal("`daq_time` is gone, since the Arc `fill` had to stop on it. " +
+			"Change line 3, for example to `time.of(ai_0)`."))
 	})
 	It("Should name the channel of event marks", func() {
 		Expect(retired.Description(retired.Result{

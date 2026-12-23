@@ -22,7 +22,6 @@ import * as z from "zod";
 import { channel } from "@/channel";
 import { UnexpectedError } from "@/errors";
 import { type ChannelRetriever, ReadAdapter, scopeAlignments } from "@/framer/adapter";
-import type { ClockReader } from "@/framer/clockAccess";
 import { checkNoTime, Frame } from "@/framer/frame";
 
 const READ_ENDPOINT = "/frame/read";
@@ -102,11 +101,7 @@ export class Reader {
     opts: ReadOptions = {},
     { untimed = false, contiguous = false }: ReadShape = {},
   ): Promise<Frame> {
-    const adapter = await ReadAdapter.open(
-      this.retrieveChannels,
-      channels,
-      untimed ? undefined : this.readClock,
-    );
+    const adapter = await ReadAdapter.open(this.retrieveChannels, channels);
     const keys = Array.from(adapter.keys);
     const stream = await this.download(keys, tr, FRAME_ENCODING, opts, {
       untimedKeys: untimed ? keys : undefined,
@@ -118,14 +113,8 @@ export class Reader {
       if (contiguous) scopeAlignments(part.series);
       frame.push(part);
     }
-    return await adapter.adaptStored(frame);
+    return adapter.adapt(frame);
   }
-
-  /** Reads no samples of a clock, to learn whether the caller may read it. */
-  readonly readClock: ClockReader = async (clock) => {
-    const stream = await this.download([clock], TimeRange.ZERO, FRAME_ENCODING, {});
-    await Array.fromAsync(readRecords(stream));
-  };
 
   /**
    * Reads every sample the given channels hold within tr as CSV text. The header names

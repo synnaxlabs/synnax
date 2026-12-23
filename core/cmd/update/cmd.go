@@ -23,9 +23,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/duration"
-	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/release"
@@ -132,10 +130,6 @@ func newUndoCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true
 			start.DisablePermissionBits()
-			ins, err := instrumentation.Configure()
-			if err != nil {
-				return err
-			}
 			dir, err := service.DataDir()
 			if err != nil {
 				return err
@@ -150,7 +144,6 @@ func newUndoCmd() *cobra.Command {
 				cmd.Context(),
 				cmd.InOrStdin(),
 				cmd.OutOrStdout(),
-				ins,
 				dir,
 				yes,
 				args,
@@ -179,15 +172,11 @@ func newRetryCmd() *cobra.Command {
 		PreRunE: bindFlags,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cmd.SilenceUsage = true
-			ins, err := instrumentation.Configure()
-			if err != nil {
-				return err
-			}
 			dir, err := service.DataDir()
 			if err != nil {
 				return err
 			}
-			return withBackups(ins, dir, func(b *storage.Backups) error {
+			return withLoggedBackups(dir, func(b *storage.Backups) error {
 				failed, err := b.Retry()
 				if err != nil {
 					return err
@@ -214,15 +203,11 @@ func newHistoryCmd() *cobra.Command {
 		PreRunE: bindFlags,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cmd.SilenceUsage = true
-			ins, err := instrumentation.Configure()
-			if err != nil {
-				return err
-			}
 			dir, err := service.DataDir()
 			if err != nil {
 				return err
 			}
-			return withBackups(ins, dir, func(b *storage.Backups) error {
+			return withLoggedBackups(dir, func(b *storage.Backups) error {
 				return history(cmd.OutOrStdout(), b)
 			})
 		},
@@ -239,7 +224,6 @@ func undo(
 	ctx context.Context,
 	in io.Reader,
 	w io.Writer,
-	ins alamos.Instrumentation,
 	dir string,
 	yes bool,
 	args []string,
@@ -257,7 +241,7 @@ func undo(
 		restored bool
 		undone   error
 	)
-	if err = withBackups(ins, dir, func(b *storage.Backups) (err error) {
+	if err = withLoggedBackups(dir, func(b *storage.Backups) (err error) {
 		if err = confirmUndo(in, w, b, yes, args); err != nil {
 			return err
 		}
