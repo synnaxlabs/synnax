@@ -14,7 +14,10 @@
 #include <initializer_list>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
+#include <set>
+#include <span>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -2684,5 +2687,159 @@ TEST(PlaceTimesTest, PlacesASharedIndexFromTheGroupThatTheFrameHolds) {
     EXPECT_EQ(*out.channels, (std::vector<std::uint32_t>{3, 11}));
     EXPECT_EQ(out.at<std::int64_t>(11, 0), 8);
     EXPECT_TRUE(out.times == nullptr || out.times->empty());
+}
+
+/// @brief two groups of one channel each, the first on index 11 and the second with no
+/// index, and frames with samples at the same times on both.
+class HeldTimesTest : public ::testing::Test {
+protected:
+    const Header header{
+        .channels = {1, 2},
+        .indexes = {0, 0},
+        .data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T},
+        .time_groups = {{1}, {2}},
+    };
+    std::vector<x::telem::Frame> frames;
+    std::map<std::uint32_t, std::vector<x::telem::Timestamp>> stored;
+
+    void add_frame(const std::vector<std::int64_t> &times) {
+        std::vector<x::telem::Timestamp> at(times.begin(), times.end());
+        const std::vector<float> values(times.begin(), times.end());
+        auto &fr = this->frames.emplace_back();
+        for (std::uint32_t g = 0; g < 2; g++) {
+            fr.emplace(g + 1, x::telem::Series(values));
+            fr.emplace_time(g, x::telem::Series(at));
+        }
+    }
+
+    [[nodiscard]] std::vector<ChannelTime> times(const std::size_t frame) const {
+        return frame_times(this->header, this->frames.at(frame));
+    }
+
+    [[nodiscard]] HeldTimes read() const {
+        std::vector<std::vector<ChannelTime>> all;
+        for (std::size_t i = 0; i < this->frames.size(); i++)
+            all.push_back(this->times(i));
+        return ASSERT_NIL_P(
+            HeldTimes::read(
+                all,
+                [](const std::uint32_t key) -> std::uint32_t {
+                    return key == 1 ? 11 : 0;
+                },
+                [this](const std::uint32_t channel, const x::telem::TimeRange) {
+                    const auto it = this->stored.find(channel);
+                    return std::pair{
+                        it == this->stored.end() ? std::vector<x::telem::Timestamp>{}
+                                                 : it->second,
+                        x::errors::NIL,
+                    };
+                }
+            )
+        );
+    }
+
+    /// @returns the samples of each run of clock, by run and by part.
+    [[nodiscard]] std::vector<std::vector<std::vector<float>>>
+    runs(const std::uint32_t clock) const {
+        std::vector<std::vector<std::vector<float>>> out;
+        for (const auto &run:
+             this->read().missing(this->header, this->frames, 0, this->frames.size())) {
+            if (run.clock != clock) continue;
+            auto &parts = out.emplace_back();
+            for (const auto &part: run.parts) {
+                EXPECT_EQ(part.samples.size(), 1);
+                EXPECT_EQ(part.samples.times->size(), 1);
+                EXPECT_EQ(
+                    part.samples.times->front().series.at<std::int64_t>(0),
+                    part.start.nanoseconds()
+                );
+                auto &values = parts.emplace_back();
+                const auto &series = part.samples.series->front();
+                for (std::size_t i = 0; i < series.size(); i++)
+                    values.push_back(series.at<float>(static_cast<int>(i)));
+            }
+        }
+        return out;
+    }
+};
+
+/// @brief it should tell a frame that the Core holds from one that it holds in part, on
+/// one clock or for some of its times, and from one that it does not hold.
+TEST_F(HeldTimesTest, TellsHowMuchOfAFrameTheCoreHolds) {
+    this->add_frame({1, 2});
+    this->add_frame({3, 4});
+    this->add_frame({5, 6});
+    this->add_frame({7, 8});
+    for (const auto t: {1, 2, 3, 5, 6}) {
+        this->stored[11].emplace_back(t);
+        if (t != 5 && t != 6) this->stored[2].emplace_back(t);
+    }
+    const auto held = this->read();
+    EXPECT_EQ(held.part(this->times(0)), HeldPart::ALL);
+    EXPECT_EQ(held.part(this->times(1)), HeldPart::SOME);
+    EXPECT_EQ(held.part(this->times(2)), HeldPart::SOME);
+    EXPECT_EQ(held.part(this->times(3)), HeldPart::NONE);
+    EXPECT_EQ(held.part({}), HeldPart::NONE);
+}
+
+/// @brief it should join the missing samples of one clock across frames, and end a run
+/// at each stored sample, also one between two samples of a frame.
+TEST_F(HeldTimesTest, EndsARunAtEachStoredSample) {
+    this->add_frame({10, 20, 30});
+    this->add_frame({40, 50});
+    this->add_frame({60, 70});
+    for (const auto t: {10, 45, 60})
+        this->stored[11].emplace_back(t);
+    EXPECT_EQ(
+        this->runs(11),
+        (std::vector<std::vector<std::vector<float>>>{{{20, 30}, {40}}, {{50}}, {{70}}})
+    );
+    EXPECT_EQ(
+        this->runs(2),
+        (std::vector<std::vector<std::vector<float>>>{
+            {{10, 20, 30}, {40, 50}, {60, 70}}
+        })
+    );
+}
+
+/// @brief it should write the parts of a refused run one at a time, and return only the
+/// frames of the parts that are refused again.
+TEST_F(HeldTimesTest, WritesThePartsOfARefusedRunAlone) {
+    this->add_frame({10});
+    this->add_frame({20});
+    this->add_frame({30});
+    std::vector<std::vector<std::size_t>> writes;
+    const auto lost = ASSERT_NIL_P(write_missing(
+        this->read().missing(this->header, this->frames, 0, 3),
+        [&](const MissingRun &run, const std::span<MissingRun::Part> parts) {
+            if (run.clock != 11) return std::pair{true, x::errors::NIL};
+            auto &at = writes.emplace_back();
+            for (const auto &part: parts)
+                at.push_back(part.frame);
+            return std::pair{parts.size() == 1 && at.front() != 1, x::errors::NIL};
+        }
+    ));
+    EXPECT_EQ(
+        writes,
+        (std::vector<std::vector<std::size_t>>{{0, 1, 2}, {0}, {1}, {2}})
+    );
+    EXPECT_EQ(lost, std::set<std::size_t>{1});
+}
+
+/// @brief it should stop at an error that is not a refusal.
+TEST_F(HeldTimesTest, StopsAtAnErrorThatIsNotARefusal) {
+    this->add_frame({10});
+    std::size_t writes = 0;
+    ASSERT_OCCURRED_AS_P(
+        write_missing(
+            this->read().missing(this->header, this->frames, 0, 1),
+            [&](const MissingRun &, const std::span<MissingRun::Part>) {
+                writes++;
+                return std::pair{false, x::errors::INTERNAL};
+            }
+        ),
+        x::errors::INTERNAL
+    );
+    EXPECT_EQ(writes, 1);
 }
 }

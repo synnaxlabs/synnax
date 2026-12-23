@@ -43,18 +43,18 @@ constexpr std::uint64_t DEFAULT_COMMIT_BYTES = 4ULL * 1000 * 1000;
 /// @brief counts the frames, segments, and samples of deleted channels that a Drainer
 /// did not deliver.
 struct Losses {
-    /// @brief frames that the Core refused, most often because it stores other data at
-    /// their times, and frames with no timestamp.
+    /// @brief frames with a sample that the Core neither stores nor takes, most often
+    /// because it stores other data at their times, and frames with no timestamp.
     std::uint64_t frames = 0;
     /// @brief segments of another cluster, which the drainer deleted.
     std::uint64_t segments = 0;
     /// @brief samples of channels that the Core deleted, which the drainer dropped
-    /// while it sent the other channels of their frames. A frame that the Core refuses
-    /// counts only in frames.
+    /// while it sent the other channels of their frames. A frame that counts in frames
+    /// counts only there.
     std::uint64_t deleted_samples = 0;
     /// @brief samples of channels whose index the writer did not control during the
     /// outage, which the drainer dropped so that it never writes a channel without its
-    /// index. A frame that the Core refuses counts only in frames.
+    /// index. A frame that counts in frames counts only there.
     std::uint64_t uncontrolled_samples = 0;
 
     bool operator==(const Losses &) const = default;
@@ -122,10 +122,12 @@ std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> read_samples(
 /// It retries a transient or interrupted Core error, and a refusal for control that an
 /// old live writer holds, with no limit. When the Core refuses a commit because it
 /// stores data at those times, it skips, with no loss, the frames that the Core stores,
-/// as for frames that a live writer sent before an outage, and sends each set of
-/// consecutive other frames through one writer. When the Core refuses the commit of
-/// such a set, or a commit for another reason, it sends those frames one at a time, and
-/// drops and counts the ones the Core refuses. When the Core deleted some channels of a
+/// as for frames that a live writer sent before an outage. Of a frame that the Core
+/// stores in part, it sends the samples that the Core lacks, one writer for each index
+/// or channel with no index. It sends each set of consecutive other frames through one
+/// writer. When the Core refuses the commit of such a set, or a commit for another
+/// reason, it sends those frames one at a time, and drops and counts the ones with
+/// samples that the Core refuses. When the Core deleted some channels of a
 /// segment, it sends the other channels, and drops and counts the samples of the
 /// deleted ones. It deletes and counts a segment of another cluster, and sets aside a
 /// segment that fails its checks.
@@ -187,10 +189,11 @@ class Drainer {
         Reader &reader,
         Removed &pruned
     );
-    /// @brief sends each frame of frames from from to to through its own writer, drops
-    /// and counts the ones that the Core refuses, and commits the read offset after
+    /// @brief sends each frame of frames from from to to through its own writer, and
+    /// after an overlap only the samples that the Core lacks. Drops and counts the
+    /// frames with samples that the Core refuses, and commits the read offset after
     /// each frame. removed holds the samples that the drain already removed from each
-    /// frame. stored holds, when not null, whether the Core stores each frame.
+    /// frame.
     x::errors::Error flush_each(
         Header &header,
         std::vector<x::telem::Frame> &frames,
@@ -198,12 +201,25 @@ class Drainer {
         Reader &reader,
         std::vector<Removed> &removed,
         std::size_t from,
-        std::size_t to,
-        const std::vector<bool> *stored
+        std::size_t to
     );
+    /// @brief sends the samples of frames from from to to that the Core lacks. Adds the
+    /// samples of deleted channels that it removes to removed.
+    /// @returns the positions of the frames that lost a sample, or an error when the
+    /// frames must go again later.
+    std::pair<std::set<std::size_t>, x::errors::Error> flush_missing(
+        const Header &header,
+        const Reader &reader,
+        std::vector<x::telem::Frame> &frames,
+        std::vector<Removed> &removed,
+        std::size_t from,
+        std::size_t to,
+        const HeldTimes &held
+    ) const;
     /// @brief sends frames after the Core refused them for err. After an overlap, it
-    /// skips the frames that the Core stores, and sends each set of consecutive other
-    /// frames through one writer. Else, it sends the frames one at a time.
+    /// skips the samples that the Core stores, and sends each set of consecutive frames
+    /// that the Core holds no part of through one writer. Else, it sends the frames one
+    /// at a time.
     x::errors::Error flush_refused(
         Header &header,
         std::vector<x::telem::Frame> &frames,
@@ -223,14 +239,19 @@ class Drainer {
         std::size_t from,
         std::size_t to
     ) const;
-    /// @returns for each frame of frames from from to to, true when the Core holds it,
-    /// as held_frames gives it, as for a frame that a live writer sent.
-    [[nodiscard]] std::pair<std::vector<bool>, x::errors::Error> stored_frames(
+    /// @returns the times of each frame of frames from from to to, as frame_times gives
+    /// them, without the channels that prune removed from header.
+    [[nodiscard]] static std::vector<std::vector<ChannelTime>> times_of(
         const Header &header,
         const Reader &reader,
         const std::vector<x::telem::Frame> &frames,
         std::size_t from,
         std::size_t to
+    );
+    /// @returns what the Core stores at times, from times_of.
+    [[nodiscard]] std::pair<HeldTimes, x::errors::Error> held_times(
+        const Header &header,
+        const std::vector<std::vector<ChannelTime>> &times
     ) const;
     /// @brief opens a writer for the channels of header at start. When the Core has
     /// deleted some of the channels, it removes them from header and opens a writer for

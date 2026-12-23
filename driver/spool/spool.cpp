@@ -15,6 +15,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -954,6 +955,121 @@ x::telem::Frame place_times(
     return out;
 }
 
+namespace {
+ChannelTime channel_time(const std::uint32_t channel, const x::telem::Series &times) {
+    return {
+        .channel = channel,
+        .first = x::telem::Timestamp(times.at<std::int64_t>(0)),
+        .last = x::telem::Timestamp(times.at<std::int64_t>(-1)),
+    };
+}
+
+/// @returns the samples of series from from to to.
+x::telem::Series
+slice(const x::telem::Series &series, const std::size_t from, const std::size_t to) {
+    if (from == 0 && to >= series.size()) return series.shallow_copy();
+    const auto &type = series.data_type();
+    if (type.is_variable()) {
+        const auto all = series.strings();
+        const auto end = std::min(to, all.size());
+        return x::telem::Series(
+            std::vector<std::string>(
+                all.begin() + static_cast<std::ptrdiff_t>(std::min(from, end)),
+                all.begin() + static_cast<std::ptrdiff_t>(end)
+            ),
+            type
+        );
+    }
+    const auto end = std::min(to, series.size());
+    const auto begin = std::min(from, end);
+    x::telem::Series out(type, end - begin);
+    out.write(
+        reinterpret_cast<const std::uint8_t *>(series.data()) + begin * type.density(),
+        end - begin
+    );
+    return out;
+}
+
+/// @brief the series of a frame that share one clock.
+struct ClockSeries {
+    const x::telem::Series *time = nullptr;
+    std::vector<std::uint32_t> channels;
+    std::vector<std::size_t> positions;
+    std::set<std::uint32_t> groups;
+
+    [[nodiscard]] x::telem::Timestamp time_at(const std::size_t i) const {
+        return x::telem::Timestamp(this->time->at<std::int64_t>(static_cast<int>(i)));
+    }
+
+    /// @returns the samples from from to to of the series in fr, the frame that holds
+    /// them, with the time of each group.
+    [[nodiscard]] x::telem::Frame samples(
+        const x::telem::Frame &fr,
+        const std::size_t from,
+        const std::size_t to
+    ) const {
+        x::telem::Frame out(this->positions.size());
+        for (const auto p: this->positions)
+            out.emplace(fr.channels->at(p), slice(fr.series->at(p), from, to));
+        for (const auto group: this->groups)
+            if (const auto *t = fr.time(group); t != nullptr)
+                out.emplace_time(group, slice(*t, from, to));
+        return out;
+    }
+};
+
+/// @brief finds the clock of each channel of the frames of one segment.
+class Clocks {
+    std::unordered_map<std::uint32_t, std::uint32_t> groups;
+    std::unordered_map<std::uint32_t, std::uint32_t> indexes;
+
+public:
+    explicit Clocks(const Header &header): groups(groups_by_key(header)) {
+        for (std::size_t i = 0; i < header.channels.size(); i++)
+            this->indexes.emplace(header.channels[i], header.indexes[i]);
+    }
+
+    /// @returns the series of fr by clock, without the channels that have no time.
+    /// @param clock_of returns the clock of a channel whose index is not in fr.
+    [[nodiscard]] std::map<std::uint32_t, ClockSeries>
+    of(const x::telem::Frame &fr,
+       const std::function<std::uint32_t(std::uint32_t)> &clock_of) const {
+        // The index channels that fr holds, which time their channels.
+        std::unordered_map<std::uint32_t, const x::telem::Series *> times;
+        for (std::size_t i = 0; i < fr.size(); i++) {
+            const auto key = fr.channels->at(i);
+            const auto index = this->indexes.find(key);
+            if (index != this->indexes.end() && index->second == key)
+                times.emplace(key, &fr.series->at(i));
+        }
+        std::map<std::uint32_t, ClockSeries> out;
+        for (std::size_t i = 0; i < fr.size(); i++) {
+            const auto key = fr.channels->at(i);
+            const auto index = this->indexes.find(key);
+            const auto group = this->groups.find(key);
+            const bool grouped = group != this->groups.end();
+            const auto held = index == this->indexes.end() ? times.end()
+                                                           : times.find(index->second);
+            const auto clock = held == times.end() ? clock_of(key) : held->first;
+            const x::telem::Series *time = nullptr;
+            if (held != times.end())
+                time = held->second;
+            else if (grouped)
+                time = fr.time(group->second);
+            if (time == nullptr || time->empty() || fr.series->at(i).empty()) continue;
+            auto &series = out[clock];
+            series.time = time;
+            series.channels.push_back(key);
+            series.positions.push_back(i);
+            if (grouped) series.groups.insert(group->second);
+        }
+        for (auto &[clock, series]: out)
+            std::ranges::sort(series.channels);
+        return out;
+    }
+};
+}
+
 std::vector<ChannelTime> frame_times(const Header &header, const x::telem::Frame &fr) {
     std::vector<ChannelTime> out;
     for (std::size_t i = 0; i < fr.size(); i++) {
@@ -964,10 +1080,7 @@ std::vector<ChannelTime> frame_times(const Header &header, const x::telem::Frame
             std::ranges::find(header.channels, key) - header.channels.begin()
         );
         if (pos < header.indexes.size() && header.indexes[pos] == key)
-            out.push_back(
-                {.channel = key,
-                 .time = x::telem::Timestamp(series.at<std::int64_t>(0))}
-            );
+            out.push_back(channel_time(key, series));
     }
     if (fr.times == nullptr || fr.channels == nullptr) return out;
     // A frame can have many channels, so a search of a sorted copy beats a scan.
@@ -975,47 +1088,155 @@ std::vector<ChannelTime> frame_times(const Header &header, const x::telem::Frame
     std::ranges::sort(channels);
     for (const auto &t: *fr.times) {
         if (t.group >= header.time_groups.size() || t.series.empty()) continue;
-        const x::telem::Timestamp time(t.series.at<std::int64_t>(0));
-        for (const auto key: header.time_groups[t.group])
-            if (std::ranges::binary_search(channels, key))
-                out.push_back({.channel = key, .time = time});
+        auto time = channel_time(0, t.series);
+        for (const auto key: header.time_groups[t.group]) {
+            if (!std::ranges::binary_search(channels, key)) continue;
+            time.channel = key;
+            out.push_back(time);
+        }
     }
     return out;
 }
 
-std::pair<std::vector<bool>, x::errors::Error> held_frames(
-    std::vector<std::vector<ChannelTime>> frames,
-    const std::function<std::uint32_t(std::uint32_t)> &index_of,
+bool MissingRun::writes(const std::uint32_t channel) const {
+    return channel == this->clock ||
+           std::ranges::binary_search(this->channels, channel);
+}
+
+std::uint32_t HeldTimes::clock_of(const std::uint32_t channel) const {
+    const auto index = this->index_of(channel);
+    return index == 0 ? channel : index;
+}
+
+std::pair<HeldTimes, x::errors::Error> HeldTimes::read(
+    const std::vector<std::vector<ChannelTime>> &frames,
+    std::function<std::uint32_t(std::uint32_t)> index_of,
     const std::function<std::pair<std::vector<x::telem::Timestamp>, x::errors::Error>(
         std::uint32_t channel,
         x::telem::TimeRange bounds
     )> &read
 ) {
+    HeldTimes out;
+    out.index_of = std::move(index_of);
     std::map<std::uint32_t, x::telem::TimeRange> bounds;
-    for (auto &times: frames)
-        for (auto &[channel, t]: times) {
-            if (const auto index = index_of(channel); index != 0) channel = index;
-            const x::telem::TimeRange span{t, t + x::telem::TimeSpan(1)};
-            const auto [it, added] = bounds.try_emplace(channel, span);
+    for (const auto &times: frames)
+        for (const auto &t: times) {
+            const x::telem::TimeRange span{t.first, t.last + x::telem::TimeSpan(1)};
+            const auto [it, added] = bounds.try_emplace(out.clock_of(t.channel), span);
             if (added) continue;
             it->second.start = std::min(it->second.start, span.start);
             it->second.end = std::max(it->second.end, span.end);
         }
-    std::map<std::uint32_t, std::vector<x::telem::Timestamp>> stored;
-    for (const auto &[channel, range]: bounds) {
-        auto [found, err] = read(channel, range);
-        if (err) return {{}, err};
-        stored[channel] = std::move(found);
+    for (const auto &[clock, range]: bounds) {
+        auto [found, err] = read(clock, range);
+        if (err) return {HeldTimes(), err};
+        out.stored[clock] = std::move(found);
     }
-    std::vector<bool> held;
-    held.reserve(frames.size());
-    for (const auto &times: frames)
-        held.push_back(
-            !times.empty() && std::ranges::all_of(times, [&](const ChannelTime &t) {
-                return std::ranges::binary_search(stored[t.channel], t.time);
-            })
-        );
-    return {std::move(held), x::errors::NIL};
+    return {std::move(out), x::errors::NIL};
+}
+
+HeldPart HeldTimes::part(const std::vector<ChannelTime> &times) const {
+    bool all = !times.empty();
+    bool some = false;
+    for (const auto &t: times) {
+        const auto it = this->stored.find(this->clock_of(t.channel));
+        if (it == this->stored.end()) {
+            all = false;
+            continue;
+        }
+        const auto &held = it->second;
+        const auto first = std::ranges::lower_bound(held, t.first);
+        some = some || (first != held.end() && *first <= t.last);
+        all = all && first != held.end() && *first == t.first &&
+              std::ranges::binary_search(held, t.last);
+    }
+    if (all) return HeldPart::ALL;
+    return some ? HeldPart::SOME : HeldPart::NONE;
+}
+
+std::vector<MissingRun> HeldTimes::missing(
+    const Header &header,
+    const std::vector<x::telem::Frame> &frames,
+    const std::size_t from,
+    const std::size_t to
+) const {
+    const Clocks clocks(header);
+    // The last run of each clock, and the number of stored samples before it.
+    struct Last {
+        std::size_t run = 0;
+        std::size_t before = 0;
+    };
+    std::unordered_map<std::uint32_t, Last> last;
+    std::vector<MissingRun> runs;
+    const auto add = [&](const std::uint32_t clock,
+                         const ClockSeries &series,
+                         const std::size_t before,
+                         MissingRun::Part part) {
+        const auto it = last.find(clock);
+        if (it == last.end() || it->second.before != before ||
+            runs[it->second.run].channels != series.channels) {
+            last[clock] = {.run = runs.size(), .before = before};
+            runs.push_back({.clock = clock, .channels = series.channels, .parts = {}});
+        }
+        runs[last[clock].run].parts.push_back(std::move(part));
+    };
+    const std::vector<x::telem::Timestamp> none;
+    for (std::size_t f = from; f < to; f++) {
+        const auto by_clock = clocks.of(frames[f], [this](const std::uint32_t key) {
+            return this->clock_of(key);
+        });
+        for (const auto &[clock, series]: by_clock) {
+            const auto found = this->stored.find(clock);
+            const auto &held = found == this->stored.end() ? none : found->second;
+            const auto count = series.time->size();
+            for (std::size_t i = 0; i < count;) {
+                const auto start = series.time_at(i);
+                const auto next = std::ranges::lower_bound(held, start);
+                if (next != held.end() && *next == start) {
+                    i++;
+                    continue;
+                }
+                auto end = i + 1;
+                while (end < count &&
+                       (next == held.end() || series.time_at(end) < *next))
+                    end++;
+                add(clock,
+                    series,
+                    static_cast<std::size_t>(next - held.begin()),
+                    {.frame = f,
+                     .start = start,
+                     .samples = series.samples(frames[f], i, end)});
+                i = end;
+            }
+        }
+    }
+    return runs;
+}
+
+std::pair<std::set<std::size_t>, x::errors::Error> write_missing(
+    std::vector<MissingRun> runs,
+    const std::function<std::pair<bool, x::errors::Error>(
+        const MissingRun &run,
+        std::span<MissingRun::Part> parts
+    )> &write
+) {
+    std::set<std::size_t> lost;
+    for (auto &run: runs) {
+        const std::span<MissingRun::Part> parts(run.parts);
+        const auto [stored, err] = write(run, parts);
+        if (err) return {{}, err};
+        if (stored) continue;
+        for (std::size_t i = 0; i < parts.size(); i++) {
+            // A run of one part is the write that the Core refused.
+            if (parts.size() > 1) {
+                const auto [alone, a_err] = write(run, parts.subspan(i, 1));
+                if (a_err) return {{}, a_err};
+                if (alone) continue;
+            }
+            lost.insert(parts[i].frame);
+        }
+    }
+    return {std::move(lost), x::errors::NIL};
 }
 
 std::set<std::uint32_t>

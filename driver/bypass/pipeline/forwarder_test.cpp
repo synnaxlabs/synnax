@@ -6030,15 +6030,200 @@ struct HeldShape {
 /// @brief how the Core reports the overlap of a frame that it holds.
 enum class Refusal { OPEN, WRITE, COMMIT };
 
+/// @brief a Core that keeps the times of each clock: an index, or a channel with no
+/// index. As on the Core, it refuses a writer or a frame that reaches a stored domain
+/// of one of its clocks, and a frame that holds a time group in part.
+class ClockedFactory final : public ::driver::pipeline::WriterFactory {
+    using Times = std::map<std::uint32_t, std::vector<x::telem::Timestamp>>;
+    using Domains = std::map<std::uint32_t, std::vector<x::telem::TimeRange>>;
+
+    const std::unordered_map<std::uint32_t, std::uint32_t> indexes;
+    const Refusal refusal;
+    std::mutex mu;
+    Times times;
+    Domains domains;
+
+    [[nodiscard]] std::uint32_t clock_of(const std::uint32_t channel) const {
+        const auto it = this->indexes.find(channel);
+        return it == this->indexes.end() || it->second == 0 ? channel : it->second;
+    }
+
+    [[nodiscard]] bool
+    holds(const std::uint32_t clock, const x::telem::Timestamp t) const {
+        const auto it = this->domains.find(clock);
+        return it != this->domains.end() &&
+               std::ranges::any_of(it->second, [t](const x::telem::TimeRange &d) {
+                   return t >= d.start && t < d.end;
+               });
+    }
+
+    class Writer final : public ::driver::pipeline::Writer {
+        ClockedFactory &factory;
+        const synnax::framer::WriterConfig config;
+        Times pending;
+        bool overlap = false;
+
+        /// @returns the times of channel in fr.
+        [[nodiscard]] const x::telem::Series *
+        times_of(const x::telem::Frame &fr, const std::uint32_t channel) const {
+            const auto series = [&](const std::uint32_t key) {
+                const auto it = std::ranges::find(
+                    *fr.channels,
+                    this->factory.clock_of(key)
+                );
+                return it == fr.channels->end() || *it == key
+                         ? nullptr
+                         : &fr.series->at(it - fr.channels->begin());
+            };
+            if (const auto *t = series(channel); t != nullptr) return t;
+            for (std::uint32_t g = 0; g < this->config.time_groups.size(); g++) {
+                const auto &group = this->config.time_groups[g];
+                if (std::ranges::find(group, channel) == group.end()) continue;
+                if (const auto *t = fr.time(g); t != nullptr) return t;
+                for (const auto key: group)
+                    if (const auto *t = series(key); t != nullptr) return t;
+            }
+            return nullptr;
+        }
+
+    public:
+        Writer(ClockedFactory &factory, synnax::framer::WriterConfig config):
+            factory(factory), config(std::move(config)) {}
+
+        x::errors::Error write(const x::telem::Frame &fr) override {
+            std::lock_guard lock(this->factory.mu);
+            for (const auto &group: this->config.time_groups) {
+                const auto in = std::ranges::count_if(group, [&fr](const auto key) {
+                    return fr.contains(key);
+                });
+                if (in != 0 && in != static_cast<std::ptrdiff_t>(group.size()))
+                    return x::errors::Error(x::errors::VALIDATION, "a partial group");
+            }
+            Times added;
+            for (const auto key: *fr.channels) {
+                if (std::ranges::find(this->config.channels, key) ==
+                    this->config.channels.end())
+                    return x::errors::Error(
+                        x::errors::VALIDATION,
+                        "a channel not open"
+                    );
+                const auto *t = this->times_of(fr, key);
+                if (t == nullptr) continue;
+                auto &at = added[this->factory.clock_of(key)];
+                at.clear();
+                for (std::size_t i = 0; i < t->size(); i++)
+                    at.emplace_back(t->at<std::int64_t>(static_cast<int>(i)));
+            }
+            for (const auto &[clock, at]: added)
+                for (const auto t: at) {
+                    this->overlap = this->overlap || this->factory.holds(clock, t);
+                    this->pending[clock].push_back(t);
+                }
+            if (this->overlap && this->factory.refusal == Refusal::WRITE)
+                return x::errors::Error(x::errors::OVERLAP, "");
+            // The live writer commits each write.
+            return this->config.mode == synnax::framer::PersistOnly
+                     ? x::errors::NIL
+                     : this->commit_locked();
+        }
+
+        [[nodiscard]] x::errors::Error
+        set_authority(const ::driver::pipeline::Authorities &) override {
+            return x::errors::NIL;
+        }
+
+        [[nodiscard]] x::errors::Error commit() override {
+            std::lock_guard lock(this->factory.mu);
+            return this->commit_locked();
+        }
+
+        x::errors::Error close() override { return x::errors::NIL; }
+
+        void cancel() override {}
+
+    private:
+        x::errors::Error commit_locked() {
+            if (this->overlap) return x::errors::Error(x::errors::OVERLAP, "");
+            for (const auto &[clock, at]: std::exchange(this->pending, {}))
+                this->factory.store_locked(clock, at);
+            return x::errors::NIL;
+        }
+    };
+
+    void store_locked(
+        const std::uint32_t clock,
+        const std::vector<x::telem::Timestamp> &at
+    ) {
+        const auto [first, last] = std::ranges::minmax(at);
+        this->domains[clock].push_back({first, last + x::telem::TimeSpan(1)});
+        auto &all = this->times[clock];
+        all.insert(all.end(), at.begin(), at.end());
+        std::ranges::sort(all);
+    }
+
+public:
+    ClockedFactory(
+        std::unordered_map<std::uint32_t, std::uint32_t> indexes,
+        const Refusal refusal
+    ):
+        indexes(std::move(indexes)), refusal(refusal) {}
+
+    /// @brief stores one domain with a sample at each of at.
+    void store(const std::uint32_t clock, const std::vector<x::telem::Timestamp> &at) {
+        std::lock_guard lock(this->mu);
+        this->store_locked(clock, at);
+    }
+
+    /// @returns each stored time of clock in order, twice when it is stored twice.
+    std::vector<x::telem::Timestamp> stored(const std::uint32_t clock) {
+        std::lock_guard lock(this->mu);
+        return this->times[clock];
+    }
+
+    ReadSamples read_samples() {
+        return [this](
+                   const std::uint32_t clock,
+                   const x::telem::TimeRange bounds,
+                   const std::shared_ptr<freighter::Canceler> &
+               ) {
+            auto at = this->stored(clock);
+            std::erase_if(at, [&bounds](const x::telem::Timestamp t) {
+                return t < bounds.start || t >= bounds.end;
+            });
+            return std::pair{at, x::errors::NIL};
+        };
+    }
+
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &config,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
+        std::lock_guard lock(this->mu);
+        if (this->refusal == Refusal::OPEN &&
+            std::ranges::any_of(config.channels, [&](const auto key) {
+                return this->holds(this->clock_of(key), config.start);
+            }))
+            return {nullptr, x::errors::Error(x::errors::OVERLAP, "")};
+        return {std::make_unique<Writer>(*this, config), x::errors::NIL};
+    }
+};
+
 class ForwarderHeldTest
     : public ForwarderSpoolTest,
       public ::testing::WithParamInterface<std::tuple<HeldShape, Refusal>> {
 protected:
-    /// @brief replays a backlog of four frames of the shape over a Core that stores
-    /// data from the first to the last, and holds frames 1 and 2 on each channel but
-    /// missing.
+    /// @brief the times that the Core must hold on each clock after the replay, and
+    /// those that it holds.
+    std::map<std::uint32_t, std::vector<x::telem::Timestamp>> expected;
+    std::map<std::uint32_t, std::vector<x::telem::Timestamp>> stored;
+
+    /// @brief replays a backlog of four frames of the shape over a Core that holds
+    /// each of them, but holds only frames 0 and 3 on missing.
+    /// @param covered true when one stored domain of missing goes from frame 0 to
+    /// frame 3, so the Core takes nothing between them.
     /// @returns the frames that the forwarder dropped.
-    Drops replay(const std::uint32_t missing) {
+    Drops replay(const std::uint32_t missing, const bool covered = false) {
         const auto &[shape, refusal] = GetParam();
         const auto in = [](const std::vector<std::uint32_t> &keys,
                            const std::uint32_t key) {
@@ -6093,56 +6278,48 @@ protected:
         };
         auto gone = shape.dropped;
         gone.insert(gone.end(), shape.absent.begin(), shape.absent.end());
-        std::map<std::uint32_t, std::set<x::telem::Timestamp>> stored;
-        auto end = x::telem::TIMESTAMP_MAX;
+        const auto server = std::make_shared<ClockedFactory>(known, refusal);
         for (const auto &[key, index]: shape.indexes) {
             // The Core never gets a channel whose index the filter dropped.
             if (in(gone, key) || in(gone, index)) continue;
-            const auto channel = index == 0 ? key : index;
-            for (int i = 0; i < 4; i++)
-                if (channel != missing || i == 0 || i == 3)
-                    stored[channel].insert(time(i, key));
-            end = std::min(end, time(3, key));
+            const auto clock = index == 0 ? key : index;
+            auto &all = this->expected[clock];
+            for (int i = 0; i < 5; i++)
+                if (clock != missing || !covered || (i != 1 && i != 2))
+                    all.push_back(time(i, key));
+            if (clock != missing)
+                server->store(
+                    clock,
+                    {time(0, key), time(1, key), time(2, key), time(3, key)}
+                );
+            else if (covered)
+                server->store(clock, {time(0, key), time(3, key)});
+            else {
+                server->store(clock, {time(0, key)});
+                server->store(clock, {time(3, key)});
+            }
         }
         const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
         for (int i = 0; i < 4; i++)
             EXPECT_NIL(writer->write(frame_at(i, gone), shape.dropped));
         EXPECT_NIL(writer->close());
-        const auto server = std::make_shared<GatedFactory>();
-        // Stored data that ends before the backlog refuses no open.
-        server->hold(
-            {0, 1, 2, 3},
-            refusal == Refusal::OPEN ? end : x::telem::Timestamp(0)
-        );
-        server->auto_commit = refusal == Refusal::WRITE;
-        server->allow(1000);
         Forwarder forwarder(
             server,
             {.channels = header.channels, .time_groups = shape.groups},
             {.breaker = {.base_interval = x::telem::MILLISECOND},
              .spool = this->spool,
              .segment_header = fixed_header(header),
-             .read_samples =
-                 [&stored](
-                     const std::uint32_t channel,
-                     const x::telem::TimeRange bounds,
-                     const std::shared_ptr<freighter::Canceler> &
-                 ) {
-                     std::vector<x::telem::Timestamp> times;
-                     if (const auto it = stored.find(channel); it != stored.end())
-                         for (const auto t: it->second)
-                             if (t >= bounds.start && t < bounds.end)
-                                 times.push_back(t);
-                     return std::pair{times, x::errors::NIL};
-                 },
+             .read_samples = server->read_samples(),
              .channel_indexes = [&known] { return known; }}
         );
-        EXPECT_NIL(forwarder.write(frame_at(4, gone)));
+        EXPECT_NIL(forwarder.write(frame_at(4, shape.absent)));
         EXPECT_TRUE(this->awaited(
             [&] { return this->spool->segments().empty(); },
             "an empty spool"
         ));
         EXPECT_NIL(forwarder.close());
+        for (const auto &[clock, times]: this->expected)
+            this->stored[clock] = server->stored(clock);
         return forwarder.dropped();
     }
 };
@@ -6152,16 +6329,29 @@ protected:
 TEST_P(ForwarderHeldTest, SkipsFramesThatTheCoreHolds) {
     const auto dropped = this->replay(0);
     const auto orphaned = std::get<0>(GetParam()).orphaned;
+    ASSERT_EQ(this->stored, this->expected);
     ASSERT_EQ(dropped.refused, 0);
     ASSERT_EQ(dropped.uncontrolled_samples, orphaned);
     ASSERT_EQ(dropped.total(), orphaned);
 }
 
-/// @brief it should count as refused the backlog frames whose times the Core misses on
-/// one index or on one channel with no index.
-TEST_P(ForwarderHeldTest, CountsFramesThatTheCoreHoldsInPart) {
+/// @brief it should store once the samples of the backlog frames that the Core misses
+/// on one index or on one channel with no index, and count no drop.
+TEST_P(ForwarderHeldTest, SendsTheSamplesThatTheCoreMissesOfFramesThatItHoldsInPart) {
     const auto &shape = std::get<0>(GetParam());
     const auto dropped = this->replay(shape.partial);
+    ASSERT_EQ(this->stored, this->expected);
+    ASSERT_EQ(dropped.refused, 0);
+    ASSERT_EQ(dropped.uncontrolled_samples, shape.orphaned);
+    ASSERT_EQ(dropped.total(), shape.orphaned);
+}
+
+/// @brief it should count as refused the backlog frames whose samples the Core misses
+/// on one index or on one channel with no index, when it stores other data there.
+TEST_P(ForwarderHeldTest, CountsFramesThatTheCoreHoldsInPart) {
+    const auto &shape = std::get<0>(GetParam());
+    const auto dropped = this->replay(shape.partial, true);
+    ASSERT_EQ(this->stored, this->expected);
     ASSERT_EQ(dropped.refused, 2);
     ASSERT_EQ(dropped.uncontrolled_samples, shape.orphaned);
     ASSERT_EQ(dropped.total(), 2 + shape.orphaned);

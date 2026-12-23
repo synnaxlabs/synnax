@@ -18,6 +18,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -205,34 +206,92 @@ x::telem::Frame place_times(
     const std::vector<std::vector<std::uint32_t>> &indexes
 );
 
-/// @brief the first time of a channel in a frame.
+/// @brief the first and last times of a channel in a frame.
 struct ChannelTime {
     std::uint32_t channel = 0;
-    x::telem::Timestamp time;
+    x::telem::Timestamp first;
+    x::telem::Timestamp last;
 };
 
-/// @returns the times that show whether the Core holds fr: the first sample of each
-/// index channel, and for each channel of a time group the first time of the group.
+/// @returns the times that show whether the Core holds fr: those of each index channel,
+/// and for each channel of a time group those of the group.
 /// @param header the header whose time groups fr names by position, so the header of
 /// its reader, before a remap.
 std::vector<ChannelTime> frame_times(const Header &header, const x::telem::Frame &fr);
 
-/// @brief checks which frames the Core holds. It holds a frame when it stores each time
-/// of the frame on the index of its channel, or on the channel itself when it has no
-/// index. It does not hold a frame with no time.
-/// @param frames the times of each frame, from frame_times.
-/// @param index_of returns the index of a channel, the channel itself for an index, or
-/// 0 when the channel has no index or is unknown.
-/// @param read reads the times that the Core stores on a channel within bounds, in
-/// order. Called at most once for each channel.
-/// @returns true for each frame that the Core holds, or the first error of read.
-std::pair<std::vector<bool>, x::errors::Error> held_frames(
-    std::vector<std::vector<ChannelTime>> frames,
-    const std::function<std::uint32_t(std::uint32_t)> &index_of,
-    const std::function<std::pair<std::vector<x::telem::Timestamp>, x::errors::Error>(
-        std::uint32_t channel,
-        x::telem::TimeRange bounds
-    )> &read
+/// @brief how much of a frame the Core holds.
+enum class HeldPart { NONE, SOME, ALL };
+
+/// @brief samples that the Core lacks on channels that share one clock: an index, or a
+/// channel with no index. The Core stores no other sample of the clock between them, so
+/// it takes or refuses them together.
+struct MissingRun {
+    /// @brief the samples of the run in one frame.
+    struct Part {
+        /// @brief the position of the frame.
+        std::size_t frame = 0;
+        x::telem::Timestamp start;
+        x::telem::Frame samples;
+    };
+    std::uint32_t clock = 0;
+    /// @brief the channels of each part, sorted.
+    std::vector<std::uint32_t> channels;
+    std::vector<Part> parts;
+
+    /// @returns true when a writer of the run opens on channel.
+    [[nodiscard]] bool writes(std::uint32_t channel) const;
+};
+
+/// @brief the times that the Core stores on the clocks of a set of frames.
+class HeldTimes {
+    std::function<std::uint32_t(std::uint32_t)> index_of;
+    std::map<std::uint32_t, std::vector<x::telem::Timestamp>> stored;
+
+    [[nodiscard]] std::uint32_t clock_of(std::uint32_t channel) const;
+
+public:
+    /// @param frames the times of each frame, from frame_times.
+    /// @param index_of returns the index of a channel, the channel itself for an index,
+    /// or 0 when the channel has no index or is unknown.
+    /// @param read reads the times that the Core stores on a channel within bounds, in
+    /// order. Called at most once for each clock.
+    /// @returns the stored times over the span of frames, or the first error of read.
+    static std::pair<HeldTimes, x::errors::Error> read(
+        const std::vector<std::vector<ChannelTime>> &frames,
+        std::function<std::uint32_t(std::uint32_t)> index_of,
+        const std::function<std::pair<
+            std::vector<x::telem::Timestamp>,
+            x::errors::Error>(std::uint32_t channel, x::telem::TimeRange bounds)> &read
+    );
+
+    /// @returns ALL when the Core stores the first and last times of the frame on each
+    /// of its clocks, SOME when it stores another part of the frame or other samples
+    /// among its times, and NONE for a frame with no time.
+    /// @param times the times of one of the frames of read.
+    [[nodiscard]] HeldPart part(const std::vector<ChannelTime> &times) const;
+
+    /// @returns the samples of frames from from to to that the Core lacks. The runs of
+    /// one clock are in time order. Leaves out each channel with no time.
+    /// @param header the header whose time groups the frames name by position.
+    [[nodiscard]] std::vector<MissingRun> missing(
+        const Header &header,
+        const std::vector<x::telem::Frame> &frames,
+        std::size_t from,
+        std::size_t to
+    ) const;
+};
+
+/// @brief writes each run, and the parts of a refused run one at a time.
+/// @param write writes and commits parts of a run through one writer. Returns false
+/// when the Core refuses them for good, and an error when they must go again later.
+/// @returns the positions of the frames that lost a sample, or the first error of
+/// write.
+std::pair<std::set<std::size_t>, x::errors::Error> write_missing(
+    std::vector<MissingRun> runs,
+    const std::function<std::pair<bool, x::errors::Error>(
+        const MissingRun &run,
+        std::span<MissingRun::Part> parts
+    )> &write
 );
 
 /// @returns the channels of header that the authority filter kept while it dropped
