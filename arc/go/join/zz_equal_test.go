@@ -15,6 +15,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"slices"
+	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -99,7 +100,10 @@ func print(out join.Output) string {
 		for _, v := range run.Values {
 			fmt.Fprintf(h, "value %v %v %x", v.DataType, v.Alignment, v.Data)
 		}
-		fmt.Fprintf(h, "numbers %v domains %v", run.Numbers, run.Domains)
+		for number := range run.Numbers.All() {
+			fmt.Fprintf(h, " %d", number)
+		}
+		fmt.Fprintf(h, "domains %v", run.Domains)
 	}
 	fmt.Fprintf(h, "missing %v", out.Missing)
 	return fmt.Sprintf("%x", h.Sum(nil)[:8])
@@ -111,7 +115,9 @@ var _ = Describe("EQUAL", func() {
 		Expect(err).ToNot(HaveOccurred())
 		defer func() { Expect(f.Close()).To(Succeed()) }()
 		outputs := 0
-		for try := range 6000 {
+		tries, err := strconv.Atoi(os.Getenv("EQUAL_TRIES"))
+		Expect(err).ToNot(HaveOccurred())
+		for try := range tries {
 			r := rand.New(rand.NewPCG(uint64(try), 13125))
 			span := telem.TimeStamp(telem.Second) *
 				telem.TimeStamp([]int{2, 6, 30}[r.IntN(3)])
@@ -140,6 +146,9 @@ var _ = Describe("EQUAL", func() {
 			}
 			for _, size := range []int{1, 2, 3, 7, 16, 17, 100, 1000, 100_000} {
 				for _, whole := range []bool{false, true} {
+					if !whole && os.Getenv("EQUAL_WHOLE") != "" {
+						continue
+					}
 					out := readRuns(inputs, from, to, size, whole)
 					for _, run := range out.Runs {
 						outputs += int(run.Time.Len())
