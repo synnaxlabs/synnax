@@ -21,6 +21,16 @@ from synnax import resource
 Key: TypeAlias = UUID
 
 
+class Plaintext(BaseModel):
+    """Is a password to set. Its limits do not apply to a stored password.
+
+    Attributes:
+        password: Is the new password. The Core stores only its hash.
+    """
+
+    password: str = Field(min_length=15, max_length=256)
+
+
 class Password(BaseModel):
     """Is a stored password. A subject holds at most one.
 

@@ -189,9 +189,16 @@ when you type it exactly.
    own user, also enter the **Current password**.
 2. Click **Set password**.
 
-A new password ends every session that the old password opened. A password cannot be
-empty, and it has no maximum length. To reset a forgotten password, an Owner sets a new
-one.
+A new password ends every session that the old password opened. To reset a forgotten
+password, an Owner sets a new one.
+
+### Password rules
+
+A password must have at least 15 and at most 256 characters. It can hold any characters,
+spaces included. No Core setting changes these limits.
+
+The Core checks the length when you set a password, also through an invite or for the
+root user. A shorter password from before these rules still logs in.
 
 ### Invite a user
 
@@ -462,7 +469,9 @@ A Core starts with one root user, `synnax` by default. The root user always has 
   then delete the file. The file is not updated when the password changes. A Core with
   `--mem` prints the password to standard error and writes no file.
 - With `--password`, sets the root password back to that value. A changed root password
-  then lasts only until the next start.
+  then lasts only until the next start. The Core does not start when it must set a
+  password that breaks the [password rules](#password-rules). A shorter value that is
+  already the root password still works.
 - Logs a warning when the root password is `seldon`, the default of earlier versions.
 
 When you start the Core with a different `--username`, the previous root user stops

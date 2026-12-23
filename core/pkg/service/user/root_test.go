@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 func provision(ctx context.Context, username, pwd string) user.User {
@@ -229,6 +230,35 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 			MatchError(ContainSubstring("decrypt the stored hash")),
 			Not(MatchError(auth.ErrInvalidCredentials)),
 		))
+	})
+	It("Should refuse a short password on a fresh Core and create no user", func(
+		ctx SpecContext,
+	) {
+		Expect(user.ProvisionRoot(
+			ctx,
+			svc,
+			passwordSvc,
+			auth.Credentials{Username: "alpha", Password: "short"},
+			owner,
+		)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(
+				"set the password of the root user: "+
+					"password: must be at least 15 characters",
+			)),
+		))
+		Expect(rootUsers(ctx)).To(BeEmpty())
+	})
+	It("Should refuse to change the password to a short one", func(ctx SpecContext) {
+		provision(ctx, "alpha", "first-password-1")
+		Expect(user.ProvisionRoot(
+			ctx,
+			svc,
+			passwordSvc,
+			auth.Credentials{Username: "alpha", Password: "short"},
+			owner,
+		)).Error().To(MatchError(ContainSubstring("must be at least 15 characters")))
+		MustSucceed(logIn(ctx, "alpha", "first-password-1"))
 	})
 	It("Should keep the stored hash when the password matches", func(ctx SpecContext) {
 		provision(ctx, "alpha", "first-password-1")

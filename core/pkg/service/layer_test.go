@@ -253,6 +253,27 @@ func storeReadConfigV4(
 	return gorp.WrapWriter[uuid.UUID, *httpv4.ReadConfig](db).Set(ctx, &cfg)
 }
 
+// createLegacyUser stores a user and its bcrypt password as a Core before 0.59 did.
+func createLegacyUser(
+	ctx context.Context,
+	node testutil.Node,
+	username, pwd string,
+) userv0.User {
+	GinkgoHelper()
+	u := userv0.User{Key: uuid.New(), Username: username}
+	hash := MustSucceed(bcrypt.GenerateFromPassword([]byte(pwd), bcrypt.MinCost))
+	Expect(gorp.WrapWriter[string, *ontology.Resource](node.DB).
+		Set(ctx, &ontology.Resource{ID: u.ResourceID()})).To(Succeed())
+	legacyDB := gorp.Wrap(node.DB.KV(), gorp.WithCodec(msgpack.Codec))
+	Expect(gorp.WrapWriter[userv0.Key, *userv0.User](legacyDB).Set(ctx, &u)).
+		To(Succeed())
+	Expect(gorp.WrapWriter[string, *authv0.SecureCredentials](legacyDB).Set(
+		ctx,
+		&authv0.SecureCredentials{Username: username, Password: hash},
+	)).To(Succeed())
+	return u
+}
+
 var _ = Describe("Layer", func() {
 	It("Should report the expiry of the Core's CA and listener certificates",
 		func(ctx SpecContext) {
@@ -1564,6 +1585,42 @@ var _ = Describe("Layer", func() {
 		})
 	})
 
+	Describe("Root password limits", func() {
+		open := func(ctx context.Context, node testutil.Node, pwd string) error {
+			l, err := svclayer.Open(ctx, node, service.LayerConfig{
+				RootCredentials: auth.Credentials{Username: "root", Password: pwd},
+			})
+			if err != nil {
+				return err
+			}
+			return l.Close(ctx)
+		}
+		It("Should not open a new Core with a short password", func(ctx SpecContext) {
+			Expect(open(ctx, testutil.NewNode(ctx), "short")).To(MatchError(
+				ContainSubstring("set the password of the root user: " +
+					"password: must be at least 15 characters"),
+			))
+		})
+		It("Should open with a short password that is already stored", func(
+			ctx SpecContext,
+		) {
+			node := testutil.NewNode(ctx)
+			createLegacyUser(ctx, node, "root", "short")
+			// the first open stores the password again with the current hash
+			Expect(open(ctx, node, "short")).To(Succeed())
+			Expect(open(ctx, node, "short")).To(Succeed())
+		})
+		It("Should not open when a short password replaces the stored one", func(
+			ctx SpecContext,
+		) {
+			node := testutil.NewNode(ctx)
+			createLegacyUser(ctx, node, "root", "short")
+			Expect(open(ctx, node, "brief")).
+				To(MatchError(ContainSubstring("must be at least 15 characters")))
+			Expect(open(ctx, node, "short")).To(Succeed())
+		})
+	})
+
 	Describe("Shared root password warning", func() {
 		var (
 			node testutil.Node
@@ -1588,12 +1645,13 @@ var _ = Describe("Layer", func() {
 			return logs.FilterMessageSnippet(msg).Len() == 1
 		}
 		It("Should warn when the start settings give seldon", func(ctx SpecContext) {
+			createLegacyUser(ctx, node, "root", "seldon")
 			open(ctx, "seldon")
 			Expect(warned("in the start settings is the old shared default")).
 				To(BeTrue())
 		})
 		It("Should warn when the stored password is seldon", func(ctx SpecContext) {
-			open(ctx, "seldon")
+			createLegacyUser(ctx, node, "root", "seldon")
 			open(ctx, "")
 			Expect(warned("root password is the old shared default")).To(BeTrue())
 		})
@@ -1642,21 +1700,7 @@ var _ = Describe("Layer", func() {
 		"Should log in a user whose password a Core before 0.59 stored",
 		func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
-			alice := userv0.User{Key: uuid.New(), Username: "alice"}
-			hash := MustSucceed(
-				bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost),
-			)
-			Expect(gorp.WrapWriter[string, *ontology.Resource](node.DB).
-				Set(ctx, &ontology.Resource{ID: alice.ResourceID()})).To(Succeed())
-			legacyDB := gorp.Wrap(node.DB.KV(), gorp.WithCodec(msgpack.Codec))
-			Expect(
-				gorp.WrapWriter[userv0.Key, *userv0.User](legacyDB).Set(ctx, &alice),
-			).
-				To(Succeed())
-			Expect(gorp.WrapWriter[string, *authv0.SecureCredentials](legacyDB).Set(
-				ctx,
-				&authv0.SecureCredentials{Username: "alice", Password: hash},
-			)).To(Succeed())
+			alice := createLegacyUser(ctx, node, "alice", "p")
 			layer := MustOpenContext(svclayer.Open(ctx, node))
 			session, _ := MustSucceed2(layer.Auth.LogIn(ctx, auth.Proof{
 				Variant: auth.PasswordProof{
@@ -1671,21 +1715,7 @@ var _ = Describe("Layer", func() {
 		"Should store nothing under a wrong secrets key on the first start after upgrade",
 		func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
-			alice := userv0.User{Key: uuid.New(), Username: "alice"}
-			hash := MustSucceed(
-				bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost),
-			)
-			Expect(gorp.WrapWriter[string, *ontology.Resource](node.DB).
-				Set(ctx, &ontology.Resource{ID: alice.ResourceID()})).To(Succeed())
-			legacyDB := gorp.Wrap(node.DB.KV(), gorp.WithCodec(msgpack.Codec))
-			Expect(
-				gorp.WrapWriter[userv0.Key, *userv0.User](legacyDB).Set(ctx, &alice),
-			).
-				To(Succeed())
-			Expect(gorp.WrapWriter[string, *authv0.SecureCredentials](legacyDB).Set(
-				ctx,
-				&authv0.SecureCredentials{Username: "alice", Password: hash},
-			)).To(Succeed())
+			alice := createLegacyUser(ctx, node, "alice", "p")
 			// the secrets of the Core before the upgrade, under the right key
 			Expect(secret.CheckEncryptionKey(ctx, node.DB, secret.EncryptionKey{1})).
 				To(Succeed())

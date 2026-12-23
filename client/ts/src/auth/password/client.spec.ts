@@ -75,6 +75,18 @@ describe("password", () => {
       ).rejects.toThrow(InvalidCredentialsError);
     });
 
+    it.each([
+      ["short", "a".repeat(14), "Password must be at least 15 characters long"],
+      ["long", "a".repeat(257), "Password must be at most 256 characters long"],
+    ])("should refuse a %s password and never show it", async (_, value, message) => {
+      const err = await createTestClient()
+        .auth.passwords.set({ password: value, currentPassword: "p" })
+        .catch((e: unknown) => e);
+      const { message: text } = errors.fromUnknown(err);
+      expect(text).toContain(message);
+      expect(text).not.toContain(value);
+    });
+
     it("should switch to a new session when setting its own password", async () => {
       const { username } = await createUser();
       const successes: string[] = [];

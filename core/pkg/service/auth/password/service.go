@@ -376,11 +376,11 @@ func (h Hash) check(stored Password) error {
 	)
 }
 
-// Hash hashes plaintext with the current algorithm. It returns a validation error when
-// plaintext is empty.
+// Hash hashes plaintext, a password to set, with the current algorithm. It returns a
+// validation error that names the limit when plaintext breaks a limit of [Plaintext].
 func (s *Service) Hash(plaintext string) (Hash, error) {
-	if plaintext == "" {
-		return Hash{}, errors.Wrap(validate.ErrValidation, "password: required")
+	if err := (Plaintext{Password: plaintext}).Validate(); err != nil {
+		return Hash{}, err
 	}
 	return Hash{value: s.current.hash(plaintext)}, nil
 }

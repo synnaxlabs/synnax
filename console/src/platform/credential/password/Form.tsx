@@ -19,11 +19,22 @@ import { type ReactElement, useEffect, useState } from "react";
 
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
+import { findProblem, RULE } from "@/platform/credential/password/rule";
 import { Modals } from "@/platform/modals";
 import { Session } from "@/session";
 
 /** Receives the result of a change, or null once the user types again. */
 export type MessageHandler = (message: string | null) => void;
+
+interface PasswordHelpProps {
+  problem?: string;
+}
+
+const PasswordHelp = ({ problem }: PasswordHelpProps): ReactElement => (
+  <Input.HelpText variant={problem == null ? undefined : "error"}>
+    {problem ?? RULE}
+  </Input.HelpText>
+);
 
 interface CreateFormProps {
   subject: resource.ID;
@@ -44,6 +55,7 @@ const CreateForm = ({
       onCreate();
     },
   });
+  const problem = findProblem(password);
   Modals.useBusy(create.variant === "loading");
   const handleUsername = (value: string) => {
     setUsername(value);
@@ -62,6 +74,9 @@ const CreateForm = ({
         <Input.Item
           label="Password"
           required
+          showHelpText={false}
+          helpText={problem}
+          status={problem == null ? undefined : "error"}
           className={CSS.BE("credential", "password")}
         >
           <Input.Text value={password} onChange={handlePassword} type="password" />
@@ -70,12 +85,13 @@ const CreateForm = ({
           className={CSS.BE("credential", "action")}
           variant="filled"
           status={status.keepVariants(create.variant, "loading")}
-          disabled={username === "" || password === ""}
+          disabled={username === "" || password === "" || problem != null}
           onClick={() => create.update({ subject, username, password })}
         >
           Create password
         </Button.Button>
       </Flex.Box>
+      <PasswordHelp problem={problem} />
     </>
   );
 };
@@ -151,6 +167,7 @@ const SetForm = ({ subject, onMessage }: SetFormProps): ReactElement => {
       onMessage("Successfully changed password");
     },
   });
+  const problem = findProblem(password);
   Modals.useBusy(set.variant === "loading");
   const handleCurrentPassword = (value: string) => {
     setCurrentPassword(value);
@@ -178,6 +195,9 @@ const SetForm = ({ subject, onMessage }: SetFormProps): ReactElement => {
         <Input.Item
           label="New password"
           required
+          showHelpText={false}
+          helpText={problem}
+          status={problem == null ? undefined : "error"}
           className={CSS.BE("credential", "password")}
         >
           <Input.Text value={password} onChange={handlePassword} type="password" />
@@ -186,12 +206,13 @@ const SetForm = ({ subject, onMessage }: SetFormProps): ReactElement => {
           className={CSS.BE("credential", "action")}
           variant="filled"
           status={status.keepVariants(set.variant, "loading")}
-          disabled={password === ""}
+          disabled={password === "" || problem != null}
           onClick={handleSet}
         >
           Set password
         </Button.Button>
       </Flex.Box>
+      <PasswordHelp problem={problem} />
     </Flex.Box>
   );
 };

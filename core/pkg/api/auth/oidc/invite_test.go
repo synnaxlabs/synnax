@@ -479,6 +479,22 @@ var _ = Describe("OIDC invites", func() {
 			Expect(redeemWithPassword(ctx, "syi_wrong", "dave-"+uuid.New().String())).
 				Error().To(MatchError(auth.ErrInvalidCredentials))
 		})
+		It("Should refuse a short password and keep the invite", func(ctx SpecContext) {
+			token := inviteDave(ctx)
+			username := "dave-" + uuid.New().String()
+			Expect(apiSvc.RedeemInviteWithPassword(
+				requestCtx(ctx),
+				apioidc.RedeemInviteWithPasswordRequest{
+					Token: token,
+					Credentials: auth.Credentials{
+						Username: username,
+						Password: "short",
+					},
+				},
+			)).Error().
+				To(MatchError(ContainSubstring("must be at least 15 characters")))
+			MustSucceed(redeemWithPassword(ctx, token, username))
+		})
 		It("Should refuse a taken username and keep the invite", func(ctx SpecContext) {
 			token := inviteDave(ctx)
 			Expect(redeemWithPassword(ctx, token, bob.Name)).Error().

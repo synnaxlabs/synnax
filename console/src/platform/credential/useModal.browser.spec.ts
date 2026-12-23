@@ -588,6 +588,31 @@ describe("useModal", () => {
     await expectPassword(username, "changed-password");
   });
 
+  it("should hold a new password outside the limits", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const { user: subject } = await createTestUser(client, { role });
+    await openModal(Credential.useModal, {
+      client,
+      params: { subject: user.resourceID(subject.key) },
+    });
+    const disabled = () => findButton("Set password").getAttribute("aria-disabled");
+    await screen.findByText("Use 15 to 256 characters");
+    await type("New password", "a".repeat(14));
+    expect(
+      await screen.findAllByText("Password must be at least 15 characters long"),
+    ).not.toHaveLength(0);
+    expect(disabled()).toBe("true");
+    await type("New password", "a".repeat(257));
+    expect(
+      await screen.findAllByText("Password must be at most 256 characters long"),
+    ).not.toHaveLength(0);
+    expect(disabled()).toBe("true");
+    await type("New password", "a".repeat(15));
+    await vi.waitFor(() => expect(disabled()).not.toBe("true"));
+    expect(screen.queryByText(/^Password must be/)).toBeNull();
+  });
+
   it("should keep a typed password when the username changes", async () => {
     const client = createTestClient();
     const { key: role } = await createEmptyRole(client);

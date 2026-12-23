@@ -362,9 +362,30 @@ var _ = Describe("Service", func() {
 		},
 	)
 	Describe("Hash", func() {
-		It("Should return a validation error for an empty password", func() {
-			Expect(svc.Hash("")).Error().To(MatchError(validate.ErrValidation))
-		})
+		DescribeTable("Should refuse a password outside the limits",
+			func(plaintext, limit string) {
+				Expect(svc.Hash(plaintext)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("password: must be "+limit)),
+				))
+			},
+			Entry("empty", "", "at least 15 characters"),
+			Entry("14 characters", strings.Repeat("a", 14), "at least 15 characters"),
+			Entry(
+				"14 characters of 2 bytes each",
+				strings.Repeat("é", 14),
+				"at least 15 characters",
+			),
+			Entry("257 characters", strings.Repeat("a", 257), "at most 256 characters"),
+		)
+		DescribeTable("Should hash a password at the limits",
+			func(plaintext string) { MustSucceed(svc.Hash(plaintext)) },
+			Entry("15 characters", strings.Repeat("a", 15)),
+			Entry("15 characters of 4 bytes each", strings.Repeat("🔑", 15)),
+			Entry("256 characters", strings.Repeat("a", 256)),
+			Entry("256 characters of 4 bytes each", strings.Repeat("🔑", 256)),
+			Entry("15 spaces", strings.Repeat(" ", 15)),
+		)
 	})
 	Describe("HashProven", func() {
 		credentials := func(password string) auth.PasswordProof {
@@ -373,6 +394,16 @@ var _ = Describe("Service", func() {
 		It("Should reject a wrong proof", func(ctx SpecContext) {
 			Expect(svc.HashProven(ctx, credentials("wrong"), "new")).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
+		})
+		It("Should refuse a short new password after a short stored one proves", func(
+			ctx SpecContext,
+		) {
+			name := uuid.New().String()
+			createHash(ctx, db, subject(), name, pbkdf2SHA256("p"))
+			proven := auth.PasswordProof{Username: name, Password: "p"}
+			Expect(svc.HashProven(ctx, proven, "new")).Error().
+				To(MatchError(ContainSubstring("must be at least 15 characters")))
+			MustSucceed(svc.HashProven(ctx, proven, "the-new-password"))
 		})
 		It("Should return a zero hash for an empty new password", func(
 			ctx SpecContext,

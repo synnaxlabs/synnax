@@ -411,6 +411,13 @@ describe("User.formSchema", () => {
     expect(errorPaths({ username, password: "synnax-password" })).toEqual(["username"]);
   });
 
+  it.each([
+    ["fewer than 15 characters", "a".repeat(14)],
+    ["more than 256 characters", "a".repeat(257)],
+  ])("should report %s in the password on its field", (_, password) => {
+    expect(errorPaths({ username: "ada", password })).toEqual(["password"]);
+  });
+
   it("should report a bad username and a missing password together", () => {
     expect(errorPaths({ username: "bad name" })).toEqual(["password", "username"]);
   });

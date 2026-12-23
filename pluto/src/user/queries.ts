@@ -122,6 +122,7 @@ export const useAvatarSource = avatarQueries.createResultSelector(
   ([a]) => a?.source ?? null,
 );
 
+const passwordZ = auth.password.plaintextZ.shape.password;
 const usernameZ = auth.password.setUsernamePayloadZ.shape.username;
 
 export const formSchema = user.userZ
@@ -139,6 +140,12 @@ export const formSchema = user.userZ
         path: ["password"],
         message: "Password is required",
       });
+    if (password !== "")
+      passwordZ
+        .safeParse(password)
+        .error?.issues.forEach(({ message }) =>
+          ctx.addIssue({ code: "custom", path: ["password"], message }),
+        );
     if (username !== "")
       usernameZ
         .safeParse(username)
