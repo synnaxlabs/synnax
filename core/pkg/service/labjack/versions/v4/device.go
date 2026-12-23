@@ -26,20 +26,24 @@ import (
 
 // MigrateReadConfig lifts a v3 read config to v4. It keys the device by the key that
 // the device cutover gives it, and changes the channels to the ones that the model of
-// the device reads (see ToModel). ctx must carry WithModels or WithFitDeferred.
+// the device reads (see FitReadConfig). ctx must carry WithModels or WithFitDeferred.
 func MigrateReadConfig(ctx context.Context, old v3.ReadConfig) (ReadConfig, error) {
 	cfg, err := autoMigrateReadConfig(ctx, old)
 	if err != nil {
 		return ReadConfig{}, err
 	}
-	model, v, err := modelOf(ctx, cfg.Device)
+	v, err := modelsOf(ctx)
 	if err != nil {
 		return ReadConfig{}, err
 	}
 	if v.deferred {
 		return cfg, nil
 	}
-	for _, loss := range ToModel(&cfg, model) {
+	losses, err := FitReadConfig(ctx, &cfg, v.models)
+	if err != nil {
+		return ReadConfig{}, err
+	}
+	for _, loss := range losses {
 		v.ins.L.Warn(
 			"changed a LabJack read channel to fit the model of its device",
 			zap.Stringer("config", cfg.Key),

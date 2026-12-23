@@ -47,7 +47,7 @@ func WithModels(
 }
 
 // WithFitDeferred returns a copy of ctx that makes MigrateReadConfig leave the channels
-// as they are, for a caller that later fits them with ToModel in the transaction that
+// as they are, for a caller that later calls FitReadConfig in the transaction that
 // stores them.
 func WithFitDeferred(ctx context.Context) context.Context {
 	return context.WithValue(ctx, modelsKey{}, modelsValue{deferred: true})
@@ -56,24 +56,30 @@ func WithFitDeferred(ctx context.Context) context.Context {
 // errNoModels is a defect: a caller ran MigrateReadConfig without WithModels.
 var errNoModels = errors.New("labjack v4: migrating a read config needs WithModels")
 
-// modelOf returns the model of the device with key. A config with no device, or with a
-// device that does not exist, migrates as a T7, the only model with a 10 V range.
-func modelOf(ctx context.Context, key *device.Key) (device.Model, modelsValue, error) {
+// modelsOf returns the value that WithModels or WithFitDeferred put in ctx.
+func modelsOf(ctx context.Context) (modelsValue, error) {
 	v, ok := ctx.Value(modelsKey{}).(modelsValue)
 	if !ok || (v.models == nil && !v.deferred) {
-		return "", modelsValue{}, errNoModels
+		return modelsValue{}, errNoModels
 	}
-	if v.deferred || key == nil {
-		return device.ModelT7, v, nil
+	return v, nil
+}
+
+// FitReadConfig changes c as ToModel does for the model that models gives its device. A
+// config with no device, or with a device that does not exist, is fitted as a T7, the
+// only model with a 10 V range.
+func FitReadConfig(ctx context.Context, c *ReadConfig, models Models) ([]Loss, error) {
+	model := device.ModelT7
+	if c.Device != nil {
+		m, found, err := models(ctx, *c.Device)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			model = m
+		}
 	}
-	model, found, err := v.models(ctx, *key)
-	if err != nil {
-		return "", modelsValue{}, err
-	}
-	if !found {
-		return device.ModelT7, v, nil
-	}
-	return model, v, nil
+	return ToModel(c, model), nil
 }
 
 // Ranges are the analog input ranges of each model, in Volts, widest first. A T4 has

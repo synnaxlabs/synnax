@@ -410,6 +410,31 @@ var _ = Describe("Service", func() {
 			Entry("a typed key", versions.Latest),
 		)
 
+		DescribeTable(
+			"Should fit an import whose device the Core does not hold to a T7",
+			func(ctx SpecContext, version imex.Version, rng, expected float64) {
+				out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, version,
+					msgpack.EncodedJSON{
+						"device":      uuid.New().String(),
+						"stream_rate": 10,
+						"channels": []any{map[string]any{
+							"type": "analog", "key": "ai", "port": "AIN0",
+							"range": rng,
+							"scale": map[string]any{"type": "none"},
+						}},
+					},
+				)).Normalize(ctx, db))
+				Expect(out).ToNot(HaveKey("device"))
+				Expect(out["channels"]).To(ConsistOf(
+					HaveKeyWithValue("range", BeNumerically("==", expected)),
+				))
+			},
+			Entry("a v2 export between ranges", v2.Version, 4.5, 10.0),
+			Entry("a current export between ranges", versions.Latest, 4.5, 10.0),
+			Entry("a current export above the widest range",
+				versions.Latest, 11.0, 10.0),
+		)
+
 		It("Should keep a device that the Core holds on import", func(
 			ctx SpecContext,
 		) {

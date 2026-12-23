@@ -192,15 +192,19 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			UpgradeEntry: fitRead,
 			ReconcileEntry: func(ctx context.Context, tx gorp.Tx, c *ReadConfig) error {
 				v4.ReconcileReadChannels(c.Channels)
-				model, ok, err := s.modelOf(ctx, tx, c.Device)
-				if err != nil || !ok {
+				losses, err := v4.FitReadConfig(ctx, c, s.models(tx))
+				if err != nil {
 					return err
 				}
-				for _, loss := range v4.ToModel(c, model) {
+				dev := zap.Skip()
+				if c.Device != nil {
+					dev = zap.Stringer("device", c.Device)
+				}
+				for _, loss := range losses {
 					cfg.L.Warn(
 						"changed an imported LabJack read channel to fit the model "+
 							"of its device",
-						zap.Stringer("device", *c.Device),
+						dev,
 						zap.String("channel", loss.Channel),
 						zap.String("change", loss.Message),
 					)
