@@ -331,15 +331,21 @@ func (s *Service) openCalculated(
 		}
 	}
 	keep, storedCfg := splitStored(cfg, calcGraph.CalculatedKeys())
+	storedTimes := lo.FilterMap(channels, func(
+		ch channel.Channel,
+		_ int,
+	) (channel.Key, bool) {
+		return ch.Key(), ch.DataType == telem.TimestampT && !keep.Contains(ch.Key())
+	})
 	pc, err := openPacer(ctx, pacerConfig{
-		framer:    s.cfg.Framer,
-		modules:   modules,
-		bases:     sortedBases(calcGraph, bases),
-		keep:      keep,
-		untimed:   set.New(cfg.UntimedKeys...),
-		stored:    set.New(storedCfg.Keys...),
-		bounds:    cfg.Bounds,
-		chunkSize: cfg.ChunkSize,
+		framer:      s.cfg.Framer,
+		modules:     modules,
+		bases:       sortedBases(calcGraph, bases),
+		keep:        keep,
+		untimed:     set.New(cfg.UntimedKeys...),
+		storedTimes: storedTimes,
+		bounds:      cfg.Bounds,
+		chunkSize:   cfg.ChunkSize,
 	})
 	if err != nil {
 		return nil, nil, groupSizes{}, err
