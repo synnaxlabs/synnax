@@ -327,13 +327,17 @@ class OutageCase(TestCase):
         return outage
 
     def check_spool_delivered(self) -> None:
-        """Stops the Driver, then checks that it reported no spooled frame as lost. The
-        Driver reports the result of a drain before it exits, but after the spool is
-        empty. Call it once the Core has the samples of the spool."""
+        """Stops the Driver, then checks that it exited cleanly and reported no spooled
+        frame as lost since its last restart. The Driver reports the result of a drain
+        before a clean exit, but after the spool is empty. Call it once the Core has the
+        samples of the spool."""
         assert self._driver is not None
-        if not self._driver.stop():
+        code = self._driver.stop()
+        if code is None:
             self.fail("The Driver did not stop in time")
-        lines = lost_spooled((self.results_dir / "driver.log").read_bytes())
+        if code != 0:
+            self.fail(f"The Driver exited with code {code}")
+        lines = lost_spooled(self._driver.log())
         if lines:
             self.fail(f"The Driver reported spooled frames as lost: {lines[-1]}")
 

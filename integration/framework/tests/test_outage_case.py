@@ -7,11 +7,18 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import sys
+from pathlib import Path
+from typing import NoReturn
+
 import pytest
 
-from tests.driver.outage_case import lost_spooled
+from framework import drivers
+from framework.models import SynnaxConnection
+from tests.driver.outage_case import OutageCase, lost_spooled
 
 PREFIX = "W1223 03:07:01.159978   32156 rack.cpp:526] "
+LOSS = "Dropped spooled frames. The Core refused 1 spooled frames."
 
 
 class TestLostSpooled:
@@ -38,3 +45,60 @@ class TestLostSpooled:
             "[spool.drainer] retry 1 in 1 s: no space left on device\n"
         )
         assert lost_spooled(log.encode()) == []
+
+
+class _Case(OutageCase):
+    """A case with no conductor, so a failure only raises."""
+
+    def run(self) -> None: ...
+
+    def fail(self, message: str | None = None) -> NoReturn:
+        raise RuntimeError(message)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the fake Driver is a POSIX script")
+class TestCheckSpoolDelivered:
+    @staticmethod
+    def case(tmp_path: Path, script: str) -> OutageCase:
+        """Returns a case whose Driver is a shell script."""
+        binary = tmp_path / "synnax-driver"
+        binary.write_text(f"#!/bin/sh\n{script}\n")
+        binary.chmod(0o755)
+        case = _Case.__new__(_Case)
+        case._driver = drivers.Process(
+            binary=binary,
+            connection=SynnaxConnection(port=9300, username="admin", password="pw"),
+            log_path=tmp_path / "driver.log",
+            stop_timeout=1,
+        )
+        return case
+
+    @pytest.mark.parametrize(
+        ("script", "failure"),
+        [
+            ("exit 3", "exited with code 3"),
+            ("read line; exit 3", "exited with code 3"),
+            ("read line; kill -ABRT $$", "exited with code -6"),
+            ("exec sleep 60", "did not stop in time"),
+            (f"read line; echo '{LOSS}'", "reported spooled frames as lost"),
+        ],
+        ids=["crashed", "failed at stop", "aborted at stop", "killed", "lost"],
+    )
+    def test_fails(self, tmp_path: Path, script: str, failure: str) -> None:
+        """Should fail on a crash, a kill, or a reported loss."""
+        with pytest.raises(RuntimeError, match=failure):
+            self.case(tmp_path, script).check_spool_delivered()
+
+    def test_passes(self, tmp_path: Path) -> None:
+        """Should accept a clean stop with no loss."""
+        self.case(tmp_path, "read line; echo stopped").check_spool_delivered()
+
+    def test_last(self, tmp_path: Path) -> None:
+        """Should judge only the Driver that ran last."""
+        case = self.case(tmp_path, f"read line; echo '{LOSS}'; exit 3")
+        assert case._driver is not None
+        clean = tmp_path / "synnax-driver-next"
+        clean.write_text("#!/bin/sh\nread line\n")
+        clean.chmod(0o755)
+        assert case._driver.restart(clean)
+        case.check_spool_delivered()

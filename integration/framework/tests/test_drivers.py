@@ -27,15 +27,15 @@ import sys
 import time
 
 print(" ".join(sys.argv[1:]), flush=True)
-if os.environ.get("FAKE_DRIVER_EXIT"):
-    sys.exit(0)
+if code := os.environ.get("FAKE_DRIVER_EXIT"):
+    sys.exit(int(code))
 if os.environ.get("FAKE_DRIVER_DEAF"):
     while True:
         time.sleep(0.1)
 for line in sys.stdin:
     if line.strip() == "STOP":
         print("stopped", flush=True)
-        sys.exit(0)
+        sys.exit(int(os.environ.get("FAKE_DRIVER_STOP", "0")))
 """
 
 
@@ -106,8 +106,7 @@ class TestProcess:
         """Should ask the Driver to stop with a STOP line on stdin."""
         log_path = tmp_path / "driver.log"
         process = start(binary, log_path)
-        assert process.stop()
-        assert process._popen.returncode == 0
+        assert process.stop() == 0
         assert "stopped" in log_path.read_text()
 
     def test_kill(
@@ -116,7 +115,7 @@ class TestProcess:
         """Should kill a Driver that does not stop in time."""
         monkeypatch.setenv("FAKE_DRIVER_DEAF", "1")
         process = start(binary, tmp_path / "driver.log", stop_timeout=0.2)
-        assert not process.stop()
+        assert process.stop() is None
         assert process._popen.returncode is not None
         assert process._popen.returncode < 0
 
@@ -124,11 +123,39 @@ class TestProcess:
         self, binary: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Should stop a Driver that already exited."""
-        monkeypatch.setenv("FAKE_DRIVER_EXIT", "1")
+        monkeypatch.setenv("FAKE_DRIVER_EXIT", "0")
         process = start(binary, tmp_path / "driver.log")
         process._popen.wait()
-        process.stop()
-        assert process._popen.returncode == 0
+        assert process.stop() == 0
+
+    def test_crashed(
+        self, binary: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should return the exit code of a Driver that crashed before the stop."""
+        monkeypatch.setenv("FAKE_DRIVER_EXIT", "3")
+        process = start(binary, tmp_path / "driver.log")
+        process._popen.wait()
+        assert process.stop() == 3
+
+    def test_crashed_at_stop(
+        self, binary: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should return the exit code of a Driver that crashes at the stop."""
+        monkeypatch.setenv("FAKE_DRIVER_STOP", "3")
+        process = start(binary, tmp_path / "driver.log")
+        assert process.stop() == 3
+
+    def test_crashed_before_restart(
+        self, binary: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should return the exit code and the output of only the last Driver."""
+        monkeypatch.setenv("FAKE_DRIVER_STOP", "3")
+        process = start(binary, tmp_path / "driver.log")
+        monkeypatch.delenv("FAKE_DRIVER_STOP")
+        assert process.restart()
+        assert process.stop() == 0
+        lines = process.log().decode().splitlines()
+        assert [line.split()[0] for line in lines] == ["start", "stopped"]
 
     def test_outage(self, binary: Path, tmp_path: Path) -> None:
         """Should write the outage settings into the config file."""
