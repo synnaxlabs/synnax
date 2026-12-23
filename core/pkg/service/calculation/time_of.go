@@ -43,8 +43,7 @@ func (w Writer) CreateTimeOf(
 
 // TimesOf returns the calculated channels of the times of the samples of source, as
 // CreateTimeOf creates one, in key order. It returns an error wrapping
-// query.ErrNotFound
-// when source does not exist.
+// query.ErrNotFound when source does not exist.
 func (s *Service) TimesOf(
 	ctx context.Context,
 	snap gorp.Snapshot,

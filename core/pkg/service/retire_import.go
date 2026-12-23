@@ -335,7 +335,8 @@ func (i indexImport) plan(
 	source, found := ch.Source(nil)
 	if !found {
 		return importPlan{
-			problem: "You can read none of the channels that had its times.",
+			problem: "No channel that had its times is left that the import may read. " +
+				"Pick a channel in the imported record.",
 		}, nil
 	}
 	p := importPlan{source: source.Key}
@@ -354,12 +355,12 @@ func (i indexImport) plan(
 	}
 	if !allows(access.ActionCreate, channel.ResourceID(0)) ||
 		!allows(access.ActionCreate, calculation.ResourceID(calculation.Key{})) {
-		p.problem = "To read its times, the import must create a calculated channel, " +
-			"and you may not create channels and calculations."
+		p.problem = "The import needs the right to create channels and calculations " +
+			"to make a channel of its times. Import the file again with that right."
 	} else if g := p.place.Group; g != nil &&
 		!allows(access.ActionUpdate, group.ResourceID(*g)) {
-		p.problem = "To read its times, the import must create a calculated channel " +
-			"in the folder of that channel, and you may not change the folder."
+		p.problem = "The import needs the right to change its folder to make a " +
+			"channel of its times there. Import the file again with that right."
 	}
 	return p, nil
 }

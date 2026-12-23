@@ -455,7 +455,8 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 			Expect(warnings(ctx)).To(BeEmpty())
 		})
 
-		DescribeTable("Should import without the link and warn when a person may not",
+		DescribeTable(
+			"Should import without the link and warn when a person may not",
 			func(ctx SpecContext, why string, needs ...need) {
 				id := importAs(ctx, needs...)
 				links := linksOf(ctx, id)
@@ -470,22 +471,24 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 					),
 				)))
 			},
-			Entry("create channels", "you may not create channels and calculations",
+			Entry("create channels", "the right to create channels and calculations",
 				need{access.ActionCreate, []resource.ID{anyCalculation}},
 				need{access.ActionUpdate, []resource.ID{anyFolder}},
 			),
 			Entry("create channels but one named channel",
-				"you may not create channels and calculations",
+				"the right to create channels and calculations",
 				need{access.ActionCreate, []resource.ID{
 					{Type: resource.TypeChannel, Key: "1048583"}, anyCalculation,
 				}},
 				need{access.ActionUpdate, []resource.ID{anyFolder}},
 			),
-			Entry("create calculations", "you may not create channels and calculations",
+			Entry(
+				"create calculations",
+				"the right to create channels and calculations",
 				need{access.ActionCreate, []resource.ID{anyChannel}},
 				need{access.ActionUpdate, []resource.ID{anyFolder}},
 			),
-			Entry("change the folder", "you may not change the folder",
+			Entry("change the folder", "the right to change its folder",
 				need{access.ActionCreate, []resource.ID{anyChannel, anyCalculation}},
 			),
 		)
