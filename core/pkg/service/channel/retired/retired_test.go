@@ -575,6 +575,7 @@ var _ = Describe("Convert", func() {
 		Expect(res.Extra).To(BeEmpty())
 		Expect(res.Stops).To(ConsistOf(SatisfyAll(
 			HaveField("Line", 6),
+			HaveField("Read", false),
 			HaveField("Writes", ConsistOf(HaveField("Path", "ai_0"))),
 		)))
 	})
@@ -597,6 +598,7 @@ var _ = Describe("Convert", func() {
 		res := MustSucceed(retired.Convert(ctx, program(text), facts()))
 		Expect(res.Program.Sources[0].Text).To(Equal(text))
 		Expect(res.Extra).To(BeEmpty())
+		Expect(res.Stops).To(HaveExactElements(HaveField("Read", true)))
 		Expect(retired.Description(res)).To(Equal(
 			"`daq_time` is gone. Change line 5, for example to `time.of('rig.ai 1')`.",
 		))
@@ -652,7 +654,7 @@ var _ = Describe("Convert", func() {
 			"a read that no replacement fits",
 			"func f(c chan i64 ns) {\n    stamp_in = c\n}\n\ntrig -> f(c=daq_time)",
 			"func f(c chan i64 ns) {\n    stamp_in = c\n}\n\ntrig -> f(c=daq_time)",
-			"",
+			"It reads `daq_time`, which now only shows the time of `rig.ai 1`.",
 		),
 		Entry("a write beside its data",
 			"stamp_in -> daq_time\ntrig -> ai_0", "stamp_in -> daq_time\ntrig -> ai_0",
