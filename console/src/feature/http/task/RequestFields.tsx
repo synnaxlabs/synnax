@@ -226,10 +226,10 @@ export interface RequestFieldsProps {
  * method, the path, and each name edit the message in its ICD, and each value edits a
  * binding of the write. A typed header or query parameter is an open parameter of the
  * message, with no default, and a binding of its value. Another write of the message
- * that gives it no value does not send it. A paste of a cURL command into the path fills
- * in the request. A message that follows its request by name,
- * and each reply of it that does, takes the new name of an edit. Renders nothing until
- * the form of the ICD opens.
+ * that gives it no value does not send it. A paste of a cURL command into the path
+ * fills in the request. A message that follows its request by name, and each reply of
+ * it that does, takes the new name of an edit. Renders nothing until the form of the
+ * ICD opens.
  */
 export const RequestFields = ({
   server,
