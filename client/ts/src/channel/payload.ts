@@ -81,6 +81,13 @@ export const recordLookup = (text: string): Lookup => {
 /** The lowest key that a channel can have: a key holds its Core above 20 bits. */
 export const MIN_KEY = 2 ** 20;
 
+/**
+ * @returns true when the clock of a series is a calculation's own, which is no channel.
+ * Such a clock gives each stamp one sample.
+ */
+export const isCalculationClock = (clock: number): boolean =>
+  clock > 0 && clock < MIN_KEY;
+
 /** @returns the lookup of each channel of params, in order. A payload gives its key. */
 export const lookups = (params: Params): Lookup[] =>
   array.toArray(params).map((p) => (typeof p === "object" ? p.key : p));

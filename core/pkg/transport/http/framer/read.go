@@ -65,7 +65,7 @@ func (e frameEncoder) EncodeStream(ctx context.Context, w io.Writer, value any) 
 		return err
 	}
 	keys, dataTypes := keysAndDataTypes(res.Channels)
-	iter, err := openRanges(ctx, res, keys, res.TimeRanges, nil)
+	iter, err := openRanges(ctx, res, keys, res.TimeRanges, nil, res.Contiguous)
 	if err != nil {
 		return err
 	}
@@ -112,17 +112,19 @@ type rangeIterator struct {
 }
 
 // openRanges opens an iterator over keys that reads ranges, which holds at least one
-// range, and reads the keys of untimed with no time. Its errors name their channels
-// through res.Name. The caller must close it.
+// range, and reads the keys of untimed with no time. contiguous is as in the config of
+// the iterator. Its errors name their channels through res.Name. The caller must close
+// it.
 func openRanges(
 	ctx context.Context,
 	res ReadResponse,
 	keys channel.Keys,
 	ranges []telem.TimeRange,
 	untimed channel.Keys,
+	contiguous bool,
 ) (*rangeIterator, error) {
 	name := func(err error) error { return res.Name(ctx, err) }
-	iter, err := res.OpenIterator(ctx, keys, ranges[0], untimed)
+	iter, err := res.OpenIterator(ctx, keys, ranges[0], untimed, contiguous)
 	if err != nil {
 		return nil, name(err)
 	}
@@ -356,7 +358,7 @@ func openColumns(ctx context.Context, res ReadResponse, columns []*column) error
 		if c.stamps {
 			untimed = nil
 		}
-		iter, err := openRanges(ctx, res, keys, r, untimed)
+		iter, err := openRanges(ctx, res, keys, r, untimed, true)
 		if err != nil {
 			return errors.Combine(err, closeColumns(columns))
 		}
@@ -391,7 +393,14 @@ func rowRanges(
 		last   = make(map[channel.Key]telem.TimeStamp, len(indexes))
 	)
 	for _, index := range indexes {
-		iter, err := openRanges(ctx, res, channel.Keys{index}, res.TimeRanges, nil)
+		iter, err := openRanges(
+			ctx,
+			res,
+			channel.Keys{index},
+			res.TimeRanges,
+			nil,
+			true,
+		)
 		if err != nil {
 			return nil, err
 		}

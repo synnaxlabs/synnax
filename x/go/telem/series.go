@@ -469,19 +469,6 @@ func (m MultiSeries) AlignmentBounds() AlignmentBounds {
 	}
 }
 
-// TimeRange returns the time range of the MultiSeries, where the start time is the
-// start time of the first series, and the end time is the end time of the last series.
-// The start time is inclusive and the end time is exclusive.
-func (m MultiSeries) TimeRange() TimeRange {
-	if len(m.Series) != 0 {
-		return TimeRange{
-			Start: m.Series[0].TimeRange.Start,
-			End:   m.Series[len(m.Series)-1].TimeRange.End,
-		}
-	}
-	return TimeRangeZero
-}
-
 // Append appends a series of any data type to the MultiSeries.
 func (m MultiSeries) Append(series Series) MultiSeries {
 	m.Series = append(m.Series, series)
@@ -491,34 +478,4 @@ func (m MultiSeries) Append(series Series) MultiSeries {
 // Len returns the aggregate length of all series in the MultiSeries.
 func (m MultiSeries) Len() int64 {
 	return lo.SumBy(m.Series, func(s Series) int64 { return s.Len() })
-}
-
-// dataType returns the data type of the multi series, or the empty data type when it
-// is empty. It panics when the series hold different data types.
-func (m MultiSeries) dataType() DataType {
-	if len(m.Series) == 0 {
-		return ""
-	}
-	dt := m.Series[0].DataType
-	for _, s := range m.Series[1:] {
-		if s.DataType != dt {
-			panic(fmt.Sprintf("multi series holds both %v and %v", dt, s.DataType))
-		}
-	}
-	return dt
-}
-
-// Data returns a byte slice containing the aggregated data of all series in the
-// MultiSeries. It allocates a new byte slice, and is computationally expensive. It
-// panics when the series hold different data types.
-func (m MultiSeries) Data() []byte {
-	if len(m.Series) == 0 {
-		return nil
-	}
-	m.dataType()
-	data := make([]byte, 0, m.Len())
-	for _, s := range m.Series {
-		data = append(data, s.Data...)
-	}
-	return data
 }

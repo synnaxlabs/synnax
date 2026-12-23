@@ -197,6 +197,34 @@ var _ = Describe("ToText", func() {
 			),
 			"sensor -> gt(b=10.5) -> select() -> armed\n",
 		),
+		Entry("a float param too large for an integer literal",
+			flow(
+				[]graph.Edge{
+					edge("a", "output", "b", "a"),
+					edge("b", "output", "c", "output"),
+					edge("c", "true", "d", "input"),
+				},
+				nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 1}},
+				nodeSpec{key: "b", typ: "gt", cfg: map[string]any{"b": 1e21}},
+				nodeSpec{key: "c", typ: "select"},
+				nodeSpec{key: "d", typ: "write", cfg: map[string]any{"channel": 4}},
+			),
+			"sensor -> gt(b=1000000000000000000000.0) -> select() -> armed\n",
+		),
+		Entry("a float param too large for a signed integer literal",
+			flow(
+				[]graph.Edge{
+					edge("a", "output", "b", "a"),
+					edge("b", "output", "c", "output"),
+					edge("c", "true", "d", "input"),
+				},
+				nodeSpec{key: "a", typ: "on", cfg: map[string]any{"channel": 1}},
+				nodeSpec{key: "b", typ: "gt", cfg: map[string]any{"b": 1e19}},
+				nodeSpec{key: "c", typ: "select"},
+				nodeSpec{key: "d", typ: "write", cfg: map[string]any{"channel": 4}},
+			),
+			"sensor -> gt(b=10000000000000000000.0) -> select() -> armed\n",
+		),
 		Entry("a function of the graph",
 			func() graph.Graph {
 				g := flow(
