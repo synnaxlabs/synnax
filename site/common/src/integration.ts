@@ -12,7 +12,7 @@ import path from "node:path";
 import { type Layer, layers, lyraLayers } from "@synnaxlabs/vite-plugin";
 import type { AstroIntegration, AstroUserConfig, HookParameters } from "astro";
 
-import { fix, type Scheme } from "./scheme/scheme";
+import { fix, type Scheme } from "./scheme/scheme.ts";
 
 const ROUTES = ["favicon.ico", "favicon.svg", "robots.txt"];
 

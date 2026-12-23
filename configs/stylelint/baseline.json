@@ -230,7 +230,6 @@
       "lyra-tag"
     ],
     "site/www/src/components/Header.astro": ["lyra-btn", "lyra-btn--text", "lyra-icon"],
-    "site/www/src/components/blog/OneBillionRowsTile.astro": ["lyra-text--h1"],
     "site/www/src/components/contact/Contact.astro": ["lyra-btn--filled"],
     "site/www/src/styles/base.css": ["lyra-btn"]
   },
@@ -272,8 +271,6 @@
     "site/foundation/src/components/Header.astro",
     "site/www/src/components/Header.astro",
     "site/www/src/components/automate/Automate.astro",
-    "site/www/src/components/blog/ArcTile.astro",
-    "site/www/src/components/blog/OneBillionRowsTile.astro",
     "site/www/src/components/company/Company.astro",
     "site/www/src/components/contact/Contact.astro",
     "site/www/src/components/hero/Hero.astro",

@@ -1,6 +1,7 @@
 {
   "extends": "@synnaxlabs/tsconfig/base.json",
   "compilerOptions": {
+    "allowImportingTsExtensions": true,
     "types": ["react"]
   },
   "include": ["src/**/*", "eslint.config.ts", "stylelint.config.js", "vitest.config.ts"]
