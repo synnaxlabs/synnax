@@ -22,8 +22,9 @@ import (
 )
 
 // OpenIterator opens an iterator over the channels of cfg. A channel that holds no
-// sample reads nothing until the first seek or SetBounds after a commit of it. It
-// returns ErrChannelNotFound for a channel whose delete has not finished, also while a
+// sample in the bounds can read nothing until the first seek or SetBounds after a
+// commit of it. It returns ErrChannelNotFound for a channel whose delete has not
+// finished, also while a
 // writer still holds its files.
 func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 	db.guard.check()

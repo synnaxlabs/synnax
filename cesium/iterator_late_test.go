@@ -177,6 +177,30 @@ var _ = Describe("Late keys of a read", func() {
 		},
 	)
 
+	// seekInFirstWrite seeks iter while w writes fr, when the first key of fr has its
+	// new
+	// segment and the second has none yet. It then ends the write and commits it.
+	seekInFirstWrite := func(
+		ctx context.Context,
+		gate *opGateFS,
+		w *cesium.Writer,
+		fr cesium.Frame,
+		iter *cesium.Iterator,
+	) {
+		GinkgoHelper()
+		gate.arm("create", ".seg")
+		written := make(chan error, 1)
+		go func() {
+			_, _, err := w.Write(ctx, fr, nil)
+			written <- err
+		}()
+		Eventually(gate.waiting).Should(Receive())
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		close(gate.release)
+		Eventually(written).Should(Receive(Succeed()))
+		MustSucceed2(w.Commit(ctx, nil))
+	}
+
 	// The read takes its late keys in order and logs each one. The hook commits the
 	// first samples of idx and data after the read looked at idx and before it looks at
 	// data.
@@ -240,18 +264,7 @@ var _ = Describe("Late keys of a read", func() {
 			store(ctx, 10, otherIdx, other)
 			iter := read(idx, data, other)
 			w := open(ctx, 10, idx, data)
-			// The first key of the frame has its segment, and the second has none yet.
-			gate.arm("create", ".seg")
-			written := make(chan error, 1)
-			go func() {
-				_, _, err := w.Write(ctx, frame(), nil)
-				written <- err
-			}()
-			Eventually(gate.waiting).Should(Receive())
-			Expect(iter.SeekFirst(ctx)).To(BeTrue())
-			close(gate.release)
-			Eventually(written).Should(Receive(Succeed()))
-			MustSucceed2(w.Commit(ctx, nil))
+			seekInFirstWrite(ctx, gate, w, frame(), iter)
 			Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
 			Expect(valuesOf(iter, other)).To(Equal([]int64{10, 11}))
 			Expect(iter.Value().Get(data).Len()).To(Equal(iter.Value().Get(idx).Len()))
@@ -272,6 +285,55 @@ var _ = Describe("Late keys of a read", func() {
 			})
 		}),
 	)
+
+	It("Should take a key and its index of a part together when a seek after the part "+
+		"comes between their new segments", func(ctx SpecContext) {
+		r := createPartRoot(ctx)
+		r.close(ctx)
+		gate := newOpGateFS(r.disk)
+		r.FS = gate
+		// The reopen drops the Reads of both keys, whose samples only the part holds.
+		r.open(ctx)
+		db = r.db
+		iter := DeferClose(MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Channels: []cesium.ChannelKey{1, 2, 3},
+			Bounds: telem.TimeRange{
+				Start: 15 * telem.SecondTS,
+				End:   telem.TimeStampMax,
+			},
+		})))
+		w := open(ctx, 20, 1, 2)
+		seekInFirstWrite(ctx, gate, w, telem.MultiFrame(
+			[]cesium.ChannelKey{1, 2},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(20, 21), telem.NewSeriesV[int64](20, 21),
+			},
+		), iter)
+		Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+		Expect(iter.Value().Get(2).Len()).To(Equal(iter.Value().Get(1).Len()))
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+		Expect(iter.Value().Get(1).Len()).To(BeEquivalentTo(2))
+		Expect(valuesOf(iter, 2)).To(Equal([]int64{20, 21}))
+		Expect(w.Close(ctx)).To(Succeed())
+	})
+
+	It("Should read a late key whose only sample is at the first stamp", func(
+		ctx SpecContext,
+	) {
+		iter := read(idx, data)
+		w := open(ctx, 0, idx, data)
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(
+			[]cesium.ChannelKey{idx, data},
+			[]telem.Series{telem.NewSeriesSecondsTSV(0), telem.NewSeriesV[int64](7)},
+		), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+		Expect(iter.Value().Get(idx).Len()).To(BeEquivalentTo(1))
+		Expect(valuesOf(iter, data)).To(Equal([]int64{7}))
+		Expect(w.Close(ctx)).To(Succeed())
+	})
 
 	It("Should read each late key in a read on more clocks than its open scans", func(
 		ctx SpecContext,
