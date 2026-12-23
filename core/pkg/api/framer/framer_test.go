@@ -28,6 +28,7 @@ import (
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -925,6 +926,49 @@ var _ = Describe("Framer", func() {
 			Expect(res.Clocks).To(HaveLen(1))
 			return res.Clocks[0]
 		}
+
+		DescribeTable(
+			"Should list only an open writer that saves data",
+			func(ctx SpecContext, virtual bool, mode svcframer.WriterMode, listed bool) {
+				c := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+					Virtual:  virtual,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Channel.NewWriter(tx).Create(ctx, &c)
+				})).To(Succeed())
+				entry := installation.Activity{
+					Type: installation.ActivityTypeWriter,
+					Name: c.Name + " writer",
+				}
+				client, server := newStreams(ctx)
+				done := make(chan error, 1)
+				go func() { done <- apiSvc.Write(rootCtx(ctx), server) }()
+				Expect(client.Send(apiframer.WriterRequest{
+					Config: apiframer.WriterConfig{
+						Keys:           channel.Keys{c.Key()},
+						Start:          telem.SecondTS,
+						ControlSubject: control.Subject{Key: c.Name, Name: entry.Name},
+						Mode:           mode,
+					},
+				})).To(Succeed())
+				Expect(client.Receive()).
+					To(HaveField("Command", svcframer.WriterCommandOpen))
+				want := Not(ContainElement(entry))
+				if listed {
+					want = ContainElement(entry)
+				}
+				Expect(svc.Activity.Retrieve(ctx)).To(want)
+				Expect(client.CloseSend()).To(Succeed())
+				Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
+				Expect(svc.Activity.Retrieve(ctx)).ToNot(ContainElement(entry))
+			},
+			Entry("on a stored channel", false, svcframer.WriterMode(0), true),
+			Entry("that only persists", false, svcframer.WriterModePersistOnly, true),
+			Entry("that only streams", false, svcframer.WriterModeStreamOnly, false),
+			Entry("on a virtual channel", true, svcframer.WriterMode(0), false),
+		)
 
 		It("Should acknowledge a commit", func(ctx SpecContext) {
 			data := createStored(ctx, telem.Float32T)

@@ -27,6 +27,7 @@ import (
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/activity"
 	svcauth "github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
@@ -124,6 +125,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Task *task.Service
+	// Activity lists the open writers that save data.
+	//
+	// [REQUIRED]
+	Activity *activity.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -144,6 +149,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Rack = override.Nil(c.Rack, other.Rack)
 	c.Namer = override.Nil(c.Namer, other.Namer)
 	c.Task = override.Nil(c.Task, other.Task)
+	c.Activity = override.Nil(c.Activity, other.Activity)
 	return c
 }
 
@@ -162,6 +168,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("rack", c.Rack)
 	v.NotNil("namer", c.Namer)
 	v.NotNil("task", c.Task)
+	v.NotNil("activity", c.Activity)
 	return v.Error()
 }
 
@@ -179,6 +186,7 @@ type Service struct {
 	rack        *rack.Service
 	namer       *apichannel.Namer
 	task        *task.Service
+	activity    *activity.Service
 	// commandChannel is the key of the task command channel.
 	commandChannel channel.Key
 	alamos.Instrumentation
@@ -204,6 +212,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		rack:            cfg.Rack,
 		namer:           cfg.Namer,
 		task:            cfg.Task,
+		activity:        cfg.Activity,
 		commandChannel:  cfg.Task.CommandChannelKey(),
 	}, nil
 }
@@ -847,10 +856,11 @@ func (s *Service) Write(ctx context.Context, stream WriterStream) error {
 
 	// The pipeline runs on its own context, which holds no subject.
 	subject := auth.GetSubject(ctx)
-	w, err := s.openWriter(sCtx, subject, auth.GetSession(ctx), stream)
+	w, endActivity, err := s.openWriter(sCtx, subject, auth.GetSession(ctx), stream)
 	if err != nil {
 		return err
 	}
+	defer endActivity()
 
 	receiver := &freightfluence.TransformReceiver[framer.WriterRequest, WriterRequest]{
 		Receiver: stream,
@@ -926,18 +936,20 @@ func (s *Service) translateWriterResponse(
 	}, true, nil
 }
 
+// openWriter opens a writer from the first request of stream. The caller must call
+// endActivity once the writer closes.
 func (s *Service) openWriter(
 	ctx context.Context,
 	subject resource.ID,
 	session svcauth.Session,
 	stream WriterStream,
-) (framer.StreamWriter, error) {
+) (_ framer.StreamWriter, endActivity func(), err error) {
 	req, err := stream.Receive()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if req.Command != WriterCommandOpen {
-		return nil, errors.Wrapf(
+		return nil, nil, errors.Wrapf(
 			validate.ErrValidation,
 			"the first writer request must be an open command, not %s",
 			req.Command,
@@ -970,12 +982,12 @@ func (s *Service) openWriter(
 			Objects: framer.ResourceIDs(channel.Keys{req.Config.TimeOf}),
 		})
 	}); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if req.Config.ControlSubject.Name == "" {
 		req.Config.ControlSubject.Name, err = s.principalName(ctx, session)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 
@@ -1004,9 +1016,14 @@ func (s *Service) openWriter(
 		// The errors of the time that an open declares name channels as frame errors
 		// do. The errors of other opens keep their keys.
 		if len(cfg.TimeGroups) > 0 || cfg.TimeOf != 0 || req.Config.ArrivalTimed {
-			return nil, s.namer.Name(ctx, subject, err)
+			return nil, nil, s.namer.Name(ctx, subject, err)
 		}
-		return nil, err
+		return nil, nil, err
+	}
+	// Storage picks a clock only for a channel that it stores.
+	endActivity = func() {}
+	if cfg.Mode != framer.WriterModeStreamOnly && len(picked) > 0 {
+		endActivity = s.activity.OpenWriter(ctx, subject, cfg.ControlSubject)
 	}
 	replied := replyClocks(channels, picked)
 	if len(cfg.TimeGroups) > 0 {
@@ -1019,9 +1036,10 @@ func (s *Service) openWriter(
 		Err:     errors.Payload{Type: errors.TypeNil},
 		Clocks:  replied,
 	}); err != nil {
-		return nil, errors.Combine(err, release(w))
+		endActivity()
+		return nil, nil, errors.Combine(err, release(w))
 	}
-	return w, nil
+	return w, endActivity, nil
 }
 
 // release frees what an opened segment owns when the segment will never join a

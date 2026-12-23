@@ -135,6 +135,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Password:    svc.Password,
 		Rack:        svc.Rack,
 		Task:        svc.Task,
+		Activity:    svc.Activity,
 	}))
 	Expect(svc.User.NewRetrieve().
 		Where(user.MatchRootUser(true)).

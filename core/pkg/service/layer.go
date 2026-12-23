@@ -39,6 +39,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/activity"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
@@ -394,6 +395,8 @@ type Layer struct {
 	WebSocket *websocket.Service
 	// TaskStopper stops running tasks ahead of a delete.
 	TaskStopper *task.Stopper
+	// Activity finds what a stop of the Core interrupts.
+	Activity *activity.Service
 	// ArcTask owns the stored configuration records of the arc task type.
 	ArcTask *arctask.Service
 	// RackTask owns the stored configuration records of the rack_status task type.
@@ -1567,6 +1570,14 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Task:   l.Task,
 		Status: l.Status,
 		Framer: l.Framer,
+	}); !ok(err, nil) {
+		return nil, err
+	}
+	if l.Activity, err = activity.NewService(activity.ServiceConfig{
+		Instrumentation: cfg.Child("activity"),
+		DB:              cfg.Distribution.DB,
+		Task:            l.Task,
+		Status:          l.Status,
 	}); !ok(err, nil) {
 		return nil, err
 	}
