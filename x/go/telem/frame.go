@@ -136,8 +136,7 @@ func (f Frame[K]) SeriesSlice() []Series {
 // RawSeries returns the raw slice of series in the frame. This includes any series that
 // have been filtered out by KeepKeys or ExcludeKeys. To check whether an index in this
 // slice has been filtered out, use ShouldExcludeRaw. Use it only on
-// performance-critical paths where the closures that Series and SeriesI allocate cost
-// too much.
+// performance-critical paths where the closure that Series allocates costs too much.
 //
 // It is not safe to modify the contents of the returned slice.
 func (f Frame[K]) RawSeries() []Series { return f.series }

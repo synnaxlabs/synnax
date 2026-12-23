@@ -32,7 +32,7 @@ import (
 //
 // The first error breaks the writer: every later call returns that error, and Close
 // returns it after it releases the writer. The end of ctx in a wait for stamps does not
-// break it.
+// break it, and neither does a LateError.
 type Writer struct {
 	// lock guards the writer against a Handoff and a SyncClock of another session. The
 	// groups share it.
