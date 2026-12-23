@@ -98,7 +98,7 @@ def assign_keys(records: Iterable[_Keyed]) -> None:
 
 class Task:
     key: Key
-    rack: rack_.Key
+    rack: rack_.Key | None
     name: str
     type: str
     config: Mapping[str, object]
@@ -110,7 +110,7 @@ class Task:
         self,
         *,
         key: Key | None = None,
-        rack: rack_.Key = 0,
+        rack: rack_.Key | None = None,
         name: str = "",
         type: str = "",
         config: Mapping[str, object] | None = None,
@@ -209,7 +209,7 @@ class Task:
         :raises RuntimeError: If the rack of the task reports that its Driver is down
         while the command waits.
         """
-        rack_ids = [rack_.resource_id(self.rack)] if self.rack != 0 else []
+        rack_ids = [rack_.resource_id(self.rack)] if self.rack is not None else []
         [status] = _execute_commands_sync(
             self._frame_client,
             [self._command(type_, args)],
@@ -512,7 +512,7 @@ class Client:
         name: str,
         type: str = "",
         config: Mapping[str, object] | BaseModel | None = None,
-        rack: rack_.Key = 0,
+        rack: rack_.Key | None = None,
     ) -> Task: ...
 
     @overload
@@ -529,7 +529,7 @@ class Client:
         name: str = "",
         type: str = "",
         config: Mapping[str, object] | BaseModel | None = None,
-        rack: rack_.Key = 0,
+        rack: rack_.Key | None = None,
     ) -> Task | list[Task]:
         is_single = True
         json_config: dict[str, JsonValue] = (
@@ -560,10 +560,12 @@ class Client:
         return res.tasks
 
     @deprecate_positional("rack")
-    def maybe_assign_def_rack(self, pld: Payload, *, rack: rack_.Key = 0) -> Payload:
-        if pld.rack != 0:
+    def maybe_assign_def_rack(
+        self, pld: Payload, *, rack: rack_.Key | None = None
+    ) -> Payload:
+        if pld.rack is not None:
             return pld
-        if rack == 0:
+        if rack is None:
             prefix = pld.type.split("_", 1)[0]
             if not _is_integration(prefix):
                 raise NotFoundError(f"No embedded rack runs the {prefix} integration")
@@ -597,9 +599,14 @@ class Client:
             created = self._exec_create(_CreateRequest(tasks=[pld]))
             task.set_internal(self.sugar(created)[0])
             return task
+        rack_action = (
+            actions_gen.remove(actions_gen.RemovePayload(path=[], key="rack"))
+            if pld.rack is None
+            else actions_gen.set(actions_gen.SetPayload(path=["rack"], value=pld.rack))
+        )
         actions: list[actions_gen.Action] = [
             actions_gen.set(actions_gen.SetPayload(path=["name"], value=pld.name)),
-            actions_gen.set(actions_gen.SetPayload(path=["rack"], value=pld.rack)),
+            rack_action,
             actions_gen.set(actions_gen.SetPayload(path=["config"], value=pld.config)),
         ]
         req = _DispatchRequest(key=pld.key, actions=actions)
@@ -660,7 +667,7 @@ class Client:
                 raise NotFoundError(
                     f"no tasks with keys {', '.join(str(k) for k in missing)}"
                 )
-            racks = dict.fromkeys(t.rack for t in stored if t.rack != 0)
+            racks = dict.fromkeys(t.rack for t in stored if t.rack is not None)
             rack_ids = [rack_.resource_id(r) for r in racks]
         return _execute_commands_sync(
             self._frame_client,
@@ -717,6 +724,7 @@ class Client:
         name: filter.StringInput = ...,
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
+        on_rack: bool = ...,
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
         icds: UUID | list[UUID] = ...,
@@ -737,6 +745,7 @@ class Client:
         name: str,
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
+        on_rack: bool = ...,
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
         icds: UUID | list[UUID] = ...,
@@ -757,6 +766,7 @@ class Client:
         name: filter.StringInput = ...,
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
+        on_rack: bool = ...,
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
         icds: UUID | list[UUID] = ...,
@@ -780,6 +790,7 @@ class Client:
         name: list[str] | filter.StringDict | filter.String = ...,
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
+        on_rack: bool = ...,
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
         icds: UUID | list[UUID] = ...,
@@ -824,6 +835,8 @@ class Client:
         :param name: Keeps tasks with this name.
         :param type: Keeps tasks of this type.
         :param rack: Keeps tasks on this rack.
+        :param on_rack: Keeps only tasks on a rack when true, or only drafts on no rack
+            when false.
         :param internal: Keeps only internal tasks when true, or only user tasks when
             false.
         :param arcs: Keeps the tasks that run any of these Arcs.

@@ -9,5 +9,6 @@
 
 export * from "@/app/settings/Button";
 export * from "@/app/settings/commands";
+export * from "@/app/settings/MenuItems";
 export * from "@/app/settings/Splash";
 export * from "@/app/settings/tab";

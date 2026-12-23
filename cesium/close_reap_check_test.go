@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xerrors "github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -55,8 +56,13 @@ func (f reapRemoveFS) Remove(name string) error {
 // reapSegs returns the names of the segment files of key in fs.
 func reapSegs(fs xfs.FS, key cesium.ChannelKey) []string {
 	GinkgoHelper()
+	// The orphan pass of an Open removes the directory of a key that keeps no data.
+	dir := strconv.Itoa(int(key))
+	if !MustSucceed(fs.Exists(dir)) {
+		return nil
+	}
 	var out []string
-	for _, info := range MustSucceed(fs.List(strconv.Itoa(int(key)))) {
+	for _, info := range MustSucceed(fs.List(dir)) {
 		if strings.HasSuffix(info.Name(), ".seg") {
 			out = append(out, info.Name())
 		}
@@ -94,7 +100,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 			gone := GenerateChannelKey()
 			hold := removeHoldFS{
 				FS:      e.mem,
-				name:    strconv.Itoa(int(gone)) + "/channel",
+				name:    strconv.Itoa(int(gone)),
 				err:     xerrors.New("the held removal failed"),
 				held:    new(atomic.Bool),
 				entered: make(chan struct{}, 1),
@@ -109,8 +115,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 			e.db = MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(fs),
-				cesium.WithPointerLog(),
+				cesium.WithFS(fs), heldIdentity(fs),
 				cesium.WithLogFileSize(minLogFileSize),
 				cesium.WithErrorHandler(handler),
 			))
@@ -118,19 +123,34 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 			runCtx, e.cancelRun = context.WithCancel(ctx)
 			e.stop = GoRun(runCtx, e.db.Run)
 			keys := []cesium.ChannelKey{e.idx, e.data}
-			Expect(e.db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: gone, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: e.other, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: e.idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: e.data, Index: e.idx, DataType: telem.Int64T},
-			)).To(Succeed())
+			types := testutil.Types(
+				testutil.Channel{Key: gone, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{
+					Key:      e.other,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				testutil.Channel{Key: e.idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: e.data, Index: e.idx, DataType: telem.Int64T},
+			)
+			held := MustSucceed(e.db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{gone},
+				Clock:    gone,
+				Start:    telem.SecondTS,
+				Types:    types,
+			}))
+			MustSucceed2(held.Write(
+				ctx, telem.UnaryFrame(gone, telem.NewSeriesSecondsTSV(1)), nil,
+			))
+			MustSucceed2(held.Commit(ctx, nil))
+			Expect(held.Close(ctx)).To(Succeed())
 			Expect(e.db.Delete([]cesium.ChannelKey{gone})).To(Succeed())
 			Eventually(hold.entered).Should(Receive())
 			e.clean = MustSucceed(e.db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{e.other},
 				Clock:    e.other,
 				Start:    telem.SecondTS,
+				Types:    types,
 			}))
 			for _, s := range []telem.TimeStamp{1, 2} {
 				MustSucceed2(e.clean.Write(
@@ -143,6 +163,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 				Channels: keys,
 				Clock:    e.idx,
 				Start:    telem.SecondTS,
+				Types:    types,
 			}))
 			MustSucceed2(e.faulted.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(1),
@@ -166,6 +187,31 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 			MustSucceed2(e.clean.Commit(ctx, nil))
 			Expect(e.clean.Sync(ctx)).To(Succeed())
 		}
+		// split sends the report of the samples that the failed sync takes back to
+		// taken, and each other report to handled.
+		split := func(handled, taken chan error) func(error) {
+			return func(err error) {
+				if xerrors.Is(err, cesium.ErrSamplesTakenBack) {
+					taken <- err
+					return
+				}
+				handled <- err
+			}
+		}
+		// expectTaken expects the one report of the commit of faulted that the failed
+		// sync takes back, which readers may have seen.
+		expectTaken := func(e *reapEnv, taken chan error) {
+			GinkgoHelper()
+			var got error
+			Eventually(taken).Should(Receive(&got))
+			Expect(got).To(MatchError(errSyncFault))
+			Expect(got).To(MatchError(ContainSubstring("took back the samples from")))
+			for _, key := range []cesium.ChannelKey{e.idx, e.data} {
+				name := fmt.Sprintf("channel <%d>", key)
+				Expect(got).To(MatchError(ContainSubstring(name)))
+			}
+			Expect(taken).ToNot(Receive())
+		}
 		shut := func(ctx context.Context, e *reapEnv) {
 			GinkgoHelper()
 			e.release()
@@ -176,10 +222,11 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 
 		It("Should return only the writer's own error from its Close, and hand the "+
 			"unlink fault to the handler as a failed clean", func(ctx SpecContext) {
-			handled := make(chan error, 8)
-			e := setup(ctx, func(err error) { handled <- err })
+			handled, taken := make(chan error, 8), make(chan error, 8)
+			e := setup(ctx, split(handled, taken))
 			e.faults.segmentRemoves.Store(true)
 			discard(ctx, e)
+			expectTaken(e, taken)
 			err := e.faulted.Close(ctx)
 			Expect(err).To(MatchError(errSyncFault))
 			Expect(err).ToNot(MatchError(errRemoveFault))
@@ -206,10 +253,11 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 		It("Should unlink the dead segments that it can, name only the failed one, "+
 			"and leave the rest to the orphan pass of the next Open",
 			func(ctx SpecContext) {
-				handled := make(chan error, 8)
-				e := setup(ctx, func(err error) { handled <- err })
+				handled, taken := make(chan error, 8), make(chan error, 8)
+				e := setup(ctx, split(handled, taken))
 				e.part.Store(true)
 				discard(ctx, e)
+				expectTaken(e, taken)
 				Expect(e.clean.Close(ctx)).To(Succeed())
 				var got error
 				Eventually(handled).Should(Receive(&got))
@@ -231,8 +279,7 @@ var _ = Describe("Check: a failed unlink of the dead segments of a faulted write
 				db := MustSucceed(cesium.Open(
 					ctx,
 					"",
-					cesium.WithFS(e.mem),
-					cesium.WithPointerLog(),
+					cesium.WithFS(e.mem), heldIdentity(e.mem),
 					cesium.WithLogFileSize(minLogFileSize),
 					cesium.WithErrorHandler(func(err error) { reopened <- err }),
 				))

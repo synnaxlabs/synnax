@@ -43,11 +43,3 @@ func ResourceIDsFromRoles(roles []Role) []resource.ID {
 
 // KeyFromResourceID parses the role key from the given resource.ID.
 func KeyFromResourceID(id resource.ID) (Key, error) { return resource.ParseUUIDKey(id) }
-
-// KeysFromResourceIDs converts a slice of resource IDs to a slice of keys, returning an
-// error if any of the IDs are invalid.
-func KeysFromResourceIDs(ids []resource.ID) ([]Key, error) {
-	return lo.MapErr(ids, func(id resource.ID, _ int) (Key, error) {
-		return KeyFromResourceID(id)
-	})
-}

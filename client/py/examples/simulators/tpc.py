@@ -18,7 +18,6 @@ import numpy as np
 
 import synnax as sy
 from examples.control.tpc.common import (
-    DAQ_TIME,
     FUEL_MPV_CMD,
     FUEL_PRESS_CMD,
     FUEL_PT_1,
@@ -91,17 +90,11 @@ class TPCSimDAQ(SimDAQ):
         self.log("Creating channels...")
         client = self.client
 
-        self.daq_time = client.channels.create(
-            name=DAQ_TIME, is_index=True, retrieve_if_name_exists=True
-        )
-
         for cmd, state in VALVES.items():
             client.channels.create(
                 [
                     sy.Channel(name=cmd, data_type=sy.DataType.UINT8, virtual=True),
-                    sy.Channel(
-                        name=state, data_type=sy.DataType.UINT8, index=self.daq_time.key
-                    ),
+                    sy.Channel(name=state, data_type=sy.DataType.UINT8),
                 ],
                 retrieve_if_name_exists=True,
             )
@@ -110,7 +103,6 @@ class TPCSimDAQ(SimDAQ):
             client.channels.create(
                 name=sensor,
                 data_type=sy.DataType.FLOAT32,
-                index=self.daq_time.key,
                 retrieve_if_name_exists=True,
             )
 
@@ -124,7 +116,7 @@ class TPCSimDAQ(SimDAQ):
         now = sy.Timestamp.now()
         # Sensors start at the simulation's real initial values: a 0.0 seed would
         # write a spurious spike that pollutes plot auto-bounds.
-        initial_state: dict[str, CrudeSeries] = {DAQ_TIME: [now]}
+        initial_state: dict[str, CrudeSeries] = {"time": [now]}
         for state_ch in VALVES.values():
             initial_state[state_ch] = [0]
         for sensor in SENSORS:
@@ -170,7 +162,7 @@ class TPCSimDAQ(SimDAQ):
         with self.client.open_streamer(list(VALVES.keys())) as streamer:
             with self.client.open_writer(
                 sy.Timestamp.now(),
-                channels=[*SENSORS, *list(VALVES.values()), DAQ_TIME],
+                channels=[*SENSORS, *VALVES.values()],
                 name="TPC Sim DAQ",
             ) as writer:
                 while self._running and loop.wait():
@@ -251,7 +243,7 @@ class TPCSimDAQ(SimDAQ):
                     clamped = clamp_pts(daq_state)
                     randomized = introduce_randomness(clamped)
                     translated = translate_valves(randomized)
-                    translated[DAQ_TIME] = sy.Timestamp.now()
+                    translated["time"] = sy.Timestamp.now()
                     writer.write(translated)
 
                     loop_count += 1

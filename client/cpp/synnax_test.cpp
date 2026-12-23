@@ -28,6 +28,7 @@
 #include "x/cpp/testutil/testutil.h"
 
 #include "core/pkg/transport/grpc/channel/channel.pb.h"
+#include "core/pkg/transport/grpc/connectivity/connectivity.pb.h"
 
 /// @brief loads a JSON string into a fresh Config via override.
 synnax::Config load(const std::string &json) {

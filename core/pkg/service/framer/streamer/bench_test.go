@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -93,6 +94,13 @@ func newBenchStreamerEnv(b *testing.B) *benchStreamerEnv {
 		Channel: channelSvc,
 	})
 	writerSvc = mustOpen(b, "writer service", writerSvc, err)
+	iteratorSvc, err := iterator.NewService(iterator.ServiceConfig{
+		DB:          node.DB,
+		Framer:      node.Framer,
+		Channel:     channelSvc,
+		Calculation: calcSvc,
+	})
+	iteratorSvc = mustOpen(b, "iterator service", iteratorSvc, err)
 	channelGraph, err := calcgraph.Open(ctx, calcgraph.Config{
 		DB:          node.DB,
 		Calculation: calcSvc,
@@ -105,12 +113,14 @@ func newBenchStreamerEnv(b *testing.B) *benchStreamerEnv {
 		DB:           node.DB,
 		Framer:       node.Framer,
 		Writer:       writerSvc,
+		Iterator:     iteratorSvc,
 		Channel:      channelSvc,
 		Calculation:  calcSvc,
 		ChannelGraph: channelGraph,
 	})
 	calc = mustOpen(b, "calculation service", calc, err)
 	streamerSvc, err := streamer.NewService(streamer.ServiceConfig{
+		DB:          node.DB,
 		Framer:      node.Framer,
 		Channel:     channelSvc,
 		Calculation: calc,
@@ -168,29 +178,18 @@ func (e *benchStreamerEnv) createVirtualChannel(
 	return ch
 }
 
-func (e *benchStreamerEnv) createIndexedChannels(
+func (e *benchStreamerEnv) createStoredChannels(
 	b *testing.B,
 	prefix string,
 	numDataChannels int,
-) (*channel.Channel, []*channel.Channel) {
+) []*channel.Channel {
 	b.Helper()
 	ctx := b.Context()
-	indexCh := &channel.Channel{
-		Name:     prefix + "_time",
-		DataType: telem.TimestampT,
-		IsIndex:  true,
-	}
-	if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return e.channelSvc.NewWriter(tx).Create(ctx, indexCh)
-	}); err != nil {
-		b.Fatalf("failed to create index channel: %v", err)
-	}
 	dataChannels := make([]*channel.Channel, numDataChannels)
 	for i := range numDataChannels {
 		dataChannels[i] = &channel.Channel{
-			Name:       fmt.Sprintf("%s_sensor_%d", prefix, i),
-			DataType:   telem.Float32T,
-			LocalIndex: indexCh.LocalKey,
+			Name:     fmt.Sprintf("%s_sensor_%d", prefix, i),
+			DataType: telem.Float32T,
 		}
 		if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return e.channelSvc.NewWriter(tx).Create(ctx, dataChannels[i])
@@ -198,7 +197,7 @@ func (e *benchStreamerEnv) createIndexedChannels(
 			b.Fatalf("failed to create data channel: %v", err)
 		}
 	}
-	return indexCh, dataChannels
+	return dataChannels
 }
 
 func (e *benchStreamerEnv) createCalculation(
@@ -344,9 +343,9 @@ func BenchmarkStreamerCalc_WithCalculation(b *testing.B) {
 	env := newBenchStreamerEnv(b)
 	defer env.close(b)
 
-	indexCh, dataChannels := env.createIndexedChannels(b, "calc", 2)
+	dataChannels := env.createStoredChannels(b, "calc", 2)
 	calc := env.createCalculation(b, "calc_sum", "return calc_sensor_0 + calc_sensor_1")
-	keys := []channel.Key{indexCh.Key(), dataChannels[0].Key(), dataChannels[1].Key()}
+	keys := channel.Keys{dataChannels[0].Key(), dataChannels[1].Key()}
 
 	p := env.openPipeline(
 		b,
@@ -355,6 +354,7 @@ func BenchmarkStreamerCalc_WithCalculation(b *testing.B) {
 		100*time.Millisecond,
 	)
 	defer p.close(b)
+	keys = append(channel.Keys{p.w.Clocks[keys[0]]}, keys...)
 
 	const samplesPerFrame = 100
 	b.ReportAllocs()
@@ -396,7 +396,7 @@ func BenchmarkStreamerCalc_CalculationChain(b *testing.B) {
 			env := newBenchStreamerEnv(b)
 			defer env.close(b)
 
-			indexCh, dataChannels := env.createIndexedChannels(
+			dataChannels := env.createStoredChannels(
 				b,
 				fmt.Sprintf("chain%d", length),
 				1,
@@ -414,7 +414,7 @@ func BenchmarkStreamerCalc_CalculationChain(b *testing.B) {
 				prevName = name
 			}
 
-			keys := []channel.Key{indexCh.Key(), dataChannels[0].Key()}
+			keys := channel.Keys{dataChannels[0].Key()}
 
 			p := env.openPipeline(
 				b,
@@ -423,6 +423,7 @@ func BenchmarkStreamerCalc_CalculationChain(b *testing.B) {
 				100*time.Millisecond,
 			)
 			defer p.close(b)
+			keys = append(channel.Keys{p.w.Clocks[keys[0]]}, keys...)
 
 			const samplesPerFrame = 100
 			b.ReportAllocs()

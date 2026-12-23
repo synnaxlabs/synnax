@@ -21,8 +21,15 @@
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/json.gen.h"
 
-#include "core/pkg/api/can/bus/pb/can_bus.pb.h"
-#include "core/pkg/transport/grpc/can/bus/bus.pb.h"
+namespace api::can_bus::pb {
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace grpc::can_bus {
+class CreateRequest;
+class CreateResponse;
+}
 
 namespace synnax::can::bus {
 /// @brief the transport that creates CAN buses.

@@ -48,6 +48,7 @@ interface BaseSeriesParams {
   alignment?: bigint;
   alignmentMultiple?: bigint;
   clock?: number;
+  scope?: symbol;
   key?: string;
 }
 
@@ -107,8 +108,11 @@ const decoder = new TextDecoder();
 
 type JSType = "string" | "number" | "bigint" | "boolean";
 
+// A sample of these types is a Uint8Array.
+const isBinary = (dt: DataType): boolean => dt.matches(DataType.BYTES, DataType.VIDEO);
+
 const checkAsType = (jsType: JSType, dataType: DataType) => {
-  if (jsType === "string" && dataType.equals(DataType.BYTES))
+  if (jsType === "string" && isBinary(dataType))
     throw new Error(`cannot convert series of type ${dataType.toString()} to string`);
   if (jsType === "number" && !dataType.isNumeric)
     throw new Error(`cannot convert series of type ${dataType.toString()} to number`);
@@ -197,6 +201,11 @@ export class Series<T extends TelemValue = TelemValue> {
   readonly alignmentMultiple: bigint = 1n;
   /** The key of the clock that timed the samples. Zero means no clock. */
   readonly clock: number = 0;
+  /**
+   * Names the frame that the alignments hold in. Undefined when they name the same
+   * samples in every frame. No payload holds it.
+   */
+  scope?: symbol;
   private cachedMin?: numeric.Value;
   private cachedMax?: numeric.Value;
   /** Cached per-block minimums for boundsFor. Blocks are append-only. */
@@ -273,6 +282,7 @@ export class Series<T extends TelemValue = TelemValue> {
       alignment = 0n,
       alignmentMultiple = 1n,
       clock = 0,
+      scope,
       key = id.create(),
       data,
       trusted = false,
@@ -287,6 +297,7 @@ export class Series<T extends TelemValue = TelemValue> {
       this.alignment = data_.alignment;
       this.alignmentMultiple = data_.alignmentMultiple;
       this.clock = data_.clock;
+      this.scope = data_.scope;
       this.cachedMin = data_.cachedMin;
       this.cachedMax = data_.cachedMax;
       this.writePos = data_.writePos;
@@ -373,10 +384,12 @@ export class Series<T extends TelemValue = TelemValue> {
         this._data = encodeVariable(
           data_.map((d) => new TextEncoder().encode(binary.stringifyJSON(d))),
         );
-      } else if (this.dataType.equals(DataType.BYTES)) {
+      } else if (isBinary(this.dataType)) {
         const samples = data_.filter(isUint8Array);
         if (samples.length !== data_.length)
-          throw new TypeError("a bytes series accepts only Uint8Array samples");
+          throw new TypeError(
+            `a ${this.dataType.toString()} series accepts only Uint8Array samples`,
+          );
         this.cachedLength = samples.length;
         this._data = encodeVariable(samples);
       } else if (this.dataType.equals(DataType.UUID) && typeof first === "string") {
@@ -404,14 +417,16 @@ export class Series<T extends TelemValue = TelemValue> {
     this.alignment = alignment;
     this.alignmentMultiple = alignmentMultiple;
     this.clock = clock;
-    this.sampleOffset = sampleOffset ?? 0;
+    this.scope = scope;
+    this.sampleOffset = sampleOffset;
     this.timeRange = timeRange ?? TimeRange.ZERO;
   }
 
   /**
    * Allocates a new series with a given capacity and data type.
    * @param args.capacity - the capacity of the series in samples. If the data type is
-   * of variable density (i.e. JSON, STRING, BYTES), this is the capacity in bytes.
+   * of variable density (i.e. JSON, STRING, BYTES, VIDEO), this is the capacity in
+   * bytes.
    * @param args.rest - the rest of the arguments to pass to the series constructor.
    */
   static alloc({ capacity, dataType, ...rest }: SeriesAllocParams): Series {
@@ -664,6 +679,7 @@ export class Series<T extends TelemValue = TelemValue> {
       alignment: this.alignment,
       alignmentMultiple: this.alignmentMultiple,
       clock: this.clock,
+      scope: this.scope,
     });
   }
 
@@ -860,7 +876,7 @@ export class Series<T extends TelemValue = TelemValue> {
     if (this.dataType.isVariable) {
       if (this.dataType.equals(DataType.STRING))
         return this.atVariable(index, required) as T | undefined;
-      if (this.dataType.equals(DataType.BYTES))
+      if (isBinary(this.dataType))
         return this.bytesAt(index, required)?.slice() as T | undefined;
       const str = this.atVariable(index, required);
       if (str == null) return undefined;
@@ -923,7 +939,7 @@ export class Series<T extends TelemValue = TelemValue> {
   asString(index: number, required: boolean = false): string | undefined {
     if (this.dataType.isVariable) return this.atVariable(index, required);
     if (this.dataType.equals(DataType.UUID)) return this.atUUID(index, required);
-    const v = this.at(index, required as true);
+    const v = required ? this.at(index, true) : this.at(index);
     if (v == null) return undefined;
     // Only genuine numbers get float32-precision formatting. at() can also return a
     // bigint at runtime — an i64 value narrowed into a float32 GL buffer and
@@ -1045,7 +1061,7 @@ export class Series<T extends TelemValue = TelemValue> {
   }
 
   [Symbol.iterator](): Iterator<T> {
-    if (this.dataType.isVariable && !this.dataType.equals(DataType.BYTES)) {
+    if (this.dataType.isVariable && !isBinary(this.dataType)) {
       const s = new StringSeriesIterator(this);
       if (this.dataType.equals(DataType.JSON))
         return new JSONSeriesIterator(s) as Iterator<T>;
@@ -1095,6 +1111,7 @@ export class Series<T extends TelemValue = TelemValue> {
       alignment: this.alignment + BigInt(start) * this.alignmentMultiple,
       alignmentMultiple: this.alignmentMultiple,
       clock: this.clock,
+      scope: this.scope,
       trusted: true,
     });
   }
@@ -1139,6 +1156,7 @@ export class Series<T extends TelemValue = TelemValue> {
       alignment: this.alignment,
       alignmentMultiple: this.alignmentMultiple,
       clock: this.clock,
+      scope: this.scope,
       trusted: true,
       key: this.key,
     });
@@ -1167,7 +1185,7 @@ export class Series<T extends TelemValue = TelemValue> {
    */
   toString(): string {
     let data = `Series(${this.dataType.toString()} ${this.length} [`;
-    const bytes = this.dataType.equals(DataType.BYTES);
+    const bytes = isBinary(this.dataType);
     if (this.length <= 10)
       data += bytes ? this.toStrings() : Array.from(this).map((v) => v.toString());
     else {

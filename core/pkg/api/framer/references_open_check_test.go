@@ -54,7 +54,7 @@ var _ = Describe("Reference changes at open", func() {
 			resource.ID{Type: resource.TypeChannel},
 			resource.ID{Type: resource.TypeSchematic},
 		)...)
-		var value schematic.ValueNodeConfig
+		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
 		value.Channel = shown.Key()
 		// Writers commit links while the stream opens, so a change waits to be sent

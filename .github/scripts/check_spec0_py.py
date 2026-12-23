@@ -7,15 +7,15 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""Fails when a runtime floor of a published Python package is above the SPEC 0 window.
+"""Fails when a runtime floor of a published Python package has no wheel, or when the
+NumPy or pandas floor is above the SPEC 0 window.
 
 Usage: check_spec0_py.py [pyproject.toml ...]
 
-For each supported Python (from the classifiers) and each platform CI tests, a floor
-must not be a newer minor than the oldest release of the last 24 months that has a
-wheel for that environment. A pure Python release counts only when each dependency it
-pins with == has a wheel too. The floor's own release must have a wheel there. A
-dependency in EXCEPTIONS can have a floor up to the version it names.
+For each supported Python (from the classifiers) and each platform CI tests, the floor's
+own release must have a wheel. A pure Python release counts only when each dependency it
+pins with == has a wheel too. The floor of a dependency in WINDOWED must not be a newer
+minor than the oldest release of the last 24 months that has a wheel there.
 
 It reads PyPI. When PyPI cannot be read, it prints a warning and passes, so an outage
 does not fail a pull request.
@@ -28,7 +28,7 @@ import sys
 import time
 import tomllib
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -40,14 +40,9 @@ from packaging.version import InvalidVersion, Version
 
 PYPROJECTS = ("alamos/py", "client/py", "freighter/py", "x/py")
 WINDOW_YEARS = 2
-# The highest floor a dependency can have when the code needs a newer release than the
-# window allows.
-EXCEPTIONS: dict[str, Version] = {
-    # synnax-x uses Field exclude_if.
-    "pydantic": Version("2.12.0"),
-    # Freighter uses the sync reconnect and decoded proxy credentials.
-    "websockets": Version("17.2"),
-}
+# The dependencies whose floor stays in the window. Each upgrade moves every other floor
+# to the newest release.
+WINDOWED = frozenset({"numpy", "pandas"})
 _CLASSIFIER = re.compile(r"^Programming Language :: Python :: (3\.\d+)$")
 
 
@@ -245,7 +240,12 @@ def _describe(envs: list[Environment]) -> str:
     return "; ".join(parts)
 
 
-def problems(project: dict[str, Any], pypi: PyPI, today: date) -> list[str]:
+def problems(
+    project: dict[str, Any],
+    pypi: PyPI,
+    today: date,
+    windowed: Collection[str] = WINDOWED,
+) -> list[str]:
     """Returns each runtime floor that the SPEC 0 window or a missing wheel breaks."""
     found = []
     envs = _environments(project)
@@ -257,7 +257,6 @@ def problems(project: dict[str, Any], pypi: PyPI, today: date) -> list[str]:
         floor = max(floors)
         name = canonicalize_name(req.name)
         releases = pypi.project(name)
-        limit = EXCEPTIONS.get(name)
         missing: list[Environment] = []
         above: dict[Version, list[Environment]] = {}
         for env in envs:
@@ -266,12 +265,13 @@ def problems(project: dict[str, Any], pypi: PyPI, today: date) -> list[str]:
             if not releases.installs(floor, env):
                 missing.append(env)
                 continue
+            if name not in windowed:
+                continue
             oldest = releases.oldest(env, today)
             if oldest is None:
                 continue
-            allowed = max(oldest, limit) if limit is not None else oldest
-            if (floor.major, floor.minor) > (allowed.major, allowed.minor):
-                above.setdefault(allowed, []).append(env)
+            if (floor.major, floor.minor) > (oldest.major, oldest.minor):
+                above.setdefault(oldest, []).append(env)
         if missing:
             found.append(f"{name} {floor} has no wheel for {_describe(missing)}")
         found.extend(

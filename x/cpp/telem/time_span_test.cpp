@@ -25,6 +25,17 @@ TEST(TimeSpanTests, testConstructor) {
     ASSERT_EQ(ts.nanoseconds(), 5);
 }
 
+/// @brief it should define each unit at compile time.
+TEST(TimeSpanTests, testUnits) {
+    static_assert(NANOSECOND.nanoseconds() == 1);
+    static_assert(MICROSECOND.nanoseconds() == 1'000);
+    static_assert(MILLISECOND.nanoseconds() == 1'000'000);
+    static_assert(SECOND.nanoseconds() == 1'000'000'000);
+    static_assert(MINUTE.nanoseconds() == 60'000'000'000);
+    static_assert(HOUR.nanoseconds() == 3'600'000'000'000);
+    static_assert(DAY.nanoseconds() == 86'400'000'000'000);
+}
+
 /// @brief it should add two timespans together.
 TEST(TimeSpanTests, testAddition) {
     const auto ts = TimeSpan(5);
