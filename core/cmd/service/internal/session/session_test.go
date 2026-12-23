@@ -29,23 +29,31 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// The configs start a Core that touches no other Core on the computer.
+const (
+	onDisk = "listen: 127.0.0.1:0\ninsecure: true\nno-driver: true\n" +
+		"password: test-password\n"
+	valid = onDisk + "mem: true\n"
+)
+
+// isolate gives the spec its own cache folder and the flags of the Core.
+func isolate() {
+	GinkgoHelper()
+	cache := GinkgoT().TempDir()
+	GinkgoT().Setenv("HOME", cache)
+	GinkgoT().Setenv("XDG_CACHE_HOME", cache)
+	GinkgoT().Setenv("LocalAppData", cache)
+	viper.Reset()
+	DeferCleanup(viper.Reset)
+	cmd := &cobra.Command{}
+	start.AddFlags(cmd)
+	Expect(viper.BindPFlags(cmd.Flags())).To(Succeed())
+}
+
 var _ = Describe("Run", func() {
-	const (
-		onDisk = "listen: 127.0.0.1:0\ninsecure: true\nno-driver: true\n" +
-			"password: test-password\n"
-		valid = onDisk + "mem: true\n"
-	)
 	var config, state string
 	BeforeEach(func() {
-		cache := GinkgoT().TempDir()
-		GinkgoT().Setenv("HOME", cache)
-		GinkgoT().Setenv("XDG_CACHE_HOME", cache)
-		GinkgoT().Setenv("LocalAppData", cache)
-		viper.Reset()
-		DeferCleanup(viper.Reset)
-		cmd := &cobra.Command{}
-		start.AddFlags(cmd)
-		Expect(viper.BindPFlags(cmd.Flags())).To(Succeed())
+		isolate()
 		config = filepath.Join(GinkgoT().TempDir(), "config.yaml")
 		state = filepath.Join(GinkgoT().TempDir(), "state")
 	})
