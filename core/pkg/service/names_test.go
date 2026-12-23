@@ -93,9 +93,9 @@ func storeV062(
 	alloc := make([]distchannel.Channel, len(names))
 	for i, name := range names {
 		alloc[i] = distchannel.Channel{
-			Name:        name,
-			Leaseholder: node.KeyFree,
-			Virtual:     true,
+			Name:    name,
+			RawKey:  distchannel.FreeKey,
+			Virtual: true,
 		}
 	}
 	keys := MustSucceed(n.Channel.Allocate(ctx, alloc))
@@ -104,7 +104,7 @@ func storeV062(
 		stored[i] = channelv1.Channel{
 			Name:        k.Name,
 			Leaseholder: node.KeyFree,
-			LocalKey:    k.LocalKey,
+			LocalKey:    k.Key().LocalKey(),
 			DataType:    telem.Float32T,
 			Virtual:     true,
 		}

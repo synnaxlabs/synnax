@@ -44,19 +44,15 @@ var _ = Describe("ReadChannels", Ordered, func() {
 		channelSvc := OpenService(ctx, core, statusSvc, groupSvc)
 		channels = icd.ReadChannels(channelSvc)
 		idx = channel.Channel{
-			Name:        UniqueChannelName(),
-			DataType:    telem.TimestampT,
-			IsIndex:     true,
-			Leaseholder: core.Identity.HostKey,
+			Name:     UniqueChannelName(),
+			DataType: telem.TimestampT,
 		}
 		Expect(core.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Create(ctx, &idx)
 		})).To(Succeed())
 		data = channel.Channel{
-			Name:        UniqueChannelName(),
-			DataType:    telem.Float32T,
-			Leaseholder: core.Identity.HostKey,
-			LocalIndex:  idx.LocalKey,
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
 		}
 		Expect(core.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Create(ctx, &data)

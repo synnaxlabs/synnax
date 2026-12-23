@@ -64,12 +64,24 @@ var _ = Describe("Key", func() {
 	)
 })
 
+var _ = Describe("Assigned", func() {
+	DescribeTable("Should report whether a key is the key of a channel",
+		func(k channel.Key, expected bool) {
+			Expect(k.Assigned()).To(Equal(expected))
+		},
+		Entry("a leased key", channel.NewKey(1, 2), true),
+		Entry("a free key", channel.FreeKey+1, true),
+		Entry("0", channel.Key(0), false),
+		Entry("FreeKey", channel.FreeKey, false),
+	)
+})
+
 var _ = Describe("Keys", func() {
 	Describe("KeysFromChannels", func() {
 		It("Should return a list of keys from a list of channels", func() {
 			channels := []channel.Channel{
-				{Leaseholder: 1, LocalKey: 1},
-				{Leaseholder: 1, LocalKey: 2},
+				{RawKey: channel.NewKey(1, 1)},
+				{RawKey: channel.NewKey(1, 2)},
 			}
 			keys := channel.KeysFromChannels(channels)
 			Expect(keys).To(Equal(channel.Keys{
@@ -131,24 +143,17 @@ var _ = Describe("Keys", func() {
 
 var _ = Describe("Channel", func() {
 	Describe("Key", func() {
-		It("Should combine the leaseholder and local key into a channel key", func() {
-			c := channel.Channel{Leaseholder: 1, LocalKey: 2}
-			Expect(c.Key()).To(Equal(channel.NewKey(node.Key(1), 2)))
-		})
-	})
-	Describe("Lease", func() {
-		It("Should return the channel's leaseholder", func() {
-			c := channel.Channel{Leaseholder: 7}
-			Expect(c.Lease()).To(Equal(node.Key(7)))
+		It("Should return the key of the channel", func() {
+			Expect(channel.Channel{RawKey: 7}.Key()).To(Equal(channel.Key(7)))
 		})
 	})
 	Describe("String", func() {
 		It("Should include the name and key when the channel is named", func() {
-			c := channel.Channel{Name: "temp", LocalKey: 5}
+			c := channel.Channel{Name: "temp", RawKey: 5}
 			Expect(c.String()).To(Equal("[temp]<5>"))
 		})
 		It("Should include only the key when the channel is unnamed", func() {
-			c := channel.Channel{LocalKey: 5}
+			c := channel.Channel{RawKey: 5}
 			Expect(c.String()).To(Equal("<5>"))
 		})
 	})
@@ -159,14 +164,18 @@ var _ = Describe("Channel", func() {
 		},
 		Entry(
 			"a virtual channel that a node leases",
-			channel.Channel{Leaseholder: 1, LocalKey: 2, Virtual: true},
+			channel.Channel{RawKey: channel.NewKey(1, 2), Virtual: true},
 			true,
 		),
 		Entry(
 			"a free virtual channel",
-			channel.Channel{Leaseholder: node.KeyFree, LocalKey: 2, Virtual: true},
+			channel.Channel{RawKey: channel.FreeKey + 2, Virtual: true},
 			false,
 		),
-		Entry("a stored channel", channel.Channel{Leaseholder: 1, LocalKey: 2}, false),
+		Entry(
+			"a stored channel",
+			channel.Channel{RawKey: channel.NewKey(1, 2)},
+			false,
+		),
 	)
 })

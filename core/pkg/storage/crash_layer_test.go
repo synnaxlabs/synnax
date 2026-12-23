@@ -102,7 +102,7 @@ const (
 
 // layerTypes are the data types of the channels that layerEngine writes.
 var layerTypes = testutil.Types(
-	testutil.Channel{Key: layerIndex, IsIndex: true, DataType: telem.TimestampT},
+	testutil.Channel{Key: layerIndex, DataType: telem.TimestampT},
 	testutil.Channel{Key: layerData, Index: layerIndex, DataType: telem.Uint8T},
 )
 

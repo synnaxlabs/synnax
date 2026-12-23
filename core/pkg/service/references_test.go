@@ -16,7 +16,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
-	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -257,15 +256,13 @@ var _ = Describe("References", Ordered, func() {
 			idx = channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Create(ctx, &idx)
 			})).To(Succeed())
 			state = channel.Channel{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Float32T,
-				LocalIndex: idx.LocalKey,
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
 			}
 			cmd = channel.Channel{
 				Name:     UniqueChannelName(),
@@ -752,7 +749,7 @@ var _ = Describe("References", Ordered, func() {
 		It("Should refuse a schematic that names a channel key never issued", func(
 			ctx SpecContext,
 		) {
-			key := distchannel.NewKey(ch.Leaseholder, ch.LocalKey+1000)
+			key := ch.Key() + 1000
 			s := valueSchematic(key)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Schematic.NewWriter(tx).Create(ctx, &s)
@@ -767,7 +764,7 @@ var _ = Describe("References", Ordered, func() {
 			dead := valueSchematic(ch.Key())
 			deleteChannel(ctx)
 			never := valueSchematic(
-				distchannel.NewKey(ch.Leaseholder, ch.LocalKey+1000),
+				ch.Key() + 1000,
 			)
 			dead.Nodes = append(dead.Nodes, never.Nodes[0])
 			dead.Nodes[1].Key = "never"

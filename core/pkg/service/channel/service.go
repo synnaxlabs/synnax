@@ -46,7 +46,7 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
 	alamos.Instrumentation
-	// Channel is the distribution-layer channel allocator, which assigns local keys.
+	// Channel is the distribution-layer channel allocator, which assigns keys.
 	//
 	// [REQUIRED]
 	Channel *channel.Service
@@ -63,7 +63,8 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// HostKey is the key of the host node, the default leaseholder of new channels.
+	// HostKey is the key of the host node, the leaseholder of each channel that is not
+	// free.
 	//
 	// [REQUIRED]
 	HostKey node.Key
@@ -277,10 +278,19 @@ func (s *Service) openTable(ctx context.Context) (*gorp.Table[Key, *Channel], er
 			gorp.DanglingMigration("v61_dangling_references"),
 		),
 		Indexes:         s.indexes.all(),
-		References:      append(s.indexes.references(), indexReference()),
+		References:      s.indexes.references(),
 		Issued:          s.cfg.Channel.Issued,
 		Instrumentation: s.cfg.Instrumentation,
 	})
+}
+
+// Leaseholder returns the node that leases the channel with key: node.KeyFree for a free
+// channel, and the host for every other one.
+func (s *Service) Leaseholder(key Key) node.Key {
+	if key.Free() {
+		return node.KeyFree
+	}
+	return s.cfg.HostKey
 }
 
 // Idempotency returns the idempotency index of channels.
@@ -295,6 +305,7 @@ func (s *Service) NewRetrieve() Retrieve {
 		builtin: &s.builtinFilters,
 		filters: &s.filters,
 		groups:  s.cfg.Group,
+		host:    s.cfg.HostKey,
 	}
 }
 

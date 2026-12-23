@@ -12,6 +12,7 @@ package channel
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -129,8 +131,8 @@ func unrecorded(
 	}), nil
 }
 
-// syncRecordedClocks gives storage the key of each index channel in the table, so no
-// writer takes one as the clock of a group with no index. recordedMu orders the calls,
+// syncRecordedClocks gives storage the key of each index channel that IndexFacts tells
+// of, so no writer takes one as the clock of a group with no index. recordedMu orders the calls,
 // so the last read of the table wins. A failed read logs its error and leaves the set
 // as it was.
 func (s *Service) syncRecordedClocks(ctx context.Context) {
@@ -141,25 +143,29 @@ func (s *Service) syncRecordedClocks(ctx context.Context) {
 	}
 }
 
-// setRecordedClocks gives ts the storage key of each index channel in the table of db.
-// A failed read leaves the set of ts as it was.
+// setRecordedClocks gives ts the storage key of each index channel that IndexFacts
+// tells of. A failed read leaves the set of ts as it was.
 func setRecordedClocks(ctx context.Context, db *gorp.DB, ts *cesium.DB) error {
-	facts, err := IndexFacts(ctx, db)
+	staged, err := stagedIndexFacts(db)
+	if err != nil {
+		return err
+	}
+	indexes := lo.PickBy(staged, func(_ Key, f v3.StagedIndexFact) bool {
+		return f.IsIndex
+	})
+	facts, err := IndexFactsOf(ctx, db, slices.Collect(maps.Keys(indexes)))
 	if err != nil {
 		return err
 	}
 	keys := make([]cesium.ChannelKey, 0, len(facts))
 	for key, f := range facts {
-		if f.IsIndex && !f.Virtual && !key.Free() {
+		if !f.Virtual && !key.Free() {
 			keys = append(keys, cesium.ChannelKey(key))
 		}
 	}
 	ts.SetRecordedClocks(keys)
 	return nil
 }
-
-// recordsClock reports whether c is an index channel that storage holds.
-func recordsClock(c Channel) bool { return c.IsIndex && !c.Virtual && !c.Key().Free() }
 
 // checkStorage drops the storage of each pending drop left, then raises the key
 // counters above each key that storage holds and each key in recorded, the keys of the

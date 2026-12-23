@@ -152,12 +152,10 @@ var _ = Describe("Dependencies", Ordered, func() {
 				indexCh := create(ctx, channel.Channel{
 					Name:     "names_index",
 					DataType: telem.TimestampT,
-					IsIndex:  true,
 				})
 				cmdCh := &channel.Channel{
-					Name:       "names_cmd",
-					DataType:   telem.Float32T,
-					LocalIndex: indexCh.LocalKey,
+					Name:     "names_cmd",
+					DataType: telem.Float32T,
 				}
 				inputCh := &channel.Channel{
 					Name:     "names_input",
@@ -192,15 +190,13 @@ var _ = Describe("Dependencies", Ordered, func() {
 			indexCh := create(ctx, channel.Channel{
 				Name:     "time_index",
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 				Virtual:  false,
 			})
 
 			dataCh := create(ctx, channel.Channel{
-				Name:       "data_with_index",
-				Virtual:    false,
-				DataType:   telem.Float32T,
-				LocalIndex: indexCh.LocalKey,
+				Name:     "data_with_index",
+				Virtual:  false,
+				DataType: telem.Float32T,
 			})
 
 			prog := program("read_node", "on", types.Channels{
@@ -218,15 +214,13 @@ var _ = Describe("Dependencies", Ordered, func() {
 			indexCh := create(ctx, channel.Channel{
 				Name:     "write_time_index",
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 				Virtual:  false,
 			})
 
 			dataCh := create(ctx, channel.Channel{
-				Name:       "write_data_with_index",
-				Virtual:    false,
-				DataType:   telem.Float32T,
-				LocalIndex: indexCh.LocalKey,
+				Name:     "write_data_with_index",
+				Virtual:  false,
+				DataType: telem.Float32T,
 			})
 
 			prog := program("write_node", "write", types.Channels{
@@ -427,24 +421,21 @@ var _ = Describe("Dependencies", Ordered, func() {
 				indexCh := create(ctx, channel.Channel{
 					Name:     "complex_index",
 					DataType: telem.TimestampT,
-					IsIndex:  true,
 					Virtual:  false,
 				})
 
 				readCh1 := create(ctx, channel.Channel{
-					Name:       "complex_read_1",
-					Virtual:    false,
-					DataType:   telem.Float32T,
-					LocalIndex: indexCh.LocalKey,
+					Name:     "complex_read_1",
+					Virtual:  false,
+					DataType: telem.Float32T,
 				})
 
 				readCh2 := createVirtual(ctx, "complex_read_2", telem.Float64T)
 
 				writeCh := create(ctx, channel.Channel{
-					Name:       "complex_write",
-					Virtual:    false,
-					DataType:   telem.Int32T,
-					LocalIndex: indexCh.LocalKey,
+					Name:     "complex_write",
+					Virtual:  false,
+					DataType: telem.Int32T,
 				})
 
 				prog := arc.Program{
@@ -494,7 +485,6 @@ var _ = Describe("Dependencies", Ordered, func() {
 			idx := &channel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 			}
 			create(ctx, idx)
 			return idx
@@ -502,9 +492,8 @@ var _ = Describe("Dependencies", Ordered, func() {
 		newData := func(ctx SpecContext, idx *channel.Channel) *channel.Channel {
 			GinkgoHelper()
 			ch := &channel.Channel{
-				Name:       channeltestutil.UniqueChannelName(),
-				DataType:   telem.Float32T,
-				LocalIndex: idx.LocalKey,
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float32T,
 			}
 			create(ctx, ch)
 			return ch
@@ -571,8 +560,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 			var ch channel.Channel
 			BeforeEach(func(ctx SpecContext) {
 				ch = *newData(ctx, newIndex(ctx))
-				ch.LocalKey += 10000
-				ch.LocalIndex = 0
+				ch.RawKey += 10000
 				ch.Name = channeltestutil.UniqueChannelName()
 				Expect(gorp.NewCreate[channel.Key, *channel.Channel]().
 					Entry(&ch).

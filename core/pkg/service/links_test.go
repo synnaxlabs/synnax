@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
@@ -242,7 +241,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 		Expect(old.db.WithTx(ctx, func(tx gorp.Tx) error {
 			return old.layer.Channel.NewWriter(tx).Delete(ctx, dead.Key(), false)
 		})).To(Succeed())
-		never := distchannel.NewKey(live.Leaseholder, live.LocalKey+1000)
+		never := live.Key() + 1000
 		sch, tbl := storeUpgraded(ctx, old, never, dead.Key(), live.Key())
 		c := clearLinks(ctx, old)
 		Expect(schematicKeys(ctx, c, sch.Key)).To(Equal(
@@ -257,7 +256,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 		"saves and its compile names the input", func(ctx SpecContext) {
 		old := openOld(ctx)
 		live := createChannel(ctx, old)
-		never := distchannel.NewKey(live.Leaseholder, live.LocalKey+1000)
+		never := live.Key() + 1000
 		g := graph.Graph{
 			Nodes: graph.Nodes{{Key: "source"}, {Key: "sink"}},
 			Edges: graph.Edges{{
@@ -307,7 +306,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 	It("Should keep a key leased to another node", func(ctx SpecContext) {
 		old := openOld(ctx)
 		live := createChannel(ctx, old)
-		other := distchannel.NewKey(node.Key(2), live.LocalKey+500)
+		other := distchannel.NewKey(2, live.Key().LocalKey()+500)
 		sch, tbl := storeUpgraded(ctx, old, other)
 		c := clearLinks(ctx, old)
 		Expect(schematicKeys(ctx, c, sch.Key)).To(Equal([]channel.Key{other}))
@@ -321,7 +320,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 			Name:    "other node",
 			Project: &proj.Key,
 			Nodes: []schematic.Node{
-				readoutNode(distchannel.NewKey(node.Key(2), live.LocalKey+600)),
+				readoutNode(distchannel.NewKey(2, live.Key().LocalKey()+600)),
 			},
 		}
 		Expect(c.db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -335,7 +334,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 		sch, _ := storeUpgraded(
 			ctx,
 			old,
-			distchannel.NewKey(live.Leaseholder, live.LocalKey+3000),
+			live.Key()+3000,
 		)
 		c := clearLinks(ctx, old)
 		apply := func(act schematic.Action) error {
@@ -362,7 +361,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 	) {
 		old := openOld(ctx)
 		last := createChannel(ctx, old)
-		never := distchannel.NewKey(last.Leaseholder, last.LocalKey+1)
+		never := last.Key() + 1
 		sch, _ := storeUpgraded(ctx, old, never)
 		c := clearLinks(ctx, old)
 		next := createChannel(ctx, c)

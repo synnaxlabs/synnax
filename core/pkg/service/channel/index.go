@@ -10,14 +10,21 @@
 package channel
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"strconv"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v3"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/kv"
 )
 
 // IndexFact is how a channel of a v0.62 Core took its time: as an index channel, by its
-// index channel, or by neither.
+// index channel, or by neither. The migration chain of the channel table stages the
+// facts, and Writer.DeleteIndexFacts deletes them at the end of the upgrade. From then
+// on no channel was an index channel or had one.
 type IndexFact struct {
 	// Key is the key of the channel.
 	Key Key
@@ -34,7 +41,11 @@ type IndexFact struct {
 
 // IndexFacts returns the fact of each channel that snap holds, by key.
 func IndexFacts(ctx context.Context, snap gorp.Snapshot) (map[Key]IndexFact, error) {
-	return indexFacts(ctx, snap, gorp.NewRetrieve[Key, *Channel]())
+	staged, err := stagedIndexFacts(snap)
+	if err != nil {
+		return nil, err
+	}
+	return indexFacts(ctx, snap, gorp.NewRetrieve[Key, *Channel](), staged)
 }
 
 // IndexFactsOf returns the fact of each channel among keys that snap holds, by key.
@@ -46,74 +57,95 @@ func IndexFactsOf(
 	if len(keys) == 0 {
 		return nil, nil
 	}
+	staged, err := stagedIndexFacts(snap)
+	if err != nil {
+		return nil, err
+	}
 	return indexFacts(ctx, snap, gorp.NewRetrieve[Key, *Channel]().
 		Where(gorp.MatchKeys[Key, *Channel](keys...)).
-		SkipMissingKeys())
+		SkipMissingKeys(), staged)
 }
 
+// indexFacts returns the fact of each channel that q finds, given the staged facts.
 func indexFacts(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	q gorp.Retrieve[Key, *Channel],
+	staged map[Key]v3.StagedIndexFact,
 ) (map[Key]IndexFact, error) {
 	var channels []Channel
 	if err := gorp.BindValues(q, &channels).Exec(ctx, snap); err != nil {
 		return nil, err
 	}
-	return lo.SliceToMap(channels, func(c Channel) (Key, IndexFact) {
-		f := IndexFact{
+	facts := make(map[Key]IndexFact, len(channels))
+	for _, c := range channels {
+		s := staged[c.Key()]
+		facts[c.Key()] = IndexFact{
 			Key:     c.Key(),
 			Name:    c.Name,
-			Index:   c.Index(),
-			IsIndex: c.IsIndex,
+			Index:   s.Index,
+			IsIndex: s.IsIndex,
 			Virtual: c.Virtual,
 		}
-		if f.IsIndex {
-			f.Index = f.Key
-		}
-		return f.Key, f
-	}), nil
+	}
+	return facts, nil
 }
 
-// ClearIndexFacts makes each channel of keys that tx holds one that was no index
-// channel and had none.
+// ClearIndexFacts makes each channel of keys one that was no index channel and had
+// none.
 func ClearIndexFacts(ctx context.Context, tx gorp.Tx, keys Keys) error {
-	if len(keys) == 0 {
-		return nil
+	for _, key := range keys {
+		if err := tx.Delete(ctx, indexFactKey(key)); err != nil {
+			return err
+		}
 	}
-	var channels []Channel
-	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Channel]().
-		Where(gorp.MatchKeys[Key, *Channel](keys...)).
-		SkipMissingKeys(), &channels).
-		Exec(ctx, tx); err != nil {
+	return nil
+}
+
+// DeleteIndexFacts deletes the facts of every channel, which ends the upgrade from
+// index channels. After the commit, storage takes any key as a clock.
+func (w Writer) DeleteIndexFacts(ctx context.Context) error {
+	staged, err := stagedIndexFacts(w.tx)
+	if err != nil {
 		return err
 	}
-	if len(channels) == 0 {
-		return nil
+	for key := range staged {
+		if err = w.tx.Delete(ctx, indexFactKey(key)); err != nil {
+			return err
+		}
 	}
-	entries := make([]*Channel, len(channels))
-	for i := range channels {
-		channels[i].IsIndex, channels[i].LocalIndex = false, 0
-		entries[i] = &channels[i]
-	}
-	return gorp.WrapWriter[Key, *Channel](tx).Set(ctx, entries...)
+	gorp.AfterEnd(w.tx, func(committed bool) {
+		if committed {
+			w.svc.syncRecordedClocks(context.Background())
+		}
+	})
+	return nil
 }
 
-// indexReference returns the reference from a data channel to its index channel. A
-// delete of an index that a data channel uses fails.
-func indexReference() *gorp.KeyReference[Key, *Channel, Key] {
-	return gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, *Channel, Key]{
-		Name:     "index",
-		Table:    tableName,
-		OnDelete: gorp.Restrict,
-		Kind:     gorp.Use,
-		Tag:      DirectionRead.Tag(),
-		Targets: func(c *Channel) []Key {
-			if c.IsIndex || c.LocalIndex == 0 {
-				return nil
-			}
-			return []Key{c.Index()}
-		},
-		Detach: func(c *Channel, _ Key) { c.LocalIndex = 0 },
-	})
+func indexFactKey(key Key) []byte { return []byte(v3.IndexFactKVPrefix + key.String()) }
+
+// stagedIndexFacts returns the facts that the migration chain staged and no migration
+// deleted, by channel key.
+func stagedIndexFacts(
+	snap gorp.Snapshot,
+) (staged map[Key]v3.StagedIndexFact, err error) {
+	iter, err := snap.OpenIterator(kv.IterPrefix([]byte(v3.IndexFactKVPrefix)))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Combine(err, iter.Close()) }()
+	staged = make(map[Key]v3.StagedIndexFact)
+	for iter.First(); iter.Valid(); iter.Next() {
+		suffix := bytes.TrimPrefix(iter.Key(), []byte(v3.IndexFactKVPrefix))
+		key, err := strconv.ParseUint(string(suffix), 10, 32)
+		if err != nil {
+			return nil, err
+		}
+		var fact v3.StagedIndexFact
+		if err = json.Unmarshal(iter.Value(), &fact); err != nil {
+			return nil, err
+		}
+		staged[Key(key)] = fact
+	}
+	return staged, iter.Error()
 }

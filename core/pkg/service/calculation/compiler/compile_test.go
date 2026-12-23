@@ -495,7 +495,6 @@ var _ = Describe("Join", func() {
 			Name:       "join_chain_c",
 			Expression: "return join_chain_b * 2",
 		}))
-		Expect(chained.Index()).To(BeZero())
 		mod := MustSucceed(compileCalc(
 			ctx,
 			"join_chain",

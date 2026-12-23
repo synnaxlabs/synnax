@@ -105,7 +105,6 @@ func createOld(ctx context.Context, dir string, second telem.TimeStamp) {
 			Channel: oldlayout.Channel{
 				Key:      indexKey,
 				Index:    indexKey,
-				IsIndex:  true,
 				DataType: telem.TimestampT,
 				Version:  3,
 			},

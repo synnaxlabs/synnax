@@ -18,7 +18,6 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
@@ -52,6 +51,13 @@ func (k Key) LocalKey() LocalKey { return LocalKey(k & 0xFFFFF) }
 // Free returns true when the channel is not leased to any node i.e. it is a non-leased
 // virtual channel.
 func (k Key) Free() bool { return k.Lease() == node.KeyFree }
+
+// FreeKey asks Service.Allocate for the key of a free channel. No channel has it.
+const FreeKey = Key(uint32(node.KeyFree) << 20)
+
+// Assigned reports whether k is the key of a channel, and not a request for one: 0 or
+// FreeKey.
+func (k Key) Assigned() bool { return k != 0 && k != FreeKey }
 
 // String implements fmt.Stringer.
 func (k Key) String() string { return strconv.FormatUint(uint64(k), 10) }
@@ -106,39 +112,27 @@ func (l Lookup) Contains(key Key) bool {
 func (k Keys) Unique() Keys { return lo.Uniq(k) }
 
 // Channel is the minimal, distribution-layer representation of a channel. It carries
-// only the storage and routing metadata the distribution layer needs to allocate local
-// keys, create storage, and route frames.
+// only the storage and routing metadata the distribution layer needs to allocate keys
+// and route frames.
 type Channel struct {
+	// RawKey is the key of the channel. In a call of Service.Allocate, 0 asks for a key
+	// and FreeKey asks for the key of a free channel.
+	RawKey Key
 	// Name is the human-readable channel name.
 	Name string
-	// Leaseholder is the node that holds the lease for this channel and is authorized
-	// to accept writes.
-	Leaseholder node.Key
 	// DataType is the data type of samples stored in this channel.
 	DataType telem.DataType
-	// IsIndex is true if this channel is an index channel.
-	IsIndex bool
-	// LocalKey is the locally-unique portion of this channel's key.
-	LocalKey LocalKey
-	// LocalIndex is the local key of the channel used to index this channel's values.
-	LocalIndex LocalKey
 	// Virtual is true if this channel does not persist data and is used only for
 	// streaming.
 	Virtual bool
-	// Concurrency sets the policy for concurrent writes to the channel's data. Only
-	// virtual channels can have a policy of shared concurrency.
-	Concurrency control.Concurrency
 }
 
 // Key returns the key for the Channel.
-func (c Channel) Key() Key { return NewKey(c.Leaseholder, c.LocalKey) }
+func (c Channel) Key() Key { return c.RawKey }
 
 // LeasedVirtual returns true if c is a virtual channel that a node leases. It has no
 // storage, and the framer of its leaseholder writes it.
-func (c Channel) LeasedVirtual() bool { return c.Virtual && !c.Leaseholder.Free() }
-
-// Lease returns the key of the node that leases the channel.
-func (c Channel) Lease() node.Key { return c.Leaseholder }
+func (c Channel) LeasedVirtual() bool { return c.Virtual && !c.RawKey.Free() }
 
 // String implements fmt.Stringer.
 func (c Channel) String() string {

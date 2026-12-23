@@ -403,26 +403,23 @@ var _ = Describe("Cutover", func() {
 			return ports
 		}
 
-		It("Should keep the first port in number order, log the others, and keep "+
-			"each channel on its index", func(ctx SpecContext) {
+		It("Should keep the first port in number order, and log the "+
+			"others", func(ctx SpecContext) {
 			index := channel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 			}
 			inTx(ctx, func(tx gorp.Tx) error {
 				return channels.NewWriter(tx).Create(ctx, &index)
 			})
 			data := []channel.Channel{
 				{
-					Name:       channeltestutil.UniqueChannelName(),
-					DataType:   telem.Float32T,
-					LocalIndex: index.LocalKey,
+					Name:     channeltestutil.UniqueChannelName(),
+					DataType: telem.Float32T,
 				},
 				{
-					Name:       channeltestutil.UniqueChannelName(),
-					DataType:   telem.Float32T,
-					LocalIndex: index.LocalKey,
+					Name:     channeltestutil.UniqueChannelName(),
+					DataType: telem.Float32T,
 				},
 			}
 			inTx(ctx, func(tx gorp.Tx) error {
@@ -466,9 +463,6 @@ var _ = Describe("Cutover", func() {
 				Entries(&got).
 				Exec(ctx, node.DB)).To(Succeed())
 			Expect(got).To(HaveLen(2))
-			for _, ch := range got {
-				Expect(ch.Index()).To(Equal(index.Key()))
-			}
 			Expect(devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 		})
 
@@ -521,21 +515,18 @@ var _ = Describe("Cutover", func() {
 				idx := channel.Channel{
 					Name:     channeltestutil.UniqueChannelName(),
 					DataType: telem.TimestampT,
-					IsIndex:  true,
 				}
 				inTx(ctx, func(tx gorp.Tx) error {
 					return channels.NewWriter(tx).Create(ctx, &idx)
 				})
 				data := []channel.Channel{
 					{
-						Name:       channeltestutil.UniqueChannelName(),
-						DataType:   telem.Float32T,
-						LocalIndex: idx.LocalKey,
+						Name:     channeltestutil.UniqueChannelName(),
+						DataType: telem.Float32T,
 					},
 					{
-						Name:       channeltestutil.UniqueChannelName(),
-						DataType:   telem.Float32T,
-						LocalIndex: idx.LocalKey,
+						Name:     channeltestutil.UniqueChannelName(),
+						DataType: telem.Float32T,
 					},
 				}
 				inTx(ctx, func(tx gorp.Tx) error {
@@ -580,9 +571,6 @@ var _ = Describe("Cutover", func() {
 					Entries(&got).
 					Exec(ctx, node.DB)).To(Succeed())
 				Expect(got).To(HaveLen(2))
-				for _, ch := range got {
-					Expect(ch.Index()).To(Equal(index))
-				}
 				Expect(devices.NewRetrieve().Count(ctx, node.DB)).To(BeZero())
 			})
 		})

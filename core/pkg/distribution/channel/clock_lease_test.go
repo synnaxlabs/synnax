@@ -221,28 +221,43 @@ var _ = Describe("ClockLease", func() {
 			Expect(next - last - 1).To(Equal(channel.Key(384)))
 		})
 
-		It("Should report half of the clock keys used once, at the first lease that "+
+		It("Should report half of the keys used once, at the first lease that "+
 			"reaches it", func(ctx SpecContext) {
 			svc := openService(ctx, 1)
-			// Half of the clock keys is key 0x7FF80000.
+			// Half of the keys is key 0x7FF80000.
 			Expect(svc.Reserve(ctx, channel.Keys{0x7FF7FE00})).To(Succeed())
 			l := openLease(svc)
 			Expect(l.Take(ctx, 256)).To(Equal(span(0x7FF7FE01, 256)))
 			Expect(handled).To(BeEmpty())
 			Expect(l.Take(ctx, 1)).To(Equal(channel.Keys{0x7FF7FF01}))
-			Expect(handled).To(Receive(MatchError(channel.ErrClockKeysHalfUsed)))
+			Expect(handled).To(Receive(MatchError(channel.ErrKeysHalfUsed)))
 			MustSucceed(l.Take(ctx, 256))
 			Expect(handled).To(BeEmpty())
 		})
 
-		It("Should fail with ErrClockKeysUsedUp past the last clock key", func(
+		It("Should fail with ErrKeysUsedUp past the last key", func(
 			ctx SpecContext,
 		) {
 			svc := openService(ctx, 1)
 			Expect(svc.Reserve(ctx, channel.Keys{0xFFEFFEFF})).To(Succeed())
 			l := openLease(svc)
 			Expect(l.Take(ctx, 256)).To(Equal(span(0xFFEFFF00, 256)))
-			Expect(l.Take(ctx, 1)).Error().To(MatchError(channel.ErrClockKeysUsedUp))
+			Expect(l.Take(ctx, 1)).Error().To(MatchError(channel.ErrKeysUsedUp))
+		})
+
+		It("Should share its counter with the channels of Allocate, so no channel has "+
+			"the key of a clock", func(ctx SpecContext) {
+			svc := openService(ctx, 1)
+			l := openLease(svc)
+			allocate := func() channel.Key {
+				GinkgoHelper()
+				return MustSucceed(svc.Allocate(ctx, make([]channel.Channel, 1)))[0].Key()
+			}
+			first := channel.NewKey(2, 0)
+			Expect(allocate()).To(Equal(first))
+			Expect(l.Take(ctx, 256)).To(Equal(span(first+1, 256)))
+			Expect(allocate()).To(Equal(first + 257))
+			Expect(l.Take(ctx, 1)).To(Equal(channel.Keys{first + 258}))
 		})
 
 		It("Should return the error of the metadata store when its lease fails, and "+

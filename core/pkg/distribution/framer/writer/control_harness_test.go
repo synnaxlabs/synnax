@@ -231,22 +231,14 @@ func (db *testDB) CreateChannel(
 				key,
 			)
 		}
-		index := channel.Key(ch.Index)
-		if ch.IsIndex {
-			index = key
-		}
 		records := db.stored
 		if ch.Virtual {
 			records = db.virtual
 		}
 		records[key] = channel.Channel{
-			Leaseholder: key.Lease(),
-			LocalKey:    key.LocalKey(),
-			LocalIndex:  index.LocalKey(),
-			IsIndex:     ch.IsIndex,
-			Virtual:     ch.Virtual,
-			DataType:    ch.DataType,
-			Concurrency: xcontrol.Concurrency(ch.Concurrency),
+			RawKey:   key,
+			Virtual:  ch.Virtual,
+			DataType: ch.DataType,
 		}
 	}
 	return nil

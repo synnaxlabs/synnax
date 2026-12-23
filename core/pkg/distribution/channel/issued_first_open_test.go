@@ -34,16 +34,14 @@ var _ = Describe("IssuedAtFirstOpen", func() {
 		}
 		out := MustSucceed(open().Allocate(ctx, []channel.Channel{
 			{
-				Name:        "pressure",
-				DataType:    telem.Float32T,
-				Leaseholder: node.KeyFree,
-				Virtual:     true,
+				Name:     "pressure",
+				DataType: telem.Float32T,
+				RawKey:   channel.FreeKey,
+				Virtual:  true,
 			},
 			{
-				Name:        "time",
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-				Leaseholder: host,
+				Name:     "time",
+				DataType: telem.TimestampT,
 			},
 		}))
 		reopened := open()

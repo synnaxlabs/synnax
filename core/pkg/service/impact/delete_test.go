@@ -279,11 +279,10 @@ var _ = Describe("Delete", Ordered, func() {
 	) {
 		index := createChannel(
 			ctx,
-			channel.Channel{IsIndex: true, DataType: telem.TimestampT},
+			channel.Channel{DataType: telem.TimestampT},
 		)
 		data := createChannel(ctx, channel.Channel{
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
+			DataType: telem.Float32T,
 		})
 		applied := MustSucceed(apply(ctx, impact.ApplyOptions{
 			Picks: picksOf(map[string]impact.Effect{

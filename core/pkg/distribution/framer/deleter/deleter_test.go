@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
@@ -138,10 +137,10 @@ var _ = Describe("Deleter", Ordered, func() {
 				)
 				It("Should skip free channels", func(ctx SpecContext) {
 					free := MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{{
-						Name:        "free",
-						DataType:    telem.Float32T,
-						Leaseholder: node.KeyFree,
-						Virtual:     true,
+						Name:     "free",
+						DataType: telem.Float32T,
+						RawKey:   channel.FreeKey,
+						Virtual:  true,
 					}}))
 					keys := channel.Keys{s.keys[0], free[0].Key()}
 					Expect(
@@ -154,10 +153,9 @@ var _ = Describe("Deleter", Ordered, func() {
 				})
 				It("Should skip virtual channels", func(ctx SpecContext) {
 					virtual := channel.Channel{
-						Name:        "virtual",
-						DataType:    telem.Float32T,
-						Leaseholder: s.dist.Host.Key,
-						Virtual:     true,
+						Name:     "virtual",
+						DataType: telem.Float32T,
+						Virtual:  true,
 					}
 					created := MustSucceed(
 						s.dist.CreateChannels(ctx, []channel.Channel{virtual}),

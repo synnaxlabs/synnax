@@ -44,15 +44,13 @@ var _ = Describe("Fixture", func() {
 			index = channel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
 				DataType: telem.TimestampT,
-				IsIndex:  true,
 			}
 			if err := w.Create(ctx, &index); err != nil {
 				return err
 			}
 			return w.Create(ctx, &channel.Channel{
-				Name:       channeltestutil.UniqueChannelName(),
-				DataType:   telem.Float64T,
-				LocalIndex: index.LocalKey,
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float64T,
 			})
 		})).To(Succeed())
 		dev := e.create(ctx, opcMake, map[string]any{"endpoint": "localhost:4840"})

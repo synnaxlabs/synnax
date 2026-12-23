@@ -29,9 +29,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
@@ -231,39 +233,18 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	if err := refuseIndexes(req.Channels); err != nil {
+	stored, err := s.translateBackward(req.Channels)
+	if err != nil {
 		return CreateResponse{}, err
 	}
-	stored := translateChannelsBackward(req.Channels)
 	var opts []channel.CreateOption
 	if req.RetrieveIfNameExists {
 		opts = append(opts, channel.RetrieveIfNameExists())
 	}
-	if err := s.internal.NewWriter(tx).CreateMany(ctx, &stored, opts...); err != nil {
+	if err = s.internal.NewWriter(tx).CreateMany(ctx, &stored, opts...); err != nil {
 		return CreateResponse{}, err
 	}
 	return s.respond(ctx, tx, stored)
-}
-
-// refuseIndexes returns a validation error for the first of channels that is an index
-// or names one.
-func refuseIndexes(channels []Channel) error {
-	for i, ch := range channels {
-		var field string
-		switch {
-		case ch.IsIndex:
-			field = "is_index"
-		case ch.Index != 0:
-			field = "index"
-		default:
-			continue
-		}
-		return validate.PathedError(validate.Errorf(
-			"a new channel has no index: give the time of its samples as `time` in "+
-				"each write, and read it with `frame.time(channel)`",
-		), strconv.Itoa(i), field)
-	}
-	return nil
 }
 
 // respond returns the response to a create of stored.
@@ -697,9 +678,9 @@ func looksUp(w channel.Where) bool {
 // lookupsOnly reports whether w holds no match but key, name, path, and or.
 func lookupsOnly(w channel.Where) bool {
 	return len(w.And) == 0 && w.Not == nil && w.Leaseholder == nil &&
-		w.DataType == nil && w.IsIndex == nil && w.Builtin == nil &&
-		w.Virtual == nil && w.Calculated == nil && len(w.Groups) == 0 &&
-		len(w.Within) == 0 && w.Grouped == nil && w.Used == nil
+		w.DataType == nil && w.Builtin == nil && w.Virtual == nil &&
+		w.Calculated == nil && len(w.Groups) == 0 && len(w.Within) == 0 &&
+		w.Grouped == nil && w.Used == nil
 }
 
 // exactLookups returns a where for each line of where that names channels: an exact
@@ -731,7 +712,7 @@ func (s *Service) translateForward(
 	calcs map[channel.Key]calculation.Calculation,
 	shown map[channel.Key]calculation.Calculation,
 ) []Channel {
-	translated := translateChannelsForward(channels, s.internal.IsBuiltin)
+	translated := translateChannelsForward(s.internal, channels)
 	for i := range translated {
 		_, translated[i].Calculated = calcs[translated[i].Key]
 		if c, ok := shown[translated[i].Key]; ok {
@@ -778,21 +759,19 @@ func allowedIn(snap bind.Snapshot) func(ids []resource.ID) (bool, error) {
 }
 
 func translateChannelsForward(
+	svc *channel.Service,
 	channels []channel.Channel,
-	builtin func(channel.Key) bool,
 ) []Channel {
 	translated := make([]Channel, len(channels))
 	for i, ch := range channels {
 		translated[i] = Channel{
 			Key:         ch.Key(),
 			Name:        ch.Name,
-			Leaseholder: ch.Leaseholder,
+			Leaseholder: svc.Leaseholder(ch.Key()),
 			DataType:    ch.DataType,
-			IsIndex:     ch.IsIndex,
-			Index:       ch.Index(),
 			Virtual:     ch.Virtual,
-			Concurrency: ch.Concurrency,
-			Builtin:     builtin(ch.Key()),
+			Concurrency: ch.Concurrency(),
+			Builtin:     svc.IsBuiltin(ch.Key()),
 			Group:       ch.Group,
 			Description: ch.Description,
 		}
@@ -800,23 +779,55 @@ func translateChannelsForward(
 	return translated
 }
 
-// translateChannelsBackward translates a slice of api channel structs to a
-// slice of internal channel structs.
-func translateChannelsBackward(channels []Channel) []channel.Channel {
+// translateBackward returns the stored form of the channels of a create. It fails with
+// a query.ErrNotFound for a leaseholder that is neither the host nor node.KeyFree, and
+// with a validation error for a concurrency that the channel cannot have.
+func (s *Service) translateBackward(channels []Channel) ([]channel.Channel, error) {
 	translated := make([]channel.Channel, len(channels))
 	for i, ch := range channels {
+		key, err := s.createKey(ch)
+		if err != nil {
+			return nil, validate.PathedError(err, strconv.Itoa(i), "leaseholder")
+		}
+		if err = validateConcurrency(ch); err != nil {
+			return nil, validate.PathedError(err, strconv.Itoa(i), "concurrency")
+		}
 		translated[i] = channel.Channel{
+			RawKey:      key,
 			Name:        ch.Name,
-			Leaseholder: ch.Leaseholder,
 			DataType:    ch.DataType,
-			LocalKey:    ch.Key.LocalKey(),
 			Virtual:     ch.Virtual,
-			Concurrency: ch.Concurrency,
 			Group:       ch.Group,
 			Description: ch.Description,
 		}
 	}
-	return translated
+	return translated, nil
+}
+
+// createKey returns the key that a create gives the channel service for ch: its own
+// key, or a request for a free key when its leaseholder is node.KeyFree.
+func (s *Service) createKey(ch Channel) (channel.Key, error) {
+	switch ch.Leaseholder {
+	case 0, s.internal.Leaseholder(0):
+		return ch.Key, nil
+	case node.KeyFree:
+		if ch.Key.Free() {
+			return ch.Key, nil
+		}
+		return channel.FreeKey, nil
+	}
+	return 0, errors.Wrapf(query.ErrNotFound, "node %d", ch.Leaseholder)
+}
+
+// validateConcurrency refuses shared concurrency on a channel that stores its samples.
+func validateConcurrency(ch Channel) error {
+	if !ch.Concurrency.IsValid() {
+		return validate.Errorf("%d is not a valid concurrency", ch.Concurrency)
+	}
+	if ch.Concurrency == control.ConcurrencyShared && !ch.Virtual {
+		return validate.Errorf("only virtual channels can have shared concurrency")
+	}
+	return nil
 }
 
 // CountLimitedRequest is a request for the count of the channels that count against the

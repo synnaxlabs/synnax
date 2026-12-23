@@ -154,18 +154,14 @@ var _ = Describe("Fixture", func() {
 				HostKey: node.Identity.HostKey,
 			}))
 			chs := make([]channel.Channel, len(f.channels))
-			created := make(map[string]channel.Channel, len(f.channels))
 			written := make(map[string]fixtureChannel, len(f.channels))
 			for i, c := range f.channels {
 				ch := channel.Channel{
-					Name:        channeltestutil.UniqueChannelName(),
-					DataType:    telem.TimestampT,
-					Leaseholder: node.Identity.HostKey,
-					IsIndex:     c.index == "",
+					Name:     channeltestutil.UniqueChannelName(),
+					DataType: telem.TimestampT,
 				}
 				if c.index != "" {
 					ch.DataType = telem.Float64T
-					ch.LocalIndex = created[c.index].LocalKey
 					written[c.name] = fixtureChannel{
 						Key:      len(written) + 1,
 						Name:     c.name,
@@ -173,7 +169,7 @@ var _ = Describe("Fixture", func() {
 					}
 				}
 				channeltestutil.Create(ctx, fresh, channels, &ch)
-				chs[i], created[c.name] = ch, ch
+				chs[i] = ch
 			}
 			old := v4.ReadConfig{
 				Key:       uuid.MustParse("6b2f1c4e-8a3d-4f5b-9c7e-1d2a3b4c5e6f"),

@@ -60,7 +60,6 @@ var _ = Describe("Retrieve", func() {
 					},
 				},
 				Leaseholder: &filter.Set[node.Key]{Eq: new(node.Key(1))},
-				IsIndex:     &filter.Bool{Eq: new(false)},
 				Virtual:     new(false),
 			},
 			SearchTerm: "pressure",

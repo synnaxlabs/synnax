@@ -647,13 +647,7 @@ func (s *Service) resolve(
 			return nil, nil, channel.Error{Key: k, Err: cesium.ErrChannelNotFound}
 		case k.Free():
 		case r.Virtual:
-			// A session gates a leased virtual channel as shared, whatever an old
-			// record holds.
-			virtual = append(virtual, channel.Channel{
-				Leaseholder: r.Leaseholder,
-				LocalKey:    r.LocalKey,
-				Virtual:     true,
-			})
+			virtual = append(virtual, r)
 		default:
 			stored = append(stored, r)
 		}

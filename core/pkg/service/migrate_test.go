@@ -226,10 +226,10 @@ var _ = Describe("Retired channels", func() {
 			chs := make([]channel.Channel, len(names))
 			for i, name := range names {
 				chs[i] = channel.Channel{
-					Name:        name,
-					DataType:    telem.StringT,
-					Virtual:     true,
-					Leaseholder: node.KeyFree,
+					Name:     name,
+					DataType: telem.StringT,
+					Virtual:  true,
+					RawKey:   channel.FreeKey,
 				}
 			}
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -307,7 +307,6 @@ var _ = Describe("Metrics upgrade", func() {
 		idx := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{{
 			Name:     prefix + "time",
 			DataType: telem.TimestampT,
-			IsIndex:  true,
 		}}))[0]
 		dataNames := []string{
 			"cpu_percentage", "mem_percentage", "ts_size_gb", "kv_size_gb",
@@ -315,9 +314,8 @@ var _ = Describe("Metrics upgrade", func() {
 		data := make([]distchannel.Channel, len(dataNames))
 		for i, name := range dataNames {
 			data[i] = distchannel.Channel{
-				Name:       prefix + name,
-				DataType:   telem.Float32T,
-				LocalIndex: idx.LocalKey,
+				Name:     prefix + name,
+				DataType: telem.Float32T,
 			}
 		}
 		stored := append(
@@ -325,18 +323,16 @@ var _ = Describe("Metrics upgrade", func() {
 			MustSucceed(n.Channel.Allocate(ctx, data))...,
 		)
 		calcIdx := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{{
-			Name:        prefix + "total_size_gb_time",
-			Leaseholder: node.KeyFree,
-			DataType:    telem.TimestampT,
-			IsIndex:     true,
-			Virtual:     true,
+			Name:     prefix + "total_size_gb_time",
+			RawKey:   distchannel.FreeKey,
+			DataType: telem.TimestampT,
+			Virtual:  true,
 		}}))[0]
 		calc := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{{
-			Name:        prefix + "total_size_gb",
-			Leaseholder: node.KeyFree,
-			DataType:    telem.Float32T,
-			LocalIndex:  calcIdx.LocalKey,
-			Virtual:     true,
+			Name:     prefix + "total_size_gb",
+			RawKey:   distchannel.FreeKey,
+			DataType: telem.Float32T,
+			Virtual:  true,
 		}}))[0]
 		var (
 			root      = groupv0.Group{Key: uuid.New(), Name: "Channels"}
@@ -357,12 +353,15 @@ var _ = Describe("Metrics upgrade", func() {
 		for _, ch := range append(stored, calcIdx, calc) {
 			rec := channelv0.Channel{
 				Name:        ch.Name,
-				Leaseholder: ch.Leaseholder,
+				Leaseholder: ch.Key().Lease(),
 				DataType:    ch.DataType,
-				IsIndex:     ch.IsIndex,
-				LocalKey:    ch.LocalKey,
-				LocalIndex:  ch.LocalIndex,
+				IsIndex:     ch.Key() == idx.Key() || ch.Key() == calcIdx.Key(),
+				LocalKey:    ch.Key().LocalKey(),
+				LocalIndex:  idx.Key().LocalKey(),
 				Virtual:     ch.Virtual,
+			}
+			if ch.Virtual {
+				rec.LocalIndex = calcIdx.Key().LocalKey()
 			}
 			if ch.Name == calc.Name {
 				rec.Expression = fmt.Sprintf(
@@ -416,22 +415,22 @@ var _ = Describe("Group drop report", func() {
 			legacyDB := gorp.Wrap(n.DB.KV(), gorp.WithCodec(msgpack.Codec))
 			chs := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
 				{
-					Name:        "oil_temp",
-					Leaseholder: node.KeyFree,
-					DataType:    telem.Float32T,
-					Virtual:     true,
+					Name:     "oil_temp",
+					RawKey:   distchannel.FreeKey,
+					DataType: telem.Float32T,
+					Virtual:  true,
 				},
 				{
-					Name:        "water_temp",
-					Leaseholder: node.KeyFree,
-					DataType:    telem.Float32T,
-					Virtual:     true,
+					Name:     "water_temp",
+					RawKey:   distchannel.FreeKey,
+					DataType: telem.Float32T,
+					Virtual:  true,
 				},
 				{
-					Name:        "flow_rate",
-					Leaseholder: node.KeyFree,
-					DataType:    telem.Float32T,
-					Virtual:     true,
+					Name:     "flow_rate",
+					RawKey:   distchannel.FreeKey,
+					DataType: telem.Float32T,
+					Virtual:  true,
 				},
 			}))
 			var (
@@ -485,9 +484,9 @@ var _ = Describe("Group drop report", func() {
 			for _, ch := range chs {
 				recs = append(recs, channelv0.Channel{
 					Name:        ch.Name,
-					Leaseholder: ch.Leaseholder,
+					Leaseholder: ch.Key().Lease(),
 					DataType:    ch.DataType,
-					LocalKey:    ch.LocalKey,
+					LocalKey:    ch.Key().LocalKey(),
 					Virtual:     ch.Virtual,
 				})
 			}

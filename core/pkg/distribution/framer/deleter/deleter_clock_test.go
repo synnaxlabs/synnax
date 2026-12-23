@@ -58,7 +58,6 @@ var _ = Describe("The end of a clock", func() {
 			Types: cesiumtestutil.Types(
 				cesiumtestutil.Channel{
 					Key:      uint32(clock),
-					IsIndex:  true,
 					DataType: telem.TimestampT,
 				},
 				cesiumtestutil.Channel{Key: uint32(a), DataType: telem.Float64T},
@@ -123,10 +122,9 @@ var _ = Describe("The end of a clock", func() {
 		"Should pass no clock with a record, and keep its stamps",
 		func(ctx SpecContext) {
 			records[clock] = channel.Channel{
-				Leaseholder: clock.Lease(),
-				LocalKey:    clock.LocalKey(),
-				Name:        "clock",
-				DataType:    telem.TimestampT,
+				RawKey:   clock,
+				Name:     "clock",
+				DataType: telem.TimestampT,
 			}
 			resolve(nil)
 			before := clockSize()

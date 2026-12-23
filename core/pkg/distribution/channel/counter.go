@@ -84,15 +84,15 @@ func firstOpenValue(
 }
 
 // issuedAtFirstOpen reports whether storage held a value of the counter at or past
-// local at the first open of the counter.
-func (c *counter) issuedAtFirstOpen(local LocalKey) bool {
-	return local != 0 && int64(local) <= c.atFirstOpen
+// value at the first open of the counter.
+func (c *counter) issuedAtFirstOpen(value int64) bool {
+	return value != 0 && value <= c.atFirstOpen
 }
 
-// issued reports whether storage holds a value of the counter at or past local, so no
-// later add returns local.
-func (c *counter) issued(local LocalKey) bool {
-	return local != 0 && int64(local) <= c.ctr.Value()
+// issued reports whether storage holds a value of the counter at or past value, so no
+// later add returns value.
+func (c *counter) issued(value int64) bool {
+	return value != 0 && value <= c.ctr.Value()
 }
 
 // add adds delta to the counter, counting up from floor while the counter holds less,

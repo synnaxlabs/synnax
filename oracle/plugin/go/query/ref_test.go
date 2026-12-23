@@ -940,6 +940,38 @@ var _ = Describe("@ref", func() {
 		},
 	)
 
+	It("Should accept a key type that two types of one resource share", func() {
+		loader.Add("schemas/rack_api", `
+			import "schemas/rack"
+
+			@go output "core/pkg/api/rack"
+
+			APIRack struct {
+				key rack.Key {
+					@key
+				}
+				@resource type "rack"
+			}
+		`)
+		req := MustGenerateRequest(`
+			import "schemas/rack"
+			import "schemas/rack_api"
+
+			@go output "core/pkg/service/device"
+
+			Device struct {
+				key string {
+					@key
+				}
+				rack rack.Key @ref on_delete restrict @ref kind use
+				api  rack_api.APIRack?
+				@resource type "device"
+				@retrieve
+			}
+		`, "device", loader)
+		MustSucceed(p.Generate(req))
+	})
+
 	It(
 		"Should reject a reference on a type that no table stores",
 		func() {

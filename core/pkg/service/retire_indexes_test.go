@@ -80,9 +80,9 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		stored := lo.Map(keys, func(k distchannel.Channel, _ int) channelv1.Channel {
 			return channelv1.Channel{
 				Name:        k.Name,
-				Leaseholder: k.Leaseholder,
-				LocalKey:    k.LocalKey,
-				LocalIndex:  keys[0].LocalKey,
+				Leaseholder: k.Key().Lease(),
+				LocalKey:    k.Key().LocalKey(),
+				LocalIndex:  keys[0].Key().LocalKey(),
 				DataType:    telem.Float32T,
 			}
 		})

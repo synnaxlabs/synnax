@@ -20,7 +20,6 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -50,18 +49,16 @@ func (failingResolver) Search(context.Context, string) ([]*symbol.Symbol, error)
 
 // formula is a calculation to analyze, with the channel fields of its output.
 type formula struct {
-	Name        string
-	Leaseholder node.Key
-	LocalKey    channel.LocalKey
-	Expression  string
-	Operations  []calculation.Operation
+	Name       string
+	RawKey     channel.Key
+	Expression string
+	Operations []calculation.Operation
 }
 
 func (f formula) output() channel.Channel {
 	return channel.Channel{
-		Name:        f.Name,
-		Leaseholder: f.Leaseholder,
-		LocalKey:    f.LocalKey,
+		Name:   f.Name,
+		RawKey: f.RawKey,
 	}
 }
 
@@ -124,7 +121,7 @@ var _ = Describe("Kept channels", func() {
 		expression string,
 		kept ...channel.Key,
 	) (compiler.AnalysisResult, error) {
-		out := formula{Name: "doubled", Leaseholder: 1, LocalKey: 9}
+		out := formula{Name: "doubled", RawKey: channel.NewKey(1, 9)}
 		return a.AnalyzeExpression(ctx, out.output(), expression, false, kept...)
 	}
 
@@ -511,10 +508,9 @@ var _ = Describe("Analyze", func() {
 			"Should resolve deps of a previously analyzed stored channel",
 			func(ctx SpecContext) {
 				first := formula{
-					Name:        "first",
-					Expression:  "return 1.0",
-					Leaseholder: 1,
-					LocalKey:    5,
+					Name:       "first",
+					Expression: "return 1.0",
+					RawKey:     channel.NewKey(1, 5),
 				}
 				a := compiler.NewAnalyzer(StaticResolver{{
 					Name: "first",
@@ -556,10 +552,9 @@ var _ = Describe("Analyze", func() {
 			"Should resolve an analyzed stored channel with its analyzed type",
 			func(ctx SpecContext) {
 				sensor := formula{
-					Name:        "sensor",
-					Expression:  "return 1.0",
-					Leaseholder: 1,
-					LocalKey:    1,
+					Name:       "sensor",
+					Expression: "return 1.0",
+					RawKey:     channel.NewKey(1, 1),
 				}
 				a := compiler.NewAnalyzer(StaticResolver{{
 					Name: "sensor",
@@ -569,10 +564,9 @@ var _ = Describe("Analyze", func() {
 				}}, nil)
 				MustSucceed(analyze(ctx, a, sensor))
 				calc := formula{
-					Name:        "calc",
-					Expression:  "return sensor + 1.0",
-					Leaseholder: 1,
-					LocalKey:    2,
+					Name:       "calc",
+					Expression: "return sensor + 1.0",
+					RawKey:     channel.NewKey(1, 2),
 				}
 				res := MustSucceed(analyze(ctx, a, calc))
 				Expect(res.ChanDataType).To(Equal(telem.Float64T))
@@ -583,16 +577,14 @@ var _ = Describe("Analyze", func() {
 			"Should cache multiple channels and resolve a chain of dependencies",
 			func(ctx SpecContext) {
 				first := formula{
-					Name:        "first",
-					Expression:  "return 1.0",
-					Leaseholder: 1,
-					LocalKey:    5,
+					Name:       "first",
+					Expression: "return 1.0",
+					RawKey:     channel.NewKey(1, 5),
 				}
 				second := formula{
-					Name:        "second",
-					Expression:  "return first + 1.0",
-					Leaseholder: 1,
-					LocalKey:    6,
+					Name:       "second",
+					Expression: "return first + 1.0",
+					RawKey:     channel.NewKey(1, 6),
 				}
 				a := compiler.NewAnalyzer(StaticResolver{
 					{
@@ -611,10 +603,9 @@ var _ = Describe("Analyze", func() {
 				MustSucceed(analyze(ctx, a, first))
 				MustSucceed(analyze(ctx, a, second))
 				third := formula{
-					Name:        "third",
-					Expression:  "return first + second",
-					Leaseholder: 1,
-					LocalKey:    7,
+					Name:       "third",
+					Expression: "return first + second",
+					RawKey:     channel.NewKey(1, 7),
 				}
 				res := MustSucceed(analyze(ctx, a, third))
 				Expect(res.ChanDataType).To(Equal(telem.Float64T))

@@ -462,7 +462,7 @@ var _ = Describe("PositionMigration", func() {
 			To(Succeed())
 		namespace = "sift_" + uuid.New().String()
 		a, b, c = createData(ctx), createData(ctx), createData(ctx)
-		ab, other = createIndex(ctx, &a, &b), createIndex(ctx, &c)
+		ab, other = createIndex(ctx, a.Key(), b.Key()), createIndex(ctx, c.Key())
 	})
 
 	// upgrade runs the migrations as each start of a Core does.
@@ -612,7 +612,7 @@ var _ = Describe("PositionMigration", func() {
 		func(ctx SpecContext) {
 			t := restoreStream(ctx)
 			added := createData(ctx)
-			createIndex(ctx, &added)
+			createIndex(ctx, added.Key())
 			Expect(gorp.WrapWriter[uuid.UUID, *sift.StreamConfig](db).Set(
 				ctx,
 				&sift.StreamConfig{

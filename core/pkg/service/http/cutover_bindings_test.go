@@ -124,13 +124,12 @@ var _ = Describe("DeviceMigration bindings", func() {
 		)
 		ic = icd.ICD{Key: uuid.New(), Name: "Plant", Messages: []icd.Message{m}}
 		created = false
-		idx = createChannel(ctx, telem.TimestampT, channel.Channel{})
-		value = createChannel(ctx, telem.Float64T, idx)
+		idx = createChannel(ctx, telem.TimestampT)
+		value = createChannel(ctx, telem.Float64T)
 		virtual = channel.Channel{
-			Name:        UniqueChannelName(),
-			DataType:    telem.Float64T,
-			Leaseholder: node.Identity.HostKey,
-			Virtual:     true,
+			Name:     UniqueChannelName(),
+			DataType: telem.Float64T,
+			Virtual:  true,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Create(ctx, &virtual)
@@ -314,7 +313,7 @@ var _ = Describe("DeviceMigration bindings", func() {
 				jsonField("snake", "/sensor_data/max_temp", icd.FloatJSONField{}),
 			)
 			ic = icd.ICD{Key: uuid.New(), Name: "Sensors", Messages: []icd.Message{m}}
-			other := createChannel(ctx, telem.Float64T, idx)
+			other := createChannel(ctx, telem.Float64T)
 			// The Console stored each path and pointer key in snake_case, whatever the
 			// case in the task.
 			dev.Properties = map[string]any{
@@ -503,12 +502,12 @@ var _ = Describe("DeviceMigration bindings", func() {
 		Entry("to a channel that another binding has",
 			func() ([]http.ReadEndpoint, []http.WriteEndpoint) {
 				return []http.ReadEndpoint{
-					read("/a", bind(1, value.Key())),
-					read("/b", bind(1, value.Key())),
-				}, []http.WriteEndpoint{
-					write("/a", value.Key()),
-					write("/b", value.Key()),
-				}
+						read("/a", bind(1, value.Key())),
+						read("/b", bind(1, value.Key())),
+					}, []http.WriteEndpoint{
+						write("/a", value.Key()),
+						write("/b", value.Key()),
+					}
 			}, 1, 1,
 		),
 		Entry("that the server refuses",
