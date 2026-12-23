@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -792,8 +793,13 @@ var _ = Describe("Service.Retrieve", func() {
 	)
 
 	It("Should page the statuses in order of time", func(ctx SpecContext) {
-		older := createStatus(ctx, "older")
 		newer := createStatus(ctx, "newer")
+		older := createStatus(ctx, "older")
+		newer.Time, older.Time = 20, 10
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := statusSvc.NewWriter(tx)
+			return errors.Join(w.Set(ctx, &newer), w.Set(ctx, &older))
+		})).To(Succeed())
 		req := apistatus.RetrieveRequest{
 			Where: &status.Where{Key: &filter.Set[status.Key]{
 				In: []status.Key{older.Key, newer.Key},
