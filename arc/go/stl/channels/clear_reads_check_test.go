@@ -113,8 +113,7 @@ var _ = Describe("ClearReads checks of the time that a late series needs", func(
 			ingest(11, st(6, 0), telem.NewSeriesV[float32](2))
 			channelState.ClearReads()
 			// Each clock moves on before its channel does. The newest series of each
-			// clock
-			// has the alignment of the late series of the other clock.
+			// clock has the alignment of the late series of the other clock.
 			ingest(99, st(6, 0), telem.NewSeriesV[telem.TimeStamp](200))
 			ingest(98, st(5, 0), telem.NewSeriesV[telem.TimeStamp](2000))
 			channelState.ClearReads()

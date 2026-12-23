@@ -61,8 +61,7 @@ func controlConfig(
 }
 
 // openStoredDB opens a bare DB on fsys that picks a clock for each group of a writer,
-// and
-// closes it when the spec ends.
+// and closes it when the spec ends.
 func openStoredDB(
 	ctx context.Context,
 	fsys xfs.FS,

@@ -252,8 +252,8 @@ var _ = Describe("Writer that skips late samples", func() {
 				func() {
 					// takeBack writes a sample at 10 s with a writer, and one at 20 s
 					// with another one that takes data over to a clock of its own. It
-					// then gives
-					// data back with the function, and returns the first writer.
+					// then gives data back with the function, and returns the first
+					// writer.
 					type giveBack = func(ctx context.Context, w, other *cesium.Writer)
 					takeBack := func(ctx context.Context, back giveBack) *cesium.Writer {
 						GinkgoHelper()
@@ -297,8 +297,7 @@ var _ = Describe("Writer that skips late samples", func() {
 						})
 					}
 					// expectStored closes w and expects the seconds of the samples of
-					// its
-					// clock and of data.
+					// its clock and of data.
 					expectStored := func(
 						ctx context.Context,
 						w *cesium.Writer,
