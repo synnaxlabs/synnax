@@ -157,14 +157,12 @@ const Connect = ({
                   label="Timeout"
                   padHelpText={false}
                 >
-                  {({ value, onChange, ...p }) => (
+                  {(p) => (
                     <Input.TimeSpan
                       {...p}
                       inline
                       unit={TimeSpan.SECOND}
                       precision={TimeSpan.NANOSECOND}
-                      value={value}
-                      onChange={onChange}
                       check={checkTimeout}
                     />
                   )}
