@@ -1,0 +1,125 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.pluto-control-icon {
+    scale: var(--pluto-control-icon-scale);
+
+    &.lyra--location-bottom {
+        transform-origin: top center;
+    }
+
+    &.lyra--location-top {
+        transform-origin: bottom center;
+    }
+
+    &.lyra--location-left {
+        transform-origin: center right;
+    }
+
+    &.lyra--location-right {
+        transform-origin: center left;
+    }
+}
+
+/* The border of the node moves the origin of what sits in it. */
+.pluto-control-icon--floating {
+    position: absolute;
+    margin: calc(-1 * var(--pluto-border-width)) 0 0
+        calc(-1 * var(--pluto-border-width));
+
+    &.pluto-control-icon {
+        transform-origin: top left;
+    }
+}
+
+/* Where a floating icon draws until its diagram places it. */
+.pluto-control-icon--below {
+    position: absolute;
+    top: calc(100% + 3px);
+    left: calc(50% - 10px);
+}
+
+.pluto-control-icon--inert,
+.pluto-control-icon--inert * {
+    cursor: default;
+}
+
+.pluto-control-icon__room {
+    width: 20px;
+    height: 20px;
+}
+
+/* A change by another starts bright and settles in ten seconds. */
+.pluto-control-icon__glow {
+    position: absolute;
+    inset: calc(-1 * var(--pluto-border-width));
+    border-radius: inherit;
+    background: var(--pluto-holder-color, var(--pluto-gray-l9));
+    opacity: 0;
+    pointer-events: none;
+    animation: pluto-control-icon-settle 10s cubic-bezier(0.2, 0.6, 0.3, 1);
+}
+
+/* A part that another took from this schematic calls until a person points at it. */
+.pluto-control-icon--lost::after {
+    content: "";
+    position: absolute;
+    inset: -4px;
+    border: 1.5px solid var(--pluto-holder-color, var(--pluto-gray-l9));
+    border-radius: 6px;
+    pointer-events: none;
+    animation: pluto-control-icon-call 1.1s ease-in-out infinite;
+}
+
+/* A command that could not go out points here. */
+.pluto-control-icon--noticed {
+    animation: pluto-control-icon-notice 450ms ease-out;
+}
+
+@keyframes pluto-control-icon-settle {
+    from {
+        opacity: 0.85;
+    }
+
+    to {
+        opacity: 0;
+    }
+}
+
+@keyframes pluto-control-icon-call {
+    0%,
+    45%,
+    100% {
+        opacity: 1;
+    }
+
+    75% {
+        opacity: 0.1;
+    }
+}
+
+@keyframes pluto-control-icon-notice {
+    from {
+        box-shadow: 0 0 0 0 var(--pluto-holder-color, var(--pluto-gray-l9));
+    }
+
+    to {
+        box-shadow: 0 0 0 9px transparent;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pluto-control-icon__glow,
+    .pluto-control-icon--lost::after,
+    .pluto-control-icon--noticed {
+        animation: none;
+    }
+}

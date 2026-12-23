@@ -49,6 +49,7 @@ export class Store {
   // The parts that came to rest and fade when their timer ends.
   private readonly resting = new Map<string, ReturnType<typeof setTimeout>>();
   private hovered: string | null = null;
+  private focus: ReadonlySet<string> | null = null;
   private readonly observer = new observe.Observer<void>();
 
   constructor(lens: Key) {
@@ -60,12 +61,24 @@ export class Store {
 
   /** @returns whether the part draws faded. The part under the pointer never does. */
   isFaded(key: string): boolean {
+    if (this.focus != null) return !this.focus.has(key);
     return this.lens !== "all" && this.hovered !== key && !this.kept.has(key);
   }
 
   /** @returns the keys among keys that draw faded. */
   filterFaded(keys: string[]): string[] {
-    return this.lens === "all" ? [] : keys.filter((key) => this.isFaded(key));
+    return this.lens === "all" && this.focus == null
+      ? []
+      : keys.filter((key) => this.isFaded(key));
+  }
+
+  readonly getLens = (): Key => this.lens;
+
+  /** setFocus keeps only the given parts bright, over any lens, until it gets null. */
+  setFocus(focus: ReadonlySet<string> | null): void {
+    if (this.focus === focus) return;
+    this.focus = focus;
+    this.observer.notify();
   }
 
   /** setLens applies to every part at once, with no wait for a part at rest. */

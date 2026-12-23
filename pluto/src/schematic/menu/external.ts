@@ -9,6 +9,7 @@
 
 export * from "@/schematic/menu/ClipboardItems";
 export * from "@/schematic/menu/ContainerItems";
+export * from "@/schematic/menu/ControlItems";
 export {
   Context,
   type ContextValue,

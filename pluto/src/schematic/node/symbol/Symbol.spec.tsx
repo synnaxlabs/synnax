@@ -27,7 +27,6 @@ import { createChannelTelem } from "@/schematic/node/testutil";
 import type { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
 import { control } from "@/telem/control/aether";
-import { controlTest } from "@/telem/control/aether/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
@@ -38,7 +37,6 @@ import { value } from "@/vis/value/aether";
 const REGISTRY = {
   ...symbolNode.REGISTRY,
   ...value.REGISTRY,
-  ...controlTest.createRegistry(),
 };
 
 const LocalWrapper = createSynnaxWrapper({

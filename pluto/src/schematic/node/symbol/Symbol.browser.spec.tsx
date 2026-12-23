@@ -25,7 +25,6 @@ import { Node } from "@/schematic/node";
 import { queryButton } from "@/schematic/node/common/toggle/testutil";
 import { createChannelTelem } from "@/schematic/node/testutil";
 import type { telem } from "@/telem/aether";
-import { controlTest } from "@/telem/control/aether/testutil";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
@@ -36,7 +35,6 @@ import { value } from "@/vis/value/aether";
 const REGISTRY = {
   ...symbolNode.REGISTRY,
   ...value.REGISTRY,
-  ...controlTest.createRegistry(),
 };
 
 const MARKUP =

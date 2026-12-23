@@ -8,74 +8,51 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, schematic } from "@synnaxlabs/client";
-import { Flex } from "@synnaxlabs/lyra/flex";
-import { control as xControl, direction, primitive } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import { primitive } from "@synnaxlabs/x";
+import type { ComponentPropsWithoutRef, ReactElement } from "react";
 
-import { CSS } from "@/css";
+import { Control } from "@/schematic/control";
 import { Grid } from "@/schematic/node/common/grid";
-import { Control } from "@/telem/control";
-import { control } from "@/telem/control/aether";
+
+export const { usePart } = Control;
 
 export const stateConfigZ = schematic.controlStateConfigZ;
 export type StateConfig = schematic.ControlStateConfig;
 
-export const STATE_CLASS = CSS.B("control-state");
-
 export interface State {
+  nodeKey: string;
   config: StateConfig;
-  /** channels are the channels that the chip acquires and the indicator reports. */
+  /** channels are the channels that the symbol sends commands to. */
   channels: channel.Key[];
-  /**
-   * True when the Core deleted a channel of the symbol. The chip and the indicator
-   * hide.
-   */
+  /** deleted is true when the Core deleted a channel of the symbol. The icon hides. */
   deleted?: boolean;
 }
 
-interface InternalProps extends Flex.BoxProps {
-  config: StateConfig;
-  channels: channel.Key[];
-}
+interface InternalProps
+  extends
+    Pick<Control.IconProps, "part" | "concealed">,
+    Omit<ComponentPropsWithoutRef<"button">, "color" | "onClick" | "part"> {}
 
-const Internal = ({
-  config: { chipHidden, indicatorHidden, authority },
-  channels,
-  className,
-  ...rest
-}: InternalProps): ReactElement => {
-  const { side } = Grid.useSlot();
-  const chip = {
-    source: control.authoritySource({ channels }),
-    sink: control.acquireChannelControl({
-      channels,
-      authority: authority ?? xControl.ABSOLUTE_AUTHORITY,
-    }),
-  };
-  const indicator = { statusSource: control.authoritySource({ channels }) };
+const Internal = (props: InternalProps): ReactElement => {
+  const { side, floating } = Grid.useSlot();
   return (
-    <Flex.Box
-      direction={direction.swap(side)}
-      align="center"
-      className={CSS.cls(STATE_CLASS, className)}
-      gap="small"
-      {...rest}
-    >
-      {!chipHidden && <Control.Chip size="small" {...chip} />}
-      {!indicatorHidden && <Control.Indicator {...indicator} />}
-    </Flex.Box>
+    <Control.Icon
+      side={side}
+      floating={floating}
+      // The grid gives a press handler to an item only while a person can drag it.
+      movable={props.onPointerDown != null}
+      {...props}
+    />
   );
 };
 
+/** State is the icon of who has control of a symbol that sends commands. */
 export const State = Grid.createItem<State>(
-  ({ config, channels: all, deleted = false }) => {
-    // The chip and the indicator report control of the channels, so nothing shows with
-    // none, or with a deleted one.
-    const channels = all.filter(primitive.isNonZero);
-    if (channels.length === 0 || deleted || config.hidden) return null;
+  ({ nodeKey, config, channels, deleted = false }) => {
+    if (deleted || !channels.some(primitive.isNonZero)) return null;
     return (
-      <Grid.Item itemKey="control" location="bottom">
-        <Internal config={config} channels={channels} />
+      <Grid.Item itemKey="control" location="bottom" floating>
+        <Internal part={nodeKey} concealed={config.hidden} />
       </Grid.Item>
     );
   },

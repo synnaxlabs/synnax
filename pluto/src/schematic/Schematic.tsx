@@ -34,6 +34,7 @@ import { CSS } from "@/css";
 import { isAssembly } from "@/schematic/assembly/actions";
 import { useClipboard } from "@/schematic/clipboard";
 import { Commands } from "@/schematic/Commands";
+import { Control } from "@/schematic/control";
 import { Diagram, FocusContext, SnapContext } from "@/schematic/Diagram";
 import { DimensionGrips } from "@/schematic/DimensionGrips";
 import { Edge } from "@/schematic/edge";
@@ -184,7 +185,7 @@ const LENS_INVERT = CSS.variable("lens-invert");
 const LENS_SATURATION = CSS.variable("lens-saturation");
 const LENS_STRENGTH = CSS.variable("lens-strength");
 const DRAG_HANDLE_SELECTOR = `.${Node.Grid.DRAG_HANDLE_CLASS}`;
-const CONTROL_STATE_SELECTOR = `.${Node.Control.STATE_CLASS}`;
+const CONTROL_ICON_SELECTOR = `.${Control.ICON_CLASS}`;
 const STALE_BADGE_SELECTOR = `.${Staleness.BADGE_CLASS}`;
 const NODE_SELECTOR = ".react-flow__node";
 const EDGE_SELECTOR = ".react-flow__edge";
@@ -503,7 +504,7 @@ export const Schematic = ({
     const inside = target instanceof Element && anchor.contains(target);
     const overControl =
       inside &&
-      target.closest(CONTROL_STATE_SELECTOR) != null &&
+      target.closest(CONTROL_ICON_SELECTOR) != null &&
       target.closest(STALE_BADGE_SELECTOR) == null;
     setHovered((prev) => {
       if (!inside || overControl || !(anchor instanceof HTMLElement)) return null;
@@ -735,6 +736,7 @@ export const Schematic = ({
       <FocusContext value={focused}>
         <SnapContext value={props.snap}>
           <Lens.Provider lens={editable === true ? "all" : lens}>
+            <Control.Focus />
             <Diagram
               ref={ref}
               className={CSS.cls(

@@ -19,7 +19,8 @@ import (
 
 // MigrateControlStateConfig lifts a v13 control state config to v14, which shows one
 // icon in place of the chip and the indicator. The control state stays hidden when v13
-// hid it, or hid both of its parts. It drops the authority, which only colored the chip,
+// hid it, or hid both of its parts. It drops the authority, which only colored the
+// chip,
 // and the side, which MigrateSchematic keeps in the places of the node.
 func MigrateControlStateConfig(
 	ctx context.Context,

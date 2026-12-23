@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { channel } from "@synnaxlabs/client";
-import { color, compare, control, observe, TimeSpan } from "@synnaxlabs/x";
+import { color, compare, control, observe, TimeSpan, xy } from "@synnaxlabs/x";
 
 import type { control as aetherControl } from "@/telem/control/aether";
 
@@ -54,6 +54,14 @@ export interface Group {
   items: Item[];
 }
 
+/** Placement is where the icons that nobody placed draw. */
+export interface Placement {
+  /** scale keeps an icon large enough to click on a schematic that is zoomed out. */
+  scale: number;
+  /** spots holds the top left of each icon from the top left of its node. */
+  spots: ReadonlyMap<string, xy.XY>;
+}
+
 export interface Config {
   /** self is the key of the controller of this schematic. */
   self: string;
@@ -66,6 +74,19 @@ export interface Config {
 const NOTICE = TimeSpan.seconds(3);
 // The name of a schematic's subject is "Schematic (Person)".
 const PERSON_NAME = /\(([^)]+)\)$/;
+
+const sameKeys = (a: ReadonlySet<string> | null, b: string[] | null): boolean =>
+  a == null || b == null
+    ? a === b
+    : a.size === b.length && b.every((key) => a.has(key));
+
+const samePlacement = (a: Placement, b: Placement): boolean =>
+  a.scale === b.scale &&
+  a.spots.size === b.spots.size &&
+  [...b.spots].every(([key, at]) => {
+    const prev = a.spots.get(key);
+    return prev != null && xy.equals(prev, at);
+  });
 
 const sameHolder = (a: Holder | null, b: Holder | null): boolean => {
   if (a == null || b == null) return a === b;
@@ -98,6 +119,8 @@ export class Store {
   private notice: string | null = null;
   private noticeTimer?: ReturnType<typeof setTimeout>;
   private pointed: string | null = null;
+  private focus: ReadonlySet<string> | null = null;
+  private placement: Placement = { scale: 1, spots: new Map() };
   private scheduled = false;
   private readonly observer = new observe.Observer<void>();
 
@@ -115,6 +138,22 @@ export class Store {
 
   /** @returns the part whose icon is under the pointer, or null. */
   readonly getPointed = (): string | null => this.pointed;
+
+  /** @returns the parts of the legend line under the pointer, or null. */
+  readonly getFocus = (): ReadonlySet<string> | null => this.focus;
+
+  readonly getScale = (): number => this.placement.scale;
+
+  /** @returns where the icon of a part draws, and undefined before the first layout. */
+  getSpot(part: string): xy.XY | undefined {
+    return this.placement.spots.get(part);
+  }
+
+  has(part: string): boolean {
+    return this.parts.has(part);
+  }
+
+  readonly getParts = (): string[] => [...this.parts.keys()];
 
   channelsOf(parts: string[]): channel.Key[] {
     return parts.flatMap((key) => this.parts.get(key)?.channels ?? []);
@@ -139,11 +178,10 @@ export class Store {
     this.shared = new Set(channels);
   }
 
-  /** Marks parts that a person returns, so the change does not count as a loss. */
-  expectReturn(parts: string[]): void {
-    parts.forEach((key) => {
+  /** Marks parts that a person returns, or every part, so none counts as a loss. */
+  expectReturn(parts: Iterable<string> = this.parts.keys()): void {
+    for (const key of parts)
       if (this.get(key).holder?.mine === true) this.returned.add(key);
-    });
   }
 
   /** Ends the loss of parts that a person saw, or of every part. */
@@ -185,6 +223,24 @@ export class Store {
     this.pointed = part;
     // Two tooltips never show at once.
     if (part != null && this.notice !== part) this.clearNotice();
+    this.observer.notify();
+  }
+
+  setFocus(parts: string[] | null): void {
+    if (sameKeys(this.focus, parts)) return;
+    this.focus = parts == null ? null : new Set(parts);
+    this.observer.notify();
+  }
+
+  setPlacement(next: Placement): void {
+    const { spots } = this.placement;
+    if (samePlacement(this.placement, next)) return;
+    // A spot that stays keeps its identity, so only the icons that move draw again.
+    const kept = [...next.spots].map(([key, at]): [string, xy.XY] => {
+      const prev = spots.get(key);
+      return [key, prev != null && xy.equals(prev, at) ? prev : at];
+    });
+    this.placement = { scale: next.scale, spots: new Map(kept) };
     this.observer.notify();
   }
 

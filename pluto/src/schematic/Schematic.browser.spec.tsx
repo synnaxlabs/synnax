@@ -44,7 +44,6 @@ import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
 import type { Lens } from "@/schematic/lens";
 import { PartsMenu } from "@/schematic/testutil";
-import { controlTest } from "@/telem/control/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { diagram } from "@/vis/diagram/aether";
 import { BINDINGS } from "@/vis/diagram/testutil";
@@ -174,7 +173,6 @@ class StubLatestSample extends aether.Leaf<typeof looseZ> {
 const STALE_REGISTRY: aether.ComponentRegistry = {
   ...setpoint.REGISTRY,
   ...stalenessTest.createRegistry(value.Value.TYPE, value.Value.z),
-  ...controlTest.createRegistry(),
   [StubLatestSample.TYPE]: StubLatestSample,
 };
 

@@ -22,17 +22,14 @@ import {
 } from "@synnaxlabs/client";
 import { EOF, StreamClosed, Unreachable } from "@synnaxlabs/freighter";
 import type { theme } from "@synnaxlabs/lyra/theme";
-import { array, color, type destructor, errors, id } from "@synnaxlabs/x";
+import { array, errors, id } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
 import { alamos } from "@/alamos/aether";
-import { flux } from "@/flux/aether";
 import { status } from "@/status/aether";
 import { synnax } from "@/synnax/aether";
 import { telem } from "@/telem/aether";
-import { Colors } from "@/telem/control/aether/colors";
-import { listDefinition, type ListQuery } from "@/telem/control/aether/queries";
 
 export const statusZ = z.enum(["acquired", "released", "overridden", "failed"]);
 export type Status = z.infer<typeof statusZ>;
@@ -83,7 +80,6 @@ const defaultOpenWriter: OpenWriter = async (client, config) =>
 interface InternalState {
   client: Synnax | null;
   instrumentation: Instrumentation;
-  colors: Colors;
   addStatus: status.Adder;
   runAsync: status.ErrorHandler;
   theme: theme.Theme;
@@ -147,7 +143,6 @@ export class Controller
     i.instrumentation = alamos.useInstrumentation(ctx);
     i.addStatus = status.useAdder(ctx);
     i.runAsync = status.useErrorHandler(ctx);
-    i.colors = Colors.use(ctx);
     i.telemCtx = telem.useChildContext(ctx, this, i.telemCtx);
     i.client = synnax.use(ctx);
     if (this.state.disabled && this.state.status === "acquired") this.release();
@@ -498,17 +493,6 @@ export class Controller
     );
   }
 
-  async releaseAuthority(keys: channel.Key[]): Promise<void> {
-    // With no writer, this controller holds no control, so a release opens none.
-    if (this.writer == null && this.acquirePromise == null) return;
-    await this.withRetry(
-      async () =>
-        await this.writer?.setAuthority(
-          new Map(keys.map((k) => [k, this.state.authority])),
-        ),
-    );
-  }
-
   deleteTelem(t: AetherControllerTelem): void {
     this.registry.delete(t);
     this.updateNeedsControlOf();
@@ -522,15 +506,6 @@ export class Controller
         case SetChannelValue.TYPE: {
           const sink = new SetChannelValue(this, i.runAsync, spec.props);
           this.registry.set(sink, null);
-          return sink as T;
-        }
-        case AuthoritySource.TYPE: {
-          const source = new AuthoritySource(this, i.colors, i.runAsync, spec.props);
-          this.registry.set(source, null);
-          return source as T;
-        }
-        case AcquireChannelControl.TYPE: {
-          const sink = new AcquireChannelControl(this, i.runAsync, spec.props);
           return sink as T;
         }
         default:
@@ -606,168 +581,4 @@ export const setChannelValue = (props: SetChannelValueProps): telem.NumberSinkSp
   props,
   variant: "sink",
   valueType: "number",
-});
-
-export const acquireChannelControlPropsZ = z.object({
-  authority: z.number().default(control.ABSOLUTE_AUTHORITY),
-  channels: z.number().array(),
-});
-
-export type AcquireChannelControlProps = z.infer<typeof acquireChannelControlPropsZ>;
-
-export class AcquireChannelControl
-  extends telem.AbstractSink<typeof acquireChannelControlPropsZ>
-  implements telem.BooleanSink, AetherControllerTelem
-{
-  static readonly TYPE = "acquire-channel-control";
-  private readonly controller: Controller;
-  private readonly runAsync: status.ErrorHandler;
-  schema = acquireChannelControlPropsZ;
-
-  constructor(controller: Controller, runAsync: status.ErrorHandler, props: unknown) {
-    super(props);
-    this.controller = controller;
-    this.runAsync = runAsync;
-  }
-
-  override cleanup(): void {
-    this.controller.deleteTelem(this);
-  }
-
-  async needsControlOf(client: Synnax): Promise<channel.Key[]> {
-    return await existingKeys(client, this.props.channels);
-  }
-
-  set(acquire: boolean): void {
-    this.runAsync(async () => {
-      const { client } = this.controller.internal;
-      if (client == null) return;
-      const keys = await existingKeys(client, this.props.channels);
-      if (!acquire) await this.controller.releaseAuthority(keys);
-      else await this.controller.setAuthority(keys, this.props.authority);
-    }, "Failed to set channel authority");
-  }
-}
-
-export const acquireChannelControl = (
-  props: AcquireChannelControlProps,
-): telem.BooleanSinkSpec => ({
-  type: AcquireChannelControl.TYPE,
-  props,
-  variant: "sink",
-  valueType: "boolean",
-});
-
-export const authoritySourceProps = z.object({
-  channels: z.number().array(),
-});
-
-export type AuthoritySourceProps = z.infer<typeof authoritySourceProps>;
-
-export const authoritySourceDetailsZ = z.object({
-  valid: z.boolean(),
-  color: color.colorZ.optional(),
-  authority: z.number(),
-});
-
-export type AuthoritySourceDetails = z.infer<typeof authoritySourceDetailsZ>;
-
-export class AuthoritySource
-  extends telem.AbstractSource<typeof authoritySourceProps>
-  implements telem.StatusSource<typeof authoritySourceDetailsZ>, AetherControllerTelem
-{
-  static readonly TYPE = "controlled-status-source";
-  private readonly colors: Colors;
-  private readonly controller: Controller;
-  private readonly retrieve: flux.Retrieve<ListQuery, control.KeyedState[]>;
-  private readonly stopListening: destructor.Destructor;
-  schema = authoritySourceProps;
-
-  constructor(
-    controller: Controller,
-    colors: Colors,
-    runAsync: status.ErrorHandler,
-    props: unknown,
-  ) {
-    super(props);
-    this.colors = colors;
-    this.controller = controller;
-    this.retrieve = new flux.Retrieve({
-      definition: listDefinition,
-      onChange: () => this.observer.notify(),
-      onError: (error) => runAsync(error, "Failed to retrieve control state"),
-    });
-    this.stopListening = colors.onChange(() => this.observer.notify());
-  }
-
-  async needsControlOf(): Promise<channel.Key[]> {
-    return [];
-  }
-
-  value(): telem.Result<cstatus.Status<typeof authoritySourceDetailsZ>> {
-    const time = TimeStamp.now();
-    const { channels } = this.props;
-    if (channels.length === 0)
-      return telem.success(
-        cstatus.create<typeof authoritySourceDetailsZ>({
-          name: this.controller.key,
-          key: this.controller.key,
-          variant: "disabled",
-          message: "No channel",
-          time,
-          details: { valid: false, authority: 0 },
-        }),
-      );
-
-    this.retrieve.update(this.controller.client, { keys: channels });
-    const held = new Map(this.retrieve.value?.map((s) => [s.key, s]));
-    const holders = channels.map((key) => held.get(key));
-    const mine = (s?: control.KeyedState) => s?.subject.key === this.controller.key;
-    // The controller shows as the holder only when it holds every channel.
-    const state = holders.every(mine)
-      ? holders[0]
-      : holders.find((s) => s != null && !mine(s));
-
-    if (state == null)
-      return telem.success(
-        cstatus.create<typeof authoritySourceDetailsZ>({
-          name: this.controller.key,
-          key: this.controller.key,
-          variant: "disabled",
-          message: "Uncontrolled",
-          time,
-          details: { valid: true, color: undefined, authority: 0 },
-        }),
-      );
-
-    return telem.success(
-      cstatus.create<typeof authoritySourceDetailsZ>({
-        name: this.controller.key,
-        key: state.subject.key,
-        variant: state.subject.key === this.controller.key ? "success" : "error",
-        message: `Controlled by ${state.subject.name}`,
-        time,
-        details: {
-          valid: true,
-          color: this.colors.get(state.subject.key),
-          authority: state.authority,
-        },
-      }),
-    );
-  }
-
-  override cleanup(): void {
-    this.controller.deleteTelem(this);
-    this.stopListening();
-    this.retrieve.close();
-  }
-}
-
-export const authoritySource = (
-  props: AuthoritySourceProps,
-): telem.StatusSourceSpec => ({
-  type: AuthoritySource.TYPE,
-  props,
-  variant: "source",
-  valueType: "status",
 });

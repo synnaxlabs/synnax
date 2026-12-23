@@ -45,7 +45,6 @@ import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
 import { PartsMenu, srgb } from "@/schematic/testutil";
 import { Tube } from "@/schematic/tube";
-import { controlTest } from "@/telem/control/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { backdrop } from "@/vis/backdrop/aether";
 import { Diagram } from "@/vis/diagram";
@@ -530,7 +529,6 @@ const renderSchematic = async (
       ...stateIndicator.REGISTRY,
       ...stringValue.REGISTRY,
       ...setpoint.REGISTRY,
-      ...controlTest.createRegistry(),
     },
     renderContext: canvasTest.record(),
     telemFactories: [],

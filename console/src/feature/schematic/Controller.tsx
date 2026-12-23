@@ -23,6 +23,7 @@ export const Controller = ({ children }: ControllerProps): ReactElement => {
   const name = Schematic.useName();
   const dispatch = Session.useDispatch();
   const { data: userName } = User.useResultName({});
+  const { colors } = Session.Schematic.useSelectLegend();
   const controlName = userName != null ? `${name} (${userName})` : name;
   const handleStatusChange = (status: Control.Status) =>
     dispatch(Session.Schematic.setControlStatus({ key, status }));
@@ -33,7 +34,9 @@ export const Controller = ({ children }: ControllerProps): ReactElement => {
       authority={authority}
       disabled={isCurrentlyEditable || !canCommand}
     >
-      {children}
+      <Schematic.Control.Provider authority={authority} colors={colors}>
+        {children}
+      </Schematic.Control.Provider>
     </Control.Controller>
   );
 };

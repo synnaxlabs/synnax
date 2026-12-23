@@ -7,4 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * as rect from "@/schematic/edge/common/rect/rect";
+export * from "@/schematic/control/describe";
+export * from "@/schematic/control/HolderButton";
+export * from "@/schematic/control/Icon";
+export * from "@/schematic/control/Legend";
+export * from "@/schematic/control/Provider";
+export {
+  type Group,
+  type Holder,
+  type Item,
+  type Snapshot,
+} from "@/schematic/control/store";

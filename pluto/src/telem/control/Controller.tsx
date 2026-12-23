@@ -26,6 +26,8 @@ export interface ControllerProps
 
 export interface ContextValue {
   key: string;
+  /** disabled is true while the controller does not take control. */
+  disabled: boolean;
   needsControlOf: channel.Key[];
   acquire: () => void;
   release: () => void;
@@ -39,6 +41,7 @@ export interface ContextValue {
 const [Context, useContext] = context.create<ContextValue>({
   defaultValue: {
     key: "",
+    disabled: true,
     needsControlOf: [],
     acquire: () => {},
     release: () => {},
@@ -73,6 +76,7 @@ export const Controller = ({
   const key = path[path.length - 1];
   const value = {
     key,
+    disabled,
     needsControlOf,
     acquire: methods.acquire,
     release: methods.release,
