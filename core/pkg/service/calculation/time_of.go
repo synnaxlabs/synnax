@@ -22,8 +22,8 @@ import (
 )
 
 // CreateTimeOf creates a calculated channel of the times of the samples of source, with
-// the name, the group, and the description of output, and returns its key. It returns an
-// error wrapping query.ErrNotFound when source does not exist, and fails as
+// the name, the group, and the description of output, and returns its key. It returns
+// an error wrapping query.ErrNotFound when source does not exist, and fails as
 // CreateOutput does.
 func (w Writer) CreateTimeOf(
 	ctx context.Context,

@@ -157,8 +157,8 @@ func (s *streamer) setKeys(keys, untimed channel.Keys) {
 
 // accepts reports whether r comes from a group the streamer does not exclude, and holds
 // any of the streamer's channels or the time series of a clock that the streamer is
-// owed. It returns r with its owed clocks, and owes the clocks that the kept series of r
-// go past.
+// owed. It returns r with its owed clocks, and owes the clocks that the kept series of
+// r go past.
 func (s *streamer) accepts(r Response) (Response, bool) {
 	if r.Group != 0 && slices.Contains(s.excludeGroups, r.Group) {
 		return r, false
@@ -389,8 +389,8 @@ func (s *streamer) forward(
 
 // dropRepeats returns the frame of r without the series of each clock of r.Repeats that
 // the streamer is not owed and that no series of keys outside untimed, of another
-// channel, names as its clock. The kept series can hold stamps that the streamer already
-// got, since its reader can need them again for the samples of another writer.
+// channel, names as its clock. The kept series can hold stamps that the streamer
+// already got, since its reader can need them again for the samples of another writer.
 func dropRepeats(r *Response, keys, untimed set.Set[channel.Key]) frame.Frame {
 	fr := r.Frame
 	var drop channel.Keys
