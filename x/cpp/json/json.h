@@ -44,6 +44,17 @@ using nlohmann::json;
     });
 }
 
+/// @brief writes JSON as text that keeps every string exact.
+/// @param j the JSON to write.
+/// @returns the text, or VALIDATION when a string in j is not valid UTF-8.
+[[nodiscard]] inline std::pair<std::string, errors::Error> encode(const json &j) {
+    try {
+        return {j.dump(), errors::NIL};
+    } catch (const json::type_error &e) {
+        return {{}, errors::Error(errors::VALIDATION, e.what())};
+    }
+}
+
 /// @brief Type trait to detect std::vector types
 template<typename T>
 struct is_vector : std::false_type {

@@ -591,4 +591,16 @@ TEST(RangerTimeoutTests, SendsWithoutDeadline) {
         EXPECT_FALSE(deadlines[0].has_value());
     }
 }
+
+/// @brief it should refuse an action with text that is not valid UTF-8.
+TEST(RangerTests, testDispatchRefusesInvalidUTF8) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS(
+        client.ranges.dispatch(
+            x::uuid::create(),
+            {set(SetPayload{.path = {"name"}, .value = "\xFF"})}
+        ),
+        x::errors::VALIDATION
+    );
+}
 }

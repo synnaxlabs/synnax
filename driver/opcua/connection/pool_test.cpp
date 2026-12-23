@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <chrono>
 #include <functional>
 #include <string>
@@ -817,6 +818,28 @@ TEST_F(ConnectionPoolTest, BrowseListsChildren) {
     EXPECT_EQ(v0.node_class, UA_NODECLASS_VARIABLE);
     EXPECT_EQ(v0.node.to_string(), "NS=1;S=Generated.V0");
     EXPECT_EQ(results[0].references[2].node_class, UA_NODECLASS_OBJECT);
+}
+
+/// @brief it should leave out a child whose identifier is not valid UTF-8, and list the
+/// other children.
+TEST_F(ConnectionPoolTest, BrowseLeavesOutInvalidIdentifiers) {
+    UA_Double value = 1.0;
+    UA_Variant variant;
+    UA_Variant_setScalar(&variant, &value, &UA_TYPES[UA_TYPES_DOUBLE]);
+    server_cfg.test_nodes = {
+        {1, "Bad\xFF", &UA_TYPES[UA_TYPES_DOUBLE], variant, "Bad"},
+        {1, "Good", &UA_TYPES[UA_TYPES_DOUBLE], variant, "Good"},
+    };
+    restart_server();
+    Pool pool(testutil::create_store());
+    const auto conn = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
+    const auto results = ASSERT_NIL_P(
+        conn.browse({UA_NODEID_NUMERIC(0, UA_NS0ID_OBJECTSFOLDER)})
+    );
+    ASSERT_NIL(results[0].err);
+    const auto found = names(results[0]);
+    EXPECT_TRUE(std::ranges::contains(found, "Good"));
+    EXPECT_FALSE(std::ranges::contains(found, "Bad\xFF"));
 }
 
 /// @brief it should follow continuation points until the server returns every child.

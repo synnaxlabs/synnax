@@ -29,6 +29,7 @@
 #include "client/cpp/certificate/certificate.h"
 #include "client/cpp/secret/types.gen.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/strings/strings.h"
 
 #include "driver/common/status.h"
 #include "driver/opcua/device/device.h"
@@ -676,6 +677,8 @@ std::pair<std::vector<types::Node>, x::errors::Error> structure_members(
     std::vector<types::Node> members;
     if (member.is_array) return {std::move(members), x::errors::NIL};
     for (const auto &m: structure::Types::members(*member.type)) {
+        // The reply cannot hold the name exactly, so no field could name the member.
+        if (!x::strings::valid_utf8(m.name)) continue;
         auto member_path = path;
         member_path.push_back(m.name);
         members.emplace_back(

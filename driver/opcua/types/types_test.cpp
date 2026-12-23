@@ -615,4 +615,18 @@ TEST(TypesTest, NodeWithDataTypeRoundTrips) {
     ASSERT_NIL(parser.error());
     EXPECT_EQ(parsed.data_type, x::telem::FLOAT32_T);
 }
+
+/// @brief it should keep the index of a namespace whose URI is not valid UTF-8, so the
+/// text still names the node.
+TEST(TypesTest, NodeIdToStringWithInvalidNamespaceURI) {
+    const std::vector<std::string> namespaces = {
+        "http://opcfoundation.org/UA/",
+        "urn:\xFF",
+    };
+    auto node_id = ASSERT_NIL_P(NodeId::parse("NS=1;S=Tank1"));
+    const auto printed = NodeId::to_string(node_id.resolve({}).value(), namespaces);
+    EXPECT_EQ(printed, "ns=1;s=Tank1");
+    auto parsed = ASSERT_NIL_P(NodeId::parse(printed));
+    EXPECT_EQ(NodeId::to_string(parsed.resolve(namespaces).value()), "NS=1;S=Tank1");
+}
 }

@@ -1661,6 +1661,40 @@ TEST_F(TestScanTask, testHealthCheckKeepsRefusedResolveParked) {
     );
 }
 
+/// @brief it should keep a binding parked when the URI of its namespace is not valid
+/// UTF-8, and change nothing in the stored server.
+TEST_F(TestScanTask, testHealthCheckParksInvalidNamespaceURI) {
+    auto cfg = testutil::ServerConfig::create_default();
+    cfg.namespaces = {"urn:\xFF"};
+    testutil::Server bad_server(cfg);
+    bad_server.start();
+    ASSERT_TRUE(bad_server.wait_until_ready());
+    Scanner scanner(ctx, task, conn_pool, store, reader);
+    const auto ch = ASSERT_NIL_P(
+        client->channels.create(make_unique_channel_name("read"), x::telem::FLOAT64_T)
+    );
+    srv::Server server{
+        .rack = rack.key,
+        .name = "Invalid Namespace Server",
+        .connection = {.endpoint = bad_server.endpoint()},
+    };
+    srv::ReadUnresolved read;
+    read.key = std::to_string(ch.key);
+    read.node = "ns=2;s=Tank1";
+    read.channel = ch.key;
+    server.unresolved = {read};
+    ASSERT_NIL(client->opcua.servers.create(server));
+
+    const auto status = scan(scanner, server);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(status.message, "Failed to resolve node IDs");
+    const auto stored = ASSERT_NIL_P(client->opcua.servers.retrieve(server.key));
+    EXPECT_TRUE(stored.reads.empty());
+    ASSERT_EQ(stored.unresolved.size(), 1);
+    EXPECT_EQ(std::get<srv::ReadUnresolved>(stored.unresolved[0]).node, "ns=2;s=Tank1");
+    bad_server.stop();
+}
+
 /// @brief browses the node at path in the server at endpoint, and returns the status.
 synnax::task::Status browse_node(
     const std::shared_ptr<task::MockContext> &ctx,
