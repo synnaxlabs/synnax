@@ -10,19 +10,21 @@
 package service_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"strings"
 
 	"github.com/cockroachdb/pebble/v2/vfs"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
@@ -36,154 +38,235 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// sourceStore is a store of v0.62 with time channels that a log shows.
+type sourceStore struct {
+	disk         *fs.MemFS
+	kv           *vfs.MemFS
+	times, datas []channel.Channel
+	log          log.Key
+}
+
+// writeSourceStore writes a store with a time channel and a data channel for each of
+// stamps. When moved is true, the record of the first data channel names the second
+// time channel, and its samples name the first one.
+func writeSourceStore(
+	ctx context.Context,
+	moved bool,
+	stamps ...[]telem.TimeStamp,
+) sourceStore {
+	GinkgoHelper()
+	const step = "v63_retire_indexes"
+	s := sourceStore{
+		disk:  fs.NewMem(),
+		kv:    vfs.NewCrashableMem(),
+		times: make([]channel.Channel, len(stamps)),
+		datas: make([]channel.Channel, len(stamps)),
+	}
+	first := testutil.NewNode(ctx, distribution.LayerConfig{
+		Storage: DeferClose(storagetestutil.OpenLayer(
+			GinkgoT().Context(), storage.LayerConfig{KVFS: s.kv},
+		)).Layer,
+	})
+	old := MustSucceed(layer.Open(ctx, first))
+	Expect(first.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		proj := project.Project{Name: "Upgraded"}
+		if err := old.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
+			return err
+		}
+		lg := defaults.Fill(log.Log{Name: "log", Project: &proj.Key})
+		w := old.Channel.NewWriter(tx)
+		for g := range stamps {
+			s.times[g] = channel.Channel{
+				Name:     fmt.Sprintf("time_%d", g),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			if err := w.Create(ctx, &s.times[g]); err != nil {
+				return err
+			}
+			lg.Channels = append(
+				lg.Channels, log.ChannelEntry{Channel: s.times[g].Key()},
+			)
+		}
+		for g := range stamps {
+			index := s.times[g].LocalKey
+			if moved && g == 0 {
+				index = s.times[1].LocalKey
+			}
+			s.datas[g] = channel.Channel{
+				Name:       fmt.Sprintf("data_%d", g),
+				DataType:   telem.Float32T,
+				LocalIndex: index,
+			}
+			if err := w.Create(ctx, &s.datas[g]); err != nil {
+				return err
+			}
+		}
+		if err := old.Log.NewWriter(tx).Create(ctx, &lg); err != nil {
+			return err
+		}
+		s.log = lg.Key
+		return nil
+	})).To(Succeed())
+	Expect(old.Close(ctx)).To(Succeed())
+	record := []byte("gorp.migration.Composition")
+	b, closer := MustSucceed2(first.Storage.KV.Get(record))
+	var applied []string
+	Expect(json.Unmarshal(b, &applied)).To(Succeed())
+	Expect(closer.Close()).To(Succeed())
+	Expect(applied).To(ContainElement(step))
+	Expect(first.Storage.KV.Set(
+		ctx, record, MustSucceed(json.Marshal(lo.Without(applied, step))),
+	)).To(Succeed())
+	// A Core before v0.63 records no identity of its Cesium database.
+	Expect(first.Storage.KV.Delete(ctx, []byte("cesium.identity"))).To(Succeed())
+	cesiumFS := MustSucceed(s.disk.Sub("cesium"))
+	for g, at := range stamps {
+		Expect(oldlayout.Write(
+			cesiumFS,
+			oldDirectory(s.times[g], s.times[g].Key(), at),
+			oldDirectory(s.datas[g], s.times[g].Key(), at),
+		)).To(Succeed())
+	}
+	return s
+}
+
+// open starts a Core of this version on s, and returns its service layer and node.
+func (s sourceStore) open(ctx context.Context) (*service.Layer, testutil.Node) {
+	GinkgoHelper()
+	store := DeferClose(storagetestutil.OpenLayer(
+		GinkgoT().Context(),
+		storage.LayerConfig{TSFS: s.disk, KVFS: s.kv.CrashClone(vfs.CrashCloneCfg{
+			UnsyncedDataPercent: 100,
+			RNG:                 rand.New(rand.NewPCG(1, 2)),
+		})},
+	))
+	Expect(store.TS.Identity().Converted).To(BeTrue())
+	n := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store.Layer})
+	return MustOpenContext(layer.Open(ctx, n)), n
+}
+
+// longestPart returns the size of the longest part of s.
+func (s sourceStore) longestPart() int64 {
+	GinkgoHelper()
+	var longest int64
+	for _, f := range MustSucceed(MustSucceed(s.disk.Sub("cesium")).List("")) {
+		if strings.HasSuffix(f.Name(), ".part") {
+			longest = max(longest, f.Size())
+		}
+	}
+	return longest
+}
+
+// readTimes returns the samples of a channel of timestamps.
+func readTimes(
+	ctx context.Context,
+	l *service.Layer,
+	key channel.Key,
+) (read []telem.TimeStamp) {
+	GinkgoHelper()
+	it := MustSucceed(l.Framer.OpenIterator(ctx, framer.IteratorConfig{
+		Keys: channel.Keys{key}, Bounds: telem.TimeRangeMax,
+	}))
+	for ok := it.SeekFirst() && it.Next(telem.TimeSpanMax); ok; ok = it.Next(
+		telem.TimeSpanMax,
+	) {
+		for _, s := range it.Value().Get(key).Series {
+			read = append(read, s.Unmarshal[telem.TimeStamp]()...)
+		}
+	}
+	Expect(it.Close()).To(Succeed())
+	return read
+}
+
 // The first start puts the segment records of all channels in parts. A part that is
-// not packed, one with more than about 64 KB of records, names its clocks for all its
+// not packed, one with more than 64 KiB of records, names its clocks for all its
 // channels together.
 var _ = Describe("Check: the source of each kept time channel", func() {
-	const step, groups = "v63_retire_indexes", 4
+	// stampsOf returns count times of group g. A later group has the newer ones.
+	stampsOf := func(g, count int) []telem.TimeStamp {
+		return lo.Times(count, func(i int) telem.TimeStamp {
+			return telem.TimeStamp(g*100_000+i+1) * telem.SecondTS
+		})
+	}
+	// at returns the channel at path.
+	at := func(
+		ctx SpecContext,
+		l *service.Layer,
+		n testutil.Node,
+		path string,
+	) (ch channel.Channel) {
+		GinkgoHelper()
+		Expect(l.Channel.NewRetrieve().
+			Where(channel.MatchPaths(path)).
+			Entry(&ch).
+			Exec(ctx, n.DB)).To(Succeed())
+		return ch
+	}
+
 	DescribeTable("Should take the times of its own data channel",
-		func(ctx SpecContext, domains int, packed bool) {
-			var (
-				kv           = vfs.NewCrashableMem()
-				disk         = fs.NewMem()
-				times, datas [groups]channel.Channel
-				lg           log.Log
-			)
-			// stamps returns the times of group g. A later group has the newer ones.
-			stamps := func(g int) []telem.TimeStamp {
-				return lo.Times(domains, func(i int) telem.TimeStamp {
-					return telem.TimeStamp(g*100_000+i+1) * telem.SecondTS
-				})
-			}
-			first := testutil.NewNode(ctx, distribution.LayerConfig{
-				Storage: DeferClose(storagetestutil.OpenLayer(
-					GinkgoT().Context(), storage.LayerConfig{KVFS: kv},
-				)).Layer,
+		func(ctx SpecContext, count int, packed bool) {
+			const longestPacked = 4096 + 65_536 + 4
+			stamps := lo.Times(4, func(g int) []telem.TimeStamp {
+				return stampsOf(g, count)
 			})
-			old := MustSucceed(layer.Open(ctx, first))
-			Expect(first.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				proj := project.Project{Name: "Upgraded"}
-				if err := old.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
-					return err
-				}
-				lg = defaults.Fill(log.Log{Name: "log", Project: &proj.Key})
-				w := old.Channel.NewWriter(tx)
-				for g := range groups {
-					times[g] = channel.Channel{
-						Name:     fmt.Sprintf("time_%d", g),
-						DataType: telem.TimestampT,
-						IsIndex:  true,
-					}
-					if err := w.Create(ctx, &times[g]); err != nil {
-						return err
-					}
-					datas[g] = channel.Channel{
-						Name:       fmt.Sprintf("data_%d", g),
-						DataType:   telem.Float32T,
-						LocalIndex: times[g].LocalKey,
-					}
-					if err := w.Create(ctx, &datas[g]); err != nil {
-						return err
-					}
-					lg.Channels = append(
-						lg.Channels, log.ChannelEntry{Channel: times[g].Key()},
-					)
-				}
-				return old.Log.NewWriter(tx).Create(ctx, &lg)
-			})).To(Succeed())
-			Expect(old.Close(ctx)).To(Succeed())
-			record := []byte("gorp.migration.Composition")
-			b, closer := MustSucceed2(first.Storage.KV.Get(record))
-			var applied []string
-			Expect(json.Unmarshal(b, &applied)).To(Succeed())
-			Expect(closer.Close()).To(Succeed())
-			Expect(applied).To(ContainElement(step))
-			Expect(first.Storage.KV.Set(
-				ctx, record, MustSucceed(json.Marshal(lo.Without(applied, step))),
-			)).To(Succeed())
-			// A Core before v0.63 records no identity of its Cesium database.
-			Expect(first.Storage.KV.Delete(ctx, []byte("cesium.identity"))).
-				To(Succeed())
-
-			cesiumFS := MustSucceed(disk.Sub("cesium"))
-			for g := range groups {
-				at := stamps(g)
-				for _, ch := range []channel.Channel{times[g], datas[g]} {
-					Expect(oldlayout.Write(cesiumFS, oldDirectory(ch, at))).
-						To(Succeed())
-				}
-			}
-			store := DeferClose(storagetestutil.OpenLayer(
-				GinkgoT().Context(),
-				storage.LayerConfig{TSFS: disk, KVFS: kv.CrashClone(vfs.CrashCloneCfg{
-					UnsyncedDataPercent: 100,
-					RNG:                 rand.New(rand.NewPCG(1, 2)),
-				})},
-			))
-			Expect(store.TS.Identity().Converted).To(BeTrue())
-			// The spec needs parts that name the channels as told by packed.
-			own := func(k cesium.StoredKey) bool {
-				return lo.SomeBy(times[:], func(t channel.Channel) bool {
-					return uint32(t.Key()) == k.Key
-				})
-			}
-			stored := lo.Filter(MustSucceed(store.TS.Keys()), func(
-				k cesium.StoredKey, _ int,
-			) bool {
-				return own(k)
-			})
-			Expect(stored).To(HaveLen(groups))
-			if packed {
-				Expect(stored).To(HaveEach(HaveField("Users", HaveLen(1))))
-			} else {
-				Expect(stored).
-					To(ContainElement(HaveField("Users", ContainElements(
-						lo.Map(datas[:], func(d channel.Channel, _ int) uint32 {
-							return uint32(d.Key())
-						}),
-					))))
-			}
-
-			n := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store.Layer})
-			l := MustOpenContext(layer.Open(ctx, n))
+			s := writeSourceStore(ctx, false, stamps...)
+			l, n := s.open(ctx)
+			longest := s.longestPart()
+			Expect(longest).To(BeNumerically(">", 4096))
+			Expect(longest <= longestPacked).To(Equal(packed), "%d bytes", longest)
 			var got log.Log
 			Expect(l.Log.NewRetrieve().
-				Where(log.MatchKeys(lg.Key)).
+				Where(log.MatchKeys(s.log)).
 				Entry(&got).
 				Exec(ctx, n.DB)).To(Succeed())
-			Expect(got.Channels).To(HaveLen(groups))
-			for g := range groups {
-				var kept channel.Channel
-				Expect(l.Channel.NewRetrieve().
-					Where(channel.MatchPaths(times[g].Name)).
-					Entry(&kept).
-					Exec(ctx, n.DB)).To(Succeed())
-				Expect(got.Channels[g].Channel).To(Equal(kept.Key()))
-				Expect(calculationOf(ctx, n, l.Calculation, kept.Key()).Expression).
-					To(Equal("return time.of(" + datas[g].Name + ")"))
-				it := MustSucceed(l.Framer.OpenIterator(ctx, framer.IteratorConfig{
-					Keys: channel.Keys{kept.Key()}, Bounds: telem.TimeRangeMax,
-				}))
-				var read []telem.TimeStamp
-				for ok := it.SeekFirst() && it.Next(telem.TimeSpanMax); ok; ok = it.Next(
-					telem.TimeSpanMax,
-				) {
-					for _, s := range it.Value().Get(kept.Key()).Series {
-						read = append(read, s.Unmarshal[telem.TimeStamp]()...)
-					}
-				}
-				Expect(it.Close()).To(Succeed())
-				Expect(read).To(Equal(stamps(g)), times[g].Name)
+			Expect(got.Channels).To(HaveLen(len(stamps)))
+			for g := range stamps {
+				kept := at(ctx, l, n, s.times[g].Name).Key()
+				Expect(got.Channels[g].Channel).To(Equal(kept))
+				Expect(calculationOf(ctx, n, l.Calculation, kept).Expression).
+					To(Equal("return time.of(" + s.datas[g].Name + ")"))
+				Expect(readTimes(ctx, l, kept)).To(Equal(stamps[g]), s.times[g].Name)
 			}
 		},
 		Entry("in a packed part", 3, true),
 		Entry("in a part that is not packed", 600, false),
 	)
+
+	It("Should stay with its samples when its data channel has moved away", func(
+		ctx SpecContext,
+	) {
+		stamps := [][]telem.TimeStamp{stampsOf(0, 3), stampsOf(1, 3)}
+		s := writeSourceStore(ctx, true, stamps...)
+		l, n := s.open(ctx)
+		stays := at(ctx, l, n, s.times[0].Name)
+		Expect(stays.Key()).To(Equal(s.times[0].Key()))
+		Expect(stays.IsIndex).To(BeFalse())
+		Expect(readTimes(ctx, l, stays.Key())).To(Equal(stamps[0]))
+		kept := at(ctx, l, n, s.times[1].Name).Key()
+		Expect(calculationOf(ctx, n, l.Calculation, kept).Expression).
+			To(Equal("return time.of(data_1)"))
+		Expect(readTimes(ctx, l, kept)).To(Equal(stamps[1]))
+		fr := MustSucceed(n.Storage.TS.Read(
+			ctx, telem.TimeRangeMax, uint32(s.datas[0].Key()),
+		))
+		var moved []telem.TimeStamp
+		for i, series := range fr.Times() {
+			if fr.RawKeyAt(i) == uint32(s.datas[0].Key()) {
+				moved = append(moved, series.Unmarshal[telem.TimeStamp]()...)
+			}
+		}
+		Expect(moved).To(Equal(stamps[0]))
+	})
 })
 
 // oldDirectory returns the directory of ch in the layout of v0.62, with one domain of
-// one sample at each of stamps.
-func oldDirectory(ch channel.Channel, stamps []telem.TimeStamp) oldlayout.Key {
+// one sample at each of stamps, which index times.
+func oldDirectory(
+	ch channel.Channel,
+	index channel.Key,
+	stamps []telem.TimeStamp,
+) oldlayout.Key {
 	data := telem.NewSeries(stamps).Data
 	if !ch.IsIndex {
 		data = telem.NewSeries(lo.Times(len(stamps), func(i int) float32 {
@@ -196,7 +279,7 @@ func oldDirectory(ch channel.Channel, stamps []telem.TimeStamp) oldlayout.Key {
 			Name:     ch.Name,
 			DataType: ch.DataType,
 			Key:      uint32(ch.Key()),
-			Index:    uint32(ch.Index()),
+			Index:    uint32(index),
 			IsIndex:  ch.IsIndex,
 			Version:  3,
 		},
