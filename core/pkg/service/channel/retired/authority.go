@@ -227,7 +227,8 @@ func (a authority) plan(ch Channel, held []User) levelPlan {
 		if low := min(a.base(ch.Key), a.base(u.Key)); low < a.base(u.Key) {
 			p.base = append(p.base, setting{user: u, value: strconv.Itoa(low)})
 		}
-		if !a.keep(&p, ch.Key, u, len(held) > 0) {
+		l := limit{authority: a, time: ch.Key, user: u.Key, held: len(held) > 0}
+		if !l.keep(&p, u) {
 			p.calls = nil
 			return p
 		}
@@ -239,82 +240,100 @@ func (a authority) plan(ch Channel, held []User) levelPlan {
 // one of its data channels.
 type limited struct{ time, own level }
 
-// after returns the state that a moment leaves from s. held is false when the program
-// holds no data channel of the time channel, so only calls for that one count.
-func (a authority) after(
-	s limited, moment []int, index int, time, user channel.Key, held bool,
-) limited {
-	if o := a.last(moment, user); o >= 0 && held {
-		s.own = a.given(o, index)
+// limit is the time channel time and one of its data channels.
+type limit struct {
+	authority
+	time, user channel.Key
+	// held is false when the program holds no data channel of the time channel, so only
+	// calls for that one count.
+	held bool
+}
+
+// after returns the state that the moment with index m leaves from s.
+func (l limit) after(s limited, moment []int, m int) limited {
+	if own := l.last(moment, l.user); own >= 0 && l.held {
+		s.own = l.given(own, m)
 	}
-	if t := a.last(moment, time); t >= 0 {
-		s.time = a.given(t, index)
-	} else if held {
+	if time := l.last(moment, l.time); time >= 0 {
+		s.time = l.given(time, m)
+	} else if l.held {
 		s.time = fixed(absolute)
 	}
 	return s
 }
 
-// keep adds to p the calls that give u its levels of v0.62, or returns false when no
-// text does. It goes through each state that the program can be in, and a call can give
-// one level only, so a moment that leaves two levels has none.
-func (a authority) keep(p *levelPlan, time channel.Key, u User, held bool) bool {
-	start := limited{time: fixed(a.base(time)), own: fixed(a.base(u.Key))}
-	if !held {
+// states returns each state that the program can be in, or false when the level of one
+// is not known.
+func (l limit) states(moments [][]int) ([]limited, bool) {
+	start := limited{time: fixed(l.base(l.time)), own: fixed(l.base(l.user))}
+	if !l.held {
 		start.own = fixed(absolute)
 	}
-	var (
-		moments = a.moments()
-		states  = []limited{start}
-		seen    = set.New(start)
-	)
+	states, seen := []limited{start}, set.New(start)
 	for i := 0; i < len(states); i++ {
 		if _, ok := lower(states[i].time, states[i].own); !ok {
-			return false
+			return nil, false
 		}
 		for m, moment := range moments {
-			next := a.after(states[i], moment, m, time, u.Key, held)
-			if !seen.Contains(next) {
+			if next := l.after(states[i], moment, m); !seen.Contains(next) {
 				seen.Add(next)
 				states = append(states, next)
 			}
 		}
 	}
+	return states, true
+}
+
+// leaves returns the level that the moment with index m leaves in the last of states.
+// one is true when it leaves that level in each of them, and stays when it changes no
+// level.
+func (l limit) leaves(
+	states []limited, moment []int, m int,
+) (to level, one, stays bool) {
+	one, stays = true, true
+	for i, s := range states {
+		next := l.after(s, moment, m)
+		before, _ := lower(s.time, s.own)
+		now, _ := lower(next.time, next.own)
+		one = one && (i == 0 || now == to)
+		stays = stays && now == before && now.constant()
+		to = now
+	}
+	return to, one, stays
+}
+
+// keep adds to p the calls that give u its levels of v0.62, or returns false when no
+// text does. A call can give one level only, so a moment that leaves two has none.
+func (l limit) keep(p *levelPlan, u User) bool {
+	moments := l.moments()
+	states, ok := l.states(moments)
+	if !ok {
+		return false
+	}
 	for m, moment := range moments {
-		var (
-			to         level
-			one, stays = true, true
-		)
-		for i, s := range states {
-			next := a.after(s, moment, m, time, u.Key, held)
-			before, _ := lower(s.time, s.own)
-			now, _ := lower(next.time, next.own)
-			one = one && (i == 0 || now == to)
-			stays = stays && now == before && now.constant()
-			to = now
-		}
-		own, at := a.last(moment, u.Key), a.last(moment, time)
-		if own >= 0 && one && to == a.given(own, m) {
+		to, one, stays := l.leaves(states, moment, m)
+		own, at := l.last(moment, l.user), l.last(moment, l.time)
+		if own >= 0 && one && to == l.given(own, m) {
 			continue
 		}
 		// A step that waits stays, so its call does too.
-		if own < 0 && stays && (!one || at < 0 || !a.calls[at].waits) {
+		if own < 0 && stays && (!one || at < 0 || !l.calls[at].waits) {
 			continue
 		}
 		if !one || (!to.constant() && to.moment != m) {
 			return false
 		}
-		if own >= 0 && a.calls[own].key != 0 {
+		if own >= 0 && l.calls[own].key != 0 {
 			p.lowered[own] = to.text
 			continue
 		}
 		if at < 0 {
 			at = moment[max(0, slices.IndexFunc(moment, func(i int) bool {
-				return a.calls[i].copies()
+				return l.calls[i].copies()
 			}))]
 		}
-		beside := len(p.calls[at]) > 0 || a.calls[at].key != time
-		if beside && !a.calls[at].copies() {
+		beside := len(p.calls[at]) > 0 || l.calls[at].key != l.time
+		if beside && !l.calls[at].copies() {
 			return false
 		}
 		p.calls[at] = append(p.calls[at], setting{user: u, value: to.text})
@@ -441,6 +460,50 @@ func (st site) entry(s *source) entry {
 
 // call returns the call of set_authority that fn, a node of a flow in the scope at, is.
 func (s *source) call(fn parser.IFunctionContext, at *symbol.Symbol) call {
+	c := s.arguments(fn)
+	c.begin = fn.GetStart().GetStart()
+	scope := fmt.Sprintf("%d %p ", s.index, at)
+	if item, ok := fn.GetParent().(parser.ISingleInvocationContext); ok {
+		c.start, c.end = c.begin, item.GetStop().GetStop()+1
+		c.trigger = scope + strconv.Itoa(together(item, fn))
+		return c
+	}
+	flow, entry, before := flowTo(fn)
+	if flow == nil {
+		return c
+	}
+	c.start, c.end = flow.GetStart().GetStart(), flow.GetStop().GetStop()+1
+	c.sourceEnd = before.GetStop().GetStop() + 1
+	if entry != nil {
+		c.calls = true
+		start := entry.GetStart().GetStart()
+		c.trigger = scope + string(s.runes[c.start:c.sourceEnd]) +
+			string(s.runes[start:c.begin])
+		table, ok := entry.GetParent().(parser.IRoutingTableContext)
+		if ok && len(table.AllRoutingEntry()) > 1 {
+			c.start, c.sourceEnd = start, start
+			c.end = entry.GetStop().GetStop() + 1
+		}
+		return c
+	}
+	switch {
+	case acts(flow.GetParent(), fn):
+		c.trigger = scope + strconv.Itoa(together(flow, fn))
+		c.late = kind(flow) == inStage
+	case kind(flow) == inSequence:
+		// The value comes after the step before it, and the next step acts with it.
+		c.trigger, c.waits = scope+strconv.Itoa(c.start), true
+	default:
+		c.trigger = scope + string(s.runes[c.start:c.begin])
+	}
+	c.calls = slices.ContainsFunc(
+		flow.GetChildren()[:flow.GetChildCount()-1], hasCall,
+	)
+	return c
+}
+
+// arguments returns the call of set_authority that fn is, with its channel and level.
+func (s *source) arguments(fn parser.IFunctionContext) call {
 	c := call{source: s.index, level: levels{hi: absolute}}
 	give := func(name string, e parser.IExpressionContext) {
 		start, end := e.GetStart().GetStart(), e.GetStop().GetStop()+1
@@ -465,61 +528,33 @@ func (s *source) call(fn parser.IFunctionContext, at *symbol.Symbol) call {
 			give([]string{"value", channelInput}[min(i, 1)], e)
 		}
 	}
-	key := func(from, to int) {
-		c.trigger = fmt.Sprintf("%d %p %s", s.index, at, string(s.runes[from:to]))
-	}
-	begin := fn.GetStart().GetStart()
-	c.begin = begin
-	moment := func(item antlr.Tree) string {
-		return fmt.Sprintf("%d %p %d", s.index, at, together(item, fn))
-	}
-	if item, ok := fn.GetParent().(parser.ISingleInvocationContext); ok {
-		c.start, c.end = begin, item.GetStop().GetStop()+1
-		c.trigger = moment(item)
-		return c
-	}
+	return c
+}
+
+// flowTo returns the flow that ends in fn, the entry of a routing table that fn is in,
+// if any, and the node before fn or the table. The flow is nil with no such flow.
+func flowTo(fn parser.IFunctionContext) (
+	flow parser.IFlowStatementContext,
+	entry parser.IRoutingEntryContext,
+	before antlr.ParserRuleContext,
+) {
 	node, ok := fn.GetParent().(parser.IFlowNodeContext)
 	if !ok {
-		return c
+		return nil, nil, nil
 	}
-	var (
-		last  = antlr.Tree(node)
-		entry parser.IRoutingEntryContext
-	)
+	last := antlr.Tree(node)
 	if entry, ok = node.GetParent().(parser.IRoutingEntryContext); ok {
 		last = entry.GetParent()
 	}
-	flow, ok := last.GetParent().(parser.IFlowStatementContext)
+	flow, ok = last.GetParent().(parser.IFlowStatementContext)
 	if !ok || last != flow.GetChild(flow.GetChildCount()-1) {
-		return c
+		return nil, nil, nil
 	}
-	before, ok := flow.GetChild(flow.GetChildCount() - 3).(antlr.ParserRuleContext)
+	before, ok = flow.GetChild(flow.GetChildCount() - 3).(antlr.ParserRuleContext)
 	if !ok {
-		return c
+		return nil, nil, nil
 	}
-	c.start, c.end = flow.GetStart().GetStart(), flow.GetStop().GetStop()+1
-	c.sourceEnd = before.GetStop().GetStop() + 1
-	if entry != nil {
-		c.calls = true
-		key(c.start, c.sourceEnd)
-		start := entry.GetStart().GetStart()
-		c.trigger += string(s.runes[start:begin])
-		if len(entry.GetParent().(parser.IRoutingTableContext).AllRoutingEntry()) > 1 {
-			c.start, c.sourceEnd = start, start
-			c.end = entry.GetStop().GetStop() + 1
-		}
-		return c
-	}
-	if key(c.start, begin); acts(flow.GetParent(), fn) {
-		c.trigger, c.late = moment(flow), kind(flow) == inStage
-	} else if kind(flow) == inSequence {
-		// The value comes after the step before it, and the next step acts with it.
-		c.trigger, c.waits = fmt.Sprintf("%d %p %d", s.index, at, c.start), true
-	}
-	for _, child := range flow.GetChildren()[:flow.GetChildCount()-1] {
-		c.calls = c.calls || hasCall(child)
-	}
-	return c
+	return flow, entry, before
 }
 
 // place is what the item of a body is an item of.
@@ -578,7 +613,10 @@ func together(item antlr.Tree, fn parser.IFunctionContext) int {
 	if !ok {
 		return fn.GetStart().GetStart()
 	}
-	body := own.GetParent().(parser.IBodyContext)
+	body, ok := own.GetParent().(parser.IBodyContext)
+	if !ok {
+		return fn.GetStart().GetStart()
+	}
 	if kind(item) == inStage {
 		return body.GetStart().GetStart()
 	}
@@ -646,7 +684,7 @@ func (c *conversion) settleCalls() {
 		}
 		edits, ok := c.settle(call, to, c.inside(call))
 		if !ok {
-			c.stop(call.site, p, nil)
+			c.stop(call.site, p, nil, false)
 			continue
 		}
 		if len(to) == 0 {

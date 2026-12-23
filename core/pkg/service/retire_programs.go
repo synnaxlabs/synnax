@@ -173,13 +173,35 @@ func (p *retirePass) convert(
 		_, ch.Kept = p.kept[key]
 		facts.Channels[key] = ch
 	}
-	results := make([]retired.Result, len(programs))
-	for i, prog := range programs {
-		facts.Ambient = prog.ambient
-		if results[i], err = retired.Convert(ctx, prog.Program, facts); err != nil {
+	results, err := convertAll(ctx, programs, facts)
+	if err != nil {
+		return nil, nil, err
+	}
+	// A read that no replacement fits, such as a channel that a function takes, needs
+	// the channel itself.
+	read := make(set.Set[channel.Key])
+	for _, res := range results {
+		for _, s := range res.Stops {
+			if s.Read {
+				read.Add(s.Channel.Key)
+			}
+		}
+	}
+	if len(read) > 0 {
+		if err = p.createKept(ctx, read); err != nil {
 			return nil, nil, err
 		}
-		for _, ch := range results[i].Extra {
+		for key := range read {
+			ch := facts.Channels[key]
+			ch.Kept = true
+			facts.Channels[key] = ch
+		}
+		if results, err = convertAll(ctx, programs, facts); err != nil {
+			return nil, nil, err
+		}
+	}
+	for _, res := range results {
+		for _, ch := range res.Extra {
 			needed = append(needed, ch.Key)
 		}
 	}
@@ -191,6 +213,24 @@ func (p *retirePass) convert(
 		}
 		return nil
 	}, nil
+}
+
+// convertAll returns what retired.Convert makes of each of programs under facts.
+func convertAll(
+	ctx context.Context,
+	programs []storedProgram,
+	facts retired.Facts,
+) ([]retired.Result, error) {
+	results := make([]retired.Result, len(programs))
+	for i, prog := range programs {
+		facts.Ambient = prog.ambient
+		res, err := retired.Convert(ctx, prog.Program, facts)
+		if err != nil {
+			return nil, err
+		}
+		results[i] = res
+	}
+	return results, nil
 }
 
 // storeProgram stores prog as res converted it, when that changed it, and reports res.

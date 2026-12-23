@@ -403,8 +403,10 @@ func (c converter) convert(
 	var kept []change
 	for i, ch := range conv.changes {
 		if !good[i] {
-			if !ch.reads || !ch.plan.channel.Kept {
-				conv.stop(ch.site, ch.plan, nil)
+			if ch.reads && ch.plan.channel.Kept {
+				res.Kept = append(res.Kept, ch.plan.channel)
+			} else {
+				conv.stop(ch.site, ch.plan, nil, ch.reads)
 			}
 			continue
 		}
@@ -438,17 +440,24 @@ func (c *conversion) names() {
 				reads: st.role == roleRead || st.role == roleTimeOf,
 			})
 		case st.role == roleWrite || p.indirect:
-			c.stop(st, p, p.writes)
+			c.stop(st, p, p.writes, false)
 		case p.channel.Kept:
+			c.res.Kept = append(c.res.Kept, p.channel)
 		default:
-			c.stop(st, p, nil)
+			c.stop(st, p, nil, true)
 		}
 	}
 }
 
-// stop adds to the result that st stays.
-func (c *conversion) stop(st site, p plan, writes []Write) {
-	s := Stop{Site: c.at(st), Channel: p.channel, Writes: writes, Source: p.source}
+// stop adds to the result that st, which only reads when read is true, stays.
+func (c *conversion) stop(st site, p plan, writes []Write, read bool) {
+	s := Stop{
+		Site:    c.at(st),
+		Channel: p.channel,
+		Read:    read,
+		Writes:  writes,
+		Source:  p.source,
+	}
 	if st.setsLevel() {
 		s.Authority = p.levels.users
 	}

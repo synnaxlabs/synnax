@@ -18,6 +18,8 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -30,6 +32,23 @@ func TestWriter(t *testing.T) {
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+// crashImage returns a copy of fsys as a crash leaves it now. It holds each write and
+// removal that starts during the copy: Cesium writes its log in the background, and a
+// crash leaves no frame of the log without the one before it, but a copy between two
+// writes can.
+func crashImage(fsys *FaultyFS) fs.FS {
+	GinkgoHelper()
+	image, release := fs.NewMem(), make(chan struct{})
+	hold := func() { <-release }
+	fsys.SetOptions(WithBeforeWrite(hold), WithBeforeRemove(hold))
+	defer func() {
+		fsys.SetOptions()
+		close(release)
+	}()
+	Expect(fs.CopyDir(fsys, image, "")).To(Succeed())
+	return image
+}
 
 var testSubject = control.Subject{Name: "test_writer"}
 

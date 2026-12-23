@@ -60,6 +60,16 @@ func Description(res Result) string {
 			))
 		}
 	}
+	kept := make(set.Set[channel.Key])
+	for _, c := range res.Kept {
+		if !kept.Contains(c.Key) {
+			kept.Add(c.Key)
+			lines = append(
+				lines,
+				fmt.Sprintf("It reads `%s`, which %s.", c.Path, shows(c)),
+			)
+		}
+	}
 	for _, c := range res.Extra {
 		why := "is gone"
 		if c.Kept {

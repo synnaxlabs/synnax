@@ -355,9 +355,21 @@ func (p *retirePass) keep(
 	if err != nil || len(read) == 0 {
 		return err
 	}
+	if err = p.createKept(ctx, read); err != nil {
+		return err
+	}
+	return p.channels.NewWriter(p.tx).Retarget(ctx, p.kept, moves.Contains)
+}
+
+// createKept adds to p.kept a new calculated channel of the times of one data channel
+// for each index of indexKeys, which all timed one.
+func (p *retirePass) createKept(
+	ctx context.Context,
+	indexKeys set.Set[channel.Key],
+) error {
 	var indexes []channel.Channel
-	if err = p.channels.NewRetrieve().
-		Where(channel.MatchKeys(slices.Sorted(maps.Keys(read))...)).
+	if err := p.channels.NewRetrieve().
+		Where(channel.MatchKeys(slices.Sorted(maps.Keys(indexKeys))...)).
 		Entries(&indexes).
 		Exec(ctx, p.tx); err != nil {
 		return err
@@ -392,13 +404,6 @@ func (p *retirePass) keep(
 				source.Path,
 			))
 		}
-	}
-	if err = p.channels.NewWriter(p.tx).Retarget(
-		ctx,
-		p.kept,
-		moves.Contains,
-	); err != nil {
-		return err
 	}
 	return p.warnShared(ctx, shared)
 }
@@ -437,8 +442,8 @@ func (p *retirePass) warnShared(ctx context.Context, shared []string) error {
 		ctx,
 		"Kept time channels as calculated channels",
 		"Each channel now has timestamps of its own. These time channels had several "+
-			"channels, and a plot, a table, a log, a schematic, or a task still shows "+
-			"or sends them, so each is now a calculated channel of the times of one "+
+			"channels, and a plot, a table, a log, a schematic, a task, or an Arc still "+
+			"uses them, so each is now a calculated channel of the times of one "+
 			"channel: "+strings.Join(shared, "; ")+". A time at which only another "+
 			"channel had a sample is not in it.",
 	)
