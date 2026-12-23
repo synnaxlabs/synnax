@@ -294,13 +294,8 @@ public:
     /// @brief Checks if a series is truthy by examining its last element.
     /// Empty series are falsy. A series with a last element of zero is falsy.
     [[nodiscard]] static bool is_series_truthy(const x::telem::Series &series) {
-        return !series.empty() && Node::is_sample_truthy(series, -1);
-    }
-
-    /// @brief reports whether sample i of series is truthy. A negative i counts from
-    /// the end.
-    [[nodiscard]] static bool
-    is_sample_truthy(const x::telem::Series &series, const int i) {
+        if (series.empty()) return false;
+        const auto last_value = series.at(-1);
         return std::visit(
             []<typename T0>(const T0 &v) -> bool {
                 using T = std::decay_t<T0>;
@@ -309,7 +304,7 @@ public:
                 else
                     return v != 0;
             },
-            series.at(i)
+            last_value
         );
     }
 

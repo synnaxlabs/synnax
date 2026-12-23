@@ -646,18 +646,25 @@ bool Node::is_output_truthy(size_t output_idx) const {
     return s != nullptr && Node::is_series_truthy(*s);
 }
 
+namespace {
+template<typename T>
+bool any_non_zero(const x::telem::Series &s) {
+    const auto *v = reinterpret_cast<const T *>(s.data());
+    return std::any_of(v, v + s.size(), [](const T x) { return x != 0; });
+}
+}
+
 bool Node::has_truthy_sample(const size_t output_idx) const {
     if (output_idx >= this->output_idx.size()) return false;
     const auto *s = this->state.values[this->output_idx[output_idx]].data.get();
-    if (s == nullptr) return false;
-    // Each look at one sample of a variable-density series walks it from its start.
-    if (s->data_type().is_variable())
-        return std::ranges::any_of(s->strings(), [](const std::string &v) {
-            return !v.empty();
-        });
-    for (auto i = static_cast<int>(s->size()) - 1; i >= 0; i--)
-        if (Node::is_sample_truthy(*s, i)) return true;
-    return false;
+    if (s == nullptr || s->empty()) return false;
+    if (s->data_type() == x::telem::FLOAT64_T) return any_non_zero<double>(*s);
+    if (s->data_type() == x::telem::FLOAT32_T) return any_non_zero<float>(*s);
+    // A false, a zero integer, and an empty string hold only zero bytes, and any other
+    // sample holds one that is not. The compare of each byte with the next one is much
+    // faster than a loop.
+    const auto *b = s->data();
+    return b[0] != std::byte{0} || std::memcmp(b, b + 1, s->byte_size() - 1) != 0;
 }
 
 void Node::set_current_node_key(const std::string &key) {

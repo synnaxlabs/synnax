@@ -848,6 +848,10 @@ TEST(StateTest, HasTruthySample_ChecksEverySample) {
     EXPECT_TRUE(check(x::telem::Series(std::vector<double>{0, 1, 0})));
     EXPECT_TRUE(check(x::telem::Series(std::vector<double>{0, 0, 1})));
     EXPECT_FALSE(check(x::telem::Series(std::vector<double>{0, 0, 0})));
+    EXPECT_FALSE(check(x::telem::Series(std::vector<double>{0, -0.0})));
+    EXPECT_TRUE(check(x::telem::Series(std::vector<std::int64_t>{0, 1LL << 40, 0})));
+    EXPECT_FALSE(check(x::telem::Series(std::vector<std::int64_t>{0, 0, 0})));
+    EXPECT_FALSE(check(x::telem::Series(static_cast<std::uint8_t>(0))));
     EXPECT_FALSE(check(x::telem::Series(x::telem::FLOAT64_T, 0)));
     EXPECT_TRUE(check(x::telem::Series(std::vector<std::string>{"", "ox_alarm", ""})));
     EXPECT_FALSE(check(x::telem::Series(std::vector<std::string>{"", ""})));
