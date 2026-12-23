@@ -16,13 +16,15 @@ from uuid import UUID, uuid5
 from examples.kafka_sim import KafkaSim
 
 import synnax as sy
-from framework.utils import (
-    create_channel,
-    create_indexed_pair,
-    get_core_fixture_path,
-)
+from framework.utils import create_channel, get_core_fixture_path
 from synnax import kafka
-from tests.driver.kafka_task import KafkaCase, open_consumer, wait_for_match, watermarks
+from tests.driver.kafka_task import (
+    KafkaCase,
+    open_consumer,
+    tail,
+    wait_for_match,
+    watermarks,
+)
 from tests.driver.task import assert_sample_counts_in_range, collect_samples
 from x import net
 
@@ -32,6 +34,8 @@ DURATION = 3 * sy.TimeSpan.SECOND
 TYPED_KEY_NAMESPACE = UUID("96d64bd2-0f13-4987-a09a-c58a258a8b6d")
 LEGACY_KEY = "kafka-upgrade-cluster"
 COMMAND = 42.0
+# The key of a channel that no test Core has: the last one that its node can give.
+MISSING_CHANNEL = (1 << 20) | 0xFFFFF
 
 
 def load(fixture: str) -> dict[str, Any]:
@@ -118,26 +122,48 @@ class KafkaUpgrade(KafkaCase):
     def test_read(self) -> None:
         self.log("Testing: A 0.62 read task reads the timed topic")
         file = load("kafka_read")
-        # A 0.62 read task writes its times to the index channel of its data.
-        idx, value = create_indexed_pair(self.client, "kafka_v062_value")
-        created = {"kafka_timed_time": idx.key, "kafka_timed_value": value.key}
-        fields = file["records"][0]["fields"]
+        # The 0.62 task writes its times to an index channel, which this Core lacks.
+        value = create_channel(
+            self.client, name="kafka_v062_value", data_type=sy.DataType.FLOAT64
+        )
+        targets = {
+            "kafka_timed_time": MISSING_CHANNEL,
+            "kafka_timed_value": value.key,
+        }
         draft = self.import_file(
             file,
-            {f["channel"]: created[f["name"]] for f in fields},
+            {f["channel"]: targets[f["name"]] for f in file["records"][0]["fields"]},
             "Kafka Upgrade Read",
         )
         tsk = self.client.tasks.configure(kafka.ReadTask(internal=draft))
-        keys = [idx.key, value.key]
-        with tsk.run():
-            start = collect_samples(self.client, keys, duration=DURATION, frame_size=1)
+        topic = file["topic"]
+        with open_consumer() as consumer:
+            first = watermarks(consumer, topic)[1]
+            with tsk.run():
+                start = collect_samples(
+                    self.client, [value.key], duration=DURATION, frame_size=1
+                )
+            sent = {
+                v["timestamp"]: v["value"]
+                for _, v in tail(consumer, topic, first, count=1000)
+                if isinstance(v, dict)
+            }
+        time_range = sy.TimeRange(start, sy.Timestamp.now())
         assert_sample_counts_in_range(
             self.client,
-            channel_keys=keys,
-            time_range=sy.TimeRange(start, sy.Timestamp.now()),
+            channel_keys=[value.key],
+            time_range=time_range,
             expected_samples=int(float(self.SAMPLE_RATE) * DURATION.seconds),
             task_name=tsk.name,
         )
+        frame = self.client.read(time_range, [value.key])
+        stamps = frame.time(value.key).to_numpy().astype("int64").tolist()
+        samples = frame[value.key].to_numpy().tolist()
+        for stamp, sample in zip(stamps, samples, strict=True):
+            assert sent.get(stamp) == sample, (
+                f"Sample {sample} at {stamp} is not the value of the record with that "
+                "timestamp"
+            )
 
     def test_write(self) -> None:
         self.log("Testing: A 0.62 write task sends a command")

@@ -20,7 +20,7 @@ import synnax as sy
 from freighter.mock import MockUnaryClient
 from synnax import schematic
 from synnax.channel.types_gen import RetrieveRequest, RetrieveResponse
-from tests.channel import create_indexed, create_stored
+from tests.channel import create_stored
 from tests.conftest import HOST, PORT
 from tests.user import create_user
 from x import control, filter, net, spatial
@@ -73,12 +73,6 @@ class TestChannel:
             untyped(client.channels.create)(
                 name=channel_name(), data_type=sy.DataType.TIMESTAMP, **field
             )
-
-    def test_retrieve_existing_index(self, client: sy.Synnax) -> None:
-        """Should keep the index of a channel that an older client made."""
-        idx, data = create_indexed(client, name=channel_name())
-        assert (idx.is_index, idx.index) == (True, idx.key)
-        assert (data.is_index, data.index) == (False, idx.key)
 
     def test_create_from_list(self, client: sy.Synnax) -> None:
         """Should create a list of valid channels"""
@@ -228,28 +222,22 @@ class TestChannel:
         with pytest.raises(TypeError):
             client.channels.create(data_type=np.csingle)
 
-    def test_retrieve_by_key(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
+    def test_retrieve_by_key(self, client: sy.Synnax) -> None:
         """Should retrieve channels using a list of keys"""
-        res_channels = client.channels.retrieve(
-            [channel.key for channel in indexed_pair]
-        )
-        assert len(res_channels) == 2
-        for i, channel in enumerate(res_channels):
-            assert indexed_pair[i].key == channel.key
-            assert isinstance(indexed_pair[i].data_type.density, sy.Density)
+        channels = [create_stored(client, sy.DataType.FLOAT64) for _ in range(2)]
+        res_channels = client.channels.retrieve([channel.key for channel in channels])
+        assert [channel.key for channel in res_channels] == [ch.key for ch in channels]
+        for channel in res_channels:
+            assert isinstance(channel.data_type.density, sy.Density)
 
     def test_retrieve_by_key_not_found(self, client: sy.Synnax) -> None:
         """Should raise NotFoundError when key not found"""
         with pytest.raises(sy.NotFoundError, match="Found no channel where key = 1234"):
             client.channels.retrieve(1234)
 
-    def test_retrieve_by_list_of_names(
-        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-    ) -> None:
+    def test_retrieve_by_list_of_names(self, client: sy.Synnax) -> None:
         """Should retrieve channels using list of names"""
-        names = [ch.name for ch in indexed_pair]
+        names = [create_stored(client, sy.DataType.FLOAT64).name for _ in range(2)]
         res_channels = client.channels.retrieve(names)
         assert len(res_channels) >= 2
         for channel in res_channels:
@@ -603,11 +591,16 @@ class TestChannelRetrieveFilters:
     def create_channels(
         cls, client: sy.Synnax, prefix: str
     ) -> tuple[sy.Channel, sy.Channel, sy.Channel]:
-        idx, data = create_indexed(client, sy.DataType.FLOAT32, name=f"{prefix}_data")
+        stamp, data = client.channels.create(
+            [
+                sy.Channel(name=f"{prefix}_stamp", data_type=sy.DataType.TIMESTAMP),
+                sy.Channel(name=f"{prefix}_data", data_type=sy.DataType.FLOAT32),
+            ]
+        )
         virt = client.channels.create(
             name=f"{prefix}_virt", virtual=True, data_type=sy.DataType.FLOAT64
         )
-        return idx, data, virt
+        return stamp, data, virt
 
     @staticmethod
     def names(channels: tuple[sy.Channel, ...]) -> list[str]:
@@ -714,11 +707,11 @@ class TestChannelRetrieveFilters:
         create_channels: tuple[sy.Channel, sy.Channel, sy.Channel],
     ) -> None:
         """Should keep only channels leased by the node"""
-        idx, data, _ = create_channels
-        names = self.names((idx, data))
-        res = client.channels.retrieve(names, node_key=idx.leaseholder)
-        assert self.keys(res) == {idx.key, data.key}
-        assert client.channels.retrieve(names, node_key=idx.leaseholder + 1) == []
+        stamp, data, _ = create_channels
+        names = self.names((stamp, data))
+        res = client.channels.retrieve(names, node_key=stamp.leaseholder)
+        assert self.keys(res) == {stamp.key, data.key}
+        assert client.channels.retrieve(names, node_key=stamp.leaseholder + 1) == []
 
     def test_limit(
         self,
@@ -737,17 +730,17 @@ class TestChannelRetrieveFilters:
         create_channels: tuple[sy.Channel, sy.Channel, sy.Channel],
     ) -> None:
         """Should keep the channels that match every field"""
-        idx, data, _ = create_channels
+        stamp, data, _ = create_channels
         res = client.channels.retrieve(
             name={"starts_with": prefix}, data_type=[sy.DataType.FLOAT32]
         )
         assert self.keys(res) == {data.key}
         res = client.channels.retrieve(
             name={"starts_with": prefix},
-            leaseholder=idx.leaseholder,
+            leaseholder=stamp.leaseholder,
             virtual=False,
         )
-        assert self.keys(res) == {idx.key, data.key}
+        assert self.keys(res) == {stamp.key, data.key}
 
     def test_plain_key_beside_fields(
         self,
@@ -767,9 +760,9 @@ class TestChannelRetrieveFilters:
         create_channels: tuple[sy.Channel, sy.Channel, sy.Channel],
     ) -> None:
         """Should keep the channels that match any filter in or_"""
-        idx, _, virt = create_channels
-        res = client.channels.retrieve(or_=[{"name": idx.name}, {"key": [virt.key]}])
-        assert self.keys(res) == {idx.key, virt.key}
+        stamp, _, virt = create_channels
+        res = client.channels.retrieve(or_=[{"name": stamp.name}, {"key": [virt.key]}])
+        assert self.keys(res) == {stamp.key, virt.key}
 
     def test_one(
         self,

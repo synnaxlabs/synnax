@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 import synnax as sy
-from tests.channel import create_indexed, create_stored
+from tests.channel import create_stored
 from x.strings import random_name
 from x.telem import CrudeSeries, seconds_linspace
 from x.testutil import assert_eventually
@@ -206,22 +206,19 @@ class TestCalculatedChannelStreaming:
     @pytest.mark.parametrize(
         "names",
         [
-            pytest.param(["time"], id="time"),
             pytest.param(["temp"], id="temp"),
-            pytest.param(["time", "temp", "calc"], id="time, temp, and calc"),
+            pytest.param(["temp", "calc"], id="temp and calc"),
             pytest.param(["calc"], id="calc"),
-            pytest.param(["time", "calc"], id="time and calc"),
-            pytest.param(["time", "calc", "nested"], id="time, calc, and nested"),
+            pytest.param(["temp", "calc", "nested"], id="temp, calc, and nested"),
             pytest.param(["calc", "nested"], id="calc and nested"),
         ],
     )
     @pytest.mark.parametrize("throttle_rate", [0, 60])
-    def test_stream_beside_index(
+    def test_stream_beside_input(
         self, client: sy.Synnax, names: list[str], throttle_rate: int
     ) -> None:
-        """Should stream each sample once on each channel with its own time, the stamps
-        of an index that also times a calculation included."""
-        idx, temp = create_indexed(client, sy.DataType.FLOAT32)
+        """Should stream each sample once on each channel with its own time."""
+        temp = create_stored(client, sy.DataType.FLOAT32)
         calc = _create_calculated(
             client, name=random_name(), expression=f"return {temp.name} * 2"
         )
@@ -230,18 +227,16 @@ class TestCalculatedChannelStreaming:
         )
         start = sy.Timestamp.now()
         stamps = [start + i * sy.TimeSpan.SECOND for i in range(100, 103)]
-        channels = {"time": idx, "temp": temp, "calc": calc, "nested": nested}
+        channels = {"temp": temp, "calc": calc, "nested": nested}
         keys = [channels[name].key for name in names]
         # The first samples only show that the calculation listens, so the expected
         # samples are larger than each of them.
         samples: dict[str, list[float]] = {
-            "time": [int(stamp) for stamp in stamps],
             "temp": [100, 101, 102],
             "calc": [200, 202, 204],
             "nested": [201, 203, 205],
         }
         written_at: dict[int | str, Callable[[float], int]] = {
-            idx.key: lambda v: int(v),
             temp.key: lambda v: int(start + int(v) * sy.TimeSpan.SECOND),
             calc.key: lambda v: int(start + int(v / 2) * sy.TimeSpan.SECOND),
             nested.key: lambda v: int(start + int((v - 1) / 2) * sy.TimeSpan.SECOND),
@@ -262,14 +257,14 @@ class TestCalculatedChannelStreaming:
 
         with (
             client.open_streamer(keys, throttle_rate=throttle_rate) as streamer,
-            client.open_writer(start, [idx.key, temp.key]) as writer,
+            client.open_writer(start, temp.key) as writer,
         ):
             written = 0
             while warm != set(keys):
                 assert written < 99
                 writer.write(
                     {
-                        idx.key: start + written * sy.TimeSpan.SECOND,
+                        "time": start + written * sy.TimeSpan.SECOND,
                         temp.key: float(written),
                     }
                 )
@@ -277,7 +272,7 @@ class TestCalculatedChannelStreaming:
                 if (frame := streamer.read(timeout=0.2)) is not None:
                     collect(frame)
             for value, stamp in enumerate(stamps, start=100):
-                writer.write({idx.key: stamp, temp.key: float(value)})
+                writer.write({"time": stamp, temp.key: float(value)})
             while any(len(got[key]) < 3 for key in keys):
                 frame = streamer.read(timeout=READ_TIMEOUT)
                 assert frame is not None
