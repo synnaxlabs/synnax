@@ -1028,6 +1028,35 @@ type Test struct {
 				},
 			)
 
+			It(
+				"Should build a variant that does not repeat a union with no encoding cut",
+				func() {
+					resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Circle struct { r float64 }
+
+					Shape union on type {
+						circle Circle
+					}
+
+					Expr union on type {
+						add {
+							l Expr
+							r Expr
+						}
+						lit { s Shape }
+					}
+
+					Test struct { e Expr }
+				`, "test", loader, marshalPlugin)
+					content := MustContentOf(resp, "codec_gen_test.go")
+					Expect(content).ToNot(ContainSubstring("test.AddExpr{}"))
+					Expect(content).To(ContainSubstring("test.LitExpr{"))
+				},
+			)
+
 			It("Should give a deep struct that holds a union a variant", func() {
 				resp := MustGenerate(source, "test", loader, marshalPlugin)
 				content := MustContentOf(resp, "codec_gen_test.go")

@@ -646,7 +646,8 @@ func (b *testValueBuilder) cutsToInvalid(
 
 // reachesInvalidCut reports whether ref, or a type that ref holds through required
 // fields or through every variant of a union, is a struct that repeats on the path and
-// holds a union. seen holds the types on the path, to guard against cycles.
+// holds a union, or a union that repeats and has no variant whose empty payload
+// encodes. seen holds the types on the path, to guard against cycles.
 func (b *testValueBuilder) reachesInvalidCut(
 	ref resolution.TypeRef,
 	seen set.Set[string],
@@ -664,6 +665,10 @@ func (b *testValueBuilder) reachesInvalidCut(
 		return false
 	}
 	if form, ok := actual.Form.(resolution.UnionForm); ok {
+		if b.visits[actual.QualifiedName] > 1 {
+			_, encodes := cutVariant(form, resolution.UnionVariant{}, b.table)
+			return !encodes
+		}
 		seen.Add(actual.QualifiedName)
 		defer seen.Remove(actual.QualifiedName)
 		return b.unionReachesInvalidCut(form, seen)
@@ -1133,6 +1138,9 @@ func (b *testValueBuilder) unionExpr(
 			casing.VariantTypeName(goName, cut.Name),
 		), nil
 	}
+	b.depth++
+	defer func() { b.depth-- }()
+	defer b.visit(actual.QualifiedName)()
 	v = b.buildVariant(form, v)
 	variantType := strings.TrimSuffix(goType, goName) +
 		casing.VariantTypeName(goName, v.Name)
@@ -1142,9 +1150,6 @@ func (b *testValueBuilder) unionExpr(
 			"union %s variant %q: unresolved payload", actual.Name, v.Name,
 		)
 	}
-	b.depth++
-	defer func() { b.depth-- }()
-	defer b.visit(actual.QualifiedName)()
 
 	inherited, declared := resolver.VariantBases(form, v, "go", b.table)
 
