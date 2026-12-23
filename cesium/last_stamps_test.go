@@ -101,20 +101,38 @@ var _ = Describe("LastStamps", func() {
 		Expect(w.Close(ctx)).To(Succeed())
 		return clock
 	}
-	last := func(ctx SpecContext, keys ...cesium.ChannelKey) stamps {
+	// newest returns the stamp of the newest sample of key that an iterator reads, or 0
+	// when it reads none.
+	newest := func(ctx SpecContext, key cesium.ChannelKey) (t telem.TimeStamp) {
 		GinkgoHelper()
-		return MustSucceed(db.LastStamps(ctx, keys))
-	}
-	// newest returns the last stamp that a read of key gives.
-	newest := func(ctx SpecContext, key cesium.ChannelKey) telem.TimeStamp {
-		GinkgoHelper()
-		var t telem.TimeStamp
-		for _, s := range MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Times() {
-			if s.Len() > 0 {
-				t = max(t, s.ValueAt[telem.TimeStamp](-1))
+		it, err := db.OpenIterator(cesium.IteratorConfig{
+			Channels:      []cesium.ChannelKey{key},
+			Bounds:        telem.TimeRangeMax,
+			AutoChunkSize: 1,
+			Timed:         []cesium.ChannelKey{key},
+		})
+		if err != nil {
+			Expect(err).To(MatchError(cesium.ErrChannelNotFound))
+			return 0
+		}
+		defer func() { Expect(it.Close()).To(Succeed()) }()
+		if it.SeekLast(ctx) && it.Prev(ctx, cesium.AutoSpan) {
+			for _, s := range it.Value().Times() {
+				if s.Len() > 0 {
+					t = max(t, s.ValueAt[telem.TimeStamp](-1))
+				}
 			}
 		}
 		return t
+	}
+	// last returns the newest stamps of keys, each checked against the iterator.
+	last := func(ctx SpecContext, keys ...cesium.ChannelKey) stamps {
+		GinkgoHelper()
+		found := MustSucceed(db.LastStamps(ctx, keys))
+		for _, key := range keys {
+			Expect(newest(ctx, key)).To(Equal(found[key]))
+		}
+		return found
 	}
 
 	It("Should return the time of the newest sample of each key", func(
@@ -162,7 +180,6 @@ var _ = Describe("LastStamps", func() {
 		remove(13, 20)
 		want := stamps{d1: 12 * telem.SecondTS, d2: 14 * telem.SecondTS}
 		Expect(last(ctx, d1, d2)).To(Equal(want))
-		Expect(newest(ctx, d1)).To(Equal(want[d1]))
 		reopen(ctx)
 		Expect(last(ctx, d1, d2)).To(Equal(want))
 		remove(0, 20)
@@ -176,7 +193,6 @@ var _ = Describe("LastStamps", func() {
 			ctx, []cesium.ChannelKey{d1}, nil, telem.NewRangeSeconds(12, 20),
 		)).To(Succeed())
 		store(ctx, []telem.TimeStamp{12, 13}, d1)
-		Expect(newest(ctx, d1)).To(Equal(13 * telem.SecondTS))
 		Expect(last(ctx, d1)).To(Equal(stamps{d1: 13 * telem.SecondTS}))
 		reopen(ctx)
 		Expect(last(ctx, d1)).To(Equal(stamps{d1: 13 * telem.SecondTS}))
@@ -191,7 +207,6 @@ var _ = Describe("LastStamps", func() {
 			Expect(second).ToNot(Equal(first))
 			Expect(last(ctx, d1, d2)).
 				To(Equal(stamps{d1: 31 * telem.SecondTS, d2: 40 * telem.SecondTS}))
-			Expect(newest(ctx, d1)).To(Equal(31 * telem.SecondTS))
 		})
 
 	It("Should find the newest sample in a part, and leave out a key of a part that "+
