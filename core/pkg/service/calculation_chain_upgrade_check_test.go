@@ -79,6 +79,11 @@ var _ = Describe("Check: a chain of calculations in a folder after an upgrade", 
 			Expect(calculationOf(ctx, n, l.Calculation, key(output)).Primary).
 				To(BeNil(), names[output])
 		}
+		// A virtual channel has no time, so nothing is left for its time channel to do.
+		var left []channel.Channel
+		Expect(l.Channel.NewRetrieve().Where(channel.MatchPaths(names[:a]...)).
+			Entries(&left).Exec(ctx, n.DB)).To(Succeed())
+		Expect(left).To(BeEmpty())
 		// Storage holds no sample of the inputs, so nothing holds their stamps.
 		Expect(MustSucceed(l.Calculation.Clocks(
 			ctx, n.DB, channel.Keys{key(inner), key(middle), key(outer)},
@@ -90,19 +95,14 @@ var _ = Describe("Check: a chain of calculations in a folder after an upgrade", 
 			key(inner),
 			key(middle),
 			key(outer),
-			key(inputTime),
-			key(otherTime),
 		)
 
-		keys := channel.Keys{key(inputTime), key(a), key(b), key(otherTime), key(c)}
+		pair := channel.Keys{key(a), key(b)}
 		w := DeferClose(MustSucceed(l.Framer.OpenWriter(ctx, framer.WriterConfig{
-			Keys:           keys,
+			Keys:           channel.Keys{key(a), key(b), key(c)},
 			Start:          telem.Now().Add(-telem.Minute),
 			ControlSubject: control.Subject{Name: "input"},
 		})))
-		// c is 10 seconds behind, and the inputs still pair, since they pair by
-		// arrival.
-		const behind = 10 * telem.Second
 		got := make(map[int][]float32)
 		collect := func(fr framer.Frame) {
 			GinkgoHelper()
@@ -114,16 +114,16 @@ var _ = Describe("Check: a chain of calculations in a folder after an upgrade", 
 			}
 		}
 		// A virtual channel stores no sample, so a sample from before a calculation
-		// reads its inputs is lost.
+		// reads its inputs is lost. The sample of c comes in a frame of its own, and the
+		// inputs still pair, since they pair by arrival.
 		Eventually(func(g Gomega) {
-			now := telem.Now()
-			g.Expect(w.Write(frame.NewMulti(keys, []telem.Series{
-				telem.NewSeriesV(now),
+			g.Expect(w.Write(frame.NewMulti(pair, []telem.Series{
 				telem.NewSeriesV[float32](1),
 				telem.NewSeriesV[float32](2),
-				telem.NewSeriesV(now.Add(-behind)),
-				telem.NewSeriesV[float32](4),
 			}))).To(BeTrue())
+			g.Expect(w.Write(
+				frame.NewUnary(key(c), telem.NewSeriesV[float32](4)),
+			)).To(BeTrue())
 			for more := true; more; more = len(responses.Outlet()) > 0 {
 				var res framer.StreamerResponse
 				g.Eventually(responses.Outlet(), 200*time.Millisecond).
