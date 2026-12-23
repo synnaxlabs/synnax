@@ -303,8 +303,8 @@ func (p *retirePass) stay(
 	if len(staying) == 0 {
 		return nil
 	}
-	w := p.channels.NewWriter(p.tx)
-	if err := w.RecordUsers(ctx, staying.Slice()); err != nil {
+	if err := p.channels.NewWriter(p.tx).
+		RecordUsers(ctx, staying.Slice()); err != nil {
 		return err
 	}
 	timed := lo.FilterKeys(p.facts, func(_ channel.Key, f channel.IndexFact) bool {
@@ -313,14 +313,34 @@ func (p *retirePass) stay(
 	if err := channel.ClearIndexFacts(ctx, p.tx, timed); err != nil {
 		return err
 	}
-	empty := maps.Clone(staying)
+	deleted, err := p.deleteEmpty(ctx, staying, stored)
+	if err != nil {
+		return err
+	}
+	staying.Remove(deleted...)
+	for key := range staying {
+		if len(p.users[key]) > 0 {
+			p.stays.Add(key)
+		}
+	}
+	return nil
+}
+
+// deleteEmpty deletes each index of indexes that has no samples and that no record
+// holds, and returns their keys.
+func (p *retirePass) deleteEmpty(
+	ctx context.Context,
+	indexes set.Set[channel.Key],
+	stored []cesium.StoredKey,
+) (channel.Keys, error) {
+	empty := maps.Clone(indexes)
 	for _, s := range stored {
 		empty.Remove(channel.Key(s.Key))
 	}
 	keys := slices.Sorted(maps.Keys(empty))
 	_, effects, err := p.channels.PlanDelete(ctx, p.tx, keys)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, e := range slices.Concat(
 		effects.Restricts,
@@ -334,25 +354,18 @@ func (p *retirePass) stay(
 		}
 		key, err := keyOf(e)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		empty.Remove(key)
 	}
-	for _, key := range keys {
-		if !empty.Contains(key) {
-			continue
-		}
+	deleted := channel.Keys(slices.Sorted(maps.Keys(empty)))
+	w := p.channels.NewWriter(p.tx)
+	for _, key := range deleted {
 		if err = w.Delete(ctx, key, false); err != nil {
-			return err
-		}
-		staying.Remove(key)
-	}
-	for key := range staying {
-		if len(p.users[key]) > 0 {
-			p.stays.Add(key)
+			return nil, err
 		}
 	}
-	return nil
+	return deleted, nil
 }
 
 // keep moves each record that reads the samples of an index of retiring onto a new
