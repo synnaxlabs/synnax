@@ -10,7 +10,6 @@
 package math_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/synnaxlabs/arc/ir"
@@ -24,11 +23,14 @@ import (
 // benchBatch is the number of samples in each batch a filter benchmark sends.
 const benchBatch = 1024
 
-// benchFilter measures one pass of a filter node over a batch of benchBatch samples
-// 1 ms apart, and reports the time per sample.
-func benchFilter(b *testing.B, nodeType string, cutoffs ...types.Param) {
+// newBenchFilter returns a filter node of nodeType and the state of the node that feeds
+// it.
+func newBenchFilter(
+	b *testing.B,
+	nodeType string,
+	cutoffs ...types.Param,
+) (filter node.Node, input *node.State) {
 	b.Helper()
-	ctx := context.Background()
 	prog := ir.IR{
 		Nodes: ir.Nodes{
 			{
@@ -55,11 +57,11 @@ func benchFilter(b *testing.B, nodeType string, cutoffs ...types.Param) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	host, err := stlmath.NewHost(ctx, nil)
+	host, err := stlmath.NewHost(b.Context(), nil)
 	if err != nil {
 		b.Fatal(err)
 	}
-	n, err := host.Create(node.Config{
+	filter, err = host.Create(node.Config{
 		Node:    prog.Nodes[1],
 		State:   s.Node("math"),
 		Program: program.Program{IR: prog},
@@ -67,13 +69,20 @@ func benchFilter(b *testing.B, nodeType string, cutoffs ...types.Param) {
 	if err != nil {
 		b.Fatal(err)
 	}
+	return filter, s.Node("input")
+}
+
+// benchFilter measures one pass of a filter node over a batch of benchBatch samples
+// 1 ms apart, and reports the time per sample.
+func benchFilter(b *testing.B, nodeType string, cutoffs ...types.Param) {
+	b.Helper()
+	n, input := newBenchFilter(b, nodeType, cutoffs...)
 	values := make([]float64, benchBatch)
 	stamps := make([]telem.TimeStamp, benchBatch)
 	for i := range values {
 		values[i] = float64(i % 17)
 	}
-	input := s.Node("input")
-	nctx := node.Context{Context: ctx, MarkChanged: func(int) {}}
+	nctx := node.Context{Context: b.Context(), MarkChanged: func(int) {}}
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := range b.N {
