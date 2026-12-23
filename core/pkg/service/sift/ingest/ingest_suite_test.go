@@ -104,10 +104,10 @@ func createFolder(ctx context.Context) group.Group {
 	return g
 }
 
-// createIn creates a data channel with name in folder.
-func createIn(ctx context.Context, folder group.Group, name string) channel.Channel {
+// createIn creates a data channel named temp in folder.
+func createIn(ctx context.Context, folder group.Group) channel.Channel {
 	GinkgoHelper()
-	ch := channel.Channel{Name: name, DataType: telem.Float64T, Group: &folder.Key}
+	ch := channel.Channel{Name: "temp", DataType: telem.Float64T, Group: &folder.Key}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return channelSvc.NewWriter(tx).Create(ctx, &ch)
 	})).To(Succeed())

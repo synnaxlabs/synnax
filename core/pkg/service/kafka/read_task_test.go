@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 	"uuid"
@@ -410,11 +411,13 @@ var _ = Describe("Read task", func() {
 		},
 	)
 
-	// holdWrite holds the first write to fs until release is called or the spec ends.
-	// The returned channel closes once that write is held.
-	holdWrite := func(fs *FaultyFS) (<-chan struct{}, func()) {
+	// holdWrite holds the first write of samples to key until release is called or the
+	// spec ends. The returned channel closes once that write is held. Every other write
+	// goes on, as the engine also writes its log in the background.
+	holdWrite := func(key channel.Key) (<-chan struct{}, func()) {
 		GinkgoHelper()
 		var (
+			dir     = fmt.Sprintf("%d/", key)
 			writing = make(chan struct{})
 			resume  = make(chan struct{})
 			hold    = sync.OnceFunc(func() {
@@ -425,8 +428,12 @@ var _ = Describe("Read task", func() {
 			})
 			release = sync.OnceFunc(func() { close(resume) })
 		)
-		fs.SetOptions(WithBeforeWrite(hold))
-		DeferCleanup(func() { fs.SetOptions() })
+		faultyFS.SetOptions(WithBeforeWrite(func(name string) {
+			if strings.HasPrefix(name, dir) {
+				hold()
+			}
+		}))
+		DeferCleanup(func() { faultyFS.SetOptions() })
 		DeferCleanup(release)
 		return writing, release
 	}
@@ -444,7 +451,7 @@ var _ = Describe("Read task", func() {
 				Group:  group,
 			})
 			start(ctx, dt, t)
-			writing, release := holdWrite(faultyFS)
+			writing, release := holdWrite(data.Key())
 			produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9, "v": 2.5})
 			Eventually(writing).WithTimeout(15 * time.Second).Should(BeClosed())
 			stopped := make(chan error, 1)
