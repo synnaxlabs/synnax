@@ -651,55 +651,6 @@ func (b *testValueBuilder) cutsToInvalid(
 		holdsUnion(actual, b.table, set.New[string]())
 }
 
-// holdsUnion reports whether a required field of the struct typ holds a union, itself
-// or through a struct or a fixed-size array. The zero value of such a struct does not
-// encode. seen guards against cycles.
-func holdsUnion(
-	typ resolution.Type,
-	table *resolution.Table,
-	seen set.Set[string],
-) bool {
-	if seen.Contains(typ.QualifiedName) {
-		return false
-	}
-	seen.Add(typ.QualifiedName)
-	for _, f := range resolution.UnifiedFields(typ, table) {
-		if f.Optional || f.Type.Name == "nil" ||
-			domain.GetStringFromField(f, "go", "marshal") == "omit" {
-			continue
-		}
-		if refHoldsUnion(f.Type, table, seen) {
-			return true
-		}
-	}
-	return false
-}
-
-// refHoldsUnion reports whether the zero value of ref holds a union: ref is a union, a
-// struct for which holdsUnion is true, or a fixed-size array of either.
-func refHoldsUnion(
-	ref resolution.TypeRef,
-	table *resolution.Table,
-	seen set.Set[string],
-) bool {
-	if size, fixed := resolution.ArraySize(ref, table); fixed {
-		elem, ok := resolution.ArrayElement(ref, table)
-		return ok && size > 0 && refHoldsUnion(elem, table, seen)
-	}
-	resolved, ok := ref.Resolve(table)
-	if !ok {
-		return false
-	}
-	actual, _ := typemap.UnwrapTypeRef(resolved, ref, table)
-	switch actual.Form.(type) {
-	case resolution.UnionForm:
-		return true
-	case resolution.StructForm:
-		return holdsUnion(actual, table, seen)
-	}
-	return false
-}
-
 func (b *testValueBuilder) formatComposite(typeName string, entries []string) string {
 	if len(entries) == 0 {
 		return typeName + "{}"
@@ -1371,6 +1322,55 @@ func (b *testValueBuilder) arrayExpr(
 		return b.formatComposite(prefix+goType, elems), nil
 	}
 	return fmt.Sprintf("%s%s{%s}", prefix, goType, strings.Join(elems, ", ")), nil
+}
+
+// holdsUnion reports whether a required field of the struct typ holds a union, itself
+// or through a struct or a fixed-size array. The zero value of such a struct does not
+// encode. seen guards against cycles.
+func holdsUnion(
+	typ resolution.Type,
+	table *resolution.Table,
+	seen set.Set[string],
+) bool {
+	if seen.Contains(typ.QualifiedName) {
+		return false
+	}
+	seen.Add(typ.QualifiedName)
+	for _, f := range resolution.UnifiedFields(typ, table) {
+		if f.Optional || f.Type.Name == "nil" ||
+			domain.GetStringFromField(f, "go", "marshal") == "omit" {
+			continue
+		}
+		if refHoldsUnion(f.Type, table, seen) {
+			return true
+		}
+	}
+	return false
+}
+
+// refHoldsUnion reports whether the zero value of ref holds a union: ref is a union, a
+// struct for which holdsUnion is true, or a fixed-size array of either.
+func refHoldsUnion(
+	ref resolution.TypeRef,
+	table *resolution.Table,
+	seen set.Set[string],
+) bool {
+	if size, fixed := resolution.ArraySize(ref, table); fixed {
+		elem, ok := resolution.ArrayElement(ref, table)
+		return ok && size > 0 && refHoldsUnion(elem, table, seen)
+	}
+	resolved, ok := ref.Resolve(table)
+	if !ok {
+		return false
+	}
+	actual, _ := typemap.UnwrapTypeRef(resolved, ref, table)
+	switch actual.Form.(type) {
+	case resolution.UnionForm:
+		return true
+	case resolution.StructForm:
+		return holdsUnion(actual, table, seen)
+	}
+	return false
 }
 
 func (b *testValueBuilder) mapExpr(keyRef, valRef resolution.TypeRef) (string, error) {
