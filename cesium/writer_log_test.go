@@ -880,7 +880,11 @@ var _ = Describe("Writer on the pointer log", func() {
 				Start:    20 * telem.SecondTS,
 			})).Error().To(And(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("writer clock is not an index")),
+				MatchError(
+					ContainSubstring(
+						"writer clock has samples that another clock times",
+					),
+				),
 			))
 			Expect(db.OpenWriter(ctx, cesium.WriterConfig{
 				Clock:    GenerateChannelKey(),

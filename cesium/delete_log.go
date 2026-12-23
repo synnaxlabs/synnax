@@ -1008,7 +1008,7 @@ func (e *engine) deleteRange(
 	}
 	if err = d.Log(ts); err != nil {
 		if ce, ok := errors.AsType[state.ClockError](err); ok {
-			return nil, nil, indexInUse(ce.Clock, ce.Key, tr)
+			return nil, nil, clockInUse(ce.Clock, ce.Key, tr)
 		}
 		if fe, ok := errors.AsType[state.FallError](err); ok {
 			return nil, nil, uncheckedFall(fe.Key, tr)
