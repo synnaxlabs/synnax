@@ -1584,6 +1584,22 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			Calculation:     l.Calculation,
 			Signals:         l.Signals,
 			ImEx:            l.ImEx,
+			ImportRetired: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				a arc.Arc,
+				opts imex.ImportOptions,
+			) (arc.RetiredIndexes, error) {
+				return programImport{
+					indexImport: indexImport{
+						framer:       cfg.Distribution.Framer,
+						calculations: l.Calculation,
+					},
+					channels: l.Channel,
+					arcs:     l.Arc,
+					statuses: l.Status,
+				}.retired(ctx, tx, a, opts)
+			},
 		},
 	); !ok(err, l.Arc) {
 		return nil, err

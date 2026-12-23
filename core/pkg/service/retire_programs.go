@@ -78,23 +78,9 @@ func (p *retirePass) programs(
 		names = resolver.New(p.channels, p.tx)
 	)
 	for _, prog := range all {
-		leveled, err := retired.Held(
-			ctx, prog.Program, retired.Facts{Names: names, Ambient: prog.ambient},
-		)
+		used, err := prog.uses(ctx, indexes, timing, names)
 		if err != nil {
 			return nil, nil, err
-		}
-		used := make(set.Set[channel.Key])
-		for key := range leveled {
-			used.Add(timing[key]...)
-		}
-		for _, index := range indexes {
-			if slices.Contains(prog.held, index.Key()) || lo.SomeBy(
-				prog.Sources,
-				func(src channelv1.Source) bool { return canName(src.Text, index.Name) },
-			) {
-				used.Add(index.Key())
-			}
 		}
 		if len(used) > 0 {
 			found = append(found, prog)
@@ -102,6 +88,40 @@ func (p *retirePass) programs(
 		}
 	}
 	return found, named, nil
+}
+
+// uses returns the keys of the channels of indexes that prog can use: it holds or can
+// name one, or it sets a level and holds a data channel of one. timing holds the indexes
+// of each data channel.
+func (prog storedProgram) uses(
+	ctx context.Context,
+	indexes []channel.Channel,
+	timing map[channel.Key]channel.Keys,
+	names symbol.Resolver,
+) (set.Set[channel.Key], error) {
+	leveled, err := retired.Held(
+		ctx, prog.Program, retired.Facts{Names: names, Ambient: prog.ambient},
+	)
+	if err != nil {
+		return nil, err
+	}
+	used := make(set.Set[channel.Key])
+	for key := range leveled {
+		used.Add(timing[key]...)
+	}
+	for _, index := range indexes {
+		if slices.Contains(prog.held, index.Key()) || prog.canName(index.Name) {
+			used.Add(index.Key())
+		}
+	}
+	return used, nil
+}
+
+// canName reports whether a text of prog can hold a path whose last segment is name.
+func (prog storedProgram) canName(name string) bool {
+	return lo.SomeBy(prog.Sources, func(src channelv1.Source) bool {
+		return canName(src.Text, name)
+	})
 }
 
 // storedPrograms returns each Arc and calculation of the Core.
@@ -354,17 +374,23 @@ func (p *retirePass) storeArc(
 	a arc.Arc,
 	res retired.Result,
 ) error {
+	a = withProgram(a, res.Program)
+	return gorp.WrapWriter[arc.Key, *arc.Arc](p.tx).Set(ctx, &a)
+}
+
+// withProgram returns a with the texts and the graph of prog.
+func withProgram(a arc.Arc, prog retired.Program) arc.Arc {
 	b := a.Base()
 	switch v := b.Source.Variant.(type) {
 	case arc.TextSource:
-		v.Text = text.Text{Doc: text.Create(res.Program.Sources[0].Text)}
+		v.Text = text.Text{Doc: text.Create(prog.Sources[0].Text)}
 		b.Source.Variant = v
 	case arc.GraphSource:
-		v.Graph = *res.Program.Graph
+		v.Graph = *prog.Graph
 		b.Source.Variant = v
 	}
 	a.SetBase(b)
-	return gorp.WrapWriter[arc.Key, *arc.Arc](p.tx).Set(ctx, &a)
+	return a
 }
 
 // storeCalculation stores c with the expression of res, and with the data channels that

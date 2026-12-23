@@ -1,0 +1,417 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package service_test
+
+import (
+	"context"
+	"encoding/json/v2"
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/graph"
+	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
+	arcv4 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v4"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
+	const (
+		// before is the version of an Arc file of v0.62, and after the one of v0.63.
+		before = 4
+		after  = 5
+	)
+	var (
+		n testutil.Node
+		// daqTime timed ai0 and ai1.
+		daqTime, ai0, ai1 channelv1.Channel
+	)
+	// write stores a sample of each of channels at each of stamps on daqTime.
+	write := func(ctx SpecContext, stamps telem.Series, channels ...channelv1.Channel) {
+		GinkgoHelper()
+		clock := uint32(daqTime.Key())
+		keys, series := []cesium.ChannelKey{clock}, []telem.Series{stamps}
+		dataTypes := map[cesium.ChannelKey]telem.DataType{clock: telem.TimestampT}
+		for _, ch := range channels {
+			key := uint32(ch.Key())
+			keys, dataTypes[key] = append(keys, key), telem.Float32T
+			series = append(
+				series, telem.MakeSeries(telem.Float32T, int(stamps.Len())),
+			)
+		}
+		w := MustSucceed(n.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Types:    dataTypes,
+			Clock:    clock,
+			Start:    stamps.ValueAt[telem.TimeStamp](0),
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
+	}
+	BeforeEach(func(ctx SpecContext) {
+		n = testutil.NewNode(ctx)
+		storeV062(ctx, n, []string{"trig", "stamp_in"}, func(cs []channelv1.Channel) {
+			cs[1].DataType = telem.TimestampT
+		})
+		keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
+			{Name: "daq_time"}, {Name: "ai_0"}, {Name: "ai_1"},
+		}))
+		stored := lo.Map(keys, func(k distchannel.Channel, _ int) channelv1.Channel {
+			return channelv1.Channel{
+				Name:        k.Name,
+				Leaseholder: k.Leaseholder,
+				LocalKey:    k.LocalKey,
+				LocalIndex:  keys[0].LocalKey,
+				DataType:    telem.Float32T,
+			}
+		})
+		stored[0].DataType, stored[0].IsIndex = telem.TimestampT, true
+		Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+			Set(ctx, lo.ToSlicePtr(stored)...)).To(Succeed())
+		daqTime, ai0, ai1 = stored[0], stored[1], stored[2]
+	})
+	// upgrade opens a Core of this version on the store, in which ai_1 has the newest
+	// sample.
+	upgrade := func(ctx SpecContext) *service.Layer {
+		GinkgoHelper()
+		write(ctx, telem.NewSeriesSecondsTSV(1, 2, 3), ai0, ai1)
+		write(ctx, telem.NewSeriesSecondsTSV(4), ai1)
+		return MustOpenContext(layer.Open(ctx, n))
+	}
+
+	// importSource imports a file of version with an Arc named pump of source.
+	importSource := func(
+		ctx context.Context,
+		l *service.Layer,
+		version int,
+		source any,
+	) svcarc.Key {
+		GinkgoHelper()
+		var env imex.Envelope
+		Expect(json.Unmarshal(MustSucceed(json.Marshal(map[string]any{
+			"version": version,
+			"type":    "arc-automation",
+			"name":    "pump",
+			"source":  source,
+		})), &env)).To(Succeed())
+		var key svcarc.Key
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			id, err := importFile(ctx, tx, l, env)
+			if err == nil {
+				key = uuid.MustParse(id.Key)
+			}
+			return err
+		})).To(Succeed())
+		return key
+	}
+	importText := func(
+		ctx context.Context,
+		l *service.Layer,
+		version int,
+		raw string,
+	) string {
+		GinkgoHelper()
+		return sourceOf(ctx, n, importSource(ctx, l, version, map[string]any{
+			"mode": "text", "text": map[string]any{"raw": raw},
+		}))
+	}
+	importGraph := func(
+		ctx context.Context,
+		l *service.Layer,
+		g graph.Graph,
+	) svcarc.Key {
+		GinkgoHelper()
+		return importSource(
+			ctx, l, before, arcv4.Source{Variant: arcv4.GraphSource{Graph: g}},
+		)
+	}
+	graphOf := func(ctx context.Context, key svcarc.Key) graph.Graph {
+		GinkgoHelper()
+		var a svcarc.Arc
+		Expect(gorp.BindValue(gorp.NewRetrieve[svcarc.Key, *svcarc.Arc]().
+			Where(gorp.MatchKeys[svcarc.Key, *svcarc.Arc](key)), &a).
+			Exec(ctx, n.DB)).To(Succeed())
+		src, ok := a.Base().Source.Variant.(svcarc.GraphSource)
+		Expect(ok).To(BeTrue())
+		return src.Graph
+	}
+	// report is what a status tells a person.
+	type report struct {
+		variant              status.Variant
+		message, description string
+	}
+	told := func(ctx context.Context, l *service.Layer, name string) []report {
+		GinkgoHelper()
+		var all []status.Status[any]
+		Expect(l.Status.NewRetrieve[any]().
+			Where(status.MatchNames[any](name)).
+			Entries(&all).
+			Exec(ctx, n.DB)).To(Succeed())
+		return lo.Map(all, func(s status.Status[any], _ int) report {
+			return report{s.Variant, s.Message, s.Description}
+		})
+	}
+	names := func(ctx context.Context, l *service.Layer) []string {
+		GinkgoHelper()
+		var channels []channel.Channel
+		Expect(l.Channel.NewRetrieve().
+			Where(channel.MatchBuiltin(false)).
+			Entries(&channels).
+			Exec(ctx, n.DB)).To(Succeed())
+		return lo.Map(channels, func(c channel.Channel, _ int) string { return c.Name })
+	}
+
+	// The name of storeArcV062 is text.
+	DescribeTable("Should make of a text what the upgrade made of the stored one", func(
+		ctx SpecContext,
+		raw string,
+		changes bool,
+	) {
+		stored := storeArcV062(ctx, n, raw)
+		l := upgrade(ctx)
+		upgraded := sourceOf(ctx, n, stored)
+		Expect(upgraded != raw).To(Equal(changes))
+		channels := names(ctx, l)
+		Expect(importText(ctx, l, before, raw)).To(Equal(upgraded))
+		Expect(told(ctx, l, "pump")).To(Equal(told(ctx, l, "text")))
+		Expect(names(ctx, l)).To(ConsistOf(channels))
+	},
+		Entry("that reads the time channel", "daq_time -> stamp_in", true),
+		Entry("that reads it beside its data",
+			"func log() {\n\tstamp_in = daq_time\n}\nai_0 -> log()", true),
+		Entry("with a function that takes it",
+			"func log(c chan i64 ns) {\n\tstamp_in = c\n}\ntrig -> log(c=daq_time)",
+			true),
+		Entry("that writes marks", "stamp_in -> daq_time", true),
+		Entry("that writes it beside its data",
+			"func log() {\n\tai_0 = trig\n\tdaq_time = stamp_in\n}\ntrig -> log()",
+			false),
+		Entry("with a level for it", "authority (daq_time 50)\n1.0 -> ai_0", true),
+		Entry("with a level for the data alone",
+			"authority (50 ai_0 200)\n1.0 -> ai_0", true),
+		Entry("with a call for the data alone",
+			"import control\n\nauthority 50\n1.0 -> ai_0\n"+
+				"u8(trig) -> control.set_authority(value=100)\n"+
+				"u8(trig) -> control.set_authority(value=150, channel=ai_0)", true),
+		Entry("with levels that cross",
+			"import control\n\nauthority 50\n1.0 -> ai_0\n1.0 -> ai_1\n"+
+				"u8(trig) -> control.set_authority(value=100, channel=daq_time)\n"+
+				"u8(stamp_in > 0) -> control.set_authority(value=70, channel=ai_0)",
+			false),
+		Entry("that does not parse", "daq_time -> -> stamp_in", false),
+		Entry("with no time channel", "trig -> ai_0", false),
+	)
+
+	Describe("a graph", func() {
+		node := func(function string, key any) msgpack.EncodedJSON {
+			return msgpack.EncodedJSON{"type": function, "channel": key}
+		}
+		// connect returns a graph with a node from that triggers a node to.
+		connect := func(from, to msgpack.EncodedJSON) graph.Graph {
+			param := ir.DefaultInputParam
+			if to["type"] == "set_authority" {
+				param = ir.DefaultOutputParam
+			}
+			return graph.Graph{
+				Nodes:  graph.Nodes{{Key: "from"}, {Key: "to"}},
+				Inputs: map[string]msgpack.EncodedJSON{"from": from, "to": to},
+				Edges: graph.Edges{{
+					Key:    "e",
+					Source: ir.Handle{Node: "from", Param: ir.DefaultOutputParam},
+					Target: ir.Handle{Node: "to", Param: param},
+				}},
+			}
+		}
+
+		DescribeTable("Should make of it what the upgrade made of the stored one", func(
+			ctx SpecContext,
+			build func() graph.Graph,
+		) {
+			// The step takes the keys that n issued after its first open for unissued.
+			markApplied(ctx, n.DB, "Composition", "v63_clear_unissued_channel_links")
+			g := build()
+			stored := storeNamedArcV062(
+				ctx, n, "text", arcv4.Source{Variant: arcv4.GraphSource{Graph: g}},
+			)
+			l := upgrade(ctx)
+			upgraded := graphOf(ctx, stored)
+			Expect(upgraded.Inputs).ToNot(Equal(g.Inputs))
+			imported := graphOf(ctx, importGraph(ctx, l, g))
+			Expect(imported.Inputs).To(Equal(upgraded.Inputs))
+			Expect(imported.Edges).To(Equal(upgraded.Edges))
+			Expect(told(ctx, l, "pump")).To(Equal(told(ctx, l, "text")))
+		},
+			Entry("that reads the time channel", func() graph.Graph {
+				return connect(
+					node("on", float64(daqTime.Key())), node("write", float64(ai0.Key())),
+				)
+			}),
+			Entry("that writes marks", func() graph.Graph {
+				return connect(
+					node("on", float64(ai0.Key())), node("write", float64(daqTime.Key())),
+				)
+			}),
+			Entry("with a level for the time channel", func() graph.Graph {
+				to := node("set_authority", float64(daqTime.Key()))
+				to["value"] = 50.0
+				g := connect(node("on", float64(ai1.Key())), to)
+				g.Nodes = append(g.Nodes, graph.Node{Key: "data"})
+				g.Inputs["data"] = node("write", float64(ai0.Key()))
+				g.Edges = append(g.Edges, graph.Edge{
+					Key:    "data",
+					Source: ir.Handle{Node: "from", Param: ir.DefaultOutputParam},
+					Target: ir.Handle{Node: "data", Param: ir.DefaultInputParam},
+				})
+				return g
+			}),
+		)
+
+		It("Should clear a key that no channel had", func(ctx SpecContext) {
+			l := upgrade(ctx)
+			g := graphOf(ctx, importGraph(ctx, l, connect(
+				node("on", float64(ai0.Key())), node("write", 1048999.0),
+			)))
+			Expect(g.Inputs["from"]["channel"]).To(BeEquivalentTo(ai0.Key()))
+			Expect(g.Inputs["to"]["channel"]).To(BeEquivalentTo(0))
+			Expect(told(ctx, l, "pump")).To(BeEmpty())
+		})
+	})
+
+	It("Should keep a text of this version that names the time channel, with no status",
+		func(ctx SpecContext) {
+			l := upgrade(ctx)
+			Expect(importText(ctx, l, after, "daq_time -> stamp_in")).
+				To(Equal("daq_time -> stamp_in"))
+			Expect(told(ctx, l, "pump")).To(BeEmpty())
+		})
+
+	It("Should create the channel for marks in the folder of the data", func(
+		ctx SpecContext,
+	) {
+		l := upgrade(ctx)
+		folder := group.Group{Name: "stand", Scope: resource.TypeChannel}
+		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := l.Group.NewWriter(tx).Create(ctx, &folder); err != nil {
+				return err
+			}
+			return l.Channel.NewWriter(tx).
+				SetGroup(ctx, &folder.Key, ai0.Key(), ai1.Key())
+		})).To(Succeed())
+		Expect(importText(ctx, l, before, "stamp_in -> daq_time")).
+			To(Equal("stamp_in -> stand.daq_time_extra"))
+		// A second file finds that channel.
+		Expect(importText(ctx, l, before, "stamp_in -> daq_time\ntrig -> ai_0")).
+			To(Equal("stamp_in -> stand.daq_time_extra\ntrig -> stand.ai_0"))
+		Expect(lo.Count(names(ctx, l), "daq_time_extra")).To(Equal(1))
+		Expect(importText(ctx, l, before, "daq_time -> stamp_in")).
+			To(Equal("import time\n\ntime.of(stand.ai_1) -> stamp_in"))
+	})
+
+	It("Should keep a name that a new channel took, and warn once", func(
+		ctx SpecContext,
+	) {
+		l := upgrade(ctx)
+		Expect(l.Channel.NewWriter(n.DB).Create(ctx, &channel.Channel{
+			Name: "daq_time", DataType: telem.TimestampT, Virtual: true,
+		})).To(Succeed())
+		Expect(importText(ctx, l, before, "daq_time -> stamp_in")).
+			To(Equal("daq_time -> stamp_in"))
+		Expect(told(ctx, l, "pump")).To(HaveExactElements(SatisfyAll(
+			HaveField("variant", status.VariantWarning),
+			HaveField("message", "Kept a channel name that several channels hold"),
+			HaveField("description", ContainSubstring(
+				"which 2 channels hold. A file from an older Core cannot tell which one "+
+					"it means, so the import kept the name. It reads the top-level "+
+					"channel, as a bare name now does. To read another, use its path. "+
+					"One of them was a time channel that is gone.",
+			)),
+		)))
+	})
+
+	It("Should take the calculated channel of the name for the time channel", func(
+		ctx SpecContext,
+	) {
+		l := upgrade(ctx)
+		MustSucceed(l.Calculation.NewWriter(n.DB).CreateTimeOf(
+			ctx, ai0.Key(), channel.Channel{Name: "daq_time"},
+		))
+		Expect(importText(ctx, l, before, "daq_time -> stamp_in")).
+			To(Equal("import time\n\ntime.of(ai_1) -> stamp_in"))
+		Expect(told(ctx, l, "pump")).To(HaveLen(1))
+	})
+
+	DescribeTable("Should stop a text at a name that a calculated channel now has", func(
+		ctx SpecContext,
+		raw string,
+	) {
+		l := upgrade(ctx)
+		MustSucceed(l.Calculation.NewWriter(n.DB).CreateTimeOf(
+			ctx, ai0.Key(), channel.Channel{Name: "daq_time"},
+		))
+		key := importSource(ctx, l, before, map[string]any{
+			"mode": "text", "text": map[string]any{"raw": raw},
+		})
+		Expect(told(ctx, l, "pump")).To(HaveExactElements(
+			HaveField("variant", status.VariantError),
+		))
+		Expect(l.Arc.CompileProgram(ctx, key)).Error().
+			To(MatchError(ContainSubstring("daq_time")))
+	},
+		Entry("for a write",
+			"func log() {\n\tai_0 = trig\n\tdaq_time = stamp_in\n}\ntrig -> log()"),
+		Entry("for a level",
+			"import control\n\nauthority 50\n1.0 -> ai_0\n1.0 -> ai_1\n"+
+				"u8(trig) -> control.set_authority(value=100, channel=daq_time)\n"+
+				"u8(stamp_in > 0) -> control.set_authority(value=70, channel=ai_0)"),
+	)
+
+	It("Should keep a text on a time channel that stays", func(ctx SpecContext) {
+		// Only the time channel has samples, so it stays with them.
+		write(ctx, telem.NewSeriesSecondsTSV(1, 2, 3))
+		stored := storeArcV062(ctx, n, "daq_time -> stamp_in")
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(sourceOf(ctx, n, stored)).To(Equal("daq_time -> stamp_in"))
+		Expect(importText(ctx, l, before, "daq_time -> stamp_in")).
+			To(Equal("daq_time -> stamp_in"))
+		Expect(told(ctx, l, "pump")).To(Equal(told(ctx, l, "text")))
+	})
+
+	It("Should name each name that no channel of this Core has", func(ctx SpecContext) {
+		l := upgrade(ctx)
+		const raw = "trig -> ai_0\nlab_time -> stamp_in\nlab_time -> stamp_in"
+		Expect(importText(ctx, l, before, raw)).To(Equal(raw))
+		Expect(told(ctx, l, "pump")).To(Equal([]report{{
+			status.VariantWarning,
+			"Names a channel that this Core does not have",
+			"The Arc does not start until you change this: `lab_time` on line 2. Create " +
+				"the channel. If it was a time channel, write `time.of` and a data " +
+				"channel in its place, such as `time.of(ai_0)`.",
+		}}))
+		Expect(importText(ctx, l, after, raw)).To(Equal(raw))
+		Expect(told(ctx, l, "pump")).To(HaveLen(1))
+	})
+})
