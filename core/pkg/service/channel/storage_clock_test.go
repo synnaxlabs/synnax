@@ -269,10 +269,8 @@ var _ = Describe("The end of a clock", func() {
 				ix := index
 				data := distchannel.NewKey(node.Identity.HostKey, 901)
 				w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-					Groups: []cesium.Group{{
-						Index: uint32(ix),
-						Keys:  []cesium.ChannelKey{uint32(ix), uint32(data)},
-					}},
+					Channels: []cesium.ChannelKey{uint32(ix), uint32(data)},
+					Clock:    uint32(ix),
 					Types: cesiumtestutil.Types(
 						cesiumtestutil.Channel{
 							Key:      uint32(ix),

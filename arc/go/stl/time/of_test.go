@@ -31,8 +31,8 @@ import (
 
 var _ = Describe("Of", func() {
 	digests := []channels.Digest{
-		{Key: 10, DataType: telem.Float32T, Index: 99},
-		{Key: 99, DataType: telem.TimestampT, Index: 99},
+		{Key: 10, DataType: telem.Float32T},
+		{Key: 99, DataType: telem.TimestampT},
 	}
 	newChannels := func() *channels.ProgramState {
 		return channels.NewProgramState(
@@ -77,8 +77,9 @@ var _ = Describe("Of", func() {
 				To(MatchError(ContainSubstring("channels")))
 		})
 
-		It("Should give a body the stamp of the last sample of a channel", func(
+		DescribeTable("Should give a body the stamp of the last sample of", func(
 			ctx SpecContext,
+			key uint32,
 		) {
 			rt := stltestutil.NewRuntime(ctx)
 			DeferCleanup(rt.Close)
@@ -93,13 +94,16 @@ var _ = Describe("Of", func() {
 			rt.Passthrough(ctx, "time")
 			call := func() telem.TimeStamp {
 				return telem.TimeStamp(
-					rt.Call(ctx, "time", "of", stltestutil.U32(10))[0],
+					rt.Call(ctx, "time", "of", stltestutil.U32(key))[0],
 				)
 			}
 			Expect(call()).To(BeZero())
 			write(cs, 1, 5*telem.SecondTS)
 			Expect(call()).To(Equal(5 * telem.SecondTS))
-		})
+		},
+			Entry("a channel on a clock", uint32(10)),
+			Entry("a channel that is its own clock", uint32(99)),
+		)
 
 		// openNode returns the channels, the program state, and a node that emits the
 		// stamps of channel 10.

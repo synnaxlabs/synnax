@@ -52,26 +52,31 @@ var _ = Describe("ClockMigration", func() {
 				DataType: telem.TimestampT,
 				IsIndex:  true,
 			}
+			var data channel.Channel
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				w := channels.NewWriter(tx)
 				if err := w.Create(ctx, &index); err != nil {
 					return err
 				}
-				return w.Create(ctx, &channel.Channel{
+				data = channel.Channel{
 					Name:       name,
 					DataType:   telem.Float32T,
 					LocalIndex: index.LocalKey,
-				})
+				}
+				return w.Create(ctx, &data)
 			})).To(Succeed())
 			w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
-				Keys:             channel.Keys{index.Key()},
+				Keys:             channel.Keys{data.Key()},
 				Start:            telem.SecondTS,
 				EnableAutoCommit: new(true),
 				ControlSubject:   control.Subject{Name: "clock_migrate"},
 			}))
-			Expect(w.Write(frame.NewUnary(
-				index.Key(),
-				telem.NewSeriesSecondsTSV(1, 2, 3),
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{w.Clocks[data.Key()], data.Key()},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(1, 2, 3),
+					telem.NewSeriesV[float32](1, 2, 3),
+				},
 			))).To(BeTrue())
 			Expect(w.Close()).To(Succeed())
 		}

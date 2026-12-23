@@ -58,12 +58,14 @@ ReadStored read_stored(const std::shared_ptr<synnax::Synnax> &client) {
     };
 }
 
-ReadSamples read_samples(const std::shared_ptr<synnax::Synnax> &client) {
-    return [client](
-               const std::uint32_t channel,
-               const x::telem::TimeRange bounds,
-               const std::shared_ptr<freighter::Canceler> &canceler
-           ) { return spool::read_samples(client->telem, channel, bounds, canceler); };
+ReadTimes read_times(const std::shared_ptr<synnax::Synnax> &client) {
+    return
+        [client](
+            const std::uint32_t channel,
+            const x::telem::DataType &type,
+            const x::telem::TimeRange bounds,
+            const std::shared_ptr<freighter::Canceler> &canceler
+        ) { return spool::read_times(client->telem, channel, type, bounds, canceler); };
 }
 
 std::shared_ptr<::driver::pipeline::WriterFactory> create_writer_factory(
@@ -105,7 +107,7 @@ std::shared_ptr<::driver::pipeline::WriterFactory> create_writer_factory(
                 },
             .spill_size = outage.spill_size,
             .read_stored = read_stored(ctx->client),
-            .read_samples = read_samples(ctx->client),
+            .read_times = read_times(ctx->client),
         },
         SpoolConfig{.spool = ctx->spool(), .header = std::move(header)}
     );

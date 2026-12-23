@@ -11,9 +11,11 @@ package http
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
@@ -26,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/telem"
@@ -39,6 +42,7 @@ type readResolver struct {
 	channels     icdv0.Channels
 	servers      *server.Service
 	reads        read.Resolver
+	statuses     *status.Service
 	writes       write.Resolver
 	ins          alamos.Instrumentation
 }
@@ -46,7 +50,10 @@ type readResolver struct {
 // resolve moves the inline requests and fields of cfg into a new ICD named name, then
 // checks each endpoint of cfg, and the request that it sends, against its ICD and its
 // channels, read through snap. It returns the write that creates the ICD and the
-// enumerations of its fields, or nil when cfg holds no inline fields.
+// enumerations of its fields, or nil when cfg holds no inline fields. One write stores
+// one task, so when the fields of an endpoint have more than one time, cfg reads only
+// the fields of the first. The write then also sets a warning status that names the
+// others.
 func (r readResolver) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -64,7 +71,7 @@ func (r readResolver) resolve(
 		return nil, err
 	}
 	in := enumeration.NewPendingInterner()
-	ic, ok, err := v5.ResolveReadConfig(
+	resolved, ok, err := v5.ResolveReadConfig(
 		ctx, snap, r.channels, name, cfg, in.Intern, v5.NoteLift(r.ins, cfg.Key),
 	)
 	if err != nil {
@@ -72,7 +79,7 @@ func (r readResolver) resolve(
 	}
 	pending := make(map[icd.Key]icd.ICD)
 	if ok {
-		pending[ic.Key] = ic
+		pending[resolved.ICD.Key] = resolved.ICD
 	}
 	err = r.check(ctx, snap, cfg, pending, in.Pending(), keep)
 	if err != nil || !ok {
@@ -83,16 +90,79 @@ func (r readResolver) resolve(
 		if err != nil {
 			return err
 		}
-		return r.icds.NewWriter(tx).Create(ctx, &ic)
+		if err = r.icds.NewWriter(tx).Create(ctx, &resolved.ICD); err != nil {
+			return err
+		}
+		return r.reportUnread(ctx, tx, name, resolved)
 	}, nil
+}
+
+// reportUnread sets a warning status that names each field of resolved.Further, which
+// the task named name does not read. It does nothing when there is none.
+func (r readResolver) reportUnread(
+	ctx context.Context,
+	tx gorp.Tx,
+	name string,
+	resolved v5.ResolvedRead,
+) error {
+	icds := map[icd.Key]icd.ICD{resolved.ICD.Key: resolved.ICD}
+	var unread []string
+	for _, cfg := range resolved.Further {
+		for _, ep := range cfg.Endpoints {
+			at := readName(ep, icds)
+			for _, rm := range ep.Messages {
+				unread = append(unread, fieldNames(resolved.ICD, rm, at)...)
+			}
+		}
+	}
+	if len(unread) == 0 {
+		return nil
+	}
+	return r.statuses.NewWriter(tx).Set(ctx, &status.Status[any]{
+		Name:    name,
+		Variant: status.VariantWarning,
+		Message: "Imported a task without some of its fields",
+		Description: fmt.Sprintf(
+			"A read of an endpoint now stores all its values at one time. The file "+
+				"gives more than one time to an endpoint, so the task does not read "+
+				"%s. To read them, create a second task that reads the same message "+
+				"of ICD %q with their time.",
+			strings.Join(unread, ", "),
+			resolved.ICD.Name,
+		),
+		Time: telem.Now(),
+	})
+}
+
+// fieldNames returns the name of the time field of rm and of each field that rm binds,
+// in the order of its message of ic, with the endpoint at that reads it.
+func fieldNames(ic icd.ICD, rm icd.ReadMessage, at string) []string {
+	msg, ok := ic.Message(rm.Message)
+	if !ok {
+		return nil
+	}
+	p, ok := msg.Payload.Variant.(icd.JSONPayload)
+	if !ok {
+		return nil
+	}
+	var names []string
+	for _, f := range p.Fields {
+		key := f.Base().Key
+		if rm.Time != nil && *rm.Time == key ||
+			slices.ContainsFunc(rm.Bindings, func(b icd.ReadBinding) bool {
+				return b.Field == key
+			}) {
+			names = append(names, fmt.Sprintf("%q of %s", f.Base().Name, at))
+		}
+	}
+	return names
 }
 
 // check checks each enabled endpoint of cfg, and the request that it sends, against
 // its ICD, from pending or else retrieved through snap, and its channels. It also
 // checks that the status and header channels of each endpoint can hold their values and
-// that no other endpoint writes them or their index channels. pending and enumerations
-// hold what a write has yet to create. It goes on past each error that keep, when not
-// nil, keeps.
+// that nothing else in cfg writes them. pending and enumerations hold what a write has
+// yet to create. It goes on past each error that keep, when not nil, keeps.
 func (r readResolver) check(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -135,7 +205,7 @@ func checkResponseChannels(c read.Checker, cfg *ReadConfig, keep config.Keep) er
 		prefix := []string{"endpoints", strconv.Itoa(i)}
 		if ep.StatusChannel != nil {
 			path := slices.Concat(prefix, []string{"status_channel"})
-			err := checkResponseChannel(c, *ep.StatusChannel, prefix, path, true)
+			err := checkResponseChannel(c, *ep.StatusChannel, path, true)
 			if err != nil && (keep == nil || !keep(err)) {
 				return err
 			}
@@ -148,7 +218,7 @@ func checkResponseChannels(c read.Checker, cfg *ReadConfig, keep config.Keep) er
 				prefix,
 				[]string{"response_headers", strconv.Itoa(j), "channel"},
 			)
-			err := checkResponseChannel(c, *h.Channel, prefix, path, false)
+			err := checkResponseChannel(c, *h.Channel, path, false)
 			if err != nil && (keep == nil || !keep(err)) {
 				return err
 			}
@@ -157,18 +227,17 @@ func checkResponseChannels(c read.Checker, cfg *ReadConfig, keep config.Keep) er
 	return nil
 }
 
-// checkResponseChannel checks key, the status channel of the endpoint at prefix when
-// status is true and else one of its header channels, at path, and claims it and its
-// index channel in c. It returns a validation error when key is an index channel or
-// cannot hold the value, or when another endpoint or a message writes key or its index
-// channel.
+// checkResponseChannel checks key, the status channel of an endpoint when status is
+// true and else one of its header channels, at path, and claims it in c. It returns a
+// validation error when key cannot hold the value, or when another response value or a
+// message writes key.
 func checkResponseChannel(
 	c read.Checker,
 	key channel.Key,
-	prefix, path []string,
+	path []string,
 	status bool,
 ) error {
-	if ch, ok := c.Channel(key); ok && !ch.Index {
+	if ch, ok := c.Channel(key); ok {
 		if status && !holdsNumber(ch.DataType) {
 			return validate.PathedError(validate.Errorf(
 				"channel %s holds %s values, so it cannot hold a status code",
@@ -182,10 +251,7 @@ func checkResponseChannel(
 			), path...)
 		}
 	}
-	if err := c.Tag(key, path, holdsAny); err != nil {
-		return err
-	}
-	return c.ClaimIndex(key, prefix, path)
+	return c.Tag(key, path, holdsAny)
 }
 
 // numberTypes holds the data types of channels that hold numbers.

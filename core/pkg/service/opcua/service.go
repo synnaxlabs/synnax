@@ -151,20 +151,27 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Instrumentation: cfg.Instrumentation,
 			Type:            "opc_read",
 			Rates:           readRates,
-			Migrations: slices.Concat(readMigrations(cfg), []gorp.Migration{
+			Migrations: slices.Concat(readMigrations(), []gorp.Migration{
 				v3.ReadMigration,
 				gorp.DanglingMigration(danglingServers),
 				readSamplesMigration,
 			}),
-			LegacyVersion: legacy.LastVersion,
-			Ladder:        versions.ReadConfigLadder,
-			Legacy:        &legacy.Read,
-			SetEntryKey:   (*ReadConfig).SetKey,
-			PatchEntry:    (*ReadConfig).Patch,
-			HashEntry:     (*ReadConfig).HashContent,
-			UpgradeEntry:  fitRead,
-			ReconcileEntry: func(ctx context.Context, tx gorp.Tx, c *ReadConfig) error {
-				return reconcileTime(ctx, cfg.Channel, tx, c)
+			LegacyVersion:  legacy.LastVersion,
+			Ladder:         versions.ReadConfigLadder,
+			Legacy:         &legacy.Read,
+			SetEntryKey:    (*ReadConfig).SetKey,
+			PatchEntry:     (*ReadConfig).Patch,
+			HashEntry:      (*ReadConfig).HashContent,
+			UpgradeEntry:   fitRead,
+			MigrateEntry:   restoreTimeEntry,
+			ReconcileEntry: reconcileTime,
+			ImportEntry: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				name string,
+				c *ReadConfig,
+			) error {
+				return importTimes(ctx, cfg.Status, tx, name, c)
 			},
 			ValidateEntry: validateReadConfig,
 		},

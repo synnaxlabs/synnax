@@ -356,23 +356,16 @@ var _ = Describe("Read config", func() {
 		)))
 	})
 
-	It("Should reject two endpoints that write one index channel", func(
+	It("Should save two endpoints whose channels one index timed", func(
 		ctx SpecContext,
 	) {
 		f := createFormat(ctx)
 		level := createChannel(ctx, telem.Float64T, f.idx)
-		Expect(svc.Read.Prepare(ctx, db, uuid.New(), "Pump", readConfigOf(
+		MustSucceed(svc.Read.Prepare(ctx, db, uuid.New(), "Pump", readConfigOf(
 			f.ic,
 			readMessage(f.m, binding(f.m, 1, f.value)),
 			readMessage(f.m, binding(f.m, 1, level)),
-		))).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(fmt.Sprintf(
-				"endpoints.1.messages.0: channel %d is also written by "+
-					"endpoints.0.messages.0",
-				f.idx.Key(),
-			)),
-		))
+		)))
 	})
 
 	DescribeTable(
@@ -621,7 +614,7 @@ var _ = Describe("Read config", func() {
 			return err
 		}
 
-		It("Should save the status and header channels of an endpoint on one index",
+		It("Should save the status and header channels of an endpoint",
 			func(ctx SpecContext) {
 				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
 				status := createChannel(ctx, telem.Uint16T, idx)
@@ -643,8 +636,8 @@ var _ = Describe("Read config", func() {
 			},
 		)
 
-		It("Should save and pass the deploy check with response channels that have no "+
-			"index channel",
+		It("Should save and pass the deploy check with stored and virtual response "+
+			"channels",
 			func(ctx SpecContext) {
 				create := func(dt telem.DataType, virtual bool) channel.Channel {
 					GinkgoHelper()
@@ -726,14 +719,6 @@ var _ = Describe("Read config", func() {
 				"cannot hold a status code",
 			),
 			Entry(
-				"a status channel that is an index",
-				func(ctx context.Context, idx channel.Channel) []any {
-					return []any{responseEndpoint(ctx, "/a", idx)}
-				},
-				"endpoints.0.status_channel",
-				"is an index channel",
-			),
-			Entry(
 				"a header channel that holds uuids",
 				func(ctx context.Context, idx channel.Channel) []any {
 					return []any{responseEndpoint(
@@ -744,14 +729,6 @@ var _ = Describe("Read config", func() {
 				},
 				"endpoints.0.response_headers.0.channel",
 				"cannot hold a header value",
-			),
-			Entry(
-				"a header channel that is an index",
-				func(ctx context.Context, idx channel.Channel) []any {
-					return []any{responseEndpoint(ctx, "/a", channel.Channel{}, idx)}
-				},
-				"endpoints.0.response_headers.0.channel",
-				"is an index channel",
 			),
 			Entry("a header channel that two endpoints write", func(
 				ctx context.Context,
@@ -766,32 +743,19 @@ var _ = Describe("Read config", func() {
 				"endpoints.1.response_headers.0.channel",
 				"is also written by endpoints.0.response_headers.0.channel",
 			),
-			Entry("two endpoints whose status channels share an index", func(
-				ctx context.Context,
-				idx channel.Channel,
-			) []any {
-				return []any{
-					responseEndpoint(
-						ctx, "/a", createChannel(ctx, telem.Int32T, idx),
-					),
-					responseEndpoint(
-						ctx, "/b", createChannel(ctx, telem.Int32T, idx),
-					),
-				}
-			}, "endpoints.1.status_channel", "is also written by endpoints.0"),
 		)
 
-		It("Should reject a status channel on the index of the message channels",
+		It("Should reject a status channel that a message also writes",
 			func(ctx SpecContext) {
 				f := createFormat(ctx)
 				ep := endpointOf(f.ic, readMessage(f.m, binding(f.m, 1, f.value)))
-				ep["status_channel"] = createChannel(ctx, telem.Int32T, f.idx).Key()
+				ep["status_channel"] = f.value.Key()
 				Expect(prepare(ctx, ep)).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(fmt.Sprintf(
 						"endpoints.0.status_channel: channel %d is also written by "+
-							"endpoints.0.messages.0",
-						f.idx.Key(),
+							"endpoints.0.messages.0.bindings.0.channel",
+						f.value.Key(),
 					)),
 				))
 			},

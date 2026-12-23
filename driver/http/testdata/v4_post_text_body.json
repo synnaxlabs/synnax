@@ -2,60 +2,49 @@
   "channels": [
     {
       "key": 1,
-      "name": "time",
-      "data_type": "timestamp",
-      "is_index": true
-    },
-    {
-      "key": 2,
       "name": "value",
-      "data_type": "float64",
-      "index": 1
+      "data_type": "float64"
     }
   ],
   "config": {
+    "key": "00000000-0000-0000-0000-000000000001",
     "auto_start": false,
     "data_saving_disabled": false,
+    "rate": 1,
     "endpoints": [
       {
-        "disabled": false,
-        "icd": "00000000-0000-0000-0000-000000000001",
         "key": "measure",
+        "disabled": false,
+        "icd": "00000000-0000-0000-0000-000000000002",
+        "request": {
+          "message": "00000000-0000-0000-0000-000000000003",
+          "bindings": []
+        },
         "messages": [
           {
+            "message": "00000000-0000-0000-0000-000000000004",
+            "time": "00000000-0000-0000-0000-000000000005",
             "bindings": [
               {
-                "channel": 1,
-                "field": "00000000-0000-0000-0000-000000000002"
-              },
-              {
-                "channel": 2,
-                "field": "00000000-0000-0000-0000-000000000003"
+                "field": "00000000-0000-0000-0000-000000000006",
+                "channel": 1
               }
-            ],
-            "message": "00000000-0000-0000-0000-000000000004",
-            "time": "00000000-0000-0000-0000-000000000002"
+            ]
           }
         ],
-        "request": {
-          "bindings": [],
-          "message": "00000000-0000-0000-0000-000000000005"
-        },
         "response_headers": []
       }
     ],
-    "key": "00000000-0000-0000-0000-000000000006",
-    "nan_fill_enabled": false,
-    "rate": 1
+    "nan_fill_enabled": false
   },
   "description": "An HTTP v4 read task of v0.62.1 that posts a text body, after the migration: the request message holds the body as the prefix of a text payload, with a Content-Type header parameter whose default is application/json, as v0.62.1 sent it.",
   "icds": [
     {
-      "key": "00000000-0000-0000-0000-000000000001",
+      "key": "00000000-0000-0000-0000-000000000002",
       "name": "Plant status",
       "messages": [
         {
-          "key": "00000000-0000-0000-0000-000000000005",
+          "key": "00000000-0000-0000-0000-000000000003",
           "name": "POST /scpi",
           "payload": {
             "format": "text",
@@ -86,7 +75,7 @@
             "fields": [
               {
                 "type": "timestamp",
-                "key": "00000000-0000-0000-0000-000000000002",
+                "key": "00000000-0000-0000-0000-000000000005",
                 "name": "time",
                 "scale": 1,
                 "offset": 0,
@@ -96,7 +85,7 @@
               },
               {
                 "type": "float",
-                "key": "00000000-0000-0000-0000-000000000003",
+                "key": "00000000-0000-0000-0000-000000000006",
                 "name": "value",
                 "scale": 1,
                 "offset": 0,

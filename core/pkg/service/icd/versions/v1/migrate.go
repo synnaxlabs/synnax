@@ -159,12 +159,23 @@ func MigrateJSONMatch(ctx context.Context, old v0.JSONMatch) (JSONMatch, error) 
 }
 
 // MigrateReadMessage lifts a v0 read message to v1. Its index field becomes its time
-// field, and a binding with an empty data type gets none.
+// field. That field then writes no channel, as the channels of the other fields hold
+// its time, so its binding goes unless no other field has one. A binding with an empty
+// data type gets none.
 func MigrateReadMessage(_ context.Context, old v0.ReadMessage) (ReadMessage, error) {
+	bindings := old.Bindings
+	if old.Index != nil {
+		others := lo.Filter(bindings, func(b v0.ReadBinding, _ int) bool {
+			return b.Field != *old.Index
+		})
+		if len(others) > 0 {
+			bindings = others
+		}
+	}
 	return ReadMessage{
 		Message:  old.Message,
 		Time:     old.Index,
-		Bindings: lo.Map(old.Bindings, migrateReadBinding),
+		Bindings: lo.Map(bindings, migrateReadBinding),
 	}, nil
 }
 

@@ -46,8 +46,7 @@ var _ = Describe("Group", Ordered, func() {
 		GinkgoHelper()
 		ch := channel.Channel{
 			Name:     UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
+			DataType: telem.Float64T,
 			Group:    grp,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -126,8 +125,7 @@ var _ = Describe("Group", Ordered, func() {
 	It("Should reject a group that does not exist", func(ctx SpecContext) {
 		ch := channel.Channel{
 			Name:     UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
+			DataType: telem.Float64T,
 			Group:    new(uuid.New()),
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -168,7 +166,6 @@ var _ = Describe("Group", Ordered, func() {
 			again := channel.Channel{
 				Name:     ch.Name,
 				DataType: ch.DataType,
-				IsIndex:  true,
 				Group:    &g.Key,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -310,8 +307,7 @@ var _ = Describe("Group", Ordered, func() {
 			Expect(groupSvc.NewWriter(tx).Create(ctx, &staged)).To(Succeed())
 			ch := channel.Channel{
 				Name:     UniqueChannelName(),
-				DataType: telem.TimestampT,
-				IsIndex:  true,
+				DataType: telem.Float64T,
 				Group:    &staged.Key,
 			}
 			Expect(svc.NewWriter(tx).Create(ctx, &ch)).To(Succeed())

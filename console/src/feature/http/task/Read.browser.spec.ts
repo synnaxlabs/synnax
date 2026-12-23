@@ -9,7 +9,6 @@
 
 import { channel, http, icd, type Synnax, type task } from "@synnaxlabs/client";
 import {
-  createOldChannels,
   createTestClient,
   createTestClientWithRole,
   holdRequests,
@@ -293,25 +292,12 @@ const renderWithServer = async (
   return { ...rendered, httpServer, draft };
 };
 
-/** @returns a float channel on a new index, as deploying creates one. */
-const createIndexed = async (name: string): Promise<channel.Channel> => {
-  const [time] = await createOldChannels(client, [
-    {
-      name: uniqueName(`${name}_time`),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    },
-  ]);
-  return (
-    await createOldChannels(client, [
-      {
-        name: uniqueName(name),
-        dataType: DataType.FLOAT64,
-        index: time.key,
-      },
-    ])
-  )[0];
-};
+/** @returns a float channel, as deploying creates one. */
+const createFloat = async (name: string): Promise<channel.Channel> =>
+  await client.channels.create({
+    name: uniqueName(name),
+    dataType: DataType.FLOAT64,
+  });
 
 /** @returns a read that a server stores for the pointer of a request. */
 const storedRead = (
@@ -828,7 +814,7 @@ describe("Read", () => {
   });
 
   it("should read a field again with the channel that the server stores for it", async () => {
-    const ch = await createIndexed("temperature");
+    const ch = await createFloat("temperature");
     const temperature = createField("temperature");
     const ep = await createEndpoint({
       key: "ep1",
@@ -894,7 +880,7 @@ describe("Read", () => {
   });
 
   it("should keep the stored channel of a pointer when the message format changes", async () => {
-    const ch = await createIndexed("temperature");
+    const ch = await createFloat("temperature");
     const ep = await createEndpoint({
       key: "ep1",
       path: "/data",
@@ -923,7 +909,7 @@ describe("Read", () => {
   });
 
   it("should not reuse a stored channel that another endpoint reads", async () => {
-    const ch = await createIndexed("temperature");
+    const ch = await createFloat("temperature");
     const temperature = createField("temperature");
     const ep = await createEndpoint({
       key: "ep1",
@@ -949,7 +935,7 @@ describe("Read", () => {
   });
 
   it("should not reuse a stored channel of another endpoint with the same path", async () => {
-    const ch = await createIndexed("temperature");
+    const ch = await createFloat("temperature");
     const other = await createEndpoint({
       key: "ep1",
       method: "POST",
@@ -1026,7 +1012,7 @@ describe("Read", () => {
   });
 
   it("should not reuse a stored channel that the field does not convert to", async () => {
-    const ch = await createIndexed("mode");
+    const ch = await createFloat("mode");
     const mode = createField("mode", "string");
     const ep = await createEndpoint({ key: "ep1", path: "/data", fields: [mode] });
     const { draft } = await renderWithServer([ep], [storedRead(ch, "/mode")]);
@@ -1039,7 +1025,7 @@ describe("Read", () => {
   });
 
   it("should wait for the data types of the stored channels before it binds", async () => {
-    const ch = await createIndexed("temperature");
+    const ch = await createFloat("temperature");
     const ep = await createEndpoint({
       key: "ep1",
       path: "/data",
@@ -1207,7 +1193,7 @@ describe("Read", () => {
   });
 
   it("should deploy a new channel for a field whose stored channel a disabled endpoint binds", async () => {
-    const ch = await createIndexed("temperature");
+    const ch = await createFloat("temperature");
     const other = await createEndpoint({
       key: "ep1",
       method: "POST",
@@ -1235,7 +1221,7 @@ describe("Read", () => {
     expect(reads.map(({ channel }) => channel)).toEqual([bound]);
   });
   it("should keep the channels of an earlier message when a later one fails", async () => {
-    const kept = await createIndexed("kept");
+    const kept = await createFloat("kept");
     const original = client.channels.create.bind(client.channels);
     // A new channel of the later message fails.
     const create = vi
@@ -1668,7 +1654,7 @@ describe("Read response", () => {
   });
 
   it("should save the status code channel that the user picks", async () => {
-    const status = await createIndexed("status");
+    const status = await createFloat("status");
     const { draft } = await renderEndpoint(await createHealthEndpoint());
     await pickOption(
       status.name,
@@ -1681,7 +1667,7 @@ describe("Read response", () => {
   });
 
   it("should clear the status code channel with the pinned No channel option", async () => {
-    const status = await createIndexed("status");
+    const status = await createFloat("status");
     const { draft } = await renderEndpoint(
       await createHealthEndpoint({ statusChannel: status.key }),
     );
@@ -1695,7 +1681,7 @@ describe("Read response", () => {
   });
 
   it("should save a header row that the user adds", async () => {
-    const mode = await createIndexed("mode");
+    const mode = await createFloat("mode");
     const { draft } = await renderEndpoint(await createHealthEndpoint());
     fireEvent.click(screen.getByRole("button", { name: "Add response header" }));
     const name = await screen.findByRole("textbox", { name: "Header 1" });
@@ -1715,7 +1701,7 @@ describe("Read response", () => {
   });
 
   it("should remove a header row", async () => {
-    const mode = await createIndexed("mode");
+    const mode = await createFloat("mode");
     const { draft } = await renderEndpoint(
       await createHealthEndpoint({
         responseHeaders: [{ name: "X-Mode", channel: mode.key }],
@@ -1728,7 +1714,7 @@ describe("Read response", () => {
     );
   });
 
-  it("should deploy an endpoint that only writes a status code to a channel with no index", async () => {
+  it("should deploy an endpoint that only writes a status code", async () => {
     const status = await client.channels.create({
       name: uniqueName("status"),
       dataType: DataType.UINT16,

@@ -22,8 +22,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// store writes count samples to a channel of its own index, one each step from 1 s on,
-// and returns the channel.
+// store writes count samples to a new channel, one each step from 1 s on, and
+// returns the channel.
 func (e *benchStreamerEnv) store(
 	b *testing.B,
 	prefix string,
@@ -31,17 +31,17 @@ func (e *benchStreamerEnv) store(
 	step telem.TimeSpan,
 ) *channel.Channel {
 	b.Helper()
-	index, data := e.createIndexedChannels(b, prefix, 1)
-	keys := []channel.Key{index.Key(), data[0].Key()}
+	data := e.createStoredChannels(b, prefix, 1)
 	w, err := e.node.Framer.OpenWriter(b.Context(), framer.WriterConfig{
 		Start:            telem.SecondTS,
-		Keys:             keys,
+		Keys:             channel.Keys{data[0].Key()},
 		EnableAutoCommit: new(true),
 		ControlSubject:   testSubject,
 	})
 	if err != nil {
 		b.Fatalf("failed to open writer: %v", err)
 	}
+	keys := channel.Keys{w.Clocks[data[0].Key()], data[0].Key()}
 	const chunk = 10_000
 	for start := 0; start < count; start += chunk {
 		stamps := make([]telem.TimeStamp, min(chunk, count-start))
@@ -126,8 +126,7 @@ func (e *benchStreamerEnv) firstOutput(
 	b.Helper()
 	b.StopTimer()
 	prefix := fmt.Sprintf("live_%d", i)
-	index, live := e.createIndexedChannels(b, prefix, 1)
-	keys := []channel.Key{index.Key(), live[0].Key()}
+	live := e.createStoredChannels(b, prefix, 1)
 	out, err := e.creator.Create(
 		b.Context(),
 		calctestutil.Calculation{
@@ -140,15 +139,13 @@ func (e *benchStreamerEnv) firstOutput(
 	if err != nil {
 		b.Fatalf("failed to create calculation: %v", err)
 	}
-	p := e.openPipeline(b, keys, streamer.Config{
+	p := e.openPipeline(b, channel.Keys{live[0].Key()}, streamer.Config{
 		Keys: []channel.Key{out.Key()},
 	}, 0)
-	sample := telem.NewSeriesV[float32](1)
-	// The service's writer sets the clock of each series.
-	sample.Clock = uint32(index.Key())
-	fr := frame.NewMulti(keys, []telem.Series{
-		telem.NewSeriesV(at), sample,
-	})
+	fr := frame.NewMulti(
+		channel.Keys{p.w.Clocks[live[0].Key()], live[0].Key()},
+		[]telem.Series{telem.NewSeriesV(at), telem.NewSeriesV[float32](1)},
+	)
 	b.StartTimer()
 	p.writeFirst(b, fr, out.Key(), want)
 	b.StopTimer()

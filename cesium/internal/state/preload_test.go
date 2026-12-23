@@ -464,22 +464,6 @@ var _ = Describe("Preloads", func() {
 		},
 	)
 
-	It("Should hand over keys whose records parts hold, and load nothing", func(
-		ctx SpecContext,
-	) {
-		w := MustOpen(s.OpenWriter(ctx, clockWriter(5, false, 5, 6)))
-		cfg := clockWriter(20, false, 5, 6)
-		cfg.Inheriting = true
-		to := MustOpen(s.OpenWriter(ctx, cfg))
-		records[6], loads = []state.Segment{six}, nil
-		Expect(w.HandTo(ctx, to, []uint32{5, 6})).To(BeTrue())
-		Expect(to.Unclaimed(5)).To(Succeed())
-		Expect(to.Unclaimed(6)).To(Succeed())
-		Expect(loads).To(BeEmpty())
-		Expect(s.HolderClock(6, 0, 30)).To(BeZero())
-		Expect(s.HolderClock(6, 31, 31)).To(Equal(uint32(5)))
-	})
-
 	Describe("MoveTo", func() {
 		// moving claims keys 5 and 6 from 5 on clock 5.
 		moving := func(ctx context.Context) *state.Writer {

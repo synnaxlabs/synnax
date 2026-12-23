@@ -36,7 +36,6 @@ protected:
     std::shared_ptr<Spool> spool;
     std::shared_ptr<synnax::Synnax> client;
     x::uuid::UUID cluster;
-    synnax::channel::Channel index;
     synnax::channel::Channel data;
 
     void SetUp() override {
@@ -47,7 +46,7 @@ protected:
         this->cluster = ASSERT_NIL_P(
             x::uuid::UUID::parse(this->client->connectivity->check().cluster_key)
         );
-        std::tie(this->index, this->data) = create_indexed_pair(*this->client);
+        this->data = create_stored_channel(*this->client);
     }
 
     void TearDown() override {
@@ -58,10 +57,10 @@ protected:
     [[nodiscard]] Header header(const x::uuid::UUID &cluster) const {
         return {
             .cluster = cluster,
-            .channels = {this->index.key, this->data.key},
-            .indexes = {this->index.key, this->index.key},
-            .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
+            .channels = {this->data.key},
+            .data_types = {x::telem::FLOAT32_T},
             .subject = {.key = "drainer_test", .name = "drainer_test"},
+            .time_groups = {{this->data.key}},
         };
     }
 
@@ -71,12 +70,8 @@ protected:
         const Header &header
     ) const {
         const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
-        for (const auto &t: times) {
-            x::telem::Frame fr;
-            fr.emplace(this->index.key, x::telem::Series(t));
-            fr.emplace(this->data.key, x::telem::Series(1.5f));
-            ASSERT_NIL(writer->write(fr));
-        }
+        for (const auto &t: times)
+            ASSERT_NIL(writer->write(frame_at(this->data, t, 1.5f)));
         ASSERT_NIL(writer->close());
     }
 
@@ -99,13 +94,11 @@ protected:
     void write_deleted_segment(const std::vector<x::telem::Timestamp> &times) const {
         auto header = this->header(this->cluster);
         header.channels.push_back(DELETED);
-        header.indexes.push_back(this->index.key);
         header.data_types.push_back(x::telem::FLOAT32_T);
+        header.time_groups.front().push_back(DELETED);
         const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
         for (const auto &t: times) {
-            x::telem::Frame fr;
-            fr.emplace(this->index.key, x::telem::Series(t));
-            fr.emplace(this->data.key, x::telem::Series(1.5f));
+            auto fr = frame_at(this->data, t, 1.5f);
             fr.emplace(DELETED, x::telem::Series(std::vector{2.5f, 3.5f}));
             ASSERT_NIL(writer->write(fr));
         }
@@ -133,33 +126,25 @@ protected:
         ASSERT_NIL(writer->close());
     }
 
-    /// @returns a frame with t on index and value on data, or only the channels of
-    /// keys when it is not empty.
-    static x::telem::Frame pair_at(
-        const synnax::channel::Channel &index,
-        const synnax::channel::Channel &data,
+    /// @returns a frame with value on ch, and t as the time of the first group.
+    static x::telem::Frame frame_at(
+        const synnax::channel::Channel &ch,
         const x::telem::Timestamp t,
-        const float value,
-        const std::vector<std::uint32_t> &keys = {}
+        const float value
     ) {
-        const auto has = [&](const std::uint32_t key) {
-            return keys.empty() || std::ranges::find(keys, key) != keys.end();
-        };
         x::telem::Frame fr;
-        if (has(index.key)) fr.emplace(index.key, x::telem::Series(t));
-        if (has(data.key)) fr.emplace(data.key, x::telem::Series(value));
+        fr.emplace(ch.key, x::telem::Series(value));
+        fr.emplace_time(0, x::telem::Series(t));
         return fr;
     }
 
-    /// @returns the header of a segment of float channels in groups, none of which has
-    /// an index in the segment.
+    /// @returns the header of a segment of float channels in groups.
     [[nodiscard]] Header
     timed_header(const std::vector<std::vector<std::uint32_t>> &groups) const {
         auto header = this->header(this->cluster);
         header.channels.clear();
         for (const auto &group: groups)
             header.channels.insert(header.channels.end(), group.begin(), group.end());
-        header.indexes.assign(header.channels.size(), 0);
         header.data_types.assign(header.channels.size(), x::telem::FLOAT32_T);
         header.time_groups = groups;
         return header;
@@ -181,8 +166,7 @@ protected:
         return {std::move(fr), {}};
     }
 
-    /// @brief stores value at each of times on channels, which have no index, through a
-    /// live writer.
+    /// @brief stores value at each of times on channels through a live writer.
     void store_timed(
         const std::vector<std::uint32_t> &channels,
         const std::vector<x::telem::Timestamp> &times,
@@ -213,7 +197,6 @@ protected:
         while (ok) {
             ok = ASSERT_NIL_P(iter.next());
             for (std::size_t i = 0; i < iter.value.size(); i++) {
-                // The iterator also reads the index of ch.
                 if (iter.value.channels->at(i) != ch.key) continue;
                 const auto &series = iter.value.series->at(i);
                 for (std::size_t j = 0; j < series.size(); j++)
@@ -228,11 +211,11 @@ protected:
     /// live writer.
     void store(const std::vector<x::telem::Timestamp> &times) const {
         auto writer = ASSERT_NIL_P(this->client->telem.open_writer(
-            absolute_writer_config({this->index.key, this->data.key}, times.front())
+            timed_writer_config({this->data.key}, times.front())
         ));
         x::telem::Frame fr;
-        fr.emplace(this->index.key, x::telem::Series(times));
         fr.emplace(this->data.key, x::telem::Series(std::vector(times.size(), 1.5f)));
+        fr.emplace_time(0, x::telem::Series(times));
         ASSERT_NIL(writer.write(fr));
         ASSERT_NIL_P(writer.commit());
         ASSERT_NIL(writer.close());
@@ -375,9 +358,9 @@ protected:
     }
 };
 
-/// @brief read_samples should read the samples that the Core stores on an index channel
-/// inside the bounds, in order and across domains, and none between them.
-TEST_F(DrainerTest, ReadSamplesReadsTheIndexSamplesInsideTheBounds) {
+/// @brief read_times should read the times of the samples that the Core stores of a
+/// channel inside the bounds, in order and across writes, and none between them.
+TEST_F(DrainerTest, ReadTimesReadsTheTimesInsideTheBounds) {
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     const auto at = [&](const int seconds) {
         return start + x::telem::SECOND * seconds;
@@ -385,15 +368,20 @@ TEST_F(DrainerTest, ReadSamplesReadsTheIndexSamplesInsideTheBounds) {
     this->store({at(1), at(2), at(3)});
     this->store({at(10), at(11)});
     const auto read = [&](const x::telem::TimeRange bounds) {
-        return read_samples(this->client->telem, this->index.key, bounds);
+        return read_times(
+            this->client->telem,
+            this->data.key,
+            this->data.data_type,
+            bounds
+        );
     };
     ASSERT_EQ(ASSERT_NIL_P(read({at(2), at(11)})), (std::vector{at(2), at(3), at(10)}));
     ASSERT_TRUE(ASSERT_NIL_P(read({at(4), at(10)})).empty());
 }
 
-/// @brief read_samples should read only the times of the samples of a channel with no
-/// index, and not a time that the Core stores only for another channel of its group.
-TEST_F(DrainerTest, ReadSamplesReadsTheTimesOfAChannelWithNoIndex) {
+/// @brief read_times should not read a time that the Core stores only for another
+/// channel of the time group.
+TEST_F(DrainerTest, ReadTimesReadsTheTimesOfOneChannelOfAGroup) {
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     const auto a = create_stored_channel(*this->client);
     const auto b = create_stored_channel(*this->client);
@@ -413,9 +401,10 @@ TEST_F(DrainerTest, ReadSamplesReadsTheTimesOfAChannelWithNoIndex) {
     ASSERT_NIL_P(writer.commit());
     ASSERT_NIL(writer.close());
     const auto read = [&](const synnax::channel::Channel &ch) {
-        return read_samples(
+        return read_times(
             this->client->telem,
             ch.key,
+            ch.data_type,
             {start, start + x::telem::MINUTE}
         );
     };
@@ -423,12 +412,17 @@ TEST_F(DrainerTest, ReadSamplesReadsTheTimesOfAChannelWithNoIndex) {
     ASSERT_EQ(ASSERT_NIL_P(read(b)), std::vector{next});
 }
 
-/// @brief read_samples should return the error of a read that the Core refuses.
-TEST_F(DrainerTest, ReadSamplesReturnsTheErrorOfARefusedRead) {
+/// @brief read_times should return the error of a read that the Core refuses.
+TEST_F(DrainerTest, ReadTimesReturnsTheErrorOfARefusedRead) {
     const auto now = x::telem::Timestamp::now();
     // The Core has no channel with the key 1000.
     ASSERT_OCCURRED_AS_P(
-        read_samples(this->client->telem, 1000, {now, now + x::telem::SECOND}),
+        read_times(
+            this->client->telem,
+            1000,
+            x::telem::FLOAT32_T,
+            {now, now + x::telem::SECOND}
+        ),
         x::errors::NOT_FOUND
     );
 }
@@ -629,7 +623,7 @@ TEST_F(DrainerTest, SetsAsideASegmentWithNoCluster) {
 TEST_F(DrainerTest, WaitsForALiveWriterThatHoldsTheChannels) {
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     auto holder = ASSERT_NIL_P(this->client->telem.open_writer({
-        .channels = {this->index.key, this->data.key},
+        .channels = {this->data.key},
         .start = start,
         .authorities = {1},
         .subject = {.key = "holder", .name = "holder"},
@@ -654,25 +648,22 @@ TEST_F(DrainerTest, WaitsForALiveWriterThatHoldsTheChannels) {
 TEST_F(DrainerTest, DrainsPastASegmentThatALiveWriterHolds) {
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     auto holder = ASSERT_NIL_P(this->client->telem.open_writer({
-        .channels = {this->index.key, this->data.key},
+        .channels = {this->data.key},
         .start = start,
         .authorities = {x::control::AUTHORITY_ABSOLUTE},
         .subject = {.key = "holder", .name = "holder"},
     }));
     this->write_segment({start});
-    const auto [index, data] = create_indexed_pair(*this->client);
+    const auto other = create_stored_channel(*this->client);
     {
         const auto writer = ASSERT_NIL_P(this->spool->open_writer({
             .cluster = this->cluster,
-            .channels = {index.key, data.key},
-            .indexes = {index.key, index.key},
-            .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
+            .channels = {other.key},
+            .data_types = {x::telem::FLOAT32_T},
             .subject = {.key = "other", .name = "other"},
+            .time_groups = {{other.key}},
         }));
-        x::telem::Frame fr;
-        fr.emplace(index.key, x::telem::Series(start));
-        fr.emplace(data.key, x::telem::Series(1.5f));
-        ASSERT_NIL(writer->write(fr));
+        ASSERT_NIL(writer->write(frame_at(other, start, 1.5f)));
         ASSERT_NIL(writer->close());
     }
     const auto held = this->spool->segments().front();
@@ -708,30 +699,19 @@ TEST_F(DrainerTest, DrainsInterleavedSegmentsInTimeOrderAfterARestart) {
 TEST_F(DrainerTest, HoldsBackASegmentBehindAHeldSegmentThatSharesAChannel) {
     const auto s = x::telem::Timestamp::now() - x::telem::HOUR;
     const auto at = [s](const int i) { return s + i * x::telem::SECOND; };
-    const auto create = [this](const std::string &name) {
-        return create_indexed_channel(
-            *this->client,
-            name,
-            x::telem::FLOAT32_T,
-            this->index.key
-        );
-    };
-    const auto first_only = create("first_only");
-    const auto second_only = create("second_only");
+    const auto first_only = create_stored_channel(*this->client);
+    const auto second_only = create_stored_channel(*this->client);
     const auto write = [&](const synnax::channel::Channel &own,
                            const std::vector<x::telem::Timestamp> &times) {
         const auto writer = ASSERT_NIL_P(this->spool->open_writer({
             .cluster = this->cluster,
-            .channels = {this->index.key, this->data.key, own.key},
-            .indexes = {this->index.key, this->index.key, this->index.key},
-            .data_types =
-                {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T, x::telem::FLOAT32_T},
+            .channels = {this->data.key, own.key},
+            .data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T},
             .subject = {.key = own.name, .name = own.name},
+            .time_groups = {{this->data.key, own.key}},
         }));
         for (const auto &t: times) {
-            x::telem::Frame fr;
-            fr.emplace(this->index.key, x::telem::Series(t));
-            fr.emplace(this->data.key, x::telem::Series(1.5f));
+            auto fr = frame_at(this->data, t, 1.5f);
             fr.emplace(own.key, x::telem::Series(2.5f));
             ASSERT_NIL(writer->write(fr));
         }
@@ -784,17 +764,14 @@ TEST_F(DrainerTest, WaitsForAnEarlierForwarderOnASharedChannel) {
     ASSERT_EQ(this->spool->segments().size(), 1);
     ASSERT_FALSE(order.blocked(forwarder, {this->data.key}, at(0)));
     auto writer = ASSERT_NIL_P(this->client->telem.open_writer({
-        .channels = {this->index.key, this->data.key},
+        .channels = {this->data.key},
         .start = at(0),
         .subject = {.key = "forwarder", .name = "forwarder"},
         .enable_auto_commit = false,
+        .time_groups = {{this->data.key}},
     }));
-    for (const auto t: {at(0), at(1)}) {
-        x::telem::Frame fr;
-        fr.emplace(this->index.key, x::telem::Series(t));
-        fr.emplace(this->data.key, x::telem::Series(1.5f));
-        ASSERT_NIL(writer.write(fr));
-    }
+    for (const auto t: {at(0), at(1)})
+        ASSERT_NIL(writer.write(frame_at(this->data, t, 1.5f)));
     ASSERT_NIL_P(writer.commit());
     ASSERT_NIL(writer.close());
     order.set_done(forwarder);
@@ -808,13 +785,24 @@ TEST_F(DrainerTest, WaitsForAnEarlierForwarderOnASharedChannel) {
 TEST_F(DrainerTest, FinishesWithAForwarderWhoseMarksCrossASegment) {
     const auto s = x::telem::Timestamp::now() - x::telem::HOUR;
     const auto at = [s](const int i) { return s + i * x::telem::SECOND; };
-    this->write_segment({at(2), at(3)});
+    const auto other = create_stored_channel(*this->client);
+    auto header = this->header(this->cluster);
+    header.channels.push_back(other.key);
+    header.data_types.push_back(x::telem::FLOAT32_T);
+    header.time_groups.front().push_back(other.key);
+    std::vector<Spooled> frames;
+    for (const auto t: {at(2), at(3)}) {
+        auto fr = frame_at(this->data, t, 1.5f);
+        fr.emplace(other.key, x::telem::Series(2.5f));
+        frames.emplace_back(std::move(fr), std::vector<std::uint32_t>{});
+    }
+    this->write_spooled(header, frames);
     const auto key = this->spool->segments().at(0);
     auto &order = this->spool->order();
-    order.mark_segment(key, Order::DRAINER, this->index.key, at(2));
+    order.mark_segment(key, Order::DRAINER, other.key, at(2));
     order.mark_segment(key, Order::DRAINER, this->data.key, at(2));
     const auto forwarder = order.owner();
-    order.mark_segment(1000, forwarder, this->index.key, at(1));
+    order.mark_segment(1000, forwarder, other.key, at(1));
     order.mark_segment(1001, forwarder, this->data.key, at(4));
     std::atomic<int> peeks = 0;
     const auto drainer = std::make_unique<Drainer>(DrainerConfig{
@@ -827,7 +815,7 @@ TEST_F(DrainerTest, FinishesWithAForwarderWhoseMarksCrossASegment) {
     ASSERT_EVENTUALLY_GE(peeks.load(), 2);
     ASSERT_EQ(this->spool->segments().size(), 1);
     // The forwarder goes first, and the drainer finishes once it has sent.
-    ASSERT_FALSE(order.blocked(forwarder, {this->index.key}, at(1)));
+    ASSERT_FALSE(order.blocked(forwarder, {other.key}, at(1)));
     order.remove_segment(1000);
     order.remove_segment(1001);
     ASSERT_TRUE(this->drained());
@@ -879,22 +867,16 @@ TEST_F(DrainerTest, LeavesATaskOnlyTheNewerSegmentsOfItsRunAfterARestart) {
             frames.push_back(std::move(*fr));
         }
     }
-    x::telem::Frame live;
-    live.emplace(this->index.key, x::telem::Series(at(6)));
-    live.emplace(this->data.key, x::telem::Series(1.5f));
-    frames.push_back(std::move(live));
-    const auto header = this->header(this->cluster);
-    const auto time = [&header](const x::telem::Frame &fr) {
-        return first_timestamp(header, fr).value_or(x::telem::Timestamp(0));
+    frames.push_back(frame_at(this->data, at(6), 1.5f));
+    const auto time = [](const x::telem::Frame &fr) {
+        return first_timestamp(fr).value_or(x::telem::Timestamp(0));
     };
     std::ranges::sort(frames, [&](const auto &a, const auto &b) {
         return time(a) < time(b);
     });
-    auto writer = ASSERT_NIL_P(this->client->telem.open_writer(absolute_writer_config(
-        {this->index.key, this->data.key},
-        time(frames.front()),
-        "task"
-    )));
+    auto writer = ASSERT_NIL_P(this->client->telem.open_writer(
+        timed_writer_config({this->data.key}, time(frames.front()), "task")
+    ));
     for (const auto &fr: frames)
         ASSERT_NIL(writer.write(fr));
     ASSERT_NIL_P(writer.commit());
@@ -1064,28 +1046,32 @@ TEST_F(DrainerTest, CountsNoDeletedSamplesBeforeTheirReadOffsetMoves) {
 /// authority filter kept when the dropped channels of a frame change.
 TEST_F(DrainerTest, OpensOnTheKeptChannelsWhenTheDroppedChannelsChange) {
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    const auto other = create_stored_channel(*this->client);
+    auto header = this->header(this->cluster);
+    header.channels.push_back(other.key);
+    header.data_types.push_back(x::telem::FLOAT32_T);
+    header.time_groups.front().push_back(other.key);
     std::vector<Spooled> frames;
     for (int i = 0; i < 6; i++) {
         const auto t = start + i * x::telem::SECOND;
-        const auto value = static_cast<float>(i);
-        if (i == 2 || i == 3)
-            frames.emplace_back(
-                pair_at(this->index, this->data, t, value, {this->index.key}),
-                std::vector{this->data.key}
-            );
-        else
-            frames.emplace_back(
-                pair_at(this->index, this->data, t, value),
-                std::vector<std::uint32_t>{}
-            );
+        const bool partial = i == 2 || i == 3;
+        auto fr = frame_at(other, t, static_cast<float>(10 + i));
+        if (!partial)
+            fr.emplace(this->data.key, x::telem::Series(static_cast<float>(i)));
+        frames.emplace_back(
+            std::move(fr),
+            partial ? std::vector{this->data.key} : std::vector<std::uint32_t>{}
+        );
     }
-    this->write_spooled(this->header(this->cluster), frames);
+    this->write_spooled(header, frames);
     const auto drainer = this->drainer();
     ASSERT_TRUE(this->drained(drainer.get()));
     ASSERT_EQ(drainer->lost(), Losses{});
+    const x::telem::TimeRange bounds{start, start + 10 * x::telem::SECOND};
+    ASSERT_EQ(this->stored(this->data, bounds), (std::vector<float>{0, 1, 4, 5}));
     ASSERT_EQ(
-        this->stored(this->data, {start, start + 10 * x::telem::SECOND}),
-        (std::vector<float>{0, 1, 4, 5})
+        this->stored(other, bounds),
+        (std::vector<float>{10, 11, 12, 13, 14, 15})
     );
 }
 
@@ -1094,157 +1080,49 @@ TEST_F(DrainerTest, OpensOnTheKeptChannelsWhenTheDroppedChannelsChange) {
 TEST_F(DrainerTest, SendsTheFramesBeforeAChangeThatWaitsForAForwarder) {
     const auto s = x::telem::Timestamp::now() - x::telem::HOUR;
     const auto at = [s](const int i) { return s + i * x::telem::SECOND; };
+    const auto other = create_stored_channel(*this->client);
+    auto header = this->header(this->cluster);
+    header.channels.push_back(other.key);
+    header.data_types.push_back(x::telem::FLOAT32_T);
+    header.time_groups.front().push_back(other.key);
+    auto both = frame_at(this->data, at(0), 0);
+    both.emplace(other.key, x::telem::Series(10.0f));
     this->write_spooled(
-        this->header(this->cluster),
-        {
-            {pair_at(this->index, this->data, at(0), 0), {}},
-            {pair_at(this->index, this->data, at(2), 2, {this->index.key}),
-             {this->data.key}},
-        }
+        header,
+        {{std::move(both), {}}, {frame_at(other, at(2), 12), {this->data.key}}}
     );
     auto &order = this->spool->order();
     const auto forwarder = order.owner();
-    order.mark_segment(1000, forwarder, this->data.key, at(1));
+    order.mark_segment(1000, forwarder, other.key, at(1));
     order.set_waiting(forwarder, at(1));
     const auto drainer = this->drainer();
     const x::telem::TimeRange bounds{s, at(10)};
     ASSERT_EVENTUALLY_EQ(this->stored(this->data, bounds).size(), 1);
     ASSERT_EQ(this->spool->segments().size(), 1);
-    auto writer = ASSERT_NIL_P(this->client->telem.open_writer(
-        absolute_writer_config({this->index.key, this->data.key}, at(1))
-    ));
-    ASSERT_NIL(writer.write(pair_at(this->index, this->data, at(1), 1)));
+    auto writer = ASSERT_NIL_P(
+        this->client->telem.open_writer(timed_writer_config({other.key}, at(1)))
+    );
+    ASSERT_NIL(writer.write(frame_at(other, at(1), 11)));
     ASSERT_NIL_P(writer.commit());
     ASSERT_NIL(writer.close());
     order.set_done(forwarder);
     order.remove_segment(1000);
     ASSERT_TRUE(this->drained(drainer.get()));
     ASSERT_EQ(drainer->lost(), Losses{});
-    ASSERT_EQ(this->stored(this->data, bounds), (std::vector<float>{0, 1}));
-}
-
-/// @brief it should drop and count the samples of a channel whose index the authority
-/// filter dropped, so it never writes a channel without its index.
-TEST_F(DrainerTest, DropsTheChannelsOfADroppedIndex) {
-    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
-    auto reported = std::make_shared<std::atomic<std::uint64_t>>(0);
-    this->write_spooled(
-        this->header(this->cluster),
-        {
-            {pair_at(this->index, this->data, start, 0), {}},
-            {pair_at(
-                 this->index,
-                 this->data,
-                 start + x::telem::SECOND,
-                 1,
-                 {this->data.key}
-             ),
-             {this->index.key}},
-            {pair_at(this->index, this->data, start + 2 * x::telem::SECOND, 2), {}},
-        }
-    );
-    Drainer drainer({
-        .spool = this->spool,
-        .client = this->client,
-        .cluster = this->cluster,
-        .poll_interval = x::telem::MILLISECOND * 5,
-        .on_loss = [reported](const Losses &lost, const std::vector<BadSegment> &) {
-            reported->store(lost.uncontrolled_samples);
-        },
-    });
-    ASSERT_TRUE(this->drained());
-    ASSERT_EQ(drainer.lost(), Losses{.uncontrolled_samples = 1});
-    ASSERT_EVENTUALLY_EQ(reported->load(), 1);
-    ASSERT_EQ(
-        this->stored(this->data, {start, start + 10 * x::telem::SECOND}),
-        (std::vector<float>{0, 2})
-    );
-}
-
-/// @brief it should send the groups of a frame whose index the authority filter kept
-/// while it drops the channels of a dropped index, also when it sends the frames one
-/// at a time after the Core refuses their commit.
-TEST_F(DrainerTest, SendsTheOtherGroupsOfAFrameWithADroppedIndex) {
-    const auto [index2, data2] = create_indexed_pair(*this->client);
-    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
-    Header header = this->header(this->cluster);
-    header.channels.insert(header.channels.end(), {index2.key, data2.key});
-    header.indexes.insert(header.indexes.end(), {index2.key, index2.key});
-    header.data_types.insert(
-        header.data_types.end(),
-        {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T}
-    );
-    const auto at = [&](const int i, const std::vector<std::uint32_t> &keys = {}) {
-        const auto t = start + i * x::telem::SECOND;
-        auto fr = pair_at(this->index, this->data, t, static_cast<float>(i), keys);
-        for (auto [key, series]:
-             pair_at(index2, data2, t, static_cast<float>(10 + i), keys))
-            fr.emplace(key, series.shallow_copy());
-        return fr;
-    };
-    const std::vector<std::uint32_t> drops_index = {this->index.key};
-    const std::vector<std::uint32_t> without_index = {
-        this->data.key,
-        index2.key,
-        data2.key
-    };
-    this->write_spooled(
-        header,
-        {
-            {at(0), {}},
-            {at(1, without_index), drops_index},
-            {at(2, {this->data.key}), drops_index},
-            {at(3, without_index), drops_index},
-        }
-    );
-    // The Core refuses the commit of the frames at 1 to 3 for the overlap at 3, and
-    // holds no sample at 3.
-    {
-        const auto t = start + 3 * x::telem::SECOND;
-        auto writer = ASSERT_NIL_P(this->client->telem.open_writer(
-            absolute_writer_config({index2.key, data2.key}, t - x::telem::MILLISECOND)
-        ));
-        x::telem::Frame fr;
-        fr.emplace(
-            index2.key,
-            x::telem::Series(
-                std::vector{t - x::telem::MILLISECOND, t + x::telem::MILLISECOND}
-            )
-        );
-        fr.emplace(data2.key, x::telem::Series(std::vector{98.0f, 99.0f}));
-        ASSERT_NIL(writer.write(fr));
-        ASSERT_NIL_P(writer.commit());
-        ASSERT_NIL(writer.close());
-    }
-    const auto drainer = this->drainer();
-    ASSERT_TRUE(this->drained(drainer.get()));
-    // The frame at 3 counts only in frames.
-    ASSERT_EQ(drainer->lost(), (Losses{.frames = 1, .uncontrolled_samples = 2}));
-    const x::telem::TimeRange bounds{start, start + 10 * x::telem::SECOND};
     ASSERT_EQ(this->stored(this->data, bounds), (std::vector<float>{0}));
-    ASSERT_EQ(this->stored(data2, bounds), (std::vector<float>{10, 11, 98, 99}));
+    ASSERT_EQ(this->stored(other, bounds), (std::vector<float>{10, 11, 12}));
 }
 
 /// @brief it should drop and count a frame that the Core rejects as not valid.
 TEST_F(DrainerTest, CountsFramesTheCoreRejects) {
-    const auto writer = ASSERT_NIL_P(this->spool->open_writer({
-        .cluster = this->cluster,
-        .channels = {this->index.key, this->data.key},
-        .indexes = {this->index.key, this->index.key},
-        .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
-    }));
-    x::telem::Frame fr;
-    // Two samples of the index and one of its data channel, which the Core rejects.
-    fr.emplace(
-        this->index.key,
-        x::telem::Series(
-            std::vector{
-                x::telem::Timestamp::now() - x::telem::HOUR,
-                x::telem::Timestamp::now() - x::telem::HOUR + x::telem::SECOND,
-            }
-        )
+    const auto writer = ASSERT_NIL_P(
+        this->spool->open_writer(this->header(this->cluster))
     );
+    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
+    x::telem::Frame fr;
+    // Two times and one sample, which the Core rejects.
     fr.emplace(this->data.key, x::telem::Series(1.5f));
+    fr.emplace_time(0, x::telem::Series(std::vector{start, start + x::telem::SECOND}));
     ASSERT_NIL(writer->write(fr));
     ASSERT_NIL(writer->close());
     const auto drainer = this->drainer();
@@ -1296,10 +1174,9 @@ TEST_F(DrainerTest, ReportsADamagedTailItFindsWhileItRuns) {
         const auto writer = ASSERT_NIL_P(
             this->spool->open_writer(this->header(this->cluster))
         );
-        x::telem::Frame fr;
-        fr.emplace(this->index.key, x::telem::Series(x::telem::Timestamp::now()));
-        fr.emplace(this->data.key, x::telem::Series(1.5f));
-        ASSERT_NIL(writer->write(fr));
+        ASSERT_NIL(
+            writer->write(frame_at(this->data, x::telem::Timestamp::now(), 1.5f))
+        );
         *failing = true;
         ASSERT_TRUE(static_cast<bool>(writer->close()));
         *failing = false;
@@ -1406,10 +1283,10 @@ TEST_F(DrainerTest, CountsAnotherRefusalOfSentFramesAsLost) {
             this->spool->open_writer(this->header(this->cluster))
         );
         for (int i = 0; i < 2; i++) {
-            // The Core refuses a data series longer than its index series.
+            // The Core refuses a series longer than its time.
             x::telem::Frame fr;
-            fr.emplace(this->index.key, x::telem::Series(start + i * x::telem::SECOND));
             fr.emplace(this->data.key, x::telem::Series(std::vector{1.5f, 2.5f}));
+            fr.emplace_time(0, x::telem::Series(start + i * x::telem::SECOND));
             ASSERT_NIL(writer->write(fr));
         }
         ASSERT_NIL(writer->close());
@@ -1427,97 +1304,23 @@ TEST_F(DrainerTest, CountsAnotherRefusalOfSentFramesAsLost) {
     ASSERT_EQ(drainer->lost().frames, 2);
 }
 
-/// @brief it should drain the frame of the v1 fixture, whose segment has no time
-/// groups, by its index channel.
-TEST_F(DrainerTest, DrainsTheFrameOfTheV1Fixture) {
-    const auto fixture = this->dir / "fixture";
-    std::filesystem::create_directories(fixture);
-    std::filesystem::copy_file(
-        std::filesystem::path("driver/spool/testdata/v1_segment.bin"),
-        fixture / "0.seg"
-    );
-    x::telem::Frame read;
-    {
-        const auto v1 = ASSERT_NIL_P(Spool::open({.dir = fixture}));
-        const auto reader = ASSERT_NIL_P(v1->open_reader(0));
-        ASSERT_TRUE(reader->header.time_groups.empty());
-        read = ASSERT_NIL_P(reader->read()).value();
-    }
-    std::filesystem::remove_all(fixture);
-    // The fixture holds a timestamp, a float32, and a string channel, so the frame
-    // goes to channels of the same types that the Core has.
-    const auto strings = create_indexed_channel(
-        *this->client,
-        "strings",
-        x::telem::STRING_T,
-        this->index.key
-    );
-    const std::vector keys{this->index.key, this->data.key, strings.key};
-    x::telem::Frame fr(read.size());
-    for (std::size_t i = 0; i < read.size(); i++)
-        fr.emplace(keys[i], read.series->at(i).shallow_copy());
-    Header header = this->header(this->cluster);
-    header.channels = keys;
-    header.indexes = {this->index.key, this->index.key, this->index.key};
-    header
-        .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T, x::telem::STRING_T};
-    this->write_spooled(header, {Spooled(std::move(fr), {})});
-    const auto drainer = this->drainer();
-    ASSERT_TRUE(this->drained(drainer.get()));
-    ASSERT_EQ(drainer->lost(), Losses{});
-    ASSERT_EQ(
-        this->stored(this->data, x::telem::TimeRange(0, 100)),
-        (std::vector<float>{1.5, 2.5})
-    );
-}
-
-/// @brief it should drain a time group whose index is not a channel of the segment,
-/// with the time of the group.
-TEST_F(DrainerTest, DrainsATimeGroupWithNoIndexInTheSegment) {
-    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
-    Header header = this->header(this->cluster);
-    header.channels = {this->data.key};
-    header.indexes = {0};
-    header.data_types = {x::telem::FLOAT32_T};
-    header.time_groups = {{this->data.key}};
-    std::vector<Spooled> frames;
-    for (int i = 0; i < 3; i++) {
-        x::telem::Frame fr(1);
-        fr.emplace(this->data.key, x::telem::Series(static_cast<float>(i)));
-        fr.emplace_time(0, x::telem::Series(start + i * x::telem::SECOND));
-        frames.emplace_back(std::move(fr), std::vector<std::uint32_t>{});
-    }
-    this->write_spooled(header, frames);
-    const auto drainer = this->drainer();
-    ASSERT_TRUE(this->drained(drainer.get()));
-    ASSERT_EQ(drainer->lost(), Losses{});
-    ASSERT_EQ(
-        this->stored(this->data, {start, start + x::telem::HOUR}),
-        (std::vector<float>{0, 1, 2})
-    );
-}
-
 /// @brief it should prune a deleted channel from three time groups, move the time of
 /// each group that is left to its new position, and keep those positions when it
 /// sends the frames of a refused commit again one at a time.
 TEST_F(DrainerTest, MovesTheTimesOfPrunedTimeGroupsOnce) {
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
-    auto [other_index, other] = create_indexed_pair(*this->client);
+    const auto other = create_stored_channel(*this->client);
     // The Core refuses the second frame, as it stores data at that time.
     {
-        auto live = ASSERT_NIL_P(this->client->telem.open_writer(absolute_writer_config(
-            {this->index.key, this->data.key},
-            start + x::telem::SECOND
-        )));
-        ASSERT_NIL(
-            live.write(pair_at(this->index, this->data, start + x::telem::SECOND, 9))
-        );
+        auto live = ASSERT_NIL_P(this->client->telem.open_writer(
+            timed_writer_config({this->data.key}, start + x::telem::SECOND)
+        ));
+        ASSERT_NIL(live.write(frame_at(this->data, start + x::telem::SECOND, 9)));
         ASSERT_NIL_P(live.commit());
         ASSERT_NIL(live.close());
     }
     Header header = this->header(this->cluster);
     header.channels = {this->data.key, DELETED, other.key};
-    header.indexes = {0, 0, 0};
     header.data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T, x::telem::FLOAT32_T};
     header.time_groups = {{this->data.key}, {DELETED}, {other.key}};
     std::vector<Spooled> frames;
@@ -1542,25 +1345,21 @@ TEST_F(DrainerTest, MovesTheTimesOfPrunedTimeGroupsOnce) {
     ASSERT_EQ(this->stored(other, bounds), (std::vector<float>{10, 12}));
 }
 
-/// @brief it should drain time groups whose channels have an index behind a live
-/// writer of that index, which stored later samples, and lose no frame.
-TEST_F(DrainerTest, DrainsTimeGroupsBehindALiveWriterOfTheirIndex) {
+/// @brief it should drain time groups behind a live writer that stored later samples of
+/// one of their channels, and lose no frame.
+TEST_F(DrainerTest, DrainsTimeGroupsOlderThanTheStoredSamples) {
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
-    auto [other_index, other] = create_indexed_pair(*this->client);
+    const auto other = create_stored_channel(*this->client);
     {
-        auto live = ASSERT_NIL_P(this->client->telem.open_writer(absolute_writer_config(
-            {this->index.key, this->data.key},
-            start + 10 * x::telem::SECOND
-        )));
-        ASSERT_NIL(live.write(
-            pair_at(this->index, this->data, start + 10 * x::telem::SECOND, 9)
+        auto live = ASSERT_NIL_P(this->client->telem.open_writer(
+            timed_writer_config({this->data.key}, start + 10 * x::telem::SECOND)
         ));
+        ASSERT_NIL(live.write(frame_at(this->data, start + 10 * x::telem::SECOND, 9)));
         ASSERT_NIL_P(live.commit());
         ASSERT_NIL(live.close());
     }
     Header header = this->header(this->cluster);
     header.channels = {this->data.key, other.key};
-    header.indexes = {0, 0};
     header.data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T};
     header.time_groups = {{this->data.key}, {other.key}};
     std::vector<Spooled> frames;
@@ -1582,32 +1381,29 @@ TEST_F(DrainerTest, DrainsTimeGroupsBehindALiveWriterOfTheirIndex) {
     ASSERT_EQ(this->stored(other, bounds), (std::vector<float>{10, 11, 12}));
 }
 
-/// @brief it should skip a frame of time groups whose index the Core stores at the time
-/// of each group, send the frames around it, and not skip a frame whose index the Core
-/// stores at the time of only one group.
+/// @brief it should skip a frame when the Core stores each of its time groups, send the
+/// frames around it, and not skip a frame when the Core stores only one of its groups.
 TEST_F(DrainerTest, SkipsAFrameOfTimeGroupsThatTheCoreStores) {
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
-    auto [other_index, other] = create_indexed_pair(*this->client);
-    const auto store_pair = [this](
-                                const synnax::channel::Channel &index,
-                                const synnax::channel::Channel &data,
-                                const x::telem::Timestamp t,
-                                const float value
-                            ) {
-        auto live = ASSERT_NIL_P(this->client->telem.open_writer(
-            absolute_writer_config({index.key, data.key}, t)
-        ));
-        ASSERT_NIL(live.write(pair_at(index, data, t, value)));
+    const auto other = create_stored_channel(*this->client);
+    const auto store_one = [this](
+                               const synnax::channel::Channel &ch,
+                               const x::telem::Timestamp t,
+                               const float value
+                           ) {
+        auto live = ASSERT_NIL_P(
+            this->client->telem.open_writer(timed_writer_config({ch.key}, t))
+        );
+        ASSERT_NIL(live.write(frame_at(ch, t, value)));
         ASSERT_NIL_P(live.commit());
         ASSERT_NIL(live.close());
     };
-    store_pair(this->index, this->data, start + x::telem::SECOND, 9);
-    store_pair(other_index, other, start + x::telem::MILLISECOND * 1500, 19);
+    store_one(this->data, start + x::telem::SECOND, 9);
+    store_one(other, start + x::telem::MILLISECOND * 1500, 19);
     // The Core stores the time of the first group of the last frame, not of its second.
-    store_pair(this->index, this->data, start + 3 * x::telem::SECOND, 39);
+    store_one(this->data, start + 3 * x::telem::SECOND, 39);
     Header header = this->header(this->cluster);
     header.channels = {this->data.key, other.key};
-    header.indexes = {0, 0};
     header.data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T};
     header.time_groups = {{this->data.key}, {other.key}};
     std::vector<Spooled> frames;
@@ -1629,10 +1425,10 @@ TEST_F(DrainerTest, SkipsAFrameOfTimeGroupsThatTheCoreStores) {
     ASSERT_EQ(this->stored(other, bounds), (std::vector<float>{10, 19, 12}));
 }
 
-/// @brief it should skip a frame of channels with no index that the Core stores at the
-/// time of each group, send the frames around it, and count as refused a frame that
-/// falls between the samples that the Core stores.
-TEST_F(DrainerTest, SkipsAFrameWithNoIndexThatTheCoreStores) {
+/// @brief it should skip a frame that the Core stores at the time of each group, send
+/// the frames around it, and count as refused a frame that falls between the samples
+/// that the Core stores.
+TEST_F(DrainerTest, CountsAFrameBetweenTheSamplesThatTheCoreStores) {
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     const auto a = create_stored_channel(*this->client);
     const auto b = create_stored_channel(*this->client);
@@ -1657,9 +1453,9 @@ TEST_F(DrainerTest, SkipsAFrameWithNoIndexThatTheCoreStores) {
         ASSERT_EQ(this->stored(ch, bounds), (std::vector<float>{0, 9, 9, 3, 19, 19}));
 }
 
-/// @brief it should count as refused a frame with no index when the Core stores the
-/// time of the frame on only one channel of its group.
-TEST_F(DrainerTest, CountsAFrameWithNoIndexThatTheCoreStoresInPart) {
+/// @brief it should count as refused a frame when the Core stores its time on only one
+/// channel of its group.
+TEST_F(DrainerTest, CountsAFrameThatTheCoreStoresInPart) {
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
     const auto a = create_stored_channel(*this->client);
     const auto b = create_stored_channel(*this->client);
@@ -1762,68 +1558,13 @@ TEST_F(DrainerTest, SkipsAStoredFrameWithADeletedChannelInAGroup) {
     }
 }
 
-/// @brief it should skip a frame of two index channels and no time groups only when the
-/// Core holds the time of each index.
-TEST_F(DrainerTest, ChecksEachIndexChannelOfAFrameWithNoTimeGroups) {
-    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
-    const auto [other_index, other] = create_indexed_pair(*this->client);
-    auto header = this->header(this->cluster);
-    header.channels = {this->index.key, this->data.key, other_index.key, other.key};
-    header
-        .indexes = {this->index.key, this->index.key, other_index.key, other_index.key};
-    header.data_types = {
-        x::telem::TIMESTAMP_T,
-        x::telem::FLOAT32_T,
-        x::telem::TIMESTAMP_T,
-        x::telem::FLOAT32_T
-    };
-    const auto spool_frame = [&](const x::telem::Timestamp t) {
-        auto fr = pair_at(this->index, this->data, t, 1);
-        fr.emplace(other_index.key, x::telem::Series(t));
-        fr.emplace(other.key, x::telem::Series(1.0f));
-        this->write_spooled(header, {Spooled(std::move(fr), {})});
-    };
-    const auto drainer = this->drainer();
-    spool_frame(start);
-    ASSERT_TRUE(this->drained(drainer.get()));
-    spool_frame(start);
-    ASSERT_TRUE(this->drained(drainer.get()));
-    ASSERT_EQ(drainer->lost(), Losses{});
-    this->store({start + x::telem::SECOND});
-    spool_frame(start + x::telem::SECOND);
-    ASSERT_TRUE(this->drained(drainer.get()));
-    ASSERT_EQ(drainer->lost(), (Losses{.frames = 1}));
-}
-
-/// @brief it should drain a time group that holds a channel with an index and a channel
-/// with none, and skip its frames once the Core stores them.
-TEST_F(DrainerTest, DrainsATimeGroupWithAndWithoutAnIndex) {
-    const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
-    const auto other = create_stored_channel(*this->client);
-    const std::vector<std::vector<std::uint32_t>> groups{{this->data.key, other.key}};
-    const std::vector<Spooled> frames{
-        timed_frame(groups, start, 1),
-        timed_frame(groups, start + x::telem::SECOND, 2),
-    };
-    const auto drainer = this->drainer();
-    const x::telem::TimeRange bounds{start, start + x::telem::HOUR};
-    for (int i = 0; i < 2; i++) {
-        this->write_spooled(this->timed_header(groups), frames);
-        ASSERT_TRUE(this->drained(drainer.get()));
-        ASSERT_EQ(drainer->lost(), Losses{}) << "drain " << i;
-        for (const auto &ch: {this->data, other})
-            ASSERT_EQ(this->stored(ch, bounds), (std::vector<float>{1, 2}));
-    }
-}
-
 /// @brief it should drain the time groups that the authority filter kept, with each
 /// time at the position of its group in the writer.
 TEST_F(DrainerTest, DrainsTheTimeGroupsThatTheAuthorityFilterKept) {
     const auto start = x::telem::Timestamp::now() - x::telem::HOUR;
-    auto [other_index, other] = create_indexed_pair(*this->client);
+    const auto other = create_stored_channel(*this->client);
     Header header = this->header(this->cluster);
     header.channels = {other.key, this->data.key};
-    header.indexes = {0, 0};
     header.data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T};
     header.time_groups = {{other.key}, {this->data.key}};
     std::vector<Spooled> frames;

@@ -48,8 +48,8 @@ var _ = Describe(
 		DescribeTable(
 			"Should give each stored stamp once, with the value of its samples",
 			func(ctx SpecContext, entry int, turns, slowTurns []readTurn) {
-				in := createIndexed(ctx, node, channelSvc, "table_in")
-				slow := createIndexed(ctx, node, channelSvc, "table_slow")
+				in := createTurned(ctx, node, channelSvc, "table_in", false)
+				slow := createTurned(ctx, node, channelSvc, "table_slow", false)
 				storeTurns(ctx, node, in, 1, turns)
 				storeTurns(ctx, node, slow, 100, slowTurns)
 				var stored []float64
@@ -108,9 +108,7 @@ var _ = Describe(
 					names = make(map[channel.Key]string)
 					byKey = make(map[channel.Key]calc)
 					keys  channel.Keys
-					// indexes holds the index of each calculation that has one.
-					indexes = make(map[channel.Key]channel.Key)
-					named   = map[string]channel.Key{
+					named = map[string]channel.Key{
 						"table_in": in.Key(), "table_slow": slow.Key(),
 					}
 				)
@@ -150,7 +148,6 @@ var _ = Describe(
 					}
 					names[ch.Key()], byKey[ch.Key()] = c.name, c
 					keys = append(keys, ch.Key())
-					indexes[ch.Key()] = ch.Index()
 				}
 				sets := readSets(keys, 4)
 				var (
@@ -184,7 +181,6 @@ var _ = Describe(
 							iteratorSvc,
 							set,
 							names,
-							indexes,
 							nil,
 							r,
 							fail,

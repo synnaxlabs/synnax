@@ -37,11 +37,10 @@ var _ = Describe("Channel limit count", func() {
 		node = testutil.NewNode(ctx)
 		chSvc = openService(ctx, node, channel.ServiceConfig{Limit: fixedLimit(1)})
 	})
-	newIndex := func() channel.Channel {
+	newStored := func() channel.Channel {
 		return channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
+			DataType: telem.Int64T,
 		}
 	}
 	create := func(ctx context.Context, ch *channel.Channel) error {
@@ -54,7 +53,7 @@ var _ = Describe("Channel limit count", func() {
 	It("Should keep counting a stored channel when a later Delete in its "+
 		"transaction fails the commit on a virtual channel that a writer holds",
 		func(ctx SpecContext) {
-			stored := newIndex()
+			stored := newStored()
 			Expect(create(ctx, &stored)).To(Succeed())
 			virtual := channel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
@@ -74,20 +73,19 @@ var _ = Describe("Channel limit count", func() {
 				return nil
 			})).To(MatchError(cesium.ErrOpen))
 			Expect(w.Close()).To(Succeed())
-			next := newIndex()
+			next := newStored()
 			Expect(create(ctx, &next)).To(limitExceeded)
 		})
 
 	It("Should let a channel be deleted, and free its place in the count, after a "+
 		"commit that would make it a built-in fails", func(ctx SpecContext) {
-		ch := newIndex()
+		ch := newStored()
 		Expect(create(ctx, &ch)).To(Succeed())
 		rollback := errors.New("rollback")
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			builtin := channel.Channel{
 				Name:     ch.Name,
 				DataType: ch.DataType,
-				IsIndex:  true,
 			}
 			if err := chSvc.NewWriter(tx).Declare(ctx, &builtin); err != nil {
 				return err
@@ -100,7 +98,7 @@ var _ = Describe("Channel limit count", func() {
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return chSvc.NewWriter(tx).Delete(ctx, ch.Key(), false)
 		})).To(Succeed())
-		next := newIndex()
+		next := newStored()
 		Expect(create(ctx, &next)).To(Succeed())
 	})
 })

@@ -73,8 +73,6 @@ group_time(const x::telem::Frame &fr, const std::uint32_t group, const int i = 0
 struct Endpoint {
     ReadEndpoint endpoint;
     synnax::icd::ICD ic;
-    /// @brief index indexes every channel of the reply.
-    synnax::channel::Channel index;
     std::vector<synnax::channel::Channel> channels;
 };
 
@@ -89,16 +87,15 @@ struct Sent {
 };
 
 /// @returns an endpoint at path that sends sent and reads one reply, Status, of
-/// payload. Field i of payload writes channels[i], which index indexes. Its ICD holds
-/// the request message and the reply.
+/// payload. Field i of payload writes channels[i]. Its ICD holds the request message
+/// and the reply.
 Endpoint message_endpoint(
     const std::string &path,
     synnax::icd::Payload payload,
-    synnax::channel::Channel index,
     std::vector<synnax::channel::Channel> channels,
     const Sent &sent
 ) {
-    Endpoint ep{.index = std::move(index), .channels = std::move(channels)};
+    Endpoint ep{.channels = std::move(channels)};
     synnax::icd::Message reply;
     reply.key = x::uuid::create();
     reply.name = "Status";
@@ -139,8 +136,7 @@ Endpoint message_endpoint(
 }
 
 /// @brief creates an endpoint at path that sends sent and reads one reply of payload.
-/// Field i of payload writes a new channel of data_types[i], and one new index channel
-/// indexes them all.
+/// Field i of payload writes a new channel of data_types[i].
 Endpoint create_message_endpoint(
     const synnax::Synnax &client,
     const std::string &path,
@@ -148,34 +144,21 @@ Endpoint create_message_endpoint(
     const std::vector<x::telem::DataType> &data_types,
     const Sent &sent = {}
 ) {
-    auto index = create_index_channel(client, "idx");
     std::vector<synnax::channel::Channel> channels;
     std::visit(
         [&](const auto &p) {
             for (std::size_t i = 0; i < p.fields.size(); i++)
-                channels.push_back(create_indexed_channel(
-                    client,
-                    synnax::icd::base(p.fields[i]).name,
-                    data_types.at(i),
-                    index.key
-                ));
+                channels.push_back(create_stored_channel(client, data_types.at(i)));
         },
         payload
     );
-    auto ep = message_endpoint(
-        path,
-        std::move(payload),
-        std::move(index),
-        std::move(channels),
-        sent
-    );
+    auto ep = message_endpoint(path, std::move(payload), std::move(channels), sent);
     EXPECT_NIL(client.icds.create(ep.ic));
     return ep;
 }
 
 /// @brief creates a GET endpoint at path whose ICD holds one JSON message of fields.
-/// Each field writes a new channel of the data type beside it, and one new index
-/// channel indexes them all.
+/// Each field writes a new channel of the data type beside it.
 Endpoint create_endpoint(
     const synnax::Synnax &client,
     const std::string &path,
@@ -209,18 +192,14 @@ Endpoint create_float_endpoint(
 }
 
 /// @returns an endpoint at path that sends sent and reads the float at /value, with no
-/// Core: the float writes channel 2, which index channel 1 indexes.
+/// Core: the float writes channel 2.
 Endpoint local_endpoint(const std::string &path, const Sent &sent = {}) {
     return message_endpoint(
         path,
         synnax::icd::JSONPayload{
             .fields = {field<synnax::icd::FloatJSONField>("/value")},
         },
-        {.key = 1,
-         .name = "time",
-         .data_type = x::telem::TIMESTAMP_T,
-         .is_index = true},
-        {{.key = 2, .name = "value", .data_type = x::telem::FLOAT64_T, .index = 1}},
+        {{.key = 2, .name = "value", .data_type = x::telem::FLOAT64_T}},
         sent
     );
 }
@@ -228,7 +207,6 @@ Endpoint local_endpoint(const std::string &path, const Sent &sent = {}) {
 /// @returns the ICD and the channels of ep.
 driver::icd::Resources resources_of(const Endpoint &ep) {
     driver::icd::Resources r{.icds = {ep.ic}};
-    r.channels.emplace(ep.index.key, ep.index);
     for (const auto &ch: ep.channels)
         r.channels.emplace(ch.key, ch);
     return r;
@@ -257,7 +235,7 @@ Endpoint create_timed_endpoint(const synnax::Synnax &client, const std::string &
          {time, x::telem::TIMESTAMP_T}}
     );
     auto &rm = ep.endpoint.messages[0];
-    rm.bindings[1].channel = ep.index.key;
+    rm.bindings.pop_back();
     rm.time = time.key;
     ep.channels.pop_back();
     return ep;
@@ -588,7 +566,7 @@ TEST(HTTPReadTask, BinaryMessage) {
 }
 
 /// @brief it should name each text field that is missing or does not convert, and
-/// write nothing for their index group.
+/// write nothing for their message.
 TEST(HTTPReadTask, TextFieldFailures) {
     testutil::Server server(
         testutil::ServerConfig{
@@ -632,7 +610,7 @@ TEST(HTTPReadTask, TextFieldFailures) {
 }
 
 /// @brief it should name a binary field that the response body is too short for, and
-/// write nothing for its index group.
+/// write nothing for its message.
 TEST(HTTPReadTask, BinaryFieldMissing) {
     testutil::Server server(
         testutil::ServerConfig{
@@ -671,9 +649,8 @@ TEST(HTTPReadTask, BinaryFieldMissing) {
     EXPECT_EQ(fr.size(), 0);
 }
 
-/// @brief it should write the midpoint of the request to the index channel of a
-/// message with no index field.
-TEST(HTTPReadTask, SoftwareTimingIndex) {
+/// @brief it should time a message with no time field by the midpoint of the request.
+TEST(HTTPReadTask, TimesMessageByRequestMidpoint) {
     testutil::Server server(
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 42.0})")}}
     );
@@ -839,9 +816,9 @@ TEST(HTTPReadTask, RepeatedReads) {
     breaker.stop();
 }
 
-/// @brief it should drop the samples of a poll whose index field repeats the Unix
-/// seconds of the last poll, and not warn before the index stalls.
-TEST(HTTPReadTask, DropsRepeatedIndexTimestamp) {
+/// @brief it should drop the samples of a poll whose time field repeats the Unix
+/// seconds of the last poll, and not warn before the time stalls.
+TEST(HTTPReadTask, DropsRepeatedTimestamp) {
     testutil::Server server(
         testutil::ServerConfig{
             .routes = {route("/api/data", R"({"value": 1.5, "time": 1700000000})")}
@@ -872,9 +849,9 @@ TEST(HTTPReadTask, DropsRepeatedIndexTimestamp) {
     EXPECT_TRUE(res.warning.empty());
 }
 
-/// @brief it should warn when the index field of an endpoint stops increasing for the
+/// @brief it should warn when the time field of an endpoint stops increasing for the
 /// stall delay.
-TEST(HTTPReadTask, WarnsWhenIndexTimestampStalls) {
+TEST(HTTPReadTask, WarnsWhenTheTimestampStalls) {
     testutil::Server server(
         testutil::ServerConfig{
             .routes = {route("/api/data", R"({"value": 1.5, "time": 1700000000})")}
@@ -902,15 +879,14 @@ TEST(HTTPReadTask, WarnsWhenIndexTimestampStalls) {
     EXPECT_EQ(res.warning.message, "Failed to read some data");
     EXPECT_EQ(
         res.warning.description,
-        "The timestamps of " + ep.index.name +
-            " have not increased for 0ns or more, so the Driver drops their samples. "
-            "Check that the device updates its clock (/api/data)"
+        "The timestamps of time have not increased for 0ns or more, so the Driver drops their samples. "
+        "Check that the device updates its clock (/api/data)"
     );
 }
 
-/// @brief it should keep the last timestamp of an index field across a stop and a
+/// @brief it should keep the last timestamp of a time field across a stop and a
 /// start, so it never writes a timestamp that the Core already holds.
-TEST(HTTPReadTask, KeepsLastIndexTimestampAcrossRestart) {
+TEST(HTTPReadTask, KeepsLastTimestampAcrossRestart) {
     testutil::Server server(
         testutil::ServerConfig{
             .routes = {route("/api/data", R"({"value": 1.5, "time": 1700000000})")}
@@ -952,13 +928,8 @@ TEST(HTTPReadTask, UnboundTimeFieldFailures) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
-    const auto unbound = [&client](const std::string &path) {
-        auto ep = create_timed_endpoint(client, path);
-        ep.endpoint.messages[0].bindings.pop_back();
-        return ep;
-    };
-    const auto bad = unbound("/api/bad");
-    const auto gone = unbound("/api/gone");
+    const auto bad = create_timed_endpoint(client, "/api/bad");
+    const auto gone = create_timed_endpoint(client, "/api/gone");
     const auto [fr, res] = read_once(
         client,
         create_config({bad, gone}),
@@ -975,8 +946,7 @@ TEST(HTTPReadTask, UnboundTimeFieldFailures) {
 }
 
 /// @brief it should write each channel of each endpoint, time each endpoint in its own
-/// group from the first group on, open the writer on each index channel, and tare
-/// only the channels of the bindings.
+/// group from the first group on, and tare the channels of the bindings.
 TEST(HTTPReadTask, WriterConfigHoldsEachChannelOfEachEndpoint) {
     const auto client = new_test_client();
     const auto a = create_float_endpoint(client, "/a");
@@ -988,9 +958,7 @@ TEST(HTTPReadTask, WriterConfigHoldsEachChannelOfEachEndpoint) {
     );
     EXPECT_EQ(
         source->writer_config().channels,
-        std::vector<synnax::channel::Key>(
-            {a.channels[0].key, b.channels[0].key, a.index.key, b.index.key}
-        )
+        std::vector<synnax::channel::Key>({a.channels[0].key, b.channels[0].key})
     );
     EXPECT_EQ(
         source->writer_config().time_groups,
@@ -1942,7 +1910,7 @@ TEST(HTTPReadTask, EncodesBodyOnEachPoll) {
 
 namespace {
 /// @brief Pressures is one read of an endpoint whose message holds a field p2 and a
-/// float field p3 on one index channel.
+/// float field p3.
 struct Pressures {
     Endpoint endpoint;
     x::telem::Frame frame;
@@ -1984,7 +1952,7 @@ float_p2(const x::telem::DataType &data_type = x::telem::FLOAT64_T) {
 }
 }
 
-/// @brief it should write nothing for the index group of a float field that the
+/// @brief it should write nothing for the message of a float field that the
 /// response lacks when NaN fill is off.
 TEST(HTTPReadTask, MissingFloatDropsGroupByDefault) {
     const auto p = read_pressures(
@@ -2047,7 +2015,7 @@ TEST(HTTPReadTask, FieldWithDefaultDoesNotWarn) {
     EXPECT_EQ(p.frame.at<double>(p.endpoint.channels[0].key, 0), 5.0);
 }
 
-/// @brief it should write nothing for the index group of a non-float field that fails
+/// @brief it should write nothing for the message of a non-float field that fails
 /// to convert, even when NaN fill is on.
 TEST(HTTPReadTask, InvalidIntegerDropsGroupWhenFilled) {
     const auto p = read_pressures(
@@ -2232,28 +2200,6 @@ TEST(HTTPReadTask, BuildEndpointsNamesEndpointsByFilledPath) {
         err.data(),
         "endpoint GET /units/3/readings and endpoint GET /units/7/readings write to "
         "the same channel 2"
-    );
-}
-
-/// @brief it should reject two endpoints whose channels share one index channel, since
-/// each would write it with its own arrival time.
-TEST(HTTPReadTask, BuildEndpointsRejectsIndexOfTwoEndpoints) {
-    const auto client = new_test_client();
-    const auto a = create_float_endpoint(client, "/a");
-    const auto beside = create_indexed_channel(
-        client,
-        "value",
-        x::telem::FLOAT64_T,
-        a.index.key
-    );
-    auto b = create_float_endpoint(client, "/b");
-    b.endpoint.messages[0].bindings[0].channel = beside.key;
-    const auto err = build_endpoints(client, {a.endpoint, b.endpoint}).second;
-    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    EXPECT_EQ(
-        err.data(),
-        "endpoint GET /a and endpoint GET /b write to the same channel " +
-            std::to_string(a.index.key)
     );
 }
 
@@ -2492,16 +2438,6 @@ TEST(HTTPReadTask, ConfigureRejectsMissingServer) {
 }
 
 namespace {
-/// @brief creates a channel of data_type on a new index channel, and returns both.
-std::pair<synnax::channel::Channel, synnax::channel::Channel> create_response_pair(
-    const synnax::Synnax &client,
-    const x::telem::DataType &data_type
-) {
-    auto idx = create_index_channel(client, "response_idx");
-    auto ch = create_indexed_channel(client, "response", data_type, idx.key);
-    return {std::move(ch), std::move(idx)};
-}
-
 /// @brief returns the series of key in fr.
 const x::telem::Series &
 series_of(const x::telem::Frame &fr, const synnax::channel::Key key) {
@@ -2529,7 +2465,7 @@ TEST(HTTPReadTask, StatusChannelWrites2xx) {
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     auto ep = create_float_endpoint(client, "/a");
-    const auto [status, idx] = create_response_pair(client, x::telem::UINT16_T);
+    const auto status = create_stored_channel(client, x::telem::UINT16_T);
     ep.endpoint.status_channel = status.key;
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
     ASSERT_NIL(res.error);
@@ -2549,7 +2485,7 @@ TEST(HTTPReadTask, StatusChannelWrites5xxWithTemporaryError) {
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     auto ep = create_float_endpoint(client, "/a");
-    const auto [status, idx] = create_response_pair(client, x::telem::INT32_T);
+    const auto status = create_stored_channel(client, x::telem::INT32_T);
     ep.endpoint.status_channel = status.key;
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
     ASSERT_OCCURRED_AS(res.error, errors::TEMPORARY_ERROR);
@@ -2576,9 +2512,8 @@ TEST(HTTPReadTask, ResponseHeadersWriteNumbersAndText) {
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     auto ep = create_float_endpoint(client, "/a");
-    const auto [temp, idx] = create_response_pair(client, x::telem::FLOAT32_T);
-    const auto
-        mode = create_indexed_channel(client, "response", x::telem::STRING_T, idx.key);
+    const auto temp = create_stored_channel(client, x::telem::FLOAT32_T);
+    const auto mode = create_stored_channel(client, x::telem::STRING_T);
     ep.endpoint.response_headers = {
         {.name = "x-temperature", .channel = temp.key},
         {.name = "X-Mode", .channel = mode.key},
@@ -2590,34 +2525,6 @@ TEST(HTTPReadTask, ResponseHeadersWriteNumbersAndText) {
     EXPECT_FLOAT_EQ(fr.at<float>(temp.key, 0), 21.5F);
     EXPECT_EQ(series_of(fr, mode.key).strings(), std::vector<std::string>{"heating"});
     EXPECT_GT(group_time(fr, 1), 0);
-}
-
-/// @brief it should warn about a header that the response does not hold, and write no
-/// sample to the channels that share its index.
-TEST(HTTPReadTask, MissingResponseHeaderSkipsIndexGroup) {
-    testutil::Server server(testutil::ServerConfig{.routes = {value_route("/a", {})}});
-    ASSERT_NIL(server.start());
-    x::defer::defer stop_server([&server] { server.stop(); });
-    const auto client = new_test_client();
-    auto ep = create_float_endpoint(client, "/a");
-    const auto [status, idx] = create_response_pair(client, x::telem::INT32_T);
-    const auto header = create_indexed_channel(
-        client,
-        "response",
-        x::telem::FLOAT64_T,
-        idx.key
-    );
-    ep.endpoint.status_channel = status.key;
-    ep.endpoint.response_headers = {{.name = "X-Missing", .channel = header.key}};
-    const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
-    ASSERT_NIL(res.error);
-    EXPECT_NE(
-        res.warning.description.find("The response has no header X-Missing"),
-        std::string::npos
-    ) << res.warning.description;
-    EXPECT_EQ(fr.size(), 1);
-    EXPECT_FALSE(fr.contains(status.key));
-    EXPECT_EQ(fr.time(1), nullptr);
 }
 
 /// @brief it should warn about a header that does not hold a number for a number
@@ -2632,7 +2539,7 @@ TEST(HTTPReadTask, NonNumericResponseHeaderWarns) {
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     auto ep = create_float_endpoint(client, "/a");
-    const auto [temp, idx] = create_response_pair(client, x::telem::FLOAT64_T);
+    const auto temp = create_stored_channel(client, x::telem::FLOAT64_T);
     ep.endpoint.response_headers = {{.name = "X-Temperature", .channel = temp.key}};
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
     ASSERT_NIL(res.error);
@@ -2647,14 +2554,14 @@ TEST(HTTPReadTask, NonNumericResponseHeaderWarns) {
 }
 
 /// @brief it should warn about a status code that its channel cannot hold, and write no
-/// sample to the channels that share its index.
+/// sample and no time for it.
 TEST(HTTPReadTask, StatusCodeOutOfRangeWarns) {
     testutil::Server server(testutil::ServerConfig{.routes = {value_route("/a", {})}});
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     auto ep = create_float_endpoint(client, "/a");
-    const auto [status, idx] = create_response_pair(client, x::telem::INT8_T);
+    const auto status = create_stored_channel(client, x::telem::INT8_T);
     ep.endpoint.status_channel = status.key;
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
     ASSERT_NIL(res.error);
@@ -2698,7 +2605,6 @@ TEST(HTTPReadTask, BuildEndpointsAcceptsEndpointWithOnlyResponseChannels) {
         .key = 3,
         .name = "mode",
         .data_type = x::telem::STRING_T,
-        .index = 1,
     };
     resources.channels.emplace(mode.key, mode);
     ep.endpoint.response_headers = {{.name = "X-Mode", .channel = mode.key}};
@@ -2712,49 +2618,9 @@ TEST(HTTPReadTask, BuildEndpointsAcceptsEndpointWithOnlyResponseChannels) {
     ASSERT_EQ(endpoints.readers.size(), 1);
     EXPECT_TRUE(endpoints.readers[0].channels().empty());
     ASSERT_EQ(endpoints.responses.size(), 1);
-    ASSERT_EQ(endpoints.responses[0].groups.size(), 1);
     EXPECT_EQ(
-        endpoints.responses[0].groups[0].channels,
-        (std::vector<synnax::channel::Key>{2, 3})
-    );
-}
-
-/// @brief it should open the writer on each status and header channel and its index
-/// channel, and time them in a group after the group of the messages.
-TEST(HTTPReadTask, WriterConfigHoldsResponseChannels) {
-    const auto client = new_test_client();
-    auto ep = create_float_endpoint(client, "/a");
-    const auto [status, idx] = create_response_pair(client, x::telem::INT32_T);
-    const auto header = create_indexed_channel(
-        client,
-        "response",
-        x::telem::STRING_T,
-        idx.key
-    );
-    ep.endpoint.status_channel = status.key;
-    ep.endpoint.response_headers = {{.name = "X-Mode", .channel = header.key}};
-    const auto [source, _] = make_source(
-        client,
-        create_config({ep}),
-        "http://127.0.0.1:1"
-    );
-    const auto cfg = source->writer_config();
-    EXPECT_EQ(
-        cfg.channels,
-        (std::vector{
-            ep.channels[0].key,
-            status.key,
-            header.key,
-            ep.index.key,
-            idx.key,
-        })
-    );
-    EXPECT_EQ(
-        cfg.time_groups,
-        (std::vector<std::vector<synnax::channel::Key>>{
-            {ep.channels[0].key},
-            {status.key, header.key},
-        })
+        endpoints.responses[0].time_groups(),
+        (std::vector<std::vector<synnax::channel::Key>>{{2}, {3}})
     );
 }
 
@@ -2762,45 +2628,12 @@ TEST(HTTPReadTask, WriterConfigHoldsResponseChannels) {
 TEST(HTTPReadTask, BuildEndpointsRejectsStringStatusChannel) {
     const auto client = new_test_client();
     auto ep = create_float_endpoint(client, "/a");
-    const auto [status, _] = create_response_pair(client, x::telem::STRING_T);
+    const auto status = create_stored_channel(client, x::telem::STRING_T);
     ep.endpoint.status_channel = status.key;
     const auto err = build_endpoints(client, {ep.endpoint}).second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     EXPECT_NE(err.data().find("cannot hold a status code"), std::string::npos)
         << err.data();
-}
-
-/// @brief it should reject a status channel that is an index channel.
-TEST(HTTPReadTask, BuildEndpointsRejectsIndexStatusChannel) {
-    const auto client = new_test_client();
-    auto ep = create_float_endpoint(client, "/a");
-    const auto [_, idx] = create_response_pair(client, x::telem::INT32_T);
-    ep.endpoint.status_channel = idx.key;
-    const auto err = build_endpoints(client, {ep.endpoint}).second;
-    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    EXPECT_NE(err.data().find("is an index channel"), std::string::npos) << err.data();
-}
-
-/// @brief it should reject a status channel on the index of the message channels, since
-/// a response that matches no message would leave the index without a sample.
-TEST(HTTPReadTask, BuildEndpointsRejectsStatusOnMessageIndex) {
-    const auto client = new_test_client();
-    auto ep = create_float_endpoint(client, "/a");
-    const auto status = create_indexed_channel(
-        client,
-        "response",
-        x::telem::INT32_T,
-        ep.index.key
-    );
-    ep.endpoint.status_channel = status.key;
-    const auto err = build_endpoints(client, {ep.endpoint}).second;
-    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    EXPECT_EQ(
-        err.data(),
-        "endpoint GET /a: channel " + status.name +
-            " shares its index channel with the message channels of this endpoint. "
-            "Pick a channel with another index."
-    );
 }
 
 /// @brief it should name a status channel that does not exist.
@@ -2855,7 +2688,7 @@ Endpoint create_response_endpoint(
     const std::string &path,
     const Sent &sent = {}
 ) {
-    auto ep = message_endpoint(path, synnax::icd::JSONPayload{}, {}, {}, sent);
+    auto ep = message_endpoint(path, synnax::icd::JSONPayload{}, {}, sent);
     ep.endpoint.messages.clear();
     auto &messages = ep.ic.messages;
     messages.pop_back();
@@ -2875,7 +2708,7 @@ TEST(HTTPReadTask, EndpointWithNoMessagesWritesStatus) {
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     auto ep = create_response_endpoint(client, "/health");
-    const auto [status, idx] = create_response_pair(client, x::telem::UINT16_T);
+    const auto status = create_stored_channel(client, x::telem::UINT16_T);
     ep.endpoint.status_channel = status.key;
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
     ASSERT_NIL(res.error);
@@ -2896,7 +2729,7 @@ TEST(HTTPReadTask, ConfigureAcceptsEndpointWithOnlyResponseHeaders) {
         testutil::create_server(*client, rack.key, "http://localhost:1")
     );
     auto ep = create_response_endpoint(*client, "/a");
-    const auto [mode, _] = create_response_pair(*client, x::telem::STRING_T);
+    const auto mode = create_stored_channel(*client, x::telem::STRING_T);
     ep.endpoint.response_headers = {{.name = "X-Mode", .channel = mode.key}};
     const auto res = ASSERT_NIL_P(configure_read(
         std::make_shared<task::MockContext>(client),
@@ -2920,7 +2753,7 @@ TEST(HTTPReadTask, HeaderOnlyEndpointBacksOffOnRejection) {
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     auto ep = create_response_endpoint(client, "/a");
-    const auto [mode, idx] = create_response_pair(client, x::telem::STRING_T);
+    const auto mode = create_stored_channel(client, x::telem::STRING_T);
     ep.endpoint.response_headers = {{.name = "X-Mode", .channel = mode.key}};
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
     ASSERT_OCCURRED_AS(res.error, errors::TEMPORARY_ERROR);
@@ -2945,9 +2778,8 @@ TEST(HTTPReadTask, IntegerHeaderKeepsPrecision) {
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     auto ep = create_response_endpoint(client, "/a");
-    const auto [time, idx] = create_response_pair(client, x::telem::TIMESTAMP_T);
-    const auto
-        count = create_indexed_channel(client, "response", x::telem::UINT64_T, idx.key);
+    const auto time = create_stored_channel(client, x::telem::TIMESTAMP_T);
+    const auto count = create_stored_channel(client, x::telem::UINT64_T);
     ep.endpoint.response_headers = {
         {.name = "X-Time", .channel = time.key},
         {.name = "X-Count", .channel = count.key},
@@ -2965,7 +2797,7 @@ TEST(HTTPReadTask, BuildEndpointsRejectsResponseChannelOfWrongType) {
     const auto client = new_test_client();
     for (const auto &dt: {x::telem::UUID_T, x::telem::JSON_T, x::telem::TIMESTAMP_T}) {
         auto ep = create_float_endpoint(client, "/a");
-        const auto [status, _] = create_response_pair(client, dt);
+        const auto status = create_stored_channel(client, dt);
         ep.endpoint.status_channel = status.key;
         const auto err = build_endpoints(client, {ep.endpoint}).second;
         ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
@@ -2977,7 +2809,7 @@ TEST(HTTPReadTask, BuildEndpointsRejectsResponseChannelOfWrongType) {
     }
     for (const auto &dt: {x::telem::UUID_T, x::telem::JSON_T, x::telem::BYTES_T}) {
         auto ep = create_float_endpoint(client, "/a");
-        const auto [header, _] = create_response_pair(client, dt);
+        const auto header = create_stored_channel(client, dt);
         ep.endpoint.response_headers = {{.name = "X-Mode", .channel = header.key}};
         const auto err = build_endpoints(client, {ep.endpoint}).second;
         ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
@@ -2990,27 +2822,12 @@ TEST(HTTPReadTask, BuildEndpointsRejectsResponseChannelOfWrongType) {
     }
 }
 
-/// @brief it should reject a header channel that is an index channel.
-TEST(HTTPReadTask, BuildEndpointsRejectsIndexHeaderChannel) {
-    const auto client = new_test_client();
-    auto ep = create_float_endpoint(client, "/a");
-    const auto [_, idx] = create_response_pair(client, x::telem::INT32_T);
-    ep.endpoint.response_headers = {{.name = "X-Time", .channel = idx.key}};
-    const auto err = build_endpoints(client, {ep.endpoint}).second;
-    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    EXPECT_EQ(
-        err.data(),
-        "endpoint GET /a: channel " + idx.name +
-            " is an index channel, so it cannot hold a response value"
-    );
-}
-
 /// @brief it should reject a header channel that another endpoint also writes.
 TEST(HTTPReadTask, BuildEndpointsRejectsHeaderChannelOfTwoEndpoints) {
     const auto client = new_test_client();
     auto a = create_response_endpoint(client, "/a");
     auto b = create_response_endpoint(client, "/b");
-    const auto [mode, _] = create_response_pair(client, x::telem::STRING_T);
+    const auto mode = create_stored_channel(client, x::telem::STRING_T);
     a.endpoint.response_headers = {{.name = "X-Mode", .channel = mode.key}};
     b.endpoint.response_headers = {{.name = "X-Mode", .channel = mode.key}};
     const auto err = build_endpoints(client, {a.endpoint, b.endpoint}).second;
@@ -3018,31 +2835,6 @@ TEST(HTTPReadTask, BuildEndpointsRejectsHeaderChannelOfTwoEndpoints) {
     EXPECT_EQ(
         err.data(),
         "endpoint GET /b: channel " + mode.name + " is also written by endpoint GET /a"
-    );
-}
-
-/// @brief it should reject two endpoints whose response channels share one index
-/// channel, since each would write it with its own arrival time.
-TEST(HTTPReadTask, BuildEndpointsRejectsResponseIndexOfTwoEndpoints) {
-    const auto client = new_test_client();
-    auto a = create_response_endpoint(client, "/a");
-    auto b = create_response_endpoint(client, "/b");
-    const auto [status_a, idx] = create_response_pair(client, x::telem::INT32_T);
-    const auto status_b = create_indexed_channel(
-        client,
-        "response",
-        x::telem::INT32_T,
-        idx.key
-    );
-    a.endpoint.status_channel = status_a.key;
-    b.endpoint.status_channel = status_b.key;
-    const auto err = build_endpoints(client, {a.endpoint, b.endpoint}).second;
-    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    EXPECT_EQ(
-        err.data(),
-        "endpoint GET /b: channel " + status_b.name +
-            " shares its index channel with the response channels of endpoint GET "
-            "/a. Pick a channel with another index."
     );
 }
 
@@ -3056,7 +2848,7 @@ TEST(HTTPReadTask, StatusChannelRecoversAfterFailure) {
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     auto ep = create_response_endpoint(client, "/a");
-    const auto [status, idx] = create_response_pair(client, x::telem::INT32_T);
+    const auto status = create_stored_channel(client, x::telem::INT32_T);
     ep.endpoint.status_channel = status.key;
     auto [source, _] = make_source(client, create_config({ep}), server.base_url());
     auto breaker = x::breaker::Breaker(x::breaker::Config{.name = "test"});
@@ -3084,7 +2876,7 @@ TEST(HTTPReadTask, ReadTaskWritesStatusOfFailedPoll) {
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
     auto ep = create_float_endpoint(client, "/a");
-    const auto [status, idx] = create_response_pair(client, x::telem::INT32_T);
+    const auto status = create_stored_channel(client, x::telem::INT32_T);
     ep.endpoint.status_channel = status.key;
     auto [source, _] = make_source(client, create_config({ep}), server.base_url());
     const auto factory = std::make_shared<pipeline::testutil::WriterFactory>();
@@ -3111,7 +2903,7 @@ TEST(HTTPReadTask, ReadTaskWritesStatusOfFailedPoll) {
 }
 
 /// @brief it should name the other endpoint, not this one, when two endpoints with the
-/// same method and path share the index of their response channels.
+/// same method and path write one response channel.
 TEST(HTTPReadTask, BuildEndpointsNamesOtherEndpointOfSameName) {
     const auto client = new_test_client();
     const auto create = [&client](const std::string &unit) {
@@ -3125,24 +2917,20 @@ TEST(HTTPReadTask, BuildEndpointsNamesOtherEndpointOfSameName) {
     };
     auto a = create("1");
     auto b = create("2");
-    const auto [mode, idx] = create_response_pair(client, x::telem::STRING_T);
-    const auto
-        status = create_indexed_channel(client, "response", x::telem::INT32_T, idx.key);
-    a.endpoint.response_headers = {{.name = "X-Mode", .channel = mode.key}};
+    const auto status = create_stored_channel(client, x::telem::INT32_T);
+    a.endpoint.status_channel = status.key;
     b.endpoint.status_channel = status.key;
     const auto err = build_endpoints(client, {a.endpoint, b.endpoint}).second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     EXPECT_EQ(
         err.data(),
         "endpoint GET /status: channel " + status.name +
-            " shares its index channel with the response channels of endpoint GET "
-            "/status. Pick a channel with another index."
+            " is also written by endpoint GET /status"
     );
 }
 
 /// @brief it should write the status code and the headers of a response to stored
-/// channels with no index channel, each in its own time group after the group of the
-/// messages.
+/// channels, each in its own time group after the group of the messages.
 TEST(HTTPReadTask, StoredResponseChannelsTakeTheirOwnTime) {
     testutil::Server server(
         testutil::ServerConfig{
@@ -3178,7 +2966,6 @@ TEST(HTTPReadTask, StoredResponseChannelsTakeTheirOwnTime) {
             status.key,
             temp.key,
             mode.key,
-            ep.index.key,
         })
     );
     EXPECT_EQ(
@@ -3211,10 +2998,9 @@ TEST(HTTPReadTask, StoredResponseChannelsTakeTheirOwnTime) {
     }
 }
 
-/// @brief it should write the status code and the other header when a header on a
-/// channel with no index channel is missing or does not convert, and write no sample
-/// and no time for that header.
-TEST(HTTPReadTask, SkippedHeaderWithNoIndexKeepsOtherChannels) {
+/// @brief it should write the status code and the other header when a header is missing
+/// or does not convert, and write no sample and no time for that header.
+TEST(HTTPReadTask, SkippedHeaderKeepsOtherChannels) {
     testutil::Server server(
         testutil::ServerConfig{
             .routes = {
@@ -3360,10 +3146,9 @@ synnax::framer::Iterator store_polls(
 }
 }
 
-/// @brief it should store the status code and a header of a response on the Core, in
-/// channels with no index channel and at the time of the response, when the poll
-/// succeeds and when it fails.
-TEST(HTTPReadTask, StoresResponseChannelsWithNoIndex) {
+/// @brief it should store the status code and a header of a response on the Core, at
+/// the time of the response, when the poll succeeds and when it fails.
+TEST(HTTPReadTask, StoresResponseChannels) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
     for (const int code: {200, 503}) {
         SCOPED_TRACE(code);
@@ -3390,8 +3175,7 @@ TEST(HTTPReadTask, StoresResponseChannelsWithNoIndex) {
     }
 }
 
-/// @brief it should store the status code of a 503 that lacks a header, when the
-/// channels of both have no index channel.
+/// @brief it should store the status code of a 503 that lacks a header.
 TEST(HTTPReadTask, StoresStatusOfFailedPollWithMissingHeader) {
     testutil::Server server(
         testutil::ServerConfig{.routes = {route("/a", "overheated", 503)}}

@@ -15,7 +15,7 @@ from uuid import UUID
 import pytest
 
 import synnax as sy
-from tests.channel import RetrieveCounter, create_indexed
+from tests.channel import RetrieveCounter
 from tests.proxy import Proxy
 from tests.task_targets import TaskTargets
 from x.strings import random_name
@@ -136,12 +136,6 @@ def stored_channel(client: sy.Synnax) -> sy.Channel:
     return client.channels.create(
         name=f"test_{random_name()}_data", data_type=sy.DataType.FLOAT64
     )
-
-
-@pytest.fixture
-def indexed_pair(client: sy.Synnax) -> tuple[sy.Channel, sy.Channel]:
-    """An index channel and a data channel on it, as an older client made them."""
-    return create_indexed(client)
 
 
 @pytest.fixture

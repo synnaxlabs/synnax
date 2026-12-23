@@ -71,25 +71,17 @@ struct ReadRequest {
 /// @brief ResponseChannels holds the channels that an endpoint writes from the status
 /// code and the headers of each of its responses.
 struct ResponseChannels {
-    /// @brief Group is the stored channels that take one time.
-    struct Group {
-        /// @brief index is the index channel of channels, or 0 for a group of one
-        /// channel that has none.
-        synnax::channel::Key index = 0;
-        /// @brief channels holds the status and header channels of the group.
-        std::vector<synnax::channel::Key> channels;
-    };
     /// @brief status holds the channel of the status code, if the endpoint has one.
     std::optional<synnax::channel::Channel> status;
     /// @brief headers holds the name of each header and the channel of its value.
     std::vector<std::pair<std::string, synnax::channel::Channel>> headers;
-    /// @brief groups holds one group for each index channel of status and headers, and
-    /// one for each of their stored channels with no index channel, so that a missing
-    /// header drops no other value. A virtual channel is in none.
-    std::vector<Group> groups;
-    /// @brief first_group is the position of the first of groups in the time groups of
-    /// the writer.
+    /// @brief first_group is the position of the first of time_groups in the time
+    /// groups of the writer.
     std::uint32_t first_group = 0;
+
+    /// @returns one time group for each stored channel, status before headers, so that
+    /// a missing header drops no other value. A virtual channel is in none.
+    [[nodiscard]] std::vector<std::vector<synnax::channel::Key>> time_groups() const;
 
     /// @returns true when the endpoint writes no status code and no header.
     [[nodiscard]] bool empty() const {
@@ -123,8 +115,8 @@ class ReadTaskSource : public common::Source {
     Endpoints endpoints;
     /// @brief payload holds the last body that a read encoded.
     std::vector<std::uint8_t> payload;
-    /// @brief keys holds each channel that the task writes: the series of the readers
-    /// and the response channels, then the index channels of their time groups.
+    /// @brief keys holds each channel that the task writes, in endpoint order: those of
+    /// its reader, then its response channels.
     std::vector<synnax::channel::Key> keys;
     /// @brief time_groups holds the time groups of each endpoint, in endpoint order:
     /// those of its reader, then those of its response channels.
@@ -196,10 +188,8 @@ public:
 /// its request message does not exist. Returns the error of read_request. Returns
 /// CONFIGURATION_ERROR that names the endpoint when it reads no messages and writes no
 /// status code or header, when driver::icd::Reader rejects its messages, or when its
-/// status or header channel does not exist, is an index channel, or cannot hold the
-/// value. Returns CONFIGURATION_ERROR that names both endpoints when two of them write
-/// to one channel (an index channel included). The status and header channels of one
-/// endpoint may share an index channel, but not with its message channels.
+/// status or header channel does not exist or cannot hold the value. Returns
+/// CONFIGURATION_ERROR that names both endpoints when two of them write to one channel.
 [[nodiscard]] std::pair<Endpoints, x::errors::Error> build_endpoints(
     driver::icd::Resources resources,
     const std::vector<::synnax::http::ReadEndpoint> &endpoints

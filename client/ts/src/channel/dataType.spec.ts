@@ -11,7 +11,7 @@ import { DataType, id, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { channel } from "@/channel";
-import { createTestClient, newIndexedPair } from "@/testutil";
+import { createTestClient, newCalculatedChannel } from "@/testutil";
 
 describe("data type", () => {
   it("should change the data type of a channel through a set", async () => {
@@ -51,17 +51,15 @@ describe("data type", () => {
     expect(Array.from(series)).toEqual(["open"]);
   });
 
-  it("should refuse a change of the data type of an index channel", async () => {
+  it("should refuse a change of the data type of a calculated channel", async () => {
     const client = createTestClient({ cache: false });
-    const [index] = await newIndexedPair(client);
+    const ch = await newCalculatedChannel(client, "return 1");
     await expect(
       client.channels.dispatch(
-        index.key,
-        channel.set({ path: ["data_type"], value: DataType.INT64.toString() }),
+        ch.key,
+        channel.set({ path: ["data_type"], value: DataType.STRING.toString() }),
       ),
-    ).rejects.toThrow(`cannot change the data type of index channel "${index.name}"`);
-    expect((await client.channels.retrieve(index.key)).dataType).toEqual(
-      DataType.TIMESTAMP,
-    );
+    ).rejects.toThrow(`cannot change the data type of calculated channel "${ch.name}"`);
+    expect((await client.channels.retrieve(ch.key)).dataType).toEqual(ch.dataType);
   });
 });

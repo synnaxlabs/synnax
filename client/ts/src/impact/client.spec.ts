@@ -24,10 +24,10 @@ import {
 import { project } from "@/project";
 import { task } from "@/task";
 import {
-  createOldChannels,
   createTestClient,
   createTestClientWithPolicy,
   holdChanges,
+  newStoredChannel,
   waitForCacheCurrent,
 } from "@/testutil";
 import { udp } from "@/udp";
@@ -204,14 +204,11 @@ describe("impact", () => {
 
     it("should ungroup a channel folder, moving its channel out", async () => {
       const g = await createFolder();
-      const [ch] = await createOldChannels(client, [
-        {
-          name: id.create(),
-          dataType: "timestamp",
-          isIndex: true,
-          group: g.key,
-        },
-      ]);
+      const ch = await client.channels.create({
+        name: id.create(),
+        dataType: "timestamp",
+        group: g.key,
+      });
       const change = impact.ungroupGroups([g.key]);
       const planned = await client.impact.plan(change);
       expect(planned.records).toEqual([group.resourceID(g.key)]);
@@ -226,13 +223,7 @@ describe("impact", () => {
 
     it("should move a channel into a channel folder", async () => {
       const g = await createFolder();
-      const [ch] = await createOldChannels(client, [
-        {
-          name: id.create(),
-          dataType: "timestamp",
-          isIndex: true,
-        },
-      ]);
+      const ch = await newStoredChannel(client);
       const change = impact.moveChannels([ch.key], g.key);
       const planned = await client.impact.plan(change);
       expect(planned.records).toEqual([
@@ -248,13 +239,7 @@ describe("impact", () => {
     });
 
     it("should rename a channel", async () => {
-      const [ch] = await createOldChannels(client, [
-        {
-          name: id.create(),
-          dataType: "timestamp",
-          isIndex: true,
-        },
-      ]);
+      const ch = await newStoredChannel(client);
       const name = id.create();
       const change = impact.renameChannel(ch.key, name);
       const planned = await client.impact.plan(change);
@@ -268,13 +253,7 @@ describe("impact", () => {
     });
 
     it("should refuse the token of a channel rename to another name", async () => {
-      const [ch] = await createOldChannels(client, [
-        {
-          name: id.create(),
-          dataType: "timestamp",
-          isIndex: true,
-        },
-      ]);
+      const ch = await newStoredChannel(client);
       const planned = await client.impact.plan(
         impact.renameChannel(ch.key, id.create()),
       );

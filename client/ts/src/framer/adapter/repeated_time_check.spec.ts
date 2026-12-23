@@ -18,13 +18,11 @@ const TIME = new channel.Channel({
   key: 1,
   name: "time",
   dataType: DataType.TIMESTAMP,
-  isIndex: true,
 }).payload;
 const DATA = new channel.Channel({
   key: 2,
   name: "temperature",
   dataType: DataType.FLOAT64,
-  index: 1,
 }).payload;
 const CALC = new channel.Channel({
   key: 3,

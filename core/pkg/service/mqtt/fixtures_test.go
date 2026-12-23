@@ -274,77 +274,84 @@ func movePort(ctx context.Context, b mqttbroker.Broker, port int) {
 	editBroker(ctx, b, "address", map[string]any{"host": "127.0.0.1", "port": port})
 }
 
-// createIndexed creates an index channel and one data channel of each data type.
-func createIndexed(
+// createChannels creates one stored channel of each data type.
+func createChannels(
 	ctx context.Context,
 	dataTypes ...telem.DataType,
-) (channel.Channel, []channel.Channel) {
+) []channel.Channel {
 	GinkgoHelper()
-	idx := channel.Channel{
-		Name:        UniqueChannelName(),
-		DataType:    telem.TimestampT,
-		IsIndex:     true,
-		Leaseholder: host,
-	}
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return channelSvc.NewWriter(tx).Create(ctx, &idx)
-	})).To(Succeed())
-	data := make([]channel.Channel, len(dataTypes))
+	channels := make([]channel.Channel, len(dataTypes))
 	for i, dt := range dataTypes {
-		data[i] = channel.Channel{
+		channels[i] = channel.Channel{
 			Name:        UniqueChannelName(),
 			DataType:    dt,
 			Leaseholder: host,
-			LocalIndex:  idx.LocalKey,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &data[i])
-		})).To(Succeed())
-	}
-	return idx, data
-}
-
-// createFree creates a free index channel and one free data channel of each data type
-// on it, as a calculation or an Arc program writes them.
-func createFree(
-	ctx context.Context,
-	dataTypes ...telem.DataType,
-) (channel.Channel, []channel.Channel) {
-	GinkgoHelper()
-	idx := channel.Channel{
-		Name:        UniqueChannelName(),
-		DataType:    telem.TimestampT,
-		IsIndex:     true,
-		Virtual:     true,
-		Leaseholder: node.KeyFree,
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return channelSvc.NewWriter(tx).Create(ctx, &idx)
+		return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
 	})).To(Succeed())
-	data := make([]channel.Channel, len(dataTypes))
+	return channels
+}
+
+// createFree creates one free channel of each data type, as a calculation writes them.
+func createFree(ctx context.Context, dataTypes ...telem.DataType) []channel.Channel {
+	GinkgoHelper()
+	channels := make([]channel.Channel, len(dataTypes))
 	for i, dt := range dataTypes {
-		data[i] = channel.Channel{
+		channels[i] = channel.Channel{
 			Name:        UniqueChannelName(),
 			DataType:    dt,
 			Virtual:     true,
 			Leaseholder: node.KeyFree,
-			LocalIndex:  idx.LocalKey,
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &data[i])
-		})).To(Succeed())
 	}
-	return idx, data
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
+	})).To(Succeed())
+	return channels
 }
 
-// createBare creates a stored float64 channel with no index channel.
-func createBare(ctx context.Context) channel.Channel {
+// openCalculation opens a writer of the free channels keys, as a calculation does, and
+// returns a function that writes one frame: the samples of each channel, whose first
+// ones are at the given times. The writer closes at the end of the spec.
+func openCalculation(
+	ctx context.Context,
+	keys channel.Keys,
+) func(g Gomega, times telem.Series, samples ...telem.Series) {
 	GinkgoHelper()
-	ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float64T}
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return channelSvc.NewWriter(tx).Create(ctx, &ch)
-	})).To(Succeed())
-	return ch
+	// A calculation takes the clock of the stored channel that it reads.
+	input := createChannels(ctx, telem.Float64T)[0]
+	source := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+		Keys:           channel.Keys{input.Key()},
+		Start:          telem.SecondTS,
+		ControlSubject: testSubject,
+	}))
+	clock := source.Clocks()[input.Key()]
+	Expect(source.Close()).To(Succeed())
+	w := MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+		Keys:           keys,
+		Start:          telem.SecondTS,
+		ControlSubject: testSubject,
+		Aligned:        new(true),
+	}))
+	at := telem.NewAlignment(1, 0)
+	return func(g Gomega, times telem.Series, samples ...telem.Series) {
+		GinkgoHelper()
+		var (
+			fr   frame.Frame
+			size = times.Len()
+		)
+		times.Clock, times.Alignment = uint32(clock), at
+		fr = fr.Append(clock, times)
+		for i, s := range samples {
+			s.Clock, s.Alignment = uint32(clock), at
+			fr = fr.Append(keys[i], s)
+			size = max(size, s.Len())
+		}
+		at = at.AddSamples(uint32(size))
+		g.Expect(w.Write(fr)).To(BeTrue())
+	}
 }
 
 func createVirtual(ctx context.Context, dt telem.DataType) channel.Channel {

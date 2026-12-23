@@ -7,7 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import re
 from typing import Literal
 
 import numpy as np
@@ -17,7 +16,7 @@ import pytest
 import synnax as sy
 from alamos import NOOP
 from synnax.framer import Deleter
-from tests.channel import create_indexed, create_stored
+from tests.channel import create_stored
 from x.telem import seconds_linspace
 
 
@@ -78,39 +77,6 @@ class TestDeleter:
                         )
                     ),
                 )
-
-    def test_delete_index_alone(self, client: sy.Synnax) -> None:
-        """Should refuse to delete the stamps of an index that an older client made
-        while a channel on it keeps its samples."""
-        ch1, ch2 = create_indexed(client, sy.DataType.FLOAT32)
-        timestamps = [
-            sy.Timestamp(0),
-            sy.Timestamp(1 * sy.TimeSpan.SECOND),
-            sy.Timestamp(2 * sy.TimeSpan.SECOND),
-            sy.Timestamp(3 * sy.TimeSpan.SECOND),
-            sy.Timestamp(4 * sy.TimeSpan.SECOND),
-        ]
-        client.write(
-            0,
-            {
-                ch1.key: np.array(timestamps),
-                ch2.key: np.array([0, 1, 2, 3, 4], dtype=np.float32),
-            },
-        )
-
-        with pytest.raises(
-            sy.Error,
-            match=rf'channel "{re.escape(ch1.name)}": cannot delete the index'
-            rf'.*channel "{re.escape(ch2.name)}": depends on the index',
-        ):
-            client.delete(
-                [ch1.key],
-                sy.TimeRange(
-                    sy.Timestamp(1 * sy.TimeSpan.SECOND).range(
-                        sy.Timestamp(2 * sy.TimeSpan.SECOND)
-                    )
-                ),
-            )
 
 
 @pytest.mark.framer
