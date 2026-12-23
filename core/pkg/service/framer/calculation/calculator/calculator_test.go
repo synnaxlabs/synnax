@@ -818,9 +818,9 @@ var _ = Describe("Calculator", Ordered, func() {
 			c, calc := openLive(ctx)
 			g := calculator.Group{c}
 			sentence := fmt.Sprintf(
-				"%[1]s did not use some samples of %[2]s (%[3]d), because their times "+
-					"did not arrive. The stored data is complete. Check the writer "+
-					"that gives the times of %[2]s.",
+				"%[1]s may have left out some samples of %[2]s (%[3]d), because their "+
+					"times did not arrive. The stored data is complete. Check the "+
+					"writer that gives the times of %[2]s.",
 				calc.Name, bases[0].Name, bases[0].Key(),
 			)
 			skipped := calculator.Status{
@@ -850,6 +850,77 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(reported).To(ConsistOf(missing))
 			Expect(stepGroup(ctx, g, calc, 8, 8)).To(ConsistOf(skipped))
 			Expect(stepGroup(ctx, g, calc, 9)).To(BeEmpty())
+		})
+
+		Context("A newest sample that gave up", func() {
+			// data returns samples of base i from alignment at, with no time. Each
+			// value is its stamp in seconds.
+			data := func(i int, at uint32, values ...float32) frame.Frame {
+				ser := telem.NewSeries(values)
+				ser.Alignment = telem.NewAlignment(1, at)
+				return frame.NewUnary(bases[i].Key(), ser)
+			}
+			// times returns the times of the samples of base i from alignment at.
+			times := func(i int, at uint32, stamps ...telem.TimeStamp) frame.Frame {
+				ser := telem.NewSeriesSecondsTSV(stamps...)
+				ser.Alignment = telem.NewAlignment(1, at)
+				return frame.NewUnary(clocks[i], ser)
+			}
+			DescribeTable("Should use it once its time comes", func(
+				ctx SpecContext,
+				expected []float32,
+				steps func() []frame.Frame,
+			) {
+				c, calc := openLive(ctx)
+				var got []float32
+				for _, in := range steps() {
+					of, _ := MustSucceed2(c.Next(ctx, clocked(in), frame.Frame{}))
+					got = nil
+					for _, ser := range of.Get(calc.Key()).Series {
+						got = append(got, ser.Unmarshal[float32]()...)
+					}
+				}
+				Expect(got).To(Equal(expected))
+			},
+				Entry("and then the newer one", []float32{7}, func() []frame.Frame {
+					return []frame.Frame{
+						data(1, 0, 1).Extend(times(1, 0, 1)),
+						data(1, 1, 2),
+						times(1, 2, 3),
+						data(0, 0, 4).Extend(times(0, 0, 4)).
+							Extend(data(1, 2, 3)).Extend(times(1, 1, 2)),
+					}
+				}),
+				Entry("as the primary, and the newer one in the same step",
+					[]float32{7},
+					func() []frame.Frame {
+						return []frame.Frame{
+							data(1, 0, 3).Extend(times(1, 0, 3)),
+							data(0, 0, 1),
+							times(0, 1, 4),
+							data(0, 1, 4).Extend(times(0, 0, 1)),
+						}
+					},
+				),
+				Entry("with no newer one", []float32{6}, func() []frame.Frame {
+					return []frame.Frame{
+						data(1, 0, 1).Extend(times(1, 0, 1)),
+						data(1, 1, 2),
+						times(1, 2, 3),
+						data(0, 0, 4).Extend(times(0, 0, 4)).Extend(times(1, 1, 2)),
+					}
+				}),
+				Entry("or the newer one when its time never comes", []float32{7},
+					func() []frame.Frame {
+						return []frame.Frame{
+							data(1, 0, 1).Extend(times(1, 0, 1)),
+							data(1, 1, 2),
+							times(1, 2, 3),
+							data(0, 0, 4).Extend(times(0, 0, 4)).Extend(data(1, 2, 3)),
+						}
+					},
+				),
+			)
 		})
 
 		It("Should report nothing when an input gets its first value within 4 steps",

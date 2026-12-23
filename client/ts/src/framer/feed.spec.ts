@@ -75,10 +75,10 @@ const createClock = (): (() => TimeStamp) => {
   };
 };
 
-const raw = (keys: channel.Key[], window: Window): framer.PointsRequest => ({
+const raw = (keys: channel.Key[], window: Window): framer.PlotRequest => ({
   keys,
   window,
-  limit: { variant: "points", count: EXACT, aggregation: "min_max" },
+  limit: { variant: "plot", count: EXACT, aggregation: "min_max" },
 });
 
 const latest = (keys: channel.Key[], count = 1): framer.LatestRequest => ({

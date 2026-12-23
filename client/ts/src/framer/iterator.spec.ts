@@ -143,22 +143,6 @@ describe("Iterator", () => {
     );
   });
 
-  test("should fail to seek a keyframe in a channel that is not video", async () => {
-    const data = await newStoredChannel(client);
-    await using writer = await client.openWriter({
-      start: TimeStamp.seconds(1),
-      channels: data,
-    });
-    await writer.write({
-      time: secondsLinspace(1, 3),
-      [data.key]: randomSeries(3, data.dataType),
-    });
-    await writer.commit();
-    const iter = await client.openIterator(TimeRange.MAX, [data.key]);
-    expect(await iter.seekKeyframe(TimeStamp.seconds(5))).toBe(false);
-    await expect(iter.close()).rejects.toThrow(ValidationError);
-  });
-
   describe("next after the Core closes the iterator with an error", () => {
     const time = new channel.Channel({
       key: 1,

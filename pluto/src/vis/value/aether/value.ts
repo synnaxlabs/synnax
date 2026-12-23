@@ -29,6 +29,7 @@ import { theming } from "@/theming/aether";
 import type { draw2d } from "@/vis/draw2d";
 import { fade } from "@/vis/fade/aether";
 import { render } from "@/vis/render";
+import { sparkline } from "@/vis/sparkline/aether";
 import { staleness } from "@/vis/staleness/aether";
 import { RecentWidth } from "@/vis/value/aether/recentWidth";
 
@@ -39,6 +40,9 @@ const NEGATIVE_SIGN_OFFSET = 0.6;
 // Below this contrast against the background a color is illegible and gets swapped for
 // a legible gray.
 const MIN_LEGIBLE_CONTRAST = 1.5;
+
+// The most space between the room of a text at the top or bottom and the edge there.
+const MAX_TEXT_INSET = 5;
 
 const NOOP_COLOR_SOURCE_TYPE = telem.noopColorSourceSpec.type;
 
@@ -82,6 +86,9 @@ const valueState = staleness.stateZ.extend({
       sample: telem.numberSourceSpecZ.optional(),
     })
     .optional(),
+  // sparkline draws the recent samples of the value beside it or behind it. It takes no
+  // group.
+  sparkline: sparkline.stateZ.optional(),
   // groupWidth is the width that a group asks its host for.
   groupWidth: z.number().optional(),
 });
@@ -150,6 +157,7 @@ interface Layout extends render.BoxedLayout {
     radius?: border.CrudeRadius;
   } | null;
   clip: { region: box.Box; radius?: border.CrudeRadius } | null;
+  sparkline: sparkline.Layout | null;
   /** The width that the value asks main for after this frame. */
   width: number;
   groupWidth?: number;
@@ -194,6 +202,7 @@ interface InternalState {
   // The room that recent numbers took on each side of their decimals.
   recentWhole: RecentWidth;
   recentExponent: RecentWidth;
+  sparkline?: sparkline.Sparkline;
   // Lays the group out again when a held width expires, as data may have stopped.
   release?: ReturnType<typeof setTimeout>;
 }
@@ -247,6 +256,13 @@ export class Value
     i.stopListeningBackground = i.backgroundTelem.onChange(() =>
       i.requestRender("data"),
     );
+    if (this.state.sparkline == null) {
+      i.sparkline?.cleanup();
+      i.sparkline = undefined;
+    } else {
+      i.sparkline ??= new sparkline.Sparkline();
+      i.sparkline.update(ctx, this.state.sparkline, () => i.requestRender("data"));
+    }
     i.requestRender("layout");
   }
 
@@ -259,6 +275,7 @@ export class Value
     i.telem.cleanup?.();
     i.sample.cleanup?.();
     i.backgroundTelem.cleanup?.();
+    i.sparkline?.cleanup();
     i.requestRender("layout");
   }
 
@@ -400,10 +417,20 @@ export class Value
         fontHeight,
       );
     const offset = { ...xy.ZERO };
+    // The side of the text holds a negative sign.
+    const side = 6 + fontHeight * 0.75;
     if (group != null) offset.x = group.x;
-    else if (location.x === "left") offset.x = 6 + fontHeight * 0.75;
+    else if (location.x === "left") offset.x = side;
     else if (location.x === "center") offset.x = box.width(b) / 2 - dims.width / 2;
-    if (location.y === "center") offset.y = box.height(b) / 2 + dims.height / 2;
+    else offset.x = box.width(b) - dims.width - side;
+    const height = box.height(b);
+    // The room of the text above and below its digits. A box with less centers it.
+    const room = fontHeight + theme.sizes.base * 2;
+    const middle = Math.min(MAX_TEXT_INSET, (height - room) / 2) + room / 2;
+    if (location.y === "top") offset.y = middle;
+    else if (location.y === "bottom") offset.y = height - middle;
+    else offset.y = height / 2;
+    offset.y += dims.height / 2;
     const background: Layout["background"] =
       this.state.backgroundTelem.type === NOOP_COLOR_SOURCE_TYPE
         ? null
@@ -416,9 +443,19 @@ export class Value
     const clip = this.state.clip
       ? { region: b, radius: this.state.borderRadius }
       : null;
+    const plot = this.internal.sparkline?.layout({
+      box: b,
+      number: { width, height: room },
+      location,
+      precision: this.state.precision,
+      notation: this.state.notation,
+      pixel: 1 / renderCtx.dpr,
+    });
     return {
       box: viewportScale.box(
-        this.drawnBox(text, negative, position, fontHeight, background, clip),
+        plot != null
+          ? b
+          : this.drawnBox(text, negative, position, fontHeight, background, clip),
       ),
       transform: viewportScale,
       text,
@@ -428,6 +465,7 @@ export class Value
       color: empty ? theme.colors.gray.l9 : this.getTextColor(),
       background,
       clip,
+      sparkline: plot ?? null,
       width,
       groupWidth: group?.groupWidth,
     };
@@ -487,6 +525,14 @@ export class Value
       );
       release?.();
     }
+    if (layout.sparkline != null)
+      this.internal.sparkline?.draw(
+        canvas,
+        layout.sparkline,
+        this.state.box,
+        this.internal.fade.opacity,
+        this.state.stale,
+      );
     canvas.fillStyle = color.hex(fade.ink(layout.color, this.state.faded));
     // A negative sign draws apart from the digits, so the first digit stays in place
     // for any sign.

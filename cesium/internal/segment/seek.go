@@ -164,24 +164,7 @@ func (s *Committed) seekBlock(
 	pos uint32,
 	n int64,
 ) (int64, uint32, error) {
-	// first returns the first full block whose first_pos passes ok, or n.
-	first := func(ok func(firstPos uint32) bool) (int64, error) {
-		lo, hi := int64(0), n
-		for lo < hi {
-			mid := lo + (hi-lo)/2
-			firstPos, _, err := s.trailerAt(r, buf, mid)
-			if err != nil {
-				return 0, err
-			}
-			if ok(firstPos) {
-				hi = mid
-			} else {
-				lo = mid + 1
-			}
-		}
-		return lo, nil
-	}
-	after, err := first(func(fp uint32) bool { return fp > pos })
+	after, err := s.firstPast(r, buf, pos, n)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -198,9 +181,11 @@ func (s *Committed) seekBlock(
 	}
 	// A sample spans the block, so start at the last start of the block before the run
 	// of blocks with no start.
-	run, err := first(func(p uint32) bool { return p >= fp })
-	if err != nil {
-		return 0, 0, err
+	var run int64
+	if fp > 0 {
+		if run, err = s.firstPast(r, buf, fp-1, after); err != nil {
+			return 0, 0, err
+		}
 	}
 	if run == 0 {
 		return 0, 0, errors.Wrap(place.ErrCorrupt, "segment block 0 starts no sample")
@@ -213,6 +198,57 @@ func (s *Committed) seekBlock(
 			"sample, but the block after it counts more", run-1)
 	}
 	return (run-1)*BlockSize + int64(off), fp, nil
+}
+
+// maxGuesses is the most trailers that firstPast picks by a guess. It bounds the reads
+// that guesses can waste in a segment of uneven sample sizes.
+const maxGuesses = 3
+
+// firstPast returns the first of the n full blocks whose first_pos is past pos, or n.
+// n is at least 1. firstPast guesses the block from the counts of the trailers that it
+// read, as if the samples between them had one size. It halves the blocks that are left
+// after a guess that did not, and once it made maxGuesses.
+func (s *Committed) firstPast(
+	r io.ReaderAt,
+	buf []byte,
+	pos uint32,
+	n int64,
+) (int64, error) {
+	hi := n - 1
+	hiPos, _, err := s.trailerAt(r, buf, hi)
+	if err != nil {
+		return 0, err
+	}
+	if hiPos <= pos {
+		return n, nil
+	}
+	// Block below has first_pos belowPos, at most pos. Block hi has hiPos, past pos. No
+	// sample comes before block 0, so below starts there with no read.
+	var (
+		lo, below int64
+		belowPos  uint32
+	)
+	guesses, halved := 0, true
+	for lo < hi {
+		left := hi - lo
+		at := lo + left/2
+		if halved && guesses < maxGuesses {
+			ahead := int64(pos-belowPos) * (hi - below) / int64(hiPos-belowPos)
+			at = min(below+ahead+1, hi-1)
+			guesses++
+		}
+		firstPos, _, err := s.trailerAt(r, buf, at)
+		if err != nil {
+			return 0, err
+		}
+		if firstPos > pos {
+			hi, hiPos = at, firstPos
+		} else {
+			lo, below, belowPos = at+1, at, firstPos
+		}
+		halved = 2*(hi-lo) <= left
+	}
+	return hi, nil
 }
 
 // trailerAt reads and checks the trailer of full block b into buf, and returns its

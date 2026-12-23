@@ -413,15 +413,16 @@ func (s *synnaxService) fail(err error) (bool, uint32) {
 }
 
 // Run runs Synnax as a Windows Service.
-func Run() error {
+func Run() (err error) {
 	viper.SetConfigFile(ConfigPath())
-	if err := viper.ReadInConfig(); err != nil {
+	if err = viper.ReadInConfig(); err != nil {
 		return errors.Wrap(err, "failed to read service configuration")
 	}
-	ins, err := cmdinst.Configure()
+	ins, closeLog, err := cmdinst.Configure()
 	if err != nil {
 		return err
 	}
+	defer func() { err = errors.Combine(err, closeLog()) }()
 	return svc.Run(name, &synnaxService{ins: ins})
 }
 

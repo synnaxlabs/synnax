@@ -191,7 +191,7 @@ void State::ingest(const x::telem::Frame &frame) {
         buffer.ingested++;
         if (digested) this->most = std::max(this->most, ++buffer.added + buffer.ready);
     }
-    if (this->brought) this->find_ready();
+    this->find_ready();
 }
 
 void State::add_time(const types::ChannelKey clock, Series time) {
@@ -201,15 +201,21 @@ void State::add_time(const types::ChannelKey clock, Series time) {
 }
 
 void State::find_ready() {
-    for (auto *buffer: this->waiting) {
-        for (auto &b: std::span(buffer->series).first(buffer->waits)) {
+    const auto count = [this](Buffer &buffer, const size_t n) {
+        const auto before = buffer.ready;
+        for (auto &b: std::span(buffer.series).first(n)) {
             if (b.time != nullptr) continue;
             b.time = this->held_time(*b.data);
-            if (b.time != nullptr) buffer->ready++;
+            if (b.time != nullptr) buffer.ready++;
         }
-        if (buffer->ready > 0)
-            this->most = std::max(this->most, buffer->added + buffer->ready);
-    }
+        if (buffer.ready > before)
+            this->most = std::max(this->most, buffer.added + buffer.ready);
+    };
+    if (this->brought)
+        for (auto *buffer: this->waiting)
+            count(*buffer, buffer->waits);
+    for (auto *buffer: this->late)
+        count(*buffer, 1);
 }
 
 std::vector<Skip> State::take_skips() {
@@ -806,12 +812,14 @@ void State::clear_reads(const x::telem::Timestamp now) {
     this->most = 0;
     this->joins = false;
     this->waiting.clear();
+    this->late.clear();
     for (auto &clock: this->clocks | std::views::values)
         clock.used = false;
     // Whether a clock can hold an awaited span that no series waits for.
     auto stale = this->brought;
     for (auto &[key, buf]: this->reads) {
         buf.added = 0;
+        buf.ready = 0;
         if (buf.series.empty()) continue;
         auto &last = buf.series.back();
         if (last.data->clock != 0)
@@ -877,7 +885,6 @@ bool State::settle(const types::ChannelKey key, Buffer &buf) {
     }
     buf.wait_bytes = bytes;
     buf.waits = n - start;
-    buf.ready = 0;
     if (skipped && !buf.skipped) {
         buf.skipped = true;
         const auto name = this->names.find(key);
@@ -896,6 +903,10 @@ bool State::settle(const types::ChannelKey key, Buffer &buf) {
         buf.series.begin(),
         buf.series.begin() + static_cast<std::ptrdiff_t>(kept)
     );
+    const auto &newest = buf.series.back();
+    if (start == n && newest.data->clock != 0 && newest.time == nullptr &&
+        this->data_types.contains(key))
+        this->late.push_back(&buf);
     return start > 0 && old > 0;
 }
 
@@ -999,6 +1010,7 @@ void State::reset() {
     }
     this->clocks.clear();
     this->waiting.clear();
+    this->late.clear();
     this->wait_bytes = 0;
     this->brought = false;
     this->skips.clear();

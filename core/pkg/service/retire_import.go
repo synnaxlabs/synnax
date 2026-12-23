@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -54,6 +55,7 @@ var lastV062 = map[string]imex.Version{
 // indexImport takes the channel links of a v0.62 file off the index channels that the
 // upgrade removed.
 type indexImport struct {
+	ins          alamos.Instrumentation
 	framer       *framer.Service
 	channels     *channel.Service
 	calculations *calculation.Service
@@ -400,7 +402,7 @@ func (i indexImport) channel(
 	for n, user := range users {
 		u := retired.User{Key: user.Key(), Path: paths[n]}
 		if len(users) > 1 && !user.Virtual {
-			if u.Last, err = lastStamp(ctx, i.framer, u.Key); err != nil {
+			if u.Last, err = lastStamp(ctx, i.ins, i.framer, u.Key); err != nil {
 				return retired.Channel{}, err
 			}
 		}
