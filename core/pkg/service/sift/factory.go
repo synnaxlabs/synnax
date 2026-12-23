@@ -526,12 +526,12 @@ type rackUploads struct {
 func (f *Factory) claim(ctx context.Context, t task.Task) error {
 	for {
 		f.mu.Lock()
-		u, held := f.uploads[t.Rack]
-		released := f.stopping[t.Rack]
+		u, held := f.uploads[*t.Rack]
+		released := f.stopping[*t.Rack]
 		switch {
 		case !held:
-			u := openUploader(f.cfg, t.Rack)
-			f.uploads[t.Rack] = &rackUploads{task: t.Key, uploader: u, refs: 1}
+			u := openUploader(f.cfg, *t.Rack)
+			f.uploads[*t.Rack] = &rackUploads{task: t.Key, uploader: u, refs: 1}
 			f.addLocked(u)
 			f.mu.Unlock()
 			return nil
@@ -557,9 +557,9 @@ func (f *Factory) claim(ctx context.Context, t task.Task) error {
 func (f *Factory) releasing(t task.Task) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	u, ok := f.uploads[t.Rack]
-	if ok && u.task == t.Key && u.refs == 1 && f.stopping[t.Rack] == nil {
-		f.stopping[t.Rack] = make(chan struct{})
+	u, ok := f.uploads[*t.Rack]
+	if ok && u.task == t.Key && u.refs == 1 && f.stopping[*t.Rack] == nil {
+		f.stopping[*t.Rack] = make(chan struct{})
 	}
 }
 
@@ -568,27 +568,27 @@ func (f *Factory) releasing(t task.Task) {
 // uploader only after the old one saves its progress.
 func (f *Factory) release(t task.Task) {
 	f.mu.Lock()
-	u, ok := f.uploads[t.Rack]
+	u, ok := f.uploads[*t.Rack]
 	if !ok || u.task != t.Key {
 		f.mu.Unlock()
 		return
 	}
 	u.refs--
 	if u.refs > 0 {
-		f.unblock(t.Rack)
+		f.unblock(*t.Rack)
 		f.mu.Unlock()
 		return
 	}
-	if f.stopping[t.Rack] == nil {
-		f.stopping[t.Rack] = make(chan struct{})
+	if f.stopping[*t.Rack] == nil {
+		f.stopping[*t.Rack] = make(chan struct{})
 	}
 	f.mu.Unlock()
 	// Close waits for Sift to confirm each upload in flight.
 	u.uploader.Close()
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	delete(f.uploads, t.Rack)
-	f.unblock(t.Rack)
+	delete(f.uploads, *t.Rack)
+	f.unblock(*t.Rack)
 }
 
 // unblock wakes each claim that waits for the rack rk. f.mu must be held.
@@ -649,11 +649,11 @@ func (f *Factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 		environment.StatusDetails,
 	]{
 		Instrumentation:    f.cfg.Child("scan"),
-		Scanner:            scanner{cfg: f.cfg, rack: t.Rack},
+		Scanner:            scanner{cfg: f.cfg, rack: *t.Rack},
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,
 		Channel:            f.cfg.Channel,
-		Resources:          environmentResources(f.cfg.Environments, t.Rack),
+		Resources:          environmentResources(f.cfg.Environments, *t.Rack),
 		ReachableMessage:   "Connected to Sift",
 		UnreachableMessage: "Failed to connect to Sift",
 		Task:               t,

@@ -13,6 +13,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { LabJack } from "@/feature/labjack";
+import { Task } from "@/platform/task";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
@@ -231,59 +232,110 @@ describe("LabJack.Device properties with typed devices", async () => {
     expect(ports.analogOutput).toEqual({});
   });
 
-  it("should take back a channel whose name exists with the same index", async () => {
+  const createPort = async (name: string, defaultName: string, properties = NONE) =>
+    await Task.withNewChannels(
+      client,
+      async (create) =>
+        await LabJack.Device.createChannels(
+          client,
+          create,
+          [{ name, defaultName, dataType: "float32" }],
+          properties,
+        ),
+    );
+
+  it("should create a channel with no index", async () => {
+    const name = uniqueName("labjack_port");
+    const [{ key }] = await createPort("", name);
+    const ch = await client.channels.retrieve(key);
+    expect([ch.isIndex, ch.index, ch.virtual]).toEqual([false, 0, false]);
+  });
+
+  it("should take back a channel that has the default name", async () => {
+    const name = uniqueName("labjack_port");
+    const [first] = await createPort("", name);
+    const [again] = await createPort("", name);
+    expect(again.key).toBe(first.key);
+  });
+
+  it("should take back a channel on an index that has the default name", async () => {
     const index = await createChannel(true);
     const name = uniqueName("labjack_port");
-    const [first] = await LabJack.Device.createChannels(
-      client,
-      [{ name, dataType: "float32", index }],
-      NONE,
-    );
-    const [again] = await LabJack.Device.createChannels(
-      client,
-      [{ name, dataType: "float32", index }],
-      NONE,
-    );
-    expect(again.key).toBe(first.key);
+    const old = await client.channels.create({ name, dataType: "float32", index });
+    const [again] = await createPort("", name);
+    expect(again.key).toBe(old.key);
   });
 
-  it("should take back an index channel whose name exists", async () => {
-    const name = uniqueName("labjack_time");
-    const index = { name, dataType: "timestamp", isIndex: true };
-    const [first] = await LabJack.Device.createChannels(client, [index], NONE);
-    const [again] = await LabJack.Device.createChannels(client, [index], NONE);
-    expect(again.key).toBe(first.key);
-  });
-
-  it("should refuse a name that exists with another index", async () => {
+  it("should refuse a name that the user gave when a channel has it", async () => {
     const name = uniqueName("labjack_port");
-    const [a, b] = await Promise.all([0, 1].map(() => createChannel(true)));
-    await LabJack.Device.createChannels(
-      client,
-      [{ name, dataType: "float32", index: a }],
-      NONE,
-    );
-    await expect(
-      LabJack.Device.createChannels(
-        client,
-        [{ name, dataType: "float32", index: b }],
-        NONE,
-      ),
-    ).rejects.toThrow(`Channel ${name} already exists`);
+    await createPort("", name);
+    await expect(createPort(name, uniqueName("labjack_port"))).rejects.toThrow(name);
   });
 
   it("should refuse a channel that another port holds", async () => {
-    const index = await createChannel(true);
     const name = uniqueName("labjack_port");
-    const ch = { name, dataType: "float32", index };
-    const [first] = await LabJack.Device.createChannels(client, [ch], NONE);
-    const mapped = {
-      ...NONE,
-      AI: { channels: { AIN0: first.key } },
-    };
-    await expect(LabJack.Device.createChannels(client, [ch], mapped)).rejects.toThrow(
+    const [first] = await createPort("", name);
+    const mapped = { ...NONE, AI: { channels: { AIN0: first.key } } };
+    await expect(createPort("", name, mapped)).rejects.toThrow(
       `Channel ${name} already belongs to another port`,
     );
+  });
+
+  it("should refuse a default name whose channel another device holds", async () => {
+    const other = await create();
+    const { properties } = await LabJack.Device.retrieveTarget(client, other.key);
+    const name = uniqueName("labjack_port");
+    const [{ key }] = await createPort("", name);
+    await LabJack.Device.writeProperties(client, other.key, properties, {
+      ...properties,
+      AI: { channels: { AIN0: key } },
+    });
+    await expect(createPort("", name)).rejects.toThrow(
+      `Channel ${name} already belongs to the device ${other.name}. Give this port ` +
+        "another channel name, or change the identifier of one device.",
+    );
+  });
+
+  it("should create no channel when another port holds one of the names", async () => {
+    const [free, held] = [uniqueName("labjack_port"), uniqueName("labjack_port")];
+    const [{ key }] = await createPort("", held);
+    const mapped = { ...NONE, AI: { channels: { AIN0: key } } };
+    await expect(
+      LabJack.Device.createChannels(
+        client,
+        async (channels) => await client.channels.create(channels),
+        [free, held].map((defaultName) => ({
+          name: "",
+          defaultName,
+          dataType: "float32",
+        })),
+        mapped,
+      ),
+    ).rejects.toThrow(`Channel ${held} already belongs to another port`);
+    expect(await client.channels.retrieve({ where: { name: { eq: free } } })).toEqual(
+      [],
+    );
+  });
+
+  it("should return kept and new channels in the order of the ports", async () => {
+    const names = [1, 2, 3].map(() => uniqueName("labjack_port"));
+    const [kept] = await createPort("", names[1]);
+    const made = await Task.withNewChannels(
+      client,
+      async (create) =>
+        await LabJack.Device.createChannels(
+          client,
+          create,
+          names.map((name, i) => ({
+            name: i === 2 ? name : "",
+            defaultName: name,
+            dataType: "float32",
+          })),
+          NONE,
+        ),
+    );
+    expect(made.map(({ name }) => name)).toEqual(names);
+    expect(made[1].key).toBe(kept.key);
   });
 
   it("should read the properties of a typed device in a hook", async () => {

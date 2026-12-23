@@ -204,6 +204,59 @@ describe("Schematic.Node.showsReadout", () => {
   });
 });
 
+describe("Schematic.Node.itemsOf", () => {
+  const specOf: Node.SpecOf = () => undefined;
+  const itemsOf = (input: object): string[] =>
+    Node.itemsOf(
+      schematic.symbolNodeConfigZ.parse({
+        variant: "symbol",
+        spec: { type: "builtin", name: "valve" },
+        ...input,
+      }),
+      specOf,
+    ).map(({ itemKey, location }) => `${itemKey} ${location}`);
+  const states = [{ key: "active", source: { type: "channel", key: 7 } }];
+
+  it("should give the label and a readout that has a channel", () => {
+    expect(itemsOf({ states })).toEqual(["label top", "readout bottom"]);
+  });
+
+  it("should start the readout away from the actuator", () => {
+    expect(itemsOf({ states, orientation: "top" })).toEqual([
+      "label top",
+      "readout right",
+    ]);
+  });
+
+  it.each([
+    ["a readout with no channel", {}, ["label top"]],
+    ["a hidden readout", { states, readout: { hidden: true } }, ["label top"]],
+    ["a hidden label", { states, label: { hidden: true } }, ["readout bottom"]],
+  ])("should leave out %s", (_, input, expected) => {
+    expect(itemsOf(input)).toEqual(expected);
+  });
+
+  it("should give the control chip once a command has a channel", () => {
+    const keysOf = (input: object) => {
+      const config = createSetpoint(input);
+      if (!Node.isLabeled(config)) throw new Error("the setpoint has no label");
+      return Node.itemsOf(config, specOf).map((i) => i.itemKey);
+    };
+    expect(keysOf({})).toEqual(["label"]);
+    expect(keysOf({ commandChannel: 9 })).toEqual(["label", "control"]);
+    expect(keysOf({ commandChannel: 9, control: { hidden: true } })).toEqual(["label"]);
+  });
+
+  it.each(["button", "off_page_reference", "text_box"] as const)(
+    "should leave out the label of a %s, which is its face",
+    (variant) => {
+      const config = schematic.nodeConfigZ.parse({ variant });
+      if (!Node.isLabeled(config)) throw new Error(`the ${variant} has no label`);
+      expect(Node.itemsOf(config, specOf).map((i) => i.itemKey)).not.toContain("label");
+    },
+  );
+});
+
 describe("Schematic.Node.withReadoutShown", () => {
   const specOf: Node.SpecOf = () => undefined;
 

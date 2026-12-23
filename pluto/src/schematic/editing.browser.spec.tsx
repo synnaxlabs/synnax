@@ -6412,6 +6412,50 @@ describe("Schematic editing", () => {
     });
   });
 
+  describe("places", () => {
+    it("should move a name to another side, and back in one undo", async () => {
+      const s = await renderSchematic(
+        [
+          { ...valve("a", { x: 100, y: 100 }), name: "Inlet" },
+          { ...valve("b", { x: 400, y: 100 }), name: "Outlet" },
+        ],
+        [],
+        ["a"],
+      );
+      const placesOf = async (key: string): Promise<schematic.Places | undefined> => {
+        const config = (await s.stored()).nodes.find((n) => n.key === key)?.config;
+        if (config == null || !Schematic.Node.isLabeled(config)) return undefined;
+        return config.places;
+      };
+      const label = await waitFor(() =>
+        query('.react-flow__node[data-id="a"] [data-grid-item="label"]'),
+      );
+      const { x, y } = box.center(box.construct(label));
+      // Synthetic events have no pointer for the browser to capture.
+      label.setPointerCapture = vi.fn();
+      const at = { pointerId: 1, clientX: x, clientY: y + 120 };
+      fireEvent.pointerDown(label, {
+        ...at,
+        clientY: y,
+        button: 0,
+        isPrimary: true,
+      });
+      fireEvent.pointerMove(label, at);
+      await act(frame);
+      fireEvent.pointerUp(label, at);
+      await waitFor(async () =>
+        expect((await placesOf("a"))?.items).toMatchObject([
+          { item: "label", side: "bottom" },
+        ]),
+      );
+      expect((await placesOf("b"))?.items).toEqual([]);
+      s.undo();
+      await waitFor(async () =>
+        expect(await placesOf("a")).toEqual({ items: [], sides: [] }),
+      );
+    });
+  });
+
   describe("flip", () => {
     it("should flip a valve in place, keep its line where it was, and undo in one step", async () => {
       const s = await renderSchematic(

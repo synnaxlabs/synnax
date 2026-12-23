@@ -24,6 +24,7 @@ cc_library(
         "arc.h",
         "blocked.h",
         "calculator.h",
+        "late.h",
         "task.h",
     ],
     visibility = ["//visibility:public"],
@@ -37,6 +38,7 @@ cc_library(
         "//client/cpp/arc",
         "//client/cpp/arc/task",
         "//client/cpp/errors",
+        "//client/cpp/framer",
         "//client/cpp/rack",
         "//client/cpp/task",
         "//driver/arc/program",
@@ -64,6 +66,18 @@ cc_test(
         "//driver/arc",
         "//driver/control",
         "//x/cpp/control",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "late_test",
+    srcs = ["late_test.cpp"],
+    deps = [
+        "//client/cpp/framer",
+        "//driver/arc",
+        "//driver/common",
+        "//x/cpp/telem",
         "@googletest//:gtest_main",
     ],
 )

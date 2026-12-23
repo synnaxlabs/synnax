@@ -22,12 +22,13 @@ heater, and TC1 is in room air.
 from collections.abc import Sequence
 
 import synnax as sy
+from framework.utils import create_channel
 from tests.driver.ni_task import (
     NIAnalogReadTaskCase,
     NIDigitalReadTaskCase,
     NIDigitalWriteTaskCase,
 )
-from tests.driver.task import create_channel, create_index, send_and_verify_commands
+from tests.driver.task import send_and_verify_commands
 from tests.hitl import temperature
 from tests.hitl.loopback import open_loopback, run_loopback
 from x import spatial
@@ -50,8 +51,6 @@ _HEAT_TIMEOUT = 60 * sy.TimeSpan.SECOND
 def _create_outputs(
     client: sy.Synnax, device: sy.ni.device.Device, lines: Sequence[int]
 ) -> list[sy.ni.DOChannel]:
-    cmd_idx = create_index(client, "hitl_cdaq_do_cmd_time")
-    state_idx = create_index(client, "hitl_cdaq_do_state_time")
     return [
         sy.ni.DOChannel(
             device=device.key,
@@ -59,14 +58,12 @@ def _create_outputs(
                 client,
                 name=f"hitl_cdaq_do_cmd_{line}",
                 data_type=sy.DataType.UINT8,
-                index=cmd_idx.key,
-            ),
+            ).key,
             state_channel=create_channel(
                 client,
                 name=f"hitl_cdaq_do_state_{line}",
                 data_type=sy.DataType.UINT8,
-                index=state_idx.key,
-            ),
+            ).key,
             port=1,
             line=line,
         )
@@ -89,7 +86,6 @@ class CDAQDigitalRead(NIDigitalReadTaskCase):
     def create_channels(
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.DIChannel]:
-        idx = create_index(client, "hitl_cdaq_di_time")
         return [
             sy.ni.DIChannel(
                 device=devices[LOCATION].key,
@@ -99,8 +95,7 @@ class CDAQDigitalRead(NIDigitalReadTaskCase):
                     client,
                     name=f"hitl_cdaq_di_{line}",
                     data_type=sy.DataType.UINT8,
-                    index=idx.key,
-                ),
+                ).key,
             )
             for line in _LINES
         ]
@@ -179,7 +174,6 @@ class CDAQThermocoupleRead(NIAnalogReadTaskCase):
     def create_channels(
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AIChannel]:
-        idx = create_index(client, "hitl_cdaq_tc_time")
         return [
             sy.ni.AIThermocoupleChannel(
                 device=devices[TC_LOCATION].key,
@@ -188,8 +182,7 @@ class CDAQThermocoupleRead(NIAnalogReadTaskCase):
                     client,
                     name=f"hitl_cdaq_tc_{port}",
                     data_type=sy.DataType.FLOAT32,
-                    index=idx.key,
-                ),
+                ).key,
                 thermocouple_type="K",
                 range=spatial.ClosedBounds(lower=0, upper=100),
             )

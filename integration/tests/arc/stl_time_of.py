@@ -8,7 +8,12 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
-from framework.utils import create_indexed_pair, create_virtual_channels, hold
+from framework.utils import (
+    create_channel,
+    create_channels,
+    create_virtual_channels,
+    hold,
+)
 from tests.arc.arc import ArcCase
 from x import random_name
 
@@ -24,7 +29,7 @@ LATE_READ = 3 * SECOND
 class StlTimeOf(ArcCase):
     """time.of gives the stamps of a channel's samples.
 
-    - The flow form writes the stamp of each sample of an indexed channel.
+    - The flow form writes the stamp of each sample of a stored channel.
     - A function body writes the stamp of the sample that a read of the channel gives.
     - A virtual channel gives the stamps of its arrival, also to a function that another
       channel starts later.
@@ -68,9 +73,14 @@ func write_held() {{
             self.virtual_out,
             self.held_out,
         ]
-        create_indexed_pair(self.client, self.pressure, data_type=sy.DataType.FLOAT64)
-        for name in (self.flow_out, self.fn_out):
-            create_indexed_pair(self.client, name, data_type=sy.DataType.TIMESTAMP)
+        create_channel(self.client, self.pressure, data_type=sy.DataType.FLOAT64)
+        create_channels(
+            self.client,
+            [
+                (self.flow_out, sy.DataType.TIMESTAMP),
+                (self.fn_out, sy.DataType.TIMESTAMP),
+            ],
+        )
         create_virtual_channels(
             self.client,
             [
@@ -141,10 +151,10 @@ func write_held() {{
         stamps = [start + i * SECOND for i in range(len(VALUES))]
         with self.client.open_writer(
             start=stamps[0],
-            channels=[f"{self.pressure}_time", self.pressure],
+            channels=[self.pressure],
             enable_auto_commit=True,
         ) as w:
-            w.write({f"{self.pressure}_time": stamps, self.pressure: VALUES})
+            w.write({"time": stamps, self.pressure: VALUES})
         self._verify_flow(since, stamps)
         self._verify_body(since, stamps)
         self._verify_virtual()

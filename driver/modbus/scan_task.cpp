@@ -60,7 +60,7 @@ common::ScannerConfig Scanner::config() const {
 
 x::errors::Error Scanner::scan(const common::ScannerContext &) {
     auto [servers, err] = this->ctx->client->modbus.servers.retrieve(
-        srv::Where{.rack = this->task.rack}
+        srv::Where{.rack = this->task.rack.value()}
     );
     if (err) return err;
     auto statuses = this->check(servers);
@@ -123,7 +123,7 @@ x::errors::Error Scanner::set_statuses(std::vector<srv::Status> &statuses) const
     if (statuses.empty()) return x::errors::NIL;
     // A probe can take a full timeout, so a server may move or go away first.
     auto [current, err] = this->ctx->client->modbus.servers.retrieve(
-        srv::Where{.rack = this->task.rack}
+        srv::Where{.rack = this->task.rack.value()}
     );
     if (err) return err;
     return common::set_server_statuses(this->ctx->client->statuses, current, statuses);

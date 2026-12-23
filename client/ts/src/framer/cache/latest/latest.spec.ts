@@ -955,6 +955,97 @@ describe("Latest", () => {
       }
     });
 
+    it.each([
+      ["a higher number", 5n << 32n, 9n << 32n],
+      ["a lower number", 9n << 32n, 5n << 32n],
+    ])("should time the samples of a writer that has %s", async (_, first, second) => {
+      const core = createCore(true);
+      const { open, close } = createLatest(core);
+      const key = core.virtual!.key;
+      const latest = open(2, undefined, key);
+      const times = () => Array.from(latest.value().time ?? []);
+      try {
+        await expect.poll(() => core.streams(key), POLL).toBe(true);
+        writeAt(core, first, 0);
+        writeAt(core, second, 1);
+        await expect.poll(() => latest.value().series.length, POLL).toBe(2);
+        expect(times()).toEqual([0, 1].map((i) => stampAt(i).valueOf()));
+        [2, 3].forEach((i) => writeAt(core, second + BigInt(i), i));
+        await expect.poll(() => latest.timeAt(first), POLL).toBeNull();
+        expect(times()).toEqual([2, 3].map((i) => stampAt(i).valueOf()));
+      } finally {
+        latest.close();
+        await close();
+      }
+    });
+
+    // The Core numbers its writers from the start again after a restart.
+    it("should time a writer that takes the numbers of a dropped one again", async () => {
+      const core = createCore(true);
+      const { open, close } = createLatest(core);
+      const key = core.virtual!.key;
+      const latest = open(2, undefined, key);
+      const [first, second] = [5n << 32n, 9n << 32n];
+      try {
+        await expect.poll(() => core.streams(key), POLL).toBe(true);
+        writeAt(core, first + 10n, 0);
+        writeAt(core, second, 1);
+        await expect.poll(() => latest.value().series.length, POLL).toBe(2);
+        writeAt(core, first, 2);
+        await expect.poll(() => latest.timeAt(first), POLL).toEqual(stampAt(2));
+        const { series, time } = latest.value();
+        expect(series.series.map((s) => s.alignment)).toEqual([second, first]);
+        expect(Array.from(time ?? [])).toEqual([1, 2].map((i) => stampAt(i).valueOf()));
+      } finally {
+        latest.close();
+        await close();
+      }
+    });
+
+    const [first, second] = [9n << 32n, 10n << 32n];
+    const writes = (domain: bigint, count: number): bigint[] =>
+      Array.from({ length: count }, (_, i) => domain + BigInt(i));
+    it.each([
+      ["that starts again", 100, writes(first, 5), writes(first, 1)],
+      ["that passes its old samples", 100, writes(first, 5), writes(first, 8)],
+      [
+        "beside another one",
+        100,
+        [...writes(first, 3), ...writes(second, 3)],
+        [...writes(first, 2), ...writes(second, 2)],
+      ],
+      ["that drops part of the old samples", 4, writes(first, 4), writes(first, 3)],
+    ])(
+      "should keep the time of each sample over a Core restart: a writer %s",
+      async (_, count, before, after) => {
+        const core = createCore(true);
+        const { open, close } = createLatest(core);
+        const key = core.virtual!.key;
+        const latest = open(count, undefined, key);
+        const times = () => Array.from(latest.value().time ?? []);
+        const all = [...before, ...after].map((_, i) => stampAt(i).valueOf());
+        try {
+          await expect.poll(() => core.streams(key), POLL).toBe(true);
+          before.forEach((a, i) => writeAt(core, a, i));
+          await expect
+            .poll(times, POLL)
+            .toEqual(all.slice(0, before.length).slice(-count));
+          core.restart();
+          await expect.poll(() => core.streams(key), POLL).toBe(true);
+          after.forEach((a, i) => writeAt(core, a, before.length + i));
+          // A reconnect keeps the newest series of a channel that the Core does not
+          // store.
+          await expect
+            .poll(times, POLL)
+            .toEqual(all.slice(-after.length - 1).slice(-count));
+          expect(latest.timeAt(after[0])).toEqual(stampAt(before.length));
+        } finally {
+          latest.close();
+          await close();
+        }
+      },
+    );
+
     it("should keep the time of a snapshot the same object", async () => {
       const core = createCore(true);
       const { open, close } = createLatest(core);

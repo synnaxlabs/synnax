@@ -177,7 +177,11 @@ func newTask(ctx context.Context, rackKey rack.Key, typ string, cfg any) task.Ta
 	var config msgpack.EncodedJSON
 	Expect(json.Unmarshal(MustSucceed(json.Marshal(cfg)), &config)).To(Succeed())
 	t := task.Task{
-		Key: uuid.New(), Name: "rtsp-task", Type: typ, Rack: rackKey, Config: config,
+		Key:    uuid.New(),
+		Name:   "rtsp-task",
+		Type:   typ,
+		Rack:   new(rackKey),
+		Config: config,
 	}
 	Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&t).Exec(ctx, db)).
 		To(Succeed())

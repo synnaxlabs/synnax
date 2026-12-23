@@ -126,6 +126,7 @@ var _ = Describe("Groups", func() {
 			Key:    uuid.New(),
 			Name:   "group-task",
 			Type:   arctask.Type,
+			Rack:   new(testRack),
 			Config: cfg,
 		}
 		Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&svcTask).Exec(ctx, db)).

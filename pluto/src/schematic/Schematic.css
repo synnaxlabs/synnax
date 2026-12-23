@@ -185,7 +185,6 @@
             pointer-events: none !important;
 
             .pluto-grid__item:not(:empty),
-            .pluto-grid__item[data-droppable],
             .pluto-grid__rotate {
                 pointer-events: auto;
             }
