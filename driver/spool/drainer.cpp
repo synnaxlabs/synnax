@@ -399,78 +399,29 @@ std::pair<std::vector<bool>, x::errors::Error> Drainer::stored_frames(
     const std::size_t from,
     const std::size_t to
 ) const {
-    std::vector<bool> stored(to - from, false);
-    // The first time of each group of each frame, with each channel that holds it: the
-    // index of a channel of the group, or a channel of the group that has none.
-    std::vector<std::vector<std::pair<std::uint32_t, std::int64_t>>> times(to - from);
-    std::map<std::uint32_t, x::telem::TimeRange> bounds;
     if (!header.time_groups.empty())
         if (const auto err = this->find_indexes(header)) return {{}, err};
-    const auto groups = spool::group_indexes(
-        header.time_groups,
+    const auto map = group_map(reader.header, header);
+    std::vector<FrameTimes> times;
+    times.reserve(to - from);
+    for (std::size_t i = from; i < to; i++)
+        times.push_back(frame_times(header, remap(frames[i], map)));
+    return held_frames(
+        header,
+        times,
         [this](const std::uint32_t key) -> std::uint32_t {
             const auto it = this->index_of.find(key);
-            return it == this->index_of.end() || it->second == 0 ? key : it->second;
+            return it == this->index_of.end() ? 0 : it->second;
+        },
+        [this](const std::uint32_t channel, const x::telem::TimeRange bounds) {
+            return read_samples(
+                this->cfg.client->telem,
+                channel,
+                bounds,
+                this->canceler
+            );
         }
     );
-    const auto map = group_map(reader.header, header);
-    const auto first_of =
-        [](const x::telem::Series &series) -> std::optional<std::int64_t> {
-        if (series.empty() || series.data_type() != x::telem::TIMESTAMP_T)
-            return std::nullopt;
-        return series.at<std::int64_t>(0);
-    };
-    for (std::size_t i = from; i < to; i++) {
-        const auto &fr = frames[i];
-        auto &at = times[i - from];
-        for (std::size_t j = 0; j < fr.size(); j++) {
-            const auto key = fr.channels->at(j);
-            const auto pos = static_cast<std::size_t>(
-                std::ranges::find(header.channels, key) - header.channels.begin()
-            );
-            if (pos >= header.indexes.size() || header.indexes[pos] != key) continue;
-            if (const auto t = first_of(fr.series->at(j))) at.emplace_back(key, *t);
-        }
-        if (fr.times != nullptr)
-            for (const auto &t: *fr.times) {
-                const auto g = t.group < map.size() ? map[t.group] : x::telem::NO_GROUP;
-                const auto first = first_of(t.series);
-                if (g == x::telem::NO_GROUP || !first) continue;
-                for (const auto channel: groups[g])
-                    at.emplace_back(channel, *first);
-            }
-        for (const auto &[channel, t]: at) {
-            const x::telem::TimeRange span{
-                x::telem::Timestamp(t),
-                x::telem::Timestamp(t + 1)
-            };
-            const auto [it, added] = bounds.try_emplace(channel, span);
-            if (added) continue;
-            it->second.start = std::min(it->second.start, span.start);
-            it->second.end = std::max(it->second.end, span.end);
-        }
-    }
-    std::map<std::uint32_t, std::vector<x::telem::Timestamp>> samples;
-    for (const auto &[channel, range]: bounds) {
-        auto [found, err] = read_samples(
-            this->cfg.client->telem,
-            channel,
-            range,
-            this->canceler
-        );
-        if (err) return {{}, err};
-        samples[channel] = std::move(found);
-    }
-    for (std::size_t i = 0; i < times.size(); i++)
-        stored[i] = !times[i].empty() &&
-                    std::ranges::all_of(times[i], [&](const auto &channel_time) {
-                        const auto &[channel, t] = channel_time;
-                        return std::ranges::binary_search(
-                            samples[channel],
-                            x::telem::Timestamp(t)
-                        );
-                    });
-    return {std::move(stored), x::errors::NIL};
 }
 
 x::errors::Error Drainer::write_frames(

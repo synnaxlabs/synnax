@@ -223,10 +223,8 @@ class Drainer {
         std::size_t from,
         std::size_t to
     ) const;
-    /// @returns for each frame of frames from from to to, true when the Core stores
-    /// a sample at the first time of each group of the frame, as for a frame that a
-    /// live writer sent: on each index of the group, and on each channel of the group
-    /// with no index. It reads each of those channels once.
+    /// @returns for each frame of frames from from to to, true when the Core holds it,
+    /// as held_frames gives it, as for a frame that a live writer sent.
     [[nodiscard]] std::pair<std::vector<bool>, x::errors::Error> stored_frames(
         const Header &header,
         const Reader &reader,

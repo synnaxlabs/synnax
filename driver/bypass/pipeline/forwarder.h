@@ -15,7 +15,6 @@
 #include <condition_variable>
 #include <deque>
 #include <functional>
-#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
@@ -2255,41 +2254,19 @@ class Forwarder {
         std::optional<x::telem::Timestamp> start;
         /// @brief the read offset after the frame.
         std::uint64_t end = 0;
-        /// @brief the index channel that holds start as a sample, or 0 when none does.
-        std::uint32_t index = 0;
-        /// @brief the position of the time group whose time holds start, or NO_GROUP
-        /// when none does.
-        std::uint32_t group = x::telem::NO_GROUP;
-        /// @brief the channels of the frame, or none with no group.
-        std::vector<std::uint32_t> channels;
+        /// @brief the times that show whether the Core holds the frame.
+        spool::FrameTimes times;
     };
 
     /// @returns the Sent of fr, a frame of a segment with header whose read offset
     /// after it is end.
     [[nodiscard]] static Sent
     sent_of(const spool::Header &header, const x::telem::Frame &fr, std::uint64_t end) {
-        Sent sent{.start = spool::first_timestamp(header, fr), .end = end};
-        if (!sent.start) return sent;
-        for (size_t i = 0; i < fr.size(); i++) {
-            const auto channel = fr.channels->at(i);
-            const auto &series = fr.series->at(i);
-            if (group_of(header, channel) != channel || series.empty() ||
-                series.data_type() != x::telem::TIMESTAMP_T)
-                continue;
-            if (x::telem::Timestamp(series.at<std::int64_t>(0)) != *sent.start)
-                continue;
-            sent.index = channel;
-            return sent;
-        }
-        if (fr.times == nullptr) return sent;
-        for (const auto &t: *fr.times)
-            if (t.group < header.time_groups.size() && !t.series.empty() &&
-                x::telem::Timestamp(t.series.at<std::int64_t>(0)) == *sent.start) {
-                sent.group = t.group;
-                sent.channels = *fr.channels;
-                break;
-            }
-        return sent;
+        return {
+            .start = spool::first_timestamp(header, fr),
+            .end = end,
+            .times = spool::frame_times(header, fr),
+        };
     }
 
     /// @brief a replay that the Core refused as an overlap, which waits for the
@@ -2337,114 +2314,73 @@ class Forwarder {
         return this->skip_held(*h.reader, h.sent, h.marked, h.key, h.err);
     }
 
-    /// @returns the channels to read for each frame of sent, a replay of a segment with
-    /// header: the index that holds its start, or the first index of the time group
-    /// whose time holds its start, or each channel of the frame in that group when the
-    /// group has no index. None when a frame has no such channel.
-    std::optional<std::vector<std::vector<std::uint32_t>>>
-    time_channels_of(const spool::Header &header, const std::vector<Sent> &sent) {
-        std::vector<std::vector<std::uint32_t>> channels(sent.size());
-        std::optional<std::vector<std::vector<std::uint32_t>>> groups;
-        for (size_t i = 0; i < sent.size(); i++) {
-            if (sent[i].index != 0) {
-                channels[i] = {sent[i].index};
-                continue;
-            }
-            if (sent[i].group == x::telem::NO_GROUP || this->channel_indexes == nullptr)
-                return std::nullopt;
-            if (!groups) {
-                const auto known = this->channel_indexes();
-                groups = spool::group_indexes(
-                    header.time_groups,
-                    [&known](const std::uint32_t key) -> std::uint32_t {
-                        const auto it = known.find(key);
-                        return it == known.end() ? 0 : it->second;
-                    }
-                );
-            }
-            if (const auto &indexes = groups->at(sent[i].group); !indexes.empty()) {
-                channels[i] = {indexes.front()};
-                continue;
-            }
-            const auto &group = header.time_groups[sent[i].group];
-            std::ranges::copy_if(
-                sent[i].channels,
-                std::back_inserter(channels[i]),
-                [&group](const std::uint32_t key) {
-                    return std::ranges::find(group, key) != group.end();
-                }
-            );
-        }
-        return channels;
-    }
-
     /// @returns for each frame of sent, a replay of a segment with header, true when
-    /// the Core stores a sample at its start on each of its channels of
-    /// time_channels_of. It reads each channel once. None without read_samples, or when
-    /// a frame has no such channel or no start.
-    /// SPILL_UNREAD past the drain deadline or when a read fails.
+    /// the Core holds it, as spool::held_frames gives it. None without read_samples, or
+    /// when a frame has no time to read. SPILL_UNREAD past the drain deadline or when a
+    /// read fails.
     std::pair<std::optional<std::vector<bool>>, x::errors::Error>
     held_samples(const spool::Header &header, const std::vector<Sent> &sent) {
         if (this->read_samples == nullptr || sent.empty())
             return {std::nullopt, x::errors::NIL};
-        const auto channels = this->time_channels_of(header, sent);
-        if (!channels) return {std::nullopt, x::errors::NIL};
-        std::map<std::uint32_t, x::telem::TimeRange> bounds;
-        for (size_t i = 0; i < sent.size(); i++) {
-            const auto &s = sent[i];
-            if (!s.start) return {std::nullopt, x::errors::NIL};
-            const x::telem::TimeRange at{*s.start, *s.start + x::telem::TimeSpan(1)};
-            for (const auto channel: channels->at(i)) {
-                const auto [it, added] = bounds.try_emplace(channel, at);
-                if (added) continue;
-                it->second.start = std::min(it->second.start, at.start);
-                it->second.end = std::max(it->second.end, at.end);
-            }
+        std::vector<spool::FrameTimes> times;
+        times.reserve(sent.size());
+        for (const auto &s: sent) {
+            if (s.times.empty() ||
+                (!s.times.groups.empty() && this->channel_indexes == nullptr))
+                return {std::nullopt, x::errors::NIL};
+            times.push_back(s.times);
         }
-        std::map<std::uint32_t, std::vector<x::telem::Timestamp>> samples;
-        for (const auto &[channel, range]: bounds) {
-            if (this->expired())
-                return {
-                    std::nullopt,
-                    x::errors::Error(
-                        SPILL_UNREAD,
-                        "the drain deadline passed before the read of stored samples"
-                    ),
-                };
-            // The close cancels a read that outlasts the drain deadline, as for an
-            // open.
-            auto canceler = std::make_shared<freighter::Canceler>();
-            {
-                std::lock_guard lock(this->mu);
-                if (this->closing && this->expired()) canceler->cancel();
-                this->opening = canceler;
+        std::unordered_map<std::uint32_t, std::uint32_t> known;
+        if (this->channel_indexes != nullptr) known = this->channel_indexes();
+        auto [held, err] = spool::held_frames(
+            header,
+            times,
+            [&known](const std::uint32_t key) -> std::uint32_t {
+                const auto it = known.find(key);
+                return it == known.end() ? 0 : it->second;
+            },
+            [this](const std::uint32_t channel, const x::telem::TimeRange bounds) {
+                return this->read_held(channel, bounds);
             }
-            auto [found, err] = this->read_samples(channel, range, canceler);
-            {
-                std::lock_guard lock(this->mu);
-                this->opening = nullptr;
-            }
-            if (err) {
-                LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
-                             << " failed to read the stored samples of spooled frames: "
-                             << err;
-                return {
-                    std::nullopt,
-                    x::errors::Error(
-                        SPILL_UNREAD,
-                        "failed to read stored samples: " + err.message()
-                    ),
-                };
-            }
-            samples[channel] = std::move(found);
+        );
+        if (err) return {std::nullopt, err};
+        return {std::move(held), x::errors::NIL};
+    }
+
+    /// @returns the times that the Core stores on channel within bounds, or
+    /// SPILL_UNREAD past the drain deadline or when the read fails.
+    std::pair<std::vector<x::telem::Timestamp>, x::errors::Error>
+    read_held(const std::uint32_t channel, const x::telem::TimeRange bounds) {
+        if (this->expired())
+            return {
+                {},
+                x::errors::Error(
+                    SPILL_UNREAD,
+                    "the drain deadline passed before the read of stored samples"
+                ),
+            };
+        // The close cancels a read that outlasts the drain deadline, as for an open.
+        auto canceler = std::make_shared<freighter::Canceler>();
+        {
+            std::lock_guard lock(this->mu);
+            if (this->closing && this->expired()) canceler->cancel();
+            this->opening = canceler;
         }
-        std::vector<bool> held(sent.size(), false);
-        for (size_t i = 0; i < sent.size(); i++)
-            if (const auto &start = sent[i].start; start.has_value())
-                held[i] = std::ranges::all_of(channels->at(i), [&](const auto channel) {
-                    return std::ranges::binary_search(samples[channel], start.value());
-                });
-        return {held, x::errors::NIL};
+        auto [samples, err] = this->read_samples(channel, bounds, canceler);
+        {
+            std::lock_guard lock(this->mu);
+            this->opening = nullptr;
+        }
+        if (!err) return {std::move(samples), x::errors::NIL};
+        LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                     << " failed to read the stored samples of spooled frames: " << err;
+        return {
+            {},
+            x::errors::Error(
+                SPILL_UNREAD,
+                "failed to read stored samples: " + err.message()
+            ),
+        };
     }
 
     /// @brief drops and counts as refused the spooled frame of sent that the Core
@@ -2544,7 +2480,7 @@ class Forwarder {
     /// Core stores, moves the read offset past the stored frames at the start, and
     /// drops and counts a refused first frame that the Core does not store. A failed
     /// read, or one past the drain deadline, changes nothing, so the next reopen reads
-    /// again after a backoff. Without read_samples, or for a frame with no channel to
+    /// again after a backoff. Without read_samples, or for a frame with no time to
     /// read, the Core holds a prefix of them and of the marked frames after them, such
     /// as after a lost writer or a Driver restart. A binary search over writer opens
     /// finds the first frame that it does not hold, and the read offset moves before
