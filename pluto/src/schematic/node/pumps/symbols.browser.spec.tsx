@@ -92,6 +92,8 @@ const renderPump = async (
         nodeKey={id}
         selected={selected}
         config={config}
+        name=""
+        onNameChange={NOOP}
         onConfigChange={NOOP}
       />
     ),

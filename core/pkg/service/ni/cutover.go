@@ -24,6 +24,7 @@ import (
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
+	devicev2 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
@@ -33,8 +34,9 @@ import (
 
 // legacyMigration moves each NI device of the legacy device table into the chassis or
 // device table, by its is_chassis property, under legacy.TypedKey of its key. Each
-// moved device keeps its status. A device whose properties do not decode or whose typed
-// row is invalid is dropped. Every NI device leaves the legacy table.
+// moved device keeps its status. Of the ports of a device that write into one channel,
+// the first in port number order keeps it. A device whose properties do not decode or
+// whose typed row is invalid is dropped. Every NI device leaves the legacy table.
 func (s *Service) legacyMigration(
 	devices *legacy.Service,
 	statuses *status.Service,
@@ -62,8 +64,7 @@ var legacyIdentifier = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{1,11}$`)
 // sensor in the properties of a legacy NI device.
 const legacyTemperatureKey = "boardTempSensor"
 
-type legacyIndexed struct {
-	Index    channel.Key            `json:"index"`
+type legacyInputs struct {
 	Channels map[string]channel.Key `json:"channels"`
 }
 
@@ -73,22 +74,21 @@ type legacyPair struct {
 }
 
 type legacyPairs struct {
-	StateIndex channel.Key           `json:"stateIndex"`
-	Channels   map[string]legacyPair `json:"channels"`
+	Channels map[string]legacyPair `json:"channels"`
 }
 
 // legacyProperties is a frozen copy of the properties of an NI device in the legacy
 // device table, as the Driver and the Console of a 0.59 to 0.62 Core write them.
 type legacyProperties struct {
-	IsSimulated   bool          `json:"is_simulated"`
-	IsChassis     bool          `json:"is_chassis"`
-	ResourceName  string        `json:"resource_name"`
-	Identifier    string        `json:"identifier"`
-	AnalogInput   legacyIndexed `json:"analogInput"`
-	AnalogOutput  legacyPairs   `json:"analogOutput"`
-	CounterInput  legacyIndexed `json:"counterInput"`
-	DigitalInput  legacyIndexed `json:"digitalInput"`
-	DigitalOutput legacyPairs   `json:"digitalOutput"`
+	IsSimulated   bool         `json:"is_simulated"`
+	IsChassis     bool         `json:"is_chassis"`
+	ResourceName  string       `json:"resource_name"`
+	Identifier    string       `json:"identifier"`
+	AnalogInput   legacyInputs `json:"analogInput"`
+	AnalogOutput  legacyPairs  `json:"analogOutput"`
+	CounterInput  legacyInputs `json:"counterInput"`
+	DigitalInput  legacyInputs `json:"digitalInput"`
+	DigitalOutput legacyPairs  `json:"digitalOutput"`
 	// Hardware is what a 0.62 Driver read from DAQmx about the device.
 	Hardware jsontext.Value `json:"hardware"`
 }
@@ -207,7 +207,7 @@ func (c cutover) moveChassis(
 		if modules, err = c.detachModules(ctx, next.Key); err != nil {
 			return err
 		}
-		if err = w.Delete(ctx, next.Key); err != nil {
+		if err := w.Delete(ctx, next.Key); err != nil {
 			return err
 		}
 	}
@@ -218,18 +218,15 @@ func (c cutover) moveChassis(
 		return err
 	}
 	next.Key, next.Group = legacy.TypedKey(d.Key), g
-	if err = w.Create(ctx, &next); err != nil {
+	if err := w.Create(ctx, &next); err != nil {
 		return err
 	}
-	if err = c.setChassis(ctx, modules, &next.Key); err != nil {
+	if err := c.setChassis(ctx, modules, &next.Key); err != nil {
 		return err
 	}
 	c.chassis[d.Key] = next.Key
-	return c.finish(
-		ctx,
-		d,
-		next.ResourceID(),
-		legacy.CarryStatus[chassis.StatusDetails],
+	return legacy.CarryStatus[chassis.StatusDetails](
+		ctx, c.tx, c.statuses, d.Key, next.ResourceID(),
 	)
 }
 
@@ -320,12 +317,15 @@ func (c cutover) moveDevice(
 			zap.String("name", d.Name),
 		)
 	}
+	for _, pc := range devicev2.DropRepeats(&next) {
+		devicev2.LogDroppedRepeat(c.ins, d.Key, d.Name, pc)
+	}
 	if err = next.Validate(); err != nil {
 		legacy.Drop(c.ins, d, err.Error())
 		return nil
 	}
 	var found []device.Device
-	if err = c.svc.Devices.NewRetrieve().
+	if err := c.svc.Devices.NewRetrieve().
 		Where(sameHardware(next)).
 		Entries(&found).
 		Exec(ctx, c.tx); err != nil {
@@ -339,7 +339,7 @@ func (c cutover) moveDevice(
 		if found[0].Alias != "" {
 			next.Alias = found[0].Alias
 		}
-		if err = w.Delete(ctx, found[0].Key); err != nil {
+		if err := w.Delete(ctx, found[0].Key); err != nil {
 			return err
 		}
 	}
@@ -353,14 +353,11 @@ func (c cutover) moveDevice(
 		return err
 	}
 	next.Key = legacy.TypedKey(d.Key)
-	if err = w.Create(ctx, &next); err != nil {
+	if err := w.Create(ctx, &next); err != nil {
 		return err
 	}
-	return c.finish(
-		ctx,
-		d,
-		next.ResourceID(),
-		legacy.CarryStatus[device.StatusDetails],
+	return legacy.CarryStatus[device.StatusDetails](
+		ctx, c.tx, c.statuses, d.Key, next.ResourceID(),
 	)
 }
 
@@ -375,21 +372,6 @@ func sameHardware(d device.Device) device.Filter {
 		device.MatchRacks(d.Rack),
 		device.MatchHasSerial(false),
 	)
-}
-
-func (c cutover) finish(
-	ctx context.Context,
-	d legacy.Device,
-	id resource.ID,
-	carry func(
-		context.Context,
-		gorp.Tx,
-		*status.Service,
-		legacy.Key,
-		resource.ID,
-	) error,
-) error {
-	return carry(ctx, c.tx, c.statuses, d.Key, id)
 }
 
 func optional(k channel.Key) *channel.Key {
@@ -436,7 +418,7 @@ func typedDevice(d legacy.Device, p legacyProperties) (device.Device, error) {
 		ResourceName:  p.ResourceName,
 		Alias:         d.Location,
 		Model:         d.Model,
-		AnalogInput:   device.AnalogInputPorts{Index: optional(p.AnalogInput.Index)},
+		AnalogInput:   device.AnalogInputPorts{},
 		AnalogOutput:  make(map[uint16]device.AnalogOutputChannels),
 		CounterInput:  make(map[uint16]device.CounterInputChannels),
 		DigitalInput:  make(map[uint16]device.DigitalInputChannels),
@@ -466,9 +448,8 @@ func typedDevice(d legacy.Device, p legacyProperties) (device.Device, error) {
 			return device.Device{}, err
 		}
 		next.AnalogOutput[n] = device.AnalogOutputChannels{
-			StateIndex: optional(p.AnalogOutput.StateIndex),
-			Command:    optional(pair.Command),
-			State:      optional(pair.State),
+			Command: optional(pair.Command),
+			State:   optional(pair.State),
 		}
 	}
 	for k, ch := range p.CounterInput.Channels {
@@ -476,10 +457,7 @@ func typedDevice(d legacy.Device, p legacyProperties) (device.Device, error) {
 		if err != nil {
 			return device.Device{}, err
 		}
-		next.CounterInput[n] = device.CounterInputChannels{
-			Index:   optional(p.CounterInput.Index),
-			Channel: optional(ch),
-		}
+		next.CounterInput[n] = device.CounterInputChannels{Channel: optional(ch)}
 	}
 	if err := digitalPorts(&next, p); err != nil {
 		return device.Device{}, err
@@ -497,10 +475,7 @@ func digitalPorts(next *device.Device, p legacyProperties) error {
 		}
 		in, ok := next.DigitalInput[pn]
 		if !ok {
-			in = device.DigitalInputChannels{
-				Index: optional(p.DigitalInput.Index),
-				Lines: make(map[uint8]channel.Key),
-			}
+			in = device.DigitalInputChannels{Lines: make(map[uint8]channel.Key)}
 		}
 		in.Lines[ln] = ch
 		next.DigitalInput[pn] = in
@@ -517,8 +492,7 @@ func digitalPorts(next *device.Device, p legacyProperties) error {
 		out, ok := next.DigitalOutput[pn]
 		if !ok {
 			out = device.DigitalOutputChannels{
-				StateIndex: optional(p.DigitalOutput.StateIndex),
-				Lines:      make(map[uint8]channel.CommandStatePair),
+				Lines: make(map[uint8]channel.CommandStatePair),
 			}
 		}
 		out.Lines[ln] = channel.CommandStatePair{

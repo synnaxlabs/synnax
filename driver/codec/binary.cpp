@@ -16,6 +16,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -203,6 +204,8 @@ double raw_value(const Encoding e, const std::uint64_t raw) {
 
 constexpr std::uint32_t MAX_STANDARD_CAN_ID = 0x7FF;
 constexpr std::uint32_t MAX_EXTENDED_CAN_ID = 0x1FFFFFFF;
+/// @brief J1939_PRIORITY holds the bits of a J1939 identifier that give the priority.
+constexpr std::uint32_t J1939_PRIORITY = 0x1C000000;
 /// @brief EXTENDED_BIT marks an extended identifier in the keys of Binary::exact.
 constexpr std::uint32_t EXTENDED_BIT = 1U << 31;
 
@@ -348,8 +351,10 @@ x::errors::Error Binary::Message::decode(const std::span<const std::uint8_t> pay
     return x::errors::NIL;
 }
 
-std::pair<Binary, x::errors::Error>
-Binary::create(const std::vector<BinaryMessage> &messages) {
+std::pair<Binary, x::errors::Error> Binary::create(
+    const std::vector<BinaryMessage> &messages,
+    const std::set<std::size_t> &replies
+) {
     Binary bin;
     bin.messages.reserve(messages.size());
     for (std::size_t i = 0; i < messages.size(); i++) {
@@ -392,7 +397,7 @@ Binary::create(const std::vector<BinaryMessage> &messages) {
         msg.failures.reserve(msg.fields.size());
         msg.raw.resize(msg.muxes.all().size());
         bin.messages.push_back(std::move(msg));
-        if (auto err = bin.route(m, i, by_key)) return {Binary{}, err};
+        if (auto err = bin.route(m, i, by_key, replies)) return {Binary{}, err};
     }
     return {std::move(bin), x::errors::NIL};
 }
@@ -400,18 +405,16 @@ Binary::create(const std::vector<BinaryMessage> &messages) {
 x::errors::Error Binary::route(
     const BinaryMessage &m,
     const std::size_t i,
-    const Multiplexors::Layout &fields
+    const Multiplexors::Layout &fields,
+    const std::set<std::size_t> &replies
 ) {
-    if (!m.payload.identifier.has_value()) {
-        if (this->fallback.has_value())
-            return x::errors::Error(
-                CONFIG_ERROR,
-                "messages " + this->messages[*this->fallback].name + " and " + m.name +
-                    " both have no identifier"
-            );
-        this->fallback = i;
-        return x::errors::NIL;
-    }
+    if (!m.payload.identifier.has_value())
+        return this->fallback.add(
+            i,
+            replies,
+            [this](const std::size_t k) { return this->messages[k].name; },
+            "identifier"
+        );
     const auto &identifier = *m.payload.identifier;
     if (const auto *can = std::get_if<icd::CANIdentifier>(&identifier))
         return this->route_can(*can, i);
@@ -447,7 +450,10 @@ x::errors::Error Binary::route_can(const icd::CANIdentifier &id, const std::size
             "message " + name + ": identifier: id " + hex(id.id) +
                 " exceeds the maximum " + hex(width)
         );
-    const std::uint32_t mask = id.mask.value_or(width) & width;
+    std::uint32_t mask = id.mask.value_or(width) & width;
+    // The J1939-21 transport protocol does not carry the priority of a message.
+    if (std::holds_alternative<icd::J1939Transport>(id.transport))
+        mask &= ~J1939_PRIORITY;
     const Masked rule{
         .id = id.id & mask,
         .mask = mask,
@@ -500,8 +506,10 @@ std::pair<std::optional<std::size_t>, x::errors::Error> Binary::decode_as(
     return {i, err};
 }
 
-std::pair<std::optional<std::size_t>, x::errors::Error>
-Binary::decode(const std::span<const std::uint8_t> payload) {
+std::pair<std::optional<std::size_t>, x::errors::Error> Binary::decode(
+    const std::span<const std::uint8_t> payload,
+    const std::optional<std::size_t> reply
+) {
     std::optional<std::size_t> found;
     for (const auto &h: this->headers) {
         if (payload.size() < h.bits.end()) continue;
@@ -519,7 +527,7 @@ Binary::decode(const std::span<const std::uint8_t> payload) {
             };
         found = it->second;
     }
-    if (!found.has_value()) found = this->fallback;
+    if (!found.has_value()) found = this->fallback.of(reply);
     return this->decode_as(found, payload);
 }
 
@@ -538,7 +546,7 @@ std::pair<std::optional<std::size_t>, x::errors::Error> Binary::decode(
                 found = m.message;
                 break;
             }
-    if (!found.has_value()) found = this->fallback;
+    if (!found.has_value()) found = this->fallback.of();
     return this->decode_as(found, payload);
 }
 
@@ -725,7 +733,7 @@ BinaryEncoder::create(const BinaryMessage &m) {
                 never->name + " never selects it"
             );
         if (never == nullptr && !f.binding.has_value() && !f.fallback.has_value())
-            return refuse("field " + f.base.name + ": needs a channel or a default");
+            return {BinaryEncoder{}, unfilled(m.name, f.base.name, m.filler)};
     }
     return {std::move(enc), x::errors::NIL};
 }

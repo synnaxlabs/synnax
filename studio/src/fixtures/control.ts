@@ -41,21 +41,17 @@ export const echoValve = async ({
   ...opts
 }: ValveOptions = {}): Promise<ValveFixture> => {
   const client = connect(opts);
-  const create = async (channel: string, isIndex: boolean, index?: number) =>
-    await client.channels.create(
-      isIndex
-        ? { name: channel, isIndex: true, dataType: "timestamp" }
-        : { name: channel, dataType: "uint8", index },
-      { retrieveIfNameExists: true },
-    );
-  const commandTime = await create(`${name}_cmd_time`, true);
-  const command = await create(`${name}_cmd`, false, commandTime.key);
-  const stateTime = await create(`${name}_state_time`, true);
-  const state = await create(`${name}_state`, false, stateTime.key);
+  const [command, state] = await client.channels.create(
+    [
+      { name: `${name}_cmd`, dataType: "uint8" },
+      { name: `${name}_state`, dataType: "uint8" },
+    ],
+    { retrieveIfNameExists: true },
+  );
 
   const writer = await client.openWriter({
     start: TimeStamp.now(),
-    channels: [stateTime.key, state.key],
+    channels: [state.key],
   });
 
   let current = 0;
@@ -70,7 +66,7 @@ export const echoValve = async ({
   let running = true;
   const heartbeat = (async () => {
     while (running) {
-      await writer.write({ [stateTime.key]: TimeStamp.now(), [state.key]: current });
+      await writer.write({ time: TimeStamp.now(), [state.key]: current });
       await sleep.sleep(TimeSpan.milliseconds(periodMs));
     }
     await writer.close();

@@ -10,8 +10,8 @@
 package framer_test
 
 import (
+	"context"
 	"fmt"
-	"maps"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -35,42 +35,38 @@ import (
 )
 
 var _ = Describe("Service", func() {
-	createIndexed := func(ctx SpecContext) (channel.Channel, channel.Channel) {
+	createStored := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
-		idxCh := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		}
+		ch := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &idxCh)
+			return channelSvc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
-		dataCh := channel.Channel{
-			Name:       UniqueChannelName(),
-			DataType:   telem.Float32T,
-			LocalIndex: idxCh.LocalKey,
-		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, &dataCh)
-		})).To(Succeed())
-		return idxCh, dataCh
+		return ch
 	}
 
-	write := func(ctx SpecContext, idxCh, dataCh channel.Channel) {
+	// write writes a sample to ch at each of three seconds from first on, and returns
+	// the clock of the samples.
+	write := func(
+		ctx SpecContext,
+		ch channel.Channel,
+		first telem.TimeStamp,
+	) channel.Key {
 		GinkgoHelper()
 		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-			Start:          telem.SecondTS,
-			Keys:           []channel.Key{idxCh.Key(), dataCh.Key()},
+			Start:          first * telem.SecondTS,
+			Keys:           channel.Keys{ch.Key()},
 			ControlSubject: testSubject,
 		}))
+		clock := w.Clocks()[ch.Key()]
 		Expect(w.Write(frame.NewMulti(
-			[]channel.Key{idxCh.Key(), dataCh.Key()},
+			channel.Keys{clock, ch.Key()},
 			[]telem.Series{
-				telem.NewSeriesSecondsTSV(1, 2, 3),
+				telem.NewSeriesSecondsTSV(first, first+1, first+2),
 				telem.NewSeriesV[float32](1, 2, 3),
 			},
 		))).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
+		return clock
 	}
 
 	Describe("ServiceConfig", func() {
@@ -169,19 +165,20 @@ var _ = Describe("Service", func() {
 
 	Describe("OpenWriter", func() {
 		It("Should open a writer and persist a frame", func(ctx SpecContext) {
-			idxCh, dataCh := createIndexed(ctx)
-			w := MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Start:          telem.SecondTS,
-				Keys:           []channel.Key{idxCh.Key(), dataCh.Key()},
-				ControlSubject: testSubject,
+			ch := createStored(ctx)
+			clock := write(ctx, ch, 1)
+			it := MustSucceed(framerSvc.OpenIterator(ctx, framer.IteratorConfig{
+				Keys:   channel.Keys{ch.Key()},
+				Bounds: telem.TimeRangeMax,
 			}))
-			Expect(w.Write(frame.NewMulti(
-				[]channel.Key{idxCh.Key(), dataCh.Key()},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(1, 2, 3),
-					telem.NewSeriesV[float32](1, 2, 3),
-				},
-			))).To(BeTrue())
+			Expect(it.SeekFirst()).To(BeTrue())
+			Expect(it.Next(iterator.AutoSpan)).To(BeTrue())
+			read := it.Value()
+			Expect(it.Close()).To(Succeed())
+			Expect(read.Get(ch.Key()).Series).
+				To(ConsistOf(MatchSeriesDataV[float32](1, 2, 3)))
+			Expect(read.Get(clock).Series).
+				To(ConsistOf(MatchSeriesData(telem.NewSeriesSecondsTSV(1, 2, 3))))
 		})
 		It(
 			"Should return an error when a key has no corresponding channel",
@@ -215,11 +212,12 @@ var _ = Describe("Service", func() {
 
 	Describe("NewStreamWriter", func() {
 		It("Should open a stream writer for resolved channels", func(ctx SpecContext) {
-			idxCh, dataCh := createIndexed(ctx)
+			ch := createStored(ctx)
 			s := MustSucceed(framerSvc.NewStreamWriter(ctx, framer.WriterConfig{
 				Start:          telem.SecondTS,
-				Keys:           []channel.Key{idxCh.Key(), dataCh.Key()},
+				Keys:           channel.Keys{ch.Key()},
 				ControlSubject: testSubject,
+				ArrivalTimed:   new(true),
 			}))
 			sCtx, cancel := signal.WithCancel(ctx)
 			defer cancel()
@@ -227,12 +225,9 @@ var _ = Describe("Service", func() {
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			inlet.Inlet() <- framer.WriterRequest{
 				Command: framer.WriterCommandWrite,
-				Frame: frame.NewMulti(
-					[]channel.Key{idxCh.Key(), dataCh.Key()},
-					[]telem.Series{
-						telem.NewSeriesSecondsTSV(1, 2, 3),
-						telem.NewSeriesV[float32](1, 2, 3),
-					},
+				Frame: frame.NewUnary(
+					ch.Key(),
+					telem.NewSeriesV[float32](1, 2, 3),
 				),
 			}
 			inlet.Close()
@@ -252,17 +247,54 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	Describe("NewTimedStreamWriter", func() {
+		It("Should return the clock that storage picked for a channel", func(
+			ctx SpecContext,
+		) {
+			ch := createStored(ctx)
+			s, picked := MustSucceed2(framerSvc.NewTimedStreamWriter(
+				ctx,
+				framer.WriterConfig{
+					Start:          telem.SecondTS,
+					Keys:           channel.Keys{ch.Key()},
+					ControlSubject: testSubject,
+				},
+			))
+			Expect(picked).To(HaveKeyWithValue(ch.Key(), Not(BeZero())))
+			Expect(picked).To(HaveLen(1))
+			sCtx, cancel := signal.WithCancel(ctx)
+			defer cancel()
+			inlet, outlet := confluencetestutil.Attach(s)
+			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			inlet.Close()
+			Eventually(outlet.Outlet()).Should(BeClosed())
+		})
+		It("Should return no clocks when a key has no corresponding channel", func(
+			ctx SpecContext,
+		) {
+			Expect(framerSvc.NewTimedStreamWriter(ctx, framer.WriterConfig{
+				Start: telem.SecondTS,
+				Keys: []channel.Key{
+					distchannel.NewKey(node.Identity.HostKey, 9999),
+				},
+				ControlSubject: testSubject,
+			})).Error().To(MatchError(query.ErrNotFound))
+		})
+	})
+
 	Describe("OpenIterator", func() {
 		It("Should iterate over previously written data", func(ctx SpecContext) {
-			idxCh, dataCh := createIndexed(ctx)
-			write(ctx, idxCh, dataCh)
+			ch := createStored(ctx)
+			clock := write(ctx, ch, 1)
 			iter := MustSucceed(framerSvc.OpenIterator(ctx, framer.IteratorConfig{
-				Keys:   []channel.Key{idxCh.Key(), dataCh.Key()},
+				Keys:   channel.Keys{ch.Key()},
 				Bounds: telem.TimeRangeMax,
 			}))
 			Expect(iter.SeekFirst()).To(BeTrue())
 			Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
-			Expect(iter.Value().Get(idxCh.Key()).Series[0]).
+			Expect(iter.Value().Get(ch.Key()).Series[0]).
+				To(MatchWrittenSeries(telem.NewSeriesV[float32](1, 2, 3)))
+			Expect(iter.Value().Get(clock).Series[0]).
 				To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(1, 2, 3)))
 			Expect(iter.Close()).To(Succeed())
 		})
@@ -272,10 +304,10 @@ var _ = Describe("Service", func() {
 		It(
 			"Should stream iteration responses for resolved channels",
 			func(ctx SpecContext) {
-				idxCh, dataCh := createIndexed(ctx)
-				write(ctx, idxCh, dataCh)
+				ch := createStored(ctx)
+				write(ctx, ch, 1)
 				s := MustSucceed(framerSvc.NewStreamIterator(ctx, framer.IteratorConfig{
-					Keys:   []channel.Key{idxCh.Key(), dataCh.Key()},
+					Keys:   channel.Keys{ch.Key()},
 					Bounds: telem.TimeRangeMax,
 				}))
 				sCtx, cancel := signal.WithCancel(ctx)
@@ -341,28 +373,18 @@ var _ = Describe("Service", func() {
 			svc := MustSucceed(framer.OpenService(ctx, cfg))
 			DeferClose(svc)
 			StartRun(svc.Run)
-			indexed := func() (channel.Channel, channel.Channel) {
+			create := func() channel.Channel {
 				GinkgoHelper()
-				idx := channel.Channel{
+				ch := channel.Channel{
 					Name:     UniqueChannelName(),
-					DataType: telem.TimestampT,
-					IsIndex:  true,
+					DataType: telem.Float32T,
 				}
 				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return cfg.Channel.NewWriter(tx).Create(ctx, &idx)
+					return cfg.Channel.NewWriter(tx).Create(ctx, &ch)
 				})).To(Succeed())
-				data := channel.Channel{
-					Name:       UniqueChannelName(),
-					DataType:   telem.Float32T,
-					LocalIndex: idx.LocalKey,
-				}
-				Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					return cfg.Channel.NewWriter(tx).Create(ctx, &data)
-				})).To(Succeed())
-				return idx, data
+				return ch
 			}
-			fastIdx, fast := indexed()
-			slowIdx, slow := indexed()
+			fast, slow := create(), create()
 			creator := calctestutil.Creator{
 				DB:          n.DB,
 				Channel:     cfg.Channel,
@@ -372,6 +394,7 @@ var _ = Describe("Service", func() {
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float32T,
 				Expression: fmt.Sprintf("return %s + %s", fast.Name, slow.Name),
+				Primary:    new(fast.Key()),
 			}))
 			keys := []channel.Key{calc.Key(), fast.Key()}
 			s := MustSucceed(svc.NewStreamer(ctx, framer.StreamerConfig{
@@ -383,18 +406,20 @@ var _ = Describe("Service", func() {
 			inlet, outlet := confluencetestutil.Attach(s)
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			Eventually(outlet.Outlet()).Should(Receive())
-			writeKeys := []channel.Key{
-				fastIdx.Key(),
-				fast.Key(),
-				slowIdx.Key(),
-				slow.Key(),
-			}
 			w := MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
 				Start:            telem.SecondTS,
-				Keys:             writeKeys,
+				Keys:             channel.Keys{fast.Key(), slow.Key()},
+				TimeGroups:       []channel.Keys{{fast.Key()}, {slow.Key()}},
 				ControlSubject:   testSubject,
 				EnableAutoCommit: new(true),
 			}))
+			fastClock := w.Clocks()[fast.Key()]
+			writeKeys := channel.Keys{
+				fastClock,
+				fast.Key(),
+				w.Clocks()[slow.Key()],
+				slow.Key(),
+			}
 			Expect(w.Write(frame.NewMulti(writeKeys, []telem.Series{
 				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
 				telem.NewSeriesV[float32](1, 2, 3, 4, 5),
@@ -402,24 +427,32 @@ var _ = Describe("Service", func() {
 				telem.NewSeriesV[float32](30, 50),
 			}))).To(BeTrue())
 			Expect(w.Close()).To(Succeed())
-			streamed := make(map[channel.Key]telem.Series)
-			for streamed[calc.Key()].Len() == 0 || streamed[fast.Key()].Len() == 0 {
+			streamed := make(map[channel.Key][]telem.Series)
+			for len(streamed[calc.Key()]) == 0 || len(streamed[fast.Key()]) == 0 {
 				var res framer.StreamerResponse
 				Eventually(outlet.Outlet()).Should(Receive(&res))
-				maps.Insert(streamed, res.Frame.Entries())
+				for k, series := range res.Frame.Entries() {
+					streamed[k] = append(streamed[k], series)
+				}
 			}
 			inlet.Close()
 			Eventually(outlet.Outlet()).Should(BeClosed())
 			// Stored data streams in a leading domain and reads back in its stored one,
 			// so each read gives the calculation the alignments of its primary. The
-			// output starts at the primary's third sample.
-			Expect(streamed[calc.Key()]).To(MatchSeriesDataV[float32](33, 34, 55))
-			stamps := MatchSeriesData(telem.NewSeriesSecondsTSV(3, 4, 5))
-			Expect(streamed[calc.Index()]).To(stamps)
-			for _, k := range []channel.Key{calc.Key(), calc.Index()} {
-				Expect(streamed[k].Alignment).
-					To(Equal(streamed[fast.Key()].Alignment.AddSamples(2)))
-			}
+			// output starts at the primary's third sample. Both share one clock, so the
+			// alignment tells their time series apart.
+			Expect(streamed[fast.Key()]).To(HaveLen(1))
+			primary := streamed[fast.Key()][0].Alignment.AddSamples(2)
+			clock := HaveField("Clock", uint32(fastClock))
+			Expect(streamed[calc.Key()]).To(ConsistOf(SatisfyAll(
+				MatchSeriesDataV[float32](33, 34, 55),
+				HaveField("Alignment", primary),
+				clock,
+			)))
+			Expect(streamed[fastClock]).To(ContainElement(SatisfyAll(
+				MatchSeriesData(telem.NewSeriesSecondsTSV(3, 4, 5)),
+				HaveField("Alignment", primary),
+			)))
 			iter := MustSucceed(svc.OpenIterator(ctx, framer.IteratorConfig{
 				Keys:   keys,
 				Bounds: telem.TimeRangeMax,
@@ -432,29 +465,51 @@ var _ = Describe("Service", func() {
 			Expect(read.Get(fast.Key()).Series).To(ConsistOf(
 				MatchSeriesDataV[float32](1, 2, 3, 4, 5),
 			))
-			primary := read.Get(fast.Key()).Series[0].Alignment.AddSamples(2)
+			primary = read.Get(fast.Key()).Series[0].Alignment.AddSamples(2)
 			Expect(read.Get(calc.Key()).Series).To(ConsistOf(SatisfyAll(
 				MatchSeriesDataV[float32](33, 34, 55),
 				HaveField("Alignment", primary),
+				clock,
 			)))
-			Expect(read.Get(calc.Index()).Series).To(ConsistOf(SatisfyAll(
-				stamps,
-				HaveField("Alignment", primary),
-			)))
+			Expect(read.Get(fastClock).Series).To(ContainElement(
+				HaveField("Alignment", read.Get(fast.Key()).Series[0].Alignment),
+			))
 		})
+	})
+
+	Describe("OnHistoryChange", func() {
+		It("Should report a write before the newest samples until it disconnects",
+			func(ctx SpecContext) {
+				ch := createStored(ctx)
+				var changes []framer.HistoryChange
+				disconnect := framerSvc.OnHistoryChange(
+					func(_ context.Context, c framer.HistoryChange) {
+						changes = append(changes, c)
+					},
+				)
+				write(ctx, ch, 20)
+				Expect(changes).To(BeEmpty())
+				write(ctx, ch, 10)
+				disconnect()
+				write(ctx, ch, 5)
+				tr := (10 * telem.SecondTS).Range(12*telem.SecondTS + 1)
+				Expect(changes).To(ConsistOf(
+					framer.HistoryChange{Key: ch.Key(), TimeRange: tr},
+				))
+			})
 	})
 
 	Describe("DeleteTimeRange", func() {
 		It("Should delete samples within the given range", func(ctx SpecContext) {
-			idxCh, dataCh := createIndexed(ctx)
-			write(ctx, idxCh, dataCh)
+			ch := createStored(ctx)
+			write(ctx, ch, 1)
 			Expect(framerSvc.DeleteTimeRange(
 				ctx,
-				channel.Keys{idxCh.Key(), dataCh.Key()},
+				channel.Keys{ch.Key()},
 				telem.TimeRangeMax,
 			)).To(Succeed())
 			iter := MustSucceed(framerSvc.OpenIterator(ctx, framer.IteratorConfig{
-				Keys:   []channel.Key{idxCh.Key(), dataCh.Key()},
+				Keys:   channel.Keys{ch.Key()},
 				Bounds: telem.TimeRangeMax,
 			}))
 			Expect(iter.SeekFirst()).To(BeFalse())

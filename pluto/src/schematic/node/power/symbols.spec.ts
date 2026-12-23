@@ -13,6 +13,14 @@ import { describe, expect, it } from "vitest";
 
 import { Node } from "@/schematic/node";
 import { Power } from "@/schematic/node/power";
+import {
+  equals,
+  expectHandlesInBox,
+  hiddenWhen,
+  lookOf,
+  parseDrawing,
+  specOf,
+} from "@/schematic/testutil";
 
 /** TEST is the battery and test electronics, in the board's order. */
 const TEST = [
@@ -98,37 +106,12 @@ const handlesOf = (name: string): Array<[string, location.Outer]> =>
     ["2", "right"],
   ];
 
-const specOf = (name: string): schematic.symbol.Spec => {
-  const spec = Node.BUILTINS.get(name);
-  if (spec == null) throw new Error(`expected a spec for ${name}`);
-  return spec;
-};
-
-const parse = (spec: schematic.symbol.Spec): Document =>
-  new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
-
-const at = (state: string, value: number): schematic.symbol.Condition => ({
-  type: "equals",
-  state,
-  values: [value],
-});
-
-/** hidden returns when each look hides the part with the key. */
-const hidden = (spec: schematic.symbol.Spec, part: string) =>
-  spec.looks.filter((l) => l.part === part && l.hidden === true).map((l) => l.when);
-
-const lookOf = (spec: schematic.symbol.Spec, key: string): schematic.symbol.Look => {
-  const look = spec.looks.find((l) => l.key === key);
-  if (look == null) throw new Error(`expected a look keyed ${key}`);
-  return look;
-};
-
 /** handleAt returns where the handle with the key sits in the drawing, in its units. */
 const handleAt = (
   spec: schematic.symbol.Spec,
   key: string,
 ): { x: number; y: number } => {
-  const [, , w, h] = (parse(spec).documentElement.getAttribute("viewBox") ?? "")
+  const [, , w, h] = (parseDrawing(spec).documentElement.getAttribute("viewBox") ?? "")
     .split(" ")
     .map(Number);
   const handle = spec.handles.find((hd) => hd.key === key);
@@ -138,13 +121,16 @@ const handleAt = (
 
 describe("Power", () => {
   it("should list each device in its group, in the order of the board", () => {
-    expect(Power.GROUP.symbols).toEqual(NAMES);
+    expect(Node.GROUPS.find((g) => g.key === "power")?.symbols ?? []).toEqual([
+      ...NAMES,
+      "electric_machine",
+    ]);
     expect(Object.keys(Power.NAMES)).toEqual(NAMES);
   });
 
-  it("should put the group after the cryogenic parts, as the board does", () => {
+  it("should put the group after the control hardware", () => {
     const order = Node.GROUPS.map((g) => g.key);
-    expect(order.indexOf("power")).toBe(order.indexOf("cryogenics") + 1);
+    expect(order.indexOf("power")).toBe(order.indexOf("control") + 1);
   });
 
   it.each([
@@ -166,16 +152,11 @@ describe("Power", () => {
 
     it("should put each handle where its wires end", () => {
       expect(spec.handles.map((h) => [h.key, h.orientation])).toEqual(handlesOf(name));
-      for (const { position } of spec.handles) {
-        expect(position.x).toBeGreaterThanOrEqual(0);
-        expect(position.x).toBeLessThanOrEqual(1);
-        expect(position.y).toBeGreaterThanOrEqual(0);
-        expect(position.y).toBeLessThanOrEqual(1);
-      }
+      expectHandlesInBox(spec);
     });
 
     it(`should draw in at most ${SHAPES} shapes, with no mask or clip path`, () => {
-      const svg = parse(spec);
+      const svg = parseDrawing(spec);
       expect(
         svg.querySelectorAll("path, circle, ellipse, rect, line, polygon, text").length,
       ).toBeLessThanOrEqual(SHAPES);
@@ -189,12 +170,12 @@ describe("Power", () => {
       expect(moving).toEqual(name === "battery" ? ["charge", "front"] : []);
     });
 
-    it("should set each word's quiet ink and type in its own style", () => {
-      for (const text of parse(spec).querySelectorAll("text")) {
+    it("should set each word's color and type in its own style", () => {
+      for (const text of parseDrawing(spec).querySelectorAll("text")) {
         const style = text.getAttribute("style") ?? "";
-        expect(style).toMatch(/fill: var\(--pluto-gray-l7\)/);
+        expect(style).toMatch(/fill: var\(--pluto-symbol-display\)/);
         expect(style).toMatch(/font-size: [\d.]+px/);
-        expect(text.querySelector(":scope > tspan.pluto-power__glow")).not.toBeNull();
+        expect(text.querySelector(":scope > tspan.pluto-power__sign")).not.toBeNull();
       }
     });
   });
@@ -236,8 +217,8 @@ describe("Power", () => {
     "should close %s while on and open it while off",
     (name) => {
       const spec = specOf(name);
-      expect(hidden(spec, "on")).toEqual([at("active", 0)]);
-      expect(hidden(spec, "off")).toEqual([at("active", 1)]);
+      expect(hiddenWhen(spec, "on")).toEqual([equals("active", 0)]);
+      expect(hiddenWhen(spec, "off")).toEqual([equals("active", 1)]);
       expect(spec.parts.map((p) => p.name)).toEqual(
         expect.arrayContaining(["Closed", "Open"]),
       );
@@ -252,24 +233,46 @@ describe("Power", () => {
 
   it("should part the element of a fuse while it is on, which is while blown", () => {
     const spec = specOf("fuse");
-    expect(hidden(spec, "on")).toEqual([at("active", 0)]);
-    expect(hidden(spec, "off")).toEqual([at("active", 1)]);
+    expect(hiddenWhen(spec, "on")).toEqual([equals("active", 0)]);
+    expect(hiddenWhen(spec, "off")).toEqual([equals("active", 1)]);
     expect(spec.parts.map((p) => p.name)).toEqual(
       expect.arrayContaining(["Blown", "Intact"]),
     );
   });
 
-  it.each(REPORTS.filter((n) => !["disconnect_switch", "fuse"].includes(n)))(
-    "should light the marks of %s in the color of its state only while it is on",
+  const ENTRY = { type: "entry", state: "active" };
+
+  it.each([...COMMANDED, ...REPORTS.filter((n) => !["ups", "fuse"].includes(n))])(
+    "should draw the marks of %s in the color of its state, on or off",
     (name) => {
-      const spec = specOf(name);
-      const entry = { type: "entry", state: "active" };
-      const lit = spec.looks.filter((l) => l.part === "lit" || l.part === "glow");
-      expect(lit.length).toBeGreaterThan(0);
-      for (const look of lit) {
-        expect(look.when).toEqual(at("active", 1));
-        expect(look.stroke ?? look.fill).toEqual(entry);
+      const marks = specOf(name).looks.filter(
+        (l) => l.part === "mark" || l.part === "sign",
+      );
+      expect(marks.length).toBeGreaterThan(0);
+      for (const mark of marks) {
+        expect(mark.when).toBeUndefined();
+        expect(mark.stroke ?? mark.fill).toEqual(ENTRY);
       }
+    },
+  );
+
+  it.each([...COMMANDED, "disconnect_switch"])(
+    "should draw only the qualifier of %s in the color of its state",
+    (name) => {
+      const marks = parseDrawing(specOf(name)).querySelectorAll(".pluto-power__mark");
+      expect(marks).toHaveLength(1);
+    },
+  );
+
+  it.each([...COMMANDED, ...REPORTS.filter((n) => n !== "fuse")])(
+    "should tint the window of %s in the color of its state only while it is on",
+    (name) => {
+      expect(lookOf(specOf(name), "glow")).toEqual({
+        key: "glow",
+        part: "glow",
+        when: equals("active", 1),
+        fill: ENTRY,
+      });
     },
   );
 
@@ -277,7 +280,7 @@ describe("Power", () => {
     "should light the fan of %s in the brightest ink while on",
     (name) => {
       const look = lookOf(specOf(name), "fan");
-      expect(look.when).toEqual(at("active", 1));
+      expect(look.when).toEqual(equals("active", 1));
       expect(look.stroke).toMatchObject({ type: "color" });
     },
   );
@@ -306,7 +309,9 @@ describe("Power", () => {
       const { motion } = lookOf(spec, "front");
       if (motion?.type !== "move") throw new Error("expected a move");
       const width = Number(
-        (parse(spec).documentElement.getAttribute("viewBox") ?? "").split(" ")[2],
+        (parseDrawing(spec).documentElement.getAttribute("viewBox") ?? "").split(
+          " ",
+        )[2],
       );
       expect(motion.from).toEqual({ x: 0, y: 0 });
       expect(motion.to.x * width).toBeCloseTo(46, 1);

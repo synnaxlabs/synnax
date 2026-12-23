@@ -33,7 +33,7 @@ def frame(stamps: np.ndarray) -> dict[str, np.ndarray]:
     t = stamps / int(sy.TimeSpan.SECOND)
     rng = np.random.default_rng()
     return {
-        "qa_time": stamps,
+        "time": stamps,
         "qa_sine": np.sin(t / 10) * 50 + 50,
         "qa_noise": rng.normal(20, 2, t.size),
         "qa_square": (np.sin(t / 30) > 0).astype(np.uint8),
@@ -48,17 +48,11 @@ def main(port: int, history: bool) -> None:
         password="synnax-test-password",
         insecure=True,
     )
-    index = client.channels.create(
-        name="qa_time",
-        is_index=True,
-        data_type=sy.DataType.TIMESTAMP,
-        retrieve_if_name_exists=True,
-    )
-    first = frame(np.zeros(1, dtype=np.int64))
-    for name, data in list(first.items())[1:]:
+    signals = frame(np.zeros(1, dtype=np.int64))
+    del signals["time"]
+    for name, data in signals.items():
         client.channels.create(
             name=name,
-            index=index.key,
             data_type=data.dtype,
             retrieve_if_name_exists=True,
         )
@@ -69,7 +63,7 @@ def main(port: int, history: bool) -> None:
         client.write(start, frame(stamps(start, count)))
         client.ranges.create(name="QA history", time_range=sy.TimeRange(start, end))
     loop = sy.Loop(sy.Rate.HZ * RATE)
-    with client.open_writer(end, list(first)) as writer:
+    with client.open_writer(end, list(signals)) as writer:
         while loop.wait():
             writer.write(frame(np.array([int(sy.Timestamp.now())], dtype=np.int64)))
 

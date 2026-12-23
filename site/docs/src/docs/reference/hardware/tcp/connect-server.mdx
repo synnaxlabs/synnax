@@ -102,8 +102,8 @@ The client does not test the connection.
 
 All tasks on one device share one connection. The Driver waits up to 2 seconds for the
 connection to open. When the connection drops, the Driver connects again, and waits up
-to 10 seconds between tries. The Driver also sends keepalive probes, so it finds a
-device that stops answering in about 25 seconds, or 60 seconds on Windows.
+to 1 second between tries. The Driver also sends keepalive probes, so it finds a device
+that stops answering in about 25 seconds, or 60 seconds on Windows.
 
 <Divider.Divider x />
 

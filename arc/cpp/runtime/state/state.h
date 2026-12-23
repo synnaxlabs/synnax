@@ -10,10 +10,13 @@
 #pragma once
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
 #include <type_traits>
 #include <unordered_map>
@@ -53,9 +56,21 @@ struct Value {
 
 using ChannelDigest = stl::channels::Digest;
 
+/// @brief returns the channels of each group that the compiler merged in prog.
+inline std::vector<std::vector<types::ChannelKey>> merged_groups(const ir::IR &prog) {
+    std::vector<std::vector<types::ChannelKey>> merged;
+    if (!prog.time_groups.has_value()) return merged;
+    merged.reserve(prog.time_groups->size());
+    for (const auto &g: *prog.time_groups)
+        merged.push_back(g.channels);
+    return merged;
+}
+
 struct Config {
     ir::IR ir;
     std::vector<ChannelDigest> channels;
+    /// @brief the groups of the outputs of the program.
+    std::vector<stl::channels::Group> groups;
 };
 
 class State;
@@ -240,6 +255,21 @@ public:
     /// @brief returns the buffered reads of a channel: its data series, the time series
     /// of each clock they carry, and the ingest number of the first data series.
     [[nodiscard]] stl::channels::Read read_series(types::ChannelKey key) const;
+    /// @brief reports whether a source gives all of its series in this cycle. See
+    /// stl::channels::State::join_series.
+    [[nodiscard]] bool joins_series() const;
+
+    /// @brief returns the time of the series of key at position i of its buffered
+    /// reads, as stl::channels::State::time_of gives it.
+    [[nodiscard]] std::optional<stl::channels::Time> time_of(
+        types::ChannelKey key,
+        size_t i,
+        const stl::channels::ReserveStamps &reserve
+    ) const;
+
+    /// @brief sets the function that a body read of the time of a channel makes stamps
+    /// of an arrival with.
+    void set_reserve_stamps(const stl::channels::ReserveStamps &reserve) const;
 
     /// Writes data and time series to a channel buffer, with data converted to the
     /// data type of the channel. Returns the error of data that does not convert.
@@ -252,6 +282,11 @@ public:
 
     /// @brief returns the channel of key as errors name it.
     [[nodiscard]] std::string channel_text(types::ChannelKey key) const;
+
+    /// @brief returns the error of the conversion of ser to the data type of the
+    /// channel of key, as stl::channels::State::conversion_error gives it.
+    [[nodiscard]] x::errors::Error
+    conversion_error(types::ChannelKey key, const x::telem::Series &ser) const;
 
     /// @brief reports whether the cached output at the given 0-based
     /// ordinal is truthy. Out-of-range ordinals report false.
@@ -310,8 +345,9 @@ public:
     /// so only writes after this call re-fire the node.
     void absorb_inputs();
 
-    /// @brief returns input i's unconsumed data, marking it consumed. ok is
-    /// false when input i is a reference or has no new data.
+    /// @brief returns input i's unconsumed data, marking it consumed, and makes it
+    /// input i and its time input_time i. ok is false when input i is a reference or
+    /// has no new data.
     [[nodiscard]] std::pair<Series, bool> consume_input(size_t i);
 
     /// @brief reports whether input i has unconsumed data, without consuming it.
@@ -412,11 +448,42 @@ public:
     );
     std::pair<Node, x::errors::Error> node(const std::string &key);
     void ingest(const x::telem::Frame &frame);
+    /// @brief returns and clears the truncations that ingest recorded, at most one for
+    /// each channel until a reset.
+    [[nodiscard]] std::vector<stl::channels::Truncation> take_truncations();
+    /// @brief sets the last timestamp that the clock of this cycle gave to a node, or
+    /// zero when it gave none. Call it after each scheduler cycle, before flush_into.
+    /// flush_into does not count the timestamps from now through last as supplied.
+    void set_reserved(x::telem::Timestamp last);
     /// @brief flushes channel state directly into the provided frame, avoiding
-    /// intermediate allocations. An index whose channels wrote no timestamps of their
-    /// own is stamped from now.
+    /// intermediate allocations. A written group whose outputs supplied no timestamps
+    /// is stamped from the later of now and 1ns after its last timestamp. See
+    /// stl::channels::State::flush_into.
     /// @returns the highest timestamp it synthesized, or zero when it synthesized none.
     x::telem::Timestamp flush_into(x::telem::Frame &out, x::telem::Timestamp now);
+    /// @brief flushes the writes of a cycle and keeps the reads. See
+    /// stl::channels::State::flush_writes.
+    /// @returns the highest timestamp it synthesized, or zero when it synthesized none.
+    x::telem::Timestamp flush_writes(x::telem::Frame &out, x::telem::Timestamp now);
+    /// @brief drops the reads that no later cycle needs. See
+    /// stl::channels::State::clear_reads.
+    void clear_reads(x::telem::Timestamp now);
+    /// @brief makes each source give all of its series at once until the reads are
+    /// cleared. See stl::channels::State::join_series.
+    void join_series();
+    /// @brief returns the most series that ingest added to one channel since the reads
+    /// were cleared.
+    [[nodiscard]] std::uint64_t most_added() const;
+    /// @brief keeps the times of frame for samples that come later. See
+    /// stl::channels::State::hold.
+    void hold(const x::telem::Frame &frame);
+    /// @brief finds the times that the newest series of the channels can use. See
+    /// stl::channels::State::use_times.
+    [[nodiscard]] bool use_times(
+        const std::vector<x::telem::GroupTime> &times,
+        std::span<const std::size_t> by_clock,
+        std::vector<std::size_t> &used
+    ) const;
 
     /// @brief Buffers an authority change request for later flushing.
     /// If channel_key is nullopt, the change applies to all write channels.

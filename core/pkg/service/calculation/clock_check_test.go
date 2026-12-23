@@ -17,31 +17,23 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Check: the clock of the free index of a calculated input", func() {
+var _ = Describe("Check: the clock of a calculated input", func() {
 	var (
 		node     disttestutil.Node
 		channels *channel.Service
 		svc      *calculation.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
-		node = disttestutil.NewNode(ctx)
-		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
-		groups := channeltestutil.OpenGroups(ctx, node.DB)
-		channels = channeltestutil.OpenService(ctx, node, statuses, groups)
-		svc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
-			DB:      node.DB,
-			Channel: channels,
-			Framer:  node.Framer,
-		}))
+		node, channels, svc = openService(ctx)
 	})
 
 	start := 10 * telem.SecondTS
@@ -53,34 +45,34 @@ var _ = Describe("Check: the clock of the free index of a calculated input", fun
 		})).To(Succeed())
 		return ch
 	}
-	// stored creates a channel whose index holds 17 stamps a second apart.
+	// stored creates a channel that holds 17 samples a second apart.
 	stored := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
-		index := createChannel(ctx, channel.Channel{
-			Name:     name + "_time",
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		})
+		data := createChannel(
+			ctx,
+			channel.Channel{Name: name, DataType: telem.Float32T},
+		)
 		stamps := make([]telem.TimeStamp, 17)
 		for i := range stamps {
 			stamps[i] = start.Add(telem.Second * telem.TimeSpan(i))
 		}
 		w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           channel.Keys{index.Key()},
+			Keys:           channel.Keys{data.Key()},
 			Start:          start,
 			Sync:           new(true),
 			ControlSubject: control.Subject{Name: "clock_check"},
 		}))
-		Expect(w.Write(frame.NewUnary(index.Key(), telem.NewSeriesV(stamps...)))).
-			To(BeTrue())
+		Expect(w.Write(frame.NewMulti(
+			channel.Keys{w.Clocks[data.Key()], data.Key()},
+			[]telem.Series{
+				telem.NewSeriesV(stamps...),
+				telem.MakeSeries(telem.Float32T, len(stamps)),
+			},
+		))).To(BeTrue())
 		_, authorized := MustSucceed2(w.Commit())
 		Expect(authorized).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
-		return createChannel(ctx, channel.Channel{
-			Name:       name,
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
-		})
+		return data
 	}
 	virtual := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
@@ -111,33 +103,26 @@ var _ = Describe("Check: the clock of the free index of a calculated input", fun
 		}
 		return c, created[0], nil
 	}
-	indexOf := func(ctx SpecContext, ch channel.Channel) channel.Channel {
+	clockOf := func(ctx SpecContext, ch channel.Channel) channel.Key {
 		GinkgoHelper()
-		var index channel.Channel
-		Expect(channels.NewRetrieve().
-			Where(channel.MatchKeys(ch.Index())).
-			Entry(&index).
-			Exec(ctx, node.DB)).To(Succeed())
-		return index
+		clocks := MustSucceed(svc.Clocks(ctx, node.DB, channel.Keys{ch.Key()}))
+		Expect(clocks).To(HaveKey(ch.Key()))
+		return clocks[ch.Key()]
 	}
-	// unclockedIndex creates a calculation that reads only a virtual channel, and
-	// returns the free index of its output.
-	unclockedIndex := func(ctx SpecContext) channel.Channel {
+	// unclocked creates a calculation that reads only a virtual channel, and returns
+	// its output.
+	unclocked := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
 		v := virtual(ctx, unique())
 		_, out := MustSucceed2(calculate(ctx, unique(), "return "+v.Name+" * 2", nil))
-		Expect(out.Index()).ToNot(BeZero())
-		Expect(MustSucceed(svc.Unclocked(ctx, node.DB, channel.Keys{out.Key()}))).
-			To(HaveKey(out.Key()))
-		index := indexOf(ctx, out)
-		Expect(index.Virtual).To(BeTrue())
-		return index
+		Expect(out.Index()).To(BeZero())
+		Expect(clockOf(ctx, out)).To(BeZero())
+		return out
 	}
 
 	It("Should refuse the output of an unclocked calculation as the named primary "+
 		"beside a stored input", func(ctx SpecContext) {
-		v := virtual(ctx, unique())
-		_, out := MustSucceed2(calculate(ctx, unique(), "return "+v.Name+" * 2", nil))
+		out := unclocked(ctx)
 		s := stored(ctx, unique())
 		Expect(calculate(
 			ctx,
@@ -152,49 +137,37 @@ var _ = Describe("Check: the clock of the free index of a calculated input", fun
 		))
 	})
 
-	It("Should refuse the free index of an unclocked calculation as the named "+
-		"primary beside a stored input", func(ctx SpecContext) {
-		f := unclockedIndex(ctx)
-		s := stored(ctx, unique())
-		Expect(calculate(
-			ctx,
-			unique(),
-			"return "+s.Name+" + f32("+f.Name+")",
-			new(f.Key()),
-		)).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(
-				"channel "+f.Name+" has no stored timestamps",
-			)),
-		))
-	})
-
-	It("Should pick the first input when neither it nor the free index of an "+
-		"unclocked calculation has a clock", func(ctx SpecContext) {
-		f := unclockedIndex(ctx)
+	It("Should store no primary and give no clock when no input has a clock", func(
+		ctx SpecContext,
+	) {
+		out := unclocked(ctx)
 		v := virtual(ctx, unique())
-		c, _ := MustSucceed2(calculate(
+		c, next := MustSucceed2(calculate(
 			ctx,
 			unique(),
-			"return "+v.Name+" + f32("+f.Name+")",
+			"return "+v.Name+" + "+out.Name,
 			nil,
 		))
-		Expect(c.Primary).To(HaveValue(Equal(v.Key())))
+		Expect(c.Primary).To(BeNil())
+		Expect(next.Index()).To(BeZero())
+		Expect(clockOf(ctx, next)).To(BeZero())
 	})
 
-	It("Should keep the free index of a clocked calculation as the named primary",
-		func(ctx SpecContext) {
-			s := stored(ctx, unique())
-			expr := "return " + s.Name + " * 2"
-			_, out := MustSucceed2(calculate(ctx, unique(), expr, nil))
-			f := indexOf(ctx, out)
-			s2 := stored(ctx, unique())
-			c, _ := MustSucceed2(calculate(
-				ctx,
-				unique(),
-				"return "+s2.Name+" + f32("+f.Name+")",
-				new(f.Key()),
-			))
-			Expect(c.Primary).To(HaveValue(Equal(f.Key())))
-		})
+	It("Should time a calculation on the clock of the stored input at the end of "+
+		"its chain of primaries", func(ctx SpecContext) {
+		s := stored(ctx, unique())
+		_, out := MustSucceed2(calculate(ctx, unique(), "return "+s.Name+" * 2", nil))
+		Expect(out.Index()).To(BeZero())
+		Expect(clockOf(ctx, out)).To(Equal(compiler.PickedClock))
+		s2 := stored(ctx, unique())
+		c, next := MustSucceed2(calculate(
+			ctx,
+			unique(),
+			"return "+s2.Name+" + "+out.Name,
+			new(out.Key()),
+		))
+		Expect(c.Primary).To(HaveValue(Equal(out.Key())))
+		Expect(next.Index()).To(BeZero())
+		Expect(clockOf(ctx, next)).To(Equal(compiler.PickedClock))
+	})
 })

@@ -9,11 +9,10 @@
 
 import {
   channel,
-  DataType,
   impact,
-  lineplot,
   NotFoundError,
   task as taskClient,
+  udp,
 } from "@synnaxlabs/client";
 import {
   createEmptyRole,
@@ -35,10 +34,9 @@ import * as z from "zod";
 import { Channel } from "@/feature/channel";
 import {
   boxOf,
-  createPlot,
   createReadTask,
+  createSocket,
   createVirtualChannel,
-  entryEndOf,
   expectGone,
   findChoiceOf,
   hostChannels,
@@ -72,20 +70,6 @@ const REMOVED =
 /** Reads the channel of each entry of a Modbus read task config. */
 const configZ = z.object({ channels: z.object({ channel: z.number() }).array() });
 
-const createIndex = async (): Promise<channel.Channel> =>
-  await client.channels.create({
-    name: uniqueName("index"),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  });
-
-const createData = async (index: channel.Channel): Promise<channel.Channel> =>
-  await client.channels.create({
-    name: uniqueName("data"),
-    dataType: DataType.UINT8,
-    index: index.key,
-  });
-
 const deleteEnabled = (): boolean =>
   findLastButton("Delete").getAttribute("aria-disabled") == null;
 
@@ -98,12 +82,6 @@ const settle = async () =>
   await waitFor(() =>
     expect(deleteEnabled() || footer().includes(UPDATE_FAILED)).toBe(true),
   );
-
-const pickOf = (name: string): HTMLElement =>
-  screen.getByRole("checkbox", { name: `${name} Delete too` });
-
-const findPickOf = async (name: string): Promise<HTMLElement> =>
-  await screen.findByRole("checkbox", { name: `${name} Delete too` });
 
 const taskDeleted = async (key: string): Promise<boolean> =>
   await client.tasks.retrieve({ key }).then(
@@ -135,35 +113,6 @@ describe("impact dialog", () => {
       const group = await screen.findByRole("region", { name: "Deleted with it" });
       await within(group).findByText(output.name);
       await waitForDelete();
-    });
-
-    it("notes a program whose bare name followed the channel into a folder", async () => {
-      // Arc cannot read a path with a space, so the move keeps the bare name.
-      const folder = await client.groups.create({
-        scope: "channel",
-        name: `rig ${uniqueName("folder")}`,
-      });
-      const ch = await createVirtualChannel(client);
-      const program = await client.arcs.create({
-        name: uniqueName("program"),
-        type: "automation",
-        source: {
-          mode: "text",
-          text: { raw: `func a() f32 {\n    return ${ch.name}\n}` },
-        },
-      });
-      await expect
-        .poll(async () => (await client.arcs.retrieve(program.key)).reads)
-        .toEqual([ch.key]);
-      const move = impact.moveChannels([ch.key], folder.key);
-      const { token } = await client.impact.plan(move);
-      await client.impact.apply(move, { token });
-      await openDelete(client, [ch]);
-      const kept = await screen.findByRole("region", {
-        name: "Text that still names it",
-      });
-      await within(kept).findByText(program.name);
-      expect(within(kept).getByText("Bare name")).toBeTruthy();
     });
 
     it("counts a table that keeps a link to the channel", async () => {
@@ -224,11 +173,7 @@ describe("impact dialog", () => {
           ],
         });
       }
-      await client.lineplots.create({
-        project: proj.key,
-        name: uniqueName("plot"),
-        channels: { y1: [a.key, b.key] },
-      });
+      await createSocket(client, [a.key, b.key]);
       await client.statuses.set({
         key: uniqueName("status"),
         name: uniqueName("alarm"),
@@ -252,12 +197,13 @@ describe("impact dialog", () => {
     it("starts every group but the first closed past 100 records", async () => {
       const ch = await createVirtualChannel(client);
       const task = await createReadTask(client, [ch.key]);
-      const proj = await client.projects.create({ name: uniqueName("proj") });
-      const plots = await client.lineplots.create(
+      const rack = await client.racks.create({ name: uniqueName("rack") });
+      const sockets = await client.udp.sockets.create(
         Array.from({ length: 101 }, (_, i) => ({
-          project: proj.key,
-          name: `${uniqueName("plot")}-${i}`,
-          channels: { y1: [ch.key] },
+          rack: rack.key,
+          name: `${uniqueName("socket")}-${i}`,
+          local: { port: 5020 },
+          reads: { "entry#message": { channels: { "/lat": ch.key } } },
         })),
       );
       await openDelete(client, [ch]);
@@ -265,15 +211,15 @@ describe("impact dialog", () => {
       await within(blocks).findByText(task.name);
       const loses = screen.getByRole("region", { name: "Loses the channel" });
       expect(within(loses).getByText("101")).toBeTruthy();
-      for (const p of plots.slice(0, 8))
-        expect(within(loses).queryByText(p.name)).toBeNull();
+      for (const { name } of sockets.slice(0, 8))
+        expect(within(loses).queryByText(name)).toBeNull();
     });
 
     it("orders the records of a group by name", async () => {
       const ch = await createVirtualChannel(client);
-      const prefix = uniqueName("plot");
+      const prefix = uniqueName("socket");
       const names = ["e", "c", "a", "d", "b", "f"].map((s) => `${prefix}-${s}`);
-      for (const n of names) await createPlot(client, ch.key, n);
+      for (const n of names) await createSocket(client, [ch.key], n);
       await openDelete(client, [ch]);
       const loses = await screen.findByRole("region", { name: "Loses the channel" });
       await within(loses).findByText(names[0]);
@@ -285,9 +231,9 @@ describe("impact dialog", () => {
 
     it("orders the numbers in the names of a group by value", async () => {
       const ch = await createVirtualChannel(client);
-      const prefix = uniqueName("plot");
+      const prefix = uniqueName("socket");
       const names = ["10", "2", "1"].map((s) => `${prefix}-${s}`);
-      for (const n of names) await createPlot(client, ch.key, n);
+      for (const n of names) await createSocket(client, [ch.key], n);
       await openDelete(client, [ch]);
       const loses = await screen.findByRole("region", { name: "Loses the channel" });
       await within(loses).findByText(names[0]);
@@ -299,203 +245,11 @@ describe("impact dialog", () => {
   });
 
   describe("picks", () => {
-    // The task blocks only the data channel's delete, so the plan without that pick no
-    // longer lists it.
-    it("plans again when the user unchecks a channel whose delete added a blocker", async () => {
-      const index = await createIndex();
-      const data = await createData(index);
-      const task = await createReadTask(client, [data.key]);
-      await openDelete(client, [index]);
-      fireEvent.click(await findPickOf(data.name));
-      await findChoiceOf(task.name);
-      await settle();
-      await pickChoice(task.name, DELETE_TASK);
-      await waitFor(() => expect(deleteEnabled()).toBe(true));
-      fireEvent.click(pickOf(data.name));
-      await settle();
-      expect(footer()).not.toContain(UPDATE_FAILED);
-      expect(screen.queryByText(task.name)).toBeNull();
-      // The user's own uncheck removed the picked task, so nothing else changed.
-      expect(screen.queryByText(CHANGED)).toBeNull();
-    });
-
-    it("keeps Delete disabled while a pick plans again", async () => {
-      const index = await createIndex();
-      const data = await createData(index);
-      await openDelete(client, [index]);
-      const check = await findPickOf(data.name);
-      await waitForDelete();
-      fireEvent.click(check);
-      expect(findLastButton("Delete")).toHaveAttribute("aria-disabled", "true");
-      await waitForDelete();
-    });
-
-    // A pick is consent for the record it names. Once a plan stops listing that record,
-    // the record must come back unchecked.
-    it("shows a record unchecked when the pick that brings it is made again", async () => {
-      const index = await createIndex();
-      const data = await createData(index);
-      const task = await createReadTask(client, [data.key]);
-      await openDelete(client, [index]);
-      fireEvent.click(await findPickOf(data.name));
-      await findChoiceOf(task.name);
-      await settle();
-      await pickChoice(task.name, DELETE_TASK);
-      await waitForDelete();
-      fireEvent.click(await findPickOf(data.name));
-      await waitFor(() => expect(screen.queryByText(task.name)).toBeNull());
-      await waitForDelete();
-      fireEvent.click(await findPickOf(data.name));
-      expect(await findChoiceOf(task.name)).toHaveAccessibleName(
-        `${task.name} ${BLOCKS}`,
-      );
-    });
-
-    // The task first shows in the plan after the refused token, which no pick asked
-    // for.
-    it("drops the pick of a task from a changed plan with its channel", async () => {
-      const index = await createIndex();
-      const data = await createData(index);
-      await openDelete(client, [index]);
-      fireEvent.click(await findPickOf(data.name));
-      await settle();
-      const task = await createReadTask(client, [data.key]);
-      fireEvent.click(findLastButton("Delete"));
-      await screen.findByText(CHANGED);
-      await findChoiceOf(task.name);
-      await settle();
-      await pickChoice(task.name, DELETE_TASK);
-      await settle();
-      fireEvent.click(pickOf(data.name));
-      await settle();
-      expect(footer()).not.toContain(UPDATE_FAILED);
-      expect(screen.queryByText(task.name)).toBeNull();
-    });
-
-    // The task reads both data channels, so it still blocks through the second one.
-    it("keeps the pick of a task that another picked channel still brings", async () => {
-      const index = await createIndex();
-      const first = await createData(index);
-      const second = await createData(index);
-      const task = await createReadTask(client, [first.key, second.key]);
-      await openDelete(client, [index]);
-      fireEvent.click(await findPickOf(first.name));
-      await findChoiceOf(task.name);
-      await settle();
-      fireEvent.click(pickOf(second.name));
-      await settle();
-      await pickChoice(task.name, DELETE_TASK);
-      await settle();
-      fireEvent.click(pickOf(first.name));
-      await settle();
-      expect(footer()).not.toContain(UPDATE_FAILED);
-      expect(await findChoiceOf(task.name)).toHaveAccessibleName(
-        `${task.name} ${DELETE_TASK}`,
-      );
-    });
-
-    // Both picks go out before the first plan lands, as two clicks inside one round
-    // trip to a remote Core do.
-    it("drops the pick of a task that the first of two quick picks brings", async () => {
-      const index = await createIndex();
-      const first = await createData(index);
-      const second = await createData(index);
-      const task = await createReadTask(client, [first.key]);
-      await openDelete(client, [index]);
-      await findPickOf(first.name);
-      await settle();
-      fireEvent.click(pickOf(first.name));
-      fireEvent.click(pickOf(second.name));
-      await findChoiceOf(task.name);
-      await settle();
-      await pickChoice(task.name, DELETE_TASK);
-      await settle();
-      fireEvent.click(pickOf(first.name));
-      await settle();
-      expect(footer()).not.toContain(UPDATE_FAILED);
-      expect(screen.queryByText(task.name)).toBeNull();
-    });
-
-    it("titles a group by every deleted channel once a pick deletes one more", async () => {
-      // Arc cannot read a path with a space, so the move keeps the bare name.
-      const folder = await client.groups.create({
-        scope: "channel",
-        name: `rig ${uniqueName("folder")}`,
-      });
-      const index = await createIndex();
-      const data = await createData(index);
-      const program = await client.arcs.create({
-        name: uniqueName("program"),
-        type: "automation",
-        source: {
-          mode: "text",
-          text: { raw: `func a() u8 {\n    return ${data.name}\n}` },
-        },
-      });
-      await expect
-        .poll(async () => (await client.arcs.retrieve(program.key)).reads)
-        .toEqual([data.key]);
-      const move = impact.moveChannels([data.key], folder.key);
-      const { token } = await client.impact.plan(move);
-      await client.impact.apply(move, { token });
-      await openDelete(client, [index]);
-      fireEvent.click(await findPickOf(data.name));
-      const kept = await screen.findByRole("region", {
-        name: "Text that still names them",
-      });
-      await within(kept).findByText(program.name);
-    });
-
-    it("titles a group in the singular again once the pick is unchecked", async () => {
-      const index = await createIndex();
-      const data = await createData(index);
-      const name = uniqueName("alarm");
-      await client.statuses.set({
-        key: uniqueName("status"),
-        name,
-        variant: "warning",
-        message: "Near its limit",
-        time: TimeStamp.now(),
-        owner: channel.resourceID(index.key),
-      });
-      await openDelete(client, [index]);
-      await screen.findByRole("region", { name: "Deleted with it" });
-      fireEvent.click(await findPickOf(data.name));
-      await screen.findByRole("region", { name: "Deleted with them" });
-      await settle();
-      fireEvent.click(pickOf(data.name));
-      const group = await screen.findByRole("region", { name: "Deleted with it" });
-      within(group).getByText(name);
-    });
-
-    it("counts the picked channel in the line of records that keep a link", async () => {
-      const index = await createIndex();
-      const data = await createData(index);
-      const proj = await client.projects.create({ name: uniqueName("proj") });
-      await client.tables.create({
-        project: proj.key,
-        name: uniqueName("table"),
-        columns: [{ key: "a" }],
-        rows: [
-          {
-            key: "r",
-            cells: [{ key: "a", config: { variant: "value", channel: data.key } }],
-          },
-        ],
-      });
-      await openDelete(client, [index]);
-      fireEvent.click(await findPickOf(data.name));
-      await screen.findByText(
-        "1 more record keeps a link and shows a channel as deleted.",
-      );
-    });
-
     it("says Remove from task drops each entry that uses a deleted channel", async () => {
-      const index = await createIndex();
-      const data = await createData(index);
-      const task = await createReadTask(client, [data.key]);
-      await openDelete(client, [index]);
-      fireEvent.click(await findPickOf(data.name));
+      const a = await createVirtualChannel(client);
+      const b = await createVirtualChannel(client);
+      const task = await createReadTask(client, [a.key, b.key]);
+      await openDelete(client, [a, b]);
       fireEvent.click(await findChoiceOf(task.name));
       await screen.findByRole("option", {
         name: (n) =>
@@ -506,13 +260,13 @@ describe("impact dialog", () => {
     // A "Delete task" pick also deletes, but it adds no channel to the delete.
     it("titles a group by the one channel when a pick deletes a task", async () => {
       const ch = await createVirtualChannel(client);
-      const plot = await createPlot(client, ch.key);
+      const socket = await createSocket(client, [ch.key]);
       const task = await createReadTask(client, [ch.key]);
       await openDelete(client, [ch]);
       await pickChoice(task.name, DELETE_TASK);
       await waitForDelete();
       const loses = screen.getByRole("region", { name: "Loses the channel" });
-      expect(within(loses).getByText(plot.name)).toBeTruthy();
+      expect(within(loses).getByText(socket.name)).toBeTruthy();
     });
   });
 
@@ -608,20 +362,6 @@ describe("impact dialog", () => {
       );
     });
 
-    it("names both picks when a check and a selector block the delete", async () => {
-      const index = await createIndex();
-      await createData(index);
-      await createReadTask(client, [index.key]);
-      await openDelete(client, [index]);
-      await waitForDelete();
-      fireEvent.click(findLastButton("Delete"));
-      await screen.findByText("2 records block the delete");
-      screen.getByText(
-        'Check "Delete too", or select "Remove from task" or "Delete task", on each ' +
-          "one, or cancel.",
-      );
-    });
-
     it("adds a status for each task that Remove from task changed", async () => {
       const ch = await createVirtualChannel(client);
       const tasks = [
@@ -665,45 +405,37 @@ describe("impact dialog", () => {
       screen.getByText(REMOVED);
     });
 
-    it("starts each check of a group with a selector at the selector's edge", async () => {
-      const index = await createIndex();
-      const data = await createData(index);
-      const task = await createReadTask(client, [index.key]);
-      await openDelete(client, [index]);
+    it("starts Delete all too at the edge of the selectors", async () => {
+      const ch = await createVirtualChannel(client);
+      const task = await createReadTask(client, [ch.key]);
+      await createReadTask(client, [ch.key]);
+      await openDelete(client, [ch]);
       const choice = await findChoiceOf(task.name);
       await settle();
-      const edge = choice.getBoundingClientRect().left;
-      for (const check of [
-        pickOf(data.name),
-        screen.getByRole("checkbox", { name: "Delete all too" }),
-      ])
-        expect(boxOf(check).getBoundingClientRect().left).toBeCloseTo(edge, 0);
-    });
-
-    it("keeps each check of a group with no selector at the end of its entry", async () => {
-      const index = await createIndex();
-      const data = await createData(index);
-      await openDelete(client, [index]);
-      await findPickOf(data.name);
-      await settle();
-      const label = screen.getByText("Delete too", { selector: "label" });
-      expect(label.getBoundingClientRect().right).toBeCloseTo(entryEndOf(label), 0);
+      const all = screen.getByRole("checkbox", { name: "Delete all too" });
+      expect(boxOf(all).getBoundingClientRect().left).toBeCloseTo(
+        choice.getBoundingClientRect().left,
+        0,
+      );
     });
   });
 
   describe("changed records", () => {
     it("shows the current name of a listed record after a later plan", async () => {
       const ch = await createVirtualChannel(client);
-      const plot = await createPlot(client, ch.key);
+      const socket = await createSocket(client, [ch.key]);
       const task = await createReadTask(client, [ch.key]);
       await openDelete(client, [ch]);
-      await screen.findByText(plot.name);
+      await screen.findByText(socket.name);
       await waitForDelete();
-      const renamed = uniqueName("plot");
-      await client.lineplots.rename(plot.key, renamed);
+      const renamed = uniqueName("socket");
+      await client.udp.sockets.dispatch(
+        socket.key,
+        udp.socket.set({ path: ["name"], value: renamed }),
+      );
       await waitFor(async () =>
         expect(
-          (await client.resources.retrieve(lineplot.resourceID(plot.key))).name,
+          (await client.resources.retrieve(udp.socket.resourceID(socket.key))).name,
         ).toBe(renamed),
       );
       await pickChoice(task.name, DELETE_TASK);
@@ -712,7 +444,7 @@ describe("impact dialog", () => {
     });
 
     it("shows the new plan when a picked blocker goes before the delete", async () => {
-      const ch = await createIndex();
+      const ch = await createVirtualChannel(client);
       const task = await createReadTask(client, [ch.key]);
       await openDelete(client, [ch]);
       await pickChoice(task.name, DELETE_TASK);
@@ -736,12 +468,12 @@ describe("impact dialog", () => {
         "Deletes the channel and its data. Nothing else uses it. " +
           "This action cannot be undone.",
       );
-      const plot = await createPlot(client, ch.key);
+      const socket = await createSocket(client, [ch.key]);
       await waitForDelete();
       fireEvent.click(findLastButton("Delete"));
       await screen.findByText(CHANGED);
       const loses = await screen.findByRole("region", { name: "Loses the channel" });
-      const name = await within(loses).findByText(plot.name);
+      const name = await within(loses).findByText(socket.name);
       const item = name.parentElement;
       assertDefined(item);
       expect(within(item).getByText("New")).toBeTruthy();
@@ -749,7 +481,7 @@ describe("impact dialog", () => {
 
     it("keeps the opened name of a channel that another viewer deleted", async () => {
       const ch = await createVirtualChannel(client);
-      await createPlot(client, ch.key);
+      await createSocket(client, [ch.key]);
       await openDelete(client, [ch]);
       await waitForDelete();
       const change = impact.deleteChannels([ch.key]);
@@ -766,14 +498,14 @@ describe("impact dialog", () => {
     // A disabled check or selector takes no click, key, or label click, so the picks
     // that the apply carries stay shown until it ends.
     it("locks every check and selector while the delete applies", async () => {
-      const index = await createIndex();
-      const data = await createData(index);
-      const task = await createReadTask(client, [index.key]);
-      await openDelete(client, [index]);
-      const check = await findPickOf(data.name);
-      fireEvent.click(check);
+      const ch = await createVirtualChannel(client);
+      const task = await createReadTask(client, [ch.key]);
+      await createReadTask(client, [ch.key]);
+      await openDelete(client, [ch]);
+      await findChoiceOf(task.name);
       await settle();
-      await pickChoice(task.name, DELETE_TASK);
+      const check = screen.getByRole("checkbox", { name: "Delete all too" });
+      fireEvent.click(check);
       await waitFor(() => expect(deleteEnabled()).toBe(true));
       const choice = await findChoiceOf(task.name);
       fireEvent.click(findLastButton("Delete"));
@@ -787,13 +519,16 @@ describe("impact dialog", () => {
     });
 
     it("dims the label of a check while the delete applies", async () => {
-      const index = await createIndex();
-      const data = await createData(index);
-      await openDelete(client, [index]);
-      const check = await findPickOf(data.name);
+      const ch = await createVirtualChannel(client);
+      const task = await createReadTask(client, [ch.key]);
+      await createReadTask(client, [ch.key]);
+      await openDelete(client, [ch]);
+      await findChoiceOf(task.name);
+      await settle();
+      const check = screen.getByRole("checkbox", { name: "Delete all too" });
       fireEvent.click(check);
       await waitForDelete();
-      const label = screen.getByText("Delete too", { selector: "label" });
+      const label = screen.getByText("Delete all too", { selector: "label" });
       const before = getComputedStyle(label).color;
       fireEvent.click(findLastButton("Delete"));
       expect(check).toBeDisabled();
@@ -860,7 +595,7 @@ describe("impact dialog", () => {
       const ch = await createVirtualChannel(client);
       const userClient = await createTestClientWithPolicy(client, {
         name: uniqueName("impact"),
-        objects: [channel.resourceID(ch.key), lineplot.TYPE_RESOURCE_ID],
+        objects: [channel.resourceID(ch.key), udp.socket.TYPE_RESOURCE_ID],
         actions: ["retrieve", "delete"],
       });
       await openDelete(userClient, [ch]);
@@ -869,7 +604,7 @@ describe("impact dialog", () => {
       const rename = impact.renameChannel(ch.key, renamed);
       const { token } = await client.impact.plan(rename);
       await client.impact.apply(rename, { token });
-      await createPlot(client, ch.key);
+      await createSocket(client, [ch.key]);
       fireEvent.click(findLastButton("Delete"));
       await screen.findByText(CHANGED);
       // The dialog plans again after the refusal. A task made during that plan fails
@@ -1031,7 +766,7 @@ describe("impact dialog", () => {
       await grant("retrieve");
       fireEvent.click(findLastButton("Try again"));
       expect(screen.queryByText(failed)).toBeNull();
-      expect(screen.queryByRole("button", { name: /Try again/ })).toBeNull();
+      expect(screen.queryByText(/Try again/)).toBeNull();
       await waitForDelete();
     });
   });

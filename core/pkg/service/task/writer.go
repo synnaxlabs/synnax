@@ -109,7 +109,7 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 		return configError(err)
 	}
 	placed := t.Rack
-	if err = w.place(ctx, t); err != nil {
+	if err := w.place(ctx, t); err != nil {
 		return err
 	}
 	// The hash also covers the records that the config references, which the write of
@@ -118,13 +118,13 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 	if err != nil {
 		return err
 	}
-	if !rewritten && t.Rack != placed {
-		if err = w.writeRow(ctx, *t); err != nil {
+	if !rewritten && !sameRack(t.Rack, placed) {
+		if err := w.writeRow(ctx, *t); err != nil {
 			return err
 		}
 	}
 	t.Status = resolveStatus(t, providedStatus)
-	if err = w.status.Set(ctx, t.Status); err != nil {
+	if err := w.status.Set(ctx, t.Status); err != nil {
 		return err
 	}
 	reported, err := w.reportFit(ctx, *t, store)
@@ -197,7 +197,7 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 	if err != nil {
 		return nil, err
 	}
-	if err = next.Validate(); err != nil {
+	if err := next.Validate(); err != nil {
 		return nil, err
 	}
 	var computed []Action
@@ -206,21 +206,21 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 			return nil, err
 		}
 		placed := next.Rack
-		if err = w.place(ctx, &next); err != nil {
+		if err := w.place(ctx, &next); err != nil {
 			return nil, err
 		}
-		if next.Rack != placed {
+		if !sameRack(next.Rack, placed) {
 			computed = append(computed, NewSetAction(SetPayload{
 				Path:  []string{"rack"},
 				Value: next.Rack,
 			}))
 		}
 	}
-	if err = w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}
 	if next.Name != prev.Name {
-		if err = w.renameStatus(ctx, key, next.Name); err != nil {
+		if err := w.renameStatus(ctx, key, next.Name); err != nil {
 			return nil, err
 		}
 	}
@@ -320,7 +320,7 @@ func (w Writer) syncConfig(ctx context.Context, key Key) error {
 	if t.ConfigHash, err = store.Hash(ctx, w.tx, key); err != nil {
 		return err
 	}
-	if err = w.table.NewCreate().Entry(&t).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Entry(&t).Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(
@@ -445,7 +445,7 @@ func (w Writer) reportFit(
 			next.Description = "Deploy the task to run the new config."
 		}
 	}
-	if err = w.status.Set(ctx, &next); err != nil {
+	if err := w.status.Set(ctx, &next); err != nil {
 		return nil, err
 	}
 	return &next, nil
@@ -530,7 +530,7 @@ func (w Writer) place(ctx context.Context, t *Task) error {
 	case 0:
 		return nil
 	case 1:
-		t.Rack = racks.Slice()[0]
+		t.Rack = new(racks.Slice()[0])
 		return nil
 	default:
 		return errors.Wrapf(
@@ -540,6 +540,14 @@ func (w Writer) place(ctx context.Context, t *Task) error {
 			slices.Sorted(maps.Keys(racks)),
 		)
 	}
+}
+
+// sameRack reports whether a and b hold the same rack, or are both absent.
+func sameRack(a, b *rack.Key) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // Delete deletes the task with the given key, its config record, and its associated

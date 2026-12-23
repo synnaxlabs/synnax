@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
 from synnax import resource
@@ -20,6 +20,7 @@ from synnax.auth.apikey.types_gen import (
     LongestExpiry,
 )
 from synnax.telem import TimeSpan, Timestamp
+from x.sensitive import SensitiveModel
 
 
 class _CreateRequest(BaseModel):
@@ -38,8 +39,8 @@ def _resolve(expiry: Expiry | TimeSpan | Timestamp | None) -> Expiry:
     return expiry
 
 
-class _CreateResponse(BaseModel):
-    token: str
+class _CreateResponse(SensitiveModel):
+    token: str = Field(repr=False)
     key: APIKey
 
 

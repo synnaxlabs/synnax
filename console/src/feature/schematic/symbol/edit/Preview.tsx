@@ -247,6 +247,9 @@ export const Preview = ({
 
   const handleWheel = (e: React.WheelEvent) => {
     e.preventDefault();
+    // A mostly horizontal scroll, such as a sideways trackpad swipe, has no zoom
+    // direction.
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
     stepZoom(e.deltaY > 0 ? 0.9 : 1.1);
   };
 

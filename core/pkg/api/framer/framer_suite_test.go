@@ -10,6 +10,8 @@
 package framer_test
 
 import (
+	"context"
+	"sync/atomic"
 	"testing"
 	"uuid"
 
@@ -21,6 +23,7 @@ import (
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -76,15 +79,23 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	faultyFS = WrapFaultyFS(xfs.NewMem())
 	kv := DeferClose(memkv.New())
+	clocks := MustSucceed(distchannel.NewClockLease(distchannel.ClockLeaseConfig{
+		ErrorHandler: func(err error) { panic(err) },
+	}))
+	clockKeys := func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
+		keys, err := clocks.Take(ctx, n)
+		return keys.Uint32(), err
+	}
 	store := &storage.Layer{
 		KV:   kv,
 		Gorp: gorp.Wrap(kv),
-		TS: DeferCloseContext(
-			MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faultyFS))),
-		),
+		TS: DeferCloseContext(MustSucceed(cesium.Open(
+			ctx, "", cesium.WithFS(faultyFS), cesium.WithClockKeys(clockKeys),
+		))),
 	}
 	StartRun(store.Run)
 	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
+	clocks.Bind(node.Channel)
 	dist = node.Layer
 	db = node.DB
 	relayBuffer = node.Framer.StreamerBufferSize()
@@ -165,3 +176,20 @@ func createUserGranted(ctx SpecContext, objects ...resource.ID) user.User {
 }
 
 var testSubject = control.Subject{Name: "test_writer"}
+
+// firstClock is the first key that countingClockKeys gives, which names no channel.
+const firstClock = cesium.ChannelKey(1<<20 | 1<<19)
+
+// countingClockKeys returns a source of clock keys that counts up from firstClock, for
+// a storage layer whose Core has no lease of clock keys.
+func countingClockKeys() func(context.Context, int) ([]cesium.ChannelKey, error) {
+	var next atomic.Uint32
+	next.Store(firstClock)
+	return func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
+		keys := make([]cesium.ChannelKey, n)
+		for i := range keys {
+			keys[i] = next.Add(1) - 1
+		}
+		return keys, nil
+	}
+}

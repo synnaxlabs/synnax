@@ -27,8 +27,18 @@
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/telem/data_type.h"
 
-#include "core/pkg/api/channel/pb/channel.pb.h"
-#include "core/pkg/service/channel/pb/channel.pb.h"
+namespace api::channel::pb {
+class Channel;
+class Cursor;
+class Order;
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace service::channel::pb {
+class CommandStatePair;
+class Where;
+}
 
 namespace synnax::channel {
 

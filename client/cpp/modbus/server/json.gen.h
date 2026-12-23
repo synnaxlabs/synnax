@@ -153,7 +153,6 @@ inline Read Read::parse(x::json::Parser parser) {
     return Read{
         .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .location = parse_location(parser.child("location")),
-        .index = parser.required_field<::synnax::channel::Key>("index"),
         .channel = parser.required_field<::synnax::channel::Key>("channel"),
     };
 }
@@ -162,7 +161,6 @@ inline x::json::json Read::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key;
     j["location"] = ::synnax::modbus::server::to_json(this->location);
-    j["index"] = this->index;
     j["channel"] = this->channel;
     return j;
 }

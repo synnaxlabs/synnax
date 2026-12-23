@@ -13,31 +13,48 @@ import { deep, type destructor, type TimeStamp } from "@synnaxlabs/x";
 import type { channel } from "@/channel";
 import { UnexpectedError, ValidationError } from "@/errors";
 import { latest } from "@/framer/cache/latest";
+import { plot } from "@/framer/cache/plot";
 import { points } from "@/framer/cache/points";
+import { video } from "@/framer/cache/video";
 import type {
+  PlotRequest,
   PointsRequest,
   Snapshot,
   SubscribeRequest,
   Subscription,
+  VideoRequest,
 } from "@/framer/subscription";
 
-export interface HandleProps extends points.Props, latest.Props {
+export interface HandleProps
+  extends
+    Omit<plot.Props, "readLatest">,
+    Omit<points.Props, "readLatest">,
+    latest.Props,
+    video.Props {
   /** Called once when the subscription closes. */
   onClose: () => void;
   /** Logs the errors that change handlers throw. */
   instrumentation?: alamos.Instrumentation;
 }
 
+type Consumer = plot.Plot | points.Points | latest.Latest | video.Video;
+
+const isPlot = (request: SubscribeRequest): request is PlotRequest =>
+  request.limit.variant === "plot";
+
 const isPoints = (request: SubscribeRequest): request is PointsRequest =>
   request.limit.variant === "points";
 
+const isVideo = (request: SubscribeRequest): request is VideoRequest =>
+  request.limit.variant === "video";
+
 /**
- * A subscription that serves each channel through a points or latest consumer. Its
- * change handlers run once per microtask, however many changes it holds.
+ * A subscription that serves each channel through a points, plot, latest, or video
+ * consumer. Its change handlers run once per microtask, however many changes it holds.
  */
 export class Handle implements Subscription {
   private request: SubscribeRequest | null = null;
-  private readonly consumers = new Map<channel.Key, points.Points | latest.Latest>();
+  private readonly consumers = new Map<channel.Key, Consumer>();
   private readonly handlers = new Set<() => void>();
   private notifying = false;
   private closed = false;
@@ -60,11 +77,12 @@ export class Handle implements Subscription {
 
   update(request: SubscribeRequest): void {
     if (this.closed) throw new UnexpectedError("subscription is closed");
-    if (isPoints(request)) {
-      const { count } = request.limit;
-      if (!Number.isFinite(count) || count < 0)
+    if (isPlot(request) || isPoints(request)) {
+      const { variant, count } = request.limit;
+      const least = variant === "points" ? 1 : 0;
+      if (!Number.isFinite(count) || count < least)
         throw new ValidationError(
-          `points limit count ${count} must be finite and not negative`,
+          `${variant} limit count ${count} must be finite and at least ${least}`,
         );
     }
     const prev = this.request;
@@ -78,7 +96,18 @@ export class Handle implements Subscription {
     });
     keys.forEach((key) => {
       const c = this.consumers.get(key);
-      if (isPoints(request)) {
+      if (isVideo(request)) {
+        if (c == null)
+          this.consumers.set(key, new video.Video(this.props, key, this.notify));
+      } else if (isPlot(request)) {
+        const { window, limit } = request;
+        if (c instanceof plot.Plot) c.update(window, limit);
+        else
+          this.consumers.set(
+            key,
+            new plot.Plot(this.props, key, window, limit, this.notify),
+          );
+      } else if (isPoints(request)) {
         const { window, limit } = request;
         if (c instanceof points.Points) c.update(window, limit);
         else
@@ -116,7 +145,7 @@ export class Handle implements Subscription {
     this.handlers.clear();
   }
 
-  private consumer(key: channel.Key): points.Points | latest.Latest {
+  private consumer(key: channel.Key): Consumer {
     const consumer = this.consumers.get(key);
     if (consumer == null)
       throw new UnexpectedError(`channel ${key} is not in the subscription`);

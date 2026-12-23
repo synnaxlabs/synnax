@@ -416,7 +416,11 @@ func Run() error {
 	if err := viper.ReadInConfig(); err != nil {
 		return errors.Wrap(err, "failed to read service configuration")
 	}
-	return svc.Run(name, &synnaxService{ins: cmdinst.Configure()})
+	ins, err := cmdinst.Configure()
+	if err != nil {
+		return err
+	}
+	return svc.Run(name, &synnaxService{ins: ins})
 }
 
 // withManager connects to the service manager and calls f with it.

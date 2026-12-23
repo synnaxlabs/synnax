@@ -342,27 +342,26 @@ const useRenameAvailable = (
         setRenameable(false);
         return;
       }
-      void (async () => {
-        try {
-          const features = await featuresPromise;
-          if (ctrl.signal.aborted) return;
-          if (features == null) return setRenameable(false);
-          const available = await checkRenameAvailable(
-            monaco,
-            features,
-            model,
-            position,
-            ctrl.signal,
-          );
-          if (!ctrl.signal.aborted) setRenameable(available);
-        } catch (err) {
-          // An abandoned check cancels its provider token, so only a live failure
-          // is worth reporting.
-          if (ctrl.signal.aborted) return;
-          setRenameable(false);
-          console.error("failed to check rename availability", err);
-        }
-      })();
+      const check = async (): Promise<void> => {
+        const features = await featuresPromise;
+        if (ctrl.signal.aborted) return;
+        if (features == null) return setRenameable(false);
+        const available = await checkRenameAvailable(
+          monaco,
+          features,
+          model,
+          position,
+          ctrl.signal,
+        );
+        if (!ctrl.signal.aborted) setRenameable(available);
+      };
+      check().catch((err: unknown) => {
+        // An abandoned check cancels its provider token, so only a live failure is
+        // worth reporting.
+        if (ctrl.signal.aborted) return;
+        setRenameable(false);
+        console.error("failed to check rename availability", err);
+      });
     };
     const debounced = scheduler.debounce(run, RENAME_CHECK_DEBOUNCE);
     const cursorDispose = editor.onDidChangeCursorPosition(debounced);

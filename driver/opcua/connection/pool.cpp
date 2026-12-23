@@ -107,13 +107,60 @@ x::errors::Error check_results(const size_t results, const size_t nodes) {
     );
 }
 
-/// @brief moves the results of a response to one part of a request into results.
-template<typename T>
-void move_results(T *results, T *&part, size_t &part_size) {
-    std::memcpy(results, part, part_size * sizeof(T));
-    UA_free(part);
-    part = nullptr;
-    part_size = 0;
+/// @brief sends a request for total nodes in parts of at most limit nodes, or in one
+/// part when limit is 0. Calls send with the offset and node count of each part. When
+/// the server refuses a part as too large, sets limit to half of that part and sends
+/// from the same offset again, or returns the refusal when stops_when_refused is set.
+/// @returns the first error of send that a smaller part cannot fix.
+template<typename Send>
+x::errors::Error send_parts(
+    const size_t total,
+    uint32_t &limit,
+    const Send &send,
+    const bool stops_when_refused = false
+) {
+    for (size_t offset = 0; offset < total;) {
+        const size_t left = total - offset;
+        const size_t count = limit == 0 ? left : std::min<size_t>(limit, left);
+        if (const x::errors::Error err = send(offset, count)) {
+            if (count == 1 || !err.matches(errors::TOO_MANY_OPERATIONS)) return err;
+            limit = static_cast<uint32_t>(count / 2);
+            if (stops_when_refused) return err;
+        } else
+            offset += count;
+    }
+    return x::errors::NIL;
+}
+
+/// @brief moves the results of part, the response for the nodes from offset, into
+/// whole, the response for total nodes. The type is that of one result.
+template<typename Response>
+void merge_part(
+    Response &whole,
+    Response &part,
+    const size_t offset,
+    const size_t total,
+    const UA_DataType &type
+) {
+    auto &from = *part.ptr();
+    if (from.resultsSize == total) {
+        whole = std::move(part);
+        return;
+    }
+    auto &to = *whole.ptr();
+    if (to.results == nullptr) {
+        to.results = static_cast<decltype(to.results)>(UA_Array_new(total, &type));
+        if (to.results == nullptr) throw std::bad_alloc();
+        to.resultsSize = total;
+    }
+    std::memcpy(
+        to.results + offset,
+        from.results,
+        from.resultsSize * sizeof(*from.results)
+    );
+    UA_free(from.results);
+    from.results = nullptr;
+    from.resultsSize = 0;
 }
 
 /// @brief the continuation points of one BrowseNext request, with the index of the
@@ -245,42 +292,38 @@ Pending add_page(
     return {raw, count, indexes};
 }
 
-/// @brief reads the value of each node in namespace 0, in requests of at most limit
-/// nodes, or in one request when limit is 0.
+/// @brief reads the value of each node in namespace 0, in parts as send_parts does.
 /// @returns one result for each node, in order.
-std::pair<types::ReadResponse, x::errors::Error> read_values(
-    UA_Client *client,
-    const std::vector<UA_UInt32> &nodes,
-    const size_t limit
-) {
+std::pair<types::ReadResponse, x::errors::Error>
+read_values(UA_Client *client, const std::vector<UA_UInt32> &nodes, uint32_t &limit) {
     std::vector<UA_ReadValueId> ids(nodes.size());
     for (size_t i = 0; i < nodes.size(); ++i) {
         UA_ReadValueId_init(&ids[i]);
         ids[i].nodeId = UA_NODEID_NUMERIC(0, nodes[i]);
         ids[i].attributeId = UA_ATTRIBUTEID_VALUE;
     }
-    types::ReadResponse merged;
-    auto &out = *merged.ptr();
-    out.results = static_cast<UA_DataValue *>(
-        UA_Array_new(ids.size(), &UA_TYPES[UA_TYPES_DATAVALUE])
+    types::ReadResponse out;
+    const auto err = send_parts(
+        ids.size(),
+        limit,
+        [&](const size_t offset, const size_t count) -> x::errors::Error {
+            if (auto lost_err = lost(client)) return lost_err;
+            UA_ReadRequest req;
+            UA_ReadRequest_init(&req);
+            req.nodesToRead = ids.data() + offset;
+            req.nodesToReadSize = count;
+            types::ReadResponse res(UA_Client_Service_read(client, req));
+            const auto &raw = res.get();
+            if (auto res_err = errors::parse(raw.responseHeader.serviceResult))
+                return res_err;
+            if (auto count_err = check_results(raw.resultsSize, count))
+                return count_err;
+            merge_part(out, res, offset, ids.size(), UA_TYPES[UA_TYPES_DATAVALUE]);
+            return x::errors::NIL;
+        }
     );
-    if (out.results == nullptr) throw std::bad_alloc();
-    out.resultsSize = ids.size();
-    const size_t step = limit == 0 ? ids.size() : limit;
-    for (size_t offset = 0; offset < ids.size(); offset += step) {
-        if (const auto err = lost(client)) return {types::ReadResponse(), err};
-        UA_ReadRequest req;
-        UA_ReadRequest_init(&req);
-        req.nodesToRead = ids.data() + offset;
-        req.nodesToReadSize = std::min(step, ids.size() - offset);
-        types::ReadResponse res(UA_Client_Service_read(client, req));
-        auto &raw = *res.ptr();
-        auto err = errors::parse(raw.responseHeader.serviceResult);
-        if (!err) err = check_results(raw.resultsSize, req.nodesToReadSize);
-        if (err) return {types::ReadResponse(), err};
-        move_results(out.results + offset, raw.results, raw.resultsSize);
-    }
-    return {std::move(merged), x::errors::NIL};
+    if (err) return {types::ReadResponse(), err};
+    return {std::move(out), x::errors::NIL};
 }
 
 /// @returns the namespace URIs in value, a read of the NamespaceArray node, or
@@ -314,7 +357,7 @@ parse_namespaces(const UA_DataValue &value) {
 }
 
 /// @brief reads what the Driver needs to know about the client's server, which also
-/// checks that the server answers. A server that lacks an operation limit has none.
+/// checks that the server answers.
 /// @returns errors::CRITICAL if the server has no namespace array.
 std::pair<Server, x::errors::Error> read_server(UA_Client *client) {
     if (const auto status = UA_Client_run_iterate(client, 0);
@@ -325,7 +368,7 @@ std::pair<Server, x::errors::Error> read_server(UA_Client *client) {
     const auto [limit, limit_err] = read_values(
         client,
         {UA_NS0ID_SERVER_SERVERCAPABILITIES_OPERATIONLIMITS_MAXNODESPERREAD},
-        0
+        server.max_nodes_per_read
     );
     if (limit_err) return {Server{}, limit_err};
     server.max_nodes_per_read = uint32_value(limit.get().results[0]);
@@ -363,80 +406,66 @@ Pool::Connection::update_namespaces(const UA_DataValue &value) {
     auto [namespaces, err] = parse_namespaces(value);
     if (err) return {false, err};
     if (namespaces == this->server_info->namespaces) return {false, x::errors::NIL};
-    auto server = std::make_shared<Server>(*this->server_info);
-    server->namespaces = std::move(namespaces);
-    this->server_info = std::move(server);
-    std::lock_guard lock(this->pool->mu);
-    this->pool->entry(this->key, this->client).server = this->server_info;
+    this->server_info->namespaces = std::move(namespaces);
     return {true, x::errors::NIL};
 }
 
 std::pair<types::ReadResponse, x::errors::Error> Pool::Connection::read(
     const UA_ReadRequest &req,
-    const std::chrono::steady_clock::time_point deadline
+    const std::chrono::steady_clock::time_point deadline,
+    const bool stops_when_refused
 ) const {
-    if (std::chrono::steady_clock::now() >= deadline)
-        return {types::ReadResponse(), errors::DEADLINE_EXCEEDED};
-    const size_t limit = this->server_info->max_nodes_per_read;
     const size_t total = req.nodesToReadSize;
-    if (limit == 0 || total <= limit) {
-        if (const auto err = lost(this->get())) return {types::ReadResponse(), err};
-        types::ReadResponse res(UA_Client_Service_read(this->get(), req));
-        const auto &raw = res.get();
-        if (auto err = this->check(raw.responseHeader.serviceResult))
-            return {std::move(res), err};
-        auto err = check_results(raw.resultsSize, total);
-        return {std::move(res), err};
-    }
-    types::ReadResponse merged;
-    auto &out = *merged.ptr();
-    out.results = static_cast<UA_DataValue *>(
-        UA_Array_new(total, &UA_TYPES[UA_TYPES_DATAVALUE])
+    types::ReadResponse out;
+    const auto err = send_parts(
+        total,
+        this->server_info->max_nodes_per_read,
+        [&](const size_t offset, const size_t count) -> x::errors::Error {
+            if (std::chrono::steady_clock::now() >= deadline)
+                return errors::DEADLINE_EXCEEDED;
+            if (auto lost_err = lost(this->get())) return lost_err;
+            UA_ReadRequest part = req;
+            part.nodesToRead = req.nodesToRead + offset;
+            part.nodesToReadSize = count;
+            types::ReadResponse res(UA_Client_Service_read(this->get(), part));
+            const auto &raw = res.get();
+            if (auto res_err = this->check(raw.responseHeader.serviceResult))
+                return res_err;
+            if (auto count_err = check_results(raw.resultsSize, count))
+                return count_err;
+            merge_part(out, res, offset, total, UA_TYPES[UA_TYPES_DATAVALUE]);
+            return x::errors::NIL;
+        },
+        stops_when_refused
     );
-    if (out.results == nullptr) throw std::bad_alloc();
-    out.resultsSize = total;
-    for (size_t offset = 0; offset < total; offset += limit) {
-        UA_ReadRequest part = req;
-        part.nodesToRead = req.nodesToRead + offset;
-        part.nodesToReadSize = std::min(limit, total - offset);
-        auto [res, err] = this->read(part, deadline);
-        if (err) return {types::ReadResponse(), err};
-        auto &raw = *res.ptr();
-        move_results(out.results + offset, raw.results, raw.resultsSize);
-    }
-    return {std::move(merged), x::errors::NIL};
+    if (err) return {types::ReadResponse(), err};
+    return {std::move(out), x::errors::NIL};
 }
 
 std::pair<types::WriteResponse, x::errors::Error>
 Pool::Connection::write(const UA_WriteRequest &req) const {
-    const size_t limit = this->server_info->max_nodes_per_write;
     const size_t total = req.nodesToWriteSize;
-    if (limit == 0 || total <= limit) {
-        if (const auto err = lost(this->get())) return {types::WriteResponse(), err};
-        types::WriteResponse res(UA_Client_Service_write(this->get(), req));
-        const auto &raw = res.get();
-        if (auto err = this->check(raw.responseHeader.serviceResult))
-            return {std::move(res), err};
-        auto err = check_results(raw.resultsSize, total);
-        return {std::move(res), err};
-    }
-    types::WriteResponse merged;
-    auto &out = *merged.ptr();
-    out.results = static_cast<UA_StatusCode *>(
-        UA_Array_new(total, &UA_TYPES[UA_TYPES_STATUSCODE])
+    types::WriteResponse out;
+    const auto err = send_parts(
+        total,
+        this->server_info->max_nodes_per_write,
+        [&](const size_t offset, const size_t count) -> x::errors::Error {
+            if (auto lost_err = lost(this->get())) return lost_err;
+            UA_WriteRequest part = req;
+            part.nodesToWrite = req.nodesToWrite + offset;
+            part.nodesToWriteSize = count;
+            types::WriteResponse res(UA_Client_Service_write(this->get(), part));
+            const auto &raw = res.get();
+            if (auto res_err = this->check(raw.responseHeader.serviceResult))
+                return res_err;
+            if (auto count_err = check_results(raw.resultsSize, count))
+                return count_err;
+            merge_part(out, res, offset, total, UA_TYPES[UA_TYPES_STATUSCODE]);
+            return x::errors::NIL;
+        }
     );
-    if (out.results == nullptr) throw std::bad_alloc();
-    out.resultsSize = total;
-    for (size_t offset = 0; offset < total; offset += limit) {
-        UA_WriteRequest part = req;
-        part.nodesToWrite = req.nodesToWrite + offset;
-        part.nodesToWriteSize = std::min(limit, total - offset);
-        auto [res, err] = this->write(part);
-        if (err) return {types::WriteResponse(), err};
-        auto &raw = *res.ptr();
-        move_results(out.results + offset, raw.results, raw.resultsSize);
-    }
-    return {std::move(merged), x::errors::NIL};
+    if (err) return {types::WriteResponse(), err};
+    return {std::move(out), x::errors::NIL};
 }
 
 std::pair<std::vector<types::BrowseResult>, x::errors::Error> Pool::Connection::browse(
@@ -444,24 +473,36 @@ std::pair<std::vector<types::BrowseResult>, x::errors::Error> Pool::Connection::
     const std::chrono::steady_clock::time_point deadline
 ) const {
     std::vector<types::BrowseResult> results(nodes.size());
-    const size_t limit = this->server_info->max_nodes_per_browse;
-    const size_t step = limit == 0 ? std::max<size_t>(nodes.size(), 1) : limit;
     size_t room = MAX_CHILDREN;
-    for (size_t offset = 0; offset < nodes.size(); offset += step) {
-        if (offset > 0 && std::chrono::steady_clock::now() >= deadline) {
-            for (size_t i = offset; i < nodes.size(); ++i)
-                results[i].truncated = true;
-            break;
+    bool sent = false;
+    const auto err = send_parts(
+        nodes.size(),
+        this->server_info->max_nodes_per_browse,
+        [&](const size_t offset, const size_t count) -> x::errors::Error {
+            if (sent && std::chrono::steady_clock::now() >= deadline) {
+                for (size_t i = offset; i < offset + count; ++i)
+                    results[i].truncated = true;
+                return x::errors::NIL;
+            }
+            sent = true;
+            // The server can refuse a BrowseNext after the first page adds children, so
+            // only a complete part counts.
+            std::vector<types::BrowseResult> part(count);
+            size_t part_room = room;
+            if (auto part_err = this->browse(
+                    nodes.data() + offset,
+                    count,
+                    part.data(),
+                    part_room,
+                    deadline
+                ))
+                return part_err;
+            room = part_room;
+            std::ranges::move(part, results.data() + offset);
+            return x::errors::NIL;
         }
-        if (auto err = this->browse(
-                nodes.data() + offset,
-                std::min(step, nodes.size() - offset),
-                results.data() + offset,
-                room,
-                deadline
-            ))
-            return {std::vector<types::BrowseResult>(), err};
-    }
+    );
+    if (err) return {std::vector<types::BrowseResult>(), err};
     return {std::move(results), x::errors::NIL};
 }
 
@@ -603,14 +644,15 @@ void Pool::BreakerState::succeeded() {
 std::pair<Pool::Connection, x::errors::Error> Pool::acquire(
     const Config &cfg,
     const std::string &log_prefix,
-    const std::chrono::steady_clock::time_point deadline
+    const std::chrono::steady_clock::time_point deadline,
+    const bool command_waits
 ) {
     // A connect would only fail, and its failures would open the breaker for the
     // health check that pins the certificate.
     if (cfg.secured() && !cfg.certificate_validation_disabled &&
         !cfg.server_certificate.has_value())
         return {Connection(nullptr, nullptr, ""), errors::SERVER_CERTIFICATE_UNPINNED};
-    return this->connect_pooled(cfg, log_prefix, deadline, false);
+    return this->connect_pooled(cfg, log_prefix, deadline, false, command_waits);
 }
 
 std::pair<Pool::Connection, x::errors::Error>
@@ -619,7 +661,8 @@ Pool::acquire_for_pin(const Config &cfg, const std::string &log_prefix) {
         cfg,
         log_prefix,
         std::chrono::steady_clock::time_point::max(),
-        true
+        true,
+        false
     );
 }
 
@@ -627,7 +670,8 @@ std::pair<Pool::Connection, x::errors::Error> Pool::connect_pooled(
     const Config &cfg,
     const std::string &log_prefix,
     const std::chrono::steady_clock::time_point deadline,
-    const bool first_certificate_trusted
+    const bool first_certificate_trusted,
+    const bool command_waits
 ) {
     if (std::chrono::steady_clock::now() >= deadline)
         return {Connection(nullptr, nullptr, ""), errors::DEADLINE_EXCEEDED};
@@ -654,7 +698,7 @@ std::pair<Pool::Connection, x::errors::Error> Pool::connect_pooled(
     // The probe runs outside the lock, since it waits on the server.
     if (client != nullptr && !lost(client.get())) {
         if (const auto err = probe(client.get()); !err) {
-            std::shared_ptr<const Server> server;
+            std::shared_ptr<Server> server;
             {
                 std::lock_guard lock(this->mu);
                 this->breakers[key].succeeded();
@@ -678,8 +722,11 @@ std::pair<Pool::Connection, x::errors::Error> Pool::connect_pooled(
         if (client != nullptr) this->put_back(key, client);
         return {Connection(nullptr, nullptr, ""), errors::DEADLINE_EXCEEDED};
     };
+    bool early = false;
     while (true) {
-        if (breaker.open(this->timing)) {
+        early = breaker.open(this->timing);
+        if (early &&
+            !(command_waits && breaker.last_error.matches(errors::NOT_OPENED))) {
             if (client != nullptr) this->put_back(key, client);
             VLOG(1) << log_prefix << "Connections to the server are paused";
             return {Connection(nullptr, nullptr, ""), breaker.open_error()};
@@ -716,11 +763,11 @@ std::pair<Pool::Connection, x::errors::Error> Pool::connect_pooled(
         VLOG(1) << log_prefix << "Connecting a lost connection again";
         err = reconnect(client, cfg.endpoint);
     }
-    std::shared_ptr<const Server> server;
+    std::shared_ptr<Server> server;
     if (!err) {
         auto [read, read_err] = read_server(client.get());
         err = read_err;
-        server = std::make_shared<const Server>(std::move(read));
+        server = std::make_shared<Server>(std::move(read));
     }
     // A kept connection must read as lost so the next attempt connects again and reads
     // the server's facts again, and a server that stopped answering gets no
@@ -731,7 +778,9 @@ std::pair<Pool::Connection, x::errors::Error> Pool::connect_pooled(
     lock.lock();
     breaker.connecting = false;
     if (err) {
-        breaker.failed(err, this->timing, log_prefix);
+        // An attempt during the cooldown does not make it longer for other callers.
+        if (!early || !err.matches(errors::NOT_OPENED))
+            breaker.failed(err, this->timing, log_prefix);
         // A lost connection keeps its entry, so its Session is activated again on the
         // next attempt instead of being left on the server.
         if (!created) this->put_back(key, client);
