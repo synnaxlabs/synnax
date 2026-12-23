@@ -25,22 +25,24 @@ func DisablePermissionBits() {}
 
 // restrictServiceDirs lets only SYSTEM, the local Administrators group, and the account
 // of the service open the config folder and the data folder of a Windows service, and
-// each store that is a link to another folder. It does nothing for a Core that no
-// service runs. It logs a warning when it cannot restrict a folder, because the Core
+// each folder in them that is a link to another folder. It does nothing for a Core that
+// no service runs. It logs a warning when it cannot restrict a folder, because the Core
 // can still run.
 func restrictServiceDirs(cfg CoreConfig) {
 	if cfg.serviceConfigPath == "" {
 		return
 	}
 	dirs := []string{filepath.Dir(cfg.serviceConfigPath)}
+	nested := []string{cfg.certFactoryConfig.CertsDir}
 	if !*cfg.memBacked {
 		dirs = append(dirs, cfg.dataPath)
-		for _, store := range storage.StoreDirs(cfg.dataPath) {
-			// The data folder covers a store that is not a link. RestrictDir would make
-			// a missing one, which storage uses to detect a disk that is not mounted.
-			if _, err := os.Readlink(store); err == nil {
-				dirs = append(dirs, store)
-			}
+		nested = append(nested, storage.Dirs(cfg.dataPath)...)
+	}
+	for _, dir := range nested {
+		// The two folders cover a folder in them that is not a link. RestrictDir would
+		// make a missing one, which storage uses to detect a disk that is not mounted.
+		if _, err := os.Readlink(dir); err == nil {
+			dirs = append(dirs, dir)
 		}
 	}
 	for _, dir := range dirs {
@@ -62,6 +64,15 @@ func restrictServiceDirs(cfg CoreConfig) {
 				"the own access entries of a folder of the service give access to "+
 					"other accounts",
 				path,
+			)
+		}
+		if restriction.Foreign != "" {
+			cfg.L.Warn(
+				"another account owns a file or folder in a folder of the service, and "+
+					"can change the access to it: check it, then make the "+
+					"Administrators group its owner",
+				path,
+				zap.String("first", restriction.Foreign),
 			)
 		}
 	}

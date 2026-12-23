@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -25,6 +26,7 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
+	"golang.org/x/sys/windows"
 )
 
 var _ = Describe("Access to the folders of a service", func() {
@@ -77,7 +79,8 @@ var _ = Describe("Access to the folders of a service", func() {
 			ToNot(BeADirectory())
 	})
 
-	DescribeTable("Should stop the access of other accounts to a store on another disk",
+	DescribeTable(
+		"Should stop the access of other accounts to a folder on another disk",
 		func(ctx SpecContext, name string) {
 			disk := GinkgoT().TempDir()
 			SetDACL(disk, "D:(A;OICI;FA;;;WD)")
@@ -98,7 +101,35 @@ var _ = Describe("Access to the folders of a service", func() {
 		},
 		Entry("for the metadata", "kv"),
 		Entry("for the telemetry", "cesium"),
+		Entry("for the backups", "backups"),
 	)
+
+	It("Should not follow a certificates link that another account owns", func(
+		ctx SpecContext,
+	) {
+		disk := GinkgoT().TempDir()
+		SetDACL(disk, "D:(A;OICI;FA;;;WD)")
+		certs := filepath.Join(filepath.Dir(config), "certs")
+		LinkDir(ctx, certs, disk)
+		SetOwner(ctx, certs, LocalSID(windows.WinAccountGuestSid))
+		viper.Set(cert.FlagCertsDir, certs)
+		// Each start warns, not only the one that changes the config folder.
+		for range 2 {
+			prepare(ctx, config)
+		}
+		Expect(AllowedSIDs(disk)).To(ContainElement(EveryoneSID))
+		Expect(logs.FilterMessageSnippet("could not restrict access").
+			FilterField(zap.String("path", certs)).Len()).To(Equal(2))
+	})
+
+	It("Should warn about a file that another account owns", func(ctx SpecContext) {
+		SetOwner(ctx, telemetry, LocalSID(windows.WinAccountGuestSid))
+		prepare(ctx, config)
+		warnings := logs.FilterMessageSnippet("another account owns a file or folder")
+		Expect(warnings.Len()).To(Equal(1))
+		Expect(warnings.All()[0].ContextMap()["first"]).
+			To(HaveSuffix(`\data\cesium\0.domain`))
+	})
 
 	It("Should not make a store whose disk is not mounted", func(ctx SpecContext) {
 		target := filepath.Join(GinkgoT().TempDir(), "kv")

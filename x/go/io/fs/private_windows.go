@@ -112,6 +112,10 @@ type Restriction struct {
 	// Explicit tells whether the own entries of the file or folder give access to other
 	// accounts. They stay.
 	Explicit bool
+	// Foreign is the path of the first file, folder, or link found in the folder that
+	// another account owns. That account can change the access to it. RestrictDir looks
+	// for one only when it changes the access to the folder, and leaves it as it is.
+	Foreign string
 }
 
 // RestrictFile removes the access to the file at path that other accounts inherit from
@@ -145,7 +149,7 @@ const restrictingFile = "RESTRICTING"
 //
 // The owner of a folder can always change its access. RestrictDir takes the folder from
 // another account that owns it, with none of the access entries that the account could
-// have made. When it changes a folder, it does the same for all that the folder holds.
+// have made. It does not take the files and folders in it.
 //
 // The change takes time for each file in the folder. When it stops partway, it leaves a
 // file named RESTRICTING in the folder, and the next RestrictDir changes all files.
@@ -156,10 +160,8 @@ const restrictingFile = "RESTRICTING"
 // RestrictDir fails if a file is at path, and if path is a link to a folder that does
 // not exist.
 //
-// A link that another account owns can lead to any folder. When such a link is at path,
-// RestrictDir returns validate.ErrValidation and changes nothing. When it changes a
-// folder that holds such links, it finishes the change, leaves the links as they are,
-// and then returns the same error.
+// A link that another account owns can lead to any folder. When such a link is at path
+// or above it, RestrictDir returns validate.ErrValidation and changes nothing.
 func RestrictDir(path string) (Restriction, error) {
 	trusted, err := TrustedSIDs()
 	if err != nil {
@@ -194,8 +196,7 @@ func RestrictDir(path string) (Restriction, error) {
 	if err = setProtectedDACL(path, owner, dacl); err != nil {
 		return Restriction{}, err
 	}
-	links, err := takeContents(path, sids, trusted)
-	if err != nil {
+	if r.Foreign, err = foreignEntry(path, trusted); err != nil {
 		return Restriction{}, err
 	}
 	if created || unfinished {
@@ -203,34 +204,34 @@ func RestrictDir(path string) (Restriction, error) {
 			return Restriction{}, err
 		}
 	}
-	if len(links) > 0 {
-		return Restriction{}, foreignLinkError(links...)
-	}
 	r.Changed = true
 	return r, nil
 }
 
 // resolveLocalDir creates the folder at path if it does not exist, and returns its path
 // with no links in it. It returns validate.ErrValidation when checkLocalDir does, and
-// when an account outside trusted owns a link at path.
+// when an account outside trusted owns a link at path or above it.
 func resolveLocalDir(path string, trusted []string) (string, error) {
 	path = filepath.Clean(path)
 	if err := checkLocalDir(path); err != nil {
 		return "", err
 	}
+	for p := path; filepath.Dir(p) != p; p = filepath.Dir(p) {
+		foreign, err := isForeignLink(p, trusted)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		if foreign {
+			return "", foreignLinkError(p)
+		}
+	}
 	if err := os.MkdirAll(path, 0o755); err != nil {
 		return "", err
 	}
-	foreign, err := isForeignLink(path, trusted)
-	if err != nil {
-		return "", err
-	}
-	if foreign {
-		return "", foreignLinkError(path)
-	}
 	// A link has access entries of its own, which do not protect its target. A mapped
 	// drive, or a link above path, can lead to a network share.
-	if path, err = finalPath(path); err != nil {
+	path, err := finalPath(path)
+	if err != nil {
 		return "", err
 	}
 	return path, checkLocalDir(path)
@@ -277,49 +278,28 @@ func createMarker(path string) (bool, error) {
 	return true, f.Close()
 }
 
-// takeContents makes the last of sids the owner of each file and folder in the folder
-// at path that an account outside sids owns, and removes the own access entries of that
-// file or folder. It returns the links in the folder that an account outside trusted
-// owns.
-func takeContents(path string, sids, trusted []string) ([]string, error) {
-	newOwner, err := windows.StringToSid(sids[len(sids)-1])
-	if err != nil {
-		return nil, err
-	}
-	empty, err := fullAccessDACL(nil, "")
-	if err != nil {
-		return nil, err
-	}
-	var links []string
-	// WalkDir reads a folder after it calls the function with it, so no other account
-	// can add to a folder that WalkDir reads.
-	err = filepath.WalkDir(path, func(p string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if !d.IsDir() && !d.Type().IsRegular() {
-			foreign, err := isForeignLink(p, trusted)
-			if foreign {
-				links = append(links, p)
+// foreignEntry returns the path of a file, folder, or link in the folder at path that
+// an
+// account outside sids owns, or an empty path when there is none. An entry that it
+// cannot read counts as one. It changes nothing: a user could put a link in the place
+// of a folder during a change, and lead it out of the folder.
+func foreignEntry(path string, sids []string) (string, error) {
+	var foreign string
+	err := filepath.WalkDir(path, func(p string, _ os.DirEntry, err error) error {
+		if err == nil {
+			var owner *windows.SID
+			if owner, err = ownerSID(p); err == nil &&
+				slices.Contains(sids, owner.String()) {
+				return nil
 			}
-			return err
 		}
-		owner, err := ownerSID(p)
-		if err != nil || slices.Contains(sids, owner.String()) {
-			return err
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
 		}
-		return windows.SetNamedSecurityInfo(
-			p,
-			windows.SE_FILE_OBJECT,
-			windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|
-				windows.UNPROTECTED_DACL_SECURITY_INFORMATION,
-			newOwner,
-			nil,
-			empty,
-			nil,
-		)
+		foreign = p
+		return filepath.SkipAll
 	})
-	return links, err
+	return foreign, err
 }
 
 // isForeignLink reports whether a link is at path and an account outside sids owns it.
@@ -335,13 +315,13 @@ func isForeignLink(path string, sids []string) (bool, error) {
 	return !slices.Contains(sids, owner.String()), nil
 }
 
-// foreignLinkError returns validate.ErrValidation for links that another account owns.
-func foreignLinkError(links ...string) error {
+// foreignLinkError returns validate.ErrValidation for a link that another account owns.
+func foreignLinkError(link string) error {
 	return errors.Wrapf(
 		validate.ErrValidation,
-		"another account owns the link %s: check where it leads, then make the "+
-			"Administrators group its owner",
-		strings.Join(links, ", "),
+		"another account owns the link %s: check where it leads, then run "+
+			"`icacls \"%s\" /setowner *%s /L` as an administrator",
+		link, link, adminsSID,
 	)
 }
 
