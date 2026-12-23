@@ -7937,6 +7937,56 @@ TEST_F(ForwarderSpoolTest, SendsARefusedGroupPastItsStoredRange) {
     ASSERT_NIL(forwarder.close());
 }
 
+/// @brief it should read the stored range of a refused group from a channel that the
+/// frame holds, not from one that the authority filter dropped, which another writer
+/// can store.
+TEST_F(ForwarderSpoolTest, ReadsTheStoredRangeOfAChannelThatTheFrameHolds) {
+    const auto core = std::make_shared<OrderedCore>();
+    const auto base = x::telem::Timestamp::now() - x::telem::SECOND * 10;
+    const auto held = base + x::telem::MILLISECOND * 3;
+    const auto reads = std::make_shared<std::vector<std::vector<std::uint32_t>>>();
+    Forwarder forwarder(
+        core,
+        {.channels = {2, 1}, .subject = {.key = "task", .name = "task"}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .spool = this->spool,
+         .segment_header = fixed_header({
+             .cluster = x::uuid::create(),
+             .channels = {2, 1},
+             .data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T},
+             .time_groups = {{2, 1}},
+         }),
+         .read_stored =
+             [reads, held](
+                 const std::vector<std::uint32_t> &channels,
+                 x::telem::Timestamp t,
+                 const std::shared_ptr<freighter::Canceler> &
+             ) -> std::pair<std::optional<x::telem::TimeRange>, x::errors::Error> {
+             reads->push_back(channels);
+             return {x::telem::TimeRange{t, held}, x::errors::NIL};
+         },
+         .filter = drop_second()}
+    );
+    for (int i = 1; i <= 5; i++)
+        ASSERT_NIL(forwarder.write(
+            at(static_cast<float>(i), base + x::telem::MILLISECOND * i, 2)
+        ));
+    ASSERT_TRUE(this->awaited(
+        [&] { return marked(*this->spool, 1); },
+        "the spool to mark channel 1"
+    ));
+    core->hold(held);
+    core->down = false;
+    ASSERT_TRUE(forwarder.retry());
+    ASSERT_TRUE(awaited(
+        [&] { return same(core->taken().size(), 3); },
+        "core->taken().size() == 3"
+    ));
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(core->taken(), (std::vector<float>{3, 4, 5}));
+    ASSERT_EQ(*reads, (std::vector<std::vector<std::uint32_t>>{{1}}));
+}
+
 /// @brief it should skip one refused frame for each reopen when the read of the
 /// stored range fails.
 TEST_F(ForwarderSpoolTest, SkipsRefusedFramesOneByOneWhenTheStoredReadFails) {

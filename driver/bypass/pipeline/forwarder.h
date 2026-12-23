@@ -1608,19 +1608,12 @@ class Forwarder {
         return err.matches(x::errors::VALIDATION) && !err.matches(x::errors::OVERLAP);
     }
 
-    /// @returns the channel that names the time group of channel in header, or channel
-    /// itself when it is in no group. It is the first of the group with a fixed sample
-    /// size, or else the first, as the Core reads the stored data of the group by it.
+    /// @returns the first channel of the time group of channel in header, which names
+    /// the group, or channel itself when it is in no group.
     [[nodiscard]] static std::uint32_t
     group_of(const spool::Header &header, const std::uint32_t channel) {
-        for (const auto &group: header.time_groups) {
-            if (std::ranges::find(group, channel) == group.end()) continue;
-            for (size_t i = 0; i < header.channels.size(); i++)
-                if (!header.data_types[i].is_variable() &&
-                    std::ranges::find(group, header.channels[i]) != group.end())
-                    return header.channels[i];
-            return group.front();
-        }
+        for (const auto &group: header.time_groups)
+            if (std::ranges::find(group, channel) != group.end()) return group.front();
         return channel;
     }
 
@@ -1672,14 +1665,17 @@ class Forwarder {
         this->dropped_total = this->drops.total();
     }
 
-    /// @returns the range of the data that the Core stores on the time groups groups
-    /// that holds time, or nullopt without read_stored, when the read fails, or when
-    /// no stored data holds time.
-    std::optional<x::telem::TimeRange> stored_range(
-        const std::vector<std::uint32_t> &groups,
-        const x::telem::Timestamp time
-    ) {
-        if (this->read_stored == nullptr) return std::nullopt;
+    /// @returns the range of the data that the Core stores on the time group of fr, a
+    /// frame of one group, that holds time, or nullopt without read_stored, when the
+    /// read fails, or when no stored data holds time. It reads a channel that fr holds,
+    /// as another writer can store the ones that the authority filter dropped.
+    std::optional<x::telem::TimeRange>
+    stored_range(const x::telem::Frame &fr, const x::telem::Timestamp time) {
+        if (this->read_stored == nullptr || fr.empty()) return std::nullopt;
+        const auto at = fr.groups == nullptr
+                          ? std::nullopt
+                          : spool::group_channel(fr, fr.groups->front());
+        const std::vector channels{fr.channels->at(at.value_or(0))};
         // The close cancels a read that outlasts the drain deadline, as for an open.
         auto canceler = std::make_shared<freighter::Canceler>();
         {
@@ -1687,7 +1683,7 @@ class Forwarder {
             if (this->closing && this->expired()) canceler->cancel();
             this->opening = canceler;
         }
-        const auto [range, err] = this->read_stored(groups, time, canceler);
+        const auto [range, err] = this->read_stored(channels, time, canceler);
         {
             std::lock_guard lock(this->mu);
             this->opening = nullptr;
@@ -1710,9 +1706,10 @@ class Forwarder {
         const x::telem::Frame &fr,
         const std::uint32_t group
     ) {
-        const auto time = spool::first_timestamp(group_frame(header, fr, group));
+        const auto frame = group_frame(header, fr, group);
+        const auto time = spool::first_timestamp(frame);
         if (!time) return;
-        const auto range = this->stored_range({group}, *time);
+        const auto range = this->stored_range(frame, *time);
         if (!range) return;
         std::erase_if(this->refused_ranges, [group](const auto &r) {
             return r.first == group;
@@ -1751,7 +1748,7 @@ class Forwarder {
         const auto groups = groups_of(reader.header, fr);
         const auto time = spool::first_timestamp(fr);
         if (groups.size() != 1 || !time) return {0, reader.commit()};
-        const auto range = this->stored_range(groups, *time);
+        const auto range = this->stored_range(fr, *time);
         if (!range) return {0, reader.commit()};
         const auto holds = [&range](const x::telem::Timestamp t) {
             return t >= range->start && t < range->end;
