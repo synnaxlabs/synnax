@@ -462,6 +462,34 @@ var _ = Describe("ProgramState", func() {
 					s.ClearReads()
 				}
 			},
+			Entry("when its time comes twice in one frame",
+				step{parts: []part{{1, 0, floats(1)}}},
+				step{
+					parts:  []part{{2, 0, seconds(1)}, {2, 0, seconds(1)}},
+					values: []float32{1}, times: []telem.TimeStamp{1},
+				},
+			),
+			Entry("when its time comes again in later frames",
+				step{parts: []part{{1, 0, floats(1)}}},
+				step{
+					parts:  []part{{2, 0, seconds(1, 2)}},
+					values: []float32{1}, times: []telem.TimeStamp{1},
+				},
+				step{parts: []part{{2, 0, seconds(1)}}},
+				step{
+					parts:  []part{{1, 1, floats(2)}, {2, 1, seconds(2)}},
+					values: []float32{2}, times: []telem.TimeStamp{2},
+				},
+			),
+			Entry("when some of its times come again before the last one",
+				step{parts: []part{{1, 0, floats(1, 2, 3)}}},
+				step{parts: []part{{2, 0, seconds(1, 2)}}},
+				step{parts: []part{{2, 0, seconds(1, 2)}}},
+				step{
+					parts:  []part{{2, 1, seconds(2, 3)}},
+					values: []float32{1, 2, 3}, times: []telem.TimeStamp{1, 2, 3},
+				},
+			),
 			Entry("when one time series holds two that wait",
 				step{parts: []part{{1, 0, floats(1)}}},
 				step{parts: []part{{1, 1, floats(2)}}},
