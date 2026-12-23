@@ -52,16 +52,16 @@ func LocalSID(sidType windows.WELL_KNOWN_SID_TYPE) string {
 	).String()
 }
 
-// SetOwner makes the account with sid the owner of the file or folder at path. Only an
-// administrator can give a file to another account, so it skips the spec for any other
-// user.
+// SetOwner makes the account with sid the owner of the file, folder, or link at path.
+// Only an administrator can give a file to another account, so it skips the spec for
+// any other user.
 func SetOwner(ctx context.Context, path, sid string) {
 	ginkgo.GinkgoHelper()
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		ginkgo.Skip("only an administrator can give a folder to another account")
 	}
 	gomega.Expect(
-		exec.CommandContext(ctx, "icacls", path, "/setowner", "*"+sid).Run(),
+		exec.CommandContext(ctx, "icacls", path, "/setowner", "*"+sid, "/L").Run(),
 	).To(gomega.Succeed())
 }
 

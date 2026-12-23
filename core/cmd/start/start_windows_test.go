@@ -25,6 +25,7 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
+	"golang.org/x/sys/windows"
 )
 
 var _ = Describe("Access to the folders of a service", func() {
@@ -77,7 +78,8 @@ var _ = Describe("Access to the folders of a service", func() {
 			ToNot(BeADirectory())
 	})
 
-	DescribeTable("Should stop the access of other accounts to a store on another disk",
+	DescribeTable(
+		"Should stop the access of other accounts to a folder on another disk",
 		func(ctx SpecContext, name string) {
 			disk := GinkgoT().TempDir()
 			SetDACL(disk, "D:(A;OICI;FA;;;WD)")
@@ -98,7 +100,35 @@ var _ = Describe("Access to the folders of a service", func() {
 		},
 		Entry("for the metadata", "kv"),
 		Entry("for the telemetry", "cesium"),
+		Entry("for the backups", "backups"),
 	)
+
+	DescribeTable("Should warn at each start about a link that another account owns",
+		func(ctx SpecContext, name string) {
+			disk := GinkgoT().TempDir()
+			SetDACL(disk, "D:(A;OICI;FA;;;WD)")
+			link := filepath.Join(filepath.Dir(config), name)
+			LinkDir(ctx, link, disk)
+			SetOwner(ctx, link, LocalSID(windows.WinAccountGuestSid))
+			for range 2 {
+				prepare(ctx, config)
+			}
+			Expect(AllowedSIDs(disk)).To(ContainElement(EveryoneSID))
+			Expect(logs.FilterMessageSnippet("could not restrict access").
+				FilterField(zap.String("path", link)).Len()).To(Equal(2))
+		},
+		Entry("for the certificates", "certs"),
+		Entry("for the logs", "logs"),
+	)
+
+	It("Should warn about a file that another account owns", func(ctx SpecContext) {
+		SetOwner(ctx, telemetry, LocalSID(windows.WinAccountGuestSid))
+		prepare(ctx, config)
+		warnings := logs.FilterMessageSnippet("another account owns at least one file")
+		Expect(warnings.Len()).To(Equal(1))
+		Expect(warnings.All()[0].ContextMap()["first"]).
+			To(HaveSuffix(`\data\cesium\0.domain`))
+	})
 
 	It("Should not make a store whose disk is not mounted", func(ctx SpecContext) {
 		target := filepath.Join(GinkgoT().TempDir(), "kv")
@@ -128,6 +158,7 @@ var _ = Describe("Access to the folders of a service", func() {
 	})
 
 	It("Should warn about access that an administrator gave", func(ctx SpecContext) {
+		SetOwner(ctx, filepath.Dir(config), "S-1-5-32-544")
 		SetDACL(filepath.Dir(config), "D:(A;OICI;FR;;;WD)")
 		prepare(ctx, config)
 		Expect(AllowedSIDs(config)).To(ContainElement(EveryoneSID))
