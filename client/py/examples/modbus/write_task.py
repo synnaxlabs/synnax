@@ -13,9 +13,9 @@ This example demonstrates how to write commands to the test Modbus TCP server
 
 Before running this example:
 1. Start the test server:
-   python driver/modbus/dev/server.py
+   uv run python examples/modbus/server.py
 
-2. Connect the Modbus device in Synnax:
+2. Connect the Modbus server in Synnax:
    - Host: localhost (127.0.0.1)
    - Port: 5020
    - Name the device "Modbus Server" (or update line 30 below)
