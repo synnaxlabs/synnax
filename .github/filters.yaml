@@ -591,6 +591,7 @@ windows_installer:
   - .github/scripts/*windows_installer*
   - .github/workflows/test.windows-installer.yaml
   - core/cmd/service/**
+  - core/cmd/start/**
   - core/cmd/update/**
 
 # Only the code that serves TLS from the Core or trusts its CA in a client, and the

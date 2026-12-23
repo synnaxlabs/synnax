@@ -111,11 +111,12 @@ function Wait-Core([string]$version, [int]$seconds = 90) {
 }
 
 # Runs a silent install, and returns its exit code.
-function Install-Core([string]$installer) {
+function Install-Core([string]$installer, [string]$options = "/S") {
     $start = Get-Date
-    $code = (Start-Process $installer -ArgumentList "/S" -Wait -PassThru).ExitCode
+    $code = (Start-Process $installer -ArgumentList $options -Wait -PassThru).ExitCode
     $seconds = [int]((Get-Date) - $start).TotalSeconds
-    Write-Host "$(Split-Path -Leaf $installer) /S exited with $code after $seconds s."
+    $file = Split-Path -Leaf $installer
+    Write-Host "$file $options exited with $code after $seconds s."
     return $code
 }
 
@@ -188,6 +189,14 @@ Test-Check "A silent install of the same version keeps the Core running" {
     Assert ((Get-Core).ProcessId -eq $process) "the installer restarted the service"
 }
 
+Test-Check "A silent install of the same version starts a stopped Core" {
+    & "$program\synnax-server.exe" service stop
+    Assert ((Get-Core).State -eq "Stopped") "the command did not stop the service"
+    $code = Install-Core $New
+    Assert ($code -eq 0) "the installer exited with $code, not 0"
+    $null = Wait-Core $newVersion
+}
+
 Test-Check "A refused update exits with an error and keeps the Core running" {
     $process = (Get-Core).ProcessId
     $code = Install-Core $Old
@@ -220,11 +229,15 @@ Test-Check "The uninstaller removes the Core and keeps its data" {
         "a Core installed again does not open the kept data"
 }
 
+Test-Check "A silent install with /NOSERVICE leaves no service" {
+    $code = Install-Core $New "/S /NOSERVICE"
+    Assert ($code -eq 0) "the installer exited with $code, not 0"
+    Assert ($null -eq (Get-Core)) "the installer left the $name service"
+    Assert (Test-Path "$program\synnax-server.exe") "the installer left no Core"
+}
+
 Test-Check "An install that cannot replace the Core exits with an error" {
     $binary = "$program\synnax-server.exe"
-    & $binary service stop
-    & $binary service uninstall
-    Assert ($null -eq (Get-Core)) "the command did not remove the $name service"
     # Like a Core that runs, this lets others run the file but not replace it.
     $lock = [IO.File]::Open($binary, "Open", "Read", "Read")
     try { $code = Install-Core $New } finally { $lock.Close() }

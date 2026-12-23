@@ -15,7 +15,7 @@ Unicode True
 !include "FileFunc.nsh"
 
 ; Variables for service installation options. A silent install (/S) shows no page, so it
-; uses the defaults that .onInit sets.
+; uses the values that .onInit sets.
 Var InstallService
 Var ServiceAutoStart
 Var DataDir
@@ -46,6 +46,14 @@ Function .onInit
     StrCpy $InstallService ${BST_CHECKED}
     StrCpy $ServiceAutoStart ${BST_CHECKED}
     StrCpy $DataDir "C:\ProgramData\Synnax\data"
+
+    ; /NOSERVICE clears the service option of the page.
+    ${GetParameters} $0
+    ClearErrors
+    ${GetOptions} $0 "/NOSERVICE" $1
+    ${IfNot} ${Errors}
+        StrCpy $InstallService ${BST_UNCHECKED}
+    ${EndIf}
 FunctionEnd
 
 ; Custom page for service installation options
@@ -116,6 +124,17 @@ Section "MainSection" SEC01
             Abort
         ${EndIf}
         SetOutPath "$INSTDIR"
+
+        ; An update to the same version does not start a service that is stopped.
+        nsExec::ExecToStack 'sc start SynnaxCore'
+        Pop $0
+        Pop $1
+        ; 1056: the service runs already.
+        ${If} $0 != 0
+        ${AndIf} $0 != 1056
+            DetailPrint "Warning: Service start returned: $0"
+            SetErrorLevel 2
+        ${EndIf}
     ${Else}
         DetailPrint "Checking for existing service..."
         nsExec::ExecToStack '"$INSTDIR\synnax-server.exe" service stop'
