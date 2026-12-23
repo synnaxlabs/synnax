@@ -37,27 +37,25 @@ def _await_client_close(proxy: Proxy) -> None:
 class TestStall:
     def test_writer(
         self,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
+        stored_channel: sy.Channel,
         proxy: Proxy,
         keep_alive_client: sy.Synnax,
     ) -> None:
         """Should raise Unreachable from a writer whose link stalls."""
-        idx, data = indexed_pair
-        w = keep_alive_client.open_writer(sy.Timestamp.now(), [idx.key, data.key])
+        w = keep_alive_client.open_writer(sy.Timestamp.now(), stored_channel.key)
         _stall(proxy)
         with pytest.raises(Unreachable, match=NO_KEEP_ALIVE):
-            w.write({idx.key: [sy.Timestamp.now()], data.key: [1.0]})
+            w.write({"time": [sy.Timestamp.now()], stored_channel.key: [1.0]})
             w.commit()
 
     def test_iterator(
         self,
-        indexed_pair: tuple[sy.Channel, sy.Channel],
+        stored_channel: sy.Channel,
         proxy: Proxy,
         keep_alive_client: sy.Synnax,
     ) -> None:
         """Should raise Unreachable from an iterator whose link stalls."""
-        idx, data = indexed_pair
-        i = keep_alive_client.open_iterator(sy.TimeRange.MAX, [idx.key, data.key])
+        i = keep_alive_client.open_iterator(sy.TimeRange.MAX, stored_channel.key)
         _stall(proxy)
         with pytest.raises(Unreachable, match=NO_KEEP_ALIVE):
             i.seek_first()

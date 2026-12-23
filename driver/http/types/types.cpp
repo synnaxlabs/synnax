@@ -104,69 +104,43 @@ std::pair<MessageRequest, x::errors::Error> request_config(
     const auto values = string_values(bindings);
     MessageRequest out;
     auto &cfg = out.config;
-    // The path is filled before any check, so that each refusal names the endpoint by
-    // its address, as the Core and the Console name it.
+    std::set<synnax::icd::FieldKey> parameters;
     std::map<std::string, std::string> segments;
-    for (const auto &p: http.parameters)
+    for (const auto &p: http.parameters) {
+        parameters.insert(p.key);
+        const auto value = value_of(p, values);
+        if (!value.has_value()) continue;
         if (p.location == synnax::icd::HTTP_PARAMETER_LOCATION_PATH)
-            if (const auto value = value_of(p, values)) segments[p.name] = *value;
+            segments[p.name] = *value;
+        else if (p.location == synnax::icd::HTTP_PARAMETER_LOCATION_QUERY)
+            cfg.query_params.emplace(p.name, *value);
+        else if (p.location == synnax::icd::HTTP_PARAMETER_LOCATION_HEADER)
+            cfg.headers.emplace(p.name, *value);
+    }
     cfg.path = fill_path(http.path, segments);
     const auto name = endpoint_name(http.method, cfg.path);
     const auto [method, method_err] = parse_method(http.method);
     if (method_err) return refuse(name, method_err.data());
-
-    std::map<synnax::icd::FieldKey, const synnax::icd::HTTPParameter *> parameters;
-    for (const auto &p: http.parameters)
-        parameters.emplace(p.key, &p);
-    std::set<synnax::icd::FieldKey> bound;
-    for (const auto &b: bindings) {
-        const auto parameter = parameters.find(synnax::icd::base(b).field);
-        if (parameter == parameters.end()) {
-            out.payload.push_back(b);
-            continue;
-        }
-        const auto &p = *parameter->second;
-        const auto *vb = std::get_if<synnax::icd::ValueWriteBinding>(&b);
-        if (vb == nullptr)
-            return refuse(
-                name,
-                "parameter " + p.name + " takes a value, not a channel"
-            );
-        if (!std::holds_alternative<synnax::icd::StringWriteValue>(vb->value))
-            return refuse(name, "parameter " + p.name + " takes a string value");
-        if (!bound.insert(p.key).second)
-            return refuse(name, "parameter " + p.name + " has two values");
-    }
-
-    std::set<std::pair<std::string, std::string>> named;
+    // The Core refuses every other problem of the parameters at save. A path parameter
+    // with no value is refused here too, as it would send the request to another path,
+    // and so is a location that the Driver does not know, which it would leave out.
     for (const auto &p: http.parameters) {
-        const auto &location = p.location;
-        if (p.name.empty())
-            return refuse(name, "a " + location + " parameter has no name");
-        // into stays null for a path parameter, whose value is in the path already.
-        std::map<std::string, std::string> *into = nullptr;
-        if (location == synnax::icd::HTTP_PARAMETER_LOCATION_HEADER)
-            into = &cfg.headers;
-        else if (location == synnax::icd::HTTP_PARAMETER_LOCATION_QUERY)
-            into = &cfg.query_params;
-        else if (location != synnax::icd::HTTP_PARAMETER_LOCATION_PATH)
+        if (p.location == synnax::icd::HTTP_PARAMETER_LOCATION_HEADER ||
+            p.location == synnax::icd::HTTP_PARAMETER_LOCATION_QUERY)
+            continue;
+        if (p.location != synnax::icd::HTTP_PARAMETER_LOCATION_PATH)
             return refuse(
                 name,
-                "parameter " + p.name + " has an unknown location " + location
+                "parameter " + p.name + " has an unknown location " + p.location
             );
-        if (!named.emplace(location, p.name).second)
-            return refuse(name, "two " + location + " parameters are named " + p.name);
-        const auto value = value_of(p, values);
-        if (!value.has_value()) {
-            // OpenAPI 3.1 makes only a path parameter required, so a header or a query
-            // parameter with no value and no default is not sent.
-            if (into != nullptr) continue;
+        const auto value = segments.find(p.name);
+        if (value == segments.end())
             return refuse(name, "parameter " + p.name + " needs a value");
-        }
-        if (value->empty() && into != &cfg.query_params)
-            return refuse(name, location + " parameter " + p.name + " has no value");
-        if (into != nullptr) into->emplace(p.name, *value);
+        if (value->second.empty())
+            return refuse(name, "path parameter " + p.name + " has no value");
     }
+    for (const auto &b: bindings)
+        if (!parameters.contains(synnax::icd::base(b).field)) out.payload.push_back(b);
     cfg.method = method;
     cfg.idempotent = http.idempotent;
     if (has_request_body(method)) cfg.request_content_type = content_type(msg.payload);

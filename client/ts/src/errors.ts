@@ -33,7 +33,7 @@ export class ValidationError extends /* @__PURE__ */ SynnaxError.sub("validation
 export class TooLargeError extends /* @__PURE__ */ ValidationError.sub("too_large") {}
 
 /**
- * Thrown when the Core drops or refuses samples that their index has no timestamps for:
+ * Thrown when the Core drops or refuses samples that have no time:
  * by the close of a writer, or by a write once the writer keeps too many such samples.
  * The message names each channel and the number of samples.
  */

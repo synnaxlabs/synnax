@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { ni, type rack, task } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
 import { settleMath } from "@synnaxlabs/lyra/testutil";
 import { id, sleep, TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -1791,16 +1791,20 @@ describe("AnalogRead stored channels", () => {
 
   it("should keep a channel on an index and give a new port one with no index", async () => {
     const dev = await createNIDevice(client);
-    const index = await client.channels.create({
-      name: uniqueName("old_time"),
-      dataType: "timestamp",
-      isIndex: true,
-    });
-    const ai0 = await client.channels.create({
-      name: uniqueName("ai_0"),
-      dataType: "float32",
-      index: index.key,
-    });
+    const [index] = await createOldChannels(client, [
+      {
+        name: uniqueName("old_time"),
+        dataType: "timestamp",
+        isIndex: true,
+      },
+    ]);
+    const [ai0] = await createOldChannels(client, [
+      {
+        name: uniqueName("ai_0"),
+        dataType: "float32",
+        index: index.key,
+      },
+    ]);
     await client.ni.devices.dispatch(
       dev.key,
       ni.device.set({ path: ["analog_input"], value: { channels: { 0: ai0.key } } }),

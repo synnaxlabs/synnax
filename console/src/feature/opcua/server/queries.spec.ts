@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { opcua } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -20,16 +20,20 @@ const client = createTestClient();
 
 describe("OPC UA server queries", async () => {
   const rack = await client.racks.create({ name: uniqueName("opcua_rack") });
-  const index = await client.channels.create({
-    name: uniqueName("opcua_time"),
-    dataType: "timestamp",
-    isIndex: true,
-  });
-  const data = await client.channels.create({
-    name: uniqueName("opcua_temp"),
-    dataType: "float64",
-    index: index.key,
-  });
+  const [index] = await createOldChannels(client, [
+    {
+      name: uniqueName("opcua_time"),
+      dataType: "timestamp",
+      isIndex: true,
+    },
+  ]);
+  const [data] = await createOldChannels(client, [
+    {
+      name: uniqueName("opcua_temp"),
+      dataType: "float64",
+      index: index.key,
+    },
+  ]);
   const createServer = async (): Promise<opcua.server.Server> =>
     await client.opcua.servers.create({
       rack: rack.key,

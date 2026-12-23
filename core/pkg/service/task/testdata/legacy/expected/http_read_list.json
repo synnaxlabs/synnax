@@ -50,7 +50,7 @@
           }
         ],
         "http": {
-          "idempotent": false,
+          "idempotent": true,
           "method": "GET",
           "parameters": [
             {
@@ -111,7 +111,7 @@
           }
         ],
         "http": {
-          "idempotent": false,
+          "idempotent": true,
           "method": "POST",
           "parameters": [
             {

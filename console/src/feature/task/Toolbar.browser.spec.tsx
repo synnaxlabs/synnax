@@ -26,6 +26,7 @@ import {
 } from "@synnaxlabs/client";
 import {
   type BuiltinRole,
+  createOldChannels,
   createTestClient,
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
@@ -925,12 +926,15 @@ describe("task/Toolbar channels of a deleted EtherCAT task", () => {
   }
 
   const createChannels = async (count: number): Promise<CreatedChannels> => {
-    const index = await client.channels.create({
-      name: uniqueName("ecat_time"),
-      dataType: "timestamp",
-      isIndex: true,
-    });
-    const channels = await client.channels.create(
+    const [index] = await createOldChannels(client, [
+      {
+        name: uniqueName("ecat_time"),
+        dataType: "timestamp",
+        isIndex: true,
+      },
+    ]);
+    const channels = await createOldChannels(
+      client,
       Array.from({ length: count }, () => ({
         name: uniqueName("ecat_channel"),
         dataType: "uint16",

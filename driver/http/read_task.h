@@ -57,7 +57,7 @@ struct ReadRequest {
 
 /// @brief builds the request that a read endpoint sends: msg, a message of ic, with the
 /// values of bindings, as request_config and driver::icd::Request build it. The request
-/// is idempotent, since each poll sends the same request.
+/// takes the idempotent flag of the HTTP request of msg.
 /// @param enumerations the enumerations that the fields of ic link.
 /// @returns the error of request_config, or CONFIGURATION_ERROR that names the
 /// endpoint when driver::icd::Request refuses the body.

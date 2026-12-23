@@ -16,6 +16,7 @@ import type { channel } from "@/channel";
 import { framer } from "@/framer";
 import { UnsupportedError } from "@/index";
 import {
+  createOldChannels,
   createTestClient,
   newCalculatedChannel,
   secondsLinspace,
@@ -31,12 +32,15 @@ const createIndexed = async (
   dataType: channel.New["dataType"] = "float32",
   count = 1,
 ): Promise<channel.Channel[]> => {
-  const time = await client.channels.create({
-    name: id.create(),
-    dataType: "timestamp",
-    isIndex: true,
-  });
-  const data = await client.channels.create(
+  const [time] = await createOldChannels(client, [
+    {
+      name: id.create(),
+      dataType: "timestamp",
+      isIndex: true,
+    },
+  ]);
+  const data = await createOldChannels(
+    client,
     Array.from({ length: count }, () => ({
       name: id.create(),
       dataType,
@@ -101,17 +105,21 @@ describe("Client", () => {
         name: id.create(),
         scope: "channel",
       });
-      const time = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: "float32",
-        index: time.key,
-        group: folder.key,
-      });
+      const [time] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: "timestamp",
+          isIndex: true,
+        },
+      ]);
+      const [data] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: "float32",
+          index: time.key,
+          group: folder.key,
+        },
+      ]);
       return { time, data, path: `${folder.name}.${data.name}` };
     };
 

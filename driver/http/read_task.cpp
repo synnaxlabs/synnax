@@ -72,8 +72,6 @@ std::pair<ReadRequest, x::errors::Error> read_request(
     auto [req, req_err] = request_config(msg, bindings);
     if (req_err) return {ReadRequest{}, req_err};
     ReadRequest out{.config = std::move(req.config)};
-    // Every poll sends the same request.
-    out.config.idempotent = true;
     if (out.config.request_content_type.empty())
         return {std::move(out), x::errors::NIL};
     const auto name = out.config.name();

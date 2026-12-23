@@ -75,7 +75,7 @@
                 "default": "application/json"
               }
             ],
-            "idempotent": false
+            "idempotent": true
           }
         },
         {

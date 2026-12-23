@@ -30,7 +30,7 @@ import { block } from "@/framer/cache/block";
 import { dynamic } from "@/framer/cache/dynamic";
 import { stamps as cacheStamps } from "@/framer/cache/stamps";
 import { LOADING, NO_HISTORY, READ_FAILED, SUCCESS } from "@/framer/cache/status";
-import { store } from "@/framer/cache/store";
+import type { store } from "@/framer/cache/store";
 import type { streamer as cacheStreamer } from "@/framer/cache/streamer";
 import { type Frame, heldTime } from "@/framer/frame";
 import { createBreaker, isDefinitive } from "@/framer/retry";
@@ -141,9 +141,9 @@ export class Latest {
   // clockRefused is true once the Core refuses a read of the clock, which it then
   // refuses every time.
   private clockRefused = false;
-  // stamps records each write until the channel turns out to have a clock, since
-  // streamed series can arrive before it is found. A live channel with no clock keeps
-  // them.
+  // stamps records each write until the channel turns out to be stored, since streamed
+  // series can arrive before it is found. A live channel keeps them for its series with
+  // no clock.
   private stamps: cacheStamps.Stamps | null;
   // carried is the held series that the stream carried before the load, and its stamps.
   // A Core that restarts gives the alignments of unstored samples again, so a later
@@ -494,12 +494,11 @@ export class Latest {
     if (this.stamps != null) this.stamps = new cacheStamps.Stamps();
   }
 
-  // Keeps the stamps of writes only for a live channel with no clock. A calculated
-  // channel names no clock, so its series tell whether it has one.
+  // Keeps the stamps of writes only for a live channel, whose series can have no clock.
   private setFound(p: channel.Payload): void {
     if (this.found) return;
     this.found = true;
-    if (!p.virtual || p.isIndex || p.index !== 0) this.stamps = null;
+    if (!p.virtual) this.stamps = null;
   }
 
   // Returns the closed series and the leading buffer, oldest first.
@@ -603,7 +602,7 @@ export class Latest {
         let seed: Series | null = null;
         let frame: Frame | null = null;
         if (!payload.virtual) this.dedupe = "alignment";
-        else this.dedupe = store.calculated(payload) ? "time" : null;
+        else this.dedupe = payload.calculated ? "time" : null;
         this.seedable = this.dedupe == null;
         if (this.seedable && this.pending != null)
           this.props.store.recordStreamed(this.key, this.pending);

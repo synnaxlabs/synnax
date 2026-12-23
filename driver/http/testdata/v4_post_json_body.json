@@ -126,7 +126,7 @@
                 "location": "query"
               }
             ],
-            "idempotent": false
+            "idempotent": true
           }
         },
         {

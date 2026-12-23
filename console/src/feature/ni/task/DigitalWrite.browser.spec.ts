@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { ni, type task } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
 import { Text } from "@synnaxlabs/lyra/text";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -440,21 +440,27 @@ describe("DigitalWrite stored channels", () => {
 
   it("should keep channels on an index and give a new line ones with no index", async () => {
     const dev = await createNIDevice(client);
-    const index = await client.channels.create({
-      name: uniqueName("old_time"),
-      dataType: "timestamp",
-      isIndex: true,
-    });
-    const command = await client.channels.create({
-      name: uniqueName("do_cmd"),
-      dataType: "uint8",
-      index: index.key,
-    });
-    const state = await client.channels.create({
-      name: uniqueName("do_state"),
-      dataType: "uint8",
-      index: index.key,
-    });
+    const [index] = await createOldChannels(client, [
+      {
+        name: uniqueName("old_time"),
+        dataType: "timestamp",
+        isIndex: true,
+      },
+    ]);
+    const [command] = await createOldChannels(client, [
+      {
+        name: uniqueName("do_cmd"),
+        dataType: "uint8",
+        index: index.key,
+      },
+    ]);
+    const [state] = await createOldChannels(client, [
+      {
+        name: uniqueName("do_state"),
+        dataType: "uint8",
+        index: index.key,
+      },
+    ]);
     await client.ni.devices.dispatch(
       dev.key,
       ni.device.set({

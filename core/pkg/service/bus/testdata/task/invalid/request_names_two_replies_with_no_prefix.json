@@ -1,6 +1,7 @@
 {
   "description": "A request names two replies with no prefix.",
   "error": "replies A and B of message QA both have no prefix, so the task cannot tell them apart",
+  "driver_error": "messages A and B both have no prefix",
   "path": "entries.0.requests.0.message.message",
   "icds": [
     {

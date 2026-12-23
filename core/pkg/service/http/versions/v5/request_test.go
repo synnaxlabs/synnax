@@ -116,8 +116,8 @@ func defaultOf(f icdv1.JSONField) any {
 }
 
 var _ = Describe("Request lift", func() {
-	It("Should make a request message that holds the method and the path, and names "+
-		"the reply", func(ctx SpecContext) {
+	It("Should make an idempotent request message that holds the method and the "+
+		"path, and names the reply", func(ctx SpecContext) {
 		request, reply, wm, notes := liftRead(ctx, v4.ReadEndpoint{
 			Method: v4.MethodGet,
 			Path:   "/status",
@@ -128,6 +128,7 @@ var _ = Describe("Request lift", func() {
 			Method:     http.MethodGet,
 			Path:       "/status",
 			Parameters: []icdv1.HTTPParameter{},
+			Idempotent: true,
 		}))
 		Expect(request.Payload).To(Equal(noBody))
 		Expect(request.Replies).To(Equal([]icdv1.MessageKey{reply.Key}))

@@ -37,20 +37,7 @@ var _ = Describe("Clocks of many channels", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenLogDBOnFS(ctx, fs.NewMem())
-		newClock := func(data int) channel.Keys {
-			GinkgoHelper()
-			idx := channel.Key(GenerateChannelKey())
-			Expect(db.CreateChannel(ctx, indexChannel(idx))).To(Succeed())
-			keys := make(channel.Keys, 0, 1+data)
-			keys = append(keys, idx)
-			for range data {
-				key := channel.Key(GenerateChannelKey())
-				Expect(db.CreateChannel(ctx, dataChannel(key, idx))).To(Succeed())
-				keys = append(keys, key)
-			}
-			return keys
-		}
-		clockA, clockB = newClock(dataCount), newClock(1)
+		clockA, clockB = db.createClockKeys(ctx, dataCount), db.createClockKeys(ctx, 1)
 	})
 	open := func(
 		ctx SpecContext,
@@ -195,21 +182,8 @@ var _ = Describe("Relayed frames of several clocks", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			db = openTestDB(ctx, fs.NewMem())
-			newClock := func(data int) channel.Keys {
-				GinkgoHelper()
-				idx := channel.Key(GenerateChannelKey())
-				Expect(db.CreateChannel(ctx, indexChannel(idx))).To(Succeed())
-				keys := make(channel.Keys, 0, 1+data)
-				keys = append(keys, idx)
-				for range data {
-					key := channel.Key(GenerateChannelKey())
-					Expect(db.CreateChannel(ctx, dataChannel(key, idx))).
-						To(Succeed())
-					keys = append(keys, key)
-				}
-				return keys
-			}
-			clockA, clockB, clockC = newClock(2), newClock(2), newClock(130)
+			clockA, clockB = db.createClockKeys(ctx, 2), db.createClockKeys(ctx, 2)
+			clockC = db.createClockKeys(ctx, 130)
 		})
 		open := func(
 			ctx SpecContext,
@@ -413,3 +387,19 @@ var _ = Describe("Relayed frames of several clocks", func() {
 		})
 	})
 })
+
+// createClockKeys creates an index and data channels of it, and returns their keys,
+// the index first.
+func (db *testDB) createClockKeys(ctx context.Context, data int) channel.Keys {
+	GinkgoHelper()
+	idx := channel.Key(GenerateChannelKey())
+	Expect(db.CreateChannel(ctx, indexChannel(idx))).To(Succeed())
+	keys := make(channel.Keys, 0, 1+data)
+	keys = append(keys, idx)
+	for range data {
+		key := channel.Key(GenerateChannelKey())
+		Expect(db.CreateChannel(ctx, dataChannel(key, idx))).To(Succeed())
+		keys = append(keys, key)
+	}
+	return keys
+}

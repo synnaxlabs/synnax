@@ -1,6 +1,7 @@
 {
   "description": "Two messages have no prefix, and no request names the second as its reply.",
   "error": "messages A and B both have no prefix, and no request names B as its reply",
+  "driver_error": "messages A and B both have no prefix",
   "path": "entries.0.messages.1.message",
   "icds": [
     {

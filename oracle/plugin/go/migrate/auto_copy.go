@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/schemadiff"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
+	goprimitives "github.com/synnaxlabs/oracle/plugin/go/primitives"
 	gotypes "github.com/synnaxlabs/oracle/plugin/go/types"
 	"github.com/synnaxlabs/oracle/plugin/gomod"
 	"github.com/synnaxlabs/oracle/plugin/internal/arrays"
@@ -88,6 +89,8 @@ func generateAutoCopy(
 }
 
 const errorsImportPath = "github.com/synnaxlabs/x/errors"
+
+var goPrimitives = goprimitives.Mapper()
 
 type fileData struct {
 	Package string
@@ -741,10 +744,12 @@ func (c *collector) sameMapShape(typ resolution.Type, oldMap resolution.TypeRef)
 // new version of oldRef: another primitive Go type, another declaration,
 // a union in place of a struct or the reverse, or another kind or size of list or map.
 func (c *collector) heldTypeChanged(oldRef, newRef resolution.TypeRef) bool {
-	oldGo, oldPrim := typemap.PrimitiveGoType(oldRef.Name)
-	newGo, newPrim := typemap.PrimitiveGoType(newRef.Name)
+	_, oldPrim := typemap.PrimitiveGoType(oldRef.Name)
+	_, newPrim := typemap.PrimitiveGoType(newRef.Name)
 	if oldPrim || newPrim {
-		return !oldPrim || !newPrim || oldGo != newGo
+		return !oldPrim || !newPrim ||
+			goPrimitives.Map(oldRef.Name).TargetType !=
+				goPrimitives.Map(newRef.Name).TargetType
 	}
 	if builtinKind(oldRef) != builtinKind(newRef) ||
 		len(oldRef.TypeArgs) != len(newRef.TypeArgs) || !sameSize(oldRef, newRef) {
@@ -1575,7 +1580,7 @@ func (c *collector) classifyMap(
 	if c.isSameType(valResolved) {
 		return classification{inline: accessor}
 	}
-	keyGo, ok := typemap.PrimitiveGoType(keyRef.Name)
+	keyGo, ok := c.primitiveGoType(keyRef.Name)
 	if !ok {
 		return classification{omit: true}
 	}
@@ -1587,6 +1592,29 @@ func (c *collector) classifyMap(
 		Type:     "map[" + keyGo + "]" + c.resolveNewTypeName(valResolved),
 		ElemExpr: c.requireFunc(valResolved) + "(ctx, v)",
 	}}
+}
+
+// primitiveGoType returns the Go type that the types plugin gives the primitive name,
+// and adds its import. It returns false when name is not a primitive.
+func (c *collector) primitiveGoType(name string) (string, bool) {
+	if _, ok := typemap.PrimitiveGoType(name); !ok {
+		return "", false
+	}
+	mapping := goPrimitives.Map(name)
+	if len(mapping.Imports) == 0 {
+		return mapping.TargetType, true
+	}
+	importPath := mapping.Imports[0].Path
+	imp, ok := c.imports[importPath]
+	if !ok {
+		imp = importEntry{Alias: naming.AssumedImportName(importPath), Path: importPath}
+		if alias, forced := c.aliases[importPath]; forced {
+			imp.Alias = alias
+		}
+		c.imports[importPath] = imp
+	}
+	_, typeName, _ := strings.Cut(mapping.TargetType, ".")
+	return imp.Alias + "." + typeName, true
 }
 
 // classifyNested copies a list or map held in another list or map when every type it

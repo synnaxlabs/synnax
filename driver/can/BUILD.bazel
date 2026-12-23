@@ -293,6 +293,7 @@ cc_library(
         "//driver/bus:device",
         "//driver/bus:poller",
         "//driver/bus:receiver",
+        "//driver/bus:requests",
         "//driver/codec",
         "//driver/common",
         "//driver/errors",

@@ -35,6 +35,7 @@ var _ = Describe("Service", func() {
 		db        *testDB
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
+		channels  []cesiumtestutil.Channel
 		live      = control.Subject{Key: "live", Name: "Live"}
 		backfill  = control.Subject{Key: "backfill", Name: "Backfill"}
 	)
@@ -42,11 +43,11 @@ var _ = Describe("Service", func() {
 		db = openTestDB(ctx, xfs.NewMem())
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 		keys = []cesium.ChannelKey{idx, data}
-		Expect(db.CreateChannel(
-			ctx,
-			cesiumtestutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesiumtestutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
+		channels = []cesiumtestutil.Channel{
+			{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			{Key: data, Index: idx, DataType: telem.Int64T},
+		}
+		Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
 	})
 	frame := func(seconds ...telem.TimeStamp) cesium.Frame {
 		return telem.MultiFrame(keys, []telem.Series{
@@ -208,19 +209,8 @@ var _ = Describe("Service", func() {
 			w := MustSucceed(db.DB.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    idx,
-				Types: cesiumtestutil.Types(
-					cesiumtestutil.Channel{
-						Key:      idx,
-						IsIndex:  true,
-						DataType: telem.TimestampT,
-					},
-					cesiumtestutil.Channel{
-						Key:      data,
-						Index:    idx,
-						DataType: telem.Int64T,
-					},
-				),
-				Start: 10 * telem.SecondTS,
+				Types:    cesiumtestutil.Types(channels...),
+				Start:    10 * telem.SecondTS,
 			}))
 			tr := (10 * telem.SecondTS).Range(20 * telem.SecondTS)
 			Expect(deleteRange(ctx, tr)).To(refusal(tr, "a writer"))
@@ -234,20 +224,9 @@ var _ = Describe("Service", func() {
 				w := MustSucceed(db.DB.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keys,
 					Clock:    idx,
-					Types: cesiumtestutil.Types(
-						cesiumtestutil.Channel{
-							Key:      idx,
-							IsIndex:  true,
-							DataType: telem.TimestampT,
-						},
-						cesiumtestutil.Channel{
-							Key:      data,
-							Index:    idx,
-							DataType: telem.Int64T,
-						},
-					),
-					Start:   1 * telem.SecondTS,
-					Bounded: true,
+					Types:    cesiumtestutil.Types(channels...),
+					Start:    1 * telem.SecondTS,
+					Bounded:  true,
 				}))
 				MustSucceed2(w.Write(ctx, frame(1, 30), nil))
 				named := func(err error) error { return db.svc.NameHolder(err) }

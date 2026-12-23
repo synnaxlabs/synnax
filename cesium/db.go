@@ -146,11 +146,10 @@ type DB struct {
 	run     lifetime.Guard
 	started atomic.Bool
 	mu      struct {
-		// torn holds the keys whose directory holds no segment that the state names and
-		// no channel file that passes its check: a directory that Open finds with a
-		// file other than a segment or check file, such as the channel file of a create
-		// that a crash cut short, or one that a removal left when it failed or stopped
-		// after its Drop. A Delete removes its files.
+		// torn holds the keys whose directory holds no segment that the state names: a
+		// directory that Open finds with a file other than a segment, check, undone, or
+		// channel file, or one that a removal left when it failed or stopped after its
+		// Drop. A Delete removes its files.
 		torn set.Set[ChannelKey]
 		// deleting holds the keys whose delete Run has not finished.
 		deleting set.Set[ChannelKey]
@@ -254,9 +253,9 @@ func (db *DB) Metrics() Metrics {
 	return Metrics{DiskSize: size}
 }
 
-// Run runs the garbage collector until ctx ends. It then waits for it to stop and
-// returns its error. Call Run once, after Open and before Close. A second Run returns
-// an error, and a Run after Close returns ErrDBClosed.
+// Run runs the engine until ctx ends. It then waits for it to stop and returns its
+// error. Call Run once, after Open and before Close. A second Run returns an error,
+// and a Run after Close returns ErrDBClosed.
 func (db *DB) Run(ctx context.Context) error {
 	db.guard.check()
 	if db.closed.Load() {
