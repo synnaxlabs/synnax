@@ -435,6 +435,10 @@ func (m levelMaker) program() string {
 		fmt.Fprintf(&b, "c_%d => main()\nsequence main() {\n", m.IntN(3))
 	}
 	for range 1 + m.IntN(3) {
+		// These calls are steps of the sequence.
+		for range max(0, m.IntN(6)-3) {
+			b.WriteString("    " + m.call())
+		}
 		b.WriteString("    stage {\n")
 		for range m.IntN(3) {
 			b.WriteString(m.calls("        ", true))
