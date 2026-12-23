@@ -23,6 +23,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	fhttp "github.com/synnaxlabs/freighter/http"
+	fhttptestutil "github.com/synnaxlabs/freighter/http/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/errors"
 	httptestutil "github.com/synnaxlabs/x/http/testutil"
@@ -67,12 +68,12 @@ var _ = Describe("A Core with the gRPC and HTTP branches", func() {
 	// echo opens a stream at url, sends 1, and expects 2 back.
 	echo := func(ctx context.Context, dialer *ws.Dialer, url string) {
 		GinkgoHelper()
-		conn, res := MustSucceed2(dialer.DialContext(
+		conn, _ := MustSucceed2(fhttptestutil.Dial(
 			ctx,
+			dialer,
 			url,
 			http.Header{"Content-Type": {"application/json"}},
 		))
-		Expect(res.Body.Close()).To(Succeed())
 		DeferCleanup(conn.Close)
 		Expect(conn.SetReadDeadline(time.Now().Add(5 * time.Second))).To(Succeed())
 		var open fhttp.WSMessage[int]
