@@ -29,9 +29,9 @@ const _Command_name = "CommandOpenCommandWriteCommandCommitCommandSetAuthorityCo
 var _Command_index = [...]uint8{0, 11, 23, 36, 55, 71}
 
 func (i Command) String() string {
-	idx := int(i) - 0
-	if i < 0 || idx >= len(_Command_index)-1 {
+	if i < 0 || i > 4 {
 		return "Command(" + strconv.FormatInt(int64(i), 10) + ")"
 	}
+	idx := uint64(i) - 0
 	return _Command_name[_Command_index[idx]:_Command_index[idx+1]]
 }

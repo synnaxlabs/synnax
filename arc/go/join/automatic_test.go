@@ -583,15 +583,11 @@ func leadReference(
 			continue
 		}
 		place := leadOf(running)
-		if _, clocks := numberAt(
-			inputs,
-			o.Samples,
-			-1,
-		); clocks == 1 &&
-			len(inputs) > 1 {
+		_, clocks := numberAt(inputs, o.Samples, -1)
+		switch {
+		case clocks == 1 && len(inputs) > 1:
 			place = -1
-		}
-		if place >= 0 && inputs[place].stamps[o.Samples[place]] != t {
+		case place >= 0 && inputs[place].stamps[o.Samples[place]] != t:
 			continue
 		}
 		o.Number, _ = numberAt(inputs, o.Samples, place)

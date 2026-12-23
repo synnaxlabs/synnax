@@ -56,11 +56,11 @@ type IteratorConfig struct {
 // Iterator reads the channels of a DB in time order. It is not safe for concurrent use.
 // Each seek, Next, Prev, and SetBounds reads the newest state of the DB, so a write or
 // a delete between two calls shows at the second, and an idle iterator keeps no file
-// that a delete or a compaction frees. On the pointer log, a channel with no segment at
-// the open reads nothing until the first seek or SetBounds after a write of it. A
-// Delete of a channel of the read that holds a segment makes each later seek, Next,
-// Prev, and chunk read fail with ErrChannelNotFound until Close, also when a create
-// makes the key again.
+// that a delete or a compaction frees. On the pointer log, a channel with no sample in
+// the bounds can read nothing until the first seek or SetBounds after a commit of it. A
+// Delete of a channel that the read opened with a sample, or took later, makes each
+// later seek, Next, Prev, and chunk read fail with ErrChannelNotFound until Close, also
+// when a create makes the key again.
 type Iterator struct {
 	internal []*unary.Iterator
 	// cache is shared by every iterator in internal, so channels on one index resolve
@@ -95,13 +95,13 @@ type Iterator struct {
 	// last check saw.
 	db      *DB
 	deletes uint64
-	// pending holds the channels of a read on the pointer log that held no segment at
+	// pending holds the channels of a read on the pointer log that held no sample at
 	// the open or at the last take. late is the configuration that take opens them
 	// with, bounds the bounds of the read, and timed the timed channels of the read.
 	pending []ChannelKey
-	// untaken is true from an open that left a key whose newest segment only a part
-	// holds to the first take, so the first Next or Prev takes it too. taken holds the
-	// errors of the parts of the last take.
+	// untaken is true from an open that left a key whose samples only parts hold to the
+	// first take, so the first Next or Prev takes it too. taken holds the errors of the
+	// parts of the last take.
 	untaken bool
 	taken   error
 	late    unary.IteratorConfig
@@ -182,7 +182,7 @@ func (i *Iterator) enterRead() (*appendGate, error) {
 	if i.closed {
 		return nil, ErrIteratorClosed
 	}
-	if i.view == nil || len(i.internal) == 0 {
+	if i.view == nil || len(i.internal)+len(i.pending) == 0 {
 		return nil, nil
 	}
 	g := i.view.e.appends
@@ -283,6 +283,15 @@ func (i *Iterator) SeekLE(ctx context.Context, ts telem.TimeStamp) bool {
 func (i *Iterator) SeekGE(ctx context.Context, ts telem.TimeStamp) bool {
 	i.guard.check()
 	return i.seek(func(u *unary.Iterator) bool { return u.SeekGE(ctx, ts) })
+}
+
+// SeekKeyframe moves the iterator to the last keyframe at or before ts, from which a
+// Next reads frames that decode up to ts. A channel gives false when it holds no such
+// keyframe, or when a frame between the keyframe and ts is missing. A channel that is
+// not video fails with validate.ErrValidation.
+func (i *Iterator) SeekKeyframe(ctx context.Context, ts telem.TimeStamp) bool {
+	i.guard.check()
+	return i.seek(func(u *unary.Iterator) bool { return u.SeekKeyframe(ctx, ts) })
 }
 
 // Valid returns true if any channel's iterator points to data. It returns false once
@@ -393,7 +402,7 @@ func (i *Iterator) park() {
 // any of them, or false once the iterator is closed. It empties the frame, clears the
 // error of the last Next or Prev, and logs the error of each channel whose seek failed.
 func (i *Iterator) seek(f func(*unary.Iterator) bool) (ok bool) {
-	i.taken = i.take()
+	i.taken = nil
 	g, err := i.startCall()
 	i.err = err
 	if err != nil {
@@ -405,6 +414,17 @@ func (i *Iterator) seek(f func(*unary.Iterator) bool) (ok bool) {
 	defer i.park()
 	i.frame = Frame{}
 	i.reset()
+	if len(i.pending) > 0 {
+		var (
+			parts    = make(lateParts)
+			takenErr error
+		)
+		i.view.loadWith(func() (count uint64) {
+			count, takenErr = i.takeLoaded(parts)
+			return count
+		})
+		i.taken = errors.Join(parts.err(), takenErr)
+	}
 	for _, u := range i.internal {
 		if f(u) {
 			ok = true
