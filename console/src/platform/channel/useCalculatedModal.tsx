@@ -206,8 +206,8 @@ const Calculated = ({
   if (typedReads != null) primaryQuery = readsQuery(typedReads);
   else if (storedReads.length > 0)
     primaryQuery = { where: { key: { in: storedReads } } };
-  // The Core removes a primary input that the expression stops reading. The form keeps
-  // the choice until the save, as the text can stop reading it for a moment in an edit.
+  // The form keeps a choice that the expression stops reading, as the next edit can read
+  // it again. Until then the field shows no choice, and the save names none.
   const primary = Form.useFieldValue(path.primary, { ctx: form });
   const { touched } = Form.useFieldState(path.expression, { ctx: form });
   const primaryPath = Channel.useResult(
@@ -222,7 +222,7 @@ const Calculated = ({
   // other edits save before the rename, so an edit that the Core refuses renames
   // nothing.
   const handleSave = () => {
-    if (primaryUnread) form.set(path.primary, 0);
+    form.set(path.primaryUnread, primaryUnread);
     if (channelKey == null || !isEdit || client == null) {
       save();
       return;

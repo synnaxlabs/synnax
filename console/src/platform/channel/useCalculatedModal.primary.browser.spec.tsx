@@ -236,6 +236,31 @@ describe("useCalculatedModal", { timeout: MONACO_TIMEOUT }, () => {
       expect(options.map(({ id }) => id)).toEqual([String(top.key)]);
     });
 
+    it("should keep the choice through a refused save and store it once the expression reads it again", async () => {
+      const [first, second] = await createInputs();
+      const calc = await client.calculations.create({
+        name: uniqueName("calc"),
+        expression: `return ${first.name} + ${second.name}`,
+      });
+      await openModal(calc.output);
+      fireEvent.click(await findDialogTriggerByText(EMPTY));
+      await pickOption(second.name, "Search channels...");
+      await findDialogTriggerByText(second.name);
+      const unknown = uniqueName("unknown");
+      await replaceAtEnd(second.name, unknown);
+      await findDialogTriggerByText(EMPTY);
+      await fire(() => fireEvent.click(findButton("Save")));
+      await screen.findAllByText(`undefined symbol: ${unknown}`, { exact: false });
+      await replaceAtEnd(unknown, second.name);
+      await findDialogTriggerByText(second.name);
+      await fire(() => fireEvent.click(findButton("Save")));
+      await waitFor(async () =>
+        expect((await client.calculations.retrieve({ key: calc.key })).primary).toBe(
+          second.key,
+        ),
+      );
+    });
+
     it("should show the Core refusal of a primary input under the field on create", async () => {
       const [untimed] = await createInputs();
       const index = await client.channels.create({

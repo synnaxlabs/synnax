@@ -101,6 +101,8 @@ export const calculatedFormSchema = z.object({
   operations: formOperationZ.array(),
   /** The one channel whose samples time the output, or 0 when the user names none. */
   primary: channel.keyZ,
+  /** Whether the expression does not read primary, so that a save names no primary. */
+  primaryUnread: z.boolean(),
   /** The channels that the stored expression reads, as its last compile found them. */
   reads: channel.keyZ.array(),
 });
@@ -278,8 +280,16 @@ export const ZERO_CALCULATED_FORM_VALUES: CalculatedFormValues = {
   expression: "",
   operations: [ZERO_OPERATION],
   primary: 0,
+  primaryUnread: false,
   reads: [],
 };
+
+/**
+ * @returns the primary that a save of values names, or 0 for none. The Core refuses a
+ * named primary that the expression does not read.
+ */
+const namedPrimary = ({ primary, primaryUnread }: CalculatedFormValues): channel.Key =>
+  primaryUnread ? 0 : primary;
 
 /** @returns the form's operations, one for each operation of the calculation. */
 const toFormOperations = (ops: calculation.Operation[]): FormOperation[] => {
@@ -325,6 +335,7 @@ const toCalculatedFormValues = (
   expression: calc.expression,
   operations: toFormOperations(calc.operations),
   primary: calc.primary ?? 0,
+  primaryUnread: false,
   reads: calc.reads,
 });
 
@@ -376,6 +387,7 @@ const createCalculation = async (
   client: Client,
   values: CalculatedFormValues,
 ): Promise<calculation.Calculation> => {
+  const primary = namedPrimary(values);
   try {
     return await client.calculations.create({
       name: values.name,
@@ -383,7 +395,7 @@ const createCalculation = async (
       description: values.description,
       expression: values.expression,
       operations: fromFormOperations(values.operations),
-      primary: values.primary === 0 ? undefined : values.primary,
+      primary: primary === 0 ? undefined : primary,
     });
   } catch (e) {
     if (PathError.matchExact(e) && e.path[0] === "calculations") {
@@ -414,11 +426,12 @@ const calculationEdits = (
         value: fromFormOperations(values.operations),
       }),
     );
-  if ((stored?.primary ?? 0) !== values.primary)
+  const primary = namedPrimary(values);
+  if ((stored?.primary ?? 0) !== primary)
     edits.push(
-      values.primary === 0
+      primary === 0
         ? calculation.remove({ key: "primary" })
-        : calculation.set({ path: ["primary"], value: values.primary }),
+        : calculation.set({ path: ["primary"], value: primary }),
     );
   return edits;
 };

@@ -787,6 +787,25 @@ describe("queries", () => {
       expect((await storedOf(calc.key)).primary).toBeUndefined();
     });
 
+    it("should name no primary input that the form marks as unread, and keep it in the form", async () => {
+      const source = await createSource();
+      const other = await createSource();
+      const { result } = renderHook(() => Channel.useCalculatedForm({ query: null }), {
+        wrapper,
+      });
+      act(() => {
+        result.current.form.set(cpath.name, id.create());
+        result.current.form.set(cpath.expression, `return ${source.name}`);
+        result.current.form.set(cpath.primary, other.key);
+        result.current.form.set(cpath.primaryUnread, true);
+      });
+      await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      const { calculation: calcKey, primary } = result.current.form.value();
+      if (calcKey == null) throw new Error("the form holds no calculation key");
+      expect((await storedOf(calcKey)).primary).toBeUndefined();
+      expect(primary).toEqual(other.key);
+    });
+
     it("should refuse to create a calculation with a primary input it does not read", async () => {
       const source = await createSource();
       const other = await createSource();
