@@ -128,6 +128,7 @@ type Decoded struct {
 		ctx context.Context,
 		tx gorp.Tx,
 		name string,
+		move gorp.MoveFunc,
 	) (msgpack.EncodedJSON, error)
 }
 
@@ -141,14 +142,16 @@ func (d Decoded) Normalize(
 }
 
 // Import returns the config as Normalize does, for a file whose task takes the name
-// name. It also makes the changes that only an import needs, and it can report them to
-// the user through tx.
+// name, with its targets moved by move first (gorp.Table.MoveTargets). It also makes
+// the
+// changes that only an import needs, and it can report them to the user through tx.
 func (d Decoded) Import(
 	ctx context.Context,
 	tx gorp.Tx,
 	name string,
+	move gorp.MoveFunc,
 ) (msgpack.EncodedJSON, error) {
-	return d.importAs(ctx, tx, name)
+	return d.importAs(ctx, tx, name, move)
 }
 
 // Record is a validated configuration record that is not written yet. Only a Store
@@ -759,7 +762,10 @@ func (s *Service[T, E]) Decode(
 			s.cfg.UpgradeEntry(e)
 		}
 	}
-	normalize := func(ctx context.Context, tx gorp.Tx) error {
+	normalize := func(ctx context.Context, tx gorp.Tx, move gorp.MoveFunc) error {
+		if err := s.table.MoveTargets(ctx, tx, e, move); err != nil {
+			return err
+		}
 		if _, err := s.table.DropDangling(ctx, tx, e); err != nil {
 			return err
 		}
@@ -774,13 +780,17 @@ func (s *Service[T, E]) Decode(
 		return nil
 	}
 	// encodeChecked encodes e. MigrateEntry can put a reference back that has no
-	// target, for the steps after it, so an entry from an older version drops those
-	// again.
+	// target, for the steps after it, so an entry from an older version moves and drops
+	// those again.
 	encodeChecked := func(
 		ctx context.Context,
 		tx gorp.Tx,
+		move gorp.MoveFunc,
 	) (msgpack.EncodedJSON, error) {
 		if older {
+			if err := s.table.MoveTargets(ctx, tx, e, move); err != nil {
+				return nil, err
+			}
 			if _, err := s.table.DropDangling(ctx, tx, e); err != nil {
 				return nil, err
 			}
@@ -789,17 +799,18 @@ func (s *Service[T, E]) Decode(
 	}
 	return Decoded{
 		normalize: func(ctx context.Context, tx gorp.Tx) (msgpack.EncodedJSON, error) {
-			if err := normalize(ctx, tx); err != nil {
+			if err := normalize(ctx, tx, nil); err != nil {
 				return nil, err
 			}
-			return encodeChecked(ctx, tx)
+			return encodeChecked(ctx, tx, nil)
 		},
 		importAs: func(
 			ctx context.Context,
 			tx gorp.Tx,
 			name string,
+			move gorp.MoveFunc,
 		) (msgpack.EncodedJSON, error) {
-			if err := normalize(ctx, tx); err != nil {
+			if err := normalize(ctx, tx, move); err != nil {
 				return nil, err
 			}
 			if older && s.cfg.ImportEntry != nil {
@@ -807,7 +818,7 @@ func (s *Service[T, E]) Decode(
 					return nil, err
 				}
 			}
-			return encodeChecked(ctx, tx)
+			return encodeChecked(ctx, tx, move)
 		},
 	}, nil
 }

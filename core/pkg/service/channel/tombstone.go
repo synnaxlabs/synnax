@@ -101,12 +101,13 @@ func openTombstones(
 }
 
 // hasTombstone reports whether a tombstone holds the path of name in the folder g.
-func (w Writer) hasTombstone(
+func (s *Service) hasTombstone(
 	ctx context.Context,
+	snap gorp.Snapshot,
 	name string,
 	g *group.Key,
 ) (bool, error) {
-	_, found, err := w.svc.tombstones.paths.Key(ctx, w.tx, pathOf(name, g))
+	_, found, err := s.tombstones.paths.Key(ctx, snap, pathOf(name, g))
 	return found, err
 }
 

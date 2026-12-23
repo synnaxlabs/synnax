@@ -204,7 +204,7 @@ func (w Writer) FreeName(
 	if err != nil {
 		return "", err
 	}
-	return w.freeName(ctx, ch.Name, ch.Group, promised)
+	return w.svc.freeName(ctx, w.tx, ch.Name, ch.Group, promised)
 }
 
 // ExtraName returns the name that CreateExtra gives the channel for the index with key:
@@ -219,10 +219,10 @@ func (w Writer) ExtraName(ctx context.Context, key Key) (string, error) {
 
 func (w Writer) extraName(ctx context.Context, index Channel) (string, error) {
 	name := index.Name + "_extra"
-	if held, err := w.nameHeld(ctx, name, index.Group); err != nil || !held {
+	if held, err := w.svc.nameHeld(ctx, w.tx, name, index.Group); err != nil || !held {
 		return name, err
 	}
-	return w.freeName(ctx, name, index.Group, nil)
+	return w.svc.freeName(ctx, w.tx, name, index.Group, nil)
 }
 
 // CreateExtra creates a timestamp channel for the stamps of the index with key that
@@ -278,7 +278,13 @@ func (w Writer) newNames(
 		if name, ok := gone[key]; ok {
 			names[to] = name
 		} else if checkPath(c.Group, c.Name) != nil {
-			if names[to], err = w.freeName(ctx, c.Name, c.Group, nil); err != nil {
+			if names[to], err = w.svc.freeName(
+				ctx,
+				w.tx,
+				c.Name,
+				c.Group,
+				nil,
+			); err != nil {
 				return nil, err
 			}
 		}
