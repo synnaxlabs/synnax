@@ -853,7 +853,7 @@ func (w *logWriter) claimRoom(ctx context.Context) error {
 	}
 	room, err := w.st.ClaimFor(ctx, first, last)
 	if taken, ok := errors.AsType[state.TakenError](err); ok {
-		return newLate(w.clock, first, taken.Last, err)
+		return newLate(w.named(), first, taken.Last, w.timeError(err))
 	} else if err != nil {
 		return err
 	}
@@ -1078,16 +1078,20 @@ func (w *logWriter) validate(fr Frame) (telem.Series, int64, error) {
 		s := fr.RawSeriesAt(i)
 		// The clock takes int64 stamps too.
 		if err := lk.ch.ValidateSeries(s); err != nil {
+			if key := w.timed(); k == w.clock && key != k {
+				return clock, 0, channel.Wrap(key, errors.Wrap(err, "time"))
+			}
 			return clock, 0, channel.Wrap(k, err)
 		}
 		if lk.frame == w.frames {
-			return clock, 0, oneSeriesPerChannelError(lk.ch)
+			return clock, 0, oneSeriesPerChannelError(w.subject(k))
 		}
 		lk.frame = w.frames
 		if n == -1 {
 			n = s.Len()
 		} else if s.Len() != n {
-			return clock, 0, sameLengthForAllSeriesError(lk.ch, n, s)
+			key, of := w.subject(k)
+			return clock, 0, sameLengthForAllSeriesError(key, of, n, s)
 		}
 		if k == w.clock {
 			clock = s
@@ -1128,6 +1132,38 @@ func (w *logWriter) missingError() error {
 	return nil
 }
 
+// timed returns the channel that an error of the stamps of the current write names,
+// since a clock has no name: the first data channel of w in the write, or else of w. It
+// returns the clock for a writer of a clock alone.
+func (w *logWriter) timed() ChannelKey {
+	key := w.clock
+	for _, lk := range w.keys {
+		if lk.ch.Key == w.clock {
+			continue
+		}
+		if lk.frame == w.frames {
+			return lk.ch.Key
+		}
+		if key == w.clock {
+			key = lk.ch.Key
+		}
+	}
+	return key
+}
+
+// timeError returns err, an error of the stamps of the current write, with the name of
+// a channel that they time.
+func (w *logWriter) timeError(err error) error { return channel.Wrap(w.timed(), err) }
+
+// subject returns the channel that an error of the series of key names, and the word
+// for what the series holds.
+func (w *logWriter) subject(key ChannelKey) (ChannelKey, string) {
+	if named := w.timed(); key == w.clock && named != key {
+		return named, "time"
+	}
+	return key, "channel"
+}
+
 // checkOrder returns the first and last stamps of the clock series s, and the smallest
 // time between two of them that follow each other, or zero when s has one stamp. For a
 // writer that stores samples, the stamps must rise strictly, from after the last stamp
@@ -1139,21 +1175,21 @@ func (w *logWriter) checkOrder(
 	for i := range int(s.Len()) {
 		stamp := s.ValueAt[telem.TimeStamp](i)
 		if !w.unstored && (i > 0 || w.number != 0) && stamp <= prev {
-			err := errors.Wrapf(
+			err := w.timeError(errors.Wrapf(
 				validate.ErrValidation,
-				"index out of order: timestamp %v at sample %d must be after %v",
+				"time out of order: timestamp %v at sample %d must be after %v",
 				stamp,
 				i,
 				prev,
-			)
+			))
 			if !w.skipsLate {
-				return 0, 0, 0, channel.Wrap(w.clock, err)
+				return 0, 0, 0, err
 			}
-			return 0, 0, 0, newLate(w.clock, stamp, prev, err)
+			return 0, 0, 0, newLate(w.named(), stamp, prev, err)
 		}
 		// A time range ends after its last stamp, so none holds the largest one.
 		if stamp == telem.TimeStampMax {
-			return 0, 0, 0, channel.Wrap(w.clock, errors.Wrapf(
+			return 0, 0, 0, w.timeError(errors.Wrapf(
 				validate.ErrValidation,
 				"stamp %v must be before %v",
 				stamp,
@@ -2643,25 +2679,32 @@ func (w *logWriter) closeFiles() error {
 // lists.
 const maxListedDataChannels = 8
 
-func oneSeriesPerChannelError(ch channel.Channel) error {
-	return channel.Wrap(ch.Key, errors.Wrap(
+// oneSeriesPerChannelError returns the error for a second series of the channel or the
+// time of key, as of says.
+func oneSeriesPerChannelError(key ChannelKey, of string) error {
+	return channel.Wrap(key, errors.Wrapf(
 		validate.ErrValidation,
 		"frame must have exactly one series per channel, found more than one for "+
-			"the channel",
+			"the %s",
+		of,
 	))
 }
 
+// sameLengthForAllSeriesError returns the error for a series of the channel or the time
+// of key, as of says, that does not have lengthOfFrame samples.
 func sameLengthForAllSeriesError(
-	ch channel.Channel,
+	key ChannelKey,
+	of string,
 	lengthOfFrame int64,
 	series telem.Series,
 ) error {
-	return channel.Wrap(ch.Key, errors.Wrapf(
+	return channel.Wrap(key, errors.Wrapf(
 		validate.ErrValidation,
 		"frame must have the same length for all series. The rest of the series in "+
-			"the frame have length %d, while the series for the channel has length "+
-			"%d. See https://docs.synnaxlabs.com/reference/client/write-data#rule-1",
+			"the frame have length %d, while the series for the %s has length %d. "+
+			"See https://docs.synnaxlabs.com/reference/client/write-data#rule-1",
 		lengthOfFrame,
+		of,
 		series.Len(),
 	))
 }
