@@ -84,48 +84,44 @@ func (s *Service) DataTypes(
 }
 
 // deleteKeys deletes keys from ts in one call, with each clock that they leave with no
-// user and that has no channel record. A clock with a record stays, also when ts holds
-// no channel for it, and so does a retired one whose stamps CopyExtraTimes still has to
-// copy. It deletes nothing when the lookup of the clocks or of their records fails.
+// user and that nothing else holds. It deletes nothing when the lookup of the clocks or
+// of what holds them fails.
 func deleteKeys(ctx context.Context, db *gorp.DB, ts *cesium.DB, keys Keys) error {
 	clocks, err := ts.Clocks(ctx, keys.Uint32(), telem.TimeRange{})
 	if err != nil {
 		return err
 	}
-	if clocks, err = unrecorded(ctx, db, clocks); err != nil {
+	if clocks, err = unheld(ctx, db, clocks); err != nil {
 		return err
-	}
-	if len(clocks) > 0 {
-		retired, err := RetiredClocks(ctx, db)
-		if err != nil {
-			return err
-		}
-		clocks = slices.DeleteFunc(clocks, func(c cesium.ChannelKey) bool {
-			return retired[Key(c)].Extra != nil
-		})
 	}
 	return ts.Delete(slices.Concat(keys.Uint32(), clocks))
 }
 
-// unrecorded returns the keys of keys that have no channel record in db.
-func unrecorded(
+// unheld returns the clocks of clocks that no channel record in db holds, also when
+// storage has no channel for it, and that are no retired clock whose stamps
+// CopyExtraTimes still has to copy.
+func unheld(
 	ctx context.Context,
 	db *gorp.DB,
-	keys []cesium.ChannelKey,
+	clocks []cesium.ChannelKey,
 ) ([]cesium.ChannelKey, error) {
-	if len(keys) == 0 {
+	if len(clocks) == 0 {
 		return nil, nil
 	}
 	var records []Channel
 	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Channel]().
-		Where(gorp.MatchKeys[Key, *Channel](KeysFromUint32(keys)...)).
+		Where(gorp.MatchKeys[Key, *Channel](KeysFromUint32(clocks)...)).
 		SkipMissingKeys(), &records).
 		Exec(ctx, db); err != nil {
 		return nil, err
 	}
+	retired, err := RetiredClocks(ctx, db)
+	if err != nil {
+		return nil, err
+	}
 	recorded := set.New(KeysFromChannels(records)...)
-	return lo.Reject(keys, func(k cesium.ChannelKey, _ int) bool {
-		return recorded.Contains(Key(k))
+	return lo.Reject(clocks, func(c cesium.ChannelKey, _ int) bool {
+		return recorded.Contains(Key(c)) || retired[Key(c)].Extra != nil
 	}), nil
 }
 

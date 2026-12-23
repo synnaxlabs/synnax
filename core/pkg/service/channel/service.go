@@ -264,6 +264,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	cfg.Framer.SetChannelResolver(distributionResolver{svc: s})
+	cfg.Framer.SetClocks(clocks{db: s.db})
 	return s, nil
 }
 
@@ -360,6 +361,17 @@ func (r distributionResolver) Resolve(
 		records[ch.Key()] = ch.Distribution()
 	}
 	return records, nil
+}
+
+// clocks tells the distribution layer which clocks a delete of samples can cut.
+type clocks struct{ db *gorp.DB }
+
+// Unheld implements deleter.Clocks.
+func (c clocks) Unheld(
+	ctx context.Context,
+	keys []cesium.ChannelKey,
+) ([]cesium.ChannelKey, error) {
+	return unheld(ctx, c.db, keys)
 }
 
 // NewWriter returns a Writer scoped to tx.
