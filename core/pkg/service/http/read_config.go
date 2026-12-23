@@ -91,8 +91,8 @@ func (r readResolver) resolve(
 // its ICD, from pending or else retrieved through snap, and its channels. It also
 // checks that the status and header channels of each endpoint can hold their values and
 // that no other endpoint writes them or their index channels. pending and enumerations
-// hold what
-// a write has yet to create. It goes on past each error that keep, when not nil, keeps.
+// hold what a write has yet to create. It goes on past each error that keep, when not
+// nil, keeps.
 func (r readResolver) check(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -122,9 +122,8 @@ func (r readResolver) check(
 }
 
 // checkResponseChannels checks the status and header channels of each enabled endpoint
-// of
-// cfg with c, as checkResponseChannel does. It goes on past each error that keep, when
-// not nil, keeps.
+// of cfg with c, as checkResponseChannel does. It goes on past each error that keep,
+// when not nil, keeps.
 func checkResponseChannels(c read.Checker, cfg *ReadConfig, keep config.Keep) error {
 	for i, ep := range cfg.Endpoints {
 		if ep.Disabled {

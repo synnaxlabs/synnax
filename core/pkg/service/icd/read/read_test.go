@@ -808,6 +808,102 @@ var _ = Describe("Read", func() {
 			})
 		})
 
+		Describe("Check", func() {
+			// cobs is plant under another key, framed with COBS.
+			cobs := plant
+			cobs.Key = uuid.New()
+			cobs.Name = "Cobs"
+			cobs.Framing = &icd.Framing{Variant: icd.CobsFraming{}}
+
+			// checkAll checks reads with a new Checker that holds plant and cobs.
+			checkAll := func(
+				ctx context.Context,
+				keep func(error) bool,
+				reads []read.Read,
+			) error {
+				GinkgoHelper()
+				icds := map[icd.Key]icd.ICD{plant.Key: plant, cobs.Key: cobs}
+				c := MustSucceed(resolver.NewChecker(ctx, db, reads, nil, icds, nil))
+				return c.Check(reads, keep)
+			}
+			first := readAt(0, plant.Key, readOf(status, bind(temp, valueKey)))
+
+			It("Should accept reads whose fields suit their channels", func(
+				ctx SpecContext,
+			) {
+				Expect(checkAll(ctx, nil, []read.Read{
+					first,
+					readAt(1, plant.Key, readOf(status, bind(temp, pressureKey))),
+				})).To(Succeed())
+			})
+
+			It("Should claim the index channel of each read", func(ctx SpecContext) {
+				reads := []read.Read{first}
+				c := MustSucceed(resolver.NewChecker(
+					ctx,
+					db,
+					reads,
+					[]channel.Key{levelKey},
+					map[icd.Key]icd.ICD{plant.Key: plant},
+					nil,
+				))
+				Expect(c.Check(reads, nil)).To(Succeed())
+				Expect(c.ClaimIndex(levelKey, []string{"a"}, []string{"a", "x"})).
+					To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError("a.x: channel 1 is also written by "+
+							"reads.0.messages.0"),
+					))
+			})
+
+			DescribeTable("Should refuse a problem of the second read unless keep "+
+				"goes on past it",
+				func(ctx SpecContext, second read.Read, expected string) {
+					reads := []read.Read{first, second}
+					if second.Framed {
+						reads[0] = framed(first)
+					}
+					Expect(checkAll(ctx, nil, reads)).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(expected),
+					))
+					Expect(checkAll(ctx, testutil.KeepAt("reads.1."), reads)).
+						To(Succeed())
+				},
+				Entry("a field that its channel cannot take",
+					readAt(1, plant.Key, readOf(status, bind(state, pressureKey))),
+					"reads.1.messages.0.bindings.0.channel: field state of kind "+
+						"string cannot read into channel pressure of data type float64",
+				),
+				Entry("an index channel that the first read writes",
+					readAt(1, plant.Key, readOf(status, bind(temp, levelKey))),
+					"reads.1.messages.0: channel 1 is also written by "+
+						"reads.0.messages.0",
+				),
+				Entry(
+					"an ICD that frames the stream differently",
+					framed(
+						readAt(1, cobs.Key, readOf(status, bind(temp, pressureKey))),
+					),
+					"reads.1.icd: ICDs Plant and Cobs frame the stream differently",
+				),
+				Entry(
+					"a message of the stream that the first read reads",
+					framed(
+						readAt(1, plant.Key, readOf(status, bind(temp, pressureKey))),
+					),
+					"reads.1.messages.0.message: message Status is read twice",
+				),
+				Entry("a message of another format on the stream",
+					framed(readAt(1, plant.Key, readOf(line, icd.ReadBinding{
+						Field: volts.Base().Key, Channel: pressureKey,
+					}))),
+					"reads.1.messages.0.message: messages Status and Line have "+
+						"different formats",
+				),
+			)
+		})
+
 		Describe("Bind", func() {
 			// bindAll binds reads with the Checker of them, which accepts each of them
 			// first, and returns the error of the first that it refuses.
@@ -1082,6 +1178,19 @@ var _ = Describe("Read", func() {
 					To(SatisfyAll(
 						MatchError(validate.ErrValidation),
 						MatchError("b.y: channel 1 is also written by a"),
+					))
+			})
+
+			It("Should reject a tag whose index channel a message binding writes", func(
+				ctx SpecContext,
+			) {
+				rm := timed(ts, readOf(status, bind(ts, timeKey), bind(temp, valueKey)))
+				c := MustSucceed(checker(ctx, readAt(0, plant.Key, rm)))
+				Expect(c.ClaimIndex(levelKey, []string{"a"}, []string{"a", "x"})).
+					To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError("a.x: channel 1 is also written by "+
+							"reads.0.messages.0.bindings.0.channel"),
 					))
 			})
 

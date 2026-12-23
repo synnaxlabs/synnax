@@ -1679,10 +1679,9 @@ describe("Read response", () => {
     const mode = await createIndexed("mode");
     const { draft } = await renderEndpoint(await createHealthEndpoint());
     fireEvent.click(screen.getByRole("button", { name: "Add response header" }));
-    fireEvent.change(await screen.findByPlaceholderText("X-Header"), {
-      target: { value: "X-Mode" },
-    });
-    const row = screen.getByRole("textbox", { name: "Header 1" }).closest("tr");
+    const name = await screen.findByRole("textbox", { name: "Header 1" });
+    fireEvent.change(name, { target: { value: "X-Mode" } });
+    const row = name.closest("tr");
     assertDefined(row, "the header has no row");
     await pickOption(
       mode.name,
