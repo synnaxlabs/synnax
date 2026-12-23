@@ -7,9 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import asyncio
 import warnings
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import chain
 from typing import Any
@@ -20,7 +19,6 @@ import numpy as np
 import synnax.channel.payload as channel
 from synnax.channel.retrieve import Retriever
 from synnax.exceptions import NotFoundError, PathError, ValidationError
-from synnax.framer.clock_access import ClockAccess
 from synnax.framer.codec import Codec
 from synnax.framer.frame import (
     CrudeFrame,
@@ -73,12 +71,7 @@ class ReadFrameAdapter:
     # _columns holds the frame column of each channel: the lookup that names it, or the
     # last one when two name it.
     _columns: dict[channel.Key, channel.Lookup]
-    # _calculated holds the read channels that calculations write.
-    _calculated: set[channel.Key]
     _rank: dict[channel.Key | str, int]
-    _read_clock: Callable[[channel.Key], None] | None
-    _blocking: bool
-    _clock_access: ClockAccess | None
     retriever: Retriever
     keys: list[channel.Key]
     codec: Codec
@@ -88,16 +81,7 @@ class ReadFrameAdapter:
         retriever: Retriever,
         *,
         reduction: Reduction | None = None,
-        read_clock: Callable[[channel.Key], None] | None = None,
-        blocking: bool = True,
     ):
-        """
-        :param read_clock: Asks the Core to read a clock, and raises AccessDenied when
-            the caller may not. A frame calls it when the caller asks for a time that
-            the frame lacks. Leave it out of a read that asks for no time.
-        :param blocking: Whether a frame may wait for the answer of read_clock. Pass
-            False when frames go to code on an event loop.
-        """
         self.retriever = retriever
         self._extremes = (
             isinstance(reduction, LimitReduction) and reduction.aggregation == "min_max"
@@ -105,11 +89,7 @@ class ReadFrameAdapter:
         self._by_name = False
         self._names = {}
         self._columns = {}
-        self._calculated = set()
         self._rank = {}
-        self._read_clock = read_clock
-        self._blocking = blocking
-        self._clock_access = None
         self.keys = []
         self.codec = Codec()
 
@@ -137,13 +117,8 @@ class ReadFrameAdapter:
             )
         self._names = {ch.key: ch.name for ch in fetched}
         self._columns = {ch.key: ref for ch, ref in zip(found, lookups, strict=True)}
-        self._calculated = {ch.key for ch in fetched if ch.calculated}
         self._by_name = any(isinstance(col, str) for col in self._columns.values())
         self.keys = [ch.key for ch in fetched]
-        if self._read_clock is not None:
-            self._clock_access = ClockAccess(
-                self._read_clock, readable=set(self.keys), blocking=self._blocking
-            )
         self._rank = {}
         for i, key in enumerate(self.keys):
             self._rank.setdefault(key, i)
@@ -152,17 +127,12 @@ class ReadFrameAdapter:
     def _column(self, key: channel.Key) -> channel.Key | str:
         return self._columns[key]
 
-    def adapt(self, fr: Frame, *, streamed: bool = False) -> Frame:
+    def adapt(self, fr: Frame) -> Frame:
         """Sorts the frame's series into the order of the requested channels, and
         records the channel names and the time series of each clock in the frame, so a
         frame that holds only time still times the samples of an earlier frame.
         When any channel was requested by path, the frame is keyed by the lookup that
         names each channel.
-
-        :param streamed: Whether a stream sent the frame. The time series beside the
-            samples of calculations alone then repeats stamps that the channel of the
-            clock streams in a frame of its own, so it times the samples but is no
-            column of that channel.
         """
         # The Core can send channels the client has not adapted yet, so purge them.
         items = sorted(
@@ -170,12 +140,6 @@ class ReadFrameAdapter:
             key=lambda item: self._rank[item[0]],
         )
         times = [s for k, s in fr.items() if s.clock != 0 and s.clock == k]
-        if streamed:
-            repeated = {s.clock for k, s in items if k in self._calculated} - {
-                s.clock for k, s in items if k not in self._calculated and k != s.clock
-            }
-            if len(repeated) > 0:
-                items = [(k, s) for k, s in items if k not in repeated]
         fr.channels = [
             self._column(k) if self._by_name and isinstance(k, channel.Key) else k
             for k, _ in items
@@ -189,18 +153,7 @@ class ReadFrameAdapter:
         fr._extremes = self._extremes
         for time in times:
             fr._add_time(time)
-        fr._clock_access = self._clock_access
         return fr
-
-    async def ask_clocks(self, fr: Frame) -> None:
-        """Asks the Core about each clock whose time the frame lacks, off the event
-        loop, so that the frame can name a refused one.
-        """
-        if self._clock_access is None:
-            return
-        clocks = {s.clock for s in fr.series} - {0} - fr._times.keys()
-        for clock in self._clock_access.unasked(clocks):
-            await asyncio.to_thread(self._clock_access.ask, clock)
 
 
 # The key that holds the time of the channels of a write. No write looks it up.
@@ -396,40 +349,18 @@ class WriteFrameAdapter:
         return self._keys
 
     def set_clocks(self, clocks: list[channel.Key]) -> None:
-        """Sets the clock of each channel from the clocks that the Core returned for the
-        open of the writer. The clock of a channel is its index channel. A channel with
-        no index channel takes the clock that is the index of no channel. When the open
-        declared groups, clocks holds the clock of each group, in their order. A channel
-        in no group whose index channel also times a group takes the clock of that
-        group.
+        """Sets the clock of each stored channel from the clocks that the Core returned
+        for the open of the writer: the clock of each group, in their order, or the one
+        clock of a writer that declared no groups.
         """
-        indexes = {
-            key: key if ch.is_index else ch.index
-            for key, ch in self._channels.items()
-            if not ch.virtual
+        stored = [key for key, ch in self._channels.items() if not ch.virtual]
+        groups = [stored] if self.time_groups is None else self.time_groups
+        self._clocks = {
+            key: clock
+            for group, clock in zip(groups, clocks, strict=False)
+            for key in group
+            if key in stored
         }
-        if self.time_groups is not None:
-            group_clocks = {
-                key: clock
-                for group, clock in zip(self.time_groups, clocks, strict=False)
-                for key in group
-                if key in indexes
-            }
-            # The Core copies the time of a group under each index channel of the group,
-            # and refuses a write that holds one of them too.
-            by_index = {indexes[key]: clock for key, clock in group_clocks.items()}
-            by_channel = {
-                key: key
-                if self._channels[key].is_index
-                else group_clocks.get(key, by_index.get(index, index))
-                for key, index in indexes.items()
-            }
-            self._clocks = {k: clock for k, clock in by_channel.items() if clock != 0}
-            return
-        named = set(indexes.values())
-        unnamed = next((c for c in clocks if c not in named), 0)
-        by_channel = {key: index or unnamed for key, index in indexes.items()}
-        self._clocks = {key: clock for key, clock in by_channel.items() if clock != 0}
 
     def is_cached(
         self,
@@ -581,7 +512,7 @@ class WriteFrameAdapter:
             zip(frame.channels, frame.series, strict=True)
         ):
             ch = self._channels.get(col) if isinstance(col, channel.Key) else None
-            # A clock that is no channel of the writer holds converted time.
+            # A clock holds converted time.
             if ch is None:
                 continue
             if series.data_type != ch.data_type:
@@ -611,14 +542,12 @@ class WriteFrameAdapter:
         return frame
 
     def _open_clocks(self, channels: Sequence[channel.Key | str]) -> list[channel.Key]:
-        """Returns each clock of channels that is not one of channels."""
-        held = set(channels)
+        """Returns each clock of channels, once."""
         clocks = (self._clocks.get(c) for c in channels if isinstance(c, channel.Key))
-        return list(dict.fromkeys(c for c in clocks if c is not None and c not in held))
+        return list(dict.fromkeys(c for c in clocks if c is not None))
 
     def _expand_time(self, frame: Frame) -> Frame:
-        """Puts the time of frame under each clock of its channels, and returns frame. A
-        channel whose index channel is in the frame has its time already.
+        """Puts the time of frame under each clock of its channels, and returns frame.
 
         :raises ValidationError: If the time is the time of no channel, or holds
             samples that are no numbers.
@@ -646,19 +575,15 @@ class WriteFrameAdapter:
             for time in times:
                 channels.append(clock)
                 # A time from a read names the clock that it was read on.
-                series.append(
-                    Series(time, clock=0)
-                    if clock in self._channels
-                    else self._clock_time(clock, time)
-                )
+                series.append(self._clock_time(clock, time))
         # A new Frame would build each series again.
         frame.channels = [*channels]
         frame.series = series
         return frame
 
     def _clock_time(self, clock: channel.Key, time: Series) -> Series:
-        """Returns time as the time of a clock that is no channel of the writer. The
-        codec takes such a key only from a series that names it as its clock.
+        """Returns time as the time of clock. The codec takes the key of a clock only
+        from a series that names it.
         """
         if time.data_type != DataType.TIMESTAMP:
             if self._strict_data_types:
