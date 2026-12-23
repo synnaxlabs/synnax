@@ -269,7 +269,7 @@ Open: how a reader asks for it. By default, the camera task writes the time of e
 keyframe to a small channel of its own. `SeekLE` on that channel then finds a keyframe,
 with no iterator command for video and no change to the segments. The answer comes
 before Phase 12, which writes that channel. `last_key` has no reader without a keyframe
-seek, so if it passes the measurement below, it needs one that keeps principle 4.
+seek, so if it passes the measurement below, Phase 13 adds one that keeps principle 4.
 
 What each layout reads, at 10 Mbit/s and 30 fps, with a keyframe 10 times the size of
 another frame (calculated, not measured):
@@ -281,10 +281,12 @@ another frame (calculated, not measured):
 | Show one keyframe, each 10 s          | 6.5 MB                     | 0.4 MB                                     | 0.4 MB          |
 
 The layout is permanent once a stable release stores video, so Phase 11 measures it
-first, on footage from two real cameras. It ships only if 100 keyframes across an hour
-load at least twice as fast as with the plain trailer and the channel of keyframe times.
-If they do not, video keeps the plain trailer. The Core refuses a stored `video` channel
-until then.
+first, on footage from two real cameras. Test code writes the keyframe times and reads
+both layouts, so the phase needs no camera task and no API. `last_key` ships only if 100
+keyframes across an hour load at least twice as fast as with the plain trailer and the
+keyframe times. Both read about the same bytes, so the gain can come only from one
+search in place of two. If it falls short, video keeps the plain trailer. The Core
+refuses a stored `video` channel until then.
 
 A video index in memory, filled as the writer writes, was the first design. It needs a
 rebuild after each start and a mode of its own in Cesium. Compression of the samples is

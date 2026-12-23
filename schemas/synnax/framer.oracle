@@ -36,6 +36,7 @@ IteratorCommand enum {
     SeekGE    = 6
     Valid     = 7
     Error     = 8
+    // 9 is SetBounds, which only the Core uses.
 
     @doc value """
         defines commands driving an iterator's traversal of a time range. Open
