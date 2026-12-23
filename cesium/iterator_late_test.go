@@ -264,8 +264,7 @@ var _ = Describe("Late keys of a read", func() {
 
 	// The read holds idx since its open, and data is late. The hook commits samples of
 	// both after the read looked for data, so a second look at idx alone would place
-	// the
-	// read after stamps whose data it does not hold.
+	// the read after stamps whose data it does not hold.
 	DescribeTable("Should read a late key with the new samples of an index that the "+
 		"read holds",
 		func(ctx SpecContext, step func(context.Context, *cesium.Iterator)) {

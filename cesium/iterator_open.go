@@ -142,8 +142,8 @@ func (i *Iterator) openLog(
 	return i.view.e.heldReads(key).OpenIterator(src, idx, cfg)
 }
 
-// take opens the iterator of each key of the read that held no sample at the open or
-// at the last take and now holds one, at the bounds of the read. A seek takes with the
+// take opens the iterator of each key of the read that held no sample at the open or at
+// the last take and now holds one, at the bounds of the read. A seek takes with the
 // load of its view instead, through takeLoaded. take runs only between the calls of the
 // read. It returns the errors of the parts that it could not read, and keeps their keys
 // for the next take.
