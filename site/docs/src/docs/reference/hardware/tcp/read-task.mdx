@@ -91,12 +91,7 @@ import synnax as sy
 from synnax import tcp
 
 server = client.tcp.servers.retrieve(name="Analyzer")
-time = client.channels.create(
-    name="analyzer_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-o2 = client.channels.create(
-    name="analyzer_o2", index=time.key, data_type=sy.DataType.FLOAT64
-)
+o2 = client.channels.create(name="analyzer_o2", data_type=sy.DataType.FLOAT64)
 
 # The analyzer sends lines such as "O2=20.9,CO2=0.04".
 o2_field = sy.icd.TaggedTextField(name="o2", tag="O2=")
@@ -139,14 +134,8 @@ import { icd, tcp } from "@synnaxlabs/client";
 const [server] = await client.tcp.servers.retrieve({
   where: { name: { eq: "Analyzer" } },
 });
-const time = await client.channels.create({
-  name: "analyzer_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const o2 = await client.channels.create({
   name: "analyzer_o2",
-  index: time.key,
   dataType: "float64",
 });
 

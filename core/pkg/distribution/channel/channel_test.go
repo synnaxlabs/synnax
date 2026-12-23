@@ -136,19 +136,6 @@ var _ = Describe("Channel", func() {
 			Expect(c.Key()).To(Equal(channel.NewKey(node.Key(1), 2)))
 		})
 	})
-	Describe("Index", func() {
-		It("Should return a zero key when the channel has no local index", func() {
-			c := channel.Channel{Leaseholder: 1, LocalKey: 2}
-			Expect(c.Index()).To(Equal(channel.Key(0)))
-		})
-		It(
-			"Should return the index key built from the leaseholder and local index",
-			func() {
-				c := channel.Channel{Leaseholder: 1, LocalKey: 2, LocalIndex: 3}
-				Expect(c.Index()).To(Equal(channel.NewKey(node.Key(1), 3)))
-			},
-		)
-	})
 	Describe("Lease", func() {
 		It("Should return the channel's leaseholder", func() {
 			c := channel.Channel{Leaseholder: 7}

@@ -1277,7 +1277,7 @@ TEST(WriterTest, SpoolsWithTheChannelsOfTheWriter) {
     ASSERT_TRUE(read.has_value());
     EXPECT_EQ(read.value().at<float>(2, 0), 1.5f);
     EXPECT_EQ(read.value().at<double>(3, 0), 2.5);
-    EXPECT_EQ(spool::first_timestamp(*read), x::telem::Timestamp(20));
+    EXPECT_EQ(spool::first_timestamp(read.value()), x::telem::Timestamp(20));
 }
 
 /// @brief it should spool each channel in the type that the writer names, not in the

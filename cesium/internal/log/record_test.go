@@ -422,38 +422,6 @@ var _ = Describe("Record", func() {
 	})
 
 	DescribeTable(
-		"Should prepend the records of one entry to another, and empty it",
-		func(own []log.Record, want []any) {
-			var e, o log.Entry
-			o.Add(&log.Drop{Key: 1})
-			o.Add(&log.Seal{Segment: 2})
-			for _, r := range own {
-				e.Add(r)
-			}
-			e.Prepend(&o)
-			Expect(o.Len()).To(BeZero())
-			Expect(e.Len()).To(Equal(len(want)))
-			Expect(decodeAll(e.Bytes())).To(Equal(want))
-		},
-		Entry(
-			"onto an empty entry",
-			nil,
-			[]any{log.Drop{Key: 1}, log.Seal{Segment: 2}},
-		),
-		Entry(
-			"ahead of the records of the entry",
-			[]log.Record{&log.Drop{Key: 3}},
-			[]any{log.Drop{Key: 1}, log.Seal{Segment: 2}, log.Drop{Key: 3}},
-		),
-	)
-
-	It("Should leave an entry as it is when it prepends an empty entry", func() {
-		var e, o log.Entry
-		e.Add(&log.Drop{Key: 3})
-		e.Prepend(&o)
-		Expect(decodeAll(e.Bytes())).To(Equal([]any{log.Drop{Key: 3}}))
-	})
-	DescribeTable(
 		"Should fit Tombstones in an entry limit only up to the most of the limit",
 		func(limit int64, extra int, fits bool) {
 			var e log.Entry

@@ -67,11 +67,10 @@ var (
 	// and each later switch tries the read again. It also marks the error of a call
 	// that needs those records.
 	ErrPartReadFailed = checkpoint.ErrPartReadFailed
-	// ErrHandoffRefused marks an error of Handoff or Takeover because the first writer
-	// cannot give its keys: when it failed, closed, or is bounded, or when the commit
-	// or the sync of the move breaks it. Handoff moved nothing, and Takeover moved no
-	// key of the clock that failed. Once that writer closes, a write of the next writer
-	// claims its keys.
+	// ErrHandoffRefused marks an error of Takeover because the first writer cannot give
+	// its keys: when it failed, closed, or is bounded, or when the commit or the sync
+	// of the move breaks it. Takeover moved no key of the clock that failed. Once that
+	// writer closes, a write of the next writer claims its keys.
 	ErrHandoffRefused = errors.New("refused to hand off the writer")
 	// ErrDeletesDamaged marks an error of the error handler: Open found damaged records
 	// of deletes, and the channels that they deleted keep their data.
@@ -107,7 +106,7 @@ var (
 	// ErrSamplesDropped marks the samples of a channel that a writer did not store,
 	// because the channel that times them has no samples for them: the Group.TimeOf of
 	// the writer, or else its clock. Close returns it for the samples that a commit
-	// asked to store and that the writer dropped: at the close, at a handoff of the
+	// asked to store and that the writer dropped: at the close, at a takeover of the
 	// channel, or when the writer takes the clock. Write returns it when it refuses
 	// samples that would pass the bytes that a writer keeps before the channel that
 	// times them has a sample at its start. Each error names the channel, the count of

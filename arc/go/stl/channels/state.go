@@ -253,11 +253,35 @@ func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
 			ps.arrivals = append(ps.arrivals, b)
 		}
 	}
+	ps.countHeld()
+}
+
+// countHeld counts each held series of a channel once, when its stamps are there beside
+// a new series of the channel, since a source then gives both. The stamps can come
+// after the data of a frame, so the whole frame must be in.
+func (ps *ProgramState) countHeld() {
+	for i := range ps.held {
+		h := &ps.held[i]
+		if h.counted || h.b.added == 0 {
+			continue
+		}
+		times := ps.reads[h.clock]
+		if times == nil || !slices.ContainsFunc(
+			times.Series,
+			func(t telem.Series) bool { return within(t.AlignmentBounds(), h.bounds) },
+		) {
+			continue
+		}
+		h.counted = true
+		h.b.added++
+		ps.mostAdded = max(ps.mostAdded, h.b.added)
+	}
 }
 
 // MostAdded returns the most series that Ingest added since the last ClearReads to one
-// of the channels in the digests. A source gives one series of its channel each cycle,
-// so after that many cycles each source has given all of them.
+// of the channels in the digests, with a kept series whose stamps came beside them. A
+// source gives one series of its channel each cycle, so after that many cycles each
+// source has given all of them.
 func (ps *ProgramState) MostAdded() uint64 { return ps.mostAdded }
 
 // JoinSeries makes each source give all of its series at once until the next
@@ -706,8 +730,11 @@ const clearReadsReallocThreshold = 64
 
 // heldSeries is the newest series of a channel, with the clock that times it.
 type heldSeries struct {
-	clock  uint32
+	b      *buffer
 	bounds telem.AlignmentBounds
+	clock  uint32
+	// counted is true once countHeld counted the series.
+	counted bool
 }
 
 // timedBuffer is the buffer of a clock, which ClearReads trims or drops after the
@@ -755,7 +782,10 @@ func (ps *ProgramState) ClearReads() {
 				}
 			}
 			if bounds := last.AlignmentBounds(); !within(newest, bounds) {
-				ps.held = append(ps.held, heldSeries{clock: last.Clock, bounds: bounds})
+				ps.held = append(
+					ps.held,
+					heldSeries{b: b, clock: last.Clock, bounds: bounds},
+				)
 			}
 		}
 		if n > 1 {

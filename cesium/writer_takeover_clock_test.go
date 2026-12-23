@@ -172,9 +172,12 @@ var _ = Describe("Takeover", func() {
 				telem.TimeStamp(32), []int64{10, 30, 31, 32, 33}),
 		)
 
-		It("Should refuse a commit over that data and keep it", func(ctx SpecContext) {
-			to := take(ctx, 20)
-			next = 31
+		DescribeTable("Should refuse a commit over that data and keep it", func(
+			ctx SpecContext,
+			begin, at telem.TimeStamp,
+		) {
+			to := take(ctx, begin)
+			next = at
 			step(ctx, to, d1)
 			overlap := SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -183,7 +186,14 @@ var _ = Describe("Takeover", func() {
 			Expect(to.Commit(ctx, nil)).Error().To(overlap)
 			Expect(to.Close(ctx)).To(overlap)
 			Expect(stored(ctx, d1)).To(Equal([]int64{10, 30, 31}))
-		})
+		},
+			Entry("at its first sample", telem.TimeStamp(20), telem.TimeStamp(30)),
+			Entry("at its last sample", telem.TimeStamp(20), telem.TimeStamp(31)),
+			Entry("at its first sample, from a start there", telem.TimeStamp(30),
+				telem.TimeStamp(30)),
+			Entry("at its last sample, from a start inside it", telem.TimeStamp(30),
+				telem.TimeStamp(31)),
+		)
 	})
 
 	DescribeTable(

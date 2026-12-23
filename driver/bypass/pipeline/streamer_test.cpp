@@ -254,6 +254,32 @@ TEST(StreamerTest, DeliversCoreFrames) {
     ASSERT_NIL(streamer->close());
 }
 
+/// @brief it should deliver a frame of the Core that holds only times, as the Core
+/// streams the stamps of samples that went ahead of their clock.
+TEST(StreamerTest, DeliversACoreFrameOfTimes) {
+    constexpr std::uint32_t CLOCK = 9;
+    auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    x::telem::Series data(1.0F), time(x::telem::Timestamp(100));
+    data.clock = time.clock = CLOCK;
+    reads->emplace_back(1, std::move(data));
+    x::telem::Frame times;
+    times.emplace_time(x::telem::NO_GROUP, std::move(time));
+    reads->push_back(std::move(times));
+    // A streamer that drops the times gives this frame second, and does not hang.
+    reads->push_back(float_frame(99));
+    auto streamer = open_test_streamer(std::make_shared<Bus>(), reads);
+    const auto first = ASSERT_NIL_P(streamer->read());
+    ASSERT_EQ(first.size(), 1);
+    ASSERT_FALSE(first.has_times());
+    const auto second = ASSERT_NIL_P(streamer->read());
+    ASSERT_TRUE(second.empty());
+    ASSERT_TRUE(second.has_times());
+    EXPECT_EQ(second.times->front().series.clock, CLOCK);
+    EXPECT_EQ(second.times->front().series.at<std::int64_t>(0), 100);
+    streamer->close_send();
+    ASSERT_NIL(streamer->close());
+}
+
 TEST(StreamerTest, CloseSendDelegatesToCore) {
     auto bus = std::make_shared<Bus>();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();

@@ -140,6 +140,13 @@ public:
     /// @returns the wire code of the data type, or Unknown if it has none.
     [[nodiscard]] DataTypeCode code() const { return this->type_code; }
 
+    /// @returns true if the data type is an integer or a floating point number.
+    [[nodiscard]] bool is_number() const {
+        // The wire codes of the number types are 1 through 10.
+        return this->type_code >= DataTypeCode::Uint8 &&
+               this->type_code <= DataTypeCode::Float64;
+    }
+
     /// @brief Checks if this data type matches any of the provided data types.
     /// @param others Vector of data types to compare against
     /// @returns true if this data type matches any in the vector, false otherwise

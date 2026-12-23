@@ -431,29 +431,13 @@ export const testStand = async ({
   };
   const commanded = [...VALVE_NAMES, START];
   await create([
-    { name: "daq_time", isIndex: true, dataType: "timestamp" },
-    { name: `${LOG}_time`, isIndex: true, dataType: "timestamp" },
-    // Arc stamps commands on wall time, so each command channel gets its own index.
-    ...commanded.map((v) => ({
-      name: `${v}_cmd_time`,
-      isIndex: true,
-      dataType: "timestamp",
-    })),
-  ]);
-  const daq = key("daq_time");
-  await create([
-    ...SENSORS.map((name) => ({ name, dataType: "float32", index: daq })),
-    ...VALVE_NAMES.map((v) => ({ name: `${v}_state`, dataType: "uint8", index: daq })),
-    ...commanded.map((v) => ({
-      name: `${v}_cmd`,
-      dataType: "uint8",
-      index: key(`${v}_cmd_time`),
-    })),
-    { name: LOG, dataType: "string", index: key(`${LOG}_time`) },
+    ...SENSORS.map((name) => ({ name, dataType: "float32" })),
+    ...VALVE_NAMES.map((v) => ({ name: `${v}_state`, dataType: "uint8" })),
+    ...commanded.map((v) => ({ name: `${v}_cmd`, dataType: "uint8" })),
+    { name: LOG, dataType: "string" },
   ]);
 
   const stateChannels = [
-    daq,
     ...SENSORS.map(key),
     ...VALVE_NAMES.map((v) => key(`${v}_state`)),
   ];
@@ -473,7 +457,7 @@ export const testStand = async ({
       ]),
     ]);
     const past = await client.openWriter({ start, channels: stateChannels });
-    await past.write({ [daq]: stamps, ...Object.fromEntries(series) });
+    await past.write({ time: stamps, ...Object.fromEntries(series) });
     await past.close();
     const range = await client.ranges.create({
       name: run.name,
@@ -505,7 +489,7 @@ export const testStand = async ({
   const writer = await client.openWriter({ start: time, channels: stateChannels });
   const logWriter = await client.openWriter({
     start: time,
-    channels: [key(`${LOG}_time`), key(LOG)],
+    channels: [key(LOG)],
   });
 
   const stand = newStand(180);
@@ -564,9 +548,9 @@ export const testStand = async ({
         for (const v of VALVE_NAMES) push(key(`${v}_state`), stand.state[v]);
       }
       if (stamps.length > 0)
-        await writer.write({ [daq]: stamps, ...Object.fromEntries(values) });
+        await writer.write({ time: stamps, ...Object.fromEntries(values) });
       if (logs.length > 0) {
-        await logWriter.write({ [key(`${LOG}_time`)]: logStamps, [key(LOG)]: logs });
+        await logWriter.write({ time: logStamps, [key(LOG)]: logs });
         logged.push(...logs);
       }
     }

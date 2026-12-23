@@ -48,19 +48,7 @@ var _ = Describe("Calculation grants upgrade", func() {
 		ctx SpecContext,
 	) {
 		n := testutil.NewNode(ctx)
-		keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-			{Name: "doubled", Leaseholder: node.KeyFree, Virtual: true},
-		}))
-		doubled := channelv1.Channel{
-			Name:        keys[0].Name,
-			Leaseholder: node.KeyFree,
-			LocalKey:    keys[0].LocalKey,
-			DataType:    telem.Float32T,
-			Virtual:     true,
-			Expression:  "return 2",
-		}
-		channels := gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB)
-		Expect(channels.Set(ctx, &doubled)).To(Succeed())
+		doubled := storeCalculatedV1(ctx, n, "doubled", "return 2")
 		// v0.62 stores role and policy records, and their chains have run.
 		roles := MustSucceed(role.OpenService(ctx, role.ServiceConfig{DB: n.DB}))
 		policies := MustSucceed(policy.OpenService(ctx, policy.ServiceConfig{
@@ -120,19 +108,7 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 		ctx SpecContext,
 	) {
 		n := testutil.NewNode(ctx)
-		keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-			{Name: "doubled", Leaseholder: node.KeyFree, Virtual: true},
-		}))
-		doubled := channelv1.Channel{
-			Name:        keys[0].Name,
-			Leaseholder: node.KeyFree,
-			LocalKey:    keys[0].LocalKey,
-			DataType:    telem.Float32T,
-			Virtual:     true,
-			Expression:  "return 2",
-		}
-		channels := gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB)
-		Expect(channels.Set(ctx, &doubled)).To(Succeed())
+		doubled := storeCalculatedV1(ctx, n, "doubled", "return 2")
 		roles := MustSucceed(role.OpenService(ctx, role.ServiceConfig{DB: n.DB}))
 		policies := MustSucceed(policy.OpenService(ctx, policy.ServiceConfig{
 			DB:   n.DB,
@@ -352,24 +328,21 @@ var _ = Describe("Calculation records upgrade", func() {
 	) {
 		var windowed channelv1.Channel
 		n := openUpgraded(ctx, func(n testutil.Node) {
-			keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-				{Name: "windowed", Leaseholder: node.KeyFree, Virtual: true},
-			}))
-			windowed = channelv1.Channel{
-				Name:        keys[0].Name,
-				Leaseholder: node.KeyFree,
-				LocalKey:    keys[0].LocalKey,
-				DataType:    telem.Float32T,
-				Virtual:     true,
-				Expression:  "return 3",
-				Operations: []channelv1.Operation{
-					{Type: channelv1.OperationTypeMin},
-					{Type: channelv1.OperationTypeMax, Duration: -telem.Second},
-					{Type: channelv1.OperationTypeAvg, Duration: telem.Second},
+			windowed = storeCalculatedV1(
+				ctx,
+				n,
+				"windowed",
+				"return 3",
+				channelv1.Operation{Type: channelv1.OperationTypeMin},
+				channelv1.Operation{
+					Type:     channelv1.OperationTypeMax,
+					Duration: -telem.Second,
 				},
-			}
-			Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
-				Set(ctx, &windowed)).To(Succeed())
+				channelv1.Operation{
+					Type:     channelv1.OperationTypeAvg,
+					Duration: telem.Second,
+				},
+			)
 		})
 		l := MustOpenContext(layer.Open(ctx, n))
 		c := calculationOf(ctx, n, l.Calculation, windowed.Key())
@@ -387,23 +360,14 @@ var _ = Describe("Calculation records upgrade", func() {
 	) {
 		var untyped channelv1.Channel
 		n := openUpgraded(ctx, func(n testutil.Node) {
-			keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-				{Name: "untyped", Leaseholder: node.KeyFree, Virtual: true},
-			}))
-			untyped = channelv1.Channel{
-				Name:        keys[0].Name,
-				Leaseholder: node.KeyFree,
-				LocalKey:    keys[0].LocalKey,
-				DataType:    telem.Float32T,
-				Virtual:     true,
-				Expression:  "return 3",
-				Operations: []channelv1.Operation{
-					{Duration: telem.Second},
-					{Type: channelv1.OperationTypeMax},
-				},
-			}
-			Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
-				Set(ctx, &untyped)).To(Succeed())
+			untyped = storeCalculatedV1(
+				ctx,
+				n,
+				"untyped",
+				"return 3",
+				channelv1.Operation{Duration: telem.Second},
+				channelv1.Operation{Type: channelv1.OperationTypeMax},
+			)
 		})
 
 		l := MustOpenContext(layer.Open(ctx, n))
@@ -720,4 +684,31 @@ func createV062Store(
 	}
 	Expect(gorp.WrapWriter[status.Key, *status.Status[any]](n.DB).Set(ctx, &owned)).
 		To(Succeed())
+}
+
+// storeCalculatedV1 stores the record of a free virtual float32 channel named name
+// with expression and operations, as v0.62 stores a calculated channel, under a key
+// that the counter of n issues. It returns the record.
+func storeCalculatedV1(
+	ctx context.Context,
+	n testutil.Node,
+	name, expression string,
+	operations ...channelv1.Operation,
+) channelv1.Channel {
+	GinkgoHelper()
+	keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
+		{Name: name, Leaseholder: node.KeyFree, Virtual: true},
+	}))
+	ch := channelv1.Channel{
+		Name:        keys[0].Name,
+		Leaseholder: node.KeyFree,
+		LocalKey:    keys[0].LocalKey,
+		DataType:    telem.Float32T,
+		Virtual:     true,
+		Expression:  expression,
+		Operations:  operations,
+	}
+	Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+		Set(ctx, &ch)).To(Succeed())
+	return ch
 }

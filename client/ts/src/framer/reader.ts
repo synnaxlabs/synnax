@@ -23,7 +23,7 @@ import { channel } from "@/channel";
 import { UnexpectedError } from "@/errors";
 import { type ChannelRetriever, ReadAdapter, scopeAlignments } from "@/framer/adapter";
 import type { ClockReader } from "@/framer/clockAccess";
-import { Frame } from "@/framer/frame";
+import { checkNoTime, Frame } from "@/framer/frame";
 
 const READ_ENDPOINT = "/frame/read";
 const FRAME_ENCODING = { contentType: "application/vnd.synnax.frame" };
@@ -34,7 +34,6 @@ const reqZ = z.object({
   contiguous: z.boolean().optional(),
   timeRanges: TimeRange.z.array(),
   reduction: reductionZ.optional(),
-  timestampsIncluded: z.boolean(),
   latest: z.number().optional(),
   earliest: z.number().optional(),
 });
@@ -109,7 +108,7 @@ export class Reader {
       untimed ? undefined : this.readClock,
     );
     const keys = Array.from(adapter.keys);
-    const stream = await this.download(keys, tr, FRAME_ENCODING, false, opts, {
+    const stream = await this.download(keys, tr, FRAME_ENCODING, opts, {
       untimedKeys: untimed ? keys : undefined,
       contiguous,
     });
@@ -124,20 +123,13 @@ export class Reader {
 
   /** Reads no samples of a clock, to learn whether the caller may read it. */
   readonly readClock: ClockReader = async (clock) => {
-    const stream = await this.download(
-      [clock],
-      TimeRange.ZERO,
-      FRAME_ENCODING,
-      false,
-      {},
-    );
+    const stream = await this.download([clock], TimeRange.ZERO, FRAME_ENCODING, {});
     await Array.fromAsync(readRecords(stream));
   };
 
   /**
    * Reads every sample the given channels hold within tr as CSV text. The header names
-   * a `time` column, then each channel. An index channel has no column of its own: its
-   * timestamps are in the `time` column. Each row holds one timestamp, and a cell is
+   * a `time` column, then each channel. Each row holds one timestamp, and a cell is
    * empty where its channel has no sample at that timestamp. A channel name or a
    * string, JSON, or bytes cell that a spreadsheet would run as a formula, such as `=x`
    * or `-flow`, has a `'` in front of it that the caller must remove. A cell that
@@ -149,7 +141,7 @@ export class Reader {
    * @param opts - see {@link ReadFileOptions}.
    * @returns the CSV as a stream of bytes the caller pipes wherever it likes.
    * @throws {NotFoundError} if a channel does not exist.
-   * @throws {AccessDeniedError} if the caller may not retrieve a channel or its index.
+   * @throws {AccessDeniedError} if the caller may not read a channel or its time.
    * @throws {ValidationError} if a channel has no clock.
    */
   async readCSV(
@@ -163,9 +155,8 @@ export class Reader {
   /**
    * Reads every sample the given channels hold within tr as an NI TDMS file. The `time`
    * group holds a `time` channel with one timestamp per row, then the float channels,
-   * which hold NaN where they have no sample. An index channel has no channel of its
-   * own: its timestamps are in the `time` channel. Every other channel gets a group of
-   * its own, holding the timestamps of its samples, then the samples.
+   * which hold NaN where they have no sample. Every other channel gets a group of its
+   * own, holding the timestamps of its samples, then the samples.
    *
    * @param tr - the time range to read, or a list of time ranges in any order. The file
    * holds the samples of every range in time order.
@@ -173,7 +164,7 @@ export class Reader {
    * @param opts - see {@link ReadFileOptions}.
    * @returns the TDMS file as a stream of bytes the caller pipes wherever it likes.
    * @throws {NotFoundError} if a channel does not exist.
-   * @throws {AccessDeniedError} if the caller may not retrieve a channel or its index.
+   * @throws {AccessDeniedError} if the caller may not read a channel or its time.
    * @throws {ValidationError} if a channel has no clock.
    */
   async readTDMS(
@@ -190,12 +181,13 @@ export class Reader {
     encoding: FileOptions["encoding"],
     opts: ReadFileOptions,
   ): Promise<ReadableStream<Uint8Array>> {
-    const payloads = await this.retrieveChannels(channel.lookups(channels));
+    const lookups = channel.lookups(channels);
+    checkNoTime(lookups);
+    const payloads = await this.retrieveChannels(lookups);
     return await this.download(
       [...new Set(payloads.map((c) => c.key))],
       tr,
       encoding,
-      true,
       opts,
     );
   }
@@ -204,7 +196,6 @@ export class Reader {
     keys: channel.Key[],
     tr: CrudeTimeRange | CrudeTimeRange[],
     encoding: FileOptions["encoding"],
-    timestampsIncluded: boolean,
     opts: ReadOptions,
     shape: Pick<z.input<typeof reqZ>, "untimedKeys" | "contiguous"> = {},
   ): Promise<ReadableStream<Uint8Array>> {
@@ -215,7 +206,6 @@ export class Reader {
         ...shape,
         timeRanges: array.toArray(tr).map((t) => new TimeRange(t)),
         reduction: opts.reduction,
-        timestampsIncluded,
         latest: opts.latest,
         earliest: opts.earliest,
       },
