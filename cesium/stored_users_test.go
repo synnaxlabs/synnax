@@ -125,14 +125,16 @@ var _ = Describe("Users of the stored keys", func() {
 		Expect(of(clock2)).To(Equal(users2))
 	})
 
-	It("Should report a part that it cannot read, and name no key from it", func(
-		ctx SpecContext,
-	) {
+	It("Should report a part that it cannot read, and leave out the keys that only "+
+		"it names", func(ctx SpecContext) {
 		closeDB()
 		// The DB keeps the parts that it wrote in memory, and a new one reads them.
 		open(ctx)
 		disk.SetOptions(WithFailReadAt(partNames(disk)...))
-		Expect(of(clock1)).To(BeEmpty())
+		// The records that came after the part still name their keys.
+		read := of(clock1)
+		Expect(len(read)).To(BeNumerically("<", timed))
+		Expect(users).To(ContainElements(read))
 		Eventually(faults).Should(Receive(SatisfyAll(
 			MatchError(ErrFault),
 			MatchError(cesium.ErrPartReadFailed),

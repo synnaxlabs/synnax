@@ -519,10 +519,12 @@ var _ = Describe("Purge", func() {
 			for _, part := range parts {
 				Expect(os.Chmod(part, 0)).To(Succeed())
 			}
-			Expect(run("12")).Error().To(SatisfyAll(
+			out, err := run("12")
+			Expect(err).To(SatisfyAll(
 				MatchError(cesium.ErrPartReadFailed),
 				MatchError(ContainSubstring("so the purge removes nothing")),
 			))
+			Expect(out).ToNot(ContainSubstring("Removed"))
 			for _, part := range parts {
 				Expect(os.Chmod(part, 0o600)).To(Succeed())
 			}
