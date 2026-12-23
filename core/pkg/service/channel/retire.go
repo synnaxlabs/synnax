@@ -391,8 +391,8 @@ func (s *Service) reportFailedCopies(ctx context.Context, failed []string) error
 }
 
 // CheckOwedTimes returns an Error that wraps validate.ErrValidation for a channel of
-// keys that CopyExtraTimes failed to copy times to. A write to the channel or a delete
-// of it would lose those times.
+// keys that CopyExtraTimes failed to copy times to. A delete of the channel would lose
+// those times, and after a write to it no later copy could succeed.
 func (s *Service) CheckOwedTimes(keys ...Key) error {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
