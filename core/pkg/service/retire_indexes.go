@@ -98,7 +98,7 @@ func (r indexRetirement) migration() gorp.Migration {
 				facts:           facts,
 				users:           usersOf(facts, stored),
 				kept:            make(map[channel.Key]channel.Key),
-				gone:            make(map[channel.Key]string),
+				gone:            make(set.Set[channel.Key]),
 				extra:           make(map[channel.Key]channel.Key),
 				owed:            make(map[channel.Key]channel.Key),
 			}
@@ -142,9 +142,9 @@ type retirePass struct {
 	// kept maps each index that a record reads to the calculated channel that takes its
 	// place.
 	kept map[channel.Key]channel.Key
-	// gone maps each index whose name no channel takes to the first program that must
-	// stop on it.
-	gone map[channel.Key]string
+	// gone are the indexes whose name no channel takes, since a program must stop on
+	// each.
+	gone set.Set[channel.Key]
 	// extra maps each index to the channel that takes its times at which no other
 	// channel has a sample.
 	extra map[channel.Key]channel.Key
@@ -195,7 +195,7 @@ func (p *retirePass) exec(
 		return err
 	}
 	return p.channels.NewWriter(p.tx).RetireIndexes(
-		ctx, retiring, p.kept, p.owed, set.New(lo.Keys(p.gone)...),
+		ctx, retiring, p.kept, p.owed, p.gone,
 	)
 }
 
@@ -449,7 +449,7 @@ func (p *retirePass) warnShared(ctx context.Context, shared []string) error {
 		ctx,
 		"Kept time channels as calculated channels",
 		"Each channel now has timestamps of its own. These time channels had several "+
-			"channels, and a plot, a table, a log, a schematic, a task, or an Arc still "+
+			"channels, and a plot, a table, a log, a schematic, or a task still "+
 			"uses them, so each is now a calculated channel of the times of one "+
 			"channel: "+strings.Join(shared, "; ")+". A time at which only another "+
 			"channel had a sample is not in it.",

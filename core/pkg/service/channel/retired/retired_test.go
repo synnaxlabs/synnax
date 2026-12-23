@@ -865,7 +865,7 @@ var _ = Describe("Convert", func() {
 		Expect(res.Extra).To(BeEmpty())
 		Expect(res.Stops).To(ConsistOf(SatisfyAll(
 			HaveField("Line", 6),
-			HaveField("Read", false),
+			HaveField("Input", false),
 			HaveField("Writes", ConsistOf(HaveField("Path", "ai_0"))),
 		)))
 	})
@@ -885,14 +885,13 @@ var _ = Describe("Convert", func() {
 			To(MatchError(ContainSubstring("daq_time")))
 	})
 
-	It("Should name a use that no replacement fits", func(ctx SpecContext) {
-		const text = "func f(c chan i64 ns) {\n    stamp_in = c\n}\n\ntrig -> f(c=daq_time)"
-		res := MustSucceed(retired.Convert(ctx, program(text), facts()))
-		Expect(res.Program.Sources[0].Text).To(Equal(text))
-		Expect(res.Extra).To(BeEmpty())
-		Expect(res.Stops).To(HaveExactElements(HaveField("Read", true)))
+	It("Should name a function that takes the channel", func(ctx SpecContext) {
+		res := MustSucceed(retired.Convert(ctx, program(
+			"import valves\n\ntrig -> valves.open(c=daq_time)",
+		), facts()))
 		Expect(retired.Description(res)).To(Equal(
-			"`daq_time` is gone. Change line 5, for example to `time.of('rig.ai 1')`.",
+			"`daq_time` is gone. On line 3, give the function `rig.ai 1` in its place, " +
+				"and change the function to read the time of that input with `time.of`.",
 		))
 	})
 
@@ -929,49 +928,106 @@ var _ = Describe("Convert", func() {
 		))
 	})
 
-	DescribeTable("Should convert a program that uses a kept channel",
-		func(ctx SpecContext, text, want, description string) {
-			f := facts()
-			kept := daq
-			kept.Kept = true
-			f.Channels = map[channel.Key]retired.Channel{daqTime: kept}
-			res := MustSucceed(retired.Convert(ctx, program(text), f))
-			Expect(res.Parsed).To(BeTrue())
-			Expect(res.Program.Sources[0].Text).To(Equal(want))
-			Expect(retired.Description(res)).To(Equal(description))
+	DescribeTable("Should give a function the data channel and read its time there",
+		func(ctx SpecContext, text, want string) {
+			res := MustSucceed(retired.Convert(ctx, program(text), facts()))
+			Expect(res.Stops).To(BeEmpty())
+			Expect(res.Program.Sources[0].Text).To(Equal("import time\n\n" + want))
+			Expect(compile(ctx, res.Program.Sources[0].Text)).To(Succeed())
+			Expect(retired.Description(res)).To(HavePrefix("It reads the time of `"))
 		},
-		Entry("a read", "daq_time -> stamp_in",
-			"import time\n\ntime.of('rig.ai 1') -> stamp_in", ""),
-		Entry(
-			"a read that no replacement fits",
+		Entry("on a trigger",
 			"func f(c chan i64 ns) {\n    stamp_in = c\n}\n\ntrig -> f(c=daq_time)",
-			"func f(c chan i64 ns) {\n    stamp_in = c\n}\n\ntrig -> f(c=daq_time)",
-			"It reads `daq_time`, which now only shows the time of `rig.ai 1`.",
-		),
-		Entry("a write beside its data",
-			"stamp_in -> daq_time\ntrig -> ai_0", "stamp_in -> daq_time\ntrig -> ai_0",
-			"`daq_time` now only shows the time of `rig.ai 1`. Remove line 1, which "+
-				"writes it. Then `ai_0` has the time of `trig`."),
-		Entry("an authority entry",
-			"authority (200 daq_time 50)\ntrig -> ai_0",
-			"authority (200 ai_0 50)\ntrig -> ai_0", ""),
-		Entry("an authority entry that no text gives",
-			"import control\n\nauthority (200 daq_time 50)\ntrig -> ai_0\n"+
-				"trig -> 'rig.ai 1'\ncmd -> control.set_authority(100, ai_0)\n"+
-				"u8(trig) -> control.set_authority(1, valve)",
-			"import control\n\nauthority (200 daq_time 50)\ntrig -> ai_0\n"+
-				"trig -> 'rig.ai 1'\ncmd -> control.set_authority(100, ai_0)\n"+
-				"u8(trig) -> control.set_authority(1, valve)",
-			"`daq_time` now only shows the time of `rig.ai 1`. On line 3, set the "+
-				"authority of `ai_0` and `rig.ai 1` in its place."),
+			"func f(c chan f64) {\n    stamp_in = time.of(c)\n}\n\n"+
+				"trig -> f(c='rig.ai 1')"),
+		Entry("on the sample itself, by position",
+			"func f(c chan i64 ns) {\n    stamp_in = c\n}\n\nai_0 -> f(daq_time)",
+			"func f(c chan f64) {\n    stamp_in = time.of(c)\n}\n\nai_0 -> f(ai_0)"),
+		Entry("in two calls",
+			"func f(c chan i64 ns) {\n    stamp_in = c\n}\n\n"+
+				"trig -> f(c=daq_time)\nguard -> f(c=daq_time)",
+			"func f(c chan f64) {\n    stamp_in = time.of(c)\n}\n\n"+
+				"trig -> f(c='rig.ai 1')\nguard -> f(c='rig.ai 1')"),
+		Entry("in two calls with two time channels",
+			"func f(c chan i64 ns) {\n    stamp_in = c\n}\n\n"+
+				"trig -> f(c=daq_time)\nguard -> f(c='rig.daq time')",
+			"func f(c chan f64) {\n    stamp_in = time.of(c)\n}\n\n"+
+				"trig -> f(c='rig.ai 1')\nguard -> f(c='rig.ai 1')"),
+		Entry("that reads the input two times",
+			"func f(c chan i64 ns, x i64 ns) {\n    if c > x {\n        stamp_in = c\n"+
+				"    }\n}\n\ntrig -> f(c=daq_time, x=5ns)",
+			"func f(c chan f64, x i64 ns) {\n    if time.of(c) > x {\n"+
+				"        stamp_in = time.of(c)\n    }\n}\n\n"+
+				"trig -> f(c='rig.ai 1', x=5ns)"),
+		Entry("that does not read the input",
+			"func f(c chan i64 ns) {\n    stamp_in = 5ns\n}\n\ntrig -> f(c=daq_time)",
+			"func f(c chan f64) {\n    stamp_in = 5ns\n}\n\ntrig -> f(c='rig.ai 1')"),
+		Entry("with another input of the same name in another function",
+			"func f(c chan i64 ns) {\n    stamp_in = c\n}\n\n"+
+				"func g(c chan i64 ns) {\n    feed_time = c\n}\n\n"+
+				"trig -> f(c=daq_time)\ntrig -> g(c=stamp_in)",
+			"func f(c chan f64) {\n    stamp_in = time.of(c)\n}\n\n"+
+				"func g(c chan i64 ns) {\n    feed_time = c\n}\n\n"+
+				"trig -> f(c='rig.ai 1')\ntrig -> g(c=stamp_in)"),
 		Entry(
-			"event marks",
-			"stamp_in -> daq_time\ntrig -> guard",
-			"stamp_in -> daq_time_extra\ntrig -> guard",
-			"It writes to `daq_time_extra` in place of `daq_time`, which now only shows "+
-				"the time of `rig.ai 1`.",
+			"in a folder",
+			"func f(c chan i64 ns) {\n    stamp_in = c\n}\n\ntrig -> f(c='rig.daq time')",
+			"func f(c chan f64) {\n    stamp_in = time.of(c)\n}\n\n"+
+				"trig -> f(c='rig.ai 1')",
 		),
 	)
+
+	DescribeTable("Should leave a time channel that a function takes",
+		func(ctx SpecContext, text string, lines ...any) {
+			res := MustSucceed(retired.Convert(ctx, program(text), facts()))
+			Expect(res.Program.Sources[0].Text).To(Equal(text))
+			Expect(res.Reads).To(BeEmpty())
+			Expect(res.Stops).To(ConsistOf(lines...))
+			Expect(res.Stops).To(HaveEach(HaveField("Input", true)))
+		},
+		Entry("when the function is in a module",
+			"import valves\n\ntrig -> valves.open(c=daq_time)", HaveField("Line", 3)),
+		Entry("when the function gives the input to another function",
+			"func g(c chan i64 ns) i64 ns {\n    return c\n}\n\n"+
+				"func f(c chan i64 ns) {\n    stamp_in = g(c)\n}\n\ntrig -> f(c=daq_time)",
+			HaveField("Line", 9)),
+		Entry("when an expression calls the function too",
+			"func g(c chan i64 ns) i64 ns {\n    return c\n}\n\n"+
+				"func f() {\n    stamp_in = g(feed_time)\n}\n\ntrig -> f()\n"+
+				"trig -> g(c=daq_time) -> stamp_in",
+			HaveField("Line", 10)),
+		Entry("when another call gives the input a channel that does not go",
+			"func f(c chan i64 ns) {\n    stamp_in = c\n}\n\n"+
+				"trig -> f(c=daq_time)\nguard -> f(c=feed_time)",
+			HaveField("Line", 5)),
+	)
+
+	It("Should leave the calls when the data channels have two data types", func(
+		ctx SpecContext,
+	) {
+		const text = "func f(c chan i64 ns) {\n    stamp_in = c\n}\n\n" +
+			"trig -> f(c=daq_time)\nguard -> f(c='rig.daq time')"
+		f := facts()
+		other := f.Channels[spaced]
+		other.Users = []retired.User{{Key: cmd, Path: "cmd"}}
+		f.Channels[spaced] = other
+		res := MustSucceed(retired.Convert(ctx, program(text), f))
+		Expect(res.Program.Sources[0].Text).To(Equal(text))
+		Expect(res.Stops).To(HaveLen(2))
+	})
+
+	It("Should replace the other reads of a program that it leaves", func(
+		ctx SpecContext,
+	) {
+		const text = "import valves\n\ntrig -> valves.open(c=daq_time)\n"
+		res := MustSucceed(retired.Convert(
+			ctx, program(text+"daq_time -> stamp_in"), facts(),
+		))
+		Expect(res.Program.Sources[0].Text).To(Equal(
+			"import time\n" + text + "time.of('rig.ai 1') -> stamp_in",
+		))
+		Expect(res.Stops).To(HaveLen(1))
+	})
 
 	It("Should replace a read in a calculation with no import", func(ctx SpecContext) {
 		calc := retired.Program{Sources: []channelv1.Source{
@@ -1231,19 +1287,6 @@ var _ = Describe("Description", func() {
 		Expect(retired.Description(retired.Result{Parsed: true})).To(BeEmpty())
 	})
 
-	It("Should name the other program that keeps a read from its channel", func() {
-		stop := retired.Stop{
-			Line:    3,
-			Column:  1,
-			Channel: retired.Channel{Path: "daq_time", StoppedBy: "the Arc `fill`"},
-			Read:    true,
-			Source:  retired.User{Path: "ai_0"},
-		}
-		Expect(retired.Description(retired.Result{
-			Parsed: true, Stops: []retired.Stop{stop},
-		})).To(Equal("`daq_time` is gone, since the Arc `fill` had to stop on it. " +
-			"Change line 3, for example to `time.of(ai_0)`."))
-	})
 	It("Should name the channel of event marks", func() {
 		Expect(retired.Description(retired.Result{
 			Parsed: true, Extra: []retired.Channel{daq},
