@@ -30,10 +30,17 @@ interface SetupParams {
   stopped?: TimeSpan;
   /** Turns every sample into NaN. */
   nan?: boolean;
+  /** The height of the parent. */
+  height?: number;
 }
 
 // Renders the preview of a channel on a canvas with no WebGL.
-const setup = async ({ written, stopped, nan = false }: SetupParams) => {
+const setup = async ({
+  written,
+  stopped,
+  nan = false,
+  height = SIZE.height,
+}: SetupParams) => {
   const now = TimeStamp.now();
   const start = now.sub(written);
   const end = stopped == null ? undefined : now.sub(stopped);
@@ -47,7 +54,7 @@ const setup = async ({ written, stopped, nan = false }: SetupParams) => {
   });
   const screen = await render(
     <Wrapper>
-      <div data-testid="parent" style={SIZE}>
+      <div data-testid="parent" style={{ ...SIZE, height }}>
         <Canvas.Canvas webgl={false} style={{ width: "100%", height: "100%" }}>
           <Value.Preview channel={key} />
         </Canvas.Canvas>
@@ -116,6 +123,13 @@ describe("Value.Preview", () => {
       .element(screen.getByText("Only NaN in the last 2 min of data"))
       .toBeInTheDocument();
     expect(screen.getByText("No data yet").query()).toBeNull();
+  });
+
+  it("should give the room of its label to the line beside a number", async () => {
+    const { screen } = await setup({ written: TimeSpan.minutes(5), height: 40 });
+    const label = screen.getByText("Last 2 min of data");
+    await expect.element(label).toBeInTheDocument();
+    await expect.element(label).not.toBeVisible();
   });
 
   it("should keep its label inside its parent, at the far side from the number", async () => {

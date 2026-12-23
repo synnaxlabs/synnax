@@ -9,12 +9,19 @@
  * included in the file licenses/APL.txt.
  */
 
-/* A short pane takes room from the plot first, down to a number over a line, and then
-   from the facts above it. */
+/* The plot takes the room that the facts above it leave, and at least the room of a
+   number over a line. */
 .console-channel-preview {
-    flex: 0 1 24rem;
-    min-height: 12rem;
+    flex: 1 0 12rem;
+    max-height: 24rem;
 
     /* The plot draws inside its box, so this lines it up with the text of the pane. */
     margin: 0 -2.667rem;
+}
+
+/* The pane under the list is shorter, so the line can go beside the number there. */
+@container palette (width < 140rem) {
+    .console-channel-preview {
+        flex-basis: 6rem;
+    }
 }

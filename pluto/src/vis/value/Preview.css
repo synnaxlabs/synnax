@@ -10,6 +10,7 @@
  */
 
 .pluto-value-preview {
+    container-type: size;
     position: relative;
     width: 100%;
     height: 100%;
@@ -26,4 +27,11 @@
 .pluto-value-preview__label--alone {
     right: auto;
     left: 2.667rem;
+}
+
+/* With no room under the number, the line goes beside it, where the label would be. */
+@container (height < 11.5rem) {
+    .pluto-value-preview__label:not(.pluto-value-preview__label--alone) {
+        display: none;
+    }
 }

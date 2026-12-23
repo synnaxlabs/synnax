@@ -19,7 +19,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { Command } from "@/app/command";
 import { Palette } from "@/app/palette";
@@ -27,6 +27,7 @@ import { Command as FeatureCommand } from "@/feature/command";
 import { Modals } from "@/platform/modals";
 import {
   createConsoleWrapper,
+  getBySelector,
   MONACO_TIMEOUT,
   selectTestProject,
   uniqueToken,
@@ -212,6 +213,76 @@ describe("Palette", () => {
     await waitFor(() => {
       expect(document.querySelector(".console-palette__input")).toBeNull();
     });
+  });
+
+  describe("channel plot", () => {
+    const getPlot = (): HTMLElement =>
+      getBySelector(document.body, ".console-channel-preview");
+
+    it("should draw only the channel where the arrow stops", async () => {
+      const { client } = await renderAppPalette();
+      const tok = uniqueToken();
+      const names = Array.from({ length: 5 }, (_, i) => `${tok}_${i}`);
+      await client.channels.create(
+        names.map((name) => ({ name, dataType: DataType.FLOAT32 })),
+      );
+      const input = await openPalette();
+      fireEvent.change(input, { target: { value: tok } });
+      await Promise.all(names.map(findResult));
+      await waitFor(() => expect(getPlot().querySelector("canvas")).not.toBeNull());
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const wait = (ms: number): void =>
+        act(() => {
+          vi.advanceTimersByTime(ms);
+        });
+      const seen = new Set<Element>();
+      for (let i = 0; i < 4; i++) {
+        await act(async () => {
+          fireEvent.keyDown(input, { key: "ArrowDown", code: "ArrowDown" });
+          fireEvent.keyUp(input, { key: "ArrowDown", code: "ArrowDown" });
+        });
+        seen.add(getPlot());
+        wait(100);
+        expect(getPlot().querySelector("canvas")).toBeNull();
+      }
+      expect(seen.size).toBe(4);
+      wait(50);
+      expect(getPlot().querySelectorAll("canvas")).toHaveLength(2);
+      expect(getPlot().querySelector(".pluto-canvas--gl")).toBeNull();
+    });
+
+    it.each([
+      { lines: 3, whole: true },
+      { lines: 30, whole: false },
+    ])(
+      "should fit under a calculation of $lines lines in a short pane",
+      async ({ lines, whole }) => {
+        const { client } = await renderAppPalette();
+        const name = uniqueName("calc");
+        const code = Array.from({ length: lines - 1 }, (_, i) => `v${i} := ${i}`);
+        await client.calculations.create({
+          name,
+          expression: [...code, "return 1"].join("\n"),
+        });
+        fireEvent.change(await openPalette(), { target: { value: name } });
+        await findResult(name);
+        await waitFor(() => {
+          const plot = getPlot().getBoundingClientRect();
+          const pane = getBySelector<HTMLElement>(
+            document.body,
+            ".console-palette__pane-body",
+          );
+          const box = getBySelector(pane, ".console-code-preview");
+          expect(plot.height).toBeGreaterThan(0);
+          expect(plot.top).toBeGreaterThan(box.getBoundingClientRect().bottom);
+          expect(plot.bottom).toBeLessThanOrEqual(pane.getBoundingClientRect().bottom);
+          expect(within(pane).queryByText(`${lines} lines`) == null).toBe(whole);
+        });
+      },
+    );
   });
 
   describe("description", () => {

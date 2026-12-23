@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { channel, type group, lineplot, log, type Synnax } from "@synnaxlabs/client";
-import { Channel as PChannel } from "@synnaxlabs/pluto";
 import {
   createChannelGroup,
   createPanelProject,
@@ -17,6 +16,7 @@ import {
   newVirtualChannel,
 } from "@synnaxlabs/client/testutil";
 import { computed, resolve } from "@synnaxlabs/lyra/styletest";
+import { Channel as PChannel } from "@synnaxlabs/pluto";
 import { DataType, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
