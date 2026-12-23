@@ -627,6 +627,79 @@ func (b *testValueBuilder) tooDeep(name string) bool {
 	return b.depth > 2 || b.visits[name] > 1
 }
 
+// cutsStruct reports whether structExpr cuts a value of the struct typ to an empty
+// literal: typ repeats on the path, or it nests too deep and its zero value encodes.
+// Go has no struct that holds itself in a required field, so building a deep struct
+// that holds a union ends.
+func (b *testValueBuilder) cutsStruct(typ resolution.Type) bool {
+	return b.visits[typ.QualifiedName] > 1 ||
+		(b.depth > 2 && !holdsUnion(typ, b.table, set.New[string]()))
+}
+
+// cutsToInvalid reports whether structExpr cuts a value of ref to an empty literal that
+// does not encode, since it holds a union with no variant. A collection or optional
+// value then holds no element.
+func (b *testValueBuilder) cutsToInvalid(
+	resolved resolution.Type,
+	ref resolution.TypeRef,
+) bool {
+	actual, _ := typemap.UnwrapTypeRef(resolved, ref, b.table)
+	if _, ok := actual.Form.(resolution.StructForm); !ok {
+		return false
+	}
+	return b.visits[actual.QualifiedName] > 1 &&
+		holdsUnion(actual, b.table, set.New[string]())
+}
+
+// holdsUnion reports whether a required field of the struct typ holds a union, itself
+// or through a struct or a fixed-size array. The zero value of such a struct does not
+// encode. seen guards against cycles.
+func holdsUnion(
+	typ resolution.Type,
+	table *resolution.Table,
+	seen set.Set[string],
+) bool {
+	if seen.Contains(typ.QualifiedName) {
+		return false
+	}
+	seen.Add(typ.QualifiedName)
+	for _, f := range resolution.UnifiedFields(typ, table) {
+		if f.Optional || f.Type.Name == "nil" ||
+			domain.GetStringFromField(f, "go", "marshal") == "omit" {
+			continue
+		}
+		if refHoldsUnion(f.Type, table, seen) {
+			return true
+		}
+	}
+	return false
+}
+
+// refHoldsUnion reports whether the zero value of ref holds a union: ref is a union, a
+// struct for which holdsUnion is true, or a fixed-size array of either.
+func refHoldsUnion(
+	ref resolution.TypeRef,
+	table *resolution.Table,
+	seen set.Set[string],
+) bool {
+	if size, fixed := resolution.ArraySize(ref, table); fixed {
+		elem, ok := resolution.ArrayElement(ref, table)
+		return ok && size > 0 && refHoldsUnion(elem, table, seen)
+	}
+	resolved, ok := ref.Resolve(table)
+	if !ok {
+		return false
+	}
+	actual, _ := typemap.UnwrapTypeRef(resolved, ref, table)
+	switch actual.Form.(type) {
+	case resolution.UnionForm:
+		return true
+	case resolution.StructForm:
+		return holdsUnion(actual, table, seen)
+	}
+	return false
+}
+
 func (b *testValueBuilder) formatComposite(typeName string, entries []string) string {
 	if len(entries) == 0 {
 		return typeName + "{}"
@@ -821,7 +894,7 @@ func declaredFields(
 func (b *testValueBuilder) optionalExpr(
 	resolved resolution.Type, ref resolution.TypeRef,
 ) (string, error) {
-	if b.mode == modeZeroValue {
+	if b.mode == modeZeroValue || b.cutsToInvalid(resolved, ref) {
 		return "nil", nil
 	}
 	inner, err := b.valueExpr(resolved, ref)
@@ -895,7 +968,7 @@ func (b *testValueBuilder) structExpr(
 			return "", err
 		}
 	}
-	if b.tooDeep(actual.QualifiedName) {
+	if b.cutsStruct(actual) {
 		goType, err := b.goTypeName(actual)
 		if err != nil {
 			return "", err
@@ -1274,7 +1347,8 @@ func (b *testValueBuilder) arrayExpr(
 	count := int64(1)
 	if fixed {
 		count = size
-	} else if b.mode == modeZeroValue || b.mode == modeEmptyCollections {
+	} else if b.mode == modeZeroValue || b.mode == modeEmptyCollections ||
+		b.cutsToInvalid(elemType, elemRef) {
 		// A nil collection decodes as an allocated empty one, so the round-trippable
 		// zero of a collection field is the empty value, not nil.
 		count = 0
@@ -1312,7 +1386,8 @@ func (b *testValueBuilder) mapExpr(keyRef, valRef resolution.TypeRef) (string, e
 	if err != nil {
 		return "", err
 	}
-	if b.mode == modeZeroValue || b.mode == modeEmptyCollections {
+	if b.mode == modeZeroValue || b.mode == modeEmptyCollections ||
+		b.cutsToInvalid(valType, valRef) {
 		return mapType + "{}", nil
 	}
 	keyExpr, err := b.valueExpr(keyType, keyRef)

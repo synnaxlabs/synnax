@@ -802,6 +802,51 @@ type Test struct {
 			})
 		})
 
+		Context("test values cut at the nesting limit", func() {
+			const source = `
+				@go output "core/pkg/test"
+				@go marshal
+
+				Circle struct { r float64 }
+
+				Shape union on type {
+					circle Circle
+				}
+
+				Node struct {
+					s        Shape
+					next     Node?
+					children Node[]
+					byName   map<string, Node>
+				}
+
+				A struct { b B }
+				B struct { c C }
+				C struct { d D }
+				D struct { s Shape }
+
+				Test struct {
+					n Node
+					a A
+				}
+			`
+
+			It("Should hold no element that repeats a type holding a union", func() {
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				content := MustContentOf(resp, "codec_gen_test.go")
+				Expect(content).ToNot(MatchRegexp(`[^\]]test\.Node\{\}`))
+				Expect(content).To(ContainSubstring("Children: []test.Node{}"))
+				Expect(content).To(ContainSubstring("map[string]test.Node{}"))
+			})
+
+			It("Should give a deep struct that holds a union a variant", func() {
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				content := MustContentOf(resp, "codec_gen_test.go")
+				Expect(content).ToNot(ContainSubstring("test.D{}"))
+				Expect(content).To(MatchRegexp(`test\.D\{S: test\.Shape\{Variant: `))
+			})
+		})
+
 		Context("zero-size array fields", func() {
 			It("Should build only empty test values for a zero-size array", func() {
 				resp := MustGenerate(`
