@@ -222,9 +222,9 @@ func (e *engine) offer(key ChannelKey) (state.Offer, bool) {
 }
 
 // SetRecordedClocks replaces the set of keys that the caller records as index
-// channels. A writer open never picks one of them as the clock of a group with no
-// index, and an open that must pick a clock fails until the first call. Make each call
-// with the whole set, and make no two calls at once.
+// channels. A writer open never picks one of them as the clock of a group, and an open
+// that must pick a clock fails until the first call. Make each call with the whole set,
+// and make no two calls at once.
 func (db *DB) SetRecordedClocks(keys []ChannelKey) {
 	db.guard.check()
 	db.mu.Lock()
