@@ -1324,24 +1324,30 @@ func (b *testValueBuilder) arrayExpr(
 	return fmt.Sprintf("%s%s{%s}", prefix, goType, strings.Join(elems, ", ")), nil
 }
 
-// holdsUnion reports whether a required field of the struct typ holds a union, itself
-// or through a struct or a fixed-size array. The zero value of such a struct does not
-// encode. seen guards against cycles.
+// holdsUnion reports whether a required field of the struct typ, with the type
+// arguments args, holds a union, itself or through a struct or a fixed-size array. The
+// zero value of such a struct does not encode. seen guards against cycles.
 func holdsUnion(
 	typ resolution.Type,
+	args []resolution.TypeRef,
 	table *resolution.Table,
 	seen set.Set[string],
 ) bool {
-	if seen.Contains(typ.QualifiedName) {
+	key := typ.QualifiedName
+	if len(args) > 0 {
+		key += fmt.Sprint(args)
+	}
+	if seen.Contains(key) {
 		return false
 	}
-	seen.Add(typ.QualifiedName)
+	seen.Add(key)
+	argMap := resolution.TypeArgMap(resolution.TypeParams(typ.Form), args)
 	for _, f := range resolution.UnifiedFields(typ, table) {
 		if f.Optional || f.Type.Name == "nil" ||
 			domain.GetStringFromField(f, "go", "marshal") == "omit" {
 			continue
 		}
-		if refHoldsUnion(f.Type, table, seen) {
+		if refHoldsUnion(resolution.SubstituteTypeRef(f.Type, argMap), table, seen) {
 			return true
 		}
 	}
@@ -1363,12 +1369,12 @@ func refHoldsUnion(
 	if !ok {
 		return false
 	}
-	actual, _ := typemap.UnwrapTypeRef(resolved, ref, table)
+	actual, args := typemap.UnwrapTypeRef(resolved, ref, table)
 	switch actual.Form.(type) {
 	case resolution.UnionForm:
 		return true
 	case resolution.StructForm:
-		return holdsUnion(actual, table, seen)
+		return holdsUnion(actual, args, table, seen)
 	}
 	return false
 }
