@@ -269,9 +269,14 @@ func expectLast(fr frame.Frame, key channel.Key, value int64) {
 	series := fr.Get(key).Series
 	Expect(series).To(HaveLen(1))
 	Expect(series[0]).To(MatchSeriesData(telem.NewSeriesV(value)))
-	stamps := fr.Get(channel.Key(series[0].Clock)).Series
-	Expect(stamps).To(HaveLen(1))
-	Expect(stamps[0]).To(MatchSeriesData(telem.NewSeriesSecondsTSV(12)))
+	// The frame holds stamps for each alignment that its series have.
+	Expect(fr.Get(channel.Key(series[0].Clock)).Series).To(ContainElement(SatisfyAll(
+		WithTransform(
+			telem.Series.AlignmentBounds,
+			Equal(series[0].AlignmentBounds()),
+		),
+		MatchSeriesData(telem.NewSeriesSecondsTSV(12)),
+	)))
 }
 
 type scenario struct {
