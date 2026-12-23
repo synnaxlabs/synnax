@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/metadata"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -353,4 +354,18 @@ var _ = Describe("Dispatch", func() {
 			},
 		}))
 	})
+})
+
+var _ = Describe("RangeOf", func() {
+	DescribeTable("Should return the resource ID of the range that owns the pair",
+		func(key string) {
+			pair := metadata.Pair{Range: uuid.New(), Key: key, Value: "value"}
+			Expect(metadata.RangeOf(pair.GorpKey())).To(Equal(resource.ID{
+				Type: resource.TypeRange,
+				Key:  pair.Range.String(),
+			}))
+		},
+		Entry("a plain key", "key"),
+		Entry("a key that holds the separator", "a<--->b"),
+	)
 })
