@@ -21,6 +21,7 @@ import (
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	arctestutil "github.com/synnaxlabs/synnax/pkg/service/arc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -229,6 +230,37 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		},
 	)
 
+	It("Should keep the time channel that a function takes as a channel", func(
+		ctx SpecContext,
+	) {
+		const raw = "func log(c chan i64 ns) {\n\tstamp_in = c\n}\n" +
+			"trig -> log(c=daq_time)\ndaq_time -> stamp_in"
+		key := storeArcV062(ctx, n, raw)
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(sourceOf(ctx, n, key)).To(Equal("import time\n\n" +
+			"func log(c chan i64 ns) {\n\tstamp_in = c\n}\n" +
+			"trig -> log(c=daq_time)\ntime.of(ai_1) -> stamp_in"))
+		Expect(told(ctx, l, "text")).To(HaveExactElements(SatisfyAll(
+			HaveField("Variant", status.VariantInfo),
+			HaveField("Description", ContainSubstring(
+				"It reads `daq_time`, which now only shows the time of `ai_1`.",
+			)),
+		)))
+		Expect(stampsAt(ctx, l, "daq_time")).To(Equal([]telem.TimeStamp{
+			telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS, 4 * telem.SecondTS,
+		}))
+		var kept channel.Channel
+		Expect(l.Channel.NewRetrieve().
+			Where(channel.MatchPaths("daq_time")).
+			Entry(&kept).
+			Exec(ctx, n.DB)).To(Succeed())
+		Expect(expressionOf(ctx, n, kept.Key())).To(Equal("return time.of(ai_1)"))
+		StartRun(l.Arc.Run)
+		arctestutil.AwaitLists(
+			ctx, l.Arc, n.DB, key, HaveField("Reads", ContainElement(kept.Key())),
+		)
+	})
+
 	It("Should keep an index that a task writes as data, with no warning", func(
 		ctx SpecContext,
 	) {
@@ -272,9 +304,12 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		))
 	})
 
-	It("Should change nothing at the next start", func(ctx SpecContext) {
+	DescribeTable("Should change nothing at the next start", func(
+		ctx SpecContext,
+		raw string,
+	) {
 		write(ctx, telem.NewSeriesSecondsTSV(5, 7))
-		key := storeArcV062(ctx, n, "daq_time -> stamp_in")
+		key := storeArcV062(ctx, n, raw)
 		first := MustSucceed(layer.Open(ctx, n))
 		channels, text := channelsOf(ctx, first), sourceOf(ctx, n, key)
 		statuses := told(ctx, first, "Time channels")
@@ -283,5 +318,9 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		Expect(channelsOf(ctx, second)).To(Equal(channels))
 		Expect(sourceOf(ctx, n, key)).To(Equal(text))
 		Expect(told(ctx, second, "Time channels")).To(Equal(statuses))
-	})
+	},
+		Entry("with a text that takes the time of a channel", "daq_time -> stamp_in"),
+		Entry("with a text that needs the time channel", "func log(c chan i64 ns) {\n"+
+			"\tstamp_in = c\n}\ntrig -> log(c=daq_time)"),
+	)
 })

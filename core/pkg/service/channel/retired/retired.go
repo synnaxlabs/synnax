@@ -132,6 +132,9 @@ type Stop struct {
 	Site
 	// Channel is the channel that goes.
 	Channel Channel
+	// Read is true for a read that no replacement fits, such as a channel that a
+	// function takes. Its program goes on when Channel is kept.
+	Read bool
 	// Writes are the data channels of Channel that the program writes too. With none,
 	// the use is one that no replacement fits.
 	Writes []Write
@@ -140,6 +143,17 @@ type Stop struct {
 	// Authority are the data channels whose levels a person must set in the place of
 	// the level of Channel. It is empty for a use that sets no level.
 	Authority []User
+}
+
+// Limit is a level that a program gives a data channel and that its time channel, which
+// the program does not name, limited in v0.62. No text keeps the lower level. The
+// program compiles, so it goes on with its own level.
+type Limit struct {
+	Site
+	// User is the data channel.
+	User User
+	// Level is the level of User in v0.62 before any call, or -1 when Site is a call.
+	Level int
 }
 
 // Result is what Convert made of a program.
@@ -155,8 +169,13 @@ type Result struct {
 	// that writes one still holds its key: move it with Retarget once the new channel
 	// has a key.
 	Extra []Channel
+	// Kept are the kept channels that the program still reads, since no replacement
+	// fits.
+	Kept []Channel
 	// Stops are the uses that stay.
 	Stops []Stop
+	// Limits are the levels that a person must check.
+	Limits []Limit
 }
 
 // Convert returns program with each use of a channel in facts replaced, as long as the

@@ -401,10 +401,8 @@ export class ChannelData
   private generation = 0;
   private valid = false;
   private channel: SelectedChannelProperties | null = null;
-  // xy is true when the line's x channel does not time itself.
+  // xy is true when the line has an x channel.
   private xy = false;
-  // closeClock stops the read that finds if the line's x channel times itself.
-  private closeClock: destructor.Destructor | null = null;
   private points = DEFAULT_POINTS;
   // draw serves the samples the line draws, and bounds the min_max samples that bound a
   // line that is not xy. Each status is the last one its subscription served.
@@ -567,10 +565,7 @@ export class ChannelData
       this.backAsked = false;
     }
     const snapshot = this.draw.value(key);
-    // An xy line draws no time, so it needs no access to one.
-    this.drawStatus = this.xy
-      ? snapshot.status
-      : cstatus.worst(snapshot.status, snapshot.timeStatus);
+    this.drawStatus = snapshot.status;
     this.hold(this.served(snapshot), snapshot.time);
     return snapshot;
   }
@@ -779,11 +774,8 @@ export class ChannelData
     while (generation === this.generation)
       try {
         const { key, dataType } = await client.channels.retrieve(channel);
-        const xy =
-          !primitive.isZero(xChannel) &&
-          !(await this.timesItself(client, xChannel, generation));
         if (generation !== this.generation) return;
-        [this.channel, this.xy] = [{ key, dataType }, xy];
+        [this.channel, this.xy] = [{ key, dataType }, !primitive.isZero(xChannel)];
         this.breaker.reset();
         this.failures.reset();
         const live = client.channels.watch(key);
@@ -806,50 +798,6 @@ export class ChannelData
       }
   }
 
-  // Resolves to true when the x channel is the clock of its own samples. A timestamp
-  // channel with no samples counts as one until its first sample names another clock,
-  // which makes the line an xy line.
-  private async timesItself(
-    client: Client,
-    xChannel: channel.Key | channel.Name,
-    generation: number,
-  ): Promise<boolean> {
-    const { key, dataType, calculated } = await client.channels.retrieve(xChannel);
-    if (calculated || !dataType.equals(DataType.TIMESTAMP)) return false;
-    if (generation !== this.generation) return true;
-    const { promise, resolve } = Promise.withResolvers<boolean>();
-    const x = client.feed.subscribe({
-      keys: [key],
-      limit: { variant: "latest", count: 1 },
-    });
-    this.closeClock?.();
-    this.closeClock = () => {
-      this.closeClock = null;
-      x.close();
-      resolve(true);
-    };
-    const decide = (): void => {
-      const { series, reading, status } = x.value(key);
-      if (series.length === 0) {
-        // A failed read can retry without end, so the line draws over time until one
-        // lands.
-        if (reading !== true || status.variant !== "loading") resolve(true);
-        return;
-      }
-      const own = series.series.every((s) => s.clock === key);
-      resolve(own);
-      this.closeClock?.();
-      if (own || this.channel == null || this.xy) return;
-      const { channel } = this;
-      this.release();
-      [this.channel, this.xy] = [channel, true];
-      this.observer.notify();
-    };
-    x.onChange(decide);
-    decide();
-    return await promise;
-  }
-
   // Stops reading a channel the Core deleted, and drops its samples. The source stays
   // valid, so it never retrieves the channel again.
   private delete(): void {
@@ -866,7 +814,6 @@ export class ChannelData
   }
 
   private release(): void {
-    this.closeClock?.();
     this.draw?.close();
     this.draw = null;
     this.drawStatus = undefined;

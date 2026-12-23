@@ -650,6 +650,21 @@ var _ = Describe("RetireIndexes", func() {
 			},
 		)
 
+		DescribeTable("Should copy each stamp after a delete of samples over it",
+			func(ctx SpecContext, tr telem.TimeRange) {
+				extra := mark(ctx, index.Key())
+				Expect(node.Framer.DeleteTimeRange(
+					ctx, channel.Keys{data.Key()}, tr,
+				)).To(Succeed())
+				Expect(svc.CopyExtraTimes(ctx)).To(Succeed())
+				Expect(stampsOf(ctx, extra.Key())).To(ContainElements(marks))
+			},
+			Entry("a part of the samples", telem.TimeRange{
+				Start: 3 * telem.SecondTS, End: 6 * telem.SecondTS,
+			}),
+			Entry("all samples", telem.TimeRangeMax),
+		)
+
 		It("Should fail for an index with no record", func(ctx SpecContext) {
 			Expect(inTx(ctx, func(w channel.Writer) error {
 				missing := bare.Key() + 100

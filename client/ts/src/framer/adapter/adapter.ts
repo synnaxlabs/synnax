@@ -18,17 +18,8 @@ import {
 
 import { channel } from "@/channel";
 import { NotFoundError, ValidationError } from "@/errors";
-import { ClockAccess, type ClockReader } from "@/framer/clockAccess";
 import { Codec } from "@/framer/codec";
-import {
-  addTime,
-  checkNoTime,
-  type CrudeFrame,
-  Frame,
-  holdsClock,
-  setClockAccess,
-  TIME,
-} from "@/framer/frame";
+import { addTime, checkNoTime, type CrudeFrame, Frame, TIME } from "@/framer/frame";
 
 /**
  * Looks up the channel of each lookup, in order, a repeat included. No lookups return
@@ -65,27 +56,19 @@ export class ReadAdapter {
   private fetched: channel.Payload[] = [];
   // calculated holds the requested channels that calculations write.
   private calculated = new Set<channel.Key>();
-  private readonly readClock: ClockReader | undefined;
-  private clockAccess: ClockAccess | undefined;
 
-  private constructor(retrieveChannels: ChannelRetriever, readClock?: ClockReader) {
+  private constructor(retrieveChannels: ChannelRetriever) {
     this.retrieveChannels = retrieveChannels;
-    this.readClock = readClock;
     this.adapter = null;
     this.keys = new Set();
     this.codec = new Codec();
   }
 
-  /**
-   * @param readClock - Asks the Core to read a clock, so that a frame can tell a time
-   * that the caller may not read. Leave it out of a read that asks for no time.
-   */
   static async open(
     retrieveChannels: ChannelRetriever,
     channels: channel.Params,
-    readClock?: ClockReader,
   ): Promise<ReadAdapter> {
-    const adapter = new ReadAdapter(retrieveChannels, readClock);
+    const adapter = new ReadAdapter(retrieveChannels);
     await adapter.update(channels);
     adapter.advance();
     return adapter;
@@ -115,8 +98,6 @@ export class ReadAdapter {
     if (newKeys.size === this.keys.size && newKeys.isSubsetOf(this.keys)) return false;
     this.fetched = distinct(fetched);
     this.keys = newKeys;
-    if (this.readClock != null)
-      this.clockAccess = new ClockAccess(this.readClock, this.fetched);
     return true;
   }
 
@@ -149,24 +130,6 @@ export class ReadAdapter {
     frm.forEach((k, s) => {
       if (s.clock === k) addTime(out, s);
     });
-    if (this.clockAccess != null) setClockAccess(out, this.clockAccess);
-    return out;
-  }
-
-  /**
-   * Adapts a frame of a read of stored samples, as adapt does, and asks the Core about
-   * each clock whose time the frame lacks, so that the frame can name a refused one.
-   */
-  async adaptStored(frm: Frame): Promise<Frame> {
-    const out = this.adapt(frm);
-    const { clockAccess } = this;
-    if (clockAccess == null) return out;
-    const clocks = new Set<channel.Key>();
-    out.series.forEach((s) => {
-      if (s.clock !== 0 && s.length > 0) clocks.add(s.clock);
-    });
-    const missing = [...clocks].filter((c) => !holdsClock(out, c));
-    await Promise.all(missing.map(async (c) => await clockAccess.ask(c)));
     return out;
   }
 
@@ -403,12 +366,21 @@ export class WriteAdapter {
     });
   }
 
+  // The Core takes a series under the key of a clock as the time of the write, so only
+  // expandTime may add one.
+  private checkKeys(cols: Column[]): void {
+    for (const col of cols)
+      if (col !== TIME && !this.byKey.has(col)) throw notInWriterError(col);
+  }
+
   /**
    * @returns a frame of cols and series, with the time of the write under each clock of
    * its channels.
+   * @throws {ValidationError} if a column is no channel of the writer.
    * @throws {ValidationError} if the time is the time of no channel.
    */
   private expandTime(cols: Column[], series: Series[]): Frame {
+    this.checkKeys(cols);
     if (!cols.includes(TIME)) return new Frame(cols, series);
     const keys: channel.Key[] = [];
     const data: Series[] = [];
@@ -418,7 +390,6 @@ export class WriteAdapter {
         times.push(series[i]);
         return;
       }
-      if (!this.byKey.has(col)) throw notInWriterError(col);
       keys.push(col);
       data.push(series[i]);
     });
@@ -538,7 +509,10 @@ export class WriteAdapter {
     if (columnsOrData instanceof Frame || columnsOrData instanceof Map) {
       const fr = new Frame(columnsOrData);
       if (columnsOrData instanceof Frame) this.checkFrameKeys(fr);
-      if (fr.columns.every((col) => typeof col === "number")) return fr;
+      if (fr.columns.every((col) => typeof col === "number")) {
+        this.checkKeys(fr.columns);
+        return fr;
+      }
       const cols = await Promise.all(
         fr.columns.map(async (col): Promise<Column> => {
           if (typeof col === "number" || col === TIME) return col;

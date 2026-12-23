@@ -13,6 +13,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 )
@@ -56,4 +57,17 @@ func (r *records) Resolve(
 		}
 	}
 	return found, nil
+}
+
+// Unheld implements deleter.Clocks.
+func (r *records) Unheld(
+	_ context.Context,
+	clocks []cesium.ChannelKey,
+) ([]cesium.ChannelKey, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return lo.Reject(clocks, func(k cesium.ChannelKey, _ int) bool {
+		_, ok := r.byKey[channel.Key(k)]
+		return ok
+	}), nil
 }

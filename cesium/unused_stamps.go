@@ -29,8 +29,8 @@ const copyStamps = 1 << 16
 // in one pass for all of clocks, and reads no sample. A stamp whose data a delete
 // removed counts, and so does each stamp of a clock that no key uses. A part that it
 // cannot read goes to the error handler, and each clock that the part can name stays
-// out of the counts. It returns ErrDBClosed after Close, and the error of ctx when ctx
-// ends first.
+// out of the counts. While the recovery entry of Open is pending, it returns the cause.
+// It returns ErrDBClosed after Close, and the error of ctx when ctx ends first.
 func (db *DB) UnusedStamps(
 	ctx context.Context,
 	clocks []ChannelKey,
@@ -67,8 +67,9 @@ func (db *DB) UnusedStamps(
 // goes on after the last stamp of to, so it writes no stamp twice. It returns an error
 // that wraps ErrPartReadFailed when it cannot read a part that can name clock or to,
 // one that wraps validate.ErrValidation when to holds samples that are not their own
-// stamps, ErrDBClosed after Close, and the error of ctx when ctx ends first. No writer
-// or delete of clock, of a key that it times, or of to can run meanwhile.
+// stamps, the cause while the recovery entry of Open is pending, ErrDBClosed after
+// Close, and the error of ctx when ctx ends first. No writer or delete of clock, of a
+// key that it times, or of to can run meanwhile.
 func (db *DB) CopyUnusedStamps(
 	ctx context.Context,
 	clock, to ChannelKey,

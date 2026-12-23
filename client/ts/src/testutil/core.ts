@@ -525,6 +525,7 @@ export class SyntheticCore {
       config,
       this.ackDelay,
       (keys) => this.checkAccess(keys),
+      (key) => this.clockOf(key),
       (s) => this.streamers.delete(s),
     );
     this.streamers.add(streamer);
@@ -840,6 +841,7 @@ class SyntheticStreamer implements framer.Streamer {
     config: framer.StreamerConfig,
     private readonly ackDelay: TimeSpan,
     private readonly checkAccess: (keys: channel.Key[]) => void,
+    private readonly clockOf: (key: channel.Key) => number,
     private readonly onClose: (s: SyntheticStreamer) => void,
   ) {
     this.keys = toKeys(framer.streamerConfigZ.parse(config).channels);
@@ -848,14 +850,18 @@ class SyntheticStreamer implements framer.Streamer {
     checkAccess(this.keys);
   }
 
+  // A frame that holds only the time of a streamed channel's clock goes out too, as the
+  // Core sends it for a writer whose samples came before their stamps.
   push(frame: framer.Frame, times: Series[]): void {
     if (this.closed) return;
     const filtered = frame.get(this.keys);
-    if (filtered.series.length === 0) return;
-    const named = new Set(filtered.series.map((s) => s.clock));
-    times.forEach((t) => {
-      if (named.has(t.clock)) addTime(filtered, t);
-    });
+    const clocks = new Set([
+      ...this.keys.map((k) => this.clockOf(k)),
+      ...filtered.series.map((s) => s.clock),
+    ]);
+    const named = times.filter((t) => clocks.has(t.clock));
+    if (filtered.series.length === 0 && named.length === 0) return;
+    named.forEach((t) => addTime(filtered, t));
     if (this.waiting == null) return void this.queue.push(filtered);
     this.waiting(filtered);
     this.waiting = null;

@@ -173,13 +173,12 @@ func (p *retirePass) convert(
 		_, ch.Kept = p.kept[key]
 		facts.Channels[key] = ch
 	}
-	results := make([]retired.Result, len(programs))
-	for i, prog := range programs {
-		facts.Ambient = prog.ambient
-		if results[i], err = retired.Convert(ctx, prog.Program, facts); err != nil {
-			return nil, nil, err
-		}
-		for _, ch := range results[i].Extra {
+	results, err := p.convertKeeping(ctx, programs, facts)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, res := range results {
+		for _, ch := range res.Extra {
 			needed = append(needed, ch.Key)
 		}
 	}
@@ -191,6 +190,58 @@ func (p *retirePass) convert(
 		}
 		return nil
 	}, nil
+}
+
+// convertKeeping returns what retired.Convert makes of each of programs. A read that no
+// replacement fits, such as a channel that a function takes, needs the channel itself,
+// so convertKeeping keeps each such channel and marks it in facts.Channels.
+func (p *retirePass) convertKeeping(
+	ctx context.Context,
+	programs []storedProgram,
+	facts retired.Facts,
+) ([]retired.Result, error) {
+	results, err := convertAll(ctx, programs, facts)
+	if err != nil {
+		return nil, err
+	}
+	read := make(set.Set[channel.Key])
+	for _, res := range results {
+		for _, s := range res.Stops {
+			if s.Read {
+				read.Add(s.Channel.Key)
+			}
+		}
+	}
+	if len(read) == 0 {
+		return results, nil
+	}
+	if err = p.createKept(ctx, read); err != nil {
+		return nil, err
+	}
+	for key := range read {
+		ch := facts.Channels[key]
+		ch.Kept = true
+		facts.Channels[key] = ch
+	}
+	return convertAll(ctx, programs, facts)
+}
+
+// convertAll returns what retired.Convert makes of each of programs under facts.
+func convertAll(
+	ctx context.Context,
+	programs []storedProgram,
+	facts retired.Facts,
+) ([]retired.Result, error) {
+	results := make([]retired.Result, len(programs))
+	for i, prog := range programs {
+		facts.Ambient = prog.ambient
+		res, err := retired.Convert(ctx, prog.Program, facts)
+		if err != nil {
+			return nil, err
+		}
+		results[i] = res
+	}
+	return results, nil
 }
 
 // storeProgram stores prog as res converted it, when that changed it, and reports res.
@@ -295,6 +346,8 @@ func (p *retirePass) reportProgram(
 		variant, message = status.VariantWarning, "Failed to read the text"
 	case len(res.Stops) > 0:
 		variant, message = status.VariantError, "Stopped until you change the text"
+	case len(res.Limits) > 0:
+		variant, message = status.VariantWarning, "Check a control authority"
 	}
 	return p.statuses.NewWriter(p.tx).Set(ctx, &status.Status[any]{
 		Name:        name,

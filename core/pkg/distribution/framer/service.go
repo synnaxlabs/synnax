@@ -221,6 +221,10 @@ func (s *Service) SetChannelResolver(resolver channel.Resolver) {
 	s.deleter.SetChannelResolver(resolver)
 }
 
+// SetClocks injects what tells which clocks a delete of a time range can cut. It must
+// be called before deleting time ranges of samples that a clock times.
+func (s *Service) SetClocks(clocks deleter.Clocks) { s.deleter.SetClocks(clocks) }
+
 // ClaimDelete claims keys, the stored and leased virtual channels of a delete, and
 // returns the function that releases the claim, which the caller calls once. While the
 // claim holds, a writer open on one of keys waits. ClaimDelete fails with an error that
