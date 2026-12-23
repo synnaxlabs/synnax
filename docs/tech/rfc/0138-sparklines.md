@@ -260,8 +260,9 @@ beside the line streams every sample.
 - A label names the span: "Last 2 min of data". It stays true for a channel that stopped
   long ago, whose plot ends at its newest sample. The number of a stopped channel takes
   the warning color and its line dims, as in a table.
-- The plot gives up height when a long description or calculation needs the room, down
-  to 72 px. Below that the calculation fades sooner.
+- The plot takes the room that the facts leave, up to 144 px. It keeps at least 72 px
+  beside the list, and 36 px in the shorter pane under the list, where the line goes
+  beside the number and the label hides. Past that, a long calculation fades sooner.
 - **Wait for a stop**: The name, folder, and facts show at once. The plot's space is
   held open, so nothing shifts. The plot mounts once the same result has been
   highlighted for 150 ms. A result that a person passes creates no canvas, no read, and
@@ -270,9 +271,9 @@ beside the line streams every sample.
 - **Typing opens few previews**: A person can pause for longer than 150 ms between
   letters, so a letter that changes the top result can open one preview. A result that
   stays highlighted keeps its plot. A longer wait after a letter was rejected: it saves
-  about 20 kB, and the pane would have to know what moved the highlight.
+  about 35 kB, and the pane would have to know what moved the highlight.
 - **One preview for each stop**: A preview reads the channel's newest value and the
-  window of §3.2, at most about 20 kB in all at 256 spans. A read that comes back for a
+  window of §3.2, at most about 35 kB in all at 512 spans. A read that comes back for a
   result no longer shown is dropped. Reads are not cancelled, and earlier previews are
   not kept: a second look reads again. The feed holds a closed stream for 5 s, so going
   back and forth does not change the stream.
@@ -302,7 +303,7 @@ of its §3, and the "no live data" line of `docs/agents/ux/shell.md`.
 | Lay out and draw 100 sparklines                                    | 2 ms a frame on an M-series Mac      |
 | From a stop on a result to its line, on a local Core               | 300 ms, the 150 ms wait included     |
 | Hold an arrow key through 90 results                               | at most two previews, no extra WebGL |
-| Type a name of ten letters                                         | at most ten previews, about 200 kB   |
+| Type a name of ten letters                                         | at most ten previews, about 350 kB   |
 | Time a key press waits on a preview                                | none                                 |
 | A table with no sparkline against `main`                           | no change past noise                 |
 
@@ -314,6 +315,16 @@ The build of Phase 1 measured these on 2026-12-23, on a Mac busy with other work
 limit was 10 kB before the build, which was too low: the points and their stamps alone
 take 6 kB. The 1 h read was not measured with a cold cache. That must happen before the
 release.
+
+The build of Phase 2 measured these on the same day. A preview read 28 to 34 kB. The
+limit for ten previews was 200 kB before the build, which counted 256 spans, but a wide
+pane asks for 512. A name of ten letters opened one preview at 120 ms and at 260 ms a
+letter. An arrow held through 31 results opened two previews and no WebGL context, with
+no task over 50 ms. A stop took 233 to 264 ms to show the line of a live channel, and
+349 to 381 ms for a stopped one, which is over the limit. The client finds the window
+empty, then finds the newest sample, then reads the window that ends there, and each
+read waits 50 ms to join others. That wait stays, because it makes one read of the 100
+sparklines of a table.
 
 ## 4 What this RFC does not cover
 
@@ -334,16 +345,17 @@ Two pull requests. Phase 1 is useful with no palette, and Phase 2 reuses it.
   channel whose average holds a NaN, and that no window returns more than about `count`
   points. The specs of the line plot pass with only the name of the limit changed. It
   tests each place of the number, a cell too small for a line, and that a table from the
-  last stable release draws as before. Phase 2 tests that a passed result reads nothing,
-  that a held key opens at most two previews, that a late read is dropped, that the
-  facts do not wait, that 40 steps open no WebGL context, that a canvas in a dialog
-  measures from itself, and that the 2D-only form draws in both handoff modes.
+  last stable release draws as before. Phase 2 tests that a passed result creates no
+  canvas and a stop creates one with no WebGL, that the facts do not wait, that the plot
+  fits under a calculation in a short pane, that a stopped, an empty, and a NaN channel
+  each say so, that a canvas in a dialog measures from itself, and that the 2D-only form
+  draws in both handoff modes.
 - **Compatibility**: The upgrade from table version 6 gives the new group its defaults,
   for stored and imported tables. In the TypeScript client, a line plot's request
   changes from `points` to `plot`, which `docs/agents/client.md` allows with no old form
   kept.
 
-| Phase | Scope                                   | Touches                                                                                                                                                                                                                       | Depends on |
-| ----- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Add a sparkline to the table value cell | `schemas/synnax`, `core/pkg/service/table`, `client/ts/src/framer`, `client/py`, `pluto/src/telem`, `pluto/src/vis/sparkline`, `pluto/src/vis/value`, `pluto/src/table`, `integration/console`, `docs/agents/ux`, `site/docs` | -          |
-| 2     | Show a live plot of a channel in search | `pluto/src/vis/render`, `pluto/src/vis/canvas`, `pluto/src/vis/sparkline`, `console/src/feature/channel`, `docs/agents/ux`, `docs/tech/rfc`                                                                                   | 1          |
+| Phase | Scope                                   | Touches                                                                                                                                                                                                                                                                    | Depends on |
+| ----- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Add a sparkline to the table value cell | `schemas/synnax`, `core/pkg/service/table`, `client/ts/src/framer`, `client/py`, `pluto/src/telem`, `pluto/src/vis/sparkline`, `pluto/src/vis/value`, `pluto/src/table`, `integration/console`, `docs/agents/ux`, `site/docs`                                              | -          |
+| 2     | Show a live plot of a channel in search | `pluto/src/vis/render`, `pluto/src/vis/canvas`, `pluto/src/vis/sparkline`, `pluto/src/vis/value`, `console/src/platform/vis`, `console/src/platform/search`, `console/src/platform/palette`, `console/src/feature/channel`, `docs/agents/ux`, `docs/tech/rfc`, `site/docs` | 1          |
