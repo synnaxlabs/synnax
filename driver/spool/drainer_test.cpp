@@ -1701,6 +1701,7 @@ TEST_F(DrainerTest, ChecksOnlyTheChannelsOfAFrameWithMissingChannels) {
         for (const bool held: {true, false}) {
             SCOPED_TRACE(c.name + (held ? ", held" : ", held in part"));
             std::vector<std::uint32_t> channels;
+            channels.reserve(3);
             for (int i = 0; i < 3; i++)
                 channels.push_back(create_stored_channel(*this->client).key);
             std::vector<std::vector<std::uint32_t>> groups;

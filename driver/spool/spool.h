@@ -207,7 +207,7 @@ x::telem::Frame place_times(
 
 /// @brief the first time of a channel in a frame.
 struct ChannelTime {
-    std::uint32_t channel;
+    std::uint32_t channel = 0;
     x::telem::Timestamp time;
 };
 

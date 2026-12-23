@@ -6239,9 +6239,9 @@ struct HeldShape {
     /// @brief the index or the channel with no index that misses the times.
     std::uint32_t partial;
     /// @brief the channels that the authority filter dropped.
-    std::vector<std::uint32_t> dropped = {};
+    std::vector<std::uint32_t> dropped;
     /// @brief the channels with no samples in the frames.
-    std::vector<std::uint32_t> absent = {};
+    std::vector<std::uint32_t> absent;
     /// @brief true when the indexes are channels of the segment.
     bool index_channels = false;
     /// @brief the samples that the replay leaves out as their index was dropped.
