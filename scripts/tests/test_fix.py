@@ -272,6 +272,29 @@ class TestFix:
             repo.write(name, "a\n")
         assert repo.fix(*files).returncode == 0
 
+    def test_should_leave_files_a_merge_takes_from_one_side(self, repo: Repo) -> None:
+        def commit(name: str, text: str) -> None:
+            repo.write(name, text)
+            repo.git("add", name)
+            repo.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "c")
+
+        commit("both.sh", "echo base\n")
+        repo.git("checkout", "-qb", "branch")
+        commit("both.sh", "echo branch\n")
+        commit("branch.sh", "echo branch\n")
+        repo.git("checkout", "-q", "main")
+        commit("both.sh", "echo main\n")
+        commit("main.sh", "echo main\n")
+        repo.git("checkout", "-q", "branch")
+        with pytest.raises(subprocess.CalledProcessError):
+            repo.git("merge", "-q", "main")
+        repo.write("both.sh", "echo merged\n")
+        repo.git("add", "both.sh")
+        assert repo.fix("--staged").returncode == 0
+        assert "Copyright" in repo.git("show", ":both.sh")
+        assert "Copyright" not in repo.git("show", ":main.sh")
+        assert "Copyright" not in repo.git("show", ":branch.sh")
+
     def test_should_ignore_unstaged_files(self, repo: Repo) -> None:
         repo.write("a.sh", "echo a\n")
         assert repo.fix("--staged").returncode == 0
