@@ -17,6 +17,7 @@ import { renderAether } from "@/testutil/internal";
 import { theming } from "@/theming/aether";
 import { diagram } from "@/vis/diagram/aether";
 import type { draw2d } from "@/vis/draw2d";
+import { fade } from "@/vis/fade/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { stringValue } from "@/vis/stringValue/aether";
 
@@ -86,6 +87,12 @@ const lastFillStyle = (recorder: canvasTest.Recorder): string | undefined =>
   calls(recorder, "set:fillStyle").at(-1)?.args[0] as string | undefined;
 
 describe("stringValue.StringValue", () => {
+  it("should draw at the strength of a faded part", () => {
+    const { recorder } = setup({ value: "Open", state: { faded: true } });
+    const alphas = recorder.upper2d.calls.filter(({ op }) => op === "set:globalAlpha");
+    expect(alphas.map(({ args }) => args[0])).toContain(fade.STRENGTH);
+  });
+
   describe("schema", () => {
     // The worker draws the text, so the value never crosses to the DOM.
     it("should keep the value off the state", () => {

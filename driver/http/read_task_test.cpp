@@ -21,6 +21,7 @@
 #include <variant>
 #include <vector>
 
+#include "absl/strings/match.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -67,56 +68,106 @@ group_time(const x::telem::Frame &fr, const std::uint32_t group, const int i = 0
     return 0;
 }
 
-/// @brief Endpoint is a read endpoint and the channel of each field of its message.
+/// @brief Endpoint is a read endpoint, the ICD of its messages, and the channel of
+/// each field of its reply.
 struct Endpoint {
     ReadEndpoint endpoint;
-    /// @brief index indexes every channel of the message.
+    synnax::icd::ICD ic;
+    /// @brief index indexes every channel of the reply.
     synnax::channel::Channel index;
     std::vector<synnax::channel::Channel> channels;
 };
 
-/// @brief creates a GET endpoint at path whose ICD holds one message of payload. Field
-/// i of payload writes a new channel of data_types[i], and one new index channel
+/// @brief Sent is the request message of an endpoint: its method, parameters, and
+/// body, and the bindings that give their values.
+struct Sent {
+    std::string method = "GET";
+    std::vector<synnax::icd::HTTPParameter> parameters;
+    synnax::icd::Payload body = synnax::icd::TextPayload{};
+    std::vector<synnax::icd::WriteBinding> bindings;
+};
+
+/// @returns an endpoint at path that sends sent and reads one reply, Status, of
+/// payload. Field i of payload writes channels[i], which index indexes. Its ICD holds
+/// the request message and the reply.
+Endpoint message_endpoint(
+    const std::string &path,
+    synnax::icd::Payload payload,
+    synnax::channel::Channel index,
+    std::vector<synnax::channel::Channel> channels,
+    const Sent &sent
+) {
+    Endpoint ep{.index = std::move(index), .channels = std::move(channels)};
+    synnax::icd::Message reply;
+    reply.key = x::uuid::create();
+    reply.name = "Status";
+    synnax::icd::ReadMessage rm{.message = reply.key};
+    std::visit(
+        [&](const auto &p) {
+            for (std::size_t i = 0; i < p.fields.size(); i++)
+                rm.bindings.push_back(
+                    {.field = synnax::icd::base(p.fields[i]).key,
+                     .channel = ep.channels.at(i).key}
+                );
+        },
+        payload
+    );
+    reply.payload = std::move(payload);
+    synnax::icd::Message request;
+    request.key = x::uuid::create();
+    request.name = sent.method + " " + path;
+    request.payload = sent.body;
+    request.replies = {reply.key};
+    request.http = synnax::icd::HTTPRequest{
+        .method = sent.method,
+        .path = path,
+        .parameters = sent.parameters,
+    };
+    ep.ic.key = x::uuid::create();
+    ep.ic.name = "Plant";
+    ep.ic.messages = {request, reply};
+    ep.endpoint.key = path;
+    ep.endpoint.icd = ep.ic.key;
+    ep.endpoint.request = synnax::icd::WriteMessage{
+        .message = request.key,
+        .bindings = sent.bindings,
+    };
+    ep.endpoint.messages = {rm};
+    return ep;
+}
+
+/// @brief creates an endpoint at path that sends sent and reads one reply of payload.
+/// Field i of payload writes a new channel of data_types[i], and one new index channel
 /// indexes them all.
 Endpoint create_message_endpoint(
     const synnax::Synnax &client,
     const std::string &path,
     synnax::icd::Payload payload,
-    const std::vector<x::telem::DataType> &data_types
+    const std::vector<x::telem::DataType> &data_types,
+    const Sent &sent = {}
 ) {
-    Endpoint ep;
-    ep.index = create_index_channel(client, "idx");
-    synnax::icd::Message m;
-    m.key = x::uuid::create();
-    m.name = "Status";
-    synnax::icd::ReadMessage rm{.message = m.key};
+    auto index = create_index_channel(client, "idx");
+    std::vector<synnax::channel::Channel> channels;
     std::visit(
         [&](const auto &p) {
-            for (std::size_t i = 0; i < p.fields.size(); i++) {
-                const auto &base = synnax::icd::base(p.fields[i]);
-                auto ch = create_indexed_channel(
+            for (std::size_t i = 0; i < p.fields.size(); i++)
+                channels.push_back(create_indexed_channel(
                     client,
-                    base.name,
+                    synnax::icd::base(p.fields[i]).name,
                     data_types.at(i),
-                    ep.index.key
-                );
-                rm.bindings.push_back({.field = base.key, .channel = ch.key});
-                ep.channels.push_back(std::move(ch));
-            }
+                    index.key
+                ));
         },
         payload
     );
-    m.payload = std::move(payload);
-    synnax::icd::ICD ic;
-    ic.key = x::uuid::create();
-    ic.name = "Plant";
-    ic.messages = {m};
-    EXPECT_NIL(client.icds.create(ic));
-    ep.endpoint.key = path;
-    ep.endpoint.method = "GET";
-    ep.endpoint.path = path;
-    ep.endpoint.icd = ic.key;
-    ep.endpoint.messages = {rm};
+    auto ep = message_endpoint(
+        path,
+        std::move(payload),
+        std::move(index),
+        std::move(channels),
+        sent
+    );
+    EXPECT_NIL(client.icds.create(ep.ic));
     return ep;
 }
 
@@ -127,7 +178,8 @@ Endpoint create_endpoint(
     const synnax::Synnax &client,
     const std::string &path,
     const std::vector<std::pair<synnax::icd::JSONField, x::telem::DataType>> &fields,
-    const std::optional<synnax::icd::JSONMatch> &match = std::nullopt
+    const std::optional<synnax::icd::JSONMatch> &match = std::nullopt,
+    const Sent &sent = {}
 ) {
     synnax::icd::JSONPayload payload{.match = match};
     std::vector<x::telem::DataType> data_types;
@@ -135,21 +187,61 @@ Endpoint create_endpoint(
         payload.fields.push_back(f);
         data_types.push_back(data_type);
     }
-    return create_message_endpoint(client, path, std::move(payload), data_types);
+    return create_message_endpoint(client, path, std::move(payload), data_types, sent);
 }
 
-/// @brief creates a GET endpoint at path that reads the float at pointer.
+/// @brief creates an endpoint at path that sends sent and reads the float at pointer.
 Endpoint create_float_endpoint(
     const synnax::Synnax &client,
     const std::string &path,
-    const std::string &pointer = "/value"
+    const std::string &pointer = "/value",
+    const Sent &sent = {}
 ) {
     return create_endpoint(
         client,
         path,
-        {{field<synnax::icd::FloatJSONField>(pointer), x::telem::FLOAT64_T}}
+        {{field<synnax::icd::FloatJSONField>(pointer), x::telem::FLOAT64_T}},
+        std::nullopt,
+        sent
     );
 }
+
+/// @returns an endpoint at path that sends sent and reads the float at /value, with no
+/// Core: the float writes channel 2, which index channel 1 indexes.
+Endpoint local_endpoint(const std::string &path, const Sent &sent = {}) {
+    return message_endpoint(
+        path,
+        synnax::icd::JSONPayload{
+            .fields = {field<synnax::icd::FloatJSONField>("/value")},
+        },
+        {.key = 1,
+         .name = "time",
+         .data_type = x::telem::TIMESTAMP_T,
+         .is_index = true},
+        {{.key = 2, .name = "value", .data_type = x::telem::FLOAT64_T, .index = 1}},
+        sent
+    );
+}
+
+/// @returns the ICD and the channels of ep.
+driver::icd::Resources resources_of(const Endpoint &ep) {
+    driver::icd::Resources r{.icds = {ep.ic}};
+    r.channels.emplace(ep.index.key, ep.index);
+    for (const auto &ch: ep.channels)
+        r.channels.emplace(ch.key, ch);
+    return r;
+}
+
+/// @returns a POST request whose JSON body holds the string field query at /query,
+/// which sends "latest".
+Sent post_query() {
+    auto query = field<synnax::icd::StringJSONField>("/query");
+    query.default_ = "latest";
+    return {.method = "POST", .body = synnax::icd::JSONPayload{.fields = {query}}};
+}
+
+/// @brief the body that post_query sends.
+const std::string QUERY_BODY = R"({"query":"latest"})";
 
 /// @brief creates a GET endpoint at path whose message reads the float at /value, and
 /// stamps it with the Unix seconds at /time.
@@ -183,6 +275,43 @@ ReadTaskConfig create_config(
     return cfg;
 }
 
+/// @returns a parameter named name in location, with def as its default.
+synnax::icd::HTTPParameter parameter(
+    const std::string &name,
+    const std::string &location,
+    const std::optional<std::string> &def = std::nullopt
+) {
+    return {
+        .key = x::uuid::create(),
+        .name = name,
+        .location = location,
+        .default_ = def,
+    };
+}
+
+/// @returns a binding that gives field the string value.
+synnax::icd::WriteBinding
+text(const synnax::icd::FieldKey &field, const std::string &value) {
+    synnax::icd::ValueWriteBinding b;
+    b.field = field;
+    b.value = synnax::icd::StringWriteValue{.value = value};
+    return b;
+}
+
+/// @returns the value of each Content-Type header of req, in any letter case.
+std::vector<std::string> content_types(const testutil::ReceivedRequest &req) {
+    std::vector<std::string> types;
+    for (const auto &[name, value]: req.headers)
+        if (absl::EqualsIgnoreCase(name, "Content-Type")) types.push_back(value);
+    return types;
+}
+
+/// @returns the Content-Type of req, or an empty string when it has not one.
+std::string content_type(const testutil::ReceivedRequest &req) {
+    const auto types = content_types(req);
+    return types.size() == 1 ? types[0] : "";
+}
+
 /// @brief Options sets the timeout and request cap of the connection of a source.
 struct Options {
     x::telem::TimeSpan timeout = x::telem::SECOND;
@@ -191,15 +320,15 @@ struct Options {
     x::telem::TimeSpan stalled_warning_delay = driver::icd::STALL_WARNING_DELAY;
 };
 
-/// @brief builds and starts the source of cfg against the server at base_url the way
-/// configure_read does. Each call creates its own Processor.
+/// @brief builds and starts the source of endpoints and cfg against the server at
+/// base_url the way configure_read does. Each call creates its own Processor.
 std::pair<std::unique_ptr<ReadTaskSource>, std::shared_ptr<Processor>> make_source(
-    const synnax::Synnax &client,
+    Endpoints endpoints,
     ReadTaskConfig cfg,
     const std::string &base_url,
     const Options &opts = {}
 ) {
-    auto requests = build_requests(
+    auto requests = device::build_requests(
         device::ConnectionConfig{
             .base_url = base_url,
             .timeout = opts.timeout,
@@ -207,9 +336,8 @@ std::pair<std::unique_ptr<ReadTaskSource>, std::shared_ptr<Processor>> make_sour
             .auth_query_params = opts.auth_query_params,
             .tls = {.verification_disabled = true},
         },
-        cfg.endpoints
+        request_configs(endpoints)
     );
-    auto readers = ASSERT_NIL_P(build_readers(client, cfg.endpoints));
     auto processor = std::make_shared<Processor>();
     auto source = std::make_unique<ReadTaskSource>(
         std::move(cfg),
@@ -217,12 +345,34 @@ std::pair<std::unique_ptr<ReadTaskSource>, std::shared_ptr<Processor>> make_sour
         [requests = std::move(requests)] {
             return std::make_pair(requests, x::errors::NIL);
         },
-        std::move(readers),
+        std::move(endpoints),
         opts.stalled_warning_delay
     );
     x::breaker::Breaker cancel;
     EXPECT_NIL(source->start("", cancel));
     return {std::move(source), std::move(processor)};
+}
+
+/// @brief builds and starts the source of cfg, whose ICDs and channels client
+/// retrieves, as make_source with endpoints does.
+std::pair<std::unique_ptr<ReadTaskSource>, std::shared_ptr<Processor>> make_source(
+    const synnax::Synnax &client,
+    ReadTaskConfig cfg,
+    const std::string &base_url,
+    const Options &opts = {}
+) {
+    auto endpoints = ASSERT_NIL_P(build_endpoints(client, cfg.endpoints));
+    return make_source(std::move(endpoints), std::move(cfg), base_url, opts);
+}
+
+/// @brief reads from source once.
+std::pair<x::telem::Frame, common::ReadResult> read_from(ReadTaskSource &source) {
+    auto breaker = x::breaker::Breaker(x::breaker::Config{.name = "test"});
+    breaker.start();
+    x::telem::Frame fr;
+    auto res = source.read(breaker, fr);
+    breaker.stop();
+    return {std::move(fr), std::move(res)};
 }
 
 /// @brief polls cfg once against the server at base_url.
@@ -233,12 +383,19 @@ std::pair<x::telem::Frame, common::ReadResult> read_once(
     const Options &opts = {}
 ) {
     auto [source, processor] = make_source(client, std::move(cfg), base_url, opts);
-    auto breaker = x::breaker::Breaker(x::breaker::Config{.name = "test"});
-    breaker.start();
-    x::telem::Frame fr;
-    auto res = source->read(breaker, fr);
-    breaker.stop();
-    return {std::move(fr), std::move(res)};
+    return read_from(*source);
+}
+
+/// @brief polls ep, which needs no Core, once against the server at base_url.
+std::pair<x::telem::Frame, common::ReadResult>
+read_local(const Endpoint &ep, const std::string &base_url) {
+    ReadTaskConfig cfg;
+    cfg.device = x::uuid::create();
+    cfg.rate = x::telem::Rate(10000);
+    cfg.endpoints = {ep.endpoint};
+    auto endpoints = ASSERT_NIL_P(build_endpoints(resources_of(ep), cfg.endpoints));
+    auto [source, processor] = make_source(std::move(endpoints), cfg, base_url);
+    return read_from(*source);
 }
 
 /// @brief returns a GET route at path that answers with status_code and body after
@@ -287,31 +444,27 @@ TEST(HTTPReadTask, ParseConfigEmptyEndpoints) {
 
 /// @brief it should fail to parse config when device field is missing.
 TEST(HTTPReadTask, ParseConfigMissingDevice) {
-    auto task = create_task({{{"method", "GET"}, {"path", "/api/data"}}});
+    auto task = create_task({{{"key", "a"}}});
     task.config.erase("device");
     ASSERT_OCCURRED_AS_P(ReadTaskConfig::parse(task), x::errors::VALIDATION);
 }
 
-/// @brief it should drop a disabled endpoint without checking its request.
+/// @brief it should drop a disabled endpoint.
 TEST(HTTPReadTask, ParseConfigDisabledEndpointSkipped) {
     const auto cfg = ASSERT_NIL_P(
         ReadTaskConfig::parse(create_task({
-            {{"method", "GET"}, {"path", "/api/temp"}},
-            {{"method", "GET"},
-             {"path", "/api/off"},
-             {"disabled", true},
-             {"headers",
-              {{{"name", "A"}, {"value", "1"}}, {{"name", "A"}, {"value", "2"}}}}},
+            {{"key", "temp"}},
+            {{"key", "off"}, {"disabled", true}},
         }))
     );
     ASSERT_EQ(cfg.endpoints.size(), 1);
-    EXPECT_EQ(cfg.endpoints[0].path, "/api/temp");
+    EXPECT_EQ(cfg.endpoints[0].key, "temp");
 }
 
 /// @brief it should fail to parse config when every endpoint is disabled.
 TEST(HTTPReadTask, ParseConfigAllEndpointsDisabled) {
     auto [_, err] = ReadTaskConfig::parse(
-        create_task({{{"method", "GET"}, {"path", "/api/off"}, {"disabled", true}}})
+        create_task({{{"key", "off"}, {"disabled", true}}})
     );
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
     EXPECT_NE(
@@ -320,86 +473,28 @@ TEST(HTTPReadTask, ParseConfigAllEndpointsDisabled) {
     ) << err.data();
 }
 
-/// @brief it should fail when a query_params entry is missing the parameter field.
-TEST(HTTPReadTask, ParseConfigQueryParamMissingParameterErrors) {
-    auto [_, err] = ReadTaskConfig::parse(create_task({{
-        {"method", "GET"},
-        {"path", "/api/data"},
-        {"query_params", {{{"value", "10"}}}},
-    }}));
-    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
-    EXPECT_NE(err.data().find("parameter"), std::string::npos);
-}
-
-/// @brief a query_params entry may omit the value field; it defaults to an empty
-/// string.
-TEST(HTTPReadTask, ParseConfigQueryParamMissingValueDefaultsEmpty) {
+/// @brief it should read the request message of an endpoint and the values that it
+/// binds.
+TEST(HTTPReadTask, ParseConfigReadsRequest) {
+    const auto message = x::uuid::create();
+    const auto field = x::uuid::create();
     const auto cfg = ASSERT_NIL_P(
         ReadTaskConfig::parse(create_task({{
-            {"method", "GET"},
-            {"path", "/api/data"},
-            {"query_params", {{{"parameter", "limit"}}}},
+            {"key", "a"},
+            {"request",
+             {{"message", message.to_string()},
+              {"bindings",
+               {{{"type", "value"},
+                 {"field", field.to_string()},
+                 {"value", {{"type", "string"}, {"value", "pump"}}}}}}}},
         }}))
     );
-    ASSERT_EQ(cfg.endpoints[0].query_params.size(), 1);
-    EXPECT_EQ(cfg.endpoints[0].query_params.at(0).parameter, "limit");
-    EXPECT_EQ(cfg.endpoints[0].query_params.at(0).value, "");
-}
-
-/// @brief it should fail when duplicate header names exist.
-TEST(HTTPReadTask, ParseConfigDuplicateHeaderErrors) {
-    auto [_, err] = ReadTaskConfig::parse(create_task({{
-        {"method", "GET"},
-        {"path", "/api/data"},
-        {"headers",
-         {
-             {{"name", "Accept"}, {"value", "text/plain"}},
-             {{"name", "Accept"}, {"value", "application/json"}},
-         }},
-    }}));
-    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
-    EXPECT_NE(err.data().find("duplicate header"), std::string::npos);
-}
-
-/// @brief it should fail when a header entry has an empty value.
-TEST(HTTPReadTask, ParseConfigHeaderEmptyValueErrors) {
-    auto [_, err] = ReadTaskConfig::parse(create_task({{
-        {"method", "GET"},
-        {"path", "/api/data"},
-        {"headers", {{{"name", "Content-Type"}, {"value", ""}}}},
-    }}));
-    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
-    EXPECT_EQ(
-        err.data(),
-        R"({"errors":[{"message":"this field is required","path":"endpoints.headers.value"}]})"
-    );
-}
-
-/// @brief it should fail when duplicate query parameter names exist.
-TEST(HTTPReadTask, ParseConfigDuplicateQueryParamErrors) {
-    auto [_, err] = ReadTaskConfig::parse(create_task({{
-        {"method", "GET"},
-        {"path", "/api/data"},
-        {"query_params",
-         {
-             {{"parameter", "limit"}, {"value", "10"}},
-             {{"parameter", "limit"}, {"value", "20"}},
-         }},
-    }}));
-    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
-    EXPECT_NE(err.data().find("duplicate query parameter"), std::string::npos);
-}
-
-/// @brief it should parse an endpoint that omits query parameters, headers, and a
-/// body, leaving it with none.
-TEST(HTTPReadTask, ParseConfigOmittedRequestPartsDefaultEmpty) {
-    const auto cfg = ASSERT_NIL_P(
-        ReadTaskConfig::parse(create_task({{{"method", "GET"}, {"path", "/api/data"}}}))
-    );
-    ASSERT_EQ(cfg.endpoints.size(), 1);
-    EXPECT_TRUE(cfg.endpoints[0].query_params.empty());
-    EXPECT_TRUE(cfg.endpoints[0].headers.empty());
-    EXPECT_TRUE(cfg.endpoints[0].body.empty());
+    const auto &wm = cfg.endpoints[0].request.value();
+    EXPECT_EQ(wm.message, message);
+    ASSERT_EQ(wm.bindings.size(), 1);
+    const auto &b = std::get<synnax::icd::ValueWriteBinding>(wm.bindings[0]);
+    EXPECT_EQ(b.field, field);
+    EXPECT_EQ(std::get<synnax::icd::StringWriteValue>(b.value).value, "pump");
 }
 
 /// @brief it should read the fields of a message from a single GET endpoint.
@@ -635,15 +730,13 @@ TEST(HTTPReadTask, POSTWithBody) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
-    auto ep = create_float_endpoint(client, "/api/query", "/result");
-    ep.endpoint.method = "POST";
-    ep.endpoint.body = R"({"query": "latest"})";
+    auto ep = create_float_endpoint(client, "/api/query", "/result", post_query());
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
     ASSERT_NIL(res.error);
     EXPECT_NEAR(fr.at<double>(ep.channels[0].key, 0), 99.9, 0.001);
     const auto reqs = server.received_requests();
     ASSERT_EQ(reqs.size(), 1);
-    EXPECT_EQ(reqs[0].body, R"({"query": "latest"})");
+    EXPECT_EQ(reqs[0].body, QUERY_BODY);
 }
 
 /// @brief it should follow a 301 of a POST endpoint with its body and read the data,
@@ -670,9 +763,7 @@ TEST(HTTPReadTask, POSTFollowsMovedEndpoint) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
-    auto ep = create_float_endpoint(client, "/api/old", "/result");
-    ep.endpoint.method = "POST";
-    ep.endpoint.body = R"({"query": "latest"})";
+    auto ep = create_float_endpoint(client, "/api/old", "/result", post_query());
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
     ASSERT_NIL(res.error);
     EXPECT_NEAR(fr.at<double>(ep.channels[0].key, 0), 99.9, 0.001);
@@ -680,7 +771,7 @@ TEST(HTTPReadTask, POSTFollowsMovedEndpoint) {
     ASSERT_EQ(reqs.size(), 2);
     EXPECT_EQ(reqs[1].path, "/api/query");
     EXPECT_EQ(reqs[1].method, Method::POST);
-    EXPECT_EQ(reqs[1].body, R"({"query": "latest"})");
+    EXPECT_EQ(reqs[1].body, QUERY_BODY);
 }
 
 /// @brief it should successfully read 10 times in succession from the same endpoint.
@@ -1268,9 +1359,7 @@ TEST(HTTPReadTask, HTTPSPOSTWithBody) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
-    auto ep = create_float_endpoint(client, "/api/query", "/result");
-    ep.endpoint.method = "POST";
-    ep.endpoint.body = R"({"query": "latest"})";
+    auto ep = create_float_endpoint(client, "/api/query", "/result", post_query());
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
     ASSERT_NIL(res.error);
     EXPECT_EQ(fr.size(), 1);
@@ -1551,22 +1640,27 @@ TEST(HTTPReadTask, SampleClockDoesNotAffectData) {
     breaker.stop();
 }
 
-/// @brief it should pass the query parameters of an endpoint to its request.
+/// @brief it should send the value of each query parameter of the request message:
+/// the value of its binding, or else its default.
 TEST(HTTPReadTask, EndpointQueryParams) {
     testutil::Server server(
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 42.0})")}}
     );
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
-    const auto client = new_test_client();
-    auto ep = create_float_endpoint(client, "/api/data");
-    ep.endpoint.query_params = std::vector<::x::http::QueryParam>{
-        {"api_key", "abc123"},
-        {"format", "json"}
-    };
-    const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
+    const auto key = parameter("api_key", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY);
+    const auto format = parameter(
+        "format",
+        synnax::icd::HTTP_PARAMETER_LOCATION_QUERY,
+        "json"
+    );
+    const auto ep = local_endpoint(
+        "/api/data",
+        {.parameters = {key, format}, .bindings = {text(key.key, "abc123")}}
+    );
+    const auto [fr, res] = read_local(ep, server.base_url());
     ASSERT_NIL(res.error);
-    EXPECT_NEAR(fr.at<double>(ep.channels[0].key, 0), 42.0, 0.001);
+    EXPECT_NEAR(fr.at<double>(2, 0), 42.0, 0.001);
     const auto requests = server.received_requests();
     ASSERT_EQ(requests.size(), 1);
     const auto &params = requests[0].query_params;
@@ -1574,7 +1668,74 @@ TEST(HTTPReadTask, EndpointQueryParams) {
     EXPECT_EQ(params.find("format")->second, "json");
 }
 
-/// @brief POST requests should include Content-Type: application/json.
+/// @brief it should send the value of each header parameter of the request message.
+TEST(HTTPReadTask, EndpointHeaders) {
+    testutil::Server server(
+        testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 1.0})")}}
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    const auto accept = parameter(
+        "Accept",
+        synnax::icd::HTTP_PARAMETER_LOCATION_HEADER
+    );
+    const auto ep = local_endpoint(
+        "/api/data",
+        {.parameters = {accept}, .bindings = {text(accept.key, "application/json")}}
+    );
+    ASSERT_NIL(read_local(ep, server.base_url()).second.error);
+    const auto reqs = server.received_requests();
+    ASSERT_EQ(reqs.size(), 1);
+    const auto it = reqs[0].headers.find("Accept");
+    ASSERT_NE(it, reqs[0].headers.end());
+    EXPECT_EQ(it->second, "application/json");
+}
+
+/// @brief it should leave out a header or a query parameter with no binding and no
+/// default: no such header goes out, and no name= goes in the query.
+TEST(HTTPReadTask, LeavesOutOpenHeaderAndQueryParameter) {
+    testutil::Server server(
+        testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 1.0})")}}
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    const auto token = parameter(
+        "X-Token",
+        synnax::icd::HTTP_PARAMETER_LOCATION_HEADER
+    );
+    const auto scale = parameter("scale", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY);
+    const auto ep = local_endpoint("/api/data", {.parameters = {token, scale}});
+    ASSERT_NIL(read_local(ep, server.base_url()).second.error);
+    const auto reqs = server.received_requests();
+    ASSERT_EQ(reqs.size(), 1);
+    EXPECT_EQ(reqs[0].headers.count("X-Token"), 0);
+    EXPECT_EQ(reqs[0].query_params.count("scale"), 0);
+}
+
+/// @brief it should put the value of a path parameter in the path, and name that path
+/// in a warning about the response.
+TEST(HTTPReadTask, FillsPathParameter) {
+    testutil::Server server(
+        testutil::ServerConfig{.routes = {route("/devices/pump-1/status", "{}")}}
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    const auto id = parameter("id", synnax::icd::HTTP_PARAMETER_LOCATION_PATH);
+    const auto ep = local_endpoint(
+        "/devices/{id}/status",
+        {.parameters = {id}, .bindings = {text(id.key, "pump-1")}}
+    );
+    const auto [fr, res] = read_local(ep, server.base_url());
+    ASSERT_NIL(res.error);
+    ASSERT_EQ(server.received_requests().size(), 1);
+    EXPECT_EQ(
+        res.warning.description,
+        "Field /value not found in response from /devices/pump-1/status"
+    );
+}
+
+/// @brief it should send the body of a POST request with the Content-Type of its JSON
+/// format.
 TEST(HTTPReadTask, POSTSetsContentTypeJSON) {
     testutil::Server server(
         testutil::ServerConfig{
@@ -1588,54 +1749,156 @@ TEST(HTTPReadTask, POSTSetsContentTypeJSON) {
     );
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
-    const auto client = new_test_client();
-    auto ep = create_float_endpoint(client, "/api/query");
-    ep.endpoint.method = "POST";
-    ep.endpoint.body = R"({"query": "latest"})";
-    ASSERT_NIL(read_once(client, create_config({ep}), server.base_url()).second.error);
+    ASSERT_NIL(read_local(local_endpoint("/api/query", post_query()), server.base_url())
+                   .second.error);
     const auto reqs = server.received_requests();
     ASSERT_EQ(reqs.size(), 1);
-    const auto ct = reqs[0].headers.find("Content-Type");
-    ASSERT_NE(ct, reqs[0].headers.end());
-    EXPECT_EQ(ct->second, "application/json");
+    EXPECT_EQ(reqs[0].body, QUERY_BODY);
+    EXPECT_EQ(content_type(reqs[0]), "application/json");
 }
 
-/// @brief it should drop a body stored on a GET endpoint rather than send it or
-/// set a content type for it.
-TEST(HTTPReadTask, GETDropsStoredBody) {
+/// @brief it should send a text body with the Content-Type text/plain.
+TEST(HTTPReadTask, POSTSetsContentTypeText) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::POST,
+                .path = "/api/query",
+                .response_body = R"({"value": 42.0})",
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    synnax::icd::DelimitedTextField level;
+    level.key = x::uuid::create();
+    level.name = "level";
+    level.default_ = 3;
+    const auto ep = local_endpoint(
+        "/api/query",
+        {.method = "POST", .body = synnax::icd::TextPayload{.fields = {level}}}
+    );
+    ASSERT_NIL(read_local(ep, server.base_url()).second.error);
+    const auto reqs = server.received_requests();
+    ASSERT_EQ(reqs.size(), 1);
+    EXPECT_EQ(reqs[0].body, "3");
+    EXPECT_EQ(content_type(reqs[0]), "text/plain");
+}
+
+/// @brief it should send no body for a POST request whose message encodes to no bytes,
+/// with the form Content-Type that libcurl gives a POST, as v0.62.1 sent it.
+TEST(HTTPReadTask, EmptyBodySendsTheContentTypeOfV0621) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::POST,
+                .path = "/api/query",
+                .response_body = R"({"value": 42.0})",
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    const auto ep = local_endpoint(
+        "/api/query",
+        {.method = "POST", .body = synnax::icd::TextPayload{}}
+    );
+    ASSERT_NIL(read_local(ep, server.base_url()).second.error);
+    const auto reqs = server.received_requests();
+    ASSERT_EQ(reqs.size(), 1);
+    EXPECT_EQ(reqs[0].body, "");
+    EXPECT_EQ(
+        content_types(reqs[0]),
+        std::vector<std::string>{"application/x-www-form-urlencoded"}
+    );
+}
+
+/// @brief it should send no body and no Content-Type for a GET request, even when its
+/// message holds fields.
+TEST(HTTPReadTask, GETSendsNoBody) {
     testutil::Server server(
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 42.0})")}}
     );
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
-    const auto client = new_test_client();
-    auto ep = create_float_endpoint(client, "/api/data");
-    ep.endpoint.body = R"({"query": "latest"})";
-    ASSERT_NIL(read_once(client, create_config({ep}), server.base_url()).second.error);
+    const auto ep = local_endpoint(
+        "/api/data",
+        {.method = "GET", .body = post_query().body}
+    );
+    ASSERT_NIL(read_local(ep, server.base_url()).second.error);
     const auto reqs = server.received_requests();
     ASSERT_EQ(reqs.size(), 1);
     EXPECT_EQ(reqs[0].body, "");
-    EXPECT_EQ(reqs[0].headers.count("Content-Type"), 0u);
+    EXPECT_TRUE(content_types(reqs[0]).empty());
 }
 
-/// @brief it should include per-endpoint headers in the HTTP request.
-TEST(HTTPReadTask, EndpointHeaders) {
+/// @brief it should send a Content-Type header parameter in place of the type of the
+/// format, whatever its letter case.
+TEST(HTTPReadTask, ContentTypeParameterWins) {
     testutil::Server server(
-        testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 1.0})")}}
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::POST,
+                .path = "/api/query",
+                .response_body = R"({"value": 42.0})",
+            }},
+        }
     );
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
-    const auto client = new_test_client();
-    auto ep = create_float_endpoint(client, "/api/data");
-    ep.endpoint.headers = std::vector<::x::http::Header>{
-        {"Accept", "application/json"}
-    };
-    ASSERT_NIL(read_once(client, create_config({ep}), server.base_url()).second.error);
+    auto sent = post_query();
+    sent.parameters = {parameter(
+        "content-type",
+        synnax::icd::HTTP_PARAMETER_LOCATION_HEADER,
+        "application/vnd.plant+json"
+    )};
+    ASSERT_NIL(
+        read_local(local_endpoint("/api/query", sent), server.base_url()).second.error
+    );
     const auto reqs = server.received_requests();
     ASSERT_EQ(reqs.size(), 1);
-    const auto accept = reqs[0].headers.find("Accept");
-    ASSERT_NE(accept, reqs[0].headers.end());
-    EXPECT_EQ(accept->second, "application/json");
+    EXPECT_EQ(
+        content_types(reqs[0]),
+        std::vector<std::string>{"application/vnd.plant+json"}
+    );
+}
+
+/// @brief it should encode the body again for each poll, so a random default sends a
+/// new value each time.
+TEST(HTTPReadTask, EncodesBodyOnEachPoll) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::POST,
+                .path = "/api/query",
+                .response_body = R"({"value": 42.0})",
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    auto id = field<synnax::icd::UUIDJSONField>("/id");
+    id.default_ = synnax::icd::RandomUUIDDefault{};
+    const auto ep = local_endpoint(
+        "/api/query",
+        {.method = "POST", .body = synnax::icd::JSONPayload{.fields = {id}}}
+    );
+    ReadTaskConfig cfg;
+    cfg.device = x::uuid::create();
+    cfg.rate = x::telem::Rate(10000);
+    cfg.endpoints = {ep.endpoint};
+    auto [source, processor] = make_source(
+        ASSERT_NIL_P(build_endpoints(resources_of(ep), cfg.endpoints)),
+        cfg,
+        server.base_url()
+    );
+    for (int i = 0; i < 2; i++)
+        ASSERT_NIL(read_from(*source).second.error);
+    const auto reqs = server.received_requests();
+    ASSERT_EQ(reqs.size(), 2);
+    const auto first = x::json::json::parse(reqs[0].body).at("id").get<std::string>();
+    const auto second = x::json::json::parse(reqs[1].body).at("id").get<std::string>();
+    EXPECT_NE(first, second);
 }
 
 namespace {
@@ -1825,50 +2088,78 @@ TEST(HTTPReadTask, ResponseMatchingNoMessageWarns) {
 }
 
 /// @brief it should build the reader of each endpoint from the messages of its ICD.
-TEST(HTTPReadTask, BuildReadersReadsEachEndpoint) {
+TEST(HTTPReadTask, BuildEndpointsReadsEachEndpoint) {
     const auto client = new_test_client();
     const auto a = create_float_endpoint(client, "/a", "/v");
     const auto b = create_float_endpoint(client, "/b", "/v");
-    auto readers = ASSERT_NIL_P(build_readers(client, {a.endpoint, b.endpoint}));
-    ASSERT_EQ(readers.endpoints.size(), 2);
-    EXPECT_EQ(readers.channels.at(b.channels[0].key).name, b.channels[0].name);
+    auto endpoints = ASSERT_NIL_P(build_endpoints(client, {a.endpoint, b.endpoint}));
+    ASSERT_EQ(endpoints.readers.size(), 2);
+    EXPECT_EQ(endpoints.channels.at(b.channels[0].key).name, b.channels[0].name);
     const x::telem::Timestamp received(1000);
     x::telem::Frame fr;
     ASSERT_EQ(
-        ASSERT_NIL_P(readers.endpoints[1].read(bytes(R"({"v": 2.5})"), received, fr)),
+        ASSERT_NIL_P(endpoints.readers[1].read(bytes(R"({"v": 2.5})"), received, fr)),
         0U
     );
     EXPECT_EQ(fr.at<double>(b.channels[0].key, 0), 2.5);
     EXPECT_EQ(group_time(fr, 1), received.nanoseconds());
     EXPECT_FALSE(fr.contains(a.channels[0].key));
+    ASSERT_EQ(endpoints.requests.size(), 2);
+    EXPECT_EQ(endpoints.requests[1].config.path, "/b");
 }
 
-/// @brief it should reject an endpoint with no ICD or no messages that writes no
-/// response value, and name it.
-TEST(HTTPReadTask, BuildReadersRejectsEndpointWithNoMessages) {
-    const auto client = new_test_client();
+/// @brief it should build the request of an endpoint from its request message, and
+/// mark it idempotent, since each poll sends the same request.
+TEST(HTTPReadTask, BuildEndpointsBuildsRequest) {
+    const auto ep = local_endpoint("/a", post_query());
+    const auto endpoints = ASSERT_NIL_P(
+        build_endpoints(resources_of(ep), {ep.endpoint})
+    );
+    const auto &req = endpoints.requests.at(0);
+    EXPECT_EQ(req.config.method, Method::POST);
+    EXPECT_EQ(req.config.path, "/a");
+    EXPECT_EQ(req.config.request_content_type, "application/json");
+    EXPECT_TRUE(req.config.idempotent);
+    EXPECT_TRUE(req.body.has_value());
+}
+
+/// @brief it should reject an endpoint with no ICD or no request.
+TEST(HTTPReadTask, BuildEndpointsRejectsEndpointWithNoRequest) {
     ReadEndpoint no_icd;
-    no_icd.path = "/a";
-    auto no_messages = create_float_endpoint(client, "/a").endpoint;
-    no_messages.messages.clear();
-    for (const auto &ep: {no_icd, no_messages}) {
-        const auto err = build_readers(client, {ep}).second;
+    no_icd.request = synnax::icd::WriteMessage{.message = x::uuid::create()};
+    auto no_request = local_endpoint("/a");
+    no_request.endpoint.request.reset();
+    for (const auto &ep: {no_icd, no_request.endpoint}) {
+        const auto err = build_endpoints(resources_of(no_request), {ep}).second;
         ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
         EXPECT_EQ(
             err.data(),
-            "endpoint GET /a reads no messages. Open the task and pick a message "
-            "or a response channel for it."
+            "An endpoint sends no request. Open the task and pick a request for it."
         );
     }
 }
 
+/// @brief it should reject an endpoint that reads no messages and writes no response
+/// value, and name it by its request.
+TEST(HTTPReadTask, BuildEndpointsRejectsEndpointWithNoMessages) {
+    auto ep = local_endpoint("/a");
+    ep.endpoint.messages.clear();
+    const auto err = build_endpoints(resources_of(ep), {ep.endpoint}).second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "endpoint GET /a reads no messages. Open the task and pick a message or a "
+        "response channel for it."
+    );
+}
+
 /// @brief it should reject two endpoints that write to one channel, and name both.
-TEST(HTTPReadTask, BuildReadersRejectsChannelOfTwoEndpoints) {
+TEST(HTTPReadTask, BuildEndpointsRejectsChannelOfTwoEndpoints) {
     const auto client = new_test_client();
     const auto a = create_float_endpoint(client, "/a");
     auto b = create_float_endpoint(client, "/b");
     b.endpoint.messages[0].bindings[0].channel = a.channels[0].key;
-    const auto err = build_readers(client, {a.endpoint, b.endpoint}).second;
+    const auto err = build_endpoints(client, {a.endpoint, b.endpoint}).second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     EXPECT_EQ(
         err.data(),
@@ -1877,9 +2168,33 @@ TEST(HTTPReadTask, BuildReadersRejectsChannelOfTwoEndpoints) {
     );
 }
 
+/// @brief it should name each of two endpoints that send one request by the path that
+/// its path parameter fills, so that a clash of their channels names both apart.
+TEST(HTTPReadTask, BuildEndpointsNamesEndpointsByFilledPath) {
+    const auto unit = parameter("unit", synnax::icd::HTTP_PARAMETER_LOCATION_PATH);
+    const auto three = local_endpoint(
+        "/units/{unit}/readings",
+        {.parameters = {unit}, .bindings = {text(unit.key, "3")}}
+    );
+    auto seven = three.endpoint;
+    seven.key = "seven";
+    seven.request = synnax::icd::WriteMessage{
+        .message = three.ic.messages[0].key,
+        .bindings = {text(unit.key, "7")},
+    };
+    const auto err = build_endpoints(resources_of(three), {three.endpoint, seven})
+                         .second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "endpoint GET /units/3/readings and endpoint GET /units/7/readings write to "
+        "the same channel 2"
+    );
+}
+
 /// @brief it should reject two endpoints whose channels share one index channel, since
 /// each would write it with its own arrival time.
-TEST(HTTPReadTask, BuildReadersRejectsIndexOfTwoEndpoints) {
+TEST(HTTPReadTask, BuildEndpointsRejectsIndexOfTwoEndpoints) {
     const auto client = new_test_client();
     const auto a = create_float_endpoint(client, "/a");
     const auto beside = create_indexed_channel(
@@ -1890,7 +2205,7 @@ TEST(HTTPReadTask, BuildReadersRejectsIndexOfTwoEndpoints) {
     );
     auto b = create_float_endpoint(client, "/b");
     b.endpoint.messages[0].bindings[0].channel = beside.key;
-    const auto err = build_readers(client, {a.endpoint, b.endpoint}).second;
+    const auto err = build_endpoints(client, {a.endpoint, b.endpoint}).second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     EXPECT_EQ(
         err.data(),
@@ -1900,42 +2215,77 @@ TEST(HTTPReadTask, BuildReadersRejectsIndexOfTwoEndpoints) {
 }
 
 /// @brief it should reject an endpoint whose ICD does not exist.
-TEST(HTTPReadTask, BuildReadersRejectsMissingICD) {
-    const auto client = new_test_client();
-    ReadEndpoint ep;
-    ep.path = "/a";
-    ep.icd = x::uuid::create();
-    ep.messages = {{.message = x::uuid::create()}};
-    const auto err = build_readers(client, {ep}).second;
+TEST(HTTPReadTask, BuildEndpointsRejectsMissingICD) {
+    const auto ep = local_endpoint("/a");
+    const auto err = build_endpoints(driver::icd::Resources{}, {ep.endpoint}).second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     EXPECT_EQ(
         err.data(),
-        "endpoint GET /a: ICD " + ep.icd->to_string() + " does not exist"
+        "The ICD " + ep.ic.key.to_string() + " of an endpoint does not exist"
     );
 }
 
-/// @brief it should name an endpoint with an empty path as a new endpoint in an error.
-TEST(HTTPReadTask, BuildReadersNamesEndpointWithEmptyPath) {
-    const auto client = new_test_client();
-    ReadEndpoint ep;
-    ep.icd = x::uuid::create();
-    ep.messages = {{.message = x::uuid::create()}};
-    const auto err = build_readers(client, {ep}).second;
+/// @brief it should reject an endpoint whose ICD does not have its request message.
+TEST(HTTPReadTask, BuildEndpointsRejectsMissingRequest) {
+    auto ep = local_endpoint("/a");
+    ep.endpoint.request.value().message = x::uuid::create();
+    const auto err = build_endpoints(resources_of(ep), {ep.endpoint}).second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    EXPECT_EQ(
-        err.data(),
-        "new GET endpoint: ICD " + ep.icd->to_string() + " does not exist"
+    EXPECT_EQ(err.data(), "The ICD Plant does not have the request of an endpoint");
+}
+
+/// @brief it should reject a request message with no HTTP request, a request that the
+/// request config refuses, and a body that its encoder refuses. The error of the body
+/// names the endpoint by its filled path.
+TEST(HTTPReadTask, BuildEndpointsRejectsRequestThatRefuses) {
+    auto no_http = local_endpoint("/a");
+    no_http.ic.messages[0].http.reset();
+    const auto open = local_endpoint(
+        "/a/{id}",
+        {.parameters = {parameter("id", synnax::icd::HTTP_PARAMETER_LOCATION_PATH)}}
     );
+    const auto id = parameter("id", synnax::icd::HTTP_PARAMETER_LOCATION_PATH);
+    auto unknown = post_query();
+    unknown.parameters = {id};
+    unknown.bindings = {text(id.key, "3"), text(x::uuid::create(), "x")};
+    const auto bad_body = local_endpoint("/a/{id}", unknown);
+    for (const auto &[ep, want]: {
+             std::pair{no_http, std::string("message GET /a: it has no HTTP request")},
+             std::pair{
+                 open,
+                 std::string("endpoint GET /a/{id}: parameter id needs a value")
+             },
+             std::pair{
+                 bad_body,
+                 std::string("endpoint POST /a/3: message POST /a/{id}: ")
+             },
+         }) {
+        const auto err = build_endpoints(resources_of(ep), {ep.endpoint}).second;
+        ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+        EXPECT_TRUE(err.data().starts_with(want)) << err.data();
+    }
+}
+
+/// @brief it should name an endpoint with an empty path as a new endpoint in an error.
+TEST(HTTPReadTask, BuildEndpointsNamesEndpointWithEmptyPath) {
+    const auto ep = local_endpoint("");
+    const auto err = build_endpoints(
+                         driver::icd::Resources{.icds = {ep.ic}},
+                         {ep.endpoint}
+    )
+                         .second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    EXPECT_EQ(err.data(), "new GET endpoint: message Status: channel 2 does not exist");
 }
 
 /// @brief it should name the endpoint in an error that the reader of its messages
 /// returns, and reject a binding to a channel that does not exist.
-TEST(HTTPReadTask, BuildReadersNamesEndpointOfMessageError) {
+TEST(HTTPReadTask, BuildEndpointsNamesEndpointOfMessageError) {
     const auto client = new_test_client();
     for (const synnax::channel::Key key: {0U, 1U}) {
         auto ep = create_float_endpoint(client, "/a").endpoint;
         ep.messages[0].bindings[0].channel = key;
-        const auto err = build_readers(client, {ep}).second;
+        const auto err = build_endpoints(client, {ep}).second;
         ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
         EXPECT_EQ(
             err.data(),
@@ -1945,9 +2295,9 @@ TEST(HTTPReadTask, BuildReadersNamesEndpointOfMessageError) {
     }
 }
 
-/// @brief it should fail to configure a task whose endpoint reads no messages, one
-/// from before ICDs included, and tell the user what to do.
-TEST(HTTPReadTask, ConfigureRejectsEndpointWithNoMessages) {
+/// @brief it should fail to configure a task whose endpoint sends no request, one from
+/// before ICDs included, and tell the user what to do.
+TEST(HTTPReadTask, ConfigureRejectsEndpointWithNoRequest) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto rack = ASSERT_NIL_P(
         client->racks.create(make_unique_channel_name("http_read_test_rack"))
@@ -1973,8 +2323,7 @@ TEST(HTTPReadTask, ConfigureRejectsEndpointWithNoMessages) {
         ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
         EXPECT_EQ(
             err.data(),
-            "endpoint GET /a reads no messages. Open the task and pick a message or "
-            "a response channel for it."
+            "An endpoint sends no request. Open the task and pick a request for it."
         );
     }
 }
@@ -2276,14 +2625,55 @@ TEST(HTTPReadTask, StatusCodeOutOfRangeWarns) {
     EXPECT_EQ(fr.time(1), nullptr);
 }
 
-/// @brief it should reject an endpoint that reads messages but names no ICD.
-TEST(HTTPReadTask, BuildReadersRejectsMessagesWithoutICD) {
-    const auto client = new_test_client();
-    auto ep = create_float_endpoint(client, "/a");
-    ep.endpoint.icd = std::nullopt;
-    const auto err = build_readers(client, {ep.endpoint}).second;
-    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    EXPECT_EQ(err.data(), "endpoint GET /a reads messages but has no ICD");
+/// @brief it should reject an endpoint that writes a status code but names no ICD, or
+/// sends no request.
+TEST(HTTPReadTask, BuildEndpointsRejectsStatusWithNoRequest) {
+    auto no_icd = local_endpoint("/a");
+    no_icd.endpoint.status_channel = 2;
+    no_icd.endpoint.messages.clear();
+    auto no_request = no_icd;
+    no_icd.endpoint.icd.reset();
+    no_request.endpoint.request.reset();
+    for (const auto &ep: {no_icd, no_request}) {
+        const auto err = build_endpoints(resources_of(ep), {ep.endpoint}).second;
+        ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+        EXPECT_EQ(
+            err.data(),
+            "An endpoint sends no request. Open the task and pick a request for it."
+        );
+    }
+}
+
+/// @brief it should build an endpoint that sends the request of its ICD, reads no
+/// messages, and writes a status code, and ask for the headers that it writes.
+TEST(HTTPReadTask, BuildEndpointsAcceptsEndpointWithOnlyResponseChannels) {
+    auto ep = local_endpoint("/health");
+    ep.endpoint.messages.clear();
+    ep.endpoint.status_channel = 2;
+    auto resources = resources_of(ep);
+    const synnax::channel::Channel mode{
+        .key = 3,
+        .name = "mode",
+        .data_type = x::telem::STRING_T,
+        .index = 1,
+    };
+    resources.channels.emplace(mode.key, mode);
+    ep.endpoint.response_headers = {{.name = "X-Mode", .channel = mode.key}};
+    const auto endpoints = ASSERT_NIL_P(build_endpoints(resources, {ep.endpoint}));
+    ASSERT_EQ(endpoints.requests.size(), 1);
+    EXPECT_EQ(endpoints.requests[0].config.path, "/health");
+    EXPECT_EQ(
+        endpoints.requests[0].config.response_headers,
+        std::vector<std::string>{"X-Mode"}
+    );
+    ASSERT_EQ(endpoints.readers.size(), 1);
+    EXPECT_TRUE(endpoints.readers[0].channels().empty());
+    ASSERT_EQ(endpoints.responses.size(), 1);
+    ASSERT_EQ(endpoints.responses[0].groups.size(), 1);
+    EXPECT_EQ(
+        endpoints.responses[0].groups[0].channels,
+        (std::vector<synnax::channel::Key>{2, 3})
+    );
 }
 
 /// @brief it should open the writer on each status and header channel and its index
@@ -2326,31 +2716,31 @@ TEST(HTTPReadTask, WriterConfigHoldsResponseChannels) {
 }
 
 /// @brief it should reject a status channel that holds strings.
-TEST(HTTPReadTask, BuildReadersRejectsStringStatusChannel) {
+TEST(HTTPReadTask, BuildEndpointsRejectsStringStatusChannel) {
     const auto client = new_test_client();
     auto ep = create_float_endpoint(client, "/a");
     const auto [status, _] = create_response_pair(client, x::telem::STRING_T);
     ep.endpoint.status_channel = status.key;
-    const auto err = build_readers(client, {ep.endpoint}).second;
+    const auto err = build_endpoints(client, {ep.endpoint}).second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     EXPECT_NE(err.data().find("cannot hold a status code"), std::string::npos)
         << err.data();
 }
 
 /// @brief it should reject a status channel that is an index channel.
-TEST(HTTPReadTask, BuildReadersRejectsIndexStatusChannel) {
+TEST(HTTPReadTask, BuildEndpointsRejectsIndexStatusChannel) {
     const auto client = new_test_client();
     auto ep = create_float_endpoint(client, "/a");
     const auto [_, idx] = create_response_pair(client, x::telem::INT32_T);
     ep.endpoint.status_channel = idx.key;
-    const auto err = build_readers(client, {ep.endpoint}).second;
+    const auto err = build_endpoints(client, {ep.endpoint}).second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     EXPECT_NE(err.data().find("is an index channel"), std::string::npos) << err.data();
 }
 
 /// @brief it should reject a status channel on the index of the message channels, since
 /// a response that matches no message would leave the index without a sample.
-TEST(HTTPReadTask, BuildReadersRejectsStatusOnMessageIndex) {
+TEST(HTTPReadTask, BuildEndpointsRejectsStatusOnMessageIndex) {
     const auto client = new_test_client();
     auto ep = create_float_endpoint(client, "/a");
     const auto status = create_indexed_channel(
@@ -2360,7 +2750,7 @@ TEST(HTTPReadTask, BuildReadersRejectsStatusOnMessageIndex) {
         ep.index.key
     );
     ep.endpoint.status_channel = status.key;
-    const auto err = build_readers(client, {ep.endpoint}).second;
+    const auto err = build_endpoints(client, {ep.endpoint}).second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     EXPECT_EQ(
         err.data(),
@@ -2371,11 +2761,11 @@ TEST(HTTPReadTask, BuildReadersRejectsStatusOnMessageIndex) {
 }
 
 /// @brief it should name a status channel that does not exist.
-TEST(HTTPReadTask, BuildReadersRejectsMissingStatusChannel) {
+TEST(HTTPReadTask, BuildEndpointsRejectsMissingStatusChannel) {
     const auto client = new_test_client();
     auto ep = create_float_endpoint(client, "/a");
     ep.endpoint.status_channel = 999999;
-    const auto err = build_readers(client, {ep.endpoint}).second;
+    const auto err = build_endpoints(client, {ep.endpoint}).second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     EXPECT_EQ(err.data(), "endpoint GET /a: channel 999999 does not exist");
 }
@@ -2383,8 +2773,7 @@ TEST(HTTPReadTask, BuildReadersRejectsMissingStatusChannel) {
 /// @brief it should fail to parse a response header with no name.
 TEST(HTTPReadTask, ParseConfigResponseHeaderMissingNameErrors) {
     auto [_, err] = ReadTaskConfig::parse(create_task({{
-        {"method", "GET"},
-        {"path", "/api/data"},
+        {"key", "a"},
         {"response_headers", {{{"name", ""}, {"channel", 12}}}},
     }}));
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
@@ -2394,8 +2783,7 @@ TEST(HTTPReadTask, ParseConfigResponseHeaderMissingNameErrors) {
 /// @brief it should fail to parse a response header with no channel.
 TEST(HTTPReadTask, ParseConfigResponseHeaderMissingChannelErrors) {
     auto [_, err] = ReadTaskConfig::parse(create_task({{
-        {"method", "GET"},
-        {"path", "/api/data"},
+        {"key", "a"},
         {"response_headers", {{{"name", "X-Mode"}}}},
     }}));
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
@@ -2408,8 +2796,7 @@ TEST(HTTPReadTask, ParseConfigResponseHeaderMissingChannelErrors) {
 /// @brief it should fail to parse a response header with channel 0.
 TEST(HTTPReadTask, ParseConfigResponseHeaderZeroChannelErrors) {
     auto [_, err] = ReadTaskConfig::parse(create_task({{
-        {"method", "GET"},
-        {"path", "/api/data"},
+        {"key", "a"},
         {"response_headers", {{{"name", "X-Mode"}, {"channel", 0}}}},
     }}));
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
@@ -2419,18 +2806,24 @@ TEST(HTTPReadTask, ParseConfigResponseHeaderZeroChannelErrors) {
 }
 
 namespace {
-/// @brief returns a GET endpoint at path with no ICD and no messages.
-Endpoint create_response_endpoint(const std::string &path) {
-    Endpoint ep;
-    ep.endpoint.key = path;
-    ep.endpoint.method = "GET";
-    ep.endpoint.path = path;
+/// @brief creates an endpoint at path that sends sent and reads no messages.
+Endpoint create_response_endpoint(
+    const synnax::Synnax &client,
+    const std::string &path,
+    const Sent &sent = {}
+) {
+    auto ep = message_endpoint(path, synnax::icd::JSONPayload{}, {}, {}, sent);
+    ep.endpoint.messages.clear();
+    auto &messages = ep.ic.messages;
+    messages.pop_back();
+    messages[0].replies.clear();
+    EXPECT_NIL(client.icds.create(ep.ic));
     return ep;
 }
 }
 
-/// @brief it should write the status code of an endpoint that has no ICD and reads no
-/// messages, and not read its body.
+/// @brief it should write the status code of an endpoint that reads no messages, and
+/// not read its body.
 TEST(HTTPReadTask, EndpointWithNoMessagesWritesStatus) {
     testutil::Server server(
         testutil::ServerConfig{.routes = {route("/health", "not json")}}
@@ -2438,7 +2831,7 @@ TEST(HTTPReadTask, EndpointWithNoMessagesWritesStatus) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
-    auto ep = create_response_endpoint("/health");
+    auto ep = create_response_endpoint(client, "/health");
     const auto [status, idx] = create_response_pair(client, x::telem::UINT16_T);
     ep.endpoint.status_channel = status.key;
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
@@ -2459,7 +2852,7 @@ TEST(HTTPReadTask, ConfigureAcceptsEndpointWithOnlyResponseHeaders) {
     const auto server = ASSERT_NIL_P(
         testutil::create_server(*client, rack.key, "http://localhost:1")
     );
-    auto ep = create_response_endpoint("/a");
+    auto ep = create_response_endpoint(*client, "/a");
     const auto [mode, _] = create_response_pair(*client, x::telem::STRING_T);
     ep.endpoint.response_headers = {{.name = "X-Mode", .channel = mode.key}};
     const auto res = ASSERT_NIL_P(configure_read(
@@ -2483,7 +2876,7 @@ TEST(HTTPReadTask, HeaderOnlyEndpointBacksOffOnRejection) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
-    auto ep = create_response_endpoint("/a");
+    auto ep = create_response_endpoint(client, "/a");
     const auto [mode, idx] = create_response_pair(client, x::telem::STRING_T);
     ep.endpoint.response_headers = {{.name = "X-Mode", .channel = mode.key}};
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
@@ -2508,7 +2901,7 @@ TEST(HTTPReadTask, IntegerHeaderKeepsPrecision) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
-    auto ep = create_response_endpoint("/a");
+    auto ep = create_response_endpoint(client, "/a");
     const auto [time, idx] = create_response_pair(client, x::telem::TIMESTAMP_T);
     const auto
         count = create_indexed_channel(client, "response", x::telem::UINT64_T, idx.key);
@@ -2525,13 +2918,13 @@ TEST(HTTPReadTask, IntegerHeaderKeepsPrecision) {
 
 /// @brief it should reject a status channel that does not hold numbers, and a header
 /// channel that holds neither text, numbers, nor timestamps.
-TEST(HTTPReadTask, BuildReadersRejectsResponseChannelOfWrongType) {
+TEST(HTTPReadTask, BuildEndpointsRejectsResponseChannelOfWrongType) {
     const auto client = new_test_client();
     for (const auto &dt: {x::telem::UUID_T, x::telem::JSON_T, x::telem::TIMESTAMP_T}) {
         auto ep = create_float_endpoint(client, "/a");
         const auto [status, _] = create_response_pair(client, dt);
         ep.endpoint.status_channel = status.key;
-        const auto err = build_readers(client, {ep.endpoint}).second;
+        const auto err = build_endpoints(client, {ep.endpoint}).second;
         ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
         EXPECT_EQ(
             err.data(),
@@ -2543,7 +2936,7 @@ TEST(HTTPReadTask, BuildReadersRejectsResponseChannelOfWrongType) {
         auto ep = create_float_endpoint(client, "/a");
         const auto [header, _] = create_response_pair(client, dt);
         ep.endpoint.response_headers = {{.name = "X-Mode", .channel = header.key}};
-        const auto err = build_readers(client, {ep.endpoint}).second;
+        const auto err = build_endpoints(client, {ep.endpoint}).second;
         ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
         EXPECT_EQ(
             err.data(),
@@ -2555,12 +2948,12 @@ TEST(HTTPReadTask, BuildReadersRejectsResponseChannelOfWrongType) {
 }
 
 /// @brief it should reject a header channel that is an index channel.
-TEST(HTTPReadTask, BuildReadersRejectsIndexHeaderChannel) {
+TEST(HTTPReadTask, BuildEndpointsRejectsIndexHeaderChannel) {
     const auto client = new_test_client();
     auto ep = create_float_endpoint(client, "/a");
     const auto [_, idx] = create_response_pair(client, x::telem::INT32_T);
     ep.endpoint.response_headers = {{.name = "X-Time", .channel = idx.key}};
-    const auto err = build_readers(client, {ep.endpoint}).second;
+    const auto err = build_endpoints(client, {ep.endpoint}).second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     EXPECT_EQ(
         err.data(),
@@ -2570,14 +2963,14 @@ TEST(HTTPReadTask, BuildReadersRejectsIndexHeaderChannel) {
 }
 
 /// @brief it should reject a header channel that another endpoint also writes.
-TEST(HTTPReadTask, BuildReadersRejectsHeaderChannelOfTwoEndpoints) {
+TEST(HTTPReadTask, BuildEndpointsRejectsHeaderChannelOfTwoEndpoints) {
     const auto client = new_test_client();
-    auto a = create_response_endpoint("/a");
-    auto b = create_response_endpoint("/b");
+    auto a = create_response_endpoint(client, "/a");
+    auto b = create_response_endpoint(client, "/b");
     const auto [mode, _] = create_response_pair(client, x::telem::STRING_T);
     a.endpoint.response_headers = {{.name = "X-Mode", .channel = mode.key}};
     b.endpoint.response_headers = {{.name = "X-Mode", .channel = mode.key}};
-    const auto err = build_readers(client, {a.endpoint, b.endpoint}).second;
+    const auto err = build_endpoints(client, {a.endpoint, b.endpoint}).second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     EXPECT_EQ(
         err.data(),
@@ -2587,10 +2980,10 @@ TEST(HTTPReadTask, BuildReadersRejectsHeaderChannelOfTwoEndpoints) {
 
 /// @brief it should reject two endpoints whose response channels share one index
 /// channel, since each would write it with its own arrival time.
-TEST(HTTPReadTask, BuildReadersRejectsResponseIndexOfTwoEndpoints) {
+TEST(HTTPReadTask, BuildEndpointsRejectsResponseIndexOfTwoEndpoints) {
     const auto client = new_test_client();
-    auto a = create_response_endpoint("/a");
-    auto b = create_response_endpoint("/b");
+    auto a = create_response_endpoint(client, "/a");
+    auto b = create_response_endpoint(client, "/b");
     const auto [status_a, idx] = create_response_pair(client, x::telem::INT32_T);
     const auto status_b = create_indexed_channel(
         client,
@@ -2600,7 +2993,7 @@ TEST(HTTPReadTask, BuildReadersRejectsResponseIndexOfTwoEndpoints) {
     );
     a.endpoint.status_channel = status_a.key;
     b.endpoint.status_channel = status_b.key;
-    const auto err = build_readers(client, {a.endpoint, b.endpoint}).second;
+    const auto err = build_endpoints(client, {a.endpoint, b.endpoint}).second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     EXPECT_EQ(
         err.data(),
@@ -2619,7 +3012,7 @@ TEST(HTTPReadTask, StatusChannelRecoversAfterFailure) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
-    auto ep = create_response_endpoint("/a");
+    auto ep = create_response_endpoint(client, "/a");
     const auto [status, idx] = create_response_pair(client, x::telem::INT32_T);
     ep.endpoint.status_channel = status.key;
     auto [source, _] = make_source(client, create_config({ep}), server.base_url());
@@ -2676,18 +3069,25 @@ TEST(HTTPReadTask, ReadTaskWritesStatusOfFailedPoll) {
 
 /// @brief it should name the other endpoint, not this one, when two endpoints with the
 /// same method and path share the index of their response channels.
-TEST(HTTPReadTask, BuildReadersNamesOtherEndpointOfSameName) {
+TEST(HTTPReadTask, BuildEndpointsNamesOtherEndpointOfSameName) {
     const auto client = new_test_client();
-    auto a = create_response_endpoint("/status");
-    auto b = create_response_endpoint("/status");
-    a.endpoint.query_params = {{.parameter = "unit", .value = "1"}};
-    b.endpoint.query_params = {{.parameter = "unit", .value = "2"}};
+    const auto create = [&client](const std::string &unit) {
+        return create_response_endpoint(
+            client,
+            "/status",
+            {.parameters = {
+                 parameter("unit", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY, unit)
+             }}
+        );
+    };
+    auto a = create("1");
+    auto b = create("2");
     const auto [mode, idx] = create_response_pair(client, x::telem::STRING_T);
     const auto
         status = create_indexed_channel(client, "response", x::telem::INT32_T, idx.key);
     a.endpoint.response_headers = {{.name = "X-Mode", .channel = mode.key}};
     b.endpoint.status_channel = status.key;
-    const auto err = build_readers(client, {a.endpoint, b.endpoint}).second;
+    const auto err = build_endpoints(client, {a.endpoint, b.endpoint}).second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     EXPECT_EQ(
         err.data(),
@@ -2785,7 +3185,7 @@ TEST(HTTPReadTask, SkippedHeaderWithNoIndexKeepsOtherChannels) {
     const auto client = new_test_client();
     for (const std::string path: {"/missing", "/text"}) {
         SCOPED_TRACE(path);
-        auto ep = create_response_endpoint(path);
+        auto ep = create_response_endpoint(client, path);
         const auto status = create_stored_channel(client, x::telem::INT32_T);
         const auto level = create_stored_channel(client, x::telem::FLOAT64_T);
         const auto mode = create_stored_channel(client, x::telem::STRING_T);
@@ -2819,7 +3219,7 @@ TEST(HTTPReadTask, SkippedVirtualHeaderKeepsGroup) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
-    auto ep = create_response_endpoint("/a");
+    auto ep = create_response_endpoint(client, "/a");
     const auto status = create_stored_channel(client, x::telem::INT32_T);
     const auto mode = create_virtual_channel(client, x::telem::STRING_T);
     ep.endpoint.status_channel = status.key;
@@ -2931,7 +3331,7 @@ TEST(HTTPReadTask, StoresResponseChannelsWithNoIndex) {
         );
         ASSERT_NIL(server.start());
         x::defer::defer stop_server([&server] { server.stop(); });
-        auto ep = create_response_endpoint("/a");
+        auto ep = create_response_endpoint(*client, "/a");
         const auto status = create_stored_channel(*client, x::telem::INT32_T);
         const auto level = create_stored_channel(*client, x::telem::FLOAT64_T);
         ep.endpoint.status_channel = status.key;
@@ -2956,7 +3356,7 @@ TEST(HTTPReadTask, StoresStatusOfFailedPollWithMissingHeader) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto ep = create_response_endpoint("/a");
+    auto ep = create_response_endpoint(*client, "/a");
     const auto status = create_stored_channel(*client, x::telem::INT32_T);
     const auto level = create_stored_channel(*client, x::telem::FLOAT64_T);
     ep.endpoint.status_channel = status.key;

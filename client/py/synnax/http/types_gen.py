@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 
 from synnax import channel as channel_, icd as icd_, task
 from synnax.http import server
-from x import http, telem
+from x import telem
 
 
 class ResponseHeader(BaseModel):
@@ -41,26 +41,15 @@ class WriteEndpoint(BaseModel):
     Attributes:
         key: Uniquely identifies the endpoint within the task.
         disabled: Is true when the endpoint is excluded from the task.
-        method: Is the HTTP method used to send the request.
-        idempotent: Is true when a command sent twice has the same effect as one, so the
-            task may send it again after the device may have run it. A PUT or DELETE
-            endpoint is idempotent whatever this value is.
-        path: Is the URL path appended to the device's base URL.
-        headers: Contains additional headers merged into the request.
-        query_params: Contains query parameters appended to the request URL.
         icd: Is the key of the ICD that holds the message of the endpoint. Absent when
             the endpoint sends no message.
-        message: Is the message whose document is the request body. A command on any
-            bound channel sends one request.
+        message: Is the message of the ICD that the task sends as the request, with the
+            values of its parameters and fields. A command on any bound channel sends
+            one request.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
     disabled: bool = False
-    method: http.Method = "POST"
-    idempotent: bool = False
-    path: http.Path = ""
-    headers: list[http.Header] = Field(default_factory=list)
-    query_params: list[http.QueryParam] = Field(default_factory=list)
     icd: icd_.Key | None = None
     message: icd_.WriteMessage | None = None
 
@@ -83,14 +72,12 @@ class ReadEndpoint(BaseModel):
     Attributes:
         key: Uniquely identifies the endpoint within the task.
         disabled: Is true when the endpoint is excluded from the task.
-        method: Is the HTTP method used to poll the endpoint.
-        path: Is the URL path appended to the device's base URL.
-        headers: Contains additional headers merged into the request.
-        query_params: Contains query parameters appended to the request URL.
-        body: Is a static body sent with each request. Empty sends no body.
-        icd: Is the key of the ICD that holds the messages of the endpoint. Absent when
-            the endpoint reads no messages.
-        messages: Are the messages that the response body is read as.
+        icd: Is the key of the ICD that holds the request and the replies of the
+            endpoint. Absent when the endpoint has no request.
+        request: Is the message of the ICD that the task sends as the request, with the
+            values of its parameters and fields. Absent while the endpoint is a draft.
+        messages: Are the replies of the request that the task reads the response body
+            as.
         status_channel: Is the channel that the status code of each response is written
             to, as a number of the data type of the channel. Absent writes no status
             code.
@@ -99,12 +86,8 @@ class ReadEndpoint(BaseModel):
 
     key: str = Field(default_factory=lambda: str(uuid4()))
     disabled: bool = False
-    method: http.Method = "GET"
-    path: http.Path = ""
-    headers: list[http.Header] = Field(default_factory=list)
-    query_params: list[http.QueryParam] = Field(default_factory=list)
-    body: str = ""
     icd: icd_.Key | None = None
+    request: icd_.WriteMessage | None = None
     messages: list[icd_.ReadMessage] = Field(default_factory=list)
     status_channel: channel_.Key | None = Field(default=None, ge=1, le=4294967295)
     response_headers: list[ResponseHeader] = Field(default_factory=list)

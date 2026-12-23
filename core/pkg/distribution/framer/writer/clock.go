@@ -649,7 +649,8 @@ func (c *clockWriter) explain(fr cesium.Frame, err error) error {
 // clock, or that lacked control of it when the write read control, is refused as skip
 // refuses a take in Cesium. A session that only persists syncs the writers of the clock
 // first. Once the clock is taken, a session that only persists adds its writer to the
-// own writers of the clock. A write that returns no error and no series of the clock
+// own writers of the clock. A write that is late leaves the clock as it was, and a
+// later write takes it. A write that returns no error and no series of the clock
 // breaks the take, and takeClock returns an error. The caller holds the entry's lock to
 // write.
 func (c *clockWriter) takeClock(
@@ -668,7 +669,9 @@ func (c *clockWriter) takeClock(
 		}
 	}
 	written, skipped, err := c.own.Write(ctx, fr, skip)
-	if err != nil {
+	if _, late := errors.AsType[cesium.LateError](err); late {
+		return written, skipped, err
+	} else if err != nil {
 		// A failed write can keep the claim of the clock, which the next leader needs
 		// at the close of the session.
 		err = errors.Join(err, c.own.Close(ctx))

@@ -871,7 +871,7 @@ func lessThanRefines(t resolution.Type, table *resolution.Table) string {
 		name := FieldName(f.Name)
 		fmt.Fprintf(
 			&b,
-			".refine((v) => v.%s < v.%s, { path: [%q], message: %s })",
+			".refine((v) => v.%s < v.%s, { path: [%q], error: %s })",
 			name, FieldName(lt.Field), name, strconv.Quote(message),
 		)
 	}
@@ -896,7 +896,7 @@ func samplesPerReadRefine(t resolution.Type) string {
 	sampleRate, streamRate := FieldName(rule.SampleRate), FieldName(rule.StreamRate)
 	return fmt.Sprintf(
 		".refine((v) => v.%s <= 0 || Math.floor(v.%s / v.%s) * "+
-			"Math.max(%s.length, 1) <= %d, { path: [%q], message: %s })",
+			"Math.max(%s.length, 1) <= %d, { path: [%q], error: %s })",
 		streamRate, sampleRate, streamRate, items, rule.Max, sampleRate,
 		strconv.Quote(rule.Message()),
 	)
@@ -1382,6 +1382,11 @@ func isArrayTypeRef(r resolution.TypeRef) bool {
 // renders as a tuple.
 func isListTypeRef(r resolution.TypeRef) bool {
 	return isArrayTypeRef(r) && r.ArraySize == nil
+}
+
+// isSensitive reports whether the values of field must not show in a parse error.
+func isSensitive(field resolution.Field) bool {
+	return hasTSExpression(field, "sensitive", "no_sensitive")
 }
 
 func hasPreserveCase(field resolution.Field) bool {
@@ -2278,32 +2283,33 @@ func (p *Plugin) processField(
 		fd.ZodType = fmt.Sprintf("%s.pick({ %s: true })", fd.ZodType, camel)
 		fd.TSType = fmt.Sprintf("Pick<%s, %q>", fd.TSType, camel)
 	}
-	// A type-param field takes its case markers on the fallback alone, before an
+	// A type-param field takes its marks on the fallback alone, before an
 	// optional wrap covers the caller's schema too.
 	clears := data.patched.clears(field, parentType)
 	if field.Type.IsTypeParam() {
-		wrapCase(&fd, field, data)
+		wrapMarks(&fd, field, data)
 		p.wrapCollection(&fd, field, clears, table, data)
 	} else {
 		p.wrapCollection(&fd, field, clears, table, data)
-		wrapCase(&fd, field, data)
+		wrapMarks(&fd, field, data)
 	}
 	return fd
 }
 
-// wrapCase applies the case markers of field to the fallback of fd's schema.
-func wrapCase(fd *fieldData, field resolution.Field, data *templateData) {
+// wrapMarks applies the schema marks of field to the fallback of fd's schema.
+func wrapMarks(fd *fieldData, field resolution.Field, data *templateData) {
 	for _, m := range []struct {
-		on     bool
-		format string
+		on          bool
+		pkg, format string
 	}{
-		{hasPreserveCase(field), "caseconv.preserveCase(%s)"},
-		{hasPreserveKeys(field), "caseconv.preserveKeys(%s)"},
+		{hasPreserveCase(field), "caseconv", "caseconv.preserveCase(%s)"},
+		{hasPreserveKeys(field), "caseconv", "caseconv.preserveKeys(%s)"},
+		{isSensitive(field), "zod", "zod.sensitive(%s)"},
 	} {
 		if !m.on {
 			continue
 		}
-		addXImport(data, xImport{name: "caseconv", submodule: "caseconv"})
+		addXImport(data, xImport{name: m.pkg, submodule: m.pkg})
 		param, fallback := splitTypeParam(fd.ZodType)
 		fd.ZodType = param + fmt.Sprintf(m.format, fallback)
 	}

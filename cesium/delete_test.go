@@ -527,7 +527,12 @@ var _ = Describe("Delete", func() {
 					)
 				})
 			})
-
+		})
+		// The specs below share one DB, so they stay out of the scope of the BeforeEach
+		// that opens a DB for each spec.
+		Context("FS: "+fsName, func() {
+			// chs holds the channel of each key that a spec writes.
+			var chs []testutil.Channel
 			Describe("Delete chunks", Ordered, func() {
 				var db *cesium.DB
 				BeforeAll(func(ctx SpecContext) {
@@ -893,10 +898,10 @@ var _ = Describe("Delete", func() {
 							basic1S = frame.Get(basic1)
 							Expect(basic1S.Series).To(HaveLen(1))
 							Expect(
-								basic1S.TimeRange().End,
+								TimeRangeOf(basic1S).End,
 							).To(Equal(10*telem.SecondTS + 1))
 							Expect(
-								basic1S.Data(),
+								DataOf(basic1S),
 							).To(Equal(telem.NewSeriesV[int64](100).Data))
 
 							By("Asserting that writes are still successful")

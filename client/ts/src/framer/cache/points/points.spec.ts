@@ -21,7 +21,7 @@ import {
   TimeStamp,
   type Window,
 } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { channel } from "@/channel";
 import type { framer } from "@/framer";
@@ -921,7 +921,7 @@ describe("Points", () => {
         const leftRange = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile: left });
         stalled = true;
         // The block gives way to history once the commit point passes it.
-        const committed = leftRange.end.add(cacheReader.COMMIT_MARGIN);
+        const committed = leftRange.end.add(cacheReader.CALCULATION_COMMIT_MARGIN);
         while (!core.now().after(committed)) {
           core.advance(TimeSpan.milliseconds(500));
           await sleep.sleep(TimeSpan.milliseconds(5));
@@ -931,7 +931,7 @@ describe("Points", () => {
           .toBe(true);
         expect(store.raw(calc.key, left).covers(leftRange)).toBe(false);
         // The window reaches 30 s back, into the block that refills.
-        const reach = leftRange.end.sub(TimeSpan.seconds(25));
+        const reach = leftRange.end.sub(TimeSpan.seconds(20));
         const firstDrawn = (): TimeStamp =>
           points
             .value()
@@ -967,8 +967,8 @@ describe("Points", () => {
     it("should give history a calculation's samples that a catch-up read trusted past the commit point", async () => {
       const tile = cacheBlock.rawTile(START.add(TimeSpan.minutes(10)));
       const { end } = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile });
-      // The catch-up read fills the last 1.5 s of the block, from the commit point to
-      // the clock, and the stream writes none of the block.
+      // The catch-up read fills the block up to the clock, past the commit point, and
+      // the stream writes none of the block.
       const core = new SyntheticCore({
         rate: Rate.hz(100),
         start: START,
@@ -998,7 +998,7 @@ describe("Points", () => {
         core.pause([calc.key], TimeSpan.milliseconds(500));
         // An input that arrives late changes the history of the trusted samples.
         core.rewrite(calc.key, trusted, 1000);
-        while (!core.now().after(end.add(cacheReader.COMMIT_MARGIN))) {
+        while (!core.now().after(end.add(cacheReader.CALCULATION_COMMIT_MARGIN))) {
           core.advance(TimeSpan.milliseconds(500));
           await sleep.sleep(TimeSpan.milliseconds(5));
         }
@@ -1730,6 +1730,71 @@ describe("Points", () => {
       }
     });
 
+    // Refuses the time of each tile that starts before end. The other tiles land last.
+    const refuseBefore =
+      (core: SyntheticCore, end: TimeStamp): cacheReader.Remote =>
+      async (tr, keys, reduction) => {
+        const frame = await core.readTimed(tr, keys, reduction);
+        if (reduction == null) return frame;
+        if (!tr.start.before(end)) await sleep.sleep(TimeSpan.milliseconds(20));
+        else
+          vi.spyOn(frame, "time").mockImplementation(() => {
+            throw new AccessDeniedError("no access to the time");
+          });
+        return frame;
+      };
+
+    it("should give the refusal of any tile's time, whichever lands last", async () => {
+      const core = createCore();
+      const middle = START.add(TimeSpan.minutes(4));
+      const { subscribe, close } = createPoints(core, refuseBefore(core, middle));
+      const points = subscribe(core.data[0].key, staticWindow(home), TILED);
+      try {
+        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
+        expect(points.value().series.series.length).toBeGreaterThan(1);
+        expect(points.value().timeStatus).toMatchObject({
+          variant: "error",
+          description: expect.stringContaining("no access to the time"),
+        });
+      } finally {
+        await close();
+      }
+    });
+
+    it("should keep the refusal of a tile's time while the stream grows", async () => {
+      const core = createCore();
+      const { store, joins, subscribe, close } = createPoints(
+        core,
+        refuseBefore(core, core.now()),
+      );
+      const { key } = core.data[0];
+      const window = dynamicWindow(TimeSpan.minutes(9));
+      // The index joins first, so the data's buffer starts inside the index's buffer.
+      subscribe(core.index.key, window, TILED);
+      try {
+        await expect.poll(() => joins.joined(core.index.key), POLL).toBe(true);
+        core.advance(TimeSpan.milliseconds(100));
+        const points = subscribe(key, window, TILED);
+        await expect.poll(() => joins.joined(key), POLL).toBe(true);
+        core.advance(TimeSpan.milliseconds(100));
+        const servesBuffer = (): boolean =>
+          points.value().series.series.at(-1) === leadingOf(store, key);
+        await expect.poll(servesBuffer, POLL).toBe(true);
+        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
+        const before = points.value();
+        expect(before.timeStatus?.variant).toBe("error");
+        core.advance(TimeSpan.milliseconds(100));
+        await expect
+          .poll(() => points.value().end?.after(before.end!), POLL)
+          .toBe(true);
+        // The snapshot grew in place, with no rebuild.
+        expect(points.value().series).toBe(before.series);
+        expect(points.value().timeStatus).toBe(before.timeStatus);
+      } finally {
+        await close();
+      }
+    });
+
     it("should give a waiting join's held samples their stamps", async () => {
       const core = createCore();
       const { promise: gate, resolve: release } = Promise.withResolvers<void>();
@@ -1782,7 +1847,7 @@ describe("Points", () => {
           expect(s.clock).toBe(core.index.key);
           expect(pairs(key, s, time!.series[i])).toBe(true);
         });
-        expect(Number(time!.series.at(-1)!.at(-1) as bigint)).toBe(
+        expect(Number(time!.series.at(-1)!.at(-1))).toBe(
           Number(core.now().valueOf() - PERIOD),
         );
       } finally {

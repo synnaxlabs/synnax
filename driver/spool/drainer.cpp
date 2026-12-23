@@ -92,27 +92,34 @@ keep_channels(const Header &header, const Reader &reader, x::telem::Frame &fr) {
 
 std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> read_samples(
     const synnax::framer::Client &client,
-    const std::uint32_t index,
+    const std::uint32_t channel,
     const x::telem::TimeRange bounds,
     const std::shared_ptr<freighter::Canceler> &canceler
 ) {
     auto [iter, err] = client.open_iterator(
-        {.channels = {index}, .bounds = bounds},
+        {.channels = {channel}, .bounds = bounds},
         canceler
     );
     if (err) return {{}, err};
     std::vector<x::telem::Timestamp> samples;
+    const auto add = [&samples](const x::telem::Series &series) {
+        for (std::size_t j = 0; j < series.size(); j++)
+            samples.emplace_back(series.at<std::int64_t>(static_cast<int>(j)));
+    };
     auto [ok, s_err] = iter.seek_ge(bounds.start);
     while (!s_err && ok) {
         auto [read, n_err] = iter.next();
         s_err = n_err;
         if (!read || s_err) break;
-        for (std::size_t i = 0; i < iter.value.size(); i++) {
-            if (iter.value.channels->at(i) != index) continue;
-            const auto &series = iter.value.series->at(i);
-            for (std::size_t j = 0; j < series.size(); j++)
-                samples.emplace_back(series.at<std::int64_t>(static_cast<int>(j)));
+        // The Core sends the times of a data channel beside its series. An index
+        // channel is its own time.
+        if (iter.value.times != nullptr && !iter.value.times->empty()) {
+            for (const auto &t: *iter.value.times)
+                add(t.series);
+            continue;
         }
+        for (std::size_t i = 0; i < iter.value.size(); i++)
+            if (iter.value.channels->at(i) == channel) add(iter.value.series->at(i));
     }
     const auto c_err = iter.close();
     if (s_err) return {{}, s_err};
@@ -121,9 +128,7 @@ std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> read_samples(
     return {std::move(samples), x::errors::NIL};
 }
 
-std::pair<std::vector<std::vector<std::uint32_t>>, x::errors::Error>
-Drainer::group_indexes(const Header &header) const {
-    if (header.time_groups.empty()) return {{}, x::errors::NIL};
+x::errors::Error Drainer::find_indexes(const Header &header) const {
     std::vector<std::uint32_t> unknown;
     for (const auto key: header.channels)
         if (!this->index_of.contains(key)) unknown.push_back(key);
@@ -133,10 +138,17 @@ Drainer::group_indexes(const Header &header) const {
             {},
             this->canceler
         );
-        if (err) return {{}, err};
+        if (err) return err;
         for (const auto &ch: found)
             this->index_of[ch.key] = ch.is_index ? ch.key : ch.index;
     }
+    return x::errors::NIL;
+}
+
+std::pair<std::vector<std::vector<std::uint32_t>>, x::errors::Error>
+Drainer::group_indexes(const Header &header) const {
+    if (header.time_groups.empty()) return {{}, x::errors::NIL};
+    if (const auto err = this->find_indexes(header)) return {{}, err};
     return {
         spool::group_indexes(
             header.time_groups,
@@ -387,81 +399,33 @@ std::pair<std::vector<bool>, x::errors::Error> Drainer::stored_frames(
     const std::size_t from,
     const std::size_t to
 ) const {
-    std::vector<bool> stored(to - from, false);
-    // The first time of each group of each frame, with the index that holds it.
-    std::vector<std::vector<std::pair<std::uint32_t, std::int64_t>>> times(to - from);
-    std::map<std::uint32_t, x::telem::TimeRange> bounds;
-    std::optional<std::vector<std::vector<std::uint32_t>>> groups;
-    const auto map = group_map(reader.header, header);
-    const auto first_of =
-        [](const x::telem::Series &series) -> std::optional<std::int64_t> {
-        if (series.empty() || series.data_type() != x::telem::TIMESTAMP_T)
-            return std::nullopt;
-        return series.at<std::int64_t>(0);
-    };
+    if (!header.time_groups.empty())
+        if (const auto err = this->find_indexes(header)) return {{}, err};
+    // The Core has no data on the channels that prune removed from header.
+    const std::set<std::uint32_t> kept(header.channels.begin(), header.channels.end());
+    std::vector<std::vector<ChannelTime>> times;
+    times.reserve(to - from);
     for (std::size_t i = from; i < to; i++) {
-        const auto &fr = frames[i];
-        auto &at = times[i - from];
-        bool known = true;
-        for (std::size_t j = 0; j < fr.size(); j++) {
-            const auto key = fr.channels->at(j);
-            const auto pos = static_cast<std::size_t>(
-                std::ranges::find(header.channels, key) - header.channels.begin()
+        auto &at = times.emplace_back(frame_times(reader.header, frames[i]));
+        std::erase_if(at, [&kept](const ChannelTime &t) {
+            return !kept.contains(t.channel);
+        });
+    }
+    return held_frames(
+        std::move(times),
+        [this](const std::uint32_t key) -> std::uint32_t {
+            const auto it = this->index_of.find(key);
+            return it == this->index_of.end() ? 0 : it->second;
+        },
+        [this](const std::uint32_t channel, const x::telem::TimeRange bounds) {
+            return read_samples(
+                this->cfg.client->telem,
+                channel,
+                bounds,
+                this->canceler
             );
-            if (pos >= header.indexes.size() || header.indexes[pos] != key) continue;
-            if (const auto t = first_of(fr.series->at(j))) at.emplace_back(key, *t);
         }
-        // A writer of the drainer stores the time of a group under its indexes.
-        if (fr.times != nullptr)
-            for (const auto &t: *fr.times) {
-                const auto g = t.group < map.size() ? map[t.group] : x::telem::NO_GROUP;
-                const auto first = first_of(t.series);
-                if (g == x::telem::NO_GROUP || !first) continue;
-                if (!groups) {
-                    auto [found, err] = this->group_indexes(header);
-                    if (err) return {{}, err};
-                    groups = std::move(found);
-                }
-                if (g >= groups->size() || groups->at(g).empty()) {
-                    known = false;
-                    break;
-                }
-                for (const auto index: groups->at(g))
-                    at.emplace_back(index, *first);
-            }
-        if (!known) at.clear();
-        for (const auto &[index, t]: at) {
-            const x::telem::TimeRange span{
-                x::telem::Timestamp(t),
-                x::telem::Timestamp(t + 1)
-            };
-            const auto [it, added] = bounds.try_emplace(index, span);
-            if (added) continue;
-            it->second.start = std::min(it->second.start, span.start);
-            it->second.end = std::max(it->second.end, span.end);
-        }
-    }
-    std::map<std::uint32_t, std::vector<x::telem::Timestamp>> samples;
-    for (const auto &[index, range]: bounds) {
-        auto [found, err] = read_samples(
-            this->cfg.client->telem,
-            index,
-            range,
-            this->canceler
-        );
-        if (err) return {{}, err};
-        samples[index] = std::move(found);
-    }
-    for (std::size_t i = 0; i < times.size(); i++)
-        stored[i] = !times[i].empty() &&
-                    std::ranges::all_of(times[i], [&](const auto &index_time) {
-                        const auto &[index, t] = index_time;
-                        return std::ranges::binary_search(
-                            samples[index],
-                            x::telem::Timestamp(t)
-                        );
-                    });
-    return {std::move(stored), x::errors::NIL};
+    );
 }
 
 x::errors::Error Drainer::write_frames(

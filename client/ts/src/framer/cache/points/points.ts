@@ -30,7 +30,7 @@ import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import type { join } from "@/framer/cache/join";
 import { Neighbor, type Sample } from "@/framer/cache/points/neighbor";
-import { reader as cacheReader } from "@/framer/cache/reader";
+import type { reader as cacheReader } from "@/framer/cache/reader";
 import { LOADING, READ_FAILED, SUCCESS } from "@/framer/cache/status";
 import { store as cacheStore } from "@/framer/cache/store";
 import type { streamer as cacheStreamer } from "@/framer/cache/streamer";
@@ -63,6 +63,8 @@ interface Held extends cacheTile.Result {
   block?: cacheBlock.Block;
   // True once a history change named the tile. It draws until it reads again.
   stale: boolean;
+  // The refusal of the tile's time, when the caller may not read it.
+  timeStatus?: status.Status;
 }
 
 interface Memo {
@@ -232,7 +234,7 @@ export class Points {
   // it.
   private get streaming(): boolean {
     if (this.dynamic) return true;
-    return this.home().end.after(this.props.now().sub(cacheReader.COMMIT_MARGIN));
+    return this.home().end.after(this.props.store.commitPoint(this.key));
   }
 
   /**
@@ -293,14 +295,14 @@ export class Points {
     // The rebuild cuts the stream's buffer at a static window's end.
     if (!this.dynamic && end?.after(this.home().end)) return this.rebuild(now);
     this.grown = false;
-    const { series, streaming, stretches } = memo.snapshot;
+    const { series } = memo.snapshot;
     let { time } = memo.snapshot;
     if (memo.times != null && memo.growing >= 0) {
       const grew = this.rawTime(series.series[memo.growing]);
       memo.times = grew == null ? undefined : memo.times.with(memo.growing, grew);
       time = memo.times == null ? undefined : new MultiSeries(memo.times);
     }
-    memo.snapshot = { series, time, stretches, status, end, streaming };
+    memo.snapshot = { ...memo.snapshot, time, status, end };
     return memo.snapshot;
   }
 
@@ -355,6 +357,7 @@ export class Points {
     const snapshot = {
       series: new MultiSeries(series),
       time: times == null ? undefined : new MultiSeries(times),
+      timeStatus: tiles.find((t) => t.timeStatus != null)?.timeStatus,
       stretches: this.stretches(tiled, raw, tail),
       status: this.status(),
       end: this.end(tailSeries),
@@ -423,8 +426,9 @@ export class Points {
   // Returns when the clock next moves the window across a grid edge that changes its
   // raw blocks, its tiles, or the commit point.
   private edgeAfter(now: TimeStamp, home: TimeRange): bigint {
-    const margin = cacheReader.COMMIT_MARGIN.valueOf();
-    const committed = now.sub(cacheReader.COMMIT_MARGIN);
+    const commitMargin = this.props.store.commitMargin(this.key);
+    const margin = commitMargin.valueOf();
+    const committed = now.sub(commitMargin);
     let until = nextEdge(now, cacheBlock.RAW_LEVEL);
     const commit = nextEdge(committed, cacheBlock.RAW_LEVEL) + margin;
     if (commit < until) until = commit;
@@ -622,7 +626,7 @@ export class Points {
   // of a static window once the end commits. Raw samples never start before the floor
   // of the store.
   private rawFrom(home: TimeRange): TimeStamp {
-    const committed = this.props.now().sub(cacheReader.COMMIT_MARGIN);
+    const committed = this.props.store.commitPoint(this.key);
     if (!this.dynamic && !home.end.after(committed)) return home.end;
     const floor = this.floor()?.start ?? TimeStamp.MIN;
     const level = grid.level(home);
@@ -902,7 +906,11 @@ export class Points {
         const block = cacheTile.isCut(spec)
           ? undefined
           : store.get(cacheTile.storeKey(spec));
-        this.held.set(key, { spec, ...result, block, stale: false });
+        const timeStatus =
+          result.denial == null
+            ? undefined
+            : status.fromException(result.denial, READ_FAILED);
+        this.held.set(key, { spec, ...result, block, stale: false, timeStatus });
         this.tileBreaker.reset();
         this.readFailure = null;
         this.changed();
@@ -956,7 +964,7 @@ export class Points {
     const stored = new TimeRange(TimeStamp.max(tr.start, kept), tr.end);
     // A waiting join's catch-up read fills the blocks from its first held sample on.
     const joinFrom = this.streaming
-      ? this.props.joins.catchUpFrom(this.key, now.sub(cacheReader.COMMIT_MARGIN))
+      ? this.props.joins.catchUpFrom(this.key, now)
       : Infinity;
     const current = cacheBlock.rawTile(now);
     const blocks: cacheBlock.Raw[] = [];

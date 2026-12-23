@@ -162,8 +162,11 @@ public:
     void drop_waiting(const x::telem::Frame &fr, x::telem::Frame *taken = nullptr);
 
     /// @brief keeps the last good command of each field in fr and sends nothing.
-    /// @returns the commands that it dropped, with no error.
-    [[nodiscard]] Result keep(const x::telem::Frame &fr);
+    /// @param closed the error of the transport that sends the payloads, or NIL while
+    /// it is open. With an error, each field keeps the command it had before fr.
+    /// @returns the commands that it dropped, and closed when fr has a good command.
+    [[nodiscard]] Result
+    keep(const x::telem::Frame &fr, const x::errors::Error &closed = x::errors::NIL);
 
     /// @brief returns a copy of the last good command of each field.
     [[nodiscard]] Fields fields() const;
@@ -195,5 +198,32 @@ public:
     /// @brief returns the format of the message that the writer encodes, as one of
     /// x::payload::FORMAT_JSON, FORMAT_TEXT, and FORMAT_BINARY.
     [[nodiscard]] std::string format() const;
+};
+
+/// @brief Request encodes the message of an ICD that a read task sends as a request,
+/// from the values of its value bindings and the defaults of its other fields. Each
+/// encode makes the generated defaults again, so a timestamp field with a now default
+/// or a UUID field with a random default sends a new value each time. It is not safe
+/// for concurrent use.
+class Request {
+    std::variant<codec::BinaryEncoder, codec::TextEncoder, codec::JSONEncoder> encoder;
+
+public:
+    /// @brief creates the Request of the message of ic that wm sends, and encodes it
+    /// once to check it.
+    /// @param enumerations the enumerations that the fields of ic link.
+    /// @returns CONFIGURATION_ERROR when ic has no message that wm names, wm puts a
+    /// field on a channel, a value binding names no field, a field has two bindings, a
+    /// value is not of its field's kind, a value decodes outside the min and max of its
+    /// field, a field has no value and no default, or the encoder refuses the message.
+    static std::pair<Request, x::errors::Error> create(
+        const synnax::icd::WriteMessage &wm,
+        const synnax::icd::ICD &ic,
+        const codec::Enumerations &enumerations
+    );
+
+    /// @brief encodes the message into payload, in place of what payload holds.
+    /// @returns the error of the encoder.
+    [[nodiscard]] x::errors::Error encode(std::vector<std::uint8_t> &payload);
 };
 }

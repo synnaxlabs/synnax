@@ -33,9 +33,12 @@ export const spacingLayoutOf = (
   el.querySelectorAll(LABEL_SLOT).forEach((slot) => {
     // A selected symbol shows empty label slots, which take space but draw nothing.
     if (slot.childElementCount === 0) return;
-    const slotRect = slot.getBoundingClientRect();
-    top = Math.min(top, slotRect.top);
-    bottom = Math.max(bottom, slotRect.bottom);
+    // A nudged item leaves its slot.
+    [slot, ...slot.children].forEach((item) => {
+      const itemRect = item.getBoundingClientRect();
+      top = Math.min(top, itemRect.top);
+      bottom = Math.max(bottom, itemRect.bottom);
+    });
   });
   const lift = (rect.top - top) / zoom;
   const handles = symbol.handles.map(

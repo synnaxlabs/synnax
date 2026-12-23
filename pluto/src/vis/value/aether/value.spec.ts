@@ -8,12 +8,21 @@
 // included in the file licenses/APL.txt.
 
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, notation, TimeSpan, xy } from "@synnaxlabs/x";
+import {
+  type bounds,
+  box,
+  color,
+  notation,
+  type text,
+  TimeSpan,
+  xy,
+} from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { telemTest } from "@/telem/aether/testutil";
 import { type ProviderOptions, renderAether } from "@/testutil/internal";
 import { diagram } from "@/vis/diagram/aether";
+import { fade } from "@/vis/fade/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { value } from "@/vis/value/aether";
 
@@ -100,6 +109,13 @@ const fillRectArgs = (recorder: canvasTest.Recorder): number[] =>
   drawCalls(recorder, "fillRect")[0].args as number[];
 
 describe("value/aether/Value", () => {
+  it("should draw at the strength of a faded part", () => {
+    const { recorder, draw } = setup({ value: "12.50", state: { faded: true } });
+    draw();
+    const alphas = recorder.upper2d.calls.filter(({ op }) => op === "set:globalAlpha");
+    expect(alphas.map(({ args }) => args[0])).toContain(fade.STRENGTH);
+  });
+
   describe("schema", () => {
     it("should apply defaults for unspecified fields", () => {
       const parsed = value.Value.z.parse({ box: BOX });
@@ -431,7 +447,7 @@ describe("value/aether/Value", () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
 
-    const EDGE = Math.ceil(GLYPH_WIDTH + BASE);
+    const EDGE = 2 * BASE;
 
     // Shows a number the way a readout does, and returns where each text draws.
     const show = (
@@ -440,15 +456,21 @@ describe("value/aether/Value", () => {
       {
         notation: n = "standard",
         precision = 2,
-      }: { notation?: notation.Notation; precision?: number } = {},
+        level = "p",
+      }: {
+        notation?: notation.Notation;
+        precision?: number;
+        level?: text.Level;
+      } = {},
     ) => {
-      const text = (v: number): string => notation.stringifyNumber(v, precision, n);
+      const format = (v: number): string => notation.stringifyNumber(v, precision, n);
       const sample = telemTest.source<number>(initial);
       const s = setup({
-        value: text(initial),
+        value: format(initial),
         state: {
           notation: n,
           precision,
+          level,
           group: { ...group, sample: telemTest.numberSourceSpec(sample) },
         },
       });
@@ -463,7 +485,7 @@ describe("value/aether/Value", () => {
       };
       const set = (v: number) => {
         sample.setValue(v);
-        s.source.setValue(text(v));
+        s.source.setValue(format(v));
         return frame();
       };
       return { frame, set, recorder: s.recorder };
@@ -584,8 +606,10 @@ describe("value/aether/Value", () => {
 
     describe("no width", () => {
       it.each<[notation.Notation, number, number]>([
-        ["standard", 2, 7],
         ["standard", 0, 4],
+        ["standard", 1, 5],
+        ["standard", 2, 5],
+        ["standard", 4, 6],
         ["scientific", 2, 8],
         ["engineering", 1, 9],
       ])("should fit the format %s with %d decimals", (n, precision, characters) => {
@@ -598,7 +622,46 @@ describe("value/aether/Value", () => {
         const { groupWidth = NaN } = frame().state;
         const { shown, state } = set(1234567.89);
         expect(shown).toBe("1234567.89");
-        expect(state.groupWidth).toBe(groupWidth + 3 * GLYPH_WIDTH);
+        expect(state.groupWidth).toBe(groupWidth + 5 * GLYPH_WIDTH);
+      });
+
+      it.each<[string, bounds.Bounds, number, number]>([
+        ["the upper end", { lower: 0, upper: 100 }, 1, 5],
+        ["the lower end", { lower: -1000, upper: 10 }, 0, 4],
+        ["one digit", { lower: 0, upper: 1 }, 2, 4],
+      ])("should fit %s of a range", (_, range, precision, characters) => {
+        const { state } = show(0.5, { range }, { precision }).frame();
+        const edge = range.lower < 0 ? EDGE : 1.5 * BASE;
+        expect(state.groupWidth).toBe(characters * GLYPH_WIDTH + 2 * edge);
+      });
+
+      it("should hold an exponent that the ends of its range do not have", () => {
+        const range = { lower: 0, upper: 100 };
+        const { frame, set } = show(100, { range }, { notation: "scientific" });
+        const { groupWidth } = frame().state;
+        expect(set(0.001).state.groupWidth).toBe(groupWidth);
+      });
+
+      it.each<[text.Level, string, bounds.Bounds | undefined]>([
+        ["h1", "no range", undefined],
+        ["h4", "no range", undefined],
+        ["h1", "a range with negative numbers", { lower: -100, upper: 100 }],
+        ["h1", "a range with no negative number", { lower: 0, upper: 100 }],
+        ["h4", "a range with no negative number", { lower: 0, upper: 100 }],
+      ])(
+        "should keep the sign of a number in an %s host with %s",
+        (level, _, range) => {
+          const { frame, recorder } = show(-100, { range }, { level });
+          expect(frame().texts).toEqual(["-", "100.00"]);
+          // The glyph of the sign starts at least a pixel after its origin.
+          expect(fillTextAt(recorder, "-")?.x).toBeGreaterThan(-1);
+        },
+      );
+
+      it("should widen its host for a number outside its range", () => {
+        const { frame, set } = show(50, { range: { lower: 0, upper: 100 } });
+        const { groupWidth = NaN } = frame().state;
+        expect(set(12345).state.groupWidth).toBe(groupWidth + 2 * GLYPH_WIDTH);
       });
     });
   });

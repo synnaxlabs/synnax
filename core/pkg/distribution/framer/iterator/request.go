@@ -45,6 +45,9 @@ const (
 	CommandError
 	// CommandSetBounds sets the time bounds the iterator operates over.
 	CommandSetBounds
+	// CommandSeekKeyframe positions the iterator at the last keyframe at or before a
+	// timestamp.
+	CommandSeekKeyframe
 )
 
 // Request is a request to an Iterator.
@@ -53,7 +56,7 @@ type Request struct {
 	Keys channel.Keys `json:"keys"`
 	// Bounds should be set during calls to SetBounds.
 	Bounds telem.TimeRange `json:"bounds"`
-	// Stamp should be set during calls to SeekLE and SeekGE.
+	// Stamp should be set during calls to SeekLE, SeekGE, and SeekKeyframe.
 	Stamp telem.TimeStamp `json:"stamp"`
 	// Span should be set during calls to Next and Prev.
 	Span telem.TimeSpan `json:"span"`
@@ -65,6 +68,11 @@ type Request struct {
 	// API reads it, from the request that opens an iterator of the service layer, so
 	// this layer ignores it.
 	UntimedKeys channel.Keys `json:"untimed_keys"`
+	// Contiguous is true for a reader that uses the alignments of calculated samples
+	// only to pair the series of one frame with their times. The alignments then are
+	// not those of a live stream or of another read, so the reader never joins by them.
+	// As with UntimedKeys, only the API reads it.
+	Contiguous bool `json:"contiguous"`
 	// Command is the command to execute on the Iterator.
 	Command Command `json:"command"`
 }

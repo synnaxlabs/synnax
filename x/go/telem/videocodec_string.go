@@ -26,9 +26,9 @@ const _VideoCodec_name = "VideoCodecH264VideoCodecH265"
 var _VideoCodec_index = [...]uint8{0, 14, 28}
 
 func (i VideoCodec) String() string {
-	idx := int(i) - 1
-	if i < 1 || idx >= len(_VideoCodec_index)-1 {
+	if i < 1 || i > 2 {
 		return "VideoCodec(" + strconv.FormatInt(int64(i), 10) + ")"
 	}
+	idx := uint64(i) - 1
 	return _VideoCodec_name[_VideoCodec_index[idx]:_VideoCodec_index[idx+1]]
 }

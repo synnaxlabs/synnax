@@ -13,6 +13,9 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"image"
+	"image/png"
+	nethttp "net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -42,6 +45,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	oidctestutil "github.com/synnaxlabs/synnax/pkg/service/auth/oidc/testutil"
 	authv0 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/avatar"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -1030,6 +1034,7 @@ var _ = Describe("Layer", func() {
 				Expect(cfg.Endpoints).To(HaveLen(1))
 				ep := cfg.Endpoints[0]
 				Expect(ep.Messages).To(HaveLen(1))
+				Expect(ep.Request).ToNot(BeNil())
 				return ep
 			}
 			ep := read(key)
@@ -1039,9 +1044,17 @@ var _ = Describe("Layer", func() {
 				Entry(&ic).
 				Exec(ctx, db)).To(Succeed())
 			Expect(ic.Name).To(Equal("Tank farm"))
-			Expect(ic.Messages).To(HaveLen(1))
-			Expect(ic.Messages[0].Name).To(Equal("GET /level"))
-			Expect(ep.Messages[0].Message).To(Equal(ic.Messages[0].Key))
+			Expect(ic.Messages).To(HaveLen(2))
+			request, reply := ic.Messages[0], ic.Messages[1]
+			Expect(request.Name).To(Equal("GET /level"))
+			Expect(request.HTTP).ToNot(BeNil())
+			Expect(string(request.HTTP.Method)).To(Equal("GET"))
+			Expect(request.HTTP.Path).To(Equal("/level"))
+			Expect(request.Replies).To(Equal([]icd.MessageKey{reply.Key}))
+			Expect(reply.Name).To(Equal("GET /level response"))
+			Expect(reply.HTTP).To(BeNil())
+			Expect(ep.Request.Message).To(Equal(request.Key))
+			Expect(ep.Messages[0].Message).To(Equal(reply.Key))
 			var upgraded task.Task
 			Expect(layer.Task.NewRetrieve().
 				Where(task.MatchKeys(key)).
@@ -2526,6 +2539,44 @@ var _ = Describe("Auth methods", func() {
 			auth.MethodOIDC,
 			auth.MethodPassword,
 		}))
+	})
+	It("Should copy the picture of an OIDC login", func(ctx SpecContext) {
+		const redirect = "http://127.0.0.1:4242/callback"
+		idp := oidctestutil.NewProvider()
+		DeferCleanup(idp.Close)
+		node := testutil.NewNode(ctx)
+		layer := MustOpenContext(svclayer.Open(
+			ctx,
+			node,
+			service.LayerConfig{OIDCProviders: []oidc.Provider{{
+				Name:     "idp",
+				Issuer:   idp.Issuer(),
+				ClientID: oidctestutil.ClientID,
+			}}},
+		))
+		StartRun(layer.Run)
+		picture := idp.Serve("/ada.png", func(
+			w nethttp.ResponseWriter,
+			_ *nethttp.Request,
+		) {
+			Expect(png.Encode(w, image.NewGray(image.Rect(0, 0, 8, 8)))).To(Succeed())
+		})
+		idp.Grant("code", oidctestutil.Grant{
+			Subject: "ada", Verifier: "v", RedirectURI: redirect, Picture: picture,
+		})
+		identity := MustSucceed(layer.OIDC.Authenticate(ctx, auth.Proof{
+			Variant: auth.OIDCProof{OIDCCredentials: auth.OIDCCredentials{
+				Provider: "idp", Code: "code", Verifier: "v", RedirectURI: redirect,
+			}},
+		}))
+		Eventually(func(g Gomega) {
+			var a avatar.Avatar
+			g.Expect(layer.Avatar.NewRetrieve().
+				Where(avatar.MatchSubjects(identity.Subject)).
+				Entry(&a).
+				Exec(ctx, node.DB)).To(Succeed())
+			g.Expect(a.Variant).To(BeAssignableToTypeOf(avatar.ProviderAvatar{}))
+		}).Should(Succeed())
 	})
 	It("Should reject OIDC as the only method without a provider", func(
 		ctx SpecContext,

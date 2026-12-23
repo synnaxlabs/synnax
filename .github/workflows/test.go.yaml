@@ -40,6 +40,12 @@ on:
         required: false
         type: boolean
         default: false
+      install_buf:
+        description:
+          Whether to install buf on Ubuntu, for tests that run `buf generate` (oracle)
+        required: false
+        type: boolean
+        default: false
       install_pnpm:
         description:
           Whether to install the pnpm workspace dependencies on Ubuntu, for tests that
@@ -159,14 +165,15 @@ jobs:
           - shard: ${{ inputs.shards < 5 && 5 }}
           - shard: ${{ inputs.shards < 6 && 6 }}
     steps:
-      # Lint reports only issues since the merge base with origin/main, so it needs
-      # the history back to that commit.
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
-          filter: blob:none
           persist-credentials: false
+
+      # Lint reports only issues since the merge base with origin/main, so it needs
+      # the history back to that commit.
+      - name: Fetch the history
+        run: .github/scripts/fetch_history.sh
 
       # A module with code that only some operating systems build skips the type-check
       # for Windows and macOS, which a full run lints instead.
@@ -310,7 +317,7 @@ jobs:
       - name: Build the custom golangci-lint binary
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
-          version: v2.15.0
+          version: v2.16.0
           working-directory: ${{ inputs.directory }}
           install-only: true
           # The matchers register in install(), before install-only returns, so they
@@ -672,6 +679,14 @@ jobs:
         run: |
           scripts/install_antlr4.sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Set up buf
+        if: inputs.install_buf && runner.os == 'Linux'
+        uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6 # v1
+        with:
+          version: 1.75.0
+          setup_only: true
+          github_token: ${{ github.token }}
 
       - name: Set up pnpm and Node
         if: inputs.install_pnpm && runner.os == 'Linux'

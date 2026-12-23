@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	. "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -40,7 +41,7 @@ func startUpdate(ctx context.Context, dir, version string) *storage.Layer {
 	GinkgoHelper()
 	l := MustSucceed(storage.OpenLayer(
 		ctx,
-		storage.LayerConfig{Dirname: dir, Version: version},
+		storage.LayerConfig{Dirname: dir, Version: version, LogFileSize: LogFileSize},
 	))
 	Expect(l.Update).ToNot(BeNil())
 	return l
@@ -172,7 +173,11 @@ var _ = Describe("Update", func() {
 		Expect(l.Close(ctx)).To(Succeed())
 		l = MustSucceed(storage.OpenLayer(
 			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
+			storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.60.0",
+				LogFileSize: LogFileSize,
+			},
 		))
 		Expect(l.Update).To(BeNil())
 		Expect(l.Close(ctx)).To(Succeed())
@@ -219,7 +224,11 @@ var _ = Describe("Update", func() {
 			To(MatchError(HavePrefix("Update to Core 0.60.0 failed: crashed.")))
 		Expect(storage.OpenLayer(
 			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
+			storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.60.0",
+				LogFileSize: LogFileSize,
+			},
 		)).Error().
 			To(And(beRefused(), MatchError(failedAt("0.60.0"))))
 		Expect(recordedVersion(dir)).To(Equal("0.59.0"))
@@ -260,7 +269,11 @@ var _ = Describe("Update", func() {
 			Expect(l.Close(ctx)).To(Succeed())
 			Expect(storage.OpenLayer(
 				ctx,
-				storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
+				storage.LayerConfig{
+					Dirname:     dir,
+					Version:     "0.60.0",
+					LogFileSize: LogFileSize,
+				},
 			)).Error().To(MatchError(failedAt("0.60.0")))
 			Expect(filepath.Join(dir, updateMarkerFile)).ToNot(BeAnExistingFile())
 			Expect(updateState(dir, "0.60.0")).To(Equal(storage.UpdateUndone))
@@ -293,7 +306,11 @@ var _ = Describe("Update", func() {
 		Expect(os.MkdirAll(filepath.Join(lock, "blocked"), 0o700)).To(Succeed())
 		Expect(storage.OpenLayer(
 			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
+			storage.LayerConfig{
+				Dirname:     dir,
+				Version:     "0.60.0",
+				LogFileSize: LogFileSize,
+			},
 		)).Error().To(MatchError(SatisfyAll(
 			HavePrefix("Update to Core 0.60.0 failed: "),
 			HaveSuffix(" The data is back at Core 0.59.0. Run Core 0.59.0, or "+
@@ -312,7 +329,11 @@ var _ = Describe("Update", func() {
 			Expect(os.Rename(disk, disk+".unmounted")).To(Succeed())
 			Expect(storage.OpenLayer(
 				ctx,
-				storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
+				storage.LayerConfig{
+					Dirname:     dir,
+					Version:     "0.60.0",
+					LogFileSize: LogFileSize,
+				},
 			)).Error().To(MatchError(ContainSubstring("no data at ")))
 			Expect(os.Rename(disk+".unmounted", disk)).To(Succeed())
 			l := startUpdate(ctx, dir, "0.60.0")
@@ -341,6 +362,7 @@ var _ = Describe("Update", func() {
 			Dirname:              dir,
 			Version:              "0.60.0",
 			UpdateBackupDisabled: new(true),
+			LogFileSize:          LogFileSize,
 		}))
 		Expect(l.Update).To(BeNil())
 		Expect(l.Close(ctx)).To(Succeed())
@@ -355,6 +377,7 @@ var _ = Describe("Update", func() {
 				Dirname:        dir,
 				Version:        version,
 				UpdateDisabled: new(true),
+				LogFileSize:    LogFileSize,
 			})
 		}
 
@@ -371,6 +394,7 @@ var _ = Describe("Update", func() {
 				Dirname:        target,
 				Version:        "0.60.0",
 				UpdateDisabled: new(true),
+				LogFileSize:    LogFileSize,
 			})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("found no data of a Core in "+target)),

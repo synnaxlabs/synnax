@@ -61,7 +61,7 @@ std::pair<Task, x::errors::Error> Client::retrieve(
 }
 
 x::errors::Error Client::create(Task &task) const {
-    if (task.rack == 0) task.rack = this->rack;
+    if (!task.rack.has_value() && this->rack != 0) task.rack = this->rack;
     auto req = grpc::task::CreateRequest();
     auto [pb, pb_err] = task.to_proto();
     if (pb_err) return pb_err;

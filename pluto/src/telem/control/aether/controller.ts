@@ -12,7 +12,7 @@ import {
   channel,
   control,
   DisconnectedError,
-  type framer,
+  framer,
   NotFoundError,
   SessionEndedError,
   status as cstatus,
@@ -20,7 +20,7 @@ import {
   TimeStamp,
   ValidationError,
 } from "@synnaxlabs/client";
-import { StreamClosed, Unreachable } from "@synnaxlabs/freighter";
+import { EOF, StreamClosed, Unreachable } from "@synnaxlabs/freighter";
 import type { theme } from "@synnaxlabs/lyra/theme";
 import { array, color, type destructor, errors, id, unique } from "@synnaxlabs/x";
 import * as z from "zod";
@@ -102,6 +102,8 @@ export class Controller
   private readonly registry = new Map<AetherControllerTelem, null>();
   private readonly openWriter: OpenWriter;
   private writer?: framer.Writer;
+  /** Why the last writer ended with no release. Its status is already shown. */
+  private lostErr?: Error;
   private acquirePromise?: Promise<void>;
   /** Set while an acquisition the user asked for is in flight. The disabled bar does
    * not apply to it: taking control is what clears the bar. */
@@ -240,23 +242,44 @@ export class Controller
       const timeGroups = (await client.channels.retrieve(needsControlOf))
         .filter((c) => !c.virtual && !c.isIndex)
         .map((c) => [c.key]);
-      this.writer = await this.openWriter(client, {
+      const writer = await this.openWriter(client, {
         channels: needsControlOf,
         controlSubject: { key: this.key, name: this.state.name },
         authorities: this.state.authority,
         ...(timeGroups.length > 0 && { timeGroups, arrivalTimed: true }),
       });
+      this.writer = writer;
       // disabled can turn on while the writer opens. afterUpdate cannot catch that,
       // because the status is not acquired yet.
       if (!this.acquireExplicit && this.state.disabled)
         return await this.closeAndRelease();
       this.setState((p) => ({ ...p, status: "acquired" }));
+      writer.onEnd((err) => this.handleEnd(writer, err));
     } catch (err) {
       this.setState((p) => ({ ...p, status: "failed" }));
       addStatus(
         cstatus.fromException(err, { message: "Failed to acquire control", name }),
       );
     }
+  }
+
+  /** Drops a writer that ended with no release. The next command opens a new one. */
+  private handleEnd(writer: framer.Writer, err: Error): void {
+    if (this.writer !== writer) return;
+    this.writer = undefined;
+    this.setState((p) => ({ ...p, status: "failed" }));
+    // The Console already shows a lost connection and an ended session.
+    if (
+      Controller.isRetryable(err) ||
+      EOF.matches(err) ||
+      framer.WriterClosedError.matches(err) ||
+      SessionEndedError.matches(err)
+    )
+      return;
+    this.lostErr = err;
+    this.internal.addStatus(
+      cstatus.fromException(err, { message: "Lost control", name: this.state.name }),
+    );
   }
 
   private async doRelease(): Promise<void> {
@@ -303,6 +326,8 @@ export class Controller
     try {
       await fn();
     } catch (e) {
+      // The end of the writer showed this error, so a second status would repeat it.
+      if (e === this.lostErr) return;
       if (!Controller.isRetryable(e)) throw errors.fromUnknown(e);
       await this.closeWriter();
       await this.doAcquire();
@@ -329,6 +354,8 @@ export class Controller
   }
 
   async releaseAuthority(keys: channel.Key[]): Promise<void> {
+    // With no writer, this controller holds no control, so a release opens none.
+    if (this.writer == null && this.acquirePromise == null) return;
     await this.withRetry(
       async () =>
         await this.writer?.setAuthority(

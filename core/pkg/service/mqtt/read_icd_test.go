@@ -689,7 +689,7 @@ var _ = Describe("Read task ICD messages", func() {
 				t := task.Task{
 					Name: "Plant",
 					Type: mqtt.ReadTaskType,
-					Rack: rackKey,
+					Rack: new(rackKey),
 					Config: readConfig(ctx, dev, icdEntry(
 						"plant/status", f.ic,
 						readMessage(f.m, binding(f.m, 1, f.data[0])),

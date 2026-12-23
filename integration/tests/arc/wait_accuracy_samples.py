@@ -12,7 +12,7 @@ import platform
 import numpy as np
 
 import synnax as sy
-from framework.utils import create_indexed_pair
+from framework.utils import create_channel
 from tests.arc.arc import ArcCase
 from tests.arc.timing import LIMITS, LONG_LIMITS, Limits, runtime
 
@@ -74,7 +74,7 @@ class _WaitSamples(ArcCase):
             self.skip(f"every wait of the case is under {min_ms} ms")
         self.waits_ms = profile * REPEATS
         self.arc_source = create_source(self.waits_ms)
-        create_indexed_pair(self.client, "ws_cmd", data_type=sy.DataType.UINT8)
+        create_channel(self.client, "ws_cmd", data_type=sy.DataType.UINT8)
         self.start = sy.Timestamp.now()
         super().setup()
 
@@ -82,10 +82,8 @@ class _WaitSamples(ArcCase):
         writes = list(range(1, len(self.waits_ms) + 2))
         self.wait_for_eq("ws_cmd", writes[-1], timeout=30 * sy.TimeSpan.SECOND)
         # The Driver stamps samples with its own clock, which can run ahead of this one.
-        frame = self.client.read(
-            sy.TimeRange(self.start, sy.Timestamp.MAX), ["ws_cmd_time", "ws_cmd"]
-        )
-        times = frame["ws_cmd_time"].to_numpy().astype(np.int64)
+        frame = self.client.read(sy.TimeRange(self.start, sy.Timestamp.MAX), ["ws_cmd"])
+        times = frame.time("ws_cmd").to_numpy().astype(np.int64)
         values = frame["ws_cmd"].to_numpy().tolist()
         if values != writes:
             self.fail(f"ws_cmd holds {values}, expected {writes}")

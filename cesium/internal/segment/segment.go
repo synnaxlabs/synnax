@@ -216,12 +216,12 @@ func (s *Committed) Damage(
 ) (from int64, damaged, fullFailed bool, err error) {
 	rd.Reset()
 	tail := s.Length - s.Length%BlockSize
-	disk := s.FileOffset(s.Length) &^ (diskBlock - 1)
+	disk := (s.FileOffset(s.Length) - 1) &^ (diskBlock - 1)
 	if tail > 0 && disk < s.FileOffset(tail) {
 		err = rd.hold(r, *s, tail-BlockSize, tail, false)
 		if err == nil && s.Variable {
 			var trailer [variableTrailer]byte
-			_, _, err = s.trailerAt(rd, r, trailer[:], tail/BlockSize-1)
+			_, _, err = s.trailerAt(r, trailer[:], tail/BlockSize-1)
 		}
 		if err != nil {
 			if failedCheck(err) {
@@ -312,7 +312,7 @@ func resumeStarts(rd *Reader, h *Handle, s *Committed, at *cursor) error {
 		next    int64
 	)
 	for k := tail/BlockSize - 1; k >= 0; k-- {
-		pos, off, err := s.trailerAt(rd, h, trailer[:], k)
+		pos, off, err := s.trailerAt(h, trailer[:], k)
 		if err != nil {
 			return err
 		}

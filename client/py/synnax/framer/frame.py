@@ -17,7 +17,9 @@ from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from functools import cache
+from itertools import chain
 from typing import TypeIs, TypeVar, overload, override
+from uuid import UUID
 
 import numpy as np
 import numpy.typing as npt
@@ -27,7 +29,13 @@ from pandas.api.extensions import ExtensionDtype
 from pydantic import BaseModel, Field
 
 import synnax.channel.payload as channel
-from synnax.exceptions import MultipleFoundError, NotFoundError, ValidationError
+from synnax.exceptions import (
+    AccessDenied,
+    MultipleFoundError,
+    NotFoundError,
+    ValidationError,
+)
+from synnax.framer.clock_access import ClockAccess
 from synnax.telem import (
     CrudeSeries,
     DataType,
@@ -76,6 +84,9 @@ class Frame:
     # _paths holds the text that keys each channel of a read by name or path, by channel
     # key.
     _paths: dict[channel.Key, str]
+    # _clock_access tells whether the caller may read a clock whose time the frame
+    # lacks. None for a frame that no timed read made.
+    _clock_access: ClockAccess | None
 
     @overload
     def __init__(
@@ -124,6 +135,7 @@ class Frame:
         self.indexes = {}
         self._times = {}
         self._paths = {}
+        self._clock_access = None
         if isinstance(channels, Frame):
             self.channels = channels.channels
             self.series = channels.series
@@ -131,6 +143,7 @@ class Frame:
             self.indexes = channels.indexes
             self._times = channels._times
             self._paths = channels._paths
+            self._clock_access = channels._clock_access
         elif isinstance(channels, FramePayload):
             self.channels = list(channels.keys)
             self.series = channels.series
@@ -156,7 +169,8 @@ class Frame:
 
     @override
     def __str__(self) -> str:
-        return self.to_df().__str__()
+        # A print asks the Core for nothing.
+        return self._tabulate(check_access=False).__str__()
 
     @overload
     def append(self, col_or_frame: channel.Key | str, series: Series) -> None:
@@ -193,6 +207,7 @@ class Frame:
             self._paths.update(col_or_frame._paths)
             for clock, times in col_or_frame._times.items():
                 self._times.setdefault(clock, []).extend(times)
+            self._clock_access = self._clock_access or col_or_frame._clock_access
         else:
             if series is None:
                 raise ValueError("series must be provided when appending a channel")
@@ -219,14 +234,15 @@ class Frame:
     @overload
     def __getitem__(self, key: npt.NDArray[np.bool_]) -> DataFrame:
         """Selects the rows of to_df() where the boolean mask is true. The mask has one
-        value for each row of to_df().
+        value for each row of to_df(). When the caller may not read the time of a
+        channel, the result has a RangeIndex.
         """
 
     def __getitem__(
         self, key: channel.Key | str | npt.NDArray[np.bool_]
     ) -> MultiSeries | DataFrame:
         if not isinstance(key, (channel.Key, str)):
-            return self.to_df()[key]
+            return self._tabulate(check_access=False)[key]
         cols = self._columns(key)
         return MultiSeries(
             [self.series[i] for i, k in enumerate(self.channels) if k in cols]
@@ -288,8 +304,10 @@ class Frame:
         """Gets the time series of one series of the frame, with the same length."""
 
     def time(self, target: channel.Key | str | Series) -> MultiSeries | Series:
-        """Gets the time of a channel by its key or name, or of one series.
+        """Gets the time of a channel by its key or name, or of one series. When the
+        frame lacks the time, the first call asks the Core why, and blocks on it.
 
+        :raises AccessDenied: If the caller may read the channel but not its time.
         :raises NotFoundError: If the frame holds no time for the channel or series:
             the read marked the channel untimed, its stamps are in another frame of the
             read, or it has no index.
@@ -316,11 +334,27 @@ class Frame:
             raise NotFoundError(
                 f"The frame holds no time for {name}, which has no index"
             )
+        col = next((k for k, s in self.items() if s is series), name)
+        self._check_clock_access(
+            series.clock,
+            self.names.get(col, col) if isinstance(col, channel.Key) else col,
+        )
         raise NotFoundError(
             f"The frame holds no time for {name}. The read marked it untimed, or its "
             "stamps are in another frame of the read. To get them in this frame, leave "
             "its index out of the read"
         )
+
+    def _check_clock_access(self, clock: int, name: object) -> None:
+        """Raises AccessDenied if the caller may not read the clock, which holds the
+        time of the channel with the name.
+        """
+        if self._clock_access is not None and self._clock_access.denied(clock):
+            raise AccessDenied(
+                f"No access to the time of {name}. Its times are on channel {clock}. "
+                "Ask an administrator for access to that channel. You can still read "
+                f"the values of {name}"
+            )
 
     def to_payload(self) -> FramePayload:
         """Converts the frame to its payload for transport over the network, for
@@ -349,32 +383,44 @@ class Frame:
         Channels on different index channels are joined on time, and a cell is blank
         when its channel has no sample at that time. Integer columns with blanks use
         pandas nullable dtypes, such as Int64. When the frame does not hold the time of
-        a channel, the DataFrame index is a RangeIndex.
+        a channel, the DataFrame index is a RangeIndex, and the first call asks the Core
+        why, and blocks on it.
+
+        :raises AccessDenied: If the caller may read a channel but not its time. The
+            frame still gives the values of the channel by its key or name.
         """
-        cols = {
-            k: self.names.get(k, k) if isinstance(k, channel.Key) else k
-            for k in self.channels
-        }
-        if len(cols) == 0:
+        return self._tabulate(check_access=True)
+
+    def _tabulate(self, *, check_access: bool) -> DataFrame:
+        """Returns the DataFrame of the frame, by position when a channel has no time.
+        With check_access, it raises AccessDenied when the caller may not read one.
+        """
+        names = self._column_names()
+        if len(names) == 0:
             return DataFrame()
-        counts = Counter(cols.values())
-        names = {k: name if counts[name] == 1 else k for k, name in cols.items()}
         # A series read from the Core names its clock; one built by hand takes the index
         # of its channel.
         indexes: dict[channel.Key | str, channel.Key] = {}
         clocks: dict[channel.Key | str, list[int]] = {}
         times: dict[int, Sequence[Series]] = {}
-        for k in cols:
+        timed = True
+        for k in names:
             idx = self._index(k)
             if idx is None:
-                return DataFrame({names[k]: _column(self[k]) for k in cols})
+                timed = False
+                continue
             clocks[k] = [s.clock or idx for s in self[k].series]
             for c in set(clocks[k]):
                 clock_times = self._clock_times(c)
                 if clock_times is None:
-                    return DataFrame({names[k]: _column(self[k]) for k in cols})
+                    timed = False
+                    if check_access:
+                        self._check_clock_access(c, names[k])
+                    continue
                 times[c] = clock_times
             indexes[k] = idx
+        if not timed:
+            return self._by_position()
         index_cols = {idx: k for k, idx in indexes.items() if self._key(k) == idx}
         held = {c for cs in clocks.values() for c in cs}
         lookups = {c: _ClockTimes(times[c]) for c in held}
@@ -386,7 +432,7 @@ class Frame:
             names[index_cols[only]] if len(held) == 1 and only in index_cols else "time"
         )
         data: dict[channel.Key | str, pd.Series] = {}
-        for k in cols:
+        for k in names:
             if k in index_cols.values():
                 continue
             t = _time_index(_sample_times(self[k].series, clocks[k], lookups))
@@ -395,6 +441,20 @@ class Frame:
             else:
                 data[names[k]] = _column(self[k], t, blanks=True).reindex(merged)
         return DataFrame(data, index=merged)
+
+    def _column_names(self) -> dict[channel.Key | str, channel.Key | str]:
+        """Returns the DataFrame column of each channel, in order of appearance."""
+        cols = {
+            k: self.names.get(k, k) if isinstance(k, channel.Key) else k
+            for k in self.channels
+        }
+        counts = Counter(cols.values())
+        return {k: name if counts[name] == 1 else k for k, name in cols.items()}
+
+    def _by_position(self) -> DataFrame:
+        """Returns the DataFrame of the values with no time."""
+        names = self._column_names()
+        return DataFrame({name: _column(self[k]) for k, name in names.items()})
 
     def _clock_times(self, clock: int) -> Sequence[Series] | None:
         if clock in self._times:
@@ -439,70 +499,105 @@ def _column(
 
 
 class _ClockTimes:
-    """The time series of one clock, sorted by alignment for each alignment multiple,
-    so that finding the time of a data series takes a binary search.
+    """The time series of one clock, sorted by alignment for each scope and alignment
+    multiple, so that finding the time of a data series takes a binary search.
     """
 
     def __init__(self, times: Sequence[Series]) -> None:
         self.times = times
-        self._steps: dict[int, tuple[list[Series], list[int]]] = {}
+        self._sorted: dict[tuple[UUID | None, int], _SortedTimes] = {}
         for t in sorted(times, key=lambda t: int(t.alignment)):
             if len(t) > 0:
-                held, starts = self._steps.setdefault(t.alignment_multiple, ([], []))
-                held.append(t)
-                starts.append(int(t.alignment))
+                key = (t._scope, t.alignment_multiple)
+                self._sorted.setdefault(key, _SortedTimes()).append(t)
 
     def slice(self, series: Series) -> Series | None:
         """Returns the stamps at the alignments of series, in its order, or None if the
-        time series of the clock do not hold every one. The stamps can come from
-        adjacent time series.
+        time series in its scope do not hold every one. The stamps can come from
+        several time series.
+
+        :raises ValueError: If two time series hold different stamps for a sample.
         """
-        held, starts = self._steps.get(series.alignment_multiple, ([], []))
-        end = bisect_right(starts, int(series.alignment))
-        # Time series that start at the same alignment keep the order they were appended
-        # in, and the first one that holds the series wins.
-        while end > 0:
-            first = bisect_left(starts, starts[end - 1])
-            for i in range(first, end):
-                pieces = _pieces(held, starts, i, series)
-                if pieces is None:
-                    continue
-                if len(pieces) == 1:
-                    return pieces[0]
-                return Series(
-                    np.concatenate([p.to_numpy() for p in pieces]),
-                    data_type=pieces[0].data_type,
-                    alignment=series.alignment,
-                    alignment_multiple=series.alignment_multiple,
-                    clock=pieces[0].clock,
+        step = series.alignment_multiple
+        times = self._sorted.get((series._scope, step))
+        if times is None:
+            return None
+        at, count = int(series.alignment), len(series)
+        same = times.starting_at(at, count)
+        if same is not None:
+            return same
+        pieces = times.overlapping(at, count, step)
+        whole = next((t for _, t in pieces if len(t) == count), None)
+        if len(pieces) < 2:
+            return whole
+        stamps = np.empty(count, dtype=np.int64)
+        held = np.zeros(count, dtype=np.bool_)
+        for start, t in pieces:
+            piece = np.asarray(t.to_numpy(), np.int64)
+            end = start + len(piece)
+            if np.any(held[start:end] & (stamps[start:end] != piece)):
+                raise ValueError(
+                    "The frame holds two times for one sample, because it joins reads "
+                    "that overlap. Take the time of each read from its own frame."
                 )
-            end = first
+            stamps[start:end] = piece
+            held[start:end] = True
+        if whole is not None:
+            return whole
+        if not held.all():
+            return None
+        return Series(
+            stamps,
+            data_type=pieces[0][1].data_type,
+            alignment=series.alignment,
+            alignment_multiple=step,
+            clock=series.clock,
+        )
+
+
+class _SortedTimes:
+    """Time series that share an alignment multiple, in ascending order of alignment."""
+
+    def __init__(self) -> None:
+        self._times: list[Series] = []
+        self._starts: list[int] = []
+        # _ends holds, for each time series, the highest end of it and the ones before
+        # it, where a search back can stop.
+        self._ends: list[int] = []
+
+    def append(self, t: Series) -> None:
+        start = int(t.alignment)
+        end = start + len(t) * t.alignment_multiple
+        self._times.append(t)
+        self._starts.append(start)
+        self._ends.append(max(end, self._ends[-1]) if len(self._ends) > 0 else end)
+
+    def starting_at(self, at: int, count: int) -> Series | None:
+        """Returns the first time series that starts at an alignment and holds count
+        stamps.
+        """
+        i = bisect_left(self._starts, at)
+        while i < len(self._starts) and self._starts[i] == at:
+            if len(self._times[i]) == count:
+                return self._times[i][:]
+            i += 1
         return None
 
-
-def _pieces(
-    held: list[Series], starts: list[int], i: int, series: Series
-) -> list[Series] | None:
-    step = series.alignment_multiple
-    at = int(series.alignment)
-    left = len(series)
-    pieces: list[Series] = []
-    while True:
-        start = at - starts[i]
-        if start < 0 or start % step != 0:
-            return None
-        offset = start // step
-        taken = min(left, len(held[i]) - offset)
-        if taken < 0:
-            return None
-        pieces.append(held[i][offset : offset + taken])
-        at += taken * step
-        left -= taken
-        if left == 0:
-            return pieces
-        i = bisect_left(starts, at)
-        if i == len(held):
-            return None
+    def overlapping(self, at: int, count: int, step: int) -> list[tuple[int, Series]]:
+        """Returns the stamps that each time series holds of the count samples from an
+        alignment on, with the position of the first one.
+        """
+        pieces: list[tuple[int, Series]] = []
+        i = bisect_right(self._starts, at + max(count - 1, 0) * step)
+        while i > 0 and self._ends[i - 1] >= at:
+            i -= 1
+            offset, rest = divmod(at - self._starts[i], step)
+            if rest != 0:
+                continue
+            piece = self._times[i][max(offset, 0) : max(offset + count, 0)]
+            if len(piece) > 0 or (count == 0 and offset <= len(self._times[i])):
+                pieces.append((max(-offset, 0), piece))
+        return pieces
 
 
 def _sample_times(
@@ -514,7 +609,8 @@ def _sample_times(
     # Series built by hand default to alignment 0, so their position names a sample.
     if len(set(clocks)) == 1:
         times = lookups[clocks[0]].times
-        if np.array_equal(_alignments(series), _alignments(times)):
+        scoped = any(s._scope is not None for s in chain(series, times))
+        if not scoped and np.array_equal(_alignments(series), _alignments(times)):
             return _stamps(times)
     stamps: list[Series] = []
     for s, c in zip(series, clocks, strict=True):

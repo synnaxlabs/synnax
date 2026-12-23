@@ -53,8 +53,6 @@ var _ = Describe("Validate", func() {
 			v5.ChannelField{Pointer: "/a~2"},
 			"pointer",
 		),
-		Entry("a read path with a query", v5.ReadEndpoint{Path: "/a?b=1"}, "path"),
-		Entry("a write path with a fragment", v5.WriteEndpoint{Path: "/a#b"}, "path"),
 		Entry(
 			"a read rate that is not finite",
 			v5.ReadConfig{Rate: telem.Rate(math.Inf(1))},
@@ -86,16 +84,6 @@ var _ = Describe("Validate", func() {
 			"pointer",
 		),
 		Entry(
-			"a write endpoint with a header that has no name",
-			v5.WriteEndpoint{Headers: []http.Header{{Value: "1"}}},
-			"headers",
-		),
-		Entry(
-			"a write endpoint with a query parameter that has no name",
-			v5.WriteEndpoint{QueryParams: []http.QueryParam{{Value: "1"}}},
-			"query_params",
-		),
-		Entry(
 			"a response header with no name",
 			v5.ResponseHeader{Channel: new(channel.Key(1))},
 			"name",
@@ -108,7 +96,6 @@ var _ = Describe("Validate", func() {
 		Entry(
 			"a read endpoint with a response header name with a colon",
 			v5.ReadEndpoint{
-				Method: http.MethodGet,
 				ResponseHeaders: []v5.ResponseHeader{
 					{Name: "X-Mode:", Channel: new(channel.Key(1))},
 				},
@@ -117,7 +104,7 @@ var _ = Describe("Validate", func() {
 		),
 		Entry(
 			"a read endpoint with status channel 0",
-			v5.ReadEndpoint{Method: http.MethodGet, StatusChannel: new(channel.Key(0))},
+			v5.ReadEndpoint{StatusChannel: new(channel.Key(0))},
 			"status_channel",
 		),
 		Entry(

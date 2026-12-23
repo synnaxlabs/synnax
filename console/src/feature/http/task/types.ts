@@ -10,42 +10,45 @@
 import { http, rack, type task } from "@synnaxlabs/client";
 import * as z from "zod";
 
-import { Device } from "@/feature/http/device";
 import { Task } from "@/platform/task";
 
 export const PREFIX = rack.integrationZ.enum.http;
-
-type Request = Pick<http.ReadEndpoint, "disabled" | "headers">;
-
-/**
- * Refuses each header with an empty value, as the Driver does. With skipDisabled, a
- * disabled endpoint passes, as the Driver skips a disabled read endpoint.
- */
-const validateRequests =
-  (skipDisabled: boolean) => (payload: z.core.ParsePayload<Request[]>) =>
-    payload.value.forEach(({ disabled, headers }, i) => {
-      if (skipDisabled && disabled) return;
-      Device.validateHeaders(payload, headers, [i, "headers"]);
-    });
 
 export const READ_TYPE = `${PREFIX}_read`;
 
 export interface ReadEndpoint extends http.ReadEndpoint {}
 
-const readMethodZ = z.enum(["GET", "POST"]);
-
 const readConfigZ = http.readConfigZ;
 
-const deployReadEndpointZ = http.readEndpointZ.extend({
-  method: readMethodZ,
-  headers: Device.headersZ.default(() => []),
-  queryParams: Device.queryParamsZ.default(() => []),
-});
+/**
+ * Refuses an enabled read endpoint that sends no request, and one that reads no
+ * messages and writes no status code or header.
+ */
+const validateReads = ({ value, issues }: z.core.ParsePayload<ReadEndpoint[]>) =>
+  value.forEach((ep, i) => {
+    if (ep.disabled) return;
+    const refuse = (field: keyof ReadEndpoint, message: string) =>
+      issues.push({
+        continue: true,
+        code: "custom",
+        input: value,
+        message,
+        path: [i, field],
+      });
+    if (ep.icd == null || ep.request == null)
+      refuse("request", "A request is required");
+    if (
+      ep.messages.length === 0 &&
+      ep.statusChannel == null &&
+      ep.responseHeaders.length === 0
+    )
+      refuse("messages", "A message or a response channel is required");
+  });
 
 export const deployReadConfigZ = http.readConfigZ.extend({
   device: Task.deviceKeyZ,
   rate: z.number().positive("Rate must be positive"),
-  endpoints: deployReadEndpointZ.array().check(validateRequests(true)),
+  endpoints: http.readEndpointZ.array().check(validateReads),
 });
 
 export const READ_SCHEMAS = {
@@ -58,17 +61,9 @@ export type ReadSchemas = typeof READ_SCHEMAS;
 
 export const WRITE_TYPE = `${PREFIX}_write`;
 
-const writeMethodZ = z.enum(["POST", "PUT", "PATCH"]);
-
 export interface WriteEndpoint extends http.WriteEndpoint {}
 
 const writeConfigZ = http.writeConfigZ;
-
-const deployWriteEndpointZ = http.writeEndpointZ.extend({
-  method: writeMethodZ,
-  headers: Device.headersZ.default(() => []),
-  queryParams: Device.queryParamsZ.default(() => []),
-});
 
 /** Refuses an enabled endpoint that sends no message. */
 const validateMessages = ({
@@ -88,10 +83,7 @@ const validateMessages = ({
 
 export const deployWriteConfigZ = writeConfigZ.extend({
   device: Task.deviceKeyZ,
-  endpoints: deployWriteEndpointZ
-    .array()
-    .check(validateMessages)
-    .check(validateRequests(false)),
+  endpoints: http.writeEndpointZ.array().check(validateMessages),
 });
 
 export const WRITE_SCHEMAS = {

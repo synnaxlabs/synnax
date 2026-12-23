@@ -331,10 +331,13 @@ type partFailOp struct {
 
 // partFailRun is a DB whose switches fail at one step while its FS is armed.
 type partFailRun struct {
-	disk   *fault.FS
-	fault  *partFault
-	im     *partDelImages
-	clock  *timetestutil.Clock
+	disk  *fault.FS
+	fault *partFault
+	im    *partDelImages
+	clock *timetestutil.Clock
+	// watch makes each open of the database log to taken.
+	watch  cesium.Option
+	taken  *heads
 	db     *cesium.DB
 	nudges int
 	mu     struct {
@@ -405,7 +408,7 @@ func (r *partFailRun) nudge(ctx context.Context) {
 
 func (r *partFailRun) switchHead(ctx context.Context) {
 	GinkgoHelper()
-	partDelSwitch(r.disk, r.clock, func() { r.nudge(ctx) })
+	partDelSwitch(r.taken, r.clock, func() { r.nudge(ctx) })
 }
 
 // failSwitch asks for a switch and waits until it fails.
@@ -489,6 +492,7 @@ func openPartFailRun(
 		clock: timetestutil.NewClock(time.Unix(1_000_000, 0)),
 		fault: &partFault{step: step},
 	}
+	r.watch, r.taken = watchHeads()
 	r.open(ctx, opts...)
 	return r
 }
@@ -501,7 +505,7 @@ func (r *partFailRun) open(ctx context.Context, opts ...cesium.Option) {
 		&partFailFS{FS: &partDelFS{FS: r.disk, im: r.im}, fault: r.fault},
 		r.clock,
 		telem.Byte,
-		append(opts, cesium.WithErrorHandler(func(err error) {
+		append(opts, r.watch, cesium.WithErrorHandler(func(err error) {
 			if errors.Is(err, cesium.ErrCheckpointFailed) &&
 				errors.Is(err, errPartFail) {
 				r.event("failed")

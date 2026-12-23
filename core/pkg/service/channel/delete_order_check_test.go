@@ -24,6 +24,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -122,7 +123,7 @@ var _ = Describe("Delete order", func() {
 			Expect(o.w.Close()).To(Succeed())
 			key := cesium.ChannelKey(ch.Key())
 			fr := MustSucceed(node.Storage.TS.Read(ctx, telem.TimeRangeMax, key))
-			Expect(fr.Get(key).Data()).To(Equal(written.Data))
+			Expect(DataOf(fr.Get(key))).To(Equal(written.Data))
 		},
 	)
 })

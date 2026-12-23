@@ -101,6 +101,16 @@ std::string State::channel_text(const types::ChannelKey key) const {
     return "channel " + std::to_string(key);
 }
 
+x::errors::Error State::conversion_error(
+    const types::ChannelKey key,
+    const x::telem::Series &ser
+) const {
+    const auto it = this->data_types.find(key);
+    if (it == this->data_types.end() || ser.data_type() == it->second)
+        return x::errors::NIL;
+    return x::telem::convert(ser, it->second).second;
+}
+
 std::pair<Series, x::errors::Error>
 State::convert(const types::ChannelKey key, const Series &data) const {
     const auto it = this->data_types.find(key);
@@ -180,7 +190,21 @@ void State::ingest(const x::telem::Frame &frame) {
             clock_times.push_back(clock_time(frame, i));
     }
     for (size_t i = 0; i < frame.size(); i++) {
-        auto &[series, ingested] = this->reads[frame.channels->at(i)];
+        const auto key = frame.channels->at(i);
+        auto &[series, ingested, added, truncated] = this->reads[key];
+        const auto type = this->data_types.find(key);
+        const auto digested = type != this->data_types.end();
+        if (!truncated && digested) {
+            const auto &from = frame.series->at(i).data_type();
+            if (x::telem::truncates(from, type->second)) {
+                truncated = true;
+                this->truncations.push_back({
+                    .channel = this->channel_text(key),
+                    .from = from,
+                    .to = type->second,
+                });
+            }
+        }
         Buffered buffered;
         const auto *time = clock_times.empty() ? nullptr : clock_times[i];
         if (time == nullptr) {
@@ -196,7 +220,12 @@ void State::ingest(const x::telem::Frame &frame) {
         );
         series.push_back(std::move(buffered));
         ingested++;
+        if (digested) this->most = std::max(this->most, ++added);
     }
+}
+
+std::vector<Truncation> State::take_truncations() {
+    return std::exchange(this->truncations, {});
 }
 
 std::pair<x::telem::MultiSeries, bool> State::read_value(const types::ChannelKey key) {
@@ -209,7 +238,7 @@ std::pair<x::telem::MultiSeries, bool> State::read_value(const types::ChannelKey
     return {std::move(ms), true};
 }
 
-static void append_to_write_buffer(Series &dest, const Series &src) {
+void append_series(Series &dest, const Series &src) {
     if (src == nullptr || src->empty()) return;
     if (dest == nullptr) {
         dest = x::mem::make_local_shared<x::telem::Series>(src->deep_copy());
@@ -310,7 +339,7 @@ void State::stamp_write(
     const size_t n = time == nullptr ? 0 : time->size();
     const size_t shared = std::min(have > start ? have - start : 0, n);
     if (shared == 0) {
-        append_to_write_buffer(stamps, time);
+        append_series(stamps, time);
         return;
     }
     const auto incoming = time->values<int64_t>();
@@ -327,7 +356,7 @@ void State::stamp_write(
     unshared->write(incoming.data() + shared, n - shared);
     unshared->alignment = time->alignment;
     unshared->time_range = time->time_range;
-    append_to_write_buffer(stamps, unshared);
+    append_series(stamps, unshared);
 }
 
 void State::mark_position(const types::ChannelKey key, const size_t group) {
@@ -380,7 +409,7 @@ void State::append_write(
 ) {
     auto &buf = bufs[key];
     if (buf == nullptr || buf->empty()) this->activate(key);
-    append_to_write_buffer(buf, data);
+    append_series(buf, data);
 }
 
 #define IMPL_WRITE_CHANNEL(suffix, cpptype, dt_const)                                  \
@@ -413,33 +442,91 @@ Read State::read_series(const types::ChannelKey key) {
     read.data = std::move(data);
     if (!ok) return read;
     const auto &buffered = this->reads.at(key).series;
-    read.frame_times.reserve(buffered.size());
     read.writers.reserve(buffered.size());
-    for (const auto &b: buffered) {
+    for (const auto &b: buffered)
         read.writers.push_back(b.writer);
-        if (b.time == nullptr) {
-            read.frame_times.emplace_back(std::nullopt);
-            continue;
-        }
-        read.frame_times.emplace_back(b.time->deep_copy());
-    }
-    const auto &series = read.data.series;
-    for (size_t i = 0; i < series.size(); i++) {
-        const auto clock = series[i].clock;
-        if (clock == 0) continue;
-        const auto earlier = series.begin() + static_cast<std::ptrdiff_t>(i);
-        if (std::ranges::any_of(series.begin(), earlier, [clock](const auto &s) {
-                return s.clock == clock;
-            }))
-            continue;
-        const auto it = this->reads.find(clock);
-        if (it == this->reads.end()) continue;
-        read.time.series.reserve(read.time.series.size() + it->second.series.size());
-        for (const auto &t: it->second.series)
-            read.time.series.push_back(t.data->deep_copy());
-    }
     read.ok = true;
     return read;
+}
+
+State::Stamps State::find_stamps(Buffered &b, const ReserveStamps &reserve) {
+    const auto &data = *b.data;
+    if (const auto clock = data.clock; clock != 0) {
+        const auto stamps_in = [&data](const x::telem::Series *time) -> Stamps {
+            return {
+                .series = time,
+                .offset = data.alignment.uint64() - time->alignment.uint64(),
+            };
+        };
+        // The time of the frame of data comes first. A time with the same alignments
+        // as data comes before a longer one, so that a result that holds fewer samples
+        // than its input, such as an average, takes its own time.
+        if (b.time != nullptr && fit_of(data, *b.time) != Fit::None)
+            return stamps_in(b.time.get());
+        const auto it = this->reads.find(clock);
+        if (it == this->reads.end()) return {};
+        for (const auto fit: {Fit::Exact, Fit::Contains})
+            for (const auto &t: it->second.series)
+                if (fit_of(data, *t.data) == fit) return stamps_in(t.data.get());
+        return {};
+    }
+    if (b.time != nullptr) {
+        if (b.time->size() != data.size()) return {};
+        return {.series = b.time.get()};
+    }
+    if (b.arrival == nullptr) {
+        if (!reserve) return {};
+        const auto n = data.size();
+        const auto first = reserve(n);
+        b.arrival = x::mem::make_local_shared<x::telem::Series>(
+            x::telem::TIMESTAMP_T,
+            n
+        );
+        for (size_t j = 0; j < n; j++)
+            b.arrival->write(first + static_cast<int64_t>(j));
+        b.arrival->alignment = data.alignment;
+    }
+    return {.series = b.arrival.get(), .arrival = true};
+}
+
+std::optional<Time> State::time_of(
+    const types::ChannelKey key,
+    const size_t i,
+    const ReserveStamps &reserve
+) {
+    const auto it = this->reads.find(key);
+    if (it == this->reads.end() || i >= it->second.series.size()) return std::nullopt;
+    const auto &data = *it->second.series[i].data;
+    const auto [series, offset, arrival] = this->find_stamps(
+        it->second.series[i],
+        reserve
+    );
+    if (series == nullptr) return std::nullopt;
+    if (offset == 0 && series->size() == data.size())
+        return Time{.series = series->deep_copy(), .arrival = arrival};
+    const auto density = series->data_type().density();
+    x::telem::Series time(series->data_type(), data.size());
+    time.write(
+        reinterpret_cast<const std::uint8_t *>(series->data()) + offset * density,
+        data.size()
+    );
+    time.alignment = data.alignment;
+    time.time_range = series->time_range;
+    time.clock = series->clock;
+    return Time{.series = std::move(time), .arrival = arrival};
+}
+
+x::telem::Timestamp State::read_stamp(const types::ChannelKey key) {
+    const auto it = this->reads.find(key);
+    if (it == this->reads.end() || it->second.series.empty())
+        return x::telem::Timestamp(0);
+    auto &last = it->second.series.back();
+    if (last.data->empty()) return x::telem::Timestamp(0);
+    if (last.arrived.has_value()) return *last.arrived;
+    const auto stamps = this->find_stamps(last, this->reserve);
+    if (stamps.series == nullptr) return x::telem::Timestamp(0);
+    const auto at = stamps.offset + last.data->size() - 1;
+    return stamps.series->at<x::telem::Timestamp>(static_cast<int>(at));
 }
 
 x::errors::Error State::write_series(
@@ -558,7 +645,7 @@ void State::stamp_named() {
         if (std::ranges::find(taken, key) != taken.end()) continue;
         auto &stamps = this->times[it->second];
         if (stamps == nullptr || stamps->size() != named->size()) {
-            append_to_write_buffer(stamps, named);
+            append_series(stamps, named);
             continue;
         }
         for (size_t i = 0; i < named->size(); i++) {
@@ -612,8 +699,8 @@ x::telem::Timestamp State::stamp_alone(
             stamps->write(highest);
         stamps->alignment = body->alignment;
         stamps->time_range = body->time_range;
-        append_to_write_buffer(times, stamps);
-        append_to_write_buffer(data, body);
+        append_series(times, stamps);
+        append_series(data, body);
         body = Series{};
         if (auto &ps = this->positions[key]; !ps.empty()) {
             order = write_order(stamped, n, ps);
@@ -631,7 +718,7 @@ x::telem::Timestamp State::stamp_group(
 ) {
     auto &data = this->writes[key];
     if (auto &body = this->unstamped[key]; body != nullptr && !body->empty()) {
-        append_to_write_buffer(data, body);
+        append_series(data, body);
         body = Series{};
     }
     this->positions[key].clear();
@@ -683,9 +770,12 @@ bool State::times_kept(const types::ChannelKey key, const Series &time) const {
     return false;
 }
 
-void State::clear_reads() {
+void State::clear_reads(const x::telem::Timestamp now) {
     this->in_use.clear();
-    for (const auto &[key, buf]: this->reads) {
+    this->most = 0;
+    this->joins = false;
+    for (auto &[key, buf]: this->reads) {
+        buf.added = 0;
         if (buf.series.empty()) continue;
         const auto clock = buf.series.back().data->clock;
         if (clock != key && !this->named.contains(clock)) this->in_use.insert(clock);
@@ -697,7 +787,12 @@ void State::clear_reads() {
     });
     for (auto &[key, buf]: this->reads) {
         auto &series = buf.series;
-        if (series.size() <= 1) continue;
+        if (series.empty()) continue;
+        auto &last = series.back();
+        if (last.data->clock == 0 && last.time == nullptr && last.arrival == nullptr &&
+            !last.arrived.has_value())
+            last.arrived = now;
+        if (series.size() == 1) continue;
         size_t kept = 0;
         for (size_t i = 0; i < series.size(); i++) {
             if (i + 1 < series.size() && !this->times_kept(key, series[i].data))
@@ -711,7 +806,12 @@ void State::clear_reads() {
 
 x::telem::Timestamp
 State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
-    this->clear_reads();
+    this->clear_reads(now);
+    return this->flush_writes(out, now);
+}
+
+x::telem::Timestamp
+State::flush_writes(x::telem::Frame &out, const x::telem::Timestamp now) {
     this->stamp_named();
     const auto highest = this->stamp_indexes(now);
     for (const auto key: this->active_write_keys)
@@ -732,8 +832,13 @@ State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
 }
 
 void State::reset() {
-    for (auto &[series, _]: this->reads | std::views::values)
-        series.clear();
+    for (auto &buffer: this->reads | std::views::values) {
+        buffer.series.clear();
+        buffer.added = 0;
+        buffer.truncated = false;
+    }
+    this->most = 0;
+    this->truncations.clear();
     this->writes.clear();
     this->unstamped.clear();
     this->positions.clear();

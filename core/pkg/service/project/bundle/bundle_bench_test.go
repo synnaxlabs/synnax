@@ -337,7 +337,7 @@ func benchTask(
 		}
 	}
 	return task.Task{
-		Rack: r,
+		Rack: new(r),
 		Name: fmt.Sprintf("read_%d", n),
 		Type: "labjack_read",
 		Config: msgpack.EncodedJSON{

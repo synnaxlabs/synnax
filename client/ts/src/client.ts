@@ -96,16 +96,16 @@ export const synnaxParamsZ = z.object({
     .number({ error: "Port is required" })
     .or(z.string({ error: "Port is required" })),
   username: z.string().min(1, "Username is required").optional(),
-  password: z.string().min(1, "Password is required").optional(),
+  password: zod.sensitive(z.string().min(1, "Password is required")).optional(),
   /** An API key to log in with, in place of a username and password. */
-  apiKey: z.string().min(1, "API key is required").optional(),
+  apiKey: zod.sensitive(z.string().min(1, "API key is required")).optional(),
   /**
    * An OpenID Connect authorization code to log in with once, in place of a username
    * and password.
    */
   oidc: auth.oidcCredentialsZ.optional(),
   /** The token of an earlier login to resume, in place of a username and password. */
-  token: z.string().min(1).optional(),
+  token: zod.sensitive(z.string().min(1)).optional(),
   /**
    * Whether the Core keeps the session token in a cookie the page never sees. For a
    * browser client served by the Core itself.
@@ -118,6 +118,7 @@ export const synnaxParamsZ = z.object({
   /** Whether to connect without TLS, to a Core that runs with --insecure. */
   insecure: z.boolean().default(false),
   /** @deprecated Use insecure. Removed in 0.64. */
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
   secure: z.boolean().optional(),
   /**
    * The PEM text of a CA certificate that signs the Core's certificate. In Node.js and
@@ -127,7 +128,7 @@ export const synnaxParamsZ = z.object({
   caCert: z
     .string()
     .refine((s) => s.includes("-----BEGIN CERTIFICATE-----"), {
-      message: "The CA certificate must be PEM text, not a file path",
+      error: "The CA certificate must be PEM text, not a file path",
     })
     .optional(),
   /**
@@ -205,17 +206,17 @@ const constructorParamsZ = synnaxParamsZ
         p.oidc != null,
       ].filter(Boolean).length <= 1,
     {
-      message:
+      error:
         "Give one of a username and password, an API key, or an OpenID Connect code",
       path: ["apiKey"],
     },
   )
   .refine((p) => p.caCert == null || !p.insecure, {
-    message: "caCert requires TLS; leave insecure out or set it to false",
+    error: "caCert requires TLS; leave insecure out or set it to false",
     path: ["insecure"],
   })
   .refine((p) => p.tlsProxy == null || p.caCert == null, {
-    message: "The TLS proxy checks the certificate; leave caCert out with tlsProxy",
+    error: "The TLS proxy checks the certificate; leave caCert out with tlsProxy",
     path: ["caCert"],
   });
 

@@ -43,30 +43,40 @@ describe("User queries", () => {
     const createUser = async () =>
       await client.users.create({ name: "Test User", role: role.key });
 
-    it("should show a picture once it is set, and none once it is removed", async () => {
+    it("should show a picture once it is set, and none once it is removed or reset", async () => {
       const { key } = await createUser();
       const { result } = renderHook(
         () => ({
           image: User.useAvatarImage({ key }),
+          source: User.useAvatarSource({ key }),
           set: User.useSetAvatar(),
           remove: User.useRemoveAvatar(),
+          reset: User.useResetAvatar(),
         }),
         { wrapper },
       );
       await waitFor(() => expect(result.current.image.variant).toEqual("success"));
       expect(result.current.image.data).toBeNull();
+      expect(result.current.source.data).toBeNull();
       await act(async () => {
         await result.current.set.updateAsync({ key, image: TEST_PICTURE });
       });
       await waitFor(() =>
         expect(result.current.image.data).toMatch(/^data:image\/jpeg;base64,\/9j\//),
       );
+      expect(result.current.source.data).toEqual("uploaded");
       await act(async () => {
         await result.current.remove.updateAsync(key);
       });
       await waitFor(() => expect(result.current.image.data).toBeNull());
+      expect(result.current.source.data).toEqual("removed");
       const [stored] = await client.avatars.retrieve({ users: [key] });
       expect(stored.source).toEqual("removed");
+      await act(async () => {
+        await result.current.reset.updateAsync(key);
+      });
+      await waitFor(() => expect(result.current.source.data).toBeNull());
+      expect(await client.avatars.retrieve({ users: [key] })).toEqual([]);
     });
   });
 
@@ -389,6 +399,22 @@ describe("User.formSchema", () => {
 
   it("should require a username with a password", () => {
     expect(errorPaths({ password: "seldon" })).toEqual(["username"]);
+  });
+
+  it.each([
+    ["a space", "bad name"],
+    ["more than 64 characters", "a".repeat(65)],
+  ])("should report %s in the username on its field", (_, username) => {
+    expect(errorPaths({ username, password: "seldon" })).toEqual(["username"]);
+  });
+
+  it("should report a bad username and a missing password together", () => {
+    expect(errorPaths({ username: "bad name" })).toEqual(["password", "username"]);
+  });
+
+  it("should report every bad field together", () => {
+    const paths = errorPaths({ name: "", role: "", username: "bad name" });
+    expect(new Set(paths)).toEqual(new Set(["name", "password", "role", "username"]));
   });
 
   it("should report the name and the pair together", () => {

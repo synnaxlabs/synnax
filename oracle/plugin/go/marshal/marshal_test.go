@@ -965,6 +965,30 @@ type Test struct {
 			})
 		})
 
+		Context("map of a type param", func() {
+			It("Should generate a codec that compiles", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Index struct<K extends comparable, V> {
+						byName map<string, V>
+						byKey  map<K, string>
+					}
+				`, "test", loader, marshalPlugin)
+				Expect(typeCheck(
+					MustContentOf(resp, "codec.gen.go"),
+					`package test
+
+type Index[K comparable, V any] struct {
+	ByName map[string]V
+	ByKey  map[K]string
+}
+`,
+				)).To(Succeed())
+			})
+		})
+
 		Context("marshal json_only on a type param field", func() {
 			It(
 				"Should always use JSON encoding without SelfEncoder/SelfDecoder type assertions",

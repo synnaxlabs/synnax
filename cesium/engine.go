@@ -132,8 +132,8 @@ type engine struct {
 	// the pass cuts. Delete waits for it before it logs its intents, and
 	// DeleteTimeRange before it logs a Tombstone.
 	ready chan struct{}
-	// unstored gives out the alignment numbers of unstored writers, from
-	// telem.LeadingDomain.
+	// unstored gives out the alignment numbers of unstored writers, from the
+	// telem.LeadingDomainAt of the time of the open.
 	unstored *telem.AlignmentCounter
 	// stored holds the keys that held a segment when recovery ended.
 	stored set.Set[ChannelKey]
@@ -228,6 +228,7 @@ func openEngine(
 
 // newEngine returns an engine of o with no state.
 func newEngine(o *options) *engine {
+	unstored := telem.LeadingDomainAt(telem.NewTimeStamp(o.clock.Now()))
 	e := &engine{
 		Instrumentation: o.Instrumentation,
 		errorHandler:    o.errorHandler,
@@ -239,7 +240,7 @@ func newEngine(o *options) *engine {
 		steps:           o.steps,
 		ready:           make(chan struct{}),
 		deletes:         make(chan struct{}, 1),
-		unstored:        telem.NewAlignmentCounter(telem.LeadingDomain),
+		unstored:        telem.NewAlignmentCounter(unstored),
 		readsChecked:    o.readsChecked,
 		reserve:         o.logDeleteReserve,
 		entryLimit:      log.EntryLimitAt(o.logDeleteReserve),

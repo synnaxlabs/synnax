@@ -18,6 +18,7 @@
 #include <string>
 #include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "absl/log/log.h"
@@ -25,6 +26,8 @@
 #include "open62541/client_highlevel.h"
 #include "open62541/types.h"
 
+#include "client/cpp/certificate/certificate.h"
+#include "client/cpp/secret/types.gen.h"
 #include "x/cpp/json/json.h"
 
 #include "driver/opcua/device/device.h"
@@ -130,6 +133,34 @@ command_status(const synnax::task::Task &task, const synnax::task::Command &cmd)
 }
 }
 
+std::pair<synnax::certificate::Key, x::errors::Error>
+ServerCertificates::save(const std::string &name, const std::string &pem) {
+    if (!this->read) {
+        this->read = true;
+        synnax::certificate::Where where;
+        where.source = synnax::secret::SOURCE_STORED;
+        // The Core does not let a rack pin a certificate that has a private key.
+        where.keyed = false;
+        auto [saved, err] = this->client->certificates.retrieve(where);
+        this->read_err = err;
+        for (auto &c: saved) {
+            auto &stored = std::get<synnax::certificate::StoredCertificate>(c);
+            this->keys.try_emplace(std::move(stored.pem), stored.key);
+        }
+    }
+    if (this->read_err) return {{}, this->read_err};
+    if (const auto it = this->keys.find(pem); it != this->keys.end())
+        return {it->second, x::errors::NIL};
+    synnax::certificate::StoredCertificate stored;
+    stored.name = name;
+    stored.pem = pem;
+    synnax::certificate::Certificate created = std::move(stored);
+    if (const auto err = this->client->certificates.create(created)) return {{}, err};
+    const auto key = std::get<synnax::certificate::StoredCertificate>(created).key;
+    this->keys.emplace(pem, key);
+    return {key, x::errors::NIL};
+}
+
 Scanner::Scanner(
     std::shared_ptr<task::Context> ctx,
     synnax::task::Task task,
@@ -142,7 +173,7 @@ Scanner::Scanner(
     conn_pool(std::move(conn_pool)),
     store(std::move(store)),
     reader(std::move(reader)),
-    records(this->store, this->ctx->client, this->task.rack) {}
+    records(this->store, this->ctx->client, this->task.rack.value()) {}
 
 common::ScannerConfig Scanner::config() const {
     return common::ScannerConfig{.log_prefix = SCAN_LOG_PREFIX};
@@ -150,13 +181,14 @@ common::ScannerConfig Scanner::config() const {
 
 x::errors::Error Scanner::scan(const common::ScannerContext &) {
     auto [servers, err] = this->ctx->client->opcua.servers.retrieve(
-        srv::Where{.rack = this->task.rack}
+        srv::Where{.rack = this->task.rack.value()}
     );
     if (err) return err;
     const auto renew_err = this->renew_certificate(servers);
     const auto records_err = this->records.sync(this->ctx->rack_name());
     std::vector<srv::Status> statuses;
     statuses.reserve(servers.size());
+    ServerCertificates certificates(this->ctx->client);
     for (const auto &server: servers) {
         auto &status = statuses.emplace_back(
             srv::Status{
@@ -168,7 +200,7 @@ x::errors::Error Scanner::scan(const common::ScannerContext &) {
                 .owner = srv::resource_id(server.key),
             }
         );
-        if (const auto check_err = this->check_health(server, status))
+        if (const auto check_err = this->check_health(server, certificates, status))
             LOG(WARNING) << SCAN_LOG_PREFIX << "health check failed for " << server.name
                          << ": " << check_err;
     }
@@ -243,13 +275,17 @@ x::errors::Error Scanner::set_statuses(std::vector<srv::Status> &statuses) const
     if (statuses.empty()) return x::errors::NIL;
     // A probe can take a full client timeout, so a server may move or go away first.
     auto [current, err] = this->ctx->client->opcua.servers.retrieve(
-        srv::Where{.rack = this->task.rack}
+        srv::Where{.rack = this->task.rack.value()}
     );
     if (err) return err;
     return common::set_server_statuses(this->ctx->client->statuses, current, statuses);
 }
 
-x::errors::Error Scanner::check_health(const srv::Server &server, srv::Status &status) {
+x::errors::Error Scanner::check_health(
+    const srv::Server &server,
+    ServerCertificates &certificates,
+    srv::Status &status
+) {
     const auto key = server.key.to_string();
     auto cfg = connection::from_server(server.connection);
     const auto warn = [&status](const std::string &message, const std::string &desc) {
@@ -292,31 +328,21 @@ x::errors::Error Scanner::check_health(const srv::Server &server, srv::Status &s
             if (const auto cert = connection::server_certificate(conn.get())) {
                 LOG(INFO) << SCAN_LOG_PREFIX << "trusting server certificate "
                           << cert->thumbprint() << " for " << server.name;
-                synnax::certificate::Certificate
-                    pinned = synnax::certificate::StoredCertificate{};
-                auto &stored = std::get<synnax::certificate::StoredCertificate>(pinned);
-                stored.name = server.name + " server certificate";
-                stored.pem = cert->pem();
-                auto err = this->ctx->client->certificates.create(pinned);
-                if (!err) {
+                auto [certificate, err] = certificates.save(
+                    server.name + " server certificate",
+                    cert->pem()
+                );
+                if (!err)
                     err = this->ctx->client->opcua.servers
                               .dispatch(
                                   server.key,
                                   {srv::pin({
                                       .endpoint = cfg.endpoint,
                                       .policy = cfg.security_policy,
-                                      .certificate = stored.key,
+                                      .certificate = certificate,
                                   })}
                               )
                               .second;
-                    if (err)
-                        if (const auto del_err = this->ctx->client->certificates.del(
-                                {stored.key}
-                            ))
-                            LOG(WARNING)
-                                << SCAN_LOG_PREFIX
-                                << "failed to delete unpinned certificate: " << del_err;
-                }
                 if (err) {
                     status.variant = synnax::status::VARIANT_WARNING;
                     status.message = "Failed to save server certificate";
@@ -519,10 +545,14 @@ std::pair<VariableType, bool> variable_type(
 /// @brief finds the types of the variables that refs name from their DataType and
 /// ValueRank. When a DataType is abstract or unknown, or a ValueRank allows both a
 /// scalar and an array, the current value tells the type.
-/// @returns one type for each reference, unknown for a node that is not a variable.
+/// @returns one type for each reference, unknown for a node that is not a variable, or
+/// errors::DEADLINE_EXCEEDED if deadline stops the reads. A read that the server
+/// refuses as too large lowers the limit of conn and returns
+/// errors::TOO_MANY_OPERATIONS.
 std::pair<std::vector<VariableType>, x::errors::Error> variable_types(
     const connection::Pool::Connection &conn,
-    const std::span<const types::Reference> refs
+    const std::span<const types::Reference> refs,
+    const std::chrono::steady_clock::time_point deadline
 ) {
     std::vector<VariableType> out(refs.size());
     std::vector<size_t> variables;
@@ -534,7 +564,7 @@ std::pair<std::vector<VariableType>, x::errors::Error> variable_types(
         variables.push_back(i);
     }
     if (variables.empty()) return {std::move(out), x::errors::NIL};
-    auto [res, err] = conn.read(req.build());
+    auto [res, err] = conn.read(req.build(), deadline, true);
     if (err) return {{}, err};
     const auto *results = res.get().results;
     std::vector<size_t> unknown;
@@ -553,7 +583,7 @@ std::pair<std::vector<VariableType>, x::errors::Error> variable_types(
         unknown.push_back(j);
     }
     if (unknown.empty()) return {std::move(out), x::errors::NIL};
-    auto [value_res, value_err] = conn.read(values.build());
+    auto [value_res, value_err] = conn.read(values.build(), deadline, true);
     if (value_err) return {{}, value_err};
     for (size_t k = 0; k < unknown.size(); ++k) {
         const auto j = unknown[k];
@@ -567,27 +597,39 @@ std::pair<std::vector<VariableType>, x::errors::Error> variable_types(
     return {std::move(out), x::errors::NIL};
 }
 
-/// @brief the most variables in one step of reading types, when the server has no limit
-/// on the nodes in a Read request.
+/// @brief the most variables in one step of reading types, when the server has no known
+/// limit on the nodes in a Read request.
 constexpr size_t TYPE_BATCH = 1000;
 
 /// @returns the nodes that refs name, with the types of the variables. Reads the types
-/// in steps of about one Read request, and stops between steps once deadline passes, so
-/// it can return only the first nodes of refs. Always reads the first step.
+/// in steps of about one Read request, and drops the step that deadline stops, so it
+/// can return only the first nodes of refs. Always reads the first step.
 std::pair<std::vector<types::Node>, x::errors::Error> to_nodes(
     const connection::Pool::Connection &conn,
     const std::vector<types::Reference> &refs,
     const std::chrono::steady_clock::time_point deadline
 ) {
-    // Each variable takes two nodes of a request: its DataType and its ValueRank.
-    const size_t limit = conn.server().max_nodes_per_read;
-    const size_t step = limit == 0 ? TYPE_BATCH : std::max<size_t>(limit / 2, 1);
+    constexpr auto NO_DEADLINE = std::chrono::steady_clock::time_point::max();
     std::vector<types::Node> nodes;
     nodes.reserve(refs.size());
-    for (size_t head = 0; head < refs.size(); head += step) {
-        if (head > 0 && std::chrono::steady_clock::now() >= deadline) break;
-        const std::span part(refs.data() + head, std::min(step, refs.size() - head));
-        auto [variables, err] = variable_types(conn, part);
+    while (nodes.size() < refs.size()) {
+        const bool late = std::chrono::steady_clock::now() >= deadline;
+        if (late && !nodes.empty()) break;
+        // Each variable takes two nodes of a request: its DataType and its ValueRank.
+        const size_t limit = conn.server().max_nodes_per_read;
+        const size_t step = limit == 0 ? TYPE_BATCH : std::max<size_t>(limit / 2, 1);
+        const auto part = std::span(refs).subspan(
+            nodes.size(),
+            std::min(step, refs.size() - nodes.size())
+        );
+        auto [variables, err] = variable_types(
+            conn,
+            part,
+            late ? NO_DEADLINE : deadline
+        );
+        if (!late && err.matches(errors::DEADLINE_EXCEEDED)) continue;
+        // The next step fits the lower limit, so a late first step stays short.
+        if (conn.server().max_nodes_per_read != limit) continue;
         if (err) return {{}, err};
         for (size_t i = 0; i < part.size(); ++i)
             nodes.emplace_back(

@@ -223,6 +223,7 @@ var _ = Describe("CSV", func() {
 					keys svcchannel.Keys,
 					bounds telem.TimeRange,
 					untimed svcchannel.Keys,
+					contiguous bool,
 				) (*svcframer.Iterator, error) {
 					if len(untimed) > 0 && !written {
 						written = true
@@ -236,7 +237,7 @@ var _ = Describe("CSV", func() {
 							telem.NewSeriesV(float32(stamp)),
 						)
 					}
-					return open(iterCtx, keys, bounds, untimed)
+					return open(iterCtx, keys, bounds, untimed, contiguous)
 				}
 				b := MustSucceed(encode(ctx, csvEncoder, res))
 				Expect(written).To(BeTrue())
@@ -537,9 +538,10 @@ var _ = Describe("CSV", func() {
 				keys svcchannel.Keys,
 				bounds telem.TimeRange,
 				untimed svcchannel.Keys,
+				contiguous bool,
 			) (*svcframer.Iterator, error) {
 				opened = append(opened, keys)
-				return open(ctx, keys, bounds, untimed)
+				return open(ctx, keys, bounds, untimed, contiguous)
 			}
 			b := MustSucceed(encode(ctx, csvEncoder, res))
 			Expect(opened).To(ConsistOf(
@@ -847,6 +849,30 @@ var _ = Describe("CSV", func() {
 				Expect(csvRows(b)).To(Equal([]string{"3000000000,6", "4000000000,8"}))
 			},
 		)
+
+		It("Should write one line a stamp for a calculation and its time", func(
+			ctx SpecContext,
+		) {
+			index, channels := createIndexed(ctx, telem.Float32T)
+			writeSeconds(ctx, index, channels, 1, 2, 3)
+			calculated := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				Expression: "return " + channels[0].Name + " * 2",
+			}))
+			stamps := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				Expression: "return time.of(" + calculated.Name + ")",
+			}))
+			Expect(csvRows(MustSucceed(encode(ctx, csvEncoder, response(
+				[]svcchannel.Channel{calculated, stamps},
+				nil,
+				svcframer.IteratorConfig{},
+			))))).To(Equal([]string{
+				"1000000000,2,1000000000",
+				"2000000000,4,2000000000",
+				"3000000000,6,3000000000",
+			}))
+		})
 
 		It(
 			"Should write the newest rows of a latest read of a calculated channel",

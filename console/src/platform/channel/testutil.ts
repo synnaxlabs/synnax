@@ -11,9 +11,7 @@ import { type channel, DataType, type Synnax } from "@synnaxlabs/client";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 
 /** Creates a real timestamp index channel on the connected Core. */
-export const createTestIndexChannel = async (
-  client: Synnax,
-): Promise<channel.Channel> =>
+const createTestIndexChannel = async (client: Synnax): Promise<channel.Channel> =>
   await client.channels.create({
     name: uniqueName("idx"),
     dataType: DataType.TIMESTAMP,

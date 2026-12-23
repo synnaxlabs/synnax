@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/x/errors"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
@@ -174,6 +175,7 @@ var _ = Describe("MultiListener", func() {
 	Describe("Loopback", func() {
 		// reachable reports whether a TCP dial to host on the address's port succeeds.
 		reachable := func(host string, addr xnet.Address) bool {
+			GinkgoHelper()
 			conn, err := net.DialTimeout(
 				"tcp",
 				net.JoinHostPort(host, port(addr)),
@@ -273,12 +275,10 @@ var _ = Describe("MultiListener", func() {
 					bytes.NewReader(MustSucceed(json.Marshal(1))),
 				))
 				req.Header.Set("Content-Type", "application/json")
-				res := MustSucceed(client.Do(req))
-				body := MustSucceed(io.ReadAll(res.Body))
-				Expect(res.Body.Close()).To(Succeed())
+				res := MustSucceed(httptestutil.Send(client.Do, req))
 				Expect(res.StatusCode).To(Equal(http.StatusOK))
 				var got int
-				Expect(json.Unmarshal(body, &got)).To(Succeed())
+				Expect(json.Unmarshal(res.Body, &got)).To(Succeed())
 				Expect(got).To(Equal(2))
 
 				By("Serving gRPC on " + host)
@@ -323,6 +323,7 @@ var _ = Describe("MultiListener", func() {
 // skipWithoutIPv6 skips the spec when this machine cannot bind the IPv6 loopback
 // interface.
 func skipWithoutIPv6() {
+	GinkgoHelper()
 	l, err := net.Listen("tcp", "[::1]:0")
 	if err != nil {
 		Skip("no IPv6 loopback interface")
@@ -333,6 +334,7 @@ func skipWithoutIPv6() {
 // externalIPv4 returns an IPv4 address of a non-loopback interface on this machine, or
 // an empty string when it has none.
 func externalIPv4() string {
+	GinkgoHelper()
 	addrs := MustSucceed(net.InterfaceAddrs())
 	for _, a := range addrs {
 		ipNet, ok := a.(*net.IPNet)

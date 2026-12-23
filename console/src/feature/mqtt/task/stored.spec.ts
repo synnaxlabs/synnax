@@ -80,6 +80,22 @@ describe("MQTT.Task stored bindings", () => {
     expect(MQTT.Task.bindingsOf(properties).reads).toEqual(reads);
   });
 
+  it("should turn the bindings of a plain topic in the Sparkplug B namespace back into plain bindings", () => {
+    const topic = "spBv1.0/plant/DDATA/line1/ovenA";
+    const message = uuid.create();
+    const field = uuid.create();
+    const read = { type: "plain" as const, topic, message };
+    const bindings = {
+      reads: [
+        { ...read, pointer: "/temp", channel: 11 },
+        { ...read, pointer: "/hum", channel: 12 },
+      ],
+      writes: [{ type: "plain" as const, topic, field, channel: 31 }],
+      edgeCommands: [],
+    };
+    expect(MQTT.Task.bindingsOf(propertiesOf(bindings))).toEqual(bindings);
+  });
+
   it("should leave out a binding with no channel and a key that names no message", () => {
     expect(
       MQTT.Task.bindingsOf({

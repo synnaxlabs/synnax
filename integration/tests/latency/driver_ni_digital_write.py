@@ -20,7 +20,6 @@ from matplotlib.axes import Axes
 
 import synnax as sy
 from framework import resources
-from framework.utils import create_time_index
 from tests.latency.latency import Latency
 from x import get_cpu_cores, get_machine_info, get_memory_info
 
@@ -83,6 +82,26 @@ def _plot_histogram(
     ax.grid(True, alpha=0.3)
 
 
+def _state_latencies_ms(
+    sent: np.ndarray, commands: np.ndarray, times: np.ndarray, states: np.ndarray
+) -> np.ndarray:
+    """Returns the milliseconds from each command, sent at the same position of sent, to
+    the stamp of the first later state that equals it.
+
+    :raises AssertionError: If no later state equals a command.
+    """
+    latencies: list[float] = []
+    for at, command in zip(sent, commands, strict=True):
+        first = np.searchsorted(times, at)
+        matches = np.flatnonzero(states[first:] == command)
+        if len(matches) == 0:
+            raise AssertionError(
+                f"No state after {sy.Timestamp(int(at))} equals {command}"
+            )
+        latencies.append((times[first + matches[0]] - at) / 1e6)
+    return np.array(latencies)
+
+
 class DriverNIDigitalWrite(Latency):
     """
     Send a command to an NI DO (Write) channel and measure the latency between the
@@ -101,8 +120,8 @@ class DriverNIDigitalWrite(Latency):
     def run(self) -> None:
         client = self.client
 
-        time_index: deque[sy.Timestamp] = deque()
-        latencies_core: deque[float] = deque()
+        sent_times: deque[sy.Timestamp] = deque()
+        commands: deque[int] = deque()
         latencies_loop: deque[float] = deque()
 
         self.log("Searching for NI DO device: SYMod1")
@@ -112,20 +131,14 @@ class DriverNIDigitalWrite(Latency):
 
         self.log("Creating Channels")
 
-        do_1_cmd_time = create_time_index(client, "do_1_cmd_time")
-
         do_1_cmd = client.channels.create(
             name="do_1_cmd",
             data_type=sy.DataType.UINT8,
-            index=do_1_cmd_time.key,
             retrieve_if_name_exists=True,
         )
 
-        do_state_time = create_time_index(client, "do_state_time")
-
         do_1_state = client.channels.create(
             name="do_1_state",
-            index=do_state_time.key,
             data_type=sy.DataType.UINT8,
             retrieve_if_name_exists=True,
         )
@@ -150,7 +163,7 @@ class DriverNIDigitalWrite(Latency):
         with tsk.run():
             with client.control.acquire(
                 name="NI Digital Write Latency Test",
-                read=[do_1_state.key, do_state_time.key],
+                read=[do_1_state.key],
                 write=[do_1_cmd.key],
                 write_authorities=sy.Authority.ABSOLUTE,
             ) as ctrl:
@@ -170,26 +183,28 @@ class DriverNIDigitalWrite(Latency):
                     )
                     state_timestamp_loop = sy.Timestamp.now()
 
-                    # Get the Core timestamp from the last received value
-                    state_timestamp_core = sy.Timestamp(int(ctrl[do_state_time.key]))
-
-                    latency_core = sy.TimeSpan(
-                        state_timestamp_core - write_time
-                    ).milliseconds
                     latency_loop = sy.TimeSpan(
                         state_timestamp_loop - write_time
                     ).milliseconds
 
-                    time_index.append(write_time)
-                    latencies_core.append(latency_core)
+                    sent_times.append(write_time)
+                    commands.append(int(cmd_state))
                     latencies_loop.append(latency_loop)
 
                 ctrl[do_1_cmd.key] = int(False)
                 ctrl.wait_until(lambda c: c[do_1_state.key] == 0, timeout=1)
 
-        self.log(f"Total samples: {len(latencies_core)}")
+        self.log(f"Total samples: {len(commands)}")
 
-        latencies_core_ms = np.array(latencies_core)
+        frame = client.read(
+            sy.TimeRange(sent_times[0], sy.Timestamp.now()), [do_1_state.key]
+        )
+        latencies_core_ms = _state_latencies_ms(
+            np.array(sent_times, dtype=np.int64),
+            np.array(commands),
+            frame.time(do_1_state.key).to_numpy().astype(np.int64),
+            frame[do_1_state.key].to_numpy(),
+        )
         latencies_loop_ms = np.array(latencies_loop)
 
         stats_core = self.calculate_stats(latencies_core_ms, name="Driver Latency")
@@ -200,7 +215,7 @@ class DriverNIDigitalWrite(Latency):
         self.log("Creating latency_benchmark range")
         latency_range = client.ranges.create(
             name="Latency Benchmark: NI DO Driver Loop-back",
-            time_range=sy.TimeRange(time_index[0], time_index[-1]),
+            time_range=sy.TimeRange(sent_times[0], sent_times[-1]),
         )
 
         self.log("Adding metadata to range")
@@ -224,29 +239,26 @@ class DriverNIDigitalWrite(Latency):
             }
         )
 
-        latency_time = create_time_index(client, "latency_time")
         latency_core_ch = client.channels.create(
             name="latency_core",
             data_type=sy.DataType.FLOAT32,
-            index=latency_time.key,
             retrieve_if_name_exists=True,
         )
         latency_loop_ch = client.channels.create(
             name="latency_loopback",
             data_type=sy.DataType.FLOAT32,
-            index=latency_time.key,
             retrieve_if_name_exists=True,
         )
 
         # Write latency data to Synnax
         self.log("Writing latency data to Synnax")
         with client.open_writer(
-            start=time_index[0],
-            channels=[latency_time.key, latency_core_ch.key, latency_loop_ch.key],
+            start=sent_times[0],
+            channels=[latency_core_ch.key, latency_loop_ch.key],
         ) as writer:
             writer.write(
                 {
-                    latency_time.key: list(time_index),
+                    "time": list(sent_times),
                     latency_core_ch.key: latencies_core_ms,
                     latency_loop_ch.key: latencies_loop_ms,
                 }

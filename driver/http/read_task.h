@@ -29,6 +29,7 @@
 #include "driver/http/types/types.h"
 #include "driver/icd/reader.h"
 #include "driver/icd/retrieve.h"
+#include "driver/icd/writer.h"
 #include "driver/task/task.h"
 
 namespace driver::http {
@@ -38,11 +39,34 @@ const std::string READ_TASK_TYPE = INTEGRATION_NAME + "_read";
 struct ReadTaskConfig : ::synnax::http::ReadConfig {
     /// @brief parses a read task config from a Synnax task definition. The config
     /// holds only its enabled endpoints.
-    /// @returns VALIDATION when the task has no device, no enabled endpoint, or an
-    /// enabled endpoint with an invalid request.
+    /// @returns VALIDATION when the task has no device or no enabled endpoint.
     static std::pair<ReadTaskConfig, x::errors::Error>
     parse(const synnax::task::Task &task);
 };
+
+/// @brief ReadRequest is the request that an endpoint of a read task sends on each
+/// poll.
+struct ReadRequest {
+    /// @brief the method, path, parameters, Content-Type, and idempotent flag of the
+    /// request.
+    RequestConfig config;
+    /// @brief encodes the body of the request. It is empty when the request sends no
+    /// body: its method sends none, or its message encodes to no bytes.
+    std::optional<driver::icd::Request> body;
+};
+
+/// @brief builds the request that a read endpoint sends: msg, a message of ic, with the
+/// values of bindings, as request_config and driver::icd::Request build it. The request
+/// is idempotent, since each poll sends the same request.
+/// @param enumerations the enumerations that the fields of ic link.
+/// @returns the error of request_config, or CONFIGURATION_ERROR that names the
+/// endpoint when driver::icd::Request refuses the body.
+[[nodiscard]] std::pair<ReadRequest, x::errors::Error> read_request(
+    const synnax::icd::ICD &ic,
+    const synnax::icd::Message &msg,
+    const std::vector<synnax::icd::WriteBinding> &bindings,
+    const codec::Enumerations &enumerations
+);
 
 /// @brief ResponseChannels holds the channels that an endpoint writes from the status
 /// code and the headers of each of its responses.
@@ -73,11 +97,14 @@ struct ResponseChannels {
     }
 };
 
-/// @brief Readers reads the responses of the endpoints of a read task.
-struct Readers {
-    /// @brief endpoints holds the reader of each endpoint, in endpoint order. The
-    /// reader of an endpoint that reads no messages is empty.
-    std::vector<driver::icd::Reader> endpoints;
+/// @brief Endpoints holds the reader, the request, and the response channels of each
+/// endpoint of a read task.
+struct Endpoints {
+    /// @brief readers holds the reader of each endpoint, in endpoint order. The reader
+    /// of an endpoint that reads no messages is empty.
+    std::vector<driver::icd::Reader> readers;
+    /// @brief requests holds the request of each endpoint, in endpoint order.
+    std::vector<ReadRequest> requests;
     /// @brief responses holds the response channels of each endpoint, in endpoint
     /// order.
     std::vector<ResponseChannels> responses;
@@ -90,9 +117,12 @@ class ReadTaskSource : public common::Source {
     ReadTaskConfig cfg;
     std::shared_ptr<Processor> processor;
     device::RequestBuilder builder;
-    /// @brief requests holds what builder returned for the last start.
+    /// @brief requests holds what builder returned for the last start. Each read puts
+    /// a new body in each request that sends one.
     std::vector<Request> requests;
-    Readers readers;
+    Endpoints endpoints;
+    /// @brief payload holds the last body that a read encoded.
+    std::vector<std::uint8_t> payload;
     /// @brief keys holds each channel that the task writes: the series of the readers
     /// and the response channels, then the index channels of their time groups.
     std::vector<synnax::channel::Key> keys;
@@ -106,15 +136,16 @@ class ReadTaskSource : public common::Source {
 public:
     /// @param cfg the read task configuration.
     /// @param processor the shared HTTP processor for executing requests.
-    /// @param builder builds the request of each endpoint on each start.
-    /// @param readers the readers of the responses (one per endpoint).
+    /// @param builder builds the request of each endpoint on each start, with no body.
+    /// @param endpoints the reader, the request, and the response channels of each
+    /// endpoint.
     /// @param stalled_warning_delay how long the time of a group may stay at or before
     /// the last one written before a read warns that it drops its samples.
     ReadTaskSource(
         ReadTaskConfig cfg,
         std::shared_ptr<Processor> processor,
         device::RequestBuilder builder,
-        Readers readers,
+        Endpoints endpoints,
         x::telem::TimeSpan stalled_warning_delay = driver::icd::STALL_WARNING_DELAY
     );
 
@@ -129,11 +160,12 @@ public:
     /// @returns the error of the build.
     x::errors::Error start(const std::string &cmd_key, x::breaker::Breaker &) override;
 
-    /// @brief reads data from the task. When every request fails, returns
-    /// TEMPORARY_ERROR, or UNREACHABLE_ERROR when no request reached the device, so the
-    /// pipeline backs off. The frame then holds only the samples of the response
-    /// channels. A group takes no sample when the field that gives its time is at or
-    /// before the last time the task wrote for it.
+    /// @brief encodes the body of each request again, sends the requests, and reads
+    /// the responses. When every request fails, returns TEMPORARY_ERROR, or
+    /// UNREACHABLE_ERROR when no request reached the device, so the pipeline backs off.
+    /// The frame then holds only the samples of the response channels. A group takes no
+    /// sample when the field that gives its time is at or before the last time the task
+    /// wrote for it.
     /// @param breaker the breaker used to stop the read.
     /// @param frame the frame to write the data to.
     /// @returns the read result.
@@ -141,40 +173,34 @@ public:
     read(x::breaker::Breaker &breaker, x::telem::Frame &frame) override;
 };
 
-/// @brief builds the static request for each read endpoint.
-/// @param conn the resolved server connection.
-/// @param endpoints the endpoints to build requests for.
-/// @returns one request per endpoint, in order. An endpoint whose method carries no
-/// request body drops the body it stores, so a value left behind by a method change
-/// never reaches the wire or sets a content type.
-[[nodiscard]] std::vector<Request> build_requests(
-    const device::ConnectionConfig &conn,
-    const std::vector<::synnax::http::ReadEndpoint> &endpoints
-);
+/// @returns the config of each request of endpoints, in order.
+[[nodiscard]] std::vector<RequestConfig> request_configs(const Endpoints &endpoints);
 
-/// @brief builds the message reader of each read endpoint from the messages of its ICD.
+/// @brief retrieves the ICDs, the channels, and the enumerations of endpoints, and
+/// builds each endpoint as build_endpoints with resources does.
 /// @param client the client that retrieves the ICDs and the channels of the endpoints.
-/// @param endpoints the endpoints to build readers for.
-/// @returns CONFIGURATION_ERROR that names the endpoint when it reads no messages and
-/// writes no status code or header, when its ICD does not exist, when
-/// driver::icd::Reader rejects its messages, or when its status or header channel does
-/// not exist, is an index channel, or cannot hold the value. Returns
-/// CONFIGURATION_ERROR that names both endpoints when two of them write to one channel
-/// (an index channel included). The status and header channels of one endpoint may
-/// share an index channel, but not with its message channels. Returns the error of a
-/// failed retrieve as is.
-[[nodiscard]] std::pair<Readers, x::errors::Error> build_readers(
+/// @param endpoints the endpoints to build.
+/// @returns the error of a failed retrieve as is, or the error of the build.
+[[nodiscard]] std::pair<Endpoints, x::errors::Error> build_endpoints(
     const synnax::Synnax &client,
     const std::vector<::synnax::http::ReadEndpoint> &endpoints
 );
 
-/// @brief builds the message reader of each read endpoint from resources, as
-/// build_readers with a client does after it retrieves them. The time groups take
-/// their positions in endpoint order, those of the messages of an endpoint before those
-/// of its response channels.
+/// @brief builds the reader, the request, and the response channels of each read
+/// endpoint from its ICD and channels in resources. The time groups take their
+/// positions in endpoint order, those of the messages of an endpoint before those of
+/// its response channels.
 /// @param resources the ICDs, channels, and enumerations of the endpoints.
-/// @param endpoints the endpoints to build readers for.
-[[nodiscard]] std::pair<Readers, x::errors::Error> build_readers(
+/// @param endpoints the endpoints to build.
+/// @returns CONFIGURATION_ERROR when an endpoint sends no request, or when its ICD or
+/// its request message does not exist. Returns the error of read_request. Returns
+/// CONFIGURATION_ERROR that names the endpoint when it reads no messages and writes no
+/// status code or header, when driver::icd::Reader rejects its messages, or when its
+/// status or header channel does not exist, is an index channel, or cannot hold the
+/// value. Returns CONFIGURATION_ERROR that names both endpoints when two of them write
+/// to one channel (an index channel included). The status and header channels of one
+/// endpoint may share an index channel, but not with its message channels.
+[[nodiscard]] std::pair<Endpoints, x::errors::Error> build_endpoints(
     driver::icd::Resources resources,
     const std::vector<::synnax::http::ReadEndpoint> &endpoints
 );

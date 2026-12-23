@@ -14,6 +14,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"strconv"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -97,7 +98,7 @@ func merged(series []telem.Series) telem.Series {
 	if len(series) > 0 {
 		dt = series[0].DataType
 	}
-	return telem.Series{DataType: dt, Data: telem.MultiSeries{Series: series}.Data()}
+	return telem.Series{DataType: dt, Data: DataOf(telem.MultiSeries{Series: series})}
 }
 
 var _ = Describe("StreamIterator", Ordered, func() {
@@ -745,11 +746,13 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						// Tests that shared dependencies work correctly
 
 						// Create C: depends on sensor_1 (concrete)
-						MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-							Name:       "calc_c_diamond",
-							DataType:   telem.Float32T,
-							Expression: "return sensor_1 + 10",
-						}))
+						calcC := MustSucceed(
+							creator.Create(ctx, calctestutil.Calculation{
+								Name:       "calc_c_diamond",
+								DataType:   telem.Float32T,
+								Expression: "return sensor_1 + 10",
+							}),
+						)
 
 						// Create D: also depends on sensor_1 (concrete)
 						MustSucceed(creator.Create(ctx, calctestutil.Calculation{
@@ -764,6 +767,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 								Name:       "calc_e_diamond",
 								DataType:   telem.Float32T,
 								Expression: "return calc_c_diamond + calc_d_diamond",
+								Primary:    new(calcC.Key()),
 							}),
 						)
 
@@ -1155,11 +1159,13 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					"Should correctly handle diamond dependency across three domains",
 					func(ctx SpecContext) {
 						// C depends on three_domain_sensor
-						MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-							Name:       "three_domain_diamond_c",
-							DataType:   telem.Float32T,
-							Expression: "return three_domain_sensor + 10",
-						}))
+						calcC := MustSucceed(
+							creator.Create(ctx, calctestutil.Calculation{
+								Name:       "three_domain_diamond_c",
+								DataType:   telem.Float32T,
+								Expression: "return three_domain_sensor + 10",
+							}),
+						)
 
 						// D also depends on three_domain_sensor
 						MustSucceed(creator.Create(ctx, calctestutil.Calculation{
@@ -1175,6 +1181,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 								DataType: telem.Float32T,
 								Expression: "return three_domain_diamond_c + " +
 									"three_domain_diamond_d",
+								Primary: new(calcC.Key()),
 							}),
 						)
 
@@ -1568,9 +1575,11 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					Expect(iter.SeekFirst()).To(BeTrue())
 					Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
 
-					v := iter.Value().Get(calc.Key())
-					Expect(v.Series).To(HaveLen(1))
-					Expect(v.Series[0]).To(MatchSeriesDataV[float32](11, 22, 33))
+					values := make([]float32, 0, 3)
+					for _, s := range iter.Value().Get(calc.Key()).Series {
+						values = append(values, s.Unmarshal[float32]()...)
+					}
+					Expect(values).To(Equal([]float32{11, 22, 33}))
 
 					Expect(iter.Next(iterator.AutoSpan)).To(BeFalse())
 					Expect(iter.Close()).To(Succeed())
@@ -2996,6 +3005,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
 			}
 			write := func(key channel.Key, start int, s telem.Series) {
+				GinkgoHelper()
 				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 					Start:            stamps[start],
 					Keys:             []channel.Key{key},
@@ -3019,13 +3029,13 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			points := []float32{1, 20, 21, 40, 500, -500, 61, 80, 81, 100}
 			expected := telem.NewSeries(points).Data
 			alone := read(ctx, iteratorSvc, aggregated(cut.Key())).Get(cut.Key())
-			Expect(alone.Data()).To(Equal(expected))
+			Expect(DataOf(alone)).To(Equal(expected))
 			mixed := read(
 				ctx,
 				iteratorSvc,
 				aggregated(calc.Key(), cut.Key()),
 			).Get(cut.Key())
-			Expect(mixed.Data()).To(Equal(expected))
+			Expect(DataOf(mixed)).To(Equal(expected))
 		})
 
 		It("Should reduce a stateful calculation after it runs", func(
@@ -3049,51 +3059,67 @@ var _ = Describe("StreamIterator", Ordered, func() {
 			Expect(v.Series[0].Unmarshal[float32]()).To(Equal(groupEnds(totals, 20)))
 		})
 
-		It("Should size the groups of a calculation by its busiest index", func(
-			ctx SpecContext,
-		) {
-			slowIndex := &channel.Channel{
-				Name:     "aggregate_slow_time",
-				DataType: telem.TimestampT,
-				IsIndex:  true,
-			}
-			channeltestutil.Create(ctx, node.DB, channelSvc, slowIndex)
-			slow := &channel.Channel{
-				Name:       "aggregate_slow",
-				DataType:   telem.Float32T,
-				LocalIndex: slowIndex.LocalKey,
-			}
-			channeltestutil.Create(ctx, node.DB, channelSvc, slow)
-			stamps := make([]telem.TimeStamp, 20)
-			for i := range stamps {
-				stamps[i] = telem.TimeStamp(5*(i+1)) * telem.SecondTS
-			}
-			keys := []channel.Key{slowIndex.Key(), slow.Key()}
-			w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start:            5 * telem.SecondTS,
-				Keys:             keys,
-				EnableAutoCommit: new(true),
-				ControlSubject:   testSubject,
-			}))
-			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
-				telem.NewSeries(stamps),
-				telem.NewSeries(make([]float32, 20)),
-			}))).To(BeTrue())
-			Expect(w.Close()).To(Succeed())
-			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       "aggregate_fast_plus_slow",
-				DataType:   telem.Float32T,
-				Expression: "return aggregate_sensor + aggregate_slow",
-			}))
-			v := read(ctx, iteratorSvc, aggregated(calc.Key())).Get(calc.Key())
-			Expect(v.Series).To(HaveLen(1))
-			// The calculation gives no output before the first slow sample at 5 s, so
-			// the first group starts at the sample of 5 s.
-			want := groupEnds(ramp(1), 20)
-			want[0] = 5
-			Expect(v.Series[0].Unmarshal[float32]()).To(Equal(want))
-			Expect(v.Series[0].AlignmentMultiple).To(Equal(uint32(10)))
-		})
+		It(
+			"Should size the groups of a calculation by the indexes that its outputs count",
+			func(
+				ctx SpecContext,
+			) {
+				slowIndex := &channel.Channel{
+					Name:     "aggregate_slow_time",
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				}
+				channeltestutil.Create(ctx, node.DB, channelSvc, slowIndex)
+				slow := &channel.Channel{
+					Name:       "aggregate_slow",
+					DataType:   telem.Float32T,
+					LocalIndex: slowIndex.LocalKey,
+				}
+				channeltestutil.Create(ctx, node.DB, channelSvc, slow)
+				stamps := make([]telem.TimeStamp, 20)
+				for i := range stamps {
+					stamps[i] = telem.TimeStamp(5*(i+1)) * telem.SecondTS
+				}
+				keys := []channel.Key{slowIndex.Key(), slow.Key()}
+				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Start:            5 * telem.SecondTS,
+					Keys:             keys,
+					EnableAutoCommit: new(true),
+					ControlSubject:   testSubject,
+				}))
+				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+					telem.NewSeries(stamps),
+					telem.NewSeries(make([]float32, 20)),
+				}))).To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       "aggregate_fast_plus_slow",
+					DataType:   telem.Float32T,
+					Expression: "return aggregate_sensor + aggregate_slow",
+				}))
+				v := read(ctx, iteratorSvc, aggregated(calc.Key())).Get(calc.Key())
+				sensor := read(ctx, iteratorSvc, aggregated(sensorCh.Key())).
+					Get(sensorCh.Key())
+				values := make([]float32, 0, v.Len())
+				for i, s := range v.Series {
+					// A stamp with a sample of both inputs steps the number by 2, so
+					// the 96 outputs take 115 numbers. A group holds 20 for the 100
+					// samples of one index and 4 for the 20 of the other. The last one
+					// holds 19 of them in 2 points.
+					want := sensor.Series[0].Multiple() + 2
+					if i == len(v.Series)-1 {
+						want = 9
+					}
+					Expect(s.Multiple()).To(Equal(want))
+					values = append(values, s.Unmarshal[float32]()...)
+				}
+				// The calculation gives no output before the first slow sample at 5 s.
+				Expect(values[0]).To(BeEquivalentTo(5))
+				Expect(values[len(values)-1]).To(BeEquivalentTo(100))
+				Expect(len(values)).To(BeNumerically("<", 20))
+				Expect(v.Series[0].AlignmentMultiple).To(Equal(uint32(12)))
+			},
+		)
 
 		Describe("Chunks", func() {
 			// Chunks reads from its own Core, whose storage sends a fixed-span read in
@@ -3223,6 +3249,102 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				Expect(backward.Close()).To(Succeed())
 				Expect(values(prev)).To(Equal(groupEnds(ramp(7), 20)))
 				Expect(groups(prev)).To(Equal(groups(next)))
+			})
+
+			Describe("Of a text input", func() {
+				// Each text takes 44 bytes or more, so a chunk of storage holds the
+				// bytes of two.
+				const samples = 30
+				var (
+					calc channel.Channel
+					want []float32
+				)
+				BeforeAll(func(ctx SpecContext) {
+					ShouldNotLeakGoroutines()
+					index := &channel.Channel{
+						Name:     "chunk_text_time",
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					}
+					channeltestutil.Create(ctx, node.DB, channelSvc, index)
+					text := &channel.Channel{
+						Name:       "chunk_text",
+						DataType:   telem.StringT,
+						LocalIndex: index.LocalKey,
+					}
+					channeltestutil.Create(ctx, node.DB, channelSvc, text)
+					number := &channel.Channel{
+						Name:       "chunk_number",
+						DataType:   telem.Float32T,
+						LocalIndex: index.LocalKey,
+					}
+					channeltestutil.Create(ctx, node.DB, channelSvc, number)
+					var (
+						stamps  = make([]telem.TimeStamp, samples)
+						texts   = make([]string, samples)
+						numbers = make([]float32, samples)
+					)
+					want = make([]float32, samples)
+					for i := range samples {
+						stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
+						texts[i] = strings.Repeat("a", 40+i%5)
+						numbers[i] = float32(1_000 * i)
+						want[i] = numbers[i] + float32(len(texts[i]))
+					}
+					keys := []channel.Key{index.Key(), text.Key(), number.Key()}
+					w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+						Start:            telem.SecondTS,
+						Keys:             keys,
+						EnableAutoCommit: new(true),
+						ControlSubject:   testSubject,
+					}))
+					Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+						telem.NewSeries(stamps),
+						telem.NewSeries(texts),
+						telem.NewSeries(numbers),
+					}))).To(BeTrue())
+					Expect(w.Close()).To(Succeed())
+					calc = MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+						Name:       "chunk_text_length",
+						DataType:   telem.Float32T,
+						Expression: "return f32(len(chunk_text)) + chunk_number",
+					}))
+				})
+
+				DescribeTable(
+					"Should give each sample once when bytes end the chunks",
+					func(ctx SpecContext, span telem.TimeSpan, prev bool) {
+						iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+							Keys: channel.Keys{calc.Key()},
+							Bounds: telem.SecondTS.Range(
+								(samples + 1) * telem.SecondTS,
+							),
+							ChunkSize: 7,
+						}))
+						seek, move := iter.SeekFirst, iter.Next
+						if prev {
+							seek, move = iter.SeekLast, iter.Prev
+						}
+						Expect(seek()).To(BeTrue())
+						var got []float32
+						for move(span) {
+							v := values(iter.Value().Get(calc.Key()))
+							if prev {
+								got = append(v, got...)
+							} else {
+								got = append(got, v...)
+							}
+							Expect(len(got)).To(BeNumerically("<=", samples))
+						}
+						Expect(iter.Close()).To(Succeed())
+						Expect(got).To(Equal(want))
+					},
+					Entry("Next, auto span", iterator.AutoSpan, false),
+					Entry("Prev, auto span", iterator.AutoSpan, true),
+					Entry("Next, all", telem.TimeSpanMax, false),
+					Entry("Next, 9 seconds", 9*telem.Second, false),
+					Entry("Prev, 9 seconds", 9*telem.Second, true),
+				)
 			})
 
 			It("Should clip the groups of Prev with a fixed span at its edges", func(
@@ -3516,6 +3638,207 @@ var _ = Describe("Read failure", func() {
 		Expect(iter.Value().Get(calc.Key()).Series[0]).
 			To(MatchSeriesDataV[float32](2, 4, 6))
 		Expect(iter.Close()).To(Succeed())
+	})
+
+	Describe("Latest", func() {
+		// create creates the channel name, and writes its second as its value each
+		// second from 1 s to last.
+		create := func(ctx SpecContext, name string, last int) {
+			GinkgoHelper()
+			index := channel.Channel{
+				Name: name + "_time", DataType: telem.TimestampT, IsIndex: true,
+			}
+			channeltestutil.Create(ctx, node.DB, channelSvc, &index)
+			data := channel.Channel{
+				Name: name, DataType: telem.Float32T, LocalIndex: index.LocalKey,
+			}
+			channeltestutil.Create(ctx, node.DB, channelSvc, &data)
+			stamps, values := make([]telem.TimeStamp, last), make([]float32, last)
+			for i := range last {
+				stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
+				values[i] = float32(i + 1)
+			}
+			keys := []channel.Key{index.Key(), data.Key()}
+			w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+				Start:          telem.SecondTS,
+				Keys:           keys,
+				ControlSubject: testSubject,
+			}))
+			MustSucceed(w.Write(frame.NewMulti(keys, []telem.Series{
+				telem.NewSeries(stamps), telem.NewSeries(values),
+			})))
+			Expect(w.Close()).To(Succeed())
+		}
+		// calculate creates the calculation name of expression.
+		calculate := func(
+			ctx SpecContext,
+			name, expression string,
+			operations ...calculation.Operation,
+		) channel.Key {
+			GinkgoHelper()
+			return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       name,
+				Expression: "return " + expression,
+				Operations: operations,
+			})).Key()
+		}
+
+		It("Should give the values after a chunk that storage cannot read, and its "+
+			"error on the next step back", func(ctx SpecContext) {
+			create(ctx, "byrd", 40)
+			// The window gives fewer values than it takes samples, so the read goes
+			// back past the first chunk.
+			calc := calculate(ctx, "byrd_average", "byrd", calculation.Operation{
+				Variant: calculation.AvgOperation{
+					Duration: new(4 * telem.Second),
+				},
+			})
+			// latest reads back once with storage that fails after n reads. It returns
+			// the ack and whether storage failed.
+			latest := func(n int) (iter *iterator.Iterator, ok, failed bool) {
+				GinkgoHelper()
+				iter = MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:      []channel.Key{calc},
+					Bounds:    telem.TimeRangeMax,
+					ChunkSize: 5,
+				}))
+				Expect(iter.SeekLast()).To(BeTrue())
+				reads := 0
+				faulty.SetOptions(WithFailWhere(FaultOpReadAt, func(string) bool {
+					reads++
+					return reads > n
+				}))
+				ok = iter.Prev(iterator.AutoSpan)
+				faulty.SetOptions()
+				return iter, ok, reads > n
+			}
+			late := -1
+			for n := 0; ; n++ {
+				iter, ok, failed := latest(n)
+				if !failed {
+					Expect(ok).To(BeTrue())
+					Expect(iter.Close()).To(Succeed())
+					break
+				}
+				if ok {
+					late = n
+					Expect(iter.Value().Get(calc).Series).ToNot(BeEmpty())
+					Expect(iter.Error()).To(Succeed())
+					Expect(iter.Close()).To(Succeed())
+					continue
+				}
+				Expect(iter.Error()).
+					To(MatchError(ContainSubstring(ErrFault.Error())))
+				Expect(iter.SeekLast()).To(BeTrue())
+				Expect(iter.Close()).To(Succeed())
+			}
+			Expect(late).To(BeNumerically(">", 0))
+			iter, ok, _ := latest(late)
+			Expect(ok).To(BeTrue())
+			Expect(iter.Prev(iterator.AutoSpan)).To(BeFalse())
+			Expect(iter.Error()).To(MatchError(ContainSubstring(ErrFault.Error())))
+			Expect(iter.SeekLast()).To(BeTrue())
+			Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
+			Expect(iter.Close()).To(Succeed())
+		})
+
+		It("Should give the newest values when storage fails to read the first stamp "+
+			"of an input", func(ctx SpecContext) {
+			create(ctx, "mertz", 40)
+			calc := calculate(ctx, "mertz_double", "mertz * 2")
+			iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+				Keys:      []channel.Key{calc},
+				Bounds:    telem.TimeRangeMax,
+				ChunkSize: 5,
+			}))
+			Expect(iter.SeekLast()).To(BeTrue())
+			// A read back starts with the first stamp of each input.
+			reads := 0
+			faulty.SetOptions(WithFailWhere(FaultOpReadAt, func(string) bool {
+				reads++
+				return reads == 1
+			}))
+			ok := iter.Prev(iterator.AutoSpan)
+			faulty.SetOptions()
+			Expect(reads).To(BeNumerically(">", 1))
+			Expect(ok).To(BeTrue())
+			Expect(iter.Value().Get(calc).Series[0]).
+				To(MatchSeriesDataV[float32](72, 74, 76, 78, 80))
+			Expect(iter.Close()).To(Succeed())
+		})
+
+		It("Should clear the read error of two calculations on a seek", func(
+			ctx SpecContext,
+		) {
+			create(ctx, "ross", 40)
+			iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+				Keys: []channel.Key{
+					calculate(ctx, "ross_double", "ross * 2"),
+					calculate(ctx, "ross_triple", "ross * 3"),
+				},
+				Bounds:    telem.TimeRangeMax,
+				ChunkSize: 5,
+			}))
+			Expect(iter.SeekLast()).To(BeTrue())
+			faulty.SetOptions(WithFailReadAt())
+			Expect(iter.Prev(iterator.AutoSpan)).To(BeFalse())
+			faulty.SetOptions()
+			Expect(iter.Error()).To(MatchError(ContainSubstring(ErrFault.Error())))
+			Expect(iter.SeekLast()).To(BeTrue())
+			Expect(iter.Error()).To(Succeed())
+			Expect(iter.Close()).To(Succeed())
+		})
+
+		It("Should stop reading storage when its context ends", func(ctx SpecContext) {
+			create(ctx, "mawson_fast", 40)
+			create(ctx, "mawson_slow", 3)
+			calc := calculate(ctx, "mawson", "mawson_fast + mawson_slow")
+			// count returns how many times a latest read reads storage when its context
+			// ends at read stop.
+			count := func(stop int) int {
+				GinkgoHelper()
+				stream := MustSucceed(iteratorSvc.NewStream(ctx, iterator.Config{
+					Keys:      []channel.Key{calc},
+					Bounds:    telem.TimeRangeMax,
+					ChunkSize: 1,
+				}))
+				sCtx, cancel := signal.WithCancel(ctx)
+				req := confluence.NewStream[iterator.Request]()
+				res := confluence.NewStream[iterator.Response]()
+				stream.InFrom(req)
+				stream.OutTo(res)
+				stream.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+				pipeline := framer.IteratorPipeline{
+					Requests:  req,
+					Responses: res,
+					Shutdown:  cancel,
+					WaitGroup: sCtx,
+				}
+				var value []iterator.Response
+				Expect(pipeline.Exec(
+					iterator.Request{Command: iterator.CommandSeekLast}, &value,
+				).Ack).To(BeTrue())
+				reads := 0
+				faulty.SetOptions(WithFailWhere(FaultOpReadAt, func(string) bool {
+					if reads++; reads == stop {
+						cancel()
+					}
+					return false
+				}))
+				ack := pipeline.Exec(iterator.Request{
+					Command: iterator.CommandPrev, Span: iterator.AutoSpan,
+				}, &value).Ack
+				faulty.SetOptions()
+				Expect(ack).To(Equal(stop == 0))
+				if stop == 0 {
+					Expect(pipeline.Close()).To(Succeed())
+				} else {
+					Expect(pipeline.Close()).To(MatchError(context.Canceled))
+				}
+				return reads
+			}
+			Expect(count(1)).To(BeNumerically("<", count(0)))
+		})
 	})
 
 	It("Should release the channels it read when sizing groups fails", func(

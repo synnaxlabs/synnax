@@ -902,17 +902,13 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Dispatch group move", func() {
-		// denied matches an error that denies the subject the action on object.
-		denied := func(
-			subject resource.ID,
-			action access.Action,
-			object resource.ID,
-		) types.GomegaMatcher {
+		// denied matches an error that denies the subject the update of object.
+		denied := func(subject, object resource.ID) types.GomegaMatcher {
 			return SatisfyAll(
 				MatchError(access.ErrDenied),
-				MatchError(
-					ContainSubstring("%s cannot %s %s", subject, action, object),
-				),
+				MatchError(ContainSubstring(
+					"%s cannot %s %s", subject, access.ActionUpdate, object,
+				)),
 			)
 		}
 		move := func(
@@ -941,7 +937,7 @@ var _ = Describe("Service", func() {
 				)
 				Expect(move(ctx, g, ch)).
 					Error().
-					To(denied(author.ResourceID(), access.ActionUpdate, g.ResourceID()))
+					To(denied(author.ResourceID(), g.ResourceID()))
 				Expect(retrieveChannel(ctx, ch.Key()).Group).To(BeNil())
 			},
 		)
@@ -964,7 +960,6 @@ var _ = Describe("Service", func() {
 				)
 				Expect(move(ctx, to, ch)).Error().To(denied(
 					author.ResourceID(),
-					access.ActionUpdate,
 					from.ResourceID(),
 				))
 				Expect(retrieveChannel(ctx, ch.Key()).Group).To(Equal(&from.Key))
@@ -983,7 +978,6 @@ var _ = Describe("Service", func() {
 				)
 				Expect(move(ctx, g, ch)).Error().To(denied(
 					author.ResourceID(),
-					access.ActionUpdate,
 					channel.ResourceID(ch.Key()),
 				))
 				Expect(retrieveChannel(ctx, ch.Key()).Group).To(BeNil())
@@ -1106,7 +1100,6 @@ var _ = Describe("Service", func() {
 					)
 					Expect(move(ctx, g, live)).Error().To(denied(
 						author.ResourceID(),
-						access.ActionUpdate,
 						schematic.ResourceID(s),
 					))
 					Expect(retrieveChannel(ctx, live.Key()).Group).To(BeNil())

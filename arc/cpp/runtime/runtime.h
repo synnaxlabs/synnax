@@ -77,7 +77,9 @@ struct Config {
     /// @brief the wall clock the runtime stamps its cycles from. Defaults to
     /// Timestamp::now when null.
     x::telem::NowFunc now;
-    /// @brief receives the warnings the time module's `format` raises. Required.
+    /// @brief receives the warnings that the time module's `format` raises, and one for
+    /// each channel whose samples lose their fraction because its data type changed
+    /// after the compile. Required.
     stl::time::Reporter report;
     /// @brief loop iterations and function calls that the program can run in one
     /// cycle. A cycle that runs more stops the runtime with errors::LOOP_BUDGET.
@@ -122,7 +124,20 @@ class Runtime {
     /// @brief measures the elapsed time since run() started.
     x::telem::Stopwatch stopwatch;
     errors::Handler error_handler;
+    stl::time::Reporter report;
     std::function<bool()> exited;
+
+    /// @brief warns of each channel whose samples now lose their fraction.
+    void report_truncations() {
+        for (const auto &t: this->state->take_truncations())
+            this->report(
+                "Channel data type changed",
+                "The " + t.channel + " now holds " + t.from.name() +
+                    " samples, but the automation reads them as " + t.to.name() +
+                    " and drops their fractions. Deploy the automation to read the "
+                    "new type."
+            );
+    }
 
 public:
     std::vector<types::ChannelKey> read_channels;
@@ -154,6 +169,7 @@ public:
         inputs(x::queue::SPSC<x::telem::Frame>(cfg.input_queue_capacity)),
         outputs(x::queue::SPSC<Output>(cfg.output_queue_capacity)),
         error_handler(std::move(error_handler)),
+        report(cfg.report),
         exited(cfg.exited),
         read_channels(read_channels),
         write_channels(std::move(write_channels)) {}
@@ -200,6 +216,8 @@ public:
                 const bool timer_tick = (first && is_timer) || elapsed >= deadline.at;
                 first = false;
                 this->state->ingest(frame);
+                this->state->join_series();
+                this->report_truncations();
                 const node::Cycle cycle{
                     .now = this->clock.now(),
                     .elapsed = elapsed,
@@ -296,20 +314,26 @@ public:
     bool read(Output &out) { return this->outputs.pop(out); }
 
     /// @brief runs the program on frame on the caller's thread, one cycle after
-    /// another until a cycle writes nothing. Call it only on a runtime that is not
-    /// started. A node error goes to the node error handler. A loop budget overrun
-    /// ends the computation and discards what it wrote, and the next call runs again.
+    /// another until each series of frame had its cycle and a cycle writes nothing.
+    /// Call it only on a runtime that is not started. A node error goes to the node
+    /// error handler. A loop budget overrun ends the computation and discards what it
+    /// wrote, and the next call runs again.
     /// @param frame the input. Its series move into the runtime.
     /// @returns the frame that the program wrote.
     x::telem::Frame compute(const x::telem::Frame &frame) {
         this->state->ingest(frame);
         this->mod->resume();
         x::telem::Frame out;
-        while (true) {
+        // A cycle takes one series of each input, and one that writes nothing can still
+        // have taken samples that wait for another input.
+        const auto least = this->state->most_added();
+        for (std::uint64_t cycles = 1;; cycles++) {
             const node::Cycle cycle{
                 .now = this->clock.now(),
                 .elapsed = this->stopwatch.elapsed(),
                 .reason = node::RunReason::ChannelInput,
+                .first = cycles == 1,
+                .more = cycles < least,
             };
             this->time_module->set_now(cycle.now);
             this->mod->reset_loop_budget();
@@ -320,8 +344,11 @@ public:
                 return {};
             }
             const auto size = out.size();
-            this->clock.advance(this->state->flush_into(out, cycle.now));
-            if (out.size() == size) return out;
+            this->clock.advance(this->state->flush_writes(out, cycle.now));
+            if (out.size() == size && cycles >= least) {
+                this->state->clear_reads(cycle.now);
+                return out;
+            }
         }
     }
 };
@@ -373,11 +400,10 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         writes.insert(key);
     const auto outputs = writes;
 
-    std::vector<types::ChannelKey> keys;
-    keys.reserve(reads.size() + writes.size());
-    keys.insert(keys.end(), reads.begin(), reads.end());
-    keys.insert(keys.end(), writes.begin(), writes.end());
-    auto [digests, state_err] = cfg.retrieve_channels(keys);
+    // A program can read a channel that it writes, and each digest makes a time group.
+    auto named = reads;
+    named.insert(writes.begin(), writes.end());
+    auto [digests, state_err] = cfg.retrieve_channels({named.begin(), named.end()});
     if (state_err) return {nullptr, state_err};
     std::set<types::ChannelKey> indexes;
     for (const auto &d: digests)
@@ -418,7 +444,11 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
     );
     if (open_err) return {nullptr, open_err};
 
-    auto time_module = std::make_shared<stl::time::Module>(str_st, cfg.report);
+    auto time_module = std::make_shared<stl::time::Module>(
+        str_st,
+        channel_st,
+        cfg.report
+    );
     std::vector<std::shared_ptr<stl::Module>> stl_modules = {
         std::make_shared<stl::channels::Module>(channel_st, str_st),
         std::make_shared<stl::stateful::Module>(var_st, series_st, str_st),

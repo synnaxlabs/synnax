@@ -1119,8 +1119,6 @@ class TestCalculationsAcrossDomains:
         # calc_c = sensor + 10 = [11,12,13,14,15]
         # calc_d = sensor * 5 = [5,10,15,20,25]
         # calc_e = calc_c + calc_d = [16,22,28,34,40]
-        assert _domain(calc_multi, 0) == 0
-        assert calc_multi.series[0].alignment.sample_index == 0
         assert np.allclose(
             calc_multi.series[0],
             np.array([16.0, 22.0, 28.0, 34.0, 40.0], dtype=np.float32),
@@ -1130,8 +1128,6 @@ class TestCalculationsAcrossDomains:
         # calc_c = sensor + 10 = [16,17,18,19,20]
         # calc_d = sensor * 5 = [30,35,40,45,50]
         # calc_e = calc_c + calc_d = [46,52,58,64,70]
-        # The diamond pattern can increment the domain index, so the test skips it.
-        assert calc_multi.series[1].alignment.sample_index == 0
         assert np.allclose(
             calc_multi.series[1],
             np.array([46.0, 52.0, 58.0, 64.0, 70.0], dtype=np.float32),
@@ -1200,16 +1196,15 @@ class TestCalculationsAcrossDomains:
         # Verify domain 0 alignments for concrete channels
         assert _domain(s1_multi, 0) == 0
         assert _domain(s2_multi, 0) == 0
-        # A calculation takes the alignment of its primary input, and calc_nested
-        # takes that of calc_mixed.
-        assert _domain(calc_multi, 0) == 0
-        assert _domain(idx_multi, 0) == 0
+        # A calculation of two inputs has a clock of its own, whose domains have no
+        # order, and calc_nested takes the alignments of calc_mixed.
+        assert _domain(calc_multi, 0) != _domain(calc_multi, 1)
+        assert calc_multi.series[0].alignment == idx_multi.series[0].alignment
+        assert calc_multi.series[1].alignment == idx_multi.series[1].alignment
 
         # Verify domain 1 alignments for concrete channels
         assert _domain(s1_multi, 1) == 1
         assert _domain(s2_multi, 1) == 1
-        assert _domain(calc_multi, 1) == 1
-        assert _domain(idx_multi, 1) == 1
 
         assert np.allclose(
             s1_multi.series[0], np.array([1.0, 2.0, 3.0, 4.0, 5.0], dtype=np.float32)
@@ -1636,11 +1631,9 @@ class TestCalculationsAcrossDomains:
         assert len(calc_multi.series) == 2
         assert len(idx_multi.series) == 2
 
-        # A calculation takes the alignment of its primary input.
-        assert _domain(calc_multi, 0) == 0
-        assert calc_multi.series[0].alignment.sample_index == 0
-        assert _domain(calc_multi, 1) == 1
-        assert calc_multi.series[1].alignment.sample_index == 0
+        # A calculation of two inputs has a clock of its own, whose domains have no
+        # order.
+        assert _domain(calc_multi, 0) != _domain(calc_multi, 1)
 
         # Domain 0: [1,2,3,4] + [10,10,10,10] = [11,12,13,14]
         assert np.allclose(
