@@ -1112,6 +1112,21 @@ describe("remote", () => {
         expect(source.value().aggregation).toBe("min_max");
       });
 
+      it("should draw xy once a failed read of a device time lands", async () => {
+        const [core, time] = createDeviceTime();
+        const state = { fails: true };
+        const client = connect(core, {
+          readLatest: async (keys, count, tr) => {
+            if (state.fails) throw new Error("stream closed unexpectedly");
+            return core.readLatest(keys, count, tr);
+          },
+        });
+        const source = await draw(core, client, time);
+        expect(source.value().aggregation).toBe("min_max");
+        state.fails = false;
+        await expect.poll(() => source.value().aggregation, POLL).toBe("decimate");
+      });
+
       it("should draw xy against a calculated time without a read of it", async () => {
         const [core, time] = createDeviceTime({ start: NOW });
         const { retrieve } = core.channels;
