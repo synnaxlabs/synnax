@@ -457,13 +457,16 @@ static Series holder_of(const std::vector<Series> &times, const x::telem::Series
 /// of dest.
 static void extend(Series &dest, const x::telem::Series &src) {
     const auto end = end_of(*dest);
-    if (end_of(src) > end)
-        append_series(
-            dest,
-            x::mem::make_local_shared<x::telem::Series>(
-                tail(src, end - src.alignment.uint64())
-            )
-        );
+    if (end_of(src) <= end) return;
+    const auto clock = dest->clock;
+    append_series(
+        dest,
+        x::mem::make_local_shared<x::telem::Series>(
+            tail(src, end - src.alignment.uint64())
+        )
+    );
+    // An append that grows the buffer makes a series with no clock.
+    dest->clock = clock;
 }
 
 /// @brief adds time to joined, which holds times that do not touch, in the order of
@@ -869,7 +872,11 @@ bool State::settle(const types::ChannelKey key, Buffer &buf) {
     buf.ready = 0;
     if (skipped && !buf.skipped) {
         buf.skipped = true;
-        this->skips.push_back({.channel = this->channel_text(key)});
+        const auto name = this->names.find(key);
+        this->skips.push_back({
+            .key = key,
+            .name = name == this->names.end() ? std::string() : name->second,
+        });
     }
     if (start < n) {
         this->waiting.push_back(&buf);

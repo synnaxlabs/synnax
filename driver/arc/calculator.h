@@ -74,9 +74,10 @@ public:
         /// @brief sends a warning once, for a failed read or a join that fails.
         /// Optional.
         std::function<void(const common::Warning &)> warn;
-        /// @brief sets the warning of the inputs with no value, which leave a
-        /// calculation with no output. An empty warning clears it. It is called on the
-        /// compute thread and must not block. Optional.
+        /// @brief sets the warning of what the inputs miss: a value, which leaves a
+        /// calculation with no output, or the times of samples, which it then skips.
+        /// An empty warning clears it. A skip stays in it until the calculations load
+        /// again. It is called on the compute thread and must not block. Optional.
         std::function<void(const common::Warning &)> missing;
     };
 
@@ -128,6 +129,8 @@ private:
         size_t missing_computes = 0;
         /// @brief the missing inputs that the warning shows.
         MissingInputs shown;
+        /// @brief the inputs whose samples lost their times.
+        std::vector<::arc::stl::channels::Skip> skips;
     };
     /// @brief the number of computes with a missing input and no output between them
     /// after which the warning shows. Before it, the inputs can still be starting. The
@@ -529,9 +532,60 @@ private:
         return x::errors::NIL;
     }
 
-    /// @brief returns the warning of the missing inputs that each module shows.
+    /// @brief adds to by_clock the times of frame from index from on that hold a stamp
+    /// that no time in by_clock holds. The results of a frame repeat its stamps.
+    void add_times(const x::telem::Frame &frame, const size_t from) {
+        if (frame.times == nullptr) return;
+        const auto &times = *frame.times;
+        const auto clock_of = [&times](const size_t i) {
+            return times[i].series.clock;
+        };
+        for (auto i = from; i < times.size(); i++) {
+            if (times[i].group != x::telem::NO_GROUP) continue;
+            const auto &added = times[i].series;
+            const auto on_clock = std::ranges::equal_range(
+                this->by_clock,
+                added.clock,
+                {},
+                clock_of
+            );
+            const auto lower = added.alignment.uint64();
+            const auto held = std::ranges::any_of(on_clock, [&](const size_t j) {
+                const auto start = times[j].series.alignment.uint64();
+                return start <= lower &&
+                       lower + added.size() <= start + times[j].series.size();
+            });
+            if (!held) this->by_clock.insert(on_clock.end(), i);
+        }
+    }
+
+    /// @brief adds to the times of frame each series that is its own clock, unless
+    /// frame holds the times of that clock. A frame can bring the stamps of samples
+    /// that wait as the samples of their clock alone.
+    static void add_own_times(x::telem::Frame &frame) {
+        const auto held = frame.times == nullptr ? 0 : frame.times->size();
+        for (size_t i = 0; i < frame.size(); i++) {
+            const auto key = frame.channels->at(i);
+            const auto &ser = frame.series->at(i);
+            if (key == 0 || ser.clock != key) continue;
+            auto has = false;
+            for (size_t j = 0; j < held && !has; j++)
+                has = (*frame.times)[j].group == x::telem::NO_GROUP &&
+                      (*frame.times)[j].series.clock == key;
+            if (!has) frame.emplace_time(x::telem::NO_GROUP, ser.shallow_copy());
+        }
+    }
+
+    /// @brief returns the warning of the skips of each module and of the missing inputs
+    /// that it shows.
     [[nodiscard]] common::Warning missing_warning() const {
         std::string description;
+        for (const auto &m: this->modules)
+            for (const auto &skip: m.skips) {
+                if (!description.empty()) description += ' ';
+                description += ::arc::runtime::skipped_samples(m.name, skip);
+            }
+        const auto skipped = !description.empty();
         for (const auto &m: this->modules) {
             // The samples and the stamps of one channel are two inputs.
             std::set<std::string> named;
@@ -544,7 +598,10 @@ private:
             }
         }
         if (description.empty()) return {};
-        return {"Input has no value", description};
+        return {
+            skipped ? ::arc::runtime::SKIPPED_SAMPLES : "Input has no value",
+            description
+        };
     }
 
     /// @brief sets how the newest series of the primary input of m in frame is timed:
@@ -754,6 +811,7 @@ public:
         auto changed = false;
         auto any_output = false;
         this->by_clock.clear();
+        add_own_times(frame);
         if (frame.has_times()) {
             const auto &times = *frame.times;
             for (size_t i = 0; i < times.size(); i++)
@@ -800,7 +858,13 @@ public:
             if (m.primary == 0 && m.clock != 0) this->name_groups(in);
             auto &missing = (*this->missing)[i];
             missing.clear();
+            const auto held = frame.times == nullptr ? 0 : frame.times->size();
             const auto output = add_result(m, frame, m.runtime->compute(in));
+            this->add_times(frame, held);
+            for (auto &skip: m.runtime->take_skips()) {
+                m.skips.push_back(std::move(skip));
+                changed = true;
+            }
             if (m.joined.empty()) continue;
             any_output = any_output || output;
             if (output) {

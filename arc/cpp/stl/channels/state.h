@@ -122,8 +122,9 @@ struct Truncation {
 /// @brief a channel with samples that the program did not use, because their times did
 /// not arrive.
 struct Skip {
-    /// @brief the name and key of the channel, as errors give them.
-    std::string channel;
+    types::ChannelKey key = 0;
+    /// @brief the name of the channel, or empty when the program does not know it.
+    std::string name;
 };
 
 /// @brief the most series of one channel that wait for their times, without the newest.

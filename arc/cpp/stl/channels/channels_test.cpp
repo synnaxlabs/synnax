@@ -1512,6 +1512,101 @@ TEST(WaitTest, WritesNothingToTheTimesOfAFrame) {
     EXPECT_EQ(bytes[1], after);
 }
 
+/// @brief it should report a channel once when its clock passes the times of its
+/// samples, for a series before the newest one and for the newest one.
+TEST(WaitTest, ReportsAChannelOnceWhenItsClockPassesTheTimesOfItsSamples) {
+    for (const auto newest: {true, false}) {
+        SCOPED_TRACE(newest);
+        const OnUnderTest source(WAITS, {{WAITS, ::x::telem::FLOAT32_T, "valve"}});
+        const auto given = [&source](const std::vector<WaitPart> &parts) {
+            return given_of(source, frame_of(parts), true);
+        };
+        EXPECT_TRUE(given({samples_at(0, {1, 2})}).empty());
+        EXPECT_TRUE(given({stamps_at(0, {1})}).empty());
+        EXPECT_TRUE(source.s->take_skips().empty());
+        if (newest)
+            EXPECT_TRUE(given({stamps_at(4, {5})}).empty());
+        else
+            EXPECT_EQ(
+                given({samples_at(4, {5}), stamps_at(4, {5})}),
+                std::vector<std::int64_t>{5}
+            );
+        const auto skips = source.s->take_skips();
+        ASSERT_EQ(skips.size(), 1);
+        EXPECT_EQ(skips[0].key, WAITS);
+        EXPECT_EQ(skips[0].name, "valve");
+        EXPECT_TRUE(given({samples_at(6, {7})}).empty());
+        EXPECT_TRUE(given({stamps_at(9, {10})}).empty());
+        EXPECT_TRUE(source.s->take_skips().empty());
+        source.s->reset();
+        EXPECT_TRUE(given({samples_at(12, {13})}).empty());
+        EXPECT_TRUE(given({stamps_at(15, {16})}).empty());
+        EXPECT_EQ(source.s->take_skips().size(), 1);
+    }
+}
+
+/// @brief it should drop each series that waits at a reset, and report no skip.
+TEST(WaitTest, DropsEachSeriesThatWaitsAtAReset) {
+    const OnUnderTest source(WAITS, {{WAITS, ::x::telem::FLOAT32_T}});
+    const auto given = [&source](const std::vector<WaitPart> &parts) {
+        return given_of(source, frame_of(parts), true);
+    };
+    EXPECT_TRUE(given({samples_at(0, {1})}).empty());
+    EXPECT_TRUE(given({samples_at(1, {2})}).empty());
+    source.s->reset();
+    EXPECT_TRUE(given({stamps_at(0, {1, 2})}).empty());
+    EXPECT_TRUE(source.s->take_skips().empty());
+}
+
+/// @brief it should keep the newest series of a channel and MAX_WAITS before it, and
+/// report the channel when it drops an older one.
+TEST(WaitTest, DropsTheOldestSeriesOfAChannelPastItsLimit) {
+    const OnUnderTest source(WAITS, {{WAITS, ::x::telem::FLOAT32_T}});
+    std::vector<std::int64_t> stamps;
+    const auto wait = [&] {
+        const auto at = stamps.size();
+        stamps.push_back(static_cast<std::int64_t>(at) + 1);
+        return given_of(source, frame_of({samples_at(at, {stamps.back()})}), true);
+    };
+    for (size_t i = 0; i < stl::channels::MAX_WAITS + 1; i++)
+        EXPECT_TRUE(wait().empty());
+    EXPECT_TRUE(source.s->take_skips().empty());
+    EXPECT_TRUE(wait().empty());
+    EXPECT_EQ(source.s->take_skips().size(), 1);
+    const auto times = frame_of({stamps_at(0, stamps)});
+    stamps.erase(stamps.begin());
+    EXPECT_EQ(given_of(source, times, true), stamps);
+}
+
+/// @brief it should hold at most MAX_WAIT_BYTES for all channels, without the newest
+/// series of each, and drop the oldest of the channel that goes past them.
+TEST(WaitTest, DropsTheOldestSeriesPastTheBytesOfTheProgram) {
+    constexpr std::uint32_t OTHER = 3;
+    constexpr size_t PART = stl::channels::MAX_WAIT_BYTES / 4;
+    State state = state_of(
+        {{WAITS, ::x::telem::UINT8_T}, {OTHER, ::x::telem::UINT8_T}}
+    );
+    const auto wait = [&state](const std::uint32_t key, const size_t part) {
+        ::x::telem::Series series(std::vector<std::uint8_t>(PART));
+        series.alignment = ::x::telem::Alignment(part * PART);
+        series.clock = key == OTHER ? OTHER_CLOCK : WAITS_CLOCK;
+        ::x::telem::Frame frame(key, std::move(series)), out;
+        state.ingest(frame);
+        state.flush_into(out, FLUSH_NOW);
+        return state.read_series(key).data.series.size();
+    };
+    for (size_t part = 0; part < 3; part++)
+        EXPECT_EQ(wait(WAITS, part), part + 1);
+    for (size_t part = 0; part < 3; part++)
+        EXPECT_EQ(wait(OTHER, part), part + 1);
+    EXPECT_TRUE(state.take_skips().empty());
+    EXPECT_EQ(wait(OTHER, 3), 3);
+    EXPECT_EQ(state.read_series(WAITS).data.series.size(), 3);
+    const auto skips = state.take_skips();
+    ASSERT_EQ(skips.size(), 1);
+    EXPECT_EQ(skips[0].key, OTHER);
+}
+
 /// @brief it should find each time on the clock of a newest series once, and tell
 /// whether one of them times a series that waits.
 TEST(ChannelStateTest, UseTimes_FindsTheTimesOfTheNewestSeries) {
