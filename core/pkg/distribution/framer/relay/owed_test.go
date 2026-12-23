@@ -227,6 +227,25 @@ var _ = Describe("Owed clocks", func() {
 		),
 	)
 
+	It("Should send a channel that left and came back no stamps of the samples from "+
+		"before it left", func() {
+		// The second streamer keeps the stamps in the relay once the first drops them.
+		_, still := stream(channel.Keys{owedData}, nil)
+		req, res := stream(channel.Keys{owedData, owedOther}, nil)
+		write(values(at(1, 0), 4), telem.Series{})
+		receive(res)
+		receive(still)
+		change(req, res, channel.Keys{owedOther}, nil)
+		writes.Inlet() <- relay.Response{
+			Frame: frame.NewUnary(owedOther, telem.NewSeriesV[float32](1)),
+		}
+		Expect(receive(res).KeysSlice()).To(Equal([]channel.Key{owedOther}))
+		change(req, res, channel.Keys{owedData, owedOther}, nil)
+		write(telem.Series{}, stamps(at(1, 0), 10, 11, 12, 13))
+		Expect(receive(still).KeysSlice()).To(Equal([]channel.Key{owedClock}))
+		expectMarker(res, at(1, 4))
+	})
+
 	It("Should owe no stamps to a streamer that wants the data untimed", func() {
 		_, res := stream(channel.Keys{owedData}, channel.Keys{owedData})
 		write(values(at(1, 0), 4), telem.Series{})
