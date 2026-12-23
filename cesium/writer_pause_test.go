@@ -322,6 +322,89 @@ var _ = Describe("Pause moves", func() {
 				Expect(all(ctx, d1)).To(Equal([]int64{11}))
 			})
 
+			DescribeTable(
+				"Should commit nothing after a write that skips each key of its frame, "+
+					"then commit the samples before it on the next commit",
+				func(ctx SpecContext, both bool) {
+					w := open(ctx, cesium.WriterConfig{}, d1, d2)
+					step(ctx, w, d1, d2)
+					Expect(mustCommit(ctx, w)).To(Equal(10*telem.SecondTS + 1))
+					step(ctx, w, d1, d2)
+					held := keys(d1)
+					if both {
+						held = keys(d1, d2)
+					}
+					fr, skipped := writeSkip(ctx, w, func(k cesium.ChannelKey) bool {
+						return slices.Contains(held, k)
+					}, held...)
+					Expect(skipped).To(BeTrue())
+					Expect(fr.Count()).To(BeZero())
+					Expect(mustCommit(ctx, w)).To(Equal(10*telem.SecondTS + 1))
+					Expect(all(ctx, d1)).To(Equal([]int64{10}))
+					Expect(all(ctx, d2)).To(Equal([]int64{10}))
+					Expect(mustCommit(ctx, w)).To(Equal(11*telem.SecondTS + 1))
+					Expect(all(ctx, d1)).To(Equal([]int64{10, 11}))
+					Expect(all(ctx, d2)).To(Equal([]int64{10, 11}))
+					Expect(w.Close(ctx)).To(Succeed())
+				},
+				Entry("with each key of the group in the frame", true),
+				Entry("with one key of the group in the frame", false),
+			)
+
+			It(
+				"Should commit at once when a write lands after one that skips each key "+
+					"of its frame",
+				func(ctx SpecContext) {
+					w := open(ctx, cesium.WriterConfig{}, d1, d2)
+					_, skipped := writeSkip(ctx, w, func(cesium.ChannelKey) bool {
+						return true
+					}, d1, d2)
+					Expect(skipped).To(BeTrue())
+					step(ctx, w, d1)
+					Expect(mustCommit(ctx, w)).To(Equal(11*telem.SecondTS + 1))
+					Expect(all(ctx, d1)).To(Equal([]int64{11}))
+					Expect(w.Close(ctx)).To(Succeed())
+				},
+			)
+
+			It(
+				"Should commit at once after a write that skips some of the keys of its "+
+					"frame",
+				func(ctx SpecContext) {
+					w := open(ctx, cesium.WriterConfig{}, d1, d2)
+					step(ctx, w, d1, d2)
+					_, skipped := writeSkip(ctx, w, func(k cesium.ChannelKey) bool {
+						return k == d1
+					}, d1, d2)
+					Expect(skipped).To(BeTrue())
+					Expect(mustCommit(ctx, w)).To(Equal(11*telem.SecondTS + 1))
+					Expect(all(ctx, d1)).To(Equal([]int64{10}))
+					Expect(all(ctx, d2)).To(Equal([]int64{10, 11}))
+					Expect(w.Close(ctx)).To(Succeed())
+				},
+			)
+
+			It("Should hold the commit of a moved key alone after a write that skips "+
+				"it", func(ctx SpecContext) {
+				w := open(ctx, cesium.WriterConfig{}, d1, d2)
+				step(ctx, w, d1, d2)
+				fr := pause(ctx, w, 64, keys(d1), d2)
+				Expect(clockOf(fr, d1)).ToNot(Equal(clockOf(fr, d2)))
+				mustCommit(ctx, w)
+				at := int64(next)
+				step(ctx, w, d1, d2)
+				_, skipped := writeSkip(ctx, w, func(k cesium.ChannelKey) bool {
+					return k == d1
+				}, d1, d2)
+				Expect(skipped).To(BeTrue())
+				mustCommit(ctx, w)
+				Expect(all(ctx, d1)).ToNot(ContainElement(at))
+				Expect(all(ctx, d2)).To(ContainElements(at, at+1))
+				mustCommit(ctx, w)
+				Expect(all(ctx, d1)).To(ContainElement(at))
+				Expect(w.Close(ctx)).To(Succeed())
+			})
+
 			It("Should still fail a frame that lacks a key of a group that is not "+
 				"adaptive", func(ctx SpecContext) {
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{

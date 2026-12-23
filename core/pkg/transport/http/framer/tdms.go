@@ -28,20 +28,19 @@ import (
 
 // NewTDMSEncoder returns an encoder that writes a read as an NI TDMS file. The group
 // "time" holds a time channel with one stamp of the samples of the read per row, in
-// time
-// order, then the float channels. A float channel holds NaN, which NI tools
-// read as no value, where it has no sample. TDMS has no missing value for other types,
-// so each other channel gets its own group: a time channel with the stamps of its
-// samples, then the samples. A channel whose name another channel of the read or the
-// time channel shares takes its name and key, such as "temp (1048577)". A channel gets
-// a column per data type of its samples. The column of its declared type keeps the
-// name; each other type takes a group of its own, such as "temp (int32)". When the
-// first sample of a channel has another type, every column of the channel takes a group
-// of its own. Each group sets wf_xcolumns to mark its first channel as its time
-// channel. UUID, bytes, and JSON samples become TDMS strings in their text form. A
-// latest or earliest read holds only the newest or oldest rows. A read of a channel
-// with no time, or a read under a limit reduction, fails before the first byte. A read
-// that fails after the first byte truncates the body.
+// time order, then the float channels. A float channel holds NaN, which NI tools read
+// as no value, where it has no sample. TDMS has no missing value for other types, so
+// each other channel gets its own group: a time channel with the stamps of its samples,
+// then the samples. A channel whose name another channel of the read or the time
+// channel shares takes its name and key, such as "temp (1048577)". A channel gets a
+// column per data type of its samples. The column of its declared type keeps the name;
+// each other type takes a group of its own, such as "temp (int32)". When the first
+// sample of a channel has another type, every column of the channel takes a group of
+// its own. Each group sets wf_xcolumns to mark its first channel as its time channel.
+// UUID, bytes, and JSON samples become TDMS strings in their text form. A latest or
+// earliest read holds only the newest or oldest rows. A read of a channel with no time,
+// or a read under a limit reduction, fails before the first byte. A read that fails
+// after the first byte truncates the body.
 func NewTDMSEncoder() http.Encoder { return tdmsEncoder{} }
 
 type tdmsEncoder struct{}

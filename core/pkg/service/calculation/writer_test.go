@@ -181,15 +181,9 @@ var _ = Describe("Writer", func() {
 		)
 
 		It("Should fail on an output that stores its samples", func(ctx SpecContext) {
-			index := createChannel(ctx, channel.Channel{
-				Name:     "time",
-				DataType: telem.TimestampT,
-				IsIndex:  true,
-			})
 			stored := createChannel(ctx, channel.Channel{
-				Name:       "pressure",
-				DataType:   telem.Float32T,
-				LocalIndex: index.LocalKey,
+				Name:     "pressure",
+				DataType: telem.Float32T,
 			})
 			c := calculation.Calculation{Output: stored.Key(), Expression: "return 2"}
 			Expect(create(ctx, &c)).To(And(
@@ -749,13 +743,13 @@ var _ = Describe("Writer", func() {
 			})
 			for _, stamps := range stretches {
 				w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
-					Keys:           channel.Keys{index.Key(), data.Key()},
+					Keys:           channel.Keys{data.Key()},
 					Start:          stamps[0],
 					Sync:           new(true),
 					ControlSubject: control.Subject{Name: "primary"},
 				}))
 				Expect(w.Write(frame.NewMulti(
-					channel.Keys{index.Key(), data.Key()},
+					channel.Keys{w.Clocks[data.Key()], data.Key()},
 					[]telem.Series{
 						telem.NewSeriesV(stamps...),
 						telem.MakeSeries(telem.Float32T, len(stamps)),

@@ -12,78 +12,70 @@ package writer_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/x/telem"
-	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Auto index check", func() {
+var _ = Describe("Arrival time check", func() {
 	var host testutil.Node
 	BeforeEach(func(ctx SpecContext) { host = testutil.NewNode(ctx) })
 
-	// open opens an auto index writer from start on a data channel alone, and returns
-	// the index of the channel, the channel, and the writer.
+	// open opens an arrival timed writer from start on a stored channel, and returns
+	// the channel and the writer.
 	open := func(
 		ctx SpecContext,
 		start telem.TimeStamp,
-	) (channel.Channel, channel.Channel, *writer.Writer) {
+	) (channel.Key, *writer.Writer) {
 		GinkgoHelper()
-		idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{
-			{Name: "check_idx", IsIndex: true, DataType: telem.TimestampT},
-		}))[0]
-		data := MustSucceed(host.CreateChannels(ctx, []channel.Channel{
-			{Name: "check_data", DataType: telem.Float64T, LocalIndex: idx.LocalKey},
-		}))[0]
+		data := createData(ctx, host, "check_data")[0]
 		w := MustOpen(host.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           channel.Keys{data.Key()},
+			Keys:           channel.Keys{data},
 			Start:          start,
 			ArrivalTimed:   new(true),
 			Sync:           new(true),
 			ControlSubject: testSubject,
 		}))
-		return idx, data, w
+		return data, w
 	}
 
-	write := func(w *writer.Writer, data channel.Channel, values ...float64) {
+	write := func(w *writer.Writer, data channel.Key, values ...int64) {
 		GinkgoHelper()
-		Expect(w.Write(frame.NewUnary(data.Key(), telem.NewSeriesV(values...)))).
+		Expect(w.Write(frame.NewUnary(data, telem.NewSeriesV(values...)))).
 			To(BeTrue())
 	}
 
-	stamps := func(ctx SpecContext, idx channel.Channel) []telem.TimeStamp {
+	stamps := func(ctx SpecContext, data channel.Key) []telem.TimeStamp {
 		GinkgoHelper()
-		fr := MustSucceed(
-			host.Storage.TS.Read(ctx, telem.TimeRangeMax, uint32(idx.Key())),
-		)
-		return SeriesAt(fr, 0).Unmarshal[telem.TimeStamp]()
+		return storedTimes(ctx, host.Storage.TS, cesium.ChannelKey(data))
 	}
 
 	It("Should stamp 1 ns after a Start later than the host clock, then 1 ns after "+
-		"the last auto stamp", func(ctx SpecContext) {
+		"its last stamp", func(ctx SpecContext) {
 		start := telem.Now().Add(telem.Hour)
-		idx, data, w := open(ctx, start)
+		data, w := open(ctx, start)
 		write(w, data, 1, 2, 3)
 		write(w, data, 4, 5)
 		MustCommit(w)
-		Expect(stamps(ctx, idx)).To(Equal([]telem.TimeStamp{
+		Expect(stamps(ctx, data)).To(Equal([]telem.TimeStamp{
 			start + 1, start + 2, start + 3, start + 4, start + 5,
 		}))
 	})
 
-	It("Should stamp from the host clock when Start and the last auto stamp are "+
+	It("Should stamp from the host clock when Start and its last stamp are "+
 		"earlier", func(ctx SpecContext) {
-		idx, data, w := open(ctx, telem.SecondTS)
+		data, w := open(ctx, telem.SecondTS)
 		before := telem.Now()
 		write(w, data, 1, 2)
 		between := telem.Now()
 		write(w, data, 3)
 		after := telem.Now()
 		MustCommit(w)
-		ts := stamps(ctx, idx)
+		ts := stamps(ctx, data)
 		Expect(ts).To(HaveLen(3))
 		Expect(ts[0]).To(BeNumerically(">=", before))
 		Expect(ts[1]).To(Equal(ts[0] + 1))

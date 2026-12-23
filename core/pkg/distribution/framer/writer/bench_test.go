@@ -380,10 +380,9 @@ func benchTakeover(b *testing.B, channels int, contended bool) {
 }
 
 // BenchmarkHandoff times two handoffs of stored channels on the pointer log. In each
-// op,
-// the high writer takes the channels, writes, commits, and gives them back, and the low
-// writer then writes and commits. Each writer commits before it gives the channels up,
-// so no handoff carries uncommitted samples.
+// op, the high writer takes the channels, writes, commits, and gives them back, and the
+// low writer then writes and commits. Each writer commits before it gives the channels
+// up, so no handoff carries uncommitted samples.
 func BenchmarkHandoff(b *testing.B) {
 	for _, channels := range []int{1, 100} {
 		b.Run(fmt.Sprintf("channels=%d", channels), func(b *testing.B) {

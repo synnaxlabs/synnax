@@ -13,6 +13,7 @@ package channel
 import (
 	"context"
 	"slices"
+	"strconv"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -230,6 +231,9 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
+	if err := refuseIndexes(req.Channels); err != nil {
+		return CreateResponse{}, err
+	}
 	stored := translateChannelsBackward(req.Channels)
 	var opts []channel.CreateOption
 	if req.RetrieveIfNameExists {
@@ -239,6 +243,27 @@ func (s *Service) Create(
 		return CreateResponse{}, err
 	}
 	return s.respond(ctx, tx, stored)
+}
+
+// refuseIndexes returns a validation error for the first of channels that is an index
+// or names one.
+func refuseIndexes(channels []Channel) error {
+	for i, ch := range channels {
+		field := ""
+		switch {
+		case ch.IsIndex:
+			field = "is_index"
+		case ch.Index != 0:
+			field = "index"
+		default:
+			continue
+		}
+		return validate.PathedError(validate.Errorf(
+			"a new channel has no index: give the time of its samples as `time` in "+
+				"each write, and read it with `frame.time(channel)`",
+		), strconv.Itoa(i), field)
+	}
+	return nil
 }
 
 // respond returns the response to a create of stored.
@@ -780,23 +805,16 @@ func translateChannelsForward(
 func translateChannelsBackward(channels []Channel) []channel.Channel {
 	translated := make([]channel.Channel, len(channels))
 	for i, ch := range channels {
-		tCh := channel.Channel{
+		translated[i] = channel.Channel{
 			Name:        ch.Name,
 			Leaseholder: ch.Leaseholder,
 			DataType:    ch.DataType,
-			IsIndex:     ch.IsIndex,
-			LocalIndex:  ch.Index.LocalKey(),
 			LocalKey:    ch.Key.LocalKey(),
 			Virtual:     ch.Virtual,
 			Concurrency: ch.Concurrency,
 			Group:       ch.Group,
 			Description: ch.Description,
 		}
-		if ch.IsIndex {
-			tCh.LocalIndex = tCh.LocalKey
-		}
-
-		translated[i] = tCh
 	}
 	return translated
 }

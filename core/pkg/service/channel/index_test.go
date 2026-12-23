@@ -55,15 +55,21 @@ var _ = Describe("Index facts", func() {
 		}
 	)
 	facts := map[channel.Key]channel.IndexFact{
-		index.Key(): {Key: index.Key(), Index: index.Key(), IsIndex: true},
-		data.Key():  {Key: data.Key(), Index: index.Key()},
+		index.Key(): {
+			Key:     index.Key(),
+			Name:    index.Name,
+			Index:   index.Key(),
+			IsIndex: true,
+		},
+		data.Key(): {Key: data.Key(), Name: data.Name, Index: index.Key()},
 		virtual.Key(): {
 			Key:     virtual.Key(),
+			Name:    virtual.Name,
 			Index:   virtual.Key(),
 			IsIndex: true,
 			Virtual: true,
 		},
-		plain.Key(): {Key: plain.Key()},
+		plain.Key(): {Key: plain.Key(), Name: plain.Name},
 	}
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
@@ -112,8 +118,8 @@ var _ = Describe("Index facts", func() {
 				channel.IndexFacts(ctx, db),
 			).To(Equal(map[channel.Key]channel.IndexFact{
 				index.Key():   facts[index.Key()],
-				data.Key():    {Key: data.Key()},
-				virtual.Key(): {Key: virtual.Key(), Virtual: true},
+				data.Key():    {Key: data.Key(), Name: data.Name},
+				virtual.Key(): {Key: virtual.Key(), Name: virtual.Name, Virtual: true},
 				plain.Key():   facts[plain.Key()],
 			}))
 		})

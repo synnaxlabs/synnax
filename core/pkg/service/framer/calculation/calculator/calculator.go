@@ -586,14 +586,9 @@ func (c *Calculator) Module() compiler.Module { return c.cfg.Module }
 // properties like name, key, index, data type, and dependency count.
 func (c *Calculator) String() string {
 	ch := c.cfg.Module.Channel
-	indexStr := ""
-	if idx := ch.Index(); idx != 0 {
-		indexStr = fmt.Sprintf(" index=%d", idx)
-	}
-	return fmt.Sprintf("%s (key=%d%s type=%s deps=%d)",
+	return fmt.Sprintf("%s (key=%d type=%s deps=%d)",
 		ch.Name,
 		ch.Key(),
-		indexStr,
 		ch.DataType,
 		len(c.ReadFrom()),
 	)
@@ -677,9 +672,9 @@ func (c *Calculator) wait() (telem.TimeSpan, bool) {
 }
 
 // followPrimary moves the time of the output to the clock of the newest series of the
-// primary input in fr that has one. A channel with no index can change clocks between
-// series, as when another writer takes it over. graph is the frame that the calculators
-// of the graph share.
+// primary input in fr that has one. A channel can change clocks between series, as when
+// another writer takes it over. graph is the frame that the calculators of the graph
+// share.
 func (c *Calculator) followPrimary(fr, graph framer.Frame) {
 	if c.cfg.Module.Primary == 0 {
 		return
