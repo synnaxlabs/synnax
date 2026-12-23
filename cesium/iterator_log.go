@@ -297,6 +297,13 @@ func (k viewKey) names() (lists [3][]uint32) {
 	return lists
 }
 
+// variable reports whether the read can reach samples of a variable type in k. The type
+// of each segment counts, as a channel can change its type.
+func (k viewKey) variable() bool {
+	return !k.outside && k.fault == nil &&
+		(k.ch != nil && k.ch.Variable() || k.win != nil && k.win.Variable())
+}
+
 // countClocks returns the sum over the data keys of v of the clocks that each names,
 // and at least one for each key.
 func (v *logView) countClocks() int {
