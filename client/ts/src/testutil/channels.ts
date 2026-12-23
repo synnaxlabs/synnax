@@ -33,8 +33,9 @@ export const createOldChannels = async (
       Omit<channel.Payload, "name" | "dataType">
     >
   >,
+  field: "transport" = "transport",
 ): Promise<channel.Channel[]> => {
-  const { channels: created } = await client["transport"].unary.send(
+  const { channels: created } = await client[field].unary.send(
     "/channel/create",
     {
       channels: channels.map((ch) => ({ ...ch, dataType: new DataType(ch.dataType) })),

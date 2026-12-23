@@ -9,7 +9,6 @@
 
 import { id } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
-import type { z } from "zod";
 
 import { channel } from "@/channel";
 import { connectLater, createPathFixtures } from "@/channel/testutil";
@@ -19,7 +18,6 @@ import {
   createTestClient,
   createTestClientWithPolicy,
   expectLive,
-  spyOnSend,
   waitForStreamLive,
 } from "@/testutil";
 

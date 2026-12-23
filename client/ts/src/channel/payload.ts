@@ -19,8 +19,8 @@ import {
 } from "@/channel/types.gen";
 
 /**
- * Zod schema for {@link New}. It refuses a field that the Core sets, and any other field
- * it does not know.
+ * Zod schema for {@link New}. It refuses a field that the Core sets, and any other
+ * field it does not know.
  */
 export const newZ = z.strictObject(
   payloadZ.pick({

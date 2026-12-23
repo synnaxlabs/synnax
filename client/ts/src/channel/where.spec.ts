@@ -14,8 +14,8 @@ import { channel } from "@/channel";
 import { framer } from "@/framer";
 import { group } from "@/group";
 import {
-  createOldChannels,
   createChannelGroup,
+  createOldChannels,
   createTestClient,
   createTestClientWithPolicy,
   newCalculatedChannel,

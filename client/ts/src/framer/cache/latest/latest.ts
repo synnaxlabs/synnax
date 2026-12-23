@@ -30,7 +30,7 @@ import { block } from "@/framer/cache/block";
 import { dynamic } from "@/framer/cache/dynamic";
 import { stamps as cacheStamps } from "@/framer/cache/stamps";
 import { LOADING, NO_HISTORY, READ_FAILED, SUCCESS } from "@/framer/cache/status";
-import { store } from "@/framer/cache/store";
+import type { store } from "@/framer/cache/store";
 import type { streamer as cacheStreamer } from "@/framer/cache/streamer";
 import { type Frame, heldTime } from "@/framer/frame";
 import { createBreaker, isDefinitive } from "@/framer/retry";
@@ -494,8 +494,8 @@ export class Latest {
     if (this.stamps != null) this.stamps = new cacheStamps.Stamps();
   }
 
-  // Keeps the stamps of writes only for a live channel. Its series tell whether it has a
-  // clock.
+  // Keeps the stamps of writes only for a live channel. Its series tell whether it has
+  // a clock.
   private setFound(p: channel.Payload): void {
     if (this.found) return;
     this.found = true;
