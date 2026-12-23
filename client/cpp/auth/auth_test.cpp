@@ -291,10 +291,10 @@ TEST(TestAuth, FailsWithoutProof) {
     const x::errors::Error err(x::errors::VALIDATION, "no credentials");
     const auto mw = std::make_shared<Middleware>(err);
     ASSERT_OCCURRED_AS(mw->authenticate(), x::errors::VALIDATION);
-    auto client = MockUnaryClient<int, int>(1, x::errors::NIL);
-    client.use(mw);
-    int req = 1;
-    ASSERT_OCCURRED_AS_P(client.send("", req), x::errors::VALIDATION);
+    auto mock_client = freighter::testutil::UnaryClient<int, int>{1, x::errors::NIL};
+    mock_client.use(mw);
+    auto v = 1;
+    ASSERT_OCCURRED_AS_P(mock_client.send("", v), x::errors::VALIDATION);
     ASSERT_NIL(mw->log_out());
 }
 

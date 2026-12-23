@@ -74,7 +74,7 @@ Middleware::Middleware(
     if (this->rotate_client) this->rotate_client->use(header);
 }
 
-Middleware::Middleware(x::errors::Error err): no_proof_err(std::move(err)) {}
+Middleware::Middleware(const x::errors::Error &err): no_proof_err(err) {}
 
 Middleware::~Middleware() = default;
 

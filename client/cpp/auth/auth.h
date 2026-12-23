@@ -210,7 +210,7 @@ public:
 
     /// @brief makes a Middleware that has no proof, so every login fails with err and
     /// sends nothing.
-    explicit Middleware(x::errors::Error err);
+    explicit Middleware(const x::errors::Error &err);
 
     ~Middleware() override;
 
