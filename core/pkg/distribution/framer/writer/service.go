@@ -501,7 +501,7 @@ func (s *Service) NewTimedStream(
 	if err = checkStoredTypes(cfg, stored); err != nil {
 		return nil, nil, err
 	}
-	p := streamParts{cfg: cfg, stored: stored, virtual: virtual}
+	p := streamParts{cfg: cfg, virtual: virtual}
 	p.storedCfg, p.leased, p.freeKeys = cfg.split(virtualKeys)
 
 	// Reserve the write alignments before any pipeline resources are opened, so a
@@ -522,12 +522,12 @@ func (s *Service) NewTimedStream(
 // streamParts are what NewTimedStream resolves, reserves, and holds for a writer before
 // it opens the pipeline of the writer.
 type streamParts struct {
-	cfg             Config
-	storedCfg       Config
-	leased          Config
-	stored, virtual []channel.Channel
-	freeKeys        channel.Keys
-	alignments      map[channel.Key]telem.Alignment
+	cfg        Config
+	storedCfg  Config
+	leased     Config
+	virtual    []channel.Channel
+	freeKeys   channel.Keys
+	alignments map[channel.Key]telem.Alignment
 	// releaseLeased releases the hold on the channels of leased.
 	releaseLeased func()
 }
@@ -573,7 +573,6 @@ func (s *Service) openPipeline(
 			ctx,
 			p.storedCfg,
 			p.cfg.controlled(),
-			p.stored,
 			p.leasedChannels(),
 		)
 		if err != nil {

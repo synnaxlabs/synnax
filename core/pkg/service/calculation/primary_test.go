@@ -10,6 +10,7 @@
 package calculation_test
 
 import (
+	"github.com/synnaxlabs/cesium"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -38,47 +39,40 @@ var _ = Describe("Stored samples of an input", func() {
 		node, channels = openNode(ctx)
 	})
 
-	// stored returns a data channel and its index that hold n samples, the value i at
-	// the stamp of i seconds.
-	stored := func(ctx SpecContext, n int) (channel.Channel, channel.Channel) {
+	// create creates a channel of dataType.
+	create := func(ctx SpecContext, dataType telem.DataType) channel.Channel {
 		GinkgoHelper()
-		index := channel.Channel{
+		ch := channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
+			DataType: dataType,
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &index)
+			return channels.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
-		data := channel.Channel{
-			Name:       channeltestutil.UniqueChannelName(),
-			DataType:   telem.Float64T,
-			LocalIndex: index.LocalKey,
-		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &data)
-		})).To(Succeed())
-		var (
-			stamps = make([]telem.TimeStamp, n)
-			values = make([]float64, n)
-		)
-		for i := range n {
-			stamps[i], values[i] = telem.TimeStamp(i+1)*telem.SecondTS, float64(i+1)
-		}
+		return ch
+	}
+
+	// write stores samples of ch at stamps.
+	write := func(
+		ctx SpecContext,
+		ch channel.Channel,
+		stamps []telem.TimeStamp,
+		samples telem.Series,
+	) {
+		GinkgoHelper()
 		w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           channel.Keys{index.Key(), data.Key()},
+			Keys:           channel.Keys{ch.Key()},
 			Start:          stamps[0],
 			Sync:           new(true),
-			ControlSubject: control.Subject{Name: "last_samples"},
+			ControlSubject: control.Subject{Name: "stored_samples"},
 		}))
 		Expect(w.Write(frame.NewMulti(
-			channel.Keys{index.Key(), data.Key()},
-			[]telem.Series{telem.NewSeriesV(stamps...), telem.NewSeriesV(values...)},
+			channel.Keys{w.Clocks[ch.Key()], ch.Key()},
+			[]telem.Series{telem.NewSeries(stamps), samples},
 		))).To(BeTrue())
 		_, authorized := MustSucceed2(w.Commit())
 		Expect(authorized).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
-		return data, index
 	}
 
 	// seconds returns the stamps of i seconds for each i from first to last.
@@ -98,6 +92,50 @@ var _ = Describe("Stored samples of an input", func() {
 		return out
 	}
 
+	// stored returns a channel that holds n samples, the value i at the stamp of i
+	// seconds.
+	stored := func(ctx SpecContext, n int) channel.Channel {
+		GinkgoHelper()
+		data := create(ctx, telem.Float64T)
+		write(ctx, data, seconds(1, n), telem.NewSeries(values(1, n)))
+		return data
+	}
+
+	// storedIndex returns an index channel of v0.62 that holds n stamps, one second
+	// apart from 1 s, which are the clock of a data channel.
+	storedIndex := func(ctx SpecContext, n int) channel.Channel {
+		GinkgoHelper()
+		index := channel.Channel{
+			Name:     channeltestutil.UniqueChannelName(),
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+		channeltestutil.Create(ctx, node.DB, channels, &index)
+		data := channel.Channel{
+			Name:       channeltestutil.UniqueChannelName(),
+			DataType:   telem.Float64T,
+			LocalIndex: index.LocalKey,
+		}
+		channeltestutil.Create(ctx, node.DB, channels, &data)
+		keys := []cesium.ChannelKey{index.StorageKey(), data.StorageKey()}
+		w := MustSucceed(node.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    index.StorageKey(),
+			Types: map[cesium.ChannelKey]telem.DataType{
+				index.StorageKey(): telem.TimestampT,
+				data.StorageKey():  telem.Float64T,
+			},
+			Start: telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeries(seconds(1, n)),
+			telem.NewSeries(values(1, n)),
+		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
+		return index
+	}
+
 	DescribeTable(
 		"Should give the first stored stamp of a channel, or the end of time",
 		func(ctx SpecContext, first func(SpecContext) (channel.Channel, telem.TimeStamp)) {
@@ -105,12 +143,10 @@ var _ = Describe("Stored samples of an input", func() {
 			Expect(calculation.FirstStamp(ctx, node.Framer, ch)).To(Equal(want))
 		},
 		Entry("data", func(ctx SpecContext) (channel.Channel, telem.TimeStamp) {
-			data, _ := stored(ctx, 40)
-			return data, telem.SecondTS
+			return stored(ctx, 40), telem.SecondTS
 		}),
-		Entry("an index", func(ctx SpecContext) (channel.Channel, telem.TimeStamp) {
-			_, index := stored(ctx, 40)
-			return index, telem.SecondTS
+		Entry("an index of v0.62", func(ctx SpecContext) (channel.Channel, telem.TimeStamp) {
+			return storedIndex(ctx, 40), telem.SecondTS
 		}),
 		Entry(
 			"a virtual channel",
@@ -121,13 +157,7 @@ var _ = Describe("Stored samples of an input", func() {
 		Entry("a channel with no sample", func(
 			ctx SpecContext,
 		) (channel.Channel, telem.TimeStamp) {
-			index := channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.TimestampT,
-				IsIndex:  true,
-			}
-			channeltestutil.Create(ctx, node.DB, channels, &index)
-			return index, telem.TimeStampMax
+			return create(ctx, telem.Float64T), telem.TimeStampMax
 		}),
 	)
 
@@ -148,9 +178,9 @@ var _ = Describe("Stored samples of an input", func() {
 		return data, time
 	}
 
-	It("Should return the last sample of a channel with the stamp of its index",
+	It("Should return the last sample of a channel with its stamp",
 		func(ctx SpecContext) {
-			data, _ := stored(ctx, 20)
+			data := stored(ctx, 20)
 			d, t := joined(MustSucceed(
 				calculation.SamplesBefore(
 					ctx,
@@ -165,7 +195,7 @@ var _ = Describe("Stored samples of an input", func() {
 		})
 
 	It("Should return the last sample before the end", func(ctx SpecContext) {
-		data, _ := stored(ctx, 20)
+		data := stored(ctx, 20)
 		d, t := joined(MustSucceed(
 			calculation.SamplesBefore(ctx, node.Framer, data, 11*telem.SecondTS, 1),
 		))
@@ -174,7 +204,7 @@ var _ = Describe("Stored samples of an input", func() {
 	})
 
 	It("Should return a sample from one day before the end", func(ctx SpecContext) {
-		data, _ := stored(ctx, 5)
+		data := stored(ctx, 5)
 		d, t := joined(MustSucceed(
 			calculation.SamplesBefore(ctx, node.Framer, data, 86_405*telem.SecondTS, 1),
 		))
@@ -185,7 +215,7 @@ var _ = Describe("Stored samples of an input", func() {
 	It("Should return no sample when all are at or after the end", func(
 		ctx SpecContext,
 	) {
-		data, _ := stored(ctx, 5)
+		data := stored(ctx, 5)
 		d, t := joined(MustSucceed(
 			calculation.SamplesBefore(ctx, node.Framer, data, telem.SecondTS, 1),
 		))
@@ -193,9 +223,9 @@ var _ = Describe("Stored samples of an input", func() {
 		Expect(t.Len()).To(BeZero())
 	})
 
-	It("Should return the stamp of an index as both its sample and its stamp",
+	It("Should return the stamp of an index of v0.62 as both its sample and its stamp",
 		func(ctx SpecContext) {
-			_, index := stored(ctx, 20)
+			index := storedIndex(ctx, 20)
 			d, t := joined(MustSucceed(
 				calculation.SamplesBefore(
 					ctx,
@@ -209,15 +239,9 @@ var _ = Describe("Stored samples of an input", func() {
 			Expect(t.Unmarshal[telem.TimeStamp]()).To(Equal(seconds(20, 20)))
 		})
 
-	It("Should pair each sample with its stamp when a channel with no index moves to "+
-		"another clock", func(ctx SpecContext) {
-		data := channel.Channel{
-			Name:     channeltestutil.UniqueChannelName(),
-			DataType: telem.Float64T,
-		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &data)
-		})).To(Succeed())
+	It("Should pair each sample with its stamp when a channel moves to another "+
+		"clock", func(ctx SpecContext) {
+		data := create(ctx, telem.Float64T)
 		// write stores the values from first to last, each at the stamp of its seconds,
 		// through a session that stays open, and returns the clock of the session.
 		write := func(name string, auth control.Authority, first, last int) channel.Key {
@@ -269,48 +293,16 @@ var _ = Describe("Stored samples of an input", func() {
 		dataType telem.DataType,
 	) channel.Channel {
 		GinkgoHelper()
-		index := channel.Channel{
-			Name:     channeltestutil.UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &index)
-		})).To(Succeed())
-		data := channel.Channel{
-			Name:       channeltestutil.UniqueChannelName(),
-			DataType:   before.DataType,
-			LocalIndex: index.LocalKey,
-		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channels.NewWriter(tx).Create(ctx, &data)
-		})).To(Succeed())
-		// write stores samples from the stamp of start seconds, one second apart.
-		write := func(start int, samples telem.Series) {
-			GinkgoHelper()
-			stamps := seconds(start, start+int(samples.Len())-1)
-			w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
-				Keys:           channel.Keys{index.Key(), data.Key()},
-				Start:          stamps[0],
-				Sync:           new(true),
-				ControlSubject: control.Subject{Name: "type_change"},
-			}))
-			Expect(w.Write(frame.NewMulti(
-				channel.Keys{index.Key(), data.Key()},
-				[]telem.Series{telem.NewSeries(stamps), samples},
-			))).To(BeTrue())
-			_, authorized := MustSucceed2(w.Commit())
-			Expect(authorized).To(BeTrue())
-			Expect(w.Close()).To(Succeed())
-		}
-		write(1, before)
+		data := create(ctx, before.DataType)
+		n := int(before.Len())
+		write(ctx, data, seconds(1, n), before)
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return channels.NewWriter(tx).
 				ChangeDataType(ctx, data.Key(), dataType)
 		})).To(Succeed())
 		data.DataType = dataType
 		if after.Len() > 0 {
-			write(1+int(before.Len()), after)
+			write(ctx, data, seconds(n+1, n+int(after.Len())), after)
 		}
 		return data
 	}
@@ -395,7 +387,7 @@ var _ = Describe("Stored samples of an input", func() {
 
 	It("Should return the last sample alone when no later one follows the stamp",
 		func(ctx SpecContext) {
-			data, _ := stored(ctx, 20)
+			data := stored(ctx, 20)
 			d, t := joined(MustSucceed(
 				calculation.SamplesFrom(
 					ctx,
@@ -412,7 +404,7 @@ var _ = Describe("Stored samples of an input", func() {
 
 	DescribeTable("Should return the samples from the one at or before the stamp",
 		func(ctx SpecContext, at telem.TimeStamp, oldest int) {
-			data, _ := stored(ctx, 5000)
+			data := stored(ctx, 5000)
 			d, t := joined(MustSucceed(
 				calculation.SamplesFrom(
 					ctx,
@@ -471,7 +463,7 @@ var _ = Describe("Stored samples of an input", func() {
 
 	DescribeTable("Should return as many samples at or before the stamp as a join asks",
 		func(ctx SpecContext, at telem.TimeStamp, first int) {
-			data, _ := stored(ctx, 5000)
+			data := stored(ctx, 5000)
 			_, t := joined(MustSucceed(
 				calculation.SamplesFrom(
 					ctx,
@@ -498,7 +490,7 @@ var _ = Describe("Stored samples of an input", func() {
 	Describe("SamplesOf", func() {
 		DescribeTable("Should return what SamplesFrom does",
 			func(ctx SpecContext, at telem.TimeStamp, n int64) {
-				data, _ := stored(ctx, 5000)
+				data := stored(ctx, 5000)
 				Expect(calculation.SamplesOf(data, at, n, func(
 					chunkSize int64,
 				) (calculation.SampleIterator, error) {
@@ -554,7 +546,7 @@ var _ = Describe("Stored samples of an input", func() {
 	It("Should return at most what a live join keeps, up to the newest sample",
 		func(ctx SpecContext) {
 			const n = 1<<16 + 10_000
-			data, _ := stored(ctx, n)
+			data := stored(ctx, n)
 			_, t := joined(MustSucceed(
 				calculation.SamplesFrom(
 					ctx,
@@ -572,7 +564,7 @@ var _ = Describe("Stored samples of an input", func() {
 
 	It("Should return the sample at a stamp that more samples than a live join keeps "+
 		"follow, when the read ends before them", func(ctx SpecContext) {
-		data, _ := stored(ctx, 1<<16+10_000)
+		data := stored(ctx, 1<<16+10_000)
 		d, t := joined(MustSucceed(calculation.SamplesFrom(
 			ctx, node.Framer, data, 100*telem.SecondTS, 103*telem.SecondTS, 1,
 		)))

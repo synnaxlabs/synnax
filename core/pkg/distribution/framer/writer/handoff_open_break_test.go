@@ -48,14 +48,7 @@ var _ = Describe("Break: the next writer of a channel after a close", func() {
 			Mode:           mode,
 		}))
 	}
-	seconds := func(seconds ...telem.TimeStamp) []telem.TimeStamp {
-		for i := range seconds {
-			seconds[i] *= telem.SecondTS
-		}
-		return seconds
-	}
-
-	It("Should let a persisted writer take the channel and store only its samples "+
+	It("Should let a persisted writer take a channel and store only its samples "+
 		"after a stream-only writer wrote stamps that do not rise", func(
 		ctx SpecContext,
 	) {
@@ -67,29 +60,32 @@ var _ = Describe("Break: the next writer of a channel after a close", func() {
 		)
 		DeferCleanup(func() { Expect(persisted.Close()).To(Succeed()) })
 		streamed := MustSucceed(streamOnly.Write(ctx, streamOnly.frame(keys, 30, 5)))
-		Expect(streamed.Get(streamOnly.clock(data)).Series[0].
-			Unmarshal[telem.TimeStamp]()).To(Equal(seconds(30, 5)))
+		Expect(
+			streamed.Get(streamOnly.clock(data)).Series[0].Unmarshal[telem.TimeStamp](),
+		).
+			To(Equal([]telem.TimeStamp{30 * telem.SecondTS, 5 * telem.SecondTS}))
 		MustSucceed(streamOnly.Write(ctx, streamOnly.frame(keys, 4)))
 		MustSucceed(streamOnly.Commit(ctx))
 		Expect(streamOnly.Close()).To(Succeed())
 		MustSucceed(persisted.Write(ctx, persisted.frame(keys, 10, 11, 12)))
 		MustSucceed(persisted.Commit(ctx))
-		Expect(db.stamps(ctx, data)).To(Equal(seconds(10, 11, 12)))
+		Expect(db.stamps(ctx, data)).To(Equal([]telem.TimeStamp{
+			10 * telem.SecondTS, 11 * telem.SecondTS, 12 * telem.SecondTS,
+		}))
 	})
 
 	It("Should let the next leader of a channel store its samples once the holder "+
-		"whose write failed over stored data closes", func(ctx SpecContext) {
-		backfill := open(
-			ctx, "backfill", 19, control.AuthorityAbsolute, writer.ModePersistStream,
-		)
-		MustSucceed(backfill.Write(ctx, backfill.frame(keys, 19, 20, 21)))
-		MustSucceed(backfill.Commit(ctx))
-		Expect(backfill.Close()).To(Succeed())
+		"whose commit failed over stored data closes", func(ctx SpecContext) {
+		Expect(db.writeSeconds(ctx, keys, 19, 20, 21)).To(Succeed())
 		first := open(
-			ctx, "first", 10, control.AuthorityAbsolute, writer.ModePersistStream,
+			ctx,
+			"first",
+			10,
+			control.AuthorityAbsolute,
+			writer.ModePersistStream,
 		)
 		failing := open(
-			ctx, "failing", 0, control.AuthorityAbsolute-1, writer.ModePersistStream,
+			ctx, "failing", 20, control.AuthorityAbsolute-1, writer.ModePersistStream,
 		)
 		third := open(
 			ctx, "third", 22, control.AuthorityAbsolute-2, writer.ModePersistStream,
@@ -100,10 +96,14 @@ var _ = Describe("Break: the next writer of a channel after a close", func() {
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("its stored data from")),
 		)
-		Expect(failing.Write(ctx, failing.frame(keys, 20))).Error().To(overlap)
+		MustSucceed(failing.Write(ctx, failing.frame(keys, 20)))
+		Expect(failing.Commit(ctx)).Error().To(overlap)
 		Expect(failing.Close()).To(overlap)
 		MustSucceed(third.Write(ctx, third.frame(keys, 22, 23)))
 		MustSucceed(third.Commit(ctx))
-		Expect(db.stamps(ctx, data)).To(Equal(seconds(19, 20, 21, 22, 23)))
+		Expect(db.stamps(ctx, data)).To(Equal([]telem.TimeStamp{
+			19 * telem.SecondTS, 20 * telem.SecondTS, 21 * telem.SecondTS,
+			22 * telem.SecondTS, 23 * telem.SecondTS,
+		}))
 	})
 })
