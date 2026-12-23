@@ -11,7 +11,9 @@ package start_test
 
 import (
 	"bytes"
+	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"time"
@@ -20,7 +22,12 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/cert"
+	"github.com/synnaxlabs/synnax/cmd/exit"
+	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start"
+	"github.com/synnaxlabs/synnax/pkg/installation"
+	"github.com/synnaxlabs/synnax/pkg/server"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -85,6 +92,66 @@ var _ = Describe("Core", func() {
 		Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
 		core.Stop()
 		Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+	})
+
+	Describe("Reporter", func() {
+		var (
+			dir      string
+			reporter *installation.Reporter
+		)
+		BeforeEach(func() {
+			viper.Set(start.FlagMem, true)
+			viper.Set(start.FlagPassword, "test-password")
+			dir = filepath.Join(GinkgoT().TempDir(), "state")
+			reporter = MustSucceed(
+				installation.OpenReporter(installation.ReporterConfig{
+					Dir:      dir,
+					Version:  "0.63.0",
+					Interval: time.Millisecond,
+				}),
+			)
+			DeferCleanup(func() { reporter.Close(nil) })
+		})
+
+		It("Should report the addresses of a Core that serves", func(ctx SpecContext) {
+			core := newCore(start.CoreConfig{Reporter: reporter})
+			errs := runCore(ctx, core)
+			Eventually(core.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+			Eventually(func(g Gomega) {
+				state, err := installation.ReadState(dir)
+				g.Expect(err).ToNot(HaveOccurred())
+				g.Expect(state.Phase).To(Equal(installation.PhaseRunning))
+				g.Expect(state.Step).To(Equal(installation.StepDriver))
+				g.Expect(state.Activities).To(BeEmpty())
+				g.Expect(state.Addresses).To(ConsistOf(And(
+					HaveField("Host", MatchRegexp(`^127\.0\.0\.1:[1-9]\d*$`)),
+					HaveField("Secure", BeFalse()),
+				)))
+			}).Should(Succeed())
+			core.Stop()
+			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+			Eventually(func() (installation.Phase, error) {
+				state, err := installation.ReadState(dir)
+				return state.Phase, err
+			}).Should(Equal(installation.PhaseStopping))
+		})
+
+		It("Should report the step that failed", func(ctx SpecContext) {
+			// The Core binds each interface, and macOS lets it share a port that is
+			// bound on one interface only.
+			held := DeferClose(MustSucceed(net.Listen("tcp", ":0")))
+			addr, ok := held.Addr().(*net.TCPAddr)
+			Expect(ok).To(BeTrue())
+			viper.Set(listener.FlagListen, fmt.Sprintf("127.0.0.1:%d", addr.Port))
+			err := newCore(start.CoreConfig{Reporter: reporter}).Run(ctx)
+			MustBeOk(errors.AsType[*server.PortInUseError](err))
+			reporter.Close(exit.Cause(err))
+			state := MustSucceed(installation.ReadState(dir))
+			Expect(state.Phase).To(Equal(installation.PhaseFailed))
+			Expect(state.Step).To(Equal(installation.StepPort))
+			Expect(state.Cause.Variant).
+				To(BeAssignableToTypeOf(installation.PortInUseCause{}))
+		})
 	})
 
 	Describe("Stop", func() {

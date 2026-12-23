@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/driver"
+	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/server"
@@ -70,7 +71,12 @@ type CoreConfig struct {
 	// Stderr gets the root password that an in-memory Core generates.
 	//
 	// [OPTIONAL] - Defaults to os.Stderr
-	Stderr   io.Writer
+	Stderr io.Writer
+	// Reporter gets each step of the start, and what a stop interrupts while the Core
+	// serves. The caller closes it with the result of Run.
+	//
+	// [OPTIONAL] - Defaults to nil, which reports nothing.
+	Reporter *installation.Reporter
 	insecure *bool
 	// fips is nil when no flag, environment variable, or config file sets it.
 	fips                 *bool
@@ -227,6 +233,7 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 	return CoreConfig{
 		Version:         override.String(c.Version, other.Version),
 		Stderr:          override.Nil(c.Stderr, other.Stderr),
+		Reporter:        override.Nil(c.Reporter, other.Reporter),
 		Instrumentation: override.Zero(c.Instrumentation, other.Instrumentation),
 		insecure:        override.Nil(c.insecure, other.insecure),
 		fips:            override.Nil(c.fips, other.fips),
@@ -452,6 +459,11 @@ func (c *Core) Run(ctx context.Context) (err error) {
 	// they close.
 	b.lifetimes.Go(serviceLife, "fault", b.faults.Run, nil)
 	b.lifetimes.Go(serviceLife, "clock lease", b.clockLease.Run, nil)
+	if b.cfg.Reporter != nil {
+		b.lifetimes.Go(serviceLife, "activity", func(ctx context.Context) error {
+			return b.service.Activity.Watch(ctx, b.cfg.Reporter.Activities)
+		}, nil)
+	}
 	if err = b.commitUpdate(); err != nil {
 		return err
 	}
@@ -486,13 +498,16 @@ type boot struct {
 	branches     []server.Branch
 	cacheDir     string
 	workDir      string
-	advertised   net.Address
-	secretsKey   secret.EncryptionKey
+	// addresses are the addresses of the listeners, with the ports that they bound.
+	addresses  []net.Address
+	advertised net.Address
+	secretsKey secret.EncryptionKey
 }
 
 // close closes what b opened, the storage layer last, and returns err with the errors
 // of the stop.
 func (b *boot) close(ctx context.Context, err error) error {
+	b.cfg.Reporter.Stopping()
 	err = errors.Combine(err, b.closer.Close())
 	stopCtx, cancel := context.WithTimeout(ctx, stopTimeout)
 	defer cancel()
@@ -604,6 +619,7 @@ func (b *boot) openWorkDir() error {
 }
 
 func (b *boot) openStorage(ctx context.Context) (err error) {
+	b.cfg.Reporter.Step(installation.StepData)
 	// The storage and service layers report faults before the status service opens, so
 	// the reporter holds them until the service layer binds it.
 	b.faults = fault.New(fault.Config{Instrumentation: b.cfg.Child("fault")})
@@ -646,6 +662,7 @@ func (b *boot) openDistribution(ctx context.Context) (err error) {
 }
 
 func (b *boot) openService(ctx context.Context) (err error) {
+	b.cfg.Reporter.Step(installation.StepServices)
 	b.service, err = service.OpenLayer(ctx, service.LayerConfig{
 		Instrumentation: b.cfg.Child("service"),
 		Distribution:    b.distribution,
@@ -709,6 +726,15 @@ func (b *boot) serve(ctx context.Context, ready chan<- struct{}) error {
 		return err
 	}
 	b.announce()
+	b.cfg.Reporter.Running(lo.Map(
+		b.addresses,
+		func(a net.Address, _ int) installation.Address {
+			return installation.Address{
+				Host:   net.HostPort(a, 0),
+				Secure: !*b.cfg.insecure,
+			}
+		},
+	))
 	close(ready)
 	select {
 	case <-ctx.Done():
@@ -813,6 +839,7 @@ func (b *boot) openAPI() (*http.Router, error) {
 }
 
 func (b *boot) listen() error {
+	b.cfg.Reporter.Step(installation.StepPort)
 	rootServer, err := server.Serve(server.Config{
 		Branches:        b.branches,
 		Debug:           b.cfg.debug,
@@ -824,11 +851,13 @@ func (b *boot) listen() error {
 		return err
 	}
 	b.closer = append(b.closer, rootServer)
-	b.advertised = rootServer.Addresses()[b.cfg.listeners.AdvertiseIndex()]
+	b.addresses = rootServer.Addresses()
+	b.advertised = b.addresses[b.cfg.listeners.AdvertiseIndex()]
 	return nil
 }
 
 func (b *boot) openDriver(ctx context.Context) error {
+	b.cfg.Reporter.Step(installation.StepDriver)
 	// The embedded Driver dials the advertised listener, which does not always serve
 	// the node certificate.
 	driverTrustAnchors, err := DriverTrustAnchors(
