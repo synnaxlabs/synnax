@@ -1158,7 +1158,7 @@ var _ = Describe("Convert", func() {
 				To(HaveKeyWithValue("channel", float64(daqTime)))
 			before.Graph.Inputs["aw"] = node(
 				"write",
-				msgpack.EncodedJSON{"channel": nil},
+				msgpack.EncodedJSON{"channel": float64(-1)},
 			)
 			Expect(res.Program).To(Equal(before))
 			Expect(compileGraph(ctx, res.Program)).
@@ -1267,7 +1267,7 @@ var _ = Describe("Convert", func() {
 			before.Graph.Inputs["own"] = level(50, ai0)
 			before.Graph.Edges = append(before.Graph.Edges, trigger("br", "own"))
 			res := MustSucceed(retired.Convert(ctx, before, facts()))
-			before.Graph.Inputs["auth"]["channel"] = nil
+			before.Graph.Inputs["auth"]["channel"] = float64(-1)
 			Expect(res.Program).To(Equal(before))
 			Expect(compileGraph(ctx, res.Program)).
 				To(MatchError(ContainSubstring("node 'auth' parameter 'channel'")))

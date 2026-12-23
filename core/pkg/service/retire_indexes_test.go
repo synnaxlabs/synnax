@@ -499,13 +499,12 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			in["value"] = value
 			return in
 		}
-		// store stores a graph that writes ai_0 and has a node with each of nodes on
-		// one
-		// trigger, and opens the Core.
-		store := func(
+		// put stores a graph that writes ai_0 and has a node with each of nodes on one
+		// trigger.
+		put := func(
 			ctx SpecContext,
 			nodes ...msgpack.EncodedJSON,
-		) (*service.Layer, svcarc.Key) {
+		) svcarc.Key {
 			GinkgoHelper()
 			// The step takes the keys that n issued after its first open for unissued.
 			markApplied(ctx, n.DB, "Composition", "v63_clear_unissued_channel_links")
@@ -533,9 +532,17 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 				}
 				connect(node, param)
 			}
-			key := storeNamedArcV062(
+			return storeNamedArcV062(
 				ctx, n, "text", arcv4.Source{Variant: arcv4.GraphSource{Graph: g}},
 			)
+		}
+		// store is put, but also opens the Core.
+		store := func(
+			ctx SpecContext,
+			nodes ...msgpack.EncodedJSON,
+		) (*service.Layer, svcarc.Key) {
+			GinkgoHelper()
+			key := put(ctx, nodes...)
 			return MustOpenContext(layer.Open(ctx, n)), key
 		}
 		// nodesOf returns the inputs of the nodes of the stored Arc with key.
@@ -592,6 +599,26 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			Expect(l.Arc.CompileProgram(ctx, key)).Error().
 				To(MatchError(ContainSubstring("node 'node_0' parameter 'channel'")))
 			Expect(told(ctx, l, "text")).To(HaveExactElements(stopped))
+		})
+
+		It("Should hold no channel at a node that stops it, also after a restart", func(
+			ctx SpecContext,
+		) {
+			key := put(ctx, inputs("write", daqTime))
+			first := MustSucceed(layer.Open(ctx, n))
+			got := nodesOf(ctx, key)
+			Expect(got["node_0"]).To(HaveKeyWithValue("channel", float64(-1)))
+			var a svcarc.Arc
+			Expect(first.Arc.NewRetrieve().Where(svcarc.MatchKeys(key)).Entry(&a).
+				Exec(ctx, n.DB)).To(Succeed())
+			Expect(first.Arc.NodeInputs(a.Base().Source)).To(ConsistOf(
+				HaveField("Channel", ai0.Key()), HaveField("Channel", ai1.Key()),
+			))
+			Expect(first.Close(ctx)).To(Succeed())
+			again := MustOpenContext(layer.Open(ctx, n))
+			Expect(nodesOf(ctx, key)).To(Equal(got))
+			Expect(again.Arc.CompileProgram(ctx, key)).Error().
+				To(MatchError(ContainSubstring("node 'node_0' parameter 'channel'")))
 		})
 
 		It(
