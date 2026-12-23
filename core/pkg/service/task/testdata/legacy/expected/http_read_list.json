@@ -4,18 +4,7 @@
   "device": "c3b9901b-8448-58f0-a15c-432daabfca0d",
   "endpoints": [
     {
-      "body": "",
       "disabled": false,
-      "headers": [
-        {
-          "name": "Content-Type",
-          "value": "application/json"
-        },
-        {
-          "name": "X-Api-Key",
-          "value": "fixture-api-key-456"
-        }
-      ],
       "icd": "http_read_list",
       "key": "ep-list-get",
       "messages": [
@@ -30,47 +19,131 @@
               "field": "fixture_http_list_mode"
             }
           ],
-          "message": "GET /api/v1/fixtureListTelemetry"
+          "message": "GET /api/v1/fixtureListTelemetry response"
         }
       ],
-      "method": "GET",
-      "path": "/api/v1/fixtureListTelemetry",
-      "query_params": [
-        {
-          "parameter": "siteId",
-          "value": "fixture-site-9"
+      "request": {
+        "bindings": [
+          {
+            "field": "X-Api-Key",
+            "type": "value",
+            "value": {
+              "type": "string",
+              "value": "fixture-api-key-456"
+            }
+          },
+          {
+            "field": "siteId",
+            "type": "value",
+            "value": {
+              "type": "string",
+              "value": "fixture-site-9"
+            }
+          },
+          {
+            "field": "verbose",
+            "type": "value",
+            "value": {
+              "type": "string",
+              "value": "false"
+            }
+          }
+        ],
+        "http": {
+          "idempotent": false,
+          "method": "GET",
+          "parameters": [
+            {
+              "key": "X-Api-Key",
+              "location": "header",
+              "name": "X-Api-Key"
+            },
+            {
+              "key": "siteId",
+              "location": "query",
+              "name": "siteId"
+            },
+            {
+              "key": "verbose",
+              "location": "query",
+              "name": "verbose"
+            }
+          ],
+          "path": "/api/v1/fixtureListTelemetry"
         },
-        {
-          "parameter": "verbose",
-          "value": "false"
+        "message": "GET /api/v1/fixtureListTelemetry",
+        "payload": {
+          "delimiter": ",",
+          "fields": [],
+          "format": "text",
+          "prefix": ""
         }
-      ]
+      }
     },
     {
-      "body": "{\"deviceId\": \"fixture-43\"}",
       "disabled": true,
-      "headers": [
-        {
-          "name": "X-Request-Source",
-          "value": "fixture"
-        }
-      ],
       "icd": "http_read_list",
       "key": "ep-list-post",
       "messages": [
         {
           "bindings": [],
-          "message": "POST /api/v1/fixtureListQuery"
+          "message": "POST /api/v1/fixtureListQuery response"
         }
       ],
-      "method": "POST",
-      "path": "/api/v1/fixtureListQuery",
-      "query_params": [
-        {
-          "parameter": "limitCount",
-          "value": "50"
+      "request": {
+        "bindings": [
+          {
+            "field": "X-Request-Source",
+            "type": "value",
+            "value": {
+              "type": "string",
+              "value": "fixture"
+            }
+          },
+          {
+            "field": "limitCount",
+            "type": "value",
+            "value": {
+              "type": "string",
+              "value": "50"
+            }
+          }
+        ],
+        "http": {
+          "idempotent": false,
+          "method": "POST",
+          "parameters": [
+            {
+              "key": "X-Request-Source",
+              "location": "header",
+              "name": "X-Request-Source"
+            },
+            {
+              "key": "limitCount",
+              "location": "query",
+              "name": "limitCount"
+            }
+          ],
+          "path": "/api/v1/fixtureListQuery"
+        },
+        "message": "POST /api/v1/fixtureListQuery",
+        "payload": {
+          "fields": [
+            {
+              "default": "fixture-43",
+              "enum_values": [],
+              "key": "deviceId",
+              "name": "deviceId",
+              "offset": 0,
+              "pointer": "/deviceId",
+              "scale": 1,
+              "type": "string",
+              "units": ""
+            }
+          ],
+          "format": "json"
         }
-      ]
+      }
     }
   ],
   "nan_fill_enabled": false,

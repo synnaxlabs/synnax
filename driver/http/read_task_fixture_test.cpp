@@ -18,6 +18,7 @@
 #include <variant>
 #include <vector>
 
+#include "absl/strings/match.h"
 #include "gtest/gtest.h"
 #include "nlohmann/json.hpp"
 
@@ -27,14 +28,18 @@
 #include "client/cpp/http/types.gen.h"
 #include "client/cpp/icd/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
+#include "x/cpp/breaker/breaker.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/codec/testutil/fixture.h"
 #include "driver/errors/errors.h"
+#include "driver/http/device/device.h"
 #include "driver/http/read_task.h"
+#include "driver/http/testutil/server.h"
 #include "driver/icd/retrieve.h"
 
 namespace driver::http {
@@ -110,6 +115,85 @@ std::int64_t expected_time(const synnax::icd::ReadMessage &rm, const Body &b) {
     return rm.time.has_value() ? b.times.at(*rm.time) : RECEIVED.nanoseconds();
 }
 
+/// @returns the message of ic with key.
+const synnax::icd::Message &
+message_of(const synnax::icd::ICD &ic, const synnax::icd::MessageKey &key) {
+    return *std::ranges::find(ic.messages, key, &synnax::icd::Message::key);
+}
+
+/// @brief points the request of ep at a copy of its request message in ic that sends
+/// to path.
+void send_to(
+    ::synnax::http::ReadEndpoint &ep,
+    synnax::icd::ICD &ic,
+    const std::string &path
+) {
+    auto request = message_of(ic, ep.request.value().message);
+    request.key = x::uuid::create();
+    request.http.value().path = path;
+    ep.request.value().message = request.key;
+    ic.messages.push_back(std::move(request));
+}
+
+/// @returns the request that the read task of the fixture named name sends on its first
+/// poll, as a test server with route receives it.
+testutil::ReceivedRequest
+first_request(const std::string &name, testutil::Route route) {
+    const auto doc = nlohmann::json::parse(
+        codec::testutil::read_fixture(FIXTURES / name)
+    );
+    x::json::Parser parser(doc.at("config"));
+    ReadTaskConfig cfg{::synnax::http::ReadConfig::parse(parser)};
+    EXPECT_TRUE(parser.ok()) << parser.error_json().dump();
+    cfg.rate = x::telem::Rate(1000);
+    std::map<synnax::channel::Key, synnax::channel::Channel> channels;
+    for (auto &ch: parse_all<synnax::channel::Channel>(doc.at("channels")))
+        channels.emplace(ch.key, std::move(ch));
+    auto endpoints = ASSERT_NIL_P(build_endpoints(
+        icd::Resources{
+            .icds = parse_all<synnax::icd::ICD>(doc.at("icds")),
+            .channels = channels,
+        },
+        cfg.endpoints
+    ));
+    route.response_body = R"({"time": 1600000000, "value": 1.5})";
+    testutil::Server server(testutil::ServerConfig{.routes = {std::move(route)}});
+    EXPECT_NIL(server.start());
+    auto requests = device::build_requests(
+        device::ConnectionConfig{.base_url = server.base_url()},
+        request_configs(endpoints)
+    );
+    ReadTaskSource source(
+        std::move(cfg),
+        std::make_shared<Processor>(),
+        [requests = std::move(requests)] {
+            return std::make_pair(requests, x::errors::NIL);
+        },
+        std::move(endpoints)
+    );
+    x::breaker::Breaker cancel;
+    EXPECT_NIL(source.start("", cancel));
+    x::breaker::Breaker breaker(x::breaker::Config{.name = "fixture"});
+    breaker.start();
+    x::telem::Frame fr;
+    const auto res = source.read(breaker, fr);
+    breaker.stop();
+    server.stop();
+    EXPECT_NIL(res.error);
+    auto received = server.received_requests();
+    EXPECT_EQ(received.size(), 1);
+    return received.empty() ? testutil::ReceivedRequest{} : received[0];
+}
+
+/// @returns the value of each header of req named name, in any letter case.
+std::vector<std::string>
+header_values(const testutil::ReceivedRequest &req, const std::string &name) {
+    std::vector<std::string> values;
+    for (const auto &[k, v]: req.headers)
+        if (absl::EqualsIgnoreCase(k, name)) values.push_back(v);
+    return values;
+}
+
 /// @brief returns the times of the time group at position group in fr.
 std::vector<std::int64_t> times(const x::telem::Frame &fr, const std::uint32_t group) {
     std::vector<std::int64_t> out;
@@ -139,7 +223,7 @@ TEST(ReadTaskFixtures, TimesEachMessageOnce) {
         for (auto &ch: parse_all<synnax::channel::Channel>(doc.at("channels")))
             channels.emplace(ch.key, std::move(ch));
         const auto icds = parse_all<synnax::icd::ICD>(doc.at("icds"));
-        auto readers = ASSERT_NIL_P(build_readers(
+        auto endpoints = ASSERT_NIL_P(build_endpoints(
             icd::Resources{.icds = icds, .channels = channels},
             cfg.endpoints
         ));
@@ -147,17 +231,12 @@ TEST(ReadTaskFixtures, TimesEachMessageOnce) {
         std::int64_t seconds = 1700000000;
         for (std::size_t i = 0; i < cfg.endpoints.size(); i++) {
             const auto &ep = cfg.endpoints[i];
-            auto &reader = readers.endpoints[i];
+            auto &reader = endpoints.readers[i];
             const auto &ic = *std::ranges::find(icds, *ep.icd, &synnax::icd::ICD::key);
             const auto groups = reader.time_groups();
             EXPECT_EQ(groups.size(), ep.messages.size());
             for (const auto &rm: ep.messages) {
-                const auto &msg = *std::ranges::find(
-                    ic.messages,
-                    rm.message,
-                    &synnax::icd::Message::key
-                );
-                const auto b = body(msg, seconds);
+                const auto b = body(message_of(ic, rm.message), seconds);
                 x::telem::Frame fr;
                 ASSERT_TRUE(
                     ASSERT_NIL_P(reader.read(x::testutil::bytes(b.text), RECEIVED, fr))
@@ -195,8 +274,9 @@ TEST(ReadTaskFixtures, NumbersGroupsOfEachEndpointAfterTheLast) {
     std::map<synnax::channel::Key, synnax::channel::Channel> channels;
     for (auto &ch: parse_all<synnax::channel::Channel>(doc.at("channels")))
         channels.emplace(ch.key, std::move(ch));
+    auto icds = parse_all<synnax::icd::ICD>(doc.at("icds"));
     auto second = cfg.endpoints[0];
-    second.path = "/api/other";
+    send_to(second, icds[0], "/api/other");
     for (auto &rm: second.messages)
         for (auto &binding: rm.bindings)
             binding.channel += 10;
@@ -206,24 +286,60 @@ TEST(ReadTaskFixtures, NumbersGroupsOfEachEndpointAfterTheLast) {
         channels.emplace(copy.key, copy);
     }
     cfg.endpoints.push_back(second);
-    auto readers = ASSERT_NIL_P(build_readers(
-        icd::Resources{
-            .icds = parse_all<synnax::icd::ICD>(doc.at("icds")),
-            .channels = channels,
-        },
+    auto endpoints = ASSERT_NIL_P(build_endpoints(
+        icd::Resources{.icds = icds, .channels = channels},
         cfg.endpoints
     ));
     std::int64_t seconds = 1700000000;
-    const auto b = body(
-        parse_all<synnax::icd::ICD>(doc.at("icds"))[0].messages[0],
-        seconds
-    );
+    const auto b = body(message_of(icds[0], second.messages[0].message), seconds);
     x::telem::Frame fr;
-    ASSERT_NIL_P(readers.endpoints[1].read(x::testutil::bytes(b.text), RECEIVED, fr));
-    const auto first = readers.endpoints[0].time_groups().size();
-    ASSERT_EQ(fr.times->size(), readers.endpoints[1].time_groups().size());
+    ASSERT_NIL_P(endpoints.readers[1].read(x::testutil::bytes(b.text), RECEIVED, fr));
+    const auto first = endpoints.readers[0].time_groups().size();
+    ASSERT_EQ(fr.times->size(), endpoints.readers[1].time_groups().size());
     for (const auto &t: *fr.times)
         EXPECT_GE(t.group, first);
 }
 
+/// @brief it should send the request of a v0.62.1 endpoint that posts a JSON body with
+/// a header and a query parameter as v0.62.1 sent it: the same method, path, query,
+/// headers, and body, whose members may differ only in order and spacing.
+TEST(ReadTaskFixtures, SendsJSONBodyOfV0621) {
+    const auto req = first_request(
+        "v4_post_json_body.json",
+        {.method = Method::POST, .path = "/api/query"}
+    );
+    EXPECT_EQ(req.method, Method::POST);
+    EXPECT_EQ(req.path, "/api/query");
+    EXPECT_EQ(
+        req.query_params,
+        (std::multimap<std::string, std::string>{{"units", "si"}})
+    );
+    EXPECT_EQ(header_values(req, "X-Unit"), std::vector<std::string>{"bar"});
+    EXPECT_EQ(
+        header_values(req, "Content-Type"),
+        std::vector<std::string>{"application/json"}
+    );
+    EXPECT_EQ(
+        nlohmann::json::parse(req.body),
+        nlohmann::json::parse(R"({"sensor": "pump 1", "window": 5, "raw": false})")
+    );
+}
+
+/// @brief it should send the request of a v0.62.1 endpoint that posts a text body as
+/// v0.62.1 sent it: the same method, path, and Content-Type, and the same body, byte
+/// for byte.
+TEST(ReadTaskFixtures, SendsTextBodyOfV0621) {
+    const auto req = first_request(
+        "v4_post_text_body.json",
+        {.method = Method::POST, .path = "/scpi"}
+    );
+    EXPECT_EQ(req.method, Method::POST);
+    EXPECT_EQ(req.path, "/scpi");
+    EXPECT_TRUE(req.query_params.empty());
+    EXPECT_EQ(
+        header_values(req, "Content-Type"),
+        std::vector<std::string>{"application/json"}
+    );
+    EXPECT_EQ(req.body, "MEAS:VOLT? (@1)");
+}
 }
