@@ -47,12 +47,11 @@ type Group struct {
 	// SyncClock makes the stamps that time the group durable, for a group with TimeOf.
 	// The writer calls it when the stamps of its commits are not durable, with no lock
 	// of the database held: in Sync, in a Write that follows the source to another
-	// clock, and in Close on a background context.
-	// Close does not wait: when those stamps are still not durable, it takes back the
-	// commits that no sync made durable, and its error keeps the error of SyncClock.
-	// The writer does not call SyncClock for stamps that the clock took back, so a
-	// caller that synced every writer of the clock may hold the lock that SyncClock
-	// takes.
+	// clock, and in Close on a background context. Close does not wait: when those
+	// stamps are still not durable, it takes back the commits that no sync made
+	// durable, and its error keeps the error of SyncClock. The writer does not call
+	// SyncClock for stamps that the clock took back, so a caller that synced every
+	// writer of the clock may hold the lock that SyncClock takes.
 	//
 	// [OPTIONAL]
 	SyncClock func(ctx context.Context) error

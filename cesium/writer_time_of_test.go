@@ -431,8 +431,7 @@ var _ = Describe("Writers timed by a source", func() {
 			}
 			// The first group of source needs the stamps of first, which their own
 			// writer has not synced, so the Close of source holds in SyncClock before
-			// it closes
-			// the group of src.
+			// it closes the group of src.
 			stamps := open(cesium.Group{Keys: []cesium.ChannelKey{first}})
 			other := stamps.Clocks()[0]
 			mustWrite(ctx, stamps, telem.MultiFrame(
@@ -510,8 +509,7 @@ var _ = Describe("Writers timed by a source", func() {
 				})
 			}
 			// before claims first while one opens against its stamps. It closes then,
-			// so
-			// that two continues its clock.
+			// so that two continues its clock.
 			before := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Types:  testutil.Types(chs...),
 				Groups: []cesium.Group{{Keys: []cesium.ChannelKey{first}}},

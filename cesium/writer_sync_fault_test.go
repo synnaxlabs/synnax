@@ -529,8 +529,8 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 			Types:    types,
 			Clock:    idx,
 			Channels: []cesium.ChannelKey{data, other},
-			// The first call holds the Sync with the writer free, until the stamps
-			// are durable and the Handoff has failed.
+			// The first call holds the Sync with the writer free, until the stamps are
+			// durable and the Handoff has failed.
 			SyncClock: func(ctx context.Context) error {
 				if calls.Add(1) == 1 {
 					close(entered)
