@@ -57,8 +57,7 @@ class ReadTaskSource : public common::Source {
     /// @brief requests holds what builder returned for the last start.
     std::vector<Request> requests;
     Readers readers;
-    /// @brief keys holds each channel that the readers write: their series, then the
-    /// index channels of their time groups.
+    /// @brief keys holds each channel that the readers write.
     std::vector<synnax::channel::Key> keys;
     /// @brief time_groups holds the time groups of each reader, in endpoint order.
     std::vector<std::vector<synnax::channel::Key>> time_groups;
@@ -117,8 +116,8 @@ public:
 /// @param endpoints the endpoints to build readers for.
 /// @returns CONFIGURATION_ERROR that names the endpoint when it reads no messages, when
 /// its ICD does not exist, or when driver::icd::Reader rejects its messages, and that
-/// names both endpoints when two of them write to one channel (an index channel
-/// included). Returns the error of a failed retrieve as is.
+/// names both endpoints when two of them write to one channel. Returns the error of a
+/// failed retrieve as is.
 [[nodiscard]] std::pair<Readers, x::errors::Error> build_readers(
     const synnax::Synnax &client,
     const std::vector<::synnax::http::ReadEndpoint> &endpoints

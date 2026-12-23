@@ -165,8 +165,7 @@ private:
 
     /// @brief gives each series of frame that has the time of a group its clock in
     /// result_clocks or local_clocks in place of the group, and its time the same one.
-    /// It also replaces the clock of a series whose index the bus knows. The keys have
-    /// the last node key, which no Core has.
+    /// The keys have the last node key, which no Core has.
     void name_groups(x::telem::Frame &frame) {
         if (frame.groups == nullptr) return;
         std::map<std::uint32_t, ::arc::types::ChannelKey> clocks;
@@ -450,9 +449,9 @@ private:
         auto missing = std::make_shared<std::vector<MissingInputs>>(
             this->calculations.size()
         );
-        // A runtime sends the time of an output with no index beside its channels only
-        // when the output is stored, so a result with a primary input, or with a clock
-        // of its own, loads as one.
+        // A runtime sends the time of an output beside its channels only when the
+        // output is stored, so a result with a primary input, or with a clock of its
+        // own, loads as one.
         std::unordered_set<::arc::types::ChannelKey> timed;
         auto runtime_cfg = this->cfg;
         runtime_cfg.retrieve_channels =

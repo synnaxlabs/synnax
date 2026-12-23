@@ -879,6 +879,7 @@ func (w *logWriter) claimRoom(ctx context.Context) error {
 func (w *logWriter) write(ctx context.Context, fr Frame) (Frame, bool, error) {
 	w.landed = false
 	fr, skipped, err := w.writeKeys(ctx, fr)
+	skipped = skipped || (w.adapt != nil && w.adapt.cut)
 	if err == nil && w.landed {
 		w.writeSkipped = false
 	} else if err == nil && skipped {

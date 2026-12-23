@@ -657,24 +657,8 @@ func (db *DB) clocksLog(
 	keys []ChannelKey,
 	tr telem.TimeRange,
 ) ([]ChannelKey, error) {
-	if err := ctx.Err(); err != nil {
+	if err := db.waitForRange(ctx, tr); err != nil {
 		return nil, err
-	}
-	if !tr.Valid() {
-		return nil, errors.Wrapf(
-			validate.ErrValidation,
-			"time range start %d cannot be after time range end %d",
-			tr.Start,
-			tr.End,
-		)
-	}
-	select {
-	case <-db.engine.ready:
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-	if db.closed.Load() {
-		return nil, ErrDBClosed
 	}
 	if !tr.IsZero() && tr.Start == tr.End {
 		return nil, nil
@@ -703,6 +687,32 @@ func (db *DB) clocksLog(
 	gone := set.New(keys...)
 	gone.Add(snap.Intents...)
 	return db.engine.unused(snap, clocks, gone), nil
+}
+
+// waitForRange waits until db can answer a call over tr. It returns an error that wraps
+// validate.ErrValidation when tr starts after its end, ErrDBClosed after Close, and the
+// error of ctx when ctx ends first.
+func (db *DB) waitForRange(ctx context.Context, tr telem.TimeRange) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !tr.Valid() {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"time range start %d cannot be after time range end %d",
+			tr.Start,
+			tr.End,
+		)
+	}
+	select {
+	case <-db.engine.ready:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if db.closed.Load() {
+		return ErrDBClosed
+	}
+	return nil
 }
 
 // mayHideClocks returns each stored key that is not one of keys and for which
@@ -777,10 +787,8 @@ func (e *engine) clocksOf(
 		if ch == nil {
 			continue
 		}
-		for seg := range ch.All() {
-			if tr.IsZero() || reaches(seg.Pointers, tr) {
-				add(seg.Clock)
-			}
+		for clock := range memoryClocks(ch, tr) {
+			add(clock)
 		}
 		if ch.Oldest == 0 || len(clocks) == len(hidden) {
 			continue

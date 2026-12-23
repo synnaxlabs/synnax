@@ -78,7 +78,7 @@ func newKeyed(fr framer.Frame) keyed {
 }
 
 // from returns the series of k that can hold a sample at or after ts. data holds the
-// keys of k that are channels with no index. The others are their clocks.
+// data channels of k. The other keys are their clocks.
 func (k keyed) from(ts telem.TimeStamp, data set.Set[channel.Key]) keyed {
 	rest := make(keyed)
 	for key, all := range k {
@@ -97,7 +97,7 @@ func (k keyed) from(ts telem.TimeStamp, data set.Set[channel.Key]) keyed {
 }
 
 // covering returns the series of stamps in k that times every sample of s, a series of
-// a channel with no index, and false when k holds none.
+// a data channel, and false when k holds none.
 func (k keyed) covering(s telem.Series) (telem.Series, bool) {
 	if s.Clock == 0 {
 		return telem.Series{}, false
@@ -121,162 +121,28 @@ type batch struct {
 	requests []*ingestv1.IngestWithConfigDataStreamRequest
 	// samples is the number of values in requests.
 	samples uint64
-	// index is the index whose position moves to next once requests are sent. It is 0
-	// when no index position moves.
-	index channel.Key
-	next  telem.TimeStamp
-	// timed is set when the batch holds the channels with no index, so the position of
-	// each of channels moves past its last value in requests.
-	timed bool
 	// last holds, for each of channels, the time after its last value in requests, or 0
-	// when it has none.
+	// when it has none. The position of the channel moves there once requests are sent.
 	channels []channel.Channel
 	last     []telem.TimeStamp
-	// marked holds the channels that the reader marked since its last batch.
-	marked marks
 	// live is set once the reader sends live samples.
 	live bool
 	// checkpoint asks the sender to wait for Sift to confirm, once requests are sent.
 	checkpoint *checkpoint
 }
 
-// advance moves the time in values of each channel past its last value in b.
-func (b batch) advance(values map[channel.Key]telem.TimeStamp) {
+// advance moves the position in positions of each channel past its last value in b.
+func (b batch) advance(positions Positions) {
 	for i, ts := range b.last {
-		if key := b.channels[i].Key(); ts > values[key] {
-			values[key] = ts
+		if key := b.channels[i].Key(); ts > positions[key] {
+			positions[key] = ts
 		}
 	}
 }
 
-// move moves the positions in sent that b moves.
-func (b batch) move(sent Positions) {
-	if b.index != 0 {
-		sent[b.index] = b.next
-	}
-	if b.timed {
-		b.advance(sent)
-	}
-}
-
-// errOffClock marks the error of a series that its channel's index does not time, or
-// of a stored series of a channel with no index that no clock times. Each attempt
-// fails on it again, so it ends Upload or Stream.
-var errOffClock = errors.Wrap(validate.ErrValidation, "samples are off their clock")
-
-// offClock returns the errOffClock error for a series of ch, whose index is index or
-// the zero channel.
-func offClock(ch, index channel.Channel) error {
-	if index.Key() == 0 {
-		return errors.Wrapf(
-			errOffClock,
-			"channel %s has stored samples with no timestamps",
-			ch.Name,
-		)
-	}
-	return errors.Wrapf(
-		errOffClock,
-		"channel %s has samples that its index channel %s does not time",
-		ch.Name,
-		index.Name,
-	)
-}
-
-// encode calls emit with the requests for the timestamps of f in fr at or after from
-// that have a value, in batches of at most batchSize. The next of a batch is the
-// timestamp after the last one read for it. The last batch holds no request when the
-// timestamps at the end of fr have no value.
-func encode(
-	configID string,
-	f flow,
-	fr keyed,
-	from telem.TimeStamp,
-	emit func(batch) error,
-) error {
-	var (
-		emitted = from
-		columns = make([]*column, len(f.channels))
-		b       batch
-	)
-	begin := func() {
-		b = batch{
-			channels: f.channels,
-			last:     make([]telem.TimeStamp, len(f.channels)),
-			next:     emitted,
-		}
-	}
-	flush := func() error {
-		if err := emit(b); err != nil {
-			return err
-		}
-		emitted = b.next
-		begin()
-		return nil
-	}
-	begin()
-	for i, ch := range f.channels {
-		for _, s := range fr[ch.Key()] {
-			if s.Clock != 0 && channel.Key(s.Clock) != f.index.Key() {
-				return offClock(ch, f.index)
-			}
-		}
-		c, err := newColumn(ch, fr[ch.Key()])
-		if err != nil {
-			return err
-		}
-		columns[i] = c
-	}
-	for _, idx := range fr[f.index.Key()] {
-		for j := range int(idx.Len()) {
-			ts := idx.ValueAt[telem.TimeStamp](j)
-			if ts < from {
-				continue
-			}
-			a := idx.Alignment.AddSamples(uint32(j))
-			req := &ingestv1.IngestWithConfigDataStreamRequest{
-				IngestionConfigId: configID,
-				Flow:              f.name,
-				Timestamp:         timestamppb.New(time.Unix(0, int64(ts))),
-				ChannelValues: make(
-					[]*ingestv1.IngestWithConfigDataChannelValue,
-					len(columns),
-				),
-			}
-			var n uint64
-			for i, c := range columns {
-				v := c.value(a)
-				if v != empty {
-					n++
-					b.last[i] = ts + 1
-				}
-				req.ChannelValues[i] = v
-			}
-			b.next = max(b.next, ts+1)
-			if n == 0 {
-				continue
-			}
-			b.samples += n
-			if b.requests == nil {
-				b.requests = make(
-					[]*ingestv1.IngestWithConfigDataStreamRequest,
-					0,
-					min(batchSize, int(idx.Len())-j),
-				)
-			}
-			b.requests = append(b.requests, req)
-			if len(b.requests) < batchSize {
-				continue
-			}
-			if err := flush(); err != nil {
-				return err
-			}
-		}
-	}
-	if len(b.requests) == 0 && b.next == emitted {
-		return nil
-	}
-	return flush()
-}
+// errNoClock marks the error of a series that no clock times. Each attempt fails on it
+// again, so it ends Upload or Stream.
+var errNoClock = errors.Wrap(validate.ErrValidation, "samples have no clock")
 
 // stamped is one stamp of one clock.
 type stamped struct {
@@ -286,16 +152,16 @@ type stamped struct {
 	clock int
 }
 
-// encodeTimed calls emit with the requests for the stamps before through of each clock
-// of the channels of f, the flow of the channels with no index, in time order and in
-// batches of at most batchSize. A request is one stamp of one clock, and holds the
-// value of each channel on that clock at the stamp that is at or after the channel's
-// time in from. It returns an error that wraps errOffClock for a series with no clock.
-func encodeTimed(
+// encode calls emit with the requests for the stamps before through of each clock of
+// the channels of f, in time order and in batches of at most batchSize. A request is
+// one stamp of one clock, and holds the value of each channel on that clock at the
+// stamp that is at or after the channel's position in from. It returns an error that
+// wraps errNoClock for a series with no clock.
+func encode(
 	configID string,
 	f flow,
 	fr keyed,
-	from map[channel.Key]telem.TimeStamp,
+	from Positions,
 	through telem.TimeStamp,
 	emit func(batch) error,
 ) error {
@@ -323,7 +189,7 @@ func encodeTimed(
 	slices.SortFunc(all, func(a, b stamped) int {
 		return cmp.Or(cmp.Compare(a.ts, b.ts), cmp.Compare(a.alignment, b.alignment))
 	})
-	b := newTimedBatch(f.channels)
+	b := newBatch(f.channels)
 	for _, s := range all {
 		values := take(&b, s, clocks[s.clock], starts)
 		if values == nil {
@@ -341,7 +207,7 @@ func encodeTimed(
 		if err := emit(b); err != nil {
 			return err
 		}
-		b = newTimedBatch(f.channels)
+		b = newBatch(f.channels)
 	}
 	if len(b.requests) == 0 {
 		return nil
@@ -350,14 +216,14 @@ func encodeTimed(
 }
 
 // byClock returns the series of the channels of f in fr by their clock, and then by the
-// position of the channel. It returns an error that wraps errOffClock for a series with
+// position of the channel. It returns an error that wraps errNoClock for a series with
 // no clock.
 func (f flow) byClock(fr keyed) (map[uint32][][]telem.Series, error) {
 	out := make(map[uint32][][]telem.Series)
 	for i, ch := range f.channels {
 		for _, s := range fr[ch.Key()] {
 			if s.Clock == 0 {
-				return nil, offClock(ch, f.index)
+				return nil, errors.Wrapf(errNoClock, "channel %s", ch.Name)
 			}
 			if out[s.Clock] == nil {
 				out[s.Clock] = make([][]telem.Series, len(f.channels))
@@ -417,10 +283,9 @@ func appendStamps(
 	return out
 }
 
-// newTimedBatch returns an empty batch of channels, which have no index.
-func newTimedBatch(channels []channel.Channel) batch {
+// newBatch returns an empty batch of channels.
+func newBatch(channels []channel.Channel) batch {
 	return batch{
-		timed:    true,
 		channels: channels,
 		last:     make([]telem.TimeStamp, len(channels)),
 	}

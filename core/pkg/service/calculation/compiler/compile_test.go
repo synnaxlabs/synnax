@@ -337,19 +337,10 @@ var _ = Describe("Join", func() {
 		})).To(Succeed())
 		return ch
 	}
-	// timed creates a data channel with an index of its own.
+	// timed creates a stored channel.
 	timed := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
-		index := create(ctx, channel.Channel{
-			Name:     name + "_time",
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		})
-		return create(ctx, channel.Channel{
-			Name:       name,
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
-		})
+		return create(ctx, channel.Channel{Name: name, DataType: telem.Float32T})
 	}
 	virtual := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()

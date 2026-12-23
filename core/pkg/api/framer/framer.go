@@ -31,7 +31,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
-	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -47,7 +46,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -270,9 +268,6 @@ type ReadRequest struct {
 	// after it. So each range keeps the samples it keeps when read alone. A read cannot
 	// take a limit over more than one range.
 	Reduction telem.Reduction `json:"reduction"`
-	// TimestampsIncluded also reads the index channels that timestamp Keys, when Keys
-	// leaves them out. A CSV read fails without it unless Keys holds every index.
-	TimestampsIncluded bool `json:"timestamps_included"`
 	// Latest reads only the newest Latest samples of each channel, when it is above 0.
 	// A CSV or TDMS read takes the newest Latest rows of its time column instead. A
 	// read cannot combine it with Earliest, Reduction, or more than one range.
@@ -311,10 +306,6 @@ func (r *ReadRequest) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 type ReadResponse struct {
 	// Channels holds the records of the requested channels, in no particular order.
 	Channels []channel.Channel
-	// Indexes holds the records of the index channels pulled in to timestamp the
-	// requested channels, excluding any the caller already requested. It is empty
-	// unless the request set TimestampsIncluded.
-	Indexes []channel.Channel
 	// UntimedKeys are the keys that the read reads with no time.
 	UntimedKeys channel.Keys
 	// TimeRanges holds the request's time ranges, sorted by start, with none that
@@ -331,14 +322,13 @@ type ReadResponse struct {
 	// Contiguous is the request's choice of alignments for calculated samples.
 	Contiguous bool
 	// OpenIterator opens an iterator over keys within bounds and under the read's
-	// reduction. The iterator reads with no time the keys of untimed, and the keys
-	// among keys that the read reads with no time. contiguous is as in the iterator's
-	// config. The caller must close it.
+	// reduction. The iterator reads with no time the keys among keys that the read
+	// reads with no time. contiguous is as in the iterator's config. The caller must
+	// close it.
 	OpenIterator func(
 		ctx context.Context,
 		keys channel.Keys,
 		bounds telem.TimeRange,
-		untimed channel.Keys,
 		contiguous bool,
 	) (*framer.Iterator, error)
 	// Name returns err with each channel error in it naming its channel for the
@@ -347,23 +337,29 @@ type ReadResponse struct {
 	Name func(ctx context.Context, err error) error
 }
 
-// Read checks that the caller may read the channels in req, along with their index
-// channels when req sets TimestampsIncluded, and returns the response an encoder
-// reads them through.
+// Read checks that the caller may read the channels in req, and returns the response an
+// encoder reads them through.
 func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, error) {
 	subject := auth.GetSubject(ctx)
 	ranges, err := validateRead(req)
 	if err != nil {
 		return ReadResponse{}, err
 	}
-	channels, indexes, readUntimed, err := s.retrieveReadChannels(ctx, subject, req)
-	if err != nil {
+	var channels []channel.Channel
+	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		if err := s.enforceRetrieve(ctx, snap, subject, req.Keys); err != nil {
+			return err
+		}
+		return s.channel.NewRetrieve().
+			Entries(&channels).
+			Where(channel.MatchKeys(req.Keys...)).
+			Exec(ctx, snap)
+	}); err != nil {
 		return ReadResponse{}, err
 	}
 	return ReadResponse{
 		Channels:    channels,
-		Indexes:     indexes,
-		UntimedKeys: readUntimed,
+		UntimedKeys: req.UntimedKeys,
 		TimeRanges:  ranges,
 		Reduction:   req.Reduction,
 		Latest:      req.Latest,
@@ -373,11 +369,11 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 			ctx context.Context,
 			keys channel.Keys,
 			bounds telem.TimeRange,
-			untimed channel.Keys,
 			contiguous bool,
 		) (*framer.Iterator, error) {
-			read := keys.Lookup(len(readUntimed))
-			for _, key := range readUntimed {
+			var untimed channel.Keys
+			read := keys.Lookup(len(req.UntimedKeys))
+			for _, key := range req.UntimedKeys {
 				if read.Contains(key) {
 					untimed = append(untimed, key)
 				}
@@ -441,131 +437,6 @@ func validateRead(req ReadRequest) ([]telem.TimeRange, error) {
 	return ranges, nil
 }
 
-// retrieveReadChannels checks that the caller may read the channels in req and returns
-// them, along with their missing index channels when req sets TimestampsIncluded, and
-// the keys that the read reads with no time.
-func (s *Service) retrieveReadChannels(
-	ctx context.Context,
-	subject resource.ID,
-	req ReadRequest,
-) (channels, indexes []channel.Channel, untimed channel.Keys, err error) {
-	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		if err = s.enforceRetrieve(ctx, snap, subject, req.Keys); err != nil {
-			return err
-		}
-		if err = s.channel.NewRetrieve().
-			Entries(&channels).
-			Where(channel.MatchKeys(req.Keys...)).
-			Exec(ctx, snap); err != nil {
-			return err
-		}
-		clocks, err := s.clocks(ctx, snap, channels)
-		if err != nil {
-			return err
-		}
-		if untimed, err = s.untimed(
-			ctx,
-			snap,
-			subject,
-			clocks,
-			req.UntimedKeys,
-		); err != nil {
-			return err
-		}
-		if !req.TimestampsIncluded {
-			return nil
-		}
-		if indexes, err = s.retrieveMissingIndexes(ctx, snap, channels); err != nil {
-			return err
-		}
-		// An encoder writes every index it receives, and the time of each calculation,
-		// so an index the caller never named still needs its own check.
-		indexKeys := channel.KeysFromChannels(indexes)
-		for _, ch := range channels {
-			if clock := clocks[ch.Key()]; ch.Index() == 0 && clock != 0 {
-				indexKeys = append(indexKeys, clock)
-			}
-		}
-		if indexKeys = indexKeys.Unique(); len(indexKeys) == 0 {
-			return nil
-		}
-		if err = apichannel.EnforceData(
-			ctx,
-			snap,
-			s.access,
-			subject,
-			indexKeys,
-		); err != nil {
-			return err
-		}
-		return s.enforceInputs(ctx, snap, subject, indexKeys)
-	}); err != nil {
-		return nil, nil, nil, err
-	}
-	return channels, indexes, untimed, nil
-}
-
-// clocks returns the clock of each channel in channels, as snap sees them: its index,
-// or the clock that times it when a calculation writes it. The clock is zero for a
-// channel with neither, and for one on a clock with no record to check access to: one
-// that storage picks, or one of a calculation itself, whose stamps go to each reader of
-// its output.
-func (s *Service) clocks(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	channels []channel.Channel,
-) (map[channel.Key]channel.Key, error) {
-	var (
-		clocks  = make(map[channel.Key]channel.Key, len(channels))
-		without channel.Keys
-	)
-	for _, ch := range channels {
-		clocks[ch.Key()] = ch.Index()
-		if ch.Index() == 0 {
-			without = append(without, ch.Key())
-		}
-	}
-	calculated, err := s.calculation.Clocks(ctx, snap, without)
-	if err != nil {
-		return nil, err
-	}
-	for key, clock := range calculated {
-		if clock == compiler.PickedClock || compiler.IsOwnClock(clock) {
-			clock = 0
-		}
-		clocks[key] = clock
-	}
-	return clocks, nil
-}
-
-// untimed returns the keys of untimed, and each key of clocks whose clock subject may
-// not retrieve, unless clocks holds that clock as a key. A time series leaves the Core
-// only for a subject that may read it.
-func (s *Service) untimed(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	subject resource.ID,
-	clocks map[channel.Key]channel.Key,
-	untimed channel.Keys,
-) (channel.Keys, error) {
-	allowed, err := s.access.NewEnforcer(snap).
-		Allowed(ctx, subject, access.ActionRetrieve)
-	if err != nil {
-		return nil, err
-	}
-	marked := untimed.Lookup(len(clocks))
-	untimed = slices.Clone(untimed)
-	for key, clock := range clocks {
-		if _, read := clocks[clock]; read || clock == 0 || marked.Contains(key) {
-			continue
-		}
-		if !allowed(framer.ResourceIDs(channel.Keys{clock})[0]) {
-			untimed = append(untimed, key)
-		}
-	}
-	return untimed, nil
-}
-
 // replyClocks returns each distinct clock of picked, which maps each stored channel to
 // the clock that storage picked for it, in the order of channels.
 func replyClocks(channels []channel.Channel, picked framer.PickedClocks) channel.Keys {
@@ -576,27 +447,6 @@ func replyClocks(channels []channel.Channel, picked framer.PickedClocks) channel
 		}
 	}
 	return clocks
-}
-
-// untimedKeys returns untimed with the keys that untimed adds for the channels of keys.
-func (s *Service) untimedKeys(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	subject resource.ID,
-	keys, untimed channel.Keys,
-) (channel.Keys, error) {
-	var channels []channel.Channel
-	if err := s.channel.NewRetrieve().
-		Entries(&channels).
-		Where(channel.MatchKeys(keys...)).
-		Exec(ctx, snap); err != nil {
-		return nil, err
-	}
-	clocks, err := s.clocks(ctx, snap, channels)
-	if err != nil {
-		return nil, err
-	}
-	return s.untimed(ctx, snap, subject, clocks, untimed)
 }
 
 // mergeTimeRanges returns ranges sorted by start, with each run of ranges that overlap
@@ -664,31 +514,6 @@ func (s *Service) enforceInputs(
 		return err
 	}
 	return apichannel.EnforceData(ctx, snap, s.access, subject, inputs)
-}
-
-// retrieveMissingIndexes returns the records of every index channel the given channels
-// are indexed by that is not already among them.
-func (s *Service) retrieveMissingIndexes(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	channels []channel.Channel,
-) ([]channel.Channel, error) {
-	present := set.New(channel.KeysFromChannels(channels)...)
-	var missing channel.Keys
-	for _, ch := range channels {
-		if idx := ch.Index(); idx != 0 && !present.Contains(idx) {
-			missing = append(missing, idx)
-		}
-	}
-	if len(missing) == 0 {
-		return nil, nil
-	}
-	var indexes []channel.Channel
-	err := s.channel.NewRetrieve().
-		Entries(&indexes).
-		Where(channel.MatchKeys(missing.Unique()...)).
-		Exec(ctx, snap)
-	return indexes, err
 }
 
 type (
@@ -777,18 +602,8 @@ func (s *Service) openIterator(
 		return nil, err
 	}
 	subject := auth.GetSubject(ctx)
-	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		if err = s.enforceRetrieve(ctx, snap, subject, req.Keys); err != nil {
-			return err
-		}
-		req.UntimedKeys, err = s.untimedKeys(
-			ctx,
-			snap,
-			subject,
-			req.Keys,
-			req.UntimedKeys,
-		)
-		return err
+	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.enforceRetrieve(ctx, snap, subject, req.Keys)
 	}); err != nil {
 		return nil, err
 	}
@@ -841,9 +656,8 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 				ctx context.Context,
 				req StreamerRequest,
 			) (StreamerRequest, bool, error) {
-				err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-					req, err = s.checkStreamRequest(ctx, snap, subject, req)
-					return err
+				err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+					return s.enforceRetrieve(ctx, snap, subject, req.Keys)
 				})
 				return req, true, err
 			},
@@ -877,22 +691,6 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 	return sCtx.Wait()
 }
 
-// checkStreamRequest checks that subject may read the channels of req, and returns req
-// with the keys that the stream sends with no time.
-func (s *Service) checkStreamRequest(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	subject resource.ID,
-	req StreamerRequest,
-) (StreamerRequest, error) {
-	if err := s.enforceRetrieve(ctx, snap, subject, req.Keys); err != nil {
-		return req, err
-	}
-	var err error
-	req.UntimedKeys, err = s.untimedKeys(ctx, snap, subject, req.Keys, req.UntimedKeys)
-	return req, err
-}
-
 func (s *Service) openStreamer(
 	ctx context.Context,
 	subject resource.ID,
@@ -902,9 +700,8 @@ func (s *Service) openStreamer(
 	if err != nil {
 		return nil, req, err
 	}
-	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		req, err = s.checkStreamRequest(ctx, snap, subject, req)
-		return err
+	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.enforceRetrieve(ctx, snap, subject, req.Keys)
 	}); err != nil {
 		return nil, req, err
 	}
@@ -937,8 +734,8 @@ type WriterConfig struct {
 	// a uint32 and not control.Authorities because MessagePack has a tough time
 	// decoding lists of uint8.
 	Authorities []uint32 `json:"authorities"`
-	// Keys is keys to write to. At least one key must be provided. The series of the
-	// channels of one index must have the same length.
+	// Keys is keys to write to. At least one key must be provided. The series of a
+	// write that share a clock must have the same length.
 	//
 	// [REQUIRED]
 	Keys channel.Keys `json:"keys"`
@@ -949,9 +746,9 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL]
 	Start telem.TimeStamp `json:"start"`
-	// AutoIndexPersistInterval is the interval at which commits to the index will be
-	// persisted. To persist every commit to guarantee minimal loss of data, set
-	// AutoIndexPersistInterval to writer.AlwaysIndexPersistOnAutoCommit.
+	// AutoIndexPersistInterval is the least time between two syncs of auto commits. To
+	// sync every auto commit, so that no committed sample is lost, set it to
+	// writer.AlwaysIndexPersistOnAutoCommit.
 	AutoIndexPersistInterval telem.TimeSpan `json:"auto_index_persist_interval"`
 	// Mode sets the persistence and streaming mode for the writer. The default mode is
 	// writer.ModePersistStream.
@@ -960,23 +757,19 @@ type WriterConfig struct {
 	// controls one of its channels. If false, the writer opens, and its writes to the
 	// channels that it does not control are dropped.
 	ErrOnUnauthorized bool `json:"err_on_unauthorized"`
-	// EnableAutoCommit determines whether the writer will automatically commit after
-	// each write. If EnableAutoCommit is true, then the writer will commit after each
-	// write, and will flush that commit to index on FS after the specified
-	// AutoIndexPersistInterval.
+	// EnableAutoCommit sets whether the writer commits after each write, and syncs
+	// those commits as AutoIndexPersistInterval says.
 	EnableAutoCommit bool `json:"enable_auto_commit"`
 	// TimeGroups splits the stored data channels of Keys into groups that each take one
 	// time, so a write holds all channels of a group or none of them. A write holds the
 	// time of each group under its clock, which the reply to the open gives in the
-	// order of the groups. The subject needs create access to the index of each
-	// channel of the groups.
+	// order of the groups.
 	TimeGroups []channel.Keys `json:"time_groups"`
 	// TimeOf is the channel whose stored stamps the channels of Keys take. The subject
-	// needs retrieve access to it and to its index.
+	// needs retrieve access to it.
 	TimeOf channel.Key `json:"time_of"`
 	// ArrivalTimed causes the Core to stamp each write on arrival, and to fail a write
-	// that holds time. The subject needs create access to the index of each stored
-	// channel of Keys.
+	// that holds time.
 	ArrivalTimed bool `json:"arrival_timed"`
 	// DataTypes names the data type that the writer writes for a channel of Keys, by
 	// key. A channel with no entry takes its data type at the open.
@@ -1001,12 +794,11 @@ type WriterResponse struct {
 	End        telem.TimeStamp `json:"end"`
 	Command    WriterCommand   `json:"command"`
 	Authorized bool            `json:"authorized"`
-	// Clocks holds, in the reply to the open command only, each distinct index of the
-	// writer's stored channels that the writer may write, in no set order, then the
-	// clock that storage picked for the stored channels with no index, which a write
-	// holds their time under. A client takes a channel's clock from its index, not from
-	// Clocks. For a writer with TimeGroups, Clocks holds the clock of each group
-	// instead, in the order of the groups. Groups that share an index share a clock.
+	// Clocks holds, in the reply to the open command only, the clocks that storage
+	// picked for the writer. A write holds the time of its stored channels under a
+	// clock. For a writer with TimeGroups, Clocks holds the clock of each group, in the
+	// order of the groups. Any other writer has one clock, or none when each of its
+	// channels is virtual.
 	Clocks channel.Keys `json:"clocks"`
 	// Late names the samples that a write did not stream for their time. A clock can
 	// have more than one entry. Only a writer with SkipsLate gets it.

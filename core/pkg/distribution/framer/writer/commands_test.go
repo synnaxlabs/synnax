@@ -418,31 +418,37 @@ var _ = Describe("Old commands", func() {
 	) {
 		command(ctx, person, 13*s)
 		command(ctx, automation, 14*s)
-		write := openAs(ctx, automation, index, valve)
-		sent, late := write(commands(11 * s))
-		Expect(stampsIn(sent)).To(BeEmpty())
-		Expect(late).To(Equal([]writer.Late{old(1, 11*s, 13*s)}))
+		auto := openAs(ctx, automation, valve)
+		sent, late := auto.write(commands(auto.clock, 11*s))
+		Expect(stampsIn(sent, auto.clock)).To(BeEmpty())
+		Expect(late).To(Equal([]writer.Late{old(auto, 1, 11*s, 13*s)}))
 	})
 
-	It("Should send the new command of a writer with no stamps of its own whose index "+
-		"was written in several sessions",
+	It(
+		"Should send the new command of a writer that takes its time from a channel that "+
+			"was written in several sessions",
 		func(ctx SpecContext) {
-			// Cesium cuts the one frame of commands at each session of the index.
+			// Cesium cuts the one frame of commands at each session of the source.
 			for _, stamp := range []telem.TimeStamp{10 * s, 12500 * ms} {
 				w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
 					ControlSubject: script,
-					Keys:           channel.Keys{index},
+					Keys:           channel.Keys{other},
 					Start:          stamp,
 				}))
-				Expect(w.Write(frame.NewUnary(index, telem.NewSeriesV(stamp)))).
-					To(BeTrue())
+				clock := w.Clocks[other]
+				Expect(w.Write(frame.NewMulti(
+					channel.Keys{clock, other},
+					[]telem.Series{telem.NewSeriesV(stamp), telem.NewSeriesV[uint8](1)},
+				))).To(BeTrue())
 				Expect(w.Close()).To(Succeed())
-				Expect(stampsIn(streamed(ctx))).To(Equal([]telem.TimeStamp{stamp}))
+				Expect(stampsIn(streamed(ctx), clock)).
+					To(Equal([]telem.TimeStamp{stamp}))
 			}
 			command(ctx, person, 13*s)
 			w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), writer.Config{
 				ControlSubject: automation,
 				Keys:           channel.Keys{valve},
+				TimeOf:         other,
 				Start:          10 * s,
 				SkipsLate:      new(true),
 			}))

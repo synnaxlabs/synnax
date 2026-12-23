@@ -179,7 +179,7 @@ func (w *freeWriter) exec(
 type aligner struct {
 	// alignments is the next alignment of each channel.
 	alignments map[channel.Key]telem.Alignment
-	stamper    *unindexedStamper[channel.Key]
+	stamper    *virtualStamper[channel.Key]
 	// kept is true when the aligner keeps the alignment and the time range of each
 	// series.
 	kept bool
@@ -194,7 +194,7 @@ func newAligner(
 	for _, key := range keys {
 		a.alignments[key] = reserved[key]
 	}
-	a.stamper = newUnindexedStamper(keys)
+	a.stamper = newVirtualStamper(keys)
 	return a
 }
 

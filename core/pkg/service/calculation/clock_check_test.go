@@ -48,28 +48,22 @@ var _ = Describe("Check: the clock of a calculated input", func() {
 	// stored creates a channel that holds 17 samples a second apart.
 	stored := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
-		index := createChannel(ctx, channel.Channel{
-			Name:     name + "_time",
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		})
-		data := createChannel(ctx, channel.Channel{
-			Name:       name,
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
-		})
+		data := createChannel(
+			ctx,
+			channel.Channel{Name: name, DataType: telem.Float32T},
+		)
 		stamps := make([]telem.TimeStamp, 17)
 		for i := range stamps {
 			stamps[i] = start.Add(telem.Second * telem.TimeSpan(i))
 		}
 		w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           channel.Keys{index.Key(), data.Key()},
+			Keys:           channel.Keys{data.Key()},
 			Start:          start,
 			Sync:           new(true),
 			ControlSubject: control.Subject{Name: "clock_check"},
 		}))
 		Expect(w.Write(frame.NewMulti(
-			channel.Keys{index.Key(), data.Key()},
+			channel.Keys{w.Clocks[data.Key()], data.Key()},
 			[]telem.Series{
 				telem.NewSeriesV(stamps...),
 				telem.MakeSeries(telem.Float32T, len(stamps)),
