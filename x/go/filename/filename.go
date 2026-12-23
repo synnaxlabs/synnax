@@ -37,9 +37,9 @@ var (
 	// control characters Windows forbids.
 	unsafeChars = regexp.MustCompile(`[/\\<>:"|?*\x00-\x1f]`)
 	// reservedNames matches the device names Windows refuses to open a file under, bare
-	// or carrying an extension.
+	// or carrying an extension. Windows reads the superscript digits as digits too.
 	reservedNames = regexp.MustCompile(
-		`(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)`,
+		`(?i)^(con|prn|aux|nul|(com|lpt)[1-9¹²³])(\.|$)`,
 	)
 )
 

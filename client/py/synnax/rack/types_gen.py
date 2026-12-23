@@ -47,6 +47,8 @@ INTEGRATION_OPC: Literal["opc"] = "opc"
 
 INTEGRATION_PAGERDUTY: Literal["pagerduty"] = "pagerduty"
 
+INTEGRATION_RTSP: Literal["rtsp"] = "rtsp"
+
 INTEGRATION_SERIAL: Literal["serial"] = "serial"
 
 INTEGRATION_SIFT: Literal["sift"] = "sift"
@@ -71,6 +73,7 @@ Integration = Literal[
     "ni",
     "opc",
     "pagerduty",
+    "rtsp",
     "serial",
     "sift",
     "tcp",

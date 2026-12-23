@@ -1,0 +1,21 @@
+2026-12-19T01:00:00.0000000Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-19T01:00:00.0000100Z with:
+2026-12-19T01:00:00.0000200Z   persist-credentials: false
+2026-12-19T01:00:00.0000300Z   sparse-checkout: .github/scripts
+2026-12-19T01:00:00.0000400Z ##[endgroup]
+2026-12-19T01:00:00.5000000Z [command]/usr/bin/git -c protocol.version=2 checkout --progress --force -B main refs/remotes/origin/main
+2026-12-19T01:01:00.0000000Z ##[error]The action has timed out.
+2026-12-19T01:01:00.1000000Z ##[group]Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+2026-12-19T01:01:00.1000100Z with:
+2026-12-19T01:01:00.1000200Z   persist-credentials: false
+2026-12-19T01:01:00.1000300Z   sparse-checkout: .github/scripts
+2026-12-19T01:01:00.1000400Z ##[endgroup]
+2026-12-19T01:01:01.6000000Z [command]/usr/bin/git -c protocol.version=2 checkout --progress --force -B main refs/remotes/origin/main
+2026-12-19T01:01:01.7000000Z Switched to a new branch 'main'
+2026-12-19T01:01:01.8000000Z ##[group]Run .github/scripts/auto_merge.sh
+2026-12-19T01:01:01.8000100Z .github/scripts/auto_merge.sh
+2026-12-19T01:01:01.8000200Z shell: /usr/bin/bash -e {0}
+2026-12-19T01:01:01.8000300Z ##[endgroup]
+2026-12-19T01:01:02.0000000Z pull request 12345 has no head commit
+2026-12-19T01:01:02.1000000Z ##[error]Process completed with exit code 1.
+2026-12-19T01:01:02.2000000Z Post job cleanup.

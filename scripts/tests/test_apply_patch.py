@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from scripts_common import git
+from scripts_common import git, write_stubs
 
 from agent.agent import encrypt, main as deliver
 from agent.apply_patch import main
@@ -109,10 +109,7 @@ def setup(
     git(checkout, "add", "--all")
     git(checkout, *IDENTITY, "commit", "-qm", "start")
     git(checkout, "push", "--quiet", "origin", "HEAD:refs/heads/main")
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "gh").write_text(FAKE_GH)
-    (bin_dir / "gh").chmod(0o755)
+    bin_dir = write_stubs(tmp_path / "bin", {"gh": FAKE_GH})
     artifact = tmp_path / "artifacts"
     artifact.mkdir()
     monkeypatch.setenv(
@@ -250,9 +247,7 @@ class TestDeliverThenApply:
         script: str,
         *flags: str,
     ) -> dict[str, object]:
-        agent = tmp_path / "agent"
-        agent.write_text(AGENT.format(script=script))
-        agent.chmod(0o755)
+        agent = write_stubs(tmp_path, {"agent": AGENT.format(script=script)}) / "agent"
         monkeypatch.setenv("AGENT_GIT_NAME", "Agent[bot]")
         monkeypatch.setenv("AGENT_GIT_EMAIL", "1+agent@users.noreply.github.com")
         monkeypatch.setenv("BLOB_READ_WRITE_TOKEN", "token")

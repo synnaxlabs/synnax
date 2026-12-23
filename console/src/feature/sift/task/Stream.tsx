@@ -43,11 +43,10 @@ const Properties = () => (
   />
 );
 
-// Sift stores only persisted data channels. The Core sends each index on its own.
+// Sift stores only persisted channels.
 const CHANNEL_QUERY: Channel.ListQuery = {
   where: {
     virtual: false,
-    isIndex: { eq: false },
     builtin: { eq: false },
   },
 };

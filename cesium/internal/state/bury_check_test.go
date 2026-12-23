@@ -64,6 +64,7 @@ var _ = Describe("Check: a sealed segment with no pointer", func() {
 				failed = errors.Join(failed, err)
 			}
 			take := func() {
+				GinkgoHelper()
 				mu.Lock()
 				defer mu.Unlock()
 				images = append(images, MustSucceed(disk.Crash(fault.CrashConfig{
@@ -117,6 +118,7 @@ var _ = Describe("Check: a sealed segment with no pointer", func() {
 			// pending holds the appends that no step waited on yet.
 			var pending []log.Ack
 			settle := func() {
+				GinkgoHelper()
 				for _, f := range pending {
 					MustSucceed(f.Wait())
 				}

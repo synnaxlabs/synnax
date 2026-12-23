@@ -145,7 +145,7 @@ func (r Renderer) structLiteral(
 	typeRef resolution.TypeRef,
 	val resolution.ExpressionValue,
 ) string {
-	resolved, _, ok := resolution.Dealias(typeRef, r.Table)
+	resolved, structRef, ok := resolution.Dealias(typeRef, r.Table)
 	if !ok {
 		return "{}"
 	}
@@ -153,15 +153,20 @@ func (r Renderer) structLiteral(
 	for _, fv := range val.Fields {
 		provided[fv.Name] = fv.Value
 	}
+	args := resolution.TypeArgMap(
+		resolution.TypeParams(resolved.Form),
+		structRef.TypeArgs,
+	)
 	parts := make([]string, 0, len(val.Fields))
 	for _, f := range resolution.UnifiedFields(resolved, r.Table) {
 		v, has := provided[f.Name]
 		if !has {
 			continue
 		}
+		fieldType := resolution.SubstituteTypeRef(f.Type, args)
 		parts = append(
 			parts,
-			fmt.Sprintf(".%s = %s", fieldName(f), r.Literal(f.Type, v)),
+			fmt.Sprintf(".%s = %s", fieldName(f), r.Literal(fieldType, v)),
 		)
 	}
 	return "{" + strings.Join(parts, ", ") + "}"

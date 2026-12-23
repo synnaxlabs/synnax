@@ -53,23 +53,11 @@ std::optional<pdo::Entry> bind_entry(
         );
         return std::nullopt;
     }
-    static const std::vector NUMBER_TYPES = {
-        x::telem::FLOAT64_T,
-        x::telem::FLOAT32_T,
-        x::telem::INT64_T,
-        x::telem::INT32_T,
-        x::telem::INT16_T,
-        x::telem::INT8_T,
-        x::telem::UINT64_T,
-        x::telem::UINT32_T,
-        x::telem::UINT16_T,
-        x::telem::UINT8_T,
-    };
     const auto entry = "entry " + telem::format_index_sub_index(index, sub_index) +
                        " on module " + slave.name;
     const auto width = telem::infer_type_from_bit_length(pdo->bit_length).density();
     const auto pick = "Pick a " + std::to_string(width) + " byte ";
-    if (!data_type.matches(NUMBER_TYPES)) {
+    if (!data_type.is_number()) {
         parser.field_err(
             path + "data_type",
             "data type " + data_type.name() + " cannot be exchanged with " + entry +
