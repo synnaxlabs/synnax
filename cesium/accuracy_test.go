@@ -50,13 +50,13 @@ var _ = Describe("Accuracy", func() {
 				)
 				BeforeAll(func(ctx SpecContext) {
 					ShouldNotLeakGoroutines()
-					createWithIndex(ctx, db, idxKey, key, telem.Int64T)
 					Expect(
 						writeSeries(
 							ctx, db,
 							idxKey,
 							2*telem.SecondTS,
 							telem.NewSeriesSecondsTSV(firstTS...),
+							withIndex(idxKey, key, telem.Int64T)...,
 						),
 					).To(Succeed())
 					Expect(
@@ -65,6 +65,7 @@ var _ = Describe("Accuracy", func() {
 							idxKey,
 							22*telem.SecondTS,
 							telem.NewSeriesSecondsTSV(secondTS...),
+							withIndex(idxKey, key, telem.Int64T)...,
 						),
 					).To(Succeed())
 					Expect(
@@ -73,6 +74,7 @@ var _ = Describe("Accuracy", func() {
 							key,
 							2*telem.SecondTS,
 							telem.NewSeries(first),
+							withIndex(idxKey, key, telem.Int64T)...,
 						),
 					).To(Succeed())
 					Expect(
@@ -81,6 +83,7 @@ var _ = Describe("Accuracy", func() {
 							key,
 							22*telem.SecondTS,
 							telem.NewSeries(second),
+							withIndex(idxKey, key, telem.Int64T)...,
 						),
 					).To(Succeed())
 				})
@@ -178,38 +181,20 @@ var _ = Describe("Accuracy", func() {
 						// converted to seconds on write
 						idxData1 = []telem.TimeStamp{1, 3, 5, 7, 9, 11, 18, 22, 31, 35}
 						idxData2 = []telem.TimeStamp{1, 2, 6, 7, 12, 14, 17, 21, 27, 33}
+						chs      = append(
+							withIndex(idxKey1, key1, telem.Int64T),
+							withIndex(idxKey2, key2, telem.Int64T)...,
+						)
 					)
 					BeforeAll(func(ctx SpecContext) {
 						ShouldNotLeakGoroutines()
-						Expect(db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      idxKey1,
-								DataType: telem.TimestampT,
-								IsIndex:  true,
-							},
-							cesium.Channel{
-								Key:      idxKey2,
-								DataType: telem.TimestampT,
-								IsIndex:  true,
-							},
-							cesium.Channel{
-								Key:      key1,
-								Index:    idxKey1,
-								DataType: telem.Int64T,
-							},
-							cesium.Channel{
-								Key:      key2,
-								Index:    idxKey2,
-								DataType: telem.Int64T,
-							},
-						)).To(Succeed())
 						Expect(
 							writeSeries(
 								ctx, db,
 								idxKey1,
 								1*telem.SecondTS,
 								telem.NewSeriesSecondsTSV(idxData1...),
+								chs...,
 							),
 						).To(Succeed())
 						Expect(
@@ -218,6 +203,7 @@ var _ = Describe("Accuracy", func() {
 								idxKey2,
 								1*telem.SecondTS,
 								telem.NewSeriesSecondsTSV(idxData2...),
+								chs...,
 							),
 						).To(Succeed())
 						Expect(
@@ -226,6 +212,7 @@ var _ = Describe("Accuracy", func() {
 								key1,
 								1*telem.SecondTS,
 								telem.NewSeries(data1),
+								chs...,
 							),
 						).To(Succeed())
 						Expect(
@@ -234,6 +221,7 @@ var _ = Describe("Accuracy", func() {
 								key2,
 								1*telem.SecondTS,
 								telem.NewSeries(data2),
+								chs...,
 							),
 						).To(Succeed())
 					})

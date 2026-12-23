@@ -22,60 +22,67 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Check: a commit whose index another writer holds", func() {
-	It("Should commit none of the data until the index commits its stamps",
+var _ = Describe("Check: a commit whose source lost control", func() {
+	It("Should commit none of the data until its source commits its stamps",
 		func(ctx SpecContext) {
 			host := testutil.NewNode(ctx)
-			idx, data := createClock(ctx, host, "held_index")
-			keys := channel.Keys{idx, data}
+			keys := createData(ctx, host, "held_source", "held_data")
+			src, data := keys[0], keys[1]
 			open := func(
-				key string,
+				name string,
 				authority control.Authority,
-				keys channel.Keys,
+				key, timeOf channel.Key,
 			) *writer.Writer {
 				GinkgoHelper()
 				return MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-					ControlSubject:   control.Subject{Key: key, Name: key},
-					Keys:             keys,
+					ControlSubject:   control.Subject{Key: name, Name: name},
+					Keys:             channel.Keys{key},
+					TimeOf:           timeOf,
 					Start:            10 * telem.SecondTS,
 					Authorities:      []control.Authority{authority},
 					EnableAutoCommit: new(false),
 					Sync:             new(true),
 				}))
 			}
-			// lengths returns the number of stored samples of the index and the data.
-			lengths := func() (index, values int64) {
+			// lengths returns the number of stored samples of the source and the data.
+			lengths := func() (source, values int64) {
 				GinkgoHelper()
 				iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
 					Keys:   keys,
 					Bounds: telem.TimeRangeMax,
 				}))
 				for ok := iter.SeekFirst(); ok && iter.Next(telem.TimeSpanMax); {
-					index += iter.Value().Get(keys[0]).Len()
+					source += iter.Value().Get(keys[0]).Len()
 					values += iter.Value().Get(keys[1]).Len()
 				}
 				Expect(iter.Close()).To(Succeed())
-				return index, values
+				return source, values
 			}
-			first := open("first", 100, keys)
-			Expect(first.Write(frame.NewMulti(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(10, 11, 12, 13),
-				telem.NewSeries([]int64{1, 2, 3, 4}),
-			}))).To(BeTrue())
-			second := open("second", 200, channel.Keys{keys[0]})
+			first := open("first", 100, src, 0)
+			Expect(first.Write(clockedFrame(first, keys[:1], 10, 11, 12, 13))).
+				To(BeTrue())
+			held := open("held", 100, data, src)
+			Expect(
+				held.Write(frame.NewUnary(data, telem.NewSeriesV[int64](1, 2, 3, 4))),
+			).
+				To(BeTrue())
+			second := open("second", 200, src, 0)
 			_, authorized := MustSucceed2(first.Commit())
 			Expect(authorized).To(BeFalse())
-			// The data waits for its index, so a read finds no sample without its
+			_, authorized = MustSucceed2(held.Commit())
+			Expect(authorized).To(BeTrue())
+			// The data waits for its source, so a read finds no sample without its
 			// stamp.
-			index, values := lengths()
-			Expect(index).To(BeZero())
+			source, values := lengths()
+			Expect(source).To(BeZero())
 			Expect(values).To(BeZero())
 			Expect(second.Close()).To(Succeed())
 			_, authorized = MustSucceed2(first.Commit())
 			Expect(authorized).To(BeTrue())
+			Expect(held.Close()).To(Succeed())
 			Expect(first.Close()).To(Succeed())
-			index, values = lengths()
-			Expect(index).To(Equal(int64(4)))
+			source, values = lengths()
+			Expect(source).To(Equal(int64(4)))
 			Expect(values).To(Equal(int64(4)))
 		})
 })

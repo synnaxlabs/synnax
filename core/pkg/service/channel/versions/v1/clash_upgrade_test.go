@@ -15,7 +15,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
@@ -67,7 +66,7 @@ var _ = Describe("NewClashMigration of a v0.62 store", func() {
 			Migrations: []gorp.Migration{
 				v1.NameRuleMigration,
 				v1.NewClashMigration(host),
-				v1.NewCalculationTextMigration(parser.Config{}),
+				v1.CalculationTextMigration,
 			},
 		})).To(Succeed())
 	}

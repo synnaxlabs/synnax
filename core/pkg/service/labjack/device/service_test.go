@@ -132,39 +132,6 @@ var _ = Describe("Service", func() {
 	}
 
 	Describe("Channels", func() {
-		createIndex := func(ctx context.Context) channel.Key {
-			GinkgoHelper()
-			ch := channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.TimestampT,
-				IsIndex:  true,
-			}
-			Expect(channelSvc.NewWriter(tx).Create(ctx, &ch)).To(Succeed())
-			return ch.Key()
-		}
-		bind := func(ctx context.Context, read *channel.Key) error {
-			d := device.Device{
-				Key:        uuid.New(),
-				Rack:       rackKey,
-				Name:       "T7-0002",
-				Serial:     nextSerial(),
-				Connection: device.ConnectionUSB,
-				Model:      device.ModelT7,
-				Ports:      device.Ports{Variant: device.T7Ports{}},
-				ReadIndex:  read,
-			}
-			return gorp.NewCreate[device.Key, *device.Device]().Entry(&d).Exec(ctx, tx)
-		}
-
-		It("Should keep a channel that a device binds from being deleted", func(
-			ctx SpecContext,
-		) {
-			ch := createIndex(ctx)
-			Expect(bind(ctx, new(ch))).To(Succeed())
-			Expect(channelSvc.NewWriter(tx).Delete(ctx, ch, false)).
-				To(MatchError(validate.ErrValidation))
-		})
-
 		DescribeTable(
 			"Should keep a channel that a port map holds from being deleted",
 			func(ctx SpecContext, ports func(ch, other channel.Key) device.T7Ports) {
@@ -562,7 +529,43 @@ var _ = Describe("Service", func() {
 					device.T8DigitalPortDio0: {Command: 2},
 				},
 			}, device.ModelT8, "ports.digital_output: DIO0 is also a digital input"),
+			Entry("a read channel on two ports", device.T7Ports{
+				AnalogInput: map[device.T7AnalogInputPort]channel.Key{
+					device.T7AnalogInputPortAin2:  1,
+					device.T7AnalogInputPortAin10: 1,
+				},
+			}, device.ModelT7, "ports.analog_input: AIN10 holds the channel of AIN2"),
+			Entry("a state channel on two outputs", device.T7Ports{
+				DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
+					device.T7DigitalPortDio0: {Command: 1, State: new(channel.Key(3))},
+					device.T7DigitalPortDio1: {Command: 2, State: new(channel.Key(3))},
+				},
+			}, device.ModelT7, "ports.digital_output: DIO1 holds the channel of DIO0"),
+			Entry("a channel that is a read and a state channel", device.T4Ports{
+				AnalogInput: map[device.T4AnalogInputPort]channel.Key{
+					device.T4AnalogInputPortAin0: 3,
+				},
+				AnalogOutput: map[device.AnalogOutputPort]channel.CommandStatePair{
+					device.AnalogOutputPortDac0: {
+						Command: 1,
+						State:   new(channel.Key(3)),
+					},
+				},
+			}, device.ModelT4, "ports.analog_output: DAC0 holds the channel of AIN0"),
 		)
+
+		It("Should accept one command channel for several outputs", func(
+			ctx SpecContext,
+		) {
+			ch := createChannels(ctx, 3)
+			d := newModel(device.ModelT7, device.T7Ports{
+				DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
+					device.T7DigitalPortDio0: {Command: ch[0], State: &ch[1]},
+					device.T7DigitalPortDio1: {Command: ch[0], State: &ch[2]},
+				},
+			})
+			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
+		})
 
 		It("Should accept a T4 analog input on a pin with no digital role", func(
 			ctx SpecContext,
@@ -709,16 +712,24 @@ var _ = Describe("Service", func() {
 
 		It("Should clear an optional field with a remove", func(ctx SpecContext) {
 			d := create(ctx)
-			ch := createChannels(ctx, 1)
-			Expect(svc.NewWriter(tx).Apply(ctx, d.Key, set("read_index", ch[0]))).
+			g := group.Group{
+				Key:    uuid.New(),
+				Name:   "Pumps",
+				Parent: new(d.Rack.ResourceID()),
+				Scope:  resource.TypeDevice,
+			}
+			Expect(gorp.NewCreate[group.Key, *group.Group]().
+				Entry(&g).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(svc.NewWriter(tx).Apply(ctx, d.Key, set("group", g.Key))).
 				To(Succeed())
-			Expect(retrieve(ctx, d.Key).ReadIndex).To(HaveValue(Equal(ch[0])))
+			Expect(retrieve(ctx, d.Key).Group).To(HaveValue(Equal(g.Key)))
 			Expect(svc.NewWriter(tx).Apply(
 				ctx,
 				d.Key,
-				device.NewRemoveAction(device.RemovePayload{Key: "read_index"}),
+				device.NewRemoveAction(device.RemovePayload{Key: "group"}),
 			)).To(Succeed())
-			Expect(retrieve(ctx, d.Key).ReadIndex).To(BeNil())
+			Expect(retrieve(ctx, d.Key).Group).To(BeNil())
 		})
 
 		It("Should refuse an action of an unknown type", func(ctx SpecContext) {

@@ -53,7 +53,7 @@ var _ = Describe("Translator", func() {
 				SessionTimeout:        20 * telem.Minute,
 			},
 			Reads: []server.Read{
-				{Node: "nsu=urn:plc;s=Temp", Field: "a.b", Index: 1, Channel: 2},
+				{Node: "nsu=urn:plc;s=Temp", Field: "a.b", Channel: 2},
 			},
 			Writes: []server.Write{{Node: "i=2258", Channel: 3}},
 			Unresolved: []server.Unresolved{
@@ -61,7 +61,6 @@ var _ = Describe("Translator", func() {
 					Read: server.Read{
 						Key:     "4",
 						Node:    "ns=2;s=Flow",
-						Index:   1,
 						Channel: 4,
 					},
 				}},

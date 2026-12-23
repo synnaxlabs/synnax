@@ -177,7 +177,7 @@ var _ = Describe("Driver", func() {
 	newTask := func(rackKey rack.Key) task.Task {
 		return task.Task{
 			Key:  uuid.New(),
-			Rack: rackKey,
+			Rack: new(rackKey),
 			Name: "Test Task",
 			Type: pagerduty.AlertTaskType,
 		}
@@ -470,7 +470,7 @@ var _ = Describe("Driver", func() {
 			ctx SpecContext,
 		) {
 			t := task.Task{
-				Rack: coreRack,
+				Rack: new(coreRack),
 				Name: "Gated Task",
 				Type: pagerduty.AlertTaskType,
 			}
@@ -1200,7 +1200,7 @@ var _ = Describe("Driver", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return rackService.NewWriter(tx).Create(ctx, &otherRack)
 				})).To(Succeed())
-				t.Rack = otherRack.Key
+				t.Rack = new(otherRack.Key)
 				setTask(ctx, t.Key, []string{"rack"}, t.Rack)
 
 				// The redeploy start lands on the new rack; for this Driver it is the
@@ -2221,6 +2221,50 @@ var _ = Describe("Driver", func() {
 			},
 		)
 
+		It("should keep a running task on its deployed config when an edit is saved",
+			func(ctx SpecContext) {
+				var (
+					configCount atomic.Int32
+					stopped     atomic.Bool
+					taskKey     atomic.Value
+				)
+				openDriver(ctx, &mockFactory{
+					name: "test",
+					configureFunc: func(
+						_ context.Context,
+						t task.Task,
+					) (driver.Task, error) {
+						if t.Key == taskKey.Load() {
+							configCount.Add(1)
+						}
+						return &mockTask{
+							key: t.Key,
+							stopFunc: func(context.Context) error {
+								if t.Key == taskKey.Load() {
+									stopped.Store(true)
+								}
+								return nil
+							},
+						}, nil
+					},
+				})
+				t := newTask(embeddedRackKey(ctx))
+				t.Config = map[string]any{"routing_key": routingKey1}
+				taskKey.Store(t.Key)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return taskService.NewWriter(tx).Create(ctx, &t)
+				})).To(Succeed())
+				writeCommand(
+					ctx,
+					task.Command{Task: t.Key, Type: "start", Key: "cmd-1"},
+				)
+				Eventually(configCount.Load).Should(Equal(int32(1)))
+				setTask(ctx, t.Key, []string{"config", "routing_key"}, routingKey2)
+				Consistently(configCount.Load).Should(Equal(int32(1)))
+				Expect(stopped.Load()).To(BeFalse())
+			},
+		)
+
 		It("should build a redeploy before it stops the instance it replaces", func(
 			ctx SpecContext,
 		) {
@@ -2384,12 +2428,12 @@ var _ = Describe("Driver", func() {
 			rackKey := embeddedRackKey(ctx)
 
 			t1 := task.Task{
-				Rack: rackKey,
+				Rack: new(rackKey),
 				Name: "Pre-existing Task 1",
 				Type: pagerduty.AlertTaskType,
 			}
 			t2 := task.Task{
-				Rack: rackKey,
+				Rack: new(rackKey),
 				Name: "Pre-existing Task 2",
 				Type: pagerduty.AlertTaskType,
 			}
@@ -2514,8 +2558,9 @@ var _ = Describe("Driver", func() {
 				createTask(ctx, ran)
 				createTask(ctx, moved)
 				storeRunning := func(t task.Task, on rack.Key) {
+					GinkgoHelper()
 					details := task.NewStatusDetails(t, true)
-					details.Rack = on
+					details.Rack = new(on)
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return statusSvc.NewWriter(tx).Set(ctx, &task.Status{
 							Owner:   new(t.ResourceID()),
@@ -3511,7 +3556,7 @@ var _ = Describe("Driver", func() {
 				})).To(Succeed())
 				details := task.NewStatusDetails(t, true)
 				details.Cmd = "cmd-0"
-				t.Rack = embeddedRackKey(ctx)
+				t.Rack = new(embeddedRackKey(ctx))
 				setTask(ctx, t.Key, []string{"rack"}, t.Rack)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return statusSvc.NewWriter(tx).Set(ctx, &task.Status{
@@ -3595,7 +3640,7 @@ var _ = Describe("Driver", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return rackService.NewWriter(tx).Create(ctx, &otherRack)
 				})).To(Succeed())
-				t.Rack = otherRack.Key
+				t.Rack = new(otherRack.Key)
 				setTask(ctx, t.Key, []string{"rack"}, t.Rack)
 
 				writeCommand(ctx, task.Command{Task: t.Key, Type: "stop", Key: "cmd-2"})
@@ -4215,7 +4260,7 @@ var _ = Describe("Driver", func() {
 								Scanner:            scanner,
 								DB:                 db,
 								Status:             statusSvc,
-								Resources:          newBrokerResources(t.Rack),
+								Resources:          newBrokerResources(*t.Rack),
 								ReachableMessage:   "Broker connected",
 								UnreachableMessage: "Failed to reach broker",
 								Task:               t,
@@ -4473,7 +4518,7 @@ var _ = Describe("Driver", func() {
 				rackKey := embeddedRackKey(ctx)
 				for range numTasks {
 					t := task.Task{
-						Rack: rackKey,
+						Rack: new(rackKey),
 						Name: "Parallel Task",
 						Type: pagerduty.AlertTaskType,
 					}

@@ -10,69 +10,24 @@
 package server_test
 
 import (
-	"encoding/json/v2"
+	"context"
 
-	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/testutil/vectors"
-	"github.com/synnaxlabs/x/filter"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Where", Ordered, func() {
-	var (
-		v       vectors.Vectors[server.Server, server.Where]
-		whereDB *gorp.DB
-		svc     *server.Service
-	)
-	v = MustSucceed(vectors.Read[server.Server, server.Where]("modbus_servers"))
-
-	BeforeAll(func(ctx SpecContext) {
-		ShouldNotLeakGoroutines()
-		env := racktestutil.OpenServices(ctx)
-		whereDB = env.DB
-		svc = MustOpen(server.OpenService(ctx, server.ServiceConfig{
-			DB:     whereDB,
+var _ = racktestutil.DescribeWhere(
+	"modbus_servers",
+	server.MatchWhere,
+	"name",
+	func(d server.Server) rack.Key { return d.Rack },
+	func(ctx context.Context, env *racktestutil.Services) func() server.Retrieve {
+		svc := MustOpen(server.OpenService(ctx, server.ServiceConfig{
+			DB:     env.DB,
 			Status: env.Status,
 		}))
-		env.CreateRacks(ctx, vectors.Distinct(v, func(d server.Server) rack.Key {
-			return d.Rack
-		})...)
-		vectors.Create(ctx, whereDB, v)
-	})
-
-	vectors.DescribeCases(
-		v,
-		server.MatchWhere,
-		func() server.Retrieve { return svc.NewRetrieve() },
-		func() gorp.Snapshot { return whereDB },
-	)
-
-	It("Should return a path error for an invalid regex", func() {
-		var w server.Where
-		Expect(json.Unmarshal(
-			[]byte(`{"or":[{"key":{"in":[]}},{"name":{"regex":"(a"}}]}`),
-			&w,
-		)).To(Succeed())
-		Expect(server.MatchWhere(w)).Error().To(SatisfyAll(
-			BeAssignableToTypeOf(validate.PathError{}),
-			MatchError(
-				"or.1.name.regex: error parsing regexp: missing closing ): `(a`: "+
-					"validation error",
-			),
-		))
-	})
-
-	It("Should reject a line that sets no operator", func() {
-		Expect(server.MatchWhere(server.Where{Name: &filter.String{}})).
-			Error().To(SatisfyAll(
-			BeAssignableToTypeOf(validate.PathError{}),
-			MatchError(filter.ErrNoOperator),
-		))
-	})
-})
+		return svc.NewRetrieve
+	},
+)

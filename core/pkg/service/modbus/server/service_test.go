@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
 	"github.com/synnaxlabs/x/telem"
@@ -154,9 +155,9 @@ var _ = Describe("Service", func() {
 			Expect(st.Details.Rack).To(Equal(s.Rack))
 		})
 
-		It("Should accept one register read into two indexes", func(ctx SpecContext) {
+		It("Should accept two reads of one register", func(ctx SpecContext) {
 			s := newServer()
-			s.Reads = []server.Read{read(5, ch[1], ch[2]), read(5, ch[3], ch[4])}
+			s.Reads = []server.Read{read(5, ch[2]), read(5, ch[4])}
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 		})
 
@@ -194,8 +195,8 @@ var _ = Describe("Service", func() {
 				s.Connection = rtu(14400)
 			}),
 			Entry("a missing rack", func(s *server.Server) { s.Rack = 999 }),
-			Entry("two reads of one register into one index", func(s *server.Server) {
-				s.Reads = []server.Read{read(5, ch[1], ch[2]), read(5, ch[1], ch[3])}
+			Entry("two reads of one channel", func(s *server.Server) {
+				s.Reads = []server.Read{read(5, ch[2]), read(7, ch[2])}
 			}),
 			Entry("two writes of one coil", func(s *server.Server) {
 				s.Writes = []server.Write{write(1, ch[2]), write(1, ch[3])}
@@ -256,7 +257,6 @@ var _ = Describe("Service", func() {
 					Address: address,
 					Value:   server.Value{Variant: value},
 				}},
-				Index:   ch[0],
 				Channel: ch[1],
 			}
 		}
@@ -298,7 +298,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			s := newServer()
-			s.Reads = []server.Read{read(5, ch[1], ch[2])}
+			s.Reads = []server.Read{read(5, ch[2])}
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 			Expect(channelSvc.NewWriter(tx).Delete(ctx, ch[2], false)).
 				To(MatchError(validate.ErrValidation))
@@ -319,12 +319,12 @@ var _ = Describe("Service", func() {
 		It("Should accept two reads of one address as different values",
 			func(ctx SpecContext) {
 				s := newServer()
-				bit := read(5, ch[1], ch[3])
+				bit := read(5, ch[3])
 				bit.Location = server.Location{Variant: server.HoldingRegisterLocation{
 					Address: 5,
 					Value:   server.Value{Variant: server.BitValue{Bit: 2}},
 				}}
-				s.Reads = []server.Read{read(5, ch[1], ch[2]), bit}
+				s.Reads = []server.Read{read(5, ch[2]), bit}
 				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 			},
 		)
@@ -374,11 +374,11 @@ var _ = Describe("Service", func() {
 			Expect(w.Apply(
 				ctx,
 				s.Key,
-				set([]string{"reads"}, []server.Read{read(1, ch[1], ch[2])}),
+				set([]string{"reads"}, []server.Read{read(1, ch[2])}),
 			)).To(Succeed())
 			got := retrieve(ctx, s.Key)
 			Expect(got.Name).To(Equal("Mixer"))
-			Expect(got.Reads).To(Equal([]server.Read{read(1, ch[1], ch[2])}))
+			Expect(got.Reads).To(Equal([]server.Read{read(1, ch[2])}))
 			Expect(got.Connection).To(Equal(s.Connection))
 		})
 
@@ -395,7 +395,7 @@ var _ = Describe("Service", func() {
 		) {
 			s := create(ctx)
 			w := svc.NewWriter(tx)
-			firstRead, secondRead := read(1, ch[0], ch[1]), read(5, ch[0], ch[2])
+			firstRead, secondRead := read(1, ch[1]), read(5, ch[2])
 			firstWrite, secondWrite := write(1, ch[3]), write(2, ch[4])
 			Expect(w.Apply(
 				ctx,
@@ -414,22 +414,23 @@ var _ = Describe("Service", func() {
 			Expect(got.Writes).To(Equal([]server.Write{firstWrite, secondWrite}))
 		})
 
-		It("Should refuse an insert of a read that another channel holds", func(
-			ctx SpecContext,
-		) {
-			s := create(ctx)
-			w := svc.NewWriter(tx)
-			first := read(1, ch[0], ch[1])
-			Expect(w.Apply(ctx, s.Key, insert("reads", first))).To(Succeed())
-			Expect(w.Apply(ctx, s.Key, insert("reads", read(1, ch[0], ch[2])))).
-				To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(
-						"repeats the location and index of another read",
-					)),
-				))
-			Expect(retrieve(ctx, s.Key).Reads).To(Equal([]server.Read{first}))
-		})
+		It("Should refuse an insert of a read of a channel that another read holds",
+			func(ctx SpecContext) {
+				s := create(ctx)
+				w := svc.NewWriter(tx)
+				first := read(1, ch[1])
+				Expect(w.Apply(ctx, s.Key, insert("reads", first))).To(Succeed())
+				second := read(5, ch[1])
+				second.Key = "second"
+				Expect(w.Apply(ctx, s.Key, insert("reads", second))).
+					To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring("reads.1.channel")),
+						MatchError(ContainSubstring("must be unique")),
+					))
+				Expect(retrieve(ctx, s.Key).Reads).To(Equal([]server.Read{first}))
+			},
+		)
 
 		It("Should refuse an insert of a write that overlaps another", func(
 			ctx SpecContext,
@@ -493,6 +494,78 @@ var _ = Describe("Service", func() {
 
 		It("Should be idempotent", func(ctx SpecContext) {
 			Expect(svc.NewWriter(tx).Delete(ctx, uuid.New())).To(Succeed())
+		})
+	})
+
+	Describe("Hash", func() {
+		hash := func(ctx context.Context, key *server.Key) string {
+			GinkgoHelper()
+			h := content.NewHash()
+			Expect(svc.Hash(ctx, tx, &h, key)).To(Succeed())
+			return h.Sum()
+		}
+		apply := func(ctx context.Context, key server.Key, path []string, value any) {
+			GinkgoHelper()
+			a := server.NewSetAction(server.SetPayload{Path: path, Value: value})
+			Expect(svc.NewWriter(tx).Apply(ctx, key, a)).To(Succeed())
+		}
+
+		It("Should read the server table", func() {
+			Expect(server.HashedTables()).To(ConsistOf("modbus_server"))
+		})
+
+		DescribeTable(
+			"Should change with an edit to the connection or the request policy",
+			func(ctx SpecContext, path []string, value any) {
+				s := create(ctx)
+				before := hash(ctx, &s.Key)
+				apply(ctx, s.Key, path, value)
+				Expect(hash(ctx, &s.Key)).ToNot(Equal(before))
+			},
+			Entry("host", []string{"connection", "address", "host"}, "10.0.0.6"),
+			Entry("unit", []string{"connection", "unit_id"}, 3),
+			Entry("word order", []string{"connection", "words_swapped"}, true),
+			Entry("transport", []string{"connection"}, rtu(19200)),
+			Entry("gap", []string{"request_policy", "max_gap"}, 0),
+		)
+
+		It("Should not change with a rename", func(ctx SpecContext) {
+			s := create(ctx)
+			before := hash(ctx, &s.Key)
+			apply(ctx, s.Key, []string{"name"}, "Renamed")
+			Expect(hash(ctx, &s.Key)).To(Equal(before))
+		})
+
+		It("Should not change with the channels of the server", func(ctx SpecContext) {
+			s := create(ctx)
+			before := hash(ctx, &s.Key)
+			reads := []server.Read{read(1, ch[2])}
+			apply(ctx, s.Key, []string{"reads"}, reads)
+			apply(ctx, s.Key, []string{"writes"}, []server.Write{write(1, ch[3])})
+			Expect(hash(ctx, &s.Key)).To(Equal(before))
+		})
+
+		It("Should not change when the server moves to a group", func(ctx SpecContext) {
+			s := create(ctx)
+			before := hash(ctx, &s.Key)
+			g := group.Group{
+				Key:    uuid.New(),
+				Name:   "Pumps",
+				Parent: new(s.Rack.ResourceID()),
+				Scope:  resource.TypeDevice,
+			}
+			Expect(gorp.NewCreate[group.Key, *group.Group]().
+				Entry(&g).
+				Exec(ctx, tx)).To(Succeed())
+			apply(ctx, s.Key, []string{"group"}, g.Key)
+			Expect(hash(ctx, &s.Key)).To(Equal(before))
+		})
+
+		It("Should hash no server and a missing server alike", func(ctx SpecContext) {
+			s := create(ctx)
+			missing := hash(ctx, new(uuid.New()))
+			Expect(missing).To(Equal(hash(ctx, nil)))
+			Expect(missing).ToNot(Equal(hash(ctx, &s.Key)))
 		})
 	})
 

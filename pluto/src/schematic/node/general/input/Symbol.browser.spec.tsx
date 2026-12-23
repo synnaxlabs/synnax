@@ -49,6 +49,8 @@ describe("Input.Symbol staleness", () => {
         <Input.spec.Node
           nodeKey={nodeKey}
           selected={false}
+          name=""
+          onNameChange={vi.fn()}
           onConfigChange={vi.fn()}
           config={schematic.inputNodeConfigZ.parse({ variant: "input", stateChannel })}
         />

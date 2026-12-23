@@ -104,7 +104,7 @@ class BangBangAuthority(ArcCase):
     Verifies:
     1. Stale bb_start_cmd does NOT cause re-entry on yield activation.
     2. During yield, an external writer at authority 50 can command both valves,
-       since the per-channel release must cover the command channels' indexes.
+       since the per-channel release must cover the times of the command channels.
     3. A fresh bb_start_cmd DOES trigger re-entry from yield.
     4. Both channels are symmetrically reclaimed at authority 220 after re-entry.
 
@@ -146,14 +146,12 @@ class BangBangAuthority(ArcCase):
 
         # Phase 4: During yield, an external writer at authority 50 must be able
         # to command both valves. The per-channel release in the yield stage must
-        # cover the command channels' indexes, not just the command channels.
+        # cover the times of the command channels, not just their values.
         self.log("Phase 4: Verifying external writer takes control during yield...")
         yield_writer = self.client.open_writer(
             sy.Timestamp.now(),
             [
-                "press_vlv_cmd_time",
                 "press_vlv_cmd",
-                "vent_vlv_cmd_time",
                 "vent_vlv_cmd",
             ],
             authorities=50,
@@ -162,9 +160,8 @@ class BangBangAuthority(ArcCase):
         try:
             yield_writer.write(
                 {
-                    "press_vlv_cmd_time": sy.Timestamp.now(),
+                    "time": sy.Timestamp.now(),
                     "press_vlv_cmd": 1,
-                    "vent_vlv_cmd_time": sy.Timestamp.now(),
                     "vent_vlv_cmd": 1,
                 }
             )
@@ -173,9 +170,8 @@ class BangBangAuthority(ArcCase):
             self.log("External writer commanded both valves during yield")
             yield_writer.write(
                 {
-                    "press_vlv_cmd_time": sy.Timestamp.now(),
+                    "time": sy.Timestamp.now(),
                     "press_vlv_cmd": 0,
-                    "vent_vlv_cmd_time": sy.Timestamp.now(),
                     "vent_vlv_cmd": 0,
                 }
             )
@@ -197,13 +193,13 @@ class BangBangAuthority(ArcCase):
         self.log("Phase 6: Verifying press_vlv_cmd reclaimed by ARC...")
         with self.client.open_writer(
             sy.Timestamp.now(),
-            ["press_vlv_cmd_time", "press_vlv_cmd"],
+            ["press_vlv_cmd"],
             authorities=50,
             err_on_unauthorized=False,
         ) as press_writer:
             press_writer.write(
                 {
-                    "press_vlv_cmd_time": sy.Timestamp.now(),
+                    "time": sy.Timestamp.now(),
                     "press_vlv_cmd": 0,
                 }
             )
@@ -213,13 +209,13 @@ class BangBangAuthority(ArcCase):
             self.log("Verifying vent_vlv_cmd reclaimed by ARC...")
             with self.client.open_writer(
                 sy.Timestamp.now(),
-                ["vent_vlv_cmd_time", "vent_vlv_cmd"],
+                ["vent_vlv_cmd"],
                 authorities=50,
                 err_on_unauthorized=False,
             ) as vent_writer:
                 vent_writer.write(
                     {
-                        "vent_vlv_cmd_time": sy.Timestamp.now(),
+                        "time": sy.Timestamp.now(),
                         "vent_vlv_cmd": 0,
                     }
                 )

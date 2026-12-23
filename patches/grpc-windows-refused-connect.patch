@@ -1,0 +1,35 @@
+diff --git a/src/core/lib/event_engine/windows/windows_engine.cc b/src/core/lib/event_engine/windows/windows_engine.cc
+--- a/src/core/lib/event_engine/windows/windows_engine.cc
++++ b/src/core/lib/event_engine/windows/windows_engine.cc
+@@ -20,6 +20,8 @@
+ #include <grpc/event_engine/memory_allocator.h>
+ #include <grpc/event_engine/slice_buffer.h>
+ #include <grpc/support/cpu.h>
++#include <winsock2.h>
++#include <mstcpip.h>
+ 
+ #include <memory>
+ #include <ostream>
+@@ -484,6 +486,22 @@
+     status = SetSocketNonBlock(sock);
+   } else {
+     status = PrepareSocket(sock);
++    // Windows sends the SYN again after a peer refuses it, so with the default
++    // SYN resends a refused connect takes about 2 s (measured; Microsoft does
++    // not document the RST case). Keep one resend, so a lost SYN still gets a
++    // second try, and start the retransmission timer from a 250 ms RTT
++    // estimate, so a refused connect fails well inside 1 s. See
++    // https://learn.microsoft.com/windows/win32/api/mstcpip/ns-mstcpip-tcp_initial_rto_parameters
++    // When the option fails, the connect only stays slow, so it goes on.
++    if (status.ok()) {
++      TCP_INITIAL_RTO_PARAMETERS rto = {250, 1};
++      DWORD rto_bytes = 0;
++      if (WSAIoctl(sock, SIO_TCP_INITIAL_RTO, &rto, sizeof(rto), nullptr, 0,
++                   &rto_bytes, nullptr, nullptr) != 0) {
++        LOG_FIRST_N(WARNING, 1) << "WSAIoctl(SIO_TCP_INITIAL_RTO) failed: "
++                                << WSAGetLastError();
++      }
++    }
+   }
+   if (!status.ok()) {
+     Run([on_connect = std::move(on_connect), status]() mutable {

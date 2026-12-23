@@ -119,23 +119,6 @@ type CreateRequest struct {
 	auth.Credentials
 }
 
-// subjectOf returns the user that req names, or the caller, in canonical form.
-func subjectOf(ctx context.Context, req CreateRequest) (resource.ID, error) {
-	subject := lo.Ternary(req.Subject.IsZero(), apiauth.GetSubject(ctx), req.Subject)
-	if subject.Type != resource.TypeUser {
-		return resource.ID{}, errors.Wrapf(
-			validate.ErrValidation,
-			"a %s has no password",
-			subject.Type,
-		)
-	}
-	key, err := user.KeyFromResourceID(subject)
-	if err != nil {
-		return resource.ID{}, err
-	}
-	return user.ResourceID(key), nil
-}
-
 // PrepareCreate hashes the password that Create stores. It returns a validation error
 // when the password method is off or the subject is not a user, and an error wrapping
 // access.ErrDenied when the caller cannot create and update another user.
@@ -146,7 +129,7 @@ func (s *Service) PrepareCreate(
 	if err := s.auth.Accepts(auth.MethodPassword); err != nil {
 		return password.Hash{}, err
 	}
-	subject, err := subjectOf(ctx, req)
+	subject, err := apiauth.ResolveUser(ctx, req.Subject)
 	if err != nil {
 		return password.Hash{}, err
 	}
@@ -178,15 +161,15 @@ func (s *Service) PrepareCreate(
 
 // Create gives the caller, or another user, its first password. It returns
 // [auth.ErrRepeatedUsername] when another user holds the username or it is the root
-// username, [auth.ErrPasswordExists] when the user already has a password, and an error
-// wrapping query.ErrNotFound when the user does not exist.
+// username, in any letter case, [auth.ErrPasswordExists] when the user already has a
+// password, and an error wrapping query.ErrNotFound when the user does not exist.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
 	req CreateRequest,
 	hash password.Hash,
 ) (struct{}, error) {
-	subject, err := subjectOf(ctx, req)
+	subject, err := apiauth.ResolveUser(ctx, req.Subject)
 	if err != nil {
 		return struct{}{}, err
 	}
@@ -209,7 +192,7 @@ func (s *Service) Create(
 	if exists {
 		return struct{}{}, errors.Wrapf(auth.ErrPasswordExists, "%s", subject)
 	}
-	if s.rootUsername != "" && req.Username == s.rootUsername {
+	if s.rootUsername != "" && password.SameUsername(req.Username, s.rootUsername) {
 		return struct{}{}, auth.ErrRepeatedUsername
 	}
 	return struct{}{}, s.password.NewWriter(tx).Set(ctx, subject, req.Username, hash)
@@ -249,16 +232,11 @@ func (s *Service) PrepareSet(
 	if err := s.auth.Accepts(auth.MethodPassword); err != nil {
 		return password.Hash{}, err
 	}
-	caller := apiauth.GetSubject(ctx)
-	subject := lo.Ternary(req.Subject.IsZero(), caller, req.Subject)
-	if subject.Type != resource.TypeUser {
-		return password.Hash{}, errors.Wrapf(
-			validate.ErrValidation,
-			"a %s has no password",
-			subject.Type,
-		)
+	subject, err := apiauth.ResolveUser(ctx, req.Subject)
+	if err != nil {
+		return password.Hash{}, err
 	}
-	if subject != caller {
+	if caller := apiauth.GetSubject(ctx); subject != caller {
 		// Each hash is slow, so a caller that cannot update the user costs none. The
 		// binder checks delete on the user when Set ends its sessions.
 		if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
@@ -301,7 +279,10 @@ func (s *Service) Set(
 	req SetRequest,
 	hash password.Hash,
 ) (SetResponse, error) {
-	subject := lo.Ternary(req.Subject.IsZero(), apiauth.GetSubject(ctx), req.Subject)
+	subject, err := apiauth.ResolveUser(ctx, req.Subject)
+	if err != nil {
+		return SetResponse{}, err
+	}
 	var current password.Password
 	if err := s.password.NewRetrieve().
 		Where(password.MatchSubjects(subject)).
@@ -391,9 +372,10 @@ type DispatchResponse = actions.DispatchResponse[password.Action]
 
 // Dispatch applies the actions of req to a password in order. Sessions stay open. It
 // returns access.ErrDenied when the caller cannot update the password's user,
-// [auth.ErrRepeatedUsername] when another user holds the username that the actions
-// set, a validation error when the password method is off or an action sets an empty
-// username, and an error wrapping query.ErrNotFound when no password has the key.
+// [auth.ErrRepeatedUsername] when another user holds the username that the actions set,
+// a validation error when the password method is off or an action sets a username that
+// breaks the username rule, and an error wrapping query.ErrNotFound when no password
+// has the key.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,

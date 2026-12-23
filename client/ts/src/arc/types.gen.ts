@@ -64,8 +64,20 @@ export interface Change extends z.infer<typeof changeZ> {}
 const calculationZSchema = z.object({
   /** channel is the key of the calculated channel. */
   channel: channel.keyZ,
+  /**
+   * primary is the key of the input whose stamps time the channel: each output takes
+   * the clock of the series of primary that it came from. It is zero when the channel
+   * has a clock of its own, and when the inputs pair by arrival, so the outputs have no
+   * clock.
+   */
+  primary: channel.keyZ,
   /** program is the compiled module that computes the channel. */
   program: program.programZ,
+  /**
+   * cumulative is true when a value of the channel depends on every sample since the
+   * calculation started, so a read of stored samples cannot give a live value.
+   */
+  cumulative: z.boolean().default(false),
 });
 type CalculationZSchema = typeof calculationZSchema;
 export interface CalculationZ extends CalculationZSchema {}

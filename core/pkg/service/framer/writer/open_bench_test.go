@@ -26,8 +26,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// openBench opens a writer service over 10,001 stored channels and returns it with the
-// keys of the channels, index first.
+// openBench opens a writer service over 10,000 stored channels and returns it with the
+// keys of the channels.
 func openBench(b *testing.B) (*writer.Service, channel.Keys) {
 	b.Helper()
 	gomega.RegisterTestingT(b)
@@ -74,23 +74,15 @@ func openBench(b *testing.B) (*writer.Service, channel.Keys) {
 	return writerSvc, createBenchChannels(b, node.DB, channelSvc)
 }
 
-// createBenchChannels creates an index channel and 10,000 data channels on it, and
-// returns their keys, index first.
+// createBenchChannels creates 10,000 stored channels and returns their keys.
 func createBenchChannels(b *testing.B, db *gorp.DB, svc *channel.Service) channel.Keys {
 	b.Helper()
 	ctx := b.Context()
-	idx := channel.Channel{Name: "open_time", DataType: telem.TimestampT, IsIndex: true}
-	if err := db.WithTx(ctx, func(tx gorp.Tx) error {
-		return svc.NewWriter(tx).Create(ctx, &idx)
-	}); err != nil {
-		b.Fatalf("failed to create the index channel: %v", err)
-	}
 	channels := make([]channel.Channel, 10_000)
 	for i := range channels {
 		channels[i] = channel.Channel{
-			Name:       fmt.Sprintf("open_%d", i),
-			DataType:   telem.Float32T,
-			LocalIndex: idx.LocalKey,
+			Name:     fmt.Sprintf("open_%d", i),
+			DataType: telem.Float32T,
 		}
 	}
 	if err := db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -98,7 +90,7 @@ func createBenchChannels(b *testing.B, db *gorp.DB, svc *channel.Service) channe
 	}); err != nil {
 		b.Fatalf("failed to create the channels: %v", err)
 	}
-	return append(channel.Keys{idx.Key()}, channel.KeysFromChannels(channels)...)
+	return channel.KeysFromChannels(channels)
 }
 
 // BenchmarkOpen measures an open and a close of a writer on 1,000 and 10,000 stored

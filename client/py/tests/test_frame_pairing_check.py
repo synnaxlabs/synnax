@@ -24,7 +24,8 @@ class TestFramePairingCheck:
         f = sy.Frame({1: _stamps([10, 20]), 2: sy.Series([1.5, 2.5])})
         f.append(sy.Frame({1: _stamps([30, 40])}))
         f.names = {1: "time", 2: "dog"}
-        f.indexes = {1: 1, 2: 1}
+        for s in f.series:
+            s.clock = 1
         dog = f.to_df()["dog"]
         assert dog.index.astype("int64").tolist() == [10, 20, 30, 40]
         assert dog.isna().tolist() == [False, False, True, True]
@@ -36,7 +37,8 @@ class TestFramePairingCheck:
         f = sy.Frame({1: _stamps([10, 20, 30]), 2: sy.Series([1.5, 2.5, 3.5])})
         f.append(sy.Frame({1: _stamps([40])}))
         f.names = {1: "time", 2: "dog"}
-        f.indexes = {1: 1, 2: 1}
+        for s in f.series:
+            s.clock = 1
         dog = f.to_df()["dog"].dropna()
         assert dog.index.astype("int64").tolist() == [10, 20, 30]
         assert dog.tolist() == [1.5, 2.5, 3.5]

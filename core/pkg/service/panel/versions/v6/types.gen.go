@@ -17,7 +17,6 @@ import (
 	"reflect"
 
 	color "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v5"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	user "github.com/synnaxlabs/synnax/pkg/service/user/versions/v1"
@@ -108,8 +107,6 @@ type Panel struct {
 	// Color is the color of the panel's icon, a named color or a fixed color. When
 	// null, the theme picks it.
 	Color *color.Ref `json:"color,omitzero" msgpack:"color,omitempty"`
-	// Group is the group the panel sits in, if any.
-	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Project is the project that holds the panel.
 	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
 	// Owner is the user whose draft the panel is. Nil for a shared panel.

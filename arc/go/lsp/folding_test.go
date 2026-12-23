@@ -20,6 +20,17 @@ import (
 	"go.lsp.dev/uri"
 )
 
+// region returns the folding range of a brace block.
+func region(startLine, startChar, endLine, endChar uint32) protocol.FoldingRange {
+	return protocol.FoldingRange{
+		StartLine:      startLine,
+		StartCharacter: &startChar,
+		EndLine:        endLine,
+		EndCharacter:   &endChar,
+		Kind:           protocol.FoldingRangeKindRegion,
+	}
+}
+
 var _ = Describe("FoldingRange", func() {
 	Describe("Functions", func() {
 		It("Should return folding range for a simple function", func(ctx SpecContext) {
@@ -96,15 +107,7 @@ var _ = Describe("FoldingRange", func() {
 				}),
 			)
 
-			Expect(ranges).ToNot(BeEmpty())
-			hasSequenceRange := false
-			for _, r := range ranges {
-				if r.StartLine == 0 && r.EndLine == 3 {
-					hasSequenceRange = true
-					break
-				}
-			}
-			Expect(hasSequenceRange).To(BeTrue())
+			Expect(ranges).To(ConsistOf(region(0, 0, 3, 1), region(1, 1, 2, 2)))
 		})
 
 		It("Should fold a sequence with parameters on several lines", func(
@@ -143,7 +146,11 @@ var _ = Describe("FoldingRange", func() {
 				}),
 			)
 
-			Expect(len(ranges)).To(BeNumerically(">=", 3))
+			Expect(ranges).To(ConsistOf(
+				region(0, 0, 5, 1),
+				region(1, 1, 2, 2),
+				region(3, 1, 4, 2),
+			))
 		})
 	})
 
@@ -165,16 +172,7 @@ var _ = Describe("FoldingRange", func() {
 					}),
 				)
 
-				Expect(len(ranges)).To(BeNumerically(">=", 2))
-				hasLoopRange := false
-				for _, r := range ranges {
-					if r.StartLine == 1 && r.EndLine == 3 {
-						hasLoopRange = true
-						Expect(r.Kind).To(Equal(protocol.FoldingRangeKindRegion))
-						break
-					}
-				}
-				Expect(hasLoopRange).To(BeTrue())
+				Expect(ranges).To(ConsistOf(region(0, 0, 4, 1), region(1, 1, 3, 2)))
 			},
 		)
 
@@ -195,10 +193,7 @@ var _ = Describe("FoldingRange", func() {
 					}),
 				)
 
-				for _, r := range ranges {
-					Expect(r.StartLine).ToNot(Equal(uint32(1)),
-						"Single-line loop should not produce a folding range")
-				}
+				Expect(ranges).To(ConsistOf(region(0, 0, 2, 1)))
 			},
 		)
 	})

@@ -48,8 +48,8 @@ export interface ContextMenuProps {
   onStartChild?: (range: ranger.Range) => void;
   /** Stops a running range and starts the one after it. Without it, Next is absent. */
   onNext?: (range: ranger.Range) => void;
-  /** Downloads the data of the ranges. Without it, the CSV download form opens. */
-  onDownloadCSV?: (ranges: ranger.Range[]) => void;
+  /** Downloads the data of the ranges. Without it, the download form opens. */
+  onDownload?: (ranges: ranger.Range[]) => void;
   /** Items the surface adds among the exports, such as an upload. */
   extraMenuItems?: ReactNode;
 }
@@ -69,7 +69,7 @@ export const ContextMenu = ({
   onRename,
   onStartChild,
   onNext,
-  onDownloadCSV,
+  onDownload,
   extraMenuItems,
 }: ContextMenuProps): ReactElement => {
   const ranges = Ranger.useResultMultiple({ keys }).data ?? [];
@@ -86,7 +86,7 @@ export const ContextMenu = ({
   const start = useStart();
   const stop = useStop();
   const openCreate = useCreateModal();
-  const openCSV = Framer.useDownloadCSVModal();
+  const openDownload = Framer.useDownloadModal();
   const handleError = Status.useErrorHandler();
   const confirm = Modals.useConfirmDelete({
     type: "Range",
@@ -104,9 +104,9 @@ export const ContextMenu = ({
       dispatch(Session.Range.remove({ keys }));
       del(keys);
     }, "Failed to delete range");
-  const handleCSV = () => {
-    if (onDownloadCSV != null) return onDownloadCSV(ranges);
-    openCSV({
+  const handleDownload = () => {
+    if (onDownload != null) return onDownload(ranges);
+    openDownload({
       timeRanges: ranges.map((r) => r.timeRange),
       name: single?.name ?? `${ranges.length} ranges`,
       channels: [],
@@ -206,9 +206,9 @@ export const ContextMenu = ({
       )}
       <Menu.Divider />
       <Copy ranges={ranges} />
-      <Menu.Item itemKey="csv" onClick={handleCSV}>
-        <Icon.CSV />
-        Download as CSV
+      <Menu.Item itemKey="download" onClick={handleDownload}>
+        <Icon.DownloadData />
+        Download data
       </Menu.Item>
       {single != null && (
         <Tree.CopyJSONContextMenuItem

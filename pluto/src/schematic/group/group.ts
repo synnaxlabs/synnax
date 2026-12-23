@@ -623,17 +623,18 @@ export const refitBoxes = (
     const key = reparentedOf(a);
     if (key != null) reparented.set(key, a.type === "set" ? String(a.set.value) : null);
   }
+  // A removed node leaves its group, and the members of a removed group move up to the
+  // nearest group that stays.
   if (removed.size > 0) {
-    const assemblies = new Map(
-      current.nodes
-        .filter((n) => n.config.variant === "group_box" && n.config.assembly)
-        .map((n) => [n.key, n.parent]),
-    );
+    const parentOf = buildParentOf(current.nodes);
     for (const { key, parent } of current.nodes) {
-      if (parent == null || !assemblies.has(parent)) continue;
+      if (parent == null) continue;
       if (removed.has(key)) reparented.set(key, null);
-      else if (removed.has(parent) && !reparented.has(key))
-        reparented.set(key, assemblies.get(parent) ?? null);
+      else if (removed.has(parent) && !reparented.has(key)) {
+        let next = parentOf.get(parent);
+        while (next != null && removed.has(next)) next = parentOf.get(next);
+        reparented.set(key, next ?? null);
+      }
     }
   }
   if (moved.size === 0 && reparented.size === 0) return actions;
@@ -781,9 +782,9 @@ const CONVERTED_KIND: schematic.WallKind = "scope";
 
 /**
  * convertActions returns the actions that make a box or a group box a container of the
- * size it draws at now, in place. A box becomes a group box with its label as its
- * name. A group keeps its members. The container takes in each node beside it whose
- * center its wall holds, as a drop inside it would. Returns null for any other node.
+ * size it draws at now, in place. A box becomes a group box and keeps its name. A group
+ * keeps its members. The container takes in each node beside it whose center its wall
+ * holds, as a drop inside it would. Returns null for any other node.
  */
 export const convertActions = ({
   nodes,
@@ -803,16 +804,15 @@ export const convertActions = ({
   if (isConfig(config)) {
     if (config.wall != null || config.assembly) return null;
     converted = schematic.set({ path: ["nodes", key, "config", "wall"], value: wall });
-  } else if (config.variant === "box") {
-    const name = config.label.label;
+  } else if (config.variant === "box")
     converted = schematic.setNode({
       node: {
         ...node,
         zIndex: -1,
-        config: { variant: Node.GroupBox.VARIANT, name, wall },
+        config: { variant: Node.GroupBox.VARIANT, wall },
       },
     });
-  } else return null;
+  else return null;
   const parent = node.parent ?? null;
   const adopted = nodes.filter((n) => {
     if (n.key === key || (n.parent ?? null) !== parent) return false;

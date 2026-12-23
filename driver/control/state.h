@@ -373,14 +373,10 @@ class States {
         const x::telem::Frame &frame,
         const x::control::Subject &subject
     ) const {
-        x::telem::Frame out;
-        out.reserve(frame.size());
-        for (auto [key, series]: frame) {
-            auto it = this->states.find(key);
-            if (it == this->states.end() || it->second.subject == subject)
-                out.emplace(key, series.shallow_copy());
-        }
-        return out;
+        return frame.keep([this, &subject](const synnax::channel::Key key) {
+            const auto it = this->states.find(key);
+            return it == this->states.end() || it->second.subject == subject;
+        });
     }
 
 public:
@@ -582,11 +578,7 @@ public:
                 this->mode = Mode::OPEN;
             }
             if (this->mode == Mode::HOLDING) {
-                x::telem::Frame copy;
-                copy.reserve(frame.size());
-                for (auto [key, series]: frame)
-                    copy.emplace(key, series.shallow_copy());
-                this->held.push_back({std::move(copy), subject, publish});
+                this->held.push_back({frame.shallow_copy(), subject, publish});
                 return {};
             }
             if (this->mode == Mode::CLOSED) {

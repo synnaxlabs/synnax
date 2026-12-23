@@ -20,7 +20,16 @@
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 
-#include "core/pkg/service/tls/pb/tls.pb.h"
+namespace service::tls::pb {
+class ServerTrust;
+class ServerTrustCertificateAuthorityPayload;
+class ServerTrustSystemRootsPayload;
+class ServerTrustValidationDisabledPayload;
+class TLS;
+class Transport;
+class TransportPlaintextPayload;
+class TransportTlsPayload;
+}
 
 namespace synnax::tls {
 

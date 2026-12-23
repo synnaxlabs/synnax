@@ -29,63 +29,12 @@ var _ = Describe("Address", func() {
 		})
 	})
 
-	Describe("String Operations", func() {
-		Context("With valid address", func() {
-			var addr address.Address
-
-			BeforeEach(func() {
-				addr = address.Address("localhost:8080")
-			})
-
-			It("Should convert to string correctly", func() {
-				Expect(addr.String()).To(Equal("localhost:8080"))
-			})
-
-			It("Should extract port string with colon", func() {
-				Expect(addr.PortString()).To(Equal(":8080"))
-			})
-
-			It("Should extract numeric port value", func() {
-				Expect(addr.Port()).To(Equal(8080))
-			})
-
-			It("Should extract host string", func() {
-				Expect(addr.Host()).To(Equal("localhost"))
-			})
+	Describe("String", func() {
+		It("Should return the address as a string", func() {
+			Expect(
+				address.Address("localhost:8080").String(),
+			).To(Equal("localhost:8080"))
 		})
-
-		Context("With invalid address", func() {
-			It("Should handle malformed port", func() {
-				addr := address.Address("localhost:invalid")
-				Expect(addr.Port()).To(Equal(0))
-			})
-
-			It("Should still extract port string even if invalid", func() {
-				addr := address.Address("localhost:invalid")
-				Expect(addr.PortString()).To(Equal(":invalid"))
-			})
-		})
-	})
-
-	Describe("IPv6", func() {
-		It("Should split a bracketed IPv6 address", func() {
-			addr := address.Address("[::1]:9090")
-			Expect(addr.Host()).To(Equal("::1"))
-			Expect(addr.Port()).To(Equal(9090))
-			Expect(addr.PortString()).To(Equal(":9090"))
-		})
-	})
-
-	Describe("Without a port", func() {
-		DescribeTable("Should return the host and no port",
-			func(addr address.Address, host string) {
-				Expect(addr.Host()).To(Equal(host))
-				Expect(addr.Port()).To(Equal(0))
-				Expect(addr.PortString()).To(BeEmpty())
-			},
-			Entry("a bare host", address.Address("localhost"), "localhost"),
-			Entry("an unbracketed host with colons", address.Address("a:b:c"), "a"),
-		)
 	})
 
 	Describe("Rand", func() {

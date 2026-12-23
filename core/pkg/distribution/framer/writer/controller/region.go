@@ -47,7 +47,7 @@ func (r *region) open(cfg GateConfig) (g *Gate, t Transfer, err error) {
 	defer r.Unlock()
 	if *cfg.ErrIfControlled && r.curr != nil {
 		err = errors.Wrapf(
-			control.ErrUnauthorized,
+			control.ErrHeld,
 			"cannot access time range %v because writer %v holds it",
 			cfg.TimeRange.Intersection(r.timeRange),
 			r.curr.subject,
@@ -84,7 +84,7 @@ func (r *region) open(cfg GateConfig) (g *Gate, t Transfer, err error) {
 		t.To = g.state()
 	} else if *cfg.ErrOnUnauthorizedOpen && (r.controller.Concurrency != control.ConcurrencyShared || g.authority != r.curr.authority) {
 		err = errors.Wrapf(
-			control.ErrUnauthorized,
+			control.ErrHeld,
 			"%s has no control authority - it is currently held by %s",
 			g.subject,
 			r.curr.subject,

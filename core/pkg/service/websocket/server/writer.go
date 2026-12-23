@@ -110,7 +110,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				updated.Group, left = nil, true
 			}
 			updated.Key = key
-			if err = updated.Validate(); err != nil {
+			if err := updated.Validate(); err != nil {
 				return nil, err
 			}
 			next = updated

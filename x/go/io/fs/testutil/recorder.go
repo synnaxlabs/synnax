@@ -92,11 +92,6 @@ func MatchOp(ops ...Op) EventFilter {
 	return func(e Event) bool { return lo.Contains(ops, e.Op) }
 }
 
-// MatchName returns an EventFilter that matches events whose Name equals name.
-func MatchName(name string) EventFilter {
-	return func(e Event) bool { return e.Name == name }
-}
-
 // MatchLength returns an EventFilter that matches events whose Length equals
 // length.
 func MatchLength(length int) EventFilter {
