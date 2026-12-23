@@ -333,8 +333,8 @@ func (p *retirePass) stay(
 	return nil
 }
 
-// deleteEmpty deletes each index of indexes that has no samples and that no record
-// holds, and returns their keys.
+// deleteEmpty deletes each index of indexes that has no samples, that no record holds,
+// and that no program names, and returns their keys.
 func (p *retirePass) deleteEmpty(
 	ctx context.Context,
 	indexes set.Set[channel.Key],
@@ -367,6 +367,14 @@ func (p *retirePass) deleteEmpty(
 		}
 		empty.Remove(key)
 	}
+	if len(empty) == 0 {
+		return nil, nil
+	}
+	_, named, err := p.programs(ctx, slices.Sorted(maps.Keys(empty)))
+	if err != nil {
+		return nil, err
+	}
+	empty.Remove(named.Slice()...)
 	deleted := channel.Keys(slices.Sorted(maps.Keys(empty)))
 	w := p.channels.NewWriter(p.tx)
 	for _, key := range deleted {

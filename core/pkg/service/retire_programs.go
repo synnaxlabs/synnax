@@ -46,15 +46,14 @@ type storedProgram struct {
 	store func(context.Context, retired.Result) error
 }
 
-// programs returns each Arc and calculation that uses an index of retiring or p.stays,
-// with the indexes that any of them uses. A text can name an index that no list of its
-// record holds yet, so programs looks for the names in the texts. A program that sets a
-// level also uses the index of each data channel that it holds (retired.Held).
+// programs returns each Arc and calculation that uses an index of using, with the
+// indexes that any of them uses. A text can name an index that no list of its record
+// holds yet, so programs looks for the names in the texts. A program that sets a level
+// also uses the index of each data channel that it holds (retired.Held).
 func (p *retirePass) programs(
 	ctx context.Context,
-	retiring channel.Keys,
+	using channel.Keys,
 ) ([]storedProgram, set.Set[channel.Key], error) {
-	using := slices.Concat(retiring, p.stays.Slice())
 	var indexes []channel.Channel
 	if err := p.channels.NewRetrieve().
 		Where(channel.MatchKeys(using...)).
@@ -186,7 +185,9 @@ func (p *retirePass) convert(
 	ctx context.Context,
 	retiring channel.Keys,
 ) (needed channel.Keys, store func(context.Context) error, err error) {
-	programs, named, err := p.programs(ctx, retiring)
+	programs, named, err := p.programs(
+		ctx, slices.Concat(retiring, p.stays.Slice()),
+	)
 	if err != nil {
 		return nil, nil, err
 	}
