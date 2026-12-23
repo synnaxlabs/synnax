@@ -4345,7 +4345,7 @@ std::vector<runtime::state::ChannelDigest> on_clock_12(const bool named) {
 /// @brief gives node the series of frame in one cycle, and returns the samples that it
 /// emits. The cycle after it must emit nothing.
 template<typename T>
-std::vector<T> gathered(const OnUnderTest &on, ::x::telem::Frame frame) {
+std::vector<T> gathered(const OnUnderTest &on, const ::x::telem::Frame &frame) {
     on.s->ingest(frame);
     on.s->join_series();
     std::vector<T> out;
@@ -4400,12 +4400,12 @@ TEST(JoinSeriesTest, DoesNotGiveTheTimesOfEarlierSessionsAgain) {
     for (const uint32_t i: {3, 4, 5}) {
         ::x::telem::Frame fr(1);
         emplace_named(fr, {}, {i}, ::x::telem::Alignment(i, 0));
-        EXPECT_EQ(gathered<int64_t>(times, std::move(fr)), (std::vector<int64_t>{i}));
+        EXPECT_EQ(gathered<int64_t>(times, fr), (std::vector<int64_t>{i}));
     }
     ::x::telem::Frame again(6);
     for (const uint32_t i: {3, 4, 5})
         emplace_named(again, {1.0f}, {i}, ::x::telem::Alignment(i, 0));
-    EXPECT_TRUE(gathered<int64_t>(times, std::move(again)).empty());
+    EXPECT_TRUE(gathered<int64_t>(times, again).empty());
 }
 
 /// @brief it should give the samples that go on in the first stretch of a frame that
@@ -4415,13 +4415,10 @@ TEST(JoinSeriesTest, GivesTheNextSamplesOfTheFirstStretch) {
     ::x::telem::Frame first(4);
     emplace_named(first, {1}, {1}, ::x::telem::Alignment(1, 5));
     emplace_named(first, {2, 3, 4}, {2, 3, 4}, ::x::telem::Alignment(2, 0));
-    EXPECT_EQ(
-        gathered<float>(values, std::move(first)),
-        (std::vector<float>{1, 2, 3, 4})
-    );
+    EXPECT_EQ(gathered<float>(values, first), (std::vector<float>{1, 2, 3, 4}));
     ::x::telem::Frame second(2);
     emplace_named(second, {5}, {5}, ::x::telem::Alignment(1, 6));
-    EXPECT_EQ(gathered<float>(values, std::move(second)), (std::vector<float>{5}));
+    EXPECT_EQ(gathered<float>(values, second), (std::vector<float>{5}));
 }
 
 /// @brief it should give each sample its own time when one time holds those of several
@@ -4435,7 +4432,7 @@ TEST(JoinSeriesTest, GivesEachSampleItsOwnTime) {
         ::x::telem::NO_GROUP,
         clocked(::x::telem::Series(std::vector<int64_t>{1, 2, 3}), 12)
     );
-    EXPECT_EQ(gathered<float>(on, std::move(frame)), (std::vector<float>{11, 22}));
+    EXPECT_EQ(gathered<float>(on, frame), (std::vector<float>{11, 22}));
     EXPECT_EQ(
         ASSERT_NIL_P(on.s->node("source")).output_time(0)->values<int64_t>(),
         (std::vector<int64_t>{1, 3})
