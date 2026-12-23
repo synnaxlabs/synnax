@@ -37,9 +37,10 @@ import (
 
 var _ = Describe("Index channels of v0.62 with no samples and no data channel", func() {
 	// upgrade writes a store of v0.62 with index and with an index that has a sample,
-	// and with a log that shows both when logged is true. A stored index has a sample at
-	// each of stamps, and damage, which may be nil, changes its directory. upgrade starts
-	// a Core of this version on the store, and returns the Core with the key of index.
+	// and with a log that shows both when logged is true. A stored index has a sample
+	// at each of stamps, and damage, which may be nil, changes its directory. upgrade
+	// starts a Core of this version on the store, and returns the Core with the key of
+	// index.
 	upgrade := func(
 		ctx context.Context,
 		index channel.Channel,
