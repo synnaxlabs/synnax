@@ -171,24 +171,29 @@ describe("useUnknownStatus", () => {
   describe("Status.ConnectionBadge", () => {
     it("should say unknown while the Core is out of reach, then come back", async () => {
       const c = await renderConnected(<Status.ConnectionBadge status={DEVICE} />);
-      expect(c.getByText("Connected")).toBeTruthy();
+      await expect.element(c.getByText("Connected")).toBeInTheDocument();
       await c.setConnection(RETRYING);
-      expect(c.getByText("Connected")).toBeTruthy();
+      await expect.element(c.getByText("Connected")).toBeInTheDocument();
       await c.setConnection(UNREACHABLE);
-      const badge = c.getByText("Unknown");
+      const badge = c.getByText("Unknown").element();
       expect(badge.className).toBe("lyra-badge");
       await expectTooltip(badge, unknownText("Device connected"));
       await c.setConnection(REACHED);
-      expect(c.getByText("Connected").classList).toContain("lyra--status-success");
+      await expect
+        .element(c.getByText("Connected"))
+        .toHaveClass("lyra--status-success");
     });
 
     it("should call a disabled status unknown too", async () => {
       const c = await renderConnected(
         <Status.ConnectionBadge status={DISABLED_DEVICE} />,
       );
-      expect(c.getByText("Disconnected")).toBeTruthy();
+      await expect.element(c.getByText("Disconnected")).toBeInTheDocument();
       await c.setConnection(UNREACHABLE);
-      await expectTooltip(c.getByText("Unknown"), unknownText("Device not connected"));
+      await expectTooltip(
+        c.getByText("Unknown").element(),
+        unknownText("Device not connected"),
+      );
     });
   });
 });
