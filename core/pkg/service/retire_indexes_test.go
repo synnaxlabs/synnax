@@ -12,6 +12,7 @@ package service_test
 import (
 	"context"
 
+	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -23,8 +24,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	kafkav0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -223,6 +228,49 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			)))
 		},
 	)
+
+	It("Should keep an index that a task writes as data, with no warning", func(
+		ctx SpecContext,
+	) {
+		markTaskChain(ctx, n.DB, "v62_task_drop_snapshot")
+		key := uuid.New()
+		Expect(gorp.WrapWriter[uuid.UUID, *kafkav0.ReadConfig](n.DB).Set(
+			ctx,
+			&kafkav0.ReadConfig{
+				Key:   key,
+				Topic: "plant.alive",
+				Records: []kafkav0.ReadRecord{{
+					Key:   "alive",
+					Index: "sent",
+					Fields: []kafkav0.ReadField{{
+						Key:        "sent",
+						Name:       "daq_time",
+						Channel:    daqTime.Key(),
+						Pointer:    "/sent",
+						DataType:   telem.TimestampT,
+						TimeFormat: new(payload.TimeFormatUnixSec),
+					}},
+				}},
+			},
+		)).To(Succeed())
+		Expect(gorp.WrapWriter[taskv4.Key, *taskv4.Task](n.DB).Set(ctx, &taskv4.Task{
+			Key:  key,
+			Name: "Plant alive",
+			Type: kafka.ReadTaskType,
+		})).To(Succeed())
+		l := MustOpenContext(layer.Open(ctx, n))
+		Expect(stampsAt(ctx, l, "daq_time")).To(Equal([]telem.TimeStamp{
+			telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS, 4 * telem.SecondTS,
+		}))
+		Expect(told(ctx, l, "Time channels")).To(BeEmpty())
+		var cfg kafka.ReadConfig
+		Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *kafka.ReadConfig]().
+			Where(gorp.MatchKeys[uuid.UUID, *kafka.ReadConfig](key)), &cfg).
+			Exec(ctx, n.DB)).To(Succeed())
+		Expect(cfg.Topics[0].Records[0].Messages[0].Bindings).To(HaveExactElements(
+			HaveField("Channel", daqTime.Key()),
+		))
+	})
 
 	It("Should change nothing at the next start", func(ctx SpecContext) {
 		write(ctx, telem.NewSeriesSecondsTSV(5, 7))

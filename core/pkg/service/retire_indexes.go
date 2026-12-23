@@ -201,6 +201,13 @@ func (p *retirePass) reads(e gorp.DeleteEffect) bool {
 		referenceOf(e) != p.stream
 }
 
+// writes reports whether e holds a channel to write samples to it, and is no text.
+func writes(e gorp.DeleteEffect) bool {
+	d, ok := channel.DirectionOfTag(e.Tag)
+	return ok && d == channel.DirectionWrite &&
+		!programTables.Contains(e.Holder.Table)
+}
+
 func referenceOf(e gorp.DeleteEffect) gorp.ReferenceID {
 	return gorp.ReferenceID{Table: e.Holder.Table, Name: e.Reference}
 }
@@ -212,13 +219,16 @@ func keyOf(e gorp.DeleteEffect) (channel.Key, error) {
 
 // refused returns retiring without each index that a record still refuses to give up,
 // or whose samples a record reads while no data channel has its times. A warning names
-// each one with its records.
+// each one with its records, but not one that a task writes, as it still gets samples.
 func (p *retirePass) refused(
 	ctx context.Context,
 	retiring channel.Keys,
 	restricts []gorp.DeleteEffect,
 ) (channel.Keys, error) {
-	holders := make(map[channel.Key][]string)
+	var (
+		holders = make(map[channel.Key][]string)
+		written = make(set.Set[channel.Key])
+	)
 	for _, e := range restricts {
 		key, err := keyOf(e)
 		if err != nil {
@@ -234,12 +244,18 @@ func (p *retirePass) refused(
 			return nil, err
 		}
 		holders[key] = append(holders[key], name)
+		if writes(e) {
+			written.Add(key)
+		}
 	}
-	if len(holders) == 0 {
-		return retiring, nil
-	}
-	parts := make([]string, 0, len(holders))
+	kept := slices.DeleteFunc(slices.Clone(retiring), func(key channel.Key) bool {
+		return len(holders[key]) > 0
+	})
+	var parts []string
 	for _, key := range slices.Sorted(maps.Keys(holders)) {
+		if written.Contains(key) {
+			continue
+		}
 		path, err := p.path(ctx, key)
 		if err != nil {
 			return nil, err
@@ -251,6 +267,9 @@ func (p *retirePass) refused(
 			strings.Join(slices.Compact(holders[key]), ", "),
 		))
 	}
+	if len(parts) == 0 {
+		return kept, nil
+	}
 	if err := p.warn(
 		ctx,
 		"Kept time channels that a record needs",
@@ -260,9 +279,7 @@ func (p *retirePass) refused(
 	); err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(slices.Clone(retiring), func(key channel.Key) bool {
-		return len(holders[key]) > 0
-	}), nil
+	return kept, nil
 }
 
 // stay makes each index that is not in retiring a channel that times none, or deletes
