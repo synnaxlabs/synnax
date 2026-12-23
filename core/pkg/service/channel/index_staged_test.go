@@ -68,7 +68,8 @@ var _ = Describe("Staged index facts", func() {
 		Expect(clocks).To(HaveLen(1))
 		return channel.Key(clocks[0])
 	}
-	// storeV062 stores the records of an index channel and a data channel that it times,
+	// storeV062 stores the records of an index channel and a data channel that it
+	// times,
 	// as a v0.62 Core left them.
 	storeV062 := func(ctx SpecContext, index, data channel.Key) {
 		GinkgoHelper()
