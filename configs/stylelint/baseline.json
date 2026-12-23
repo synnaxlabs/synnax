@@ -282,7 +282,6 @@
     "site/www/src/components/stream/Alarms.astro",
     "site/www/src/components/stream/CalcChannels.astro",
     "site/www/src/components/visualize/Visualize.astro",
-    "site/www/src/pages/404.astro",
-    "site/www/src/pages/blog/index.astro"
+    "site/www/src/pages/404.astro"
   ]
 }
