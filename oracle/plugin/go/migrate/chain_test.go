@@ -309,6 +309,103 @@ Node struct extends base.Base {
 		Expect(content).To(ContainSubstring("Key: old.Key"))
 	})
 
+	It("Should leave a nested list of a shared generic of a changed type to the "+
+		"hand migration", func() {
+		root := GinkgoT().TempDir()
+		write := func(rel, content string) {
+			GinkgoHelper()
+			full := filepath.Join(root, rel)
+			Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
+			Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
+		}
+		write("schemas/synnax/versions/base/v0.oracle", `
+Wrap struct<T extends record> {
+	value T
+
+	@go marshal
+}
+`)
+		write("schemas/synnax/base.oracle", `
+@go output "core/pkg/service/base"
+
+Wrap struct<T extends record> {
+	value T
+}
+`)
+		write("schemas/synnax/versions/node/v0.oracle", `
+import "schemas/synnax/versions/base/v0"
+
+Item struct {
+	name string
+
+	@go marshal
+}
+
+Node struct {
+	key uuid @key
+	groups map<string, base.Wrap<Item>[]>
+
+	@go marshal
+	@go migrate
+}
+`)
+		write("schemas/synnax/versions/node/v1.oracle", `
+import "schemas/synnax/versions/base/v0"
+
+Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Node struct {
+	key uuid @key
+	groups map<string, base.Wrap<Item>[]>
+
+	@go marshal
+	@go migrate
+}
+`)
+		chains := MustSucceed(versions.Discover(root))
+		resolver := versions.NewResolver(
+			chains, analyzer.NewStandardFileLoader(root),
+		)
+		table := resolution.NewTable()
+		diag := analyzer.AnalyzeSeeded(
+			`
+import "schemas/synnax/base"
+
+@go output "core/pkg/service/node"
+
+Item struct {
+	name string
+	color string
+}
+
+Node struct {
+	key uuid @key
+	groups map<string, base.Wrap<Item>[]>
+}
+`,
+			"schemas/synnax/node.oracle", "node",
+			analyzer.NewStandardFileLoader(root), table,
+		)
+		Expect(diag).To(HaveNoDiagnostics())
+		resp := MustSucceed(migrate.New().Generate(&plugin.Request{
+			Resolutions: table, RepoRoot: root, Versions: resolver,
+		}))
+		var content string
+		for _, f := range resp.Files {
+			if f.Path == "core/pkg/service/node/versions/v1/migrate.gen.go" {
+				content = string(f.Content)
+			}
+		}
+		Expect(content).ToNot(BeEmpty())
+		Expect(content).To(ContainSubstring("Key: old.Key"))
+		Expect(content).ToNot(ContainSubstring("Groups: old.Groups"))
+	})
+
 	It("Should route a bumped dependency pin through its exported wrapper", func() {
 		root := GinkgoT().TempDir()
 		write := func(rel, content string) {
@@ -494,7 +591,8 @@ Node struct {
 		Expect(content).To(MatchRegexp(`Base:\s+baseValVal,`))
 	})
 
-	DescribeTable("auto-copy scenarios",
+	DescribeTable(
+		"auto-copy scenarios",
 		func(
 			resource, v0, v1, live string,
 			wantFile bool,
@@ -559,6 +657,2022 @@ Board struct {
 				"Entries: entries",
 			},
 			[]string{"Entries: old.Entries"},
+		),
+		Entry("converts the values of an alias or distinct map element-wise",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Code string {}
+
+Entries = map<string, Item>
+Named map<uint32, Item> {}
+Coded = map<Code, Item>
+
+Board struct {
+	key uuid @key
+	entries Entries
+	named Named
+	coded Coded
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Code string {}
+
+Entries = map<string, Item>
+Named map<uint32, Item> {}
+Coded = map<Code, Item>
+
+Board struct {
+	key uuid @key
+	entries Entries
+	named Named
+	coded Coded
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Code string {}
+
+Entries = map<string, Item>
+Named map<uint32, Item> {}
+Coded = map<Code, Item>
+
+Board struct {
+	key uuid @key
+	entries Entries
+	named Named
+	coded Coded
+}
+`,
+			true,
+			[]string{
+				"func autoMigrateEntries(ctx context.Context, old v0.Entries) " +
+					"(Entries, error) {\n" +
+					"\tif old == nil {\n\t\treturn nil, nil\n\t}\n" +
+					"\tmigrated := make(map[string]Item, len(old))",
+				"func autoMigrateNamed(ctx context.Context, old v0.Named) " +
+					"(Named, error) {\n" +
+					"\tif old == nil {\n\t\treturn nil, nil\n\t}\n" +
+					"\tmigrated := make(map[uint32]Item, len(old))",
+				"nv, err := MigrateItem(ctx, v)",
+				"\t\t\treturn nil, err",
+				"\treturn migrated, nil",
+				"return migrateCoded(ctx, old)",
+			},
+			[]string{"Entries(old)", "Named(old)", "Coded(old)"},
+		),
+		Entry("converts a distinct struct field by field and a distinct union "+
+			"variant by variant",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Wrapped Item {}
+
+Tab union on kind {
+	item Item
+	link {
+		name string
+	}
+
+	@go marshal
+}
+
+Pane Tab {}
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	pane Pane
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Wrapped Item {}
+
+Tab union on kind {
+	item Item
+	link {
+		name string
+	}
+
+	@go marshal
+}
+
+Pane Tab {}
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	pane Pane
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Wrapped Item {}
+
+Tab union on kind {
+	item Item
+	link {
+		name string
+	}
+}
+
+Pane Tab {}
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	pane Pane
+}
+`,
+			true,
+			[]string{
+				"\treturn Wrapped{\n\t\tName: old.Name,\n\t}, nil",
+				"return Pane{}, err",
+				"\t\treturn Pane{Variant: LinkTab{",
+			},
+			[]string{"Wrapped(old)", "Pane(old)", "return Tab{}"},
+		),
+		Entry("routes a map whose key or kind changes to a hand-written step",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Entries = map<string, Item>
+Named map<string, Item> {}
+Flat = map<string, Item>
+
+Board struct {
+	key uuid @key
+	entries Entries
+	named Named
+	flat Flat
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Entries = map<uint32, Item>
+Named map<uint32, Item> {}
+Flat = Item[]
+
+Board struct {
+	key uuid @key
+	entries Entries
+	named Named
+	flat Flat
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Entries = map<uint32, Item>
+Named map<uint32, Item> {}
+Flat = Item[]
+
+Board struct {
+	key uuid @key
+	entries Entries
+	named Named
+	flat Flat
+}
+`,
+			true,
+			[]string{
+				"return migrateEntries(ctx, old)",
+				"return migrateNamed(ctx, old)",
+				"return migrateFlat(ctx, old)",
+			},
+			[]string{"make(map[string]Item", "Entries(old)", "Named(old)", "Flat(old)"},
+		),
+		Entry("routes an array that becomes a map to a hand-written step",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+List = Item[]
+Names = string[]
+
+Board struct {
+	key uuid @key
+	list List
+	names Names
+	lists map<string, List>
+	named map<string, Names>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+List = map<string, Item>
+Names = map<string, string>
+
+Board struct {
+	key uuid @key
+	list List
+	names Names
+	lists map<string, List>
+	named map<string, Names>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+List = map<string, Item>
+Names = map<string, string>
+
+Board struct {
+	key uuid @key
+	list List
+	names Names
+	lists map<string, List>
+	named map<string, Names>
+}
+`,
+			true,
+			[]string{
+				"return migrateList(ctx, old)",
+				"return migrateNames(ctx, old)",
+			},
+			[]string{"lo.Map", "List(old)", "Names(old)"},
+		),
+		Entry("routes a map or list whose held type changes to a hand-written step",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Thing struct {
+	name string
+
+	@go marshal
+}
+
+Entries = map<string, Item>
+Counts map<string, int32> {}
+Nested = map<string, Item>
+List = Item[]
+
+Board struct {
+	key uuid @key
+	entries Entries
+	counts Counts
+	nested Nested
+	list List
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Thing struct {
+	name string
+
+	@go marshal
+}
+
+Entries = map<string, Thing>
+Counts map<string, int64> {}
+Nested = map<string, Item[]>
+List = Thing[]
+
+Board struct {
+	key uuid @key
+	entries Entries
+	counts Counts
+	nested Nested
+	list List
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Thing struct {
+	name string
+}
+
+Entries = map<string, Thing>
+Counts map<string, int64> {}
+Nested = map<string, Item[]>
+List = Thing[]
+
+Board struct {
+	key uuid @key
+	entries Entries
+	counts Counts
+	nested Nested
+	list List
+}
+`,
+			true,
+			[]string{
+				"return migrateEntries(ctx, old)",
+				"return migrateCounts(ctx, old)",
+				"return migrateNested(ctx, old)",
+				"return migrateList(ctx, old)",
+			},
+			[]string{
+				"make(map[string]Item", "make(map[string]Thing", "Entries(old)",
+				"Counts(old)", "Nested(old)", "lo.Map",
+			},
+		),
+		Entry("passes an optional list or map alias to its step without a dereference",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Thing struct {
+	name string
+
+	@go marshal
+}
+
+Entries = map<string, Item>
+Changed = map<string, Item>
+List = Item[]
+
+Board struct {
+	key uuid @key
+	entries Entries?
+	changed Changed?
+	list List?
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Thing struct {
+	name string
+
+	@go marshal
+}
+
+Entries = map<string, Item>
+Changed = map<string, Thing>
+List = Thing[]
+
+Board struct {
+	key uuid @key
+	entries Entries?
+	changed Changed?
+	list List?
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Thing struct {
+	name string
+}
+
+Entries = map<string, Item>
+Changed = map<string, Thing>
+List = Thing[]
+
+Board struct {
+	key uuid @key
+	entries Entries?
+	changed Changed?
+	list List?
+}
+`,
+			true,
+			[]string{
+				"entries, err := autoMigrateEntries(ctx, old.Entries)",
+				"changed, err := autoMigrateChanged(ctx, old.Changed)",
+				"list, err := autoMigrateList(ctx, old.List)",
+				"(Entries, error) {\n\tif old == nil {\n\t\treturn nil, nil\n\t}",
+			},
+			[]string{"*old.Entries", "*old.Changed", "*old.List", "*Entries", "*List"},
+		),
+		Entry("casts a map only when its named key keeps its Go type",
+			"board",
+			`Kept string {}
+
+Code string {}
+
+ByKept = map<Kept, string>
+ByCode = map<Code, string>
+
+Board struct {
+	key uuid @key
+	by_kept ByKept
+	by_code ByCode
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Kept = v0.Kept
+
+Code string {}
+
+ByKept = map<Kept, string>
+ByCode = map<Code, string>
+
+Board struct {
+	key uuid @key
+	by_kept ByKept
+	by_code ByCode
+	name string
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Kept string {}
+
+Code string {}
+
+ByKept = map<Kept, string>
+ByCode = map<Code, string>
+
+Board struct {
+	key uuid @key
+	by_kept ByKept
+	by_code ByCode
+	name string
+}
+`,
+			true,
+			[]string{
+				"return ByKept(old), nil",
+				"return migrateByCode(ctx, old)",
+			},
+			[]string{
+				"migrateByKept(ctx",
+				"ByCode(old)",
+			},
+		),
+		Entry(
+			"routes a map or list whose type parameter default changes to a hand-written step",
+			"board",
+			`Values<T = int32> = map<string, T>
+Items<T = int32> = T[]
+
+Board struct {
+	key uuid @key
+	values Values
+	items Items
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Values<T = float64> = map<string, T>
+Items<T = float64> = T[]
+
+Board struct {
+	key uuid @key
+	values Values
+	items Items
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Values<T = float64> = map<string, T>
+Items<T = float64> = T[]
+
+Board struct {
+	key uuid @key
+	values Values
+	items Items
+}
+`,
+			true,
+			[]string{
+				"return migrateValues(ctx, old)",
+				"return migrateItems(ctx, old)",
+			},
+			[]string{
+				"Values(old)",
+				"Items(old)",
+			},
+		),
+		Entry("routes a map of lists whose element type changes to a hand-written step",
+			"board",
+			`Series = map<string, int32[]>
+
+Board struct {
+	key uuid @key
+	series Series
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Series = map<string, int64[]>
+
+Board struct {
+	key uuid @key
+	series Series
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Series = map<string, int64[]>
+
+Board struct {
+	key uuid @key
+	series Series
+}
+`,
+			true,
+			[]string{
+				"return migrateSeries(ctx, old)",
+			},
+			[]string{
+				"Series(old)",
+			},
+		),
+		Entry("routes a list of uint12 that becomes uint16 to a hand-written step",
+			"board",
+			`Levels = uint12[]
+
+Board struct {
+	key uuid @key
+	levels Levels
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Levels = uint16[]
+
+Board struct {
+	key uuid @key
+	levels Levels
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Levels = uint16[]
+
+Board struct {
+	key uuid @key
+	levels Levels
+}
+`,
+			true,
+			[]string{"return migrateLevels(ctx, old)"},
+			[]string{"Levels(old)"},
+		),
+		Entry("keys the converted map of a uint12-keyed map by types.Uint12",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Board struct {
+	key uuid @key
+	entries map<uint12, Item>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Board struct {
+	key uuid @key
+	entries map<uint12, Item>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Board struct {
+	key uuid @key
+	entries map<uint12, Item>
+}
+`,
+			true,
+			[]string{
+				"entries := make(map[types.Uint12]Item, len(old.Entries))",
+				`"github.com/synnaxlabs/x/types"`,
+			},
+			[]string{"map[uint16]"},
+		),
+		Entry("imports uuid for the converted map of a uuid-keyed map",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Board struct {
+	key int32 @key
+	entries map<uuid, Item>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Board struct {
+	key int32 @key
+	entries map<uuid, Item>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Board struct {
+	key int32 @key
+	entries map<uuid, Item>
+}
+`,
+			true,
+			[]string{
+				"entries := make(map[uuid.UUID]Item, len(old.Entries))",
+				`"uuid"`,
+			},
+			nil,
+		),
+		Entry("casts each distinct primitive that a map holds",
+			"board",
+			`Code string {}
+
+Board struct {
+	key uuid @key
+	codes map<string, Code>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Code string {}
+
+Board struct {
+	key uuid @key
+	codes map<string, Code>
+	name string
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Code string {}
+
+Board struct {
+	key uuid @key
+	codes map<string, Code>
+	name string
+}
+`,
+			true,
+			[]string{
+				"nv, err := autoMigrateCode(ctx, v)",
+				"return Code(old), nil",
+			},
+			[]string{
+				"Codes: old.Codes",
+			},
+		),
+		Entry(
+			"routes a struct or union wrapper that changes target to a hand-written step",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Thing struct {
+	name string
+
+	@go marshal
+}
+
+Tab union on kind {
+	item Item
+	link {
+		name string
+	}
+
+	@go marshal
+}
+
+Wrapped Item {}
+Entry = Item
+Flat = Item
+Own Item {}
+Pane Tab {}
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+	flat Flat
+	own Own
+	pane Pane
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Thing struct {
+	name string
+
+	@go marshal
+}
+
+Tab union on kind {
+	item Item
+	link {
+		name string
+	}
+
+	@go marshal
+}
+
+Wrapped Thing {}
+Entry = Thing
+Flat = map<string, Item>
+Pane Item {}
+
+Own struct {
+	name string
+
+	@go marshal
+}
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+	flat Flat
+	own Own
+	pane Pane
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Thing struct {
+	name string
+}
+
+Tab union on kind {
+	item Item
+	link {
+		name string
+	}
+}
+
+Wrapped Thing {}
+Entry = Thing
+Flat = map<string, Item>
+Pane Item {}
+
+Own struct {
+	name string
+}
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+	flat Flat
+	own Own
+	pane Pane
+}
+`,
+			true,
+			[]string{
+				"return migrateWrapped(ctx, old)",
+				"return migrateEntry(ctx, old)",
+				"return migrateFlat(ctx, old)",
+				"return migrateOwn(ctx, old)",
+				"return migratePane(ctx, old)",
+			},
+			[]string{
+				"Wrapped{",
+				"Entry{",
+				"Flat{",
+				"Own{",
+				"Pane{",
+			},
+		),
+		Entry("routes a wrapper whose old target is removed to a hand-written step",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Wrapped Item {}
+Entry = Item
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Thing struct {
+	title string
+
+	@go marshal
+}
+
+Wrapped Thing {}
+Entry = Thing
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Thing struct {
+	title string
+}
+
+Wrapped Thing {}
+Entry = Thing
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+}
+`,
+			true,
+			[]string{
+				"return migrateWrapped(ctx, old)",
+				"return migrateEntry(ctx, old)",
+			},
+			[]string{
+				"Wrapped{",
+				"Entry{",
+			},
+		),
+		Entry("casts a held primitive or enum only when Go converts its value",
+			"board",
+			`Code int32 {}
+Size int32 {}
+Note string {}
+
+Mode enum {
+	on = "on"
+	off = "off"
+}
+
+Board struct {
+	key uuid @key
+	codes map<string, Code>
+	sizes map<string, Size>
+	modes map<string, Mode>
+	notes map<string, Note>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Code string {}
+Size int64 {}
+
+Mode enum {
+	on = 1
+	off = 2
+}
+
+Note struct {
+	text string
+
+	@go marshal
+}
+
+Board struct {
+	key uuid @key
+	codes map<string, Code>
+	sizes map<string, Size>
+	modes map<string, Mode>
+	notes map<string, Note>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Code string {}
+Size int64 {}
+
+Mode enum {
+	on = 1
+	off = 2
+}
+
+Note struct {
+	text string
+}
+
+Board struct {
+	key uuid @key
+	codes map<string, Code>
+	sizes map<string, Size>
+	modes map<string, Mode>
+	notes map<string, Note>
+}
+`,
+			true,
+			[]string{
+				"return migrateCode(ctx, old)",
+				"return Size(old), nil",
+				"return migrateMode(ctx, old)",
+				"return migrateNote(ctx, old)",
+			},
+			[]string{
+				"Code(old)",
+				"Mode(old)",
+				"Note(old)",
+			},
+		),
+		Entry("converts each list element that wraps a changed union or map",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Tab union on kind {
+	item Item
+	link {
+		name string
+	}
+
+	@go marshal
+}
+
+Pane Tab {}
+Panes = Pane[]
+Group map<string, Item> {}
+Groups = Group[]
+
+Board struct {
+	key uuid @key
+	panes Panes
+	groups Groups
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Tab union on kind {
+	item Item
+	link {
+		name string
+	}
+
+	@go marshal
+}
+
+Pane Tab {}
+Panes = Pane[]
+Group map<string, Item> {}
+Groups = Group[]
+
+Board struct {
+	key uuid @key
+	panes Panes
+	groups Groups
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Tab union on kind {
+	item Item
+	link {
+		name string
+	}
+}
+
+Pane Tab {}
+Panes = Pane[]
+Group map<string, Item> {}
+Groups = Group[]
+
+Board struct {
+	key uuid @key
+	panes Panes
+	groups Groups
+}
+`,
+			true,
+			[]string{
+				"return autoMigratePane(ctx, v)",
+				"return autoMigrateGroup(ctx, v)",
+			},
+			[]string{
+				"Pane(v)",
+				"Group(v)",
+			},
+		),
+		Entry("copies the fields of a struct that becomes an alias of another struct",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Board struct {
+	key uuid @key
+	item Item
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Thing struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Item = Thing
+
+Board struct {
+	key uuid @key
+	item Item
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Thing struct {
+	name string
+	color string
+}
+
+Item = Thing
+
+Board struct {
+	key uuid @key
+	item Item
+}
+`,
+			true,
+			[]string{
+				"return Item{\n\t\tName: old.Name,\n\t}, nil",
+			},
+			[]string{
+				"return Item{}, nil",
+			},
+		),
+		Entry("routes a struct wrapper to a hand-written step when a field cannot copy",
+			"board",
+			`Item struct {
+	name string
+	size int32
+
+	@go marshal
+}
+
+Wrapped Item {}
+Entry = Item
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	size string
+
+	@go marshal
+}
+
+Wrapped Item {}
+Entry = Item
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	size string
+}
+
+Wrapped Item {}
+Entry = Item
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+}
+`,
+			true,
+			[]string{
+				"return migrateWrapped(ctx, old)",
+				"return migrateEntry(ctx, old)",
+			},
+			[]string{
+				"Wrapped{",
+				"Entry{",
+			},
+		),
+		Entry(
+			"routes a struct wrapper to a hand-written step when a field becomes optional",
+			"board",
+			`Item struct {
+	name string
+	size int32
+
+	@go marshal
+}
+
+Wrapped Item {}
+Entry = Item
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	size int32?
+
+	@go marshal
+}
+
+Wrapped Item {}
+Entry = Item
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	size int32?
+}
+
+Wrapped Item {}
+Entry = Item
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+}
+`,
+			true,
+			[]string{
+				"return migrateWrapped(ctx, old)",
+				"return migrateEntry(ctx, old)",
+			},
+			[]string{
+				"Wrapped{",
+				"Entry{",
+			},
+		),
+		Entry(
+			"routes a struct wrapper to a hand-written step when a parent field moves",
+			"board",
+			`Base struct {
+	size int32
+
+	@go marshal
+}
+
+Item struct extends Base {
+	name string
+
+	@go marshal
+}
+
+Wrapped Item {}
+Entry = Item
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	size int32
+
+	@go marshal
+}
+
+Wrapped Item {}
+Entry = Item
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	size int32
+}
+
+Wrapped Item {}
+Entry = Item
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+}
+`,
+			true,
+			[]string{
+				"return migrateWrapped(ctx, old)",
+				"return migrateEntry(ctx, old)",
+			},
+			[]string{
+				"Wrapped{",
+				"Entry{",
+			},
+		),
+		Entry("copies a struct wrapper whose target drops or adds a field",
+			"board",
+			`Item struct {
+	name string
+	size int32
+
+	@go marshal
+}
+
+Wrapped Item {}
+Entry = Item
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Wrapped Item {}
+Entry = Item
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Wrapped Item {}
+Entry = Item
+
+Board struct {
+	key uuid @key
+	wrapped Wrapped
+	entry Entry
+}
+`,
+			true,
+			[]string{
+				"return Wrapped{\n\t\tName: old.Name,\n\t}, nil",
+				"return Entry{\n\t\tName: old.Name,\n\t}, nil",
+			},
+			[]string{
+				"migrateWrapped(ctx, old)",
+				"migrateEntry(ctx, old)",
+			},
+		),
+		Entry(
+			"routes a union wrapper to a hand-written step when a variant field cannot copy",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Tab union on kind {
+	item Item
+	link {
+		size int32
+	}
+
+	@go marshal
+}
+
+Pane Tab {}
+View = Tab
+
+Board struct {
+	key uuid @key
+	pane Pane
+	view View
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Tab union on kind {
+	item Item
+	link {
+		size string
+	}
+
+	@go marshal
+}
+
+Pane Tab {}
+View = Tab
+
+Board struct {
+	key uuid @key
+	pane Pane
+	view View
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+}
+
+Tab union on kind {
+	item Item
+	link {
+		size string
+	}
+}
+
+Pane Tab {}
+View = Tab
+
+Board struct {
+	key uuid @key
+	pane Pane
+	view View
+}
+`,
+			true,
+			[]string{
+				"return migratePane(ctx, old)",
+				"return migrateView(ctx, old)",
+			},
+			[]string{
+				"Pane{",
+				"View{",
+			},
+		),
+		Entry("routes a union wrapper to a hand-written step when a variant is removed",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Tab union on kind {
+	item Item
+	link {
+		size int32
+	}
+
+	@go marshal
+}
+
+Pane Tab {}
+View = Tab
+
+Board struct {
+	key uuid @key
+	pane Pane
+	view View
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Tab union on kind {
+	item Item
+
+	@go marshal
+}
+
+Pane Tab {}
+View = Tab
+
+Board struct {
+	key uuid @key
+	pane Pane
+	view View
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+}
+
+Tab union on kind {
+	item Item
+}
+
+Pane Tab {}
+View = Tab
+
+Board struct {
+	key uuid @key
+	pane Pane
+	view View
+}
+`,
+			true,
+			[]string{
+				"return migratePane(ctx, old)",
+				"return migrateView(ctx, old)",
+			},
+			[]string{
+				"Pane{",
+				"View{",
+			},
+		),
+		Entry(
+			"routes a union wrapper to a hand-written step when a variant payload changes",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Tab union on kind {
+	item Item
+	link {
+		size int32
+	}
+
+	@go marshal
+}
+
+Pane Tab {}
+View = Tab
+
+Board struct {
+	key uuid @key
+	pane Pane
+	view View
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Thing struct {
+	title string
+
+	@go marshal
+}
+
+Tab union on kind {
+	item Thing
+	link {
+		size int32
+	}
+
+	@go marshal
+}
+
+Pane Tab {}
+View = Tab
+
+Board struct {
+	key uuid @key
+	pane Pane
+	view View
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Thing struct {
+	title string
+}
+
+Tab union on kind {
+	item Thing
+	link {
+		size int32
+	}
+}
+
+Pane Tab {}
+View = Tab
+
+Board struct {
+	key uuid @key
+	pane Pane
+	view View
+}
+`,
+			true,
+			[]string{
+				"return migratePane(ctx, old)",
+				"return migrateView(ctx, old)",
+			},
+			[]string{
+				"Pane{",
+				"View{",
+			},
+		),
+		Entry(
+			"routes a map to a hand-written step when no conversion reaches its values",
+			"board",
+			`Kept string {}
+
+Item struct {
+	name string
+
+	@go marshal
+}
+
+Groups = map<string, Item[]>
+ByKept = map<Kept, Item>
+
+Board struct {
+	key uuid @key
+	groups Groups
+	by_kept ByKept
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Kept = v0.Kept
+
+Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Groups = map<string, Item[]>
+ByKept = map<Kept, Item>
+
+Board struct {
+	key uuid @key
+	groups Groups
+	by_kept ByKept
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Kept string {}
+
+Item struct {
+	name string
+	color string
+}
+
+Groups = map<string, Item[]>
+ByKept = map<Kept, Item>
+
+Board struct {
+	key uuid @key
+	groups Groups
+	by_kept ByKept
+}
+`,
+			true,
+			[]string{
+				"return migrateGroups(ctx, old)",
+				"return migrateByKept(ctx, old)",
+			},
+			[]string{
+				"Groups(old)",
+				"ByKept(old)",
+			},
+		),
+		Entry("converts an alias or distinct of a distinct struct field by field",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Wrapped Item {}
+Alias = Wrapped
+Outer Wrapped {}
+
+Board struct {
+	key uuid @key
+	alias Alias
+	outer Outer
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Wrapped Item {}
+Alias = Wrapped
+Outer Wrapped {}
+
+Board struct {
+	key uuid @key
+	alias Alias
+	outer Outer
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Wrapped Item {}
+Alias = Wrapped
+Outer Wrapped {}
+
+Board struct {
+	key uuid @key
+	alias Alias
+	outer Outer
+}
+`,
+			true,
+			[]string{
+				"\treturn Alias{\n\t\tName: old.Name,\n\t}, nil",
+				"\treturn Outer{\n\t\tName: old.Name,\n\t}, nil",
+			},
+			[]string{"Alias(old)", "Outer(old)"},
+		),
+		Entry("leaves a map of lists of a changed type to the hand migration",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Board struct {
+	key uuid @key
+	tags map<string, string[]>
+	groups map<string, Item[]>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Board struct {
+	key uuid @key
+	tags map<string, string[]>
+	groups map<string, Item[]>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Board struct {
+	key uuid @key
+	tags map<string, string[]>
+	groups map<string, Item[]>
+}
+`,
+			true,
+			[]string{"Tags: old.Tags"},
+			[]string{"Groups: old.Groups"},
+		),
+		Entry("leaves a list of maps of a changed type to the hand migration",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Board struct {
+	key uuid @key
+	tags Array<map<string, string>>
+	groups Array<map<string, Item>>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Board struct {
+	key uuid @key
+	tags Array<map<string, string>>
+	groups Array<map<string, Item>>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Board struct {
+	key uuid @key
+	tags Array<map<string, string>>
+	groups Array<map<string, Item>>
+}
+`,
+			true,
+			[]string{"Tags: old.Tags"},
+			[]string{"Groups: old.Groups"},
+		),
+		Entry("requires a hand-written step for an alias of a nested list of a "+
+			"changed type",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Grid = Array<Item[]>
+
+Board struct {
+	key uuid @key
+	grids map<string, Grid>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Grid = Array<Item[]>
+
+Board struct {
+	key uuid @key
+	grids map<string, Grid>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Grid = Array<Item[]>
+
+Board struct {
+	key uuid @key
+	grids map<string, Grid>
+}
+`,
+			true,
+			[]string{"return migrateGrid(ctx, old)"},
+			[]string{"Grid(old)"},
 		),
 		Entry("auto-copies value types without migrate entries",
 			"color",
@@ -2960,6 +5074,131 @@ Scan struct {
 			[]string{"Msg: old.Msg", "Data: old.Data"},
 			nil,
 		),
+		Entry("migrates a struct whose type parameter default changed",
+			"channel",
+			`Channel struct<T extends numeric = int32> {
+	key uuid @key
+	value T
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Channel struct<T extends numeric = float64> {
+	key uuid @key
+	value T
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Channel struct<T extends numeric = float64> {
+	key uuid @key
+	value T
+}
+`,
+			true,
+			[]string{"func autoMigrateChannel", "Key: old.Key"},
+			[]string{"Value:"},
+		),
+		Entry("migrates an alias whose type parameter default changed",
+			"channel",
+			`Box struct<T> {
+	value T
+
+	@go marshal
+}
+
+X<T = int32> = Box<T>
+
+Channel struct {
+	key uuid @key
+	data X
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Box struct<T> {
+	value T
+
+	@go marshal
+}
+
+X<T = float64> = Box<T>
+
+Channel struct {
+	key uuid @key
+	data X
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Box struct<T> {
+	value T
+}
+
+X<T = float64> = Box<T>
+
+Channel struct {
+	key uuid @key
+	data X
+}
+`,
+			true,
+			[]string{"return migrateX(ctx, old)", "Key: old.Key"},
+			[]string{"return X{", "X(old)"},
+		),
+		Entry("migrates a distinct type whose type parameter default changed",
+			"channel",
+			`Box struct<T> {
+	value T
+
+	@go marshal
+}
+
+X<T = int32> Box<T>
+
+Channel struct {
+	key uuid @key
+	data X
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Box struct<T> {
+	value T
+
+	@go marshal
+}
+
+X<T = float64> Box<T>
+
+Channel struct {
+	key uuid @key
+	data X
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Box struct<T> {
+	value T
+}
+
+X<T = float64> Box<T>
+
+Channel struct {
+	key uuid @key
+	data X
+}
+`,
+			true,
+			[]string{"return migrateX(ctx, old)", "Key: old.Key"},
+			[]string{"return X{", "X(old)"},
+		),
 	)
 
 	It("Should keep a member with another live output in a frozen migration", func() {
@@ -3182,6 +5421,60 @@ Node struct {
 		Expect(content).To(MatchRegexp(`Label:\s+old\.Label,`))
 		Expect(content).To(MatchRegexp(`Value:\s+old\.Value,`))
 	})
+
+	It(
+		"Should leave nothing of a wrapper copy that a hand-written step replaces",
+		func() {
+			const box = `
+Box struct<T, E> {
+	value T
+	item E
+	items E[]
+
+	@go marshal
+}
+`
+			const fixed = `
+Box struct<T, E> {
+	value T
+	item E
+	items E[]
+}
+
+Wrapped Box<string, shared.Entry> {}
+
+Node struct {
+	key uuid @key
+	wrapped Wrapped
+}
+`
+			content := MustSucceed(generateMove(types, types+box+`
+Wrapped Box<int32, Entry> {}
+
+Node struct {
+	key uuid @key
+	wrapped Wrapped
+
+	@go marshal
+	@go migrate
+}
+`, box+`
+Wrapped Box<string, shared.Entry> {}
+
+Node struct {
+	key uuid @key
+	wrapped Wrapped
+
+	@go marshal
+	@go migrate
+}
+`, fixed))
+			Expect(content).To(ContainSubstring("return migrateWrapped(ctx, old)"))
+			Expect(content).ToNot(ContainSubstring("samber/lo"))
+			Expect(content).ToNot(ContainSubstring("shared"))
+			Expect(content).ToNot(ContainSubstring("autoMigrateV0EntryToSharedEntry"))
+		},
+	)
 
 	It("Should copy each element of a moved fixed-size array", func() {
 		const fixed = `

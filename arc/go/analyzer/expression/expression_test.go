@@ -1259,6 +1259,44 @@ var _ = Describe("Expressions", func() {
 				(*ctx.Diagnostics)[0].Message,
 			).To(ContainSubstring("name x conflicts with existing variable"))
 		})
+
+		DescribeTable("Should reject a function or a module read as a value",
+			func(ctx SpecContext, code, message string) {
+				expectFailure(ctx, code, nil, message)
+			},
+			Entry("a function in a declaration", `
+				func g() i64 { return 1 }
+				func f() { x := g }
+			`, "cannot use function 'g' as a value"),
+			Entry("a function as a statement", `
+				func g() i64 { return 1 }
+				func f() { g }
+			`, "cannot use function 'g' as a value"),
+			Entry("a function in a comparison", `
+				func g() i64 { return 1 }
+				func f() bool { return g == g }
+			`, "cannot use function 'g' as a value"),
+			Entry("a function in a condition", `
+				func g() i64 { return 1 }
+				func f() { if g { x := 1 } }
+			`, "cannot use function 'g' as a value"),
+			Entry("a function in a series", `
+				func g() i64 { return 1 }
+				func f() { s := [g] }
+			`, "cannot use function 'g' as a value"),
+			Entry("a function in a stage", `
+				func g() {}
+				sequence main() { stage s1 { g } }
+			`, "cannot use function 'g' as a value"),
+			Entry("a module function", `
+				import math
+				func f() { x := math.abs }
+			`, "cannot use function 'math.abs' as a value"),
+			Entry("a module", `
+				import math
+				func f() { x := math }
+			`, "cannot use module 'math' as a value"),
+		)
 	})
 
 	Describe("Edge Cases", func() {
@@ -1735,6 +1773,17 @@ var _ = Describe("Expressions", func() {
 					result := x > y
 				}
 			`, "incompatible"),
+		)
+
+		DescribeTable("Should reject a numeric literal with an unknown unit",
+			func(ctx SpecContext, code string) {
+				expectFailure(ctx, code, nil, "unknown unit: bogus")
+			},
+			Entry("a returned literal", `func f() f64 { return 5bogus }`),
+			Entry("a declared literal", `func f() { x := 5bogus }`),
+			Entry("a cast literal", `func f() f64 { return f64(5.0bogus) }`),
+			Entry("a literal in a series", `func f() { s := [1.0, 2bogus] }`),
+			Entry("a flow variable", `x := 5bogus`),
 		)
 	})
 

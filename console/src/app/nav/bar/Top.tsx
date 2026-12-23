@@ -88,7 +88,14 @@ export const Top = ({ secondary = false }: TopProps): ReactElement => {
             <Docs.OpenButton />
             <Library.Button />
             <Settings.Button />
-            {DESKTOP ? <Embedded.Indicator /> : <Core.Badge />}
+            {DESKTOP ? (
+              <Embedded.Indicator />
+            ) : (
+              <Core.Badge
+                accountItems={<Settings.AccountItems />}
+                coreItems={<Settings.CoreItems />}
+              />
+            )}
           </>
         )}
         <Window.Controls visibleIfOS="Windows" forceOS={os} />

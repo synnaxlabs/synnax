@@ -240,6 +240,29 @@ var _ = Describe("Set", func() {
 			Error().To(MatchError(ContainSubstring("password: required")))
 		logIn(ctx, passwordProof(bob.Name, "old"))
 	})
+	It("Should need the current password of a caller that names itself in another case",
+		func(ctx SpecContext) {
+			Expect(set(ctx, rootToken, apipassword.SetRequest{
+				Subject: resource.ID{
+					Type: resource.TypeUser,
+					Key:  strings.ToUpper(root.Key.String()),
+				},
+				Password: "new",
+			})).Error().To(MatchError(ContainSubstring("password: required")))
+		},
+	)
+	It("Should set the password of a user named by a key in another case", func(
+		ctx SpecContext,
+	) {
+		Expect(set(ctx, rootToken, apipassword.SetRequest{
+			Subject: resource.ID{
+				Type: resource.TypeUser,
+				Key:  strings.ToUpper(bob.Key.String()),
+			},
+			Password: "new",
+		})).To(Equal(apipassword.SetResponse{}))
+		logIn(ctx, passwordProof(bob.Name, "new"))
+	})
 	It("Should let the owner set another user's password", func(ctx SpecContext) {
 		Expect(set(ctx, rootToken, apipassword.SetRequest{
 			Subject:  bob.ResourceID(),

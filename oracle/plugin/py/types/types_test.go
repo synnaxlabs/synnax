@@ -1569,6 +1569,28 @@ var _ = Describe("Python Types Plugin", func() {
 			).To(ContainSubstring(`default_factory=lambda: Point(x=1, y=2)`))
 		})
 
+		It("Should bind a generic struct's type arguments in a struct default", func() {
+			source := `
+				@py output "out"
+
+				Point struct {
+					x int32
+				}
+
+				Box struct<T> {
+					value T
+				}
+
+				Config struct {
+					box Box<Point> = { value = { x = 1 } }
+				}
+			`
+			resp := MustGenerate(source, "config", loader, typesPlugin)
+			Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+				`default_factory=lambda: Box(value=Point(x=1))`,
+			))
+		})
+
 		It(
 			"Should emit an empty record default as default_factory=dict",
 			func() {
@@ -4836,6 +4858,41 @@ var _ = Describe("Collection type aliases and maps", func() {
 			`counted = sum(1 for c in self.channels if c.enabled)`,
 			`counted = len(self.channels)`,
 		)
+	})
+
+	It("Should keep the validator of an extending struct with no own fields", func() {
+		loader := NewMockFileLoader()
+		typesPlugin := types.New(types.DefaultOptions())
+		source := `
+			@py output "out"
+
+			Base struct {
+				sample_rate float64
+				stream_rate float64
+				channels    float64[]
+			}
+
+			Cfg struct extends Base {
+				@validate max_samples_per_read 100 sample_rate stream_rate channels
+			}
+
+			Doc struct extends Base {
+				@doc value "is a config."
+				@validate max_samples_per_read 100 sample_rate stream_rate channels
+			}
+		`
+		resp := MustGenerate(source, "cfg", loader, typesPlugin)
+		ExpectContent(resp, "types_gen.py").
+			ToContain(
+				"class Cfg(Base):\n"+
+					`    @model_validator(mode="after")`+"\n"+
+					"    def _check_max_samples_per_read(self) -> Self:",
+				"class Doc(Base):\n"+
+					`    """Is a config.`+"\n"+
+					`    """`+"\n\n"+
+					`    @model_validator(mode="after")`,
+			).
+			ToNotContain("    pass")
 	})
 
 	It(

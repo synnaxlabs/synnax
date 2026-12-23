@@ -550,6 +550,7 @@ describe("The channel client binding", () => {
         stream: new WebSocketClient({ endpoint, codec }),
         file: new HTTPClient({ endpoint, codec }),
         retrieveChannels: async () => [],
+        retrieveTopLevel: async () => [],
       }),
     });
     config.bind = (key, changed) => channels[binding.selection](key, changed);

@@ -42,14 +42,10 @@ export const arduino = async ({
     { name: "arduino_command", dataType: "uint8", virtual: true },
     { retrieveIfNameExists: true },
   );
-  const time = await client.channels.create(
-    { name: "arduino_time", isIndex: true, dataType: "timestamp" },
-    { retrieveIfNameExists: true },
-  );
   const [state, value] = await client.channels.create(
     [
-      { name: "arduino_state", dataType: "uint8", index: time.key },
-      { name: "arduino_value", dataType: "float32", index: time.key },
+      { name: "arduino_state", dataType: "uint8" },
+      { name: "arduino_value", dataType: "float32" },
     ],
     { retrieveIfNameExists: true },
   );
@@ -65,7 +61,7 @@ export const arduino = async ({
 
   const writer = await client.openWriter({
     start: TimeStamp.now(),
-    channels: [time.key, state.key, value.key],
+    channels: [state.key, value.key],
   });
   let running = true;
   const record = (async () => {
@@ -75,7 +71,7 @@ export const arduino = async ({
       i++;
       const reading = 512 + 260 * Math.sin(i / 30) + 18 * Math.sin(i / 2.3);
       await writer.write({
-        [time.key]: TimeStamp.now(),
+        time: TimeStamp.now(),
         [state.key]: current,
         [value.key]: Math.round(reading),
       });

@@ -120,6 +120,16 @@ x::breaker::Config fast_breaker(const int max_retries) {
     };
 }
 
+/// @brief creates an acquisition pipeline that writes from source through factory with
+/// the default writer config.
+Acquisition create_acquisition(
+    const std::shared_ptr<WriterFactory> &factory,
+    const std::shared_ptr<Source> &source,
+    const x::breaker::Config &breaker = x::breaker::Config()
+) {
+    return Acquisition(factory, synnax::framer::WriterConfig(), source, breaker);
+}
+
 /// @brief returns an address in the caller's stack frame. Calls from the same stack
 /// depth return the same address.
 std::uintptr_t stack_address() {
@@ -200,20 +210,6 @@ void expect_writes_after_long_outage(const bool on_open) {
     ASSERT_EQ(factory->stack_min, factory->stack_max);
 }
 
-/// @brief creates an acquisition pipeline that writes from source through factory with
-/// the default writer and breaker configs.
-Acquisition create_acquisition(
-    const std::shared_ptr<WriterFactory> &factory,
-    const std::shared_ptr<Source> &source
-) {
-    return Acquisition(
-        factory,
-        synnax::framer::WriterConfig(),
-        source,
-        x::breaker::Config()
-    );
-}
-
 /// @brief it should retry opening the writer through a long outage.
 TEST(AcquisitionPipeline, RetriesWriterOpenThroughLongOutage) {
     expect_writes_after_long_outage(true);
@@ -233,17 +229,7 @@ TEST(AcquisitionPipeline, RetriesWriterOpenOnUnreachable) {
         std::vector{freighter::UNREACHABLE, freighter::UNREACHABLE, x::errors::NIL}
     );
     const auto source = std::make_shared<MockSource>(x::telem::Timestamp::now());
-    auto pipeline = Acquisition(
-        mock_factory,
-        synnax::framer::WriterConfig(),
-        source,
-        x::breaker::Config{
-            .name = "pipeline",
-            .base_interval = x::telem::MICROSECOND * 10,
-            .max_retries = 3,
-            .scale = 0,
-        }
-    );
+    auto pipeline = create_acquisition(mock_factory, source, fast_breaker(3));
     ASSERT_TRUE(pipeline.start());
     x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_GE(writes->size(), 1);
@@ -258,16 +244,7 @@ TEST(AcquisitionPipeline, DoesNotRetryWriterOpenOnUnauthorized) {
         std::vector{x::errors::Error(x::errors::UNAUTHORIZED), x::errors::NIL}
     );
     const auto source = std::make_shared<MockSource>(x::telem::Timestamp::now());
-    auto pipeline = Acquisition(
-        mock_factory,
-        synnax::framer::WriterConfig(),
-        source,
-        x::breaker::Config{
-            .base_interval = x::telem::MICROSECOND * 10,
-            .max_retries = 3,
-            .scale = 0,
-        }
-    );
+    auto pipeline = create_acquisition(mock_factory, source, fast_breaker(3));
     ASSERT_TRUE(pipeline.start());
     x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_TRUE(!pipeline.running());
@@ -287,16 +264,7 @@ TEST(AcquisitionPipeline, ReopensWriterOnUnreachableWrite) {
         std::vector{1}
     );
     const auto source = std::make_shared<MockSource>(x::telem::Timestamp::now());
-    auto pipeline = Acquisition(
-        mock_factory,
-        synnax::framer::WriterConfig(),
-        source,
-        x::breaker::Config{
-            .base_interval = x::telem::MICROSECOND * 10,
-            .max_retries = 1,
-            .scale = 0,
-        }
-    );
+    auto pipeline = create_acquisition(mock_factory, source, fast_breaker(1));
     ASSERT_TRUE(pipeline.start());
     x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_GE(writes->size(), 3);
@@ -384,9 +352,8 @@ TEST(AcquisitionPipeline, WritesFailedFrameToReopenedWriter) {
         std::vector{freighter::UNREACHABLE},
         std::vector{1}
     );
-    auto pipeline = Acquisition(
+    auto pipeline = create_acquisition(
         factory,
-        synnax::framer::WriterConfig(),
         std::make_shared<CountingSource>(),
         fast_breaker(1)
     );
@@ -400,6 +367,100 @@ TEST(AcquisitionPipeline, WritesFailedFrameToReopenedWriter) {
         EXPECT_EQ(written[i].at<uint64_t>(1, 0), i);
 }
 
+/// @brief it should give the reopened writer each sample and its stamp once, when a
+/// failed write holds two clocks and each frame next to it holds only one.
+TEST(AcquisitionPipeline, RetriesBothClocksBetweenSingleClockFrames) {
+    using x::telem::Frame;
+    using x::telem::Series;
+    using x::telem::Timestamp;
+
+    const auto stamp = [](const int ms) {
+        return Timestamp(x::telem::MILLISECOND * ms);
+    };
+    auto reads = std::make_shared<std::vector<Frame>>();
+    auto &first = reads->emplace_back(1, Series(10));
+    first.emplace(2, Series(stamp(1000)));
+    auto &both = reads->emplace_back(1, Series(std::vector{11, 12}));
+    both.emplace(2, Series(std::vector{stamp(2000), stamp(3000)}));
+    both.emplace(3, Series(std::vector{30, 31, 32}));
+    both.emplace(4, Series(std::vector{stamp(5000), stamp(5250), stamp(5500)}));
+    auto &last = reads->emplace_back(3, Series(33));
+    last.emplace(4, Series(stamp(5750)));
+
+    std::vector<Frame> expected;
+    for (const auto &fr: *reads)
+        expected.push_back(fr.deep_copy());
+    const auto factory = std::make_shared<testutil::WriterFactory>();
+    factory->return_false_ok_on = {1};
+    factory->close_errors = {freighter::UNREACHABLE};
+    const synnax::framer::WriterConfig cfg{.channels = {1, 2, 3, 4}};
+    auto pipeline = Acquisition(
+        factory,
+        cfg,
+        testutil::simple_source(reads),
+        fast_breaker(1)
+    );
+    ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
+    ASSERT_EVENTUALLY_EQ(factory->writes->size(), 3);
+    pipeline.stop();
+    ASSERT_EQ(factory->writer_opens.load(), 2);
+    ASSERT_EQ(factory->config.channels, cfg.channels);
+    const auto written = factory->writes->snapshot();
+    ASSERT_EQ(written.size(), 3);
+
+    synnax::framer::Codec codec(
+        factory->config.channels,
+        {x::telem::INT32_T,
+         x::telem::TIMESTAMP_T,
+         x::telem::INT32_T,
+         x::telem::TIMESTAMP_T}
+    );
+    std::vector<uint8_t> bytes;
+    for (size_t i = 0; i < written.size(); i++) {
+        assert_frames_equal(expected[i], written[i]);
+        ASSERT_NIL(codec.encode(written[i], bytes));
+        assert_frames_equal(expected[i], ASSERT_NIL_P(codec.decode(bytes)));
+    }
+    EXPECT_DOUBLE_EQ(testutil::measured_rate(*factory->writes, 2), 1);
+    EXPECT_DOUBLE_EQ(testutil::measured_rate(*factory->writes, 4), 4);
+}
+
+/// @brief it should write a read that fails after it fills one channel in its own
+/// frame, and leave no series of it in the next frame, which has another clock.
+TEST(AcquisitionPipeline, WritesPartialReadApartFromAnotherClock) {
+    using x::telem::Frame;
+    using x::telem::Series;
+
+    auto reads = std::make_shared<std::vector<Frame>>();
+    const auto expected_partial = reads->emplace_back(1, Series(11)).deep_copy();
+    auto &next = reads->emplace_back(3, Series(31));
+    next.emplace(4, Series(x::telem::Timestamp(500)));
+    const auto expected = next.deep_copy();
+    reads->emplace_back();
+    const auto results = std::make_shared<std::vector<x::errors::Error>>();
+    results->push_back(TEMPORARY);
+    results->push_back(x::errors::NIL);
+    results->emplace_back(errors::NOMINAL_SHUTDOWN_ERROR);
+    const auto source = std::make_shared<testutil::Source>(reads, results);
+    const auto factory = std::make_shared<testutil::WriterFactory>();
+    auto pipeline = Acquisition(
+        factory,
+        synnax::framer::WriterConfig{.channels = {1, 2, 3, 4}},
+        source,
+        fast_breaker(1)
+    );
+    ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
+    ASSERT_EVENTUALLY_FALSE(pipeline.running());
+    pipeline.stop();
+    ASSERT_NIL(source->stop_err);
+    const auto written = factory->writes->snapshot();
+    ASSERT_EQ(written.size(), 2);
+    assert_frames_equal(expected_partial, written[0]);
+    assert_frames_equal(expected, written[1]);
+}
+
 /// @brief it should set authorities whose change failed on the reopened writer.
 TEST(AcquisitionPipeline, SetsFailedAuthoritiesOnReopenedWriter) {
     auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
@@ -410,9 +471,8 @@ TEST(AcquisitionPipeline, SetsFailedAuthoritiesOnReopenedWriter) {
         std::vector<int>{},
         std::vector{freighter::UNREACHABLE}
     );
-    auto pipeline = Acquisition(
+    auto pipeline = create_acquisition(
         factory,
-        synnax::framer::WriterConfig(),
         std::make_shared<CountingSource>(),
         fast_breaker(1)
     );
@@ -438,16 +498,7 @@ TEST(AcquisitionPipeline, DoesNotReopenWriterOnUnauthorizedWrite) {
         std::vector{0}
     );
     const auto source = std::make_shared<MockSource>(x::telem::Timestamp::now());
-    auto pipeline = Acquisition(
-        mock_factory,
-        synnax::framer::WriterConfig(),
-        source,
-        x::breaker::Config{
-            .base_interval = x::telem::MICROSECOND * 10,
-            .max_retries = 1,
-            .scale = 0,
-        }
-    );
+    auto pipeline = create_acquisition(mock_factory, source, fast_breaker(1));
     ASSERT_TRUE(pipeline.start());
     x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_FALSE(pipeline.running());
@@ -512,12 +563,7 @@ TEST(AcquisitionPipeline, StopsOnCriticalReadErrorWhenCloseFails) {
     );
     const auto critical = x::errors::Error(errors::CRITICAL_HARDWARE_ERROR);
     const auto source = std::make_shared<ScriptedSource>(std::vector{critical});
-    auto pipeline = Acquisition(
-        factory,
-        synnax::framer::WriterConfig(),
-        source,
-        fast_breaker(1)
-    );
+    auto pipeline = create_acquisition(factory, source, fast_breaker(1));
     ASSERT_TRUE(pipeline.start());
     x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_FALSE(pipeline.running());
@@ -537,12 +583,7 @@ TEST(AcquisitionPipeline, ReopensAfterRetriedReadErrorWhenCloseFails) {
         std::vector{0}
     );
     const auto source = std::make_shared<ScriptedSource>(std::vector{TEMPORARY});
-    auto pipeline = Acquisition(
-        factory,
-        synnax::framer::WriterConfig(),
-        source,
-        fast_breaker(1)
-    );
+    auto pipeline = create_acquisition(factory, source, fast_breaker(1));
     ASSERT_TRUE(pipeline.start());
     x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_EQ(factory->writer_opens.load(std::memory_order_acquire), 2);
@@ -559,12 +600,7 @@ TEST(AcquisitionPipeline, ResumesAfterTemporaryReadError) {
     const auto source = std::make_shared<ScriptedSource>(
         std::vector{TEMPORARY, TEMPORARY}
     );
-    auto pipeline = Acquisition(
-        mock_factory,
-        synnax::framer::WriterConfig(),
-        source,
-        fast_breaker(3)
-    );
+    auto pipeline = create_acquisition(mock_factory, source, fast_breaker(3));
     ASSERT_TRUE(pipeline.start());
     x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_GE(writes->size(), 1);
@@ -580,12 +616,7 @@ TEST(AcquisitionPipeline, EmptyReadResetsRetries) {
     const auto source = std::make_shared<ScriptedSource>(
         std::vector{TEMPORARY, x::errors::NIL, TEMPORARY, x::errors::NIL}
     );
-    auto pipeline = Acquisition(
-        mock_factory,
-        synnax::framer::WriterConfig(),
-        source,
-        fast_breaker(1)
-    );
+    auto pipeline = create_acquisition(mock_factory, source, fast_breaker(1));
     ASSERT_TRUE(pipeline.start());
     x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_GE(writes->size(), 1);
@@ -641,12 +672,7 @@ TEST(AcquisitionPipeline, WritesFrameOfTemporaryReadErrorThenBacksOff) {
         std::vector<x::errors::Error>{},
         TEMPORARY
     );
-    auto pipeline = Acquisition(
-        factory,
-        synnax::framer::WriterConfig(),
-        source,
-        fast_breaker(2)
-    );
+    auto pipeline = create_acquisition(factory, source, fast_breaker(2));
     ASSERT_TRUE(pipeline.start());
     x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_FALSE(pipeline.running());
@@ -668,12 +694,7 @@ TEST(AcquisitionPipeline, BacksOffAfterRewriteOfTemporaryReadErrorFrame) {
         std::vector<x::errors::Error>{},
         TEMPORARY
     );
-    auto pipeline = Acquisition(
-        factory,
-        synnax::framer::WriterConfig(),
-        source,
-        fast_breaker(2)
-    );
+    auto pipeline = create_acquisition(factory, source, fast_breaker(2));
     ASSERT_TRUE(pipeline.start());
     x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_FALSE(pipeline.running());
@@ -692,12 +713,7 @@ TEST(AcquisitionPipeline, SetsAuthoritiesOfTemporaryReadError) {
         x::errors::NIL,
         Authorities{.keys = {1}, .authorities = {100}}
     );
-    auto pipeline = Acquisition(
-        factory,
-        synnax::framer::WriterConfig(),
-        source,
-        fast_breaker(1)
-    );
+    auto pipeline = create_acquisition(factory, source, fast_breaker(1));
     ASSERT_TRUE(pipeline.start());
     x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_GE(writes->size(), 2);
@@ -717,12 +733,7 @@ TEST(AcquisitionPipeline, DropsFrameOfCriticalReadError) {
         std::vector<x::errors::Error>{},
         critical
     );
-    auto pipeline = Acquisition(
-        factory,
-        synnax::framer::WriterConfig(),
-        source,
-        fast_breaker(2)
-    );
+    auto pipeline = create_acquisition(factory, source, fast_breaker(2));
     ASSERT_TRUE(pipeline.start());
     x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_FALSE(pipeline.running());
@@ -739,12 +750,7 @@ TEST(AcquisitionPipeline, FrameWithoutErrorResetsRetries) {
         std::vector{TEMPORARY, x::errors::NIL, TEMPORARY, x::errors::NIL, TEMPORARY},
         x::errors::NIL
     );
-    auto pipeline = Acquisition(
-        factory,
-        synnax::framer::WriterConfig(),
-        source,
-        fast_breaker(1)
-    );
+    auto pipeline = create_acquisition(factory, source, fast_breaker(1));
     ASSERT_TRUE(pipeline.start());
     x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_GE(writes->size(), 6);
@@ -965,6 +971,19 @@ TEST(AcquisitionPipeline, ForgetsAWriterThatAnExceptionFreed) {
     EXPECT_EQ(factory->dangling.load(), 0);
 }
 
+/// @brief runs a pipeline of source until factory holds count authority changes.
+void run_until_authority_changes(
+    const std::shared_ptr<testutil::WriterFactory> &factory,
+    const std::shared_ptr<Source> &source,
+    const std::size_t count
+) {
+    auto pipe = create_acquisition(factory, source);
+    ASSERT_TRUE(pipe.start());
+    x::defer::defer stop([&] { pipe.stop(); });
+    ASSERT_EVENTUALLY_GE(factory->authority_changes->size(), count);
+    ASSERT_TRUE(pipe.stop());
+}
+
 class AuthoritySource final : public Source {
     x::telem::Timestamp start_ts;
     Authorities auth;
@@ -993,9 +1012,9 @@ public:
 
 /// @brief it should forward authority changes from Source to Writer
 TEST(AcquisitionPipeline, ForwardsAuthorityChanges) {
-    auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
-    const auto mock_factory = std::make_shared<testutil::WriterFactory>(writes);
-
+    const auto mock_factory = std::make_shared<testutil::WriterFactory>(
+        std::make_shared<x::sync::List<x::telem::Frame>>()
+    );
     Authorities auth{
         .keys = {1, 2},
         .authorities = {100, 200},
@@ -1004,13 +1023,7 @@ TEST(AcquisitionPipeline, ForwardsAuthorityChanges) {
         x::telem::Timestamp::now(),
         auth
     );
-
-    auto pipe = create_acquisition(mock_factory, source);
-
-    ASSERT_TRUE(pipe.start());
-    x::defer::defer stop([&] { pipe.stop(); });
-    ASSERT_EVENTUALLY_GE(mock_factory->authority_changes->size(), 1);
-    ASSERT_TRUE(pipe.stop());
+    ASSERT_NO_FATAL_FAILURE(run_until_authority_changes(mock_factory, source, 1));
 
     const auto &change = mock_factory->authority_changes->at(0);
     ASSERT_EQ(change.keys.size(), 2);
@@ -1084,9 +1097,9 @@ public:
 
 /// @brief it should forward multiple sequential authority changes across reads.
 TEST(AcquisitionPipeline, ForwardsSequentialAuthorityChanges) {
-    auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
-    const auto mock_factory = std::make_shared<testutil::WriterFactory>(writes);
-
+    const auto mock_factory = std::make_shared<testutil::WriterFactory>(
+        std::make_shared<x::sync::List<x::telem::Frame>>()
+    );
     std::vector<Authorities> changes = {
         {.keys = {1}, .authorities = {100}},
         {.keys = {2}, .authorities = {200}},
@@ -1096,13 +1109,7 @@ TEST(AcquisitionPipeline, ForwardsSequentialAuthorityChanges) {
         x::telem::Timestamp::now(),
         changes
     );
-
-    auto pipe = create_acquisition(mock_factory, source);
-
-    ASSERT_TRUE(pipe.start());
-    x::defer::defer stop([&] { pipe.stop(); });
-    ASSERT_EVENTUALLY_GE(mock_factory->authority_changes->size(), 3);
-    ASSERT_TRUE(pipe.stop());
+    ASSERT_NO_FATAL_FAILURE(run_until_authority_changes(mock_factory, source, 3));
 
     EXPECT_EQ(mock_factory->authority_changes->at(0).keys[0], 1);
     EXPECT_EQ(mock_factory->authority_changes->at(0).authorities[0], 100);
@@ -1114,9 +1121,9 @@ TEST(AcquisitionPipeline, ForwardsSequentialAuthorityChanges) {
 
 /// @brief it should forward global authority changes (empty keys) correctly.
 TEST(AcquisitionPipeline, ForwardsGlobalAuthorityChanges) {
-    auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
-    const auto mock_factory = std::make_shared<testutil::WriterFactory>(writes);
-
+    const auto mock_factory = std::make_shared<testutil::WriterFactory>(
+        std::make_shared<x::sync::List<x::telem::Frame>>()
+    );
     Authorities auth{
         .keys = {},
         .authorities = {150},
@@ -1125,13 +1132,7 @@ TEST(AcquisitionPipeline, ForwardsGlobalAuthorityChanges) {
         x::telem::Timestamp::now(),
         auth
     );
-
-    auto pipe = create_acquisition(mock_factory, source);
-
-    ASSERT_TRUE(pipe.start());
-    x::defer::defer stop([&] { pipe.stop(); });
-    ASSERT_EVENTUALLY_GE(mock_factory->authority_changes->size(), 1);
-    ASSERT_TRUE(pipe.stop());
+    ASSERT_NO_FATAL_FAILURE(run_until_authority_changes(mock_factory, source, 1));
 
     const auto &change = mock_factory->authority_changes->at(0);
     EXPECT_TRUE(change.keys.empty());
@@ -1171,9 +1172,9 @@ public:
 
 /// @brief it should forward authority changes even when the frame is empty.
 TEST(AcquisitionPipeline, ForwardsAuthorityWithEmptyFrame) {
-    auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
-    const auto mock_factory = std::make_shared<testutil::WriterFactory>(writes);
-
+    const auto mock_factory = std::make_shared<testutil::WriterFactory>(
+        std::make_shared<x::sync::List<x::telem::Frame>>()
+    );
     Authorities auth{
         .keys = {10},
         .authorities = {200},
@@ -1182,13 +1183,7 @@ TEST(AcquisitionPipeline, ForwardsAuthorityWithEmptyFrame) {
         x::telem::Timestamp::now(),
         auth
     );
-
-    auto pipe = create_acquisition(mock_factory, source);
-
-    ASSERT_TRUE(pipe.start());
-    x::defer::defer stop([&] { pipe.stop(); });
-    ASSERT_EVENTUALLY_GE(mock_factory->authority_changes->size(), 1);
-    ASSERT_TRUE(pipe.stop());
+    ASSERT_NO_FATAL_FAILURE(run_until_authority_changes(mock_factory, source, 1));
 
     const auto &change = mock_factory->authority_changes->at(0);
     ASSERT_EQ(change.keys.size(), 1);
@@ -1499,12 +1494,7 @@ TEST(AcquisitionPipeline, RetriesOpenAfterTransportError) {
         x::errors::UNKNOWN,
     });
     const auto source = std::make_shared<MockSource>(x::telem::Timestamp::now());
-    auto pipeline = Acquisition(
-        factory,
-        synnax::framer::WriterConfig(),
-        source,
-        fast_breaker(1)
-    );
+    auto pipeline = create_acquisition(factory, source, fast_breaker(1));
     ASSERT_TRUE(pipeline.start());
     ASSERT_EVENTUALLY_EQ(factory->opens.load(), 3);
     pipeline.stop();
@@ -1525,12 +1515,7 @@ TEST(AcquisitionPipeline, RetriesHardwareErrorAfterCoreOutage) {
         }
     );
     const auto source = std::make_shared<ScriptedSource>(std::vector{TEMPORARY});
-    auto pipeline = Acquisition(
-        factory,
-        synnax::framer::WriterConfig(),
-        source,
-        fast_breaker(1)
-    );
+    auto pipeline = create_acquisition(factory, source, fast_breaker(1));
     ASSERT_TRUE(pipeline.start());
     x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_GE(writes->size(), 1);
@@ -1547,12 +1532,7 @@ TEST(AcquisitionPipeline, WaitsForLicensePastLimit) {
         x::errors::UNKNOWN,
     });
     const auto source = std::make_shared<MockSource>(x::telem::Timestamp::now());
-    auto pipeline = Acquisition(
-        factory,
-        synnax::framer::WriterConfig(),
-        source,
-        fast_breaker(1)
-    );
+    auto pipeline = create_acquisition(factory, source, fast_breaker(1));
     ASSERT_TRUE(pipeline.start());
     x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_FALSE(pipeline.running());
@@ -1567,12 +1547,7 @@ TEST(AcquisitionPipeline, StopsOnInterruptedError) {
         synnax::errors::INTERRUPTED,
     });
     const auto source = std::make_shared<MockSource>(x::telem::Timestamp::now());
-    auto pipeline = Acquisition(
-        factory,
-        synnax::framer::WriterConfig(),
-        source,
-        fast_breaker(1)
-    );
+    auto pipeline = create_acquisition(factory, source, fast_breaker(1));
     ASSERT_TRUE(pipeline.start());
     ASSERT_EVENTUALLY_FALSE(pipeline.running());
     pipeline.stop();
@@ -1655,12 +1630,7 @@ TEST(AcquisitionPipeline, RetriesOpenWhileSubjectTaken) {
         std::vector{x::errors::SUBJECT_TAKEN, x::errors::SUBJECT_TAKEN}
     );
     const auto source = std::make_shared<MockSource>(x::telem::Timestamp::now());
-    auto pipeline = Acquisition(
-        factory,
-        synnax::framer::WriterConfig(),
-        source,
-        fast_breaker(1)
-    );
+    auto pipeline = create_acquisition(factory, source, fast_breaker(1));
     ASSERT_TRUE(pipeline.start());
     x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_GE(writes->size(), 1);
@@ -1712,9 +1682,8 @@ TEST(AcquisitionPipeline, StopEndsSubjectWait) {
         std::make_shared<x::sync::List<x::telem::Frame>>(),
         std::vector(10, x::errors::SUBJECT_TAKEN)
     );
-    auto pipeline = Acquisition(
+    auto pipeline = create_acquisition(
         factory,
-        synnax::framer::WriterConfig(),
         std::make_shared<MockSource>(x::telem::Timestamp::now()),
         steady_breaker(x::telem::MINUTE)
     );
@@ -1891,9 +1860,8 @@ TEST(AcquisitionPipeline, StopsDuringOpenToSilentCore) {
     CorePipe pipe(test_client_config().port);
     pipe.hold();
     const auto source = std::make_shared<MockSource>(x::telem::Timestamp::now());
-    auto pipeline = Acquisition(
+    auto pipeline = create_acquisition(
         std::make_shared<ClientWriterFactory>(unauthenticated_framer_client(pipe.port)),
-        synnax::framer::WriterConfig(),
         source,
         fast_breaker(1)
     );
@@ -1908,12 +1876,7 @@ TEST(AcquisitionPipeline, StopsDuringOpenToSilentCore) {
 TEST(AcquisitionPipeline, KeepsOpenWriterOnStop) {
     const auto factory = std::make_shared<CancelerWriterFactory>();
     const auto source = std::make_shared<MockSource>(x::telem::Timestamp::now());
-    auto pipeline = Acquisition(
-        factory,
-        synnax::framer::WriterConfig(),
-        source,
-        fast_breaker(1)
-    );
+    auto pipeline = create_acquisition(factory, source, fast_breaker(1));
     ASSERT_TRUE(pipeline.start());
     ASSERT_EVENTUALLY_GE(source->writer_opens.load(), 1);
     pipeline.stop();
@@ -1930,12 +1893,7 @@ TEST(AcquisitionPipeline, StopsWhenStopComesAsWriterOpens) {
     );
     factory->mock.open_gate = release.get_future().share();
     const auto source = std::make_shared<MockSource>(x::telem::Timestamp::now());
-    auto pipeline = Acquisition(
-        factory,
-        synnax::framer::WriterConfig(),
-        source,
-        fast_breaker(1)
-    );
+    auto pipeline = create_acquisition(factory, source, fast_breaker(1));
     ASSERT_TRUE(pipeline.start());
     ASSERT_EVENTUALLY_TRUE(factory->canceler() != nullptr);
     auto stopped = std::async(std::launch::async, [&pipeline] { pipeline.stop(); });
@@ -1953,12 +1911,7 @@ TEST(AcquisitionPipeline, ReportsEachWaitForTheCore) {
         x::errors::UNKNOWN,
     });
     const auto source = std::make_shared<MockSource>(x::telem::Timestamp::now());
-    auto pipeline = Acquisition(
-        factory,
-        synnax::framer::WriterConfig(),
-        source,
-        fast_breaker(1)
-    );
+    auto pipeline = create_acquisition(factory, source, fast_breaker(1));
     ASSERT_TRUE(pipeline.start());
     ASSERT_EVENTUALLY_FALSE(pipeline.running());
     pipeline.stop();
@@ -2017,12 +1970,7 @@ public:
 TEST(AcquisitionPipeline, StopInterruptsAWaitingWrite) {
     const auto factory = std::make_shared<WaitingWriterFactory>();
     const auto source = std::make_shared<MockSource>(x::telem::Timestamp::now());
-    auto pipeline = Acquisition(
-        factory,
-        synnax::framer::WriterConfig(),
-        source,
-        fast_breaker(1)
-    );
+    auto pipeline = create_acquisition(factory, source, fast_breaker(1));
     ASSERT_TRUE(pipeline.start());
     ASSERT_EVENTUALLY_TRUE(factory->waiting.load());
     ASSERT_TRUE(pipeline.stop());

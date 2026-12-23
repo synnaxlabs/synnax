@@ -12,12 +12,25 @@ load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 cc_library(
+    name = "last_stored",
+    hdrs = ["last_stored.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//client/cpp/channel",
+        "//client/cpp/framer",
+        "//freighter/cpp:freighter",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+    ],
+)
+
+cc_library(
     name = "common",
     hdrs = [
         "command_log.h",
         "common.h",
+        "data_types.h",
         "factory.h",
-        "last_stored.h",
         "read_task.h",
         "sample_clock.h",
         "scan_task.h",
@@ -51,6 +64,7 @@ cc_library(
         "//x/cpp/telem",
         "//x/cpp/thread",
         "@abseil-cpp//absl/log",
+        "@abseil-cpp//absl/time",
     ],
 )
 
@@ -69,6 +83,7 @@ cc_test(
     srcs = [
         "command_log_test.cpp",
         "common_test.cpp",
+        "data_types_test.cpp",
         "read_task_test.cpp",
         "sample_clock_test.cpp",
         "scan_task_test.cpp",
@@ -80,6 +95,8 @@ cc_test(
     deps = [
         ":testutil",
         "//client/cpp/testutil",
+        "//driver/bypass",
+        "//driver/bypass/pipeline",
         "//driver/common",
         "//driver/outbox/testutil",
         "//driver/pipeline/testutil",
@@ -87,6 +104,10 @@ cc_test(
         "//x/cpp/sync",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
+        "@abseil-cpp//absl/log:log_entry",
+        "@abseil-cpp//absl/log:log_sink",
+        "@abseil-cpp//absl/log:log_sink_registry",
+        "@abseil-cpp//absl/time",
         "@googletest//:gtest_main",
     ],
 )
@@ -132,7 +153,7 @@ cc_test(
     ],
     deps = [
         "//client/cpp/testutil",
-        "//driver/common",
+        "//driver/common:last_stored",
         "//freighter/cpp:freighter",
         "//x/cpp/errors",
         "//x/cpp/telem",

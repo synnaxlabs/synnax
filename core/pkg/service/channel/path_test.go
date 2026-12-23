@@ -18,7 +18,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
@@ -127,17 +126,14 @@ var _ = Describe("Paths", Ordered, func() {
 		},
 	)
 
-	It("Should read a path that holds only digits as a key, in any folder", func(
+	It("Should read a path that holds only digits as a name, and not as a key", func(
 		ctx SpecContext,
 	) {
 		Expect(keysAt(ctx, db, channel.MatchPaths(
+			root.String(),
 			nested.String(),
 			stand+"."+nameOf(ctx, top),
-		))).To(ConsistOf(nested, top))
-	})
-
-	It("Should match nothing at a key that no channel holds", func(ctx SpecContext) {
-		Expect(keysAt(ctx, db, channel.MatchPaths("4294967"))).To(BeEmpty())
+		))).To(ConsistOf(top))
 	})
 
 	It("Should match no channel in a folder by its name alone", func(ctx SpecContext) {
@@ -237,6 +233,7 @@ var _ = Describe("Paths", Ordered, func() {
 	) {
 		hidden := func(id resource.ID) bool { return id != group.ResourceID(standKey) }
 		at := func(allowed func(resource.ID) bool, path string) []channel.Key {
+			GinkgoHelper()
 			var chs []channel.Channel
 			Expect(svc.NewRetrieve().
 				AllowFolders(allowed).
@@ -374,6 +371,7 @@ var _ = Describe("Paths over stored duplicates", func() {
 		createStored(ctx, fresh.DB, atTop, inFolder)
 		svc := MustOpen(channel.OpenService(ctx, cfg))
 		at := func(path string) []channel.Key {
+			GinkgoHelper()
 			var chs []channel.Channel
 			Expect(svc.NewRetrieve().
 				Where(channel.MatchPaths(path)).
@@ -410,7 +408,6 @@ var _ = Describe("PathRename", func() {
 			ctx,
 			fresh.DB,
 			[]channel.Channel{atTop, inFolder},
-			parser.Config{},
 		))
 		Expect(MustBeOK(renames.Bound("pt_01"))).To(Equal(inFolder.Key()))
 		Expect(MustBeOK(renames.Path(inFolder.Key()))).To(Equal("stand.pt_01"))
@@ -477,7 +474,6 @@ var _ = Describe("ImportRename", func() {
 			ctx,
 			db,
 			[]channel.Channel{inFolder},
-			parser.Config{},
 		))
 		Expect(MustBeOK(renames.Bound("pt_01"))).To(Equal(inFolder.Key()))
 		Expect(rewrite(ctx, renames)).To(Equal("return stand.pt_01 * 2"))
@@ -490,7 +486,6 @@ var _ = Describe("ImportRename", func() {
 			ctx,
 			db,
 			[]channel.Channel{atTop, inFolder},
-			parser.Config{},
 		))
 		Expect(MustBeOK(renames.Bound("pt_01"))).To(Equal(atTop.Key()))
 		_, folded := renames.Path(inFolder.Key())
@@ -506,7 +501,6 @@ var _ = Describe("ImportRename", func() {
 			ctx,
 			db,
 			[]channel.Channel{inStand, inPlant},
-			parser.Config{},
 		))
 		key := MustBeOK(renames.Bound("pt_01"))
 		Expect(key).To(BeElementOf(inStand.Key(), inPlant.Key()))

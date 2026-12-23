@@ -15,7 +15,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	graph "github.com/synnaxlabs/arc/graph/versions/v1"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v5"
@@ -63,15 +62,14 @@ var _ = Describe("BodyVariableArc", func() {
 		Expect(v5.BodyVariableArc(a)).To(Equal(a))
 	})
 
-	It("Should lex with the config that it is given", func() {
-		cfg := parser.Config{AllowDashedNames: true}
+	It("Should keep a name with a dash whole", func() {
 		a := textArc(text.Text{Raw: "stage vent-hold {\n    1 -> vent-cmd\n}"})
-		Expect(textOf(v5.BodyVariableArc(a, cfg).Base()).Raw).
+		Expect(textOf(v5.BodyVariableArc(a).Base()).Raw).
 			To(Equal("vent-hold := stage {\n    1 -> vent-cmd\n}"))
 	})
 })
 
-var _ = Describe("NewBodyVariableMigration", func() {
+var _ = Describe("BodyVariableMigration", func() {
 	It("Should declare a variable for each stage or sequence of a stored Arc", func(
 		ctx SpecContext,
 	) {
@@ -90,7 +88,7 @@ var _ = Describe("NewBodyVariableMigration", func() {
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
 			Namespace:  "Arc",
-			Migrations: []gorp.Migration{v5.NewBodyVariableMigration(parser.Config{})},
+			Migrations: []gorp.Migration{v5.BodyVariableMigration},
 		})).To(Succeed())
 		stored := func(key v5.Key) string {
 			GinkgoHelper()

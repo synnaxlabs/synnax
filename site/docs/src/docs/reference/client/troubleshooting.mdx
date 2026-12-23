@@ -791,13 +791,13 @@ frame must have the same length for all series
 <Problem.Body>
 <Problem.Cause>
 
-In one write, an index channel and its data channels need the same number of samples.
-The client raises a `ValidationError`.
+In one write, `time` and each channel that uses it need the same number of samples. The
+client raises a `ValidationError`.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Give the index channel and each of its data channels the same number of samples. See
+Give `time` and each of its channels the same number of samples. See
 [Rule 1](/reference/client/write-data#rule-1).
 
 </Problem.Fix>
@@ -805,21 +805,21 @@ Give the index channel and each of its data channels the same number of samples.
 
 <Divider.Divider x />
 
-## Received no data for index channel
+## Has no time in the write
 
 ```
-channel "time": received no data for index channel, which must be provided when writing to its data channels: channel "temperature": needs the index
+channel "temperature": has no time in the write. Add "time", or open the writer with arrival_timed or time_of
 ```
 
 <Problem.Body>
 <Problem.Cause>
 
-The write holds samples for a data channel, but not for its index channel.
+The write holds samples for a channel, but not their timestamps.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Add the timestamps to the write, or turn on auto-index. See
+Add the timestamps to the write as `time`, or let the Core make them. See
 [the rules of writes](/reference/client/write-data#the-rules-of-writes).
 
 </Problem.Fix>

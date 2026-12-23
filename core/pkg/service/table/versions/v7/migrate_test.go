@@ -20,6 +20,7 @@ import (
 	v6 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v6"
 	v7 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v7"
 	color "github.com/synnaxlabs/x/color/versions/v2"
+	colorv3 "github.com/synnaxlabs/x/color/versions/v3"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -28,6 +29,9 @@ import (
 var _ = Describe("MigrateCellConfig", func() {
 	c := color.Color{R: 1, G: 2, A: 128}
 	fixed := &servicecolor.Ref{Variant: servicecolor.FixedRef{Value: c}}
+	noBands := colorv3.Scale{Bands: []colorv3.Band{}}
+	var sparkline v7.Sparkline
+	sparkline.SetDefaults()
 	DescribeTable("Should store each cell color as a fixed color",
 		func(ctx SpecContext, old v6.CellConfig, expected v7.CellConfig) {
 			Expect(v7.MigrateCellConfig(ctx, old)).To(Equal(expected))
@@ -55,6 +59,8 @@ var _ = Describe("MigrateCellConfig", func() {
 				TextColor:        fixed,
 				StalenessColor:   fixed,
 				StalenessTimeout: 5 * telem.Second,
+				Redline:          noBands,
+				Sparkline:        sparkline,
 			}},
 		),
 		Entry("text with absent colors",
@@ -64,7 +70,11 @@ var _ = Describe("MigrateCellConfig", func() {
 		Entry("value with absent colors",
 			v6.CellConfig{Variant: v6.ValueCellConfig{Channel: 1, StalenessTimeout: 5}},
 			v7.CellConfig{Variant: v7.ValueCellConfig{
-				Channel: 1, RollingAverage: 1, StalenessTimeout: 5 * telem.Second,
+				Channel:          1,
+				RollingAverage:   1,
+				StalenessTimeout: 5 * telem.Second,
+				Redline:          noBands,
+				Sparkline:        sparkline,
 			}},
 		),
 	)
@@ -143,7 +153,7 @@ var _ = Describe("Migration", func() {
 						StalenessColor:   c(5),
 						StalenessTimeout: 2.5,
 						Redline: color.Scale{Bands: []color.Band{
-							{Key: "b", Color: *c(6)},
+							{Key: "b", Threshold: 7, Color: *c(6), Flashing: true},
 						}},
 					}}},
 				}}},
@@ -178,9 +188,12 @@ var _ = Describe("Migration", func() {
 			Expect(value.StalenessTimeout).To(Equal(2500 * telem.Millisecond))
 			Expect(value.RollingAverage).To(Equal(uint16(1)))
 			Expect(value.Precision).To(Equal(new(uint8(17))))
-			Expect(
-				value.Redline.Bands,
-			).To(Equal([]color.Band{{Key: "b", Color: *c(6)}}))
+			Expect(value.Redline.Bands).To(Equal([]colorv3.Band{
+				{Key: "b", Threshold: 7, Color: *c(6), Flashing: true, Normal: false},
+			}))
+			Expect(value.Sparkline.Visible).To(BeFalse())
+			Expect(value.Sparkline.TimeSpan).To(Equal(2 * telem.Minute))
+			Expect(value.Sparkline.Validate()).To(Succeed())
 		},
 	)
 })

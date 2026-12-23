@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
@@ -35,6 +36,7 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 		out := map[string][]byte{}
 		var walk func(dir string)
 		walk = func(dir string) {
+			GinkgoHelper()
 			for _, info := range MustSucceed(fs.List(dir)) {
 				name := path.Join(dir, info.Name())
 				if info.IsDir() {
@@ -80,22 +82,16 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 		GinkgoHelper()
 		root := xfs.NewMem()
 		fs, backup := MustSucceed(root.Sub("db")), MustSucceed(root.Sub("backup"))
-		db := openDBOnFS(ctx, fs)
-		Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
-		writeSamples(ctx, db, 1, metaIndexCh.Key, metaDataCh.Key)
-		Expect(db.Close(ctx)).To(Succeed())
+		writeOldRoot(fs)
 		backUpMeta(fs, backup)
 		convert := func(u undo) {
 			GinkgoHelper()
-			for _, file := range MustSucceed(cesium.MetaFiles(fs)) {
-				Expect(fs.Remove(file)).To(Succeed())
-			}
+			putBack := takeOldMeta(fs)
 			// The smallest log switches, and writes the next head, after the fewest
 			// commits.
 			db := openDBOnFS(
 				ctx,
 				fs,
-				cesium.WithPointerLog(),
 				cesium.WithRandom(rand.NewPCG(u.seed, 2)),
 				cesium.WithLogDeleteReserve(log.MinDeleteReserve),
 				cesium.WithLogFileSize(
@@ -103,12 +99,12 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 				),
 			)
 			stop := StartRun(db.Run)
-			Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
 			keys := []cesium.ChannelKey{metaIndexCh.Key, metaDataCh.Key}
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
 				Clock:    metaIndexCh.Key,
 				Start:    u.start * telem.SecondTS,
+				Types:    testutil.Types(metaIndexCh, metaDataCh),
 			}))
 			nextLog := awaitNextLog(fs, 1)
 			for i := 0; i == 0 || !MustSucceed(fs.Exists(u.head)); i++ {
@@ -119,6 +115,12 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 					telem.NewSeriesV(1.0, 2.0, 3.0),
 				}), nil))
 				MustSucceed2(w.Commit(ctx, nil))
+				// A Commit does not log, so the loop syncs each time the writer asks.
+				select {
+				case <-w.SyncDue():
+					Expect(w.Sync(ctx)).To(Succeed())
+				default:
+				}
 				if switchedTo(fs, nextLog) {
 					nextLog = awaitNextLog(fs, nextLog)
 				}
@@ -126,6 +128,7 @@ var _ = Describe("Check: an undo after an earlier undo with a higher identity", 
 			Expect(w.Close(ctx)).To(Succeed())
 			stop()
 			Expect(db.Close(ctx)).To(Succeed())
+			putBack()
 		}
 		for _, u := range earlier {
 			convert(u)

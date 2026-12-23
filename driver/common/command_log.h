@@ -9,15 +9,20 @@
 
 #pragma once
 
+#include <condition_variable>
 #include <cstddef>
+#include <deque>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "absl/log/log.h"
+#include "absl/time/clock.h"
+#include "absl/time/time.h"
 
 #include "client/cpp/channel/types.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -30,7 +35,8 @@
 
 namespace driver::common {
 /// @brief logs one line for each command that a write task sends, and for the answer
-/// of the device. A rate limit keeps a fast writer from flooding the log. Thread-safe.
+/// of the device. A rate limit keeps a fast writer from flooding the log, and a thread
+/// of its own writes the lines, so a slow log never blocks a write. Thread-safe.
 class CommandLog {
     /// @brief the name and key of the task, which start each line.
     std::string task;
@@ -44,6 +50,36 @@ class CommandLog {
     std::size_t in_window = 0;
     /// @brief the lines skipped since the last logged line.
     std::size_t skipped = 0;
+    /// @brief a line that waits for the thread of the log, with the time of its log
+    /// call, which the log shows in place of the time of the write.
+    struct Line {
+        absl::Time time;
+        std::string text;
+    };
+    std::mutex pending_mu;
+    std::condition_variable pending_cv;
+    /// @brief the lines that wait for the thread of the log.
+    std::deque<Line> pending;
+    bool closing = false;
+    /// @brief writes the pending lines. Declared last, so it starts after the members
+    /// it reads.
+    std::thread writer;
+
+    /// @brief writes each pending line until the log closes and no line is left.
+    void run() {
+        std::unique_lock lock(this->pending_mu);
+        while (true) {
+            this->pending_cv.wait(lock, [this] {
+                return this->closing || !this->pending.empty();
+            });
+            if (this->pending.empty()) return;
+            const auto line = std::move(this->pending.front());
+            this->pending.pop_front();
+            lock.unlock();
+            LOG(INFO).WithTimestamp(line.time) << line.text;
+            lock.lock();
+        }
+    }
 
     /// @brief appends the commands of s to line, at most MAX_VALUES of them.
     static void append_values(std::string &line, const x::telem::Series &s) {
@@ -66,6 +102,9 @@ public:
     static constexpr std::size_t MAX_LINES_PER_SECOND = 10;
     /// @brief the most commands of one channel that a line shows.
     static constexpr std::size_t MAX_VALUES = 8;
+    /// @brief the most lines that wait for the thread of the log. A line past it is
+    /// skipped.
+    static constexpr std::size_t MAX_PENDING = 10 * MAX_LINES_PER_SECOND;
 
     /// @param task the name and key of the task, which start each line.
     /// @param names the name of each command channel. A line shows the key of a
@@ -76,7 +115,23 @@ public:
         std::unordered_map<synnax::channel::Key, std::string> names,
         x::telem::NowFunc now = x::telem::Timestamp::now
     ):
-        task(std::move(task)), names(std::move(names)), now(std::move(now)) {}
+        task(std::move(task)),
+        names(std::move(names)),
+        now(std::move(now)),
+        writer([this] { this->run(); }) {}
+
+    CommandLog(const CommandLog &) = delete;
+    CommandLog &operator=(const CommandLog &) = delete;
+
+    /// @brief writes the pending lines, then stops the thread of the log.
+    ~CommandLog() {
+        {
+            std::lock_guard lock(this->pending_mu);
+            this->closing = true;
+        }
+        this->pending_cv.notify_one();
+        this->writer.join();
+    }
 
     /// @brief takes a line from the rate limit. Call it before building the line, so
     /// that a skipped line costs almost nothing.
@@ -134,13 +189,23 @@ public:
     }
 
     /// @brief logs line as a line of the task, with the number of lines skipped
-    /// before it, as take() returned it.
-    void log(const std::string &line, const std::size_t skipped) const {
-        if (skipped == 0)
-            LOG(INFO) << this->task << ": " << line;
-        else
-            LOG(INFO) << this->task << ": " << line << " (" << skipped
-                      << " lines skipped)";
+    /// before it, as take() returned it. Returns before the log writes the line, and
+    /// the line shows the time of this call. A line that still waits when the process
+    /// dies without closing the log is lost.
+    void log(const std::string &line, const std::size_t skipped) {
+        const auto time = absl::Now();
+        auto text = this->task + ": " + line;
+        if (skipped > 0) text += " (" + std::to_string(skipped) + " lines skipped)";
+        {
+            std::lock_guard lock(this->pending_mu);
+            if (this->pending.size() < MAX_PENDING) {
+                this->pending.push_back({.time = time, .text = std::move(text)});
+                this->pending_cv.notify_one();
+                return;
+            }
+        }
+        std::lock_guard lock(this->mu);
+        this->skipped += skipped + 1;
     }
 
     /// @brief logs line when the rate limit allows it.

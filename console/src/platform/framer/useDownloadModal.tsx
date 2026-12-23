@@ -128,9 +128,7 @@ const Download = ({
 }: Modals.ContentProps<DownloadModalParams, void>) => {
   // The list reads in the order of the rows in the file.
   const [{ given, shown }] = useState(() => {
-    const sorted = timeRanges
-      .map((tr) => new TimeRange(tr))
-      .sort((a, b) => TimeRange.sort(a, b));
+    const sorted = timeRanges.map((tr) => new TimeRange(tr)).sort(TimeRange.sort);
     return { given: sorted, shown: sorted.map(shownRange) };
   });
   // An open end left as shown stays open.

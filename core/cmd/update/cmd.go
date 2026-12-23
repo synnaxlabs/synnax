@@ -11,18 +11,19 @@
 package update
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
+	"strings"
 	"text/tabwriter"
 	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/duration"
-	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/release"
@@ -35,6 +36,7 @@ import (
 const (
 	flagFile    = "file"
 	flagTimeout = "timeout"
+	flagYes     = "yes"
 )
 
 // NewCmd returns the command that updates the Core, with the subcommands that list the
@@ -113,10 +115,14 @@ func newUndoCmd() *cobra.Command {
 			"and prints the Core version to run on the data. Stop the Core first. " +
 			"When an earlier undo stopped before it finished, an undo with no name " +
 			"finishes that undo instead, so it can put back an older backup and " +
-			"print an older Core version. Telemetry stays, but the telemetry of " +
-			"channels created after the backup moves to an orphaned directory in " +
-			"the cesium directory. When the binary that synnax update replaced is " +
-			"the Core version to run, the command puts it back.",
+			"print an older Core version. Telemetry stays. On the old storage " +
+			"layout, the telemetry of channels created after the backup moves to an " +
+			"orphaned directory in the cesium directory. On the pointer log, it " +
+			"stays in place with no channel, and synnax purge lists it. When the binary that synnax update replaced is " +
+			"the Core version to run, the command puts it back. An undo to before " +
+			"the update that converted the telemetry files loses the telemetry " +
+			"written after that update, so it asks first, and --yes skips the " +
+			"question. With no terminal, it stops unless --yes is given.",
 		Example: "synnax update undo --data /mnt/ssd1\n" +
 			"synnax update undo 1793000000-0.60.1 --data /mnt/ssd1",
 		Args:    cobra.MaximumNArgs(1),
@@ -124,18 +130,32 @@ func newUndoCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true
 			start.DisablePermissionBits()
-			ins, err := instrumentation.Configure()
-			if err != nil {
-				return err
-			}
 			dir, err := service.DataDir()
 			if err != nil {
 				return err
 			}
-			return undo(cmd.Context(), cmd.OutOrStdout(), ins, dir, args)
+			// Only the flag skips the question, never an environment variable or a
+			// configuration file.
+			yes, err := cmd.Flags().GetBool(flagYes)
+			if err != nil {
+				return err
+			}
+			return undo(
+				cmd.Context(),
+				cmd.InOrStdin(),
+				cmd.OutOrStdout(),
+				dir,
+				yes,
+				args,
+			)
 		},
 	}
 	addFlags(undoCmd)
+	undoCmd.Flags().Bool(
+		flagYes,
+		false,
+		"Undo with no question when the undo loses telemetry",
+	)
 	return undoCmd
 }
 
@@ -152,15 +172,11 @@ func newRetryCmd() *cobra.Command {
 		PreRunE: bindFlags,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cmd.SilenceUsage = true
-			ins, err := instrumentation.Configure()
-			if err != nil {
-				return err
-			}
 			dir, err := service.DataDir()
 			if err != nil {
 				return err
 			}
-			return withBackups(ins, dir, func(b *storage.Backups) error {
+			return withLoggedBackups(dir, func(b *storage.Backups) error {
 				failed, err := b.Retry()
 				if err != nil {
 					return err
@@ -187,15 +203,11 @@ func newHistoryCmd() *cobra.Command {
 		PreRunE: bindFlags,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cmd.SilenceUsage = true
-			ins, err := instrumentation.Configure()
-			if err != nil {
-				return err
-			}
 			dir, err := service.DataDir()
 			if err != nil {
 				return err
 			}
-			return withBackups(ins, dir, func(b *storage.Backups) error {
+			return withLoggedBackups(dir, func(b *storage.Backups) error {
 				return history(cmd.OutOrStdout(), b)
 			})
 		},
@@ -210,9 +222,10 @@ func bindFlags(cmd *cobra.Command, _ []string) error {
 
 func undo(
 	ctx context.Context,
+	in io.Reader,
 	w io.Writer,
-	ins alamos.Instrumentation,
 	dir string,
+	yes bool,
 	args []string,
 ) error {
 	inst, installed, err := installation()
@@ -228,7 +241,10 @@ func undo(
 		restored bool
 		undone   error
 	)
-	if err = withBackups(ins, dir, func(b *storage.Backups) (err error) {
+	if err = withLoggedBackups(dir, func(b *storage.Backups) (err error) {
+		if err = confirmUndo(in, w, b, yes, args); err != nil {
+			return err
+		}
 		if res, err = restore(b, args); errors.Is(err, storage.ErrUndone) {
 			undone, err = err, nil
 		}
@@ -252,6 +268,20 @@ func undo(
 		// The data is back, but the binary of the update may still be in place.
 		return putBackUndone(ctx, w, inst.Binary, res.Backup.Version, undone)
 	}
+	out := &errWriter{w: w}
+	err = finishUndo(ctx, out, inst.Binary, owned, res)
+	return errors.Combine(err, out.err)
+}
+
+// finishUndo puts back the Core of the restored backup in res when owned tells that
+// binary belongs to the restored data. It writes its output to w.
+func finishUndo(
+	ctx context.Context,
+	w io.Writer,
+	binary string,
+	owned bool,
+	res storage.Restored,
+) error {
 	lines := []string{fmt.Sprintf("Restored backup %s.", res.Backup.Name)}
 	if res.OrphanedDir != "" {
 		lines = append(lines, fmt.Sprintf(
@@ -259,17 +289,17 @@ func undo(
 			res.OrphanedDir,
 		))
 	}
-	if err = printLines(w, lines...); err != nil {
+	if err := printLines(w, lines...); err != nil {
 		return err
 	}
 	run := coreToRun(res.Backup)
 	if !owned {
 		return printLines(w, run)
 	}
-	back, err := putBackFor(ctx, inst.Binary, res.Backup.Version)
+	back, err := putBackFor(ctx, binary, res.Backup.Version)
 	if err != nil {
 		return errors.Combine(
-			errors.Wrapf(err, "failed to put back the binary at %s", inst.Binary),
+			errors.Wrapf(err, "failed to put back the binary at %s", binary),
 			printLines(w, run),
 		)
 	}
@@ -277,10 +307,73 @@ func undo(
 		return printLines(w, fmt.Sprintf(
 			"Put back Core %s at %s. Start the Core.",
 			back,
-			inst.Binary,
+			binary,
 		))
 	}
 	return printLines(w, run)
+}
+
+// confirmUndo asks to go on when the restore of the backup that args names, or of the
+// backup that an undo with no name restores, loses telemetry. It asks nothing when an
+// earlier undo already restored the newest backup, and leaves that case to the restore.
+func confirmUndo(
+	in io.Reader,
+	w io.Writer,
+	backups *storage.Backups,
+	yes bool,
+	args []string,
+) error {
+	var name string
+	if len(args) == 1 {
+		name = args[0]
+	} else {
+		var err error
+		if name, err = backups.NextUndo(); errors.Is(err, storage.ErrUndone) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+	}
+	lost, err := backups.LosesTelemetry(name)
+	if err != nil || !lost {
+		return err
+	}
+	return confirmLoss(in, w, yes)
+}
+
+// confirmLoss warns that the undo loses the telemetry written after the update that
+// converted the telemetry files, and asks to go on. It returns an error that names
+// --yes when the answer is not yes, when there is no answer, or when in is a file that
+// is not a terminal. With yes, it only warns.
+func confirmLoss(in io.Reader, w io.Writer, yes bool) error {
+	if err := printLines(
+		w,
+		"This undo goes back to before the update that converted the telemetry files.",
+		"The telemetry written after that update is lost: the Core of the backup "+
+			"does not read it, and the undo moves its files aside with the suffix "+
+			".undone.",
+	); err != nil || yes {
+		return err
+	}
+	stopped := errors.New(
+		"stopped the undo. To undo anyway, run the command again with --yes",
+	)
+	if f, ok := in.(*os.File); ok {
+		if info, err := f.Stat(); err != nil || info.Mode()&os.ModeCharDevice == 0 {
+			return stopped
+		}
+	}
+	if _, err := fmt.Fprint(w, "Undo anyway? [y/N] "); err != nil {
+		return err
+	}
+	answer, err := bufio.NewReader(in).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
+		return stopped
+	}
+	return nil
 }
 
 // restore restores the backup that args names, or undoes the last update when it names

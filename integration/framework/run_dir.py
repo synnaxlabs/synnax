@@ -47,8 +47,7 @@ def create(name: str | None = None) -> Path:
 def _update_latest_symlink(target: Path) -> None:
     link = _RESULTS_ROOT / "latest"
     try:
-        if link.is_symlink() or link.exists():
-            link.unlink()
+        link.unlink(missing_ok=True)
         link.symlink_to(target.name)
     except OSError:
         # Windows without dev-mode and some restricted filesystems disallow symlinks.

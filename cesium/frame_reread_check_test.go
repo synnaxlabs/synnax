@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -33,8 +34,7 @@ var _ = Describe("Check: the second read of a frame at open", func() {
 		return cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
-			cesium.WithPointerLog(),
+			cesium.WithFS(fs), heldIdentity(fs),
 			cesium.WithLogFileSize(telem.Size(8*log.DeleteReserve)),
 			cesium.WithRandom(rand.NewPCG(1, 2)),
 		)
@@ -51,13 +51,11 @@ var _ = Describe("Check: the second read of a frame at open", func() {
 			stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
 			db := MustSucceed(open(ctx, fs))
 			stop := StartRun(db.Run)
-			if i == 0 {
-				Expect(db.CreateChannel(ctx, cesium.Channel{
-					Key: 1, IsIndex: true, DataType: telem.TimestampT,
-				})).To(Succeed())
-			}
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{1}, Start: stamps[i], Clock: 1,
+				Types: testutil.Types(testutil.Channel{
+					Key: 1, IsIndex: true, DataType: telem.TimestampT,
+				}),
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(
 				[]cesium.ChannelKey{1},

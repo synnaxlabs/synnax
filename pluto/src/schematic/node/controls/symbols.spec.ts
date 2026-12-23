@@ -99,7 +99,7 @@ const HANDLES: Record<string, Array<[string, location.Outer]>> = {
 
 describe("Controls", () => {
   it("should list each device in its group, hardware first, then safety", () => {
-    expect(Controls.GROUP.symbols).toEqual(NAMES);
+    expect(Node.GROUPS.find((g) => g.key === "control")?.symbols ?? []).toEqual(NAMES);
     expect(Object.keys(Controls.NAMES)).toEqual(NAMES);
   });
 
@@ -107,7 +107,7 @@ describe("Controls", () => {
     const general = Node.GROUPS.find((g) => g.key === "general");
     expect(general?.symbols).not.toContain("light");
     const order = Node.GROUPS.map((g) => g.key);
-    expect(order.indexOf("control")).toBe(order.indexOf("sensors") + 1);
+    expect(order.indexOf("control")).toBe(order.indexOf("agitators") + 1);
   });
 
   it.each([

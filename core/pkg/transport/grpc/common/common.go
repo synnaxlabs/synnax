@@ -37,3 +37,15 @@ func DecodeActions[A any](raw [][]byte) ([]A, error) {
 	}
 	return actions, nil
 }
+
+// EncodeActions encodes each action as JSON.
+func EncodeActions[A any](actions []A) ([][]byte, error) {
+	raw := make([][]byte, len(actions))
+	for i, a := range actions {
+		var err error
+		if raw[i], err = json.Codec.Encode(a); err != nil {
+			return nil, err
+		}
+	}
+	return raw, nil
+}

@@ -46,7 +46,6 @@ const createChannel = async (): Promise<channel.Channel> =>
   await client.channels.create({
     name: uniqueName("plot_ch"),
     dataType: DataType.TIMESTAMP,
-    isIndex: true,
   });
 
 // renderLinesTab renders the lines tab of a plot of a new index channel against x, a
@@ -175,17 +174,18 @@ describe("lineplot/toolbar/Lines", () => {
     });
   });
 
-  it("hides the aggregation for a line whose x channel is not an index", async () => {
-    const index = await createChannel();
-    const x = await client.channels.create({
-      name: uniqueName("plot_x"),
-      dataType: DataType.FLOAT32,
-      index: index.key,
-    });
-    await renderLinesTab(x);
-    await screen.findByText("Medium detail");
-    await waitFor(() => expect(screen.queryByText("Min/max")).toBeNull());
-  });
+  it.each([
+    ["float", DataType.FLOAT32],
+    ["timestamp", DataType.TIMESTAMP],
+  ])(
+    "hides the aggregation for a line against a %s data channel",
+    async (_, dataType) => {
+      const x = await client.channels.create({ name: uniqueName("plot_x"), dataType });
+      await renderLinesTab(x);
+      await screen.findByText("Medium detail");
+      await waitFor(() => expect(screen.queryByText("Min/max")).toBeNull());
+    },
+  );
 
   it("persists a series color picked from a palette as a named color", async () => {
     const series = (

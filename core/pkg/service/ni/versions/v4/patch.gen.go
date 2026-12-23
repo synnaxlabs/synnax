@@ -857,9 +857,12 @@ func (aivc *AIVoltageChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aivc.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aivc.MinMaxVal.Range, c.Next(), func(def *AIVoltageChannel) {
-			aivc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aivc.MinMaxVal.Range, c, func(def *AIVoltageChannel) {
+				aivc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aivc.MinMaxVal.Range.Patch(c)
 	case "terminal_config":
 		return patch.Defaulted(&aivc.Terminal.TerminalConfig, c.Next(), func(def *AIVoltageChannel) {
 			aivc.Terminal.TerminalConfig = def.Terminal.TerminalConfig
@@ -909,9 +912,12 @@ func (aiac *AIAccelChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aiac.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aiac.MinMaxVal.Range, c.Next(), func(def *AIAccelChannel) {
-			aiac.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aiac.MinMaxVal.Range, c, func(def *AIAccelChannel) {
+				aiac.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aiac.MinMaxVal.Range.Patch(c)
 	case "terminal_config":
 		return patch.Defaulted(&aiac.Terminal.TerminalConfig, c.Next(), func(def *AIAccelChannel) {
 			aiac.Terminal.TerminalConfig = def.Terminal.TerminalConfig
@@ -982,9 +988,12 @@ func (aibc *AIBridgeChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aibc.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aibc.MinMaxVal.Range, c.Next(), func(def *AIBridgeChannel) {
-			aibc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aibc.MinMaxVal.Range, c, func(def *AIBridgeChannel) {
+				aibc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aibc.MinMaxVal.Range.Patch(c)
 	case "bridge_config":
 		return patch.Defaulted(&aibc.Bridge.BridgeConfig, c.Next(), func(def *AIBridgeChannel) {
 			aibc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
@@ -1052,9 +1061,12 @@ func (aicc *AICurrentChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aicc.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aicc.MinMaxVal.Range, c.Next(), func(def *AICurrentChannel) {
-			aicc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aicc.MinMaxVal.Range, c, func(def *AICurrentChannel) {
+				aicc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aicc.MinMaxVal.Range.Patch(c)
 	case "terminal_config":
 		return patch.Defaulted(&aicc.Terminal.TerminalConfig, c.Next(), func(def *AICurrentChannel) {
 			aicc.Terminal.TerminalConfig = def.Terminal.TerminalConfig
@@ -1114,9 +1126,12 @@ func (aifbtc *AIForceBridgeTableChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aifbtc.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aifbtc.MinMaxVal.Range, c.Next(), func(def *AIForceBridgeTableChannel) {
-			aifbtc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aifbtc.MinMaxVal.Range, c, func(def *AIForceBridgeTableChannel) {
+				aifbtc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aifbtc.MinMaxVal.Range.Patch(c)
 	case "bridge_config":
 		return patch.Defaulted(&aifbtc.Bridge.BridgeConfig, c.Next(), func(def *AIForceBridgeTableChannel) {
 			aifbtc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
@@ -1206,9 +1221,12 @@ func (aifbtplc *AIForceBridgeTwoPointLinChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aifbtplc.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aifbtplc.MinMaxVal.Range, c.Next(), func(def *AIForceBridgeTwoPointLinChannel) {
-			aifbtplc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aifbtplc.MinMaxVal.Range, c, func(def *AIForceBridgeTwoPointLinChannel) {
+				aifbtplc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aifbtplc.MinMaxVal.Range.Patch(c)
 	case "bridge_config":
 		return patch.Defaulted(&aifbtplc.Bridge.BridgeConfig, c.Next(), func(def *AIForceBridgeTwoPointLinChannel) {
 			aifbtplc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
@@ -1302,9 +1320,12 @@ func (aifiepec *AIForceIEPEChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aifiepec.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aifiepec.MinMaxVal.Range, c.Next(), func(def *AIForceIEPEChannel) {
-			aifiepec.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aifiepec.MinMaxVal.Range, c, func(def *AIForceIEPEChannel) {
+				aifiepec.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aifiepec.MinMaxVal.Range.Patch(c)
 	case "terminal_config":
 		return patch.Defaulted(&aifiepec.Terminal.TerminalConfig, c.Next(), func(def *AIForceIEPEChannel) {
 			aifiepec.Terminal.TerminalConfig = def.Terminal.TerminalConfig
@@ -1436,9 +1457,12 @@ func (aipbtc *AIPressureBridgeTableChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aipbtc.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aipbtc.MinMaxVal.Range, c.Next(), func(def *AIPressureBridgeTableChannel) {
-			aipbtc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aipbtc.MinMaxVal.Range, c, func(def *AIPressureBridgeTableChannel) {
+				aipbtc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aipbtc.MinMaxVal.Range.Patch(c)
 	case "bridge_config":
 		return patch.Defaulted(&aipbtc.Bridge.BridgeConfig, c.Next(), func(def *AIPressureBridgeTableChannel) {
 			aipbtc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
@@ -1528,9 +1552,12 @@ func (aipbtplc *AIPressureBridgeTwoPointLinChannel) Patch(c patch.Cursor) error 
 	case "device":
 		return patch.OptionalValue(&aipbtplc.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aipbtplc.MinMaxVal.Range, c.Next(), func(def *AIPressureBridgeTwoPointLinChannel) {
-			aipbtplc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aipbtplc.MinMaxVal.Range, c, func(def *AIPressureBridgeTwoPointLinChannel) {
+				aipbtplc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aipbtplc.MinMaxVal.Range.Patch(c)
 	case "bridge_config":
 		return patch.Defaulted(&aipbtplc.Bridge.BridgeConfig, c.Next(), func(def *AIPressureBridgeTwoPointLinChannel) {
 			aipbtplc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
@@ -1624,9 +1651,12 @@ func (airc *AIResistanceChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&airc.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&airc.MinMaxVal.Range, c.Next(), func(def *AIResistanceChannel) {
-			airc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&airc.MinMaxVal.Range, c, func(def *AIResistanceChannel) {
+				airc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return airc.MinMaxVal.Range.Patch(c)
 	case "resistance_config":
 		return patch.Defaulted(&airc.Resistance.ResistanceConfig, c.Next(), func(def *AIResistanceChannel) {
 			airc.Resistance.ResistanceConfig = def.Resistance.ResistanceConfig
@@ -1684,9 +1714,12 @@ func (airtdc *AIRTDChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&airtdc.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&airtdc.MinMaxVal.Range, c.Next(), func(def *AIRTDChannel) {
-			airtdc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&airtdc.MinMaxVal.Range, c, func(def *AIRTDChannel) {
+				airtdc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return airtdc.MinMaxVal.Range.Patch(c)
 	case "resistance_config":
 		return patch.Defaulted(&airtdc.Resistance.ResistanceConfig, c.Next(), func(def *AIRTDChannel) {
 			airtdc.Resistance.ResistanceConfig = def.Resistance.ResistanceConfig
@@ -1749,9 +1782,12 @@ func (aisgc *AIStrainGaugeChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aisgc.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aisgc.MinMaxVal.Range, c.Next(), func(def *AIStrainGaugeChannel) {
-			aisgc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aisgc.MinMaxVal.Range, c, func(def *AIStrainGaugeChannel) {
+				aisgc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aisgc.MinMaxVal.Range.Patch(c)
 	case "voltage_excit_source":
 		return patch.Defaulted(&aisgc.VoltageExcitation.VoltageExcitSource, c.Next(), func(def *AIStrainGaugeChannel) {
 			aisgc.VoltageExcitation.VoltageExcitSource = def.VoltageExcitation.VoltageExcitSource
@@ -1860,9 +1896,12 @@ func (aitc *AIThermocoupleChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aitc.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aitc.MinMaxVal.Range, c.Next(), func(def *AIThermocoupleChannel) {
-			aitc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aitc.MinMaxVal.Range, c, func(def *AIThermocoupleChannel) {
+				aitc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aitc.MinMaxVal.Range.Patch(c)
 	case "units":
 		return patch.Defaulted(&aitc.Units, c.Next(), func(def *AIThermocoupleChannel) {
 			aitc.Units = def.Units
@@ -1917,9 +1956,12 @@ func (aitbtc *AITorqueBridgeTableChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aitbtc.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aitbtc.MinMaxVal.Range, c.Next(), func(def *AITorqueBridgeTableChannel) {
-			aitbtc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aitbtc.MinMaxVal.Range, c, func(def *AITorqueBridgeTableChannel) {
+				aitbtc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aitbtc.MinMaxVal.Range.Patch(c)
 	case "bridge_config":
 		return patch.Defaulted(&aitbtc.Bridge.BridgeConfig, c.Next(), func(def *AITorqueBridgeTableChannel) {
 			aitbtc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
@@ -2009,9 +2051,12 @@ func (aitbtplc *AITorqueBridgeTwoPointLinChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aitbtplc.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aitbtplc.MinMaxVal.Range, c.Next(), func(def *AITorqueBridgeTwoPointLinChannel) {
-			aitbtplc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aitbtplc.MinMaxVal.Range, c, func(def *AITorqueBridgeTwoPointLinChannel) {
+				aitbtplc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aitbtplc.MinMaxVal.Range.Patch(c)
 	case "bridge_config":
 		return patch.Defaulted(&aitbtplc.Bridge.BridgeConfig, c.Next(), func(def *AITorqueBridgeTwoPointLinChannel) {
 			aitbtplc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
@@ -2105,9 +2150,12 @@ func (aiviepec *AIVelocityIEPEChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aiviepec.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aiviepec.MinMaxVal.Range, c.Next(), func(def *AIVelocityIEPEChannel) {
-			aiviepec.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aiviepec.MinMaxVal.Range, c, func(def *AIVelocityIEPEChannel) {
+				aiviepec.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aiviepec.MinMaxVal.Range.Patch(c)
 	case "terminal_config":
 		return patch.Defaulted(&aiviepec.Terminal.TerminalConfig, c.Next(), func(def *AIVelocityIEPEChannel) {
 			aiviepec.Terminal.TerminalConfig = def.Terminal.TerminalConfig
@@ -2178,9 +2226,12 @@ func (aiawdcvc *AIAccel4WireDCVoltageChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aiawdcvc.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aiawdcvc.MinMaxVal.Range, c.Next(), func(def *AIAccel4WireDCVoltageChannel) {
-			aiawdcvc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aiawdcvc.MinMaxVal.Range, c, func(def *AIAccel4WireDCVoltageChannel) {
+				aiawdcvc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aiawdcvc.MinMaxVal.Range.Patch(c)
 	case "terminal_config":
 		return patch.Defaulted(&aiawdcvc.Terminal.TerminalConfig, c.Next(), func(def *AIAccel4WireDCVoltageChannel) {
 			aiawdcvc.Terminal.TerminalConfig = def.Terminal.TerminalConfig
@@ -2254,9 +2305,12 @@ func (aiacc *AIAccelChargeChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aiacc.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aiacc.MinMaxVal.Range, c.Next(), func(def *AIAccelChargeChannel) {
-			aiacc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aiacc.MinMaxVal.Range, c, func(def *AIAccelChargeChannel) {
+				aiacc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aiacc.MinMaxVal.Range.Patch(c)
 	case "terminal_config":
 		return patch.Defaulted(&aiacc.Terminal.TerminalConfig, c.Next(), func(def *AIAccelChargeChannel) {
 			aiacc.Terminal.TerminalConfig = def.Terminal.TerminalConfig
@@ -2319,9 +2373,12 @@ func (aicc *AIChargeChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aicc.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aicc.MinMaxVal.Range, c.Next(), func(def *AIChargeChannel) {
-			aicc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aicc.MinMaxVal.Range, c, func(def *AIChargeChannel) {
+				aicc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aicc.MinMaxVal.Range.Patch(c)
 	case "terminal_config":
 		return patch.Defaulted(&aicc.Terminal.TerminalConfig, c.Next(), func(def *AIChargeChannel) {
 			aicc.Terminal.TerminalConfig = def.Terminal.TerminalConfig
@@ -2376,9 +2433,12 @@ func (aicrmsc *AICurrentRMSChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aicrmsc.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aicrmsc.MinMaxVal.Range, c.Next(), func(def *AICurrentRMSChannel) {
-			aicrmsc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aicrmsc.MinMaxVal.Range, c, func(def *AICurrentRMSChannel) {
+				aicrmsc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aicrmsc.MinMaxVal.Range.Patch(c)
 	case "terminal_config":
 		return patch.Defaulted(&aicrmsc.Terminal.TerminalConfig, c.Next(), func(def *AICurrentRMSChannel) {
 			aicrmsc.Terminal.TerminalConfig = def.Terminal.TerminalConfig
@@ -2438,9 +2498,12 @@ func (aifbpc *AIForceBridgePolynomialChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aifbpc.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aifbpc.MinMaxVal.Range, c.Next(), func(def *AIForceBridgePolynomialChannel) {
-			aifbpc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aifbpc.MinMaxVal.Range, c, func(def *AIForceBridgePolynomialChannel) {
+				aifbpc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aifbpc.MinMaxVal.Range.Patch(c)
 	case "bridge_config":
 		return patch.Defaulted(&aifbpc.Bridge.BridgeConfig, c.Next(), func(def *AIForceBridgePolynomialChannel) {
 			aifbpc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
@@ -2530,9 +2593,12 @@ func (aifvc *AIFreqVoltageChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aifvc.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aifvc.MinMaxVal.Range, c.Next(), func(def *AIFreqVoltageChannel) {
-			aifvc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aifvc.MinMaxVal.Range, c, func(def *AIFreqVoltageChannel) {
+				aifvc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aifvc.MinMaxVal.Range.Patch(c)
 	case "custom_scale":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&aifvc.CustomScale.CustomScale, c, func(def *AIFreqVoltageChannel) {
@@ -2583,9 +2649,12 @@ func (aipbpc *AIPressureBridgePolynomialChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aipbpc.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aipbpc.MinMaxVal.Range, c.Next(), func(def *AIPressureBridgePolynomialChannel) {
-			aipbpc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aipbpc.MinMaxVal.Range, c, func(def *AIPressureBridgePolynomialChannel) {
+				aipbpc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aipbpc.MinMaxVal.Range.Patch(c)
 	case "bridge_config":
 		return patch.Defaulted(&aipbpc.Bridge.BridgeConfig, c.Next(), func(def *AIPressureBridgePolynomialChannel) {
 			aipbpc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
@@ -2675,9 +2744,12 @@ func (aitiec *AIThermistorIExChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aitiec.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aitiec.MinMaxVal.Range, c.Next(), func(def *AIThermistorIExChannel) {
-			aitiec.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aitiec.MinMaxVal.Range, c, func(def *AIThermistorIExChannel) {
+				aitiec.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aitiec.MinMaxVal.Range.Patch(c)
 	case "resistance_config":
 		return patch.Defaulted(&aitiec.Resistance.ResistanceConfig, c.Next(), func(def *AIThermistorIExChannel) {
 			aitiec.Resistance.ResistanceConfig = def.Resistance.ResistanceConfig
@@ -2741,9 +2813,12 @@ func (aitvec *AIThermistorVExChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aitvec.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aitvec.MinMaxVal.Range, c.Next(), func(def *AIThermistorVExChannel) {
-			aitvec.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aitvec.MinMaxVal.Range, c, func(def *AIThermistorVExChannel) {
+				aitvec.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aitvec.MinMaxVal.Range.Patch(c)
 	case "resistance_config":
 		return patch.Defaulted(&aitvec.Resistance.ResistanceConfig, c.Next(), func(def *AIThermistorVExChannel) {
 			aitvec.Resistance.ResistanceConfig = def.Resistance.ResistanceConfig
@@ -2810,9 +2885,12 @@ func (aitbpc *AITorqueBridgePolynomialChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aitbpc.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aitbpc.MinMaxVal.Range, c.Next(), func(def *AITorqueBridgePolynomialChannel) {
-			aitbpc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aitbpc.MinMaxVal.Range, c, func(def *AITorqueBridgePolynomialChannel) {
+				aitbpc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aitbpc.MinMaxVal.Range.Patch(c)
 	case "bridge_config":
 		return patch.Defaulted(&aitbpc.Bridge.BridgeConfig, c.Next(), func(def *AITorqueBridgePolynomialChannel) {
 			aitbpc.Bridge.BridgeConfig = def.Bridge.BridgeConfig
@@ -2902,9 +2980,12 @@ func (aivrmsc *AIVoltageRMSChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aivrmsc.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aivrmsc.MinMaxVal.Range, c.Next(), func(def *AIVoltageRMSChannel) {
-			aivrmsc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aivrmsc.MinMaxVal.Range, c, func(def *AIVoltageRMSChannel) {
+				aivrmsc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aivrmsc.MinMaxVal.Range.Patch(c)
 	case "terminal_config":
 		return patch.Defaulted(&aivrmsc.Terminal.TerminalConfig, c.Next(), func(def *AIVoltageRMSChannel) {
 			aivrmsc.Terminal.TerminalConfig = def.Terminal.TerminalConfig
@@ -2954,9 +3035,12 @@ func (aivwec *AIVoltageWithExcitChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aivwec.BaseAIChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aivwec.MinMaxVal.Range, c.Next(), func(def *AIVoltageWithExcitChannel) {
-			aivwec.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aivwec.MinMaxVal.Range, c, func(def *AIVoltageWithExcitChannel) {
+				aivwec.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aivwec.MinMaxVal.Range.Patch(c)
 	case "terminal_config":
 		return patch.Defaulted(&aivwec.Terminal.TerminalConfig, c.Next(), func(def *AIVoltageWithExcitChannel) {
 			aivwec.Terminal.TerminalConfig = def.Terminal.TerminalConfig
@@ -3095,9 +3179,12 @@ func (aocc *AOCurrentChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aocc.BaseAOChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aocc.MinMaxVal.Range, c.Next(), func(def *AOCurrentChannel) {
-			aocc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aocc.MinMaxVal.Range, c, func(def *AOCurrentChannel) {
+				aocc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aocc.MinMaxVal.Range.Patch(c)
 	case "custom_scale":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&aocc.CustomScale.CustomScale, c, func(def *AOCurrentChannel) {
@@ -3190,9 +3277,12 @@ func (aovc *AOVoltageChannel) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.OptionalValue(&aovc.BaseAOChannel.Device, c.Next())
 	case "range":
-		return patch.Defaulted(&aovc.MinMaxVal.Range, c.Next(), func(def *AOVoltageChannel) {
-			aovc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&aovc.MinMaxVal.Range, c, func(def *AOVoltageChannel) {
+				aovc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return aovc.MinMaxVal.Range.Patch(c)
 	case "custom_scale":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&aovc.CustomScale.CustomScale, c, func(def *AOVoltageChannel) {
@@ -3475,9 +3565,12 @@ func (cifc *CIFrequencyChannel) Patch(c patch.Cursor) error {
 		}
 		return cifc.CustomScale.CustomScale.Patch(c)
 	case "range":
-		return patch.Defaulted(&cifc.MinMaxVal.Range, c.Next(), func(def *CIFrequencyChannel) {
-			cifc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&cifc.MinMaxVal.Range, c, func(def *CIFrequencyChannel) {
+				cifc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return cifc.MinMaxVal.Range.Patch(c)
 	case "units":
 		return patch.Defaulted(&cifc.Units, c.Next(), func(def *CIFrequencyChannel) {
 			cifc.Units = def.Units
@@ -3600,9 +3693,12 @@ func (cipc *CIPeriodChannel) Patch(c patch.Cursor) error {
 		}
 		return cipc.CustomScale.CustomScale.Patch(c)
 	case "range":
-		return patch.Defaulted(&cipc.MinMaxVal.Range, c.Next(), func(def *CIPeriodChannel) {
-			cipc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&cipc.MinMaxVal.Range, c, func(def *CIPeriodChannel) {
+				cipc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return cipc.MinMaxVal.Range.Patch(c)
 	case "units":
 		return patch.Defaulted(&cipc.Units, c.Next(), func(def *CIPeriodChannel) {
 			cipc.Units = def.Units
@@ -3675,9 +3771,12 @@ func (cipwc *CIPulseWidthChannel) Patch(c patch.Cursor) error {
 		}
 		return cipwc.CustomScale.CustomScale.Patch(c)
 	case "range":
-		return patch.Defaulted(&cipwc.MinMaxVal.Range, c.Next(), func(def *CIPulseWidthChannel) {
-			cipwc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&cipwc.MinMaxVal.Range, c, func(def *CIPulseWidthChannel) {
+				cipwc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return cipwc.MinMaxVal.Range.Patch(c)
 	case "units":
 		return patch.Defaulted(&cipwc.Units, c.Next(), func(def *CIPulseWidthChannel) {
 			cipwc.Units = def.Units
@@ -3735,9 +3834,12 @@ func (cispc *CISemiPeriodChannel) Patch(c patch.Cursor) error {
 		}
 		return cispc.CustomScale.CustomScale.Patch(c)
 	case "range":
-		return patch.Defaulted(&cispc.MinMaxVal.Range, c.Next(), func(def *CISemiPeriodChannel) {
-			cispc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&cispc.MinMaxVal.Range, c, func(def *CISemiPeriodChannel) {
+				cispc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return cispc.MinMaxVal.Range.Patch(c)
 	case "units":
 		return patch.Defaulted(&cispc.Units, c.Next(), func(def *CISemiPeriodChannel) {
 			cispc.Units = def.Units
@@ -3790,9 +3892,12 @@ func (citesc *CITwoEdgeSepChannel) Patch(c patch.Cursor) error {
 		}
 		return citesc.CustomScale.CustomScale.Patch(c)
 	case "range":
-		return patch.Defaulted(&citesc.MinMaxVal.Range, c.Next(), func(def *CITwoEdgeSepChannel) {
-			citesc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&citesc.MinMaxVal.Range, c, func(def *CITwoEdgeSepChannel) {
+				citesc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return citesc.MinMaxVal.Range.Patch(c)
 	case "units":
 		return patch.Defaulted(&citesc.Units, c.Next(), func(def *CITwoEdgeSepChannel) {
 			citesc.Units = def.Units
@@ -3858,9 +3963,12 @@ func (civlc *CIVelocityLinearChannel) Patch(c patch.Cursor) error {
 		}
 		return civlc.CustomScale.CustomScale.Patch(c)
 	case "range":
-		return patch.Defaulted(&civlc.MinMaxVal.Range, c.Next(), func(def *CIVelocityLinearChannel) {
-			civlc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&civlc.MinMaxVal.Range, c, func(def *CIVelocityLinearChannel) {
+				civlc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return civlc.MinMaxVal.Range.Patch(c)
 	case "units":
 		return patch.Defaulted(&civlc.Units, c.Next(), func(def *CIVelocityLinearChannel) {
 			civlc.Units = def.Units
@@ -3926,9 +4034,12 @@ func (civac *CIVelocityAngularChannel) Patch(c patch.Cursor) error {
 		}
 		return civac.CustomScale.CustomScale.Patch(c)
 	case "range":
-		return patch.Defaulted(&civac.MinMaxVal.Range, c.Next(), func(def *CIVelocityAngularChannel) {
-			civac.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&civac.MinMaxVal.Range, c, func(def *CIVelocityAngularChannel) {
+				civac.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return civac.MinMaxVal.Range.Patch(c)
 	case "units":
 		return patch.Defaulted(&civac.Units, c.Next(), func(def *CIVelocityAngularChannel) {
 			civac.Units = def.Units
@@ -4154,9 +4265,12 @@ func (cidcc *CIDutyCycleChannel) Patch(c patch.Cursor) error {
 		}
 		return cidcc.CustomScale.CustomScale.Patch(c)
 	case "range":
-		return patch.Defaulted(&cidcc.MinMaxVal.Range, c.Next(), func(def *CIDutyCycleChannel) {
-			cidcc.MinMaxVal.Range = def.MinMaxVal.Range
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&cidcc.MinMaxVal.Range, c, func(def *CIDutyCycleChannel) {
+				cidcc.MinMaxVal.Range = def.MinMaxVal.Range
+			})
+		}
+		return cidcc.MinMaxVal.Range.Patch(c)
 	case "active_edge":
 		return patch.Defaulted(&cidcc.ActiveEdge, c.Next(), func(def *CIDutyCycleChannel) {
 			cidcc.ActiveEdge = def.ActiveEdge

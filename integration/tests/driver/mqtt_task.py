@@ -18,6 +18,7 @@ from examples.mqtt_sim import MQTTSim
 from examples.simulators.device_sim import DeviceSim
 
 import synnax as sy
+from framework.utils import create_virtual_channel
 from synnax import mqtt
 from tests.driver.simulator_case import CORE_RACK_NAME, SimulatorCase
 from tests.driver.task import (
@@ -37,7 +38,7 @@ def create_plain_entry(
     *,
     topic: str,
     bindings: list[tuple[sy.icd.JSONField, int]],
-    index: sy.icd.JSONField | None = None,
+    time: sy.icd.JSONField | None = None,
     qos: mqtt.QoS = "at_most_once",
     retained_ignored: bool = False,
 ) -> mqtt.PlainReadEntry:
@@ -45,10 +46,10 @@ def create_plain_entry(
     bindings. Return a plain entry that reads topic as that message.
 
     :param bindings: Each field of the message, with the channel it writes to.
-    :param index: The field of bindings whose channel indexes the others. None stamps
-        each sample with its arrival time.
+    :param time: The field of bindings that times the others. None stamps each sample
+        with its arrival time.
     """
-    icd, message = create_json_read(client, topic, bindings, index)
+    icd, message = create_json_read(client, topic, bindings, time)
     return mqtt.PlainReadEntry(
         topic=topic,
         qos=qos,
@@ -95,9 +96,7 @@ def run_reader(
     :param entry: Returns the entry of the task for the virtual channel.
     :returns: A context that yields the virtual channel.
     """
-    ch = client.channels.create(
-        name=channel, data_type=data_type, virtual=True, retrieve_if_name_exists=True
-    )
+    ch = create_virtual_channel(client, channel, data_type=data_type)
     reader = mqtt.ReadTask(name=name, device=device, entries=[entry(ch)])
     client.tasks.configure(reader)
     try:
@@ -129,10 +128,10 @@ def write_until(
     timer = sy.Timer()
     with client.open_streamer([watched.key]) as streamer:
         with client.open_writer(
-            start=sy.Timestamp.now(), channels=[channel.index, channel.key]
+            start=sy.Timestamp.now(), channels=channel.key
         ) as writer:
             while timer.elapsed() < WRITE_TIMEOUT:
-                writer.write({channel.index: sy.Timestamp.now(), channel.key: value})
+                writer.write({"time": sy.Timestamp.now(), channel.key: value})
                 frame = streamer.read(timeout=1)
                 if frame is None or watched.key not in frame:
                     continue

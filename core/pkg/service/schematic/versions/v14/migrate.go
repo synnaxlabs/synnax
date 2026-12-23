@@ -15,6 +15,7 @@ package v14
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"uuid"
 
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
@@ -29,7 +30,8 @@ import (
 // color becomes a fixed color, and an absent color stays absent. It drops the staleness
 // color. It gives each repeated key a new key; see uniqueKeys. It turns a switch
 // upright; see uprightSwitches. A secondary edge becomes a pipe; see MigrateEdgeConfig.
-// A group box lock moves to its node; see MigrateNode.
+// A group box lock and the text of a label move to their node; see MigrateNode. The
+// sides of a label and a control state move to the places of the node; see placeItems.
 func MigrateSchematic(ctx context.Context, old v13.Schematic) (Schematic, error) {
 	s, err := autoMigrateSchematic(ctx, old)
 	if err != nil {
@@ -37,6 +39,7 @@ func MigrateSchematic(ctx context.Context, old v13.Schematic) (Schematic, error)
 	}
 	uniqueKeys(&s)
 	uprightSwitches(&s, old)
+	placeItems(&s, old)
 	return s, nil
 }
 
@@ -105,7 +108,7 @@ func swapSwitchHandle(h *Handle, turned set.Set[string]) {
 }
 
 // MigrateNode lifts a v13 node to v14. The lock of a group box moves from its config
-// onto the node.
+// onto the node, and the text of a label becomes the name of its node.
 func MigrateNode(ctx context.Context, old v13.Node) (Node, error) {
 	n, err := autoMigrateNode(ctx, old)
 	if err != nil {
@@ -114,7 +117,57 @@ func MigrateNode(ctx context.Context, old v13.Node) (Node, error) {
 	if box, ok := old.Config.Variant.(v13.GroupBoxNodeConfig); ok {
 		n.Locked = box.Locked
 	}
+	n.Name = labelText(old.Config)
 	return n, nil
+}
+
+// labelText returns the text that the label of cfg draws, or "" when its variant draws
+// no label.
+func labelText(cfg v13.NodeConfig) string {
+	label, _ := labelOf(cfg)
+	return label.Label
+}
+
+// labelOf returns the label of cfg, or false when its variant draws no label. A text
+// box stored a label that it never drew.
+func labelOf(cfg v13.NodeConfig) (v13.LabelConfig, bool) {
+	if _, ok := cfg.Variant.(v13.TextBoxNodeConfig); ok {
+		return v13.LabelConfig{}, false
+	}
+	v := reflect.ValueOf(cfg.Variant)
+	if v.Kind() != reflect.Struct {
+		return v13.LabelConfig{}, false
+	}
+	// A variant embeds LabeledConfig at a depth that depends on its kind.
+	f := v.FieldByName("LabeledConfig")
+	if !f.IsValid() {
+		return v13.LabelConfig{}, false
+	}
+	labeled, ok := reflect.TypeAssert[v13.LabeledConfig](f)
+	return labeled.Label, ok
+}
+
+// MigrateLabelConfig lifts a v13 label config to v14. It drops the text, which
+// MigrateNode keeps as the name that the label draws, and the side, which
+// MigrateSchematic keeps in the places of the node.
+func MigrateLabelConfig(
+	ctx context.Context,
+	old v13.LabelConfig,
+) (LabelConfig, error) {
+	return autoMigrateLabelConfig(ctx, old)
+}
+
+// MigrateLabeledConfig lifts a v13 labeled config to v14, with no placed items.
+func MigrateLabeledConfig(
+	ctx context.Context,
+	old v13.LabeledConfig,
+) (LabeledConfig, error) {
+	l, err := autoMigrateLabeledConfig(ctx, old)
+	if err != nil {
+		return LabeledConfig{}, err
+	}
+	l.Places = Places{Items: []PlacedItem{}, Sides: []SideLayout{}}
+	return l, nil
 }
 
 // MigrateEdge lifts a v13 edge to v14.
@@ -152,7 +205,6 @@ func MigrateSegmentedEdgeConfig(
 	cfg.StrokeColor = fixed(old.StrokeColor)
 	cfg.Label.SetDefaults()
 	cfg.StalenessConfig.SetDefaults()
-	cfg.Glow = GlowChanging
 	return cfg, nil
 }
 
@@ -183,14 +235,22 @@ func MigrateStalenessConfig(
 }
 
 // MigrateNodeConfig lifts a v13 node config to v14. An equipment node becomes a symbol
-// node; see SymbolNode. See MigrateSchematic for colors.
+// node; see SymbolNode. A value, a string display, and a state indicator become a
+// readout; see readoutNode. See MigrateSchematic for colors.
 func MigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig, error) {
-	n, ok, err := SymbolNode(old)
+	n, ok, err := SymbolNode(ctx, old)
 	if err != nil {
 		return NodeConfig{}, err
 	}
 	if ok {
 		return NodeConfig{Variant: n}, nil
+	}
+	r, ok, err := readoutNode(ctx, old)
+	if err != nil {
+		return NodeConfig{}, err
+	}
+	if ok {
+		return NodeConfig{Variant: r}, nil
 	}
 	cfg, err := autoMigrateNodeConfig(ctx, old)
 	if err != nil {
@@ -201,7 +261,7 @@ func MigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig, err
 	} else if n, ok = migrateControlColors(old.Variant, cfg.Variant); ok {
 		cfg.Variant = n
 	} else {
-		cfg.Variant = migrateReadoutColors(old.Variant, cfg.Variant)
+		cfg.Variant = migrateScaledColors(old.Variant, cfg.Variant)
 	}
 	return cfg, nil
 }
@@ -268,15 +328,11 @@ func migrateControlColors(
 	return migrated, false
 }
 
-func migrateReadoutColors(
+func migrateScaledColors(
 	old v13.NodeConfigVariant,
 	migrated NodeConfigVariant,
 ) NodeConfigVariant {
 	switch o := old.(type) {
-	case v13.StateIndicatorNodeConfig:
-		n := as[StateIndicatorNodeConfig](migrated)
-		n.StrokeColor = fixed(o.StrokeColor)
-		return n
 	case v13.TankNodeConfig:
 		n := as[TankNodeConfig](migrated)
 		n.StrokeColor, n.FillColor = fixed(o.StrokeColor), fixed(o.FillColor)
@@ -289,15 +345,6 @@ func migrateReadoutColors(
 		n := as[GaugeNodeConfig](migrated)
 		n.StrokeColor = fixed(o.StrokeColor)
 		n.Bounds = spatial.Endpoints(o.Bounds)
-		return n
-	case v13.StringDisplayNodeConfig:
-		n := as[StringDisplayNodeConfig](migrated)
-		n.StrokeColor, n.TextColor = fixed(o.StrokeColor), fixed(o.TextColor)
-		return n
-	case v13.ValueNodeConfig:
-		n := as[ValueNodeConfig](migrated)
-		n.StrokeColor, n.TextColor = fixed(o.StrokeColor), fixed(o.TextColor)
-		n.FillColor = fixed(o.FillColor)
 		return n
 	}
 	return migrated

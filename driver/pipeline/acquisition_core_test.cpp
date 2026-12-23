@@ -22,11 +22,12 @@ namespace driver::pipeline {
 /// and NIL from one that has control.
 TEST(SynnaxWriter, CommitReportsALackOfControl) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto [index, data] = create_indexed_pair(*client);
+    const auto data = create_stored_channel(*client);
     SynnaxWriterFactory factory(client);
     const auto start = x::telem::Timestamp::now();
     synnax::framer::WriterConfig cfg;
-    cfg.channels = {index.key, data.key};
+    cfg.channels = {data.key};
+    cfg.time_groups = {{data.key}};
     cfg.start = start;
     cfg.err_on_unauthorized = false;
     cfg.authorities = {200};
@@ -39,9 +40,9 @@ TEST(SynnaxWriter, CommitReportsALackOfControl) {
     cfg.subject = {.key = "low", .name = "low"};
     auto low = ASSERT_NIL_P(factory.open_writer(cfg, nullptr));
     ASSERT_NE(low, nullptr);
-    x::telem::Frame fr(2);
-    fr.emplace(index.key, x::telem::Series(start));
+    x::telem::Frame fr(1);
     fr.emplace(data.key, x::telem::Series(1.5f));
+    fr.emplace_time(0, x::telem::Series(start));
     ASSERT_NIL(low->write(fr));
     ASSERT_OCCURRED_AS(low->commit(), x::errors::UNAUTHORIZED);
     ASSERT_NIL(high->write(fr));
