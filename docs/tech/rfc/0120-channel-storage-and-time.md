@@ -1134,11 +1134,13 @@ field of its typed device in a new schema version:
    lacks and updates the device bindings in the same transaction, for every integration
    whose tasks make channels: NI, LabJack, OPC UA, EtherCAT, Modbus, HTTP, Kafka, MQTT,
    RTSP, CAN, serial, TCP, UDP, and WebSocket. No client builds channel names or device
-   bindings after that. An injected proposer per integration gives names (the port) and
-   a folder named after the device. The folder sits at the root of the device's owner:
-   the top of the channel tree for a Core-wide device, and the project's root once
-   projects own channels. A folder name that is taken there gets a number (`mod1_2`), so
-   two devices with one name get two folders.
+   bindings after that. The save reads and writes the device inside its transaction, and
+   Gorp runs one write transaction at a time (`gorp/gorp.go`), so two saves on one
+   device keep the bindings of both. An injected proposer per integration gives names
+   (the port) and a folder named after the device. The folder sits at the root of the
+   device's owner: the top of the channel tree for a Core-wide device, and the project's
+   root once projects own channels. A folder name that is taken there gets a number
+   (`mod1_2`), so two devices with one name get two folders.
 4. **Names and paths**: A device name follows the channel name rule of RFC 0119 and is
    unique across device types within a project's path space: the project's own devices
    and the Core-wide ones. Two projects may each hold a device named `mod1`, and a
