@@ -11,6 +11,7 @@ package channel_test
 
 import (
 	"context"
+	"fmt"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -166,6 +167,7 @@ var _ = Describe("RetireIndexes", func() {
 		cfg    channel.ServiceConfig
 		svc    *channel.Service
 		folder group.Key
+		groups *group.Service
 		// index times data, which holds samples. empty times bare, and neither has any.
 		index, data, empty, bare channel.Channel
 	)
@@ -212,7 +214,6 @@ var _ = Describe("RetireIndexes", func() {
 
 	BeforeEach(func(ctx SpecContext) {
 		node = testutil.NewNode(ctx)
-		var groups *group.Service
 		cfg, groups = serviceConfig(ctx, node, node.DB)
 		svc = open(ctx)
 		DeferCleanup(func() { Expect(svc.Close()).To(Succeed()) })
@@ -354,6 +355,85 @@ var _ = Describe("RetireIndexes", func() {
 		Entry("a name that a channel can have", "daq_time", "daq_time", false),
 		Entry("the reserved name", "time", "time_2", false),
 		Entry("a name that a stopped program uses", "daq_time", "daq_time_2", true),
+	)
+
+	DescribeTable(
+		"Should give no channel a name that another one leaves",
+		func(
+			ctx SpecContext,
+			first, second string,
+			pairs int,
+			goes, stops bool,
+			want ...string,
+		) {
+			var (
+				keys = make(channel.Keys, 0, 2*pairs)
+				got  = make(channel.Keys, 0, 2*pairs)
+				kept = make(map[channel.Key]channel.Key)
+				gone = make(set.Set[channel.Key])
+			)
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				w := svc.NewWriter(tx)
+				for i := range pairs {
+					g := group.Group{
+						Name: fmt.Sprintf("pair_%d", i), Scope: resource.TypeChannel,
+					}
+					if err := groups.NewWriter(tx).Create(ctx, &g); err != nil {
+						return err
+					}
+					in := &g.Key
+					if pairs == 1 {
+						in = nil
+					}
+					for j, name := range []string{first, second} {
+						ch := channel.Channel{
+							Name: fmt.Sprintf("clock_%d", j), Group: in,
+							DataType: telem.TimestampT, IsIndex: true,
+						}
+						if err := w.Create(ctx, &ch); err != nil {
+							return err
+						}
+						// A v0.62 store can hold a name that a create now refuses.
+						ch.Name = name
+						if err := gorp.WrapWriter[channel.Key, *channel.Channel](tx).
+							Set(ctx, &ch); err != nil {
+							return err
+						}
+						if stops || j == 1 {
+							gone.Add(ch.Key())
+						}
+						if !goes {
+							got = append(got, ch.Key())
+							continue
+						}
+						to := channel.Channel{
+							Name: fmt.Sprintf("stands_in_%d", j), Group: in,
+							DataType: telem.TimestampT, Virtual: true,
+						}
+						if err := w.Create(ctx, &to); err != nil {
+							return err
+						}
+						keys, kept[ch.Key()] = append(keys, ch.Key()), to.Key()
+						got = append(got, to.Key())
+					}
+				}
+				return w.RetireIndexes(ctx, keys, kept, nil, gone)
+			})).To(Succeed())
+			for i, key := range got {
+				var ch channel.Channel
+				Expect(svc.NewRetrieve().Where(channel.MatchKeys(key)).Entry(&ch).
+					Exec(ctx, node.DB)).To(Succeed())
+				Expect(ch.Name).To(Equal(want[i%2]))
+			}
+		},
+		// One pair can pass by chance, since the order of a set is random.
+		Entry("two that stay",
+			"clock", "clock_2", 8, false, true, "clock_3", "clock_2_2"),
+		Entry("two that go",
+			"clock", "clock_2", 8, true, true, "clock_3", "clock_2_2"),
+		// The name time is reserved only outside a folder.
+		Entry("a reserved name that goes",
+			"time", "time_2", 1, true, false, "time_3", "time_2_2"),
 	)
 
 	It("Should give an index that stays FreeName when a program must not find it", func(
