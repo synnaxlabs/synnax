@@ -300,9 +300,10 @@ of its §3, and the "no live data" line of `docs/agents/ux/shell.md`.
 `client/ts/src/framer/cache/spans/spans.bench.ts` pins the fold beside the benches of
 the other limits. Specs pin the read counts, because those do not depend on the machine.
 
-The build of Phase 1 measured the first three on 2026-12-23: 0.3 to 0.5 MB, 0.7 to 1.9 s
-with the file cache warm and other work on the Mac, and 39 kB. The memory limit was 10
-kB before the build, which was too low: the points and their stamps alone take 6 kB.
+The build of Phase 1 measured these on 2026-12-23, on a Mac busy with other work: 0.3 to
+0.5 MB, 0.7 to 1.9 s with the file cache warm, 1.9 ms a frame, and 39 kB. The memory
+limit was 10 kB before the build, which was too low: the points and their stamps alone
+take 6 kB.
 
 ## 4 What this RFC does not cover
 

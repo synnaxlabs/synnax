@@ -176,28 +176,23 @@ const place = (
 const countOf = (width: number): number =>
   COUNTS.find((c) => c * POINT_WIDTH >= width) ?? COUNTS[COUNTS.length - 1];
 
-// medianOf sorts values in place.
-const medianOf = (values: Float64Array): number =>
-  values.length === 0 ? 0 : values.sort()[values.length >> 1];
+// usualOf returns the median of a distance between neighbor points.
+const usualOf = (points: Point[], distance: (a: Point, b: Point) => number): number => {
+  if (points.length < 2) return 0;
+  const values = new Float64Array(points.length - 1);
+  for (let i = 0; i < values.length; i++)
+    values[i] = distance(points[i], points[i + 1]);
+  return values.sort()[values.length >> 1];
+};
 
 // noiseOf returns the usual distance between the samples of neighbor points.
 const noiseOf = (points: Point[]): number =>
-  medianOf(
-    Float64Array.from({ length: Math.max(0, points.length - 1) }, (_, i) => {
-      const [a, b] = [points[i], points[i + 1]];
-      return Math.max(a.high, b.high) - Math.min(a.low, b.low);
-    }),
-  );
+  usualOf(points, (a, b) => Math.max(a.high, b.high) - Math.min(a.low, b.low));
 
 // gapOf returns the time with no samples that breaks a line whose points cover span
 // each.
 const gapOf = (points: Point[], span: number): number => {
-  const usual = medianOf(
-    Float64Array.from(
-      { length: Math.max(0, points.length - 1) },
-      (_, i) => points[i + 1].t - points[i].t,
-    ),
-  );
+  const usual = usualOf(points, (a, b) => b.t - a.t);
   return usual > span * 1.5 ? usual * SLOW_GAP : span * GAP_POINTS;
 };
 
