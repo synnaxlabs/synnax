@@ -700,6 +700,32 @@ var _ = Describe("Validation Rules", func() {
 	)
 
 	It(
+		"Should bind a generic struct's type arguments in a struct default",
+		func() {
+			source := `
+			@ts output "out"
+
+			Level enum {
+				low  = "low"
+				high = "high"
+			}
+
+			Box struct<T> {
+				value T
+			}
+
+			Item struct {
+				b Box<Level> = { value = high }
+			}
+		`
+			resp := MustGenerate(source, "item", loader, p)
+			Expect(MustContentOf(resp, "types.gen.ts")).To(
+				ContainSubstring(`b: boxZ(levelZ).prefault({ value: "high" }),`),
+			)
+		},
+	)
+
+	It(
 		"Should emit .prefault() for a struct override in an extending input struct, not .partial()",
 		func() {
 			source := `
@@ -1161,9 +1187,9 @@ var _ = Describe("Validation Rules", func() {
 		resp := MustGenerate(source, "range", loader, p)
 		ExpectContent(resp, "types.gen.ts").ToContain(
 			`.refine((v) => v.lower < v.upper, { path: ["lower"], `+
-				`message: "must be less than upper" })`,
+				`error: "must be less than upper" })`,
 			`.refine((v) => v.lower < v.upper, { path: ["lower"], `+
-				`message: "lower must be below upper" })`,
+				`error: "lower must be below upper" })`,
 		)
 	})
 
@@ -1204,7 +1230,7 @@ var _ = Describe("Validation Rules", func() {
 		ExpectContent(resp, "types.gen.ts").ToContain(
 			`.refine((v) => v.streamRate <= 0 || Math.floor(v.sampleRate / v.streamRate) * `+
 				`Math.max(v.channels.filter((c) => !c.disabled).length, 1) <= 100, `+
-				`{ path: ["sampleRate"], message: "must be at most 100 times the stream `+
+				`{ path: ["sampleRate"], error: "must be at most 100 times the stream `+
 				`rate, divided by the number of channels that are not disabled, or by 1 `+
 				`when there are none" })`,
 			`Math.max(v.channels.filter((c) => c.enabled).length, 1) <= 100`,

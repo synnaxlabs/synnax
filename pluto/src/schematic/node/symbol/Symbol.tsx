@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
+import type { channel, schematic } from "@synnaxlabs/client";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { dimensions, direction } from "@synnaxlabs/x";
 import { type ReactElement, type RefCallback, useState } from "react";
@@ -16,6 +16,8 @@ import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { CSS } from "@/css";
 import { useFittedCoils } from "@/schematic/assembly/coilHosts";
+import { Flow } from "@/schematic/flow";
+import { Lens } from "@/schematic/lens";
 import { labelInside, scalable } from "@/schematic/node/builtins";
 import { Control } from "@/schematic/node/common/control";
 import { Custom } from "@/schematic/node/common/custom";
@@ -30,6 +32,8 @@ import { Toggle } from "@/schematic/node/common/toggle";
 import type { NodeProps, PreviewProps } from "@/schematic/node/spec";
 import { bind } from "@/schematic/node/symbol/bind";
 import { Prompt, type Request, type Sendable } from "@/schematic/node/symbol/Prompt";
+import { Readout } from "@/schematic/node/symbol/Readout";
+import { readoutShown, readoutState } from "@/schematic/node/symbol/readoutState";
 import {
   resolveBuiltin,
   type Resolved,
@@ -77,6 +81,13 @@ const placeAt = (
     ),
     inset: { left: 0, top: 0, right: 0, bottom: 0 },
   };
+};
+
+// layoutOf names what places the items beside a drawing while its node keeps its size.
+const layoutOf = (placement: Custom.Placement | null): string => {
+  if (placement == null) return "";
+  const { top, right, bottom, left } = placement.inset;
+  return `${top} ${right} ${bottom} ${left}`;
 };
 
 interface DrawnProps
@@ -164,6 +175,77 @@ const Drawn = ({
   );
 };
 
+interface ReadoutOf extends schematic.FormatConfig {
+  channel: channel.Key;
+  /** state is the state that the readout shows, with the node's bindings. */
+  state: schematic.symbol.State;
+}
+
+// readoutOf returns what the readout of a symbol shows. It is undefined when the
+// readout hides, and for a state that reads no channel, which has no feedback to show.
+// It binds the states itself, because the node's bound symbol is a new object for each
+// reading, and the readout must not render for one.
+const readoutOf = (
+  resolved: Resolved,
+  { readout, states }: Pick<Config, "readout" | "states">,
+): ReadoutOf | undefined => {
+  const own = readoutState(resolved.spec, resolved.builtin, states);
+  if (own == null || !readoutShown(own, readout)) return undefined;
+  const state = bindStates(resolved, states).spec?.states.find(
+    (s) => s.key === own.key,
+  );
+  const binding = states.find((b) => b.key === own.key);
+  if (state == null || binding?.source?.type !== "channel") return undefined;
+  const { source, units, precision, notation } = binding;
+  if (source.key == null) return undefined;
+  const percent =
+    state.type === "number" && state.bounds.lower === 0 && state.bounds.upper === 100;
+  return {
+    state,
+    channel: source.key,
+    units: units ?? (percent ? "%" : undefined),
+    precision,
+    notation,
+  };
+};
+
+// MOVES is the least part of its range that a position leaves its lower bound by before
+// the symbol is active, so a noisy sensor never makes it so.
+const MOVES = 0.02;
+
+/**
+ * @returns whether a state that has a value is off its rest, such as an open valve or a
+ * pump that is on. A rate never says that a pump is on, and a number on a symbol that
+ * takes no command is a measurement.
+ */
+const isActive = (
+  { states, commands }: schematic.symbol.Spec,
+  drawing: schematic.symbol.Spec,
+  { value, missing }: Pick<Reads, "value" | "missing">,
+): boolean =>
+  states.some((state) => {
+    if (!value.has(state.key) || missing.has(state.key)) return false;
+    const v = Custom.matched(state, value);
+    if (state.type === "enumeration") {
+      const own = drawing.states.find(({ key }) => key === state.key);
+      return own?.type === "enumeration" && v !== Custom.restOf(state, own);
+    }
+    if (state.key === Flow.RATE.key || commands.length === 0) return false;
+    const { lower, upper } = state.bounds;
+    return Math.abs(v - lower) > MOVES * Math.abs(upper - lower);
+  });
+
+// isReading says whether the symbol measures a number, also while its readout hides.
+const isReading = (
+  spec: schematic.symbol.Spec,
+  bindings: Pick<schematic.StateBinding, "key" | "source">[],
+): boolean =>
+  spec.states.some(({ type, key }) => {
+    if (type !== "number") return false;
+    const source = bindings.find((b) => b.key === key)?.source;
+    return source?.type === "channel" && source.key != null;
+  });
+
 interface Reads {
   /** value holds the value of each state that has one, by its key. */
   value: ReadonlyMap<string, number>;
@@ -228,12 +310,15 @@ const resolveClick = (
 
 export const Node = ({
   nodeKey,
+  name,
+  onNameChange,
   config,
   selected,
   onConfigChange,
 }: NodeProps<Config>): ReactElement => {
   const {
     label,
+    places,
     orientation,
     mirrored,
     scale,
@@ -247,6 +332,7 @@ export const Node = ({
   const resolved = useResolved(config.spec, tubes, scale, config);
   const size = Primitive.resolveScale(scale);
   const placed = placeAt(resolved, size, config);
+  const layout = layoutOf(placed);
   const place = (ratio: number): Custom.Placement | null => {
     if (ratio === 1) return placed;
     const next = size * ratio;
@@ -257,6 +343,7 @@ export const Node = ({
     return placeAt(drawing, next, config);
   };
   const bound = bindStates(resolved, states);
+  const readout = readoutOf(resolved, config);
   const commandChannels =
     bound.spec == null ? [] : bind.commandChannels(bound.spec, states, config.commands);
   const { readings, set } = SymbolNode.use({
@@ -300,6 +387,18 @@ export const Node = ({
     if (click != null) partClicks[interaction.part] = click;
   }
   const unmatched = Custom.useUnmatched(bound.spec, value);
+  const staleIndicated = bind.stale(states, readings);
+  const unknown = missing.size > 0 || unmatched;
+  Lens.useReport(nodeKey, {
+    active:
+      bound.spec != null &&
+      resolved.spec != null &&
+      isActive(bound.spec, resolved.spec, { value, missing }),
+    control: commandChannels.length > 0 && !config.disabled,
+    reading: bound.spec != null && isReading(bound.spec, states),
+    lost: deleted || staleIndicated || unknown,
+  });
+  const { name: entryName, names } = Custom.useEntryNames(readout?.state, value);
   const fitted = useFittedCoils().has(nodeKey);
   const scaleResize = Grid.useScaleResize(config, onConfigChange);
   const minimum = NodeForm.minimumScale(config);
@@ -309,7 +408,10 @@ export const Node = ({
       editable={selected}
       nodeKey={nodeKey}
       orientation={orientation}
+      mirrored={mirrored}
       onRotate={onConfigChange}
+      places={places}
+      onPlacesChange={onConfigChange}
       place={place}
       minHeight={
         minimum == null || placed == null
@@ -319,17 +421,33 @@ export const Node = ({
       allowCenter={inside}
       {...(scalable(config, fitted) ? scaleResize : {})}
     >
-      <Label.Label config={label} onChange={onConfigChange} />
+      <Label.Label
+        config={label}
+        name={name}
+        onChange={onConfigChange}
+        onNameChange={onNameChange}
+        location={inside ? "center" : "top"}
+      />
+      {readout != null && (
+        <Readout
+          nodeKey={nodeKey}
+          orientation={orientation}
+          channel={readout.channel}
+          name={readout.state.type === "enumeration" ? entryName : null}
+          names={readout.state.type === "enumeration" ? names : undefined}
+          units={readout.units}
+          range={readout.state.type === "number" ? readout.state.bounds : undefined}
+          precision={readout.precision}
+          notation={readout.notation}
+          layout={layout}
+        />
+      )}
       <Control.State
         config={config.control ?? DEFAULT_CONTROL}
         channels={commandChannels}
         deleted={deleted}
-        onChange={onConfigChange}
       />
-      <Indicator.Slot
-        stale={bind.stale(states, readings)}
-        unknown={missing.size > 0 || unmatched}
-      />
+      <Indicator.Corner stale={staleIndicated} unknown={unknown} />
       {deleted && <Deleted.Item />}
       <Drawn
         {...bound}

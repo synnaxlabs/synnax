@@ -10,7 +10,7 @@
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
 from synnax import resource
@@ -23,21 +23,22 @@ from synnax.auth.password.types_gen import Key, Password
 from synnax.auth.types_gen import Session
 from synnax.exceptions import AuthError, NotFoundError, ValidationError
 from synnax.util import DispatchRequest
+from x.sensitive import SensitiveModel
 
 
-class _CreateRequest(SetUsernamePayload):
+class _CreateRequest(SensitiveModel, SetUsernamePayload):
     subject: resource.ID | None = None
-    password: str
+    password: str = Field(repr=False)
 
 
-class _SetRequest(BaseModel):
+class _SetRequest(SensitiveModel):
     subject: resource.ID | None = None
-    password: str
-    current_password: str | None = None
+    password: str = Field(repr=False)
+    current_password: str | None = Field(default=None, repr=False)
 
 
-class _SetResponse(BaseModel):
-    token: str
+class _SetResponse(SensitiveModel):
+    token: str = Field(repr=False)
     session: Session | None = None
 
 
@@ -108,8 +109,9 @@ class Client:
         :raises NotFoundError: if the subject does not exist.
         :raises ValidationError: if the password is empty.
         :raises ValidationError: if the username breaks the username rule of the Core.
-        :raises pydantic.ValidationError: if the username is empty or has more than 64
-            characters.
+        :raises pydantic.ValidationError: if the username is empty, has more than 64
+            characters, or holds a space, a control character, or an invisible
+            character.
         """
         self._client.send(
             _CREATE_ENDPOINT,
@@ -189,8 +191,9 @@ class Client:
         :raises AuthError: if another user holds the username.
         :raises AccessDenied: if the caller may not retrieve or update the subject.
         :raises ValidationError: if the username breaks the username rule of the Core.
-        :raises pydantic.ValidationError: if the username is empty or has more than 64
-            characters.
+        :raises pydantic.ValidationError: if the username is empty, has more than 64
+            characters, or holds a space, a control character, or an invisible
+            character.
         """
         passwords = self.retrieve(subjects=[subject])
         if len(passwords) == 0:

@@ -169,13 +169,51 @@ int32_t synnax_writer_options_set_auto_index_persist_interval(
     });
 }
 
-int32_t synnax_writer_options_set_auto_index(
+int32_t synnax_writer_options_set_time_groups(
     SynnaxWriterOptions *options,
-    const int32_t auto_index,
+    const uint32_t *channels,
+    const uint32_t *group_sizes,
+    const size_t group_count,
     SynnaxError *err
 ) {
     return set_option(options, err, [&](SynnaxWriterOptions &o) {
-        o.config.auto_index = auto_index != 0;
+        if (group_sizes == nullptr && group_count > 0)
+            return validation_err(err, "null group_sizes with a nonzero group_count");
+        size_t total = 0;
+        for (size_t i = 0; i < group_count; i++)
+            total += group_sizes[i];
+        if (channels == nullptr && total > 0)
+            return validation_err(err, "null channels with groups that hold channels");
+        std::vector<std::vector<synnax::channel::Key>> groups;
+        groups.reserve(group_count);
+        const auto *next = channels;
+        for (size_t i = 0; i < group_count; i++) {
+            groups.emplace_back(next, next + group_sizes[i]);
+            next += group_sizes[i];
+        }
+        o.config.time_groups = std::move(groups);
+        return CODE_OK;
+    });
+}
+
+int32_t synnax_writer_options_set_time_of(
+    SynnaxWriterOptions *options,
+    const uint32_t time_of,
+    SynnaxError *err
+) {
+    return set_option(options, err, [&](SynnaxWriterOptions &o) {
+        o.config.time_of = time_of;
+        return CODE_OK;
+    });
+}
+
+int32_t synnax_writer_options_set_arrival_timed(
+    SynnaxWriterOptions *options,
+    const int32_t arrival_timed,
+    SynnaxError *err
+) {
+    return set_option(options, err, [&](SynnaxWriterOptions &o) {
+        o.config.arrival_timed = arrival_timed != 0;
         return CODE_OK;
     });
 }
@@ -210,7 +248,7 @@ int32_t synnax_writer_open(
 
 int32_t synnax_writer_write(
     SynnaxWriter *writer,
-    const uint32_t index_channel,
+    const uint32_t group,
     const int64_t *timestamps,
     const uint32_t *channels,
     const size_t channel_count,
@@ -236,11 +274,10 @@ int32_t synnax_writer_write(
                     std::to_string(channel_count * sample_count * dt.density()) +
                     " (channel_count * sample_count * density)"
             );
-        const bool has_index = index_channel != 0 && timestamps != nullptr;
-        x::telem::Frame frame(channel_count + (has_index ? 1 : 0));
-        if (has_index)
-            frame.emplace(
-                index_channel,
+        x::telem::Frame frame(channel_count);
+        if (timestamps != nullptr)
+            frame.emplace_time(
+                group,
                 x::telem::Series(timestamps, sample_count, x::telem::TIMESTAMP_T)
             );
         const auto *bytes = static_cast<const uint8_t *>(data);
@@ -270,7 +307,7 @@ int32_t synnax_writer_write(
 
 int32_t synnax_writer_write_strings(
     SynnaxWriter *writer,
-    const uint32_t index_channel,
+    const uint32_t group,
     const int64_t *timestamps,
     const uint32_t *channels,
     const size_t channel_count,
@@ -283,11 +320,10 @@ int32_t synnax_writer_write_strings(
     if (writer == nullptr || channels == nullptr || data == nullptr)
         return validation_err(err, "null writer, channels, or data");
     try {
-        const bool has_index = index_channel != 0 && timestamps != nullptr;
-        x::telem::Frame frame(channel_count + (has_index ? 1 : 0));
-        if (has_index)
-            frame.emplace(
-                index_channel,
+        x::telem::Frame frame(channel_count);
+        if (timestamps != nullptr)
+            frame.emplace_time(
+                group,
                 x::telem::Series(timestamps, sample_count, x::telem::TIMESTAMP_T)
             );
         // data is channel_count*sample_count records, channel-major (channel 0's

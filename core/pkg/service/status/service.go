@@ -13,6 +13,7 @@ package status
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"strings"
 	"uuid"
@@ -24,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status/versions"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/observe"
@@ -149,7 +151,7 @@ func (s *Service) ResolveKeyOrName(
 		return nil, err
 	}
 	var matches []Status[any]
-	if err = s.NewRetrieve[any]().
+	if err := s.NewRetrieve[any]().
 		Where(MatchNames[any](keyOrName)).
 		Entries(&matches).
 		Exec(ctx, snap); err != nil {
@@ -203,7 +205,7 @@ func (s *Service) SetByKeyOrName(
 	if !Variant(variant).IsValid() {
 		return "", false, errors.Wrap(validate.ErrValidation, "invalid status variant")
 	}
-	if err = s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+	if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		matches, err := s.ResolveKeyOrName(ctx, tx, keyOrName)
 		if err != nil {
 			return err
@@ -278,7 +280,8 @@ func (s *Service) NewRetrieve[D any]() Retrieve[D] {
 }
 
 // Join returns the status that each resource in ids owns, in the same order. A resource
-// that owns no status gets nil.
+// that owns no status gets nil. A status that was set with no details gets the schema
+// defaults of D.
 func (s *Service) Join[D any](
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -293,6 +296,10 @@ func (s *Service) Join[D any](
 	}
 	byOwner := make(map[resource.ID]*Status[D], len(statuses))
 	for i := range statuses {
+		if d := &statuses[i].Details; reflect.ValueOf(d).Elem().IsZero() {
+			defaults.Prefill(d)
+			defaults.FillGroups(d)
+		}
 		if owner := statuses[i].Owner; owner != nil {
 			byOwner[*owner] = &statuses[i]
 		}

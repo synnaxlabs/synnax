@@ -7,11 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import sys
 from pathlib import Path
 
 import pytest
+from scripts_common import stub_env, write_stubs
 
 from agent.drain import System, drain
 
@@ -82,12 +82,10 @@ class TestSystemctl:
     def test_should_list_stop_and_power_off(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        fake = tmp_path / "systemctl"
-        fake.write_text(FAKE_SYSTEMCTL)
-        fake.chmod(0o755)
+        bin_dir = write_stubs(tmp_path, {"systemctl": FAKE_SYSTEMCTL})
         log = tmp_path / "log"
         monkeypatch.setenv("LOG", str(log))
-        monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+        monkeypatch.setenv("PATH", stub_env(bin_dir)["PATH"])
         system = System(proc=tmp_path)
         assert system.units() == {UNIT.format(1)}
         system.stop(UNIT.format(1))

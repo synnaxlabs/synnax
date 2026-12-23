@@ -63,10 +63,15 @@ class TestSubject:
         assert s.key == "test-key"
         assert s.name == "Test"
         assert s.group == 0
+        assert not s.person
 
     def test_with_group(self) -> None:
         s = Subject(key="k", name="n", group=42)
         assert s.group == 42
+
+    def test_with_person(self) -> None:
+        s = Subject(key="k", name="n", person=True)
+        assert s.person
 
     def test_empty_name(self) -> None:
         with pytest.raises(ValidationError):

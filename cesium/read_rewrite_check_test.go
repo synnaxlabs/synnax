@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -110,16 +111,15 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					idx, a, b := GenerateChannelKey(), GenerateChannelKey(),
 						GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a, b}
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
+					types := testutil.Types(
+						testutil.Channel{
 							Key:      idx,
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
-						cesium.Channel{Key: a, Index: idx, DataType: telem.Int64T},
-						cesium.Channel{Key: b, Index: idx, DataType: telem.Int64T},
-					)).To(Succeed())
+						testutil.Channel{Key: a, Index: idx, DataType: telem.Int64T},
+						testutil.Channel{Key: b, Index: idx, DataType: telem.Int64T},
+					)
 					values := func(n int, base int64) []int64 {
 						v := make([]int64, n)
 						for i := range v {
@@ -138,6 +138,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 							Channels: keys,
 							Clock:    idx,
 							Start:    stamps[0],
+							Types:    types,
 						}))
 						MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 							telem.NewSeries(stamps),
@@ -179,6 +180,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					Expect(db.DeleteTimeRange(
 						ctx,
 						keys,
+						nil,
 						(10 * telem.SecondTS).Range(20*telem.SecondTS),
 					)).To(Succeed())
 					write(500*telem.Millisecond, 21, 1000)
@@ -287,20 +289,17 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					"a read on the pointer log with no clock",
 					untimed,
 					false,
-					cesium.WithPointerLog(),
 				),
 				Entry(
 					"a read on the pointer log that holds the stamps of each channel",
 					timed,
 					false,
-					cesium.WithPointerLog(),
 				),
 				Entry(
 					"a read on the pointer log that holds the stamps of each channel, "+
 						"held in its first read of the clock",
 					timed,
 					true,
-					cesium.WithPointerLog(),
 				),
 			)
 
@@ -312,7 +311,14 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					db := mustOpenDBOnFS(ctx, makeFS())
 					idx, a := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a}
-					createWithIndex(ctx, db, idx, a, telem.Int64T)
+					types := testutil.Types(
+						testutil.Channel{
+							Key:      idx,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						testutil.Channel{Key: a, Index: idx, DataType: telem.Int64T},
+					)
 					// write writes one domain with a sample at each second from first
 					// to last, with the value base at first and one more at each
 					// second after it.
@@ -328,6 +334,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 							Channels: keys,
 							Clock:    idx,
 							Start:    stamps[0],
+							Types:    types,
 						}))
 						MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 							telem.NewSeries(stamps),
@@ -392,6 +399,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					Expect(db.DeleteTimeRange(
 						ctx,
 						keys,
+						nil,
 						telem.NewRangeSeconds(old, old+10),
 					)).To(Succeed())
 					write(10, 29, 100)
@@ -462,14 +470,21 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 			}
 			ms := func(m int64) telem.TimeStamp { return telem.TimeStamp(m) * telem.MillisecondTS }
 			DescribeTable(
-				"Should give the rest of the old domain, then the data past its end, "+
-					"each instant once and in time order, with no error, when a delete "+
-					"and a rewrite replace the domain that a chunk read stopped inside",
+				"Should give the data that a delete and a rewrite leave past the "+
+					"position of a chunk read, each instant once and in time order, with "+
+					"no error, when they replace the domain that the read stopped inside",
 				func(ctx SpecContext, writes []rewrite, want []int64) {
 					db := mustOpenDBOnFS(ctx, makeFS())
 					idx, a := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, a}
-					createWithIndex(ctx, db, idx, a, telem.Int64T)
+					types := testutil.Types(
+						testutil.Channel{
+							Key:      idx,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						testutil.Channel{Key: a, Index: idx, DataType: telem.Int64T},
+					)
 					write := func(r rewrite) {
 						GinkgoHelper()
 						var (
@@ -484,6 +499,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 							Channels: keys,
 							Clock:    idx,
 							Start:    stamps[0],
+							Types:    types,
 						}))
 						MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 							telem.NewSeries(stamps),
@@ -520,6 +536,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					Expect(db.DeleteTimeRange(
 						ctx,
 						keys,
+						nil,
 						(10 * telem.SecondTS).Range(20*telem.SecondTS),
 					)).To(Succeed())
 					for _, r := range writes {
@@ -539,15 +556,15 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					"when the rewrite has fewer stamps before the position of the read",
 					[]rewrite{{version: 1, first: 10_000, last: 28_000, step: 2_000}},
 					[]int64{
-						15_000, 16_000, 17_000, 18_000, 19_000,
-						1_020_000, 1_022_000, 1_024_000, 1_026_000, 1_028_000,
+						1_016_000, 1_018_000, 1_020_000, 1_022_000, 1_024_000,
+						1_026_000, 1_028_000,
 					},
 				),
 				Entry(
 					"when the rewrite starts after the domain started",
 					[]rewrite{{version: 1, first: 12_000, last: 29_000, step: 1_000}},
 					[]int64{
-						15_000, 16_000, 17_000, 18_000, 19_000,
+						1_015_000, 1_016_000, 1_017_000, 1_018_000, 1_019_000,
 						1_020_000, 1_021_000, 1_022_000, 1_023_000, 1_024_000,
 						1_025_000, 1_026_000, 1_027_000, 1_028_000, 1_029_000,
 					},
@@ -555,21 +572,26 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 				Entry(
 					"when the delete has no rewrite, and a later domain follows",
 					[]rewrite{{first: 30_000, last: 34_000, step: 1_000}},
-					[]int64{
-						15_000, 16_000, 17_000, 18_000, 19_000,
-						30_000, 31_000, 32_000, 33_000, 34_000,
-					},
+					[]int64{30_000, 31_000, 32_000, 33_000, 34_000},
 				),
 			)
 
-			It("Should give the rest of the old domain once, in time order, with no "+
-				"error, when a delete and a rewrite with the same stamps and shorter "+
-				"strings replace the domain that a chunk read stopped inside",
+			It("Should give the rewritten data past the position of the read once, in "+
+				"time order, with no error, when a delete and a rewrite with the same "+
+				"stamps and shorter strings replace the domain that a chunk read "+
+				"stopped inside",
 				func(ctx SpecContext) {
 					db := mustOpenDBOnFS(ctx, makeFS())
 					idx, str := GenerateChannelKey(), GenerateChannelKey()
 					keys := []cesium.ChannelKey{idx, str}
-					createWithIndex(ctx, db, idx, str, telem.StringT)
+					types := testutil.Types(
+						testutil.Channel{
+							Key:      idx,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						},
+						testutil.Channel{Key: str, Index: idx, DataType: telem.StringT},
+					)
 					// write writes one domain at 10 s to 19 s. Each value is "v",
 					// the version, pad underscores, "@", and the milliseconds of its
 					// stamp.
@@ -588,6 +610,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 							Channels: keys,
 							Clock:    idx,
 							Start:    stamps[0],
+							Types:    types,
 						}))
 						MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 							telem.NewSeries(stamps),
@@ -620,6 +643,7 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					Expect(db.DeleteTimeRange(
 						ctx,
 						keys,
+						nil,
 						(10 * telem.SecondTS).Range(20*telem.SecondTS),
 					)).To(Succeed())
 					write(1, 0)
@@ -630,8 +654,8 @@ var _ = Describe("Check: a read that a delete and a rewrite race", func() {
 					}
 					Expect(iter.Error()).To(Succeed())
 					Expect(after).To(Equal([]string{
-						"v0@14000", "v0@15000", "v0@16000",
-						"v0@17000", "v0@18000", "v0@19000",
+						"v1@14000", "v1@15000", "v1@16000",
+						"v1@17000", "v1@18000", "v1@19000",
 					}))
 				},
 			)

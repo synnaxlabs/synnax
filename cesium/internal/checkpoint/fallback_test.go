@@ -18,6 +18,8 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
+	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -57,7 +59,12 @@ var _ = Describe("Cleanup after fallback", func() {
 	load := func(g uint64) *checkpoint.Index {
 		GinkgoHelper()
 		h, s := MustSucceed2(checkpoint.Read(fs, g))
-		return MustSucceed(checkpoint.LoadParts(fs, h, s))
+		return checkpoint.NewIndex(h, s)
+	}
+	// cut returns the state after a delete of segment 2, with the kill that log 4
+	// holds.
+	cut := func() *state.Snapshot {
+		return withKills(withSealed(sealed(1, 10)), 4, 2)
 	}
 	BeforeEach(func() {
 		fs = newOpFS(xfs.NewMem())
@@ -76,11 +83,12 @@ var _ = Describe("Cleanup after fallback", func() {
 		}
 		c := MustSucceed(checkpoint.New(cfg))
 		c.Head(4, withSealed(sealed(1, 10), sealed(2, 20)))
-		c.Head(5, withSealed(sealed(1, 10)))
+		c.Head(5, cut())
 		start(c)()
 		Expect(failures.errs).To(BeEmpty())
 		Expect(fs.Exists(second)).To(BeTrue())
 
+		fs.flipped = checkpoint.Name(5)
 		fs.Flip(0, 2)
 		Expect(checkpoint.Read(fs, 5)).Error().To(MatchError(place.ErrCorrupt))
 		cfg.Live, cfg.Parts = 4, load(4)
@@ -95,18 +103,35 @@ var _ = Describe("Cleanup after fallback", func() {
 	It("Should reserve the skipped part until its head leaves the root", func() {
 		fs.Flip(0, 2)
 		c := MustSucceed(checkpoint.New(cfg))
-		c.Head(6, withSealed(sealed(1, 10)))
+		c.Head(6, cut())
 		start(c)()
 		Expect(failures.errs).To(BeEmpty())
 		Expect(fs.Exists(third)).To(BeTrue())
 		load(4)
 		load(5)
 		cfg.Live, cfg.Parts = 6, load(6)
+		var dropped []uint64
+		cfg.OnParted = func(
+			_ uint64,
+			_ []state.Tag,
+			_ []state.PartRange,
+			_ []state.Part,
+			_ []state.Kill,
+			ids []uint64,
+		) {
+			dropped = append(dropped, ids...)
+		}
 		c = MustSucceed(checkpoint.New(cfg))
-		c.Head(7, withSealed(sealed(1, 10)))
+		Expect(dropped).To(BeEmpty())
+		c.Head(7, cut())
 		start(c)()
 		Expect(failures.errs).To(BeEmpty())
 		Expect(fs.Exists(checkpoint.Name(5))).To(BeFalse())
+		Expect(dropped).To(Equal([]uint64{2}))
+		for _, id := range dropped {
+			Expect(fs.Remove(checkpoint.PartName(id))).To(Succeed())
+		}
+		Expect(fs.SyncDir("")).To(Succeed())
 		Expect(fs.Exists(second)).To(BeFalse())
 		load(6)
 		load(7)
@@ -131,8 +156,8 @@ var _ = Describe("Cleanup after fallback", func() {
 			if n == 1 {
 				c.Prepare(8)
 			}
-			c.Head(6, withSealed(sealed(1, 10)))
-			c.Head(7, withSealed(sealed(1, 10)))
+			c.Head(6, cut())
+			c.Head(7, cut())
 			start(c)()
 			if n == 1 {
 				Expect(prepared.generations).To(Equal([]uint64{8}))
@@ -153,7 +178,7 @@ var _ = Describe("Cleanup after fallback", func() {
 		cfg.FS = &cleanupFS{FS: fs, failedLists: 1}
 		fs.failDir = fs.dirs + 1
 		c := MustSucceed(checkpoint.New(cfg))
-		c.Head(6, withSealed(sealed(1, 10)))
+		c.Head(6, cut())
 		start(c)()
 		Expect(failures.generations).To(Equal([]uint64{4, 4}))
 		Expect(failures.errs[0]).To(MatchError(errRead))
@@ -182,10 +207,11 @@ var _ = Describe("Cleanup after fallback", func() {
 				cfg.FS = &cleanupFS{FS: fs, failedRemove: second}
 			}
 			c := MustSucceed(checkpoint.New(cfg))
-			c.Head(6, withSealed(sealed(1, 10)))
+			c.Head(6, cut())
 			start(c)()
 			Expect(failures.generations).To(Equal([]uint64{4}))
 			Expect(failures.errs[0]).To(MatchError(errSync))
+			Expect(fs.Exists(second)).To(BeFalse())
 			Expect(fs.Exists(third)).To(BeTrue())
 			load(6)
 		},
@@ -193,9 +219,43 @@ var _ = Describe("Cleanup after fallback", func() {
 		Entry("when the directory sync fails", true),
 	)
 
+	It("Should retry only failed startup removals while cover holds a part", func() {
+		Expect(fs.Remove(checkpoint.Name(5))).To(Succeed())
+		part := MustSucceed(fs.Open(third, os.O_CREATE|os.O_RDWR))
+		Expect(part.Close()).To(Succeed())
+		Expect(log.Prepare(fs, 8, logSize)).To(Succeed())
+		f := &cleanupFS{FS: fs, failedRemove: second}
+		cfg.FS = &cleanupFS{FS: f, failedRemove: second}
+		var dropped []uint64
+		cfg.OnParted = func(
+			_ uint64,
+			_ []state.Tag,
+			_ []state.PartRange,
+			_ []state.Part,
+			_ []state.Kill,
+			ids []uint64,
+		) {
+			dropped = append(dropped, ids...)
+		}
+		c := MustSucceed(checkpoint.New(cfg))
+		for g := uint64(6); g <= 8; g++ {
+			c.Head(g, cut())
+		}
+		start(c)()
+		Expect(failures.generations).To(Equal([]uint64{4, 6}))
+		Expect(failures.errs[1]).To(MatchError(errSync))
+		Expect(errors.Is(failures.errs[1], checkpoint.ErrCleanFailed)).To(BeTrue())
+		Expect(fs.Exists(second)).To(BeFalse())
+		Expect(fs.Exists(third)).To(BeFalse())
+		Expect(fs.Exists(checkpoint.PartName(4))).To(BeTrue())
+		Expect(dropped).To(Equal([]uint64{1}))
+		Expect(fs.Exists(partFile)).To(BeTrue())
+		load(8)
+	})
+
 	It("Should reject a two-part switch if only one ID is left", func() {
 		c := MustSucceed(checkpoint.New(cfg))
-		s := withSealed(sealed(1, 10), sealed(3, 30))
+		s := withKills(withSealed(sealed(1, 10), sealed(3, 30)), 4, 2)
 		s.Limits.Parts = math.MaxUint64 - 1
 		c.Head(6, s)
 		before := len(fs.Ops())
@@ -215,8 +275,10 @@ var _ = Describe("Cleanup after fallback", func() {
 			f := MustSucceed(fs.Open(last, os.O_CREATE|os.O_RDWR))
 			Expect(f.Close()).To(Succeed())
 			c := MustSucceed(checkpoint.New(cfg))
-			c.Head(6, withSealed(sealed(1, 10), sealed(2, 20)))
-			c.Head(7, withSealed(sealed(1, 10)))
+			one, two := sealed(1, 10), sealed(2, 20)
+			one.Part, two.Part = 1, 1
+			c.Head(6, withSealed(one, two))
+			c.Head(7, withKills(withSealed(one), 6, 2))
 			start(c)()
 			Expect(failures.generations).To(Equal([]uint64{7}))
 			Expect(failures.errs[0]).To(MatchError(ContainSubstring("part identities")))

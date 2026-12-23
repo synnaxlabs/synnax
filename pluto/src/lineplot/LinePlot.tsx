@@ -168,6 +168,7 @@ export const UNPLOTTABLE_DATA_TYPES = [
   DataType.STRING,
   DataType.JSON,
   DataType.BYTES,
+  DataType.VIDEO,
   DataType.UUID,
 ];
 
@@ -178,17 +179,8 @@ interface ChannelDrop {
   canDrop: Haul.CanDrop;
 }
 
-// A drop cannot wait for a fetch, so the check reads each data type from the cache. A
-// channel that the cache does not hold passes.
 const useChannelDrop = (): ChannelDrop => {
-  const client = Synnax.use();
-  const filter = (items: Haul.Item[]): Channel.HaulItem[] =>
-    Channel.filterHaulItems(items).filter(({ key }) => {
-      const ch = client?.channels.watch(key).getCached();
-      return (
-        !query.isLive(ch) || !UNPLOTTABLE_DATA_TYPES.some((t) => t.equals(ch.dataType))
-      );
-    });
+  const filter = Channel.useHaulFilter(UNPLOTTABLE_DATA_TYPES);
   return { filter, canDrop: ({ items }) => filter(items).length > 0 };
 };
 

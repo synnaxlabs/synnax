@@ -35,3 +35,10 @@ class SerialRead(BusReadCase[serial.ReadTask]):
             device=self.client.serial.ports.retrieve(name=self.device_name).key,
             entries=entries,
         )
+
+    def set_connection(self, *, simulated: bool) -> None:
+        path = SerialSim.serial_port if simulated else "/dev/synnax-missing"
+        self.client.serial.ports.dispatch(
+            self.client.serial.ports.retrieve(name=self.device_name).key,
+            serial.port.set(serial.port.SetPayload(path=["path"], value=path)),
+        )

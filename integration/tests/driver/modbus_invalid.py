@@ -19,15 +19,13 @@ from examples.modbus import ModbusSim
 from examples.modbus.server import STRING_START
 
 import synnax as sy
+from framework.utils import create_channel
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import (
     assert_configure_not_found,
     assert_create_refused,
+    assert_duplicate_channel_rejected,
     assert_start_rejected,
-    cleanup_task,
-    create_channel,
-    create_index,
-    run_and_expect_rejection,
 )
 
 
@@ -62,7 +60,7 @@ class ModbusInvalidConfig(SimulatorCase):
         self.log("Testing: Nonexistent server key")
         task = self._read_task(
             "Modbus Invalid Device Test",
-            self._uint8_channel("modbus_inv_dev_idx", "modbus_inv_dev_ch"),
+            self._uint8_channel("modbus_inv_dev_ch"),
             device=uuid4(),
         )
         assert_configure_not_found(self, task, "a nonexistent server")
@@ -72,7 +70,7 @@ class ModbusInvalidConfig(SimulatorCase):
         self.log("Testing: Zero stream rate")
         task = self._read_task(
             "Modbus Zero Stream Rate Test",
-            self._uint8_channel("modbus_inv_rate0_idx", "modbus_inv_rate0_ch"),
+            self._uint8_channel("modbus_inv_rate0_ch"),
             stream_rate=0,
         )
         message = assert_create_refused(self.client, task, "zero stream rate")
@@ -94,7 +92,7 @@ class ModbusInvalidConfig(SimulatorCase):
         self.log("Testing: Invalid register address (runtime)")
         task = self._read_task(
             "Modbus Invalid Address Test",
-            self._uint8_channel("modbus_inv_addr_idx", "modbus_inv_addr_ch"),
+            self._uint8_channel("modbus_inv_addr_ch"),
             address=65000,
         )
         message = assert_start_rejected(self.client, task, "invalid address")
@@ -113,7 +111,6 @@ class ModbusInvalidConfig(SimulatorCase):
         narrow.name = "Modbus Two Register Requests"
         narrow.request_policy = sy.modbus.server.RequestPolicy(max_read_registers=2)
         self.track_test_modbus_servers([self.client.modbus.servers.create(narrow).key])
-        idx = create_index(self.client, "modbus_inv_str_idx")
         task = sy.modbus.ReadTask(
             name="Modbus Wide String Test",
             device=narrow.key,
@@ -125,8 +122,7 @@ class ModbusInvalidConfig(SimulatorCase):
                         self.client,
                         name="modbus_inv_str_ch",
                         data_type=sy.DataType.STRING,
-                        index=idx.key,
-                    ),
+                    ).key,
                     address=STRING_START,
                     length=5,
                 ),
@@ -142,39 +138,14 @@ class ModbusInvalidConfig(SimulatorCase):
     def test_duplicate_channel(self) -> None:
         """Configure and run two tasks that use the same channel."""
         self.log("Testing: Duplicate channel (two tasks on same channel)")
-        shared_ch_key = self._uint8_channel("modbus_dup_ch_idx", "modbus_dup_ch")
+        shared_ch_key = self._uint8_channel("modbus_dup_ch")
         task_a = self._read_task("Modbus Dup Channel Task A", shared_ch_key)
         task_b = self._read_task("Modbus Dup Channel Task B", shared_ch_key)
-        self.client.tasks.configure(task_a)
-        self.log("  Task A configured")
+        assert_duplicate_channel_rejected(self, task_a, task_b, shared_ch_key)
 
-        message: str | None = None
-        try:
-            with self.client.open_streamer([shared_ch_key]) as streamer, task_a.run():
-                self.log("  Task A running")
-                # A task takes the channel when its first sample arrives, not when it
-                # starts. Wait for that, or Task B can take the channel first.
-                if streamer.read(timeout=5) is None:
-                    self.fail("Task A should write to the shared channel")
-                self.log("  Task A writing")
-                self.client.tasks.configure(task_b)
-                self.log("  Task B configured (attempting run)")
-                message = run_and_expect_rejection(self.client, task_b)
-        finally:
-            cleanup_task(self.client, task_a)
-            cleanup_task(self.client, task_b)
-
-        held = f"currently held by [{task_a.name}]"
-        if message is None or held not in message:
-            self.fail(f"Task B should fail as the channel is {held}, got {message!r}")
-        self.log(f"  Correctly rejected on run: {message}")
-
-    def _uint8_channel(self, index_name: str, name: str) -> int:
-        """Create a uint8 channel on a new index and return its key."""
-        idx = create_index(self.client, index_name)
-        return create_channel(
-            self.client, name=name, data_type=sy.DataType.UINT8, index=idx.key
-        )
+    def _uint8_channel(self, name: str) -> int:
+        """Create a uint8 channel and return its key."""
+        return create_channel(self.client, name=name, data_type=sy.DataType.UINT8).key
 
     def _read_task(
         self,

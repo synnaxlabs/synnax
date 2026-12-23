@@ -1,0 +1,368 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { icd } from "@synnaxlabs/client";
+import { describe, expect, it } from "vitest";
+
+import { HTTP } from "@/feature/http";
+
+const { Request } = HTTP.Task;
+
+const createParameter = (
+  name: string,
+  location: icd.HTTPParameterLocation,
+  fallback?: string,
+): icd.HTTPParameter => icd.httpParameterZ.parse({ name, location, default: fallback });
+
+const createValue = (field: string, value: string): icd.WriteBinding => ({
+  type: "value",
+  field,
+  value: { type: "string", value },
+});
+
+const createMessage = (
+  name: string,
+  http?: Partial<icd.HTTPRequest>,
+  replies: icd.MessageKey[] = [],
+): icd.Message =>
+  icd.messageZ.parse({
+    name,
+    payload: { format: "json" },
+    replies,
+    http: http == null ? undefined : icd.httpRequestZ.parse(http),
+  });
+
+describe("HTTP.Task.Request", () => {
+  describe("names", () => {
+    it("should name a request, its reply, and its endpoint as the Core does", () => {
+      const line = { method: "GET", path: "/a" } as const;
+      expect(Request.messageName(line)).toBe("GET /a");
+      expect(Request.replyName(line)).toBe("GET /a response");
+      expect(Request.endpointName(line)).toBe("endpoint GET /a");
+    });
+
+    it("should name a request with an empty path after its method", () => {
+      const line = { method: "POST", path: "" } as const;
+      expect(Request.messageName(line)).toBe("POST");
+      expect(Request.replyName(line)).toBe("POST response");
+      expect(Request.endpointName(line)).toBe("new POST endpoint");
+    });
+  });
+
+  describe("sendsBody", () => {
+    it("should send no body for GET, HEAD, and DELETE", () => {
+      expect(Request.sendsBody("GET")).toBe(false);
+      expect(Request.sendsBody("HEAD")).toBe(false);
+      expect(Request.sendsBody("DELETE")).toBe(false);
+      expect(Request.sendsBody("POST")).toBe(true);
+      expect(Request.sendsBody("PATCH")).toBe(true);
+    });
+  });
+
+  describe("entriesOf", () => {
+    it("should list the parameters of one location with their values", () => {
+      const accept = createParameter("Accept", "header", "text/plain");
+      const key = createParameter("X-Key", "header");
+      const page = createParameter("page", "query");
+      const message = createMessage("GET /a", { parameters: [accept, page, key] });
+      expect(
+        Request.entriesOf(message, [createValue(key.key, "abc")], "header"),
+      ).toEqual([
+        { key: accept.key, name: "Accept", value: undefined, default: "text/plain" },
+        { key: key.key, name: "X-Key", value: "abc", default: undefined },
+      ]);
+    });
+  });
+
+  describe("setRows", () => {
+    const accept = createParameter("Accept", "header", "text/plain");
+    const page = createParameter("page", "query");
+    const edit = {
+      http: icd.httpRequestZ.parse({ parameters: [accept, page] }),
+      bindings: [createValue(page.key, "1")],
+    };
+
+    it("should rename a parameter and bind its value", () => {
+      const next = Request.setRows(edit, "header", [
+        { name: "Content-Type", value: "text/csv" },
+      ]);
+      expect(next.http.parameters).toEqual([{ ...accept, name: "Content-Type" }, page]);
+      expect(next.bindings).toEqual([
+        createValue(page.key, "1"),
+        createValue(accept.key, "text/csv"),
+      ]);
+    });
+
+    it("should make an open parameter and a binding for a typed row", () => {
+      const next = Request.setRows(edit, "query", [
+        { name: "page", value: "1" },
+        { name: "limit", value: "10" },
+      ]);
+      expect(next.http.parameters).toHaveLength(3);
+      const added = next.http.parameters[2];
+      expect(added).toMatchObject({ name: "limit", location: "query" });
+      expect(added.default).toBeUndefined();
+      expect(next.bindings).toEqual([
+        createValue(page.key, "1"),
+        createValue(added.key, "10"),
+      ]);
+    });
+
+    it("should send the default of a parameter whose value is cleared", () => {
+      const bound = {
+        ...edit,
+        bindings: [...edit.bindings, createValue(accept.key, "text/csv")],
+      };
+      const next = Request.setRows(bound, "header", [{ name: "Accept", value: "" }]);
+      expect(next.bindings).toEqual([createValue(page.key, "1")]);
+    });
+
+    it("should unbind a cleared value of a parameter with no default, which the request then does not send", () => {
+      const next = Request.setRows(edit, "query", [{ name: "page", value: "" }]);
+      expect(next.bindings).toEqual([]);
+    });
+
+    it("should make an open parameter with no binding for a row with no value", () => {
+      const next = Request.setRows(edit, "header", [
+        { name: "Accept", value: "" },
+        { name: "X-Key", value: "" },
+      ]);
+      expect(next.http.parameters[2]).toMatchObject({
+        name: "X-Key",
+        location: "header",
+      });
+      expect(next.bindings).toEqual([createValue(page.key, "1")]);
+    });
+
+    describe("a parameter bound to an empty value", () => {
+      const flag = createParameter("flag", "query");
+      const empty = {
+        http: icd.httpRequestZ.parse({ parameters: [page, flag] }),
+        bindings: [createValue(page.key, "1"), createValue(flag.key, "")],
+      };
+
+      it("should keep its empty binding on an edit of another row", () => {
+        const next = Request.setRows(empty, "query", [
+          { name: "page", value: "2" },
+          { name: "flag", value: "" },
+        ]);
+        expect(next.bindings).toEqual([
+          createValue(page.key, "2"),
+          createValue(flag.key, ""),
+        ]);
+      });
+
+      it("should bind a typed value, and bind nothing once the value is cleared again", () => {
+        const typed = Request.setRows(empty, "query", [
+          { name: "page", value: "1" },
+          { name: "flag", value: "x" },
+        ]);
+        expect(typed.bindings).toEqual([
+          createValue(page.key, "1"),
+          createValue(flag.key, "x"),
+        ]);
+        const cleared = Request.setRows(
+          { ...empty, bindings: typed.bindings },
+          "query",
+          [
+            { name: "page", value: "1" },
+            { name: "flag", value: "" },
+          ],
+        );
+        expect(cleared.bindings).toEqual([createValue(page.key, "1")]);
+      });
+
+      it("should keep its binding on a rename of its row", () => {
+        const next = Request.setRows(empty, "query", [
+          { name: "page", value: "1" },
+          { name: "on", value: "" },
+        ]);
+        expect(next.http.parameters).toEqual([page, { ...flag, name: "on" }]);
+        expect(next.bindings).toEqual(empty.bindings);
+      });
+    });
+  });
+
+  describe("removeParameter", () => {
+    it("should remove a parameter and its binding", () => {
+      const page = createParameter("page", "query");
+      const sort = createParameter("sort", "query");
+      const next = Request.removeParameter(
+        {
+          http: icd.httpRequestZ.parse({ parameters: [page, sort] }),
+          bindings: [createValue(page.key, "1"), createValue(sort.key, "asc")],
+        },
+        page.key,
+      );
+      expect(next.http.parameters).toEqual([sort]);
+      expect(next.bindings).toEqual([createValue(sort.key, "asc")]);
+    });
+  });
+
+  describe("typeValue", () => {
+    it("should bind a typed value in the place of the prior binding", () => {
+      const id = createParameter("id", "path");
+      const other = createValue("other", "x");
+      expect(Request.typeValue([createValue(id.key, "1"), other], id, "2")).toEqual([
+        createValue(id.key, "2"),
+        other,
+      ]);
+    });
+
+    it("should unbind an empty value of a parameter with a default", () => {
+      const id = createParameter("id", "path", "7");
+      expect(Request.typeValue([createValue(id.key, "1")], id, "")).toEqual([]);
+    });
+
+    it("should unbind an empty value of a parameter with no default", () => {
+      const id = createParameter("id", "path");
+      expect(Request.typeValue([createValue(id.key, "1")], id, "")).toEqual([]);
+    });
+
+    it("should keep the binding of a value that the parameter shows now", () => {
+      const id = createParameter("id", "path");
+      const bindings = [createValue(id.key, "")];
+      expect(Request.typeValue(bindings, id, "")).toBe(bindings);
+    });
+  });
+
+  describe("createRequest", () => {
+    it("should make a request message with a number when its name is taken", () => {
+      const reply = createMessage("GET response");
+      const message = Request.createRequest(
+        { method: "GET", path: "" },
+        [createMessage("GET")],
+        [reply.key],
+      );
+      expect(message).toMatchObject({
+        name: "GET 2",
+        replies: [reply.key],
+        http: { method: "GET", path: "", parameters: [], idempotent: false },
+        payload: { format: "text", prefix: "", fields: [] },
+      });
+    });
+  });
+
+  describe("renames", () => {
+    it("should rename a request and its replies that follow its line", () => {
+      const reply = createMessage("GET response");
+      const request = createMessage("GET", { path: "" }, [reply.key]);
+      const names = Request.renames([request, reply], request, {
+        method: "GET",
+        path: "/a",
+      });
+      expect(names).toEqual(
+        new Map([
+          [request.key, "GET /a"],
+          [reply.key, "GET /a response"],
+        ]),
+      );
+    });
+
+    it("should keep a number on a new name that another message has", () => {
+      const taken = createMessage("POST /a");
+      const reply = createMessage("POST /b response 2");
+      const request = createMessage("POST /b 3", { method: "POST", path: "/b" }, [
+        reply.key,
+      ]);
+      const names = Request.renames([taken, request, reply], request, {
+        method: "POST",
+        path: "/a",
+      });
+      expect(names).toEqual(
+        new Map([
+          [request.key, "POST /a 2"],
+          [reply.key, "POST /a response"],
+        ]),
+      );
+    });
+
+    it("should keep the names that a user gave", () => {
+      const reply = createMessage("Status");
+      const request = createMessage("Poll", { path: "/a" }, [reply.key]);
+      const names = Request.renames([request, reply], request, {
+        method: "GET",
+        path: "/b",
+      });
+      expect(names.size).toBe(0);
+    });
+  });
+
+  describe("body", () => {
+    const none = icd.payloadZ.parse({ format: "text" });
+
+    it("should give the text of a body and parse a typed body", () => {
+      const held = none;
+      expect(Request.bodyText(held)).toBe("");
+      const parsed = Request.parseBody(held, '{"query": "latest"}');
+      if (!("value" in parsed)) throw new Error(parsed.error);
+      expect(parsed.value.fields).toMatchObject([
+        { pointer: "/query", default: "latest" },
+      ]);
+      expect(Request.bodyText(parsed.value)).toBe('{"query":"latest"}');
+    });
+
+    it("should keep the key of a field that a new body keeps", () => {
+      const held = Request.parseBody(none, '{"a": 1}');
+      if (!("value" in held)) throw new Error(held.error);
+      const next = Request.parseBody(held.value, '{"a": 2, "b": 3}');
+      if (!("value" in next)) throw new Error(next.error);
+      expect(next.value.fields[0].key).toBe(held.value.fields[0].key);
+      expect(next.value.fields).toHaveLength(2);
+    });
+
+    it("should send no body for empty text", () => {
+      const held = Request.parseBody(none, '{"a": 1}');
+      if (!("value" in held)) throw new Error(held.error);
+      const cleared = Request.parseBody(held.value, "");
+      if (!("value" in cleared)) throw new Error(cleared.error);
+      expect(cleared.value).toMatchObject({ format: "text", prefix: "", fields: [] });
+    });
+
+    it("should send text that is not one JSON document as text", () => {
+      const parsed = Request.parseBody(none, "MEAS:VOLT? (@1)");
+      if (!("value" in parsed)) throw new Error(parsed.error);
+      expect(parsed.value).toMatchObject({ format: "text", prefix: "MEAS:VOLT? (@1)" });
+    });
+
+    it("should refuse text that is not a document of the format of a body", () => {
+      const held = Request.parseBody(none, '{"a": 1}');
+      if (!("value" in held)) throw new Error(held.error);
+      expect(Request.parseBody(held.value, "not json")).toHaveProperty("error");
+    });
+
+    it("should give and keep {} for a JSON body with no fields", () => {
+      const empty = icd.payloadZ.parse({ format: "json" });
+      expect(Request.bodyText(empty)).toBe("{}");
+      const kept = Request.parseBody(empty, "{}");
+      if (!("value" in kept)) throw new Error(kept.error);
+      expect(kept.value).toMatchObject({ format: "json", fields: [] });
+      const typed = Request.parseBody(none, "{ }");
+      if (!("value" in typed)) throw new Error(typed.error);
+      expect(typed.value).toMatchObject({ format: "json", fields: [] });
+    });
+
+    it("should keep the whitespace of a text body", () => {
+      const parsed = Request.parseBody(none, " MEAS:VOLT?\n");
+      if (!("value" in parsed)) throw new Error(parsed.error);
+      expect(parsed.value).toMatchObject({ format: "text", prefix: " MEAS:VOLT?\n" });
+      const cleared = Request.parseBody(parsed.value, " \n");
+      if (!("value" in cleared)) throw new Error(cleared.error);
+      expect(cleared.value).toMatchObject({ format: "text", prefix: "", fields: [] });
+    });
+
+    it("should give no text for a body that a user cannot type", () => {
+      const open = icd.payloadZ.parse({
+        format: "json",
+        fields: [icd.jsonFieldZ.parse({ name: "a", pointer: "/a", type: "float" })],
+      });
+      expect(Request.bodyText(open)).toBeNull();
+    });
+  });
+});

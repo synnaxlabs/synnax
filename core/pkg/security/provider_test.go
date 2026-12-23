@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
-	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
@@ -62,19 +61,27 @@ func generateChain(host string) (rootPEM, chainPEM, keyPEM []byte) {
 			KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
 		}
 	}
-	rootKey := MustSucceed(rsa.GenerateKey(rand.Reader, testutil.SmallKeySize))
+	newKey := func() *rsa.PrivateKey {
+		GinkgoHelper()
+		key, ok := MustSucceed(
+			cert.KeyAlgorithmRSA.GenerateKey(testutil.SmallKeySize),
+		).(*rsa.PrivateKey)
+		Expect(ok).To(BeTrue())
+		return key
+	}
+	rootKey := newKey()
 	rootT := template(1, "Test Root", true)
 	rootDER := MustSucceed(
 		x509.CreateCertificate(rand.Reader, rootT, rootT, &rootKey.PublicKey, rootKey),
 	)
 	root := MustSucceed(x509.ParseCertificate(rootDER))
-	interKey := MustSucceed(rsa.GenerateKey(rand.Reader, testutil.SmallKeySize))
+	interKey := newKey()
 	interT := template(2, "Test Intermediate", true)
 	interDER := MustSucceed(
 		x509.CreateCertificate(rand.Reader, interT, root, &interKey.PublicKey, rootKey),
 	)
 	inter := MustSucceed(x509.ParseCertificate(interDER))
-	leafKey := MustSucceed(rsa.GenerateKey(rand.Reader, testutil.SmallKeySize))
+	leafKey := newKey()
 	leafT := template(3, "Test Leaf", false)
 	leafT.DNSNames = []string{host}
 	leafDER := MustSucceed(
@@ -293,7 +300,7 @@ var _ = Describe("OtelProvider", func() {
 							FS:           fs,
 							KeySize:      testutil.SmallKeySize,
 							KeyAlgorithm: a,
-							Hosts:        []address.Address{"localhost"},
+							Hosts:        []string{"localhost"},
 						}))
 					}
 					Expect(newFactory(caAlgorithm).CreateCAPair()).To(Succeed())

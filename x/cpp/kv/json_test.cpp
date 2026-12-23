@@ -191,4 +191,13 @@ TEST_F(JSONTest, OpenRefusesLink) {
     auto [kv, err] = JSONFile::open_file(config);
     ASSERT_NE(err.message().find("failed to open file"), std::string::npos);
 }
+
+/// @brief it should refuse to open a file that holds JSON other than an object.
+TEST_F(JSONTest, OpenRefusesNonObject) {
+    const auto dir = std::filesystem::path(temp_path).parent_path();
+    std::filesystem::create_directories(dir);
+    std::ofstream(temp_path) << "[]";
+    auto [kv, err] = JSONFile::open_file(this->file_config());
+    ASSERT_NE(err.message().find("not a JSON object"), std::string::npos);
+}
 }
