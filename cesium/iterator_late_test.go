@@ -26,7 +26,7 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
-// A late key is a key of a read that held no segment when the read opened.
+// A late key is a key of a read that held no sample when the read opened.
 var _ = Describe("Late keys of a read", func() {
 	var (
 		db        *cesium.DB
@@ -178,8 +178,8 @@ var _ = Describe("Late keys of a read", func() {
 	)
 
 	// The read takes its late keys in order and logs each one. The hook commits the
-	// first
-	// samples of idx and data after the read looked at idx and before it looks at data.
+	// first samples of idx and data after the read looked at idx and before it looks at
+	// data.
 	DescribeTable("Should take a late key and its index together or not at all",
 		func(
 			ctx SpecContext,
@@ -190,8 +190,9 @@ var _ = Describe("Late keys of a read", func() {
 			core, _ := observer.New(zapcore.DebugLevel)
 			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 				ZapLogger: zap.New(core, zap.Hooks(func(e zapcore.Entry) error {
-					if f := between; f != nil &&
-						e.Message == "a read takes a late key" {
+					// Other goroutines log too, and only the read may touch between.
+					if e.Message == "a read takes a late key" && between != nil {
+						f := between
 						between = nil
 						f()
 					}
@@ -228,6 +229,48 @@ var _ = Describe("Late keys of a read", func() {
 		Entry("in new bounds", func(ctx context.Context, iter *cesium.Iterator) {
 			iter.SetBounds(telem.TimeRange{Start: 1, End: 100 * telem.SecondTS})
 		}, (*cesium.Iterator).Prev),
+	)
+
+	DescribeTable("Should take a late key and its index together when a seek comes "+
+		"between the segments of their first write",
+		func(ctx SpecContext, frame func() telem.Frame[cesium.ChannelKey]) {
+			gate := newOpGateFS(xfs.NewMem())
+			db = mustOpenDBOnFS(ctx, gate)
+			otherIdx, other := GenerateChannelKey(), GenerateChannelKey()
+			store(ctx, 10, otherIdx, other)
+			iter := read(idx, data, other)
+			w := open(ctx, 10, idx, data)
+			// The first key of the frame has its segment, and the second has none yet.
+			gate.arm("create", ".seg")
+			written := make(chan error, 1)
+			go func() {
+				_, _, err := w.Write(ctx, frame(), nil)
+				written <- err
+			}()
+			Eventually(gate.waiting).Should(Receive())
+			Expect(iter.SeekFirst(ctx)).To(BeTrue())
+			close(gate.release)
+			Eventually(written).Should(Receive(Succeed()))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+			Expect(valuesOf(iter, other)).To(Equal([]int64{10, 11}))
+			Expect(iter.Value().Get(data).Len()).To(Equal(iter.Value().Get(idx).Len()))
+			Expect(iter.SeekFirst(ctx)).To(BeTrue())
+			Expect(iter.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+			Expect(iter.Value().Get(idx).Len()).To(BeEquivalentTo(2))
+			Expect(valuesOf(iter, data)).To(Equal([]int64{10, 11}))
+			Expect(w.Close(ctx)).To(Succeed())
+		},
+		Entry("with the index first", func() telem.Frame[cesium.ChannelKey] {
+			return telem.MultiFrame([]cesium.ChannelKey{idx, data}, []telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11), telem.NewSeriesV[int64](10, 11),
+			})
+		}),
+		Entry("with the data first", func() telem.Frame[cesium.ChannelKey] {
+			return telem.MultiFrame([]cesium.ChannelKey{data, idx}, []telem.Series{
+				telem.NewSeriesV[int64](10, 11), telem.NewSeriesSecondsTSV(10, 11),
+			})
+		}),
 	)
 
 	It("Should read each late key in a read on more clocks than its open scans", func(
