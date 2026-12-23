@@ -3908,17 +3908,33 @@ TEST(JoinSeriesTest, GivesEachSampleItsOwnTime) {
     );
 }
 
-/// @brief it should give one series with no clock each cycle.
-TEST(JoinSeriesTest, LeavesSeriesWithNoClockApart) {
+/// @brief it should give the series with no clock of each frame at once, each sample
+/// with a later time.
+TEST(JoinSeriesTest, GivesEachSeriesWithNoClockOfEachFrame) {
     const OnUnderTest on(10, {{10, ::x::telem::FLOAT32_T, 0}});
-    ::x::telem::Frame frame(2);
-    emplace_part(frame, 10, ::x::telem::Series(1.0f), {}, 0, 0);
-    emplace_part(frame, 10, ::x::telem::Series(2.0f), {}, 0, 2);
-    on.s->ingest(frame);
-    on.s->join_series();
+    const auto checker = ASSERT_NIL_P(on.s->node("source"));
     bool changed = false;
-    EXPECT_EQ(on.next(changed), (std::pair<size_t, size_t>{1, 1}));
-    EXPECT_EQ(on.next(changed), (std::pair<size_t, size_t>{1, 1}));
+    int64_t last = 0;
+    for (const float first: {1.0f, 11.0f}) {
+        ::x::telem::Frame frame(3);
+        const auto at = static_cast<uint64_t>(first) * 10;
+        emplace_part(frame, 10, ::x::telem::Series(first), {}, 0, at);
+        emplace_part(frame, 10, ::x::telem::Series(first + 1), {}, 0, at + 5);
+        emplace_part(frame, 10, ::x::telem::Series(first + 2), {}, 0, at + 10);
+        on.s->ingest(frame);
+        on.s->join_series();
+        EXPECT_EQ(on.next(changed), (std::pair<size_t, size_t>{3, 3}));
+        EXPECT_EQ(
+            checker.output(0)->values<float>(),
+            (std::vector<float>{first, first + 1, first + 2})
+        );
+        for (const auto stamp: checker.output_time(0)->values<int64_t>()) {
+            EXPECT_GT(stamp, last);
+            last = stamp;
+        }
+        ::x::telem::Frame out;
+        on.s->flush_into(out, FLUSH_NOW);
+    }
 }
 
 }
