@@ -84,9 +84,9 @@ protected:
         ::x::telem::Series time(stamps);
         time.alignment = data.alignment;
         time.clock = 11;
-        ::x::telem::Frame frame(2);
+        ::x::telem::Frame frame(1);
         frame.emplace(10, std::move(data));
-        frame.emplace(11, std::move(time));
+        frame.emplace_time(::x::telem::NO_GROUP, std::move(time));
         this->s->ingest(frame);
     }
 
