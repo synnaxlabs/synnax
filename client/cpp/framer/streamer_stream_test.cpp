@@ -591,4 +591,34 @@ TEST(StreamerStream, GivesTheStampsOfAnIndexOnce) {
         EXPECT_EQ(frame.times->at(0).series.clock, 9) << "frame " << i;
     }
 }
+
+/// @brief it should give no sample for stamps that match no sample, and give the
+/// samples of a later frame their own stamps.
+TEST(StreamerStream, GivesNoSampleForStampsWithNoSample) {
+    std::vector<x::telem::Frame> frames(3);
+    frames[0].emplace(1, samples(1, 4));
+    frames[0].emplace(9, stamps(1, 4));
+    // The Core can owe stamps for samples that the streamer never got.
+    frames[1].emplace(9, stamps(1, 0));
+    frames[2].emplace(1, samples(1, 6));
+    frames[2].emplace(9, stamps(1, 6));
+    const Client client{
+        std::make_unique<FramesClient>(std::move(frames)),
+        nullptr,
+        nullptr,
+        channel::Client()
+    };
+    auto streamer = ASSERT_NIL_P(client.open_streamer(StreamerConfig{.channels = {1}}));
+    ASSERT_NIL_P(streamer.read());
+    const auto lone = ASSERT_NIL_P(streamer.read());
+    EXPECT_EQ(lone.size(), 0);
+    const auto later = ASSERT_NIL_P(streamer.read());
+    EXPECT_EQ(*later.channels, (std::vector<std::uint32_t>{1}));
+    ASSERT_NE(later.times, nullptr);
+    ASSERT_EQ(later.times->size(), 1);
+    const auto &time = later.times->at(0).series;
+    EXPECT_EQ(time.alignment, x::telem::Alignment(1, 6));
+    EXPECT_EQ(time.at<std::int64_t>(0), 106);
+    EXPECT_EQ(time.at<std::int64_t>(1), 107);
+}
 }
