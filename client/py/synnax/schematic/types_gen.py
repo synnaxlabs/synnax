@@ -239,7 +239,7 @@ class ReadoutConfig(BaseModel):
 
     Attributes:
         hidden: Hides the readout. Absent follows the symbol: the readout of a valve
-            state or a number state shows, and every other readout hides.
+            state or a rate shows, and every other readout hides.
     """
 
     hidden: bool | None = None

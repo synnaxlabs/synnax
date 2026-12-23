@@ -106,7 +106,7 @@ const SHOWN_READOUTS: ReadonlySet<string> = new Set([
 
 /**
  * @returns whether the readout of state shows while its node stores no choice. The
- * state of a valve and a number state show. Every other readout hides, such as the state of an
+ * state of a valve and a rate show. Every other readout hides, such as the state of an
  * on/off pump, whose motion shows it, or of a switch, a contact, a light, or a custom
  * enumeration. state is the drawing's own, so a node that picks another enumeration
  * keeps the default of its drawing.
