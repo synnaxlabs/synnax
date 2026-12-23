@@ -240,6 +240,7 @@ func storeReadConfigV4(
 		types.Name[httpv4.ReadConfig](),
 		httpv3.Migration.Key(),
 		httpv4.Migration.Key(),
+		"v61_dangling_references",
 	)
 	b, err := json.Marshal(config)
 	if err != nil {

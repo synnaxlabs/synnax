@@ -44,9 +44,9 @@ import (
 )
 
 // fixtures is the folder of the files that hold the config, the ICDs, and the
-// channels that the Core gives the Driver for a v0.62.1 read task. The Driver specs
-// read the same files. Each UUID is numbered in the order it first appears, and the
-// channels take the keys 1 to n. Set UPDATE_FIXTURES=1 to write them again.
+// channels that the Core gives the Driver for each task that a v0.62.1 read task
+// becomes. The Driver specs read the same files. numberUUIDs numbers each UUID, and the
+// data channels take the keys 1 to n. Set UPDATE_FIXTURES=1 to write them again.
 const fixtures = "../../../../driver/http/testdata"
 
 // fixtureChannel is a channel of a fixture, as the Driver spec reads it.
@@ -54,8 +54,6 @@ type fixtureChannel struct {
 	Key      int            `json:"key"`
 	Name     string         `json:"name"`
 	DataType telem.DataType `json:"data_type"`
-	IsIndex  bool           `json:"is_index,omitzero"`
-	Index    int            `json:"index,omitzero"`
 }
 
 var uuidPattern = regexp.MustCompile(
@@ -76,11 +74,26 @@ func numberUUIDs(b []byte) []byte {
 	})
 }
 
-// readFixture is a v0.62.1 read task with one endpoint, and the fixture file of the
-// Driver that holds it after the migration.
-type readFixture struct {
+// oldChannel is a channel of a v0.62.1 task. index is the name of its index channel,
+// and empty for an index channel.
+type oldChannel struct {
+	name  string
+	index string
+}
+
+// fixtureTask is a task that a v0.62.1 task becomes, and the fixture file of the Driver
+// that holds it. It writes the channel named writes.
+type fixtureTask struct {
+	file        string
 	description string
-	channels    []fixtureChannel
+	writes      string
+}
+
+// readFixture is a v0.62.1 read task with one endpoint, and the tasks that it becomes
+// in the migration.
+type readFixture struct {
+	tasks    []fixtureTask
+	channels []oldChannel
 	// endpoint returns the endpoint, whose fields write to chs, which hold the
 	// channels in order.
 	endpoint func(chs []channel.Channel) v4.ReadEndpoint
@@ -104,13 +117,10 @@ var _ = Describe("Fixture", func() {
 			TimeFormat: format,
 		}
 	}
-	timed := []fixtureChannel{
-		{Key: 1, Name: "time", DataType: telem.TimestampT, IsIndex: true},
-		{Key: 2, Name: "value", DataType: telem.Float64T, Index: 1},
-	}
+	timed := []oldChannel{{name: "time"}, {name: "value", index: "time"}}
 	DescribeTable("Should give the Driver the config, the ICDs, and the channels of "+
-		"a v0.62.1 read task",
-		func(ctx SpecContext, file string, f readFixture) {
+		"each task that a v0.62.1 read task becomes",
+		func(ctx SpecContext, f readFixture) {
 			fresh := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(fresh.Run)
 			MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: fresh}))
@@ -144,20 +154,26 @@ var _ = Describe("Fixture", func() {
 				HostKey: node.Identity.HostKey,
 			}))
 			chs := make([]channel.Channel, len(f.channels))
-			numbers := make(map[channel.Key]int, len(f.channels))
-			for i, fc := range f.channels {
+			created := make(map[string]channel.Channel, len(f.channels))
+			written := make(map[string]fixtureChannel, len(f.channels))
+			for i, c := range f.channels {
 				ch := channel.Channel{
 					Name:        channeltestutil.UniqueChannelName(),
-					DataType:    fc.DataType,
+					DataType:    telem.TimestampT,
 					Leaseholder: node.Identity.HostKey,
-					IsIndex:     fc.IsIndex,
+					IsIndex:     c.index == "",
 				}
-				if fc.Index > 0 {
-					ch.LocalIndex = chs[fc.Index-1].LocalKey
+				if c.index != "" {
+					ch.DataType = telem.Float64T
+					ch.LocalIndex = created[c.index].LocalKey
+					written[c.name] = fixtureChannel{
+						Key:      len(written) + 1,
+						Name:     c.name,
+						DataType: ch.DataType,
+					}
 				}
 				channeltestutil.Create(ctx, fresh, channels, &ch)
-				chs[i] = ch
-				numbers[ch.Key()] = fc.Key
+				chs[i], created[c.name] = ch, ch
 			}
 			old := v4.ReadConfig{
 				Key:       uuid.MustParse("6b2f1c4e-8a3d-4f5b-9c7e-1d2a3b4c5e6f"),
@@ -197,87 +213,88 @@ var _ = Describe("Fixture", func() {
 			) (map[uuid.UUID]string, error) {
 				return map[uuid.UUID]string{old.Key: "Plant status"}, nil
 			}
+			keys := []uuid.UUID{old.Key}
+			split := func(
+				_ context.Context,
+				_ gorp.Tx,
+				_ uuid.UUID,
+				n int,
+			) ([]uuid.UUID, error) {
+				for range n {
+					keys = append(keys, uuid.New())
+				}
+				return keys[1:], nil
+			}
 			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 				Instrumentation: alamos.New("test"),
 				DB:              fresh,
 				Namespace:       "Composition",
-				Migrations:      []gorp.Migration{svc.ICDMigration(names)},
+				Migrations:      []gorp.Migration{svc.ICDMigration(names, split)},
 			})).To(Succeed())
-			got := MustSucceed(svc.Read.Read(ctx, fresh, old.Key))
-			MustSucceed(svc.Read.Prepare(ctx, fresh, old.Key, "Plant status", got))
-			endpoints, ok := got["endpoints"].([]any)
-			Expect(ok).To(BeTrue())
-			Expect(endpoints).To(HaveLen(1))
-			endpoint, ok := endpoints[0].(map[string]any)
-			Expect(ok).To(BeTrue())
-			messages, ok := endpoint["messages"].([]any)
-			Expect(ok).To(BeTrue())
-			Expect(messages).To(HaveLen(1))
-			message, ok := messages[0].(map[string]any)
-			Expect(ok).To(BeTrue())
-			bindings, ok := message["bindings"].([]any)
-			Expect(ok).To(BeTrue())
-			Expect(bindings).To(HaveLen(len(chs)))
-			for _, raw := range bindings {
-				b, ok := raw.(map[string]any)
-				Expect(ok).To(BeTrue())
-				var key channel.Key
-				Expect(json.Unmarshal(
-					MustSucceed(json.Marshal(b["channel"])),
-					&key,
-				)).To(Succeed())
-				n, ok := numbers[key]
-				Expect(ok).To(BeTrue())
-				b["channel"] = n
+			Expect(keys).To(HaveLen(len(f.tasks)))
+			for i, task := range f.tasks {
+				got := MustSucceed(svc.Read.Read(ctx, fresh, keys[i]))
+				Expect(svc.Read.Check(ctx, fresh, keys[i])).To(Succeed())
+				MustSucceed(svc.Read.Prepare(ctx, fresh, keys[i], "Plant status", got))
+				var cfg http.ReadConfig
+				Expect(got.Unmarshal(&cfg)).To(Succeed())
+				Expect(cfg.Endpoints).To(HaveLen(1))
+				ch := written[task.writes]
+				messages := cfg.Endpoints[0].Messages
+				Expect(messages).To(HaveLen(1))
+				Expect(messages[0].Bindings).To(HaveExactElements(
+					HaveField("Channel", created[task.writes].Key()),
+				))
+				messages[0].Bindings[0].Channel = channel.Key(ch.Key)
+				var ic icd.ICD
+				Expect(icds.NewRetrieve().
+					Where(icd.MatchKeys(*cfg.Endpoints[0].ICD)).
+					Entry(&ic).
+					Exec(ctx, fresh)).To(Succeed())
+				out := append(numberUUIDs(MustSucceed(json.Marshal(
+					map[string]any{
+						"description": task.description,
+						"config":      cfg,
+						"icds":        []icd.ICD{ic},
+						"channels":    []fixtureChannel{ch},
+					},
+					jsontext.WithIndent("  "),
+					json.Deterministic(true),
+				))), '\n')
+				if os.Getenv("UPDATE_FIXTURES") == "1" {
+					Expect(os.WriteFile(
+						filepath.Join(fixtures, task.file), out, 0o644,
+					)).To(Succeed())
+					continue
+				}
+				Expect(out).To(MatchJSON(
+					MustSucceed(fs.ReadFile(os.DirFS(fixtures), task.file)),
+				))
 			}
-			icdKey := uuid.MustParse(fmt.Sprint(endpoint["icd"]))
-			var ic icd.ICD
-			Expect(icds.NewRetrieve().
-				Where(icd.MatchKeys(icdKey)).
-				Entry(&ic).
-				Exec(ctx, fresh)).To(Succeed())
-			out := MustSucceed(json.Marshal(
-				map[string]any{
-					"description": f.description,
-					"config":      got,
-					"icds":        []icd.ICD{ic},
-					"channels":    f.channels,
-				},
-				jsontext.WithIndent("  "),
-				json.Deterministic(true),
-			))
-			out = append(numberUUIDs(out), '\n')
-			path := filepath.Join(fixtures, file)
-			if os.Getenv("UPDATE_FIXTURES") == "1" {
-				Expect(os.WriteFile(path, out, 0o644)).To(Succeed())
-				return
-			}
-			Expect(
-				out,
-			).To(MatchJSON(MustSucceed(fs.ReadFile(os.DirFS(fixtures), file))))
 		},
 		Entry("whose endpoint has two time fields on two index channels",
-			"v4_two_time_fields.json",
 			readFixture{
-				description: "An HTTP v4 read task of v0.62.1 whose endpoint has two " +
-					"time fields on two index channels, after the migration to a " +
-					"time field: sent writes its index channel and is the time " +
-					"field, and received writes the other index channel.",
-				channels: []fixtureChannel{
+				tasks: []fixtureTask{
 					{
-						Key:      1,
-						Name:     "sent_time",
-						DataType: telem.TimestampT,
-						IsIndex:  true,
+						file: "v4_two_time_fields.json",
+						description: "An HTTP v4 read task of v0.62.1 whose endpoint " +
+							"has two time fields on two index channels, after the " +
+							"upgrade: this task reads the field that sent times.",
+						writes: "pressure",
 					},
-					{Key: 2, Name: "pressure", DataType: telem.Float64T, Index: 1},
 					{
-						Key:      3,
-						Name:     "received_time",
-						DataType: telem.TimestampT,
-						IsIndex:  true,
+						file: "v4_two_time_fields_second.json",
+						description: "The task that the upgrade creates beside the " +
+							"HTTP v4 read task of v0.62.1 in v4_two_time_fields.json: " +
+							"it reads the field that received times.",
+						writes: "temperature",
 					},
-					{Key: 4, Name: "temperature", DataType: telem.Float64T, Index: 3},
+				},
+				channels: []oldChannel{
+					{name: "sent_time"},
+					{name: "pressure", index: "sent_time"},
+					{name: "received_time"},
+					{name: "temperature", index: "received_time"},
 				},
 				endpoint: func(chs []channel.Channel) v4.ReadEndpoint {
 					return v4.ReadEndpoint{
@@ -296,13 +313,18 @@ var _ = Describe("Fixture", func() {
 			},
 		),
 		Entry("that posts a JSON body with a header and a query parameter",
-			"v4_post_json_body.json",
 			readFixture{
-				description: "An HTTP v4 read task of v0.62.1 that posts a JSON body " +
-					"with a header and a query parameter, after the migration: the " +
-					"request message holds the body as JSON fields with their " +
-					"values as defaults, and the header and the query parameter as " +
-					"parameters with string values.",
+				tasks: []fixtureTask{
+					{
+						file: "v4_post_json_body.json",
+						description: "An HTTP v4 read task of v0.62.1 that posts a JSON body " +
+							"with a header and a query parameter, after the migration: the " +
+							"request message holds the body as JSON fields with their " +
+							"values as defaults, and the header and the query parameter as " +
+							"parameters with string values.",
+						writes: "value",
+					},
+				},
 				channels: timed,
 				endpoint: func(chs []channel.Channel) v4.ReadEndpoint {
 					return v4.ReadEndpoint{
@@ -322,13 +344,16 @@ var _ = Describe("Fixture", func() {
 			},
 		),
 		Entry("that posts a text body",
-			"v4_post_text_body.json",
 			readFixture{
-				description: "An HTTP v4 read task of v0.62.1 that posts a text " +
-					"body, after the migration: the request message holds the body " +
-					"as the prefix of a text payload, with a Content-Type header " +
-					"parameter whose default is application/json, as v0.62.1 sent " +
-					"it.",
+				tasks: []fixtureTask{{
+					file: "v4_post_text_body.json",
+					description: "An HTTP v4 read task of v0.62.1 that posts a text " +
+						"body, after the migration: the request message holds the body " +
+						"as the prefix of a text payload, with a Content-Type header " +
+						"parameter whose default is application/json, as v0.62.1 sent " +
+						"it.",
+					writes: "value",
+				}},
 				channels: timed,
 				endpoint: func(chs []channel.Channel) v4.ReadEndpoint {
 					return v4.ReadEndpoint{

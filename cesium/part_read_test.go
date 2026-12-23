@@ -1450,7 +1450,7 @@ var _ = Describe("Claims over parts", func() {
 	})
 
 	DescribeTable(
-		"Should check the commits of a writer that got a handoff against the "+
+		"Should check the commits of a writer that waited for a close against the "+
 			"stored data of a part that fails to read",
 		func(
 			ctx SpecContext,
@@ -1471,12 +1471,12 @@ var _ = Describe("Claims over parts", func() {
 				Start:      2 * telem.SecondTS,
 				Inheriting: true,
 			}))
-			Expect(db.Handoff(ctx, 1, from, to)).To(Succeed())
+			Expect(from.Close(ctx)).To(Succeed())
 			MustSucceed2(to.Write(ctx, telem.UnaryFrame(
 				cesium.ChannelKey(1), telem.NewSeriesSecondsTSV(at),
 			), nil))
 			_, _, err := to.Commit(ctx, nil)
-			Expect(errors.Join(err, to.Close(ctx), from.Close(ctx))).To(result)
+			Expect(errors.Join(err, to.Close(ctx))).To(result)
 		},
 		Entry("at a stamp in the part", false, telem.TimeStamp(2),
 			MatchError(place.ErrCorrupt)),

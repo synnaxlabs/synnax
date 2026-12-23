@@ -60,6 +60,23 @@ const validateMatchedColsAndSeries = (
   );
 };
 
+/**
+ * The key that holds the time of the channels of a write. No write or read looks it up.
+ * The framer does not export it.
+ */
+export const TIME = "time";
+
+/**
+ * Checks that no lookup of a read or a writer is "time". The framer does not export it.
+ * @throws {ValidationError} if lookups holds "time".
+ */
+export const checkNoTime = (lookups: channel.Lookup[]): void => {
+  if (lookups.includes(TIME))
+    throw new ValidationError(
+      `"${TIME}" is not a channel. Writes take time under "${TIME}", and frame.time(channel) gives a channel's time.`,
+    );
+};
+
 /** Anything {@link Frame}'s constructor accepts. */
 export type CrudeFrame =
   | Frame
@@ -315,6 +332,8 @@ export class Frame {
   /**
    * @returns lazy series matching the given channel key or name.
    * @param key - the channel key or name.
+   * @throws {ValidationError} if key is "time" and the frame holds no such column. Use
+   * {@link Frame.time} for the time of a channel.
    */
   get(key: channel.Key | channel.Name): MultiSeries;
 
@@ -327,7 +346,9 @@ export class Frame {
   get(key: channel.PrimitiveParams): MultiSeries | Frame {
     if (Array.isArray(key))
       return this.filter((k) => (key as channel.Key[]).includes(k as channel.Key));
-    return new MultiSeries(this.series.filter((_, i) => this.columns[i] === key));
+    const found = this.series.filter((_, i) => this.columns[i] === key);
+    if (found.length === 0) checkNoTime([key]);
+    return new MultiSeries(found);
   }
 
   /**

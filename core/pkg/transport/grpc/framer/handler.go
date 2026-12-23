@@ -104,7 +104,6 @@ func (t frameWriterRequestTranslator) Backward(
 			),
 			ControlSubject:    subj,
 			ErrOnUnauthorized: msg.Config.ErrOnUnauthorized,
-			AutoIndex:         msg.Config.AutoIndex,
 			ArrivalTimed:      msg.Config.ArrivalTimed,
 			TimeOf:            channel.Key(msg.Config.TimeOf),
 			SkipsLate:         msg.Config.SkipsLate,

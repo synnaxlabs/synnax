@@ -1030,4 +1030,17 @@ TEST(FrameTime, GivesNullForAFrameWithNoTimes) {
     ASSERT_EQ(std::as_const(fr).time(0), nullptr);
     ASSERT_EQ(fr.time(0), nullptr);
 }
+
+/// @brief it should have times with no series, and have none after a keep that leaves
+/// no series of their clock.
+TEST(FrameTime, HasTimesWithNoSeries) {
+    Frame fr;
+    ASSERT_FALSE(fr.has_times());
+    Series time(std::vector{Timestamp(1)});
+    time.clock = 9;
+    fr.emplace_time(NO_GROUP, std::move(time));
+    ASSERT_TRUE(fr.has_times());
+    ASSERT_TRUE(fr.empty());
+    ASSERT_FALSE(fr.keep([](const std::uint32_t) { return true; }).has_times());
+}
 }

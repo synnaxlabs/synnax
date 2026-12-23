@@ -72,26 +72,16 @@ var _ = Describe("Text pass", Ordered, func() {
 	}
 	// spaced returns a folder name with a space, whose path Arc reads only in quotes.
 	spaced := func() string { return "rig " + UniqueChannelName() }
-	// createData creates an indexed data channel named name in the folder g, or at the
+	// createData creates a stored channel named name in the folder g, or at the
 	// top for nil.
 	createData := func(ctx SpecContext, name string, g *group.Group) channel.Channel {
 		GinkgoHelper()
-		idx := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		}
 		data := channel.Channel{Name: name, DataType: telem.Float32T}
 		if g != nil {
-			idx.Group, data.Group = &g.Key, &g.Key
+			data.Group = &g.Key
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			w := layer.Channel.NewWriter(tx)
-			if err := w.Create(ctx, &idx); err != nil {
-				return err
-			}
-			data.LocalIndex = idx.LocalKey
-			return w.Create(ctx, &data)
+			return layer.Channel.NewWriter(tx).Create(ctx, &data)
 		})).To(Succeed())
 		return data
 	}

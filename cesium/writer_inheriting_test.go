@@ -34,7 +34,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Handoff", func() {
+var _ = Describe("An inheriting writer", func() {
 	var (
 		db          *cesium.DB
 		syncs       *atomic.Int64
@@ -64,26 +64,12 @@ var _ = Describe("Handoff", func() {
 			Start:    10 * telem.SecondTS,
 		}
 	}
-	// openFirst opens a writer of the clock and the data, and writes four samples at
-	// seconds 10 to 13 with no commit.
-	openFirst := func(ctx SpecContext) *cesium.Writer {
-		GinkgoHelper()
-		w := MustSucceed(db.OpenWriter(ctx, config(clock, data)))
-		mustWrite(ctx, w, telem.MultiFrame(
-			[]cesium.ChannelKey{clock, data},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(10, 11, 12, 13),
-				telem.NewSeriesV[int64](1, 2, 3, 4),
-			},
-		))
-		return w
-	}
 	stored := func(ctx SpecContext, key cesium.ChannelKey) int64 {
 		GinkgoHelper()
 		return MustSucceed(db.Read(ctx, telem.TimeRangeMax, key)).Get(key).Len()
 	}
-	// committedFirst opens a writer of keys, which holds the clock, and commits the
-	// samples of openFirst for them.
+	// committedFirst opens a writer of keys, which holds the clock, and commits
+	// four samples at seconds 10 to 13.
 	committedFirst := func(ctx SpecContext, keys ...cesium.ChannelKey) *cesium.Writer {
 		GinkgoHelper()
 		w := MustSucceed(db.OpenWriter(ctx, config(keys...)))
@@ -103,9 +89,8 @@ var _ = Describe("Handoff", func() {
 		cfg.Inheriting = true
 		return cfg
 	}
-	// handoff opens an inheriting writer of cfg, moves the keys of from to it, closes
-	// from, and returns the writer.
-	handoff := func(
+	// after opens an inheriting writer of cfg, closes from, and returns the writer.
+	after := func(
 		ctx SpecContext,
 		from *cesium.Writer,
 		cfg cesium.WriterConfig,
@@ -113,7 +98,6 @@ var _ = Describe("Handoff", func() {
 		GinkgoHelper()
 		cfg.Inheriting = true
 		w := MustSucceed(db.OpenWriter(ctx, cfg))
-		Expect(db.Handoff(ctx, clock, from, w)).To(Succeed())
 		Expect(from.Close(ctx)).To(Succeed())
 		return w
 	}
@@ -137,7 +121,7 @@ var _ = Describe("Handoff", func() {
 				}))
 				MustSucceed2(w.Commit(ctx, nil))
 			}
-			w := handoff(ctx, committedFirst(ctx, keys...), next(keys...))
+			w := after(ctx, committedFirst(ctx, keys...), next(keys...))
 			write(w, 20)
 			write(w, 22)
 			Expect(w.Close(ctx)).To(Succeed())
@@ -156,52 +140,6 @@ var _ = Describe("Handoff", func() {
 		Entry("when the stamps only rise", telem.TimeStamp(30), telem.TimeStamp(30), 1),
 		Entry("when the first write comes before the start of its writer",
 			telem.TimeStamp(30), telem.TimeStamp(2), 2),
-	)
-
-	DescribeTable(
-		"Should start a new segment of a channel that comes back with later samples in "+
-			"the middle of a stretch",
-		func(ctx SpecContext, back func(SpecContext, *cesium.Writer, *cesium.Writer)) {
-			later := config(clock)
-			later.Start = 100 * telem.SecondTS
-			times := MustSucceed(db.OpenWriter(ctx, later))
-			mustWrite(ctx, times, telem.UnaryFrame(
-				clock,
-				telem.NewSeriesSecondsTSV(100, 101),
-			))
-			MustSucceed2(times.Commit(ctx, nil))
-			Expect(times.Close(ctx)).To(Succeed())
-
-			w := committedFirst(ctx, clock, data)
-			later = config(data)
-			later.Start, later.Inheriting = 100*telem.SecondTS, true
-			other := MustSucceed(db.OpenWriter(ctx, later))
-			Expect(db.Handoff(ctx, clock, w, other)).To(Succeed())
-			mustWrite(ctx, other, telem.UnaryFrame(
-				data,
-				telem.NewSeriesV[int64](100, 101),
-			))
-			MustSucceed2(other.Commit(ctx, nil))
-			back(ctx, other, w)
-			mustWrite(ctx, w, telem.MultiFrame(
-				[]cesium.ChannelKey{clock, data},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(14),
-					telem.NewSeriesV[int64](5),
-				},
-			))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
-			Expect(segmentsOf(data)).To(HaveLen(2))
-			Expect(stored(ctx, data)).To(BeEquivalentTo(7))
-		},
-		Entry("by a handoff", func(ctx SpecContext, other, w *cesium.Writer) {
-			Expect(db.Handoff(ctx, clock, other, w)).To(Succeed())
-			Expect(other.Close(ctx)).To(Succeed())
-		}),
-		Entry("by a close", func(ctx SpecContext, other, _ *cesium.Writer) {
-			Expect(other.Close(ctx)).To(Succeed())
-		}),
 	)
 
 	DescribeTable(
@@ -447,14 +385,17 @@ var _ = Describe("Handoff", func() {
 			holder := MustSucceed(db.OpenWriter(ctx, cfg))
 			cfg.Start, cfg.Inheriting = 20*telem.SecondTS, true
 			waiting := MustSucceed(db.OpenWriter(ctx, cfg))
-			Expect(db.Handoff(ctx, clock, holder, waiting)).To(Succeed())
 			Expect(holder.Close(ctx)).To(Succeed())
+			// The first write claims the clock.
+			mustWrite(ctx, waiting, telem.UnaryFrame(
+				clock, telem.NewSeriesSecondsTSV(20),
+			))
 			Expect(backfill(40)).Error().
 				To(MatchError(ContainSubstring("held by another writer")))
 			gap := MustSucceed(backfill(25))
 			Expect(store(gap, 25)).To(Succeed())
 			Expect(gap.Close(ctx)).To(Succeed())
-			Expect(store(waiting, 20, 21)).To(Succeed())
+			Expect(store(waiting, 21)).To(Succeed())
 			Expect(backfill(22)).Error().
 				To(MatchError(ContainSubstring("held by another writer")))
 			overlap := MatchError(ContainSubstring("overlaps its stored data"))
@@ -498,66 +439,6 @@ var _ = Describe("Handoff", func() {
 			}, ConsistOf(holder)),
 		)
 	}
-	DescribeTable(
-		"Should start a new stretch after a handoff",
-		func(ctx SpecContext, open func(SpecContext) *cesium.Writer) {
-			w := handoff(ctx, open(ctx), next(clock))
-			mustWrite(
-				ctx,
-				w,
-				telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(14)),
-			)
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
-			series := MustSucceed(
-				db.Read(ctx, telem.TimeRangeMax, clock),
-			).Get(clock).
-				Series
-			Expect(series).To(HaveLen(2))
-			Expect(series[1].Alignment.DomainIndex()).
-				ToNot(Equal(series[0].Alignment.DomainIndex()))
-		},
-		Entry("from a writer that committed", func(ctx SpecContext) *cesium.Writer {
-			return committedFirst(ctx, clock)
-		}),
-		Entry(
-			"from a writer that wrote nothing after a clean close",
-			func(ctx SpecContext) *cesium.Writer {
-				Expect(committedFirst(ctx, clock).Close(ctx)).To(Succeed())
-				return MustSucceed(db.OpenWriter(ctx, next(clock)))
-			},
-		),
-	)
-
-	It("Should move the keys of a writer to an open writer, with no sync",
-		func(ctx SpecContext) {
-			first := committedFirst(ctx, clock, data)
-			cfg := next(clock, data)
-			cfg.EnableAutoCommit = new(true)
-			w := handoff(ctx, first, cfg)
-			Expect(syncs.Load()).To(BeZero())
-			mustWrite(ctx, w, telem.MultiFrame(
-				[]cesium.ChannelKey{clock, data},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(14),
-					telem.NewSeriesV[int64](5),
-				},
-			))
-			Expect(stored(ctx, clock)).To(Equal(int64(5)))
-			Expect(stored(ctx, data)).To(Equal(int64(5)))
-			Expect(w.Close(ctx)).To(Succeed())
-		})
-
-	It("Should make the moved commits durable at the sync of the next writer",
-		func(ctx SpecContext) {
-			first := committedFirst(ctx, clock, data)
-			w := handoff(ctx, first, next(clock, data))
-			Expect(syncs.Load()).To(BeZero())
-			Expect(w.Sync(ctx)).To(Succeed())
-			Expect(syncs.Load()).To(BeNumerically(">=", 2))
-			Expect(w.Close(ctx)).To(Succeed())
-		})
-
 	It("Should refuse a write of a frame with a channel that another writer "+
 		"claims, append nothing, and keep the writer", func(ctx SpecContext) {
 		other := newOther()
@@ -580,7 +461,6 @@ var _ = Describe("Handoff", func() {
 			MatchError(ContainSubstring("reaches the claim of another writer")),
 			MatchError(ContainSubstring(fmt.Sprintf("channel <%d>", clock))),
 		))
-		Expect(db.Handoff(ctx, clock, first, w)).To(Succeed())
 		Expect(first.Close(ctx)).To(Succeed())
 		mustWrite(ctx, w, frame(15, 7))
 		MustSucceed2(w.Commit(ctx, nil))
@@ -601,7 +481,7 @@ var _ = Describe("Handoff", func() {
 		Expect(first.Close(ctx)).To(Succeed())
 	})
 
-	It("Should claim a channel whose holder closed with no handoff at its next write, "+
+	It("Should claim a channel whose holder closed at its next write, "+
 		"and go on with its open segment", func(ctx SpecContext) {
 		first := committedFirst(ctx, clock)
 		w := MustSucceed(db.OpenWriter(ctx, next(clock)))
@@ -693,80 +573,17 @@ var _ = Describe("Handoff", func() {
 		Expect(holder.Close(ctx)).To(Succeed())
 	})
 
-	It("Should refuse the writes of a writer after a handoff moves its keys",
-		func(ctx SpecContext) {
-			first := committedFirst(ctx, clock)
-			cfg := next(clock)
-			cfg.Holder = "next"
-			w := MustSucceed(db.OpenWriter(ctx, cfg))
-			Expect(db.Handoff(ctx, clock, first, w)).To(Succeed())
-			Expect(first.Write(
-				ctx,
-				telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(20)),
-				nil,
-			)).Error().To(heldBy("next"))
-			Expect(first.Close(ctx)).To(Succeed())
-			Expect(w.Close(ctx)).To(Succeed())
-		})
-
-	It("Should move nothing at a second handoff from a writer whose keys moved, and "+
-		"keep the open segments of the next writer", func(ctx SpecContext) {
-		first := committedFirst(ctx, clock, data)
-		w := MustSucceed(db.OpenWriter(ctx, next(clock, data)))
-		Expect(db.Handoff(ctx, clock, first, w)).To(Succeed())
-		Expect(db.Handoff(ctx, clock, first, w)).To(Succeed())
-		Expect(first.Close(ctx)).To(Succeed())
-		mustWrite(ctx, w, telem.MultiFrame(
-			[]cesium.ChannelKey{clock, data},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(14),
-				telem.NewSeriesV[int64](5),
-			},
-		))
+	It("Should go on after the close of the holder as a writer that opened at its "+
+		"start", func(ctx SpecContext) {
+		cfg := config(clock)
+		cfg.Start = 20 * telem.SecondTS
+		w := after(ctx, committedFirst(ctx, clock), cfg)
+		Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(20 * telem.SecondTS))
+		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(30)))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
-		Expect(stored(ctx, data)).To(Equal(int64(5)))
+		Expect(stored(ctx, clock)).To(Equal(int64(5)))
 	})
-
-	It("Should go on after a handoff as a writer that opened at its start",
-		func(ctx SpecContext) {
-			cfg := config(clock)
-			cfg.Start = 20 * telem.SecondTS
-			w := handoff(ctx, committedFirst(ctx, clock), cfg)
-			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(20 * telem.SecondTS))
-			mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(30)))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
-			cfg.Start = 31 * telem.SecondTS
-			last := MustSucceed(db.OpenWriter(ctx, cfg))
-			mustWrite(ctx, last, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(31)))
-			MustSucceed2(last.Commit(ctx, nil))
-			Expect(last.Close(ctx)).To(Succeed())
-			series := MustSucceed(db.Read(ctx, telem.TimeRangeMax, clock)).
-				Get(clock).Series
-			Expect(series).To(HaveLen(3))
-			Expect(series[2].Alignment.DomainIndex()).
-				ToNot(Equal(series[1].Alignment.DomainIndex()))
-		})
-
-	It("Should hand off before data that another writer stored",
-		func(ctx SpecContext) {
-			other := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: []cesium.ChannelKey{clock},
-				Types:    dataTypes,
-				Clock:    clock,
-				Start:    30 * telem.SecondTS,
-			}))
-			mustWrite(ctx, other, telem.UnaryFrame(
-				clock,
-				telem.NewSeriesSecondsTSV(30, 31),
-			))
-			MustSucceed2(other.Commit(ctx, nil))
-			Expect(other.Close(ctx)).To(Succeed())
-			Expect(handoff(ctx, committedFirst(ctx, clock), next(clock)).Close(ctx)).
-				To(Succeed())
-			Expect(stored(ctx, clock)).To(Equal(int64(6)))
-		})
 
 	It("Should refuse to open the next writer at a start inside the stored data of a "+
 		"channel that another writer holds", func(ctx SpecContext) {
@@ -778,7 +595,7 @@ var _ = Describe("Handoff", func() {
 		Expect(first.Close(ctx)).To(Succeed())
 	})
 
-	DescribeTable("Should claim a moved channel from the end of its last commit",
+	DescribeTable("Should claim a channel from the end of its last commit",
 		func(ctx SpecContext, start telem.TimeStamp) {
 			first := committedFirst(ctx, clock)
 			cfg := next(clock)
@@ -789,7 +606,6 @@ var _ = Describe("Handoff", func() {
 				telem.NewSeriesSecondsTSV(14, 25),
 			))
 			MustSucceed2(first.Commit(ctx, nil))
-			Expect(db.Handoff(ctx, clock, first, w)).To(Succeed())
 			Expect(first.Close(ctx)).To(Succeed())
 			mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(26)))
 			MustSucceed2(w.Commit(ctx, nil))
@@ -799,80 +615,6 @@ var _ = Describe("Handoff", func() {
 		Entry("with a start inside data stored after the open", 20*telem.SecondTS),
 		Entry("with a start before the segment of the writer", 5*telem.SecondTS),
 	)
-
-	DescribeTable("Should first commit the samples of the writer",
-		func(ctx SpecContext, commit func(SpecContext, *cesium.Writer)) {
-			first := openFirst(ctx)
-			commit(ctx, first)
-			w := handoff(ctx, first, next(clock, data))
-			Expect(stored(ctx, clock)).To(Equal(int64(4)))
-			Expect(stored(ctx, data)).To(Equal(int64(4)))
-			Expect(w.Close(ctx)).To(Succeed())
-		},
-		Entry("that it did not commit", func(SpecContext, *cesium.Writer) {}),
-		Entry(
-			"that its last commit skipped",
-			func(ctx SpecContext, w *cesium.Writer) {
-				_, skipped := MustSucceed2(
-					w.Commit(ctx, func(k cesium.ChannelKey) bool { return k == data }),
-				)
-				Expect(skipped).To(BeTrue())
-			},
-		),
-	)
-
-	It("Should keep the clock with its holder, and sync the holder first, when the "+
-		"keys leave out the clock that the next writer writes", func(ctx SpecContext) {
-		first := committedFirst(ctx, clock, data)
-		cfg := next(clock, data)
-		cfg.Holder = "next"
-		w := MustSucceed(db.OpenWriter(ctx, cfg))
-		Expect(db.Handoff(ctx, clock, first, w, data)).To(Succeed())
-		Expect(syncs.Load()).To(BeNumerically(">", 0))
-		frame := func(stamp, value int64) cesium.Frame {
-			return telem.MultiFrame(
-				[]cesium.ChannelKey{clock, data},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(telem.TimeStamp(stamp)),
-					telem.NewSeriesV(value),
-				},
-			)
-		}
-		Expect(first.Write(ctx, frame(14, 5), nil)).Error().To(heldBy("next"))
-		MustSucceed2(first.Write(ctx, frame(14, 5), func(k cesium.ChannelKey) bool {
-			return k == data
-		}))
-		Expect(w.Write(ctx, frame(15, 6), nil)).Error().To(heldBy(BeNil()))
-		MustSucceed2(first.Commit(ctx, nil))
-		Expect(first.Close(ctx)).To(Succeed())
-		Expect(w.Close(ctx)).To(Succeed())
-		Expect(stored(ctx, clock)).To(Equal(int64(5)))
-		Expect(stored(ctx, data)).To(Equal(int64(4)))
-	})
-
-	It("Should move a channel that the next writer does not write with the clock, and "+
-		"give it back", func(ctx SpecContext) {
-		first := committedFirst(ctx, clock, data)
-		w := MustSucceed(db.OpenWriter(ctx, next(clock)))
-		Expect(db.Handoff(ctx, clock, first, w)).To(Succeed())
-		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(14)))
-		tr := (14 * telem.SecondTS).Range(20 * telem.SecondTS)
-		Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, nil, tr)).
-			To(matchHeld(data, tr))
-		Expect(db.Handoff(ctx, clock, w, first)).To(Succeed())
-		mustWrite(ctx, first, telem.MultiFrame(
-			[]cesium.ChannelKey{clock, data},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(15),
-				telem.NewSeriesV[int64](5),
-			},
-		))
-		MustSucceed2(first.Commit(ctx, nil))
-		Expect(w.Close(ctx)).To(Succeed())
-		Expect(first.Close(ctx)).To(Succeed())
-		Expect(stored(ctx, clock)).To(Equal(int64(6)))
-		Expect(stored(ctx, data)).To(Equal(int64(5)))
-	})
 
 	Describe("Of data without the clock", func() {
 		// openData opens an inheriting writer of keys against the stored stamps of the
@@ -888,54 +630,20 @@ var _ = Describe("Handoff", func() {
 			return MustSucceed(db.OpenWriter(ctx, cfg))
 		}
 
-		It("Should move the channel, and leave the clock and its stretch", func(
-			ctx SpecContext,
-		) {
-			first := committedFirst(ctx, clock, data)
-			w := openData(ctx, 13*telem.SecondTS, data)
-			Expect(db.Handoff(ctx, clock, first, w)).To(Succeed())
-			stamp := telem.MultiFrame(
-				[]cesium.ChannelKey{clock, data},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(14, 15),
-					telem.NewSeriesV[int64](-1, -2),
-				},
-			)
-			Expect(first.Write(ctx, stamp, nil)).Error().To(heldBy(BeNil()))
-			MustSucceed2(first.Write(ctx, stamp, func(k cesium.ChannelKey) bool {
-				return k == data
-			}))
-			MustSucceed2(first.Commit(ctx, nil))
-			Expect(first.Sync(ctx)).To(Succeed())
-			Expect(first.Close(ctx)).To(Succeed())
-			Expect(w.Close(ctx)).To(Succeed())
-			Expect(stored(ctx, data)).To(Equal(int64(4)))
-			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, clock)).Get(clock).
-				Series).To(HaveLen(1))
-		})
+		// openTaker opens an inheriting writer of data on a clock of its own from
+		// start.
+		openTaker := func(ctx SpecContext, start telem.TimeStamp) *cesium.Writer {
+			GinkgoHelper()
+			own := GenerateChannelKey()
+			cfg := config(own, data)
+			cfg.Types = maps.Clone(dataTypes)
+			cfg.Types[own] = telem.TimestampT
+			cfg.Clock, cfg.Start, cfg.Inheriting = own, start, true
+			return MustSucceed(db.OpenWriter(ctx, cfg))
+		}
 
-		It("Should move only the channels that it names", func(ctx SpecContext) {
-			other := newOther()
-			Expect(committedFirst(ctx, clock).Close(ctx)).To(Succeed())
-			first := openData(ctx, 13*telem.SecondTS, data, other)
-			w := openData(ctx, 13*telem.SecondTS, data, other)
-			write := func(w *cesium.Writer, key cesium.ChannelKey) error {
-				_, _, err := w.Write(
-					ctx,
-					telem.UnaryFrame(key, telem.NewSeriesV[int64](1)),
-					nil,
-				)
-				return err
-			}
-			Expect(db.Handoff(ctx, clock, first, w, other)).To(Succeed())
-			Expect(write(w, data)).To(heldBy(BeNil()))
-			Expect(write(first, other)).To(heldBy(BeNil()))
-			Expect(first.Close(ctx)).To(Succeed())
-			Expect(w.Close(ctx)).To(Succeed())
-		})
-
-		It("Should drop the samples that the clock has not stamped, and count them in "+
-			"the error of the Close of the writer that gave them",
+		It("Should drop the samples that the clock has not stamped at a takeover, and "+
+			"count them in the error of the Close of the writer that gave them",
 			func(ctx SpecContext) {
 				var reports []error
 				db = mustOpenDBOnFS(
@@ -952,13 +660,19 @@ var _ = Describe("Handoff", func() {
 					data,
 					telem.NewSeriesV[int64](1, 2, 3, 4, 5),
 				))
-				w := openData(ctx, 13*telem.SecondTS, data)
-				Expect(db.Handoff(ctx, clock, first, w)).To(Succeed())
+				w := openTaker(ctx, 13*telem.SecondTS)
+				Expect(db.Takeover(ctx, first, w, data)).To(Succeed())
 				Expect(reports).To(BeEmpty())
 				Expect(stored(ctx, data)).To(Equal(int64(2)))
 				Expect(first.Close(ctx)).To(SatisfyAll(
 					MatchError(cesium.ErrSamplesDropped),
-					MatchError(ContainSubstring("channel <%d>: count 3:", data)),
+					MatchError(ContainSubstring(
+						"channel <%d>: count 3: dropped samples with no timestamps "+
+							"from channel <%d>: write and commit its samples before "+
+							"the other channel moves to another writer",
+						data,
+						clock,
+					)),
 				))
 				for _, open := range []*cesium.Writer{w, holder} {
 					Expect(open.Close(ctx)).To(Succeed())
@@ -966,7 +680,7 @@ var _ = Describe("Handoff", func() {
 			})
 
 		It(
-			"Should count the kept samples of a channel that a handoff moves before the "+
+			"Should count the kept samples of a channel that a takeover moves before the "+
 				"stamp at the start in the Close, and store those of the channel it keeps",
 			func(ctx SpecContext) {
 				other := newOther()
@@ -979,8 +693,8 @@ var _ = Describe("Handoff", func() {
 					},
 				))
 				MustSucceed2(first.Commit(ctx, nil))
-				w := openData(ctx, 20*telem.SecondTS, data)
-				Expect(db.Handoff(ctx, clock, first, w, data)).To(Succeed())
+				w := openTaker(ctx, 20*telem.SecondTS)
+				Expect(db.Takeover(ctx, first, w, data)).To(Succeed())
 				cfg := config(clock)
 				cfg.Start = 20 * telem.SecondTS
 				later := MustSucceed(db.OpenWriter(ctx, cfg))
@@ -1003,8 +717,8 @@ var _ = Describe("Handoff", func() {
 		)
 
 		DescribeTable("Should place the samples of the next writer after the last "+
-			"sample of the moved channel, or at its start when that is later",
-			func(ctx SpecContext, start, at telem.TimeStamp, closes bool) {
+			"sample of the writer that closed, or at its start when that is later",
+			func(ctx SpecContext, start, at telem.TimeStamp) {
 				holder := MustSucceed(db.OpenWriter(ctx, config(clock)))
 				mustWrite(ctx, holder, telem.UnaryFrame(
 					clock,
@@ -1018,11 +732,7 @@ var _ = Describe("Handoff", func() {
 					telem.NewSeriesV[int64](1, 2, 3),
 				))
 				w := openData(ctx, start, data)
-				if closes {
-					MustSucceed2(first.Commit(ctx, nil))
-				} else {
-					Expect(db.Handoff(ctx, clock, first, w)).To(Succeed())
-				}
+				MustSucceed2(first.Commit(ctx, nil))
 				Expect(first.Close(ctx)).To(Succeed())
 				mustWrite(ctx, w, telem.UnaryFrame(data, telem.NewSeriesV[int64](7)))
 				MustSucceed2(w.Commit(ctx, nil))
@@ -1039,45 +749,24 @@ var _ = Describe("Handoff", func() {
 				Expect(stored(ctx, data)).To(Equal(int64(4)))
 			},
 			Entry(
-				"at the start of the first, by a handoff",
+				"at the start of the first",
 				10*telem.SecondTS,
 				13*telem.SecondTS,
-				false,
 			),
 			Entry(
-				"inside the samples of the first, by a handoff",
+				"inside the samples of the first",
 				11*telem.SecondTS,
 				13*telem.SecondTS,
-				false,
 			),
 			Entry(
-				"after the samples of the first, by a handoff",
+				"after the samples of the first",
 				15*telem.SecondTS,
 				15*telem.SecondTS,
-				false,
-			),
-			Entry(
-				"at the start of the first, after it closes",
-				10*telem.SecondTS,
-				13*telem.SecondTS,
-				true,
-			),
-			Entry(
-				"inside the samples of the first, after it closes",
-				11*telem.SecondTS,
-				13*telem.SecondTS,
-				true,
-			),
-			Entry(
-				"after the samples of the first, after it closes",
-				15*telem.SecondTS,
-				15*telem.SecondTS,
-				true,
 			),
 		)
 
 		It("Should place a channel that no other writer holds at the stamps of the "+
-			"moved channel, after its last sample", func(ctx SpecContext) {
+			"channel of the writer that closed, after its last sample", func(ctx SpecContext) {
 			other := newOther()
 			holder := MustSucceed(db.OpenWriter(ctx, config(clock)))
 			mustWrite(ctx, holder, telem.UnaryFrame(
@@ -1092,7 +781,7 @@ var _ = Describe("Handoff", func() {
 				telem.NewSeriesV[int64](1, 2, 3),
 			))
 			w := openData(ctx, 11*telem.SecondTS, data, other)
-			Expect(db.Handoff(ctx, clock, first, w)).To(Succeed())
+			MustSucceed2(first.Commit(ctx, nil))
 			Expect(first.Close(ctx)).To(Succeed())
 			mustWrite(ctx, w, telem.MultiFrame(
 				[]cesium.ChannelKey{data, other},
@@ -1112,89 +801,6 @@ var _ = Describe("Handoff", func() {
 				To(HaveExactElements(MatchSeriesDataV[int64](-7, -8)))
 			Expect(stored(ctx, other)).To(Equal(int64(2)))
 		})
-
-		DescribeTable("Should place the samples of a writer that gets the channel "+
-			"back after the samples that the other writer stored",
-			func(ctx SpecContext, start, third, fourth telem.TimeStamp) {
-				for _, from := range []telem.TimeStamp{10, 20} {
-					cfg := config(clock)
-					cfg.Start = from * telem.SecondTS
-					holder := MustSucceed(db.OpenWriter(ctx, cfg))
-					mustWrite(ctx, holder, telem.UnaryFrame(
-						clock,
-						telem.NewSeriesSecondsTSV(from, from+1, from+2, from+3, from+4),
-					))
-					MustSucceed2(holder.Commit(ctx, nil))
-					Expect(holder.Close(ctx)).To(Succeed())
-				}
-				first := openData(ctx, 10*telem.SecondTS, data)
-				mustWrite(ctx, first, telem.UnaryFrame(
-					data,
-					telem.NewSeriesV[int64](1, 2),
-				))
-				second := openData(ctx, start, data)
-				Expect(db.Handoff(ctx, clock, first, second)).To(Succeed())
-				mustWrite(ctx, second, telem.UnaryFrame(
-					data,
-					telem.NewSeriesV[int64](3),
-				))
-				Expect(db.Handoff(ctx, clock, second, first)).To(Succeed())
-				Expect(second.Close(ctx)).To(Succeed())
-				mustWrite(ctx, first, telem.UnaryFrame(
-					data,
-					telem.NewSeriesV[int64](4),
-				))
-				MustSucceed2(first.Commit(ctx, nil))
-				Expect(first.Close(ctx)).To(Succeed())
-				read := func(tr telem.TimeRange) []telem.Series {
-					GinkgoHelper()
-					return MustSucceed(db.Read(ctx, tr, data)).Get(data).Series
-				}
-				Expect(read((10 * telem.SecondTS).Range(12 * telem.SecondTS))).
-					To(HaveExactElements(MatchSeriesDataV[int64](1, 2)))
-				Expect(read(third.SpanRange(1))).
-					To(HaveExactElements(MatchSeriesDataV[int64](3)))
-				Expect(read(fourth.SpanRange(1))).
-					To(HaveExactElements(MatchSeriesDataV[int64](4)))
-				Expect(stored(ctx, data)).To(Equal(int64(4)))
-			},
-			Entry(
-				"in the same stretch",
-				10*telem.SecondTS,
-				12*telem.SecondTS,
-				13*telem.SecondTS,
-			),
-			Entry(
-				"in a later stretch",
-				20*telem.SecondTS,
-				20*telem.SecondTS,
-				21*telem.SecondTS,
-			),
-		)
-
-		It("Should give the clock to a writer of data that asks for it, after the "+
-			"samples that it wrote against the stored stamps", func(ctx SpecContext) {
-			holder := committedFirst(ctx, clock)
-			w := openData(ctx, 13*telem.SecondTS, data)
-			mustWrite(ctx, w, telem.UnaryFrame(data, telem.NewSeriesV[int64](4)))
-			Expect(db.Handoff(ctx, clock, holder, w, clock)).To(Succeed())
-			Expect(holder.Close(ctx)).To(Succeed())
-			mustWrite(ctx, w, telem.MultiFrame(
-				[]cesium.ChannelKey{clock, data},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(14),
-					telem.NewSeriesV[int64](5),
-				},
-			))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close(ctx)).To(Succeed())
-			Expect(stored(ctx, clock)).To(Equal(int64(5)))
-			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data).
-				Series).To(HaveExactElements(
-				MatchSeriesDataV[int64](4),
-				MatchSeriesDataV[int64](5),
-			))
-		})
 	})
 
 	DescribeTable("Should sync only the clock that SyncClock names",
@@ -1211,89 +817,5 @@ var _ = Describe("Handoff", func() {
 		},
 		Entry("a clock of the writer", false, BeNumerically(">", 0)),
 		Entry("a clock that the writer does not write", true, BeZero()),
-	)
-
-	DescribeTable("Should refuse a handoff that changes the writer",
-		func(
-			ctx SpecContext,
-			change func(ctx SpecContext, cfg *cesium.WriterConfig),
-			refusal types.GomegaMatcher,
-		) {
-			first := committedFirst(ctx, clock, data)
-			cfg := next(clock, data)
-			change(ctx, &cfg)
-			w := MustSucceed(db.OpenWriter(ctx, cfg))
-			Expect(db.Handoff(ctx, clock, first, w)).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				refusal,
-				Not(beMarked(cesium.ErrHandoffRefused)),
-			))
-			Expect(first.Close(ctx)).To(Succeed())
-			Expect(w.Close(ctx)).To(Succeed())
-			Expect(stored(ctx, data)).To(Equal(int64(4)))
-		},
-		Entry("to a writer of another clock",
-			func(_ SpecContext, cfg *cesium.WriterConfig) {
-				other := GenerateChannelKey()
-				dataTypes[other] = telem.TimestampT
-				cfg.Clock, cfg.Channels = other, []cesium.ChannelKey{other}
-			},
-			MatchError(ContainSubstring("needs two writers")),
-		),
-		Entry("to a writer that does not store samples",
-			func(_ SpecContext, cfg *cesium.WriterConfig) { cfg.Unstored = true },
-			MatchError(ContainSubstring("needs two writers")),
-		),
-	)
-
-	DescribeTable(
-		"Should refuse a move, move nothing, and close neither writer",
-		func(
-			ctx SpecContext,
-			setup func(SpecContext) (*cesium.Writer, cesium.WriterConfig, int64),
-			refusal types.GomegaMatcher,
-		) {
-			first, cfg, kept := setup(ctx)
-			w := MustSucceed(db.OpenWriter(ctx, cfg))
-			Expect(db.Handoff(ctx, clock, first, w)).Error().To(SatisfyAll(
-				refusal,
-				beMarked(cesium.ErrHandoffRefused),
-			))
-			Expect(first.Close(ctx)).To(Or(Succeed(), refusal))
-			Expect(w.Close(ctx)).To(Succeed())
-			Expect(stored(ctx, clock)).To(Equal(kept))
-		},
-		Entry("from a writer that failed",
-			func(ctx SpecContext) (*cesium.Writer, cesium.WriterConfig, int64) {
-				w := MustSucceed(db.OpenWriter(ctx, config(clock)))
-				Expect(w.Write(ctx, telem.UnaryFrame(
-					clock,
-					telem.NewSeriesSecondsTSV(11, 10),
-				), nil)).Error().To(MatchError(ContainSubstring("index out of order")))
-				return w, next(clock), 0
-			},
-			MatchError(ContainSubstring("index out of order")),
-		),
-		Entry("from a bounded writer",
-			func(ctx SpecContext) (*cesium.Writer, cesium.WriterConfig, int64) {
-				live := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: []cesium.ChannelKey{clock},
-					Types:    dataTypes,
-					Clock:    clock,
-					Start:    100 * telem.SecondTS,
-				}))
-				DeferCloseContext(live)
-				cfg := config(clock)
-				cfg.Bounded = true
-				w := MustSucceed(db.OpenWriter(ctx, cfg))
-				mustWrite(ctx, w, telem.UnaryFrame(
-					clock,
-					telem.NewSeriesSecondsTSV(10, 11, 12, 13),
-				))
-				MustSucceed2(w.Commit(ctx, nil))
-				return w, next(clock), 4
-			},
-			MatchError(ContainSubstring("is bounded")),
-		),
 	)
 })

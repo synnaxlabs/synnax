@@ -12,7 +12,7 @@ import {
   createChannelGroup,
   createTestClient,
   newCalculatedChannel,
-  newIndexedPair,
+  newStoredChannel,
   newVirtualChannel,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
@@ -99,27 +99,27 @@ describe("Check: the calculated channel line", () => {
     beforeAll(async () => {
       named.src = await newVirtualChannel(root);
       named.plain = await newVirtualChannel(root);
-      [named.index, named.stored] = await newIndexedPair(root);
+      named.stored = await newStoredChannel(root);
       named.output = await newCalculatedChannel(root, `return ${named.src.name} * 2`);
     });
 
     it.each<[string, Where, string[]]>([
       ["calculated", { calculated: true }, ["output"]],
-      ["not calculated", { calculated: false }, ["src", "plain", "index", "stored"]],
+      ["not calculated", { calculated: false }, ["src", "plain", "stored"]],
       ["virtual", { virtual: true }, ["src", "plain", "output"]],
-      ["not virtual", { virtual: false }, ["index", "stored"]],
+      ["not virtual", { virtual: false }, ["stored"]],
       ["virtual and calculated", { virtual: true, calculated: true }, ["output"]],
       ["not virtual and calculated", { virtual: false, calculated: true }, []],
-      ["stored", { virtual: false, calculated: false }, ["index", "stored"]],
+      ["stored", { virtual: false, calculated: false }, ["stored"]],
       [
         "the CSV picker line",
         { or: [{ virtual: false }, { calculated: true }] },
-        ["index", "stored", "output"],
+        ["stored", "output"],
       ],
       [
         "not calculated, by not",
         { not: { calculated: true } },
-        ["src", "plain", "index", "stored"],
+        ["src", "plain", "stored"],
       ],
     ])("should match %s", async (_, where, expected) => {
       const keys = Object.values(named).map((c) => c.key);

@@ -8,11 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType } from "@synnaxlabs/client";
-import {
-  createOldChannels,
-  createTestClient,
-  newCalculatedChannel,
-} from "@synnaxlabs/client/testutil";
+import { createTestClient, newCalculatedChannel } from "@synnaxlabs/client/testutil";
 import { id, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
@@ -218,25 +214,15 @@ describe("useDownloadModal", () => {
   });
 
   describe("with test client", () => {
-    // Creates a float64 channel on a new index channel.
+    // Creates a stored float64 channel.
     const createChannels = async () => {
       const client = createTestClient();
       const suffix = id.create().replace(/-/g, "_");
-      const [indexCh] = await createOldChannels(client, [
-        {
-          name: `csv_dl_time_${suffix}`,
-          dataType: DataType.TIMESTAMP,
-          isIndex: true,
-        },
-      ]);
-      const [dataCh] = await createOldChannels(client, [
-        {
-          name: `csv_dl_data_${suffix}`,
-          dataType: DataType.FLOAT64,
-          index: indexCh.key,
-        },
-      ]);
-      return { client, indexCh, dataCh };
+      const dataCh = await client.channels.create({
+        name: `csv_dl_data_${suffix}`,
+        dataType: DataType.FLOAT64,
+      });
+      return { client, dataCh };
     };
 
     let downloads: CapturedDownloads;
@@ -248,10 +234,10 @@ describe("useDownloadModal", () => {
     });
 
     it("reads the selected channels, downloads their data as CSV, and closes", async () => {
-      const { client, indexCh, dataCh } = await createChannels();
+      const { client, dataCh } = await createChannels();
       const timestamps = Array.from({ length: 5 }, (_, i) => TimeStamp.seconds(i + 1));
       await client.write(TimeStamp.seconds(1), {
-        [indexCh.key]: timestamps,
+        time: timestamps,
         [dataCh.key]: [1, 2, 3, 4, 5],
       });
 
@@ -285,10 +271,10 @@ describe("useDownloadModal", () => {
     });
 
     it("downloads the data as TDMS when the user picks TDMS", async () => {
-      const { client, indexCh, dataCh } = await createChannels();
+      const { client, dataCh } = await createChannels();
       const timestamps = Array.from({ length: 3 }, (_, i) => TimeStamp.seconds(i + 1));
       await client.write(TimeStamp.seconds(1), {
-        [indexCh.key]: timestamps,
+        time: timestamps,
         [dataCh.key]: [1, 2, 3],
       });
       await openDownloadModal(
@@ -313,10 +299,10 @@ describe("useDownloadModal", () => {
     });
 
     it("reads only the samples inside each of several time ranges", async () => {
-      const { client, indexCh, dataCh } = await createChannels();
+      const { client, dataCh } = await createChannels();
       const timestamps = Array.from({ length: 8 }, (_, i) => TimeStamp.seconds(i + 1));
       await client.write(TimeStamp.seconds(1), {
-        [indexCh.key]: timestamps,
+        time: timestamps,
         [dataCh.key]: [1, 2, 3, 4, 5, 6, 7, 8],
       });
       await openDownloadModal(
@@ -343,10 +329,10 @@ describe("useDownloadModal", () => {
     });
 
     it("reads every sample of a range that still runs up to the download", async () => {
-      const { client, indexCh, dataCh } = await createChannels();
+      const { client, dataCh } = await createChannels();
       // A float of this start rounds up past it.
       const start = new TimeStamp((TimeStamp.now().valueOf() / 256n) * 256n + 200n);
-      await client.write(start, { [indexCh.key]: [start], [dataCh.key]: [1] });
+      await client.write(start, { time: [start], [dataCh.key]: [1] });
       await openDownloadModal(
         {
           timeRanges: [new TimeRange(start, TimeStamp.MAX)],
@@ -357,7 +343,7 @@ describe("useDownloadModal", () => {
       );
       const downloadButton = await findEnabledDownload();
       const late = TimeStamp.now().add(TimeSpan.SECOND);
-      await client.write(late, { [indexCh.key]: [late], [dataCh.key]: [2] });
+      await client.write(late, { time: [late], [dataCh.key]: [2] });
       await act(async () => {
         fireEvent.click(downloadButton);
       });
@@ -369,18 +355,10 @@ describe("useDownloadModal", () => {
     it("lists stored and calculated channels, and no other virtual channel", async () => {
       const client = createTestClient();
       const prefix = uniqueName("csv_dl_list");
-      const [index] = await createOldChannels(client, [
-        {
-          name: `${prefix}_time`,
-          dataType: DataType.TIMESTAMP,
-          isIndex: true,
-        },
-      ]);
-      const [data] = await createOldChannels(client, [
+      const [data] = await client.channels.create([
         {
           name: `${prefix}_data`,
           dataType: DataType.FLOAT64,
-          index: index.key,
         },
       ]);
       const plain = await client.channels.create({

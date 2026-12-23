@@ -841,3 +841,17 @@ func commitFrame(
 	}
 	return errors.Join(err, w.Close(ctx))
 }
+
+// commitSamples writes two samples of key, 1s and 2s, on a clock that no channel has.
+func commitSamples(
+	ctx context.Context,
+	db *cesium.DB,
+	key channel.Key,
+	samples telem.Series,
+) error {
+	clock := cesium.ChannelKey(distchannel.NewKey(key.Lease(), 60_000))
+	return commitFrame(ctx, db, clock, telem.SecondTS, telem.MultiFrame(
+		[]cesium.ChannelKey{clock, cesium.ChannelKey(key)},
+		[]telem.Series{telem.NewSeriesSecondsTSV(1, 2), samples},
+	))
+}

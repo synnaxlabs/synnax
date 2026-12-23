@@ -51,14 +51,12 @@ namespace driver::can {
 namespace {
 const x::telem::Timestamp RECEIVED(5000);
 
-/// @returns a channel of dt with key that index 1 indexes.
+/// @returns a channel of dt with key.
 synnax::channel::Channel
 channel(const synnax::channel::Key key, const x::telem::DataType &dt) {
     synnax::channel::Channel ch;
     ch.key = key;
     ch.data_type = dt;
-    ch.index = 1;
-    ch.is_index = dt == x::telem::TIMESTAMP_T;
     return ch;
 }
 
@@ -75,7 +73,7 @@ synnax::can::bus::Bus props() {
 }
 
 /// @brief Fixture holds an ICD with a message of identifier whose byte at offset, v,
-/// writes to float64 channel 2, which channel 1 indexes.
+/// writes to float64 channel 2.
 struct Fixture {
     synnax::icd::ICD ic;
     std::vector<synnax::icd::ReadMessage> reads;
@@ -361,7 +359,7 @@ TEST_F(SourceTest, ReadsEachFrameThatSubscriptionHolds) {
 }
 
 /// @brief it should stamp a frame 1 ns after the last one when the host time goes
-/// back, so the index stays increasing.
+/// back, so the time stays increasing.
 TEST_F(SourceTest, StampsFrameAfterLastWhenTimeGoesBack) {
     this->backend->push(
         {testutil::data_frame(0x123, {7}, RECEIVED),
@@ -526,7 +524,7 @@ TEST(Source, ReadsShortMessageOnlyWithDefault) {
             ASSERT_EQ(
                 res.warning.description,
                 "field second: the payload has 8 bytes and the field needs 10. The "
-                "task skips each channel that shares an index with the field. If the "
+                "task also skips the channels that it writes with the field. If the "
                 "device can send a message this short, set a default in the ICD for "
                 "each field past its end."
             );
@@ -625,12 +623,11 @@ TEST(Source, FailsStartWithConfigError) {
     ASSERT_OCCURRED_AS(src->start("", cancel), transport::CONFIG_ERROR);
 }
 
-/// @brief it should write the bound channels, timed by the group of their index, and
-/// open the writer on the index too.
-TEST(Source, WritesBoundChannelsAndIndexes) {
+/// @brief it should write the bound channels, timed by one group.
+TEST(Source, WritesBoundChannels) {
     const auto src = Fixture().source(sessions(std::make_shared<testutil::Backend>()));
     const auto cfg = src->writer_config();
-    ASSERT_EQ(cfg.channels, (std::vector<synnax::channel::Key>{2, 1}));
+    ASSERT_EQ(cfg.channels, (std::vector<synnax::channel::Key>{2}));
     ASSERT_EQ(cfg.time_groups, (std::vector<std::vector<synnax::channel::Key>>{{2}}));
     ASSERT_EQ(src->channels().size(), 1U);
     ASSERT_EQ(src->channels()[0].key, 2U);

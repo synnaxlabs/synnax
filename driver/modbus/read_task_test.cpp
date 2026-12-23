@@ -1354,24 +1354,12 @@ TEST_F(ModbusReadTest, testClearsFrameOnReadError) {
     EXPECT_TRUE(fr.empty());
     ASSERT_NIL(source.stop());
 }
-/// @brief returns two data channels, each on its own index, for one task to read.
-std::pair<synnax::channel::Channel, synnax::channel::Channel>
-create_two_indexed(synnax::Synnax &client) {
-    std::vector<synnax::channel::Channel> data;
-    for (const auto &name: {"coil_a", "coil_b"}) {
-        const auto idx = create_index_channel(client);
-        data.push_back(
-            create_indexed_channel(client, name, x::telem::UINT8_T, idx.key)
-        );
-    }
-    return {data[0], data[1]};
-}
 
-/// @brief it should put every stored channel in one time group, with both index
-/// channels in the keys and in no group, when the channels sit on two index
-/// channels, and keep a virtual channel out of the group.
+/// @brief it should put every stored channel in one time group, and keep a virtual
+/// channel out of the group.
 TEST_F(ModbusReadTest, testWriterTimesStoredChannelsAsOneGroup) {
-    const auto [a, b] = create_two_indexed(*client);
+    const auto a = create_stored_channel(*client, x::telem::UINT8_T);
+    const auto b = create_stored_channel(*client, x::telem::UINT8_T);
     const auto v = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("coil_virtual"),
         x::telem::UINT8_T,
@@ -1387,7 +1375,7 @@ TEST_F(ModbusReadTest, testWriterTimesStoredChannelsAsOneGroup) {
     const auto writer_cfg = task_cfg.writer_config();
     EXPECT_THAT(
         writer_cfg.channels,
-        ::testing::UnorderedElementsAre(a.key, b.key, v.key, a.index, b.index)
+        ::testing::UnorderedElementsAre(a.key, b.key, v.key)
     );
     ASSERT_EQ(writer_cfg.time_groups.size(), 1);
     EXPECT_THAT(
@@ -1396,30 +1384,27 @@ TEST_F(ModbusReadTest, testWriterTimesStoredChannelsAsOneGroup) {
     );
 }
 
-/// @brief it should write one time for the group in each frame, and no index series,
-/// with a stored channel with no index in the group.
+/// @brief it should write one time for the group in each frame.
 TEST_F(ModbusReadTest, testReadWritesOneGroupTimePerFrame) {
     testutil::SlaveConfig slave_cfg;
     slave_cfg.coils[0] = 1;
     slave_cfg.coils[1] = 0;
-    slave_cfg.coils[2] = 1;
     slave_cfg.host = "127.0.0.1";
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
     ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
-    const auto [a, b] = create_two_indexed(*client);
-    const auto bare = create_stored_channel(*client, x::telem::UINT8_T);
+    const auto a = create_stored_channel(*client, x::telem::UINT8_T);
+    const auto b = create_stored_channel(*client, x::telem::UINT8_T);
     auto cfg = create_base_config();
     cfg["channels"].push_back(create_channel_config("coil", a, 0));
     cfg["channels"].push_back(create_channel_config("coil", b, 1));
-    cfg["channels"].push_back(create_channel_config("coil", bare, 2));
     ASSERT_NO_FATAL_FAILURE(this->run_until_writes("group_test", cfg, 2));
 
     for (const auto &fr: mock_factory->writes->snapshot()) {
-        ASSERT_EQ(fr.size(), 3);
-        EXPECT_EQ(fr.at<std::uint8_t>(bare.key, 0), 1);
+        ASSERT_EQ(fr.size(), 2);
+        EXPECT_EQ(fr.at<std::uint8_t>(a.key, 0), 1);
         ASSERT_NE(fr.times, nullptr);
         ASSERT_EQ(fr.times->size(), 1);
         EXPECT_EQ(fr.times->at(0).group, 0);
@@ -1458,33 +1443,32 @@ TEST_F(ModbusReadTest, testVirtualOnlyTaskDeclaresNoGroup) {
     EXPECT_TRUE(fr.times == nullptr || fr.times->empty());
 }
 
-/// @returns the stamps that the Core stores for index in bounds, in time order.
+/// @returns the stamps that the Core stores for the samples of key in bounds, in time
+/// order.
 std::vector<x::telem::Timestamp> stored_stamps(
     synnax::Synnax &client,
-    const synnax::channel::Key index,
+    const synnax::channel::Key key,
     const x::telem::TimeRange &bounds
 ) {
     std::vector<x::telem::Timestamp> stamps;
     auto iter = ASSERT_NIL_P(
-        client.telem.open_iterator({.channels = {index}, .bounds = bounds})
+        client.telem.open_iterator({.channels = {key}, .bounds = bounds})
     );
     auto ok = ASSERT_NIL_P(iter.seek_ge(bounds.start));
     while (ok) {
         ok = ASSERT_NIL_P(iter.next());
-        for (size_t i = 0; i < iter.value.size(); i++) {
-            if (iter.value.channels->at(i) != index) continue;
-            const auto &series = iter.value.series->at(i);
-            for (size_t j = 0; j < series.size(); j++)
-                stamps.push_back(series.at<x::telem::Timestamp>(static_cast<int>(j)));
-        }
+        if (iter.value.times == nullptr) continue;
+        for (const auto &time: *iter.value.times)
+            for (const auto stamp: time.series.values<std::int64_t>())
+                stamps.emplace_back(stamp);
     }
     EXPECT_NIL(iter.close());
     return stamps;
 }
 
-/// @brief it should store the same stamps in both index channels of a task whose
-/// channels sit on two indexes, written as one time group on a live Core.
-TEST_F(ModbusReadTest, testCoreStoresTheGroupTimeInEachIndex) {
+/// @brief it should store the same stamps for both channels of a task, written as one
+/// time group on a live Core.
+TEST_F(ModbusReadTest, testCoreStoresTheGroupTimeForEachChannel) {
     testutil::SlaveConfig slave_cfg;
     slave_cfg.coils[0] = 1;
     slave_cfg.coils[1] = 0;
@@ -1494,7 +1478,8 @@ TEST_F(ModbusReadTest, testCoreStoresTheGroupTimeInEachIndex) {
     ASSERT_NO_FATAL_FAILURE(this->serve(slave.port()));
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
-    const auto [a, b] = create_two_indexed(*client);
+    const auto a = create_stored_channel(*client, x::telem::UINT8_T);
+    const auto b = create_stored_channel(*client, x::telem::UINT8_T);
     auto cfg = create_base_config();
     cfg["data_saving_disabled"] = false;
     cfg["sample_rate"] = 50;
@@ -1531,7 +1516,7 @@ TEST_F(ModbusReadTest, testCoreStoresTheGroupTimeInEachIndex) {
         x::telem::Timestamp::now() + x::telem::SECOND * 5
     );
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        stored_stamps(*client, a.index, bounds).size(),
+        stored_stamps(*client, a.key, bounds).size(),
         10,
         std::chrono::seconds(10),
         std::chrono::milliseconds(100)
@@ -1540,8 +1525,8 @@ TEST_F(ModbusReadTest, testCoreStoresTheGroupTimeInEachIndex) {
     for (const auto &status: ctx->snapshot())
         EXPECT_NE(status.variant, synnax::status::VARIANT_ERROR) << status.description;
 
-    const auto a_stamps = stored_stamps(*client, a.index, bounds);
-    const auto b_stamps = stored_stamps(*client, b.index, bounds);
+    const auto a_stamps = stored_stamps(*client, a.key, bounds);
+    const auto b_stamps = stored_stamps(*client, b.key, bounds);
     ASSERT_GE(a_stamps.size(), 10);
     EXPECT_EQ(a_stamps, b_stamps);
 }

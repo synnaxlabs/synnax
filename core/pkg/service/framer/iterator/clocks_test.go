@@ -10,14 +10,12 @@
 package iterator_test
 
 import (
-	"context"
-	"sync/atomic"
+	"fmt"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
-	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
@@ -31,10 +29,10 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("A channel with no index", func() {
+var _ = Describe("The clocks that storage picks", func() {
 	const count = 100
 	// clock is the first clock that storage picks, the clock of the sensor.
-	clock := distchannel.NewKey(7, 9)
+	clock := firstClock
 	var (
 		node        testutil.Node
 		iteratorSvc *iterator.Service
@@ -74,8 +72,8 @@ var _ = Describe("A channel with no index", func() {
 		Expect(w.Close(ctx)).To(Succeed())
 		return on
 	}
-	// store creates the channel name with no index, and writes samples to it at stamps
-	// on a clock that storage picks.
+	// store creates the channel name, and writes samples to it at stamps on a clock
+	// that storage picks.
 	store := func(
 		ctx SpecContext,
 		name string,
@@ -89,18 +87,9 @@ var _ = Describe("A channel with no index", func() {
 		return ch
 	}
 	BeforeEach(func(ctx SpecContext) {
-		var picked atomic.Uint32
 		layer := DeferClose(storagetestutil.OpenLayer(
 			GinkgoT().Context(),
-			storage.LayerConfig{
-				ClockKeys: func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
-					keys := make([]cesium.ChannelKey, n)
-					for i := range keys {
-						keys[i] = uint32(clock) + picked.Add(1) - 1
-					}
-					return keys, nil
-				},
-			},
+			storage.LayerConfig{ClockKeys: newClockKeys()},
 		))
 		node = testutil.NewNode(ctx, distribution.LayerConfig{Storage: layer.Layer})
 		iteratorSvc, channelSvc, creator.Calculation = openServices(ctx, node)
@@ -111,7 +100,7 @@ var _ = Describe("A channel with no index", func() {
 			stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
 			values[i] = float32(i + 1)
 		}
-		sensor = store(ctx, "no_index_sensor", stamps, values)
+		sensor = store(ctx, "clocked_sensor", stamps, values)
 	})
 	// readAll reads cfg in Next calls of span until none is left, and returns the
 	// frames of the read in one frame.
@@ -134,9 +123,9 @@ var _ = Describe("A channel with no index", func() {
 	doubled := func(ctx SpecContext) channel.Channel {
 		GinkgoHelper()
 		return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "doubled_no_index_sensor",
+			Name:       "doubled_clocked_sensor",
 			DataType:   telem.Float32T,
-			Expression: "return no_index_sensor * 2",
+			Expression: "return clocked_sensor * 2",
 		}))
 	}
 	// twice returns each value of values times 2.
@@ -213,8 +202,8 @@ var _ = Describe("A channel with no index", func() {
 	) {
 		calc := doubled(ctx)
 		tripled := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "tripled_no_index_sensor",
-			Expression: "return no_index_sensor * 3",
+			Name:       "tripled_clocked_sensor",
+			Expression: "return clocked_sensor * 3",
 		}))
 		fr := readAll(ctx, iterator.Config{
 			Keys:   channel.Keys{calc.Key(), tripled.Key()},
@@ -227,14 +216,14 @@ var _ = Describe("A channel with no index", func() {
 
 	It("Should hold the sample before the start of a read of a calculation joined on "+
 		"another clock", func(ctx SpecContext) {
-		store(ctx, "no_index_slow", stampsAt(2, 5, 8), []float32{20, 50, 80})
+		store(ctx, "clocked_slow", stampsAt(2, 5, 8), []float32{20, 50, 80})
 		MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "no_index_scaled",
-			Expression: "return no_index_slow * 2",
+			Name:       "clocked_scaled",
+			Expression: "return clocked_slow * 2",
 		}))
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "no_index_joined",
-			Expression: "return no_index_sensor + no_index_scaled",
+			Name:       "clocked_joined",
+			Expression: "return clocked_sensor + clocked_scaled",
 			Primary:    new(sensor.Key()),
 		}))
 		fr := readAll(ctx, iterator.Config{
@@ -256,9 +245,9 @@ var _ = Describe("A channel with no index", func() {
 			// The samples before the start of the read lie on both clocks. beside goes
 			// on with the first clock past the start of the second session of moved, so
 			// that session cannot continue it.
-			moved := channel.Channel{Name: "no_index_moved", DataType: telem.Float32T}
+			moved := channel.Channel{Name: "clocked_moved", DataType: telem.Float32T}
 			channeltestutil.Create(ctx, node.DB, channelSvc, &moved)
-			beside := channel.Channel{Name: "no_index_beside", DataType: telem.Float32T}
+			beside := channel.Channel{Name: "clocked_beside", DataType: telem.Float32T}
 			channeltestutil.Create(ctx, node.DB, channelSvc, &beside)
 			before := write(ctx, stampsAt(span(1.5, 5.5)...),
 				[]float32{100, 200, 300, 400, 500}, moved, beside)
@@ -268,8 +257,8 @@ var _ = Describe("A channel with no index", func() {
 			).
 				ToNot(Equal(before))
 			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       "no_index_across",
-				Expression: "return no_index_sensor + no_index_moved",
+				Name:       "clocked_across",
+				Expression: "return clocked_sensor + clocked_moved",
 				Primary:    new(sensor.Key()),
 			}))
 			fr := readAll(ctx, iterator.Config{
@@ -289,16 +278,16 @@ var _ = Describe("A channel with no index", func() {
 		ctx SpecContext,
 	) {
 		pair := []channel.Channel{
-			{Name: "no_index_pair_a", DataType: telem.Float32T},
-			{Name: "no_index_pair_b", DataType: telem.Float32T},
+			{Name: "clocked_pair_a", DataType: telem.Float32T},
+			{Name: "clocked_pair_b", DataType: telem.Float32T},
 		}
 		for i := range pair {
 			channeltestutil.Create(ctx, node.DB, channelSvc, &pair[i])
 		}
 		write(ctx, stampsAt(1, 2, 3, 4), []float32{1, 2, 3, 4}, pair...)
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "no_index_pair_sum",
-			Expression: "return no_index_pair_a + no_index_pair_b * 10",
+			Name:       "clocked_pair_sum",
+			Expression: "return clocked_pair_a + clocked_pair_b * 10",
 		}))
 		fr := readAll(ctx, iterator.Config{
 			Keys:   channel.Keys{calc.Key()},
@@ -317,8 +306,8 @@ var _ = Describe("A channel with no index", func() {
 	) {
 		calc := doubled(ctx)
 		nested := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "no_index_nested",
-			Expression: "return doubled_no_index_sensor + no_index_sensor",
+			Name:       "clocked_nested",
+			Expression: "return doubled_clocked_sensor + clocked_sensor",
 			Primary:    new(calc.Key()),
 		}))
 		fr := readAll(ctx, iterator.Config{
@@ -345,11 +334,11 @@ var _ = Describe("A channel with no index", func() {
 			// beside goes on with the first clock past the start of the second session
 			// of moved, so that session cannot continue it.
 			moved := channel.Channel{
-				Name:     "no_index_nested_moved",
+				Name:     "clocked_nested_moved",
 				DataType: telem.Float32T,
 			}
 			beside := channel.Channel{
-				Name:     "no_index_nested_beside",
+				Name:     "clocked_nested_beside",
 				DataType: telem.Float32T,
 			}
 			channeltestutil.Create(ctx, node.DB, channelSvc, &moved)
@@ -359,12 +348,12 @@ var _ = Describe("A channel with no index", func() {
 			after := write(ctx, stampsAt(4, 5), []float32{4, 5}, moved)
 			Expect(after).ToNot(Equal(before))
 			MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       "no_index_moved_doubled",
-				Expression: "return no_index_nested_moved * 2",
+				Name:       "clocked_moved_doubled",
+				Expression: "return clocked_nested_moved * 2",
 			}))
 			nested := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name:       "no_index_moved_nested",
-				Expression: "return no_index_moved_doubled + 1",
+				Name:       "clocked_moved_nested",
+				Expression: "return clocked_moved_doubled + 1",
 			}))
 			fr := readAll(ctx, iterator.Config{
 				Keys:   channel.Keys{nested.Key()},
@@ -390,10 +379,10 @@ var _ = Describe("A channel with no index", func() {
 		for i := range stamps {
 			stamps[i] = telem.SecondTS + telem.TimeStamp(i)*100*telem.MillisecondTS
 		}
-		store(ctx, "no_index_dense", stamps, make([]float32, len(stamps)))
+		store(ctx, "clocked_dense", stamps, make([]float32, len(stamps)))
 		calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-			Name:       "no_index_reduced",
-			Expression: "return no_index_sensor + no_index_dense",
+			Name:       "clocked_reduced",
+			Expression: "return clocked_sensor + clocked_dense",
 			Primary:    new(sensor.Key()),
 		}))
 		fr := readAll(ctx, iterator.Config{
@@ -408,5 +397,251 @@ var _ = Describe("A channel with no index", func() {
 		Expect(reduced.Len()).To(BeNumerically("<", count))
 		Expect(time.Len()).To(Equal(reduced.Len()))
 		Expect(time.Series[0].Multiple()).To(Equal(reduced.Series[0].Multiple()))
+	})
+
+	// pairSum creates two channels and a calculation of the first plus ten times the
+	// second.
+	pairSum := func(
+		ctx SpecContext,
+		prefix string,
+	) (a, b, calc channel.Channel) {
+		GinkgoHelper()
+		a = channel.Channel{Name: prefix + "_a", DataType: telem.Float32T}
+		b = channel.Channel{Name: prefix + "_b", DataType: telem.Float32T}
+		channeltestutil.Create(ctx, node.DB, channelSvc, &a)
+		channeltestutil.Create(ctx, node.DB, channelSvc, &b)
+		calc = MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+			Name:       prefix + "_sum",
+			Expression: fmt.Sprintf("return %s_a + %s_b * 10", prefix, prefix),
+		}))
+		return a, b, calc
+	}
+	// expectOutputs reads all of calc in chunks of chunk and expects values at stamps.
+	expectOutputs := func(
+		ctx SpecContext,
+		calc channel.Channel,
+		chunk int64,
+		stamps []telem.TimeStamp,
+		values []float32,
+	) {
+		GinkgoHelper()
+		fr := readAll(ctx, iterator.Config{
+			Keys:      channel.Keys{calc.Key()},
+			Bounds:    telem.TimeRangeMax,
+			ChunkSize: chunk,
+		}, iterator.AutoSpan)
+		Expect(
+			merged(fr.Get(calc.Key()).Series).Unmarshal[float32](),
+		).To(Equal(values))
+		Expect(
+			merged(fr.TimeOf(calc.Key()).Series).Unmarshal[telem.TimeStamp](),
+		).To(Equal(stamps))
+	}
+
+	DescribeTable(
+		"Should give an output for each stamp of two inputs that move to another clock "+
+			"together",
+		func(ctx SpecContext, chunk int64) {
+			a, b, calc := pairSum(ctx, "together")
+			beside := channel.Channel{Name: "together_beside", DataType: telem.Float32T}
+			channeltestutil.Create(ctx, node.DB, channelSvc, &beside)
+			// beside goes on with the first clock past the start of the second session
+			// of the inputs, so that session cannot continue it.
+			before := write(ctx, stampsAt(1, 2, 3), []float32{1, 2, 3}, a, b, beside)
+			Expect(write(ctx, stampsAt(20), []float32{1}, beside)).To(Equal(before))
+			Expect(write(ctx, stampsAt(4, 5, 6), []float32{4, 5, 6}, a, b)).
+				ToNot(Equal(before))
+			expectOutputs(
+				ctx,
+				calc,
+				chunk,
+				stampsAt(span(1, 6)...),
+				[]float32{11, 22, 33, 44, 55, 66},
+			)
+		},
+		Entry("in one chunk", int64(100)),
+		Entry("in chunks", int64(2)),
+	)
+
+	DescribeTable(
+		"Should hold the last sample of an input where only the other one on its clock "+
+			"has samples",
+		func(ctx SpecContext, chunk int64) {
+			a, b, calc := pairSum(ctx, "sparse")
+			on := write(ctx, stampsAt(1, 2), []float32{1, 2}, a, b)
+			Expect(write(ctx, stampsAt(3, 4, 5), []float32{3, 4, 5}, a)).To(Equal(on))
+			Expect(write(ctx, stampsAt(6), []float32{6}, a, b)).To(Equal(on))
+			expectOutputs(
+				ctx,
+				calc,
+				chunk,
+				stampsAt(span(1, 6)...),
+				[]float32{11, 22, 23, 24, 25, 66},
+			)
+		},
+		Entry("in one chunk", int64(100)),
+		Entry("in chunks", int64(2)),
+	)
+
+	DescribeTable(
+		"Should send each sample of a timestamp channel once in a read with a "+
+			"calculation whose primary it is, and the calculation at its times",
+		func(ctx SpecContext, chunk int64, ownClock bool) {
+			ch := channel.Channel{Name: "timestamps", DataType: telem.TimestampT}
+			channeltestutil.Create(ctx, node.DB, channelSvc, &ch)
+			samples := stampsAt(span(1, 6)...)
+			at := samples
+			if ownClock {
+				storeOnIndex(
+					ctx,
+					node,
+					ch,
+					at[0],
+					[]channel.Channel{ch},
+					telem.NewSeries(samples),
+				)
+			} else {
+				at = stampsAt(span(11, 16)...)
+				writeSamples(
+					ctx,
+					node,
+					channel.Keys{ch.Key()},
+					telem.NewSeries(at),
+					telem.NewSeries(samples),
+				)
+			}
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "timestamp_seconds",
+				Expression: "return f32(timestamps) / 1000000000.0",
+				Primary:    new(ch.Key()),
+			}))
+			fr := readAll(ctx, iterator.Config{
+				Keys:      channel.Keys{ch.Key(), calc.Key()},
+				Bounds:    telem.TimeRangeMax,
+				ChunkSize: chunk,
+			}, iterator.AutoSpan)
+			Expect(merged(fr.Get(ch.Key()).Series).Unmarshal[telem.TimeStamp]()).
+				To(Equal(samples))
+			Expect(merged(fr.Get(calc.Key()).Series).Unmarshal[float32]()).
+				To(Equal([]float32{1, 2, 3, 4, 5, 6}))
+			Expect(merged(fr.TimeOf(calc.Key()).Series).Unmarshal[telem.TimeStamp]()).
+				To(Equal(at))
+		},
+		Entry("samples that are their own clock, in one chunk", int64(100), true),
+		Entry("samples that are their own clock, in chunks", int64(2), true),
+		Entry("samples on a clock that storage picks, in one chunk", int64(100), false),
+		Entry("samples on a clock that storage picks, in chunks", int64(2), false),
+	)
+
+	DescribeTable(
+		"Should return true from each Next over samples of the primary, with no output "+
+			"before the other input has a sample",
+		func(ctx SpecContext, clocks int) {
+			a := channel.Channel{Name: "waiting_a", DataType: telem.Float32T}
+			b := channel.Channel{Name: "waiting_b", DataType: telem.Float32T}
+			beside := channel.Channel{Name: "waiting_beside", DataType: telem.Float32T}
+			for _, ch := range []*channel.Channel{&a, &b, &beside} {
+				channeltestutil.Create(ctx, node.DB, channelSvc, ch)
+			}
+			first := write(ctx, stampsAt(1, 2), []float32{1, 2}, a, beside)
+			if clocks > 1 {
+				Expect(write(ctx, stampsAt(20), []float32{1}, beside)).To(Equal(first))
+			}
+			second := write(ctx, stampsAt(4), []float32{4}, a)
+			Expect(channel.Keys{channel.Key(first), channel.Key(second)}.Unique()).
+				To(HaveLen(clocks))
+			Expect(write(ctx, stampsAt(6), []float32{6}, a, b)).To(Equal(second))
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "waiting_sum",
+				Expression: "return waiting_a + waiting_b * 10",
+				Primary:    new(a.Key()),
+			}))
+			iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+				Keys:   channel.Keys{calc.Key()},
+				Bounds: telem.TimeRangeMax,
+			}))
+			Expect(iter.SeekFirst()).To(BeTrue())
+			sampled := make([]bool, 6)
+			outputs := make([]telem.Series, 0, 1)
+			for i := range sampled {
+				sampled[i] = iter.Next(telem.Second)
+				outputs = append(outputs, iter.Value().Get(calc.Key()).Series...)
+			}
+			Expect(iter.Close()).To(Succeed())
+			Expect(sampled).To(Equal([]bool{true, true, false, true, false, true}))
+			Expect(outputs).To(ConsistOf(MatchSeriesDataV[float32](66)))
+		},
+		Entry("on one clock", 1),
+		Entry("on a clock that changes", 2),
+	)
+
+	Describe("Group sizes of a limited read beside a calculation", func() {
+		const limit = 10
+		// readLimited reads ch beside a calculation in an average of about limit
+		// points, and returns the series of ch.
+		readLimited := func(ctx SpecContext, ch channel.Channel) []telem.Series {
+			GinkgoHelper()
+			return readAll(ctx, iterator.Config{
+				Keys:   channel.Keys{ch.Key(), doubled(ctx).Key()},
+				Bounds: telem.TimeRangeMax,
+				Reduction: telem.Reduction{Variant: telem.LimitReduction{
+					Aggregation: telem.AggregationAverage,
+					PointLimit:  limit,
+				}},
+			}, telem.TimeSpanMax).Get(ch.Key()).Series
+		}
+
+		It(
+			"Should count the samples of the channel, not those of the index that it had "+
+				"in v0.62",
+			func(ctx SpecContext) {
+				index, data := createIndexedPair(ctx, node, channelSvc, "limited_old")
+				storeOnIndex(
+					ctx,
+					node,
+					index,
+					telem.SecondTS,
+					[]channel.Channel{index, data},
+					telem.NewSeriesSecondsTSV(1, 2),
+					telem.NewSeriesV[float32](1, 2),
+				)
+				write(ctx, stampsAt(span(10, 109)...), make([]float32, 100), data)
+				series := readLimited(ctx, data)
+				Expect(series).ToNot(BeEmpty())
+				Expect(series).To(HaveEach(HaveField("AlignmentMultiple", uint32(10))))
+			},
+		)
+
+		DescribeTable("Should count the samples on the busiest clock of the channel",
+			func(ctx SpecContext, first, second int) {
+				ch := channel.Channel{Name: "limited_moved", DataType: telem.Float32T}
+				beside := channel.Channel{
+					Name:     "limited_beside",
+					DataType: telem.Float32T,
+				}
+				channeltestutil.Create(ctx, node.DB, channelSvc, &ch)
+				channeltestutil.Create(ctx, node.DB, channelSvc, &beside)
+				before := write(
+					ctx,
+					stampsAt(span(1, float64(first))...),
+					make([]float32, first),
+					ch,
+					beside,
+				)
+				Expect(write(ctx, stampsAt(1000), []float32{1}, beside)).
+					To(Equal(before))
+				Expect(write(
+					ctx,
+					stampsAt(span(200, float64(199+second))...),
+					make([]float32, second),
+					ch,
+				)).ToNot(Equal(before))
+				series := readLimited(ctx, ch)
+				Expect(series).ToNot(BeEmpty())
+				Expect(series).To(HaveEach(HaveField("AlignmentMultiple", uint32(10))))
+			},
+			Entry("its last one", 20, 100),
+			Entry("its first one", 99, 20),
+		)
 	})
 })

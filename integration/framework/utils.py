@@ -28,7 +28,6 @@ from urllib.parse import parse_qs, urlparse
 from pydantic import JsonValue, TypeAdapter
 
 import synnax as sy
-from synnax.channel.types_gen import New
 from x.telem import to_float
 
 # Fixtures directory for test data (SVGs, JSONs, etc.)
@@ -247,21 +246,6 @@ def create_virtual_channels(
         for name, data_type in specs
     ]
     return _create(client, channels, group)
-
-
-def create_indexed_pair(
-    client: sy.Synnax, name: str, *, data_type: sy.DataType = sy.DataType.FLOAT64
-) -> tuple[sy.Channel, sy.Channel]:
-    """Create (or retrieve) the index channel ``{name}_time`` and the channel name on
-    it, as a 0.62 client made them. This client has no argument for either.
-    """
-    (index,) = client.channels._creator.create(
-        [New(name=f"{name}_time", data_type=sy.DataType.TIMESTAMP, is_index=True)], True
-    )
-    (data,) = client.channels._creator.create(
-        [New(name=name, data_type=data_type, index=index.key)], True
-    )
-    return client.channels.retrieve(index.key), client.channels.retrieve(data.key)
 
 
 def assert_link_format(

@@ -70,8 +70,7 @@ var _ = Describe("Purge check", func() {
 		svc := DeferClose(MustSucceed(channel.OpenService(ctx, cfg)))
 		ch := channel.Channel{
 			Name:        UniqueChannelName(),
-			DataType:    telem.TimestampT,
-			IsIndex:     true,
+			DataType:    telem.Int64T,
 			Leaseholder: 1,
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
