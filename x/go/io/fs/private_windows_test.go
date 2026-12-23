@@ -13,6 +13,7 @@ package fs_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -232,6 +233,7 @@ var _ = Describe("RestrictDir", func() {
 		expectRestricted(nested)
 		expectRestricted(file)
 		Expect(os.ReadFile(filepath.Clean(file))).To(Equal([]byte("telemetry")))
+		Expect(filepath.Join(dir, "RESTRICTING")).ToNot(BeAnExistingFile())
 	})
 
 	It("Should keep and report access that the folder's own entries give", func() {
@@ -248,6 +250,40 @@ var _ = Describe("RestrictDir", func() {
 		changed, explicit := MustSucceed2(xfs.RestrictDir(dir))
 		Expect(changed).To(BeFalse())
 		Expect(explicit).To(BeFalse())
+	})
+
+	It("Should finish a change that stopped partway", func() {
+		MustSucceed2(xfs.RestrictDir(dir))
+		// A moved file keeps the access that it inherited, as a file that the change
+		// did not reach does.
+		file := filepath.Join(dir, "0.domain")
+		moved := filepath.Join(parent, "0.domain")
+		Expect(os.WriteFile(moved, nil, xfs.UserRW)).To(Succeed())
+		Expect(os.Rename(moved, file)).To(Succeed())
+		Expect(AllowedSIDs(file)).To(ContainElement(EveryoneSID))
+		marker := filepath.Join(dir, "RESTRICTING")
+		Expect(os.WriteFile(marker, nil, xfs.UserRW)).To(Succeed())
+		changed, explicit := MustSucceed2(xfs.RestrictDir(dir))
+		Expect(changed).To(BeTrue())
+		Expect(explicit).To(BeFalse())
+		expectRestricted(dir)
+		expectRestricted(file)
+		Expect(marker).ToNot(BeAnExistingFile())
+	})
+
+	It("Should restrict the folder that a link leads to", func(ctx SpecContext) {
+		Expect(os.MkdirAll(dir, xfs.UserRWX)).To(Succeed())
+		file := filepath.Join(dir, "0.domain")
+		Expect(os.WriteFile(file, nil, xfs.UserRW)).To(Succeed())
+		link := filepath.Join(parent, "link")
+		Expect(exec.CommandContext(ctx, "cmd", "/c", "mklink", "/J", link, dir).Run()).
+			To(Succeed())
+		DeferCleanup(os.Remove, link)
+		changed, explicit := MustSucceed2(xfs.RestrictDir(link))
+		Expect(changed).To(BeTrue())
+		Expect(explicit).To(BeFalse())
+		expectRestricted(dir)
+		expectRestricted(file)
 	})
 
 	DescribeTable("Should fail for a path that names no folder of its own",

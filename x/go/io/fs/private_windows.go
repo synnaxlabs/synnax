@@ -113,16 +113,30 @@ func RestrictFile(path string) (changed, explicit bool, err error) {
 	if err != nil {
 		return false, false, err
 	}
-	return restrict(path, sids, "")
+	dacl, explicit, err := restrictedDACL(path, sids, "", false)
+	if err != nil || dacl == nil {
+		return false, explicit, err
+	}
+	if err = setProtectedDACL(path, dacl); err != nil {
+		return false, false, err
+	}
+	return true, explicit, nil
 }
+
+// restrictingFile marks a folder that RestrictDir did not finish. Windows changes the
+// files in a folder one by one, and does not document if the folder changes first.
+const restrictingFile = "RESTRICTING"
 
 // RestrictDir removes the access to the folder at path, and to all that it holds, that
 // other accounts inherit from its parent. Other accounts are all except its owner, the
 // user of this process, SYSTEM, and the local Administrators group. An administrator
 // that runs this process gets access only through the group. RestrictDir creates the
-// folder and its missing parents if they do not exist. It returns whether it changed
-// the access, and whether the folder's own entries give access to other accounts, which
-// it keeps.
+// folder and its missing parents if they do not exist, and follows a link at path. It
+// returns whether it changed the access, and whether the folder's own entries give
+// access to other accounts, which it keeps.
+//
+// The change takes time for each file in the folder. When it stops partway, it leaves a
+// file named RESTRICTING in the folder, and the next RestrictDir changes all files.
 //
 // RestrictDir returns validate.ErrValidation when path is not absolute or is the root
 // of a volume. It fails if a file is at path.
@@ -138,6 +152,13 @@ func RestrictDir(path string) (changed, explicit bool, err error) {
 	if err = os.MkdirAll(path, 0o755); err != nil {
 		return false, false, err
 	}
+	// A link has access entries of its own, which do not protect its target.
+	if target, err := os.Readlink(path); err == nil {
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(path), target)
+		}
+		return RestrictDir(target)
+	}
 	sids := []string{systemSID, adminsSID}
 	admin, err := isAdmin()
 	if err != nil {
@@ -148,7 +169,24 @@ func RestrictDir(path string) (changed, explicit bool, err error) {
 			return false, false, err
 		}
 	}
-	return restrict(path, sids, "OICI")
+	marker := filepath.Join(path, restrictingFile)
+	_, err = os.Lstat(marker)
+	unfinished := !errors.Is(err, os.ErrNotExist)
+	dacl, explicit, err := restrictedDACL(path, sids, "OICI", unfinished)
+	if err != nil || dacl == nil {
+		return false, explicit, err
+	}
+	if err = os.WriteFile(marker, nil, UserRW); err != nil {
+		return false, false, err
+	}
+	// This also replaces the entries that the files and folders in path inherit.
+	if err = setProtectedDACL(path, dacl); err != nil {
+		return false, false, err
+	}
+	if err = os.Remove(marker); err != nil {
+		return false, false, err
+	}
+	return true, explicit, nil
 }
 
 // isAdmin reports whether this process has the rights of the local Administrators
@@ -162,66 +200,63 @@ func isAdmin() (bool, error) {
 	return windows.Token(0).IsMember(admins)
 }
 
-// restrict gives the file or folder at path a protected DACL when its DACL is empty or
-// inherits access for a SID other than sids and its owner. The new DACL keeps the own
-// entries of the file or folder and gives full access to sids and the owner, with
-// aceFlags. It returns whether it changed the DACL, and whether an entry that is not
-// inherited gives access to another SID.
-func restrict(
+// restrictedDACL returns a new DACL for the file or folder at path when its DACL is
+// empty, when it inherits access for a SID other than sids and its owner, or with
+// force. Otherwise it returns nil. The new DACL keeps the own entries of the file or
+// folder and gives full access to sids and the owner, with aceFlags. explicit tells
+// whether an entry that is not inherited gives access to another SID.
+func restrictedDACL(
 	path string,
 	sids []string,
 	aceFlags string,
-) (changed, explicit bool, err error) {
+	force bool,
+) (restricted *windows.ACL, explicit bool, err error) {
 	sd, err := windows.GetNamedSecurityInfo(
 		path,
 		windows.SE_FILE_OBJECT,
 		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION,
 	)
 	if err != nil {
-		return false, false, err
+		return nil, false, err
 	}
 	owner, _, err := sd.Owner()
 	if err != nil {
-		return false, false, err
+		return nil, false, err
 	}
 	sids = withSID(sids, owner)
 	dacl, _, err := sd.DACL()
 	if err != nil {
-		return false, false, err
+		return nil, false, err
 	}
 	trusted, err := protectedDescriptor(sids, aceFlags)
 	if err != nil {
-		return false, false, err
+		return nil, false, err
 	}
-	restricted, _, err := trusted.DACL()
-	if err != nil {
-		return false, false, err
+	if restricted, _, err = trusted.DACL(); err != nil || dacl == nil {
+		return restricted, false, err
 	}
-	if dacl != nil {
-		var inherited bool
-		if inherited, explicit, err = untrustedAccess(dacl, sids); err != nil {
-			return false, false, err
-		}
-		if !inherited {
-			return false, explicit, nil
-		}
-		if restricted, err = withoutInherited(dacl, restricted); err != nil {
-			return false, false, err
-		}
+	inherited, explicit, err := untrustedAccess(dacl, sids)
+	if err != nil || (!inherited && !force) {
+		return nil, explicit, err
 	}
-	// On a folder, this also replaces the entries that its files and folders inherit.
-	if err := windows.SetNamedSecurityInfo(
+	// With force, dacl can hold the entries of sids already. A second one changes no
+	// access.
+	restricted, err = withoutInherited(dacl, restricted)
+	return restricted, explicit, err
+}
+
+// setProtectedDACL gives the file or folder at path dacl, and stops it from inheriting
+// entries.
+func setProtectedDACL(path string, dacl *windows.ACL) error {
+	return windows.SetNamedSecurityInfo(
 		path,
 		windows.SE_FILE_OBJECT,
 		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
 		nil,
 		nil,
-		restricted,
+		dacl,
 		nil,
-	); err != nil {
-		return false, false, err
-	}
-	return true, explicit, nil
+	)
 }
 
 // untrustedAccess returns whether an inherited entry of dacl allows access to a SID
