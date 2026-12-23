@@ -23,11 +23,11 @@ import (
 // DisablePermissionBits does nothing on Windows.
 func DisablePermissionBits() {}
 
-// restrictServiceDirs lets only SYSTEM, the local Administrators group, the account of
-// the service, and the owner of each folder open the config folder and the data folder
-// of a Windows service, and each store that is a link to another folder. It does
-// nothing for a Core that no service runs. It logs a warning when it cannot restrict a
-// folder, because the Core can still run.
+// restrictServiceDirs lets only SYSTEM, the local Administrators group, and the account
+// of the service open the config folder and the data folder of a Windows service, and
+// each store that is a link to another folder. It does nothing for a Core that no
+// service runs. It logs a warning when it cannot restrict a folder, because the Core
+// can still run.
 func restrictServiceDirs(cfg CoreConfig) {
 	if cfg.serviceConfigPath == "" {
 		return

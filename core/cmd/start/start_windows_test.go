@@ -128,6 +128,7 @@ var _ = Describe("Access to the folders of a service", func() {
 	})
 
 	It("Should warn about access that an administrator gave", func(ctx SpecContext) {
+		SetOwner(ctx, filepath.Dir(config), "S-1-5-32-544")
 		SetDACL(filepath.Dir(config), "D:(A;OICI;FR;;;WD)")
 		prepare(ctx, config)
 		Expect(AllowedSIDs(config)).To(ContainElement(EveryoneSID))

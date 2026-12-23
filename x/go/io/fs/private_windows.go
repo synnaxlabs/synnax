@@ -125,7 +125,7 @@ func RestrictFile(path string) (Restriction, error) {
 	if err != nil || dacl == nil {
 		return r, err
 	}
-	if err = setProtectedDACL(path, dacl); err != nil {
+	if err = setProtectedDACL(path, nil, dacl); err != nil {
 		return Restriction{}, err
 	}
 	r.Changed = true
@@ -137,19 +137,24 @@ func RestrictFile(path string) (Restriction, error) {
 const restrictingFile = "RESTRICTING"
 
 // RestrictDir removes the access to the folder at path, and to all that it holds, that
-// other accounts inherit from its parent. Other accounts are all except its owner, the
-// user of this process, SYSTEM, and the local Administrators group. An administrator
-// that runs this process gets access only through the group. RestrictDir creates the
-// folder and its missing parents if they do not exist, and follows a link at path.
+// other accounts inherit from its parent. Other accounts are all except SYSTEM, the
+// local Administrators group, and the user of this process. An administrator that runs
+// this process gets access only through the group. RestrictDir creates the folder and
+// its missing parents if they do not exist, and follows a link at path.
+//
+// The owner of a folder can always change its access. RestrictDir takes the folder from
+// another account that owns it, with none of the access entries that the account could
+// have made. When it changes a folder, it does the same for all that the folder holds.
 //
 // The change takes time for each file in the folder. When it stops partway, it leaves a
 // file named RESTRICTING in the folder, and the next RestrictDir changes all files.
 //
 // RestrictDir returns validate.ErrValidation when path, or the folder that it leads to
 // through links and mapped drives, is not on a local drive or is the root of one. On a
-// network share, the service has an account of its own, which could lose its access.
-// RestrictDir fails if a file is at path, and if path is a link to a folder that does
-// not exist.
+// network share, the service has an account of its own, which could lose its access. It
+// returns the same error when another account owns a link at path or in the folder,
+// because the link can lead to any folder. RestrictDir fails if a file is at path, and
+// if path is a link to a folder that does not exist.
 func RestrictDir(path string) (Restriction, error) {
 	path = filepath.Clean(path)
 	err := checkLocalDir(path)
@@ -157,6 +162,13 @@ func RestrictDir(path string) (Restriction, error) {
 		return Restriction{}, err
 	}
 	if err = os.MkdirAll(path, 0o755); err != nil {
+		return Restriction{}, err
+	}
+	trusted, err := TrustedSIDs()
+	if err != nil {
+		return Restriction{}, err
+	}
+	if err = checkLinkOwner(path, trusted); err != nil {
 		return Restriction{}, err
 	}
 	// A link has access entries of its own, which do not protect its target. A mapped
@@ -167,39 +179,172 @@ func RestrictDir(path string) (Restriction, error) {
 	if err = checkLocalDir(path); err != nil {
 		return Restriction{}, err
 	}
-	sids := []string{systemSID, adminsSID}
 	admin, err := isAdmin()
 	if err != nil {
 		return Restriction{}, err
 	}
-	if !admin {
-		if sids, err = TrustedSIDs(); err != nil {
-			return Restriction{}, err
-		}
+	sids := trusted
+	if admin {
+		sids = []string{systemSID, adminsSID}
 	}
 	marker := filepath.Join(path, restrictingFile)
-	_, err = os.Lstat(marker)
-	unfinished := !errors.Is(err, os.ErrNotExist)
-	dacl, r, err := restrictedDACL(path, sids, "OICI", unfinished)
+	info, err := os.Lstat(marker)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return Restriction{}, err
+	}
+	unfinished := err == nil && info.Mode().IsRegular()
+	owner, dacl, r, err := restrictedDir(path, sids, unfinished)
 	if err != nil || dacl == nil {
 		return r, err
 	}
-	// Another account can make a folder or a link with the name of the marker while it
-	// still has access, so do not write to a marker that exists.
-	if !unfinished {
-		if err = os.WriteFile(marker, nil, UserRW); err != nil {
+	created, err := createMarker(marker)
+	if err != nil {
+		return Restriction{}, err
+	}
+	// This also replaces the entries that the files and folders in path inherit.
+	if err = setProtectedDACL(path, owner, dacl); err != nil {
+		return Restriction{}, err
+	}
+	if err = takeContents(path, sids, trusted); err != nil {
+		return Restriction{}, err
+	}
+	if created || unfinished {
+		if err = os.Remove(marker); err != nil {
 			return Restriction{}, err
 		}
 	}
-	// This also replaces the entries that the files and folders in path inherit.
-	if err = setProtectedDACL(path, dacl); err != nil {
-		return Restriction{}, err
-	}
-	if err = os.RemoveAll(marker); err != nil {
-		return Restriction{}, err
-	}
 	r.Changed = true
 	return r, nil
+}
+
+// restrictedDir returns the new DACL of the folder at path, as restrictedDACL does. If
+// an account outside sids owns the folder, it returns the last of sids as the new
+// owner, and a DACL with none of the entries that the account could have made.
+func restrictedDir(
+	path string,
+	sids []string,
+	force bool,
+) (*windows.SID, *windows.ACL, Restriction, error) {
+	owner, err := ownerSID(path)
+	if err != nil {
+		return nil, nil, Restriction{}, err
+	}
+	if slices.Contains(sids, owner.String()) {
+		dacl, r, err := restrictedDACL(path, sids, "OICI", force)
+		return nil, dacl, r, err
+	}
+	if owner, err = windows.StringToSid(sids[len(sids)-1]); err != nil {
+		return nil, nil, Restriction{}, err
+	}
+	dacl, err := fullAccessDACL(sids, "OICI")
+	return owner, dacl, Restriction{}, err
+}
+
+// createMarker creates an empty file at path and returns true. It returns false when
+// something has the name already, and leaves it as it is. Other accounts can still make
+// files and links in the folder, and O_EXCL does not follow a link.
+func createMarker(path string) (bool, error) {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, UserRW)
+	if errors.Is(err, os.ErrExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, f.Close()
+}
+
+// takeContents makes the last of sids the owner of each file and folder in the folder
+// at path that an account outside sids owns, and removes the own access entries of that
+// file or folder. It returns validate.ErrValidation when an account outside trusted
+// owns a link in the folder.
+func takeContents(path string, sids, trusted []string) error {
+	newOwner, err := windows.StringToSid(sids[len(sids)-1])
+	if err != nil {
+		return err
+	}
+	empty, err := fullAccessDACL(nil, "")
+	if err != nil {
+		return err
+	}
+	var linkErr error
+	// WalkDir reads a folder after it calls the function with it, so no other account
+	// can add to a folder that WalkDir reads.
+	err = filepath.WalkDir(path, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && !d.Type().IsRegular() {
+			linkErr = errors.Combine(linkErr, checkLinkOwner(p, trusted))
+			return nil
+		}
+		owner, err := ownerSID(p)
+		if err != nil || slices.Contains(sids, owner.String()) {
+			return err
+		}
+		return windows.SetNamedSecurityInfo(
+			p,
+			windows.SE_FILE_OBJECT,
+			windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|
+				windows.UNPROTECTED_DACL_SECURITY_INFORMATION,
+			newOwner,
+			nil,
+			empty,
+			nil,
+		)
+	})
+	return errors.Combine(err, linkErr)
+}
+
+// checkLinkOwner returns validate.ErrValidation when a link is at path and an account
+// outside sids owns it.
+func checkLinkOwner(path string, sids []string) error {
+	info, err := os.Lstat(path)
+	if err != nil || info.IsDir() || info.Mode().IsRegular() {
+		return err
+	}
+	owner, err := ownerSID(path)
+	if err != nil || slices.Contains(sids, owner.String()) {
+		return err
+	}
+	return errors.Wrapf(
+		validate.ErrValidation,
+		"%s is a link that belongs to another account: check where it leads, then make "+
+			"the Administrators group its owner",
+		path,
+	)
+}
+
+// ownerSID returns the owner of the file, folder, or link at path. It does not follow a
+// link.
+func ownerSID(path string) (_ *windows.SID, err error) {
+	p, err := windows.UTF16PtrFromString(extendedLength(path))
+	if err != nil {
+		return nil, err
+	}
+	h, err := windows.CreateFile(
+		p,
+		windows.READ_CONTROL,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil,
+		windows.OPEN_EXISTING,
+		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT,
+		0,
+	)
+	if err != nil {
+		return nil, &os.PathError{Op: "owner", Path: path, Err: err}
+	}
+	defer func() { err = errors.Combine(err, windows.CloseHandle(h)) }()
+	sd, err := windows.GetSecurityInfo(
+		h,
+		windows.SE_FILE_OBJECT,
+		windows.OWNER_SECURITY_INFORMATION,
+	)
+	if err != nil {
+		return nil, err
+	}
+	owner, _, err := sd.Owner()
+	return owner, err
 }
 
 // checkLocalDir returns validate.ErrValidation unless path has a drive letter and is
@@ -278,11 +423,7 @@ func restrictedDACL(
 	if err != nil {
 		return nil, Restriction{}, err
 	}
-	trusted, err := protectedDescriptor(sids, aceFlags)
-	if err != nil {
-		return nil, Restriction{}, err
-	}
-	restricted, _, err := trusted.DACL()
+	restricted, err := fullAccessDACL(sids, aceFlags)
 	if err != nil {
 		return nil, Restriction{}, err
 	}
@@ -307,14 +448,35 @@ func restrictedDACL(
 	return restricted, r, nil
 }
 
+// fullAccessDACL returns a DACL that gives full access to sids and to no one else, with
+// aceFlags as in protectedDescriptor.
+func fullAccessDACL(sids []string, aceFlags string) (*windows.ACL, error) {
+	sd, err := protectedDescriptor(sids, aceFlags)
+	if err != nil {
+		return nil, err
+	}
+	dacl, _, err := sd.DACL()
+	if err == nil && dacl == nil {
+		// Windows reads a missing DACL as access for every account.
+		err = errors.New("the security descriptor has no DACL")
+	}
+	return dacl, err
+}
+
 // setProtectedDACL gives the file or folder at path dacl, and stops it from inheriting
-// entries.
-func setProtectedDACL(path string, dacl *windows.ACL) error {
+// entries. It also makes owner its owner, unless owner is nil.
+func setProtectedDACL(path string, owner *windows.SID, dacl *windows.ACL) error {
+	info := windows.SECURITY_INFORMATION(
+		windows.DACL_SECURITY_INFORMATION | windows.PROTECTED_DACL_SECURITY_INFORMATION,
+	)
+	if owner != nil {
+		info |= windows.OWNER_SECURITY_INFORMATION
+	}
 	return windows.SetNamedSecurityInfo(
 		path,
 		windows.SE_FILE_OBJECT,
-		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
-		nil,
+		info,
+		owner,
 		nil,
 		dacl,
 		nil,

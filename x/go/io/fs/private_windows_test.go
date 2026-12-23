@@ -201,13 +201,13 @@ var _ = Describe("RestrictDir", func() {
 	})
 
 	// expectRestricted expects only SYSTEM, Administrators, and the owner of dir to
-	// have access to path.
+	// have access to path, and one of them to own it.
 	expectRestricted := func(path string) {
 		GinkgoHelper()
+		trusted := []string{systemSID, adminsSID, ownerSID(dir)}
 		Expect(AllowedSIDs(path)).To(ContainElements(systemSID, adminsSID))
-		Expect(AllowedSIDs(path)).To(
-			HaveEach(BeElementOf(systemSID, adminsSID, ownerSID(dir))),
-		)
+		Expect(AllowedSIDs(path)).To(HaveEach(BeElementOf(trusted)))
+		Expect(trusted).To(ContainElement(ownerSID(path)))
 	}
 
 	It("Should create a folder that other accounts cannot open", func() {
@@ -237,8 +237,11 @@ var _ = Describe("RestrictDir", func() {
 		Expect(filepath.Join(dir, "RESTRICTING")).ToNot(BeAnExistingFile())
 	})
 
-	It("Should keep and report access that the folder's own entries give", func() {
+	It("Should keep and report access that an administrator gave", func(
+		ctx SpecContext,
+	) {
 		Expect(os.MkdirAll(dir, xfs.UserRWX)).To(Succeed())
+		SetOwner(ctx, dir, adminsSID)
 		SetDACL(dir, "D:(A;OICI;FR;;;WD)")
 		restriction := MustSucceed(xfs.RestrictDir(dir))
 		Expect(restriction.Changed).To(BeTrue())
@@ -253,12 +256,36 @@ var _ = Describe("RestrictDir", func() {
 		Expect(restriction.Explicit).To(BeFalse())
 	})
 
-	It("Should keep the access of the owner", func(ctx SpecContext) {
+	It("Should take a folder from another account that owns it", func(ctx SpecContext) {
 		Expect(os.MkdirAll(dir, xfs.UserRWX)).To(Succeed())
 		guest := LocalSID(windows.WinAccountGuestSid)
+		SetDACL(dir, "D:(A;OICI;FA;;;"+guest+")(A;OICI;FR;;;WD)")
 		SetOwner(ctx, dir, guest)
+		restriction := MustSucceed(xfs.RestrictDir(dir))
+		Expect(restriction.Changed).To(BeTrue())
+		Expect(restriction.Explicit).To(BeFalse())
+		Expect(ownerSID(dir)).To(Equal(adminsSID))
+		expectRestricted(dir)
+		Expect(MustSucceed(xfs.RestrictDir(dir)).Changed).To(BeFalse())
+	})
+
+	It("Should take what a folder holds from another account that owns it", func(
+		ctx SpecContext,
+	) {
+		nested := filepath.Join(dir, "kv")
+		Expect(os.MkdirAll(nested, xfs.UserRWX)).To(Succeed())
+		file := filepath.Join(nested, "000001.log")
+		Expect(os.WriteFile(file, []byte("metadata"), xfs.UserRW)).To(Succeed())
+		guest := LocalSID(windows.WinAccountGuestSid)
+		for _, path := range []string{nested, file} {
+			SetDACL(path, "D:(A;;FA;;;"+guest+")")
+			SetOwner(ctx, path, guest)
+		}
+		SetOwner(ctx, dir, adminsSID)
 		MustSucceed(xfs.RestrictDir(dir))
-		Expect(AllowedSIDs(dir)).To(ContainElement(guest))
+		expectRestricted(nested)
+		expectRestricted(file)
+		Expect(os.ReadFile(filepath.Clean(file))).To(Equal([]byte("metadata")))
 	})
 
 	It("Should finish a change that stopped partway", func() {
@@ -280,12 +307,66 @@ var _ = Describe("RestrictDir", func() {
 		Expect(marker).ToNot(BeAnExistingFile())
 	})
 
-	It("Should restrict a folder that holds a folder with the marker's name", func() {
-		marker := filepath.Join(dir, "RESTRICTING")
-		Expect(os.MkdirAll(filepath.Join(marker, "held"), xfs.UserRWX)).To(Succeed())
+	It("Should not delete a folder that has the marker's name", func() {
+		held := filepath.Join(dir, "RESTRICTING", "held")
+		Expect(os.MkdirAll(held, xfs.UserRWX)).To(Succeed())
 		Expect(MustSucceed(xfs.RestrictDir(dir)).Changed).To(BeTrue())
 		expectRestricted(dir)
-		Expect(marker).ToNot(BeADirectory())
+		expectRestricted(held)
+		Expect(MustSucceed(xfs.RestrictDir(dir)).Changed).To(BeFalse())
+	})
+
+	DescribeTable("Should not write through a link that has the marker's name",
+		func(exists bool) {
+			Expect(os.MkdirAll(dir, xfs.UserRWX)).To(Succeed())
+			target := filepath.Join(parent, "target")
+			if exists {
+				Expect(
+					os.WriteFile(target, []byte("content"), xfs.UserRW),
+				).To(Succeed())
+			}
+			Expect(os.Symlink(target, filepath.Join(dir, "RESTRICTING"))).To(Succeed())
+			Expect(MustSucceed(xfs.RestrictDir(dir)).Changed).To(BeTrue())
+			expectRestricted(dir)
+			if exists {
+				Expect(os.ReadFile(filepath.Clean(target))).To(Equal([]byte("content")))
+			} else {
+				Expect(target).ToNot(BeAnExistingFile())
+			}
+		},
+		Entry("to a file", true),
+		Entry("to a file that does not exist", false),
+	)
+
+	It("Should not follow a link that another account owns", func(ctx SpecContext) {
+		Expect(os.MkdirAll(dir, xfs.UserRWX)).To(Succeed())
+		link := filepath.Join(parent, "link")
+		LinkDir(ctx, link, dir)
+		SetOwner(ctx, link, LocalSID(windows.WinAccountGuestSid))
+		Expect(xfs.RestrictDir(link)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("is a link that belongs to another account")),
+		))
+		Expect(AllowedSIDs(dir)).To(ContainElement(EveryoneSID))
+	})
+
+	It("Should fail each time for a link in the folder that another account owns", func(
+		ctx SpecContext,
+	) {
+		Expect(os.MkdirAll(dir, xfs.UserRWX)).To(Succeed())
+		target := filepath.Join(parent, "target")
+		Expect(os.Mkdir(target, xfs.UserRWX)).To(Succeed())
+		link := filepath.Join(dir, "kv")
+		LinkDir(ctx, link, target)
+		SetOwner(ctx, link, LocalSID(windows.WinAccountGuestSid))
+		for range 2 {
+			Expect(xfs.RestrictDir(dir)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(link)),
+			))
+		}
+		expectRestricted(dir)
+		Expect(AllowedSIDs(target)).To(ContainElement(EveryoneSID))
 	})
 
 	It("Should restrict the folder that a link leads to", func(ctx SpecContext) {
