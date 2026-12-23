@@ -788,7 +788,7 @@ var _ = Describe("BindTo", func() {
 		}))
 		values := telem.NewSeriesV[float32](1, 2, 3)
 		Expect(w.Write(
-			frame.NewUnary(w.Clocks[keys[0]], telem.NewSeriesSecondsTSV(1, 2, 3)).
+			frame.NewUnary(w.Clocks()[keys[0]], telem.NewSeriesSecondsTSV(1, 2, 3)).
 				Append(keys[0], values).
 				Append(keys[1], values),
 		)).To(BeTrue())
@@ -889,7 +889,7 @@ var _ = Describe("BindTo", func() {
 			ControlSubject: testSubject,
 		}))
 		Expect(w.Write(
-			frame.NewUnary(w.Clocks[data.Key()], telem.NewSeriesSecondsTSV(1, 2, 3)).
+			frame.NewUnary(w.Clocks()[data.Key()], telem.NewSeriesSecondsTSV(1, 2, 3)).
 				Append(data.Key(), telem.NewSeriesV[float32](1, 2, 3)),
 		)).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
