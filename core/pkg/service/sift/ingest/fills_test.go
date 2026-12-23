@@ -297,11 +297,14 @@ var _ = Describe("Fills", func() {
 			sendInParts()
 			idx := createIndex(ctx)
 			ch := createData(ctx, idx, telem.Float64T)
+			fills.Track(map[channel.Key]channel.Key{ch.Key(): idx.Key()})
+			fills.Start(at(0))
 			write(ctx, idx, []telem.TimeStamp{at(100)},
 				map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(100.0)})
-			stream(ctx, ingest.Positions{idx.Key(): at(0)}, ch)
-			Eventually(points(ch)).Should(HaveLen(1))
+			// Storage reports the index and the channel one after the other. Both
+			// reports are in before the stream starts, so it sends one fill.
 			want := writeLong(ctx, idx, ch, count)
+			stream(ctx, ingest.Positions{idx.Key(): at(20)}, ch)
 			end := at(1).Add((count-1)*telem.Millisecond) + 1
 			Eventually(fills.All).WithTimeout(10 * time.Second).Should(BeEmpty())
 			// ConsistOf compares each pair, which is slow for this many points.
@@ -325,8 +328,11 @@ var _ = Describe("Fills", func() {
 				sendInParts()
 				idx := createIndex(ctx)
 				ch := createData(ctx, idx, telem.Float64T)
+				fills.Track(map[channel.Key]channel.Key{ch.Key(): idx.Key()})
+				fills.Start(at(0))
 				write(ctx, idx, []telem.TimeStamp{at(100)},
 					map[channel.Key]telem.Series{ch.Key(): telem.NewSeriesV(100.0)})
+				writeLong(ctx, idx, ch, count)
 				failed := false
 				onOwed = func(owed []ingest.Fill) {
 					if failed || len(owed) == 0 || owed[0].TimeRange.Start <= at(1) {
@@ -335,9 +341,7 @@ var _ = Describe("Fills", func() {
 					failed = true
 					server.Fail(status.Error(codes.Unavailable, "down"))
 				}
-				stream(ctx, ingest.Positions{idx.Key(): at(0)}, ch)
-				Eventually(points(ch)).Should(HaveLen(1))
-				writeLong(ctx, idx, ch, count)
+				stream(ctx, ingest.Positions{idx.Key(): at(20)}, ch)
 				Eventually(fills.All).WithTimeout(10 * time.Second).Should(BeEmpty())
 				Expect(points(ch)()).To(HaveLen(count + 1))
 				// A fill that went out again from its start would add to the count.
