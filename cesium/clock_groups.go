@@ -15,6 +15,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -43,30 +44,99 @@ func (db *DB) ClockGroups(
 	// The registered count keeps each part that the reads of parts use.
 	count := db.engine.register()
 	defer db.engine.unregister(count)
+	return groupKeys(keys, func(key ChannelKey) string {
+		var id []byte
+		for _, clock := range db.engine.clocksIn(key, tr) {
+			id = binary.LittleEndian.AppendUint32(id, clock)
+		}
+		return string(id)
+	}), nil
+}
+
+// LatestClockGroups returns keys in groups by the clock of the newest visible sample of
+// each key. The keys with no sample, and those with no channel, form the last group.
+// The other groups are in the order of their first key in keys, and the keys of a group
+// in the order of keys. A key that comes twice counts once. The answer can be old once
+// it returns. A part that it cannot read goes to the error handler, and a key whose
+// newest sample can lie in that part is in the last group. It returns ErrDBClosed after
+// Close, and the error of ctx when ctx ends first.
+func (db *DB) LatestClockGroups(
+	ctx context.Context,
+	keys []ChannelKey,
+) ([][]ChannelKey, error) {
+	db.guard.check()
+	if err := db.waitForRange(ctx, telem.TimeRange{}); err != nil {
+		return nil, err
+	}
+	// The registered count keeps each part that the reads of parts use.
+	count := db.engine.register()
+	defer db.engine.unregister(count)
+	clocks := make(map[ChannelKey]ChannelKey, len(keys))
+	stored, empty := lo.FilterReject(lo.Uniq(keys), func(key ChannelKey, _ int) bool {
+		clock, ok := db.engine.latestClock(key)
+		clocks[key] = clock
+		return ok
+	})
+	groups := groupKeys(stored, func(key ChannelKey) ChannelKey { return clocks[key] })
+	if len(empty) > 0 {
+		groups = append(groups, empty)
+	}
+	return groups, nil
+}
+
+// latestClock returns the clock of the newest visible sample of key, in memory or in
+// parts, and false when it finds none. The caller holds a registered count.
+func (e *engine) latestClock(key ChannelKey) (ChannelKey, bool) {
+	ch := e.loadChannel(key)
+	if ch == nil {
+		return 0, false
+	}
+	newest, ok := ch.At(ch.After(telem.TimeStampMax) - 1)
+	if ch.Oldest != 0 && (!ok || newest.Pointer.Last < ch.PartedLast) {
+		// PartedLast can be past each sample, so the newest one can still be in memory.
+		r, found, err := e.ckpt.Cache().Newest(ch)
+		if err != nil {
+			e.errorHandler(errors.Wrapf(
+				err, "failed to read the newest sample of channel %d in parts", key,
+			))
+			return 0, false
+		}
+		if found && (!ok || newest.Pointer.Last < r.Pointer.Last) {
+			return r.Segment.Clock, true
+		}
+	}
+	if !ok {
+		return 0, false
+	}
+	return newest.Segment.Clock, true
+}
+
+// groupKeys returns the distinct keys in groups of one id each, in the order of their
+// first key, and the keys of a group in the order of keys.
+func groupKeys[ID comparable](
+	keys []ChannelKey,
+	id func(ChannelKey) ID,
+) [][]ChannelKey {
 	var (
-		groups  [][]ChannelKey
-		seen    = make(set.Set[ChannelKey], len(keys))
-		byClock = make(map[string]int)
-		id      []byte
+		groups [][]ChannelKey
+		seen   = make(set.Set[ChannelKey], len(keys))
+		byID   = make(map[ID]int)
 	)
 	for _, key := range keys {
 		if seen.Contains(key) {
 			continue
 		}
 		seen.Add(key)
-		id = id[:0]
-		for _, clock := range db.engine.clocksIn(key, tr) {
-			id = binary.LittleEndian.AppendUint32(id, clock)
-		}
-		i, ok := byClock[string(id)]
+		of := id(key)
+		i, ok := byID[of]
 		if !ok {
 			i = len(groups)
-			byClock[string(id)] = i
+			byID[of] = i
 			groups = append(groups, nil)
 		}
 		groups[i] = append(groups[i], key)
 	}
-	return groups, nil
+	return groups
 }
 
 // clocksIn returns, in rising order, the clocks of the segments of key that can reach

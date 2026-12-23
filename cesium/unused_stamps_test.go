@@ -11,7 +11,6 @@ package cesium_test
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -215,18 +214,9 @@ var _ = Describe("Unused stamps", func() {
 	It("Should leave out the clocks that a part it cannot read can name", func(
 		ctx SpecContext,
 	) {
-		parts := func() (names []string) {
-			for _, info := range MustSucceed(disk.List("")) {
-				if strings.HasSuffix(info.Name(), ".part") {
-					names = append(names, info.Name())
-				}
-			}
-			return names
-		}
 		stamp(ctx, []telem.TimeStamp{10, 11}, d1)
 		switchTwice(clock, taken)
-		first := parts()
-		Expect(first).To(HaveLen(1))
+		first := partNames(disk)
 		later, data := GenerateChannelKey(), GenerateChannelKey()
 		Expect(write(ctx, db, 20*telem.SecondTS, telem.UnaryFrame(
 			later, telem.NewSeriesSecondsTSV(20, 21),
