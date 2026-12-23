@@ -55,7 +55,7 @@ func Lookup() (Installation, bool, error) {
 	if err = v.ReadInConfig(); err != nil {
 		return Installation{}, false, errors.Wrap(
 			err,
-			"failed to read service configuration",
+			"failed to read service configuration (are you running as administrator?)",
 		)
 	}
 	return Installation{Binary: binary, Data: v.GetString(cmdstart.FlagData)}, true, nil

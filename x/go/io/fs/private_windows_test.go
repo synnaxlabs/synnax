@@ -15,19 +15,21 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"unsafe"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/sys/windows"
 )
 
 const (
-	everyoneSID = "S-1-1-0"
-	systemSID   = "S-1-5-18"
-	adminsSID   = "S-1-5-32-544"
+	systemSID = "S-1-5-18"
+	adminsSID = "S-1-5-32-544"
 )
 
 func processUserSID() string {
@@ -65,63 +67,37 @@ func readDACL(path string) (protected bool, sids []string) {
 	return protected, sids
 }
 
-func setDACL(path, sddl string) {
-	GinkgoHelper()
-	sd := MustSucceed(windows.SecurityDescriptorFromString(sddl))
-	dacl, _ := MustSucceed2(sd.DACL())
-	Expect(windows.SetNamedSecurityInfo(
-		path,
-		windows.SE_FILE_OBJECT,
-		windows.DACL_SECURITY_INFORMATION,
-		nil,
-		nil,
-		dacl,
-		nil,
-	)).To(Succeed())
-}
-
 var _ = Describe("TrustedSIDs", func() {
 	It("Should return SYSTEM, Administrators, and the process user", func() {
 		Expect(xfs.TrustedSIDs()).To(ConsistOf(systemSID, adminsSID, processUserSID()))
 	})
-
-	It("Should add each extra SID once", func() {
-		everyone := MustSucceed(windows.StringToSid(everyoneSID))
-		system := MustSucceed(windows.StringToSid(systemSID))
-		Expect(xfs.TrustedSIDs(everyone, system, everyone)).To(
-			ConsistOf(systemSID, adminsSID, processUserSID(), everyoneSID),
-		)
-	})
-})
-
-var _ = Describe("ProtectedDescriptor", func() {
-	It("Should give full access to only the SIDs, with the entry flags", func() {
-		sd := MustSucceed(
-			xfs.ProtectedDescriptor([]string{systemSID, adminsSID}, "OICI"),
-		)
-		protected, sids, flags := aces(sd)
-		Expect(protected).To(BeTrue())
-		Expect(sids).To(Equal([]string{systemSID, adminsSID}))
-		inherit := uint8(windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE)
-		Expect(flags).To(HaveEach(inherit))
-	})
 })
 
 var _ = Describe("SecurityAttributes", func() {
-	It("Should hold the protected descriptor", func() {
-		sa := MustSucceed(xfs.SecurityAttributes([]string{systemSID}, ""))
-		Expect(sa.Length).To(BeEquivalentTo(unsafe.Sizeof(*sa)))
-		protected, sids, flags := aces(sa.SecurityDescriptor)
-		Expect(protected).To(BeTrue())
-		Expect(sids).To(Equal([]string{systemSID}))
-		Expect(flags).To(HaveEach(uint8(0)))
-	})
+	DescribeTable("Should give full access to only the SIDs, with the entry flags",
+		func(aceFlags string, expected int) {
+			sa := MustSucceed(
+				xfs.SecurityAttributes([]string{systemSID, adminsSID}, aceFlags),
+			)
+			Expect(sa.Length).To(BeEquivalentTo(unsafe.Sizeof(*sa)))
+			protected, sids, flags := aces(sa.SecurityDescriptor)
+			Expect(protected).To(BeTrue())
+			Expect(sids).To(Equal([]string{systemSID, adminsSID}))
+			Expect(flags).To(HaveEach(BeEquivalentTo(expected)))
+		},
+		Entry("with no flags", "", 0),
+		Entry(
+			"with entries that files and folders inherit",
+			"OICI",
+			windows.OBJECT_INHERIT_ACE|windows.CONTAINER_INHERIT_ACE,
+		),
+	)
 })
 
 var _ = Describe("CreatePrivateDir", func() {
 	It("Should create a folder whose files only trusted accounts can open", func() {
 		parent := GinkgoT().TempDir()
-		setDACL(parent, "D:(A;OICI;FA;;;WD)")
+		SetDACL(parent, "D:(A;OICI;FA;;;WD)")
 		dir := filepath.Join(parent, "logs")
 		Expect(xfs.CreatePrivateDir(dir)).To(Succeed())
 		trusted := []string{systemSID, adminsSID, processUserSID()}
@@ -152,9 +128,227 @@ var _ = Describe("CreatePrivateDir", func() {
 
 	It("Should not change a folder that exists", func() {
 		dir := GinkgoT().TempDir()
-		setDACL(dir, "D:(A;OICI;FA;;;WD)")
+		SetDACL(dir, "D:(A;OICI;FA;;;WD)")
 		Expect(xfs.CreatePrivateDir(dir)).To(Succeed())
 		_, sids := readDACL(dir)
-		Expect(sids).To(ContainElement(everyoneSID))
+		Expect(sids).To(ContainElement(EveryoneSID))
+	})
+})
+
+// ownerSID returns the SID of the owner of the file or folder at path.
+func ownerSID(path string) string {
+	GinkgoHelper()
+	sd := MustSucceed(windows.GetNamedSecurityInfo(
+		path,
+		windows.SE_FILE_OBJECT,
+		windows.OWNER_SECURITY_INFORMATION,
+	))
+	owner, _ := MustSucceed2(sd.Owner())
+	return owner.String()
+}
+
+var _ = Describe("RestrictFile", func() {
+	var file string
+	BeforeEach(func() {
+		dir := GinkgoT().TempDir()
+		SetDACL(dir, "D:(A;OICI;FA;;;WD)")
+		file = filepath.Join(dir, "secrets.key")
+		Expect(os.WriteFile(file, nil, xfs.UserRW)).To(Succeed())
+		Expect(AllowedSIDs(file)).To(ContainElement(EveryoneSID))
+	})
+
+	It("Should remove the access that the file inherits", func() {
+		restriction := MustSucceed(xfs.RestrictFile(file))
+		Expect(restriction.Changed).To(BeTrue())
+		Expect(restriction.Explicit).To(BeFalse())
+		protected, sids := readDACL(file)
+		Expect(protected).To(BeTrue())
+		// The two can be the same SID, which ContainElements would look for twice.
+		Expect(sids).To(ContainElement(processUserSID()))
+		Expect(sids).To(ContainElement(ownerSID(file)))
+		Expect(sids).To(HaveEach(
+			BeElementOf(systemSID, adminsSID, processUserSID(), ownerSID(file)),
+		))
+	})
+
+	It("Should keep and report access that the file's own entries give", func() {
+		SetDACL(file, "D:(A;;FR;;;WD)")
+		restriction := MustSucceed(xfs.RestrictFile(file))
+		Expect(restriction.Changed).To(BeTrue())
+		Expect(restriction.Explicit).To(BeTrue())
+		Expect(AllowedSIDs(file)).To(ContainElement(EveryoneSID))
+	})
+
+	It("Should not change a file that is already restricted", func() {
+		MustSucceed(xfs.RestrictFile(file))
+		restriction := MustSucceed(xfs.RestrictFile(file))
+		Expect(restriction.Changed).To(BeFalse())
+		Expect(restriction.Explicit).To(BeFalse())
+	})
+
+	It("Should fail when the file does not exist", func() {
+		Expect(xfs.RestrictFile(file + ".missing")).Error().
+			To(MatchError(os.ErrNotExist))
+	})
+})
+
+var _ = Describe("RestrictDir", func() {
+	var parent, dir string
+	BeforeEach(func() {
+		parent = GinkgoT().TempDir()
+		SetDACL(parent, "D:(A;OICI;FA;;;WD)")
+		dir = filepath.Join(parent, "Synnax", "data")
+	})
+
+	// expectRestricted expects only SYSTEM, Administrators, and the owner of dir to
+	// have access to path.
+	expectRestricted := func(path string) {
+		GinkgoHelper()
+		Expect(AllowedSIDs(path)).To(ContainElements(systemSID, adminsSID))
+		Expect(AllowedSIDs(path)).To(
+			HaveEach(BeElementOf(systemSID, adminsSID, ownerSID(dir))),
+		)
+	}
+
+	It("Should create a folder that other accounts cannot open", func() {
+		MustSucceed(xfs.RestrictDir(dir))
+		expectRestricted(dir)
+		file := filepath.Join(dir, "config.yaml")
+		Expect(os.WriteFile(file, nil, xfs.UserRW)).To(Succeed())
+		expectRestricted(file)
+		Expect(AllowedSIDs(filepath.Dir(dir))).To(ContainElement(EveryoneSID))
+	})
+
+	It("Should restrict all that a folder already holds", func() {
+		nested := filepath.Join(dir, "cesium", "1")
+		Expect(os.MkdirAll(nested, xfs.UserRWX)).To(Succeed())
+		file := filepath.Join(nested, "0.domain")
+		Expect(os.WriteFile(file, []byte("telemetry"), xfs.UserRW)).To(Succeed())
+		Expect(AllowedSIDs(file)).To(ContainElement(EveryoneSID))
+		restriction := MustSucceed(xfs.RestrictDir(dir))
+		Expect(restriction.Changed).To(BeTrue())
+		Expect(restriction.Explicit).To(BeFalse())
+		protected, _ := readDACL(dir)
+		Expect(protected).To(BeTrue())
+		expectRestricted(dir)
+		expectRestricted(nested)
+		expectRestricted(file)
+		Expect(os.ReadFile(filepath.Clean(file))).To(Equal([]byte("telemetry")))
+		Expect(filepath.Join(dir, "RESTRICTING")).ToNot(BeAnExistingFile())
+	})
+
+	It("Should keep and report access that the folder's own entries give", func() {
+		Expect(os.MkdirAll(dir, xfs.UserRWX)).To(Succeed())
+		SetDACL(dir, "D:(A;OICI;FR;;;WD)")
+		restriction := MustSucceed(xfs.RestrictDir(dir))
+		Expect(restriction.Changed).To(BeTrue())
+		Expect(restriction.Explicit).To(BeTrue())
+		Expect(AllowedSIDs(dir)).To(ContainElement(EveryoneSID))
+	})
+
+	It("Should not change a folder that is already restricted", func() {
+		MustSucceed(xfs.RestrictDir(dir))
+		restriction := MustSucceed(xfs.RestrictDir(dir))
+		Expect(restriction.Changed).To(BeFalse())
+		Expect(restriction.Explicit).To(BeFalse())
+	})
+
+	It("Should keep the access of the owner", func(ctx SpecContext) {
+		Expect(os.MkdirAll(dir, xfs.UserRWX)).To(Succeed())
+		guest := LocalSID(windows.WinAccountGuestSid)
+		SetOwner(ctx, dir, guest)
+		MustSucceed(xfs.RestrictDir(dir))
+		Expect(AllowedSIDs(dir)).To(ContainElement(guest))
+	})
+
+	It("Should finish a change that stopped partway", func() {
+		MustSucceed(xfs.RestrictDir(dir))
+		// A moved file keeps the access that it inherited, as a file that the change
+		// did not reach does.
+		file := filepath.Join(dir, "0.domain")
+		moved := filepath.Join(parent, "0.domain")
+		Expect(os.WriteFile(moved, nil, xfs.UserRW)).To(Succeed())
+		Expect(os.Rename(moved, file)).To(Succeed())
+		Expect(AllowedSIDs(file)).To(ContainElement(EveryoneSID))
+		marker := filepath.Join(dir, "RESTRICTING")
+		Expect(os.WriteFile(marker, nil, xfs.UserRW)).To(Succeed())
+		restriction := MustSucceed(xfs.RestrictDir(dir))
+		Expect(restriction.Changed).To(BeTrue())
+		Expect(restriction.Explicit).To(BeFalse())
+		expectRestricted(dir)
+		expectRestricted(file)
+		Expect(marker).ToNot(BeAnExistingFile())
+	})
+
+	It("Should restrict a folder that holds a folder with the marker's name", func() {
+		marker := filepath.Join(dir, "RESTRICTING")
+		Expect(os.MkdirAll(filepath.Join(marker, "held"), xfs.UserRWX)).To(Succeed())
+		Expect(MustSucceed(xfs.RestrictDir(dir)).Changed).To(BeTrue())
+		expectRestricted(dir)
+		Expect(marker).ToNot(BeADirectory())
+	})
+
+	It("Should restrict the folder that a link leads to", func(ctx SpecContext) {
+		Expect(os.MkdirAll(dir, xfs.UserRWX)).To(Succeed())
+		file := filepath.Join(dir, "0.domain")
+		Expect(os.WriteFile(file, nil, xfs.UserRW)).To(Succeed())
+		link := filepath.Join(parent, "link")
+		LinkDir(ctx, link, dir)
+		restriction := MustSucceed(xfs.RestrictDir(link))
+		Expect(restriction.Changed).To(BeTrue())
+		Expect(restriction.Explicit).To(BeFalse())
+		expectRestricted(dir)
+		expectRestricted(file)
+	})
+
+	It("Should follow a relative link", func() {
+		Expect(os.MkdirAll(dir, xfs.UserRWX)).To(Succeed())
+		target := filepath.Join(parent, "disk", "kv")
+		Expect(os.MkdirAll(target, xfs.UserRWX)).To(Succeed())
+		link := filepath.Join(dir, "kv")
+		Expect(os.Symlink(`..\..\disk\kv`, link)).To(Succeed())
+		MustSucceed(xfs.RestrictDir(link))
+		Expect(AllowedSIDs(target)).ToNot(ContainElement(EveryoneSID))
+	})
+
+	It("Should not create the folder that a link leads to", func(ctx SpecContext) {
+		Expect(os.MkdirAll(dir, xfs.UserRWX)).To(Succeed())
+		link := filepath.Join(parent, "link")
+		LinkDir(ctx, link, dir)
+		Expect(os.Remove(dir)).To(Succeed())
+		Expect(xfs.RestrictDir(link)).Error().To(MatchError(os.ErrExist))
+		Expect(dir).ToNot(BeADirectory())
+	})
+
+	It("Should not change a folder below a link to a network share", func() {
+		Expect(os.MkdirAll(dir, xfs.UserRWX)).To(Succeed())
+		// Windows shares each drive with administrators, such as C: as C$.
+		share := `\\localhost\` + strings.Replace(parent, ":", "$", 1)
+		if _, err := os.Stat(share); err != nil {
+			Skip("this computer does not share its drives")
+		}
+		link := filepath.Join(GinkgoT().TempDir(), "share")
+		Expect(os.Symlink(share, link)).To(Succeed())
+		Expect(xfs.RestrictDir(filepath.Join(link, "Synnax", "data"))).Error().
+			To(MatchError(validate.ErrValidation))
+		Expect(AllowedSIDs(dir)).To(ContainElement(EveryoneSID))
+	})
+
+	DescribeTable("Should fail for a path that names no folder of its own",
+		func(path string) {
+			Expect(xfs.RestrictDir(path)).Error().
+				To(MatchError(validate.ErrValidation))
+		},
+		Entry("empty", ""),
+		Entry("relative", "data"),
+		Entry("without a volume", `\data`),
+		Entry("the root of a volume that does not exist", `?:\`),
+		Entry("on a network share", `\\server\share\data`),
+	)
+
+	It("Should fail when a file is at the path", func() {
+		file := filepath.Join(parent, "file")
+		Expect(os.WriteFile(file, nil, xfs.UserRW)).To(Succeed())
+		Expect(xfs.RestrictDir(file)).Error().To(MatchError(syscall.ENOTDIR))
 	})
 })

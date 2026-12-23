@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/service/internal/scm"
 	"github.com/synnaxlabs/synnax/pkg/installation"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 )
@@ -44,6 +45,11 @@ func ConfigDir() string {
 
 // ConfigPath returns the full path to the service config file.
 func ConfigPath() string { return filepath.Join(ConfigDir(), "config.yaml") }
+
+func makeConfigDir(dir string) error {
+	_, err := xfs.RestrictDir(dir)
+	return err
+}
 
 // Is returns true if the current process is running as a Windows Service.
 func Is() (bool, error) { return svc.IsWindowsService() }
@@ -72,6 +78,9 @@ func customize(_, installCmd *cobra.Command) {
 }
 
 func install() error {
+	if err := requireAdministrator(); err != nil {
+		return err
+	}
 	exePath, err := os.Executable()
 	if err != nil {
 		return errors.Wrap(err, "failed to get executable path")

@@ -45,6 +45,8 @@ const (
 // ConfigPath returns the full path to the service config file.
 func ConfigPath() string { return cmdstart.ServiceConfigPath }
 
+func makeConfigDir(dir string) error { return os.MkdirAll(dir, 0o755) }
+
 // unit is the systemd unit of the service. systemd does not start the Core again after
 // an error that only a person can fix. LimitRTPRIO lets Arc run on a real-time thread.
 const unit = `[Unit]

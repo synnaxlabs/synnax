@@ -39,6 +39,8 @@ func ConfigDir() string { return core().Dir() }
 // ConfigPath returns the full path to the service config file.
 func ConfigPath() string { return core().ConfigPath() }
 
+func makeConfigDir(dir string) error { return os.MkdirAll(dir, 0o755) }
+
 // customize adds the commands that launchd runs.
 func customize(group, _ *cobra.Command) {
 	group.AddCommand(&cobra.Command{

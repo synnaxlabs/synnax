@@ -25,7 +25,7 @@ sets:
 - **Terminal or Docker** -> the output of `synnax start` or `docker logs synnax`.
 - **systemd** -> `journalctl -u synnax -a`.
 - **Windows service** -> `C:\ProgramData\Synnax\logs\synnax.log`, or
-  `synnax service status` for the last errors.
+  `synnax service status` for the last errors. Both need an administrator.
 - **macOS service** -> `/Library/Application Support/synnax-core/logs/synnax.log`, or
   `sudo synnax service status` for the last errors.
 - **Other** -> the terminal, or the file that `--log-file-path` sets.
