@@ -2362,7 +2362,12 @@ class Forwarder {
         if (!this->search) return err;
         auto h = std::move(*this->search);
         this->search.reset();
-        return this->skip_held(*h.reader, h.sent, h.marked, h.key, h.err, ordered);
+        const auto
+            s_err = this->skip_held(*h.reader, h.sent, h.marked, h.key, h.err, ordered);
+        // Only the backlog waits for a hold, and the backoff gives it the segment.
+        if (!ordered && s_err.matches(HELD))
+            return x::errors::Error(SPILL_UNREAD, s_err.message());
+        return s_err;
     }
 
     /// @returns what the Core stores at the times of sent, a replay of a segment with
@@ -2542,6 +2547,8 @@ class Forwarder {
     /// @param ordered stops before a frame that another forwarder or the drainer has
     /// earlier spooled frames for. When that is the first one, the backlog waits for
     /// its turn.
+    /// Once a hold expires, an ordered send drops and counts as uncontrolled the
+    /// samples that another writer holds, and ends the hold past them.
     /// @returns the frames it handled, or the error after which they must go again.
     std::pair<size_t, x::errors::Error> send_missing(
         const std::uint64_t key,
@@ -2587,6 +2594,8 @@ class Forwarder {
             frames.push_back(std::move(*fr));
         }
         std::set<size_t> uncontrolled;
+        const bool drop_held = ordered && this->held_expired;
+        bool held_run = false;
         const auto [lost, write_err] = spool::write_missing(
             held.missing(reader->header, frames, 0, frames.size()),
             [&](
@@ -2595,8 +2604,10 @@ class Forwarder {
             ) -> std::pair<bool, x::errors::Error> {
                 const auto w_err = this->write_run(run, parts);
                 if (!w_err) return {true, x::errors::NIL};
-                if (w_err.matches(HELD)) return {false, w_err};
-                if (w_err.matches(x::errors::UNAUTHORIZED)) {
+                const bool is_held = w_err.matches(HELD);
+                if (is_held && !drop_held) return {false, w_err};
+                held_run = held_run || is_held;
+                if (is_held || w_err.matches(x::errors::UNAUTHORIZED)) {
                     for (const auto &part: parts)
                         uncontrolled.insert(part.frame);
                     return {true, x::errors::NIL};
@@ -2606,10 +2617,11 @@ class Forwarder {
                 return {false, w_err};
             }
         );
-        if (write_err) {
-            if (write_err.matches(HELD)) this->held_frames = 1;
-            return {0, write_err};
-        }
+        if (write_err) return {0, write_err};
+        if (held_run)
+            this->held_dropped = true;
+        else if (ordered && (!this->held_expired || this->held_dropped))
+            this->end_hold();
         for (const auto i: lost) {
             uncontrolled.erase(i);
             this->drop_overlapped(sent[i], refusal);
@@ -2767,7 +2779,7 @@ class Forwarder {
                     key,
                     *held,
                     sent,
-                    this->held_expired ? 1 : lo,
+                    ordered && this->held_expired ? 1 : lo,
                     ordered,
                     err
                 );
@@ -3486,6 +3498,7 @@ class Forwarder {
         }
         if (err.matches(SPILL_STORED) || err.matches(SPILL_SHARED)) {
             this->backlog_at = now;
+            if (this->turn_blocked) this->report();
             return x::errors::NIL;
         }
         if (err.matches(SPILL_UNREAD)) {

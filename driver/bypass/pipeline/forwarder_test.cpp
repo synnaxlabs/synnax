@@ -6039,9 +6039,31 @@ class ClockedFactory final : public ::driver::pipeline::WriterFactory {
 
     const std::unordered_map<std::uint32_t, std::uint32_t> indexes;
     const Refusal refusal;
+    /// @brief times of a clock at which the Core refuses the writers that only persist.
+    struct Block {
+        std::uint32_t clock;
+        x::telem::TimeRange range;
+        x::errors::Error err;
+    };
     std::mutex mu;
+    std::condition_variable cv;
     Times times;
+    /// @brief the times that writers stored on each clock, in the order of the commits.
+    Times log;
     Domains domains;
+    std::vector<Block> blocks;
+    bool stalled = false;
+
+    /// @returns the refusal of a writer that only persists at t on clock.
+    [[nodiscard]] x::errors::Error
+    blocked(const std::uint32_t clock, const x::telem::Timestamp t) {
+        for (const auto &b: this->blocks)
+            if (b.clock == clock && t >= b.range.start && t < b.range.end) {
+                this->refusals++;
+                return b.err;
+            }
+        return x::errors::NIL;
+    }
 
     [[nodiscard]] std::uint32_t clock_of(const std::uint32_t channel) const {
         const auto it = this->indexes.find(channel);
@@ -6091,7 +6113,12 @@ class ClockedFactory final : public ::driver::pipeline::WriterFactory {
             factory(factory), config(std::move(config)) {}
 
         x::errors::Error write(const x::telem::Frame &fr) override {
-            std::lock_guard lock(this->factory.mu);
+            std::unique_lock lock(this->factory.mu);
+            const bool live = this->config.mode != synnax::framer::PersistOnly;
+            if (live) {
+                this->factory.live_writes++;
+                this->factory.cv.wait(lock, [this] { return !this->factory.stalled; });
+            }
             for (const auto &group: this->config.time_groups) {
                 const auto in = std::ranges::count_if(group, [&fr](const auto key) {
                     return fr.contains(key);
@@ -6122,9 +6149,7 @@ class ClockedFactory final : public ::driver::pipeline::WriterFactory {
             if (this->overlap && this->factory.refusal == Refusal::WRITE)
                 return x::errors::Error(x::errors::OVERLAP, "");
             // The live writer commits each write.
-            return this->config.mode == synnax::framer::PersistOnly
-                     ? x::errors::NIL
-                     : this->commit_locked();
+            return live ? this->commit_locked() : x::errors::NIL;
         }
 
         [[nodiscard]] x::errors::Error
@@ -6144,8 +6169,16 @@ class ClockedFactory final : public ::driver::pipeline::WriterFactory {
     private:
         x::errors::Error commit_locked() {
             if (this->overlap) return x::errors::Error(x::errors::OVERLAP, "");
-            for (const auto &[clock, at]: std::exchange(this->pending, {}))
+            if (this->config.mode == synnax::framer::PersistOnly)
+                for (const auto &[clock, at]: this->pending)
+                    for (const auto t: at)
+                        if (const auto err = this->factory.blocked(clock, t))
+                            return err;
+            for (const auto &[clock, at]: std::exchange(this->pending, {})) {
                 this->factory.store_locked(clock, at);
+                auto &log = this->factory.log[clock];
+                log.insert(log.end(), at.begin(), at.end());
+            }
             return x::errors::NIL;
         }
     };
@@ -6162,6 +6195,10 @@ class ClockedFactory final : public ::driver::pipeline::WriterFactory {
     }
 
 public:
+    /// @brief the opens and commits that a block refused.
+    std::atomic<std::size_t> refusals = 0;
+    std::atomic<std::size_t> live_writes = 0;
+
     ClockedFactory(
         std::unordered_map<std::uint32_t, std::uint32_t> indexes,
         const Refusal refusal
@@ -6172,6 +6209,37 @@ public:
     void store(const std::uint32_t clock, const std::vector<x::telem::Timestamp> &at) {
         std::lock_guard lock(this->mu);
         this->store_locked(clock, at);
+    }
+
+    /// @brief refuses with err each writer that only persists and reaches range on
+    /// clock, until unblock.
+    void block(
+        const std::uint32_t clock,
+        const x::telem::TimeRange range,
+        const x::errors::Error &err
+    ) {
+        std::lock_guard lock(this->mu);
+        this->blocks.push_back({clock, range, err});
+    }
+
+    void unblock() {
+        std::lock_guard lock(this->mu);
+        this->blocks.clear();
+    }
+
+    /// @brief makes each live write wait while value is true.
+    void stall(const bool value) {
+        {
+            std::lock_guard lock(this->mu);
+            this->stalled = value;
+        }
+        this->cv.notify_all();
+    }
+
+    /// @returns the times that writers stored on clock, in the order of the commits.
+    std::vector<x::telem::Timestamp> taken(const std::uint32_t clock) {
+        std::lock_guard lock(this->mu);
+        return this->log[clock];
     }
 
     /// @returns each stored time of clock in order, twice when it is stored twice.
@@ -6205,9 +6273,317 @@ public:
                 return this->holds(this->clock_of(key), config.start);
             }))
             return {nullptr, x::errors::Error(x::errors::OVERLAP, "")};
+        if (config.mode == synnax::framer::PersistOnly)
+            for (const auto key: config.channels)
+                if (const auto err = this->blocked(this->clock_of(key), config.start))
+                    return {nullptr, err};
         return {std::make_unique<Writer>(*this, config), x::errors::NIL};
     }
 };
+
+/// @brief a backlog of frames at the times 10, 20, 30, and 40 on three time groups of
+/// one channel with no index. The Core holds all of them on channel 1, and none on
+/// channels 2 and 3.
+class ForwarderMissingTest : public ForwarderSpoolTest {
+protected:
+    using Times = std::vector<x::telem::Timestamp>;
+
+    const std::shared_ptr<ClockedFactory> server = std::make_shared<ClockedFactory>(
+        std::unordered_map<std::uint32_t, std::uint32_t>{{1, 0}, {2, 0}, {3, 0}},
+        Refusal::OPEN
+    );
+    const std::shared_ptr<TestClock> clock = std::make_shared<TestClock>();
+    const std::shared_ptr<Warnings> warnings = std::make_shared<Warnings>();
+
+    static Times at(const std::vector<std::int64_t> &times) {
+        return {times.begin(), times.end()};
+    }
+
+    static x::telem::TimeRange only(const std::int64_t t) {
+        return {x::telem::Timestamp(t), x::telem::Timestamp(t + 1)};
+    }
+
+    static x::telem::TimeRange always() {
+        return {x::telem::Timestamp(0), x::telem::TIMESTAMP_MAX};
+    }
+
+    static x::telem::Frame frame_at(const std::int64_t t) {
+        x::telem::Frame fr;
+        for (std::uint32_t g = 0; g < 3; g++) {
+            fr.emplace(g + 1, x::telem::Series(static_cast<float>(t)));
+            fr.emplace_time(g, x::telem::Series(std::vector{x::telem::Timestamp(t)}));
+        }
+        return fr;
+    }
+
+    static spool::Header three_groups() {
+        auto header = task_header();
+        header.channels = {1, 2, 3};
+        header.indexes = {0, 0, 0};
+        header.data_types.assign(3, x::telem::FLOAT32_T);
+        header.time_groups = {{1}, {2}, {3}};
+        return header;
+    }
+
+    /// @brief stores the backlog in the spool, and channel 1 of it on the Core.
+    [[nodiscard]] spool::Header spool_backlog() {
+        this->server->store(1, at({10, 20, 30, 40}));
+        auto header = three_groups();
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+        for (const auto t: {10, 20, 30, 40})
+            EXPECT_NIL(writer->write(frame_at(t)));
+        EXPECT_NIL(writer->close());
+        return header;
+    }
+
+    [[nodiscard]] std::unique_ptr<Forwarder>
+    open(const spool::Header &header, const std::shared_ptr<Budget> &budget = nullptr) {
+        ForwarderConfig config{
+            .drop_report_interval = x::telem::HOUR,
+            .held_wait = x::telem::MINUTE,
+            .warn = record(this->warnings),
+            .breaker = {.base_interval = x::telem::MILLISECOND},
+            .spool = this->spool,
+            .segment_header = fixed_header(header),
+            .read_samples = this->server->read_samples(),
+            .channel_indexes =
+                [] {
+                    return std::unordered_map<std::uint32_t, std::uint32_t>{
+                        {1, 0},
+                        {2, 0},
+                        {3, 0}
+                    };
+                },
+            .clock = [clock = this->clock] { return clock->now(); },
+        };
+        if (budget != nullptr) config.budget = budget;
+        return std::make_unique<Forwarder>(
+            this->server,
+            synnax::framer::WriterConfig{
+                .channels = header.channels,
+                .time_groups = header.time_groups
+            },
+            std::move(config)
+        );
+    }
+
+    /// @returns success once the forwarder removed the segment that it sent.
+    [[nodiscard]] ::testing::AssertionResult drained() const {
+        return this->awaited(
+            [this] { return this->spool->order().empty(); },
+            "an empty spool"
+        );
+    }
+
+    [[nodiscard]] ::testing::AssertionResult waits_for_hold() const {
+        return this->awaited(
+            [this] { return waits_for_writer(this->warnings); },
+            "waits_for_writer(warnings)"
+        );
+    }
+};
+
+/// @brief it should send the missing samples up to an earlier frame of another
+/// forwarder, show that it waits, and send the rest after that frame.
+TEST_F(ForwarderMissingTest, WaitsForTheTurnOfAnotherForwarder) {
+    const auto header = this->spool_backlog();
+    auto &order = this->spool->order();
+    const auto other = order.owner();
+    order.mark_segment(1000, other, 2, x::telem::Timestamp(25));
+    order.set_waiting(other, x::telem::Timestamp(25));
+    const auto forwarder = this->open(header);
+    ASSERT_TRUE(this->awaited(
+        [&] { return warned(*this->warnings, "Waiting for frames from another task"); },
+        "the wait on the task status"
+    ));
+    const auto checks = order.checks();
+    ASSERT_AWAITED_AT_LEAST(order.checks(), checks + 3);
+    ASSERT_EQ(this->server->taken(2), at({10, 20}));
+    ASSERT_EQ(this->server->taken(3), at({10, 20}));
+    this->server->store(2, at({25}));
+    order.set_done(other);
+    order.remove_segment(1000);
+    ASSERT_TRUE(this->drained());
+    ASSERT_NIL(forwarder->close());
+    ASSERT_EQ(this->server->taken(1), Times{});
+    ASSERT_EQ(this->server->taken(2), at({10, 20, 30, 40}));
+    ASSERT_EQ(this->server->taken(3), at({10, 20, 30, 40}));
+    ASSERT_EQ(this->server->stored(2), at({10, 20, 25, 30, 40}));
+    ASSERT_EQ(forwarder->dropped().total(), 0);
+}
+
+/// @brief it should wait while another writer holds the times of one missing group, and
+/// send each missing group once in order after the hold ends.
+TEST_F(ForwarderMissingTest, WaitsForAHoldOfAnotherWriter) {
+    const auto header = this->spool_backlog();
+    this->server->block(3, always(), x::errors::HELD);
+    const auto forwarder = this->open(header);
+    ASSERT_TRUE(this->waits_for_hold());
+    const auto refusals = this->server->refusals.load();
+    ASSERT_AWAITED_AT_LEAST(this->server->refusals.load(), refusals + 2);
+    ASSERT_EQ(forwarder->dropped().total(), 0);
+    ASSERT_EQ(this->server->taken(3), Times{});
+    this->server->unblock();
+    ASSERT_TRUE(this->drained());
+    ASSERT_NIL(forwarder->close());
+    ASSERT_EQ(this->server->taken(1), Times{});
+    ASSERT_EQ(this->server->taken(2), at({10, 20, 30, 40}));
+    ASSERT_EQ(this->server->taken(3), at({10, 20, 30, 40}));
+    ASSERT_EQ(forwarder->dropped().total(), 0);
+}
+
+/// @brief it should drop only the held group of the held frames once the hold outlasts
+/// held_wait, count each of those frames once, and send the other missing samples.
+TEST_F(ForwarderMissingTest, DropsOnlyTheSamplesOfAHoldThatOutlastsTheWait) {
+    const auto header = this->spool_backlog();
+    this->server->block(
+        2,
+        {x::telem::Timestamp(20), x::telem::Timestamp(31)},
+        x::errors::HELD_WRITE
+    );
+    const auto forwarder = this->open(header);
+    ASSERT_TRUE(this->waits_for_hold());
+    this->clock->advance(std::chrono::minutes(2));
+    ASSERT_TRUE(this->drained());
+    ASSERT_NIL(forwarder->close());
+    ASSERT_EQ(this->server->taken(1), Times{});
+    ASSERT_EQ(this->server->taken(2), at({10, 40}));
+    ASSERT_EQ(this->server->taken(3), at({10, 20, 30, 40}));
+    ASSERT_EQ(forwarder->dropped().uncontrolled, 2);
+    ASSERT_EQ(forwarder->dropped().total(), 2);
+}
+
+/// @brief it should wait held_wait again for a later hold of the same backlog, once it
+/// sent missing samples past an earlier hold that outlasted held_wait.
+TEST_F(ForwarderMissingTest, WaitsAgainForALaterHoldOfTheBacklog) {
+    const auto header = this->spool_backlog();
+    this->server->block(2, only(10), x::errors::HELD);
+    this->server->block(2, only(30), x::errors::HELD);
+    const auto forwarder = this->open(header);
+    ASSERT_TRUE(this->waits_for_hold());
+    this->clock->advance(std::chrono::minutes(2));
+    ASSERT_AWAITED_SAME(this->server->taken(3).size(), 2);
+    const auto refusals = this->server->refusals.load();
+    ASSERT_AWAITED_AT_LEAST(this->server->refusals.load(), refusals + 2);
+    ASSERT_EQ(forwarder->dropped().uncontrolled, 1);
+    this->server->unblock();
+    ASSERT_TRUE(this->drained());
+    ASSERT_NIL(forwarder->close());
+    ASSERT_EQ(this->server->taken(2), at({20, 30, 40}));
+    ASSERT_EQ(this->server->taken(3), at({10, 20, 30, 40}));
+    ASSERT_EQ(forwarder->dropped().total(), 1);
+}
+
+/// @brief it should send each missing sample once when the connection to the Core fails
+/// after it stored only some of the missing groups.
+TEST_F(ForwarderMissingTest, SendsNoSampleTwiceAfterALostConnection) {
+    const auto header = this->spool_backlog();
+    this->server->block(3, always(), freighter::UNREACHABLE);
+    const auto forwarder = this->open(header);
+    ASSERT_AWAITED_AT_LEAST(this->server->refusals.load(), 3);
+    ASSERT_EQ(this->server->taken(2), at({10, 20, 30, 40}));
+    ASSERT_EQ(this->server->taken(3), Times{});
+    this->server->unblock();
+    ASSERT_TRUE(this->drained());
+    ASSERT_NIL(forwarder->close());
+    ASSERT_EQ(this->server->taken(1), Times{});
+    ASSERT_EQ(this->server->taken(2), at({10, 20, 30, 40}));
+    ASSERT_EQ(this->server->taken(3), at({10, 20, 30, 40}));
+    ASSERT_EQ(forwarder->dropped().total(), 0);
+}
+
+/// @brief it should send the missing samples of large frames in parts, move the read
+/// offset only past the frames of each part, and send the rest later.
+TEST_F(ForwarderMissingTest, SendsTheMissingSamplesOfLargeFramesInParts) {
+    const Times times = at({10, 20, 30, 40});
+    this->server->store(1, times);
+    auto header = three_groups();
+    header.data_types[0] = x::telem::STRING_T;
+    // Two of these frames are more than one part.
+    const std::string large(std::size_t{5} * 1024 * 1024 / 2, 'a');
+    const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+    for (const auto t: times) {
+        x::telem::Frame fr;
+        fr.emplace(1, x::telem::Series(large));
+        for (std::uint32_t g = 0; g < 3; g++) {
+            if (g > 0) fr.emplace(g + 1, x::telem::Series(1.0f));
+            fr.emplace_time(g, x::telem::Series(std::vector{t}));
+        }
+        ASSERT_NIL(writer->write(fr));
+    }
+    ASSERT_NIL(writer->close());
+    ASSERT_EQ(this->spool->segments().size(), 1);
+    const auto key = this->spool->segments().front();
+    this->server->block(2, only(30), x::errors::HELD);
+    const auto forwarder = this->open(header);
+    ASSERT_TRUE(this->waits_for_hold());
+    ASSERT_EQ(this->server->taken(2), at({10, 20}));
+    ASSERT_EQ(this->server->taken(3), at({10, 20}));
+    {
+        const auto reader = ASSERT_NIL_P(this->spool->open_reader(key));
+        const auto next = ASSERT_NIL_P(reader->read());
+        ASSERT_TRUE(next.has_value());
+        ASSERT_EQ(next->time(0)->at<std::int64_t>(0), 30);
+    }
+    this->server->unblock();
+    ASSERT_TRUE(this->drained());
+    ASSERT_NIL(forwarder->close());
+    ASSERT_EQ(this->server->taken(2), times);
+    ASSERT_EQ(this->server->taken(3), times);
+    ASSERT_EQ(forwarder->dropped().total(), 0);
+}
+
+/// @brief it should go on after another writer holds the times of a missing group of
+/// frames that the live writer sends from a spill, and send them once the hold ends.
+TEST_F(ForwarderMissingTest, WaitsForAHoldOfASpillOfTheLiveWriter) {
+    constexpr int frames = 30;
+    std::vector<std::int64_t> all;
+    for (int i = 0; i < frames; i++)
+        all.push_back(10 * (i + 1));
+    // The queue holds fewer frames than this, so the Core holds only spilled ones.
+    this->server->store(1, at({all.begin() + 10, all.end()}));
+    this->server->block(2, always(), x::errors::HELD);
+    this->server->stall(true);
+    x::defer::defer release([this] { this->server->stall(false); });
+    const auto forwarder = this->open(
+        three_groups(),
+        std::make_shared<Budget>(8 * FRAME_SIZE)
+    );
+    ASSERT_NIL(forwarder->write(frame_at(all.front())));
+    ASSERT_AWAITED_SAME(this->server->live_writes.load(), 1);
+    for (int i = 1; i < frames; i++)
+        ASSERT_NIL(forwarder->write(frame_at(all.at(i))));
+    this->server->stall(false);
+    ASSERT_TRUE(this->waits_for_hold());
+    ASSERT_EQ(forwarder->dropped().total(), 0);
+    this->server->unblock();
+    ASSERT_AWAITED_SAME(this->server->taken(2).size(), frames);
+    ASSERT_TRUE(this->drained());
+    ASSERT_NIL(forwarder->close());
+    ASSERT_EQ(this->server->stored(1), at(all));
+    ASSERT_EQ(this->server->taken(2), at(all));
+    ASSERT_EQ(this->server->taken(3), at(all));
+    ASSERT_EQ(forwarder->dropped().total(), 0);
+}
+
+/// @brief it should count as uncontrolled each frame with a missing group that the task
+/// does not control, count a frame that the Core also refuses only as refused, and send
+/// the groups that it controls.
+TEST_F(ForwarderMissingTest, CountsTheMissingSamplesThatItDoesNotControl) {
+    const auto header = this->spool_backlog();
+    this->server->block(2, always(), x::errors::UNAUTHORIZED);
+    // The Core stores other data over the second frame on channel 3.
+    this->server->store(3, at({15, 25}));
+    const auto forwarder = this->open(header);
+    ASSERT_TRUE(this->drained());
+    ASSERT_NIL(forwarder->close());
+    ASSERT_EQ(this->server->taken(1), Times{});
+    ASSERT_EQ(this->server->taken(2), Times{});
+    ASSERT_EQ(this->server->taken(3), at({10, 30, 40}));
+    ASSERT_EQ(forwarder->dropped().uncontrolled, 3);
+    ASSERT_EQ(forwarder->dropped().refused, 1);
+    ASSERT_EQ(forwarder->dropped().total(), 4);
+}
 
 class ForwarderHeldTest
     : public ForwarderSpoolTest,
@@ -6314,7 +6690,7 @@ protected:
         );
         EXPECT_NIL(forwarder.write(frame_at(4, shape.absent)));
         EXPECT_TRUE(this->awaited(
-            [&] { return this->spool->segments().empty(); },
+            [&] { return this->spool->order().empty(); },
             "an empty spool"
         ));
         EXPECT_NIL(forwarder.close());
