@@ -16,6 +16,7 @@ from typing import TypedDict
 from playwright.sync_api import FloatRect, Locator, Page, expect
 
 import synnax as sy
+from console.context_menu import ContextMenu
 from console.layout import LayoutClient
 from console.notifications import click_past
 from x.control import Authority
@@ -30,7 +31,7 @@ class Properties(TypedDict, total=False):
     state_channel: str
     command_channel: str
     activation_delay: float
-    show_control_chip: bool
+    show_control_icon: bool
     mode: sy.schematic.ButtonMode
     notation: Notation
     precision: int
@@ -340,12 +341,17 @@ class Symbol(ABC):
         self.click()
         self.layout.press_delete()
 
-    def toggle_absolute_control(self) -> None:
-        """Toggle absolute control authority for this symbol by clicking its control
-        chip button.
-        """
-        control_chip = self.locator.locator(".pluto-control-chip").first
-        self.layout.click(control_chip)
+    def take_absolute_control(self) -> None:
+        """Take absolute control of this symbol from its context menu."""
+        self._open_control_menu().click_option("Take absolute control")
+
+    def return_control(self) -> None:
+        """Return control of this symbol from its context menu."""
+        self._open_control_menu().click_option("Return control")
+
+    def _open_control_menu(self) -> ContextMenu:
+        self._disable_edit_mode()
+        return ContextMenu(self.page).open_on(self.locator)
 
     def get_properties(self) -> Properties:
         """

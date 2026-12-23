@@ -45,6 +45,7 @@ import {
 import { CSS } from "@/platform/css";
 
 type Labeled = Schematic.Node.LabeledNodeConfig;
+type Items = Schematic.Node.Places.Placeable[];
 type Side = Schematic.Node.Places.Side;
 type Sides = Schematic.Node.Places.Sides;
 type Spot = Schematic.Node.Places.Spot;
@@ -75,7 +76,7 @@ const clampNudge = ({ x, y }: xy.XY): xy.XY => ({
   y: bounds.clamp(NUDGE_BOUNDS, y),
 });
 
-const locateAll = (sides: Sides, body: box.Box): Map<string, box.Box> => {
+const locatePlaced = (sides: Sides, body: box.Box): Map<string, box.Box> => {
   const located = new Map<string, box.Box>();
   Object.values(sides).forEach((side) => {
     const boxes = Schematic.Node.Places.locate(side, { box: body }, SIZES, SPACING);
@@ -89,12 +90,8 @@ const locateAll = (sides: Sides, body: box.Box): Map<string, box.Box> => {
 
 // An item that nobody placed is on no side. It draws beside the readout, or under the
 // body, as the schematic does when nothing is in the way.
-const locateFloating = (
-  items: Schematic.Node.Places.Placeable[],
-  located: Map<string, box.Box>,
-  body: box.Box,
-): Map<string, box.Box> => {
-  const next = new Map(located);
+const locateAll = (items: Items, sides: Sides, body: box.Box): Map<string, box.Box> => {
+  const next = locatePlaced(sides, body);
   items.forEach(({ itemKey, floating }) => {
     const size = SIZES.get(itemKey);
     if (floating !== true || size == null || next.has(itemKey)) return;
@@ -122,7 +119,11 @@ const fitOf = ({ width, height }: dimensions.Dimensions): number =>
 const ROOM: dimensions.Dimensions = { width: 60, height: 23 };
 
 // The body and its items sit in the middle of the picture together.
-const placeBody = (sides: Sides, drawing: dimensions.Dimensions): box.Box => {
+const placeBody = (
+  items: Items,
+  sides: Sides,
+  drawing: dimensions.Dimensions,
+): box.Box => {
   const fit = fitOf(drawing);
   const size = {
     width: Math.max(MIN_BODY, drawing.width * fit),
@@ -133,7 +134,7 @@ const placeBody = (sides: Sides, drawing: dimensions.Dimensions): box.Box => {
     { x: -ROOM.width, y: -ROOM.height },
     { width: size.width + 2 * ROOM.width, height: size.height + 2 * ROOM.height },
   );
-  const all = [reach, ...locateAll(sides, body).values()];
+  const all = [reach, ...locateAll(items, sides, body).values()];
   const left = Math.min(...all.map((b) => box.left(b)));
   const right = Math.max(...all.map((b) => box.right(b)));
   const top = Math.min(...all.map((b) => box.top(b)));
@@ -192,7 +193,7 @@ interface Drag {
 
 interface PictureProps {
   config: Labeled;
-  items: Schematic.Node.Places.Placeable[];
+  items: Items;
   sides: Sides;
   /** sidesWith returns the sides with an item that nobody placed on one of them. */
   sidesWith: (itemKey: string) => Sides;
@@ -216,8 +217,8 @@ const Picture = ({
   const escape = useRef<AbortController | null>(null);
   useEffect(() => () => escape.current?.abort(), []);
 
-  const body = placeBody(sides, size);
-  const boxes = locateFloating(items, locateAll(sides, body), body);
+  const body = placeBody(items, sides, size);
+  const boxes = locateAll(items, sides, body);
   const landingOf = ({ itemKey, offset }: Drag): { all: Spot[]; target?: Spot } => {
     const from = boxes.get(itemKey);
     if (from == null) return { all: [] };
