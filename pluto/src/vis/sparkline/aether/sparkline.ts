@@ -52,6 +52,8 @@ const MIN_HEIGHT = 24;
 // The noise of a signal fills at most one part in this many of the height, so a quiet
 // signal looks quiet.
 const NOISE_PARTS = 4;
+// The least height as a part of the value. A float64 rounds a smaller one to zero.
+const LEAST_PART = Number.EPSILON * 8;
 // A line breaks where it has no samples for this many points, or for this many of the
 // usual distances between the samples of a slow channel.
 const GAP_POINTS = 3;
@@ -506,6 +508,7 @@ export class Sparkline {
     const least = Math.max(
       lastDigit(middle, props),
       niceCeil(NOISE_PARTS * Math.max(...lines.map(noiseOf))),
+      Math.abs(middle) * LEAST_PART,
     );
     if (upper - lower < least)
       [lower, upper] = [middle - least / 2, middle + least / 2];

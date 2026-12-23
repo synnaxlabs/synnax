@@ -2150,6 +2150,29 @@ describe("Feed.subscribe", () => {
       }
     });
 
+    it.each([Infinity, NaN, 0, -1])(
+      "should reject a points limit with a count of %s",
+      async (count) => {
+        const core = createCore();
+        const feed = core.openFeed(OPTIONS);
+        const create = (count: number): framer.PointsRequest => ({
+          ...createStatic(core.data[0].key),
+          limit: { variant: "points", count, aggregation: "average" },
+        });
+        const error = new ValidationError(
+          `points limit count ${count} must be finite and at least 1`,
+        );
+        const sub = feed.subscribe(create(1));
+        try {
+          expect(() => feed.subscribe(create(count))).toThrow(error);
+          expect(() => sub.update(create(count))).toThrow(error);
+        } finally {
+          sub.close();
+          await feed.close();
+        }
+      },
+    );
+
     it("should park a channel the Core rejects with its error", async () => {
       const core = createCore();
       const feed = core.openFeed(OPTIONS);
