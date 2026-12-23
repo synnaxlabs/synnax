@@ -646,6 +646,16 @@ describe("Read", () => {
     expect(await screen.findByText(message)).toBeTruthy();
   });
 
+  it("should name the ICD of an endpoint once, under its request", async () => {
+    const ep = await createEndpoint({ key: "ep1", path: "/a" });
+    const { name } = await retrieveICD(ep);
+    await renderWithServer([ep]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/a/ }));
+    await findDialogTriggerByText("GET /a response");
+    await screen.findByRole("button", { name: `${name} · Used by 1 task` });
+    expect(screen.getAllByRole("button", { name: /· Used by/ })).toHaveLength(1);
+  });
+
   it("should add a message from the context menu of an endpoint", async () => {
     const { draft } = await renderWithServer([
       await createEndpoint({ key: "ep1", path: "/a" }),

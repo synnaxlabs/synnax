@@ -203,14 +203,13 @@ const EntryDetails = ({
     messages,
   )[0]?.format;
   const icdKey = PForm.useFieldValue(path.icd);
-  const start = PForm.useFieldValue(path.startRequest, { optional: true });
-  const requests = PForm.useFieldValue(path.requests);
   const encoding = PForm.useFieldValue(
     PICD.formPath.messages[reads.length === 1 ? reads[0].message : ""].payload.format,
     { optional: true, ctx: format },
   );
+  const current = entries.find((e) => e.key === entry);
   // The requests of an entry are messages of its ICD, so they keep it in that ICD.
-  const sends = start != null || requests.length > 0;
+  const sends = current?.startRequest != null || (current?.requests.length ?? 0) > 0;
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
       <PForm.Sections>
