@@ -366,8 +366,9 @@ var _ = Describe("Split of a task with two times", func() {
 		Entry("after a second start, with no sample in any channel", 2),
 	)
 
-	It("Should import a request that reads only a removed time with no channel", func(
+	DescribeTable("Should import a request with no channel for a removed time", func(
 		ctx SpecContext,
+		change func(fields []any) []any,
 	) {
 		layer := MustOpenContext(svclayer.Open(ctx, node))
 		cfg := timedReadConfig(chs, false)
@@ -378,7 +379,7 @@ var _ = Describe("Split of a task with two times", func() {
 		Expect(ok).To(BeTrue())
 		fields, ok := wind["fields"].([]any)
 		Expect(ok).To(BeTrue())
-		wind["fields"] = fields[:1]
+		wind["fields"] = change(fields)
 		var env imex.Envelope
 		Expect(json.Unmarshal(MustSucceed(json.Marshal(lo.Assign(
 			map[string]any{"version": 4, "type": "http_read", "name": "Weather"},
@@ -406,7 +407,17 @@ var _ = Describe("Split of a task with two times", func() {
 				})
 			})
 		})).To(Equal([][]channel.Key{{chs[1].Key()}, {0}}))
-	})
+	},
+		Entry("that is its only field", func(fields []any) []any { return fields[:1] }),
+		Entry("whose only field is disabled", func(fields []any) []any {
+			for _, f := range fields[1:] {
+				field, ok := f.(map[string]any)
+				Expect(ok).To(BeTrue())
+				field["disabled"] = true
+			}
+			return fields
+		}),
+	)
 
 	DescribeTable("Should import one OPC UA task with the time of its first node", func(
 		ctx SpecContext,
