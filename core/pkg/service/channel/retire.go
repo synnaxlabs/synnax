@@ -82,8 +82,8 @@ func RetiringIndexes(facts map[Key]IndexFact, stored []cesium.StoredKey) Keys {
 // no tombstone, so a new channel at the path of one takes over none of its links.
 //
 // kept maps an index of keys to the channel, in the same folder, that takes its name.
-// When no channel can have the path of the index any more, that channel takes the first
-// free name after it: the name with _2, _3, and so on.
+// When no channel can have the path of the index any more, or gone holds the index, it
+// takes the first free name after that: the name with _2, _3, and so on.
 //
 // extra maps an index of keys to a channel of CreateExtra in the same transaction. The
 // next Service.CopyExtraTimes after the commit copies the stamps of the index that time
@@ -92,6 +92,7 @@ func (w Writer) RetireIndexes(
 	ctx context.Context,
 	keys Keys,
 	kept, extra map[Key]Key,
+	gone set.Set[Key],
 ) error {
 	if len(keys) == 0 {
 		return nil
@@ -126,7 +127,7 @@ func (w Writer) RetireIndexes(
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	if err = w.takeNames(ctx, channels, kept); err != nil {
+	if err = w.takeNames(ctx, channels, kept, gone); err != nil {
 		return err
 	}
 	if err = w.clearLimitStatus(ctx); err != nil {
@@ -218,11 +219,13 @@ func (w Writer) index(ctx context.Context, key Key) (Channel, error) {
 }
 
 // takeNames gives each channel that kept maps one of retired to the name of the retired
-// one, or the first free name after it when no channel can have that path.
+// one, or the first free name after it when no channel can have that path or gone holds
+// the retired one.
 func (w Writer) takeNames(
 	ctx context.Context,
 	retired []Channel,
 	kept map[Key]Key,
+	gone set.Set[Key],
 ) error {
 	if len(kept) == 0 {
 		return nil
@@ -234,7 +237,7 @@ func (w Writer) takeNames(
 			continue
 		}
 		name := c.Name
-		if checkPath(c.Group, name) != nil {
+		if gone.Contains(c.Key()) || checkPath(c.Group, name) != nil {
 			var err error
 			if name, err = w.freeName(ctx, name, c.Group); err != nil {
 				return err

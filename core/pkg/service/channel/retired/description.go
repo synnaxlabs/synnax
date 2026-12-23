@@ -34,9 +34,28 @@ func Description(res Result) string {
 	for _, group := range byChannel(res.Stops) {
 		lines = append(lines, stopText(group))
 	}
+	for _, l := range res.Limits {
+		was := ""
+		if l.Level >= 0 {
+			was = fmt.Sprintf(
+				" In v0.62, it was %d until the first call of `set_authority`.",
+				l.Level,
+			)
+		}
+		if l.Imported {
+			was += " That call can be in a module that this program imports."
+		}
+		lines = append(lines, fmt.Sprintf(
+			"The authority of `%s` on %s depended on its time channel, which is gone.%s "+
+				"Set the authority that you want.",
+			l.User.Path,
+			places([]Stop{{Site: l.Site}}),
+			was,
+		))
+	}
 	read := make(set.Set[channel.Key])
 	for _, r := range res.Reads {
-		if !r.Channel.Kept && !read.Contains(r.Channel.Key) {
+		if !read.Contains(r.Channel.Key) {
 			read.Add(r.Channel.Key)
 			lines = append(lines, fmt.Sprintf(
 				"It reads the time of `%s` in place of `%s`, which is gone.",
@@ -45,34 +64,25 @@ func Description(res Result) string {
 		}
 	}
 	for _, c := range res.Extra {
-		why := "is gone"
-		if c.Kept {
-			why = shows(c)
-		}
 		lines = append(lines, fmt.Sprintf(
-			"It writes to `%s` in place of `%s`, which %s.", c.Extra, c.Path, why,
+			"It writes to `%s` in place of `%s`, which is gone.", c.Extra, c.Path,
 		))
 	}
 	return strings.Join(lines, " ")
 }
 
-// shows returns what the kept channel c is now, as the end of a sentence about it.
-func shows(c Channel) string {
-	user, _ := c.Source(nil)
-	return fmt.Sprintf("now only shows the time of `%s`", user.Path)
-}
-
 // byChannel returns stops in groups of one channel and one kind, in their order.
 func byChannel(stops []Stop) [][]Stop {
 	type kind struct {
-		channel           channel.Key
-		writes, authority bool
+		channel                  channel.Key
+		writes, authority, input bool
 	}
 	groups := lo.PartitionBy(stops, func(s Stop) kind {
 		return kind{
 			channel:   s.Channel.Key,
 			writes:    len(s.Writes) > 0,
 			authority: len(s.Authority) > 0,
+			input:     s.Input,
 		}
 	})
 	return groups
@@ -82,9 +92,6 @@ func byChannel(stops []Stop) [][]Stop {
 func stopText(stops []Stop) string {
 	first, where := stops[0], places(stops)
 	state := fmt.Sprintf("`%s` is gone.", first.Channel.Path)
-	if first.Channel.Kept {
-		state = fmt.Sprintf("`%s` %s.", first.Channel.Path, shows(first.Channel))
-	}
 	if len(first.Authority) > 0 {
 		return fmt.Sprintf(
 			"%s On %s, set the authority of %s in its place.",
@@ -94,8 +101,14 @@ func stopText(stops []Stop) string {
 			})),
 		)
 	}
-	if len(first.Writes) == 0 && first.Channel.Kept {
-		return fmt.Sprintf("%s Change %s to write another channel.", state, where)
+	if len(first.Writes) == 0 && first.Input {
+		return fmt.Sprintf(
+			"%s On %s, give the function `%s` in its place, and change the function to "+
+				"read the time of that input with `time.of`.",
+			state,
+			where,
+			first.Source.Path,
+		)
 	}
 	if len(first.Writes) == 0 {
 		return fmt.Sprintf(

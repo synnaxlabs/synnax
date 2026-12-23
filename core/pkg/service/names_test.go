@@ -187,6 +187,19 @@ func storeArcs(
 // of the Arc.
 func storeArcV062(ctx context.Context, n testutil.Node, raw string) svcarc.Key {
 	GinkgoHelper()
+	return storeNamedArcV062(ctx, n, "text", arcv4.Source{Variant: arcv4.TextSource{
+		Text: text.Text{Doc: text.Create(raw)},
+	}})
+}
+
+// storeNamedArcV062 is storeArcV062 for any name and source.
+func storeNamedArcV062(
+	ctx context.Context,
+	n testutil.Node,
+	name string,
+	source arcv4.Source,
+) svcarc.Key {
+	GinkgoHelper()
 	markAppliedBefore(
 		ctx,
 		n.DB,
@@ -195,11 +208,9 @@ func storeArcV062(ctx context.Context, n testutil.Node, raw string) svcarc.Key {
 		"v61_arcs_root_directory",
 	)
 	a := arcv4.Arc{Variant: arcv4.AutomationArc{Base: arcv4.Base{
-		Key:  uuid.New(),
-		Name: "text",
-		Source: arcv4.Source{Variant: arcv4.TextSource{
-			Text: text.Text{Doc: text.Create(raw)},
-		}},
+		Key:    uuid.New(),
+		Name:   name,
+		Source: source,
 	}}}
 	Expect(gorp.WrapWriter[arcv4.Key, *arcv4.Arc](n.DB).Set(ctx, &a)).To(Succeed())
 	return a.Base().Key

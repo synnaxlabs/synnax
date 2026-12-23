@@ -36,6 +36,7 @@ import (
 var (
 	indexCh = cesiumtestutil.Channel{
 		Key:      1,
+		IsIndex:  true,
 		DataType: telem.TimestampT,
 	}
 	dataCh  = cesiumtestutil.Channel{Key: 2, Index: 1, DataType: telem.Float64T}

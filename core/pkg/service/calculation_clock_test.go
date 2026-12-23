@@ -297,8 +297,6 @@ var _ = Describe("Calculation clock upgrade", func() {
 		acts  = " Each now acts on every sample, also when another statement calls " +
 			"the same function."
 		differs = " Its times can differ from the times in the earlier version."
-		twice   = " The two channels now come one after the other, so a statement that " +
-			"waits for both can act twice for each sample."
 	)
 	// expectCalculated asserts that the old time channel idx is now the calculation
 	// expression of the times of timed, and returns the description that says so. The
@@ -336,8 +334,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 		)
 		Expect(infos).To(HaveLen(1))
 		description, variant := infos[0].Description, status.VariantInfo
-		if strings.Contains(description, wakes) ||
-			strings.HasSuffix(description, twice) {
+		if strings.Contains(description, wakes) {
 			variant = status.VariantWarning
 		}
 		Expect(infos[0].Variant).To(Equal(variant))
@@ -522,19 +519,19 @@ var _ = Describe("Calculation clock upgrade", func() {
 		})
 		return a.Base().Key
 	}
-	// createArcTasks creates two tasks of the Arc with key: first, which starts when
+	// createArcTasks creates two tasks of the Arc with key: starts, which starts when
 	// its Driver starts, and second, which does not.
-	createArcTasks := func(ctx SpecContext, key arc.Key) {
+	createArcTasks := func(ctx SpecContext, key arc.Key, starts string) {
 		GinkgoHelper()
 		write(ctx, func(tx gorp.Tx) error {
 			w := old.layer.Task.NewWriter(tx)
-			for _, name := range []string{"first", "second"} {
+			for _, name := range []string{starts, "second"} {
 				if err := w.Create(ctx, &task.Task{
 					Name: name,
 					Type: "arc",
 					Config: msgpack.EncodedJSON{
 						"arc_key":    key.String(),
-						"auto_start": name == "first",
+						"auto_start": name == starts,
 					},
 				}); err != nil {
 					return err
@@ -697,7 +694,7 @@ var _ = Describe("Calculation clock upgrade", func() {
 				"return temperature",
 				&primary,
 			)
-			createArcTasks(ctx, createOldArc(ctx, src))
+			createArcTasks(ctx, createOldArc(ctx, src), "first")
 
 			l := upgrade(ctx, timeStep)
 
@@ -715,15 +712,48 @@ var _ = Describe("Calculation clock upgrade", func() {
 				"temp_f_time -> low()"),
 			HaveSuffix(wakes+"Arc \"automation\" at line 4, column 1 (started by "+
 				"`first`)."+acts)),
-		Entry("and say so when it reads the calculated channel too",
-			textSource("func low() u8 {\n\treturn u8(temp_f < 1)\n}\n"+
-				"temp_f_time -> low()"),
-			SatisfyAll(
-				Not(ContainSubstring(wakes)),
-				HaveSuffix(" These use `temp_f` too: Arc \"automation\" at line 4, "+
-					"column 1 (started by `first`)."+twice),
-			)),
 	)
+
+	It("Should not warn of an Arc that reads the calculated channel too", func(
+		ctx SpecContext,
+	) {
+		temperature := stored(ctx, "temperature")
+		primary := temperature.Key()
+		tempF, tempFTime := calculated(ctx, "temp_f", "return temperature", &primary)
+		createArcTasks(
+			ctx,
+			createOldArc(
+				ctx,
+				textSource("func low() u8 {\n\treturn u8(temp_f < 1)\n}\n"+
+					"temp_f_time -> low()"),
+			),
+			"first",
+		)
+
+		l := upgrade(ctx, timeStep)
+
+		Expect(expectCalculated(l, ctx, tempFTime, tempF, "return time.of(temp_f)")).
+			To(HaveSuffix("because these use it: Arc \"automation\" at line 4, " +
+				"column 1."))
+	})
+
+	It("Should not name an Arc as what starts it", func(ctx SpecContext) {
+		temperature := stored(ctx, "temperature")
+		primary := temperature.Key()
+		tempF, tempFTime := calculated(ctx, "temp_f", "return temperature", &primary)
+		// An Arc gives its task its own name.
+		createArcTasks(
+			ctx,
+			createOldArc(ctx, textSource(hold+"temp_f_time -> hold()")),
+			"automation",
+		)
+
+		l := upgrade(ctx, timeStep)
+
+		Expect(expectCalculated(l, ctx, tempFTime, tempF, "return time.of(temp_f)")).
+			To(HaveSuffix(wakes + "Arc \"automation\" at line 4, column 1 (starts by " +
+				"itself)." + acts))
+	})
 
 	It("Should name a task that uses only the time channel", func(ctx SpecContext) {
 		temperature := stored(ctx, "temperature")
@@ -944,7 +974,11 @@ var _ = Describe("Calculation clock upgrade", func() {
 		uno, _ := calculated(ctx, "uno", "return temperature * 2", &primary)
 		share(ctx, uno, oneTime)
 		plot := createPlot(ctx, oneTime.Key())
-		createArcTasks(ctx, createOldArc(ctx, textSource(hold+"one_time -> hold()")))
+		createArcTasks(
+			ctx,
+			createOldArc(ctx, textSource(hold+"one_time -> hold()")),
+			"first",
+		)
 
 		l := upgrade(ctx, timeStep)
 

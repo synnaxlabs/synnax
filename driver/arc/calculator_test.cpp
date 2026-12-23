@@ -734,6 +734,89 @@ TEST(CalculatorClockTest, RunsNoCycleForATimeThatNoInputWaitsFor) {
     EXPECT_EQ(times_of(own, CALC), std::vector<std::int64_t>{600});
 }
 
+/// @brief it should compute an input whose time an earlier calculation of the frame
+/// adds.
+TEST(CalculatorClockTest, ComputesAnInputWhoseTimeAResultBrings) {
+    auto calculator = load_local(
+        {calculation(BASE, CALC, "neg"), calculation(PLAIN, OUTER, "neg")}
+    );
+    const auto on_clock = [](x::telem::Series series, const std::uint32_t sample) {
+        series.clock = CLOCK;
+        series.alignment = x::telem::Alignment(1, sample);
+        return series;
+    };
+    auto first = base_frame();
+    calculator.compute(first);
+    x::telem::Frame time;
+    time.emplace_time(
+        x::telem::NO_GROUP,
+        on_clock(x::telem::Series(static_cast<std::int64_t>(400)), 3)
+    );
+    calculator.compute(time);
+    x::telem::Frame waits(PLAIN, on_clock(x::telem::Series(5.0), 3));
+    calculator.compute(waits);
+    EXPECT_FALSE(waits.contains(OUTER));
+    x::telem::Frame last(BASE, on_clock(x::telem::Series(4.0), 3));
+    calculator.compute(last);
+    ASSERT_TRUE(last.contains(CALC));
+    ASSERT_TRUE(last.contains(OUTER));
+    EXPECT_EQ(last.at<double>(OUTER, 0), -5.0);
+    EXPECT_EQ(times_of(last, OUTER), std::vector<std::int64_t>{400});
+}
+
+/// @brief it should compute an input once its time comes as the samples of its clock,
+/// in a frame that holds no other channel, as an Arc that reads the clock gets it.
+TEST(CalculatorClockTest, ComputesOnceItsClockBringsTheTimeAsSamples) {
+    auto calculator = load_local({calculation(BASE, CALC, "neg")});
+    auto data = base_frame();
+    auto time = data.times->at(0).series.shallow_copy();
+    data.times = nullptr;
+    calculator.compute(data);
+    EXPECT_FALSE(data.contains(CALC));
+    x::telem::Frame late(CLOCK, std::move(time));
+    calculator.compute(late);
+    ASSERT_TRUE(late.contains(CALC));
+    EXPECT_EQ(late.at<double>(CALC, 2), -3.0);
+    EXPECT_EQ(times_of(late, CALC), std::vector<std::int64_t>({100, 200, 300}));
+}
+
+/// @brief it should average two series that get their times in one frame as it does two
+/// that come with their times.
+TEST(CalculatorClockTest, AveragesEachSeriesThatGetsItsTimeInOneFrame) {
+    const auto averages = [](const bool late) {
+        auto calculator = load_local({calculation(BASE, CALC, "avg")});
+        std::vector<double> got;
+        x::telem::Frame times;
+        const auto compute = [&](x::telem::Frame &frame) {
+            calculator.compute(frame);
+            for (const auto [key, series]: frame)
+                if (key == CALC)
+                    for (const auto v: series.values<double>())
+                        got.push_back(v);
+        };
+        for (const std::uint32_t start: {3U, 6U}) {
+            const double value = start;
+            x::telem::Series data(std::vector{value, value + 1, value + 5});
+            x::telem::Series time(
+                std::vector<std::int64_t>{start, start + 1, start + 2}
+            );
+            data.alignment = time.alignment = x::telem::Alignment(1, start);
+            data.clock = time.clock = CLOCK;
+            x::telem::Frame frame(BASE, std::move(data));
+            (late ? times : frame).emplace_time(x::telem::NO_GROUP, std::move(time));
+            compute(frame);
+        }
+        if (late) {
+            EXPECT_TRUE(got.empty());
+            compute(times);
+        }
+        return got;
+    };
+    const auto want = averages(false);
+    EXPECT_EQ(want.size(), 2);
+    EXPECT_EQ(averages(true), want);
+}
+
 /// @brief it should compute an input that is its own clock, as a time channel is.
 TEST(CalculatorClockTest, ComputesAnInputThatIsItsOwnClock) {
     auto calculator = load_local({time_of_calculation(BASE, STAMPS)});
@@ -2079,6 +2162,46 @@ TEST(CalculatorJoinTest, SetsAndClearsTheMissingWarning) {
     EXPECT_EQ(step(calculator, 6, true), std::vector<double>{6});
     ASSERT_EQ(heard->missing.size(), 2U);
     EXPECT_TRUE(heard->missing[1].empty());
+}
+
+/// @brief it should keep the warning of samples that lost their times until the
+/// calculations load again, beside the one of an input with no value.
+TEST(CalculatorJoinTest, KeepsTheWarningOfSkippedSamplesUntilAReset) {
+    auto heard = std::make_shared<Heard>();
+    auto calculator = load_joined({join_calculation(B)}, heard, nullptr);
+    auto lost = a_frame({1}, {1}, 100);
+    lost.times = nullptr;
+    calculator.compute(lost);
+    EXPECT_TRUE(heard->missing.empty());
+    x::telem::Frame passed;
+    passed.times = std::move(a_frame({2}, {2}, 101).times);
+    calculator.compute(passed);
+    const std::string skipped =
+        "joined did not use some samples of a (" + std::to_string(A) +
+        "), because their times did not arrive. The stored data is complete. Check the "
+        "writer that gives the times of a.";
+    ASSERT_EQ(heard->missing.size(), 1U);
+    EXPECT_EQ(
+        heard->missing[0],
+        (common::Warning{"Skipped samples of a channel", skipped})
+    );
+    for (int s = 103; heard->missing.size() < 2 && s < 110; s++)
+        EXPECT_TRUE(step(calculator, s, false).empty());
+    ASSERT_EQ(heard->missing.size(), 2U);
+    EXPECT_EQ(
+        heard->missing[1],
+        (common::Warning{
+            "Input has no value",
+            "b has no value yet, so joined has no output. " + skipped
+        })
+    );
+    EXPECT_EQ(step(calculator, 111, true), std::vector<double>{111});
+    ASSERT_EQ(heard->missing.size(), 3U);
+    EXPECT_EQ(heard->missing[2], heard->missing[0]);
+    ASSERT_NIL(calculator.reset());
+    EXPECT_EQ(step(calculator, 112, true), std::vector<double>{112});
+    ASSERT_EQ(heard->missing.size(), 4U);
+    EXPECT_TRUE(heard->missing[3].empty());
 }
 
 /// @brief it should count no frame that holds only times toward the missing warning.

@@ -167,7 +167,7 @@ var _ = Describe("storage", func() {
 		w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{1},
 			Types: testutil.Types(
-				testutil.Channel{Key: 1, DataType: telem.TimestampT},
+				testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
 			),
 			Clock: 1,
 			Start: 10 * telem.SecondTS,
@@ -375,7 +375,7 @@ var _ = Describe("storage", func() {
 			w, err := l.TS.OpenWriter(ctx, cesium.WriterConfig{
 				Groups: []cesium.Group{{Keys: []cesium.ChannelKey{2}}},
 				Types: testutil.Types(
-					testutil.Channel{Key: 1, DataType: telem.TimestampT},
+					testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
 					testutil.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
 				),
 				Start: 10 * telem.SecondTS,
@@ -433,7 +433,7 @@ var _ = Describe("storage", func() {
 		w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
 			Types: testutil.Types(
-				testutil.Channel{Key: 1, DataType: telem.TimestampT},
+				testutil.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
 				testutil.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
 			),
 			Clock: 1,

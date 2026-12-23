@@ -927,14 +927,12 @@ var _ = Describe("Writer", func() {
 			}
 			// stored opens Cesium on a copy of tsFS as a crash leaves it at this step,
 			// and returns the number of samples of each key.
-			stored := func(ctx SpecContext, tsFS xfs.FS) []int64 {
+			stored := func(ctx SpecContext, tsFS *FaultyFS) []int64 {
 				GinkgoHelper()
-				image := xfs.NewMem()
-				Expect(xfs.CopyDir(tsFS, image, "")).To(Succeed())
 				db := MustSucceed(cesium.Open(
 					ctx,
 					"cesium",
-					cesium.WithFS(image),
+					cesium.WithFS(crashImage(tsFS)),
 					cesium.WithIdentity(host.Storage.TS.Identity().DB),
 				))
 				stop := StartRun(db.Run)
@@ -1108,7 +1106,7 @@ var _ = Describe("Writer", func() {
 				"Should make the samples of the last holder of a channel durable on "+
 					"every channel at once, at the first write of the next holder",
 				func(ctx SpecContext) {
-					tsFS := xfs.NewMem()
+					tsFS := WrapFaultyFS(xfs.NewMem())
 					openNode(ctx, alamos.Instrumentation{}, tsFS)
 					keys = append(keys, createData(ctx, host, "shared_c")...)
 					holder := open(ctx, "holder", 100)
@@ -1127,7 +1125,7 @@ var _ = Describe("Writer", func() {
 				"Should sync the auto commits of the last holder of a channel at the "+
 					"first write of the next holder",
 				func(ctx SpecContext) {
-					tsFS := xfs.NewMem()
+					tsFS := WrapFaultyFS(xfs.NewMem())
 					openNode(ctx, alamos.Instrumentation{}, tsFS)
 					holder := openLazy(ctx, "holder", 100)
 					write(holder, 10, 11, 12, 13)
@@ -1210,7 +1208,7 @@ var _ = Describe("Writer", func() {
 					before func(ctx SpecContext, taker *writer.Writer),
 					step func(holder, taker *writer.Writer),
 				) {
-					tsFS := xfs.NewMem()
+					tsFS := WrapFaultyFS(xfs.NewMem())
 					openNode(ctx, alamos.Instrumentation{}, tsFS)
 					holder := open(ctx, "holder", 100)
 					write(holder, 10, 11, 12, 13)
@@ -1244,7 +1242,7 @@ var _ = Describe("Writer", func() {
 				"Should make the commits of the owner of a channel's writer durable "+
 					"when it leaves the channel",
 				func(ctx SpecContext) {
-					tsFS := xfs.NewMem()
+					tsFS := WrapFaultyFS(xfs.NewMem())
 					openNode(ctx, alamos.Instrumentation{}, tsFS)
 					owner := openLazy(ctx, "owner", 100)
 					write(owner, 10, 11, 12, 13)

@@ -3534,8 +3534,8 @@ TEST(ArcTimeGroups, StoresTwoOutputsWrittenApart) {
     );
 }
 
-/// @brief it should start an Arc that writes the calculated channel of the time of a
-/// calculation, and stream live the stamps that it writes.
+/// @brief it should start an Arc that writes a calculated channel of timestamps, as
+/// v0.62 did, and stream live the stamps that it writes.
 TEST(ArcTests, StreamsTheStampsWrittenToACalculatedChannel) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto create_virtual = [&](const std::string &name,
@@ -3544,17 +3544,12 @@ TEST(ArcTests, StreamsTheStampsWrittenToACalculatedChannel) {
             client->channels.create(make_unique_channel_name(name), data_type, true)
         );
     };
-    const auto base = create_virtual("written_base", x::telem::FLOAT32_T);
+    const auto base = create_virtual("written_base", x::telem::TIMESTAMP_T);
     const auto feed = create_virtual("written_feed", x::telem::TIMESTAMP_T);
-    const auto value = ASSERT_NIL_P(create_calculated_channel(
-        *client,
-        make_unique_channel_name("temp_f"),
-        "return " + base.name + " * 2"
-    ));
     const auto value_time = ASSERT_NIL_P(create_calculated_channel(
         *client,
-        make_unique_channel_name("temp_f_time"),
-        "return time.of(" + value.name + ")"
+        make_unique_channel_name("written_time"),
+        "return " + base.name
     ));
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("written_time_test")}

@@ -119,6 +119,7 @@ func openNode(
 	}
 	n.records = &records{byKey: make(map[channel.Key]channel.Channel)}
 	n.Framer.SetChannelResolver(n.records)
+	n.Framer.SetClocks(n.records)
 	stop := testutil.GoRun(life, n.Run)
 	n.close = func() error { return errors.Join(stop(), n.Layer.Close(life)) }
 	return n

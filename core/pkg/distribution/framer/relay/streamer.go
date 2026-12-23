@@ -157,13 +157,14 @@ func (s *streamer) setKeys(keys, untimed channel.Keys) {
 
 // accepts reports whether r comes from a group the streamer does not exclude, and holds
 // any of the streamer's channels or the time series of a clock that the streamer is
-// owed. It returns r with its owed clocks, and owes the clocks that the kept series of r
-// go past.
+// owed. It returns r with its owed clocks, and owes the clocks that the kept series of
+// r go past.
 func (s *streamer) accepts(r Response) (Response, bool) {
 	if r.Group != 0 && slices.Contains(s.excludeGroups, r.Group) {
 		return r, false
 	}
 	ks := s.retainOwed()
+	r.accepted = ks
 	r.owed = s.owed.settle(r.Frame, nil)
 	s.owed.owe(r.ahead, ks.keys, ks.untimed)
 	if len(r.owed) > 0 {
@@ -363,10 +364,15 @@ func (s *streamer) forward(
 			}
 			received++
 			// A frame buffered before a key update can hold channels the streamer no
-			// longer wants.
-			keys := s.keys.Load()
-			kept := dropRepeats(&r, keys.keys, keys.untimed)
-			filtered := kept.KeepTimed(keys.keys, keys.untimed, r.owed)
+			// longer wants, and samples of an added channel whose clocks it was not
+			// owed when it accepted the frame.
+			ks := s.keys.Load()
+			keys := ks.keys
+			if r.accepted != ks {
+				keys = keys.Difference(keys.Difference(r.accepted.keys))
+			}
+			kept := dropRepeats(&r, keys, ks.untimed)
+			filtered := kept.KeepTimed(keys, ks.untimed, r.owed)
 			if filtered.Empty() {
 				continue
 			}
@@ -383,8 +389,8 @@ func (s *streamer) forward(
 
 // dropRepeats returns the frame of r without the series of each clock of r.Repeats that
 // the streamer is not owed and that no series of keys outside untimed, of another
-// channel, names as its clock. The kept series can hold stamps that the streamer already
-// got, since its reader can need them again for the samples of another writer.
+// channel, names as its clock. The kept series can hold stamps that the streamer
+// already got, since its reader can need them again for the samples of another writer.
 func dropRepeats(r *Response, keys, untimed set.Set[channel.Key]) frame.Frame {
 	fr := r.Frame
 	var drop channel.Keys

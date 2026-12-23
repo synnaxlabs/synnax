@@ -453,10 +453,8 @@ var _ = Describe("Owed clocks", func() {
 				To(Equal(first.Get(data).Series[0].Alignment.AddSamples(3)))
 		})
 
-		It("Should encode the later stamps of data ahead of its clock for a client that "+
-			"streams the data alone, and again beside its next write", func(
-			ctx SpecContext,
-		) {
+		It("Should encode the later stamps for a client that streams only data ahead "+
+			"of its clock, and again beside the next write", func(ctx SpecContext) {
 			next := client(ctx, channel.Keys{data})
 			sw := openSource(ctx, true)
 			clock := sw.Clocks[source]

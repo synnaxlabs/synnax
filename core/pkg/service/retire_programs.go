@@ -33,21 +33,23 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// storedProgram is an Arc or a calculation that names an index in its text or in a
-// graph node.
+// storedProgram is an Arc or a calculation that uses an index.
 type storedProgram struct {
 	retired.Program
 	// name names the record for a person.
 	name string
+	// held are the channels that its lists and its graph nodes hold.
+	held []channel.Key
 	// ambient holds the symbols that its text reads with no import.
 	ambient []*symbol.Symbol
 	// store stores the converted program.
 	store func(context.Context, retired.Result) error
 }
 
-// programs returns each Arc and calculation that names an index of retiring, with the
-// indexes that any of them names. A text can name an index that no list of its record
-// holds yet, so programs looks for the names in the texts.
+// programs returns each Arc and calculation that uses an index of retiring, with the
+// indexes that any of them uses. A text can name an index that no list of its record
+// holds yet, so programs looks for the names in the texts. A program that sets a level
+// also uses the index of each data channel that it holds (retired.Held).
 func (p *retirePass) programs(
 	ctx context.Context,
 	retiring channel.Keys,
@@ -59,78 +61,103 @@ func (p *retirePass) programs(
 		Exec(ctx, p.tx); err != nil {
 		return nil, nil, err
 	}
-	var (
-		found []storedProgram
-		named = make(set.Set[channel.Key])
-	)
-	add := func(prog storedProgram, held []channel.Key) {
-		used := false
-		for _, index := range indexes {
-			if slices.Contains(held, index.Key()) || lo.SomeBy(
-				prog.Sources,
-				func(src channelv1.Source) bool { return canName(src.Text, index.Name) },
-			) {
-				used = true
-				named.Add(index.Key())
-			}
-		}
-		if used {
-			found = append(found, prog)
+	timing := make(map[channel.Key]channel.Keys)
+	for _, index := range retiring {
+		for _, user := range p.users[index] {
+			timing[user] = append(timing[user], index)
 		}
 	}
-	arcs, err := storedArcs(ctx, p.tx)
+	all, err := p.storedPrograms(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, a := range arcs {
-		add(p.arcProgram(a))
+	var (
+		found []storedProgram
+		named = make(set.Set[channel.Key])
+		names = resolver.New(p.channels, p.tx)
+	)
+	for _, prog := range all {
+		leveled, err := retired.Held(
+			ctx, prog.Program, retired.Facts{Names: names, Ambient: prog.ambient},
+		)
+		if err != nil {
+			return nil, nil, err
+		}
+		used := make(set.Set[channel.Key])
+		for key := range leveled {
+			used.Add(timing[key]...)
+		}
+		for _, index := range indexes {
+			if slices.Contains(prog.held, index.Key()) || lo.SomeBy(
+				prog.Sources,
+				func(src channelv1.Source) bool { return canName(src.Text, index.Name) },
+			) {
+				used.Add(index.Key())
+			}
+		}
+		if len(used) > 0 {
+			found = append(found, prog)
+			named.Add(used.Slice()...)
+		}
 	}
+	return found, named, nil
+}
+
+// storedPrograms returns each Arc and calculation of the Core.
+func (p *retirePass) storedPrograms(ctx context.Context) ([]storedProgram, error) {
+	arcs, err := storedArcs(ctx, p.tx)
+	if err != nil {
+		return nil, err
+	}
+	programs := lo.Map(arcs, func(a arc.Arc, _ int) storedProgram {
+		return p.arcProgram(a)
+	})
 	var calcs []calculation.Calculation
 	if err = p.calculations.NewRetrieve().
 		Entries(&calcs).
 		Exec(ctx, p.tx); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	for _, c := range calcs {
 		output, err := p.path(ctx, c.Output)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		add(storedProgram{
+		programs = append(programs, storedProgram{
 			Sources: []channelv1.Source{{
 				Text: c.Expression,
 				Form: channelv1.FormCalculation,
 			}},
 			name:    output,
+			held:    c.Reads,
 			ambient: stl.NewSymbols(),
 			store: func(ctx context.Context, res retired.Result) error {
 				return p.storeCalculation(ctx, c, res)
 			},
-		}, c.Reads)
+		})
 	}
-	return found, named, nil
+	return programs, nil
 }
 
-// arcProgram returns the program of a, and the channels that its lists and its graph
-// nodes hold.
-func (p *retirePass) arcProgram(a arc.Arc) (storedProgram, []channel.Key) {
+// arcProgram returns the program of a.
+func (p *retirePass) arcProgram(a arc.Arc) storedProgram {
 	b := a.Base()
 	prog := storedProgram{
 		Sources: arc.Texts(a.Type(), b.Source),
 		name:    b.Name,
+		held:    slices.Concat(b.Reads, b.Writes),
 		ambient: storedArcSymbols(),
 		store: func(ctx context.Context, res retired.Result) error {
 			return p.storeArc(ctx, a, res)
 		},
 	}
-	held := slices.Concat(b.Reads, b.Writes)
 	if src, ok := b.Source.Variant.(arc.GraphSource); ok {
 		prog.Graph = &src.Graph
 		for _, in := range p.arcs.NodeInputs(b.Source) {
-			held = append(held, in.Channel)
+			prog.held = append(prog.held, in.Channel)
 		}
 	}
-	return prog, held
+	return prog
 }
 
 // canName reports whether text can hold a path whose last segment is name. Arc compares
@@ -170,16 +197,17 @@ func (p *retirePass) convert(
 		}
 		last := strings.LastIndexByte(ch.Path, channel.PathSeparator)
 		ch.Extra = ch.Path[:last+1] + name
-		_, ch.Kept = p.kept[key]
 		facts.Channels[key] = ch
 	}
-	results := make([]retired.Result, len(programs))
-	for i, prog := range programs {
-		facts.Ambient = prog.ambient
-		if results[i], err = retired.Convert(ctx, prog.Program, facts); err != nil {
-			return nil, nil, err
+	results, err := convertAll(ctx, programs, facts)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, res := range results {
+		for _, s := range res.Stops {
+			p.gone.Add(s.Channel.Key)
 		}
-		for _, ch := range results[i].Extra {
+		for _, ch := range res.Extra {
 			needed = append(needed, ch.Key)
 		}
 	}
@@ -193,6 +221,24 @@ func (p *retirePass) convert(
 	}, nil
 }
 
+// convertAll returns what retired.Convert makes of each of programs under facts.
+func convertAll(
+	ctx context.Context,
+	programs []storedProgram,
+	facts retired.Facts,
+) ([]retired.Result, error) {
+	results := make([]retired.Result, len(programs))
+	for i, prog := range programs {
+		facts.Ambient = prog.ambient
+		res, err := retired.Convert(ctx, prog.Program, facts)
+		if err != nil {
+			return nil, err
+		}
+		results[i] = res
+	}
+	return results, nil
+}
+
 // storeProgram stores prog as res converted it, when that changed it, and reports res.
 func (p *retirePass) storeProgram(
 	ctx context.Context,
@@ -201,7 +247,7 @@ func (p *retirePass) storeProgram(
 	facts retired.Facts,
 ) error {
 	if res.Parsed {
-		to := maps.Clone(p.kept)
+		to := make(map[channel.Key]channel.Key, len(res.Extra))
 		for _, ch := range res.Extra {
 			to[ch.Key] = p.extra[ch.Key]
 		}
@@ -295,6 +341,8 @@ func (p *retirePass) reportProgram(
 		variant, message = status.VariantWarning, "Failed to read the text"
 	case len(res.Stops) > 0:
 		variant, message = status.VariantError, "Stopped until you change the text"
+	case len(res.Limits) > 0:
+		variant, message = status.VariantWarning, "Check a control authority"
 	}
 	return p.statuses.NewWriter(p.tx).Set(ctx, &status.Status[any]{
 		Name:        name,

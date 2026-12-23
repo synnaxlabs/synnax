@@ -21,13 +21,7 @@ import {
   scopeAlignments,
   WriteAdapter,
 } from "@/framer/adapter";
-import {
-  AccessDeniedError,
-  Frame,
-  NotFoundError,
-  Unreachable,
-  ValidationError,
-} from "@/index";
+import { Frame, NotFoundError, ValidationError } from "@/index";
 
 import vectors from "../../../../../core/testdata/frametimes/vectors.json";
 
@@ -73,96 +67,10 @@ const values = (data: number[], alignment: bigint, clock: number): Series =>
 const read = async (keys: channel.Key[] | channel.Name[], frame: Frame) =>
   (await ReadAdapter.open(retrieveChannels, keys)).adapt(frame);
 
-describe("A time that the read did not bring", () => {
-  type ClockReader = (clock: channel.Key) => Promise<void>;
-  const untimed = (): Frame => new Frame([3], [values([1, 2], 0n, 1)]);
-  const DENIED =
-    "No access to the time of d. Its times are on channel 1. Ask an administrator for " +
-    "access to that channel. You can still read the values of d";
-
-  // open returns an adapter over keys and the clocks that it asked the Core about.
-  const open = async (keys: channel.Key[] | channel.Name[], answer: ClockReader) => {
-    const asked: channel.Key[] = [];
-    const adapter = await ReadAdapter.open(retrieveChannels, keys, async (clock) => {
-      asked.push(clock);
-      await answer(clock);
-    });
-    return { adapter, asked };
-  };
-  const refuse: ClockReader = async () => {
-    throw new AccessDeniedError("no access");
-  };
-
-  it.each([[[3]], [["d"]]])(
-    "should name the channel and its clock when the Core refuses the clock of %s",
-    async (keys) => {
-      const { adapter, asked } = await open(keys, refuse);
-      const fr = await adapter.adaptStored(untimed());
-      const copy = new Frame();
-      copy.push(fr);
-      for (const f of [fr, new Frame(fr), copy]) {
-        const col = keys[0];
-        expect(() => f.time(col as channel.Key)).toThrow(AccessDeniedError);
-        expect(() => f.time(col as channel.Key)).toThrow(DENIED);
-        expect(() => f.time(f.series[0])).toThrow(DENIED);
-        expect(Array.from(f.get(col as channel.Key))).toEqual([1, 2]);
-      }
-      expect(asked).toEqual([1]);
-    },
-  );
-
-  it("should not wait for the Core in a live frame", async () => {
-    const answer = Promise.withResolvers<void>();
-    const { adapter, asked } = await open([3], async () => await answer.promise);
-    const fr = adapter.adapt(untimed(), true);
-    expect(asked).toEqual([]);
-    expect(() => fr.time(3)).toThrow(NotFoundError);
-    answer.reject(new AccessDeniedError("no access"));
-    await vi.waitFor(() => expect(() => fr.time(3)).toThrow(DENIED));
-    expect(asked).toEqual([1]);
-  });
-
-  it.each([
-    ["allows the clock", async () => {}],
-    [
-      "has no such clock",
-      async () => {
-        throw new NotFoundError("gone");
-      },
-    ],
-    [
-      "is away",
-      async () => {
-        throw new Unreachable();
-      },
-    ],
-  ])("should not blame access when the Core %s", async (_, answer) => {
-    const { adapter, asked } = await open([3], answer);
-    const fr = await adapter.adaptStored(untimed());
-    expect(() => fr.time(3)).toThrow(NotFoundError);
-    expect(asked).toEqual([1]);
-  });
-
-  it.each([
-    [
-      "the frame holds",
-      [3],
-      [
-        [3, 1],
-        [values([1], 0n, 1), stamps([5n], 0n, 1)],
-      ],
-    ],
-    ["the read asks for as a channel", [3, 1], [[3], [values([1], 0n, 1)]]],
-    ["no sample needs", [3], [[3], [values([], 0n, 1)]]],
-    ["the channel does not have", [4], [[4], [values([1], 0n, 0)]]],
-  ] as Array<[string, channel.Key[], [channel.Key[], Series[]]]>)(
-    "should not ask about a time that %s",
-    async (_, keys, [cols, series]) => {
-      const { adapter, asked } = await open(keys, refuse);
-      await adapter.adaptStored(new Frame(cols, series));
-      expect(asked).toEqual([]);
-    },
-  );
+it("should throw NotFoundError for a time that the read did not bring", async () => {
+  const fr = await read([3], new Frame([3], [values([1, 2], 0n, 1)]));
+  expect(() => fr.time(3)).toThrow(NotFoundError);
+  expect(Array.from(fr.get(3))).toEqual([1, 2]);
 });
 
 describe("Frame.time across copies", () => {
@@ -250,6 +158,38 @@ describe("Frame.time", () => {
     const pushed = new Frame();
     pushed.push(ahead);
     pushed.push(owed);
+    expect(Array.from(pushed.time(3))).toEqual([5n, 6n]);
+  });
+
+  it.each<[string, Frame[]]>([
+    [
+      "twice in one frame",
+      [
+        new Frame(
+          [3, 1, 1],
+          [values([1, 2], 0n, 1), stamps([5n, 6n], 0n, 1), stamps([5n, 6n], 0n, 1)],
+        ),
+      ],
+    ],
+    [
+      "twice in two frames",
+      [
+        new Frame([3, 1], [values([1, 2], 0n, 1), stamps([5n], 0n, 1)]),
+        new Frame([1, 1], [stamps([5n], 0n, 1), stamps([6n], 1n, 1)]),
+      ],
+    ],
+    [
+      "with an older one last",
+      [
+        new Frame([3, 1], [values([1, 2], 0n, 1), stamps([5n], 0n, 1)]),
+        new Frame([1], [stamps([6n], 1n, 1)]),
+        new Frame([1], [stamps([5n], 0n, 1)]),
+      ],
+    ],
+  ])("should time each sample once with stamps %s", async (_, frames) => {
+    const pushed = new Frame();
+    for (const frame of frames) pushed.push(await read([3], frame));
+    expect(Array.from(pushed.get(3))).toEqual([1, 2]);
     expect(Array.from(pushed.time(3))).toEqual([5n, 6n]);
   });
 
@@ -510,8 +450,7 @@ describe("Frame.time", () => {
     expect(() => fr.time(between)).toThrow(NotFoundError);
     expect(() => fr.time(between)).toThrow(
       "The frame holds no time for the series. The read marked it untimed, or its " +
-        "stamps are in another frame of the read. If channel 1 is in the read, " +
-        "leave it out to get them in this frame",
+        "stamps are in another frame of the read",
     );
   });
 
@@ -520,8 +459,7 @@ describe("Frame.time", () => {
     expect(() => fr.time(3)).toThrow(NotFoundError);
     expect(() => fr.time(3)).toThrow(
       "The frame holds no time for 3. The read marked it untimed, or its " +
-        "stamps are in another frame of the read. If channel 1 is in the read, " +
-        "leave it out to get them in this frame",
+        "stamps are in another frame of the read",
     );
   });
 
@@ -747,6 +685,24 @@ describe("the time of a write", () => {
     const adapter = await openWrite(["d"], [stored], [1]);
     const fr = new Frame(["time", "x"], [stamps([5n], 0n, 0), values([1], 0n, 0)]);
     await expect(adapter.adapt(fr)).rejects.toThrow(/Channel x was not provided/);
+  });
+
+  it.each<[string, () => framer.CrudeFrame]>([
+    [
+      "a frame of keys",
+      () => new Frame([3, 1], [new Series([1]), stamps([5n], 0n, 1)]),
+    ],
+    [
+      "a map of keys",
+      () =>
+        new Map([
+          [3, new Series([1])],
+          [1, stamps([5n], 0n, 1)],
+        ]),
+    ],
+  ])("should refuse the key of a clock in %s", async (_, create) => {
+    const adapter = await openWrite(["d"], [stored], [1]);
+    await expect(adapter.adapt(create())).rejects.toThrow(/Channel 1 was not provided/);
   });
 
   // createClient returns a client whose Core replies to an open with clocks, and the
