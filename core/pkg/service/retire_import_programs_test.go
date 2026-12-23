@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
@@ -297,6 +298,66 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			}),
 		)
 
+		DescribeTable("Should plan the move of its link and write nothing", func(
+			ctx SpecContext,
+			build func() graph.Graph,
+			effect impact.Effect,
+			path string,
+		) {
+			l := upgrade(ctx)
+			channels := names(ctx, l)
+			file := MustSucceed(json.Marshal(map[string]any{
+				"version": before,
+				"type":    "arc-automation",
+				"name":    "pump",
+				"source":  arcv4.Source{Variant: arcv4.GraphSource{Graph: build()}},
+			}))
+			plan := MustSucceed(session.PlanImport(
+				ctx,
+				l.ImEx,
+				l.Channel,
+				n.DB,
+				session.File{
+					Text: string(file),
+					Options: imex.ImportOptions{
+						Filename: "pump.json",
+						Allows:   allows,
+						Retrievable: func(resource.ID) bool {
+							return true
+						},
+					},
+				},
+				impact.PlanOptions{},
+			))
+			Expect(names(ctx, l)).To(ConsistOf(channels))
+			Expect(told(ctx, l, "pump")).To(BeEmpty())
+			entry, found := lo.Find(plan.Entries, func(e impact.Entry) bool {
+				return e.Record == channel.ResourceID(daqTime.Key())
+			})
+			Expect(found).To(BeTrue())
+			Expect(entry.Effect).To(Equal(effect))
+			Expect(entry.Choices).To(BeEmpty())
+			if path == "" {
+				Expect(entry.Path).To(BeNil())
+			} else {
+				Expect(entry.Path).To(HaveValue(Equal(path)))
+			}
+		},
+			Entry("for a read", func() graph.Graph {
+				return connect(node("on", daqTime), node("write", ai0))
+			}, impact.EffectRetarget, "ai_1"),
+			Entry("for marks", func() graph.Graph {
+				return connect(node("on", ai0), node("write", daqTime))
+			}, impact.EffectRetarget, "daq_time_extra"),
+			Entry("for marks that the importer may not create a channel for",
+				func() graph.Graph {
+					allows = func(a access.Action, _ resource.ID) bool {
+						return a != access.ActionCreate
+					}
+					return connect(node("on", ai0), node("write", daqTime))
+				}, impact.EffectDrop, ""),
+		)
+
 		It("Should clear a key that no channel had", func(ctx SpecContext) {
 			l := upgrade(ctx)
 			none := channelv1.Channel{Leaseholder: ai0.Leaseholder, LocalKey: 999}
@@ -366,9 +427,9 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 				To(Equal("import time\n\ntime.of(stand.ai_1) -> stamp_in"))
 		},
 		Entry("for no channel", access.ActionCreate, resource.TypeChannel,
-			"you may not create channels"),
+			"the right to create channels"),
 		Entry("in the folder", access.ActionUpdate, resource.TypeGroup,
-			"you may not change the folder"),
+			"the right to change the folder"),
 	)
 
 	It("Should name no channel that the importer may not retrieve", func(

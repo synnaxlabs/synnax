@@ -1208,7 +1208,19 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		calculations: l.Calculation,
 		statuses:     l.Status,
 	}
-	l.ImEx = imex.NewService(imports.config())
+	l.ImEx = imex.NewService(imports.config(), imex.ServiceConfig{
+		PlanMove: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			env imex.Envelope,
+			opts imex.ImportOptions,
+			target gorp.Target,
+		) (string, bool, error) {
+			return programImport{
+				indexImport: imports, arcs: l.Arc,
+			}.planMove(ctx, snap, env, opts, target)
+		},
+	})
 	if l.Schematic, err = schematic.OpenService(ctx, schematic.ServiceConfig{
 		Instrumentation: cfg.Child("schematic"),
 		DB:              cfg.Distribution.DB,
