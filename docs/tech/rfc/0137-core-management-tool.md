@@ -239,6 +239,7 @@ image or effect. A question, such as a stop, takes over the window.
 | Starting, stopping  | Three dots | None                                      |
 | Updating            | Three dots | None; the steps show                      |
 | Stopped on hold     | Square     | Start Core, with the administrator shield |
+| Stopped, no hold    | Square     | Start Core                                |
 | Stopped by itself   | "!"        | Start Core                                |
 | Cannot start        | "!"        | Try again, and the fix for the cause      |
 | Cannot tell         | "?"        | Open Console, and Check again             |
