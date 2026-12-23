@@ -50,6 +50,11 @@ type Channel struct {
 	// Extra is the path of the channel that takes the times that a program writes with
 	// no data.
 	Extra string
+	// Stays is true when the channel stays, since a task writes it or since only its
+	// own
+	// samples tell of it, and only stops timing Users. A program can still read and
+	// write it. Extra is then its new path, or empty when it keeps Path.
+	Stays bool
 }
 
 // Source returns the data channel whose times stand in for those of c in a program that
@@ -115,6 +120,22 @@ type Read struct {
 	Source User
 }
 
+// Apart reports whether the last samples show that Channel also timed another user than
+// Source at other times, which the program no longer reads.
+func (r Read) Apart() bool {
+	return slices.ContainsFunc(r.Channel.Users, r.apart)
+}
+
+func (r Read) apart(u User) bool { return u.Last != r.Source.Last }
+
+// other returns a user of Channel besides Source, one that is apart if there is one.
+func (r Read) other() (User, bool) {
+	if u, ok := lo.Find(r.Channel.Users, r.apart); ok {
+		return u, true
+	}
+	return lo.Find(r.Channel.Users, func(u User) bool { return u.Key != r.Source.Key })
+}
+
 // Write is a data channel that a program writes beside its time.
 type Write struct {
 	User
@@ -170,6 +191,8 @@ type Result struct {
 	Extra []Channel
 	// Stops are the uses that stay.
 	Stops []Stop
+	// Stays are the reads of a channel that stays with fewer times.
+	Stays []Stop
 	// Limits are the levels that a person must check.
 	Limits []Limit
 }
@@ -199,7 +222,7 @@ func Convert(ctx context.Context, program Program, facts Facts) (Result, error) 
 				return use.writes.Contains(u.Key) || levels.sets(u.Key)
 			}))
 			plans[key] = p
-			if p.extra {
+			if p.extra && ch.Extra != "" {
 				res.Extra = append(res.Extra, ch)
 			}
 		}
@@ -333,6 +356,12 @@ type plan struct {
 	levels levelPlan
 }
 
+// stays reports whether a use of the channel, which reads it when reads is true, goes
+// on with the channel itself.
+func (p plan) stays(reads bool) bool {
+	return p.channel.Stays && (p.extra || reads && !p.indirect)
+}
+
 // use is what a whole program reads and writes.
 type use struct {
 	reads, writes set.Set[channel.Key]
@@ -409,7 +438,7 @@ func (u use) plan(ch Channel) (plan, bool) {
 		}
 	}
 	slices.SortFunc(p.writes, func(a, b Write) int { return cmp.Compare(a.Key, b.Key) })
-	p.extra = len(p.writes) == 0 && !p.indirect
+	p.extra = len(p.writes) == 0 && (!p.indirect || ch.Stays)
 	return p, true
 }
 

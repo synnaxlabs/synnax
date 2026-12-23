@@ -977,6 +977,87 @@ var _ = Describe("Convert", func() {
 		),
 	)
 
+	DescribeTable("Should convert a program that uses a channel that stays",
+		func(ctx SpecContext, newPath, text, want, description string) {
+			f := facts()
+			stays := daq
+			stays.Stays, stays.Extra = true, newPath
+			f.Channels = map[channel.Key]retired.Channel{daqTime: stays}
+			res := MustSucceed(retired.Convert(ctx, program(text), f))
+			Expect(res.Program.Sources[0].Text).To(Equal(want))
+			Expect(retired.Description(res)).To(Equal(description))
+		},
+		Entry("a read", "", "daq_time -> stamp_in", "daq_time -> stamp_in",
+			"On line 1, it reads `daq_time`. That channel no longer gets the times of "+
+				"`ai_0` and `rig.ai 1`, only those that a task or an Arc writes to it."),
+		Entry(
+			"a read under a new name",
+			"daq_time_2",
+			"daq_time -> stamp_in",
+			"daq_time_2 -> stamp_in",
+			"On line 1, it reads `daq_time_2`, the new name of `daq_time`. That channel "+
+				"no longer gets the times of `ai_0` and `rig.ai 1`, only those that a "+
+				"task or an Arc writes to it.",
+		),
+		Entry("a write with no data, and its level", "",
+			"authority (200 daq_time 50)\nstamp_in -> daq_time",
+			"authority (200 daq_time 50)\nstamp_in -> daq_time", ""),
+		Entry("a write with no data under a new name", "daq_time_2",
+			"authority (200 daq_time 50)\nstamp_in -> daq_time",
+			"authority (200 daq_time_2 50)\nstamp_in -> daq_time_2",
+			"It writes to `daq_time_2` in place of `daq_time`, which is gone."),
+		Entry("a write beside its data", "",
+			"stamp_in -> daq_time\ntrig -> ai_0", "stamp_in -> daq_time\ntrig -> ai_0",
+			"`daq_time` is gone. Remove line 1, which writes it. Then `ai_0` has the "+
+				"time of `trig`."),
+		Entry("a write and a read in a folder, under a quoted name", "rig.daq time",
+			"stamp_in -> daq_time\ndaq_time -> stamp_in",
+			"stamp_in -> 'rig.daq time'\n'rig.daq time' -> stamp_in",
+			"On line 2, it reads `rig.daq time`, the new name of `daq_time`. That "+
+				"channel no longer gets the times of `ai_0` and `rig.ai 1`, only those "+
+				"that a task or an Arc writes to it. It writes to `rig.daq time` in "+
+				"place of `daq_time`, which is gone."),
+		Entry("the calls of a level under a new name", "daq_time_2",
+			"import control\nstamp_in -> daq_time\n"+
+				"trig -> control.set_authority(value=20, channel=daq_time)",
+			"import control\nstamp_in -> daq_time_2\n"+
+				"trig -> control.set_authority(value=20, channel=daq_time_2)",
+			"It writes to `daq_time_2` in place of `daq_time`, which is gone."),
+		Entry("a level", "", "authority (200 daq_time 50)\ntrig -> ai_0",
+			"authority (200 ai_0 50)\ntrig -> ai_0", ""),
+		Entry("a function that takes it", "",
+			"func f(c chan i64 ns) {\n    stamp_in = c\n}\n\ntrig -> f(c=daq_time)",
+			"func f(c chan i64 ns) {\n    stamp_in = c\n}\n\ntrig -> f(c=daq_time)",
+			"On line 5, it reads `daq_time`. That channel no longer gets the times of "+
+				"`ai_0` and `rig.ai 1`, only those that a task or an Arc writes to it."),
+		Entry(
+			"a function that takes it under a new name",
+			"daq_time_2",
+			"func f(c chan i64 ns) {\n    stamp_in = c\n}\n\ntrig -> f(c=daq_time)",
+			"func f(c chan i64 ns) {\n    stamp_in = c\n}\n\ntrig -> f(c=daq_time_2)",
+			"On line 5, it reads `daq_time_2`, the new name of `daq_time`. That channel "+
+				"no longer gets the times of `ai_0` and `rig.ai 1`, only those that a "+
+				"task or an Arc writes to it.",
+		),
+	)
+
+	It("Should stop only the call of a function that takes a channel that goes", func(
+		ctx SpecContext,
+	) {
+		const text = "func f(c chan i64 ns) {\n    stamp_in = c\n}\n\n" +
+			"trig -> f(c=%s)\nguard -> f(c='rig.daq time')"
+		f := facts()
+		stays := daq
+		stays.Stays, stays.Extra = true, "daq_time_2"
+		f.Channels[daqTime] = stays
+		res := MustSucceed(retired.Convert(
+			ctx, program(fmt.Sprintf(text, "daq_time")), f,
+		))
+		Expect(res.Program.Sources[0].Text).To(Equal(fmt.Sprintf(text, "daq_time_2")))
+		Expect(res.Stays).To(ConsistOf(HaveField("Line", 5)))
+		Expect(res.Stops).To(ConsistOf(HaveField("Line", 6)))
+	})
+
 	DescribeTable("Should leave a time channel that a function takes",
 		func(ctx SpecContext, text string, lines ...any) {
 			res := MustSucceed(retired.Convert(ctx, program(text), facts()))
@@ -1091,7 +1172,9 @@ var _ = Describe("Convert", func() {
 			Expect(before).To(Equal(copies([2]channel.Key{daqTime, stampIn})))
 			Expect(compileGraph(ctx, res.Program)).To(Succeed())
 			Expect(retired.Description(res)).To(Equal(
-				"It reads the time of `rig.ai 1` in place of `daq_time`, which is gone.",
+				"It reads the time of `rig.ai 1` in place of `daq_time`, which is gone. " +
+					"`daq_time` also had the times of other channels, such as `ai_0`. A " +
+					"time at which `rig.ai 1` has no sample no longer counts.",
 			))
 		})
 
@@ -1102,10 +1185,19 @@ var _ = Describe("Convert", func() {
 				[2]channel.Key{stampIn, daqTime}, [2]channel.Key{feedA, ai0},
 			)
 			res := MustSucceed(retired.Convert(ctx, before, facts()))
+			Expect(before.Graph.Inputs["aw"]).
+				To(HaveKeyWithValue("channel", float64(daqTime)))
+			before.Graph.Inputs["aw"] = node(
+				"write",
+				msgpack.EncodedJSON{"channel": nil},
+			)
 			Expect(res.Program).To(Equal(before))
+			Expect(compileGraph(ctx, res.Program)).
+				To(MatchError(ContainSubstring("node 'aw' parameter 'channel'")))
 			Expect(retired.Description(res)).To(Equal(
 				"`daq_time` is gone. Remove node `aw`, which writes it. Then `ai_0` " +
-					"gets the time at which the Arc writes it.",
+					"gets the time at which the Arc writes it. You can also write the " +
+					"Arc again as text.",
 			))
 		})
 
@@ -1206,10 +1298,13 @@ var _ = Describe("Convert", func() {
 			before.Graph.Inputs["own"] = level(50, ai0)
 			before.Graph.Edges = append(before.Graph.Edges, trigger("br", "own"))
 			res := MustSucceed(retired.Convert(ctx, before, facts()))
+			before.Graph.Inputs["auth"]["channel"] = nil
 			Expect(res.Program).To(Equal(before))
+			Expect(compileGraph(ctx, res.Program)).
+				To(MatchError(ContainSubstring("node 'auth' parameter 'channel'")))
 			Expect(retired.Description(res)).To(Equal(
 				"`daq_time` is gone. On node `auth`, set the authority of `ai_0` and " +
-					"`rig.ai 1` in its place.",
+					"`rig.ai 1` in its place. You can also write the Arc again as text.",
 			))
 		})
 
@@ -1240,7 +1335,8 @@ var _ = Describe("Convert", func() {
 			Expect(res.Parsed).To(BeTrue())
 			Expect(retired.Description(res)).To(Equal(
 				"`daq_time` is gone. Remove line 2 of `f`, which writes it. Then `ai_0` " +
-					"gets the time at which the Arc writes it.",
+					"gets the time at which the Arc writes it. You can also write the " +
+					"Arc again as text.",
 			))
 			p = copies([2]channel.Key{trig, guard})
 			p.Graph.Functions = ir.Functions{{Key: "f", Body: ir.Body{Raw: body}}}
@@ -1253,6 +1349,37 @@ var _ = Describe("Convert", func() {
 			Expect(res.Program.Graph.Functions[0].Body.Raw).To(Equal(want))
 		})
 	})
+})
+
+var _ = Describe("Read", func() {
+	DescribeTable("Should tell of the times that a program no longer reads",
+		func(source retired.User, apart bool, also string, users ...retired.User) {
+			r := retired.Read{
+				Channel: retired.Channel{Path: "daq_time", Users: users},
+				Source:  source,
+			}
+			Expect(r.Apart()).To(Equal(apart))
+			description := retired.Description(
+				retired.Result{Parsed: true, Reads: []retired.Read{r}},
+			)
+			if also == "" {
+				Expect(description).ToNot(ContainSubstring("also had"))
+			} else {
+				Expect(description).To(ContainSubstring("such as `%s`.", also))
+			}
+		},
+		Entry("one user", retired.User{Key: 1, Path: "a", Last: 9}, false, "",
+			retired.User{Key: 1, Path: "a", Last: 9}),
+		Entry("the same last sample", retired.User{Key: 2, Path: "b", Last: 9}, false,
+			"a", retired.User{Key: 1, Path: "a", Last: 9},
+			retired.User{Key: 2, Path: "b", Last: 9}),
+		Entry("another last sample", retired.User{Key: 1, Path: "a", Last: 9}, true,
+			"c", retired.User{Key: 1, Path: "a", Last: 9},
+			retired.User{Key: 2, Path: "b", Last: 9},
+			retired.User{Key: 3, Path: "c", Last: 4}),
+		Entry("no sample at all", retired.User{Key: 1, Path: "a"}, false, "b",
+			retired.User{Key: 1, Path: "a"}, retired.User{Key: 2, Path: "b"}),
+	)
 })
 
 var _ = Describe("Channel", func() {

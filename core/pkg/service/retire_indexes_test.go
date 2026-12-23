@@ -11,8 +11,12 @@ package service_test
 
 import (
 	"context"
+	"encoding/json/v2"
 	"fmt"
+	"net"
 	"slices"
+	"strconv"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -32,17 +36,97 @@ import (
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	kafkav0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	logversions "github.com/synnaxlabs/synnax/pkg/service/log/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	xnet "github.com/synnaxlabs/x/net"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/twmb/franz-go/pkg/kfake"
+	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
+	"github.com/twmb/franz-go/pkg/kversion"
 )
+
+// openKafka starts a Kafka cluster that lives until the spec ends.
+func openKafka() *kfake.Cluster {
+	GinkgoHelper()
+	// With metrics requests, the client outlives its Close on a loaded host.
+	versions := kversion.Stable()
+	versions.SetMaxKeyVersion(int16(kmsg.GetTelemetrySubscriptions), -1)
+	versions.SetMaxKeyVersion(int16(kmsg.PushTelemetry), -1)
+	broker := MustSucceed(kfake.NewCluster(
+		kfake.NumBrokers(1),
+		kfake.AllowAutoTopicCreation(),
+		kfake.MaxVersions(versions),
+	))
+	DeferCleanup(broker.Close)
+	return broker
+}
+
+// receiveKafka executes the stored Kafka read task with key on l until the spec ends,
+// with a cluster whose topics each hold one record of value.
+func receiveKafka(
+	ctx context.Context,
+	n testutil.Node,
+	l *service.Layer,
+	key uuid.UUID,
+	value string,
+) {
+	GinkgoHelper()
+	broker := openKafka()
+	var cfg kafka.ReadConfig
+	Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *kafka.ReadConfig]().
+		Where(gorp.MatchKeys[uuid.UUID, *kafka.ReadConfig](key)), &cfg).
+		Exec(ctx, n.DB)).To(Succeed())
+	producer := MustSucceed(kgo.NewClient(
+		kgo.SeedBrokers(broker.ListenAddrs()...), kgo.AllowAutoTopicCreation(),
+	))
+	DeferCleanup(producer.Close)
+	Expect(producer.ProduceSync(ctx, &kgo.Record{
+		Topic: cfg.Topics[0].Name, Value: []byte(value),
+	}).FirstErr()).To(Succeed())
+	host, port := MustSucceed2(net.SplitHostPort(broker.ListenAddrs()[0]))
+	c := cluster.Cluster{Rack: l.Rack.EmbeddedKey, Name: "Plant"}
+	c.SetDefaults()
+	c.Brokers = []xnet.Address{{
+		Host: host, Port: new(uint16(MustSucceed(strconv.ParseUint(port, 10, 16)))),
+	}}
+	Expect(gorp.WrapWriter[cluster.Key, *cluster.Cluster](n.DB).Set(ctx, &c)).
+		To(Succeed())
+	cfg.Device, cfg.StartOffset = new(c.Key), kafka.StartOffsetEarliest
+	f := MustSucceed(kafka.NewFactory(kafka.FactoryConfig{
+		DB:           n.DB,
+		Clusters:     l.Kafka.Clusters,
+		Secret:       l.Secret,
+		Certificate:  l.Certificate,
+		Channel:      l.Channel,
+		Framer:       l.Framer,
+		Status:       l.Status,
+		ICD:          l.ICD,
+		FetchMaxWait: 100 * telem.Millisecond,
+	}))
+	var config msgpack.EncodedJSON
+	Expect(json.Unmarshal(
+		MustSucceed(json.Marshal(cfg, json.OmitZeroStructFields(true))), &config,
+	)).To(Succeed())
+	t := task.Task{
+		Key: key, Rack: new(l.Rack.EmbeddedKey), Name: "Plant alive",
+		Type: kafka.ReadTaskType, Config: config,
+	}
+	dt := MustSucceed(f.ConfigureTask(ctx, t, "configure"))
+	DeferCleanup(func(ctx SpecContext) { Expect(dt.Stop(ctx)).To(Succeed()) })
+	StartRun(dt.Run)
+	Expect(dt.Exec(ctx, task.Command{Task: key, Type: "start", Key: "start"})).
+		To(Succeed())
+}
 
 var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 	var (
@@ -185,10 +269,12 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		Expect(sourceOf(ctx, n, key)).
 			To(Equal("import time\n\ntime.of(ai_1) -> stamp_in"))
 		Expect(told(ctx, l, "text")).To(HaveExactElements(SatisfyAll(
-			HaveField("Variant", status.VariantInfo),
-			HaveField("Description", ContainSubstring(
-				"It reads the time of `ai_1` in place of `daq_time`, which is gone.",
-			)),
+			HaveField("Variant", status.VariantWarning),
+			HaveField("Message", "Check a time channel"),
+			HaveField("Description", "It reads the time of `ai_1` in place of "+
+				"`daq_time`, which is gone. `daq_time` also had the times of other "+
+				"channels, such as `ai_0`. A time at which `ai_1` has no sample no "+
+				"longer counts."),
 		)))
 		Expect(told(ctx, l, "Time channels")).To(BeEmpty())
 	})
@@ -251,10 +337,12 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		MustSucceed(l.Arc.CompileProgram(ctx, key))
 		Expect(exists(ctx, l, "daq_time")).To(BeFalse())
 		Expect(told(ctx, l, "text")).To(HaveExactElements(SatisfyAll(
-			HaveField("Variant", status.VariantInfo),
-			HaveField("Description", ContainSubstring(
-				"It reads the time of `ai_1` in place of `daq_time`, which is gone.",
-			)),
+			HaveField("Variant", status.VariantWarning),
+			HaveField("Message", "Check a time channel"),
+			HaveField("Description", "It reads the time of `ai_1` in place of "+
+				"`daq_time`, which is gone. `daq_time` also had the times of other "+
+				"channels, such as `ai_0`. A time at which `ai_1` has no sample no "+
+				"longer counts."),
 		)))
 	})
 
@@ -312,9 +400,10 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		)))
 	})
 
-	It("Should keep an index that a task writes as data, with no warning", func(
-		ctx SpecContext,
-	) {
+	// storeKafkaRead stores a task that writes the field sent of each record to
+	// daq_time.
+	storeKafkaRead := func(ctx SpecContext) uuid.UUID {
+		GinkgoHelper()
 		markTaskChain(ctx, n.DB, "v62_task_drop_snapshot")
 		key := uuid.New()
 		Expect(gorp.WrapWriter[uuid.UUID, *kafkav0.ReadConfig](n.DB).Set(
@@ -341,6 +430,13 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			Name: "Plant alive",
 			Type: kafka.ReadTaskType,
 		})).To(Succeed())
+		return key
+	}
+
+	It("Should keep an index that a task writes as data, with no warning", func(
+		ctx SpecContext,
+	) {
+		key := storeKafkaRead(ctx)
 		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(stampsAt(ctx, l, "daq_time")).To(Equal([]telem.TimeStamp{
 			telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS, 4 * telem.SecondTS,
@@ -403,12 +499,13 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			in["value"] = value
 			return in
 		}
-		// upgrade stores a graph that writes ai_0 and gives each of levels on one
-		// trigger, opens the Core, and returns the inputs of the nodes.
-		upgrade := func(
+		// store stores a graph that writes ai_0 and has a node with each of nodes on
+		// one
+		// trigger, and opens the Core.
+		store := func(
 			ctx SpecContext,
-			levels ...msgpack.EncodedJSON,
-		) (*service.Layer, map[string]msgpack.EncodedJSON) {
+			nodes ...msgpack.EncodedJSON,
+		) (*service.Layer, svcarc.Key) {
 			GinkgoHelper()
 			// The step takes the keys that n issued after its first open for unissued.
 			markApplied(ctx, n.DB, "Composition", "v63_clear_unissued_channel_links")
@@ -426,30 +523,50 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 				})
 			}
 			connect("write", ir.DefaultInputParam)
-			for i, in := range levels {
-				node := fmt.Sprintf("level_%d", i)
+			for i, in := range nodes {
+				node := fmt.Sprintf("node_%d", i)
 				g.Nodes = append(g.Nodes, graph.Node{Key: node})
 				g.Inputs[node] = in
-				connect(node, ir.DefaultOutputParam)
+				param := ir.DefaultOutputParam
+				if in["type"] == "write" {
+					param = ir.DefaultInputParam
+				}
+				connect(node, param)
 			}
 			key := storeNamedArcV062(
 				ctx, n, "text", arcv4.Source{Variant: arcv4.GraphSource{Graph: g}},
 			)
-			l := MustOpenContext(layer.Open(ctx, n))
+			return MustOpenContext(layer.Open(ctx, n)), key
+		}
+		// nodesOf returns the inputs of the nodes of the stored Arc with key.
+		nodesOf := func(
+			ctx SpecContext,
+			key svcarc.Key,
+		) map[string]msgpack.EncodedJSON {
+			GinkgoHelper()
 			var a svcarc.Arc
 			Expect(gorp.BindValue(gorp.NewRetrieve[svcarc.Key, *svcarc.Arc]().
 				Where(gorp.MatchKeys[svcarc.Key, *svcarc.Arc](key)), &a).
 				Exec(ctx, n.DB)).To(Succeed())
 			src, ok := a.Base().Source.Variant.(svcarc.GraphSource)
 			Expect(ok).To(BeTrue())
-			return l, src.Graph.Inputs
+			return src.Graph.Inputs
+		}
+		// upgrade is store, but returns the inputs of the nodes.
+		upgrade := func(
+			ctx SpecContext,
+			levels ...msgpack.EncodedJSON,
+		) (*service.Layer, map[string]msgpack.EncodedJSON) {
+			GinkgoHelper()
+			l, key := store(ctx, levels...)
+			return l, nodesOf(ctx, key)
 		}
 
 		It("Should give the data the level of a node for the time channel", func(
 			ctx SpecContext,
 		) {
 			l, got := upgrade(ctx, level(100, daqTime))
-			Expect(got["level_0"]).To(Equal(level(100, ai0)))
+			Expect(got["node_0"]).To(Equal(level(100, ai0)))
 			Expect(told(ctx, l, "text")).To(BeEmpty())
 		})
 
@@ -457,9 +574,59 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			ctx SpecContext,
 		) {
 			l, got := upgrade(ctx, level(100, channelv1.Channel{}), level(150, ai0))
-			Expect(got["level_0"]).To(Equal(level(100, channelv1.Channel{})))
-			Expect(got["level_1"]).To(Equal(level(100, ai0)))
+			Expect(got["node_0"]).To(Equal(level(100, channelv1.Channel{})))
+			Expect(got["node_1"]).To(Equal(level(100, ai0)))
 			Expect(told(ctx, l, "text")).To(BeEmpty())
+		})
+
+		stopped := SatisfyAll(
+			HaveField("Variant", status.VariantError),
+			HaveField("Message", "Stopped until you change the Arc"),
+			HaveField("Description", ContainSubstring("node `node_0`")),
+		)
+
+		It("Should not start when it writes the index beside its data", func(
+			ctx SpecContext,
+		) {
+			l, key := store(ctx, inputs("write", daqTime))
+			Expect(l.Arc.CompileProgram(ctx, key)).Error().
+				To(MatchError(ContainSubstring("node 'node_0' parameter 'channel'")))
+			Expect(told(ctx, l, "text")).To(HaveExactElements(stopped))
+		})
+
+		It(
+			"Should not start when it writes an index beside its data that a task writes too",
+			func(ctx SpecContext) {
+				storeKafkaRead(ctx)
+				l, key := store(ctx, inputs("write", daqTime))
+				Expect(l.Arc.CompileProgram(ctx, key)).Error().
+					To(MatchError(ContainSubstring("node 'node_0' parameter 'channel'")))
+				Expect(told(ctx, l, "text")).To(HaveExactElements(stopped))
+			},
+		)
+
+		It("Should send the marks that it writes to the channel for them", func(
+			ctx SpecContext,
+		) {
+			markApplied(ctx, n.DB, "Composition", "v63_clear_unissued_channel_links")
+			g := graph.Graph{
+				Nodes: graph.Nodes{{Key: "write"}},
+				Inputs: map[string]msgpack.EncodedJSON{
+					"write": inputs("write", daqTime),
+				},
+			}
+			key := storeNamedArcV062(
+				ctx, n, "text", arcv4.Source{Variant: arcv4.GraphSource{Graph: g}},
+			)
+			l := MustOpenContext(layer.Open(ctx, n))
+			var extra channel.Channel
+			Expect(l.Channel.NewRetrieve().
+				Where(channel.MatchPaths("daq_time_extra")).
+				Entry(&extra).
+				Exec(ctx, n.DB)).To(Succeed())
+			Expect(nodesOf(ctx, key)).To(Equal(map[string]msgpack.EncodedJSON{
+				"write": {"type": "write", "channel": float64(extra.Key())},
+			}))
 		})
 
 		It("Should change nothing with no level", func(ctx SpecContext) {
@@ -470,6 +637,93 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			Expect(told(ctx, l, "text")).To(BeEmpty())
 		})
 	})
+
+	DescribeTable(
+		"Should convert an Arc that uses an index which a task writes",
+		func(
+			ctx SpecContext,
+			raw, want string,
+			statuses ...any,
+		) {
+			storeKafkaRead(ctx)
+			key := storeArcV062(ctx, n, raw)
+			l := MustOpenContext(layer.Open(ctx, n))
+			Expect(sourceOf(ctx, n, key)).To(Equal(want))
+			MustSucceed(l.Arc.CompileProgram(ctx, key))
+			Expect(exists(ctx, l, "daq_time")).To(BeTrue())
+			Expect(told(ctx, l, "text")).To(HaveExactElements(statuses...))
+		},
+		Entry("a level", "authority (200 daq_time 50)\n1.0 -> ai_0\n1.0 -> ai_1",
+			"authority (200 ai_0 50 ai_1 50)\n1.0 -> ai_0\n1.0 -> ai_1"),
+		Entry(
+			"a level of a program that writes only the index",
+			"import control\nauthority (200 daq_time 50)\nstamp_in -> daq_time\n"+
+				"u8(trig) -> control.set_authority(value=20, channel=daq_time)",
+			"import control\nauthority (200 daq_time 50)\nstamp_in -> daq_time\n"+
+				"u8(trig) -> control.set_authority(value=20, channel=daq_time)",
+		),
+		Entry(
+			"a write with no data",
+			"authority (200 daq_time 50)\nstamp_in -> daq_time",
+			"authority (200 daq_time 50)\nstamp_in -> daq_time",
+		),
+		Entry("a read", "daq_time -> stamp_in", "daq_time -> stamp_in", SatisfyAll(
+			HaveField("Variant", status.VariantWarning),
+			HaveField("Message", "Check a time channel"),
+			HaveField("Description", "On line 1, it reads `daq_time`. That channel no "+
+				"longer gets the times of `ai_0` and `ai_1`, only those that a task or an "+
+				"Arc writes to it."),
+		)),
+	)
+
+	It("Should move an index that a task writes from the name that a stopped text uses",
+		func(ctx SpecContext) {
+			readTask := storeKafkaRead(ctx)
+			fill := storeNamedArcV062(ctx, n, "fill", arcv4.Source{
+				Variant: arcv4.TextSource{Text: text.Text{Doc: text.Create(
+					"stamp_in -> daq_time\n1.0 -> ai_0\n1.0 -> ai_1",
+				)}},
+			})
+			reader := storeArcV062(ctx, n, "daq_time -> stamp_in")
+			first := MustSucceed(layer.Open(ctx, n))
+			Expect(first.Arc.CompileProgram(ctx, fill)).Error().
+				To(MatchError(ContainSubstring("undefined symbol: daq_time")))
+			Expect(sourceOf(ctx, n, reader)).To(Equal("daq_time_2 -> stamp_in"))
+			MustSucceed(first.Arc.CompileProgram(ctx, reader))
+			Expect(told(ctx, first, "fill")).To(HaveExactElements(
+				HaveField("Variant", status.VariantError),
+			))
+			Expect(told(ctx, first, "text")).To(HaveExactElements(SatisfyAll(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Description", HavePrefix(
+					"On line 1, it reads `daq_time_2`, the new name of `daq_time`.",
+				)),
+			)))
+			channels := channelsOf(ctx, first)
+			Expect(channels).To(ContainElement(SatisfyAll(
+				HaveField("Name", "daq_time_2"),
+				HaveField("LocalKey", daqTime.LocalKey),
+			)))
+			Expect(first.Close(ctx)).To(Succeed())
+
+			second := MustOpenContext(layer.Open(ctx, n))
+			Expect(channelsOf(ctx, second)).To(Equal(channels))
+			Expect(
+				sourceOf(ctx, n, fill),
+			).To(Equal("stamp_in -> daq_time\n1.0 -> ai_0\n1.0 -> ai_1"))
+			Expect(sourceOf(ctx, n, reader)).To(Equal("daq_time_2 -> stamp_in"))
+			Expect(told(ctx, second, "fill")).To(HaveLen(1))
+			Expect(told(ctx, second, "text")).To(HaveLen(1))
+
+			receiveKafka(ctx, n, second, readTask, `{"sent": 9}`)
+			Eventually(func() []telem.TimeStamp {
+				return stampsAt(ctx, second, "daq_time_2")
+			}).WithTimeout(15 * time.Second).Should(Equal([]telem.TimeStamp{
+				telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS,
+				4 * telem.SecondTS, 9 * telem.SecondTS,
+			}))
+		},
+	)
 
 	DescribeTable(
 		"Should change nothing at the next start",
