@@ -85,8 +85,8 @@ func (s *Service) DataTypes(
 
 // deleteKeys deletes keys from ts in one call, with each clock that they leave with no
 // user and that has no channel record. A clock with a record stays, also when ts holds
-// no channel for it. It deletes nothing when the lookup of the clocks or of their
-// records fails.
+// no channel for it, and so does a retired one whose stamps CopyExtraTimes still has to
+// copy. It deletes nothing when the lookup of the clocks or of their records fails.
 func deleteKeys(ctx context.Context, db *gorp.DB, ts *cesium.DB, keys Keys) error {
 	clocks, err := ts.Clocks(ctx, keys.Uint32(), telem.TimeRange{})
 	if err != nil {
@@ -94,6 +94,15 @@ func deleteKeys(ctx context.Context, db *gorp.DB, ts *cesium.DB, keys Keys) erro
 	}
 	if clocks, err = unrecorded(ctx, db, clocks); err != nil {
 		return err
+	}
+	if len(clocks) > 0 {
+		retired, err := RetiredClocks(ctx, db)
+		if err != nil {
+			return err
+		}
+		clocks = slices.DeleteFunc(clocks, func(c cesium.ChannelKey) bool {
+			return retired[Key(c)].Extra != nil
+		})
 	}
 	return ts.Delete(slices.Concat(keys.Uint32(), clocks))
 }

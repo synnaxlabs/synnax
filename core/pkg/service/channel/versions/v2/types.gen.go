@@ -162,4 +162,7 @@ type RetiredClock struct {
 	Key Key `json:"key" msgpack:"key"`
 	// Path is the path that the index channel had.
 	Path string `json:"path" msgpack:"path"`
+	// Extra is the channel that the stamps of the clock that time no channel are still
+	// to be copied to. Absent when no copy is left to do.
+	Extra *Key `json:"extra,omitzero" msgpack:"extra,omitempty"`
 }

@@ -11,15 +11,18 @@ package channel
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
-	"uuid"
+	"strings"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"go.uber.org/zap"
 )
 
 // RetiringIndexes returns the index channels in facts whose records the upgrade from
@@ -81,10 +84,14 @@ func RetiringIndexes(facts map[Key]IndexFact, stored []cesium.StoredKey) Keys {
 // kept maps an index of keys to the channel, in the same folder, that takes its name.
 // When no channel can have the path of the index any more, that channel takes the first
 // free name after it: the name with _2, _3, and so on.
+//
+// extra maps an index of keys to a channel of CreateExtra in the same transaction. The
+// next Service.CopyExtraTimes after the commit copies the stamps of the index that time
+// no other channel there.
 func (w Writer) RetireIndexes(
 	ctx context.Context,
 	keys Keys,
-	kept map[Key]Key,
+	kept, extra map[Key]Key,
 ) error {
 	if len(keys) == 0 {
 		return nil
@@ -108,17 +115,7 @@ func (w Writer) RetireIndexes(
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	paths, err := Paths(ctx, w.tx, channels)
-	if err != nil {
-		return err
-	}
-	texts := PathTexts(paths)
-	clocks := lo.Map(channels, func(c Channel, i int) *RetiredClock {
-		return &RetiredClock{Key: c.Key(), Path: texts[i]}
-	})
-	if err = w.svc.retiredClocks.NewCreate().
-		Entries(&clocks).
-		Exec(ctx, w.tx); err != nil {
+	if err = w.createRetired(ctx, channels, extra); err != nil {
 		return err
 	}
 	if err = ClearIndexFacts(ctx, w.tx, timed); err != nil {
@@ -147,6 +144,27 @@ func (w Writer) RetireIndexes(
 	return nil
 }
 
+// createRetired writes the RetiredClock of each of indexes, with its channel in extra.
+func (w Writer) createRetired(
+	ctx context.Context,
+	indexes []Channel,
+	extra map[Key]Key,
+) error {
+	paths, err := Paths(ctx, w.tx, indexes)
+	if err != nil {
+		return err
+	}
+	texts := PathTexts(paths)
+	clocks := lo.Map(indexes, func(c Channel, i int) *RetiredClock {
+		r := &RetiredClock{Key: c.Key(), Path: texts[i]}
+		if to, ok := extra[r.Key]; ok {
+			r.Extra = &to
+		}
+		return r
+	})
+	return w.svc.retiredClocks.NewCreate().Entries(&clocks).Exec(ctx, w.tx)
+}
+
 // ExtraName returns the name that CreateExtra gives the channel for the index with key:
 // the name of the index with _extra, or the first free name after that in its folder.
 func (w Writer) ExtraName(ctx context.Context, key Key) (string, error) {
@@ -166,12 +184,10 @@ func (w Writer) extraName(ctx context.Context, index Channel) (string, error) {
 }
 
 // CreateExtra creates a timestamp channel for the stamps of the index with key that
-// time
-// no other channel, and returns it. The channel sits in the folder of the index, under
-// ExtraName, and has storage when the index has. The channel limit does not apply,
-// since
-// the channel takes the place of an index that RetireIndexes removes in the same
-// transaction.
+// time no other channel, and returns it. The channel sits in the folder of the index,
+// under ExtraName, and has storage when the index has. The channel limit does not
+// apply, since the channel takes the place of an index that RetireIndexes removes in
+// the same transaction.
 func (w Writer) CreateExtra(ctx context.Context, key Key) (Channel, error) {
 	index, err := w.index(ctx, key)
 	if err != nil {
@@ -192,33 +208,6 @@ func (w Writer) CreateExtra(ctx context.Context, key Key) (Channel, error) {
 		return Channel{}, err
 	}
 	return created[0], nil
-}
-
-// CopyExtra copies the stamps of the index with key that time no sample of another
-// channel to extra, a channel of CreateExtra in the same transaction, and returns their
-// number.
-//
-// Storage does not follow the transaction, so a PendingDrop holds the copy until the
-// commit: after a crash or an error, the next start drops it. No writer of the index or
-// of a channel that it times can run meanwhile.
-func (w Writer) CopyExtra(ctx context.Context, key, extra Key) (int64, error) {
-	pending := PendingDrop{Key: uuid.New(), Keys: Keys{extra}}
-	if err := w.svc.pendingDrops.NewCreate().
-		Entry(&pending).
-		Exec(ctx, w.svc.db); err != nil {
-		return 0, err
-	}
-	n, err := w.svc.cfg.TS.CopyUnusedStamps(
-		ctx,
-		cesium.ChannelKey(key),
-		cesium.ChannelKey(extra),
-	)
-	if err != nil {
-		return 0, err
-	}
-	return n, w.svc.pendingDrops.NewDelete().
-		Where(gorp.MatchKeys[uuid.UUID, *PendingDrop](pending.Key)).
-		Exec(ctx, w.tx)
 }
 
 // index returns the channel with key.
@@ -262,6 +251,74 @@ func (w Writer) takeNames(
 		Exec(ctx, w.tx)
 }
 
+// extraTimesStatusKey is the key of the status that names the retired clocks whose copy
+// failed.
+const extraTimesStatusKey = "channel_extra_times"
+
+// CopyExtraTimes makes each copy that RetireIndexes left to do, and clears its mark. A
+// copy that a crash or an error ended goes on where it stopped. A copy that fails
+// raises a warning status that names its clock and keeps its mark for the next start.
+// CopyExtraTimes returns an error when it cannot read or write the marks, and when ctx
+// ends. It runs outside a transaction, since storage follows none, and before any
+// writer opens.
+func (s *Service) CopyExtraTimes(ctx context.Context) error {
+	clocks, err := RetiredClocks(ctx, s.db)
+	if err != nil {
+		return err
+	}
+	var failed []string
+	for _, key := range slices.Sorted(maps.Keys(clocks)) {
+		c := clocks[key]
+		if c.Extra == nil {
+			continue
+		}
+		var n int64
+		if n, err = s.cfg.TS.CopyUnusedStamps(
+			ctx, cesium.ChannelKey(key), cesium.ChannelKey(*c.Extra),
+		); err != nil {
+			if ctx.Err() != nil {
+				return err
+			}
+			s.cfg.L.Error(
+				"failed to copy the times that no channel has a sample at",
+				zap.String("channel", c.Path),
+				zap.Error(err),
+			)
+			failed = append(failed, fmt.Sprintf("`%s`: %s", c.Path, err.Error()))
+			continue
+		}
+		s.cfg.L.Info(
+			"copied the times that no channel has a sample at",
+			zap.String("channel", c.Path),
+			zap.Int64("count", n),
+		)
+		if err = s.retiredClocks.NewUpdate().
+			Where(gorp.MatchKeys[Key, *RetiredClock](key)).
+			Change(func(_ gorp.Context, c *RetiredClock) *RetiredClock {
+				c.Extra = nil
+				return c
+			}).
+			Exec(ctx, s.db); err != nil {
+			return err
+		}
+	}
+	return s.db.WithTx(ctx, func(tx gorp.Tx) error {
+		w := s.cfg.Status.NewWriter(tx)
+		if len(failed) == 0 {
+			return w.Delete(ctx, extraTimesStatusKey)
+		}
+		return w.Set(ctx, &status.Status[any]{
+			Key:     extraTimesStatusKey,
+			Variant: status.VariantWarning,
+			Message: "Failed to copy the times of old time channels",
+			Description: "These times have no sample of another channel. They are " +
+				"still in storage, and the Core tries again at its next start. " +
+				strings.Join(failed, "; "),
+			Time: telem.Now(),
+		})
+	})
+}
+
 // RetiredClocks returns each index channel that RetireIndexes removed and whose samples
 // storage can still hold, by key.
 func RetiredClocks(
@@ -276,7 +333,8 @@ func RetiredClocks(
 	return lo.KeyBy(clocks, func(c RetiredClock) Key { return c.Key }), nil
 }
 
-// forgetRetired deletes the entry of each retired clock that no key of stored names.
+// forgetRetired deletes the entry of each retired clock that no key of stored names,
+// except one whose copy is still to do.
 func (s *Service) forgetRetired(ctx context.Context, stored []cesium.StoredKey) error {
 	held := make(set.Set[Key], len(stored))
 	for _, k := range stored {
@@ -284,7 +342,7 @@ func (s *Service) forgetRetired(ctx context.Context, stored []cesium.StoredKey) 
 	}
 	return s.retiredClocks.NewDelete().
 		Where(gorp.Match(func(_ gorp.Context, c *RetiredClock) (bool, error) {
-			return !held.Contains(c.Key), nil
+			return c.Extra == nil && !held.Contains(c.Key), nil
 		})).
 		Exec(ctx, s.db)
 }

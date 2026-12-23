@@ -61,11 +61,14 @@ func (db *DB) UnusedStamps(
 // stamps. It writes a stamp that clock holds twice once, and none that a crash of an
 // older release left unwritten, so the result can be below the count of UnusedStamps.
 // The copy is durable when CopyUnusedStamps returns. With no such stamp, it writes
-// nothing. After an error, to can hold a part of the copy, which the caller deletes. It
-// returns an error that wraps ErrPartReadFailed when it cannot read a part that can
-// name clock, one that wraps validate.ErrValidation when to holds samples, ErrDBClosed
-// after Close, and the error of ctx when ctx ends first. No writer or delete of clock,
-// of a key that it times, or of to can run meanwhile.
+// nothing.
+//
+// After an error or a crash, to can hold the first part of the copy. The next call then
+// goes on after the last stamp of to, so it writes no stamp twice. It returns an error
+// that wraps ErrPartReadFailed when it cannot read a part that can name clock or to,
+// one that wraps validate.ErrValidation when to holds samples that are not their own
+// stamps, ErrDBClosed after Close, and the error of ctx when ctx ends first. No writer
+// or delete of clock, of a key that it times, or of to can run meanwhile.
 func (db *DB) CopyUnusedStamps(
 	ctx context.Context,
 	clock, to ChannelKey,
@@ -74,21 +77,26 @@ func (db *DB) CopyUnusedStamps(
 	if err := db.waitForRange(ctx, telem.TimeRange{}); err != nil {
 		return 0, err
 	}
-	if db.engine.known(to) {
-		return 0, channel.Wrap(to, errors.Wrapf(
-			validate.ErrValidation,
-			"a copy of the stamps of channel %d needs a channel with no samples",
-			clock,
-		))
-	}
-	uses, err := db.stampUses([]ChannelKey{clock})
+	uses, err := db.stampUses([]ChannelKey{clock, to})
 	if err != nil {
 		return 0, err
 	}
-	u := uses[clock]
+	u, copied := uses[clock], uses[to]
 	if u.unread {
 		return 0, channel.Wrap(clock, errors.Wrap(
 			ErrPartReadFailed, "failed to find the stamps that no channel uses",
+		))
+	}
+	if copied.unread {
+		return 0, channel.Wrap(to, errors.Wrap(
+			ErrPartReadFailed, "failed to find the end of an earlier copy",
+		))
+	}
+	if len(copied.stamps) == 0 && db.engine.known(to) {
+		return 0, channel.Wrap(to, errors.Wrapf(
+			validate.ErrValidation,
+			"a copy of the stamps of channel %d needs a channel that holds stamps",
+			clock,
 		))
 	}
 	runs := u.unused()
@@ -103,7 +111,10 @@ func (db *DB) CopyUnusedStamps(
 	if err != nil {
 		return 0, err
 	}
-	c := stampCopy{db: db, w: w, clock: clock, to: to}
+	c := stampCopy{db: db, w: w, clock: clock, to: to, after: telem.TimeStampMin}
+	for _, p := range copied.stamps {
+		c.after = max(c.after, p.Last)
+	}
 	err = c.copy(ctx, runs)
 	if err = errors.Join(err, w.Close(ctx)); err != nil {
 		return 0, err
@@ -250,6 +261,8 @@ type stampCopy struct {
 	db        *DB
 	w         *Writer
 	clock, to ChannelKey
+	// after is the last stamp that an earlier copy wrote, and the least time with none.
+	after telem.TimeStamp
 	// held are the newest stamps read, sorted, which no write holds yet. Stamps of an
 	// older release can fall back, so the stamps of the next read can go before them.
 	held []telem.TimeStamp
@@ -276,7 +289,8 @@ func (c *stampCopy) copy(ctx context.Context, runs []stampRun) error {
 			n := max(uint32(s.Len()), 1)
 			for i := range int(s.Len()) {
 				// A block that a crash left unwritten reads as zeros.
-				if t := s.ValueAt[telem.TimeStamp](i); t != 0 || r.first == 0 {
+				t := s.ValueAt[telem.TimeStamp](i)
+				if t > c.after && (t != 0 || r.first == 0) {
 					c.held = append(c.held, t)
 				}
 			}

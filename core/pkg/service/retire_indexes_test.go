@@ -41,7 +41,8 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 	write := func(ctx SpecContext, stamps telem.Series, channels ...channelv1.Channel) {
 		GinkgoHelper()
 		clock := uint32(daqTime.Key())
-		keys, series := []cesium.ChannelKey{clock}, []telem.Series{stamps}
+		keys := append(make([]cesium.ChannelKey, 0, 1+len(channels)), clock)
+		series := append(make([]telem.Series, 0, 1+len(channels)), stamps)
 		dataTypes := map[cesium.ChannelKey]telem.DataType{clock: telem.TimestampT}
 		for _, ch := range channels {
 			key := uint32(ch.Key())
@@ -189,7 +190,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			Expect(told(ctx, l, "Time channels")).To(HaveExactElements(SatisfyAll(
 				HaveField("Variant", status.VariantWarning),
 				HaveField("Description", ContainSubstring(
-					"`daq_time_extra` has 2 times of `daq_time`",
+					"`daq_time_extra` has times of `daq_time`",
 				)),
 			)))
 		},

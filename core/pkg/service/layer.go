@@ -1731,6 +1731,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, nil) {
 		return nil, err
 	}
+	// The times that the migration marks must be in their new channels before a writer
+	// opens.
+	if err = l.Channel.CopyExtraTimes(ctx); !ok(err, nil) {
+		return nil, err
+	}
 	// The migrations can change configs and the records they reference, so the tasks
 	// sync their configs after them and before the Driver configures the tasks.
 	if err = l.Task.SyncConfigs(ctx); !ok(err, nil) {

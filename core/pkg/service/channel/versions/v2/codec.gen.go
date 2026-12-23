@@ -154,6 +154,12 @@ func (pd *PendingDrop) DecodeOrc(r *orc.Reader) error {
 func (rc RetiredClock) EncodeOrc(w *orc.Writer) error {
 	w.Uint32(uint32(rc.Key))
 	w.String(rc.Path)
+	if rc.Extra != nil {
+		w.Bool(true)
+		w.Uint32(uint32(*rc.Extra))
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -169,6 +175,23 @@ func (rc *RetiredClock) DecodeOrc(r *orc.Reader) error {
 	}
 	if rc.Path, err = r.String(); err != nil {
 		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv Key
+			{
+				rawV, err := r.Uint32()
+				if err != nil {
+					return err
+				}
+				hv = Key(rawV)
+			}
+			rc.Extra = &hv
+		}
 	}
 	return nil
 }

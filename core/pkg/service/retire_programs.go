@@ -83,21 +83,7 @@ func (p *retirePass) programs(
 		return nil, nil, err
 	}
 	for _, a := range arcs {
-		b := a.Base()
-		prog := storedProgram{
-			name:    b.Name,
-			ambient: storedArcSymbols(),
-			store:   func(ctx context.Context, res retired.Result) error { return p.storeArc(ctx, a, res) },
-		}
-		prog.Sources = arc.Texts(a.Type(), b.Source)
-		held := slices.Concat(b.Reads, b.Writes)
-		if src, ok := b.Source.Variant.(arc.GraphSource); ok {
-			prog.Graph = &src.Graph
-			for _, in := range p.arcs.NodeInputs(b.Source) {
-				held = append(held, in.Channel)
-			}
-		}
-		add(prog, held)
+		add(p.arcProgram(a))
 	}
 	var calcs []calculation.Calculation
 	if err = p.calculations.NewRetrieve().
@@ -110,20 +96,41 @@ func (p *retirePass) programs(
 		if err != nil {
 			return nil, nil, err
 		}
-		prog := storedProgram{
+		add(storedProgram{
+			Sources: []channelv1.Source{{
+				Text: c.Expression,
+				Form: channelv1.FormCalculation,
+			}},
 			name:    output,
 			ambient: stl.NewSymbols(),
 			store: func(ctx context.Context, res retired.Result) error {
 				return p.storeCalculation(ctx, c, res)
 			},
-		}
-		prog.Sources = []channelv1.Source{{
-			Text: c.Expression,
-			Form: channelv1.FormCalculation,
-		}}
-		add(prog, c.Reads)
+		}, c.Reads)
 	}
 	return found, named, nil
+}
+
+// arcProgram returns the program of a, and the channels that its lists and its graph
+// nodes hold.
+func (p *retirePass) arcProgram(a arc.Arc) (storedProgram, []channel.Key) {
+	b := a.Base()
+	prog := storedProgram{
+		Sources: arc.Texts(a.Type(), b.Source),
+		name:    b.Name,
+		ambient: storedArcSymbols(),
+		store: func(ctx context.Context, res retired.Result) error {
+			return p.storeArc(ctx, a, res)
+		},
+	}
+	held := slices.Concat(b.Reads, b.Writes)
+	if src, ok := b.Source.Variant.(arc.GraphSource); ok {
+		prog.Graph = &src.Graph
+		for _, in := range p.arcs.NodeInputs(b.Source) {
+			held = append(held, in.Channel)
+		}
+	}
+	return prog, held
 }
 
 // canName reports whether text can hold a path whose last segment is name. Arc compares
@@ -178,25 +185,34 @@ func (p *retirePass) convert(
 	}
 	return needed.Unique(), func(ctx context.Context) error {
 		for i, prog := range programs {
-			res := results[i]
-			if res.Parsed {
-				to := maps.Clone(p.kept)
-				for _, ch := range res.Extra {
-					to[ch.Key] = p.extra[ch.Key]
-				}
-				res.Program = retired.Retarget(res.Program, facts, to)
-				if !reflect.DeepEqual(res.Program, prog.Program) {
-					if err := prog.store(ctx, res); err != nil {
-						return err
-					}
-				}
-			}
-			if err := p.reportProgram(ctx, prog.name, res); err != nil {
+			if err := p.storeProgram(ctx, prog, results[i], facts); err != nil {
 				return err
 			}
 		}
 		return nil
 	}, nil
+}
+
+// storeProgram stores prog as res converted it, when that changed it, and reports res.
+func (p *retirePass) storeProgram(
+	ctx context.Context,
+	prog storedProgram,
+	res retired.Result,
+	facts retired.Facts,
+) error {
+	if res.Parsed {
+		to := maps.Clone(p.kept)
+		for _, ch := range res.Extra {
+			to[ch.Key] = p.extra[ch.Key]
+		}
+		res.Program = retired.Retarget(res.Program, facts, to)
+		if !reflect.DeepEqual(res.Program, prog.Program) {
+			if err := prog.store(ctx, res); err != nil {
+				return err
+			}
+		}
+	}
+	return p.reportProgram(ctx, prog.name, res)
 }
 
 // retiredChannel returns what the conversion of a text needs to know about the index

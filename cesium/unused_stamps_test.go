@@ -255,11 +255,28 @@ var _ = Describe("Unused stamps", func() {
 			)))
 	})
 
-	It("Should refuse a copy to a channel that holds samples", func(ctx SpecContext) {
-		stamp(ctx, []telem.TimeStamp{10}, d1)
-		Expect(db.CopyUnusedStamps(ctx, idx, d1)).Error().
-			To(MatchError(validate.ErrValidation))
+	It("Should go on after the last stamp of an earlier copy", func(ctx SpecContext) {
+		stamp(ctx, []telem.TimeStamp{10, 11}, d1)
+		stamp(ctx, []telem.TimeStamp{20, 21, 22})
+		Expect(write(ctx, db, 20*telem.SecondTS, telem.UnaryFrame(
+			dst, telem.NewSeriesSecondsTSV(20, 21),
+		), testutil.Channel{
+			Key: dst, Index: dst, IsIndex: true, DataType: telem.TimestampT,
+		})).To(Succeed())
+		reopen(ctx)
+		Expect(db.CopyUnusedStamps(ctx, idx, dst)).To(Equal(int64(1)))
+		Expect(db.CopyUnusedStamps(ctx, idx, dst)).To(BeZero())
+		Expect(read(ctx, telem.TimeRangeMax)).To(Equal(seconds(20, 21, 22)))
 	})
+
+	It(
+		"Should refuse a copy to a channel whose samples have another clock",
+		func(ctx SpecContext) {
+			stamp(ctx, []telem.TimeStamp{10}, d1)
+			Expect(db.CopyUnusedStamps(ctx, idx, d1)).Error().
+				To(MatchError(validate.ErrValidation))
+		},
+	)
 
 	It("Should return ErrDBClosed after Close", func(ctx SpecContext) {
 		stop()

@@ -99,6 +99,7 @@ func (r indexRetirement) migration() gorp.Migration {
 				users:           usersOf(facts, stored),
 				kept:            make(map[channel.Key]channel.Key),
 				extra:           make(map[channel.Key]channel.Key),
+				owed:            make(map[channel.Key]channel.Key),
 			}
 			return p.exec(ctx, channel.RetiringIndexes(facts, stored), stored)
 		},
@@ -143,6 +144,8 @@ type retirePass struct {
 	// extra maps each index to the channel that takes its times at which no other
 	// channel has a sample.
 	extra map[channel.Key]channel.Key
+	// owed holds the entries of extra whose index has such times in storage.
+	owed map[channel.Key]channel.Key
 }
 
 func (p *retirePass) exec(
@@ -184,7 +187,9 @@ func (p *retirePass) exec(
 	if err = p.grant(ctx, retiring); err != nil {
 		return err
 	}
-	return p.channels.NewWriter(p.tx).RetireIndexes(ctx, retiring, p.kept)
+	return p.channels.NewWriter(p.tx).RetireIndexes(
+		ctx, retiring, p.kept, p.owed,
+	)
 }
 
 // reads reports whether e holds a channel for the samples of it, and is no text.
@@ -329,29 +334,12 @@ func (p *retirePass) keep(
 	retiring channel.Keys,
 	effects gorp.DeleteEffects,
 ) error {
-	var (
-		moves = make(set.Set[gorp.ReferenceID])
-		read  = make(set.Set[channel.Key])
-	)
-	for _, e := range slices.Concat(effects.Restricts, effects.Weak, effects.Detaches) {
-		if !p.reads(e) {
-			continue
-		}
-		key, err := keyOf(e)
-		if err != nil {
-			return err
-		}
-		if len(p.users[key]) == 0 || !slices.Contains(retiring, key) {
-			continue
-		}
-		moves.Add(referenceOf(e))
-		read.Add(key)
-	}
-	if len(read) == 0 {
-		return nil
+	moves, read, err := p.readers(retiring, effects)
+	if err != nil || len(read) == 0 {
+		return err
 	}
 	var indexes []channel.Channel
-	if err := p.channels.NewRetrieve().
+	if err = p.channels.NewRetrieve().
 		Where(channel.MatchKeys(slices.Sorted(maps.Keys(read))...)).
 		Entries(&indexes).
 		Exec(ctx, p.tx); err != nil {
@@ -388,13 +376,43 @@ func (p *retirePass) keep(
 			))
 		}
 	}
-	if err := p.channels.NewWriter(p.tx).Retarget(
+	if err = p.channels.NewWriter(p.tx).Retarget(
 		ctx,
 		p.kept,
 		moves.Contains,
 	); err != nil {
 		return err
 	}
+	return p.warnShared(ctx, shared)
+}
+
+// readers returns the references of effects through which a record reads the samples of
+// an index of retiring that timed a channel, and those indexes.
+func (p *retirePass) readers(
+	retiring channel.Keys,
+	effects gorp.DeleteEffects,
+) (moves set.Set[gorp.ReferenceID], read set.Set[channel.Key], err error) {
+	moves, read = make(set.Set[gorp.ReferenceID]), make(set.Set[channel.Key])
+	for _, e := range slices.Concat(effects.Restricts, effects.Weak, effects.Detaches) {
+		if !p.reads(e) {
+			continue
+		}
+		key, err := keyOf(e)
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(p.users[key]) == 0 || !slices.Contains(retiring, key) {
+			continue
+		}
+		moves.Add(referenceOf(e))
+		read.Add(key)
+	}
+	return moves, read, nil
+}
+
+// warnShared warns that each index of shared, a text for each, timed several channels
+// and now has the times of one. It does nothing for no texts.
+func (p *retirePass) warnShared(ctx context.Context, shared []string) error {
 	if len(shared) == 0 {
 		return nil
 	}
@@ -410,9 +428,9 @@ func (p *retirePass) keep(
 }
 
 // keepExtra creates a channel for each index of needed, and for each one of retiring
-// with times at which no other channel has a sample, which it copies there. It fills
-// p.extra. A warning names each channel that got times, and each index whose times
-// storage cannot read.
+// with times at which no other channel has a sample. It fills p.extra, and p.owed for
+// channel.Service.CopyExtraTimes, which copies the times after the commit. A warning
+// names each channel that gets times, and each index whose times storage cannot read.
 func (p *retirePass) keepExtra(
 	ctx context.Context,
 	retiring, needed channel.Keys,
@@ -420,7 +438,7 @@ func (p *retirePass) keepExtra(
 	stored := lo.Reject(retiring, func(key channel.Key, _ int) bool {
 		return p.facts[key].Virtual
 	})
-	counts, err := p.storage.UnusedStamps(ctx, channel.Keys(stored).Uint32())
+	counts, err := p.storage.UnusedStamps(ctx, stored.Uint32())
 	if err != nil {
 		return err
 	}
@@ -449,18 +467,21 @@ func (p *retirePass) keepExtra(
 			unread = append(unread, "`"+from+"`")
 			continue
 		}
-		n, err := w.CopyExtra(ctx, key, p.extra[key])
-		if err != nil {
-			return err
-		}
+		p.owed[key] = p.extra[key]
 		to, err := p.path(ctx, p.extra[key])
 		if err != nil {
 			return err
 		}
-		copied = append(copied, fmt.Sprintf("`%s` has %d times of `%s`", to, n, from))
+		copied = append(copied, fmt.Sprintf("`%s` has times of `%s`", to, from))
 	}
+	return p.warnExtra(ctx, copied, unread)
+}
+
+// warnExtra warns of the times that keepExtra keeps, with a text of copied for each
+// index, and of the indexes of unread, whose times storage cannot read.
+func (p *retirePass) warnExtra(ctx context.Context, copied, unread []string) error {
 	if len(copied) > 0 {
-		if err = p.warn(
+		if err := p.warn(
 			ctx,
 			"Kept times that no channel has a sample at",
 			"Each channel now has timestamps of its own. Some time channels also held "+

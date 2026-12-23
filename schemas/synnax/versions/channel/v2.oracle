@@ -133,6 +133,12 @@ RetiredClock struct {
     path string {
         @doc value "is the path that the index channel had."
     }
+    extra Key? {
+        @doc value """
+            is the channel that the stamps of the clock that time no channel are still
+            to be copied to. Absent when no copy is left to do.
+        """
+    }
 
     @doc value  """
         is an index channel of v0.62 whose record the upgrade removed. Its samples stay
