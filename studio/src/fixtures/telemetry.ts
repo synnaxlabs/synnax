@@ -15,7 +15,7 @@ import { connect, type ConnectionOptions } from "@/fixtures/client";
 export interface TelemetryOptions extends ConnectionOptions {
   /** Wall-clock milliseconds between samples. */
   periodMs?: number;
-  /** Prefix for the channel names: "tank" creates tank_pressure and tank_temperature. */
+  /** Prefix for the channel names: "tank" makes tank_pressure and tank_temperature. */
   prefix?: string;
   /** Center of the pressure waveform. */
   base?: number;
