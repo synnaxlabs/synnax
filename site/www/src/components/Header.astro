@@ -16,6 +16,7 @@ import Arrow from "@/components/common/Arrow.astro";
 import { Nav } from "@/components/Nav";
 import Drawer from "@synnaxlabs/site-common/Drawer.astro";
 import MenuButton from "@synnaxlabs/site-common/MenuButton.astro";
+import { contactHref } from "@/components/contact/link";
 ---
 
 <Flex.Box className="header" el="header" justify="center" align="center" empty>
@@ -28,12 +29,7 @@ import MenuButton from "@synnaxlabs/site-common/MenuButton.astro";
                 <Nav />
             </div>
             <Flex.Box x gap="small" align="center" className="header-actions">
-                <Button.Button
-                    href="/contact"
-                    data-event="contact_clicked"
-                    data-location="header"
-                    className="header-contact"
-                >
+                <Button.Button href={contactHref("header")} className="header-contact">
                     Talk to an engineer
                 </Button.Button>
                 <Button.Button
@@ -98,9 +94,7 @@ import MenuButton from "@synnaxlabs/site-common/MenuButton.astro";
                 level="p"
                 full="x"
                 justify="center"
-                href="/contact"
-                data-event="contact_clicked"
-                data-location="drawer"
+                href={contactHref("drawer")}
             >
                 Talk to an engineer
                 <Arrow direction="right" />

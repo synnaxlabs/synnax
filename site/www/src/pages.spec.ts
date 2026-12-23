@@ -36,9 +36,10 @@ const all = <E extends Element>(parent: ParentNode, selector: string): E[] => [
   ...parent.querySelectorAll<E>(selector),
 ];
 
-const contactLocations = (doc: Document): Array<string | undefined> =>
-  all<HTMLElement>(doc, '[data-event="contact_clicked"]').map(
-    (el) => el.dataset.location,
+/** The places on the page that link to the contact page and name themselves. */
+const contactLocations = (doc: Document): string[] =>
+  all<HTMLAnchorElement>(doc, 'a[href^="/contact#from-"]').map((a) =>
+    a.getAttribute("href")!.replace("/contact#from-", ""),
   );
 
 const cdnImages = (doc: Document): HTMLImageElement[] =>
@@ -190,14 +191,8 @@ describe("pages", () => {
         for (const a of links) expect(a.dataset.event).toBe("desktop_download_clicked");
       });
 
-      it("should tag each contact button with its event and location", () => {
-        const links = all<HTMLAnchorElement>(doc, '.lyra-btn[href="/contact"]');
-        expect(links.map((a) => a.dataset.location)).toEqual([
-          "header",
-          "drawer",
-          "hero",
-        ]);
-        for (const a of links) expect(a.dataset.event).toBe("contact_clicked");
+      it("should name its place in each contact button's link", () => {
+        expect(contactLocations(doc)).toEqual(["header", "drawer", "hero"]);
       });
     });
 
