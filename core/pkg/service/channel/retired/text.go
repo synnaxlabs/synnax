@@ -522,7 +522,7 @@ func (c *conversion) names(ctx context.Context, resolver symbol.Resolver) error 
 		if !ok || (st.setsLevel() && !p.extra) {
 			continue
 		}
-		if st.role == roleRead && st.input != nil {
+		if st.role == roleRead && st.input != nil && !p.stays(true) {
 			if done.Contains(st.input) {
 				continue
 			}
@@ -578,7 +578,8 @@ func (c *conversion) retype(
 		return err
 	}
 	calls = lo.Filter(calls, func(st site, _ int) bool {
-		return lo.HasKey(c.plans, st.key)
+		p, ok := c.plans[st.key]
+		return ok && !p.stays(true)
 	})
 	if edits == nil {
 		for _, st := range calls {
@@ -599,7 +600,7 @@ func (c *conversion) retype(
 }
 
 // retyped returns the edits of retype for calls, which are all that give in a channel,
-// or nil when the calls stay.
+// or nil when the calls stay, also when one of them gives in a channel that stays.
 func (c *conversion) retyped(
 	ctx context.Context,
 	resolver symbol.Resolver,
@@ -616,7 +617,7 @@ func (c *conversion) retyped(
 	)
 	for _, st := range calls {
 		p, ok := c.plans[st.key]
-		if !ok || p.indirect {
+		if !ok || p.indirect || p.stays(true) {
 			return nil, nil
 		}
 		source, err := resolver.Resolve(ctx, p.source.Path)
