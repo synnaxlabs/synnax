@@ -65,13 +65,12 @@ describe("UtilityButtons", () => {
   describe("plot", () => {
     const client = createTestClient();
 
-    const createChannel = async (dataType: string, isIndex = false) =>
+    const createChannel = async (dataType: string) =>
       (
         await client.channels.create({
           name: uniqueName("value"),
           dataType,
-          isIndex,
-          virtual: !isIndex,
+          virtual: true,
         })
       ).key;
 
@@ -146,7 +145,7 @@ describe("UtilityButtons", () => {
     it("should leave out index channels and channels that are not numeric", async () => {
       const [value, index, text] = await Promise.all([
         createChannel("float32"),
-        createChannel("timestamp", true),
+        createChannel("timestamp"),
         createChannel("string"),
       ]);
       const { proj } = await renderPlot(

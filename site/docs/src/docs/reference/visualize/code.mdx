@@ -25,7 +25,11 @@ The examples use a client that is connected to a Synnax Core. See
 
 Each visualization that a script creates belongs to a project.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The other visualization pages give the Console steps.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -54,7 +58,11 @@ The project shows in the project selector of the Console.
 Set the channels of each axis and the [ranges](/reference/ranges) that the plot shows.
 The Core adds a line for each channel.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The other visualization pages give the Console steps.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -95,9 +103,10 @@ const plot = await client.lineplots.create({
 
 </Client.Tabs>
 
-Put channels with a different unit on `y2`. The plot shows in the projects toolbar,
-under the project. To show live data, open the plot and select a span in the **Live**
-row. See [choose a time range](/reference/visualize/line-plots#choose-a-time-range).
+Put channels with a different unit on `y2`. The plot shows in the visualizations toolbar
+when its project is open. To show live data, open the plot and select a span in the
+**Live** row. See
+[choose a time range](/reference/visualize/line-plots#choose-a-time-range).
 
 <Divider.Divider x />
 
@@ -106,7 +115,11 @@ row. See [choose a time range](/reference/visualize/line-plots#choose-a-time-ran
 Give each channel of the log a fixed color or a named color. An alias of up to 64
 characters shows in place of the channel name.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The other visualization pages give the Console steps.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -165,7 +178,11 @@ const events = await client.logs.create({
 Send actions to `dispatch` to change the channels of a log and what each line shows. The
 Core applies the actions in order, in one transaction.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The other visualization pages give the Console steps.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -232,7 +249,11 @@ timestamp format of a channel, and hide the timestamps or channel names of each 
 Projects, panels, line plots, schematics, and tables also have `dispatch`, each with its
 own actions. This example adds a channel to a line plot and labels its axis:
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The other visualization pages give the Console steps.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -282,7 +303,11 @@ await client.lineplots.dispatch(plot.key, [
 A [panel](/reference/visualize/panels) arranges tabs. Give the panel one tab for each
 visualization that it shows.
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The other visualization pages give the Console steps.",
+  }}
+>
 
   <Fragment slot="python">
 
@@ -340,8 +365,13 @@ Each kind of visualization has its own client, with the same `retrieve`, `rename
 | Schematic | `client.schematics` | `client.schematics` |
 | Table     | `client.tables`     | `client.tables`     |
 | Log       | `client.logs`       | `client.logs`       |
+| Video     | `client.videos`     | `client.videos`     |
 
-<Client.Tabs exclude={["console"]}>
+<Client.Tabs
+  unavailable={{
+    console: "The other visualization pages give the Console steps.",
+  }}
+>
 
   <Fragment slot="python">
 

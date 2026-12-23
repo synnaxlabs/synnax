@@ -24,7 +24,14 @@
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/telem/data_type.h"
 
-#include "arc/go/types/pb/types.pb.h"
+namespace arc::types::pb {
+class Channels;
+class Dimensions;
+class FunctionProperties;
+class Param;
+class Type;
+class Unit;
+}
 
 namespace arc::types {
 

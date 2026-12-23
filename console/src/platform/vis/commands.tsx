@@ -12,8 +12,8 @@ import { Diagram } from "@synnaxlabs/pluto";
 
 import { Command } from "@/platform/command";
 
-// The commands of schematics and Arc graphs. The diagram provides each one while it
-// applies, so the palette lists it only then.
+// The commands of schematics. The diagram provides each one while it applies, so the
+// palette lists it only then.
 export const DIAGRAM_COMMANDS = [
   Command.create({
     key: Diagram.SELECT_ALL_COMMAND,

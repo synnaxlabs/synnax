@@ -75,9 +75,10 @@ var _ = Describe("Containers", func() {
 			Exec(ctx, db)).To(Succeed())
 		return res
 	}
-	wallOf := func(s schematic.Schematic, i int) *schematic.Wall {
+	// wallOf returns the wall of the first node of s.
+	wallOf := func(s schematic.Schematic) *schematic.Wall {
 		GinkgoHelper()
-		return as[schematic.GroupBoxNodeConfig](s.Nodes[i].Config.Variant).Wall
+		return as[schematic.GroupBoxNodeConfig](s.Nodes[0].Config.Variant).Wall
 	}
 	refused := func(msg string, args ...any) types.GomegaMatcher {
 		return SatisfyAll(
@@ -92,7 +93,7 @@ var _ = Describe("Containers", func() {
 			func(ctx SpecContext, outline func() symbol.Ref) {
 				s := diagram(container("c", wall(outline())))
 				Expect(create(ctx, &s)).To(Succeed())
-				Expect(wallOf(retrieve(ctx, s.Key), 0)).To(Equal(wall(outline())))
+				Expect(wallOf(retrieve(ctx, s.Key))).To(Equal(wall(outline())))
 			},
 			Entry("a built-in box", func() symbol.Ref {
 				return builtinRef("outline_box")
@@ -112,7 +113,7 @@ var _ = Describe("Containers", func() {
 		It("Should store a group box with no wall as a group", func(ctx SpecContext) {
 			s := diagram(container("c", nil))
 			Expect(create(ctx, &s)).To(Succeed())
-			Expect(wallOf(retrieve(ctx, s.Key), 0)).To(BeNil())
+			Expect(wallOf(retrieve(ctx, s.Key))).To(BeNil())
 		})
 
 		It("Should refuse a built-in that draws no outline", func(ctx SpecContext) {
@@ -163,7 +164,7 @@ var _ = Describe("Containers", func() {
 					Value: fields(wall(builtinRef("outline_can"))),
 				}),
 			})).To(Succeed())
-			Expect(wallOf(retrieve(ctx, s.Key), 0)).
+			Expect(wallOf(retrieve(ctx, s.Key))).
 				To(Equal(wall(builtinRef("outline_can"))))
 		})
 
@@ -182,7 +183,7 @@ var _ = Describe("Containers", func() {
 			})).To(refused(
 				`nodes.0.config.wall.outline.name: "pump" names no built-in outline`,
 			))
-			Expect(wallOf(retrieve(ctx, s.Key), 0)).To(BeNil())
+			Expect(wallOf(retrieve(ctx, s.Key))).To(BeNil())
 		})
 
 		It("Should remove the wall of a container", func(ctx SpecContext) {
@@ -198,7 +199,7 @@ var _ = Describe("Containers", func() {
 					Key:  "wall",
 				}),
 			})).To(Succeed())
-			Expect(wallOf(retrieve(ctx, s.Key), 0)).To(BeNil())
+			Expect(wallOf(retrieve(ctx, s.Key))).To(BeNil())
 		})
 	})
 
@@ -217,7 +218,7 @@ var _ = Describe("Containers", func() {
 					Node: container("copy", wall(customRef(sym))),
 				}),
 			})).To(Succeed())
-			Expect(wallOf(retrieve(ctx, s.Key), 0)).To(Equal(wall(customRef(sym))))
+			Expect(wallOf(retrieve(ctx, s.Key))).To(Equal(wall(customRef(sym))))
 		})
 
 		It("Should refuse a pasted container whose custom outline does not exist", func(
@@ -349,7 +350,7 @@ var _ = Describe("Containers", func() {
 				})).To(Succeed())
 				res := importSchematic(ctx, env)
 				Expect(res.Nodes).To(HaveLen(2))
-				Expect(wallOf(res, 0)).To(Equal(wall(symbol.Ref{
+				Expect(wallOf(res)).To(Equal(wall(symbol.Ref{
 					Variant: symbol.MissingRef{Key: gone.Key.String()},
 				})))
 				Expect(res.Nodes[1].Parent).To(Equal(new("c")))
@@ -358,7 +359,7 @@ var _ = Describe("Containers", func() {
 
 		It("Should keep a custom outline that the Core has", func(ctx SpecContext) {
 			res := importSchematic(ctx, exportOf(ctx, holding(customRef(sym))))
-			Expect(wallOf(res, 0)).To(Equal(wall(customRef(sym))))
+			Expect(wallOf(res)).To(Equal(wall(customRef(sym))))
 		})
 
 		It("Should keep a built-in outline", func(ctx SpecContext) {
@@ -366,7 +367,7 @@ var _ = Describe("Containers", func() {
 				ctx,
 				exportOf(ctx, holding(builtinRef("outline_can"))),
 			)
-			Expect(wallOf(res, 0)).To(Equal(wall(builtinRef("outline_can"))))
+			Expect(wallOf(res)).To(Equal(wall(builtinRef("outline_can"))))
 		})
 	})
 })

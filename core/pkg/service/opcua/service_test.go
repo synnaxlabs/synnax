@@ -53,9 +53,10 @@ var _ = Describe("Service", func() {
 			secret.ServiceConfig{EncryptionKey: secretsKey},
 		)
 		svc = MustOpen(opcua.OpenService(ctx, opcua.ServiceConfig{
-			DB:     db,
-			Status: statusSvc,
-			Secret: secrets,
+			DB:      db,
+			Status:  statusSvc,
+			Secret:  secrets,
+			Channel: channelSvc,
 			Certificate: MustOpen(
 				certificate.OpenService(ctx, certificate.ServiceConfig{
 					DB:      db,
@@ -93,6 +94,7 @@ var _ = Describe("Service", func() {
 			Entry("status", "status"),
 			Entry("secret", "secret"),
 			Entry("certificate", "certificate"),
+			Entry("channel", "channel"),
 		)
 	})
 

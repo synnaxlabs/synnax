@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -232,5 +233,33 @@ TEST(TextEncoder, CheckFloat32Limits) {
         x::telem::Series(std::nextafter(3.3F, 0.0F)),
         "message cmd: field b: 3.299999713897705 is below the min 3.3"
     );
+}
+
+/// @brief it should decode a line that no prefix claims as the reply that it is given,
+/// when two messages with no prefix are replies, and as no message with no reply.
+TEST(Text, DecodeUnclaimedLineAsReply) {
+    auto dec = ASSERT_NIL_P(
+        Text::create(
+            {message("x", {at("a", 0)}),
+             message("y", {at("a", 0)}),
+             message("t", {at("a", 1)}, "T")},
+            {0, 1}
+        )
+    );
+    EXPECT_EQ(dec.decode("1", 1), 1U);
+    EXPECT_EQ(dec.decode("1", 0), 0U);
+    EXPECT_EQ(dec.decode("1"), std::nullopt);
+    EXPECT_EQ(dec.decode("T,1", 1), 2U);
+}
+
+/// @brief it should refuse two messages with no prefix unless both are replies.
+TEST(Text, RejectTwoMessagesWithNoPrefixThatAreNotReplies) {
+    const auto err = Text::create(
+                         {message("x", {at("a", 0)}), message("y", {at("a", 0)})},
+                         {1}
+    )
+                         .second;
+    ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
+    EXPECT_EQ(err.data(), "messages x and y both have no prefix");
 }
 }

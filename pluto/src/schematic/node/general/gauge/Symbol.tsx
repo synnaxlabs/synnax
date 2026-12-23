@@ -16,6 +16,7 @@ import type { ReactElement } from "react";
 import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { CSS } from "@/css";
+import { Lens } from "@/schematic/lens";
 import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
 import { Indicator } from "@/schematic/node/common/indicator";
@@ -40,11 +41,14 @@ const DEFAULT_DIMENSIONS = dimensions.construct(100);
 
 export const Symbol = ({
   nodeKey,
+  name,
+  onNameChange,
   position,
   onConfigChange,
   selected,
   config: {
     label,
+    places,
     level = "p",
     strokeColor,
     channel,
@@ -60,7 +64,9 @@ export const Symbol = ({
   const resolve = Color.useResolve();
   const dims = GAUGE_DIMENSIONS[level] ?? DEFAULT_DIMENSIONS;
   const telem = Value.stringSource({ channel, rollingAverage, precision, notation });
-  const { stale } = BaseGauge.use({
+  const faded = Lens.useFaded(nodeKey);
+  const { stale, received } = BaseGauge.use({
+    faded,
     aetherKey: nodeKey,
     box: box.construct(position ?? xy.ZERO, dims),
     telem,
@@ -73,10 +79,25 @@ export const Symbol = ({
     stalenessTimeout,
   });
   const deleted = Channel.useDeleted(channel);
+  Lens.useReport(nodeKey, {
+    reading: true,
+    lost: Lens.isLost({ channel, stale, received, deleted }),
+  });
   return (
-    <Grid.Grid editable={selected} nodeKey={nodeKey} allowRotate={false}>
-      <Label.Label config={label} onChange={onConfigChange} />
-      <Indicator.Slot stale={stale} />
+    <Grid.Grid
+      editable={selected}
+      nodeKey={nodeKey}
+      places={places}
+      onPlacesChange={onConfigChange}
+      allowRotate={false}
+    >
+      <Label.Label
+        config={label}
+        name={name}
+        onChange={onConfigChange}
+        onNameChange={onNameChange}
+      />
+      <Indicator.Corner stale={stale} />
       {deleted && <Deleted.Item />}
       <div style={dims} className={CSS.B("symbol-primitive")} />
     </Grid.Grid>

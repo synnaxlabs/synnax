@@ -156,8 +156,15 @@ func renderTestCodecFile(
 	if len(r.fo.Tests) == 0 && len(r.fo.GenericTests) == 0 {
 		return nil, nil
 	}
-	if r.fo.NeedsTypes && importsName(imports, "types") {
-		r.fo.TypesAlias = "xtypes"
+	if r.fo.NeedsTypes {
+		const typesImport = "github.com/synnaxlabs/x/types"
+		if alias, ok := imports[typesImport]; ok {
+			// A uint12 or uint20 value already imports it.
+			delete(imports, typesImport)
+			r.fo.TypesAlias = alias
+		} else if importsName(imports, "types") {
+			r.fo.TypesAlias = "xtypes"
+		}
 	}
 	tmpl, err := template.New("codec_test").Funcs(template.FuncMap{
 		"concreteGoType": concreteGoTypeForConstraint,
@@ -622,9 +629,135 @@ func (b *testValueBuilder) visit(name string) func() {
 	return func() { b.visits[name]-- }
 }
 
-// tooDeep reports whether a value of the named type nests too deep to populate.
-func (b *testValueBuilder) tooDeep(name string) bool {
-	return b.depth > 2 || b.visits[name] > 1
+// cutsStruct reports whether structExpr cuts a value of the struct typ, with the type
+// arguments args, to an empty literal: typ repeats on the path, or it nests too deep
+// and its zero value encodes. Go has no struct that holds itself in a required field,
+// so building a deep struct that holds a union ends.
+func (b *testValueBuilder) cutsStruct(
+	typ resolution.Type,
+	args []resolution.TypeRef,
+) bool {
+	return b.visits[typ.QualifiedName] > 1 ||
+		(b.depth > 2 && !holdsUnion(typ, args, b.table, set.New[string]()))
+}
+
+// cutsToInvalid reports whether building a value of ref cuts a struct, itself or one it
+// holds in a required field, to an empty literal that does not encode, since the struct
+// holds a union with no variant. A collection or optional value then holds no element.
+func (b *testValueBuilder) cutsToInvalid(
+	_ resolution.Type,
+	ref resolution.TypeRef,
+) bool {
+	return b.reachesInvalidCut(ref, set.New[string]())
+}
+
+// reachesInvalidCut reports whether ref, or a type that ref holds through required
+// fields or through every variant of a union, is a struct that repeats on the path and
+// holds a union, or a union that repeats and has no variant whose empty payload
+// encodes. seen holds the types on the path, to guard against cycles.
+func (b *testValueBuilder) reachesInvalidCut(
+	ref resolution.TypeRef,
+	seen set.Set[string],
+) bool {
+	if size, fixed := resolution.ArraySize(ref, b.table); fixed {
+		elem, ok := resolution.ArrayElement(ref, b.table)
+		return ok && size > 0 && b.reachesInvalidCut(elem, seen)
+	}
+	resolved, ok := ref.Resolve(b.table)
+	if !ok {
+		return false
+	}
+	actual, args := typemap.UnwrapTypeRef(resolved, ref, b.table)
+	if seen.Contains(actual.QualifiedName) {
+		return false
+	}
+	if form, ok := actual.Form.(resolution.UnionForm); ok {
+		if b.visits[actual.QualifiedName] > 1 {
+			_, encodes := cutVariant(form, resolution.UnionVariant{}, b.table)
+			return !encodes
+		}
+		seen.Add(actual.QualifiedName)
+		defer seen.Remove(actual.QualifiedName)
+		return b.unionReachesInvalidCut(form, seen)
+	}
+	if _, ok := actual.Form.(resolution.StructForm); !ok {
+		return false
+	}
+	seen.Add(actual.QualifiedName)
+	defer seen.Remove(actual.QualifiedName)
+	if b.visits[actual.QualifiedName] > 1 &&
+		holdsUnion(actual, args, b.table, set.New[string]()) {
+		return true
+	}
+	argMap := resolution.TypeArgMap(resolution.TypeParams(actual.Form), args)
+	for _, f := range resolution.UnifiedFields(actual, b.table) {
+		if f.Optional || f.Type.Name == "nil" ||
+			domain.GetStringFromField(f, "go", "marshal") == "omit" {
+			continue
+		}
+		if b.reachesInvalidCut(resolution.SubstituteTypeRef(f.Type, argMap), seen) {
+			return true
+		}
+	}
+	return false
+}
+
+// unionReachesInvalidCut reports whether a base of the union form, or the payload of
+// each of its variants, reaches an invalid cut.
+func (b *testValueBuilder) unionReachesInvalidCut(
+	form resolution.UnionForm,
+	seen set.Set[string],
+) bool {
+	for _, ext := range form.Extends {
+		if b.reachesInvalidCut(ext, seen) {
+			return true
+		}
+	}
+	for _, v := range form.Variants {
+		if !b.reachesInvalidCut(v.Type, seen) {
+			return false
+		}
+	}
+	return len(form.Variants) > 0
+}
+
+// cutVariant returns the variant that a union cut at the nesting limit holds: the
+// first variant whose empty payload encodes, or v when none does. encodes reports
+// whether the empty payload of the returned variant encodes.
+func cutVariant(
+	form resolution.UnionForm,
+	v resolution.UnionVariant,
+	table *resolution.Table,
+) (cut resolution.UnionVariant, encodes bool) {
+	for _, ext := range form.Extends {
+		if refHoldsUnion(ext, table, set.New[string]()) {
+			return v, false
+		}
+	}
+	for _, candidate := range form.Variants {
+		if !refHoldsUnion(candidate.Type, table, set.New[string]()) {
+			return candidate, true
+		}
+	}
+	return v, false
+}
+
+// buildVariant returns the variant that unionExpr builds in place of v: v when its
+// payload cuts no struct to an empty literal that does not encode, else the first
+// variant that cuts none, else v.
+func (b *testValueBuilder) buildVariant(
+	form resolution.UnionForm,
+	v resolution.UnionVariant,
+) resolution.UnionVariant {
+	if !b.reachesInvalidCut(v.Type, set.New[string]()) {
+		return v
+	}
+	for _, candidate := range form.Variants {
+		if !b.reachesInvalidCut(candidate.Type, set.New[string]()) {
+			return candidate
+		}
+	}
+	return v
 }
 
 func (b *testValueBuilder) formatComposite(typeName string, entries []string) string {
@@ -821,7 +954,7 @@ func declaredFields(
 func (b *testValueBuilder) optionalExpr(
 	resolved resolution.Type, ref resolution.TypeRef,
 ) (string, error) {
-	if b.mode == modeZeroValue {
+	if b.mode == modeZeroValue || b.cutsToInvalid(resolved, ref) {
 		return "nil", nil
 	}
 	inner, err := b.valueExpr(resolved, ref)
@@ -861,7 +994,7 @@ func (b *testValueBuilder) valueExpr(
 			if fixed {
 				prefix = fmt.Sprintf("[%d]", size)
 			}
-			return b.arrayExpr(prefix, effectiveTypeArgs[0], fixed && size == 0)
+			return b.arrayExpr(prefix, effectiveTypeArgs[0], fixed, size)
 		}
 		if form.Name == "Map" && len(effectiveTypeArgs) >= 2 {
 			return b.mapExpr(effectiveTypeArgs[0], effectiveTypeArgs[1])
@@ -895,7 +1028,7 @@ func (b *testValueBuilder) structExpr(
 			return "", err
 		}
 	}
-	if b.tooDeep(actual.QualifiedName) {
+	if b.cutsStruct(actual, effectiveTypeArgs) {
 		goType, err := b.goTypeName(actual)
 		if err != nil {
 			return "", err
@@ -1000,6 +1133,22 @@ func (b *testValueBuilder) unionExpr(
 	}
 	defer b.scope.enter(actual.QualifiedName)()
 	goName := naming.GetGoName(actual)
+	// A union that holds a union in every variant cuts only when it repeats, since
+	// its empty variant does not encode. A union cannot hold itself in every
+	// variant, so building it ends.
+	cut, encodes := cutVariant(form, v, b.table)
+	if b.visits[actual.QualifiedName] > 1 || (b.depth > 2 && encodes) {
+		return fmt.Sprintf(
+			"%s{Variant: %s%s{}}",
+			goType,
+			strings.TrimSuffix(goType, goName),
+			casing.VariantTypeName(goName, cut.Name),
+		), nil
+	}
+	b.depth++
+	defer func() { b.depth-- }()
+	defer b.visit(actual.QualifiedName)()
+	v = b.buildVariant(form, v)
 	variantType := strings.TrimSuffix(goType, goName) +
 		casing.VariantTypeName(goName, v.Name)
 	payload, ok := v.Type.Resolve(b.table)
@@ -1008,12 +1157,6 @@ func (b *testValueBuilder) unionExpr(
 			"union %s variant %q: unresolved payload", actual.Name, v.Name,
 		)
 	}
-	if b.tooDeep(actual.QualifiedName) {
-		return fmt.Sprintf("%s{Variant: %s{}}", goType, variantType), nil
-	}
-	b.depth++
-	defer func() { b.depth-- }()
-	defer b.visit(actual.QualifiedName)()
 
 	inherited, declared := resolver.VariantBases(form, v, "go", b.table)
 
@@ -1096,7 +1239,11 @@ func (b *testValueBuilder) baseEmbeds(
 }
 
 func (b *testValueBuilder) primitiveExpr(typ resolution.Type) (string, error) {
-	primName, goTypeCast, err := b.resolveLeafPrim(typ)
+	primName, goTypeCast, err := typemap.ResolveLeafPrimitive(
+		typ,
+		b.table,
+		b.goTypeName,
+	)
 	if err != nil {
 		return "", err
 	}
@@ -1249,13 +1396,16 @@ func (b *testValueBuilder) typeArgSuffix(args []resolution.TypeRef) (string, err
 	return "[" + strings.Join(rendered, ", ") + "]", nil
 }
 
-// arrayExpr builds a literal of an array with one element, or with none when empty is
-// true. prefix is the array part of the type: [] for a slice, [N] for a fixed-size
-// array.
+// arrayExpr builds a literal of an array. prefix is the array part of the type: [] for
+// a slice, [N] for a fixed-size array. The array holds one element, or none in the zero
+// and empty collection modes. A fixed-size array of size unions, or of structs that
+// hold one, writes out each one, since a union left zero has no variant and does not
+// encode.
 func (b *testValueBuilder) arrayExpr(
 	prefix string,
 	elemRef resolution.TypeRef,
-	empty bool,
+	fixed bool,
+	size int64,
 ) (string, error) {
 	elemType, ok := elemRef.Resolve(b.table)
 	if !ok {
@@ -1265,19 +1415,87 @@ func (b *testValueBuilder) arrayExpr(
 	if err != nil {
 		return "", err
 	}
-	// A nil collection decodes as an allocated empty one, so the round-trippable zero
-	// of a collection field is the empty value, not nil.
-	if empty || b.mode == modeZeroValue || b.mode == modeEmptyCollections {
-		return fmt.Sprintf("%s%s{}", prefix, goType), nil
+	count := int64(1)
+	switch {
+	case fixed && refHoldsUnion(elemRef, b.table, set.New[string]()):
+		count = size
+	case fixed && size == 0:
+		count = 0
+	case b.mode == modeZeroValue || b.mode == modeEmptyCollections ||
+		b.cutsToInvalid(elemType, elemRef):
+		// A nil collection decodes as an allocated empty one, so the round-trippable
+		// zero of a collection field is the empty value, not nil.
+		count = 0
 	}
-	elemExpr, err := b.valueExpr(elemType, elemRef)
-	if err != nil {
-		return "", err
+	elems := make([]string, 0, count)
+	multiline := false
+	for range count {
+		elemExpr, err := b.valueExpr(elemType, elemRef)
+		if err != nil {
+			return "", err
+		}
+		multiline = multiline || strings.Contains(elemExpr, "\n")
+		elems = append(elems, elemExpr)
 	}
-	if strings.Contains(elemExpr, "\n") {
-		return b.formatComposite(prefix+goType, []string{elemExpr}), nil
+	if multiline {
+		return b.formatComposite(prefix+goType, elems), nil
 	}
-	return fmt.Sprintf("%s%s{%s}", prefix, goType, elemExpr), nil
+	return fmt.Sprintf("%s%s{%s}", prefix, goType, strings.Join(elems, ", ")), nil
+}
+
+// holdsUnion reports whether a required field of the struct typ, with the type
+// arguments args, holds a union, itself or through a struct or a fixed-size array. The
+// zero value of such a struct does not encode. seen guards against cycles.
+func holdsUnion(
+	typ resolution.Type,
+	args []resolution.TypeRef,
+	table *resolution.Table,
+	seen set.Set[string],
+) bool {
+	key := typ.QualifiedName
+	if len(args) > 0 {
+		key += fmt.Sprint(args)
+	}
+	if seen.Contains(key) {
+		return false
+	}
+	seen.Add(key)
+	argMap := resolution.TypeArgMap(resolution.TypeParams(typ.Form), args)
+	for _, f := range resolution.UnifiedFields(typ, table) {
+		if f.Optional || f.Type.Name == "nil" ||
+			domain.GetStringFromField(f, "go", "marshal") == "omit" {
+			continue
+		}
+		if refHoldsUnion(resolution.SubstituteTypeRef(f.Type, argMap), table, seen) {
+			return true
+		}
+	}
+	return false
+}
+
+// refHoldsUnion reports whether the zero value of ref holds a union: ref is a union, a
+// struct for which holdsUnion is true, or a fixed-size array of either.
+func refHoldsUnion(
+	ref resolution.TypeRef,
+	table *resolution.Table,
+	seen set.Set[string],
+) bool {
+	if size, fixed := resolution.ArraySize(ref, table); fixed {
+		elem, ok := resolution.ArrayElement(ref, table)
+		return ok && size > 0 && refHoldsUnion(elem, table, seen)
+	}
+	resolved, ok := ref.Resolve(table)
+	if !ok {
+		return false
+	}
+	actual, args := typemap.UnwrapTypeRef(resolved, ref, table)
+	switch actual.Form.(type) {
+	case resolution.UnionForm:
+		return true
+	case resolution.StructForm:
+		return holdsUnion(actual, args, table, seen)
+	}
+	return false
 }
 
 func (b *testValueBuilder) mapExpr(keyRef, valRef resolution.TypeRef) (string, error) {
@@ -1297,7 +1515,8 @@ func (b *testValueBuilder) mapExpr(keyRef, valRef resolution.TypeRef) (string, e
 	if err != nil {
 		return "", err
 	}
-	if b.mode == modeZeroValue || b.mode == modeEmptyCollections {
+	if b.mode == modeZeroValue || b.mode == modeEmptyCollections ||
+		b.cutsToInvalid(valType, valRef) {
 		return mapType + "{}", nil
 	}
 	keyExpr, err := b.valueExpr(keyType, keyRef)
@@ -1315,25 +1534,14 @@ func (b *testValueBuilder) mapExpr(keyRef, valRef resolution.TypeRef) (string, e
 	return fmt.Sprintf("%s{%s}", mapType, entry), nil
 }
 
-func (b *testValueBuilder) resolveLeafPrim(
-	typ resolution.Type,
-) (string, string, error) {
-	return typemap.ResolveLeafPrimitive(typ, b.table, b.goTypeName)
-}
-
 func (b *testValueBuilder) goTypeName(typ resolution.Type) (string, error) {
 	if prim, ok := typ.Form.(resolution.PrimitiveForm); ok {
-		if prim.Name == "record" {
-			return recordGoType(b.imports), nil
-		}
-		goType, ok := typemap.PrimitiveGoType(prim.Name)
-		if !ok {
-			return "", errors.Newf("unsupported primitive: %s", prim.Name)
-		}
+		// The template imports uuid itself.
 		if typemap.IsUUID(prim.Name) {
 			b.needsUUID = true
+			return goPrimitives.Map(prim.Name).TargetType, nil
 		}
-		return goType, nil
+		return primitiveGoType(prim.Name, b.imports)
 	}
 	goName := naming.GetGoName(typ)
 	goPath := output.GetPath(typ, "go")

@@ -98,7 +98,8 @@ func (w benchWorkspace) createChannels(ctx context.Context) []channel.Key {
 			if parent != nil {
 				g.Parent = new(parent.ResourceID())
 			}
-			return g, groups.Create(ctx, &g)
+			err := groups.Create(ctx, &g)
+			return g, err
 		}
 		for a := range 10 {
 			top, err := create(fmt.Sprintf("area_%d", a), nil)
@@ -271,7 +272,7 @@ func benchSchematic(
 ) schematic.Schematic {
 	sch := schematic.Schematic{Name: fmt.Sprintf("schematic_%d", n), Project: &proj}
 	for i := range 100 {
-		var value schematic.ValueNodeConfig
+		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
 		value.Channel = take()
 		sch.Nodes = append(sch.Nodes, schematic.Node{
@@ -336,7 +337,7 @@ func benchTask(
 		}
 	}
 	return task.Task{
-		Rack: r,
+		Rack: new(r),
 		Name: fmt.Sprintf("read_%d", n),
 		Type: "labjack_read",
 		Config: msgpack.EncodedJSON{

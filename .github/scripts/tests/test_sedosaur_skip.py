@@ -7,12 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 
 import pytest
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env
 
 SCRIPT = Path(__file__).resolve().parents[1] / "sedosaur_skip.sh"
 BEFORE = "2026-11-07T20:07:30Z"
@@ -42,17 +41,16 @@ class Harness:
 
     def __init__(self, path: Path) -> None:
         self.gh = FakeGH(path)
-        self.env = {
-            **os.environ,
-            "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-            "PR": "7",
-            "HEAD_SHA": "head",
-            "KEY": "7:main",
-            "FORK": "false",
-            "REPEAT": "false",
-            "REPLAY": "false",
-        }
+        self.env = stub_env(
+            self.gh.bin_dir,
+            GITHUB_REPOSITORY="synnaxlabs/synnax",
+            PR="7",
+            HEAD_SHA="head",
+            KEY="7:main",
+            FORK="false",
+            REPEAT="false",
+            REPLAY="false",
+        )
         self.reviews()
 
     def reviews(self, *runs: dict[str, object]) -> None:

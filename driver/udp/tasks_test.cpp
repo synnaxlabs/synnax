@@ -187,7 +187,7 @@ TEST_F(UDPTasks, ReadKeepsDatagramsAfterTooLargeWrite) {
         bus::Sender::create(
             {{.icd = ic.key, .message = {.message = m.key, .bindings = {b}}}},
             {ic},
-            {{3, channel(3, x::telem::STRING_T, 0)}},
+            {{3, channel(3, x::telem::STRING_T)}},
             {},
             true
         )
@@ -199,7 +199,7 @@ TEST_F(UDPTasks, ReadKeepsDatagramsAfterTooLargeWrite) {
         "udp write",
         this->acquire(),
         std::move(sender),
-        3,
+        channel(3, x::telem::STRING_T),
         std::move(commands)
     );
     ASSERT_TRUE(this->writer->start("start", this->cancel));

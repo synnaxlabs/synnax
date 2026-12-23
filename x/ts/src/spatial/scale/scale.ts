@@ -90,10 +90,7 @@ const curriedInvert =
 
 const curriedClamp =
   <T extends numeric.Value>(bound: bounds.Bounds<T>): Operation<T> =>
-  (currScale, _, v) => {
-    v = bounds.clamp<T>(bound, v);
-    return [currScale, v];
-  };
+  (currScale, _, v) => [currScale, bounds.clamp<T>(bound, v)];
 
 /**
  * Transform implements a chain of operations that transform numeric values. A scale can
