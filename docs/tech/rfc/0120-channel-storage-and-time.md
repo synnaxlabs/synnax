@@ -1254,15 +1254,13 @@ new fields and no break):
    and the rule holds only for a segment spooled with index keys, so such a segment
    still drains its good frames.
 3. **Phases**: RFC 0113 Phase 7 built #6165's index-keyed records in `driver/spool`, and
-   item 2 except its part from Phase 50, which Phase 50 builds, and the spec that fills
-   the disk during a drain, which waits for a Core under test whose disk a spec can
-   fill: the drainer specs run on a Core in memory, and the fault file system of
-   `x/go/io/fs/testutil/fault` reaches only Go specs. Item 1 waits for the time groups
-   of Phase 30 and the group positions of Phase 31. Phase 31 here follows RFC 0113 Phase
-   7: it adds the fields of item 1 to #6165's records, fills them in the forwarder, and
-   drains them and an index-keyed segment, with a spec that spools a group with no index
-   and drains it, and one that spools on one release and drains on the next with no
-   loss.
+   item 2 except its part from Phase 50, which Phase 50 builds. The integration test
+   `driver/outage_disk_full` fills the disk during a drain. Item 1 waits for the time
+   groups of Phase 30 and the group positions of Phase 31. Phase 31 here follows RFC
+   0113 Phase 7: it adds the fields of item 1 to #6165's records, fills them in the
+   forwarder, and drains them and an index-keyed segment, with a spec that spools a
+   group with no index and drains it, and one that spools on one release and drains on
+   the next with no loss.
 4. **Calculations on a rack** (RFC 0113 §3.5): The Driver runs a calculation through a
    C++ twin of the join node, with the live rules of §4.7, built at Phase 55 in
    `arc/cpp/stl`, so a rack never pairs inputs of two clocks by position (hard rule 2).

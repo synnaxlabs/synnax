@@ -564,13 +564,6 @@ func timeOutput(
 	deps runtime.Dependencies,
 	output, clock channel.Key,
 ) runtime.Dependencies {
-	digests := slices.Clone(deps.ChannelDigests)
-	for i, d := range digests {
-		if d.Key == uint32(output) {
-			digests[i].Index = uint32(clock)
-		}
-	}
-	deps.ChannelDigests = digests
 	deps.Groups = []stlchannels.Group{
 		{Channels: []uint32{uint32(output)}, Clock: uint32(clock)},
 	}

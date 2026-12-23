@@ -199,9 +199,6 @@ func (db *testDB) openSyncing(
 
 // endGateFrame returns a frame of w with three samples of key from the second first.
 func endGateFrame(w *writer.Writer, key channel.Key, first int) frame.Frame {
-	stamps, values := endGateSeconds(first, 3)
-	return frame.NewMulti(
-		channel.Keys{w.Clocks[key], key},
-		[]telem.Series{stamps, values},
-	)
+	GinkgoHelper()
+	return clockedFrame(w, channel.Keys{key}, endGateSeconds(first, 3)...)
 }

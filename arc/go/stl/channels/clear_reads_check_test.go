@@ -33,11 +33,9 @@ var _ = Describe("ClearReads checks of the time that a late series needs", func(
 		sources      map[string]rnode.Node
 	)
 	st := telem.NewAlignment
-	// Channel 10 is on index 99, and channel 11 is on index 98.
-	digests := []channels.Digest{
-		{Key: 10, DataType: telem.Float32T, Index: 99},
-		{Key: 11, DataType: telem.Float32T, Index: 98},
-	}
+	// Channel 10 is on clock 99, and channel 11 is on clock 98. No group names a clock,
+	// as for a channel that the program only reads.
+	clocks := map[uint32]uint32{10: 99, 11: 98}
 	BeforeEach(func(ctx SpecContext) {
 		on := msgpack.EncodedJSON{"type": "on"}
 		g := graph.Graph{
@@ -52,7 +50,10 @@ var _ = Describe("ClearReads checks of the time that a late series needs", func(
 		}
 		inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 		Expect(diagnostics).To(HaveNoDiagnostics())
-		channelState = newState(digests)
+		channelState = newState([]channels.Digest{
+			{Key: 10, DataType: telem.Float32T},
+			{Key: 11, DataType: telem.Float32T},
+		})
 		progState = MustSucceed(rnode.New(inter))
 		factory := MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 		sources = make(map[string]rnode.Node, 2)
@@ -76,7 +77,7 @@ var _ = Describe("ClearReads checks of the time that a late series needs", func(
 		s.Alignment = a
 		fr := telem.Frame[uint32]{}
 		fr = fr.Append(key, s)
-		channelState.Ingest(clocked(digests, fr))
+		channelState.Ingest(clocked(clocks, fr))
 	}
 	expectFire := func(ctx SpecContext, node string, value float32, at telem.TimeStamp) {
 		GinkgoHelper()
@@ -93,11 +94,11 @@ var _ = Describe("ClearReads checks of the time that a late series needs", func(
 
 	It("Should keep a time series that holds a late series and more samples",
 		func(ctx SpecContext) {
-			// Index 99 stamps two samples, and channel 10 gets only the second.
+			// Clock 99 stamps two samples, and channel 10 gets only the second.
 			ingest(99, st(5, 0), telem.NewSeriesV[telem.TimeStamp](100, 200))
 			ingest(10, st(5, 1), telem.NewSeriesV[float32](2))
 			channelState.ClearReads()
-			// The index moves on before channel 10 does.
+			// The clock moves on before channel 10 does.
 			ingest(99, st(5, 2), telem.NewSeriesV[telem.TimeStamp](300))
 			channelState.ClearReads()
 			expectFire(ctx, "s0", 2, 200)
@@ -111,8 +112,9 @@ var _ = Describe("ClearReads checks of the time that a late series needs", func(
 			ingest(98, st(6, 0), telem.NewSeriesV[telem.TimeStamp](1000))
 			ingest(11, st(6, 0), telem.NewSeriesV[float32](2))
 			channelState.ClearReads()
-			// Each index moves on before its channel does. The newest series of each
-			// index holds the late series of the other clock.
+			// Each clock moves on before its channel does. The newest series of each
+			// clock
+			// has the alignment of the late series of the other clock.
 			ingest(99, st(6, 0), telem.NewSeriesV[telem.TimeStamp](200))
 			ingest(98, st(5, 0), telem.NewSeriesV[telem.TimeStamp](2000))
 			channelState.ClearReads()

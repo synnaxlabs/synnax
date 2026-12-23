@@ -181,15 +181,9 @@ var _ = Describe("Writer", func() {
 		)
 
 		It("Should fail on an output that stores its samples", func(ctx SpecContext) {
-			index := createChannel(ctx, channel.Channel{
-				Name:     "time",
-				DataType: telem.TimestampT,
-				IsIndex:  true,
-			})
 			stored := createChannel(ctx, channel.Channel{
-				Name:       "pressure",
-				DataType:   telem.Float32T,
-				LocalIndex: index.LocalKey,
+				Name:     "pressure",
+				DataType: telem.Float32T,
 			})
 			c := calculation.Calculation{Output: stored.Key(), Expression: "return 2"}
 			Expect(create(ctx, &c)).To(And(

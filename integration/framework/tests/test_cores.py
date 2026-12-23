@@ -191,6 +191,21 @@ class TestStartIsolated:
         finally:
             cores.stop([process])
 
+    def test_samples(self, binary: Path, tmp_path: Path) -> None:
+        """Should keep the samples in the given folder, and leave it after a stop."""
+        samples = tmp_path / "samples"
+        samples.mkdir()
+        process = cores.start_isolated(
+            binary=binary,
+            login=SynnaxConnection(),
+            log_path=tmp_path / "core.log",
+            samples=samples,
+        )
+        (process._data / "cesium" / "1.seg").touch()
+        cores.stop([process])
+        assert not process._data.exists()
+        assert (samples / "1.seg").exists()
+
     def test_not_ready(
         self, binary: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

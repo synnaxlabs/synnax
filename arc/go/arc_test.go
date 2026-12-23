@@ -1311,7 +1311,7 @@ var _ = Describe("Bool expression pipelines end-to-end runtime", func() {
 
 var _ = Describe("Cycle stamps end-to-end runtime", func() {
 	It(
-		"Should resume the clock above stamps forwarded into an index",
+		"Should resume the clock above stamps forwarded into a channel",
 		func(ctx SpecContext) {
 			resolver := channelSymbols(map[string]channelDef{
 				"x":   {types.F32(), 100},
@@ -1319,9 +1319,9 @@ var _ = Describe("Cycle stamps end-to-end runtime", func() {
 			})
 			h := newRuntimeHarness(ctx, `x -> out`, resolver,
 				channels.Digest{Key: 100, DataType: telem.Float32T},
-				channels.Digest{Key: 199, DataType: telem.TimestampT},
-				channels.Digest{Key: 200, DataType: telem.Float32T, Index: 199},
+				channels.Digest{Key: 200, DataType: telem.Float32T},
 			)
+			h.channelState.SetClock(200, 199)
 			defer h.Close(ctx)
 			stepped := 10 * telem.SecondTS
 			h.clock.Source = func() telem.TimeStamp { return stepped }

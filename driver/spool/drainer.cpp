@@ -297,9 +297,6 @@ std::pair<synnax::framer::Writer, x::errors::Error>
 Drainer::open_writer(const Header &header, const x::telem::Timestamp start) const {
     // The samples keep the types they were spooled in, which a channel edit since then
     // may have changed.
-    std::unordered_map<synnax::channel::Key, x::telem::DataType> types;
-    for (std::size_t i = 0; i < header.channels.size(); i++)
-        types.emplace(header.channels[i], header.data_types[i]);
     return this->cfg.client->telem.open_writer(
         {
             .channels = header.channels,
@@ -315,7 +312,7 @@ Drainer::open_writer(const Header &header, const x::telem::Timestamp start) cons
             .enable_auto_commit = false,
             .err_on_unauthorized = true,
             .time_groups = header.time_groups,
-            .data_types = std::move(types),
+            .data_types = types_of(header),
         },
         this->canceler
     );
@@ -323,64 +320,35 @@ Drainer::open_writer(const Header &header, const x::telem::Timestamp start) cons
 
 std::pair<std::vector<bool>, x::errors::Error> Drainer::stored_frames(
     const Header &header,
-    const Reader &reader,
     const std::vector<x::telem::Frame> &frames,
     const std::size_t from,
     const std::size_t to
 ) const {
-    std::vector<bool> stored(to - from, false);
-    // The first time of each group of each frame, with the channel to read it by.
-    std::vector<std::vector<std::pair<std::uint32_t, x::telem::Timestamp>>> times(
-        to - from
-    );
-    struct Read {
-        x::telem::DataType type;
-        x::telem::TimeRange bounds;
-        std::vector<x::telem::Timestamp> held;
-    };
-    std::map<std::uint32_t, Read> reads;
+    // The Core has no data on the channels that prune removed from header.
     const std::set<std::uint32_t> kept(header.channels.begin(), header.channels.end());
+    std::vector<std::vector<ChannelTime>> times;
+    times.reserve(to - from);
     for (std::size_t i = from; i < to; i++) {
-        const auto fr = frames[i].keep([&](const std::uint32_t key) {
-            return kept.contains(key);
+        auto &at = times.emplace_back(frame_times(frames[i]));
+        std::erase_if(at, [&kept](const ChannelTime &t) {
+            return !kept.contains(t.channel);
         });
-        if (fr.times == nullptr) continue;
-        for (const auto &t: *fr.times) {
-            if (t.series.empty()) continue;
-            const auto at = group_channel(fr, t.group);
-            if (!at) continue;
-            const auto channel = fr.channels->at(*at);
-            const x::telem::Timestamp first(t.series.at<std::int64_t>(0));
-            const auto end = first + x::telem::TimeSpan(1);
-            times[i - from].emplace_back(channel, first);
-            const auto [it, added] = reads.try_emplace(
+    }
+    return held_frames(
+        times,
+        [this, types = types_of(header)](
+            const std::uint32_t channel,
+            const x::telem::TimeRange bounds
+        ) {
+            return read_times(
+                this->cfg.client->telem,
                 channel,
-                Read{fr.series->at(*at).data_type(), {first, end}, {}}
+                types.at(channel),
+                bounds,
+                this->canceler
             );
-            if (added) continue;
-            auto &bounds = it->second.bounds;
-            bounds.start = std::min(bounds.start, first);
-            bounds.end = std::max(bounds.end, end);
         }
-    }
-    for (auto &[channel, read]: reads) {
-        auto [found, err] = read_times(
-            this->cfg.client->telem,
-            channel,
-            read.type,
-            read.bounds,
-            this->canceler
-        );
-        if (err) return {{}, err};
-        read.held = std::move(found);
-    }
-    for (std::size_t i = 0; i < times.size(); i++)
-        stored[i] = !times[i].empty() &&
-                    std::ranges::all_of(times[i], [&](const auto &channel_time) {
-                        const auto &[channel, t] = channel_time;
-                        return std::ranges::binary_search(reads.at(channel).held, t);
-                    });
-    return {std::move(stored), x::errors::NIL};
+    );
 }
 
 x::errors::Error Drainer::write_frames(
@@ -449,7 +417,6 @@ x::errors::Error Drainer::flush_each(
                 else {
                     const auto [held, read_err] = this->stored_frames(
                         header,
-                        reader,
                         frames,
                         i,
                         i + 1
@@ -502,7 +469,7 @@ x::errors::Error Drainer::flush_refused(
         return x::errors::NIL;
     };
     if (!err.matches(x::errors::OVERLAP)) return each();
-    auto read = this->stored_frames(header, reader, frames, 0, size);
+    auto read = this->stored_frames(header, frames, 0, size);
     if (read.second) {
         if (retries(read.second)) return read.second;
         return each();

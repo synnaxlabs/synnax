@@ -21,6 +21,8 @@ import (
 type IndexFact struct {
 	// Key is the key of the channel.
 	Key Key
+	// Name is the name of the channel.
+	Name string
 	// Index is the key of the index channel that timed the channel: its own key for an
 	// index channel, or 0 for none.
 	Index Key
@@ -61,6 +63,7 @@ func indexFacts(
 	return lo.SliceToMap(channels, func(c Channel) (Key, IndexFact) {
 		f := IndexFact{
 			Key:     c.Key(),
+			Name:    c.Name,
 			Index:   c.Index(),
 			IsIndex: c.IsIndex,
 			Virtual: c.Virtual,
@@ -72,8 +75,8 @@ func indexFacts(
 	}), nil
 }
 
-// ClearIndexFacts makes each channel of keys that tx holds one that was no index channel
-// and had none.
+// ClearIndexFacts makes each channel of keys that tx holds one that was no index
+// channel and had none.
 func ClearIndexFacts(ctx context.Context, tx gorp.Tx, keys Keys) error {
 	if len(keys) == 0 {
 		return nil
