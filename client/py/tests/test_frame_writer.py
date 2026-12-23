@@ -1231,7 +1231,7 @@ class TestAsyncWriter:
             await _write_one(w, data)
             assert (await w.commit_result()).authorized
             await w.set_authority(data.name, authority=100)
-            await w.set_authority({"time": 100})
+            await w.set_authority({data.name: 100})
 
     async def test_rejected_write(
         self, stored_channel: sy.Channel, client: sy.Synnax

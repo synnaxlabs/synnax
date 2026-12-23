@@ -138,13 +138,12 @@ class TestReader:
     def test_read_channels_timed(
         self,
         written: sy.Channel,
-        virtual_channel: sy.Channel,
         client: sy.Synnax,
         sent_untimed: list[list[int]],
     ) -> None:
         """Should send no untimed keys for a read of a list of channels"""
-        data_ch = written
-        client.read(sy.TimeRange.MAX, [data_ch.key, virtual_channel.key])
+        other = create_stored(client, sy.DataType.FLOAT64)
+        client.read(sy.TimeRange.MAX, [written.key, other.key])
         assert sent_untimed == [[]]
 
     def test_read_by_key(self, written: sy.Channel, client: sy.Synnax) -> None:

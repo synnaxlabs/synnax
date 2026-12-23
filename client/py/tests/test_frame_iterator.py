@@ -192,9 +192,11 @@ class TestIterator:
         data_ch = stored_channel
         other = create_stored(client, sy.DataType.FLOAT64)
         _write_ten(data_ch)
+        _write_ten(other)
         frame = client.read_latest([other.key, data_ch.name], n=3)
         assert isinstance(frame, sy.Frame)
         assert frame.channels == [other.key, data_ch.name]
+        assert np.array_equal(frame[other.key], np.array([8, 9, 10]))
         assert np.array_equal(frame[data_ch.name], np.array([8, 9, 10]))
 
     def test_read_latest_frame(
