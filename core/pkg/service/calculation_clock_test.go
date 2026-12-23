@@ -1161,15 +1161,10 @@ var _ = Describe("Calculation clock upgrade", func() {
 				}),
 			}}}},
 		}
-		var value schematic.ReadoutNodeConfig
-		value.SetDefaults()
-		value.Channel = sumTime.Key()
 		sch := schematic.Schematic{
 			Name:    "pid",
 			Project: &proj.Key,
-			Nodes: []schematic.Node{
-				{Key: "value", Config: schematic.NodeConfig{Variant: value}},
-			},
+			Nodes:   []schematic.Node{readoutNode(sumTime.Key())},
 		}
 		write(ctx, func(tx gorp.Tx) error {
 			if err := old.layer.Log.NewWriter(tx).Create(ctx, &lg); err != nil {
