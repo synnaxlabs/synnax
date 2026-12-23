@@ -35,6 +35,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/errors"
 	xsignal "github.com/synnaxlabs/x/signal"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -252,6 +253,12 @@ func GetCoreConfigFromViper(
 	cfg.taskPollInterval = durations[FlagTaskPollInterval]
 	cfg.taskShutdownTimeout = durations[FlagTaskShutdownTimeout]
 	cfg.taskWorkerCount = taskWorkerCount
+	// The default depends on the size of the disk, so only a set flag counts.
+	if viper.IsSet(FlagDiskReserve) {
+		cfg.diskReserve = new(
+			telem.Size(viper.GetInt64(FlagDiskReserve)) * telem.Megabyte,
+		)
+	}
 	cfg.oidcProviders = oidcProviders
 	return defaultCoreConfig().Override(cfg), nil
 }

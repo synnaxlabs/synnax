@@ -398,6 +398,21 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Entry("unauthorized", false),
 		)
 
+		It("Should say that a commit has unsaved writes", func(ctx SpecContext) {
+			serve(transport.FrameWriter, 1, framer.WriterResponse{
+				Command: framer.WriterCommandCommit,
+				Unsaved: true,
+			})
+			res := exchange(
+				MustSucceed(client.Exec(ctx)),
+				1,
+				&grpcframer.WriterRequest{
+					Command: int32(framer.WriterCommandCommit),
+				},
+			)[0]
+			Expect(res.Unsaved).To(BeTrue())
+		})
+
 		It("Should send the clocks of the open reply", func(ctx SpecContext) {
 			serve(transport.FrameWriter, 1, framer.WriterResponse{
 				Command: framer.WriterCommandOpen,

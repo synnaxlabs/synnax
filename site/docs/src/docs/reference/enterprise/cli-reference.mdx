@@ -321,6 +321,16 @@ start. It makes reads slower.
 
 </Field.Item>
 
+<Field.Item name="--disk-reserve" env="SYNNAX_DISK_RESERVE">
+
+The free disk space, in megabytes, at which the Core stops saving telemetry. Live values
+and control go on. Saving starts again on its own once the free space is 1.25 times this
+number. The default is 1000, or 5 % of the disk if the disk is smaller than 20 GB. `0`
+never stops saving, so the Core can fill the disk and shut down. See
+[When the disk is full](/reference/enterprise/troubleshooting#when-the-disk-is-full).
+
+</Field.Item>
+
 <Field.Item name="--stop-on-stdin-close" env="SYNNAX_STOP_ON_STDIN_CLOSE">
 
 Stops the Core when its standard input closes. A line `stop` on standard input always

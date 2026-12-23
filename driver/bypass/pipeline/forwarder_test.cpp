@@ -17,6 +17,7 @@
 #include <future>
 #include <map>
 #include <mutex>
+#include <numeric>
 #include <set>
 #include <sstream>
 #include <string>
@@ -186,6 +187,10 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
         /// only its own frames.
         const bool bounded;
         bool closed = false;
+        /// @brief true once a write since the last commit found the disk full.
+        bool unstored = false;
+        /// @brief the unstored of the last commit.
+        bool last_unsaved = false;
 
         void release() {
             if (this->closed) return;
@@ -237,6 +242,16 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
                 return x::errors::NIL;
             }
             const auto value = fr.at<float>(1, 0);
+            if (this->factory.disk_full) {
+                if (this->bounded) {
+                    this->factory.disk_full_writes++;
+                    return synnax::errors::DISK_FULL;
+                }
+                this->unstored = true;
+                this->factory.streamed.push_back(value);
+                this->factory.streamed_count++;
+                return x::errors::NIL;
+            }
             if (std::ranges::find(this->factory.values, value) !=
                 this->factory.values.end()) {
                 this->overlap = true;
@@ -272,8 +287,11 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
             this->factory.progressed.notify_all();
         }
 
+        [[nodiscard]] bool unsaved() const override { return this->last_unsaved; }
+
         [[nodiscard]] x::errors::Error commit() override {
             std::lock_guard lock(this->factory.mu);
+            this->last_unsaved = std::exchange(this->unstored, false);
             this->factory.commits++;
             if (!this->bounded) {
                 this->factory.live_commits++;
@@ -353,6 +371,13 @@ public:
     std::atomic<size_t> overlap_late = 0;
     /// @brief the writes that left out their frame for lack of control.
     std::atomic<size_t> refused = 0;
+    /// @brief makes live writers stream and not store each frame, and fails each write
+    /// of a synnax::framer::PersistOnly writer, as a Core with a full disk does.
+    std::atomic<bool> disk_full = false;
+    /// @brief the frames that live writers streamed while disk_full was set.
+    std::atomic<size_t> streamed_count = 0;
+    /// @brief the writes that failed for disk_full.
+    std::atomic<size_t> disk_full_writes = 0;
     /// @brief makes each commit of a synnax::framer::PersistOnly writer fail as a
     /// commit into a time range that another writer holds.
     std::atomic<bool> held_range = false;
@@ -439,6 +464,13 @@ public:
         return this->values;
     }
 
+    /// @returns the values of the frames that live writers streamed while disk_full was
+    /// set, in order.
+    std::vector<float> streamed_values() {
+        std::lock_guard lock(this->mu);
+        return this->streamed;
+    }
+
     /// @returns the start of the config of each writer that opened, in order, except
     /// for the synnax::framer::PersistOnly writers that persisted() records.
     std::vector<x::telem::Timestamp> starts() {
@@ -468,6 +500,7 @@ public:
 private:
     std::vector<float> values;
     std::vector<float> persisted;
+    std::vector<float> streamed;
     std::vector<x::telem::Timestamp> opened_persisted_starts;
     std::vector<x::telem::Timestamp> opened_starts;
     std::vector<std::vector<x::control::Authority>> opened_authorities;
@@ -3115,6 +3148,85 @@ TEST_F(ForwarderSpoolTest, WaitsForAnotherWriterThatHoldsTheRangeOfAnOutage) {
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->persisted_values(), (std::vector<float>{0, 1, 2}));
     ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should keep an outage while the disk of the Core is full, send live frames
+/// on the same writer in the meantime, and store the outage once the disk has room.
+TEST_F(ForwarderSpoolTest, KeepsAnOutageWhileTheDiskOfTheCoreIsFull) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->lose();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = this->budget,
+         .breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    for (int i = 0; i < 3; i++)
+        ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
+    ASSERT_AWAITED_SAME(this->budget->used(), 0);
+    server->disk_full = true;
+    server->allow(100000);
+    server->restore();
+    ASSERT_AWAITED_AT_LEAST(server->disk_full_writes.load(), 2);
+    ASSERT_NIL(forwarder.write(stamped(3)));
+    ASSERT_AWAITED_SAME(server->streamed_count.load(), 1);
+    const auto tries = server->disk_full_writes.load();
+    ASSERT_AWAITED_AT_LEAST(server->disk_full_writes.load(), tries + 2);
+    ASSERT_NIL(forwarder.write(stamped(4)));
+    ASSERT_AWAITED_SAME(server->streamed_count.load(), 2);
+    ASSERT_EQ(server->starts().size(), 1);
+    server->disk_full = false;
+    ASSERT_AWAITED_SAME(server->persisted_values().size(), 3);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->persisted_values(), (std::vector<float>{0, 1, 2}));
+    ASSERT_EQ(server->streamed_values(), (std::vector<float>{3, 4}));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+    ASSERT_TRUE(this->spool->segments().empty());
+}
+
+/// @brief it should keep the frames of a spill that the Core streams and does not
+/// store, because its disk is full, and store them once the disk has room.
+TEST_F(ForwarderSpoolTest, KeepsASpillThatTheCoreStreamsAndDoesNotStore) {
+    const auto server = std::make_shared<GatedFactory>();
+    server->disk_full = true;
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
+         .breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
+         .segment_header = segment_header()}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    constexpr int frames = 20;
+    ASSERT_NIL(forwarder.write(stamped(0)));
+    server->await_started(1);
+    for (int i = 1; i < frames; i++)
+        ASSERT_NIL(forwarder.write(stamped(static_cast<float>(i))));
+    server->allow(100000);
+    ASSERT_AWAITED_AT_LEAST(server->disk_full_writes.load(), 2);
+    std::vector<float> all(frames);
+    std::iota(all.begin(), all.end(), 0.0f);
+    ASSERT_EQ(server->streamed_values(), all);
+    ASSERT_NIL(forwarder.write(stamped(frames)));
+    ASSERT_AWAITED_SAME(server->streamed_count.load(), frames + 1);
+    server->disk_full = false;
+    ASSERT_TRUE(awaited(
+        [&] {
+            const auto values = server->persisted_values();
+            return !values.empty() && values.back() == frames - 1;
+        },
+        "the last frame of the spill"
+    ));
+    ASSERT_NIL(forwarder.close());
+    const auto stored = server->persisted_values();
+    ASSERT_GT(stored.size(), frames / 2);
+    ASSERT_EQ(stored, std::vector<float>(all.end() - stored.size(), all.end()));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+    ASSERT_TRUE(this->spool->segments().empty());
 }
 
 /// @brief it should drop only the frames of an outage that another writer holds once

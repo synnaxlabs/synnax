@@ -169,6 +169,7 @@ inline const x::errors::Error SPILL_SHARED("bypass.spill_shared", "");
 /// opens a new live writer that starts at the next frame it sends. Also a frame of that
 /// kind that the spool refused, after the live writer sent a frame, so the new live
 /// writer holds no time when the frame goes to the Core through a writer of its own.
+/// Also a spill that the Core streamed and did not store, because its disk is full.
 inline const x::errors::Error SPILL_BACKLOG("bypass.spill_backlog", "");
 
 /// @brief a backlog replay that sent its slice of frames and committed them, so the
@@ -1828,7 +1829,7 @@ class Forwarder {
         for (const auto group: groups_of(reader->header, fr)) {
             if (done.contains(group)) continue;
             auto err = writer.write(group_frame(reader->header, fr, group));
-            if (!err) err = writer.commit();
+            if (!err) err = commit_stored(writer);
             if (!err) {
                 done.insert(group);
                 continue;
@@ -2462,6 +2463,15 @@ class Forwarder {
         this->spool->share(key);
     }
 
+    /// @brief commits the replayed frames of writer.
+    /// @returns synnax::errors::DISK_FULL when the Core did not store one of them, so
+    /// the replay keeps them.
+    static x::errors::Error commit_stored(::driver::pipeline::Writer &writer) {
+        const auto err = writer.commit();
+        if (writer.unsaved()) return synnax::errors::DISK_FULL;
+        return err;
+    }
+
     /// @brief sends the frames of run to writer in order. Once commit_interval passes
     /// or commit_frames frames go out, and at the end of each segment, it commits on
     /// the Core, then stores the read offset, so a reader of the segment starts after
@@ -2514,7 +2524,7 @@ class Forwarder {
             // Commits the frames before offset at, so the marks of the segment can
             // move past them. Returns the error that ends the replay, if any.
             const auto confirm = [&](const std::uint64_t at) -> x::errors::Error {
-                if (const auto c_err = writer.commit()) {
+                if (const auto c_err = commit_stored(writer)) {
                     if (c_err.matches(HELD)) {
                         this->held_frames = std::max<size_t>(frames, 1);
                         reader.reset();
@@ -2659,7 +2669,7 @@ class Forwarder {
                         now - committed_at < this->commit_interval && now < deadline)
                         continue;
                 }
-                const auto c_err = writer.commit();
+                const auto c_err = commit_stored(writer);
                 if (c_err) {
                     if (c_err.matches(HELD)) {
                         this->held_frames = std::max<size_t>(frames, 1);
@@ -2804,6 +2814,8 @@ class Forwarder {
             if (!err) err = writer->commit();
             if (const auto c_err = writer->close(); !err) err = c_err;
         }
+        // The live writer goes on, and the Core reports the time that it did not store.
+        if (err.matches(synnax::errors::DISK_FULL)) return x::errors::NIL;
         if (!err.matches(x::errors::UNAUTHORIZED)) return err;
         std::lock_guard lock(this->mu);
         this->drops.uncontrolled += frames.size();
@@ -3073,7 +3085,8 @@ class Forwarder {
             this->backlog_at = now;
             return x::errors::NIL;
         }
-        if (err.matches(SPILL_UNREAD)) {
+        // The live writer goes on while the disk of the Core is full.
+        if (err.matches(SPILL_UNREAD) || err.matches(synnax::errors::DISK_FULL)) {
             this->backlog_at = now + this->backoff.base_interval.chrono();
             return x::errors::NIL;
         }
@@ -3302,7 +3315,8 @@ class Forwarder {
     /// @brief sends the frames of run to the live writer. When the spill thread stored
     /// a frame that lacks channels that the authority filter dropped, it commits the
     /// live writer, and gives the segments of run to the backlog writer, which sends
-    /// whole groups.
+    /// whole groups. It also gives them the segments that the Core streamed and did not
+    /// store, because its disk is full.
     /// @returns SPILL_BACKLOG then, so a new live writer opens after the frames of run.
     x::errors::Error replay_live(::driver::pipeline::Writer &writer, Spill &run) {
         this->end_spill(run);
@@ -3313,7 +3327,10 @@ class Forwarder {
             c_err && !c_err.matches(x::errors::UNAUTHORIZED))
             return c_err;
         this->confirm();
-        if (!run.dropped || run.keys.empty()) return this->replay(writer, run);
+        if (!run.dropped || run.keys.empty()) {
+            const auto err = this->replay(writer, run);
+            if (!err.matches(synnax::errors::DISK_FULL)) return err;
+        }
         this->hold(run.keys, run.end);
         run.keys.clear();
         return SPILL_BACKLOG;

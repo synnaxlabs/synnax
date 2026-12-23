@@ -373,6 +373,30 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 		})
 	})
 
+	Describe("Disk reserve", func() {
+		It(
+			"Should leave the reserve to the storage layer when the flag is unset",
+			func() {
+				viper.Set(start.FlagInsecure, true)
+				cfg := MustSucceed(
+					start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+				)
+				Expect(cfg.Validate()).
+					ToNot(MatchError(ContainSubstring("disk_reserve")))
+			},
+		)
+
+		It("Should reject a negative reserve", func() {
+			viper.Set(start.FlagInsecure, true)
+			viper.Set(start.FlagDiskReserve, -1)
+			cfg := MustSucceed(
+				start.GetCoreConfigFromViper(alamos.Instrumentation{}, ""),
+			)
+			Expect(cfg.Validate()).
+				To(MatchError(ContainSubstring("disk_reserve: must not be negative")))
+		})
+	})
+
 	Describe("API key maximum lifetime", func() {
 		It("Should accept no limit when the flag is unset", func() {
 			viper.Set(start.FlagInsecure, true)

@@ -490,7 +490,10 @@ type WriterResponse struct {
 	Clocks []uint32 `protobuf:"varint,7,rep,packed,name=clocks,proto3" json:"clocks,omitempty"`
 	// late holds, for a writer with skips_late, the samples that a write did not stream
 	// for their time. A clock can have more than one entry.
-	Late          []*LateSamples `protobuf:"bytes,8,rep,name=late,proto3" json:"late,omitempty"`
+	Late []*LateSamples `protobuf:"bytes,8,rep,name=late,proto3" json:"late,omitempty"`
+	// unsaved is true in the reply to a commit when a write since the last commit streamed
+	// and was not saved, since the disk was full. Each such write is reported once.
+	Unsaved       bool `protobuf:"varint,9,opt,name=unsaved,proto3" json:"unsaved,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -572,6 +575,13 @@ func (x *WriterResponse) GetLate() []*LateSamples {
 		return x.Late
 	}
 	return nil
+}
+
+func (x *WriterResponse) GetUnsaved() bool {
+	if x != nil {
+		return x.Unsaved
+	}
+	return false
 }
 
 // LateSamples describes samples of one clock that a write did not stream for their time.
@@ -876,7 +886,7 @@ const file_core_pkg_transport_grpc_framer_framer_proto_rawDesc = "" +
 	"\acommand\x18\x01 \x01(\x05R\acommand\x121\n" +
 	"\x06config\x18\x02 \x01(\v2\x19.grpc.framer.WriterConfigR\x06config\x12'\n" +
 	"\x05frame\x18\x03 \x01(\v2\x11.x.telem.pb.FrameR\x05frame\x12\x16\n" +
-	"\x06buffer\x18\x04 \x01(\fR\x06buffer\"\xe9\x01\n" +
+	"\x06buffer\x18\x04 \x01(\fR\x06buffer\"\x83\x02\n" +
 	"\x0eWriterResponse\x12\x18\n" +
 	"\acommand\x18\x01 \x01(\x05R\acommand\x12\x18\n" +
 	"\acounter\x18\x03 \x01(\x05R\acounter\x12'\n" +
@@ -884,7 +894,8 @@ const file_core_pkg_transport_grpc_framer_framer_proto_rawDesc = "" +
 	"\x03end\x18\x05 \x01(\x03R\x03end\x12\"\n" +
 	"\funauthorized\x18\x06 \x01(\bR\funauthorized\x12\x16\n" +
 	"\x06clocks\x18\a \x03(\rR\x06clocks\x12,\n" +
-	"\x04late\x18\b \x03(\v2\x18.grpc.framer.LateSamplesR\x04late\"\x95\x01\n" +
+	"\x04late\x18\b \x03(\v2\x18.grpc.framer.LateSamplesR\x04late\x12\x18\n" +
+	"\aunsaved\x18\t \x01(\bR\aunsaved\"\x95\x01\n" +
 	"\vLateSamples\x12\x14\n" +
 	"\x05clock\x18\x01 \x01(\rR\x05clock\x12\x12\n" +
 	"\x04keys\x18\x02 \x03(\rR\x04keys\x12\x18\n" +

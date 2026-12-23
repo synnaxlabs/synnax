@@ -1,0 +1,271 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package storage
+
+import (
+	"context"
+	"fmt"
+	"sync/atomic"
+	"time"
+
+	"github.com/cockroachdb/pebble/v2/vfs"
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
+	xtime "github.com/synnaxlabs/x/time"
+	"go.uber.org/zap"
+)
+
+var (
+	// ErrDiskFull is the error of a write that found no room for telemetry. The write
+	// stored and streamed nothing. LayerConfig.ErrorHandler gets it in a DiskFullError
+	// when saving stops, and LayerConfig.ClearHandler when saving starts again.
+	ErrDiskFull = errors.New("the disk is full: no space left on device")
+	// ErrDiskLow marks a disk that fills soon. LayerConfig.ErrorHandler gets it in a
+	// DiskLowError, and LayerConfig.ClearHandler when the disk has room again.
+	ErrDiskLow = errors.New("the disk is almost full")
+)
+
+// DiskFullError reports that the disk has no room for telemetry. It wraps ErrDiskFull.
+type DiskFullError struct {
+	// Since is the time at which saving stopped, or the start of the Core if the disk
+	// was full then.
+	Since telem.TimeStamp
+}
+
+func (e DiskFullError) Error() string {
+	return fmt.Sprintf("%s since %s", ErrDiskFull, e.Since)
+}
+
+func (DiskFullError) Unwrap() error { return ErrDiskFull }
+
+// DiskLowError reports that the disk fills soon. It wraps ErrDiskLow.
+type DiskLowError struct {
+	// Days is the number of whole days until the disk is full at the current rate.
+	Days int
+}
+
+func (e DiskLowError) Error() string {
+	return fmt.Sprintf("%s: %d days left at the current rate", ErrDiskLow, e.Days)
+}
+
+func (DiskLowError) Unwrap() error { return ErrDiskLow }
+
+const diskFullType = "sy.storage.full"
+
+// ErrorProvider encodes and decodes ErrDiskFull for an errors.Codec, so a client can
+// tell a write to try again later from a write that can never pass.
+func ErrorProvider() errors.Provider {
+	return errors.Provider{
+		Encode: func(_ *errors.Codec, err error) (errors.Payload, bool) {
+			if !errors.CheapIs(err, ErrDiskFull) {
+				return errors.Payload{}, false
+			}
+			return errors.Payload{
+				Type: diskFullType,
+				Data: err.Error(),
+			}, true
+		},
+		Decode: func(_ *errors.Codec, p errors.Payload) (error, bool) {
+			if p.Type != diskFullType {
+				return nil, false
+			}
+			return decodedDiskFull{msg: p.Data}, true
+		},
+	}
+}
+
+// decodedDiskFull is an ErrDiskFull that keeps the message of the encoded error.
+type decodedDiskFull struct{ msg string }
+
+func (e decodedDiskFull) Error() string { return e.msg }
+
+func (decodedDiskFull) Unwrap() error { return ErrDiskFull }
+
+const (
+	// maxDiskReserve and diskReserveShare set the default reserve: the smaller of 1 GB
+	// and 1/20 of the disk.
+	maxDiskReserve   = 1_000_000_000
+	diskReserveShare = 20
+	diskReadInterval = time.Second
+	// diskReportInterval is the time between two reports of a disk that stays full, so
+	// a status that a person deletes comes back.
+	diskReportInterval = time.Minute
+	// diskRateInterval is the time between the readings that give the rate, and
+	// diskRateReadings is how many of them count.
+	diskRateInterval = time.Hour
+	diskRateReadings = 24
+	diskLowDays      = 7
+)
+
+// diskReading is the free space at a time.
+type diskReading struct {
+	at   time.Time
+	free uint64
+}
+
+// disk watches the free space of the disk that holds the telemetry.
+type disk struct {
+	ins     alamos.Instrumentation
+	fs      vfs.FS
+	dir     string
+	clock   xtime.Clock
+	reserve uint64
+	onError func(error)
+	onClear func(error)
+	// changes counts the times that the disk became full or got room again. It is odd
+	// while the disk is full.
+	changes  atomic.Uint64
+	since    time.Time
+	reported time.Time
+	// readings holds the reading of each of the last hours, the oldest first.
+	readings []diskReading
+	// lowDays is the DiskLowError.Days of the last report, or -1 for none.
+	lowDays int
+	failed  bool
+}
+
+// openDisk returns a watch of the disk that holds dir, after its first reading. It
+// returns nil when the reserve is zero, and for a file system that has no disk.
+func openDisk(cfg LayerConfig, fs vfs.FS, dir string) *disk {
+	if *cfg.InMemory || (cfg.DiskReserve != nil && *cfg.DiskReserve == 0) {
+		return nil
+	}
+	usage, err := fs.GetDiskUsage(dir)
+	if err != nil {
+		cfg.L.Warn("cannot read the free space of the disk, so the Core does not stop "+
+			"saving before the disk is full", zap.Error(err))
+		return nil
+	}
+	d := &disk{
+		ins:     cfg.Instrumentation,
+		fs:      fs,
+		dir:     dir,
+		clock:   cfg.Clock,
+		reserve: min(maxDiskReserve, usage.TotalBytes/diskReserveShare),
+		onError: cfg.ErrorHandler,
+		onClear: cfg.ClearHandler,
+		lowDays: -1,
+	}
+	if cfg.DiskReserve != nil {
+		d.reserve = uint64(*cfg.DiskReserve)
+	}
+	if d.clock == nil {
+		d.clock = xtime.Real
+	}
+	if d.onError == nil {
+		d.onError = func(err error) { d.ins.L.Error("storage fault", zap.Error(err)) }
+	}
+	if d.onClear == nil {
+		d.onClear = func(error) {}
+	}
+	d.update(usage.AvailBytes)
+	return d
+}
+
+// state returns true while the disk is full, and how many times it became full.
+func (d *disk) state() (full bool, times uint64) {
+	if d == nil {
+		return false, 0
+	}
+	changes := d.changes.Load()
+	return changes%2 == 1, (changes + 1) / 2
+}
+
+// run reads the free space on an interval until ctx ends.
+func (d *disk) run(ctx context.Context) error {
+	due := make(chan struct{}, 1)
+	for {
+		timer := d.clock.RunAt(
+			d.clock.Now().Add(diskReadInterval),
+			func() { due <- struct{}{} },
+		)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil
+		case <-due:
+		}
+		usage, err := d.fs.GetDiskUsage(d.dir)
+		if err != nil {
+			// The last state stays: one failed read does not tell that room came or
+			// went.
+			if !d.failed {
+				d.ins.L.Error(
+					"failed to read the free space of the disk",
+					zap.Error(err),
+				)
+			}
+			d.failed = true
+			continue
+		}
+		d.failed = false
+		d.update(usage.AvailBytes)
+	}
+}
+
+// update applies a reading of the free space.
+func (d *disk) update(free uint64) {
+	now := d.clock.Now()
+	full, _ := d.state()
+	switch {
+	case !full && free <= d.reserve:
+		d.since, d.reported = now, now
+		d.changes.Add(1)
+		d.clearLow()
+		d.onError(DiskFullError{Since: telem.NewTimeStamp(now)})
+	// The extra quarter keeps a disk at the reserve from switching on each reading.
+	case full && free > d.reserve+d.reserve/4:
+		d.readings = nil
+		d.changes.Add(1)
+		d.onClear(ErrDiskFull)
+	case full && now.Sub(d.reported) >= diskReportInterval:
+		d.reported = now
+		d.onError(DiskFullError{Since: telem.NewTimeStamp(d.since)})
+	case !full:
+		d.updateRate(diskReading{at: now, free: free})
+	}
+}
+
+// updateRate reports a disk that fills soon at the rate of the last hours.
+func (d *disk) updateRate(r diskReading) {
+	last := len(d.readings) - 1
+	if last >= 0 && r.at.Sub(d.readings[last].at) < diskRateInterval {
+		return
+	}
+	d.readings = append(d.readings, r)
+	if len(d.readings) > diskRateReadings+1 {
+		d.readings = d.readings[1:]
+	}
+	oldest := d.readings[0]
+	if len(d.readings) < 2 || oldest.free <= r.free {
+		d.clearLow()
+		return
+	}
+	rate := float64(oldest.free-r.free) / r.at.Sub(oldest.at).Hours()
+	days := int(float64(r.free-d.reserve) / rate / 24)
+	switch {
+	case days < diskLowDays || (d.lowDays >= 0 && days == diskLowDays):
+		if days != d.lowDays {
+			d.lowDays = days
+			d.onError(DiskLowError{Days: days})
+		}
+	default:
+		d.clearLow()
+	}
+}
+
+func (d *disk) clearLow() {
+	if d.lowDays < 0 {
+		return
+	}
+	d.lowDays = -1
+	d.onClear(ErrDiskLow)
+}

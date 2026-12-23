@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/fault"
@@ -95,6 +96,7 @@ var _ = Describe("NewErrorCodec", func() {
 		Entry("invalid license", license.ErrInvalid, "sy.license.invalid"),
 		Entry("license edition", license.ErrEdition, "sy.license.edition"),
 		Entry("license fingerprint", license.ErrFingerprint, "sy.license.fingerprint"),
+		Entry("disk full", storage.ErrDiskFull, "sy.storage.full"),
 		Entry("too many channels", license.ErrTooMany, "sy.license.too_many"),
 	)
 	DescribeTable(

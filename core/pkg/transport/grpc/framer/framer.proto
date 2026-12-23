@@ -107,6 +107,9 @@ message WriterResponse {
   // late holds, for a writer with skips_late, the samples that a write did not stream
   // for their time. A clock can have more than one entry.
   repeated LateSamples late = 8;
+  // unsaved is true in the reply to a commit when a write since the last commit streamed
+  // and was not saved, since the disk was full. Each such write is reported once.
+  bool unsaved = 9;
 }
 
 // LateSamples describes samples of one clock that a write did not stream for their time.

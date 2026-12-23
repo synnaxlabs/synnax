@@ -13,7 +13,6 @@ import (
 	"cmp"
 	"context"
 	"iter"
-	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -299,8 +298,10 @@ func (db *DB) openLogWriters(
 			cfg.Clock, cfg.Channels = g.Clock, lo.Uniq(
 				append([]ChannelKey{g.Clock}, g.Keys...),
 			)
-			cfg.Types = maps.Clone(cfg.Types)
-			cfg.Types[g.Clock] = telem.TimestampT
+			cfg.Types = lo.Assign(
+				cfg.Types,
+				map[ChannelKey]telem.DataType{g.Clock: telem.TimestampT},
+			)
 		}
 		var err error
 		// A writer whose open picks its clock writes the stamps of that clock.

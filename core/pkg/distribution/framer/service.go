@@ -49,6 +49,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	TS *cesium.DB
+	// DiskFull is writer.ServiceConfig.DiskFull.
+	//
+	// [OPTIONAL] - Defaults to a disk that is never full.
+	DiskFull func() (full bool, times uint64)
 	// ErrorHandler gets the cesium.ErrSamplesDropped errors of each writer that closes
 	// after its client is gone, so no caller gets them. It must not block.
 	//
@@ -73,6 +77,7 @@ func (c ServiceConfig) Validate() error {
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.TS = override.Nil(c.TS, other.TS)
+	c.DiskFull = override.Nil(c.DiskFull, other.DiskFull)
 	c.ErrorHandler = override.Nil(c.ErrorHandler, other.ErrorHandler)
 	return c
 }
@@ -109,6 +114,7 @@ func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 		TS:              cfg.TS,
 		Writes:          writes,
 		RelayStopped:    s.relay.Stopped(),
+		DiskFull:        cfg.DiskFull,
 		ErrorHandler:    cfg.ErrorHandler,
 	}); err != nil {
 		return nil, err

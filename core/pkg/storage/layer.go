@@ -175,6 +175,12 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	UpdateDisabled *bool
+	// DiskReserve is the free space of the disk of the time-series engine at which
+	// saving stops. It starts again at 1.25 times the reserve. Zero never stops it.
+	//
+	// [OPTIONAL] - Defaults to the smaller of 1 GB and 5 % of the disk. A Layer with
+	// InMemory true never stops saving.
+	DiskReserve *telem.Size
 	// GorpWaitWarning is the wait for a lock, a commit delivery, or the start of the
 	// index populates past which the key-value layer logs a warning. It must not be
 	// negative.
@@ -235,6 +241,7 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 		other.UpdateBackupDisabled,
 	)
 	cfg.UpdateDisabled = override.Nil(cfg.UpdateDisabled, other.UpdateDisabled)
+	cfg.DiskReserve = override.Nil(cfg.DiskReserve, other.DiskReserve)
 	cfg.ErrorHandler = override.Nil(cfg.ErrorHandler, other.ErrorHandler)
 	cfg.ClearHandler = override.Nil(cfg.ClearHandler, other.ClearHandler)
 	cfg.GorpWaitWarning = override.Numeric(cfg.GorpWaitWarning, other.GorpWaitWarning)
@@ -262,6 +269,11 @@ func (cfg LayerConfig) Validate() error {
 	)
 	v.Ternary("permissions", cfg.Perm == 0, "insufficient permission bits on directory")
 	v.Ternary("gorp_wait_warning", cfg.GorpWaitWarning < 0, "must not be negative")
+	v.Ternary(
+		"disk_reserve",
+		cfg.DiskReserve != nil && *cfg.DiskReserve < 0,
+		"must not be negative",
+	)
 	v.Ternaryf(
 		"version",
 		!*cfg.InMemory && !version.IsDev(cfg.Version) && !version.Valid(cfg.Version),
@@ -303,6 +315,8 @@ type Layer struct {
 	// none. The caller commits it before the Core serves clients. If the Core fails
 	// before that, the caller closes the Layer, then undoes the update.
 	Update *Update
+	// disk is nil when nothing watches the free space.
+	disk *disk
 	// closer closes everything but TS, which closes first.
 	closer xio.MultiCloser
 }
@@ -435,6 +449,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	// Neither store syncs the path to the storage directory, nor Cesium's entry in it.
 	syncStorageDir(cfg, tsFS)
 	l.Update = update
+	l.disk = openDisk(cfg, kvFS, path.Join(cfg.Dirname, cesiumDir))
 	return l, nil
 }
 
@@ -446,8 +461,16 @@ func (s *Layer) Run(ctx context.Context) error {
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error { return s.TS.Run(ctx) })
 	g.Go(func() error { return s.Gorp.Run(ctx) })
+	if s.disk != nil {
+		g.Go(func() error { return s.disk.run(ctx) })
+	}
 	return g.Wait()
 }
+
+// DiskFull reports whether the disk has no room for telemetry, and how many times it
+// became full since OpenLayer. The first reading comes in OpenLayer, and the later ones
+// while Run runs. It never blocks and is safe for concurrent use.
+func (s *Layer) DiskFull() (full bool, times uint64) { return s.disk.state() }
 
 // Close closes the Layer, releasing the lock on the storage directory. Close
 // must be called when the Layer is no longer in use, and after Run returns. The caller

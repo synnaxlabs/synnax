@@ -300,12 +300,6 @@ func (c Config) Override(other Config) Config {
 	return c
 }
 
-// ErrDiskFull is the error of a write that a full disk refused. The write stored and
-// streamed nothing. A writer that streams gets it only with Config.TimeOf set, also
-// after the disk has room again, since samples that the disk refused leave no stamps to
-// place later samples on.
-var ErrDiskFull = errors.New("the disk is full: no space left on device")
-
 // ServiceConfig is the configuration for opening a Writer Service.
 type ServiceConfig struct {
 	// Writes is where writers send every frame they write, for the relay to stream.
@@ -322,7 +316,9 @@ type ServiceConfig struct {
 	TS *cesium.DB
 	// DiskFull reports whether the disk has no room for samples, and how often it ran
 	// out of room. While it is full, a write that streams stores nothing, and any other
-	// write fails with ErrDiskFull. Each write calls it, so it must not block.
+	// write fails with storage.ErrDiskFull. So does each write of a writer with
+	// Config.TimeOf set from then on, since samples that the disk refused leave no
+	// stamps to place later samples on. Each write calls it, so it must not block.
 	//
 	// [OPTIONAL] - Defaults to a disk that is never full.
 	DiskFull func() (full bool, times uint64)

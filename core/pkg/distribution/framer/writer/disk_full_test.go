@@ -10,6 +10,8 @@
 package writer_test
 
 import (
+	"slices"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -19,8 +21,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -118,6 +124,71 @@ var _ = Describe("Writes on a full disk", func() {
 		Entry("with explicit commits", false),
 	)
 
+	DescribeTable("Should say at the next commit alone that a write was not saved",
+		func(ctx SpecContext, withVirtual bool) {
+			cfg := controlConfig("task", 200, keys...)
+			if withVirtual {
+				virtual := GenerateChannelKey()
+				Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
+					Key:      virtual,
+					Virtual:  true,
+					DataType: telem.Int64T,
+				})).To(Succeed())
+				cfg.Keys = append(slices.Clone(keys), channel.Key(virtual))
+			}
+			w, clocks := MustSucceed2(db.svc.NewTimedStream(ctx, cfg))
+			sCtx, cancel := signal.Isolated()
+			DeferCleanup(cancel)
+			in, out := confluencetestutil.Attach(w, 1)
+			w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			exec := func(req writer.Request) writer.Response {
+				GinkgoHelper()
+				in.Inlet() <- req
+				res := receive(ctx, out.Outlet())
+				Expect(res.Err).ToNot(HaveOccurred())
+				Expect(res.Authorized).To(BeTrue())
+				return res
+			}
+			for second := telem.TimeStamp(10); second < 16; second++ {
+				db.setFull(second == 12 || second == 13)
+				Expect(exec(writer.Request{
+					Command: writer.CommandWrite,
+					Frame: frame.NewMulti(
+						channel.Keys{clocks[keys[0]], keys[0], keys[1]},
+						[]telem.Series{
+							telem.NewSeriesSecondsTSV(second),
+							telem.NewSeriesV(int64(second)),
+							telem.NewSeriesV(int64(second)),
+						},
+					),
+				}).Unsaved).To(BeFalse())
+				streamed(ctx)
+				if second%2 == 0 {
+					continue
+				}
+				Expect(exec(writer.Request{Command: writer.CommandCommit}).Unsaved).
+					To(Equal(second == 13))
+			}
+			in.Close()
+			Expect(sCtx.Wait()).To(Succeed())
+			Expect(stored(ctx)).To(Equal([]int64{10, 11, 14, 15}))
+		},
+		Entry("of stored channels", false),
+		Entry("of stored and virtual channels", true),
+	)
+
+	It("Should store the samples that no commit covers when the disk fills", func(
+		ctx SpecContext,
+	) {
+		w := open(ctx, "task", 200, false)
+		Expect(write(w, 10)).To(BeTrue())
+		db.setFull(true)
+		Expect(write(w, 11)).To(BeTrue())
+		MustSucceed2(w.Commit())
+		db.setFull(false)
+		Expect(stored(ctx)).To(Equal([]int64{10}))
+	})
+
 	It("Should hand control to another writer while the disk is full, which stores "+
 		"once the disk has room", func(ctx SpecContext) {
 		first := open(ctx, "first", 200, true)
@@ -167,8 +238,8 @@ var _ = Describe("Writes on a full disk", func() {
 			w := MustSucceed(db.svc.Open(ctx, cfg))
 			Expect(w.Write(frame.NewUnary(
 				channel.Key(derived), telem.NewSeriesV[int64](10),
-			))).Error().To(MatchError(writer.ErrDiskFull))
-			Expect(w.Close()).To(MatchError(writer.ErrDiskFull))
+			))).Error().To(MatchError(storage.ErrDiskFull))
+			Expect(w.Close()).To(MatchError(storage.ErrDiskFull))
 		})
 
 	It("Should refuse a write that only stores until the disk has room",
@@ -183,8 +254,8 @@ var _ = Describe("Writes on a full disk", func() {
 				keys,
 				telem.NewSeriesV[int64](10),
 				telem.NewSeriesV[int64](10),
-			))).Error().To(MatchError(writer.ErrDiskFull))
-			Expect(refused.Close()).To(MatchError(writer.ErrDiskFull))
+			))).Error().To(MatchError(storage.ErrDiskFull))
+			Expect(refused.Close()).To(MatchError(storage.ErrDiskFull))
 			db.setFull(false)
 			Expect(write(MustOpen(db.svc.Open(ctx, cfg)), 10)).To(BeTrue())
 			Expect(stored(ctx)).To(Equal([]int64{10}))
@@ -222,8 +293,8 @@ var _ = Describe("Writes on a full disk", func() {
 			}
 			closed := d.Close()
 			values := db.values(ctx, telem.TimeRangeMax, derived)
-			Expect(failed).To(MatchError(writer.ErrDiskFull))
-			Expect(closed).To(MatchError(writer.ErrDiskFull))
+			Expect(failed).To(MatchError(storage.ErrDiskFull))
+			Expect(closed).To(MatchError(storage.ErrDiskFull))
 			Expect(db.stamps(ctx, derived)).To(Equal(lo.Map(
 				values,
 				func(v int64, _ int) telem.TimeStamp {

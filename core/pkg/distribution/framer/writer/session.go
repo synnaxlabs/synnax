@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -356,6 +357,7 @@ func (s *session) writeClocks(
 	if err := s.checkDisk(ctx); err != nil {
 		return st, false, err
 	}
+	s.unsaved = s.unsaved || s.live
 	write := s.writeClock
 	if s.w != nil && !s.live {
 		write = s.writeShared
@@ -395,7 +397,7 @@ func (s *session) checkDisk(ctx context.Context) error {
 	}
 	refuses := !s.mode.stream() || s.timeOf != 0
 	if (full && refuses) || (s.timeOf != 0 && times != s.fullTimes) {
-		return ErrDiskFull
+		return storage.ErrDiskFull
 	}
 	if !full || s.live {
 		s.live = full

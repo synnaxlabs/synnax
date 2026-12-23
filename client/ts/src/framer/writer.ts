@@ -162,6 +162,7 @@ const resZ = z.object({
   end: TimeStamp.z,
   err: errors.payloadZ.optional(),
   authorized: z.boolean(),
+  unsaved: z.boolean().default(false),
   // The keys that the time of the channels is under, in the reply to an open.
   clocks: channel.keyZ.array().nullish(),
 });
@@ -179,6 +180,12 @@ export interface CommitResult {
    * commit only. The writer stays open so that it can regain control.
    */
   authorized: boolean;
+  /**
+   * True if the Core streamed a write since the last commit and did not save it,
+   * because its disk was full. Each such write is reported at one commit only. The
+   * writer saves again once the disk has room.
+   */
+  unsaved: boolean;
 }
 
 const authorityParamsZ = z
@@ -395,8 +402,10 @@ export class Writer {
    */
   async commitResult(): Promise<CommitResult> {
     if (this.endErr != null) throw this.endErr;
-    const { end, authorized } = await this.execute({ command: WriterCommand.Commit });
-    return { end, authorized };
+    const { end, authorized, unsaved } = await this.execute({
+      command: WriterCommand.Commit,
+    });
+    return { end, authorized, unsaved };
   }
 
   /**

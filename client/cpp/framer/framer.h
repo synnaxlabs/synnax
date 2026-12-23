@@ -639,6 +639,9 @@ struct CommitResult {
     /// @brief false if this commit lacked control of a channel, or if a write since the
     /// last reported commit was refused. Each refusal is reported once.
     bool authorized = false;
+    /// @brief true if the Core streamed a write since the last commit and did not save
+    /// it, because its disk was full. Each such write is reported once.
+    bool unsaved = false;
 
     /// @brief parses a commit result from a writer response. A response from a Core
     /// that does not send the unauthorized field reads as authorized.
