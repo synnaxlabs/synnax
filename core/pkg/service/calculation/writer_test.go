@@ -749,13 +749,13 @@ var _ = Describe("Writer", func() {
 			})
 			for _, stamps := range stretches {
 				w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
-					Keys:           channel.Keys{index.Key(), data.Key()},
+					Keys:           channel.Keys{data.Key()},
 					Start:          stamps[0],
 					Sync:           new(true),
 					ControlSubject: control.Subject{Name: "primary"},
 				}))
 				Expect(w.Write(frame.NewMulti(
-					channel.Keys{index.Key(), data.Key()},
+					channel.Keys{w.Clocks[data.Key()], data.Key()},
 					[]telem.Series{
 						telem.NewSeriesV(stamps...),
 						telem.MakeSeries(telem.Float32T, len(stamps)),

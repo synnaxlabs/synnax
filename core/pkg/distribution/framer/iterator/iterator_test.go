@@ -239,10 +239,13 @@ var _ = Describe("ClockGroups", func() {
 	) *writer.Writer {
 		GinkgoHelper()
 		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           keys,
-			Start:          start,
-			Sync:           new(true),
-			ControlSubject: control.Subject{Key: keys[0].String()},
+			Keys:  keys,
+			Start: start,
+			Sync:  new(true),
+			ControlSubject: control.Subject{
+				Key:  keys[0].String(),
+				Name: keys[0].String(),
+			},
 		}))
 		all, series := channel.Keys{w.Clocks[keys[0]]}, []telem.Series{
 			telem.NewSeriesV(start),
