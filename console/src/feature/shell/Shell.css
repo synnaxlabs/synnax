@@ -65,9 +65,7 @@
     max-height: calc(100vh - 16rem);
     overflow: hidden;
     border-radius: var(--pluto-border-radius-huge);
-    transition:
-        width 0.25s ease,
-        height 0.25s ease;
+    transition: width 0.25s ease;
 }
 
 /* Clears the islands: their 2rem inset and 6rem height. */
