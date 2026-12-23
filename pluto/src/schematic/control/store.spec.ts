@@ -1,0 +1,216 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { color, control } from "@synnaxlabs/x";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { type Config, EMPTY, Store } from "@/schematic/control/store";
+import type { control as aetherControl } from "@/telem/control/aether";
+
+const SELF = "schematic";
+const ORANGE = color.construct("#E9A23B");
+const CONFIG: Config = { self: SELF, authority: 1, picked: {} };
+
+const held = (
+  resource: number,
+  key: string,
+  authority = 100,
+  subject: Partial<aetherControl.ColoredState["subject"]> = {},
+): aetherControl.ColoredState => ({
+  resource,
+  authority,
+  subject: { key, name: key, group: 0, person: false, ...subject },
+  subjectColor: ORANGE,
+});
+
+describe("schematic/control/Store", () => {
+  let store: Store;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    store = new Store();
+    store.register("valve", { name: "XV-2", channels: [1] });
+    store.register("pump", { name: "P-10", channels: [2, 3] });
+    store.update(CONFIG, []);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  describe("holder", () => {
+    it("should show an automation with its name and color", () => {
+      store.update(CONFIG, [held(1, "purge")]);
+      expect(store.get("valve").holder).toEqual({
+        key: "purge",
+        name: "purge",
+        person: false,
+        mine: false,
+        absolute: false,
+        authority: 100,
+        color: ORANGE,
+      });
+    });
+
+    it("should show a person by the name of the person", () => {
+      const subject = { name: "Engine (Ada)", person: true };
+      store.update(CONFIG, [held(1, "other", 1, subject)]);
+      expect(store.get("valve").holder).toMatchObject({ name: "Ada", person: true });
+    });
+
+    it("should keep the full name of an automation with parentheses", () => {
+      store.update(CONFIG, [held(1, "purge", 1, { name: "Purge (rev 2)" })]);
+      expect(store.get("valve").holder?.name).toEqual("Purge (rev 2)");
+    });
+
+    it("should show a holder at zero authority as nobody", () => {
+      store.update(CONFIG, [held(1, "purge", 0)]);
+      expect(store.get("valve").holder).toBeNull();
+      expect(store.getGroups()).toEqual([]);
+    });
+
+    it("should be mine only with every channel of the part", () => {
+      store.update(CONFIG, [held(2, SELF)]);
+      expect(store.get("pump").holder).toBeNull();
+      store.update(CONFIG, [held(2, SELF), held(3, "purge")]);
+      expect(store.get("pump").holder?.key).toEqual("purge");
+      store.update(CONFIG, [held(2, SELF), held(3, SELF)]);
+      expect(store.get("pump").holder?.mine).toBe(true);
+    });
+
+    it("should give this schematic a color only when a person picks one", () => {
+      store.update(CONFIG, [held(1, SELF)]);
+      expect(store.get("valve").holder?.color).toBeUndefined();
+      store.update({ ...CONFIG, picked: { [SELF]: ORANGE } }, [held(1, SELF)]);
+      expect(store.get("valve").holder?.color).toEqual(ORANGE);
+    });
+
+    it("should keep the snapshot of a part that did not change", () => {
+      store.update(CONFIG, [held(1, "purge")]);
+      const before = store.get("valve");
+      const onChange = vi.fn();
+      store.subscribe(onChange);
+      store.update(CONFIG, [held(1, "purge")]);
+      expect(onChange).not.toHaveBeenCalled();
+      store.update(CONFIG, [held(1, "purge"), held(2, "purge")]);
+      expect(onChange).toHaveBeenCalledOnce();
+      expect(store.get("valve")).toBe(before);
+    });
+
+    it("should forget a part that unmounts", async () => {
+      const remove = store.register("heater", { name: "H-1", channels: [1] });
+      store.update(CONFIG, [held(1, "purge")]);
+      remove();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.get("heater")).toBe(EMPTY);
+    });
+  });
+
+  describe("loss", () => {
+    it("should report a part that another took", () => {
+      store.update(CONFIG, [held(1, SELF)]);
+      store.update(CONFIG, [held(1, "purge")]);
+      expect(store.get("valve")).toMatchObject({ lost: true, changes: 1 });
+    });
+
+    it("should end the loss when a person saw it", () => {
+      store.update(CONFIG, [held(1, SELF)]);
+      store.update(CONFIG, [held(1, "purge")]);
+      store.acknowledge(["valve"]);
+      expect(store.get("valve").lost).toBe(false);
+    });
+
+    it("should end the loss when the part is free or mine again", () => {
+      for (const next of [[], [held(1, SELF)]]) {
+        store.update(CONFIG, [held(1, SELF)]);
+        store.update(CONFIG, [held(1, "purge")]);
+        store.update(CONFIG, next);
+        expect(store.get("valve").lost).toBe(false);
+      }
+    });
+
+    it("should not report a part that this schematic returned", () => {
+      store.update(CONFIG, [held(1, SELF)]);
+      store.expectReturn(["valve"]);
+      store.update(CONFIG, [held(1, "purge")]);
+      expect(store.get("valve").lost).toBe(false);
+      store.update(CONFIG, [held(1, SELF)]);
+      store.update(CONFIG, [held(1, "purge")]);
+      expect(store.get("valve").lost).toBe(true);
+    });
+
+    it("should count no change for the first holder it reads", async () => {
+      store.update(CONFIG, [held(1, "purge")]);
+      store.register("heater", { name: "H-1", channels: [1] });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.get("heater").changes).toEqual(0);
+    });
+  });
+
+  describe("blocked", () => {
+    it.each([
+      ["a free part", [], false],
+      ["a part of this schematic", [held(1, SELF)], false],
+      ["a holder with more authority", [held(1, "purge", 2)], true],
+      ["a holder with equal authority", [held(1, "purge", 1)], true],
+      ["a holder at zero authority", [held(1, "purge", 0)], false],
+    ])("should answer for %s", (_, states, blocked) => {
+      store.update(CONFIG, states);
+      expect(store.isBlocked("valve")).toBe(blocked);
+    });
+
+    it("should let equal authority write a shared channel", () => {
+      store.setShared([1]);
+      store.update(CONFIG, [held(1, "purge", 1)]);
+      expect(store.isBlocked("valve")).toBe(false);
+      store.update(CONFIG, [held(1, "purge", 2)]);
+      expect(store.isBlocked("valve")).toBe(true);
+    });
+
+    it("should answer a blocked command for three seconds", () => {
+      store.refuse("valve");
+      vi.advanceTimersByTime(2000);
+      store.refuse("valve");
+      vi.advanceTimersByTime(2999);
+      expect(store.getNotice()).toEqual("valve");
+      vi.advanceTimersByTime(1);
+      expect(store.getNotice()).toBeNull();
+    });
+
+    it("should end the answer when a person points at another part", () => {
+      store.refuse("valve");
+      store.setPointed("valve");
+      expect(store.getNotice()).toEqual("valve");
+      store.setPointed("pump");
+      expect(store.getNotice()).toBeNull();
+    });
+  });
+
+  it("should group the parts by holder, with absolute control apart", () => {
+    store.register("heater", { name: "XV-10", channels: [4] });
+    store.register("fan", { name: "F-1", channels: [5] });
+    store.update(CONFIG, [
+      held(1, "purge"),
+      held(4, "purge"),
+      held(5, "purge", control.ABSOLUTE_AUTHORITY),
+      held(2, SELF),
+      held(3, SELF),
+    ]);
+    const groups = store
+      .getGroups()
+      .map(({ holder, items }) => [
+        holder.key,
+        holder.absolute,
+        items.map(({ name }) => name),
+      ]);
+    expect(groups).toEqual([
+      [SELF, false, ["P-10"]],
+      ["purge", false, ["XV-2", "XV-10"]],
+      ["purge", true, ["F-1"]],
+    ]);
+  });
+});

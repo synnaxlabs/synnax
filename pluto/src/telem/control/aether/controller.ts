@@ -63,7 +63,7 @@ export const controllerMethodsZ = {
   release: z.function({ input: z.tuple([]), output: z.void() }),
   takeChannels: z.function({ input: z.tuple([takeZ]), output: z.void() }),
   returnChannels: z.function({
-    input: z.tuple([channel.keyZ.array()]),
+    input: z.tuple([z.number().array()]),
     output: z.void(),
   }),
 };
@@ -124,9 +124,9 @@ export class Controller
    * not apply to it: taking control is what clears the bar. */
   private acquireExplicit = false;
   /**
-   * The authority this controller wants on each channel, for channels that differ from
-   * {@link defaultAuthority}. Each writer opens with it, so a lost connection takes back
-   * only what the controller held.
+   * The authority this controller wants on each channel that differs from
+   * {@link defaultAuthority}. Each writer opens with it, so a lost connection takes
+   * back only what the controller held.
    */
   private readonly wanted = new Map<channel.Key, control.Authority>();
   /** Set while the controller holds only the channels it took one by one. */
@@ -286,7 +286,7 @@ export class Controller
       if (this.writer != null) return;
     } catch (err) {
       this.restore(before, wasPartial);
-      throw err;
+      throw errors.fromUnknown(err);
     }
     // The acquire already reported why no writer opened.
     this.restore(before, wasPartial);
@@ -311,13 +311,13 @@ export class Controller
   }
 
   /**
-   * Takes back a channel this controller gave up, before a command to it, unless another
-   * writer holds it now.
+   * Takes back a channel this controller gave up, before a command to it, unless
+   * another writer holds it now.
    */
   async claim(key: channel.Key): Promise<void> {
     const { client } = this.internal;
     if (client == null || this.writer == null) return;
-    if (this.authorityOf(key) !== control.ZERO_AUTHORITY) return;
+    if (this.authorityOf(key) >= this.state.authority) return;
     if ((await this.othersOn(client, [key])).length > 0) return;
     this.wanted.set(key, this.state.authority);
     await this.setAuthority([key], this.state.authority);

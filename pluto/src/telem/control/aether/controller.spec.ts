@@ -895,7 +895,7 @@ describe("control/aether/Controller", SUITE, () => {
       await expect.poll(() => authorityOn(a), POLL).toEqual(255);
       await controller.set(a.key, 1);
       expect(configs).toHaveLength(2);
-      expect(configs[1].authorities).toEqual(configs[0].authorities);
+      expect(configs[1]).toEqual(configs[0]);
       await expect.poll(() => authorityOn(a), POLL).toEqual(255);
       expect(await authorityOn(b)).toEqual(0);
     });
@@ -925,7 +925,7 @@ describe("control/aether/Controller", SUITE, () => {
       fails = false;
       controller.acquire();
       await expect.poll(() => controller.state.status, POLL).toEqual("acquired");
-      expect(configs[1].authorities).toEqual([0, 0]);
+      expect(configs[1]).toMatchObject({ authorities: [0, 0] });
     });
 
     it("should take a free channel it returned before it commands it", async () => {
