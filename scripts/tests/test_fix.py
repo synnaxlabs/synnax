@@ -143,21 +143,35 @@ class TestFix:
         assert "Copyright" in repo.git("show", ":a.sh")
         assert repo.git("diff", "--name-only") == ""
 
-    def test_should_skip_files_from_the_merged_commit(self, repo: Repo) -> None:
-        user = ("-c", "user.name=t", "-c", "user.email=t@t")
+    def test_should_fix_only_files_both_sides_of_a_merge_change(
+        self, repo: Repo
+    ) -> None:
+        repo.write("both.sh", "echo 1\necho 2\necho 3\necho 4\necho 5\n")
+        repo.git("add", "both.sh")
+        assert repo.commit().returncode == 0
         repo.git("checkout", "-qb", "branch")
+        repo.write("both.sh", "echo a\necho 2\necho 3\necho 4\necho 5\n")
+        repo.write("ours.sh", "echo ours\n")
+        repo.git("add", ".")
+        assert repo.commit().returncode == 0
+        repo.git("checkout", "-q", "main")
+        repo.write("both.sh", "echo 1\necho 2\necho 3\necho 4\necho b\n")
+        repo.write("theirs.sh", "echo theirs\n")
+        repo.git("add", ".")
+        assert repo.commit().returncode == 0
+        repo.git("checkout", "-q", "branch")
+        repo.git("merge", "-q", "--no-commit", "main")
+        assert repo.fix("--staged").returncode == 0
+        assert "Copyright" in repo.git("show", ":both.sh")
+        assert not repo.header("ours.sh")
+        assert not repo.header("theirs.sh")
+
+    def test_should_fix_staged_files_before_the_first_commit(self, repo: Repo) -> None:
+        repo.git("checkout", "-q", "--orphan", "new")
         repo.write("a.sh", "echo a\n")
         repo.git("add", "a.sh")
-        repo.git(*user, "commit", "-qm", "a")
-        repo.git("checkout", "-q", "main")
-        repo.write("b.sh", "echo b\n")
-        repo.git("add", "b.sh")
-        repo.git(*user, "commit", "-qm", "b")
-        repo.git("checkout", "-q", "branch")
-        repo.git(*user, "merge", "-q", "--no-commit", "main")
         assert repo.fix("--staged").returncode == 0
         assert "Copyright" in repo.git("show", ":a.sh")
-        assert not repo.header("b.sh")
 
     def test_should_fix_staged_copy_of_partially_staged_files(self, repo: Repo) -> None:
         repo.write("a.sh", "echo a\n")

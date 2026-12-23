@@ -14,7 +14,7 @@
 #   scripts/fix.sh            files changed against the merge base with origin/main,
 #                             untracked files included
 #   scripts/fix.sh --staged   staged files, then stages the fixes again; in a merge, only
-#                             the files that differ from the merged commit
+#                             staged files that also differ from the merged commit
 #   scripts/fix.sh <file...>  the files given
 #
 # A missing Prettier fails the run for a file CI checks with it: one that is not Go,
@@ -39,8 +39,14 @@ add_files() {
 STAGED=0
 if [ "${1:-}" = "--staged" ]; then
     STAGED=1
-    base=$(git rev-parse --quiet --verify MERGE_HEAD || echo HEAD)
-    add_files < <(git diff --cached --name-only --diff-filter=ACMR -z "$base")
+    add_files < <(git diff --cached --name-only --diff-filter=ACMR -z)
+    if [ ${#FILES[@]} -gt 0 ] && git rev-parse --quiet --verify MERGE_HEAD > /dev/null
+    then
+        staged=("${FILES[@]}")
+        FILES=()
+        add_files < <(git --literal-pathspecs diff --cached --name-only \
+            --diff-filter=ACMR -z MERGE_HEAD -- "${staged[@]}")
+    fi
 elif [ $# -gt 0 ]; then
     for f in "$@"; do
         [[ $f == /* ]] || f="$PREFIX$f"
