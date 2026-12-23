@@ -36,6 +36,11 @@ add_files() {
     done
 }
 
+# Lists staged files in byte order. -O/dev/null keeps diff.orderFile from changing it.
+staged_diff() {
+    git diff --cached --name-only -O/dev/null -z "$@" --
+}
+
 # Drops the files whose staged content matches the given commit. FILES and the Git output
 # are both in byte order, so one pass over each finds the common names.
 drop_unchanged_from() {
@@ -46,14 +51,14 @@ drop_unchanged_from() {
         done
         [ $i -lt ${#FILES[@]} ] || break
         [ "${FILES[i]}" != "$f" ] || kept+=("$f")
-    done < <(git diff --cached --name-only --no-renames -z "$1" --)
+    done < <(staged_diff --no-renames "$1")
     FILES=(${kept[@]+"${kept[@]}"})
 }
 
 STAGED=0
 if [ "${1:-}" = "--staged" ]; then
     STAGED=1
-    add_files < <(git diff --cached --name-only --diff-filter=ACMR -z)
+    add_files < <(staged_diff --diff-filter=ACMR)
     MERGE_HEADS=$(git rev-parse --git-path MERGE_HEAD)
     if [ -f "$MERGE_HEADS" ]; then
         while read -r parent; do

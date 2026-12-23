@@ -376,6 +376,16 @@ class TestMergeCommit:
         assert self.fixed(merging) == {"a b.sh"}
         assert merging.git("status", "--porcelain", "*.sh") == ""
 
+    def test_should_fix_the_resolved_conflict_with_an_order_file(
+        self, merging: Repo
+    ) -> None:
+        (merging.path / ".git/order").write_text("e.sh\n")
+        merging.git("config", "diff.orderFile", ".git/order")
+        merging.merge("main")
+        self.resolve(merging)
+        assert merging.commit().returncode == 0
+        assert self.fixed(merging) == {"a b.sh"}
+
     def test_should_fix_files_edited_during_the_merge(self, merging: Repo) -> None:
         merging.merge("main")
         self.resolve(merging)
