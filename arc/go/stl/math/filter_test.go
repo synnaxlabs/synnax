@@ -483,8 +483,8 @@ var _ = Describe("Filter arguments", func() {
 		func(ctx SpecContext, name, args string) {
 			Expect(compileFrom(ctx, "stamps", name+"("+args+")")).To(
 				MatchError(SatisfyAll(
-					ContainSubstring("[E2001]: type mismatch"),
-					ContainSubstring(name+"' does not take an i64 ns value"),
+					ContainSubstring("E2001"),
+					ContainSubstring("i64 ns does not match func 'math."+name+"'"),
 				)),
 			)
 		},

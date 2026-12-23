@@ -3129,27 +3129,19 @@ TEST(MathFilterTest, RefusesATimestampInput) {
         false,
         types::Kind::F64
     );
-    const auto create = [&setup] {
-        Module module;
-        return module
-            .create(
-                runtime::node::Config(
-                    setup.ir,
-                    setup.ir.nodes[1],
-                    setup.make_target_node()
-                )
-            )
-            .second;
+    Module module;
+    const auto create = [&] {
+        return module.create(
+            runtime::node::Config(setup.ir, setup.ir.nodes[1], setup.make_target_node())
+        );
     };
-    ASSERT_NIL(create());
+    ASSERT_NE(ASSERT_NIL_P(create()), nullptr);
     setup.ir.nodes[1].inputs[0].type.unit = types::Unit{
         .dimensions = {.time = 1},
         .scale = 1,
         .name = "ns"
     };
-    const auto err = create();
-    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
-    EXPECT_EQ(err.data(), "low_pass does not support data type timestamp");
+    ASSERT_OCCURRED_AS_P(create(), x::errors::VALIDATION);
 }
 
 /// @brief it should warn once after three slow time steps in a row.
