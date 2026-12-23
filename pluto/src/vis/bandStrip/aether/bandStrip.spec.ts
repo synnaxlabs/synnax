@@ -16,6 +16,7 @@ import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
 import { bandStrip } from "@/vis/bandStrip/aether";
 import { diagram } from "@/vis/diagram/aether";
+import { fade } from "@/vis/fade/aether";
 import { canvasTest } from "@/vis/render/testutil";
 
 const THEME: theme.Theme = theme.themeZ.parse(theme.SYNNAX_DARK);
@@ -68,7 +69,7 @@ const setup = (
     const style = calls.findLast(({ op }) => op === "set:fillStyle");
     return { rect: rect.args as number[], color: style?.args[0] as string };
   };
-  return { source, clock, recorder, draw };
+  return { source, clock, recorder, draw, strip: h.child<bandStrip.BandStrip>("s") };
 };
 
 describe("BandStrip", () => {
@@ -119,6 +120,39 @@ describe("BandStrip", () => {
     source.setValue(100);
     expect(recorder.loopCalls).toHaveLength(1);
     expect(draw()?.color).toBe(color.hex(RED));
+  });
+
+  describe("offNominal", () => {
+    const band = (props: Partial<z.input<typeof color.bandZ>> = {}) => ({
+      scale: { bands: [{ key: "a", threshold: 50, color: RED, ...props }] },
+    });
+
+    it.each<[string, number, Partial<z.input<typeof color.bandZ>>, boolean]>([
+      ["in a band with a color", 75, {}, true],
+      ["below every band", 25, {}, false],
+      ["in a normal band", 75, { normal: true }, false],
+      ["in a band with no color", 75, { color: color.TRANSPARENT }, false],
+      ["with no sample", NaN, {}, false],
+    ])("should tell whether a value is off nominal %s", (_, value, props, expected) => {
+      const { strip, draw } = setup(value, band(props));
+      draw();
+      expect(strip.state.offNominal).toBe(expected);
+    });
+
+    it("should follow its source", () => {
+      const { strip, source } = setup(25);
+      source.setValue(75);
+      expect(strip.state.offNominal).toBe(true);
+      source.setValue(25);
+      expect(strip.state.offNominal).toBe(false);
+    });
+  });
+
+  it("should draw a faded fill weaker and less saturated", () => {
+    const { recorder, draw } = setup(100, { faded: true });
+    expect(draw()?.color).toBe(color.hex(color.saturate(RED, fade.SATURATION)));
+    const alpha = recorder.upper2d.calls.find(({ op }) => op === "set:globalAlpha");
+    expect(alpha?.args[0]).toBe(fade.STRENGTH);
   });
 
   describe("flash", () => {

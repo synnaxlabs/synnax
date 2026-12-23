@@ -22,6 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { telemTest } from "@/telem/aether/testutil";
 import { type ProviderOptions, renderAether } from "@/testutil/internal";
 import { diagram } from "@/vis/diagram/aether";
+import { fade } from "@/vis/fade/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { value } from "@/vis/value/aether";
 
@@ -108,6 +109,13 @@ const fillRectArgs = (recorder: canvasTest.Recorder): number[] =>
   drawCalls(recorder, "fillRect")[0].args as number[];
 
 describe("value/aether/Value", () => {
+  it("should draw at the strength of a faded part", () => {
+    const { recorder, draw } = setup({ value: "12.50", state: { faded: true } });
+    draw();
+    const alphas = recorder.upper2d.calls.filter(({ op }) => op === "set:globalAlpha");
+    expect(alphas.map(({ args }) => args[0])).toContain(fade.STRENGTH);
+  });
+
   describe("schema", () => {
     it("should apply defaults for unspecified fields", () => {
       const parsed = value.Value.z.parse({ box: BOX });
