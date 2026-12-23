@@ -28,8 +28,7 @@ import (
 // lower one of its two levels. A call that set the level of a data channel, with none
 // for the time channel beside it, also set the level of the time channel to the highest
 // of its data channels, so the time channel did not limit them any more. The last one
-// of
-// the calls in one cycle gave the level.
+// of the calls in one cycle gave the level.
 
 // setAuthority is the name of the function that sets a level.
 const setAuthority = "set_authority"
@@ -136,8 +135,7 @@ func (a authority) last(i int, k channel.Key) int {
 }
 
 // limits reports whether the level of time can be lower than the one of data. It looks
-// at
-// calls with different triggers as if each acted in a cycle of its own.
+// at calls with different triggers as if each acted in a cycle of its own.
 func (a authority) limits(time, data channel.Key) bool {
 	if a.base(time) < a.base(data) {
 		return true
@@ -200,7 +198,7 @@ func (a authority) plan(ch Channel, held []User) levelPlan {
 		if time.lo >= data.hi || !a.limits(ch.Key, u.Key) {
 			continue
 		}
-		if a.lifted(ch.Key, u.Key, p.users) {
+		if a.lifted(ch.Key, u.Key) {
 			p.calls = nil
 			return p
 		}
@@ -244,12 +242,12 @@ func lowered(plans map[channel.Key]plan, i int) (plan, string, bool) {
 	return plan{}, "", false
 }
 
-// lifted reports whether a call for another one of users ends the limit that the time
-// channel puts on user, which no call for user shows.
-func (a authority) lifted(time, user channel.Key, users []User) bool {
-	for i, c := range a.calls {
-		if c.key != user && a.last(i, time) < 0 && a.last(i, user) < 0 &&
-			slices.ContainsFunc(users, func(u User) bool { return u.Key == c.key }) {
+// lifted reports whether a call for another channel ends the limit that the time
+// channel puts on user, which no call for user shows. In v0.62, a call for any channel,
+// with none for the time channel beside it, set the level of the time channel too.
+func (a authority) lifted(time, user channel.Key) bool {
+	for i := range a.calls {
+		if a.last(i, time) < 0 && a.last(i, user) < 0 {
 			return true
 		}
 	}

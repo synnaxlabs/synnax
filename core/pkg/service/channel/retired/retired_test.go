@@ -401,6 +401,17 @@ var _ = Describe("Convert", func() {
 				"    cmd -> control.set_authority(value=100, channel=ai_0)\n"+
 				"    cmd -> control.set_authority(value=150, channel=ai_0)\n"+
 				"}"),
+		Entry("a pair of calls at one level beside a call for another channel",
+			"cmd -> control.set_authority(value=100, channel=daq_time)\n"+
+				"cmd -> control.set_authority(value=100, channel=ai_0)\n"+
+				"u8(guard) -> control.set_authority(value=150, channel=valve)",
+			"cmd -> control.set_authority(value=100, channel=ai_0)\n"+
+				"u8(guard) -> control.set_authority(value=150, channel=valve)"),
+		Entry("a call for another channel in one cycle with one for the time",
+			"cmd -> control.set_authority(value=50, channel=daq_time)\n"+
+				"cmd -> control.set_authority(value=150, channel=valve)",
+			"cmd -> control.set_authority(value=50, channel=ai_0)\n"+
+				"cmd -> control.set_authority(value=150, channel=valve)"),
 		Entry("a call behind a function, for one data channel",
 			"func f() {x u8} u8 {\n    return x\n}\n"+
 				"cmd -> f() -> control.set_authority(value=5, channel=daq_time)",
@@ -449,6 +460,16 @@ var _ = Describe("Convert", func() {
 			"authority (200 daq_time 50)\ntrig -> 'rig.ai 1'\n"+
 				"cmd -> control.set_authority(value=150, channel=ai_0)",
 			3, "ai_0", "rig.ai 1"),
+		Entry("a call whose limit a call for a channel with no index ends",
+			"cmd -> control.set_authority(value=50, channel=daq_time)\n"+
+				"u8(trig) -> control.set_authority(value=150, channel=valve)", 3, "ai_0"),
+		Entry("a call whose limit a call for another time channel ends",
+			"cmd -> control.set_authority(value=50, channel=daq_time)\n"+
+				"u8(trig) -> control.set_authority(value=150, channel=feed_time)",
+			3, "ai_0"),
+		Entry("an entry whose limit a call for data of another time channel ends",
+			"authority (200 daq_time 50)\n"+
+				"cmd -> control.set_authority(value=150, channel=feed_a)", 3, "ai_0"),
 		Entry("a call behind a function, for two data channels",
 			"func f() {x u8} u8 {\n    return x\n}\ntrig -> 'rig.ai 1'\n"+
 				"cmd -> f() -> control.set_authority(value=5, channel=daq_time)",
