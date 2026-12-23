@@ -803,6 +803,24 @@ var _ = Describe("ProgramState", func() {
 				Expect(s.TakeSkips()).To(BeEmpty())
 			})
 
+			It(
+				"Should return a channel whose stamps passed before older ones came again",
+				func() {
+					first := telem.NewSeriesSecondsTSV(1, 2, 3)
+					put(1, 2, value, 0)
+					put(2, 2, first, 0)
+					s.ClearReads()
+					put(2, 2, telem.NewSeriesSecondsTSV(4, 5, 6), 3)
+					s.ClearReads()
+					put(2, 2, first, 0)
+					s.ClearReads()
+					Expect(s.TakeSkips()).To(BeEmpty())
+					put(1, 2, telem.NewSeriesV[float32](3, 4), 2)
+					s.ClearReads()
+					Expect(s.TakeSkips()).To(skipOf(1))
+				},
+			)
+
 			It("Should not judge a frame before all of it is in", func() {
 				put(1, 2, telem.NewSeriesV[float32](1, 2), 0)
 				s.ClearReads()
