@@ -272,11 +272,11 @@ var _ = Describe("Writer", func() {
 					InMemory:  new(true),
 					ClockKeys: newClockKeys,
 				}))
+				st.TS.SetRecordedClocks(nil)
 				DeferCleanup(
 					func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) },
 				)
 				DeferCleanup(StartRun(st.Run))
-				st.TS.SetRecordedClocks(nil)
 				host := testutil.NewNode(ctx, distribution.LayerConfig{Storage: st})
 				shared := createData(ctx, host, "side", "data")
 				own := shared[1:]
@@ -650,11 +650,11 @@ var _ = Describe("Writer", func() {
 					InMemory:  new(true),
 					ClockKeys: newClockKeys,
 				}))
+				st.TS.SetRecordedClocks(nil)
 				DeferCleanup(
 					func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) },
 				)
 				DeferCleanup(StartRun(st.Run))
-				st.TS.SetRecordedClocks(nil)
 				host := testutil.NewNode(ctx, distribution.LayerConfig{Storage: st})
 				keys := createData(ctx, host, "data_1", "data_2")
 				groups := []channel.Keys{keys[:1], keys[1:]}
@@ -703,6 +703,7 @@ var _ = Describe("Writer", func() {
 				TSFS:      tsFS,
 				Random:    rand.NewPCG(1, 2),
 			}))
+			st.TS.SetRecordedClocks(nil)
 			DeferCleanup(
 				func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) },
 			)

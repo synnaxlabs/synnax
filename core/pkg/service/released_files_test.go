@@ -89,6 +89,7 @@ var _ = Describe("Files of core/v0.62.0", func() {
 			}
 			return nil
 		})).To(Succeed())
+		return names
 	}
 
 	// importFile imports the file at path as the import route does, into proj when
