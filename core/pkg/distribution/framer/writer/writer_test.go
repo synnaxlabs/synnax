@@ -837,9 +837,8 @@ var _ = Describe("Writer", func() {
 				keys channel.Keys
 			)
 			// openNode opens a node with two stored channels, which each writer times
-			// on a
-			// clock of its own.
-			// A nil tsFS gives the time-series engine a new memory file system.
+			// on a clock of its own. A nil tsFS gives the time-series engine a new
+			// memory file system.
 			openNode := func(
 				ctx SpecContext,
 				ins alamos.Instrumentation,
@@ -906,8 +905,7 @@ var _ = Describe("Writer", func() {
 				return int64(len(first))
 			}
 			// segmentFiles returns the segment files in tsFS of keys and of their
-			// clocks,
-			// relative to the directory of Cesium.
+			// clocks, relative to the directory of Cesium.
 			segmentFiles := func(tsFS xfs.FS) []string {
 				GinkgoHelper()
 				var files []string
@@ -973,8 +971,7 @@ var _ = Describe("Writer", func() {
 						MustSucceed(w.Write(clockedFrame(w, keys, stamp)))
 					}
 					// Each writer has one caller. high takes the channels after its
-					// even
-					// commits and gives it back after its odd ones, so they move
+					// even commits and gives it back after its odd ones, so they move
 					// between the commits of the two writers.
 					for _, w := range []*writer.Writer{low, high} {
 						wg.Go(func() {

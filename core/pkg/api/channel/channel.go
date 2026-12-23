@@ -245,8 +245,8 @@ func (s *Service) Create(
 	return s.respond(ctx, tx, stored)
 }
 
-// refuseIndexes returns a validation error for the first of channels that is an index or
-// names one.
+// refuseIndexes returns a validation error for the first of channels that is an index
+// or names one.
 func refuseIndexes(channels []Channel) error {
 	for i, ch := range channels {
 		field := ""

@@ -24,15 +24,12 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/storage"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
@@ -145,22 +142,7 @@ var _ = Describe("Pick read failure checks", func() {
 		for i := range stamps {
 			stamps[i] = start.Add(span * telem.TimeSpan(i))
 		}
-		w := MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           channel.Keys{index.Key(), data.Key()},
-			Start:          start,
-			Sync:           new(true),
-			ControlSubject: control.Subject{Name: "pick_read_check"},
-		}))
-		Expect(w.Write(frame.NewMulti(
-			channel.Keys{index.Key(), data.Key()},
-			[]telem.Series{
-				telem.NewSeriesV(stamps...),
-				telem.MakeSeries(telem.Float32T, len(stamps)),
-			},
-		))).To(BeTrue())
-		_, authorized := MustSucceed2(w.Commit())
-		Expect(authorized).To(BeTrue())
-		Expect(w.Close()).To(Succeed())
+		storeV062(ctx, node.Storage.TS, index.Key(), data.Key(), stamps)
 		return data
 	}
 	// withFailedReads runs f while each read of stored samples fails with an error that

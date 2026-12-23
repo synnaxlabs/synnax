@@ -77,13 +77,17 @@ func (c *clock) step() (framer.Frame, error) {
 	}
 	fr := c.it.Value()
 	c.stamps = c.stamps[:0]
-	ends := make(map[channel.Key]telem.TimeStamp, fr.Count())
+	ends := make(map[channel.Key]telem.TimeStamp, len(c.keys))
 	for key, s := range fr.Entries() {
 		// A frame holds the stamps of a series under the key of its clock.
 		if s.Clock == uint32(key) {
 			c.stamps = append(c.stamps, s)
 		}
-		ends[key] = max(ends[key], s.TimeRange.End)
+		// The stamps of one clock can end before a chunk whose channel moved to
+		// another clock.
+		if slices.Contains(c.keys, key) {
+			ends[key] = max(ends[key], s.TimeRange.End)
+		}
 	}
 	through := telem.TimeStampMax
 	for _, end := range ends {
@@ -268,15 +272,16 @@ type pacerConfig struct {
 // openPacer opens a pacer with the clocks of cfg's calculations.
 func openPacer(ctx context.Context, cfg pacerConfig) (_ *pacer, err error) {
 	p := &pacer{
-		framer:  cfg.framer,
-		cfg:     cfg,
-		keep:    cfg.keep,
-		untimed: cfg.untimed,
-		bounds:  cfg.bounds,
-		modules: make([]pacedModule, len(cfg.modules)),
-		held:    telem.TimeStampMax,
-		fill:    max(0, cfg.chunkSize),
-		wide:    cfg.chunkSize <= 0 || cfg.chunkSize >= maxClockChunk,
+		framer:      cfg.framer,
+		cfg:         cfg,
+		keep:        cfg.keep,
+		untimed:     cfg.untimed,
+		bounds:      cfg.bounds,
+		modules:     make([]pacedModule, len(cfg.modules)),
+		held:        telem.TimeStampMax,
+		storedTimes: cfg.storedTimes,
+		fill:        max(0, cfg.chunkSize),
+		wide:        cfg.chunkSize <= 0 || cfg.chunkSize >= maxClockChunk,
 		// The pacers of one read share it, so that their frames can hold one another's
 		// series.
 		timeKeys: new(calculator.TimeKeys),

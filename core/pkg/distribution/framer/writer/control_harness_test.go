@@ -438,8 +438,7 @@ func (db *testDB) Write(
 }
 
 // writeSeconds writes, commits, and closes a writer of keys, stored int64 channels,
-// with
-// a sample of each at each of seconds. The value of a sample is its second.
+// with a sample of each at each of seconds. The value of a sample is its second.
 func (db *testDB) writeSeconds(
 	ctx context.Context,
 	keys []cesium.ChannelKey,

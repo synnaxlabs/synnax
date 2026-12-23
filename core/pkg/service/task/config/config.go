@@ -271,8 +271,7 @@ type ServiceConfig[T any, E entry[T]] struct {
 	UpgradeEntry func(e E)
 	// MigrateEntry finishes the change of an entry that Decode decoded from a version
 	// older than Ladder.Latest, where the change needs resources read through tx. old
-	// is
-	// the entry before the change, in the shape of a version that Ladder decodes.
+	// is the entry before the change, in the shape of a version that Ladder decodes.
 	// Normalize and Import run it before ReconcileEntry.
 	//
 	// [OPTIONAL] - nil when Ladder makes the whole change.

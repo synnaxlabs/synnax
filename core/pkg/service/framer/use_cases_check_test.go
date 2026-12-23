@@ -84,26 +84,18 @@ func openUseCore(ctx context.Context, overrides ...distribution.LayerConfig) *us
 	return c
 }
 
-// stored creates a channel and its index, and returns their keys, the index first.
+// stored creates a stored channel, and returns its key as a time group of its own.
 func (c *useCore) stored(
 	ctx context.Context,
 	name string,
 	dt telem.DataType,
 ) channel.Keys {
 	GinkgoHelper()
-	index := channel.Channel{
-		Name: name + "_time", DataType: telem.TimestampT, IsIndex: true,
-	}
 	data := channel.Channel{Name: name, DataType: dt}
 	Expect(c.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		w := c.cfg.Channel.NewWriter(tx)
-		if err := w.Create(ctx, &index); err != nil {
-			return err
-		}
-		data.LocalIndex = index.LocalKey
-		return w.Create(ctx, &data)
+		return c.cfg.Channel.NewWriter(tx).Create(ctx, &data)
 	})).To(Succeed())
-	return channel.Keys{index.Key(), data.Key()}
+	return channel.Keys{data.Key()}
 }
 
 func (c *useCore) calculation(
@@ -128,14 +120,29 @@ func (c *useCore) openWriter(
 	ctx context.Context,
 	subject string,
 	start float64,
-	keys channel.Keys,
+	groups ...channel.Keys,
 ) *framer.Writer {
 	GinkgoHelper()
 	return MustSucceed(c.svc.OpenWriter(ctx, framer.WriterConfig{
 		Start:          useStamp(start),
-		Keys:           keys,
+		Keys:           slices.Concat(groups...),
+		TimeGroups:     groups,
 		ControlSubject: control.Subject{Name: subject, Key: subject},
 	}))
+}
+
+// framed returns a frame for w with series: for each of groups, its stamps and then the
+// samples of each of its channels.
+func framed(
+	w *framer.Writer,
+	series []telem.Series,
+	groups ...channel.Keys,
+) frame.Frame {
+	var keys channel.Keys
+	for _, group := range groups {
+		keys = append(append(keys, w.Clocks()[group[0]]), group...)
+	}
+	return frame.NewMulti(keys, series)
 }
 
 // outputsOf appends the samples of ch in fr to outputs.
@@ -146,15 +153,11 @@ func outputsOf(fr framer.Frame, ch channel.Channel, outputs []useOutput) []useOu
 		if d.Len() == 0 {
 			continue
 		}
-		clock := ch.Index()
-		if clock == 0 {
-			clock = channel.Key(d.Clock)
-		}
 		var (
 			bounds = d.AlignmentBounds()
 			stamps []telem.TimeStamp
 		)
-		for _, t := range fr.Get(clock).Series {
+		for _, t := range fr.Get(channel.Key(d.Clock)).Series {
 			held := t.AlignmentBounds()
 			if held.Lower <= bounds.Lower && bounds.Upper <= held.Upper {
 				from := int(bounds.Lower - held.Lower)
@@ -174,9 +177,6 @@ func useRequest(calculations ...channel.Channel) channel.Keys {
 	var keys channel.Keys
 	for _, ch := range calculations {
 		keys = append(keys, ch.Key())
-		if ch.Index() != 0 {
-			keys = append(keys, ch.Index())
-		}
 	}
 	return keys
 }
@@ -349,14 +349,14 @@ var _ = Describe("Check: use cases of calculations", func() {
 		func(ctx SpecContext, u useCase, later bool) {
 			var (
 				c           = openUseCore(ctx)
-				keys        channel.Keys
+				groups      []channel.Keys
 				inputs      = make([]channel.Keys, len(u.inputs))
 				prior, live = u.events()
 			)
 			for i, in := range u.inputs {
 				inputs[i] = c.stored(ctx, in.name, telem.Float64T)
 				if !in.sessions {
-					keys = append(keys, inputs[i]...)
+					groups = append(groups, inputs[i])
 				}
 			}
 			write := func(w *framer.Writer, e useEvent) {
@@ -365,12 +365,12 @@ var _ = Describe("Check: use cases of calculations", func() {
 					w = c.openWriter(ctx, "typed", e.at, inputs[e.input])
 					defer func() { Expect(w.Close()).To(Succeed()) }()
 				}
-				Expect(w.Write(frame.NewMulti(inputs[e.input], []telem.Series{
+				Expect(w.Write(framed(w, []telem.Series{
 					telem.NewSeriesV(useStamp(e.at)), telem.NewSeriesV(e.value),
-				}))).To(BeTrue())
+				}, inputs[e.input]))).To(BeTrue())
 			}
 			if len(prior) > 0 {
-				w := c.openWriter(ctx, "prior", prior[0].at, keys)
+				w := c.openWriter(ctx, "prior", prior[0].at, groups...)
 				for _, e := range prior {
 					write(w, e)
 				}
@@ -419,7 +419,7 @@ var _ = Describe("Check: use cases of calculations", func() {
 			if !later {
 				s = c.stream(ctx, request...)
 			}
-			w := c.openWriter(ctx, "live", from, keys)
+			w := c.openWriter(ctx, "live", from, groups...)
 			for _, e := range live {
 				if s.close == nil && e.at >= u.later {
 					// The samples from before the live read must be stored when it
@@ -631,12 +631,12 @@ var _ = Describe("Check: a later stream of a running operation", func() {
 			}))
 			output := c.calculation(ctx, "use_out", "pressure + running")
 			echo := c.calculation(ctx, "echo", "pressure * 1")
-			w := c.openWriter(ctx, "live", 0, slices.Concat(pressure, offset))
-			write := func(keys channel.Keys, at, value float64) {
+			w := c.openWriter(ctx, "live", 0, pressure, offset)
+			write := func(group channel.Keys, at, value float64) {
 				GinkgoHelper()
-				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+				Expect(w.Write(framed(w, []telem.Series{
 					telem.NewSeriesV(useStamp(at)), telem.NewSeriesV(value),
-				}))).To(BeTrue())
+				}, group))).To(BeTrue())
 			}
 			write(offset, 0, 1000)
 			write(pressure, 1, 1)
@@ -703,12 +703,12 @@ var _ = Describe("Check: a later stream of a running operation", func() {
 			}},
 		}))
 		output := c.calculation(ctx, "use_out", "pressure + average")
-		w := c.openWriter(ctx, "live", 0, slices.Concat(pressure, offset))
-		write := func(keys channel.Keys, at, value float64) {
+		w := c.openWriter(ctx, "live", 0, pressure, offset)
+		write := func(group channel.Keys, at, value float64) {
 			GinkgoHelper()
-			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+			Expect(w.Write(framed(w, []telem.Series{
 				telem.NewSeriesV(useStamp(at)), telem.NewSeriesV(value),
-			}))).To(BeTrue())
+			}, group))).To(BeTrue())
 		}
 		var (
 			s             useStream
@@ -805,21 +805,15 @@ var _ = Describe("Check: a value held for the whole life of a rig", Ordered, fun
 		seconds []float64,
 	) {
 		GinkgoHelper()
-		pressure := c.named(ctx, channel.MatchNames("pressure"))
-		w := c.openWriter(
-			ctx,
-			subject,
-			seconds[0],
-			channel.Keys{pressure.Index(), pressure.Key()},
-		)
+		pressure := channel.Keys{c.named(ctx, channel.MatchNames("pressure")).Key()}
+		w := c.openWriter(ctx, subject, seconds[0], pressure)
 		var got []useOutput
 		want := make([]useOutput, 0, len(seconds))
 		for _, at := range seconds {
 			want = append(want, useOutput{at, at + 1000})
-			Expect(w.Write(frame.NewMulti(
-				channel.Keys{pressure.Index(), pressure.Key()},
-				[]telem.Series{telem.NewSeriesV(useStamp(at)), telem.NewSeriesV(at)},
-			))).To(BeTrue())
+			Expect(w.Write(framed(w, []telem.Series{
+				telem.NewSeriesV(useStamp(at)), telem.NewSeriesV(at),
+			}, pressure))).To(BeTrue())
 			for len(got) < len(want) {
 				got = outputsOf(s.next("no output at %v s", at), output, got)
 			}
@@ -841,9 +835,9 @@ var _ = Describe("Check: a value held for the whole life of a rig", Ordered, fun
 		offset := c.stored(ctx, "offset", telem.Int32T)
 		output := c.calculation(ctx, "use_out", "pressure + f64(offset)")
 		w := c.openWriter(ctx, "operator", 0, offset)
-		Expect(w.Write(frame.NewMulti(offset, []telem.Series{
+		Expect(w.Write(framed(w, []telem.Series{
 			telem.NewSeriesV(useStamp(0)), telem.NewSeriesV[int32](1000),
-		}))).To(BeTrue())
+		}, offset))).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
 		s := c.stream(ctx, output)
 		step(ctx, c, s, output, "first", useEvery(1, 1, 20))
@@ -888,10 +882,9 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 			var (
 				pressure = c.stored(ctx, "pressure", telem.Float64T)
 				flow     = c.stored(ctx, "flow", telem.Float64T)
-				keys     = slices.Concat(pressure, flow)
 				output   = c.calculation(ctx, "use_out", "pressure + flow * 1000000")
 				echo     = c.calculation(ctx, "echo", "pressure * 1")
-				w        = c.openWriter(ctx, "rig", 0, keys)
+				w        = c.openWriter(ctx, "rig", 0, pressure, flow)
 				next     int
 			)
 			sinceOrigin := func(o useOutput) telem.TimeSpan {
@@ -916,12 +909,12 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 				a := []telem.Series{telem.NewSeries(stamps), telem.NewSeries(values)}
 				b := []telem.Series{telem.NewSeries(late), telem.NewSeries(values)}
 				if together {
-					Expect(w.Write(frame.NewMulti(keys, slices.Concat(a, b)))).
+					Expect(w.Write(framed(w, slices.Concat(a, b), pressure, flow))).
 						To(BeTrue())
 					return
 				}
-				Expect(w.Write(frame.NewMulti(flow, b))).To(BeTrue())
-				Expect(w.Write(frame.NewMulti(pressure, a))).To(BeTrue())
+				Expect(w.Write(framed(w, b, flow))).To(BeTrue())
+				Expect(w.Write(framed(w, a, pressure))).To(BeTrue())
 			}
 			for range 3 {
 				write()
@@ -1039,7 +1032,7 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 				pressure = c.stored(ctx, "pressure", telem.Float64T)
 				flow     = c.stored(ctx, "flow", telem.Float64T)
 				output   = c.calculation(ctx, "use_out", "pressure + flow * 1000")
-				w        = c.openWriter(ctx, "rig", 0, slices.Concat(pressure, flow))
+				w        = c.openWriter(ctx, "rig", 0, pressure, flow)
 				s        = c.stream(ctx, output)
 				mu       sync.Mutex
 				got      []useOutput
@@ -1072,18 +1065,15 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 				a := []telem.Series{telem.NewSeries(stamps), telem.NewSeries(values)}
 				b := []telem.Series{telem.NewSeries(late), telem.NewSeries(values)}
 				for _, part := range pair {
-					fr := frame.NewMulti(pressure, a)
+					fr := framed(w, a, pressure)
 					switch part {
 					case '|':
 						time.Sleep(wait)
 						continue
 					case 'f':
-						fr = frame.NewMulti(flow, b)
+						fr = framed(w, b, flow)
 					case 'b':
-						fr = frame.NewMulti(
-							slices.Concat(pressure, flow),
-							slices.Concat(a, b),
-						)
+						fr = framed(w, slices.Concat(a, b), pressure, flow)
 					}
 					Expect(w.Write(fr)).To(BeTrue())
 				}
@@ -1183,7 +1173,7 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 		var (
 			pressure = c.stored(ctx, "pressure", telem.Float64T)
 			flow     = c.stored(ctx, "flow", telem.Float64T)
-			w        = c.openWriter(ctx, "rig", 0, slices.Concat(pressure, flow))
+			w        = c.openWriter(ctx, "rig", 0, pressure, flow)
 			input    = "flow"
 		)
 		if calculated {
@@ -1207,13 +1197,10 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 				late[i] = stamps[i].Add(telem.Millisecond)
 				values[i] = float64(from + i)
 			}
-			Expect(w.Write(frame.NewMulti(
-				slices.Concat(pressure, flow),
-				[]telem.Series{
-					telem.NewSeries(stamps), telem.NewSeries(values),
-					telem.NewSeries(late), telem.NewSeries(values),
-				},
-			))).To(BeTrue())
+			Expect(w.Write(framed(w, []telem.Series{
+				telem.NewSeries(stamps), telem.NewSeries(values),
+				telem.NewSeries(late), telem.NewSeries(values),
+			}, pressure, flow))).To(BeTrue())
 		}
 		write(0, 1)
 		s := c.stream(ctx, output)

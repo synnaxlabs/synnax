@@ -328,8 +328,7 @@ var _ = Describe("Reduced time", func() {
 
 var _ = Describe("Time of clocks at different rates", func() {
 	// clocked creates a channel, writes count samples to it, step apart from one
-	// second,
-	// and returns the clock and the channel.
+	// second, and returns the clock and the channel.
 	clocked := func(
 		ctx SpecContext,
 		dist testutil.Node,

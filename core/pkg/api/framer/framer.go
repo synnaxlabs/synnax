@@ -323,9 +323,8 @@ type ReadResponse struct {
 	Contiguous bool
 	// OpenIterator opens an iterator over keys within bounds and under the read's
 	// reduction. The iterator reads with no time the keys among keys that the read
-	// reads
-	// with no time. contiguous is as in the iterator's config. The caller must close
-	// it.
+	// reads with no time. contiguous is as in the iterator's config. The caller must
+	// close it.
 	OpenIterator func(
 		ctx context.Context,
 		keys channel.Keys,
@@ -736,8 +735,7 @@ type WriterConfig struct {
 	// decoding lists of uint8.
 	Authorities []uint32 `json:"authorities"`
 	// Keys is keys to write to. At least one key must be provided. The series of a
-	// write
-	// that share a clock must have the same length.
+	// write that share a clock must have the same length.
 	//
 	// [REQUIRED]
 	Keys channel.Keys `json:"keys"`
