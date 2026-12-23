@@ -39,6 +39,10 @@ import (
 // http2Preface is the client preface and an empty SETTINGS frame.
 const http2Preface = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\x00\x00\x00\x04\x00\x00\x00\x00\x00"
 
+// passthrough skips the DNS resolver of gRPC, which holds the first call until a TXT
+// query for the host answers or times out.
+const passthrough = "passthrough:///"
+
 // grpcRequest is the client preface and the headers of a gRPC call, with no message.
 func grpcRequest() []byte {
 	GinkgoHelper()
@@ -127,7 +131,7 @@ var _ = Describe("gRPC", func() {
 		}))
 		DeferCleanup(b.Close)
 		conn := MustSucceed(grpc.NewClient(
-			xnet.HostPort(b.Addresses()[0], 0),
+			passthrough+xnet.HostPort(b.Addresses()[0], 0),
 			grpc.WithTransportCredentials(insecure.NewCredentials()),
 		))
 		DeferCleanup(conn.Close)
@@ -170,7 +174,7 @@ var _ = Describe("gRPC", func() {
 				}},
 			}))
 			conn := MustSucceed(grpc.NewClient(
-				xnet.HostPort(b.Addresses()[0], 0),
+				passthrough+xnet.HostPort(b.Addresses()[0], 0),
 				grpc.WithTransportCredentials(insecure.NewCredentials()),
 			))
 			DeferCleanup(conn.Close)
@@ -248,7 +252,7 @@ var _ = Describe("gRPC keepalive defaults", Ordered, ContinueOnFailure, func() {
 		DeferCleanup(conn.Close)
 		MustSucceed(conn.Write(b))
 		opened := time.Now()
-		Expect(conn.SetReadDeadline(time.Now().Add(time.Minute))).To(Succeed())
+		Expect(conn.SetReadDeadline(opened.Add(time.Minute))).To(Succeed())
 		closed := make(chan time.Time, 1)
 		go func() {
 			defer GinkgoRecover()
@@ -268,7 +272,7 @@ var _ = Describe("gRPC keepalive defaults", Ordered, ContinueOnFailure, func() {
 		DeferCleanup(conn.Close)
 		MustSucceed(conn.Write(b))
 		opened := time.Now()
-		Expect(conn.SetReadDeadline(time.Now().Add(time.Minute))).To(Succeed())
+		Expect(conn.SetReadDeadline(opened.Add(time.Minute))).To(Succeed())
 		closed := make(chan time.Time, 1)
 		go func() {
 			defer GinkgoRecover()
@@ -308,7 +312,7 @@ var _ = Describe("gRPC keepalive defaults", Ordered, ContinueOnFailure, func() {
 		)
 		secureSilent = openSilentTLS(secureAddr, anchors, []byte(http2Preface))
 		conn := MustSucceed(grpc.NewClient(
-			xnet.HostPort(b.Addresses()[0], 0),
+			passthrough+xnet.HostPort(b.Addresses()[0], 0),
 			grpc.WithTransportCredentials(insecure.NewCredentials()),
 			grpc.WithKeepaliveParams(keepalive.ClientParameters{
 				Time:    10 * time.Second,
