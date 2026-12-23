@@ -39,26 +39,26 @@ ResponseHeader struct {
 }
 
 ReadEndpoint struct {
-    key      string = create {
+    key              string = create {
         @doc value "uniquely identifies the endpoint within the task."
         @key
     }
-    disabled bool = false {
+    disabled         bool = false {
         @doc value "is true when the endpoint is excluded from the task."
     }
-    icd      icd.Key?          {
+    icd              icd.Key?          {
         @doc value """
             is the key of the ICD that holds the request and the replies of the
             endpoint. Absent when the endpoint has no request.
         """
     }
-    request  icd.WriteMessage? {
+    request          icd.WriteMessage? {
         @doc value """
             is the message of the ICD that the task sends as the request, with the
             values of its parameters and fields. Absent while the endpoint is a draft.
         """
     }
-    messages icd.ReadMessage[] = [] {
+    messages         icd.ReadMessage[] = [] {
         @doc value """
             are the replies of the request that the task reads the response body as.
         """
