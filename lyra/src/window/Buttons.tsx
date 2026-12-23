@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/platform/window/Buttons.css";
+import "@/window/Buttons.css";
 
-import { Button as BaseButton } from "@synnaxlabs/lyra/button";
-import { Flex } from "@synnaxlabs/lyra/flex";
 import type { ReactElement, ReactNode } from "react";
 
-import { CSS } from "@/platform/css";
+import { Button as BaseButton } from "@/button";
+import { CSS } from "@/css";
+import { Flex } from "@/flex";
 
 type Action = "close" | "minimize" | "maximize";
 
