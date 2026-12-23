@@ -565,10 +565,7 @@ export class ChannelData
       this.backAsked = false;
     }
     const snapshot = this.draw.value(key);
-    // An xy line draws no time, so it needs no access to one.
-    this.drawStatus = this.xy
-      ? snapshot.status
-      : cstatus.worst(snapshot.status, snapshot.timeStatus);
+    this.drawStatus = snapshot.status;
     this.hold(this.served(snapshot), snapshot.time);
     return snapshot;
   }
