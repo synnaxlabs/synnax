@@ -587,6 +587,21 @@ TEST_F(ConnectionPoolTest, ReadsServerFactsOneNodePerRead) {
     EXPECT_EQ(conn.server().max_nodes_per_write, 3);
 }
 
+/// @brief it should read the server facts from a server that refuses to read them in
+/// one request but reports no limit.
+TEST_F(ConnectionPoolTest, ReadsServerFactsAtHiddenLimit) {
+    server_cfg.namespaces = {"urn:synnax:test"};
+    server_cfg.max_nodes_per_read = 2;
+    server_cfg.limits_hidden = true;
+    restart_server();
+    Pool pool(testutil::create_store());
+    const auto conn = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
+    ASSERT_EQ(conn.server().namespaces.size(), 3);
+    EXPECT_EQ(conn.server().namespaces[2], "urn:synnax:test");
+    EXPECT_EQ(conn.server().max_nodes_per_read, 1);
+    EXPECT_EQ(conn.server().max_nodes_per_write, 0);
+}
+
 /// @brief it should keep the server facts of an idle connection that it reuses.
 TEST_F(ConnectionPoolTest, ReuseKeepsServerFacts) {
     server_cfg.namespaces = {"urn:synnax:test"};
@@ -651,6 +666,38 @@ TEST_F(ConnectionPoolTest, ReadSplitsAtServerLimit) {
     EXPECT_DOUBLE_EQ(*static_cast<UA_Double *>(raw.results[4].value.data), 2.71828);
 }
 
+/// @brief it should split a read that the server refuses as too large when the server
+/// reports no limit, and keep the smaller size for the next user of the connection.
+TEST_F(ConnectionPoolTest, ReadSplitsAtHiddenLimit) {
+    server_cfg.max_nodes_per_read = 3;
+    server_cfg.limits_hidden = true;
+    restart_server();
+    Pool pool(testutil::create_store());
+    {
+        const auto conn = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
+        EXPECT_EQ(conn.server().max_nodes_per_read, 0);
+        std::vector<types::NodeId> ids;
+        types::ReadRequestBuilder builder;
+        for (const std::string name:
+             {"TestUInt16", "TestUInt32", "TestInt16", "TestInt32", "TestDouble"}) {
+            ids.push_back(ASSERT_NIL_P(types::NodeId::parse("ns=1;s=" + name)));
+            builder.add_node(ids.back().resolve({}).value());
+        }
+        const auto res = ASSERT_NIL_P(conn.read(builder.build()));
+        const auto &raw = res.get();
+        ASSERT_EQ(raw.resultsSize, 5);
+        EXPECT_EQ(*static_cast<UA_UInt16 *>(raw.results[0].value.data), 42);
+        EXPECT_EQ(*static_cast<UA_UInt32 *>(raw.results[1].value.data), 12345);
+        EXPECT_EQ(*static_cast<UA_Int16 *>(raw.results[2].value.data), 42);
+        EXPECT_EQ(*static_cast<UA_Int32 *>(raw.results[3].value.data), 12345);
+        EXPECT_DOUBLE_EQ(*static_cast<UA_Double *>(raw.results[4].value.data), 2.71828);
+        EXPECT_EQ(conn.server().max_nodes_per_read, 2);
+    }
+    const auto again = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
+    EXPECT_EQ(pool.size(), 1);
+    EXPECT_EQ(again.server().max_nodes_per_read, 2);
+}
+
 /// @brief it should split a write that names more nodes than the server allows.
 TEST_F(ConnectionPoolTest, WriteSplitsAtServerLimit) {
     server_cfg.max_nodes_per_write = 2;
@@ -673,6 +720,33 @@ TEST_F(ConnectionPoolTest, WriteSplitsAtServerLimit) {
         testutil::simple_read(conn.shared(), "NS=1;S=TestUInt32")
     );
     EXPECT_EQ(value.at<uint32_t>(0), 3);
+}
+
+/// @brief it should split a write that the server refuses as too large when the server
+/// reports no limit, and write the values in order.
+TEST_F(ConnectionPoolTest, WriteSplitsAtHiddenLimit) {
+    server_cfg.max_nodes_per_write = 2;
+    server_cfg.limits_hidden = true;
+    restart_server();
+    Pool pool(testutil::create_store());
+    const auto conn = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
+    const auto id = ASSERT_NIL_P(types::NodeId::parse("ns=1;s=TestUInt32"));
+    types::WriteRequestBuilder builder;
+    for (const uint32_t value: {1U, 2U, 3U, 4U, 5U})
+        ASSERT_NIL(builder.add_value(
+            id.resolve({}).value(),
+            x::telem::Series(value, x::telem::UINT32_T),
+            nullptr
+        ));
+    const auto res = ASSERT_NIL_P(conn.write(builder.build()));
+    ASSERT_EQ(res.get().resultsSize, 5);
+    for (size_t i = 0; i < 5; ++i)
+        EXPECT_EQ(res.get().results[i], UA_STATUSCODE_GOOD);
+    const auto value = ASSERT_NIL_P(
+        testutil::simple_read(conn.shared(), "NS=1;S=TestUInt32")
+    );
+    EXPECT_EQ(value.at<uint32_t>(0), 5);
+    EXPECT_EQ(conn.server().max_nodes_per_write, 2);
 }
 
 /// @returns the browse names of the children in result.
@@ -857,6 +931,26 @@ TEST_F(ConnectionPoolTest, BrowseSplitsAtServerLimit) {
     );
     EXPECT_TRUE(results[1].references.empty());
     EXPECT_EQ(names(results[2]), std::vector<std::string>({"Deep", "Generated"}));
+}
+
+/// @brief it should split a browse that the server refuses as too large when the server
+/// reports no limit.
+TEST_F(ConnectionPoolTest, BrowseSplitsAtHiddenLimit) {
+    server_cfg.generated_variables = 1;
+    server_cfg.max_nodes_per_browse = 1;
+    server_cfg.max_references_per_node = 1;
+    server_cfg.limits_hidden = true;
+    restart_server();
+    Pool pool(testutil::create_store());
+    const auto conn = ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] "));
+    const auto results = ASSERT_NIL_P(conn.browse({
+        UA_NODEID_STRING(1, const_cast<char *>("Generated")),
+        UA_NODEID_STRING(1, const_cast<char *>("Generated.Inner")),
+    }));
+    ASSERT_EQ(results.size(), 2);
+    EXPECT_EQ(names(results[0]), std::vector<std::string>({"V0", "Inner"}));
+    EXPECT_EQ(names(results[1]), std::vector<std::string>({"Deep", "Generated"}));
+    EXPECT_EQ(conn.server().max_nodes_per_browse, 1);
 }
 
 class SessionLimitPoolTest : public ::testing::Test {

@@ -13,6 +13,7 @@
 #include <fstream>
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -1936,12 +1937,42 @@ TEST_F(TestScanTask, testBrowseStopsAtChildLimit) {
     generated->stop();
 }
 
+/// @brief it should list the variables of a folder on a server that refuses to read
+/// their types in one request but reports no limit.
+TEST_F(TestScanTask, testBrowseSplitsAtHiddenLimit) {
+    auto cfg = testutil::ServerConfig::create_default();
+    cfg.generated_variables = 50;
+    cfg.max_nodes_per_read = 10;
+    cfg.limits_hidden = true;
+    const auto limited = std::make_unique<testutil::Server>(cfg);
+    ASSERT_TRUE(limited->start_and_wait());
+    const auto status = this->run_command(
+        BROWSE_CMD_TYPE,
+        limited->endpoint(),
+        {{"node_id", "NS=1;S=Generated"}}
+    );
+    ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
+    const x::json::json data = status.details.data.value();
+    EXPECT_FALSE(data.at("truncated").get<bool>());
+    std::set<std::string> variables;
+    for (const auto &channel: data.at("channels"))
+        if (channel.at("data_type") == "float64")
+            variables.insert(channel.at("name").get<std::string>());
+    std::set<std::string> expected;
+    for (size_t i = 0; i < 50; ++i)
+        expected.insert("V" + std::to_string(i));
+    EXPECT_EQ(variables, expected);
+    limited->stop();
+}
+
 /// @brief starts a server whose Generated folder holds the variables, which waits 100
 /// ms before it handles each request and takes the type of one variable in each Read.
-std::unique_ptr<testutil::Server> start_slow_server(const std::uint32_t variables) {
+std::unique_ptr<testutil::Server>
+start_slow_server(const std::uint32_t variables, const bool limits_hidden = false) {
     auto cfg = testutil::ServerConfig::create_default();
     cfg.generated_variables = variables;
     cfg.max_nodes_per_read = 2;
+    cfg.limits_hidden = limits_hidden;
     auto server = std::make_unique<testutil::Server>(cfg);
     server->start();
     EXPECT_TRUE(server->wait_until_ready());
@@ -1953,6 +1984,25 @@ std::unique_ptr<testutil::Server> start_slow_server(const std::uint32_t variable
 /// waits, and say that it stopped early.
 TEST_F(TestScanTask, testBrowseStopsAtDeadline) {
     const auto slow = start_slow_server(300);
+    const auto start = std::chrono::steady_clock::now();
+    const auto status = this->run_command(
+        BROWSE_CMD_TYPE,
+        slow->endpoint(),
+        {{"node_id", "NS=1;S=Generated"}}
+    );
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
+    ASSERT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
+    const x::json::json data = status.details.data.value();
+    EXPECT_TRUE(data.at("truncated").get<bool>());
+    EXPECT_GT(data.at("channels").size(), 0);
+    EXPECT_LT(data.at("channels").size(), 301);
+    slow->stop();
+}
+
+/// @brief it should return some nodes before the 10 s that the Console waits when the
+/// server reports no limit, and say that it stopped early.
+TEST_F(TestScanTask, testBrowseStopsAtDeadlineAtHiddenLimit) {
+    const auto slow = start_slow_server(300, true);
     const auto start = std::chrono::steady_clock::now();
     const auto status = this->run_command(
         BROWSE_CMD_TYPE,

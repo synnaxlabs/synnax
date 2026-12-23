@@ -241,16 +241,18 @@ std::optional<x::x509::Certificate> server_certificate(UA_Client *client);
 /// first one the server presented. Nothing if the client trusts any certificate.
 std::optional<x::x509::Certificate> trusted_certificate(UA_Client *client);
 
-/// @brief what the Driver reads from a server at the start of each Session.
+/// @brief what the Driver knows about a server. It reads each value at the start of
+/// each Session. A server can enforce a lower limit than it reports, so the Driver
+/// lowers a limit when the server refuses a request as too large.
 struct Server {
     /// @brief the namespace URIs of the server, by index.
     std::vector<std::string> namespaces;
-    /// @brief the most nodes that one Read request can name. 0 means no limit.
+    /// @brief the most nodes that one Read request can name. 0 means no known limit.
     uint32_t max_nodes_per_read = 0;
-    /// @brief the most nodes that one Write request can name. 0 means no limit.
+    /// @brief the most nodes that one Write request can name. 0 means no known limit.
     uint32_t max_nodes_per_write = 0;
     /// @brief the most nodes that one Browse or BrowseNext request can name. 0 means no
-    /// limit.
+    /// known limit.
     uint32_t max_nodes_per_browse = 0;
 };
 
@@ -262,7 +264,7 @@ public:
             std::shared_ptr<UA_Client> client,
             Pool *pool,
             std::string key,
-            std::shared_ptr<const Server> server = nullptr
+            std::shared_ptr<Server> server = nullptr
         ):
             client(std::move(client)),
             pool(pool),
@@ -304,7 +306,7 @@ public:
         [[nodiscard]] std::shared_ptr<UA_Client> shared() const { return this->client; }
         explicit operator bool() const { return this->client != nullptr; }
 
-        /// @returns what the Driver read from the server when the client last
+        /// @returns what the Driver knows about the server since the client last
         /// connected. Requires a connection from Pool::acquire, as do read and write.
         [[nodiscard]] const Server &server() const { return *server_info; }
 
@@ -374,7 +376,7 @@ public:
         std::shared_ptr<UA_Client> client;
         Pool *pool;
         std::string key;
-        std::shared_ptr<const Server> server_info;
+        std::shared_ptr<Server> server_info;
 
         friend class Pool;
     };
@@ -456,8 +458,8 @@ private:
 
     struct Entry {
         std::shared_ptr<UA_Client> client;
-        /// @brief what the Driver read from the server when the Session started.
-        std::shared_ptr<const Server> server;
+        /// @brief what the Driver knows about the server since the Session started.
+        std::shared_ptr<Server> server;
         bool in_use;
         /// @brief whether the connection uses a replaced client certificate. A retired
         /// connection closes when it is released.

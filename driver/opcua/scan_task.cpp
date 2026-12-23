@@ -545,10 +545,12 @@ std::pair<VariableType, bool> variable_type(
 /// @brief finds the types of the variables that refs name from their DataType and
 /// ValueRank. When a DataType is abstract or unknown, or a ValueRank allows both a
 /// scalar and an array, the current value tells the type.
-/// @returns one type for each reference, unknown for a node that is not a variable.
+/// @returns one type for each reference, unknown for a node that is not a variable, or
+/// errors::DEADLINE_EXCEEDED if deadline stops the reads.
 std::pair<std::vector<VariableType>, x::errors::Error> variable_types(
     const connection::Pool::Connection &conn,
-    const std::span<const types::Reference> refs
+    const std::span<const types::Reference> refs,
+    const std::chrono::steady_clock::time_point deadline
 ) {
     std::vector<VariableType> out(refs.size());
     std::vector<size_t> variables;
@@ -560,7 +562,7 @@ std::pair<std::vector<VariableType>, x::errors::Error> variable_types(
         variables.push_back(i);
     }
     if (variables.empty()) return {std::move(out), x::errors::NIL};
-    auto [res, err] = conn.read(req.build());
+    auto [res, err] = conn.read(req.build(), deadline);
     if (err) return {{}, err};
     const auto *results = res.get().results;
     std::vector<size_t> unknown;
@@ -579,7 +581,7 @@ std::pair<std::vector<VariableType>, x::errors::Error> variable_types(
         unknown.push_back(j);
     }
     if (unknown.empty()) return {std::move(out), x::errors::NIL};
-    auto [value_res, value_err] = conn.read(values.build());
+    auto [value_res, value_err] = conn.read(values.build(), deadline);
     if (value_err) return {{}, value_err};
     for (size_t k = 0; k < unknown.size(); ++k) {
         const auto j = unknown[k];
@@ -593,8 +595,8 @@ std::pair<std::vector<VariableType>, x::errors::Error> variable_types(
     return {std::move(out), x::errors::NIL};
 }
 
-/// @brief the most variables in one step of reading types, when the server has no limit
-/// on the nodes in a Read request.
+/// @brief the most variables in one step of reading types, when the server has no known
+/// limit on the nodes in a Read request.
 constexpr size_t TYPE_BATCH = 1000;
 
 /// @returns the nodes that refs name, with the types of the variables. Reads the types
@@ -605,15 +607,27 @@ std::pair<std::vector<types::Node>, x::errors::Error> to_nodes(
     const std::vector<types::Reference> &refs,
     const std::chrono::steady_clock::time_point deadline
 ) {
-    // Each variable takes two nodes of a request: its DataType and its ValueRank.
-    const size_t limit = conn.server().max_nodes_per_read;
-    const size_t step = limit == 0 ? TYPE_BATCH : std::max<size_t>(limit / 2, 1);
+    constexpr auto NO_DEADLINE = std::chrono::steady_clock::time_point::max();
     std::vector<types::Node> nodes;
     nodes.reserve(refs.size());
-    for (size_t head = 0; head < refs.size(); head += step) {
-        if (head > 0 && std::chrono::steady_clock::now() >= deadline) break;
-        const std::span part(refs.data() + head, std::min(step, refs.size() - head));
-        auto [variables, err] = variable_types(conn, part);
+    while (nodes.size() < refs.size()) {
+        const bool late = std::chrono::steady_clock::now() >= deadline;
+        if (late && !nodes.empty()) break;
+        // Each variable takes two nodes of a request: its DataType and its ValueRank.
+        const size_t limit = conn.server().max_nodes_per_read;
+        const size_t step = limit == 0 ? TYPE_BATCH : std::max<size_t>(limit / 2, 1);
+        const auto part = std::span(refs).subspan(
+            nodes.size(),
+            std::min(step, refs.size() - nodes.size())
+        );
+        auto [variables, err] = variable_types(
+            conn,
+            part,
+            late ? NO_DEADLINE : deadline
+        );
+        // A step that lowers the limit can take many requests. The next step is one
+        // request at the new limit.
+        if (!late && err.matches(opcua::errors::DEADLINE_EXCEEDED)) continue;
         if (err) return {{}, err};
         for (size_t i = 0; i < part.size(); ++i)
             nodes.emplace_back(
