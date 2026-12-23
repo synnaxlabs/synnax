@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <random>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -204,5 +205,100 @@ TEST(JoinSeriesCheck, GivesASampleThatALaterFrameRepeatsOnce) {
     const std::vector<Sample> want{{1, 1}, {2, 2}, {3, 3}};
     EXPECT_EQ(fired(frames, false, false), want) << "without a join";
     EXPECT_EQ(fired(frames, true, false), want) << "with a join";
+}
+
+/// @brief it should give an Arc that reads a channel and its index by name each value
+/// in the step of its own time, as without a join.
+TEST(JoinSeriesCheck, GivesAValueAndItsNamedIndexInOneStep) {
+    using Step = std::pair<std::vector<std::int64_t>, std::vector<std::int64_t>>;
+    /// @brief says which copies of the time the frame holds.
+    enum class Copies : std::uint8_t { Channel, Both, Beside };
+    const auto steps = [](const Copies copies, const bool join) {
+        ir::IR ir;
+        for (const auto &[name, key, kind]:
+             {std::tuple{"temp", DATA, types::Kind::F32},
+              std::tuple{"temp_time", CLOCK, types::Kind::I64}}) {
+            types::Param output, channel;
+            output.name = ir::default_output_param;
+            output.type.kind = kind;
+            channel.name = "channel";
+            channel.type.kind = types::Kind::U32;
+            channel.value = key;
+            ir::Node n;
+            n.key = name;
+            n.type = "on";
+            n.outputs.push_back(output);
+            n.inputs.push_back(channel);
+            ir.nodes.push_back(n);
+        }
+        const runtime::state::Config cfg{
+            .ir = ir,
+            .channels = {
+                {DATA, ::x::telem::FLOAT32_T, CLOCK},
+                {CLOCK, ::x::telem::TIMESTAMP_T, CLOCK},
+            },
+        };
+        auto s = ASSERT_NIL_P(
+            runtime::state::State::open(cfg, runtime::errors::noop_handler)
+        );
+        Module module(nullptr, nullptr);
+        std::vector<std::unique_ptr<runtime::node::Node>> nodes;
+        for (const auto &n: ir.nodes)
+            nodes.push_back(ASSERT_NIL_P(module.create(
+                runtime::node::Config(ir, n, ASSERT_NIL_P(s->node(n.key)))
+            )));
+        auto temp = ASSERT_NIL_P(s->node("temp"));
+        auto temp_time = ASSERT_NIL_P(s->node("temp_time"));
+        std::vector<Step> out;
+        for (const std::int64_t first: {1, 4}) {
+            ::x::telem::Frame frame(6);
+            for (auto i = first; i < first + 3; i++) {
+                const Part p{
+                    .alignment = static_cast<std::uint64_t>(2 * i),
+                    .stamps = {i},
+                };
+                frame.emplace(DATA, data_of(p));
+                if (copies != Copies::Beside) frame.emplace(CLOCK, time_of(p));
+                if (copies != Copies::Channel)
+                    frame.emplace_time(::x::telem::NO_GROUP, time_of(p));
+            }
+            s->ingest(frame);
+            if (join) s->join_series();
+            while (true) {
+                bool changed[2] = {false, false};
+                for (int i = 0; i < 2; i++) {
+                    runtime::node::Context ctx{
+                        .cycle = {.elapsed = ::x::telem::SECOND},
+                        .mark_changed = [&changed, i](size_t) { changed[i] = true; },
+                        .report_error = [](const x::errors::Error &) {},
+                        .reserve_stamps = runtime::testutil::reserve_stamps(),
+                    };
+                    EXPECT_NIL(nodes[i]->next(ctx));
+                }
+                if (!changed[0] && !changed[1]) break;
+                Step step;
+                if (changed[0])
+                    for (const auto v: temp.output(0)->values<float>())
+                        step.first.push_back(static_cast<std::int64_t>(v));
+                if (changed[1])
+                    step.second = temp_time.output(0)->values<std::int64_t>();
+                out.push_back(step);
+            }
+            ::x::telem::Frame flushed;
+            s->flush_into(flushed, ::x::telem::Timestamp(1000LL * 1000 * 1000 * 1000));
+        }
+        return out;
+    };
+    const std::vector<Step>
+        apart{{{1}, {1}}, {{2}, {2}}, {{3}, {3}}, {{4}, {4}}, {{5}, {5}}, {{6}, {6}}};
+    for (const auto copies: {Copies::Channel, Copies::Both}) {
+        SCOPED_TRACE(copies == Copies::Channel ? "as a channel" : "both");
+        EXPECT_EQ(steps(copies, false), apart) << "without a join";
+        for (const auto &[values, stamps]: steps(copies, true))
+            EXPECT_EQ(values, stamps) << "with a join";
+    }
+    // A frame that does not bring the index gives its values alone.
+    const std::vector<Step> alone{{{1, 2, 3}, {}}, {{4, 5, 6}, {}}};
+    EXPECT_EQ(steps(Copies::Beside, true), alone);
 }
 }
