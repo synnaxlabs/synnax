@@ -359,9 +359,16 @@ jobs:
             StartTime = (Get-Date).AddHours(-3)
           }
           # Get-WinEvent errors when no event matches, which is a valid answer here.
-          $found = Get-WinEvent -FilterHashtable $filter -ErrorAction SilentlyContinue
-          if ($found) { $found | Format-List TimeCreated, Id, Message }
-          else { Write-Host 'Defender detected nothing in the last 3 hours.' }
+          try {
+            Get-WinEvent -FilterHashtable $filter -ErrorAction Stop |
+              Format-List TimeCreated, Id, Message
+          } catch {
+            if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') {
+              Write-Host 'Defender detected nothing in the last 3 hours.'
+            } else {
+              Write-Host "Could not read the Defender log: $_"
+            }
+          }
 
       - name: Show the native Core log
         if: failure() && runner.os == 'Windows' && inputs.native_artifact != ''
