@@ -185,6 +185,11 @@ var (
 			Detail: protocol.NewOptional("Retrieve requests can search the field"),
 		},
 		{
+			Label:  "sensitive",
+			Kind:   protocol.CompletionItemKindProperty,
+			Detail: protocol.NewOptional("The field holds a secret, which errors hide"),
+		},
+		{
 			Label:  "patch",
 			Kind:   protocol.CompletionItemKindProperty,
 			Detail: protocol.NewOptional("Path actions can edit the field"),

@@ -427,6 +427,13 @@ when most types need it, declare it file-level and omit the exceptions.
   `@go wire omit` keeps it out of JSON and msgpack (`json:"-" msgpack:"-"`), so the API
   can return a stored record without a secret. Both are version-owned.
 
+## Secrets
+
+`@sensitive` on a field keeps its value out of errors and logs. TypeScript wraps the
+schema of the field in `zod.sensitive`. Python leaves the field out of the repr and
+gives `SensitiveModel` as the base to each model that contains the field at any depth.
+Go and C++ do not read the mark. A child field drops it with `-@sensitive`.
+
 ## Protobuf field numbers
 
 A message numbers its fields by position. To change a field's wire type, give it a new

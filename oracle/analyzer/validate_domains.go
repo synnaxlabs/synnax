@@ -253,6 +253,45 @@ func validateKeyTypes(c *analysisCtx, types []resolution.Type) {
 	}
 }
 
+// validateSensitive errors on a @sensitive that is not on a field, where no generator
+// reads it, and on one with an argument.
+func validateSensitive(table *resolution.Table, diag *diagnostics.Files) {
+	report := func(t resolution.Type, name, problem string) {
+		diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
+			"%s has @sensitive, which %s", name, problem,
+		))
+	}
+	refuse := func(
+		t resolution.Type, name string, domains map[string]resolution.Domain,
+	) {
+		if _, ok := domains["sensitive"]; ok {
+			report(t, name, "goes on the fields that hold a secret")
+		}
+	}
+	for _, t := range table.Types {
+		refuse(t, t.QualifiedName, t.Domains)
+		if form, ok := t.Form.(resolution.UnionForm); ok {
+			for _, v := range form.Variants {
+				refuse(t, t.QualifiedName+"."+v.Name, v.Domains)
+			}
+		}
+		for _, a := range t.Actions() {
+			refuse(t, t.QualifiedName+"."+a.Name, a.Domains)
+		}
+	}
+	for _, t := range ruleOwners(table) {
+		form, ok := t.Form.(resolution.StructForm)
+		if !ok {
+			continue
+		}
+		for _, f := range form.Fields {
+			if len(f.Domains["sensitive"].Expressions) > 0 {
+				report(t, t.QualifiedName+"."+f.Name, "takes no argument")
+			}
+		}
+	}
+}
+
 // validateDeadOutputs errors when a file declares a language output that nothing uses:
 // every type omits the language and none is hand-written.
 func validateDeadOutputs(c *analysisCtx, types []resolution.Type) {

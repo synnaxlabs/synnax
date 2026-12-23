@@ -22,6 +22,38 @@ var _ = Describe("Create and Output markers", func() {
 	var loader *MockFileLoader
 	BeforeEach(func() { loader = NewMockFileLoader() })
 
+	DescribeTable("Should reject a misplaced or malformed @sensitive",
+		func(source, message string) {
+			_, diag := Analyze(source, "x", loader)
+			Expect(diag.String()).To(ContainSubstring(message))
+		},
+		Entry("on a struct",
+			"Login struct {\n code string\n @sensitive\n}",
+			"x.Login has @sensitive, which goes on the fields that hold a secret",
+		),
+		Entry("on a distinct type",
+			"Password string {\n @sensitive\n}",
+			"x.Password has @sensitive, which goes on the fields that hold a secret",
+		),
+		Entry("on a union variant",
+			"Auth union on method {\n token {\n code string\n @sensitive\n }\n}",
+			"x.Auth.token has @sensitive, which goes on the fields that hold a secret",
+		),
+		Entry("on an action",
+			"Login struct {\n key uuid\n action Set {\n v string\n @sensitive\n }\n}",
+			"x.Login.Set has @sensitive, which goes on the fields that hold a secret",
+		),
+		Entry("with an argument on a field",
+			"Login struct {\n code string { @sensitive always }\n}",
+			"x.Login.code has @sensitive, which takes no argument",
+		),
+		Entry("with an argument on a field of an action",
+			"Login struct {\n key uuid\n"+
+				" action Set {\n v string { @sensitive always }\n }\n}",
+			"x.Login.Set.v has @sensitive, which takes no argument",
+		),
+	)
+
 	It("Should accept @create on a type and @output on a field", func() {
 		source := `
 			Thing struct {

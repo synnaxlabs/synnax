@@ -1318,7 +1318,7 @@ var _ = Describe("TS Types Plugin", func() {
 		)
 
 		It(
-			"Should wrap a field with zod.sensitive when @ts sensitive is specified",
+			"Should wrap a field with zod.sensitive when @sensitive is specified",
 			func() {
 				source := `
 				@ts output "out"
@@ -1326,10 +1326,10 @@ var _ = Describe("TS Types Plugin", func() {
 				Login struct {
 					username string
 					password string {
-						@ts sensitive
+						@sensitive
 					}
 					code string? {
-						@ts sensitive
+						@sensitive
 					}
 				}
 			`
@@ -1345,6 +1345,45 @@ var _ = Describe("TS Types Plugin", func() {
 				Expect(content).To(ContainSubstring(`import { zod }`))
 			},
 		)
+
+		It("Should wrap a field that a child struct marks @sensitive", func() {
+			resp := MustGenerate(`
+				@ts output "out"
+
+				Base struct {
+					code  string
+					token string
+				}
+
+				Login struct extends Base {
+					code  string  { @sensitive }
+					token string? { @sensitive }
+				}
+			`, "login", loader, typesPlugin)
+			content := string(resp.Files[0].Content)
+			Expect(content).To(ContainSubstring(`code: zod.sensitive(z.string()),`))
+			Expect(content).To(MatchRegexp(`token: zod\.sensitive\(.+\),`))
+		})
+
+		It("Should not wrap a field that a child struct unmarks", func() {
+			resp := MustGenerate(`
+				@ts output "out"
+
+				Login struct {
+					code string { @sensitive }
+				}
+
+				Shown struct extends Login {
+					code -@sensitive
+				}
+			`, "login", loader, typesPlugin)
+			content := string(resp.Files[0].Content)
+			Expect(content).To(ContainSubstring(`code: zod.sensitive(z.string()),`))
+			_, shown, found := strings.Cut(content, "const shownZSchema")
+			Expect(found).To(BeTrue())
+			Expect(shown).To(ContainSubstring("code: z.string()"))
+			Expect(shown).ToNot(ContainSubstring("sensitive"))
+		})
 
 		It(
 			"Should wrap only the fallback of a type parameter field with caseconv.preserveCase",

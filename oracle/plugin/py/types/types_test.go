@@ -4972,4 +4972,129 @@ var _ = Describe("Python rule parity", func() {
 	})
 })
 
+var _ = Describe("Sensitive Fields", func() {
+	var (
+		loader *MockFileLoader
+		p      *types.Plugin
+	)
+	BeforeEach(func() {
+		loader = NewMockFileLoader()
+		p = types.New(types.DefaultOptions())
+	})
+
+	DescribeTable("Should hide the secret of",
+		func(ctx SpecContext, source string, want ...string) {
+			resp := MustGenerate(`
+				@py output "out"
+			`+source, "login", loader, p)
+			ExpectContent(resp, "types_gen.py").ToContain(append(
+				want, "from x.sensitive import SensitiveModel",
+			)...)
+		},
+		Entry("a struct with a marked field", `
+			Login struct {
+				username string
+				password string  { @sensitive }
+				code     string? { @sensitive }
+				pin      string = "" { @sensitive }
+				token    string  {
+					@sensitive
+					@validate required
+				}
+			}
+			Plain struct { name string }
+		`,
+			"class Login(SensitiveModel):\n    username: str\n",
+			"password: str = Field(repr=False)",
+			"code: str | None = Field(default=None, repr=False)",
+			`pin: str = Field(default="", repr=False)`,
+			"token: str = Field(min_length=1, repr=False)",
+			"class Plain(BaseModel):",
+		),
+		Entry("a struct that contains another one at any depth", `
+			Login struct { password string { @sensitive } }
+			Direct struct { login Login }
+			Listed struct { logins Login[] }
+			Mapped struct { logins map<string, Login> }
+			Alias = Login
+			Aliased struct { login Alias }
+			Deep struct { direct Direct? }
+		`,
+			"class Direct(SensitiveModel):",
+			"class Listed(SensitiveModel):",
+			"class Mapped(SensitiveModel):",
+			"class Aliased(SensitiveModel):",
+			"class Deep(SensitiveModel):",
+		),
+		Entry("a struct whose parent holds none", `
+			Base struct { name string }
+			Login struct extends Base { password string { @sensitive } }
+		`,
+			"class Base(BaseModel):",
+			"class Login(SensitiveModel, Base):",
+		),
+		Entry("a struct whose parent already hides it", `
+			Login struct { password string { @sensitive } }
+			Named struct extends Login {
+				name string
+				code string { @sensitive }
+			}
+		`,
+			"class Named(Login):",
+			"code: str = Field(repr=False)",
+		),
+		Entry("a union and the struct that contains it", `
+			Login struct { password string { @sensitive } }
+			Named struct { name string }
+			Auth union on method extends Named {
+				none {}
+				login Login
+				token { token string { @sensitive } }
+			}
+			Holder struct { auth Auth }
+		`,
+			"class NoneAuth(Named):",
+			"class LoginAuth(Named, Login):",
+			"class TokenAuth(SensitiveModel, Named):",
+			"token: str = Field(repr=False)",
+			"class Holder(SensitiveModel):",
+		),
+		Entry("a struct that contains itself", `
+			Tree struct {
+				children Tree[]
+				password string { @sensitive }
+			}
+		`, "class Tree(SensitiveModel):"),
+	)
+
+	It("Should not hide a secret that Python omits", func() {
+		resp := MustGenerate(`
+			@go output "core"
+			@py output "out"
+
+			Login struct {
+				username string
+				password string {
+					@py omit
+					@sensitive
+				}
+			}
+		`, "login", loader, p)
+		ExpectContent(resp, "types_gen.py").
+			ToContain("class Login(BaseModel):").
+			ToNotContain("SensitiveModel")
+	})
+
+	It("Should show a field that a child struct unmarks in its repr", func() {
+		resp := MustGenerate(`
+			@py output "out"
+
+			Login struct { code string { @sensitive } }
+			Shown struct extends Login { code -@sensitive }
+		`, "login", loader, p)
+		ExpectContent(resp, "types_gen.py").
+			ToContain("class Shown(SensitiveModel):\n    code: str\n")
+	})
+})
+
 var _ = ShouldNotLeakGoroutinesPerSpec()
