@@ -10,15 +10,20 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstdint>
 #include <future>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
+#include <variant>
 #include <vector>
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/enumeration/json.gen.h"
+#include "client/cpp/enumeration/types.gen.h"
 #include "client/cpp/icd/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/testutil/pipe.h"
@@ -843,6 +848,101 @@ TEST(HTTPScanTask, SampleSendsDraftMessage) {
     ASSERT_EQ(reqs.size(), 1);
     EXPECT_EQ(reqs[0].body, R"({"query":"latest"})");
     EXPECT_EQ(reqs[0].headers.find("Content-Type")->second, "application/json");
+}
+
+namespace {
+/// @returns a POST /valve message whose JSON field pos links enumeration with the
+/// words SHUT and OPEN.
+synnax::icd::Message valve_message(const synnax::enumeration::Key &enumeration) {
+    auto msg = draft_message("POST", "/valve");
+    synnax::icd::IntegerJSONField pos;
+    pos.key = x::uuid::create();
+    pos.name = "pos";
+    pos.pointer = "/pos";
+    pos.states = synnax::icd::States{
+        .enumeration = enumeration,
+        .words = {
+            {.text = "SHUT", .entry = "closed"},
+            {.text = "OPEN", .entry = "open"}
+        },
+    };
+    msg.payload = synnax::icd::JSONPayload{.fields = {pos}};
+    return msg;
+}
+
+/// @returns a binding that gives the only field of msg the value of an entry.
+synnax::icd::ValueWriteBinding
+entry_value(const synnax::icd::Message &msg, const std::int64_t value) {
+    synnax::icd::ValueWriteBinding b;
+    b.field = std::visit(
+        [](const auto &f) { return f.key; },
+        std::get<synnax::icd::JSONPayload>(msg.payload).fields.at(0)
+    );
+    b.value = synnax::icd::IntegerWriteValue{.value = value};
+    return b;
+}
+
+/// @brief samples msg with bindings on a new server whose mock takes POST /valve, and
+/// returns the status and the requests that the mock received.
+std::pair<synnax::task::Status, std::vector<testutil::ReceivedRequest>> sample_valve(
+    const synnax::icd::Message &msg,
+    const std::vector<synnax::icd::WriteBinding> &bindings
+) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    testutil::Server mock(
+        testutil::ServerConfig{.routes = {{.method = Method::POST, .path = "/valve"}}}
+    );
+    EXPECT_NIL(mock.start());
+    const auto rack = ASSERT_NIL_P(
+        client->racks.create(make_unique_channel_name("http_scan_test_rack"))
+    );
+    const auto server = ASSERT_NIL_P(
+        create_rack_server(*client, rack.key, mock.base_url())
+    );
+    auto status = sample_once(client, sample_args(server.key, msg, bindings));
+    auto received = mock.received_requests();
+    mock.stop();
+    return {std::move(status), std::move(received)};
+}
+}
+
+/// @brief it should read the enumeration that a field of the request links, and send
+/// the word of the field's value.
+TEST(HTTPScanTask, SampleSendsWordOfEnumeration) {
+    const synnax::enumeration::Enumeration valve{
+        .key = x::uuid::create(),
+        .name = "Valve " + x::uuid::create().to_string(),
+        .entries = {
+            {.key = "closed", .value = 0, .name = "Closed"},
+            {.key = "open", .value = 1, .name = "Open"},
+        },
+    };
+    (void) secret::testutil::post_as_admin(
+        "/enumeration/create",
+        {{"enumerations", {valve.to_json()}}}
+    );
+    const auto msg = valve_message(valve.key);
+    const auto [status, received] = sample_valve(msg, {entry_value(msg, 1)});
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS) << status.description;
+    ASSERT_EQ(received.size(), 1);
+    EXPECT_EQ(received[0].body, R"({"pos":"OPEN"})");
+}
+
+/// @brief it should answer with an error that names the enumeration, and send nothing,
+/// when a field of the request links an enumeration that does not exist.
+TEST(HTTPScanTask, SampleMissingEnumeration) {
+    const auto missing = x::uuid::create();
+    const auto msg = valve_message(missing);
+    const auto [status, received] = sample_valve(msg, {entry_value(msg, 1)});
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to build the request");
+    EXPECT_NE(
+        status.description.find(
+            "enumeration " + missing.to_string() + " does not exist"
+        ),
+        std::string::npos
+    ) << status.description;
+    EXPECT_TRUE(received.empty());
 }
 
 /// @brief it should answer a sample command whose arguments do not parse with an

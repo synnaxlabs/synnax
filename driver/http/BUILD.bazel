@@ -63,6 +63,7 @@ cc_test(
     ],
     deps = [
         ":http",
+        "//client/cpp/enumeration",
         "//client/cpp/icd",
         "//client/cpp/testutil",
         "//driver/http/testutil",
