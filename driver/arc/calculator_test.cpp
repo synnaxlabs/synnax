@@ -2177,7 +2177,7 @@ TEST(CalculatorJoinTest, KeepsTheWarningOfSkippedSamplesUntilAReset) {
     passed.times = std::move(a_frame({2}, {2}, 101).times);
     calculator.compute(passed);
     const std::string skipped =
-        "joined did not use some samples of a (" + std::to_string(A) +
+        "joined may have left out some samples of a (" + std::to_string(A) +
         "), because their times did not arrive. The stored data is complete. Check the "
         "writer that gives the times of a.";
     ASSERT_EQ(heard->missing.size(), 1U);
