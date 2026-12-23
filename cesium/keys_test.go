@@ -81,7 +81,7 @@ var _ = Describe("Keys", func() {
 	// the same after both opens.
 	sizeAfter := func(ctx SpecContext, fs xfs.FS) telem.Size {
 		GinkgoHelper()
-		var sizes []telem.Size
+		sizes := make([]telem.Size, 0, 2)
 		for range 2 {
 			db, closeDB := openConverted(
 				ctx, fs, cesium.WithErrorHandler(func(error) {}),
