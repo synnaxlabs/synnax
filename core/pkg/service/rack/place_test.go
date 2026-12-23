@@ -48,7 +48,7 @@ var _ = Describe("Of", func() {
 
 	It("Should return the rack that a record holds a place link to",
 		func(ctx SpecContext) {
-			t := task.Task{Key: uuid.New(), Name: "placed", Rack: r.Key}
+			t := task.Task{Key: uuid.New(), Name: "placed", Rack: new(r.Key)}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return gorp.WrapWriter[task.Key, *task.Task](tx).Set(ctx, &t)
 			})).To(Succeed())

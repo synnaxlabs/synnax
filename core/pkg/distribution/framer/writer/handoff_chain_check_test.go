@@ -44,29 +44,22 @@ var _ = Describe(
 				ctx,
 				"",
 				cesium.WithFS(heldWriteFS{FS: xfs.NewMem(), hold: hold}),
+				cesium.WithClockKeys(newClockKeys),
 			))
 			DeferCleanup(StartRun(db.Run))
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key:      cesium.ChannelKey(x),
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key:      cesium.ChannelKey(y),
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				},
-			)).To(Succeed())
+			db.SetRecordedClocks(nil)
 			writes := confluence.NewStream[relay.Response](10)
 			svc := MustSucceed(writer.NewService(writer.ServiceConfig{
-				TS:                db,
-				Writes:            writes,
-				RelayStopped:      make(chan struct{}),
-				PointerLogEnabled: new(false),
-				Clock:             xtime.Real,
+				TS:           db,
+				Writes:       writes,
+				RelayStopped: make(chan struct{}),
+				Clock:        xtime.Real,
 			}))
+			tdb := &testDB{DB: db}
+			Expect(
+				tdb.CreateChannel(ctx, storedChannel(x), storedChannel(y)),
+			).To(Succeed())
+			svc.SetChannelResolver(tdb)
 			open := func(
 				name string,
 				keys channel.Keys,
@@ -74,9 +67,14 @@ var _ = Describe(
 				start telem.TimeStamp,
 			) *writer.Writer {
 				GinkgoHelper()
+				groups := make([]channel.Keys, len(keys))
+				for i, key := range keys {
+					groups[i] = channel.Keys{key}
+				}
 				return MustSucceed(svc.Open(ctx, writer.Config{
 					ControlSubject: control.Subject{Key: name, Name: name},
 					Keys:           keys,
+					TimeGroups:     groups,
 					Start:          start,
 					Authorities:    []control.Authority{authority},
 					Sync:           new(true),
@@ -95,40 +93,44 @@ var _ = Describe(
 				}()
 				return wrote
 			}
-			// stored returns the samples of x that storage holds, in seconds.
+			// stored returns the samples of x that storage holds. The value of each is
+			// its second.
 			stored := func() []int64 {
-				fr := MustSucceed(
-					db.Read(ctx, telem.TimeRangeMax, cesium.ChannelKey(x)),
-				)
-				stamps := make([]int64, 0, 2)
-				for _, s := range fr.Get(cesium.ChannelKey(x)).Series {
-					for _, t := range s.Unmarshal[telem.TimeStamp]() {
-						stamps = append(stamps, int64(t/telem.SecondTS))
-					}
-				}
-				return stamps
+				GinkgoHelper()
+				return tdb.values(ctx, telem.TimeRangeMax, cesium.ChannelKey(x))
 			}
 			// z writes y, and Cesium holds the write.
 			z := open("z", channel.Keys{y}, 100, 10*telem.SecondTS)
 			hold.armed.Store(true)
-			zWrote := write(z, frame.NewUnary(y, telem.NewSeriesSecondsTSV(10)))
+			zWrote := write(z, clockedFrame(z, channel.Keys{y}, 10))
 			Eventually(ctx, hold.held).Should(BeClosed())
-			// a takes y from z, then writes and commits x, and waits for z before it
-			// writes y.
-			a := open("a", channel.Keys{x, y}, 150, 11*telem.SecondTS)
-			aWrote := write(a, frame.NewMulti(
-				channel.Keys{x, y},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(11),
-					telem.NewSeriesSecondsTSV(11),
-				},
-			))
+			// a takes y from z. An open that waits for the held write of z is correct,
+			// so the spec gives the open only a short time while Cesium holds z.
+			opened := make(chan *writer.Writer, 1)
+			go func() {
+				defer GinkgoRecover()
+				opened <- open("a", channel.Keys{x, y}, 150, 11*telem.SecondTS)
+			}()
+			var a *writer.Writer
+			select {
+			case a = <-opened:
+			case <-time.After(500 * time.Millisecond):
+			}
+			held := a != nil
+			if !held {
+				hold.Free()
+				Eventually(ctx, opened).Should(Receive(&a))
+			}
+			// a writes and commits x, and waits for z before it writes y.
+			aWrote := write(a, clockedFrame(a, channel.Keys{x, y}, 11))
 			Eventually(ctx, stored).Should(Equal([]int64{11}))
-			// c takes x from a while a waits, and writes it. No write of the chain
-			// waits for a later one, so the order z, a, c holds every write whole.
+			// c takes x from a, and writes it. No write of the chain waits for a later
+			// one, so the order z, a, c holds every write whole.
 			c := open("c", channel.Keys{x}, 250, 12*telem.SecondTS)
-			cWrote := write(c, frame.NewUnary(x, telem.NewSeriesSecondsTSV(12)))
-			Consistently(aWrote).ShouldNot(Receive(), "a did not wait for z")
+			cWrote := write(c, clockedFrame(c, channel.Keys{x}, 12))
+			if held {
+				Consistently(aWrote).ShouldNot(Receive(), "a did not wait for z")
+			}
 			hold.Free()
 			var zRes, aRes, cRes result
 			Eventually(ctx, zWrote).Should(Receive(&zRes))
@@ -146,9 +148,7 @@ var _ = Describe(
 					if key != x {
 						continue
 					}
-					for _, t := range s.Unmarshal[telem.TimeStamp]() {
-						streamed = append(streamed, int64(t/telem.SecondTS))
-					}
+					streamed = append(streamed, s.Unmarshal[int64]()...)
 				}
 			}
 			Expect(stored()).To(Equal([]int64{11, 12}))

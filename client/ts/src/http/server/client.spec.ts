@@ -10,7 +10,6 @@
 import { DataType, id, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { group } from "@/group";
 import { http } from "@/http";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
@@ -19,6 +18,7 @@ import {
   CERTIFICATE,
   createTestClient,
   describeNameOrder,
+  expectGroupMove,
   expectLive,
   subscribeSearch,
   waitForStreamLive,
@@ -259,15 +259,9 @@ describe("HTTP server", async () => {
 
     it("should insert a write into the server by its key", async () => {
       const s = await create();
-      const index = await client.channels.create({
-        name: `http_time_${id.create()}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
       const cmd = await client.channels.create({
         name: `http_valve_${id.create()}`,
         dataType: DataType.FLOAT64,
-        index: index.key,
       });
       const write = {
         key: "valve",
@@ -285,21 +279,14 @@ describe("HTTP server", async () => {
 
     it("should keep the case of request paths and pointers", async () => {
       const s = await create();
-      const index = await client.channels.create({
-        name: `http_time_${id.create()}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
       const createRead = async (path: string, pointer: string) => ({
         key: id.create(),
         request: { method: "GET", path, query: [] },
         pointer,
-        index: index.key,
         channel: (
           await client.channels.create({
             name: `http_sensor_${id.create()}`,
             dataType: DataType.FLOAT64,
-            index: index.key,
           })
         ).key,
       });
@@ -321,15 +308,9 @@ describe("HTTP server", async () => {
 
     it("should cache the request path that the Core normalizes", async () => {
       const s = await create();
-      const index = await client.channels.create({
-        name: `http_time_${id.create()}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
       const cmd = await client.channels.create({
         name: `http_pump_${id.create()}`,
         dataType: DataType.FLOAT64,
-        index: index.key,
       });
       await client.http.servers.dispatch(
         s.key,
@@ -440,24 +421,14 @@ describe("HTTP server", async () => {
 
   describe("group", () => {
     it("should move a server into a group of its rack and back out", async () => {
-      const rackID = { type: "rack" as const, key: String(rack.key) };
-      const g = await client.groups.create({ name: "Pumps", parent: rackID });
       const { key } = await create();
-      const id = http.server.resourceID(key);
-      await client.batch.send(
-        client.groups.moveRequests([id], group.resourceID(g.key)),
-      );
-      expect((await client.http.servers.retrieve({ key })).group).toEqual(g.key);
-      const grouped = await client.http.servers.retrieve({
-        where: { groups: [g.key] },
+      await expectGroupMove({
+        client,
+        rack: rack.key,
+        records: client.http.servers,
+        key,
+        id: http.server.resourceID(key),
       });
-      expect(grouped.map((r) => r.key)).toEqual([key]);
-      const loose = await client.http.servers.retrieve({
-        where: { rack: { eq: rack.key }, grouped: false },
-      });
-      expect(loose.map((r) => r.key)).not.toContain(key);
-      await client.batch.send(client.groups.moveRequests([id], rackID));
-      expect((await client.http.servers.retrieve({ key })).group).toBeUndefined();
     });
   });
 });

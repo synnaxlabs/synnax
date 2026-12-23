@@ -1499,9 +1499,7 @@ func scalarDefault(
 ) string {
 	switch defaultVal.Kind {
 	case resolution.ValueKindInt:
-		// Type-aware: uuid with default 0 → UUID(int=0)
-		if resolution.PrimitiveBase(typeRef, table) == "uuid" &&
-			defaultVal.IntValue == 0 {
+		if isUUIDZero(typeRef, defaultVal, table) {
 			data.imports.addUUID("UUID")
 			return "default=UUID(int=0)"
 		}
@@ -1519,6 +1517,7 @@ func scalarDefault(
 		resolution.ValueKindIdent,
 		resolution.ValueKindArray,
 		resolution.ValueKindStruct:
+	default:
 	}
 	panic(fmt.Sprintf("value kind %d is not a scalar", defaultVal.Kind))
 }
@@ -1666,6 +1665,17 @@ func appendIdentDefault(
 	return constraints
 }
 
+// isUUIDZero reports whether val is the int 0 given as the default of a uuid-backed
+// type, which renders as UUID(int=0).
+func isUUIDZero(
+	typeRef resolution.TypeRef,
+	val resolution.ExpressionValue,
+	table *resolution.Table,
+) bool {
+	return val.Kind == resolution.ValueKindInt && val.IntValue == 0 &&
+		resolution.PrimitiveBase(typeRef, table) == "uuid"
+}
+
 // pyDefaultLiteral renders a default value as a Python literal. typeRef is the
 // declared type of the value, used to resolve enum variants, array element
 // types, and nested struct field types. Arrays and structs recurse.
@@ -1682,6 +1692,10 @@ func pyDefaultLiteral(
 		}
 		return fmt.Sprintf("%q", val.StringValue)
 	case resolution.ValueKindInt:
+		if isUUIDZero(typeRef, val, table) {
+			data.imports.addUUID("UUID")
+			return "UUID(int=0)"
+		}
 		return strconv.FormatInt(val.IntValue, 10)
 	case resolution.ValueKindFloat:
 		return literal.Float(val.FloatValue)
@@ -1733,8 +1747,13 @@ func pyArrayLiteral(
 ) string {
 	elem := pyArrayElementType(typeRef, table)
 	parts := make([]string, 0, len(val.Elements))
+	wrapper := resolveDistinctWrapper(elem, table, data)
 	for _, el := range val.Elements {
-		parts = append(parts, pyDefaultLiteral(elem, el, table, data))
+		part := pyDefaultLiteral(elem, el, table, data)
+		if wrapper != "" && isWrappedScalar(elem, el, table) {
+			part = wrapper + "(" + part + ")"
+		}
+		parts = append(parts, part)
 	}
 	if _, fixed := resolution.ArraySize(typeRef, table); !fixed {
 		return "[" + strings.Join(parts, ", ") + "]"
@@ -1802,13 +1821,25 @@ func pyStructLiteral(
 			data,
 		)
 	}
-	return pyConstructorCall(
-		className,
-		resolution.UnifiedFields(resolved, table),
-		val,
-		table,
-		data,
+	return pyConstructorCall(className, structFields(typeRef, table), val, table, data)
+}
+
+// structFields returns the fields of the struct that ref names, with the type
+// arguments of ref bound.
+func structFields(ref resolution.TypeRef, table *resolution.Table) []resolution.Field {
+	resolved, structRef, ok := resolution.Dealias(ref, table)
+	if !ok {
+		return nil
+	}
+	args := resolution.TypeArgMap(
+		resolution.TypeParams(resolved.Form),
+		structRef.TypeArgs,
 	)
+	fields := slices.Clone(resolution.UnifiedFields(resolved, table))
+	for i := range fields {
+		fields[i].Type = resolution.SubstituteTypeRef(fields[i].Type, args)
+	}
+	return fields
 }
 
 // pyUnionLiteral renders a union default as a constructor call on the variant class
@@ -2120,18 +2151,7 @@ func typeToPython(
 		pyName = importedName(resolved, pyName, table, data)
 		return pyName + typeArgsToPython(resolved, typeRef.TypeArgs, table, data)
 	case resolution.AliasForm:
-		// A generic TypeAlias binds its arguments in the order its type variables first
-		// appear in the target, not in the declared order. A use that binds a type
-		// parameter without a default names the target instead.
-		args := trimNilTypeArgs(typeRef.TypeArgs)
-		if slices.ContainsFunc(
-			form.TypeParams[:min(len(args), len(form.TypeParams))],
-			func(tp resolution.TypeParam) bool { return !tp.HasDefault() },
-		) {
-			target := resolution.SubstituteTypeRef(
-				form.Target,
-				resolution.TypeArgMap(form.TypeParams, args),
-			)
+		if target, ok := boundAliasTarget(form, typeRef.TypeArgs); ok {
 			return typeToPython(target, table, data)
 		}
 		return importedName(resolved, pyName, table, data)
@@ -2141,6 +2161,28 @@ func typeToPython(
 		data.imports.addTyping("Any")
 		return "Any"
 	}
+}
+
+// boundAliasTarget returns the target of the alias form with args substituted, and
+// true when a use of the alias with args names that target instead of the alias. A
+// generic TypeAlias binds its arguments in the order its type variables first appear
+// in the target, not in the declared order, so a use that binds a type parameter
+// without a default names the target.
+func boundAliasTarget(
+	form resolution.AliasForm,
+	args []resolution.TypeRef,
+) (resolution.TypeRef, bool) {
+	args = trimNilTypeArgs(args)
+	if !slices.ContainsFunc(
+		form.TypeParams[:min(len(args), len(form.TypeParams))],
+		func(tp resolution.TypeParam) bool { return !tp.HasDefault() },
+	) {
+		return resolution.TypeRef{}, false
+	}
+	return resolution.SubstituteTypeRef(
+		form.Target,
+		resolution.TypeArgMap(form.TypeParams, args),
+	), true
 }
 
 // importedName returns pyName, imported from the output module of resolved when
@@ -2677,7 +2719,6 @@ func toScreamingSnake(s string) string {
 }
 
 var templateFuncs = template.FuncMap{
-	"title":                  lo.Capitalize,
 	"join":                   strings.Join,
 	"upper":                  strings.ToUpper,
 	"screamingSnake":         toScreamingSnake,
@@ -2754,7 +2795,7 @@ class {{ .PyName }}{{ typeParamList .TypeParams }}({{ range $i, $n := .ExtendsNa
 {{- if .ModelConfig }}
     model_config = {{ .ModelConfig }}
 {{ end }}
-{{- if or .Fields .KeyField }}
+{{- if or .Fields .KeyField .Validators }}
 {{- range .Fields }}
     {{ .Name }}: {{ .PyType }}{{ .Default }}
 {{- end }}
@@ -2765,7 +2806,8 @@ class {{ .PyName }}{{ typeParamList .TypeParams }}({{ range $i, $n := .ExtendsNa
         return hash(self.{{ .KeyField }})
 {{- end }}
 {{- if .Validators }}
-
+{{- if or .Fields .KeyField (hasDocumentation .) }}
+{{ end }}
 {{ .Validators }}
 {{- end }}
 {{- else if not (hasDocumentation .) }}
@@ -2882,3 +2924,16 @@ from {{ .Parent }} import {{ .Module }} as {{ .Alias }}
 {{- end }}
 {{- end }}`),
 )
+
+// isWrappedScalar reports whether the array element el takes the distinct type
+// constructor of elem: a non-zero-UUID integer, float, or string.
+func isWrappedScalar(
+	elem resolution.TypeRef,
+	el resolution.ExpressionValue,
+	table *resolution.Table,
+) bool {
+	scalar := el.Kind == resolution.ValueKindInt ||
+		el.Kind == resolution.ValueKindFloat ||
+		el.Kind == resolution.ValueKindString
+	return scalar && !isUUIDZero(elem, el, table)
+}

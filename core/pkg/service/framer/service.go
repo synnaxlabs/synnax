@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
@@ -46,12 +47,15 @@ type (
 	WriterMode              = writer.Mode
 	WriterRequest           = writer.Request
 	WriterResponse          = writer.Response
+	WriterLate              = writer.Late
 	StreamWriter            = writer.StreamWriter
+	PickedClocks            = writer.PickedClocks
 	IteratorConfig          = iterator.Config
 	StreamerConfig          = streamer.Config
 	StreamerRequest         = streamer.Request
 	StreamerResponse        = streamer.Response
 	Streamer                = streamer.Streamer
+	HistoryChange           = framer.HistoryChange
 )
 
 const StreamerResponseBufferSize = streamer.ResponseBufferSize
@@ -76,6 +80,7 @@ const (
 	WriterCommandEndDomain         = writer.CommandEndDomain
 	WriterModePersistStream        = writer.ModePersistStream
 	WriterModePersistOnly          = writer.ModePersistOnly
+	WriterLateOutcomeOld           = writer.LateOutcomeOld
 	WriterModeStreamOnly           = writer.ModeStreamOnly
 	AlwaysIndexPersistOnAutoCommit = writer.AlwaysIndexPersistOnAutoCommit
 )
@@ -109,11 +114,6 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - no channel is reserved.
 	Reserved func(channel.Key) bool
-	// PointerLogEnabled is true when the time-series engine is on its pointer log
-	// layout.
-	//
-	// [OPTIONAL] - Defaults to false.
-	PointerLogEnabled *bool
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -142,7 +142,6 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Calculation = override.Nil(c.Calculation, other.Calculation)
 	c.ChannelGraph = override.Nil(c.ChannelGraph, other.ChannelGraph)
 	c.Reserved = override.Nil(c.Reserved, other.Reserved)
-	c.PointerLogEnabled = override.Nil(c.PointerLogEnabled, other.PointerLogEnabled)
 	return c
 }
 
@@ -169,12 +168,20 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.writer, err = writer.NewService(writer.ServiceConfig{
-		Instrumentation:   cfg.Child("writer"),
-		Framer:            cfg.Framer,
-		Channel:           cfg.Channel,
-		DB:                cfg.DB,
-		Reserved:          cfg.Reserved,
-		PointerLogEnabled: cfg.PointerLogEnabled,
+		Instrumentation: cfg.Child("writer"),
+		Framer:          cfg.Framer,
+		Channel:         cfg.Channel,
+		DB:              cfg.DB,
+		Reserved:        cfg.Reserved,
+	}); !ok(err, nil) {
+		return nil, err
+	}
+	if s.iterator, err = iterator.NewService(iterator.ServiceConfig{
+		Instrumentation: cfg.Child("iterator"),
+		Framer:          cfg.Framer,
+		Channel:         cfg.Channel,
+		Calculation:     cfg.Calculation,
+		DB:              cfg.DB,
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -185,24 +192,17 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Calculation:     cfg.Calculation,
 		Framer:          cfg.Framer,
 		Writer:          s.writer,
+		Iterator:        s.iterator,
 		ChannelGraph:    cfg.ChannelGraph,
 	}); !ok(err, s.calculation) {
 		return nil, err
 	}
 	if s.streamer, err = streamer.NewService(streamer.ServiceConfig{
 		Instrumentation: cfg.Child("streamer"),
+		DB:              cfg.DB,
 		Framer:          cfg.Framer,
 		Channel:         cfg.Channel,
 		Calculation:     s.calculation,
-	}); !ok(err, nil) {
-		return nil, err
-	}
-	if s.iterator, err = iterator.NewService(iterator.ServiceConfig{
-		Instrumentation: cfg.Child("iterator"),
-		Framer:          cfg.Framer,
-		Channel:         cfg.Channel,
-		Calculation:     cfg.Calculation,
-		DB:              cfg.DB,
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -225,6 +225,14 @@ func (s *Service) NewStreamWriter(
 	ctx context.Context, cfg WriterConfig,
 ) (StreamWriter, error) {
 	return s.writer.NewStream(ctx, cfg)
+}
+
+// NewTimedStreamWriter opens a StreamWriter as NewStreamWriter does, and also returns
+// the clock that storage picked for each stored channel in cfg.Keys.
+func (s *Service) NewTimedStreamWriter(
+	ctx context.Context, cfg WriterConfig,
+) (StreamWriter, PickedClocks, error) {
+	return s.writer.NewTimedStream(ctx, cfg)
 }
 
 // OpenIterator opens a buffered Iterator that reads telemetry from the channels in cfg
@@ -264,6 +272,15 @@ func (s *Service) DeleteTimeRange(
 	tr telem.TimeRange,
 ) error {
 	return s.cfg.Framer.DeleteTimeRange(ctx, keys, tr)
+}
+
+// OnHistoryChange registers handler to receive every HistoryChange to channels stored
+// on this Core. A writer or a delete waits for the handler, so the handler must be
+// fast. The returned function unregisters the handler.
+func (s *Service) OnHistoryChange(
+	handler func(context.Context, HistoryChange),
+) observe.Disconnect {
+	return s.cfg.Framer.OnHistoryChange(handler)
 }
 
 // Run runs the calculations that streamers request until ctx ends. A calculation

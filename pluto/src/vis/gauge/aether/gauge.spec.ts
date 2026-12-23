@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { telemTest } from "@/telem/aether/testutil";
 import { renderAether } from "@/testutil/internal";
 import { diagram } from "@/vis/diagram/aether";
+import { fade } from "@/vis/fade/aether";
 import { gauge } from "@/vis/gauge/aether";
 import { canvasTest } from "@/vis/render/testutil";
 
@@ -74,6 +75,12 @@ const ZOOM = 2;
 const ZOOMED = [2, 0, 0, 2, 0, 0];
 
 describe("gauge/aether/Gauge", () => {
+  it("should draw at the strength of a faded part", () => {
+    const { recorder } = setup({ state: { faded: true } });
+    const alphas = recorder.upper2d.calls.filter(({ op }) => op === "set:globalAlpha");
+    expect(alphas.map(({ args }) => args[0])).toContain(fade.STRENGTH);
+  });
+
   describe("color", () => {
     it("should stroke the arc with the first series color while its color is absent", () => {
       const first = color.construct("#20a4f3");
@@ -100,6 +107,18 @@ describe("gauge/aether/Gauge", () => {
         state: { bounds: { lower: 0, upper: 100 } },
       });
       expect(valueEnd(reversed.recorder)).toBeCloseTo(valueEnd(ordered.recorder));
+    });
+
+    it("should measure the arc from a value in scientific notation", () => {
+      const scientific = setup({ value: "7.50ᴇ1" });
+      const standard = setup({ value: "75.00" });
+      expect(valueEnd(scientific.recorder)).toBeCloseTo(valueEnd(standard.recorder));
+    });
+
+    it("should fill the arc for an infinite value", () => {
+      const infinite = setup({ value: "∞" });
+      const upper = setup({ value: "100" });
+      expect(valueEnd(infinite.recorder)).toBeCloseTo(valueEnd(upper.recorder));
     });
   });
 

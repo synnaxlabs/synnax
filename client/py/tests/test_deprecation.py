@@ -33,14 +33,13 @@ class _StarterStopper(sy.task.StarterStopperMixin):
 
 
 @pytest.fixture
-def written_pair(
-    indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
-) -> tuple[sy.Channel, sy.Channel]:
-    idx, data = indexed_pair
-    with client.open_writer(start=sy.TimeSpan.SECOND, channels=indexed_pair) as w:
-        w.write({idx.key: seconds_linspace(1, count=3), data.key: np.arange(3.0)})
+def written_channel(stored_channel: sy.Channel, client: sy.Synnax) -> sy.Channel:
+    with client.open_writer(start=sy.TimeSpan.SECOND, channels=stored_channel) as w:
+        w.write(
+            {"time": seconds_linspace(1, count=3), stored_channel.key: np.arange(3.0)}
+        )
         w.commit()
-    return idx, data
+    return stored_channel
 
 
 @pytest.mark.deprecation
@@ -68,10 +67,10 @@ class TestPositionalArguments:
     def test_framer(
         self,
         client: sy.Synnax,
-        written_pair: tuple[sy.Channel, sy.Channel],
+        written_channel: sy.Channel,
         tmp_path: pathlib.Path,
     ) -> None:
-        idx, data = written_pair
+        data = written_channel
         tr = sy.TimeRange.MAX
         with deprecated():
             untyped(client.read)(tr, data.key, None)
@@ -91,7 +90,7 @@ class TestPositionalArguments:
             untyped(s.close)(1)
         start = sy.Timestamp.now()
         with deprecated():
-            w = untyped(client.open_writer)(start, [idx.key, data.key], 200)
+            w = untyped(client.open_writer)(start, data.key, 200)
         with w, deprecated():
             untyped(w.set_authority)(data.key, 255)
 

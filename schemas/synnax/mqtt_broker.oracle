@@ -97,13 +97,6 @@ Read union on type {
         pointer payload.Pointer = "" {
             @doc value "is the JSON Pointer to the value in the message."
         }
-        index   channel.Key     {
-            @doc value         "is the index channel of the channel."
-            @ref direction     write
-            @ref kind          use
-            @ref on_delete     restrict
-            @validate required
-        }
         channel channel.Key     {
             @doc value         "is the channel that holds the samples of the value."
             @ref direction     write
@@ -132,13 +125,6 @@ Read union on type {
         tag       string      {
             @doc value         "is the name of the tag."
             @go validate       pattern "^[^\u0000]+$" "Tag must not be empty or hold NUL"
-            @validate required
-        }
-        index     channel.Key {
-            @doc value         "is the index channel of the channel."
-            @ref direction     write
-            @ref kind          use
-            @ref on_delete     restrict
             @validate required
         }
         channel   channel.Key {

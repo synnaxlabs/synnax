@@ -11,7 +11,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { computed, renderThemed, resolve } from "@synnaxlabs/lyra/styletest";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { fireDragEvent } from "@synnaxlabs/lyra/testutil";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -59,7 +59,97 @@ const leaf = (key: number): Element => {
 
 const DRAG = { dataTransfer: new DataTransfer() };
 
+const TabSource = (): ReactElement => {
+  const { startDrag } = Haul.useDrag({ type: "test-source", key: "source" });
+  return (
+    <button
+      hidden
+      data-testid="drag-source"
+      onDragStart={(event) =>
+        startDrag({ event, items: [Mosaic.createTabDropHaulItem("x")], preview: null })
+      }
+    />
+  );
+};
+
+const startTabDrag = async (): Promise<Element> => {
+  fireEvent.dragStart(screen.getByTestId("drag-source"), DRAG);
+  return await waitFor(() => {
+    const shield = document.querySelector(`.${CSS.BE("mosaic", "shield")}`);
+    if (shield == null) throw new Error("the drop shield did not render");
+    return shield;
+  });
+};
+
 describe("Mosaic", () => {
+  it("should keep its drop shield under an overlay above the mosaic", async () => {
+    await renderThemed(
+      <div style={{ position: "relative", width: WIDTH, height: HEIGHT }}>
+        <Haul.Provider>
+          <TabSource />
+          <Mosaic.Frame>
+            <LeafTabs nodeKey={1} tabs={["a"]} />
+          </Mosaic.Frame>
+          <div
+            data-testid="overlay"
+            style={{ position: "absolute", zIndex: 200, top: 200, left: 0, width: 100 }}
+          >
+            Overlay
+          </div>
+        </Haul.Provider>
+      </div>,
+    );
+    await startTabDrag();
+    // The overlay sits over the leaf's content, below the tab strip.
+    const overlay = screen.getByTestId("overlay");
+    const rect = overlay.getBoundingClientRect();
+    expect(document.elementFromPoint(rect.left + 10, rect.top + 5)).toBe(overlay);
+  });
+
+  it("should keep its drop shield over the content of a leaf", async () => {
+    await renderThemed(
+      <Haul.Provider>
+        <TabSource />
+        <Mosaic.Frame>
+          <Mosaic.Leaf nodeKey={1}>
+            <div data-testid="content" style={{ position: "relative", zIndex: 100 }}>
+              Content
+            </div>
+            <Mosaic.Shield />
+          </Mosaic.Leaf>
+        </Mosaic.Frame>
+      </Haul.Provider>,
+    );
+    const content = screen.getByTestId("content");
+    const { left, top } = content.getBoundingClientRect();
+    expect(document.elementFromPoint(left + 5, top + 5)).toBe(content);
+    const shield = await startTabDrag();
+    expect(document.elementFromPoint(left + 5, top + 5)).toBe(shield);
+  });
+
+  it("should not cover the canvas that draws under its leaves", async () => {
+    await renderThemed(
+      <div style={{ position: "relative", width: WIDTH, height: HEIGHT }}>
+        <div
+          data-testid="canvas"
+          style={{ position: "absolute", inset: 0, zIndex: 0 }}
+        />
+        <Haul.Provider>
+          <Mosaic.Frame>
+            <LeafTabs nodeKey={1} tabs={["a"]} />
+          </Mosaic.Frame>
+        </Haul.Provider>
+      </div>,
+    );
+    const canvas = screen.getByTestId("canvas");
+    const { left, top } = canvas.getBoundingClientRect();
+    const stack = document.elementsFromPoint(left + WIDTH / 2, top + HEIGHT / 2);
+    const mosaic = stack.findIndex((el) => el.classList.contains(CSS.B("mosaic")));
+    expect(mosaic).toBeGreaterThan(-1);
+    expect(stack.indexOf(canvas)).toBeGreaterThan(-1);
+    expect(stack.indexOf(canvas)).toBeLessThan(mosaic);
+  });
+
   it("should fill its container", async () => {
     const rect = (await renderMosaic()).getBoundingClientRect();
     expect(rect.width).toBe(WIDTH);
@@ -129,6 +219,26 @@ describe("Mosaic", () => {
       expect(layer?.textContent).toBe("Tab a");
       expect(layer?.querySelector('[aria-label="Close"]')).toBeNull();
       expect(screen.getByRole("button", { name: "Close" })).toBeDefined();
+    });
+
+    it("should paint the split mask in the strong drop highlight", async () => {
+      await renderThemed(
+        <Haul.Provider>
+          <Mosaic.Frame onDrop={vi.fn()}>
+            <LeafTabs nodeKey={1} tabs={["a", "b"]} />
+            <LeafTabs nodeKey={2} tabs={["c"]} />
+          </Mosaic.Frame>
+        </Haul.Provider>,
+      );
+      fireEvent.dragStart(screen.getByRole("tab", { name: "Tab a" }), DRAG);
+      const target = screen.getByTestId("leaf-2");
+      stubLeafRects(target);
+      fireDragEvent(target, "dragOver", { x: 200, y: 150 });
+      const mask = target.querySelector(`.${CSS.BE("mosaic", "mask")}`);
+      if (mask == null) throw new Error("the split mask did not render");
+      expect(computed(mask, "background-color")).toBe(
+        resolve("var(--haul-over-background)", "background-color"),
+      );
     });
 
     it("should haul a tab dragged from one leaf onto another", () => {

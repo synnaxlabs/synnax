@@ -78,7 +78,7 @@ class Valve(Symbol):
             if chip_toggle.is_checked() != show_control_chip:
                 chip_toggle.click()
 
-    def get_properties(self, *, tab: str = "Control") -> Properties:
+    def get_properties(self) -> Properties:
         """Get the channels of the valve's state and its control chip."""
         state_channel, command_channel = self.state_channels()
         self.open_form_tab("control")

@@ -110,12 +110,57 @@ inline x::json::json JSONBaseMatch::to_json() const {
     return j;
 }
 
+inline HTTPParameter HTTPParameter::parse(x::json::Parser parser) {
+    return HTTPParameter{
+        .key = parser.field<FieldKey>("key", x::uuid::create()),
+        .name = parser.field<std::string>("name"),
+        .location = parser.field<std::string>("location", "header"),
+        .default_ = parser.field<std::optional<std::string>>("default"),
+    };
+}
+
+inline x::json::json HTTPParameter::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["key"] = this->key.to_json();
+    j["name"] = this->name;
+    j["location"] = this->location;
+    if (this->default_.has_value()) j["default"] = *this->default_;
+    return j;
+}
+
+inline HTTPRequest HTTPRequest::parse(x::json::Parser parser) {
+    return HTTPRequest{
+        .method = parser.field<std::string>("method", "GET"),
+        .path = parser.field<std::string>("path", ""),
+        .parameters = parser.field<std::vector<HTTPParameter>>(
+            "parameters",
+            std::vector<HTTPParameter>{}
+        ),
+        .idempotent = parser.field<bool>("idempotent", false),
+    };
+}
+
+inline x::json::json HTTPRequest::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["method"] = this->method;
+    j["path"] = this->path;
+    j["parameters"] = x::json::to_array(this->parameters);
+    j["idempotent"] = this->idempotent;
+    return j;
+}
+
 inline Message Message::parse(x::json::Parser parser) {
     Message result{
         .key = parser.field<MessageKey>("key", x::uuid::create()),
         .name = parser.field<std::string>("name"),
         .payload = parse_payload(parser.child("payload")),
         .cycle_time = parser.field<std::optional<::x::telem::TimeSpan>>("cycle_time"),
+        .replies = parser.field<std::vector<MessageKey>>(
+            "replies",
+            std::vector<MessageKey>{}
+        ),
+        .reply_time = parser.field<std::optional<::x::telem::TimeSpan>>("reply_time"),
+        .http = parser.field<std::optional<HTTPRequest>>("http"),
     };
     if (!parser.field_has_err("name") && result.name.empty())
         parser.field_err("name", "This field is required");
@@ -128,6 +173,14 @@ inline x::json::json Message::to_json() const {
     j["name"] = this->name;
     j["payload"] = ::synnax::icd::to_json(this->payload);
     if (this->cycle_time.has_value()) j["cycle_time"] = this->cycle_time->nanoseconds();
+    {
+        auto arr = x::json::json::array();
+        for (const auto &item: this->replies)
+            arr.push_back(item.to_json());
+        j["replies"] = arr;
+    }
+    if (this->reply_time.has_value()) j["reply_time"] = this->reply_time->nanoseconds();
+    if (this->http.has_value()) j["http"] = this->http->to_json();
     return j;
 }
 
@@ -216,7 +269,7 @@ inline x::json::json ReadBinding::to_json() const {
 inline ReadMessage ReadMessage::parse(x::json::Parser parser) {
     return ReadMessage{
         .message = parser.field<MessageKey>("message"),
-        .index = parser.field<std::optional<FieldKey>>("index"),
+        .time = parser.field<std::optional<FieldKey>>("time"),
         .bindings = parser.field<std::vector<ReadBinding>>(
             "bindings",
             std::vector<ReadBinding>{}
@@ -227,7 +280,7 @@ inline ReadMessage ReadMessage::parse(x::json::Parser parser) {
 inline x::json::json ReadMessage::to_json() const {
     x::json::json j = x::json::json::object();
     j["message"] = this->message.to_json();
-    if (this->index.has_value()) j["index"] = this->index->to_json();
+    if (this->time.has_value()) j["time"] = this->time->to_json();
     j["bindings"] = x::json::to_array(this->bindings);
     return j;
 }
@@ -455,6 +508,9 @@ inline CANIdentifier CANIdentifier::parse(x::json::Parser parser) {
     result.fd = parser.field<bool>("fd", false);
     result.bitrate_switched = parser.field<bool>("bitrate_switched", false);
     result.mask = parser.field<std::optional<std::uint32_t>>("mask");
+    result.transport = parser.has("transport")
+                         ? parse_transport(parser.child("transport"))
+                         : Transport{std::in_place_type<FrameTransport>};
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -466,6 +522,7 @@ inline x::json::json CANIdentifier::to_json() const {
     j["fd"] = this->fd;
     j["bitrate_switched"] = this->bitrate_switched;
     if (this->mask.has_value()) j["mask"] = *this->mask;
+    j["transport"] = ::synnax::icd::to_json(this->transport);
     j["type"] = this->type;
     return j;
 }
@@ -1282,6 +1339,42 @@ inline x::json::json UnsignedRawValue::to_json() const {
     return j;
 }
 
+inline FrameTransport FrameTransport::parse(x::json::Parser parser) {
+    FrameTransport result;
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json FrameTransport::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["type"] = this->type;
+    return j;
+}
+
+inline J1939Transport J1939Transport::parse(x::json::Parser parser) {
+    J1939Transport result;
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json J1939Transport::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["type"] = this->type;
+    return j;
+}
+
+inline FastPacketTransport FastPacketTransport::parse(x::json::Parser parser) {
+    FastPacketTransport result;
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json FastPacketTransport::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["type"] = this->type;
+    return j;
+}
+
 inline Identifier parse_identifier(x::json::Parser parser) {
     const auto discriminator = parser.field<std::string>("type");
     if (discriminator == "can") return CANIdentifier::parse(parser);
@@ -1446,6 +1539,19 @@ inline RawValue parse_raw_value(x::json::Parser parser) {
 }
 
 inline x::json::json to_json(const RawValue &value) {
+    return std::visit([](const auto &v) { return v.to_json(); }, value);
+}
+
+inline Transport parse_transport(x::json::Parser parser) {
+    const auto discriminator = parser.field<std::string>("type");
+    if (discriminator == "frame") return FrameTransport::parse(parser);
+    if (discriminator == "j1939") return J1939Transport::parse(parser);
+    if (discriminator == "fast_packet") return FastPacketTransport::parse(parser);
+    parser.field_err("type", "unknown Transport type: " + discriminator);
+    return {};
+}
+
+inline x::json::json to_json(const Transport &value) {
     return std::visit([](const auto &v) { return v.to_json(); }, value);
 }
 

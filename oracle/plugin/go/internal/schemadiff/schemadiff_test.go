@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/go/internal/schemadiff"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/oracle/testutil"
+	. "github.com/synnaxlabs/x/diagnostics/testutil"
 )
 
 func analyzeSchema(source string) *resolution.Table {
@@ -28,7 +29,7 @@ func analyzeSchema(source string) *resolution.Table {
 		"schemas/synnax/channel.oracle", "channel",
 		loader, table,
 	)
-	Expect(diag.Ok()).To(BeTrue(), diag.String())
+	Expect(diag).To(HaveNoDiagnostics())
 	return table
 }
 
@@ -562,6 +563,39 @@ Channel struct extends Base {
 		map[string]schemadiff.TypeChangeKind{
 			"channel.Channel": schemadiff.TypeDescendantChanged,
 			"channel.Base":    schemadiff.TypeChanged,
+		}),
+	Entry("records a struct whose type parameter default changed",
+		"Channel struct<T extends numeric = int32> {\n\tvalue T\n}\n",
+		"Channel struct<T extends numeric = float64> {\n\tvalue T\n}\n",
+		"Channel",
+		map[string]schemadiff.TypeChangeKind{
+			"channel.Channel": schemadiff.TypeChanged,
+		}),
+	Entry("records a struct whose type parameter constraint changed",
+		"A struct {}\nB struct {}\nChannel struct<T extends A> {\n\tvalue T\n}\n",
+		"A struct {}\nB struct {}\nChannel struct<T extends B> {\n\tvalue T\n}\n",
+		"Channel",
+		map[string]schemadiff.TypeChangeKind{
+			"channel.Channel": schemadiff.TypeChanged,
+		}),
+	Entry("returns empty for unchanged type parameters",
+		"Channel struct<T extends numeric = int32> {\n\tvalue T\n}\n",
+		"Channel struct<T extends numeric = int32> {\n\tvalue T\n}\n",
+		"Channel",
+		map[string]schemadiff.TypeChangeKind{}),
+	Entry("records an alias whose type parameter default changed",
+		"Box struct<T> {\n\tvalue T\n}\nX<T = int32> = Box<T>\n",
+		"Box struct<T> {\n\tvalue T\n}\nX<T = float64> = Box<T>\n",
+		"X",
+		map[string]schemadiff.TypeChangeKind{
+			"channel.X": schemadiff.TypeChanged,
+		}),
+	Entry("records a distinct type whose type parameter default changed",
+		"Box struct<T> {\n\tvalue T\n}\nX<T = int32> Box<T>\n",
+		"Box struct<T> {\n\tvalue T\n}\nX<T = float64> Box<T>\n",
+		"X",
+		map[string]schemadiff.TypeChangeKind{
+			"channel.X": schemadiff.TypeChanged,
 		}),
 	Entry("handles recursive types without cycling",
 		"Node struct {\n\tname string\n\tchildren Node[]\n}\n",

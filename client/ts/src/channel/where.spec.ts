@@ -27,9 +27,9 @@ import { vectors } from "@/testutil/vectors";
 describe("Where", () => {
   // The Core assigns channel keys and requires unique names, so the store creates the
   // channels under temporary names before the lists open and gives each its vector name
-  // with a suffix after. A client cannot create a channel leased to another node or a
-  // built-in channel, and the Core leases a calculated channel to no node, so those
-  // vector channels have no part.
+  // with a suffix after. A client cannot create a channel leased to another node, a
+  // built-in channel, or a channel with an index, and the Core leases a calculated
+  // channel to no node, so those vector channels have no part.
   vectors.itFiltersLive(
     vectors.read("channels", channel.payloadZ, channel.whereZ),
     () => {
@@ -38,26 +38,24 @@ describe("Where", () => {
       const keys = new Map<number, number>();
       const nameOf = (name: string): string => `${name}_${run}`;
       const creatable = (ch: channel.Payload): boolean =>
-        ch.leaseholder === 1 && !ch.builtin && !ch.calculated;
+        ch.leaseholder === 1 &&
+        !ch.builtin &&
+        !ch.calculated &&
+        !ch.isIndex &&
+        ch.index === 0;
       return {
         client,
         target: "/channel/retrieve",
         prepare: async (records) => {
-          const create = async (batch: typeof records) => {
-            const created = await client.channels.create(
-              batch.map(([, ch]) => ({
-                name: `where_${id.create()}`,
-                dataType: ch.dataType,
-                isIndex: ch.isIndex,
-                virtual: ch.virtual,
-                index: keys.get(ch.index) ?? 0,
-              })),
-            );
-            batch.forEach(([, ch], i) => keys.set(ch.key, created[i].key));
-          };
           const kept = records.filter(([, ch]) => creatable(ch));
-          await create(kept.filter(([, ch]) => ch.isIndex));
-          await create(kept.filter(([, ch]) => !ch.isIndex));
+          const created = await client.channels.create(
+            kept.map(([, ch]) => ({
+              name: `where_${id.create()}`,
+              dataType: ch.dataType,
+              virtual: ch.virtual,
+            })),
+          );
+          kept.forEach(([, ch], i) => keys.set(ch.key, created[i].key));
           return {
             keys: new Map(
               kept.map(([alias, ch]): [string, number] => [

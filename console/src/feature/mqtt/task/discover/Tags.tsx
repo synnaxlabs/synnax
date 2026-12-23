@@ -289,6 +289,7 @@ export const TagPicker = ({
         <ICD.Picker.Values
           noun="Tag"
           groups={[...byDevice].map(([owner, values]) => ({
+            key: owner,
             title: owner === "" ? "Edge node" : owner,
             values,
           }))}
