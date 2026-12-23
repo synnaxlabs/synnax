@@ -14,14 +14,15 @@ APIs.
 ## Dependency floors
 
 The runtime floor of each dependency of `synnax`, `synnax-freighter`, `synnax-x`, and
-`alamos` is the newest release that is at least 7 days old. `pandas` is the exception:
-its floor follows SPEC 0, the oldest minor release of the last 24 months, because users
-have analysis code on pandas 2 and some libraries cap pandas.
+`alamos` is the newest release that is at least 7 days old. NumPy and pandas are the
+exceptions: their floors follow SPEC 0, the oldest minor release of the last 24 months.
+The client docs promise users that window.
 
-- A dependency upgrade raises each floor except `pandas`, together with `uv.lock`.
+- A dependency upgrade raises each floor except NumPy and pandas, together with
+  `uv.lock`.
 - `.github/scripts/check_spec0_py.py` fails a floor that has no wheel for a supported
-  Python and platform, and a `pandas` floor above the window. It runs nightly and when a
-  `pyproject.toml` floor changes.
+  Python and platform, and a NumPy or pandas floor above the window. It runs nightly and
+  when a `pyproject.toml` floor changes.
 - Do not add an upper cap to a runtime dependency.
 - When a floor has no wheel for a supported Python or for Windows ARM, add a marker line
   with the first release that has one.

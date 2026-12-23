@@ -8,7 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 """Fails when a runtime floor of a published Python package has no wheel, or when the
-pandas floor is above the SPEC 0 window.
+NumPy or pandas floor is above the SPEC 0 window.
 
 Usage: check_spec0_py.py [pyproject.toml ...]
 
@@ -42,7 +42,7 @@ PYPROJECTS = ("alamos/py", "client/py", "freighter/py", "x/py")
 WINDOW_YEARS = 2
 # The dependencies whose floor stays in the window. Each upgrade moves every other floor
 # to the newest release.
-WINDOWED = frozenset({"pandas"})
+WINDOWED = frozenset({"numpy", "pandas"})
 _CLASSIFIER = re.compile(r"^Programming Language :: Python :: (3\.\d+)$")
 
 
