@@ -1291,6 +1291,21 @@ compute_until_stamped(Calculator &calculator, const double start = 18) {
 }
 }
 
+/// @brief it should join the average that another calculation gives, at the stamp of
+/// the last sample in the average.
+TEST(CalculatorJoinTest, JoinsAnAverageOfAnotherCalculation) {
+    auto calculator = load_joined(
+        {calculation(B, NEGATED, "avg"), join_calculation(NEGATED)},
+        std::make_shared<Heard>(),
+        nullptr
+    );
+    auto frame = a_frame({1}, {2}, 0);
+    add(frame, B, B_CLOCK, {10, 20}, {1, 2}, 0);
+    calculator.compute(frame);
+    ASSERT_TRUE(frame.contains(JOINED));
+    EXPECT_EQ(frame.at<double>(JOINED, 0), 15.0);
+}
+
 /// @brief it should start the read of stored samples at the first compute, not at the
 /// load, and read only the input other than the primary.
 TEST(CalculatorJoinTest, ReadsStoredSamplesOnlyAtTheFirstCompute) {

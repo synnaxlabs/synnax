@@ -249,6 +249,7 @@ TEST(MathAvgTest, ComputesRunningAverage) {
     EXPECT_EQ(checker.output(0)->size(), 1);
     EXPECT_DOUBLE_EQ(checker.output(0)->at<double>(0), 20.0);
     EXPECT_EQ(checker.output_time(0)->size(), 1);
+    EXPECT_EQ(checker.output_time(0)->data_type(), x::telem::TIMESTAMP_T);
     EXPECT_EQ(checker.output_time(0)->at<int64_t>(0), 3 * sec);
 }
 
