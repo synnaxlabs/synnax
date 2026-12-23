@@ -583,6 +583,11 @@ runners:
   - integration/scripts/clean_build_caches.sh
   - scripts/runners/**
 
+windows_installer:
+  - .github/scripts/EnVar.dll
+  - .github/scripts/*windows_installer*
+  - .github/workflows/test.windows-installer.yaml
+
 # Only the code that serves TLS from the Core or trusts its CA in a client, and the
 # toolchains and pins that code runs on. Nightly runs the tests on every change.
 tls:
