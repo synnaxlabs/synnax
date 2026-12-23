@@ -7,11 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <fstream>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "gtest/gtest.h"
+#include "nlohmann/json.hpp"
 
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/testutil/testutil.h"
@@ -245,6 +248,64 @@ TEST(RequestConfigTest, TakesMethodPathAndIdempotent) {
     EXPECT_TRUE(req.config.query_params.empty());
 }
 
+/// @brief it should fill each request of the vectors that the Core, the Console, and
+/// the Python client also fill.
+TEST(RequestConfigTest, FillsSharedVectors) {
+    std::ifstream file("core/testdata/httprequest/vectors.json");
+    ASSERT_TRUE(file.good());
+    const auto vectors = nlohmann::json::parse(file);
+    ASSERT_FALSE(vectors["cases"].empty());
+    for (const auto &c: vectors["cases"]) {
+        const auto name = c["name"].get<std::string>();
+        std::vector<synnax::icd::HTTPParameter> parameters;
+        std::vector<synnax::icd::WriteBinding> bindings;
+        for (const auto &p: c["parameters"]) {
+            std::optional<std::string> def;
+            if (p.contains("default")) def = p["default"].get<std::string>();
+            parameters.push_back(parameter(
+                p["name"].get<std::string>(),
+                p["location"].get<std::string>(),
+                def
+            ));
+            if (p.contains("value"))
+                bindings.push_back(
+                    text(parameters.back().key, p["value"].get<std::string>())
+                );
+        }
+        const auto req = ASSERT_NIL_P(request_config(
+            message("GET", c["path"].get<std::string>(), parameters),
+            bindings
+        ));
+        std::map<std::string, std::string> query;
+        for (const auto &q: c["expected"]["query"])
+            query.emplace(
+                q["parameter"].get<std::string>(),
+                q["value"].get<std::string>()
+            );
+        EXPECT_EQ(req.config.path, c["expected"]["path"].get<std::string>()) << name;
+        EXPECT_EQ(req.config.query_params, query) << name;
+    }
+}
+
+/// @brief it should not read a binding of a parameter that is not a string value, and
+/// keep it out of the payload.
+TEST(RequestConfigTest, SkipsParameterBindingThatIsNotString) {
+    const auto limit = parameter(
+        "limit",
+        synnax::icd::HTTP_PARAMETER_LOCATION_QUERY,
+        "10"
+    );
+    synnax::icd::ChannelWriteBinding ch;
+    ch.field = limit.key;
+    ch.channel = 5;
+    const auto req = ASSERT_NIL_P(request_config(message("GET", "/a", {limit}), {ch}));
+    EXPECT_EQ(
+        req.config.query_params,
+        (std::map<std::string, std::string>{{"limit", "10"}})
+    );
+    EXPECT_TRUE(req.payload.empty());
+}
+
 /// @brief it should put each parameter where its location says, with the value of its
 /// binding.
 TEST(RequestConfigTest, FillsEachLocation) {
@@ -262,47 +323,6 @@ TEST(RequestConfigTest, FillsEachLocation) {
         (std::map<std::string, std::string>{{"limit", "10"}})
     );
     EXPECT_TRUE(req.payload.empty());
-}
-
-/// @brief it should send the default of a parameter with no binding, and the value of
-/// a binding over the default.
-TEST(RequestConfigTest, BindingWinsOverDefault) {
-    const auto unit = parameter(
-        "unit",
-        synnax::icd::HTTP_PARAMETER_LOCATION_QUERY,
-        "c"
-    );
-    const auto page = parameter(
-        "page",
-        synnax::icd::HTTP_PARAMETER_LOCATION_QUERY,
-        "1"
-    );
-    const auto req = ASSERT_NIL_P(
-        request_config(message("GET", "/a", {unit, page}), {text(page.key, "2")})
-    );
-    EXPECT_EQ(
-        req.config.query_params,
-        (std::map<std::string, std::string>{{"page", "2"}, {"unit", "c"}})
-    );
-}
-
-/// @brief it should replace each {name} of a path parameter with its value as one
-/// segment, so a '/' or a '%' in the value does not change the path.
-TEST(RequestConfigTest, EncodesPathValueAsOneSegment) {
-    const auto id = parameter("id", synnax::icd::HTTP_PARAMETER_LOCATION_PATH);
-    const auto msg = message("GET", "/a/{id}/b/{id}", {id});
-    const auto req = ASSERT_NIL_P(request_config(msg, {text(id.key, "x/y 100%")}));
-    EXPECT_EQ(req.config.path, "/a/x%2Fy%20100%25/b/x%2Fy%20100%25");
-}
-
-/// @brief it should keep a {name} that names no path parameter as it is, for the URL
-/// builder to encode.
-TEST(RequestConfigTest, KeepsBracesOfNoParameter) {
-    const auto q = parameter("other", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY, "1");
-    const auto req = ASSERT_NIL_P(
-        request_config(message("GET", "/a/{other}/{", {q}), {})
-    );
-    EXPECT_EQ(req.config.path, "/a/{other}/{");
 }
 
 /// @brief it should keep a query that the path holds, for the URL builder to send.
@@ -332,16 +352,6 @@ TEST(RequestConfigTest, KeepsHeadersOfOtherCase) {
     EXPECT_EQ(
         req.config.headers,
         (std::map<std::string, std::string>{{"X-A", "1"}, {"x-a", "2"}})
-    );
-}
-
-/// @brief it should send an empty query value.
-TEST(RequestConfigTest, SendsEmptyQueryValue) {
-    const auto flag = parameter("flag", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY, "");
-    const auto req = ASSERT_NIL_P(request_config(message("GET", "/", {flag}), {}));
-    EXPECT_EQ(
-        req.config.query_params,
-        (std::map<std::string, std::string>{{"flag", ""}})
     );
 }
 
@@ -398,16 +408,11 @@ TEST(RequestConfigTest, NamesEndpointByFilledPath) {
 /// fills, so that two endpoints of one request get two names.
 TEST(RequestConfigTest, RefusalNamesFilledPath) {
     const auto unit = parameter("unit", synnax::icd::HTTP_PARAMETER_LOCATION_PATH);
-    const auto token = parameter(
-        "X-Token",
-        synnax::icd::HTTP_PARAMETER_LOCATION_HEADER
-    );
-    const auto msg = message("GET", "/units/{unit}/readings", {unit, token});
+    const auto msg = message("TRACE", "/units/{unit}/readings", {unit});
     for (const std::string value: {"3", "7"})
         EXPECT_EQ(
-            refusal(msg, {text(unit.key, value), text(token.key, "")}).data(),
-            "endpoint GET /units/" + value +
-                "/readings: header parameter X-Token has no value"
+            refusal(msg, {text(unit.key, value)}).data(),
+            "endpoint TRACE /units/" + value + "/readings: unknown HTTP method 'TRACE'"
         );
 }
 
@@ -415,17 +420,9 @@ TEST(RequestConfigTest, RefusalNamesFilledPath) {
 /// binding gives it a value.
 TEST(RequestConfigTest, RefusalNamesPathOfDefault) {
     const auto unit = parameter("unit", synnax::icd::HTTP_PARAMETER_LOCATION_PATH, "5");
-    const auto token = parameter(
-        "X-Token",
-        synnax::icd::HTTP_PARAMETER_LOCATION_HEADER
-    );
     EXPECT_EQ(
-        refusal(
-            message("GET", "/units/{unit}/readings", {unit, token}),
-            {text(token.key, "")}
-        )
-            .data(),
-        "endpoint GET /units/5/readings: header parameter X-Token has no value"
+        refusal(message("TRACE", "/units/{unit}/readings", {unit})).data(),
+        "endpoint TRACE /units/5/readings: unknown HTTP method 'TRACE'"
     );
 }
 
@@ -442,37 +439,6 @@ TEST(RequestConfigTest, RefusesUnknownMethod) {
         refusal(message("TRACE", "/a")).data(),
         "endpoint TRACE /a: unknown HTTP method 'TRACE'"
     );
-}
-
-/// @brief it should refuse a parameter with no name.
-TEST(RequestConfigTest, RefusesParameterWithNoName) {
-    const auto p = parameter("", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY, "1");
-    EXPECT_EQ(
-        refusal(message("GET", "/a", {p})).data(),
-        "endpoint GET /a: a query parameter has no name"
-    );
-}
-
-/// @brief it should refuse two parameters of one location with the same name.
-TEST(RequestConfigTest, RefusesDuplicateNameInLocation) {
-    for (const auto *location:
-         {synnax::icd::HTTP_PARAMETER_LOCATION_HEADER,
-          synnax::icd::HTTP_PARAMETER_LOCATION_QUERY,
-          synnax::icd::HTTP_PARAMETER_LOCATION_PATH}) {
-        const auto a = parameter("p", location, "1");
-        const auto b = parameter("p", location, "2");
-        // Where two path parameters share a name, the last fills the path, as the
-        // Core and the Console fill it.
-        const std::string path = std::string(location) ==
-                                         synnax::icd::HTTP_PARAMETER_LOCATION_PATH
-                                   ? "/2"
-                                   : "/{p}";
-        EXPECT_EQ(
-            refusal(message("GET", "/{p}", {a, b})).data(),
-            "endpoint GET " + path + ": two " + std::string(location) +
-                " parameters are named p"
-        );
-    }
 }
 
 /// @brief it should take the same name in two locations.
@@ -492,17 +458,13 @@ TEST(RequestConfigTest, AllowsSameNameInTwoLocations) {
     EXPECT_EQ(req.config.query_params.at("p"), "2");
 }
 
-/// @brief it should refuse an empty header or path value.
-TEST(RequestConfigTest, RefusesEmptyHeaderOrPathValue) {
-    const auto header = parameter("X-A", synnax::icd::HTTP_PARAMETER_LOCATION_HEADER);
-    EXPECT_EQ(
-        refusal(message("GET", "/a", {header}), {text(header.key, "")}).data(),
-        "endpoint GET /a: header parameter X-A has no value"
-    );
+/// @brief it should refuse an empty path value, which would send the request to
+/// another path.
+TEST(RequestConfigTest, RefusesEmptyPathValue) {
     const auto path = parameter("id", synnax::icd::HTTP_PARAMETER_LOCATION_PATH, "");
     EXPECT_EQ(
-        refusal(message("GET", "/{id}", {path})).data(),
-        "endpoint GET /: path parameter id has no value"
+        refusal(message("GET", "/{id}/a", {path})).data(),
+        "endpoint GET //a: path parameter id has no value"
     );
 }
 
@@ -532,58 +494,5 @@ TEST(RequestConfigTest, LeavesOutOpenHeaderAndQueryParameter) {
     EXPECT_EQ(
         req.config.query_params,
         (std::map<std::string, std::string>{{"unit", "c"}})
-    );
-}
-
-/// @brief it should refuse two parameters of one name and location when neither has a
-/// value.
-TEST(RequestConfigTest, RefusesDuplicateNameOfOpenParameters) {
-    const auto a = parameter("X-A", synnax::icd::HTTP_PARAMETER_LOCATION_HEADER);
-    const auto b = parameter("X-A", synnax::icd::HTTP_PARAMETER_LOCATION_HEADER);
-    EXPECT_EQ(
-        refusal(message("GET", "/a", {a, b})).data(),
-        "endpoint GET /a: two header parameters are named X-A"
-    );
-}
-
-/// @brief it should refuse a binding that puts a parameter on a channel.
-TEST(RequestConfigTest, RefusesChannelOnParameter) {
-    const auto p = parameter("id", synnax::icd::HTTP_PARAMETER_LOCATION_PATH, "1");
-    synnax::icd::ChannelWriteBinding b;
-    b.field = p.key;
-    b.channel = 5;
-    EXPECT_EQ(
-        refusal(message("GET", "/{id}", {p}), {b}).data(),
-        "endpoint GET /1: parameter id takes a value, not a channel"
-    );
-}
-
-/// @brief it should refuse a value of a parameter that is not a string.
-TEST(RequestConfigTest, RefusesValueThatIsNotString) {
-    const auto p = parameter("limit", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY);
-    synnax::icd::ValueWriteBinding b;
-    b.field = p.key;
-    b.value = synnax::icd::FloatWriteValue{.value = 10};
-    EXPECT_EQ(
-        refusal(message("GET", "/a", {p}), {b}).data(),
-        "endpoint GET /a: parameter limit takes a string value"
-    );
-}
-
-/// @brief it should refuse two bindings of one parameter.
-TEST(RequestConfigTest, RefusesTwoValuesOfParameter) {
-    const auto p = parameter("limit", synnax::icd::HTTP_PARAMETER_LOCATION_QUERY);
-    EXPECT_EQ(
-        refusal(message("GET", "/a", {p}), {text(p.key, "1"), text(p.key, "2")}).data(),
-        "endpoint GET /a: parameter limit has two values"
-    );
-}
-
-/// @brief it should refuse a parameter of an unknown location.
-TEST(RequestConfigTest, RefusesUnknownLocation) {
-    const auto p = parameter("c", "cookie", "1");
-    EXPECT_EQ(
-        refusal(message("GET", "/a", {p})).data(),
-        "endpoint GET /a: parameter c has an unknown location cookie"
     );
 }

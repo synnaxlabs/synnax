@@ -194,10 +194,6 @@ public:
     /// command or a default.
     /// @returns the error of the encode or of send.
     [[nodiscard]] x::errors::Error encode(const Send &send);
-
-    /// @brief returns the format of the message that the writer encodes, as one of
-    /// x::payload::FORMAT_JSON, FORMAT_TEXT, and FORMAT_BINARY.
-    [[nodiscard]] std::string format() const;
 };
 
 /// @brief Request encodes the message of an ICD that a read task sends as a request,

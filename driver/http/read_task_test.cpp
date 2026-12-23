@@ -76,13 +76,14 @@ struct Endpoint {
     std::vector<synnax::channel::Channel> channels;
 };
 
-/// @brief Sent is the request message of an endpoint: its method, parameters, and
-/// body, and the bindings that give their values.
+/// @brief Sent is the request message of an endpoint: its method, parameters, body,
+/// and idempotent flag, and the bindings that give their values.
 struct Sent {
     std::string method = "GET";
     std::vector<synnax::icd::HTTPParameter> parameters;
     synnax::icd::Payload body = synnax::icd::TextPayload{};
     std::vector<synnax::icd::WriteBinding> bindings;
+    bool idempotent = false;
 };
 
 /// @returns an endpoint at path that sends sent and reads one reply, Status, of
@@ -120,6 +121,7 @@ Endpoint message_endpoint(
         .method = sent.method,
         .path = path,
         .parameters = sent.parameters,
+        .idempotent = sent.idempotent,
     };
     ep.ic.key = x::uuid::create();
     ep.ic.name = "Plant";
@@ -737,9 +739,9 @@ TEST(HTTPReadTask, POSTWithBody) {
     EXPECT_EQ(reqs[0].body, QUERY_BODY);
 }
 
-/// @brief it should follow a 301 of a POST endpoint with its body and read the data,
-/// since a read sends the same request on every poll.
-TEST(HTTPReadTask, POSTFollowsMovedEndpoint) {
+/// @brief it should follow a 301 of an idempotent POST endpoint with its body and read
+/// the data.
+TEST(HTTPReadTask, IdempotentPOSTFollowsMovedEndpoint) {
     testutil::Server server(
         testutil::ServerConfig{
             .routes = {
@@ -761,7 +763,9 @@ TEST(HTTPReadTask, POSTFollowsMovedEndpoint) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
-    auto ep = create_float_endpoint(client, "/api/old", "/result", post_query());
+    auto query = post_query();
+    query.idempotent = true;
+    auto ep = create_float_endpoint(client, "/api/old", "/result", query);
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
     ASSERT_NIL(res.error);
     EXPECT_NEAR(fr.at<double>(ep.channels[0].key, 0), 99.9, 0.001);
@@ -770,6 +774,41 @@ TEST(HTTPReadTask, POSTFollowsMovedEndpoint) {
     EXPECT_EQ(reqs[1].path, "/api/query");
     EXPECT_EQ(reqs[1].method, Method::POST);
     EXPECT_EQ(reqs[1].body, QUERY_BODY);
+}
+
+/// @brief it should fail a read of a POST endpoint that is not idempotent and that the
+/// device moved with a 301, without sending the request again.
+TEST(HTTPReadTask, POSTToMovedEndpointFails) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {
+                {
+                    .method = Method::POST,
+                    .path = "/api/old",
+                    .status_code = 301,
+                    .redirect_to = "/api/query",
+                },
+                {
+                    .method = Method::POST,
+                    .path = "/api/query",
+                    .status_code = 200,
+                    .response_body = R"({"value": 99.9})",
+                },
+            },
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    const auto [fr, res] = read_local(
+        local_endpoint("/api/old", post_query()),
+        server.base_url()
+    );
+    ASSERT_OCCURRED_AS(res.error, errors::TEMPORARY_ERROR);
+    EXPECT_NE(
+        res.error.data().find("the device moved the endpoint to /api/query"),
+        std::string::npos
+    );
+    EXPECT_EQ(server.received_requests().size(), 1);
 }
 
 /// @brief it should successfully read 10 times in succession from the same endpoint.
@@ -2106,19 +2145,23 @@ TEST(HTTPReadTask, BuildEndpointsReadsEachEndpoint) {
     EXPECT_EQ(endpoints.requests[1].config.path, "/b");
 }
 
-/// @brief it should build the request of an endpoint from its request message, and
-/// mark it idempotent, since each poll sends the same request.
+/// @brief it should build the request of an endpoint from its request message, with
+/// the idempotent flag of the message.
 TEST(HTTPReadTask, BuildEndpointsBuildsRequest) {
-    const auto ep = local_endpoint("/a", post_query());
-    const auto endpoints = ASSERT_NIL_P(
-        build_endpoints(resources_of(ep), {ep.endpoint})
-    );
-    const auto &req = endpoints.requests.at(0);
-    EXPECT_EQ(req.config.method, Method::POST);
-    EXPECT_EQ(req.config.path, "/a");
-    EXPECT_EQ(req.config.request_content_type, "application/json");
-    EXPECT_TRUE(req.config.idempotent);
-    EXPECT_TRUE(req.body.has_value());
+    for (const bool idempotent: {false, true}) {
+        auto query = post_query();
+        query.idempotent = idempotent;
+        const auto ep = local_endpoint("/a", query);
+        const auto endpoints = ASSERT_NIL_P(
+            build_endpoints(resources_of(ep), {ep.endpoint})
+        );
+        const auto &req = endpoints.requests.at(0);
+        EXPECT_EQ(req.config.method, Method::POST);
+        EXPECT_EQ(req.config.path, "/a");
+        EXPECT_EQ(req.config.request_content_type, "application/json");
+        EXPECT_EQ(req.config.idempotent, idempotent);
+        EXPECT_TRUE(req.body.has_value());
+    }
 }
 
 /// @brief it should reject an endpoint with no ICD or no request.
