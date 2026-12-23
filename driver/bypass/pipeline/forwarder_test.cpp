@@ -3209,6 +3209,7 @@ TEST_F(ForwarderSpoolTest, KeepsASpillThatTheCoreStreamsAndDoesNotStore) {
     server->allow(100000);
     ASSERT_AWAITED_AT_LEAST(server->disk_full_writes.load(), 2);
     std::vector<float> all(frames);
+    // NOLINTNEXTLINE(modernize-use-ranges): macOS libc++ has no std::ranges::iota.
     std::iota(all.begin(), all.end(), 0.0f);
     ASSERT_EQ(server->streamed_values(), all);
     ASSERT_NIL(forwarder.write(stamped(frames)));
