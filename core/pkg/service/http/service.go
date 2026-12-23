@@ -150,6 +150,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		channels:     channels,
 		servers:      s.Servers,
 		reads:        read.NewResolver(cfg.ICD, channels),
+		statuses:     cfg.Status,
 		ins:          cfg.Instrumentation,
 	}
 	s.writes = writeResolver{

@@ -84,13 +84,11 @@ TEST(ArcLateSamples, ClearDropsTheWarningAndTheCounts) {
     EXPECT_TRUE(warnings[2].description.contains("valve (1)."));
 }
 
-/// @brief it should name each channel with old commands, the clock of the last one, and
-/// how much older it was than the other command.
-TEST(ArcLateSamples, NamesTheClockOfAnOldCommand) {
+/// @brief it should name each channel with old commands, and tell how much older the
+/// last one was than the other command.
+TEST(ArcLateSamples, TellsHowOldAnOldCommandWas) {
     common::Warning warning;
-    late::Counter counter(true, {{1, "valve"}, {9, "valve_time"}}, [&](const auto &w) {
-        warning = w;
-    });
+    late::Counter counter(true, {{1, "valve"}}, [&](const auto &w) { warning = w; });
     // One write can hold an entry for each other command of a clock.
     counter.add({.clock = 9, .keys = {1}, .samples = 2, .outcome = OLD});
     counter.add(
@@ -106,9 +104,9 @@ TEST(ArcLateSamples, NamesTheClockOfAnOldCommand) {
         warning.description,
         "The Core stored old commands to these channels since the start, but did not "
         "send them on: valve (3). Each one was more than 1 s older than a command from "
-        "another source. The last one has the time 1970-01-01T00:00:01Z on the clock "
-        "`valve_time`, 2s before the other command (1970-01-01T00:00:03Z). If it was "
-        "not old, that clock is behind: check the clocks of the Driver and its devices. "
+        "another source. The last one has the time 1970-01-01T00:00:01Z, 2s before the "
+        "other command (1970-01-01T00:00:03Z). If it was not old, the clock that gave "
+        "its time is behind: check the clocks of the Driver and its devices. "
         "Hardware on the same Driver as the automation can have acted on them already. "
         "The automation still runs."
     );

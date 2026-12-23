@@ -43,13 +43,13 @@ void drain(benchmark::State &state) {
         state.SkipWithError(c_err.message());
         return;
     }
-    auto [index, data] = create_indexed_pair(*client);
+    const auto data = create_stored_channel(*client);
     const Header header{
         .cluster = cluster,
-        .channels = {index.key, data.key},
-        .indexes = {index.key, index.key},
-        .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
+        .channels = {data.key},
+        .data_types = {x::telem::FLOAT32_T},
         .subject = {.key = "drainer_bench", .name = "drainer_bench"},
+        .time_groups = {{data.key}},
     };
     auto drainer = std::make_unique<Drainer>(DrainerConfig{
         .spool = shared,
@@ -74,7 +74,7 @@ void drain(benchmark::State &state) {
                     t = t + x::telem::MICROSECOND;
                 }
                 x::telem::Frame fr;
-                fr.emplace(index.key, x::telem::Series(times));
+                fr.emplace_time(0, x::telem::Series(times));
                 fr.emplace(
                     data.key,
                     x::telem::Series(std::vector<float>(samples, 1.5f))

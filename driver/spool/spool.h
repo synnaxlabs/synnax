@@ -46,8 +46,9 @@ constexpr std::uint64_t DEFAULT_SYNC_BYTES = 64ULL * 1000 * 1000;
 constexpr std::uint64_t DEFAULT_SEGMENT_BYTES = 1ULL << 30;
 /// @brief the default number of reserved bytes between two checks of the free space.
 constexpr std::uint64_t DEFAULT_SPACE_CHECK_BYTES = 64ULL * 1000 * 1000;
-/// @brief the magic at the start of each segment file.
-constexpr journal::Magic SEGMENT_MAGIC = {'S', 'Y', 'S', 'P', 'L', 'S', 'E', 'G'};
+/// @brief the magic at the start of each segment file. A segment with the magic
+/// SYSPLSEG can take its times from index channels, so the spool sets it aside.
+constexpr journal::Magic SEGMENT_MAGIC = {'S', 'Y', 'S', 'P', 'L', 'S', 'G', '2'};
 /// @brief the magic at the start of each read offset file.
 constexpr journal::Magic OFFSET_MAGIC = {'S', 'Y', 'S', 'P', 'L', 'O', 'F', 'F'};
 
@@ -121,8 +122,6 @@ struct Header {
     x::uuid::UUID cluster;
     /// @brief the channel keys of the writer.
     std::vector<std::uint32_t> channels;
-    /// @brief the index channel of each channel, in the order of channels.
-    std::vector<std::uint32_t> indexes;
     /// @brief the data type of each channel, in the order of channels.
     std::vector<x::telem::DataType> data_types;
     /// @brief the control subject of the writer.
@@ -136,29 +135,24 @@ struct Header {
     /// @brief the version of the Driver that writes the frames.
     std::string version;
     /// @brief the channels of each time group of the writer. A frame names a group by
-    /// its position. Empty when the frames take their time from index channels.
+    /// its position. Empty when the writer stores no channel.
     std::vector<std::vector<std::uint32_t>> time_groups;
 };
 
-/// @returns the earliest sample of a time series or an index channel in fr, or the
-/// earliest time range start of its series when it holds neither, or std::nullopt
-/// when it has none.
-std::optional<x::telem::Timestamp>
-first_timestamp(const Header &header, const x::telem::Frame &fr);
+/// @returns the earliest time in fr, or the earliest time range start of its series
+/// when it holds no time, or std::nullopt when it has none.
+std::optional<x::telem::Timestamp> first_timestamp(const x::telem::Frame &fr);
 
-/// @returns one past the latest sample of a time series or an index channel in fr, or
-/// the latest time range end of its series when it holds neither, or std::nullopt
-/// when it has none.
-std::optional<x::telem::Timestamp>
-end_timestamp(const Header &header, const x::telem::Frame &fr);
+/// @returns one past the latest time in fr, or the latest time range end of its series
+/// when it holds no time, or std::nullopt when it has none.
+std::optional<x::telem::Timestamp> end_timestamp(const x::telem::Frame &fr);
 
-/// @returns header without each channel that gone holds and each channel whose index
-/// gone holds. Removes those channels from the time groups, and the groups that lose
-/// every channel.
+/// @returns header without each channel that gone holds. Removes those channels from
+/// the time groups, and the groups that lose every channel.
 Header subset(const Header &header, const std::function<bool(std::uint32_t)> &gone);
 
 /// @returns the channels of header that a writer opens on while the authority filter
-/// drops dropped: each channel that is not dropped and whose index is not dropped.
+/// drops dropped.
 /// @param dropped sorted, as from Reader::dropped after a sort.
 Header present(const Header &header, const std::vector<std::uint32_t> &dropped);
 
@@ -171,49 +165,12 @@ std::vector<std::uint32_t> group_map(const Header &from, const Header &to);
 /// x::telem::NO_GROUP.
 x::telem::Frame remap(const x::telem::Frame &fr, const std::vector<std::uint32_t> &map);
 
-/// @brief the index channels of the time groups of a writer. A writer that drains or
-/// replays time groups keeps each group's index among its keys, as the clock of the
-/// group, so the Core checks the write by the range of the index.
-/// @param index_of returns the index of a channel, the channel itself for an index, or
-/// 0 when the channel has no index or is unknown.
-/// @returns the distinct indexes of the channels of each group of time_groups, with no
-/// index for a group whose channels have none.
-std::vector<std::vector<std::uint32_t>> group_indexes(
-    const std::vector<std::vector<std::uint32_t>> &time_groups,
-    const std::function<std::uint32_t(std::uint32_t)> &index_of
-);
-
-/// @brief an index that a writer adds to its keys, and the first time group that it
-/// times.
-struct GroupIndex {
-    std::uint32_t group;
-    std::uint32_t index;
-};
-
-/// @returns each index of indexes, from group_indexes, that channels does not hold,
-/// once, with the first group that it times.
-std::vector<GroupIndex> missing_indexes(
-    const std::vector<std::uint32_t> &channels,
-    const std::vector<std::vector<std::uint32_t>> &indexes
-);
-
-/// @returns a shallow copy of fr with the time of each group that has an index in
-/// indexes, from group_indexes, as the series of each of those indexes. An index that
-/// fr already holds keeps its series. A group with no index keeps its time.
-x::telem::Frame place_times(
-    const x::telem::Frame &fr,
-    const std::vector<std::vector<std::uint32_t>> &indexes
-);
-
-/// @returns the channels of header that the authority filter kept while it dropped
-/// their index.
-/// @param dropped sorted, as from Reader::dropped after a sort.
-std::set<std::uint32_t>
-orphans(const Header &header, const std::vector<std::uint32_t> &dropped);
-
-/// @brief removes the series of orphaned from fr.
-/// @returns the samples it removed.
-std::uint64_t strip(const std::set<std::uint32_t> &orphaned, x::telem::Frame &fr);
+/// @returns the position in fr of the channel whose stored times tell whether the Core
+/// holds the samples of the time group group in fr: the first of the group with a fixed
+/// sample size, as it costs the least to read, or else its first. std::nullopt when fr
+/// holds no channel of the group.
+std::optional<std::size_t>
+group_channel(const x::telem::Frame &fr, std::uint32_t group);
 
 /// @brief a segment file that the spool set aside because it failed its checks.
 struct BadSegment {

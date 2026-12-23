@@ -1271,17 +1271,10 @@ protected:
         };
     }
 
-    /// @brief returns an analog channel on the port whose channel is stored on index.
-    x::json::json
-    stored_analog(const std::string &port, const synnax::channel::Key index) {
-        const auto ch = create_indexed_channel(
-            *this->client,
-            "ai",
-            x::telem::FLOAT64_T,
-            index
-        );
+    /// @brief returns an analog channel on the port whose channel is stored.
+    x::json::json stored_analog(const std::string &port) {
         auto j = this->analog(port);
-        j["channel"] = ch.key;
+        j["channel"] = create_stored_channel(*this->client, x::telem::FLOAT64_T).key;
         return j;
     }
 
@@ -1503,21 +1496,17 @@ TEST_F(ReadTaskTest, testStreamSourceKeepsGapOfSkippedScan) {
     ASSERT_NIL(source.stop());
 }
 
-/// @brief it should put the channels of two indexes in one time group, open on the
-/// indexes in no group, and give each read one time.
-TEST_F(ReadTaskTest, testTwoIndexesShareOneGroup) {
-    const auto a = create_index_channel(*this->client);
-    const auto b = create_index_channel(*this->client);
+/// @brief it should put all stored channels in one time group, and give each read one
+/// time.
+TEST_F(ReadTaskTest, testStoredChannelsShareOneGroup) {
     const auto chs = x::json::json::array(
-        {this->stored_analog("AIN0", a.key), this->stored_analog("AIN1", b.key)}
+        {this->stored_analog("AIN0"), this->stored_analog("AIN1")}
     );
     auto cfg = ASSERT_NIL_P(this->parse(T7, chs));
     const auto data_a = chs[0]["channel"].get<synnax::channel::Key>();
     const auto data_b = chs[1]["channel"].get<synnax::channel::Key>();
     const auto writer = cfg.writer();
-    std::vector<synnax::channel::Key> keys{data_a, data_b, a.key, b.key};
-    std::ranges::sort(keys.begin() + 2, keys.end());
-    EXPECT_EQ(writer.channels, keys);
+    EXPECT_EQ(writer.channels, (std::vector<synnax::channel::Key>{data_a, data_b}));
     ASSERT_EQ(writer.time_groups.size(), 1);
     EXPECT_EQ(
         writer.time_groups[0],
@@ -1529,8 +1518,6 @@ TEST_F(ReadTaskTest, testTwoIndexesShareOneGroup) {
     x::telem::Frame fr(0);
     ASSERT_NIL(read_once(source, fr).error);
     ASSERT_EQ(fr.size(), 2);
-    EXPECT_FALSE(fr.contains(a.key));
-    EXPECT_FALSE(fr.contains(b.key));
     ASSERT_NE(fr.times, nullptr);
     ASSERT_EQ(fr.times->size(), 1);
     EXPECT_EQ(fr.times->at(0).group, 0);
@@ -1561,18 +1548,14 @@ TEST_F(ReadTaskTest, testUnarySourceWritesOneTime) {
 /// @brief it should leave a virtual channel out of the group, and declare no group
 /// for a task with only virtual channels.
 TEST_F(ReadTaskTest, testVirtualChannelHasNoGroup) {
-    const auto idx = create_index_channel(*this->client);
     const auto chs = x::json::json::array(
-        {this->stored_analog("AIN0", idx.key), this->analog("AIN1")}
+        {this->stored_analog("AIN0"), this->analog("AIN1")}
     );
     const auto cfg = ASSERT_NIL_P(this->parse(T7, chs));
     const auto stored = chs[0]["channel"].get<synnax::channel::Key>();
     const auto virt = chs[1]["channel"].get<synnax::channel::Key>();
     const auto writer = cfg.writer();
-    EXPECT_EQ(
-        writer.channels,
-        (std::vector<synnax::channel::Key>{stored, virt, idx.key})
-    );
+    EXPECT_EQ(writer.channels, (std::vector<synnax::channel::Key>{stored, virt}));
     ASSERT_EQ(writer.time_groups.size(), 1);
     EXPECT_EQ(writer.time_groups[0], std::vector<synnax::channel::Key>{stored});
     auto only = ASSERT_NIL_P(
