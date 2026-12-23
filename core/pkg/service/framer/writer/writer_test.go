@@ -231,10 +231,10 @@ var _ = Describe("Writer", func() {
 			Expect(authorized).To(BeFalse())
 			Expect(end).To(BeZero())
 			Expect(holder.Close()).To(Succeed())
-			Expect(w.Write(frame.NewUnary(
-				ch.Key(),
+			Expect(w.Write(frame.NewMulti(timed(w, key), []telem.Series{
 				telem.NewSeriesSecondsTSV(11),
-			))).To(BeTrue())
+				telem.NewSeriesV[int64](2),
+			}))).To(BeTrue())
 			Expect(MustCommit(w)).To(Equal(11*telem.SecondTS + 1))
 			Expect(w.Close()).To(Succeed())
 		},
