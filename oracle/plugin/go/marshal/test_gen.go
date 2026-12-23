@@ -1254,9 +1254,9 @@ func (b *testValueBuilder) typeArgSuffix(args []resolution.TypeRef) (string, err
 }
 
 // arrayExpr builds a literal of an array. prefix is the array part of the type: [] for
-// a slice, [N] for a fixed-size array. A slice holds one element, or none in the zero
-// and empty collection modes. A fixed-size array of size elements writes out each one,
-// since an element left zero may not encode, such as a union with no variant.
+// a slice, [N] for a fixed-size array. The array holds one element, or none in the zero
+// and empty collection modes. A fixed-size array of size unions writes out each one,
+// since a union left zero has no variant and does not encode.
 func (b *testValueBuilder) arrayExpr(
 	prefix string,
 	elemRef resolution.TypeRef,
@@ -1272,9 +1272,12 @@ func (b *testValueBuilder) arrayExpr(
 		return "", err
 	}
 	count := int64(1)
-	if fixed {
+	switch {
+	case fixed && isUnion(elemType, elemRef, b.table):
 		count = size
-	} else if b.mode == modeZeroValue || b.mode == modeEmptyCollections {
+	case fixed && size == 0:
+		count = 0
+	case b.mode == modeZeroValue || b.mode == modeEmptyCollections:
 		// A nil collection decodes as an allocated empty one, so the round-trippable
 		// zero of a collection field is the empty value, not nil.
 		count = 0
@@ -1293,6 +1296,17 @@ func (b *testValueBuilder) arrayExpr(
 		return b.formatComposite(prefix+goType, elems), nil
 	}
 	return fmt.Sprintf("%s%s{%s}", prefix, goType, strings.Join(elems, ", ")), nil
+}
+
+// isUnion reports whether ref, through aliases and distinct types, is a union.
+func isUnion(
+	resolved resolution.Type,
+	ref resolution.TypeRef,
+	table *resolution.Table,
+) bool {
+	actual, _ := typemap.UnwrapTypeRef(resolved, ref, table)
+	_, ok := actual.Form.(resolution.UnionForm)
+	return ok
 }
 
 func (b *testValueBuilder) mapExpr(keyRef, valRef resolution.TypeRef) (string, error) {

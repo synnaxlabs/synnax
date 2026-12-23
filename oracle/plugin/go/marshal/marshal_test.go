@@ -800,6 +800,20 @@ type Test struct {
 						`test\.Shape\{Variant: `,
 				))
 			})
+
+			It("Should keep one element of a fixed-size array of numbers", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Test struct {
+						big float64[64]
+					}
+				`, "test", loader, marshalPlugin)
+				content := MustContentOf(resp, "codec_gen_test.go")
+				Expect(content).To(MatchRegexp(`Big: \[64\]float64\{[^,}]+\}`))
+				Expect(content).To(ContainSubstring("Big: [64]float64{}"))
+			})
 		})
 
 		Context("zero-size array fields", func() {
