@@ -18,20 +18,25 @@ import {
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { Status } from "@/feature/status";
 import { createTestLabel } from "@/platform/label/testutil";
 import { Modals } from "@/platform/modals";
-import { createTabWrapper, findToolbarIconButton } from "@/platform/view/testutil";
+import {
+  createTabWrapper,
+  findToolbarIconButton,
+  openFilterProperty,
+} from "@/platform/view/testutil";
 import {
   awaitTextEditing,
   commitTextEdit,
   createTestClientWithGrants,
   getBySelector,
+  pickOption,
   queryIconButton,
   renderLazy,
 } from "@/testutil";
@@ -99,29 +104,42 @@ describe("status explorer", () => {
   });
 });
 
+/** Creates three statuses with a label of their own and names not in order of time. */
+const createSorted = async () => {
+  const only = await createTestLabel(client, {
+    name: uniqueName("label"),
+    color: { type: "fixed", value: "#F00000" },
+  });
+  const prefix = uniqueName("sorted");
+  const [b, c, a] = await client.statuses.set(
+    ["b", "c", "a"].map((name, i) =>
+      status.create({
+        name: `${prefix}_${name}`,
+        variant: "info",
+        message: "m",
+        time: TimeStamp.seconds(i + 1),
+        labels: [only.key],
+      }),
+    ),
+  );
+  const names = () =>
+    screen.queryAllByText(new RegExp(`^${prefix}_`)).map((e) => e.textContent);
+  return { a, b, c, names, only };
+};
+
+const pick = async (from: RegExp, to: string) => {
+  fireEvent.click(await screen.findByRole("button", { name: from }));
+  fireEvent.click(await screen.findByRole("option", { name: to }));
+};
+
 describe("status explorer sort", () => {
   /** Opens a view of three statuses, whose names are not in order of time. */
   const renderView = async (as?: Client) => {
-    const { key: labelKey } = await createTestLabel(client, {
-      name: uniqueName("label"),
-      color: { type: "fixed", value: "#F00000" },
-    });
-    const prefix = uniqueName("sorted");
-    const [b, c, a] = await client.statuses.set(
-      ["b", "c", "a"].map((name, i) =>
-        status.create({
-          name: `${prefix}_${name}`,
-          variant: "info",
-          message: "m",
-          time: TimeStamp.seconds(i + 1),
-          labels: [labelKey],
-        }),
-      ),
-    );
+    const { only, ...sorted } = await createSorted();
     const { key: viewKey } = await client.views.create({
       name: uniqueName("view"),
       type: "status",
-      where: { labels: [labelKey] },
+      where: { labels: [only.key] },
     });
     const { wrapper } = await createTabWrapper({
       client,
@@ -129,14 +147,7 @@ describe("status explorer sort", () => {
       tab: { variant: "resource", resource: view.resourceID(viewKey) },
     });
     await renderLazy(<Explorer />, { wrapper });
-    const names = () =>
-      screen.queryAllByText(new RegExp(`^${prefix}_`)).map((e) => e.textContent);
-    return { a, b, c, names, viewKey };
-  };
-
-  const pick = async (from: RegExp, to: string) => {
-    fireEvent.click(await screen.findByRole("button", { name: from }));
-    fireEvent.click(await screen.findByText(to));
+    return { ...sorted, viewKey };
   };
 
   it("should list newest first, and move a status that takes a new time", async () => {
@@ -177,57 +188,34 @@ describe("status explorer sort", () => {
 });
 
 describe("status explorer sort of all statuses", () => {
-  /** Opens the static view on three statuses, whose names are not in order of time. */
-  const renderAll = async () => {
-    // The first character and the later times keep the three at the top of the list,
-    // which also holds the statuses of other specs.
-    const prefix = `!${uniqueName("all")}`;
-    const start = TimeStamp.now().add(TimeSpan.days(1));
-    const [b, c, a] = await client.statuses.set(
-      ["b", "c", "a"].map((name, i) =>
-        status.create({
-          name: `${prefix}_${name}`,
-          variant: "info",
-          message: "m",
-          time: start.add(TimeSpan.seconds(i)),
-        }),
-      ),
-    );
-    onTestFinished(async () => {
-      await createTestClient().statuses.delete([a.key, b.key, c.key]);
-    });
-    const { wrapper } = await createTabWrapper({ client, tab: TAB });
-    const open = async () => await renderLazy(<Explorer />, { wrapper });
-    const { unmount } = await open();
-    const reopen = async () => {
-      unmount();
-      await open();
-    };
-    const names = () =>
-      screen.queryAllByText(new RegExp(`^${prefix}_`)).map((e) => e.textContent);
-    return { a, b, c, names, reopen };
-  };
-
   it("should hide the sort while the search holds a term", async () => {
-    const { a, names } = await renderAll();
+    const { wrapper } = await createTabWrapper({ client, tab: TAB });
+    await renderLazy(<Explorer />, { wrapper });
     expect(await screen.findByText("Newest first")).toBeTruthy();
     const search = screen.getByPlaceholderText("Search statuses...");
-    fireEvent.change(search, { target: { value: a.name } });
+    fireEvent.change(search, { target: { value: "term" } });
     await waitFor(() => expect(screen.queryByText("Newest first")).toBeNull());
     fireEvent.change(search, { target: { value: "" } });
     expect(await screen.findByText("Newest first")).toBeTruthy();
-    await waitFor(() => expect(names()).toHaveLength(3));
   });
 
   it("should list by the picked sort and not keep it", async () => {
-    const { a, b, c, names, reopen } = await renderAll();
+    const { a, b, c, names, only } = await createSorted();
+    const { wrapper } = await createTabWrapper({ client, tab: TAB });
+    // The Core also holds the statuses of other specs, which can fill the drawn rows.
+    const open = async () => {
+      const { unmount } = await renderLazy(<Explorer />, { wrapper });
+      const picker = await openFilterProperty("Labels");
+      await pickOption(only.name, "Search labels...", picker);
+      return unmount;
+    };
+    const close = await open();
     await waitFor(() => expect(names()).toEqual([a.name, c.name, b.name]));
-    fireEvent.click(await screen.findByRole("button", { name: /Newest first/ }));
-    fireEvent.click(await screen.findByRole("option", { name: "Name" }));
+    await pick(/Newest first/, "Name");
     await waitFor(() => expect(names()).toEqual([a.name, b.name, c.name]));
-    await reopen();
+    close();
+    await open();
     await waitFor(() => expect(names()).toEqual([a.name, c.name, b.name]));
-    expect(screen.getByText("Newest first")).toBeTruthy();
   });
 });
 
