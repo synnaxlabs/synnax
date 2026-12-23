@@ -316,14 +316,15 @@ export class Writer {
    *
    * @param channelsOrData - A channel key or name, or a list of them, with their data
    * in `series`. Otherwise, a frame or a record of channel keys or names to series.
-   * `time` holds the time of the samples. It goes to the index channel of each channel
-   * in the write, except an index channel that the write holds. When the writer opened
+   * `time` holds the time of the samples. It is the time of each channel in the write:
+   * that of its time group, or else that of its index channel, except an index channel
+   * that the write holds. When the writer opened
    * on a channel named `time`, `time` is that channel. The data must follow these
    * rules:
    *
-   *    1. An index channel and each of its data channels have the same number of
-   *       samples, and each channel of the writer that shares the index is in the
-   *       write.
+   *    1. The channels that share their times have the same number of samples. A
+   *       write holds all or none of the channels of a time group, or of an index
+   *       channel when the writer has no time groups.
    *    2. The writer writes an index channel before or together with its data
    *       channels, unless arrivalTimed is on. Then no write holds an index channel.
    *    3. The values of an index channel increase monotonically.

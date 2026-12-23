@@ -522,11 +522,11 @@ export class Client extends query.Retriever<
   /**
    * Creates a single channel with the given properties.
    * @param channel - The properties of the channel. `name` is a human-readable name.
-   * `dataType` is the data type of its samples. `index` is the key of the index channel
-   * that stores its timestamps: create the index channel first, and leave `index` out
-   * for an index channel or a virtual channel. `isIndex` is true for an index channel,
-   * which must have the data type `DataType.TIMESTAMP`. See
-   * https://docs.synnaxlabs.com/reference/channels.
+   * `dataType` is the data type of its samples. `index` is the key of an index channel
+   * that holds its timestamps. It is optional: a stored data channel with no index
+   * keeps the time of each write. Leave it out for an index channel or a virtual
+   * channel. `isIndex` is true for an index channel, which must have the data type
+   * `DataType.TIMESTAMP`. See https://docs.synnaxlabs.com/reference/channels.
    * @param options - Set `retrieveIfNameExists` to true to return the channel of the
    * same name in the same group, when one exists, in place of an error.
    * @returns the created channel. {@link Channel}
