@@ -757,7 +757,9 @@ alignment and inputs of two clocks by sample time:
   (`core/pkg/service/framer/iterator/pacer.go:203-256`), and the window reset at the
   first stamp (`arc/go/stl/math/math.go:582-586`). The calculator sets the joined bounds
   and the windows of absolute time for its nodes, through the hosts that it builds; Arc
-  flows keep both as today, in the Go and C++ runtimes.
+  flows keep both as today, in the Go and C++ runtimes. A live Arc gives all series of a
+  channel in one frame in one cycle, each sample with its own time, so it gets each
+  output of a calculation of slow inputs.
 - **Time as a value**: `time.of(channel)` (NEW, in `arc/go/stl/time`) gives a channel's
   stamps as `i64 ns`, on that channel's clock: a source in a flow, and an expression in
   a function body or a calculation. The migration rewrites a read of a retired index
