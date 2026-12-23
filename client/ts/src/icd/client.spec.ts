@@ -60,6 +60,31 @@ const createNew = (name: string = "ICD"): icd.New => ({
 
 describe("icd", () => {
   describe("create", () => {
+    it.each(["j1939", "fast_packet"] as const)(
+      "should keep the %s transport of a CAN message",
+      async (type) => {
+        const identifier: icd.CANIdentifier = {
+          type: "can",
+          id: 0x18feca00,
+          extended: true,
+          fd: false,
+          bitrateSwitched: false,
+          transport: { type },
+        };
+        const { key } = await client.icds.create({
+          name: "Vessel",
+          messages: [
+            {
+              name: "Faults",
+              payload: { format: "binary", identifier, length: 43, fields: [] },
+            },
+          ],
+        });
+        const { messages } = await client.icds.retrieve({ key });
+        expect(messages[0].payload).toMatchObject({ identifier });
+      },
+    );
+
     it("should create an ICD with a CAN message", async () => {
       const ic = await client.icds.create(createNew());
       expect(ic.key).not.toEqual("");
@@ -70,7 +95,13 @@ describe("icd", () => {
         name: "Status",
         payload: {
           format: "binary",
-          identifier: { type: "can", id: 0x101, extended: false, fd: false },
+          identifier: {
+            type: "can",
+            id: 0x101,
+            extended: false,
+            fd: false,
+            transport: { type: "frame" },
+          },
           length: 8,
         },
       });
@@ -693,6 +724,7 @@ describe("icd", () => {
         key: uuid.create(),
         name: "Line",
         payload: { format: "text", delimiter: ",", prefix: "", fields: [] },
+        replies: [],
       };
       await client.icds.dispatch(ic.key, [
         icd.insert({ path: ["messages"], value: line, after: ic.messages[0].key }),
@@ -758,6 +790,7 @@ describe("icd", () => {
         name: "Line",
         cycleTime: TimeSpan.milliseconds(100),
         payload: { format: "text", delimiter: ",", prefix: "", fields: [] },
+        replies: [],
       };
       await client.batch.send([
         create,

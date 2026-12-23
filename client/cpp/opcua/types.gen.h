@@ -27,6 +27,7 @@
 namespace synnax::opcua {
 
 struct BaseChannel;
+struct TimeNode;
 struct ScanConfig;
 struct ReadChannel;
 struct WriteChannel;
@@ -49,6 +50,20 @@ struct BaseChannel {
     ::x::telem::DataType data_type = ::x::telem::DataType("float32");
 
     static BaseChannel parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief TimeNode is the OPC UA node that gives the time of each read of a task.
+struct TimeNode {
+    /// @brief node_id is the OPC UA node ID of the node that gives the time.
+    std::string node_id = "";
+    /// @brief node_name is the browse name of the node.
+    std::string node_name = "";
+    /// @brief field is the path to a member of the node's structure value. Names join
+    /// with '.', and '&' escapes the next character. Empty reads the whole value.
+    std::string field = "";
+
+    static TimeNode parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -87,8 +102,6 @@ Sampling parse_sampling(x::json::Parser parser);
 struct ReadChannel : public BaseChannel {
     /// @brief channel is the Synnax channel that samples are written to.
     ::synnax::channel::Key channel = ::synnax::channel::Key(0);
-    /// @brief is_index is true when the channel's Synnax channel is the task's index.
-    bool is_index = false;
     /// @brief field is the path to a member of the node's structure value. Names join
     /// with '.', and '&' escapes the next character. Empty reads the whole value.
     std::string field = "";
@@ -114,6 +127,9 @@ struct ReadConfig : public ::synnax::task::ReadConfig {
     Sampling sampling = Sampling{std::in_place_type<UnarySampling>};
     /// @brief channels are the OPC UA nodes the task acquires.
     std::vector<ReadChannel> channels;
+    /// @brief time is the node that gives the time of each read. When absent, the
+    /// Driver stamps each read.
+    std::optional<TimeNode> time;
     /// @brief nan_fill_enabled is true when a bad value of a float channel is written
     /// as NaN. When false, a bad value skips the read for every channel that shares its
     /// index.

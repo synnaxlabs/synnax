@@ -253,13 +253,6 @@ export const fixedArray = (props: FixedArrayProps): SeriesSourceSpec => ({
   valueType: "series",
 });
 
-export const iterativeArray = (props: IterativeArrayProps): SeriesSourceSpec => ({
-  type: IterativeSeries.TYPE,
-  props,
-  variant: "source",
-  valueType: "series",
-});
-
 export const fixedNumber = (value: number): NumberSourceSpec => ({
   type: FixedNumber.TYPE,
   props: value,
@@ -287,3 +280,7 @@ export const clock = (props: ClockProps): NumberSourceSpec => ({
   variant: "source",
   valueType: "number",
 });
+
+/** The clock of every flash: an odd tick starts the half of a flash that dims. */
+export const flashClock = (): NumberSourceSpec =>
+  clock({ period: TimeSpan.milliseconds(500) });

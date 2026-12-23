@@ -78,6 +78,47 @@ describe("crdt", () => {
     });
   });
 
+  describe("insert origin", () => {
+    it("should anchor right of a character with only tombstones on its right", () => {
+      const t = new crdt.Text(1);
+      t.insert(0, "R");
+      t.insert(0, "L");
+      t.insert(1, "X");
+      t.delete(1, 1);
+      const l = t.indexToID(0);
+      const ops = t.insert(1, "N");
+      expect(ops).toHaveLength(1);
+      expect(ops[0]?.origin).toEqual(l);
+      expect(ops[0]?.side).toEqual("right");
+      expect(t.toString()).toEqual("LNR");
+    });
+
+    it("should anchor left of a live character past a deleted run", () => {
+      const t = new crdt.Text(1);
+      t.insert(0, "LR");
+      t.insert(1, "X");
+      t.delete(1, 1);
+      const r = t.indexToID(1);
+      const ops = t.insert(1, "N");
+      expect(ops).toHaveLength(1);
+      expect(ops[0]?.origin).toEqual(r);
+      expect(ops[0]?.side).toEqual("left");
+      expect(t.toString()).toEqual("LNR");
+    });
+
+    it("should anchor left of the first live character at the start", () => {
+      const t = new crdt.Text(1);
+      t.insert(0, "R");
+      t.insert(0, "X");
+      t.delete(0, 1);
+      const r = t.indexToID(0);
+      const ops = t.insert(0, "N");
+      expect(ops).toHaveLength(1);
+      expect(ops[0]?.origin).toEqual(r);
+      expect(t.toString()).toEqual("NR");
+    });
+  });
+
   describe("replication", () => {
     it("should converge two replicas editing the same gap", () => {
       const a = new crdt.Text(1);

@@ -157,16 +157,11 @@ class WriteSink final : public common::Sink {
     /// @brief the buffer of values to use for the next write.
     std::vector<double> values_buf;
 
-    /// @brief acquires the device and writes the current state of every output. A
-    /// device that lost power also lost its outputs, so every connect writes them.
-    x::errors::Error connect() {
+    /// @brief acquires the device.
+    x::errors::Error acquire() {
         auto [d, err] = this->devs->acquire(this->cfg.serial);
         if (err) return err;
         this->dev = std::move(d);
-        if (const auto write_err = this->write_curr_state_to_dev()) {
-            this->dev.reset();
-            return write_err;
-        }
         return x::errors::NIL;
     }
 
@@ -186,26 +181,16 @@ public:
         this->values_buf.reserve(alloc);
     }
 
-    /// @brief claims the device and pulls values to their initial state.
+    /// @brief claims the device. The outputs keep the values the device has until
+    /// a command comes.
     x::errors::Error start(const std::string &, x::breaker::Breaker &) override {
-        return this->connect();
+        return this->acquire();
     }
 
     /// @brief releases the claim on the device.
     x::errors::Error stop() override {
         this->dev.reset();
         return x::errors::NIL;
-    }
-
-    x::errors::Error write_curr_state_to_dev() {
-        this->reset_buffer(this->cfg.outputs.size());
-        for (const auto &[_, ch]: this->cfg.outputs) {
-            this->ports_buf.push_back(ch->cfg.port.c_str());
-            this->values_buf.push_back(
-                x::telem::cast<double>(this->chan_state[ch->cfg.state_channel])
-            );
-        }
-        return this->write_buf_to_dev();
     }
 
     /// @brief flushes the current value buffer to the LabJack device, executing the
@@ -221,11 +206,12 @@ public:
         );
     }
 
-    /// @brief writes the commands in the frame. After a temporary error, the sink
-    /// releases the device, and the next write claims it again.
+    /// @brief writes the commands in the frame, and only to the commanded outputs.
+    /// After a temporary error, the sink releases the device, and the next write
+    /// claims it again.
     x::errors::Error write(x::telem::Frame &frame) override {
         if (this->dev == nullptr)
-            if (const auto err = this->connect()) return err;
+            if (const auto err = this->acquire()) return err;
         const auto &commands = this->convert(frame);
         this->reset_buffer(this->cfg.outputs.size());
         for (const auto &[cmd_key, ch]: this->cfg.outputs)

@@ -387,7 +387,7 @@ func (s *Service) CreateGrant(
 	v := validate.New()
 	if v.Ternaryf(
 		"command.task",
-		t.Rack.ResourceID() != req.Subject,
+		t.Rack == nil || t.Rack.ResourceID() != req.Subject,
 		"%s is not on %s",
 		t,
 		req.Subject,

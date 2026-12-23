@@ -291,62 +291,39 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
   const dev = await Device.retrieveTarget(client, config.device);
   const before = deep.copy(dev.properties);
   PlatformDevice.checkConfigured(dev);
-  let shouldCreateIndex = false;
-  if (dev.properties.readIndex)
-    try {
-      await client.channels.retrieve(dev.properties.readIndex);
-    } catch (e) {
-      if (NotFoundError.matches(e)) shouldCreateIndex = true;
-      else throw errors.fromUnknown(e);
-    }
-  else shouldCreateIndex = true;
-  let modified = false;
   const identifier = channel.escapeInvalidName(dev.properties.identifier);
-  try {
-    if (shouldCreateIndex) {
-      modified = true;
-      const index = await client.channels.create({
-        name: `${identifier}_time`,
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      dev.properties.readIndex = index.key;
-      // A later refused write must not lose the index, or its name blocks the next one.
-      await Device.writeProperties(client, dev.key, before, dev.properties);
-    }
-    const toCreate: ReadChannel[] = [];
-    for (const c of Task.firstPerPort(config.channels, portOf)) {
-      const type = convertReadChannelTypeToPortType(c.type);
-      const existing = dev.properties[type].channels[c.port];
-      if (primitive.isZero(existing)) toCreate.push(c);
-      else
-        try {
-          await client.channels.retrieve(existing);
-        } catch (e) {
-          if (NotFoundError.matches(e)) toCreate.push(c);
-          else throw errors.fromUnknown(e);
-        }
-    }
-    if (toCreate.length > 0) {
-      modified = true;
+  const toCreate: ReadChannel[] = [];
+  for (const c of Task.firstPerPort(config.channels, portOf)) {
+    const type = convertReadChannelTypeToPortType(c.type);
+    const existing = dev.properties[type].channels[c.port];
+    if (primitive.isZero(existing)) toCreate.push(c);
+    else
+      try {
+        await client.channels.retrieve(existing);
+      } catch (e) {
+        if (NotFoundError.matches(e)) toCreate.push(c);
+        else throw errors.fromUnknown(e);
+      }
+  }
+  if (toCreate.length > 0)
+    await Task.withNewChannels(client, async (create) => {
       const channels = await Device.createChannels(
         client,
-        toCreate.map((c) => ({
-          name: channelName(c, identifier),
-          dataType: c.type === "digital" ? "uint8" : "float32",
-          index: dev.properties.readIndex,
+        create,
+        toCreate.map(({ name, port, type }) => ({
+          name,
+          defaultName: channelName({ name: "", port }, identifier),
+          dataType: type === "digital" ? "uint8" : "float32",
         })),
         dev.properties,
       );
       channels.forEach((c, i) => {
-        const toCreateC = toCreate[i];
-        const type = convertReadChannelTypeToPortType(toCreateC.type);
-        dev.properties[type].channels[toCreateC.port] = c.key;
+        const type = convertReadChannelTypeToPortType(toCreate[i].type);
+        dev.properties[type].channels[toCreate[i].port] = c.key;
       });
-    }
-  } finally {
-    if (modified) await Device.writeProperties(client, dev.key, before, dev.properties);
-  }
+      await Device.writeProperties(client, dev.key, before, dev.properties);
+    });
+
   config.channels.forEach(
     (c) =>
       (c.channel =

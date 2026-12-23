@@ -36,11 +36,10 @@ var _ = Describe("Channel limit", func() {
 		created   []channel.Channel
 		errLimit  = errors.New("channel limit exceeded")
 	)
-	newIndex := func() channel.Channel {
+	newStored := func() channel.Channel {
 		return channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
+			DataType: telem.Float64T,
 		}
 	}
 	write := func(ctx context.Context, f func(channel.Writer) error) error {
@@ -75,7 +74,7 @@ var _ = Describe("Channel limit", func() {
 			return nil
 		}
 		svc = MustOpen(channel.OpenService(ctx, cfg))
-		created = lo.Times(3, func(int) channel.Channel { return newIndex() })
+		created = lo.Times(3, func(int) channel.Channel { return newStored() })
 		Expect(write(ctx, func(w channel.Writer) error {
 			return w.CreateMany(ctx, &created)
 		})).To(Succeed())
@@ -95,8 +94,7 @@ var _ = Describe("Channel limit", func() {
 		It("Should find a stored channel by name", func(ctx SpecContext) {
 			found := channel.Channel{
 				Name:     created[2].Name,
-				DataType: telem.TimestampT,
-				IsIndex:  true,
+				DataType: telem.Float64T,
 			}
 			Expect(write(ctx, func(w channel.Writer) error {
 				return w.Create(ctx, &found, channel.RetrieveIfNameExists())
@@ -105,7 +103,7 @@ var _ = Describe("Channel limit", func() {
 		})
 
 		It("Should refuse a new channel", func(ctx SpecContext) {
-			next := newIndex()
+			next := newStored()
 			Expect(write(ctx, func(w channel.Writer) error {
 				return w.Create(ctx, &next)
 			})).To(MatchError(errLimit))

@@ -16,43 +16,22 @@ import (
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 )
 
-// RewriteSource rewrites each text of src, the source of an Arc of type t, with w: the
-// text of a text source, or the body of each graph function. It calls done, when not
-// nil, with each text and what the rewrite made of it, and reports whether it changed
-// src.
-func RewriteSource(
-	ctx context.Context,
-	w channelv1.Rewriter,
-	t Type,
-	src *Source,
-	done func(channelv1.Source, channelv1.Result) error,
-) (bool, error) {
-	rewrite := func(source channelv1.Source) (string, error) {
-		res, err := w.Rewrite(ctx, source)
-		if err != nil || done == nil {
-			return res.Text, err
-		}
-		return res.Text, done(source, res)
-	}
-	changed := false
+// Texts returns the texts of src, the source of an Arc of type t: the text of a text
+// source, or the body of each graph function in order.
+func Texts(t Type, src Source) []channelv1.Source {
 	switch v := src.Variant.(type) {
 	case TextSource:
-		raw := withDocument(v).Text.Materialize().Raw
-		out, err := rewrite(channelv1.Source{Text: raw, Form: TextForm(t)})
-		if err != nil {
-			return false, err
-		}
-		if out != raw {
-			v.Text = text.Text{Doc: text.Create(out)}
-			src.Variant, changed = v, true
+		return []channelv1.Source{
+			{Text: withDocument(v).Text.Materialize().Raw, Form: textForm(t)},
 		}
 	case GraphSource:
 		fns := make([]channelv1.GraphFunction, len(v.Graph.Functions))
 		for i, f := range v.Graph.Functions {
 			fns[i] = channelv1.GraphFunction{Key: f.Key, Bodiless: f.Body.Raw == ""}
 		}
+		sources := make([]channelv1.Source, len(v.Graph.Functions))
 		for i, f := range v.Graph.Functions {
-			out, err := rewrite(channelv1.Source{
+			sources[i] = channelv1.Source{
 				Text:      f.Body.Raw,
 				Form:      channelv1.FormBody,
 				Function:  f.Key,
@@ -60,22 +39,80 @@ func RewriteSource(
 				Outputs:   f.Outputs,
 				Functions: fns,
 				Index:     i,
-			})
-			if err != nil {
-				return false, err
-			}
-			if out != f.Body.Raw {
-				v.Graph.Functions[i].Body.Raw = out
-				src.Variant, changed = v, true
 			}
 		}
+		return sources
 	}
-	return changed, nil
+	return nil
 }
 
-// TextForm returns the form in which a v0.62 Core analyzed the text of an Arc of type
-// t.
-func TextForm(t Type) channelv1.Form {
+// RewriteSource rewrites each text of src, the source of an Arc of type t, with w: the
+// text of a text source, or the body of each graph function. It calls done, when not
+// nil, with each text and what the rewrite made of it, and reports whether it changed
+// src.
+func RewriteSource(
+	ctx context.Context,
+	w channelv1.TextRewriter,
+	t Type,
+	src *Source,
+	done func(channelv1.Source, channelv1.Result) error,
+) (bool, error) {
+	switch v := src.Variant.(type) {
+	case TextSource:
+		srcs := Texts(t, *src)
+		out, err := rewriteTexts(ctx, w, srcs, done)
+		if err != nil || out[0] == srcs[0].Text {
+			return false, err
+		}
+		v.Text = text.Text{Doc: text.Create(out[0])}
+		src.Variant = v
+		return true, nil
+	case GraphSource:
+		out, err := rewriteTexts(ctx, w, Texts(t, *src), done)
+		if err != nil {
+			return false, err
+		}
+		changed := false
+		for i, raw := range out {
+			if raw != v.Graph.Functions[i].Body.Raw {
+				v.Graph.Functions[i].Body.Raw = raw
+				changed = true
+			}
+		}
+		if changed {
+			src.Variant = v
+		}
+		return changed, nil
+	}
+	return false, nil
+}
+
+// rewriteTexts returns the text that w makes of each of sources, the texts of one Arc,
+// and calls done, when not nil, with each source and its result.
+func rewriteTexts(
+	ctx context.Context,
+	w channelv1.TextRewriter,
+	sources []channelv1.Source,
+	done func(channelv1.Source, channelv1.Result) error,
+) ([]string, error) {
+	results, err := w.RewriteAll(ctx, sources)
+	if err != nil {
+		return nil, err
+	}
+	texts := make([]string, len(sources))
+	for i, src := range sources {
+		texts[i] = results[i].Text
+		if done == nil {
+			continue
+		}
+		if err := done(src, results[i]); err != nil {
+			return nil, err
+		}
+	}
+	return texts, nil
+}
+
+func textForm(t Type) channelv1.Form {
 	if t == TypeModule {
 		return channelv1.FormModule
 	}

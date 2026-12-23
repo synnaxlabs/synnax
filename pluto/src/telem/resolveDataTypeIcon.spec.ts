@@ -26,6 +26,10 @@ describe("resolveDataTypeIcon", () => {
     expect(Telem.resolveDataTypeIcon(DataType.BYTES)).toBe(Icon.Binary);
   });
 
+  it("should return the Video icon for VIDEO data type", () => {
+    expect(Telem.resolveDataTypeIcon(DataType.VIDEO)).toBe(Icon.Video);
+  });
+
   it("should return the Binary icon for integer data types", () => {
     expect(Telem.resolveDataTypeIcon(DataType.INT8)).toBe(Icon.Binary);
     expect(Telem.resolveDataTypeIcon(DataType.INT16)).toBe(Icon.Binary);

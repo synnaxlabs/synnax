@@ -10,10 +10,10 @@
  */
 
 html {
-    --haul-background: var(--pluto-gray-l8-20);
-    --haul-border-color: var(--pluto-gray-l8-50);
+    --haul-background: var(--pluto-gray-l8-25);
+    --haul-border-color: var(--pluto-gray-l8);
     --haul-over-background: var(--pluto-gray-l8-40);
-    --haul-over-border-color: var(--pluto-gray-l8-80);
+    --haul-over-border-color: var(--pluto-gray-l10);
 }
 
 /* The browser pictures the layer once at dragstart. Its padding holds the shadow, and it

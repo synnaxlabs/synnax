@@ -37,6 +37,7 @@ IteratorCommand enum {
     Valid     = 7
     Error     = 8
 
+    // 9 is SetBounds, which only the Core uses.
     @doc value """
         defines commands driving an iterator's traversal of a time range. Open
         initializes the iterator with the requested keys, bounds, and chunk size; the

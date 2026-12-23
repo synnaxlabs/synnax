@@ -261,5 +261,5 @@ Before you change a package's layout, dependencies, or published output, read
 After console UI changes, verify against the Vite dev server at `localhost:5173` (ensure
 `pnpm dev:console-vite` is running or ask): `browser_navigate` → navigate to the
 page/modal → `browser_snapshot` to inspect layout and form defaults. The command palette
-(`Cmd+Shift+P`) reaches specific modals (e.g. `> Connect an HTTP server`). Take a fresh
+(`Cmd+Shift+P`) reaches specific modals (e.g. `> Connect HTTP server`). Take a fresh
 snapshot before each interaction — refs go stale after navigation.
