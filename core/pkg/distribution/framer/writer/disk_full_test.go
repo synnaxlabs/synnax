@@ -538,7 +538,7 @@ var _ = Describe("Writes on a full disk", func() {
 			if !autoCommit {
 				MustSucceed2(source.Commit())
 			}
-			Expect(d.Close()).To(MatchError(cesium.ErrSamplesDropped))
+			closeErr := d.Close()
 			values := db.values(ctx, telem.TimeRangeMax, derived)
 			Expect(db.stamps(ctx, derived)).To(Equal(lo.Map(
 				values,
@@ -547,9 +547,40 @@ var _ = Describe("Writes on a full disk", func() {
 				},
 			)), "values %v", values)
 			Expect(values).To(Equal([]int64{10, 11}))
+			Expect(closeErr).To(MatchError(cesium.ErrSamplesDropped))
 		},
 		Entry("with auto commit", true),
 		Entry("with explicit commits", false),
+	)
+
+	DescribeTable(
+		"Should store the uncommitted samples of a session that lost control",
+		func(ctx SpecContext, lost int) {
+			w := open(ctx, "first", 200, false)
+			Expect(write(w, 10)).To(BeTrue())
+			MustSucceed2(w.Commit())
+			Expect(write(w, 11)).To(BeTrue())
+			other := MustSucceed(db.svc.Open(
+				ctx, controlConfig("other", 250, keys[:lost]...),
+			))
+			db.setFull(true)
+			Expect(write(w, 12)).To(BeFalse())
+			MustSucceed2(w.Commit())
+			Expect(other.Close()).To(Succeed())
+			db.setFull(false)
+			Expect(write(w, 13)).To(BeTrue())
+			MustSucceed2(w.Commit())
+			for _, ch := range keys {
+				key := cesium.ChannelKey(ch)
+				Expect(db.values(ctx, telem.TimeRangeMax, key)).
+					To(Equal([]int64{10, 11, 13}))
+				Expect(db.stamps(ctx, key)).To(Equal([]telem.TimeStamp{
+					10 * telem.SecondTS, 11 * telem.SecondTS, 13 * telem.SecondTS,
+				}))
+			}
+		},
+		Entry("on one channel", 1),
+		Entry("on every channel", 2),
 	)
 })
 

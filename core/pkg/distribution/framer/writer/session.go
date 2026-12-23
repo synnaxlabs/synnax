@@ -406,9 +406,8 @@ func (s *session) checkDisk(ctx context.Context) error {
 	if err := s.openLive(ctx); err != nil {
 		return err
 	}
-	s.readLockEntries()
-	err := s.w.BreakDomain(ctx, s.lacks)
-	s.readUnlockEntries()
+	// The session controlled each uncommitted sample when it wrote it, so none is held.
+	_, err := s.w.EndDomain(ctx, nil)
 	s.live = err == nil
 	return err
 }

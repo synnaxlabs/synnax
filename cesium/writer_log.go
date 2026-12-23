@@ -1822,20 +1822,6 @@ func (w *logWriter) endStretch(
 	return false, w.breakStretch()
 }
 
-// cutStretch commits, then breaks the stretch of a writer of its clock, also when skip
-// holds a key. It drops the samples that skip kept from the commit.
-func (w *logWriter) cutStretch(
-	ctx context.Context,
-	skip func(ChannelKey) bool,
-) error {
-	held, err := w.endStretch(ctx, skip, nil)
-	if err != nil || !held || w.stamps != nil {
-		return err
-	}
-	w.putBack()
-	return w.dropKept()
-}
-
 // breakStretch makes the next write start a new stretch, and keeps the gap across the
 // break from becoming a step. A writer that has not written drops the stretch that the
 // clock kept.

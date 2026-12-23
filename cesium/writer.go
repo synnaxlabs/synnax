@@ -491,30 +491,6 @@ func (w *Writer) EndDomain(
 	return partial, nil
 }
 
-// BreakDomain commits as Commit does, then ends the domain of each clock that the
-// writer
-// writes, also of a clock with a channel for which skip returns true. It drops the
-// samples that skip kept from the commit. A caller that stops storing samples uses it,
-// so
-// that no later stamp lands where a sample that it did not store belongs.
-func (w *Writer) BreakDomain(
-	ctx context.Context,
-	skip func(ChannelKey) bool,
-) error {
-	w.guard.check()
-	w.lock.Lock()
-	defer w.lock.Unlock()
-	if err := w.check(); err != nil {
-		return err
-	}
-	skip = w.guardSkip(skip)
-	return w.eachGroup(func(g *logWriter) error {
-		skip := g.skipFor(skip, false)
-		g.ask(skip)
-		return g.cutStretch(ctx, skip)
-	})
-}
-
 // guardSkip returns skip, called with the goroutine marked in a test build.
 func (w *Writer) guardSkip(skip func(ChannelKey) bool) func(ChannelKey) bool {
 	if !invariants.Enabled || skip == nil {
@@ -524,8 +500,8 @@ func (w *Writer) guardSkip(skip func(ChannelKey) bool) func(ChannelKey) bool {
 	return w.guarded
 }
 
-// callSkip calls the skip of the running Write, Commit, EndDomain, or BreakDomain with
-// the goroutine marked.
+// callSkip calls the skip of the running Write, Commit, or EndDomain with the goroutine
+// marked.
 func (w *Writer) callSkip(key ChannelKey) bool {
 	id := w.guard.enter()
 	defer w.guard.leave(id)

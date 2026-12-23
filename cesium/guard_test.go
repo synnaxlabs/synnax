@@ -185,9 +185,6 @@ var _ = Describe("Skip guard", func() {
 		Entry("Writer.EndDomain", func(ctx context.Context) {
 			MustSucceed(w2.EndDomain(ctx, noSkip))
 		}),
-		Entry("Writer.BreakDomain", func(ctx context.Context) {
-			Expect(w2.BreakDomain(ctx, noSkip)).To(Succeed())
-		}),
 		Entry("Writer.Sync", func(ctx context.Context) {
 			Expect(w2.Sync(ctx)).To(Succeed())
 		}),
