@@ -188,7 +188,7 @@ the same with infinity. The Core and the Driver give the same values.
 
 Each filter is first order.
 
-- Trigger -> a numeric value.
+- Trigger -> a numeric value, but not a time in `i64 ns`: `f64` cannot hold it exactly.
 - Output -> one `f64` value for each trigger value, with the same timestamp.
 - Runs -> on each new trigger. It starts again when its stage starts.
 
@@ -201,13 +201,13 @@ or `1khz`, or as a number of Hz.
 
 </Field.Item>
 
-<Field.Item name="low" type="f64 Hz">
+<Field.Item name="low" type="f64 Hz" id="band_pass-low">
 
 The low cutoff frequency of `band_pass`.
 
 </Field.Item>
 
-<Field.Item name="high" type="f64 Hz">
+<Field.Item name="high" type="f64 Hz" id="band_pass-high">
 
 The high cutoff frequency of `band_pass`. It must be above `low`.
 

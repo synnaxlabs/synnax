@@ -148,6 +148,7 @@ func newFilterSymbol(name string, d doc.Doc) *symbol.Symbol {
 			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
 		}),
 		Trigger:          symbol.TriggerInput(ir.DefaultInputParam),
+		Float64Input:     ir.DefaultInputParam,
 		Doc:              d,
 		AnalyzeArguments: analyzeCutoffArguments(kind),
 	}

@@ -1446,7 +1446,17 @@ public:
         if (const auto filter = filter_kind(cfg.node.type)) {
             auto [input_idx, err] = cfg.node.resolve_input(ir::default_input_param);
             if (err) return {nullptr, err};
-            const auto kind = cfg.node.inputs[input_idx].type.kind;
+            const auto &type = cfg.node.inputs[input_idx].type;
+            const auto kind = type.kind;
+            // A double cannot hold a timestamp exactly.
+            if (type.is_timestamp())
+                return {
+                    nullptr,
+                    x::errors::Error(
+                        x::errors::VALIDATION,
+                        cfg.node.type + " does not support data type timestamp"
+                    )
+                };
             bool var_bound = false;
             for (const auto &p: cfg.node.inputs)
                 if (p.name != ir::default_input_param &&

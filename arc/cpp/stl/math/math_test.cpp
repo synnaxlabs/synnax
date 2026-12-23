@@ -3120,6 +3120,38 @@ TEST(MathFilterTest, RefusesCutoffsThatAreNotValid) {
     }
 }
 
+/// @brief it should refuse an i64 ns input, as the Go runtime does.
+TEST(MathFilterTest, RefusesATimestampInput) {
+    TestSetup setup(
+        types::Kind::I64,
+        "low_pass",
+        {hz_param("cutoff", 1)},
+        false,
+        types::Kind::F64
+    );
+    const auto create = [&setup] {
+        Module module;
+        return module
+            .create(
+                runtime::node::Config(
+                    setup.ir,
+                    setup.ir.nodes[1],
+                    setup.make_target_node()
+                )
+            )
+            .second;
+    };
+    ASSERT_NIL(create());
+    setup.ir.nodes[1].inputs[0].type.unit = types::Unit{
+        .dimensions = {.time = 1},
+        .scale = 1,
+        .name = "ns"
+    };
+    const auto err = create();
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    EXPECT_EQ(err.data(), "low_pass does not support data type timestamp");
+}
+
 /// @brief it should warn once after three slow time steps in a row.
 TEST(MathFilterTest, WarnsOnceAfterThreeSlowTimeStepsInARow) {
     TestSetup setup(
