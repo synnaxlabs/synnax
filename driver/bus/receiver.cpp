@@ -31,6 +31,7 @@
 #include "driver/bus/frame.h"
 #include "driver/bus/poller.h"
 #include "driver/bus/receiver.h"
+#include "driver/bus/requests.h"
 #include "driver/codec/framing/framing.h"
 #include "driver/common/common.h"
 #include "driver/common/read_task.h"
@@ -96,7 +97,8 @@ x::json::json framing_of(const synnax::icd::ICD &ic) {
 /// @brief names the messages of ic that entry reads, such as message "a", messages
 /// "a", "b", or no messages. Two entries of one ICD read different messages, so the
 /// names tell them apart.
-std::string reads_of(const synnax::icd::ICD &ic, const synnax::bus::ReadEntry &entry) {
+std::string
+read_names(const synnax::icd::ICD &ic, const synnax::bus::ReadEntry &entry) {
     std::string names;
     std::size_t count = 0;
     for (const auto &read: entry.messages) {
@@ -129,28 +131,6 @@ bool unclaimed(const synnax::icd::Payload &p) {
     );
 }
 
-/// @returns the name of the rule that tells the messages of p apart.
-std::string rule_of(const synnax::icd::Payload &p) {
-    if (std::holds_alternative<synnax::icd::TextPayload>(p)) return "prefix";
-    if (std::holds_alternative<synnax::icd::JSONPayload>(p)) return "match rule";
-    return "identifier";
-}
-
-/// @brief Read is a message that the reader of a receiver reads.
-struct Read {
-    synnax::icd::Key icd;
-    synnax::icd::MessageKey message;
-    /// @brief position is the position of the message in the reader.
-    std::size_t position = 0;
-    /// @brief name names the message, and its ICD when the receiver reads several.
-    std::string name;
-    /// @brief rule names the rule that tells the message apart from the others.
-    std::string rule;
-    /// @brief unclaimed is true when the message has no identifier, prefix, or match
-    /// rule.
-    bool unclaimed = false;
-};
-
 /// @returns the message of ic with key, or null.
 const synnax::icd::Message *
 message_of(const synnax::icd::ICD &ic, const synnax::icd::MessageKey &key) {
@@ -168,7 +148,7 @@ x::errors::Error unframed(
 ) {
     return refuse(
         "the framing of ICD " + ic.name + " cannot hold the " + kind +
-        " of the entry that reads " + reads_of(ic, entry) + ": " + err.data()
+        " of the entry that reads " + read_names(ic, entry) + ": " + err.data()
     );
 }
 }
@@ -215,89 +195,42 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
         [several](const synnax::icd::ICD &ic, const synnax::icd::Message &msg) {
             return several ? msg.name + " of ICD " + ic.name : msg.name;
         };
-    std::vector<Read> reads;
-    std::set<std::size_t> formats;
-    std::size_t positions = 0;
-    for (const auto &[ic, entry_reads]: sources)
-        for (const auto &rm: entry_reads) {
-            const auto position = positions++;
-            const auto *msg = message_of(ic, rm.message);
-            if (msg != nullptr) formats.insert(msg->payload.index());
-            if (msg == nullptr || std::ranges::any_of(reads, [&](const Read &rd) {
-                    return rd.icd == ic.key && rd.message == rm.message;
-                }))
-                continue;
-            reads.push_back({
-                .icd = ic.key,
-                .message = rm.message,
-                .position = position,
-                .name = name_of(ic, *msg),
-                .rule = rule_of(msg->payload),
-                .unclaimed = unclaimed(msg->payload),
-            });
+    const auto reads = reads_of(entries);
+    std::vector<bool> unclaimed_at(reads.size(), false);
+    for (std::size_t p = 0, i = 0; i < sources.size(); i++)
+        for (const auto &rm: sources[i].reads) {
+            const auto *msg = message_of(sources[i].ic, rm.message);
+            unclaimed_at[p++] = msg != nullptr && unclaimed(msg->payload);
         }
+    // named holds the reply with no rule of each request that names one. The reader
+    // refuses two or more messages with no rule unless named holds each of them.
     std::set<std::size_t> named;
+    std::vector<Poller::Timing> timings;
     for (std::size_t i = 0; i < entries.size(); i++) {
         const auto &ic = sources[i].ic;
         for (const auto &rq: entries[i].requests) {
-            const auto *msg = message_of(ic, rq.message.message);
-            std::string name;
-            std::vector<bool> replies(positions, false);
-            std::vector<const Read *> unclaimed_replies;
-            if (msg != nullptr) {
-                name = name_of(ic, *msg);
-                for (const auto &key: msg->replies) {
-                    const auto rd = std::ranges::find_if(reads, [&](const Read &rd) {
-                        return rd.icd == ic.key && rd.message == key;
-                    });
-                    if (rd == reads.end()) continue;
-                    replies[rd->position] = true;
-                    if (rd->unclaimed &&
-                        !std::ranges::contains(unclaimed_replies, &*rd))
-                        unclaimed_replies.push_back(&*rd);
-                }
+            auto p = polled(rq, ic, reads);
+            if (!p.has_value()) {
+                r.requests.push_back({.replies = std::vector<bool>(reads.size())});
+                timings.push_back({.period = rq.rate.period()});
+                continue;
             }
-            if (unclaimed_replies.size() > 1 && formats.size() == 1)
-                return {
-                    Receiver{},
-                    refuse(
-                        "replies " + unclaimed_replies[0]->name + " and " +
-                        unclaimed_replies[1]->name + " of message " +
-                        name_of(ic, *msg) + " both have no " +
-                        unclaimed_replies[0]->rule +
-                        ", so the task cannot tell them apart"
-                    ),
-                };
-            std::optional<std::size_t> unclaimed;
-            if (!unclaimed_replies.empty()) {
-                unclaimed = unclaimed_replies.front()->position;
-                named.insert(*unclaimed);
-            }
+            // A request that names two replies with no rule names neither, so the
+            // reader cannot tell which of them a payload is.
+            std::optional<std::size_t> one;
+            std::size_t count = 0;
+            for (std::size_t k = 0; k < reads.size(); k++)
+                if (p->replies[k] && unclaimed_at[k] && count++ == 0) one = k;
+            if (count > 1) one.reset();
+            if (one.has_value()) named.insert(*one);
             r.requests.push_back({
-                .name = std::move(name),
-                .replies = std::move(replies),
-                .unclaimed = unclaimed,
+                .name = name_of(ic, *p->message),
+                .replies = std::move(p->replies),
+                .unclaimed = one,
             });
+            timings.push_back(p->timing);
         }
     }
-    std::vector<const Read *> unclaimed_reads;
-    for (const auto &rd: reads)
-        if (rd.unclaimed) unclaimed_reads.push_back(&rd);
-    if (unclaimed_reads.size() > 1 && formats.size() == 1)
-        for (std::size_t k = 0; k < unclaimed_reads.size(); k++) {
-            const auto *rd = unclaimed_reads[k];
-            if (named.contains(rd->position)) continue;
-            const auto *first = k == 0 ? rd : unclaimed_reads[0];
-            const auto *second = k == 0 ? unclaimed_reads[1] : rd;
-            return {
-                Receiver{},
-                refuse(
-                    "messages " + first->name + " and " + second->name +
-                    " both have no " + first->rule + ", and no request names " +
-                    rd->name + " as its reply"
-                ),
-            };
-        }
     auto [reader, reader_err] = icd::Reader::create(
         sources,
         channels,
@@ -336,19 +269,12 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
             if (err) return {Receiver{}, err};
             r.starts.push_back(std::move(start));
         }
-    std::vector<Poller::Timing> timings;
-    timings.reserve(r.requests.size());
     std::size_t next = 0;
     for (std::size_t i = 0; i < entries.size(); i++)
         for (const auto &rq: entries[i].requests) {
             auto [out, err] = outgoing(i, rq.message, "request");
             if (err) return {Receiver{}, err};
             r.requests[next++].outgoing = std::move(out);
-            timings.push_back({
-                .period = rq.rate.period(),
-                .reply_time = message_of(sources[i].ic, rq.message.message)
-                                  ->reply_time.value_or(REPLY_TIME),
-            });
         }
     r.poller = Poller(timings);
     return {std::move(r), x::errors::NIL};

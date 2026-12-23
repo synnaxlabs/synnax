@@ -1743,15 +1743,36 @@ TEST(Receiver, DropsLateReplyThatBeganBeforeNextRequest) {
 /// the task cannot tell them apart.
 TEST(Receiver, RejectsRequestThatNamesTwoRepliesWithNoPrefix) {
     Unruled u;
-    auto q = u.x.request(text("?"), Replies{u.x.read.message, u.y.read.message});
-    u.x.ic.messages.back().name = "Q";
-    const auto err = u.refused({q});
-    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    ASSERT_EQ(
-        err.data(),
-        "replies X and Y of message Q both have no prefix, so the task cannot tell "
-        "them apart"
+    const auto err = u.refused(
+        {u.x.request(text("?"), Replies{u.x.read.message, u.y.read.message})}
     );
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    ASSERT_EQ(err.data(), "messages X and Y both have no prefix");
+}
+
+/// @brief it should not read a payload with no prefix as either reply of a request
+/// that names two replies with no prefix, even when other requests name each of them.
+TEST(Receiver, ReadsNoReplyOfRequestThatNamesTwoRepliesWithNoPrefix) {
+    Unruled u;
+    const auto both = u.x.request(
+        text("?"),
+        Replies{u.x.read.message, u.y.read.message}
+    );
+    const auto qx = u.x.request(text("?X"));
+    auto second = u.second;
+    second.requests = {u.x.request(text("?Y"), Replies{u.y.read.message})};
+    auto r = ASSERT_NIL_P(receiver(
+        {u.x.entry({both, qx}), second},
+        {u.x.ic},
+        merged(u.x.channels, u.y.channels),
+        false
+    ));
+    Memory t;
+    t.push(",5\n");
+    x::telem::Frame fr;
+    ASSERT_NIL(r.read(t, fr).error);
+    ASSERT_EQ(t.writes, (Writes{{'?', '\n'}}));
+    ASSERT_TRUE(fr.empty());
 }
 
 /// @brief it should refuse two messages with no prefix when no request names one of
@@ -1760,10 +1781,7 @@ TEST(Receiver, RejectsMessageWithNoPrefixThatNoRequestNames) {
     Unruled u;
     const auto err = u.refused({u.x.request(text("?X"))});
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    ASSERT_EQ(
-        err.data(),
-        "messages X and Y both have no prefix, and no request names Y as its reply"
-    );
+    ASSERT_EQ(err.data(), "messages X and Y both have no prefix");
 }
 
 /// @brief it should not count a start request as one that names its replies.
@@ -1780,10 +1798,7 @@ TEST(Receiver, DoesNotCountStartRequestAsNamingReplies) {
     )
                          .second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    ASSERT_EQ(
-        err.data(),
-        "messages X and Y both have no prefix, and no request names X as its reply"
-    );
+    ASSERT_EQ(err.data(), "messages X and Y both have no prefix");
 }
 
 /// @brief it should refuse two entries that read one message of one ICD, because a

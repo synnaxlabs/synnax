@@ -105,6 +105,8 @@ type xtceTerm struct {
 type xtceRange struct {
 	MinInclusive        string `xml:"minInclusive,attr"`
 	MaxInclusive        string `xml:"maxInclusive,attr"`
+	MinExclusive        string `xml:"minExclusive,attr"`
+	MaxExclusive        string `xml:"maxExclusive,attr"`
 	AppliesToCalibrated string `xml:"validRangeAppliesToCalibrated,attr"`
 }
 
@@ -783,6 +785,14 @@ func (l *xtceLayout) baseField(
 		}
 		if base.Scale, base.Offset, err = xtceLinear(enc.Calibrator); err != nil {
 			return BinaryBaseField{}, false, unsupported("%s", err.Error())
+		}
+	}
+	if r := t.ValidRange; r != nil {
+		if strings.TrimSpace(r.MinExclusive) != "" {
+			return BinaryBaseField{}, false, unsupported("the ValidRange minExclusive")
+		}
+		if strings.TrimSpace(r.MaxExclusive) != "" {
+			return BinaryBaseField{}, false, unsupported("the ValidRange maxExclusive")
 		}
 	}
 	if base.Min, base.Max, err = xtceBounds(

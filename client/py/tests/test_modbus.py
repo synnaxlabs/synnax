@@ -17,6 +17,7 @@ from pydantic import JsonValue, ValidationError
 import synnax as sy
 from freighter import Middleware, UnaryClient
 from freighter.transport import RQ, RS
+from tests.channel import create_indexed, create_on_index
 from tests.json_value import arr, obj
 from tests.task_targets import TaskTargets
 from tests.user import create_user_client
@@ -689,18 +690,12 @@ class TestModbusBindings:
         client: sy.Synnax, count: int, data_type: sy.DataType = sy.DataType.UINT16
     ) -> tuple[sy.Channel, list[sy.Channel]]:
         suffix = random_name()
-        index = client.channels.create(
-            name=f"modbus_time_{suffix}",
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-        chs = [
-            client.channels.create(
-                name=f"modbus_{i}_{suffix}", data_type=data_type, index=index.key
-            )
-            for i in range(count)
+        index, first = create_indexed(client, data_type, name=f"modbus_0_{suffix}")
+        rest = [
+            create_on_index(client, index, data_type, name=f"modbus_{i}_{suffix}")
+            for i in range(1, count)
         ]
-        return index, chs
+        return index, [first, *rest]
 
     def test_read_task_binds_registers(
         self, client: sy.Synnax, modbus_server: sy.modbus.server.Key

@@ -1102,3 +1102,56 @@ var _ = Describe("CheckScale", func() {
 		Entry("the smallest positive float", math.SmallestNonzeroFloat64),
 	)
 })
+
+var _ = Describe("CAN limits", func() {
+	frame := icd.Transport{Variant: icd.FrameTransport{}}
+	j1939 := icd.Transport{Variant: icd.J1939Transport{}}
+	fastPacket := icd.Transport{Variant: icd.FastPacketTransport{}}
+
+	DescribeTable(
+		"MaxCANID should return the largest ID that the width of the ID holds",
+		func(extended bool, expected uint32) {
+			Expect(
+				icd.MaxCANID(icd.CANIdentifier{Extended: extended}),
+			).To(Equal(expected))
+		},
+		Entry("an 11-bit standard ID", false, uint32(0x7FF)),
+		Entry("a 29-bit extended ID", true, uint32(0x1FFFFFFF)),
+	)
+
+	DescribeTable("CANLength should return the most bytes of a message and what "+
+		"carries them",
+		func(id icd.CANIdentifier, length uint16, carrier string) {
+			l, c := icd.CANLength(id)
+			Expect(l).To(Equal(length))
+			Expect(c).To(Equal(carrier))
+		},
+		Entry("a classic frame", icd.CANIdentifier{Transport: frame}, uint16(8),
+			"a CAN frame"),
+		Entry("a CAN FD frame", icd.CANIdentifier{Fd: true, Transport: frame},
+			uint16(64), "a CAN frame"),
+		Entry("a J1939 message", icd.CANIdentifier{Transport: j1939}, uint16(1785),
+			"a J1939 message"),
+		Entry("a J1939 message in CAN FD frames",
+			icd.CANIdentifier{Fd: true, Transport: j1939}, uint16(1785),
+			"a J1939 message"),
+		Entry("an NMEA 2000 fast packet", icd.CANIdentifier{Transport: fastPacket},
+			uint16(223), "an NMEA 2000 fast packet"),
+	)
+
+	DescribeTable(
+		"MultiFrame should report whether a message can cross the bus in "+
+			"more than one frame",
+		func(id icd.CANIdentifier, expected bool) {
+			Expect(icd.MultiFrame(id)).To(Equal(expected))
+		},
+		Entry("a classic frame", icd.CANIdentifier{Transport: frame}, false),
+		Entry("a CAN FD frame", icd.CANIdentifier{Fd: true, Transport: frame}, false),
+		Entry("a J1939 message", icd.CANIdentifier{Transport: j1939}, true),
+		Entry(
+			"an NMEA 2000 fast packet",
+			icd.CANIdentifier{Transport: fastPacket},
+			true,
+		),
+	)
+})
