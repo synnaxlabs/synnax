@@ -622,11 +622,6 @@ func (b *testValueBuilder) visit(name string) func() {
 	return func() { b.visits[name]-- }
 }
 
-// tooDeep reports whether a value of the named type nests too deep to populate.
-func (b *testValueBuilder) tooDeep(name string) bool {
-	return b.depth > 2 || b.visits[name] > 1
-}
-
 // cutsStruct reports whether structExpr cuts a value of the struct typ, with the type
 // arguments args, to an empty literal: typ repeats on the path, or it nests too deep
 // and its zero value encodes. Go has no struct that holds itself in a required field,
@@ -650,8 +645,8 @@ func (b *testValueBuilder) cutsToInvalid(
 }
 
 // reachesInvalidCut reports whether ref, or a type that ref holds through required
-// fields, is a struct that repeats on the path and holds a union. seen guards against
-// cycles.
+// fields or through every variant of a union, is a struct that repeats on the path and
+// holds a union. seen holds the types on the path, to guard against cycles.
 func (b *testValueBuilder) reachesInvalidCut(
 	ref resolution.TypeRef,
 	seen set.Set[string],
@@ -665,11 +660,19 @@ func (b *testValueBuilder) reachesInvalidCut(
 		return false
 	}
 	actual, args := typemap.UnwrapTypeRef(resolved, ref, b.table)
-	if _, ok := actual.Form.(resolution.StructForm); !ok ||
-		seen.Contains(actual.QualifiedName) {
+	if seen.Contains(actual.QualifiedName) {
+		return false
+	}
+	if form, ok := actual.Form.(resolution.UnionForm); ok {
+		seen.Add(actual.QualifiedName)
+		defer seen.Remove(actual.QualifiedName)
+		return b.unionReachesInvalidCut(form, seen)
+	}
+	if _, ok := actual.Form.(resolution.StructForm); !ok {
 		return false
 	}
 	seen.Add(actual.QualifiedName)
+	defer seen.Remove(actual.QualifiedName)
 	if b.visits[actual.QualifiedName] > 1 &&
 		holdsUnion(actual, args, b.table, set.New[string]()) {
 		return true
@@ -687,20 +690,58 @@ func (b *testValueBuilder) reachesInvalidCut(
 	return false
 }
 
+// unionReachesInvalidCut reports whether a base of the union form, or the payload of
+// each of its variants, reaches an invalid cut.
+func (b *testValueBuilder) unionReachesInvalidCut(
+	form resolution.UnionForm,
+	seen set.Set[string],
+) bool {
+	for _, ext := range form.Extends {
+		if b.reachesInvalidCut(ext, seen) {
+			return true
+		}
+	}
+	for _, v := range form.Variants {
+		if !b.reachesInvalidCut(v.Type, seen) {
+			return false
+		}
+	}
+	return len(form.Variants) > 0
+}
+
 // cutVariant returns the variant that a union cut at the nesting limit holds: the
-// first variant whose empty payload encodes, or v when none does.
+// first variant whose empty payload encodes, or v when none does. encodes reports
+// whether the empty payload of the returned variant encodes.
 func cutVariant(
 	form resolution.UnionForm,
 	v resolution.UnionVariant,
 	table *resolution.Table,
-) resolution.UnionVariant {
+) (cut resolution.UnionVariant, encodes bool) {
 	for _, ext := range form.Extends {
 		if refHoldsUnion(ext, table, set.New[string]()) {
-			return v
+			return v, false
 		}
 	}
 	for _, candidate := range form.Variants {
 		if !refHoldsUnion(candidate.Type, table, set.New[string]()) {
+			return candidate, true
+		}
+	}
+	return v, false
+}
+
+// buildVariant returns the variant that unionExpr builds in place of v: v when its
+// payload cuts no struct to an empty literal that does not encode, else the first
+// variant that cuts none, else v.
+func (b *testValueBuilder) buildVariant(
+	form resolution.UnionForm,
+	v resolution.UnionVariant,
+) resolution.UnionVariant {
+	if !b.reachesInvalidCut(v.Type, set.New[string]()) {
+		return v
+	}
+	for _, candidate := range form.Variants {
+		if !b.reachesInvalidCut(candidate.Type, set.New[string]()) {
 			return candidate
 		}
 	}
@@ -1080,6 +1121,19 @@ func (b *testValueBuilder) unionExpr(
 	}
 	defer b.scope.enter(actual.QualifiedName)()
 	goName := naming.GetGoName(actual)
+	// A union that holds a union in every variant cuts only when it repeats, since
+	// its empty variant does not encode. A union cannot hold itself in every
+	// variant, so building it ends.
+	cut, encodes := cutVariant(form, v, b.table)
+	if b.visits[actual.QualifiedName] > 1 || (b.depth > 2 && encodes) {
+		return fmt.Sprintf(
+			"%s{Variant: %s%s{}}",
+			goType,
+			strings.TrimSuffix(goType, goName),
+			casing.VariantTypeName(goName, cut.Name),
+		), nil
+	}
+	v = b.buildVariant(form, v)
 	variantType := strings.TrimSuffix(goType, goName) +
 		casing.VariantTypeName(goName, v.Name)
 	payload, ok := v.Type.Resolve(b.table)
@@ -1087,15 +1141,6 @@ func (b *testValueBuilder) unionExpr(
 		return "", errors.Newf(
 			"union %s variant %q: unresolved payload", actual.Name, v.Name,
 		)
-	}
-	if b.tooDeep(actual.QualifiedName) {
-		cut := cutVariant(form, v, b.table)
-		return fmt.Sprintf(
-			"%s{Variant: %s%s{}}",
-			goType,
-			strings.TrimSuffix(goType, goName),
-			casing.VariantTypeName(goName, cut.Name),
-		), nil
 	}
 	b.depth++
 	defer func() { b.depth-- }()

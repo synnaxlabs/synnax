@@ -957,6 +957,77 @@ type Test struct {
 				},
 			)
 
+			It(
+				"Should populate a deep union whose every variant holds a union",
+				func() {
+					resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Solid struct { c float64 }
+
+					Fill union on type {
+						solid Solid
+					}
+
+					Circle struct { fill Fill }
+
+					Shape union on type {
+						circle Circle
+					}
+
+					A struct { b B }
+					B struct { c C }
+					C struct { d D }
+					D struct { s Shape }
+
+					Test struct { a A }
+				`, "test", loader, marshalPlugin)
+					content := MustContentOf(resp, "codec_gen_test.go")
+					Expect(
+						content,
+					).ToNot(ContainSubstring("Variant: test.CircleShape{}"))
+					Expect(content).ToNot(ContainSubstring("test.Circle{}"))
+					Expect(content).To(
+						MatchRegexp(`Fill: test\.Fill\{Variant: test\.SolidFill\{`),
+					)
+				},
+			)
+
+			It(
+				"Should build a variant that cuts no union holder when a struct recurses through a union",
+				func() {
+					resp := MustGenerate(`
+					@go output "core/pkg/test"
+					@go marshal
+
+					Circle struct { r float64 }
+
+					Shape union on type {
+						circle Circle
+					}
+
+					Leaf struct { v float64 }
+
+					Child union on type {
+						node { n Node }
+						leaf Leaf
+					}
+
+					Node struct {
+						s        Shape
+						children Child[]
+						opt      Child?
+					}
+
+					Test struct { n Node }
+				`, "test", loader, marshalPlugin)
+					content := MustContentOf(resp, "codec_gen_test.go")
+					Expect(content).ToNot(MatchRegexp(`[^\]]test\.Node\{\}`))
+					Expect(content).To(ContainSubstring("test.LeafChild{"))
+				},
+			)
+
 			It("Should give a deep struct that holds a union a variant", func() {
 				resp := MustGenerate(source, "test", loader, marshalPlugin)
 				content := MustContentOf(resp, "codec_gen_test.go")
