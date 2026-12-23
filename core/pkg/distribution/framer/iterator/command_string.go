@@ -34,7 +34,7 @@ const _Command_name = "CommandNextCommandPrevCommandSeekFirstCommandSeekLastComm
 var _Command_index = [...]uint8{0, 11, 22, 38, 53, 66, 79, 91, 103, 119, 138}
 
 func (i Command) String() string {
-	if i < 1 || i > 9 {
+	if i < 1 || i > 10 {
 		return "Command(" + strconv.FormatInt(int64(i), 10) + ")"
 	}
 	idx := uint64(i) - 1
