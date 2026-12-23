@@ -313,6 +313,7 @@ export const RequestFields = ({
               <Input.Item
                 key={entry.key}
                 label={entry.name}
+                required={entry.default == null}
                 padHelpText={false}
                 helpText={status?.message}
                 status={status?.variant}
@@ -324,7 +325,7 @@ export const RequestFields = ({
                     const { value: bindings } = ctx.get(path.bindings);
                     ctx.set(path.bindings, typeValue(bindings, entry, next));
                   }}
-                  placeholder={entry.default ?? "Value"}
+                  placeholder={entry.default}
                   preview={preview}
                 />
               </Input.Item>

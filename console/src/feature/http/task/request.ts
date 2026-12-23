@@ -199,8 +199,9 @@ export const typeValue = (
 ): icd.WriteBinding[] => retype(bindings, entry.key, value);
 
 /**
- * @returns a new request message of line with a JSON payload of no fields, named after
- * line with a number when a message in taken has the name, which replies answer.
+ * @returns a new request message of line with a text payload of no fields, which sends
+ * no body, named after line with a number when a message in taken has the name, which
+ * replies answer.
  */
 export const createRequest = (
   line: Line,
