@@ -593,10 +593,10 @@ func (db *DB) restartError() error {
 
 // deleteTimeRangeLog deletes as DeleteTimeRange does on the pointer log layout. It
 // claims tr in every key at once, builds the cuts of each key with data in tr, and logs
-// their Tombstones in one entry, the data keys first, so the delete is all or nothing.
-// It holds db.mu only while it reads the channels. It returns the history change of
-// each key that it removed data from. It refuses a range that starts after it ends. It
-// waits for the orphan pass of Run, or returns the error of ctx.
+// their Tombstones in one entry, each key before its clocks, so the delete is all or
+// nothing. It holds db.mu only while it reads the channels. It returns the history
+// change of each key that it removed data from. It refuses a range that starts after it
+// ends. It waits for the orphan pass of Run, or returns the error of ctx.
 func (db *DB) deleteTimeRangeLog(
 	ctx context.Context,
 	keys []ChannelKey,
@@ -838,13 +838,12 @@ func reaches(ptrs state.Pointers, tr telem.TimeRange) bool {
 	return false
 }
 
-// readRangeDelete returns the keys of keys, the data keys first and the clocks last. It
-// also returns the hidden clocks among clocks, and the count of Drops that the state
-// applied when it read the keys. A hidden clock with a part that it cannot read counts
-// as a clock (see isClock). It returns the error of a part of keys that it cannot read,
-// the error of a key whose delete has not finished or whose directory Open skipped,
-// and ErrDBClosed after Close. For an empty tr, it reads no part and does not sort
-// keys.
+// readRangeDelete returns the keys of keys in the order of clocksLast. It also returns
+// the hidden clocks among clocks, and the count of Drops that the state applied when it
+// read the keys. A hidden clock with a part that it cannot read counts as a clock (see
+// isClock). It returns the error of a part of keys that it cannot read, the error of a
+// key whose delete has not finished or whose directory Open skipped, and ErrDBClosed
+// after Close. For an empty tr, it reads no part and does not sort keys.
 func (db *DB) readRangeDelete(
 	keys, clocks []ChannelKey,
 	tr telem.TimeRange,
@@ -861,21 +860,67 @@ func (db *DB) readRangeDelete(
 	hidden = lo.Filter(maybe, func(k ChannelKey, _ int) bool {
 		return db.engine.isClock(k)
 	})
-	var indexes []ChannelKey
-	for _, k := range keys {
-		// A guess would put a data key after its clock, and the state then refuses
-		// the Tombstones of the clock.
-		clock, err := db.engine.storesOwnStamps(k)
-		if err != nil {
-			return nil, nil, 0, err
-		}
-		if clock {
-			indexes = append(indexes, k)
-		} else {
-			stored = append(stored, k)
-		}
+	if stored, err = db.engine.clocksLast(keys, tr); err != nil {
+		return nil, nil, 0, err
 	}
-	return append(stored, indexes...), hidden, drops, nil
+	return stored, hidden, drops, nil
+}
+
+// clocksLast returns keys, which holds no key twice, with each key before the clocks of
+// its samples in tr. The state refuses the Tombstones of a clock ahead of those of a
+// key that it times. A key can be the clock of its old samples and have another clock
+// for its new ones, so the clocks come from every record in tr. No order serves two
+// keys that time each other in tr, and the state then refuses the delete. It returns
+// the error of a part that it cannot read.
+func (e *engine) clocksLast(
+	keys []ChannelKey,
+	tr telem.TimeRange,
+) ([]ChannelKey, error) {
+	if len(keys) < 2 {
+		return keys, nil
+	}
+	count := e.register()
+	defer e.unregister(count)
+	clocks := make(map[ChannelKey]set.Set[ChannelKey], len(keys))
+	for _, key := range keys {
+		clocks[key] = nil
+		ch := e.state.Channel(key)
+		if ch == nil {
+			continue
+		}
+		clocks[key] = memoryClocks(ch, tr)
+		if ch.Oldest == 0 {
+			continue
+		}
+		inParts, err := e.partClocks(ch, tr)
+		if err != nil {
+			return nil, err
+		}
+		clocks[key].Add(inParts...)
+	}
+	var (
+		sorted = make([]ChannelKey, 0, len(keys))
+		placed = make(set.Set[ChannelKey], len(keys))
+		place  func(key ChannelKey)
+	)
+	// place adds the clocks of key and then key, so sorted ends up in reverse.
+	place = func(key ChannelKey) {
+		if placed.Contains(key) {
+			return
+		}
+		placed.Add(key)
+		for _, clock := range slices.Sorted(maps.Keys(clocks[key])) {
+			if _, ok := clocks[clock]; ok {
+				place(clock)
+			}
+		}
+		sorted = append(sorted, key)
+	}
+	for _, key := range slices.Backward(keys) {
+		place(key)
+	}
+	slices.Reverse(sorted)
+	return sorted, nil
 }
 
 // readRangeKeys returns the keys of clocks outside keys for which mayHideClock reports
