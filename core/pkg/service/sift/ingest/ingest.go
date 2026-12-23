@@ -315,6 +315,9 @@ func retrieve(
 			return nil, err
 		}
 	}
+	if err := validateNames(ctx, db, channels); err != nil {
+		return nil, err
+	}
 	return channels, nil
 }
 

@@ -20,6 +20,7 @@ import (
 
 	typev1 "github.com/sift-stack/sift/go/gen/sift/common/type/v1"
 	ingestionconfigsv2 "github.com/sift-stack/sift/go/gen/sift/ingestion_configs/v2"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -203,6 +204,39 @@ func validateName(name string) error {
 		name,
 		maxNameLength,
 	)
+}
+
+// validateNames returns a validation error that holds the paths of two channels with
+// one
+// name. Sift knows a channel by its name alone, and folders can hold equal names.
+func validateNames(
+	ctx context.Context,
+	db *gorp.DB,
+	channels []channel.Channel,
+) error {
+	byName := make(map[string]channel.Channel, len(channels))
+	for _, ch := range channels {
+		first, taken := byName[ch.Name]
+		if !taken {
+			byName[ch.Name] = ch
+			continue
+		}
+		var paths []channel.Path
+		if err := db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+			paths, err = channel.Paths(ctx, snap, []channel.Channel{first, ch})
+			return err
+		}); err != nil {
+			return err
+		}
+		texts := channel.PathTexts(paths)
+		return validate.Errorf(
+			"channels %s and %s have one name, and Sift would store them as one "+
+				"channel. Rename one of them, or send only one",
+			texts[0],
+			texts[1],
+		)
+	}
+	return nil
 }
 
 // clientKey returns the ingestion config key for flows on asset. Equal flows on the
