@@ -17,7 +17,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Channel, Color, LinePlot } from "@synnaxlabs/pluto";
-import { type bounds, DataType, type xy } from "@synnaxlabs/x";
+import type { bounds, xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
@@ -139,8 +139,8 @@ const SelectSampling = <K extends string>({
 const Line = ({ itemKey, index }: LineProps): ReactElement | null => {
   const line = LinePlot.useLine({ lineKey: itemKey });
   const xChannel = LinePlot.useXAxisChannel({ axisKey: "x1" });
-  // A line whose x channel does not hold time always reads decimated samples.
-  const { data: xDataType = DataType.TIMESTAMP } = Channel.useResultDataType(
+  // A line whose x channel is not an index always reads decimated samples.
+  const { data: xIsIndex = true } = Channel.useResultIsIndex(
     xChannel != null ? { key: xChannel } : null,
   );
   const dispatch = LinePlot.useSingleDispatch();
@@ -199,7 +199,7 @@ const Line = ({ itemKey, index }: LineProps): ReactElement | null => {
         shrink={false}
         tooltip="Stroke width"
       />
-      {xDataType.equals(DataType.TIMESTAMP) && (
+      {xIsIndex && (
         <SelectSampling<lineplot.Aggregation>
           value={line.aggregation}
           options={AGGREGATIONS}
