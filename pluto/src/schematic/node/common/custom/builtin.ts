@@ -74,12 +74,20 @@ export const AT_REST: ReadonlyMap<string, number> = new Map([
   [FAMILIES.pump.enumeration, 0],
 ]);
 
+const BUILTIN_ENUMERATIONS: ReadonlySet<string> = new Set(
+  Object.values(FAMILIES).map(({ enumeration }) => enumeration),
+);
+
 /**
  * @returns the value of an enumeration state at rest: that of its family of equipment,
- * or 0 for any other enumeration.
+ * 0 for a built-in switch or light, or the default of any other state.
  */
-export const restOf = ({ enumeration }: schematic.symbol.EnumerationState): number =>
-  (enumeration == null ? undefined : AT_REST.get(enumeration)) ?? 0;
+export const restOf = (state: schematic.symbol.EnumerationState): number => {
+  const { enumeration } = state;
+  if (enumeration == null || !BUILTIN_ENUMERATIONS.has(enumeration))
+    return state.default;
+  return AT_REST.get(enumeration) ?? 0;
+};
 
 const VALVES: ReadonlySet<string> = new Set([
   FAMILIES.valve.enumeration,

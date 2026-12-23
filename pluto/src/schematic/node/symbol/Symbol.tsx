@@ -231,6 +231,17 @@ const isActive = (
     return Math.abs(v - lower) > MOVES * Math.abs(upper - lower);
   });
 
+// isReading says whether the symbol measures a number, also while its readout hides.
+const isReading = (
+  spec: schematic.symbol.Spec,
+  bindings: Pick<schematic.StateBinding, "key" | "source">[],
+): boolean =>
+  spec.states.some(({ type, key }) => {
+    if (type !== "number") return false;
+    const source = bindings.find((b) => b.key === key)?.source;
+    return source?.type === "channel" && source.key != null;
+  });
+
 interface Reads {
   /** value holds the value of each state that has one, by its key. */
   value: ReadonlyMap<string, number>;
@@ -377,7 +388,7 @@ export const Node = ({
   Lens.useReport(nodeKey, {
     active: bound.spec != null && isActive(bound.spec, { value, missing }),
     control: commandChannels.length > 0 && !config.disabled,
-    reading: readout?.state.type === "number",
+    reading: bound.spec != null && isReading(bound.spec, states),
     lost: deleted || staleIndicated || unknown,
   });
   const { name: entryName, names } = Custom.useEntryNames(readout?.state, value);

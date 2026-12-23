@@ -301,7 +301,8 @@
   the top right. It hides while the schematic is edited, and no lens applies then.
 - Active keeps open and running symbols, moving lines, and readings that are off
   nominal. The rate of a pump alone never makes it active. Controls keeps every reading,
-  and each symbol, button, and input that can send a command and is not disabled.
+  a sensor whose readout hides included, and each symbol, button, and input that can
+  send a command and is not disabled.
 - Everything else fades, tanks included: to 25% over the canvas at a saturation of 0.45,
   over 160 ms. A fade keeps the hue, and never recolors, moves, or hides a part. A faded
   part stays solid, so no line shows through it.

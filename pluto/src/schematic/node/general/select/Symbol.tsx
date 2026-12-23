@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+import { primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Color } from "@/color";
@@ -65,7 +66,8 @@ export const Symbol = ({
   );
   const target = options.find((o) => o.value === value)?.key ?? null;
   Lens.useReport(nodeKey, {
-    control: true,
+    control: primitive.isNonZero(commandChannel) && !disabled,
+    reading: primitive.isNonZero(stateChannel),
     lost: Lens.isLost({
       channel: stateChannel,
       stale,

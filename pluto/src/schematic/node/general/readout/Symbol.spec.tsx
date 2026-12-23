@@ -133,6 +133,50 @@ describe("Readout under the active lens", () => {
   });
 });
 
+describe("Readout under the controls lens", () => {
+  const Probe = (): ReactElement => <output>{String(Lens.useFaded("r1"))}</output>;
+
+  it.each<[string, DataType, () => Promise<Config>]>([
+    ["a number", DataType.FLOAT32, async () => ({})],
+    ["text", DataType.STRING, async () => ({})],
+    [
+      "a name",
+      DataType.UINT8,
+      async () => ({ enumeration: await createEnumeration() }),
+    ],
+  ])("should keep %s bright", async (_, dataType, createConfig) => {
+    const { key } = await createChannel(dataType);
+    const config = await createConfig();
+    const { factory, sources, textSources } = createChannelTelem();
+    const Wrapper = await createAsyncSynnaxWrapper({
+      client,
+      additionalRegistry: {
+        ...value.REGISTRY,
+        ...stringValue.REGISTRY,
+        ...stateIndicator.REGISTRY,
+      },
+      telemFactories: [factory],
+      renderContext: canvasTest.record(),
+    });
+    const { getByText } = render(
+      <Wrapper>
+        <Lens.Provider lens="controls">
+          <Node config={{ channel: key, ...config }} />
+          <Probe />
+        </Lens.Provider>
+      </Wrapper>,
+    );
+    await waitFor(() => expect(sources.has(key) || textSources.has(key)).toBe(true));
+    // Data that has yet to arrive also keeps a part bright, for one second.
+    await act(async () => {
+      sources.get(key)?.setValue(1);
+      textSources.get(key)?.setValue("Chilldown");
+      await sleep.sleep(TimeSpan.milliseconds(1500));
+    });
+    getByText("false");
+  });
+});
+
 describe("Readout lost channel", () => {
   it.each<[string, DataType, () => Promise<Config>]>([
     ["a number", DataType.FLOAT32, async () => ({})],

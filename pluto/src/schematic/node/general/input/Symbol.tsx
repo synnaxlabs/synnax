@@ -10,7 +10,7 @@
 import type { channel, schematic } from "@synnaxlabs/client";
 import type { Component } from "@synnaxlabs/lyra/component";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import type { xy } from "@synnaxlabs/x";
+import { primitive, type xy } from "@synnaxlabs/x";
 import type { ReactElement, RefCallback } from "react";
 
 import { Color } from "@/color";
@@ -100,7 +100,8 @@ export const Symbol = ({
     onConfigChange({ inlineSize }),
   );
   Lens.useReport(nodeKey, {
-    control: true,
+    control: primitive.isNonZero(commandChannel) && !rest.disabled,
+    reading: primitive.isNonZero(stateChannel),
     lost: Lens.isLost({ channel: stateChannel, stale, received, deleted }),
   });
   return (

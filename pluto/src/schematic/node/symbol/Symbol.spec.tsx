@@ -13,7 +13,7 @@ import {
   createTestClientWithPolicy,
   SyntheticCore,
 } from "@synnaxlabs/client/testutil";
-import { id, Rate, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { id, Rate, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { act, fireEvent, render } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
@@ -259,6 +259,48 @@ describe("Symbol node", () => {
             states: [{ key: "value", source: live }],
           },
           { [CHANNEL]: 40 },
+        );
+        await findByText(String(faded));
+      },
+    );
+
+    it("should keep a sensor whose readout hides under the controls lens", async () => {
+      const { getByText } = renderLens(
+        "controls",
+        {
+          spec: { type: "builtin", name: "instrument_bubble" },
+          states: [{ key: "value", source: live }],
+          readout: { hidden: true },
+        },
+        { [CHANNEL]: 40 },
+      );
+      // Data that has yet to arrive also keeps a part bright, for one second.
+      await act(async () => await sleep.sleep(TimeSpan.milliseconds(1500)));
+      getByText("false");
+    });
+
+    it.each([
+      [1, true],
+      [2, false],
+    ])(
+      "should read %d against the default of a custom enumeration",
+      async (sample, faded) => {
+        const { key, Wrapper } = await createCustomSymbol(MARKUP, {
+          states: [{ type: "enumeration", key: "active", name: "State", default: 1 }],
+        });
+        const { findByText } = renderNode(
+          {
+            spec: { type: "custom", key },
+            states: [{ key: "active", source: local(sample) }],
+          },
+          ({ children }) => (
+            <Wrapper>
+              <Lens.Provider lens="active">
+                {children}
+                <Probe />
+              </Lens.Provider>
+            </Wrapper>
+          ),
         );
         await findByText(String(faded));
       },

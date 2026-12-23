@@ -11,7 +11,7 @@ import type { channel, schematic } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { useResize } from "@synnaxlabs/lyra/hooks";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, xy } from "@synnaxlabs/x";
+import { box, primitive, xy } from "@synnaxlabs/x";
 import { type ReactElement, type RefCallback, useState } from "react";
 
 import { Color } from "@/color";
@@ -124,7 +124,8 @@ export const Symbol = ({
     onConfigChange({ inlineSize }),
   );
   Lens.useReport(nodeKey, {
-    control: true,
+    control: primitive.isNonZero(commandChannel) && !disabled,
+    reading: primitive.isNonZero(stateChannel),
     lost: Lens.isLost({ channel: stateChannel, stale, received, deleted }),
   });
   return (
