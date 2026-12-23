@@ -679,6 +679,8 @@ export const renderResourceMenu = async (
 
 export interface RenderToolbarOptions extends Pick<RenderOptions, "onCaughtError"> {
   client: Synnax;
+  /** The session state before the first render, such as a selected project. */
+  preloadedState?: ConsolePreloadedState;
   /**
    * Real tree items keyed by resource type; other types fall back to Tree.DefaultItem.
    */
@@ -696,9 +698,12 @@ export interface ToolbarHandle {
  */
 export const renderToolbar = async (
   content: ReactNode,
-  { client, items, onCaughtError }: RenderToolbarOptions,
+  { client, items, onCaughtError, preloadedState }: RenderToolbarOptions,
 ): Promise<ToolbarHandle> => {
-  const { wrapper: Console, store } = await createConsoleWrapper({ client });
+  const { wrapper: Console, store } = await createConsoleWrapper({
+    client,
+    preloadedState,
+  });
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Console>
       <Haul.Provider>
