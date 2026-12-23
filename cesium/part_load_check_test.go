@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math/rand/v2"
@@ -38,6 +39,9 @@ import (
 // partLoadOther is a data key of partDelIndex that only writes against stored stamps
 // fill.
 const partLoadOther cesium.ChannelKey = 5
+
+// partLoadClock is the clock of partDelData after a takeover.
+const partLoadClock cesium.ChannelKey = 7
 
 var errPartLoad = errors.New("part read fault of the check")
 
@@ -270,18 +274,21 @@ type partLoadWriter struct {
 	w        *cesium.Writer
 	start, n int
 	value    float64
+	// clock is the clock of the writer, or 0 for partDelIndex.
+	clock cesium.ChannelKey
 	// stored is true for a writer of partLoadOther against the stored stamps.
 	stored bool
 }
 
 func (p *partLoadWriter) config(start int) cesium.WriterConfig {
-	keys := []cesium.ChannelKey{partDelIndex, partDelData}
+	clock := cmp.Or(p.clock, partDelIndex)
+	keys := []cesium.ChannelKey{clock, partDelData}
 	if p.stored {
 		keys = []cesium.ChannelKey{partLoadOther}
 	}
 	return cesium.WriterConfig{
 		Channels: keys,
-		Clock:    partDelIndex,
+		Clock:    clock,
 		Start:    telem.TimeStamp(start) * telem.SecondTS,
 		Types: testutil.Types(
 			testutil.Channel{
@@ -293,6 +300,7 @@ func (p *partLoadWriter) config(start int) cesium.WriterConfig {
 			testutil.Channel{
 				Key: partLoadOther, Index: partDelIndex, DataType: telem.Float64T,
 			},
+			testutil.Channel{Key: partLoadClock, DataType: telem.TimestampT},
 		),
 	}
 }
@@ -334,19 +342,21 @@ func (p *partLoadWriter) close(ctx context.Context) error {
 	return w.Close(ctx)
 }
 
-// handoff hands the writer to a new writer from start, whose first value is value.
-func (p *partLoadWriter) handoff(
+// takeover moves partDelData to a new writer from start on partLoadClock, whose first
+// value is value.
+func (p *partLoadWriter) takeover(
 	ctx context.Context,
 	start int,
 	value float64,
 ) error {
+	p.clock = partLoadClock
 	cfg := p.config(start)
 	cfg.Inheriting = true
 	w, err := p.r.db.OpenWriter(ctx, cfg)
 	if err != nil {
 		return err
 	}
-	if err := p.r.db.Handoff(ctx, partDelIndex, p.w, w); err != nil {
+	if err := p.r.db.Takeover(ctx, p.w, w, partDelData); err != nil {
 		return errors.Join(err, w.Close(ctx))
 	}
 	err = p.close(ctx)
@@ -442,12 +452,13 @@ func partLoadCommit(start, n, cut int, value float64, stored bool) partLoadPlan 
 	}
 }
 
-// partLoadHandoff writes n samples from start, hands the writer to a writer from next,
-// and writes n samples from next with that writer. The commit after the handoff is the
-// load step: a handoff reads no part.
-func partLoadHandoff(start, next, n int, value float64) partLoadPlan {
+// partLoadTakeover writes n samples from start, moves partDelData to a writer from
+// next,
+// and writes n samples from next with that writer. The commit after the takeover is the
+// load step: a takeover reads no part.
+func partLoadTakeover(start, next, n int, value float64) partLoadPlan {
 	return partLoadPlan{
-		kind: "commit after a handoff",
+		kind: "commit after a takeover",
 		at:   next,
 		ready: func(ctx context.Context, r *partLoadRun) partLoadSteps {
 			p := &partLoadWriter{r: r, start: start, n: n, value: value}
@@ -458,7 +469,7 @@ func partLoadHandoff(start, next, n int, value float64) partLoadPlan {
 				}
 			}
 			if err == nil {
-				err = p.handoff(ctx, next, value+100)
+				err = p.takeover(ctx, next, value+100)
 			}
 			return partLoadSteps{
 				load: func() error {
@@ -639,7 +650,7 @@ func partLoadRandom(rng *rand.Rand, kind, number int) partLoadPlan {
 	case 3:
 		return partLoadCommit(start, n, cut, value, true)
 	case 4:
-		return partLoadHandoff(start, next, n, value)
+		return partLoadTakeover(start, next, n, value)
 	case 5:
 		return partLoadTake(start, next, rng.IntN(90), n, value)
 	case 6:
@@ -894,7 +905,7 @@ var _ = Describe("Check: a step that loads the records of parts", func() {
 			AddReportEntry("landed", fmt.Sprint(landed))
 			for _, kind := range []string{
 				"open", "stored open", "commit", "stored commit",
-				"commit after a handoff", "take of the clock", "delete",
+				"commit after a takeover", "take of the clock", "delete",
 			} {
 				Expect(landed[kind]+landed["fault, "+kind]).
 					To(BeNumerically(">", 2), "%s: %v", kind, landed)
@@ -904,7 +915,7 @@ var _ = Describe("Check: a step that loads the records of parts", func() {
 	)
 
 	DescribeTable(
-		"Should give a handoff a start after the stored data, and keep that data, when "+
+		"Should give a takeover a start after the stored data, and keep that data, when "+
 			"no part has whole bytes",
 		func(ctx SpecContext, damage func(b []byte), next int, result types.GomegaMatcher) {
 			r := newPartLoadRun(ctx, telem.Kilobyte)
@@ -934,7 +945,7 @@ var _ = Describe("Check: a step that loads the records of parts", func() {
 
 			p := &partLoadWriter{r: r, start: 1000, n: 3}
 			Expect(p.open(ctx)).To(Succeed())
-			Expect(p.handoff(ctx, next, 500)).To(Succeed())
+			Expect(p.takeover(ctx, next, 500)).To(Succeed())
 			err := p.write(ctx, next)
 			if err == nil {
 				err = p.commit(ctx)

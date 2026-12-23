@@ -83,8 +83,8 @@ var errSourceDeleted = errors.Wrap(
 	"the source of the group was deleted",
 )
 
-// errTimeOfHandoff is the error of a Handoff that would move a key into or out of a
-// group that has TimeOf. The Handoff moves nothing.
+// errTimeOfHandoff is the error of a Takeover that would move a key into or out of a
+// group that has TimeOf. The Takeover moves nothing.
 var errTimeOfHandoff = errors.Wrap(
 	errors.ErrUnsupported,
 	"a handoff moves no key into or out of a group with a source",
@@ -137,8 +137,8 @@ type WriterConfig struct {
 	// [OPTIONAL] - Defaults to false.
 	Bounded bool
 	// Inheriting opens the writer to take channels from another writer through
-	// DB.Handoff. The writer then takes no claim on a channel that another writer that
-	// is not Bounded claims. Its writes of that channel fail until a Handoff moves the
+	// DB.Takeover. The writer then takes no claim on a channel that another writer that
+	// is not Bounded claims. Its writes of that channel fail until a Takeover moves the
 	// channel to it, or until that writer closes. Without Inheriting, the open fails on
 	// such a channel.
 	//

@@ -140,7 +140,7 @@ func (a *adaptive) load(w *logWriter, keys []*logKey) error {
 
 // recount starts the count of lk again when lk has no open segment, as the checked
 // frame then starts one, or when lk has another open segment than the one that p
-// counts, such as one that a handoff gave it. It then counts the pauses in that
+// counts, such as one that it took over. It then counts the pauses in that
 // segment.
 func (a *adaptive) recount(w *logWriter, lk *logKey, p *pauses) error {
 	if lk.w == nil {
@@ -564,9 +564,8 @@ func (w *Writer) openPause(
 }
 
 // leave takes keys, whose claims moved to p, out of the keys of w. w keeps each in
-// extra with the open segment that it left, marked with the refusal of a write of the
-// key, so that no handoff moves it. p then takes over the open segment of each key that
-// the state gave it, and starts the pause count of each key.
+// extra with the open segment that it left. p then takes over the open segment of each
+// key that the state gave it, and starts the pause count of each key.
 func (w *logWriter) leave(p *logWriter, keys []*logKey) error {
 	for _, lk := range keys {
 		k := lk.ch.Key

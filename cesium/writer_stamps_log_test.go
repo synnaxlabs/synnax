@@ -2419,31 +2419,6 @@ var _ = Describe("Data against stored stamps on the pointer log", func() {
 			Expect(w.Close(ctx)).To(Succeed())
 		})
 
-		It("Should free the data before the switch for a delete after a sync and a "+
-			"handoff", func(ctx SpecContext) {
-			writeClock(ctx, 10, 11, 12)
-			w := openData(ctx, 10*telem.SecondTS)
-			MustSucceed2(w.Write(ctx, values(1, 2, 3), nil))
-			MustSucceed2(w.Write(ctx, stamped([]telem.TimeStamp{20}, 4), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Sync(ctx)).To(Succeed())
-			next := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Types:      testutil.Types(chs...),
-				Clock:      idx,
-				Channels:   []cesium.ChannelKey{idx, data},
-				Start:      30 * telem.SecondTS,
-				Holder:     "next",
-				Inheriting: true,
-			}))
-			Expect(db.Handoff(ctx, idx, w, next)).To(Succeed())
-			Expect(w.Close(ctx)).To(Succeed())
-			tr := (10 * telem.SecondTS).Range(13 * telem.SecondTS)
-			Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, idx}, nil, tr)).
-				To(Succeed())
-			Expect(read(ctx, data)).To(ConsistOf(MatchSeriesDataV[int64](4)))
-			Expect(next.Close(ctx)).To(Succeed())
-		})
-
 		It("Should release at Close a pin that no sync released", func(
 			ctx SpecContext,
 		) {

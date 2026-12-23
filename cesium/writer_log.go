@@ -107,8 +107,8 @@ type logWriter struct {
 	// lock is the lock of the Writer that holds w. The caller of each method holds it,
 	// and a wait for stamps releases it.
 	lock *writerLock
-	// extra holds the keys of the clock that a Handoff moved to w and that w does not
-	// write. w holds their claims and open segments until they move on or w closes.
+	// extra holds the keys that a pause moved to another group, with the open segments
+	// that they left in w, which w syncs and closes.
 	extra []*logKey
 	// whole and cuts hold the series of the frame in writeData and the byte offset that
 	// each has written, or -1 for a series that it skips.
@@ -1661,7 +1661,7 @@ func (w *logWriter) record(r *keyRange) *logRecord {
 // when it sealed a segment.
 func (w *logWriter) roll(ctx context.Context) (bool, error) {
 	rolled := false
-	for lk := range w.claimed() {
+	for lk := range w.segments() {
 		if !w.full(lk) {
 			continue
 		}
@@ -1673,9 +1673,9 @@ func (w *logWriter) roll(ctx context.Context) (bool, error) {
 	return rolled, nil
 }
 
-// claimed returns each key of w and each key that it holds and does not write. Those
-// that another writer claims have no open segment.
-func (w *logWriter) claimed() iter.Seq[*logKey] {
+// segments returns each key of w and each key of extra. A key of w that another writer
+// claims has no open segment.
+func (w *logWriter) segments() iter.Seq[*logKey] {
 	return func(yield func(*logKey) bool) {
 		for _, lk := range w.keys {
 			if !yield(lk) {
@@ -1828,160 +1828,24 @@ func (w *logWriter) resetStretch() {
 	}
 }
 
-// find returns the key of w with key k, also one that w does not write, or nil.
-func (w *logWriter) find(k ChannelKey) *logKey {
-	if lk, ok := w.byKey[k]; ok {
-		return lk
-	}
-	for _, lk := range w.extra {
-		if lk.ch.Key == k {
-			return lk
-		}
-	}
-	return nil
-}
-
 // holdsClock returns true when w writes its clock and claims it.
 func (w *logWriter) holdsClock() bool {
 	lk, ok := w.byKey[w.clock]
 	return ok && lk.unclaimed == nil
 }
 
-// movable returns the keys of w that a handoff of keys to to moves, and whether that is
-// the whole clock: every key that w claims when w holds the clock and keys hold it, or
-// when there are no keys and to writes the clock. Otherwise it is each of keys that w
-// claims and that to writes and does not claim. With no keys, it is each such key of
-// to.
-func (w *logWriter) movable(to *logWriter, keys []ChannelKey) ([]*logKey, bool) {
+// movable returns each of keys that w claims and that to writes and does not claim.
+func (w *logWriter) movable(to *logWriter, keys []ChannelKey) []*logKey {
 	var moved []*logKey
-	_, writes := to.byKey[w.clock]
-	asked := slices.Contains(keys, w.clock) || (len(keys) == 0 && writes)
-	if w.holdsClock() && asked {
-		for lk := range w.claimed() {
-			if lk.unclaimed == nil {
-				moved = append(moved, lk)
-			}
-		}
-		return moved, true
-	}
 	for _, dst := range to.keys {
-		if dst.unclaimed == nil ||
-			(len(keys) > 0 && !slices.Contains(keys, dst.ch.Key)) {
+		if dst.unclaimed == nil || !slices.Contains(keys, dst.ch.Key) {
 			continue
 		}
-		if lk := w.find(dst.ch.Key); lk != nil && lk.unclaimed == nil {
+		if lk, ok := w.byKey[dst.ch.Key]; ok && lk.unclaimed == nil {
 			moved = append(moved, lk)
 		}
 	}
-	return moved, false
-}
-
-// handTo moves moved, keys that w claims, with their open segments, to to, after the
-// state moves them. With whole, they are every key of the clock: to then takes the
-// records that w has not logged ahead of its own, and w and to start a new stretch.
-// Otherwise w must have logged every record. w has no uncommitted sample of the keys.
-// w seals, and does not move, the open segment of a key that to writes in another data
-// type: to starts a new segment of the key in its own type. It returns false, and moves
-// nothing, where state.Writer.HandTo does, after the Seals of a whole move.
-func (w *logWriter) handTo(
-	ctx context.Context,
-	to *logWriter,
-	moved []*logKey,
-	whole bool,
-) (bool, error) {
-	retyped := func(lk *logKey) bool {
-		dst, writes := to.byKey[lk.ch.Key]
-		return lk.h != nil && writes && dst.code != lk.code
-	}
-	if whole {
-		if err := w.breakStretch(); err != nil {
-			return false, err
-		}
-		// to logs the Seals with the records that giveClock gives it.
-		for _, lk := range moved {
-			if retyped(lk) {
-				if err := w.seal(lk); err != nil {
-					return false, err
-				}
-			}
-		}
-	}
-	keys := make([]ChannelKey, len(moved))
-	for i, lk := range moved {
-		keys[i] = lk.ch.Key
-	}
-	if ok, err := w.st.HandTo(ctx, to.st, keys); err != nil || !ok {
-		return ok, err
-	}
-	if whole {
-		w.giveClock(to)
-	}
-	// After a part move, w keeps and logs the Seals, as it logged the records before.
-	sealed := false
-	for _, lk := range moved {
-		if retyped(lk) {
-			if err := w.seal(lk); err != nil {
-				return false, err
-			}
-			sealed = true
-		}
-	}
-	if sealed {
-		w.signalDue()
-	}
-	for _, lk := range moved {
-		dst, writes := to.byKey[lk.ch.Key]
-		if !writes {
-			dst = &logKey{ch: lk.ch, code: lk.code}
-			to.extra = append(to.extra, dst)
-		}
-		dst.h, dst.w, dst.id, dst.committed, dst.dirty =
-			lk.h, lk.w, lk.id, lk.committed, lk.dirty
-		dst.rising = false
-		lk.h, lk.w, lk.id, lk.committed, lk.dirty = nil, nil, 0, 0, false
-	}
-	w.extra = slices.DeleteFunc(w.extra, func(lk *logKey) bool {
-		return slices.Contains(moved, lk)
-	})
-	w.readUnclaimed()
-	to.readUnclaimed()
-	if whole {
-		return true, to.breakStretch()
-	}
-	return true, nil
-}
-
-// giveClock gives to the records of w, a writer of the clock, that the log does not
-// hold yet, and makes to a writer of the clock. The stamps of each commit of to against
-// the stored stamps are durable. When to then holds a sealed segment or a full entry,
-// it sends on the channel of SyncDue of to, as a commit does.
-func (w *logWriter) giveClock(to *logWriter) {
-	if lk := to.clockKey; lk != nil {
-		to.dropHeld(droppedAtTake)
-		to.keys = slices.Insert(to.keys, 0, lk)
-		to.byKey[to.clock] = lk
-		to.stamps, to.clockKey = nil, nil
-		to.pinned = true
-	}
-	to.sealed = append(to.sealed, w.sealed...)
-	w.sealed = w.sealed[:0]
-	if len(w.queued) == 0 && len(to.queued) == 0 {
-		to.entry.Prepend(&w.entry)
-	} else {
-		if w.entry.Len() > 0 {
-			w.queued = append(w.queued, w.entry)
-			w.entry = log.Entry{}
-		}
-		to.queued = slices.Concat(w.queued, to.queued)
-		w.queued = nil
-	}
-	to.logged = slices.Concat(w.logged, to.logged)
-	to.against, w.against = w.against, 0
-	clear(w.logged)
-	w.logged = w.logged[:0]
-	if to.queueFull() || len(to.sealed) > 0 || len(to.queued) > 0 {
-		to.signalDue()
-	}
+	return moved
 }
 
 // syncStored syncs w as sync does, without a wait. It returns an error that wraps
@@ -2161,8 +2025,8 @@ func (w *logWriter) needStamps() []*log.Commit {
 // syncClock, and an error it returns then keeps the error of syncClock. It fails at
 // once for stamps that the clock took back, since no sync makes them durable. It calls
 // syncClock and waits with the lock of w released, so that the writer of the clock can
-// sync while it waits for w. A handoff can then take keys and records of w, so it reads
-// what it needs again under the lock.
+// sync while it waits for w. A takeover can then take keys of w, so it reads what it
+// needs again under the lock.
 func (w *logWriter) waitStamps(ctx context.Context, wait bool) error {
 	var syncErr error
 	for asked := false; ; asked = true {
@@ -2303,8 +2167,7 @@ func (w *logWriter) awaitStamps(ctx context.Context, wait bool) error {
 		if w.awaitFlight(); w.takeBacks != taken {
 			return nil
 		}
-		// The wait comes first, since a handoff can change the keys and records of w in
-		// it.
+		// The wait comes first, since a takeover can change the keys of w in it.
 		err := w.waitStamps(ctx, wait)
 		if w.flight == nil || w.takeBacks != taken {
 			return err
@@ -2349,7 +2212,7 @@ func (w *logWriter) begin() *flight {
 	w.queued, w.entry, w.spare = nil, w.spare, log.Entry{}
 	w.logged, w.sealed, w.pinned, w.against = nil, nil, false, 0
 	f.handles = slices.Clone(f.sealed)
-	for lk := range w.claimed() {
+	for lk := range w.segments() {
 		if lk.dirty && lk.h != nil {
 			f.handles = append(f.handles, keyedHandle{key: lk.ch.Key, h: lk.h})
 			lk.dirty = false
@@ -2391,7 +2254,7 @@ func (w *logWriter) land(ctx context.Context, f *flight) (err error) {
 	}
 	switch {
 	case f.syncErr != nil:
-		for lk := range w.claimed() {
+		for lk := range w.segments() {
 			if lk.h != nil && slices.ContainsFunc(f.handles, func(s keyedHandle) bool {
 				return s.h == lk.h
 			}) {
@@ -2650,7 +2513,7 @@ func (w *logWriter) sealEmpty() error {
 	}
 	for i := range seals {
 		w.entry.Add(&seals[i])
-		for lk := range w.claimed() {
+		for lk := range w.segments() {
 			if lk.h != nil && lk.id == seals[i].Segment {
 				w.sealed = append(w.sealed, keyedHandle{key: lk.ch.Key, h: lk.h})
 				lk.h, lk.w = nil, nil
@@ -2667,7 +2530,7 @@ func (w *logWriter) closeFiles() error {
 		err = errors.Join(err, s.h.Close())
 	}
 	w.sealed = w.sealed[:0]
-	for lk := range w.claimed() {
+	for lk := range w.segments() {
 		if lk.h != nil {
 			err = errors.Join(err, lk.h.Close())
 		}

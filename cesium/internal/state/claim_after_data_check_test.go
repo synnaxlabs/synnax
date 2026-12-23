@@ -66,15 +66,6 @@ var _ = Describe("Check: a claim that starts after the stored data of its key", 
 			Expect(take(soon, from, to)).To(Succeed())
 			Expect(to.Unclaimed(6)).To(Succeed())
 		},
-		Entry("when a writer of the same clock hands it over", uint32(5),
-			func(ctx context.Context, from, to *state.Writer) error {
-				moved, err := from.HandTo(ctx, to, []uint32{5, 6})
-				if err == nil {
-					Expect(moved).To(BeTrue())
-				}
-				return err
-			},
-		),
 		Entry("when a writer of another clock moves it", uint32(9),
 			func(ctx context.Context, from, to *state.Writer) error {
 				moved, err := from.MoveTo(ctx, to, []uint32{6})
