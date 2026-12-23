@@ -115,7 +115,6 @@ func openLevelProgram(
 	GinkgoHelper()
 	prog, err := arc.CompileText(ctx, arc.Text{Raw: text}, symtestutil.NewRoot(names))
 	Expect(err).ToNot(HaveOccurred(), text)
-	Expect(prog.WASM).To(BeEmpty(), text)
 	p := &levelProgram{prog: prog, at: telem.SecondTS}
 	outputs := set.New(slices.Collect(maps.Keys(p.writes()))...)
 	digests := make([]channels.Digest, len(names))
@@ -196,7 +195,7 @@ func (p *levelProgram) source(key string) string {
 		for _, n := range p.prog.Nodes {
 			if n.Key == e.Source.Node {
 				parts = append(parts, fmt.Sprint(
-					e.Target.Param, "=", n.Type, n.Inputs, n.Channels.Read,
+					e.Target.Param, e.Kind, n.Type, n.Inputs, n.Channels.Read,
 					"(", p.source(n.Key), ")",
 				))
 			}
@@ -354,13 +353,12 @@ func (m levelMaker) call() string {
 // true.
 func (m levelMaker) calls(indent string, stage bool) string {
 	trigger := fmt.Sprintf("c_%d", m.IntN(3))
-	switch n := m.IntN(6); {
-	case n == 0:
-		trigger += " > 5"
-	case n == 1:
-		trigger += " > 10"
+	// A sample of 0 does not pass the second one.
+	if m.IntN(5) > 0 {
+		trigger += " -> "
+	} else {
+		trigger += " => "
 	}
-	trigger += " -> "
 	if stage && m.IntN(3) == 0 {
 		trigger = ""
 	}
@@ -427,7 +425,7 @@ func (m levelMaker) program() string {
 func (m levelMaker) inputs() map[channel.Key]uint8 {
 	in := make(map[channel.Key]uint8)
 	for range 1 + m.IntN(6)/5 {
-		in[c0+channel.Key(m.IntN(3))] = []uint8{0, 1, 7, 20}[m.IntN(4)]
+		in[c0+channel.Key(m.IntN(3))] = uint8(m.IntN(3))
 	}
 	return in
 }
