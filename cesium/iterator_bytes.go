@@ -18,7 +18,7 @@ import (
 // isVariable reports whether channel j holds samples of a variable type in the load of
 // the step.
 func (i *Iterator) isVariable(j int) bool {
-	return i.view != nil && i.view.chs[j].variable()
+	return i.view.chs[j].variable()
 }
 
 // shareBytes returns the most bytes that a chunk takes from each channel with samples
@@ -34,10 +34,10 @@ func (i *Iterator) shareBytes() (telem.Size, bool) {
 	return i.chunkBytes / max(1, n), n > 0
 }
 
-// cutToBytes returns end, or the earlier chunk end at which the samples of variable
-// types of no channel hold more than its share of chunkBytes. ends are the ends of the
-// range of each channel. A channel whose lookup fails does not move end, and its next
-// read fails.
+// cutToBytes returns end, or the earlier chunk end at which no channel holds more than
+// its share of chunkBytes in samples of variable types. ends are the ends of the range
+// of each channel. A channel whose lookup fails does not move end, and its next read
+// fails.
 func (i *Iterator) cutToBytes(
 	ctx context.Context,
 	ends []telem.TimeStamp,
@@ -59,12 +59,11 @@ func (i *Iterator) cutToBytes(
 	return end
 }
 
-// capAuto caps the next AutoSpan chunk of each channel, so that the samples of variable
-// types of no channel hold more than its share of chunkBytes. The channels of one clock
+// capAuto caps the next AutoSpan chunk of each channel, so that no channel holds more
+// than its share of chunkBytes in samples of variable types. The channels of one clock
 // take one cap, so their chunks end together and share their stamps. A channel on
-// several
-// clocks joins them under one cap. In a limited read, a cap holds only for the channels
-// with samples of variable types, as the other chunks count points.
+// several clocks joins them under one cap. In a limited read, a cap holds only for the
+// channels with samples of variable types, as the other chunks count points.
 func (i *Iterator) capAuto(ctx context.Context, prev bool) {
 	i.view.load()
 	size, ok := i.shareBytes()

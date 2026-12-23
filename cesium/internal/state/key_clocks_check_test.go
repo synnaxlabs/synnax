@@ -88,14 +88,14 @@ func (l *ckClocksLog) append(e *log.Entry) {
 }
 
 // ckClocksOpen opens and runs a state whose head holds ckClocksKey with a segment of
-// clock 9, one of clock 4, and another of clock 9.
-func ckClocksOpen(ctx context.Context) *state.State {
+// clock 9, one of clock 4, and another of clock 9, and then more.
+func ckClocksOpen(ctx context.Context, more ...state.Segment) *state.State {
 	GinkgoHelper()
-	segs := []state.Segment{
+	segs := append([]state.Segment{
 		ckClocksSegment(1, 9, 100),
 		ckClocksSegment(2, 4, 200),
 		ckClocksSegment(3, 9, 300),
-	}
+	}, more...)
 	l := &ckClocksLog{
 		entries: make(chan []log.Record, 64),
 		failed:  make(chan error, 1),
@@ -261,6 +261,11 @@ var _ = Describe("Variable types of a key", func() {
 		Entry("a fixed type, then a variable one", true,
 			ckClocksSegment(1, 9, 100), text(2, 200)),
 	)
+
+	It("Should report a variable type that the state opens with", func() {
+		s := ckClocksOpen(context.Background(), text(4, 400))
+		Expect(s.Channel(ckClocksKey).Variable()).To(BeTrue())
+	})
 
 	It("Should follow the segments of a writer of a variable type", func() {
 		ctx := context.Background()

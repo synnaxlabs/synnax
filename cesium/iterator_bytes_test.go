@@ -325,6 +325,45 @@ var _ = Describe("Chunks of a variable type", func() {
 		Entry("number to text, backward, fixed span", false, true, telem.TimeSpanMax),
 	)
 
+	It("Should cut the texts that only a part holds to the bytes", func(
+		ctx SpecContext,
+	) {
+		d := openPartedDB(ctx, true)
+		store(ctx, d.DB, idx, text, texts(4), 1, 2, 3, 4)
+		d.switchHead()
+		store(ctx, d.DB, idx, text, telem.NewSeriesV[int64](1, 2, 3, 4), 11, 12, 13, 14)
+		d.switchHead()
+		d.opts = []cesium.Option{cesium.WithChunkSize(31)}
+		d.reopen(ctx)
+		chunks := auto(ctx, d.DB, false, cesium.IteratorConfig{
+			Channels: []cesium.ChannelKey{text},
+		})
+		Expect(counts(text, chunks)).To(Equal([]int{2, 6}))
+	})
+
+	It("Should remove the cap once a delete takes the last text", func(
+		ctx SpecContext,
+	) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithChunkSize(31))
+		store(ctx, db, idx, text, texts(4), 1, 2, 3, 4)
+		store(ctx, db, idx, text, telem.NewSeriesV[int64](1, 2, 3, 4), 11, 12, 13, 14)
+		iter := MustOpen(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{text},
+		}))
+		Expect(iter.SeekFirst(ctx)).To(BeTrue())
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.Value().Get(text).Len()).To(BeEquivalentTo(2))
+		Expect(db.DeleteTimeRange(
+			ctx,
+			[]cesium.ChannelKey{text},
+			nil,
+			second.Range(5*second),
+		)).To(Succeed())
+		Expect(iter.Next(ctx, cesium.AutoSpan)).To(BeTrue())
+		Expect(iter.Value().Get(text).Len()).To(BeEquivalentTo(4))
+	})
+
 	It("Should split the bytes over the channels of variable types", func(
 		ctx SpecContext,
 	) {
