@@ -50,6 +50,7 @@ export const use = ({
   borderRadius,
   placeholder,
   group,
+  sparkline,
   faded,
 }: UseProps): UseReturn => {
   const memoProps = useMemoDeepEqual({
@@ -68,6 +69,7 @@ export const use = ({
     borderRadius,
     placeholder,
     group,
+    sparkline,
     faded,
   });
   const [, state, setState] = Aether.use({
