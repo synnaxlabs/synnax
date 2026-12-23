@@ -14,6 +14,7 @@ import (
 	"context"
 	"math"
 	"slices"
+	"sync"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -235,13 +236,16 @@ func (c *useCore) stream(
 		framer.StreamerResponse,
 	](s)
 	s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-	Eventually(outlet.Outlet()).Should(Receive())
-	return useStream{responses: outlet.Outlet(), close: func() {
+	closeStream := sync.OnceFunc(func() {
 		inlet.Close()
 		for range outlet.Outlet() {
 		}
 		cancel()
-	}}
+	})
+	// A spec that fails does not reach its own close.
+	DeferCleanup(closeStream)
+	Eventually(ctx, outlet.Outlet()).Should(Receive())
+	return useStream{responses: outlet.Outlet(), close: closeStream}
 }
 
 // useInput is one stored input of a use case, with the seconds of its samples from
@@ -624,7 +628,7 @@ var _ = Describe("Check: a value held for the whole life of a rig", Ordered, fun
 		s.close()
 		Expect(c.history(ctx, output, 2005, 2006)).
 			To(Equal([]useOutput{{2005, 3005}, {2006, 3006}}))
-	})
+	}, SpecTimeout(2*time.Minute))
 
 	It("Should hold it after a restart", func(ctx SpecContext) {
 		c := openUseCore(ctx, distribution.LayerConfig{Storage: store.Layer})
@@ -643,7 +647,7 @@ var _ = Describe("Check: a value held for the whole life of a rig", Ordered, fun
 			want = append(want, useOutput{at, at + 1000})
 		}
 		Expect(c.history(ctx, output, 0, 90_020)).To(Equal(want))
-	})
+	}, SpecTimeout(2*time.Minute))
 })
 
 // An echo, a calculation of the timing input alone, tells which stamps a live read got.
@@ -709,9 +713,15 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 						}
 					}
 				}()
+				stopWriter := sync.OnceFunc(func() { close(stop) })
+				// A spec that fails must stop the writer before the Core closes.
+				DeferCleanup(func(ctx SpecContext) {
+					stopWriter()
+					Eventually(ctx, done).Should(BeClosed())
+				}, NodeTimeout(time.Minute))
 				s := c.stream(ctx, output, echo)
-				close(stop)
-				Eventually(done).Should(BeClosed())
+				stopWriter()
+				Eventually(ctx, done).Should(BeClosed())
 				// The writer is faster than the calculations, so a set number of frames
 				// after the open bounds what the read must catch up on.
 				for range 4 {
@@ -719,16 +729,19 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 				}
 				var got, echoed []useOutput
 				last := useSeconds(useOrigin.Add(step * telem.TimeSpan(next-1)))
-				for len(echoed) == 0 || echoed[len(echoed)-1].stamp < last ||
-					len(got) < len(echoed) {
-					fr := s.next(
+				// Only stamps end the read, so a lost output fails a comparison.
+				reached := func(outputs []useOutput) bool {
+					return len(outputs) > 0 && outputs[len(outputs)-1].stamp >= last
+				}
+				for !reached(got) || !reached(echoed) {
+					var res framer.StreamerResponse
+					Eventually(ctx, s.responses).Should(
+						Receive(&res),
 						"open %d: %d outputs, %d echoes",
-						open,
-						len(got),
-						len(echoed),
+						open, len(got), len(echoed),
 					)
-					got = outputsOf(fr, output, got)
-					echoed = outputsOf(fr, echo, echoed)
+					got = outputsOf(res.Frame, output, got)
+					echoed = outputsOf(res.Frame, echo, echoed)
 				}
 				s.close()
 				MustSucceed2(w.Commit())
@@ -746,12 +759,13 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 			Expect(w.Close()).To(Succeed())
 		},
 		Entry("1000 samples per frame, both inputs in one frame",
-			1000, telem.Millisecond*2, true),
+			SpecTimeout(5*time.Minute), 1000, telem.Millisecond*2, true),
 		Entry("1000 samples per frame, each input in its own frame",
-			1000, telem.Millisecond*2, false),
+			SpecTimeout(5*time.Minute), 1000, telem.Millisecond*2, false),
 		Entry("20,000 samples per frame, both inputs in one frame",
-			20_000, telem.Millisecond*2, true),
-		Entry("one sample per frame", 1, telem.Millisecond*10, true),
+			SpecTimeout(5*time.Minute), 20_000, telem.Millisecond*2, true),
+		Entry("one sample per frame",
+			SpecTimeout(5*time.Minute), 1, telem.Millisecond*10, true),
 	)
 
 	// The Core stores a frame before it streams it, so a calculation that takes a frame
@@ -802,5 +816,5 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 		Expect(w.Close()).To(Succeed())
 		Expect(got[0]).To(Equal(useOutput{stamp: 0.002, value: 1}))
 		Expect(got).To(HaveLen(frameSize))
-	})
+	}, SpecTimeout(2*time.Minute))
 })
