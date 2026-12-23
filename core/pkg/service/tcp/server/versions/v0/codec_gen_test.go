@@ -39,12 +39,9 @@ var _ = Describe("Codec", func() {
 				Expect(decoded.DecodeOrc(r)).To(Succeed())
 				Expect(decoded).To(Equal(original))
 			},
-			Entry("fully populated", v0.ReadChannels{
-				Index:    channel.Key(2),
-				Channels: map[string]channel.Key{"test_2": channel.Key(3)},
-			}),
-			Entry("zero values", v0.ReadChannels{Index: channel.Key(0), Channels: map[string]channel.Key{}}),
-			Entry("empty collections", v0.ReadChannels{Index: channel.Key(2), Channels: map[string]channel.Key{}}),
+			Entry("fully populated", v0.ReadChannels{Channels: map[string]channel.Key{"test_1": channel.Key(2)}}),
+			Entry("zero values", v0.ReadChannels{Channels: map[string]channel.Key{}}),
+			Entry("empty collections", v0.ReadChannels{Channels: map[string]channel.Key{}}),
 		)
 	})
 	Describe("Server", func() {
@@ -63,14 +60,9 @@ var _ = Describe("Codec", func() {
 				Rack:    rack.Key(3),
 				Name:    "test_3",
 				Address: net.Endpoint{Host: "test_5", Port: 7},
-				Reads: map[string]v0.ReadChannels{
-					"test_7": {
-						Index:    channel.Key(9),
-						Channels: map[string]channel.Key{"test_9": channel.Key(10)},
-					},
-				},
-				Writes: map[string]v0.WriteChannel{"test_10": {Channel: channel.Key(12)}},
-				Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+				Reads:   map[string]v0.ReadChannels{"test_7": {Channels: map[string]channel.Key{"test_8": channel.Key(9)}}},
+				Writes:  map[string]v0.WriteChannel{"test_9": {Channel: channel.Key(11)}},
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
 			}),
 			Entry("zero values", v0.Server{
 				Key:     uuid.Nil(),
@@ -114,10 +106,7 @@ var _ = Describe("Codec", func() {
 })
 
 func BenchmarkEncodeDecodeReadChannels(b *testing.B) {
-	seed := v0.ReadChannels{
-		Index:    channel.Key(2),
-		Channels: map[string]channel.Key{"test_2": channel.Key(3)},
-	}
+	seed := v0.ReadChannels{Channels: map[string]channel.Key{"test_1": channel.Key(2)}}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
 	for b.Loop() {
@@ -139,14 +128,9 @@ func BenchmarkEncodeDecodeServer(b *testing.B) {
 		Rack:    rack.Key(3),
 		Name:    "test_3",
 		Address: net.Endpoint{Host: "test_5", Port: 7},
-		Reads: map[string]v0.ReadChannels{
-			"test_7": {
-				Index:    channel.Key(9),
-				Channels: map[string]channel.Key{"test_9": channel.Key(10)},
-			},
-		},
-		Writes: map[string]v0.WriteChannel{"test_10": {Channel: channel.Key(12)}},
-		Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+		Reads:   map[string]v0.ReadChannels{"test_7": {Channels: map[string]channel.Key{"test_8": channel.Key(9)}}},
+		Writes:  map[string]v0.WriteChannel{"test_9": {Channel: channel.Key(11)}},
+		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -182,10 +166,7 @@ func BenchmarkEncodeDecodeWriteChannel(b *testing.B) {
 
 func FuzzDecodeReadChannels(f *testing.F) {
 	{
-		seed := v0.ReadChannels{
-			Index:    channel.Key(2),
-			Channels: map[string]channel.Key{"test_2": channel.Key(3)},
-		}
+		seed := v0.ReadChannels{Channels: map[string]channel.Key{"test_1": channel.Key(2)}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -193,7 +174,7 @@ func FuzzDecodeReadChannels(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v0.ReadChannels{Index: channel.Key(0), Channels: map[string]channel.Key{}}
+		seed := v0.ReadChannels{Channels: map[string]channel.Key{}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -201,7 +182,7 @@ func FuzzDecodeReadChannels(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v0.ReadChannels{Index: channel.Key(2), Channels: map[string]channel.Key{}}
+		seed := v0.ReadChannels{Channels: map[string]channel.Key{}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -237,14 +218,9 @@ func FuzzDecodeServer(f *testing.F) {
 			Rack:    rack.Key(3),
 			Name:    "test_3",
 			Address: net.Endpoint{Host: "test_5", Port: 7},
-			Reads: map[string]v0.ReadChannels{
-				"test_7": {
-					Index:    channel.Key(9),
-					Channels: map[string]channel.Key{"test_9": channel.Key(10)},
-				},
-			},
-			Writes: map[string]v0.WriteChannel{"test_10": {Channel: channel.Key(12)}},
-			Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
+			Reads:   map[string]v0.ReadChannels{"test_7": {Channels: map[string]channel.Key{"test_8": channel.Key(9)}}},
+			Writes:  map[string]v0.WriteChannel{"test_9": {Channel: channel.Key(11)}},
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

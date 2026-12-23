@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/service/video"
 	"github.com/synnaxlabs/x/defaults"
 	xjson "github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -114,15 +115,10 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 				return err
 			}
 			key = ch.Key()
-			var value schematic.ValueNodeConfig
-			value.SetDefaults()
-			value.Channel = key
 			sch := schematic.Schematic{
 				Name:    "Schematic",
 				Project: &proj.Key,
-				Nodes: []schematic.Node{
-					{Key: "value", Config: schematic.NodeConfig{Variant: value}},
-				},
+				Nodes:   []schematic.Node{readoutNode(key)},
 			}
 			if err := l.Schematic.NewWriter(tx).Create(ctx, &sch); err != nil {
 				return err
@@ -134,7 +130,10 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 				Rows: []table.Row{{Key: "r0", Size: 30, Cells: []table.Cell{{
 					Key: "cell",
 					Config: defaults.Fill(table.CellConfig{
-						Variant: table.ValueCellConfig{Channel: key},
+						Variant: table.ValueCellConfig{
+							Channel:   key,
+							Sparkline: table.Sparkline{Channels: []channel.Key{key}},
+						},
 					}),
 				}}}},
 			}
@@ -152,6 +151,10 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 				Notation: notation.NotationStandard,
 			})}
 			if err := l.Log.NewWriter(tx).Create(ctx, &lg); err != nil {
+				return err
+			}
+			vid := video.Video{Name: "Video", Project: &proj.Key, Channel: &key}
+			if err := l.Video.NewWriter(tx).Create(ctx, &vid); err != nil {
 				return err
 			}
 			dev := modbustestutil.NewServer(l.Rack.EmbeddedKey)
@@ -240,7 +243,7 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 		files, _ := MustSucceed2(
 			l.Bundle.Export(ctx, db, proj.Key, xjson.Codec, readAll),
 		)
-		Expect(files).To(HaveLen(9))
+		Expect(files).To(HaveLen(10))
 		for p, data := range files {
 			var body map[string]any
 			Expect(json.Unmarshal(data, &body)).To(Succeed())
@@ -269,7 +272,7 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 		sch := inProject(schs, func(s schematic.Schematic) *project.Key {
 			return s.Project
 		}, imported)
-		value, ok := sch.Nodes[0].Config.Variant.(schematic.ValueNodeConfig)
+		value, ok := sch.Nodes[0].Config.Variant.(schematic.ReadoutNodeConfig)
 		Expect(ok).To(BeTrue())
 		Expect(value.Channel).To(Equal(key))
 
@@ -281,6 +284,7 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 		cell, ok := tbl.Rows[0].Cells[0].Config.Variant.(table.ValueCellConfig)
 		Expect(ok).To(BeTrue())
 		Expect(cell.Channel).To(Equal(key))
+		Expect(cell.Sparkline.Channels).To(Equal([]channel.Key{key}))
 
 		var lps []lineplot.LinePlot
 		Expect(l.LinePlot.NewRetrieve().Entries(&lps).Exec(ctx, tx)).To(Succeed())
@@ -293,6 +297,12 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 		Expect(inProject(lgs, func(lg log.Log) *project.Key {
 			return lg.Project
 		}, imported).Channels[0].Channel).To(Equal(key))
+
+		var vids []video.Video
+		Expect(l.Video.NewRetrieve().Entries(&vids).Exec(ctx, tx)).To(Succeed())
+		Expect(inProject(vids, func(v video.Video) *project.Key {
+			return v.Project
+		}, imported).Channel).To(HaveValue(Equal(key)))
 
 		for _, t := range tasks {
 			By(t.Type)

@@ -40,25 +40,15 @@ client = sy.Synnax()
 # Update this with the name you gave the device in the Synnax Console
 dev = client.labjack.devices.retrieve(name="My LabJack T7")
 
-# Create an index channel that will be used to store the timestamps for the data.
-labjack_tc_time = client.channels.create(
-    name="labjack_tc_time",
-    is_index=True,
-    data_type=sy.DataType.TIMESTAMP,
-    retrieve_if_name_exists=True,
-)
-
 # Create Synnax channels to store the thermocouple temperature data.
 tc0 = client.channels.create(
     name="thermocouple_0",
-    index=labjack_tc_time.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )
 
 tc1 = client.channels.create(
     name="thermocouple_1",
-    index=labjack_tc_time.key,
     data_type=sy.DataType.FLOAT32,
     retrieve_if_name_exists=True,
 )

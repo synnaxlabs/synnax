@@ -28,6 +28,7 @@ import { Import } from "@/platform/import";
 import { findImportDialog, pickFiles, waitForImport } from "@/platform/import/testutil";
 import {
   findLastButton,
+  findModalWithText,
   pressEscape,
   renderModalOpener,
 } from "@/platform/modals/testutil";
@@ -245,7 +246,8 @@ describe("import through the change dialog", () => {
       { name: "Paths.json", text: logFile([pathOf(folder, ch)]) },
     ]);
     await screen.findByRole("heading", { name: "Import Paths.json" });
-    screen.getByText("Imports the file.");
+    // The dialog can open before the plan loads, and shows another text until then.
+    await screen.findByText("Imports the file.");
     release();
     await waitFor(async () => expect(await logChannelsIn(proj)).toEqual([[ch.key]]));
   });
@@ -375,14 +377,15 @@ describe("import through the change dialog", () => {
     const stream = vi.spyOn(File.prototype, "stream");
     onTestFinished(() => stream.mockRestore());
     await pickFiles(client, proj, [{ name: "Large.json", text }]);
-    const dialog = await screen.findByRole("dialog");
-    await within(dialog).findByText("Failed to import Large.json");
+    const dialog = await findModalWithText("Failed to import Large.json");
     within(dialog).getByText("The file is larger than the Core takes.");
     expect(stream).not.toHaveBeenCalled();
     expect(dialog.textContent).not.toContain("[freighter]");
-    expect(within(dialog).queryByRole("button", { name: /Try again/ })).toBeNull();
+    expect(within(dialog).queryByText(/Try again/)).toBeNull();
     fireEvent.click(findLastButton("Cancel"));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { hidden: true })).toBeNull(),
+    );
     expect(await logChannelsIn(proj)).toEqual([]);
   });
 
@@ -429,14 +432,15 @@ describe("import through the change dialog", () => {
     const proj = await createProject();
     const path = `${uniqueName("folder")}.${uniqueName("ch")}`;
     await pickFiles(client, proj, [{ name: "Missing.json", text: logFile([path]) }]);
-    const dialog = await screen.findByRole("dialog");
-    await within(dialog).findByText("Failed to import Missing.json");
+    const dialog = await findModalWithText("Failed to import Missing.json");
     expect(dialog.textContent).toContain(`no channel is at "${path}"`);
     // The file names no key, and pressing Try again fails the same way.
     expect(dialog.textContent).not.toContain("by key");
-    expect(within(dialog).queryByRole("button", { name: /Try again/ })).toBeNull();
+    expect(within(dialog).queryByText(/Try again/)).toBeNull();
     fireEvent.click(findLastButton("Cancel"));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { hidden: true })).toBeNull(),
+    );
     expect(await logChannelsIn(proj)).toEqual([]);
   });
 });

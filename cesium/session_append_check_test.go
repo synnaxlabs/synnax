@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -30,16 +31,19 @@ var _ = Describe("Check: writer sessions on one clock on the pointer log", func(
 				ctx,
 				"",
 				cesium.WithFS(fs),
-				cesium.WithPointerLog(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 			))
 			StartRun(db.Run)
-			createWithIndex(ctx, db, idx, data, telem.Int64T)
+			types := testutil.Types(
+				testutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				testutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			)
 			for _, s := range []telem.TimeStamp{10, 20, 30} {
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Channels: keys,
 					Clock:    idx,
 					Start:    s * telem.SecondTS,
+					Types:    types,
 				}))
 				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 					telem.NewSeriesSecondsTSV(s, s+1),

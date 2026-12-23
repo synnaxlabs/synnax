@@ -45,17 +45,27 @@ func MigrateMessage(ctx context.Context, old v0.Message) (Message, error) {
 	return m, nil
 }
 
-// MigrateIdentifier lifts a v0 identifier to v1. The value of a field identifier
-// becomes a signed integer.
+// MigrateIdentifier lifts a v0 identifier to v1. A CAN identifier gets the frame
+// transport, the only one that v0 had. The value of a field identifier becomes a signed
+// integer.
 func MigrateIdentifier(ctx context.Context, old v0.Identifier) (Identifier, error) {
-	field, ok := old.Variant.(v0.FieldIdentifier)
-	if !ok {
-		return autoMigrateIdentifier(ctx, old)
+	if field, ok := old.Variant.(v0.FieldIdentifier); ok {
+		return Identifier{Variant: FieldIdentifier{
+			Field: field.Field,
+			Value: RawValue{
+				Variant: IntegerRawValue{Value: payload.Integer(field.Value)},
+			},
+		}}, nil
 	}
-	return Identifier{Variant: FieldIdentifier{
-		Field: field.Field,
-		Value: RawValue{Variant: IntegerRawValue{Value: payload.Integer(field.Value)}},
-	}}, nil
+	id, err := autoMigrateIdentifier(ctx, old)
+	if err != nil {
+		return Identifier{}, err
+	}
+	if can, ok := id.Variant.(CANIdentifier); ok {
+		can.Transport.Variant = FrameTransport{}
+		id.Variant = can
+	}
+	return id, nil
 }
 
 func migrateBinaryField(old v0.BinaryField, _ int) BinaryField {
@@ -148,13 +158,24 @@ func MigrateJSONMatch(ctx context.Context, old v0.JSONMatch) (JSONMatch, error) 
 	return autoMigrateJSONMatch(ctx, old)
 }
 
-// MigrateReadMessage lifts a v0 read message to v1. A binding with an empty data type
-// gets none.
+// MigrateReadMessage lifts a v0 read message to v1. Its index field becomes its time
+// field. That field then writes no channel, as the channels of the other fields hold
+// its time, so its binding goes unless no other field has one. A binding with an empty
+// data type gets none.
 func MigrateReadMessage(_ context.Context, old v0.ReadMessage) (ReadMessage, error) {
+	bindings := old.Bindings
+	if old.Index != nil {
+		others := lo.Filter(bindings, func(b v0.ReadBinding, _ int) bool {
+			return b.Field != *old.Index
+		})
+		if len(others) > 0 {
+			bindings = others
+		}
+	}
 	return ReadMessage{
 		Message:  old.Message,
-		Index:    old.Index,
-		Bindings: lo.Map(old.Bindings, migrateReadBinding),
+		Time:     old.Index,
+		Bindings: lo.Map(bindings, migrateReadBinding),
 	}, nil
 }
 

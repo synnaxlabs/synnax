@@ -46,7 +46,8 @@ func MigrateCell(ctx context.Context, old v6.Cell) (Cell, error) {
 // MigrateCellConfig lifts a v6 cell config to v7. Each color becomes a fixed color, and
 // an absent color stays absent. A staleness timeout in seconds becomes a span of at
 // least 1 second, and one that is not a positive number becomes 5 seconds. A rolling
-// average clamps to 1 through 65535, and a precision clamps to 0 through 17.
+// average clamps to 1 through 65535, and a precision clamps to 0 through 17. A value
+// cell gets a hidden sparkline with the default settings.
 func MigrateCellConfig(ctx context.Context, old v6.CellConfig) (CellConfig, error) {
 	c, err := autoMigrateCellConfig(ctx, old)
 	if err != nil {
@@ -66,6 +67,7 @@ func MigrateCellConfig(ctx context.Context, old v6.CellConfig) (CellConfig, erro
 		v.StalenessTimeout = migrateStalenessTimeout(o.StalenessTimeout)
 		v.RollingAverage = uint16(min(max(o.RollingAverage, 1), math.MaxUint16))
 		v.Precision = migratePrecision(o.Precision)
+		v.Sparkline.SetDefaults()
 		c.Variant = v
 	}
 	return c, nil

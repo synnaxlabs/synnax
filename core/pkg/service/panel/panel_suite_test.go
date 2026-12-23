@@ -167,9 +167,8 @@ func dispatch(
 	acts []panel.Action,
 ) error {
 	return db.WithTx(ctx, func(tx gorp.Tx) error {
-		_, err := svc.NewWriter(tx).
+		return svc.NewWriter(tx).
 			WithDispatchKey(dispatchKey).
 			Apply(ctx, key, acts...)
-		return err
 	})
 }

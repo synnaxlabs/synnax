@@ -166,6 +166,8 @@ class Watcher:
         self.unread: set[int] = set()
         # Whether the last poll asked for PRs and got no fresh summary at all.
         self.missed_all = False
+        # Why the last poll got no fresh summary of its unread PRs.
+        self.reasons: list[str] = []
 
     def _board(self, numbers: list[int], max_age: float) -> list[dict[str, Any]]:
         cache = Cache(self.root, clock=self.clock)
@@ -216,6 +218,7 @@ class Watcher:
         numbers = sorted({n for _, _, read, _ in watched for n in read})
         self.unread = set()
         self.missed_all = False
+        self.reasons = []
         if not numbers:
             for name, seen, _, _ in watched:
                 self._save(name, seen)
@@ -228,6 +231,8 @@ class Watcher:
         gone = {s["number"] for s in rows if s.get("error") == GONE}
         self.unread = set(numbers) - set(summaries) - gone
         self.missed_all = bool(self.unread) and self.unread == set(numbers)
+        unread = [s for s in rows if s["number"] in self.unread]
+        self.reasons = sorted({s.get("error", "a stale cache") for s in unread})
         count = 0
         for name, seen, read, _ in watched:
             lines = []
@@ -334,12 +339,20 @@ class Watcher:
                 return False
             try:
                 self.poll(only, max_age)
-            except (Transient, RuntimeError, subprocess.SubprocessError) as e:
-                print(f"poll failed: {e}", file=sys.stderr)
+            except (
+                Transient,
+                RuntimeError,
+                subprocess.SubprocessError,
+                OSError,
+            ) as e:
+                print(f"{self._now()} poll failed: {e}", file=sys.stderr)
                 self.unread = set(only or ())
                 return False
         if self.missed_all:
-            print("poll failed: no PR was read", file=sys.stderr)
+            reasons = "; ".join(self.reasons)
+            print(
+                f"{self._now()} poll failed: no PR was read: {reasons}", file=sys.stderr
+            )
             return False
         return True
 

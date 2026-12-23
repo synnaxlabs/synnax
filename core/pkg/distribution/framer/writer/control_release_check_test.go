@@ -64,17 +64,12 @@ var _ = Describe("Control updates and release", func() {
 	) *state {
 		return &state{Subject: s, Resource: key, Authority: auth}
 	}
-	// indexes creates n index channels.
-	indexes := func(ctx SpecContext, n int) []cesium.ChannelKey {
+	// create creates n stored channels.
+	create := func(ctx SpecContext, n int) []cesium.ChannelKey {
 		GinkgoHelper()
 		keys := make([]cesium.ChannelKey, n)
 		for i := range keys {
-			keys[i] = GenerateChannelKey()
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key:      keys[i],
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			})).To(Succeed())
+			keys[i] = db.createStored(ctx, telem.Int64T)
 		}
 		return keys
 	}
@@ -107,7 +102,7 @@ var _ = Describe("Control updates and release", func() {
 	Describe("Content", func() {
 		It("Should send the acquires of an open in one update, and nothing for an "+
 			"open that takes no control", func(ctx SpecContext) {
-			keys := indexes(ctx, 3)
+			keys := create(ctx, 3)
 			open(ctx, a, 100, keys...)
 			expectOne(
 				transfer{To: at(a, 100, keys[0])},
@@ -120,7 +115,7 @@ var _ = Describe("Control updates and release", func() {
 
 		It("Should send one update with only the transfers that occurred, for a "+
 			"SetAuthority that names its channels", func(ctx SpecContext) {
-			keys := indexes(ctx, 2)
+			keys := create(ctx, 2)
 			w := open(ctx, a, 100, keys...)
 			open(ctx, b, 50, keys[0])
 			taken()
@@ -133,7 +128,7 @@ var _ = Describe("Control updates and release", func() {
 
 		It("Should send one update with only the transfers that occurred, for a "+
 			"SetAuthority that names no channel", func(ctx SpecContext) {
-			keys := indexes(ctx, 3)
+			keys := create(ctx, 3)
 			open(ctx, c, 200, keys[2])
 			w := open(ctx, a, 100, keys...)
 			open(ctx, b, 50, keys[0])
@@ -148,7 +143,7 @@ var _ = Describe("Control updates and release", func() {
 		})
 
 		It("Should send the releases of a Close in one update", func(ctx SpecContext) {
-			keys := indexes(ctx, 2)
+			keys := create(ctx, 2)
 			w := open(ctx, a, 100, keys...)
 			open(ctx, b, 50, keys[0])
 			taken()
@@ -161,7 +156,7 @@ var _ = Describe("Control updates and release", func() {
 
 		It("Should send nothing for an open that fails, and leave control as it was",
 			func(ctx SpecContext) {
-				keys := indexes(ctx, 2)
+				keys := create(ctx, 2)
 				open(ctx, b, 200, keys[1])
 				taken()
 				Expect(db.OpenWriter(ctx, storageConfig{
@@ -179,15 +174,12 @@ var _ = Describe("Control updates and release", func() {
 
 		It("Should send nothing for a write, a commit, the end of a domain, or a "+
 			"delete", func(ctx SpecContext) {
-			keys := indexes(ctx, 2)
+			keys := create(ctx, 2)
 			w := open(ctx, a, 100, keys[0])
 			taken()
-			MustSucceed(w.Write(ctx, telem.UnaryFrame(
-				keys[0],
-				telem.NewSeriesSecondsTSV(1, 2, 3),
-			)))
+			MustSucceed(w.Write(ctx, w.frame(keys[:1], 1, 2, 3)))
 			MustSucceed(w.Commit(ctx))
-			Expect(w.EndDomain(ctx, keys[0])).To(Succeed())
+			Expect(w.EndDomain(ctx, w.clock(keys[0]))).To(Succeed())
 			Expect(taken()).To(BeEmpty())
 			// A delete refuses a range that a writer holds.
 			Expect(w.Close()).To(Succeed())
@@ -195,6 +187,7 @@ var _ = Describe("Control updates and release", func() {
 			Expect(db.DeleteTimeRange(
 				ctx,
 				[]cesium.ChannelKey{keys[0]},
+				nil,
 				(2 * telem.SecondTS).Range(3*telem.SecondTS),
 			)).To(Succeed())
 			Expect(db.Delete([]cesium.ChannelKey{keys[1]})).To(Succeed())
@@ -205,7 +198,7 @@ var _ = Describe("Control updates and release", func() {
 	Describe("Release", func() {
 		It("Should give control to the writer with the next highest authority when "+
 			"the writer in control closes", func(ctx SpecContext) {
-			key := indexes(ctx, 1)[0]
+			key := create(ctx, 1)[0]
 			w := open(ctx, a, 200, key)
 			open(ctx, b, 100, key)
 			open(ctx, c, 150, key)
@@ -216,7 +209,7 @@ var _ = Describe("Control updates and release", func() {
 
 		It("Should give control to the earlier of two writers with the same "+
 			"authority when the writer in control closes", func(ctx SpecContext) {
-			key := indexes(ctx, 1)[0]
+			key := create(ctx, 1)[0]
 			w := open(ctx, a, 200, key)
 			open(ctx, b, 100, key)
 			open(ctx, c, 100, key)
@@ -227,7 +220,7 @@ var _ = Describe("Control updates and release", func() {
 
 		It("Should give control to the earlier of the next highest writers when the "+
 			"writer in control lowers its authority", func(ctx SpecContext) {
-			key := indexes(ctx, 1)[0]
+			key := create(ctx, 1)[0]
 			w := open(ctx, a, 200, key)
 			open(ctx, b, 150, key)
 			open(ctx, c, 150, key)
@@ -241,7 +234,7 @@ var _ = Describe("Control updates and release", func() {
 
 	It("Should drop a channel from the control states when its last writer closes",
 		func(ctx SpecContext) {
-			key := indexes(ctx, 1)[0]
+			key := create(ctx, 1)[0]
 			first := open(ctx, a, 100, key)
 			second := open(ctx, b, 50, key)
 			Expect(first.Close()).To(Succeed())

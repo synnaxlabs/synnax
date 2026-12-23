@@ -77,7 +77,7 @@ var _ = Describe("Signals", func() {
 	It("Should propagate a channel creation to the set channel", func(ctx SpecContext) {
 		responses := openStreamer(ctx, "sy_channel_set")
 		ch := channel.Channel{
-			Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true,
+			Name: UniqueChannelName(), DataType: telem.Float64T,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Create(ctx, &ch)
@@ -93,7 +93,7 @@ var _ = Describe("Signals", func() {
 		func(ctx SpecContext) {
 			responses := openStreamer(ctx, "sy_channel_set")
 			ch := channel.Channel{
-				Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true,
+				Name: UniqueChannelName(), DataType: telem.Float64T,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).Create(ctx, &ch)
@@ -118,7 +118,7 @@ var _ = Describe("Signals", func() {
 		) {
 			responses := openStreamer(ctx, "sy_channel_set")
 			ch := channel.Channel{
-				Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true,
+				Name: UniqueChannelName(), DataType: telem.Float64T,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return write(ctx, channelSvc.NewWriter(tx), &ch)
@@ -150,7 +150,7 @@ var _ = Describe("Signals", func() {
 		"Should propagate a channel deletion to the delete channel",
 		func(ctx SpecContext) {
 			ch := channel.Channel{
-				Name: UniqueChannelName(), DataType: telem.TimestampT, IsIndex: true,
+				Name: UniqueChannelName(), DataType: telem.Float64T,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).Create(ctx, &ch)

@@ -340,6 +340,9 @@ struct ServerConfig {
     std::uint32_t max_nodes_per_write = 0;
     /// @brief the most nodes that one Browse request can name. 0 means no limit.
     std::uint32_t max_nodes_per_browse = 0;
+    /// @brief whether the server enforces its limits on the nodes in a request without
+    /// reporting them.
+    bool limits_hidden = false;
     /// @brief the most children that the server returns for a node before it returns a
     /// continuation point. 0 means no limit.
     std::uint32_t max_references_per_node = 0;
@@ -562,6 +565,8 @@ public:
     std::atomic<size_t> channels{0};
     /// @brief the Sessions that the server created since it started.
     std::atomic<size_t> sessions_created{0};
+    /// @brief the reads of the values of ServerConfig::test_nodes.
+    std::atomic<size_t> reads{0};
 
     explicit Server(ServerConfig cfg): cfg(std::move(cfg)) {}
 
@@ -688,7 +693,8 @@ private:
     bool pause_requested = false;
     bool paused = false;
 
-    static void add_node(UA_Server *server, const TestNode &node) {
+    /// @brief adds node to server. Each read of its value adds one to reads.
+    void add_node(UA_Server *server, const TestNode &node) {
         UA_VariableAttributes attr = UA_VariableAttributes_default;
 
         attr.value = node.initial_value;
@@ -728,12 +734,28 @@ private:
             nodeName.get(),
             UA_NODEID_NULL,
             attr,
-            nullptr,
+            &this->reads,
             nullptr
         );
         if (status != UA_STATUSCODE_GOOD)
             LOG(ERROR) << "Mock OPC UA server failed to add node " << node.node_id
                        << ": " << UA_StatusCode_name(status);
+        UA_ValueSourceNotifications notifications{};
+        notifications.onRead = [](UA_Server *,
+                                  const UA_NodeId *,
+                                  void *,
+                                  const UA_NodeId *,
+                                  void *count,
+                                  const UA_NumericRange *,
+                                  const UA_DataValue *) {
+            ++*static_cast<std::atomic<size_t> *>(count);
+        };
+        UA_Server_setVariableNode_internalValueSource(
+            server,
+            raw_node_id,
+            nullptr,
+            &notifications
+        );
         UA_NodeId_clear(&raw_node_id);
     }
 
@@ -1061,6 +1083,12 @@ private:
         server_config->maxNodesPerWrite = cfg.max_nodes_per_write;
         server_config->maxNodesPerBrowse = cfg.max_nodes_per_browse;
         server_config->maxReferencesPerNode = cfg.max_references_per_node;
+        if (cfg.limits_hidden)
+            UA_Server_deleteNode(
+                server,
+                UA_NS0ID(SERVER_SERVERCAPABILITIES_OPERATIONLIMITS),
+                true
+            );
         for (const auto &uri: cfg.namespaces)
             UA_Server_addNamespace(server, uri.c_str());
         const StructureTypes structures;

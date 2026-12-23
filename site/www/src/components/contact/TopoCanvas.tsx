@@ -26,7 +26,7 @@ const initNoise = (seed: number): void => {
   for (let i = 0; i < 256; i++) p[i] = i;
   let s = seed;
   for (let i = 255; i > 0; i--) {
-    s = (s * 16807 + 0) % 2147483647;
+    s = (s * 16807) % 2147483647;
     const j = s % (i + 1);
     [p[i], p[j]] = [p[j], p[i]];
   }
@@ -315,9 +315,8 @@ export const TopoCanvas = (): ReactElement => {
     };
 
     draw();
-    const onResize = (): void => draw();
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
+    window.addEventListener("resize", draw);
+    return () => window.removeEventListener("resize", draw);
   }, []);
 
   return <canvas ref={canvasRef} className="contact-topo" />;

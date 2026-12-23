@@ -24,6 +24,9 @@ type StreamWriter = confluence.Segment[Request, Response]
 var ErrClosed = errors.New("writer closed")
 
 type Writer struct {
+	// Clocks holds the clock that storage picked at the open for each stored channel of
+	// the writer. A frame holds the time of a channel's group under its clock.
+	Clocks    PickedClocks
 	requests  confluence.Inlet[Request]
 	responses confluence.Outlet[Response]
 	shutdown  io.Closer
@@ -47,8 +50,8 @@ func (w *Writer) Write(frame frame.Frame) (authorized bool, err error) {
 // Commit commits all writes since the last commit and returns the end of the commit.
 // authorized is false if the writer lacks control of a channel with samples to commit,
 // and the end is then zero. authorized is also false if a write since the last commit
-// was refused for no control. When the refused write landed in no channel of an index
-// group, the commit commits nothing in that group, unless a later write landed in it.
+// was refused for no control. When the refused write landed in no channel of a group,
+// the commit commits nothing in that group, unless a later write landed in it.
 // The next commit then commits the writes before the refused write, unless another
 // writer already stored them. The other groups commit as usual. The end is the latest
 // across the groups, and a group that commits nothing counts the end of its last
@@ -66,15 +69,13 @@ func (w *Writer) SetAuthority(cfg Config) error {
 	return err
 }
 
-// EndDomain commits the writer, then ends the domains of the given indexes and of the
-// data channels they index. It returns false if another writer controls an index or one
-// of its data channels. The index and its data channels then keep their domains. A
-// writer that does not write an index ends nothing on it, and returns false, with no
-// error, while another writer controls the index or one of the writer's channels on it.
-// In persist only mode off the pointer log, it returns true for such an index.
-func (w *Writer) EndDomain(indexes channel.Keys) (authorized bool, err error) {
+// EndDomain commits the writer, then ends the domains of the groups that clocks, taken
+// from Clocks, time. It returns false when another writer controls a channel of one of
+// them, and that group then keeps its domains. A key that is no clock of the writer
+// ends nothing.
+func (w *Writer) EndDomain(clocks channel.Keys) (authorized bool, err error) {
 	res, err := w.exec(
-		Request{Command: CommandEndDomain, Config: Config{Keys: indexes}},
+		Request{Command: CommandEndDomain, Config: Config{Keys: clocks}},
 		true,
 	)
 	if err != nil {
@@ -88,10 +89,15 @@ func (w *Writer) exec(req Request, sync bool) (Response, error) {
 	if w.closeErr != nil {
 		return res, w.closeErr
 	}
+	var ok bool
 	select {
-	case res = <-w.responses.Outlet():
+	case res, ok = <-w.responses.Outlet():
 		if res.Err != nil {
 			return Response{}, w.close(res.Err)
+		}
+		if ok {
+			// The response names late samples of an earlier write.
+			return w.exec(req, sync)
 		}
 	case w.requests.Inlet() <- req:
 		if !sync {

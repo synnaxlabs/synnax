@@ -14,8 +14,6 @@
 #include <utility>
 #include <vector>
 
-#include "google/protobuf/empty.pb.h"
-
 #include "client/cpp/ethercat/master/actions.gen.h"
 #include "client/cpp/ethercat/master/json.gen.h"
 #include "client/cpp/ethercat/master/types.gen.h"
@@ -25,8 +23,21 @@
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/json.gen.h"
 
-#include "core/pkg/api/ethercat/master/pb/ethercat_master.pb.h"
-#include "core/pkg/transport/grpc/ethercat/master/master.pb.h"
+namespace api::ethercat_master::pb {
+class RetrieveRequest;
+class RetrieveResponse;
+}
+
+namespace google::protobuf {
+class Empty;
+}
+
+namespace grpc::ethercat_master {
+class CreateRequest;
+class CreateResponse;
+class DeleteRequest;
+class DispatchRequest;
+}
 
 namespace synnax::ethercat::master {
 /// @brief the channel on which the Core publishes each EtherCAT master that a write

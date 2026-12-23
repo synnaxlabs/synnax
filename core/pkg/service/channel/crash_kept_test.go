@@ -12,6 +12,7 @@ package channel_test
 import (
 	"context"
 	"strconv"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -45,19 +46,18 @@ var _ = Describe("Crash adapter, kept data", func() {
 		Expect(e.Close(ctx)).To(Succeed())
 		e = MustSucceed(openCrashEngine(ctx, disk))
 	}
-	// write creates the channel d<id> and writes payload as its samples at second id.
-	write := func(ctx context.Context, id uint64, payload []byte) channel.Channel {
+	// write creates the channel d1 and writes payload as its samples at second 1.
+	write := func(ctx context.Context, payload []byte) channel.Channel {
 		GinkgoHelper()
-		data := e.samples("d" + strconv.FormatUint(id, 10))
+		data := e.samples("d1")
 		Expect(e.create(ctx, &data)).To(Succeed())
 		clock := cesium.ChannelKey(e.clock.Key())
-		start := telem.TimeStamp(id) * telem.SecondTS
-		Expect(commitFrame(ctx, e.cesium, clock, start, telem.MultiFrame(
+		Expect(commitFrame(ctx, e.cesium, clock, telem.SecondTS, telem.MultiFrame(
 			[]cesium.ChannelKey{
 				clock,
 				cesium.ChannelKey(data.Key()),
 			},
-			[]telem.Series{stamps(id, len(payload)), telem.NewSeries(payload)},
+			[]telem.Series{stamps(1, len(payload)), telem.NewSeries(payload)},
 		))).To(Succeed())
 		return data
 	}
@@ -80,9 +80,9 @@ var _ = Describe("Crash adapter, kept data", func() {
 		})
 	}
 
-	It("Should keep a channel whose delete failed to commit, and clear its intent",
+	It("Should keep a channel whose delete failed to commit, with no pending drop",
 		func(ctx SpecContext) {
-			data := write(ctx, 1, []byte("taco"))
+			data := write(ctx, []byte("taco"))
 			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := e.svc.NewWriter(tx).
 					Delete(ctx, data.Key(), false); err != nil {
@@ -93,8 +93,13 @@ var _ = Describe("Crash adapter, kept data", func() {
 			})).To(MatchError(errCommit))
 			restart(ctx)
 			Expect(e.read(ctx, data)).To(Equal([]byte("taco")))
-			Expect((&deleteCases{}).files(disk)).
-				ToNot(ContainElement(cesium.ChannelKey(data.Key())))
+			// The pending drop rolled back with the delete of the record.
+			var pending []channel.PendingDrop
+			Expect(gorp.BindValues(
+				gorp.NewRetrieve[uuid.UUID, *channel.PendingDrop](),
+				&pending,
+			).Exec(ctx, e.db)).To(Succeed())
+			Expect(pending).To(BeEmpty())
 			clock := cesium.ChannelKey(e.clock.Key())
 			Expect(commitFrame(ctx, e.cesium, clock, 2*telem.SecondTS, telem.MultiFrame(
 				[]cesium.ChannelKey{
@@ -109,7 +114,7 @@ var _ = Describe("Crash adapter, kept data", func() {
 
 	It("Should keep the samples of a kept channel that a delete names",
 		func(ctx SpecContext) {
-			data := write(ctx, 1, []byte("taco"))
+			data := write(ctx, []byte("taco"))
 			loseRecord(ctx, data)
 			restart(ctx)
 			Expect(stored(data.Key())).To(BeTrue())
@@ -122,7 +127,7 @@ var _ = Describe("Crash adapter, kept data", func() {
 
 	It("Should open a kept data channel whose index a delete removed",
 		func(ctx SpecContext) {
-			data := write(ctx, 1, []byte("taco"))
+			data := write(ctx, []byte("taco"))
 			loseRecord(ctx, data)
 			Expect(remove(ctx, e.clock.Key())).To(Succeed())
 			restart(ctx)
@@ -131,13 +136,16 @@ var _ = Describe("Crash adapter, kept data", func() {
 	)
 
 	It("Should give a new channel no key that storage keeps", func(ctx SpecContext) {
-		data := write(ctx, 1, []byte("taco"))
+		data := write(ctx, []byte("taco"))
 		kept := []channel.Key{e.clock.Key(), data.Key()}
+		held := e.cesium.Identity().DB
+		Expect(held).ToNot(BeZero())
 		Expect(e.Close(ctx)).To(Succeed())
 		e = nil
-		// The metadata store comes back empty, as after an undo.
+		// The metadata store comes back with only the identity of the Cesium root, as
+		// after an undo to before the first channel.
 		Expect(disk.Remove("kv")).To(Succeed())
-		e = MustSucceed(openCrashEngine(ctx, disk))
+		e = MustSucceed(openEngineHeld(ctx, disk, false, held))
 		fresh := e.samples("d2")
 		Expect(e.create(ctx, &fresh)).To(Succeed())
 		Expect(kept).ToNot(ContainElement(e.clock.Key()))
