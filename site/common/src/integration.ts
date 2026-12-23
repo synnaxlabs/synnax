@@ -17,8 +17,8 @@ import type {
   HookParameters,
 } from "astro";
 
-import { retryDownloads } from "./download";
-import { fix, type Scheme } from "./scheme/scheme";
+import { retryDownloads } from "./download.ts";
+import { fix, type Scheme } from "./scheme/scheme.ts";
 
 const ROUTES = ["favicon.ico", "favicon.svg", "robots.txt"];
 
