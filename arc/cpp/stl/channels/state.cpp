@@ -153,20 +153,19 @@ void State::ingest(const x::telem::Frame &frame) {
     if (frame.has_times())
         for (const auto &t: *frame.times)
             if (t.group == x::telem::NO_GROUP && t.series.clock != 0)
-                this->clock_times[t.series.clock].push_back(
-                    {x::mem::make_local_shared<x::telem::Series>(
-                        t.series.shallow_copy()
-                    )}
+                this->add_time(
+                    t.series.clock,
+                    x::mem::make_local_shared<x::telem::Series>(t.series.shallow_copy())
                 );
     for (size_t i = 0; i < frame.size(); i++) {
         const auto key = frame.channels->at(i);
-        auto &[series, ingested, added, truncated, waits] = this->reads[key];
+        auto &buffer = this->reads[key];
         const auto type = this->data_types.find(key);
         const auto digested = type != this->data_types.end();
-        if (!truncated && digested) {
+        if (!buffer.truncated && digested) {
             const auto &from = frame.series->at(i).data_type();
             if (x::telem::truncates(from, type->second)) {
-                truncated = true;
+                buffer.truncated = true;
                 this->truncations.push_back({
                     .channel = this->channel_text(key),
                     .from = from,
@@ -187,18 +186,34 @@ void State::ingest(const x::telem::Frame &frame) {
         buffered.data = x::mem::make_local_shared<x::telem::Series>(
             std::move(frame.series->at(i))
         );
-        if (buffered.data->clock == key && key != 0)
-            this->clock_times[key].push_back({buffered.data});
-        series.push_back(std::move(buffered));
-        ingested++;
-        if (!digested) continue;
-        // A series that waited for its time gives its samples beside the new one.
-        if (waits && this->held_time(*series.front().data) != nullptr) {
-            waits = false;
-            added++;
-        }
-        this->most = std::max(this->most, ++added);
+        if (buffered.data->clock == key && key != 0) this->add_time(key, buffered.data);
+        buffer.series.push_back(std::move(buffered));
+        buffer.ingested++;
+        if (digested) this->most = std::max(this->most, ++buffer.added + buffer.ready);
     }
+    if (this->brought) this->find_ready();
+}
+
+void State::add_time(const types::ChannelKey clock, Series time) {
+    auto &held = this->clocks[clock];
+    this->brought = this->brought || held.awaited.has_value();
+    held.times.push_back(std::move(time));
+}
+
+void State::find_ready() {
+    for (auto *buffer: this->waiting) {
+        for (auto &b: std::span(buffer->series).first(buffer->waits)) {
+            if (b.time != nullptr) continue;
+            b.time = this->held_time(*b.data);
+            if (b.time != nullptr) buffer->ready++;
+        }
+        if (buffer->ready > 0)
+            this->most = std::max(this->most, buffer->added + buffer->ready);
+    }
+}
+
+std::vector<Skip> State::take_skips() {
+    return std::exchange(this->skips, {});
 }
 
 std::vector<Truncation> State::take_truncations() {
@@ -408,29 +423,101 @@ IMPL_WRITE_CHANNEL(bool, bool, x::telem::BOOLEAN_T)
 
 Read State::read_series(const types::ChannelKey key) {
     Read read;
-    auto [data, ok] = this->read_value(key);
-    if (const auto it = this->reads.find(key); it != this->reads.end())
-        read.first = it->second.ingested - it->second.series.size();
-    read.data = std::move(data);
-    if (!ok) return read;
-    const auto &buffered = this->reads.at(key).series;
-    read.writers.reserve(buffered.size());
-    for (const auto &b: buffered)
+    const auto it = this->reads.find(key);
+    if (it == this->reads.end()) return read;
+    const auto &buffer = it->second;
+    const auto live = std::span(buffer.series).subspan(buffer.idle());
+    read.first = buffer.ingested - live.size();
+    read.data.series.reserve(live.size());
+    read.writers.reserve(live.size());
+    for (const auto &b: live) {
+        read.data.series.push_back(b.data->deep_copy());
         read.writers.push_back(b.writer);
-    read.ok = true;
+    }
+    read.ok = !live.empty();
     return read;
 }
 
-const x::telem::Series *State::held_time(const x::telem::Series &ser) const {
-    const auto it = this->clock_times.find(ser.clock);
-    if (it == this->clock_times.end()) return nullptr;
-    const x::telem::Series *holder = nullptr;
-    for (const auto &t: it->second) {
-        const auto fit = fit_of(ser, *t.series);
-        if (fit == Fit::Exact) return t.series.get();
-        if (fit == Fit::Contains && holder == nullptr) holder = t.series.get();
+const x::telem::Series *State::newest(const types::ChannelKey key) const {
+    const auto it = this->reads.find(key);
+    if (it == this->reads.end() || it->second.series.empty()) return nullptr;
+    return it->second.series.back().data.get();
+}
+
+/// @brief returns the alignment after the last sample of ser.
+static std::uint64_t end_of(const x::telem::Series &ser) {
+    return ser.alignment.uint64() + ser.size();
+}
+
+/// @brief returns the one of times that holds ser, one with its alignments alone first,
+/// or null for none.
+static Series holder_of(const std::vector<Series> &times, const x::telem::Series &ser) {
+    Series holder;
+    for (const auto &time: times) {
+        const auto fit = fit_of(ser, *time);
+        if (fit == Fit::Exact) return time;
+        if (fit == Fit::Contains && holder == nullptr) holder = time;
     }
     return holder;
+}
+
+/// @brief adds to dest the samples of src past its end. src starts at or before the end
+/// of dest.
+static void extend(Series &dest, const x::telem::Series &src) {
+    const auto end = end_of(*dest);
+    if (end_of(src) <= end) return;
+    const auto clock = dest->clock;
+    append_series(
+        dest,
+        x::mem::make_local_shared<x::telem::Series>(
+            tail(src, end - src.alignment.uint64())
+        )
+    );
+    // An append that grows the buffer makes a series with no clock.
+    dest->clock = clock;
+}
+
+/// @brief adds time to joined, which holds times that do not touch, in the order of
+/// their alignments.
+static void join_time(std::vector<Series> &joined, const x::telem::Series &time) {
+    auto at = std::ranges::upper_bound(
+        joined,
+        time.alignment.uint64(),
+        {},
+        [](const Series &held) { return held->alignment.uint64(); }
+    );
+    if (at != joined.begin() && end_of(**std::prev(at)) >= time.alignment.uint64())
+        extend(*--at, time);
+    else
+        at = joined.insert(
+            at,
+            x::mem::make_local_shared<x::telem::Series>(time.deep_copy())
+        );
+    const auto next = std::next(at);
+    auto touched = next;
+    for (; touched != joined.end() && (*touched)->alignment.uint64() <= end_of(**at);
+         ++touched)
+        extend(*at, **touched);
+    joined.erase(next, touched);
+}
+
+void State::fold(Clock &clock) {
+    for (; clock.folded < clock.times.size(); clock.folded++) {
+        // The stamp of an average stands for several alignments, so it never joins.
+        const auto &time = *clock.times[clock.folded];
+        if (!time.empty() && time.alignment_multiple <= 1)
+            join_time(clock.joined, time);
+    }
+}
+
+Series State::held_time(const x::telem::Series &ser) {
+    const auto it = this->clocks.find(ser.clock);
+    if (it == this->clocks.end()) return {};
+    auto &clock = it->second;
+    if (auto time = holder_of(clock.times, ser); time != nullptr) return time;
+    if (clock.joined.empty() && clock.times.size() < 2) return {};
+    fold(clock);
+    return holder_of(clock.joined, ser);
 }
 
 bool State::use_times(
@@ -440,23 +527,17 @@ bool State::use_times(
 ) const {
     used.clear();
     auto completes = false;
-    for (const auto &buffer: this->reads | std::views::values) {
-        if (buffer.series.empty()) continue;
-        const auto &last = buffer.series.back();
-        if (last.data->clock == 0) continue;
+    for (const auto &[key, clock]: this->clocks) {
         const auto on_clock = std::ranges::equal_range(
             by_clock,
-            last.data->clock,
+            key,
             {},
             [&times](const std::size_t i) { return times[i].series.clock; }
         );
-        if (on_clock.empty()) continue;
-        const auto waits = last.time == nullptr &&
-                           this->held_time(*last.data) == nullptr;
         for (const auto i: on_clock) {
-            if (std::ranges::find(used, i) == used.end()) used.push_back(i);
-            completes = completes ||
-                        (waits && fit_of(*last.data, times[i].series) != Fit::None);
+            used.push_back(i);
+            completes = completes || (clock.awaited.has_value() &&
+                                      end_of(times[i].series) >= clock.awaited->end);
         }
     }
     return completes;
@@ -465,11 +546,11 @@ bool State::use_times(
 State::Stamps State::find_stamps(Buffered &b, const ReserveStamps &reserve) {
     const auto &data = *b.data;
     if (data.clock != 0) {
-        const auto *time = b.time != nullptr ? b.time.get() : this->held_time(data);
-        if (time == nullptr) return {};
+        if (b.time == nullptr) b.time = this->held_time(data);
+        if (b.time == nullptr) return {};
         return {
-            .series = time,
-            .offset = data.alignment.uint64() - time->alignment.uint64(),
+            .series = b.time.get(),
+            .offset = data.alignment.uint64() - b.time->alignment.uint64(),
         };
     }
     if (b.time != nullptr) {
@@ -497,12 +578,12 @@ std::optional<Time> State::time_of(
     const ReserveStamps &reserve
 ) {
     const auto it = this->reads.find(key);
-    if (it == this->reads.end() || i >= it->second.series.size()) return std::nullopt;
-    const auto &data = *it->second.series[i].data;
-    const auto [series, offset, arrival] = this->find_stamps(
-        it->second.series[i],
-        reserve
-    );
+    if (it == this->reads.end()) return std::nullopt;
+    const auto at = it->second.idle() + i;
+    if (at >= it->second.series.size()) return std::nullopt;
+    auto &buffered = it->second.series[at];
+    const auto &data = *buffered.data;
+    const auto [series, offset, arrival] = this->find_stamps(buffered, reserve);
     if (series == nullptr) return std::nullopt;
     if (offset == 0 && series->size() == data.size())
         return Time{.series = series->deep_copy(), .arrival = arrival};
@@ -724,19 +805,113 @@ static void emit(x::telem::Frame &out, const types::ChannelKey key, Series &buf)
 void State::clear_reads(const x::telem::Timestamp now) {
     this->most = 0;
     this->joins = false;
-    for (auto &buf: this->reads | std::views::values) {
+    this->waiting.clear();
+    for (auto &clock: this->clocks | std::views::values)
+        clock.used = false;
+    // Whether a clock can hold an awaited span that no series waits for.
+    auto stale = this->brought;
+    for (auto &[key, buf]: this->reads) {
         buf.added = 0;
-        auto &series = buf.series;
-        if (series.empty()) continue;
-        series.erase(series.begin(), series.end() - 1);
-        auto &last = series.back();
-        if (last.data->clock == 0 && last.time == nullptr && last.arrival == nullptr &&
-            !last.arrived.has_value())
+        if (buf.series.empty()) continue;
+        auto &last = buf.series.back();
+        if (last.data->clock != 0)
+            this->clocks[last.data->clock].used = true;
+        else if (
+            last.time == nullptr && last.arrival == nullptr && !last.arrived.has_value()
+        )
             last.arrived = now;
-        buf.waits = last.data->clock != 0 && last.time == nullptr &&
-                    this->held_time(*last.data) == nullptr;
+        if (buf.waits == buf.series.size() && !this->brought)
+            this->waiting.push_back(&buf);
+        else if (
+            buf.waits > 0 || buf.series.size() > 1 ||
+            (last.data->clock != 0 && last.time == nullptr)
+        )
+            stale = this->settle(key, buf) || stale;
     }
+    if (stale) {
+        for (auto &clock: this->clocks | std::views::values)
+            clock.awaited.reset();
+        for (const auto *buf: this->waiting)
+            for (const auto &b: std::span(buf->series).first(buf->waits))
+                this->await(*b.data);
+    }
+    this->brought = false;
     this->clear_times();
+}
+
+bool State::settle(const types::ChannelKey key, Buffer &buf) {
+    const auto n = buf.series.size(), old = buf.waits;
+    // The series from start on wait.
+    auto start = n;
+    auto skipped = false;
+    for (auto i = n; i-- > 0;) {
+        if (i < old && !this->brought && start == i + 1) {
+            // No time came for the older series, so they all still wait.
+            start = 0;
+            break;
+        }
+        auto &b = buf.series[i];
+        if (b.data->clock == 0 || b.time != nullptr) continue;
+        b.time = this->held_time(*b.data);
+        if (b.time != nullptr) continue;
+        if (start == i + 1 && this->can_come(*b.data))
+            start = i;
+        else
+            skipped = true;
+    }
+    if ((start < n || skipped) && !this->data_types.contains(key)) {
+        start = n;
+        skipped = false;
+    }
+    size_t bytes = 0;
+    for (auto i = start; i + 1 < n; i++)
+        bytes += buf.series[i].data->byte_size();
+    this->wait_bytes = this->wait_bytes - buf.wait_bytes + bytes;
+    for (; start + 1 < n &&
+           (n - 1 - start > MAX_WAITS || this->wait_bytes > MAX_WAIT_BYTES);
+         start++) {
+        const auto size = buf.series[start].data->byte_size();
+        bytes -= size;
+        this->wait_bytes -= size;
+        skipped = true;
+    }
+    buf.wait_bytes = bytes;
+    buf.waits = n - start;
+    buf.ready = 0;
+    if (skipped && !buf.skipped) {
+        buf.skipped = true;
+        const auto name = this->names.find(key);
+        this->skips.push_back({
+            .key = key,
+            .name = name == this->names.end() ? std::string() : name->second,
+        });
+    }
+    if (start < n) {
+        this->waiting.push_back(&buf);
+        for (auto i = std::max(start, old); i < n; i++)
+            this->await(*buf.series[i].data);
+    }
+    const auto kept = std::min(start, n - 1);
+    buf.series.erase(
+        buf.series.begin(),
+        buf.series.begin() + static_cast<std::ptrdiff_t>(kept)
+    );
+    return start > 0 && old > 0;
+}
+
+void State::await(const x::telem::Series &ser) {
+    auto &awaited = this->clocks[ser.clock].awaited;
+    if (!awaited.has_value()) awaited.emplace();
+    awaited->first = std::min(awaited->first, ser.alignment.uint64());
+    awaited->end = std::min(awaited->end, end_of(ser));
+}
+
+bool State::can_come(const x::telem::Series &ser) const {
+    const auto it = this->clocks.find(ser.clock);
+    return it == this->clocks.end() ||
+           std::ranges::none_of(it->second.times, [&ser](const Series &time) {
+               return end_of(*time) >= end_of(ser);
+           });
 }
 
 void State::hold(const x::telem::Frame &frame) {
@@ -745,21 +920,36 @@ void State::hold(const x::telem::Frame &frame) {
 }
 
 void State::clear_times() {
-    for (const auto &buf: this->reads | std::views::values) {
-        if (buf.series.empty()) continue;
-        const auto &last = buf.series.back();
-        const auto times = this->clock_times.find(last.data->clock);
-        if (times == this->clock_times.end()) continue;
-        times->second.back().kept = true;
-        for (auto &t: times->second)
-            t.kept = t.kept || fit_of(*last.data, *t.series) != Fit::None;
-    }
-    std::erase_if(this->clock_times, [](auto &held) {
-        auto &times = held.second;
-        std::erase_if(times, [](const ClockTime &t) { return !t.kept; });
-        for (auto &t: times)
-            t.kept = false;
-        return times.empty();
+    std::erase_if(this->clocks, [](auto &held) {
+        auto &clock = held.second;
+        if (!clock.used && !clock.awaited.has_value()) return true;
+        if (!clock.awaited.has_value()) {
+            clock.joined.clear();
+            clock.folded = 0;
+        } else {
+            fold(clock);
+            const auto from = clock.awaited->first;
+            std::erase_if(clock.joined, [from](const Series &time) {
+                return end_of(*time) <= from;
+            });
+            // A trim copies what is left, so it waits until half can go.
+            if (!clock.joined.empty()) {
+                auto &first = clock.joined.front();
+                const auto start = first->alignment.uint64();
+                if (start < from && 2 * (from - start) >= first->size()) {
+                    auto rest = tail(*first, from - start);
+                    rest.alignment = x::telem::Alignment(from);
+                    first = x::mem::make_local_shared<x::telem::Series>(
+                        std::move(rest)
+                    );
+                }
+            }
+            clock.folded = 1;
+        }
+        if (clock.times.size() > 1)
+            clock.times.erase(clock.times.begin(), clock.times.end() - 1);
+        clock.folded = std::min(clock.folded, clock.times.size());
+        return false;
     });
 }
 
@@ -789,10 +979,17 @@ void State::reset() {
     for (auto &buffer: this->reads | std::views::values) {
         buffer.series.clear();
         buffer.added = 0;
+        buffer.waits = 0;
+        buffer.ready = 0;
+        buffer.wait_bytes = 0;
         buffer.truncated = false;
-        buffer.waits = false;
+        buffer.skipped = false;
     }
-    this->clock_times.clear();
+    this->clocks.clear();
+    this->waiting.clear();
+    this->wait_bytes = 0;
+    this->brought = false;
+    this->skips.clear();
     this->most = 0;
     this->truncations.clear();
     this->writes.clear();
