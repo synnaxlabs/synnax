@@ -254,8 +254,8 @@ func (db *DB) Metrics() Metrics {
 }
 
 // Run runs the engine until ctx ends. It then waits for it to stop and returns its
-// error. Call Run once, after Open and before Close. A second Run returns
-// an error, and a Run after Close returns ErrDBClosed.
+// error. Call Run once, after Open and before Close. A second Run returns an error,
+// and a Run after Close returns ErrDBClosed.
 func (db *DB) Run(ctx context.Context) error {
 	db.guard.check()
 	if db.closed.Load() {

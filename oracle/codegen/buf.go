@@ -45,8 +45,8 @@ type RunBufGenerateResult struct {
 	Cached bool
 }
 
-// RunBufGenerate skips `buf generate` if and only if BOTH of the following match the
-// previous successful run:
+// RunBufGenerate skips `buf generate` if and only if changedProtos is empty and BOTH
+// of the following match the previous successful run:
 //
 //   - the input stamp (buf configs + every .proto's bytes), and
 //   - the output stamp (every .pb.go / _grpc.pb.go's bytes on disk).
