@@ -1088,9 +1088,9 @@ func (t *impl) warnTruncated(ctx context.Context, tr channels.Truncation) {
 
 func (t *impl) warnSkipped(ctx context.Context, skip channels.Skip) {
 	t.warn(ctx, "Skipped samples of a channel", fmt.Sprintf(
-		"The automation did not use some samples of %[1]s (%[2]d), because their times "+
-			"did not arrive. The stored data is complete. Check the writer that gives "+
-			"the times of %[1]s.",
+		"The automation may have left out some samples of %[1]s (%[2]d), because their "+
+			"times did not arrive. The stored data is complete. Check the writer that "+
+			"gives the times of %[1]s.",
 		skip.Name,
 		skip.Key,
 	))
