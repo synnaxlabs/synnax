@@ -11,10 +11,10 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, override as _override
+from typing import Annotated, Literal, Self, override as _override
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from synnax import channel as channel_, task
 from synnax.ni import device as device_
@@ -704,8 +704,12 @@ class WriteConfig(task.PersistConfig):
             outputs, in Hertz. 0 writes each command at once, with no clock.
     """
 
-    state_rate: telem.Rate = Field(default=telem.Rate(10), gt=0, allow_inf_nan=False)
-    execution_rate: telem.Rate = Field(default=telem.Rate(0), ge=0, allow_inf_nan=False)
+    state_rate: telem.Rate = Field(
+        default=telem.Rate(10), gt=0, le=1000000000, allow_inf_nan=False
+    )
+    execution_rate: telem.Rate = Field(
+        default=telem.Rate(0), ge=0, le=1000000000, allow_inf_nan=False
+    )
 
     @_override
     def __hash__(self) -> int:
@@ -831,6 +835,20 @@ class DigitalReadConfig(task.ReadConfig):
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
+
+    @model_validator(mode="after")
+    def _check_max_samples_per_read(self) -> Self:
+        if self.stream_rate <= 0:
+            return self
+        counted = sum(1 for c in self.channels if not c.disabled)
+        samples = (self.sample_rate / self.stream_rate) // 1 * max(counted, 1)
+        if not samples <= 100000000:
+            raise ValueError(
+                "sample_rate: must be at most 100,000,000 times the stream rate, "
+                "divided by the number of channels that are not disabled, or by 1 when "
+                "there are none"
+            )
+        return self
 
 
 class DigitalWriteConfig(WriteConfig):
@@ -1381,6 +1399,20 @@ class AnalogReadConfig(task.ReadConfig):
     def __hash__(self) -> int:
         return hash(self.key)
 
+    @model_validator(mode="after")
+    def _check_max_samples_per_read(self) -> Self:
+        if self.stream_rate <= 0:
+            return self
+        counted = sum(1 for c in self.channels if not c.disabled)
+        samples = (self.sample_rate / self.stream_rate) // 1 * max(counted, 1)
+        if not samples <= 100000000:
+            raise ValueError(
+                "sample_rate: must be at most 100,000,000 times the stream rate, "
+                "divided by the number of channels that are not disabled, or by 1 when "
+                "there are none"
+            )
+        return self
+
 
 class CounterReadConfig(task.ReadConfig):
     """Configures an NI counter read task. Each channel carries its own device.
@@ -1394,6 +1426,20 @@ class CounterReadConfig(task.ReadConfig):
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
+
+    @model_validator(mode="after")
+    def _check_max_samples_per_read(self) -> Self:
+        if self.stream_rate <= 0:
+            return self
+        counted = sum(1 for c in self.channels if not c.disabled)
+        samples = (self.sample_rate / self.stream_rate) // 1 * max(counted, 1)
+        if not samples <= 100000000:
+            raise ValueError(
+                "sample_rate: must be at most 100,000,000 times the stream rate, "
+                "divided by the number of channels that are not disabled, or by 1 when "
+                "there are none"
+            )
+        return self
 
 
 class AnalogWriteConfig(WriteConfig):

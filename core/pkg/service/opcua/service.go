@@ -32,6 +32,7 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -62,9 +63,10 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Legacy *legacydevice.Service
-	// Channel gives the index of each read binding that open moves from Legacy.
+	// Channel reads the channels of read configs and of the read bindings that open
+	// moves from Legacy, to find which entry gives the time of a task.
 	//
-	// [REQUIRED] when Legacy is set.
+	// [REQUIRED]
 	Channel *channel.Service
 	alamos.Instrumentation
 }
@@ -91,9 +93,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
 	v.NotNil("certificate", c.Certificate)
-	if c.Legacy != nil {
-		v.NotNil("channel", c.Channel)
-	}
+	v.NotNil("channel", c.Channel)
 	return v.Error()
 }
 
@@ -110,6 +110,9 @@ type Service struct {
 	Scan   *config.Service[ScanConfig, *ScanConfig]
 	closer xio.MultiCloser
 }
+
+// ScanTaskType is the type of the task that tests and browses OPC UA servers.
+const ScanTaskType = "opc_scan"
 
 // danglingServers clears each config reference to a server that did not move into the
 // typed server table, such as a dropped device.
@@ -147,16 +150,29 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			References:      readConfigReferences(),
 			Instrumentation: cfg.Instrumentation,
 			Type:            "opc_read",
-			Migrations: slices.Concat(readMigrations, []gorp.Migration{
+			Rates:           readRates,
+			Migrations: slices.Concat(readMigrations(), []gorp.Migration{
 				v3.ReadMigration,
 				gorp.DanglingMigration(danglingServers),
+				readSamplesMigration,
 			}),
-			LegacyVersion: legacy.LastVersion,
-			Ladder:        versions.ReadConfigLadder,
-			Legacy:        &legacy.Read,
-			SetEntryKey:   (*ReadConfig).SetKey,
-			PatchEntry:    (*ReadConfig).Patch,
-			HashEntry:     (*ReadConfig).HashContent,
+			LegacyVersion:  legacy.LastVersion,
+			Ladder:         versions.ReadConfigLadder,
+			Legacy:         &legacy.Read,
+			SetEntryKey:    (*ReadConfig).SetKey,
+			PatchEntry:     (*ReadConfig).Patch,
+			HashEntry:      (*ReadConfig).HashContent,
+			UpgradeEntry:   fitRead,
+			MigrateEntry:   restoreTimeEntry,
+			ReconcileEntry: reconcileTime,
+			ImportEntry: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				name string,
+				c *ReadConfig,
+			) error {
+				return importTimes(ctx, cfg.Status, tx, name, c)
+			},
 			ValidateEntry: validateReadConfig,
 		},
 	); !ok(err, s.Read) {
@@ -185,7 +201,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ctx, config.ServiceConfig[ScanConfig, *ScanConfig]{
 			DB:              cfg.DB,
 			Instrumentation: cfg.Instrumentation,
-			Type:            "opc_scan",
+			Type:            ScanTaskType,
+			Rates:           scanRates,
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.ScanConfigLadder,
 			Legacy:          &legacy.Scan,
@@ -215,7 +232,15 @@ func validateReadConfig(c *ReadConfig) error {
 	v := validate.New()
 	v.Exec(c.Validate)
 	if _, array := c.Sampling.Variant.(ArraySampling); !array {
-		v.GreaterThan("stream_rate", c.StreamRate, 0)
+		v.Ternary("stream_rate", c.StreamRate == 0, "must be greater than 0")
 	}
 	return v.Error()
+}
+
+func readRates(c *ReadConfig) []*telem.Rate {
+	return []*telem.Rate{&c.SampleRate, &c.StreamRate}
+}
+
+func scanRates(c *ScanConfig) []*telem.Rate {
+	return []*telem.Rate{&c.Rate}
 }

@@ -40,6 +40,7 @@
 #endif
 
 #include "core/pkg/transport/grpc/connectivity/connectivity.grpc.pb.h"
+#include "core/pkg/transport/grpc/status/status.pb.h"
 #include "driver/journal/journal.h"
 #include "driver/outbox/outbox.h"
 #include "driver/rack/rack.h"
@@ -246,7 +247,6 @@ TEST_F(OpenSpoolTest, WarnsOfACutSegmentTail) {
         const auto writer = ASSERT_NIL_P(spool->open_writer({
             .cluster = x::uuid::create(),
             .channels = {1},
-            .indexes = {0},
             .data_types = {x::telem::FLOAT32_T},
         }));
         x::telem::Frame fr(1, x::telem::Series(1.0f));
@@ -539,6 +539,7 @@ TEST_F(OpenOutboxClusterTest, ClosesDuringACheckOfASilentCore) {
     SilentCore core(this->cfg.remote_info.cluster_key);
     this->cfg.connection.host = "127.0.0.1";
     this->cfg.connection.port = static_cast<std::uint16_t>(core.port);
+    this->cfg.connection.insecure = true;
     this->cfg.connection.canceler = std::make_shared<freighter::Canceler>();
     const auto client = this->cfg.new_client();
     core.silent = true;

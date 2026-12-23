@@ -58,15 +58,10 @@ const fit = (
   if (base.variant !== "symbol") return;
   const kind = kindOf(part);
   if (kind === "coil") {
-    const { width, height } = tank.config.dimensions;
-    if (
-      width === previous.config.dimensions.width &&
-      height === previous.config.dimensions.height
-    )
-      return;
     const { position, scale } = coilOf(tank);
     move(position);
-    out.push(...schematic.setChanged({ key, base, next: { ...base, scale } }));
+    if (base.scale !== scale)
+      out.push(...schematic.setChanged({ key, base, next: { ...base, scale } }));
   } else if (kind === "agitator") {
     const edge = edges.find(
       ({ source, target }) =>

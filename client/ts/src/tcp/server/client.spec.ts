@@ -10,7 +10,6 @@
 import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
@@ -18,7 +17,9 @@ import { tcp } from "@/tcp";
 import {
   createTestClient,
   describeNameOrder,
+  expectGroupMove,
   expectLive,
+  subscribeSearch,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -211,7 +212,7 @@ describe("TCP server", async () => {
           s.key,
           tcp.server.set({ path: ["key"], value: uuid.create() }),
         ),
-      ).rejects.toThrow();
+      ).rejects.toThrow(`no editable field at "key"`);
       expect((await client.tcp.servers.retrieve({ key: s.key })).key).toBe(s.key);
     });
 
@@ -228,15 +229,15 @@ describe("TCP server", async () => {
     });
 
     it("should replace the reads and writes that deploys made", async () => {
-      const [index, y, cmd] = await client.channels.create([
-        { name: `tcp_time_${id.create()}`, dataType: "timestamp", isIndex: true },
+      const [y, cmd] = await client.channels.create([
         { name: `tcp_y_${id.create()}`, dataType: "float64", virtual: true },
         { name: `tcp_cmd_${id.create()}`, dataType: "float64", virtual: true },
       ]);
       const s = await create();
-      const reads = { "a#m": { index: index.key, channels: { "/y": y.key } } };
+      const reads = { "a#m": { channels: { "/y": y.key } } };
       const writes = { "t#f": { channel: cmd.key } };
       await client.tcp.servers.retrieve({ key: s.key });
+      await waitForStreamLive(other.connection);
       const sent = client.tcp.servers.dispatch(s.key, [
         tcp.server.set({ path: ["reads"], value: reads }),
         tcp.server.set({ path: ["writes"], value: writes }),
@@ -259,10 +260,10 @@ describe("TCP server", async () => {
           s.key,
           tcp.server.set({
             path: ["reads"],
-            value: { "a#m": { index: 3, channels: { "/y": "x" } } },
+            value: { "a#m": { channels: { "/y": "x" } } },
           }),
         ),
-      ).rejects.toThrow();
+      ).rejects.toThrow("at a#m.channels");
       expect(expectLive(client.tcp.servers.watch(s.key).getCached()).reads).toEqual({});
     });
 
@@ -328,9 +329,7 @@ describe("TCP server", async () => {
       const s = await create(token);
       const params = { searchTerm: token, types: ["tcp_server" as const] };
       expect(await client.resources.search(params)).toHaveLength(1);
-      const list = client.resources.watch(params);
-      onTestFinished(list.onChange(() => {}));
-      await list.retrieve();
+      const list = await subscribeSearch(client, params);
       await client.tcp.servers.dispatch(
         s.key,
         tcp.server.set({ path: ["name"], value: `${token} renamed` }),
@@ -344,22 +343,14 @@ describe("TCP server", async () => {
 
   describe("group", () => {
     it("should move a server into a group of its rack and back out", async () => {
-      const rackID = { type: "rack" as const, key: String(rack.key) };
-      const g = await client.groups.create({ name: "Pumps", parent: rackID });
       const { key } = await create();
-      const id = tcp.server.resourceID(key);
-      await client.batch.send(
-        client.groups.moveRequests([id], group.resourceID(g.key)),
-      );
-      expect((await client.tcp.servers.retrieve({ key })).group).toEqual(g.key);
-      const grouped = await client.tcp.servers.retrieve({ where: { groups: [g.key] } });
-      expect(grouped.map((r) => r.key)).toEqual([key]);
-      const loose = await client.tcp.servers.retrieve({
-        where: { rack: { eq: rack.key }, grouped: false },
+      await expectGroupMove({
+        client,
+        rack: rack.key,
+        records: client.tcp.servers,
+        key,
+        id: tcp.server.resourceID(key),
       });
-      expect(loose.map((r) => r.key)).not.toContain(key);
-      await client.batch.send(client.groups.moveRequests([id], rackID));
-      expect((await client.tcp.servers.retrieve({ key })).group).toBeUndefined();
     });
   });
 });

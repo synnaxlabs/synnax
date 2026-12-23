@@ -24,6 +24,7 @@ export const spec: Spec<"circle", schematic.CircleNodeConfig> = {
   Form: CircleForm,
   Node: Label.createLabeled<schematic.CircleNodeConfig>(Symbol, {
     grid: { allowRotate: false, keepAspectRatio: true },
+    resizeValue: ({ radius }) => ({ label: "Radius", value: radius }),
     onResize: ({ width }, { strokeWidth }) => ({
       radius: radiusOfWidth(width, strokeWidth),
     }),

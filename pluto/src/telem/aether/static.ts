@@ -10,6 +10,7 @@
 import {
   bounds,
   color,
+  type CrudeRate,
   DataType,
   MultiSeries,
   Rate,
@@ -148,12 +149,12 @@ export class IterativeSeries
     return success([b, new MultiSeries(d)]);
   }
 
-  start(rate: Rate): void {
+  start(rate: CrudeRate): void {
     if (this.interval != null) clearInterval(this.interval);
     this.interval = setInterval(() => {
       this.observer.notify();
       this.position++;
-    }, rate.period.milliseconds) as unknown as number;
+    }, new Rate(rate).period.milliseconds) as unknown as number;
   }
 
   override cleanup(): void {
@@ -252,13 +253,6 @@ export const fixedArray = (props: FixedArrayProps): SeriesSourceSpec => ({
   valueType: "series",
 });
 
-export const iterativeArray = (props: IterativeArrayProps): SeriesSourceSpec => ({
-  type: IterativeSeries.TYPE,
-  props,
-  variant: "source",
-  valueType: "series",
-});
-
 export const fixedNumber = (value: number): NumberSourceSpec => ({
   type: FixedNumber.TYPE,
   props: value,
@@ -286,3 +280,7 @@ export const clock = (props: ClockProps): NumberSourceSpec => ({
   variant: "source",
   valueType: "number",
 });
+
+/** The clock of every flash: an odd tick starts the half of a flash that dims. */
+export const flashClock = (): NumberSourceSpec =>
+  clock({ period: TimeSpan.milliseconds(500) });

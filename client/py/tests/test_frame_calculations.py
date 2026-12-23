@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any, Literal
 
@@ -15,46 +15,100 @@ import numpy as np
 import pytest
 
 import synnax as sy
+from tests.channel import create_stored
 from x.strings import random_name
-from x.telem import seconds_linspace
+from x.telem import CrudeSeries, seconds_linspace
 from x.testutil import assert_eventually
+
+_WINDOWED = {
+    "min": sy.calculation.MinOperation,
+    "max": sy.calculation.MaxOperation,
+    "avg": sy.calculation.AvgOperation,
+}
+
+
+def _create_calculated(
+    client: sy.Synnax,
+    *,
+    name: str,
+    expression: str,
+    operations: list[sy.calculation.Operation] | None = None,
+) -> sy.Channel:
+    """Creates a calculation and returns the channel that it writes."""
+    calc = client.calculations.create(
+        name=name, expression=expression, operations=operations
+    )
+    return client.channels.retrieve(calc.output)
+
 
 # Seconds to wait for a written sample to come back through the calculation pipeline.
 READ_TIMEOUT = 5
 
 
-def _write_two_domains(client: sy.Synnax, idx: sy.Channel, sensor: sy.Channel) -> None:
-    """Writes samples 1 to 10 as two separate domains."""
-    for first in (1, 6):
-        with client.open_writer(
-            first * sy.TimeSpan.SECOND,
-            [idx.key, sensor.key],
-            enable_auto_commit=True,
-        ) as w:
-            times = [t * sy.TimeSpan.SECOND for t in range(first, first + 5)]
-            w.write(
-                {
-                    idx.key: np.array(times, dtype=np.int64),
-                    sensor.key: np.arange(first, first + 5, dtype=np.float32),
-                }
-            )
+def _write_domain(
+    client: sy.Synnax,
+    start: int,
+    data: dict[sy.Channel, list[float]],
+) -> None:
+    """Writes one domain with a writer of its own. The samples sit one second apart,
+    from start seconds after the epoch."""
+    count = len(next(iter(data.values())))
+    with client.open_writer(
+        start * sy.TimeSpan.SECOND,
+        [ch.key for ch in data],
+        enable_auto_commit=True,
+    ) as w:
+        frame: dict[int | str, CrudeSeries] = {
+            ch.key: np.array(v, dtype=ch.data_type.np) for ch, v in data.items()
+        }
+        frame["time"] = seconds_linspace(start, count=count)
+        w.write(frame)
 
 
-def _create_indexed_float32(client: sy.Synnax) -> tuple[sy.Channel, sy.Channel]:
-    """Creates an index channel and a float32 channel that uses it."""
-    index = client.channels.create(
-        name=random_name(),
-        is_index=True,
-        data_type=sy.DataType.TIMESTAMP,
+def _write_two_domains(client: sy.Synnax, sensor: sy.Channel) -> None:
+    """Writes samples 1 to 10 as two separate domains. The second starts two seconds
+    after the first ends, as a writer that starts within 1.5 steps of the last stamp of
+    its channel continues the domain."""
+    for first, start in ((1, 1), (6, 7)):
+        _write_domain(client, start, {sensor: list(range(first, first + 5))})
+
+
+def _domain(multi: sy.MultiSeries, i: int) -> int:
+    """Returns the rank of the domain of series i among the domains of multi. The Core
+    numbers domains across every channel, so specs compare ranks, not numbers."""
+    domains = sorted({series.alignment.domain_index for series in multi.series})
+    return domains.index(multi.series[i].alignment.domain_index)
+
+
+def _read_domains(client: sy.Synnax, calc: sy.Channel, count: int) -> sy.MultiSeries:
+    """Reads a calculated channel, checks that it holds count series with a time series
+    for each, and returns the calculated series."""
+    res = client.read(sy.TimeRange.MAX, [calc.key])
+    calc_multi = res[calc.key]
+    assert len(calc_multi.series) == count
+    for calc_ser, idx_ser in zip(
+        calc_multi.series, res.time(calc.key).series, strict=True
+    ):
+        assert len(calc_ser) == len(idx_ser)
+    return calc_multi
+
+
+def _write_one_to_five(
+    client: sy.Synnax, sensor: sy.Channel, calc: sy.Channel
+) -> sy.MultiSeries:
+    """Writes samples 1 to 5 at seconds 1 to 5, checks the time that calc reads
+    back, and returns the calculated series."""
+    idx_data = seconds_linspace(1, count=5)
+    client.write(
+        1 * sy.TimeSpan.SECOND,
+        {"time": idx_data, sensor.key: [1.0, 2.0, 3.0, 4.0, 5.0]},
     )
-    data = client.channels.create(
-        sy.Channel(
-            name=random_name(),
-            index=index.key,
-            data_type=sy.DataType.FLOAT32,
-        ),
-    )
-    return index, data
+    res = client.read(tr=sy.TimeRange.MAX, channels=[calc.key])
+    assert res.channels == [calc.key]
+    ts_ser = res.time(calc.key)
+    assert len(ts_ser) == 5
+    assert np.array_equal(ts_ser, np.array(idx_data, dtype=np.int64))
+    return res[calc.key]
 
 
 def _create_and_read_conditional(
@@ -63,8 +117,9 @@ def _create_and_read_conditional(
     """Creates a calculated channel that returns 4 when its source is above 15 and 5
     otherwise, writes three source samples, and checks the values it reads back.
     Returns the source and the calculated channel."""
-    timestamp_channel, src_channel = _create_indexed_float32(client)
-    calc_channel = client.channels.create(
+    src_channel = create_stored(client, sy.DataType.FLOAT32)
+    calc_channel = _create_calculated(
+        client,
         name=random_name(),
         expression=f"""
         if ({src_channel.name} > 15) {{
@@ -77,13 +132,11 @@ def _create_and_read_conditional(
     idx_data = seconds_linspace(5, count=3)
     client.write(
         5 * sy.TimeSpan.SECOND,
-        {timestamp_channel.key: idx_data, src_channel.key: [10.0, 20.0, 30.0]},
+        {"time": idx_data, src_channel.key: [10.0, 20.0, 30.0]},
     )
-    res = client.read(
-        tr=sy.TimeRange.MAX, channels=[calc_channel.key, calc_channel.index]
-    )
-    assert len(res.channels) == 2
-    ts_ser = res[calc_channel.index]
+    res = client.read(tr=sy.TimeRange.MAX, channels=[calc_channel.key])
+    assert res.channels == [calc_channel.key]
+    ts_ser = res.time(calc_channel.key)
     data_ser = res[calc_channel.key]
     assert len(ts_ser) == 3
     assert ts_ser.alignment == data_ser.alignment
@@ -101,26 +154,9 @@ class TestCalculatedChannelStreaming:
         """Should correctly create and read from a basic calculated channel using
         streaming
         """
-        timestamp_channel = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        src_channels = client.channels.create(
-            [
-                sy.Channel(
-                    name=random_name(),
-                    index=timestamp_channel.key,
-                    data_type=sy.DataType.FLOAT32,
-                ),
-                sy.Channel(
-                    name=random_name(),
-                    index=timestamp_channel.key,
-                    data_type=sy.DataType.FLOAT32,
-                ),
-            ]
-        )
-        calc_channel = client.channels.create(
+        src_channels = [create_stored(client, sy.DataType.FLOAT32) for _ in range(2)]
+        calc_channel = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {src_channels[0].name} + {src_channels[1].name}",
         )
@@ -132,13 +168,13 @@ class TestCalculatedChannelStreaming:
         with client.open_streamer(calc_channel.key) as streamer:
             with client.open_writer(
                 start,
-                [timestamp_channel.key, src_channels[0].key, src_channels[1].key],
+                [src_channels[0].key, src_channels[1].key],
             ) as writer:
 
                 def write_sources() -> None:
                     writer.write(
                         {
-                            timestamp_channel.key: sy.Timestamp.now(),
+                            "time": sy.Timestamp.now(),
                             src_channels[0].key: value / 2,
                             src_channels[1].key: value / 2,
                         }
@@ -167,59 +203,102 @@ class TestCalculatedChannelStreaming:
                         alignment_hwm = ser.alignment
                     assert np.array_equal(frame[calc_channel.key], value)
 
-    def test_stream_passthrough_virtual_channel(self, client: sy.Synnax) -> None:
-        virt = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.FLOAT32,
-            virtual=True,
+    @pytest.mark.parametrize(
+        "names",
+        [
+            pytest.param(["temp"], id="temp"),
+            pytest.param(["temp", "calc"], id="temp and calc"),
+            pytest.param(["calc"], id="calc"),
+            pytest.param(["temp", "calc", "nested"], id="temp, calc, and nested"),
+            pytest.param(["calc", "nested"], id="calc and nested"),
+        ],
+    )
+    @pytest.mark.parametrize("throttle_rate", [0, 60])
+    def test_stream_beside_input(
+        self, client: sy.Synnax, names: list[str], throttle_rate: int
+    ) -> None:
+        """Should stream each sample once on each channel with its own time."""
+        temp = create_stored(client, sy.DataType.FLOAT32)
+        calc = _create_calculated(
+            client, name=random_name(), expression=f"return {temp.name} * 2"
         )
-        calc = client.channels.create(
-            name=random_name(),
-            expression=f"return {virt.name} * 2",
+        nested = _create_calculated(
+            client, name=random_name(), expression=f"return {calc.name} + 1"
         )
         start = sy.Timestamp.now()
-        value = np.array([3], dtype=np.uint8)
-        with (
-            client.open_streamer(calc.key) as streamer,
-            client.open_writer(
-                start,
-                [virt.key],
-            ) as writer,
-        ):
-            writer.write(
-                {
-                    virt.key: value,
-                }
-            )
-            writer.commit()
-            frame = streamer.read(timeout=2)
-            assert frame is not None
-            assert np.array_equal(frame[calc.key], value * 2)
+        stamps = [start + i * sy.TimeSpan.SECOND for i in range(100, 103)]
+        channels = {"temp": temp, "calc": calc, "nested": nested}
+        keys = [channels[name].key for name in names]
+        # The first samples only show that the calculation listens, so the expected
+        # samples are larger than each of them.
+        samples: dict[str, list[float]] = {
+            "temp": [100, 101, 102],
+            "calc": [200, 202, 204],
+            "nested": [201, 203, 205],
+        }
+        written_at: dict[int | str, Callable[[float], int]] = {
+            temp.key: lambda v: int(start + int(v) * sy.TimeSpan.SECOND),
+            calc.key: lambda v: int(start + int(v / 2) * sy.TimeSpan.SECOND),
+            nested.key: lambda v: int(start + int((v - 1) / 2) * sy.TimeSpan.SECOND),
+        }
+        expected: dict[int | str, list[float]] = {
+            channels[name].key: samples[name] for name in names
+        }
+        got: dict[int | str, list[float]] = {key: [] for key in keys}
+        warm: set[int | str] = set()
 
-    def test_stream_passthrough_virtual_u8_channel(self, client: sy.Synnax) -> None:
+        def collect(frame: sy.Frame) -> None:
+            for key, series in frame.items():
+                warm.add(key)
+                assert [int(t) for t in frame.time(series).to_numpy()] == [
+                    written_at[key](v) for v in series.to_numpy()
+                ]
+                got[key].extend(v for v in series.to_numpy() if v >= expected[key][0])
+
+        with (
+            client.open_streamer(keys, throttle_rate=throttle_rate) as streamer,
+            client.open_writer(start, temp.key) as writer,
+        ):
+            written = 0
+            while warm != set(keys):
+                assert written < 99
+                writer.write(
+                    {
+                        "time": start + written * sy.TimeSpan.SECOND,
+                        temp.key: float(written),
+                    }
+                )
+                written += 1
+                if (frame := streamer.read(timeout=0.2)) is not None:
+                    collect(frame)
+            for value, stamp in enumerate(stamps, start=100):
+                writer.write({"time": stamp, temp.key: float(value)})
+            while any(len(got[key]) < 3 for key in keys):
+                frame = streamer.read(timeout=READ_TIMEOUT)
+                assert frame is not None
+                collect(frame)
+            while (frame := streamer.read(timeout=0.5)) is not None:
+                collect(frame)
+        assert got == expected
+
+    @pytest.mark.parametrize("data_type", [sy.DataType.FLOAT32, sy.DataType.UINT8])
+    def test_stream_passthrough_virtual_channel(
+        self, client: sy.Synnax, data_type: sy.DataType
+    ) -> None:
         virt = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.UINT8,
-            virtual=True,
+            name=random_name(), data_type=data_type, virtual=True
         )
-        calc = client.channels.create(
+        calc = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {virt.name} * 2",
         )
-        start = sy.Timestamp.now()
         value = np.array([3], dtype=np.uint8)
         with (
             client.open_streamer(calc.key) as streamer,
-            client.open_writer(
-                start,
-                [virt.key],
-            ) as writer,
+            client.open_writer(sy.Timestamp.now(), [virt.key]) as writer,
         ):
-            writer.write(
-                {
-                    virt.key: value,
-                }
-            )
+            writer.write({virt.key: value})
             writer.commit()
             frame = streamer.read(timeout=2)
             assert frame is not None
@@ -233,8 +312,9 @@ class TestCalculatedChannelIteration:
         """Should correctly create and read from a basic calculated channel using
         iteration
         """
-        timestamp_channel, src_channel = _create_indexed_float32(client)
-        calc_channel = client.channels.create(
+        src_channel = create_stored(client, sy.DataType.FLOAT32)
+        calc_channel = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {src_channel.name}",
         )
@@ -243,7 +323,7 @@ class TestCalculatedChannelIteration:
         client.write(
             5 * sy.TimeSpan.SECOND,
             {
-                timestamp_channel.key: idx_data_1,
+                "time": idx_data_1,
                 src_channel.key: src_data_1,
             },
         )
@@ -251,11 +331,10 @@ class TestCalculatedChannelIteration:
             tr=sy.TimeRange.MAX,
             channels=[
                 calc_channel.key,
-                calc_channel.index,
             ],
         )
-        assert len(res.channels) == 2
-        ts_ser = res[calc_channel.index]
+        assert res.channels == [calc_channel.key]
+        ts_ser = res.time(calc_channel.key)
         data_ser = res[calc_channel.key]
         assert len(ts_ser) == 3
         assert ts_ser.alignment == data_ser.alignment
@@ -269,16 +348,16 @@ class TestCalculatedChannelIteration:
         client.write(
             9 * sy.TimeSpan.SECOND,
             {
-                timestamp_channel.key: idx_data_2,
+                "time": idx_data_2,
                 src_channel.key: src_data_2,
             },
         )
         res = client.read(
             tr=sy.TimeRange.MAX,
-            channels=[calc_channel.key, calc_channel.index],
+            channels=[calc_channel.key],
         )
-        assert len(res.channels) == 4
-        ts_ser = res[calc_channel.index]
+        assert res.channels == [calc_channel.key] * 2
+        ts_ser = res.time(calc_channel.key)
         data_ser = res[calc_channel.key]
         assert len(ts_ser) == 6
         assert ts_ser.alignment == data_ser.alignment
@@ -292,17 +371,17 @@ class TestCalculatedChannelIteration:
         client.write(
             1 * sy.TimeSpan.SECOND,
             {
-                timestamp_channel.key: idx_data_0,
+                "time": idx_data_0,
                 src_channel.key: src_data_0,
             },
         )
         res = client.read(
             tr=sy.TimeRange.MAX,
-            channels=[calc_channel.key, calc_channel.index],
+            channels=[calc_channel.key],
         )
-        assert len(res.channels) == 6
+        assert res.channels == [calc_channel.key] * 3
         data_ser = res[calc_channel.key]
-        ts_ser = res[calc_channel.index]
+        ts_ser = res.time(calc_channel.key)
         assert len(ts_ser) == 8
         assert ts_ser.alignment == data_ser.alignment
         assert np.array_equal(
@@ -320,6 +399,19 @@ class TestCalculatedChannelIteration:
         """Should read the values of a calculated channel with a conditional."""
         _create_and_read_conditional(client)
 
+    def test_read_to_df(self, client: sy.Synnax) -> None:
+        """Should index the rows of a calculation by its time."""
+        src = create_stored(client, sy.DataType.FLOAT32)
+        calc = _create_calculated(
+            client, name=random_name(), expression=f"return {src.name} * 2"
+        )
+        stamps = seconds_linspace(5, count=3)
+        client.write(5 * sy.TimeSpan.SECOND, {"time": stamps, src.key: [1.0, 2.0, 3.0]})
+        df = client.read(sy.TimeRange.MAX, [calc.name]).to_df()
+        assert list(df.columns) == [calc.name]
+        assert list(df[calc.name]) == [2.0, 4.0, 6.0]
+        assert [ts.value for ts in df.index] == [int(ts) for ts in stamps]
+
     def test_calculation_deleted_channel(self, client: sy.Synnax) -> None:
         """Should fail to read a calculated channel after its source is deleted."""
         src_channel, calc_channel = _create_and_read_conditional(client)
@@ -329,160 +421,102 @@ class TestCalculatedChannelIteration:
                 tr=sy.TimeRange.MAX,
                 channels=[
                     calc_channel.key,
-                    calc_channel.index,
                 ],
             )
 
     def test_nested_calculated_channels_2_level(self, client: sy.Synnax) -> None:
         """Should correctly handle 2-level nested calculated channels (C → B → A)"""
-        timestamp_channel, sensor_1 = _create_indexed_float32(client)
+        sensor_1 = create_stored(client, sy.DataType.FLOAT32)
 
         # Create B: calculated channel that depends on concrete channel A (sensor_1)
-        calc_b = client.channels.create(
+        calc_b = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor_1.name} * 2",
         )
 
         # Create C: calculated channel that depends on calculated channel B
-        calc_c = client.channels.create(
+        calc_c = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {calc_b.name} + 10",
         )
 
-        idx_data = seconds_linspace(1, count=5)
-        src_data = [1.0, 2.0, 3.0, 4.0, 5.0]
-        client.write(
-            1 * sy.TimeSpan.SECOND,
-            {
-                timestamp_channel.key: idx_data,
-                sensor_1.key: src_data,
-            },
-        )
-
-        res = client.read(
-            tr=sy.TimeRange.MAX,
-            channels=[calc_c.key, calc_c.index],
-        )
-
+        data_ser = _write_one_to_five(client, sensor_1, calc_c)
         # sensor_1 = [1, 2, 3, 4, 5]
         # calc_b = sensor_1 * 2 = [2, 4, 6, 8, 10]
         # calc_c = calc_b + 10 = [12, 14, 16, 18, 20]
-
-        # Verify requested channels are present and have correct data
-        assert calc_c.key in res.channels
-        assert calc_c.index in res.channels
-
-        data_ser = res[calc_c.key]
-        ts_ser = res[calc_c.index]
-        assert len(ts_ser) == 5
         assert np.array_equal(
             data_ser, np.array([12.0, 14.0, 16.0, 18.0, 20.0], dtype=np.float32)
         )
-        assert np.array_equal(ts_ser, np.array(idx_data, dtype=np.int64))
 
     def test_nested_calculated_channels_3_level(self, client: sy.Synnax) -> None:
         """Should correctly handle 3-level nested calculated channels (D → C → B → A)"""
-        timestamp_channel, sensor_1 = _create_indexed_float32(client)
+        sensor_1 = create_stored(client, sy.DataType.FLOAT32)
 
         # Create B: depends on sensor_1 (concrete)
-        calc_b = client.channels.create(
+        calc_b = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor_1.name} * 2",
         )
 
         # Create C: depends on B (calculated)
-        calc_c = client.channels.create(
+        calc_c = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {calc_b.name} + 5",
         )
 
         # Create D: depends on C (calculated)
-        calc_d = client.channels.create(
+        calc_d = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {calc_c.name} * 3",
         )
 
-        idx_data = seconds_linspace(1, count=5)
-        src_data = [1.0, 2.0, 3.0, 4.0, 5.0]
-        client.write(
-            1 * sy.TimeSpan.SECOND,
-            {
-                timestamp_channel.key: idx_data,
-                sensor_1.key: src_data,
-            },
-        )
-
-        res = client.read(
-            tr=sy.TimeRange.MAX,
-            channels=[calc_d.key, calc_d.index],
-        )
-
+        data_ser = _write_one_to_five(client, sensor_1, calc_d)
         # sensor_1 = [1, 2, 3, 4, 5]
         # calc_b = sensor_1 * 2 = [2, 4, 6, 8, 10]
         # calc_c = calc_b + 5 = [7, 9, 11, 13, 15]
         # calc_d = calc_c * 3 = [21, 27, 33, 39, 45]
-        assert calc_d.key in res.channels
-        assert calc_d.index in res.channels
-
-        data_ser = res[calc_d.key]
-        ts_ser = res[calc_d.index]
-        assert len(ts_ser) == 5
         assert np.array_equal(
             data_ser, np.array([21.0, 27.0, 33.0, 39.0, 45.0], dtype=np.float32)
         )
-        assert np.array_equal(ts_ser, np.array(idx_data, dtype=np.int64))
 
     def test_nested_calculated_channels_diamond(self, client: sy.Synnax) -> None:
         """Should correctly handle diamond dependency pattern (E → C & D → A)"""
-        timestamp_channel, sensor_1 = _create_indexed_float32(client)
+        sensor_1 = create_stored(client, sy.DataType.FLOAT32)
 
         # Create C: depends on sensor_1 (concrete)
-        calc_c = client.channels.create(
+        calc_c = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor_1.name} + 10",
         )
 
         # Create D: also depends on sensor_1 (concrete)
-        calc_d = client.channels.create(
+        calc_d = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor_1.name} * 5",
         )
 
         # Create E: depends on both C and D (calculated)
-        calc_e = client.channels.create(
+        calc_e = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {calc_c.name} + {calc_d.name}",
         )
 
-        idx_data = seconds_linspace(1, count=5)
-        src_data = [1.0, 2.0, 3.0, 4.0, 5.0]
-        client.write(
-            1 * sy.TimeSpan.SECOND,
-            {
-                timestamp_channel.key: idx_data,
-                sensor_1.key: src_data,
-            },
-        )
-
-        res = client.read(
-            tr=sy.TimeRange.MAX,
-            channels=[calc_e.key, calc_e.index],
-        )
-
+        data_ser = _write_one_to_five(client, sensor_1, calc_e)
         # sensor_1 = [1, 2, 3, 4, 5]
         # calc_c = sensor_1 + 10 = [11, 12, 13, 14, 15]
         # calc_d = sensor_1 * 5 = [5, 10, 15, 20, 25]
         # calc_e = calc_c + calc_d = [16, 22, 28, 34, 40]
-        assert calc_e.key in res.channels
-        assert calc_e.index in res.channels
-
-        data_ser = res[calc_e.key]
-        ts_ser = res[calc_e.index]
-        assert len(ts_ser) == 5
         assert np.array_equal(
             data_ser, np.array([16.0, 22.0, 28.0, 34.0, 40.0], dtype=np.float32)
         )
-        assert np.array_equal(ts_ser, np.array(idx_data, dtype=np.int64))
 
     def test_circular_dependency_detection(self, client: sy.Synnax) -> None:
         """Should detect circular dependencies at channel creation time"""
@@ -492,7 +526,8 @@ class TestCalculatedChannelIteration:
 
         # Trying to create a channel that references a non-existent channel fails
         with pytest.raises(Exception, match="undefined symbol"):
-            client.channels.create(
+            _create_calculated(
+                client,
                 name="calc_circ_invalid",
                 expression="return nonexistent_channel + 1",
             )
@@ -501,22 +536,18 @@ class TestCalculatedChannelIteration:
         """Should correctly handle requesting both calculated and concrete channels
         together
         """
-        timestamp_channel, sensor_1 = _create_indexed_float32(client)
-        sensor_2 = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=timestamp_channel.key,
-                data_type=sy.DataType.FLOAT32,
-            ),
-        )
+        sensor_1 = create_stored(client, sy.DataType.FLOAT32)
+        sensor_2 = create_stored(client, sy.DataType.FLOAT32)
 
         # Create calculated channel that depends on both sensors
-        calc_mixed = client.channels.create(
+        calc_mixed = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor_1.name} + {sensor_2.name}",
         )
 
-        calc_mixed_nested = client.channels.create(
+        calc_mixed_nested = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {calc_mixed.name} * 2",
         )
@@ -527,7 +558,7 @@ class TestCalculatedChannelIteration:
         client.write(
             1 * sy.TimeSpan.SECOND,
             {
-                timestamp_channel.key: idx_data,
+                "time": idx_data,
                 sensor_1.key: src_data_1,
                 sensor_2.key: src_data_2,
             },
@@ -540,7 +571,6 @@ class TestCalculatedChannelIteration:
                 sensor_1.key,
                 sensor_2.key,
                 calc_mixed_nested.key,
-                calc_mixed_nested.index,
             ],
         )
 
@@ -567,10 +597,10 @@ class TestCalculatedChannelIteration:
 
 class _OperationRig:
     """A source channel, an optional reset channel, and a calculated channel that
-    applies one operation to the source. The reset channel shares the source's index,
-    so a reset sample has the stamp of the source sample written with it. The start is
-    a multiple of 30 seconds, so each window, which starts at a multiple of its
-    duration, holds the same samples on every pass of a spec."""
+    applies one operation to the source. A writer gives both the same time, so a reset
+    sample has the stamp of the source sample written with it. The start is a multiple
+    of 30 seconds, so each window, which starts at a multiple of its duration, holds the
+    same samples on every pass of a spec."""
 
     def __init__(
         self,
@@ -581,26 +611,24 @@ class _OperationRig:
         reset: bool = False,
     ) -> None:
         self.client = client
-        self.idx, self.data = _create_indexed_float32(client)
+        self.data = create_stored(client, sy.DataType.FLOAT32)
         self.reset: sy.Channel | None = None
         if reset:
-            self.reset = client.channels.create(
-                name=random_name(), data_type=sy.DataType.BOOLEAN, index=self.idx.key
-            )
-        self.calc = client.channels.create(
+            self.reset = create_stored(client, sy.DataType.BOOLEAN)
+        self.calc = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {self.data.name}",
             operations=[
-                sy.channel.Operation(
-                    type=type,
-                    duration=duration or sy.TimeSpan(0),
-                    reset_channel=self.reset.key if self.reset else 0,
+                _WINDOWED[type](
+                    duration=duration,
+                    reset=self.reset.key if self.reset else None,
                 )
             ],
         )
         now = int(sy.Timestamp.now())
         self.start = sy.Timestamp(now - now % int(30 * sy.TimeSpan.SECOND))
-        self.keys = [self.idx.key, self.data.key]
+        self.keys = [self.data.key]
         if self.reset is not None:
             self.keys.append(self.reset.key)
 
@@ -622,8 +650,8 @@ class _OperationRig:
     ) -> None:
         """Writes values at the given seconds after the start, with optional reset
         samples."""
-        frame: dict[int, np.ndarray[Any, Any]] = {
-            self.idx.key: np.array(
+        frame: dict[int | str, np.ndarray[Any, Any]] = {
+            "time": np.array(
                 [self.start + s * sy.TimeSpan.SECOND for s in seconds], dtype=np.int64
             ),
             self.data.key: np.array(values, dtype=np.float32),
@@ -724,23 +752,24 @@ class TestCalculationOperations:
         self, client: sy.Synnax, values: list[float]
     ) -> None:
         """Should give the one distinct value as the min, max, and average."""
-        idx, data = _create_indexed_float32(client)
+        data = create_stored(client, sy.DataType.FLOAT32)
         calcs = [
-            client.channels.create(
+            _create_calculated(
+                client,
                 name=random_name(),
                 expression=f"return {data.name}",
-                operations=[sy.channel.Operation(type=op)],
+                operations=[_WINDOWED[op]()],
             )
             for op in ("min", "max", "avg")
         ]
         start = sy.Timestamp.now()
         with (
             client.open_streamer([c.key for c in calcs]) as streamer,
-            client.open_writer(start, [idx.key, data.key]) as writer,
+            client.open_writer(start, [data.key]) as writer,
         ):
             writer.write(
                 {
-                    idx.key: np.array(
+                    "time": np.array(
                         [
                             start + (i + 1) * sy.TimeSpan.SECOND
                             for i in range(len(values))
@@ -787,18 +816,19 @@ class TestCalculationOperations:
 
     def test_derivative_computes_rate_of_change(self, client: sy.Synnax) -> None:
         """Should compute pointwise derivative in units per second."""
-        idx, data = _create_indexed_float32(client)
-        calc = client.channels.create(
+        data = create_stored(client, sy.DataType.FLOAT32)
+        calc = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {data.name}",
-            operations=[sy.channel.Operation(type="derivative")],
+            operations=[sy.calculation.DerivativeOperation()],
         )
         start = sy.Timestamp.now()
         with client.open_streamer(calc.key) as streamer:
-            with client.open_writer(start, [idx.key, data.key]) as writer:
+            with client.open_writer(start, [data.key]) as writer:
                 writer.write(
                     {
-                        idx.key: np.array(
+                        "time": np.array(
                             [
                                 start + 1 * sy.TimeSpan.SECOND,
                                 start + 2 * sy.TimeSpan.SECOND,
@@ -819,18 +849,19 @@ class TestCalculationOperations:
 
     def test_derivative_maintains_state_across_batches(self, client: sy.Synnax) -> None:
         """Should use previous batch state for derivative computation."""
-        idx, data = _create_indexed_float32(client)
-        calc = client.channels.create(
+        data = create_stored(client, sy.DataType.FLOAT32)
+        calc = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {data.name}",
-            operations=[sy.channel.Operation(type="derivative")],
+            operations=[sy.calculation.DerivativeOperation()],
         )
         start = sy.Timestamp.now()
         with client.open_streamer(calc.key) as streamer:
-            with client.open_writer(start, [idx.key, data.key]) as writer:
+            with client.open_writer(start, [data.key]) as writer:
                 writer.write(
                     {
-                        idx.key: np.array(
+                        "time": np.array(
                             [
                                 start + 1 * sy.TimeSpan.SECOND,
                                 start + 2 * sy.TimeSpan.SECOND,
@@ -845,7 +876,7 @@ class TestCalculationOperations:
 
                 writer.write(
                     {
-                        idx.key: np.array(
+                        "time": np.array(
                             [start + 4 * sy.TimeSpan.SECOND],
                             dtype=np.int64,
                         ),
@@ -860,18 +891,19 @@ class TestCalculationOperations:
 
     def test_derivative_negative_rate_of_change(self, client: sy.Synnax) -> None:
         """Should correctly compute negative derivatives for decreasing signals."""
-        idx, data = _create_indexed_float32(client)
-        calc = client.channels.create(
+        data = create_stored(client, sy.DataType.FLOAT32)
+        calc = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {data.name}",
-            operations=[sy.channel.Operation(type="derivative")],
+            operations=[sy.calculation.DerivativeOperation()],
         )
         start = sy.Timestamp.now()
         with client.open_streamer(calc.key) as streamer:
-            with client.open_writer(start, [idx.key, data.key]) as writer:
+            with client.open_writer(start, [data.key]) as writer:
                 writer.write(
                     {
-                        idx.key: np.array(
+                        "time": np.array(
                             [
                                 start + 1 * sy.TimeSpan.SECOND,
                                 start + 2 * sy.TimeSpan.SECOND,
@@ -904,104 +936,52 @@ class TestCalculationsAcrossDomains:
     def test_basic_calculation_across_two_domains(self, client: sy.Synnax) -> None:
         """Should correctly calculate values across two separate write domains
         with correct alignment for each domain."""
-        idx, data = _create_indexed_float32(client)
-        calc = client.channels.create(
+        data = create_stored(client, sy.DataType.FLOAT32)
+        calc = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {data.name} * 2",
         )
 
-        # First domain: write with auto-commit, then close
-        with client.open_writer(
-            1 * sy.TimeSpan.SECOND, [idx.key, data.key], enable_auto_commit=True
-        ) as w:
-            w.write(
-                {
-                    idx.key: np.array(
-                        [
-                            1 * sy.TimeSpan.SECOND,
-                            2 * sy.TimeSpan.SECOND,
-                            3 * sy.TimeSpan.SECOND,
-                        ],
-                        dtype=np.int64,
-                    ),
-                    data.key: np.array([1.0, 2.0, 3.0], dtype=np.float32),
-                }
-            )
+        _write_domain(client, 1, {data: [1.0, 2.0, 3.0]})
+        _write_domain(client, 6, {data: [6.0, 7.0, 8.0]})
+        calc_multi = _read_domains(client, calc, 2)
 
-        # Second domain: write with auto-commit, then close
-        with client.open_writer(
-            6 * sy.TimeSpan.SECOND, [idx.key, data.key], enable_auto_commit=True
-        ) as w:
-            w.write(
-                {
-                    idx.key: np.array(
-                        [
-                            6 * sy.TimeSpan.SECOND,
-                            7 * sy.TimeSpan.SECOND,
-                            8 * sy.TimeSpan.SECOND,
-                        ],
-                        dtype=np.int64,
-                    ),
-                    data.key: np.array([6.0, 7.0, 8.0], dtype=np.float32),
-                }
-            )
-
-        # Read calculated channel - should have data from both domains
-        res = client.read(sy.TimeRange.MAX, [calc.key, calc.index])
-
-        # Access the MultiSeries to check individual domain series
-        calc_multi = res[calc.key]
-        idx_multi = res[calc.index]
-
-        assert len(calc_multi.series) == 2
-        assert len(idx_multi.series) == 2
-
-        assert calc_multi.series[0].alignment.domain_index == 0
+        assert _domain(calc_multi, 0) == 0
         assert calc_multi.series[0].alignment.sample_index == 0
-        assert idx_multi.series[0].alignment.domain_index == 0
-        assert idx_multi.series[0].alignment.sample_index == 0
         assert np.allclose(
             calc_multi.series[0], np.array([2.0, 4.0, 6.0], dtype=np.float32)
         )
 
-        assert calc_multi.series[1].alignment.domain_index == 1
+        assert _domain(calc_multi, 1) == 1
         assert calc_multi.series[1].alignment.sample_index == 0
-        assert idx_multi.series[1].alignment.domain_index == 1
-        assert idx_multi.series[1].alignment.sample_index == 0
         assert np.allclose(
             calc_multi.series[1], np.array([12.0, 14.0, 16.0], dtype=np.float32)
         )
 
-        # Verify calc and index alignments match within each domain
-        assert calc_multi.series[0].alignment == idx_multi.series[0].alignment
-        assert calc_multi.series[1].alignment == idx_multi.series[1].alignment
-
     def test_nested_calculation_2_level_across_domains(self, client: sy.Synnax) -> None:
         """Should correctly handle 2-level nested calculations across domains
         with proper alignment preservation."""
-        idx, sensor = _create_indexed_float32(client)
+        sensor = create_stored(client, sy.DataType.FLOAT32)
         # B depends on sensor (concrete)
-        calc_b = client.channels.create(
+        calc_b = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor.name} * 2",
         )
         # C depends on B (calculated)
-        calc_c = client.channels.create(
+        calc_c = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {calc_b.name} + 10",
         )
 
-        _write_two_domains(client, idx, sensor)
+        _write_two_domains(client, sensor)
 
-        res = client.read(sy.TimeRange.MAX, [calc_c.key, calc_c.index])
-        calc_multi = res[calc_c.key]
-        idx_multi = res[calc_c.index]
-
-        assert len(calc_multi.series) == 2
-        assert len(idx_multi.series) == 2
+        calc_multi = _read_domains(client, calc_c, 2)
 
         # sensor = [1,2,3,4,5], calc_b = [2,4,6,8,10], calc_c = [12,14,16,18,20]
-        assert calc_multi.series[0].alignment.domain_index == 0
+        assert _domain(calc_multi, 0) == 0
         assert calc_multi.series[0].alignment.sample_index == 0
         assert np.allclose(
             calc_multi.series[0],
@@ -1009,51 +989,45 @@ class TestCalculationsAcrossDomains:
         )
 
         # sensor = [6,7,8,9,10], calc_b = [12,14,16,18,20], calc_c = [22,24,26,28,30]
-        assert calc_multi.series[1].alignment.domain_index == 1
+        assert _domain(calc_multi, 1) == 1
         assert calc_multi.series[1].alignment.sample_index == 0
         assert np.allclose(
             calc_multi.series[1],
             np.array([22.0, 24.0, 26.0, 28.0, 30.0], dtype=np.float32),
         )
 
-        # Verify calc and index alignments match
-        assert calc_multi.series[0].alignment == idx_multi.series[0].alignment
-        assert calc_multi.series[1].alignment == idx_multi.series[1].alignment
-
     def test_nested_calculation_3_level_across_domains(self, client: sy.Synnax) -> None:
         """Should correctly handle 3-level nested calculations across domains
         with proper alignment preservation."""
-        idx, sensor = _create_indexed_float32(client)
+        sensor = create_stored(client, sy.DataType.FLOAT32)
         # B depends on sensor (concrete)
-        calc_b = client.channels.create(
+        calc_b = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor.name} * 2",
         )
         # C depends on B (calculated)
-        calc_c = client.channels.create(
+        calc_c = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {calc_b.name} + 5",
         )
         # D depends on C (calculated)
-        calc_d = client.channels.create(
+        calc_d = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {calc_c.name} * 3",
         )
 
-        _write_two_domains(client, idx, sensor)
+        _write_two_domains(client, sensor)
 
-        res = client.read(sy.TimeRange.MAX, [calc_d.key, calc_d.index])
-        calc_multi = res[calc_d.key]
-        idx_multi = res[calc_d.index]
-
-        assert len(calc_multi.series) == 2
-        assert len(idx_multi.series) == 2
+        calc_multi = _read_domains(client, calc_d, 2)
 
         # sensor = [1,2,3,4,5]
         # calc_b = sensor * 2 = [2,4,6,8,10]
         # calc_c = calc_b + 5 = [7,9,11,13,15]
         # calc_d = calc_c * 3 = [21,27,33,39,45]
-        assert calc_multi.series[0].alignment.domain_index == 0
+        assert _domain(calc_multi, 0) == 0
         assert calc_multi.series[0].alignment.sample_index == 0
         assert np.allclose(
             calc_multi.series[0],
@@ -1064,16 +1038,12 @@ class TestCalculationsAcrossDomains:
         # calc_b = sensor * 2 = [12,14,16,18,20]
         # calc_c = calc_b + 5 = [17,19,21,23,25]
         # calc_d = calc_c * 3 = [51,57,63,69,75]
-        assert calc_multi.series[1].alignment.domain_index == 1
+        assert _domain(calc_multi, 1) == 1
         assert calc_multi.series[1].alignment.sample_index == 0
         assert np.allclose(
             calc_multi.series[1],
             np.array([51.0, 57.0, 63.0, 69.0, 75.0], dtype=np.float32),
         )
-
-        # Verify calc and index alignments match
-        assert calc_multi.series[0].alignment == idx_multi.series[0].alignment
-        assert calc_multi.series[1].alignment == idx_multi.series[1].alignment
 
     def test_diamond_dependency_across_domains(self, client: sy.Synnax) -> None:
         """Should correctly handle diamond dependency pattern across domains
@@ -1084,38 +1054,34 @@ class TestCalculationsAcrossDomains:
         C depends on sensor (A)
         D depends on sensor (A)
         """
-        idx, sensor = _create_indexed_float32(client)
+        sensor = create_stored(client, sy.DataType.FLOAT32)
         # C depends on sensor
-        calc_c = client.channels.create(
+        calc_c = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor.name} + 10",
         )
         # D also depends on sensor
-        calc_d = client.channels.create(
+        calc_d = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor.name} * 5",
         )
         # E depends on both C and D
-        calc_e = client.channels.create(
+        calc_e = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {calc_c.name} + {calc_d.name}",
         )
 
-        _write_two_domains(client, idx, sensor)
+        _write_two_domains(client, sensor)
 
-        res = client.read(sy.TimeRange.MAX, [calc_e.key, calc_e.index])
-        calc_multi = res[calc_e.key]
-        idx_multi = res[calc_e.index]
-
-        assert len(calc_multi.series) == 2
-        assert len(idx_multi.series) == 2
+        calc_multi = _read_domains(client, calc_e, 2)
 
         # sensor = [1,2,3,4,5]
         # calc_c = sensor + 10 = [11,12,13,14,15]
         # calc_d = sensor * 5 = [5,10,15,20,25]
         # calc_e = calc_c + calc_d = [16,22,28,34,40]
-        assert calc_multi.series[0].alignment.domain_index == 0
-        assert calc_multi.series[0].alignment.sample_index == 0
         assert np.allclose(
             calc_multi.series[0],
             np.array([16.0, 22.0, 28.0, 34.0, 40.0], dtype=np.float32),
@@ -1125,101 +1091,58 @@ class TestCalculationsAcrossDomains:
         # calc_c = sensor + 10 = [16,17,18,19,20]
         # calc_d = sensor * 5 = [30,35,40,45,50]
         # calc_e = calc_c + calc_d = [46,52,58,64,70]
-        # The diamond pattern can increment the domain index, so the test skips it.
-        assert calc_multi.series[1].alignment.sample_index == 0
         assert np.allclose(
             calc_multi.series[1],
             np.array([46.0, 52.0, 58.0, 64.0, 70.0], dtype=np.float32),
         )
-
-        # Verify calc and index alignments match within each domain
-        assert calc_multi.series[0].alignment == idx_multi.series[0].alignment
-        assert calc_multi.series[1].alignment == idx_multi.series[1].alignment
 
     def test_mixed_calculated_and_concrete_across_domains(
         self, client: sy.Synnax
     ) -> None:
         """Should correctly handle requesting both calculated and concrete channels
         with proper alignment for each."""
-        idx, sensor_1 = _create_indexed_float32(client)
-        sensor_2 = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx.key,
-        )
+        sensor_1 = create_stored(client, sy.DataType.FLOAT32)
+        sensor_2 = create_stored(client, sy.DataType.FLOAT32)
         # Calculated channel that depends on both sensors
-        calc_mixed = client.channels.create(
+        calc_mixed = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor_1.name} + {sensor_2.name}",
         )
         # Nested calculated channel
-        calc_nested = client.channels.create(
+        calc_nested = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {calc_mixed.name} * 2",
         )
 
-        # First domain
-        with client.open_writer(
-            1 * sy.TimeSpan.SECOND,
-            [idx.key, sensor_1.key, sensor_2.key],
-            enable_auto_commit=True,
-        ) as w:
-            w.write(
-                {
-                    idx.key: np.array(
-                        [
-                            1 * sy.TimeSpan.SECOND,
-                            2 * sy.TimeSpan.SECOND,
-                            3 * sy.TimeSpan.SECOND,
-                            4 * sy.TimeSpan.SECOND,
-                            5 * sy.TimeSpan.SECOND,
-                        ],
-                        dtype=np.int64,
-                    ),
-                    sensor_1.key: np.array([1.0, 2.0, 3.0, 4.0, 5.0], dtype=np.float32),
-                    sensor_2.key: np.array(
-                        [-2.0, -3.0, -4.0, -5.0, -6.0], dtype=np.float32
-                    ),
-                }
-            )
-
-        # Second domain
-        with client.open_writer(
-            6 * sy.TimeSpan.SECOND,
-            [idx.key, sensor_1.key, sensor_2.key],
-            enable_auto_commit=True,
-        ) as w:
-            w.write(
-                {
-                    idx.key: np.array(
-                        [
-                            6 * sy.TimeSpan.SECOND,
-                            7 * sy.TimeSpan.SECOND,
-                            8 * sy.TimeSpan.SECOND,
-                            9 * sy.TimeSpan.SECOND,
-                            10 * sy.TimeSpan.SECOND,
-                        ],
-                        dtype=np.int64,
-                    ),
-                    sensor_1.key: np.array(
-                        [6.0, 7.0, 8.0, 9.0, 10.0], dtype=np.float32
-                    ),
-                    sensor_2.key: np.array(
-                        [-3.0, -4.0, -5.0, -6.0, -7.0], dtype=np.float32
-                    ),
-                }
-            )
+        _write_domain(
+            client,
+            1,
+            {
+                sensor_1: [1.0, 2.0, 3.0, 4.0, 5.0],
+                sensor_2: [-2.0, -3.0, -4.0, -5.0, -6.0],
+            },
+        )
+        _write_domain(
+            client,
+            7,
+            {
+                sensor_1: [6.0, 7.0, 8.0, 9.0, 10.0],
+                sensor_2: [-3.0, -4.0, -5.0, -6.0, -7.0],
+            },
+        )
 
         # Read both concrete and calculated channels together
         res = client.read(
             sy.TimeRange.MAX,
-            [sensor_1.key, sensor_2.key, calc_nested.key, calc_nested.index],
+            [sensor_1.key, sensor_2.key, calc_nested.key],
         )
 
         s1_multi = res[sensor_1.key]
         s2_multi = res[sensor_2.key]
         calc_multi = res[calc_nested.key]
-        idx_multi = res[calc_nested.index]
+        idx_multi = res.time(calc_nested.key)
 
         # All should have 2 series (one per domain)
         assert len(s1_multi.series) == 2
@@ -1228,18 +1151,17 @@ class TestCalculationsAcrossDomains:
         assert len(idx_multi.series) == 2
 
         # Verify domain 0 alignments for concrete channels
-        assert s1_multi.series[0].alignment.domain_index == 0
-        assert s2_multi.series[0].alignment.domain_index == 0
-        # A calculation takes the alignment of its primary input, and calc_nested
-        # takes that of calc_mixed.
-        assert calc_multi.series[0].alignment.domain_index == 0
-        assert idx_multi.series[0].alignment.domain_index == 0
+        assert _domain(s1_multi, 0) == 0
+        assert _domain(s2_multi, 0) == 0
+        # A calculation of two inputs has a clock of its own, whose domains have no
+        # order, and calc_nested takes the alignments of calc_mixed.
+        assert _domain(calc_multi, 0) != _domain(calc_multi, 1)
+        assert calc_multi.series[0].alignment == idx_multi.series[0].alignment
+        assert calc_multi.series[1].alignment == idx_multi.series[1].alignment
 
         # Verify domain 1 alignments for concrete channels
-        assert s1_multi.series[1].alignment.domain_index == 1
-        assert s2_multi.series[1].alignment.domain_index == 1
-        assert calc_multi.series[1].alignment.domain_index == 1
-        assert idx_multi.series[1].alignment.domain_index == 1
+        assert _domain(s1_multi, 1) == 1
+        assert _domain(s2_multi, 1) == 1
 
         assert np.allclose(
             s1_multi.series[0], np.array([1.0, 2.0, 3.0, 4.0, 5.0], dtype=np.float32)
@@ -1272,19 +1194,20 @@ class TestCalculationsAcrossDomains:
     def test_three_domains_calculation(self, client: sy.Synnax) -> None:
         """Should correctly calculate values across three separate write domains
         with correct alignment for each."""
-        idx, data = _create_indexed_float32(client)
-        calc = client.channels.create(
+        data = create_stored(client, sy.DataType.FLOAT32)
+        calc = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {data.name} * 2",
         )
 
         # First domain
         with client.open_writer(
-            1 * sy.TimeSpan.SECOND, [idx.key, data.key], enable_auto_commit=True
+            1 * sy.TimeSpan.SECOND, data.key, enable_auto_commit=True
         ) as w:
             w.write(
                 {
-                    idx.key: np.array(
+                    "time": np.array(
                         [1 * sy.TimeSpan.SECOND, 2 * sy.TimeSpan.SECOND],
                         dtype=np.int64,
                     ),
@@ -1294,11 +1217,11 @@ class TestCalculationsAcrossDomains:
 
         # Second domain
         with client.open_writer(
-            5 * sy.TimeSpan.SECOND, [idx.key, data.key], enable_auto_commit=True
+            5 * sy.TimeSpan.SECOND, data.key, enable_auto_commit=True
         ) as w:
             w.write(
                 {
-                    idx.key: np.array(
+                    "time": np.array(
                         [5 * sy.TimeSpan.SECOND, 6 * sy.TimeSpan.SECOND],
                         dtype=np.int64,
                     ),
@@ -1308,11 +1231,11 @@ class TestCalculationsAcrossDomains:
 
         # Third domain
         with client.open_writer(
-            10 * sy.TimeSpan.SECOND, [idx.key, data.key], enable_auto_commit=True
+            10 * sy.TimeSpan.SECOND, data.key, enable_auto_commit=True
         ) as w:
             w.write(
                 {
-                    idx.key: np.array(
+                    "time": np.array(
                         [10 * sy.TimeSpan.SECOND, 11 * sy.TimeSpan.SECOND],
                         dtype=np.int64,
                     ),
@@ -1320,28 +1243,28 @@ class TestCalculationsAcrossDomains:
                 }
             )
 
-        res = client.read(sy.TimeRange.MAX, [calc.key, calc.index])
+        res = client.read(sy.TimeRange.MAX, [calc.key])
         calc_multi = res[calc.key]
-        idx_multi = res[calc.index]
+        idx_multi = res.time(calc.key)
 
         # Should have 3 series (one per domain)
         assert len(calc_multi.series) == 3
         assert len(idx_multi.series) == 3
 
         # Verify domain 0
-        assert calc_multi.series[0].alignment.domain_index == 0
+        assert _domain(calc_multi, 0) == 0
         assert calc_multi.series[0].alignment.sample_index == 0
         assert np.allclose(calc_multi.series[0], np.array([2.0, 4.0], dtype=np.float32))
 
         # Verify domain 1
-        assert calc_multi.series[1].alignment.domain_index == 1
+        assert _domain(calc_multi, 1) == 1
         assert calc_multi.series[1].alignment.sample_index == 0
         assert np.allclose(
             calc_multi.series[1], np.array([10.0, 12.0], dtype=np.float32)
         )
 
         # Verify domain 2
-        assert calc_multi.series[2].alignment.domain_index == 2
+        assert _domain(calc_multi, 2) == 2
         assert calc_multi.series[2].alignment.sample_index == 0
         assert np.allclose(
             calc_multi.series[2], np.array([20.0, 22.0], dtype=np.float32)
@@ -1354,19 +1277,20 @@ class TestCalculationsAcrossDomains:
     def test_calculation_with_gap_between_domains(self, client: sy.Synnax) -> None:
         """Should correctly handle calculations when there's a large gap between domains
         while preserving proper alignment."""
-        idx, data = _create_indexed_float32(client)
-        calc = client.channels.create(
+        data = create_stored(client, sy.DataType.FLOAT32)
+        calc = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {data.name} + 100",
         )
 
         # First domain at t=1s
         with client.open_writer(
-            1 * sy.TimeSpan.SECOND, [idx.key, data.key], enable_auto_commit=True
+            1 * sy.TimeSpan.SECOND, data.key, enable_auto_commit=True
         ) as w:
             w.write(
                 {
-                    idx.key: np.array(
+                    "time": np.array(
                         [
                             1 * sy.TimeSpan.SECOND,
                             2 * sy.TimeSpan.SECOND,
@@ -1380,11 +1304,11 @@ class TestCalculationsAcrossDomains:
 
         # Second domain at t=1000s (large gap)
         with client.open_writer(
-            1000 * sy.TimeSpan.SECOND, [idx.key, data.key], enable_auto_commit=True
+            1000 * sy.TimeSpan.SECOND, data.key, enable_auto_commit=True
         ) as w:
             w.write(
                 {
-                    idx.key: np.array(
+                    "time": np.array(
                         [
                             1000 * sy.TimeSpan.SECOND,
                             1001 * sy.TimeSpan.SECOND,
@@ -1396,22 +1320,22 @@ class TestCalculationsAcrossDomains:
                 }
             )
 
-        res = client.read(sy.TimeRange.MAX, [calc.key, calc.index])
+        res = client.read(sy.TimeRange.MAX, [calc.key])
         calc_multi = res[calc.key]
-        idx_multi = res[calc.index]
+        idx_multi = res.time(calc.key)
 
         # Should have 2 series despite the large gap
         assert len(calc_multi.series) == 2
         assert len(idx_multi.series) == 2
 
         # Verify domain 0
-        assert calc_multi.series[0].alignment.domain_index == 0
+        assert _domain(calc_multi, 0) == 0
         assert np.allclose(
             calc_multi.series[0], np.array([101.0, 102.0, 103.0], dtype=np.float32)
         )
 
         # Verify domain 1
-        assert calc_multi.series[1].alignment.domain_index == 1
+        assert _domain(calc_multi, 1) == 1
         assert np.allclose(
             calc_multi.series[1],
             np.array([1100.0, 1101.0, 1102.0], dtype=np.float32),
@@ -1422,28 +1346,31 @@ class TestCalculationsAcrossDomains:
     ) -> None:
         """Should correctly handle multiple calculations depending on the same source
         with consistent alignments across all calculated channels."""
-        idx, sensor = _create_indexed_float32(client)
+        sensor = create_stored(client, sy.DataType.FLOAT32)
         # Multiple calculations on the same source
-        calc_double = client.channels.create(
+        calc_double = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor.name} * 2",
         )
-        calc_square = client.channels.create(
+        calc_square = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor.name} * {sensor.name}",
         )
-        calc_plus_ten = client.channels.create(
+        calc_plus_ten = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor.name} + 10",
         )
 
         # First domain
         with client.open_writer(
-            1 * sy.TimeSpan.SECOND, [idx.key, sensor.key], enable_auto_commit=True
+            1 * sy.TimeSpan.SECOND, sensor.key, enable_auto_commit=True
         ) as w:
             w.write(
                 {
-                    idx.key: np.array(
+                    "time": np.array(
                         [1 * sy.TimeSpan.SECOND, 2 * sy.TimeSpan.SECOND],
                         dtype=np.int64,
                     ),
@@ -1453,11 +1380,11 @@ class TestCalculationsAcrossDomains:
 
         # Second domain
         with client.open_writer(
-            5 * sy.TimeSpan.SECOND, [idx.key, sensor.key], enable_auto_commit=True
+            5 * sy.TimeSpan.SECOND, sensor.key, enable_auto_commit=True
         ) as w:
             w.write(
                 {
-                    idx.key: np.array(
+                    "time": np.array(
                         [5 * sy.TimeSpan.SECOND, 6 * sy.TimeSpan.SECOND],
                         dtype=np.int64,
                     ),
@@ -1480,9 +1407,9 @@ class TestCalculationsAcrossDomains:
 
         # Verify all have consistent domain alignments
         for i in range(2):
-            assert double_multi.series[i].alignment.domain_index == i
-            assert square_multi.series[i].alignment.domain_index == i
-            assert plus_ten_multi.series[i].alignment.domain_index == i
+            assert _domain(double_multi, i) == i
+            assert _domain(square_multi, i) == i
+            assert _domain(plus_ten_multi, i) == i
 
         # Verify calc_double: sensor * 2
         assert np.allclose(
@@ -1513,8 +1440,9 @@ class TestCalculationsAcrossDomains:
     ) -> None:
         """Should correctly handle conditional calculations across domains
         with proper alignment."""
-        idx, data = _create_indexed_float32(client)
-        calc = client.channels.create(
+        data = create_stored(client, sy.DataType.FLOAT32)
+        calc = _create_calculated(
+            client,
             name=random_name(),
             expression=f"""
             if ({data.name} > 5) {{
@@ -1527,11 +1455,11 @@ class TestCalculationsAcrossDomains:
 
         # First domain: values below threshold
         with client.open_writer(
-            1 * sy.TimeSpan.SECOND, [idx.key, data.key], enable_auto_commit=True
+            1 * sy.TimeSpan.SECOND, data.key, enable_auto_commit=True
         ) as w:
             w.write(
                 {
-                    idx.key: np.array(
+                    "time": np.array(
                         [1 * sy.TimeSpan.SECOND, 2 * sy.TimeSpan.SECOND],
                         dtype=np.int64,
                     ),
@@ -1541,11 +1469,11 @@ class TestCalculationsAcrossDomains:
 
         # Second domain: values above threshold
         with client.open_writer(
-            5 * sy.TimeSpan.SECOND, [idx.key, data.key], enable_auto_commit=True
+            5 * sy.TimeSpan.SECOND, data.key, enable_auto_commit=True
         ) as w:
             w.write(
                 {
-                    idx.key: np.array(
+                    "time": np.array(
                         [5 * sy.TimeSpan.SECOND, 6 * sy.TimeSpan.SECOND],
                         dtype=np.int64,
                     ),
@@ -1555,11 +1483,11 @@ class TestCalculationsAcrossDomains:
 
         # Third domain: mixed values
         with client.open_writer(
-            10 * sy.TimeSpan.SECOND, [idx.key, data.key], enable_auto_commit=True
+            10 * sy.TimeSpan.SECOND, data.key, enable_auto_commit=True
         ) as w:
             w.write(
                 {
-                    idx.key: np.array(
+                    "time": np.array(
                         [10 * sy.TimeSpan.SECOND, 11 * sy.TimeSpan.SECOND],
                         dtype=np.int64,
                     ),
@@ -1567,17 +1495,17 @@ class TestCalculationsAcrossDomains:
                 }
             )
 
-        res = client.read(sy.TimeRange.MAX, [calc.key, calc.index])
+        res = client.read(sy.TimeRange.MAX, [calc.key])
         calc_multi = res[calc.key]
-        idx_multi = res[calc.index]
+        idx_multi = res.time(calc.key)
 
         # Should have 3 series
         assert len(calc_multi.series) == 3
         assert len(idx_multi.series) == 3
 
-        assert calc_multi.series[0].alignment.domain_index == 0
-        assert calc_multi.series[1].alignment.domain_index == 1
-        assert calc_multi.series[2].alignment.domain_index == 2
+        assert _domain(calc_multi, 0) == 0
+        assert _domain(calc_multi, 1) == 1
+        assert _domain(calc_multi, 2) == 2
 
         # Domain 0: [3, 4] -> [0, 0]
         assert np.allclose(calc_multi.series[0], np.array([0.0, 0.0], dtype=np.float32))
@@ -1597,13 +1525,10 @@ class TestCalculationsAcrossDomains:
     ) -> None:
         """Should handle calculations with two source channels written together
         across domains with proper alignment - reading ONLY calculated channels."""
-        idx, sensor_a = _create_indexed_float32(client)
-        sensor_b = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx.key,
-        )
-        calc = client.channels.create(
+        sensor_a = create_stored(client, sy.DataType.FLOAT32)
+        sensor_b = create_stored(client, sy.DataType.FLOAT32)
+        calc = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {sensor_a.name} + {sensor_b.name}",
         )
@@ -1611,12 +1536,12 @@ class TestCalculationsAcrossDomains:
         # First domain
         with client.open_writer(
             1 * sy.TimeSpan.SECOND,
-            [idx.key, sensor_a.key, sensor_b.key],
+            [sensor_a.key, sensor_b.key],
             enable_auto_commit=True,
         ) as w:
             w.write(
                 {
-                    idx.key: np.array(
+                    "time": np.array(
                         [
                             1 * sy.TimeSpan.SECOND,
                             2 * sy.TimeSpan.SECOND,
@@ -1633,12 +1558,12 @@ class TestCalculationsAcrossDomains:
         # Second domain
         with client.open_writer(
             10 * sy.TimeSpan.SECOND,
-            [idx.key, sensor_a.key, sensor_b.key],
+            [sensor_a.key, sensor_b.key],
             enable_auto_commit=True,
         ) as w:
             w.write(
                 {
-                    idx.key: np.array(
+                    "time": np.array(
                         [
                             10 * sy.TimeSpan.SECOND,
                             11 * sy.TimeSpan.SECOND,
@@ -1652,18 +1577,16 @@ class TestCalculationsAcrossDomains:
                 }
             )
 
-        res = client.read(sy.TimeRange.MAX, [calc.key, calc.index])
+        res = client.read(sy.TimeRange.MAX, [calc.key])
         calc_multi = res[calc.key]
-        idx_multi = res[calc.index]
+        idx_multi = res.time(calc.key)
 
         assert len(calc_multi.series) == 2
         assert len(idx_multi.series) == 2
 
-        # A calculation takes the alignment of its primary input.
-        assert calc_multi.series[0].alignment.domain_index == 0
-        assert calc_multi.series[0].alignment.sample_index == 0
-        assert calc_multi.series[1].alignment.domain_index == 1
-        assert calc_multi.series[1].alignment.sample_index == 0
+        # A calculation of two inputs has a clock of its own, whose domains have no
+        # order.
+        assert _domain(calc_multi, 0) != _domain(calc_multi, 1)
 
         # Domain 0: [1,2,3,4] + [10,10,10,10] = [11,12,13,14]
         assert np.allclose(
@@ -1700,113 +1623,53 @@ class TestStatOperationsAlignment:
         expected: tuple[float, float],
     ) -> None:
         """Should correctly calculate the operation with proper alignment per domain."""
-        idx, data = _create_indexed_float32(client)
-        calc = client.channels.create(
+        data = create_stored(client, sy.DataType.FLOAT32)
+        calc = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {data.name}",
-            operations=[sy.channel.Operation(type=op)],
+            operations=[_WINDOWED[op]()],
         )
 
-        for first, values in ((1, domain_one), (6, domain_two)):
-            with client.open_writer(
-                first * sy.TimeSpan.SECOND, [idx.key, data.key], enable_auto_commit=True
-            ) as w:
-                w.write(
-                    {
-                        idx.key: np.array(
-                            [(first + i) * sy.TimeSpan.SECOND for i in range(3)],
-                            dtype=np.int64,
-                        ),
-                        data.key: np.array(values, dtype=np.float32),
-                    }
-                )
-
-        res = client.read(sy.TimeRange.MAX, [calc.key, calc.index])
-        calc_multi = res[calc.key]
-        idx_multi = res[calc.index]
-
-        assert len(calc_multi.series) == 2
-        assert len(idx_multi.series) == 2
+        _write_domain(client, 1, {data: domain_one})
+        _write_domain(client, 6, {data: domain_two})
+        calc_multi = _read_domains(client, calc, 2)
 
         # Each output takes the alignment of the last source sample it folds.
         for domain in (0, 1):
-            assert calc_multi.series[domain].alignment.domain_index == domain
+            assert _domain(calc_multi, domain) == domain
             assert calc_multi.series[domain].alignment.sample_index == 2
-            assert idx_multi.series[domain].alignment.domain_index == domain
             assert calc_multi.series[domain][0] == pytest.approx(expected[domain])
-            assert (
-                calc_multi.series[domain].alignment
-                == idx_multi.series[domain].alignment
-            )
 
-    def test_literal_minus_f32_should_succeed(self, client: sy.Synnax) -> None:
-        """Regression: literal on left side of f32 channel should coerce to f32.
+    @pytest.mark.parametrize(
+        "expression", ["1000 - {}", "1000.0 / {}"], ids=["int_minus", "float_div"]
+    )
+    def test_literal_and_f32_should_succeed(
+        self, client: sy.Synnax, expression: str
+    ) -> None:
+        """Regression: a literal on the left side of an f32 channel should coerce to
+        f32.
 
-        Previously, `1000 - f32_channel` would create successfully but fail on
-        read because the analyzer inferred the return type from the literal (i64)
-        instead of the channel (f32). Now the literal correctly coerces.
+        Previously, such an expression would create successfully but fail on read,
+        because the analyzer inferred the return type from the literal instead of the
+        channel. Now the literal coerces.
         """
-        ts = client.channels.create(
+        src = create_stored(client, sy.DataType.FLOAT32)
+        calc = _create_calculated(
+            client,
             name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        src = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=ts.key,
-                data_type=sy.DataType.FLOAT32,
-            ),
-        )
-        calc = client.channels.create(
-            name=random_name(),
-            expression=f"return 1000 - {src.name}",
+            expression=f"return {expression.format(src.name)}",
         )
         client.write(
             1 * sy.TimeSpan.SECOND,
             {
-                ts.key: seconds_linspace(1, count=2),
+                "time": seconds_linspace(1, count=2),
                 src.key: [10.0, 20.0],
             },
         )
         res = client.read(
             tr=sy.TimeRange.MAX,
-            channels=[calc.key, calc.index],
-        )
-        assert len(res[calc.key]) == 2
-
-    def test_float_literal_div_f32_should_succeed(self, client: sy.Synnax) -> None:
-        """Regression: float literal on left side of f32 channel should coerce.
-
-        Previously, `1000.0 / f32_channel` would create successfully but fail
-        on read due to return type mismatch. Now the literal coerces to f32.
-        """
-        ts = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        src = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=ts.key,
-                data_type=sy.DataType.FLOAT32,
-            ),
-        )
-        calc = client.channels.create(
-            name=random_name(),
-            expression=f"return 1000.0 / {src.name}",
-        )
-        client.write(
-            1 * sy.TimeSpan.SECOND,
-            {
-                ts.key: seconds_linspace(1, count=2),
-                src.key: [10.0, 20.0],
-            },
-        )
-        res = client.read(
-            tr=sy.TimeRange.MAX,
-            channels=[calc.key, calc.index],
+            channels=[calc.key],
         )
         assert len(res[calc.key]) == 2
 
@@ -1819,27 +1682,11 @@ class TestStatOperationsAlignment:
         the literal's FloatConstraint individually accepted both f32 and f64.
         Now the analyzer correctly rejects the f32/f64 mismatch at creation time.
         """
-        ts = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        f32_ch = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=ts.key,
-                data_type=sy.DataType.FLOAT32,
-            ),
-        )
-        f64_ch = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=ts.key,
-                data_type=sy.DataType.FLOAT64,
-            ),
-        )
+        f32_ch = create_stored(client, sy.DataType.FLOAT32)
+        f64_ch = create_stored(client, sy.DataType.FLOAT64)
         with pytest.raises(Exception, match="type mismatch"):
-            client.channels.create(
+            _create_calculated(
+                client,
                 name=random_name(),
                 expression=f"return 1000.0 - {f32_ch.name} + {f64_ch.name}",
             )
@@ -1849,7 +1696,7 @@ class TestStatOperationsAlignment:
 @pytest.mark.calculations
 class TestCalcChannelStress:
     """Stress test: deep calc chains, multi-domain writes, writer/streamer lifecycle
-    chaos, cross-index references, and full numerical verification."""
+    chaos, cross-timeline references, and full numerical verification."""
 
     def test_deep_chain_multi_domain_writer_streamer_chaos(
         self, client: sy.Synnax
@@ -1857,94 +1704,87 @@ class TestCalcChannelStress:
         S = sy.TimeSpan.SECOND
 
         # ── TOPOLOGY ──────────────────────────────────────────────────────
-        # Two independent index channels to test cross-index behavior
-        ts_a = client.channels.create(
-            name=random_name(), is_index=True, data_type=sy.DataType.TIMESTAMP
-        )
-        ts_b = client.channels.create(
-            name=random_name(), is_index=True, data_type=sy.DataType.TIMESTAMP
-        )
+        # Source channels on timeline A (f32)
+        alpha = create_stored(client, sy.DataType.FLOAT32)
+        beta = create_stored(client, sy.DataType.FLOAT32)
 
-        # Source channels on index A (f32)
-        alpha = client.channels.create(
-            sy.Channel(
-                name=random_name(), index=ts_a.key, data_type=sy.DataType.FLOAT32
-            )
-        )
-        beta = client.channels.create(
-            sy.Channel(
-                name=random_name(), index=ts_a.key, data_type=sy.DataType.FLOAT32
-            )
-        )
-
-        # Source channel on index B (f32) - separate timeline
-        gamma = client.channels.create(
-            sy.Channel(
-                name=random_name(), index=ts_b.key, data_type=sy.DataType.FLOAT32
-            )
-        )
+        # Source channel on timeline B (f32)
+        gamma = create_stored(client, sy.DataType.FLOAT32)
 
         # ── CALC CHAIN (4 levels deep) ────────────────────────────────────
         # Level 1: direct operations on source channels
-        c_offset = client.channels.create(
+        c_offset = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {alpha.name} + 10",
         )
-        c_lit_left = client.channels.create(
+        c_lit_left = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return 1000 - {alpha.name}",
         )
-        c_scaled = client.channels.create(
+        c_scaled = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return 2.5 * {alpha.name}",
         )
-        c_product = client.channels.create(
+        c_product = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {alpha.name} * {beta.name}",
         )
-        c_power = client.channels.create(
+        c_power = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {alpha.name} ^ 2",
         )
-        c_temp_conv = client.channels.create(
+        c_temp_conv = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return ({alpha.name} - 32) * 5 / 9",
         )
-        c_inverse = client.channels.create(
+        c_inverse = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return 10000.0 / {alpha.name}",
         )
 
         # Calc on the separate index B
-        c_gamma_offset = client.channels.create(
+        c_gamma_offset = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {gamma.name} * 3 + 7",
         )
 
         # Level 2: calcs referencing calcs
-        c_chain2 = client.channels.create(
+        c_chain2 = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {c_offset.name} * 3",
         )
-        c_combo2 = client.channels.create(
+        c_combo2 = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {c_scaled.name} + {c_product.name}",
         )
 
         # Level 3: deeper chain
-        c_deep3 = client.channels.create(
+        c_deep3 = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {c_chain2.name} - {c_lit_left.name}",
         )
 
         # Level 4: deepest - references L3 and L1
-        c_mega4 = client.channels.create(
+        c_mega4 = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return ({c_deep3.name} + {c_inverse.name}) / 10",
         )
 
-        # Calc referencing the L2 gamma calc (on index B)
-        c_gamma_chain = client.channels.create(
+        # Calc referencing the L2 gamma calc (on timeline B)
+        c_gamma_chain = _create_calculated(
+            client,
             name=random_name(),
             expression=f"return {c_gamma_offset.name} ^ 2",
         )
@@ -2020,27 +1860,25 @@ class TestCalcChannelStress:
         all_b_calc_keys = [c_gamma_offset.key, c_gamma_chain.key]
 
         # ── PHASE 1: Multi-domain writes, full read verification ──────────
-        # Domain 1: 3 samples on index A
+        # Domain 1: 3 samples on timeline A
         a1, b1 = [10.0, 20.0, 50.0], [2.0, 4.0, 1.0]
         with client.open_writer(
-            1 * S, [ts_a.key, alpha.key, beta.key], enable_auto_commit=True
+            1 * S, [alpha.key, beta.key], enable_auto_commit=True
         ) as w:
             w.write(
                 {
-                    ts_a.key: seconds_linspace(1, count=3),
+                    "time": seconds_linspace(1, count=3),
                     alpha.key: a1,
                     beta.key: b1,
                 }
             )
 
-        # Domain 1 on index B: 2 samples (different count than A)
+        # Domain 1 on timeline B: 2 samples (different count than A)
         g1 = [5.0, 15.0]
-        with client.open_writer(
-            1 * S, [ts_b.key, gamma.key], enable_auto_commit=True
-        ) as w:
+        with client.open_writer(1 * S, gamma.key, enable_auto_commit=True) as w:
             w.write(
                 {
-                    ts_b.key: seconds_linspace(1, count=2),
+                    "time": seconds_linspace(1, count=2),
                     gamma.key: g1,
                 }
             )
@@ -2052,27 +1890,25 @@ class TestCalcChannelStress:
         res_b = client.read(sy.TimeRange.MAX, all_b_calc_keys)
         verify_read(res_b, expect_b(g1), "phase1-domain1-B")
 
-        # Domain 2 on index A: 4 samples (different batch size)
+        # Domain 2 on timeline A: 4 samples (different batch size)
         a2, b2 = [100.0, 5.0, 25.0, 40.0], [3.0, 5.0, 2.0, 3.0]
         with client.open_writer(
-            10 * S, [ts_a.key, alpha.key, beta.key], enable_auto_commit=True
+            10 * S, [alpha.key, beta.key], enable_auto_commit=True
         ) as w:
             w.write(
                 {
-                    ts_a.key: seconds_linspace(10, count=4),
+                    "time": seconds_linspace(10, count=4),
                     alpha.key: a2,
                     beta.key: b2,
                 }
             )
 
-        # Domain 2 on index B: 5 samples (more than A domain 2)
+        # Domain 2 on timeline B: 5 samples (more than A domain 2)
         g2 = [1.0, 100.0, 50.0, 8.0, 200.0]
-        with client.open_writer(
-            10 * S, [ts_b.key, gamma.key], enable_auto_commit=True
-        ) as w:
+        with client.open_writer(10 * S, gamma.key, enable_auto_commit=True) as w:
             w.write(
                 {
-                    ts_b.key: seconds_linspace(10, count=5),
+                    "time": seconds_linspace(10, count=5),
                     gamma.key: g2,
                 }
             )
@@ -2089,16 +1925,16 @@ class TestCalcChannelStress:
         # ── PHASE 2: Streaming with writer lifecycle chaos ────────────────
         # Open streamer on ALL calc channels (both indexes)
         with client.open_streamer(all_a_calc_keys) as streamer_a:
-            # Write domain 3 on index A with a fresh writer
+            # Write domain 3 on timeline A with a fresh writer
             a3, b3 = [8.0, 15.0], [4.0, 1.0]
             with client.open_writer(
                 20 * S,
-                [ts_a.key, alpha.key, beta.key],
+                [alpha.key, beta.key],
                 enable_auto_commit=True,
             ) as w:
                 w.write(
                     {
-                        ts_a.key: seconds_linspace(20, count=2),
+                        "time": seconds_linspace(20, count=2),
                         alpha.key: a3,
                         beta.key: b3,
                     }
@@ -2112,12 +1948,12 @@ class TestCalcChannelStress:
             a4, b4 = [200.0, 7.0, 33.0], [2.0, 8.0, 4.0]
             with client.open_writer(
                 30 * S,
-                [ts_a.key, alpha.key, beta.key],
+                [alpha.key, beta.key],
                 enable_auto_commit=True,
             ) as w:
                 w.write(
                     {
-                        ts_a.key: seconds_linspace(30, count=3),
+                        "time": seconds_linspace(30, count=3),
                         alpha.key: a4,
                         beta.key: b4,
                     }
@@ -2133,12 +1969,12 @@ class TestCalcChannelStress:
                 t = (40 + i * 10) * S
                 with client.open_writer(
                     t,
-                    [ts_a.key, alpha.key, beta.key],
+                    [alpha.key, beta.key],
                     enable_auto_commit=True,
                 ) as w:
                     w.write(
                         {
-                            ts_a.key: [sy.Timestamp(t)],
+                            "time": [sy.Timestamp(t)],
                             alpha.key: [av],
                             beta.key: [bv],
                         }
@@ -2155,13 +1991,13 @@ class TestCalcChannelStress:
             a5, b5 = [11.0, 22.0], [3.0, 6.0]
             with client.open_writer(
                 70 * S,
-                [ts_a.key, alpha.key, beta.key],
+                [alpha.key, beta.key],
                 enable_auto_commit=True,
             ) as w:
                 # Write in two separate batches within the same writer
                 w.write(
                     {
-                        ts_a.key: [sy.Timestamp(70 * S)],
+                        "time": [sy.Timestamp(70 * S)],
                         alpha.key: [a5[0]],
                         beta.key: [b5[0]],
                     }
@@ -2171,7 +2007,7 @@ class TestCalcChannelStress:
 
                 w.write(
                     {
-                        ts_a.key: [sy.Timestamp(71 * S)],
+                        "time": [sy.Timestamp(71 * S)],
                         alpha.key: [a5[1]],
                         beta.key: [b5[1]],
                     }
@@ -2187,12 +2023,12 @@ class TestCalcChannelStress:
                 g3 = [77.0]
                 with client.open_writer(
                     80 * S,
-                    [ts_a.key, alpha.key, beta.key],
+                    [alpha.key, beta.key],
                     enable_auto_commit=True,
                 ) as wa:
                     wa.write(
                         {
-                            ts_a.key: [sy.Timestamp(80 * S)],
+                            "time": [sy.Timestamp(80 * S)],
                             alpha.key: a6,
                             beta.key: b6,
                         }
@@ -2200,12 +2036,12 @@ class TestCalcChannelStress:
 
                 with client.open_writer(
                     80 * S,
-                    [ts_b.key, gamma.key],
+                    [gamma.key],
                     enable_auto_commit=True,
                 ) as wb:
                     wb.write(
                         {
-                            ts_b.key: [sy.Timestamp(80 * S)],
+                            "time": [sy.Timestamp(80 * S)],
                             gamma.key: g3,
                         }
                     )

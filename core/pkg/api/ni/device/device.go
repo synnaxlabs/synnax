@@ -181,9 +181,7 @@ func (s *Service) Retrieve(
 	return res, nil
 }
 
-// DispatchRequest carries an action sequence to apply to one device. DispatchKey is a
-// client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one device.
 type DispatchRequest = actions.DispatchRequest[device.Key, device.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as

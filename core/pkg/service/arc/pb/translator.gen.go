@@ -388,24 +388,35 @@ func CalculationToPB(r arc.Calculation) (*Calculation, error) {
 		return nil, err
 	}
 	pb := &Calculation{
-		Channel: uint32(r.Channel),
-		Program: programVal,
+		Channel:    uint32(r.Channel),
+		Primary:    uint32(r.Primary),
+		Cumulative: r.Cumulative,
+		Program:    programVal,
 	}
 	return pb, nil
 }
 
 // CalculationFromPB converts Calculation to Calculation.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func CalculationFromPB(pb *Calculation) (arc.Calculation, error) {
 	var r arc.Calculation
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
-	r.Program, err = programpb.ProgramFromPB(pb.Program)
-	if err != nil {
-		return arc.Calculation{}, err
+	if pb.Program != nil {
+		r.Program, err = programpb.ProgramFromPB(pb.Program)
+		if err != nil {
+			return arc.Calculation{}, err
+		}
 	}
 	r.Channel = channel.Key(pb.Channel)
+	r.Primary = channel.Key(pb.Primary)
+	r.Cumulative = pb.Cumulative
+	defaults.FillGroups(&r)
 	return r, nil
 }
 
@@ -559,13 +570,8 @@ func AutomationArcToPB(r arc.AutomationArc) (*ArcAutomationPayload, error) {
 	if err != nil {
 		return nil, err
 	}
-	calculationsVal, err := CalculationsToPB(r.Calculations)
-	if err != nil {
-		return nil, err
-	}
 	pb := &ArcAutomationPayload{
-		Changes:      changesVal,
-		Calculations: calculationsVal,
+		Changes: changesVal,
 	}
 	if r.Program != nil {
 		var err error
@@ -585,10 +591,6 @@ func AutomationArcFromPB(pb *ArcAutomationPayload) (arc.AutomationArc, error) {
 	}
 	var err error
 	r.Changes, err = ChangesFromPB(pb.Changes)
-	if err != nil {
-		return arc.AutomationArc{}, err
-	}
-	r.Calculations, err = CalculationsFromPB(pb.Calculations)
 	if err != nil {
 		return arc.AutomationArc{}, err
 	}

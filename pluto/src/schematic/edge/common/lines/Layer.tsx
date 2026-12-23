@@ -9,8 +9,9 @@
 
 import "@/schematic/edge/common/lines/Lines.css";
 
+import type { schematic } from "@synnaxlabs/client";
 import { useMemoEach } from "@synnaxlabs/lyra/memo";
-import { color } from "@synnaxlabs/x";
+import type { color } from "@synnaxlabs/x";
 import { EdgeLabelRenderer, type EdgesStore, useEdgesStore } from "@xyflow/react";
 import { type ReactElement, useId, useSyncExternalStore } from "react";
 
@@ -18,26 +19,35 @@ import { Color } from "@/color";
 import { CSS } from "@/css";
 import { useStore } from "@/schematic/edge/common/lines/context";
 import { fittings } from "@/schematic/edge/common/lines/fittings";
+import { Live } from "@/schematic/edge/common/lines/flow/Live";
+import { offsets } from "@/schematic/edge/common/lines/flow/offsets";
 import { joints } from "@/schematic/edge/common/lines/joints";
 import {
   cornerRadius,
   type Line,
   tubeWidth,
 } from "@/schematic/edge/common/lines/layout";
-import { END, INK, Signal, TEXT } from "@/schematic/edge/common/lines/signal";
+import {
+  clearOf,
+  INK,
+  penWidth,
+  Signal,
+  TEXT,
+  TubeMarks,
+} from "@/schematic/edge/common/lines/signal";
 import { DRAFT } from "@/schematic/edge/common/lines/store";
 import { Strokes } from "@/schematic/edge/common/lines/strokes";
 import type { walls } from "@/schematic/edge/common/lines/walls";
 import type { Pen } from "@/schematic/edge/common/pen";
 import { type Draw, tubular } from "@/schematic/edge/spec";
+import { Flow } from "@/schematic/flow";
+import { Lens } from "@/schematic/lens";
 import { Part } from "@/schematic/node/common/part";
 import { GroupBox } from "@/schematic/node/groupBox";
+import { bind } from "@/schematic/node/symbol/bind";
 import { Tube } from "@/schematic/tube";
 
 const { WALL } = Tube;
-
-/** TINT is the opacity of the medium's color inside a tube. */
-const TINT = 0.28;
 
 /** HALO is how far a selected line's halo reaches past each side of the line. */
 const HALO = 3;
@@ -47,12 +57,6 @@ const RIB = 4;
 
 /** RIB_STRENGTH is the opacity of a hose's ribs. */
 const RIB_STRENGTH = 0.6;
-
-/** clearOf returns how far from an end a hose's ribs start, clear of the part of a
- * bend that the end draws or leaves to another line, the bore of a main, and the end's
- * own taper. */
-const clearOf = (end?: joints.End): number =>
-  Math.max(END, end?.bend?.radius ?? 0, end?.stop ?? 0, end?.reach ?? 0);
 
 const selectSelected = (s: EdgesStore): string =>
   s.edges
@@ -66,9 +70,13 @@ interface Look {
   stroke: string;
   /** label is the color of the line's label. */
   label: string;
+  /** faded is whether the colors are faded. */
+  faded: boolean;
 }
 
-interface Passes {
+type Passes = {
+  wet: ReactElement[];
+  flow: ReactElement[];
   jackets: ReactElement[];
   linings: ReactElement[];
   walls: ReactElement[];
@@ -78,9 +86,11 @@ interface Passes {
   paths: ReactElement[];
   /** over holds what draws over every line, such as the fittings at their ends. */
   over: ReactElement[];
-}
+};
 
 const newPasses = (): Passes => ({
+  wet: [],
+  flow: [],
   jackets: [],
   linings: [],
   walls: [],
@@ -92,24 +102,28 @@ const newPasses = (): Passes => ({
 });
 
 export interface LayerProps {
+  edges?: schematic.Edge[];
   /** drawOf returns how to draw a line of each edge variant. */
   drawOf: (variant: string) => Draw;
 }
 
 /** Layer draws the lines of the schematic's store under its symbols. */
-export const Layer = ({ drawOf }: LayerProps): ReactElement => {
+export const Layer = ({ drawOf, edges }: LayerProps): ReactElement => {
   const store = useStore("Lines.Layer");
-  const lines = useSyncExternalStore(store.subscribe, store.get);
+  const lines = useSyncExternalStore(store.subscribe, store.drawn);
   const draft = useSyncExternalStore(store.subscribeInput, store.draft);
   const guides = useSyncExternalStore(store.subscribeGuides, store.guides);
   const selected = useEdgesStore(selectSelected);
+  const faded = Lens.useFadedKeys(lines.map(({ key }) => key));
   return (
     <EdgeLabelRenderer>
       <svg className={CSS.B("lines")}>
         <Drawing
           lines={lines}
+          edges={edges}
           drawOf={drawOf}
           selected={new Set(selected.split(","))}
+          faded={faded}
           draftInvalid={draft?.invalid === true}
         />
         <Guides guides={guides} />
@@ -149,6 +163,8 @@ export interface DrawingProps extends LayerProps {
   lines: Line[];
   /** selected holds the keys of the lines that get a halo. */
   selected?: Set<string>;
+  /** faded holds the keys of the lines that draw faded. */
+  faded?: Set<string>;
   /** draftInvalid draws the draft line in the error color. */
   draftInvalid?: boolean;
 }
@@ -160,6 +176,7 @@ interface WallMarkProps {
   /** half is half the width of the line. */
   half: number;
   pins: number[];
+  faded: boolean;
 }
 
 /** WallMark draws the mark of a wall where a line passes through it, in a frame along
@@ -168,6 +185,7 @@ const WallMark = ({
   crossing: { mark, at, out, depth },
   half,
   pins,
+  faded,
 }: WallMarkProps): ReactElement => (
   <g
     className={CSS.BE("lines", "mark")}
@@ -178,8 +196,8 @@ const WallMark = ({
       <path
         key={i}
         d={shape.d}
-        fill={shape.fill ?? "none"}
-        stroke={shape.stroke}
+        style={{ fill: shape.fill == null ? "none" : Lens.ink(shape.fill, faded) }}
+        stroke={shape.stroke == null ? undefined : Lens.ink(shape.stroke, faded)}
         strokeWidth={shape.width}
         strokeLinecap={shape.cap}
         strokeLinejoin="round"
@@ -195,6 +213,8 @@ const shaped = (d: string): Shaped => ({ paint: "shape", d, box: Part.bounds(d) 
 
 /** Input is what a line draws from. */
 interface Input {
+  config?: schematic.EdgeConfig;
+  offset: number;
   line: Line;
   draw: Draw;
   look: Look;
@@ -219,10 +239,13 @@ const keyOf = ({ line }: Input): string => line.key;
  * identity while it stays the same. */
 const sameInput = (a: Input, b: Input): boolean =>
   a.line === b.line &&
+  a.config === b.config &&
+  a.offset === b.offset &&
   a.draw === b.draw &&
   a.selected === b.selected &&
   a.look.stroke === b.look.stroke &&
   a.look.label === b.look.label &&
+  a.look.faded === b.look.faded &&
   (a.look.fill == null) === (b.look.fill == null);
 
 /**
@@ -230,25 +253,45 @@ const sameInput = (a: Input, b: Input): boolean =>
  * double where tubes meet, and draws every other variant with its own path. Where lines
  * cross, the line on top bridges a gap in the line below.
  */
-export const Drawing = ({
+export const Drawing = (props: DrawingProps): ReactElement => (
+  <Paths {...props} resolve={Color.useResolve()} />
+);
+
+interface PathsProps extends DrawingProps {
+  resolve?: ReturnType<typeof Color.useResolve>;
+}
+
+// Drag previews draw in the default ink outside the color library.
+export const Paths = ({
+  resolve,
+  edges,
   lines,
   drawOf,
   selected = NONE,
+  faded = NONE,
   draftInvalid = false,
-}: DrawingProps): ReactElement => {
+}: PathsProps): ReactElement => {
   const id = useId().replaceAll(":", "");
-  const resolve = Color.useResolve();
   const lookOf = (ln: Line): Look => {
     if (ln.key === DRAFT && draftInvalid) {
       const error = "var(--pluto-error-z)";
-      return { fill: undefined, stroke: error, label: error };
+      return { fill: undefined, stroke: error, label: error, faded: false };
     }
-    const fill = resolve(ln.color);
-    if (fill != null) {
-      const hex = color.hex(fill);
-      return { fill, stroke: hex, label: hex };
-    }
-    return { fill, stroke: INK, label: TEXT };
+    const isFaded = faded.has(ln.key);
+    if (ln.variant === "vacuum")
+      return {
+        fill: undefined,
+        stroke: Lens.ink("var(--pluto-gray-l7)", isFaded),
+        label: Lens.ink(TEXT, isFaded),
+        faded: isFaded,
+      };
+    const fill = resolve?.(ln.color);
+    return {
+      fill,
+      stroke: Lens.ink(fill ?? INK, isFaded),
+      label: Lens.ink(fill ?? TEXT, isFaded),
+      faded: isFaded,
+    };
   };
   const drawInto = (
     into: Passes,
@@ -278,6 +321,10 @@ export const Drawing = ({
       );
     }
     into.walls.push(<path key={key} {...base} stroke={stroke} strokeWidth={tube} />);
+    if (draw === "hydraulic" || draw === "pneumatic")
+      into.ribs.push(
+        <TubeMarks key={key} line={ln} radius={radius} kind={draw} ink={stroke} />,
+      );
     if (draw === "hose")
       into.ribs.push(
         <path
@@ -297,7 +344,8 @@ export const Drawing = ({
     into.cores.push(
       <path key={key} {...base} className={core} strokeWidth={tube - 2 * WALL} />,
     );
-    if (fill != null) {
+    const tinted = fill != null || (stroke === "currentColor" && draw !== "vacuum");
+    if (tinted) {
       const tint = joints.centerline(
         ln.drawn ?? ln.points,
         radius,
@@ -335,7 +383,7 @@ export const Drawing = ({
     );
     Part.join(shapes.cores).forEach(({ d }, i) => {
       into.cores.push(<path key={`${key}:${i}`} d={d} className={ground} />);
-      if (fill != null)
+      if (tinted)
         into.tints.push(<path key={`${key}:${i}`} d={d} style={{ fill: stroke }} />);
     });
     if (ln.fittings == null) return;
@@ -361,18 +409,72 @@ export const Drawing = ({
       <g>{p.linings}</g>
       <g>{p.walls}</g>
       <g>{p.cores}</g>
-      <g opacity={TINT}>{p.tints}</g>
-      <g>{p.ribs}</g>
+      <g opacity={Flow.TINT.rest}>{p.tints}</g>
+      {p.wet}
       <g>{p.paths}</g>
+      {p.flow}
+      <g>{p.ribs}</g>
       <g>{p.over}</g>
     </>
   );
-  const drawnOf = ({ line: ln, draw, look, selected: isSelected }: Input): Drawn => {
+  const drawnOf = (input: Input): Drawn => {
+    const { line: ln, draw, look, config, selected: isSelected } = input;
     // Signal lines turn on the corners of a tube of their stroke width.
     const radius = cornerRadius(tubular(draw) ? ln.width : tubeWidth(ln.strokeWidth));
     const d = joints.centerline(ln.drawn ?? ln.points, radius, ln.joint?.ends);
     const passes = newPasses();
-    drawInto(passes, ln, draw, look, d, radius, ln.key);
+    let bridgeFlow: ReactElement | undefined;
+    if (config == null) drawInto(passes, ln, draw, look, d, radius, ln.key);
+    else {
+      const parts = newPasses();
+      drawInto(parts, ln, draw, { ...look, stroke: "currentColor" }, d, radius, ln.key);
+      const uid = `${id}-line-${ln.key}`;
+      const reference = (name: string): ReactElement => (
+        <use key={`${ln.key}:${name}`} href={`#${uid}-${name}`} />
+      );
+      for (const name of Object.keys(parts) as (keyof Passes)[]) {
+        if (parts[name].length === 0) continue;
+        passes[name === "tints" ? "wet" : name].push(reference(name));
+      }
+      bridgeFlow = reference("flow");
+      const width = tubular(draw)
+        ? (draw === "jacketed" ? tubeWidth(ln.strokeWidth) : ln.width) - 2 * WALL
+        : penWidth(ln);
+      const ends = ln.joint?.ends;
+      const path = joints.centerline(
+        ln.drawn ?? ln.points,
+        radius,
+        ends == null
+          ? undefined
+          : [
+              { ...ends[0], overlap: 0 },
+              { ...ends[1], overlap: 0 },
+            ],
+        true,
+      );
+      passes.flow.push(
+        <Live
+          key={ln.key}
+          id={uid}
+          line={ln}
+          config={config}
+          ink={look.stroke}
+          faded={look.faded}
+          d={path}
+          width={width}
+          offset={input.offset}
+          parts={parts}
+        />,
+      );
+    }
+    const top =
+      ln.bridges.length > 0
+        ? {
+            ...passes,
+            flow: bridgeFlow == null ? [] : [bridgeFlow],
+            over: [...passes.over],
+          }
+        : null;
     // A line draws the marks of the walls it passes through over every line, and a
     // wire whose mark another wire draws draws none.
     ln.wallCrossings?.forEach((crossing, i) => {
@@ -383,6 +485,7 @@ export const Drawing = ({
           crossing={crossing}
           half={ln.width / 2}
           pins={crossing.pins}
+          faded={look.faded}
         />,
       );
     });
@@ -412,10 +515,7 @@ export const Drawing = ({
       />
     ) : null;
     const drawn: Drawn = {
-      line: ln,
-      draw,
-      look,
-      selected: isSelected,
+      ...input,
       passes,
       highlight,
       labels,
@@ -423,7 +523,7 @@ export const Drawing = ({
       clip: null,
       bridge: null,
     };
-    if (ln.bridges.length === 0) return drawn;
+    if (top == null) return drawn;
     drawn.cuts = ln.bridges.map((b) => joints.bridge(ln, b));
     const clipID = `${id}-clip-${ln.key}`;
     drawn.clip = (
@@ -431,8 +531,6 @@ export const Drawing = ({
         <path d={drawn.cuts.join("")} shapeRendering="crispEdges" />
       </clipPath>
     );
-    const top = newPasses();
-    drawInto(top, ln, draw, look, d, radius, `${ln.key}:bridge`);
     drawn.bridge = (
       <g key={ln.key} clipPath={`url(#${clipID})`}>
         {render(top)}
@@ -442,9 +540,17 @@ export const Drawing = ({
   };
   // Reusing the elements of an unchanged line lets React skip it, so a drag draws only
   // the lines that moved.
+  const configs = new Map(
+    edges
+      ?.filter((e) => e.config.states.some(bind.sourced))
+      .map((e) => [e.key, e.config]),
+  );
+  const distance = offsets(lines, configs);
   const all = useMemoEach(
     lines.map((ln) => ({
       line: ln,
+      config: configs.get(ln.key),
+      offset: distance.get(ln.key) ?? 0,
       draw: drawOf(ln.variant),
       look: lookOf(ln),
       selected: selected.has(ln.key),
@@ -460,6 +566,8 @@ export const Drawing = ({
   const bridges: ReactElement[] = [];
   const labels: ReactElement[] = [];
   for (const dr of all) {
+    main.wet.push(...dr.passes.wet);
+    main.flow.push(...dr.passes.flow);
     main.jackets.push(...dr.passes.jackets);
     main.linings.push(...dr.passes.linings);
     main.walls.push(...dr.passes.walls);
@@ -474,27 +582,27 @@ export const Drawing = ({
     if (dr.bridge != null) bridges.push(dr.bridge);
     cuts.push(...dr.cuts);
   }
-  const maskID = `${id}-mask`;
+  // Crossings that overlap need separate clips, or the second hole fills the first.
+  const gaps = Part.join(cuts.map(shaped));
+  const gapID = (i: number): string => `${id}-gaps-${i}`;
+  // Intersect the clips in defs so crossing edits never remount the live lines.
+  const clip = (i: number): string | undefined =>
+    i < 0 ? undefined : `url(#${gapID(i)})`;
   return (
     <>
       <defs>
-        {cuts.length > 0 && (
-          <mask
-            id={maskID}
-            maskUnits="userSpaceOnUse"
-            x={-1e5}
-            y={-1e5}
-            width={2e5}
-            height={2e5}
-          >
-            <rect x={-1e5} y={-1e5} width={2e5} height={2e5} fill="white" />
-            <path d={cuts.join("")} fill="black" shapeRendering="crispEdges" />
-          </mask>
-        )}
+        {gaps.map(({ d }, i) => (
+          <clipPath id={gapID(i)} key={i} clipPath={clip(i - 1)}>
+            <path
+              d={`M-100000,-100000H100000V100000H-100000Z${d}`}
+              clipRule="evenodd"
+            />
+          </clipPath>
+        ))}
         {clips}
       </defs>
       <g>{highlights}</g>
-      <g mask={cuts.length > 0 ? `url(#${maskID})` : undefined}>{render(main)}</g>
+      <g clipPath={clip(gaps.length - 1)}>{render(main)}</g>
       {bridges}
       <g>{labels}</g>
     </>

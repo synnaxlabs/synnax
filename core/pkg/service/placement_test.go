@@ -74,7 +74,7 @@ var _ = Describe("Visualization exports", Ordered, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Table.NewWriter(tx).Create(ctx, &tb)
 		})).To(Succeed())
-		pn := panel.Panel{Name: "Panel", Project: &proj.Key, Group: &g.Key}
+		pn := panel.Panel{Name: "Panel", Project: &proj.Key}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Panel.NewWriter(tx).Create(ctx, &pn)
 		})).To(Succeed())

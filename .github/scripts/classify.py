@@ -18,11 +18,8 @@ tier. Otherwise the author picks the tier, so the script adds no label. It lower
 review/human only when nothing flags the pull request now and the label is still the one
 it added, which restores the tier from before. It reads the pull request number from PR,
 or else <results-dir>/pr/number, and refuses it unless the pull request's head is
-HEAD_SHA. When a pull request that a bot opened needs review/human, it requests a review
-from REVIEWER, if set, since no author will. It asks only while nobody was ever asked to
-review the pull request or reviewed it.
-It reads only its own comment: one that the App named APP posted.
-Environment: APP, GH_TOKEN, GITHUB_REPOSITORY, HEAD_SHA, and optionally PR and REVIEWER.
+HEAD_SHA. It reads only its own comment: one that the App named APP posted.
+Environment: APP, GH_TOKEN, GITHUB_REPOSITORY, HEAD_SHA, and optionally PR.
 """
 
 import json
@@ -35,6 +32,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from gh import api
+
 HUMAN = "review/human"
 BOT = "review/bot"
 # Tier labels from before the two-tier scheme. Both ask for a human.
@@ -43,6 +42,8 @@ HUMAN_TIERS = {HUMAN, "review/light", "review/thorough"}
 # its own result, so it always gets a human.
 CLASSIFIER_PATHS = (
     ".github/scripts/classify.py",
+    ".github/scripts/gh.py",
+    ".github/scripts/gh_api.sh",
     ".github/scripts/pick_surfaces.py",
     ".github/scripts/surface.sh",
     ".github/workflows/check.classify.yaml",
@@ -245,8 +246,12 @@ def render(
 
 
 def gh(*args: str, stdin: str | None = None) -> str:
+    """Runs gh with args and returns its output. A read retries GitHub faults. A write
+    is sent one time, since a write that failed can still have landed."""
+    if args[0] == "api" and "-X" not in args:
+        return api(*args[1:])
     return subprocess.run(
-        ["gh", *args], input=stdin, capture_output=True, text=True, check=True
+        ["gh", *args], input=stdin, stdout=subprocess.PIPE, text=True, check=True
     ).stdout
 
 
@@ -297,22 +302,13 @@ def timeline(repo: str, *, number: int) -> list[dict[str, Any]]:
         "--paginate",
         f"repos/{repo}/issues/{number}/timeline?per_page=100",
         "--jq",
-        '.[] | {event, label: .label.name, bot: (.user.type == "Bot")}',
+        ".[] | {event, label: .label.name}",
     )
 
 
 def count_human_adds(events: list[dict[str, Any]]) -> int:
     """Returns how many times review/human was added to the pull request."""
     return sum(e["event"] == "labeled" and e["label"] == HUMAN for e in events)
-
-
-def reviewers_engaged(events: list[dict[str, Any]]) -> bool:
-    """Returns whether anyone was ever asked to review the pull request, or a person
-    reviewed it. A bot's review, such as Sedosaur's, does not count."""
-    return any(
-        e["event"] == "review_requested" or (e["event"] == "reviewed" and not e["bot"])
-        for e in events
-    )
 
 
 def set_labels(repo: str, *, number: int, add: list[str], remove: list[str]) -> None:
@@ -377,18 +373,6 @@ def main() -> None:
     set_labels(repo, number=number, add=add, remove=remove)
     if HUMAN not in add:
         write_comment(repo, number=number, comment=comment, body=body)
-    reviewer = os.environ.get("REVIEWER", "").strip()
-    human = HUMAN in add or HUMAN in current
-    bot = pull.get("user", {}).get("type") == "Bot"
-    if human and reviewer and bot and not reviewers_engaged(events):
-        gh(
-            "api",
-            "-X",
-            "POST",
-            f"repos/{repo}/pulls/{number}/requested_reviewers",
-            "-f",
-            f"reviewers[]={reviewer}",
-        )
     print(f"#{number}: add {add}, remove {remove}")
 
 

@@ -78,7 +78,7 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 			Virtual:  true,
 			Group:    &g.Key,
 		}
-		var value schematic.ValueNodeConfig
+		var value schematic.ReadoutNodeConfig
 		value.SetDefaults()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {

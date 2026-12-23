@@ -13,7 +13,7 @@ import type { color } from "@synnaxlabs/x";
 
 import { Edge } from "@/schematic/edge";
 import { Node } from "@/schematic/node";
-import { DIMENSION_KEYS, DIMENSIONS } from "@/schematic/node/builtins";
+import { DIMENSION_KEYS, DIMENSIONS, scalable } from "@/schematic/node/builtins";
 import type { Properties } from "@/vis/properties";
 
 export const elementConfigZ = schematic.elementConfigZ;
@@ -41,6 +41,59 @@ export const colorFallback = (
     theme,
     series,
   );
+
+const CUSTOM_NAME = "Custom symbol";
+// The name of a container that has no name of its own.
+const CONTAINER_NAME = "Container";
+
+// A symbol with its label inside, such as an instrument bubble, starts with an example
+// tag as its name, so its toolbar name says what it is.
+const builtinKindOf = (name: string): string =>
+  (Node.labelInside(name) ? Node.builtinName(name) : Node.builtinLabel(name)) ?? name;
+
+const kindNameOf = (config: schematic.NodeConfig): string => {
+  if (config.variant === "symbol")
+    return config.spec.type === "builtin"
+      ? builtinKindOf(config.spec.name)
+      : CUSTOM_NAME;
+  if (config.variant === Node.GroupBox.VARIANT && config.wall != null)
+    return CONTAINER_NAME;
+  return Node.resolveSpec(config.variant).name;
+};
+
+/**
+ * @returns what to call a node: its name, else the text of a text box, else the name of
+ * what it draws.
+ */
+export const nameOf = ({
+  name,
+  config,
+}: Pick<schematic.Node, "name" | "config">): string => {
+  if (name !== "") return name;
+  if (config.variant === "text_box" && config.value !== "") return config.value;
+  return kindNameOf(config);
+};
+
+/**
+ * @returns what to call a line: its name, else the names of the nodes that it joins,
+ * else the name of its kind.
+ */
+export const lineNameOf = (
+  { name, config }: Pick<schematic.Edge, "name" | "config">,
+  source?: schematic.Node,
+  target?: schematic.Node,
+): string => {
+  if (name !== "") return name;
+  if (source == null || target == null) return Edge.resolveSpec(config.variant).name;
+  return `${nameOf(source)} to ${nameOf(target)}`;
+};
+
+/** @returns the action that sets the name of a node or a line. */
+export const renameElement = (
+  field: schematic.ElementField,
+  key: string,
+  name: string,
+): schematic.Action => schematic.set({ path: [field, key, "name"], value: name });
 
 type FieldOf<C> = C extends unknown ? Exclude<keyof C, "variant"> : never;
 
@@ -80,7 +133,12 @@ export interface TabFields {
 }
 
 /** The schema is shared across symbols. Paste only fields the drawing uses. */
-export const takesStyle = (config: ElementConfig, field: ConfigField): boolean => {
+export const takesStyle = (
+  config: ElementConfig,
+  field: ConfigField,
+  fitted = false,
+): boolean => {
+  if (field === "scale" && config.variant === "symbol") return scalable(config, fitted);
   if (field === "jacketCoverage")
     return config.variant === "tank" && config.jacketCoverage != null;
   if (config.variant === "tank" && config.jacketCoverage != null)
@@ -128,7 +186,7 @@ export const TAB_FIELDS = {
     ],
   },
   telemetry: {
-    shared: ["stalenessTimeout", "precision", "notation", "rollingAverage"],
+    shared: ["stalenessTimeout", "precision", "notation", "rollingAverage", "readout"],
     own: [],
   },
   control: { shared: ["control"], own: [] },

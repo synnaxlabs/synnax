@@ -47,7 +47,7 @@ import {
 import {
   type ScanTarget,
   sendScanCommand,
-  targetParams,
+  targetArgs,
 } from "@/feature/opcua/device/scanCommand";
 import { CSS } from "@/platform/css";
 import { Section } from "@/platform/section";
@@ -57,9 +57,10 @@ interface BrowserNode extends ScannedNode {
   error?: string;
 }
 
-// A node can sit under more than one parent, so its key names the parent too.
+// A node can sit under more than one parent, and so can each of its parents, so its key
+// holds the key of its parent.
 const nodeKey = (node: ScannedNode, parent?: ScannedNode): string =>
-  `${nodeIdentity(node)}---${parent == null ? "" : nodeIdentity(parent)}`;
+  `${nodeIdentity(node)}---${parent?.key ?? ""}`;
 
 export interface BrowserProps {
   /** The server to browse. */
@@ -118,11 +119,13 @@ const browseNodes = async (
   target: ScanTarget,
   parent?: ScannedNode,
 ): Promise<Browse> => {
-  const { args, ...grant } = await targetParams(client, target);
   const res = await sendScanCommand(client, target.rack, {
     type: BROWSE_COMMAND_TYPE,
-    args: { ...args, node_id: parent?.nodeId ?? "", field: parent?.field ?? "" },
-    ...grant,
+    args: {
+      ...targetArgs(target),
+      node_id: parent?.nodeId ?? "",
+      field: parent?.field ?? "",
+    },
   });
   if (res.variant === "error") throw status.toError(res);
   const warning = res.variant === "warning" ? res.description : undefined;

@@ -49,8 +49,9 @@ export interface HandleExpandProps<K extends record.Key = string> {
 }
 
 /**
- * What folds and unfolds a node: a click anywhere on its row, which also selects it,
- * or a click on its caret alone, which leaves the selection as it is.
+ * What folds and unfolds a node: a click with no modifier key anywhere on its row,
+ * which also selects it, or a click on its caret alone, which leaves the selection as
+ * it is.
  */
 export type ToggleOn = "row" | "caret";
 
@@ -135,7 +136,12 @@ export const use = <K extends record.Key = string>({
       if (keys.length === 0 && p.length > 0) return p.slice(0, 1);
       return keys;
     });
-    if (toggleOn === "caret" || clicked == null || modifiers.current.shiftKey) return;
+    if (
+      toggleOn === "caret" ||
+      clicked == null ||
+      Select.hasModifier(modifiers.current)
+    )
+      return;
     handleToggle(clicked);
   };
 

@@ -86,7 +86,9 @@ class TestNIDeviceClient:
     def test_dispatch_none_on_failure(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should apply none of the actions when one fails."""
         dev = _create_device(client, rack)
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(
+            sy.ValidationError, match="Identifier must be 2 to 12 characters"
+        ):
             client.ni.devices.dispatch(
                 dev.key,
                 [
@@ -104,6 +106,14 @@ class TestNIDeviceClient:
             client.ni.devices.dispatch(
                 uuid4(), ni.device.set(ni.device.SetPayload(path=["name"], value="R"))
             )
+
+    def test_rename(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should rename a device and keep its other fields."""
+        dev = _create_device(client, rack)
+        client.ni.devices.rename(dev.key, "Renamed")
+        got = client.ni.devices.retrieve(dev.key)
+        assert got.name == "Renamed"
+        assert got.resource_name == dev.resource_name
 
     def test_delete(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should delete a device."""
@@ -216,7 +226,7 @@ class TestNIChassisClient:
     def test_dispatch_none_on_failure(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should apply none of the actions when one fails."""
         chassis = _create_chassis(client, rack)
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="name: required"):
             client.ni.chassis.dispatch(
                 chassis.key,
                 [
@@ -233,6 +243,14 @@ class TestNIChassisClient:
                 uuid4(),
                 ni.chassis.set(ni.chassis.SetPayload(path=["name"], value="R")),
             )
+
+    def test_rename(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should rename a chassis and keep its other fields."""
+        chassis = _create_chassis(client, rack)
+        client.ni.chassis.rename(chassis.key, "Renamed")
+        got = client.ni.chassis.retrieve(chassis.key)
+        assert got.name == "Renamed"
+        assert got.resource_name == chassis.resource_name
 
     def test_delete(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should delete a chassis."""

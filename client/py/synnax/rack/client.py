@@ -15,6 +15,7 @@ from alamos import NOOP, Instrumentation
 from freighter import Empty, UnaryClient
 from synnax import group as group_
 from synnax.exceptions import NotFoundError, ValidationError
+from synnax.group import member as group_member
 from synnax.rack import actions_gen
 from synnax.rack.types_gen import (
     Cursor,
@@ -26,7 +27,6 @@ from synnax.rack.types_gen import (
     Where,
     WhereInput,
 )
-from synnax.transport import send_batch
 from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
@@ -91,8 +91,13 @@ class Client:
             return res.racks[0]
         return res.racks
 
-    def delete(self, keys: list[Key]) -> None:
-        req = DeleteRequest[Key](keys=keys)
+    def delete(self, keys: Key | list[Key]) -> None:
+        """Deletes racks.
+
+        :param keys: The key of the rack to delete, or a list of keys.
+        :raises ValidationError: If a device or task still uses a rack.
+        """
+        req = DeleteRequest[Key](keys=normalize(keys))
         self._client.send("/rack/delete", req, Empty)
 
     def rename(self, key: Key, name: str) -> None:
@@ -102,29 +107,39 @@ class Client:
         :param name: The new name for the rack.
         :raises NotFoundError: If no rack has the given key.
         """
-        action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = DispatchRequest[Key, actions_gen.Action](key=key, actions=[action])
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a rack, in order, in one transaction.
+
+        :param key: The key of the rack.
+        :param actions: The actions to apply, such as ``rack.set``.
+        :raises NotFoundError: If no rack has the key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/rack/dispatch", req, Empty)
-        self._embedded_racks = {
-            k: r for k, r in self._embedded_racks.items() if r.key != key
-        }
+        self._forget([key])
 
     def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
         """Moves racks into a group, or out of their group when group is None.
 
         :param keys: The key of the rack to move, or a list of keys.
         :param group: The key of the group to move the racks into.
+        :raises ValidationError: If the group does not exist.
         """
-        value = None if group is None else str(group)
-        action = actions_gen.set(actions_gen.SetPayload(path=["group"], value=value))
-        send_batch(
-            self._client,
-            "/rack/dispatch",
-            [
-                DispatchRequest[Key, actions_gen.Action](key=k, actions=[action])
-                for k in normalize(keys)
-            ],
-        )
+        group_member.set_group(self._client, "/rack/dispatch", keys, group)
+        self._forget(normalize(keys))
+
+    def _forget(self, keys: list[Key]) -> None:
+        self._embedded_racks = {
+            k: r for k, r in self._embedded_racks.items() if r.key not in keys
+        }
 
     @overload
     def retrieve(self, key: Key, *, include_status: bool = ...) -> Rack: ...

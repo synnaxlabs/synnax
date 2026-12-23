@@ -24,6 +24,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/defaults"
@@ -618,5 +619,6 @@ var _ = Describe("RetrieveBuiltins", func() {
 	It("Should return the symbols that the Core ships", func(ctx SpecContext) {
 		res := MustSucceed(apiSvc.RetrieveBuiltins(ctx, struct{}{}))
 		Expect(res.Builtins).To(Equal(symbol.Builtins()))
+		Expect(res.Lines).To(Equal(schematic.Lines()))
 	})
 })

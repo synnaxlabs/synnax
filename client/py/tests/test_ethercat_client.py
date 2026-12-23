@@ -88,6 +88,25 @@ class TestEtherCATMasterClient:
         assert [len(p) for p in pages] == [2, 1]
         assert [m.name for p in pages for m in p] == ["A", "b", "c"]
 
+    def test_dispatch(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should apply the actions and keep the other fields."""
+        master = _create_master(client, rack)
+        client.ethercat.masters.dispatch(
+            master.key,
+            [
+                ethercat.master.set(
+                    ethercat.master.SetPayload(path=["name"], value="Renamed")
+                ),
+                ethercat.master.set(
+                    ethercat.master.SetPayload(path=["network_name"], value="Ethernet")
+                ),
+            ],
+        )
+        got = client.ethercat.masters.retrieve(master.key)
+        assert got.name == "Renamed"
+        assert got.network_name == "Ethernet"
+        assert got.interface == master.interface
+
     def test_delete(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should delete a master and the slaves on its bus."""
         master = _create_master(client, rack)

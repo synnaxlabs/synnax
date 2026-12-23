@@ -13,18 +13,19 @@
 #include <map>
 #include <set>
 #include <span>
-#include <type_traits>
+#include <string>
 #include <utility>
-#include <variant>
+#include <vector>
 
 #include "client/cpp/http/json.gen.h"
+#include "client/cpp/synnax.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/strings/strings.h"
 
 #include "driver/errors/errors.h"
 #include "driver/http/device/device.h"
 #include "driver/http/errors/errors.h"
 #include "driver/http/read_task.h"
-#include "driver/icd/retrieve.h"
 
 namespace driver::http {
 std::pair<ReadTaskConfig, x::errors::Error>
@@ -36,14 +37,50 @@ ReadTaskConfig::parse(const synnax::task::Task &task) {
     );
     if (!cfg.device) parser.field_err("device", "this field is required");
     std::erase_if(cfg.endpoints, [](const auto &ep) { return ep.disabled; });
-    for (const auto &ep: cfg.endpoints)
-        validate_request(ep, parser);
     if (cfg.endpoints.empty())
         parser.field_err("endpoints", "at least one enabled endpoint is required");
     return {std::move(cfg), parser.error()};
 }
 
-std::pair<Readers, x::errors::Error> build_readers(
+std::pair<ReadRequest, x::errors::Error> read_request(
+    const synnax::icd::ICD &ic,
+    const synnax::icd::Message &msg,
+    const std::vector<synnax::icd::WriteBinding> &bindings,
+    const codec::Enumerations &enumerations
+) {
+    auto [req, req_err] = request_config(msg, bindings);
+    if (req_err) return {ReadRequest{}, req_err};
+    ReadRequest out{.config = std::move(req.config)};
+    if (out.config.request_content_type.empty())
+        return {std::move(out), x::errors::NIL};
+    const auto name = out.config.name();
+    auto [body, body_err] = driver::icd::Request::create(
+        synnax::icd::WriteMessage{
+            .message = msg.key,
+            .bindings = std::move(req.payload)
+        },
+        ic,
+        enumerations
+    );
+    if (body_err) return {ReadRequest{}, body_err.wrap(name)};
+    std::vector<std::uint8_t> payload;
+    if (const auto err = body.encode(payload)) return {ReadRequest{}, err.wrap(name)};
+    if (payload.empty())
+        out.config.request_content_type.clear();
+    else
+        out.body = std::move(body);
+    return {std::move(out), x::errors::NIL};
+}
+
+std::vector<RequestConfig> request_configs(const Endpoints &endpoints) {
+    std::vector<RequestConfig> configs;
+    configs.reserve(endpoints.requests.size());
+    for (const auto &req: endpoints.requests)
+        configs.push_back(req.config);
+    return configs;
+}
+
+std::pair<Endpoints, x::errors::Error> build_endpoints(
     const synnax::Synnax &client,
     const std::vector<::synnax::http::ReadEndpoint> &endpoints
 ) {
@@ -60,113 +97,138 @@ std::pair<Readers, x::errors::Error> build_readers(
         icd_keys,
         channel_keys
     );
-    if (retrieve_err) return {Readers{}, retrieve_err};
-    Readers readers{.channels = std::move(resources.channels)};
-    readers.endpoints.reserve(endpoints.size());
+    if (retrieve_err) return {Endpoints{}, retrieve_err};
+    return build_endpoints(std::move(resources), endpoints);
+}
+
+std::pair<Endpoints, x::errors::Error> build_endpoints(
+    driver::icd::Resources resources,
+    const std::vector<::synnax::http::ReadEndpoint> &endpoints
+) {
+    const auto refuse = [](const std::string &message) {
+        return std::pair{
+            Endpoints{},
+            x::errors::Error(driver::errors::CONFIGURATION_ERROR, message),
+        };
+    };
+    Endpoints out{.channels = std::move(resources.channels)};
+    out.readers.reserve(endpoints.size());
+    out.requests.reserve(endpoints.size());
     // Every endpoint writes into one frame, so no two may write one channel.
     std::map<synnax::channel::Key, std::string> writers;
+    std::uint32_t groups = 0;
     for (const auto &ep: endpoints) {
-        const auto name = endpoint_name(ep.method, ep.path);
-        if (!ep.icd.has_value() || ep.messages.empty())
-            return {
-                Readers{},
-                x::errors::Error(
-                    driver::errors::CONFIGURATION_ERROR,
-                    name +
-                        " reads no messages. Open the task and pick a message for it."
-                ),
-            };
+        if (!ep.icd.has_value() || !ep.request.has_value())
+            return refuse(
+                "An endpoint sends no request. Open the task and pick a request for it."
+            );
         const auto ic = std::ranges::find(
             resources.icds,
             *ep.icd,
             &synnax::icd::ICD::key
         );
         if (ic == resources.icds.end())
-            return {
-                Readers{},
-                x::errors::Error(
-                    driver::errors::CONFIGURATION_ERROR,
-                    name + ": ICD " + ep.icd->to_string() + " does not exist"
-                ),
-            };
-        auto [reader, err] = driver::icd::Reader::create(
-            {{.ic = *ic, .reads = ep.messages}},
-            readers.channels,
+            return refuse(
+                "The ICD " + ep.icd->to_string() + " of an endpoint does not exist"
+            );
+        const auto msg = std::ranges::find(
+            ic->messages,
+            ep.request->message,
+            &synnax::icd::Message::key
+        );
+        if (msg == ic->messages.end())
+            return refuse(
+                "The ICD " + ic->name + " does not have the request of an endpoint"
+            );
+        auto [req, req_err] = read_request(
+            *ic,
+            *msg,
+            ep.request->bindings,
             resources.enumerations
         );
-        if (err) return {Readers{}, err.wrap(name)};
+        if (req_err) return {Endpoints{}, req_err};
+        const auto name = req.config.name();
+        if (ep.messages.empty())
+            return refuse(
+                name + " reads no messages. Open the task and pick a message for it."
+            );
+        auto [reader, err] = driver::icd::Reader::create(
+            {{.ic = *ic, .reads = ep.messages}},
+            out.channels,
+            resources.enumerations,
+            groups
+        );
+        if (err) return {Endpoints{}, err.wrap(name)};
         for (const auto key: reader.channels()) {
             const auto [other, claimed] = writers.try_emplace(key, name);
             if (!claimed)
-                return {
-                    Readers{},
-                    x::errors::Error(
-                        driver::errors::CONFIGURATION_ERROR,
-                        other->second + " and " + name + " write to the same channel " +
-                            std::to_string(key)
-                    ),
-                };
+                return refuse(
+                    other->second + " and " + name + " write to the same channel " +
+                    std::to_string(key)
+                );
         }
-        for (const auto &rm: ep.messages) {
-            const auto msg = std::ranges::find(
-                ic->messages,
-                rm.message,
-                &synnax::icd::Message::key
-            );
-            std::visit(
-                [&]<typename P>(const P &payload) {
-                    for (const auto &b: rm.bindings)
-                        for (const auto &f: payload.fields) {
-                            const auto &base = synnax::icd::base(f);
-                            if (base.key != b.field) continue;
-                            if constexpr (std::is_same_v<P, synnax::icd::JSONPayload>)
-                                readers.fields.emplace(b.channel, base.pointer);
-                            else
-                                readers.fields.emplace(b.channel, base.name);
-                        }
-                },
-                msg->payload
-            );
-        }
-        readers.endpoints.push_back(std::move(reader));
+        groups += static_cast<std::uint32_t>(reader.time_groups().size());
+        out.readers.push_back(std::move(reader));
+        out.requests.push_back(std::move(req));
     }
-    return {std::move(readers), x::errors::NIL};
+    return {std::move(out), x::errors::NIL};
 }
 
 ReadTaskSource::ReadTaskSource(
     ReadTaskConfig cfg,
     std::shared_ptr<Processor> processor,
-    std::vector<Request> requests,
-    Readers readers
+    device::RequestBuilder builder,
+    Endpoints endpoints,
+    const x::telem::TimeSpan stalled_warning_delay
 ):
     cfg(std::move(cfg)),
     processor(std::move(processor)),
-    requests(std::move(requests)),
-    readers(std::move(readers)),
-    sample_clock(this->cfg.rate) {
-    for (const auto &reader: this->readers.endpoints)
+    builder(std::move(builder)),
+    endpoints(std::move(endpoints)),
+    sample_clock(this->cfg.rate),
+    stalled_warning_delay(stalled_warning_delay) {
+    for (const auto &reader: this->endpoints.readers) {
         std::ranges::copy(reader.channels(), std::back_inserter(this->keys));
+        std::ranges::move(reader.time_groups(), std::back_inserter(this->time_groups));
+    }
 }
 
 synnax::framer::WriterConfig ReadTaskSource::writer_config() const {
     return {
         .channels = this->keys,
         .mode = common::data_saving_writer_mode(this->cfg.data_saving_disabled),
+        .time_groups = this->time_groups,
     };
 }
 
 std::vector<synnax::channel::Channel> ReadTaskSource::channels() const {
     std::vector<synnax::channel::Channel> chs;
-    chs.reserve(this->readers.channels.size());
-    for (const auto &[_, ch]: this->readers.channels)
+    chs.reserve(this->endpoints.channels.size());
+    for (const auto &[_, ch]: this->endpoints.channels)
         chs.push_back(ch);
     return chs;
+}
+
+x::errors::Error ReadTaskSource::start(const std::string &, x::breaker::Breaker &) {
+    auto [built, err] = this->builder();
+    if (!err) this->requests = std::move(built);
+    return err;
 }
 
 common::ReadResult
 ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
     common::ReadResult res;
     this->sample_clock.wait(breaker);
+
+    for (std::size_t i = 0; i < this->requests.size(); i++) {
+        auto &body = this->endpoints.requests[i].body;
+        if (!body.has_value()) continue;
+        if (const auto err = body->encode(this->payload)) {
+            res.error = err.wrap(this->requests[i].describe());
+            return res;
+        }
+        this->requests[i].body.assign(this->payload.begin(), this->payload.end());
+    }
 
     const auto tick_start = x::telem::Timestamp::now();
     auto results = this->processor->execute(this->requests);
@@ -179,6 +241,7 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
     std::size_t failed = 0;
     std::size_t rejected = 0;
     std::size_t unreachable = 0;
+    std::size_t unsupported = 0;
 
     for (std::size_t i = 0; i < this->requests.size(); i++) {
         const auto &[resp, req_err] = results[i];
@@ -192,24 +255,21 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
 
         if (req_err) {
             failed++;
-            warnings.push_back(
-                std::string(to_string(req.method)) + " " + req.url +
-                " failed: " + req_err.data()
-            );
+            warnings.push_back(req.describe() + " failed: " + req_err.data());
             continue;
         }
 
         if (auto status_err = errors::from_status(resp.status_code); status_err) {
             rejected++;
-            auto msg = std::string(to_string(req.method)) + " " + req.url +
-                       " returned " + std::to_string(resp.status_code);
+            if (status_err.matches(errors::UNSUPPORTED_ERROR)) unsupported++;
+            auto msg = req.describe() + " returned " + std::to_string(resp.status_code);
             if (!resp.body.empty()) msg += ": " + resp.body_excerpt();
             warnings.push_back(msg);
             continue;
         }
 
-        const auto &ep = this->cfg.endpoints[i];
-        auto &reader = this->readers.endpoints[i];
+        const auto &path = this->endpoints.requests[i].config.path;
+        auto &reader = this->endpoints.readers[i];
         const auto [msg, read_err] = reader.read(
             std::span(
                 reinterpret_cast<const std::uint8_t *>(resp.body.data()),
@@ -222,32 +282,46 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
         );
         if (read_err) {
             warnings.push_back(
-                "Failed to read the response from " + ep.path + ": " + read_err.data()
+                "Failed to read the response from " + path + ": " + read_err.data()
             );
             continue;
         }
         if (!msg.has_value()) {
-            warnings.push_back("The response from " + ep.path + " matches no message");
+            warnings.push_back("The response from " + path + " matches no message");
             continue;
         }
-        for (const auto &f: reader.failures()) {
-            const auto &field = this->readers.fields.at(f.channel);
+        for (const auto &f: reader.failures())
             if (f.missing)
                 warnings.push_back(
-                    "Field " + field + " not found in response from " + ep.path
+                    "Field " + f.field + " not found in response from " + path
+                );
+            else if (f.channel == 0)
+                warnings.push_back(
+                    "Failed to convert " + f.field + ": " + f.error.data()
                 );
             else
                 warnings.push_back(
-                    "Failed to convert " + field + " for channel " +
-                    this->readers.channels.at(f.channel).name + ": " + f.error.data()
+                    "Failed to convert " + f.field + " for channel " +
+                    this->endpoints.channels.at(f.channel).name + ": " + f.error.data()
                 );
-        }
+        if (const auto stall = reader.stall_warning(this->stalled_warning_delay);
+            !stall.empty())
+            warnings.push_back(stall + " (" + path + ")");
     }
     if (skipped > 0)
         warnings.push_back(
             "The device was unreachable, so the Driver did not send " +
             std::to_string(skipped) + " requests"
         );
+    // A 501 or a 505 comes back on every tick, so its endpoint can never work.
+    if (unsupported > 0) {
+        fr.clear();
+        res.error = x::errors::Error(
+            errors::UNSUPPORTED_ERROR,
+            x::strings::join(warnings, "; ")
+        );
+        return res;
+    }
     // An error, not a warning, so the pipeline breaker backs off from a device that
     // rejects every request. Always temporary: a 401 during a token refresh or a 404
     // while a device reboots must not stop the task.
@@ -282,23 +356,6 @@ ReadTaskSource::read(x::breaker::Breaker &breaker, x::telem::Frame &fr) {
     return res;
 }
 
-std::vector<Request> build_requests(
-    const device::ConnectionConfig &conn,
-    const std::vector<::synnax::http::ReadEndpoint> &endpoints
-) {
-    std::vector<Request> requests;
-    requests.reserve(endpoints.size());
-    for (const auto &ep: endpoints) {
-        auto req_cfg = request_config(ep);
-        const std::string body = has_request_body(req_cfg.method) ? ep.body : "";
-        if (!body.empty()) req_cfg.request_content_type = "application/json";
-        auto req = device::build_request(conn, req_cfg);
-        req.body = body;
-        requests.push_back(std::move(req));
-    }
-    return requests;
-}
-
 std::pair<common::ConfigureResult, x::errors::Error> configure_read(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task,
@@ -308,24 +365,28 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_read(
     auto [cfg, parse_err] = ReadTaskConfig::parse(task);
     if (parse_err) return {common::ConfigureResult{}, parse_err};
 
-    auto [conn, conn_err] = device::retrieve_connection(
-        *ctx->client,
-        reader,
-        cfg.device.value()
-    );
-    if (conn_err) return {common::ConfigureResult{}, conn_err};
+    auto [endpoints, endpoints_err] = build_endpoints(*ctx->client, cfg.endpoints);
+    if (endpoints_err) return {common::ConfigureResult{}, endpoints_err};
 
-    auto [readers, readers_err] = build_readers(*ctx->client, cfg.endpoints);
-    if (readers_err) return {common::ConfigureResult{}, readers_err};
-
-    auto requests = build_requests(conn, cfg.endpoints);
+    auto [server, server_err] = ctx->client->http.servers.retrieve(cfg.device.value());
+    if (server_err) return {common::ConfigureResult{}, server_err};
+    device::RequestBuilder builder =
+        [server, reader, configs = request_configs(endpoints)]()
+        -> std::pair<std::vector<Request>, x::errors::Error> {
+        const auto [conn, err] = device::read_connection(server, reader);
+        if (err) return {std::vector<Request>{}, err};
+        return {device::build_requests(conn, configs), x::errors::NIL};
+    };
+    // A deploy with credentials that the Driver cannot read fails here, before it
+    // replaces a running task.
+    if (const auto err = builder().second) return {common::ConfigureResult{}, err};
 
     const bool auto_start = cfg.auto_start;
     auto source = std::make_unique<ReadTaskSource>(
         std::move(cfg),
         processor,
-        std::move(requests),
-        std::move(readers)
+        std::move(builder),
+        std::move(endpoints)
     );
 
     // About one day of backoff before the task stops.

@@ -17,6 +17,7 @@ import * as z from "zod";
 import { Log } from "@/feature/log";
 import { client, renderLog } from "@/feature/log/toolbar/testutil";
 import { Vis } from "@/platform/vis";
+import { inPointer, POINTER_REGISTRY } from "@/platform/vis/testutil";
 import { Session } from "@/session";
 import { installMissingGPU } from "@/testutil";
 
@@ -28,15 +29,17 @@ class WorkerStub extends aether.Leaf<typeof stateZ> {
   override schema = stateZ;
 }
 
-const REGISTRY = { [WorkerStub.TYPE]: WorkerStub };
+const REGISTRY = { [WorkerStub.TYPE]: WorkerStub, ...POINTER_REGISTRY };
 
 const { Content } = Log.TABS[log.TYPE_RESOURCE_ID.type];
 
 await Content.preload();
 
+const ContentInPointer = inPointer(Content);
+
 describe("Log tab content", () => {
   it("asks for channels when the log has none", async () => {
-    await renderLog(Content, { additionalRegistry: REGISTRY });
+    await renderLog(ContentInPointer, { additionalRegistry: REGISTRY });
     expect(await screen.findByText("No channels configured")).toBeDefined();
     expect(screen.getByText("Configure channels")).toBeDefined();
   });
@@ -47,7 +50,7 @@ describe("Log tab content", () => {
       dataType: DataType.FLOAT32,
       virtual: true,
     });
-    await renderLog(Content, {
+    await renderLog(ContentInPointer, {
       additionalRegistry: REGISTRY,
       log: {
         channels: [log.channelEntryZ.parse({ channel: ch.key })],
@@ -83,7 +86,7 @@ describe("Log tab content", () => {
       dataType: DataType.FLOAT32,
       virtual: true,
     });
-    const { key, store } = await renderLog(Content, {
+    const { key, store } = await renderLog(ContentInPointer, {
       additionalRegistry: REGISTRY,
       log: {
         channels: [log.channelEntryZ.parse({ channel: ch.key })],

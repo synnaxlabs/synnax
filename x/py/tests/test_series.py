@@ -296,6 +296,16 @@ class TestSeries:
         assert list(j) == ["a", "b"]
         assert j.alignment == 3
 
+    def test_astype_between_bytes_and_video(self) -> None:
+        """Should convert between bytes and video with the same samples"""
+        samples = [b"\x01\x01\x67", b""]
+        video = telem.Series(samples).astype(telem.DataType.VIDEO)
+        assert video.data_type == telem.DataType.VIDEO
+        assert list(video) == samples
+        back = video.astype(telem.DataType.BYTES)
+        assert back.data_type == telem.DataType.BYTES
+        assert list(back) == samples
+
     @pytest.mark.parametrize(
         ("source", "target"),
         [
@@ -411,12 +421,33 @@ class TestSeries:
         multi = telem.MultiSeries([s1])
         assert telem.Series(multi, alignment_multiple=2).alignment_multiple == 2
 
+    def test_crude_time_range(self) -> None:
+        """Should take the time range as a tuple or a mapping"""
+        s = telem.Series([1, 2], data_type=telem.DataType.INT8, time_range=(1, 5))
+        assert s.time_range == telem.TimeRange(1, 5)
+        s = telem.Series(
+            [1, 2], data_type=telem.DataType.INT8, time_range={"start": 1, "end": 5}
+        )
+        assert s.time_range == telem.TimeRange(1, 5)
+
     def test_astype_keeps_alignment_multiple(self) -> None:
         """Should keep the alignment multiple when converting the data type"""
         s1 = telem.Series([1, 2], data_type=telem.DataType.INT8, alignment_multiple=4)
         converted = s1.astype(telem.DataType.FLOAT64)
         assert converted.alignment_multiple == 4
         assert converted.alignment_bounds.upper == 8
+
+    def test_astype_crude(self) -> None:
+        """Should convert to a data type given as a string or a NumPy type"""
+        s = telem.Series([1, 2], data_type=telem.DataType.INT8)
+        assert s.astype("float64").data_type == telem.DataType.FLOAT64
+        assert s.astype(np.int32).data_type == telem.DataType.INT32
+
+    def test_astype_unknown_name(self) -> None:
+        """Should raise a ValueError for a name that is no data type"""
+        s = telem.Series([1, 2], data_type=telem.DataType.INT8)
+        with pytest.raises(ValueError, match="not a valid data type"):
+            s.astype("float")
 
     def test_clock_defaults_to_zero(self) -> None:
         """Should give a series no clock unless one is set"""

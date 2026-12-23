@@ -64,7 +64,7 @@ const payloadZSchema = z.object({
    * parent is the key of the range this range is nested in. Empty for a top-level
    * range.
    */
-  parent: keyZ.optional(),
+  parent: zod.nullToUndefined(keyZ),
 });
 type PayloadZSchema = typeof payloadZSchema;
 export interface PayloadZ extends PayloadZSchema {}

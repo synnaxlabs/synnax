@@ -8,7 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
-from framework.utils import create_indexed_pair, create_virtual_channels, hold
+from framework.utils import create_channel, create_virtual_channels, hold
 from tests.arc.arc import ArcCase
 
 EXIT_DESCRIPTION = "The program stopped the task."
@@ -24,9 +24,9 @@ exit_flow_in >= {SAMPLE_COUNT} => program.exit(message="Count reached")
 STAGE_SOURCE = """
 import program
 
-start_program_exit_cmd => main
+start_program_exit_cmd => main()
 
-sequence main {
+sequence main() {
     stage burn {
         1 -> exit_stage_ready
         exit_stage_done => program.exit(message="Burn complete", variant="info")
@@ -37,9 +37,9 @@ sequence main {
 SEQUENCE_STEP_SOURCE = """
 import program
 
-start_program_exit_cmd => main
+start_program_exit_cmd => main()
 
-sequence main {
+sequence main() {
     stage hold {
         1 -> exit_seq_ready
         exit_seq_step => next
@@ -71,7 +71,7 @@ class ProgramExit(ArcCase):
                 ("exit_seq_step", sy.DataType.UINT8),
             ],
         )
-        create_indexed_pair(self.client, "exit_flow_out", data_type=sy.DataType.INT32)
+        create_channel(self.client, "exit_flow_out", data_type=sy.DataType.INT32)
         super().setup()
 
     def verify_sequence_execution(self) -> None:

@@ -19,13 +19,14 @@ other parts of Synnax, see [client troubleshooting](/reference/client/troublesho
 
 ## Read the log
 
-The Core writes its log to its terminal and to the file set by `--log-file-path`:
+The Core writes its log to its terminal, and also to the file that `--log-file-path`
+sets:
 
 - **Terminal or Docker** -> the output of `synnax start` or `docker logs synnax`.
 - **systemd** -> `journalctl -u synnax -a`.
 - **Windows service** -> `C:\ProgramData\Synnax\logs\synnax.log`, or
   `synnax service status` for the last errors.
-- **Other** -> `./synnax-logs/synnax.log` in the folder where the Core started.
+- **Other** -> the terminal, or the file that `--log-file-path` sets.
 
 For more detail, start the Core with `--verbose`.
 

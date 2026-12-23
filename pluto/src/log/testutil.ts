@@ -27,7 +27,6 @@ export const DEFAULT_STATE = {
   selectionEnd: -1,
   selectionStartChar: -1,
   selectionEndChar: -1,
-  unread: false,
   searchedTo: "",
 };
 

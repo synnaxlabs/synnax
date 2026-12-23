@@ -23,7 +23,7 @@ PRESS_LOW_LIMIT f32 := 5
 
 SOME_CONST_1 f32 := 42.0
 SOME_CONST_2 f32 := -49.5
-start_lifecycle_cmd => main
+start_lifecycle_cmd => main()
 
 func check_high_pressure() {p f32} bool {
     return p > PRESS_HIGH_LIMIT
@@ -109,16 +109,16 @@ reactive_literal(2.0) -> lifecycle_react_literal
 reactive_chan(gain=3.0, src=lifecycle_react_in) -> lifecycle_react_named
 reactive_chan(4.0, lifecycle_react_in) -> lifecycle_react_positional
 
-start_lifecycle_cmd => reactive_main
+start_lifecycle_cmd => reactive_main()
 
-sequence reactive_main {
+sequence reactive_main() {
     stage run {
         1 -> lifecycle_react_ready
         reactive_bare(5.0, lifecycle_react_in)
     }
 }
 
-sequence main {
+sequence main() {
     stage press {
         SOME_CONST_1 => const_output
         1 -> press_vlv_cmd
@@ -145,9 +145,9 @@ sequence main {
 // Regression: stale virtual channel signal must not trigger stage re-entry.
 // When yield is first entered, the pre-existing bb_signal_start_cmd value
 // should be ignored; only a new write after activation should fire => start.
-bb_signal_start_cmd => signal_ctrl
+bb_signal_start_cmd => signal_ctrl()
 
-sequence signal_ctrl {
+sequence signal_ctrl() {
     stage start {
         "start" -> signal_stage_log
         bb_signal_stop_cmd => stop

@@ -137,9 +137,7 @@ func (s *Service) Create(
 	return CreateResponse(req), nil
 }
 
-// DispatchRequest carries an action sequence to apply to one cluster. DispatchKey is a
-// client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to one cluster.
 type DispatchRequest = actions.DispatchRequest[cluster.Key, cluster.Action]
 
 // Dispatch applies the action sequence to the cluster atomically. Subscribers to

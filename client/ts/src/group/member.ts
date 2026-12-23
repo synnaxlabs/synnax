@@ -7,11 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { UnaryClient } from "@synnaxlabs/freighter";
 import { array, type patch, type record } from "@synnaxlabs/x";
 
 import type { actions } from "@/actions";
-import type { batch } from "@/batch";
+import { batch } from "@/batch";
 import type { Key } from "@/group/types.gen";
+import type { query } from "@/query";
 
 /** A record that can sit in a group. */
 export interface Member {
@@ -64,3 +66,23 @@ export const createMoveRequest =
   <K extends record.Key>(build: EntryBuilder<K>): MoveRequest<K> =>
   (keys, to) =>
     array.toArray(keys).map((key) => build(key, moveActions(to)));
+
+/**
+ * Moves records into the group, or out of their group when the group is null or
+ * undefined. All of the records move in one transaction.
+ * @throws {ValidationError} if the group does not exist.
+ */
+export interface SetGroup<K extends record.Key> {
+  (keys: K | K[], group?: Key | null, opts?: query.WriteOptions): Promise<void>;
+}
+
+/** Returns a {@link SetGroup} that sends the entries of request as one batch. */
+export const createSetGroup = <K extends record.Key>(
+  unary: UnaryClient,
+  request: MoveRequest<K>,
+): SetGroup<K> => {
+  const batches = new batch.Client(unary);
+  return async (keys, group, opts) => {
+    await batches.send(request(keys, group), opts);
+  };
+};

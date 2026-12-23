@@ -291,4 +291,20 @@ describe("Runtime.useDownload", () => {
       );
     });
   });
+
+  describe("canStreamDownload", () => {
+    it("should be true when the browser has a save picker", () => {
+      installSaveFilePicker(async () => fakeSaveFileHandle("data.csv"));
+      expect(Runtime.canStreamDownload()).toBe(true);
+    });
+
+    it("should be true in Tauri", () => {
+      mocks.engine = "tauri";
+      expect(Runtime.canStreamDownload()).toBe(true);
+    });
+
+    it("should be false when the download loads the file into memory", () => {
+      expect(Runtime.canStreamDownload()).toBe(false);
+    });
+  });
 });

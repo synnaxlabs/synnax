@@ -26,17 +26,13 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^[^,:/]*$")
-
-var validatePattern1 = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_]{1,11}$")
+var validatePattern0 = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_]{1,11}$")
 
 // Key uniquely identifies an NI device.
 type Key = v1.Key
 
 // AnalogInputPorts holds the channels that a device reads analog input into.
 type AnalogInputPorts struct {
-	// Index is the index channel of the analog input channels.
-	Index *channel.Key `json:"index,omitzero" msgpack:"index,omitempty"`
 	// Temperature is the channel that holds the built-in temperature of the device.
 	Temperature *channel.Key `json:"temperature,omitzero" msgpack:"temperature,omitempty"`
 	// Channels maps a port number to the channel that holds its samples.
@@ -45,8 +41,6 @@ type AnalogInputPorts struct {
 
 // AnalogOutputChannels holds the channels of one analog output port.
 type AnalogOutputChannels struct {
-	// StateIndex is the index channel of the state channel.
-	StateIndex *channel.Key `json:"state_index,omitzero" msgpack:"state_index,omitempty"`
 	// Command is the channel that commands the port.
 	Command *channel.Key `json:"command,omitzero" msgpack:"command,omitempty"`
 	// State is the channel that holds the state of the port.
@@ -55,24 +49,18 @@ type AnalogOutputChannels struct {
 
 // CounterInputChannels holds the channels of one counter input.
 type CounterInputChannels struct {
-	// Index is the index channel of the counter.
-	Index *channel.Key `json:"index,omitzero" msgpack:"index,omitempty"`
 	// Channel is the channel that holds the samples of the counter.
 	Channel *channel.Key `json:"channel,omitzero" msgpack:"channel,omitempty"`
 }
 
 // DigitalInputChannels holds the channels of one digital input port.
 type DigitalInputChannels struct {
-	// Index is the index channel of the port.
-	Index *channel.Key `json:"index,omitzero" msgpack:"index,omitempty"`
 	// Lines maps a line number to the channel that holds its samples.
 	Lines map[uint8]channel.Key `json:"lines" msgpack:"lines"`
 }
 
 // DigitalOutputChannels holds the channels of one digital output port.
 type DigitalOutputChannels struct {
-	// StateIndex is the index channel of the state channels.
-	StateIndex *channel.Key `json:"state_index,omitzero" msgpack:"state_index,omitempty"`
 	// Lines maps a line number to the channels that write to it.
 	Lines map[uint8]channel.CommandStatePair `json:"lines" msgpack:"lines"`
 }
@@ -430,10 +418,9 @@ func (d Device) Validate() error {
 		v.NotEmptyString("serial", *d.Serial)
 	}
 	v.NotEmptyString("resource_name", d.ResourceName)
-	v.Ternary("alias", !validatePattern0.MatchString(string(d.Alias)), "Alias must not contain a comma, a colon, or a slash")
 	v.NotEmptyString("model", d.Model)
 	if d.Identifier != nil {
-		v.Ternary("identifier", !validatePattern1.MatchString(string(*d.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
+		v.Ternary("identifier", !validatePattern0.MatchString(string(*d.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
 	}
 	if d.Hardware != nil {
 		v.Exec(func() error { return validate.PathedError(d.Hardware.Validate(), "hardware") })

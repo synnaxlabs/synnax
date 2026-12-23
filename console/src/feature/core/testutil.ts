@@ -9,14 +9,19 @@
 
 import { fireEvent, getByLabelText } from "@testing-library/react";
 
-/** Hovers the rendered Core.Badge trigger to open its tooltip. */
+/** Hovers the connection half of the rendered Core.Badge to open its tooltip. */
 export const hoverCoreBadge = (container: HTMLElement): void => {
   fireEvent.pointerOver(getByLabelText(container, "Core menu"), {
     pointerType: "mouse",
   });
 };
 
-/** Clicks the rendered Core.Badge trigger to open its dialog. */
+/** Clicks the connection half of the rendered Core.Badge to open the Core menu. */
 export const clickCoreBadge = (container: HTMLElement): void => {
   fireEvent.click(getByLabelText(container, "Core menu"));
+};
+
+/** Clicks the avatar of the rendered Core.Badge to open the account menu. */
+export const clickAccountBadge = (container: HTMLElement): void => {
+  fireEvent.click(getByLabelText(container, "Account menu"));
 };

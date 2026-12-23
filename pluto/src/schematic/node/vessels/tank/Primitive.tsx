@@ -68,6 +68,11 @@ interface RenderProps extends Partial<
 > {
   strokeColor?: color.Crude;
   fillColor?: color.Crude;
+  /**
+   * tint is the opacity of the medium in the interior. It draws in the wall's color
+   * over an opaque ground, as the bore of a line does.
+   */
+  tint?: number;
   className?: string;
   boxBorderRadius?: number;
   strokeWidth?: number;
@@ -244,6 +249,7 @@ export const useGeometry = ({
       })
     : [];
   const openings = drawn.map(({ opening }) => opening);
+  const covers = openings.flatMap((o) => o.covers);
   const stubs = new Map(
     drawn.flatMap(({ id, stub }) => (stub == null ? [] : [[id, stub]])),
   );
@@ -271,6 +277,10 @@ export const useGeometry = ({
     : [];
   return {
     openings,
+    covers,
+    // The wall and its covers wind clockwise. One path paints a translucent fill
+    // once, including the pixels where a neck meets the wall.
+    coverPath: covers.map((c) => c.d).join(""),
     drawn,
     outer,
     dimensions,
@@ -300,12 +310,14 @@ export const Drawing = ({
   className,
   preview = false,
   live = false,
-}: Pick<RenderProps, "strokeColor" | "fillColor" | "className" | "preview"> & {
+  tint,
+}: Pick<RenderProps, "strokeColor" | "fillColor" | "tint" | "className" | "preview"> & {
   geometry: Geometry;
   live?: boolean;
 }): ReactElement => {
   const {
     openings,
+    coverPath,
     drawn,
     outer,
     dimensions,
@@ -323,6 +335,7 @@ export const Drawing = ({
   const wallRef = useRef<SVGSVGElement>(null);
   Handle.useReportStarts(wallRef, new Map(drawn.map(({ id, start }) => [id, start])));
   const fillCSS = color.cssString(fillColor);
+  const interior = outline + coverPath;
   // Lugs reach past the sides and leave the node's box as it is, so a change to the
   // supports reads them again.
   const ref = useRef<HTMLDivElement>(null);
@@ -343,15 +356,33 @@ export const Drawing = ({
   });
   const drawing = (
     <>
-      <Stand supports={supported} outline={outline} pipes={cuts(pipes)} />
-      {fillCSS != null && (
-        <path className={CSS.BE("tank", "body")} d={outline} fill={fillCSS} />
-      )}
-      <path className={CSS.BE("tank", "tint")} d={outline} />
+      <Stand supports={supported} outline={interior} pipes={cuts(pipes)} />
       <Nozzle.Openings
         openings={openings}
         live={live}
-        fill={fillCSS}
+        body={
+          <>
+            {fillCSS != null && (
+              <path className={CSS.BE("tank", "body")} d={interior} fill={fillCSS} />
+            )}
+            {tint != null && (
+              <>
+                <path
+                  className={CSS.BE("tank", "body")}
+                  d={interior}
+                  fill="var(--pluto-gray-l0)"
+                />
+                <path
+                  className={CSS.BE("tank", "body")}
+                  d={interior}
+                  fill="var(--pluto-symbol-display)"
+                  fillOpacity={tint}
+                />
+              </>
+            )}
+            <path className={CSS.BE("tank", "tint")} d={outline} />
+          </>
+        }
         strokeWidth={strokeWidth}
         contents={contents(outer, dimensions, strokeWidth)}
       >

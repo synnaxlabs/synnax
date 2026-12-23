@@ -18,26 +18,43 @@ import type { NodeProps } from "@/schematic/node/spec";
 
 export const Symbol = ({
   nodeKey,
+  name,
+  onNameChange,
   onConfigChange,
   selected,
   config,
 }: NodeProps<schematic.PolygonNodeConfig>): ReactElement => {
   const resolve = Color.useResolve();
-  const { label, orientation = "left", strokeColor, fillColor, ...rest } = config;
+  const {
+    label,
+    places,
+    orientation = "left",
+    strokeColor,
+    fillColor,
+    ...rest
+  } = config;
   return (
     <Grid.Grid
       keepAspectRatio
       editable={selected}
       nodeKey={nodeKey}
+      places={places}
+      onPlacesChange={onConfigChange}
       orientation={orientation}
       onRotate={onConfigChange}
+      resizeValue={{ label: "Side length", value: config.sideLength }}
       onResize={({ width }) =>
         onConfigChange({
           sideLength: sideLengthOfWidth(width, config.numSides, config.strokeWidth),
         })
       }
     >
-      <Label.Label config={label} onChange={onConfigChange} />
+      <Label.Label
+        config={label}
+        name={name}
+        onChange={onConfigChange}
+        onNameChange={onNameChange}
+      />
       <Polygon
         orientation={orientation}
         strokeColor={resolve(strokeColor)}

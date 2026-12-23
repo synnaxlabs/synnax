@@ -45,7 +45,7 @@ const TimelineField = (): ReactElement => {
   const parent = Ranger.useResult(
     primitive.isNonZero(parentKey) ? { key: parentKey } : null,
   );
-  const parentRange = parent.data?.timeRange.numeric;
+  const parentRange = parent.data?.timeRange.string;
   return (
     <Form.Field path={path.timeRange} showLabel={false} padHelpText={false}>
       {(p) => (
@@ -59,11 +59,10 @@ const Create = ({
   close,
   ...params
 }: Modals.ContentProps<CreateModalParams, ranger.Key>) => {
-  const [now] = useState(() => Number(TimeStamp.now().valueOf()));
+  const [now] = useState(() => String(TimeStamp.now().valueOf()));
   const { capture } = Analytics.use();
 
   const client = Synnax.use();
-  const clientExists = client != null;
   const { form, save, variant } = Ranger.useCreateForm({
     query: null,
     autoSave: false,
@@ -71,7 +70,7 @@ const Create = ({
       key: uuid.create(),
       name: "",
       labels: [],
-      timeRange: { start: now, end: TimeStamp.MAX.nanoseconds },
+      timeRange: { start: now, end: Ranger.UNSET },
       parent: "",
       ...params,
     },
@@ -146,7 +145,7 @@ const Create = ({
           <Button.Button
             variant="filled"
             onClick={() => save()}
-            disabled={!clientExists}
+            disabled={client == null}
             status={variant}
             command={Shortcut.SUBMIT_COMMAND}
             shortcut

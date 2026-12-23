@@ -92,9 +92,9 @@ start_stl_ranges_cmd -> ranges.create(name="RangeFlow_Hex_2", color="#44aa66")
 start_stl_ranges_cmd -> ranges.create(name="RangeFlow_Hex_3", color="#ddeeff")
 
 // ──────────────── Flow Variable Use  ─────────────────
-start_stl_ranges_cmd => flow_capture_seq
+start_stl_ranges_cmd => flow_capture_seq()
 
-sequence flow_capture_seq {
+sequence flow_capture_seq() {
     fp_key str := ""
 
     stage create_parent {
@@ -118,9 +118,9 @@ sequence flow_capture_seq {
 }
 
 // ──────────────────────── Entry One-Shot ─────────────────────────
-start_stl_ranges_cmd => one_shot_seq
+start_stl_ranges_cmd => one_shot_seq()
 
-sequence one_shot_seq {
+sequence one_shot_seq() {
     stage spin {
         ranges.create(name="RangeOneShot")
         range_one_shot_tick -> range_one_shot_echo // For verification
@@ -128,9 +128,9 @@ sequence one_shot_seq {
 }
 
 // ──────────────────── Computed Key Variable ─────────────────────
-start_stl_ranges_cmd => computed_key_seq
+start_stl_ranges_cmd => computed_key_seq()
 
-sequence computed_key_seq {
+sequence computed_key_seq() {
     ck_key := ranges.create("RangeFlow_Computed")
     ck_key -> computed_key_out // For verification
 }

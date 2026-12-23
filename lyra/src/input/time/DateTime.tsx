@@ -10,7 +10,8 @@
 import "@/input/time/Time.css";
 
 import {
-  type NumericTimeRange,
+  type StringTimeRange,
+  type StringTimeStamp,
   type TimeSpan as XTimeSpan,
   TimeStamp,
 } from "@synnaxlabs/x";
@@ -23,10 +24,8 @@ import { Icon } from "@/icon";
 import { type Action, type BaseProps, Editor } from "@/input/time/Editor";
 import {
   type Anchors,
-  fromNumeric,
   nudge,
   parseTimeStamp,
-  roundNumeric,
   unitAt,
   zoneName,
 } from "@/input/time/grammar";
@@ -39,19 +38,20 @@ import { Text } from "@/text";
 /** The instants an input may anchor typed expressions on, as form values. */
 export interface DateTimeAnchors {
   /** The other end of the range the input belongs to. */
-  start?: number;
-  end?: number;
+  start?: StringTimeStamp;
+  end?: StringTimeStamp;
   /** The parent range, the `T` in `T+3.2s`. */
-  parent?: NumericTimeRange;
+  parent?: StringTimeRange;
 }
 
-export interface DateTimeProps extends Control<number | undefined, number>, BaseProps {
+export interface DateTimeProps
+  extends Control<StringTimeStamp | undefined, StringTimeStamp>, BaseProps {
   anchors?: DateTimeAnchors;
   /**
    * An instant whose day is already shown beside this input; the label drops its own
    * day when the two match.
    */
-  sharedDay?: number;
+  sharedDay?: StringTimeStamp;
   /** The end of a range the input holds; decides what a bare duration or time means. */
   bound?: Bound;
   /**
@@ -59,14 +59,14 @@ export interface DateTimeProps extends Control<number | undefined, number>, Base
    * action would commit. Use it to say what else a commit would change, and return
    * null when nothing else would.
    */
-  effect?: Component.RenderProp<{ candidate: number }>;
+  effect?: Component.RenderProp<{ candidate: StringTimeStamp }>;
   /** The finest unit the label shows; the tooltip and editor keep every digit. */
   resolution?: XTimeSpan;
   /**
    * Renders a value equal to this as an empty input and commits it when the field is
    * cleared.
    */
-  emptyValue?: number;
+  emptyValue?: StringTimeStamp;
   /** What the empty input says at rest, as a prompt: `Set a start time`. */
   placeholder?: string;
   /** The action that clears the input back to `emptyValue`. */
@@ -74,16 +74,17 @@ export interface DateTimeProps extends Control<number | undefined, number>, Base
 }
 
 const resolveAnchors = (
-  start: number | undefined,
-  end: number | undefined,
-  parentStart: number | undefined,
+  start: StringTimeStamp | undefined,
+  end: StringTimeStamp | undefined,
+  parentStart: StringTimeStamp | undefined,
 ): Anchors => {
   const anchors: Anchors = { now: TimeStamp.now() };
   // An end at the edge of time is open, not an instant to offset from.
-  if (start != null && start > TimeStamp.MIN.nanoseconds)
-    anchors.start = fromNumeric(start);
-  if (end != null && end < TimeStamp.MAX.nanoseconds) anchors.end = fromNumeric(end);
-  if (parentStart != null) anchors.parent = fromNumeric(parentStart);
+  const startStamp = start == null ? null : new TimeStamp(start);
+  if (startStamp?.after(TimeStamp.MIN)) anchors.start = startStamp;
+  const endStamp = end == null ? null : new TimeStamp(end);
+  if (endStamp?.before(TimeStamp.MAX)) anchors.end = endStamp;
+  if (parentStart != null) anchors.parent = new TimeStamp(parentStart);
   return anchors;
 };
 
@@ -125,7 +126,7 @@ export const DateTime = ({
   ...rest
 }: DateTimeProps): ReactElement => {
   const isEmpty = value == null || (emptyValue != null && value === emptyValue);
-  const stamp = isEmpty ? null : fromNumeric(value);
+  const stamp = isEmpty ? null : new TimeStamp(value);
   const formatted = stamp?.toPreciseString("local") ?? "";
   const parentStart = parent?.start;
   const language = useLanguage();
@@ -137,7 +138,7 @@ export const DateTime = ({
     suggestTimeStamps(text, {
       anchors: resolveAnchors(start, end, parentStart),
       language,
-      current: isEmpty ? undefined : fromNumeric(value),
+      current: stamp ?? undefined,
       bound,
     });
 
@@ -149,11 +150,8 @@ export const DateTime = ({
     return nudge(parsed.value, unitAt(caret), steps).toPreciseString("local");
   };
 
-  const commit = (next: number): void => {
-    // The empty value is a sentinel, not an instant to round.
-    const round = (v: number): number =>
-      v === emptyValue ? v : Number(roundNumeric(v));
-    if (value == null || round(next) !== round(value)) onChange(round(next));
+  const commit = (next: StringTimeStamp): void => {
+    if (next !== value) onChange(next);
   };
 
   const actions: Action<TimeStamp>[] = [
@@ -172,14 +170,14 @@ export const DateTime = ({
       icon: <Icon.Range />,
       label: "Parent start",
       hint: "T+0",
-      value: () => fromNumeric(parent.start),
+      value: () => new TimeStamp(parent.start),
     });
-    if (parent.end < TimeStamp.MAX.nanoseconds)
+    if (new TimeStamp(parent.end).before(TimeStamp.MAX))
       actions.push({
         key: "parentEnd",
         icon: <Icon.Range />,
         label: "Parent end",
-        value: () => fromNumeric(parent.end),
+        value: () => new TimeStamp(parent.end),
       });
   }
 
@@ -187,7 +185,8 @@ export const DateTime = ({
   if (stamp == null)
     label = <span className={CSS.BE("datetime", "empty")}>{placeholder}</span>;
   else {
-    const showDay = sharedDay == null || !stamp.isSameDay(sharedDay, "local");
+    const showDay =
+      sharedDay == null || !stamp.isSameDay(new TimeStamp(sharedDay), "local");
     label = (
       <>
         {showDay && (
@@ -210,7 +209,7 @@ export const DateTime = ({
       initialText={formatted}
       suggest={suggest}
       nudge={nudgeText}
-      onCommit={(next) => commit(Number(next.valueOf()))}
+      onCommit={(next) => commit(String(next.valueOf()))}
       onClear={emptyValue == null ? undefined : () => commit(emptyValue)}
       hint="Try 14:05, tomorrow 3pm, now - 5min, or 2h"
       unreadMessage="Not a time"
@@ -219,7 +218,7 @@ export const DateTime = ({
       effect={
         effect == null
           ? undefined
-          : ({ candidate }) => effect({ candidate: Number(candidate.valueOf()) })
+          : ({ candidate }) => effect({ candidate: String(candidate.valueOf()) })
       }
       {...rest}
     >
@@ -229,7 +228,7 @@ export const DateTime = ({
         const details = [reading];
         if (!/\b(now|ago)$/.test(reading)) details.push(describeOffset(candidate, now));
         if (parentStart != null)
-          details.push(describeParent(candidate, fromNumeric(parentStart)));
+          details.push(describeParent(candidate, new TimeStamp(parentStart)));
         return (
           <>
             <span>

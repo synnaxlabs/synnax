@@ -295,7 +295,9 @@ type headerRun struct {
 	clock *timetestutil.Clock
 	l     *log.Log
 	ran   chan error
-	mu    sync.Mutex
+	// stop ends the context of the Run of l.
+	stop context.CancelFunc
+	mu   sync.Mutex
 	// gen is the live log, and durable the numbers of the durable entries in order.
 	gen     uint64
 	durable []uint64
@@ -421,6 +423,7 @@ func (r *headerRun) taken() []headerLogImage {
 
 // crash adds the images of a power loss after call.
 func (r *headerRun) crash(call string) {
+	GinkgoHelper()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	n := uint64(len(r.images))
@@ -498,16 +501,19 @@ func startHeaderRun(size int64) *headerRun {
 		Sequence:      1,
 		DeleteReserve: reserve,
 	}))
-	go func() { r.ran <- r.l.Run(context.Background()) }()
+	ctx, stop := context.WithCancel(context.Background())
+	DeferCleanup(stop)
+	r.stop = stop
+	go func() { r.ran <- r.l.Run(ctx) }()
 	Eventually(func() int { asks, _, _ := r.counts(); return asks }).Should(Equal(1))
 	return r
 }
 
-// close closes the log and checks that its files hold each durable entry and end with
-// a clean mark.
+// close stops the log and checks that its files hold each durable entry and end with a
+// clean mark.
 func (r *headerRun) close() {
 	GinkgoHelper()
-	Expect(r.l.Close()).To(Succeed())
+	r.stop()
 	Eventually(r.ran).Should(Receive(BeNil()))
 	r.end()
 }
@@ -563,14 +569,39 @@ var _ = Describe("Check: a full disk at the header of the next log file", func()
 			id   uint64
 			acks []log.Ack
 		)
-		wait := func() {
+		// An entry that does not fit waits for the next log file, so the acks wait
+		// while the run answers each Prepare with ready, and moves the clock on to the
+		// next ask. Only a Prepare answered false refuses the entry.
+		waitAnswering := func(ready func() bool) {
 			GinkgoHelper()
-			for _, a := range acks {
-				if _, err := a.Wait(); err != nil {
+			errs := make(chan error, len(acks))
+			go func(acks []log.Ack) {
+				for _, a := range acks {
+					_, err := a.Wait()
+					errs <- err
+				}
+			}(acks)
+			for range acks {
+				var err error
+				for received := false; !received; {
+					select {
+					case err = <-errs:
+						received = true
+					case <-time.After(10 * time.Millisecond):
+						if !r.answer(ready()) {
+							r.clock.Advance(time.Second)
+						}
+					}
+				}
+				if err != nil {
 					Expect(err).To(MatchError(ContainSubstring("log file is full")))
 				}
 			}
 			acks = nil
+		}
+		wait := func() {
+			GinkgoHelper()
+			waitAnswering(func() bool { return rng.IntN(4) > 0 })
 		}
 		add := func(commit bool, n int) {
 			GinkgoHelper()
@@ -609,8 +640,8 @@ var _ = Describe("Check: a full disk at the header of the next log file", func()
 			}
 		}
 		if rng.IntN(3) == 0 {
-			// Close comes while entries wait, and an answer can come after it.
-			Expect(r.l.Close()).To(Succeed())
+			// The stop comes while entries wait, and an answer can come after it.
+			r.stop()
 			Eventually(r.ran).Should(Receive(BeNil()))
 			wait()
 			r.answer(true)
@@ -630,7 +661,7 @@ var _ = Describe("Check: a full disk at the header of the next log file", func()
 			r.answer(true)
 			r.l.Switch()
 			add(false, 64)
-			wait()
+			waitAnswering(func() bool { return true })
 			r.answer(true)
 		}
 		Eventually(r.live).Should(BeNumerically(">", live))
@@ -793,11 +824,9 @@ var _ = Describe("Check: a full disk at the header of the next log file", func()
 			}
 			Eventually(held).Should(BeClosed())
 			acks = append(acks, r.l.Append(headerEntry(4, true, 64)))
-			closed := make(chan error, 1)
-			go func() { closed <- r.l.Close() }()
-			Consistently(closed).WithTimeout(50 * time.Millisecond).ShouldNot(Receive())
+			r.stop()
+			Consistently(r.ran).WithTimeout(50 * time.Millisecond).ShouldNot(Receive())
 			close(release)
-			Eventually(closed).Should(Receive(BeNil()))
 			Eventually(r.ran).Should(Receive(BeNil()))
 			for _, a := range acks {
 				if _, err := a.Wait(); err != nil {

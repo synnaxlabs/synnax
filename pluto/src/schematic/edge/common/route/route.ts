@@ -862,7 +862,9 @@ const routeOne = (
     path.push({ x: X[i], y: Y[j] });
   }
   path.reverse();
-  return center(simplify([s0, ...path, t0]), {
+  // Keep the grid's tolerance here. A merged lane can sit just off an end, leaving
+  // the path to double back over the stub when the exact end goes back on.
+  return center(simplify([s0, ...path, t0], NEAR), {
     rects,
     horizontal,
     vertical,
@@ -873,7 +875,7 @@ const routeOne = (
 };
 
 /** simplify drops repeated points and points in the middle of a straight run. */
-export const simplify = (points: xy.XY[]): xy.XY[] => {
+export const simplify = (points: xy.XY[], tolerance = EPS): xy.XY[] => {
   const dedup: xy.XY[] = [];
   for (const p of points) {
     const last = dedup[dedup.length - 1];
@@ -886,8 +888,8 @@ export const simplify = (points: xy.XY[]): xy.XY[] => {
       const a = out[out.length - 2];
       const b = out[out.length - 1];
       const collinear =
-        (Math.abs(a.x - b.x) < EPS && Math.abs(b.x - p.x) < EPS) ||
-        (Math.abs(a.y - b.y) < EPS && Math.abs(b.y - p.y) < EPS);
+        (Math.abs(a.x - b.x) <= tolerance && Math.abs(b.x - p.x) <= tolerance) ||
+        (Math.abs(a.y - b.y) <= tolerance && Math.abs(b.y - p.y) <= tolerance);
       if (!collinear) break;
       out.pop();
     }

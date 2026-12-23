@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from typing import Any, Literal, overload
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
 from synnax import rack as rack_, task as task_
@@ -56,7 +56,8 @@ class _CreateResponse(BaseModel):
 
 class _UpdateTaskRequest(BaseModel):
     key: Key
-    rack: rack_.Key | None = None
+    rack: rack_.Key | None = Field(default=None, ge=1)
+    unbind: bool = False
     performance: Performance | None = None
     auto_start: bool | None = None
 
@@ -324,6 +325,34 @@ class Client:
             "/arc/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
 
+    def rename(self, key: Key, name: str) -> None:
+        """Renames an Arc.
+
+        :param key: The key of the Arc to rename.
+        :param name: The new name for the Arc. The name of a module must be an
+            identifier.
+        :raises NotFoundError: If no Arc has the key.
+        :raises ValidationError: If the name is invalid.
+        """
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to an Arc, in order, in one transaction.
+
+        :param key: The key of the Arc.
+        :param actions: The actions to apply, such as ``arc.set_node`` and
+            ``arc.add_edge``. To replace the text of an Arc, use :meth:`set_text`.
+        :raises NotFoundError: If no Arc has the key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
+        self._client.send("/arc/dispatch", req, Empty)
+
     def set_text(self, key: Key, text: str) -> None:
         """Replaces the text of the text-mode Arc with key. Edits that other editors
         make between the read and the write merge into the result.
@@ -353,17 +382,14 @@ class Client:
             )
             actions.append(actions_gen.insert_char(payload))
             origin = id_
-        self._client.send(
-            "/arc/dispatch",
-            DispatchRequest[Key, actions_gen.Action](key=key, actions=actions),
-            Empty,
-        )
+        self.dispatch(key, actions)
 
     def update_task(
         self,
         key: Key,
         *,
         rack: rack_.Key | None = None,
+        unbind: bool = False,
         performance: Performance | None = None,
         auto_start: bool | None = None,
     ) -> task_.Task | None:
@@ -372,17 +398,24 @@ class Client:
 
         :param key: The key of the automation.
         :param rack: Binds the automation to the rack, creating its task or moving the
-            existing one. A rack of 0 unbinds it and deletes its task.
+            existing one.
+        :param unbind: Removes the automation from its rack and deletes its task. Leave
+            the other fields as None when you set it.
         :param performance: Sets how closely the task's runtime holds timer deadlines.
         :param auto_start: Sets whether the task starts when its Driver starts.
         :returns: The task, or None after an unbind.
-        :raises ValidationError: When unbinding while the task is running, or when
-            setting a task setting of an automation with no rack.
+        :raises ValidationError: When unbinding while the task is running, when
+            unbinding and setting another field, or when setting a task setting of an
+            automation with no rack.
         """
         res = self._client.send(
             "/arc/update-task",
             _UpdateTaskRequest(
-                key=key, rack=rack, performance=performance, auto_start=auto_start
+                key=key,
+                rack=rack,
+                unbind=unbind,
+                performance=performance,
+                auto_start=auto_start,
             ),
             _UpdateTaskResponse,
         )

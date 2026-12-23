@@ -134,11 +134,11 @@ Config::log_in(x::args::Parser &args, const synnax::Config &conn) {
     if (auto err = cfg.load_persisted_state(args)) return {cfg, err};
     const auto &saved = cfg.connection;
     if (!saved.api_key.empty()) {
-        // Each client applies SYNNAX_CLIENT_CA_CERT, so the comparison does too.
+        // Each client applies the TLS environment, so the comparison does too.
         auto conn_pair = conn;
-        conn_pair.override_tls_default();
+        if (auto err = conn_pair.override_tls_default()) return {cfg, err};
         auto saved_pair = saved;
-        saved_pair.override_tls_default();
+        if (auto err = saved_pair.override_tls_default()) return {cfg, err};
         const auto [conn_tls, conn_err] = conn_pair.tls();
         if (conn_err) return {cfg, conn_err};
         const auto [saved_tls, saved_err] = saved_pair.tls();

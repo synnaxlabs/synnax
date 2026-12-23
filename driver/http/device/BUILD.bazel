@@ -30,7 +30,10 @@ cc_library(
 cc_test(
     name = "device_test",
     srcs = ["device_test.cpp"],
-    tags = ["requires-core"],
+    tags = [
+        "external",
+        "requires-core",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         ":device",

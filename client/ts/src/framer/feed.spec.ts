@@ -27,7 +27,12 @@ import type { framer } from "@/framer";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import { UnexpectedError, UnsupportedError } from "@/index";
-import { createTestClient, SyntheticCore } from "@/testutil";
+import {
+  createTestClient,
+  newCalculatedChannel,
+  newStoredChannel,
+  SyntheticCore,
+} from "@/testutil";
 
 // More points than any window here holds samples, so every sample draws.
 const EXACT = 2 ** 20;
@@ -70,10 +75,10 @@ const createClock = (): (() => TimeStamp) => {
   };
 };
 
-const raw = (keys: channel.Key[], window: Window): framer.PointsRequest => ({
+const raw = (keys: channel.Key[], window: Window): framer.PlotRequest => ({
   keys,
   window,
-  limit: { variant: "points", count: EXACT, aggregation: "min_max" },
+  limit: { variant: "plot", count: EXACT, aggregation: "min_max" },
 });
 
 const latest = (keys: channel.Key[], count = 1): framer.LatestRequest => ({
@@ -121,26 +126,12 @@ const loaded = async (
 const holdsWritten = (values: number[], count: number): boolean =>
   values.length === count && [...values].sort((a, b) => a - b).every((v, i) => v === i);
 
-const createChannels = async () => {
-  const time = await client.channels.create({
-    name: id.create(),
-    dataType: "timestamp",
-    isIndex: true,
-  });
-  const data = await client.channels.create({
-    name: id.create(),
-    dataType: "float32",
-    index: time.key,
-  });
-  return { time, data };
-};
-
 describe("Feed", () => {
   it("should serve the written samples of a static window", async () => {
-    const { time, data } = await createChannels();
+    const data = await newStoredChannel(client, DataType.FLOAT32);
     const start = TimeStamp.now();
     await client.write(start, {
-      [time.key]: [start, start.add(TimeSpan.milliseconds(1))],
+      time: [start, start.add(TimeSpan.milliseconds(1))],
       [data.key]: [1, 2],
     });
     const tr = new TimeRange(start, start.add(TimeSpan.seconds(1)));
@@ -153,14 +144,14 @@ describe("Feed", () => {
   });
 
   it("should serve frames written after it subscribes", async () => {
-    const { time, data } = await createChannels();
+    const data = await newStoredChannel(client, DataType.FLOAT32);
     const sub = feed.subscribe(latest([data.key], 100));
     // The writer must stream as well as persist: the plain write convenience is
     // persist-only and the relay never broadcasts it.
     const next = createClock();
     const writer = await client.openWriter({
       start: TimeStamp.now(),
-      channels: [time.key, data.key],
+      channels: data.key,
     });
     try {
       // The stream converges to the demand in the background, so writes repeat until
@@ -168,7 +159,7 @@ describe("Feed", () => {
       await expect
         .poll(
           async () => {
-            await writer.write({ [time.key]: [next()], [data.key]: [42] });
+            await writer.write({ time: [next()], [data.key]: [42] });
             return valuesOf(sub, data.key).includes(42);
           },
           { timeout: 10000, interval: 250 },
@@ -180,10 +171,68 @@ describe("Feed", () => {
     }
   });
 
+  it("should hold each value once at its own time when another writer stamps the values later", async () => {
+    const source = await newStoredChannel(client);
+    const data = await newStoredChannel(client);
+    const probe = await newStoredChannel(client);
+    // A window that has not passed the commit point takes streamed samples.
+    const base = TimeStamp.seconds(Math.ceil(TimeStamp.now().seconds) + 60);
+    const stamps = Array.from({ length: 5 }, (_, i) => base.add(TimeSpan.seconds(i)));
+    const window = staticWindow(new TimeRange(base, base.add(TimeSpan.seconds(5))));
+    const sub = feed.subscribe(raw([data.key], window));
+    const ready = feed.subscribe(latest([probe.key]));
+    const next = createClock();
+    const probing = await client.openWriter({ start: next(), channels: [probe.key] });
+    try {
+      // The stream converges to both demands in the background, so writes repeat until
+      // one reaches the open stream.
+      await expect
+        .poll(async () => {
+          await probing.write({ time: [next()], [probe.key]: [1] });
+          return valuesOf(ready, probe.key).length > 0;
+        }, POLL)
+        .toBe(true);
+      const sourceWriter = await client.openWriter({
+        start: base,
+        channels: [source.key],
+      });
+      await sourceWriter.write({ time: [base], [source.key]: [0] });
+      await sourceWriter.commit();
+      const dataWriter = await client.openWriter({
+        start: base,
+        channels: [data.key],
+        timeOf: source.key,
+      });
+      await dataWriter.write(data.key, new Float32Array([0, 1, 2, 3, 4]));
+      await sourceWriter.write({ time: stamps.slice(1), [source.key]: [0, 0, 0, 0] });
+      await sourceWriter.commit();
+      await dataWriter.commit();
+      await dataWriter.close();
+      await sourceWriter.close();
+      await expect
+        .poll(() => {
+          const snap = sub.value(data.key);
+          if (snap.time == null) return null;
+          return {
+            values: Array.from(snap.series, Number),
+            times: Array.from(snap.time.as("bigint")),
+          };
+        }, POLL)
+        .toEqual({
+          values: [0, 1, 2, 3, 4],
+          times: stamps.map((s) => s.valueOf()),
+        });
+    } finally {
+      await probing.close();
+      ready.close();
+      sub.close();
+    }
+  });
+
   it("should hold each sample once while a writer runs", async () => {
-    const { time, data } = await createChannels();
+    const data = await newStoredChannel(client, DataType.FLOAT32);
     const start = TimeStamp.now();
-    const writer = await client.openWriter({ start, channels: [time.key, data.key] });
+    const writer = await client.openWriter({ start, channels: data.key });
     let written = 0;
     let running = true;
     // A 1 kHz writer: sample n is stamped n milliseconds after start and holds n. Each
@@ -198,7 +247,7 @@ describe("Feed", () => {
         );
         if (numbers.length > 0)
           await writer.write({
-            [time.key]: new BigInt64Array(
+            time: new BigInt64Array(
               numbers.map((n) => start.add(TimeSpan.milliseconds(n)).valueOf()),
             ),
             [data.key]: new Float32Array(numbers),
@@ -245,12 +294,12 @@ describe("Feed", () => {
   });
 
   it("should read samples written while a channel was unstreamed", async () => {
-    const { time, data } = await createChannels();
+    const data = await newStoredChannel(client, DataType.FLOAT32);
     const short = client.openFeed({ removalDelay: TimeSpan.milliseconds(100) });
     try {
       const start = TimeStamp.now();
       const next = createClock();
-      const w = await client.openWriter({ start, channels: [time.key, data.key] });
+      const w = await client.openWriter({ start, channels: data.key });
       let value = 0;
       try {
         const live = short.subscribe(
@@ -259,7 +308,7 @@ describe("Feed", () => {
         await expect
           .poll(
             async () => {
-              await w.write({ [time.key]: [next()], [data.key]: [value++] });
+              await w.write({ time: [next()], [data.key]: [value++] });
               return valuesOf(live, data.key).length > 0;
             },
             { timeout: 10000, interval: 100 },
@@ -270,7 +319,7 @@ describe("Feed", () => {
         live.close();
         await sleep.sleep(TimeSpan.milliseconds(500));
         for (let i = 0; i < 10; i++)
-          await w.write({ [time.key]: [next()], [data.key]: [value++] });
+          await w.write({ time: [next()], [data.key]: [value++] });
         await w.commit();
       } finally {
         await w.close();
@@ -290,21 +339,21 @@ describe("Feed", () => {
   });
 
   it("should keep far-past streamed samples out of a present window", async () => {
-    const { time, data } = await createChannels();
+    const data = await newStoredChannel(client, DataType.FLOAT32);
     const live = feed.subscribe(latest([data.key]));
     // Epoch-anchored stamps: the incident's Arc defect streamed samples whose index
     // timestamps sat decades in the past while writes marched forward in real time.
     let epoch = TimeStamp.seconds(10);
     const writer = await client.openWriter({
       start: epoch,
-      channels: [time.key, data.key],
+      channels: data.key,
     });
     try {
       await expect
         .poll(
           async () => {
             epoch = epoch.add(TimeSpan.milliseconds(1));
-            await writer.write({ [time.key]: [epoch], [data.key]: [1] });
+            await writer.write({ time: [epoch], [data.key]: [1] });
             return valuesOf(live, data.key).length > 0;
           },
           { timeout: 10000, interval: 100 },
@@ -335,49 +384,109 @@ describe("Feed", () => {
     }
   });
 
-  it("should give a calculated channel and its index one block alignment", async () => {
-    const time = await client.channels.create({
-      name: id.create(),
-      dataType: "timestamp",
-      isIndex: true,
+  it("should read a streamed sample back at its alignment after a delete and a write into the past", async () => {
+    const data = await newStoredChannel(client, DataType.FLOAT32);
+    // Returns the Core alignment of each value the series hold.
+    const alignmentsOf = (sub: framer.Subscription): Map<number, bigint> =>
+      new Map(
+        sub
+          .value(data.key)
+          .series.series.flatMap((s) =>
+            Array.from(s, (v, i) => [
+              Number(v),
+              s.alignment + BigInt(i) * s.alignmentMultiple,
+            ]),
+          ),
+      );
+    const start = TimeStamp.now();
+    const past = start.sub(TimeSpan.seconds(30));
+    // Samples before the stream, so the delete has a span to remove.
+    await client.write(past, {
+      time: [past, past.add(TimeSpan.milliseconds(1))],
+      [data.key]: [-1, -2],
     });
-    const data = await client.channels.create({
-      name: id.create(),
-      dataType: "float64",
-      index: time.key,
+    const live = feed.subscribe(latest([data.key], 100));
+    const next = createClock();
+    const writer = await client.openWriter({ start, channels: data.key });
+    let value = 0;
+    try {
+      await expect
+        .poll(
+          async () => {
+            await writer.write({ time: [next()], [data.key]: [value++] });
+            return valuesOf(live, data.key).length > 0;
+          },
+          { timeout: 10000, interval: 250 },
+        )
+        .toBe(true);
+      for (let i = 0; i < 5; i++)
+        await writer.write({ time: [next()], [data.key]: [value++] });
+      await writer.commit();
+      await expect.poll(() => valuesOf(live, data.key).at(-1), POLL).toBe(value - 1);
+    } finally {
+      await writer.close();
+    }
+    const streamed = alignmentsOf(live);
+    live.close();
+    await client.delete(
+      data.key,
+      new TimeRange(past, past.add(TimeSpan.milliseconds(2))),
+    );
+    const earlier = past.sub(TimeSpan.seconds(10));
+    await client.write(earlier, {
+      time: [earlier, earlier.add(TimeSpan.milliseconds(1))],
+      [data.key]: [-3, -4],
     });
-    const calc = await client.channels.create({
-      name: id.create(),
-      dataType: "float64",
-      virtual: true,
-      expression: `return ${data.name} * 2`,
-    });
+    const fresh = client.openFeed({ removalDelay: TimeSpan.ZERO });
+    try {
+      const sub = fresh.subscribe(
+        raw([data.key], staticWindow(new TimeRange(start, next()))),
+      );
+      try {
+        expect(holdsWritten(await loaded(sub, data.key), value)).toBe(true);
+        const read = alignmentsOf(sub);
+        // The samples before start hold negative values, and the delete removed them.
+        const written = [...streamed].filter(([v]) => v >= 0);
+        expect(written).toHaveLength(value);
+        written.forEach(([v, a]) => expect(read.get(v)).toBe(a));
+      } finally {
+        sub.close();
+      }
+    } finally {
+      await fresh.close();
+    }
+  });
+
+  it("should give a calculated channel and its primary one block alignment", async () => {
+    const data = await newStoredChannel(client);
+    const calc = await newCalculatedChannel(client, `return ${data.name} * 2`);
     const start = TimeStamp.now().sub(TimeSpan.seconds(10));
     const stamps = [0, 1, 2].map((i) => start.add(TimeSpan.milliseconds(i)));
-    await client.write(start, { [time.key]: stamps, [data.key]: [1, 2, 3] });
+    await client.write(start, { time: stamps, [data.key]: [1, 2, 3] });
     const tr = new TimeRange(start, start.add(TimeSpan.seconds(1)));
-    const sub = feed.subscribe(raw([calc.key, calc.index], staticWindow(tr)));
+    const sub = feed.subscribe(raw([calc.key, data.key], staticWindow(tr)));
     try {
       expect(await loaded(sub, calc.key)).toEqual([2, 4, 6]);
-      expect(await loaded(sub, calc.index)).toEqual(stamps.map((t) => t.valueOf()));
+      expect(await loaded(sub, data.key)).toEqual([1, 2, 3]);
       const bounds = (key: channel.Key) =>
         sub.value(key).series.series.map((s) => s.alignmentBounds);
-      expect(bounds(calc.key)).toEqual(bounds(calc.index));
+      expect(bounds(calc.key)).toEqual(bounds(data.key));
     } finally {
       sub.close();
     }
   });
 
   it("should give a two-clock calculation's streamed values to history once the stream leaves their block", async () => {
-    const a = await createChannels();
-    const b = await createChannels();
-    // With no stored samples, a is the primary: the first input of the expression.
-    const calc = await client.channels.create({
+    const a = await newStoredChannel(client, DataType.FLOAT32);
+    const b = await newStoredChannel(client, DataType.FLOAT32);
+    // Each sample of the primary gives an output, also the first two, at which no input
+    // is known to be the faster one yet.
+    const { output } = await client.calculations.create({
       name: id.create(),
-      dataType: "float32",
-      virtual: true,
-      expression: `return ${a.data.name} + ${b.data.name}`,
+      expression: `return ${a.name} + ${b.name}`,
+      primary: a.key,
     });
+    const calc = await client.channels.retrieve(output);
     // From 3 s past a raw block boundary, the commit point has passed the boundary. A
     // window no wider than two raw blocks draws only raw samples, and a 120 s window
     // holds the block before the boundary for 50 s past the latest start.
@@ -392,17 +501,17 @@ describe("Feed", () => {
       ms.map((m) => boundary.add(TimeSpan.milliseconds(m)));
     // client.write only persists, so the writes open a writer that also streams.
     const write = async (
-      { time, data }: Awaited<ReturnType<typeof createChannels>>,
+      data: channel.Channel,
       ms: number[],
       values: number[],
     ): Promise<void> => {
       const stamps = at(ms);
       const writer = await client.openWriter({
         start: stamps[0],
-        channels: [time.key, data.key],
+        channels: data.key,
       });
       try {
-        await writer.write({ [time.key]: stamps, [data.key]: values });
+        await writer.write({ time: stamps, [data.key]: values });
       } finally {
         await writer.close();
       }
@@ -441,47 +550,50 @@ describe("Feed", () => {
   });
 
   describe("firstTime", () => {
-    const createIndex = async (): Promise<channel.Channel> =>
-      await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-
-    it("should return the oldest first time of the indexes", async () => {
-      const [a, b] = await Promise.all([createIndex(), createIndex()]);
+    it("should return the oldest first time of the channels", async () => {
+      const [a, b] = await Promise.all([
+        newStoredChannel(client),
+        newStoredChannel(client),
+      ]);
       const older = TimeStamp.seconds(100);
       const newer = TimeStamp.seconds(200);
-      await client.write(older, a.key, [older, older.add(TimeSpan.SECOND)]);
-      await client.write(newer, b.key, [newer]);
+      await client.write(older, a.key, [1, 2], {
+        time: [older, older.add(TimeSpan.SECOND)],
+      });
+      await client.write(newer, b.key, [1], { time: [newer] });
       const first = await feed.firstTime([a.key, b.key]);
       expect(first?.valueOf()).toBe(older.valueOf());
     });
 
-    it("should return the first time of a data channel, not of its index", async () => {
-      const index = await createIndex();
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+    it("should return the first time of a channel, not of the source of its time", async () => {
+      const source = await newStoredChannel(client);
+      const data = await newStoredChannel(client);
       const start = TimeStamp.seconds(400);
       const stamps = [0, 1, 2, 3].map((i) => start.add(TimeSpan.seconds(i)));
-      await client.write(start, index.key, stamps);
-      await client.write(stamps[2], data.key, [1, 2]);
+      await client.write(start, { time: stamps, [source.key]: [1, 2, 3, 4] });
+      await using writer = await client.openWriter({
+        start: stamps[2],
+        channels: data.key,
+        timeOf: source.key,
+      });
+      await writer.write(data.key, [1, 2]);
+      await writer.commit();
       expect((await feed.firstTime([data.key]))?.valueOf()).toBe(stamps[2].valueOf());
     });
 
-    it("should skip an index with no samples", async () => {
-      const [a, b] = await Promise.all([createIndex(), createIndex()]);
+    it("should skip a channel with no samples", async () => {
+      const [a, b] = await Promise.all([
+        newStoredChannel(client),
+        newStoredChannel(client),
+      ]);
       const start = TimeStamp.seconds(300);
-      await client.write(start, a.key, [start]);
+      await client.write(start, a.key, [1], { time: [start] });
       expect((await feed.firstTime([a.key, b.key]))?.valueOf()).toBe(start.valueOf());
     });
 
-    it("should return null when no index has samples", async () => {
-      const index = await createIndex();
-      expect(await feed.firstTime([index.key])).toBeNull();
+    it("should return null when no channel has samples", async () => {
+      const data = await newStoredChannel(client);
+      expect(await feed.firstTime([data.key])).toBeNull();
     });
   });
 

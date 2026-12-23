@@ -18,6 +18,7 @@ import {
   dispatchReqZ,
   dispatchResZ,
   scopedActionZ,
+  set,
 } from "@/label/actions.gen";
 import {
   type Key,
@@ -134,6 +135,10 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, La
     });
     this.store.set(res.labels);
     return isMany ? res.labels : res.labels[0];
+  }
+
+  async rename(key: Key, name: string): Promise<void> {
+    await this.dispatcher.send(key, [set({ path: ["name"], value: name })]);
   }
 
   /**

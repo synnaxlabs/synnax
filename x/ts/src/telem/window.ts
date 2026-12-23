@@ -10,9 +10,10 @@
 import * as z from "zod";
 
 import {
+  type CrudeTimeRange,
   type CrudeTimeSpan,
   numericTimeSpanZ,
-  stringTimeStampZ,
+  stringTimeRangeZ,
   TimeRange,
   TimeSpan,
   type TimeStamp,
@@ -28,7 +29,7 @@ export interface DynamicWindow extends z.infer<typeof dynamicWindowZ> {}
 /** A fixed window, start-inclusive and end-exclusive. */
 export const staticWindowZ = z.object({
   variant: z.literal("static"),
-  timeRange: z.object({ start: stringTimeStampZ, end: stringTimeStampZ }),
+  timeRange: stringTimeRangeZ,
 });
 export interface StaticWindow extends z.infer<typeof staticWindowZ> {}
 
@@ -37,9 +38,9 @@ export const windowZ = z.discriminatedUnion("variant", [dynamicWindowZ, staticWi
 export type Window = DynamicWindow | StaticWindow;
 
 /** @returns a static window over the time range, with exact bounds. */
-export const staticWindow = ({ start, end }: TimeRange): StaticWindow => ({
+export const staticWindow = (timeRange: CrudeTimeRange): StaticWindow => ({
   variant: "static",
-  timeRange: { start: String(start.valueOf()), end: String(end.valueOf()) },
+  timeRange: new TimeRange(timeRange).string,
 });
 
 /** @returns a dynamic window of the span. */
@@ -51,6 +52,5 @@ export const dynamicWindow = (span: CrudeTimeSpan): DynamicWindow => ({
 /** @returns the time range the window covers when a dynamic window ends at end. */
 export const resolveWindow = (window: Window, end: TimeStamp): TimeRange => {
   if (window.variant === "dynamic") return new TimeRange(end.sub(window.timeSpan), end);
-  const { timeRange } = window;
-  return new TimeRange(BigInt(timeRange.start), BigInt(timeRange.end));
+  return new TimeRange(window.timeRange);
 };

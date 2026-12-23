@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from freighter import Empty, UnaryClient
 from synnax import color as color_
 from synnax.exceptions import ValidationError
+from synnax.label import actions_gen
 from synnax.label.types_gen import (
     Cursor,
     Key,
@@ -24,7 +25,7 @@ from synnax.label.types_gen import (
     Where,
     WhereInput,
 )
-from synnax.util import DeleteRequest, request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 
@@ -38,7 +39,7 @@ class _CreateResponse(BaseModel):
 
 
 class Client:
-    """Client for creating, retrieving, and deleting labels in a Core."""
+    """Client for creating, retrieving, editing, and deleting labels in a Core."""
 
     _client: UnaryClient
 
@@ -198,6 +199,32 @@ class Client:
         )
         res = self._client.send("/label/retrieve", req, RetrieveResponse)
         return sole("label", req, res.labels) if single else res.labels
+
+    def rename(self, key: Key, name: str) -> None:
+        """Renames a label.
+
+        :param key: The key of the label to rename.
+        :param name: The new name for the label.
+        :raises NotFoundError: If no label has the key.
+        :raises ValidationError: If the name is empty.
+        """
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a label, in order, in one transaction.
+
+        :param key: The key of the label.
+        :param actions: The actions to apply, such as ``label.set``.
+        :raises NotFoundError: If no label has the key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
+        self._client.send("/label/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Deletes one or more labels and removes them from every range and status.

@@ -64,6 +64,9 @@ type ArcParserListener interface {
 	// EnterInput is called when entering the input production.
 	EnterInput(c *InputContext)
 
+	// EnterBodyType is called when entering the bodyType production.
+	EnterBodyType(c *BodyTypeContext)
+
 	// EnterSequenceDeclaration is called when entering the sequenceDeclaration production.
 	EnterSequenceDeclaration(c *SequenceDeclarationContext)
 
@@ -75,9 +78,6 @@ type ArcParserListener interface {
 
 	// EnterBodyItem is called when entering the bodyItem production.
 	EnterBodyItem(c *BodyItemContext)
-
-	// EnterInlineBody is called when entering the inlineBody production.
-	EnterInlineBody(c *InlineBodyContext)
 
 	// EnterSingleInvocation is called when entering the singleInvocation production.
 	EnterSingleInvocation(c *SingleInvocationContext)
@@ -105,6 +105,9 @@ type ArcParserListener interface {
 
 	// EnterFunction is called when entering the function production.
 	EnterFunction(c *FunctionContext)
+
+	// EnterMemberPath is called when entering the memberPath production.
+	EnterMemberPath(c *MemberPathContext)
 
 	// EnterQualifiedIdentifier is called when entering the qualifiedIdentifier production.
 	EnterQualifiedIdentifier(c *QualifiedIdentifierContext)
@@ -135,6 +138,9 @@ type ArcParserListener interface {
 
 	// EnterLocalVariable is called when entering the localVariable production.
 	EnterLocalVariable(c *LocalVariableContext)
+
+	// EnterVariableBody is called when entering the variableBody production.
+	EnterVariableBody(c *VariableBodyContext)
 
 	// EnterStatefulVariable is called when entering the statefulVariable production.
 	EnterStatefulVariable(c *StatefulVariableContext)
@@ -298,6 +304,9 @@ type ArcParserListener interface {
 	// ExitInput is called when exiting the input production.
 	ExitInput(c *InputContext)
 
+	// ExitBodyType is called when exiting the bodyType production.
+	ExitBodyType(c *BodyTypeContext)
+
 	// ExitSequenceDeclaration is called when exiting the sequenceDeclaration production.
 	ExitSequenceDeclaration(c *SequenceDeclarationContext)
 
@@ -309,9 +318,6 @@ type ArcParserListener interface {
 
 	// ExitBodyItem is called when exiting the bodyItem production.
 	ExitBodyItem(c *BodyItemContext)
-
-	// ExitInlineBody is called when exiting the inlineBody production.
-	ExitInlineBody(c *InlineBodyContext)
 
 	// ExitSingleInvocation is called when exiting the singleInvocation production.
 	ExitSingleInvocation(c *SingleInvocationContext)
@@ -339,6 +345,9 @@ type ArcParserListener interface {
 
 	// ExitFunction is called when exiting the function production.
 	ExitFunction(c *FunctionContext)
+
+	// ExitMemberPath is called when exiting the memberPath production.
+	ExitMemberPath(c *MemberPathContext)
 
 	// ExitQualifiedIdentifier is called when exiting the qualifiedIdentifier production.
 	ExitQualifiedIdentifier(c *QualifiedIdentifierContext)
@@ -369,6 +378,9 @@ type ArcParserListener interface {
 
 	// ExitLocalVariable is called when exiting the localVariable production.
 	ExitLocalVariable(c *LocalVariableContext)
+
+	// ExitVariableBody is called when exiting the variableBody production.
+	ExitVariableBody(c *VariableBodyContext)
 
 	// ExitStatefulVariable is called when exiting the statefulVariable production.
 	ExitStatefulVariable(c *StatefulVariableContext)

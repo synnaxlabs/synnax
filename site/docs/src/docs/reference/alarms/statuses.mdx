@@ -1,7 +1,6 @@
 ---
 title: "Statuses"
 description: "Create, set, find, and delete statuses, and read their notifications."
-clients: ["console", "python", "typescript", "arc"]
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -225,9 +224,17 @@ while you are away.
 
 Labels group related statuses. Give a status its labels when you create it: select them
 in the Console, or set `labels` in code. A later set keeps the stored labels. To change
-the labels of a status that exists, use the client:
+the labels of a status that exists:
 
-<Client.Tabs exclude={["console", "arc"]}>
+<Client.Tabs exclude={["arc"]}>
+
+  <Fragment slot="console">
+
+In the status explorer, click the labels of the status to open the label picker. On a
+status with no labels, hover over it and click the label button. Select a label to add
+it, or select it again to remove it. You need edit access to the status.
+
+  </Fragment>
 
   <Fragment slot="python">
 

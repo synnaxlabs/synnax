@@ -63,8 +63,9 @@ const partOf = (tank: Tank, parent: string, kind: Preset): schematic.Node => {
 const boxOf = (key: string, tank: Tank, part: schematic.Node) => ({
   key,
   parent: tank.parent,
+  name: "Tank assembly",
   zIndex: -1,
-  config: { variant: "group_box" as const, assembly: true, name: "Tank assembly" },
+  config: { variant: "group_box" as const, assembly: true },
   position: {
     x: Math.min(tank.position.x, part.position.x) - Node.GroupBox.PADDING,
     y: Math.min(tank.position.y, part.position.y) - Node.GroupBox.TOP_PADDING,
@@ -73,9 +74,9 @@ const boxOf = (key: string, tank: Tank, part: schematic.Node) => ({
 
 /** Expand only new placements. Saved symbols and copies keep their original ports. */
 export const placement = (
-  node: Pick<schematic.Node, "key" | "position" | "config" | "parent">,
+  node: Pick<schematic.Node, "key" | "name" | "position" | "config" | "parent">,
 ): schematic.Action[] => {
-  const { config, key, position, parent } = node;
+  const { config, key, name: nodeName, position, parent } = node;
   if (config.variant !== "symbol" || config.spec.type !== "builtin")
     return [schematic.setNode({ node })];
   const { name } = config.spec;
@@ -83,6 +84,7 @@ export const placement = (
     return [schematic.setNode({ node })];
   const tank: Tank = {
     key: id.create(),
+    name: nodeName,
     position,
     parent,
     locked: false,
@@ -192,7 +194,10 @@ const agitator = (tank: Tank, parent: string, edges: readonly schematic.Edge[]) 
     config: {
       variant: "symbol",
       spec: { type: "builtin", name: "agitator" },
-      shaftLength: Math.min(10000, neck + tank.config.dimensions.height * 0.72),
+      shaftLength: Math.min(
+        10000,
+        neck + Math.round(tank.config.dimensions.height * 0.72),
+      ),
     },
   });
   actions.push(

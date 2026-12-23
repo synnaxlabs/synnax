@@ -10,10 +10,12 @@
 #pragma once
 
 #include <algorithm>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "client/cpp/channel/channel.h"
@@ -315,6 +317,20 @@ inline x::errors::Error set_terminal(
         attribute,
         terminal.c_str()
     );
+}
+
+/// @brief sets each terminal attribute of the channel to its terminal, and stops at the
+/// first error. An empty terminal keeps the DAQmx default.
+inline x::errors::Error set_terminals(
+    const std::shared_ptr<daqmx::SugaredAPI> &dmx,
+    TaskHandle task_handle,
+    const ApplyContext &ctx,
+    const std::initializer_list<std::pair<int32, std::string>> terminals
+) {
+    for (const auto &[attribute, terminal]: terminals)
+        if (const auto err = set_terminal(dmx, task_handle, ctx, attribute, terminal))
+            return err;
+    return x::errors::NIL;
 }
 
 /// @brief the units and DAQmx scale key a channel with a custom scale is created
@@ -1338,21 +1354,12 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    err = set_terminal(
+    return set_terminals(
         dmx,
         task_handle,
         ctx,
-        DAQmx_CI_Velocity_Encoder_AInputTerm,
-        terminal_a
-    );
-    if (err) return err;
-
-    return set_terminal(
-        dmx,
-        task_handle,
-        ctx,
-        DAQmx_CI_Velocity_Encoder_BInputTerm,
-        terminal_b
+        {{DAQmx_CI_Velocity_Encoder_AInputTerm, terminal_a},
+         {DAQmx_CI_Velocity_Encoder_BInputTerm, terminal_b}}
     );
 }
 
@@ -1514,21 +1521,12 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    err = set_terminal(
+    return set_terminals(
         dmx,
         task_handle,
         ctx,
-        DAQmx_CI_Velocity_Encoder_AInputTerm,
-        terminal_a
-    );
-    if (err) return err;
-
-    return set_terminal(
-        dmx,
-        task_handle,
-        ctx,
-        DAQmx_CI_Velocity_Encoder_BInputTerm,
-        terminal_b
+        {{DAQmx_CI_Velocity_Encoder_AInputTerm, terminal_a},
+         {DAQmx_CI_Velocity_Encoder_BInputTerm, terminal_b}}
     );
 }
 
@@ -1648,21 +1646,12 @@ inline x::errors::Error apply(
     );
     if (err) return err;
 
-    err = set_terminal(
+    return set_terminals(
         dmx,
         task_handle,
         ctx,
-        DAQmx_CI_TwoEdgeSep_FirstTerm,
-        first_terminal
-    );
-    if (err) return err;
-
-    return set_terminal(
-        dmx,
-        task_handle,
-        ctx,
-        DAQmx_CI_TwoEdgeSep_SecondTerm,
-        second_terminal
+        {{DAQmx_CI_TwoEdgeSep_FirstTerm, first_terminal},
+         {DAQmx_CI_TwoEdgeSep_SecondTerm, second_terminal}}
     );
 }
 
@@ -1840,6 +1829,23 @@ struct Output {
     [[nodiscard]] bool has(const std::string &field) const {
         return visit_leaf(
             [&](const auto &cfg) { return has_field(cfg, field); },
+            this->channel
+        );
+    }
+
+    /// @returns the value inside the range of the output that is nearest to 0. A
+    /// write gives an output this value until the output gets a command.
+    [[nodiscard]] double initial_value() const {
+        return visit_leaf(
+            [](const auto &cfg) -> double {
+                if constexpr (requires { cfg.range.lower; })
+                    return std::min(
+                        std::max(0.0, static_cast<double>(cfg.range.lower)),
+                        static_cast<double>(cfg.range.upper)
+                    );
+                else
+                    return 0;
+            },
             this->channel
         );
     }

@@ -17,16 +17,18 @@ import { CSS } from "@/css";
 import { Border } from "@/schematic/node/common/border";
 import { Grid } from "@/schematic/node/common/grid";
 import { Label } from "@/schematic/node/common/label";
-import { Box } from "@/schematic/node/general/box/Primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { Tank } from "@/schematic/node/vessels/tank";
 
 export const Symbol = ({
   nodeKey,
+  name,
+  onNameChange,
   onConfigChange,
   selected,
   config: {
     label,
+    places,
     fillColor,
     borderRadius = Border.DEFAULT_BOX_RADIUS,
     strokeColor,
@@ -41,9 +43,17 @@ export const Symbol = ({
       allowRotate={false}
       editable={selected}
       nodeKey={nodeKey}
+      places={places}
+      onPlacesChange={onConfigChange}
+      resizeValue={dimensions}
       onResize={(dimensions) => onConfigChange({ dimensions })}
     >
-      <Label.Label config={label} onChange={onConfigChange} />
+      <Label.Label
+        config={label}
+        name={name}
+        onChange={onConfigChange}
+        onNameChange={onNameChange}
+      />
       <Tank.Primitive
         className={CSS.B("box")}
         strokeColor={resolve(strokeColor)}
@@ -66,14 +76,16 @@ export const Symbol = ({
 export const Preview = ({
   strokeColor,
   fillColor,
+  borderRadius = Border.DEFAULT_BOX_RADIUS,
   dimensions: _dimensions,
   ...rest
 }: schematic.BoxNodeConfig): ReactElement => {
   const resolve = Color.useResolve();
   return (
-    <Box
+    <Tank.Primitive
       {...rest}
       preview
+      boxBorderRadius={borderRadius}
       strokeColor={resolve(strokeColor)}
       fillColor={resolve(fillColor)}
     />

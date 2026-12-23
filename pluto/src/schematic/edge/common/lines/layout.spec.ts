@@ -91,6 +91,31 @@ describe("Lines.tubeWidth", () => {
 });
 
 describe("Lines.layout", () => {
+  it.each([-1, -0.3, 0.3, 1])(
+    "should meet offset ports squarely at both ends for a shift of %f",
+    (dy) => {
+      const target = { ...end("b", 400, 20 + dy, "left"), fitting: "flanged" as const };
+      const line = layout([A, B], [pipe("ab", A_TO_B.source, target)]).get("ab")!;
+      expect(line.points).toHaveLength(2);
+      expect(line.drawn?.map((p) => p.y)).toEqual([20, 20, 20 + dy, 20 + dy]);
+      expect(line.fittings?.[1]?.origin?.y).toBe(20 + dy);
+    },
+  );
+
+  it("should preserve a deliberate detour and the geometry of a signal", () => {
+    const bends = [
+      { x: 100, y: 20 },
+      { x: 100, y: 80 },
+      { x: 300, y: 80 },
+      { x: 300, y: 21 },
+    ];
+    const target = end("b", 400, 21, "left");
+    const laid = layout([A, B], [pipe("ab", A_TO_B.source, target, { bends })]);
+    expect(laid.get("ab")?.points.slice(1, -1)).toEqual(bends);
+    const signal = pipe("s", A_TO_B.source, target, { tubular: false });
+    expect(layout([A, B], [signal]).get("s")?.drawn).toBeUndefined();
+  });
+
   it("should give a line the fitting of the part at each of its ends", () => {
     const flanged = { ...end("a", 40, 20, "right"), fitting: "flanged" as const };
     const laid = layout([A, B], [pipe("ab", flanged, end("b", 400, 20, "left"))]);
@@ -635,6 +660,71 @@ describe("Lines.layout", () => {
   });
 
   describe("tee fittings", () => {
+    const junction: Lines.Body = {
+      ...body("j", { x: 204, y: 4 }, "center", { width: 32, height: 32 }),
+      arms: ["left", "right", "bottom"],
+    };
+    const below = body("c", { x: 200, y: 200 });
+    const branches = [
+      pipe("aj", end("a", 40, 20, "right"), end("j", 204, 20, "left")),
+      pipe("jb", end("j", 236, 20, "right"), end("b", 400, 20, "left")),
+      pipe("jc", end("j", 220, 36, "bottom"), end("c", 220, 200, "top")),
+    ];
+
+    it("should align a tee's open arms when the first pipe is offset by one pixel", () => {
+      const vent = body("b", { x: 400, y: 1 });
+      const lines = layout(
+        [junction, vent],
+        [pipe("jb", end("j", 236, 20, "right"), end("b", 400, 21, "left"))],
+      );
+      expect(lines.get("jb")!.points[0]).toEqual({ x: 220, y: 21 });
+      const tips = [...lines.values()].filter((l) => l.openArm).map((l) => l.points[1]);
+      expect(tips).toEqual([
+        { x: 204, y: 21 },
+        { x: 220, y: 37 },
+      ]);
+    });
+
+    it("should keep a bend for a shift wider than half the tube", () => {
+      const vent = body("b", { x: 400, y: 6 });
+      const shifted = pipe("jb", end("j", 236, 20, "right"), end("b", 400, 26, "left"));
+      const lines = layout(
+        [A, junction, vent, below],
+        [branches[0], shifted, branches[2]],
+      );
+      const line = lines.get("jb")!;
+      expect(line.points.map((p) => p.y)).toEqual([20, 20, 26, 26]);
+      expect(line.points[1].x).toBe(line.points[2].x);
+      expect(line.drawn).toBeUndefined();
+    });
+
+    it("should replace each open arm in place as a pipe joins the tee", () => {
+      const store = Lines.createStore();
+      for (const count of [0, 1, 2, 3]) {
+        const pipes = branches.slice(0, count);
+        const lines = layout([A, B, below, { ...junction, fitting: "olet" }], pipes);
+        store.commit([...lines.values()]);
+        expect(store.get().map((l) => l.key)).toEqual(pipes.map((p) => p.key));
+        expect(store.drawn()).toHaveLength(3);
+        expect(store.drawn().filter((l) => l.openArm)).toHaveLength(3 - count);
+        expect(store.drawn().flatMap((l) => l.joint?.shapes ?? [])).not.toHaveLength(0);
+        expect(
+          store
+            .drawn()
+            .flatMap((l) => l.fittings ?? [])
+            .filter((f) => f?.look === "olet"),
+        ).toHaveLength(1);
+      }
+    });
+
+    it("should match a pipe's width and leave signal lines free of pipe arms", () => {
+      const wide = { ...branches[0], width: Lines.tubeWidth(4), strokeWidth: 4 };
+      const lines = layout([A, junction], [wide]);
+      expect([...lines.values()].map((l) => l.width)).toEqual([20, 20, 20]);
+      const signal = { ...branches[0], variant: "electric", tubular: false, width: 2 };
+      expect(layout([A, junction], [signal]).size).toBe(1);
+    });
+
     // tee lays out a run from a to b through a tee, and a branch down to c. wide sets
     // which arms of the run draw a size wider than the branch.
     const tee = (
@@ -862,6 +952,63 @@ describe("Lines.layout", () => {
         unfinished: true,
       },
     );
+
+    it.each([true, false])(
+      "should preview a tee without changing its hit path (elbow %s)",
+      (elbow) => {
+        const at = { x: 200, y: 20 };
+        const top = body("top", { x: 180.6, y: -200 });
+        const host = elbow
+          ? pipe("ab", A_TO_B.source, end("c", 200, 200, "top"), { bends: [at] })
+          : A_TO_B;
+        const branch = pipe(
+          Lines.DRAFT,
+          end("top", 200.6, -160, "bottom"),
+          end("free", 200, 20, "left"),
+          { unfinished: true, bends: [at] },
+        );
+        const bodies = [A, B, C, top, FREE];
+        const original = layout(bodies, [host]).get("ab")!;
+        const lines = Lines.layout({
+          bodies: new Map(bodies.map((b) => [b.key, b])),
+          pipes: [host, branch],
+          join: { key: "ab", part: 0, after: elbow ? 2 : 1, at },
+          cache: Route.createCache(),
+        });
+        expect(lines[0].points).toEqual(original.points);
+        expect(lines.flatMap((l) => l.joint?.shapes ?? [])).toHaveLength(2);
+        expect(lines.flatMap((l) => l.bridges)).toEqual([]);
+      },
+    );
+
+    it("should split an eased pipe at the new tee without adding grips", () => {
+      const at = { x: 110, y: 20 };
+      const j = body("j", { x: 215, y: 15 }, "center", { width: 10, height: 10 });
+      const left = body("a", { x: 0, y: 5 });
+      const top = body("top", { x: 90, y: -200 });
+      const host = pipe("aj", end("a", 40, 25, "right"), end("j", 215, 20, "left"));
+      const right = pipe("jb", end("j", 225, 20, "right"), A_TO_B.target);
+      const branch = pipe(
+        Lines.DRAFT,
+        end("top", 110, -160, "bottom"),
+        end("free", 110, 20, "left"),
+        { unfinished: true, bends: [at] },
+      );
+      const bodies = [left, j, B, top, FREE];
+      const original = layout(bodies, [host, right]).get("aj")!;
+      expect(original.drawn?.map((p) => p.y)).toEqual([25, 25, 20, 20]);
+      const lines = Lines.layout({
+        bodies: new Map(bodies.map((b) => [b.key, b])),
+        pipes: [host, right, branch],
+        join: { key: "aj", part: 0, after: 1, at },
+        cache: Route.createCache(),
+      });
+      expect(lines[0].points).toEqual(original.points);
+      expect(lines[0].drawn?.map((p) => p.x)).toEqual([38, 62, 86, 110, 110, 220]);
+      expect(lines[0].drawn?.map((p) => p.y)).toEqual([25, 25, 20, 20, 20, 20]);
+      expect(lines.flatMap((l) => l.joint?.shapes ?? [])).toHaveLength(2);
+      expect(original.points).toHaveLength(2);
+    });
 
     it("should never move a placed line, even one it runs beside", () => {
       const lines = layout([A, B, C, FREE], [A_TO_B, DRAFT]);

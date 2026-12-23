@@ -17,25 +17,40 @@ from freighter.exceptions import NoTLS, Timeout, Unreachable
 from synnax import Synnax
 from synnax.auth import api_key_id
 from synnax.cli.prompt import Prompt
-from synnax.config import Cluster, Clusters
+from synnax.config import DEFAULT_PORT, Cluster, Clusters, PartialOptions
 from synnax.exceptions import AuthError, ConfigurationError
 from synnax.options import Options
 from x.exceptions import Error
 from x.net import host_port
 
 
-def _prompt_client_options(prompt: Prompt) -> Options:
+def _absolute(path: str) -> str | None:
+    return str(Path(path).expanduser().resolve()) if path else None
+
+
+def _ask_port(prompt: Prompt) -> int:
+    """Asks for the port until the answer is from 1 to 65535."""
+    while True:
+        port = prompt.ask_int("Port", default=DEFAULT_PORT)
+        if 0 < port < 65536:
+            return port
+        prompt.error(f"{port} is not a port from 1 to 65535.")
+
+
+def _prompt_client_options(prompt: Prompt, given: PartialOptions) -> Options:
+    """Prompts for each option that given does not set."""
     prompt.info("Enter your Synnax connection parameters:")
-    host = prompt.ask("Host", default="localhost")
-    port = prompt.ask_int("Port", default=9090)
+    host = given.get("host") or prompt.ask("Host", default="localhost")
+    port = given.get("port") or _ask_port(prompt)
     username = prompt.ask("Username", default="synnax")
     password = prompt.secret("Password")
-    insecure = prompt.confirm("Connect without TLS?")
-    ca_cert = None
-    if not insecure:
-        path = prompt.ask("CA certificate path (empty for system roots)")
-        if path:
-            ca_cert = str(Path(path).expanduser().resolve())
+    path = given.get("ca_cert", "")
+    insecure = given.get("insecure", False)
+    if not insecure and not path:
+        insecure = prompt.confirm("Connect without TLS?")
+        if not insecure:
+            path = prompt.ask("CA certificate path (empty for system roots)")
+    ca_cert = _absolute(path)
     return Options(
         host=host,
         port=port,
@@ -49,46 +64,54 @@ def _prompt_client_options(prompt: Prompt) -> Options:
 def _save_api_key(
     client: Synnax, *, opts: Options, clusters: Clusters, prompt: Prompt
 ) -> None:
-    """Creates an API key for the logged-in user, as long-lived as the Core allows,
-    and saves it with opts in place of the username and password. Deletes the key
-    when it is not saved, and, once the new one is saved, deletes the key it replaces
-    when the same account on the same Core owns it. Warns when that last deletion
-    fails, because the login has succeeded.
+    """Saves opts with an API key in place of the username and password. The key is the
+    one in opts, or else a new one for the logged-in user, as long-lived as the Core
+    allows. Deletes a new key when it is not saved. Once the key is saved, deletes the
+    key it replaces when the saved login records that it created that key, and the same
+    account on the same Core owns it. Warns when that last deletion fails, because the
+    login has succeeded.
     """
     previous = clusters.get()
-    token, key = client.auth.api_keys.create(
-        name=f"Python CLI on {socket.gethostname()}"
+    token, created = opts.api_key, None
+    if not token:
+        token, created = client.auth.api_keys.create(
+            name=f"Python CLI on {socket.gethostname()}"
+        )
+    cluster = Cluster(
+        options=Options(
+            host=opts.host,
+            port=opts.port,
+            insecure=opts.insecure,
+            ca_cert=opts.ca_cert,
+            api_key=token,
+        ),
+        created_api_key_id=None if created is None else created.key,
     )
     try:
-        clusters.set(
-            Cluster(
-                options=Options(
-                    host=opts.host,
-                    port=opts.port,
-                    insecure=opts.insecure,
-                    ca_cert=opts.ca_cert,
-                    api_key=token,
-                )
-            )
-        )
+        clusters.set(cluster)
     except (OSError, KeyringError, ConfigurationError) as e:
-        saved = clusters.get()
-        if saved is not None and saved.options.api_key == token:
-            # The save worked, and only the cleanup of the old password failed.
-            prompt.error(f"Saved the API key, but cannot delete the old password: {e}")
+        if clusters.get() == cluster:
+            # The save worked, and only the cleanup of the old login failed.
+            prompt.error(f"Saved the API key, but cannot delete the old login: {e}")
             return
+        if created is None:
+            raise
         try:
-            client.auth.api_keys.delete(key.key)
+            client.auth.api_keys.delete(created.key)
         except Error as cleanup:
-            e.add_note(f"The new API key {key.key} is still on the Core: {cleanup}")
+            e.add_note(f"The new API key {created.key} is still on the Core: {cleanup}")
         raise
     if (
         previous is None
-        or not previous.options.api_key
+        or previous.created_api_key_id is None
+        or previous.options.api_key in ("", token)
         or (previous.options.host, previous.options.port) != (opts.host, opts.port)
     ):
         return
     previous_key = api_key_id(previous.options.api_key)
+    # The config file and the keychain can hold halves of two logins that overlapped.
+    if previous_key != previous.created_api_key_id:
+        return
     try:
         # A key another account saved is not ours to delete.
         if any(k.key == previous_key for k in client.auth.api_keys.retrieve()):
@@ -103,7 +126,7 @@ def _connect(prompt: Prompt, *, opts: Options) -> Synnax | None:
     except NoTLS:
         prompt.error(
             f"The Core at {host_port(opts.host, opts.port)} does not use TLS. If it "
-            'runs with --insecure, answer y to "Connect without TLS?".'
+            "runs with --insecure, run `sy login` again with --insecure."
         )
         return None
     except Unreachable as e:
@@ -133,13 +156,24 @@ def _close(prompt: Prompt, client: Synnax) -> None:
         )
 
 
-def log_in(prompt: Prompt, clusters: Clusters) -> bool:
-    """Prompts for connection parameters, connects, and saves an API key for the
-    logged-in user to clusters. Prints why a login fails.
+def log_in(
+    prompt: Prompt, clusters: Clusters, given: PartialOptions | None = None
+) -> bool:
+    """Connects and saves an API key for the logged-in user to clusters. Prints why a
+    login fails.
 
+    :param given: The connection parameters that need no prompt. With an api_key, the
+        login asks no question and saves that key, so given must hold the host.
     :returns: Whether the login succeeded.
     """
-    options = _prompt_client_options(prompt)
+    given = PartialOptions() if given is None else given
+    if given.get("api_key"):
+        ca_cert = _absolute(given.get("ca_cert", ""))
+        options = Options.model_validate(
+            {"port": DEFAULT_PORT, **given, "ca_cert": ca_cert}
+        )
+    else:
+        options = _prompt_client_options(prompt, given)
     synnax = _connect(prompt, opts=options)
     if synnax is None:
         return False

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Timeout, type UnaryClient } from "@synnaxlabs/freighter";
-import { id, Series, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, observe, Series, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { z } from "zod";
 
@@ -31,6 +31,7 @@ import {
   RECONCILE_RETRY,
   requestsTo,
   spyOnSend,
+  waitForEarlierChanges,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -677,11 +678,15 @@ describe("Secret", () => {
           type: "pagerduty_alert",
           config: { routingKey: s.key },
         });
-        // Long enough for the task change to reach the client.
-        await sleep.sleep(TimeSpan.seconds(1));
+        await waitForEarlierChanges(client);
         held.release();
         await fetched;
-        await vi.waitFor(() => expect(usesOf()).toEqual([task.resourceID(t.key)]));
+        await observe.until(
+          list,
+          () => list.getCached(),
+          () => usesOf()?.length === 1,
+        );
+        expect(usesOf()).toEqual([task.resourceID(t.key)]);
       } finally {
         off();
       }
@@ -708,13 +713,23 @@ describe("Secret", () => {
         });
         await held.responded;
         await client.tasks.delete(t.key);
-        // Long enough for the deletion to reach the client.
-        await sleep.sleep(TimeSpan.seconds(1));
+        await waitForEarlierChanges(client);
         expect(held.sent()).toBe(1);
-        held.release();
-        await vi.waitFor(() =>
-          expect(expectLive(client.secrets.watch(q).getCached()).uses).toEqual([]),
+        // The watch holds [] from before the task, so only [] after [task] shows that
+        // the refetch for the delete applied after the held one.
+        const watch = client.secrets.watch(q);
+        let used = false;
+        const ordered = observe.until(
+          watch,
+          () => watch.getCached(),
+          (cached) => {
+            const uses = query.isLive(cached) ? cached.uses : undefined;
+            if (uses?.length === 1) used = true;
+            return used && uses?.length === 0;
+          },
         );
+        held.release();
+        await ordered;
       } finally {
         off();
       }
@@ -837,6 +852,7 @@ describe("Secret", () => {
         if (w != null) seen.push(w.records.map((s) => s.name));
       });
       try {
+        await waitForStreamLive(client.connection);
         await createTestClient().secrets.create({
           name: `${prefix} watched`,
           source: "stored",
@@ -1188,6 +1204,8 @@ describe("Secret", () => {
   describe("uses refetch", () => {
     const PAST_DEBOUNCE = TimeSpan.seconds(1).milliseconds;
     const PAST_GRACE = TimeSpan.seconds(6).milliseconds;
+    // A failed refetch is reported after its three retries, 1 s, 2 s, and 4 s apart.
+    const PAST_RETRIES = TimeSpan.seconds(1 + 2 + 4).milliseconds;
 
     const useFakeTimers = (): void => {
       vi.useFakeTimers({
@@ -1355,6 +1373,8 @@ describe("Secret", () => {
       onTestFinished(secrets.watch(q).onChange(() => {}));
       await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
       expect(secrets.watch(q).getCached()).toBeUndefined();
+      expect(errors).toEqual([]);
+      await vi.advanceTimersByTimeAsync(PAST_RETRIES);
       expect(errors.splice(0)).toEqual([reported(core.failure)]);
     });
 
@@ -1373,6 +1393,8 @@ describe("Secret", () => {
       core.failure = new Error("failed to retrieve uses");
       onTestFinished(secrets.watch(q).onChange(() => {}));
       await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+      expect(errors).toEqual([]);
+      await vi.advanceTimersByTimeAsync(PAST_RETRIES);
       expect(errors.splice(0)).toEqual([reported(core.failure)]);
     });
 
@@ -1474,6 +1496,8 @@ describe("Secret", () => {
       onTestFinished(list.onChange(() => {}));
       await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
       expect(list.getCached()).toBeUndefined();
+      expect(errors).toEqual([]);
+      await vi.advanceTimersByTimeAsync(PAST_RETRIES);
       expect(errors.splice(0)).toEqual([
         expect.objectContaining({
           message: "Failed to keep a view current",

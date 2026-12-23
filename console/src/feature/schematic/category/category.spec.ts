@@ -7,15 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type color, schematic } from "@synnaxlabs/client";
+import { type color, DataType, schematic } from "@synnaxlabs/client";
 import { Schematic } from "@synnaxlabs/pluto";
-import { border } from "@synnaxlabs/x";
+import { border, location } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Category } from "@/feature/schematic/category";
 
 const RED: color.Ref = { type: "fixed", value: [255, 0, 0, 255] };
 const BLUE: color.Ref = { type: "fixed", value: [0, 0, 255, 255] };
+
+const readoutOf = (config: Schematic.ElementConfig) =>
+  "readout" in config ? config.readout : undefined;
 
 const createValve = (): Schematic.ElementConfig => ({
   ...Schematic.Node.createConfig({
@@ -25,13 +28,14 @@ const createValve = (): Schematic.ElementConfig => ({
   color: RED,
   scale: 1.5,
   label: {
-    label: "V-1",
+    text: "V-1",
+    hidden: false,
     level: "h3",
-    orientation: "bottom",
     direction: "x",
     maxInlineSize: 120,
     align: "center",
   },
+  places: schematic.placesZ.parse({ items: [{ item: "label", side: "bottom" }] }),
 });
 
 const createPipe = (): Schematic.ElementConfig =>
@@ -40,8 +44,8 @@ const createPipe = (): Schematic.ElementConfig =>
     label: { text: "N2", level: "small", positions: [] },
   });
 
-const createValue = (precision: number): Schematic.ElementConfig => ({
-  ...Schematic.Node.createConfig({ variant: "value" }),
+const createReadout = (precision: number): Schematic.ElementConfig => ({
+  ...Schematic.Node.createConfig({ variant: "readout" }),
   channel: 7,
   precision,
 });
@@ -66,6 +70,127 @@ describe("Category", () => {
       });
     });
 
+    it("keeps a flow channel across line kinds and drops unsupported contents", () => {
+      const flow = { key: "flow", source: { type: "channel", key: 9 } };
+      const target = schematic.edgeConfigZ.parse({
+        variant: "pipe",
+        states: [flow, { key: "contents", source: { type: "local", value: 1 } }],
+      });
+      const source = schematic.edgeConfigZ.parse({
+        variant: "power",
+        states: [
+          {
+            key: "flow",
+            source: { type: "channel", key: 1 },
+            bounds: { lower: 0, upper: 8 },
+          },
+        ],
+      });
+      expect(Category.paste(source, target, ["style"])).toMatchObject({
+        variant: "power",
+        states: [flow],
+      });
+      expect(
+        Category.paste(source, target, ["telemetry", "style"], false, {
+          dataTypeOf: () => DataType.FLOAT32,
+          specOf: () => undefined,
+        }),
+      ).toMatchObject({
+        variant: "power",
+        states: [{ ...flow, bounds: { lower: 0, upper: 8 } }],
+      });
+    });
+
+    describe("nominal rate of a line", () => {
+      const RATE = 1;
+      const TYPES = new Map([
+        [RATE, DataType.FLOAT32],
+        [2, DataType.BOOLEAN],
+        [3, DataType.UINT8],
+      ]);
+      const lookup: Category.Lookup = {
+        dataTypeOf: (key) => TYPES.get(key),
+        specOf: () => undefined,
+      };
+      const lineOn = (key: number, upper: number) =>
+        schematic.edgeConfigZ.parse({
+          variant: "pipe",
+          states: [
+            {
+              key: "flow",
+              source: { type: "channel", key },
+              bounds: { lower: 0, upper },
+            },
+          ],
+        });
+
+      it.each([
+        ["onto", "a boolean line", lineOn(RATE, 20), lineOn(2, 100)],
+        ["onto", "a uint8 line", lineOn(RATE, 20), lineOn(3, 100)],
+        ["onto", "a line of an unknown type", lineOn(RATE, 20), lineOn(4, 100)],
+        ["from", "a boolean line", lineOn(2, 100), lineOn(RATE, 20)],
+        ["from", "a uint8 line", lineOn(3, 100), lineOn(RATE, 20)],
+        ["from", "a line of an unknown type", lineOn(4, 100), lineOn(RATE, 20)],
+      ])("does not paste %s %s", (_, __, source, target) => {
+        expect(Category.paste(source, target, ["telemetry"], false, lookup)).toEqual(
+          target,
+        );
+      });
+
+      it("pastes between two lines that show a rate", () => {
+        const source = lineOn(RATE, 20);
+        const target = lineOn(RATE, 100);
+        expect(Category.paste(source, target, ["telemetry"], false, lookup)).toEqual(
+          source,
+        );
+      });
+    });
+
+    it("pastes a zero nominal rate without replacing the pump source", () => {
+      const bounds = { lower: -1, upper: 0 };
+      const pump = (binding: Record<string, unknown>) =>
+        schematic.symbolNodeConfigZ.parse({
+          variant: "symbol",
+          spec: { type: "builtin", name: "pump" },
+          states: [{ key: "rate", ...binding }],
+        });
+      const source = { type: "channel", key: 9 };
+      const pasted = Category.paste(pump({ bounds }), pump({ source }), ["telemetry"]);
+      expect(schematic.symbolNodeConfigZ.parse(pasted).states).toEqual([
+        { key: "rate", bounds, source },
+      ]);
+    });
+
+    it.each([
+      ["data", "messages"],
+      ["pipe", "flow"],
+    ])(
+      "does not apply the rate of a %s to a pump or copy its channel",
+      (variant, key) => {
+        const source = schematic.edgeConfigZ.parse({
+          variant,
+          states: [
+            {
+              key,
+              source: { type: "channel", key: 1 },
+              bounds: { lower: 0, upper: 8 },
+            },
+          ],
+        });
+        const target = schematic.symbolNodeConfigZ.parse({
+          variant: "symbol",
+          spec: { type: "builtin", name: "pump" },
+        });
+        expect(Category.paste(source, target, ["telemetry"])).toEqual(target);
+      },
+    );
+
+    it("keeps a vacuum line out of color edits", () => {
+      const target = schematic.edgeConfigZ.parse({ variant: "vacuum" });
+      expect(Category.mainColorOf(target)).toBeUndefined();
+      expect(Category.paste(createValve(), target, ["style"])).toEqual(target);
+    });
+
     it("should paste a symbol size only onto the same kind of symbol", () => {
       const pump = Schematic.Node.createConfig({
         variant: "symbol",
@@ -75,7 +200,7 @@ describe("Category", () => {
         scale: 1.5,
       });
       expect(
-        Category.paste(createValve(), createValue(2), ["style"]),
+        Category.paste(createValve(), createReadout(2), ["style"]),
       ).not.toHaveProperty("scale");
     });
 
@@ -89,6 +214,34 @@ describe("Category", () => {
           spec: { type: "builtin", name },
           ...fields,
         });
+
+      it("keeps pipe sized fittings out of scale edits and pastes supported lengths", () => {
+        const vent = symbol("vent", { scale: 2 });
+        const stack = symbol("vent_stack", { scale: 3, stackHeight: 70 });
+        expect(Category.paste(vent, stack, ["style"])).toMatchObject({
+          scale: 3,
+          stackHeight: 70,
+        });
+        expect(Category.paste(stack, vent, ["style"])).toMatchObject({ scale: 2 });
+        expect(Category.paste(stack, symbol("flare_stack"), ["style"])).toMatchObject({
+          scale: 3,
+          stackHeight: 70,
+        });
+        const dpt = symbol("differential_pressure_transmitter", {
+          mountingHeight: 60,
+          portSpacing: 90,
+        });
+        const pressure = Category.paste(dpt, symbol("pressure_transmitter"), ["style"]);
+        expect(pressure).toMatchObject({ mountingHeight: 60 });
+        expect(pressure).not.toHaveProperty("portSpacing");
+        const paddle = symbol("paddle_agitator", { impellerHeight: 20 });
+        expect(
+          Category.paste(paddle, symbol("anchor_agitator"), ["style"]),
+        ).toMatchObject({ impellerHeight: 20 });
+        expect(
+          Category.paste(paddle, symbol("propeller_agitator"), ["style"]),
+        ).not.toHaveProperty("impellerHeight");
+      });
 
       it("pastes only dimensions that both drawings use in a mixed selection", () => {
         const source = symbol("two_impeller_agitator", {
@@ -114,7 +267,7 @@ describe("Category", () => {
         expect(anchor).not.toHaveProperty("impellerSpacing");
         expect(valve).not.toHaveProperty("shaftLength");
         expect(valve).not.toHaveProperty("impellerDiameter");
-        expect(valve).toMatchObject({ label: { label: "V-1" } });
+        expect(valve).toMatchObject({ label: { text: "V-1" } });
         expect(probe).toMatchObject({ probeDepth: 7 });
         expect(probe).not.toHaveProperty("shaftLength");
         expect(Category.paste(anchor, pair, ["style"])).toMatchObject({
@@ -149,6 +302,25 @@ describe("Category", () => {
         expect(
           Category.paste(symbol("valve", { scale: 0.05 }), source, ["style"]),
         ).toMatchObject({ scale: 0.28, turns: 3, tubeSize: 2 });
+      });
+
+      it("pastes coil dimensions but leaves a fitted coil at its tank scale", () => {
+        const source = symbol("immersion_coil", {
+          scale: 3,
+          coilDepth: 85,
+          coilSpan: 61,
+        });
+        const target = symbol("immersion_coil", { scale: 1.5 });
+        expect(Category.paste(source, target, ["style"], true)).toMatchObject({
+          scale: 1.5,
+          coilDepth: 85,
+          coilSpan: 61,
+        });
+        expect(Category.paste(source, target, ["style"])).toMatchObject({
+          scale: 3,
+          coilDepth: 85,
+          coilSpan: 61,
+        });
       });
 
       it("pastes coverage only between jackets and preserves each level channel", () => {
@@ -233,6 +405,92 @@ describe("Category", () => {
       });
     });
 
+    describe("readout", () => {
+      const builtin = (name: string, readout: schematic.ReadoutConfig = {}) => ({
+        ...Schematic.Node.createConfig({
+          variant: "symbol",
+          spec: { type: "builtin", name },
+        }),
+        readout,
+      });
+      it("should paste a hidden readout onto a symbol that hides it by default", () => {
+        const source = builtin("valve", { hidden: true });
+        const pasted = Category.paste(source, builtin("pump"), ["telemetry"]);
+        expect(readoutOf(pasted)).toEqual({});
+      });
+
+      it("should show the readout of a light when the source shows its own", () => {
+        const pasted = Category.paste(builtin("valve"), builtin("light"), [
+          "telemetry",
+        ]);
+        expect(readoutOf(pasted)).toEqual({ hidden: false });
+      });
+
+      it("should clear a choice that is the default of the target", () => {
+        const source = builtin("light", { hidden: false });
+        const pasted = Category.paste(source, builtin("valve"), ["telemetry"]);
+        expect(readoutOf(pasted)).toEqual({});
+      });
+
+      it("should hide the readout of a valve when the source hides its own", () => {
+        const pasted = Category.paste(builtin("switch"), builtin("valve"), [
+          "telemetry",
+        ]);
+        expect(readoutOf(pasted)).toEqual({ hidden: true });
+      });
+    });
+
+    it("should keep a valve's readout hidden on a paste from a symbol with none", () => {
+      const regulator = Schematic.Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name: "regulator" },
+      });
+      const target = { ...createValve(), readout: { hidden: true } };
+      expect(Category.paste(regulator, target, ["telemetry"])).toMatchObject({
+        readout: { hidden: true },
+      });
+    });
+
+    describe("readout of a custom symbol", () => {
+      const VALVE = "5a3f0b52-6d0e-4a0c-9c55-0d4c7f1f3a01";
+      const LAMP = "5a3f0b52-6d0e-4a0c-9c55-0d4c7f1f3a02";
+      const lookup: Category.Lookup = {
+        dataTypeOf: () => undefined,
+        specOf: (key) =>
+          key === VALVE
+            ? Schematic.Node.BUILTINS.get("valve")
+            : key === LAMP
+              ? { states: [] }
+              : undefined,
+      };
+      const source = { ...createValve(), readout: { hidden: true } };
+      const custom = (key: string) =>
+        Schematic.Node.createConfig({
+          variant: "symbol",
+          spec: { type: "custom", key },
+        });
+
+      it("should paste onto one with the state of a valve", () => {
+        expect(
+          Category.paste(source, custom(VALVE), ["telemetry"], false, lookup),
+        ).toMatchObject({ readout: { hidden: true } });
+      });
+
+      it.each([
+        ["with no state", LAMP],
+        ["that is not loaded", "5a3f0b52-6d0e-4a0c-9c55-0d4c7f1f3a03"],
+      ])("should not paste onto one %s", (_, key) => {
+        const pasted = Category.paste(
+          source,
+          custom(key),
+          ["telemetry"],
+          false,
+          lookup,
+        );
+        expect(readoutOf(pasted)).toEqual({});
+      });
+    });
+
     it("should paste the pipe ends of a symbol onto a tank", () => {
       const source = { ...createValve(), ends: "welded" as const };
       const tank = Schematic.Node.createConfig({ variant: "tank" });
@@ -276,22 +534,46 @@ describe("Category", () => {
       const pump = Schematic.Node.createConfig({
         variant: "symbol",
         spec: { type: "builtin", name: "pump" },
-        label: { label: "P-1" },
+        label: { text: "P-1" },
       });
       expect(Category.paste(createValve(), pump, ["label"])).toMatchObject({
-        label: { label: "P-1", level: "h3", orientation: "bottom", maxInlineSize: 120 },
+        label: { text: "P-1", level: "h3", maxInlineSize: 120 },
+        places: { items: [{ item: "label", side: "bottom" }] },
       });
     });
 
-    it("should keep a label above a valve when a bubble's label inside it pastes", () => {
+    it("should clear the places of a valve when a bubble that stores none pastes", () => {
       const bubble = Schematic.Node.createConfig({
         variant: "symbol",
         spec: { type: "builtin", name: "instrument_bubble" },
-        label: { label: "PT-1", orientation: "center" },
+        label: { text: "PT-1" },
       });
       expect(Category.paste(bubble, createValve(), ["label"])).toMatchObject({
-        label: { label: "V-1", orientation: "top" },
+        label: { text: "V-1" },
+        places: { items: [], sides: [] },
       });
+    });
+
+    const createTurned = (orientation: location.Outer, mirrored = false) =>
+      Schematic.Node.createConfig({
+        variant: "symbol",
+        spec: { type: "builtin", name: "valve" },
+        orientation,
+        mirrored,
+      });
+
+    it.each<[string, Schematic.ElementConfig]>([
+      ["a valve that faces another way", createTurned("top")],
+      ["a mirrored valve", createTurned("left", true)],
+      ["a tank, which never turns", Schematic.Node.createConfig({ variant: "tank" })],
+    ])("should keep a label on its side of the screen on %s", (_, target) => {
+      const valve = createTurned("bottom");
+      for (const side of location.OUTER_LOCATIONS) {
+        const source = { ...valve, places: Schematic.Node.moveLabel(valve, side) };
+        const pasted = Category.paste(source, target, ["label"]);
+        if (!("places" in pasted)) throw new Error("the paste has no places");
+        expect(Schematic.Node.labelSide(pasted)).toBe(side);
+      }
     });
 
     it("should paste only the size of a label onto a line", () => {
@@ -300,9 +582,22 @@ describe("Category", () => {
       });
     });
 
+    it("should hide the labels of a symbol and a line when a hidden label pastes", () => {
+      const valve = createValve();
+      if (!("label" in valve)) throw new Error("the valve has no label");
+      const source = Schematic.Node.configZ.parse({
+        ...valve,
+        label: { ...valve.label, hidden: true },
+      });
+      for (const target of [createValve(), createPipe()])
+        expect(Category.paste(source, target, ["label"])).toMatchObject({
+          label: { hidden: true },
+        });
+    });
+
     it("should paste the number format and keep the channel", () => {
-      const target = { ...createValue(2), channel: 9 };
-      expect(Category.paste(createValue(5), target, ["telemetry"])).toMatchObject({
+      const target = { ...createReadout(2), channel: 9 };
+      expect(Category.paste(createReadout(5), target, ["telemetry"])).toMatchObject({
         precision: 5,
         channel: 9,
       });
@@ -367,7 +662,7 @@ describe("Category", () => {
     it("should list only the categories that change the target", () => {
       expect(
         Category.KEYS.filter((c) => Category.applies(createValve(), createPipe(), c)),
-      ).toEqual(["style", "label"]);
+      ).toEqual(["style", "label", "telemetry"]);
     });
   });
 

@@ -172,7 +172,7 @@ var (
 		doc.Divider(),
 		doc.Code(
 			"arc",
-			"sequence main {\n    stage spin_down {\n        not math.is_finite(pump_speed) or pump_speed < 15 => next\n    }\n    stage stopped {\n        1 -> pump_stopped\n    }\n}",
+			"sequence main() {\n    stage spin_down {\n        not math.is_finite(pump_speed) or pump_speed < 15 => next\n    }\n    stage stopped {\n        1 -> pump_stopped\n    }\n}",
 		),
 	)
 	nanDoc = doc.New(

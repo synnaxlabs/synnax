@@ -43,8 +43,8 @@ synnax::Config key_conn(const std::string &key) {
     return conn;
 }
 
-/// @brief returns arguments with the state file and the address of the test Core,
-/// followed by extra.
+/// @brief returns arguments with the state file and the address and login of the test
+/// Core, followed by extra.
 x::args::Parser core_args(const std::vector<std::string> &extra = {}) {
     const auto conn = test_client_config();
     std::vector<std::string> argv{
@@ -55,6 +55,12 @@ x::args::Parser core_args(const std::vector<std::string> &extra = {}) {
         conn.host,
         "--port",
         std::to_string(conn.port),
+        "--username",
+        conn.username,
+        "--password",
+        conn.password,
+        "--insecure",
+        "true",
     };
     argv.insert(argv.end(), extra.begin(), extra.end());
     return x::args::Parser(argv);
@@ -79,6 +85,28 @@ protected:
 
     void TearDown() override { std::filesystem::remove_all(DIR); }
 
+    /// @brief writes contents to the config file name in DIR.
+    /// @returns the path of the file.
+    static std::string
+    write_config(const std::string &name, const std::string &contents) {
+        const auto path = DIR + "/" + name;
+        std::ofstream(path) << contents;
+        return path;
+    }
+
+    /// @returns args that set only the state file and the config file at path.
+    static x::args::Parser file_args(const std::string &path) {
+        return x::args::Parser(
+            std::vector<std::string>{
+                "program",
+                "--state-file",
+                STATE_PATH,
+                "--config",
+                path,
+            }
+        );
+    }
+
     /// @brief saves remote info with the key of a rack that needs enrollment.
     static void save_unenrolled_remote_info(
         const synnax::rack::Key key,
@@ -96,6 +124,19 @@ protected:
             "remote_info",
             x::json::json{{"rack_key", key}, {"cluster_key", cluster}}.dump()
         ));
+    }
+
+    /// @brief saves conn as the connection in the persisted state, as is.
+    static void save_raw_conn_params(const std::string &conn) {
+        const auto kv = ASSERT_NIL_P(
+            x::kv::JSONFile::open_file({
+                .path = STATE_PATH,
+                .dir_mode = std::filesystem::perms::owner_all,
+                .file_mode = std::filesystem::perms::owner_read |
+                             std::filesystem::perms::owner_write,
+            })
+        );
+        ASSERT_NIL(kv->set("conn_params", conn));
     }
 
     /// @brief returns the persisted state with each saved value parsed.
@@ -415,9 +456,9 @@ TEST_F(RackConfigTest, LoginSkipsSavedKeyAtOtherAddress) {
 /// @brief it should not send the saved API key without TLS when it was saved with TLS.
 TEST_F(RackConfigTest, LoginSkipsSavedKeyWithoutTLS) {
     const auto first = ASSERT_NIL_P(Config::log_in(args, test_client_config()));
-    auto secure = key_conn(first.connection.api_key);
-    secure.secure = true;
-    ASSERT_NIL(Config::save_api_key(args, secure));
+    auto tls = key_conn(first.connection.api_key);
+    tls.insecure = false;
+    ASSERT_NIL(Config::save_api_key(args, tls));
     const auto second = ASSERT_NIL_P(Config::log_in(args, test_client_config()));
     ASSERT_NE(second.rack.key, first.rack.key);
 }
@@ -427,19 +468,17 @@ TEST_F(RackConfigTest, LoginSkipsSavedKeyWithoutTLS) {
 TEST_F(RackConfigTest, LoginSkipsSavedKeyWithCACert) {
     const auto first = ASSERT_NIL_P(Config::log_in(args, test_client_config()));
     auto saved = key_conn(first.connection.api_key);
+    saved.insecure.reset();
     saved.ca_cert = "/etc/synnax/ca.pem";
     ASSERT_NIL(Config::save_api_key(args, saved));
-    auto conn = test_client_config();
-    conn.secure = false;
-    const auto second = ASSERT_NIL_P(Config::log_in(args, conn));
+    const auto second = ASSERT_NIL_P(Config::log_in(args, test_client_config()));
     ASSERT_NE(second.rack.key, first.rack.key);
 }
 
 /// @brief it should keep the saved rack when SYNNAX_CLIENT_CA_CERT is set and both the
-/// saved and the new connection set secure.
-TEST_F(RackConfigTest, LoginIgnoresClientCACertWhenSecureIsSet) {
-    auto conn = test_client_config();
-    conn.secure = false;
+/// saved and the new connection set insecure.
+TEST_F(RackConfigTest, LoginIgnoresClientCACertWhenInsecureIsSet) {
+    const auto conn = test_client_config();
     const auto first = ASSERT_NIL_P(Config::log_in(args, conn));
     x::env::set("SYNNAX_CLIENT_CA_CERT", "/etc/synnax/ca.pem");
     x::defer::defer unset_env([] { x::env::unset("SYNNAX_CLIENT_CA_CERT"); });
@@ -612,7 +651,7 @@ TEST_F(RackConfigTest, RejectUserAPIKey) {
 TEST_F(RackConfigTest, PasswordOnly) {
     x::env::set("SYNNAX_DRIVER_PASSWORD", "envpass");
     x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_PASSWORD"); });
-    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
     ASSERT_EQ(cfg.connection.username, "synnax");
     ASSERT_EQ(cfg.connection.password, "envpass");
 }
@@ -621,7 +660,7 @@ TEST_F(RackConfigTest, PasswordOnly) {
 TEST_F(RackConfigTest, UsernameOnly) {
     x::env::set("SYNNAX_DRIVER_USERNAME", "envuser");
     x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_USERNAME"); });
-    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
     ASSERT_EQ(cfg.connection.username, "envuser");
     ASSERT_EQ(cfg.connection.password, "seldon");
 }
@@ -694,14 +733,11 @@ TEST_F(RackConfigTest, DefaultTimingConfig) {
 /// @brief it should load timing configuration from config file.
 TEST_F(RackConfigTest, LoadTimingConfigFromFile) {
     // Create a temporary config file with timing settings
-    const std::string config_path = DIR + "/config.json";
-    std::ofstream config_file(config_path);
-    config_file << R"({
+    const auto config_path = write_config("config.json", R"({
         "timing": {
             "correct_skew": false
         }
-    })";
-    config_file.close();
+    })");
 
     // Set up args with config file
     auto config_args = core_args({"--config", config_path});
@@ -716,11 +752,10 @@ TEST_F(RackConfigTest, LoadTimingConfigFromFile) {
 
 /// @brief it should load the Arc calculation reload delay from the config file.
 TEST_F(RackConfigTest, LoadArcConfigFromFile) {
-    const std::string config_path = DIR + "/arc-config.json";
-    std::ofstream config_file(config_path);
-    config_file << R"({"arc": {"calculation_reload_delay": 0.5}})";
-    config_file.close();
-    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    const auto config_path = write_config(
+        "arc-config.json",
+        R"({"arc": {"calculation_reload_delay": 0.5}})"
+    );
     auto config_args = core_args({"--config", config_path});
     const auto cfg = ASSERT_NIL_P(Config::load(config_args, brk));
     ASSERT_EQ(cfg.arc.calculation_reload_delay, 500 * x::telem::MILLISECOND);
@@ -728,11 +763,10 @@ TEST_F(RackConfigTest, LoadArcConfigFromFile) {
 
 /// @brief it should fail on a value in the config file that is no integration.
 TEST_F(RackConfigTest, RejectUnknownIntegrationInConfigFile) {
-    const std::string config_path = DIR + "/integrations-config.json";
-    std::ofstream config_file(config_path);
-    config_file << R"({"integrations": ["http", "nope"]})";
-    config_file.close();
-    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    const auto config_path = write_config(
+        "integrations-config.json",
+        R"({"integrations": ["http", "nope"]})"
+    );
     auto config_args = core_args({"--config", config_path});
     const auto err = Config::load(config_args, brk).second;
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
@@ -743,11 +777,10 @@ TEST_F(RackConfigTest, RejectUnknownIntegrationInConfigFile) {
 /// @brief it should ignore an integration in the config file that this build does not
 /// run.
 TEST_F(RackConfigTest, IgnoreUnbuiltIntegrationInConfigFile) {
-    const std::string config_path = DIR + "/unbuilt-config.json";
-    std::ofstream config_file(config_path);
-    config_file << R"({"integrations": ["http", "kafka"]})";
-    config_file.close();
-    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    const auto config_path = write_config(
+        "unbuilt-config.json",
+        R"({"integrations": ["http", "kafka"]})"
+    );
     auto config_args = core_args({"--config", config_path});
     driver::common::WarningSink warnings;
     const auto cfg = ASSERT_NIL_P(Config::load(config_args, brk));
@@ -758,11 +791,10 @@ TEST_F(RackConfigTest, IgnoreUnbuiltIntegrationInConfigFile) {
 /// @brief it should not warn again about an ignored integration when it reloads the
 /// config file on a startup retry.
 TEST_F(RackConfigTest, IgnoreUnbuiltIntegrationWarnsOnce) {
-    const std::string config_path = DIR + "/unbuilt-retry-config.json";
-    std::ofstream config_file(config_path);
-    config_file << R"({"integrations": ["http", "kafka"]})";
-    config_file.close();
-    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    const auto config_path = write_config(
+        "unbuilt-retry-config.json",
+        R"({"integrations": ["http", "kafka"]})"
+    );
     auto config_args = core_args({"--config", config_path});
     x::breaker::Breaker retried(
         x::breaker::Config{.base_interval = x::telem::TimeSpan(0)}
@@ -778,11 +810,10 @@ TEST_F(RackConfigTest, IgnoreUnbuiltIntegrationWarnsOnce) {
 
 /// @brief it should load task manager configuration from config file.
 TEST_F(RackConfigTest, LoadManagerConfigFromFile) {
-    const std::string config_path = DIR + "/manager-config.json";
-    std::ofstream config_file(config_path);
-    config_file << R"({"manager": {"worker_count": 8, "op_timeout": 15}})";
-    config_file.close();
-    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    const auto config_path = write_config(
+        "manager-config.json",
+        R"({"manager": {"worker_count": 8, "op_timeout": 15}})"
+    );
     auto config_args = core_args({"--config", config_path});
     const auto cfg = ASSERT_NIL_P(Config::load(config_args, brk));
     ASSERT_EQ(cfg.manager.worker_count, 8);
@@ -791,10 +822,10 @@ TEST_F(RackConfigTest, LoadManagerConfigFromFile) {
 
 /// @brief it should read manager durations as text or as numbers of seconds.
 TEST_F(RackConfigTest, LoadManagerDurationsAsTextOrSeconds) {
-    const std::string config_path = DIR + "/duration-config.json";
-    std::ofstream config_file(config_path);
-    config_file << R"({"manager": {"op_timeout": "1m 30s", "poll_interval": 0.5}})";
-    config_file.close();
+    const auto config_path = write_config(
+        "duration-config.json",
+        R"({"manager": {"op_timeout": "1m 30s", "poll_interval": 0.5}})"
+    );
     x::env::set("SYNNAX_DRIVER_SHUTDOWN_TIMEOUT", "2m");
     x::defer::defer cleanup([&] {
         std::remove(config_path.c_str());
@@ -841,22 +872,15 @@ TEST_F(RackConfigTest, OutboxConfigDefaults) {
 /// @brief it should load the spool settings from the outage section of the config
 /// file.
 TEST_F(RackConfigTest, LoadSpoolConfigFromFile) {
-    const std::string config_path = DIR + "/spool-config.json";
-    std::ofstream config_file(config_path);
-    config_file << R"({"outage": {
+    const auto config_path = write_config("spool-config.json", R"({"outage": {
         "spool_size": "2GB",
         "spool_min_free": "500MB",
         "spool_segment_size": "100MB",
         "spool_sync_size": "8MB",
         "spool_sync_interval": "500ms",
         "spool_commit_size": "1MB"
-    }})";
-    config_file.close();
-    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
-    x::args::Parser config_args(
-        std::vector<
-            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
-    );
+    }})");
+    auto config_args = file_args(config_path);
     const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
     ASSERT_EQ(cfg.spool.cap, 2ULL * 1000 * 1000 * 1000);
     ASSERT_EQ(cfg.spool.min_free, 500ULL * 1000 * 1000);
@@ -928,9 +952,7 @@ TEST(SpoolLostTest, KeepsTheCutBytes) {
 /// @brief it should load the outbox settings from the outage section of the config
 /// file.
 TEST_F(RackConfigTest, LoadOutboxConfigFromFile) {
-    const std::string config_path = DIR + "/outbox-config.json";
-    std::ofstream config_file(config_path);
-    config_file << R"({"outage": {
+    const auto config_path = write_config("outbox-config.json", R"({"outage": {
         "outbox_size": "1MiB",
         "outbox_max_calls": 500,
         "outbox_max_payload": 1024,
@@ -941,13 +963,8 @@ TEST_F(RackConfigTest, LoadOutboxConfigFromFile) {
         "outbox_max_retry_interval": 30,
         "outbox_sync_interval": 2,
         "outbox_stuck_after": "1m"
-    }})";
-    config_file.close();
-    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
-    x::args::Parser config_args(
-        std::vector<
-            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
-    );
+    }})");
+    auto config_args = file_args(config_path);
     const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
     ASSERT_EQ(cfg.outbox.max_bytes, 1048576);
     ASSERT_EQ(cfg.outbox.max_calls, 500);
@@ -1062,17 +1079,15 @@ TEST_F(RackConfigTest, RefuseConflictingOutboxSettings) {
 /// @brief it should check the outbox settings against each other only after the
 /// environment overrides the config file.
 TEST_F(RackConfigTest, ChecksOutboxSettingsAfterEnvironment) {
-    const std::string config_path = DIR + "/outbox-retry-config.json";
-    std::ofstream(config_path) << R"({"outage": {"outbox_max_retry_interval": 0.5}})";
-    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    const auto config_path = write_config(
+        "outbox-retry-config.json",
+        R"({"outage": {"outbox_max_retry_interval": 0.5}})"
+    );
     x::env::set("SYNNAX_DRIVER_OUTBOX_RETRY_INTERVAL", "0.25");
     x::defer::defer unset_env([] {
         x::env::unset("SYNNAX_DRIVER_OUTBOX_RETRY_INTERVAL");
     });
-    x::args::Parser config_args(
-        std::vector<
-            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
-    );
+    auto config_args = file_args(config_path);
     const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
     ASSERT_EQ(cfg.outbox.retry.base_interval, 250 * x::telem::MILLISECOND);
     ASSERT_EQ(cfg.outbox.retry.max_interval, 500 * x::telem::MILLISECOND);
@@ -1103,19 +1118,12 @@ TEST_F(RackConfigTest, RefuseNonPositiveOutboxSetting) {
 
 /// @brief it should load the API key renewal settings from the config file.
 TEST_F(RackConfigTest, LoadKeyRenewalFromFile) {
-    const std::string config_path = DIR + "/renewal-config.json";
-    std::ofstream config_file(config_path);
-    config_file << R"({"api_key": {
+    const auto config_path = write_config("renewal-config.json", R"({"api_key": {
         "renew_lead": 0.5,
         "renew_retry_base_interval": "3s",
         "renew_retry_max_interval": "30s"
-    }})";
-    config_file.close();
-    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
-    x::args::Parser config_args(
-        std::vector<
-            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
-    );
+    }})");
+    auto config_args = file_args(config_path);
     const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
     ASSERT_EQ(cfg.key_renewal.renew_lead, 0.5);
     ASSERT_EQ(cfg.key_renewal.retry_base_interval, 3 * x::telem::SECOND);
@@ -1160,22 +1168,15 @@ TEST_F(RackConfigTest, OutageConfigDefaults) {
 
 /// @brief it should load the outage config from the config file.
 TEST_F(RackConfigTest, LoadOutageConfigFromFile) {
-    const std::string config_path = DIR + "/outage-config.json";
-    std::ofstream config_file(config_path);
-    config_file << R"({"outage": {
+    const auto config_path = write_config("outage-config.json", R"({"outage": {
         "queue_size": 1048576,
         "drain_timeout": 2.5,
         "drop_report_interval": 3,
         "reopen_interval": 0.5,
         "max_reopen_interval": 30,
         "spill_size": 1048576
-    }})";
-    config_file.close();
-    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
-    x::args::Parser config_args(
-        std::vector<
-            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
-    );
+    }})");
+    auto config_args = file_args(config_path);
     const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
     ASSERT_EQ(cfg.outage.queue_size, 1048576);
     ASSERT_EQ(cfg.outage.drain_timeout, 2500 * x::telem::MILLISECOND);
@@ -1187,15 +1188,11 @@ TEST_F(RackConfigTest, LoadOutageConfigFromFile) {
 
 /// @brief it should reject an outage interval of 0, which would spin the forwarders.
 TEST_F(RackConfigTest, RejectsAZeroOutageInterval) {
-    const std::string config_path = DIR + "/outage-zero.json";
-    std::ofstream config_file(config_path);
-    config_file << R"({"outage": {"reopen_interval": 0}})";
-    config_file.close();
-    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
-    x::args::Parser config_args(
-        std::vector<
-            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
+    const auto config_path = write_config(
+        "outage-zero.json",
+        R"({"outage": {"reopen_interval": 0}})"
     );
+    auto config_args = file_args(config_path);
     const auto [cfg, err] = Config::resolve(config_args, brk);
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
     EXPECT_NE(err.data().find("reopen_interval"), std::string::npos);
@@ -1250,14 +1247,11 @@ TEST_F(RackConfigTest, DefaultKeepalive) {
 
 /// @brief it should load the keepalive from the outage section of the config file.
 TEST_F(RackConfigTest, LoadKeepaliveFromFile) {
-    const std::string config_path = DIR + "/keepalive-config.json";
-    std::ofstream(config_path)
-        << R"({"outage": {"keepalive_time": 5, "keepalive_timeout": "2500ms"}})";
-    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
-    x::args::Parser config_args(
-        std::vector<
-            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
+    const auto config_path = write_config(
+        "keepalive-config.json",
+        R"({"outage": {"keepalive_time": 5, "keepalive_timeout": "2500ms"}})"
     );
+    auto config_args = file_args(config_path);
     const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
     ASSERT_EQ(cfg.connection.keepalive.time, std::chrono::seconds(5));
     ASSERT_EQ(cfg.connection.keepalive.timeout, std::chrono::milliseconds(2500));
@@ -1299,11 +1293,10 @@ TEST_F(RackConfigTest, RefuseOutOfRangeKeepalive) {
 
 /// @brief it should load the secrets folder from the config file as an absolute path.
 TEST_F(RackConfigTest, LoadSecretsDirFromFile) {
-    const std::string config_path = DIR + "/secrets-config.json";
-    std::ofstream config_file(config_path);
-    config_file << R"({"secrets_dir": "secrets"})";
-    config_file.close();
-    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    const auto config_path = write_config(
+        "secrets-config.json",
+        R"({"secrets_dir": "secrets"})"
+    );
     auto config_args = core_args({"--config", config_path});
     const auto cfg = ASSERT_NIL_P(Config::load(config_args, brk));
     ASSERT_EQ(cfg.secrets_dir, std::filesystem::current_path() / "secrets");
@@ -1353,18 +1346,29 @@ TEST_F(RackConfigTest, LoadFromEnvironmentVariables) {
     ASSERT_EQ(cfg.connection.password, "envpass");
 }
 
-/// @brief it should load the secure flag from environment variables.
-TEST_F(RackConfigTest, LoadSecureFromEnvironmentVariables) {
-    x::env::set("SYNNAX_DRIVER_SECURE", "true");
-    x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_SECURE"); });
-    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
-    ASSERT_EQ(cfg.connection.secure, true);
+/// @brief it should load the insecure flag from environment variables.
+TEST_F(RackConfigTest, LoadInsecureFromEnvironmentVariables) {
+    x::env::set("SYNNAX_DRIVER_INSECURE", "true");
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_INSECURE"); });
+    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.insecure, true);
 }
 
-/// @brief it should leave secure unset when no source sets it.
-TEST_F(RackConfigTest, SecureUnsetByDefault) {
-    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
-    ASSERT_EQ(cfg.connection.secure, std::nullopt);
+/// @brief it should read the deprecated SYNNAX_DRIVER_SECURE as the inverse of
+/// SYNNAX_DRIVER_INSECURE.
+TEST_F(RackConfigTest, LoadDeprecatedSecureFromEnvironmentVariables) {
+    x::env::set("SYNNAX_DRIVER_SECURE", "false");
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_SECURE"); });
+    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.insecure, true);
+}
+
+/// @brief it should leave insecure unset, and so use TLS, when no source sets it.
+TEST_F(RackConfigTest, TLSByDefault) {
+    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.insecure, std::nullopt);
+    const auto tls = ASSERT_NIL_P(cfg.connection.tls());
+    ASSERT_TRUE(tls.enabled);
 }
 
 /// @brief it should run every built integration, the bus integrations included, when
@@ -1384,7 +1388,7 @@ TEST_F(RackConfigTest, RunEveryBuiltIntegrationByDefault) {
 TEST_F(RackConfigTest, LoadCACertFromEnvironmentVariables) {
     x::env::set("SYNNAX_DRIVER_CA_CERT", "/etc/synnax/ca.pem");
     x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_CA_CERT"); });
-    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
     ASSERT_EQ(cfg.connection.ca_cert, "/etc/synnax/ca.pem");
 }
 
@@ -1405,23 +1409,19 @@ TEST_F(RackConfigTest, LoadCACertFromCommandLineArgs) {
 
 /// @brief it should load the CA certificate from the config file.
 TEST_F(RackConfigTest, LoadCACertFromConfigFile) {
-    const std::string config_path = DIR + "/ca-config.json";
-    std::ofstream config_file(config_path);
-    config_file << R"({"connection": {"ca_cert": "/etc/synnax/ca.pem"}})";
-    config_file.close();
-    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
-    x::args::Parser config_args(
-        std::vector<
-            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
+    const auto config_path = write_config(
+        "ca-config.json",
+        R"({"connection": {"ca_cert": "/etc/synnax/ca.pem"}})"
     );
+    auto config_args = file_args(config_path);
     const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
     ASSERT_EQ(cfg.connection.ca_cert, "/etc/synnax/ca.pem");
 }
 
 /// @brief it should turn TLS on when a higher source sets only a CA certificate over a
-/// saved secure false.
-TEST_F(RackConfigTest, CACertOverridesSavedSecureFalse) {
-    ASSERT_NIL(Config::save_conn_params(args, {.secure = false}));
+/// saved insecure true.
+TEST_F(RackConfigTest, CACertOverridesSavedInsecure) {
+    ASSERT_NIL(Config::save_conn_params(args, {.insecure = true}));
     x::args::Parser ca_args(
         std::vector<std::string>{
             "program",
@@ -1432,93 +1432,125 @@ TEST_F(RackConfigTest, CACertOverridesSavedSecureFalse) {
         }
     );
     const auto cfg = ASSERT_NIL_P(Config::resolve(ca_args, brk));
-    ASSERT_EQ(cfg.connection.secure, std::nullopt);
+    ASSERT_EQ(cfg.connection.insecure, std::nullopt);
     const auto tls = ASSERT_NIL_P(cfg.connection.tls());
     ASSERT_TRUE(tls.enabled);
     ASSERT_EQ(tls.ca_cert, "/etc/synnax/ca.pem");
 }
 
-/// @brief it should drop a saved CA certificate when a higher source sets secure.
-TEST_F(RackConfigTest, SecureOverridesSavedCACert) {
+/// @brief it should drop a saved CA certificate when a higher source sets insecure.
+TEST_F(RackConfigTest, InsecureOverridesSavedCACert) {
     ASSERT_NIL(Config::save_conn_params(args, {.ca_cert = "/etc/synnax/ca.pem"}));
-    x::env::set("SYNNAX_DRIVER_SECURE", "true");
-    x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_SECURE"); });
-    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
-    ASSERT_EQ(cfg.connection.secure, true);
+    x::env::set("SYNNAX_DRIVER_INSECURE", "false");
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_INSECURE"); });
+    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.insecure, false);
     ASSERT_EQ(cfg.connection.ca_cert, "");
 }
 
-/// @brief it should keep the saved CA certificate when no higher source sets secure or
-/// a CA certificate.
+/// @brief it should keep the saved CA certificate when no higher source sets insecure
+/// or a CA certificate.
 TEST_F(RackConfigTest, SavedCACertApplies) {
     ASSERT_NIL(Config::save_conn_params(args, {.ca_cert = "/etc/synnax/ca.pem"}));
-    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
     ASSERT_EQ(cfg.connection.ca_cert, "/etc/synnax/ca.pem");
 }
 
-/// @brief it should read SYNNAX_DRIVER_SECURE on its own, in any case, so it replaces
-/// a saved CA certificate.
-TEST_F(RackConfigTest, EnvironmentSecureIgnoresSavedValue) {
+/// @brief it should read SYNNAX_DRIVER_INSECURE on its own, in any case, so it
+/// replaces a saved CA certificate.
+TEST_F(RackConfigTest, EnvironmentInsecureIgnoresSavedValue) {
     ASSERT_NIL(Config::save_conn_params(args, {.ca_cert = "/etc/synnax/ca.pem"}));
-    x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_SECURE"); });
-    x::env::set("SYNNAX_DRIVER_SECURE", "True");
-    auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
-    ASSERT_EQ(cfg.connection.secure, true);
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_INSECURE"); });
+    x::env::set("SYNNAX_DRIVER_INSECURE", "False");
+    auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.insecure, false);
     ASSERT_EQ(cfg.connection.ca_cert, "");
-    x::env::set("SYNNAX_DRIVER_SECURE", "0");
-    cfg = ASSERT_NIL_P(Config::resolve(args, brk));
-    ASSERT_EQ(cfg.connection.secure, false);
+    x::env::set("SYNNAX_DRIVER_INSECURE", "1");
+    cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.insecure, true);
     ASSERT_EQ(cfg.connection.ca_cert, "");
 }
 
-/// @brief it should fail on a SYNNAX_DRIVER_SECURE value that is not true, false, yes,
-/// no, 1, or 0.
-TEST_F(RackConfigTest, EnvironmentSecureRejectsInvalidValue) {
-    ASSERT_NIL(Config::save_conn_params(args, {.secure = true}));
-    x::env::set("SYNNAX_DRIVER_SECURE", "on");
-    x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_SECURE"); });
-    ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
+/// @brief it should fail on a SYNNAX_DRIVER_INSECURE value that is not true, false,
+/// yes, no, 1, or 0.
+TEST_F(RackConfigTest, EnvironmentInsecureRejectsInvalidValue) {
+    ASSERT_NIL(Config::save_conn_params(args, {.insecure = true}));
+    x::env::set("SYNNAX_DRIVER_INSECURE", "on");
+    x::defer::defer unset_env([] { x::env::unset("SYNNAX_DRIVER_INSECURE"); });
+    ASSERT_OCCURRED_AS_P(Config::resolve(state_args, brk), x::errors::VALIDATION);
 }
 
-/// @brief it should load the secure flag from the config file.
-TEST_F(RackConfigTest, LoadSecureFromConfigFile) {
-    const std::string config_path = DIR + "/secure-config.json";
-    std::ofstream config_file(config_path);
-    config_file << R"({"connection": {"secure": true}})";
-    config_file.close();
-    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
-    x::args::Parser config_args(
-        std::vector<
-            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
+/// @brief it should load the insecure flag from the config file.
+TEST_F(RackConfigTest, LoadInsecureFromConfigFile) {
+    const auto config_path = write_config(
+        "insecure-config.json",
+        R"({"connection": {"insecure": true}})"
     );
+    auto config_args = file_args(config_path);
     const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
-    ASSERT_EQ(cfg.connection.secure, true);
+    ASSERT_EQ(cfg.connection.insecure, true);
 }
 
-/// @brief it should load the secure flag from command line arguments.
-TEST_F(RackConfigTest, LoadSecureFromCommandLineArgs) {
-    x::args::Parser secure_args(
-        std::vector<
-            std::string>{"program", "--state-file", STATE_PATH, "--secure", "true"}
+/// @brief it should read the deprecated secure of a config file as the inverse of
+/// insecure.
+TEST_F(RackConfigTest, LoadDeprecatedSecureFromConfigFile) {
+    const auto config_path = write_config(
+        "secure-config.json",
+        R"({"connection": {"secure": false}})"
     );
-    const auto cfg = ASSERT_NIL_P(Config::resolve(secure_args, brk));
-    ASSERT_EQ(cfg.connection.secure, true);
+    auto config_args = file_args(config_path);
+    const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
+    ASSERT_EQ(cfg.connection.insecure, true);
 }
 
-/// @brief it should load the secure flag saved by the login command.
-TEST_F(RackConfigTest, LoadSecureFromPersistedState) {
-    ASSERT_NIL(Config::save_conn_params(args, {.secure = true}));
-    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
-    ASSERT_EQ(cfg.connection.secure, true);
+/// @brief it should fail when a config file gives insecure and secure that disagree.
+TEST_F(RackConfigTest, DisagreeingInsecureAndSecureInConfigFileIsError) {
+    const auto config_path = write_config(
+        "both-config.json",
+        R"({"connection": {"insecure": true, "secure": true}})"
+    );
+    auto config_args = file_args(config_path);
+    ASSERT_OCCURRED_AS_P(Config::resolve(config_args, brk), x::errors::VALIDATION);
 }
 
-/// @brief it should let command line arguments turn secure off.
-TEST_F(RackConfigTest, ArgsOverrideSecureFromFile) {
-    const std::string config_path = DIR + "/secure-config.json";
-    std::ofstream config_file(config_path);
-    config_file << R"({"connection": {"secure": true}})";
-    config_file.close();
-    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+/// @brief it should load the insecure flag from command line arguments.
+TEST_F(RackConfigTest, LoadInsecureFromCommandLineArgs) {
+    x::args::Parser insecure_args(
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--insecure", "true"}
+    );
+    const auto cfg = ASSERT_NIL_P(Config::resolve(insecure_args, brk));
+    ASSERT_EQ(cfg.connection.insecure, true);
+}
+
+/// @brief it should load the insecure flag saved by the login command.
+TEST_F(RackConfigTest, LoadInsecureFromPersistedState) {
+    ASSERT_NIL(Config::save_conn_params(args, {.insecure = true}));
+    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.insecure, true);
+}
+
+/// @brief it should keep the meaning of the secure flag that a Driver before 0.63
+/// saved, and use TLS when that Driver saved neither flag.
+TEST_F(RackConfigTest, UpgradeSavedSecure) {
+    save_raw_conn_params(R"({"host":"localhost","port":9090,"secure":false})");
+    auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.insecure, true);
+    save_raw_conn_params(R"({"host":"localhost","port":9090,"secure":true})");
+    cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.insecure, false);
+    save_raw_conn_params(R"({"host":"localhost","port":9090})");
+    cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(cfg.connection.insecure, std::nullopt);
+    ASSERT_TRUE(ASSERT_NIL_P(cfg.connection.tls()).enabled);
+}
+
+/// @brief it should let command line arguments turn TLS off over a config file.
+TEST_F(RackConfigTest, ArgsOverrideInsecureFromFile) {
+    const auto config_path = write_config(
+        "insecure-config.json",
+        R"({"connection": {"insecure": false}})"
+    );
     x::args::Parser insecure_args(
         std::vector<std::string>{
             "program",
@@ -1526,28 +1558,25 @@ TEST_F(RackConfigTest, ArgsOverrideSecureFromFile) {
             STATE_PATH,
             "--config",
             config_path,
-            "--secure",
-            "false"
+            "--insecure",
+            "true"
         }
     );
     const auto cfg = ASSERT_NIL_P(Config::resolve(insecure_args, brk));
-    ASSERT_EQ(cfg.connection.secure, false);
+    ASSERT_EQ(cfg.connection.insecure, true);
 }
 
 /// @brief it should respect configuration precedence: args > env > file.
 TEST_F(RackConfigTest, ConfigurationPrecedence) {
     // Create config file
-    const std::string config_path = DIR + "/config.json";
-    std::ofstream config_file(config_path);
-    config_file << R"({
+    const auto config_path = write_config("config.json", R"({
         "connection": {
             "host": "localhost",
             "port": 6060,
             "username": "fileuser",
             "password": "filepass"
         }
-    })";
-    config_file.close();
+    })");
 
     // Set environment variables (should override file)
     x::env::set("SYNNAX_DRIVER_PORT", "9090");

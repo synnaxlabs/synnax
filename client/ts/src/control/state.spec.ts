@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import type { control } from "@/control";
 import { query } from "@/query";
-import { createTestClient } from "@/testutil";
+import { createTestClient, waitForStreamLive } from "@/testutil";
 
 const client = createTestClient();
 
@@ -32,17 +32,16 @@ describe("state", () => {
     });
     try {
       expect(await client.control.retrieve([ch.key])).toHaveLength(0);
+      await waitForStreamLive(client.connection);
       const w = await client.openWriter({
         start: TimeStamp.now(),
         channels: [ch.key],
-        controlSubject: { key: "seattle", name: "seattle" },
+        controlSubject: { key: "seattle", name: "seattle", person: true },
       });
       try {
         await expect
-          .poll(() =>
-            query.isLive(latest) ? latest.map((s) => s.subject.name) : undefined,
-          )
-          .toEqual(["seattle"]);
+          .poll(() => (query.isLive(latest) ? latest.map((s) => s.subject) : undefined))
+          .toEqual([{ key: "seattle", name: "seattle", group: 0, person: true }]);
       } finally {
         await w.close();
       }
@@ -56,10 +55,8 @@ describe("state", () => {
       });
       try {
         await expect
-          .poll(() =>
-            query.isLive(latest) ? latest.map((s) => s.subject.name) : undefined,
-          )
-          .toEqual(["tacoma"]);
+          .poll(() => (query.isLive(latest) ? latest.map((s) => s.subject) : undefined))
+          .toEqual([{ key: "tacoma", name: "tacoma", group: 0, person: false }]);
       } finally {
         await next.close();
       }

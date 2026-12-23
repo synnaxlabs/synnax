@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 import { telem } from "@/telem/aether";
 import { Value } from "@/vis/value";
 
-const SOURCE = telem.fixedString("10");
+const SOURCE = telem.fixedNumber(10);
 const RED = color.construct("#ff0000");
 
 const band = (flashing: boolean): color.Band => ({
@@ -21,6 +21,7 @@ const band = (flashing: boolean): color.Band => ({
   threshold: 0,
   color: RED,
   flashing,
+  normal: false,
 });
 
 describe("backgroundTelem", () => {
@@ -32,6 +33,12 @@ describe("backgroundTelem", () => {
     expect(Value.backgroundTelem(SOURCE, { bands: [], smooth: false }, RED)).toEqual(
       telem.fixedColor(RED),
     );
+  });
+
+  it("should accept the background as a hex string", () => {
+    expect(
+      Value.backgroundTelem(SOURCE, { bands: [], smooth: false }, "#ff0000"),
+    ).toEqual(telem.fixedColor("#ff0000"));
   });
 
   it("should fall back to the background below every band", () => {

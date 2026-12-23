@@ -10,17 +10,19 @@
 package calculation_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
@@ -34,6 +36,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -58,6 +61,7 @@ var _ = Describe("Calculation", Ordered, func() {
 		channelSvc   *channel.Service
 		channelGraph *calcgraph.Graph
 		writerSvc    *writer.Service
+		iteratorSvc  *iterator.Service
 		creator      calctestutil.Creator
 		calcSvc      *calcsvc.Service
 	)
@@ -78,61 +82,133 @@ var _ = Describe("Calculation", Ordered, func() {
 			Expression: fmt.Sprintf("return %s * 2", base.Name),
 		}))
 	}
+	// flushChanges returns after the Service handles each channel change made before
+	// the call: the channel graph notifies one batch at a time.
+	flushChanges := func(ctx context.Context) {
+		GinkgoHelper()
+		name := UniqueChannelName()
+		seen := make(chan struct{})
+		disconnect := channelGraph.Observe().OnChange(func(
+			_ context.Context,
+			r calcgraph.Changes,
+		) {
+			for ch := range r {
+				if ch.Value.Name == name {
+					close(seen)
+				}
+			}
+		})
+		defer disconnect()
+		Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &channel.Channel{
+				Name:     name,
+				DataType: telem.Int64T,
+				Virtual:  true,
+			})
+		})).To(Succeed())
+		Eventually(seen).Should(BeClosed())
+	}
+	createStored := func(ctx context.Context, dt telem.DataType) channel.Channel {
+		GinkgoHelper()
+		ch := channel.Channel{Name: UniqueChannelName(), DataType: dt}
+		Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		return ch
+	}
+	// store writes samples to ch in a session of its own, from the stamp first, step
+	// apart.
+	store := func(
+		ctx context.Context,
+		ch channel.Channel,
+		samples telem.Series,
+		first telem.TimeStamp,
+		step telem.TimeSpan,
+	) {
+		GinkgoHelper()
+		stamps := make([]telem.TimeStamp, samples.Len())
+		for i := range stamps {
+			stamps[i] = first.Add(telem.TimeSpan(i) * step)
+		}
+		w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
+			Start:            first,
+			Keys:             channel.Keys{ch.Key()},
+			EnableAutoCommit: new(true),
+			Sync:             new(true),
+			ControlSubject:   testSubject,
+		}))
+		Expect(w.Write(frame.NewMulti(
+			channel.Keys{w.Clocks[ch.Key()], ch.Key()},
+			[]telem.Series{telem.NewSeries(stamps), samples},
+		))).To(BeTrue())
+		Expect(w.Close()).To(Succeed())
+	}
+	// openStream streams key until the spec ends.
+	openStream := func(key channel.Key) confluence.Outlet[streamer.Response] {
+		GinkgoHelper()
+		streamer := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
+			Keys:        channel.Keys{key},
+			SendOpenAck: new(true),
+		}))
+		sCtx, cancel := signal.WithCancel(GinkgoT().Context())
+		DeferCleanup(cancel)
+		_, sOutlet := confluencetestutil.Attach(streamer, 1)
+		streamer.Flow(sCtx)
+		Eventually(sOutlet.Outlet()).Should(Receive())
+		return sOutlet
+	}
+	createBases := func(ctx context.Context, bases *[]channel.Channel) {
+		GinkgoHelper()
+		Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).CreateMany(ctx, bases)
+		})).To(Succeed())
+	}
+	// eachApart puts each of keys in a time group of its own.
+	eachApart := func(keys channel.Keys) []channel.Keys {
+		groups := make([]channel.Keys, len(keys))
+		for i, key := range keys {
+			groups[i] = channel.Keys{key}
+		}
+		return groups
+	}
+
+	// open creates the channels that createBases has not created yet. Its writer puts
+	// the keys of baseChannels in the time groups that timeGroups returns. A nil
+	// timeGroups gives one group.
 	open := func(
 		ctx context.Context,
-		indexChannels,
+		timeGroups func(channel.Keys) []channel.Keys,
 		baseChannels *[]channel.Channel,
 		calculations []calctestutil.Calculation,
 		streamKeys func([]channel.Channel) channel.Keys,
 	) (
-		*framer.Writer,
+		*writer.Writer,
 		confluence.Outlet[streamer.Response],
 		[]channel.Channel,
 		context.CancelFunc,
 	) {
 		GinkgoHelper()
-		if indexChannels != nil {
-			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).CreateMany(ctx, indexChannels)
-			})).To(Succeed())
+		if (*baseChannels)[0].LocalKey == 0 {
+			createBases(ctx, baseChannels)
 		}
-		for i, channel := range *baseChannels {
-			if channel.Virtual {
-				continue
-			}
-			toGet := 0
-			if len(*indexChannels) > 1 {
-				toGet = i
-			}
-			channel.LocalIndex = (*indexChannels)[toGet].LocalKey
-			(*baseChannels)[i] = channel
-		}
-		Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).CreateMany(ctx, baseChannels)
-		})).To(Succeed())
 		calcs := MustSucceed(creator.CreateMany(ctx, calculations))
-		indexes := MustSucceed(creator.Indexes(ctx, calcs))
 		rm := c.OpenRequestManager()
-		Expect(rm.Set(
-			ctx,
-			channel.KeysFromChannels(slices.Concat(calcs, indexes)),
-		)).To(Succeed())
+		Expect(rm.Set(ctx, channel.KeysFromChannels(calcs))).To(Succeed())
 		writerKeys := channel.KeysFromChannels(*baseChannels)
-		if indexChannels != nil {
-			writerKeys = append(writerKeys, channel.KeysFromChannels(*indexChannels)...)
+		var groups []channel.Keys
+		if timeGroups != nil {
+			groups = timeGroups(writerKeys)
 		}
 		// A failed assertion skips the rest of a cleanup, so the streamer is stopped
 		// in its own cleanup. A leaked streamer blocks the relay from closing.
 		sCtx, cancel := signal.WithCancel(GinkgoT().Context())
 		DeferCleanup(cancel)
-		w := MustSucceed(dist.Framer.OpenWriter(
-			ctx,
-			framer.WriterConfig{
-				Start:          1 * telem.SecondTS,
-				Keys:           writerKeys,
-				ControlSubject: testSubject,
-			},
-		))
+		w := MustSucceed(writerSvc.Open(ctx, writer.Config{
+			Start:          1 * telem.SecondTS,
+			Keys:           writerKeys,
+			TimeGroups:     groups,
+			ControlSubject: testSubject,
+		}))
 		streamer := MustSucceed(
 			dist.Framer.NewStreamer(
 				framer.StreamerConfig{
@@ -187,6 +263,12 @@ var _ = Describe("Calculation", Ordered, func() {
 			Framer:  dist.Framer,
 			Channel: channelSvc,
 		}))
+		iteratorSvc = MustSucceed(iterator.NewService(iterator.ServiceConfig{
+			DB:          dist.DB,
+			Framer:      dist.Framer,
+			Channel:     channelSvc,
+			Calculation: calcSvc,
+		}))
 		channelGraph = MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 			DB:          dist.DB,
 			Calculation: calcSvc,
@@ -198,6 +280,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			DB:           dist.DB,
 			Framer:       dist.Framer,
 			Writer:       writerSvc,
+			Iterator:     iteratorSvc,
 			Channel:      channelSvc,
 			Calculation:  calcSvc,
 			ChannelGraph: channelGraph,
@@ -212,6 +295,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				DB:           dist.DB,
 				Framer:       dist.Framer,
 				Writer:       writerSvc,
+				Iterator:     iteratorSvc,
 				Channel:      channelSvc,
 				Calculation:  calcSvc,
 				ChannelGraph: channelGraph,
@@ -291,7 +375,9 @@ var _ = Describe("Calculation", Ordered, func() {
 			)
 			defer cancel()
 			Expect(
-				w.Write(frame.NewUnary(bases[0].Key(), telem.NewSeriesV[int64](1, 2))),
+				w.Write(
+					frame.NewUnary(bases[0].Key(), telem.NewSeriesV[int64](1, 2)),
+				),
 			).To(BeTrue())
 			var res framer.StreamerResponse
 			Eventually(sOutlet.Outlet()).Should(Receive(&res))
@@ -300,7 +386,9 @@ var _ = Describe("Calculation", Ordered, func() {
 			).To(MatchSeriesDataV[int64](2, 4))
 			stop()
 			Expect(
-				w.Write(frame.NewUnary(bases[0].Key(), telem.NewSeriesV[int64](3, 4))),
+				w.Write(
+					frame.NewUnary(bases[0].Key(), telem.NewSeriesV[int64](3, 4)),
+				),
 			).To(BeTrue())
 			Consistently(sOutlet.Outlet(), 50*time.Millisecond).ShouldNot(Receive())
 		})
@@ -327,6 +415,7 @@ var _ = Describe("Calculation", Ordered, func() {
 						DB:           dist.DB,
 						Framer:       dist.Framer,
 						Writer:       writerSvc,
+						Iterator:     iteratorSvc,
 						Channel:      channelSvc,
 						Calculation:  calcSvc,
 						ChannelGraph: channelGraph,
@@ -434,7 +523,9 @@ var _ = Describe("Calculation", Ordered, func() {
 			streamer.Flow(sCtx)
 			Eventually(sOutlet.Outlet()).Should(Receive())
 			Expect(
-				w.Write(frame.NewUnary(base.Key(), telem.NewSeriesV[int64](1, 2))),
+				w.Write(
+					frame.NewUnary(base.Key(), telem.NewSeriesV[int64](1, 2)),
+				),
 			).To(BeTrue())
 			var res framer.StreamerResponse
 			Eventually(sOutlet.Outlet(), 1*time.Second).Should(Receive(&res))
@@ -454,7 +545,9 @@ var _ = Describe("Calculation", Ordered, func() {
 			})).To(Succeed())
 			Eventually(func(g Gomega) {
 				g.Expect(
-					w.Write(frame.NewUnary(base.Key(), telem.NewSeriesV[int64](3))),
+					w.Write(
+						frame.NewUnary(base.Key(), telem.NewSeriesV[int64](3)),
+					),
 				).To(BeTrue())
 				var res framer.StreamerResponse
 				g.Eventually(sOutlet.Outlet(), 200*time.Millisecond).
@@ -462,6 +555,820 @@ var _ = Describe("Calculation", Ordered, func() {
 				g.Expect(res.Frame.Get(output.Key()).Series[0]).
 					To(MatchSeriesDataV[int64](9))
 			}, 5*time.Second, 10*time.Millisecond).Should(Succeed())
+		})
+	})
+
+	Describe("Data type changes", func() {
+		// writeReopened closes w and writes samples to ch through a new writer: an open
+		// writer keeps the data type that it opened with.
+		writeReopened := func(
+			ctx context.Context,
+			w *writer.Writer,
+			ch channel.Channel,
+			samples telem.Series,
+		) {
+			GinkgoHelper()
+			Expect(w.Close()).To(Succeed())
+			reopened := MustSucceed(writerSvc.Open(ctx, writer.Config{
+				Start:          1 * telem.SecondTS,
+				Keys:           channel.Keys{ch.Key()},
+				ControlSubject: testSubject,
+			}))
+			Expect(reopened.Write(frame.NewUnary(ch.Key(), samples))).To(BeTrue())
+			Expect(reopened.Close()).To(Succeed())
+		}
+
+		It("Should recompile a calculation when a channel it reads changes type", func(
+			ctx SpecContext,
+		) {
+			bases := []channel.Channel{{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+				Virtual:  true,
+			}}
+			w, sOutlet, calcs, cancel := open(
+				ctx,
+				nil,
+				&bases,
+				[]calctestutil.Calculation{{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s * 2", bases[0].Name),
+				}},
+				channel.KeysFromChannels,
+			)
+			defer cancel()
+			calcCh := calcs[0]
+			Expect(w.Write(frame.NewUnary(
+				bases[0].Key(),
+				telem.NewSeriesV[int64](1, 2),
+			))).To(BeTrue())
+			var res framer.StreamerResponse
+			Eventually(sOutlet.Outlet()).Should(Receive(&res))
+			Expect(res.Frame.Get(calcCh.Key()).Series[0]).
+				To(MatchSeriesDataV[int64](2, 4))
+			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := channelSvc.NewWriter(tx).Apply(
+					ctx,
+					bases[0].Key(),
+					channel.NewSetAction(channel.SetPayload{
+						Path:  []string{"data_type"},
+						Value: telem.Float32T,
+					}),
+				)
+				return err
+			})).To(Succeed())
+			Eventually(func(g Gomega) {
+				var stored channel.Channel
+				g.Expect(channelSvc.NewRetrieve().
+					Where(channel.MatchKeys(calcCh.Key())).
+					Entry(&stored).
+					Exec(ctx, dist.DB)).To(Succeed())
+				g.Expect(stored.DataType).To(Equal(telem.Float32T))
+			}).Should(Succeed())
+			flushChanges(ctx)
+			writeReopened(ctx, w, bases[0], telem.NewSeriesV[float32](1.5, 2.5))
+			Eventually(sOutlet.Outlet()).Should(Receive(&res))
+			Expect(res.Frame.Get(calcCh.Key()).Series[0]).
+				To(MatchSeriesDataV[float32](3, 5))
+		})
+
+		It("Should recompile a calculation whose own type stays the same", func(
+			ctx SpecContext,
+		) {
+			bases := []channel.Channel{{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+				Virtual:  true,
+			}}
+			w, sOutlet, calcs, cancel := open(
+				ctx,
+				nil,
+				&bases,
+				[]calctestutil.Calculation{{
+					Name:       UniqueChannelName(),
+					Expression: fmt.Sprintf("return %s > 2", bases[0].Name),
+				}},
+				channel.KeysFromChannels,
+			)
+			defer cancel()
+			before := calcs[0].DataType
+			Expect(w.Write(frame.NewUnary(
+				bases[0].Key(),
+				telem.NewSeriesV[int64](1, 3),
+			))).To(BeTrue())
+			var res framer.StreamerResponse
+			Eventually(sOutlet.Outlet()).Should(Receive(&res))
+			Expect(res.Frame.Get(calcs[0].Key()).Series[0].Data).To(Equal([]byte{0, 1}))
+			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := channelSvc.NewWriter(tx).Apply(
+					ctx,
+					bases[0].Key(),
+					channel.NewSetAction(channel.SetPayload{
+						Path:  []string{"data_type"},
+						Value: telem.Float32T,
+					}),
+				)
+				return err
+			})).To(Succeed())
+			flushChanges(ctx)
+			writeReopened(ctx, w, bases[0], telem.NewSeriesV[float32](1.5, 2.5))
+			Eventually(sOutlet.Outlet()).Should(Receive(&res))
+			series := res.Frame.Get(calcs[0].Key()).Series[0]
+			Expect(series.DataType).To(Equal(before))
+			Expect(series.Data).To(Equal([]byte{0, 1}))
+		})
+
+		// The slow input holds the samples 10, 20, and 30 from before the change.
+		DescribeTable("Should start a calculation on stored samples from before the "+
+			"change", func(ctx SpecContext, after []float64, want float64) {
+			fast := createStored(ctx, telem.Float64T)
+			slow := createStored(ctx, telem.Float32T)
+			store(
+				ctx,
+				fast,
+				telem.NewSeriesV[float64](1, 2, 3, 4),
+				3600*telem.MillisecondTS,
+				100*telem.Millisecond,
+			)
+			store(
+				ctx,
+				slow,
+				telem.NewSeriesV[float32](10, 20, 30),
+				telem.SecondTS,
+				telem.Second,
+			)
+			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).
+					ChangeDataType(ctx, slow.Key(), telem.Float64T)
+			})).To(Succeed())
+			if len(after) > 0 {
+				store(
+					ctx,
+					slow,
+					telem.NewSeries(after),
+					4*telem.SecondTS,
+					telem.Second,
+				)
+			}
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Float64T,
+				Expression: fmt.Sprintf("return %s + %s", fast.Name, slow.Name),
+				Primary:    new(fast.Key()),
+			}))
+			flushChanges(ctx)
+			sOutlet := openStream(calc.Key())
+			requests := c.OpenRequestManager()
+			defer func() { Expect(requests.Close()).To(Succeed()) }()
+			Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+			store(
+				ctx,
+				fast,
+				telem.NewSeriesV[float64](5),
+				4100*telem.MillisecondTS,
+				telem.Second,
+			)
+			var res framer.StreamerResponse
+			Eventually(sOutlet.Outlet()).Should(Receive(&res))
+			Expect(res.Frame.Get(calc.Key()).Series[0]).To(MatchSeriesDataV(want))
+		},
+			Entry("and after it", []float64{40.5}, 45.5),
+			Entry("and none after it", nil, 35.0),
+		)
+
+		It("Should hold the last value of an input through its change", func(
+			ctx SpecContext,
+		) {
+			fast := createStored(ctx, telem.Float64T)
+			slow := createStored(ctx, telem.Float32T)
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Float64T,
+				Expression: fmt.Sprintf("return %s + f64(%s)", fast.Name, slow.Name),
+				Primary:    new(fast.Key()),
+			}))
+			flushChanges(ctx)
+			sOutlet := openStream(calc.Key())
+			requests := c.OpenRequestManager()
+			defer func() { Expect(requests.Close()).To(Succeed()) }()
+			Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+			store(
+				ctx,
+				slow,
+				telem.NewSeriesV[float32](30),
+				telem.SecondTS,
+				telem.Second,
+			)
+			expectNext := func(stamp telem.TimeStamp, value, want float64) {
+				GinkgoHelper()
+				store(ctx, fast, telem.NewSeriesV(value), stamp, telem.Second)
+				var res framer.StreamerResponse
+				Eventually(sOutlet.Outlet()).Should(Receive(&res))
+				Expect(res.Frame.Get(calc.Key()).Series[0]).To(MatchSeriesDataV(want))
+			}
+			expectNext(2*telem.SecondTS, 1, 31)
+			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).
+					ChangeDataType(ctx, slow.Key(), telem.Float64T)
+			})).To(Succeed())
+			flushChanges(ctx)
+			expectNext(1000*telem.SecondTS, 2, 32)
+		})
+	})
+
+	Describe("No primary", func() {
+		// receive returns the data of the next n values of calc in the stream.
+		receive := func(
+			out confluence.Outlet[streamer.Response],
+			calc channel.Channel,
+			n int,
+		) []byte {
+			GinkgoHelper()
+			var got []byte
+			for n > 0 {
+				var res framer.StreamerResponse
+				Eventually(out.Outlet(), 10*time.Second).Should(Receive(&res))
+				for _, s := range res.Frame.Get(calc.Key()).Series {
+					got = append(got, s.Data...)
+					n -= int(s.Len())
+				}
+			}
+			return got
+		}
+
+		It("Should give the output of a slow input after a fast one stopped, with no "+
+			"further sample", func(ctx SpecContext) {
+			fast := createStored(ctx, telem.Float64T)
+			slow := createStored(ctx, telem.Float64T)
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Float64T,
+				Expression: fmt.Sprintf("return %s + %s", fast.Name, slow.Name),
+			}))
+			flushChanges(ctx)
+			store(
+				ctx,
+				slow,
+				telem.NewSeriesV[float64](100),
+				telem.SecondTS,
+				telem.Second,
+			)
+			sOutlet := openStream(calc.Key())
+			requests := c.OpenRequestManager()
+			Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+			stopped := time.Now()
+			store(
+				ctx,
+				fast,
+				telem.NewSeriesV[float64](1, 2, 3, 4, 5),
+				2*telem.SecondTS,
+				250*telem.Millisecond,
+			)
+			Expect(receive(sOutlet, calc, 5)).To(Equal(
+				telem.NewSeriesV[float64](101, 102, 103, 104, 105).Data,
+			))
+			// The fast input could still lead at this stamp, so the output waits until
+			// that input has stopped.
+			store(
+				ctx,
+				slow,
+				telem.NewSeriesV[float64](200),
+				3500*telem.MillisecondTS,
+				telem.Second,
+			)
+			Expect(receive(sOutlet, calc, 1)).To(Equal(
+				telem.NewSeriesV[float64](205).Data,
+			))
+			Expect(time.Since(stopped)).To(BeNumerically(">=", join.Stop.Duration()))
+			Expect(requests.Close()).To(Succeed())
+		})
+
+		It(
+			"Should give live what history has when a calculation of slow inputs waits for "+
+				"a named primary",
+			func(ctx SpecContext) {
+				a := createStored(ctx, telem.Int64T)
+				b := createStored(ctx, telem.Int64T)
+				trigger := createStored(ctx, telem.Int64T)
+				sum := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s + %s", a.Name, b.Name),
+				}))
+				flushChanges(ctx)
+				total := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s + %s", sum.Name, trigger.Name),
+					Primary:    new(trigger.Key()),
+				}))
+				flushChanges(ctx)
+				sOutlet := openStream(total.Key())
+				requests := c.OpenRequestManager()
+				Expect(requests.Set(ctx, channel.Keys{total.Key()})).To(Succeed())
+				// Each sum has a series of its own, since inputs this slow have no
+				// lead.
+				stamps := telem.NewSeriesSecondsTSV(2, 4, 6, 8)
+				w := MustSucceed(writerSvc.Open(ctx, writer.Config{
+					Start: 2 * telem.SecondTS,
+					Keys:  channel.Keys{a.Key(), b.Key(), trigger.Key()},
+					TimeGroups: []channel.Keys{
+						{a.Key()}, {b.Key()}, {trigger.Key()},
+					},
+					EnableAutoCommit: new(true),
+					Sync:             new(true),
+					ControlSubject:   testSubject,
+				}))
+				Expect(w.Write(frame.NewMulti(
+					channel.Keys{
+						w.Clocks()[a.Key()],
+						a.Key(),
+						w.Clocks()[b.Key()],
+						b.Key(),
+					},
+					[]telem.Series{
+						stamps, telem.NewSeriesV[int64](1, 2, 3, 4),
+						stamps, telem.NewSeriesV[int64](10, 20, 30, 40),
+					},
+				))).To(BeTrue())
+				Expect(w.Write(frame.NewMulti(
+					channel.Keys{w.Clocks()[trigger.Key()], trigger.Key()},
+					[]telem.Series{stamps, telem.NewSeriesV[int64](100, 200, 300, 400)},
+				))).To(BeTrue())
+				want := telem.NewSeriesV[int64](111, 222, 333, 444).Data
+				Expect(receive(sOutlet, total, 4)).To(Equal(want))
+				Expect(w.Close()).To(Succeed())
+				Expect(requests.Close()).To(Succeed())
+				iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+					Keys:   channel.Keys{total.Key()},
+					Bounds: telem.TimeRangeMax,
+				}))
+				Expect(iter.SeekFirst()).To(BeTrue())
+				Expect(iter.Next(telem.Minute)).To(BeTrue())
+				Expect(DataOf(iter.Value().Get(total.Key()))).To(Equal(want))
+				Expect(iter.Close()).To(Succeed())
+			},
+		)
+
+		It("Should not count an input as stopped while a frame of it waits for a "+
+			"calculation that is busy", func(ctx SpecContext) {
+			a := createStored(ctx, telem.Int64T)
+			b := createStored(ctx, telem.Int64T)
+			sum := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: fmt.Sprintf("return %s + %s", a.Name, b.Name),
+			}))
+			failing := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: fmt.Sprintf("return 1000 / %s + %s", a.Name, sum.Name),
+			}))
+			flushChanges(ctx)
+			// The service saves the status of a failed step before it takes the next
+			// frame, so an observer of statuses keeps it busy.
+			var (
+				busy    = make(chan struct{})
+				release = make(chan struct{})
+				once    sync.Once
+			)
+			DeferCleanup(statusSvc.Observe().OnChange(func(
+				_ context.Context,
+				changes gorp.TxReader[status.Key, *status.Status[any]],
+			) {
+				for change := range changes {
+					if change.Value == nil ||
+						change.Value.Message != "Failed to run calculation" {
+						continue
+					}
+					once.Do(func() {
+						close(busy)
+						<-release
+					})
+				}
+			}))
+			outputs := openStream(sum.Key())
+			requests := c.OpenRequestManager()
+			Expect(
+				requests.Set(ctx, channel.Keys{sum.Key(), failing.Key()}),
+			).To(Succeed())
+			// The samples of b lie half a step after those of a.
+			send := func(second int, values ...int64) {
+				GinkgoHelper()
+				first := telem.TimeStamp(second) * telem.SecondTS
+				store(
+					ctx,
+					b,
+					telem.NewSeriesV[int64](100, 200, 300, 400),
+					first.Add(125*telem.Millisecond),
+					250*telem.Millisecond,
+				)
+				store(
+					ctx,
+					a,
+					telem.NewSeries(values),
+					first,
+					250*telem.Millisecond,
+				)
+			}
+			send(1, 1, 2, 3, 4)
+			send(2, 5, 6, 7, 0)
+			Eventually(busy).Should(BeClosed())
+			send(3, 9, 10, 11, 12)
+			time.Sleep((join.Stop + 100*telem.Millisecond).Duration())
+			close(release)
+			// The outputs of the first second depend on what is stored at the open.
+			want := telem.NewSeriesV[int64](405, 106, 207, 300, 409, 110, 211, 312).Data
+			var got []byte
+			for !bytes.HasSuffix(got, telem.NewSeriesV[int64](312).Data) {
+				got = append(got, receive(outputs, sum, 1)...)
+			}
+			Expect(got[max(0, len(got)-len(want)):]).To(Equal(want))
+			Expect(requests.Close()).To(Succeed())
+		})
+
+		It("Should give the state of two valves at each change of one", func(
+			ctx SpecContext,
+		) {
+			a := createStored(ctx, telem.BooleanT)
+			b := createStored(ctx, telem.BooleanT)
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.BooleanT,
+				Expression: fmt.Sprintf("return %s or %s", a.Name, b.Name),
+			}))
+			flushChanges(ctx)
+			set := func(ch channel.Channel, second int, open bool) {
+				GinkgoHelper()
+				store(
+					ctx,
+					ch,
+					telem.NewSeriesV(open),
+					telem.TimeStamp(second)*telem.SecondTS,
+					telem.Second,
+				)
+			}
+			set(a, 1, false)
+			set(b, 1, false)
+			sOutlet := openStream(calc.Key())
+			requests := c.OpenRequestManager()
+			Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+			for _, change := range []struct {
+				ch     channel.Channel
+				second int
+				open   bool
+				want   bool
+			}{
+				{ch: a, second: 10, open: true, want: true},
+				{ch: b, second: 20, open: true, want: true},
+				{ch: a, second: 30, open: false, want: true},
+				{ch: b, second: 40, open: false, want: false},
+			} {
+				set(change.ch, change.second, change.open)
+				Expect(receive(sOutlet, calc, 1)).To(Equal(
+					telem.NewSeriesV(change.want).Data,
+				))
+			}
+			Expect(requests.Close()).To(Succeed())
+		})
+	})
+
+	Describe("Quiet inputs", func() {
+		DescribeTable(
+			"Should hold a stored sample that a calculation reads as a string",
+			func(ctx SpecContext, sample telem.Series, length int64) {
+				number := createStored(ctx, telem.Int64T)
+				text := createStored(ctx, sample.DataType)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:     UniqueChannelName(),
+					DataType: telem.Int64T,
+					Expression: fmt.Sprintf(
+						"return %s + i64(len(%s))",
+						number.Name,
+						text.Name,
+					),
+				}))
+				flushChanges(ctx)
+				store(ctx, text, sample, telem.SecondTS, telem.Second)
+				sOutlet := openStream(calc.Key())
+				requests := c.OpenRequestManager()
+				Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+				store(
+					ctx,
+					number,
+					telem.NewSeriesV[int64](100),
+					2*telem.SecondTS,
+					telem.Second,
+				)
+				var res framer.StreamerResponse
+				Eventually(sOutlet.Outlet()).Should(Receive(&res))
+				Expect(res.Frame.Get(calc.Key()).Series).To(ConsistOf(
+					MatchSeriesDataV(100 + length),
+				))
+				Expect(requests.Close()).To(Succeed())
+			},
+			Entry("text", telem.NewSeriesV("abc"), int64(3)),
+			Entry(
+				"JSON",
+				MustSucceed(telem.NewJSONSeriesV(map[string]int{"a": 1})),
+				int64(7),
+			),
+			Entry("a UUID", telem.NewSeriesV(uuid.New()), int64(36)),
+		)
+
+		It(
+			"Should give outputs once the primary reaches the oldest loaded sample of an "+
+				"input far ahead of it",
+			func(ctx SpecContext) {
+				slow := createStored(ctx, telem.Float64T)
+				dense := createStored(ctx, telem.Float64T)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Float64T,
+					Expression: fmt.Sprintf("return %s + %s", slow.Name, dense.Name),
+					Primary:    new(slow.Key()),
+				}))
+				flushChanges(ctx)
+				// A load reads back at most 65,536 samples, which here start after 5 s.
+				values := make([]float64, 70_000)
+				for i := range values {
+					values[i] = float64(i)
+				}
+				store(
+					ctx,
+					dense,
+					telem.NewSeries(values),
+					telem.SecondTS,
+					telem.Millisecond,
+				)
+				sOutlet := openStream(calc.Key())
+				requests := c.OpenRequestManager()
+				Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+				push := func(at telem.TimeStamp) {
+					GinkgoHelper()
+					store(ctx, slow, telem.NewSeriesV(0.5), at, telem.Second)
+				}
+				push(2 * telem.SecondTS)
+				for _, second := range []int{51, 61} {
+					push(telem.TimeStamp(second) * telem.SecondTS)
+					var res framer.StreamerResponse
+					Eventually(sOutlet.Outlet(), 10*time.Second).Should(Receive(&res))
+					Expect(res.Frame.Get(calc.Key()).Series).To(ConsistOf(
+						MatchSeriesDataV(float64((second-1)*1000) + 0.5),
+					))
+				}
+				Expect(requests.Close()).To(Succeed())
+			},
+		)
+
+		It("Should hold an offset that two writers set, for a stream opened later and "+
+			"after a restart too", func(ctx SpecContext) {
+			fast := createStored(ctx, telem.Float64T)
+			offset := createStored(ctx, telem.Float64T)
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Float64T,
+				Expression: fmt.Sprintf("return %s + %s", fast.Name, offset.Name),
+				Primary:    new(fast.Key()),
+			}))
+			flushChanges(ctx)
+			setOffset := func(at telem.TimeStamp, value float64) {
+				GinkgoHelper()
+				store(ctx, offset, telem.NewSeriesV(value), at, telem.Second)
+			}
+			// expectEach writes a sample of fast at each of seconds, and expects one
+			// output for each that adds held.
+			expectEach := func(svc *calculation.Service, held float64, seconds ...int) {
+				GinkgoHelper()
+				sOutlet := openStream(calc.Key())
+				requests := svc.OpenRequestManager()
+				Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+				for _, s := range seconds {
+					store(
+						ctx,
+						fast,
+						telem.NewSeriesV(float64(s)),
+						telem.TimeStamp(s)*telem.SecondTS,
+						telem.Second,
+					)
+					var res framer.StreamerResponse
+					Eventually(sOutlet.Outlet()).Should(Receive(&res))
+					Expect(res.Frame.Get(calc.Key()).Series).To(ConsistOf(
+						MatchSeriesDataV(float64(s) + held),
+					))
+				}
+				Expect(requests.Close()).To(Succeed())
+			}
+			setOffset(telem.SecondTS, 0.25)
+			expectEach(c, 0.25, 2, 3)
+			setOffset(11*telem.SecondTS, 0.5)
+			expectEach(c, 0.5, 12, 13, 14, 40, 41, 42, 1000)
+			// A day later, on a stream that opens then.
+			expectEach(c, 0.5, 86_400, 86_401)
+			restarted := MustOpen(
+				calculation.OpenService(ctx, calculation.ServiceConfig{
+					DB:           dist.DB,
+					Framer:       dist.Framer,
+					Writer:       writerSvc,
+					Iterator:     iteratorSvc,
+					Channel:      channelSvc,
+					Calculation:  calcSvc,
+					ChannelGraph: channelGraph,
+				}),
+			)
+			StartRun(restarted.Run)
+			expectEach(restarted, 0.5, 172_800)
+			var st calculation.Status
+			Expect(statusSvc.NewRetrieve[struct{}]().
+				Where(status.MatchOwners[struct{}](statusOwner(ctx, calc))).
+				Entry(&st).
+				Exec(ctx, dist.DB)).To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should store a warning while an input has no value, and a success at the "+
+			"first output", func(ctx SpecContext) {
+			fast := createStored(ctx, telem.Float64T)
+			offset := createStored(ctx, telem.Float64T)
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Float64T,
+				Expression: fmt.Sprintf("return %s + %s", fast.Name, offset.Name),
+				Primary:    new(fast.Key()),
+			}))
+			flushChanges(ctx)
+			requests := c.OpenRequestManager()
+			defer func() { Expect(requests.Close()).To(Succeed()) }()
+			Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+			setFast := func(second int) {
+				GinkgoHelper()
+				store(
+					ctx,
+					fast,
+					telem.NewSeriesV(float64(second)),
+					telem.TimeStamp(second)*telem.SecondTS,
+					telem.Second,
+				)
+			}
+			expectStatus := func(variant status.Variant, message, description string) {
+				GinkgoHelper()
+				Eventually(func(g Gomega) {
+					var st calculation.Status
+					g.Expect(statusSvc.NewRetrieve[struct{}]().
+						Where(status.MatchOwners[struct{}](statusOwner(ctx, calc))).
+						Entry(&st).
+						Exec(ctx, dist.DB)).To(Succeed())
+					g.Expect(st.Variant).To(Equal(variant))
+					g.Expect(st.Message).To(Equal(message))
+					g.Expect(st.Description).To(Equal(description))
+				}).Should(Succeed())
+			}
+			for second := range 4 {
+				setFast(second + 1)
+			}
+			expectStatus(status.VariantWarning, "Input has no value", fmt.Sprintf(
+				"%s has no value yet, so %s has no output.", offset.Name, calc.Name,
+			))
+			store(
+				ctx,
+				offset,
+				telem.NewSeriesV(0.5),
+				5*telem.SecondTS,
+				telem.Second,
+			)
+			setFast(6)
+			expectStatus(status.VariantSuccess, "Calculation running", "")
+		})
+
+		Describe("Calculated inputs", func() {
+			// create creates a float64 calculation of expression.
+			create := func(
+				ctx SpecContext,
+				primary *channel.Key,
+				expression string,
+				operations ...calcsvc.Operation,
+			) channel.Channel {
+				GinkgoHelper()
+				return MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Float64T,
+					Expression: "return " + expression,
+					Primary:    primary,
+					Operations: operations,
+				}))
+			}
+			// first writes 5 to input at 5 s and calls after. It returns the first
+			// value of calc.
+			first := func(
+				ctx SpecContext,
+				calc, input channel.Channel,
+				after func(),
+			) float64 {
+				GinkgoHelper()
+				flushChanges(ctx)
+				sOutlet := openStream(calc.Key())
+				requests := c.OpenRequestManager()
+				defer func() { Expect(requests.Close()).To(Succeed()) }()
+				Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+				store(ctx, input, telem.NewSeriesV(5.0), 5*telem.SecondTS, telem.Second)
+				after()
+				var res framer.StreamerResponse
+				Eventually(sOutlet.Outlet()).Should(Receive(&res))
+				series := res.Frame.Get(calc.Key()).Series
+				Expect(series).To(HaveLen(1))
+				return series[0].ValueAt[float64](0)
+			}
+
+			It("Should use the value of a chain from before the stream opened", func(
+				ctx SpecContext,
+			) {
+				fast := createStored(ctx, telem.Float64T)
+				offset := createStored(ctx, telem.Float64T)
+				doubled := create(ctx, nil, offset.Name+" * 2.0")
+				chain := create(ctx, nil, doubled.Name+" * 2.0")
+				calc := create(ctx, new(fast.Key()), fast.Name+" + "+chain.Name)
+				store(
+					ctx,
+					offset,
+					telem.NewSeriesV(0.25, 0.5),
+					telem.SecondTS,
+					telem.Second,
+				)
+				Expect(first(ctx, calc, fast, func() {})).To(Equal(7.0))
+			})
+
+			It("Should wait for the next value of a maximum with no window", func(
+				ctx SpecContext,
+			) {
+				fast := createStored(ctx, telem.Float64T)
+				offset := createStored(ctx, telem.Float64T)
+				largest := create(ctx, nil, offset.Name,
+					calcsvc.Operation{Variant: calcsvc.MaxOperation{}})
+				calc := create(ctx, new(fast.Key()), fast.Name+" + "+largest.Name)
+				store(
+					ctx,
+					offset,
+					telem.NewSeriesV(100.0),
+					telem.SecondTS,
+					telem.Second,
+				)
+				Expect(first(ctx, calc, fast, func() {
+					store(
+						ctx,
+						offset,
+						telem.NewSeriesV(0.5),
+						6*telem.SecondTS,
+						telem.Second,
+					)
+					store(
+						ctx,
+						fast,
+						telem.NewSeriesV(7.0),
+						7*telem.SecondTS,
+						telem.Second,
+					)
+				})).To(Equal(7.5))
+			})
+
+			It(
+				"Should warn that a calculation of a channel with no stored samples has "+
+					"no value",
+				func(ctx SpecContext) {
+					fast := createStored(ctx, telem.Float64T)
+					offset := createStored(ctx, telem.Float64T)
+					live := createVirtual(ctx, telem.Float64T)
+					mixed := create(ctx, new(offset.Key()), offset.Name+" + "+live.Name)
+					calc := create(ctx, new(fast.Key()), fast.Name+" + "+mixed.Name)
+					store(
+						ctx,
+						offset,
+						telem.NewSeriesV(0.25),
+						telem.SecondTS,
+						telem.Second,
+					)
+					flushChanges(ctx)
+					requests := c.OpenRequestManager()
+					defer func() { Expect(requests.Close()).To(Succeed()) }()
+					Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+					for second := range 5 {
+						store(
+							ctx,
+							fast,
+							telem.NewSeriesV(float64(second)),
+							telem.TimeStamp(second+5)*telem.SecondTS,
+							telem.Second,
+						)
+					}
+					Eventually(func(g Gomega) {
+						var st calculation.Status
+						g.Expect(statusSvc.NewRetrieve[struct{}]().
+							Where(status.MatchOwners[struct{}](statusOwner(ctx, calc))).
+							Entry(&st).
+							Exec(ctx, dist.DB)).To(Succeed())
+						g.Expect(st.Message).To(Equal("Input has no value"))
+					}).Should(Succeed())
+				},
+			)
 		})
 	})
 
@@ -513,7 +1420,9 @@ var _ = Describe("Calculation", Ordered, func() {
 			})).To(Succeed())
 			Eventually(func(g Gomega) {
 				g.Expect(
-					w.Write(frame.NewUnary(base.Key(), telem.NewSeriesV[int64](3))),
+					w.Write(
+						frame.NewUnary(base.Key(), telem.NewSeriesV[int64](3)),
+					),
 				).To(BeTrue())
 				var res framer.StreamerResponse
 				g.Eventually(sOutlet.Outlet(), 200*time.Millisecond).
@@ -547,11 +1456,13 @@ var _ = Describe("Calculation", Ordered, func() {
 			baseCh := bases[0]
 			calcCh := calcs[0]
 			Expect(
-				w.Write(frame.NewUnary(baseCh.Key(), telem.NewSeriesV[int64](1, 2))),
+				w.Write(
+					frame.NewUnary(baseCh.Key(), telem.NewSeriesV[int64](1, 2)),
+				),
 			).To(BeTrue())
 			var res framer.StreamerResponse
 			Eventually(sOutlet.Outlet(), 1*time.Second).Should(Receive(&res))
-			Expect(res.Frame.KeysSlice()).To(ConsistOf(calcCh.Key(), calcCh.Index()))
+			Expect(res.Frame.KeysSlice()).To(ConsistOf(calcCh.Key()))
 			Expect(
 				res.Frame.Get(calcCh.Key()).Series[0],
 			).To(MatchSeriesDataV[int64](2, 4))
@@ -611,7 +1522,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				Eventually(sOutlet.Outlet(), 1*time.Second).Should(Receive(&res))
 				Expect(
 					res.Frame.KeysSlice(),
-				).To(ConsistOf(calcCh.Key(), calcCh.Index()))
+				).To(ConsistOf(calcCh.Key()))
 				Expect(
 					res.Frame.Get(calcCh.Key()).Series[0],
 				).To(MatchSeriesDataV[int64](2, 8))
@@ -652,7 +1563,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					Eventually(sOutlet.Outlet()).Should(Receive(&res))
 					Expect(
 						res.Frame.KeysSlice(),
-					).To(ConsistOf(calcCh.Key(), calcCh.Index()))
+					).To(ConsistOf(calcCh.Key()))
 					Expect(
 						res.Frame.Get(calcCh.Key()).Series[0],
 					).To(MatchSeriesDataV[int64](2, 8))
@@ -666,11 +1577,6 @@ var _ = Describe("Calculation", Ordered, func() {
 
 		Specify("Single Data Channel as Base", func(ctx SpecContext) {
 			var (
-				indexes = []channel.Channel{{
-					Name:     UniqueChannelName(),
-					DataType: telem.TimestampT,
-					IsIndex:  true,
-				}}
 				bases = []channel.Channel{{
 					Name:     UniqueChannelName(),
 					DataType: telem.Int64T,
@@ -683,17 +1589,17 @@ var _ = Describe("Calculation", Ordered, func() {
 			)
 			w, sOutlet, calcs, cancel := open(
 				ctx,
-				&indexes,
+				nil,
 				&bases,
 				calculations,
 				channel.KeysFromChannels,
 			)
 			defer cancel()
-			idxCh := indexes[0]
 			baseCh := bases[0]
 			calcCh := calcs[0]
+			clock := w.Clocks()[baseCh.Key()]
 			Expect(w.Write(frame.NewMulti(
-				[]channel.Key{idxCh.Key(), baseCh.Key()},
+				[]channel.Key{clock, baseCh.Key()},
 				[]telem.Series{
 					telem.NewSeriesSecondsTSV(1, 2),
 					telem.NewSeriesV[int64](1, 2),
@@ -701,7 +1607,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			))).To(BeTrue())
 			var res framer.StreamerResponse
 			Eventually(sOutlet.Outlet(), 1*time.Second).Should(Receive(&res))
-			Expect(res.Frame.KeysSlice()).To(ConsistOf(calcCh.Key(), calcCh.Index()))
+			Expect(res.Frame.KeysSlice()).To(ConsistOf(calcCh.Key(), clock))
 			Expect(
 				res.Frame.Get(calcCh.Key()).Series[0],
 			).To(MatchSeriesDataV[int64](2, 4))
@@ -709,13 +1615,8 @@ var _ = Describe("Calculation", Ordered, func() {
 		})
 
 		Describe("Multiple Data Channels as Base", func() {
-			Specify("Shared Index", func(ctx SpecContext) {
+			Specify("Shared Clock", func(ctx SpecContext) {
 				var (
-					indexes = []channel.Channel{{
-						Name:     UniqueChannelName(),
-						DataType: telem.TimestampT,
-						IsIndex:  true,
-					}}
 					bases = []channel.Channel{
 						{
 							Name:     UniqueChannelName(),
@@ -740,18 +1641,21 @@ var _ = Describe("Calculation", Ordered, func() {
 				)
 				w, sOutlet, calcs, cancel := open(
 					ctx,
-					&indexes,
+					nil,
 					&bases,
 					calculations,
 					channel.KeysFromChannels,
 				)
 				defer cancel()
-				idxCh := indexes[0]
 				baseCh1 := bases[0]
 				baseCh2 := bases[1]
 				calcCh := calcs[0]
 				Expect(w.Write(frame.NewMulti(
-					[]channel.Key{idxCh.Key(), baseCh1.Key(), baseCh2.Key()},
+					[]channel.Key{
+						w.Clocks()[baseCh1.Key()],
+						baseCh1.Key(),
+						baseCh2.Key(),
+					},
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(1, 2),
 						telem.NewSeriesV[float32](1, 2),
@@ -765,28 +1669,124 @@ var _ = Describe("Calculation", Ordered, func() {
 				).To(MatchSeriesDataV[float32](2, 8))
 			})
 
-			Specify("Output keeps the alignment of its stored primary", func(
+			It(
+				"Should give an output for each sample of two channels in "+
+					"one time group",
+				func(ctx SpecContext) {
+					bases := []channel.Channel{
+						{Name: UniqueChannelName(), DataType: telem.Float32T},
+						{Name: UniqueChannelName(), DataType: telem.Float32T},
+					}
+					Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+						return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
+					})).To(Succeed())
+					calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+						Name:     UniqueChannelName(),
+						DataType: telem.Float32T,
+						Expression: fmt.Sprintf(
+							"return %s - %s",
+							bases[0].Name,
+							bases[1].Name,
+						),
+					}))
+					flushChanges(ctx)
+					sOutlet := openStream(calc.Key())
+					requests := c.OpenRequestManager()
+					defer func() { Expect(requests.Close()).To(Succeed()) }()
+					Expect(requests.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+					a, b := bases[0].Key(), bases[1].Key()
+					w := MustSucceed(writerSvc.Open(ctx, writer.Config{
+						Start:          telem.SecondTS,
+						Keys:           channel.Keys{a, b},
+						TimeGroups:     []channel.Keys{{a, b}},
+						ControlSubject: testSubject,
+					}))
+					defer func() { Expect(w.Close()).To(Succeed()) }()
+					clock := w.Clocks()[a]
+					Expect(w.Clocks()[b]).To(Equal(clock))
+					for first := telem.TimeStamp(1); first < 7; first += 3 {
+						stamps := telem.NewSeriesSecondsTSV(first, first+1, first+2)
+						v := float32(first)
+						Expect(w.Write(frame.NewMulti(
+							channel.Keys{clock, a, b},
+							[]telem.Series{
+								stamps,
+								telem.NewSeriesV(10*v, 10*v+10, 10*v+20),
+								telem.NewSeriesV(v, v+1, v+2),
+							},
+						))).To(BeTrue())
+						var res framer.StreamerResponse
+						Eventually(sOutlet.Outlet()).Should(Receive(&res))
+						Expect(res.Frame.Get(calc.Key()).Series).To(ConsistOf(
+							MatchSeriesDataV(9*v, 9*v+9, 9*v+18),
+						))
+						Expect(res.Frame.TimeOf(calc.Key()).Series).To(ConsistOf(
+							MatchSeriesData(stamps),
+						))
+					}
+				},
+			)
+
+			It("Should give an output for each sample of the first frame", func(
 				ctx SpecContext,
 			) {
-				indexes := []channel.Channel{
-					{
-						Name:     UniqueChannelName(),
-						DataType: telem.TimestampT,
-						IsIndex:  true,
-					},
-					{
-						Name:     UniqueChannelName(),
-						DataType: telem.TimestampT,
-						IsIndex:  true,
-					},
-				}
 				bases := []channel.Channel{
 					{Name: UniqueChannelName(), DataType: telem.Float32T},
 					{Name: UniqueChannelName(), DataType: telem.Float32T},
 				}
 				w, sOutlet, calcs, cancel := open(
 					ctx,
-					&indexes,
+					nil,
+					&bases,
+					[]calctestutil.Calculation{{
+						Name:     UniqueChannelName(),
+						DataType: telem.Float32T,
+						Expression: fmt.Sprintf(
+							"return %s + %s",
+							bases[0].Name,
+							bases[1].Name,
+						),
+					}},
+					channel.KeysFromChannels,
+				)
+				defer cancel()
+				const samples = 100
+				var (
+					stamps = make([]telem.TimeStamp, samples)
+					values = make([]float32, samples)
+					want   = make([]float32, samples)
+				)
+				for i := range samples {
+					stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
+					values[i], want[i] = float32(i), float32(2*i)
+				}
+				Expect(w.Write(frame.NewMulti(
+					[]channel.Key{
+						w.Clocks()[bases[0].Key()], bases[0].Key(), bases[1].Key(),
+					},
+					[]telem.Series{
+						telem.NewSeries(stamps),
+						telem.NewSeries(values),
+						telem.NewSeries(values),
+					},
+				))).To(BeTrue())
+				var res framer.StreamerResponse
+				Eventually(sOutlet.Outlet()).Should(Receive(&res))
+				Expect(res.Frame.Get(calcs[0].Key()).Series[0]).
+					To(MatchSeriesData(telem.NewSeries(want)))
+			})
+
+			Specify("Output takes the clock and stamps of its stored primary", func(
+				ctx SpecContext,
+			) {
+				bases := []channel.Channel{
+					{Name: UniqueChannelName(), DataType: telem.Float32T},
+					{Name: UniqueChannelName(), DataType: telem.Float32T},
+				}
+				createBases(ctx, &bases)
+				w, sOutlet, calcs, cancel := open(
+					ctx,
+					eachApart,
 					&bases,
 					[]calctestutil.Calculation{{
 						Name:     UniqueChannelName(),
@@ -796,17 +1796,19 @@ var _ = Describe("Calculation", Ordered, func() {
 							bases[0].Name,
 							bases[1].Name,
 						),
+						Primary: new(bases[0].Key()),
 					}},
 					func(calcs []channel.Channel) channel.Keys {
-						return channel.Keys{calcs[0].Key(), indexes[0].Key()}
+						return channel.Keys{calcs[0].Key(), bases[0].Key()}
 					},
 				)
 				defer cancel()
+				clock := w.Clocks()[bases[0].Key()]
 				Expect(w.Write(frame.NewMulti(
 					[]channel.Key{
-						indexes[0].Key(),
+						clock,
 						bases[0].Key(),
-						indexes[1].Key(),
+						w.Clocks()[bases[1].Key()],
 						bases[1].Key(),
 					},
 					[]telem.Series{
@@ -816,35 +1818,33 @@ var _ = Describe("Calculation", Ordered, func() {
 						telem.NewSeriesV[float32](2, 4),
 					},
 				))).To(BeTrue())
-				got := make(map[channel.Key]telem.Series)
-				for got[calcs[0].Key()].Len() == 0 ||
-					got[calcs[0].Index()].Len() == 0 ||
-					got[indexes[0].Key()].Len() == 0 {
+				var primary, out framer.Frame
+				for out.Empty() || primary.Empty() {
 					var res framer.StreamerResponse
 					Eventually(sOutlet.Outlet(), 1*time.Second).Should(Receive(&res))
-					maps.Insert(got, res.Frame.Entries())
+					if res.Frame.Get(calcs[0].Key()).Len() > 0 {
+						out = res.Frame
+					} else {
+						primary = res.Frame
+					}
 				}
+				Expect(primary.KeysSlice()).
+					To(ConsistOf(clock, bases[0].Key()))
+				Expect(out.KeysSlice()).To(ConsistOf(calcs[0].Key(), clock))
 				// The output starts at the primary's second sample.
-				Expect(got[calcs[0].Key()]).To(MatchSeriesDataV[float32](4, 12))
-				primary := got[indexes[0].Key()].Alignment.AddSamples(1)
-				Expect(got[calcs[0].Key()].Alignment).To(Equal(primary))
-				Expect(got[calcs[0].Index()].Alignment).To(Equal(primary))
+				output := out.Get(calcs[0].Key()).Series[0]
+				Expect(output).To(MatchSeriesDataV[float32](4, 12))
+				Expect(output.Clock).To(Equal(uint32(clock)))
+				Expect(output.Alignment).
+					To(Equal(primary.Get(clock).Series[0].Alignment.AddSamples(1)))
+				stamps := out.Get(clock).Series[0]
+				Expect(stamps).To(MatchSeriesData(telem.NewSeriesSecondsTSV(2, 3)))
+				Expect(stamps.Clock).To(Equal(uint32(clock)))
+				Expect(stamps.Alignment).To(Equal(output.Alignment))
 			})
 
-			Specify("Unique Indexes", func(ctx SpecContext) {
+			Specify("Unique Clocks", func(ctx SpecContext) {
 				var (
-					indexes = []channel.Channel{
-						{
-							Name:     UniqueChannelName(),
-							DataType: telem.TimestampT,
-							IsIndex:  true,
-						},
-						{
-							Name:     UniqueChannelName(),
-							DataType: telem.TimestampT,
-							IsIndex:  true,
-						},
-					}
 					bases = []channel.Channel{
 						{
 							Name:     UniqueChannelName(),
@@ -867,25 +1867,25 @@ var _ = Describe("Calculation", Ordered, func() {
 						},
 					}
 				)
+				createBases(ctx, &bases)
+				calculations[0].Primary = new(bases[0].Key())
 				w, sOutlet, calcs, cancel := open(
 					ctx,
-					&indexes,
+					eachApart,
 					&bases,
 					calculations,
 					channel.KeysFromChannels,
 				)
 				defer cancel()
 				var (
-					idxCh1  = indexes[0]
-					idxCh2  = indexes[1]
 					baseCh1 = bases[0]
 					baseCh2 = bases[1]
 					calcCh  = calcs[0]
 				)
 				Expect(w.Write(frame.NewMulti(
 					[]channel.Key{
-						idxCh1.Key(),
-						idxCh2.Key(),
+						w.Clocks()[baseCh1.Key()],
+						w.Clocks()[baseCh2.Key()],
 						baseCh1.Key(),
 						baseCh2.Key(),
 					},
@@ -906,20 +1906,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				).To(MatchSeriesDataV[float32](2, 8))
 			})
 
-			Specify("Unique Indexes, Separate Writes", func(ctx SpecContext) {
+			Specify("Unique Clocks, Separate Writes", func(ctx SpecContext) {
 				var (
-					indexes = []channel.Channel{
-						{
-							Name:     UniqueChannelName(),
-							DataType: telem.TimestampT,
-							IsIndex:  true,
-						},
-						{
-							Name:     UniqueChannelName(),
-							DataType: telem.TimestampT,
-							IsIndex:  true,
-						},
-					}
 					bases = []channel.Channel{
 						{
 							Name:     UniqueChannelName(),
@@ -942,17 +1930,17 @@ var _ = Describe("Calculation", Ordered, func() {
 						},
 					}
 				)
+				createBases(ctx, &bases)
+				calculations[0].Primary = new(bases[0].Key())
 				w, sOutlet, calcs, cancel := open(
 					ctx,
-					&indexes,
+					eachApart,
 					&bases,
 					calculations,
 					channel.KeysFromChannels,
 				)
 				defer cancel()
 				var (
-					idxCh1  = indexes[0]
-					idxCh2  = indexes[1]
 					baseCh1 = bases[0]
 					baseCh2 = bases[1]
 					calcCh  = calcs[0]
@@ -960,14 +1948,14 @@ var _ = Describe("Calculation", Ordered, func() {
 				// A live join waits for no input, so the input other than the primary
 				// writes first.
 				Expect(w.Write(frame.NewMulti(
-					[]channel.Key{idxCh2.Key(), baseCh2.Key()},
+					[]channel.Key{w.Clocks()[baseCh2.Key()], baseCh2.Key()},
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(1, 2),
 						telem.NewSeriesV[float32](2, 4),
 					},
 				))).To(BeTrue())
 				Expect(w.Write(frame.NewMulti(
-					[]channel.Key{idxCh1.Key(), baseCh1.Key()},
+					[]channel.Key{w.Clocks()[baseCh1.Key()], baseCh1.Key()},
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(3, 4),
 						telem.NewSeriesV[float32](2, 4),
@@ -979,6 +1967,74 @@ var _ = Describe("Calculation", Ordered, func() {
 				Expect(
 					res.Frame.Get(calcCh.Key()).Series[0],
 				).To(MatchSeriesDataV[float32](8, 16))
+			})
+
+			Specify("Unique Clocks, Input Written Before The First Step", func(
+				ctx SpecContext,
+			) {
+				var (
+					bases = []channel.Channel{
+						{
+							Name:     UniqueChannelName(),
+							DataType: telem.Float32T,
+						},
+						{
+							Name:     UniqueChannelName(),
+							DataType: telem.Float32T,
+						},
+					}
+					calculations = []calctestutil.Calculation{
+						{
+							Name:     UniqueChannelName(),
+							DataType: telem.Float32T,
+							Expression: fmt.Sprintf(
+								"return %s * %s",
+								bases[0].Name,
+								bases[1].Name,
+							),
+						},
+					}
+				)
+				createBases(ctx, &bases)
+				calculations[0].Primary = new(bases[0].Key())
+				w, sOutlet, calcs, cancel := open(
+					ctx,
+					eachApart,
+					&bases,
+					calculations,
+					channel.KeysFromChannels,
+				)
+				defer cancel()
+				var (
+					baseCh1 = bases[0]
+					baseCh2 = bases[1]
+					calcCh  = calcs[0]
+				)
+				// The group streams the inputs once its streamer acks, and its join
+				// loads the stored samples of the second input at its first step. These
+				// samples arrive between the two, so the join gets them from the load
+				// and from the stream, and keeps each once.
+				Expect(w.Write(frame.NewMulti(
+					[]channel.Key{w.Clocks()[baseCh2.Key()], baseCh2.Key()},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(1, 2),
+						telem.NewSeriesV[float32](3, 5),
+					},
+				))).To(BeTrue())
+				Expect(w.Write(frame.NewMulti(
+					[]channel.Key{w.Clocks()[baseCh1.Key()], baseCh1.Key()},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(2, 3),
+						telem.NewSeriesV[float32](2, 4),
+					},
+				))).To(BeTrue())
+				var res framer.StreamerResponse
+				Eventually(sOutlet.Outlet(), 1*time.Second).Should(Receive(&res))
+				// At 2s and 3s, the second input holds its sample at 2s.
+				Expect(res.Frame.Get(calcCh.Key()).Series).To(HaveLen(1))
+				Expect(
+					res.Frame.Get(calcCh.Key()).Series[0],
+				).To(MatchSeriesDataV[float32](10, 20))
 			})
 		})
 
@@ -1024,12 +2080,7 @@ var _ = Describe("Calculation", Ordered, func() {
 
 				var res framer.StreamerResponse
 				Eventually(sOutlet.Outlet(), 1*time.Second).Should(Receive(&res))
-				Expect(res.Frame.KeysSlice()).To(ConsistOf(
-					calcCh.Key(),
-					calcCh.Index(),
-					calc2Ch.Key(),
-					calc2Ch.Index(),
-				))
+				Expect(res.Frame.KeysSlice()).To(ConsistOf(calcCh.Key(), calc2Ch.Key()))
 				Expect(
 					res.Frame.Get(calcCh.Key()).Series[0],
 				).To(MatchSeriesDataV[int64](2, 4))
@@ -1055,14 +2106,17 @@ var _ = Describe("Calculation", Ordered, func() {
 					calc2Ch := calcs[1]
 					Expect(
 						w.Write(
-							frame.NewUnary(baseCh.Key(), telem.NewSeriesV[int64](1, 2)),
+							frame.NewUnary(
+								baseCh.Key(),
+								telem.NewSeriesV[int64](1, 2),
+							),
 						),
 					).To(BeTrue())
 
 					var res framer.StreamerResponse
 					Eventually(sOutlet.Outlet(), 1*time.Second).Should(Receive(&res))
 					Expect(res.Frame.KeysSlice()).
-						To(ConsistOf(calc2Ch.Key(), calc2Ch.Index()))
+						To(ConsistOf(calc2Ch.Key()))
 					Expect(
 						res.Frame.Get(calc2Ch.Key()).Series[0],
 					).To(MatchSeriesDataV[int64](4, 8))
@@ -1137,6 +2191,63 @@ var _ = Describe("Calculation", Ordered, func() {
 					ShouldNot(Receive())
 			}
 		})
+
+		It(
+			"Should keep the state of a calculation when a request replaces it with one "+
+				"that reads it",
+			func(ctx SpecContext) {
+				base := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Int64T,
+					Virtual:  true,
+				}
+				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &base)
+				})).To(Succeed())
+				peak := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: "return " + base.Name,
+					Operations: []calcsvc.Operation{{Variant: calcsvc.MaxOperation{}}},
+				}))
+				doubled := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: "return " + peak.Name + " * 2",
+				}))
+				rm := c.OpenRequestManager()
+				defer func() { Expect(rm.Close()).To(Succeed()) }()
+				Expect(rm.Set(ctx, channel.Keys{peak.Key()})).To(Succeed())
+				sCtx, cancel := signal.WithCancel(ctx)
+				defer cancel()
+				w := MustOpen(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
+					Start:          telem.SecondTS,
+					Keys:           channel.Keys{base.Key()},
+					ControlSubject: testSubject,
+				}))
+				streamer := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
+					Keys:        channel.Keys{peak.Key(), doubled.Key()},
+					SendOpenAck: new(true),
+				}))
+				_, sOutlet := confluencetestutil.Attach(streamer, 1)
+				streamer.Flow(sCtx)
+				Eventually(sOutlet.Outlet()).Should(Receive())
+				var res framer.StreamerResponse
+				Expect(w.Write(frame.NewUnary(
+					base.Key(), telem.NewSeriesV[int64](10),
+				))).To(BeTrue())
+				Eventually(sOutlet.Outlet()).Should(Receive(&res))
+				Expect(res.Frame.Get(peak.Key()).Series).
+					To(ConsistOf(MatchSeriesDataV[int64](10)))
+				Expect(rm.Set(ctx, channel.Keys{doubled.Key()})).To(Succeed())
+				Expect(w.Write(frame.NewUnary(
+					base.Key(), telem.NewSeriesV[int64](5),
+				))).To(BeTrue())
+				Eventually(sOutlet.Outlet()).Should(Receive(&res))
+				Expect(res.Frame.Get(doubled.Key()).Series).
+					To(ConsistOf(MatchSeriesDataV[int64](20)))
+			},
+		)
 
 		Describe("Reset Channels", func() {
 			var base, sig channel.Channel
@@ -1288,7 +2399,9 @@ var _ = Describe("Calculation", Ordered, func() {
 				Expect(rm.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
 				defer func() { Expect(rm.Close()).To(Succeed()) }()
 				Expect(
-					w.Write(frame.NewUnary(base.Key(), telem.NewSeriesV[int64](1, 2))),
+					w.Write(
+						frame.NewUnary(base.Key(), telem.NewSeriesV[int64](1, 2)),
+					),
 				).To(BeTrue())
 				var res framer.StreamerResponse
 				Eventually(outlet.Outlet()).Should(Receive(&res))
@@ -1327,7 +2440,9 @@ var _ = Describe("Calculation", Ordered, func() {
 				defer func() { Expect(held.Close()).To(Succeed()) }()
 				Expect(repeated.Close()).To(Succeed())
 				Expect(
-					w.Write(frame.NewUnary(base.Key(), telem.NewSeriesV[int64](1, 2))),
+					w.Write(
+						frame.NewUnary(base.Key(), telem.NewSeriesV[int64](1, 2)),
+					),
 				).To(BeTrue())
 				var res framer.StreamerResponse
 				Eventually(outlet.Outlet()).Should(Receive(&res))
@@ -1351,6 +2466,7 @@ var _ = Describe("Calculation", Ordered, func() {
 						DB:           dist.DB,
 						Framer:       dist.Framer,
 						Writer:       writerSvc,
+						Iterator:     iteratorSvc,
 						Channel:      channelSvc,
 						Calculation:  calcSvc,
 						ChannelGraph: channelGraph,
@@ -1392,7 +2508,9 @@ var _ = Describe("Calculation", Ordered, func() {
 				defer func() { Expect(held.Close()).To(Succeed()) }()
 				Expect(rejected.Close()).To(Succeed())
 				Expect(
-					w.Write(frame.NewUnary(base.Key(), telem.NewSeriesV[int64](1, 2))),
+					w.Write(
+						frame.NewUnary(base.Key(), telem.NewSeriesV[int64](1, 2)),
+					),
 				).To(BeTrue())
 				var res framer.StreamerResponse
 				Eventually(outlet.Outlet()).Should(Receive(&res))
@@ -1416,6 +2534,7 @@ var _ = Describe("Calculation", Ordered, func() {
 						DB:           dist.DB,
 						Framer:       dist.Framer,
 						Writer:       writerSvc,
+						Iterator:     iteratorSvc,
 						Channel:      channelSvc,
 						Calculation:  calcSvc,
 						ChannelGraph: channelGraph,
@@ -1507,6 +2626,7 @@ var _ = Describe("Calculation", Ordered, func() {
 						DB:           dist.DB,
 						Framer:       dist.Framer,
 						Writer:       writerSvc,
+						Iterator:     iteratorSvc,
 						Channel:      channelSvc,
 						Calculation:  calcSvc,
 						ChannelGraph: channelGraph,
@@ -1622,6 +2742,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				DB:           dist.DB,
 				Framer:       dist.Framer,
 				Writer:       writerSvc,
+				Iterator:     iteratorSvc,
 				Channel:      channelSvc,
 				Calculation:  calcSvc,
 				ChannelGraph: channelGraph,
@@ -1860,6 +2981,7 @@ var _ = Describe("Calculation", Ordered, func() {
 						DB:           dist.DB,
 						Framer:       dist.Framer,
 						Writer:       writerSvc,
+						Iterator:     iteratorSvc,
 						Channel:      channelSvc,
 						Calculation:  calcSvc,
 						ChannelGraph: channelGraph,
@@ -1902,7 +3024,9 @@ var _ = Describe("Calculation", Ordered, func() {
 				Expect(joinedRM.Set(reqCtx, channel.Keys{joined.Key()})).To(Succeed())
 				defer func() { Expect(joinedRM.Close()).To(Succeed()) }()
 				Expect(
-					w.Write(frame.NewUnary(base.Key(), telem.NewSeriesV[int64](1, 2))),
+					w.Write(
+						frame.NewUnary(base.Key(), telem.NewSeriesV[int64](1, 2)),
+					),
 				).To(BeTrue())
 				var res framer.StreamerResponse
 				Eventually(outlet.Outlet()).Should(Receive(&res))
@@ -1913,7 +3037,7 @@ var _ = Describe("Calculation", Ordered, func() {
 		)
 
 		It(
-			"Should reopen a group after a calculator in it fails to open",
+			"Should keep a group running when a calculator that joins it fails to open",
 			func(ctx SpecContext) {
 				base := createVirtual(ctx, telem.Int64T)
 				calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{
@@ -1936,6 +3060,7 @@ var _ = Describe("Calculation", Ordered, func() {
 						DB:           dist.DB,
 						Framer:       dist.Framer,
 						Writer:       writerSvc,
+						Iterator:     iteratorSvc,
 						Channel:      channelSvc,
 						Calculation:  calcSvc,
 						ChannelGraph: channelGraph,
@@ -1963,7 +3088,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				}))
 				defer func() { Expect(w.Close()).To(Succeed()) }()
 				s := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
-					Keys:        channel.Keys{held.Key()},
+					Keys:        channel.Keys{held.Key(), joined.Key()},
 					SendOpenAck: new(true),
 				}))
 				sCtx, cancel := signal.WithCancel(ctx)
@@ -1980,54 +3105,38 @@ var _ = Describe("Calculation", Ordered, func() {
 				).Error().
 					To(MatchError(ContainSubstring("failed to open calculator")))
 				defer func() { Expect(joinedRM.Close()).To(Succeed()) }()
+				Expect(w.Write(frame.NewUnary(
+					base.Key(),
+					telem.NewSeriesV[int64](1, 2),
+				))).To(BeTrue())
+				var res framer.StreamerResponse
+				Eventually(outlet.Outlet()).Should(Receive(&res))
+				Expect(res.Frame.Get(held.Key()).Series[0]).
+					To(MatchSeriesDataV[int64](2, 4))
+
+				By("Opening the calculator again after a change to its channel")
 				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Rename(
 						ctx, joined.Key(), UniqueChannelName(), false,
 					)
 				})).To(Succeed())
-				var res framer.StreamerResponse
 				Eventually(func(g Gomega) {
 					g.Expect(w.Write(frame.NewUnary(
 						base.Key(),
 						telem.NewSeriesV[int64](1, 2),
 					))).To(BeTrue())
 					g.Expect(outlet.Outlet()).To(Receive(&res))
+					g.Expect(res.Frame.Get(joined.Key()).Series).To(HaveLen(1))
 				}).Should(Succeed())
-				Expect(
-					res.Frame.Get(held.Key()).Series[0],
-				).To(MatchSeriesDataV[int64](2, 4))
+				Expect(res.Frame.Get(joined.Key()).Series[0]).
+					To(MatchSeriesDataV[int64](3, 6))
+				Expect(res.Frame.Get(held.Key()).Series[0]).
+					To(MatchSeriesDataV[int64](2, 4))
 			},
 		)
 	})
 
 	Describe("Calculation Status", func() {
-		// flushChanges returns after the Service handles each channel change made
-		// before the call: the channel graph notifies one batch at a time.
-		flushChanges := func(ctx context.Context) {
-			GinkgoHelper()
-			name := UniqueChannelName()
-			seen := make(chan struct{})
-			disconnect := channelGraph.Observe().OnChange(func(
-				_ context.Context,
-				r calcgraph.Changes,
-			) {
-				for ch := range r {
-					if ch.Value.Name == name {
-						close(seen)
-					}
-				}
-			})
-			defer disconnect()
-			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &channel.Channel{
-					Name:     name,
-					DataType: telem.Int64T,
-					Virtual:  true,
-				})
-			})).To(Succeed())
-			Eventually(seen).Should(BeClosed())
-		}
-
 		Specify(
 			"Should persist error status on invalid expression request",
 			func(ctx SpecContext) {
@@ -2070,6 +3179,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					DB:           dist.DB,
 					Framer:       dist.Framer,
 					Writer:       writerSvc,
+					Iterator:     iteratorSvc,
 					Channel:      channelSvc,
 					Calculation:  calcSvc,
 					ChannelGraph: channelGraph,
@@ -2217,7 +3327,7 @@ var _ = Describe("Calculation", Ordered, func() {
 
 		Describe("Runtime", func() {
 			var (
-				w      *framer.Writer
+				w      *writer.Writer
 				out    confluence.Outlet[streamer.Response]
 				base   channel.Channel
 				calc   channel.Channel
@@ -2569,6 +3679,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				DB:           dist.DB,
 				Framer:       dist.Framer,
 				Writer:       writerSvc,
+				Iterator:     iteratorSvc,
 				Channel:      channelSvc,
 				Calculation:  calcSvc,
 				ChannelGraph: channelGraph,
@@ -2596,6 +3707,53 @@ var _ = Describe("Calculation", Ordered, func() {
 			return svc
 		}
 
+		Specify("Window Kept Through A Rename", func(ctx SpecContext) {
+			bases := []channel.Channel{{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+				Virtual:  true,
+			}}
+			w, out, calcs, cancel := open(
+				ctx,
+				nil,
+				&bases,
+				[]calctestutil.Calculation{{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: "return " + bases[0].Name,
+					Operations: []calcsvc.Operation{{
+						Variant: calcsvc.MaxOperation{
+							Window: calcsvc.Window{Duration: new(telem.Hour)},
+						},
+					}},
+				}},
+				channel.KeysFromChannels,
+			)
+			DeferCleanup(cancel)
+			calc := calcs[0]
+			expectMax := func(values []int64, want int64) {
+				GinkgoHelper()
+				Expect(w.Write(frame.NewUnary(
+					bases[0].Key(),
+					telem.NewSeriesV(values...),
+				))).To(BeTrue())
+				var res framer.StreamerResponse
+				Eventually(out.Outlet()).Should(Receive(&res))
+				Expect(res.Frame.Get(calc.Key()).Series[0]).
+					To(MatchSeriesDataV(want))
+			}
+			expectMax([]int64{10, 30, 20}, 30)
+			// A rename compiles the calculation again with an equal window in a new
+			// record. A restart of the group would clear the maximum.
+			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Rename(
+					ctx, calc.Key(), UniqueChannelName(), false,
+				)
+			})).To(Succeed())
+			flushChanges(ctx)
+			expectMax([]int64{5, 7}, 30)
+		})
+
 		Specify("Lookups Changed During A Request", func(ctx SpecContext) {
 			const retryDelay = 200 * telem.Millisecond
 			var (
@@ -2621,7 +3779,6 @@ var _ = Describe("Calculation", Ordered, func() {
 				}
 			}
 			calcs := MustSucceed(creator.CreateMany(ctx, calculations))
-			calcs = append(calcs, MustSucceed(creator.Indexes(ctx, calcs))...)
 			keys := channel.KeysFromChannels(calcs)
 			w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start:          1 * telem.SecondTS,
@@ -2870,7 +4027,10 @@ var _ = Describe("Calculation", Ordered, func() {
 
 				Eventually(func(g Gomega) {
 					Expect(w.Write(
-						frame.NewUnary(bases[0].Key(), telem.NewSeriesV[int64](1, 2)),
+						frame.NewUnary(
+							bases[0].Key(),
+							telem.NewSeriesV[int64](1, 2),
+						),
 					)).To(BeTrue())
 					var res framer.StreamerResponse
 					g.Eventually(sOutlet.Outlet(), 200*time.Millisecond).
@@ -2903,11 +4063,13 @@ var _ = Describe("Calculation", Ordered, func() {
 			baseCh := bases[0]
 			calcCh := calcs[0]
 			Expect(
-				w.Write(frame.NewUnary(baseCh.Key(), telem.NewSeriesV[int64](1, 2))),
+				w.Write(
+					frame.NewUnary(baseCh.Key(), telem.NewSeriesV[int64](1, 2)),
+				),
 			).To(BeTrue())
 			var res framer.StreamerResponse
 			Eventually(sOutlet.Outlet(), 1*time.Second).Should(Receive(&res))
-			Expect(res.Frame.KeysSlice()).To(ConsistOf(calcCh.Key(), calcCh.Index()))
+			Expect(res.Frame.KeysSlice()).To(ConsistOf(calcCh.Key()))
 			Expect(
 				res.Frame.Get(calcCh.Key()).Series[0],
 			).To(MatchSeriesDataV[int64](2, 4))
@@ -2929,7 +4091,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				g.Eventually(sOutlet.Outlet(), 200*time.Millisecond).
 					Should(Receive(&res))
 				g.Expect(res.Frame.KeysSlice()).
-					To(ConsistOf(calcCh.Key(), calcCh.Index()))
+					To(ConsistOf(calcCh.Key()))
 				g.Expect(res.Frame.Get(calcCh.Key()).Series[0]).
 					To(MatchSeriesDataV[int64](3, 6))
 			}, 5*time.Second).Should(Succeed())
@@ -2966,7 +4128,9 @@ var _ = Describe("Calculation", Ordered, func() {
 			baseCh := bases[0]
 			calcCh := calcs[0]
 			Expect(
-				w.Write(frame.NewUnary(baseCh.Key(), telem.NewSeriesV[int64](1, 2))),
+				w.Write(
+					frame.NewUnary(baseCh.Key(), telem.NewSeriesV[int64](1, 2)),
+				),
 			).To(BeTrue())
 			var res framer.StreamerResponse
 			Eventually(sOutlet.Outlet(), 1*time.Second).Should(Receive(&res))
@@ -3034,11 +4198,13 @@ var _ = Describe("Calculation", Ordered, func() {
 			baseCh2 := bases[1]
 			calcCh := calcs[0]
 			Expect(
-				w.Write(frame.NewUnary(baseCh.Key(), telem.NewSeriesV[int64](1, 2))),
+				w.Write(
+					frame.NewUnary(baseCh.Key(), telem.NewSeriesV[int64](1, 2)),
+				),
 			).To(BeTrue())
 			var res framer.StreamerResponse
 			Eventually(sOutlet.Outlet(), 1*time.Second).Should(Receive(&res))
-			Expect(res.Frame.KeysSlice()).To(ConsistOf(calcCh.Key(), calcCh.Index()))
+			Expect(res.Frame.KeysSlice()).To(ConsistOf(calcCh.Key()))
 			Expect(
 				res.Frame.Get(calcCh.Key()).Series[0],
 			).To(MatchSeriesDataV[int64](2, 4))
@@ -3054,13 +4220,16 @@ var _ = Describe("Calculation", Ordered, func() {
 			Eventually(func(g Gomega) {
 				Expect(
 					w.Write(
-						frame.NewUnary(baseCh2.Key(), telem.NewSeriesV[int64](1, 2)),
+						frame.NewUnary(
+							baseCh2.Key(),
+							telem.NewSeriesV[int64](1, 2),
+						),
 					),
 				).To(BeTrue())
 				g.Eventually(sOutlet.Outlet(), 200*time.Millisecond).
 					Should(Receive(&res))
 				g.Expect(res.Frame.KeysSlice()).
-					To(ConsistOf(calcCh.Key(), calcCh.Index()))
+					To(ConsistOf(calcCh.Key()))
 				g.Expect(res.Frame.Get(calcCh.Key()).Series[0]).
 					To(MatchSeriesDataV[int64](3, 6))
 			}, 5*time.Second).Should(Succeed())

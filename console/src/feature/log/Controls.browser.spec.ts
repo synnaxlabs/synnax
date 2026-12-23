@@ -20,6 +20,7 @@ import * as z from "zod";
 
 import { Log } from "@/feature/log";
 import { client, renderLog } from "@/feature/log/toolbar/testutil";
+import { inPointer, POINTER_REGISTRY } from "@/platform/vis/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
 
@@ -33,67 +34,88 @@ class WorkerStub extends aether.Leaf<typeof stateZ> {
   override schema = stateZ;
 }
 
-const REGISTRY = { [WorkerStub.TYPE]: WorkerStub };
+const REGISTRY = { [WorkerStub.TYPE]: WorkerStub, ...POINTER_REGISTRY };
 
-// The real worker needs a canvas. This one reports lines that streamed in.
-const createWorker = (unread: boolean): aether.ComponentRegistry => {
+// This worker reports whether lines arrived unseen.
+const createWorker = (unseen: boolean): aether.ComponentRegistry => {
   class Worker extends aether.Leaf<typeof stateZ> {
     static readonly TYPE = "log";
     override schema = stateZ;
 
     override afterUpdate(): void {
-      if (this.state.unread === unread) return;
-      this.setState((s) => ({ ...s, empty: false, unread }));
+      if (this.state.empty === false && this.state.unseen === unseen) return;
+      this.setState((s) => ({ ...s, empty: false, unseen }));
     }
   }
-  return { [Worker.TYPE]: Worker };
+  return { [Worker.TYPE]: Worker, ...POINTER_REGISTRY };
 };
 
 const { Content } = Log.TABS[log.TYPE_RESOURCE_ID.type];
 
 await Content.preload();
 
-const renderControls = async (unread: boolean) => {
+const ContentInPointer = inPointer(Content);
+
+const renderControls = async (unseen: boolean) => {
   const ch = await client.channels.create({
     name: id.create(),
     dataType: DataType.STRING,
     virtual: true,
   });
-  return await renderLog(Content, {
-    additionalRegistry: createWorker(unread),
+  return await renderLog(ContentInPointer, {
+    additionalRegistry: createWorker(unseen),
     log: {
       channels: [log.channelEntryZ.parse({ channel: ch.key })],
     },
   });
 };
 
+const DOT = "New lines";
+
 describe("log/Controls", () => {
-  it("should mark new lines while the log is paused", async () => {
+  it("should show a dot when lines arrive while the log is paused", async () => {
     const { key, store } = await renderControls(true);
     act(() => {
       store.dispatch(Session.Log.setHold({ key, hold: true }));
     });
-    expect(await screen.findByLabelText("New lines")).toBeDefined();
+    expect(await screen.findByLabelText(DOT)).toBeDefined();
   });
 
-  it("should show no mark while a paused log has no new lines", async () => {
+  it("should show no dot when no lines arrived", async () => {
     const { key, store } = await renderControls(false);
     act(() => {
       store.dispatch(Session.Log.setHold({ key, hold: true }));
     });
-    expect(screen.queryByLabelText("New lines")).toBeNull();
+    await screen.findByLabelText("Pause scrolling");
+    await act(async () => {});
+    expect(screen.queryByLabelText(DOT)).toBeNull();
   });
 
-  it("should hide the mark when the log resumes", async () => {
+  it("should clear the dot when the log resumes", async () => {
     const { key, store } = await renderControls(true);
     act(() => {
       store.dispatch(Session.Log.setHold({ key, hold: true }));
     });
-    await screen.findByLabelText("New lines");
+    await screen.findByLabelText(DOT);
     act(() => {
       store.dispatch(Session.Log.setHold({ key, hold: false }));
     });
-    expect(screen.queryByLabelText("New lines")).toBeNull();
+    expect(screen.queryByLabelText(DOT)).toBeNull();
+  });
+
+  it("should keep the button the same width when paused with the dot", async () => {
+    const { key, store } = await renderControls(true);
+    const rect = (): DOMRect =>
+      screen.getByLabelText("Pause scrolling").getBoundingClientRect();
+    await screen.findByLabelText("Pause scrolling");
+    const playing = rect();
+    act(() => {
+      store.dispatch(Session.Log.setHold({ key, hold: true }));
+    });
+    await screen.findByLabelText(DOT);
+    const paused = rect();
+    expect(paused.width).toBe(playing.width);
+    expect(paused.height).toBe(playing.height);
   });
 });
 
@@ -112,7 +134,9 @@ const openSearch = async (text: string): Promise<void> => {
 
 describe("log/Controls search", () => {
   it("should store the search text, mode, and filter", async () => {
-    const { key, store } = await renderLog(Content, { additionalRegistry: REGISTRY });
+    const { key, store } = await renderLog(ContentInPointer, {
+      additionalRegistry: REGISTRY,
+    });
     await openSearch("err");
     fireEvent.click(screen.getByRole("button", { name: "Use regex" }));
     fireEvent.click(screen.getByRole("button", { name: "Show only matching lines" }));
@@ -126,7 +150,7 @@ describe("log/Controls search", () => {
   });
 
   it("should show an error only for an invalid regex", async () => {
-    await renderLog(Content, { additionalRegistry: REGISTRY });
+    await renderLog(ContentInPointer, { additionalRegistry: REGISTRY });
     await openSearch("(");
     expect(screen.queryByText("Invalid regex")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Use regex" }));
@@ -134,7 +158,7 @@ describe("log/Controls search", () => {
   });
 
   it("should keep the row 1 buttons in place when the search opens", async () => {
-    await renderLog(Content, { additionalRegistry: REGISTRY });
+    await renderLog(ContentInPointer, { additionalRegistry: REGISTRY });
     const toggle = await searchToggle();
     const pause = screen.getByRole("button", { name: "Pause scrolling" });
     const before = [toggle.getBoundingClientRect(), pause.getBoundingClientRect()];
@@ -145,7 +169,7 @@ describe("log/Controls search", () => {
   });
 
   it("should press the search toggle while the search is open", async () => {
-    await renderLog(Content, { additionalRegistry: REGISTRY });
+    await renderLog(ContentInPointer, { additionalRegistry: REGISTRY });
     const toggle = await searchToggle();
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
     await openSearch("err");
@@ -153,7 +177,9 @@ describe("log/Controls search", () => {
   });
 
   it("should end the search on a second press of the search toggle", async () => {
-    const { key, store } = await renderLog(Content, { additionalRegistry: REGISTRY });
+    const { key, store } = await renderLog(ContentInPointer, {
+      additionalRegistry: REGISTRY,
+    });
     await openSearch("err");
     fireEvent.click(await searchToggle());
     await waitFor(() => expect(searchIn(store, key)?.text).toBe(""));
@@ -162,14 +188,14 @@ describe("log/Controls search", () => {
   });
 
   it("should name the Cancel shortcut in the search toggle while open", async () => {
-    await renderLog(Content, { additionalRegistry: REGISTRY });
+    await renderLog(ContentInPointer, { additionalRegistry: REGISTRY });
     await openSearch("err");
     await act(async () => await userEvent.hover(await searchToggle()));
     expect((await screen.findByRole("tooltip")).textContent).toMatch(/^Close search/);
   });
 
   it("should keep every tooltip off the search field and the buttons", async () => {
-    await renderLog(Content, { additionalRegistry: REGISTRY });
+    await renderLog(ContentInPointer, { additionalRegistry: REGISTRY });
     await openSearch("err");
     const names = [
       "Search",
@@ -193,7 +219,9 @@ describe("log/Controls search", () => {
   });
 
   it("should end the search on Escape", async () => {
-    const { key, store } = await renderLog(Content, { additionalRegistry: REGISTRY });
+    const { key, store } = await renderLog(ContentInPointer, {
+      additionalRegistry: REGISTRY,
+    });
     await openSearch("err");
     fireEvent.keyDown(screen.getByLabelText("Search text"), { key: "Escape" });
     await waitFor(() => expect(searchIn(store, key)?.text).toBe(""));
@@ -201,7 +229,9 @@ describe("log/Controls search", () => {
   });
 
   it("should end the search on Escape from a search button", async () => {
-    const { key, store } = await renderLog(Content, { additionalRegistry: REGISTRY });
+    const { key, store } = await renderLog(ContentInPointer, {
+      additionalRegistry: REGISTRY,
+    });
     await openSearch("err");
     const regex = screen.getByRole("button", { name: "Use regex" });
     regex.focus();
@@ -211,7 +241,7 @@ describe("log/Controls search", () => {
   });
 
   it("should keep Escape in the search box from the commands around it", async () => {
-    await renderLog(Content, { additionalRegistry: REGISTRY });
+    await renderLog(ContentInPointer, { additionalRegistry: REGISTRY });
     await openSearch("err");
     const onKeyDown = vi.fn();
     document.addEventListener("keydown", onKeyDown);
@@ -221,7 +251,7 @@ describe("log/Controls search", () => {
   });
 
   it("should show a stored search without taking the focus", async () => {
-    await renderLog(Content, {
+    await renderLog(ContentInPointer, {
       additionalRegistry: REGISTRY,
       preloadedState: (key) => ({
         [Session.Log.SLICE_NAME]: {
@@ -242,7 +272,7 @@ describe("log/Controls search", () => {
   });
 
   it("should focus the search text when the toggle opens the search", async () => {
-    await renderLog(Content, { additionalRegistry: REGISTRY });
+    await renderLog(ContentInPointer, { additionalRegistry: REGISTRY });
     fireEvent.click(await searchToggle());
     expect(document.activeElement).toBe(screen.getByLabelText("Search text"));
   });
@@ -250,7 +280,7 @@ describe("log/Controls search", () => {
   it("should keep a copy in the search box from reaching the log", async () => {
     const onCopy = vi.fn();
     const InLog = (): ReactElement =>
-      createElement("div", { onCopy }, createElement(Content));
+      createElement("div", { onCopy }, createElement(ContentInPointer));
     await renderLog(InLog, { additionalRegistry: REGISTRY });
     await openSearch("err");
     fireEvent.copy(screen.getByLabelText("Search text"));
@@ -267,14 +297,16 @@ describe("log/Controls search", () => {
         this.setState((s) => ({ ...s, empty: true, searchedTo: "86400000000000" }));
       }
     }
-    await renderLog(Content, { additionalRegistry: { [Searched.TYPE]: Searched } });
+    await renderLog(ContentInPointer, {
+      additionalRegistry: { [Searched.TYPE]: Searched, ...POINTER_REGISTRY },
+    });
     await openSearch("err");
     const status = await screen.findByText(/^Searched back to /);
     expect(screen.getByRole("toolbar").contains(status)).toBe(true);
   });
 
   it("should let a viewer search", async () => {
-    const { key, store } = await renderLog(Content, {
+    const { key, store } = await renderLog(ContentInPointer, {
       additionalRegistry: REGISTRY,
       as: await roles.get("Viewer"),
     });

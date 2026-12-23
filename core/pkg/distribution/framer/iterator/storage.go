@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -148,23 +149,37 @@ func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, erro
 	}
 }
 
-// timedOf returns each key of cfg outside cfg.UntimedKeys that an index outside
-// cfg.Keys times, so each frame of the read holds the stamps of its series.
+// timedOf returns each key of cfg outside cfg.UntimedKeys, so each frame of the read
+// holds the stamps of the series of the key.
 func (s *Service) timedOf(ctx context.Context, cfg Config) (channel.Keys, error) {
-	var timed channel.Keys
+	rp := s.resolver.Load()
+	if rp == nil || *rp == nil {
+		return nil, errors.New(
+			"cannot open an iterator: no channel resolver configured",
+		)
+	}
+	var (
+		untimed = set.New(cfg.UntimedKeys...)
+		timed   = make(channel.Keys, 0, len(cfg.Keys))
+	)
 	for _, key := range cfg.Keys {
-		if cfg.UntimedKeys.Contains(key) {
-			continue
+		if !untimed.Contains(key) {
+			timed = append(timed, key)
 		}
-		ch, err := s.cfg.TS.RetrieveChannel(ctx, uint32(key))
-		if err != nil {
-			return nil, err
+	}
+	if len(timed) == 0 {
+		return nil, nil
+	}
+	records, err := (*rp).Resolve(ctx, timed)
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range timed {
+		ch, ok := records[key]
+		// Storage holds no data of a virtual channel.
+		if !ok || ch.Virtual {
+			return nil, channel.Error{Key: key, Err: cesium.ErrChannelNotFound}
 		}
-		index := channel.Key(ch.Index)
-		if index == 0 || cfg.Keys.Contains(index) {
-			continue
-		}
-		timed = append(timed, key)
 	}
 	return timed, nil
 }

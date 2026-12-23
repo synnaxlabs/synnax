@@ -15,6 +15,7 @@ import { auth } from "@/auth";
 import {
   APIKeyUnavailableError,
   AuthError,
+  BusyError,
   ExpiredTokenError,
   InvalidCredentialsError,
   InvalidTokenError,
@@ -77,6 +78,38 @@ describe("auth", () => {
     await expect(mw(DUMMY_CTX, async () => DUMMY_CTX)).rejects.toThrow(
       InvalidCredentialsError,
     );
+  });
+
+  test("busy Core", async () => {
+    const session = {
+      key: uuid.create(),
+      subject: { type: "user", key: uuid.create() },
+      credential: uuid.create(),
+      lastActive: 0,
+    };
+    const proofs: unknown[] = [];
+    const unary: UnaryClient = {
+      use: () => {},
+      send: async (_, req, __, resSchema) => {
+        proofs.push((req as { proof: unknown }).proof);
+        if (proofs.length === 1) throw new BusyError("too many password checks");
+        return resSchema.parse({ token: "sys_token", session });
+      },
+    };
+    const onFailure = vi.fn();
+    const client = new auth.Client(
+      unary,
+      { credentials: TEST_CREDENTIALS },
+      { onFailure },
+    );
+    const mw = client.middleware();
+    await expect(mw(DUMMY_CTX, async () => DUMMY_CTX)).rejects.toThrow(BusyError);
+    expect(onFailure).not.toHaveBeenCalled();
+    expect(await mw(DUMMY_CTX, async () => DUMMY_CTX)).toEqual(DUMMY_CTX);
+    expect(proofs).toEqual([
+      { method: "password", ...TEST_CREDENTIALS },
+      { method: "password", ...TEST_CREDENTIALS },
+    ]);
   });
 
   describe("token retry", () => {
@@ -147,7 +180,7 @@ describe("auth", () => {
     it("should use TLS when insecure is left out", async () => {
       const { host, port } = testClientParams();
       const tls = auth.createTokenlessClient({ host, port });
-      await expect(auth.retrieveMethods(tls)).rejects.toThrow();
+      await expect(auth.retrieveMethods(tls)).rejects.toThrow("does not use TLS");
     });
 
     it.each([
@@ -1024,8 +1057,7 @@ describe("auth", () => {
       });
       const keyed = createTestAuthClient({ apiKey: token });
       const { key } = await keyed.rotateAPIKey();
-      const kept = key.created.span(key.expires);
-      expect(kept.sub(lifetime).abs().lessThan(TimeSpan.SECOND)).toBe(true);
+      expect(key.expires.equals(key.created.add(lifetime))).toBe(true);
       await owner.apiKeys.delete(key.key);
     });
 

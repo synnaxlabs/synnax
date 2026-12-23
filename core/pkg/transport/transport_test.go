@@ -29,7 +29,6 @@ var _ = Describe("Transport", func() {
 				cfg := transport.LayerConfig{
 					API: apiLayer,
 					Router: MustSucceed(fhttp.NewRouter(
-						GinkgoT().Context(),
 						fhttp.RouterConfig{Errors: api.NewErrorCodec()},
 					)),
 				}
@@ -47,7 +46,6 @@ var _ = Describe("Transport", func() {
 
 		It("Should bind the API layer to both transport protocols", func() {
 			router := MustSucceed(fhttp.NewRouter(
-				GinkgoT().Context(),
 				fhttp.RouterConfig{Errors: api.NewErrorCodec()},
 			))
 			tl := MustSucceed(transport.NewLayer(transport.LayerConfig{

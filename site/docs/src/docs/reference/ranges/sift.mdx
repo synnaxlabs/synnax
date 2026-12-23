@@ -16,7 +16,8 @@ Synnax sends channel data to [Sift](https://www.siftstack.com) in two ways:
 - **Upload** -> sends the stored data of a [range](/reference/ranges) or of a time span
   once, for example after a test.
 - **Stream** -> a stream task sends live data while it runs. After a stop, it sends the
-  data that Synnax stored while the task was stopped.
+  data that Synnax stored while the task was stopped. It also sends data that arrives
+  late, for example after a network outage.
 
 The Synnax Core sends the data, so the computer that runs the Core needs network access
 to the Sift gRPC API. Synnax keeps the data. Sift gets a copy on the Sift asset that you
@@ -85,7 +86,7 @@ const apiKey = await client.secrets.create({
   value: "<your-sift-api-key>",
 });
 const [rack] = await client.racks.retrieve({ embedded: true, integrations: "sift" });
-const sift = await client.sift.environments.create({
+const environment = await client.sift.environments.create({
   name: "Sift",
   rack: rack.key,
   address: { host: "grpc-api.siftstack.com", port: 443 },
@@ -102,7 +103,7 @@ An environment uses TLS unless you pass `transport: { type: "plaintext" }`.
 
 ## Upload data
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 Open the upload dialog from one of these places. The Sift items show in these menus only
@@ -153,6 +154,25 @@ print(client.statuses.retrieve(key=upload).message)
 range, pass `time_range=sy.TimeRange(start, end)` in place of `range_key`.
 
   </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+const rng = await client.ranges.retrieve("Hotfire 12");
+const pressure = await client.channels.retrieve("pressure");
+
+const upload = await client.sift.upload(environment, {
+  asset: "Test stand 1",
+  channels: [pressure.key],
+  rangeKey: rng.key,
+});
+console.log((await client.statuses.retrieve({ key: upload })).message);
+```
+
+`upload` returns the key of the status of the upload. To upload a time span with no
+range, pass `timeRange: new TimeRange(start, end)` in place of `rangeKey`. A refused
+upload throws an `UploadRejectedError`.
+
+  </Fragment>
 </Client.Tabs>
 
 The Core queues the upload and sends it in the background:
@@ -176,7 +196,7 @@ An upload of a range that has not ended sends the data up to the current time.
 
 ## Stream live data
 
-<Client.Tabs exclude={["typescript"]}>
+<Client.Tabs>
   <Fragment slot="console">
 
 1. Run the "Create Sift stream task" command from the command palette, or right-click
@@ -207,6 +227,31 @@ client.tasks.configure(stream)
 ```
 
   </Fragment>
+  <Fragment slot="typescript">
+
+```typescript
+import { sift } from "@synnaxlabs/client";
+
+const pressure = await client.channels.retrieve("pressure");
+const [hotfire] = await client.labels.retrieve({
+  where: { name: { eq: "Hotfire" } },
+});
+
+await client.tasks.create({
+  name: "Test stand 1 to Sift",
+  rack: environment.rack,
+  type: "sift_stream",
+  config: sift.streamConfigZ.parse({
+    device: environment.key,
+    asset: "Test stand 1",
+    channels: [pressure.key],
+    labels: [hotfire.key],
+    autoStart: true,
+  }),
+});
+```
+
+  </Fragment>
 </Client.Tabs>
 
 How the stream task sends data:
@@ -217,6 +262,13 @@ How the stream task sends data:
   After a stop, a restart of the Core, or a lost connection, it sends the data from that
   point. Sift can get a short span of data a second time. The task starts again with the
   Core only when **Auto start** is on.
+- **Late data** -> when Synnax stores data behind data that it already has, the task
+  starts to send it to Sift within about 10 seconds, or at its next start. A long span
+  goes out in parts, so that live data does not wait for it. For example, a Driver that
+  loses its connection to the Core stores the samples of the outage once it connects
+  again. The task sends no late data from before its first start. The task can send some
+  late samples twice. Sift keeps one of them, but the sample count of the task can then
+  be a little high.
 - **Runs** -> when a range with one of the task labels ends and Sift has its data, the
   task makes a Sift run for it. A change to the name, span, or labels of the range
   updates the run. When a range loses its last task label while the task is stopped, the
@@ -225,6 +277,17 @@ How the stream task sends data:
 - **Errors** -> when Sift rejects the API key, the task stops with an error. When Sift
   rejects the run of one range, the task shows a warning and keeps sending data. Change
   the range to make the run again.
+
+The stream task does not send this late data. Upload the range to send it:
+
+- Values of a channel that you write without its index, at old timestamps after its
+  newest value, while the task is stopped, just before it stops, or with a writer that
+  does not stream.
+- Data that you write again after you delete the newest data of a channel.
+- Data that Synnax stores less than about one second before the Core crashes.
+- Data that Synnax stores behind a client writer that streams with auto-commit off and
+  has not committed yet.
+- Data of a channel that another Core of a cluster stores.
 
 The task follows the standard
 [task lifecycle](/reference/hardware/tasks#task-lifecycle). It saves its progress in a
@@ -236,28 +299,27 @@ that status.
 
 ## Channels
 
-Sift stores the data of each channel with the timestamps of its index channel. Synnax
-sends the index channel of each channel that you select, so you do not select index
-channels.
+Sift stores the data of each channel with the timestamps of its index channel. A channel
+with no index keeps the timestamps that its samples were written with. Synnax sends the
+timestamps of each channel that you select, so you do not select index channels.
 
 - **Virtual and calculated channels** -> cannot be sent, because Synnax does not store
   their data.
 - **Data types** -> Sift stores floats, integers, booleans, strings, and bytes. Synnax
   sends `timestamp` values as `int64`, and `json` and `uuid` values as `string`.
 - **Channels written later than their index** -> when a channel is written alone, at
-  timestamps that its index channel already has, the stream task sends the values that
-  are later than the last value of the channel that Sift has. It does not send earlier
-  values, or values written this way while the task is stopped or the Core is off.
-  Upload the range again to send them.
+  timestamps that its index channel already has, the stream task sends its values while
+  the task runs. For the values that it does not send, see the list of late data under
+  [Stream live data](#stream-live-data).
 
 <Divider.Divider x />
 
 ## Stream task options
 
-| Console label    | Python field | Default | Notes                                                    |
-| ---------------- | ------------ | ------- | -------------------------------------------------------- |
-| Sift environment | `device`     | -       | The key of the Sift environment to send to.              |
-| Asset            | `asset`      | -       | The Sift asset that gets the data.                       |
-| Channels         | `channels`   | -       | At least one channel.                                    |
-| Labels           | `labels`     | Empty   | Labels that make a range a Sift run. Empty makes no run. |
-| Auto start       | `auto_start` | Off     | Starts the task when you configure it.                   |
+| Field        | Default | Notes                                                                            |
+| ------------ | ------- | -------------------------------------------------------------------------------- |
+| `device`     |         | **Sift environment** in the Console. The key of the Sift environment to send to. |
+| `asset`      |         | The Sift asset that gets the data.                                               |
+| `channels`   |         | At least one channel.                                                            |
+| `labels`     | `[]`    | Labels that make a range a Sift run. Empty makes no run.                         |
+| `auto_start` | `false` | Starts the task when you configure it.                                           |

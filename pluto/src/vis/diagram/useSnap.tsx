@@ -9,7 +9,7 @@
 
 import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { map, xy } from "@synnaxlabs/x";
+import { direction, location, map, xy } from "@synnaxlabs/x";
 import {
   type Node as RFNode,
   type NodeChange as RFNodeChange,
@@ -49,6 +49,7 @@ export interface UseSnapProps {
   state?: snap.State;
   nodes: diagram.Node[];
   edges: diagram.Edge[];
+  isJunction?: (key: string) => boolean;
 }
 
 export interface UseSnapReturn {
@@ -73,7 +74,12 @@ export interface UseSnapReturn {
  * line and Shift with an arrow key moves 1 px. With snapping off, an arrow key moves
  * 1 px and Shift with an arrow key moves one grid step. Use it inside React Flow.
  */
-export const useSnap = ({ state, nodes, edges }: UseSnapProps): UseSnapReturn => {
+export const useSnap = ({
+  state,
+  nodes,
+  edges,
+  isJunction,
+}: UseSnapProps): UseSnapReturn => {
   const modifiers = Cursor.useModifiersRef();
   const { nodesStore } = useReactFlowStoreApi();
   const { screenToFlowPosition } = useReactFlow();
@@ -103,14 +109,65 @@ export const useSnap = ({ state, nodes, edges }: UseSnapProps): UseSnapReturn =>
     const { nodeLookup } = nodesStore.getState();
     const handles = new Map<string, snap.Handle[]>();
     const partners: snap.Partner[] = [];
+    const endpoint = ({ node, param }: diagram.Handle): diagram.EdgeEndpoint | null => {
+      const other = nodeLookup.get(node);
+      return other == null ? null : resolveEndpoint(other.internals, param);
+    };
+    let links: Map<string, [diagram.Handle, diagram.Handle][]> | undefined;
+    const partner = (
+      to: diagram.Handle,
+      side: location.Outer,
+    ): diagram.EdgeEndpoint | null => {
+      const first = endpoint(to);
+      if (
+        first == null ||
+        !isJunction?.(to.node) ||
+        first.orientation !== location.swap(side)
+      )
+        return first;
+      if (links == null) {
+        links = new Map();
+        for (const { source, target } of edgesRef.current)
+          for (const [a, b] of [
+            [source, target],
+            [target, source],
+          ])
+            if (isJunction(a.node))
+              map.getOrInsert(links, a.node, () => []).push([a, b]);
+      }
+      const along = location.direction(side);
+      const across = direction.swap(along);
+      const sign = side === "right" || side === "bottom" ? 1 : -1;
+      const visited = new Set<string>();
+      let current = to;
+      while (!visited.has(current.node)) {
+        visited.add(current.node);
+        const link = links
+          .get(current.node)
+          ?.find(([a]) => endpoint(a)?.orientation === side);
+        if (link == null || moving.has(link[1].node)) return first;
+        const next = endpoint(link[1]);
+        const start = endpoint(link[0]);
+        if (
+          next == null ||
+          start == null ||
+          next.orientation !== first.orientation ||
+          (next.position[along] - start.position[along]) * sign <= 0 ||
+          Math.abs(next.position[across] - first.position[across]) > snap.GRID
+        )
+          return first;
+        current = link[1];
+        if (!isJunction(current.node)) return next;
+      }
+      return first;
+    };
     const add = (from: diagram.Handle, to: diagram.Handle): void => {
       if (!moving.has(from.node) || moving.has(to.node)) return;
       const handle = map
         .getOrInsert(handles, from.node, () => handlesOf(from.node))
         .find(({ id }) => id === from.param);
-      const other = nodeLookup.get(to.node);
-      if (handle == null || other == null) return;
-      const end = resolveEndpoint(other.internals, to.param);
+      if (handle == null) return;
+      const end = partner(to, handle.side);
       if (end == null) return;
       partners.push({
         handle,
