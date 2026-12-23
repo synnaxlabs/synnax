@@ -120,6 +120,22 @@ type Read struct {
 	Source User
 }
 
+// Apart reports whether the last samples show that Channel also timed another user than
+// Source at other times, which the program no longer reads.
+func (r Read) Apart() bool {
+	return slices.ContainsFunc(r.Channel.Users, r.apart)
+}
+
+func (r Read) apart(u User) bool { return u.Last != r.Source.Last }
+
+// other returns a user of Channel besides Source, one that is apart if there is one.
+func (r Read) other() (User, bool) {
+	if u, ok := lo.Find(r.Channel.Users, r.apart); ok {
+		return u, true
+	}
+	return lo.Find(r.Channel.Users, func(u User) bool { return u.Key != r.Source.Key })
+}
+
 // Write is a data channel that a program writes beside its time.
 type Write struct {
 	User

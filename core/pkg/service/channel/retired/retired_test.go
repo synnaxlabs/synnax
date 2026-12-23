@@ -1141,7 +1141,9 @@ var _ = Describe("Convert", func() {
 			Expect(before).To(Equal(copies([2]channel.Key{daqTime, stampIn})))
 			Expect(compileGraph(ctx, res.Program)).To(Succeed())
 			Expect(retired.Description(res)).To(Equal(
-				"It reads the time of `rig.ai 1` in place of `daq_time`, which is gone.",
+				"It reads the time of `rig.ai 1` in place of `daq_time`, which is gone. " +
+					"`daq_time` also had the times of other channels, such as `ai_0`. A " +
+					"time at which `rig.ai 1` has no sample no longer counts.",
 			))
 		})
 
@@ -1152,7 +1154,15 @@ var _ = Describe("Convert", func() {
 				[2]channel.Key{stampIn, daqTime}, [2]channel.Key{feedA, ai0},
 			)
 			res := MustSucceed(retired.Convert(ctx, before, facts()))
+			Expect(before.Graph.Inputs["aw"]).
+				To(HaveKeyWithValue("channel", float64(daqTime)))
+			before.Graph.Inputs["aw"] = node(
+				"write",
+				msgpack.EncodedJSON{"channel": nil},
+			)
 			Expect(res.Program).To(Equal(before))
+			Expect(compileGraph(ctx, res.Program)).
+				To(MatchError(ContainSubstring("node 'aw' parameter 'channel'")))
 			Expect(retired.Description(res)).To(Equal(
 				"`daq_time` is gone. Remove node `aw`, which writes it. Then `ai_0` " +
 					"gets the time at which the Arc writes it.",
@@ -1256,7 +1266,10 @@ var _ = Describe("Convert", func() {
 			before.Graph.Inputs["own"] = level(50, ai0)
 			before.Graph.Edges = append(before.Graph.Edges, trigger("br", "own"))
 			res := MustSucceed(retired.Convert(ctx, before, facts()))
+			before.Graph.Inputs["auth"]["channel"] = nil
 			Expect(res.Program).To(Equal(before))
+			Expect(compileGraph(ctx, res.Program)).
+				To(MatchError(ContainSubstring("node 'auth' parameter 'channel'")))
 			Expect(retired.Description(res)).To(Equal(
 				"`daq_time` is gone. On node `auth`, set the authority of `ai_0` and " +
 					"`rig.ai 1` in its place.",
@@ -1303,6 +1316,37 @@ var _ = Describe("Convert", func() {
 			Expect(res.Program.Graph.Functions[0].Body.Raw).To(Equal(want))
 		})
 	})
+})
+
+var _ = Describe("Read", func() {
+	DescribeTable("Should tell of the times that a program no longer reads",
+		func(source retired.User, apart bool, also string, users ...retired.User) {
+			r := retired.Read{
+				Channel: retired.Channel{Path: "daq_time", Users: users},
+				Source:  source,
+			}
+			Expect(r.Apart()).To(Equal(apart))
+			description := retired.Description(
+				retired.Result{Parsed: true, Reads: []retired.Read{r}},
+			)
+			if also == "" {
+				Expect(description).ToNot(ContainSubstring("also had"))
+			} else {
+				Expect(description).To(ContainSubstring("such as `%s`.", also))
+			}
+		},
+		Entry("one user", retired.User{Key: 1, Path: "a", Last: 9}, false, "",
+			retired.User{Key: 1, Path: "a", Last: 9}),
+		Entry("the same last sample", retired.User{Key: 2, Path: "b", Last: 9}, false,
+			"a", retired.User{Key: 1, Path: "a", Last: 9},
+			retired.User{Key: 2, Path: "b", Last: 9}),
+		Entry("another last sample", retired.User{Key: 1, Path: "a", Last: 9}, true,
+			"c", retired.User{Key: 1, Path: "a", Last: 9},
+			retired.User{Key: 2, Path: "b", Last: 9},
+			retired.User{Key: 3, Path: "c", Last: 4}),
+		Entry("no sample at all", retired.User{Key: 1, Path: "a"}, false, "b",
+			retired.User{Key: 1, Path: "a"}, retired.User{Key: 2, Path: "b"}),
+	)
 })
 
 var _ = Describe("Channel", func() {

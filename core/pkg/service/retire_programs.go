@@ -33,9 +33,6 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// noChannel is a key that no channel has.
-const noChannel = channel.Key(0)
-
 // storedProgram is an Arc or a calculation that uses an index.
 type storedProgram struct {
 	retired.Program
@@ -286,13 +283,7 @@ func (p *retirePass) storeProgram(
 				to[ch.Key] = p.extra[ch.Key]
 			}
 		}
-		for _, s := range res.Stops {
-			// A graph holds the key of a channel that stays, so only another key stops
-			// it.
-			if s.Channel.Stays {
-				to[s.Channel.Key] = noChannel
-			}
-		}
+		facts.Ambient = prog.ambient
 		res.Program = retired.Retarget(res.Program, facts, to)
 		if !reflect.DeepEqual(res.Program, prog.Program) {
 			if err := prog.store(ctx, res); err != nil {
@@ -385,7 +376,7 @@ func (p *retirePass) reportProgram(
 		variant, message = status.VariantError, "Stopped until you change the text"
 	case len(res.Limits) > 0:
 		variant, message = status.VariantWarning, "Check a control authority"
-	case len(res.Stays) > 0:
+	case len(res.Stays) > 0 || lo.SomeBy(res.Reads, retired.Read.Apart):
 		variant, message = status.VariantWarning, "Check a time channel"
 	}
 	return p.statuses.NewWriter(p.tx).Set(ctx, &status.Status[any]{

@@ -86,7 +86,7 @@ func receiveKafka(
 	))
 	DeferCleanup(producer.Close)
 	Expect(producer.ProduceSync(ctx, &kgo.Record{
-		Topic: cfg.Topics[0].Topic, Value: []byte(value),
+		Topic: cfg.Topics[0].Name, Value: []byte(value),
 	}).FirstErr()).To(Succeed())
 	host, port := MustSucceed2(net.SplitHostPort(broker.ListenAddrs()[0]))
 	c := cluster.Cluster{Rack: l.Rack.EmbeddedKey, Name: "Plant"}
@@ -264,10 +264,12 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		Expect(sourceOf(ctx, n, key)).
 			To(Equal("import time\n\ntime.of(ai_1) -> stamp_in"))
 		Expect(told(ctx, l, "text")).To(HaveExactElements(SatisfyAll(
-			HaveField("Variant", status.VariantInfo),
-			HaveField("Description", ContainSubstring(
-				"It reads the time of `ai_1` in place of `daq_time`, which is gone.",
-			)),
+			HaveField("Variant", status.VariantWarning),
+			HaveField("Message", "Check a time channel"),
+			HaveField("Description", "It reads the time of `ai_1` in place of "+
+				"`daq_time`, which is gone. `daq_time` also had the times of other "+
+				"channels, such as `ai_0`. A time at which `ai_1` has no sample no "+
+				"longer counts."),
 		)))
 		Expect(told(ctx, l, "Time channels")).To(BeEmpty())
 	})
@@ -330,10 +332,12 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		MustSucceed(l.Arc.CompileProgram(ctx, key))
 		Expect(exists(ctx, l, "daq_time")).To(BeFalse())
 		Expect(told(ctx, l, "text")).To(HaveExactElements(SatisfyAll(
-			HaveField("Variant", status.VariantInfo),
-			HaveField("Description", ContainSubstring(
-				"It reads the time of `ai_1` in place of `daq_time`, which is gone.",
-			)),
+			HaveField("Variant", status.VariantWarning),
+			HaveField("Message", "Check a time channel"),
+			HaveField("Description", "It reads the time of `ai_1` in place of "+
+				"`daq_time`, which is gone. `daq_time` also had the times of other "+
+				"channels, such as `ai_0`. A time at which `ai_1` has no sample no "+
+				"longer counts."),
 		)))
 	})
 
@@ -529,6 +533,18 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			)
 			return MustOpenContext(layer.Open(ctx, n)), key
 		}
+		// nodesOf returns the inputs of the nodes of the stored Arc with key.
+		nodesOf := func(
+			ctx SpecContext,
+			key svcarc.Key,
+		) map[string]msgpack.EncodedJSON {
+			GinkgoHelper()
+			var a svcarc.Arc
+			Expect(gorp.BindValue(gorp.NewRetrieve[svcarc.Key, *svcarc.Arc]().
+				Where(gorp.MatchKeys[svcarc.Key, *svcarc.Arc](key)), &a).
+				Exec(ctx, n.DB)).To(Succeed())
+			return MustBeOk(a.Base().Source.Variant.(svcarc.GraphSource)).Graph.Inputs
+		}
 		// upgrade is store, but returns the inputs of the nodes.
 		upgrade := func(
 			ctx SpecContext,
@@ -536,13 +552,7 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		) (*service.Layer, map[string]msgpack.EncodedJSON) {
 			GinkgoHelper()
 			l, key := store(ctx, levels...)
-			var a svcarc.Arc
-			Expect(gorp.BindValue(gorp.NewRetrieve[svcarc.Key, *svcarc.Arc]().
-				Where(gorp.MatchKeys[svcarc.Key, *svcarc.Arc](key)), &a).
-				Exec(ctx, n.DB)).To(Succeed())
-			src, ok := a.Base().Source.Variant.(svcarc.GraphSource)
-			Expect(ok).To(BeTrue())
-			return l, src.Graph.Inputs
+			return l, nodesOf(ctx, key)
 		}
 
 		It("Should give the data the level of a node for the time channel", func(
@@ -562,19 +572,54 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 			Expect(told(ctx, l, "text")).To(BeEmpty())
 		})
 
+		stopped := SatisfyAll(
+			HaveField("Variant", status.VariantError),
+			HaveField("Description", ContainSubstring("node `node_0`")),
+		)
+
+		It("Should not start when it writes the index beside its data", func(
+			ctx SpecContext,
+		) {
+			l, key := store(ctx, inputs("write", daqTime))
+			Expect(l.Arc.CompileProgram(ctx, key)).Error().
+				To(MatchError(ContainSubstring("node 'node_0' parameter 'channel'")))
+			Expect(told(ctx, l, "text")).To(HaveExactElements(stopped))
+		})
+
 		It(
 			"Should not start when it writes an index beside its data that a task writes too",
 			func(ctx SpecContext) {
 				storeKafkaRead(ctx)
 				l, key := store(ctx, inputs("write", daqTime))
 				Expect(l.Arc.CompileProgram(ctx, key)).Error().
-					To(MatchError(ContainSubstring("not found")))
-				Expect(told(ctx, l, "text")).To(HaveExactElements(SatisfyAll(
-					HaveField("Variant", status.VariantError),
-					HaveField("Description", ContainSubstring("node `node_0`")),
-				)))
+					To(MatchError(ContainSubstring("node 'node_0' parameter 'channel'")))
+				Expect(told(ctx, l, "text")).To(HaveExactElements(stopped))
 			},
 		)
+
+		It("Should send the marks that it writes to the channel for them", func(
+			ctx SpecContext,
+		) {
+			markApplied(ctx, n.DB, "Composition", "v63_clear_unissued_channel_links")
+			g := graph.Graph{
+				Nodes: graph.Nodes{{Key: "write"}},
+				Inputs: map[string]msgpack.EncodedJSON{
+					"write": inputs("write", daqTime),
+				},
+			}
+			key := storeNamedArcV062(
+				ctx, n, "text", arcv4.Source{Variant: arcv4.GraphSource{Graph: g}},
+			)
+			l := MustOpenContext(layer.Open(ctx, n))
+			var extra channel.Channel
+			Expect(l.Channel.NewRetrieve().
+				Where(channel.MatchPaths("daq_time_extra")).
+				Entry(&extra).
+				Exec(ctx, n.DB)).To(Succeed())
+			Expect(nodesOf(ctx, key)).To(Equal(map[string]msgpack.EncodedJSON{
+				"write": {"type": "write", "channel": float64(extra.Key())},
+			}))
+		})
 
 		It("Should change nothing with no level", func(ctx SpecContext) {
 			l, got := upgrade(ctx)
@@ -605,9 +650,9 @@ var _ = Describe("Upgrade of the index channels of a v0.62 store", func() {
 		Entry(
 			"a level of a program that writes only the index",
 			"import control\nauthority (200 daq_time 50)\nstamp_in -> daq_time\n"+
-				"stamp_in -> control.set_authority(value=20, channel=daq_time)",
+				"u8(trig) -> control.set_authority(value=20, channel=daq_time)",
 			"import control\nauthority (200 daq_time 50)\nstamp_in -> daq_time\n"+
-				"stamp_in -> control.set_authority(value=20, channel=daq_time)",
+				"u8(trig) -> control.set_authority(value=20, channel=daq_time)",
 		),
 		Entry(
 			"a write with no data",

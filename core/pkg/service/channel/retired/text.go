@@ -727,7 +727,7 @@ func (s *source) apply(changes []change) string {
 	calls := false
 	for _, ch := range changes {
 		edits = append(edits, ch.edits...)
-		calls = calls || ch.site.role == roleRead
+		calls = calls || ch.reads && ch.site.role == roleRead
 	}
 	out := text.Rewrite(s.src.Text, edits)
 	if s.time != "" || !calls {

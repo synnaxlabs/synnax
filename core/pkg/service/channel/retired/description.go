@@ -61,6 +61,15 @@ func Description(res Result) string {
 				"It reads the time of `%s` in place of `%s`, which is gone.",
 				r.Source.Path, r.Channel.Path,
 			))
+			if other, ok := r.other(); ok {
+				lines = append(lines, fmt.Sprintf(
+					"`%s` also had the times of other channels, such as `%s`. A time at "+
+						"which `%s` has no sample no longer counts.",
+					r.Channel.Path,
+					other.Path,
+					r.Source.Path,
+				))
+			}
 		}
 	}
 	for _, group := range byChannel(res.Stays) {
