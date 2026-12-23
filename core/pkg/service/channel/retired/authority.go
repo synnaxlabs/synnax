@@ -11,6 +11,7 @@ package retired
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -326,7 +327,7 @@ func (s *source) call(fn parser.IFunctionContext, at *symbol.Symbol) call {
 	begin := fn.GetStart().GetStart()
 	if item, ok := fn.GetParent().(parser.ISingleInvocationContext); ok {
 		c.start, c.end = begin, item.GetStop().GetStop()+1
-		c.trigger = fmt.Sprintf("%d %p %d", s.index, at, together(item))
+		c.trigger = fmt.Sprintf("%d %p %d", s.index, at, together(item, fn))
 		return c
 	}
 	node, ok := fn.GetParent().(parser.IFlowNodeContext)
@@ -361,43 +362,94 @@ func (s *source) call(fn parser.IFunctionContext, at *symbol.Symbol) call {
 		}
 		return c
 	}
-	key(c.start, begin)
+	if key(c.start, begin); acts(flow.GetParent(), fn) {
+		c.trigger = fmt.Sprintf("%d %p %d", s.index, at, together(flow, fn))
+	} else if kind(flow) == inSequence {
+		// The flow waits for a value that comes after the step before it.
+		c.trigger = ""
+	}
 	for _, child := range flow.GetChildren()[:flow.GetChildCount()-1] {
 		c.calls = c.calls || hasCall(child)
 	}
 	return c
 }
 
-// together returns the start of the first call that acts together with item, a call
-// that
-// is an item of a stage or a sequence. All calls of a stage do. A sequence makes the
-// calls that follow each other in one cycle.
-func together(item parser.ISingleInvocationContext) int {
-	body, ok := item.GetParent().GetParent().(parser.IBodyContext)
+// place is what the item of a body is an item of.
+type place int
+
+const (
+	inProgram place = iota
+	inStage
+	inSequence
+)
+
+// kind returns what item, a statement, is an item of.
+func kind(item antlr.Tree) place {
+	parent, ok := item.GetParent().(parser.IBodyItemContext)
 	if !ok {
-		return item.GetStart().GetStart()
+		return inProgram
 	}
-	if _, ok := body.GetParent().(parser.IStageDeclarationContext); ok {
+	switch parent.GetParent().GetParent().(type) {
+	case parser.IStageDeclarationContext:
+		return inStage
+	case parser.ISequenceDeclarationContext:
+		return inSequence
+	}
+	return inProgram
+}
+
+// constant matches a source that gives its value when its stage or step starts.
+var constant = regexp.MustCompile(`^[1-9]\d*$`)
+
+// acts reports whether tree is an item of a body that calls what fn calls when its
+// stage or step starts: the call alone, or a constant that flows to it.
+func acts(tree antlr.Tree, fn parser.IFunctionContext) bool {
+	item, ok := tree.(parser.IBodyItemContext)
+	if !ok {
+		return false
+	}
+	own := item.GetStop().GetTokenIndex() == fn.GetStop().GetTokenIndex()
+	if single := item.SingleInvocation(); single != nil {
+		return own ||
+			(single.Function() != nil && callee(single.Function()) == callee(fn))
+	}
+	flow := item.FlowStatement()
+	if flow == nil || flow.GetChildCount() != 3 || len(flow.AllFlowNode()) != 2 ||
+		!constant.MatchString(flow.FlowNode(0).GetText()) {
+		return false
+	}
+	to := flow.FlowNode(1).Function()
+	return own || (to != nil && callee(to) == callee(fn))
+}
+
+// together returns the start of the first of the calls that act in one cycle with item,
+// a statement that acts. All of a stage do. A sequence makes the calls of steps that
+// follow each other in one cycle.
+func together(item antlr.Tree, fn parser.IFunctionContext) int {
+	own, ok := item.GetParent().(parser.IBodyItemContext)
+	if !ok {
+		return fn.GetStart().GetStart()
+	}
+	body := own.GetParent().(parser.IBodyContext)
+	if kind(item) == inStage {
 		return body.GetStart().GetStart()
 	}
-	first := item
+	first := own.GetStart().GetStart()
 	for _, other := range slices.Backward(body.AllBodyItem()) {
-		single := other.SingleInvocation()
-		if other.GetStart().GetStart() >= first.GetStart().GetStart() {
-			continue
+		if start := other.GetStart().GetStart(); start < first {
+			if !acts(other, fn) {
+				break
+			}
+			first = start
 		}
-		if single == nil || single.Function() == nil ||
-			callee(single.Function()) != callee(item.Function()) {
-			break
-		}
-		first = single
 	}
-	return first.GetStart().GetStart()
+	return first
 }
 
 // callee returns the text of the name that fn calls.
 func callee(fn parser.IFunctionContext) string {
-	return fn.GetText()[:strings.Index(fn.GetText(), "(")]
+	name, _, _ := strings.Cut(fn.GetText(), "(")
+	return name
 }
 
 // hasCall reports whether tree calls a function.

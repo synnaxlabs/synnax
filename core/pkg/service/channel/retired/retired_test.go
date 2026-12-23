@@ -160,7 +160,8 @@ var _ = Describe("Convert", func() {
 
 	// Both v0.62 engines stored a sample only for a writer that held the data channel
 	// and its time channel, so the level of an Arc was the lower one of the two.
-	DescribeTable("Should give the authority of the time to its data and compile",
+	DescribeTable(
+		"Should give the authority of the time to its data and compile",
 		func(ctx SpecContext, text, want string) {
 			const (
 				head = "import control\n\n"
@@ -246,18 +247,18 @@ var _ = Describe("Convert", func() {
 			"authority (200 daq_time 50)\ncmd -> control.set_authority(value=150)",
 			"authority (200 ai_0 50)\ncmd -> control.set_authority(value=150)"),
 		Entry("a call in a stage, for one data channel",
-			"stage hold {\n    control.set_authority(value=5, channel=daq_time)\n}",
-			"stage hold {\n    control.set_authority(value=5, channel=ai_0)\n}"),
+			"stage hold() {\n    control.set_authority(value=5, channel=daq_time)\n}",
+			"stage hold() {\n    control.set_authority(value=5, channel=ai_0)\n}"),
 		Entry("a call in a stage, for two data channels",
-			"trig -> 'rig.ai 1'\nstage hold {\n"+
+			"trig -> 'rig.ai 1'\nstage hold() {\n"+
 				"    control.set_authority(value=5, channel=daq_time)\n}",
-			"trig -> 'rig.ai 1'\nstage hold {\n"+
+			"trig -> 'rig.ai 1'\nstage hold() {\n"+
 				"    control.set_authority(value=5, channel=ai_0)\n"+
 				"    control.set_authority(value=5, channel='rig.ai 1')\n}"),
 		Entry("a call in a sequence, for two data channels",
-			"trig -> 'rig.ai 1'\nsequence hold {\n"+
+			"trig -> 'rig.ai 1'\nsequence hold() {\n"+
 				"    control.set_authority(value=5, channel=daq_time)\n}",
-			"trig -> 'rig.ai 1'\nsequence hold {\n"+
+			"trig -> 'rig.ai 1'\nsequence hold() {\n"+
 				"    control.set_authority(value=5, channel=ai_0)\n"+
 				"    control.set_authority(value=5, channel='rig.ai 1')\n}"),
 		Entry("stages that raise and lower the time with its data",
@@ -278,18 +279,18 @@ var _ = Describe("Convert", func() {
 				"        control.set_authority(value=90, channel='rig.ai 1')\n"+
 				"    }\n}"),
 		Entry("a call in a stage beside a higher one for the data",
-			"stage hold {\n    control.set_authority(value=100, channel=daq_time)\n"+
+			"stage hold() {\n    control.set_authority(value=100, channel=daq_time)\n"+
 				"    control.set_authority(value=150, channel=ai_0)\n}",
-			"stage hold {\n    control.set_authority(value=100, channel=ai_0)\n}"),
+			"stage hold() {\n    control.set_authority(value=100, channel=ai_0)\n}"),
 		Entry("a call in a stage that never gives less than the data has",
-			"authority 50\nstage hold {\n"+
+			"authority 50\nstage hold() {\n"+
 				"    control.set_authority(value=60, channel=daq_time)\n}",
-			"authority 50\nstage hold {\n}"),
+			"authority 50\nstage hold() {\n}"),
 		Entry("a call that a comma ends and that never gives less than the data has",
-			"authority 50\nstage hold {\n"+
+			"authority 50\nstage hold() {\n"+
 				"    control.set_authority(value=60, channel=daq_time),\n"+
 				"    trig -> valve,\n}",
-			"authority 50\nstage hold {\n    trig -> valve,\n}"),
+			"authority 50\nstage hold() {\n    trig -> valve,\n}"),
 		Entry("an entry at the level of data that calls raise one at a time",
 			"authority (100 daq_time 100)\ntrig -> 'rig.ai 1'\n"+
 				"cmd -> control.set_authority(value=220, channel=ai_0)\n"+
@@ -329,55 +330,76 @@ var _ = Describe("Convert", func() {
 				"cmd -> control.set_authority(value=50, channel=ai_0)"),
 		Entry("a call in a stage that a comma ends, for two data channels",
 			"trig -> 'rig.ai 1'\n"+
-				"stage hold {\n"+
+				"stage hold() {\n"+
 				"    control.set_authority(value=5, channel=daq_time),\n"+
 				"    trig -> valve,\n"+
 				"}",
 			"trig -> 'rig.ai 1'\n"+
-				"stage hold {\n"+
+				"stage hold() {\n"+
 				"    control.set_authority(value=5, channel=ai_0)\n"+
 				"    control.set_authority(value=5, channel='rig.ai 1'),\n"+
 				"    trig -> valve,\n"+
 				"}"),
 		Entry("steps of a sequence beside each other",
-			"sequence hold {\n"+
+			"sequence hold() {\n"+
 				"    control.set_authority(value=100, channel=daq_time)\n"+
 				"    control.set_authority(value=150, channel=ai_0)\n"+
 				"    trig -> valve\n"+
 				"}",
-			"sequence hold {\n"+
+			"sequence hold() {\n"+
 				"    control.set_authority(value=100, channel=ai_0)\n"+
 				"    trig -> valve\n"+
 				"}"),
 		Entry("a pair of calls in routing tables",
-			"cmd -> select() -> {\n"+
-				"    true: control.set_authority(value=100, channel=daq_time)\n"+
+			"trig > 5.0 -> select() -> {\n"+
+				"    true: 1 -> control.set_authority(value=100, channel=daq_time),\n"+
+				"    false: 0.0 -> valve\n"+
 				"}\n"+
-				"cmd -> select() -> {\n"+
-				"    true: control.set_authority(value=150, channel=ai_0)\n"+
+				"trig > 5.0 -> select() -> {\n"+
+				"    true: 1 -> control.set_authority(value=150, channel=ai_0),\n"+
+				"    false: 0.0 -> valve\n"+
 				"}",
-			"cmd -> select()\n"+
-				"cmd -> select() -> {\n"+
-				"    true: control.set_authority(value=100, channel=ai_0)\n"+
+			"trig > 5.0 -> select() -> {\n"+
+				"    false: 0.0 -> valve\n"+
+				"}\n"+
+				"trig > 5.0 -> select() -> {\n"+
+				"    true: 1 -> control.set_authority(value=100, channel=ai_0),\n"+
+				"    false: 0.0 -> valve\n"+
 				"}"),
 		Entry("the calls of a routing table, for one data channel",
-			"cmd -> select() -> {\n"+
-				"    true: control.set_authority(value=100, channel=daq_time),\n"+
-				"    false: control.set_authority(value=50, channel=daq_time)\n"+
+			"trig > 5.0 -> select() -> {\n"+
+				"    true: 1 -> control.set_authority(value=100, channel=daq_time),\n"+
+				"    false: 1 -> control.set_authority(value=50, channel=daq_time)\n"+
 				"}",
-			"cmd -> select() -> {\n"+
-				"    true: control.set_authority(value=100, channel=ai_0),\n"+
-				"    false: control.set_authority(value=50, channel=ai_0)\n"+
+			"trig > 5.0 -> select() -> {\n"+
+				"    true: 1 -> control.set_authority(value=100, channel=ai_0),\n"+
+				"    false: 1 -> control.set_authority(value=50, channel=ai_0)\n"+
 				"}"),
-		Entry("an entry of a routing table that never gives less than the data has",
+		Entry(
+			"the only entry of a routing table, which never gives less than the data has",
 			"authority 50\n"+
-				"cmd -> select() -> {\n"+
-				"    true: control.set_authority(value=60, channel=daq_time),\n"+
-				"    false: valve\n"+
+				"trig > 5.0 -> select() -> {\n"+
+				"    true: 1 -> control.set_authority(value=60, channel=daq_time)\n"+
 				"}",
 			"authority 50\n"+
-				"cmd -> select() -> {\n"+
-				"    false: valve\n"+
+				"trig > 5.0 -> select()",
+		),
+		Entry("a call and a flow of a stage that act together",
+			"stage hold() {\n"+
+				"    control.set_authority(value=100, channel=daq_time)\n"+
+				"    1 -> control.set_authority(value=150, channel=ai_0)\n"+
+				"}",
+			"stage hold() {\n"+
+				"    1 -> control.set_authority(value=100, channel=ai_0)\n"+
+				"}"),
+		Entry("steps of a sequence that wait for their own values",
+			"sequence hold() {\n"+
+				"    cmd -> control.set_authority(value=100, channel=daq_time)\n"+
+				"    cmd -> control.set_authority(value=150, channel=ai_0)\n"+
+				"}",
+			"sequence hold() {\n"+
+				"    cmd -> control.set_authority(value=100, channel=ai_0)\n"+
+				"    cmd -> control.set_authority(value=150, channel=ai_0)\n"+
 				"}"),
 		Entry("a call behind a function, for one data channel",
 			"func f() {x u8} u8 {\n    return x\n}\n"+
