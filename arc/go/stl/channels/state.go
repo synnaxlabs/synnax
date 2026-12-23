@@ -888,7 +888,7 @@ func (ps *ProgramState) ClearReads() {
 				ps.inUse.Add(lastClock)
 			}
 			if times := ps.reads[last.Clock]; times != nil && len(times.Series) > 0 {
-				newest = times.Series[len(times.Series)-1].AlignmentBounds()
+				newest = times.lastTime().AlignmentBounds()
 			}
 		}
 		// The usual case: one new series, which has its times.
@@ -914,6 +914,7 @@ func (ps *ProgramState) ClearReads() {
 			delete(ps.reads, t.clock)
 			continue
 		}
+		t.b.Series[len(t.b.Series)-1] = t.b.lastTime()
 		t.b.keepLast(1)
 		if awaited {
 			t.b.trimRuns(from)
@@ -1001,6 +1002,20 @@ func (ps *ProgramState) canCome(clock uint32, end telem.Alignment) bool {
 		times.Series,
 		func(t telem.Series) bool { return t.AlignmentBounds().Upper >= end },
 	)
+}
+
+// lastTime returns the time in b, the buffer of a clock, that brings the last stamps. A
+// result, and a time that comes again, only repeat stamps, so they replace no time.
+func (b *buffer) lastTime() telem.Series {
+	last := b.Series[0]
+	for _, t := range b.Series[1:] {
+		end, lastEnd := t.AlignmentBounds().Upper, last.AlignmentBounds().Upper
+		if t.Alignment.DomainIndex() != last.Alignment.DomainIndex() ||
+			end > lastEnd || (end == lastEnd && t.Len() > last.Len()) {
+			last = t
+		}
+	}
+	return last
 }
 
 // keepLast leaves the last n series in b.
