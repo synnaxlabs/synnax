@@ -950,9 +950,13 @@ describe("Store", () => {
       index: 1,
     }).payload;
 
-    // Streams the count samples into raw block 100 of the index and data channels, in
+    // Streams the count samples into raw block 100 of the channels with the keys, in
     // pieces of four samples one millisecond apart.
-    const stream = (store: cacheStore.Store, count: number): void => {
+    const stream = (
+      store: cacheStore.Store,
+      count: number,
+      keys: channel.Key[] = [index.key, data.key],
+    ): void => {
       for (let offset = 0; offset < count; offset += 4) {
         const start = BLOCK.start.add(TimeSpan.milliseconds(offset));
         const piece = new Series({
@@ -961,8 +965,7 @@ describe("Store", () => {
           alignment: alignmentOf(100, offset),
           timeRange: start.range(start.add(TimeSpan.milliseconds(4))),
         });
-        store.append(store.raw(index.key, 100), piece);
-        store.append(store.raw(data.key, 100), piece);
+        for (const key of keys) store.append(store.raw(key, 100), piece);
       }
     };
 
@@ -974,14 +977,16 @@ describe("Store", () => {
           .map((s) => s.length),
       );
 
-    const createStore = (now: TimeStamp): cacheStore.Store => {
+    const createStore = (
+      now: TimeStamp,
+      channels: channel.Payload[] = [index, data],
+    ): cacheStore.Store => {
       const store = new cacheStore.Store({
         liveSamples: 64,
         dynamicBufferSize: 8,
         now: () => now,
       });
-      store.setChannel(index);
-      store.setChannel(data);
+      for (const ch of channels) store.setChannel(ch);
       return store;
     };
 
@@ -1008,24 +1013,8 @@ describe("Store", () => {
     });
 
     it("should apply the floor to a data channel read after the index trims", () => {
-      const store = new cacheStore.Store({
-        liveSamples: 64,
-        dynamicBufferSize: 8,
-        now: () => BLOCK.end,
-      });
-      store.setChannel(index);
-      for (let offset = 0; offset < 10_000; offset += 4) {
-        const start = BLOCK.start.add(TimeSpan.milliseconds(offset));
-        store.append(
-          store.raw(index.key, 100),
-          new Series({
-            clock: index.key,
-            data: new Float32Array(4),
-            alignment: alignmentOf(100, offset),
-            timeRange: start.range(start.add(TimeSpan.milliseconds(4))),
-          }),
-        );
-      }
+      const store = createStore(BLOCK.end, [index]);
+      stream(store, 10_000, [index.key]);
       const floor = store.floor(index.key);
       store.setChannel(data);
       const block = store.raw(data.key, 100);
@@ -1050,24 +1039,8 @@ describe("Store", () => {
     });
 
     it("should apply the floor of a clock to the series of that clock only", () => {
-      const store = new cacheStore.Store({
-        liveSamples: 64,
-        dynamicBufferSize: 8,
-        now: () => BLOCK.end,
-      });
-      store.setChannel(index);
-      for (let offset = 0; offset < 10_000; offset += 4) {
-        const start = BLOCK.start.add(TimeSpan.milliseconds(offset));
-        store.append(
-          store.raw(index.key, 100),
-          new Series({
-            clock: index.key,
-            data: new Float32Array(4),
-            alignment: alignmentOf(100, offset),
-            timeRange: start.range(start.add(TimeSpan.milliseconds(4))),
-          }),
-        );
-      }
+      const store = createStore(BLOCK.end, [index]);
+      stream(store, 10_000, [index.key]);
       const floor = store.floor(index.key);
       store.setChannel(data);
       const block = store.raw(data.key, 100);
