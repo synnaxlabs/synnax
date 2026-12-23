@@ -26,6 +26,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/opcua"
+	opcuav1 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -95,16 +97,17 @@ func storeTimedChannels(ctx context.Context, n testutil.Node) []channelv1.Channe
 	})
 }
 
-// retrieveTasks returns the HTTP read tasks of l by name.
+// retrieveTasks returns the tasks of l that have the type typ, by name.
 func retrieveTasks(
 	ctx context.Context,
 	n testutil.Node,
 	l *service.Layer,
+	typ string,
 ) map[string]task.Task {
 	GinkgoHelper()
 	var tasks []task.Task
 	Expect(l.Task.NewRetrieve().
-		Where(task.MatchTypes("http_read")).
+		Where(task.MatchTypes(typ)).
 		Entries(&tasks).
 		Exec(ctx, n.DB)).To(Succeed())
 	return lo.KeyBy(tasks, func(t task.Task) string { return t.Name })
@@ -190,7 +193,7 @@ var _ = Describe("Split of a task with two times", func() {
 			)).To(Succeed())
 			layer := MustSucceed(svclayer.Open(ctx, node))
 
-			tasks := retrieveTasks(ctx, node, layer)
+			tasks := retrieveTasks(ctx, node, layer, "http_read")
 			Expect(tasks).To(HaveLen(2))
 			first, second := tasks["Weather"], tasks["Weather (time 2)"]
 			Expect(first.Key).To(Equal(key))
@@ -231,7 +234,7 @@ var _ = Describe("Split of a task with two times", func() {
 			By("Changing nothing at a second start")
 			Expect(layer.Close(ctx)).To(Succeed())
 			layer = MustOpenContext(svclayer.Open(ctx, node))
-			Expect(retrieveTasks(ctx, node, layer)).To(Equal(tasks))
+			Expect(retrieveTasks(ctx, node, layer, "http_read")).To(Equal(tasks))
 			again, _ := readChannels(ctx, node, layer, second)
 			Expect(again).To(Equal(secondCfg))
 			Expect(retrieveWarnings(ctx, node, layer, splitMessage)).To(HaveLen(1))
@@ -239,6 +242,69 @@ var _ = Describe("Split of a task with two times", func() {
 		Entry("of a task that a person starts", false),
 		Entry("of a task that starts with the Driver", true),
 	)
+
+	It("Should move the second time of an OPC UA read to a new task", func(
+		ctx SpecContext,
+	) {
+		markTaskChain(ctx, node.DB, "v62_task_drop_snapshot")
+		key := uuid.New()
+		Expect(gorp.WrapWriter[taskv4.Key, *taskv4.Task](node.DB).Set(
+			ctx,
+			&taskv4.Task{Key: key, Rack: rackKey, Name: "Press", Type: "opc_read"},
+		)).To(Succeed())
+		var old opcuav1.ReadConfig
+		old.Key = key
+		old.SampleRate, old.StreamRate, old.ArraySize = 50, 25, 1
+		for i, name := range []string{"T1", "v1", "T2", "v2"} {
+			var c opcuav1.ReadChannel
+			c.Key, c.NodeID = name, "ns=2;s="+name
+			c.Channel = chs[i].Key()
+			c.IsIndex = i%2 == 0
+			old.Channels = append(old.Channels, c)
+		}
+		Expect(gorp.WrapWriter[uuid.UUID, *opcuav1.ReadConfig](node.DB).
+			Set(ctx, &old)).To(Succeed())
+		layer := MustSucceed(svclayer.Open(ctx, node))
+		// read returns the time node of the config of t, and the channels it writes.
+		read := func(l *service.Layer, t task.Task) (string, []channel.Key) {
+			GinkgoHelper()
+			var cfg opcua.ReadConfig
+			Expect(
+				MustSucceed(l.OPCUA.Read.Read(ctx, node.DB, t.Key)).Unmarshal(&cfg),
+			).To(Succeed())
+			Expect(cfg.Time).ToNot(BeNil())
+			return cfg.Time.NodeID, lo.Map(cfg.Channels, func(
+				ch opcua.ReadChannel,
+				_ int,
+			) channel.Key {
+				return ch.Channel
+			})
+		}
+		expectSplit := func(l *service.Layer) map[string]task.Task {
+			GinkgoHelper()
+			tasks := retrieveTasks(ctx, node, l, "opc_read")
+			Expect(tasks).To(HaveLen(2))
+			first, second := tasks["Press"], tasks["Press (time 2)"]
+			Expect(first.Key).To(Equal(key))
+			Expect(second.Rack).To(HaveValue(Equal(rackKey)))
+			at, writes := read(l, first)
+			Expect(at).To(Equal("ns=2;s=T1"))
+			Expect(writes).To(Equal([]channel.Key{chs[1].Key()}))
+			at, writes = read(l, second)
+			Expect(at).To(Equal("ns=2;s=T2"))
+			Expect(writes).To(Equal([]channel.Key{chs[3].Key()}))
+			warnings := retrieveWarnings(ctx, node, l, splitMessage)
+			Expect(warnings).To(HaveLen(1))
+			Expect(warnings[0].Name).To(Equal("Press"))
+			Expect(warnings[0].Description).
+				To(ContainSubstring(`the new task "Press (time 2)"`))
+			return tasks
+		}
+		tasks := expectSplit(layer)
+		By("Changing nothing at a second start")
+		Expect(layer.Close(ctx)).To(Succeed())
+		Expect(expectSplit(MustOpenContext(svclayer.Open(ctx, node)))).To(Equal(tasks))
+	})
 
 	It("Should import one task and name each field that it does not read", func(
 		ctx SpecContext,
@@ -256,7 +322,7 @@ var _ = Describe("Split of a task with two times", func() {
 			id, err = layer.ImEx.Import(ctx, tx, env, imex.ImportOptions{})
 			return err
 		})).To(Succeed())
-		tasks := retrieveTasks(ctx, node, layer)
+		tasks := retrieveTasks(ctx, node, layer, "http_read")
 		Expect(tasks).To(HaveLen(1))
 		Expect(tasks["Weather"].Key.String()).To(Equal(id.Key))
 		_, reads := readChannels(ctx, node, layer, tasks["Weather"])

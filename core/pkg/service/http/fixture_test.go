@@ -43,8 +43,8 @@ import (
 // The two time fields fixtures hold the config, the ICD, and the channels that the Core
 // gives the Driver for each of the two tasks that a v0.62.1 read task becomes, when its
 // one endpoint has two time fields on two index channels. The Driver spec of the tasks
-// reads the same files. Each UUID is numbered in the order it first appears, and the
-// channels take the keys 1 and 2.
+// reads the same files. numberUUIDs numbers each UUID, and the channels take the keys 1
+// and 2.
 const (
 	twoTimeFieldsFixture       = "../../../../driver/http/testdata/v4_two_time_fields.json"
 	secondTwoTimeFieldsFixture = "../../../../driver/http/testdata/v4_two_time_fields_second.json"
@@ -61,9 +61,14 @@ var uuidPattern = regexp.MustCompile(
 	`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`,
 )
 
-// numberUUIDs replaces each UUID in b with a UUID that holds the order in which it
-// first appears.
+// numberUUIDs replaces each UUID in the JSON value b with a UUID that holds the order
+// in which it first appears when the members of each object are in the order of their
+// names.
 func numberUUIDs(b []byte) []byte {
+	GinkgoHelper()
+	var sorted any
+	Expect(json.Unmarshal(b, &sorted)).To(Succeed())
+	b = MustSucceed(json.Marshal(sorted))
 	numbers := make(map[string]string)
 	return uuidPattern.ReplaceAllFunc(b, func(u []byte) []byte {
 		n, ok := numbers[string(u)]

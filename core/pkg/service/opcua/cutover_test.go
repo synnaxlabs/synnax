@@ -992,53 +992,130 @@ var _ = Describe("Cutover", func() {
 			),
 		)
 
-		It("Should disable the entries of an import that have a second time", func(
+		labels := map[string]string{"A": "Times", "a": "Pressure", "b": "Flow"}
+		// file returns the v2 config of entries, as v0.62 exports it.
+		file := func(entries []entry) msgpack.EncodedJSON {
+			chs := make([]any, len(entries))
+			for i, en := range entries {
+				chs[i] = map[string]any{
+					"key": en.name, "name": labels[en.name], "node_id": node(en.name),
+					"channel": keys[en.name], "is_index": en.isIndex,
+					"disabled": en.disabled,
+				}
+			}
+			return msgpack.EncodedJSON{"channels": chs}
+		}
+
+		DescribeTable("Should disable the entries of an import that have a second time",
+			func(
+				ctx SpecContext,
+				in []entry,
+				time string,
+				want []entry,
+				disabled func() string,
+			) {
+				svc := open(ctx)
+				decoded := MustSucceed(svc.Read.Decode(ctx, v2.Version, file(in)))
+				var out msgpack.EncodedJSON
+				Expect(e.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					out, err = decoded.Import(ctx, tx, "Tank farm")
+					return err
+				})).To(Succeed())
+				Expect(out["time"]).To(HaveKeyWithValue("node_id", node(time)))
+				matchers := make([]any, len(want))
+				for i, w := range want {
+					matchers[i] = SatisfyAll(
+						HaveKeyWithValue("node_id", node(w.name)),
+						HaveKeyWithValue("name", labels[w.name]),
+						HaveKeyWithValue("channel", BeNumerically("==", keys[w.name])),
+						HaveKeyWithValue("disabled", w.disabled),
+					)
+				}
+				Expect(out["channels"]).To(HaveExactElements(matchers...))
+				var stats []status.Status[any]
+				Expect(e.statuses.NewRetrieve[any]().
+					Entries(&stats).
+					Exec(ctx, e.db)).To(Succeed())
+				warned := HaveField(
+					"Message", "Imported a task with some channels disabled",
+				)
+				if disabled == nil {
+					Expect(stats).ToNot(ContainElement(warned))
+					return
+				}
+				Expect(stats).To(ContainElement(SatisfyAll(
+					warned,
+					HaveField("Name", "Tank farm"),
+					HaveField("Variant", status.VariantWarning),
+					HaveField("Description", ContainSubstring(
+						"disabled: "+disabled()+".",
+					)),
+				)))
+			},
+			Entry("from two time nodes with no mark",
+				[]entry{{name: "A"}, {name: "a"}, {name: "B"}, {name: "b"}},
+				"A",
+				[]entry{
+					{
+						name: "a",
+					},
+					{name: "B", disabled: true},
+					{name: "b", disabled: true},
+				},
+				func() string { return `"` + node("B") + `", "Flow"` },
+			),
+			Entry("from two marked time nodes",
+				[]entry{
+					{name: "A", isIndex: true},
+					{name: "a"},
+					{name: "B", isIndex: true},
+					{name: "b"},
+				},
+				"A",
+				[]entry{
+					{
+						name: "a",
+					},
+					{name: "B", disabled: true},
+					{name: "b", disabled: true},
+				},
+				func() string { return `"` + node("B") + `", "Flow"` },
+			),
+			Entry("from the Driver, beside a marked time node",
+				[]entry{{name: "b"}, {name: "A", isIndex: true}, {name: "a"}},
+				"A",
+				[]entry{{name: "b", disabled: true}, {name: "a"}},
+				func() string { return `"Flow"` },
+			),
+			Entry("but none when the marked node times no entry",
+				[]entry{{name: "A", isIndex: true}, {name: "B"}, {name: "b"}},
+				"B", []entry{{name: "A"}, {name: "b"}}, nil,
+			),
+			Entry("but none when one marked node times all the data",
+				[]entry{{name: "A", isIndex: true}, {name: "a"}},
+				"A", []entry{{name: "a"}}, nil,
+			),
+		)
+
+		It("Should keep both times of a config that a task held", func(
 			ctx SpecContext,
 		) {
 			svc := open(ctx)
-			data := func(name, label string) map[string]any {
-				return map[string]any{
-					"key": name, "name": label,
-					"node_id": node(name), "channel": keys[name],
-				}
-			}
-			in := msgpack.EncodedJSON{"channels": []any{
-				data("A", "Times"), data("a", "Pressure"),
-				data("B", ""), data("b", "Flow"),
-			}}
-			decoded := MustSucceed(svc.Read.Decode(ctx, v2.Version, in))
-			var out msgpack.EncodedJSON
-			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				out, err = decoded.Import(ctx, tx, "Tank farm")
-				return err
-			})).To(Succeed())
-			Expect(out["time"]).To(HaveKeyWithValue("node_id", node("A")))
+			out := MustSucceed(
+				MustSucceed(svc.Read.Decode(ctx, v2.Version, file([]entry{
+					{name: "A", isIndex: true},
+					{name: "a"},
+					{name: "B", isIndex: true},
+					{name: "b"},
+				}))).Normalize(ctx, e.db),
+			)
+			Expect(out).ToNot(HaveKey("time"))
 			Expect(out["channels"]).To(HaveExactElements(
-				SatisfyAll(
-					HaveKeyWithValue("node_id", node("a")),
-					HaveKeyWithValue("disabled", false),
-				),
-				SatisfyAll(
-					HaveKeyWithValue("node_id", node("B")),
-					HaveKeyWithValue("disabled", true),
-				),
-				SatisfyAll(
-					HaveKeyWithValue("node_id", node("b")),
-					HaveKeyWithValue("disabled", true),
-				),
+				HaveKeyWithValue("node_id", node("A")),
+				HaveKeyWithValue("node_id", node("a")),
+				HaveKeyWithValue("node_id", node("B")),
+				HaveKeyWithValue("node_id", node("b")),
 			))
-			var stats []status.Status[any]
-			Expect(e.statuses.NewRetrieve[any]().
-				Entries(&stats).
-				Exec(ctx, e.db)).To(Succeed())
-			Expect(stats).To(ContainElement(SatisfyAll(
-				HaveField("Name", "Tank farm"),
-				HaveField("Variant", status.VariantWarning),
-				HaveField("Message", "Imported a task with some channels disabled"),
-				HaveField("Description", ContainSubstring(
-					`disabled: "`+node("B")+`", "Flow"`,
-				)),
-			)))
 		})
 
 		DescribeTable("Should keep the time source of a v0.62 task",

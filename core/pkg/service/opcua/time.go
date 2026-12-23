@@ -12,6 +12,7 @@ package opcua
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"uuid"
@@ -21,8 +22,10 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -107,6 +110,47 @@ func readIndexMigration() gorp.Migration {
 			return nil
 		},
 	)
+}
+
+// restoreTimeEntry puts the entry that the v3 migration made the time node of c back
+// among its channels, when tx holds the channel of the entry. The channel records then
+// decide the times of c, as readIndexMigration does for stored configs. old is c before
+// that migration.
+func restoreTimeEntry(
+	ctx context.Context,
+	tx gorp.Tx,
+	old msgpack.EncodedJSON,
+	c *ReadConfig,
+) error {
+	if c.Time == nil {
+		return nil
+	}
+	var before struct {
+		Channels []v2.ReadChannel `json:"channels"`
+	}
+	if err := old.Unmarshal(&before); err != nil {
+		return err
+	}
+	at := slices.IndexFunc(before.Channels, func(ch v2.ReadChannel) bool {
+		return ch.IsIndex && !ch.Disabled
+	})
+	if at < 0 {
+		return nil
+	}
+	entry, err := v3.MigrateReadChannel(ctx, before.Channels[at])
+	if err != nil {
+		return err
+	}
+	facts, err := entryFacts(ctx, tx, []readEntry{{channel: entry.Channel}})
+	if err != nil {
+		return err
+	}
+	if _, ok := facts[entry.Channel]; !ok {
+		return nil
+	}
+	c.Time = nil
+	c.Channels = slices.Insert(c.Channels, at, entry)
+	return nil
 }
 
 // reconcileTime gives c the time node of the entry that gives the one time of its read,

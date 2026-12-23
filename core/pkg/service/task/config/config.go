@@ -269,6 +269,19 @@ type ServiceConfig[T any, E entry[T]] struct {
 	//
 	// [OPTIONAL] - nil when no later version added a rule that older entries break.
 	UpgradeEntry func(e E)
+	// MigrateEntry finishes the change of an entry that Decode decoded from a version
+	// older than Ladder.Latest, where the change needs resources read through tx. old
+	// is
+	// the entry before the change, in the shape of a version that Ladder decodes.
+	// Normalize and Import run it before ReconcileEntry.
+	//
+	// [OPTIONAL] - nil when Ladder makes the whole change.
+	MigrateEntry func(
+		ctx context.Context,
+		tx gorp.Tx,
+		old msgpack.EncodedJSON,
+		e E,
+	) error
 	// ReconcileEntry changes a normalized entry, such as to agree with other resources
 	// read through tx, so that a config from an older version or another Core passes
 	// ResolveEntry and ValidateEntry. Normalize runs it at every version. Prepare and
@@ -314,6 +327,7 @@ func (c ServiceConfig[T, E]) Override(other ServiceConfig[T, E]) ServiceConfig[T
 	c.Legacy = override.Nil(c.Legacy, other.Legacy)
 	c.ResolveEntry = override.Nil(c.ResolveEntry, other.ResolveEntry)
 	c.UpgradeEntry = override.Nil(c.UpgradeEntry, other.UpgradeEntry)
+	c.MigrateEntry = override.Nil(c.MigrateEntry, other.MigrateEntry)
 	c.ReconcileEntry = override.Nil(c.ReconcileEntry, other.ReconcileEntry)
 	c.ImportEntry = override.Nil(c.ImportEntry, other.ImportEntry)
 	c.ValidateEntry = override.Nil(c.ValidateEntry, other.ValidateEntry)
@@ -749,6 +763,11 @@ func (s *Service[T, E]) Decode(
 	normalize := func(ctx context.Context, tx gorp.Tx) error {
 		if _, err := s.table.DropDangling(ctx, tx, e); err != nil {
 			return err
+		}
+		if older && s.cfg.MigrateEntry != nil {
+			if err := s.cfg.MigrateEntry(ctx, tx, data, e); err != nil {
+				return err
+			}
 		}
 		if s.cfg.ReconcileEntry != nil {
 			return s.cfg.ReconcileEntry(ctx, tx, e)
