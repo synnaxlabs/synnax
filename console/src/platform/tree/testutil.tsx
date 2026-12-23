@@ -656,6 +656,8 @@ export interface RenderResourceMenuOptions {
   client: Synnax;
   /** The tree items the app provides, which the copy item reads. */
   items?: Tree.Items;
+  /** The session state before the first render, such as a selected Core. */
+  preloadedState?: ConsolePreloadedState;
 }
 
 /**
@@ -664,9 +666,9 @@ export interface RenderResourceMenuOptions {
  */
 export const renderResourceMenu = async (
   menu: ReactElement,
-  { client, items = {} }: RenderResourceMenuOptions,
+  { client, items = {}, preloadedState }: RenderResourceMenuOptions,
 ): Promise<{ store: TestStore }> => {
-  const { wrapper, store } = await createConsoleWrapper({ client });
+  const { wrapper, store } = await createConsoleWrapper({ client, preloadedState });
   await renderSuspended(
     <Tree.Provider items={items}>
       {menu}

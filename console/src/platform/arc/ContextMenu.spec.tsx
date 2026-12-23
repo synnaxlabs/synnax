@@ -22,7 +22,6 @@ import {
 } from "@/platform/task/testutil";
 import { renderResourceMenu } from "@/platform/tree/testutil";
 import { createCore, createCoreState } from "@/session/core/testutil";
-import { createConsoleWrapper, createTestStore, renderSuspended } from "@/testutil";
 
 const client = createTestClient();
 const CORE = createCore("test");
@@ -69,11 +68,10 @@ describe("Arc.ContextMenu", () => {
   it("should copy a link to the Arc", async () => {
     const writeText = stubClipboardWriteText();
     const a = await createArc();
-    const store = await createTestStore({
+    await renderResourceMenu(<Arc.ContextMenu keys={[a.key]} />, {
+      client,
       preloadedState: createCoreState([CORE], CORE.key),
     });
-    const { wrapper } = await createConsoleWrapper({ client, store });
-    await renderSuspended(<Arc.ContextMenu keys={[a.key]} />, { wrapper });
     fireEvent.click(await screen.findByText("Copy link"));
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(
