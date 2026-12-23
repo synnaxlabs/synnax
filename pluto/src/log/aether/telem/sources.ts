@@ -843,7 +843,7 @@ export class StreamMultiChannelLog
       message: "Dropped log samples with no time",
       description:
         "The times of these samples did not arrive. Check that what writes to this " +
-        "channel also writes to its index channel.",
+        "channel also writes their times.",
     });
   }
 
@@ -970,8 +970,8 @@ export class StreamMultiChannelLog
 
 // Returns the older of the oldest sample held and the sample at time.
 const toMeta = (ch: channel.Channel, unwatch: destructor.Destructor): Meta => {
-  // A calculated channel has no index. The Core reads its history at the times that the
-  // samples of its inputs give.
+  // The Core reads the history of a calculated channel at the times that the samples of
+  // its inputs give.
   const stored = ch.calculated || !ch.virtual;
   return {
     name: ch.name,

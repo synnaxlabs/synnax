@@ -1282,6 +1282,135 @@ Board struct {
 				"Series(old)",
 			},
 		),
+		Entry("routes a list of uint12 that becomes uint16 to a hand-written step",
+			"board",
+			`Levels = uint12[]
+
+Board struct {
+	key uuid @key
+	levels Levels
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Levels = uint16[]
+
+Board struct {
+	key uuid @key
+	levels Levels
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Levels = uint16[]
+
+Board struct {
+	key uuid @key
+	levels Levels
+}
+`,
+			true,
+			[]string{"return migrateLevels(ctx, old)"},
+			[]string{"Levels(old)"},
+		),
+		Entry("keys the converted map of a uint12-keyed map by types.Uint12",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Board struct {
+	key uuid @key
+	entries map<uint12, Item>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Board struct {
+	key uuid @key
+	entries map<uint12, Item>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Board struct {
+	key uuid @key
+	entries map<uint12, Item>
+}
+`,
+			true,
+			[]string{
+				"entries := make(map[types.Uint12]Item, len(old.Entries))",
+				`"github.com/synnaxlabs/x/types"`,
+			},
+			[]string{"map[uint16]"},
+		),
+		Entry("imports uuid for the converted map of a uuid-keyed map",
+			"board",
+			`Item struct {
+	name string
+
+	@go marshal
+}
+
+Board struct {
+	key int32 @key
+	entries map<uuid, Item>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+
+	@go marshal
+}
+
+Board struct {
+	key int32 @key
+	entries map<uuid, Item>
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Item struct {
+	name string
+	color string
+}
+
+Board struct {
+	key int32 @key
+	entries map<uuid, Item>
+}
+`,
+			true,
+			[]string{
+				"entries := make(map[uuid.UUID]Item, len(old.Entries))",
+				`"uuid"`,
+			},
+			nil,
+		),
 		Entry("casts each distinct primitive that a map holds",
 			"board",
 			`Code string {}

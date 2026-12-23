@@ -75,8 +75,8 @@ class Receiver {
         /// @brief replies holds, for each message of reader by position, whether it
         /// answers the request.
         std::vector<bool> replies;
-        /// @brief unclaimed is the position in reader of the reply with no identifier,
-        /// prefix, or match rule, or nothing.
+        /// @brief unclaimed is the position in reader of the one reply with no
+        /// identifier, prefix, or match rule, or nothing when it names none or two.
         std::optional<std::size_t> unclaimed;
     };
 
@@ -170,11 +170,11 @@ public:
     /// with no framing holds one message.
     /// @param now is the steady clock that schedules the requests.
     /// @returns CONFIGURATION_ERROR when icds has no ICD that an entry names, a stream
-    /// ICD has no framing, two ICDs frame the bytes differently, a request names two
-    /// replies with no identifier, prefix, or match rule, two or more messages read
-    /// have no rule and no request names one of them as its reply, a request or a start
+    /// ICD has no framing, two ICDs frame the bytes differently, a request or a start
     /// request does not encode, the framing cannot hold one, or an icd::Reader of the
-    /// messages of all entries fails to create.
+    /// messages of all entries fails to create. The reader fails when two or more
+    /// messages read have no identifier, prefix, or match rule, and a request does not
+    /// name each of them as its one reply with no rule.
     static std::pair<Receiver, x::errors::Error> create(
         const std::vector<synnax::bus::ReadEntry> &entries,
         const std::vector<synnax::icd::ICD> &icds,
@@ -184,17 +184,13 @@ public:
         transport::Clock now = std::chrono::steady_clock::now
     );
 
-    /// @brief returns each channel that the receiver writes as a series, as
+    /// @brief returns each channel that the receiver writes, as
     /// icd::Reader::channels does.
     [[nodiscard]] std::vector<synnax::channel::Key> channels() const;
 
-    /// @brief returns the data channels of each time group of the receiver, as
+    /// @brief returns the channels of each time group of the receiver, as
     /// icd::Reader::time_groups does.
     [[nodiscard]] std::vector<std::vector<synnax::channel::Key>> time_groups() const;
-
-    /// @brief returns the index channel of each time group, as icd::Reader::indexes
-    /// does.
-    [[nodiscard]] std::vector<synnax::channel::Key> indexes() const;
 
     /// @brief tells the receiver that the transport reopened. It drops the bytes that
     /// it holds, including frames that no read has decoded yet, and sends each start

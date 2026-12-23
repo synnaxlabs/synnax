@@ -31,24 +31,16 @@ import (
 
 var _ = Describe("Time", func() {
 	var (
-		node  testutil.Node
-		index channel.Channel
-		data  channel.Channel
-		both  channel.Keys
+		node        testutil.Node
+		data, other channel.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node = testutil.NewNode(ctx)
-		index = MustSucceed(node.CreateChannels(ctx, []channel.Channel{{
-			Name:     "time_index",
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		}}))[0]
-		data = MustSucceed(node.CreateChannels(ctx, []channel.Channel{{
-			Name:       "time_data",
-			DataType:   telem.Float32T,
-			LocalIndex: index.LocalKey,
-		}}))[0]
-		both = channel.Keys{index.Key(), data.Key()}
+		chs := MustSucceed(node.CreateChannels(ctx, []channel.Channel{
+			{Name: "time_data", DataType: telem.Float32T},
+			{Name: "time_other", DataType: telem.Float32T},
+		}))
+		data, other = chs[0].Key(), chs[1].Key()
 	})
 
 	// stream opens a streamer on cfg and waits for its open ack.
@@ -72,14 +64,24 @@ var _ = Describe("Time", func() {
 		return req, res
 	}
 
-	// write writes the stamps and the values to index and data through w, each on the
-	// clock of index, as the service writer stamps them.
-	write := func(w *writer.Writer, stamps telem.Series) {
+	// open opens a writer of keys that starts at 10 seconds.
+	open := func(ctx SpecContext, keys ...channel.Key) *writer.Writer {
 		GinkgoHelper()
-		values := telem.NewSeriesV[float32](make([]float32, stamps.Len())...)
-		stamps.Clock, values.Clock = uint32(index.Key()), uint32(index.Key())
-		Expect(w.Write(frame.NewMulti(both, []telem.Series{stamps, values}))).
-			To(BeTrue())
+		return MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
+			Keys:           keys,
+			Start:          10 * telem.SecondTS,
+			ControlSubject: testSubject,
+		}))
+	}
+
+	// write writes a zero to each of keys at each of stamps through w.
+	write := func(w *writer.Writer, stamps telem.Series, keys ...channel.Key) {
+		GinkgoHelper()
+		fr := frame.NewUnary(w.Clocks[keys[0]], stamps)
+		for _, key := range keys {
+			fr = fr.Append(key, telem.MakeSeries(telem.Float32T, int(stamps.Len())))
+		}
+		Expect(w.Write(fr)).To(BeTrue())
 	}
 
 	// receive returns the next frame that res sends.
@@ -90,208 +92,183 @@ var _ = Describe("Time", func() {
 		return r.Frame
 	}
 
-	It("Should send the time of a data channel that the streamer requests alone", func(
+	It("Should send the time of a channel that the streamer requests", func(
 		ctx SpecContext,
 	) {
-		_, res := stream(relay.StreamerConfig{Keys: channel.Keys{data.Key()}})
-		w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           both,
-			Start:          10 * telem.SecondTS,
-			ControlSubject: testSubject,
-		}))
-		write(w, telem.NewSeriesSecondsTSV(10, 11, 12))
+		_, res := stream(relay.StreamerConfig{Keys: channel.Keys{data}})
+		w := open(ctx, data)
+		clock := w.Clocks[data]
+		write(w, telem.NewSeriesSecondsTSV(10, 11, 12), data)
 		fr := receive(res)
-		Expect(fr.KeysSlice()).To(ConsistOf(index.Key(), data.Key()))
-		stamps := fr.Get(index.Key()).Series[0]
-		values := fr.Get(data.Key()).Series[0]
+		Expect(fr.KeysSlice()).To(ConsistOf(clock, data))
+		stamps := fr.Get(clock).Series[0]
+		values := fr.Get(data).Series[0]
 		Expect(stamps.Data).To(Equal(telem.NewSeriesSecondsTSV(10, 11, 12).Data))
-		Expect(stamps.Clock).To(Equal(uint32(index.Key())))
-		Expect(values.Clock).To(Equal(uint32(index.Key())))
+		Expect(stamps.Clock).To(Equal(uint32(clock)))
+		Expect(values.Clock).To(Equal(uint32(clock)))
 		Expect(stamps.AlignmentBounds()).To(Equal(values.AlignmentBounds()))
 	})
 
 	It("Should send no time for an untimed channel", func(ctx SpecContext) {
 		_, res := stream(relay.StreamerConfig{
-			Keys:        channel.Keys{data.Key()},
-			UntimedKeys: channel.Keys{data.Key()},
+			Keys:        channel.Keys{data},
+			UntimedKeys: channel.Keys{data},
 		})
-		w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           both,
-			Start:          10 * telem.SecondTS,
-			ControlSubject: testSubject,
-		}))
-		write(w, telem.NewSeriesSecondsTSV(10, 11))
-		Expect(receive(res).KeysSlice()).To(Equal([]channel.Key{data.Key()}))
+		w := open(ctx, data)
+		write(w, telem.NewSeriesSecondsTSV(10, 11), data)
+		Expect(receive(res).KeysSlice()).To(Equal([]channel.Key{data}))
 	})
 
-	It("Should send the time once when the streamer also requests the index", func(
+	It("Should send the time once beside two channels on one clock", func(
 		ctx SpecContext,
 	) {
-		_, res := stream(relay.StreamerConfig{Keys: both})
-		w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           both,
-			Start:          10 * telem.SecondTS,
-			ControlSubject: testSubject,
-		}))
-		write(w, telem.NewSeriesSecondsTSV(10, 11))
-		Expect(receive(res).KeysSlice()).To(ConsistOf(index.Key(), data.Key()))
+		_, res := stream(relay.StreamerConfig{Keys: channel.Keys{data, other}})
+		w := open(ctx, data, other)
+		write(w, telem.NewSeriesSecondsTSV(10, 11), data, other)
+		Expect(receive(res).KeysSlice()).To(ConsistOf(w.Clocks[data], data, other))
 	})
 
 	It("Should send time once a request clears the untimed keys", func(
 		ctx SpecContext,
 	) {
 		req, res := stream(relay.StreamerConfig{
-			Keys:        channel.Keys{data.Key()},
-			UntimedKeys: channel.Keys{data.Key()},
+			Keys:        channel.Keys{data},
+			UntimedKeys: channel.Keys{data},
 		})
-		req.Inlet() <- relay.Request{Keys: channel.Keys{data.Key()}, AckRequested: true}
+		req.Inlet() <- relay.Request{Keys: channel.Keys{data}, AckRequested: true}
 		var ack relay.Response
 		Eventually(res.Outlet()).Should(Receive(&ack))
 		Expect(ack.Ack).To(BeTrue())
-		w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           both,
-			Start:          10 * telem.SecondTS,
-			ControlSubject: testSubject,
-		}))
-		write(w, telem.NewSeriesSecondsTSV(10, 11))
-		Expect(receive(res).KeysSlice()).To(ConsistOf(index.Key(), data.Key()))
+		w := open(ctx, data)
+		write(w, telem.NewSeriesSecondsTSV(10, 11), data)
+		Expect(receive(res).KeysSlice()).To(ConsistOf(w.Clocks[data], data))
 	})
 
 	It("Should send no time once a request marks the channel untimed", func(
 		ctx SpecContext,
 	) {
-		req, res := stream(relay.StreamerConfig{Keys: channel.Keys{data.Key()}})
+		req, res := stream(relay.StreamerConfig{Keys: channel.Keys{data}})
 		req.Inlet() <- relay.Request{
-			Keys:         channel.Keys{data.Key()},
-			UntimedKeys:  channel.Keys{data.Key()},
+			Keys:         channel.Keys{data},
+			UntimedKeys:  channel.Keys{data},
 			AckRequested: true,
 		}
 		var ack relay.Response
 		Eventually(res.Outlet()).Should(Receive(&ack))
 		Expect(ack.Ack).To(BeTrue())
-		w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           both,
-			Start:          10 * telem.SecondTS,
-			ControlSubject: testSubject,
-		}))
-		write(w, telem.NewSeriesSecondsTSV(10, 11))
-		Expect(receive(res).KeysSlice()).To(Equal([]channel.Key{data.Key()}))
+		w := open(ctx, data)
+		write(w, telem.NewSeriesSecondsTSV(10, 11), data)
+		Expect(receive(res).KeysSlice()).To(Equal([]channel.Key{data}))
 	})
 
 	It("Should never send time with no data beside it", func(ctx SpecContext) {
-		_, res := stream(relay.StreamerConfig{Keys: channel.Keys{data.Key()}})
-		indexOnly := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           channel.Keys{index.Key()},
-			Start:          10 * telem.SecondTS,
-			ControlSubject: testSubject,
-		}))
-		stamps := telem.NewSeriesSecondsTSV(10, 11)
-		stamps.Clock = uint32(index.Key())
-		Expect(indexOnly.Write(frame.NewUnary(index.Key(), stamps))).To(BeTrue())
-		Expect(indexOnly.Close()).To(Succeed())
-		w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           both,
-			Start:          20 * telem.SecondTS,
-			ControlSubject: testSubject,
-		}))
-		write(w, telem.NewSeriesSecondsTSV(20, 21))
+		_, res := stream(relay.StreamerConfig{Keys: channel.Keys{data}})
+		w := open(ctx, data, other)
+		write(w, telem.NewSeriesSecondsTSV(10, 11), other)
+		write(w, telem.NewSeriesSecondsTSV(20, 21), data)
 		fr := receive(res)
-		Expect(fr.KeysSlice()).To(ConsistOf(index.Key(), data.Key()))
-		Expect(fr.Get(index.Key()).Series[0].Data).
-			To(Equal(telem.NewSeriesSecondsTSV(20, 21).Data))
+		Expect(fr.KeysSlice()).To(ConsistOf(w.Clocks[data], data))
+		Expect(fr.Get(w.Clocks[data]).Series).To(ConsistOf(
+			MatchSeriesData(telem.NewSeriesSecondsTSV(20, 21)),
+		))
 	})
 
-	It("Should send the time of a data channel after a control handoff", func(
+	It("Should send the time of a channel after a control handoff", func(
 		ctx SpecContext,
 	) {
-		_, res := stream(relay.StreamerConfig{Keys: channel.Keys{data.Key()}})
-		first := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           both,
-			Start:          10 * telem.SecondTS,
-			Authorities:    []control.Authority{100},
-			ControlSubject: control.Subject{Name: "first", Key: "first"},
-		}))
-		write(first, telem.NewSeriesSecondsTSV(10, 11))
-		Expect(receive(res).KeysSlice()).To(ConsistOf(index.Key(), data.Key()))
-		second := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
-			Keys:           both,
-			Start:          20 * telem.SecondTS,
-			Authorities:    []control.Authority{200},
-			ControlSubject: control.Subject{Name: "second", Key: "second"},
-		}))
-		write(second, telem.NewSeriesSecondsTSV(20, 21))
+		_, res := stream(relay.StreamerConfig{Keys: channel.Keys{data}})
+		openAs := func(
+			name string,
+			start telem.TimeStamp,
+			authority control.Authority,
+		) *writer.Writer {
+			GinkgoHelper()
+			return MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
+				Keys:           channel.Keys{data},
+				Start:          start,
+				Authorities:    []control.Authority{authority},
+				ControlSubject: control.Subject{Name: name, Key: name},
+			}))
+		}
+		first := openAs("first", 10*telem.SecondTS, 100)
+		write(first, telem.NewSeriesSecondsTSV(10, 11), data)
+		Expect(receive(res).KeysSlice()).To(ConsistOf(first.Clocks[data], data))
+		second := openAs("second", 20*telem.SecondTS, 200)
+		Expect(second.Clocks[data]).ToNot(Equal(first.Clocks[data]))
+		write(second, telem.NewSeriesSecondsTSV(20, 21), data)
 		fr := receive(res)
-		Expect(fr.KeysSlice()).To(ConsistOf(index.Key(), data.Key()))
-		Expect(fr.Get(index.Key()).Series[0].Data).
+		Expect(fr.KeysSlice()).To(ConsistOf(second.Clocks[data], data))
+		Expect(fr.Get(second.Clocks[data]).Series[0].Data).
 			To(Equal(telem.NewSeriesSecondsTSV(20, 21).Data))
 	})
 
-	It("Should send the time of a data channel beside a key that storage does not hold",
+	It("Should send the time of a channel beside a key that storage does not hold",
 		func(ctx SpecContext) {
-			unknown := channel.NewKey(data.Key().Lease(), 0xFFFFD)
-			_, res := stream(relay.StreamerConfig{
-				Keys: channel.Keys{unknown, data.Key()},
-			})
-			w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
-				Keys:           both,
-				Start:          10 * telem.SecondTS,
-				ControlSubject: testSubject,
-			}))
-			write(w, telem.NewSeriesSecondsTSV(10, 11))
-			Expect(receive(res).KeysSlice()).To(ConsistOf(index.Key(), data.Key()))
+			unknown := channel.NewKey(data.Lease(), 0xFFFFD)
+			_, res := stream(relay.StreamerConfig{Keys: channel.Keys{unknown, data}})
+			w := open(ctx, data)
+			write(w, telem.NewSeriesSecondsTSV(10, 11), data)
+			Expect(receive(res).KeysSlice()).To(ConsistOf(w.Clocks[data], data))
 		},
 	)
 
 	Describe("Values written before their stamps", func() {
-		// open opens a writer of keys that does not close itself. Its writes are
+		var (
+			// source is the channel whose stamps the values of data take, and sw its
+			// writer, which holds a sample at 9 seconds.
+			source channel.Key
+			sw, dw *writer.Writer
+		)
+		// openSync opens a writer that does not close itself. Its writes are
 		// synchronous, so each one reaches storage before the spec goes on.
-		open := func(ctx SpecContext, keys ...channel.Key) *writer.Writer {
+		openSync := func(ctx SpecContext, cfg writer.Config) *writer.Writer {
 			GinkgoHelper()
-			return MustSucceed(node.Framer.OpenWriter(ctx, writer.Config{
-				Keys:           keys,
-				Start:          10 * telem.SecondTS,
-				ControlSubject: testSubject,
-				Sync:           new(true),
-			}))
+			cfg.ControlSubject, cfg.Sync = testSubject, new(true)
+			return MustSucceed(node.Framer.OpenWriter(ctx, cfg))
 		}
-		// writeValues writes values to data through w with no stamps.
-		writeValues := func(w *writer.Writer, values ...float32) {
+		// open opens the writer of source, then a writer of data at its stamps from 10
+		// seconds on.
+		open := func(ctx SpecContext) {
 			GinkgoHelper()
-			s := telem.NewSeriesV(values...)
-			s.Clock = uint32(index.Key())
-			Expect(w.Write(frame.NewUnary(data.Key(), s))).To(BeTrue())
+			source = other
+			sw = openSync(ctx, writer.Config{
+				Keys:  channel.Keys{source},
+				Start: 9 * telem.SecondTS,
+			})
+			write(sw, telem.NewSeriesSecondsTSV(9), source)
+			MustCommit(sw)
+			dw = openSync(ctx, writer.Config{
+				Keys:   channel.Keys{data},
+				TimeOf: source,
+				Start:  10 * telem.SecondTS,
+			})
 		}
-		// writeStamps writes stamps to index through w.
-		writeStamps := func(w *writer.Writer, stamps ...telem.TimeStamp) {
+		// writeValues writes values to data, which have no stamps yet.
+		writeValues := func(values ...float32) {
 			GinkgoHelper()
-			s := telem.NewSeriesSecondsTSV(stamps...)
-			s.Clock = uint32(index.Key())
-			Expect(w.Write(frame.NewUnary(index.Key(), s))).To(BeTrue())
+			Expect(dw.Write(frame.NewUnary(data, telem.NewSeriesV(values...)))).
+				To(BeTrue())
 		}
-		// read returns the values of data that storage holds in bounds, and their
-		// stamps.
-		read := func(
-			ctx SpecContext,
-			bounds telem.TimeRange,
-		) (values []float32, stamps []telem.TimeStamp) {
+		// read returns the values of data that storage holds from 10 to 15 seconds, and
+		// their stamps.
+		read := func(ctx SpecContext) (values []float32, stamps []telem.TimeStamp) {
 			GinkgoHelper()
 			it := MustSucceed(node.Framer.OpenIterator(ctx, iterator.Config{
-				Keys:   channel.Keys{data.Key()},
-				Bounds: bounds,
+				Keys: channel.Keys{data},
+				Bounds: telem.TimeRange{
+					Start: 10 * telem.SecondTS,
+					End:   15 * telem.SecondTS,
+				},
 			}))
 			for ok := it.SeekFirst() && it.Next(iterator.AutoSpan); ok; ok = it.Next(
 				iterator.AutoSpan,
 			) {
 				fr := it.Value()
-				for _, s := range fr.Get(data.Key()).Series {
-					for i := range s.Len() {
-						values = append(values, s.ValueAt[float32](int(i)))
-					}
+				for _, s := range fr.Get(data).Series {
+					values = append(values, s.Unmarshal[float32]()...)
 				}
-				for _, s := range fr.Get(index.Key()).Series {
-					for i := range s.Len() {
-						stamps = append(stamps, s.ValueAt[telem.TimeStamp](int(i)))
-					}
+				for _, s := range fr.Get(sw.Clocks[source]).Series {
+					stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
 				}
 			}
 			Expect(it.Close()).To(Succeed())
@@ -302,108 +279,76 @@ var _ = Describe("Time", func() {
 		mark := func(ctx SpecContext) {
 			GinkgoHelper()
 			w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
-				Keys:           both,
+				Keys:           channel.Keys{data},
 				Start:          20 * telem.SecondTS,
 				ControlSubject: testSubject,
 			}))
-			stamps := telem.NewSeriesSecondsTSV(20)
-			stamps.Clock = uint32(index.Key())
-			marker := telem.NewSeriesV[float32](markValue)
-			marker.Clock = uint32(index.Key())
-			Expect(w.Write(frame.NewMulti(both, []telem.Series{stamps, marker}))).
-				To(BeTrue())
+			Expect(w.Write(frame.NewMulti(
+				channel.Keys{w.Clocks[data], data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(20),
+					telem.NewSeriesV(markValue),
+				},
+			))).To(BeTrue())
 		}
-		// sentUntilMark returns the values of data that res sends before the value of
-		// mark. Each series of them must name the index as its clock, have an
-		// alignment of the leading domain, and get no stamps from res.
-		sentUntilMark := func(res confluence.Outlet[relay.Response]) []float32 {
+		// sentUntilMark returns the series of data and of the clock of source that res
+		// sends before the value of mark. Each series of data must name that clock.
+		sentUntilMark := func(
+			res confluence.Outlet[relay.Response],
+		) (sent, stamps []telem.Series) {
 			GinkgoHelper()
-			var (
-				sent    []float32
-				early   []telem.AlignmentBounds
-				stamped []telem.AlignmentBounds
-				marked  bool
-			)
-			for !marked {
+			clock := sw.Clocks[source]
+			for {
 				fr := receive(res)
-				for _, s := range fr.Get(index.Key()).Series {
-					stamped = append(stamped, s.AlignmentBounds())
+				values := fr.Get(data).Series
+				if len(values) == 1 && values[0].Len() == 1 &&
+					values[0].ValueAt[float32](0) == markValue {
+					return sent, stamps
 				}
-				for _, s := range fr.Get(data.Key()).Series {
-					Expect(s.Clock).To(Equal(uint32(index.Key())))
-					if s.Len() == 1 && s.ValueAt[float32](0) == markValue {
-						marked = true
-						continue
-					}
-					Expect(s.Alignment.DomainIndex()).
-						To(BeNumerically(">=", telem.LeadingDomain))
-					early = append(early, s.AlignmentBounds())
-					for i := range s.Len() {
-						sent = append(sent, s.ValueAt[float32](int(i)))
-					}
+				for _, s := range values {
+					Expect(s.Clock).To(Equal(uint32(clock)))
 				}
+				sent = append(sent, values...)
+				stamps = append(stamps, fr.Get(clock).Series...)
 			}
-			for _, e := range early {
-				for _, st := range stamped {
-					Expect(st.Lower < e.Upper && st.Upper > e.Lower).To(
-						BeFalse(),
-						"stamps at %v cover values at %v",
-						st,
-						e,
-					)
-				}
-			}
-			return sent
 		}
+		later := telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14)
 
-		It("Should send each value once, and store each value at its stamp", func(
-			ctx SpecContext,
-		) {
-			_, res := stream(relay.StreamerConfig{Keys: channel.Keys{data.Key()}})
-			dw := open(ctx, data.Key())
-			writeValues(dw, 1, 2, 3, 4, 5)
-			iw := open(ctx, index.Key())
-			writeStamps(iw, 10, 11, 12, 13, 14)
-			_, authorized := MustSucceed2(iw.Commit())
-			Expect(authorized).To(BeTrue())
-			_, authorized = MustSucceed2(dw.Commit())
-			Expect(authorized).To(BeTrue())
+		It("Should send each value and each later stamp once, and store each value at "+
+			"its stamp", func(ctx SpecContext) {
+			_, res := stream(relay.StreamerConfig{Keys: channel.Keys{data}})
+			open(ctx)
+			writeValues(1, 2, 3, 4, 5)
+			write(sw, later.DeepCopy(), source)
+			MustCommit(sw)
+			MustCommit(dw)
 			Expect(dw.Close()).To(Succeed())
-			Expect(iw.Close()).To(Succeed())
+			Expect(sw.Close()).To(Succeed())
 			mark(ctx)
-			Expect(sentUntilMark(res)).To(Equal([]float32{1, 2, 3, 4, 5}))
-			values, stored := read(ctx, telem.TimeRange{
-				Start: 10 * telem.SecondTS,
-				End:   15 * telem.SecondTS,
-			})
+			sent, stamps := sentUntilMark(res)
+			Expect(sent).To(ConsistOf(MatchSeriesDataV[float32](1, 2, 3, 4, 5)))
+			Expect(stamps).To(ConsistOf(MatchSeriesData(later)))
+			Expect(stamps[0].AlignmentBounds()).To(Equal(sent[0].AlignmentBounds()))
+			values, stored := read(ctx)
 			Expect(values).To(Equal([]float32{1, 2, 3, 4, 5}))
-			Expect(stored).To(Equal([]telem.TimeStamp{
-				10 * telem.SecondTS,
-				11 * telem.SecondTS,
-				12 * telem.SecondTS,
-				13 * telem.SecondTS,
-				14 * telem.SecondTS,
-			}))
+			Expect(stored).To(Equal(later.Unmarshal[telem.TimeStamp]()))
 		})
 
-		It("Should return the count of the values on Close when the data writer "+
-			"closes before their stamps", func(ctx SpecContext) {
-			_, res := stream(relay.StreamerConfig{Keys: channel.Keys{data.Key()}})
-			dw := open(ctx, data.Key())
-			writeValues(dw, 1, 2, 3, 4, 5)
+		It("Should return the count of the values on Close when their writer closes "+
+			"before their stamps", func(ctx SpecContext) {
+			_, res := stream(relay.StreamerConfig{Keys: channel.Keys{data}})
+			open(ctx)
+			writeValues(1, 2, 3, 4, 5)
 			Expect(dw.Close()).To(SatisfyAll(
 				MatchError(cesium.ErrSamplesDropped),
 				MatchError(ContainSubstring("count 5")),
 			))
-			iw := open(ctx, index.Key())
-			writeStamps(iw, 10, 11, 12, 13, 14)
-			Expect(iw.Close()).To(Succeed())
+			write(sw, later.DeepCopy(), source)
+			Expect(sw.Close()).To(Succeed())
 			mark(ctx)
-			sentUntilMark(res)
-			Expect(read(ctx, telem.TimeRange{
-				Start: 10 * telem.SecondTS,
-				End:   15 * telem.SecondTS,
-			})).To(BeEmpty())
+			sent, _ := sentUntilMark(res)
+			Expect(sent).To(ConsistOf(MatchSeriesDataV[float32](1, 2, 3, 4, 5)))
+			Expect(read(ctx)).To(BeEmpty())
 		})
 	})
 

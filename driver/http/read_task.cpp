@@ -51,8 +51,6 @@ std::pair<ReadRequest, x::errors::Error> read_request(
     auto [req, req_err] = request_config(msg, bindings);
     if (req_err) return {ReadRequest{}, req_err};
     ReadRequest out{.config = std::move(req.config)};
-    // Every poll sends the same request.
-    out.config.idempotent = true;
     if (out.config.request_content_type.empty())
         return {std::move(out), x::errors::NIL};
     const auto name = out.config.name();
@@ -161,9 +159,7 @@ std::pair<Endpoints, x::errors::Error> build_endpoints(
             groups
         );
         if (err) return {Endpoints{}, err.wrap(name)};
-        auto keys = reader.channels();
-        std::ranges::copy(reader.indexes(), std::back_inserter(keys));
-        for (const auto key: keys) {
+        for (const auto key: reader.channels()) {
             const auto [other, claimed] = writers.try_emplace(key, name);
             if (!claimed)
                 return refuse(
@@ -191,10 +187,8 @@ ReadTaskSource::ReadTaskSource(
     endpoints(std::move(endpoints)),
     sample_clock(this->cfg.rate),
     stalled_warning_delay(stalled_warning_delay) {
-    for (const auto &reader: this->endpoints.readers)
-        std::ranges::copy(reader.channels(), std::back_inserter(this->keys));
     for (const auto &reader: this->endpoints.readers) {
-        std::ranges::copy(reader.indexes(), std::back_inserter(this->keys));
+        std::ranges::copy(reader.channels(), std::back_inserter(this->keys));
         std::ranges::move(reader.time_groups(), std::back_inserter(this->time_groups));
     }
 }

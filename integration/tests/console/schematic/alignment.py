@@ -29,6 +29,7 @@ from console.schematic.symbol import (
     box_right,
     box_top,
 )
+from framework.utils import create_channel
 from x.spatial import AngularDirection
 
 CHANNEL_NAME = "alignment_command_channel"
@@ -315,11 +316,7 @@ class Alignment(ConsoleCase):
 
     def setup(self) -> None:
         super().setup()
-        self.client.channels.create(
-            name=CHANNEL_NAME,
-            data_type=sy.DataType.FLOAT64,
-            retrieve_if_name_exists=True,
-        )
+        create_channel(self.client, CHANNEL_NAME, data_type=sy.DataType.FLOAT64)
 
     def run(self) -> None:
         console = self.console

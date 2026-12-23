@@ -438,22 +438,15 @@ describe("DigitalWrite stored channels", () => {
     unmount();
   };
 
-  it("should keep channels on an index and give a new line ones with no index", async () => {
+  it("should keep its channels and give a new line new ones", async () => {
     const dev = await createNIDevice(client);
-    const index = await client.channels.create({
-      name: uniqueName("old_time"),
-      dataType: "timestamp",
-      isIndex: true,
-    });
     const command = await client.channels.create({
       name: uniqueName("do_cmd"),
       dataType: "uint8",
-      index: index.key,
     });
     const state = await client.channels.create({
       name: uniqueName("do_state"),
       dataType: "uint8",
-      index: index.key,
     });
     await client.ni.devices.dispatch(
       dev.key,
@@ -466,8 +459,8 @@ describe("DigitalWrite stored channels", () => {
     const [kept, added] = channels;
     expect(kept.cmdChannel).toBe(command.key);
     expect(kept.stateChannel).toBe(state.key);
-    const made = await client.channels.retrieve([added.cmdChannel, added.stateChannel]);
-    expect(made.map((ch) => ch.index)).toEqual([0, 0]);
+    const made = [added.cmdChannel, added.stateChannel];
+    expect(new Set([0, command.key, state.key, ...made]).size).toBe(5);
   });
 
   it("should refuse a second device with the same identifier", async () => {

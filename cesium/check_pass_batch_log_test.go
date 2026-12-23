@@ -79,10 +79,11 @@ var _ = Describe("Check pass with many cuts in a segment, on the pointer log", f
 		entries int,
 		opts ...cesium.Option,
 	) {
-		// A cut takes out the middle sample of each group of three.
+		// A cut takes out the middle sample of each group of three. No stamp falls at
+		// the start of the second data pointer, so each sample keeps its stamp.
 		const n = 1500
 		root := fallenRoot{
-			index: 1, data: 2, stamps: make([]int64, 3*n), first: 3 * n / 2,
+			index: 1, data: 2, stamps: make([]int64, 3*n), first: 3*n/2 + 2,
 		}
 		var values []int32
 		for i := range root.stamps {
@@ -296,10 +297,11 @@ var _ = Describe("Check pass with many cuts in a segment, on the pointer log", f
 	It("Should cut the spans that a crash between two entries left, after a reopen",
 		func(ctx SpecContext) {
 			// A cut takes out the middle sample of each group of three, and an entry
-			// holds 1,365 cuts of the two keys.
+			// holds 1,365 cuts of the two keys. No stamp falls at the start of the
+			// second data pointer, so each sample keeps its stamp.
 			const n = 1500
 			root := fallenRoot{
-				index: 1, data: 2, stamps: make([]int64, 3*n), first: 3 * n / 2,
+				index: 1, data: 2, stamps: make([]int64, 3*n), first: 3*n/2 + 2,
 			}
 			var values []int32
 			for i := range root.stamps {

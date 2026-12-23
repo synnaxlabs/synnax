@@ -10512,8 +10512,7 @@ var _ = Describe("Sequence", func() {
     start_cmd == 1 => main()`, resolver,
 				channels.Digest{Key: startCmd, DataType: telem.Uint8T},
 				channels.Digest{Key: goCmd, DataType: telem.Uint8T},
-				channels.Digest{Key: ptIdx, DataType: telem.TimestampT},
-				channels.Digest{Key: pt, DataType: telem.Float32T, Index: ptIdx},
+				channels.Digest{Key: pt, DataType: telem.Float32T},
 				channels.Digest{Key: ptSeen, DataType: telem.Float32T},
 			)
 		}

@@ -35,28 +35,28 @@ func (overlapError) Is(target error) bool {
 	return target == state.ErrWriteConflict || target == validate.ErrValidation
 }
 
-// unstampedError is an ErrSamplesDropped. A new one holds its index channel as a
-// ChannelError in index, after msg, so the Core names the index as it names the
-// channel. A decoded one holds the whole message in msg.
+// unstampedError is an ErrSamplesDropped. A new one holds the channel that times the
+// samples as a ChannelError in from, after msg, so the Core names it as it names the
+// channel of the samples. A decoded one holds the whole message in msg.
 type unstampedError struct {
-	msg   string
-	index error
+	msg  string
+	from error
 }
 
 func (e unstampedError) Error() string {
-	if e.index == nil {
+	if e.from == nil {
 		return e.msg
 	}
-	return e.msg + e.index.Error()
+	return e.msg + e.from.Error()
 }
 
-func (e unstampedError) Unwrap() error { return e.index }
+func (e unstampedError) Unwrap() error { return e.from }
 
 // LateError is the refusal, by a writer with WriterConfig.SkipsLate, of a write with a
 // stamp that is not after the one before it, or whose time holds stored samples. The
 // write stored nothing, and the writer stays open.
 type LateError struct {
-	// Clock is the clock of the refused samples.
+	// Clock is the clock of the refused samples, as Writer.Clocks returns it.
 	Clock ChannelKey
 	// Stamp is the first stamp that does not fit, and Last the one that it had to come
 	// after.
@@ -64,12 +64,13 @@ type LateError struct {
 	cause       error
 }
 
+// newLate returns the LateError of clock with the text of cause.
 func newLate(clock ChannelKey, stamp, last telem.TimeStamp, cause error) error {
 	return LateError{
 		Clock: clock,
 		Stamp: stamp,
 		Last:  last,
-		cause: channel.Wrap(clock, cause),
+		cause: cause,
 	}
 }
 
@@ -78,11 +79,12 @@ func (e LateError) Error() string { return e.cause.Error() }
 func (e LateError) Unwrap() error { return e.cause }
 
 // newUnstamped returns an ErrSamplesDropped of key for n samples, which msg names, with
-// no timestamps in the index channel of key. todo says what the caller must do first.
-func newUnstamped(key, index ChannelKey, msg string, n uint32, todo string) error {
+// no timestamps from the channel from. todo says what the caller must do first with the
+// samples of from.
+func newUnstamped(key, from ChannelKey, msg string, n uint32, todo string) error {
 	return channel.Wrap(key, unstampedError{
-		msg:   "count " + strconv.FormatUint(uint64(n), 10) + ": " + msg + " in index ",
-		index: channel.Wrap(index, errors.New(todo)),
+		msg:  "count " + strconv.FormatUint(uint64(n), 10) + ": " + msg + " from ",
+		from: channel.Wrap(from, errors.New(todo)),
 	})
 }
 

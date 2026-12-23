@@ -1688,15 +1688,9 @@ var _ = Describe("Channel heals across starts", func() {
 				Entry(&dead).
 				Exec(ctx, n.DB)).To(Succeed())
 			proj := project.Project{Name: "Metrics"}
-			var value schematic.ReadoutNodeConfig
-			value.SetDefaults()
-			value.Channel = dead.Key()
 			sch := schematic.Schematic{
-				Name: "host",
-				Nodes: []schematic.Node{{
-					Key:    "value",
-					Config: schematic.NodeConfig{Variant: value},
-				}},
+				Name:  "host",
+				Nodes: []schematic.Node{readoutNode(dead.Key())},
 			}
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				if err := first.Project.NewWriter(tx).Create(ctx, &proj); err != nil {

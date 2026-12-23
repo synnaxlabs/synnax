@@ -42,19 +42,13 @@
 #include "driver/task/task.h"
 
 namespace driver::bus::testutil {
-/// @returns a channel of dt with key that index indexes. The channel is virtual when
-/// it has no index and is not one.
-inline synnax::channel::Channel channel(
-    const synnax::channel::Key key,
-    const x::telem::DataType &dt,
-    const synnax::channel::Key index
-) {
+/// @returns a virtual channel of dt with key.
+inline synnax::channel::Channel
+channel(const synnax::channel::Key key, const x::telem::DataType &dt) {
     synnax::channel::Channel ch;
     ch.key = key;
     ch.data_type = dt;
-    ch.index = index;
-    ch.is_index = dt == x::telem::TIMESTAMP_T;
-    ch.is_virtual = index == 0 && !ch.is_index;
+    ch.is_virtual = true;
     return ch;
 }
 
@@ -230,8 +224,8 @@ struct Lines {
     }
 };
 
-/// @returns a read task named name that reads entry on ic into float64 channel 2, on
-/// index channel 1, from device, which acquire opens, and writes the frames to writes.
+/// @returns a read task named name that reads entry on ic into the stored float64
+/// channel 2 from device, which acquire opens, and writes the frames to writes.
 /// @param claims holds the claim of the task on device.
 /// @param datagram is true when each read of the device holds whole messages.
 inline std::unique_ptr<common::ReadTask> read_task(
@@ -245,9 +239,10 @@ inline std::unique_ptr<common::ReadTask> read_task(
     const bool datagram,
     const std::shared_ptr<pipeline::testutil::WriterFactory> &writes
 ) {
+    auto stored = channel(2, x::telem::FLOAT64_T);
+    stored.is_virtual = false;
     const std::map<synnax::channel::Key, synnax::channel::Channel> channels{
-        {1, channel(1, x::telem::TIMESTAMP_T, 1)},
-        {2, channel(2, x::telem::FLOAT64_T, 1)},
+        {stored.key, stored},
     };
     auto receiver = ASSERT_NIL_P(
         Receiver::create({entry}, {ic}, channels, {}, datagram)
@@ -263,7 +258,7 @@ inline std::unique_ptr<common::ReadTask> read_task(
             std::move(acquire),
             ASSERT_NIL_P(claims.claim(device, t)),
             std::move(receiver),
-            std::vector{channels.at(2)},
+            std::vector{stored},
             true
         ),
         writes
@@ -290,7 +285,7 @@ inline std::unique_ptr<common::WriteTask> setpoint_task(
         Sender::create(
             {write_target(ic, v, 2)},
             {ic},
-            {{2, channel(2, x::telem::FLOAT64_T, 0)}},
+            {{2, channel(2, x::telem::FLOAT64_T)}},
             {},
             datagram
         )
@@ -302,7 +297,7 @@ inline std::unique_ptr<common::WriteTask> setpoint_task(
         name,
         std::move(acquire),
         std::move(sender),
-        channel(2, x::telem::FLOAT64_T, 0),
+        channel(2, x::telem::FLOAT64_T),
         std::move(commands)
     );
 }

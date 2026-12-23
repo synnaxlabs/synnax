@@ -35,6 +35,7 @@ from reruns import Reruns
 from scaler import SCALER_CMD, Scaler
 from subscription import Subscription
 from test_jobs import Held, Responses, runs
+from test_scaler import scaler as create_scaler
 from test_seats import CLAUDE, CLAUDE_2, Instances, seat, seats
 from webhook import Webhook
 
@@ -44,18 +45,7 @@ class TestWaitForCmds:
 
     def test_should_read_switches_when_no_time_remains(self, client: Client) -> None:
         channels = Channels(client=client, enabled=False)
-        scaler = Scaler(
-            client=client,
-            cooldown=sy.TimeSpan(0),
-            boot_grace=sy.TimeSpan(0),
-            log=Log(client=client, channels=channels, channel="log"),
-            gate=Gate(
-                client=client,
-                channels=channels,
-                log=Log(client=client, channels=channels, channel="gh_log"),
-            ),
-            github=github(Server(Clock())),
-        )
+        scaler = create_scaler(client)
         beat = Heartbeat(
             client=client,
             channels=channels,

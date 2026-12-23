@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
@@ -177,4 +178,33 @@ func (u pickUpgrade) primary(
 		Entry(&c).
 		Exec(ctx, u.db)).To(Succeed())
 	return c.Primary
+}
+
+// storeV062 stores one float32 sample of data at each of stamps as a v0.62 Core did, on
+// the clock of its index.
+func storeV062(
+	ctx context.Context,
+	db *cesium.DB,
+	index channel.Key,
+	data channel.Key,
+	stamps []telem.TimeStamp,
+) {
+	GinkgoHelper()
+	clock, key := uint32(index), uint32(data)
+	keys := []cesium.ChannelKey{clock, key}
+	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+		Channels: keys,
+		Types: map[cesium.ChannelKey]telem.DataType{
+			clock: telem.TimestampT,
+			key:   telem.Float32T,
+		},
+		Clock: clock,
+		Start: stamps[0],
+	}))
+	MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+		telem.NewSeries(stamps),
+		telem.MakeSeries(telem.Float32T, len(stamps)),
+	}), nil))
+	MustSucceed2(w.Commit(ctx, nil))
+	Expect(w.Close(ctx)).To(Succeed())
 }

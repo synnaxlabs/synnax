@@ -3162,16 +3162,12 @@ describe("MQTT Write form", () => {
       });
       const dev = await createBroker(client);
       const name = `${dev.name}_plant_valve_set_count_cmd`;
-      const index = await client.channels.create({
-        name: `${name}_time`,
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      const old = await client.channels.create({
-        name,
-        dataType: "int64",
-        index: index.key,
-      });
+      const [old] = await client.channels.create([
+        {
+          name,
+          dataType: "int64",
+        },
+      ]);
       // Configure stores each command channel that it gives a field.
       await client.mqtt.brokers.dispatch(
         dev.key,

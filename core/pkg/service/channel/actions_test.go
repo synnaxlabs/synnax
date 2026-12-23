@@ -80,11 +80,11 @@ var _ = Describe("Actions", Ordered, func() {
 			channel.SetPayload{Path: []string{path}, Value: value},
 		)
 	}
-	index := channel.Channel{DataType: telem.TimestampT, IsIndex: true}
+	stored := channel.Channel{DataType: telem.Float32T}
 	virtual := channel.Channel{DataType: telem.Float64T, Virtual: true}
 
 	It("Should attach a create that holds the stored channel", func(ctx SpecContext) {
-		ch := create(ctx, index)
+		ch := create(ctx, stored)
 		frames := rec.Snapshot()
 		Expect(frames).To(HaveLen(1))
 		Expect(frames[0].Key).To(Equal(ch.Key()))
@@ -138,11 +138,7 @@ var _ = Describe("Actions", Ordered, func() {
 	It("Should change the data type of a channel that stores its samples", func(
 		ctx SpecContext,
 	) {
-		idx := create(ctx, index)
-		ch := create(ctx, channel.Channel{
-			DataType:   telem.Float32T,
-			LocalIndex: idx.LocalKey,
-		})
+		ch := create(ctx, stored)
 		act := set("data_type", "float64")
 		Expect(apply(ctx, ch.Key(), act)).To(BeEmpty())
 		Expect(retrieve(ctx, ch.Key()).DataType).To(Equal(telem.Float64T))
@@ -186,11 +182,7 @@ var _ = Describe("Actions", Ordered, func() {
 		}, "double", `unknown data type "double"`),
 		Entry("to video, when stored", func(ctx context.Context) channel.Channel {
 			GinkgoHelper()
-			idx := create(ctx, index)
-			return create(ctx, channel.Channel{
-				DataType:   telem.BytesT,
-				LocalIndex: idx.LocalKey,
-			})
+			return create(ctx, channel.Channel{DataType: telem.BytesT})
 		}, "video", "a video channel must be virtual"),
 	)
 
@@ -203,7 +195,7 @@ var _ = Describe("Actions", Ordered, func() {
 	})
 
 	It("Should rename the channel and attach the rename", func(ctx SpecContext) {
-		ch := create(ctx, index)
+		ch := create(ctx, stored)
 		name := UniqueChannelName()
 		rename := channel.NewRenameAction(channel.RenamePayload{Name: name})
 		Expect(apply(ctx, ch.Key(), rename)).To(BeEmpty())
@@ -214,7 +206,7 @@ var _ = Describe("Actions", Ordered, func() {
 	})
 
 	It("Should attach a rename for each renamed channel", func(ctx SpecContext) {
-		ch := create(ctx, index)
+		ch := create(ctx, stored)
 		name := UniqueChannelName()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Rename(ctx, ch.Key(), name, false)
@@ -226,7 +218,7 @@ var _ = Describe("Actions", Ordered, func() {
 	})
 
 	It("Should attach a set of the group for each channel", func(ctx SpecContext) {
-		ch := create(ctx, index)
+		ch := create(ctx, stored)
 		g := group.Group{Name: "Channels", Scope: "channel"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return groupSvc.NewWriter(tx).Create(ctx, &g)
@@ -246,13 +238,12 @@ var _ = Describe("Actions", Ordered, func() {
 		path string,
 		value any,
 	) {
-		ch := create(ctx, index)
+		ch := create(ctx, stored)
 		Expect(apply(ctx, ch.Key(), set(path, value))).
 			Error().To(MatchError(validate.ErrValidation))
 		Expect(retrieve(ctx, ch.Key())).To(Equal(ch))
 	},
 		Entry("name", "name", "renamed"),
-		Entry("data_type", "data_type", "float64"),
 		Entry("is_index", "is_index", false),
 		Entry("virtual", "virtual", true),
 		Entry("expression", "expression", "return 1"),
@@ -263,7 +254,7 @@ var _ = Describe("Actions", Ordered, func() {
 		ctx SpecContext,
 		act channel.Action,
 	) {
-		ch := create(ctx, index)
+		ch := create(ctx, stored)
 		recorded := len(rec.Snapshot())
 		Expect(apply(ctx, ch.Key(), act)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
@@ -317,7 +308,7 @@ var _ = Describe("Actions", Ordered, func() {
 	)
 
 	It("Should reject a create", func(ctx SpecContext) {
-		ch := create(ctx, index)
+		ch := create(ctx, stored)
 		Expect(apply(
 			ctx,
 			ch.Key(),

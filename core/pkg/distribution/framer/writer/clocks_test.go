@@ -26,56 +26,59 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// createGroup creates n stored int64 channels of db.
+func createGroup(ctx context.Context, db *testDB, n int) channel.Keys {
+	GinkgoHelper()
+	keys := make(channel.Keys, n)
+	for i := range keys {
+		keys[i] = channel.Key(db.createStored(ctx, telem.Int64T))
+	}
+	return keys
+}
+
+// openGroups opens a writer of groups as controlConfig configures it, and closes it
+// after the spec.
+func openGroups(
+	ctx context.Context,
+	db *testDB,
+	name string,
+	auth control.Authority,
+	groups ...channel.Keys,
+) *writer.Writer {
+	GinkgoHelper()
+	cfg := controlConfig(name, auth, slices.Concat(groups...)...)
+	cfg.TimeGroups = groups
+	w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
+	DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+	return w
+}
+
 var _ = Describe("Clocks of many channels", func() {
 	const dataCount = 12
 	var (
 		db *testDB
-		// clockA is an index and dataCount data channels of it, the index first.
-		clockA channel.Keys
-		// clockB is an index and one data channel of it.
-		clockB channel.Keys
+		// clockA holds dataCount channels, and clockB one. Each is one time group.
+		clockA, clockB channel.Keys
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenLogDBOnFS(ctx, fs.NewMem())
-		newClock := func(data int) channel.Keys {
-			GinkgoHelper()
-			idx := channel.Key(GenerateChannelKey())
-			Expect(db.CreateChannel(ctx, indexChannel(idx))).To(Succeed())
-			keys := make(channel.Keys, 0, 1+data)
-			keys = append(keys, idx)
-			for range data {
-				key := channel.Key(GenerateChannelKey())
-				Expect(db.CreateChannel(ctx, dataChannel(key, idx))).To(Succeed())
-				keys = append(keys, key)
-			}
-			return keys
-		}
-		clockA, clockB = newClock(dataCount), newClock(1)
+		clockA, clockB = createGroup(ctx, db, dataCount), createGroup(ctx, db, 1)
 	})
-	open := func(
-		ctx SpecContext,
-		name string,
-		keys channel.Keys,
-		auth control.Authority,
-	) *writer.Writer {
-		GinkgoHelper()
-		w := MustSucceed(
-			db.svc.Open(context.WithoutCancel(ctx), controlConfig(name, auth, keys...)),
-		)
-		DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-		return w
-	}
-	// frameOf returns a frame with the stamp s on the index of each clock and the value
-	// s on each of its data channels.
-	frameOf := func(s telem.TimeStamp, clocks ...channel.Keys) frame.Frame {
+	// frameOf returns a frame with the stamp s on the clock of each group of w and the
+	// value s on each of its channels.
+	frameOf := func(
+		w *writer.Writer,
+		s telem.TimeStamp,
+		groups ...channel.Keys,
+	) frame.Frame {
 		var (
 			keys   channel.Keys
 			series []telem.Series
 		)
-		for _, c := range clocks {
-			keys = append(keys, c...)
+		for _, group := range groups {
+			keys = append(append(keys, w.Clocks[group[0]]), group...)
 			series = append(series, telem.NewSeriesSecondsTSV(s))
-			for range c[1:] {
+			for range group {
 				series = append(series, telem.NewSeriesV(int64(s)))
 			}
 		}
@@ -96,8 +99,8 @@ var _ = Describe("Clocks of many channels", func() {
 	It("Should commit a write that holds each channel of a large clock", func(
 		ctx SpecContext,
 	) {
-		w := open(ctx, "w", append(clockA, clockB...), control.AuthorityAbsolute)
-		Expect(w.Write(frameOf(10, clockA, clockB))).To(BeTrue())
+		w := openGroups(ctx, db, "w", control.AuthorityAbsolute, clockA, clockB)
+		Expect(w.Write(frameOf(w, 10, clockA, clockB))).To(BeTrue())
 		Expect(commit(w)).To(BeTrue())
 		for _, key := range append(clockA, clockB...) {
 			Expect(stored(ctx, key)).To(Equal(int64(1)))
@@ -106,13 +109,13 @@ var _ = Describe("Clocks of many channels", func() {
 
 	It("Should commit a write that holds the channels of a large clock last and in "+
 		"reverse", func(ctx SpecContext) {
-		w := open(ctx, "w", append(clockA, clockB...), control.AuthorityAbsolute)
-		fr := frameOf(10, clockA)
+		w := openGroups(ctx, db, "w", control.AuthorityAbsolute, clockA, clockB)
+		fr := frameOf(w, 10, clockA)
 		keys := slices.Clone(fr.KeysSlice())
 		series := slices.Clone(fr.SeriesSlice())
 		slices.Reverse(keys)
 		slices.Reverse(series)
-		b := frameOf(10, clockB)
+		b := frameOf(w, 10, clockB)
 		fr = frame.NewMulti(
 			append(b.KeysSlice(), keys...),
 			append(b.SeriesSlice(), series...),
@@ -127,17 +130,17 @@ var _ = Describe("Clocks of many channels", func() {
 	It("Should commit a write that holds no channel of a large clock", func(
 		ctx SpecContext,
 	) {
-		w := open(ctx, "w", append(clockA, clockB...), control.AuthorityAbsolute)
-		Expect(w.Write(frameOf(10, clockB))).To(BeTrue())
+		w := openGroups(ctx, db, "w", control.AuthorityAbsolute, clockA, clockB)
+		Expect(w.Write(frameOf(w, 10, clockB))).To(BeTrue())
 		Expect(commit(w)).To(BeTrue())
-		Expect(stored(ctx, clockB[1])).To(Equal(int64(1)))
+		Expect(stored(ctx, clockB[0])).To(Equal(int64(1)))
 		for _, key := range clockA {
 			Expect(stored(ctx, key)).To(BeZero())
 		}
 	})
 
 	It("Should accept an empty write to a large clock", func(ctx SpecContext) {
-		w := open(ctx, "w", clockA, control.AuthorityAbsolute)
+		w := openGroups(ctx, db, "w", control.AuthorityAbsolute, clockA)
 		Expect(w.Write(frame.Frame{})).To(BeTrue())
 		Expect(commit(w)).To(BeTrue())
 		for _, key := range clockA {
@@ -148,10 +151,10 @@ var _ = Describe("Clocks of many channels", func() {
 	It("Should refuse a write of a large clock that another session controls", func(
 		ctx SpecContext,
 	) {
-		holder := open(ctx, "holder", clockA, 200)
-		low := open(ctx, "low", clockA, 100)
-		Expect(low.Write(frameOf(10, clockA))).To(BeFalse())
-		Expect(holder.Write(frameOf(11, clockA))).To(BeTrue())
+		holder := openGroups(ctx, db, "holder", 200, clockA)
+		low := openGroups(ctx, db, "low", 100, clockA)
+		Expect(low.Write(frameOf(low, 10, clockA))).To(BeFalse())
+		Expect(holder.Write(frameOf(holder, 11, clockA))).To(BeTrue())
 		Expect(commit(holder)).To(BeTrue())
 		for _, key := range clockA {
 			Expect(stored(ctx, key)).To(Equal(int64(1)))
@@ -172,8 +175,8 @@ var _ = Describe("Clocks of many channels", func() {
 			Start:          10 * telem.SecondTS,
 			Authorities:    auths,
 		}))
-		low := open(ctx, "low", clockA, 100)
-		Expect(low.Write(frameOf(10, clockA))).To(BeFalse())
+		low := openGroups(ctx, db, "low", 100, clockA)
+		Expect(low.Write(frameOf(low, 10, clockA))).To(BeFalse())
 		commit(low)
 		Expect(holder.Close()).To(Succeed())
 		for _, key := range clockA[:len(clockA)-1] {
@@ -190,52 +193,23 @@ var _ = Describe("Relayed frames of several clocks", func() {
 			clockA channel.Keys
 			clockB channel.Keys
 			// clockC has more channels than a masked frame holds, so a writer that
-			// leaves out its series returns a compacted frame.
+			// leaves out its series returns a compacted frame. Each is a time group.
 			clockC channel.Keys
 		)
 		BeforeEach(func(ctx SpecContext) {
 			db = openTestDB(ctx, fs.NewMem())
-			newClock := func(data int) channel.Keys {
-				GinkgoHelper()
-				idx := channel.Key(GenerateChannelKey())
-				Expect(db.CreateChannel(ctx, indexChannel(idx))).To(Succeed())
-				keys := make(channel.Keys, 0, 1+data)
-				keys = append(keys, idx)
-				for range data {
-					key := channel.Key(GenerateChannelKey())
-					Expect(db.CreateChannel(ctx, dataChannel(key, idx))).
-						To(Succeed())
-					keys = append(keys, key)
-				}
-				return keys
-			}
-			clockA, clockB, clockC = newClock(2), newClock(2), newClock(130)
+			clockA = createGroup(ctx, db, 2)
+			clockB = createGroup(ctx, db, 2)
+			clockC = createGroup(ctx, db, 130)
 		})
-		open := func(
-			ctx SpecContext,
-			name string,
-			keys channel.Keys,
-			auth control.Authority,
-		) *writer.Writer {
-			GinkgoHelper()
-			w := MustSucceed(
-				db.svc.Open(
-					context.WithoutCancel(ctx),
-					controlConfig(name, auth, keys...),
-				),
-			)
-			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-			return w
-		}
 		// interleaved returns a frame at second 10 whose keys alternate between the
-		// clocks, with the value of each data channel set to its key.
-		interleaved := func() frame.Frame {
-			keys := channel.Keys{
-				clockB[1], clockA[0], clockA[2], clockB[0], clockA[1], clockB[2],
-			}
+		// first two groups of w, with the value of each channel set to its key.
+		interleaved := func(w *writer.Writer) frame.Frame {
+			a, b := w.Clocks[clockA[0]], w.Clocks[clockB[0]]
+			keys := channel.Keys{clockB[0], a, clockA[1], b, clockA[0], clockB[1]}
 			series := make([]telem.Series, len(keys))
 			for i, key := range keys {
-				if key == clockA[0] || key == clockB[0] {
+				if key == a || key == b {
 					series[i] = telem.NewSeriesSecondsTSV(10)
 				} else {
 					series[i] = telem.NewSeriesV(int64(key))
@@ -252,52 +226,53 @@ var _ = Describe("Relayed frames of several clocks", func() {
 
 		It("Should relay each series of a write of several clocks in the order "+
 			"of the frame", func(ctx SpecContext) {
-			w := open(ctx, "w", append(clockA, clockB...), 100)
-			fr := interleaved()
+			w := openGroups(ctx, db, "w", 100, clockA, clockB)
+			fr := interleaved(w)
 			Expect(w.Write(fr)).To(BeTrue())
 			out := relayed(ctx)
 			Expect(out.KeysSlice()).To(Equal(fr.KeysSlice()))
 			for i, series := range out.SeriesSlice() {
 				Expect(series.Data).To(Equal(fr.SeriesSlice()[i].Data))
 			}
-			Expect(out.Get(clockA[1]).Series[0].TimeRange.Start).
+			Expect(out.Get(clockA[0]).Series[0].TimeRange.Start).
 				To(Equal(10 * telem.SecondTS))
 		})
 
 		It("Should relay a write of several clocks without the channels of a "+
 			"clock that another session controls", func(ctx SpecContext) {
-			open(ctx, "holder", clockB, 200)
-			w := open(ctx, "w", append(clockA, clockB...), 100)
-			Expect(w.Write(interleaved())).To(BeFalse())
+			openGroups(ctx, db, "holder", 200, clockB)
+			w := openGroups(ctx, db, "w", 100, clockA, clockB)
+			Expect(w.Write(interleaved(w))).To(BeFalse())
 			Expect(relayed(ctx).KeysSlice()).To(Equal([]channel.Key{
-				clockA[0], clockA[2], clockA[1],
+				w.Clocks[clockA[0]], clockA[1], clockA[0],
 			}))
 		})
 
 		It("Should relay a write that holds one of several clocks", func(
 			ctx SpecContext,
 		) {
-			w := open(ctx, "w", append(clockA, clockB...), 100)
-			fr := frame.NewMulti(clockB, []telem.Series{
+			w := openGroups(ctx, db, "w", 100, clockA, clockB)
+			keys := append(channel.Keys{w.Clocks[clockB[0]]}, clockB...)
+			fr := frame.NewMulti(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(10),
 				telem.NewSeriesV[int64](1),
 				telem.NewSeriesV[int64](2),
 			})
 			Expect(w.Write(fr)).To(BeTrue())
-			Expect(relayed(ctx).KeysSlice()).To(Equal([]channel.Key(clockB)))
+			Expect(relayed(ctx).KeysSlice()).To(Equal([]channel.Key(keys)))
 		})
 
-		// clocksFrame returns a frame at second 10 of each clock in turn, with the
-		// value of each data channel set to its key.
-		clocksFrame := func(clocks ...channel.Keys) frame.Frame {
+		// clocksFrame returns a frame at second 10 of each group of w in turn, with the
+		// value of each channel set to its key.
+		clocksFrame := func(w *writer.Writer, groups ...channel.Keys) frame.Frame {
 			var (
 				keys   channel.Keys
 				series []telem.Series
 			)
-			for _, c := range clocks {
-				keys = append(keys, c...)
+			for _, group := range groups {
+				keys = append(append(keys, w.Clocks[group[0]]), group...)
 				series = append(series, telem.NewSeriesSecondsTSV(10))
-				for _, key := range c[1:] {
+				for _, key := range group {
 					series = append(series, telem.NewSeriesV(int64(key)))
 				}
 			}
@@ -330,21 +305,24 @@ var _ = Describe("Relayed frames of several clocks", func() {
 				},
 			))
 			DeferCleanup(func() { Expect(holder.Close()).To(Succeed()) })
-			w := open(ctx, "w", append(clockB, clockC...), 100)
-			fr := clocksFrame(clockC, clockB)
+			w := openGroups(ctx, db, "w", 100, clockB, clockC)
+			fr := clocksFrame(w, clockC, clockB)
 			Expect(w.Write(fr)).To(BeFalse())
 			expectRelayed(
 				relayed(ctx),
 				fr,
-				append(slices.Clone(clockC[:len(clockC)-1]), clockB...),
+				slices.Concat(
+					channel.Keys{w.Clocks[clockC[0]]}, clockC[:len(clockC)-1],
+					channel.Keys{w.Clocks[clockB[0]]}, clockB,
+				),
 			)
 		})
 
 		It("Should relay the series of a key outside the writer in its place", func(
 			ctx SpecContext,
 		) {
-			w := open(ctx, "w", append(clockA, clockB...), 100)
-			fr := interleaved()
+			w := openGroups(ctx, db, "w", 100, clockA, clockB)
+			fr := interleaved(w)
 			outside := clockC[1]
 			keys := append(channel.Keys{outside}, fr.KeysSlice()...)
 			series := append(
@@ -359,8 +337,8 @@ var _ = Describe("Relayed frames of several clocks", func() {
 		It("Should not relay a series that the written frame leaves out", func(
 			ctx SpecContext,
 		) {
-			w := open(ctx, "w", append(clockA, clockB...), 100)
-			fr := interleaved()
+			w := openGroups(ctx, db, "w", 100, clockA, clockB)
+			fr := interleaved(w)
 			keys := append(channel.Keys{clockC[1]}, fr.KeysSlice()...)
 			series := append(
 				[]telem.Series{telem.NewSeriesV[int64](7)},
@@ -372,44 +350,51 @@ var _ = Describe("Relayed frames of several clocks", func() {
 			Expect(relayed(ctx).KeysSlice()).To(Equal(fr.KeysSlice()))
 		})
 
-		It("Should relay the pieces of a series on two runs of stamps after "+
-			"the series of the other clocks", func(ctx SpecContext) {
+		It("Should relay the pieces of a series that a time_of writer writes on two "+
+			"runs of stamps", func(ctx SpecContext) {
+			source := openGroups(ctx, db, "source", 100, clockA[:1])
+			clock := source.Clocks[clockA[0]]
 			for _, stamps := range [][]telem.TimeStamp{{10, 11}, {20, 21}} {
-				Expect(db.Write(ctx, stamps[0]*telem.SecondTS, telem.UnaryFrame(
-					uint32(clockA[0]),
-					telem.NewSeriesSecondsTSV(stamps...),
-				))).To(Succeed())
+				Expect(source.Write(frame.NewMulti(
+					channel.Keys{clock, clockA[0]},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(stamps...),
+						telem.NewSeriesV[int64](5, 6),
+					},
+				))).To(BeTrue())
+				relayed(ctx)
+				Expect(source.EndDomain(channel.Keys{clock})).To(BeTrue())
 			}
-			w := open(ctx, "w", append(clockA[1:2], clockB...), 100)
-			fr := frame.NewMulti(
-				append(channel.Keys{clockA[1]}, clockB...),
-				[]telem.Series{
-					telem.NewSeriesV[int64](1, 2, 3, 4),
-					telem.NewSeriesSecondsTSV(10, 11, 12, 13),
-					telem.NewSeriesV[int64](4, 5, 6, 7),
-					telem.NewSeriesV[int64](7, 8, 9, 10),
-				},
-			)
-			Expect(w.Write(fr)).To(BeTrue())
+			cfg := controlConfig("w", 100, clockA[1])
+			cfg.TimeOf = clockA[0]
+			w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
+			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
+			Expect(w.Write(frame.NewUnary(
+				clockA[1],
+				telem.NewSeriesV[int64](1, 2, 3, 4),
+			))).To(BeTrue())
 			out := relayed(ctx)
 			Expect(out.KeysSlice()).To(Equal([]channel.Key{
-				clockA[1], clockB[0], clockB[1], clockB[2],
-				clockA[0], clockA[1], clockA[0],
+				clockA[1], clock, clockA[1], clock,
 			}))
 			series := out.SeriesSlice()
 			Expect(series[0]).To(MatchSeriesDataV[int64](1, 2))
-			Expect(series[4]).To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11)))
-			Expect(series[5]).To(MatchSeriesDataV[int64](3, 4))
-			Expect(series[6]).To(MatchSeriesData(telem.NewSeriesSecondsTSV(20, 21)))
+			Expect(series[1]).To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11)))
+			Expect(series[2]).To(MatchSeriesDataV[int64](3, 4))
+			Expect(series[3]).To(MatchSeriesData(telem.NewSeriesSecondsTSV(20, 21)))
 		})
 
 		It("Should relay a write without a large clock that another session "+
 			"controls", func(ctx SpecContext) {
-			open(ctx, "holder", clockC, 200)
-			w := open(ctx, "w", append(clockB, clockC...), 100)
-			fr := clocksFrame(clockC, clockB)
+			openGroups(ctx, db, "holder", 200, clockC)
+			w := openGroups(ctx, db, "w", 100, clockB, clockC)
+			fr := clocksFrame(w, clockC, clockB)
 			Expect(w.Write(fr)).To(BeFalse())
-			expectRelayed(relayed(ctx), fr, clockB)
+			expectRelayed(
+				relayed(ctx),
+				fr,
+				append(channel.Keys{w.Clocks[clockB[0]]}, clockB...),
+			)
 		})
 	})
 })

@@ -47,10 +47,6 @@ Before you start, you need a
 
 ## Create a LabJack write task
 
-When you create command channels with a client library, give each one its own index
-channel. A writer that holds several commands on one index must write all of them in
-every frame.
-
 <Client.Tabs>
   <Fragment slot="console">
 
@@ -78,18 +74,8 @@ import synnax as sy
 from synnax import labjack
 
 dev = client.labjack.devices.retrieve(name="T7-8422")
-state_time = client.channels.create(
-    name="lj1_write_state_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-state = client.channels.create(
-    name="lj1_DIO4_state", index=state_time.key, data_type=sy.DataType.UINT8
-)
-cmd_time = client.channels.create(
-    name="lj1_DIO4_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-cmd = client.channels.create(
-    name="lj1_DIO4_cmd", index=cmd_time.key, data_type=sy.DataType.UINT8
-)
+state = client.channels.create(name="lj1_DIO4_state", data_type=sy.DataType.UINT8)
+cmd = client.channels.create(name="lj1_DIO4_cmd", data_type=sy.DataType.UINT8)
 
 task = labjack.WriteTask(
     name="Valves",

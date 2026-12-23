@@ -257,6 +257,9 @@ console: &console
   # The data type and route specs read the Core's shared tables.
   - core/pkg/service/icd/testdata/data_types.json
   - core/pkg/service/icd/testdata/routes.json
+  # The HTTP request spec fills the requests that the Core, the Driver, and Python
+  # fill.
+  - core/testdata/httprequest/**
 
 desktop_shell:
   - *console
@@ -341,6 +344,8 @@ client_py: &client_py
   - client/py/**
   # The codec tests read the golden frames that all four codecs share.
   - core/testdata/framecodec/**
+  # The HTTP tests fill the requests that the Core, the Driver, and the Console fill.
+  - core/testdata/httprequest/**
 
 dead_code_go:
   - *core
@@ -442,6 +447,8 @@ driver: &driver
   - core/pkg/service/icd/testdata/encode/**
   - core/pkg/service/icd/testdata/fixtures/**
   - core/pkg/service/icd/testdata/task/**
+  # The HTTP type tests fill the requests that the Core, the Console, and Python fill.
+  - core/testdata/httprequest/**
   - driver/**
   - vendor/**
 

@@ -115,15 +115,10 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 				return err
 			}
 			key = ch.Key()
-			var value schematic.ReadoutNodeConfig
-			value.SetDefaults()
-			value.Channel = key
 			sch := schematic.Schematic{
 				Name:    "Schematic",
 				Project: &proj.Key,
-				Nodes: []schematic.Node{
-					{Key: "value", Config: schematic.NodeConfig{Variant: value}},
-				},
+				Nodes:   []schematic.Node{readoutNode(key)},
 			}
 			if err := l.Schematic.NewWriter(tx).Create(ctx, &sch); err != nil {
 				return err
