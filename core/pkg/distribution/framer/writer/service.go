@@ -300,6 +300,12 @@ func (c Config) Override(other Config) Config {
 	return c
 }
 
+// ErrDiskFull is the error of a write that a full disk refused. The write stored and
+// streamed nothing. A writer that streams gets it only with Config.TimeOf set, also
+// after the disk has room again, since samples that the disk refused leave no stamps to
+// place later samples on.
+var ErrDiskFull = errors.New("the disk is full: no space left on device")
+
 // ServiceConfig is the configuration for opening a Writer Service.
 type ServiceConfig struct {
 	// Writes is where writers send every frame they write, for the relay to stream.
@@ -314,6 +320,12 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	TS *cesium.DB
+	// DiskFull reports whether the disk has no room for samples, and how often it ran
+	// out of room. While it is full, a write that streams stores nothing, and any other
+	// write fails with ErrDiskFull. Each write calls it, so it must not block.
+	//
+	// [OPTIONAL] - Defaults to a disk that is never full.
+	DiskFull func() (full bool, times uint64)
 	// Clock times the AutoIndexPersistInterval of each writer, and the first alignment
 	// of each channel that is not stored. It must be monotonic.
 	//
@@ -339,6 +351,7 @@ func (cfg ServiceConfig) Validate() error {
 	v.NotNil("relay_stopped", cfg.RelayStopped)
 	v.NotNil("ts", cfg.TS)
 	v.NotNil("clock", cfg.Clock)
+	v.NotNil("disk_full", cfg.DiskFull)
 	return v.Error()
 }
 
@@ -348,6 +361,7 @@ func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	cfg.RelayStopped = override.Nil(cfg.RelayStopped, other.RelayStopped)
 	cfg.TS = override.Nil(cfg.TS, other.TS)
 	cfg.Clock = override.Nil(cfg.Clock, other.Clock)
+	cfg.DiskFull = override.Nil(cfg.DiskFull, other.DiskFull)
 	cfg.ErrorHandler = override.Nil(cfg.ErrorHandler, other.ErrorHandler)
 	cfg.Instrumentation = override.Zero(cfg.Instrumentation, other.Instrumentation)
 	return cfg
@@ -400,7 +414,10 @@ func (s *Service) SetChannelResolver(r channel.Resolver) { s.resolver.Store(&r) 
 
 // NewService opens the writer service using the given configuration.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(ServiceConfig{Clock: xtime.Real}, cfgs...)
+	cfg, err := config.New(ServiceConfig{
+		Clock:    xtime.Real,
+		DiskFull: func() (bool, uint64) { return false, 0 },
+	}, cfgs...)
 	if err != nil {
 		return nil, err
 	}

@@ -107,6 +107,15 @@ type session struct {
 	// writeRefused is true when a write was refused for no control since the last
 	// commit.
 	writeRefused bool
+	// diskFull is ServiceConfig.DiskFull.
+	diskFull func() (full bool, times uint64)
+	// fullTimes is the count of diskFull at the open of a time_of writer.
+	fullTimes uint64
+	// openLive opens the own writer of each handle of a session with a shared writer.
+	// The writes of the session go to them, and store nothing, while the disk is full.
+	// live is true when the running write went to them.
+	openLive func(context.Context) error
+	live     bool
 	// relayed closes once the running write relays. It is nil until the write stores
 	// samples through a group member, and marked holds those members.
 	relayed *chan struct{}
@@ -121,6 +130,7 @@ func (s *Service) newSession(
 	g *gates,
 	leased leasedChannels,
 	releaseStored func(),
+	fullTimes uint64,
 ) *session {
 	route := make(map[cesium.ChannelKey]*clockWriter, len(ws))
 	for _, c := range ws {
@@ -157,6 +167,10 @@ func (s *Service) newSession(
 		skipsLate:       *cfg.SkipsLate,
 		sync:            *cfg.Sync,
 	}
+	live := cfg
+	live.Mode = ModeStreamOnly
+	ses.diskFull, ses.fullTimes = s.cfg.DiskFull, fullTimes
+	ses.openLive = func(ctx context.Context) error { return s.openOwn(ctx, live, ws) }
 	if cfg.Mode.stream() {
 		ses.commands = s.controls.openCommands(ws)
 	}
@@ -339,8 +353,11 @@ func (s *session) writeClocks(
 	ctx context.Context,
 	st cesium.Frame,
 ) (cesium.Frame, bool, error) {
+	if err := s.checkDisk(ctx); err != nil {
+		return st, false, err
+	}
 	write := s.writeClock
-	if s.w != nil {
+	if s.w != nil && !s.live {
 		write = s.writeShared
 	}
 	clear(s.pieces)
@@ -366,6 +383,32 @@ func (s *session) writeClocks(
 		refused = refused || clockRefused
 	}
 	return s.clocks.join(st), refused, nil
+}
+
+// checkDisk sets live for the running write. The first write that finds the disk full
+// ends the domains of the session, so that a time_of writer finds no later stamp for a
+// sample that it placed ahead of the clock.
+func (s *session) checkDisk(ctx context.Context) error {
+	full, times := s.diskFull()
+	if s.mode == ModeStreamOnly {
+		return nil
+	}
+	refuses := !s.mode.stream() || s.timeOf != 0
+	if (full && refuses) || (s.timeOf != 0 && times != s.fullTimes) {
+		return ErrDiskFull
+	}
+	if !full || s.live {
+		s.live = full
+		return nil
+	}
+	if err := s.openLive(ctx); err != nil {
+		return err
+	}
+	s.readLockEntries()
+	_, err := s.w.EndDomain(ctx, s.lacks)
+	s.readUnlockEntries()
+	s.live = err == nil
+	return s.fail(err)
 }
 
 // writeFitting writes in, the series of one group, with write. When a sample of in is
@@ -479,6 +522,14 @@ func (s *session) split(fr frame.Frame) (stored, leased frame.Frame) {
 // a channel with samples to commit.
 func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 	if s.w != nil {
+		for _, w := range s.ws {
+			if w.own == nil {
+				continue
+			}
+			if _, _, err := w.Commit(ctx, s.lacks); err != nil {
+				return 0, false, s.fail(err)
+			}
+		}
 		return s.commitShared(ctx)
 	}
 	var (
@@ -506,7 +557,7 @@ func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 // so a transfer after the write does not refuse samples that the write was let to
 // store. It returns true when the commit skipped a channel. It does not sync.
 func (s *session) commitWrite(ctx context.Context) (bool, error) {
-	if s.w != nil {
+	if s.w != nil && !s.live {
 		s.readLockEntries()
 		_, refused, err := s.w.Commit(ctx, s.skipLacked)
 		s.readUnlockEntries()

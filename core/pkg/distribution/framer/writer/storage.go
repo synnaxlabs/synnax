@@ -41,6 +41,9 @@ func (s *Service) newStorage(
 	gated Config,
 	leased leasedChannels,
 ) (StreamWriter, PickedClocks, error) {
+	// The read comes before the open, so a time_of writer that the disk fills under
+	// fails.
+	_, fullTimes := s.cfg.DiskFull()
 	releaseStored, err := s.claims.hold(ctx, cfg.Keys)
 	if err != nil {
 		return nil, nil, err
@@ -117,6 +120,7 @@ func (s *Service) newStorage(
 		g,
 		leased,
 		releaseStored,
+		fullTimes,
 	), picked, nil
 }
 
@@ -271,6 +275,9 @@ func (cs *controls) storageGroup(cfg Config, c *clockWriter) cesium.Group {
 		TimeOf:   uint32(cfg.TimeOf),
 		Adaptive: cfg.TimeOf == 0 && len(cfg.TimeGroups) == 0,
 	}
+	if cfg.Mode == ModeStreamOnly && cfg.TimeOf == 0 {
+		g.Clock = c.clock
+	}
 	if c.group.source != nil {
 		source := *c.group.source
 		g.SyncClock = func(ctx context.Context) error {
@@ -323,10 +330,13 @@ func (s *Service) openShared(
 	return w, err
 }
 
-// openOwn opens the writer of each handle of ws. A failed open returns its error, and
-// the caller closes the writers that opened.
+// openOwn opens the writer of each handle of ws that has none. A failed open returns
+// its error, and the caller closes the writers that opened.
 func (s *Service) openOwn(ctx context.Context, cfg Config, ws []*clockWriter) error {
 	for _, c := range ws {
+		if c.own != nil {
+			continue
+		}
 		wCfg := cesium.WriterConfig{
 			Start:     cfg.Start,
 			Bounded:   cfg.Mode == ModePersistOnly,

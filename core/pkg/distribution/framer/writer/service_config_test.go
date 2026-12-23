@@ -34,6 +34,7 @@ var _ = Describe("ServiceConfig", func() {
 				Writes:       confluence.NewStream[relay.Response](1),
 				RelayStopped: make(chan struct{}),
 				Clock:        timetestutil.NewClock(time.Unix(0, 0)),
+				DiskFull:     func() (bool, uint64) { return false, 0 },
 			}
 			Expect(cfg.Validate()).To(Succeed())
 			drop(&cfg)
@@ -49,5 +50,10 @@ var _ = Describe("ServiceConfig", func() {
 			"relay_stopped",
 		),
 		Entry("clock", func(c *writer.ServiceConfig) { c.Clock = nil }, "clock"),
+		Entry(
+			"disk full",
+			func(c *writer.ServiceConfig) { c.DiskFull = nil },
+			"disk_full",
+		),
 	)
 })
