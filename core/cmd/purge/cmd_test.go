@@ -38,9 +38,9 @@ import (
 
 // channels holds the channels that writeOld writes, by key.
 var channels = map[cesium.ChannelKey]oldlayout.Channel{
-	12: {Key: 12, Index: 12, DataType: telem.TimestampT, Version: 3},
+	12: {Key: 12, Index: 12, IsIndex: true, DataType: telem.TimestampT, Version: 3},
 	13: {Key: 13, Index: 12, DataType: telem.Float64T, Version: 3},
-	14: {Key: 14, Index: 14, DataType: telem.TimestampT, Version: 3},
+	14: {Key: 14, Index: 14, IsIndex: true, DataType: telem.TimestampT, Version: 3},
 	15: {Key: 15, Index: 14, DataType: telem.Float64T, Version: 3},
 }
 

@@ -228,7 +228,7 @@ var _ = Describe("Service", func() {
 				Concurrency: control.ConcurrencyShared,
 			}))
 			Expect(res.Channels[0].Concurrency).To(Equal(control.ConcurrencyShared))
-			Expect(retrieveChannel(ctx, res.Channels[0].Key).Concurrency).
+			Expect(retrieveChannel(ctx, res.Channels[0].Key).Concurrency()).
 				To(Equal(control.ConcurrencyShared))
 		})
 	})
