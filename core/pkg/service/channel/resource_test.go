@@ -113,8 +113,7 @@ var _ = Describe("Resources", func() {
 	It("Should name each channel by its name", func(ctx SpecContext) {
 		ch := channel.Channel{
 			Name:     UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
+			DataType: telem.Float64T,
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &ch)
