@@ -201,7 +201,7 @@ class Synnax(framer.Client):
             host="synnax.example.com",
             port=9090,
             username="synnax",
-            password="seldon",
+            password="your-password",
             ca_cert="/path/to/ca.crt",
         )
 

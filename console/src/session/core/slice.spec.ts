@@ -191,6 +191,7 @@ describe("defaults", () => {
   it("should start with only the local Core", () => {
     expect(Object.keys(Core.ZERO_SLICE_STATE.cores)).toEqual(["LOCAL"]);
     expect(Core.ZERO_SLICE_STATE.order).toEqual(["LOCAL"]);
+    expect(Core.ZERO_SLICE_STATE.cores.LOCAL.password).toBe("");
   });
 });
 

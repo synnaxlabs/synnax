@@ -285,6 +285,19 @@ TEST(TestAuth, LoginSendsPasswordProof) {
     ASSERT_EQ(create->requests[0].proof().password(), "seldon");
 }
 
+/// @brief it should fail every login and request with the error it was given in place
+/// of a proof.
+TEST(TestAuth, FailsWithoutProof) {
+    const x::errors::Error err(x::errors::VALIDATION, "no credentials");
+    const auto mw = std::make_shared<Middleware>(err);
+    ASSERT_OCCURRED_AS(mw->authenticate(), x::errors::VALIDATION);
+    auto client = MockUnaryClient<int, int>(1, x::errors::NIL);
+    client.use(mw);
+    int req = 1;
+    ASSERT_OCCURRED_AS_P(client.send("", req), x::errors::VALIDATION);
+    ASSERT_NIL(mw->log_out());
+}
+
 /// @brief it should log in with an API key proof.
 TEST(TestAuth, LoginSendsAPIKeyProof) {
     auto mock_create_client = login_client();

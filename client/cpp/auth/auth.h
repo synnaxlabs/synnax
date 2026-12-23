@@ -131,6 +131,8 @@ class Middleware final : public freighter::PassthroughMiddleware {
     std::unique_ptr<SessionDeleteClient> delete_client;
     std::unique_ptr<apikey::RotateClient> rotate_client;
     std::unique_ptr<grpc::auth::Proof> proof;
+    /// The error of every login, when there is no proof to log in with.
+    x::errors::Error no_proof_err;
     /// Guards token, session, and proof.
     std::mutex mu;
     /// Guards logging_in, so that one thread logs in at a time.
@@ -205,6 +207,10 @@ public:
         grpc::auth::Proof proof,
         std::unique_ptr<apikey::RotateClient> rotate_client = nullptr
     );
+
+    /// @brief makes a Middleware that has no proof, so every login fails with err and
+    /// sends nothing.
+    explicit Middleware(x::errors::Error err);
 
     ~Middleware() override;
 

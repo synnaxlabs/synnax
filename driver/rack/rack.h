@@ -483,7 +483,7 @@ struct Config {
 
     /// @brief makes the API key win over a username and password, warning when it
     /// drops them if warn is true. Without a key, a missing username defaults to
-    /// "synnax" and a missing password to "seldon".
+    /// "synnax".
     void resolve_credentials(const bool warn) {
         auto &conn = this->connection;
         if (!conn.api_key.empty()) {
@@ -495,11 +495,11 @@ struct Config {
             return;
         }
         if (conn.username.empty()) conn.username = "synnax";
-        if (conn.password.empty()) conn.password = "seldon";
     }
 
     /// @brief builds the configuration as resolve does, then enrolls the Driver when it
-    /// has no API key, and loads its rack from the Core.
+    /// has no API key, and loads its rack from the Core. Returns a validation error
+    /// when there is no API key and no password to enroll with.
     /// @param cancelers ends the Core calls of the load, and of each client that the
     /// configuration then creates.
     static std::pair<Config, x::errors::Error> load(
@@ -513,6 +513,17 @@ struct Config {
         cfg.connection.canceler = cancelers.calls;
         if (breaker.retry_count() == 0) LOG(INFO) << cfg;
         if (cfg.connection.api_key.empty()) {
+            if (cfg.connection.password.empty())
+                return {
+                    cfg,
+                    x::errors::Error(
+                        x::errors::VALIDATION,
+                        "No credentials were given. Run 'synnax-driver login', or give "
+                        "an API key or a username and password. Set the password with "
+                        "--password, SYNNAX_DRIVER_PASSWORD, or connection.password in "
+                        "the config file."
+                    )
+                };
             err = cfg.enroll();
             if (err && cfg.rack.key != 0 &&
                 err.matches(synnax::auth::ERR_ACCESS_DENIED))

@@ -150,7 +150,7 @@ const x::breaker::Config FAST_RETRY{
 
 /// @brief it should stop without an error while it waits to reach the Core again.
 TEST_F(RackTest, StopDuringReconnectReportsNoError) {
-    auto args = fresh_args({"--port", "1"});
+    auto args = fresh_args({"--port", "1", "--password", "test-password"});
     std::atomic shut_down = false;
     Rack r;
     r.start(args, [&] { shut_down = true; });
@@ -208,6 +208,8 @@ x::args::Parser unreachable_args(const CorePipe &pipe, const std::string &retry)
         "127.0.0.1",
         "--port",
         std::to_string(pipe.port),
+        "--password",
+        "test-password",
         "--config",
         config_path,
     });

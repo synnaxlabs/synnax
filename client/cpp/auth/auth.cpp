@@ -74,12 +74,15 @@ Middleware::Middleware(
     if (this->rotate_client) this->rotate_client->use(header);
 }
 
+Middleware::Middleware(x::errors::Error err): no_proof_err(std::move(err)) {}
+
 Middleware::~Middleware() = default;
 
 x::errors::Error Middleware::create_session(
     const std::optional<std::chrono::system_clock::time_point> deadline,
     const std::shared_ptr<freighter::Canceler> &canceler
 ) {
+    if (this->no_proof_err) return this->no_proof_err;
     grpc::auth::SessionCreateRequest req;
     {
         std::lock_guard lock(this->mu);
