@@ -268,16 +268,8 @@ func validateSensitive(table *resolution.Table, diag *diagnostics.Files) {
 	refuseRetired := func(
 		t resolution.Type, name string, domains map[string]resolution.Domain,
 	) {
-		for _, tag := range []struct{ retired, current string }{
-			{"sensitive", "@sensitive"},
-			{"no_sensitive", "-@sensitive"},
-		} {
-			if _, ok := domains["ts"].Expressions.Find(tag.retired); ok {
-				report(t, name, fmt.Sprintf(
-					"the retired @ts %s; write %s on the field",
-					tag.retired, tag.current,
-				))
-			}
+		if problem := retiredSensitive(domains["ts"]); problem != "" {
+			report(t, name, problem)
 		}
 	}
 	refuse := func(
@@ -321,6 +313,18 @@ func validateSensitive(table *resolution.Table, diag *diagnostics.Files) {
 			}
 		}
 	}
+}
+
+// retiredSensitive names the retired mark in the @ts domain ts and the mark that
+// replaces it, or returns "" when ts has none.
+func retiredSensitive(ts resolution.Domain) string {
+	if _, ok := ts.Expressions.Find("sensitive"); ok {
+		return "the retired @ts sensitive; write @sensitive on the field"
+	}
+	if _, ok := ts.Expressions.Find("no_sensitive"); ok {
+		return "the retired @ts no_sensitive; write -@sensitive on the field"
+	}
+	return ""
 }
 
 // validateDeadOutputs errors when a file declares a language output that nothing uses:
