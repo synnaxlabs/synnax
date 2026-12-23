@@ -79,4 +79,6 @@ type Response struct {
 	// owed holds the clocks whose time series in Frame a streamer keeps although no
 	// series of Frame names them. The delta sets it for each streamer.
 	owed channel.Keys
+	// accepted holds the channels of the streamer when it accepted the response.
+	accepted *keySets
 }
