@@ -27,6 +27,7 @@
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/sync/list.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
@@ -89,7 +90,7 @@ command(const synnax::channel::Key key, const std::string &name) {
 
 /// @brief Wire keeps the bytes of each write that a Port takes.
 struct Wire {
-    std::vector<std::string> writes;
+    x::sync::List<std::string> writes;
     /// @brief err is the error of each write, which then keeps no bytes.
     x::errors::Error err;
 };
@@ -112,7 +113,7 @@ public:
         x::telem::TimeSpan /*timeout*/
     ) override {
         if (this->wire->err) return this->wire->err;
-        this->wire->writes.emplace_back(data.begin(), data.end());
+        this->wire->writes.push_back(std::string(data.begin(), data.end()));
         return x::errors::NIL;
     }
 };
@@ -263,12 +264,11 @@ TEST(Sink, DropsLateCommandOfTargetWithPeriod) {
     target.period = x::telem::MILLISECOND;
     const pipeline::testutil::Clock clock;
     const auto on = std::make_shared<std::atomic<bool>>(false);
-    const auto opened = std::make_shared<std::atomic<bool>>(false);
     const auto wire = std::make_shared<Wire>();
     // Each failed open moves the clock past the command age.
     const auto conn = std::make_shared<transport::Connection>(
         transport::Connection::Config{
-            .open = [clock, on, opened, wire]
+            .open = [clock, on, wire]
             -> std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> {
                 if (!on->load()) {
                     clock.advance(x::telem::MINUTE);
@@ -277,7 +277,6 @@ TEST(Sink, DropsLateCommandOfTargetWithPeriod) {
                         x::errors::Error(transport::UNREACHABLE_ERROR, "device is off")
                     };
                 }
-                opened->store(true);
                 return {std::make_unique<Port>(wire), x::errors::NIL};
             },
             .min_backoff = x::telem::MILLISECOND,
@@ -311,11 +310,10 @@ TEST(Sink, DropsLateCommandOfTargetWithPeriod) {
     ASSERT_TRUE(control.start());
     EXPECT_EVENTUALLY_TRUE(drops->dropped_any.load());
     on->store(true);
-    EXPECT_EVENTUALLY_TRUE(opened->load());
+    EXPECT_EVENTUALLY_FALSE(wire->writes.empty());
     control.stop();
     ASSERT_NIL(sink.stop());
-    ASSERT_FALSE(wire->writes.empty());
-    for (const auto &write: wire->writes)
+    for (const auto &write: wire->writes.snapshot())
         EXPECT_EQ(write, "0\n");
 }
 
@@ -434,7 +432,11 @@ TEST(Sink, GivesBackWaitingCommandAfterRefusedCommandOfItsChannel) {
     ASSERT_NIL(sink.write(fr));
     x::telem::Frame pumps(pump.key, x::telem::Series(5.0));
     ASSERT_NIL(sink.write(pumps));
-    EXPECT_EQ(wire->writes, (std::vector<std::string>{"7\n", "1,5\n"}));
+    const auto writes = wire->writes.snapshot();
+    EXPECT_EQ(
+        std::vector<std::string>(writes.begin(), writes.end()),
+        (std::vector<std::string>{"7\n", "1,5\n"})
+    );
     ASSERT_NIL(sink.stop());
 }
 }
