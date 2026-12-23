@@ -98,12 +98,12 @@ var _ = Describe("Values written before their stamps", func() {
 		Expect(channelSvc.NameErrors(ctx, w.Close(), nil)).To(SatisfyAll(
 			MatchError(cesium.ErrSamplesDropped),
 			MatchError(ContainSubstring(fmt.Sprintf(
-				"channel %q: count 40: dropped samples with no timestamps",
+				"channel %q: count 40: dropped samples with no timestamps from "+
+					"channel %q: write and commit its samples before you close this "+
+					"writer",
 				data.Name,
+				source.Name,
 			))),
-			MatchError(ContainSubstring(
-				"write and commit those timestamps before you close this writer",
-			)),
 		))
 		Expect(sw.Close()).To(Succeed())
 		Expect(stored(ctx, data.Key())).To(Equal(1))
