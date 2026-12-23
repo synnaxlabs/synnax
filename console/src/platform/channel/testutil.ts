@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { createOldChannels } from "@synnaxlabs/client/testutil";
 import { type channel, DataType, type Synnax } from "@synnaxlabs/client";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 
@@ -29,12 +30,14 @@ export const createTestIndexedPair = async (
   client: Synnax,
 ): Promise<TestIndexedPair> => {
   const index = await createTestIndexChannel(client);
-  const data = await client.channels.create({
-    name: uniqueName("data"),
-    dataType: DataType.FLOAT64,
-    index: index.key,
-    leaseholder: 1,
-  });
+  const [data] = await createOldChannels(client, [
+    {
+      name: uniqueName("data"),
+      dataType: DataType.FLOAT64,
+      index: index.key,
+      leaseholder: 1,
+    },
+  ]);
   return { index, data };
 };
 

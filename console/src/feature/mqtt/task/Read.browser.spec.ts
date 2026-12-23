@@ -9,6 +9,7 @@
 
 import { icd, mqtt, type rack, type Synnax } from "@synnaxlabs/client";
 import {
+  createOldChannels,
   createTestClient,
   createTestClientWithRole,
   holdRequests,
@@ -167,11 +168,13 @@ const createEntry = async ({
  */
 const createStoredRead = async () => {
   const time = await createTimeChannel();
-  const ch = await client.channels.create({
-    name: uniqueName("temperature"),
-    dataType: DataType.FLOAT64,
-    index: time.key,
-  });
+  const [ch] = await createOldChannels(client, [
+    {
+      name: uniqueName("temperature"),
+      dataType: DataType.FLOAT64,
+      index: time.key,
+    },
+  ]);
   return { channels: { "/temperature": ch.key } };
 };
 
@@ -1791,11 +1794,13 @@ describe("MQTT read form", () => {
       const held = createField("temperature", "float");
       const twin = await insertMessage(entry, "twin", [createTimeField(), held]);
       const time = await createTimeChannel();
-      const ch = await client.channels.create({
-        name: uniqueName("temperature"),
-        dataType: DataType.FLOAT64,
-        index: time.key,
-      });
+      const [ch] = await createOldChannels(client, [
+        {
+          name: uniqueName("temperature"),
+          dataType: DataType.FLOAT64,
+          index: time.key,
+        },
+      ]);
       const stored = { channels: { "/temperature": ch.key } };
       const { dev, draft } = await renderRead({
         entries: [entry],
@@ -3078,11 +3083,13 @@ describe("MQTT read form", () => {
 
   it("should reuse a channel stored under another message of a topic it adds", async () => {
     const time = await createTimeChannel();
-    const flow = await client.channels.create({
-      name: uniqueName("flow"),
-      dataType: DataType.FLOAT64,
-      index: time.key,
-    });
+    const [flow] = await createOldChannels(client, [
+      {
+        name: uniqueName("flow"),
+        dataType: DataType.FLOAT64,
+        index: time.key,
+      },
+    ]);
     const { dev, draft } = await renderRead({
       fields: [createField("temperature", "float")],
       properties: {
@@ -3104,11 +3111,13 @@ describe("MQTT read form", () => {
 
   it("should not reuse a channel stored for another message of the topic", async () => {
     const time = await createTimeChannel();
-    const flow = await client.channels.create({
-      name: uniqueName("flow"),
-      dataType: DataType.FLOAT64,
-      index: time.key,
-    });
+    const [flow] = await createOldChannels(client, [
+      {
+        name: uniqueName("flow"),
+        dataType: DataType.FLOAT64,
+        index: time.key,
+      },
+    ]);
     const entry = await createEntry({ fields: [createField("temperature", "float")] });
     const status = await addMessage(entry, "status", [], KIND_MATCH);
     const { dev, draft } = await renderRead({
@@ -5383,11 +5392,13 @@ describe("MQTT read form", () => {
 
     it("should preview the plain name for a channel that replaces the one holding it", async () => {
       const time = await createTimeChannel();
-      const countCh = await client.channels.create({
-        name: uniqueName("count"),
-        dataType: DataType.INT64,
-        index: time.key,
-      });
+      const [countCh] = await createOldChannels(client, [
+        {
+          name: uniqueName("count"),
+          dataType: DataType.INT64,
+          index: time.key,
+        },
+      ]);
       const timeField = createTimeField();
       const temperature = createField("temperature", "float");
       const count = createField("count", "integer");
@@ -5912,11 +5923,13 @@ describe("MQTT read form", () => {
 
     it("should give a channel that two messages store to the first message alone", async () => {
       const time = await createTimeChannel();
-      const level = await client.channels.create({
-        name: uniqueName("level"),
-        dataType: DataType.FLOAT64,
-        index: time.key,
-      });
+      const [level] = await createOldChannels(client, [
+        {
+          name: uniqueName("level"),
+          dataType: DataType.FLOAT64,
+          index: time.key,
+        },
+      ]);
       const entry = await createEntry({ fields: [createField("level", "float")] });
       const status = await addMessage(
         entry,
@@ -6312,11 +6325,13 @@ describe("MQTT read form", () => {
 
     it("should not reuse a stored channel that another field reads", async () => {
       const time = await createTimeChannel();
-      const ch = await client.channels.create({
-        name: uniqueName("temperature"),
-        dataType: DataType.FLOAT64,
-        index: time.key,
-      });
+      const [ch] = await createOldChannels(client, [
+        {
+          name: uniqueName("temperature"),
+          dataType: DataType.FLOAT64,
+          index: time.key,
+        },
+      ]);
       const temperature = createField("temperature", "float");
       const entry = await createEntry({
         fields: [temperature],
@@ -6355,11 +6370,13 @@ describe("MQTT read form", () => {
 
     it("should keep the stored index of a message after the message before it is removed", async () => {
       const own = await createTimeChannel();
-      const valueCh = await client.channels.create({
-        name: uniqueName("value"),
-        dataType: DataType.FLOAT64,
-        index: own.key,
-      });
+      const [valueCh] = await createOldChannels(client, [
+        {
+          name: uniqueName("value"),
+          dataType: DataType.FLOAT64,
+          index: own.key,
+        },
+      ]);
       const entry = await createEntry({
         fields: [createField("temperature", "float")],
       });
@@ -6422,11 +6439,13 @@ describe("MQTT read form", () => {
 
     it("should not give a new entry the stored channel that a disabled entry binds", async () => {
       const time = await createTimeChannel();
-      const ch = await client.channels.create({
-        name: uniqueName("temperature"),
-        dataType: DataType.FLOAT64,
-        index: time.key,
-      });
+      const [ch] = await createOldChannels(client, [
+        {
+          name: uniqueName("temperature"),
+          dataType: DataType.FLOAT64,
+          index: time.key,
+        },
+      ]);
       const temperature = createField("temperature", "float");
       const disabled = await createEntry({
         fields: [temperature],
@@ -6474,11 +6493,13 @@ describe("MQTT read form", () => {
 
     it("should not give an entry the stored channel that a disabled tag binds", async () => {
       const time = await createTimeChannel();
-      const ch = await client.channels.create({
-        name: uniqueName("temperature"),
-        dataType: DataType.FLOAT64,
-        index: time.key,
-      });
+      const [ch] = await createOldChannels(client, [
+        {
+          name: uniqueName("temperature"),
+          dataType: DataType.FLOAT64,
+          index: time.key,
+        },
+      ]);
       const temperature = createField("temperature", "float");
       const entry = await createEntry({ fields: [temperature] });
       const { message } = entry.messages[0];

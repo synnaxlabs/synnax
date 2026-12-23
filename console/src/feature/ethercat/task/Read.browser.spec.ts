@@ -17,7 +17,7 @@ import {
   type Synnax,
   task,
 } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -1584,16 +1584,20 @@ describe("Read", () => {
 
   it("should keep a channel on an index and give a new entry one with no index", async () => {
     const counter = { ...STATUS_ENTRY, name: "Counter", subIndex: 2 };
-    const index = await client.channels.create({
-      name: uniqueName("ecat_old_time"),
-      dataType: "timestamp",
-      isIndex: true,
-    });
-    const old = await client.channels.create({
-      name: uniqueName("ecat_old_status"),
-      dataType: "uint16",
-      index: index.key,
-    });
+    const [index] = await createOldChannels(client, [
+      {
+        name: uniqueName("ecat_old_time"),
+        dataType: "timestamp",
+        isIndex: true,
+      },
+    ]);
+    const [old] = await createOldChannels(client, [
+      {
+        name: uniqueName("ecat_old_status"),
+        dataType: "uint16",
+        index: index.key,
+      },
+    ]);
     const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
       pdos: { inputs: [STATUS_ENTRY, counter], outputs: [] },
@@ -1618,16 +1622,20 @@ describe("Read", () => {
   });
 
   it("should reject a custom name that a channel of another device holds", async () => {
-    const index = await client.channels.create({
-      name: uniqueName("ni_time"),
-      dataType: "timestamp",
-      isIndex: true,
-    });
-    const live = await client.channels.create({
-      name: uniqueName("ni_ai_0"),
-      dataType: "uint16",
-      index: index.key,
-    });
+    const [index] = await createOldChannels(client, [
+      {
+        name: uniqueName("ni_time"),
+        dataType: "timestamp",
+        isIndex: true,
+      },
+    ]);
+    const [live] = await createOldChannels(client, [
+      {
+        name: uniqueName("ni_ai_0"),
+        dataType: "uint16",
+        index: index.key,
+      },
+    ]);
     const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
       pdos: { inputs: [STATUS_ENTRY], outputs: [] },
@@ -1686,21 +1694,25 @@ describe("Read", () => {
 
   it("should reject the channels of a deleted slave on an index another slave uses", async () => {
     const identifier = createIdentifier();
-    const index = await client.channels.create({
-      name: uniqueName("ecat_shared_time"),
-      dataType: "timestamp",
-      isIndex: true,
-    });
+    const [index] = await createOldChannels(client, [
+      {
+        name: uniqueName("ecat_shared_time"),
+        dataType: "timestamp",
+        isIndex: true,
+      },
+    ]);
     await client.channels.create({
       name: `${identifier}_Status`,
       dataType: "uint16",
       index: index.key,
     });
-    const cmd = await client.channels.create({
-      name: uniqueName("ecat_cmd"),
-      dataType: "uint8",
-      index: index.key,
-    });
+    const [cmd] = await createOldChannels(client, [
+      {
+        name: uniqueName("ecat_cmd"),
+        dataType: "uint8",
+        index: index.key,
+      },
+    ]);
     const owner = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
       pdos: { inputs: [], outputs: [CONTROL_ENTRY] },

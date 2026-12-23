@@ -30,7 +30,7 @@ import { reader as cacheReader } from "@/framer/cache/reader";
 import { store as cacheStore } from "@/framer/cache/store";
 import { addTime } from "@/framer/testutil";
 import { NotFoundError, UnexpectedError } from "@/index";
-import { createTestClient, SyntheticCore } from "@/testutil";
+import { createOldChannels, createTestClient, SyntheticCore } from "@/testutil";
 
 const blockRange = (tile: number): TimeRange =>
   grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile });
@@ -822,16 +822,20 @@ describe("Reader", () => {
   describe("Core", () => {
     it("should cover a span the Core answers with no data after one fetch", async () => {
       const client = createTestClient();
-      const time = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: "float32",
-        index: time.key,
-      });
+      const [time] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: "timestamp",
+          isIndex: true,
+        },
+      ]);
+      const [data] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: "float32",
+          index: time.key,
+        },
+      ]);
       const start = TimeStamp.now().sub(TimeSpan.minutes(5));
       await client.write(start, { [time.key]: [start], [data.key]: [1] });
       const fetched: framer.Frame[] = [];
@@ -855,16 +859,20 @@ describe("Reader", () => {
 
     it("should seal only the blocks that the channel's samples pass", async () => {
       const client = createTestClient();
-      const time = await client.channels.create({
-        name: id.create(),
-        dataType: "timestamp",
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: "float32",
-        index: time.key,
-      });
+      const [time] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: "timestamp",
+          isIndex: true,
+        },
+      ]);
+      const [data] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: "float32",
+          index: time.key,
+        },
+      ]);
       const first = cacheBlock.rawTile(TimeStamp.now().sub(TimeSpan.minutes(10)));
       // One sample per second from 5 seconds into the first block to inside the third.
       const times = Array.from({ length: 146 }, (_, i) =>

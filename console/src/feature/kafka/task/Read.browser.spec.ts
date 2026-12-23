@@ -9,6 +9,7 @@
 
 import { icd, kafka, type Synnax, task } from "@synnaxlabs/client";
 import {
+  createOldChannels,
   createTestClient,
   createTestClientWithRole,
   holdRequests,
@@ -328,11 +329,13 @@ const storeChannels = async (
   let { channels } = props;
   if (Object.keys(channels).length === 0) {
     const index = props.index === 0 ? (await createTimeChannel()).key : props.index;
-    const ch = await client.channels.create({
-      name: uniqueName("stored"),
-      dataType: DataType.FLOAT64,
-      index,
-    });
+    const [ch] = await createOldChannels(client, [
+      {
+        name: uniqueName("stored"),
+        dataType: DataType.FLOAT64,
+        index,
+      },
+    ]);
     channels = { "/stored": ch.key };
   }
   const { message } = rec.messages[0];
@@ -5313,11 +5316,13 @@ describe("Kafka read form", () => {
       "should keep the channels on an old index when the time moves to another field%s",
       async (_, disabled) => {
         const timeCh = await createTimeChannel();
-        const ch = await client.channels.create({
-          name: uniqueName("temperature"),
-          dataType: DataType.FLOAT64,
-          index: timeCh.key,
-        });
+        const [ch] = await createOldChannels(client, [
+          {
+            name: uniqueName("temperature"),
+            dataType: DataType.FLOAT64,
+            index: timeCh.key,
+          },
+        ]);
         const temperature = createField("temperature", "float");
         const time = createTimeField();
         const sent = { ...createTimeField(), name: "sent", pointer: "/sent" };
@@ -5346,11 +5351,13 @@ describe("Kafka read form", () => {
      */
     const moveTime = async (disabled: boolean) => {
       const index = await createTimeChannel();
-      const stamp = await client.channels.create({
-        name: uniqueName("stamp"),
-        dataType: DataType.TIMESTAMP,
-        index: index.key,
-      });
+      const [stamp] = await createOldChannels(client, [
+        {
+          name: uniqueName("stamp"),
+          dataType: DataType.TIMESTAMP,
+          index: index.key,
+        },
+      ]);
       const time = createTimeField();
       const sent = { ...createTimeField(), name: "sent", pointer: "/sent" };
       const rec = await createRecord({
@@ -5614,11 +5621,13 @@ describe("Kafka read form", () => {
     /** @returns a record that a deploy bound to a float channel for /temperature. */
     const createBoundRecord = async () => {
       const index = await createTimeChannel();
-      const ch = await client.channels.create({
-        name: uniqueName("temperature"),
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [ch] = await createOldChannels(client, [
+        {
+          name: uniqueName("temperature"),
+          dataType: DataType.FLOAT64,
+          index: index.key,
+        },
+      ]);
       const temperature = createField("temperature", "float");
       const rec = await createRecord({
         fields: [temperature],
@@ -5792,11 +5801,13 @@ describe("Kafka read form", () => {
 
     it("should preview the stored channel of a field that binds none", async () => {
       const index = await createTimeChannel();
-      const ch = await client.channels.create({
-        name: uniqueName("temperature"),
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [ch] = await createOldChannels(client, [
+        {
+          name: uniqueName("temperature"),
+          dataType: DataType.FLOAT64,
+          index: index.key,
+        },
+      ]);
       const rec = await createRecord({ fields: [createField("temperature", "float")] });
       await renderRead({
         records: [rec],
@@ -5918,11 +5929,13 @@ describe("Kafka read form", () => {
      */
     const deployShared = async (disabled: boolean) => {
       const index = await createTimeChannel();
-      const shared = await client.channels.create({
-        name: uniqueName("temperature"),
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [shared] = await createOldChannels(client, [
+        {
+          name: uniqueName("temperature"),
+          dataType: DataType.FLOAT64,
+          index: index.key,
+        },
+      ]);
       const temperature = createField("temperature", "float");
       const owner = await createRecord({
         fields: [temperature],
@@ -5985,11 +5998,13 @@ describe("Kafka read form", () => {
 
     it("should keep a channel on an index and give a new field one with no index", async () => {
       const index = await createTimeChannel();
-      const existing = await client.channels.create({
-        name: uniqueName("temperature"),
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [existing] = await createOldChannels(client, [
+        {
+          name: uniqueName("temperature"),
+          dataType: DataType.FLOAT64,
+          index: index.key,
+        },
+      ]);
       const temperature = createField("temperature", "float");
       const pressure = createField("pressure", "float");
       const { container, draft } = await renderRead({

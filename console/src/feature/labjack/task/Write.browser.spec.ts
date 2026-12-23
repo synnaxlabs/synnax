@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { Synnax, task } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
@@ -468,26 +468,34 @@ describe("Write", () => {
   });
 
   it("should keep channels on an index and give a new port ones with no index", async () => {
-    const stateIndex = await client.channels.create({
-      name: uniqueName("lj_state_time"),
-      dataType: "timestamp",
-      isIndex: true,
-    });
-    const state = await client.channels.create({
-      name: uniqueName("lj_state"),
-      dataType: "uint8",
-      index: stateIndex.key,
-    });
-    const cmdIndex = await client.channels.create({
-      name: uniqueName("lj_cmd_time"),
-      dataType: "timestamp",
-      isIndex: true,
-    });
-    const cmd = await client.channels.create({
-      name: uniqueName("lj_cmd"),
-      dataType: "uint8",
-      index: cmdIndex.key,
-    });
+    const [stateIndex] = await createOldChannels(client, [
+      {
+        name: uniqueName("lj_state_time"),
+        dataType: "timestamp",
+        isIndex: true,
+      },
+    ]);
+    const [state] = await createOldChannels(client, [
+      {
+        name: uniqueName("lj_state"),
+        dataType: "uint8",
+        index: stateIndex.key,
+      },
+    ]);
+    const [cmdIndex] = await createOldChannels(client, [
+      {
+        name: uniqueName("lj_cmd_time"),
+        dataType: "timestamp",
+        isIndex: true,
+      },
+    ]);
+    const [cmd] = await createOldChannels(client, [
+      {
+        name: uniqueName("lj_cmd"),
+        dataType: "uint8",
+        index: cmdIndex.key,
+      },
+    ]);
     const dev = await createLabJackDevice(client, {
       properties: {
         DO: { channels: { DIO4: { command: cmd.key, state: state.key } } },

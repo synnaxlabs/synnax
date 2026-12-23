@@ -19,6 +19,7 @@ import {
   user,
 } from "@synnaxlabs/client";
 import {
+  createOldChannels,
   createTestClient,
   createTestClientWithPolicy,
   newCalculatedChannel,
@@ -1812,16 +1813,20 @@ describe("StreamMultiChannelLog", () => {
 const createPair = async (
   client: Synnax,
 ): Promise<Record<"index" | "data", channel.Channel>> => {
-  const index = await client.channels.create({
-    name: id.create(),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  });
-  const data = await client.channels.create({
-    name: id.create(),
-    dataType: DataType.FLOAT64,
-    index: index.key,
-  });
+  const [index] = await createOldChannels(client, [
+    {
+      name: id.create(),
+      dataType: DataType.TIMESTAMP,
+      isIndex: true,
+    },
+  ]);
+  const [data] = await createOldChannels(client, [
+    {
+      name: id.create(),
+      dataType: DataType.FLOAT64,
+      index: index.key,
+    },
+  ]);
   return { index, data };
 };
 
@@ -1938,16 +1943,20 @@ describe("StreamMultiChannelLog with a Core", () => {
   }, 40_000);
 
   it("should show the history of a calculated channel to a reader that cannot read its calculation", async () => {
-    const time = await admin.channels.create({
-      name: id.create(),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
-    const data = await admin.channels.create({
-      name: id.create(),
-      dataType: DataType.FLOAT64,
-      index: time.key,
-    });
+    const [time] = await createOldChannels(admin, [
+      {
+        name: id.create(),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      },
+    ]);
+    const [data] = await createOldChannels(admin, [
+      {
+        name: id.create(),
+        dataType: DataType.FLOAT64,
+        index: time.key,
+      },
+    ]);
     const output = await newCalculatedChannel(admin, `return ${data.name} * 2`);
     const start = TimeStamp.now().sub(TimeSpan.seconds(10));
     const stamps = [0, 1, 2].map((i) => start.add(TimeSpan.milliseconds(i)));

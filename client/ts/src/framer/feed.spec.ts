@@ -27,7 +27,12 @@ import type { framer } from "@/framer";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import { UnexpectedError, UnsupportedError } from "@/index";
-import { createTestClient, newCalculatedChannel, SyntheticCore } from "@/testutil";
+import {
+  createOldChannels,
+  createTestClient,
+  newCalculatedChannel,
+  SyntheticCore,
+} from "@/testutil";
 
 // More points than any window here holds samples, so every sample draws.
 const EXACT = 2 ** 20;
@@ -122,16 +127,20 @@ const holdsWritten = (values: number[], count: number): boolean =>
   values.length === count && [...values].sort((a, b) => a - b).every((v, i) => v === i);
 
 const createChannels = async () => {
-  const time = await client.channels.create({
-    name: id.create(),
-    dataType: "timestamp",
-    isIndex: true,
-  });
-  const data = await client.channels.create({
-    name: id.create(),
-    dataType: "float32",
-    index: time.key,
-  });
+  const [time] = await createOldChannels(client, [
+    {
+      name: id.create(),
+      dataType: "timestamp",
+      isIndex: true,
+    },
+  ]);
+  const [data] = await createOldChannels(client, [
+    {
+      name: id.create(),
+      dataType: "float32",
+      index: time.key,
+    },
+  ]);
   return { time, data };
 };
 
@@ -182,11 +191,13 @@ describe("Feed", () => {
 
   it("should hold each value once at its own time when another writer stamps the values later", async () => {
     const { time, data } = await createChannels();
-    const probe = await client.channels.create({
-      name: id.create(),
-      dataType: "timestamp",
-      isIndex: true,
-    });
+    const [probe] = await createOldChannels(client, [
+      {
+        name: id.create(),
+        dataType: "timestamp",
+        isIndex: true,
+      },
+    ]);
     // A window that has not passed the commit point takes streamed samples.
     const base = TimeStamp.seconds(Math.ceil(TimeStamp.now().seconds) + 60);
     const stamps = Array.from({ length: 5 }, (_, i) => base.add(TimeSpan.seconds(i)));
@@ -464,16 +475,20 @@ describe("Feed", () => {
   });
 
   it("should give a calculated channel and the index of its primary one block alignment", async () => {
-    const time = await client.channels.create({
-      name: id.create(),
-      dataType: "timestamp",
-      isIndex: true,
-    });
-    const data = await client.channels.create({
-      name: id.create(),
-      dataType: "float64",
-      index: time.key,
-    });
+    const [time] = await createOldChannels(client, [
+      {
+        name: id.create(),
+        dataType: "timestamp",
+        isIndex: true,
+      },
+    ]);
+    const [data] = await createOldChannels(client, [
+      {
+        name: id.create(),
+        dataType: "float64",
+        index: time.key,
+      },
+    ]);
     const calc = await newCalculatedChannel(client, `return ${data.name} * 2`);
     const start = TimeStamp.now().sub(TimeSpan.seconds(10));
     const stamps = [0, 1, 2].map((i) => start.add(TimeSpan.milliseconds(i)));
@@ -565,12 +580,12 @@ describe("Feed", () => {
   });
 
   describe("firstTime", () => {
-    const createIndex = async (): Promise<channel.Channel> =>
-      await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
+    const createIndex = async (): Promise<channel.Channel> => {
+      const [index] = await createOldChannels(client, [
+        { name: id.create(), dataType: DataType.TIMESTAMP, isIndex: true },
+      ]);
+      return index;
+    };
 
     it("should return the oldest first time of the indexes", async () => {
       const [a, b] = await Promise.all([createIndex(), createIndex()]);
@@ -584,11 +599,13 @@ describe("Feed", () => {
 
     it("should return the first time of a data channel, not of its index", async () => {
       const index = await createIndex();
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [data] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: DataType.FLOAT64,
+          index: index.key,
+        },
+      ]);
       const start = TimeStamp.seconds(400);
       const stamps = [0, 1, 2, 3].map((i) => start.add(TimeSpan.seconds(i)));
       await client.write(start, index.key, stamps);

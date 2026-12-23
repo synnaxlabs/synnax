@@ -12,7 +12,12 @@ import { describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
 import { NotFoundError } from "@/index";
-import { createTestClient, newIndexedPair, secondsLinspace } from "@/testutil";
+import {
+  createOldChannels,
+  createTestClient,
+  newIndexedPair,
+  secondsLinspace,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -45,21 +50,27 @@ const streamToRecords = async (
 describe("Reader", () => {
   describe("CSV", () => {
     it("should export channels with the same index", async () => {
-      const index = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data1 = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
-      const data2 = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [index] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: DataType.TIMESTAMP,
+          isIndex: true,
+        },
+      ]);
+      const [data1] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: DataType.FLOAT64,
+          index: index.key,
+        },
+      ]);
+      const [data2] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: DataType.FLOAT64,
+          index: index.key,
+        },
+      ]);
       const start = TimeStamp.seconds(1);
       const writer = await client.openWriter({
         start,
@@ -134,16 +145,20 @@ describe("Reader", () => {
       ]);
     });
     it("should export multiple channels with different indexes", async () => {
-      const index1 = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data1 = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: index1.key,
-      });
+      const [index1] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: DataType.TIMESTAMP,
+          isIndex: true,
+        },
+      ]);
+      const [data1] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: DataType.FLOAT64,
+          index: index1.key,
+        },
+      ]);
       const [index2, data2] = await newIndexedPair(client);
       const writer1 = await client.openWriter({
         start: TimeStamp.seconds(1),
@@ -222,16 +237,20 @@ describe("Reader", () => {
       ]);
     });
     it("should handle channels at different uneven rates with correct row ordering", async () => {
-      const indexFast = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const dataFast = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: indexFast.key,
-      });
+      const [indexFast] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: DataType.TIMESTAMP,
+          isIndex: true,
+        },
+      ]);
+      const [dataFast] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: DataType.FLOAT64,
+          index: indexFast.key,
+        },
+      ]);
       const [indexSlow, dataSlow] = await newIndexedPair(client);
       const baseTime = TimeStamp.nanoseconds(0);
       const writerFast = await client.openWriter({
@@ -296,18 +315,22 @@ describe("Reader", () => {
       const groupWrites: GroupWrite[] = [];
 
       for (let g = 0; g < numGroups; g++) {
-        const index = await client.channels.create({
-          name: id.create(),
-          dataType: DataType.TIMESTAMP,
-          isIndex: true,
-        });
+        const [index] = await createOldChannels(client, [
+          {
+            name: id.create(),
+            dataType: DataType.TIMESTAMP,
+            isIndex: true,
+          },
+        ]);
         const groupChannels: channel.Key[] = [index.key];
         for (let c = 0; c < channelsPerGroup; c++) {
-          const data = await client.channels.create({
-            name: id.create(),
-            dataType: DataType.FLOAT64,
-            index: index.key,
-          });
+          const [data] = await createOldChannels(client, [
+            {
+              name: id.create(),
+              dataType: DataType.FLOAT64,
+              index: index.key,
+            },
+          ]);
           dataKeys.push(data.key);
           groupChannels.push(data.key);
         }
@@ -385,16 +408,20 @@ describe("Reader", () => {
       const uniqueSuffix = id.create();
       const indexName = `my_timestamp_${uniqueSuffix}`;
       const dataName = `my_sensor_data_${uniqueSuffix}`;
-      const index = await client.channels.create({
-        name: indexName,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: dataName,
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [index] = await createOldChannels(client, [
+        {
+          name: indexName,
+          dataType: DataType.TIMESTAMP,
+          isIndex: true,
+        },
+      ]);
+      const [data] = await createOldChannels(client, [
+        {
+          name: dataName,
+          dataType: DataType.FLOAT64,
+          index: index.key,
+        },
+      ]);
       const writer = await client.openWriter({
         start: TimeStamp.nanoseconds(1),
         channels: [index.key, data.key],
@@ -459,26 +486,34 @@ describe("Reader", () => {
     });
     it("should handle non-overlapping data across domains", async () => {
       // first index will get written from times 10-15, second index from times 13-18
-      const index1 = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const index2 = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data1 = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: index1.key,
-      });
-      const data2 = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: index2.key,
-      });
+      const [index1] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: DataType.TIMESTAMP,
+          isIndex: true,
+        },
+      ]);
+      const [index2] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: DataType.TIMESTAMP,
+          isIndex: true,
+        },
+      ]);
+      const [data1] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: DataType.FLOAT64,
+          index: index1.key,
+        },
+      ]);
+      const [data2] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: DataType.FLOAT64,
+          index: index2.key,
+        },
+      ]);
       const writer1 = await client.openWriter({
         start: TimeStamp.nanoseconds(10),
         channels: [index1.key, data1.key],
@@ -548,19 +583,23 @@ describe("Reader", () => {
       const allDataKeys: number[] = [];
 
       for (let g = 0; g < numGroups; g++) {
-        const index = await client.channels.create({
-          name: `stress_index_${id.create()}`,
-          dataType: DataType.TIMESTAMP,
-          isIndex: true,
-        });
+        const [index] = await createOldChannels(client, [
+          {
+            name: `stress_index_${id.create()}`,
+            dataType: DataType.TIMESTAMP,
+            isIndex: true,
+          },
+        ]);
 
         const dataKeys: number[] = [];
         for (let c = 0; c < channelsPerGroup; c++) {
-          const data = await client.channels.create({
-            name: `stress_data_${id.create()}`,
-            dataType: DataType.FLOAT64,
-            index: index.key,
-          });
+          const [data] = await createOldChannels(client, [
+            {
+              name: `stress_data_${id.create()}`,
+              dataType: DataType.FLOAT64,
+              index: index.key,
+            },
+          ]);
           dataKeys.push(data.key);
           allDataKeys.push(data.key);
         }
@@ -671,27 +710,35 @@ describe("Reader", () => {
       const sparseStep = 1_000;
       const sparseSamples = denseSamples / sparseStep;
 
-      const indexFast = await client.channels.create({
-        name: `dense_index_${id.create()}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const dataFast = await client.channels.create({
-        name: `dense_data_${id.create()}`,
-        dataType: DataType.FLOAT64,
-        index: indexFast.key,
-      });
+      const [indexFast] = await createOldChannels(client, [
+        {
+          name: `dense_index_${id.create()}`,
+          dataType: DataType.TIMESTAMP,
+          isIndex: true,
+        },
+      ]);
+      const [dataFast] = await createOldChannels(client, [
+        {
+          name: `dense_data_${id.create()}`,
+          dataType: DataType.FLOAT64,
+          index: indexFast.key,
+        },
+      ]);
 
-      const indexSlow = await client.channels.create({
-        name: `sparse_index_${id.create()}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const dataSlow = await client.channels.create({
-        name: `sparse_data_${id.create()}`,
-        dataType: DataType.FLOAT64,
-        index: indexSlow.key,
-      });
+      const [indexSlow] = await createOldChannels(client, [
+        {
+          name: `sparse_index_${id.create()}`,
+          dataType: DataType.TIMESTAMP,
+          isIndex: true,
+        },
+      ]);
+      const [dataSlow] = await createOldChannels(client, [
+        {
+          name: `sparse_data_${id.create()}`,
+          dataType: DataType.FLOAT64,
+          index: indexSlow.key,
+        },
+      ]);
       const start = TimeStamp.seconds(0);
       const denseWriter = await client.openWriter({
         start,

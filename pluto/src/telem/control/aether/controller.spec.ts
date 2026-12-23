@@ -14,6 +14,7 @@ import {
   ValidationError,
 } from "@synnaxlabs/client";
 import {
+  createOldChannels,
   createSeverableProxy,
   createTestClient,
   FAST_RETRY,
@@ -873,11 +874,13 @@ describe("control/aether/Controller", SUITE, () => {
 
   it("should command and take control of a channel whose key is another one's name", async () => {
     const [keyed, other] = await Promise.all([createIndexed(), createIndexed()]);
-    const named = await client.channels.create({
-      name: String(keyed.key),
-      dataType: DataType.FLOAT32,
-      index: other.index,
-    });
+    const [named] = await createOldChannels(client, [
+      {
+        name: String(keyed.key),
+        dataType: DataType.FLOAT32,
+        index: other.index,
+      },
+    ]);
     const { controller, source } = await setup([keyed.key, named.key]);
     const command = controller.create<control.SetChannelValue>(
       control.setChannelValue({ channel: keyed.key }),

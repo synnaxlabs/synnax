@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, type lineplot, ranger } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Ranger } from "@synnaxlabs/pluto";
 import {
@@ -634,11 +634,13 @@ describe("lineplot/toolbar/Data", () => {
   });
 
   it("clears the X channel with the clear button on its icon", async () => {
-    const index = await client.channels.create({
-      name: uniqueName("x_index"),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
+    const [index] = await createOldChannels(client, [
+      {
+        name: uniqueName("x_index"),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      },
+    ]);
     const { key } = await renderLinePlot(Toolbar, {
       linePlot: { channels: { x1: index.key } },
     });
@@ -704,11 +706,13 @@ describe("lineplot/toolbar/Data", () => {
   });
 
   it("returns the X channel to time with the pinned time option", async () => {
-    const index = await client.channels.create({
-      name: uniqueName("x_index"),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
+    const [index] = await createOldChannels(client, [
+      {
+        name: uniqueName("x_index"),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      },
+    ]);
     const { key } = await renderLinePlot(Toolbar, {
       linePlot: { channels: { x1: index.key } },
     });

@@ -590,7 +590,7 @@ describe("Frame.time", () => {
 const payload = (
   key: channel.Key,
   index: channel.Key,
-  more: Pick<Partial<channel.New>, "name" | "dataType" | "isIndex" | "virtual"> = {},
+  more: Partial<channel.Payload> = {},
 ): channel.Payload =>
   new channel.Channel({
     key,

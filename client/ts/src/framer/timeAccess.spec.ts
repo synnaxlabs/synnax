@@ -21,7 +21,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { channel } from "@/channel";
 import { framer } from "@/framer";
 import { AccessDeniedError, type Synnax } from "@/index";
-import { createTestClient, createTestClientWithPolicy } from "@/testutil";
+import {
+  createOldChannels,
+  createTestClient,
+  createTestClientWithPolicy,
+} from "@/testutil";
 
 const POLL = { timeout: 10000, interval: 50 };
 
@@ -43,16 +47,20 @@ describe("A caller that may read a calculation and its input, but not their time
   let denied: string;
 
   const createChannels = async (): Promise<Channels> => {
-    const time = await admin.channels.create({
-      name: id.create(),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
-    const data = await admin.channels.create({
-      name: id.create(),
-      dataType: DataType.FLOAT64,
-      index: time.key,
-    });
+    const [time] = await createOldChannels(admin, [
+      {
+        name: id.create(),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      },
+    ]);
+    const [data] = await createOldChannels(admin, [
+      {
+        name: id.create(),
+        dataType: DataType.FLOAT64,
+        index: time.key,
+      },
+    ]);
     const { output } = await admin.calculations.create({
       name: id.create(),
       expression: `return ${data.name} * 2`,

@@ -21,6 +21,7 @@ import {
 import {
   builtinsFetches,
   createChannelGroup,
+  createOldChannels,
   createTestClient,
   createTestClientWithPolicy,
   holdResponses,
@@ -439,12 +440,14 @@ describe("queries", () => {
     });
 
     it("should change nothing when the Core refuses the data type", async () => {
-      const index = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-        description: "Old text",
-      });
+      const [index] = await createOldChannels(client, [
+        {
+          name: id.create(),
+          dataType: DataType.TIMESTAMP,
+          isIndex: true,
+          description: "Old text",
+        },
+      ]);
       const { result } = renderHook(() => Channel.useEdit(), { wrapper });
       await act(async () => {
         await result.current.updateAsync({

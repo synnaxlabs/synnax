@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id } from "@synnaxlabs/x";
+import { type CrudeDataType, DataType, id } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { channel } from "@/channel";
@@ -29,12 +29,17 @@ export const newStoredChannel = async (
 export const createOldChannels = async (
   client: Synnax,
   channels: Array<
-    Pick<channel.Payload, "name" | "dataType"> & Partial<channel.Payload>
+    { name: string; dataType: CrudeDataType } & Partial<
+      Omit<channel.Payload, "name" | "dataType">
+    >
   >,
 ): Promise<channel.Channel[]> => {
   const { channels: created } = await client["transport"].unary.send(
     "/channel/create",
-    { channels, retrieveIfNameExists: false },
+    {
+      channels: channels.map((ch) => ({ ...ch, dataType: new DataType(ch.dataType) })),
+      retrieveIfNameExists: false,
+    },
     z.object({
       channels: channel.payloadZ.array(),
       retrieveIfNameExists: z.boolean(),

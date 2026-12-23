@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, status } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
 import {
   bounds,
   box,
@@ -1807,16 +1807,20 @@ describe("line", () => {
     };
 
     const createChannels = async () => {
-      const time = await synnax.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data = await synnax.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        index: time.key,
-      });
+      const [time] = await createOldChannels(synnax, [
+        {
+          name: id.create(),
+          dataType: DataType.TIMESTAMP,
+          isIndex: true,
+        },
+      ]);
+      const [data] = await createOldChannels(synnax, [
+        {
+          name: id.create(),
+          dataType: DataType.FLOAT32,
+          index: time.key,
+        },
+      ]);
       return { time: time.key, data: data.key };
     };
 
