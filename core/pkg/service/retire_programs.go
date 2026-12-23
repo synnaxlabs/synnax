@@ -91,7 +91,8 @@ func (p *retirePass) programs(
 }
 
 // uses returns the keys of the channels of indexes that prog can use: it holds or can
-// name one, or it sets a level and holds a data channel of one. timing holds the indexes
+// name one, or it sets a level and holds a data channel of one. timing holds the
+// indexes
 // of each data channel.
 func (prog storedProgram) uses(
 	ctx context.Context,

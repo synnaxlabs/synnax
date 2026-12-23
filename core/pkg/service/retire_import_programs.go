@@ -319,7 +319,7 @@ func (p importPass) extraChannel(
 	name := indexChannel(p.clocks[index.Key]).Name
 	var live []channel.Channel
 	if err := p.channels.NewRetrieve().
-		Where(channel.MatchNames(name + "_extra")).
+		Where(channel.MatchNames(name+"_extra")).
 		Entries(&live).
 		Exec(ctx, p.pass.tx); err != nil {
 		return channel.Channel{}, err

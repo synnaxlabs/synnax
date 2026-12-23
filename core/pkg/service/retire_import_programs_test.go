@@ -227,8 +227,8 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 	)
 
 	Describe("a graph", func() {
-		node := func(function string, key any) msgpack.EncodedJSON {
-			return msgpack.EncodedJSON{"type": function, "channel": key}
+		node := func(function string, ch channelv1.Channel) msgpack.EncodedJSON {
+			return msgpack.EncodedJSON{"type": function, "channel": float64(ch.Key())}
 		}
 		// connect returns a graph with a node from that triggers a node to.
 		connect := func(from, to msgpack.EncodedJSON) graph.Graph {
@@ -266,21 +266,17 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 			Expect(told(ctx, l, "pump")).To(Equal(told(ctx, l, "text")))
 		},
 			Entry("that reads the time channel", func() graph.Graph {
-				return connect(
-					node("on", float64(daqTime.Key())), node("write", float64(ai0.Key())),
-				)
+				return connect(node("on", daqTime), node("write", ai0))
 			}),
 			Entry("that writes marks", func() graph.Graph {
-				return connect(
-					node("on", float64(ai0.Key())), node("write", float64(daqTime.Key())),
-				)
+				return connect(node("on", ai0), node("write", daqTime))
 			}),
 			Entry("with a level for the time channel", func() graph.Graph {
-				to := node("set_authority", float64(daqTime.Key()))
+				to := node("set_authority", daqTime)
 				to["value"] = 50.0
-				g := connect(node("on", float64(ai1.Key())), to)
+				g := connect(node("on", ai1), to)
 				g.Nodes = append(g.Nodes, graph.Node{Key: "data"})
-				g.Inputs["data"] = node("write", float64(ai0.Key()))
+				g.Inputs["data"] = node("write", ai0)
 				g.Edges = append(g.Edges, graph.Edge{
 					Key:    "data",
 					Source: ir.Handle{Node: "from", Param: ir.DefaultOutputParam},
@@ -292,9 +288,10 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 
 		It("Should clear a key that no channel had", func(ctx SpecContext) {
 			l := upgrade(ctx)
-			g := graphOf(ctx, importGraph(ctx, l, connect(
-				node("on", float64(ai0.Key())), node("write", 1048999.0),
-			)))
+			none := channelv1.Channel{Leaseholder: ai0.Leaseholder, LocalKey: 999}
+			g := graphOf(ctx, importGraph(
+				ctx, l, connect(node("on", ai0), node("write", none)),
+			))
 			Expect(g.Inputs["from"]["channel"]).To(BeEquivalentTo(ai0.Key()))
 			Expect(g.Inputs["to"]["channel"]).To(BeEquivalentTo(0))
 			Expect(told(ctx, l, "pump")).To(BeEmpty())
@@ -364,23 +361,25 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		Expect(told(ctx, l, "pump")).To(HaveLen(1))
 	})
 
-	DescribeTable("Should stop a text at a name that a calculated channel now has", func(
-		ctx SpecContext,
-		raw string,
-	) {
-		l := upgrade(ctx)
-		MustSucceed(l.Calculation.NewWriter(n.DB).CreateTimeOf(
-			ctx, ai0.Key(), channel.Channel{Name: "daq_time"},
-		))
-		key := importSource(ctx, l, before, map[string]any{
-			"mode": "text", "text": map[string]any{"raw": raw},
-		})
-		Expect(told(ctx, l, "pump")).To(HaveExactElements(
-			HaveField("variant", status.VariantError),
-		))
-		Expect(l.Arc.CompileProgram(ctx, key)).Error().
-			To(MatchError(ContainSubstring("daq_time")))
-	},
+	DescribeTable(
+		"Should stop a text at a name that a calculated channel now has",
+		func(
+			ctx SpecContext,
+			raw string,
+		) {
+			l := upgrade(ctx)
+			MustSucceed(l.Calculation.NewWriter(n.DB).CreateTimeOf(
+				ctx, ai0.Key(), channel.Channel{Name: "daq_time"},
+			))
+			key := importSource(ctx, l, before, map[string]any{
+				"mode": "text", "text": map[string]any{"raw": raw},
+			})
+			Expect(told(ctx, l, "pump")).To(HaveExactElements(
+				HaveField("variant", status.VariantError),
+			))
+			Expect(l.Arc.CompileProgram(ctx, key)).Error().
+				To(MatchError(ContainSubstring("daq_time")))
+		},
 		Entry("for a write",
 			"func log() {\n\tai_0 = trig\n\tdaq_time = stamp_in\n}\ntrig -> log()"),
 		Entry("for a level",
@@ -404,13 +403,15 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 		l := upgrade(ctx)
 		const raw = "trig -> ai_0\nlab_time -> stamp_in\nlab_time -> stamp_in"
 		Expect(importText(ctx, l, before, raw)).To(Equal(raw))
-		Expect(told(ctx, l, "pump")).To(Equal([]report{{
-			status.VariantWarning,
-			"Names a channel that this Core does not have",
-			"The Arc does not start until you change this: `lab_time` on line 2. Create " +
-				"the channel. If it was a time channel, write `time.of` and a data " +
-				"channel in its place, such as `time.of(ai_0)`.",
-		}}))
+		Expect(told(ctx, l, "pump")).To(Equal([]report{
+			{
+				status.VariantWarning,
+				"Names a channel that this Core does not have",
+				"The Arc does not start until you change this: `lab_time` on line 2. Create " +
+					"the channel. If it was a time channel, write `time.of` and a data " +
+					"channel in its place, such as `time.of(ai_0)`.",
+			},
+		}))
 		Expect(importText(ctx, l, after, raw)).To(Equal(raw))
 		Expect(told(ctx, l, "pump")).To(HaveLen(1))
 	})
