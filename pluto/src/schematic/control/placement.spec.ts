@@ -9,13 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import {
-  type Drawn,
-  type Part,
-  place,
-  scaleOf,
-  SIZE,
-} from "@/schematic/control/placement";
+import { type Drawn, type Part, place, scaleOf } from "@/schematic/control/placement";
 import type { rect } from "@/schematic/rect";
 
 const box = (left: number, top: number, width: number, height: number): rect.Rect => ({
@@ -84,7 +78,7 @@ describe("schematic/control/placement", () => {
 
   it("should center a larger icon", () => {
     const scale = 1.8;
-    expect(placeOne(VALVE, {}, scale)?.x).toBeCloseTo(20 - (SIZE * scale) / 2);
+    expect(placeOne(VALVE, {}, scale)?.x).toBeCloseTo(20 - (20 * scale) / 2);
   });
 
   it.each([

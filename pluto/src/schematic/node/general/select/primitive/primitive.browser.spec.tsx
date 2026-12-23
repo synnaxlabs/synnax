@@ -49,6 +49,14 @@ describe("select symbol draft", () => {
     expect(isDirty(container)).toBe(false);
   });
 
+  it("should keep the edit through a new target when the option did not go out", async () => {
+    const onSend = vi.fn(() => false);
+    const { container, getByText, rerender } = await sendB(onSend);
+    await rerender(<Primitive.Select value="c" options={OPTIONS} onSend={onSend} />);
+    await expect.element(getByText("B", { exact: true })).toBeInTheDocument();
+    expect(isDirty(container)).toBe(true);
+  });
+
   it("should follow the target once it reports another option", async () => {
     const onSend = vi.fn();
     const { container, getByText, rerender } = await sendB(onSend);

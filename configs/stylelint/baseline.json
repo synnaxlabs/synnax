@@ -152,7 +152,6 @@
     "pluto/src/schematic/tooltip/tooltip.css": ["lyra-icon"],
     "pluto/src/table/Table.css": ["lyra-text"],
     "pluto/src/table/cells/Cells.css": ["lyra-text--editable"],
-    "pluto/src/telem/control/Legend.css": ["lyra-icon"],
     "pluto/src/vis/legend/Container.css": ["lyra-text"],
     "pluto/src/vis/properties/Tabs.css": [
       "lyra-icon",

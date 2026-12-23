@@ -94,6 +94,18 @@ describe("Places", () => {
       expect(sides.left).toMatchObject({ direction: "x", align: "center", items: [] });
     });
 
+    it("should keep a floating item off the sides until the places list it", () => {
+      const items = [LABEL, READOUT, { ...CONTROL, floating: true }];
+      const free = Places.arrange(items, EMPTY, Places.UPRIGHT, false);
+      expect(keysOn(free, "bottom")).toEqual(["readout"]);
+      expect(Places.holds(free, "readout")).toBe(true);
+      expect(Places.holds(free, "control")).toBe(false);
+      const places = placesOf({ items: [{ item: "control", side: "left" }] });
+      const placed = Places.arrange(items, places, Places.UPRIGHT, false);
+      expect(keysOn(placed, "left")).toEqual(["control"]);
+      expect(Places.holds(placed, "control")).toBe(true);
+    });
+
     it("should follow the order of the places", () => {
       const items = [
         { item: "control", side: "bottom" },

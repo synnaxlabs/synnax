@@ -13,7 +13,7 @@ import type { location, xy } from "@synnaxlabs/x";
 import { rect } from "@/schematic/rect";
 
 /** SIZE is the side of an icon at a scale of one. */
-export const SIZE = 20;
+const SIZE = 20;
 
 const GAP = 3;
 // A touch is not a cover.
