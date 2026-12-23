@@ -287,7 +287,8 @@ class TestFix:
         commit("main.sh", "echo main\n")
         repo.git("checkout", "-q", "branch")
         with pytest.raises(subprocess.CalledProcessError):
-            repo.git("merge", "-q", "main")
+            repo.git("-c", "user.name=t", "-c", "user.email=t@t", "merge", "main")
+        assert "both.sh" in repo.git("diff", "--name-only", "--diff-filter=U")
         repo.write("both.sh", "echo merged\n")
         repo.git("add", "both.sh")
         assert repo.fix("--staged").returncode == 0
