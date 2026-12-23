@@ -148,11 +148,14 @@ func (i *Iterator) openLog(
 // for the next take.
 func (i *Iterator) take() error {
 	i.untaken = false
-	if len(i.pending) == 0 || i.closed || i.gone != nil || i.db.closed.Load() {
-		return nil
+	var (
+		parts lateParts
+		err   error
+	)
+	if len(i.pending) > 0 && !i.closed && i.gone == nil && !i.db.closed.Load() {
+		parts = make(lateParts)
+		_, err = i.takeLoaded(parts)
 	}
-	parts := make(lateParts)
-	_, err := i.takeLoaded(parts)
 	return errors.Join(parts.err(), err)
 }
 

@@ -205,11 +205,10 @@ func (v *logView) free() {
 // the Channels.
 func (v *logView) fill(others []ChannelKey) (chs []*state.Channel, count uint64) {
 	n := len(v.keys)
-	keys := append(v.keys, others...)
-	v.keys = keys[:n]
-	chs = slices.Grow(v.next[:0], len(keys))[:len(keys)]
-	count = v.e.state.Load(keys, chs)
-	v.next = chs[:n]
+	v.keys = append(v.keys, others...)
+	chs = slices.Grow(v.next[:0], len(v.keys))[:len(v.keys)]
+	count = v.e.state.Load(v.keys, chs)
+	v.keys, v.next = v.keys[:n], chs[:n]
 	return chs[n:], count
 }
 
