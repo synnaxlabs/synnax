@@ -67,8 +67,8 @@ const frame = await myRange.read(["my_precise_tc", "my_precise_pt"]);
 
 ## Write to a range
 
-Data lands at the timestamps of its index channel. Include the index channel in the
-write, with timestamps inside the range.
+Give the time of the samples in the write, as `time` or as the index channel of the
+data, with timestamps inside the range.
 
 <Client.Tabs unavailable={{ console: "The Console cannot import samples." }}>
 

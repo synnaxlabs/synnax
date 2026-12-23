@@ -524,9 +524,9 @@ With no `start`, the Core uses the current time.
 
 </Client.Tabs>
 
-The writer adds the index channel of `temperature` by itself. The timestamps include the
-time that a sample takes to reach the Core. For sensor data, send the time at which you
-read each sample.
+The Core stamps the samples when each write arrives, so a write holds no time. The
+timestamps include the time that a sample takes to reach the Core. For sensor data, send
+the time at which you read each sample.
 
 <Divider.Divider x />
 
