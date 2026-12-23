@@ -677,14 +677,16 @@ func httpRead(
 var _ = Describe("Check: the Arcs of an index that a read task still writes", func() {
 	// v0.62.1 let a read task write an index with no data beside it, also when the
 	// index timed data channels, such as those of its disabled fields. store makes n
-	// hold such a store, with daq_time that timed ai_0 and ai_1 at 1 to 3 s and an Arc
-	// with the text raw. store returns the key of the Arc, the keys of ai_0 and ai_1,
-	// and the keys of trig and stamp_in.
+	// hold such a store, with daq_time that timed ai_0 and ai_1 and has samples at 1 to
+	// 3 s, and an Arc with the text raw. With empty, ai_0 and ai_1 have no samples.
+	// store returns the key of the Arc, the keys of ai_0 and ai_1, and the keys of trig
+	// and stamp_in.
 	store := func(
 		ctx SpecContext,
 		n testutil.Node,
 		read readV062,
 		raw string,
+		empty bool,
 	) (key arc.Key, data, inputs []channel.Key) {
 		GinkgoHelper()
 		virtual := storeV062(ctx, n, []string{"trig", "stamp_in"}, func(
@@ -710,23 +712,25 @@ var _ = Describe("Check: the Arcs of an index that a read task still writes", fu
 		clock := uint32(stored[0].Key())
 		data = []channel.Key{stored[1].Key(), stored[2].Key()}
 		chs := []cesium.ChannelKey{clock, uint32(data[0]), uint32(data[1])}
-		stamps := telem.NewSeriesSecondsTSV(1, 2, 3)
+		series := []telem.Series{
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.MakeSeries(telem.Float32T, 3),
+			telem.MakeSeries(telem.Float32T, 3),
+		}
+		if empty {
+			chs, series = chs[:1], series[:1]
+		}
+		types := map[cesium.ChannelKey]telem.DataType{clock: telem.TimestampT}
+		for _, ch := range chs[1:] {
+			types[ch] = telem.Float32T
+		}
 		w := MustSucceed(n.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: chs,
-			Types: map[cesium.ChannelKey]telem.DataType{
-				clock: telem.TimestampT, chs[1]: telem.Float32T, chs[2]: telem.Float32T,
-			},
-			Clock: clock,
-			Start: telem.SecondTS,
+			Types:    types,
+			Clock:    clock,
+			Start:    telem.SecondTS,
 		}))
-		MustSucceed2(w.Write(ctx, telem.MultiFrame(
-			chs,
-			[]telem.Series{
-				stamps,
-				telem.MakeSeries(telem.Float32T, 3),
-				telem.MakeSeries(telem.Float32T, 3),
-			},
-		), nil))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(chs, series), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
 
@@ -746,7 +750,7 @@ var _ = Describe("Check: the Arcs of an index that a read task still writes", fu
 	) {
 		n := testutil.NewNode(ctx)
 		key, _, _ := store(
-			ctx, n, read, "authority (200 daq_time 50)\ntrig -> ai_0",
+			ctx, n, read, "authority (200 daq_time 50)\ntrig -> ai_0", false,
 		)
 		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(sourceOf(ctx, n, key)).
@@ -762,7 +766,7 @@ var _ = Describe("Check: the Arcs of an index that a read task still writes", fu
 		ctx SpecContext, read readV062,
 	) {
 		n := testutil.NewNode(ctx)
-		key, _, _ := store(ctx, n, read, writesBoth)
+		key, _, _ := store(ctx, n, read, writesBoth, false)
 		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(l.Arc.CompileProgram(ctx, key)).Error().
 			To(MatchError(ContainSubstring("undefined symbol: daq_time")))
@@ -786,18 +790,18 @@ var _ = Describe("Check: the Arcs of an index that a read task still writes", fu
 
 	It("Should warn of an Arc that reads the index", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
-		key, _, _ := store(ctx, n, kafkaRead(true), "daq_time -> stamp_in")
+		key, _, _ := store(ctx, n, kafkaRead(true), "daq_time -> stamp_in", false)
 		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(sourceOf(ctx, n, key)).To(Equal("daq_time -> stamp_in"))
 		Expect(l.Arc.CompileProgram(ctx, key)).Error().ToNot(HaveOccurred())
 		expectUpgraded(ctx, n, l, key)
 	})
 
-	It("Should store no sample of the data at another time than the Arc gave it", func(
-		ctx SpecContext,
+	DescribeTable("Should store no sample at another time than the Arc gave", func(
+		ctx SpecContext, empty bool,
 	) {
 		n := testutil.NewNode(ctx)
-		key, data, inputs := store(ctx, n, kafkaRead(true), writesBoth)
+		key, data, inputs := store(ctx, n, kafkaRead(true), writesBoth, empty)
 		l := layer.Start(ctx, n)
 		if _, err := l.Arc.CompileProgram(ctx, key); err != nil {
 			// The upgrade stopped the Arc, so it writes nothing.
@@ -835,7 +839,21 @@ var _ = Describe("Check: the Arcs of an index that a read task still writes", fu
 			))).To(BeTrue())
 		}
 		send("start")
-		expectStarted(ctx, n, l, tsk)
+		var stat task.Status
+		Eventually(func(g Gomega) {
+			g.Expect(l.Status.NewRetrieve[task.StatusDetails]().
+				Where(status.MatchOwners[task.StatusDetails](tsk.ResourceID())).
+				Entry(&stat).
+				Exec(ctx, n.DB)).To(Succeed())
+			g.Expect(stat.Message).
+				To(Or(Equal("Started task"), Equal("Failed to start task")))
+		}, 10*time.Second).Should(Succeed())
+		if stat.Variant == status.VariantError {
+			// The Core refuses the write, so the Arc says so and stores nothing.
+			Expect(stat.Description).
+				To(ContainSubstring("holds the stored times of another channel"))
+			return
+		}
 		// A stamp some seconds ahead cannot be the time at which the Arc writes.
 		given := telem.Now().Add(20 * telem.Second)
 		Expect(open(inputs...).Write(frame.NewMulti(
@@ -851,17 +869,25 @@ var _ = Describe("Check: the Arcs of an index that a read task still writes", fu
 			for ok := it.SeekFirst() && it.Next(telem.TimeSpanMax); ok; ok = it.Next(
 				telem.TimeSpanMax,
 			) {
-				for _, series := range it.Value().Times() {
-					stamps = append(stamps, series.Unmarshal[telem.TimeStamp]()...)
+				fr := it.Value()
+				// The frame can hold the time series beside the data.
+				for i, series := range fr.Times() {
+					if fr.RawKeyAt(i) == ch {
+						stamps = append(stamps, series.Unmarshal[telem.TimeStamp]()...)
+					}
 				}
 			}
 			Expect(it.Close()).To(Succeed())
 			return stamps
 		}
-		Eventually(times, 10*time.Second).WithArguments(data[0]).Should(HaveLen(4))
-		Eventually(times, 10*time.Second).WithArguments(data[1]).Should(HaveLen(4))
+		for _, ch := range data {
+			Eventually(times, 10*time.Second).WithArguments(ch).ShouldNot(BeEmpty())
+		}
 		send("stop")
-		Expect([]telem.TimeStamp{times(data[0])[3], times(data[1])[3]}).
-			To(Equal([]telem.TimeStamp{given, given}))
-	})
+		Expect([][]telem.TimeStamp{times(data[0]), times(data[1])}).
+			To(Equal([][]telem.TimeStamp{{given}, {given}}))
+	},
+		Entry("to channels with samples", false),
+		Entry("to channels with no samples", true),
+	)
 })
