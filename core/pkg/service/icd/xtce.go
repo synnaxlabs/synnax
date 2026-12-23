@@ -1108,14 +1108,15 @@ func xtceRawValue(p xtcePlaced, cmp xtceComparison) (RawValue, error) {
 	var v RawValue
 	if _, signed := p.field.Variant.(IntegerBinaryField); signed {
 		var i int64
-		if raw.magnitude <= math.MaxInt64 {
+		switch {
+		case raw.magnitude <= math.MaxInt64:
 			i = int64(raw.magnitude)
 			if raw.negative {
 				i = -i
 			}
-		} else if raw.negative && raw.magnitude == math.MaxInt64+1 {
+		case raw.negative && raw.magnitude == math.MaxInt64+1:
 			i = math.MinInt64
-		} else {
+		default:
 			return RawValue{}, errors.Newf(
 				"%s does not fit in %d bits", raw, p.field.Base().BitLength,
 			)
