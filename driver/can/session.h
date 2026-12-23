@@ -66,7 +66,7 @@ struct Drops {
 /// destroyed. It is not safe for concurrent use.
 class Subscription {
     friend class Session;
-    std::shared_ptr<Session> session;
+    std::shared_ptr<Session> held;
     std::vector<Selector> selectors;
     /// @brief filters selects the frames that are a whole message.
     std::vector<Filter> filters;
@@ -109,6 +109,10 @@ public:
     /// of bus_off while the controller is bus-off.
     std::pair<Drops, x::errors::Error>
     read(std::vector<Message> &out, x::telem::TimeSpan timeout, std::size_t max);
+
+    /// @returns the session that the subscription reads, which sends the frames of
+    /// the task that holds the subscription.
+    [[nodiscard]] Session &session() const;
 };
 
 /// @brief Session is the one open port of a CAN bus, which every task on the bus
