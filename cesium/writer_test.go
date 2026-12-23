@@ -4329,8 +4329,8 @@ var _ = Describe("Writer Behavior", func() {
 									fmt.Sprintf(
 										"channel <%d>: frame must have exactly one "+
 											"series per channel, found more than one "+
-											"for the channel: validation error",
-										idx,
+											"for the time: validation error",
+										data,
 									),
 								),
 							),

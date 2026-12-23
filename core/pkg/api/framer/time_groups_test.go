@@ -387,9 +387,8 @@ var _ = Describe("Writer time groups", func() {
 				telem.NewSeriesV[int64](1),
 			)
 			Expect(MustSucceed(client.Receive()).Err.Data).To(ContainSubstring(
-				`channel <%d>: is time, and the writer takes its time on arrival, so `+
-					`a write cannot hold "time"`,
-				clock,
+				`channel %q: takes its time on arrival, so a write cannot hold "time"`,
+				a.Name,
 			))
 			Expect(client.CloseSend()).To(Succeed())
 			Eventually(done).WithTimeout(5 * time.Second).
@@ -438,9 +437,9 @@ var _ = Describe("Writer time groups", func() {
 				Frame:   fr,
 			})).To(Succeed())
 			Expect(MustSucceed(client.Receive()).Err.Data).To(ContainSubstring(
-				`channel <%d>: is time, and the writer takes its time from its time_of `+
-					`channel, so a write cannot hold "time"`,
-				clocks[0],
+				`channel %q: takes its time from its time_of channel, so a write `+
+					`cannot hold "time"`,
+				b.Name,
 			))
 			Expect(client.CloseSend()).To(Succeed())
 			Eventually(done).WithTimeout(5 * time.Second).

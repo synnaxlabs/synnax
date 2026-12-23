@@ -56,7 +56,7 @@ func (e unstampedError) Unwrap() error { return e.from }
 // stamp that is not after the one before it, or whose time holds stored samples. The
 // write stored nothing, and the writer stays open.
 type LateError struct {
-	// Clock is the clock of the refused samples.
+	// Clock is the clock of the refused samples, as Writer.Clocks returns it.
 	Clock ChannelKey
 	// Stamp is the first stamp that does not fit, and Last the one that it had to come
 	// after.
@@ -64,12 +64,13 @@ type LateError struct {
 	cause       error
 }
 
+// newLate returns the LateError of clock with the text of cause.
 func newLate(clock ChannelKey, stamp, last telem.TimeStamp, cause error) error {
 	return LateError{
 		Clock: clock,
 		Stamp: stamp,
 		Last:  last,
-		cause: channel.Wrap(clock, cause),
+		cause: cause,
 	}
 }
 

@@ -1275,10 +1275,10 @@ var _ = Describe("Handoff", func() {
 				Expect(w.Write(ctx, telem.UnaryFrame(
 					clock,
 					telem.NewSeriesSecondsTSV(11, 10),
-				), nil)).Error().To(MatchError(ContainSubstring("index out of order")))
+				), nil)).Error().To(MatchError(ContainSubstring("time out of order")))
 				return w, next(clock), 0
 			},
-			MatchError(ContainSubstring("index out of order")),
+			MatchError(ContainSubstring("time out of order")),
 		),
 		Entry("from a bounded writer",
 			func(ctx SpecContext) (*cesium.Writer, cesium.WriterConfig, int64) {

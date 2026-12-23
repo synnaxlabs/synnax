@@ -1842,11 +1842,11 @@ var _ = Describe("Writer", func() {
 					defer GinkgoRecover()
 					defer close(committed)
 					Expect(w.Commit()).Error().To(
-						MatchError(ContainSubstring("index out of order")),
+						MatchError(ContainSubstring("time out of order")),
 					)
 				}()
 				Eventually(ctx, committed).Should(BeClosed())
-				Expect(w.Close()).To(MatchError(ContainSubstring("index out of order")))
+				Expect(w.Close()).To(MatchError(ContainSubstring("time out of order")))
 			},
 		)
 		DescribeTable(

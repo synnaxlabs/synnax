@@ -467,6 +467,51 @@ var _ = Describe("Pause moves", func() {
 			}, SpecTimeout(5*time.Minute))
 
 			DescribeTable(
+				"Should refuse a late write of a moved key with the clock "+
+					"that Clocks returns, and store the next one",
+				func(
+					ctx SpecContext,
+					late func() telem.TimeStamp,
+				) {
+					other := open(
+						ctx,
+						cesium.WriterConfig{Start: 1000 * telem.SecondTS},
+						d1,
+					)
+					MustSucceed2(
+						other.Write(ctx, frameAt(other.Clocks()[0], 1000, d1), nil),
+					)
+					mustCommit(ctx, other)
+					Expect(other.Close(ctx)).To(Succeed())
+					w := open(ctx, cesium.WriterConfig{SkipsLate: true}, d1, d2)
+					declared := w.Clocks()[0]
+					step(ctx, w, d1, d2)
+					fr := pause(ctx, w, 64, keys(d1), d2)
+					Expect(clockOf(fr, d1)).ToNot(Equal(declared))
+					Expect(
+						w.Write(ctx, frameAt(declared, late(), d1), nil),
+					).Error().
+						To(And(
+							MatchError(ContainSubstring("channel <%d>: ", d1)),
+							WithTransform(func(err error) cesium.ChannelKey {
+								late, _ := errors.AsType[cesium.LateError](err)
+								return late.Clock
+							}, Equal(declared)),
+						))
+					at := int64(next)
+					step(ctx, w, d1, d2)
+					mustCommit(ctx, w)
+					Expect(w.Close(ctx)).To(Succeed())
+					Expect(all(ctx, d1)).To(ContainElement(at))
+				},
+				Entry("at its last sample", func() telem.TimeStamp { return next - 1 }),
+				Entry(
+					"at a stored sample ahead",
+					func() telem.TimeStamp { return 1000 },
+				),
+			)
+
+			DescribeTable(
 				"Should count no pause at a frame that writes no sample of "+
 					"the group",
 				func(
