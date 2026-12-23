@@ -174,7 +174,11 @@ func OfSymbol() *symbol.Symbol {
 
 // nameChannelMismatch rewords the type mismatch of an argument that is not a channel,
 // which names the channel type of any value as "chan unknown", to "a channel".
-func nameChannelMismatch(diags *diagnostics.Diagnostics, args []symbol.Argument) {
+func nameChannelMismatch(
+	diags *diagnostics.Diagnostics,
+	_ antlr.ParserRuleContext,
+	args []symbol.Argument,
+) {
 	for _, arg := range args {
 		if arg.AST == nil {
 			continue
