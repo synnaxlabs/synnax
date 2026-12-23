@@ -54,8 +54,9 @@ func logIn(ctx context.Context, username, pwd string) (auth.Identity, error) {
 	})
 }
 
-// createUser writes root records raw, because [user.Writer.Create] rejects them.
-func createUser(ctx context.Context, username, pwd string, root bool) user.User {
+// createUser creates a user with the password "synnax-password". It writes root records
+// raw, because [user.Writer.Create] rejects them.
+func createUser(ctx context.Context, username string, root bool) user.User {
 	GinkgoHelper()
 	var u user.User
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -76,7 +77,7 @@ func createUser(ctx context.Context, username, pwd string, root bool) user.User 
 			}
 		}
 		return passwordSvc.NewWriter(tx).
-			Set(ctx, u.ResourceID(), username, hash(passwordSvc, pwd))
+			Set(ctx, u.ResourceID(), username, hash(passwordSvc, "synnax-password"))
 	})).To(Succeed())
 	return u
 }
@@ -304,7 +305,7 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 	)
 	It("Should promote a user that holds the username", func(ctx SpecContext) {
 		provision(ctx, "old-root", "synnax-password")
-		before := createUser(ctx, "gamma", "synnax-password", false)
+		before := createUser(ctx, "gamma", false)
 		after := provision(ctx, "gamma", "third-password-3")
 		Expect(after.Key).To(Equal(before.Key))
 		Expect(after.RootUser).To(BeTrue())
@@ -319,8 +320,8 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 	It("Should promote a user that holds the username in another case", func(
 		ctx SpecContext,
 	) {
-		before := createUser(ctx, "Delta", "synnax-password", false)
-		after := provision(ctx, "delta", "synnax-password")
+		before := createUser(ctx, "Delta", false)
+		after := provision(ctx, "delta", "first-password-1")
 		Expect(after.Key).To(Equal(before.Key))
 		Expect(after.RootUser).To(BeTrue())
 		Expect(rootUsers(ctx)).To(HaveLen(1))
@@ -328,7 +329,7 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 	})
 	It("Should broadcast the promotion and the demotion", func(ctx SpecContext) {
 		prev := provision(ctx, "old-root", "synnax-password")
-		next := createUser(ctx, "gamma", "synnax-password", false)
+		next := createUser(ctx, "gamma", false)
 		rec := &Recorder[user.Key, user.Action]{}
 		DeferCleanup(svc.Actions().OnChange(rec.Record))
 		provision(ctx, "gamma", "third-password-3")
@@ -353,8 +354,8 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 	})
 	It("Should demote every stale root", func(ctx SpecContext) {
 		provision(ctx, "root-bootstrap", "synnax-password")
-		createUser(ctx, "stale1", "synnax-password", true)
-		createUser(ctx, "stale2", "synnax-password", true)
+		createUser(ctx, "stale1", true)
+		createUser(ctx, "stale2", true)
 		Expect(rootUsers(ctx)).To(HaveLen(3))
 		provision(ctx, "fresh", "fourth-password-4")
 		Expect(findUser(ctx, "stale1").RootUser).To(BeFalse())
@@ -379,9 +380,9 @@ var _ = Describe("ProvisionRoot", Serial, func() {
 		})).To(Succeed())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return passwordSvc.NewWriter(tx).
-				Set(ctx, owner.ResourceID(), "delta", hash(passwordSvc, "synnax-password"))
+				Set(ctx, owner.ResourceID(), "delta", hash(passwordSvc, "first-password-1"))
 		})).To(Succeed())
-		root := provision(ctx, "delta", "synnax-password")
+		root := provision(ctx, "delta", "first-password-1")
 		Expect(root.Key).To(Equal(owner.Key))
 		Expect(root.Key).ToNot(Equal(decoy.Key))
 	})
