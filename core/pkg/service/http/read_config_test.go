@@ -869,12 +869,14 @@ var _ = Describe("Read config", func() {
 		DescribeTable(
 			"Should save, then refuse at start, an endpoint that writes a status code "+
 				"and has no request",
-			func(ctx SpecContext, absent string) {
+			func(ctx SpecContext, absent ...string) {
 				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
 				ep := responseEndpoint(
 					ctx, "/a", createChannel(ctx, telem.Uint16T, idx),
 				)
-				delete(ep, absent)
+				for _, field := range absent {
+					delete(ep, field)
+				}
 				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
 					"endpoints": []any{ep},
 				}))
@@ -884,7 +886,7 @@ var _ = Describe("Read config", func() {
 				))
 			},
 			Entry("with an ICD", "request"),
-			Entry("with no ICD", "icd"),
+			Entry("with no ICD", "icd", "request"),
 		)
 
 		Describe("A header with no channel", func() {
