@@ -275,6 +275,10 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 			"read left.clock", "read right.clock", "read right.pressure"),
 		Entry("in no line of a plot, and clear the X axis",
 			"lineplot_x_axis_is_the_index", "read feed_a", "read feed_b"),
+		Entry("in a line of a plot of the index against itself, and clear the X axis",
+			"lineplot_index_against_itself", "read feed_time"),
+		Entry("in no line of a plot against the clock of other channels, and clear "+
+			"the X axis", "lineplot_x_is_another_clock", "read left.pressure"),
 		Entry("in a Kafka task that sends", "task_kafka_sends_an_index",
 			"read feed_time", "read lone_time", "read feed_a"),
 		Entry("in an MQTT task that sends", "task_mqtt_sends_an_index",
