@@ -14,12 +14,14 @@ const PREFIX = "#from-";
 /** Links to the contact page and names the place on the site that holds the link. */
 export const contactHref = (location: string): string => `/contact${PREFIX}${location}`;
 
-const captureArrival = (): void => {
+/** Returns whether a `contactHref` link brought the visitor here. */
+const captureArrival = (): boolean => {
   const { hash, pathname, search } = window.location;
-  if (!hash.startsWith(PREFIX)) return;
+  if (!hash.startsWith(PREFIX)) return false;
   capture("contact_clicked", { location: hash.slice(PREFIX.length) });
   // Without the fragment, a reload or a shared address does not count again.
   window.history.replaceState(window.history.state, "", pathname + search);
+  return true;
 };
 
 /**
@@ -28,6 +30,9 @@ const captureArrival = (): void => {
  */
 export const trackArrivals = (): void => {
   captureArrival();
-  // A link followed on the contact page itself changes only the fragment.
-  window.addEventListener("hashchange", captureArrival);
+  // A link followed on the contact page itself changes only the fragment, so the page
+  // stays where the visitor scrolled it.
+  window.addEventListener("hashchange", () => {
+    if (captureArrival()) window.scrollTo(0, 0);
+  });
 };

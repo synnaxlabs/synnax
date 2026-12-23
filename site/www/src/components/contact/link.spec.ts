@@ -13,6 +13,7 @@ import { contactHref, trackArrivals } from "@/components/contact/link";
 
 describe("contact link", () => {
   const posthog = { capture: vi.fn() };
+  const scrollTo = vi.fn();
 
   const sent = (): unknown[] =>
     posthog.capture.mock.calls.map(([event, properties]) => [event, properties]);
@@ -20,12 +21,15 @@ describe("contact link", () => {
   beforeAll(() => {
     window.history.replaceState(null, "", "/contact");
     vi.stubGlobal("posthog", posthog);
+    vi.stubGlobal("scrollTo", scrollTo);
     trackArrivals();
   });
 
   beforeEach(() => {
     posthog.capture.mockClear();
+    scrollTo.mockClear();
     vi.stubGlobal("posthog", posthog);
+    vi.stubGlobal("scrollTo", scrollTo);
     window.history.replaceState(null, "", "/contact");
   });
 
@@ -59,6 +63,11 @@ describe("contact link", () => {
     expect(sent()).toEqual([["contact_clicked", { location: "header" }]]);
   });
 
+  it("should return to the top for a link followed on the contact page", async () => {
+    await follow(contactHref("drawer"));
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0);
+  });
+
   it("should send nothing for a visitor who came another way", () => {
     trackArrivals();
     expect(posthog.capture).not.toHaveBeenCalled();
@@ -68,5 +77,6 @@ describe("contact link", () => {
     await follow("/contact#contact-form");
     expect(posthog.capture).not.toHaveBeenCalled();
     expect(window.location.hash).toBe("#contact-form");
+    expect(scrollTo).not.toHaveBeenCalled();
   });
 });
