@@ -158,6 +158,13 @@ export class UploadRejectedError
 /** Raised by a keyed create while an earlier create with the same key still runs. */
 export class InProgressError extends SynnaxError.sub("idempotency.in_progress") {}
 
+/**
+ * Raised by a write that only stores samples while the disk of the Core is full. Write
+ * the samples again later. A writer that also streams goes on, and its `commitResult`
+ * says that samples were not saved.
+ */
+export class DiskFullError extends SynnaxError.sub("storage.full") {}
+
 /** AuthError is raised when an authentication error occurs. */
 export class AuthError extends /* @__PURE__ */ SynnaxError.sub("auth") {}
 
@@ -493,6 +500,7 @@ const decode = (payload: errors.Payload): Error | null => {
     return new UploadRejectedError(message, description);
   }
   if (payload.type === InProgressError.TYPE) return new InProgressError(payload.data);
+  if (payload.type === DiskFullError.TYPE) return new DiskFullError(payload.data);
   if (payload.type.startsWith(NotCachedError.TYPE))
     return new NotCachedError(payload.data);
 
