@@ -580,6 +580,7 @@ func (p *requestPlanner) transform(
 		CommandSeekLast,
 		CommandSeekLE,
 		CommandSeekGE,
+		CommandSeekKeyframe,
 		CommandValid,
 		CommandError:
 		fallthrough

@@ -27,6 +27,7 @@ import { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
 import type { draw2d } from "@/vis/draw2d";
+import { fade } from "@/vis/fade/aether";
 import { render } from "@/vis/render";
 import { staleness } from "@/vis/staleness/aether";
 import { RecentWidth } from "@/vis/value/aether/recentWidth";
@@ -42,6 +43,7 @@ const MIN_LEGIBLE_CONTRAST = 1.5;
 const NOOP_COLOR_SOURCE_TYPE = telem.noopColorSourceSpec.type;
 
 const valueState = staleness.stateZ.extend({
+  ...fade.stateZ.shape,
   // stalenessColor is the text color while the value is stale. Absent, the text keeps
   // its color.
   stalenessColor: color.colorZ.optional(),
@@ -174,6 +176,7 @@ const nextWidth = (
 };
 
 interface InternalState {
+  fade: fade.Fade;
   theme: theme.Theme;
   renderCtx: render.Context;
   telem: telem.StringSource;
@@ -206,6 +209,8 @@ export class Value
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
+    this.internal.fade ??= new fade.Fade();
+    this.internal.fade.update(this.state.faded);
     i.renderCtx = render.Context.use(ctx);
     i.theme = theming.use(ctx);
     i.requestRender = render.useRequestor(ctx, this.key);
@@ -372,6 +377,7 @@ export class Value
   }
 
   layout({ viewportScale }: LayoutContext): Layout | null {
+    this.internal.fade.step();
     const { renderCtx, telem, backgroundTelem, fontString, theme } = this.internal;
     const { location, box: b, group: groupState } = this.state;
     if (box.areaIsZero(b)) return null;
@@ -464,6 +470,7 @@ export class Value
     const { position, fontHeight, background, clip } = layout;
     const canvas = this.internal.renderCtx.upper2d;
     canvas.setTransform(layout.transform);
+    canvas.globalAlpha = this.internal.fade.opacity;
     if (clip != null) canvas.scissor(clip.region, xy.ZERO, clip.radius);
     canvas.font = this.internal.fontString;
     canvas.textAlign = "left";
@@ -471,7 +478,7 @@ export class Value
     if (background != null) {
       const { region, radius } = background;
       const release = radius == null ? null : canvas.scissor(region, xy.ZERO, radius);
-      canvas.fillStyle = color.hex(background.color);
+      canvas.fillStyle = color.hex(fade.ink(background.color, this.state.faded));
       canvas.fillRect(
         ...xy.couple(box.topLeft(region)),
         box.width(region),
@@ -479,7 +486,7 @@ export class Value
       );
       release?.();
     }
-    canvas.fillStyle = color.hex(layout.color);
+    canvas.fillStyle = color.hex(fade.ink(layout.color, this.state.faded));
     // A negative sign draws apart from the digits, so the first digit stays in place
     // for any sign.
     if (layout.negative)
@@ -493,6 +500,7 @@ export class Value
 
   afterDraw(layout: Layout | null): void {
     if (layout == null) return;
+    if (this.internal.fade.easing) this.internal.requestRender("tool");
     const { width, groupWidth } = layout;
     if (width === this.state.width && groupWidth === this.state.groupWidth) return;
     this.setState((p) => ({ ...p, width, groupWidth }));

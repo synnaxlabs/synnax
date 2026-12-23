@@ -99,6 +99,10 @@ type RangeReader interface {
 	// in size bytes, in a Seekable range of a variable type. The bytes must lie in the
 	// range.
 	CountWithin(off int64, size telem.Size) (int64, error)
+	// Keyframe returns the position of the last keyframe at or before the sample at
+	// position n, which the range must hold, in a Seekable range of video. It returns
+	// false when the range holds no such keyframe.
+	Keyframe(n int64) (int64, bool, error)
 	// Search returns where stamp falls in a range of rising index stamps: the first
 	// position that holds stamp as both lower and upper, or the positions before and
 	// after it.

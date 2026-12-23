@@ -22,7 +22,7 @@ import (
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/table/versions/v7"
-	xcolor "github.com/synnaxlabs/x/color/versions/v2"
+	xcolor "github.com/synnaxlabs/x/color/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -106,21 +106,22 @@ var _ = Describe("Codec", func() {
 							Threshold: 8.5,
 							Color:     xcolor.Color{},
 							Flashing:  false,
+							Normal:    true,
 						},
 					},
-					Smooth: true,
+					Smooth: false,
 				},
 				FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
 				}}),
 				Level: text.Level("h1"),
 				TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"),
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
 				}}),
-				Units:            "test_17",
-				StalenessTimeout: telem.TimeSpan(19),
+				Units:            "test_18",
+				StalenessTimeout: telem.TimeSpan(20),
 				StalenessColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
 				}}),
 			}}),
 		)
@@ -464,21 +465,22 @@ func FuzzDecodeCellConfig(f *testing.F) {
 						Threshold: 8.5,
 						Color:     xcolor.Color{},
 						Flashing:  false,
+						Normal:    true,
 					},
 				},
-				Smooth: true,
+				Smooth: false,
 			},
 			FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"),
 			}}),
 			Level: text.Level("h1"),
 			TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"),
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
 			}}),
-			Units:            "test_17",
-			StalenessTimeout: telem.TimeSpan(19),
+			Units:            "test_18",
+			StalenessTimeout: telem.TimeSpan(20),
 			StalenessColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
-				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"),
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
 			}}),
 		}}
 		w := orc.NewWriter(0)

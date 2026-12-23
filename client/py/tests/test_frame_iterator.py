@@ -135,6 +135,17 @@ class TestIterator:
             assert not i.seek_le(sy.Timestamp(-1))
             assert not i.seek_ge(sy.Timestamp(20 * sy.TimeSpan.SECOND))
 
+    def test_seek_keyframe_not_video(
+        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
+    ) -> None:
+        """Should fail to seek a keyframe in a channel that is not video."""
+        idx_ch, data_ch = indexed_pair
+        _write_ten(idx_ch, data_ch)
+        iterator = client.open_iterator(sy.TimeRange.MAX, data_ch.key)
+        assert not iterator.seek_keyframe(sy.Timestamp(sy.TimeSpan.SECOND))
+        with pytest.raises(sy.ValidationError, match="seek a keyframe"):
+            iterator.close()
+
     def def_test_calculated_channel(
         self, client: sy.Synnax, stored_channel: sy.Channel
     ) -> None:
@@ -501,6 +512,18 @@ class TestAsyncIterator:
             assert i.value[data_ch.key].to_numpy().tolist() == [3, 4, 5]
 
             assert not await i.seek_ge(sy.Timestamp(20 * sy.TimeSpan.SECOND))
+
+    @pytest.mark.asyncio
+    async def test_seek_keyframe_not_video(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should fail to seek a keyframe in a channel that is not video."""
+        idx_ch, data_ch = indexed_pair
+        _write_ten(idx_ch, data_ch)
+        iterator = await client.open_async_iterator(sy.TimeRange.MAX, data_ch.key)
+        assert not await iterator.seek_keyframe(sy.Timestamp(sy.TimeSpan.SECOND))
+        with pytest.raises(sy.ValidationError, match="seek a keyframe"):
+            await iterator.close()
 
     @pytest.mark.asyncio
     async def test_reduction(

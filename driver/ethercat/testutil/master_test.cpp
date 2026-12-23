@@ -66,6 +66,23 @@ TEST_F(MasterTest, RecoverLeavesASlaveThatLeftOPAfterTheLatestCheck) {
     master.recover(this->brk);
     EXPECT_EQ(master.check(this->brk).at(0).state, slave::State::INIT);
 }
+
+/// @brief it should bring one slave to OP in each call, and end the round after the
+/// last one.
+TEST_F(MasterTest, RecoverBringsOneSlaveToOPInEachCall) {
+    this->bus.add_slave();
+    this->bus.add_slave();
+    auto &master = this->bus.master();
+    master.set_slave_state(1, slave::State::INIT);
+    master.set_slave_state(2, slave::State::INIT);
+    master.check(this->brk);
+    EXPECT_TRUE(master.recover(this->brk));
+    const auto health = master.check(this->brk);
+    EXPECT_EQ(health.at(0).state, slave::State::OP);
+    EXPECT_EQ(health.at(1).state, slave::State::INIT);
+    EXPECT_FALSE(master.recover(this->brk));
+    EXPECT_EQ(master.check(this->brk).at(1).state, slave::State::OP);
+}
 }}
 
 namespace driver::ethercat::master::contract {

@@ -175,7 +175,9 @@ func newLogView(e *engine, ins alamos.Instrumentation, keys int) *logView {
 func (v *logView) free() {
 	e := v.e
 	clear(v.chs)
-	clear(v.next)
+	// A load can fill fewer entries than an earlier one, so next can hold more past its
+	// end.
+	clear(v.next[:cap(v.next)])
 	clear(v.loads)
 	clear(v.cursors)
 	clear(v.sources)
@@ -196,6 +198,19 @@ func (v *logView) free() {
 		clockArr: [1]*viewClock{&v.clock0},
 	}
 	e.views.Put(v)
+}
+
+// fill sets next to the visible state of each key of v, and returns that of each of
+// others, keys that v does not hold, all from one load. A key that the state does not
+// hold has nil. It also returns the publish count of the load. The next fill overwrites
+// the Channels.
+func (v *logView) fill(others []ChannelKey) (chs []*state.Channel, count uint64) {
+	n := len(v.keys)
+	v.keys = append(v.keys, others...)
+	chs = slices.Grow(v.next[:0], len(v.keys))[:len(v.keys)]
+	count = v.e.state.Load(v.keys, chs)
+	v.keys, v.next = v.keys[:n], chs[:n]
+	return chs[n:], count
 }
 
 // clock returns the clock of v with key, or nil.
@@ -297,6 +312,13 @@ func (k viewKey) names() (lists [3][]uint32) {
 	return lists
 }
 
+// variable reports whether the read can reach samples of a variable type in k. The type
+// of each segment counts, as a channel can change its type.
+func (k viewKey) variable() bool {
+	return !k.outside && k.fault == nil &&
+		(k.ch != nil && k.ch.Variable() || k.win != nil && k.win.Variable())
+}
+
 // countClocks returns the sum over the data keys of v of the clocks that each names,
 // and at least one for each key.
 func (v *logView) countClocks() int {
@@ -353,7 +375,12 @@ func (v *logView) key(i int) (viewKey, uint64, bool) {
 // load loads the live keys of v again when the step is new and the state published
 // since the count that the last load registered, or when the bounds moved. It registers
 // the count of the load first, as register says.
-func (v *logView) load() {
+func (v *logView) load() { v.loadWith(nil) }
+
+// loadWith is load with take, which is nil, or fills v as fill does and can add keys to
+// v. A seek takes the pending keys of its read with it, so it reads them and the keys
+// of v from one state. take needs a view that holds no load.
+func (v *logView) loadWith(take func() uint64) {
 	if v.fresh || (v.loaded && v.live == 0 && !v.moved) {
 		return
 	}
@@ -363,14 +390,17 @@ func (v *logView) load() {
 	}
 	v.moved = false
 	count := v.e.register()
-	if v.takeKept(count) {
+	if v.takeKept(count, take != nil) {
 		return
 	}
 	original := len(v.keys)
 	var loaded uint64
 	for {
-		v.next = slices.Grow(v.next[:0], len(v.keys))[:len(v.keys)]
-		loaded = v.e.state.Load(v.keys, v.next)
+		if take != nil {
+			loaded = take()
+		} else {
+			_, loaded = v.fill(nil)
+		}
 		if invariants.Enabled && count > loaded {
 			panic(errors.Newf("cesium: a read registered %d, above its load at %d",
 				count, loaded))
@@ -415,12 +445,13 @@ func (v *logView) load() {
 // takeKept takes back the load that the last park kept when count, which the load
 // registered, is the count that the kept load returned, and reports whether it did. The
 // count only grows, so an equal count means that the state published nothing since the
-// kept load. Otherwise it drops the kept load.
-func (v *logView) takeKept(count uint64) bool {
+// kept load. Otherwise, or when the load takes keys that the kept one lacks, it drops
+// the kept load.
+func (v *logView) takeKept(count uint64, takes bool) bool {
 	if !v.kept {
 		return false
 	}
-	if count != v.at {
+	if takes || count != v.at {
 		v.unkeep()
 		return false
 	}
@@ -1398,6 +1429,17 @@ func (r *logReader) CountWithin(off int64, size telem.Size) (int64, error) {
 	rd, buf := r.seeker()
 	n, err := r.seg.CountWithin(rd, r.file, buf, from, from+int64(size))
 	return int64(n), err
+}
+
+// Keyframe implements domain.RangeReader.
+func (r *logReader) Keyframe(n int64) (int64, bool, error) {
+	r.live()
+	rd, buf := r.seeker()
+	back, ok, err := r.seg.KeyframeBack(rd, r.file, buf, int64(r.offset), uint32(n))
+	if err != nil || !ok {
+		return 0, false, err
+	}
+	return n - int64(back), true, nil
 }
 
 // seeker returns the segment reader that a search for a sample reads through, or nil

@@ -1318,6 +1318,35 @@ var _ = Describe("TS Types Plugin", func() {
 		)
 
 		It(
+			"Should wrap a field with zod.sensitive when @ts sensitive is specified",
+			func() {
+				source := `
+				@ts output "out"
+
+				Login struct {
+					username string
+					password string {
+						@ts sensitive
+					}
+					code string? {
+						@ts sensitive
+					}
+				}
+			`
+				resp := MustGenerate(source, "login", loader, typesPlugin)
+				content := string(resp.Files[0].Content)
+				Expect(content).To(ContainSubstring(`username: z.string(),`))
+				Expect(
+					content,
+				).To(ContainSubstring(`password: zod.sensitive(z.string()),`))
+				Expect(
+					content,
+				).To(MatchRegexp(`code: zod\.sensitive\(.*z\.string\(\).*\),`))
+				Expect(content).To(ContainSubstring(`import { zod }`))
+			},
+		)
+
+		It(
 			"Should wrap only the fallback of a type parameter field with caseconv.preserveCase",
 			func() {
 				source := `
