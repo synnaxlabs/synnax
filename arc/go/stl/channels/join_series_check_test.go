@@ -32,6 +32,8 @@ import (
 type joinPart struct {
 	alignment telem.Alignment
 	stamps    []int64
+	// narrow makes the series int32, a type that the channel had before.
+	narrow bool
 }
 
 func (p joinPart) String() string {
@@ -92,6 +94,9 @@ var _ = Describe("Check: a join of the series of a frame", func() {
 			for _, p := range parts {
 				values := telem.NewSeries(p.stamps)
 				times := telem.Series{DataType: telem.TimestampT, Data: values.Data}
+				if p.narrow {
+					values = MustSucceed(telem.Convert(values, telem.Int32T))
+				}
 				values.Alignment, values.Clock = p.alignment, clock
 				times.Alignment, times.Clock = p.alignment, clock
 				fr = fr.Append(data, values).Append(clock, times)
@@ -145,7 +150,7 @@ var _ = Describe("Check: a join of the series of a frame", func() {
 							continue
 						}
 						at := r.IntN(sessions)
-						p := joinPart{alignment: next[at]}
+						p := joinPart{alignment: next[at], narrow: r.IntN(4) == 0}
 						for range 1 + r.IntN(3) {
 							stamp++
 							p.stamps = append(p.stamps, stamp)
