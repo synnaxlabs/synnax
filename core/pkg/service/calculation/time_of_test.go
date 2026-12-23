@@ -88,7 +88,7 @@ var _ = Describe("CreateTimeOf", func() {
 			source(ctx, "ai_1", &folder.Key),
 			channel.Channel{Name: "stand_time"},
 		))
-		Expect(expression(ctx, key)).To(Equal(`return time.of("test stand.ai_1")`))
+		Expect(expression(ctx, key)).To(Equal("return time.of('test stand.ai_1')"))
 	})
 
 	It("Should fail for a source that does not exist", func(ctx SpecContext) {
