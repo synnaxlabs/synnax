@@ -22,14 +22,13 @@ namespace synnax::framer {
 TEST(CodecTests, DynamicCodecUpdate) {
     auto client = new_test_client();
 
-    const auto stamp_ch = create_stored_channel(client, x::telem::TIMESTAMP_T);
-    const auto data_ch = create_stored_channel(client);
+    auto [idx_ch, data_ch] = create_indexed_pair(client);
     Codec codec(client.channels);
 
-    codec.update(std::vector{stamp_ch.key});
+    codec.update(std::vector{idx_ch.key});
 
     auto frame = x::telem::Frame(
-        stamp_ch.key,
+        idx_ch.key,
         x::telem::Series(x::telem::Timestamp(x::telem::SECOND))
     );
 
@@ -49,7 +48,7 @@ TEST(CodecTests, DynamicCodecUpdate) {
 /// codec that agrees on that type does.
 TEST(CodecTests, UpdateWithNamedDataType) {
     auto client = new_test_client();
-    const auto data_ch = create_stored_channel(client);
+    auto [idx_ch, data_ch] = create_indexed_pair(client);
     Codec named(client.channels);
     ASSERT_NIL(named.update(
         std::vector{data_ch.key},
@@ -73,9 +72,9 @@ TEST(CodecTests, UninitializedCodec) {
     auto client = new_test_client();
     Codec codec(client.channels);
 
-    const auto stamp_ch = create_stored_channel(client, x::telem::TIMESTAMP_T);
+    auto [idx_ch, _] = create_indexed_pair(client);
     auto frame = x::telem::Frame(
-        stamp_ch.key,
+        idx_ch.key,
         x::telem::Series(x::telem::Timestamp(x::telem::SECOND))
     );
 
@@ -87,18 +86,17 @@ TEST(CodecTests, UninitializedCodec) {
 /// out of sync by using historical states.
 TEST(CodecTests, OutOfSyncCodecs) {
     auto client = new_test_client();
-    const auto stamp_ch = create_stored_channel(client, x::telem::TIMESTAMP_T);
-    const auto data_ch = create_stored_channel(client);
+    auto [idx_ch, data_ch] = create_indexed_pair(client);
 
     Codec encoder(client.channels);
     Codec decoder(client.channels);
 
     // Initial state - both in sync
-    ASSERT_NIL(encoder.update(std::vector{stamp_ch.key}));
-    ASSERT_NIL(decoder.update(std::vector{stamp_ch.key}));
+    ASSERT_NIL(encoder.update(std::vector{idx_ch.key}));
+    ASSERT_NIL(decoder.update(std::vector{idx_ch.key}));
 
     auto frame = x::telem::Frame(
-        stamp_ch.key,
+        idx_ch.key,
         x::telem::Series(x::telem::Timestamp(x::telem::SECOND))
     );
 
@@ -128,20 +126,19 @@ TEST(CodecTests, OutOfSyncCodecs) {
 /// decoded.
 TEST(CodecTests, RejectsFrameOlderThanLastDecoded) {
     auto client = new_test_client();
-    const auto stamp_ch = create_stored_channel(client, x::telem::TIMESTAMP_T);
-    const auto data_ch = create_stored_channel(client);
+    auto [idx_ch, data_ch] = create_indexed_pair(client);
     Codec encoder(client.channels);
     Codec decoder(client.channels);
-    ASSERT_NIL(encoder.update(std::vector{stamp_ch.key}));
-    ASSERT_NIL(decoder.update(std::vector{stamp_ch.key}));
+    ASSERT_NIL(encoder.update(std::vector{idx_ch.key}));
+    ASSERT_NIL(decoder.update(std::vector{idx_ch.key}));
     const auto frame = x::telem::Frame(
-        stamp_ch.key,
+        idx_ch.key,
         x::telem::Series(x::telem::Timestamp(x::telem::SECOND))
     );
     std::vector<uint8_t> stale;
     ASSERT_NIL(encoder.encode(frame, stale));
-    ASSERT_NIL(encoder.update(std::vector{stamp_ch.key, data_ch.key}));
-    ASSERT_NIL(decoder.update(std::vector{stamp_ch.key, data_ch.key}));
+    ASSERT_NIL(encoder.update(std::vector{idx_ch.key, data_ch.key}));
+    ASSERT_NIL(decoder.update(std::vector{idx_ch.key, data_ch.key}));
     std::vector<uint8_t> encoded;
     ASSERT_NIL(encoder.encode(frame, encoded));
     ASSERT_NIL_P(decoder.decode(encoded));
@@ -154,14 +151,13 @@ TEST(CodecTests, RejectsFrameOlderThanLastDecoded) {
 /// does when set_channels runs beside read.
 TEST(CodecTests, DecodeWhileUpdating) {
     auto client = new_test_client();
-    const auto stamp_ch = create_stored_channel(client, x::telem::TIMESTAMP_T);
-    const auto data_ch = create_stored_channel(client);
+    auto [idx_ch, data_ch] = create_indexed_pair(client);
     Codec encoder(client.channels);
     Codec decoder(client.channels);
-    ASSERT_NIL(encoder.update(std::vector{stamp_ch.key}));
-    ASSERT_NIL(decoder.update(std::vector{stamp_ch.key}));
+    ASSERT_NIL(encoder.update(std::vector{idx_ch.key}));
+    ASSERT_NIL(decoder.update(std::vector{idx_ch.key}));
     const auto frame = x::telem::Frame(
-        stamp_ch.key,
+        idx_ch.key,
         x::telem::Series(x::telem::Timestamp(x::telem::SECOND))
     );
     std::vector<uint8_t> encoded;
@@ -169,7 +165,7 @@ TEST(CodecTests, DecodeWhileUpdating) {
     x::errors::Error update_err;
     std::thread updater([&] {
         for (int i = 0; i < 50 && !update_err; i++)
-            update_err = decoder.update(std::vector{stamp_ch.key, data_ch.key});
+            update_err = decoder.update(std::vector{idx_ch.key, data_ch.key});
         updating = false;
     });
     x::telem::Frame decoded;
