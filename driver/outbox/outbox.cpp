@@ -36,6 +36,7 @@
 #include "client/cpp/color/types.gen.h"
 #include "client/cpp/errors/errors.h"
 #include "x/cpp/color/color.h"
+#include "x/cpp/json/json.h"
 
 #include "core/pkg/transport/grpc/status/status.pb.h"
 #include "driver/outbox/outbox.h"
@@ -480,7 +481,8 @@ x::errors::Error Outbox::set_status(
     pb::Call request;
     auto *set = request.mutable_set_status();
     set->set_key_or_name(req.key_or_name());
-    set->set_message(req.message());
+    // A saved call does not decode when its message is not valid UTF-8.
+    set->set_message(x::json::display_text(req.message()));
     set->set_variant(req.variant());
     set->set_time(req.time());
     return this->push(std::move(request), {.set_status_done = std::move(done)});

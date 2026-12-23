@@ -17,7 +17,6 @@
 
 #include "client/cpp/status/status.h"
 #include "x/cpp/errors/errors.h"
-#include "x/cpp/json/json.h"
 #include "x/cpp/telem/telem.h"
 
 #include "core/pkg/transport/grpc/status/status.pb.h"
@@ -38,7 +37,7 @@ std::pair<SetByKeyOrNameResult, x::errors::Error> Client::set_by_key_or_name(
 ) const {
     grpc::status::SetByKeyOrNameRequest req;
     req.set_key_or_name(key_or_name);
-    req.set_message(x::json::display_text(message));
+    req.set_message(message);
     req.set_variant(variant);
     req.set_time(time.nanoseconds());
     const std::string target = "/status/set_by_key_or_name";

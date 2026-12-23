@@ -30,6 +30,7 @@
 #include "x/cpp/base64/base64.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/mem/indirect.h"
+#include "x/cpp/strings/strings.h"
 /// @brief general utilities for parsing configurations.
 namespace x::json {
 
@@ -66,6 +67,7 @@ using nlohmann::json;
 /// @param text the text to convert.
 /// @returns text, with U+FFFD in place of bytes that are not valid UTF-8.
 [[nodiscard]] inline std::string display_text(const std::string &text) {
+    if (strings::valid_utf8(text)) return text;
     return json::parse(encode_display(text)).get<std::string>();
 }
 

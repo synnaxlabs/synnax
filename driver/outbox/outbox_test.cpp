@@ -444,6 +444,19 @@ TEST_F(OutboxTest, SendsCallsAfterReopen) {
     ASSERT_EQ(messages_of(*transport), (std::vector<std::string>{"first", "second"}));
 }
 
+/// @brief it should send a set whose message is not valid UTF-8 after a reopen, with
+/// U+FFFD in place of each invalid byte.
+TEST_F(OutboxTest, SendsInvalidUTF8AfterReopen) {
+    {
+        const auto outbox = this->open_unreachable();
+        ASSERT_NIL(outbox->set_status(set_of("Bad \xFF", "pump"), nullptr));
+    }
+    const auto transport = transport_of({x::errors::NIL});
+    const auto outbox = this->open_outbox(transport);
+    ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
+    ASSERT_EQ(messages_of(*transport), std::vector<std::string>{"Bad \xEF\xBF\xBD"});
+}
+
 /// @brief it should keep a call whose send the stop of the Driver cancelled, and send
 /// it after a reopen.
 TEST_F(OutboxTest, SendsACancelledCallAfterReopen) {

@@ -202,7 +202,7 @@ public:
     /// writes to the first by key order and reports multiple_matches=true so the
     /// caller can surface the ambiguity.
     /// @param key_or_name UUID-form key or name.
-    /// @param message Message to set on the status.
+    /// @param message Message to set on the status, as valid UTF-8.
     /// @param variant Variant to set on the status.
     /// @param time When the status was set. A zero time or a time later than the
     /// Core's clock means now. A set older than the stored status does not replace it.

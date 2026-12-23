@@ -216,23 +216,4 @@ TEST(StatusWireTest, SetReplacesInvalidUTF8) {
         EXPECT_EQ(req.statuses(0).description(), "Tank \xC3\xA9 \xEF\xBF\xBD");
     }
 }
-
-/// @brief it should send the message of a set by key or name as valid UTF-8.
-TEST(StatusWireTest, SetByKeyOrNameReplacesInvalidUTF8) {
-    auto set = std::make_shared<freighter::testutil::UnaryClient<
-        grpc::status::SetByKeyOrNameRequest,
-        grpc::status::SetByKeyOrNameResponse>>(
-        grpc::status::SetByKeyOrNameResponse(),
-        x::errors::NIL
-    );
-    const Client client(nullptr, nullptr, nullptr, set);
-    ASSERT_NIL_P(client.set_by_key_or_name(
-        "pump",
-        "Bad \xFF",
-        VARIANT_WARNING,
-        x::telem::Timestamp(1)
-    ));
-    ASSERT_EQ(set->requests.size(), 1);
-    EXPECT_EQ(set->requests[0].message(), "Bad \xEF\xBF\xBD");
-}
 }
