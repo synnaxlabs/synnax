@@ -683,6 +683,7 @@ jobs:
       full_sweep: *full
       lint_inputs_moved: *go_lint
       macos: *full
+      root_suites: ./cmd/purge ./cmd/service ./cmd/update
       # warm.go.yaml saves a lint cache for each shard, so it sets the same count.
       shards: 6
       warmed: true
