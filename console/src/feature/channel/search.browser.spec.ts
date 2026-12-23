@@ -140,7 +140,10 @@ describe("channel/search preview", () => {
     onTestFinished(() => {
       vi.useRealTimers();
     });
-    const wait = (ms: number): void => act(() => vi.advanceTimersByTime(ms));
+    const wait = (ms: number): void =>
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
     channels.slice(1).forEach((_, i) => {
       highlight(i + 1);
       wait(149);

@@ -32,7 +32,7 @@ const textAt = (calls: Calls): xy.XY | null => {
   return xy.construct(dx + x, dy + y);
 };
 
-// Draws a view of one value that fills REGION, then clears the stats of its first frame.
+// Draws a view of one value in REGION, then clears the stats of its first frame.
 const mount = () => {
   const m = mountCanvas({ region: CANVAS, registry: value.REGISTRY });
   const path = [...m.path, "view"];
