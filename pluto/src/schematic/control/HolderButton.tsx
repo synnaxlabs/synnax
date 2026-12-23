@@ -35,23 +35,27 @@ export const HolderButton = ({
   style,
   children,
   ...rest
-}: HolderButtonProps): ReactElement => (
-  <Button.Button
-    size="tiny"
-    className={CSS.cls(
-      CSS.B("holder-button"),
-      holder?.mine === true && CSS.BM("holder-button", "mine"),
-      holder?.absolute === true && CSS.BM("holder-button", "absolute"),
-      className,
-    )}
-    style={
-      holder?.color == null
-        ? style
-        : { ...style, [COLOR]: color.cssString(holder.color) }
-    }
-    {...rest}
-  >
-    {holder != null && (holder.mine || holder.person ? <Icon.User /> : <Icon.Code />)}
-    {children}
-  </Button.Button>
-);
+}: HolderButtonProps): ReactElement => {
+  const HolderIcon =
+    holder?.mine === true || holder?.person === true ? Icon.User : Icon.Code;
+  return (
+    <Button.Button
+      size="tiny"
+      className={CSS.cls(
+        CSS.B("holder-button"),
+        holder?.mine === true && CSS.BM("holder-button", "mine"),
+        holder?.absolute === true && CSS.BM("holder-button", "absolute"),
+        className,
+      )}
+      style={
+        holder?.color == null
+          ? style
+          : { ...style, [COLOR]: color.cssString(holder.color) }
+      }
+      {...rest}
+    >
+      {holder != null && <HolderIcon className={CSS.BE("holder-button", "icon")} />}
+      {children}
+    </Button.Button>
+  );
+};

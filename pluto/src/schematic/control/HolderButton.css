@@ -20,12 +20,6 @@
     background: var(--pluto-gray-l1);
     color: var(--pluto-holder-color, var(--pluto-gray-l9));
 
-    & .lyra-icon {
-        width: 12px;
-        height: 12px;
-        color: inherit;
-    }
-
     /* A larger target than the drawing, for a hurried click. */
     &::before {
         content: "";
@@ -41,6 +35,12 @@
             var(--pluto-gray-l1)
         );
     }
+}
+
+.pluto-holder-button__icon {
+    width: 12px;
+    height: 12px;
+    color: inherit;
 }
 
 .pluto-holder-button--mine {

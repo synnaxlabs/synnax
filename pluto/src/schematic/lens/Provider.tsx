@@ -90,7 +90,7 @@ export const useHover = (): ((key: string | null) => void) => {
   return (key) => store?.setHovered(key);
 };
 
-/** @returns the lens in effect, a preview included. Outside of a schematic it is all. */
+/** @returns the lens in effect, a preview included. It is all outside a schematic. */
 export const useKey = (): Key => {
   const store = use(Context);
   return useSyncExternalStore(

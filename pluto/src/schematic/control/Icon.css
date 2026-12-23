@@ -11,6 +11,7 @@
 
 .pluto-control-icon {
     scale: var(--pluto-control-icon-scale);
+
     /* A node takes no presses beside its body. */
     pointer-events: auto;
 
