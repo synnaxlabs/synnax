@@ -86,8 +86,8 @@ export class Edits {
     onOptimistic?: () => Promise<void> | void,
   ): Promise<void> {
     const h = this.hold(key);
-    h?.edits.push(edit);
     if (h != null) {
+      h.edits.push(edit);
       h.inFlight++;
       this.show(key, this.rebuild(h));
     }
@@ -134,10 +134,9 @@ export class Edits {
     // The status was deleted while the edit was in flight.
     if (this.held.get(key) !== h || h.inFlight > 0) return;
     const last = h.edits.at(-1);
-    // Every edit failed: show what the Core holds.
-    if (last == null) return this.release(key, h.base);
-    // The Core holds the last edit, so it holds the ones before it.
-    if (holdsEdit(h.base.labels, last)) return this.release(key, h.base);
+    // Every edit failed, or the Core holds the last edit and so the ones before it.
+    if (last == null || holdsEdit(h.base.labels, last))
+      return this.release(key, h.base);
     // No echo arrives without the stream, so the status shows the edits until a fetch.
     if (!this.cache.live) return this.release(key, this.rebuild(h));
     this.show(key, this.rebuild(h));

@@ -36,7 +36,7 @@ const FONT_URLS = [{ name: "Inter Four", url: "inter-400.woff2" }];
 const stubFontSet = (): void => {
   Object.defineProperty(document, "fonts", {
     configurable: true,
-    value: { add: vi.fn() },
+    value: { add: vi.fn(), delete: vi.fn() },
   });
   onTestFinished(() => {
     Reflect.deleteProperty(document, "fonts");

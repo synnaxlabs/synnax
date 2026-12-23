@@ -8,9 +8,11 @@
 #  included in the file licenses/APL.txt.
 
 import re
+from collections.abc import Callable
 
 from playwright.sync_api import Locator, TimeoutError as PlaywrightTimeoutError, expect
 
+import synnax as sy
 from console.base import ResourceClient
 from console.notifications import click_past
 
@@ -136,16 +138,55 @@ class ArcClient(ResourceClient):
             state="visible", timeout=5000
         )
 
-    def select_rack(self, rack_name: str) -> None:
-        """Select a rack from the rack dropdown in the Arc editor controls.
+    def place_cursor(self, *, line: int, column: int) -> None:
+        """Click a line of the open editor and move its cursor to a column.
 
-        :param rack_name: The name of the rack to select.
+        :param line: The line, from 1.
+        :param column: The number of characters before the cursor.
         """
-        controls = self._get_controls()
-        rack_select = controls.locator(".console-rack-select__trigger")
-        rack_select.wait_for(state="visible", timeout=5000)
-        click_past(rack_select)
-        self.layout.select_from_dropdown(rack_name, placeholder="Search")
+        self._lines.filter(visible=True).first.wait_for(timeout=5000)
+        # Monaco keeps its lines in no fixed order, so the top of each one orders them.
+        tops: list[float] = self._lines.evaluate_all(
+            "(els) => els.map((el) => el.offsetTop)"
+        )
+        self._lines.nth(tops.index(sorted(tops)[line - 1])).click()
+        self.layout.press_key("Home")
+        for _ in range(column):
+            self.layout.press_key("ArrowRight")
+
+    def wait_for_text(self, check: Callable[[str], bool], *, what: str) -> str:
+        """Poll the open editor until the text it shows passes ``check``.
+
+        :param check: Returns true when the text is as expected.
+        :param what: What ``check`` expects, for the failure message.
+        :returns: The text that passed.
+        :raises AssertionError: If the check still fails after 5 seconds.
+        """
+
+        def passed() -> str | None:
+            text = self._text()
+            return text if check(text) else None
+
+        text = sy.poll(passed, timeout=5, interval=0.05)
+        if text is None:
+            raise AssertionError(
+                f"Expected {what}, but the editor shows {self._text()!r}"
+            )
+        return text
+
+    @property
+    def _lines(self) -> Locator:
+        return self.layout.page.locator("[data-mode-id='arc'] .view-line")
+
+    def _text(self) -> str:
+        """The lines that the open editor shows. Monaco draws only the lines in view."""
+        text: str = self._lines.evaluate_all(
+            """(els) => els
+                .toSorted((a, b) => a.offsetTop - b.offsetTop)
+                .map((el) => el.textContent.replaceAll("\\u00a0", " "))
+                .join("\\n")"""
+        )
+        return text
 
     def deploy(self) -> None:
         """Deploy the Arc from the editor controls.

@@ -15,14 +15,11 @@ import (
 	"testing"
 
 	"github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/storage"
-	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	xtestutil "github.com/synnaxlabs/x/testutil"
@@ -142,61 +139,47 @@ func BenchmarkOpen(b *testing.B) {
 	}
 }
 
-// openStored opens a node with an index channel and n data channels on it, all stored,
-// on the pointer log when pointerLog is set, and returns the keys of the index and then
-// of the data channels.
-func openStored(b *testing.B, n int, pointerLog bool) (testutil.Node, channel.Keys) {
+// openStored opens a node with n stored channels, and returns their keys.
+func openStored(b *testing.B, n int) (testutil.Node, channel.Keys) {
 	b.Helper()
 	gomega.RegisterTestingT(b)
-	var overrides []distribution.LayerConfig
-	if pointerLog {
-		layer := storagetestutil.OpenLayer(
-			b.Context(),
-			storage.LayerConfig{PointerLogEnabled: new(true)},
-		)
-		b.Cleanup(func() {
-			if err := layer.Close(); err != nil {
-				b.Error(err)
-			}
-		})
-		overrides = append(overrides, distribution.LayerConfig{Storage: layer.Layer})
-	}
-	dist := testutil.OpenNode(b.Context(), overrides...)
+	dist := testutil.OpenNode(b.Context())
 	b.Cleanup(func() {
 		if err := dist.Close(); err != nil {
 			b.Error(err)
 		}
 	})
-	idx := xtestutil.MustSucceed(dist.CreateChannels(b.Context(), []channel.Channel{{
-		Name:     "time",
-		DataType: telem.TimestampT,
-		IsIndex:  true,
-	}}))[0]
 	data := make([]channel.Channel, n)
 	for i := range data {
 		data[i] = channel.Channel{
-			Name:       fmt.Sprintf("data_%d", i),
-			DataType:   telem.Int64T,
-			LocalIndex: idx.LocalKey,
+			Name:     fmt.Sprintf("data_%d", i),
+			DataType: telem.Int64T,
 		}
 	}
 	data = xtestutil.MustSucceed(dist.CreateChannels(b.Context(), data))
-	return dist, append(channel.Keys{idx.Key()}, testutil.ChannelKeys(data)...)
+	return dist, testutil.ChannelKeys(data)
 }
 
-// storedFrame returns a frame of one sample at ts for the index and each data channel
-// of keys.
-func storedFrame(keys channel.Keys, ts telem.TimeStamp) frame.Frame {
-	series := make([]telem.Series, len(keys))
+// storedFrame returns a frame for w of one sample at ts for each channel of keys, which
+// share one clock.
+func storedFrame(
+	w *writer.Writer,
+	keys channel.Keys,
+	ts telem.TimeStamp,
+) frame.Frame {
+	series := make([]telem.Series, len(keys)+1)
 	series[0] = telem.NewSeries([]telem.TimeStamp{ts})
-	for i := 1; i < len(series); i++ {
-		series[i] = telem.NewSeries([]int64{int64(i)})
+	for i := range keys {
+		series[i+1] = telem.NewSeries([]int64{int64(i)})
 	}
-	return frame.NewMulti(keys, series)
+	return frame.NewMulti(
+		append(channel.Keys{w.Clocks[keys[0]]}, keys...),
+		series,
+	)
 }
 
-// BenchmarkWriteClocks writes stored channels on many clocks: each clock is an index
-// and one data channel of it, and each write holds every channel.
+// BenchmarkWriteClocks writes stored channels on many clocks: each clock times one
+// channel, and each write holds every channel. Its channels count the clocks too.
 func BenchmarkWriteClocks(b *testing.B) {
 	for _, channels := range []int{10, 1000, 10_000} {
 		b.Run(fmt.Sprintf("channels=%d", channels), func(b *testing.B) {
@@ -207,40 +190,21 @@ func BenchmarkWriteClocks(b *testing.B) {
 
 func benchWriteClocks(b *testing.B, clocks int) {
 	b.Helper()
-	gomega.RegisterTestingT(b)
-	dist := testutil.OpenNode(b.Context())
-	b.Cleanup(func() {
-		if err := dist.Close(); err != nil {
-			b.Error(err)
-		}
-	})
-	indexes := make([]channel.Channel, clocks)
-	for i := range indexes {
-		indexes[i] = channel.Channel{
-			Name:     fmt.Sprintf("time_%d", i),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		}
-	}
-	indexes = xtestutil.MustSucceed(dist.CreateChannels(b.Context(), indexes))
-	data := make([]channel.Channel, clocks)
-	for i := range data {
-		data[i] = channel.Channel{
-			Name:       fmt.Sprintf("data_%d", i),
-			DataType:   telem.Int64T,
-			LocalIndex: indexes[i].LocalKey,
-		}
-	}
-	data = xtestutil.MustSucceed(dist.CreateChannels(b.Context(), data))
-	keys := make(channel.Keys, 0, 2*clocks)
-	for i := range clocks {
-		keys = append(keys, indexes[i].Key(), data[i].Key())
+	dist, data := openStored(b, clocks)
+	groups := make([]channel.Keys, clocks)
+	for i := range groups {
+		groups[i] = data[i : i+1]
 	}
 	w := xtestutil.MustSucceed(dist.Framer.OpenWriter(b.Context(), writer.Config{
-		Keys:           keys,
+		Keys:           data,
+		TimeGroups:     groups,
 		Start:          10 * telem.SecondTS,
 		ControlSubject: testSubject,
 	}))
+	keys := make(channel.Keys, 0, 2*clocks)
+	for _, key := range data {
+		keys = append(keys, w.Clocks[key], key)
+	}
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := range b.N {
@@ -264,30 +228,25 @@ func benchWriteClocks(b *testing.B, clocks int) {
 // BenchmarkWriteStored writes stored channels through the skip predicate. With
 // contended set, a writer with less authority writes the same channels once before each
 // write of the holder, and Cesium skips its every write. The steps are in turn, so the
-// allocations of an op do not move with scheduling. On the pointer log, the writers
-// share the writer of the clock.
+// allocations of an op do not move with scheduling. Each writer has a
+// clock of its own.
 func BenchmarkWriteStored(b *testing.B) {
-	for _, pointerLog := range []bool{false, true} {
-		for _, contended := range []bool{false, true} {
-			for _, channels := range []int{1, 100, 500} {
-				name := fmt.Sprintf("channels=%d", channels)
-				if contended {
-					name += "/contended"
-				}
-				if pointerLog {
-					name = "pointer_log/" + name
-				}
-				b.Run(name, func(b *testing.B) {
-					benchWriteStored(b, channels, contended, pointerLog)
-				})
+	for _, contended := range []bool{false, true} {
+		for _, channels := range []int{1, 100, 500} {
+			name := fmt.Sprintf("channels=%d", channels)
+			if contended {
+				name += "/contended"
 			}
+			b.Run(name, func(b *testing.B) {
+				benchWriteStored(b, channels, contended)
+			})
 		}
 	}
 }
 
-func benchWriteStored(b *testing.B, channels int, contended, pointerLog bool) {
+func benchWriteStored(b *testing.B, channels int, contended bool) {
 	b.Helper()
-	dist, keys := openStored(b, channels, pointerLog)
+	dist, keys := openStored(b, channels)
 	open := func(subject string, auth control.Authority) *writer.Writer {
 		return xtestutil.MustSucceed(dist.Framer.OpenWriter(
 			b.Context(),
@@ -306,7 +265,7 @@ func benchWriteStored(b *testing.B, channels int, contended, pointerLog bool) {
 	)
 	if contended {
 		lw = open("contender", 1)
-		lower = storedFrame(keys, 10*telem.SecondTS)
+		lower = storedFrame(lw, keys, 10*telem.SecondTS)
 	}
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -316,7 +275,7 @@ func benchWriteStored(b *testing.B, channels int, contended, pointerLog bool) {
 				b.Fatal(err)
 			}
 		}
-		fr := storedFrame(keys, telem.TimeStamp(i+10)*telem.SecondTS)
+		fr := storedFrame(w, keys, telem.TimeStamp(i+10)*telem.SecondTS)
 		if authorized, err := w.Write(fr); err != nil || !authorized {
 			b.Fatalf("write failed: authorized=%v, err=%v", authorized, err)
 		}
@@ -420,10 +379,10 @@ func benchTakeover(b *testing.B, channels int, contended bool) {
 	}
 }
 
-// BenchmarkHandoff times two handoffs of a clock of stored channels on the pointer log.
-// In each op, the high writer takes the clock, writes, commits, and gives the clock
-// back, and the low writer then writes and commits. Each writer commits before it gives
-// the clock up, so no handoff carries uncommitted samples.
+// BenchmarkHandoff times two handoffs of stored channels on the pointer log. In each
+// op, the high writer takes the channels, writes, commits, and gives them back, and the
+// low writer then writes and commits. Each writer commits before it gives the channels
+// up, so no handoff carries uncommitted samples.
 func BenchmarkHandoff(b *testing.B) {
 	for _, channels := range []int{1, 100} {
 		b.Run(fmt.Sprintf("channels=%d", channels), func(b *testing.B) {
@@ -434,7 +393,7 @@ func BenchmarkHandoff(b *testing.B) {
 
 func benchHandoff(b *testing.B, channels int) {
 	b.Helper()
-	dist, keys := openStored(b, channels, true)
+	dist, keys := openStored(b, channels)
 	open := func(subject string, auth control.Authority) *writer.Writer {
 		return xtestutil.MustSucceed(dist.Framer.OpenWriter(
 			b.Context(),
@@ -451,7 +410,7 @@ func benchHandoff(b *testing.B, channels int) {
 	low, high := open("low", 2), open("high", 1)
 	ts := 10 * telem.SecondTS
 	turn := func(w *writer.Writer) {
-		authorized, err := w.Write(storedFrame(keys, ts))
+		authorized, err := w.Write(storedFrame(w, keys, ts))
 		if err != nil || !authorized {
 			b.Fatalf("write failed: authorized=%v, err=%v", authorized, err)
 		}

@@ -22,20 +22,21 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // Dependencies describes the channels a compiled Arc program reads from and writes to,
 // along with the channel digests needed to execute it.
 type Dependencies struct {
-	// Reads is the set of channel keys the program reads from, including the index
-	// channels of any non-virtual channels it reads.
+	// Reads is the set of channel keys the program reads from.
 	Reads set.Set[channel.Key]
-	// Writes is the set of channel keys the program writes to, including the index
-	// channels of any non-virtual channels it writes.
+	// Writes is the set of channel keys the program writes to.
 	Writes set.Set[channel.Key]
-	// ChannelDigests holds the key, data type, and index for every channel the program
+	// ChannelDigests holds what the runtime needs to know of every channel the program
 	// touches.
 	ChannelDigests []stlchannels.Digest
+	// Groups holds the channels the program writes, grouped by the time they share.
+	Groups []stlchannels.Group
 	// Names holds the name of every channel the program touches.
 	Names map[channel.Key]string
 	// Shared holds each channel the program touches whose writers share control: every
@@ -43,37 +44,50 @@ type Dependencies struct {
 	Shared set.Set[channel.Key]
 }
 
-func retrieveChannels(
+// programChannels returns the channels that the nodes of prog read, and those that its
+// nodes and authorities write.
+func programChannels(prog arc.Program) (reads, writes set.Set[channel.Key]) {
+	reads, writes = make(set.Set[channel.Key]), make(set.Set[channel.Key])
+	for _, n := range prog.Nodes {
+		for key := range n.Channels.Read {
+			reads.Add(channel.Key(key))
+		}
+		for key := range n.Channels.Write {
+			writes.Add(channel.Key(key))
+		}
+	}
+	for key := range prog.Authorities.Channels {
+		writes.Add(channel.Key(key))
+	}
+	return reads, writes
+}
+
+// RetrieveDataTypes returns the data type in snap of each channel that prog reads or
+// writes, by key. It leaves out a channel that does not exist.
+func RetrieveDataTypes(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	channelSvc *channel.Service,
-	keys []channel.Key,
-) ([]channel.Channel, error) {
-	channels := make([]channel.Channel, 0, len(keys))
+	prog arc.Program,
+) (map[channel.Key]telem.DataType, error) {
+	reads, writes := programChannels(prog)
+	var channels []channel.Channel
 	if err := channelSvc.NewRetrieve().
-		Where(channel.MatchKeys(keys...)).
+		Where(channel.MatchKeys(slices.Concat(reads.Slice(), writes.Slice())...)).
+		SkipMissingKeys().
 		Entries(&channels).
 		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
-	indexes := lo.FilterMap(channels, func(
-		ch channel.Channel,
-		_ int,
-	) (channel.Key, bool) {
-		return ch.Index(), !ch.Virtual
-	})
-	indexChannels := make([]channel.Channel, 0, len(indexes))
-	if err := channelSvc.NewRetrieve().
-		Where(channel.MatchKeys(indexes...)).
-		Entries(&indexChannels).Exec(ctx, snap); err != nil {
-		return nil, err
+	types := make(map[channel.Key]telem.DataType, len(channels))
+	for _, ch := range channels {
+		types[ch.Key()] = ch.DataType
 	}
-	return slices.Concat(channels, indexChannels), nil
+	return types, nil
 }
 
 // NewDependencies derives the read/write channel sets and digests for a compiled
-// program. Non-virtual channels pull in their index channels so the executor can align
-// samples. It looks up channels in snap, and returns an error if any referenced channel
+// program. It looks up channels in snap, and returns an error if any referenced channel
 // cannot be retrieved.
 func NewDependencies(
 	ctx context.Context,
@@ -81,28 +95,13 @@ func NewDependencies(
 	channelSvc *channel.Service,
 	prog arc.Program,
 ) (Dependencies, error) {
-	var (
-		reads  = make(set.Set[channel.Key])
-		writes = make(set.Set[channel.Key])
-	)
-	for _, n := range prog.Nodes {
-		for rawChanKey := range n.Channels.Read {
-			reads.Add(channel.Key(rawChanKey))
-		}
-		for chanKey := range n.Channels.Write {
-			writes.Add(channel.Key(chanKey))
-		}
-	}
-	for key := range prog.Authorities.Channels {
-		writes.Add(channel.Key(key))
-	}
-	channels, err := retrieveChannels(
-		ctx,
-		snap,
-		channelSvc,
-		slices.Concat(reads.Slice(), writes.Slice()),
-	)
-	if err != nil {
+	reads, writes := programChannels(prog)
+	keys := lo.Uniq(slices.Concat(reads.Slice(), writes.Slice()))
+	channels := make([]channel.Channel, 0, len(keys))
+	if err := channelSvc.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		Entries(&channels).
+		Exec(ctx, snap); err != nil {
 		return Dependencies{}, err
 	}
 	channelDigests := make([]stlchannels.Digest, 0, len(channels))
@@ -117,19 +116,18 @@ func NewDependencies(
 			Key:      uint32(ch.Key()),
 			Name:     ch.Name,
 			DataType: ch.DataType,
-			Index:    uint32(ch.Index()),
+			Virtual:  ch.Virtual,
 		})
-		if reads.Contains(ch.Key()) && ch.Index() != 0 {
-			reads.Add(ch.Index())
-		}
-		if writes.Contains(ch.Key()) && ch.Index() != 0 {
-			writes.Add(ch.Index())
-		}
+	}
+	outputs := make(set.Set[uint32], len(writes))
+	for key := range writes {
+		outputs.Add(uint32(key))
 	}
 	return Dependencies{
 		Reads:          reads,
 		Writes:         writes,
-		ChannelDigests: lo.Uniq(channelDigests),
+		ChannelDigests: channelDigests,
+		Groups:         stlchannels.NewGroups(channelDigests, outputs, prog.TimeGroups),
 		Names:          names,
 		Shared:         shared,
 	}, nil

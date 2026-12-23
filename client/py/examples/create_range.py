@@ -11,9 +11,8 @@
 This example shows how to create a named range in Synnax, which can be used to identify
 and lookup specific periods of time in your data.
 
-We'll write data to an index and data channel, and then create a range that spans the
-entire time range of the data. Then, we'll show how to read the data back using the
-range.
+We'll write data to a channel, and then create a range that spans the entire time range
+of the data. Then, we'll show how to read the data back using the range.
 """
 
 import numpy as np
@@ -24,19 +23,10 @@ import synnax as sy
 # credentials here. See https://docs.synnaxlabs.com/reference/client/quick-start.
 client = sy.Synnax()
 
-# Create an index channel that will be used to store our timestamps.
-time_channel = client.channels.create(
-    name="create_range_time",
-    data_type=sy.DataType.TIMESTAMP,
-    is_index=True,
-    retrieve_if_name_exists=True,
-)
-
-# Create a data channel that will be used to store our fake sensor data.
+# Create a channel that will be used to store our fake sensor data.
 data_channel = client.channels.create(
     name="create_range_data",
     data_type=sy.DataType.FLOAT64,
-    index=time_channel.key,
     retrieve_if_name_exists=True,
 )
 
@@ -44,20 +34,18 @@ data_channel = client.channels.create(
 # one period after the last timestamp.
 RATE = 100 * sy.Rate.HZ
 SAMPLE_COUNT = 1000
-# A second run reuses the same channels, so start one period after any data that an
+# A second run reuses the same channel, so start one period after any data that an
 # earlier run wrote past now. Writing over stored data fails.
 start = sy.Timestamp.now()
-latest = client.read_latest(time_channel.key)
+latest = client.read_latest([data_channel.name]).time(data_channel.name)
 if len(latest) > 0:
     start = max(start, sy.Timestamp(int(latest.to_numpy()[-1]) + int(RATE.period)))
 time_data = int(start) + np.arange(SAMPLE_COUNT, dtype=np.int64) * int(RATE.period)
 end = sy.Timestamp(int(time_data[-1]) + int(RATE.period))
 data = np.sin(sy.elapsed_seconds(time_data))
 
-# Write the data to the Synnax cluster through the channels. Write to the index channel
-# first, or the write fails.
-time_channel.write(start, time_data)
-data_channel.write(start, data)
+# Write the data to the Synnax cluster. "time" gives the time of each sample.
+client.write(start, {"time": time_data, data_channel.name: data})
 
 # Create a range that spans the start and end of the data.
 example_range = client.ranges.create(
@@ -67,8 +55,10 @@ example_range = client.ranges.create(
 
 # We can read the data from the range by accessing the channel names as if they were
 # keys of the range itself.
-seconds = sy.elapsed_seconds(example_range["create_range_time"].to_numpy())
 values = example_range["create_range_data"].to_numpy()
+# To get the time of each sample too, read a frame over the time range of the range.
+frame = client.read(example_range.time_range, ["create_range_data"])
+seconds = sy.elapsed_seconds(frame.time("create_range_data").to_numpy())
 print(f"Range {example_range.name} holds {len(values)} samples")
 print(f"It spans {seconds[-1]:.2f} seconds")
 print(f"Values range from {values.min():.2f} to {values.max():.2f}")

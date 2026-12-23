@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { useSelector } from "react-redux";
+
 import {
   type Received,
   SLICE_NAME,
   type SliceState,
   type StoreState,
 } from "@/session/account/slice";
-import { Select } from "@/session/select";
 
 export const selectSliceState = (state: StoreState): SliceState => state[SLICE_NAME];
 
@@ -21,13 +22,13 @@ export const selectPending = (state: StoreState): string | undefined =>
   selectSliceState(state).pending;
 
 export const useSelectReceived = (): Received | undefined =>
-  Select.useMemo((state: StoreState) => selectSliceState(state).received, []);
+  useSelector((state: StoreState) => selectSliceState(state).received);
 
 export const useSelectEmail = (): string | undefined =>
-  Select.useMemo((state: StoreState) => selectSliceState(state).link?.email, []);
+  useSelector((state: StoreState) => selectSliceState(state).link?.email);
 
 export const useSelectSecret = (): string | undefined =>
-  Select.useMemo((state: StoreState) => selectSliceState(state).link?.secret, []);
+  useSelector((state: StoreState) => selectSliceState(state).link?.secret);
 
 export const useSelectAnalyticsAllowed = (): boolean =>
-  Select.useMemo((state: StoreState) => selectSliceState(state).analyticsAllowed, []);
+  useSelector((state: StoreState) => selectSliceState(state).analyticsAllowed);

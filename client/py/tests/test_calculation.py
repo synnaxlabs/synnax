@@ -51,10 +51,9 @@ class TestCalculationClient:
         assert [c.output for c in created] == [o.key for o in outs]
 
     def test_create_mixed_outputs(
-        self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
+        self, client: sy.Synnax, stored_channel: sy.Channel
     ) -> None:
         """Should create named and existing outputs together in input order."""
-        _, source = indexed_pair
         group = client.groups.create(f"calc_{uuid4().hex[:8]}", scope="channel")
         existing = client.channels.create(
             name=f"calc_{uuid4().hex[:8]}",
@@ -67,9 +66,9 @@ class TestCalculationClient:
             name=f"calc_{uuid4().hex[:8]}",
             group=group.key,
             description="Mean pressure",
-            expression=f"return {source.name}",
+            expression=f"return {stored_channel.name}",
             operations=[calculation.AvgOperation(duration=sy.TimeSpan.SECOND)],
-            primary=source.key,
+            primary=stored_channel.key,
         )
         flat = calculation.CreateInput(output=existing.key, expression="return 3")
         record = calculation.Calculation(
@@ -80,7 +79,7 @@ class TestCalculationClient:
         assert created[0].output == existing.key
         assert created[2].output == record.output
         assert created[1].operations == named.operations
-        assert created[1].primary == source.key
+        assert created[1].primary == stored_channel.key
         output = client.channels.retrieve(created[1].output)
         assert output.name == named.name
         assert output.group == group.key
@@ -187,15 +186,8 @@ class TestCalculationClient:
 
     def test_create_on_stored_output(self, client: sy.Synnax) -> None:
         """Should refuse an output that stores its samples."""
-        index = client.channels.create(
-            name=f"time_{uuid4().hex[:8]}",
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
         stored = client.channels.create(
-            name=f"stored_{uuid4().hex[:8]}",
-            data_type=sy.DataType.FLOAT32,
-            index=index.key,
+            name=f"stored_{uuid4().hex[:8]}", data_type=sy.DataType.FLOAT32
         )
         with pytest.raises(sy.ValidationError, match="stores its samples"):
             client.calculations.create(output=stored.key, expression="return 2")

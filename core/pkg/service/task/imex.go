@@ -137,7 +137,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		tx gorp.Tx,
 		_ imex.ImportOptions,
 	) (resource.ID, error) {
-		config, err := decoded.Normalize(ctx, tx)
+		config, err := decoded.Import(ctx, tx, env.Name)
 		if err != nil {
 			return resource.ID{}, err
 		}

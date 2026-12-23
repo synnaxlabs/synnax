@@ -16,12 +16,13 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/server"
 	"github.com/synnaxlabs/synnax/pkg/server/testutil"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	xnet "github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Branch", func() {
-	It("Should serve each request with its handler", func() {
+	It("Should serve each request with its handler", func(ctx SpecContext) {
 		b := MustSucceed(server.Serve(server.Config{
 			Listeners: []server.Listener{{
 				Address: xnet.Address{Host: "localhost", Port: new(uint16(0))},
@@ -37,10 +38,15 @@ var _ = Describe("Branch", func() {
 		DeferCleanup(b.Close)
 		tr := &http.Transport{DisableKeepAlives: true}
 		DeferCleanup(tr.CloseIdleConnections)
-		res := MustSucceed((&http.Client{Transport: tr}).Get(
-			"http://" + xnet.HostPort(b.Addresses()[0], 0),
+		res := MustSucceed(httptestutil.Send(
+			tr.RoundTrip,
+			MustSucceed(http.NewRequestWithContext(
+				ctx,
+				http.MethodGet,
+				"http://"+xnet.HostPort(b.Addresses()[0], 0),
+				nil,
+			)),
 		))
-		Expect(res.Body.Close()).To(Succeed())
 		Expect(res.StatusCode).To(Equal(http.StatusTeapot))
 	})
 

@@ -121,7 +121,7 @@
 
 /* Details give up room before the actions do, and keep a gap above them. */
 .console-palette__pane-body {
-    flex: 0 1 auto;
+    flex: 1 1 auto;
     min-height: 0;
     padding: 0 12px 1rem;
     overflow: hidden;
@@ -129,6 +129,7 @@
 
 /* A description in the pane keeps the line breaks its author typed. */
 .console-palette__pane-description {
+    flex-shrink: 0;
     white-space: pre-line;
 }
 

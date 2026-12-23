@@ -17,7 +17,6 @@ import (
 	"strconv"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/set"
@@ -133,14 +132,6 @@ func (c Channel) Key() Key { return NewKey(c.Leaseholder, c.LocalKey) }
 // storage, and the framer of its leaseholder writes it.
 func (c Channel) LeasedVirtual() bool { return c.Virtual && !c.Leaseholder.Free() }
 
-// Index returns the key for the Channel's index channel.
-func (c Channel) Index() Key {
-	if c.LocalIndex == 0 {
-		return 0
-	}
-	return NewKey(c.Leaseholder, c.LocalIndex)
-}
-
 // Lease returns the key of the node that leases the channel.
 func (c Channel) Lease() node.Key { return c.Leaseholder }
 
@@ -150,36 +141,4 @@ func (c Channel) String() string {
 		return fmt.Sprintf("[%s]<%d>", c.Name, c.Key())
 	}
 	return fmt.Sprintf("<%d>", c.Key())
-}
-
-// ToStorage returns the storage representation of each channel that has a storage
-// channel. Free and virtual channels have none, so ToStorage leaves them out.
-func ToStorage(channels []Channel) []cesium.Channel {
-	stored := make([]cesium.Channel, 0, len(channels))
-	for _, c := range channels {
-		if c.Key().Free() || c.Virtual {
-			continue
-		}
-		stored = append(stored, cesium.Channel{
-			Key:         cesium.ChannelKey(c.Key()),
-			IsIndex:     c.IsIndex,
-			DataType:    c.DataType,
-			Index:       cesium.ChannelKey(c.Index()),
-			Concurrency: cesium.Concurrency(c.Concurrency),
-		})
-	}
-	return stored
-}
-
-// StampedIndexes returns the index of each data channel in stored that has one, keyed
-// by the data channel. A writer of stored that auto indexes stamps these indexes, and
-// adds each one that it does not write to its keys.
-func StampedIndexes(stored []cesium.Channel) map[cesium.ChannelKey]cesium.ChannelKey {
-	indexes := make(map[cesium.ChannelKey]cesium.ChannelKey, len(stored))
-	for _, ch := range stored {
-		if !ch.IsIndex && ch.Index != 0 {
-			indexes[ch.Key] = ch.Index
-		}
-	}
-	return indexes
 }

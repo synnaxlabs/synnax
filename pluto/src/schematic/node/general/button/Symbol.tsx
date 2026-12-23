@@ -8,10 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
+import { primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { Color } from "@/color";
+import { Lens } from "@/schematic/lens";
 import { Control } from "@/schematic/node/common/control";
 import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
@@ -22,6 +24,7 @@ import { Button as BaseButton } from "@/vis/button";
 
 export const Symbol = ({
   nodeKey,
+  name,
   selected,
   onConfigChange,
   config: {
@@ -29,6 +32,7 @@ export const Symbol = ({
     orientation = "left",
     commandChannel,
     control,
+    places,
     mode,
     fillColor,
     ...rest
@@ -42,6 +46,10 @@ export const Symbol = ({
     mode,
   });
   const deleted = Channel.useDeleted(commandChannel);
+  Lens.useReport(nodeKey, {
+    control: primitive.isNonZero(commandChannel),
+    lost: deleted,
+  });
   return (
     <Grid.Grid
       orientation={orientation}
@@ -49,16 +57,14 @@ export const Symbol = ({
       allowRotate={false}
       editable={selected}
       nodeKey={nodeKey}
+      places={places}
+      onPlacesChange={onConfigChange}
     >
-      <Control.State
-        config={control}
-        channels={[commandChannel]}
-        onChange={onConfigChange}
-        deleted={deleted}
-      />
+      <Control.State config={control} channels={[commandChannel]} deleted={deleted} />
       {deleted && <Deleted.Item />}
       <Primitive.Button
         label={label}
+        text={label.text || name}
         mode={mode}
         onClick={onClick}
         onMouseDown={onMouseDown}
@@ -78,5 +84,5 @@ export const Preview = ({
   ...rest
 }: schematic.ButtonNodeConfig): ReactElement => {
   const resolve = Color.useResolve();
-  return <Primitive.Button {...rest} fillColor={resolve(fillColor)} />;
+  return <Primitive.Button {...rest} text="Button" fillColor={resolve(fillColor)} />;
 };

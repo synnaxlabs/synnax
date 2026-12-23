@@ -136,6 +136,14 @@ describe("setUser", () => {
     expect(state.cores[ALPHA.key].user).toBe("Pat");
   });
 
+  it("should clear the label when the user is undefined", () => {
+    const state = reduce(
+      withCores({ ...ALPHA, user: "Pat" }),
+      Core.setUser({ key: ALPHA.key }),
+    );
+    expect(state.cores[ALPHA.key].user).toBeUndefined();
+  });
+
   it("should keep the label when an edit replaces the Core", () => {
     const state = reduce(
       withCores({ ...ALPHA, user: "Pat" }),

@@ -112,7 +112,6 @@ inline Read Read::parse(x::json::Parser parser) {
         .key = parser.field<std::string>("key"),
         .node = parser.required_field<std::string>("node"),
         .field = parser.field<std::string>("field", ""),
-        .index = parser.required_field<::synnax::channel::Key>("index"),
         .channel = parser.required_field<::synnax::channel::Key>("channel"),
     };
     if (!parser.field_has_err("node") && result.node.size() > 4096)
@@ -125,7 +124,6 @@ inline x::json::json Read::to_json() const {
     j["key"] = this->key;
     j["node"] = this->node;
     j["field"] = this->field;
-    j["index"] = this->index;
     j["channel"] = this->channel;
     return j;
 }

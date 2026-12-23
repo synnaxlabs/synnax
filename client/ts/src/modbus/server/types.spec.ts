@@ -67,7 +67,6 @@ describe("serverZ", () => {
             address: 5,
             value: { type: "whole", dataType: "float32", wordsSwapped: true },
           },
-          index: 3,
           channel: 4,
         },
         {
@@ -76,7 +75,6 @@ describe("serverZ", () => {
             address: 6,
             value: { type: "bit", bit: 3 },
           },
-          index: 3,
           channel: 5,
         },
         {
@@ -85,7 +83,6 @@ describe("serverZ", () => {
             address: 7,
             value: { type: "string", length: 8 },
           },
-          index: 3,
           channel: 6,
         },
       ],
@@ -136,15 +133,9 @@ describe("serverZ", () => {
       { connection: { ...SERVER.connection, timeout: 1 } },
     ],
     [
-      "a read with no index",
-      { reads: [{ location: { table: "coil", address: 0 }, channel: 1 }] },
-    ],
-    [
       "a read of an unknown table",
       {
-        reads: [
-          { location: { table: "file_record", address: 0 }, index: 1, channel: 2 },
-        ],
+        reads: [{ location: { table: "file_record", address: 0 }, channel: 2 }],
       },
     ],
     [
@@ -172,7 +163,6 @@ describe("serverZ", () => {
               address: 0,
               value: { type: "string", length: 0 },
             },
-            index: 1,
             channel: 2,
           },
         ],

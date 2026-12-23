@@ -82,11 +82,10 @@ var _ = Describe("Codec", func() {
 						RecordKey: new(string("test_11")),
 						Message:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"),
 						Pointer:   "test_13",
-						Index:     channel.Key(15),
-						Channel:   channel.Key(16),
+						Channel:   channel.Key(15),
 					},
 				},
-				Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+				Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 			}),
 			Entry("zero values", v0.Cluster{
 				Key:       uuid.Nil(),
@@ -145,15 +144,13 @@ var _ = Describe("Codec", func() {
 				RecordKey: new(string("test_2")),
 				Message:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
 				Pointer:   "test_4",
-				Index:     channel.Key(6),
-				Channel:   channel.Key(7),
+				Channel:   channel.Key(6),
 			}),
 			Entry("zero values", v0.Read{
 				Topic:     "",
 				RecordKey: nil,
 				Message:   uuid.Nil(),
 				Pointer:   "",
-				Index:     channel.Key(0),
 				Channel:   channel.Key(0),
 			}),
 		)
@@ -206,11 +203,10 @@ func BenchmarkEncodeDecodeCluster(b *testing.B) {
 				RecordKey: new(string("test_11")),
 				Message:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"),
 				Pointer:   "test_13",
-				Index:     channel.Key(15),
-				Channel:   channel.Key(16),
+				Channel:   channel.Key(15),
 			},
 		},
-		Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+		Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -250,8 +246,7 @@ func BenchmarkEncodeDecodeRead(b *testing.B) {
 		RecordKey: new(string("test_2")),
 		Message:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
 		Pointer:   "test_4",
-		Index:     channel.Key(6),
-		Channel:   channel.Key(7),
+		Channel:   channel.Key(6),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -355,11 +350,10 @@ func FuzzDecodeCluster(f *testing.F) {
 					RecordKey: new(string("test_11")),
 					Message:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"),
 					Pointer:   "test_13",
-					Index:     channel.Key(15),
-					Channel:   channel.Key(16),
+					Channel:   channel.Key(15),
 				},
 			},
-			Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
+			Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -469,8 +463,7 @@ func FuzzDecodeRead(f *testing.F) {
 			RecordKey: new(string("test_2")),
 			Message:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
 			Pointer:   "test_4",
-			Index:     channel.Key(6),
-			Channel:   channel.Key(7),
+			Channel:   channel.Key(6),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -484,7 +477,6 @@ func FuzzDecodeRead(f *testing.F) {
 			RecordKey: nil,
 			Message:   uuid.Nil(),
 			Pointer:   "",
-			Index:     channel.Key(0),
 			Channel:   channel.Key(0),
 		}
 		w := orc.NewWriter(0)
