@@ -52,7 +52,7 @@ field with no channel.
 
 The **Source** under **Timestamp** of a message sets its timestamps:
 
-- **Poll time** -> the time halfway through the request.
+- **Request time** -> the time halfway through the request.
 - **Payload value** -> the value of a timestamp **Field** of the message, in the format
   of that field: ISO 8601, or Unix time in seconds, milliseconds, microseconds, or
   nanoseconds. A field with a constant default cannot give the timestamps.
@@ -391,7 +391,8 @@ but the task does not start, with the error
 
 Create an ICD with a request and a reply, then set `icd`, `request`, and `messages` of
 the endpoint, as the [examples](#create-an-http-read-task) do. In the Console, select
-the endpoint and click **Add request**, or **Add message** when it reads no ICD.
+the endpoint and pick a request in **Request**. To make one, pick **New request**, or
+click **Add message** when the endpoint reads no ICD.
 
 </Problem.Fix>
 </Problem.Item>
