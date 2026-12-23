@@ -14,6 +14,9 @@
     height: 100%;
     overflow: hidden;
     box-shadow: var(--pluto-shadow-lift);
+    /* Its own stacking context, so a z-index inside it, such as the drop shield's,
+       never climbs over an overlay above the mosaic, such as a hovering drawer. */
+    isolation: isolate;
 
     .lyra-resize-split {
         height: 100%;
