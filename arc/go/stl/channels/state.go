@@ -440,21 +440,23 @@ func timesIn(
 	// channels' series, and a data series can cover only part of the time series that
 	// holds it. A time series with the same bounds wins over one that holds it: an
 	// averaged result is one sample at the first alignment of a wider input.
-	holder := -1
-	for i, t := range times {
-		bounds := t.AlignmentBounds()
+	var (
+		t     telem.Series
+		found bool
+	)
+	for _, time := range times {
+		bounds := time.AlignmentBounds()
 		if bounds == ab {
-			return t, true
+			return time, true
 		}
-		if holder == -1 && within(bounds, ab) {
-			holder = i
+		if !found && within(bounds, ab) {
+			t, found = time, true
 		}
 	}
-	if holder == -1 {
+	if !found {
 		return telem.Series{}, false
 	}
 	var (
-		t       = times[holder]
 		density = int64(t.DataType.Density())
 		start   = int64(ser.Alignment-t.Alignment) * density
 	)
