@@ -812,6 +812,46 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(stepGroup(ctx, g, calc, 10)).To(ConsistOf(runningStatus(calc)))
 		})
 
+		It("Should name in each status an input whose samples it skipped", func(
+			ctx SpecContext,
+		) {
+			c, calc := openLive(ctx)
+			g := calculator.Group{c}
+			sentence := fmt.Sprintf(
+				"%[1]s did not use some samples of %[2]s (%[3]d), because their times "+
+					"did not arrive. The stored data is complete. Check the writer "+
+					"that gives the times of %[2]s.",
+				calc.Name, bases[0].Name, bases[0].Key(),
+			)
+			skipped := calculator.Status{
+				Name:        calc.Name,
+				Variant:     status.VariantWarning,
+				Message:     "Skipped samples of a channel",
+				Description: sentence,
+			}
+			missing := missingStatus(calc)
+			missing.Description += " " + sentence
+			// A sample of fast with no time, before one that has its time.
+			early := telem.NewSeriesV[float32](1)
+			early.Alignment = telem.NewAlignment(1, 0)
+			next[0] = 1
+			g.Next(ctx, clocked(frame.NewUnary(bases[0].Key(), early)), func(
+				context.Context, channel.Key, string, calculator.Status,
+			) bool {
+				defer GinkgoRecover()
+				Fail("reported a status while the sample can still get its time")
+				return false
+			})
+			Expect(stepGroup(ctx, g, calc, 2)).To(ConsistOf(skipped))
+			var reported []calculator.Status
+			for at := telem.TimeStamp(3); at <= 7; at++ {
+				reported = append(reported, stepGroup(ctx, g, calc, at)...)
+			}
+			Expect(reported).To(ConsistOf(missing))
+			Expect(stepGroup(ctx, g, calc, 8, 8)).To(ConsistOf(skipped))
+			Expect(stepGroup(ctx, g, calc, 9)).To(BeEmpty())
+		})
+
 		It("Should report nothing when an input gets its first value within 4 steps",
 			func(ctx SpecContext) {
 				c, calc := openLive(ctx)
@@ -2516,6 +2556,36 @@ var _ = Describe("Calculator", Ordered, func() {
 			telem.NewSeriesSecondsTSV(100, 200, 300),
 			telem.NewSeriesV[int64](40, 50, 60),
 		)).To(Equal([]int64{35}))
+	})
+
+	It("Should average the samples of every series that waited for its times", func(
+		ctx SpecContext,
+	) {
+		clocks := newClocks(1)
+		base := []channel.Channel{{Name: UniqueChannelName(), DataType: telem.Int64T}}
+		c, calc := open(ctx, clocks, &base, calctestutil.Calculation{
+			Name:       UniqueChannelName(),
+			DataType:   telem.Int64T,
+			Expression: "return " + base[0].Name,
+			Operations: []calculation.Operation{{Variant: calculation.AvgOperation{}}},
+		})
+		for i, value := range []int64{10, 20, 60} {
+			data := telem.NewSeriesV(value)
+			data.Alignment = telem.NewAlignment(1, uint32(i))
+			_, changed := MustSucceed2(c.Next(
+				ctx, clocked(frame.NewUnary(base[0].Key(), data)), frame.Frame{},
+			))
+			Expect(changed).To(BeFalse())
+		}
+		stamps := telem.NewSeriesSecondsTSV(1, 2, 3)
+		stamps.Alignment = telem.NewAlignment(1, 0)
+		o, changed := MustSucceed2(c.Next(
+			ctx, clocked(frame.NewUnary(clocks[0], stamps)), frame.Frame{},
+		))
+		Expect(changed).To(BeTrue())
+		series := o.Get(calc.Key()).Series
+		Expect(series).ToNot(BeEmpty())
+		Expect(series[len(series)-1].ValueAt[int64](-1)).To(BeEquivalentTo(30))
 	})
 
 	Describe("Reset channel", func() {

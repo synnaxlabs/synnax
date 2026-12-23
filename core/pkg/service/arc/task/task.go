@@ -331,6 +331,7 @@ func (t *impl) newDataRuntime(
 			nodes: make(map[string]*errorLog, len(t.prog.Program.Nodes)),
 		},
 		warnTruncated: t.warnTruncated,
+		warnSkipped:   t.warnSkipped,
 	}
 	var err error
 	if drt.state.nodes, err = node.New(t.prog.Program.IR); err != nil {
@@ -1085,6 +1086,16 @@ func (t *impl) warnTruncated(ctx context.Context, tr channels.Truncation) {
 	))
 }
 
+func (t *impl) warnSkipped(ctx context.Context, skip channels.Skip) {
+	t.warn(ctx, "Skipped samples of a channel", fmt.Sprintf(
+		"The automation did not use some samples of %[1]s (%[2]d), because their times "+
+			"did not arrive. The stored data is complete. Check the writer that gives "+
+			"the times of %[1]s.",
+		skip.Name,
+		skip.Key,
+	))
+}
+
 type state struct {
 	nodes     *node.ProgramState
 	channel   *channels.ProgramState
@@ -1117,6 +1128,8 @@ type dataRuntime struct {
 	errorLogs *errorLogs
 	// warnTruncated warns that the program drops the fractions of a channel's samples.
 	warnTruncated func(context.Context, channels.Truncation)
+	// warnSkipped warns that the program did not use samples of a channel.
+	warnSkipped func(context.Context, channels.Skip)
 }
 
 func (d *dataRuntime) next(
@@ -1144,6 +1157,9 @@ func (d *dataRuntime) next(
 		return err
 	}
 	d.state.channel.ClearReads()
+	for _, skip := range d.state.channel.TakeSkips() {
+		d.warnSkipped(ctx, skip)
+	}
 	if d.Out != nil {
 		if err := d.flushAuthorityChanges(ctx); err != nil {
 			return err
