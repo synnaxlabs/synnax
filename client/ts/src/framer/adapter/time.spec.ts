@@ -161,6 +161,38 @@ describe("Frame.time", () => {
     expect(Array.from(pushed.time(3))).toEqual([5n, 6n]);
   });
 
+  it.each<[string, Frame[]]>([
+    [
+      "twice in one frame",
+      [
+        new Frame(
+          [3, 1, 1],
+          [values([1, 2], 0n, 1), stamps([5n, 6n], 0n, 1), stamps([5n, 6n], 0n, 1)],
+        ),
+      ],
+    ],
+    [
+      "twice in two frames",
+      [
+        new Frame([3, 1], [values([1, 2], 0n, 1), stamps([5n], 0n, 1)]),
+        new Frame([1, 1], [stamps([5n], 0n, 1), stamps([6n], 1n, 1)]),
+      ],
+    ],
+    [
+      "with an older one last",
+      [
+        new Frame([3, 1], [values([1, 2], 0n, 1), stamps([5n], 0n, 1)]),
+        new Frame([1], [stamps([6n], 1n, 1)]),
+        new Frame([1], [stamps([5n], 0n, 1)]),
+      ],
+    ],
+  ])("should time each sample once with stamps %s", async (_, frames) => {
+    const pushed = new Frame();
+    for (const frame of frames) pushed.push(await read([3], frame));
+    expect(Array.from(pushed.get(3))).toEqual([1, 2]);
+    expect(Array.from(pushed.time(3))).toEqual([5n, 6n]);
+  });
+
   it("should hold no column for the stamps of a clock", async () => {
     const fr = await read([3], new Frame([2], [stamps([5n, 6n], 0n, 2)]));
     expect(fr.series).toHaveLength(0);
