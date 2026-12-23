@@ -23,7 +23,7 @@ import { channel } from "@/channel";
 import { UnexpectedError } from "@/errors";
 import { type ChannelRetriever, ReadAdapter, scopeAlignments } from "@/framer/adapter";
 import type { ClockReader } from "@/framer/clockAccess";
-import { Frame } from "@/framer/frame";
+import { checkNoTime, Frame } from "@/framer/frame";
 
 const READ_ENDPOINT = "/frame/read";
 const FRAME_ENCODING = { contentType: "application/vnd.synnax.frame" };
@@ -34,7 +34,6 @@ const reqZ = z.object({
   contiguous: z.boolean().optional(),
   timeRanges: TimeRange.z.array(),
   reduction: reductionZ.optional(),
-  timestampsIncluded: z.boolean(),
   latest: z.number().optional(),
   earliest: z.number().optional(),
 });
@@ -109,7 +108,7 @@ export class Reader {
       untimed ? undefined : this.readClock,
     );
     const keys = Array.from(adapter.keys);
-    const stream = await this.download(keys, tr, FRAME_ENCODING, false, opts, {
+    const stream = await this.download(keys, tr, FRAME_ENCODING, opts, {
       untimedKeys: untimed ? keys : undefined,
       contiguous,
     });
@@ -124,13 +123,7 @@ export class Reader {
 
   /** Reads no samples of a clock, to learn whether the caller may read it. */
   readonly readClock: ClockReader = async (clock) => {
-    const stream = await this.download(
-      [clock],
-      TimeRange.ZERO,
-      FRAME_ENCODING,
-      false,
-      {},
-    );
+    const stream = await this.download([clock], TimeRange.ZERO, FRAME_ENCODING, {});
     await Array.fromAsync(readRecords(stream));
   };
 
@@ -188,12 +181,13 @@ export class Reader {
     encoding: FileOptions["encoding"],
     opts: ReadFileOptions,
   ): Promise<ReadableStream<Uint8Array>> {
-    const payloads = await this.retrieveChannels(channel.lookups(channels));
+    const lookups = channel.lookups(channels);
+    checkNoTime(lookups);
+    const payloads = await this.retrieveChannels(lookups);
     return await this.download(
       [...new Set(payloads.map((c) => c.key))],
       tr,
       encoding,
-      true,
       opts,
     );
   }
@@ -202,7 +196,6 @@ export class Reader {
     keys: channel.Key[],
     tr: CrudeTimeRange | CrudeTimeRange[],
     encoding: FileOptions["encoding"],
-    timestampsIncluded: boolean,
     opts: ReadOptions,
     shape: Pick<z.input<typeof reqZ>, "untimedKeys" | "contiguous"> = {},
   ): Promise<ReadableStream<Uint8Array>> {
@@ -213,7 +206,6 @@ export class Reader {
         ...shape,
         timeRanges: array.toArray(tr).map((t) => new TimeRange(t)),
         reduction: opts.reduction,
-        timestampsIncluded,
         latest: opts.latest,
         earliest: opts.earliest,
       },
