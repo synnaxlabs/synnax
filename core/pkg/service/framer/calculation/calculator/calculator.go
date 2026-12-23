@@ -672,9 +672,9 @@ func (c *Calculator) wait() (telem.TimeSpan, bool) {
 }
 
 // followPrimary moves the time of the output to the clock of the newest series of the
-// primary input in fr that has one. A channel with no index can change clocks between
-// series, as when another writer takes it over. graph is the frame that the calculators
-// of the graph share.
+// primary input in fr that has one. A channel can change clocks between series, as when
+// another writer takes it over. graph is the frame that the calculators of the graph
+// share.
 func (c *Calculator) followPrimary(fr, graph framer.Frame) {
 	if c.cfg.Module.Primary == 0 {
 		return

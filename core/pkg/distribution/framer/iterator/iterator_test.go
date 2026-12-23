@@ -24,12 +24,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/control"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Iterator", func() {
@@ -212,6 +214,77 @@ var _ = Describe("Context", func() {
 		Expect(iter.SeekFirst()).To(BeFalse())
 		Expect(iter.Close()).To(MatchError(context.Canceled))
 		Expect(iter.Close()).To(Succeed())
+	})
+})
+
+var _ = Describe("ClockGroups", func() {
+	var (
+		dist    testutil.Node
+		a, b, c channel.Key
+	)
+	BeforeEach(func(ctx SpecContext) {
+		dist = testutil.NewNode(ctx)
+		chs := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{
+			{Name: "grouped_a", DataType: telem.Float32T},
+			{Name: "grouped_b", DataType: telem.Float32T},
+			{Name: "grouped_c", DataType: telem.Float32T},
+		}))
+		a, b, c = chs[0].Key(), chs[1].Key(), chs[2].Key()
+	})
+	// open opens a writer of keys at start, and writes one sample to each.
+	open := func(
+		ctx SpecContext,
+		start telem.TimeStamp,
+		keys ...channel.Key,
+	) *writer.Writer {
+		GinkgoHelper()
+		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
+			Keys:  keys,
+			Start: start,
+			Sync:  new(true),
+			ControlSubject: control.Subject{
+				Key:  keys[0].String(),
+				Name: keys[0].String(),
+			},
+		}))
+		all, series := channel.Keys{w.Clocks[keys[0]]}, []telem.Series{
+			telem.NewSeriesV(start),
+		}
+		for _, key := range keys {
+			all = append(all, key)
+			series = append(series, telem.NewSeriesV[float32](1))
+		}
+		Expect(w.Write(frame.NewMulti(all, series))).To(BeTrue())
+		return w
+	}
+
+	It("Should put the keys that one writer timed together in one group", func(
+		ctx SpecContext,
+	) {
+		w1 := open(ctx, 10*telem.SecondTS, a, c)
+		w2 := open(ctx, 10*telem.SecondTS, b)
+		Expect(w1.Close()).To(Succeed())
+		Expect(w2.Close()).To(Succeed())
+		Expect(dist.Framer.ClockGroups(ctx, channel.Keys{b, c, a}, telem.TimeRange{})).
+			To(Equal([]channel.Keys{{b}, {c, a}}))
+	})
+
+	It("Should group by the samples in the time range alone", func(ctx SpecContext) {
+		Expect(open(ctx, 10*telem.SecondTS, a, b).Close()).To(Succeed())
+		w1, w2 := open(ctx, 20*telem.SecondTS, a), open(ctx, 20*telem.SecondTS, b)
+		Expect(w1.Close()).To(Succeed())
+		Expect(w2.Close()).To(Succeed())
+		keys := channel.Keys{a, b}
+		Expect(dist.Framer.ClockGroups(ctx, keys, telem.NewRangeSeconds(10, 11))).
+			To(Equal([]channel.Keys{keys}))
+		Expect(dist.Framer.ClockGroups(ctx, keys, telem.NewRangeSeconds(20, 21))).
+			To(Equal([]channel.Keys{{a}, {b}}))
+	})
+
+	It("Should return the error of storage", func(ctx SpecContext) {
+		tr := telem.TimeRange{Start: 2 * telem.SecondTS, End: telem.SecondTS}
+		Expect(dist.Framer.ClockGroups(ctx, channel.Keys{a}, tr)).Error().
+			To(MatchError(validate.ErrValidation))
 	})
 })
 

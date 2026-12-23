@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
@@ -40,8 +39,7 @@ var _ = Describe("Check: values written while a stream reads its backlog", func(
 			grpc.WithTransportCredentials(insecure.NewCredentials()),
 		))
 		rec := &recorder{}
-		idx := createIndex(ctx)
-		other := createData(ctx, idx, telem.Float64T)
+		other := createData(ctx, telem.Float64T)
 		var (
 			late   = make([]channel.Channel, lates)
 			keys   = append(make(channel.Keys, 0, 1+lates), other.Key())
@@ -49,13 +47,13 @@ var _ = Describe("Check: values written while a stream reads its backlog", func(
 			values = make([]float64, count)
 		)
 		for i := range late {
-			late[i] = createData(ctx, idx, telem.Float64T)
+			late[i] = createData(ctx, telem.Float64T)
 			keys = append(keys, late[i].Key())
 		}
 		for i := range stamps {
 			stamps[i], values[i] = at(i+1), float64(i+1)
 		}
-		write(ctx, idx, stamps, map[channel.Key]telem.Series{
+		write(ctx, stamps, map[channel.Key]telem.Series{
 			other.Key(): telem.NewSeries(values),
 		})
 		e := MustSucceed(ingest.New(ctx, ingest.Config{
@@ -75,8 +73,12 @@ var _ = Describe("Check: values written while a stream reads its backlog", func(
 				MaxRetries:   breaker.InfiniteRetries,
 			},
 		}))
+		from := make(ingest.Positions, len(keys))
+		for _, key := range keys {
+			from[key] = at(0)
+		}
 		done := make(chan error, 1)
-		go func() { done <- e.Stream(ctx, ingest.Positions{idx.Key(): at(0)}, nil) }()
+		go func() { done <- e.Stream(ctx, from) }()
 		sent := func(ch channel.Channel) func() int {
 			return func() int { return len(server.Points("stand", ch.Name)) }
 		}
@@ -89,9 +91,9 @@ var _ = Describe("Check: values written while a stream reads its backlog", func(
 				Mode:           mode,
 				ControlSubject: testSubject,
 			}))
-			Expect(MustSucceed(w.Write(
-				frame.NewUnary(ch.Key(), telem.NewSeries(values)),
-			))).To(BeTrue())
+			Expect(MustSucceed(w.Write(timed(w, stamps, map[channel.Key]telem.Series{
+				ch.Key(): telem.NewSeries(values),
+			})))).To(BeTrue())
 			Expect(w.Close()).To(Succeed())
 		}
 		Expect(sent(other)()).To(BeNumerically("<", count), "the backlog ended first")

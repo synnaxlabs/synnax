@@ -58,6 +58,8 @@ var _ = Describe("A write that a session refuses while it gives up its keys", fu
 				Keys:           keys,
 				Start:          13 * telem.SecondTS,
 				Authorities:    []control.Authority{auth},
+				// The holder stores its sample before the writer takes the key.
+				Sync: new(true),
 				// No sync covers the samples of the holder before its close.
 				EnableAutoCommit:         new(true),
 				AutoIndexPersistInterval: telem.Hour,
@@ -78,7 +80,7 @@ var _ = Describe("A write that a session refuses while it gives up its keys", fu
 			defer close(done)
 			done <- MustSucceed(w.Write(clockedFrame(w, keys, 14, 15)))
 		}()
-		Eventually(waitsToLock(".(*session).handOff(")).Should(BeTrue())
+		Eventually(waitsToLock(".(*session).takeHeld(")).Should(BeTrue())
 		hold.free()
 		Eventually(ctx, done).Should(Receive(BeTrue()))
 		Eventually(ctx, closed).Should(Receive(Succeed()))

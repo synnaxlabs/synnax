@@ -67,7 +67,7 @@ type Config struct {
 	// whose alignment is a multiple of its factor. Of a calculation on a clock of its
 	// own, it keeps the first sample of the read and each factor-th one after it. A
 	// limit reduces each channel in Bounds to about PointLimit points. Either way,
-	// every channel on one index keeps the same alignments. Under a limit, Next and
+	// every channel on one clock keeps the same alignments. Under a limit, Next and
 	// Prev with AutoSpan read every remaining sample in their direction when the read
 	// runs calculations.
 	//
@@ -331,15 +331,21 @@ func (s *Service) openCalculated(
 		}
 	}
 	keep, storedCfg := splitStored(cfg, calcGraph.CalculatedKeys())
+	storedTimes := lo.FilterMap(channels, func(
+		ch channel.Channel,
+		_ int,
+	) (channel.Key, bool) {
+		return ch.Key(), ch.DataType == telem.TimestampT && !keep.Contains(ch.Key())
+	})
 	pc, err := openPacer(ctx, pacerConfig{
-		framer:    s.cfg.Framer,
-		modules:   modules,
-		bases:     sortedBases(calcGraph, bases),
-		keep:      keep,
-		untimed:   set.New(cfg.UntimedKeys...),
-		stored:    set.New(storedCfg.Keys...),
-		bounds:    cfg.Bounds,
-		chunkSize: cfg.ChunkSize,
+		framer:      s.cfg.Framer,
+		modules:     modules,
+		bases:       sortedBases(calcGraph, bases),
+		keep:        keep,
+		untimed:     set.New(cfg.UntimedKeys...),
+		storedTimes: storedTimes,
+		bounds:      cfg.Bounds,
+		chunkSize:   cfg.ChunkSize,
 	})
 	if err != nil {
 		return nil, nil, groupSizes{}, err

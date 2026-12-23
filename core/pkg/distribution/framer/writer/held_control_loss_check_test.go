@@ -22,20 +22,22 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Check: Close of a data-only writer after a held commit and a loss "+
+var _ = Describe("Check: Close of a writer on a source after a held commit and a loss "+
 	"of control", func() {
 	var (
-		host        testutil.Node
-		index, data channel.Key
+		host      testutil.Node
+		src, data channel.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
 		host = testutil.NewNode(ctx)
-		index, data = createClock(ctx, host, "held_loss")
+		keys := createData(ctx, host, "held_loss_source", "held_loss_data")
+		src, data = keys[0], keys[1]
 	})
 	subject := func(name string) control.Subject {
 		return control.Subject{Key: name, Name: name}
 	}
 	// open opens a session of key alone at 10 s, which auto commits when auto is true.
+	// A session of data takes the times of src.
 	open := func(
 		ctx SpecContext,
 		name string,
@@ -44,14 +46,18 @@ var _ = Describe("Check: Close of a data-only writer after a held commit and a l
 		auto bool,
 	) *writer.Writer {
 		GinkgoHelper()
-		return MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+		cfg := writer.Config{
 			ControlSubject:   subject(name),
 			Keys:             channel.Keys{key},
 			Start:            10 * telem.SecondTS,
 			Authorities:      []control.Authority{authority},
 			EnableAutoCommit: new(auto),
 			Sync:             new(true),
-		}))
+		}
+		if key == data {
+			cfg.TimeOf = src
+		}
+		return MustSucceed(host.Framer.OpenWriter(ctx, cfg))
 	}
 	// at returns the samples of the data channel that a read of the second that starts
 	// at second s returns.
@@ -77,17 +83,16 @@ var _ = Describe("Check: Close of a data-only writer after a held commit and a l
 		"Should store at Close the samples that a commit of the writer asked "+
 			"for while it held control",
 		func(ctx SpecContext, auto, beforeLoss bool, want [][]int64) {
-			c := open(ctx, "clock", index, 100, false)
+			c := open(ctx, "source", src, 100, false)
 			DeferCleanup(func() { Expect(c.Close()).To(Succeed()) })
 			a := open(ctx, "a", data, 200, auto)
 			b := open(ctx, "b", data, 100, false)
 			DeferCleanup(func() { Expect(b.Close()).To(Succeed()) })
-			Expect(c.Write(frame.NewUnary(
-				index,
-				telem.NewSeriesSecondsTSV(10, 11, 12, 13),
-			))).To(BeTrue())
+			Expect(
+				c.Write(clockedFrame(c, channel.Keys{src}, 10, 11, 12, 13)),
+			).To(BeTrue())
 			Expect(write(a, 1, 2, 3)).To(BeTrue())
-			By("Holding the commit, as the clock has not committed the stamps")
+			By("Holding the commit, as the source has not committed its stamps")
 			_, authorized := MustSucceed2(a.Commit())
 			Expect(authorized).To(BeTrue())
 			Expect(at(ctx, 10)).To(BeEmpty())

@@ -287,23 +287,15 @@ var _ = Describe("Storage stream check", func() {
 
 	Describe("CommandSeekKeyframe", func() {
 		// record stores ten frames, one at each second from 1 to 10, with a keyframe at
-		// 1 and 6 seconds. It returns the key of the index and the key of the video.
-		record := func(ctx context.Context, dist testutil.Node) (index, video channel.Key) {
+		// 1 and 6 seconds, beside a channel that is not video. It returns the keys of
+		// both.
+		record := func(ctx context.Context, dist testutil.Node) (plain, video channel.Key) {
 			GinkgoHelper()
 			channels := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{
-				{Name: "camera_time", IsIndex: true, DataType: telem.TimestampT},
+				{Name: "camera_temperature", DataType: telem.Int64T},
+				{Name: "camera", DataType: telem.VideoT},
 			}))
-			index = channels[0].Key()
-			video = MustSucceed(dist.CreateChannels(ctx, []channel.Channel{
-				{Name: "camera", LocalIndex: index.LocalKey(), DataType: telem.VideoT},
-			}))[0].Key()
-			keys := channel.Keys{index, video}
-			w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
-				Keys:           keys,
-				Start:          telem.SecondTS,
-				Sync:           new(true),
-				ControlSubject: testSubject,
-			}))
+			plain, video = channels[0].Key(), channels[1].Key()
 			frames := make([][]byte, 10)
 			for i := range frames {
 				frames[i] = telem.EncodeVideoSample(telem.VideoSample{
@@ -314,12 +306,15 @@ var _ = Describe("Storage stream check", func() {
 			}
 			series := telem.NewSeries(frames)
 			series.DataType = telem.VideoT
-			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6, 7, 8, 9, 10), series,
-			}))).To(BeTrue())
-			MustCommit(w)
-			Expect(w.Close()).To(Succeed())
-			return index, video
+			writeClocked(
+				ctx,
+				dist,
+				channel.Keys{plain, video},
+				secondStamps(1, 2, 3, 4, 5, 6, 7, 8, 9, 10),
+				telem.NewSeriesV[int64](0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
+				series,
+			)
+			return plain, video
 		}
 
 		It("Should read from the last keyframe at or before a time", func(
@@ -348,8 +343,8 @@ var _ = Describe("Storage stream check", func() {
 			ctx SpecContext,
 		) {
 			dist := testutil.NewNode(ctx)
-			index, video := record(ctx, dist)
-			stream := flow(ctx, dist, channel.Keys{index, video})
+			plain, video := record(ctx, dist)
+			stream := flow(ctx, dist, channel.Keys{plain, video})
 			_, ack := stream.exec(iterator.Request{
 				Command: iterator.CommandSeekKeyframe, Stamp: 9 * telem.SecondTS,
 			})
@@ -365,8 +360,8 @@ var _ = Describe("Storage stream check", func() {
 			ctx SpecContext,
 		) {
 			dist := testutil.NewNode(ctx)
-			index, _ := record(ctx, dist)
-			stream := flow(ctx, dist, channel.Keys{index})
+			plain, _ := record(ctx, dist)
+			stream := flow(ctx, dist, channel.Keys{plain})
 			_, ack := stream.exec(iterator.Request{
 				Command: iterator.CommandSeekKeyframe, Stamp: 9 * telem.SecondTS,
 			})
