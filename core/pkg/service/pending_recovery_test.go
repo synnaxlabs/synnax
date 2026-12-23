@@ -1,0 +1,279 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package service_test
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"time"
+	"uuid"
+
+	"github.com/cockroachdb/pebble/v2/vfs"
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+// While storage cannot write its log, it serves reads and refuses each change.
+var _ = Describe("Start on storage that cannot write its log", func() {
+	var (
+		kv   vfs.FS
+		disk *FaultyFS
+		n    testutil.Node
+		stop func()
+		// daqTime timed ai0 at 1 to 3 s. No channel has a sample at its stamps at 5 s
+		// and 7 s.
+		daqTime, ai0 channelv1.Channel
+		extra        = []telem.TimeStamp{5 * telem.SecondTS, 7 * telem.SecondTS}
+	)
+	start := func(ctx SpecContext) {
+		GinkgoHelper()
+		life := context.WithoutCancel(ctx)
+		clocks := MustSucceed(distchannel.NewClockLease(distchannel.ClockLeaseConfig{
+			ErrorHandler: func(err error) { panic(err) },
+		}))
+		st := MustSucceed(storage.OpenLayer(life, storage.LayerConfig{
+			Dirname:     "data",
+			Version:     "0.0.0",
+			KVFS:        kv,
+			TSFS:        disk,
+			LogFileSize: storagetestutil.LogFileSize,
+			ClockKeys: func(ctx context.Context, n int) ([]cesium.ChannelKey, error) {
+				keys, err := clocks.Take(ctx, n)
+				return keys.Uint32(), err
+			},
+		}))
+		stopStorage := StartRun(st.Run)
+		n = testutil.OpenNode(life, distribution.LayerConfig{Storage: st})
+		clocks.Bind(n.Channel)
+		stop = sync.OnceFunc(func() {
+			GinkgoHelper()
+			Expect(n.Close()).To(Succeed())
+			stopStorage()
+			Expect(st.Close(life)).To(Succeed())
+		})
+		DeferCleanup(stop)
+	}
+	// refuse makes the next start one on storage that cannot write its log.
+	refuse := func() {
+		disk.SetOptions(WithFailWhere(FaultOpWriteAt, func(name string) bool {
+			return strings.HasSuffix(name, ".log")
+		}))
+	}
+	write := func(ctx SpecContext, stamps telem.Series, channels ...channelv1.Channel) {
+		GinkgoHelper()
+		clock := uint32(daqTime.Key())
+		keys, series := []cesium.ChannelKey{clock}, []telem.Series{stamps}
+		types := map[cesium.ChannelKey]telem.DataType{clock: telem.TimestampT}
+		for _, ch := range channels {
+			keys = append(keys, uint32(ch.Key()))
+			series = append(
+				series, telem.MakeSeries(telem.Float32T, int(stamps.Len())),
+			)
+			types[uint32(ch.Key())] = telem.Float32T
+		}
+		w := MustSucceed(n.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Types:    types,
+			Clock:    clock,
+			Start:    stamps.ValueAt[telem.TimeStamp](0),
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, series), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close(ctx)).To(Succeed())
+	}
+	BeforeEach(func(ctx SpecContext) {
+		kv, disk = vfs.NewMem(), WrapFaultyFS(xfs.NewMem())
+		start(ctx)
+		storeV062(ctx, n, []string{"trig"}, func([]channelv1.Channel) {})
+		keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
+			{Name: "daq_time"}, {Name: "ai_0"},
+		}))
+		stored := lo.Map(keys, func(k distchannel.Channel, _ int) channelv1.Channel {
+			return channelv1.Channel{
+				Name:        k.Name,
+				Leaseholder: k.Leaseholder,
+				LocalKey:    k.LocalKey,
+				LocalIndex:  keys[0].LocalKey,
+				DataType:    telem.Float32T,
+			}
+		})
+		stored[0].DataType, stored[0].IsIndex = telem.TimestampT, true
+		Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+			Set(ctx, lo.ToSlicePtr(stored)...)).To(Succeed())
+		daqTime, ai0 = stored[0], stored[1]
+		write(ctx, telem.NewSeriesSecondsTSV(1, 2, 3), ai0)
+		write(ctx, telem.NewSeriesSecondsTSV(5, 7))
+	})
+
+	exists := func(ctx SpecContext, l *service.Layer, name string) bool {
+		GinkgoHelper()
+		return MustSucceed(l.Channel.NewRetrieve().
+			Where(channel.MatchPaths(name)).
+			Exists(ctx, n.DB))
+	}
+	// read returns the samples of the channel with key and their times.
+	read := func(
+		ctx SpecContext,
+		l *service.Layer,
+		key channel.Key,
+	) (samples, times []telem.Series) {
+		GinkgoHelper()
+		it := MustSucceed(l.Framer.OpenIterator(ctx, framer.IteratorConfig{
+			Keys:   channel.Keys{key},
+			Bounds: telem.TimeRangeMax,
+		}))
+		defer func() { Expect(it.Close()).To(Succeed()) }()
+		for ok := it.SeekFirst() && it.Next(telem.TimeSpanMax); ok; ok = it.Next(
+			telem.TimeSpanMax,
+		) {
+			fr := it.Value()
+			samples = append(samples, fr.Get(key).Series...)
+			times = append(times, fr.Times()...)
+		}
+		return samples, times
+	}
+	expectSamples := func(ctx SpecContext, l *service.Layer) {
+		GinkgoHelper()
+		samples, times := read(ctx, l, ai0.Key())
+		Expect(samples).To(HaveExactElements(
+			WithTransform(telem.Series.Len, Equal(int64(3))),
+		))
+		Expect(times).To(HaveLen(1))
+		Expect(times[0].Unmarshal[telem.TimeStamp]()).To(Equal([]telem.TimeStamp{
+			telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS,
+		}))
+	}
+	expectExtra := func(ctx SpecContext, l *service.Layer) {
+		GinkgoHelper()
+		var ch channel.Channel
+		Expect(l.Channel.NewRetrieve().
+			Where(channel.MatchPaths("daq_time_extra")).
+			Entry(&ch).
+			Exec(ctx, n.DB)).To(Succeed())
+		samples, _ := read(ctx, l, ch.Key())
+		var stamps []telem.TimeStamp
+		for _, s := range samples {
+			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
+		}
+		Expect(stamps).To(Equal(extra))
+	}
+	owed := func(ctx SpecContext) *channel.Key {
+		GinkgoHelper()
+		clocks := MustSucceed(channel.RetiredClocks(ctx, n.DB))
+		Expect(clocks).To(HaveKey(daqTime.Key()))
+		return clocks[daqTime.Key()].Extra
+	}
+	statusKeys := func(ctx SpecContext, l *service.Layer) []string {
+		GinkgoHelper()
+		var statuses []status.Status[any]
+		Expect(l.Status.NewRetrieve[any]().Entries(&statuses).Exec(ctx, n.DB)).
+			To(Succeed())
+		return lo.Map(statuses, func(s status.Status[any], _ int) string {
+			return s.Key
+		})
+	}
+	restart := func(ctx SpecContext) *service.Layer {
+		GinkgoHelper()
+		stop()
+		start(ctx)
+		return MustSucceed(layer.Open(ctx, n))
+	}
+
+	It("Should fail the upgrade with the cause, and make all of it at the next start",
+		func(ctx SpecContext) {
+			stop()
+			refuse()
+			start(ctx)
+			Expect(layer.Open(ctx, n)).Error().To(MatchError(ErrFault))
+			disk.SetOptions()
+			l := restart(ctx)
+			Expect(exists(ctx, l, "daq_time")).To(BeFalse())
+			expectSamples(ctx, l)
+			expectExtra(ctx, l)
+			Expect(l.Close(ctx)).To(Succeed())
+		},
+		SpecTimeout(30*time.Second),
+	)
+
+	It("Should start with a copy of times to do, and make it at the next start",
+		func(ctx SpecContext) {
+			disk.SetOptions(WithFailWhere(FaultOpSync, func(name string) bool {
+				return strings.HasSuffix(name, ".seg")
+			}))
+			l := MustSucceed(layer.Open(ctx, n))
+			Expect(owed(ctx)).ToNot(BeNil())
+			Expect(l.Close(ctx)).To(Succeed())
+			refuse()
+			l = restart(ctx)
+			Expect(owed(ctx)).ToNot(BeNil())
+			Expect(statusKeys(ctx, l)).To(ContainElement("channel_extra_times"))
+			expectSamples(ctx, l)
+			Expect(l.Close(ctx)).To(Succeed())
+			disk.SetOptions()
+			l = restart(ctx)
+			Expect(owed(ctx)).To(BeNil())
+			Expect(statusKeys(ctx, l)).ToNot(ContainElement("channel_extra_times"))
+			expectExtra(ctx, l)
+			Expect(l.Close(ctx)).To(Succeed())
+		},
+		SpecTimeout(30*time.Second),
+	)
+
+	It("Should start with a delete to finish, and finish it at the next start",
+		func(ctx SpecContext) {
+			l := MustSucceed(layer.Open(ctx, n))
+			drop := channel.PendingDrop{Key: uuid.New(), Keys: channel.Keys{ai0.Key()}}
+			Expect(gorp.WrapWriter[uuid.UUID, *channel.PendingDrop](n.DB).
+				Set(ctx, &drop)).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+			failed := "channel_drop_failed/" + drop.Key.String()
+			storedKeys := func() []cesium.ChannelKey {
+				GinkgoHelper()
+				var keys []cesium.ChannelKey
+				for _, k := range MustSucceed(n.Storage.TS.Keys()) {
+					if !k.Deleted {
+						keys = append(keys, k.Key)
+					}
+				}
+				return keys
+			}
+			refuse()
+			l = restart(ctx)
+			Expect(statusKeys(ctx, l)).To(ContainElement(failed))
+			Expect(storedKeys()).To(ContainElement(uint32(ai0.Key())))
+			Expect(l.Close(ctx)).To(Succeed())
+			disk.SetOptions()
+			l = restart(ctx)
+			Expect(statusKeys(ctx, l)).ToNot(ContainElement(failed))
+			Expect(storedKeys()).ToNot(ContainElement(uint32(ai0.Key())))
+			Expect(l.Close(ctx)).To(Succeed())
+		},
+		SpecTimeout(30*time.Second),
+	)
+})
