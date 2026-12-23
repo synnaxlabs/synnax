@@ -72,11 +72,16 @@ var _ = Describe("Completion", func() {
 		return list
 	}
 
-	completionFor := func(ctx context.Context, docURI uri.URI, line, col uint32) *protocol.CompletionList {
+	// completionFor returns the completions at col of the first line of docURI.
+	completionFor := func(
+		ctx context.Context,
+		docURI uri.URI,
+		col uint32,
+	) *protocol.CompletionList {
 		GinkgoHelper()
 		result := MustSucceed(server.Completion(ctx, &protocol.CompletionParams{
 			TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
-			Position:     protocol.Position{Line: line, Character: col},
+			Position:     protocol.Position{Character: col},
 		}))
 		list, ok := result.(*protocol.CompletionList)
 		Expect(ok).To(BeTrue())
@@ -105,7 +110,7 @@ var _ = Describe("Completion", func() {
 			"should return keyword completions at the start of a line",
 			func(ctx SpecContext) {
 				openDoc(ctx, "file:///empty.oracle", "\n")
-				list := completionFor(ctx, "file:///empty.oracle", 0, 0)
+				list := completionFor(ctx, "file:///empty.oracle", 0)
 				Expect(labels(list.Items)).To(ContainElements(
 					"struct", "enum", "union", "import", "extends", "map",
 					"action",
@@ -117,7 +122,7 @@ var _ = Describe("Completion", func() {
 	Describe("Type Completions", func() {
 		It("should return primitive types after a field name", func(ctx SpecContext) {
 			openDoc(ctx, "file:///field.oracle", "  name \n")
-			list := completionFor(ctx, "file:///field.oracle", 0, 7)
+			list := completionFor(ctx, "file:///field.oracle", 7)
 			Expect(labels(list.Items)).To(ContainElements(
 				"string", "int32", "float64", "bool", "uuid",
 			))
@@ -127,7 +132,7 @@ var _ = Describe("Completion", func() {
 	Describe("Non-ASCII Lines", func() {
 		It("should read the prefix in UTF-16 code units", func(ctx SpecContext) {
 			openDoc(ctx, "file:///unicode.oracle", "  é in\n")
-			list := completionFor(ctx, "file:///unicode.oracle", 0, 6)
+			list := completionFor(ctx, "file:///unicode.oracle", 6)
 			Expect(labels(list.Items)).To(ContainElement("int32"))
 			Expect(labels(list.Items)).ToNot(ContainElement("import"))
 		})
@@ -136,7 +141,7 @@ var _ = Describe("Completion", func() {
 	Describe("Domain Name Completions", func() {
 		It("should return domain names after the @ sigil", func(ctx SpecContext) {
 			openDoc(ctx, "file:///domain.oracle", "  @\n")
-			list := completionFor(ctx, "file:///domain.oracle", 0, 3)
+			list := completionFor(ctx, "file:///domain.oracle", 3)
 			Expect(labels(list.Items)).To(ContainElements(
 				"key", "validate", "resource", "doc", "go", "ts", "py", "cpp",
 				"pb", "filter", "response", "include", "group",
@@ -166,7 +171,7 @@ var _ = Describe("Completion", func() {
 	Describe("Go Output Completions", func() {
 		It("should return output expressions inside go domain", func(ctx SpecContext) {
 			openDoc(ctx, "file:///go-domain.oracle", "  @go \n")
-			list := completionFor(ctx, "file:///go-domain.oracle", 0, 6)
+			list := completionFor(ctx, "file:///go-domain.oracle", 6)
 			Expect(labels(list.Items)).To(ContainElements(
 				"output", "omit", "marshal", "wire", "to_any", "request_output",
 			))
@@ -176,7 +181,7 @@ var _ = Describe("Completion", func() {
 	Describe("TS Expression Completions", func() {
 		It("should return ts expressions inside ts domain", func(ctx SpecContext) {
 			openDoc(ctx, "file:///ts-domain.oracle", "  @ts \n")
-			list := completionFor(ctx, "file:///ts-domain.oracle", 0, 6)
+			list := completionFor(ctx, "file:///ts-domain.oracle", 6)
 			Expect(labels(list.Items)).To(ContainElements(
 				"output", "omit", "use_input", "name",
 			))
@@ -188,7 +193,7 @@ var _ = Describe("Completion", func() {
 			"should return resource expressions inside resource domain",
 			func(ctx SpecContext) {
 				openDoc(ctx, "file:///resource-domain.oracle", "  @resource \n")
-				list := completionFor(ctx, "file:///resource-domain.oracle", 0, 12)
+				list := completionFor(ctx, "file:///resource-domain.oracle", 12)
 				Expect(labels(list.Items)).To(ContainElement("type"))
 			},
 		)
@@ -196,7 +201,7 @@ var _ = Describe("Completion", func() {
 
 	Describe("Unknown Document", func() {
 		It("should return empty completions for unknown URI", func(ctx SpecContext) {
-			list := completionFor(ctx, "file:///unknown.oracle", 0, 0)
+			list := completionFor(ctx, "file:///unknown.oracle", 0)
 			Expect(list.Items).To(BeEmpty())
 		})
 	})
@@ -214,7 +219,7 @@ var _ = Describe("Completion", func() {
 	Describe("Prefix Filtering", func() {
 		It("should filter completions by typed prefix", func(ctx SpecContext) {
 			openDoc(ctx, "file:///prefix.oracle", "str\n")
-			list := completionFor(ctx, "file:///prefix.oracle", 0, 3)
+			list := completionFor(ctx, "file:///prefix.oracle", 3)
 			for _, item := range list.Items {
 				Expect(item.Label).To(HavePrefix("str"))
 			}

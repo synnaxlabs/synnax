@@ -96,13 +96,13 @@ export class Provider extends aether.Composite<typeof stateZ, ContextValue> {
   }
 }
 
-const CONTEXT_KEY = "pluto-client-context";
+const CONTEXT_KEY = aether.createContextKey<ContextValue>("pluto-client-context");
 
 const set = (ctx: aether.Context, value: ContextValue): void =>
   ctx.set(CONTEXT_KEY, value);
 
 export const use = (ctx: aether.Context): Synnax | null =>
-  ctx.get<ContextValue>(CONTEXT_KEY)?.client ?? null;
+  ctx.get(CONTEXT_KEY)?.client ?? null;
 
 export const REGISTRY: aether.ComponentRegistry = {
   [Provider.TYPE]: Provider,

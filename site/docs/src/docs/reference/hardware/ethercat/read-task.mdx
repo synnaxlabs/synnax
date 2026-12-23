@@ -75,19 +75,18 @@ range and the filter. The Driver writes them as startup parameters when the task
 See [Dewesoft](/reference/hardware/ethercat/dewesoft).
 
 Under the channels, the task shows how many channels **Start** creates and how many are
-in use, such as "Start creates 4 channels and 1 time channel, 12 of 100 channels in
-use." When the new channels would pass the channel limit of your license, it asks you to
-delete channels first.
+in use, such as "Start creates 4 channels, 12 of 100 channels in use." When the new
+channels would pass the channel limit of your license, it asks you to delete channels
+first.
 
 The Console creates the channels and names them after the identifier of the module and
 the name of the entry, such as `ai1_Value` for a module with the identifier `ai1`. If
 the module has more than one entry with that name, the Console adds the PDO name, or the
 address when the module gives no PDO name, such as `ai1_Value_3101_02`. The name of a
-[scaled](#scales) channel ends in `_scaled`. The index channel is `ai1_time`.
+[scaled](#scales) channel ends in `_scaled`.
 
 When you start the task, the Console uses channels that already exist where it can. It
-uses an index channel named `<identifier>_time`. It also uses a channel with the default
-name that a deleted device left, when the channel has the same index and no other module
+uses a channel with the default name that a deleted device left, when no other module
 records into it. Otherwise, a channel name that is in use stops the deploy with an
 [error](#troubleshooting).
 
@@ -116,15 +115,8 @@ import synnax as sy
 from synnax import ethercat
 
 module = client.ethercat.slaves.retrieve("<module key>")
-time = client.channels.create(
-    name="ai1_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-ch1 = client.channels.create(
-    name="ai1_ch1", index=time.key, data_type=sy.DataType.INT16
-)
-ch2 = client.channels.create(
-    name="ai1_ch2", index=time.key, data_type=sy.DataType.INT16
-)
+ch1 = client.channels.create(name="ai1_ch1", data_type=sy.DataType.INT16)
+ch2 = client.channels.create(name="ai1_ch2", data_type=sy.DataType.INT16)
 
 task = ethercat.ReadTask(
     name="Analog inputs",
@@ -166,14 +158,8 @@ TypeScript does not create channels. Create them first.
 import { ethercat } from "@synnaxlabs/client";
 
 const module = await client.ethercat.slaves.retrieve({ key: "<module key>" });
-const time = await client.channels.create({
-  name: "ai1_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const ch1 = await client.channels.create({
   name: "ai1_ch1",
-  index: time.key,
   dataType: "int16",
 });
 
@@ -520,11 +506,11 @@ Right-click one of the modules, select **Configure**, and change its
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={["Module ... uses the index channel ...", "A channel named ... already exists and is not an index"]}>
+<Problem.Item message={"Module ... uses the time channel of the old channels of module ..."}>
 <Problem.Cause>
 
-The index channel name `<identifier>_time` belongs to another module, or to a channel
-that is not an index.
+Another module records into a channel on the index channel of the old channels of this
+module.
 
 </Problem.Cause>
 <Problem.Fix>

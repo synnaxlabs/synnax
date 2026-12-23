@@ -13,9 +13,9 @@
 # Go FIPS module in fips140.version, and the overlay in pkg/security/overlay that lets
 # the Core limit its TLS 1.3 cipher suites. The overlay adds the tlsoverlay build tag to
 # the tags given. It fails when the Go toolchain holds a crypto/tls file that the overlay
-# was not made for.
+# was not made for. A macOS build targets macOS 13.3 and later.
 #
-#   core/go.sh build -tags console -o synnax .
+#   core/go.sh build -o synnax .
 
 set -euo pipefail
 
@@ -44,7 +44,31 @@ sha256() {
     fi
 }
 
-GOROOT_SRC=$(native "$(go env GOROOT)")/src/crypto/tls/$NAME
+GO_ROOT=$(native "$(go env GOROOT)")
+MODCACHE=$(native "$(go env GOMODCACHE)")
+MODCACHE=${MODCACHE%/}
+GO=go
+# Go refuses an overlay beneath GOMODCACHE, which holds the toolchain that Go downloads
+# when the installed one is older than go.mod. A link from outside GOMODCACHE gives that
+# toolchain another path. The path stays the same for each toolchain, so the build cache
+# keeps its links.
+if [ -n "$MODCACHE" ] && [[ $GO_ROOT/ == "$MODCACHE"/* ]]; then
+    LINK=$(posix "$(dirname "$MODCACHE")")/goroot/$(basename "$GO_ROOT")
+    if [ ! -e "$LINK" ]; then
+        mkdir -p "$(dirname "$LINK")"
+        if command -v cygpath > /dev/null; then
+            MSYS_NO_PATHCONV=1 cmd /c mklink /J "$(cygpath -w "$LINK")" \
+                "$(cygpath -w "$GO_ROOT")" > /dev/null || [ -e "$LINK" ]
+        else
+            ln -s "$GO_ROOT" "$LINK" || [ -e "$LINK" ]
+        fi
+    fi
+    GO_ROOT=$(native "$LINK")
+    export GOROOT=$GO_ROOT GOTOOLCHAIN=local
+    GO=$LINK/bin/go
+fi
+
+GOROOT_SRC=$GO_ROOT/src/crypto/tls/$NAME
 ORIGINAL=$(posix "$GOROOT_SRC")
 WANT=$(cut -d ' ' -f 1 "$OVERLAY/$NAME.sha256")
 GOT=$(sha256 "$ORIGINAL")
@@ -88,5 +112,14 @@ if [ "$TAGGED" = false ]; then
     ARGS=(-tags "$TAG" ${ARGS[@]+"${ARGS[@]}"})
 fi
 
-GOFIPS140=$(cat "$DIR/fips140.version") go "$CMD" \
+# clang targets the macOS version of the SDK by default. Go passes no minimum, and its
+# build cache does not track MACOSX_DEPLOYMENT_TARGET, so the cgo flags set it.
+if [ "$("$GO" env GOOS)" = darwin ]; then
+    MACOS_MINIMUM=-mmacosx-version-min=13.3
+    CGO_CPPFLAGS="$("$GO" env CGO_CPPFLAGS) $MACOS_MINIMUM"
+    CGO_LDFLAGS="$("$GO" env CGO_LDFLAGS) $MACOS_MINIMUM"
+    export CGO_CPPFLAGS CGO_LDFLAGS
+fi
+
+GOFIPS140=$(cat "$DIR/fips140.version") "$GO" "$CMD" \
     -overlay "$(native "$WORK/overlay.json")" "${ARGS[@]}"

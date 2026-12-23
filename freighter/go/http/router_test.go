@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
+	httptestutil "github.com/synnaxlabs/x/http/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -330,12 +331,17 @@ var _ = Describe("Router", func() {
 				conn   net.Conn
 				reader *bufio.Reader
 			)
-			receive := func() *http.Response {
+			// receive reads a response, and returns its status and whether the server
+			// closes the connection after it.
+			receive := func() (status int, closes bool) {
 				GinkgoHelper()
-				res := MustSucceed(http.ReadResponse(reader, nil))
-				MustSucceed(io.Copy(io.Discard, res.Body))
-				Expect(res.Body.Close()).To(Succeed())
-				return res
+				res := MustSucceed(httptestutil.Send(
+					func(req *http.Request) (*http.Response, error) {
+						return http.ReadResponse(reader, req)
+					},
+					nil,
+				))
+				return res.StatusCode, res.Close
 			}
 			BeforeEach(func(ctx SpecContext) {
 				router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
@@ -383,20 +389,21 @@ var _ = Describe("Router", func() {
 						)
 					}
 					send(conn, headers, body)
-					res := receive()
+					got, closes := receive()
 					if strings.Contains(headers, "Expect:") {
-						Expect(res.StatusCode).To(Equal(http.StatusContinue))
-						res = receive()
+						Expect(got).To(Equal(http.StatusContinue))
+						got, closes = receive()
 					}
-					Expect(res.StatusCode).To(Equal(status))
+					Expect(got).To(Equal(status))
 					if chunked {
 						// net/http closes the connection of a body that passes its
 						// limit as it reads.
 						return
 					}
-					Expect(res.Close).To(BeFalse())
+					Expect(closes).To(BeFalse())
 					send(conn, isJSON+"Content-Length: 8\r\n", []byte(`{"id":1}`))
-					Expect(receive().StatusCode).To(Equal(http.StatusOK))
+					got, _ = receive()
+					Expect(got).To(Equal(http.StatusOK))
 				},
 				Entry(
 					"for a declared length past the limit",
@@ -435,9 +442,9 @@ var _ = Describe("Router", func() {
 			DescribeTable("should answer without the body",
 				func(headers string) {
 					send(conn, isJSON+headers, nil)
-					res := receive()
-					Expect(res.StatusCode).To(Equal(http.StatusRequestEntityTooLarge))
-					Expect(res.Close).To(BeTrue())
+					got, closes := receive()
+					Expect(got).To(Equal(http.StatusRequestEntityTooLarge))
+					Expect(closes).To(BeTrue())
 				},
 				Entry(
 					"when it is too large to discard",
@@ -475,7 +482,7 @@ var _ = Describe("Router", func() {
 				To(Equal(strconv.Itoa(rec.Body.Len())))
 		})
 
-		It("should declare the length of a small response", func() {
+		It("should declare the length of a small response", func(ctx SpecContext) {
 			router := MustSucceed(fhttp.NewRouter(
 				fhttp.RouterConfig{Errors: errorCodec()},
 			))
@@ -490,15 +497,16 @@ var _ = Describe("Router", func() {
 			DeferCleanup(srv.Close)
 			client := srv.Client()
 			DeferCleanup(client.CloseIdleConnections)
-			res := MustSucceed(client.Post(
+			req := MustSucceed(http.NewRequestWithContext(
+				ctx,
+				http.MethodPost,
 				srv.URL+"/echo",
-				"application/json",
 				strings.NewReader(`{"id":1}`),
 			))
-			body := MustSucceed(io.ReadAll(res.Body))
-			Expect(res.Body.Close()).To(Succeed())
+			req.Header.Set("Content-Type", "application/json")
+			res := MustSucceed(httptestutil.Send(client.Do, req))
 			Expect(res.StatusCode).To(Equal(http.StatusOK))
-			Expect(res.ContentLength).To(Equal(int64(len(body))))
+			Expect(res.ContentLength).To(Equal(int64(len(res.Body))))
 		})
 
 		It("should answer a call whose error encodes as no error", func() {
@@ -619,11 +627,9 @@ var _ = Describe("Router", func() {
 			))
 			req.Header.Set("Content-Type", "application/json")
 			req.Close = true
-			res := MustSucceed(srv.Client().Do(req))
-			DeferCleanup(res.Body.Close)
+			res := MustSucceed(httptestutil.Send(srv.Client().Do, req))
 			var got testutil.Response
-			Expect(json.Codec.Decode(MustSucceed(io.ReadAll(res.Body)), &got)).
-				To(Succeed())
+			Expect(json.Codec.Decode(res.Body, &got)).To(Succeed())
 			Expect(got.Message).To(Equal("true true"))
 		})
 
@@ -650,8 +656,7 @@ var _ = Describe("Router", func() {
 					bytes.NewReader(body),
 				))
 				req.Header.Set("Content-Type", "application/json")
-				res := MustSucceed(http.DefaultClient.Do(req))
-				Expect(res.Body.Close()).To(Succeed())
+				res := MustSucceed(httptestutil.Send(http.DefaultClient.Do, req))
 				Expect(res.StatusCode).To(Equal(status))
 			},
 			Entry(
@@ -985,8 +990,7 @@ var _ = Describe("ConnContext", func() {
 				bytes.NewReader([]byte(`{}`)),
 			))
 			req.Header.Set("Content-Type", "application/json")
-			res := MustSucceed(client.Do(req))
-			Expect(res.Body.Close()).To(Succeed())
+			res := MustSucceed(httptestutil.Send(client.Do, req))
 			Expect(res.StatusCode).To(Equal(http.StatusOK))
 			Eventually(secure).Should(Receive(BeTrue()))
 		},
@@ -1002,6 +1006,7 @@ var _ = Describe("Router.Run", func() {
 	// newEchoRouter returns a router with an echo stream server at /stream, whose
 	// handler sends each ctx it runs on to handled.
 	newEchoRouter := func(handled chan<- context.Context) *fhttp.Router {
+		GinkgoHelper()
 		router := MustSucceed(fhttp.NewRouter(fhttp.RouterConfig{
 			Errors:              errorCodec(),
 			StreamWriteDeadline: testutil.WriteDeadline,

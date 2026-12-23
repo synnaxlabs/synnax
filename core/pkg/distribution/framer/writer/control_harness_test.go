@@ -11,15 +11,15 @@ package writer_test
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/alamos"
-	alamostestutil "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
+	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
@@ -34,8 +34,6 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
-	"go.uber.org/zap/zapcore"
-	"go.uber.org/zap/zaptest/observer"
 )
 
 // The control specs ran against Cesium writers before control moved to the framer.
@@ -43,12 +41,16 @@ import (
 // assertions run unchanged.
 
 // testDB is a Cesium DB whose writers are framer writers. It holds the records of the
-// virtual channels, which Cesium does not store, and resolves them for the framer.
+// channels that a spec creates, as the channel table of the Core does, and resolves
+// them for the framer.
 type testDB struct {
 	*cesium.DB
-	svc     *writer.Service
-	writes  *confluence.Stream[relay.Response]
+	svc    *writer.Service
+	writes *confluence.Stream[relay.Response]
+	// virtual holds the records of the virtual channels, and stored the records of the
+	// others. CreateChannel makes each map when it is nil.
 	virtual map[channel.Key]channel.Channel
+	stored  map[channel.Key]channel.Channel
 	mu      sync.Mutex
 }
 
@@ -58,9 +60,14 @@ type storageConfig struct {
 	ErrOnUnauthorized *bool
 	ControlSubject    xcontrol.Subject
 	Channels          []cesium.ChannelKey
-	Authorities       []xcontrol.Authority
-	Start             telem.TimeStamp
-	Mode              writer.Mode
+	// TimeGroups holds the stored channels that take their time together. With none,
+	// all of them do.
+	TimeGroups [][]cesium.ChannelKey
+	// TimeOf is the channel whose stamps the stored channels take, or zero.
+	TimeOf      cesium.ChannelKey
+	Authorities []xcontrol.Authority
+	Start       telem.TimeStamp
+	Mode        writer.Mode
 }
 
 // controlUpdate is a batch of control transfers in Cesium keys.
@@ -72,99 +79,92 @@ type controlUpdate struct {
 // file, and the default of 64 MiB takes about 0.35 s under the race detector.
 const logFileSize = 8 << 20
 
-var testKeys atomic.Uint32
+var testKeys, testClocks atomic.Uint32
+
+// newClockKeys returns n clock keys that name no channel, as the Core leases them.
+func newClockKeys(_ context.Context, n int) ([]cesium.ChannelKey, error) {
+	return lo.Times(n, func(int) cesium.ChannelKey {
+		return uint32(channel.NewKey(1, channel.LocalKey(1_000_000+testClocks.Add(1))))
+	}), nil
+}
 
 // GenerateChannelKey returns a channel key that no other spec uses.
 func GenerateChannelKey() cesium.ChannelKey {
 	return uint32(channel.NewKey(1, channel.LocalKey(60_000+testKeys.Add(1))))
 }
 
-// createClock creates on host an index channel named name_time and an int64 data
-// channel on it named name_data, and returns their keys.
-func createClock(
+// readSecond returns the samples of data that a read on host of the second that starts
+// at second s returns.
+func readSecond(
 	ctx context.Context,
 	host testutil.Node,
-	name string,
-) (index, data channel.Key) {
+	data channel.Key,
+	s int,
+) []int64 {
 	GinkgoHelper()
-	idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-		Name:     name + "_time",
-		IsIndex:  true,
-		DataType: telem.TimestampT,
-	}}))[0]
-	data = MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-		Name:       name + "_data",
-		DataType:   telem.Int64T,
-		LocalIndex: idx.LocalKey,
-	}}))[0].Key()
-	return idx.Key(), data
+	series := MustSucceed(host.Storage.TS.Read(
+		ctx,
+		telem.NewRangeSeconds(s, s+1),
+		cesium.ChannelKey(data),
+	)).Get(cesium.ChannelKey(data))
+	out := make([]int64, 0, series.Len())
+	for _, s := range series.Series {
+		out = append(out, s.Unmarshal[int64]()...)
+	}
+	return out
 }
 
 // mustOpenDBOnFS opens a Cesium DB on fsys with opts, and a writer service over it. The
 // DB closes when the spec or container that opens it ends.
 func mustOpenDBOnFS(ctx context.Context, fsys fs.FS, opts ...cesium.Option) *testDB {
 	GinkgoHelper()
-	return openTestDB(ctx, fsys, false, alamos.Instrumentation{}, opts...)
+	return openTestDB(ctx, fsys, opts...)
 }
 
-// mustOpenLogDBOnFS opens a test DB on the pointer log layout, as mustOpenDBOnFS does.
+// mustOpenLogDBOnFS opens a test DB as mustOpenDBOnFS does.
 func mustOpenLogDBOnFS(ctx context.Context, fsys fs.FS) *testDB {
 	GinkgoHelper()
-	return openTestDB(ctx, fsys, true, alamos.Instrumentation{})
+	return openTestDB(ctx, fsys)
 }
 
-// mustOpenLogDBWithLogs opens a test DB on the pointer log layout in memory, as
-// mustOpenLogDBOnFS does, and returns the warnings that its writers log.
-func mustOpenLogDBWithLogs(ctx context.Context) (*testDB, *observer.ObservedLogs) {
+func openTestDB(ctx context.Context, fsys fs.FS, extra ...cesium.Option) *testDB {
 	GinkgoHelper()
-	ins, logs := alamostestutil.ObservedInstrumentation(zapcore.WarnLevel)
-	return openTestDB(ctx, fs.NewMem(), true, ins), logs
-}
-
-func openTestDB(
-	ctx context.Context,
-	fsys fs.FS,
-	pointerLog bool,
-	ins alamos.Instrumentation,
-	extra ...cesium.Option,
-) *testDB {
-	GinkgoHelper()
-	return openTestDBOn(ctx, fsys, pointerLog, ins, newTestRelay(10_000), extra...)
+	return openTestDBOn(ctx, fsys, newTestRelay(10_000), extra...)
 }
 
 // mustOpenRelayDB opens a test DB in memory whose writes go into a stream of buffer
 // frames through r, which a spec can hook and stop.
-func mustOpenRelayDB(ctx context.Context, pointerLog bool, r *testRelay) *testDB {
+func mustOpenRelayDB(ctx context.Context, r *testRelay) *testDB {
 	GinkgoHelper()
-	return openTestDBOn(ctx, fs.NewMem(), pointerLog, alamos.Instrumentation{}, r)
+	return openTestDBOn(ctx, fs.NewMem(), r)
 }
 
 func openTestDBOn(
 	ctx context.Context,
 	fsys fs.FS,
-	pointerLog bool,
-	ins alamos.Instrumentation,
 	r *testRelay,
 	extra ...cesium.Option,
 ) *testDB {
 	GinkgoHelper()
-	opts := append([]cesium.Option{cesium.WithFS(fsys)}, extra...)
-	if pointerLog {
-		opts = append(
-			opts,
-			cesium.WithPointerLog(),
+	// The DB takes the identity of the files in fsys, as the Core keeps it.
+	id, _ := MustSucceed2(cesium.RootIdentity(fsys))
+	opts := append(
+		[]cesium.Option{
+			cesium.WithFS(fsys),
+			cesium.WithIdentity(id),
 			cesium.WithLogFileSize(logFileSize),
-		)
-	}
+			cesium.WithClockKeys(newClockKeys),
+		},
+		extra...,
+	)
 	db := DeferCloseContext(MustSucceed(cesium.Open(ctx, "", opts...)))
 	StartRun(db.Run)
+	db.SetRecordedClocks(nil)
 	svc := MustSucceed(writer.NewService(writer.ServiceConfig{
-		TS:                db,
-		Writes:            r,
-		RelayStopped:      r.stopped,
-		Clock:             xtime.Real,
-		PointerLogEnabled: new(pointerLog),
-		Instrumentation:   ins,
+		TS:           db,
+		Writes:       r,
+		RelayStopped: r.stopped,
+		Clock:        xtime.Real,
 	}))
 	tdb := &testDB{
 		DB:      db,
@@ -208,52 +208,136 @@ func (r *testRelay) onSend(hook func()) {
 	r.armed.Store(true)
 }
 
-// CreateChannel creates the stored channels of chs in Cesium and keeps the records of
-// the virtual ones.
-func (db *testDB) CreateChannel(ctx context.Context, chs ...cesium.Channel) error {
-	var stored []cesium.Channel
+// CreateChannel records chs. It fails on a key that is already recorded, as Cesium
+// did.
+func (db *testDB) CreateChannel(
+	_ context.Context,
+	chs ...cesiumtestutil.Channel,
+) error {
 	db.mu.Lock()
+	defer db.mu.Unlock()
+	if db.virtual == nil {
+		db.virtual = make(map[channel.Key]channel.Channel)
+	}
+	if db.stored == nil {
+		db.stored = make(map[channel.Key]channel.Channel)
+	}
 	for _, ch := range chs {
-		if !ch.Virtual {
-			stored = append(stored, ch)
-			continue
-		}
 		key := channel.Key(ch.Key)
-		db.virtual[key] = channel.Channel{
+		if _, ok := db.record(key); ok {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"channel %v already exists",
+				key,
+			)
+		}
+		index := channel.Key(ch.Index)
+		if ch.IsIndex {
+			index = key
+		}
+		records := db.stored
+		if ch.Virtual {
+			records = db.virtual
+		}
+		records[key] = channel.Channel{
 			Leaseholder: key.Lease(),
 			LocalKey:    key.LocalKey(),
+			LocalIndex:  index.LocalKey(),
+			IsIndex:     ch.IsIndex,
+			Virtual:     ch.Virtual,
 			DataType:    ch.DataType,
-			Virtual:     true,
+			Concurrency: xcontrol.Concurrency(ch.Concurrency),
 		}
 	}
-	db.mu.Unlock()
-	if len(stored) == 0 {
-		return nil
-	}
-	return db.DB.CreateChannel(ctx, stored...)
+	return nil
 }
 
-// createIndexed creates an index channel and a data channel of dataType on it, and
-// returns their keys.
-func (db *testDB) createIndexed(
+// record returns the record of key. The caller holds db.mu.
+func (db *testDB) record(key channel.Key) (channel.Channel, bool) {
+	if ch, ok := db.virtual[key]; ok {
+		return ch, true
+	}
+	ch, ok := db.stored[key]
+	return ch, ok
+}
+
+// createStored creates a stored channel of dataType, and returns its key.
+func (db *testDB) createStored(
 	ctx context.Context,
 	dataType telem.DataType,
-) (index, data cesium.ChannelKey) {
+) cesium.ChannelKey {
 	GinkgoHelper()
-	index, data = GenerateChannelKey(), GenerateChannelKey()
+	key := GenerateChannelKey()
 	Expect(db.CreateChannel(
 		ctx,
-		cesium.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
-		cesium.Channel{Key: data, Index: index, DataType: dataType},
+		cesiumtestutil.Channel{Key: key, DataType: dataType},
 	)).To(Succeed())
-	return index, data
+	return key
 }
 
-// dropRecord removes the record of the virtual channel key, as a committed delete does.
+// values returns the stored int64 samples of key in tr.
+func (db *testDB) values(
+	ctx context.Context,
+	tr telem.TimeRange,
+	key cesium.ChannelKey,
+) []int64 {
+	GinkgoHelper()
+	return storedValues(ctx, db.DB, tr, key)
+}
+
+// storedValues returns the int64 samples of key that ts stores in tr.
+func storedValues(
+	ctx context.Context,
+	ts *cesium.DB,
+	tr telem.TimeRange,
+	key cesium.ChannelKey,
+) []int64 {
+	GinkgoHelper()
+	stored := MustSucceed(ts.Read(ctx, tr, key)).Get(key)
+	values := make([]int64, 0, stored.Len())
+	for _, s := range stored.Series {
+		values = append(values, s.Unmarshal[int64]()...)
+	}
+	return values
+}
+
+// stamps returns the time of each stored sample of key.
+func (db *testDB) stamps(ctx context.Context, key cesium.ChannelKey) []telem.TimeStamp {
+	GinkgoHelper()
+	return storedTimes(ctx, db.DB, key)
+}
+
+// storedTimes returns the time of each sample of key that ts stores.
+func storedTimes(
+	ctx context.Context,
+	ts *cesium.DB,
+	key cesium.ChannelKey,
+) []telem.TimeStamp {
+	GinkgoHelper()
+	iter := MustSucceed(ts.OpenIterator(cesium.IteratorConfig{
+		Channels: []cesium.ChannelKey{key},
+		Timed:    []cesium.ChannelKey{key},
+		Bounds:   telem.TimeRangeMax,
+	}))
+	defer func() { Expect(iter.Close()).To(Succeed()) }()
+	stamps := []telem.TimeStamp{}
+	for ok := iter.SeekFirst(ctx) && iter.Next(ctx, telem.TimeSpanMax); ok; ok = iter.
+		Next(ctx, telem.TimeSpanMax) {
+		for k, s := range iter.Value().Entries() {
+			if k != key {
+				stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
+			}
+		}
+	}
+	return stamps
+}
+
+// dropRecord removes the record of the channel key, as a committed delete does.
 func (db *testDB) dropRecord(key cesium.ChannelKey) {
 	db.mu.Lock()
 	defer db.mu.Unlock()
 	delete(db.virtual, channel.Key(key))
+	delete(db.stored, channel.Key(key))
 }
 
 // Resolve implements channel.Resolver.
@@ -265,7 +349,7 @@ func (db *testDB) Resolve(
 	defer db.mu.Unlock()
 	records := make(map[channel.Key]channel.Channel, len(keys))
 	for _, k := range keys {
-		if r, ok := db.virtual[k]; ok {
+		if r, ok := db.record(k); ok {
 			records[k] = r
 		}
 	}
@@ -280,8 +364,15 @@ func (db *testDB) OpenWriter(
 	// The writer runs until it closes, as a Cesium writer did, not until the node that
 	// opens it ends.
 	w, err := db.svc.Open(context.WithoutCancel(ctx), writer.Config{
-		ControlSubject:    cfg.ControlSubject,
-		Keys:              channel.KeysFromUint32(cfg.Channels),
+		ControlSubject: cfg.ControlSubject,
+		Keys:           channel.KeysFromUint32(cfg.Channels),
+		TimeGroups: lo.Map(
+			cfg.TimeGroups,
+			func(group []cesium.ChannelKey, _ int) channel.Keys {
+				return channel.KeysFromUint32(group)
+			},
+		),
+		TimeOf:            channel.Key(cfg.TimeOf),
 		Start:             cfg.Start,
 		Authorities:       cfg.Authorities,
 		ErrOnUnauthorized: cfg.ErrOnUnauthorized,
@@ -304,6 +395,30 @@ func (db *testDB) OpenWriter(
 		streams: len(cfg.Channels) > 0 && cfg.Mode != writer.ModePersistOnly,
 		virtual: virtual == len(cfg.Channels),
 	}, nil
+}
+
+// openSession opens a writer named name in mode on keys from start at auths. The writer
+// syncs each commit and persists its auto-index each hour.
+func (db *testDB) openSession(
+	ctx context.Context,
+	name string,
+	mode writer.Mode,
+	keys []cesium.ChannelKey,
+	start telem.TimeStamp,
+	autoCommit bool,
+	auths ...xcontrol.Authority,
+) *writer.Writer {
+	GinkgoHelper()
+	return MustSucceed(db.svc.Open(ctx, writer.Config{
+		ControlSubject:           xcontrol.Subject{Key: name, Name: name},
+		Keys:                     channel.KeysFromUint32(keys),
+		Start:                    start,
+		Mode:                     mode,
+		Authorities:              auths,
+		EnableAutoCommit:         new(autoCommit),
+		AutoIndexPersistInterval: telem.Hour,
+		Sync:                     new(true),
+	}))
 }
 
 // mustOpenWriter opens a framer writer on the channels of cfg that closes when the
@@ -336,6 +451,30 @@ func (db *testDB) Write(
 		return err
 	}
 	_, err = w.Write(ctx, fr)
+	if err == nil || errors.Is(err, xcontrol.ErrUnauthorized) {
+		_, commitErr := w.Commit(ctx)
+		err = errors.Join(err, commitErr)
+	}
+	return errors.Join(err, w.Close())
+}
+
+// writeSeconds writes, commits, and closes a writer of keys, stored int64 channels,
+// with a sample of each at each of seconds. The value of a sample is its second.
+func (db *testDB) writeSeconds(
+	ctx context.Context,
+	keys []cesium.ChannelKey,
+	seconds ...telem.TimeStamp,
+) error {
+	GinkgoHelper()
+	w, err := db.OpenWriter(ctx, storageConfig{
+		ControlSubject: testSubject,
+		Start:          seconds[0] * telem.SecondTS,
+		Channels:       keys,
+	})
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(ctx, w.frame(keys, seconds...))
 	if err == nil || errors.Is(err, xcontrol.ErrUnauthorized) {
 		_, commitErr := w.Commit(ctx)
 		err = errors.Join(err, commitErr)
@@ -394,6 +533,81 @@ type storageWriter struct {
 	virtual bool
 }
 
+// clock returns the clock that storage picked for key, a stored channel of the writer.
+func (w *storageWriter) clock(key cesium.ChannelKey) cesium.ChannelKey {
+	GinkgoHelper()
+	Expect(w.w.Clocks).To(HaveKey(channel.Key(key)))
+	return uint32(w.w.Clocks[channel.Key(key)])
+}
+
+// frame returns a frame that holds a sample of each of keys, stored int64 channels, at
+// each of seconds. The value of a sample is its second.
+func (w *storageWriter) frame(
+	keys []cesium.ChannelKey,
+	seconds ...telem.TimeStamp,
+) cesium.Frame {
+	GinkgoHelper()
+	return clockedFrame(w.w, channel.KeysFromUint32(keys), seconds...).ToStorage()
+}
+
+// clockedFrame returns a frame for w that holds a sample of each of keys, stored int64
+// channels, at each of seconds. The value of a sample is its second.
+func clockedFrame(
+	w *writer.Writer,
+	keys channel.Keys,
+	seconds ...telem.TimeStamp,
+) frame.Frame {
+	GinkgoHelper()
+	values := lo.Map(seconds, func(s telem.TimeStamp, _ int) int64 { return int64(s) })
+	series := make([]telem.Series, len(keys))
+	for i := range series {
+		series[i] = telem.NewSeries(slices.Clone(values))
+	}
+	return timedFrame(w, seconds, keys, series...)
+}
+
+// timedFrame returns a frame for w that holds the series of each of keys, stored
+// channels, at seconds.
+func timedFrame(
+	w *writer.Writer,
+	seconds []telem.TimeStamp,
+	keys channel.Keys,
+	series ...telem.Series,
+) frame.Frame {
+	GinkgoHelper()
+	var fr frame.Frame
+	for i, key := range keys {
+		Expect(w.Clocks).To(HaveKey(key))
+		clock := w.Clocks[key]
+		if len(fr.Get(clock).Series) == 0 {
+			fr = fr.Append(clock, telem.NewSeriesSecondsTSV(seconds...))
+		}
+		fr = fr.Append(key, series[i])
+	}
+	return fr
+}
+
+// clocksOf returns the clocks that storage picked for keys, stored channels of w.
+func clocksOf(w *writer.Writer, keys channel.Keys) channel.Keys {
+	GinkgoHelper()
+	return lo.Uniq(lo.Map(keys, func(key channel.Key, _ int) channel.Key {
+		Expect(w.Clocks).To(HaveKey(key))
+		return w.Clocks[key]
+	}))
+}
+
+// createData creates a stored int64 channel on host for each of names, and returns
+// their keys.
+func createData(ctx context.Context, host testutil.Node, names ...string) channel.Keys {
+	GinkgoHelper()
+	return channel.KeysFromChannels(MustSucceed(host.CreateChannels(
+		ctx,
+		lo.Map(names, func(name string, _ int) channel.Channel {
+			return channel.Channel{Name: name, DataType: telem.Int64T}
+		}),
+	)))
+}
+
 // Write writes fr and returns the frame the writer streams.
 func (w *storageWriter) Write(
 	_ context.Context,
@@ -438,12 +652,12 @@ func (w *storageWriter) SetAuthority(cfg storageConfig) error {
 	})
 }
 
-// EndDomain ends the domains of indexes.
+// EndDomain ends the domains of clocks.
 func (w *storageWriter) EndDomain(
 	_ context.Context,
-	indexes ...cesium.ChannelKey,
+	clocks ...cesium.ChannelKey,
 ) error {
-	authorized, err := w.w.EndDomain(channel.KeysFromUint32(indexes))
+	authorized, err := w.w.EndDomain(channel.KeysFromUint32(clocks))
 	if err != nil {
 		return err
 	}
@@ -464,6 +678,6 @@ func expectUnauthorized(_ cesium.Frame, err error) {
 }
 
 // virtualChannel returns a virtual channel with the given key.
-func virtualChannel(key cesium.ChannelKey) cesium.Channel {
-	return cesium.Channel{Key: key, DataType: telem.Int64T, Virtual: true}
+func virtualChannel(key cesium.ChannelKey) cesiumtestutil.Channel {
+	return cesiumtestutil.Channel{Key: key, DataType: telem.Int64T, Virtual: true}
 }

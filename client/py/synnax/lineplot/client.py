@@ -229,10 +229,7 @@ class Client:
         action = actions_gen.set_x_channel(
             actions_gen.SetXChannelPayload(channel=channel, kind=kind)
         )
-        req = DispatchRequest[Key, actions_gen.SetXChannelAction](
-            key=key, actions=[action]
-        )
-        self._client.send("/lineplot/dispatch", req, Empty)
+        self.dispatch(key, action)
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Delete one or more line plots by key.

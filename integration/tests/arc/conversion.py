@@ -799,22 +799,22 @@ NARROW_CASES: list[NarrowCase] = [
     ),
     NarrowCase(
         input="in_sat_cast_f32",
-        value=70000.0,
-        expected={
-            "out_sat_cast_f32_u8": 255,
-            "out_sat_cast_f32_i8": 127,
-            "out_sat_cast_f32_u16": 65535,
-            "out_sat_cast_f32_i16": 32767,
-        },
-    ),
-    NarrowCase(
-        input="in_sat_cast_f32",
         value=-70000.0,
         expected={
             "out_sat_cast_f32_u8": 0,
             "out_sat_cast_f32_i8": -128,
             "out_sat_cast_f32_u16": 0,
             "out_sat_cast_f32_i16": -32768,
+        },
+    ),
+    NarrowCase(
+        input="in_sat_cast_f32",
+        value=70000.0,
+        expected={
+            "out_sat_cast_f32_u8": 255,
+            "out_sat_cast_f32_i8": 127,
+            "out_sat_cast_f32_u16": 65535,
+            "out_sat_cast_f32_i16": 32767,
         },
     ),
     NarrowCase(

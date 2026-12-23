@@ -1475,20 +1475,6 @@ export type FixedKindName = keyof typeof FIXED;
  */
 export type Behavior = "fire" | "machine" | "report" | "position" | "still";
 
-/** VALUE is the key of the number state that holds an actuator's position. */
-const VALUE = "value";
-const ACTIVE = "active";
-
-const POSITION_STATES: schematic.symbol.State[] = [
-  { type: "number", key: VALUE, name: "Value", bounds: { lower: 0, upper: 100 } },
-];
-
-const when = (value: number): schematic.symbol.Condition => ({
-  type: "equals",
-  state: ACTIVE,
-  values: [value],
-});
-
 /**
  * looksOf returns the parts and looks of a body whose drawing is shapes, width wide.
  * The medium takes the node's color. A fire shows only while on. A machine's moving
@@ -1515,26 +1501,36 @@ const looksOf = (
     parts.push(part("casing", "Casing", CASING), part("fill", "Fill", FILL));
     looks.push(
       { key: "casing", part: "casing", stroke: Custom.ENTRY },
-      { key: "fill", part: "fill", when: when(1), fill: Custom.ENTRY },
+      { key: "fill", part: "fill", when: Custom.whenActive(1), fill: Custom.ENTRY },
     );
   }
   if (has(ROTOR)) {
     parts.push(part("rotor", "Rotor", ROTOR));
-    looks.push({ key: "rotor", part: "rotor", when: when(1), stroke: Custom.LIT });
+    looks.push({
+      key: "rotor",
+      part: "rotor",
+      when: Custom.whenActive(1),
+      stroke: Custom.LIT,
+    });
   }
   if (has(HEATER)) {
     parts.push(part("heater", "Heater", HEATER));
-    looks.push({ key: "heater", part: "heater", when: when(1), stroke: Custom.LIT });
+    looks.push({
+      key: "heater",
+      part: "heater",
+      when: Custom.whenActive(1),
+      stroke: Custom.LIT,
+    });
   }
   if (has(FIRE)) {
     parts.push(part("fire", "Fire", FIRE));
-    looks.push({ key: "fire", part: "fire", when: when(0), hidden: true });
+    looks.push({ key: "fire", part: "fire", when: Custom.whenActive(0), hidden: true });
   }
   if (has(MATED)) {
     parts.push(part("mated", "Mated", MATED), part("demated", "Demated", DEMATED));
     looks.push(
-      { key: "mated", part: "mated", when: when(0), hidden: true },
-      { key: "demated", part: "demated", when: when(1), hidden: true },
+      { key: "mated", part: "mated", when: Custom.whenActive(0), hidden: true },
+      { key: "demated", part: "demated", when: Custom.whenActive(1), hidden: true },
     );
   }
   if (has(ROD)) {
@@ -1545,7 +1541,7 @@ const looksOf = (
       part: "rod",
       motion: {
         type: "move",
-        state: VALUE,
+        state: Custom.VALUE,
         from: { x: -travel, y: 0 },
         to: { x: travel, y: 0 },
       },
@@ -1563,7 +1559,7 @@ const BEHAVIORS: Record<
   fire: { family: "switch", interactions: [] },
   machine: { family: "pump" },
   report: { family: "contact" },
-  position: { states: POSITION_STATES, interactions: [] },
+  position: { states: Custom.VALUE_STATES, interactions: [] },
   still: {},
 };
 

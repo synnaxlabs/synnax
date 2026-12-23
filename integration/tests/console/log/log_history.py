@@ -14,12 +14,7 @@ import numpy as np
 import synnax as sy
 from console.case import ConsoleCase
 from console.log import Log
-from framework.utils import (
-    assert_envelope,
-    create_indexed_channel,
-    create_time_index,
-    named_envelope_copy,
-)
+from framework.utils import assert_envelope, create_channel, named_envelope_copy
 from x import random_name
 
 ENTRY_COUNT = 1000
@@ -52,7 +47,6 @@ class LogHistory(ConsoleCase):
     """
 
     suffix: str
-    idx_name: str
     data_name: str
 
     def setup(self) -> None:
@@ -61,21 +55,18 @@ class LogHistory(ConsoleCase):
 
     def setup_channels(self) -> None:
         """Create a string channel and write ENTRY_COUNT stored entries to it."""
-        self.idx_name = f"log_history_idx_{self.suffix}"
         self.data_name = f"log_history_data_{self.suffix}"
-        index_ch = create_time_index(self.client, self.idx_name)
-        create_indexed_channel(
+        create_channel(
             self.client,
             self.data_name,
             data_type=sy.DataType.STRING,
-            index_key=index_ch.key,
         )
         start = sy.Timestamp.now() - sy.TimeSpan.SECOND * 5
         timestamps = int(start) + np.arange(ENTRY_COUNT, dtype=np.int64) * int(
             sy.TimeSpan.MILLISECOND
         )
         values = [f"entry-{i:05d}" for i in range(ENTRY_COUNT)]
-        self.client.write(start, {self.idx_name: timestamps, self.data_name: values})
+        self.client.write(start, {"time": timestamps, self.data_name: values})
 
     def run(self) -> None:
         """Run all log history tests."""
@@ -132,10 +123,8 @@ class LogHistory(ConsoleCase):
         self.log("Testing log entry wrap")
 
         now = sy.Timestamp.now()
-        with self.client.open_writer(
-            start=now, channels=[self.idx_name, self.data_name]
-        ) as writer:
-            writer.write({self.idx_name: [now], self.data_name: [LONG_VALUE]})
+        with self.client.open_writer(start=now, channels=self.data_name) as writer:
+            writer.write({"time": [now], self.data_name: [LONG_VALUE]})
 
         entries = log.wait_for_copied_entries(until=_has_long_value)
         assert _has_long_value(entries), (

@@ -163,8 +163,10 @@ func (c FactoryConfig) Validate() error {
 
 // Factory configures the Sift task types. It also deletes and renames the progress
 // status of each stream task as the task is deleted or renamed, whether or not the task
-// runs, and repairs the changes it missed when Run starts. Run runs the uploads of each
-// rack that a scan task claims. Safe for concurrent use.
+// runs, and repairs the changes it missed when Run starts. From open to close, it adds
+// the data that storage gets late to the progress of each stream task, also of a
+// stopped one. Run runs the uploads of each rack that a scan task claims. Safe for
+// concurrent use.
 type Factory struct {
 	cfg FactoryConfig
 	// guard orders Run against Close.
@@ -188,25 +190,36 @@ type Factory struct {
 	// opened signals that claim added an uploader.
 	opened     chan struct{}
 	disconnect observe.Disconnect
+	// progress holds the progress of each stream task.
+	progress *progressRegistry
+	// disconnectHistory ends the notices of late data to progress.
+	disconnectHistory observe.Disconnect
 }
 
 var _ driver.Factory = (*Factory)(nil)
 
-// OpenFactory opens the factory for the Sift task types. The caller must Close it after
-// the last of its tasks stops.
-func OpenFactory(cfgs ...FactoryConfig) (*Factory, error) {
+// OpenFactory opens the factory for the Sift task types. Open it before anything writes
+// samples, so that it misses no late data. The caller must Close it after the last of
+// its tasks stops.
+func OpenFactory(ctx context.Context, cfgs ...FactoryConfig) (*Factory, error) {
 	cfg, err := config.New(DefaultFactoryConfig, cfgs...)
+	if err != nil {
+		return nil, err
+	}
+	progress, err := openProgressRegistry(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
 	f := &Factory{
 		cfg:      cfg,
+		progress: progress,
 		uploads:  make(map[rack.Key]*rackUploads),
 		stopping: make(map[rack.Key]chan struct{}),
 		wake:     make(chan struct{}, 1),
 		opened:   make(chan struct{}, 1),
 	}
 	f.disconnect = cfg.Task.Observe().OnChange(f.onTaskChange)
+	f.disconnectHistory = cfg.Framer.OnHistoryChange(progress.onHistoryChange)
 	return f, nil
 }
 
@@ -224,6 +237,7 @@ func (f *Factory) Run(ctx context.Context) error {
 	defer f.end()
 	var wg sync.WaitGroup
 	wg.Go(func() { f.followTasks(ctx) })
+	wg.Go(func() { f.progress.follow(ctx) })
 	for {
 		for _, u := range f.takeAdded() {
 			wg.Go(func() { u.run(ctx) })
@@ -293,8 +307,9 @@ func (f *Factory) endAddedLocked() {
 	f.added = nil
 }
 
-// Close ends a running Run and waits for it, and stops following the deletes and
-// renames of stream tasks. Close is safe to call concurrently with Run.
+// Close ends a running Run and waits for it, stops following the deletes and renames of
+// stream tasks, and saves the late data that no save holds yet. Close is safe to call
+// concurrently with Run.
 func (f *Factory) Close() error {
 	f.mu.Lock()
 	f.closed = true
@@ -307,24 +322,34 @@ func (f *Factory) Close() error {
 	first, err := f.guard.Close()
 	if first {
 		f.disconnect()
+		f.disconnectHistory()
+		// The ctx of Run has ended, and the late data must still be saved.
+		f.progress.save(context.Background())
 	}
 	return err
 }
 
-// onTaskChange runs in the commit of a task change, so it wakes followTasks and never
-// waits.
+// onTaskChange runs in the commit of a task change, so it wakes followTasks, forgets
+// the progress of each deleted task, and never waits.
 func (f *Factory) onTaskChange(
 	_ context.Context,
 	r gorp.TxReader[task.Key, *task.Task],
 ) {
+	wake := false
 	for ch := range r {
-		if ch.Kind == gorp.ChangeDelete || ch.Value.Type == StreamTaskType {
-			select {
-			case f.wake <- struct{}{}:
-			default:
-			}
-			return
+		if ch.Kind == gorp.ChangeDelete {
+			f.progress.drop(ch.Key)
+			wake = true
+		} else if ch.Value.Type == StreamTaskType {
+			wake = true
 		}
+	}
+	if !wake {
+		return
+	}
+	select {
+	case f.wake <- struct{}{}:
+	default:
 	}
 }
 
@@ -441,12 +466,17 @@ func (f *Factory) configureStreamTask(
 		f.reporter().Report(ctx, t, cmdKey, err)
 		return nil, err
 	}
-	st, err := newStreamTask(f.cfg, t, cfg)
+	p, err := f.progress.track(ctx, t.Key, cfg.Channels)
+	if err != nil {
+		f.reporter().Report(ctx, t, cmdKey, err)
+		return nil, err
+	}
+	st, err := newStreamTask(f.cfg, t, cfg, p)
 	if err != nil {
 		return nil, err
 	}
 	if cfg.AutoStart && cmdKey == driver.NoCommand {
-		if err = st.Start(ctx, cmdKey); err != nil {
+		if err := st.Start(ctx, cmdKey); err != nil {
 			return nil, err
 		}
 	}
@@ -496,12 +526,12 @@ type rackUploads struct {
 func (f *Factory) claim(ctx context.Context, t task.Task) error {
 	for {
 		f.mu.Lock()
-		u, held := f.uploads[t.Rack]
-		released := f.stopping[t.Rack]
+		u, held := f.uploads[*t.Rack]
+		released := f.stopping[*t.Rack]
 		switch {
 		case !held:
-			u := openUploader(f.cfg, t.Rack)
-			f.uploads[t.Rack] = &rackUploads{task: t.Key, uploader: u, refs: 1}
+			u := openUploader(f.cfg, *t.Rack)
+			f.uploads[*t.Rack] = &rackUploads{task: t.Key, uploader: u, refs: 1}
 			f.addLocked(u)
 			f.mu.Unlock()
 			return nil
@@ -527,9 +557,9 @@ func (f *Factory) claim(ctx context.Context, t task.Task) error {
 func (f *Factory) releasing(t task.Task) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	u, ok := f.uploads[t.Rack]
-	if ok && u.task == t.Key && u.refs == 1 && f.stopping[t.Rack] == nil {
-		f.stopping[t.Rack] = make(chan struct{})
+	u, ok := f.uploads[*t.Rack]
+	if ok && u.task == t.Key && u.refs == 1 && f.stopping[*t.Rack] == nil {
+		f.stopping[*t.Rack] = make(chan struct{})
 	}
 }
 
@@ -538,27 +568,27 @@ func (f *Factory) releasing(t task.Task) {
 // uploader only after the old one saves its progress.
 func (f *Factory) release(t task.Task) {
 	f.mu.Lock()
-	u, ok := f.uploads[t.Rack]
+	u, ok := f.uploads[*t.Rack]
 	if !ok || u.task != t.Key {
 		f.mu.Unlock()
 		return
 	}
 	u.refs--
 	if u.refs > 0 {
-		f.unblock(t.Rack)
+		f.unblock(*t.Rack)
 		f.mu.Unlock()
 		return
 	}
-	if f.stopping[t.Rack] == nil {
-		f.stopping[t.Rack] = make(chan struct{})
+	if f.stopping[*t.Rack] == nil {
+		f.stopping[*t.Rack] = make(chan struct{})
 	}
 	f.mu.Unlock()
 	// Close waits for Sift to confirm each upload in flight.
 	u.uploader.Close()
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	delete(f.uploads, t.Rack)
-	f.unblock(t.Rack)
+	delete(f.uploads, *t.Rack)
+	f.unblock(*t.Rack)
 }
 
 // unblock wakes each claim that waits for the rack rk. f.mu must be held.
@@ -619,11 +649,11 @@ func (f *Factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 		environment.StatusDetails,
 	]{
 		Instrumentation:    f.cfg.Child("scan"),
-		Scanner:            scanner{cfg: f.cfg, rack: t.Rack},
+		Scanner:            scanner{cfg: f.cfg, rack: *t.Rack},
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,
 		Channel:            f.cfg.Channel,
-		Resources:          environmentResources(f.cfg.Environments, t.Rack),
+		Resources:          environmentResources(f.cfg.Environments, *t.Rack),
 		ReachableMessage:   "Connected to Sift",
 		UnreachableMessage: "Failed to connect to Sift",
 		Task:               t,

@@ -672,11 +672,20 @@ std::vector<slave::Health> Master::check(const x::breaker::Breaker &) {
     return health;
 }
 
-void Master::recover(const x::breaker::Breaker &breaker) {
+bool Master::recover(const x::breaker::Breaker &breaker) {
     std::lock_guard lock(this->mailbox_mu);
+    auto &session = this->session.value();
+    if (this->rebuild_next(breaker)) return true;
+    // A rebuilt slave gets a wait before the next round asks it for OP, since its SYNC0
+    // starts only 100 ms after the rebuild.
+    if (std::exchange(session.rebuilt, false)) return false;
+    session.next_rebuild = 1;
+    bool requested = false;
     for (int i = 1; i <= this->api->context.slavecount && breaker.running(); ++i)
-        if (this->record(i).group == ENABLED_GROUP)
-            this->recover_slave(static_cast<uint16_t>(i), breaker);
+        if (this->record(i).group == ENABLED_GROUP &&
+            this->request_recovery(static_cast<uint16_t>(i)))
+            requested = true;
+    return !requested && this->rebuild_next(breaker);
 }
 
 x::errors::Error Master::write(
@@ -707,29 +716,50 @@ void Master::update_lost(const uint16_t pos) {
     this->record(pos).islost = this->record(pos).state == EC_STATE_NONE ? 1 : 0;
 }
 
-void Master::recover_slave(const uint16_t pos, const x::breaker::Breaker &breaker) {
+bool Master::request_recovery(const uint16_t pos) {
     auto &session = this->session.value();
-    if (session.startup_failures.contains(pos)) return;
+    if (session.startup_failures.contains(pos)) return false;
+    const uint16_t state = this->record(pos).state;
+    if (state == EC_STATE_OPERATIONAL) session.clock_retries.erase(pos);
+    if (state == EC_STATE_SAFE_OP + EC_STATE_ERROR)
+        this->record(pos).state = EC_STATE_SAFE_OP + EC_STATE_ACK;
+    else if (state == EC_STATE_SAFE_OP)
+        // From PRE-OP, a later check restores the clock again.
+        this->record(pos).state = this->restore_failed(pos) ? EC_STATE_PRE_OP
+                                                            : EC_STATE_OPERATIONAL;
+    else
+        return false;
+    this->api->writestate(pos);
+    return true;
+}
+
+bool Master::rebuild_next(const x::breaker::Breaker &breaker) {
+    auto &session = this->session.value();
+    while (session.next_rebuild <= this->api->context.slavecount && breaker.running()) {
+        const int pos = session.next_rebuild++;
+        if (this->record(pos).group != ENABLED_GROUP ||
+            !this->rebuild_slave(static_cast<uint16_t>(pos), breaker))
+            continue;
+        session.rebuilt = true;
+        return true;
+    }
+    return false;
+}
+
+bool Master::rebuild_slave(const uint16_t pos, const x::breaker::Breaker &breaker) {
+    auto &session = this->session.value();
+    if (session.startup_failures.contains(pos)) return false;
     const uint16_t state = this->record(pos).state;
     const auto retry = session.clock_retries.find(pos);
     const bool waiting = retry != session.clock_retries.end() &&
                          this->cfg.clock.steady() < retry->second.at;
-    if (state == EC_STATE_OPERATIONAL)
-        session.clock_retries.erase(pos);
-    else if (state == EC_STATE_SAFE_OP + EC_STATE_ERROR) {
-        this->record(pos).state = EC_STATE_SAFE_OP + EC_STATE_ACK;
-        this->api->writestate(pos);
-    } else if (state == EC_STATE_SAFE_OP) {
-        // From PRE-OP, a later check restores the clock again.
-        this->record(pos).state = this->restore_failed(pos) ? EC_STATE_PRE_OP
-                                                            : EC_STATE_OPERATIONAL;
-        this->api->writestate(pos);
-    } else if (
-        // Some slaves arm their inputs again only from cleared sync managers, as the
-        // first start leaves them, and reach OP with no inputs from a bare reconfig.
-        state > EC_STATE_NONE && !waiting &&
-        this->api->reset_slave(pos, EC_TIMEOUTRET3) == 1
-    ) {
+    const bool below = state > EC_STATE_NONE && state != EC_STATE_OPERATIONAL &&
+                       state != EC_STATE_SAFE_OP &&
+                       state != EC_STATE_SAFE_OP + EC_STATE_ERROR && !waiting;
+    const bool lost = this->record(pos).islost != 0;
+    // Some slaves arm their inputs again only from cleared sync managers, as the first
+    // start leaves them, and reach OP with no inputs from a bare reconfig.
+    if (below && this->api->reset_slave(pos, EC_TIMEOUTRET3) == 1) {
         auto params = this->config(pos).startup_parameters;
         const bool restorable = this->restores_clock(pos);
         if (this->record(pos).hasdc && !restorable)
@@ -762,8 +792,9 @@ void Master::recover_slave(const uint16_t pos, const x::breaker::Breaker &breake
             this->api->writestate(pos);
         }
     }
-    if (this->record(pos).islost && this->api->recover_slave(pos, RECOVERY_TIMEOUT) > 0)
+    if (lost && this->api->recover_slave(pos, RECOVERY_TIMEOUT) > 0)
         this->record(pos).islost = 0;
+    return below || lost;
 }
 
 void Master::populate_slaves() {
