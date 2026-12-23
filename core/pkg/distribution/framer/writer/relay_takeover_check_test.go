@@ -42,11 +42,10 @@ var _ = Describe("Check: the relay order of a data channel that a session takes 
 			func(ctx SpecContext, concurrency control.Concurrency, sessions takeover) {
 				r := newTestRelay(10_000)
 				db := mustOpenRelayDB(ctx, r)
-				idx, _ := db.createIndexed(ctx, telem.Int64T)
+				src := db.createStored(ctx, telem.Int64T)
 				data := GenerateChannelKey()
 				Expect(db.CreateChannel(ctx, cesiumtestutil.Channel{
 					Key:         data,
-					Index:       idx,
 					DataType:    telem.Int64T,
 					Concurrency: cesiumtestutil.Concurrency(concurrency),
 				})).To(Succeed())
@@ -56,15 +55,15 @@ var _ = Describe("Check: the relay order of a data channel that a session takes 
 					auth control.Authority,
 				) *writer.Writer {
 					GinkgoHelper()
-					return db.openSession(
-						ctx,
-						name,
-						writer.ModePersistStream,
-						[]cesium.ChannelKey{data},
-						start,
-						true,
-						auth,
-					)
+					return MustSucceed(db.svc.Open(ctx, writer.Config{
+						ControlSubject:   control.Subject{Key: name, Name: name},
+						Keys:             channel.Keys{key},
+						TimeOf:           channel.Key(src),
+						Start:            start,
+						Authorities:      []control.Authority{auth},
+						EnableAutoCommit: new(true),
+						Sync:             new(true),
+					}))
 				}
 				next := func() frame.Frame {
 					GinkgoHelper()
@@ -72,20 +71,19 @@ var _ = Describe("Check: the relay order of a data channel that a session takes 
 					Eventually(ctx, db.writes.Outlet()).Should(Receive(&res))
 					return res.Frame
 				}
-				// The clock stores and relays every stamp first, so no write below
-				// waits for the relay of a stamp.
+				// The writer of src stores and relays every stamp first, so no write
+				// below waits for the relay of a stamp.
 				clock := db.openSession(
 					ctx,
 					"clock",
 					writer.ModePersistStream,
-					[]cesium.ChannelKey{idx},
+					[]cesium.ChannelKey{src},
 					start,
 					true,
 				)
-				Expect(clock.Write(frame.NewUnary(
-					channel.Key(idx),
-					telem.NewSeriesSecondsTSV(10, 11, 12, 13),
-				))).To(BeTrue())
+				Expect(clock.Write(
+					clockedFrame(clock, channel.Keys{channel.Key(src)}, 10, 11, 12, 13),
+				)).To(BeTrue())
 				next()
 				b, between, take := sessions(open, key)
 				Expect(b.Write(frame.NewUnary(key, telem.NewSeriesV[int64](1)))).

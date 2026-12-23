@@ -16,8 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
-	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
@@ -36,16 +34,12 @@ var _ = Describe("Relay stop check", func() {
 		DeferCleanup(func() {
 			Expect(host.Close()).To(Or(Succeed(), MatchError(context.Canceled)))
 		})
-		idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-			Name:     "relay_stop_time",
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		}}))[0]
+		keys := createData(ctx, host, "relay_stop_data")
 		wCtx, cancel := context.WithCancel(ctx)
 		DeferCleanup(cancel)
 		w := MustSucceed(host.Framer.OpenWriter(wCtx, writer.Config{
 			ControlSubject: testSubject,
-			Keys:           channel.Keys{idx.Key()},
+			Keys:           keys,
 			Start:          telem.SecondTS,
 		}))
 		stopRun()
@@ -56,8 +50,7 @@ var _ = Describe("Relay stop check", func() {
 			defer GinkgoRecover()
 			defer close(written)
 			for i := range telem.TimeStamp(frames) {
-				fr := frame.NewUnary(idx.Key(), telem.NewSeriesSecondsTSV(i+1))
-				Expect(w.Write(fr)).To(BeTrue())
+				Expect(w.Write(clockedFrame(w, keys, i+1))).To(BeTrue())
 			}
 			Expect(w.Close()).To(Succeed())
 		}()

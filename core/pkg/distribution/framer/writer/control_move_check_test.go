@@ -53,6 +53,11 @@ func dataChannel(key, idx channel.Key) cesiumtestutil.Channel {
 	}
 }
 
+// storedChannel returns the record of a stored int64 channel with no index.
+func storedChannel(key channel.Key) cesiumtestutil.Channel {
+	return cesiumtestutil.Channel{Key: uint32(key), DataType: telem.Int64T}
+}
+
 // controlConfig returns the configuration of a sync writer of the subject name that
 // starts at 10s with auth on keys and does not auto commit.
 func controlConfig(
