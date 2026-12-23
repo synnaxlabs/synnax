@@ -190,8 +190,6 @@ class Codec {
         /// clock.
         std::int64_t index;
         const x::telem::Series *series;
-        /// @brief the time group of a time, or NO_GROUP for a channel series.
-        std::uint32_t group;
     };
     /// @brief the series of the frame being encoded, in key order.
     std::vector<Entry> entries;
