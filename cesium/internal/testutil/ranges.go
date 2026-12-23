@@ -11,6 +11,7 @@ package testutil
 
 import (
 	"context"
+	"encoding/binary"
 	"io"
 	"math"
 	"slices"
@@ -192,6 +193,18 @@ func (r *rangeReader) CountWithin(off int64, size telem.Size) (int64, error) {
 		}
 	}
 	return n, nil
+}
+
+func (r *rangeReader) Keyframe(n int64) (at int64, ok bool, err error) {
+	for i, data := int64(0), r.data; i <= n; i++ {
+		size := binary.LittleEndian.Uint32(data)
+		sample := data[4 : 4+size]
+		if telem.IsVideoKeyframe(sample) {
+			at, ok = i, true
+		}
+		data = data[4+size:]
+	}
+	return at, ok, nil
 }
 
 func (r *rangeReader) ReadAt(p []byte, off int64) (int, error) {

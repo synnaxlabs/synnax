@@ -43,6 +43,12 @@ func EncodeVideoSample(v VideoSample) []byte {
 	return append(sample, v.Data...)
 }
 
+// IsVideoKeyframe reports whether sample, one sample of VideoT or its first byte, holds
+// a keyframe. It checks nothing else, and returns false for an empty sample.
+func IsVideoKeyframe(sample []byte) bool {
+	return len(sample) > 0 && sample[0]&videoKeyframeFlag != 0
+}
+
 // DecodeVideoSample returns the frame in sample, one sample of VideoT. The data of the
 // frame aliases sample. It returns an error wrapping validate.ErrValidation when sample
 // is shorter than its header, sets an unknown flag, or names an unknown codec.
