@@ -595,6 +595,8 @@ type levelPair struct {
 	old, converted *levelProgram
 	was            []*levelsBefore
 	is             levelsAfter
+	// through is true to go on when calls of two triggers meet.
+	through bool
 }
 
 func openLevelPair(
@@ -628,7 +630,7 @@ func (p *levelPair) step(
 ) (acted, met bool) {
 	calls, later := p.old.step(ctx, inputs), p.converted.step(ctx, inputs)
 	for _, levels := range p.was {
-		if meet(calls, levels.clock) {
+		if !p.through && meet(calls, levels.clock) {
 			return true, true
 		}
 		levels.apply(calls)
@@ -713,6 +715,14 @@ type levelCount struct {
 	// with a text that keeps each level. The other ones are not clear.
 	needed int
 	idle   []levelFault
+	// crossed counts the stopped programs of form 1, freed those of case A, and both
+	// those of the two. The spec saw no proof for the other ones.
+	crossed, freed, both int
+	// always counts the programs that go on with two triggers that always meet, and
+	// alwaysDiffers are those with another level and no status.
+	always        int
+	alwaysDiffers []levelFault
+	other         []levelFault
 	// met counts the orders of samples that ended because calls met.
 	met int
 }
@@ -748,6 +758,50 @@ func wrongLimit(
 		}
 	}
 	return ""
+}
+
+// stop counts the stopped program of fault.
+func (n *levelCount) stop(fault levelFault, need needOfStop, forms stopForms) {
+	n.stopped = append(n.stopped, fault)
+	switch need {
+	case needed:
+		n.needed++
+	case needless:
+		fault.note += ", a text with each level exists"
+		n.idle = append(n.idle, fault)
+	case unclear:
+	}
+	switch {
+	case forms.crossed && forms.freed:
+		n.both++
+	case forms.crossed:
+		n.crossed++
+	case forms.freed:
+		n.freed++
+	default:
+		n.other = append(n.other, fault)
+	}
+}
+
+// differs counts the program of fault when its levels differ after calls that always
+// meet.
+func (n *levelCount) differs(
+	ctx context.Context,
+	m levelMaker,
+	c levelCluster,
+	fault levelFault,
+	orders, cycles int,
+) {
+	GinkgoHelper()
+	for range orders {
+		p := openLevelPair(ctx, c, fault.before, fault.after)
+		p.through = true
+		if d := p.compare(ctx, m.inputs, cycles); d.String() != "" {
+			fault.note += ", " + d.String()
+			n.alwaysDiffers = append(n.alwaysDiffers, fault)
+			return
+		}
+	}
 }
 
 // wrongResult tells what is wrong with the stops and the limits of res, the conversion
@@ -828,13 +882,8 @@ func stopNeed(ctx context.Context, c levelCluster, before string) needOfStop {
 // exact reports whether each of triggers gives each data channel one level, or never
 // changes it, in every order of triggers from l, with each trigger once.
 func (l *levelsBefore) exact(triggers [][]levelCall) bool {
-	// The level that a trigger gives a data channel, and whether it always gives that
-	// one and whether it never changes the level.
-	type effect struct {
-		level     int
-		set, keep bool
-	}
-	effects := make(map[string]effect)
+	effects := make(map[string]levelEffect)
+	exact := true
 	var play func(state *levelsBefore, acted int)
 	play = func(state *levelsBefore, acted int) {
 		for i, calls := range triggers {
@@ -844,27 +893,152 @@ func (l *levelsBefore) exact(triggers [][]levelCall) bool {
 			next := &levelsBefore{
 				clock: l.clock, time: state.time, data: maps.Clone(state.data),
 			}
-			next.apply(calls)
-			for key := range l.data {
-				id, level := fmt.Sprint(i, " ", key), next.of(key)
-				e, ok := effects[id]
-				if !ok {
-					e = effect{level: level, set: true, keep: true}
-				}
-				e.set = e.set && e.level == level
-				e.keep = e.keep && state.of(key) == level
-				effects[id] = e
-			}
+			exact = !next.watch(effects, calls) && exact
 			play(next, acted|1<<i)
 		}
 	}
 	play(l, 0)
-	for _, e := range effects {
-		if !e.set && !e.keep {
-			return false
+	return exact
+}
+
+// stopForms are the forms of the levels that no text keeps.
+type stopForms struct {
+	// crossed is true when a trigger that sets the time channel gave a data channel
+	// two levels, by what came before (form 1).
+	crossed bool
+	// freed is true when a trigger that does not set the time channel did (case A).
+	freed bool
+}
+
+// formsOf plays before in random orders of samples, and returns the forms that it saw.
+// The same calls must always give one level, or never change it, in a text that keeps
+// each level, so each form that it returns proves a need to stop.
+func (m levelMaker) formsOf(
+	ctx context.Context,
+	c levelCluster,
+	before string,
+	orders int,
+) (f stopForms) {
+	GinkgoHelper()
+	const cycles = 12
+	effects := make(map[string]levelEffect)
+	for range orders {
+		p := openLevelProgram(ctx, before, c.before)
+		was := make([]*levelsBefore, len(c.clocks))
+		for i, clock := range c.clocks {
+			was[i] = openLevels(p, clock)
+		}
+		for cycle := range cycles {
+			in := make(map[channel.Key]float64)
+			if cycle > 0 {
+				in[c0+channel.Key(m.IntN(3))] = float64(m.IntN(2))
+			}
+			calls := p.step(ctx, in)
+			if len(calls) == 0 {
+				continue
+			}
+			for _, levels := range was {
+				if !levels.watch(effects, calls) {
+					continue
+				}
+				if slices.ContainsFunc(calls, func(c levelCall) bool {
+					return c.key == 0 || c.key == levels.clock
+				}) {
+					f.crossed = true
+				} else {
+					f.freed = true
+				}
+			}
+		}
+		if f.crossed && f.freed {
+			return f
 		}
 	}
-	return true
+	return f
+}
+
+// alwaysMeets reports whether before has two triggers whose calls meet, and never act
+// without each other, in random orders of samples.
+func (m levelMaker) alwaysMeets(
+	ctx context.Context,
+	c levelCluster,
+	before string,
+	orders int,
+) bool {
+	GinkgoHelper()
+	const cycles = 12
+	var (
+		met   = make(set.Set[[2]string])
+		alone = make(set.Set[[2]string])
+		seen  = make(set.Set[string])
+	)
+	for range orders {
+		p := openLevelProgram(ctx, before, c.before)
+		for cycle := range cycles {
+			in := make(map[channel.Key]float64)
+			if cycle > 0 {
+				in = m.inputs()
+			}
+			calls := p.step(ctx, in)
+			acted := make(set.Set[string])
+			for _, call := range calls {
+				acted.Add(call.trigger)
+				seen.Add(call.trigger)
+			}
+			for _, a := range calls {
+				for _, b := range calls {
+					if slices.ContainsFunc(c.clocks, func(clock levelClock) bool {
+						return meet([]levelCall{a, b}, clock.key)
+					}) {
+						met.Add([2]string{a.trigger, b.trigger})
+					}
+				}
+			}
+			for a := range acted {
+				for b := range seen {
+					if !acted.Contains(b) {
+						alone.Add([2]string{a, b}, [2]string{b, a})
+					}
+				}
+			}
+		}
+	}
+	for pair := range met {
+		if !alone.Contains(pair) {
+			return true
+		}
+	}
+	return false
+}
+
+// levelEffect is what the same calls did to a data channel in all states so far.
+type levelEffect struct {
+	level int
+	// set is true while they always gave level, and keep while they never changed it.
+	set, keep bool
+}
+
+// watch applies calls to l and joins what they did to effects. It reports whether they
+// neither always give a data channel one level nor never change it.
+func (l *levelsBefore) watch(effects map[string]levelEffect, calls []levelCall) bool {
+	before := make(map[channel.Key]int, len(l.data))
+	for key := range l.data {
+		before[key] = l.of(key)
+	}
+	l.apply(calls)
+	crossed := false
+	for key, was := range before {
+		id, level := fmt.Sprint(key, " ", calls), l.of(key)
+		e, ok := effects[id]
+		if !ok {
+			e = levelEffect{level: level, set: true, keep: true}
+		}
+		e.set = e.set && e.level == level
+		e.keep = e.keep && was == level
+		effects[id] = e
+		crossed = crossed || !e.set && !e.keep
+	}
+	return crossed
 }
 
 // add converts before and compares its levels in orders of samples.
@@ -894,16 +1068,12 @@ func (n *levelCount) add(
 		return
 	}
 	if len(res.Stops) > 0 {
-		n.stopped = append(n.stopped, fault)
-		switch stopNeed(ctx, c, before) {
-		case needed:
-			n.needed++
-		case needless:
-			fault.note += ", a text with each level exists"
-			n.idle = append(n.idle, fault)
-		case unclear:
-		}
+		n.stop(fault, stopNeed(ctx, c, before), m.formsOf(ctx, c, before, 60))
 		return
+	}
+	always := m.alwaysMeets(ctx, c, before, 60)
+	if always {
+		n.always++
 	}
 	var all levelDifference
 	for range orders {
@@ -913,6 +1083,9 @@ func (n *levelCount) add(
 		if d.met {
 			n.met++
 		}
+	}
+	if always && !limited && all.String() == "" {
+		n.differs(ctx, m, c, fault, orders, cycles)
 	}
 	fault.note += ", " + all.String()
 	switch {
@@ -932,12 +1105,19 @@ func (n *levelCount) add(
 
 func (n *levelCount) String() string {
 	return fmt.Sprintf(
-		"exact %d stopped %d needed %d idle %d warned-before %d "+
+		"exact %d stopped %d form-1 %d case-A %d both %d other %d needed %d idle %d "+
+			"always %d always-differs %d warned-before %d "+
 			"warned-after %d needless %d silent %d met %d",
 		n.exact,
 		len(n.stopped),
+		n.crossed,
+		n.freed,
+		n.both,
+		len(n.other),
 		n.needed,
 		len(n.idle),
+		n.always,
+		len(n.alwaysDiffers),
 		len(n.warned)-n.warnedAfter,
 		n.warnedAfter,
 		len(n.needless),
@@ -1137,9 +1317,11 @@ var _ = Describe("Check: the levels of a program before and after the upgrade", 
 			AddReportEntry("the programs", fmt.Sprintf(
 				"COUNT named %s\nCOUNT unnamed %s\n"+
 					"COUNT imports told %d free %d silent %d\n"+
-					"STOPPED\n%sWARNED\n%sNEEDLESS\n%sEND",
+					"STOPPED\n%sOTHER\n%sALWAYS\n%sWARNED\n%sNEEDLESS\n%sEND",
 				&named, &unnamed, imports.told, imports.free, len(imports.silent),
 				shortest(slices.Concat(named.stopped, unnamed.stopped), 4),
+				shortest(slices.Concat(named.other, unnamed.other), 4),
+				shortest(slices.Concat(named.alwaysDiffers, unnamed.alwaysDiffers), 4),
 				shortest(slices.Concat(named.warned, unnamed.warned), 4),
 				shortest(slices.Concat(named.needless, unnamed.needless), 4),
 			))
