@@ -713,14 +713,15 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 						}
 					}
 				}()
-				stopWriter := sync.OnceFunc(func() {
-					close(stop)
-					<-done
-				})
+				stopWriter := sync.OnceFunc(func() { close(stop) })
 				// A spec that fails must stop the writer before the Core closes.
-				DeferCleanup(stopWriter)
+				DeferCleanup(func(ctx SpecContext) {
+					stopWriter()
+					Eventually(ctx, done).Should(BeClosed())
+				}, NodeTimeout(time.Minute))
 				s := c.stream(ctx, output, echo)
 				stopWriter()
+				Eventually(ctx, done).Should(BeClosed())
 				// The writer is faster than the calculations, so a set number of frames
 				// after the open bounds what the read must catch up on.
 				for range 4 {
