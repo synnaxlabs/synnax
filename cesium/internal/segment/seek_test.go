@@ -11,6 +11,7 @@ package segment_test
 
 import (
 	"encoding/binary"
+	"io"
 	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -20,6 +21,20 @@ import (
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// trailerCounter counts the trailers read from a variable-density segment.
+type trailerCounter struct {
+	io.ReaderAt
+	n int
+}
+
+func (c *trailerCounter) ReadAt(p []byte, off int64) (int, error) {
+	const block = segment.BlockSize + 16
+	if (off-varCfg.FileOffset(0))%block == segment.BlockSize {
+		c.n++
+	}
+	return c.ReaderAt.ReadAt(p, off)
+}
 
 var _ = Describe("Seek", func() {
 	for fsName, makeFS := range fstestutil.FileSystems {
@@ -263,6 +278,33 @@ var _ = Describe("Seek", func() {
 				},
 			)
 
+			// Each segment has more than 256 full blocks, so a search that only halves
+			// them reads at least 8 trailers.
+			DescribeTable("Should read few trailers to find a sample",
+				func(sizes []int, limit int) {
+					stream, starts := write(sizes...)
+					Expect(len(stream)).To(BeNumerically(">", 256*segment.BlockSize))
+					buf := make([]byte, 64)
+					for pos := 0; pos < len(starts); pos += 1 + len(starts)/500 {
+						r := &trailerCounter{ReaderAt: h}
+						Expect(committed(stream).SeekFrom(
+							unchecked, r, buf, 0, uint32(pos),
+						)).To(Equal(starts[pos]))
+						Expect(r.n).To(BeNumerically("<=", limit), "position %d", pos)
+					}
+				},
+				Entry("samples of one size", repeat(1_000, 17_000), 6),
+				Entry("a large sample among many small ones", func() []int {
+					sizes := repeat(8_000, 2_200)
+					for i := 0; i < len(sizes); i += 60 {
+						sizes[i] = 50_000
+					}
+					return sizes
+				}(), 8),
+				Entry("small samples, then large ones",
+					append(repeat(20, 20_000), repeat(30_000, 600)...), 16),
+			)
+
 			// trailer is a change to field off (0 first_pos, 4 first_off) of the
 			// trailer of full block b.
 			type trailer struct {
@@ -308,11 +350,11 @@ var _ = Describe("Seek", func() {
 				Entry("every block but block 2 counts more samples before it",
 					allBut(100, 2, 1<<31), "segment block 0 counts samples before it"),
 				Entry(
-					"block 6 starts no sample, and blocks 0, 1, and 3 count too many",
+					"block 6 starts no sample, and blocks 0, 1, and 5 count too many",
 					[]trailer{
 						{0, 0, 12},
 						{1, 0, 12},
-						{3, 0, 12},
+						{5, 0, 1 << 31},
 						{6, 4, noStart},
 					},
 					"segment block 0 starts no sample",
