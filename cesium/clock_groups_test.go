@@ -79,7 +79,8 @@ var _ = Describe("ClockGroups", func() {
 			Types:  testutil.Types(chs...),
 			Start:  at * telem.SecondTS,
 		}))
-		series := []telem.Series{telem.NewSeriesSecondsTSV(at)}
+		series := make([]telem.Series, 0, 1+len(keys))
+		series = append(series, telem.NewSeriesSecondsTSV(at))
 		for range keys {
 			series = append(series, telem.NewSeriesV(int64(at)))
 		}
