@@ -60,14 +60,9 @@ var uuidPattern = regexp.MustCompile(
 	`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`,
 )
 
-// numberUUIDs replaces each UUID in the JSON value b with a UUID that holds the order
-// in which it first appears when the members of each object are in the order of their
-// names.
+// numberUUIDs replaces each UUID in b with a UUID that holds the order in which it
+// first appears.
 func numberUUIDs(b []byte) []byte {
-	GinkgoHelper()
-	var sorted any
-	Expect(json.Unmarshal(b, &sorted)).To(Succeed())
-	b = MustSucceed(json.Marshal(sorted))
 	numbers := make(map[string]string)
 	return uuidPattern.ReplaceAllFunc(b, func(u []byte) []byte {
 		n, ok := numbers[string(u)]
@@ -256,19 +251,19 @@ var _ = Describe("Fixture", func() {
 					Where(icd.MatchKeys(*cfg.Endpoints[0].ICD)).
 					Entry(&ic).
 					Exec(ctx, fresh)).To(Succeed())
-				out := numberUUIDs(MustSucceed(json.Marshal(map[string]any{
-					"description": task.description,
-					"config":      cfg,
-					"icds":        []icd.ICD{ic},
-					"channels":    []fixtureChannel{ch},
-				})))
+				out := append(numberUUIDs(MustSucceed(json.Marshal(
+					map[string]any{
+						"description": task.description,
+						"config":      cfg,
+						"icds":        []icd.ICD{ic},
+						"channels":    []fixtureChannel{ch},
+					},
+					jsontext.WithIndent("  "),
+					json.Deterministic(true),
+				))), '\n')
 				if os.Getenv("UPDATE_FIXTURES") == "1" {
-					value := jsontext.Value(out)
-					Expect(value.Indent(jsontext.WithIndent("  "))).To(Succeed())
 					Expect(os.WriteFile(
-						filepath.Join(fixtures, task.file),
-						append(value, '\n'),
-						0o644,
+						filepath.Join(fixtures, task.file), out, 0o644,
 					)).To(Succeed())
 					continue
 				}
