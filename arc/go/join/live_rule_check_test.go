@@ -329,12 +329,22 @@ func joinOutputs(inputs int, oneClock bool, frames []ruleFrame) []ruleOutput {
 		Live:    true,
 		Now:     func() telem.TimeStamp { return now },
 	}))
-	var outputs []ruleOutput
+	var (
+		outputs []ruleOutput
+		// end is the alignment after the last output. An Arc drops an output of the same
+		// domain below it.
+		end telem.Alignment
+	)
 	next := func() {
 		GinkgoHelper()
 		var out join.Output
 		j.Next(telem.TimeStampMax, &out)
 		for _, run := range out.Runs {
+			first := run.Time.Alignment
+			if first.DomainIndex() == end.DomainIndex() && first < end {
+				Fail(fmt.Sprintf("output %v comes after %v in %v", first, end, frames))
+			}
+			end = run.Time.AlignmentBounds().Upper
 			for k, stamp := range times(run.Time) {
 				held := make([]string, len(run.Values))
 				for i, v := range run.Values {
