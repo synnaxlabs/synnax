@@ -39,7 +39,8 @@ const createIndexed = async (
       isIndex: true,
     },
   ]);
-  const data = await client.channels.create(
+  const data = await createOldChannels(
+    client,
     Array.from({ length: count }, () => ({
       name: id.create(),
       dataType,

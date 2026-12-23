@@ -933,7 +933,8 @@ describe("task/Toolbar channels of a deleted EtherCAT task", () => {
         isIndex: true,
       },
     ]);
-    const channels = await client.channels.create(
+    const channels = await createOldChannels(
+      client,
       Array.from({ length: count }, () => ({
         name: uniqueName("ecat_channel"),
         dataType: "uint16",
