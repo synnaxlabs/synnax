@@ -42,8 +42,7 @@ type File struct {
 // of no live channel takes drop, or detach for such a type, or retarget with the path
 // of another channel when a link that reads it moves there (imex.Service.PlanMove). It
 // offers nothing, and a pick for it has no effect. A path of f that matches no channel
-// fails, as the import
-// route fails. PlanImport writes nothing.
+// fails, as the import route fails. PlanImport writes nothing.
 func PlanImport(
 	ctx context.Context,
 	registry *imex.Service,

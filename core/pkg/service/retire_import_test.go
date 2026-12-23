@@ -18,7 +18,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
@@ -522,38 +521,52 @@ var _ = Describe("Import of a v0.62 file that reads a removed index channel", fu
 		Expect(warnings(ctx)).To(BeEmpty())
 	})
 
-	It("Should show the channel in the plan and apply the same", func(
-		ctx SpecContext,
-	) {
-		env := file("log_index_log")
-		f := session.File{
-			Text: string(MustSucceed(env.MarshalJSON())),
-			Options: imex.ImportOptions{
-				Filename: "file.json",
-				Parent:   project.ResourceID(proj.Key),
-				Allows:   allowAll,
-			},
-		}
-		before := pathsOf(ctx)
-		plan := MustSucceed(session.PlanImport(
-			ctx, l.ImEx, l.Channel, n.DB, f, impact.PlanOptions{},
-		))
-		moved := func(path string) types.GomegaMatcher {
-			return SatisfyAll(
-				HaveField("Effect", impact.EffectRetarget),
-				HaveField("Path", HaveValue(Equal(path))),
-			)
-		}
-		Expect(
-			plan.Entries,
-		).To(ContainElements(moved("feed_time"), moved("left.clock")))
-		Expect(pathsOf(ctx)).To(Equal(before))
-		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := session.ApplyImport(ctx, l.ImEx, l.Channel, tx, f,
-				impact.ApplyOptions{Token: plan.Token})
-			return err
-		})).To(Succeed())
-		Expect(lo.Values(pathsOf(ctx))).To(ContainElements("feed_time", "left.clock"))
-		Expect(warnings(ctx)).To(BeEmpty())
-	})
+	DescribeTable("Should show each link in the plan as the import changes it",
+		func(ctx SpecContext, name string, moved, dropped []string) {
+			f := session.File{
+				Text: string(MustSucceed(os.ReadFile(released(name)))),
+				Options: imex.ImportOptions{
+					Filename: "file.json",
+					Parent:   project.ResourceID(proj.Key),
+					Allows:   allowAll,
+				},
+			}
+			before := pathsOf(ctx)
+			plan := MustSucceed(session.PlanImport(
+				ctx, l.ImEx, l.Channel, n.DB, f, impact.PlanOptions{},
+			))
+			Expect(pathsOf(ctx)).To(Equal(before))
+			entries := lo.KeyBy(plan.Entries, func(e impact.Entry) resource.ID {
+				return e.Record
+			})
+			entryOf := func(path string) impact.Entry {
+				return entries[channel.ResourceID(channel.Key(channels[path].Key()))]
+			}
+			for _, path := range moved {
+				Expect(entryOf(path).Effect).To(Equal(impact.EffectRetarget))
+				Expect(entryOf(path).Path).To(HaveValue(Equal(path)))
+				Expect(entryOf(path).Choices).To(BeEmpty())
+			}
+			for _, path := range dropped {
+				Expect(entryOf(path).Effect).To(Equal(impact.EffectDrop))
+				Expect(entryOf(path).Path).To(BeNil())
+			}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := session.ApplyImport(ctx, l.ImEx, l.Channel, tx, f,
+					impact.ApplyOptions{Token: plan.Token})
+				return err
+			})).To(Succeed())
+			made := lo.Without(lo.Values(pathsOf(ctx)), lo.Values(before)...)
+			Expect(made).To(ConsistOf(moved))
+			Expect(warnings(ctx)).To(BeEmpty())
+		},
+		Entry("in a log", "log_index_log", []string{"feed_time", "left.clock"}, nil),
+		Entry("on the X axis of a plot", "lineplot_x_axis_is_the_index",
+			nil, []string{"feed_time"}),
+		Entry("in the lines of a plot", "lineplot_two_folders",
+			[]string{"left.clock", "right.clock"}, nil),
+		Entry("in a button", "schematic_button_on_the_index",
+			[]string{"own_time"}, nil),
+		Entry("in a task", "task_kafka_sends_an_index", []string{"feed_time"}, nil),
+	)
 })

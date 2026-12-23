@@ -37,8 +37,7 @@ import (
 
 // lastV062 holds the last version of a v0.62 file of each type that can link an index
 // channel through a read. The upgrade changes a file of such a version as it changed
-// the
-// records of the store. A later version of a type never adds to it.
+// the records of the store. A later version of a type never adds to it.
 var lastV062 = map[string]imex.Version{
 	string(resource.TypeLineplot):            10,
 	string(resource.TypeLog):                 5,
@@ -72,7 +71,15 @@ func isV062(env imex.Envelope) bool {
 	return ok && env.Version <= last
 }
 
-// planMove implements imex.ServiceConfig.PlanMove.
+// isArc reports whether env is a file of an Arc.
+func isArc(env imex.Envelope) bool {
+	return env.Type == string(resource.TypeArc) ||
+		env.Type == arcversions.FileType(arc.TypeAutomation) ||
+		env.Type == arcversions.FileType(arc.TypeModule)
+}
+
+// planMove implements imex.ServiceConfig.PlanMove. It plans no move for an Arc, whose
+// reads move to nodes and calls and not to a channel.
 func (i indexImport) planMove(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -80,7 +87,7 @@ func (i indexImport) planMove(
 	opts imex.ImportOptions,
 	target gorp.Target,
 ) (path string, moves bool, err error) {
-	if !isV062(env) || target.Table != string(resource.TypeChannel) {
+	if !isV062(env) || isArc(env) || target.Table != string(resource.TypeChannel) {
 		return "", false, nil
 	}
 	key, err := channel.ParseKey(target.Key)
@@ -95,11 +102,46 @@ func (i indexImport) planMove(
 	if !ok {
 		return "", false, nil
 	}
+	body, err := env.Decode[map[string]any]()
+	if err != nil || !reads(env.Type, body, key) {
+		return "", false, err
+	}
 	p, err := i.plan(ctx, snap, clock, allowsOf(opts))
 	if err != nil || p.stays || p.problem != "" {
 		return "", false, err
 	}
 	return p.path, true, nil
+}
+
+// reads reports whether a link of body, the body of a file of type t, reads the samples
+// of the channel with key. A plot reads those of its Y axes only, since the import
+// clears an X axis that holds a removed index.
+func reads(t string, body map[string]any, key channel.Key) bool {
+	if t != string(resource.TypeLineplot) {
+		return holds(body, key)
+	}
+	axes, _ := body["channels"].(map[string]any)
+	return slices.ContainsFunc([]string{"y1", "y2", "y3", "y4"}, func(a string) bool {
+		return holds(axes[a], key)
+	})
+}
+
+// holds reports whether v, a decoded JSON value, holds key outside the fields that
+// write a channel.
+func holds(v any, key channel.Key) bool {
+	switch v := v.(type) {
+	case float64:
+		return v == float64(key)
+	case []any:
+		return slices.ContainsFunc(v, func(e any) bool { return holds(e, key) })
+	case map[string]any:
+		for field, e := range v {
+			if field != "command_channel" && holds(e, key) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // allowsOf returns opts.Allows, or a function that accepts nothing when it is nil.
