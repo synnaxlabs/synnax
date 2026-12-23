@@ -60,10 +60,10 @@ ReadStored read_stored(const std::shared_ptr<synnax::Synnax> &client) {
 
 ReadSamples read_samples(const std::shared_ptr<synnax::Synnax> &client) {
     return [client](
-               const std::uint32_t index,
+               const std::uint32_t channel,
                const x::telem::TimeRange bounds,
                const std::shared_ptr<freighter::Canceler> &canceler
-           ) { return spool::read_samples(client->telem, index, bounds, canceler); };
+           ) { return spool::read_samples(client->telem, channel, bounds, canceler); };
 }
 
 std::shared_ptr<::driver::pipeline::WriterFactory> create_writer_factory(

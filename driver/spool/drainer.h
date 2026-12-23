@@ -93,15 +93,16 @@ struct DrainerConfig {
         [](const Losses &, const std::vector<BadSegment> &) {};
 };
 
-/// @brief reads the samples that the Core stores on an index channel within bounds.
+/// @brief reads the times of the samples that the Core stores on a channel within
+/// bounds. The samples of an index channel are times.
 /// @param client the client that reads the samples.
-/// @param index the key of the index channel.
+/// @param channel the key of the channel.
 /// @param bounds the time range to read.
 /// @param canceler ends the read from another thread with x::errors::CANCELLED.
-/// @returns the samples in order, and the error of the read.
+/// @returns the times in order, and the error of the read.
 std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> read_samples(
     const synnax::framer::Client &client,
-    std::uint32_t index,
+    std::uint32_t channel,
     x::telem::TimeRange bounds,
     const std::shared_ptr<freighter::Canceler> &canceler = nullptr
 );
@@ -143,7 +144,7 @@ class Drainer {
         Removed &operator+=(const Removed &other);
     };
     std::thread thread;
-    /// @brief the index of each channel that group_indexes looked up, by key. A
+    /// @brief the index of each channel that find_indexes looked up, by key. A
     /// channel never changes its index. Only the drain thread uses it.
     mutable std::unordered_map<std::uint32_t, std::uint32_t> index_of;
 
@@ -223,8 +224,9 @@ class Drainer {
         std::size_t to
     ) const;
     /// @returns for each frame of frames from from to to, true when the Core stores
-    /// the first time of each group of the frame as a sample of the group's index, as
-    /// for a frame that a live writer sent. It reads each index once.
+    /// a sample at the first time of each group of the frame, as for a frame that a
+    /// live writer sent: on each index of the group, and on each channel of the group
+    /// with no index. It reads each of those channels once.
     [[nodiscard]] std::pair<std::vector<bool>, x::errors::Error> stored_frames(
         const Header &header,
         const Reader &reader,
@@ -243,6 +245,8 @@ class Drainer {
     /// channel whose index the Core does not have.
     /// @returns true if it removed a channel.
     bool prune(Header &header) const;
+    /// @brief looks up the index of each channel of header that index_of does not hold.
+    [[nodiscard]] x::errors::Error find_indexes(const Header &header) const;
     /// @returns the index channels of each time group of header, as
     /// spool::group_indexes gives them, or none when header has no time groups.
     [[nodiscard]] std::pair<std::vector<std::vector<std::uint32_t>>, x::errors::Error>

@@ -6164,6 +6164,68 @@ TEST_F(ForwarderSpoolTest, CountsGroupFramesInsideStoredDataThatTheCoreDoesNotHo
     ASSERT_EQ(forwarder.dropped().total(), 2);
 }
 
+/// @brief it should count as dropped the backlog frames of a time group that it skips
+/// because their times fall inside data that the Core stores, when the group has no
+/// index and the channel that the authority filter kept holds no sample at those times.
+TEST_F(
+    ForwarderSpoolTest,
+    CountsFramesWithNoIndexInsideStoredDataThatTheCoreDoesNotHold
+) {
+    auto header = task_header();
+    header.channels = {2, 1};
+    header.indexes = {0, 0};
+    header.data_types = {x::telem::FLOAT32_T, x::telem::FLOAT32_T};
+    header.time_groups = {{2, 1}};
+    {
+        const auto writer = ASSERT_NIL_P(this->spool->open_writer(header));
+        for (int i = 0; i < 4; i++)
+            ASSERT_NIL(writer->write(timed(static_cast<float>(i)), {2}));
+        ASSERT_NIL(writer->close());
+    }
+    const auto server = std::make_shared<GatedFactory>();
+    // One stored domain from stamp(0) to stamp(3), with samples only at its ends.
+    server->hold({0, 3}, stamp(3));
+    server->allow(1000);
+    const auto stored = server->read_samples();
+    std::atomic<std::uint32_t> read = 0;
+    Forwarder forwarder(
+        server,
+        {.channels = {2, 1}, .time_groups = {{2, 1}}},
+        {.breaker = {.base_interval = x::telem::MILLISECOND},
+         .spool = this->spool,
+         .segment_header = fixed_header(header),
+         .read_samples =
+             [&](const std::uint32_t channel,
+                 const x::telem::TimeRange bounds,
+                 const std::shared_ptr<freighter::Canceler> &canceler) {
+                 read = channel;
+                 return stored(channel, bounds, canceler);
+             },
+         .channel_indexes =
+             [] {
+                 return std::unordered_map<std::uint32_t, std::uint32_t>{
+                     {1, 0},
+                     {2, 0}
+                 };
+             }}
+    );
+    ASSERT_NIL(forwarder.write(timed(4)));
+    // The channel holds no sample of frames 1 and 2, so they are lost, not held.
+    ASSERT_TRUE(this->awaited(
+        [&] { return forwarder.dropped().refused == 2; },
+        "2 refused frames"
+    ));
+    ASSERT_TRUE(
+        this->awaited([&] { return this->spool->segments().empty(); }, "an empty spool")
+    );
+    ASSERT_NIL(forwarder.close());
+    auto values = server->written_values();
+    std::ranges::sort(values);
+    ASSERT_EQ(values, (std::vector<float>{0, 3, 4}));
+    ASSERT_EQ(forwarder.dropped().total(), 2);
+    ASSERT_EQ(read.load(), 1);
+}
+
 /// @brief it should open the live writer with no start when the Core holds the end of
 /// the backlog, such as the frames of a live writer from before a restart, so the open
 /// does not overlap.

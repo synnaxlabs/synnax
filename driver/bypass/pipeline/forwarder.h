@@ -255,11 +255,11 @@ using ReadStored = std::function<
         const std::shared_ptr<freighter::Canceler> &canceler
     )>;
 
-/// @brief reads the samples that the Core stores on the index channel index within
+/// @brief reads the times of the samples that the Core stores on a channel within
 /// bounds, in order. A cancel of canceler ends the read with an error.
 using ReadSamples = std::function<
     std::pair<std::vector<x::telem::Timestamp>, x::errors::Error>(
-        std::uint32_t index,
+        std::uint32_t channel,
         x::telem::TimeRange bounds,
         const std::shared_ptr<freighter::Canceler> &canceler
     )>;
@@ -383,10 +383,10 @@ struct ForwarderConfig {
     /// replay skips and counts the spooled frames in that range with one reopen. Null,
     /// or a failed read, skips one frame per reopen.
     ReadStored read_stored;
-    /// @brief reads the stored samples of an index, so the forwarder skips only the
-    /// spooled frames that the Core stores after the Core refuses a replay as an
-    /// overlap, and drops and counts the frames that it refuses. Null takes an overlap
-    /// at the start of a frame to mean that the Core holds the frame.
+    /// @brief reads the times of the stored samples of a channel, so the forwarder
+    /// skips only the spooled frames that the Core stores after the Core refuses a
+    /// replay as an overlap, and drops and counts the frames that it refuses. Null
+    /// takes an overlap at the start of a frame to mean that the Core holds the frame.
     ReadSamples read_samples;
     /// @brief the index of each channel of the writer. A writer that sends spooled
     /// frames before the frames of the live writer holds the index of each time group
@@ -2260,6 +2260,8 @@ class Forwarder {
         /// @brief the position of the time group whose time holds start, or NO_GROUP
         /// when none does.
         std::uint32_t group = x::telem::NO_GROUP;
+        /// @brief the first channel of the frame in group, or 0 with no group.
+        std::uint32_t channel = 0;
     };
 
     /// @returns the Sent of fr, a frame of a segment with header whose read offset
@@ -2284,6 +2286,13 @@ class Forwarder {
             if (t.group < header.time_groups.size() && !t.series.empty() &&
                 x::telem::Timestamp(t.series.at<std::int64_t>(0)) == *sent.start) {
                 sent.group = t.group;
+                break;
+            }
+        if (sent.group == x::telem::NO_GROUP) return sent;
+        const auto &group = header.time_groups[sent.group];
+        for (const auto channel: *fr.channels)
+            if (std::ranges::find(group, channel) != group.end()) {
+                sent.channel = channel;
                 break;
             }
         return sent;
@@ -2334,17 +2343,17 @@ class Forwarder {
         return this->skip_held(*h.reader, h.sent, h.marked, h.key, h.err);
     }
 
-    /// @returns the index of each frame of sent, a replay of a segment with header: the
-    /// index that holds its start, or the first index of the time group whose time
-    /// holds its start, as the writer of open_spooled stores that time under it. None
-    /// when a frame has no such index.
+    /// @returns the channel to read for each frame of sent, a replay of a segment with
+    /// header: the index that holds its start, or the first index of the time group
+    /// whose time holds its start, or the first channel of the frame in that group when
+    /// the group has no index. None when a frame has no such channel.
     std::optional<std::vector<std::uint32_t>>
-    indexes_of(const spool::Header &header, const std::vector<Sent> &sent) {
-        std::vector<std::uint32_t> indexes(sent.size(), 0);
+    time_channels_of(const spool::Header &header, const std::vector<Sent> &sent) {
+        std::vector<std::uint32_t> channels(sent.size(), 0);
         std::optional<std::vector<std::vector<std::uint32_t>>> groups;
         for (size_t i = 0; i < sent.size(); i++) {
-            indexes[i] = sent[i].index;
-            if (indexes[i] != 0) continue;
+            channels[i] = sent[i].index;
+            if (channels[i] != 0) continue;
             if (sent[i].group == x::telem::NO_GROUP || this->channel_indexes == nullptr)
                 return std::nullopt;
             if (!groups) {
@@ -2358,34 +2367,33 @@ class Forwarder {
                 );
             }
             const auto &group = groups->at(sent[i].group);
-            if (group.empty()) return std::nullopt;
-            indexes[i] = group.front();
+            channels[i] = group.empty() ? sent[i].channel : group.front();
         }
-        return indexes;
+        return channels;
     }
 
     /// @returns for each frame of sent, a replay of a segment with header, true when
-    /// the Core stores a sample of its index at its start. None without read_samples,
-    /// or when a frame has no index or no start. SPILL_UNREAD past the drain deadline
-    /// or when a read fails.
+    /// the Core stores a sample at its start on its channel of time_channels_of. None
+    /// without read_samples, or when a frame has no such channel or no start.
+    /// SPILL_UNREAD past the drain deadline or when a read fails.
     std::pair<std::optional<std::vector<bool>>, x::errors::Error>
     held_samples(const spool::Header &header, const std::vector<Sent> &sent) {
         if (this->read_samples == nullptr || sent.empty())
             return {std::nullopt, x::errors::NIL};
-        const auto indexes = this->indexes_of(header, sent);
-        if (!indexes) return {std::nullopt, x::errors::NIL};
+        const auto channels = this->time_channels_of(header, sent);
+        if (!channels) return {std::nullopt, x::errors::NIL};
         std::map<std::uint32_t, x::telem::TimeRange> bounds;
         for (size_t i = 0; i < sent.size(); i++) {
             const auto &s = sent[i];
             if (!s.start) return {std::nullopt, x::errors::NIL};
             const x::telem::TimeRange at{*s.start, *s.start + x::telem::TimeSpan(1)};
-            const auto [it, added] = bounds.try_emplace(indexes->at(i), at);
+            const auto [it, added] = bounds.try_emplace(channels->at(i), at);
             if (added) continue;
             it->second.start = std::min(it->second.start, at.start);
             it->second.end = std::max(it->second.end, at.end);
         }
         std::vector<bool> held(sent.size(), false);
-        for (const auto &[index, range]: bounds) {
+        for (const auto &[channel, range]: bounds) {
             if (this->expired())
                 return {
                     std::nullopt,
@@ -2402,7 +2410,7 @@ class Forwarder {
                 if (this->closing && this->expired()) canceler->cancel();
                 this->opening = canceler;
             }
-            const auto [samples, err] = this->read_samples(index, range, canceler);
+            const auto [samples, err] = this->read_samples(channel, range, canceler);
             {
                 std::lock_guard lock(this->mu);
                 this->opening = nullptr;
@@ -2421,7 +2429,7 @@ class Forwarder {
             }
             for (size_t i = 0; i < sent.size(); i++) {
                 const auto &start = sent[i].start;
-                if (indexes->at(i) == index && start.has_value())
+                if (channels->at(i) == channel && start.has_value())
                     held[i] = std::ranges::binary_search(samples, start.value());
             }
         }
@@ -2525,7 +2533,7 @@ class Forwarder {
     /// Core stores, moves the read offset past the stored frames at the start, and
     /// drops and counts a refused first frame that the Core does not store. A failed
     /// read, or one past the drain deadline, changes nothing, so the next reopen reads
-    /// again after a backoff. Without read_samples, or for a frame with no index to
+    /// again after a backoff. Without read_samples, or for a frame with no channel to
     /// read, the Core holds a prefix of them and of the marked frames after them, such
     /// as after a lost writer or a Driver restart. A binary search over writer opens
     /// finds the first frame that it does not hold, and the read offset moves before
