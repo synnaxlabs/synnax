@@ -7,8 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package project
+package v4
 
-// MatchGrouped returns a filter for projects in a group when grouped is true, and for
-// projects in no group when grouped is false.
-func MatchGrouped(grouped bool) Filter { return MatchHasGroup(grouped) }
+// WithKey returns a copy of the view with its key set to key.
+func (v View) WithKey(key Key) View {
+	switch variant := v.Variant.(type) {
+	case RangeView:
+		variant.Key = key
+		v.Variant = variant
+	case StatusView:
+		variant.Key = key
+		v.Variant = variant
+	case ChannelView:
+		variant.Key = key
+		v.Variant = variant
+	}
+	return v
+}

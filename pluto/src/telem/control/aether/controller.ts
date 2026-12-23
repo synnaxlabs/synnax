@@ -244,7 +244,7 @@ export class Controller
         .map((c) => [c.key]);
       const writer = await this.openWriter(client, {
         channels: needsControlOf,
-        controlSubject: { key: this.key, name: this.state.name },
+        controlSubject: { key: this.key, name: this.state.name, person: true },
         authorities: this.state.authority,
         ...(timeGroups.length > 0 && { timeGroups, arrivalTimed: true }),
       });

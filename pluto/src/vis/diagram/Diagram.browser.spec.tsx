@@ -31,7 +31,7 @@ import {
   type Ref,
   useState,
 } from "react";
-import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { CSS } from "@/css";
 import { render } from "@/testutil";
@@ -232,18 +232,7 @@ const pressKeys = (code: string, init: KeyboardEventInit = {}): void => {
 };
 
 describe("Diagram", () => {
-  // Canvas.useRegion measures against the lower2d canvas and bails without it.
-  const canvas = document.createElement("div");
-
-  beforeAll(() => {
-    canvas.className = "pluto-canvas--lower2d";
-    document.body.appendChild(canvas);
-  });
-
-  afterAll(() => {
-    canvas.remove();
-    vi.unstubAllGlobals();
-  });
+  afterAll(() => vi.unstubAllGlobals());
 
   describe("controls", () => {
     it("names the fit view button for assistive technology", async () => {

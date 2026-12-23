@@ -26,7 +26,12 @@ Channel struct extends v1.Channel {
     -operations
     -expression
     description string = "" {
-        @doc value "is free text that says what the channel holds."
+        @doc value           "is free text that says what the channel holds."
+        @validate max_length 1024
+    }
+    data_type   telem.DataType {
+        @doc value         "is the data type of samples stored in this channel."
+        @validate required
     }
 
     @retrieve key "Key"

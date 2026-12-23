@@ -23,16 +23,6 @@
     "unused variable 'grouped'",
     "unused variable 'grouped'"
   ],
-  "client/py/synnax/panel/client.py": [
-    "unused variable 'grouped'",
-    "unused variable 'grouped'",
-    "unused variable 'grouped'"
-  ],
-  "client/py/synnax/project/client.py": [
-    "unused variable 'grouped'",
-    "unused variable 'grouped'",
-    "unused variable 'grouped'"
-  ],
   "client/py/synnax/rack/client.py": [
     "unused variable 'grouped'",
     "unused variable 'grouped'",

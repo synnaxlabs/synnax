@@ -14,7 +14,6 @@ import { Project as Base, Synnax } from "@synnaxlabs/pluto";
 import { map } from "@synnaxlabs/x";
 
 import { ContextMenu } from "@/feature/project/ContextMenu";
-import { Group } from "@/platform/group";
 import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
 
@@ -32,7 +31,6 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
     <ContextMenu
       keys={props.selection.ids.map(({ key }) => key)}
       onRename={(record) => rename(toResource(record))}
-      editMenuItems={<Group.CreateFromSelectionItem {...props} />}
     />
   );
 };
@@ -54,13 +52,6 @@ const useOnSelect = (): ((resource: Tree.Resource) => void) => {
 };
 
 const DROPPABLE_TYPES = new Set<resource.Type>([...Base.VISUALIZATION_TYPES, "group"]);
-
-/** Lists the projects that sit in a group. */
-export const GROUP_MEMBER: Group.Member = {
-  type: "project",
-  children: (client, key) =>
-    Tree.createSource(client.projects, { groups: [key] }, toResource),
-};
 
 // Panels are left out: the panel strip lists every one.
 export const LISTED_TYPES = Base.VISUALIZATION_TYPES.filter((type) => type !== "panel");
