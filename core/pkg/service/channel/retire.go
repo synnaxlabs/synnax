@@ -34,22 +34,15 @@ import (
 //   - It has no samples, and it times no channel or is virtual.
 func RetiringIndexes(facts map[Key]IndexFact, stored []cesium.StoredKey) Keys {
 	var (
-		// hold holds each channel with samples, and clocks each one whose samples time
-		// another channel.
-		hold, clocks = make(set.Set[Key], len(stored)), make(set.Set[Key])
+		// hold holds each channel with samples.
+		hold = make(set.Set[Key], len(stored))
 		// times holds each index that times a channel, and live each one that times a
 		// channel with samples.
 		times, live = make(set.Set[Key]), make(set.Set[Key])
 	)
 	for _, s := range stored {
-		if s.Deleted {
-			continue
-		}
-		if s.Size > 0 {
+		if !s.Deleted && s.Size > 0 {
 			hold.Add(Key(s.Key))
-		}
-		if len(s.Users) > 0 {
-			clocks.Add(Key(s.Key))
 		}
 	}
 	for _, f := range facts {
@@ -66,8 +59,6 @@ func RetiringIndexes(facts map[Key]IndexFact, stored []cesium.StoredKey) Keys {
 		switch {
 		case !f.IsIndex:
 			return true
-		case clocks.Contains(key):
-			return false
 		case hold.Contains(key):
 			return !live.Contains(key)
 		}

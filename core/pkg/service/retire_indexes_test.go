@@ -55,6 +55,22 @@ import (
 	"github.com/twmb/franz-go/pkg/kversion"
 )
 
+// openKafka starts a Kafka cluster that lives until the spec ends.
+func openKafka() *kfake.Cluster {
+	GinkgoHelper()
+	// With metrics requests, the client outlives its Close on a loaded host.
+	versions := kversion.Stable()
+	versions.SetMaxKeyVersion(int16(kmsg.GetTelemetrySubscriptions), -1)
+	versions.SetMaxKeyVersion(int16(kmsg.PushTelemetry), -1)
+	broker := MustSucceed(kfake.NewCluster(
+		kfake.NumBrokers(1),
+		kfake.AllowAutoTopicCreation(),
+		kfake.MaxVersions(versions),
+	))
+	DeferCleanup(broker.Close)
+	return broker
+}
+
 // receiveKafka executes the stored Kafka read task with key on l until the spec ends,
 // with a cluster whose topics each hold one record of value.
 func receiveKafka(
@@ -65,18 +81,7 @@ func receiveKafka(
 	value string,
 ) {
 	GinkgoHelper()
-	// With metrics requests, the client outlives its Close on a loaded host.
-	versions := kversion.Stable()
-	versions.SetMaxKeyVersion(int16(kmsg.GetTelemetrySubscriptions), -1)
-	versions.SetMaxKeyVersion(int16(kmsg.PushTelemetry), -1)
-	broker := MustSucceed(kfake.NewCluster(
-		kfake.NumBrokers(
-			1,
-		),
-		kfake.AllowAutoTopicCreation(),
-		kfake.MaxVersions(versions),
-	))
-	DeferCleanup(broker.Close)
+	broker := openKafka()
 	var cfg kafka.ReadConfig
 	Expect(gorp.BindValue(gorp.NewRetrieve[uuid.UUID, *kafka.ReadConfig]().
 		Where(gorp.MatchKeys[uuid.UUID, *kafka.ReadConfig](key)), &cfg).
