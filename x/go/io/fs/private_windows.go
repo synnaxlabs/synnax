@@ -279,8 +279,7 @@ func createMarker(path string) (bool, error) {
 }
 
 // foreignEntry returns the path of a file, folder, or link in the folder at path that
-// an
-// account outside sids owns, or an empty path when there is none. An entry that it
+// an account outside sids owns, or an empty path when there is none. An entry that it
 // cannot read counts as one. It changes nothing: a user could put a link in the place
 // of a folder during a change, and lead it out of the folder.
 func foreignEntry(path string, sids []string) (string, error) {

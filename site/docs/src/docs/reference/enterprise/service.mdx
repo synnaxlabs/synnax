@@ -126,13 +126,16 @@ the access that was given there.
 The service cannot protect a data folder that is on a network share, is the root of a
 drive, such as `D:\`, or is behind a link that another account owns.
 
-The service does not change the owner of the files in the two folders. When it finds one
-that another account owns, it logs a warning with the path. Check the files in the
-folder, and remove each link that you do not know, because the next command follows
-links. Then make the Administrators group the owner in an administrator terminal:
+The service does not change the files in the two folders. When it restricts a folder, it
+logs a warning with the path of the first file in it that another account owns. There
+can be more. Check the files in that folder, and remove each link that you do not know,
+because the next commands follow links. Then, in an administrator terminal, make the
+Administrators group the owner of the files and remove the access that was given on
+them:
 
 ```powershell
 icacls C:\ProgramData\Synnax\data /setowner *S-1-5-32-544 /T
+icacls C:\ProgramData\Synnax\data\* /reset /T
 ```
 
 After the first start, the service keeps access that you give an account on the folder

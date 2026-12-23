@@ -18,7 +18,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/synnax/cmd/cert"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -104,28 +103,28 @@ var _ = Describe("Access to the folders of a service", func() {
 		Entry("for the backups", "backups"),
 	)
 
-	It("Should not follow a certificates link that another account owns", func(
-		ctx SpecContext,
-	) {
-		disk := GinkgoT().TempDir()
-		SetDACL(disk, "D:(A;OICI;FA;;;WD)")
-		certs := filepath.Join(filepath.Dir(config), "certs")
-		LinkDir(ctx, certs, disk)
-		SetOwner(ctx, certs, LocalSID(windows.WinAccountGuestSid))
-		viper.Set(cert.FlagCertsDir, certs)
-		// Each start warns, not only the one that changes the config folder.
-		for range 2 {
-			prepare(ctx, config)
-		}
-		Expect(AllowedSIDs(disk)).To(ContainElement(EveryoneSID))
-		Expect(logs.FilterMessageSnippet("could not restrict access").
-			FilterField(zap.String("path", certs)).Len()).To(Equal(2))
-	})
+	DescribeTable("Should warn at each start about a link that another account owns",
+		func(ctx SpecContext, name string) {
+			disk := GinkgoT().TempDir()
+			SetDACL(disk, "D:(A;OICI;FA;;;WD)")
+			link := filepath.Join(filepath.Dir(config), name)
+			LinkDir(ctx, link, disk)
+			SetOwner(ctx, link, LocalSID(windows.WinAccountGuestSid))
+			for range 2 {
+				prepare(ctx, config)
+			}
+			Expect(AllowedSIDs(disk)).To(ContainElement(EveryoneSID))
+			Expect(logs.FilterMessageSnippet("could not restrict access").
+				FilterField(zap.String("path", link)).Len()).To(Equal(2))
+		},
+		Entry("for the certificates", "certs"),
+		Entry("for the logs", "logs"),
+	)
 
 	It("Should warn about a file that another account owns", func(ctx SpecContext) {
 		SetOwner(ctx, telemetry, LocalSID(windows.WinAccountGuestSid))
 		prepare(ctx, config)
-		warnings := logs.FilterMessageSnippet("another account owns a file or folder")
+		warnings := logs.FilterMessageSnippet("another account owns at least one file")
 		Expect(warnings.Len()).To(Equal(1))
 		Expect(warnings.All()[0].ContextMap()["first"]).
 			To(HaveSuffix(`\data\cesium\0.domain`))
