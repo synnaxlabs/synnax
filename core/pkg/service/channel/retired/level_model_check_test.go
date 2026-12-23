@@ -576,6 +576,17 @@ var _ = Describe("Check: the levels of a program before and after the upgrade", 
 			"authority (200 daq_time 50 'rig.ai 1' 60)\n"+
 				"c_0 -> control.set_authority(value=60, channel=ai_0)",
 			[2]bool{}, [2]bool{}),
+		Entry("a high entry of one data channel", "authority (50 ai_0 200)",
+			[2]bool{}, [2]bool{}),
+		Entry("a low entry of the time, then a call for another channel",
+			"authority (200 daq_time 50)\n"+
+				"c_0 -> control.set_authority(value=150, channel=vent)",
+			[2]bool{}, [2]bool{true, true}),
+		Entry("the time down and a data channel up in one cycle",
+			"authority 200\n"+
+				"c_0 => control.set_authority(value=200, channel=ai_0)\n"+
+				"c_0 -> control.set_authority(value=50, channel=daq_time)",
+			[2]bool{true, true}, [2]bool{}),
 	)
 
 	const sequences = 16
