@@ -241,6 +241,39 @@ var _ = Describe("Host", func() {
 		})
 	})
 
+	Describe("Look", func() {
+		DescribeTable("A live process",
+			func(phase installation.Phase, progress launch.Progress) {
+				reporter := MustSucceed(installation.OpenReporter(
+					installation.ReporterConfig{
+						Dir:     host.StateDir(),
+						Version: "0.64.0",
+					},
+				))
+				state := MustSucceed(installation.ReadState(host.StateDir()))
+				reporter.Close(nil)
+				state.Phase = phase
+				Expect(host.Look()(state)).To(Equal(progress))
+			},
+			Entry("starting", installation.PhaseStarting, launch.ProgressMoves),
+			Entry("running", installation.PhaseRunning, launch.ProgressServes),
+			Entry("stopping", installation.PhaseStopping, launch.ProgressMoves),
+			Entry("stopped", installation.PhaseStopped, launch.ProgressStopped),
+			Entry("failed", installation.PhaseFailed, launch.ProgressStopped),
+		)
+
+		It("Should find a Core that crashed", func() {
+			Expect(host.Look()(&installation.State{
+				Phase:   installation.PhaseStarting,
+				Process: 1 << 30,
+			})).To(Equal(launch.ProgressStopped))
+		})
+
+		It("Should show no progress before the first state", func() {
+			Expect(host.Look()(nil)).To(Equal(launch.ProgressNone))
+		})
+	})
+
 	Describe("Hold", func() {
 		It("Should turn the job off until the hold ends", func(ctx SpecContext) {
 			Expect(host.Install(core)).To(Succeed())

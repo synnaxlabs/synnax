@@ -42,6 +42,18 @@ var _ = Describe("Launch", func() {
 		DeferCleanup(func() { reporter.Close(nil) })
 		return reporter
 	}
+	look := func(state *installation.State) (launch.Progress, error) {
+		switch {
+		case state == nil:
+			return launch.ProgressNone, nil
+		case state.Phase == installation.PhaseRunning:
+			return launch.ProgressServes, nil
+		case state.Phase == installation.PhaseFailed:
+			return launch.ProgressStopped, nil
+		default:
+			return launch.ProgressMoves, nil
+		}
+	}
 	BeforeEach(func() {
 		dir = GinkgoT().TempDir()
 		g = &gate{start: installation.StartTypeAutomatic}
@@ -50,7 +62,7 @@ var _ = Describe("Launch", func() {
 			Dir:      dir,
 			Gate:     g,
 			Start:    func() error { return nil },
-			Look:     launch.ProgressOf,
+			Look:     look,
 			Interval: time.Millisecond,
 			Quiet:    10 * time.Second,
 		}
@@ -214,37 +226,6 @@ var _ = Describe("Launch", func() {
 				HaveSuffix(": the service manager failed"),
 			)))
 		})
-	})
-})
-
-var _ = Describe("ProgressOf", func() {
-	DescribeTable("A live process",
-		func(phase installation.Phase, progress launch.Progress) {
-			dir := GinkgoT().TempDir()
-			reporter := MustSucceed(installation.OpenReporter(
-				installation.ReporterConfig{Dir: dir, Version: "0.64.0"},
-			))
-			state := MustSucceed(installation.ReadState(dir))
-			reporter.Close(nil)
-			state.Phase = phase
-			Expect(launch.ProgressOf(state)).To(Equal(progress))
-		},
-		Entry("starting", installation.PhaseStarting, launch.ProgressMoves),
-		Entry("running", installation.PhaseRunning, launch.ProgressServes),
-		Entry("stopping", installation.PhaseStopping, launch.ProgressMoves),
-		Entry("stopped", installation.PhaseStopped, launch.ProgressStopped),
-		Entry("failed", installation.PhaseFailed, launch.ProgressStopped),
-	)
-
-	It("Should find a Core that crashed", func() {
-		Expect(launch.ProgressOf(&installation.State{
-			Phase:   installation.PhaseStarting,
-			Process: 1 << 30,
-		})).To(Equal(launch.ProgressStopped))
-	})
-
-	It("Should show no progress before the first state", func() {
-		Expect(launch.ProgressOf(nil)).To(Equal(launch.ProgressNone))
 	})
 })
 

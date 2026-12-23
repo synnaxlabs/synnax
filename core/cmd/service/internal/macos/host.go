@@ -264,9 +264,27 @@ func (h Host) running() (bool, error) {
 	return state.Live()
 }
 
-// Look returns launch.ProgressOf, because launchd does not tell how a start goes on.
+// Look returns a function for launch.Config.Look. It reads the progress from the state
+// that the start wrote, because launchd does not tell how a start goes on.
 func (h Host) Look() func(*installation.State) (launch.Progress, error) {
-	return launch.ProgressOf
+	return func(state *installation.State) (launch.Progress, error) {
+		if state == nil {
+			return launch.ProgressNone, nil
+		}
+		live, err := state.Live()
+		switch {
+		case err != nil:
+			return launch.ProgressNone, err
+		case !live,
+			state.Phase == installation.PhaseFailed,
+			state.Phase == installation.PhaseStopped:
+			return launch.ProgressStopped, nil
+		case state.Phase == installation.PhaseRunning:
+			return launch.ProgressServes, nil
+		default:
+			return launch.ProgressMoves, nil
+		}
+	}
 }
 
 // StartType implements launch.Gate. An installed service always starts with the
