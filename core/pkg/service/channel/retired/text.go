@@ -519,13 +519,27 @@ func (c *conversion) names(ctx context.Context, resolver symbol.Resolver) error 
 		}
 		edit, ok := c.edit(st, p)
 		ok = ok && (!st.taken || st.role != roleRead)
+		reads := st.role == roleRead || st.role == roleTimeOf
+		if p.stays(reads) {
+			if reads {
+				c.res.Stays = append(
+					c.res.Stays,
+					Stop{Site: c.at(st), Channel: p.channel},
+				)
+			}
+			if p.channel.Extra == "" {
+				continue
+			}
+			edit, ok = st.ref.Edit(p.channel.Extra, st.scope.Captures)
+			reads = false
+		}
 		switch {
 		case ok:
 			c.changes = append(c.changes, change{
 				edits: []text.Edit{edit},
 				site:  st,
 				plan:  p,
-				reads: st.role == roleRead || st.role == roleTimeOf,
+				reads: reads,
 			})
 		case st.role == roleWrite || p.indirect:
 			c.stop(st, p, p.writes)
@@ -713,7 +727,7 @@ func (s *source) apply(changes []change) string {
 	calls := false
 	for _, ch := range changes {
 		edits = append(edits, ch.edits...)
-		calls = calls || ch.site.role == roleRead
+		calls = calls || ch.reads && ch.site.role == roleRead
 	}
 	out := text.Rewrite(s.src.Text, edits)
 	if s.time != "" || !calls {

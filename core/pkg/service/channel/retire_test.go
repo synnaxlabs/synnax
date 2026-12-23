@@ -67,12 +67,6 @@ var _ = Describe("RetiringIndexes", func() {
 			channel.Keys{index},
 		),
 		Entry(
-			"an index that is the clock of samples whose channel is deleted",
-			facts(stored),
-			[]cesium.StoredKey{{Key: 1, Size: 80, Users: []cesium.ChannelKey{2}}},
-			channel.Keys{index},
-		),
-		Entry(
 			"an index whose user only an unreadable part names",
 			facts(stored, timed),
 			[]cesium.StoredKey{{Key: 1, Size: 80}, {Key: 2, Size: 80}},
@@ -100,6 +94,15 @@ var _ = Describe("RetiringIndexes", func() {
 			"but no index with samples that times no channel",
 			facts(stored, plain),
 			[]cesium.StoredKey{{Key: 1, Size: 80}, {Key: 3, Size: 80}},
+			channel.Keys{},
+		),
+		Entry(
+			"but no index with samples when only storage names a channel on it",
+			facts(stored, plain),
+			[]cesium.StoredKey{
+				{Key: 1, Size: 80, Users: []cesium.ChannelKey{2, 3}},
+				{Key: 3, Size: 80},
+			},
 			channel.Keys{},
 		),
 		Entry(
@@ -352,6 +355,21 @@ var _ = Describe("RetireIndexes", func() {
 		Entry("the reserved name", "time", "time_2", false),
 		Entry("a name that a stopped program uses", "daq_time", "daq_time_2", true),
 	)
+
+	It("Should give an index that stays FreeName when a program must not find it", func(
+		ctx SpecContext,
+	) {
+		Expect(inTx(ctx, func(w channel.Writer) error {
+			Expect(
+				MustSucceed(w.FreeName(ctx, index.Key())),
+			).To(Equal(index.Name + "_2"))
+			return w.RetireIndexes(ctx, nil, nil, nil, set.New(index.Key()))
+		})).To(Succeed())
+		var got channel.Channel
+		Expect(svc.NewRetrieve().Where(channel.MatchKeys(index.Key())).Entry(&got).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(got.Name).To(Equal(index.Name + "_2"))
+	})
 
 	It("Should take the channels out of the count of the channel limit", func(
 		ctx SpecContext,

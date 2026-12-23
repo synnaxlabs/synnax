@@ -46,23 +46,24 @@ type storedProgram struct {
 	store func(context.Context, retired.Result) error
 }
 
-// programs returns each Arc and calculation that uses an index of retiring, with the
-// indexes that any of them uses. A text can name an index that no list of its record
-// holds yet, so programs looks for the names in the texts. A program that sets a level
-// also uses the index of each data channel that it holds (retired.Held).
+// programs returns each Arc and calculation that uses an index of retiring or p.stays,
+// with the indexes that any of them uses. A text can name an index that no list of its
+// record holds yet, so programs looks for the names in the texts. A program that sets a
+// level also uses the index of each data channel that it holds (retired.Held).
 func (p *retirePass) programs(
 	ctx context.Context,
 	retiring channel.Keys,
 ) ([]storedProgram, set.Set[channel.Key], error) {
+	using := slices.Concat(retiring, p.stays.Slice())
 	var indexes []channel.Channel
 	if err := p.channels.NewRetrieve().
-		Where(channel.MatchKeys(retiring...)).
+		Where(channel.MatchKeys(using...)).
 		Entries(&indexes).
 		Exec(ctx, p.tx); err != nil {
 		return nil, nil, err
 	}
 	timing := make(map[channel.Key]channel.Keys)
-	for _, index := range retiring {
+	for _, index := range using {
 		for _, user := range p.users[index] {
 			timing[user] = append(timing[user], index)
 		}
@@ -191,24 +192,34 @@ func (p *retirePass) convert(
 		if err != nil {
 			return nil, nil, err
 		}
-		name, err := p.channels.NewWriter(p.tx).ExtraName(ctx, key)
-		if err != nil {
-			return nil, nil, err
+		if ch.Stays = p.stays.Contains(key); !ch.Stays {
+			name, err := p.channels.NewWriter(p.tx).ExtraName(ctx, key)
+			if err != nil {
+				return nil, nil, err
+			}
+			ch.Extra = sibling(ch.Path, name)
 		}
-		last := strings.LastIndexByte(ch.Path, channel.PathSeparator)
-		ch.Extra = ch.Path[:last+1] + name
 		facts.Channels[key] = ch
 	}
 	results, err := convertAll(ctx, programs, facts)
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, res := range results {
-		for _, s := range res.Stops {
-			p.gone.Add(s.Channel.Key)
+	moved, err := p.leaveNames(ctx, results, facts)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Each program must follow a channel that stays to its new name.
+	if moved {
+		if results, err = convertAll(ctx, programs, facts); err != nil {
+			return nil, nil, err
 		}
+	}
+	for _, res := range results {
 		for _, ch := range res.Extra {
-			needed = append(needed, ch.Key)
+			if !ch.Stays {
+				needed = append(needed, ch.Key)
+			}
 		}
 	}
 	return needed.Unique(), func(ctx context.Context) error {
@@ -219,6 +230,38 @@ func (p *retirePass) convert(
 		}
 		return nil
 	}, nil
+}
+
+// leaveNames adds the channel of each stop of results to p.gone. It gives each of them
+// that stays a new name in facts, and reports whether there is one.
+func (p *retirePass) leaveNames(
+	ctx context.Context,
+	results []retired.Result,
+	facts retired.Facts,
+) (moved bool, err error) {
+	for _, res := range results {
+		for _, s := range res.Stops {
+			p.gone.Add(s.Channel.Key)
+		}
+	}
+	for key, ch := range facts.Channels {
+		if !ch.Stays || !p.gone.Contains(key) {
+			continue
+		}
+		name, err := p.channels.NewWriter(p.tx).FreeName(ctx, key)
+		if err != nil {
+			return false, err
+		}
+		ch.Extra = sibling(ch.Path, name)
+		facts.Channels[key] = ch
+		moved = true
+	}
+	return moved, nil
+}
+
+// sibling returns the path of name in the folder of the channel at path.
+func sibling(path, name string) string {
+	return path[:strings.LastIndexByte(path, channel.PathSeparator)+1] + name
 }
 
 // convertAll returns what retired.Convert makes of each of programs under facts.
@@ -249,8 +292,11 @@ func (p *retirePass) storeProgram(
 	if res.Parsed {
 		to := make(map[channel.Key]channel.Key, len(res.Extra))
 		for _, ch := range res.Extra {
-			to[ch.Key] = p.extra[ch.Key]
+			if !ch.Stays {
+				to[ch.Key] = p.extra[ch.Key]
+			}
 		}
+		facts.Ambient = prog.ambient
 		res.Program = retired.Retarget(res.Program, facts, to)
 		if !reflect.DeepEqual(res.Program, prog.Program) {
 			if err := prog.store(ctx, res); err != nil {
@@ -341,8 +387,13 @@ func (p *retirePass) reportProgram(
 		variant, message = status.VariantWarning, "Failed to read the text"
 	case len(res.Stops) > 0:
 		variant, message = status.VariantError, "Stopped until you change the text"
+		if res.Program.Graph != nil {
+			message = "Stopped until you change the Arc"
+		}
 	case len(res.Limits) > 0:
 		variant, message = status.VariantWarning, "Check a control authority"
+	case len(res.Stays) > 0 || lo.SomeBy(res.Reads, retired.Read.Apart):
+		variant, message = status.VariantWarning, "Check a time channel"
 	}
 	return p.statuses.NewWriter(p.tx).Set(ctx, &status.Status[any]{
 		Name:        name,
