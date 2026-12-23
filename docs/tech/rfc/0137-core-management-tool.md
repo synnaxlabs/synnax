@@ -115,8 +115,10 @@ stops the Core. Nothing on the frame path touches it.
   counts twice. Each entry holds a name and when it started. For a writer, that is when
   it opened. For a task, it is when the Core first saw the task running, because the
   Driver sets the time of a status again on each later one, such as a warning. A task
-  also holds whether it starts again by itself, from its stored **Auto start**. A type
-  with no such setting, such as a scan, always does.
+  also holds whether it starts again by itself, from its stored **Auto start**. It says
+  no when the config has no such setting: a wrong "starts again" would leave a recording
+  off with nobody told. The scans of a Driver have no such setting, and they are
+  internal, so they are not in the list.
 - **Shape**: The three shapes are declared in Oracle, which generates the Go types and
   the TypeScript parsers. They need no migration: each start writes a full file, and a
   reader ignores a field it does not know.

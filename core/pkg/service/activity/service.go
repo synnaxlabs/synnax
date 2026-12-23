@@ -239,8 +239,8 @@ func (s *Service) retrieve(
 		if t.Internal || !running.Contains(t.ResourceID()) {
 			continue
 		}
-		// A type with no Auto start setting, such as a scan, starts with its Driver.
-		cfg := task.StartConfig{AutoStart: true}
+		// Without the setting, nothing shows that the task starts again by itself.
+		var cfg task.StartConfig
 		if err := t.Config.Unmarshal(&cfg); err != nil {
 			return nil, err
 		}

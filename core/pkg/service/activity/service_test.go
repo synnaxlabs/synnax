@@ -246,9 +246,9 @@ var _ = Describe("Service", func() {
 			Expect(current(ctx)).To(BeEmpty())
 		})
 
-		It("Should say that a task with no Auto start setting starts again", func(
-			ctx SpecContext,
-		) {
+		// noSetting creates a running task of a type with no Auto start setting.
+		noSetting := func(ctx SpecContext) task.Task {
+			GinkgoHelper()
 			r := rack.Rack{Name: "Driver"}
 			t := task.Task{Type: "rack_status", Name: "Heartbeat"}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -259,7 +259,26 @@ var _ = Describe("Service", func() {
 				return svc.Task.NewWriter(tx).Create(ctx, &t)
 			})).To(Succeed())
 			setRunning(ctx, t, true)
+			return t
+		}
+
+		It("Should not promise a new start of a task with no such setting", func(
+			ctx SpecContext,
+		) {
+			noSetting(ctx)
+			Expect(current(ctx)).To(HaveExactElements(taskNamed("Heartbeat", epoch)))
+		})
+
+		It("Should keep a task with no stored config beside the others", func(
+			ctx SpecContext,
+		) {
+			t := noSetting(ctx)
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.RackTask.Status.Delete(ctx, tx, t.Key)
+			})).To(Succeed())
+			setAutoStart(ctx, createTask(ctx, "Pump", false, true), true)
 			Expect(current(ctx)).To(HaveExactElements(
+				taskNamed("Heartbeat", epoch),
 				HaveField("Variant.AutoStart", BeTrue()),
 			))
 		})

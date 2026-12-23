@@ -429,8 +429,8 @@ type ActivityVariant interface {
 // TaskActivity is a running task.
 type TaskActivity struct {
 	BaseActivity
-	// AutoStart is whether the task starts again by itself when its Driver starts. A
-	// type with no such setting, such as a scan, always does.
+	// AutoStart is whether the task starts again by itself when its Driver starts. It
+	// is false when the config of the task has no such setting.
 	AutoStart bool `json:"auto_start" msgpack:"auto_start"`
 }
 

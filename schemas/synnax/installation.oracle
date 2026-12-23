@@ -95,8 +95,8 @@ Activity union on type extends BaseActivity {
     task {
         auto_start bool {
             @doc value """
-                is whether the task starts again by itself when its Driver starts. A
-                type with no such setting, such as a scan, always does.
+                is whether the task starts again by itself when its Driver starts. It is
+                false when the config of the task has no such setting.
             """
         }
 
