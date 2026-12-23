@@ -163,6 +163,7 @@ def ended(timeline: list[Event], agents: list[str], can: Authority) -> bool:
         for e in _comments(timeline)
         if _time(e["created_at"]) >= max(done)
         and e.get("user")
+        and _login(e) not in agents
         and e.get("author_association") != "NONE"
     )
 

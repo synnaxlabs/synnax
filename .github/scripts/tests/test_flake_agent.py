@@ -286,6 +286,18 @@ class TestEnded:
         ]
         assert ended(timeline, AGENTS, can)
 
+    def test_should_not_clear_for_an_agent_with_write_access(self) -> None:
+        timeline = [
+            comment(
+                body,
+                ago=timedelta(days=days),
+                login="writer",
+                association="MEMBER",
+            )
+            for body, days in [(DONE, 2), ("I found no cause.", 1)]
+        ]
+        assert ended(timeline, [*AGENTS, "writer"], can)
+
     def test_should_not_clear_for_an_earlier_comment(self) -> None:
         timeline = [
             comment(
