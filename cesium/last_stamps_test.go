@@ -169,6 +169,19 @@ var _ = Describe("LastStamps", func() {
 		Expect(last(ctx, d1, d2)).To(Equal(stamps{d2: 14 * telem.SecondTS}))
 	})
 
+	It("Should return the time of the newest sample after new samples take the place "+
+		"of deleted ones", func(ctx SpecContext) {
+		store(ctx, []telem.TimeStamp{10, 11, 12, 13, 14}, d1)
+		Expect(db.DeleteTimeRange(
+			ctx, []cesium.ChannelKey{d1}, nil, telem.NewRangeSeconds(12, 20),
+		)).To(Succeed())
+		store(ctx, []telem.TimeStamp{12, 13}, d1)
+		Expect(newest(ctx, d1)).To(Equal(13 * telem.SecondTS))
+		Expect(last(ctx, d1)).To(Equal(stamps{d1: 13 * telem.SecondTS}))
+		reopen(ctx)
+		Expect(last(ctx, d1)).To(Equal(stamps{d1: 13 * telem.SecondTS}))
+	})
+
 	It("Should return the time of the newest sample on any of the clocks of a key",
 		func(ctx SpecContext) {
 			first := store(ctx, []telem.TimeStamp{30, 31}, d1, d2)

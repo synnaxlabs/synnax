@@ -17,18 +17,18 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// LastStamps returns the time of the newest stored sample of each of keys. A key with
-// no sample, or with no channel, is not in the map, and neither is a key of which a
-// part that it cannot read may hold samples. Such a part goes to the error handler. It
-// reads the times from the records alone, in one pass for all of keys, so one call for
-// many keys costs far less than a read for each. It returns ErrDBClosed after Close,
-// and the error of ctx when ctx ends first.
+// LastStamps returns the time of the newest stored sample of each of keys. It reads the
+// times from the records alone, in one pass for all of keys, and reads no sample. A key
+// with no sample or no channel is not in the map. A part that it cannot read goes to
+// the error handler, and each key that the part can hold samples of stays out of the
+// map. While the recovery entry of Open is pending, it returns the cause. It returns
+// ErrDBClosed after Close, and the error of ctx when ctx ends first.
 func (db *DB) LastStamps(
 	ctx context.Context,
 	keys []ChannelKey,
 ) (map[ChannelKey]telem.TimeStamp, error) {
 	db.guard.check()
-	if err := db.checkRange(ctx, telem.TimeRange{}); err != nil {
+	if err := db.waitForRange(ctx, telem.TimeRange{}); err != nil {
 		return nil, err
 	}
 	keys = slices.Clone(keys)

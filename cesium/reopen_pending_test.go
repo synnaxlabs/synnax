@@ -507,6 +507,13 @@ var _ = Describe("Pending pointer log recovery", func() {
 		Expect(db.Clocks(ctx, keys, tr)).Error().To(MatchError(cesium.ErrDBClosed))
 	}, SpecTimeout(10*time.Second))
 
+	It("refuses to find the newest stamps", func(ctx SpecContext) {
+		db := MustSucceed(cesium.Open(ctx, "db", opts...))
+		Eventually(notices).Should(Receive(MatchError(syscall.ENOSPC)))
+		Expect(db.LastStamps(ctx, keys)).Error().To(MatchError(syscall.ENOSPC))
+		Expect(db.Close(ctx)).To(Succeed())
+	}, SpecTimeout(10*time.Second))
+
 	It("refuses to find and to copy the unused stamps of a clock", func(
 		ctx SpecContext,
 	) {
