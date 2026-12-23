@@ -307,8 +307,8 @@ var _ = Describe("Check: the last sample of a channel of several data types", fu
 				int64(n),
 			))
 			var (
-				stamps []telem.TimeStamp
-				values []float64
+				stamps = make([]telem.TimeStamp, 0, next)
+				values = make([]float64, 0, next)
 			)
 			for _, p := range parts {
 				Expect(p.Data.DataType).To(Equal(telem.Float64T))
