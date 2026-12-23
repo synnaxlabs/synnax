@@ -194,20 +194,20 @@ var _ = Describe("Writes on a full disk", func() {
 		first := open(ctx, "first", 200, true)
 		second := open(ctx, "second", 100, true)
 		Expect(write(first, 10)).To(BeTrue())
-		Expect(first32(streamed(ctx))).To(Equal([]int64{10, 10}))
+		Expect(dataValues(streamed(ctx))).To(Equal([]int64{10, 10}))
 		db.setFull(true)
 		Expect(write(first, 11)).To(BeTrue())
-		Expect(first32(streamed(ctx))).To(Equal([]int64{11, 11}))
+		Expect(dataValues(streamed(ctx))).To(Equal([]int64{11, 11}))
 		Expect(second.SetAuthority(writer.Config{
 			Authorities: []control.Authority{250},
 		})).To(Succeed())
 		Expect(write(first, 12)).To(BeFalse())
 		Expect(write(second, 12)).To(BeTrue())
-		Expect(first32(streamed(ctx))).To(Equal([]int64{12, 12}))
+		Expect(dataValues(streamed(ctx))).To(Equal([]int64{12, 12}))
 		db.setFull(false)
 		Expect(write(first, 13)).To(BeFalse())
 		Expect(write(second, 13)).To(BeTrue())
-		Expect(first32(streamed(ctx))).To(Equal([]int64{13, 13}))
+		Expect(dataValues(streamed(ctx))).To(Equal([]int64{13, 13}))
 		Expect(stored(ctx)).To(Equal([]int64{10, 13}))
 	})
 
@@ -216,11 +216,11 @@ var _ = Describe("Writes on a full disk", func() {
 		db.setFull(true)
 		w := open(ctx, "late", 200, true)
 		Expect(write(w, 10)).To(BeTrue())
-		Expect(first32(streamed(ctx))).To(Equal([]int64{10, 10}))
+		Expect(dataValues(streamed(ctx))).To(Equal([]int64{10, 10}))
 		Expect(stored(ctx)).To(BeEmpty())
 		db.setFull(false)
 		Expect(write(w, 11)).To(BeTrue())
-		Expect(first32(streamed(ctx))).To(Equal([]int64{11, 11}))
+		Expect(dataValues(streamed(ctx))).To(Equal([]int64{11, 11}))
 		Expect(stored(ctx)).To(Equal([]int64{11}))
 	})
 
@@ -360,5 +360,5 @@ var _ = Describe("Writes on a full disk", func() {
 	)
 })
 
-// first32 returns the values of a streamed frame without its alignments.
-func first32(values []int64, _ []telem.Alignment) []int64 { return values }
+// dataValues returns the values of a streamed frame without its alignments.
+func dataValues(values []int64, _ []telem.Alignment) []int64 { return values }
