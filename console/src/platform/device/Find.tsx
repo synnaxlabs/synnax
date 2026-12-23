@@ -265,42 +265,6 @@ const RackCard = ({
   );
 };
 
-interface EmptyArgs {
-  name: string;
-  /** The rack that the view lists, when it lists only one. */
-  scope: rack.Rack | undefined;
-  /** Whether some Driver runs. */
-  running: boolean;
-  unreachable: boolean;
-}
-
-/** Says why no Driver in the view looks for the hardware. */
-const emptyReason = ({
-  name,
-  scope,
-  running,
-  unreachable,
-}: EmptyArgs): Required<Rack.BlockedReason> => {
-  const off = `${name} is off when the Driver configuration disables it, or when the Driver's computer cannot run it. See the checks below.`;
-  if (scope != null)
-    return {
-      message: `${scope.name} does not have ${name} enabled`,
-      description: off,
-    };
-  // Whether a Driver runs is unknown, but the integrations of each rack still hold.
-  if (unreachable)
-    return { message: `No Driver has ${name} enabled`, description: off };
-  if (running)
-    return {
-      message: `Your Driver is running, but ${name} is off`,
-      description: off,
-    };
-  return {
-    message: "No Driver is running",
-    description: "Start the Synnax Driver on the computer the hardware connects to.",
-  };
-};
-
 interface ChecksProps {
   checks: string[];
   open: boolean;
@@ -346,10 +310,8 @@ const View = ({
 }: ViewProps): ReactElement => {
   const { key, name, title, icon, scanType, checks, location } = hardware;
   const allRacks = PRack.useResultMultiple({}).data;
-  const scope = allRacks?.find((r) => r.key === rackKey);
-  const running = allRacks?.some(Rack.isReady) === true;
   const unreachable = Synnax.useUnreachable();
-  const empty = emptyReason({ name, scope, running, unreachable });
+  const off = Rack.getOffReason(allRacks ?? [], { name, rack: rackKey, unreachable });
   const racks = allRacks?.filter(
     (r) => r.integrations.includes(key) && (rackKey == null || r.key === rackKey),
   );
@@ -397,10 +359,10 @@ const View = ({
             >
               <Icon.Tile>{icon}</Icon.Tile>
               <Text.Text level="p" weight={500} color={11}>
-                {empty.message}
+                {off.message}
               </Text.Text>
               <Text.Text level="small" color={9}>
-                {empty.description}
+                {off.description}
               </Text.Text>
             </Flex.Box>
           </Pane.Pane>

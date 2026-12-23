@@ -244,3 +244,28 @@ describe("getBlockedReason", () => {
     });
   });
 });
+
+describe("getOffReason", () => {
+  const messageOf = (running: boolean, args: Partial<Rack.OffReasonArgs> = {}) =>
+    Rack.getOffReason([createRack(1, [], running)], { name: "OPC UA", ...args })
+      .message;
+
+  it("should say whether a Driver runs while the Core answers", () => {
+    expect(messageOf(true)).toBe("Your Driver is running, but OPC UA is off");
+    expect(messageOf(false)).toBe("No Driver is running");
+  });
+
+  it("should not say whether a Driver runs while the Core is out of reach", () => {
+    for (const running of [true, false])
+      expect(messageOf(running, { unreachable: true })).toBe(
+        "No Driver has OPC UA enabled",
+      );
+  });
+
+  it("should name the rack that lacks the integration, even in an outage", () => {
+    for (const unreachable of [true, false])
+      expect(messageOf(true, { rack: 1, unreachable })).toBe(
+        "Rack 1 does not have OPC UA enabled",
+      );
+  });
+});

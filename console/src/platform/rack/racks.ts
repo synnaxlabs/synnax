@@ -125,6 +125,27 @@ export const getBlockedReason = (
   return null;
 };
 
+export interface OffReasonArgs extends Omit<BlockedReasonArgs, "integration"> {}
+
+/** Returns why an integration is off, for one that the racks in question do not list. */
+export const getOffReason = (
+  racks: rack.Payload[],
+  { name, rack: key, unreachable = false }: OffReasonArgs,
+): Required<BlockedReason> => {
+  const description = `${name} is off when the Driver configuration disables it, or when the Driver's computer cannot run it. See the checks below.`;
+  const scope = racks.find((r) => r.key === key);
+  if (scope != null)
+    return { message: `${scope.name} does not have ${name} enabled`, description };
+  // Whether a Driver runs is unknown, but the integrations of each rack still hold.
+  if (unreachable) return { message: `No Driver has ${name} enabled`, description };
+  if (racks.some(isReady))
+    return { message: `Your Driver is running, but ${name} is off`, description };
+  return {
+    message: "No Driver is running",
+    description: "Start the Synnax Driver on the computer the hardware connects to.",
+  };
+};
+
 export interface UseBlockedReasonArgs extends Omit<
   BlockedReasonArgs,
   "rack" | "unreachable"
