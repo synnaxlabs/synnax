@@ -43,6 +43,7 @@ cc_library(
         "//x/cpp/errors",
         "//x/cpp/fs:file",
         "//x/cpp/json",
+        "//x/cpp/strings",
         "//x/cpp/telem",
         "//x/cpp/uuid",
         "@abseil-cpp//absl/log",
