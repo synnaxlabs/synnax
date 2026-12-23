@@ -141,7 +141,7 @@ describe("Device.createStatusTreeItem", () => {
 
     const findDotColor = async (unmonitored?: boolean): Promise<string> => {
       const dev = await createTestDevice(client);
-      const item = Device.createStatusTreeItem({
+      const Item = Device.createStatusTreeItem({
         typeName: "Device",
         icon: <Icon.Device />,
         resourceID: ni.device.resourceID,
@@ -150,9 +150,9 @@ describe("Device.createStatusTreeItem", () => {
         location: { value: () => "" },
         unmonitored,
       });
-      const Content = (props: Tree.ContentProps) => (
+      const UnreachableItem = (props: Tree.ItemProps) => (
         <Synnax.TestProvider client={client} status={UNREACHABLE_STATUS}>
-          <item.Content {...props} />
+          <Item {...props} />
         </Synnax.TestProvider>
       );
       await renderLiveTree({
@@ -166,7 +166,7 @@ describe("Device.createStatusTreeItem", () => {
               Tree.toResource("ni_device"),
             ),
           ]),
-          ni_device: { ...item, Content },
+          ni_device: Object.assign(UnreachableItem, Item),
         },
       });
       const dot = Array.from((await findTreeRow(dev.name)).querySelectorAll("svg")).at(
