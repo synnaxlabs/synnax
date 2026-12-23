@@ -441,6 +441,16 @@ TEST(RequestConfigTest, RefusesUnknownMethod) {
     );
 }
 
+/// @brief it should refuse a parameter of a location that the Driver does not know,
+/// instead of leaving it out of the request.
+TEST(RequestConfigTest, RefusesUnknownLocation) {
+    const auto p = parameter("c", "cookie", "1");
+    EXPECT_EQ(
+        refusal(message("GET", "/a", {p})).data(),
+        "endpoint GET /a: parameter c has an unknown location cookie"
+    );
+}
+
 /// @brief it should take the same name in two locations.
 TEST(RequestConfigTest, AllowsSameNameInTwoLocations) {
     const auto header = parameter(

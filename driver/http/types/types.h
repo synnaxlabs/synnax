@@ -216,7 +216,8 @@ struct MessageRequest {
 /// @returns CONFIGURATION_ERROR when msg has no HTTP request, which names msg. Returns
 /// CONFIGURATION_ERROR that names the endpoint as endpoint_name does, with the path
 /// that each path parameter with a value or a default fills, when the method is
-/// unknown, and when a path parameter has no value or an empty one.
+/// unknown, when a parameter has an unknown location, and when a path parameter has no
+/// value or an empty one.
 [[nodiscard]] std::pair<MessageRequest, x::errors::Error> request_config(
     const synnax::icd::Message &msg,
     const std::vector<synnax::icd::WriteBinding> &bindings

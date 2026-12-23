@@ -122,9 +122,17 @@ std::pair<MessageRequest, x::errors::Error> request_config(
     const auto [method, method_err] = parse_method(http.method);
     if (method_err) return refuse(name, method_err.data());
     // The Core refuses every other problem of the parameters at save. A path parameter
-    // with no value is refused here too, as it would send the request to another path.
+    // with no value is refused here too, as it would send the request to another path,
+    // and so is a location that the Driver does not know, which it would leave out.
     for (const auto &p: http.parameters) {
-        if (p.location != synnax::icd::HTTP_PARAMETER_LOCATION_PATH) continue;
+        if (p.location == synnax::icd::HTTP_PARAMETER_LOCATION_HEADER ||
+            p.location == synnax::icd::HTTP_PARAMETER_LOCATION_QUERY)
+            continue;
+        if (p.location != synnax::icd::HTTP_PARAMETER_LOCATION_PATH)
+            return refuse(
+                name,
+                "parameter " + p.name + " has an unknown location " + p.location
+            );
         const auto value = segments.find(p.name);
         if (value == segments.end())
             return refuse(name, "parameter " + p.name + " needs a value");
