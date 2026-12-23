@@ -23,7 +23,7 @@
 }
 
 /* With no number, the label takes its place. */
-.pluto-value-preview__label--empty {
+.pluto-value-preview__label--alone {
     right: auto;
     left: 2.667rem;
 }

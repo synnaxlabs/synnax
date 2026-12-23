@@ -9,14 +9,44 @@
 
 import { NotFoundError, type Synnax as Client } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
+import { Canvas } from "@synnaxlabs/pluto";
+import { aether, canvas } from "@synnaxlabs/pluto/ether";
 import type { record } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import type { FC } from "react";
+import type { ComponentType, FC } from "react";
 import { describe, expect, it, vi } from "vitest";
+import * as z from "zod";
 
 import { findModalButton, renderResourceMenu } from "@/platform/tree/testutil";
 import type { ContextMenuProps } from "@/platform/vis/ContextMenu";
+
+const pointerStateZ = z.looseObject({});
+
+class PointerStub extends aether.Leaf<typeof pointerStateZ> {
+  static readonly TYPE = canvas.Pointer.TYPE;
+  override schema = pointerStateZ;
+}
+
+/** The Aether component that {@link inPointer} mounts. */
+export const POINTER_REGISTRY: aether.ComponentRegistry = {
+  [PointerStub.TYPE]: PointerStub,
+};
+
+const BODY = { current: document.body };
+
+/**
+ * Puts a component in a pointer scope that covers the page. A visualization measures
+ * itself from the canvas that holds it, and most specs have none.
+ */
+export const inPointer = (Component: ComponentType): ComponentType => {
+  const InPointer = () => (
+    <Canvas.Pointer container={BODY}>
+      <Component />
+    </Canvas.Pointer>
+  );
+  return InPointer;
+};
 
 export interface DescribeContextMenuParams<R extends record.KeyedNamed<string>> {
   /** The namespace of the menu, which names the suite, such as "LinePlot". */

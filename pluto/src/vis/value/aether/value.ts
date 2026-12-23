@@ -46,6 +46,10 @@ const MAX_TEXT_INSET = 5;
 
 const NOOP_COLOR_SOURCE_TYPE = telem.noopColorSourceSpec.type;
 
+const missingZ = z.enum(["samples", "numbers"]);
+
+export type Missing = z.infer<typeof missingZ>;
+
 const valueState = staleness.stateZ.extend({
   ...fade.stateZ.shape,
   // stalenessColor is the text color while the value is stale. Absent, the text keeps
@@ -91,8 +95,9 @@ const valueState = staleness.stateZ.extend({
   sparkline: sparkline.stateZ.optional(),
   // groupWidth is the width that a group asks its host for.
   groupWidth: z.number().optional(),
-  // empty reports that the read of the sparkline ended and found no samples.
-  empty: z.boolean().default(false),
+  // missing reports why the sparkline has no line after its read: the channel has no
+  // samples, or it has only NaN.
+  missing: missingZ.optional(),
 });
 
 type GroupState = NonNullable<z.infer<typeof valueState>["group"]>;
@@ -164,7 +169,7 @@ interface Layout extends render.BoxedLayout {
   width: number;
   groupWidth?: number;
   /** True when the sparkline has no samples to draw. */
-  empty: boolean;
+  missing?: Missing;
 }
 
 // nextWidth returns the width that a value needs to hold required. It grows at once and
@@ -285,6 +290,11 @@ export class Value
 
   get box(): box.Box {
     return this.state.box;
+  }
+
+  private get missing(): Missing | undefined {
+    if (!this.internal.sparkline?.empty) return undefined;
+    return this.state.received ? "numbers" : "samples";
   }
 
   private get fontHeight(): number {
@@ -472,7 +482,7 @@ export class Value
       sparkline: plot ?? null,
       width,
       groupWidth: group?.groupWidth,
-      empty: this.internal.sparkline?.empty ?? false,
+      missing: this.missing,
     };
   }
 
@@ -553,14 +563,14 @@ export class Value
   afterDraw(layout: Layout | null): void {
     if (layout == null) return;
     if (this.internal.fade.easing) this.internal.requestRender("tool");
-    const { width, groupWidth, empty } = layout;
+    const { width, groupWidth, missing } = layout;
     const { state } = this;
     if (
       width === state.width &&
       groupWidth === state.groupWidth &&
-      empty === state.empty
+      missing === state.missing
     )
       return;
-    this.setState((p) => ({ ...p, width, groupWidth, empty }));
+    this.setState((p) => ({ ...p, width, groupWidth, missing }));
   }
 }

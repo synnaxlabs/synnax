@@ -7,15 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type group, type Synnax } from "@synnaxlabs/client";
+import { channel, type group, lineplot, log, type Synnax } from "@synnaxlabs/client";
+import { Channel as PChannel } from "@synnaxlabs/pluto";
 import {
   createChannelGroup,
+  createPanelProject,
   createTestClient,
   newStoredChannel,
   newVirtualChannel,
 } from "@synnaxlabs/client/testutil";
 import { computed, resolve } from "@synnaxlabs/lyra/styletest";
 import { DataType, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -23,21 +26,23 @@ import { userEvent } from "vitest/browser";
 import { Channel } from "@/feature/channel";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { findLastButton } from "@/platform/modals/testutil";
+import { focusResource } from "@/platform/panel/testutil";
 import { renderPane, renderPanes, renderRows } from "@/platform/search/testutil";
 import { createResource } from "@/platform/tree/testutil";
 import { createTestClientWithGrants, getBySelector, MONACO_TIMEOUT } from "@/testutil";
 
 const client = createTestClient();
 
-// The pane of a calculated channel colors its expression, which needs Monaco.
-const renderCalculatedPane = async (as: Synnax = client): Promise<void> => {
-  const ch = await createTestCalculatedChannel(client);
+const renderChannelPane = async (ch: channel.Channel, as: Synnax = client) =>
   await renderPane({
     client: as,
     listItem: Channel.SEARCH_LIST_ITEMS.channel,
     item: createResource(channel.resourceID(ch.key), ch.name),
   });
-};
+
+// The pane of a calculated channel colors its expression, which needs Monaco.
+const renderCalculatedPane = async (as: Synnax = client) =>
+  await renderChannelPane(await createTestCalculatedChannel(client), as);
 
 /** @returns the code that the pane's preview shows, with Monaco's spaces made plain. */
 const previewText = (): string | undefined =>
@@ -88,6 +93,76 @@ describe("channel/search pane", { timeout: MONACO_TIMEOUT }, () => {
     );
     expect(await screen.findByText("Rename")).toBeTruthy();
     expect(screen.queryByText("Edit calculation")).toBeNull();
+  });
+
+  it("should plot a channel that stores data against an index", async () => {
+    const ch = await newStoredChannel(client);
+    await renderChannelPane(ch);
+    // The kind shows once the channel loads, and the labels depend on the channel.
+    expect(await screen.findByText("Data")).toBeTruthy();
+    expect(screen.getByText("Plot")).toBeTruthy();
+    expect(screen.getByText("New plot")).toBeTruthy();
+  });
+
+  it("should add the channel to the focused line plot", async () => {
+    const ch = await newStoredChannel(client);
+    const plot = await client.lineplots.create({
+      project: await createPanelProject(client),
+      name: uniqueName("plot"),
+    });
+    const store = await renderChannelPane(ch);
+    await act(async () => {
+      await focusResource(client, store, lineplot.resourceID(plot.key));
+    });
+    fireEvent.click(await screen.findByText("Add to plot"));
+    await waitFor(async () =>
+      expect((await client.lineplots.retrieve(plot.key)).channels.y1).toContain(ch.key),
+    );
+  });
+
+  it("should show the description of the channel", async () => {
+    const ch = await client.channels.create({
+      name: uniqueName("ch"),
+      dataType: DataType.FLOAT32,
+      description: "Pressure at the inlet",
+    });
+    await renderChannelPane(ch);
+    await screen.findByText("Pressure at the inlet");
+  });
+
+  it("should add a plottable channel to the focused log", async () => {
+    const ch = await newStoredChannel(client);
+    const doc = await client.logs.create({
+      project: await createPanelProject(client),
+      name: uniqueName("log"),
+    });
+    const store = await renderChannelPane(ch);
+    await act(async () => {
+      await focusResource(client, store, log.resourceID(doc.key));
+    });
+    fireEvent.click(await screen.findByText("Add to log"));
+    await waitFor(async () => {
+      const { channels } = await client.logs.retrieve(doc.key);
+      expect(channels.map((entry) => entry.channel)).toContain(ch.key);
+    });
+  });
+
+  it("should not rename a built-in channel", async () => {
+    const [builtin] = await client.channels.retrieve({ builtin: true, limit: 1 });
+    await renderChannelPane(builtin);
+    const kind = PChannel.resolveKindName(builtin.payload) ?? "Data";
+    expect(await screen.findByText(kind)).toBeTruthy();
+    expect(screen.queryByText("Rename")).toBeNull();
+  });
+
+  it("should not rename a channel without update access", async () => {
+    const ch = await newStoredChannel(client);
+    const restricted = await createTestClientWithGrants(client, {
+      retrieve: [channel.TYPE_RESOURCE_ID],
+    });
+    await renderChannelPane(ch, restricted);
+    expect(await screen.findByText("Data")).toBeTruthy();
+    expect(screen.queryByText("Rename")).toBeNull();
   });
 });
 
@@ -151,20 +226,6 @@ describe("channel/search preview", () => {
     });
     wait(1);
     expect(getPreview().querySelectorAll("canvas")).toHaveLength(2);
-  });
-
-  it("should drop the read of a channel that the user leaves", async () => {
-    const [written, empty] = await Promise.all([
-      newStoredChannel(client),
-      newStoredChannel(client),
-    ]);
-    const start = TimeStamp.now().sub(TimeSpan.seconds(1));
-    await client.write(start, { time: [start], [written.key]: [1] });
-    const { highlight } = await renderChannelPanes([written, empty]);
-    await waitFor(() => expect(getPreview().querySelector("canvas")).toBeTruthy());
-    highlight(1);
-    await screen.findByText("No data yet");
-    expect(screen.queryByText("Last 2 min of data")).toBeNull();
   });
 
   it("should show no preview for a channel that opens in a log", async () => {

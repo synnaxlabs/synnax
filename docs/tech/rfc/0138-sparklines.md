@@ -253,10 +253,15 @@ beside the line streams every sample.
 
 - The pane of a channel that opens in a plot shows its newest value and a plot of its
   last 2 min of data, 144 px high, under the facts. A channel that opens in a log or a
-  video view shows no plot. The two are one `Value` with a sparkline, as in a table, in
-  a worker view of its own (`value.View`), because the pane has no table to draw it.
+  video view shows no plot. That leaves out a numeric virtual channel that no
+  calculation writes: it stores no samples, so it has no last 2 min to show. The two are
+  one `Value` with a sparkline, as in a table, in a worker view of its own
+  (`value.View`), because the pane has no table to draw it.
 - A label names the span: "Last 2 min of data". It stays true for a channel that stopped
-  long ago, whose plot ends at its newest sample.
+  long ago, whose plot ends at its newest sample. The number of a stopped channel takes
+  the warning color and its line dims, as in a table.
+- The plot gives up height when a long description or calculation needs the room, down
+  to 72 px. Below that the calculation fades sooner.
 - **Wait for a stop**: The name, folder, and facts show at once. The plot's space is
   held open, so nothing shifts. The plot mounts once the same result has been
   highlighted for 150 ms. A result that a person passes creates no canvas, no read, and
@@ -272,7 +277,7 @@ beside the line streams every sample.
   not kept: a second look reads again. The feed holds a closed stream for 5 s, so going
   back and forth does not change the stream.
 - **No spinner**: The line appears when it arrives, inside the limit of §3.5. A channel
-  with no samples says "No data yet".
+  with no samples says "No data yet", and one that writes only NaN says so.
 - The dialog sits above the window's canvases, so it needs a surface of its own.
   `Canvas` gets a 2D-only form: its context lists only the two 2D canvases, never asks
   for WebGL, and fails loudly if a line plot is put in it. That context is a type of its

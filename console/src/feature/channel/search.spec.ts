@@ -283,6 +283,7 @@ describe("channel/search", () => {
   });
 });
 
+// The pane of a channel that opens in a plot draws, so its specs are in the browser spec.
 describe("channel/search pane", () => {
   const renderChannelPane = async (ch: channelClient.Channel, as = client) =>
     await renderPane({
@@ -290,15 +291,6 @@ describe("channel/search pane", () => {
       listItem: SearchListItem,
       item: createResource(channelClient.resourceID(ch.key), ch.name),
     });
-
-  it("should plot a channel that stores data against an index", async () => {
-    const ch = await newStoredChannel(client);
-    await renderChannelPane(ch);
-    // The kind shows once the channel loads, and the labels depend on the channel.
-    expect(await screen.findByText("Data")).toBeTruthy();
-    expect(screen.getByText("Plot")).toBeTruthy();
-    expect(screen.getByText("New plot")).toBeTruthy();
-  });
 
   it("should log a virtual channel with no expression", async () => {
     await renderChannelPane(await createChannel({ virtual: true }));
@@ -316,45 +308,6 @@ describe("channel/search pane", () => {
     expect(await screen.findByText("Video")).toBeTruthy();
     expect(screen.getByText("New video")).toBeTruthy();
     expect(screen.queryByText("Add to log")).toBeNull();
-  });
-
-  it("should add the channel to the focused line plot", async () => {
-    const ch = await newStoredChannel(client);
-    const plot = await client.lineplots.create({
-      project: await createPanelProject(client),
-      name: uniqueName("plot"),
-    });
-    const store = await renderChannelPane(ch);
-    await act(async () => {
-      await focusResource(client, store, lineplot.resourceID(plot.key));
-    });
-    fireEvent.click(await screen.findByText("Add to plot"));
-    await waitFor(async () =>
-      expect((await client.lineplots.retrieve(plot.key)).channels.y1).toContain(ch.key),
-    );
-  });
-
-  it("should show the description of the channel", async () => {
-    const ch = await createChannel({
-      dataType: DataType.FLOAT32,
-      description: "Pressure at the inlet",
-    });
-    await renderChannelPane(ch);
-    await screen.findByText("Pressure at the inlet");
-  });
-
-  it("should add a plottable channel to the focused log", async () => {
-    const ch = await newStoredChannel(client);
-    const doc = await client.logs.create({
-      project: await createPanelProject(client),
-      name: uniqueName("log"),
-    });
-    const store = await renderChannelPane(ch);
-    await act(async () => {
-      await focusResource(client, store, log.resourceID(doc.key));
-    });
-    fireEvent.click(await screen.findByText("Add to log"));
-    await waitFor(async () => expect(await channelsOf(doc.key)).toContain(ch.key));
   });
 
   it("should open a new log for a string channel when the focused log is read-only", async () => {
@@ -385,23 +338,5 @@ describe("channel/search pane", () => {
     if (tab.variant !== "resource") throw new Error("expected a resource tab");
     expect(await channelsOf(tab.resource.key)).toContain(ch.key);
     expect(await channelsOf(doc.key)).toEqual([]);
-  });
-
-  it("should not rename a built-in channel", async () => {
-    const [builtin] = await client.channels.retrieve({ builtin: true, limit: 1 });
-    await renderChannelPane(builtin);
-    const kind = PChannel.resolveKindName(builtin.payload) ?? "Data";
-    expect(await screen.findByText(kind)).toBeTruthy();
-    expect(screen.queryByText("Rename")).toBeNull();
-  });
-
-  it("should not rename a channel without update access", async () => {
-    const ch = await newStoredChannel(client);
-    const restricted = await createTestClientWithGrants(client, {
-      retrieve: [channelClient.TYPE_RESOURCE_ID],
-    });
-    await renderChannelPane(ch, restricted);
-    expect(await screen.findByText("Data")).toBeTruthy();
-    expect(screen.queryByText("Rename")).toBeNull();
   });
 });

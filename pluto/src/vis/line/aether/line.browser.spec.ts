@@ -27,8 +27,8 @@ import { telemTest } from "@/telem/aether/testutil";
 import { buildStack } from "@/testutil/internal";
 import { canvas } from "@/vis/canvas/aether";
 import { line } from "@/vis/line/aether";
-import { render } from "@/vis/render";
 import { lineTest } from "@/vis/line/aether/testutil";
+import { render } from "@/vis/render";
 
 const WIDTH = 200;
 const HEIGHT = 100;

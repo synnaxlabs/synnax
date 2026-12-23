@@ -18,12 +18,8 @@ import {
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import {
-  Canvas,
-  Panel as PlutoPanel,
-  Schematic as PSchematic,
-} from "@synnaxlabs/pluto";
-import { aether, canvas } from "@synnaxlabs/pluto/ether";
+import { Panel as PlutoPanel, Schematic as PSchematic } from "@synnaxlabs/pluto";
+import { aether } from "@synnaxlabs/pluto/ether";
 import { color, id, type runtime } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -45,6 +41,7 @@ import { Modals } from "@/platform/modals";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
 import { Tree } from "@/platform/tree";
 import { Vis } from "@/platform/vis";
+import { inPointer, POINTER_REGISTRY } from "@/platform/vis/testutil";
 import { Session } from "@/session";
 import {
   type ConsolePreloadedState,
@@ -112,11 +109,6 @@ class BackdropStub extends aether.Leaf<typeof stubStateZ> {
 
 class GridStub extends aether.Leaf<typeof stubStateZ> {
   static readonly TYPE = "diagram-grid";
-  override schema = stubStateZ;
-}
-
-class PointerStub extends aether.Leaf<typeof stubStateZ> {
-  static readonly TYPE = canvas.Pointer.TYPE;
   override schema = stubStateZ;
 }
 
@@ -192,9 +184,6 @@ export const createPreloadedState = (
   },
 });
 
-// A schematic measures itself from its canvas, and a spec has no canvas.
-const BODY = { current: document.body };
-
 /**
  * Mounts a stand-in for the text that the canvas draws over a diagram. The canvas
  * passes presses through, but the stand-in takes them, so the element at a point is the
@@ -253,7 +242,7 @@ export const renderSchematic = async (
   const { wrapper: Wrapper, store } = await createConsoleWrapper({
     client: as,
     preloadedState: createPreloadedState(created.key, sessionState),
-    additionalRegistry: { [PointerStub.TYPE]: PointerStub, ...additionalRegistry },
+    additionalRegistry: { ...POINTER_REGISTRY, ...additionalRegistry },
     bindings: { ...BINDINGS, ...bindings },
     os,
   });
@@ -269,6 +258,7 @@ export const renderSchematic = async (
       Session.Panel.internalSelectTab({ key: panelKey, tabKey, otherTabKeys: [] }),
     );
   }
+  const Content = visible ? inPointer(Component) : Component;
   // React counts a `use` read as a suspend even when it is cached. A sync act leaves
   // the work it queues unflushed.
   let result!: ReturnType<typeof render>;
@@ -276,13 +266,7 @@ export const renderSchematic = async (
     result = render(
       <PlutoPanel.Scope.Provider value={panelKey}>
         <PlutoPanel.TabScope.Provider value={tabKey}>
-          {visible ? (
-            <Canvas.Pointer container={BODY}>
-              <Component />
-            </Canvas.Pointer>
-          ) : (
-            <Component />
-          )}
+          <Content />
           <Modals.Stack />
         </PlutoPanel.TabScope.Provider>
       </PlutoPanel.Scope.Provider>,

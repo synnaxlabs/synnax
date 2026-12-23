@@ -25,7 +25,7 @@ export interface PreviewProps {
 
 /**
  * Shows the newest value and a small plot of a channel. It holds its room from the
- * start, and reads and draws only once it has been mounted for a moment, so a result
+ * start, and reads and draws only after it has been mounted for a moment, so a result
  * that the user passes costs nothing.
  */
 export const Preview = ({ channel }: PreviewProps): ReactElement => {

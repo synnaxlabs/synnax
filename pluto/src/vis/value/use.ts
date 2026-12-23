@@ -17,7 +17,7 @@ import { value } from "@/vis/value/aether";
 
 export const basePropsZ = value.Value.z
   .partial({ color: true })
-  .omit({ stale: true, received: true, width: true, groupWidth: true, empty: true })
+  .omit({ stale: true, received: true, width: true, groupWidth: true, missing: true })
   .extend({ level: text.levelZ.optional() });
 
 export interface UseProps extends z.input<typeof basePropsZ> {
@@ -31,8 +31,11 @@ export interface UseReturn {
   stale: boolean;
   /** Whether a sample has arrived. */
   received: boolean;
-  /** Whether the read of the sparkline ended and found no samples. */
-  empty: boolean;
+  /**
+   * Why the sparkline has no line after its read: the channel has no samples, or it has
+   * only NaN. Undefined before the read ends, and while a line draws.
+   */
+  missing?: value.Missing;
 }
 
 export const use = ({
@@ -86,6 +89,6 @@ export const use = ({
     groupWidth: state.groupWidth,
     stale: state.stale,
     received: state.received,
-    empty: state.empty,
+    missing: state.missing,
   };
 };

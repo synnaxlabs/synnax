@@ -381,21 +381,36 @@ describe("value/aether/Value", () => {
       expect(fillTextAt(lined.recorder, "5")).toEqual(fillTextAt(plain.recorder, "5"));
     });
 
-    it("should report a sparkline that has no samples, until one arrives", () => {
-      const average = createPoints();
-      const full = average.value().data;
-      average.setValue([bounds.INVALID, new MultiSeries()]);
-      const { component, draw } = setup({
-        state: {
-          sparkline: { ...sparkline(), average: telemTest.seriesSourceSpec(average) },
-        },
+    describe("missing", () => {
+      const setupEmpty = () => {
+        const average = createPoints();
+        const full = average.value().data;
+        average.setValue([bounds.INVALID, new MultiSeries()]);
+        const { component, draw, source } = setup({
+          state: {
+            sparkline: { ...sparkline(), average: telemTest.seriesSourceSpec(average) },
+          },
+        });
+        return { component, draw, source, fill: () => average.setValue(full) };
+      };
+
+      it("should report that a channel has no samples, until one arrives", () => {
+        const { component, draw, fill } = setupEmpty();
+        expect(component.state.missing).toBeUndefined();
+        draw();
+        expect(component.state.missing).toBe("samples");
+        fill();
+        draw();
+        expect(component.state.missing).toBeUndefined();
       });
-      expect(component.state.empty).toBe(false);
-      draw();
-      expect(component.state.empty).toBe(true);
-      average.setValue(full);
-      draw();
-      expect(component.state.empty).toBe(false);
+
+      it("should report that a channel with a sample has no numbers", () => {
+        const { component, draw, source } = setupEmpty();
+        // A NaN sample formats as no text.
+        source.setValue("");
+        draw();
+        expect(component.state.missing).toBe("numbers");
+      });
     });
 
     it("should draw nothing once its state drops the sparkline", () => {
