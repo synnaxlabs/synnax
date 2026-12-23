@@ -734,6 +734,59 @@ var _ = Describe("Picked clocks", func() {
 			Expect(times).To(Equal([]int64{21, 22}))
 		})
 
+		DescribeTable("Should delete a range with the keys that it times or that time "+
+			"it, in any order",
+			func(ctx SpecContext, reopened bool, keys func() []cesium.ChannelKey) {
+				now := timetestutil.NewClock(
+					time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+				)
+				watch, taken := watchHeads()
+				stop()
+				Expect(db.Close(ctx)).To(Succeed())
+				start(ctx, cesium.WithClock(now), watch, cesium.WithPartSize(1))
+				wroteOn(ctx, idx, seconds(10, 11, 12), d1)
+				// The samples of idx from here on are data on the clock other.
+				wroteOn(ctx, other, seconds(20, 21, 22), onOther)
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types: chTypes,
+					Groups: []cesium.Group{{
+						TimeOf: onOther, Keys: []cesium.ChannelKey{idx},
+					}},
+					Start: 20 * telem.SecondTS,
+				}))
+				mustWrite(ctx, w, telem.UnaryFrame(
+					idx, telem.NewSeriesSecondsTSV(120, 121, 122),
+				))
+				mustCommit(ctx, w)
+				Expect(w.Close(ctx)).To(Succeed())
+				if reopened {
+					// The records then lie in parts, and none in memory.
+					switchTwice(now, taken)
+					restart(ctx)
+				}
+				Expect(db.DeleteTimeRange(
+					ctx, keys(), nil, telem.NewRangeSeconds(11, 22),
+				)).To(Succeed())
+				samples, times := stampsOf(ctx, telem.TimeRangeMax)
+				Expect(samples).To(Equal([]int64{10, 122}))
+				Expect(times).To(Equal([]int64{22}))
+				Expect(values(ctx, telem.TimeRangeMax, d1)).To(Equal([]int64{10}))
+				Expect(values(ctx, telem.TimeRangeMax, onOther)).To(Equal([]int64{22}))
+			},
+			Entry("the clocks last", false, func() []cesium.ChannelKey {
+				return []cesium.ChannelKey{d1, onOther, idx, other}
+			}),
+			Entry("the clocks first", false, func() []cesium.ChannelKey {
+				return []cesium.ChannelKey{other, idx, onOther, d1}
+			}),
+			Entry("its own clock last", false, func() []cesium.ChannelKey {
+				return []cesium.ChannelKey{idx, other, d1, onOther}
+			}),
+			Entry("the clocks first, in parts", true, func() []cesium.ChannelKey {
+				return []cesium.ChannelKey{other, idx, onOther, d1}
+			}),
+		)
+
 		It("Should lose all of its samples in a delete", func(ctx SpecContext) {
 			wroteOn(ctx, idx, seconds(10, 11))
 			writeData(ctx, seconds(20, 21), seconds(120, 121))

@@ -4,18 +4,7 @@
   "device": "c3b9901b-8448-58f0-a15c-432daabfca0d",
   "endpoints": [
     {
-      "body": "",
       "disabled": false,
-      "headers": [
-        {
-          "name": "Content-Type",
-          "value": "application/json"
-        },
-        {
-          "name": "xApiKey",
-          "value": "fixture-api-key-123"
-        }
-      ],
       "icd": "http_read",
       "key": "ep-read-get",
       "messages": [
@@ -30,31 +19,69 @@
               "field": "fixture_http_mode"
             }
           ],
-          "message": "GET /api/v1/fixtureTelemetry"
+          "message": "GET /api/v1/fixtureTelemetry response"
         }
       ],
-      "method": "GET",
-      "path": "/api/v1/fixtureTelemetry",
-      "query_params": [
-        {
-          "parameter": "siteId",
-          "value": "fixture-site-7"
+      "request": {
+        "bindings": [
+          {
+            "field": "xApiKey",
+            "type": "value",
+            "value": {
+              "type": "string",
+              "value": "fixture-api-key-123"
+            }
+          },
+          {
+            "field": "siteId",
+            "type": "value",
+            "value": {
+              "type": "string",
+              "value": "fixture-site-7"
+            }
+          },
+          {
+            "field": "verbose",
+            "type": "value",
+            "value": {
+              "type": "string",
+              "value": "true"
+            }
+          }
+        ],
+        "http": {
+          "idempotent": false,
+          "method": "GET",
+          "parameters": [
+            {
+              "key": "xApiKey",
+              "location": "header",
+              "name": "xApiKey"
+            },
+            {
+              "key": "siteId",
+              "location": "query",
+              "name": "siteId"
+            },
+            {
+              "key": "verbose",
+              "location": "query",
+              "name": "verbose"
+            }
+          ],
+          "path": "/api/v1/fixtureTelemetry"
         },
-        {
-          "parameter": "verbose",
-          "value": "true"
+        "message": "GET /api/v1/fixtureTelemetry",
+        "payload": {
+          "delimiter": ",",
+          "fields": [],
+          "format": "text",
+          "prefix": ""
         }
-      ]
+      }
     },
     {
-      "body": "{\"deviceId\": \"fixture-42\"}",
       "disabled": false,
-      "headers": [
-        {
-          "name": "xRequestSource",
-          "value": "fixture"
-        }
-      ],
       "icd": "http_read",
       "key": "ep-read-post",
       "messages": [
@@ -65,17 +92,63 @@
               "field": "fixture_http_temperature"
             }
           ],
-          "message": "POST /api/v1/fixtureQuery"
+          "message": "POST /api/v1/fixtureQuery response"
         }
       ],
-      "method": "POST",
-      "path": "/api/v1/fixtureQuery",
-      "query_params": [
-        {
-          "parameter": "limitCount",
-          "value": "25"
+      "request": {
+        "bindings": [
+          {
+            "field": "xRequestSource",
+            "type": "value",
+            "value": {
+              "type": "string",
+              "value": "fixture"
+            }
+          },
+          {
+            "field": "limitCount",
+            "type": "value",
+            "value": {
+              "type": "string",
+              "value": "25"
+            }
+          }
+        ],
+        "http": {
+          "idempotent": false,
+          "method": "POST",
+          "parameters": [
+            {
+              "key": "xRequestSource",
+              "location": "header",
+              "name": "xRequestSource"
+            },
+            {
+              "key": "limitCount",
+              "location": "query",
+              "name": "limitCount"
+            }
+          ],
+          "path": "/api/v1/fixtureQuery"
+        },
+        "message": "POST /api/v1/fixtureQuery",
+        "payload": {
+          "fields": [
+            {
+              "default": "fixture-42",
+              "enum_values": [],
+              "key": "deviceId",
+              "name": "deviceId",
+              "offset": 0,
+              "pointer": "/deviceId",
+              "scale": 1,
+              "type": "string",
+              "units": ""
+            }
+          ],
+          "format": "json"
         }
-      ]
+      }
     }
   ],
   "nan_fill_enabled": false,

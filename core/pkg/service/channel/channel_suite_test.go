@@ -18,7 +18,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -129,49 +128,21 @@ func openNodeWithClock(
 	store := DeferClose(storagetestutil.OpenLayer(
 		GinkgoT().Context(),
 		storage.LayerConfig{
-			ClockKeys: func(context.Context, int) ([]cesium.ChannelKey, error) {
-				return []cesium.ChannelKey{uint32(clock)}, nil
-			},
+			ClockKeys: clockKeys(clock),
 		},
 	))
 	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store.Layer})
 	cfg, _ := serviceConfig(ctx, node, node.DB)
 	svc := MustSucceed(channel.OpenService(ctx, cfg))
-	index := channel.Channel{
-		Name:     channeltestutil.UniqueChannelName(),
-		DataType: telem.TimestampT,
-		IsIndex:  true,
-	}
 	data := channel.Channel{
 		Name:     channeltestutil.UniqueChannelName(),
 		DataType: telem.Float64T,
 	}
 	Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		w := svc.NewWriter(tx)
-		if err := w.Create(ctx, &index); err != nil {
-			return err
-		}
-		data.LocalIndex = index.LocalKey
-		return w.Create(ctx, &data)
+		return svc.NewWriter(tx).Create(ctx, &data)
 	})).To(Succeed())
 	Expect(svc.Close()).To(Succeed())
-	w := MustSucceed(store.TS.OpenWriter(ctx, cesium.WriterConfig{
-		Groups: []cesium.Group{{Keys: []cesium.ChannelKey{uint32(data.Key())}}},
-		Types: map[cesium.ChannelKey]telem.DataType{
-			uint32(data.Key()): telem.Float64T,
-		},
-		Start: telem.SecondTS,
-	}))
-	Expect(w.Clocks()).To(Equal([]cesium.ChannelKey{uint32(clock)}))
-	MustSucceed2(w.Write(ctx, telem.MultiFrame(
-		[]cesium.ChannelKey{uint32(clock), uint32(data.Key())},
-		[]telem.Series{
-			telem.NewSeriesSecondsTSV(1, 2, 3),
-			telem.NewSeriesV(1.0, 2.0, 3.0),
-		},
-	), nil))
-	MustSucceed2(w.Commit(ctx, nil))
-	Expect(w.Close(ctx)).To(Succeed())
+	Expect(writeSamples(ctx, store.TS, data.Key())).To(Equal(clock))
 	return node, cfg
 }
 

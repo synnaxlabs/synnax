@@ -1,50 +1,73 @@
 {
-  "description": "An HTTP v4 read task of v0.62.1 whose endpoint has two time fields on two index channels, after the upgrade: this task reads the field that sent times.",
+  "channels": [
+    {
+      "key": 1,
+      "name": "pressure",
+      "data_type": "float64"
+    }
+  ],
   "config": {
+    "key": "00000000-0000-0000-0000-000000000001",
     "auto_start": false,
     "data_saving_disabled": false,
+    "rate": 1,
     "endpoints": [
       {
-        "body": "",
-        "disabled": false,
-        "headers": [],
-        "icd": "00000000-0000-0000-0000-000000000001",
         "key": "status",
+        "disabled": false,
+        "icd": "00000000-0000-0000-0000-000000000002",
+        "request": {
+          "message": "00000000-0000-0000-0000-000000000003",
+          "bindings": []
+        },
         "messages": [
           {
+            "message": "00000000-0000-0000-0000-000000000004",
+            "time": "00000000-0000-0000-0000-000000000005",
             "bindings": [
               {
-                "channel": 1,
-                "field": "00000000-0000-0000-0000-000000000002"
+                "field": "00000000-0000-0000-0000-000000000006",
+                "channel": 1
               }
-            ],
-            "message": "00000000-0000-0000-0000-000000000003",
-            "time": "00000000-0000-0000-0000-000000000004"
+            ]
           }
-        ],
-        "method": "GET",
-        "path": "/api/status",
-        "query_params": []
+        ]
       }
     ],
-    "key": "00000000-0000-0000-0000-000000000005",
-    "nan_fill_enabled": false,
-    "rate": 1
+    "nan_fill_enabled": false
   },
+  "description": "An HTTP v4 read task of v0.62.1 whose endpoint has two time fields on two index channels, after the upgrade: this task reads the field that sent times.",
   "icds": [
     {
-      "key": "00000000-0000-0000-0000-000000000001",
+      "key": "00000000-0000-0000-0000-000000000002",
       "name": "Plant status",
       "messages": [
         {
           "key": "00000000-0000-0000-0000-000000000003",
           "name": "GET /api/status",
           "payload": {
+            "format": "text",
+            "delimiter": ",",
+            "prefix": "",
+            "fields": []
+          },
+          "replies": ["00000000-0000-0000-0000-000000000004"],
+          "http": {
+            "method": "GET",
+            "path": "/api/status",
+            "parameters": [],
+            "idempotent": false
+          }
+        },
+        {
+          "key": "00000000-0000-0000-0000-000000000004",
+          "name": "GET /api/status response",
+          "payload": {
             "format": "json",
             "fields": [
               {
                 "type": "timestamp",
-                "key": "00000000-0000-0000-0000-000000000004",
+                "key": "00000000-0000-0000-0000-000000000005",
                 "name": "sent",
                 "scale": 1,
                 "offset": 0,
@@ -54,7 +77,7 @@
               },
               {
                 "type": "float",
-                "key": "00000000-0000-0000-0000-000000000002",
+                "key": "00000000-0000-0000-0000-000000000006",
                 "name": "pressure",
                 "scale": 1,
                 "offset": 0,
@@ -63,7 +86,7 @@
               },
               {
                 "type": "timestamp",
-                "key": "00000000-0000-0000-0000-000000000006",
+                "key": "00000000-0000-0000-0000-000000000007",
                 "name": "received",
                 "scale": 1,
                 "offset": 0,
@@ -73,7 +96,7 @@
               },
               {
                 "type": "float",
-                "key": "00000000-0000-0000-0000-000000000007",
+                "key": "00000000-0000-0000-0000-000000000008",
                 "name": "temperature",
                 "scale": 1,
                 "offset": 0,
@@ -81,16 +104,10 @@
                 "pointer": "/temperature"
               }
             ]
-          }
+          },
+          "replies": []
         }
       ]
-    }
-  ],
-  "channels": [
-    {
-      "key": 1,
-      "name": "pressure",
-      "data_type": "float64"
     }
   ]
 }

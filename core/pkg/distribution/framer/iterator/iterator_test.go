@@ -247,14 +247,11 @@ var _ = Describe("ClockGroups", func() {
 				Name: keys[0].String(),
 			},
 		}))
-		all, series := channel.Keys{w.Clocks[keys[0]]}, []telem.Series{
-			telem.NewSeriesV(start),
-		}
+		fr := frame.NewUnary(w.Clocks[keys[0]], telem.NewSeriesV(start))
 		for _, key := range keys {
-			all = append(all, key)
-			series = append(series, telem.NewSeriesV[float32](1))
+			fr = fr.Append(key, telem.NewSeriesV[float32](1))
 		}
-		Expect(w.Write(frame.NewMulti(all, series))).To(BeTrue())
+		Expect(w.Write(fr)).To(BeTrue())
 		return w
 	}
 

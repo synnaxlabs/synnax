@@ -11,6 +11,7 @@ package iterator
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sync/atomic"
 
@@ -70,9 +71,10 @@ func (g *groupSizer) resolve(
 }
 
 // samples returns the count of samples of each source, and of each clock that times
-// one, over bounds. For more samples than the point limit, it is the most that storage
-// decimates with the same group size. Every series of the read carries that size as its
-// alignment multiple.
+// one, over bounds. For a source on several clocks, it is the count on the busiest one,
+// since storage picks a group size for each clock. For more samples than the point
+// limit, it is the most that storage decimates with the same group size. Every series
+// of the read carries that size as its alignment multiple.
 func (g *groupSizer) samples(
 	ctx context.Context,
 	bounds telem.TimeRange,
@@ -101,17 +103,30 @@ func (g *groupSizer) samples(
 			samples = nil
 		}
 	}()
+	type part struct {
+		key   channel.Key
+		clock uint32
+	}
+	// whole holds the counts from a multiple, which stands for each sample on the
+	// clock, also those that storage cannot reduce. counts holds the samples of the
+	// others.
+	whole, counts := make(map[part]int64), make(map[part]int64, len(keys))
 	if iter.SeekFirst() && iter.Next(telem.TimeSpanMax) {
 		for key, s := range iter.Value().Entries() {
+			p := part{key: key, clock: s.Clock}
 			if multiple := s.Multiple(); multiple > 1 {
-				samples[key] = int64(multiple) * int64(g.limit.PointLimit)
+				whole[p] = int64(multiple) * int64(g.limit.PointLimit)
 			} else {
-				samples[key] += s.Len()
+				counts[p] += s.Len()
 			}
 		}
 	}
 	if err = iter.Error(); err != nil {
 		return nil, err
+	}
+	maps.Copy(counts, whole)
+	for p, count := range counts {
+		samples[p.key] = max(samples[p.key], count)
 	}
 	return samples, nil
 }

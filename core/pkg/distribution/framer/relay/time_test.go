@@ -64,16 +64,12 @@ var _ = Describe("Time", func() {
 		return req, res
 	}
 
-	// open opens a writer of keys from start.
-	open := func(
-		ctx SpecContext,
-		start telem.TimeStamp,
-		keys ...channel.Key,
-	) *writer.Writer {
+	// open opens a writer of keys that starts at 10 seconds.
+	open := func(ctx SpecContext, keys ...channel.Key) *writer.Writer {
 		GinkgoHelper()
 		return MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
 			Keys:           keys,
-			Start:          start,
+			Start:          10 * telem.SecondTS,
 			ControlSubject: testSubject,
 		}))
 	}
@@ -100,7 +96,7 @@ var _ = Describe("Time", func() {
 		ctx SpecContext,
 	) {
 		_, res := stream(relay.StreamerConfig{Keys: channel.Keys{data}})
-		w := open(ctx, 10*telem.SecondTS, data)
+		w := open(ctx, data)
 		clock := w.Clocks[data]
 		write(w, telem.NewSeriesSecondsTSV(10, 11, 12), data)
 		fr := receive(res)
@@ -118,7 +114,7 @@ var _ = Describe("Time", func() {
 			Keys:        channel.Keys{data},
 			UntimedKeys: channel.Keys{data},
 		})
-		w := open(ctx, 10*telem.SecondTS, data)
+		w := open(ctx, data)
 		write(w, telem.NewSeriesSecondsTSV(10, 11), data)
 		Expect(receive(res).KeysSlice()).To(Equal([]channel.Key{data}))
 	})
@@ -127,7 +123,7 @@ var _ = Describe("Time", func() {
 		ctx SpecContext,
 	) {
 		_, res := stream(relay.StreamerConfig{Keys: channel.Keys{data, other}})
-		w := open(ctx, 10*telem.SecondTS, data, other)
+		w := open(ctx, data, other)
 		write(w, telem.NewSeriesSecondsTSV(10, 11), data, other)
 		Expect(receive(res).KeysSlice()).To(ConsistOf(w.Clocks[data], data, other))
 	})
@@ -143,7 +139,7 @@ var _ = Describe("Time", func() {
 		var ack relay.Response
 		Eventually(res.Outlet()).Should(Receive(&ack))
 		Expect(ack.Ack).To(BeTrue())
-		w := open(ctx, 10*telem.SecondTS, data)
+		w := open(ctx, data)
 		write(w, telem.NewSeriesSecondsTSV(10, 11), data)
 		Expect(receive(res).KeysSlice()).To(ConsistOf(w.Clocks[data], data))
 	})
@@ -160,14 +156,14 @@ var _ = Describe("Time", func() {
 		var ack relay.Response
 		Eventually(res.Outlet()).Should(Receive(&ack))
 		Expect(ack.Ack).To(BeTrue())
-		w := open(ctx, 10*telem.SecondTS, data)
+		w := open(ctx, data)
 		write(w, telem.NewSeriesSecondsTSV(10, 11), data)
 		Expect(receive(res).KeysSlice()).To(Equal([]channel.Key{data}))
 	})
 
 	It("Should never send time with no data beside it", func(ctx SpecContext) {
 		_, res := stream(relay.StreamerConfig{Keys: channel.Keys{data}})
-		w := open(ctx, 10*telem.SecondTS, data, other)
+		w := open(ctx, data, other)
 		write(w, telem.NewSeriesSecondsTSV(10, 11), other)
 		write(w, telem.NewSeriesSecondsTSV(20, 21), data)
 		fr := receive(res)
@@ -210,7 +206,7 @@ var _ = Describe("Time", func() {
 		func(ctx SpecContext) {
 			unknown := channel.NewKey(data.Lease(), 0xFFFFD)
 			_, res := stream(relay.StreamerConfig{Keys: channel.Keys{unknown, data}})
-			w := open(ctx, 10*telem.SecondTS, data)
+			w := open(ctx, data)
 			write(w, telem.NewSeriesSecondsTSV(10, 11), data)
 			Expect(receive(res).KeysSlice()).To(ConsistOf(w.Clocks[data], data))
 		},

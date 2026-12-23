@@ -27,6 +27,7 @@
 #include "client/cpp/enumeration/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/payload/number.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
@@ -127,6 +128,9 @@ channel(const synnax::channel::Key key, const x::telem::DataType &dt) {
     return ch;
 }
 
+using Replies = std::vector<synnax::icd::MessageKey>;
+using Writes = std::vector<std::vector<std::uint8_t>>;
+
 /// @brief Config holds an ICD with one message to read, and the channels of its fields.
 struct Config {
     synnax::icd::ICD ic;
@@ -158,12 +162,67 @@ struct Config {
         this->channels.insert_or_assign(key, channel(key, x::telem::FLOAT64_T));
     }
 
-    /// @brief returns the entry that reads the message, and sends poll.
+    /// @brief adds a message of payload to the ICD, which names replies as its
+    /// replies.
+    /// @returns the write of the message.
+    synnax::icd::WriteMessage add(synnax::icd::Payload payload, Replies replies = {}) {
+        synnax::icd::Message m;
+        m.key = x::uuid::create();
+        m.name = "request " + std::to_string(this->ic.messages.size());
+        m.payload = std::move(payload);
+        m.replies = std::move(replies);
+        this->ic.messages.push_back(m);
+        return {.message = m.key};
+    }
+
+    /// @brief adds a request message of payload to the ICD, which names replies as its
+    /// replies.
+    /// @returns the request that sends the message at hz.
+    synnax::bus::Request
+    request(synnax::icd::Payload payload, Replies replies, const double hz = 10) {
+        return {
+            .key = x::uuid::create().to_string(),
+            .message = this->add(std::move(payload), std::move(replies)),
+            .rate = x::telem::Rate(hz),
+        };
+    }
+
+    /// @brief adds a request message of payload to the ICD, which names the message
+    /// that the config reads as its reply.
+    /// @returns the request that sends the message at hz.
+    synnax::bus::Request request(synnax::icd::Payload payload, const double hz = 10) {
+        return this->request(std::move(payload), Replies{this->read.message}, hz);
+    }
+
+    /// @brief returns the entry that reads the message, and sends requests.
     [[nodiscard]] synnax::bus::ReadEntry
-    entry(std::optional<synnax::bus::Poll> poll = std::nullopt) const {
-        return {.icd = this->ic.key, .messages = {this->read}, .poll = std::move(poll)};
+    entry(std::vector<synnax::bus::Request> requests = {}) const {
+        return {
+            .icd = this->ic.key,
+            .messages = {this->read},
+            .requests = std::move(requests),
+        };
     }
 };
+
+/// @returns the text payload of a line that holds only prefix.
+synnax::icd::TextPayload text(const std::string &prefix) {
+    return {.prefix = prefix};
+}
+
+/// @returns the binary payload of bytes, one unsigned field with a default each.
+synnax::icd::BinaryPayload bytes(const std::vector<std::uint8_t> &values) {
+    synnax::icd::BinaryPayload p;
+    for (std::size_t i = 0; i < values.size(); i++) {
+        synnax::icd::UnsignedBinaryField f;
+        f.key = x::uuid::create();
+        f.name = "byte " + std::to_string(i);
+        f.start_bit = static_cast<std::uint16_t>(i * 8);
+        f.default_ = x::payload::Unsigned(values[i]);
+        p.fields.emplace_back(f);
+    }
+    return p;
+}
 
 /// @returns Receiver::create of entries, which are every entry of their task.
 std::pair<Receiver, x::errors::Error> receiver(
@@ -176,14 +235,14 @@ std::pair<Receiver, x::errors::Error> receiver(
     return Receiver::create(entries, icds, channels, {}, datagram, std::move(now));
 }
 
-/// @brief returns the receiver of the entry of cfg on a stream.
+/// @brief returns the receiver of the entry of cfg on a stream, which sends requests.
 Receiver create(
     const Config &cfg,
-    std::optional<synnax::bus::Poll> poll = std::nullopt,
+    std::vector<synnax::bus::Request> requests = {},
     transport::Clock now = std::chrono::steady_clock::now
 ) {
     return ASSERT_NIL_P(receiver(
-        {cfg.entry(std::move(poll))},
+        {cfg.entry(std::move(requests))},
         {cfg.ic},
         cfg.channels,
         false,
@@ -297,14 +356,12 @@ struct Steady {
     }
 };
 
-/// @brief returns a receiver of two-byte frames, which sends the two-byte query at 10
+/// @brief returns a receiver of two-byte frames, which sends a two-byte request at 10
 /// Hz on clock.
 Receiver polling(Steady &clock) {
-    return create(
-        pairs(),
-        synnax::bus::Poll{.query = {0xAA, 0x01}, .rate = x::telem::Rate(10)},
-        clock.clock()
-    );
+    auto cfg = pairs();
+    const auto rq = cfg.request(bytes({0xAA, 0x01}));
+    return create(cfg, {rq}, clock.clock());
 }
 
 /// @brief returns the times of the time group at position group in fr, in
@@ -682,8 +739,8 @@ TEST(Receiver, SkipsFrameOfNoMessage) {
     ASSERT_TRUE(res.warning.empty());
     ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{2.0}));
 }
-/// @brief it should send the query at its first read and then once per period.
-TEST(Receiver, SendsQueryAtRate) {
+/// @brief it should send the request at its first read and then once per period.
+TEST(Receiver, SendsRequestAtRate) {
     Steady clock;
     auto r = polling(clock);
     Memory t;
@@ -699,8 +756,8 @@ TEST(Receiver, SendsQueryAtRate) {
     ASSERT_EQ(t.writes.size(), 2U);
 }
 
-/// @brief it should wait for bytes no later than the time of the next query.
-TEST(Receiver, WaitsNoLaterThanNextQuery) {
+/// @brief it should wait for bytes no later than the time of the next request.
+TEST(Receiver, WaitsNoLaterThanNextRequest) {
     Steady clock;
     auto r = polling(clock);
     Memory t;
@@ -711,8 +768,8 @@ TEST(Receiver, WaitsNoLaterThanNextQuery) {
     ASSERT_EQ(t.timeouts, (std::vector{READ_TIMEOUT, 20 * x::telem::MILLISECOND}));
 }
 
-/// @brief it should send one query after a stall, not one for each missed period.
-TEST(Receiver, SkipsMissedQueries) {
+/// @brief it should send one request after a stall, not one for each missed period.
+TEST(Receiver, SkipsMissedRequests) {
     Steady clock;
     auto r = polling(clock);
     Memory t;
@@ -725,39 +782,136 @@ TEST(Receiver, SkipsMissedQueries) {
     ASSERT_EQ(t.timeouts.back(), READ_TIMEOUT);
 }
 
-/// @brief it should send the query in the framing of the reader.
-TEST(Receiver, FramesQuery) {
+/// @brief it should send the request in the framing of the reader.
+TEST(Receiver, FramesRequest) {
     Steady clock;
-    auto r = create(
-        lines(),
-        synnax::bus::Poll{.query = {'?'}, .rate = x::telem::Rate(10)},
-        clock.clock()
-    );
+    auto cfg = lines();
+    const auto rq = cfg.request(text("?"));
+    auto r = create(cfg, {rq}, clock.clock());
     Memory t;
     x::telem::Frame fr;
     ASSERT_NIL(r.read(t, fr).error);
     ASSERT_EQ(t.writes, (std::vector<std::vector<std::uint8_t>>{{'?', '\n'}}));
 }
 
-/// @brief it should reject a query that the framing cannot hold.
-TEST(Receiver, RejectsQueryThatFramingCannotHold) {
-    const auto cfg = pairs();
-    const auto err = refused(
-        {cfg.entry(synnax::bus::Poll{.query = {1, 2, 3}, .rate = x::telem::Rate(10)})},
-        {cfg.ic},
-        cfg.channels
-    );
+/// @brief it should reject a request that the framing cannot hold.
+TEST(Receiver, RejectsRequestThatFramingCannotHold) {
+    auto cfg = pairs();
+    const auto rq = cfg.request(bytes({1, 2, 3}));
+    const auto err = refused({cfg.entry({rq})}, {cfg.ic}, cfg.channels);
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     ASSERT_EQ(
         err.data(),
         "the framing of ICD " + cfg.ic.name +
-            " cannot hold the poll query of the entry that reads message \"frame\": "
+            " cannot hold the request of the entry that reads message \"frame\": "
             "the frame has 3 bytes, not the fixed length of 2"
     );
 }
 
+/// @brief it should send the value that a request gives a field with no default.
+TEST(Receiver, SendsValueOfRequestField) {
+    auto cfg = lines();
+    synnax::icd::DelimitedTextField channel;
+    channel.key = x::uuid::create();
+    channel.name = "channel";
+    channel.position = 1;
+    auto rq = cfg.request(
+        synnax::icd::TextPayload{.prefix = "READ", .fields = {channel}}
+    );
+    synnax::icd::ValueWriteBinding value;
+    value.field = channel.key;
+    value.value = synnax::icd::FloatWriteValue{.value = 3};
+    rq.message.bindings = {value};
+    auto r = create(cfg, {rq});
+    Memory t;
+    x::telem::Frame fr;
+    ASSERT_NIL(r.read(t, fr).error);
+    ASSERT_EQ(t.writes, (Writes{{'R', 'E', 'A', 'D', ',', '3', '\n'}}));
+}
+
+/// @returns the JSON payload of one field f, at the pointer /v.
+template<typename Field>
+synnax::icd::JSONPayload one_field(Field f) {
+    f.key = x::uuid::create();
+    f.name = "v";
+    f.pointer = "/v";
+    return synnax::icd::JSONPayload{.fields = {f}};
+}
+
+/// @returns the text of each write of t, with no newline delimiter.
+std::vector<std::string> documents_of(const Memory &t) {
+    std::vector<std::string> out;
+    out.reserve(t.writes.size());
+    for (const auto &w: t.writes)
+        out.emplace_back(w.begin(), w.end() - 1);
+    return out;
+}
+
+/// @brief it should send a new time in a field with a now default at each send.
+TEST(Receiver, SendsNewTimeAtEachRequest) {
+    Steady clock;
+    auto cfg = documents(std::nullopt, 2, "doc");
+    synnax::icd::TimestampJSONField f;
+    f.time_format = "unix_ns";
+    f.default_ = synnax::icd::NowTimestampDefault{};
+    const auto rq = cfg.request(one_field(f));
+    auto r = create(cfg, {rq}, clock.clock());
+    Memory t;
+    x::telem::Frame fr;
+    const auto before = x::telem::Timestamp::now();
+    ASSERT_NIL(r.read(t, fr).error);
+    const auto first = x::telem::Timestamp(
+        std::stoll(documents_of(t).at(0).substr(std::string(R"({"v":)").size()))
+    );
+    ASSERT_GE(first, before);
+    while (x::telem::Timestamp::now() <= first) {}
+    clock.time += std::chrono::milliseconds(100);
+    ASSERT_NIL(r.read(t, fr).error);
+    const auto sent = documents_of(t);
+    ASSERT_EQ(sent.size(), 2U);
+    const auto second = x::telem::Timestamp(
+        std::stoll(sent[1].substr(std::string(R"({"v":)").size()))
+    );
+    ASSERT_GT(second, first);
+}
+
+/// @brief it should send a new UUID in a field with a random default at each send.
+TEST(Receiver, SendsNewUUIDAtEachRequest) {
+    Steady clock;
+    auto cfg = documents(std::nullopt, 2, "doc");
+    synnax::icd::UUIDJSONField f;
+    f.default_ = synnax::icd::RandomUUIDDefault{};
+    const auto rq = cfg.request(one_field(f));
+    auto r = create(cfg, {rq}, clock.clock());
+    Memory t;
+    x::telem::Frame fr;
+    ASSERT_NIL(r.read(t, fr).error);
+    clock.time += std::chrono::milliseconds(100);
+    ASSERT_NIL(r.read(t, fr).error);
+    const auto sent = documents_of(t);
+    ASSERT_EQ(sent.size(), 2U);
+    const std::string open = R"({"v":")";
+    for (const auto &doc: sent) {
+        ASSERT_EQ(doc.substr(0, open.size()), open);
+        ASSERT_NIL_P(x::uuid::UUID::parse(doc.substr(open.size(), 36)));
+    }
+    ASSERT_NE(sent[0], sent[1]);
+}
+
+/// @brief it should reject a request whose message the ICD does not have.
+TEST(Receiver, RejectsRequestOfMissingMessage) {
+    const auto cfg = pairs();
+    const synnax::bus::Request rq{
+        .message = {.message = x::uuid::create()},
+        .rate = x::telem::Rate(10),
+    };
+    const auto err = refused({cfg.entry({rq})}, {cfg.ic}, cfg.channels);
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    ASSERT_EQ(err.data(), "the ICD device does not have the message");
+}
+
 /// @brief it should keep a partial frame until reads have waited READ_TIMEOUT in all,
-/// even when the next query cuts each wait short.
+/// even when the next request cuts each wait short.
 TEST(Receiver, KeepsPartialFrameUntilReadTimeout) {
     Steady clock;
     auto r = polling(clock);
@@ -779,9 +933,9 @@ TEST(Receiver, KeepsPartialFrameUntilReadTimeout) {
     );
 }
 
-/// @brief it should return the error of a query that fails to send, and drop the bytes
-/// in the framer.
-TEST(Receiver, DropsBytesWhenQueryFails) {
+/// @brief it should return the error of a request that fails to send, and drop the
+/// bytes in the framer.
+TEST(Receiver, DropsBytesWhenRequestFails) {
     Steady clock;
     auto r = polling(clock);
     Memory t;
@@ -807,25 +961,23 @@ std::map<synnax::channel::Key, synnax::channel::Channel> merged(
     return a;
 }
 
-using Writes = std::vector<std::vector<std::uint8_t>>;
-
-/// @returns the entry of cfg, which sends request when the transport opens and poll.
+/// @returns the entry of cfg, which sends a message of start when the transport opens,
+/// and sends requests.
 synnax::bus::ReadEntry starting(
-    const Config &cfg,
-    const std::string &request,
-    std::optional<synnax::bus::Poll> poll = std::nullopt
+    Config &cfg,
+    synnax::icd::Payload start,
+    std::vector<synnax::bus::Request> requests = {}
 ) {
-    auto entry = cfg.entry(std::move(poll));
-    entry.start_request.assign(request.begin(), request.end());
+    auto entry = cfg.entry(std::move(requests));
+    entry.start_request = cfg.add(std::move(start));
     return entry;
 }
 
 /// @brief it should send the start request once, at the first read.
 TEST(Receiver, SendsStartRequestAtFirstRead) {
-    const auto cfg = lines();
-    auto r = ASSERT_NIL_P(
-        receiver({starting(cfg, "go")}, {cfg.ic}, cfg.channels, false)
-    );
+    auto cfg = lines();
+    const auto entry = starting(cfg, text("go"));
+    auto r = ASSERT_NIL_P(receiver({entry}, {cfg.ic}, cfg.channels, false));
     Memory t;
     x::telem::Frame fr;
     ASSERT_NIL(r.read(t, fr).error);
@@ -835,10 +987,9 @@ TEST(Receiver, SendsStartRequestAtFirstRead) {
 
 /// @brief it should send the start request again at the first read after a reopen.
 TEST(Receiver, SendsStartRequestAgainAfterReopen) {
-    const auto cfg = lines();
-    auto r = ASSERT_NIL_P(
-        receiver({starting(cfg, "go")}, {cfg.ic}, cfg.channels, false)
-    );
+    auto cfg = lines();
+    const auto entry = starting(cfg, text("go"));
+    auto r = ASSERT_NIL_P(receiver({entry}, {cfg.ic}, cfg.channels, false));
     Memory t;
     x::telem::Frame fr;
     ASSERT_NIL(r.read(t, fr).error);
@@ -848,21 +999,35 @@ TEST(Receiver, SendsStartRequestAgainAfterReopen) {
     ASSERT_EQ(t.writes, (Writes{{'g', 'o', '\n'}, {'g', 'o', '\n'}}));
 }
 
+/// @brief it should send a new UUID in the start request at each connection.
+TEST(Receiver, SendsNewUUIDInStartRequestAfterReopen) {
+    auto cfg = documents(std::nullopt, 2, "doc");
+    synnax::icd::UUIDJSONField f;
+    f.default_ = synnax::icd::RandomUUIDDefault{};
+    const auto entry = starting(cfg, one_field(f));
+    auto r = ASSERT_NIL_P(receiver({entry}, {cfg.ic}, cfg.channels, false));
+    Memory t;
+    x::telem::Frame fr;
+    ASSERT_NIL(r.read(t, fr).error);
+    r.reopen();
+    ASSERT_NIL(r.read(t, fr).error);
+    const auto sent = documents_of(t);
+    ASSERT_EQ(sent.size(), 2U);
+    ASSERT_NE(sent[0], sent[1]);
+}
+
 /// @brief it should send the start request of each entry in task order, before the
-/// first poll query.
-TEST(Receiver, SendsStartRequestsInTaskOrderBeforeFirstQuery) {
-    const auto a = lines("A", 2, "first");
+/// first request.
+TEST(Receiver, SendsStartRequestsInTaskOrderBeforeFirstRequest) {
+    auto a = lines("A", 2, "first");
     const auto b = lines("B", 3, "second");
-    const auto c = lines("C", 5, "third");
+    auto c = lines("C", 5, "third");
     Steady clock;
+    const auto rq = a.request(text("?"));
+    const auto first = starting(a, text("a"), {rq});
+    const auto third = starting(c, text("c"));
     auto r = ASSERT_NIL_P(receiver(
-        {starting(
-             a,
-             "a",
-             synnax::bus::Poll{.query = {'?'}, .rate = x::telem::Rate(10)}
-         ),
-         b.entry(),
-         starting(c, "c")},
+        {first, b.entry(), third},
         {a.ic, b.ic, c.ic},
         merged(merged(a.channels, b.channels), c.channels),
         false,
@@ -876,10 +1041,9 @@ TEST(Receiver, SendsStartRequestsInTaskOrderBeforeFirstQuery) {
 
 /// @brief it should send the start request of a datagram ICD with no framing whole.
 TEST(Receiver, SendsStartRequestWholeOnDatagram) {
-    const auto cfg = pairs(std::nullopt);
-    auto r = ASSERT_NIL_P(
-        receiver({starting(cfg, R"({"op":"sub"})")}, {cfg.ic}, cfg.channels, true)
-    );
+    auto cfg = pairs(std::nullopt);
+    const auto entry = starting(cfg, text(R"({"op":"sub"})"));
+    auto r = ASSERT_NIL_P(receiver({entry}, {cfg.ic}, cfg.channels, true));
     Memory t;
     x::telem::Frame fr;
     ASSERT_NIL(r.read(t, fr).error);
@@ -887,31 +1051,25 @@ TEST(Receiver, SendsStartRequestWholeOnDatagram) {
     ASSERT_EQ(t.writes, (Writes{{want.begin(), want.end()}}));
 }
 
-/// @brief it should send the start request and the poll query of an entry of binary
-/// messages as binary, and those of an entry of text or JSON messages as text.
-TEST(Receiver, SendsRequestsInFrameKindOfEntryMessages) {
-    const auto poll = synnax::bus::Poll{.query = {'?'}, .rate = x::telem::Rate(10)};
-    const auto binary = pairs(std::nullopt);
-    auto b = ASSERT_NIL_P(
-        receiver({starting(binary, "sub", poll)}, {binary.ic}, binary.channels, true)
-    );
-    Memory bt;
-    x::telem::Frame fr;
-    ASSERT_NIL(b.read(bt, fr).error);
-    ASSERT_EQ(
-        bt.kinds,
-        (std::vector{transport::FrameKind::BINARY, transport::FrameKind::BINARY})
-    );
-    for (const auto &text: {lines(), documents(std::nullopt, 2, "doc")}) {
-        auto t = ASSERT_NIL_P(
-            receiver({starting(text, "sub", poll)}, {text.ic}, text.channels, true)
-        );
-        Memory tt;
-        ASSERT_NIL(t.read(tt, fr).error);
-        ASSERT_EQ(
-            tt.kinds,
-            (std::vector{transport::FrameKind::TEXT, transport::FrameKind::TEXT})
-        );
+/// @brief it should send each start request and request in the frame kind of its own
+/// message: binary for a binary message, and text for a text or JSON message.
+TEST(Receiver, SendsRequestsInFrameKindOfTheirMessages) {
+    using transport::FrameKind;
+    const std::vector<std::tuple<std::string, synnax::icd::Payload, FrameKind>> cases{
+        {"binary", bytes({1}), FrameKind::BINARY},
+        {"text", text("sub"), FrameKind::TEXT},
+        {"JSON", synnax::icd::JSONPayload{}, FrameKind::TEXT},
+    };
+    for (const auto &[name, payload, kind]: cases) {
+        SCOPED_TRACE(name);
+        auto cfg = pairs(std::nullopt);
+        const auto rq = cfg.request(payload);
+        const auto entry = starting(cfg, payload, {rq});
+        auto r = ASSERT_NIL_P(receiver({entry}, {cfg.ic}, cfg.channels, true));
+        Memory t;
+        x::telem::Frame fr;
+        ASSERT_NIL(r.read(t, fr).error);
+        EXPECT_EQ(t.kinds, (std::vector{kind, kind}));
     }
 }
 
@@ -927,20 +1085,16 @@ TEST(Receiver, SendsRequestsAsTextOnlyInFramingThatKeepsText) {
             {"newline",
              synnax::icd::DelimitedFraming{.delimiter = "\n"},
              FrameKind::TEXT},
-            {"fixed", synnax::icd::FixedFraming{.length = 3}, FrameKind::TEXT},
+            {"fixed", synnax::icd::FixedFraming{.length = 2}, FrameKind::TEXT},
             {"COBS", synnax::icd::CobsFraming{}, FrameKind::BINARY},
-    };
-    const auto poll = synnax::bus::Poll{
-        .query = {'g', 'e', 't'},
-        .rate = x::telem::Rate(10),
     };
     for (const auto &[name, framing, kind]: cases) {
         SCOPED_TRACE(name);
         auto cfg = documents(std::nullopt, 2, "doc");
         cfg.ic.framing = framing;
-        auto r = ASSERT_NIL_P(
-            receiver({starting(cfg, "sub", poll)}, {cfg.ic}, cfg.channels, true)
-        );
+        const auto rq = cfg.request(synnax::icd::JSONPayload{});
+        const auto entry = starting(cfg, synnax::icd::JSONPayload{}, {rq});
+        auto r = ASSERT_NIL_P(receiver({entry}, {cfg.ic}, cfg.channels, true));
         Memory t;
         x::telem::Frame fr;
         ASSERT_NIL(r.read(t, fr).error);
@@ -948,39 +1102,36 @@ TEST(Receiver, SendsRequestsAsTextOnlyInFramingThatKeepsText) {
     }
 }
 
-/// @brief it should send the start request of an entry that reads no messages as
-/// binary in a COBS framing.
-TEST(Receiver, SendsStartRequestOfEntryWithNoMessagesAsBinaryInCOBS) {
-    const auto binary = pairs(synnax::icd::CobsFraming{});
-    synnax::bus::ReadEntry empty{.icd = binary.ic.key};
-    empty.start_request = {'g', 'o'};
-    auto r = ASSERT_NIL_P(
-        receiver({binary.entry(), empty}, {binary.ic}, binary.channels, true)
-    );
-    Memory t;
-    x::telem::Frame fr;
-    ASSERT_NIL(r.read(t, fr).error);
-    ASSERT_EQ(t.kinds, (std::vector{transport::FrameKind::BINARY}));
-}
-
-/// @brief it should send the start request of an entry that reads no messages as text.
-TEST(Receiver, SendsStartRequestOfEntryWithNoMessagesAsText) {
-    const auto binary = pairs(std::nullopt);
-    synnax::bus::ReadEntry empty{.icd = binary.ic.key};
-    empty.start_request = {'g', 'o'};
-    auto r = ASSERT_NIL_P(
-        receiver({binary.entry(), empty}, {binary.ic}, binary.channels, true)
-    );
-    Memory t;
-    x::telem::Frame fr;
-    ASSERT_NIL(r.read(t, fr).error);
-    ASSERT_EQ(t.kinds, (std::vector{transport::FrameKind::TEXT}));
+/// @brief it should send a text start request as text from an entry that reads binary
+/// messages, and as binary in a COBS framing.
+TEST(Receiver, SendsTextStartRequestAsTextUnlessFramingDropsText) {
+    using transport::FrameKind;
+    const std::vector<
+        std::tuple<std::string, std::optional<synnax::icd::Framing>, FrameKind>>
+        cases{
+            {"no framing", std::nullopt, FrameKind::TEXT},
+            {"COBS", synnax::icd::CobsFraming{}, FrameKind::BINARY},
+    };
+    for (const auto &[name, framing, kind]: cases) {
+        SCOPED_TRACE(name);
+        auto binary = pairs(framing);
+        synnax::bus::ReadEntry empty{.icd = binary.ic.key};
+        empty.start_request = binary.add(text("go"));
+        auto r = ASSERT_NIL_P(
+            receiver({binary.entry(), empty}, {binary.ic}, binary.channels, true)
+        );
+        Memory t;
+        x::telem::Frame fr;
+        ASSERT_NIL(r.read(t, fr).error);
+        EXPECT_EQ(t.kinds, (std::vector{kind}));
+    }
 }
 
 /// @brief it should reject a start request that the framing cannot hold.
 TEST(Receiver, RejectsStartRequestThatFramingCannotHold) {
-    const auto cfg = pairs();
-    const auto err = refused({starting(cfg, "abc")}, {cfg.ic}, cfg.channels);
+    auto cfg = pairs();
+    const auto entry = starting(cfg, text("abc"));
+    const auto err = refused({entry}, {cfg.ic}, cfg.channels);
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     ASSERT_EQ(
         err.data(),
@@ -993,14 +1144,13 @@ TEST(Receiver, RejectsStartRequestThatFramingCannotHold) {
 /// @brief it should return the error of a start request that fails to send, and send
 /// that request and those after it at the next read, but not those that went out.
 TEST(Receiver, SendsStartRequestsThatFailedAtNextRead) {
-    const auto a = lines("A", 2, "first");
-    const auto b = lines("B", 3, "second");
-    auto r = ASSERT_NIL_P(receiver(
-        {starting(a, "a"), starting(b, "b")},
-        {a.ic, b.ic},
-        merged(a.channels, b.channels),
-        false
-    ));
+    auto a = lines("A", 2, "first");
+    auto b = lines("B", 3, "second");
+    const auto first = starting(a, text("a"));
+    const auto second = starting(b, text("b"));
+    auto r = ASSERT_NIL_P(
+        receiver({first, second}, {a.ic, b.ic}, merged(a.channels, b.channels), false)
+    );
     Memory t;
     t.write_err = x::errors::Error(transport::UNREACHABLE_ERROR, "the port is busy");
     t.allowed = 1;
@@ -1265,56 +1415,55 @@ TEST(Receiver, ReadsEntriesOfOneICDWithDifferentMessages) {
     ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{2.0}));
 }
 
-/// @brief it should name the messages of the entry whose poll query the framing cannot
+/// @brief it should name the messages of the entry whose request the framing cannot
 /// hold, when two entries read one ICD.
-TEST(Receiver, NamesMessagesOfEntryWhoseQueryFramingCannotHold) {
+TEST(Receiver, NamesMessagesOfEntryWhoseRequestFramingCannotHold) {
     auto a = lines("A", 2);
     auto b = lines("B", 3);
     b.ic.messages.front().name = "reply";
     a.ic.messages.push_back(b.ic.messages.front());
+    const auto first = a.entry({a.request(text("a"), 1)});
     const synnax::bus::ReadEntry second{
         .icd = a.ic.key,
         .messages = {b.read},
-        .poll = synnax::bus::Poll{.query = {'b', '\n'}, .rate = x::telem::Rate(1)},
+        .requests = {a.request(text("b\n"), Replies{b.read.message}, 1)},
     };
-    const auto err = refused(
-        {a.entry(synnax::bus::Poll{.query = {'a'}, .rate = x::telem::Rate(1)}), second},
-        {a.ic},
-        merged(a.channels, b.channels)
-    );
+    const auto err = refused({first, second}, {a.ic}, merged(a.channels, b.channels));
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     ASSERT_EQ(
         err.data(),
-        "the framing of ICD device cannot hold the poll query of the entry that reads "
+        "the framing of ICD device cannot hold the request of the entry that reads "
         "message \"reply\": the frame holds the delimiter"
     );
 }
 
 /// @brief it should say that the entry reads no messages when the framing cannot hold
-/// the poll query of an entry with no messages.
-TEST(Receiver, SaysEntryReadsNoMessagesWhenFramingCannotHoldItsQuery) {
-    const auto a = lines("A", 2);
+/// the request of an entry with no messages.
+TEST(Receiver, SaysEntryReadsNoMessagesWhenFramingCannotHoldItsRequest) {
+    auto a = lines("A", 2);
     const synnax::bus::ReadEntry empty{
         .icd = a.ic.key,
-        .poll = synnax::bus::Poll{.query = {'b', '\n'}, .rate = x::telem::Rate(1)},
+        .requests = {a.request(text("b\n"), 1)},
     };
     const auto err = refused({a.entry(), empty}, {a.ic}, a.channels);
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
     ASSERT_EQ(
         err.data(),
-        "the framing of ICD device cannot hold the poll query of the entry that reads "
+        "the framing of ICD device cannot hold the request of the entry that reads "
         "no messages: the frame holds the delimiter"
     );
 }
 
 /// @brief returns a receiver of lines that start with A or B, whose two entries send
-/// the queries a and b at rates a_hz and b_hz on clock.
+/// the requests a and b at rates a_hz and b_hz on clock. The request a names A as its
+/// reply, and b names B.
 Receiver polling_two(Steady &clock, const double a_hz, const double b_hz) {
-    const auto a = lines("A", 2, "first");
-    const auto b = lines("B", 3, "second");
+    auto a = lines("A", 2, "first");
+    auto b = lines("B", 3, "second");
+    const auto ra = a.request(text("a"), a_hz);
+    const auto rb = b.request(text("b"), b_hz);
     return ASSERT_NIL_P(receiver(
-        {a.entry(synnax::bus::Poll{.query = {'a'}, .rate = x::telem::Rate(a_hz)}),
-         b.entry(synnax::bus::Poll{.query = {'b'}, .rate = x::telem::Rate(b_hz)})},
+        {a.entry({ra}), b.entry({rb})},
         {a.ic, b.ic},
         merged(a.channels, b.channels),
         false,
@@ -1322,9 +1471,9 @@ Receiver polling_two(Steady &clock, const double a_hz, const double b_hz) {
     ));
 }
 
-/// @brief it should send the query of each entry on its own period when each reply
-/// comes at once, and wait for bytes no later than the next query of any entry.
-TEST(Receiver, SendsQueryOfEachEntryOnItsOwnPeriod) {
+/// @brief it should send the request of each entry on its own period when each reply
+/// comes at once, and wait for bytes no later than the next request of any entry.
+TEST(Receiver, SendsRequestOfEachEntryOnItsOwnPeriod) {
     Steady clock;
     auto r = polling_two(clock, 10, 4);
     Memory t;
@@ -1364,9 +1513,9 @@ TEST(Receiver, SendsQueryOfEachEntryOnItsOwnPeriod) {
     );
 }
 
-/// @brief it should send no query while the reply to the last one is due, and send the
-/// next after REPLY_TIMEOUT when no reply comes.
-TEST(Receiver, SendsNextQueryAfterReplyTimeout) {
+/// @brief it should send no request while the reply to the last one is due, and send
+/// the next after REPLY_TIME when no reply comes and the message states no reply time.
+TEST(Receiver, SendsNextRequestAfterReplyTime) {
     Steady clock;
     auto r = polling_two(clock, 10, 10);
     Memory t;
@@ -1389,9 +1538,9 @@ TEST(Receiver, SendsNextQueryAfterReplyTimeout) {
     );
 }
 
-/// @brief it should send the next query as soon as a frame of the entry that sent the
-/// last one arrives, and keep waiting through a frame of another entry.
-TEST(Receiver, SendsNextQueryOnReply) {
+/// @brief it should send the next request as soon as a reply that the message of the
+/// last one names arrives, and keep waiting through a frame of another message.
+TEST(Receiver, SendsNextRequestOnReply) {
     Steady clock;
     auto r = polling_two(clock, 10, 10);
     Memory t;
@@ -1407,6 +1556,233 @@ TEST(Receiver, SendsNextQueryOnReply) {
     ASSERT_EQ(
         t.writes,
         (std::vector<std::vector<std::uint8_t>>{{'a', '\n'}, {'b', '\n'}})
+    );
+}
+
+/// @brief it should hold the next request for the reply time that the message of the
+/// last request states.
+TEST(Receiver, HoldsNextRequestForReplyTimeOfMessage) {
+    Steady clock;
+    auto a = lines("A", 2, "first");
+    auto b = lines("B", 3, "second");
+    const auto ra = a.request(text("a"));
+    a.ic.messages.back().reply_time = 30 * x::telem::MILLISECOND;
+    const auto rb = b.request(text("b"));
+    auto r = ASSERT_NIL_P(receiver(
+        {a.entry({ra}), b.entry({rb})},
+        {a.ic, b.ic},
+        merged(a.channels, b.channels),
+        false,
+        clock.clock()
+    ));
+    Memory t;
+    x::telem::Frame fr;
+    ASSERT_NIL(r.read(t, fr).error);
+    clock.time += std::chrono::milliseconds(29);
+    ASSERT_NIL(r.read(t, fr).error);
+    ASSERT_EQ(t.writes, (Writes{{'a', '\n'}}));
+    clock.time += std::chrono::milliseconds(1);
+    ASSERT_NIL(r.read(t, fr).error);
+    ASSERT_EQ(t.writes, (Writes{{'a', '\n'}, {'b', '\n'}}));
+    ASSERT_EQ(
+        t.timeouts,
+        (std::vector{30 * x::telem::MILLISECOND, x::telem::MILLISECOND, READ_TIMEOUT})
+    );
+}
+
+/// @brief it should hold the next request for the whole reply time of a request whose
+/// message names no replies, through the frames that arrive.
+TEST(Receiver, HoldsNextRequestForReplyTimeOfRequestWithNoReplies) {
+    Steady clock;
+    auto a = lines("A", 2, "first");
+    auto b = lines("B", 3, "second");
+    const auto ra = a.request(text("a"), Replies{});
+    const auto rb = b.request(text("b"));
+    auto r = ASSERT_NIL_P(receiver(
+        {a.entry({ra}), b.entry({rb})},
+        {a.ic, b.ic},
+        merged(a.channels, b.channels),
+        false,
+        clock.clock()
+    ));
+    Memory t;
+    t.push("A,1\n");
+    x::telem::Frame fr;
+    ASSERT_NIL(r.read(t, fr).error);
+    ASSERT_NIL(r.read(t, fr).error);
+    ASSERT_EQ(t.writes, (Writes{{'a', '\n'}}));
+    clock.time += std::chrono::milliseconds(100);
+    ASSERT_NIL(r.read(t, fr).error);
+    ASSERT_EQ(t.writes, (Writes{{'a', '\n'}, {'b', '\n'}}));
+}
+
+/// @brief Unruled holds the config of two messages X and Y of one ICD, read by two
+/// entries, whose lines have no prefix and hold the value of channel 2 or 3.
+struct Unruled {
+    Config x = lines("", 2);
+    Config y = lines("", 3);
+    synnax::bus::ReadEntry second;
+
+    Unruled() {
+        this->x.ic.messages.front().name = "X";
+        this->y.ic.messages.front().name = "Y";
+        this->x.ic.messages.push_back(this->y.ic.messages.front());
+        this->second = {.icd = this->x.ic.key, .messages = {this->y.read}};
+    }
+
+    /// @returns the error of a receiver whose entries send requests.
+    x::errors::Error refused(
+        std::vector<synnax::bus::Request> x_requests,
+        std::vector<synnax::bus::Request> y_requests = {}
+    ) {
+        auto second = this->second;
+        second.requests = std::move(y_requests);
+        return receiver(
+                   {this->x.entry(std::move(x_requests)), second},
+                   {this->x.ic},
+                   merged(this->x.channels, this->y.channels),
+                   false
+        )
+            .second;
+    }
+};
+
+/// @brief it should read a line that no prefix claims as the reply of the request that
+/// waits, when each request names one reply with no prefix.
+TEST(Receiver, ReadsLineWithNoPrefixAsReplyOfRequestThatWaits) {
+    Unruled u;
+    const auto qx = u.x.request(text("?X"));
+    const auto qy = u.x.request(text("?Y"), Replies{u.y.read.message});
+    auto second = u.second;
+    second.requests = {qy};
+    auto r = ASSERT_NIL_P(receiver(
+        {u.x.entry({qx}), second},
+        {u.x.ic},
+        merged(u.x.channels, u.y.channels),
+        false
+    ));
+    Memory t;
+    t.push(",5\n");
+    t.push(",6\n");
+    x::telem::Frame fr;
+    ASSERT_NIL(r.read(t, fr).error);
+    ASSERT_NIL(r.read(t, fr).error);
+    ASSERT_EQ(t.writes, (Writes{{'?', 'X', '\n'}, {'?', 'Y', '\n'}}));
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2, 3}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{5.0}));
+    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{6.0}));
+}
+
+/// @brief it should drop a line that no prefix claims when no request waits for a reply
+/// and two messages have no prefix.
+TEST(Receiver, DropsLineWithNoPrefixWhenNoRequestWaits) {
+    Unruled u;
+    const auto qx = u.x.request(text("?X"));
+    const auto qy = u.x.request(text("?Y"), Replies{u.y.read.message});
+    auto second = u.second;
+    second.requests = {qy};
+    auto r = ASSERT_NIL_P(receiver(
+        {u.x.entry({qx}), second},
+        {u.x.ic},
+        merged(u.x.channels, u.y.channels),
+        false
+    ));
+    Memory t;
+    t.push(",5\n,7\n");
+    x::telem::Frame fr;
+    const auto res = r.read(t, fr);
+    ASSERT_NIL(res.error);
+    ASSERT_TRUE(res.warning.empty());
+    ASSERT_EQ(*fr.channels, (std::vector<std::uint32_t>{2}));
+    ASSERT_EQ(fr.series->at(0).values<double>(), (std::vector{5.0}));
+}
+
+/// @brief it should drop, with a warning, a line with no prefix that began to arrive
+/// before the next request went out, and read the reply to that request as its own.
+TEST(Receiver, DropsLateReplyThatBeganBeforeNextRequest) {
+    Steady clock;
+    Unruled u;
+    const auto qx = u.x.request(text("?X"));
+    const auto qy = u.x.request(text("?Y"), Replies{u.y.read.message});
+    auto second = u.second;
+    second.requests = {qy};
+    auto r = ASSERT_NIL_P(receiver(
+        {u.x.entry({qx}), second},
+        {u.x.ic},
+        merged(u.x.channels, u.y.channels),
+        false,
+        clock.clock()
+    ));
+    Memory t;
+    t.push(",5");
+    t.push("\n");
+    t.push(",6\n");
+    x::telem::Frame first;
+    ASSERT_NIL(r.read(t, first).error);
+    ASSERT_TRUE(first.empty());
+    clock.time += std::chrono::milliseconds(100);
+    x::telem::Frame late;
+    const auto res = r.read(t, late);
+    ASSERT_NIL(res.error);
+    ASSERT_EQ(t.writes, (Writes{{'?', 'X', '\n'}, {'?', 'Y', '\n'}}));
+    ASSERT_TRUE(late.empty());
+    ASSERT_EQ(res.warning.message, "Dropped late reply");
+    ASSERT_EQ(
+        res.warning.description,
+        "A reply to message request 2 arrived after its reply time. It has no "
+        "identifier, prefix, or match rule, so it could be the reply to the next "
+        "request. Raise the reply time of message request 2."
+    );
+    x::telem::Frame reply;
+    ASSERT_NIL(r.read(t, reply).error);
+    ASSERT_EQ(*reply.channels, (std::vector<std::uint32_t>{3}));
+    ASSERT_EQ(reply.series->at(0).values<double>(), (std::vector{6.0}));
+}
+
+/// @brief it should refuse a request that names two replies with no prefix, because
+/// the task cannot tell them apart.
+TEST(Receiver, RejectsRequestThatNamesTwoRepliesWithNoPrefix) {
+    Unruled u;
+    auto q = u.x.request(text("?"), Replies{u.x.read.message, u.y.read.message});
+    u.x.ic.messages.back().name = "Q";
+    const auto err = u.refused({q});
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "replies X and Y of message Q both have no prefix, so the task cannot tell "
+        "them apart"
+    );
+}
+
+/// @brief it should refuse two messages with no prefix when no request names one of
+/// them as its reply.
+TEST(Receiver, RejectsMessageWithNoPrefixThatNoRequestNames) {
+    Unruled u;
+    const auto err = u.refused({u.x.request(text("?X"))});
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "messages X and Y both have no prefix, and no request names Y as its reply"
+    );
+}
+
+/// @brief it should not count a start request as one that names its replies.
+TEST(Receiver, DoesNotCountStartRequestAsNamingReplies) {
+    Unruled u;
+    auto start = u.x.add(text("go"), Replies{u.x.read.message, u.y.read.message});
+    auto second = u.second;
+    second.start_request = start;
+    const auto err = receiver(
+                         {u.x.entry(), second},
+                         {u.x.ic},
+                         merged(u.x.channels, u.y.channels),
+                         false
+    )
+                         .second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "messages X and Y both have no prefix, and no request names X as its reply"
     );
 }
 
@@ -1600,15 +1976,12 @@ TEST(Receiver, NamesICDOfMessageWithNoFieldsRead) {
 /// @brief it should read each datagram with no framing as one message, and send the
 /// query unframed.
 TEST(Receiver, ReadsEachDatagramAsOneMessage) {
-    const auto cfg = pairs(std::nullopt);
+    auto cfg = pairs(std::nullopt);
     Steady clock;
-    auto r = ASSERT_NIL_P(receiver(
-        {cfg.entry(synnax::bus::Poll{.query = {0xAA}, .rate = x::telem::Rate(10)})},
-        {cfg.ic},
-        cfg.channels,
-        true,
-        clock.clock()
-    ));
+    const auto rq = cfg.request(bytes({0xAA}));
+    auto r = ASSERT_NIL_P(
+        receiver({cfg.entry({rq})}, {cfg.ic}, cfg.channels, true, clock.clock())
+    );
     Memory t;
     t.push(std::vector<std::uint8_t>{0, 7});
     t.push(std::vector<std::uint8_t>{0, 8});

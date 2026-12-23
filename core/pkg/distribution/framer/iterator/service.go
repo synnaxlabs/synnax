@@ -51,9 +51,9 @@ type Config struct {
 	Reduction telem.Reduction
 	// UntimedKeys are the keys among Keys that the iterator sends with no time. Each
 	// series of another channel comes with the stamps of its clock for the same
-	// alignments, unless Keys holds a channel with the key of that clock, as an upgraded
-	// store can. Such a channel sends each of its samples once, and they can come in
-	// another frame than the series that they time.
+	// alignments, unless Keys holds a channel with the key of that clock, as an
+	// upgraded store can. Such a channel sends each of its samples once, and they can
+	// come in another frame than the series that they time.
 	//
 	// [OPTIONAL]
 	UntimedKeys channel.Keys
@@ -166,8 +166,8 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
 }
 
 // ClockGroups returns keys in groups whose samples in tr are on the same clocks, or in
-// all of the history when tr is zero. The keys with no samples there form one group. The
-// groups are in the order of their first key.
+// all of the history when tr is zero. The keys with no samples there form one group.
+// The groups are in the order of their first key.
 func (s *Service) ClockGroups(
 	ctx context.Context,
 	keys channel.Keys,
