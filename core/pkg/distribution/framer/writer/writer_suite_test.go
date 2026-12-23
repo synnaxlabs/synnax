@@ -33,13 +33,15 @@ func TestWriter(t *testing.T) {
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
-// crashImage returns a copy of fsys as a crash leaves it now. It holds each write that
-// starts during the copy: Cesium writes its log in the background, and a crash leaves
-// no frame of the log without the one before it, but a copy between two writes can.
+// crashImage returns a copy of fsys as a crash leaves it now. It holds each write and
+// removal that starts during the copy: Cesium writes its log in the background, and a
+// crash leaves no frame of the log without the one before it, but a copy between two
+// writes can.
 func crashImage(fsys *FaultyFS) fs.FS {
 	GinkgoHelper()
 	image, release := fs.NewMem(), make(chan struct{})
-	fsys.SetOptions(WithBeforeWrite(func() { <-release }))
+	hold := func() { <-release }
+	fsys.SetOptions(WithBeforeWrite(hold), WithBeforeRemove(hold))
 	defer func() {
 		fsys.SetOptions()
 		close(release)
