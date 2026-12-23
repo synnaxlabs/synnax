@@ -307,6 +307,14 @@ var _ = Describe("RestrictDir", func() {
 		Expect(marker).ToNot(BeAnExistingFile())
 	})
 
+	It("Should restrict a folder that holds a folder with the marker's name", func() {
+		marker := filepath.Join(dir, "RESTRICTING")
+		Expect(os.MkdirAll(filepath.Join(marker, "held"), xfs.UserRWX)).To(Succeed())
+		Expect(MustSucceed(xfs.RestrictDir(dir)).Changed).To(BeTrue())
+		expectRestricted(dir)
+		Expect(marker).ToNot(BeADirectory())
+	})
+
 	It("Should restrict the folder that a link leads to", func(ctx SpecContext) {
 		Expect(os.MkdirAll(dir, xfs.UserRWX)).To(Succeed())
 		file := filepath.Join(dir, "0.domain")

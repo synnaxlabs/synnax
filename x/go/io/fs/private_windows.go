@@ -187,14 +187,18 @@ func RestrictDir(path string) (Restriction, error) {
 	if err != nil || dacl == nil {
 		return r, err
 	}
-	if err = os.WriteFile(marker, nil, UserRW); err != nil {
-		return Restriction{}, err
+	// Another account can make a folder or a link with the name of the marker while it
+	// still has access, so do not write to a marker that exists.
+	if !unfinished {
+		if err = os.WriteFile(marker, nil, UserRW); err != nil {
+			return Restriction{}, err
+		}
 	}
 	// This also replaces the entries that the files and folders in path inherit.
 	if err = setProtectedDACL(path, dacl); err != nil {
 		return Restriction{}, err
 	}
-	if err = os.Remove(marker); err != nil {
+	if err = os.RemoveAll(marker); err != nil {
 		return Restriction{}, err
 	}
 	r.Changed = true
