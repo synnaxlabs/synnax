@@ -553,12 +553,14 @@ func (e *engine) timedByOther(key ChannelKey) (bool, error) {
 	return known && !own, err
 }
 
-// clocksOfOthers returns each clock that a live record of another key names, among the
-// keys of groups and their sources. A part that it cannot read gives none, and goes to
-// the error handler.
+// clocksOfOthers returns the keys of groups that a live record of another key names as
+// its clock, among the keys of groups and their sources. A part that it cannot read
+// gives none, and goes to the error handler.
 func (e *engine) clocksOfOthers(groups []Group) (set.Set[ChannelKey], error) {
-	var keys []ChannelKey
+	written := set.New[ChannelKey]()
+	keys := make([]ChannelKey, 0, len(groups))
 	for _, g := range groups {
+		written.Add(g.Keys...)
 		keys = append(append(keys, g.Keys...), g.TimeOf)
 	}
 	keys = lo.Uniq(keys)
@@ -571,17 +573,24 @@ func (e *engine) clocksOfOthers(groups []Group) (set.Set[ChannelKey], error) {
 		if ch == nil {
 			continue
 		}
+		named := func(clock ChannelKey) bool {
+			return clock != keys[i] && written.Contains(clock)
+		}
 		var parted []ChannelKey
 		if ch.Oldest != 0 {
 			var err error
-			// Without a range, a large part gives the clocks of all its keys.
-			parted, err = e.partClocks(ch, telem.TimeRangeMax)
+			// A large part gives the clocks of all its keys, so only the records of
+			// this key can confirm one.
+			parted, err = e.partClocks(ch, telem.TimeRangeZero)
+			if err == nil && slices.ContainsFunc(parted, named) {
+				parted, err = e.partClocks(ch, telem.TimeRangeMax)
+			}
 			if _, err = e.partFault(false, err); err != nil {
 				return nil, err
 			}
 		}
 		for _, clock := range slices.Concat(ch.Clocks(), parted) {
-			if clock != keys[i] {
+			if named(clock) {
 				others.Add(clock)
 			}
 		}
