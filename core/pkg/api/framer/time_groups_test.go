@@ -316,16 +316,6 @@ var _ = Describe("Writer time groups", func() {
 				i1.Name,
 			)
 		}),
-		Entry("auto_index with groups", func() apiframer.WriterConfig {
-			return apiframer.WriterConfig{
-				Keys:       channel.Keys{a.Key()},
-				AutoIndex:  true,
-				TimeGroups: []channel.Keys{{a.Key()}},
-			}
-		}, func() string {
-			return "time_groups: a writer takes one kind of time: supplied, " +
-				"arrival_timed, or time_of"
-		}),
 	)
 
 	Describe("Access", func() {
@@ -393,25 +383,6 @@ var _ = Describe("Writer time groups", func() {
 	})
 
 	Describe("Kinds of time", func() {
-		It("Should keep the stamps that an auto_index write holds", func(
-			ctx SpecContext,
-		) {
-			client, done := open(ctx, apiframer.WriterConfig{
-				Keys:      channel.Keys{i1.Key(), a.Key()},
-				AutoIndex: true,
-			}, []channel.Channel{a, i1})
-			opened(client)
-			write(
-				client,
-				channel.Keys{i1.Key(), a.Key()},
-				telem.NewSeriesSecondsTSV(10, 11),
-				telem.NewSeriesV[int64](1, 2),
-			)
-			commit(client)
-			closeWriter(client, done)
-			Expect(stored(ctx, i1)).To(Equal(telem.NewSeriesSecondsTSV(10, 11).Data))
-		})
-
 		It("Should stop an arrival_timed write that holds time", func(
 			ctx SpecContext,
 		) {

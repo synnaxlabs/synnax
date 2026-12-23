@@ -78,7 +78,7 @@ func (cs *controls) clockEntry(ch channel.Channel) (*clockEntry, error) {
 	if ctl.clock == nil {
 		ctl.clock = &clockEntry{
 			clock:     cesium.ChannelKey(ch.Key()),
-			unindexed: !ch.IsIndex,
+			unindexed: true,
 			ctl:       ctl,
 			members:   make(map[string]*clockMember),
 			own:       make(map[*clockMember]*cesium.Writer),
@@ -193,13 +193,6 @@ func (cs *controls) stampsOf(
 	for len(sources) > 0 {
 		ch := sources[0]
 		sources = sources[1:]
-		if index := ch.Index(); index != 0 {
-			if ctl, ok := cs.byKey[index]; ok && ctl.clock != nil &&
-				!slices.Contains(entries, ctl.clock) {
-				entries = append(entries, ctl.clock)
-			}
-			continue
-		}
 		for _, g := range cs.unindexed[cesium.ChannelKey(ch.Key())] {
 			switch {
 			case g.source == nil && g.w != nil:
@@ -249,7 +242,7 @@ func (cs *controls) acquire(ch channel.Channel) (*controlled, error) {
 	if err != nil {
 		return nil, err
 	}
-	ctl := &controlled{c: c, index: ch.Index(), gates: 1}
+	ctl := &controlled{c: c, gates: 1}
 	cs.byKey[key] = ctl
 	return ctl, nil
 }
@@ -333,8 +326,8 @@ type group struct {
 	written bool
 }
 
-// openGates opens a gate on each channel of cfg that the session writes, indexes and
-// virtual channels first, and returns the transfers of the opens. On an error it
+// openGates opens a gate on each channel of cfg that the session writes, the virtual
+// channels first, and returns the transfers of the opens. On an error it
 // releases the gates it opened.
 func (cs *controls) openGates(
 	cfg Config,
@@ -367,7 +360,7 @@ func (cs *controls) openGates(
 		if !ok {
 			return g, transfers, errors.Newf("no channel for key %v of the writer", key)
 		}
-		if (!ch.Virtual && !ch.IsIndex) || (ch.Virtual && persistOnly) {
+		if !ch.Virtual || persistOnly {
 			continue
 		}
 		if transfers, err = g.open(
@@ -377,15 +370,11 @@ func (cs *controls) openGates(
 			transfers,
 		); err != nil {
 			return g, transfers, err
-		}
-		if ch.IsIndex {
-			g.group(key).written = true
 		}
 	}
-	g.shareSets(cfg.TimeGroups, byKey)
 	for i, key := range cfg.Keys {
 		ch := byKey[key]
-		if ch.Virtual || ch.IsIndex {
+		if ch.Virtual {
 			continue
 		}
 		if transfers, err = g.open(
@@ -395,11 +384,6 @@ func (cs *controls) openGates(
 			transfers,
 		); err != nil {
 			return g, transfers, err
-		}
-		// A channel with no index channel keeps its gate by its own key, since storage
-		// can move it to another clock.
-		if ch.Index() != 0 {
-			g.group(ch.Index()).dataAuth[key] = cfg.Authorities[i]
 		}
 	}
 	return g, transfers, nil
@@ -437,28 +421,6 @@ func (g *gates) open(
 	}
 	g.byKey[key] = gt
 	return append(transfers, t), nil
-}
-
-// shareSets gives the indexes of each set of groups one map of data authorities, so
-// that each index of a set takes the highest authority of the data channels of the
-// set, and a change of authority of one of them moves every index of the set.
-func (g *gates) shareSets(
-	groups []channel.Keys,
-	byKey map[channel.Key]channel.Channel,
-) {
-	if len(groups) == 0 {
-		return
-	}
-	indexOf := func(k channel.Key) channel.Key { return byKey[k].Index() }
-	for _, ts := range newTimeSets(groups, indexOf) {
-		if len(ts.indexes) < 2 {
-			continue
-		}
-		auths := make(map[channel.Key]control.Authority)
-		for _, index := range ts.indexes {
-			g.group(index).dataAuth = auths
-		}
-	}
 }
 
 func (g *gates) group(index channel.Key) *group {

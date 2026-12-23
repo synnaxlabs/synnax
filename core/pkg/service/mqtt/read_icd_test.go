@@ -12,6 +12,7 @@ package mqtt_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"uuid"
 
@@ -188,7 +189,7 @@ var _ = Describe("Read task ICD messages", func() {
 				jsonField("state", "/state", icd.StringJSONField{}),
 			)
 			ic := createICD(ctx, m)
-			idx, data := createIndexed(ctx, telem.Float64T, telem.StringT)
+			data := createChannels(ctx, telem.Float64T, telem.StringT)
 			before := telem.Now()
 			t := start(ctx, readConfig(ctx, dev, icdEntry(
 				"plant/status", ic,
@@ -201,8 +202,8 @@ var _ = Describe("Read task ICD messages", func() {
 				To(MatchSeriesData(telem.NewSeriesV(21.5)))
 			Expect(stored(ctx, data[1])).
 				To(MatchSeriesData(telem.NewSeriesV("run")))
-			stamp := stored(ctx, idx).ValueAt[telem.TimeStamp](0)
-			Expect(stamp).To(BeNumerically(">=", before))
+			Expect(storedTimes(ctx, data[0])).
+				To(HaveExactElements(BeNumerically(">=", before)))
 			Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
 		},
 	)
@@ -230,39 +231,33 @@ var _ = Describe("Read task ICD messages", func() {
 				jsonField("code", "/code", icd.FloatJSONField{}),
 			)
 			ic := createICD(ctx, statusMsg, event)
-			statusIdx, statusData := createIndexed(ctx, telem.Float64T)
-			eventIdx, eventData := createIndexed(ctx, telem.Float64T)
-			statusTime, eventTime := fieldKey(statusMsg, 0), fieldKey(event, 0)
-			statusRead := readMessage(
-				statusMsg,
-				binding(statusMsg, 0, statusIdx),
-				binding(statusMsg, 1, statusData[0]),
-			)
-			statusRead["time"] = statusTime
-			eventRead := readMessage(
-				event, binding(event, 0, eventIdx), binding(event, 1, eventData[0]),
-			)
-			eventRead["time"] = eventTime
+			data := createChannels(ctx, telem.Float64T, telem.Float64T)
+			temp, code := data[0], data[1]
+			statusRead := readMessage(statusMsg, binding(statusMsg, 1, temp))
+			statusRead["time"] = fieldKey(statusMsg, 0)
+			eventRead := readMessage(event, binding(event, 1, code))
+			eventRead["time"] = fieldKey(event, 0)
 			start(
 				ctx,
 				readConfig(ctx, dev, icdEntry("plant/all", ic, statusRead, eventRead)),
 			)
 			broker.publish("plant/all", `{"type":"s","ts":1,"temp":20}`, false)
 			broker.publish("plant/all", `{"type":"e","ts":2,"code":7}`, false)
-			Eventually(func() int64 { return stored(ctx, eventData[0]).Len() }).
+			Eventually(func() int64 { return stored(ctx, code).Len() }).
 				Should(BeEquivalentTo(1))
-			Expect(stored(ctx, statusData[0])).
-				To(MatchSeriesData(telem.NewSeriesV(20.0)))
-			Expect(stored(ctx, eventData[0])).
-				To(MatchSeriesData(telem.NewSeriesV(7.0)))
-			Expect(stored(ctx, statusIdx)).
-				To(MatchSeriesData(telem.NewSeriesV(telem.SecondTS)))
-			Expect(stored(ctx, eventIdx)).
-				To(MatchSeriesData(telem.NewSeriesV(2 * telem.SecondTS)))
+			// The times of the two messages commit apart.
+			Eventually(func() int64 { return stored(ctx, temp).Len() }).
+				Should(BeEquivalentTo(1))
+			Expect(stored(ctx, temp)).To(MatchSeriesData(telem.NewSeriesV(20.0)))
+			Expect(stored(ctx, code)).To(MatchSeriesData(telem.NewSeriesV(7.0)))
+			Expect(storedTimes(ctx, temp)).
+				To(Equal([]telem.TimeStamp{telem.SecondTS}))
+			Expect(storedTimes(ctx, code)).
+				To(Equal([]telem.TimeStamp{2 * telem.SecondTS}))
 		},
 	)
 
-	It("Should write the messages of one topic on their own indexes in one frame",
+	It("Should write the messages of one topic with their own times in one frame",
 		func(ctx SpecContext) {
 			factory = newFactory(1024)
 			match := func(value string) *icd.JSONMatch {
@@ -277,16 +272,13 @@ var _ = Describe("Read task ICD messages", func() {
 				"Event", match("e"), jsonField("code", "/v", icd.FloatJSONField{}),
 			)
 			ic := createICD(ctx, statusMsg, event)
-			statusIdx, statusData := createIndexed(ctx, telem.Float64T)
-			eventIdx, eventData := createIndexed(ctx, telem.Float64T)
-			streamer := stream(
-				ctx,
-				channel.Keys{statusData[0].Key(), eventData[0].Key()},
-			)
+			data := createChannels(ctx, telem.Float64T, telem.Float64T)
+			temp, code := data[0], data[1]
+			streamer := stream(ctx, channel.KeysFromChannels(data))
 			t := start(ctx, readConfig(ctx, dev, icdEntry(
 				"plant/all", ic,
-				readMessage(statusMsg, binding(statusMsg, 0, statusData[0])),
-				readMessage(event, binding(event, 0, eventData[0])),
+				readMessage(statusMsg, binding(statusMsg, 0, temp)),
+				readMessage(event, binding(event, 0, code)),
 			)))
 			const documents = 200
 			for i := range documents {
@@ -299,72 +291,102 @@ var _ = Describe("Read task ICD messages", func() {
 			var samples, mixed int
 			for samples < documents {
 				fr := streamer.receive()
-				statusLen := fr.Get(statusData[0].Key()).Len()
-				eventLen := fr.Get(eventData[0].Key()).Len()
+				statusLen := fr.Get(temp.Key()).Len()
+				eventLen := fr.Get(code.Key()).Len()
 				if statusLen > 0 && eventLen > 0 {
 					mixed++
 				}
 				samples += int(statusLen + eventLen)
 			}
 			Expect(mixed).To(BeNumerically(">", 0))
-			for _, ch := range []channel.Channel{
-				statusIdx, statusData[0], eventIdx, eventData[0],
-			} {
-				Expect(stored(ctx, ch).Len()).To(BeEquivalentTo(documents / 2))
+			for _, ch := range data {
+				Eventually(func() int64 { return stored(ctx, ch).Len() }).
+					Should(BeEquivalentTo(documents / 2))
+				Expect(storedTimes(ctx, ch)).To(HaveLen(documents / 2))
 			}
 			Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
 		},
 	)
 
-	// twoIndexes returns a message whose time field ts stamps temp, and whose field
-	// level is on a second index channel, and the config that reads it on plant/status.
-	twoIndexes := func(ctx context.Context) (
+	// muxedMessage returns a binary message whose first byte is a multiplexor. It gives
+	// the second byte to a when it is 1 and to b when it is 2. The third byte is plain.
+	// muxedMessage also returns the config that reads the message on plant/muxed.
+	muxedMessage := func(ctx context.Context) (
 		cfg msgpack.EncodedJSON,
-		stamped, temp, arrived, level channel.Channel,
+		a, b, plain channel.Channel,
 	) {
 		GinkgoHelper()
-		m := jsonMessage("Status", nil,
-			jsonField("ts", "/ts", icd.TimestampJSONField{
-				TimeFormat: payload.TimeFormatUnixSec,
-			}),
-			jsonField("temp", "/temp", icd.FloatJSONField{}),
-			jsonField("level", "/level", icd.FloatJSONField{}),
+		byteField := func(
+			name string,
+			bit uint16,
+			mux *icd.FieldKey,
+			values ...int32,
+		) icd.BinaryField {
+			return icd.BinaryField{Variant: icd.UnsignedBinaryField{
+				BinaryBaseField: icd.BinaryBaseField{
+					BaseField: icd.BaseField{
+						Key:   uuid.New(),
+						Name:  name,
+						Scale: 1,
+					},
+					StartBit:        bit,
+					BitLength:       8,
+					ByteOrder:       icd.ByteOrderLittleEndian,
+					Multiplexor:     mux,
+					MultiplexValues: values,
+				},
+			}}
+		}
+		mode := byteField("mode", 0, nil)
+		aField := byteField("a", 8, new(mode.Base().Key), 1)
+		bField := byteField("b", 8, new(mode.Base().Key), 2)
+		plainField := byteField("plain", 16, nil)
+		m := icd.Message{
+			Key:  uuid.New(),
+			Name: "Muxed",
+			Payload: icd.Payload{Variant: icd.BinaryPayload{
+				Fields: []icd.BinaryField{mode, aField, bField, plainField},
+			}},
+		}
+		data := createChannels(ctx, telem.Uint8T, telem.Uint8T, telem.Uint8T)
+		cfg = readConfig(
+			ctx,
+			dev,
+			icdEntry("plant/muxed", createICD(ctx, m), readMessage(
+				m,
+				fieldBinding(aField.Base().Key, data[0]),
+				fieldBinding(bField.Base().Key, data[1]),
+				fieldBinding(plainField.Base().Key, data[2]),
+			)),
 		)
-		ic := createICD(ctx, m)
-		stamped, temps := createIndexed(ctx, telem.Float64T)
-		arrived, levels := createIndexed(ctx, telem.Float64T)
-		read := readMessage(
-			m,
-			binding(m, 0, stamped),
-			binding(m, 1, temps[0]),
-			binding(m, 2, levels[0]),
-		)
-		read["time"] = fieldKey(m, 0)
-		cfg = readConfig(ctx, dev, icdEntry("plant/status", ic, read))
-		return cfg, stamped, temps[0], arrived, levels[0]
+		return cfg, data[0], data[1], data[2]
 	}
 
-	It("Should write a message whose channels are on two index channels",
+	It("Should give the fields of each multiplexor value their own times",
 		func(ctx SpecContext) {
-			cfg, stamped, temp, arrived, level := twoIndexes(ctx)
-			before := telem.Now()
-			start(ctx, cfg)
-			broker.publish("plant/status", `{"ts":1,"temp":20,"level":2.5}`, false)
-			Eventually(func() int64 { return stored(ctx, level).Len() }).
-				Should(BeEquivalentTo(1))
-			// The two index channels commit apart.
-			Eventually(func() int64 { return stored(ctx, temp).Len() }).
-				Should(BeEquivalentTo(1))
-			Expect(stored(ctx, temp)).To(MatchSeriesData(telem.NewSeriesV(20.0)))
-			Expect(stored(ctx, stamped)).
-				To(MatchSeriesData(telem.NewSeriesV(telem.SecondTS)))
-			Expect(stored(ctx, level)).To(MatchSeriesData(telem.NewSeriesV(2.5)))
-			Expect(stored(ctx, arrived).ValueAt[telem.TimeStamp](0)).
-				To(BeNumerically(">=", before))
+			cfg, a, b, plain := muxedMessage(ctx)
+			t := start(ctx, cfg)
+			broker.publish("plant/muxed", "\x01\x05\x32", false)
+			broker.publish("plant/muxed", "\x02\x06\x3c", false)
+			broker.publish("plant/muxed", "\x01\x07\x46", false)
+			expectStored := func(ch channel.Channel, values ...uint8) {
+				GinkgoHelper()
+				Eventually(func() telem.Series { return stored(ctx, ch) }).
+					Should(MatchSeriesData(telem.NewSeriesV(values...)))
+			}
+			expectStored(a, 5, 7)
+			expectStored(b, 6)
+			expectStored(plain, 50, 60, 70)
+			times := storedTimes(ctx, plain)
+			Expect(times).To(HaveLen(3))
+			Expect(storedTimes(ctx, a)).
+				To(Equal([]telem.TimeStamp{times[0], times[2]}))
+			Expect(storedTimes(ctx, b)).To(Equal([]telem.TimeStamp{times[1]}))
+			Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
 		},
 	)
 
-	It("Should stamp both index channels with a time field that writes no channel",
+	It("Should give every channel of a message a time field that writes no channel",
 		func(ctx SpecContext) {
 			m := jsonMessage("Status", nil,
 				jsonField("ts", "/ts", icd.TimestampJSONField{
@@ -374,17 +396,16 @@ var _ = Describe("Read task ICD messages", func() {
 				jsonField("level", "/level", icd.FloatJSONField{}),
 			)
 			ic := createICD(ctx, m)
-			first, temps := createIndexed(ctx, telem.Float64T)
-			second, levels := createIndexed(ctx, telem.Float64T)
-			read := readMessage(m, binding(m, 1, temps[0]), binding(m, 2, levels[0]))
+			data := createChannels(ctx, telem.Float64T, telem.Float64T)
+			read := readMessage(m, binding(m, 1, data[0]), binding(m, 2, data[1]))
 			read["time"] = fieldKey(m, 0)
 			start(ctx, readConfig(ctx, dev, icdEntry("plant/status", ic, read)))
 			broker.publish("plant/status", `{"ts":1,"temp":20,"level":2.5}`, false)
-			for _, idx := range []channel.Channel{first, second} {
-				Eventually(func() int64 { return stored(ctx, idx).Len() }).
-					Should(BeEquivalentTo(1))
-				Expect(stored(ctx, idx)).
-					To(MatchSeriesData(telem.NewSeriesV(telem.SecondTS)))
+			for i, value := range []float64{20, 2.5} {
+				Eventually(func() telem.Series { return stored(ctx, data[i]) }).
+					Should(MatchSeriesData(telem.NewSeriesV(value)))
+				Expect(storedTimes(ctx, data[i])).
+					To(Equal([]telem.TimeStamp{telem.SecondTS}))
 			}
 		},
 	)
@@ -396,7 +417,7 @@ var _ = Describe("Read task ICD messages", func() {
 				jsonField("temp", "/temp", icd.FloatJSONField{Default: &fallback}),
 			)
 			ic := createICD(ctx, m)
-			_, data := createIndexed(ctx, telem.Float64T)
+			data := createChannels(ctx, telem.Float64T)
 			start(ctx, readConfig(ctx, dev, icdEntry(
 				"plant/status", ic, readMessage(m, binding(m, 0, data[0])),
 			)))
@@ -411,7 +432,7 @@ var _ = Describe("Read task ICD messages", func() {
 	It("Should write the fields of a text message", func(ctx SpecContext) {
 		m, level := lineMessage()
 		ic := createICD(ctx, m)
-		_, data := createIndexed(ctx, telem.Float64T)
+		data := createChannels(ctx, telem.Float64T)
 		start(ctx, readConfig(ctx, dev, icdEntry(
 			"plant/line", ic, readMessage(m, fieldBinding(level, data[0])),
 		)))
@@ -437,7 +458,7 @@ var _ = Describe("Read task ICD messages", func() {
 			}},
 		}
 		ic := createICD(ctx, m)
-		_, data := createIndexed(ctx, telem.Uint16T)
+		data := createChannels(ctx, telem.Uint16T)
 		start(ctx, readConfig(ctx, dev, icdEntry(
 			"plant/frame", ic, readMessage(m, fieldBinding(flow.Base().Key, data[0])),
 		)))
@@ -470,7 +491,7 @@ var _ = Describe("Read task ICD messages", func() {
 					jsonField("temp", "/temp", icd.FloatJSONField{}),
 				)
 				ic := createICD(ctx, m)
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				t := start(ctx, readConfig(ctx, dev, icdEntry(
 					"plant/status", ic, readMessage(m, binding(m, 0, data[0])),
 				)))
@@ -486,30 +507,42 @@ var _ = Describe("Read task ICD messages", func() {
 			},
 		)
 
-		It("Should still write the other index channel of a field that does not decode",
+		It("Should still write the fields of a multiplexor value when another field "+
+			"does not decode",
 			func(ctx SpecContext) {
-				cfg, stamped, temp, arrived, level := twoIndexes(ctx)
+				cfg, a, b, plain := muxedMessage(ctx)
 				t := start(ctx, cfg)
-				broker.publish(
-					"plant/status", `{"ts":1,"temp":"hot","level":2.5}`, false,
+				broker.publish("plant/muxed", "\x01\x05", false)
+				Eventually(func() telem.Series { return stored(ctx, a) }).
+					Should(MatchSeriesData(telem.NewSeriesV[uint8](5)))
+				warned(ctx, t, "Message on topic plant/muxed: field plain: the "+
+					"payload has 2 bytes and the field needs 3: validation error",
 				)
-				Eventually(func() int64 { return stored(ctx, level).Len() }).
-					Should(BeEquivalentTo(1))
-				warned(ctx, t, "Message on topic plant/status: field temp: "+
-					`invalid number "hot": validation error`,
-				)
-				Expect(stored(ctx, level)).
-					To(MatchSeriesData(telem.NewSeriesV(2.5)))
-				Expect(stored(ctx, arrived).Len()).To(BeEquivalentTo(1))
-				Expect(stored(ctx, temp).Len()).To(BeZero())
-				Expect(stored(ctx, stamped).Len()).To(BeZero())
+				Expect(storedTimes(ctx, a)).To(HaveLen(1))
+				Expect(stored(ctx, b).Len()).To(BeZero())
+				Expect(stored(ctx, plain).Len()).To(BeZero())
 			},
 		)
 
 		It("Should write nothing of a message whose timestamp is not after the last",
 			func(ctx SpecContext) {
-				cfg, stamped, temp, arrived, level := twoIndexes(ctx)
-				t := start(ctx, cfg)
+				m := jsonMessage("Status", nil,
+					jsonField("ts", "/ts", icd.TimestampJSONField{
+						TimeFormat: payload.TimeFormatUnixSec,
+					}),
+					jsonField("temp", "/temp", icd.FloatJSONField{}),
+					jsonField("level", "/level", icd.FloatJSONField{}),
+				)
+				ic := createICD(ctx, m)
+				temp := createChannels(ctx, telem.Float64T)[0]
+				// A virtual channel has no time of its own to compare.
+				level := createVirtual(ctx, telem.Float64T)
+				read := readMessage(m, binding(m, 1, temp), binding(m, 2, level))
+				read["time"] = fieldKey(m, 0)
+				streamer := stream(ctx, channel.Keys{level.Key()})
+				t := start(
+					ctx, readConfig(ctx, dev, icdEntry("plant/status", ic, read)),
+				)
 				// A QoS 1 redelivery repeats the message.
 				broker.publish("plant/status", `{"ts":2,"temp":20,"level":2.5}`, false)
 				broker.publish("plant/status", `{"ts":2,"temp":20,"level":2.5}`, false)
@@ -521,30 +554,27 @@ var _ = Describe("Read task ICD messages", func() {
 							"the last one written",
 					))
 				}).Should(Succeed())
-				// The writer stores in order, so a repeat would land before this one.
+				// The task writes in order, so a repeat would land before this one.
 				broker.publish("plant/status", `{"ts":3,"temp":21,"level":3.5}`, false)
-				Eventually(func(g Gomega) {
-					g.Expect(stored(ctx, level)).
-						To(MatchSeriesData(telem.NewSeriesV(2.5, 3.5)))
-				}).Should(Succeed())
-				Eventually(func(g Gomega) {
-					g.Expect(stored(ctx, temp)).
-						To(MatchSeriesData(telem.NewSeriesV(20.0, 21.0)))
-				}).Should(Succeed())
-				Eventually(func(g Gomega) {
-					g.Expect(stored(ctx, stamped)).To(MatchSeriesData(
-						telem.NewSeriesV(2*telem.SecondTS, 3*telem.SecondTS),
-					))
-				}).Should(Succeed())
-				Eventually(func() int64 { return stored(ctx, arrived).Len() }).
-					Should(BeEquivalentTo(2))
+				Eventually(func() telem.Series { return stored(ctx, temp) }).
+					Should(MatchSeriesData(telem.NewSeriesV(20.0, 21.0)))
+				Expect(storedTimes(ctx, temp)).To(Equal([]telem.TimeStamp{
+					2 * telem.SecondTS, 3 * telem.SecondTS,
+				}))
+				var levels []float64
+				for !slices.Contains(levels, 3.5) {
+					for _, s := range streamer.receive().Get(level.Key()).Series {
+						levels = append(levels, s.Unmarshal[float64]()...)
+					}
+				}
+				Expect(levels).To(Equal([]float64{2.5, 3.5}))
 			},
 		)
 
 		It("Should name a text field that does not decode", func(ctx SpecContext) {
 			m, level := lineMessage()
 			ic := createICD(ctx, m)
-			_, data := createIndexed(ctx, telem.Float64T)
+			data := createChannels(ctx, telem.Float64T)
 			t := start(ctx, readConfig(ctx, dev, icdEntry(
 				"plant/line", ic, readMessage(m, fieldBinding(level, data[0])),
 			)))
@@ -561,7 +591,7 @@ var _ = Describe("Read task ICD messages", func() {
 					jsonField("temp", "/temp", icd.FloatJSONField{}),
 				)
 				ic := createICD(ctx, m)
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				t := start(ctx, readConfig(ctx, dev, icdEntry(
 					"plant/status", ic, readMessage(m, binding(m, 0, data[0])),
 				)))
@@ -581,13 +611,12 @@ var _ = Describe("Read task ICD messages", func() {
 			return err
 		}
 
-		// format is an ICD of a Status message with a timestamp and two floats and an
-		// Event message with one float, and channels on three indexes to bind them to.
+		// format is an ICD of a Status message with a timestamp and two floats, and two
+		// channels to bind the floats to.
 		type format struct {
-			m, n       icd.Message
-			ic         icd.ICD
-			idx, other channel.Channel
-			data       []channel.Channel
+			m    icd.Message
+			ic   icd.ICD
+			data []channel.Channel
 		}
 
 		createFormat := func(ctx context.Context) format {
@@ -598,22 +627,10 @@ var _ = Describe("Read task ICD messages", func() {
 				jsonField("temp", "/temp", icd.FloatJSONField{}),
 				jsonField("pressure", "/pressure", icd.FloatJSONField{}),
 			)
-			n := jsonMessage(
-				"Event",
-				&icd.JSONMatch{
-					Variant: icd.StringJSONMatch{Pointer: "/type", Value: "event"},
-				},
-				jsonField("code", "/code", icd.FloatJSONField{}),
-			)
-			idx, data := createIndexed(ctx, telem.Float64T, telem.Float64T)
-			_, other := createIndexed(ctx, telem.Float64T)
 			return format{
-				m:     m,
-				n:     n,
-				ic:    createICD(ctx, m, n),
-				idx:   idx,
-				other: other[0],
-				data:  data,
+				m:    m,
+				ic:   createICD(ctx, m),
+				data: createChannels(ctx, telem.Float64T, telem.Float64T),
 			}
 		}
 
@@ -660,7 +677,7 @@ var _ = Describe("Read task ICD messages", func() {
 			}, "the task has no enabled entries"),
 			Entry("a topic read twice", func(f format) []map[string]any {
 				second := icdEntry(
-					"plant/status", f.ic, readMessage(f.m, binding(f.m, 2, f.other)),
+					"plant/status", f.ic, readMessage(f.m, binding(f.m, 2, f.data[1])),
 				)
 				second["key"] = "second"
 				return append(
@@ -683,43 +700,9 @@ var _ = Describe("Read task ICD messages", func() {
 			))))
 		})
 
-		It("Should save two messages on one index, then refuse to configure them",
-			func(ctx SpecContext) {
-				f := createFormat(ctx)
-				t := task.Task{
-					Name: "Plant",
-					Type: mqtt.ReadTaskType,
-					Rack: new(rackKey),
-					Config: readConfig(ctx, dev, icdEntry(
-						"plant/status", f.ic,
-						readMessage(f.m, binding(f.m, 1, f.data[0])),
-						readMessage(f.n, binding(f.n, 0, f.data[1])),
-					)),
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return taskSvc.NewWriter(tx).Create(ctx, &t)
-				})).To(Succeed())
-				DeferCleanup(func(ctx SpecContext) {
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return taskSvc.NewWriter(tx).Delete(ctx, t.Key, true)
-					})).To(Succeed())
-				})
-				Expect(
-					factory.ConfigureTask(ctx, t, "configure"),
-				).Error().
-					To(MatchError(
-						ContainSubstring(fmt.Sprintf(
-							"entries.0.messages.1: channel %d is also written by "+
-								"entries.0.messages.0",
-							f.idx.Key(),
-						)),
-					))
-			},
-		)
-
 		It("Should reject an ICD that does not exist", func(ctx SpecContext) {
 			m := jsonMessage("Status", nil, jsonField("t", "/t", icd.FloatJSONField{}))
-			_, data := createIndexed(ctx, telem.Float64T)
+			data := createChannels(ctx, telem.Float64T)
 			missing := icd.ICD{Key: uuid.New()}
 			entry := icdEntry(
 				"plant/status", missing, readMessage(m, binding(m, 0, data[0])),
@@ -738,7 +721,7 @@ var _ = Describe("Read task ICD messages", func() {
 					jsonField("state", "/state", icd.StringJSONField{}),
 				)
 				ic := createICD(ctx, m)
-				_, data := createIndexed(ctx, telem.Float64T)
+				data := createChannels(ctx, telem.Float64T)
 				entry := icdEntry(
 					"plant/status", ic, readMessage(m, binding(m, 0, data[0])),
 				)

@@ -337,27 +337,19 @@ var _ = Describe("Pause moves", func() {
 				Expect(w.Close(ctx)).To(MatchError(validate.ErrValidation))
 			})
 
-			DescribeTable("Should refuse an adaptive group",
-				func(ctx SpecContext, g func() cesium.Group, message string) {
-					group := g()
-					group.Adaptive = true
-					Expect(db.OpenWriter(ctx, cesium.WriterConfig{
-						Types:  chTypes,
-						Groups: []cesium.Group{group},
-						Start:  10 * telem.SecondTS,
-					})).Error().To(And(
-						MatchError(validate.ErrValidation),
-						MatchError(ContainSubstring("groups.0.adaptive")),
-						MatchError(ContainSubstring(message)),
-					))
-				},
-				Entry("with an index", func() cesium.Group {
-					return cesium.Group{Index: idx, Keys: keys(idx, d1)}
-				}, "cannot be set with an index"),
-				Entry("with a time_of", func() cesium.Group {
-					return cesium.Group{Keys: keys(d1), TimeOf: d2}
-				}, "cannot be set with time_of"),
-			)
+			It("Should refuse an adaptive group with a time_of", func(ctx SpecContext) {
+				Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+					Types: chTypes,
+					Groups: []cesium.Group{
+						{Keys: keys(d1), TimeOf: d2, Adaptive: true},
+					},
+					Start: 10 * telem.SecondTS,
+				})).Error().To(And(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("groups.0.adaptive")),
+					MatchError(ContainSubstring("cannot be set with time_of")),
+				))
+			})
 		})
 
 		Describe("The pause count", func() {
@@ -644,8 +636,8 @@ var _ = Describe("Pause moves", func() {
 					mustCommit(ctx, w)
 					return w
 				}
-				onIdx := []cesium.Group{{Index: idx, Keys: keys(idx, d4)}}
-				Expect(write(cesium.WriterConfig{Groups: onIdx}, 6, 7).Close(ctx)).
+				onIdx := cesium.WriterConfig{Clock: idx, Channels: keys(idx, d4)}
+				Expect(write(onIdx, 6, 7).Close(ctx)).
 					To(Succeed())
 				picked := write(
 					cesium.WriterConfig{Groups: []cesium.Group{{Keys: keys(d4)}}},
@@ -653,11 +645,8 @@ var _ = Describe("Pause moves", func() {
 				)
 				Expect(picked.Clocks()[0]).ToNot(Equal(idx))
 				Expect(picked.Close(ctx)).To(Succeed())
-				source := write(
-					cesium.WriterConfig{Groups: onIdx, Bounded: true},
-					10,
-					11,
-				)
+				onIdx.Bounded = true
+				source := write(onIdx, 10, 11)
 				var syncs atomic.Int32
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 					Types: chTypes,
@@ -1188,11 +1177,11 @@ var _ = Describe("Pause moves", func() {
 
 		It("Should not stall a sync or a handoff of another session while a move "+
 			"leases a clock", func(ctx SpecContext) {
-			group := cesium.Group{Index: idx, Keys: keys(idx, d7)}
 			from := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Types:  chTypes,
-				Groups: []cesium.Group{group},
-				Start:  telem.SecondTS,
+				Types:    chTypes,
+				Clock:    idx,
+				Channels: keys(idx, d7),
+				Start:    telem.SecondTS,
 			}))
 			mustWrite(ctx, from, telem.MultiFrame(
 				keys(idx, d7),
@@ -1204,7 +1193,8 @@ var _ = Describe("Pause moves", func() {
 			mustCommit(ctx, from)
 			to := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Types:      chTypes,
-				Groups:     []cesium.Group{group},
+				Clock:      idx,
+				Channels:   keys(idx, d7),
 				Start:      telem.SecondTS + 1,
 				Inheriting: true,
 			}))
@@ -1229,15 +1219,16 @@ var _ = Describe("Pause moves", func() {
 
 		It("Should let another session sync and hand off its clock while keys move, "+
 			"and lose no sample of either", func(ctx SpecContext) {
-			group := cesium.Group{Index: idx, Keys: keys(idx, d7)}
 			holder := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Types:  chTypes,
-				Groups: []cesium.Group{group},
-				Start:  telem.SecondTS,
+				Types:    chTypes,
+				Clock:    idx,
+				Channels: keys(idx, d7),
+				Start:    telem.SecondTS,
 			}))
 			other := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Types:      chTypes,
-				Groups:     []cesium.Group{group},
+				Clock:      idx,
+				Channels:   keys(idx, d7),
 				Start:      telem.SecondTS,
 				Inheriting: true,
 			}))

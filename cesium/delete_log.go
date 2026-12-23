@@ -42,8 +42,8 @@ func (db *DB) deleteLog(asked []ChannelKey) error {
 	asked = lo.Uniq(asked)
 	for {
 		// isClock can read a part, so it runs between the locks, and only for the keys
-		// that can be hidden clocks. A key keeps its kind while it lives, as an open
-		// refuses a clock as a data key and a data key as a clock.
+		// that can be hidden clocks. A writer can turn a clock into a data key in
+		// between. The delete then ends it as a clock, which logs the same intent.
 		db.mu.RLock()
 		maybe := lo.Filter(asked, func(key ChannelKey, _ int) bool {
 			return db.mayHideClock(key)
