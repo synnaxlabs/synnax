@@ -58,16 +58,16 @@ class Publisher:
         channels: list[str],
         authority: sy.Authority = PUBLISH_AUTHORITY,
         report: Callable[[str, Exception], None] = warn,
-        arrival_timed: bool = False,
+        auto_index: bool = False,
     ) -> None:
         self.client = client
         self.name = name
         self.channels = channels
         self.authority = authority
         self.report = report
-        # With arrival_timed the Core stamps the samples at write time, so the caller
+        # With auto_index the Core stamps the samples at write time, so the caller
         # writes values only and cannot land a sample before the writer's start.
-        self.arrival_timed = arrival_timed
+        self.auto_index = auto_index
         self.writer: Writer | None = None
 
     def retarget(self, channels: list[str]) -> None:
@@ -106,7 +106,7 @@ class Publisher:
                     self.channels,
                     authorities=self.authority,
                     name=self.name,
-                    auto_index=self.arrival_timed,
+                    auto_index=self.auto_index,
                 )
             if frame is None:
                 return True

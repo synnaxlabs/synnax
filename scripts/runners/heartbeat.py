@@ -41,7 +41,7 @@ class Heartbeat:
         self.wake = threading.Event()
         channels.timed(time or f"{name}_time", channels={name: sy.DataType.BOOLEAN})
         self.publisher = Publisher(
-            client=client, name=name, channels=[name], arrival_timed=True
+            client=client, name=name, channels=[name], auto_index=True
         )
         atexit.register(self.stop)
         self.thread = threading.Thread(target=self._run, daemon=True)

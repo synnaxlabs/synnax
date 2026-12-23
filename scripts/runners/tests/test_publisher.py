@@ -41,13 +41,13 @@ def core() -> Core:
     return Core()
 
 
-def publisher(core: Core, *, arrival_timed: bool = False) -> Publisher:
+def publisher(core: Core, *, auto_index: bool = False) -> Publisher:
     return Publisher(
         client=core,
         name="p",
-        channels=["a"] if arrival_timed else [],
+        channels=["a"] if auto_index else [],
         report=lambda *_: None,
-        arrival_timed=arrival_timed,
+        auto_index=auto_index,
     )
 
 
@@ -100,8 +100,8 @@ class TestPublisher:
         p.open()
         assert core.opened == [(["t", "a"], False)]
 
-    def test_should_let_the_core_stamp_an_arrival_timed_write(self, core: Core) -> None:
-        assert publisher(core, arrival_timed=True).write({"a": 1})
+    def test_should_let_the_core_stamp_an_auto_indexed_write(self, core: Core) -> None:
+        assert publisher(core, auto_index=True).write({"a": 1})
         assert core.opened == [(["a"], True)]
         assert core.frames == [{"a": 1}]
 

@@ -54,7 +54,7 @@ class Uptime:
             name="runner_uptime",
             channels=[],
             report=report,
-            arrival_timed=True,
+            auto_index=True,
         )
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
