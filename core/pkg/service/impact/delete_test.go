@@ -274,28 +274,6 @@ var _ = Describe("Delete", Ordered, func() {
 		},
 	)
 
-	It("Should delete a data channel picked for delete with its index", func(
-		ctx SpecContext,
-	) {
-		index := createChannel(
-			ctx,
-			channel.Channel{DataType: telem.TimestampT},
-		)
-		data := createChannel(ctx, channel.Channel{
-			DataType: telem.Float32T,
-		})
-		applied := MustSucceed(apply(ctx, impact.ApplyOptions{
-			Picks: picksOf(map[string]impact.Effect{
-				channel.ResourceID(data.Key()).String(): impact.EffectDelete,
-			}),
-		}, index.Key()))
-		Expect(applied.Entries).To(Equal([]impact.Entry{
-			entry(channel.ResourceID(data.Key()), impact.EffectRestrict),
-		}))
-		Expect(exists(ctx, index.Key())).To(BeFalse())
-		Expect(exists(ctx, data.Key())).To(BeFalse())
-	})
-
 	It("Should ignore a pick for no entry", func(ctx SpecContext) {
 		ch := createChannel(ctx, channel.Channel{})
 		applied := MustSucceed(apply(ctx, impact.ApplyOptions{

@@ -26,7 +26,7 @@ import (
 var _ = Describe("SplitTimes", func() {
 	index := func(key channel.Key) config.TimedEntry {
 		return config.TimedEntry{
-			Fact: channel.IndexFact{Key: key, Index: key},
+			Fact: channel.IndexFact{Key: key, Index: key, IsIndex: true},
 		}
 	}
 	data := func(key, index channel.Key) config.TimedEntry {
