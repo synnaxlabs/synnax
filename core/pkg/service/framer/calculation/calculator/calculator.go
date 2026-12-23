@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/arc/join"
 	"github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/arc/runtime/scheduler"
-	"github.com/synnaxlabs/arc/stl/channels"
 	stlchannels "github.com/synnaxlabs/arc/stl/channels"
 	"github.com/synnaxlabs/arc/stl/constant"
 	stlerrors "github.com/synnaxlabs/arc/stl/errors"
@@ -91,7 +90,7 @@ type Calculator struct {
 	// status is the last status that Group reported, without the skipped samples.
 	status Status
 	// skips holds each channel with samples that the calculator did not use, once.
-	skips []channels.Skip
+	skips []stlchannels.Skip
 	// savedSkips counts the skips that the last saved status names.
 	savedSkips int
 }

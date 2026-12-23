@@ -98,6 +98,7 @@ func (r indexRetirement) migration() gorp.Migration {
 				facts:           facts,
 				users:           usersOf(facts, stored),
 				kept:            make(map[channel.Key]channel.Key),
+				gone:            make(set.Set[channel.Key]),
 				extra:           make(map[channel.Key]channel.Key),
 				owed:            make(map[channel.Key]channel.Key),
 			}
@@ -141,6 +142,9 @@ type retirePass struct {
 	// kept maps each index that a record reads to the calculated channel that takes its
 	// place.
 	kept map[channel.Key]channel.Key
+	// gone are the indexes whose name no channel takes, since a program must stop on
+	// each.
+	gone set.Set[channel.Key]
 	// extra maps each index to the channel that takes its times at which no other
 	// channel has a sample.
 	extra map[channel.Key]channel.Key
@@ -163,9 +167,12 @@ func (p *retirePass) exec(
 	if err = p.stay(ctx, retiring, stored); err != nil {
 		return err
 	}
-	// The plots go first: the move of a plot would put its x-axis on the calculated
-	// channel too.
+	// The plots go first: a plot against an index needs no calculated channel, and the
+	// move of a plot would put its x-axis on one.
 	if err = p.plots.NewWriter(p.tx).ClearX(ctx, retiring); err != nil {
+		return err
+	}
+	if _, effects, err = p.channels.PlanDelete(ctx, p.tx, retiring); err != nil {
 		return err
 	}
 	if err = p.keep(ctx, retiring, effects); err != nil {
@@ -188,7 +195,7 @@ func (p *retirePass) exec(
 		return err
 	}
 	return p.channels.NewWriter(p.tx).RetireIndexes(
-		ctx, retiring, p.kept, p.owed,
+		ctx, retiring, p.kept, p.owed, p.gone,
 	)
 }
 
@@ -355,9 +362,21 @@ func (p *retirePass) keep(
 	if err != nil || len(read) == 0 {
 		return err
 	}
+	if err = p.createKept(ctx, read); err != nil {
+		return err
+	}
+	return p.channels.NewWriter(p.tx).Retarget(ctx, p.kept, moves.Contains)
+}
+
+// createKept adds to p.kept a new calculated channel of the times of one data channel
+// for each index of indexKeys, which all timed one.
+func (p *retirePass) createKept(
+	ctx context.Context,
+	indexKeys set.Set[channel.Key],
+) error {
 	var indexes []channel.Channel
-	if err = p.channels.NewRetrieve().
-		Where(channel.MatchKeys(slices.Sorted(maps.Keys(read))...)).
+	if err := p.channels.NewRetrieve().
+		Where(channel.MatchKeys(slices.Sorted(maps.Keys(indexKeys))...)).
 		Entries(&indexes).
 		Exec(ctx, p.tx); err != nil {
 		return err
@@ -392,13 +411,6 @@ func (p *retirePass) keep(
 				source.Path,
 			))
 		}
-	}
-	if err = p.channels.NewWriter(p.tx).Retarget(
-		ctx,
-		p.kept,
-		moves.Contains,
-	); err != nil {
-		return err
 	}
 	return p.warnShared(ctx, shared)
 }
@@ -437,8 +449,8 @@ func (p *retirePass) warnShared(ctx context.Context, shared []string) error {
 		ctx,
 		"Kept time channels as calculated channels",
 		"Each channel now has timestamps of its own. These time channels had several "+
-			"channels, and a plot, a table, a log, a schematic, or a task still shows "+
-			"or sends them, so each is now a calculated channel of the times of one "+
+			"channels, and a plot, a table, a log, a schematic, or a task still "+
+			"uses them, so each is now a calculated channel of the times of one "+
 			"channel: "+strings.Join(shared, "; ")+". A time at which only another "+
 			"channel had a sample is not in it.",
 	)
