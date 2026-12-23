@@ -50,6 +50,13 @@
       "when": 1796671828108,
       "tag": "0006_banned",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797493339922,
+      "tag": "0007_fingerprint_scheme",
+      "breakpoints": true
     }
   ]
 }

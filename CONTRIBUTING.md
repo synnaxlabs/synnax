@@ -32,8 +32,10 @@ dispatches every release ([RFC 0058](docs/tech/rfc/0058-release-workflow.md)).
   pass.
 - The `preview` label deploys a live Core with the Console for the PR, and each push
   while the label stays deploys it again. Add it when the PR changes the Console UI or
-  needs a live Core to review. `preview/docs`, `preview/foundation`, `preview/landing`,
-  and `preview/portal` do the same for each site on Vercel.
+  needs a live Core to review. Add `preview/devices` too when the review needs the
+  Driver with simulated devices and tasks. Such a preview uses twice the memory.
+  `preview/docs`, `preview/foundation`, `preview/landing`, and `preview/portal` do the
+  same for each site on Vercel.
 - A PR never bumps a version. Every manifest carries `0.0.0`, and Release resolves each
   version from Git tags.
 
@@ -61,10 +63,10 @@ a new approval and a new dispatch. The gate passes a fork once the author signs 
 a maintainer approves the head, and Sedosaur scores the head 5/5.
 
 A branch that `Agent - Issue` pushes, `agent/issue-*`, waits by the same rule: CI,
-`Check - Classify`, and `Preview` each fail their first job, and so run none of its
-code, until a maintainer approves the head. Then rerun the failed jobs of each run. Each
-push needs a new approval. The agent's change cannot touch `.github/workflows/`,
-`.github/agents/`, `.github/scripts/`, or `.github/actions/`.
+`Check - Classify`, `CodeQL`, `Preview`, and `Preview - Sites` each fail their first
+job, and so run none of its code, until a maintainer approves the head. Then rerun the
+failed jobs of each run. Each push needs a new approval. The agent's change cannot touch
+`.github/workflows/`, `.github/agents/`, `.github/scripts/`, or `.github/actions/`.
 
 A self-hosted runner keeps its disk between jobs, so a fork's pull request runs no job
 on one. It skips the C++ tests, the C++ lint, and the C++ benchmarks. The merge queue
@@ -95,9 +97,10 @@ A `review/human` reviewer reads the changed interface and its tests, approves or
 requests changes, and confirms a stored shape change carries a migration. A change to
 the mode, owner, or location of a file or directory that a deployment manages, such as
 the Driver state directory, is breaking. The generated release notes show only PR
-titles, so the change also goes in the breaking changes of its minor's page in
-`site/docs/src/releases/`, on each branch that serves release notes, before the release
-(see `site/docs/README.md`).
+titles, so the PR also adds a breaking note file to `site/docs/src/releases/next/`. A
+change that ships in a patch of a minor whose page exists goes in the breaking changes
+of that page instead, on each branch that serves release notes, before the release (see
+`site/docs/README.md`).
 
 Two statuses gate a merge into `main` or a `release/**` branch. `Review gate` stays
 pending until the PR has one tier label and a finished Sedosaur review of the head. A

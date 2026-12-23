@@ -24,10 +24,8 @@ const LIFETIMES = {
 /** When a new API key expires, as the user picks it. */
 export type Expiry = keyof typeof LIFETIMES | "custom" | "longest";
 
-const DEFAULT_LIFETIME: keyof typeof LIFETIMES = "90d";
-
 /** The expiry a new API key gets unless the user picks another. */
-const DEFAULT_EXPIRY: Expiry = DEFAULT_LIFETIME;
+const DEFAULT_EXPIRY: keyof typeof LIFETIMES = "90d";
 
 /** The Core's limit on the lifetime of a new key, or null when it sets none. */
 type MaxLifetime = CrudeTimeSpan | null;
@@ -59,7 +57,7 @@ export const preselect = (max: MaxLifetime): Expiry => {
  */
 export const preselectCustom = (now: CrudeTimeStamp, max: MaxLifetime): TimeStamp => {
   const start = new TimeStamp(now);
-  const preset = LIFETIMES[DEFAULT_LIFETIME];
+  const preset = LIFETIMES[DEFAULT_EXPIRY];
   if (max == null) return start.add(preset);
   const limit = new TimeSpan(max);
   if (!limit.lessThan(preset)) return start.add(preset);

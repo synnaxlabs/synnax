@@ -21,7 +21,7 @@ import (
 	slave "github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/versions/v0"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v3"
 	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
-	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
+	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v5"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
@@ -471,6 +471,15 @@ func (r *ReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (r ReadConfig) Validate() error {
 	v := validate.New()
+	v.MaxSamplesPerRead(
+		"sample_rate",
+		float64(r.SampleRate),
+		float64(r.StreamRate),
+		len(r.Channels),
+		func(i int) bool { return !r.Channels[i].Base().Disabled },
+		100000000,
+		"must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+	)
 	v.Exec(r.ReadConfig.Validate)
 	for i := range r.Channels {
 		v.Exec(func() error { return validate.PathedError(r.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
@@ -520,7 +529,9 @@ func (w *WriteConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (w WriteConfig) Validate() error {
 	v := validate.New()
 	v.GreaterThan("state_rate", w.StateRate, 0)
+	v.LessThanEq("state_rate", w.StateRate, 1000000000)
 	v.GreaterThan("execution_rate", w.ExecutionRate, 0)
+	v.LessThanEq("execution_rate", w.ExecutionRate, 1000000000)
 	for i := range w.Channels {
 		v.Exec(func() error { return validate.PathedError(w.Channels[i].Validate(), "channels", strconv.Itoa(i)) })
 	}

@@ -59,7 +59,6 @@ func main() {
 
 func run(ctx context.Context, addr string) error {
 	router, err := fhttp.NewRouter(
-		ctx,
 		fhttp.RouterConfig{Errors: errors.NewCodec(freighter.ErrorProvider())},
 	)
 	if err != nil {
@@ -84,7 +83,5 @@ func run(ctx context.Context, addr string) error {
 	<-ctx.Done()
 	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	err = srv.Shutdown(shutdown)
-	router.Stop()
-	return err
+	return srv.Shutdown(shutdown)
 }

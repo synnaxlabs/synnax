@@ -10,12 +10,14 @@
 package ni_test
 
 import (
+	"encoding/json/v2"
 	"maps"
 	"math"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -24,11 +26,13 @@ import (
 	v2 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/patch"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Service", func() {
@@ -499,6 +503,49 @@ var _ = Describe("Service", func() {
 				To(HaveKeyWithValue("slope", BeNumerically("==", 0)))
 		})
 
+		It("Should bound the samples that one read holds", func(ctx SpecContext) {
+			in := msgpack.EncodedJSON{
+				"sample_rate": 1e9,
+				"stream_rate": 1,
+				"channels": []any{
+					map[string]any{"type": "ai_voltage", "key": "a"},
+					map[string]any{
+						"type":     "ai_temp_builtin",
+						"key":      "b",
+						"disabled": true,
+					},
+				},
+			}
+			By("Refusing the config in the generated validation")
+			var parsed ni.AnalogReadConfig
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(in)), &parsed)).To(Succeed())
+			Expect(parsed.Validate()).To(MatchError(ContainSubstring(
+				"sample_rate: must be at most 100,000,000 times the stream rate",
+			)))
+			parsed.StreamRate = 10
+			if err := parsed.Validate(); err != nil {
+				Expect(err.Error()).ToNot(ContainSubstring("sample_rate"))
+			}
+			By("Refusing an import at the current version as a save refuses it")
+			_, saveErr := svc.AnalogRead.Prepare(ctx, db, uuid.New(), "", in)
+			Expect(saveErr).To(MatchError(ContainSubstring(
+				"sample_rate: must be at most 100,000,000 times the stream rate",
+			)))
+			current := MustSucceed(
+				MustSucceed(svc.AnalogRead.Decode(ctx, svc.AnalogRead.Version(), in)).
+					Normalize(ctx, db),
+			)
+			Expect(current["stream_rate"]).To(BeNumerically("==", 1))
+			Expect(svc.AnalogRead.Prepare(ctx, db, uuid.New(), "", current)).
+				Error().To(MatchError(saveErr.Error()))
+			By("Raising the stream rate of an older import, counting enabled channels")
+			older := MustSucceed(
+				MustSucceed(svc.AnalogRead.Decode(ctx, svc.AnalogRead.Version()-1, in)).
+					Normalize(ctx, db),
+			)
+			Expect(older["stream_rate"]).To(BeNumerically("~", 10, 1e-9))
+		})
+
 		It("Should give a v2 divisor of 0 the default on import", func(
 			ctx SpecContext,
 		) {
@@ -529,6 +576,62 @@ var _ = Describe("Service", func() {
 			Expect(channel(read)["device"]).To(BeNil())
 		})
 
+		Describe("An edit to one end of a channel's range", func() {
+			var key task.Key
+			BeforeEach(func(ctx SpecContext) {
+				key = MustSucceed(tasks.Create(ctx, svc.AnalogRead, msgpack.EncodedJSON{
+					"channels": []any{map[string]any{
+						"type":  "ai_voltage",
+						"key":   "ai",
+						"range": map[string]any{"lower": -1, "upper": 0},
+					}},
+				}))
+			})
+
+			setEnd := func(end string, value float64) patch.Cursor {
+				GinkgoHelper()
+				return MustSucceed(patch.Begin(patch.Set{
+					Path:  []string{"config", "channels", "ai", "range", end},
+					Value: value,
+				})).Next()
+			}
+
+			DescribeTable("Should store the edit",
+				func(ctx SpecContext, ends []string, lower, upper float64) {
+					values := map[string]float64{"lower": lower, "upper": upper}
+					edits := lo.Map(ends, func(end string, _ int) patch.Cursor {
+						return setEnd(end, values[end])
+					})
+					rec, changed := MustSucceed2(
+						svc.AnalogRead.Edit(ctx, db, key, "", edits),
+					)
+					Expect(changed).To(BeFalse())
+					Expect(rec.Write(ctx, db)).To(Succeed())
+					data := MustSucceed(svc.AnalogRead.Read(ctx, db, key))
+					Expect(channel(data)["range"]).To(SatisfyAll(
+						HaveKeyWithValue("lower", BeNumerically("==", lower)),
+						HaveKeyWithValue("upper", BeNumerically("==", upper)),
+					))
+				},
+				Entry("one end, and keep the other", []string{"upper"}, -1.0, 5.0),
+				Entry(
+					"both ends, in an order that passes through an empty range",
+					[]string{"lower", "upper"}, 2.0, 5.0,
+				),
+			)
+
+			It("Should refuse an end that leaves the range empty", func(
+				ctx SpecContext,
+			) {
+				Expect(svc.AnalogRead.Edit(ctx, db, key, "", []patch.Cursor{
+					setEnd("lower", 2),
+				})).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("must be less than upper")),
+				))
+			})
+		})
+
 		It("Should fill the default range when an edit removes it", func(
 			ctx SpecContext,
 		) {
@@ -555,14 +658,15 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	DescribeTable("Should reject a scan config whose rate is not positive",
-		func(ctx SpecContext, rate float64) {
+	DescribeTable("Should reject a scan config with an invalid rate",
+		func(ctx SpecContext, rate float64, msg string) {
 			Expect(svc.Scanner.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
 				"rate": rate,
-			})).Error().To(MatchError(ContainSubstring("rate: must be greater than 0")))
+			})).Error().To(MatchError(ContainSubstring(msg)))
 		},
-		Entry("zero", 0.0),
-		Entry("negative", -1.0),
+		Entry("zero", 0.0, "rate: must be greater than 0"),
+		Entry("negative", -1.0, "rate: must be greater than 0"),
+		Entry("above 1 GHz", 2e9, "rate: must be less than or equal to 1e+09"),
 	)
 
 	DescribeTable(
@@ -591,13 +695,13 @@ var _ = Describe("Service", func() {
 			"negative stream rate",
 			10.0,
 			-1.0,
-			"stream_rate: must be greater than 0",
+			"stream_rate: must be greater than or equal to 0",
 		),
 		Entry(
-			"too many samples per read",
-			1e17,
-			1.0,
-			"sample_rate: must be at most 100000000 times the stream rate",
+			"stream rate above 1 GHz",
+			10.0,
+			2e9,
+			"stream_rate: must be less than or equal to 1e+09",
 		),
 	)
 
@@ -619,8 +723,9 @@ var _ = Describe("Service", func() {
 			Error().ToNot(HaveOccurred())
 		Expect(svc.AnalogRead.Prepare(ctx, db, uuid.New(), "", cfg(2))).
 			Error().To(MatchError(ContainSubstring(
-			"sample_rate: must be at most 100000000 times the stream rate, " +
-				"divided by the number of channels",
+			"sample_rate: must be at most 100,000,000 times the stream rate, " +
+				"divided by the number of channels that are not disabled, or by 1 " +
+				"when there are none",
 		)))
 	})
 
@@ -655,7 +760,7 @@ var _ = Describe("Service", func() {
 			}
 			Expect(store().Prepare(ctx, db, uuid.New(), "", cfg(false))).
 				Error().To(MatchError(ContainSubstring(
-				"sample_rate: must be at most 100000000 times the stream rate",
+				"sample_rate: must be at most 100,000,000 times the stream rate",
 			)))
 			MustSucceed(store().Prepare(ctx, db, uuid.New(), "", cfg(true)))
 		},
@@ -669,18 +774,84 @@ var _ = Describe("Service", func() {
 		),
 	)
 
-	DescribeTable("Should reject a write config whose state rate is not positive",
-		func(ctx SpecContext, rate float64) {
+	DescribeTable("Should reject a write config with an invalid state rate",
+		func(ctx SpecContext, rate float64, msg string) {
 			for _, store := range []config.Store{svc.AnalogWrite, svc.DigitalWrite} {
 				Expect(store.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
 					"state_rate": rate,
 				})).Error().To(
-					MatchError(ContainSubstring("state_rate: must be greater than 0")),
+					MatchError(ContainSubstring(msg)),
 					store.Type(),
 				)
 			}
 		},
-		Entry("zero", 0.0),
-		Entry("negative", -1.0),
+		Entry("zero", 0.0, "state_rate: must be greater than 0"),
+		Entry("negative", -1.0, "state_rate: must be greater than 0"),
+		Entry("above 1 GHz", 2e9, "state_rate: must be less than or equal to 1e+09"),
+	)
+
+	DescribeTable("Should reject a write config with an invalid execution rate",
+		func(ctx SpecContext, rate float64, msg string) {
+			for _, store := range []config.Store{svc.AnalogWrite, svc.DigitalWrite} {
+				Expect(store.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+					"execution_rate": rate,
+				})).Error().To(
+					MatchError(ContainSubstring(msg)),
+					store.Type(),
+				)
+			}
+		},
+		Entry("negative", -1.0, "execution_rate: must be greater than or equal to 0"),
+		Entry(
+			"above 1 GHz",
+			2e9,
+			"execution_rate: must be less than or equal to 1e+09",
+		),
+	)
+
+	DescribeTable("Should bound an imported rate above 1 GHz by its version",
+		func(
+			ctx SpecContext,
+			store func() config.Store,
+			field string,
+			inOlder bool,
+		) {
+			s := store()
+			in := msgpack.EncodedJSON{field: 1e10}
+			By("Refusing an import at the current version as a save refuses it")
+			_, saveErr := s.Prepare(ctx, db, uuid.New(), "", in)
+			Expect(saveErr).To(MatchError(ContainSubstring(
+				field + ": must be less than or equal to 1e+09",
+			)))
+			current := MustSucceed(MustSucceed(s.Decode(ctx, s.Version(), in)).
+				Normalize(ctx, db))
+			Expect(s.Prepare(ctx, db, uuid.New(), "", current)).
+				Error().To(MatchError(saveErr.Error()))
+			if !inOlder {
+				return
+			}
+			By("Lowering the rate of an older import to 1 GHz")
+			older := MustSucceed(MustSucceed(s.Decode(ctx, s.Version()-1, in)).
+				Normalize(ctx, db))
+			Expect(older[field]).To(BeNumerically("==", 1e9))
+		},
+		Entry(
+			"scan rate",
+			func() config.Store { return svc.Scanner },
+			"rate",
+			true,
+		),
+		Entry(
+			"digital write state rate",
+			func() config.Store { return svc.DigitalWrite },
+			"state_rate",
+			true,
+		),
+		Entry(
+			"digital write execution rate, which no older version has",
+			func() config.Store { return svc.DigitalWrite },
+			"execution_rate",
+			false,
+		),
 	)
 })

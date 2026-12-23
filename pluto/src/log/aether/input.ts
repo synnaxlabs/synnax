@@ -167,8 +167,9 @@ export const anchorsOf = (
 
 /**
  * @returns the selection moved back onto its anchored entries, or null when it does
- * not change. An evicted end moves to the oldest entry, and a selection with both ends
- * evicted clears.
+ * not change. An end evicted with the oldest entries moves to the oldest entry, and an
+ * end evicted with the newest entries moves to the newest entry. A selection with both
+ * ends evicted clears.
  */
 export const reanchor = (
   entries: LogEntry[],
@@ -180,9 +181,16 @@ export const reanchor = (
   const newStart = start == null ? selectionStart : locate(entries, start);
   const newEnd = end == null ? selectionEnd : locate(entries, end);
   if (newStart < 0 && newEnd < 0) return { selectionStart: -1, selectionEnd: -1 };
+  const newest = entries.at(-1)?.timestamp.valueOf();
+  const held = (i: number, anchor: LogEntry | undefined): number => {
+    if (i >= 0) return i;
+    const evictedNewest =
+      anchor != null && newest != null && anchor.timestamp.valueOf() > newest;
+    return evictedNewest ? entries.length - 1 : 0;
+  };
   const next = {
-    selectionStart: Math.max(0, newStart),
-    selectionEnd: Math.max(0, newEnd),
+    selectionStart: held(newStart, start),
+    selectionEnd: held(newEnd, end),
   };
   const same =
     next.selectionStart === selectionStart && next.selectionEnd === selectionEnd;

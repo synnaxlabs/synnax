@@ -501,15 +501,6 @@ class Tree:
         except PlaywrightTimeoutError:
             return False
 
-    def has_expand_arrow(self, item: Locator) -> bool:
-        """Check if a tree item has an expand arrow (i.e. can have children).
-
-        :param item: The Locator for the tree item.
-        :returns: True if the item has an expansion indicator.
-        """
-        indicator = item.locator("svg.lyra-tree__expansion-indicator")
-        return indicator.count() > 0
-
     def list_nested_names(self, parent: Locator, *, prefix: str) -> list[str]:
         """List the names of the items nested under ``parent``.
 
@@ -532,16 +523,3 @@ class Tree:
                 "window"
             )
         return names
-
-    def set_editable_text(self, item: Locator, text: str) -> None:
-        """Set the editable text content of a tree item.
-
-        Assumes the item is already in edit mode (e.g., after clicking Rename).
-
-        :param item: The Locator for the tree item.
-        :param text: The new text to set.
-        """
-        text_element = item.locator("p.lyra-text--editable")
-        text_element.click()
-        text_element.fill(text)
-        self.layout.press_enter()

@@ -56,12 +56,15 @@ var _ = Describe("DecodeImExEnvelope", func() {
 	defaultValve := versions.SymbolNodeConfig{
 		Label: versions.LabelConfig{
 			Level:         "h5",
-			Orientation:   "top",
 			Direction:     "x",
 			MaxInlineSize: 150,
 			Align:         "center",
 		},
-		Orientation:      "left",
+		Orientation: "left",
+		Places: versions.Places{
+			Items: []versions.PlacedItem{},
+			Sides: []versions.SideLayout{},
+		},
 		Scale:            1,
 		StalenessTimeout: 5 * telem.Second,
 		Spec:             symbol.Ref{Variant: symbol.BuiltinRef{Name: "valve"}},
@@ -70,7 +73,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 			Source: &versions.Source{Variant: versions.ChannelSource{}},
 		}},
 		Commands: []versions.CommandBinding{},
-		Control:  &versions.ControlStateConfig{Orientation: "bottom"},
+		Control:  &versions.ControlStateConfig{},
 	}
 
 	gaugeConfig := func(s versions.Schematic, node string) versions.GaugeNodeConfig {
@@ -86,6 +89,9 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(s.Edges[0].Config).To(Equal(versions.EdgeConfig{
 			Variant: versions.PipeEdgeConfig{
 				SegmentedEdgeConfig: versions.SegmentedEdgeConfig{
+					StalenessConfig: versions.StalenessConfig{
+						StalenessTimeout: 5 * telem.Second,
+					},
 					Segments:    []versions.Segment{},
 					StrokeWidth: 2,
 					Label:       versions.EdgeLabel{Level: text.LevelSmall},
@@ -141,7 +147,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(ok).To(BeTrue())
 		Expect(box.StrokeColor).To(HaveValue(Equal(fixed(1))))
 		Expect(box.FillColor).To(BeNil())
-		value, ok := sch.Nodes[1].Config.Variant.(versions.ValueNodeConfig)
+		value, ok := sch.Nodes[1].Config.Variant.(versions.ReadoutNodeConfig)
 		Expect(ok).To(BeTrue())
 		Expect(value.StrokeColor).To(HaveValue(Equal(fixed(2))))
 		Expect(value.TextColor).To(HaveValue(Equal(fixed(3))))

@@ -16,25 +16,28 @@ import { ICD } from "@/platform/icd";
 describe("ICD.Stored", () => {
   describe("bindingsOf", () => {
     const [a, a2, b, c, g, i] = Array.from({ length: 6 }, () => uuid.create());
-    const dataTypes = new Map<channel.Key, string>([
-      [1, "float64"],
-      [2, "string"],
-      [4, "int32"],
+    // 1 and 4 are on index 10, 5 on index 20, 2 is virtual, and 10 is an index.
+    const stored = new Map<channel.Key, ICD.Stored.Channel>([
+      [1, { dataType: "float64", isIndex: false }],
+      [2, { dataType: "string", isIndex: false }],
+      [4, { dataType: "int32", isIndex: false }],
+      [10, { dataType: "timestamp", isIndex: true }],
     ]);
     const channelsOf = (
       fields: {
         key: string;
         pointer: string;
-        type: "float" | "integer" | "string";
+        type: "float" | "integer" | "string" | "timestamp";
         scale?: number;
+        timeFormat?: "unix_ms";
       }[],
       written = new Set<channel.Key>(),
     ) =>
       ICD.Stored.bindingsOf(
-        { "/a": 1, "/b": 2, "/gone": 3, "/i": 4 },
+        { "/a": 1, "/b": 2, "/gone": 3, "/i": 4, "/t": 10 },
         fields.map((f) => icd.jsonFieldZ.parse({ name: "field", ...f })),
         written,
-        dataTypes,
+        stored,
       ).map(({ field, channel }) => [field, channel]);
 
     it("should bind each field to the channel stored for its pointer", () => {
@@ -62,7 +65,7 @@ describe("ICD.Stored", () => {
         position: 1,
       });
       expect(
-        ICD.Stored.bindingsOf({ [c]: 1 }, [field], new Set(), dataTypes).map(
+        ICD.Stored.bindingsOf({ [c]: 1 }, [field], new Set(), stored).map(
           ({ field, channel }) => [field, channel],
         ),
       ).toEqual([[c, 1]]);
@@ -110,6 +113,14 @@ describe("ICD.Stored", () => {
       expect(channelsOf([{ key: g, pointer: "/gone", type: "float" }])).toEqual([
         [g, 0],
       ]);
+    });
+
+    it("should bind no index channel, even to a timestamp field", () => {
+      expect(
+        channelsOf([
+          { key: a, pointer: "/t", type: "timestamp", timeFormat: "unix_ms" },
+        ]),
+      ).toEqual([[a, 0]]);
     });
   });
 

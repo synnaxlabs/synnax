@@ -342,6 +342,7 @@ describe("enumeration.Client", () => {
         "Pump",
         "Switch",
         "Light",
+        "Line contents",
       ]);
       expect(builtins[0].entries.map((e) => [e.value, e.name])).toEqual([
         [0, "Closed"],

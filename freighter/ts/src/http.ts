@@ -66,6 +66,7 @@ const UNREACHABLE_CODES = new Set([
   "ETIMEDOUT",
   "EPIPE",
   "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_PRX_CONN",
   "UND_ERR_SOCKET",
 ]);
 
@@ -74,8 +75,13 @@ const DENO_TCP_CONNECT_ERROR = "client error (Connect): tcp connect error";
 // Undici's ProxyAgent fails with this when the proxy cannot reach the target.
 const PROXY_TUNNEL_FAILURE = /^Proxy response \(50[234]\) !== 200 when HTTP Tunneling$/;
 
-// These codes come before the connection opens, so the request was never sent.
-const UNSENT_CODES = new Set(["ECONNREFUSED", "UND_ERR_CONNECT_TIMEOUT"]);
+// These codes come before the connection opens, so the request was never sent. Undici
+// gives UND_ERR_PRX_CONN when a proxy closes the connection before it opens the tunnel.
+const UNSENT_CODES = new Set([
+  "ECONNREFUSED",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_PRX_CONN",
+]);
 
 type CodedError = Error & { code?: unknown; errno?: unknown };
 
@@ -365,6 +371,7 @@ export class HTTPClient
     reqSchema: RQ,
     resSchema: RS,
     params: Record<string, string> = {},
+    onResponseError?: (error: Error) => void,
   ): Promise<z.infer<RS>> {
     let res: z.infer<RS> | null = null;
     const url = this.endpoint.child(target);
@@ -401,7 +408,7 @@ export class HTTPClient
             });
           return outCtx;
         }
-        throw this.decodeError(data, httpRes, ctx.target);
+        throw this.decodeError(data, httpRes, ctx.target, onResponseError);
       },
     );
     if (res == null) throw new Error("Response must be defined");
@@ -619,6 +626,7 @@ export class HTTPClient
     data: ArrayBuffer,
     httpRes: FetchResponse,
     target: string,
+    onResponseError?: (error: Error) => void,
   ): Error {
     const statusError = (): HTTPStatusError =>
       new HTTPStatusError(
@@ -641,6 +649,7 @@ export class HTTPClient
         { cause: e },
       );
     }
+    if (decoded != null) onResponseError?.(decoded);
     return decoded ?? statusError();
   }
 }

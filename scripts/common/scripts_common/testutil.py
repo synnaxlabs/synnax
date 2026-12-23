@@ -11,6 +11,7 @@
 repository scripts."""
 
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -44,15 +45,41 @@ def init_repo(path: Path) -> None:
     git(path, "config", "user.name", "ci")
 
 
+def write_files(root: Path, files: Mapping[str, str]) -> Path:
+    """Writes each file under root, keyed by its path from root, and returns root.
+    Makes root and the folders of each file when they are missing."""
+    root.mkdir(parents=True, exist_ok=True)
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    return root
+
+
+def write_stub(path: Path, body: str) -> Path:
+    """Writes body as an executable at path and returns path."""
+    path.write_text(body)
+    path.chmod(0o755)
+    return path
+
+
 def write_stubs(bin_dir: Path, stubs: Mapping[str, str]) -> Path:
     """Writes each stub as an executable in bin_dir, named by its key, and returns
     bin_dir. Makes bin_dir when it is missing."""
     bin_dir.mkdir(parents=True, exist_ok=True)
     for name, body in stubs.items():
-        stub = bin_dir / name
-        stub.write_text(body)
-        stub.chmod(0o755)
+        write_stub(bin_dir / name, body)
     return bin_dir
+
+
+def stub_env(bin_dir: Path, **values: str) -> dict[str, str]:
+    """Returns the environment of this process with bin_dir first on PATH and values
+    set, so a script under test runs the stubs in bin_dir."""
+    return {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        **values,
+    }
 
 
 class FakeGH:

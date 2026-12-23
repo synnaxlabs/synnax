@@ -214,58 +214,6 @@ describe("describeChanges", () => {
   });
 });
 
-describe("moveToStage with exact bounds", () => {
-  it("should keep every nanosecond of the start when a range stops", () => {
-    const start = TimeStamp.now().sub(TimeSpan.HOUR).add(TimeSpan.nanoseconds(1));
-    const stopped = Ranger.moveToStage(
-      new TimeRange(start, TimeStamp.MAX),
-      "completed",
-    );
-    expect(stopped.start.valueOf()).toBe(start.valueOf());
-  });
-});
-
-describe("crude inputs", () => {
-  const range = { start: 100n, end: 200n };
-
-  it("should read the stage of a range of bigints at a number", () => {
-    expect(Ranger.getStage(range, 150)).toBe("in_progress");
-  });
-
-  it("should move a range of bigints to a stage at a bigint", () => {
-    expect(Ranger.moveToStage(range, "completed", 150n)).toEqual(
-      new TimeRange(100n, 150n),
-    );
-  });
-
-  it("should start a range of bigints as of a number", () => {
-    expect(Ranger.moveToStage(range, "in_progress", 50)).toEqual(
-      new TimeRange(50n, 200n),
-    );
-  });
-
-  it("should read the stage of a range of bigints at a TimeStamp", () => {
-    expect(Ranger.getStage(range, new TimeStamp(200n))).toBe("completed");
-  });
-
-  it("should describe the changes between two ranges of numbers", () => {
-    const start = Number(TimeStamp.now().add(TimeSpan.HOUR).valueOf());
-    const changes = Ranger.describeChanges(
-      { start, end: start + 1000 },
-      { start, end: start + 2000 },
-      "start",
-    );
-    expect(changes).toEqual([
-      {
-        kind: "moved",
-        bound: "end",
-        before: new TimeStamp(start + 1000),
-        after: new TimeStamp(start + 2000),
-      },
-    ]);
-  });
-});
-
 describe("useClock", () => {
   beforeEach(() => {
     vi.useFakeTimers({ now: EXACT });

@@ -12,6 +12,7 @@ import {
   createEmptyRole,
   createTestClient,
   createTestUser,
+  TEST_CREDENTIALS,
   testCoreAddress,
 } from "@synnaxlabs/client/testutil";
 import { Synnax } from "@synnaxlabs/pluto";
@@ -57,7 +58,7 @@ interface Credentials {
   password: string;
 }
 
-const ROOT: Credentials = { username: "synnax", password: "seldon" };
+const ROOT: Credentials = TEST_CREDENTIALS;
 
 const createCoreState = ({
   username,
@@ -140,8 +141,11 @@ describe("Session.useSettled", () => {
 
   it("should keep its client when it caches the cluster key", async () => {
     const { store, clients } = await renderSettled();
-    expect(Session.Core.selectClusterKey(store.getState())).toBeDefined();
     expect(clients.size).toBe(1);
+    const [client] = clients;
+    expect(Session.Core.selectClusterKey(store.getState())).toBe(
+      client.connection.status.details.clusterKey,
+    );
   });
 
   it("should settle when the Core denies the stream of changes", async () => {

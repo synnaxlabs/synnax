@@ -21,14 +21,8 @@ from pydantic import JsonValue
 
 import synnax as sy
 from framework.test_case import TestCase
-from framework.utils import hold
-from tests.driver.task import (
-    ReadTaskCase,
-    WriteTaskCase,
-    create_channel,
-    create_index,
-    delete_channels,
-)
+from framework.utils import create_channel, hold
+from tests.driver.task import ReadTaskCase, WriteTaskCase, delete_channels
 
 SLAVES = [
     "IOLITE GATE LATCH v2.00 BUS1",
@@ -169,7 +163,6 @@ def create_read_task(
     """Returns a task that reads u1 to u4 of the first 6xSTG into `hitl_ethercat_u1`
     to `hitl_ethercat_u4`, and the cycle counter of each 6xSTG into
     `hitl_ethercat_bufcounter_<position>`."""
-    idx = create_index(client, "hitl_ethercat_time")
     entries = [(stgs[0], f"u{i}", f"u{i}") for i in range(1, 5)] + [
         (stg, "BufCounter", f"bufcounter_{position(client, stg)}") for stg in stgs
     ]
@@ -187,8 +180,7 @@ def create_read_task(
                     client,
                     name=f"hitl_ethercat_{channel_name}",
                     data_type=data_type,
-                    index=idx.key,
-                ),
+                ).key,
             )
         )
     return sy.ethercat.ReadTask(
@@ -210,8 +202,6 @@ def create_write_task(
 ) -> sy.ethercat.WriteTask:
     """Returns a task that writes LED 1 and LED 2 of a 32xDO from
     `hitl_ethercat_do_cmd_<n>`, and reports them on `hitl_ethercat_do_state_<n>`."""
-    cmd_idx = create_index(client, "hitl_ethercat_do_cmd_time")
-    state_idx = create_index(client, "hitl_ethercat_do_state_time")
     channels: list[sy.ethercat.WriteChannel] = []
     for i in (1, 2):
         entry = sy.ethercat.find_entry(do, f"LED {i}", direction="output")
@@ -226,14 +216,12 @@ def create_write_task(
                     client,
                     name=f"hitl_ethercat_do_cmd_{i}",
                     data_type=data_type,
-                    index=cmd_idx.key,
-                ),
+                ).key,
                 state_channel=create_channel(
                     client,
                     name=f"hitl_ethercat_do_state_{i}",
                     data_type=data_type,
-                    index=state_idx.key,
-                ),
+                ).key,
             )
         )
     return sy.ethercat.WriteTask(name=name, state_rate=state_rate, channels=channels)

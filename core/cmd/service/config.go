@@ -28,21 +28,21 @@ import (
 // These are either service-specific (not needed at runtime) or internal.
 var configKeysToExclude = set.New("auto-start", "delayed-start")
 
-// WriteConfig writes the current viper configuration to the config file.
+// WriteConfig writes the current viper configuration to the config file at path.
 // This captures all the core configuration flags set during service installation,
-// excluding service-specific flags like auto-start and delayed-start.
-// If a config file already exists, it is preserved to avoid overwriting
-// user-customized settings during reinstallation.
-func WriteConfig() error {
-	exists, err := xos.FileExists(ConfigPath())
+// excluding service-specific flags like auto-start and delayed-start. It writes fips
+// only when a flag, an environment variable, or a config file sets it. If a config
+// file already exists, it is preserved to avoid overwriting user-customized settings
+// during reinstallation.
+func WriteConfig(path string) error {
+	exists, err := xos.FileExists(path)
 	if err != nil {
 		return err
 	}
 	if exists {
 		return nil
 	}
-	dir := ConfigDir()
-	if err = os.MkdirAll(dir, 0o755); err != nil {
+	if err = os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
 
@@ -50,16 +50,22 @@ func WriteConfig() error {
 	// key is read with viper.Get.
 	settings := make(map[string]any)
 	for _, key := range viper.AllKeys() {
-		if !configKeysToExclude.Contains(key) {
-			settings[key] = viper.Get(key)
+		if configKeysToExclude.Contains(key) {
+			continue
 		}
+		// The Core follows the system FIPS mode when the file has no fips line.
+		if key == cmdstart.FlagFIPS && !viper.IsSet(key) {
+			continue
+		}
+		settings[key] = viper.Get(key)
 	}
+	settings[cmdstart.FlagConfigVersion] = cmdstart.ServiceConfigVersion
 	data, err := yaml.Marshal(settings)
 	if err != nil {
 		return err
 	}
 	// The file can hold the root password and the license key.
-	return os.WriteFile(ConfigPath(), data, 0o640)
+	return os.WriteFile(path, data, 0o640)
 }
 
 // resolvePaths makes the data, log, certificate, secrets key, and secrets folder paths

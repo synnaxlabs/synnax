@@ -125,6 +125,17 @@ class TestPromptedConnection:
         assert user.questions.count("Port [9090]: ") == 2
         assert "'abc' is not an integer." in user.err.getvalue()
 
+    @pytest.mark.parametrize("answer", ["0", "-1", "65536", "70000"])
+    def test_asks_again_for_a_port_out_of_range(
+        self, clusters: Clusters, closed_port: int, answer: str
+    ) -> None:
+        """Should ask for the port again until the answer is from 1 to 65535."""
+        user = Scripted("127.0.0.1", answer, closed_port, "admin", "secret", "y")
+        assert not connect.log_in(user.prompt, clusters)
+        assert user.questions.count("Port [9090]: ") == 2
+        assert f"{answer} is not a port from 1 to 65535." in user.err.getvalue()
+        assert f"127.0.0.1:{closed_port}" in user.err.getvalue()
+
     def test_asks_again_for_an_unknown_yes_or_no(
         self, clusters: Clusters, closed_port: int
     ) -> None:

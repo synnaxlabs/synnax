@@ -104,7 +104,8 @@ func resolveDetails(s *status.Status[any]) error {
 		resource.TypeNode, resource.TypePanel, resource.TypePolicy,
 		resource.TypeProject, resource.TypeRange, resource.TypeRole,
 		resource.TypeSchematic, resource.TypeSchematicSymbol,
-		resource.TypeStatus, resource.TypeTable, resource.TypeUser, resource.TypeView,
+		resource.TypeStatus, resource.TypeTable, resource.TypeUser, resource.TypeVideo,
+		resource.TypeView,
 		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
 		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
@@ -117,7 +118,8 @@ func resolveDetails(s *status.Status[any]) error {
 		resource.TypeUDPSocket,
 		resource.TypeSerialPort,
 		resource.TypeCANBus,
-		resource.TypeWebsocketServer:
+		resource.TypeWebsocketServer,
+		resource.TypeRTSPCamera:
 	case resource.TypeDevice:
 		fallthrough
 	default:
@@ -257,9 +259,7 @@ func (s *Service) Retrieve(
 	return res, nil
 }
 
-// DispatchRequest carries an action sequence to apply to a single status. DispatchKey
-// is a client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
+// DispatchRequest carries an action sequence to apply to a single status.
 type DispatchRequest = actions.DispatchRequest[status.Key, status.Action]
 
 // DispatchResponse is the response to a dispatch. Its actions are always empty, as the

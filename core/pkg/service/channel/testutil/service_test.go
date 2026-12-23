@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -53,5 +54,28 @@ var _ = Describe("OpenGroups", func() {
 			Entries(&groups).
 			Exec(ctx, node.DB)).To(Succeed())
 		Expect(groups).To(HaveExactElements(HaveField("Name", "Stand")))
+	})
+})
+
+var _ = Describe("Create", func() {
+	It("Should create the channel and set its key", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
+			DB: node.DB,
+		}))
+		svc := OpenService(ctx, node, statusSvc, OpenGroups(ctx, node.DB))
+		ch := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float64T,
+			Virtual:  true,
+		}
+		Create(ctx, node.DB, svc, &ch)
+		Expect(ch.Key()).ToNot(BeZero())
+		var res channel.Channel
+		Expect(svc.NewRetrieve().
+			Where(channel.MatchKeys(ch.Key())).
+			Entry(&res).
+			Exec(ctx, node.DB)).To(Succeed())
+		Expect(res.Name).To(Equal(ch.Name))
 	})
 })

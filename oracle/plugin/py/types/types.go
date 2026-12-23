@@ -335,6 +335,7 @@ func processStructDecl(
 	}
 	if !sd.Skip && !sd.IsAlias {
 		addLessThanValidators(typ, &sd, table, data)
+		addSamplesPerReadValidator(typ, &sd, data)
 	}
 	// The alias keeps a field named override from shadowing the decorator in the
 	// class body.
@@ -706,6 +707,67 @@ func addLessThanValidators(
 	}
 }
 
+// addSamplesPerReadValidator appends to sd a Pydantic validator for the
+// max_samples_per_read rule of typ, if it has one.
+func addSamplesPerReadValidator(
+	typ resolution.Type,
+	sd *structData,
+	data *templateData,
+) {
+	rule := validation.SamplesPerReadOf(typ)
+	if rule == nil {
+		return
+	}
+	data.imports.addPydantic("model_validator")
+	data.imports.addTyping("Self")
+	if sd.Validators != "" {
+		sd.Validators += "\n\n"
+	}
+	items := fieldName(rule.Items)
+	count := fmt.Sprintf("len(self.%s)", items)
+	if rule.Flag != "" {
+		not := "not "
+		if rule.Counted {
+			not = ""
+		}
+		count = fmt.Sprintf(
+			"sum(1 for c in self.%s if %sc.%s)", items, not, fieldName(rule.Flag),
+		)
+	}
+	sampleRate, streamRate := fieldName(rule.SampleRate), fieldName(rule.StreamRate)
+	sd.Validators += fmt.Sprintf(`    @model_validator(mode="after")
+    def _check_max_samples_per_read(self) -> Self:
+        if self.%[2]s <= 0:
+            return self
+        counted = %[3]s
+        samples = (self.%[1]s / self.%[2]s) // 1 * max(counted, 1)
+        if not samples <= %[4]d:
+            raise ValueError(
+%[5]s
+            )
+        return self`,
+		sampleRate, streamRate, count, rule.Max,
+		splitString(rule.SampleRate+": "+rule.Message(), 16, 88),
+	)
+}
+
+// splitString returns s as Python string literals that implicit concatenation joins,
+// one per line at the given indent, each line within width columns where the words
+// allow.
+func splitString(s string, indent, width int) string {
+	pad := strings.Repeat(" ", indent)
+	var lines []string
+	line := ""
+	for _, word := range strings.SplitAfter(s, " ") {
+		if line != "" && indent+len(strconv.Quote(line+word)) > width {
+			lines = append(lines, pad+strconv.Quote(line))
+			line = ""
+		}
+		line += word
+	}
+	return strings.Join(append(lines, pad+strconv.Quote(line)), "\n")
+}
+
 func processStruct(
 	entry resolution.Type,
 	table *resolution.Table,
@@ -1034,7 +1096,7 @@ func processField(
 	// The Core mints a key, so a client sends its zero value on create. An optional
 	// field is never required, but a non_nil rule checks it when present.
 	_, isKey := field.Domains["key"]
-	rules := validation.FieldRules(field, table)
+	rules := validation.LangFieldRules(field, table, "py")
 	nonNilUUID := (rules.NonNil || (rules.Required && !isKey && !field.Optional)) &&
 		resolution.PrimitiveBase(field.Type, table) == "uuid"
 	var fieldConstraints []string
@@ -1444,9 +1506,7 @@ func appendDefault(
 		}
 		return append(constraints, "default=False")
 	case resolution.ValueKindInt:
-		// Type-aware: uuid with default 0 → UUID(int=0)
-		if resolution.PrimitiveBase(typeRef, table) == "uuid" &&
-			defaultVal.IntValue == 0 {
+		if isUUIDZero(typeRef, defaultVal, table) {
 			data.imports.addUUID("UUID")
 			return append(constraints, "default=UUID(int=0)")
 		}
@@ -1602,6 +1662,17 @@ func appendIdentDefault(
 	return constraints
 }
 
+// isUUIDZero reports whether val is the int 0 given as the default of a uuid-backed
+// type, which renders as UUID(int=0).
+func isUUIDZero(
+	typeRef resolution.TypeRef,
+	val resolution.ExpressionValue,
+	table *resolution.Table,
+) bool {
+	return val.Kind == resolution.ValueKindInt && val.IntValue == 0 &&
+		resolution.PrimitiveBase(typeRef, table) == "uuid"
+}
+
 // pyDefaultLiteral renders a default value as a Python literal. typeRef is the
 // declared type of the value, used to resolve enum variants, array element
 // types, and nested struct field types. Arrays and structs recurse.
@@ -1618,6 +1689,10 @@ func pyDefaultLiteral(
 		}
 		return fmt.Sprintf("%q", val.StringValue)
 	case resolution.ValueKindInt:
+		if isUUIDZero(typeRef, val, table) {
+			data.imports.addUUID("UUID")
+			return "UUID(int=0)"
+		}
 		return strconv.FormatInt(val.IntValue, 10)
 	case resolution.ValueKindFloat:
 		return literal.Float(val.FloatValue)
@@ -1646,8 +1721,16 @@ func pyDefaultLiteral(
 	case resolution.ValueKindArray:
 		elem := pyArrayElementType(typeRef, table)
 		parts := make([]string, 0, len(val.Elements))
+		wrapper := resolveDistinctWrapper(elem, table, data)
 		for _, el := range val.Elements {
-			parts = append(parts, pyDefaultLiteral(elem, el, table, data))
+			part := pyDefaultLiteral(elem, el, table, data)
+			if wrapper != "" && !isUUIDZero(elem, el, table) &&
+				(el.Kind == resolution.ValueKindInt ||
+					el.Kind == resolution.ValueKindFloat ||
+					el.Kind == resolution.ValueKindString) {
+				part = wrapper + "(" + part + ")"
+			}
+			parts = append(parts, part)
 		}
 		if _, fixed := resolution.ArraySize(typeRef, table); !fixed {
 			return "[" + strings.Join(parts, ", ") + "]"
@@ -1727,13 +1810,25 @@ func pyStructLiteral(
 			data,
 		)
 	}
-	return pyConstructorCall(
-		className,
-		resolution.UnifiedFields(resolved, table),
-		val,
-		table,
-		data,
+	return pyConstructorCall(className, structFields(typeRef, table), val, table, data)
+}
+
+// structFields returns the fields of the struct that ref names, with the type
+// arguments of ref bound.
+func structFields(ref resolution.TypeRef, table *resolution.Table) []resolution.Field {
+	resolved, structRef, ok := resolution.Dealias(ref, table)
+	if !ok {
+		return nil
+	}
+	args := resolution.TypeArgMap(
+		resolution.TypeParams(resolved.Form),
+		structRef.TypeArgs,
 	)
+	fields := slices.Clone(resolution.UnifiedFields(resolved, table))
+	for i := range fields {
+		fields[i].Type = resolution.SubstituteTypeRef(fields[i].Type, args)
+	}
+	return fields
 }
 
 // pyUnionLiteral renders a union default as a constructor call on the variant class
@@ -1917,7 +2012,7 @@ func boundedArgToPython(
 	table *resolution.Table,
 	data *templateData,
 ) string {
-	rules := validation.TypeRules(validation.TypeChain(typeRef, table))
+	rules := validation.LangTypeRules(validation.TypeChain(typeRef, table), "py")
 	nonNilUUID := (rules.Required || rules.NonNil) &&
 		resolution.PrimitiveBase(typeRef, table) == "uuid"
 	pyType, constraints := checkedType(
@@ -2045,18 +2140,7 @@ func typeToPython(
 		pyName = importedName(resolved, pyName, table, data)
 		return pyName + typeArgsToPython(resolved, typeRef.TypeArgs, table, data)
 	case resolution.AliasForm:
-		// A generic TypeAlias binds its arguments in the order its type variables first
-		// appear in the target, not in the declared order. A use that binds a type
-		// parameter without a default names the target instead.
-		args := trimNilTypeArgs(typeRef.TypeArgs)
-		if slices.ContainsFunc(
-			form.TypeParams[:min(len(args), len(form.TypeParams))],
-			func(tp resolution.TypeParam) bool { return !tp.HasDefault() },
-		) {
-			target := resolution.SubstituteTypeRef(
-				form.Target,
-				resolution.TypeArgMap(form.TypeParams, args),
-			)
+		if target, ok := boundAliasTarget(form, typeRef.TypeArgs); ok {
 			return typeToPython(target, table, data)
 		}
 		return importedName(resolved, pyName, table, data)
@@ -2066,6 +2150,28 @@ func typeToPython(
 		data.imports.addTyping("Any")
 		return "Any"
 	}
+}
+
+// boundAliasTarget returns the target of the alias form with args substituted, and
+// true when a use of the alias with args names that target instead of the alias. A
+// generic TypeAlias binds its arguments in the order its type variables first appear
+// in the target, not in the declared order, so a use that binds a type parameter
+// without a default names the target.
+func boundAliasTarget(
+	form resolution.AliasForm,
+	args []resolution.TypeRef,
+) (resolution.TypeRef, bool) {
+	args = trimNilTypeArgs(args)
+	if !slices.ContainsFunc(
+		form.TypeParams[:min(len(args), len(form.TypeParams))],
+		func(tp resolution.TypeParam) bool { return !tp.HasDefault() },
+	) {
+		return resolution.TypeRef{}, false
+	}
+	return resolution.SubstituteTypeRef(
+		form.Target,
+		resolution.TypeArgMap(form.TypeParams, args),
+	), true
 }
 
 // importedName returns pyName, imported from the output module of resolved when
@@ -2602,7 +2708,6 @@ func toScreamingSnake(s string) string {
 }
 
 var templateFuncs = template.FuncMap{
-	"title":                  lo.Capitalize,
 	"join":                   strings.Join,
 	"upper":                  strings.ToUpper,
 	"screamingSnake":         toScreamingSnake,
@@ -2679,7 +2784,7 @@ class {{ .PyName }}{{ typeParamList .TypeParams }}({{ range $i, $n := .ExtendsNa
 {{- if .ModelConfig }}
     model_config = {{ .ModelConfig }}
 {{ end }}
-{{- if or .Fields .KeyField }}
+{{- if or .Fields .KeyField .Validators }}
 {{- range .Fields }}
     {{ .Name }}: {{ .PyType }}{{ .Default }}
 {{- end }}
@@ -2690,7 +2795,8 @@ class {{ .PyName }}{{ typeParamList .TypeParams }}({{ range $i, $n := .ExtendsNa
         return hash(self.{{ .KeyField }})
 {{- end }}
 {{- if .Validators }}
-
+{{- if or .Fields .KeyField (hasDocumentation .) }}
+{{ end }}
 {{ .Validators }}
 {{- end }}
 {{- else if not (hasDocumentation .) }}

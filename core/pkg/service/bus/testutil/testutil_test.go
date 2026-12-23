@@ -11,12 +11,18 @@ package testutil_test
 
 import (
 	"context"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/bus/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/serial"
+	"github.com/synnaxlabs/synnax/pkg/service/serial/port"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/patch"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -27,6 +33,7 @@ var _ = Describe("OpenServices", func() {
 		Expect(services.Channel).ToNot(BeNil())
 		Expect(services.Enumeration).ToNot(BeNil())
 		Expect(services.ICD).ToNot(BeNil())
+		Expect(services.Rack).ToNot(BeNil())
 	})
 })
 
@@ -44,4 +51,41 @@ var _ = testutil.DescribeService(
 			Status:  s.Status,
 		})).Service
 	},
+)
+
+var _ = testutil.DescribeDeviceEdits(
+	func(ctx context.Context) testutil.Devices {
+		svc := MustOpen(serial.OpenService(ctx, serial.ServiceConfig{
+			DB:      services.DB,
+			Channel: services.Channel,
+			ICD:     services.ICD,
+			Status:  services.Status,
+		}))
+		return testutil.Devices{
+			Services: services,
+			Stores:   []config.Store{svc.Read, svc.Write},
+			Create: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				key uuid.UUID,
+				rack rack.Key,
+			) error {
+				d := port.Port{
+					Key: key, Rack: rack, Name: "Scale", Path: "/dev/ttyUSB0",
+				}
+				d.Line.SetDefaults()
+				return svc.Ports.NewWriter(tx).Create(ctx, &d)
+			},
+			Set: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				key uuid.UUID,
+				set patch.Set,
+			) error {
+				act := port.NewSetAction(port.SetPayload(set))
+				return svc.Ports.NewWriter(tx).Apply(ctx, key, act)
+			},
+		}
+	},
+	patch.Set{Path: []string{"line", "baud_rate"}, Value: 115200},
 )

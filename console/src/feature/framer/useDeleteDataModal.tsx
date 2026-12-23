@@ -206,7 +206,6 @@ const newChannelStr = (channelKeys: channel.Key[]): string =>
   channelKeys.length === 1 ? "one channel" : `${channelKeys.length} channels`;
 
 const ConfirmStep = ({ onBack, onClose }: ConfirmStepProps): ReactElement => {
-  const { get } = Form.useContext();
   const channelKeys = Form.useFieldValue(path.channels);
   const start = Form.useFieldValue(path.timeRange.start);
   const end = Form.useFieldValue(path.timeRange.end);
@@ -214,16 +213,14 @@ const ConfirmStep = ({ onBack, onClose }: ConfirmStepProps): ReactElement => {
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
   const handleDelete = () => {
-    const keys = get(path.channels).value;
-    const { start, end } = get(path.timeRange).value;
     const tr = new TimeRange(BigInt(start), BigInt(end));
     onClose();
     handleError(async () => {
       if (client == null) throw new DisconnectedError();
-      await client.delete(keys, tr);
+      await client.delete(channelKeys, tr);
       addStatus({
         variant: "success",
-        message: `Deleted data from ${newChannelStr(keys)}`,
+        message: `Deleted data from ${newChannelStr(channelKeys)}`,
       });
     }, "Failed to delete data");
   };

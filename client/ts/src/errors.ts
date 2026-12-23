@@ -32,6 +32,14 @@ export class ValidationError extends /* @__PURE__ */ SynnaxError.sub("validation
  */
 export class TooLargeError extends /* @__PURE__ */ ValidationError.sub("too_large") {}
 
+/**
+ * Thrown when the Core drops or refuses samples that have no time:
+ * by the close of a writer, or by a write once the writer keeps too many such samples.
+ * The message names each channel and the number of samples.
+ */
+export class SamplesDroppedError
+  extends /* @__PURE__ */ ValidationError.sub("unstamped") {}
+
 type Subject = "change" | "file";
 
 const tooLargeOf = (subject: Subject, { size, limit }: RequestTooLarge): string => {
@@ -116,6 +124,34 @@ export class PlanChangedError
   constructor(plan: string) {
     super("the records that the change touches changed");
     this.plan = plan;
+  }
+}
+
+/**
+ * Raised when the Sift scan task of a rack refuses an upload. Its message holds the
+ * heading and the reason of the reply, as the Python client's error does.
+ */
+export class UploadRejectedError
+  extends /* @__PURE__ */ SynnaxError.sub("sift.upload_rejected")
+{
+  /** heading is the message of the reply, such as "Failed to upload to Sift". */
+  readonly heading: string;
+  /** description says why the scan task refused the upload. */
+  readonly description: string;
+  static readonly encodedSchema = z.object({
+    message: z.string(),
+    description: z.string(),
+  });
+
+  constructor(heading: string, description: string = "") {
+    super(description === "" ? heading : `${heading}: ${description}`);
+    this.heading = heading;
+    this.description = description;
+  }
+
+  /** @returns the heading and the reason of the reply as separate fields. */
+  toStatus(): { message: string; description: string } {
+    return { message: this.heading, description: this.description };
   }
 }
 
@@ -381,11 +417,25 @@ export class LicenseFingerprintError
 /** Raised when a channel would exceed the license's channel cap. */
 export class LicenseLimitError extends /* @__PURE__ */ LicenseError.sub("too_many") {}
 
+const belongsTo = (type: string, family: string): boolean =>
+  type === family || type.startsWith(`${family}.`);
+
+/** Whether a dispatch error from the Core means its transaction rolled back. */
+export const isRefusal = (error: Error): boolean =>
+  "type" in error &&
+  typeof error.type === "string" &&
+  errors.isTyped(error) &&
+  (belongsTo(error.type, ValidationError.TYPE) ||
+    belongsTo(error.type, QueryError.TYPE) ||
+    belongsTo(error.type, AccessDeniedError.TYPE));
+
 const decode = (payload: errors.Payload): Error | null => {
   if (!payload.type.startsWith(SynnaxError.TYPE)) return null;
-  if (payload.type.startsWith(ValidationError.TYPE)) {
+  if (belongsTo(payload.type, ValidationError.TYPE)) {
     if (payload.type === PathError.TYPE) return PathError.decode(payload);
     if (payload.type === TooLargeError.TYPE) return new TooLargeError(payload.data);
+    if (payload.type === SamplesDroppedError.TYPE)
+      return new SamplesDroppedError(payload.data);
     if (payload.type === ProviderLinkedError.TYPE)
       return new ProviderLinkedError(payload.data);
     if (payload.type === AccountLinkedError.TYPE)
@@ -410,7 +460,7 @@ const decode = (payload: errors.Payload): Error | null => {
       return new ExpiredTokenError(payload.data);
     if (payload.type.startsWith(SessionEndedError.TYPE))
       return new SessionEndedError(payload.data);
-    if (payload.type.startsWith(AccessDeniedError.TYPE))
+    if (belongsTo(payload.type, AccessDeniedError.TYPE))
       return new AccessDeniedError(payload.data);
     if (payload.type.startsWith(BusyError.TYPE)) return new BusyError(payload.data);
     return new AuthError(payload.data);
@@ -419,12 +469,12 @@ const decode = (payload: errors.Payload): Error | null => {
   if (payload.type.startsWith(UnexpectedError.TYPE))
     return new UnexpectedError(payload.data);
 
-  if (payload.type.startsWith(QueryError.TYPE)) {
-    if (payload.type.startsWith(NotFoundError.TYPE))
+  if (belongsTo(payload.type, QueryError.TYPE)) {
+    if (belongsTo(payload.type, NotFoundError.TYPE))
       return new NotFoundError(payload.data);
-    if (payload.type.startsWith(MultipleFoundError.TYPE))
+    if (belongsTo(payload.type, MultipleFoundError.TYPE))
       return new MultipleFoundError(payload.data);
-    if (payload.type.startsWith(UnsupportedError.TYPE))
+    if (belongsTo(payload.type, UnsupportedError.TYPE))
       return new UnsupportedError(payload.data);
     return new QueryError(payload.data);
   }
@@ -436,6 +486,12 @@ const decode = (payload: errors.Payload): Error | null => {
   }
 
   if (payload.type === PlanChangedError.TYPE) return new PlanChangedError(payload.data);
+  if (payload.type === UploadRejectedError.TYPE) {
+    const { message, description } = UploadRejectedError.encodedSchema.parse(
+      JSON.parse(payload.data),
+    );
+    return new UploadRejectedError(message, description);
+  }
   if (payload.type === InProgressError.TYPE) return new InProgressError(payload.data);
   if (payload.type.startsWith(NotCachedError.TYPE))
     return new NotCachedError(payload.data);
@@ -471,6 +527,8 @@ const encode: errors.Encoder = (error) => {
   }
   if (error instanceof PlanChangedError)
     return { type: PlanChangedError.TYPE, data: error.plan };
+  if (error instanceof UploadRejectedError)
+    return { type: UploadRejectedError.TYPE, data: JSON.stringify(error.toStatus()) };
   return { type: error.type, data: error.message };
 };
 

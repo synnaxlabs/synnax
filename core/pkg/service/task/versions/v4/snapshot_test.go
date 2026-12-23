@@ -78,7 +78,7 @@ var _ = Describe("NewSnapshotMigration", func() {
 				if err != nil {
 					return err
 				}
-				if err = rec.Write(ctx, tx); err != nil {
+				if err := rec.Write(ctx, tx); err != nil {
 					return err
 				}
 			}

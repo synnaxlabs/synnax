@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/api/idempotency"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/testutil"
 )
@@ -74,6 +75,26 @@ func KeyedCtx(ctx freighter.Context, key string) freighter.Context {
 	return ctx
 }
 
+// ReplayCreate sends the request that req builds through create twice as u, under one
+// idempotency key, and returns both responses. It expects an empty request under the
+// same key to fail with idempotency.ErrMismatch.
+func ReplayCreate[RQ, RS freighter.Payload](
+	ctx context.Context,
+	u user.User,
+	create freighter.UnaryHandler[RQ, RS],
+	req func() RQ,
+) (first, replayed RS) {
+	ginkgo.GinkgoHelper()
+	idemKey := uuid.New().String()
+	keyed := func() freighter.Context { return KeyedCtx(AuthedCtx(ctx, u), idemKey) }
+	first = testutil.MustSucceed(create(keyed(), req()))
+	replayed = testutil.MustSucceed(create(keyed(), req()))
+	var empty RQ
+	gomega.Expect(create(keyed(), empty)).Error().
+		To(gomega.MatchError(idempotency.ErrMismatch))
+	return first, replayed
+}
+
 // ItFailsMissingReplay adds the spec that a replay of a record whose entries no longer
 // exist fails with query.ErrNotFound. It reads db and svc in the spec, so the suite
 // setup can assign them later.
@@ -95,4 +116,28 @@ func ItFailsMissingReplay[
 			)).Error().To(gomega.MatchError(query.ErrNotFound))
 		},
 	)
+}
+
+// ItFailsStaleReplay adds the specs that a retry under one idempotency key fails once
+// its record is gone or its request changed. send creates a record named name under
+// the key of the spec, and remove deletes the record of res.
+func ItFailsStaleReplay[RS any](
+	send func(ctx context.Context, name string) (RS, error),
+	remove func(ctx context.Context, res RS),
+) {
+	ginkgo.GinkgoHelper()
+	ginkgo.It("Should return a not found error for a deleted record", func(
+		ctx ginkgo.SpecContext,
+	) {
+		name := uuid.New().String()
+		remove(ctx, testutil.MustSucceed(send(ctx, name)))
+		gomega.Expect(send(ctx, name)).Error().To(gomega.MatchError(query.ErrNotFound))
+	})
+	ginkgo.It("Should return a mismatch for another request", func(
+		ctx ginkgo.SpecContext,
+	) {
+		testutil.MustSucceed(send(ctx, uuid.New().String()))
+		gomega.Expect(send(ctx, "other")).Error().
+			To(gomega.MatchError(idempotency.ErrMismatch))
+	})
 }

@@ -12,7 +12,7 @@ import {
   channel,
   control,
   DisconnectedError,
-  type framer,
+  framer,
   NotFoundError,
   SessionEndedError,
   status as cstatus,
@@ -20,17 +20,9 @@ import {
   TimeStamp,
   ValidationError,
 } from "@synnaxlabs/client";
-import { StreamClosed, Unreachable } from "@synnaxlabs/freighter";
+import { EOF, StreamClosed, Unreachable } from "@synnaxlabs/freighter";
 import type { theme } from "@synnaxlabs/lyra/theme";
-import {
-  array,
-  color,
-  type CrudeSeries,
-  type destructor,
-  errors,
-  id,
-  unique,
-} from "@synnaxlabs/x";
+import { array, color, type destructor, errors, id } from "@synnaxlabs/x";
 import * as z from "zod";
 
 import { aether } from "@/aether/aether";
@@ -110,6 +102,8 @@ export class Controller
   private readonly registry = new Map<AetherControllerTelem, null>();
   private readonly openWriter: OpenWriter;
   private writer?: framer.Writer;
+  /** Why the last writer ended with no release. Its status is already shown. */
+  private lostErr?: Error;
   private acquirePromise?: Promise<void>;
   /** Set while an acquisition the user asked for is in flight. The disabled bar does
    * not apply to it: taking control is what clears the bar. */
@@ -243,23 +237,49 @@ export class Controller
           description: "No symbols control any channels.",
         });
 
-      this.writer = await this.openWriter(client, {
+      // Each command arrives alone, so each channel has times of its own. The Core
+      // refuses a kind of time on a writer with no stored data channel.
+      const timeGroups = (await client.channels.retrieve(needsControlOf))
+        .filter((c) => !c.virtual)
+        .map((c) => [c.key]);
+      const writer = await this.openWriter(client, {
         channels: needsControlOf,
-        controlSubject: { key: this.key, name: this.state.name },
+        controlSubject: { key: this.key, name: this.state.name, person: true },
         authorities: this.state.authority,
-        autoIndex: true,
+        ...(timeGroups.length > 0 && { timeGroups, arrivalTimed: true }),
       });
+      this.writer = writer;
       // disabled can turn on while the writer opens. afterUpdate cannot catch that,
       // because the status is not acquired yet.
       if (!this.acquireExplicit && this.state.disabled)
         return await this.closeAndRelease();
       this.setState((p) => ({ ...p, status: "acquired" }));
+      writer.onEnd((err) => this.handleEnd(writer, err));
     } catch (err) {
       this.setState((p) => ({ ...p, status: "failed" }));
       addStatus(
         cstatus.fromException(err, { message: "Failed to acquire control", name }),
       );
     }
+  }
+
+  /** Drops a writer that ended with no release. The next command opens a new one. */
+  private handleEnd(writer: framer.Writer, err: Error): void {
+    if (this.writer !== writer) return;
+    this.writer = undefined;
+    this.setState((p) => ({ ...p, status: "failed" }));
+    // The Console already shows a lost connection and an ended session.
+    if (
+      Controller.isRetryable(err) ||
+      EOF.matches(err) ||
+      framer.WriterClosedError.matches(err) ||
+      SessionEndedError.matches(err)
+    )
+      return;
+    this.lostErr = err;
+    this.internal.addStatus(
+      cstatus.fromException(err, { message: "Lost control", name: this.state.name }),
+    );
   }
 
   private async doRelease(): Promise<void> {
@@ -306,6 +326,8 @@ export class Controller
     try {
       await fn();
     } catch (e) {
+      // The end of the writer showed this error, so a second status would repeat it.
+      if (e === this.lostErr) return;
       if (!Controller.isRetryable(e)) throw errors.fromUnknown(e);
       await this.closeWriter();
       await this.doAcquire();
@@ -313,26 +335,31 @@ export class Controller
     }
   }
 
+  /** Writes to the channels of the controller, as {@link framer.Writer.write} does. */
   async set(
-    frame: framer.CrudeFrame | Record<channel.Key | channel.Name, CrudeSeries>,
+    channelsOrData:
+      | channel.Params
+      | framer.CrudeFrame
+      | Record<channel.Key | channel.Name, framer.CrudeSamples>,
+    series?: framer.CrudeSamples | framer.CrudeSamples[],
   ): Promise<void> {
-    await this.withRetry(async () => await this.writer?.write(frame));
+    await this.withRetry(async () => await this.writer?.write(channelsOrData, series));
   }
 
   async setAuthority(channels: channel.Key[], value: control.Authority): Promise<void> {
     await this.withRetry(
       async () =>
-        await this.writer?.setAuthority(
-          Object.fromEntries(channels.map((k) => [k, value])),
-        ),
+        await this.writer?.setAuthority(new Map(channels.map((k) => [k, value]))),
     );
   }
 
   async releaseAuthority(keys: channel.Key[]): Promise<void> {
+    // With no writer, this controller holds no control, so a release opens none.
+    if (this.writer == null && this.acquirePromise == null) return;
     await this.withRetry(
       async () =>
         await this.writer?.setAuthority(
-          Object.fromEntries(keys.map((k) => [k, this.state.authority])),
+          new Map(keys.map((k) => [k, this.state.authority])),
         ),
     );
   }
@@ -371,9 +398,9 @@ export class Controller
   }
 }
 
-// controlKeys returns the keys that a write to channels needs control of: each channel
-// and its index. It throws NotFoundError for a channel that does not exist.
-const controlKeys = async (
+// existingKeys returns the keys of channels, each once. It throws NotFoundError for a
+// channel that does not exist.
+const existingKeys = async (
   client: Synnax,
   channels: channel.Key[],
 ): Promise<channel.Key[]> => {
@@ -381,9 +408,7 @@ const controlKeys = async (
   const found = new Set(chans.map(({ key }) => key));
   const missing = channels.find((key) => !found.has(key));
   if (missing != null) throw new NotFoundError(`Found no channel with key ${missing}`);
-  return unique.unique(
-    chans.flatMap((c) => (c.index === 0 ? [c.key] : [c.key, c.index])),
-  );
+  return Array.from(found);
 };
 
 export const setChannelValuePropsZ = z.object({
@@ -416,10 +441,7 @@ export class SetChannelValue
 
   async needsControlOf(client: Synnax): Promise<channel.Key[]> {
     if (this.props.channel === 0) return [];
-    const chan = await client.channels.retrieve(this.props.channel);
-    const keys = [chan.key];
-    if (chan.index !== 0) keys.push(chan.index);
-    return keys;
+    return [(await client.channels.retrieve(this.props.channel)).key];
   }
 
   set(...values: number[]): void {
@@ -428,7 +450,7 @@ export class SetChannelValue
       if (client == null) throw new DisconnectedError("No Core connected");
       if (this.props.channel === 0)
         throw new ValidationError("No command channel specified for actuator");
-      await this.controller.set({ [this.props.channel]: values });
+      await this.controller.set(this.props.channel, values);
     }, "Failed to command channel");
   }
 }
@@ -467,14 +489,14 @@ export class AcquireChannelControl
   }
 
   async needsControlOf(client: Synnax): Promise<channel.Key[]> {
-    return await controlKeys(client, this.props.channels);
+    return await existingKeys(client, this.props.channels);
   }
 
   set(acquire: boolean): void {
     this.runAsync(async () => {
       const { client } = this.controller.internal;
       if (client == null) return;
-      const keys = await controlKeys(client, this.props.channels);
+      const keys = await existingKeys(client, this.props.channels);
       if (!acquire) await this.controller.releaseAuthority(keys);
       else await this.controller.setAuthority(keys, this.props.authority);
     }, "Failed to set channel authority");

@@ -39,8 +39,7 @@ var (
 		Key:     "test_1",
 		Node:    "test_2",
 		Field:   "test_3",
-		Index:   channel.Key(5),
-		Channel: channel.Key(6),
+		Channel: channel.Key(5),
 	}
 	fullyPopulatedWrite = v0.Write{
 		Key:     "test_1",
@@ -118,7 +117,6 @@ var _ = Describe("Codec", func() {
 				Key:     "",
 				Node:    "",
 				Field:   "",
-				Index:   channel.Key(0),
 				Channel: channel.Key(0),
 			}),
 		)
@@ -187,19 +185,18 @@ var _ = Describe("Codec", func() {
 						Key:     "test_13",
 						Node:    "test_14",
 						Field:   "test_15",
-						Index:   channel.Key(17),
-						Channel: channel.Key(18),
+						Channel: channel.Key(17),
 					},
 				},
 				Writes: []v0.Write{
 					{
-						Key:     "test_19",
-						Node:    "test_20",
-						Channel: channel.Key(22),
+						Key:     "test_18",
+						Node:    "test_19",
+						Channel: channel.Key(21),
 					},
 				},
 				Unresolved: []v0.Unresolved{{Variant: v0.ReadUnresolved{Read: fullyPopulatedRead}}},
-				Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
+				Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"))),
 			}),
 			Entry("zero values", v0.Server{
 				Key:  uuid.Nil(),
@@ -409,19 +406,18 @@ func BenchmarkEncodeDecodeServer(b *testing.B) {
 				Key:     "test_13",
 				Node:    "test_14",
 				Field:   "test_15",
-				Index:   channel.Key(17),
-				Channel: channel.Key(18),
+				Channel: channel.Key(17),
 			},
 		},
 		Writes: []v0.Write{
 			{
-				Key:     "test_19",
-				Node:    "test_20",
-				Channel: channel.Key(22),
+				Key:     "test_18",
+				Node:    "test_19",
+				Channel: channel.Key(21),
 			},
 		},
 		Unresolved: []v0.Unresolved{{Variant: v0.ReadUnresolved{Read: fullyPopulatedRead}}},
-		Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
+		Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -610,7 +606,6 @@ func FuzzDecodeRead(f *testing.F) {
 			Key:     "",
 			Node:    "",
 			Field:   "",
-			Index:   channel.Key(0),
 			Channel: channel.Key(0),
 		}
 		w := orc.NewWriter(0)
@@ -751,19 +746,18 @@ func FuzzDecodeServer(f *testing.F) {
 					Key:     "test_13",
 					Node:    "test_14",
 					Field:   "test_15",
-					Index:   channel.Key(17),
-					Channel: channel.Key(18),
+					Channel: channel.Key(17),
 				},
 			},
 			Writes: []v0.Write{
 				{
-					Key:     "test_19",
-					Node:    "test_20",
-					Channel: channel.Key(22),
+					Key:     "test_18",
+					Node:    "test_19",
+					Channel: channel.Key(21),
 				},
 			},
 			Unresolved: []v0.Unresolved{{Variant: v0.ReadUnresolved{Read: fullyPopulatedRead}}},
-			Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
+			Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

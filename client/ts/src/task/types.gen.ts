@@ -27,7 +27,7 @@ export type StatusDetailsZodObject<Data extends z.ZodType = z.ZodNever> = z.ZodO
   running: z.ZodBoolean;
   cmd: z.ZodDefault<z.ZodString>;
   configHash: z.ZodDefault<z.ZodString>;
-  rack: z.ZodDefault<typeof rack.keyZ>;
+  rack: z.ZodOptional<typeof rack.keyZ>;
   data: [Data] extends [z.ZodNever] ? z.ZodOptional<z.ZodUnknown> : z.ZodOptional<Data>;
 }>;
 
@@ -43,14 +43,14 @@ export const statusDetailsZ: StatusDetailsZFunction = <Data extends z.ZodType>(
     running: z.boolean(),
     cmd: z.string().default(""),
     configHash: z.string().default(""),
-    rack: rack.keyZ.default(0),
+    rack: rack.keyZ.min(1).optional(),
     data: (data ?? z.unknown()).optional(),
   });
 export type StatusDetails<Data extends z.ZodType = z.ZodNever> = {
   running: boolean;
   cmd: string;
   configHash: string;
-  rack: rack.Key;
+  rack?: rack.Key;
 } & ([Data] extends [z.ZodNever] ? {} : { data?: z.infer<Data> });
 const keyedConfigZSchema = z.object({
   /** key is the unique identifier for the stored configuration record. */
@@ -198,7 +198,7 @@ export const startConfigZ: StartConfigZ = startConfigZSchema;
 export interface StartConfig extends z.infer<typeof startConfigZ> {}
 
 const scanConfigZSchema = keyedConfigZ.extend({
-  rate: z.number().gt(0).default(0.2),
+  rate: z.number().gt(0).max(1000000000).default(0.2),
   disabled: z.boolean().default(false),
 });
 type ScanConfigZSchema = typeof scanConfigZSchema;
@@ -215,6 +215,7 @@ export type Where = {
   name?: filter.String;
   type?: filter.String;
   rack?: filter.Set<typeof rack.keyZ>;
+  onRack?: boolean;
   internal?: filter.Bool;
   arcs?: string[];
   icds?: string[];
@@ -229,6 +230,8 @@ export const whereZ: z.ZodType<Where> = /* @__PURE__ */ filter.whereZ(
     type: filter.stringZ.optional(),
     /** rack selects by rack. */
     rack: filter.setZ(rack.keyZ).optional(),
+    /** onRack matches the tasks on a rack, or the drafts on no rack when false. */
+    onRack: z.boolean().optional(),
     /** internal selects by internal. */
     internal: filter.boolZ.optional(),
     /** arcs matches the tasks that run any of the Arcs with the given keys. */
@@ -297,7 +300,7 @@ export const payloadZ = <
 }: Partial<PayloadSchemas<Type, Config, StatusData>> = {}) =>
   z.object({
     key: keyZ.default(uuid.create),
-    rack: rack.keyZ.default(0),
+    rack: zod.nullToUndefined(rack.keyZ.min(1)),
     name: z.string().min(1, "Name is required"),
     type: type ?? z.string(),
     config: config ?? record.unknownZ().default(() => ({})),
@@ -307,7 +310,7 @@ export const payloadZ = <
   });
 export interface Payload<S extends PayloadSchemas = PayloadSchemas> {
   key: Key;
-  rack: rack.Key;
+  rack?: rack.Key;
   name: string;
   type: z.infer<S["type"]>;
   config: z.infer<S["config"]>;
@@ -340,7 +343,7 @@ export const retrieveRequestZ: RetrieveRequestZ = retrieveRequestZSchema;
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 export type New<S extends PayloadSchemas = PayloadSchemas> = optional.Optional<
   Omit<Payload<S>, "status">,
-  "key" | "rack" | "configHash" | "internal"
+  "key" | "configHash" | "internal"
 > & {
   status?: status.New<ReturnType<typeof statusDetailsZ>>;
 };
@@ -357,8 +360,8 @@ export const retrieveResponseZ: RetrieveResponseZ = retrieveResponseZSchema;
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 const readConfigZSchema = persistConfigZ.extend({
-  sampleRate: z.number().gt(0).default(10),
-  streamRate: z.number().min(0).default(5),
+  sampleRate: z.number().gt(0).max(1000000000).default(10),
+  streamRate: z.number().min(0).max(1000000000).default(5),
 });
 type ReadConfigZSchema = typeof readConfigZSchema;
 export interface ReadConfigZ extends ReadConfigZSchema {}

@@ -28,7 +28,7 @@ from pathlib import Path
 import synnax as sy
 from framework.target_filter import TargetFilter, split_csv
 from tests.driver.ni_task import retrieve_present_device
-from tests.hitl import ethercat, modbus_relay, ni_cdaq, ni_usb6000
+from tests.hitl import can, ethercat, modbus_relay, ni_cdaq, ni_usb6000
 from tests.hitl.crio_case import CRIO
 from tests.hitl.cx_case import CX
 from tests.hitl.labjack import T4_SERIAL, retrieve_labjack
@@ -142,6 +142,12 @@ def hardware(client: sy.Synnax) -> list[Hardware]:
                 "hitl/ethercat_perf",
             ),
             find=lambda t: _ethercat_bus(client, t),
+        ),
+        Hardware(
+            name="the embedded rack",
+            kind="CAN bus",
+            cases=("hitl/can", "hitl/can_perf"),
+            find=lambda t: can.find_adapters(client, timeout=t),
         ),
         Hardware(
             name=f"{modbus_relay.HOST}:{modbus_relay.PORT}",

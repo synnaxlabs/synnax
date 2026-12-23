@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/cesium/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -97,6 +98,11 @@ func (m *waitingModel) config(at int, keys ...cesium.ChannelKey) cesium.WriterCo
 		Clock:    m.idx,
 		Channels: keys,
 		Start:    telem.TimeStamp(m.seconds[at]) * telem.SecondTS,
+		Types: testutil.Types(
+			testutil.Channel{Key: m.idx, IsIndex: true, DataType: telem.TimestampT},
+			testutil.Channel{Key: m.keys[0], Index: m.idx, DataType: telem.Int64T},
+			testutil.Channel{Key: m.keys[1], Index: m.idx, DataType: telem.StringT},
+		),
 	}
 }
 
@@ -342,7 +348,6 @@ var _ = Describe("Check: the time of the samples that wait for a commit", func()
 				return openDBOnFS(
 					ctx,
 					fs,
-					cesium.WithPointerLog(),
 					cesium.WithLogFileSize(minLogFileSize),
 					cesium.WithFileSizeCap([]telem.Size{16, 48, 200}[sequence%3]),
 				)
@@ -355,12 +360,6 @@ var _ = Describe("Check: the time of the samples that wait for a commit", func()
 				idx:  GenerateChannelKey(),
 				keys: [2]cesium.ChannelKey{GenerateChannelKey(), GenerateChannelKey()},
 			}
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{Key: m.idx, IsIndex: true, DataType: telem.TimestampT},
-				cesium.Channel{Key: m.keys[0], Index: m.idx, DataType: telem.Int64T},
-				cesium.Channel{Key: m.keys[1], Index: m.idx, DataType: telem.StringT},
-			)).To(Succeed())
 			count := 0
 			for s := range 40 {
 				// After two parts of one stamp, a clock takes the gap between them as

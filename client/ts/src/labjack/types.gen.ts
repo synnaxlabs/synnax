@@ -223,7 +223,7 @@ export const READ_CHANNEL_SCHEMAS: {
 
 const writeConfigZSchema = task.persistConfigZ.extend({
   device: zod.nullToUndefined(labjackDevice.keyZ),
-  stateRate: z.number().gt(0).default(10),
+  stateRate: z.number().gt(0).max(1000000000).default(10),
   channels: writeChannelZ.array().default(() => []),
 });
 type WriteConfigZSchema = typeof writeConfigZSchema;
@@ -231,12 +231,25 @@ export interface WriteConfigZ extends WriteConfigZSchema {}
 export const writeConfigZ: WriteConfigZ = writeConfigZSchema;
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
 
-const readConfigZSchema = task.readConfigZ.extend({
-  device: zod.nullToUndefined(labjackDevice.keyZ),
-  channels: readChannelZ.array().default(() => []),
-  deviceScanBacklogWarnOnCount: zod.nullToUndefined(z.uint32().min(1)),
-  ljmScanBacklogWarnOnCount: zod.nullToUndefined(z.uint32().min(1)),
-});
+const readConfigZSchema = task.readConfigZ
+  .extend({
+    device: zod.nullToUndefined(labjackDevice.keyZ),
+    channels: readChannelZ.array().default(() => []),
+    deviceScanBacklogWarnOnCount: zod.nullToUndefined(z.uint32().min(1)),
+    ljmScanBacklogWarnOnCount: zod.nullToUndefined(z.uint32().min(1)),
+  })
+  .refine(
+    (v) =>
+      v.streamRate <= 0 ||
+      Math.floor(v.sampleRate / v.streamRate) *
+        Math.max(v.channels.filter((c) => !c.disabled).length, 1) <=
+        100000000,
+    {
+      path: ["sampleRate"],
+      error:
+        "must be at most 100,000,000 times the stream rate, divided by the number of channels that are not disabled, or by 1 when there are none",
+    },
+  );
 type ReadConfigZSchema = typeof readConfigZSchema;
 export interface ReadConfigZ extends ReadConfigZSchema {}
 export const readConfigZ: ReadConfigZ = readConfigZSchema;

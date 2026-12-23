@@ -564,7 +564,7 @@ describe("Range.ContextMenu", () => {
   });
 
   describe("download", () => {
-    it("should open the CSV dialog on the time range of every range", async () => {
+    it("should open the download dialog on the time range of every range", async () => {
       const at = (month: number) =>
         new TimeRange(
           new TimeStamp(new Date(2020, month, 5, 12)),
@@ -575,8 +575,8 @@ describe("Range.ContextMenu", () => {
         await createTestRange(client, { name: uniqueName("csv"), timeRange: at(2) }),
       ];
       await renderMenu(ranges);
-      fireEvent.click(screen.getByRole("menuitem", { name: "Download as CSV" }));
-      await screen.findByText("Download data for 2 ranges as CSV");
+      fireEvent.click(screen.getByRole("menuitem", { name: "Download data" }));
+      await screen.findByText("Download data for 2 ranges");
       expect(document.body.textContent).toMatch(/Mar 5, 2020.*Jul 5, 2020/);
     });
   });
@@ -599,7 +599,7 @@ describe("Range.ContextMenu", () => {
       await waitFor(async () => {
         const plot = await client.lineplots.retrieve(tab.resource.key);
         expect(plot.name).toEqual(`Compare ${a.name} and ${b.name}`);
-        expect(plot.axes.x1.timeMode).toEqual("relative");
+        expect(plot.axes.x1.kind).toEqual({ type: "time", mode: "relative" });
         expect(plot.ranges).toEqual([
           expect.objectContaining({ variant: "key", key: a.key }),
           expect.objectContaining({ variant: "key", key: b.key }),

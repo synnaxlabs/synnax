@@ -15,6 +15,7 @@ import {
   group,
   impact,
   isConnectionError,
+  PathError,
   PlanChangedError,
   resource,
   type Synnax as Client,
@@ -38,8 +39,8 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Synnax } from "@synnaxlabs/pluto";
-import { compare, type record } from "@synnaxlabs/x";
+import { Flux, Synnax } from "@synnaxlabs/pluto";
+import { compare, map, type record, strings } from "@synnaxlabs/x";
 import {
   type ReactElement,
   type ReactNode,
@@ -73,6 +74,13 @@ export interface DialogParams {
    * on Cancel.
    */
   beforeApply?: () => Promise<boolean>;
+  /**
+   * onRefused runs when a plan or the apply fails, with its error. When it returns
+   * true, the caller shows the error, such as at the field that holds a refused name,
+   * and the dialog closes as on Cancel, or does not open when its first plan failed. It
+   * does not run for a plan that changed.
+   */
+  onRefused?: (error: unknown) => boolean;
 }
 
 const ITEM_HEIGHT = Component.HEIGHTS.large;
@@ -155,7 +163,12 @@ interface ChangeSpec {
    * description says what the change does. empty is true for a plan with no entry, and
    * changes is true when the plan changes a record that it lists.
    */
-  description: (names: string[], empty: boolean, changes: boolean) => string;
+  description: (
+    names: string[],
+    empty: boolean,
+    changes: boolean,
+    change: Change,
+  ) => string;
   failure: (names: string[]) => string;
   denied: (names: string[]) => string;
   /**
@@ -262,6 +275,11 @@ const pathGroups = (
 
 const pathDescription = (text: string, changes: boolean): string =>
   changes ? `${text} ${CHANGES_BELOW}` : text;
+
+const renameDescription = (change: Change): string =>
+  change.type === "rename_channel" && change.dataType != null
+    ? `Renames the channel, and changes its data type to ${change.dataType.toString()}.`
+    : "Renames the channel.";
 
 export const IMPORT_TOO_LARGE = "The file is larger than the Core takes.";
 
@@ -389,7 +407,8 @@ const CHANGE_SPECS: Record<Change["type"], ChangeSpec> = {
     verb: "Rename",
     destructive: false,
     message: (names, to) => `Rename channel ${names[0]} to ${to}`,
-    description: (_, __, changes) => pathDescription("Renames the channel.", changes),
+    description: (_, __, changes, change) =>
+      pathDescription(renameDescription(change), changes),
     failure: () => "Failed to rename channel",
     denied: (names) => `Cannot rename channel ${names[0]}`,
     groups: (_, countOf) =>
@@ -678,16 +697,16 @@ const kindOf = (e: impact.Entry): PickKind => {
   return "stuck";
 };
 
-const deletable = (e: impact.Entry): boolean => e.choices.includes("delete");
-
 /** Returns the choices that the entries of each record of plan offer, by record. */
 const choicesOf = (plan: impact.Plan): Map<string, Set<impact.Effect>> => {
   const choices = new Map<string, Set<impact.Effect>>();
   for (const e of plan.entries) {
-    const key = recordKey(e);
-    const offered = choices.get(key) ?? new Set<impact.Effect>();
+    const offered = map.getOrInsert(
+      choices,
+      recordKey(e),
+      () => new Set<impact.Effect>(),
+    );
     for (const c of e.choices) offered.add(c);
-    choices.set(key, offered);
   }
   return choices;
 };
@@ -815,6 +834,14 @@ const reasonOf = (err: unknown, step: Step, spec: ChangeSpec): string => {
       spec.tooLarge ?? `This ${spec.noun} is larger than the Core takes in one request.`
     );
   if (err instanceof HTTPStatusError) return statusReasonOf(err);
+  if (PathError.matchExact(err)) {
+    // The path of a rename or a move is the position of a record, its name, or both.
+    // The text of any other path keeps it, since it can point into an imported file.
+    const path = err.path.join(".");
+    const { message } = err.error;
+    if (/^\d+$/.test(path)) return strings.capitalize(message);
+    if (/^(\d+\.)?name$/.test(path)) return Flux.refusalText("name", message);
+  }
   const { description } = Status.fromException(err, "");
   if (!isConnectionError(err)) return description;
   if (step === "apply" && unanswered(err))
@@ -935,31 +962,20 @@ const TASK_NOTES: Partial<Record<impact.Effect, string>> = {
 
 /** The short label of each note, which its record shows. */
 const NOTE_LABELS: Record<impact.Note, string> = {
-  unreadable_path: "Unreadable name",
   bare_rebind: "Bare name",
-  format_split: "In a format string",
+  format_split: "In a raw format string",
   unparsed: "Text has errors",
 };
 
-const NOTE_ORDER: impact.Note[] = [
-  "unreadable_path",
-  "format_split",
-  "bare_rebind",
-  "unparsed",
-];
+const NOTE_ORDER: impact.Note[] = ["format_split", "bare_rebind", "unparsed"];
 
 /** Returns what note means for its record, under a change named by noun. */
 const noteTextOf = (note: impact.Note, noun: string): string => {
   switch (note) {
-    case "unreadable_path":
-      return (
-        "Arc cannot read the new name where the text names the channel, so the text " +
-        "keeps the old name there and fails at its next compile."
-      );
     case "format_split":
       return (
-        `The ${noun} would split the format string that holds the name, so the text ` +
-        "keeps the old name and fails at its next compile."
+        "A raw format string cannot hold the new name, so the text keeps the old name " +
+        "there and fails at its next compile."
       );
     case "bare_rebind":
       return (
@@ -1319,7 +1335,9 @@ const Group = ({
   const { data, getItem } = List.useStaticData<string, record.Keyed<string>>({
     data: entries,
   });
-  const checkable = pickable ? entries.filter((e) => deletable(e.entry)) : [];
+  const checkable = pickable
+    ? entries.filter((e) => e.entry.choices.includes("delete"))
+    : [];
   const pickCount = checkable.length;
   const pickedCount = checkable.filter((e) => picks[e.key] === "delete").length;
   const scrolls = entries.length > DISPLAY_ITEMS;
@@ -1601,6 +1619,7 @@ const Dialog = ({
   names,
   to,
   beforeApply,
+  onRefused,
   close,
 }: Modals.ContentProps<DialogParams, impact.Plan>): ReactElement => {
   const client = Synnax.use();
@@ -1736,6 +1755,10 @@ const Dialog = ({
       setDone(applied);
       return;
     }
+    if (!(failure instanceof PlanChangedError) && onRefused?.(failure) === true) {
+      close();
+      return;
+    }
     setUnseen(false);
     if (!(failure instanceof PlanChangedError)) {
       setFooter({
@@ -1775,6 +1798,10 @@ const Dialog = ({
         failure = e;
       }
       if (signal.aborted) return;
+      if (next == null && onRefused?.(failure) === true) {
+        close();
+        return;
+      }
       // Only the first plan can apply with no dialog. A retry after it failed waits for
       // a press, since the dialog already shows.
       const first = firstPlan.current;
@@ -1867,7 +1894,9 @@ const Dialog = ({
         <Text.Text level="h3" weight={450} id={titleID}>
           {spec.message(named, toOf(change, destination))}
         </Text.Text>
-        <Text.Text weight={450}>{spec.description(named, empty, changes)}</Text.Text>
+        <Text.Text weight={450}>
+          {spec.description(named, empty, changes, change)}
+        </Text.Text>
         {listing && (
           <Status.Summary
             variant="loading"
@@ -1977,6 +2006,7 @@ const Dialog = ({
  * Opens a dialog that plans a change, shows every record that it touches, takes the
  * user's picks, and applies it. A change other than a channel delete applies with no
  * dialog when its first plan touches nothing. Resolves the applied plan once the change
- * applies, or null when the user cancels it or beforeApply resolves false.
+ * applies, or null when the user cancels it, beforeApply resolves false, or onRefused
+ * takes the error.
  */
 export const useDialog = Modals.createPrompt<impact.Plan, DialogParams>(Dialog);

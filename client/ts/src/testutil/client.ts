@@ -17,7 +17,10 @@ import { testCoreAddress } from "@/testutil/address";
 import { createSeverableProxy, type SeverableProxy } from "@/testutil/proxy";
 
 /** The root credentials of the test Core. */
-export const TEST_CREDENTIALS = { username: "synnax", password: "seldon" };
+export const TEST_CREDENTIALS = {
+  username: "synnax",
+  password: "synnax-test-password",
+};
 
 /**
  * @returns the params of a client that signs in to the test Core as root.

@@ -7,7 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color, id, math, TimeRange, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import {
+  color,
+  DataType,
+  id,
+  math,
+  TimeRange,
+  TimeSpan,
+  TimeStamp,
+  uuid,
+} from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { NotCachedError, NotFoundError, type Synnax, ValidationError } from "@/index";
@@ -20,6 +29,7 @@ import {
   expectDeleted,
   expectLive,
   holdResponses,
+  newStoredChannel,
   RECONCILE_RETRY,
   requestsTo,
   spyOnSend,
@@ -235,6 +245,156 @@ describe("range", () => {
       await client.ranges.rename(range.key, "My New One Second Range Renamed");
       const renamed = await client.ranges.retrieve(range.key);
       expect(renamed.name).toEqual("My New One Second Range Renamed");
+    });
+  });
+
+  describe("setters", () => {
+    const createRange = async (name: string) =>
+      await client.ranges.create({
+        name,
+        timeRange: TimeStamp.seconds(1).spanRange(TimeSpan.seconds(1)),
+      });
+    it("should set the end of a range", async () => {
+      const r = await createRange("set-end");
+      await client.ranges.setEnd(r.key, TimeStamp.seconds(9));
+      const stored = await createTestClient().ranges.retrieve(r.key);
+      expect(stored.timeRange).toEqual(
+        new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(9)),
+      );
+    });
+    it("should set the time range of a range", async () => {
+      const r = await createRange("set-time-range");
+      const timeRange = new TimeRange(TimeStamp.seconds(3), TimeStamp.seconds(4));
+      await client.ranges.setTimeRange(r.key, timeRange);
+      const stored = await createTestClient().ranges.retrieve(r.key);
+      expect(stored.timeRange).toEqual(timeRange);
+    });
+    it("should reject a time range that starts after it ends", async () => {
+      const r = await createRange("set-time-range-invalid");
+      const err = await client.ranges
+        .setTimeRange(r.key, { start: TimeStamp.seconds(5), end: TimeStamp.seconds(4) })
+        .catch((e: unknown) => e);
+      expect(ValidationError.matches(err)).toBe(true);
+      expect(err).toHaveProperty(
+        "message",
+        expect.stringContaining("time_range.start cannot be after time_range.end"),
+      );
+      expect((await createTestClient().ranges.retrieve(r.key)).timeRange).toEqual(
+        r.timeRange,
+      );
+    });
+    it("should reject an end before the start of the range", async () => {
+      const r = await createRange("set-end-invalid");
+      const err = await client.ranges.setEnd(r.key, 0).catch((e: unknown) => e);
+      expect(ValidationError.matches(err)).toBe(true);
+    });
+    it("should set a range to a fixed color, then clear it", async () => {
+      const r = await createRange("set-color");
+      await client.ranges.setColor(r.key, "#ff0000");
+      expect((await createTestClient().ranges.retrieve(r.key)).color).toEqual({
+        type: "fixed",
+        value: color.construct("#ff0000"),
+      });
+      await client.ranges.setColor(r.key, null);
+      expect((await createTestClient().ranges.retrieve(r.key)).color).toBeUndefined();
+    });
+    it("should set a range to a named color", async () => {
+      const r = await createRange("set-color-named");
+      const named = await client.colors.create({
+        name: `range-color-${id.create()}`,
+        light: "#00ff00",
+      });
+      await client.ranges.setColor(r.key, { type: "named", key: named.key });
+      expect((await createTestClient().ranges.retrieve(r.key)).color).toEqual({
+        type: "named",
+        key: named.key,
+      });
+    });
+    it("should nest a range in a parent, then make it top level", async () => {
+      const parent = await createRange("set-parent-parent");
+      const child = await createRange("set-parent-child");
+      await client.ranges.setParent(child.key, parent);
+      expect((await createTestClient().ranges.retrieve(child.key)).parent).toBe(
+        parent.key,
+      );
+      await client.ranges.setParent(child.key, null);
+      expect(
+        (await createTestClient().ranges.retrieve(child.key)).parent,
+      ).toBeUndefined();
+    });
+    it("should reject a range as its own parent", async () => {
+      const r = await createRange("set-parent-self");
+      const err = await client.ranges.setParent(r.key, r.key).catch((e: unknown) => e);
+      expect(ValidationError.matches(err)).toBe(true);
+    });
+    it("should reject a parent that is nested in the range", async () => {
+      const parent = await createRange("set-parent-cycle-parent");
+      const child = await parent.createChildRange({
+        name: "set-parent-cycle-child",
+        timeRange: TimeStamp.seconds(1).spanRange(TimeSpan.milliseconds(500)),
+      });
+      const err = await client.ranges
+        .setParent(parent.key, child)
+        .catch((e: unknown) => e);
+      expect(ValidationError.matches(err)).toBe(true);
+      expect(
+        (await createTestClient().ranges.retrieve(parent.key)).parent,
+      ).toBeUndefined();
+    });
+    it("should create a child range", async () => {
+      const parent = await createRange("child-parent");
+      const child = await parent.createChildRange({
+        name: "child",
+        timeRange: TimeStamp.seconds(1).spanRange(TimeSpan.milliseconds(500)),
+      });
+      expect(child.parent).toBe(parent.key);
+      const children = await createTestClient().ranges.retrieve({
+        parents: [parent.key],
+      });
+      expect(children.map(({ key }) => key)).toEqual([child.key]);
+    });
+  });
+
+  describe("write", () => {
+    it("should write data at the start of the range", async () => {
+      const data = await newStoredChannel(client, DataType.FLOAT32);
+      const start = TimeStamp.now();
+      const r = await client.ranges.create({
+        name: "write",
+        timeRange: start.spanRange(TimeSpan.seconds(10)),
+      });
+      await r.write({
+        time: [start, start.add(TimeSpan.seconds(1))],
+        [data.key]: new Float32Array([1, 2]),
+      });
+      const series = await r.read(data.key);
+      expect(Array.from(series)).toEqual([1, 2]);
+    });
+    it("should write one channel at the start of the range", async () => {
+      const data = await newStoredChannel(client, DataType.FLOAT32);
+      const start = TimeStamp.now();
+      const r = await client.ranges.create({
+        name: "write-one",
+        timeRange: start.spanRange(TimeSpan.seconds(10)),
+      });
+      const time = [start, start.add(TimeSpan.seconds(1))];
+      await r.write(data.key, new Float32Array([1, 2]), { time });
+      const series = await r.read(data.key);
+      expect(Array.from(series)).toEqual([1, 2]);
+    });
+    it("should write a list of channels at the start of the range", async () => {
+      const data = await newStoredChannel(client, DataType.FLOAT32);
+      const start = TimeStamp.now();
+      const r = await client.ranges.create({
+        name: "write-list",
+        timeRange: start.spanRange(TimeSpan.seconds(10)),
+      });
+      await r.write(
+        ["time", data.name],
+        [[start, start.add(TimeSpan.seconds(1))], new Float32Array([3, 4])],
+      );
+      const series = await r.read(data.key);
+      expect(Array.from(series)).toEqual([3, 4]);
     });
   });
 
@@ -458,6 +618,26 @@ describe("range", () => {
       });
       await rng.addLabel(label.key);
       expect(await rng.retrieveLabels()).toEqual([label]);
+    });
+
+    it("should keep labels in the order they were added", async () => {
+      const [first, second, third] = await client.labels.create(
+        ["First", "Second", "Third"].map((name) => ({
+          name,
+          color: { type: "fixed" as const, value: "#E774D0" },
+        })),
+      );
+      const rng = await client.ranges.create({
+        name: "Labeled in order",
+        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      });
+      await client.ranges.editLabels(rng.key, { added: [first.key] });
+      await client.ranges.editLabels(rng.key, { added: [second.key, third.key] });
+      const order = [first.key, second.key, third.key];
+      expect(expectLive(client.ranges.watch(rng.key).getCached()).labels).toEqual(
+        order,
+      );
+      expect((await createTestClient().ranges.retrieve(rng.key)).labels).toEqual(order);
     });
 
     it("should remove a label from the range", async () => {

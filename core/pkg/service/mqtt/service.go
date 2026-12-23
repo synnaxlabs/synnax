@@ -35,6 +35,7 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -228,7 +229,7 @@ func readServiceConfig(
 		HashReferences:   resolver.hash,
 		CheckReferences:  resolver.checkReferences,
 		DetachReferences: resolver.detachReferences,
-		HashedTables:     icd.HashedTables(),
+		HashedTables:     hashedTables(),
 		ResolveEntry:     resolver.resolve,
 		ValidateEntry:    (*ReadConfig).Validate,
 	}
@@ -253,7 +254,7 @@ func writeServiceConfig(
 		HashReferences:   resolver.hash,
 		CheckReferences:  resolver.checkReferences,
 		DetachReferences: resolver.detachReferences,
-		HashedTables:     icd.HashedTables(),
+		HashedTables:     hashedTables(),
 		ResolveEntry:     resolver.resolve,
 		ValidateEntry:    (*WriteConfig).Validate,
 	}
@@ -266,6 +267,7 @@ func scanServiceConfig(
 		DB:              cfg.DB,
 		Instrumentation: cfg.Instrumentation,
 		Type:            ScanTaskType,
+		Rates:           scanRates,
 		Ladder:          versions.ScanConfigLadder,
 		SetEntryKey:     (*ScanConfig).SetKey,
 		PatchEntry:      (*ScanConfig).Patch,
@@ -290,3 +292,11 @@ func edgeServiceConfig(
 		ValidateEntry:   (*EdgeConfig).Validate,
 	}
 }
+
+func scanRates(c *ScanConfig) []*telem.Rate {
+	return []*telem.Rate{&c.Rate}
+}
+
+// hashedTables returns the tables of the records that the hash of a config depends on:
+// those of its ICD messages, and the channels whose data types it binds.
+func hashedTables() []string { return append(icd.HashedTables(), "channel") }

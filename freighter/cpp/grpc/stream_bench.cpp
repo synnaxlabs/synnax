@@ -33,13 +33,10 @@ void close(freighter::Stream<Message, Message> &stream) {
     stream.close_send();
     while (!stream.receive().second) {}
 }
-}
 
-/// Sends a message and waits for the server to echo it, as a writer does for a lone
-/// frame.
-static void BM_StreamRoundTrip(benchmark::State &state) {
-    const freighter::grpc::testutil::Server server;
-    Client client(std::make_shared<freighter::grpc::Pool>(), server.target);
+/// @brief opens a stream on client, and times each message of state.range(0) bytes
+/// that it sends until the server echoes it.
+void round_trips(benchmark::State &state, Client &client) {
     const auto stream = open(client);
     Message msg;
     const std::string payload(state.range(0), 'x');
@@ -61,6 +58,15 @@ static void BM_StreamRoundTrip(benchmark::State &state) {
     }
     latency.report(state);
     close(*stream);
+}
+}
+
+/// Sends a message and waits for the server to echo it, as a writer does for a lone
+/// frame.
+static void BM_StreamRoundTrip(benchmark::State &state) {
+    const freighter::grpc::testutil::Server server;
+    Client client(std::make_shared<freighter::grpc::Pool>(), server.target);
+    round_trips(state, client);
 }
 BENCHMARK(BM_StreamRoundTrip)->Arg(64)->Arg(1600)->Arg(400000)->UseRealTime();
 
@@ -91,3 +97,50 @@ static void BM_StreamSend(benchmark::State &state) {
     reader.join();
 }
 BENCHMARK(BM_StreamSend)->Arg(64)->Arg(1600)->Arg(400000)->UseRealTime();
+
+namespace {
+const std::string CERT_PATH = "freighter/cpp/grpc/testutil/test_cert.pem";
+const std::string KEY_PATH = "freighter/cpp/grpc/testutil/test_key.pem";
+
+/// @brief a TLS 1.3 server that accepts only ML-KEM-1024, as a Core in a strict
+/// mode does.
+freighter::grpc::testutil::Server tls_server() {
+    return freighter::grpc::testutil::Server(
+        freighter::grpc::testutil::tls_credentials(
+            CERT_PATH,
+            KEY_PATH,
+            {GRPC_TLS_GROUP_MLKEM1024}
+        )
+    );
+}
+
+std::shared_ptr<freighter::grpc::Pool> tls_pool() {
+    auto [creds, err] = freighter::grpc::ssl_credentials(CERT_PATH);
+    if (err) throw std::runtime_error(err.message());
+    return std::make_shared<freighter::grpc::Pool>(creds);
+}
+}
+
+/// Opens a new TLS connection and stream, and closes them, as a Driver does when it
+/// connects to a Core.
+static void BM_TLSConnect(benchmark::State &state) {
+    const auto server = tls_server();
+    x::bench::Latency latency;
+    for (auto _: state) {
+        const auto start = std::chrono::steady_clock::now();
+        Client client(tls_pool(), server.target);
+        const auto stream = open(client);
+        close(*stream);
+        latency.record(std::chrono::steady_clock::now() - start);
+    }
+    latency.report(state);
+}
+BENCHMARK(BM_TLSConnect)->UseRealTime();
+
+/// Sends a message over TLS and waits for the server to echo it.
+static void BM_TLSStreamRoundTrip(benchmark::State &state) {
+    const auto server = tls_server();
+    Client client(tls_pool(), server.target);
+    round_trips(state, client);
+}
+BENCHMARK(BM_TLSStreamRoundTrip)->Arg(64)->Arg(1600)->Arg(400000)->UseRealTime();

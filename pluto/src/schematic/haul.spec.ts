@@ -35,7 +35,7 @@ describe("createHaulItem", () => {
     const data: Schematic.HaulItemData<"tank"> = {
       key: "n2",
       position: { x: 5, y: 7 },
-      config: { variant: "tank", label: { label: "T1" } },
+      config: { variant: "tank", label: { text: "T1" } },
     };
     expect(Schematic.createHaulItem(data).data).toEqual(data);
   });

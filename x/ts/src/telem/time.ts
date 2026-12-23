@@ -27,6 +27,7 @@ const SIMPLE_DAYS_IN_MONTH = 30;
 export type TimeSpanStringFormat = "full" | "semantic";
 
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const NANOSECONDS_RE = /^\s*[+-]?\d+\s*$/;
 const TIME_OF_DAY_RE = /^(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?\s*(am|pm)?$/i;
 const ISO_ZONE_RE = /^\d{4}-\d{2}-\d{2}[T ].*(Z|[+-]\d{2}:?\d{2})$/;
 // toPreciseString separates the fraction's digit groups with spaces.
@@ -79,7 +80,8 @@ const remainder = <T extends TimeStamp | TimeSpan>(
  *
  * @param value - nanoseconds since the Unix epoch, a Date, a `[year, month, day]`
  * {@link DateComponents} triple (midnight UTC, whatever the timeZone; add a TimeSpan
- * for finer resolution), or a string that {@link TimeStamp.parse} reads.
+ * for finer resolution), a string of digits in nanoseconds, or a string that
+ * {@link TimeStamp.parse} reads.
  * @param timeZone - "UTC" or "local", the zone of a string that names none. Ignored for
  * every other value.
  * @throws {Error} if the value is a string that {@link TimeStamp.parse} cannot read.
@@ -88,6 +90,7 @@ const remainder = <T extends TimeStamp | TimeSpan>(
  * @example ts = new TimeStamp([2021, 1, 1]) // 1/1/2021 midnight UTC
  * @example ts = new TimeStamp([2021, 1, 1]).add(TimeSpan.HOUR) // 1/1/2021 1am UTC
  * @example ts = new TimeStamp("2021-01-01T12:30:00Z") // 1/1/2021 12:30pm UTC
+ * @example ts = new TimeStamp("1609504200000000000") // 1/1/2021 12:30pm UTC
  */
 export class TimeStamp
   extends ValueExtension<bigint>
@@ -102,6 +105,8 @@ export class TimeStamp
     // Hot paths pass a bigint or a TimeStamp, so they skip the parsing checks.
     if (typeof value === "bigint") super(value);
     else if (value instanceof TimeStamp) super(value.valueOf());
+    else if (typeof value === "string" && NANOSECONDS_RE.test(value))
+      super(BigInt(value));
     else if (typeof value === "string") {
       const parsed = TimeStamp.parse(value, timeZone);
       if (parsed == null) throw new Error(`unable to parse "${value}" as a timestamp`);
@@ -668,7 +673,10 @@ export class TimeStamp
   static readonly z = z.union([
     z.instanceof(TimeStamp),
     z.object({ value: z.bigint() }).transform((v) => new TimeStamp(v.value)),
-    z.string().transform((n) => new TimeStamp(BigInt(n))),
+    z
+      .string()
+      .regex(NANOSECONDS_RE)
+      .transform((n) => new TimeStamp(BigInt(n))),
     z.number().transform((n) => new TimeStamp(n)),
     z.bigint().transform((n) => new TimeStamp(n)),
     z.date().transform((d) => new TimeStamp(d)),
@@ -995,7 +1003,10 @@ export class TimeSpan
   /** A zod schema for validating and transforming time spans */
   static readonly z = z.union([
     z.object({ value: z.bigint() }).transform((v) => new TimeSpan(v.value)),
-    z.string().transform((n) => new TimeSpan(BigInt(n))),
+    z
+      .string()
+      .regex(NANOSECONDS_RE)
+      .transform((n) => new TimeSpan(BigInt(n))),
     z.number().transform((n) => new TimeSpan(n)),
     z.bigint().transform((n) => new TimeSpan(n)),
     z.instanceof(TimeSpan),
@@ -1311,14 +1322,14 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
    */
   static readonly boundedZ = TimeRange.z
     .refine(({ isValid }) => isValid, {
-      message: "Time range start time must be before or equal to time range end time",
+      error: "Time range start time must be before or equal to time range end time",
     })
     .refine(({ end }) => end.valueOf() <= math.MAX_INT64, {
-      message:
+      error:
         "Time range end time must be less than or equal to the maximum value of an int64",
     })
     .refine(({ start }) => start.valueOf() >= math.MIN_INT64, {
-      message:
+      error:
         "Time range start time must be greater than or equal to the minimum value of an int64",
     });
 
@@ -1382,10 +1393,20 @@ export const numericTimeRangeZ = z.object({
  */
 export interface NumericTimeRange extends z.infer<typeof numericTimeRangeZ> {}
 
-// Go marshals telem int64s as decimal strings in JSON, so both forms decode.
-const wireInt64Z = z.union([z.number(), z.string().transform(Number)]);
-
-export const numericTimeSpanZ = wireInt64Z;
+/**
+ * Parses a number of nanoseconds, a decimal string, a bigint, or a TimeSpan into a
+ * number of nanoseconds. A span above 2^53 ns (about 104 days) rounds to the nearest
+ * number.
+ */
+export const numericTimeSpanZ = z.union([
+  z.number(),
+  // Go marshals telem int64s as decimal strings in JSON.
+  z.string().transform(Number),
+  z.bigint().transform(Number),
+  z.instanceof(TimeSpan).transform((ts) => ts.nanoseconds),
+  // structuredClone turns a TimeSpan into a plain {value: bigint}.
+  z.object({ value: z.bigint() }).transform((v) => Number(v.value)),
+]);
 
 /**
  * A time span backed by a number instead of a TimeSpan/BigInt. Involves a loss of
@@ -1393,10 +1414,18 @@ export const numericTimeSpanZ = wireInt64Z;
  */
 export type NumericTimeSpan = z.infer<typeof numericTimeSpanZ>;
 
-export const stringTimeStampZ = z.preprocess(
-  (v) => (typeof v === "number" || typeof v === "bigint" ? String(v) : v),
+/**
+ * Parses a decimal string, a number, a bigint, or a TimeStamp into a decimal string of
+ * nanoseconds since the Unix epoch.
+ */
+export const stringTimeStampZ = z.union([
   z.string(),
-);
+  z.number().transform(String),
+  z.bigint().transform(String),
+  z.instanceof(TimeStamp).transform((ts) => ts.valueOf().toString()),
+  // structuredClone turns a TimeStamp into a plain {value: bigint}.
+  z.object({ value: z.bigint() }).transform((v) => v.value.toString()),
+]);
 
 /**
  * A timestamp backed by a decimal string instead of a TimeStamp/BigInt. Keeps int64

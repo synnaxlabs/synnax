@@ -18,7 +18,7 @@ import { Menu } from "@/menu";
 import { Labels } from "@/menu/testutil";
 import { Select } from "@/select";
 import { Shortcut } from "@/shortcut";
-import { computed, renderThemed, resolve } from "@/styletest";
+import { computed, placed, renderThemed, resolve } from "@/styletest";
 
 const OPTIONS = ["alpha", "beta"];
 
@@ -107,7 +107,8 @@ const dialog = (name: string): HTMLElement =>
   page.getByRole("dialog", { name }).element() as HTMLElement;
 
 const shown = async (name: string): Promise<HTMLElement> => {
-  await expect.poll(() => computed(dialog(name), "opacity")).toBe("1");
+  await expect.element(page.getByRole("dialog", { name })).toBeInTheDocument();
+  await placed(dialog(name));
   return dialog(name);
 };
 

@@ -95,27 +95,24 @@ client.ranges.set_parent(my_range.key, None)
 
   <Fragment slot="typescript">
 
-Call `client.ranges.dispatch` with a `ranger.set` action for each field to change. You
-can change `timeRange`, `color`, and `parent`. Set `color` to `null` to clear it.
-
-`dispatch` applies only to a range that the client holds in its cache. It throws a
-`NotCachedError` and sends nothing when the range is not in the cache, so retrieve the
-range first:
+Call `client.ranges.setTimeRange` to change the start and end, or `client.ranges.setEnd`
+to change only the end. Call `client.ranges.setColor` and `client.ranges.setParent` to
+change the color and the parent. Pass `null` to clear the color or to make the range
+top-level:
 
 ```typescript
-import { ranger, TimeRange, TimeStamp } from "@synnaxlabs/client";
+import { TimeRange, TimeStamp } from "@synnaxlabs/client";
 
 const myRange = await client.ranges.retrieve("My Range");
-await client.ranges.dispatch(myRange.key, [
-  ranger.set({
-    path: ["timeRange"],
-    value: new TimeRange(
-      new TimeStamp("2023-02-12 13:00:00"),
-      new TimeStamp("2023-02-12 15:00:00"),
-    ),
-  }),
-  ranger.set({ path: ["color"], value: { type: "fixed", value: "#00FF00" } }),
-]);
+await client.ranges.setTimeRange(
+  myRange.key,
+  new TimeRange(
+    new TimeStamp("2023-02-12 13:00:00"),
+    new TimeStamp("2023-02-12 15:00:00"),
+  ),
+);
+await client.ranges.setColor(myRange.key, "#00FF00");
+await client.ranges.setParent(myRange.key, null);
 ```
 
   </Fragment>

@@ -30,6 +30,7 @@ from synnax.connection import (
     _versions_compatible,
 )
 from synnax.license import State as LicenseState
+from tests.user import log_in
 from x.telem import TimeSpan, Timestamp
 
 
@@ -193,6 +194,20 @@ class TestChecker:
         assert isinstance(checker.state.error, Unreachable)
         checker.stop()
 
+    def test_recovery_clears_error(self) -> None:
+        """Should clear the error of a failed check when a later check connects."""
+        checker = _checker(
+            _make_response(),
+            _make_response(),
+            errors=[Unreachable(target="localhost:9090"), None],
+        )
+        assert checker.state.status == "failed"
+        state = checker.check()
+        assert state.status == "connected"
+        assert state.error is None
+        assert checker.state.error is None
+        checker.stop()
+
     def test_clock_skew_exceeded(self) -> None:
         """Should detect clock skew when server time is far from local time."""
         far_future = Timestamp.now() + TimeSpan.HOUR
@@ -311,19 +326,13 @@ class TestChecker:
 
     def test_license_state_from_check(self) -> None:
         """Should carry the license state the Core reports."""
-        mock = MockUnaryClient(
-            responses=[_make_response(license="missing"), _make_response()]
-        )
-        checker = Checker(client=mock, poll_freq=TimeSpan.SECOND * 30)
+        checker = _checker(_make_response(license="missing"), _make_response())
         assert checker.state.license == "missing"
         checker.stop()
 
     def test_on_change_fires_on_license_transition(self) -> None:
         """Should fire onChange when only the license state changes."""
-        mock = MockUnaryClient(
-            responses=[_make_response(license="missing"), _make_response()]
-        )
-        checker = Checker(client=mock, poll_freq=TimeSpan.SECOND * 30)
+        checker = _checker(_make_response(license="missing"), _make_response())
         assert checker.state.status == "connected"
         changes: list[State] = []
         checker.on_change(lambda s: changes.append(s))
@@ -391,10 +400,8 @@ class TestClientShutdown:
         self, login_info: tuple[str, int, str, str]
     ) -> None:
         """Should stop the polling thread when an unclosed client is collected."""
-        host, port, username, password = login_info
-        client = sy.Synnax(
-            host=host, port=port, username=username, password=password, insecure=True
-        )
+        _, _, username, password = login_info
+        client = log_in(username, password)
         thread = client.connectivity._thread
         # Sub-clients refer back to the client, so building one must not pin it.
         assert client.channels is not None
@@ -407,10 +414,8 @@ class TestClientShutdown:
 
     def test_close_idempotent(self, login_info: tuple[str, int, str, str]) -> None:
         """Should tolerate repeated close calls."""
-        host, port, username, password = login_info
-        client = sy.Synnax(
-            host=host, port=port, username=username, password=password, insecure=True
-        )
+        _, _, username, password = login_info
+        client = log_in(username, password)
         client.close()
         client.close()
         assert not client.connectivity._thread.is_alive()

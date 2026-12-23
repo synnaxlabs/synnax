@@ -301,6 +301,21 @@ var _ = Describe("Create", func() {
 		},
 	)
 
+	It(
+		"Should replay a request that carries a map with integer keys",
+		func(ctx SpecContext) {
+			req := labelsRequest{
+				Labels: []label.Label{{Name: "a", Color: labelColor}},
+				Data:   map[string]any{"ports": map[uint16]string{2: "b", 1: "a"}},
+			}
+			first := MustSucceed(client.Send(ctx, server.Address(), req))
+			req.Labels = []label.Label{{Name: "a", Color: labelColor}}
+			second := MustSucceed(client.Send(ctx, server.Address(), req))
+			Expect(second.Labels).To(Equal(first.Labels))
+			Expect(creates).To(Equal(1))
+		},
+	)
+
 	DescribeTable(
 		"Should need retrieve on what a keyed request reads",
 		func(ctx SpecContext, set func(*labelsRequest, resource.ID)) {

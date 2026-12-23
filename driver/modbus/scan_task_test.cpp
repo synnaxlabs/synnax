@@ -47,6 +47,25 @@ std::shared_ptr<task::MockContext> scan_context() {
         ::driver::outbox::testutil::open({})
     );
 }
+
+/// @returns the one status of a connection test named key with args.
+synnax::task::Status
+test_connection(const std::string &key, const x::json::json &args) {
+    auto ctx = scan_context();
+    synnax::task::Task t;
+    t.key = x::uuid::create();
+    Scanner scanner(ctx, t, std::make_shared<device::Manager>());
+    synnax::task::Command cmd{
+        .task = t.key,
+        .type = TEST_CONNECTION_CMD_TYPE,
+        .key = key,
+        .args = args,
+    };
+    EXPECT_TRUE(scanner.exec(cmd, t, ctx));
+    EXPECT_EQ(ctx->statuses.size(), 1);
+    if (ctx->statuses.empty()) return {};
+    return ctx->statuses[0];
+}
 }
 
 /// @brief it should successfully test connection to Modbus device.
@@ -94,62 +113,35 @@ TEST(ScanTask, testConnection) {
 TEST(ScanTask, testServerConnection) {
     testutil::Slave slave(testutil::SlaveConfig{.port = 0});
     ASSERT_NIL(slave.start());
-    auto ctx = scan_context();
-    synnax::task::Task t;
-    t.key = x::uuid::create();
-    Scanner scanner(ctx, t, std::make_shared<device::Manager>());
     srv::RequestPolicy policy;
     policy.delay = x::telem::MILLISECOND * 300;
-    synnax::task::Command cmd{
-        .task = t.key,
-        .type = TEST_CONNECTION_CMD_TYPE,
-        .key = "typed",
-        .args = test_args({"127.0.0.1", slave.port()}, policy),
-    };
-
-    ASSERT_TRUE(scanner.exec(cmd, t, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(ctx->statuses[0].message, "Connected to device");
+    const auto status = test_connection(
+        "typed",
+        test_args({"127.0.0.1", slave.port()}, policy)
+    );
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(status.message, "Connected to device");
     EXPECT_EQ(slave.requests(MODBUS_FC_READ_HOLDING_REGISTERS), 1);
 }
 
 /// @brief it should reject a typed server connection that it cannot parse.
 TEST(ScanTask, testInvalidServerConnection) {
-    auto ctx = scan_context();
-    synnax::task::Task t;
-    t.key = x::uuid::create();
-    Scanner scanner(ctx, t, std::make_shared<device::Manager>());
-    synnax::task::Command cmd{
-        .task = t.key,
-        .type = TEST_CONNECTION_CMD_TYPE,
-        .key = "typed",
-        .args = {{"server_connection", {{"transport", "udp"}}}},
-    };
-
-    ASSERT_TRUE(scanner.exec(cmd, t, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(ctx->statuses[0].message, "Failed to parse test command");
+    const auto status = test_connection(
+        "typed",
+        {{"server_connection", {{"transport", "udp"}}}}
+    );
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to parse test command");
 }
 
 /// @brief it should reject a connection test that holds no server connection.
 TEST(ScanTask, testMissingServerConnection) {
-    auto ctx = scan_context();
-    synnax::task::Task t;
-    t.key = x::uuid::create();
-    Scanner scanner(ctx, t, std::make_shared<device::Manager>());
-    synnax::task::Command cmd{
-        .task = t.key,
-        .type = TEST_CONNECTION_CMD_TYPE,
-        .key = "missing",
-        .args = {{"connection", {{"host", "127.0.0.1"}, {"port", 502}}}},
-    };
-
-    ASSERT_TRUE(scanner.exec(cmd, t, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(ctx->statuses[0].message, "Failed to parse test command");
+    const auto status = test_connection(
+        "missing",
+        {{"connection", {{"host", "127.0.0.1"}, {"port", 502}}}}
+    );
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to parse test command");
 }
 
 /// @brief it should name its log prefix.
@@ -479,21 +471,12 @@ TEST(ScanTask, testConnectionFailsForSilentUnit) {
     slave_cfg.silent_units = {5};
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
-    auto ctx = scan_context();
-    synnax::task::Task t;
-    t.key = x::uuid::create();
-    Scanner scanner(ctx, t, std::make_shared<device::Manager>());
-    synnax::task::Command cmd{
-        .task = t.key,
-        .type = TEST_CONNECTION_CMD_TYPE,
-        .key = "test",
-        .args = test_args(local_connection(slave.port(), 5, 50)),
-    };
-
-    ASSERT_TRUE(scanner.exec(cmd, t, ctx));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(ctx->statuses[0].message, "Failed to connect to device");
-    EXPECT_EQ(ctx->statuses[0].description, modbus_strerror(ETIMEDOUT));
+    const auto status = test_connection(
+        "test",
+        test_args(local_connection(slave.port(), 5, 50))
+    );
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to connect to device");
+    EXPECT_EQ(status.description, modbus_strerror(ETIMEDOUT));
 }
 }
