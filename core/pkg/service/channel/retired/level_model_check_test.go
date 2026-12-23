@@ -602,18 +602,21 @@ func openLevelPair(
 	return p
 }
 
-// step executes one cycle of both programs. It reports false when calls that may
-// change the levels meet in it.
-func (p *levelPair) step(ctx context.Context, inputs map[channel.Key]float64) bool {
+// step executes one cycle of both programs. It reports whether a call acted in it, and
+// whether calls that may change the levels met.
+func (p *levelPair) step(
+	ctx context.Context,
+	inputs map[channel.Key]float64,
+) (acted, met bool) {
 	calls, later := p.old.step(ctx, inputs), p.converted.step(ctx, inputs)
 	for _, levels := range p.was {
 		if meet(calls, levels.clock) {
-			return false
+			return true, true
 		}
 		levels.apply(calls)
 	}
 	p.is.apply(later)
-	return true
+	return len(calls) > 0, false
 }
 
 // difference tells the first channel that has another level, or "".
@@ -628,31 +631,175 @@ func (p *levelPair) difference() string {
 	return ""
 }
 
-// compare executes both programs with the samples that inputs gives. It tells the first
-// difference, or "", and whether it ended because calls met.
+// levelDifference tells the first difference of the levels of two programs before any
+// call acted, and the first one after it.
+type levelDifference struct {
+	before, after string
+	// met is true when the programs ended because calls met.
+	met bool
+}
+
+func (d levelDifference) String() string { return cmp.Or(d.before, d.after) }
+
+// compare executes both programs with the samples that inputs gives.
 func (p *levelPair) compare(
 	ctx context.Context,
 	inputs func() map[channel.Key]float64,
 	cycles int,
-) (difference string, met bool) {
-	if d := p.difference(); d != "" {
-		return "at the open: " + d, false
+) (d levelDifference) {
+	if found := p.difference(); found != "" {
+		d.before = "at the open: " + found
 	}
-	var said []string
+	var (
+		said  []string
+		acted bool
+	)
 	for i := range cycles {
 		var in map[channel.Key]float64
 		if i > 0 {
 			in = inputs()
 		}
-		if !p.step(ctx, in) {
-			return "", true
+		calls, met := p.step(ctx, in)
+		if met {
+			d.met = true
+			return d
 		}
+		acted = acted || calls
 		said = append(said, fmt.Sprint(in))
-		if d := p.difference(); d != "" {
-			return "after " + strings.Join(said, ", ") + ": " + d, false
+		found := p.difference()
+		if found == "" {
+			continue
+		}
+		found = "after " + strings.Join(said, ", ") + ": " + found
+		if acted {
+			d.after = cmp.Or(d.after, found)
+		} else {
+			d.before = cmp.Or(d.before, found)
 		}
 	}
-	return "", false
+	return d
+}
+
+// levelCount is what the upgrade did to random programs.
+type levelCount struct {
+	// exact programs keep each level, and need no status.
+	exact int
+	// stopped programs do not compile, warned ones have another level, and needless
+	// ones keep each level. All of them have a status.
+	stopped, warned, needless []levelFault
+	// warnedAfter counts the warned programs with another level after a call.
+	warnedAfter int
+	// silent programs have another level, or do not compile, with no status.
+	silent []levelFault
+	// met counts the orders of samples that ended because calls met.
+	met int
+}
+
+// wrongLimit tells the first limit whose level is not the one that before opened its
+// data channel with on v0.62, or "".
+func wrongLimit(
+	ctx context.Context,
+	c levelCluster,
+	before string,
+	limits []retired.Limit,
+) string {
+	GinkgoHelper()
+	p := openLevelProgram(ctx, before, c.before)
+	for _, l := range limits {
+		// The site of a limit with no level is a call.
+		if l.Level < 0 {
+			continue
+		}
+		for _, clock := range c.clocks {
+			levels := openLevels(p, clock)
+			if _, held := levels.data[l.User.Key]; !held {
+				continue
+			}
+			if was := levels.of(l.User.Key); was != l.Level {
+				return fmt.Sprintf(
+					"a limit says %d for channel %d, which had %d",
+					l.Level,
+					l.User.Key,
+					was,
+				)
+			}
+		}
+	}
+	return ""
+}
+
+// add converts before and compares its levels in orders of samples.
+func (n *levelCount) add(
+	ctx context.Context,
+	m levelMaker,
+	before string,
+	orders, cycles int,
+) {
+	GinkgoHelper()
+	var (
+		c = levelCluster{
+			before: levelNamesBefore,
+			after:  levelNames,
+			clocks: []levelClock{{key: daqTime, users: m.users}, ventClock},
+		}
+		res   = convertLevels(ctx, before, c)
+		fault = levelFault{
+			before: before,
+			after:  res.Program.Sources[0].Text,
+			note:   fmt.Sprintf("%d users", len(m.users)),
+		}
+		stopped = len(res.Stops) > 0
+		limited = len(res.Limits) > 0
+	)
+	silent := func(note string) {
+		fault.note += ", " + note
+		n.silent = append(n.silent, fault)
+	}
+	// Each level that the upgrade cannot keep comes from a call.
+	if (stopped || limited) && !strings.Contains(before, "set_authority") {
+		silent("a stop or a limit with no call")
+		return
+	}
+	root := symtestutil.NewRoot(c.after)
+	_, err := arc.CompileText(ctx, arc.Text{Raw: fault.after}, root)
+	switch {
+	case err != nil && !stopped:
+		silent("does not compile and has no stop: " + err.Error())
+		return
+	case err == nil && stopped:
+		silent("has a stop and compiles")
+		return
+	case stopped:
+		n.stopped = append(n.stopped, fault)
+		return
+	}
+	if note := wrongLimit(ctx, c, before, res.Limits); note != "" {
+		silent(note)
+		return
+	}
+	var all levelDifference
+	for range orders {
+		d := openLevelPair(ctx, c, before, fault.after).compare(ctx, m.inputs, cycles)
+		all.before = cmp.Or(all.before, d.before)
+		all.after = cmp.Or(all.after, d.after)
+		if d.met {
+			n.met++
+		}
+	}
+	fault.note += ", " + all.String()
+	switch {
+	case all.String() == "" && limited:
+		n.needless = append(n.needless, fault)
+	case all.String() == "":
+		n.exact++
+	case !limited:
+		n.silent = append(n.silent, fault)
+	default:
+		n.warned = append(n.warned, fault)
+		if all.after != "" {
+			n.warnedAfter++
+		}
+	}
 }
 
 // levelFault is a program whose levels the upgrade changes.
@@ -781,68 +928,32 @@ var _ = Describe("Check: the levels of a program before and after the upgrade", 
 	for sequence := range uint64(sequences) {
 		entries = append(entries, Entry(fmt.Sprintf("sequence %d", sequence), sequence))
 	}
-	// Two results may differ: a program with calls that the upgrade stops, and one
-	// where
-	// calls for the time and for its data meet in one cycle by different triggers.
+	// A level may differ with no status only when calls for the time and for its data
+	// meet
+	// in one cycle by different triggers.
 	DescribeTable("Should keep the level of each data channel",
 		func(ctx SpecContext, sequence uint64) {
 			const programs, orders, cycles = 250, 6, 8
-			var (
-				faults, stops []levelFault
-				kept, met     int
-			)
+			var n levelCount
 			for i := range uint64(programs) {
 				m := levelMaker{Rand: rand.New(rand.NewPCG(sequence, i))}
 				m.users = levelUsers[:1+m.IntN(len(levelUsers))]
-				before := m.program()
-				c := levelCluster{
-					before: levelNamesBefore,
-					after:  levelNames,
-					clocks: []levelClock{{key: daqTime, users: m.users}, ventClock},
-				}
-				res := convertLevels(ctx, before, c)
-				after := res.Program.Sources[0].Text
-				if len(res.Stops) > 0 {
-					stop := levelFault{
-						before: before, note: fmt.Sprintf("%d users", len(m.users)),
-					}
-					stops = append(stops, stop)
-					// Each level that the upgrade cannot keep comes from a call.
-					if !strings.Contains(before, "set_authority") {
-						stop.after, stop.note = after, stop.note+", stopped with no call"
-						faults = append(faults, stop)
-					}
-					continue
-				}
-				kept++
-				for range orders {
-					note, ended := openLevelPair(ctx, c, before, after).compare(
-						ctx, m.inputs, cycles,
-					)
-					if ended {
-						met++
-					}
-					if note != "" {
-						faults = append(faults, levelFault{
-							before: before, after: after,
-							note: fmt.Sprintf("%d users, %s", len(m.users), note),
-						})
-						break
-					}
-				}
+				n.add(ctx, m, m.program(), orders, cycles)
 			}
 			AddReportEntry("the programs", fmt.Sprintf(
-				"%d converted, %d stopped, %d orders where calls met\n%s",
-				kept, len(stops), met, shortest(stops, 8),
+				"COUNT exact %d stopped %d warned-before %d warned-after %d "+
+					"needless %d silent %d met %d\n"+
+					"STOPPED\n%sWARNED\n%sNEEDLESS\n%sEND",
+				n.exact, len(n.stopped), len(n.warned)-n.warnedAfter, n.warnedAfter,
+				len(n.needless), len(n.silent), n.met,
+				shortest(n.stopped, 4), shortest(n.warned, 4), shortest(n.needless, 4),
 			))
-			Expect(kept).To(BeNumerically(">", programs/4))
-			if len(faults) > 0 {
+			Expect(n.exact).To(BeNumerically(">", programs/4))
+			if len(n.silent) > 0 {
 				Fail(fmt.Sprintf(
-					"%d programs have other levels or stop with no call, beside %d converted "+
-						"ones, the shortest are\n%s",
-					len(faults),
-					kept,
-					shortest(faults, 8),
+					"%d programs have other levels with no status, the shortest are\n%s",
+					len(n.silent),
+					shortest(n.silent, 8),
 				))
 			}
 		},

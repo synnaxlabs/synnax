@@ -423,6 +423,7 @@ var _ = Describe("Check: the levels of the programs that v0.62.1 shipped", func(
 				setters  set.Set[string]
 			)
 			Expect(res.Stops).To(BeEmpty())
+			Expect(res.Limits).To(BeEmpty())
 			inputs := func() map[channel.Key]float64 {
 				in := make(map[channel.Key]float64)
 				for _, key := range reads {
@@ -440,9 +441,9 @@ var _ = Describe("Check: the levels of the programs that v0.62.1 shipped", func(
 			}
 			for range orders {
 				p := openLevelPair(ctx, c, shipped.text, after)
-				difference, met := p.compare(ctx, inputs, cycles)
-				Expect(difference).To(BeEmpty(), after)
-				Expect(met).To(BeFalse())
+				d := p.compare(ctx, inputs, cycles)
+				Expect(d.String()).To(BeEmpty(), after)
+				Expect(d.met).To(BeFalse())
 				acted.Add(p.old.acted.Slice()...)
 				setters = p.old.setters
 			}
