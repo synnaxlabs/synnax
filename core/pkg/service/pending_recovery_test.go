@@ -38,6 +38,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -348,8 +349,9 @@ var _ = Describe("Start on storage that cannot add to its log", func() {
 		) (err error) {
 			stamps := telem.NewSeriesSecondsTSV(100)
 			w, err := l.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Keys:  channel.Keys{key},
-				Start: 100 * telem.SecondTS,
+				Keys:           channel.Keys{key},
+				Start:          100 * telem.SecondTS,
+				ControlSubject: control.Subject{Name: "person"},
 			})
 			if err != nil {
 				return err
