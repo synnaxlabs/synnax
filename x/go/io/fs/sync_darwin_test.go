@@ -12,6 +12,7 @@ package fs_test
 import (
 	"os"
 	"runtime/metrics"
+	"strconv"
 	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -25,9 +26,9 @@ var _ = Describe("Sync on macOS", func() {
 	// and only then can it give the processor to another goroutine.
 	It("Should give its processor back while the disk syncs", func() {
 		fs := MustSucceed(xfs.Default.Sub(GinkgoT().TempDir()))
-		var files []xfs.File
-		for _, name := range []string{"a", "b", "c", "d", "e", "f", "g", "h"} {
-			files = append(files, MustOpen(fs.Open(name, os.O_CREATE|os.O_RDWR)))
+		files := make([]xfs.File, 8)
+		for i := range files {
+			files[i] = MustOpen(fs.Open(strconv.Itoa(i), os.O_CREATE|os.O_RDWR))
 		}
 		stop := make(chan struct{})
 		var wg sync.WaitGroup
