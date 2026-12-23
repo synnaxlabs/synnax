@@ -358,17 +358,17 @@ class Writer:
             6. A dictionary of channel ids to a single
             numeric value. Synnax will convert this into a series for you.
 
-        In each format, "time" holds the time of the samples. It goes to the index
-        channel of each channel in the write, except an index channel that the write
-        holds. When the writer opened on a channel named "time", "time" is that
-        channel.
+        In each format, "time" holds the time of the samples. It is the time of each
+        channel in the write: that of its time group, or else that of its index
+        channel, except an index channel that the write holds. When the writer opened
+        on a channel named "time", "time" is that channel.
 
         There are a few important rules to keep in mind when writing data to a Synnax
         cluster:
 
-            1. An index channel and each of its data channels have the same number of
-            samples, and each channel of the writer that shares the index is in the
-            write.
+            1. The channels that share their times have the same number of samples.
+            A write holds all or none of the channels of an index channel, and all or
+            none of the channels of a time group.
             2. The writer writes an index channel before or together with its data
             channels, unless arrival_timed is on. Then no write holds an index channel.
             3. The values of an index channel increase monotonically.
