@@ -366,12 +366,21 @@ export class WriteAdapter {
     });
   }
 
+  // The Core takes a series under the key of a clock as the time of the write, so only
+  // expandTime may add one.
+  private checkKeys(cols: Column[]): void {
+    for (const col of cols)
+      if (col !== TIME && !this.byKey.has(col)) throw notInWriterError(col);
+  }
+
   /**
    * @returns a frame of cols and series, with the time of the write under each clock of
    * its channels.
+   * @throws {ValidationError} if a column is no channel of the writer.
    * @throws {ValidationError} if the time is the time of no channel.
    */
   private expandTime(cols: Column[], series: Series[]): Frame {
+    this.checkKeys(cols);
     if (!cols.includes(TIME)) return new Frame(cols, series);
     const keys: channel.Key[] = [];
     const data: Series[] = [];
@@ -381,7 +390,6 @@ export class WriteAdapter {
         times.push(series[i]);
         return;
       }
-      if (!this.byKey.has(col)) throw notInWriterError(col);
       keys.push(col);
       data.push(series[i]);
     });
@@ -501,7 +509,10 @@ export class WriteAdapter {
     if (columnsOrData instanceof Frame || columnsOrData instanceof Map) {
       const fr = new Frame(columnsOrData);
       if (columnsOrData instanceof Frame) this.checkFrameKeys(fr);
-      if (fr.columns.every((col) => typeof col === "number")) return fr;
+      if (fr.columns.every((col) => typeof col === "number")) {
+        this.checkKeys(fr.columns);
+        return fr;
+      }
       const cols = await Promise.all(
         fr.columns.map(async (col): Promise<Column> => {
           if (typeof col === "number" || col === TIME) return col;
