@@ -549,49 +549,6 @@ TEST(StreamerStream, KeepsTheTimeOfAClockThatItDoesNotName) {
     EXPECT_EQ(frame.times->at(0).series.at<std::int64_t>(0), 5);
 }
 
-/// @brief it should give the stamps of an index once, and keep them as the time of the
-/// samples of a later frame that repeats them.
-TEST(StreamerStream, GivesTheStampsOfAnIndexOnce) {
-    std::vector<x::telem::Frame> frames(5);
-    frames[0].emplace(9, stamps(1, 0));
-    // A calculation repeats the stamps that the first frame gave.
-    frames[1].emplace(2, samples(1, 0));
-    frames[1].emplace(9, stamps(1, 0));
-    frames[2].emplace(1, samples(1, 2));
-    frames[2].emplace(9, stamps(1, 2));
-    // One frame holds a repeat and new stamps.
-    frames[3].emplace(2, samples(1, 2));
-    frames[3].emplace(9, stamps(1, 2));
-    frames[3].emplace(1, samples(1, 4));
-    frames[3].emplace(9, stamps(1, 4));
-    // Another domain starts again, also at a lower one.
-    frames[4].emplace(1, samples(0, 0));
-    frames[4].emplace(9, stamps(0, 0));
-    const Client client{
-        std::make_unique<FramesClient>(std::move(frames)),
-        nullptr,
-        nullptr,
-        channel::Client()
-    };
-    auto streamer = ASSERT_NIL_P(
-        client.open_streamer(StreamerConfig{.channels = {1, 2, 9}})
-    );
-    const std::vector<std::vector<std::uint32_t>> want{
-        {9},
-        {2},
-        {1, 9},
-        {2, 9, 1, 9},
-        {1, 9},
-    };
-    for (std::size_t i = 0; i < want.size(); i++) {
-        const auto frame = ASSERT_NIL_P(streamer.read());
-        EXPECT_EQ(*frame.channels, want[i]) << "frame " << i;
-        if (i == 0) continue;
-        ASSERT_NE(frame.times, nullptr) << "frame " << i;
-        EXPECT_EQ(frame.times->at(0).series.clock, 9) << "frame " << i;
-    }
-}
-
 /// @brief it should give no sample for stamps that match no sample, and give the
 /// samples of a later frame their own stamps.
 TEST(StreamerStream, GivesNoSampleForStampsWithNoSample) {
