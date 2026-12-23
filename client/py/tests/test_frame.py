@@ -2540,8 +2540,14 @@ class TestWriteTime:
         with pytest.raises(ValueError, match="'index' has missing values"):
             adapter.adapt(df)
 
-    def test_open_names_time(self) -> None:
-        """Should refuse an open list that names "time", and look up nothing."""
+    @pytest.mark.parametrize(
+        ("channels", "groups"), [(["time", 3], None), ([3], [["time", 3]])]
+    )
+    def test_open_names_time(
+        self, channels: list[int | str], groups: list[list[int | str]] | None
+    ) -> None:
+        """Should refuse an open list or a time group that names "time", and look up
+        nothing."""
         with pytest.raises(
             sy.ValidationError,
             match=r'^"time" is not a channel\. Writes take time under "time", and '
@@ -2549,7 +2555,7 @@ class TestWriteTime:
             r'named "time", use its key\.$',
         ):
             WriteFrameAdapter(retriever=Retriever(client=MockUnaryClient())).update(
-                ["time", 3]
+                channels, time_groups=groups
             )
 
     def test_open_on_the_key_of_a_channel_named_time(self) -> None:

@@ -181,6 +181,8 @@ class Client:
         stamps of a writer always increase.
         :param time_of: A stored channel whose stamps the samples take, in order, from
         start. Use it to add data to times that are already stored.
+        :raises ValidationError: If channels or time_groups names "time", which holds
+        the time of a write. Open the writer on the key of a channel named "time".
         """
         if channels is None:
             raise ValidationError("open_writer requires channels")

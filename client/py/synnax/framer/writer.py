@@ -365,7 +365,7 @@ class Writer:
         cluster:
 
             1. The time and each channel of a write have the same number of samples.
-            2. The times of a channel never go back within one writer.
+            2. Each time of a channel is after the one before it in the same writer.
 
         :raises ValidationError: If "time" is the time of no channel in the write.
         :raises: If the writer has accumulated an error. Once write throws,

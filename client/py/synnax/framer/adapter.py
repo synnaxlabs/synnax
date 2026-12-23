@@ -345,9 +345,9 @@ class WriteFrameAdapter:
         arrival_timed: bool = False,
     ) -> None:
         lookups = channel.lookups(channels)
-        if TIME in lookups:
-            raise _time_channel_error()
         groups = [channel.lookups(g) for g in time_groups or []]
+        if TIME in chain(lookups, *groups):
+            raise _time_channel_error()
         sources = [] if time_of is None else channel.lookups(time_of)
         refs = list(dict.fromkeys(chain(lookups, *groups, sources)))
         by_ref = dict(zip(refs, self.retriever.look_up(refs), strict=True))

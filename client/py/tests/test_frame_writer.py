@@ -147,7 +147,7 @@ class TestWriteTime:
         assert list(idx_b.read(sy.TimeRange.MAX)) == stamps
 
     def test_one_call(self, stored_channel: sy.Channel, client: sy.Synnax) -> None:
-        """Should store the time of a one-call write that names no index channel."""
+        """Should store the time of a one-call write."""
         data = stored_channel
         stamps = seconds_linspace(1, count=3)
         client.write(stamps[0], {"time": stamps, data.key: [1.0, 2.0, 3.0]})
@@ -411,7 +411,7 @@ class TestWriter:
     def test_write_without_start(
         self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
-        """Should start the index at its first timestamp when the writer has no start"""
+        """Should start the data at its first time when the writer has no start"""
         data_ch = stored_channel
         with client.open_writer(channels=stored_channel) as w:
             w.write(
@@ -545,7 +545,7 @@ class TestWriter:
     def test_arrival_timed_refuses_given_times(
         self, stored_channel: sy.Channel, client: sy.Synnax
     ) -> None:
-        """Should refuse a write that holds the index channel and store nothing."""
+        """Should refuse a write that holds time, and store nothing."""
         data_ch = stored_channel
         with pytest.raises(sy.ValidationError, match="takes its time on arrival"):
             with client.open_writer(channels=data_ch.key, arrival_timed=True) as w:
