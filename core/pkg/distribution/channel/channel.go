@@ -155,18 +155,3 @@ func (c Channel) String() string {
 	}
 	return fmt.Sprintf("<%d>", c.Key())
 }
-
-// StampedIndexes returns the index of each stored data channel in channels that has
-// one, keyed by the data channel. Free and virtual channels are left out. A writer of
-// channels that auto indexes stamps these indexes, and adds each one that it does not
-// write to its keys.
-func StampedIndexes(channels []Channel) map[Key]Key {
-	indexes := make(map[Key]Key, len(channels))
-	for _, ch := range channels {
-		if ch.Key().Free() || ch.Virtual || ch.IsIndex || ch.Index() == 0 {
-			continue
-		}
-		indexes[ch.Key()] = ch.Index()
-	}
-	return indexes
-}

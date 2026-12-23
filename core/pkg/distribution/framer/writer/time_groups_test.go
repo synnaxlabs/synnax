@@ -1061,19 +1061,8 @@ var _ = Describe("Time groups", func() {
 
 		It("Should return one clock per group, in the order of the groups", func() {
 			cfg := writer.Config{TimeGroups: []channel.Keys{{b}, {a}}}
-			indexOf := map[channel.Key]channel.Key{a: i1, b: i2}
-			Expect(cfg.GroupClocks(func(k channel.Key) channel.Key {
-				return indexOf[k]
-			})).To(Equal(channel.Keys{i2, i1}))
-		})
-
-		It("Should return the clock of a set for each of its groups", func() {
-			c, d := channel.Key(GenerateChannelKey()), channel.Key(GenerateChannelKey())
-			cfg := writer.Config{TimeGroups: []channel.Keys{{b}, {a, c}, {d}}}
-			indexOf := map[channel.Key]channel.Key{a: i1, b: i2, c: i2, d: i1}
-			Expect(cfg.GroupClocks(func(k channel.Key) channel.Key {
-				return indexOf[k]
-			})).To(Equal(channel.Keys{i2, i2, i2}))
+			Expect(cfg.GroupClocks(writer.PickedClocks{a: 7, b: 9})).
+				To(Equal(channel.Keys{9, 7}))
 		})
 	})
 })

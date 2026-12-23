@@ -69,8 +69,8 @@ type session struct {
 	// lacks reports whether the session lacks control of a channel. Cesium calls it
 	// under the channel's claim lock.
 	lacks func(cesium.ChannelKey) bool
-	// autoIndex is nil when the writer neither stamps its indexes nor declares time.
-	autoIndex *indexStamper
+	// stamper is nil when the writer holds no stored channel.
+	stamper *timeStamper
 	// timeOf is the time_of source of the writer, or zero.
 	timeOf channel.Key
 	// autoCommit is true when the session commits after each write.
@@ -100,7 +100,7 @@ type session struct {
 	group        uint32
 	// subject is the key of the control subject of the session.
 	subject string
-	// commands holds the times of the last commands on each indexed data channel of the
+	// commands holds the times of the last commands on each stored channel of the
 	// session. It is nil when the session does not stream.
 	commands map[cesium.ChannelKey]*commandTimes
 	// pieces holds what the running write stored, one per Cesium call. It is empty when
@@ -121,7 +121,7 @@ func (s *Service) newSession(
 	ws []*clockWriter,
 	shared *cesium.Writer,
 	cfg Config,
-	autoIndex *indexStamper,
+	stamper *timeStamper,
 	g *gates,
 	leased leasedChannels,
 	releaseStored func(),
@@ -147,7 +147,7 @@ func (s *Service) newSession(
 		releaseStored:   releaseStored,
 		onDropped:       s.cfg.ErrorHandler,
 		lacks:           g.lacks,
-		autoIndex:       autoIndex,
+		stamper:         stamper,
 		timeOf:          cfg.TimeOf,
 		writes:          s.cfg.Writes,
 		relayStopped:    s.cfg.RelayStopped,
@@ -267,11 +267,7 @@ func (s *session) exec(
 		s.controls.notify(transfers)
 		return 0, true, nil
 	case CommandEndDomain:
-		indexes := req.Config.Keys
-		if s.autoIndex != nil {
-			indexes = s.autoIndex.sets(indexes)
-		}
-		if authorized, err = s.endDomain(ctx, indexes); err != nil {
+		if authorized, err = s.endDomain(ctx, req.Config.Keys); err != nil {
 			return 0, false, err
 		}
 		if err = s.maybeSync(ctx); err != nil {
@@ -305,8 +301,8 @@ func (s *session) write(
 	fr, leased := s.split(fr)
 	leased, leasedRefused := s.gates.exclude(leased)
 	st := fr.ToStorage()
-	if s.autoIndex != nil {
-		if st, err = s.autoIndex.stamp(st); err != nil {
+	if s.stamper != nil {
+		if st, err = s.stamper.stamp(st); err != nil {
 			return false, err
 		}
 	}

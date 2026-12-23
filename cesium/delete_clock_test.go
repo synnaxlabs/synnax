@@ -60,7 +60,7 @@ var _ = Describe("The end of a clock with no channel", func() {
 		idx, d1, d2 = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
 		start(ctx)
 	})
-	// open opens a writer of one group of keys with no index, from the second at.
+	// open opens a writer of one group of keys, from the second at.
 	open := func(
 		ctx SpecContext,
 		at telem.TimeStamp,
