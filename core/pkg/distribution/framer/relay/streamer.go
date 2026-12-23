@@ -164,6 +164,7 @@ func (s *streamer) accepts(r Response) (Response, bool) {
 		return r, false
 	}
 	ks := s.retainOwed()
+	r.accepted = ks
 	r.owed = s.owed.settle(r.Frame, nil)
 	s.owed.owe(r.ahead, ks.keys, ks.untimed)
 	if len(r.owed) > 0 {
@@ -363,10 +364,15 @@ func (s *streamer) forward(
 			}
 			received++
 			// A frame buffered before a key update can hold channels the streamer no
-			// longer wants.
-			keys := s.keys.Load()
-			kept := dropRepeats(&r, keys.keys, keys.untimed)
-			filtered := kept.KeepTimed(keys.keys, keys.untimed, r.owed)
+			// longer wants, and samples of an added channel whose clocks it was not
+			// owed when it accepted the frame.
+			ks := s.keys.Load()
+			keys := ks.keys
+			if r.accepted != ks {
+				keys = keys.Difference(keys.Difference(r.accepted.keys))
+			}
+			kept := dropRepeats(&r, keys, ks.untimed)
+			filtered := kept.KeepTimed(keys, ks.untimed, r.owed)
 			if filtered.Empty() {
 				continue
 			}
