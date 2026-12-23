@@ -10,7 +10,9 @@
 package channel_test
 
 import (
+	"fmt"
 	"strconv"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -18,6 +20,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
+	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -196,6 +199,108 @@ var _ = Describe("Purge", func() {
 			))
 			Expect(node.Storage.TS.Keys()).To(Equal(stored))
 		})
+
+	Describe("With two indexes in one large part of the records", func() {
+		const timed = 450
+		var (
+			ts           *cesium.DB
+			first, other channel.Key
+			// low and high are the channels of other and of first, in rising order, so
+			// each channel of other goes before each channel of first.
+			low, high []channel.Key
+		)
+		old := func(key, index channel.Key) oldlayout.Key {
+			data := telem.NewSeriesSecondsTSV(1, 2)
+			if key != index {
+				data = telem.NewSeriesV[int64](1, 2)
+			}
+			return oldlayout.Key{
+				Channel: oldlayout.Channel{
+					Key:      cesium.ChannelKey(key),
+					Index:    cesium.ChannelKey(index),
+					IsIndex:  key == index,
+					DataType: data.DataType,
+					Version:  3,
+				},
+				Counter: 1,
+				Files:   map[uint16][]byte{1: data.Data},
+				Pointers: []oldlayout.Pointer{{
+					TimeRange: telem.SecondTS.Range(2*telem.SecondTS + 1),
+					File:      1,
+					Size:      uint32(len(data.Data)),
+				}},
+			}
+		}
+		BeforeEach(func(ctx SpecContext) {
+			first, other = key(5000), key(5001)
+			low, high = nil, nil
+			root := []oldlayout.Key{old(first, first), old(other, other)}
+			for i := range distchannel.LocalKey(timed) {
+				low, high = append(low, key(2000+i)), append(high, key(3000+i))
+				root = append(root, old(key(2000+i), other), old(key(3000+i), first))
+			}
+			fs := xfs.NewMem()
+			Expect(oldlayout.Write(fs, root...)).To(Succeed())
+			ts = MustOpenContext(cesium.Open(
+				ctx,
+				"",
+				cesium.WithFS(fs),
+				cesium.WithPartSize(telem.Byte),
+			))
+			StartRun(ts.Run)
+			// The conversion leaves records above the part size, which move to a part.
+			// A part above this length does not tell the clock of a key without a read
+			// of its records.
+			Eventually(func(g Gomega) {
+				var length int64
+				for _, info := range MustSucceed(fs.List("")) {
+					if strings.HasSuffix(info.Name(), ".part") {
+						length = max(length, info.Size())
+					}
+				}
+				g.Expect(length).To(BeNumerically(">", 70_000))
+			}).Should(Succeed())
+		})
+
+		It("Should remove an index with all of its channels", func(ctx SpecContext) {
+			Expect(channel.Purge(ctx, node.DB, ts, append(high, first))).To(BeEmpty())
+			stored := MustSucceed(ts.Keys())
+			Expect(stored).ToNot(ContainElement(liveKey(first)))
+			Expect(stored).To(ContainElement(liveKey(other)))
+		})
+
+		It("Should name a channel of the index that it refuses to purge", func(
+			ctx SpecContext,
+		) {
+			Expect(channel.Purge(ctx, node.DB, ts, []channel.Key{first})).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(fmt.Sprintf(
+						"channel %d is the index of channel %d, which keeps its data",
+						first,
+						high[0],
+					))),
+				))
+		})
+
+		It("Should list the data of an index when another one times a channel with a "+
+			"record", func(ctx SpecContext) {
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return gorp.WrapWriter[channel.Key, *channel.Channel](tx).Set(
+					ctx,
+					&channel.Channel{
+						Name:        "recorded",
+						Leaseholder: low[0].Lease(),
+						LocalKey:    low[0].LocalKey(),
+						DataType:    telem.Int64T,
+					},
+				)
+			})).To(Succeed())
+			kept := MustSucceed(channel.KeptData(ctx, node.DB, ts))
+			Expect(kept).To(ContainElement(HaveField("Key", uint32(first))))
+			Expect(kept).ToNot(ContainElement(HaveField("Key", uint32(other))))
+		})
+	})
 
 	DescribeTable("Should refuse a purge and remove nothing", func(
 		ctx SpecContext,
