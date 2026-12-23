@@ -11,6 +11,8 @@
 #include <array>
 #include <charconv>
 #include <cstring>
+#include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -137,13 +139,6 @@ std::string check(const Header &header) {
                        " in two time groups";
     }
     return "";
-}
-
-Types types_of(const Header &header) {
-    Types types;
-    for (std::size_t i = 0; i < header.channels.size(); i++)
-        types.emplace(header.channels[i], header.data_types[i]);
-    return types;
 }
 
 std::pair<std::string, x::errors::Error> encode_header(const Header &header) {
@@ -784,6 +779,13 @@ void each_time(const x::telem::Frame &fr, const Visit &visit) {
 }
 }
 
+std::unordered_map<std::uint32_t, x::telem::DataType> types_of(const Header &header) {
+    Types types;
+    for (std::size_t i = 0; i < header.channels.size(); i++)
+        types.emplace(header.channels[i], header.data_types[i]);
+    return types;
+}
+
 std::optional<x::telem::Timestamp> first_timestamp(const x::telem::Frame &fr) {
     std::optional<x::telem::Timestamp> first;
     each_time(fr, [&](const x::telem::Series &series) {
@@ -885,6 +887,53 @@ group_channel(const x::telem::Frame &fr, const std::uint32_t group) {
         if (!variable) variable = i;
     }
     return variable;
+}
+
+std::vector<ChannelTime> frame_times(const x::telem::Frame &fr) {
+    std::vector<ChannelTime> out;
+    if (fr.times == nullptr || fr.groups == nullptr) return out;
+    std::unordered_map<std::uint32_t, x::telem::Timestamp> times;
+    for (const auto &t: *fr.times)
+        if (!t.series.empty())
+            times.emplace(t.group, x::telem::Timestamp(t.series.at<std::int64_t>(0)));
+    out.reserve(fr.size());
+    for (std::size_t i = 0; i < fr.size(); i++)
+        if (const auto it = times.find(fr.groups->at(i)); it != times.end())
+            out.push_back({.channel = fr.channels->at(i), .time = it->second});
+    return out;
+}
+
+std::pair<std::vector<bool>, x::errors::Error> held_frames(
+    const std::vector<std::vector<ChannelTime>> &frames,
+    const std::function<std::pair<std::vector<x::telem::Timestamp>, x::errors::Error>(
+        std::uint32_t channel,
+        x::telem::TimeRange bounds
+    )> &read
+) {
+    std::map<std::uint32_t, x::telem::TimeRange> bounds;
+    for (const auto &times: frames)
+        for (const auto &[channel, t]: times) {
+            const x::telem::TimeRange span{t, t + x::telem::TimeSpan(1)};
+            const auto [it, added] = bounds.try_emplace(channel, span);
+            if (added) continue;
+            it->second.start = std::min(it->second.start, span.start);
+            it->second.end = std::max(it->second.end, span.end);
+        }
+    std::map<std::uint32_t, std::vector<x::telem::Timestamp>> stored;
+    for (const auto &[channel, range]: bounds) {
+        auto [found, err] = read(channel, range);
+        if (err) return {{}, err};
+        stored[channel] = std::move(found);
+    }
+    std::vector<bool> held;
+    held.reserve(frames.size());
+    for (const auto &times: frames)
+        held.push_back(
+            !times.empty() && std::ranges::all_of(times, [&](const ChannelTime &t) {
+                return std::ranges::binary_search(stored.at(t.channel), t.time);
+            })
+        );
+    return {std::move(held), x::errors::NIL};
 }
 
 std::pair<std::uint64_t, x::errors::Error>
