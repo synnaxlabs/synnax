@@ -931,7 +931,7 @@ func (l *live) serve(ctx context.Context, s *streamer) (*streamer, error) {
 // open. The streamer stops when ctx ends.
 func (l *live) open(ctx context.Context) (*streamer, error) {
 	e := l.engine
-	keys := make(channel.Keys, 0)
+	keys := make(channel.Keys, 0, len(e.flows))
 	for _, f := range e.flows {
 		keys = append(keys, channel.KeysFromChannels(f.channels)...)
 	}

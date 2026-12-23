@@ -116,6 +116,7 @@ import (
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -2336,18 +2337,16 @@ func openSecretsFolder(dir string) (fs.FS, error) {
 	return os.DirFS(dir), nil
 }
 
-// generateRootPassword returns a random password when no password holds username, and
-// an empty password when one does.
+// generateRootPassword returns a random password when no password holds username in
+// any letter case, and an empty password when one does.
 func generateRootPassword(
 	ctx context.Context,
 	db *gorp.DB,
 	passwords *password.Service,
 	username string,
 ) (string, error) {
-	exists, err := passwords.NewRetrieve().
-		Where(password.MatchUsernames(username)).
-		Exists(ctx, db)
-	if err != nil || exists {
+	_, err := passwords.Find(ctx, db, username)
+	if !errors.Is(err, query.ErrNotFound) {
 		return "", err
 	}
 	// 26 base32 characters (A-Z, 2-7) hold 130 random bits.

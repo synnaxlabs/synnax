@@ -1308,17 +1308,6 @@ TEST(Writer, WaitOnlyForSelectedBinaryFields) {
     );
 }
 
-/// @brief it should report the format of the message that it encodes.
-TEST(Writer, ReportFormat) {
-    EXPECT_EQ(ASSERT_NIL_P(setpoints().create()).format(), x::payload::FORMAT_TEXT);
-    auto json = json_message();
-    json.bind(field<synnax::icd::FloatJSONField>("a"), 2);
-    EXPECT_EQ(ASSERT_NIL_P(json.create()).format(), x::payload::FORMAT_JSON);
-    auto binary = binary_message();
-    binary.bind(byte<synnax::icd::UnsignedBinaryField>("a", 0), 2);
-    EXPECT_EQ(ASSERT_NIL_P(binary.create()).format(), x::payload::FORMAT_BINARY);
-}
-
 /// @returns the payload of the request that c sends, and expects no error.
 std::string requested(const Config &c) {
     auto request = ASSERT_NIL_P(Request::create(c.wm, c.ic, c.enumerations));

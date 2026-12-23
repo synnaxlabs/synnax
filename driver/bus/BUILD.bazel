@@ -164,6 +164,33 @@ cc_test(
 )
 
 cc_library(
+    name = "requests",
+    srcs = ["requests.cpp"],
+    hdrs = ["requests.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":poller",
+        "//client/cpp/bus",
+        "//client/cpp/icd",
+    ],
+)
+
+cc_test(
+    name = "requests_test",
+    size = "small",
+    srcs = ["requests_test.cpp"],
+    deps = [
+        ":poller",
+        ":requests",
+        "//client/cpp/bus",
+        "//client/cpp/icd",
+        "//x/cpp/telem",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "receiver",
     srcs = ["receiver.cpp"],
     hdrs = ["receiver.h"],
@@ -171,6 +198,7 @@ cc_library(
     deps = [
         ":frame",
         ":poller",
+        ":requests",
         "//client/cpp/bus",
         "//client/cpp/channel",
         "//client/cpp/icd",

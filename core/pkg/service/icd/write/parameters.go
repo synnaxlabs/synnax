@@ -31,13 +31,6 @@ func parametersOf(msg icd.Message) map[icd.FieldKey]icd.HTTPParameter {
 	return params
 }
 
-// parameterNouns names each location of a parameter in an error.
-var parameterNouns = map[icd.HTTPParameterLocation]string{
-	icd.HTTPParameterLocationHeader: "header",
-	icd.HTTPParameterLocationQuery:  "query parameter",
-	icd.HTTPParameterLocationPath:   "path parameter",
-}
-
 // checkParameters passes to report each error of the HTTP request of w, a write of msg.
 // When w is not an HTTP write, a binding of a parameter is an error. When it is, msg
 // must have an HTTP request whose path holds no query, fragment, or whitespace, and
@@ -85,7 +78,7 @@ func refuseParameters(
 			[]string{"bindings", strconv.Itoa(j), "field"},
 			validate.Errorf(
 				"%s %s of message %s takes a value only in an HTTP task",
-				parameterNouns[p.Location], p.Name, msg.Name,
+				icd.ParameterNoun(p.Location), p.Name, msg.Name,
 			),
 		); err != nil {
 			return err
@@ -173,7 +166,7 @@ func checkValues(
 // checkValue returns the error of b, one of count bindings of p, and the segment of
 // the binding that the error is at, or an empty segment for the binding itself.
 func checkValue(p icd.HTTPParameter, b icd.WriteBinding, count int) (string, error) {
-	noun := parameterNouns[p.Location]
+	noun := icd.ParameterNoun(p.Location)
 	v, isValue := b.Variant.(icd.ValueWriteBinding)
 	if !isValue {
 		return "", validate.Errorf("%s %s takes a value, not a channel", noun, p.Name)
@@ -207,7 +200,7 @@ func checkDefaults(msg icd.Message, valued set.Set[icd.FieldKey], report report)
 			at = []string{"bindings", p.Key.String()}
 			err = validate.Errorf(
 				"message %s: %s %s needs a value or a default",
-				msg.Name, parameterNouns[p.Location], p.Name,
+				msg.Name, icd.ParameterNoun(p.Location), p.Name,
 			)
 		} else if err = checkParameterValue(p, *p.Default); err != nil {
 			err = errors.Wrapf(err, "message %s: default", msg.Name)
@@ -229,7 +222,7 @@ func checkParameterValue(p icd.HTTPParameter, value string) error {
 	if value == "" && p.Location != icd.HTTPParameterLocationQuery {
 		return validate.Errorf(
 			"%s %s needs a value that is not empty",
-			parameterNouns[p.Location], p.Name,
+			icd.ParameterNoun(p.Location), p.Name,
 		)
 	}
 	switch p.Location {

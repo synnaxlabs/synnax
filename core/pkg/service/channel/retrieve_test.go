@@ -160,8 +160,7 @@ var _ = Describe("Retrieve", Ordered, func() {
 			}
 			stored := channel.Channel{
 				Name:     UniqueChannelName(),
-				DataType: telem.TimestampT,
-				IsIndex:  true,
+				DataType: telem.Float64T,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				w := svc.NewWriter(tx)

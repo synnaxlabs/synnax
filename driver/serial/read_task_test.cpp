@@ -113,7 +113,7 @@ TEST_F(SerialReadTask, DecodesFramedMessageIntoFrame) {
     this->peer_write("T,12.5\n");
     ASSERT_EVENTUALLY_GE(this->writes->writes->size(), 1);
     const auto after = x::telem::Timestamp::now();
-    ASSERT_EQ(this->writes->config.channels, (std::vector<synnax::channel::Key>{2, 1}));
+    ASSERT_EQ(this->writes->config.channels, std::vector<synnax::channel::Key>{2});
     const auto &fr = this->writes->writes->at(0);
     ASSERT_EQ(fr.at<double>(2, 0), 12.5);
     ASSERT_NE(fr.times, nullptr);

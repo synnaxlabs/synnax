@@ -26,38 +26,17 @@ namespace driver::arc { namespace {
 /// channel of the Core has it.
 constexpr synnax::channel::Key UNREAD_KEY = 1U << 30;
 
-/// @brief a calculator for a chain of depth calculated channels over one int64 base
-/// channel, each one the one before it plus one.
-struct Chain {
-    synnax::channel::Key base = 0;
-    synnax::channel::Key last = 0;
-    Calculator calculator;
-};
+/// @brief throws when err is not nil.
+void must(const x::errors::Error &err) {
+    if (err) throw std::runtime_error(err.message());
+}
 
-Chain create_chain(const std::int64_t depth) {
-    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    const auto must = [](const x::errors::Error &err) {
-        if (err) throw std::runtime_error(err.message());
-    };
-    auto [base, base_err] = client->channels.create(
-        make_unique_channel_name("bench_base"),
-        x::telem::INT64_T,
-        true
-    );
-    must(base_err);
-    std::string prev = base.name;
-    synnax::channel::Key last = base.key;
-    for (std::int64_t i = 0; i < depth; i++) {
-        auto [ch, ch_err] = create_calculated_channel(
-            *client,
-            make_unique_channel_name("bench_calc"),
-            "return " + prev + " + 1"
-        );
-        must(ch_err);
-        prev = ch.name;
-        last = ch.key;
-    }
-    auto [calculations, calculations_err] = client->arcs.calculations({last});
+/// @returns a calculator for the calculated channel with the given key.
+Calculator load_calculator(
+    const std::shared_ptr<synnax::Synnax> &client,
+    const synnax::channel::Key key
+) {
+    auto [calculations, calculations_err] = client->arcs.calculations({key});
     must(calculations_err);
     const ::arc::runtime::Config cfg{
         .retrieve_channels = [client](const std::vector<::arc::types::ChannelKey> &keys)
@@ -79,7 +58,38 @@ Chain create_chain(const std::int64_t depth) {
         {.on_error = ::arc::runtime::scheduler::noop_handler}
     );
     must(load_err);
-    return {base.key, last, std::move(calculator)};
+    return std::move(calculator);
+}
+
+/// @brief a calculator for a chain of depth calculated channels over one int64 base
+/// channel, each one the one before it plus one.
+struct Chain {
+    synnax::channel::Key base = 0;
+    synnax::channel::Key last = 0;
+    Calculator calculator;
+};
+
+Chain create_chain(const std::int64_t depth) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto [base, base_err] = client->channels.create(
+        make_unique_channel_name("bench_base"),
+        x::telem::INT64_T,
+        true
+    );
+    must(base_err);
+    std::string prev = base.name;
+    synnax::channel::Key last = base.key;
+    for (std::int64_t i = 0; i < depth; i++) {
+        auto [ch, ch_err] = create_calculated_channel(
+            *client,
+            make_unique_channel_name("bench_calc"),
+            "return " + prev + " + 1"
+        );
+        must(ch_err);
+        prev = ch.name;
+        last = ch.key;
+    }
+    return {base.key, last, load_calculator(client, last)};
 }
 
 /// @brief computes a chain of range(1) calculations on a frame of range(0) samples of
@@ -139,9 +149,6 @@ struct Joined {
 
 Joined create_joined() {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    const auto must = [](const x::errors::Error &err) {
-        if (err) throw std::runtime_error(err.message());
-    };
     const auto stored = [&](const std::string &name) {
         auto [ch, err] = client->channels.create(
             make_unique_channel_name(name),
@@ -159,29 +166,7 @@ Joined create_joined() {
         "return " + a.name + " + " + b.name
     );
     must(sum_err);
-    auto [calculations, calculations_err] = client->arcs.calculations({sum.key});
-    must(calculations_err);
-    const ::arc::runtime::Config cfg{
-        .retrieve_channels = [client](const std::vector<::arc::types::ChannelKey> &keys)
-            -> std::pair<
-                std::vector<::arc::runtime::state::ChannelDigest>,
-                x::errors::Error> {
-            auto [channels, err] = client->channels.retrieve(keys);
-            if (err) return {{}, err};
-            std::vector<::arc::runtime::state::ChannelDigest> digests;
-            for (const auto &c: channels)
-                digests.push_back(digest_of(c));
-            return {digests, x::errors::NIL};
-        },
-        .report = [](const std::string &, const std::string &) {},
-    };
-    auto [calculator, load_err] = Calculator::load(
-        calculations.calculations,
-        cfg,
-        {.on_error = ::arc::runtime::scheduler::noop_handler}
-    );
-    must(load_err);
-    return {a.key, b.key, sum.key, std::move(calculator)};
+    return {a.key, b.key, sum.key, load_calculator(client, sum.key)};
 }
 
 /// @brief computes the sum of two channels on two clocks, which a join pairs by sample

@@ -279,7 +279,7 @@ var _ = Describe("Service", func() {
 		reading, command      icd.Message
 		levelField, unitField icd.BinaryField
 		valveField            icd.BinaryField
-		idx, level, valve     channel.Key
+		level, valve          channel.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
 		chs = channels{}
@@ -315,7 +315,7 @@ var _ = Describe("Service", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return icdSvc.NewWriter(tx).Create(ctx, &ic)
 		})).To(Succeed())
-		idx = chs.add(telem.TimestampT, 0)
+		idx := chs.add(telem.TimestampT, 0)
 		level = chs.add(telem.Float64T, idx)
 		valve = chs.add(telem.Uint8T, idx)
 	})
@@ -705,14 +705,12 @@ var _ = Describe("Service", func() {
 				)))
 		})
 
-		It("Should refuse two entries that write one index channel", func(
-			ctx SpecContext,
-		) {
+		It("Should refuse two entries that write one channel", func(ctx SpecContext) {
 			other := entry()
 			other["messages"] = []any{map[string]any{
-				"message": reading.Key,
+				"message": command.Key,
 				"bindings": []any{map[string]any{
-					"field": levelField.Base().Key, "channel": valve,
+					"field": valveField.Base().Key, "channel": level,
 				}},
 			}}
 			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "Pump", msgpack.EncodedJSON{
@@ -720,9 +718,9 @@ var _ = Describe("Service", func() {
 			})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(fmt.Sprintf(
-					"entries.1.messages.0: channel %d is also written by "+
-						"entries.0.messages.0",
-					idx,
+					"entries.1.messages.0.bindings.0.channel: channel %d is also written "+
+						"by entries.0.messages.0.bindings.0.channel",
+					level,
 				)),
 			))
 		})

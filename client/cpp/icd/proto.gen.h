@@ -650,8 +650,16 @@ BinaryBaseField::from_proto(const ::service::icd::pb::BinaryBaseField &pb) {
     cpp.units = pb.units();
     if (pb.has_min()) cpp.min = pb.min();
     if (pb.has_max()) cpp.max = pb.max();
-    cpp.start_bit = pb.start_bit();
-    cpp.bit_length = pb.bit_length();
+    {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.start_bit());
+        if (err) return {{}, err};
+        cpp.start_bit = v;
+    }
+    {
+        auto [v, err] = x::pb::narrow<std::uint8_t>(pb.bit_length());
+        if (err) return {{}, err};
+        cpp.bit_length = v;
+    }
     {
         auto [v, err] = byte_order_from_pb(pb.byte_order());
         if (err) return {{}, err};
@@ -1394,7 +1402,11 @@ BinaryPayload::to_proto() const {
 inline std::pair<BinaryPayload, x::errors::Error>
 BinaryPayload::from_proto(const ::service::icd::pb::PayloadBinaryPayload &pb) {
     BinaryPayload cpp;
-    if (pb.has_length()) cpp.length = pb.length();
+    if (pb.has_length()) {
+        auto [v, err] = x::pb::narrow<std::uint16_t>(pb.length());
+        if (err) return {{}, err};
+        cpp.length = v;
+    }
     if (pb.has_identifier()) {
         auto [v, err] = ::synnax::icd::identifier_from_proto(pb.identifier());
         if (err) return {{}, err};

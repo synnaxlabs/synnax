@@ -452,11 +452,7 @@ func (f *Factory) retrieveChannels(
 			return nil, err
 		}
 	}
-	byKey := make(map[channel.Key]channel.Channel, len(channels))
-	for _, ch := range channels {
-		byKey[ch.Key()] = ch
-	}
-	return byKey, nil
+	return lo.KeyBy(channels, channel.Channel.Key), nil
 }
 
 func (f *Factory) configureRead(

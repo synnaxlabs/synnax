@@ -406,7 +406,7 @@ func (db *DB) readLogChannels(
 		if clock.DataType != telem.TimestampT {
 			return state.WriterConfig{}, channel.Wrap(cfg.Clock, errors.Wrap(
 				validate.ErrValidation,
-				"index channel must be of type timestamp",
+				"writer clock must be of type timestamp",
 			))
 		}
 		data, err := db.engine.partFault(db.engine.timedByOther(cfg.Clock))
@@ -416,7 +416,7 @@ func (db *DB) readLogChannels(
 		if data {
 			return state.WriterConfig{}, channel.Wrap(cfg.Clock, errors.Wrap(
 				validate.ErrValidation,
-				"writer clock is not an index",
+				"writer clock has samples that another clock times",
 			))
 		}
 	}
@@ -853,7 +853,7 @@ func (w *logWriter) claimRoom(ctx context.Context) error {
 	}
 	room, err := w.st.ClaimFor(ctx, first, last)
 	if taken, ok := errors.AsType[state.TakenError](err); ok {
-		return newLate(w.clock, first, taken.Last, err)
+		return newLate(w.named(), first, taken.Last, w.timeError(err))
 	} else if err != nil {
 		return err
 	}
@@ -1078,16 +1078,20 @@ func (w *logWriter) validate(fr Frame) (telem.Series, int64, error) {
 		s := fr.RawSeriesAt(i)
 		// The clock takes int64 stamps too.
 		if err := lk.ch.ValidateSeries(s); err != nil {
+			if key := w.timed(); k == w.clock && key != k {
+				return clock, 0, channel.Wrap(key, errors.Wrap(err, "time"))
+			}
 			return clock, 0, channel.Wrap(k, err)
 		}
 		if lk.frame == w.frames {
-			return clock, 0, oneSeriesPerChannelError(lk.ch)
+			return clock, 0, oneSeriesPerChannelError(w.subject(k))
 		}
 		lk.frame = w.frames
 		if n == -1 {
 			n = s.Len()
 		} else if s.Len() != n {
-			return clock, 0, sameLengthForAllSeriesError(lk.ch, n, s)
+			key, of := w.subject(k)
+			return clock, 0, sameLengthForAllSeriesError(key, of, n, s)
 		}
 		if k == w.clock {
 			clock = s
@@ -1128,6 +1132,38 @@ func (w *logWriter) missingError() error {
 	return nil
 }
 
+// timed returns the channel that an error of the stamps of the current write names,
+// since a clock has no name: the first data channel of w in the write, or else of w. It
+// returns the clock for a writer of a clock alone.
+func (w *logWriter) timed() ChannelKey {
+	key := w.clock
+	for _, lk := range w.keys {
+		if lk.ch.Key == w.clock {
+			continue
+		}
+		if lk.frame == w.frames {
+			return lk.ch.Key
+		}
+		if key == w.clock {
+			key = lk.ch.Key
+		}
+	}
+	return key
+}
+
+// timeError returns err, an error of the stamps of the current write, with the name of
+// a channel that they time.
+func (w *logWriter) timeError(err error) error { return channel.Wrap(w.timed(), err) }
+
+// subject returns the channel that an error of the series of key names, and the word
+// for what the series holds.
+func (w *logWriter) subject(key ChannelKey) (ChannelKey, string) {
+	if named := w.timed(); key == w.clock && named != key {
+		return named, "time"
+	}
+	return key, "channel"
+}
+
 // checkOrder returns the first and last stamps of the clock series s, and the smallest
 // time between two of them that follow each other, or zero when s has one stamp. For a
 // writer that stores samples, the stamps must rise strictly, from after the last stamp
@@ -1139,21 +1175,21 @@ func (w *logWriter) checkOrder(
 	for i := range int(s.Len()) {
 		stamp := s.ValueAt[telem.TimeStamp](i)
 		if !w.unstored && (i > 0 || w.number != 0) && stamp <= prev {
-			err := errors.Wrapf(
+			err := w.timeError(errors.Wrapf(
 				validate.ErrValidation,
-				"index out of order: timestamp %v at sample %d must be after %v",
+				"time out of order: timestamp %v at sample %d must be after %v",
 				stamp,
 				i,
 				prev,
-			)
+			))
 			if !w.skipsLate {
-				return 0, 0, 0, channel.Wrap(w.clock, err)
+				return 0, 0, 0, err
 			}
-			return 0, 0, 0, newLate(w.clock, stamp, prev, err)
+			return 0, 0, 0, newLate(w.named(), stamp, prev, err)
 		}
 		// A time range ends after its last stamp, so none holds the largest one.
 		if stamp == telem.TimeStampMax {
-			return 0, 0, 0, channel.Wrap(w.clock, errors.Wrapf(
+			return 0, 0, 0, w.timeError(errors.Wrapf(
 				validate.ErrValidation,
 				"stamp %v must be before %v",
 				stamp,
@@ -1973,7 +2009,7 @@ func (w *logWriter) dropUnstamped(moved []*logKey) {
 			lk.w.PutBack()
 		}
 		lk.ranges, lk.asked, lk.dropped, lk.unplaced = lk.ranges[:0], 0, 0, 0
-		dropped = appendDropped(dropped, lk, n, droppedAtMove)
+		dropped = w.appendDropped(dropped, lk, n, droppedAtMove)
 	}
 	w.samples = 0
 	for _, lk := range w.keys {
@@ -2562,7 +2598,7 @@ func (w *logWriter) askedSamples(lk *logKey) uint32 {
 func (w *logWriter) dropHeld(when string) {
 	var dropped []error
 	for _, lk := range w.keys {
-		dropped = appendDropped(dropped, lk, w.askedSamples(lk), when)
+		dropped = w.appendDropped(dropped, lk, w.askedSamples(lk), when)
 		lk.dropped, lk.unplaced = 0, 0
 	}
 	w.putBack()
@@ -2570,24 +2606,30 @@ func (w *logWriter) dropHeld(when string) {
 	w.keepDropped(dropped)
 }
 
-// Each drop says what the caller must do before the event that dropped the samples.
+// Each drop says what the caller must do with the channel that times the samples before
+// the event that dropped them.
 const (
-	droppedAtClose = "write and commit those timestamps before you close this writer"
-	droppedAtMove  = "the channel moved to another writer first; write and commit " +
-		"those timestamps before the channel moves"
-	droppedAtTake = "this writer took the index first; write and commit those " +
-		"timestamps before this writer writes the index"
+	droppedAtClose = "write and commit its samples before you close this writer"
+	droppedAtMove  = "write and commit its samples before the other channel moves to " +
+		"another writer"
+	droppedAtTake = "write and commit its samples before this writer writes it"
 )
 
 // appendDropped appends to dropped an ErrSamplesDropped for the n samples of lk that a
-// commit asked to store, when n is not zero. when is one of the dropped constants.
-func appendDropped(dropped []error, lk *logKey, n uint32, when string) []error {
+// commit asked to store, when n is not zero. w does not write its clock. when is one of
+// the dropped constants.
+func (w *logWriter) appendDropped(
+	dropped []error,
+	lk *logKey,
+	n uint32,
+	when string,
+) []error {
 	if n == 0 {
 		return dropped
 	}
 	return append(dropped, newUnstamped(
 		lk.ch.Key,
-		lk.ch.Index,
+		w.stamps.walked(),
 		"dropped samples with no timestamps",
 		n,
 		when,
@@ -2633,58 +2675,62 @@ func (w *logWriter) closeFiles() error {
 	return err
 }
 
-// maxListedDataChannels is the most data channels that the error for a missing index
+// maxListedDataChannels is the most data channels that the error for a missing clock
 // lists.
 const maxListedDataChannels = 8
 
-func oneSeriesPerChannelError(ch channel.Channel) error {
-	return channel.Wrap(ch.Key, errors.Wrap(
+// oneSeriesPerChannelError returns the error for a second series of the channel or the
+// time of key, as of says.
+func oneSeriesPerChannelError(key ChannelKey, of string) error {
+	return channel.Wrap(key, errors.Wrapf(
 		validate.ErrValidation,
 		"frame must have exactly one series per channel, found more than one for "+
-			"the channel",
+			"the %s",
+		of,
 	))
 }
 
+// sameLengthForAllSeriesError returns the error for a series of the channel or the time
+// of key, as of says, that does not have lengthOfFrame samples.
 func sameLengthForAllSeriesError(
-	ch channel.Channel,
+	key ChannelKey,
+	of string,
 	lengthOfFrame int64,
 	series telem.Series,
 ) error {
-	return channel.Wrap(ch.Key, errors.Wrapf(
+	return channel.Wrap(key, errors.Wrapf(
 		validate.ErrValidation,
 		"frame must have the same length for all series. The rest of the series in "+
-			"the frame have length %d, while the series for the channel has length "+
-			"%d. See https://docs.synnaxlabs.com/reference/client/write-data#rule-1",
+			"the frame have length %d, while the series for the %s has length %d. "+
+			"See https://docs.synnaxlabs.com/reference/client/write-data#rule-1",
 		lengthOfFrame,
+		of,
 		series.Len(),
 	))
 }
 
-// missingChannelError returns the error for a frame of the group of index, whose data
+// missingChannelError returns the error for a frame of the group of clock, whose data
 // channels are data, with no series for missing. It sorts data.
-func missingChannelError(index, missing ChannelKey, data []ChannelKey) error {
-	if index == missing {
-		slices.Sort(data)
-		shown := min(len(data), maxListedDataChannels)
-		needs := make([]error, 0, shown+2)
-		needs = append(needs, validate.ErrValidation)
-		for _, k := range data[:shown] {
-			needs = append(needs, channel.Wrap(k, errors.New("needs the index")))
-		}
-		if hidden := len(data) - shown; hidden > 0 {
-			needs = append(needs, errors.Newf("and %d more", hidden))
-		}
-		return channel.Wrap(index, errors.Wrap(
-			errors.Join(needs...),
-			"received no data for index channel, which must be provided when "+
-				"writing to its data channels",
+func missingChannelError(clock, missing ChannelKey, data []ChannelKey) error {
+	if clock != missing {
+		return channel.Wrap(missing, errors.Wrap(
+			validate.ErrValidation,
+			"frame has no series for the channel, but has one for a channel that "+
+				"shares its timestamps",
 		))
 	}
-	return channel.Wrap(index, errors.Wrap(
-		channel.Wrap(missing, errors.Wrap(
-			validate.ErrValidation,
-			"frame has no series for the channel",
-		)),
-		"frame must have exactly one series for each data channel of the index",
+	slices.Sort(data)
+	shown := min(len(data), maxListedDataChannels)
+	needs := make([]error, 0, shown+2)
+	needs = append(needs, validate.ErrValidation)
+	for _, k := range data[:shown] {
+		needs = append(needs, channel.Wrap(k, errors.New("needs timestamps")))
+	}
+	if hidden := len(data) - shown; hidden > 0 {
+		needs = append(needs, errors.Newf("and %d more", hidden))
+	}
+	return channel.Wrap(clock, errors.Wrap(
+		errors.Join(needs...),
+		"received no timestamps, which each frame must hold with its data channels",
 	))
 }
