@@ -212,13 +212,15 @@ func (c current) replaceService(w io.Writer, staged, to, replaced string) error 
 	if err := replace(c.binary, staged); err != nil {
 		return errors.Combine(err, service.Start())
 	}
-	printErr := printLines(
+	if err := printLines(
 		w,
 		replaced,
-		fmt.Sprintf("Starting the Core service. Waiting for Core %s to update "+
-			"the data.", to),
-	)
-	return errors.Combine(service.Start(), printErr)
+		fmt.Sprintf("Starting the Core service. Waiting for Core %s to update the "+
+			"data.", to),
+	); err != nil {
+		return err
+	}
+	return service.Start()
 }
 
 // restore puts the old binary back after Core to undid the update, and starts the
