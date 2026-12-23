@@ -580,26 +580,27 @@ private:
     /// that it shows.
     [[nodiscard]] common::Warning missing_warning() const {
         std::string description;
-        for (const auto &m: this->modules)
-            for (const auto &skip: m.skips) {
-                if (!description.empty()) description += ' ';
-                description += ::arc::runtime::skipped_samples(m.name, skip);
-            }
-        const auto skipped = !description.empty();
+        const auto add = [&description](const std::string &sentence) {
+            if (!description.empty()) description += ' ';
+            description += sentence;
+        };
         for (const auto &m: this->modules) {
             // The samples and the stamps of one channel are two inputs.
             std::set<std::string> named;
             for (const auto &[input, cause]: m.shown) {
                 if (!named.insert(m.joined[input]).second) continue;
-                if (!description.empty()) description += ' ';
-                description += m.joined[input] + " has no value yet, so " + m.name +
-                               " has no output.";
-                if (!cause.empty()) description += " " + cause;
+                add(m.joined[input] + " has no value yet, so " + m.name +
+                    " has no output.");
+                if (!cause.empty()) add(cause);
             }
         }
+        const auto missing = !description.empty();
+        for (const auto &m: this->modules)
+            for (const auto &skip: m.skips)
+                add(::arc::runtime::skipped_samples(m.name, skip));
         if (description.empty()) return {};
         return {
-            skipped ? ::arc::runtime::SKIPPED_SAMPLES : "Input has no value",
+            missing ? "Input has no value" : ::arc::runtime::SKIPPED_SAMPLES,
             description
         };
     }

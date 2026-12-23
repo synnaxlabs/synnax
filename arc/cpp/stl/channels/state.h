@@ -55,7 +55,8 @@ std::vector<Group> create_groups(
     const std::vector<std::vector<types::ChannelKey>> &compiled
 );
 
-/// @brief the buffered reads of a channel.
+/// @brief the buffered reads of a channel, without those that waited for their times at
+/// the last clear when no time of theirs came since.
 struct Read {
     /// @brief the buffered series of the channel, in the order the program ingested
     /// them.
@@ -201,6 +202,10 @@ class State {
         std::uint64_t ready = 0;
         /// @brief the bytes of the series that wait, without the newest one.
         size_t wait_bytes = 0;
+
+        /// @brief returns how many series at the start a source can jump over: those
+        /// that wait, while no time of theirs came.
+        [[nodiscard]] size_t idle() const { return this->ready == 0 ? this->waits : 0; }
         /// @brief is true once ingest recorded a truncation of the channel. A reset
         /// clears it.
         bool truncated = false;
@@ -432,6 +437,10 @@ public:
     [[nodiscard]] std::vector<Skip> take_skips();
 
     std::pair<x::telem::MultiSeries, bool> read_value(types::ChannelKey key);
+
+    /// @brief returns the newest buffered series of key, or null for none. It holds
+    /// until the next ingest or clear_reads.
+    [[nodiscard]] const x::telem::Series *newest(types::ChannelKey key) const;
 
     /// @brief buffers data with the timestamps in time, as a sink does, with data
     /// converted to the data type of the channel.

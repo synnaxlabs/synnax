@@ -255,10 +255,13 @@ public:
 
             auto time = this->state.time_of(this->curr_key, i, ctx.reserve_stamps);
             if (!time.has_value()) {
-                LOG_FIRST_N(WARNING, 10)
-                    << "[arc.channels] channel " << this->curr_key
-                    << ": no time series on clock " << ser.clock << " of writer "
-                    << writer << " at data alignment " << lower.uint64();
+                // A series on a clock can wait for its time, and the state reports it
+                // when the time cannot come.
+                if (ser.clock == 0)
+                    LOG_FIRST_N(WARNING, 10)
+                        << "[arc.channels] channel " << this->curr_key
+                        << ": the time of writer " << writer
+                        << " does not fit the data at alignment " << lower.uint64();
                 continue;
             }
             if (fired > 0) time->series = tail(time->series, fired);
@@ -506,13 +509,9 @@ private:
                 MODULE_NAME,
                 "read_" + suffix,
                 [ch](uint32_t channel_id) -> wasmtime::Result<W, wasmtime::Trap> {
-                    auto [multi_series, ok] = ch->read_value(
-                        static_cast<types::ChannelKey>(channel_id)
-                    );
-                    if (!ok || multi_series.series.empty()) return W{};
-                    const auto &last = multi_series.series.back();
-                    if (last.empty()) return W{};
-                    const auto [value, err] = x::telem::value_as<T>(last, -1);
+                    const auto *last = ch->newest(channel_id);
+                    if (last == nullptr || last->empty()) return W{};
+                    const auto [value, err] = x::telem::value_as<T>(*last, -1);
                     if (err) return read_trap(*ch, channel_id, err);
                     return static_cast<W>(value);
                 }
@@ -541,13 +540,9 @@ private:
                 "read_bool",
                 [ch](uint32_t channel_id)
                     -> wasmtime::Result<uint32_t, wasmtime::Trap> {
-                    auto [multi_series, ok] = ch->read_value(
-                        static_cast<types::ChannelKey>(channel_id)
-                    );
-                    if (!ok || multi_series.series.empty()) return 0U;
-                    const auto &last = multi_series.series.back();
-                    if (last.empty()) return 0U;
-                    const auto [value, err] = x::telem::value_as<bool>(last, -1);
+                    const auto *last = ch->newest(channel_id);
+                    if (last == nullptr || last->empty()) return 0U;
+                    const auto [value, err] = x::telem::value_as<bool>(*last, -1);
                     if (err) return read_trap(*ch, channel_id, err);
                     return value ? 1U : 0U;
                 }
@@ -577,12 +572,10 @@ private:
                 "read_str",
                 [ch, ss](uint32_t channel_id)
                     -> wasmtime::Result<uint32_t, wasmtime::Trap> {
-                    auto [multi_series, ok] = ch->read_value(channel_id);
-                    if (!ok || multi_series.series.empty()) return 0U;
-                    const auto &last = multi_series.series.back();
-                    if (last.empty()) return 0U;
+                    const auto *last = ch->newest(channel_id);
+                    if (last == nullptr || last->empty()) return 0U;
                     const auto [text, err] = x::telem::convert(
-                        last.sample(-1),
+                        last->sample(-1),
                         x::telem::STRING_T
                     );
                     if (err) return read_trap(*ch, channel_id, err);

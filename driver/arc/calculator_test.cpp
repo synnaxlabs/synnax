@@ -2048,8 +2048,8 @@ TEST(CalculatorJoinTest, KeepsTheWarningOfSkippedSamplesUntilAReset) {
     EXPECT_EQ(
         heard->missing[1],
         (common::Warning{
-            "Skipped samples of a channel",
-            skipped + " b has no value yet, so joined has no output."
+            "Input has no value",
+            "b has no value yet, so joined has no output. " + skipped
         })
     );
     EXPECT_EQ(step(calculator, 111, true), std::vector<double>{111});

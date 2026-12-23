@@ -423,17 +423,25 @@ IMPL_WRITE_CHANNEL(bool, bool, x::telem::BOOLEAN_T)
 
 Read State::read_series(const types::ChannelKey key) {
     Read read;
-    auto [data, ok] = this->read_value(key);
-    if (const auto it = this->reads.find(key); it != this->reads.end())
-        read.first = it->second.ingested - it->second.series.size();
-    read.data = std::move(data);
-    if (!ok) return read;
-    const auto &buffered = this->reads.at(key).series;
-    read.writers.reserve(buffered.size());
-    for (const auto &b: buffered)
+    const auto it = this->reads.find(key);
+    if (it == this->reads.end()) return read;
+    const auto &buffer = it->second;
+    const auto live = std::span(buffer.series).subspan(buffer.idle());
+    read.first = buffer.ingested - live.size();
+    read.data.series.reserve(live.size());
+    read.writers.reserve(live.size());
+    for (const auto &b: live) {
+        read.data.series.push_back(b.data->deep_copy());
         read.writers.push_back(b.writer);
-    read.ok = true;
+    }
+    read.ok = !live.empty();
     return read;
+}
+
+const x::telem::Series *State::newest(const types::ChannelKey key) const {
+    const auto it = this->reads.find(key);
+    if (it == this->reads.end() || it->second.series.empty()) return nullptr;
+    return it->second.series.back().data.get();
 }
 
 /// @brief returns the alignment after the last sample of ser.
@@ -570,12 +578,12 @@ std::optional<Time> State::time_of(
     const ReserveStamps &reserve
 ) {
     const auto it = this->reads.find(key);
-    if (it == this->reads.end() || i >= it->second.series.size()) return std::nullopt;
-    const auto &data = *it->second.series[i].data;
-    const auto [series, offset, arrival] = this->find_stamps(
-        it->second.series[i],
-        reserve
-    );
+    if (it == this->reads.end()) return std::nullopt;
+    const auto at = it->second.idle() + i;
+    if (at >= it->second.series.size()) return std::nullopt;
+    auto &buffered = it->second.series[at];
+    const auto &data = *buffered.data;
+    const auto [series, offset, arrival] = this->find_stamps(buffered, reserve);
     if (series == nullptr) return std::nullopt;
     if (offset == 0 && series->size() == data.size())
         return Time{.series = series->deep_copy(), .arrival = arrival};

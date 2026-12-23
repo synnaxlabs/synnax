@@ -1545,6 +1545,37 @@ TEST(WaitTest, ReportsAChannelOnceWhenItsClockPassesTheTimesOfItsSamples) {
     }
 }
 
+/// @brief it should give the newest series of a channel, also while it waits.
+TEST(WaitTest, Newest_GivesASeriesThatWaits) {
+    State state = state_of({{WAITS, ::x::telem::FLOAT32_T}});
+    EXPECT_EQ(state.newest(WAITS), nullptr);
+    for (const auto stamp: {1, 2}) {
+        ::x::telem::Frame out;
+        state.ingest(frame_of({samples_at(stamp - 1, {stamp})}));
+        state.flush_into(out, FLUSH_NOW);
+        ASSERT_NE(state.newest(WAITS), nullptr);
+        EXPECT_EQ(state.newest(WAITS)->values<float>(), std::vector<float>(1, stamp));
+    }
+}
+
+/// @brief it should keep the stamp of a sample while its clock goes on.
+TEST(WaitTest, KeepsTheStampOfASampleWhileItsClockGoesOn) {
+    State state = state_of({{WAITS, ::x::telem::FLOAT32_T}});
+    const auto stamp_after = [&state](const std::vector<WaitPart> &parts) {
+        state.ingest(frame_of(parts));
+        const auto stamp = state.read_stamp(WAITS);
+        ::x::telem::Frame out;
+        state.flush_into(out, FLUSH_NOW);
+        return stamp.nanoseconds();
+    };
+    EXPECT_EQ(stamp_after({samples_at(0, {1, 2})}), 0);
+    EXPECT_EQ(stamp_after({stamps_at(0, {1})}), 0);
+    EXPECT_EQ(stamp_after({stamps_at(1, {2})}), 2);
+    for (const std::int64_t stamp: {3, 4, 5})
+        EXPECT_EQ(stamp_after({stamps_at(stamp - 1, {stamp})}), 2);
+    EXPECT_TRUE(state.take_skips().empty());
+}
+
 /// @brief it should drop each series that waits at a reset, and report no skip.
 TEST(WaitTest, DropsEachSeriesThatWaitsAtAReset) {
     const OnUnderTest source(WAITS, {{WAITS, ::x::telem::FLOAT32_T}});
@@ -1593,7 +1624,8 @@ TEST(WaitTest, DropsTheOldestSeriesPastTheBytesOfTheProgram) {
         ::x::telem::Frame frame(key, std::move(series)), out;
         state.ingest(frame);
         state.flush_into(out, FLUSH_NOW);
-        return state.read_series(key).data.series.size();
+        EXPECT_FALSE(state.read_series(key).ok) << "a series that waits";
+        return state.read_value(key).first.series.size();
     };
     for (size_t part = 0; part < 3; part++)
         EXPECT_EQ(wait(WAITS, part), part + 1);
@@ -1601,7 +1633,7 @@ TEST(WaitTest, DropsTheOldestSeriesPastTheBytesOfTheProgram) {
         EXPECT_EQ(wait(OTHER, part), part + 1);
     EXPECT_TRUE(state.take_skips().empty());
     EXPECT_EQ(wait(OTHER, 3), 3);
-    EXPECT_EQ(state.read_series(WAITS).data.series.size(), 3);
+    EXPECT_EQ(state.read_value(WAITS).first.series.size(), 3);
     const auto skips = state.take_skips();
     ASSERT_EQ(skips.size(), 1);
     EXPECT_EQ(skips[0].key, OTHER);
