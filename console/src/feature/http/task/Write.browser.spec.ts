@@ -368,8 +368,8 @@ describe("Write", () => {
     expect(screen.queryByText("No endpoint selected")).toBeNull();
   });
 
-  it("should change the request of each endpoint that sends one message", async () => {
-    await renderWrite();
+  it("should give an endpoint a copy of the request that a duplicate of it sends, once its path changes", async () => {
+    const { draft } = await renderWrite();
     await addEndpoint();
     fireEvent.contextMenu(
       await screen.findByRole("treeitem", { name: /New endpoint/ }),
@@ -381,9 +381,17 @@ describe("Write", () => {
     fireEvent.change(screen.getByLabelText(/^Path/), {
       target: { value: "/speed" },
     });
-    await waitFor(() =>
-      expect(screen.getAllByRole("treeitem", { name: /\/speed/ })).toHaveLength(2),
-    );
+    await screen.findByRole("treeitem", { name: /\/speed/ });
+    expect(screen.getAllByRole("treeitem", { name: /New endpoint/ })).toHaveLength(1);
+    await waitFor(async () => {
+      const endpoints = await retrieveEndpoints(draft.key);
+      const sent = new Set(endpoints.map((ep) => ep.message?.message));
+      expect(sent.size).toBe(2);
+      const icdKey = endpoints[0].icd;
+      if (icdKey == null) throw new Error("the endpoint reads no ICD");
+      const { messages } = await client.icds.retrieve(icdKey);
+      expect(messages.map(({ http }) => http?.path).sort()).toEqual(["", "/speed"]);
+    });
   });
 
   it("should show the request and the message of an endpoint", async () => {

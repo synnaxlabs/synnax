@@ -65,14 +65,14 @@ describe("HTTP.Task.Request", () => {
     });
   });
 
-  describe("entriesOf", () => {
+  describe("parametersOf", () => {
     it("should list the parameters of one location with their values", () => {
       const accept = createParameter("Accept", "header", "text/plain");
       const key = createParameter("X-Key", "header");
       const page = createParameter("page", "query");
       const message = createMessage("GET /a", { parameters: [accept, page, key] });
       expect(
-        Request.entriesOf(message, [createValue(key.key, "abc")], "header"),
+        Request.parametersOf(message, [createValue(key.key, "abc")], "header"),
       ).toEqual([
         { key: accept.key, name: "Accept", value: undefined, default: "text/plain" },
         { key: key.key, name: "X-Key", value: "abc", default: undefined },

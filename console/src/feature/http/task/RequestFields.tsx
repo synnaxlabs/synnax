@@ -14,16 +14,16 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { ICD as PICD } from "@synnaxlabs/pluto";
-import { deep, type http, type xy } from "@synnaxlabs/x";
-import { type ReactElement, type ReactNode, useState } from "react";
+import { deep, type http, uuid, type xy } from "@synnaxlabs/x";
+import type { ReactElement, ReactNode, RefObject } from "react";
 
 import {
   bodyText,
   type Edit,
-  entriesOf,
-  type Entry,
   httpOf,
   type Line,
+  type Parameter,
+  parametersOf,
   parseBody,
   removeParameter,
   renames,
@@ -44,19 +44,19 @@ const PATH_INPUT_PROPS = { placeholder: "None" } as const;
  * @returns what the request sends for a header or a query parameter that shows no
  * value: an empty value that the endpoint binds, else the default, else nothing.
  */
-const placeholderOf = (entry: Entry | undefined): string | undefined => {
-  if (entry == null) return undefined;
-  if (entry.value != null) return "Empty";
-  return entry.default ?? "Not sent";
+const placeholderOf = (parameter: Parameter | undefined): string | undefined => {
+  if (parameter == null) return undefined;
+  if (parameter.value != null) return "Empty";
+  return parameter.default ?? "Not sent";
 };
 
 /**
  * @returns the status of a path parameter with no value and no default, which the
  * request cannot send. A header or a query parameter with neither is not sent.
  */
-const missingStatus = ({ name, value, default: fallback }: Entry) =>
+const missingStatus = ({ name, value, default: fallback }: Parameter) =>
   value == null && fallback == null
-    ? ({ variant: "error", message: `${name} needs a value` } as const)
+    ? ({ variant: "error", message: ICD.needsValue(name) } as const)
     : undefined;
 
 interface BodyFieldProps {
@@ -65,38 +65,22 @@ interface BodyFieldProps {
   preview: boolean;
 }
 
-/**
- * The bytes that a request sends, which a user types. The text commits on blur. Text
- * that does not parse stays with its error until the next edit.
- */
-const BodyField = ({ payload, onChange, preview }: BodyFieldProps): ReactElement => {
-  const [refused, setRefused] = useState<{ text: string; error: string } | null>(null);
-  const handleChange = (text: string) => {
-    setRefused(null);
-    const parsed = parseBody(payload, text);
-    if ("error" in parsed) setRefused({ text, error: parsed.error });
-    else onChange(parsed.value);
-  };
-  return (
-    <Input.Item
-      label="Body"
-      padHelpText={false}
-      showHelpText={false}
-      helpText={refused?.error}
-      status={refused == null ? undefined : "error"}
-    >
-      <Input.Text
-        value={refused?.text ?? bodyText(payload) ?? ""}
-        onChange={handleChange}
-        placeholder="None"
-        area
-        className={CSS.B("request-body")}
-        onlyChangeOnBlur
-        preview={preview}
-      />
-    </Input.Item>
-  );
-};
+/** The bytes that a request sends, which a user types. */
+const BodyField = ({ payload, onChange, preview }: BodyFieldProps): ReactElement => (
+  <ICD.FormattedInput<icd.Payload>
+    label="Body"
+    value={payload}
+    onChange={(next) => {
+      if (next != null) onChange(next);
+    }}
+    format={(p) => bodyText(p) ?? ""}
+    parse={(text) => parseBody(payload, text)}
+    placeholder="None"
+    area
+    className={CSS.B("request-body")}
+    preview={preview}
+  />
+);
 
 interface ParametersTableProps {
   label: string;
@@ -104,11 +88,14 @@ interface ParametersTableProps {
   resourceName: string;
   /** The name of the column of the names. */
   keyName: string;
-  entries: Entry[];
+  parameters: Parameter[];
   onChange: (rows: { name: string; value: string }[]) => void;
   onRemove: (key: icd.FieldKey) => void;
-  /** @returns the status of the name or the value of an entry. */
-  statusOf: (entry: Entry, column: "name" | "value") => Status.Crude | undefined;
+  /** @returns the status of the name or the value of a parameter. */
+  statusOf: (
+    parameter: Parameter,
+    column: "name" | "value",
+  ) => Status.Crude | undefined;
   preview: boolean;
 }
 
@@ -121,7 +108,7 @@ const ParametersTable = ({
   label,
   resourceName,
   keyName,
-  entries,
+  parameters,
   onChange,
   onRemove,
   statusOf,
@@ -129,18 +116,20 @@ const ParametersTable = ({
 }: ParametersTableProps): ReactElement => (
   <Input.Item label={label} padHelpText={false}>
     <Input.Table
-      value={entries.map(({ name, value }) => [name, value ?? ""])}
+      value={parameters.map(({ name, value }) => [name, value ?? ""])}
       onChange={(rows) =>
         onChange(
           rows.map(([name, value]) => ({ name: String(name), value: String(value) })),
         )
       }
-      onRemove={(i) => onRemove(entries[i].key)}
-      rowKey={(i) => entries[i]?.key ?? String(i)}
+      onRemove={(i) => onRemove(parameters[i].key)}
+      rowKey={(i) => parameters[i]?.key ?? String(i)}
       resourceName={resourceName}
       cellStatus={({ x, y }: xy.XY) => {
-        const entry = entries.at(y);
-        return entry == null ? undefined : statusOf(entry, x === 0 ? "name" : "value");
+        const parameter = parameters.at(y);
+        return parameter == null
+          ? undefined
+          : statusOf(parameter, x === 0 ? "name" : "value");
       }}
       preview={preview}
     >
@@ -149,7 +138,7 @@ const ParametersTable = ({
       </Input.TableColumn>
       <Input.TableColumn<string> name="Value" type="custom" empty="" parse={(t) => t}>
         {({ row, ...p }) => (
-          <Input.Text {...p} placeholder={placeholderOf(entries.at(row))} />
+          <Input.Text {...p} placeholder={placeholderOf(parameters.at(row))} />
         )}
       </Input.TableColumn>
     </Input.Table>
@@ -172,6 +161,14 @@ export interface RequestFieldsProps {
    * or the value of a path parameter.
    */
   onAddressChange?: () => void;
+  /**
+   * @returns whether another endpoint of the task sends the request. An edit of the
+   * request then gives this endpoint a copy of it first, so the edit never changes what
+   * another endpoint sends.
+   */
+  shared?: () => boolean;
+  /** The key of each message that the task made. A copy of the request joins it. */
+  made?: RefObject<Set<string>>;
   /** Fields after the path and the body. */
   children?: ReactNode;
 }
@@ -179,12 +176,12 @@ export interface RequestFieldsProps {
 /**
  * The request of an endpoint: the method, path, headers, query parameters, and path
  * parameters of its message, and the value that the endpoint gives each parameter. The
- * method, the path, and each name edit the message in its ICD, and each value edits a
- * binding of the write. A typed header or query parameter is an open parameter of the
- * message, with no default, and a binding of its value. Another write of the message
- * that gives it no value does not send it. A message that follows its request by name,
- * and each reply of it that does, takes the new name of an edit. Renders nothing until
- * the form of the ICD opens.
+ * method, the path, and each name edit the message in its ICD, for each task that
+ * sends it, and each value edits a binding of the write. A typed header or query
+ * parameter is an open parameter of the message, with no default, and a binding of its
+ * value. Another write of the message that gives it no value does not send it. A
+ * message that follows its request by name, and each reply of it that does, takes the
+ * new name of an edit. Renders nothing until the form of the ICD opens.
  */
 export const RequestFields = ({
   icdKey,
@@ -193,6 +190,8 @@ export const RequestFields = ({
   body = false,
   idempotent = false,
   onAddressChange,
+  shared,
+  made,
   children,
 }: RequestFieldsProps): ReactElement | null => {
   const ctx = PForm.useContext();
@@ -209,42 +208,76 @@ export const RequestFields = ({
   const messagePath = PICD.formPath.messages[message.key];
   const httpPath = deep.present(messagePath.http);
   const preview = isPreview || format.mode === "preview";
+  /**
+   * @returns the key of the message that an edit of the request changes: the request,
+   * or a copy of it that this endpoint sends when shared says so.
+   */
+  const own = (): icd.MessageKey => {
+    if (shared?.() !== true) return message.key;
+    const copy: icd.Message = {
+      ...message,
+      key: uuid.create(),
+      name: ICD.availableName(message.name, format.value().messages),
+    };
+    format.insert(PICD.formPath.messages, copy, message.key);
+    made?.current.add(copy.key);
+    ctx.set(path.message, copy.key);
+    return copy.key;
+  };
+  /**
+   * Edits the message that own gives. The edit is no batch: a batch sends at once,
+   * and a plain edit waits until its value is valid, as a header with no name yet is
+   * not.
+   */
+  const editMessage = (change: (at: typeof messagePath) => void) =>
+    change(PICD.formPath.messages[own()]);
+  const setHTTP = (next: icd.HTTPRequest) =>
+    editMessage((at) => format.set(deep.present(at.http), next));
   const apply = ({ http: next, bindings }: Edit) => {
-    format.set(httpPath, next);
+    setHTTP(next);
     ctx.set(path.bindings, bindings);
   };
   const edit = (): Edit => ({ http: request, bindings: write.bindings });
   const setLine = (next: Line) => {
     onAddressChange?.();
     format.batch(() => {
-      for (const [key, name] of renames(format.value().messages, message, next))
-        format.set(PICD.formPath.messages[key].name, name);
-      format.set(httpPath, { ...request, ...next });
+      const key = own();
+      const messages = format.value().messages;
+      const sent = messages.find((m) => m.key === key) ?? message;
+      for (const [renamed, name] of renames(messages, sent, next))
+        // A copy shares the replies of the request, so they keep their names.
+        if (key === message.key || renamed === key)
+          format.set(PICD.formPath.messages[renamed].name, name);
+      const at = PICD.formPath.messages[key];
+      format.set(deep.present(at.http), { ...request, ...next });
       const typed = bodyText(message.payload) != null;
       if (body && typed && !sendsBody(next.method) && sendsBody(request.method)) {
         const cleared = parseBody(message.payload, "");
-        if ("value" in cleared) format.set(messagePath.payload, cleared.value);
+        if ("value" in cleared) format.set(at.payload, cleared.value);
       }
     });
   };
   const statusAt = (statuses: Status.Crude[], at: string) =>
     statuses.find(({ key }) => key != null && deep.pathsMatch(key, at));
-  const statusOf = (entry: Entry, column: "name" | "value") => {
+  const statusOf = (parameter: Parameter, column: "name" | "value") => {
     if (column === "name")
-      return statusAt(icdStatuses, `${String(httpPath.parameters)}.${entry.key}.name`);
-    const j = write.bindings.findIndex(({ field }) => field === entry.key);
+      return statusAt(
+        icdStatuses,
+        `${String(httpPath.parameters)}.${parameter.key}.name`,
+      );
+    const j = write.bindings.findIndex(({ field }) => field === parameter.key);
     return j < 0 ? undefined : statusAt(taskStatuses, String(path.bindings[j]));
   };
   const pathStatus = statusAt(icdStatuses, String(httpPath.path));
   const tableProps = (location: "header" | "query") => ({
-    entries: entriesOf(message, write.bindings, location),
+    parameters: parametersOf(message, write.bindings, location),
     onChange: (rows: { name: string; value: string }[]) =>
       apply(setRows(edit(), location, rows)),
     onRemove: (key: icd.FieldKey) => apply(removeParameter(edit(), key)),
     statusOf,
     preview,
   });
-  const pathEntries = entriesOf(message, write.bindings, "path");
+  const pathParameters = parametersOf(message, write.bindings, "path");
   const typedBody = bodyText(message.payload) != null;
   // A method that the ICD editor set shows too, so the field never hides it.
   const shownMethods = methods.includes(request.method)
@@ -269,9 +302,7 @@ export const RequestFields = ({
         <Input.Item label="Idempotent" padHelpText={false}>
           <Input.Checkbox
             value={request.idempotent}
-            onChange={(next: boolean) =>
-              format.set(httpPath, { ...request, idempotent: next })
-            }
+            onChange={(next: boolean) => setHTTP({ ...request, idempotent: next })}
             preview={preview}
           />
         </Input.Item>
@@ -292,7 +323,7 @@ export const RequestFields = ({
       {body && sendsBody(request.method) && typedBody && (
         <BodyField
           payload={message.payload}
-          onChange={(payload) => format.set(messagePath.payload, payload)}
+          onChange={(payload) => editMessage((at) => format.set(at.payload, payload))}
           preview={preview}
         />
       )}
@@ -305,27 +336,27 @@ export const RequestFields = ({
         </>
       )}
       {children}
-      {pathEntries.length > 0 && (
+      {pathParameters.length > 0 && (
         <Flex.Box x wrap>
-          {pathEntries.map((entry) => {
-            const status = statusOf(entry, "value") ?? missingStatus(entry);
+          {pathParameters.map((parameter) => {
+            const status = statusOf(parameter, "value") ?? missingStatus(parameter);
             return (
               <Input.Item
-                key={entry.key}
-                label={entry.name}
-                required={entry.default == null}
+                key={parameter.key}
+                label={parameter.name}
+                required={parameter.default == null}
                 padHelpText={false}
                 helpText={status?.message}
                 status={status?.variant}
               >
                 <Input.Text
-                  value={entry.value ?? ""}
+                  value={parameter.value ?? ""}
                   onChange={(next: string) => {
                     onAddressChange?.();
                     const { value: bindings } = ctx.get(path.bindings);
-                    ctx.set(path.bindings, typeValue(bindings, entry, next));
+                    ctx.set(path.bindings, typeValue(bindings, parameter, next));
                   }}
-                  placeholder={entry.default}
+                  placeholder={parameter.default}
                   preview={preview}
                 />
               </Input.Item>

@@ -2588,6 +2588,31 @@ describe("ICD editor", () => {
       return { ic: await createICD([message]), message };
     };
 
+    it("should hide the reply time of a request, which waits for its response", async () => {
+      const { ic, message } = await createRequestICD({ path: "/a" });
+      await renderEditor(ic, client, [message.key]);
+      await screen.findByText("HTTP request");
+      screen.getByLabelText("Cycle time");
+      expect(screen.queryByLabelText("Reply time")).toBeNull();
+    });
+
+    it("should show the reply time that a request holds, so the user can clear it", async () => {
+      const message = icd.messageZ.parse({
+        name: "Poll",
+        payload: { format: "json" },
+        http: icd.httpRequestZ.parse({ path: "/a" }),
+        replyTime: TimeSpan.milliseconds(250),
+      });
+      const ic = await createICD([message]);
+      await renderEditor(ic, client, [message.key]);
+      await screen.findByText("HTTP request");
+      await typeCycle("Reply time", "");
+      await waitFor(async () =>
+        expect((await retrieveStored(ic.key)).messages[0].replyTime).toBeUndefined(),
+      );
+      await waitFor(() => expect(screen.queryByLabelText("Reply time")).toBeNull());
+    });
+
     it("should store the method, path, and idempotence of the request of a message", async () => {
       const { ic, message } = await createRequestICD({ path: "/a" });
       await renderEditor(ic, client, [message.key]);

@@ -27,6 +27,10 @@ const NO_REQUEST: icd.HTTPRequest = icd.httpRequestZ.parse({});
 export const httpOf = (message?: Pick<icd.Message, "http"> | null): icd.HTTPRequest =>
   message?.http ?? NO_REQUEST;
 
+/** @returns whether a message is an HTTP request, which an endpoint sends. */
+export const isRequest = (message: Pick<icd.Message, "http">): boolean =>
+  message.http != null;
+
 /** @returns the name of a request message, such as `GET /status`, or `GET`. */
 export const messageName = ({ method, path }: Line): string =>
   `${method} ${path}`.trim();
@@ -89,7 +93,7 @@ const setValue = (
 };
 
 /** A header, query parameter, or path parameter of a request, with its value. */
-export interface Entry {
+export interface Parameter {
   /** The key of the parameter. */
   key: icd.FieldKey;
   name: string;
@@ -103,11 +107,11 @@ export interface Entry {
  * @returns each parameter of the HTTP request of message at location, with the value
  * that bindings give it.
  */
-export const entriesOf = (
+export const parametersOf = (
   message: Pick<icd.Message, "http"> | undefined,
   bindings: icd.WriteBinding[],
   location: icd.HTTPParameterLocation,
-): Entry[] =>
+): Parameter[] =>
   httpOf(message)
     .parameters.filter((p) => p.location === location)
     .map(({ key, name, default: fallback }) => ({
@@ -189,14 +193,14 @@ export const removeParameter = (edit: Edit, key: icd.FieldKey): Edit => ({
 });
 
 /**
- * @returns bindings with the value that a user types for the parameter of entry: none
- * for a changed empty value.
+ * @returns bindings with the value that a user types for parameter: none for a changed
+ * empty value.
  */
 export const typeValue = (
   bindings: icd.WriteBinding[],
-  entry: Pick<Entry, "key">,
+  parameter: Pick<Parameter, "key">,
   value: string,
-): icd.WriteBinding[] => retype(bindings, entry.key, value);
+): icd.WriteBinding[] => retype(bindings, parameter.key, value);
 
 /**
  * @returns a new request message of line with a text payload of no fields, which sends

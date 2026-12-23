@@ -1061,7 +1061,7 @@ const Entries: FC<EntriesProps> = ({
     current,
     addField,
     addMessage,
-    setMessage,
+    setMessages,
     setNewMessage,
   } = ICD.Tree.use({
     sources: root.config.entries,
@@ -1302,7 +1302,9 @@ const Entries: FC<EntriesProps> = ({
           device={device}
           onAddField={() => addField(entry.key, 0)}
           onAddMessage={() => addMessage(entry.key)}
-          onFormatChange={(icdKey, message) => setMessage(entry.key, icdKey, message)}
+          onFormatChange={(icdKey, message) =>
+            setMessages(entry.key, icdKey, [message])
+          }
           onFormatCreate={(format) => setNewMessage(entry.key, format)}
           bindDisabled={bindDisabled}
           lastPayload={lastPayload}

@@ -850,6 +850,25 @@ export const reportTaskRunning = async (
 };
 
 /**
+ * Writes the status of a refused config of a task, with an error at the snake_case
+ * config path of each of errors, as the Core and the Driver report one.
+ */
+export const reportFieldErrors = async (
+  client: Client,
+  key: task.Key,
+  errors: { path: string; message: string }[],
+): Promise<void> => {
+  await client.statuses.set(
+    createTaskStatus({
+      owner: task.resourceID(key),
+      variant: "error",
+      message: "Failed to configure task",
+      details: { running: false, data: { errors } },
+    }),
+  );
+};
+
+/**
  * Writes the status a Driver reports once a task has stopped. Specs run without a
  * Driver, so a start command otherwise leaves the task mid-start forever and the
  * form offers no way to deploy again.

@@ -35,6 +35,7 @@ import {
   clickListButton,
   findDetailsPane,
   renderTaskFormTab,
+  reportFieldErrors,
 } from "@/platform/task/testutil";
 import { findDialogTriggerByText } from "@/testutil";
 
@@ -42,7 +43,7 @@ import { findDialogTriggerByText } from "@/testutil";
 const schemas = {
   type: z.literal("serial_read"),
   config: serial.readConfigZ,
-  statusData: z.object({ running: z.boolean() }).nullish(),
+  statusData: Task.fieldErrorsZ.nullish(),
 };
 
 const client = createTestClient();
@@ -975,6 +976,79 @@ describe("ICD.Entries", () => {
       expect(screen.getByRole("button", { name: /^Replies/ })).toHaveTextContent(
         "Reading",
       );
+    });
+
+    it("should show the Core's status of each request on its row", async () => {
+      const read = icd.messageZ.parse({ name: "Reading", payload: TEXT });
+      const query = icd.messageZ.parse({
+        name: "Query",
+        payload: icd.payloadZ.parse({ format: "text", prefix: "READ?\r\n" }),
+        replies: [read.key],
+      });
+      const hello = icd.messageZ.parse({
+        name: "Hello",
+        payload: icd.payloadZ.parse({ format: "text", prefix: "HI\n" }),
+      });
+      const format = await client.icds.create({
+        name: uniqueName("icd"),
+        messages: [read, query, hello],
+      });
+      const entry = bus.readEntryZ.parse({
+        icd: format.key,
+        messages: [{ message: read.key }],
+        startRequest: { message: hello.key },
+        requests: [{ message: { message: query.key }, rate: 4 }],
+      });
+      const { key } = await renderEntries({ entries: [entry] });
+      fireEvent.click(
+        await screen.findByRole("treeitem", { name: new RegExp(format.name) }),
+      );
+      await screen.findByLabelText(/^Request 1 bytes/);
+      const refused = "Replies Reading and Status both have no prefix";
+      const missing = "The ICD holds no message Hello";
+      await reportFieldErrors(client, key, [
+        { path: "entries.0.requests.0.message.message", message: refused },
+        { path: "entries.0.start_request.message", message: missing },
+      ]);
+      expect(await screen.findByText(refused)).toBeTruthy();
+      expect(screen.getByText(missing)).toBeTruthy();
+    });
+
+    it("should list only the messages of its ICD for an entry that sends requests", async () => {
+      const term = uniqueName("status");
+      const read = icd.messageZ.parse({ name: "Reading", payload: TEXT });
+      const own = icd.messageZ.parse({ name: `${term} own`, payload: TEXT });
+      const query = icd.messageZ.parse({
+        name: "Query",
+        payload: icd.payloadZ.parse({ format: "text", prefix: "READ?\r\n" }),
+        replies: [read.key],
+      });
+      const format = await client.icds.create({
+        name: uniqueName("icd"),
+        messages: [read, own, query],
+      });
+      await client.icds.create({
+        name: uniqueName("other"),
+        messages: [icd.messageZ.parse({ name: `${term} other`, payload: TEXT })],
+      });
+      const entry = bus.readEntryZ.parse({
+        icd: format.key,
+        messages: [{ message: read.key }],
+        requests: [{ message: { message: query.key }, rate: 4 }],
+      });
+      await renderEntries({ entries: [entry] });
+      fireEvent.click(
+        await screen.findByRole("treeitem", { name: new RegExp(format.name) }),
+      );
+      fireEvent.click(await findDialogTriggerByText("Reading"));
+      const dialogs = await screen.findAllByRole("dialog");
+      const dialog = within(dialogs[dialogs.length - 1]);
+      fireEvent.change(
+        await dialog.findByPlaceholderText("Search message formats..."),
+        { target: { value: term } },
+      );
+      await dialog.findByText(own.name);
+      expect(dialog.queryByText(`${term} other`)).toBeNull();
     });
 
     it("should end each request row with its rate, so the rates line up", async () => {

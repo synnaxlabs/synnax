@@ -127,46 +127,64 @@ export interface MessageFormatFieldProps extends Pick<
   Input.ItemProps,
   "helpText" | "status" | "padHelpText"
 > {
+  /** Names the field and the message it picks. Defaults to "Message format". */
+  label?: string;
   /** The ICD of the picked message. Absent before a pick. */
   icdKey?: icd.Key;
   /** The key of the picked message. Absent before a pick. */
   message?: icd.MessageKey;
-  onChange: (icdKey: icd.Key, message: icd.Message) => void;
-  /** The formats of the messages that the field lists and creates. Defaults to JSON. */
+  /** Called with the pick and each message of its ICD, as the Core holds them. */
+  onChange: (icdKey: icd.Key, message: icd.Message, messages: icd.Message[]) => void;
+  /**
+   * The formats of the messages that the field creates, and lists unless accepts is
+   * given. Defaults to JSON.
+   */
   formats?: readonly payload.Format[];
+  /** @returns whether the field lists a message, of any format. */
+  accepts?: (message: icd.Message) => boolean;
   /**
    * Creates an empty message of the format in the ICD of icdKey. When given, the field
    * offers a pinned create item, such as "New text message", for each format that it
-   * lists, unless the ICD's form is in preview.
+   * creates, unless the ICD's form is in preview.
    */
   onCreate?: (format: payload.Format) => void;
+  /** The text of the create item of each format, in place of "New text message". */
+  createTexts?: Partial<Record<payload.Format, string>>;
   /** Empties the pick. When given, the field offers a pinned "No message format". */
   onClear?: () => void;
   /** Lists only the messages of this ICD. */
   within?: icd.Key;
+  /** Hides the tasks that use the ICD, for a field below one that shows them. */
+  usesHidden?: boolean;
   disabled?: boolean;
   /** Shows the pick read only. */
   preview?: boolean;
 }
 
 /**
- * Picks a message from the messages of every ICD in formats, beside a button that opens
- * the editor at it. A search matches the names of ICDs and of their messages on the
- * Core, and lists every message of each match in formats. The field shows a picked
- * message of any format, and under it the tasks that use its ICD.
+ * Picks a message of any ICD, beside a button that opens the editor at it. A search
+ * matches the names of ICDs and of their messages on the Core, and lists each message
+ * of each match that the field lists. The field shows a picked message of any format,
+ * and under it the tasks that use its ICD.
  */
 export const MessageFormatField = ({
+  label = "Message format",
   icdKey,
   message,
   onChange,
   formats = JSON_ONLY,
+  accepts,
   onCreate,
+  createTexts,
   onClear,
   within,
+  usesHidden = false,
   disabled = false,
   preview = false,
   ...rest
 }: MessageFormatFieldProps): ReactElement => {
+  const resourceName = label.toLowerCase();
+  const texts = { ...CREATE_TEXTS, ...createTexts };
   const icds = PICD.useList(
     within == null ? undefined : { query: { where: { key: { in: [within] } } } },
   );
@@ -203,11 +221,11 @@ export const MessageFormatField = ({
     subscribe: icds.subscribe,
     getItem: icds.getItem,
   });
+  const listed = (m: icd.Message): boolean =>
+    accepts == null ? formats.includes(m.payload.format) : accepts(m);
   const data = useMemoDeepEqual(
     parents.flatMap((parent) =>
-      [...choicesOf(parent).values()]
-        .filter(({ format }) => formats.includes(format))
-        .map(({ key }) => key),
+      parent.messages.filter(listed).map(({ key }) => choiceKey(parent.key, key)),
     ),
   );
   // A page of ICDs with no listed message adds no row, so no scroll asks for the next.
@@ -237,15 +255,16 @@ export const MessageFormatField = ({
       return;
     }
     const [parent, messageKey] = parseChoiceKey(key);
-    const picked = icds.getItem(parent)?.messages.find(({ key }) => key === messageKey);
-    if (picked == null) throw new Error(`No message format has the key ${key}`);
-    onChange(parent, picked);
+    const messages = icds.getItem(parent)?.messages ?? [];
+    const picked = messages.find(({ key }) => key === messageKey);
+    if (picked == null) throw new Error(`No ${resourceName} has the key ${key}`);
+    onChange(parent, picked, messages);
   };
   return (
-    <Input.Item label="Message format" {...rest}>
+    <Input.Item label={label} {...rest}>
       <Flex.Box x align="center" gap="small">
         <Select.Single<string, Choice>
-          resourceName="message format"
+          resourceName={resourceName}
           value={icdKey == null || message == null ? "" : choiceKey(icdKey, message)}
           onChange={handleChange}
           data={data}
@@ -266,16 +285,16 @@ export const MessageFormatField = ({
                   <Select.Item
                     key={format}
                     itemKey={createKey(format)}
-                    textValue={CREATE_TEXTS[format]}
+                    textValue={texts[format]}
                   >
                     <Icon.Add />
-                    {CREATE_TEXTS[format]}
+                    {texts[format]}
                   </Select.Item>
                 ))}
                 {onClear != null && (
-                  <Select.Item itemKey={NONE} textValue="No message format">
+                  <Select.Item itemKey={NONE} textValue={`No ${resourceName}`}>
                     <Icon.None />
-                    No message format
+                    No {resourceName}
                   </Select.Item>
                 )}
               </>
@@ -288,7 +307,7 @@ export const MessageFormatField = ({
           <OpenInEditor icdKey={icdKey} message={message} />
         )}
       </Flex.Box>
-      {icdKey != null && (
+      {icdKey != null && !usesHidden && (
         // The line keeps its space while the uses load, so the fields below stay put.
         <Flex.Box x align="center" className={CSS.BE("message-format", "uses")}>
           <Uses icdKey={icdKey} />

@@ -203,10 +203,14 @@ const EntryDetails = ({
     messages,
   )[0]?.format;
   const icdKey = PForm.useFieldValue(path.icd);
+  const start = PForm.useFieldValue(path.startRequest, { optional: true });
+  const requests = PForm.useFieldValue(path.requests);
   const encoding = PForm.useFieldValue(
     PICD.formPath.messages[reads.length === 1 ? reads[0].message : ""].payload.format,
     { optional: true, ctx: format },
   );
+  // The requests of an entry are messages of its ICD, so they keep it in that ICD.
+  const sends = start != null || requests.length > 0;
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
       <PForm.Sections>
@@ -231,6 +235,7 @@ const EntryDetails = ({
               onChange={onFormatChange}
               formats={entryFormats(entries, entry, messages)}
               onCreate={onFormatCreate}
+              within={sends ? icdKey : undefined}
               preview={isPreview}
             />
           )}
@@ -278,7 +283,7 @@ const Panes = ({ device, prefix }: PanesProps): ReactElement => {
     current,
     addField,
     addMessage,
-    setMessage,
+    setMessages,
     setNewMessage,
   } = useTree({
     sources: ENTRIES,
@@ -385,7 +390,7 @@ const Panes = ({ device, prefix }: PanesProps): ReactElement => {
         }
         onAddField={() => addField(entry.key, 0)}
         onAddMessage={() => addMessage(entry.key)}
-        onFormatChange={(icdKey, message) => setMessage(entry.key, icdKey, message)}
+        onFormatChange={(icdKey, message) => setMessages(entry.key, icdKey, [message])}
         onFormatCreate={(f) => setNewMessage(entry.key, f)}
       />
     );

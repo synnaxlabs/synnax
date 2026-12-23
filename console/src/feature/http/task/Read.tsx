@@ -47,6 +47,7 @@ import {
   endpointName,
   heldOf,
   httpOf,
+  isRequest,
   replyName,
 } from "@/feature/http/task/request";
 import { RequestFields } from "@/feature/http/task/RequestFields";
@@ -89,25 +90,83 @@ const endpointPrefix = (deviceName: string, path: string): string =>
 
 const READ_METHODS: readonly xhttp.Method[] = ["GET", "POST"];
 
+/** A new request sends text, as createRequest makes it. */
+const REQUEST_FORMATS: readonly payload.Format[] = ["text"];
+
+const REQUEST_CREATE_TEXTS = { text: "New request" };
+
+/** @returns whether an endpoint can read a message: any message but a request. */
+const readable = (message: icd.Message): boolean => !isRequest(message);
+
 interface RequestSectionProps extends PropsWithChildren {
   /** The key of the endpoint. */
   endpoint: string;
   actions?: ReactNode;
+  /** Makes the endpoint send a request message of any ICD, and read its replies. */
+  onRequestChange: (
+    icdKey: icd.Key,
+    request: icd.Message,
+    messages: icd.Message[],
+  ) => void;
+  /** Makes the endpoint send a new request message in its ICD. */
+  onRequestCreate: () => void;
+  disabled: boolean;
+  /** The key of each message that the task made. */
+  made: RefObject<Set<string>>;
 }
 
-/** The request that polls an endpoint. Children follow the path and body. */
-const RequestSection: FC<RequestSectionProps> = ({ endpoint, actions, children }) => {
+/**
+ * The request that an endpoint sends, which a user picks from the requests of every
+ * ICD. Children follow the path and body.
+ */
+const RequestSection: FC<RequestSectionProps> = ({
+  endpoint,
+  actions,
+  onRequestChange,
+  onRequestCreate,
+  disabled,
+  made,
+  children,
+}) => {
+  const ctx = PForm.useContext();
+  const isPreview = Task.useIsPreview();
   const path = root.config.endpoints[endpoint];
   const icdKey = PForm.useFieldValue(path.icd, { optional: true });
   const request = PForm.useFieldValue(path.request, { optional: true });
+  const statuses = PForm.useStatuses(path.request);
+  const status = ICD.Write.statusOf(statuses, deep.present(path.request));
+  const shared = () => {
+    const all = ctx.get(root.config.endpoints).value;
+    const sent = all.find(({ key }) => key === endpoint)?.request?.message;
+    return (
+      sent != null &&
+      all.some((ep) => ep.key !== endpoint && ep.request?.message === sent)
+    );
+  };
   return (
     <PForm.Section title="Request" actions={actions}>
+      <ICD.MessageFormatField
+        label="Request"
+        icdKey={icdKey ?? undefined}
+        message={request?.message}
+        onChange={onRequestChange}
+        formats={REQUEST_FORMATS}
+        accepts={isRequest}
+        onCreate={onRequestCreate}
+        createTexts={REQUEST_CREATE_TEXTS}
+        helpText={status?.message}
+        status={status?.variant}
+        disabled={disabled}
+        preview={isPreview}
+      />
       {icdKey != null && request != null ? (
         <RequestFields
           icdKey={icdKey}
           path={deep.present(path.request)}
           methods={READ_METHODS}
           body
+          shared={shared}
+          made={made}
         >
           {children}
         </RequestFields>
@@ -262,7 +321,7 @@ const useMessageProps = (
     path,
     read,
     prefix,
-    sourceLabel: "Poll time",
+    sourceLabel: "Request time",
   };
 };
 
@@ -324,8 +383,12 @@ interface EndpointDetailsProps {
   onAddField: () => void;
   /** Adds a message to the endpoint, for responses that its messages do not cover. */
   onAddMessage: () => void;
-  /** Makes an endpoint that reads an ICD and sends no request send a new one. */
-  onAddRequest: () => void;
+  /** Makes the endpoint send a request message of any ICD, and read its replies. */
+  onRequestChange: RequestSectionProps["onRequestChange"];
+  /** Makes the endpoint send a new request message in its ICD. */
+  onRequestCreate: () => void;
+  /** The key of each message that the task made. */
+  made: RefObject<Set<string>>;
   /** Adds fields from the response of the endpoint, when it reads an ICD. */
   onAddData: () => void;
   /** Reads a message of an ICD instead of the one message that the endpoint reads. */
@@ -345,7 +408,9 @@ const EndpointDetails: FC<EndpointDetailsProps> = ({
   device,
   onAddField,
   onAddMessage,
-  onAddRequest,
+  onRequestChange,
+  onRequestCreate,
+  made,
   onAddData,
   onFormatChange,
   onFormatCreate,
@@ -365,17 +430,15 @@ const EndpointDetails: FC<EndpointDetailsProps> = ({
       <PForm.Sections className={CSS.B("endpoint-form")}>
         <RequestSection
           endpoint={endpoint}
+          onRequestChange={onRequestChange}
+          onRequestCreate={onRequestCreate}
+          disabled={bindDisabled}
+          made={made}
           actions={
             !isPreview && (
               <>
                 {encoding != null && (
                   <ICD.AddField onClick={onAddField} disabled={bindDisabled} />
-                )}
-                {icdKey != null && request == null && (
-                  <Button.Button variant="text" size="small" onClick={onAddRequest}>
-                    <Icon.Add />
-                    Add request
-                  </Button.Button>
                 )}
                 <Button.Button variant="text" size="small" onClick={onAddMessage}>
                   <Icon.Add />
@@ -402,9 +465,12 @@ const EndpointDetails: FC<EndpointDetailsProps> = ({
               message={reads[0].message}
               onChange={onFormatChange}
               formats={payload.FORMATS}
+              accepts={readable}
               onCreate={onFormatCreate}
               within={request == null ? undefined : icdKey}
+              usesHidden
               disabled={bindDisabled}
+              preview={isPreview}
             />
           )}
         </RequestSection>
@@ -485,7 +551,7 @@ const Endpoints: FC<EndpointsProps> = ({
     current,
     addField,
     addMessage,
-    setMessage,
+    setMessages,
     setNewMessage,
   } = ICD.Tree.use({
     sources: root.config.endpoints,
@@ -538,6 +604,7 @@ const Endpoints: FC<EndpointsProps> = ({
         format.form.insert(PICD.formPath.messages, reply, request.key);
       });
     }
+    made.current.add(request.key);
     made.current.add(reply.key);
     return {
       ...ep,
@@ -596,14 +663,28 @@ const Endpoints: FC<EndpointsProps> = ({
   };
 
   /**
-   * Makes an endpoint that reads an ICD and sends no request send a new request
-   * message, which each message that the endpoint reads answers. The request goes
-   * before the first message that the endpoint reads.
+   * Removes the request message of an endpoint from its ICD when the task made it and
+   * no other endpoint sends it.
    */
-  const handleAddRequest = (key: string) => {
+  const leaveRequest = (ep: ReadEndpoint) => {
+    const left = ep.request?.message;
+    if (ep.icd == null || left == null || !made.current.has(left)) return;
+    const all = ctx.get(root.config.endpoints).value;
+    if (all.some((e) => e.key !== ep.key && e.request?.message === left)) return;
+    made.current.delete(left);
+    ICD.removeMessage(ICD.formatOf(formats, ep.icd), left);
+  };
+
+  /**
+   * Makes an endpoint that reads an ICD send a new request message, which each message
+   * that the endpoint reads answers. The request goes before the first message that the
+   * endpoint reads. The request that the endpoint sent leaves its ICD as leaveRequest
+   * says.
+   */
+  const handleNewRequest = (key: string) => {
     const path = root.config.endpoints[key];
     const ep = ctx.get(path).value;
-    if (!readsICD(ep) || ep.request != null) return;
+    if (!readsICD(ep)) return;
     const format = ICD.formatOf(formats, ep.icd);
     const held = format.value().messages;
     const replies = ep.messages.map(({ message }) => message);
@@ -611,8 +692,38 @@ const Endpoints: FC<EndpointsProps> = ({
     const first = held.findIndex(({ key: k }) => replies.includes(k));
     // An absent key puts the request first.
     const after = first < 0 ? held.at(-1)?.key : held[first - 1]?.key;
+    leaveRequest(ep);
     format.insert(PICD.formPath.messages, request, after);
+    made.current.add(request.key);
     ctx.set(path.request, { message: request.key, bindings: [] });
+  };
+
+  /**
+   * Makes an endpoint send a request message of any ICD, and read each reply of it.
+   * The request that the endpoint sent leaves its ICD as leaveRequest says, and each
+   * message that it stops reading as setMessages says.
+   */
+  const setRequest = (
+    key: string,
+    icdKey: icd.Key,
+    picked: icd.Message,
+    messages: icd.Message[],
+  ) => {
+    const path = root.config.endpoints[key];
+    const ep = ctx.get(path).value;
+    if (ep.icd === icdKey && ep.request?.message === picked.key) return;
+    // The open form of the ICD holds edits that the Core may not hold yet.
+    const held = formats.get(icdKey)?.value().messages ?? messages;
+    const request = held.find(({ key: k }) => k === picked.key) ?? picked;
+    const replies = request.replies.flatMap(
+      (reply) => held.find(({ key: k }) => k === reply) ?? [],
+    );
+    leaveRequest(ep);
+    ctx.batch(() => {
+      // The request comes first, so each read reuses the channels it stores.
+      ctx.set(path.request, ICD.Write.request(request));
+      setMessages(key, icdKey, replies);
+    });
   };
 
   const addData = useAddData();
@@ -773,10 +884,14 @@ const Endpoints: FC<EndpointsProps> = ({
         device={device}
         onAddField={() => addField(ep.key, 0)}
         onAddMessage={() => handleAddMessage(ep.key)}
-        onAddRequest={() => handleAddRequest(ep.key)}
+        onRequestChange={(icdKey, request, messages) =>
+          setRequest(ep.key, icdKey, request, messages)
+        }
+        onRequestCreate={() => handleNewRequest(ep.key)}
+        made={made}
         onAddData={() => handleAddData(ep.key)}
         onFormatChange={(icdKey, message) => {
-          setMessage(ep.key, icdKey, message);
+          setMessages(ep.key, icdKey, [message]);
           joinReplies(ep.key);
         }}
         onFormatCreate={(format) => {
