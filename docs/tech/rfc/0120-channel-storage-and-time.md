@@ -741,6 +741,9 @@ alignment and inputs of two clocks by sample time:
      value that history does not have, then the right one. `main` never gives the sum of
      the two newest samples.
 
+- **Limit of windows**: `avg`, `min`, and `max` over a window give one value for each
+  batch of samples and window, so their history depends on the pages of the read and can
+  differ from live, as in v0.62.
 - **Running operations**: An operation that keeps state across samples with no window,
   such as `max` with no window or a stateful variable, keeps `main`'s behavior: a
   history read starts it at the read start, and live starts it at its open.
