@@ -56,6 +56,8 @@ learn when a step moves on and when a sequence stops, see
 | Assignment    | `target = 400.0`                                             |
 | Function call | `notify()`                                                   |
 
+The gate `tank_pt > 300` checks the newest value, also one from before the step began.
+
 A step that is not a stage or a sequence moves on when the last node of the step outputs
 a true value. When that node has no output, the step moves on after the node runs
 without an error. A write always moves on. A wait moves on when its time is up. To learn

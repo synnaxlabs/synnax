@@ -19,6 +19,11 @@ Before you start, [create](/reference/channels/create) each output channel, such
 channel, use a new one for each output, because the automation writes the index too. If
 the output channel does not exist, the code does not compile.
 
+If two flows write to outputs on one index and their inputs arrive at different times,
+such as from two tasks, the automation stops. Its status is `Failed to run Arc program`
+on a Driver, or `Failed to write channel data` on the Core, and the details say
+`frame must have exactly one series for each data channel of the index`.
+
 Each recipe below is a complete program. To run one,
 [create an Arc automation](/reference/control/arc/automations#create-an-arc-automation),
 copy the code, choose a Driver, and click **Start**.
