@@ -208,12 +208,10 @@ class Drainer {
         std::size_t from,
         std::size_t to
     ) const;
-    /// @returns for each frame of frames from from to to, true when the Core stores
-    /// a sample of each group of the frame at the first time of the group, as for a
-    /// frame that a live writer sent. It reads one channel of each group.
+    /// @returns for each frame of frames from from to to, true when the Core holds it,
+    /// as held_frames gives it, as for a frame that a live writer sent.
     [[nodiscard]] std::pair<std::vector<bool>, x::errors::Error> stored_frames(
         const Header &header,
-        const Reader &reader,
         const std::vector<x::telem::Frame> &frames,
         std::size_t from,
         std::size_t to

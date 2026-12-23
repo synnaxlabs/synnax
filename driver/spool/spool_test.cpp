@@ -14,6 +14,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <string>
 #include <thread>
@@ -2574,5 +2575,64 @@ TEST(GroupChannelTest, PrefersAFixedSampleSize) {
     EXPECT_EQ(group_channel(fr, 0), 1);
     EXPECT_EQ(group_channel(fr, 1), 2);
     EXPECT_FALSE(group_channel(fr, 2).has_value());
+}
+
+/// @brief it should give each channel the first time of its time group, and leave out a
+/// channel of no group and of a group with no time.
+TEST(FrameTimesTest, GivesEachChannelTheFirstTimeOfItsGroup) {
+    x::telem::Frame fr(4);
+    for (std::uint32_t key = 1; key <= 4; key++)
+        fr.emplace(key, x::telem::Series(1.5f));
+    fr.groups = std::make_unique<std::vector<std::uint32_t>>(
+        std::vector<std::uint32_t>{0, 1, 0, 2}
+    );
+    fr.emplace_time(0, stamps({10, 20}));
+    fr.emplace_time(1, stamps({30}));
+    std::map<std::uint32_t, x::telem::Timestamp> times;
+    for (const auto &[channel, time]: frame_times(fr))
+        times.emplace(channel, time);
+    const std::map<std::uint32_t, x::telem::Timestamp> want{
+        {1, x::telem::Timestamp(10)},
+        {2, x::telem::Timestamp(30)},
+        {3, x::telem::Timestamp(10)},
+    };
+    EXPECT_EQ(times, want);
+    EXPECT_TRUE(frame_times(x::telem::Frame()).empty());
+}
+
+/// @brief it should hold only a frame with each of its times on its channel, hold no
+/// frame without a time, and read each channel once over the times of all frames.
+TEST(HeldFramesTest, HoldsAFrameWithEachOfItsTimesStored) {
+    const auto at = [](const std::int64_t t) { return x::telem::Timestamp(t); };
+    std::map<std::uint32_t, x::telem::TimeRange> reads;
+    const auto held = ASSERT_NIL_P(held_frames(
+        {{{1, at(10)}, {2, at(10)}}, {{1, at(20)}, {2, at(20)}}, {}},
+        [&](const std::uint32_t channel, const x::telem::TimeRange bounds) {
+            EXPECT_TRUE(reads.emplace(channel, bounds).second);
+            std::vector<x::telem::Timestamp> times{at(10)};
+            if (channel == 1) times.push_back(at(20));
+            return std::pair{times, x::errors::NIL};
+        }
+    ));
+    EXPECT_EQ(held, (std::vector{true, false, false}));
+    ASSERT_EQ(reads.size(), 2);
+    for (const auto &[channel, bounds]: reads)
+        EXPECT_EQ(bounds, (x::telem::TimeRange{at(10), at(21)})) << channel;
+}
+
+/// @brief it should return the error of a read.
+TEST(HeldFramesTest, ReturnsTheErrorOfARead) {
+    ASSERT_OCCURRED_AS_P(
+        held_frames(
+            {{{1, x::telem::Timestamp(10)}}},
+            [](const std::uint32_t, const x::telem::TimeRange) {
+                return std::pair{
+                    std::vector<x::telem::Timestamp>{},
+                    x::errors::NOT_FOUND
+                };
+            }
+        ),
+        x::errors::NOT_FOUND
+    );
 }
 }
