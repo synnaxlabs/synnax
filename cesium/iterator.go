@@ -285,6 +285,15 @@ func (i *Iterator) SeekGE(ctx context.Context, ts telem.TimeStamp) bool {
 	return i.seek(func(u *unary.Iterator) bool { return u.SeekGE(ctx, ts) })
 }
 
+// SeekKeyframe moves the iterator to the last keyframe at or before ts, from which a
+// Next reads frames that decode up to ts. A channel gives false when it holds no such
+// keyframe, or when a frame between the keyframe and ts is missing. A channel that is
+// not video fails with validate.ErrValidation.
+func (i *Iterator) SeekKeyframe(ctx context.Context, ts telem.TimeStamp) bool {
+	i.guard.check()
+	return i.seek(func(u *unary.Iterator) bool { return u.SeekKeyframe(ctx, ts) })
+}
+
 // Valid returns true if any channel's iterator points to data. It returns false once
 // the iterator is closed.
 func (i *Iterator) Valid() bool {
