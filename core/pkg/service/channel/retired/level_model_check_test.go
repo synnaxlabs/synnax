@@ -416,6 +416,8 @@ func meet(calls []levelCall, clock channel.Key) bool {
 type levelMaker struct {
 	*rand.Rand
 	users []retired.User
+	// expressions is true to trigger some calls by an expression of a channel.
+	expressions bool
 }
 
 func (m levelMaker) level() int {
@@ -457,10 +459,17 @@ func (m levelMaker) call() string {
 	return fmt.Sprintf("control.set_authority(value=%d%s)\n", m.level(), target)
 }
 
+// levelExpressions are expressions of a trigger channel. The last two give no value for
+// a sample of 0, so what they trigger does not act.
+var levelExpressions = []string{"u8(%s > 0)", "u8(10 / %s)", "u8(10 %% %s)"}
+
 // calls returns calls that one trigger makes, or the start of their stage when stage is
 // true.
 func (m levelMaker) calls(indent string, stage bool) string {
 	trigger := fmt.Sprintf("c_%d", m.IntN(3))
+	if m.expressions && m.IntN(3) == 0 {
+		trigger = fmt.Sprintf(levelExpressions[m.IntN(len(levelExpressions))], trigger)
+	}
 	// A sample of 0 does not pass the second one.
 	if m.IntN(5) > 0 {
 		trigger += " -> "
@@ -1518,49 +1527,109 @@ sequence {
 	}
 	// A level may differ with no status only when calls for the time and for its data
 	// meet in one cycle by different triggers.
+	check := func(
+		ctx context.Context,
+		sequence, programs uint64,
+		expressions bool,
+	) (exact int) {
+		GinkgoHelper()
+		const orders, cycles = 6, 8
+		// The unnamed programs name no time channel.
+		var named, unnamed levelCount
+		var imports importCount
+		for i := range programs {
+			m := levelMaker{
+				Rand: rand.New(rand.NewPCG(sequence, i)), expressions: expressions,
+			}
+			m.users = levelUsers[:1+m.IntN(len(levelUsers))]
+			text, n := m.program(), &unnamed
+			if strings.Contains(text, "daq_time") ||
+				strings.Contains(text, "vent_time") {
+				n = &named
+			}
+			n.add(ctx, m, text, orders, cycles)
+			imports.add(ctx, m.cluster(), text)
+		}
+		AddReportEntry("the programs", fmt.Sprintf(
+			"COUNT named %s\nCOUNT unnamed %s\n"+
+				"COUNT imports told %d free %d silent %d\n"+
+				"SHAPES of the other stops: %s\nNEITHER\n%s"+
+				"STOPPED\n%sOTHER\n%sALWAYS\n%sWARNED\n%sNEEDLESS\n%sEND",
+			&named, &unnamed, imports.told, imports.free, len(imports.silent),
+			shapes(slices.Concat(named.other, unnamed.other)),
+			shortest(slices.Concat(named.neither, unnamed.neither), 1000),
+			shortest(slices.Concat(named.stopped, unnamed.stopped), 4),
+			shortest(slices.Concat(named.other, unnamed.other), 4),
+			shortest(slices.Concat(named.alwaysDiffers, unnamed.alwaysDiffers), 4),
+			shortest(slices.Concat(named.warned, unnamed.warned), 4),
+			shortest(slices.Concat(named.needless, unnamed.needless), 4),
+		))
+		silent := slices.Concat(
+			named.silent, unnamed.silent, imports.silent, named.idle, unnamed.idle,
+		)
+		if len(silent) > 0 {
+			Fail(fmt.Sprintf(
+				"%d programs are wrong in silence or stop with no need, the shortest are\n%s",
+				len(silent),
+				shortest(silent, 8),
+			))
+		}
+		return named.exact + unnamed.exact
+	}
 	DescribeTable("Should keep the level of each data channel",
 		func(ctx SpecContext, sequence uint64) {
-			const programs, orders, cycles = 250, 6, 8
-			// The unnamed programs name no time channel.
-			var named, unnamed levelCount
-			var imports importCount
-			for i := range uint64(programs) {
-				m := levelMaker{Rand: rand.New(rand.NewPCG(sequence, i))}
-				m.users = levelUsers[:1+m.IntN(len(levelUsers))]
-				text, n := m.program(), &unnamed
-				if strings.Contains(text, "daq_time") ||
-					strings.Contains(text, "vent_time") {
-					n = &named
-				}
-				n.add(ctx, m, text, orders, cycles)
-				imports.add(ctx, m.cluster(), text)
-			}
-			AddReportEntry("the programs", fmt.Sprintf(
-				"COUNT named %s\nCOUNT unnamed %s\n"+
-					"COUNT imports told %d free %d silent %d\n"+
-					"SHAPES of the other stops: %s\nNEITHER\n%s"+
-					"STOPPED\n%sOTHER\n%sALWAYS\n%sWARNED\n%sNEEDLESS\n%sEND",
-				&named, &unnamed, imports.told, imports.free, len(imports.silent),
-				shapes(slices.Concat(named.other, unnamed.other)),
-				shortest(slices.Concat(named.neither, unnamed.neither), 1000),
-				shortest(slices.Concat(named.stopped, unnamed.stopped), 4),
-				shortest(slices.Concat(named.other, unnamed.other), 4),
-				shortest(slices.Concat(named.alwaysDiffers, unnamed.alwaysDiffers), 4),
-				shortest(slices.Concat(named.warned, unnamed.warned), 4),
-				shortest(slices.Concat(named.needless, unnamed.needless), 4),
-			))
-			Expect(named.exact + unnamed.exact).To(BeNumerically(">", programs/4))
-			silent := slices.Concat(
-				named.silent, unnamed.silent, imports.silent, named.idle, unnamed.idle,
-			)
-			if len(silent) > 0 {
-				Fail(fmt.Sprintf(
-					"%d programs are wrong in silence or stop with no need, the shortest are\n%s",
-					len(silent),
-					shortest(silent, 8),
-				))
-			}
+			const programs = 250
+			Expect(check(ctx, sequence, programs, false)).
+				To(BeNumerically(">", programs/4))
 		},
 		entries,
+	)
+	DescribeTable("Should keep the level when expressions make calls",
+		func(ctx SpecContext, sequence uint64) {
+			// Each program holds many runtimes until the end of its spec.
+			const programs = 20
+			Expect(check(ctx, sequence, programs, true)).To(BeNumerically(">", 0))
+		},
+		entries[:8],
+	)
+
+	// A line whose expression gives no value for a sample does not act, and the other
+	// line of the channel does.
+	DescribeTable("Should keep the level when one of two calls does not act",
+		func(ctx SpecContext, byTime, byData string) {
+			c := levelMaker{users: levelUsers[:1]}.cluster()
+			text := fmt.Sprintf(
+				"%strig -> ai_0\n%s -> control.set_authority(value=50, channel=daq_time)\n"+
+					"%s -> control.set_authority(value=200, channel=ai_0)\n",
+				head,
+				byTime,
+				byData,
+			)
+			res := convertLevels(ctx, text, c)
+			after := res.Program.Sources[0].Text
+			AddReportEntry("the upgrade", fmt.Sprintf(
+				"TRAP %s, %s: %d stops, %d limits\n%sEND",
+				byTime, byData, len(res.Stops), len(res.Limits), after,
+			))
+			if len(res.Stops) > 0 {
+				return
+			}
+			for _, samples := range [][]float64{{0, 1, 0}, {1, 0, 1}, {2, 0, 2}} {
+				p := openLevelPair(ctx, c, text, after)
+				p.through = true
+				i := -1
+				d := p.compare(ctx, func() map[channel.Key]float64 {
+					i++
+					return map[channel.Key]float64{c0: samples[i]}
+				}, len(samples)+1)
+				Expect(d.String()).To(BeEmpty(), after)
+			}
+		},
+		Entry("a comparison, which always gives one", "c_0", "u8(c_0 > 0)"),
+		Entry("the data by a division", "c_0", "u8(10 / c_0)"),
+		Entry("the time by a division", "u8(10 / c_0)", "c_0"),
+		Entry("the data by a modulo", "c_0", "u8(10 % c_0)"),
+		Entry("a comparison and a division", "u8(c_0 > 0)", "u8(10 / c_0)"),
+		Entry("both by one division", "u8(10 / c_0)", "u8(10 / c_0)"),
 	)
 })
