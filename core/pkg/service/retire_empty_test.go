@@ -35,7 +35,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Index channels of v0.62 with no samples or no data with samples", func() {
+var _ = Describe("Index channels of v0.62 with no samples of their own or their data", func() {
 	// upgrade writes a store of v0.62 with index and with an index that has a sample,
 	// and with a log that shows both when logged is true. A stored index has a sample
 	// at each of stamps, and damage, which may be nil, changes its directory. upgrade
