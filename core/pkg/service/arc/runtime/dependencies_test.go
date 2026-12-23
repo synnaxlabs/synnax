@@ -458,16 +458,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 				return channelSvc.NewWriter(tx).Create(ctx, ch)
 			})).To(Succeed())
 		}
-		newIndex := func(ctx SpecContext) *channel.Channel {
-			GinkgoHelper()
-			idx := &channel.Channel{
-				Name:     channeltestutil.UniqueChannelName(),
-				DataType: telem.TimestampT,
-			}
-			create(ctx, idx)
-			return idx
-		}
-		newData := func(ctx SpecContext, idx *channel.Channel) *channel.Channel {
+		newData := func(ctx SpecContext) *channel.Channel {
 			GinkgoHelper()
 			ch := &channel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
@@ -497,10 +488,9 @@ var _ = Describe("Dependencies", Ordered, func() {
 		}
 
 		It(
-			"Should put each output on one index in a group of its own with no clock",
+			"Should put each output in a group of its own with no clock",
 			func(ctx SpecContext) {
-				idx := newIndex(ctx)
-				a, b := newData(ctx, idx), newData(ctx, idx)
+				a, b := newData(ctx), newData(ctx)
 				deps := MustSucceed(
 					runtime.NewDependencies(ctx, db, channelSvc, writes(a, b)),
 				)
@@ -537,7 +527,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 		Describe("A stored channel with no index", func() {
 			var ch channel.Channel
 			BeforeEach(func(ctx SpecContext) {
-				ch = *newData(ctx, newIndex(ctx))
+				ch = *newData(ctx)
 				ch.RawKey += 10000
 				ch.Name = channeltestutil.UniqueChannelName()
 				Expect(gorp.NewCreate[channel.Key, *channel.Channel]().
@@ -571,8 +561,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 		It(
 			"Should give a channel that only an authority names a group",
 			func(ctx SpecContext) {
-				idx := newIndex(ctx)
-				ch := newData(ctx, idx)
+				ch := newData(ctx)
 				prog := arc.Program{Authorities: ir.Authorities{
 					Channels: map[uint32]uint8{uint32(ch.Key()): 100},
 				}}

@@ -641,9 +641,9 @@ var _ = Describe("Service", func() {
 		// grantChannels grants the author retrieve on each channel.
 		grantChannels := func(ctx SpecContext, channels ...channel.Channel) {
 			GinkgoHelper()
-			var ids []resource.ID
-			for _, ch := range channels {
-				ids = append(ids, channel.ResourceID(ch.Key()))
+			ids := make([]resource.ID, len(channels))
+			for i, ch := range channels {
+				ids[i] = channel.ResourceID(ch.Key())
 			}
 			grantOn(ctx, author.ResourceID(), access.ActionRetrieve, ids...)
 		}

@@ -807,16 +807,16 @@ func (s *Service) translateBackward(channels []Channel) ([]channel.Channel, erro
 // createKey returns the key that a create gives the channel service for ch: its own
 // key, or a request for a free key when its leaseholder is node.KeyFree.
 func (s *Service) createKey(ch Channel) (channel.Key, error) {
-	switch ch.Leaseholder {
-	case 0, s.internal.Leaseholder(0):
-		return ch.Key, nil
-	case node.KeyFree:
+	if ch.Leaseholder == node.KeyFree {
 		if ch.Key.Free() {
 			return ch.Key, nil
 		}
 		return channel.FreeKey, nil
 	}
-	return 0, errors.Wrapf(query.ErrNotFound, "node %d", ch.Leaseholder)
+	if ch.Leaseholder != 0 && ch.Leaseholder != s.internal.Leaseholder(0) {
+		return 0, errors.Wrapf(query.ErrNotFound, "node %d", ch.Leaseholder)
+	}
+	return ch.Key, nil
 }
 
 // validateConcurrency refuses shared concurrency on a channel that stores its samples.
