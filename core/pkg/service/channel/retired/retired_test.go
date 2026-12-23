@@ -417,6 +417,16 @@ var _ = Describe("Convert", func() {
 				"        u8(guard) => first\n"+
 				"    }\n"+
 				"}"),
+		Entry("a call in a stage with one for the data in a stage inside it",
+			"sequence {\n    stage {\n"+
+				"        control.set_authority(value=100, channel=daq_time)\n"+
+				"        sequence {\n            stage {\n"+
+				"                control.set_authority(value=150, channel=ai_0)\n"+
+				"            }\n        }\n    }\n}",
+			"sequence {\n    stage {\n"+
+				"        sequence {\n            stage {\n"+
+				"                control.set_authority(value=100, channel=ai_0)\n"+
+				"            }\n        }\n    }\n}"),
 		Entry("calls that a channel and a number of it make",
 			"cmd -> control.set_authority(value=50, channel=daq_time)\n"+
 				"u8(cmd > 0) -> control.set_authority(value=200, channel=ai_0)",
@@ -719,6 +729,14 @@ var _ = Describe("Convert", func() {
 				"cmd -> control.set_authority(value=100, channel=ai_0)\n"+
 				"u8(trig) -> control.set_authority(value=1, channel=valve)",
 			3, "ai_0"),
+		Entry("a call in a stage before a step inside it that waits",
+			"sequence {\n    stage {\n"+
+				"        control.set_authority(value=100, channel=daq_time)\n"+
+				"        sequence {\n"+
+				"            u8(guard) -> control.set_authority(value=1, channel=valve)\n"+
+				"            control.set_authority(value=50, channel=ai_0)\n"+
+				"        }\n    }\n}",
+			5, "ai_0"),
 		Entry("a call before a stage that another stage starts at another level",
 			"sequence {\n    control.set_authority(value=100, channel=daq_time)\n"+
 				"    stage first {\n"+

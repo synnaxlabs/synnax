@@ -525,7 +525,7 @@ func (s *source) call(fn parser.IFunctionContext, at *symbol.Symbol) call {
 		c.triggers, c.waits = []string{s.moment(c.start)}, true
 	default:
 		from := string(s.runes[c.start:c.begin])
-		if key := s.reads(c.start, c.sourceEnd); key != 0 && !boolean(before) &&
+		if key := s.reads(c.start, c.sourceEnd); key != 0 &&
 			!hasCall(before) && flow.GetChildCount() == 3 &&
 			flow.FlowOperator(0).ARROW() != nil {
 			from = fmt.Sprintf("channel %d", key)
@@ -561,23 +561,6 @@ func (s *source) reads(start, end int) (key channel.Key) {
 		key = st.key
 	}
 	return key
-}
-
-// boolean reports whether tree is an expression that compares values.
-func boolean(tree antlr.Tree) bool {
-	for tree.GetChildCount() == 1 {
-		tree = tree.GetChild(0)
-	}
-	switch n := tree.(type) {
-	case parser.ILogicalOrExpressionContext, parser.ILogicalAndExpressionContext,
-		parser.IEqualityExpressionContext, parser.IRelationalExpressionContext:
-		return true
-	case parser.IUnaryExpressionContext:
-		return n.NOT() != nil
-	case parser.IPrimaryExpressionContext:
-		return n.Expression() != nil && boolean(n.Expression())
-	}
-	return false
 }
 
 // arguments returns the call of set_authority that fn is, with its channel and level.
@@ -686,8 +669,8 @@ func acts(tree antlr.Tree, fn parser.IFunctionContext) bool {
 // together returns the triggers of the call fn, which item, a statement that acts,
 // makes. All calls of a stage act in one cycle, and so do the calls of steps that
 // follow
-// each other in a sequence, with the start of a stage after them. A stage that a flow
-// starts too has a second trigger.
+// each other in a sequence. The start of a stage or a sequence acts with the statements
+// beside it, and a flow that starts it too is a second trigger.
 func (s *source) together(item antlr.Tree, fn parser.IFunctionContext) []string {
 	own, ok := item.GetParent().(parser.IBodyItemContext)
 	if !ok {
@@ -697,32 +680,33 @@ func (s *source) together(item antlr.Tree, fn parser.IFunctionContext) []string 
 	if !ok {
 		return []string{s.moment(fn.GetStart().GetStart())}
 	}
-	if kind(item) == inStage {
-		alone := s.moment(body.GetStart().GetStart())
-		stage, ok := body.GetParent().(parser.IStageDeclarationContext)
-		if !ok || kind(stage) == inProgram {
-			return []string{alone}
-		}
-		out := s.together(stage, fn)
-		if name := stage.IDENTIFIER(); name != nil &&
-			s.entered.Contains(name.GetText()) {
-			out = append(out, alone)
-		}
-		return out
-	}
-	first := own.GetStart().GetStart()
-	for _, other := range slices.Backward(body.AllBodyItem()) {
-		if start := other.GetStart().GetStart(); start < first {
-			if !acts(other, fn) {
-				if ends(other, fn) {
-					first = start
+	begin := body.BodyItem(0).GetStart().GetStart()
+	first := begin
+	if kind(item) == inSequence {
+		first = own.GetStart().GetStart()
+		for _, other := range slices.Backward(body.AllBodyItem()) {
+			if start := other.GetStart().GetStart(); start < first {
+				if !acts(other, fn) {
+					if ends(other, fn) {
+						// The value that the step waits for starts them.
+						return []string{s.moment(start)}
+					}
+					break
 				}
-				break
+				first = start
 			}
-			first = start
 		}
 	}
-	return []string{s.moment(first)}
+	alone, outer := []string{s.moment(first)}, body.GetParent()
+	if first != begin || kind(outer) == inProgram {
+		return alone
+	}
+	out := s.together(outer, fn)
+	if n, ok := outer.(interface{ IDENTIFIER() antlr.TerminalNode }); ok &&
+		n.IDENTIFIER() != nil && s.entered.Contains(n.IDENTIFIER().GetText()) {
+		out = append(out, alone...)
+	}
+	return out
 }
 
 // ends reports whether item is a flow that ends in a call of what fn calls.
