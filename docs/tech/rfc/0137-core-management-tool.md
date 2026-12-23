@@ -322,7 +322,8 @@ which sees that root calls and asks for no Authorization right.
 0063): versions, the state folder, the service state, the last 10 MB of logs,
 `crash.log`, the update history, the free disk space, and `config.yaml` with every
 secret value replaced. The person chooses where to save it, and nothing is sent
-anywhere. "Log" opens a copy of the recent log in the same way.
+anywhere. "Log" opens a copy of the recent log in the same way. Phase 6 builds both, and
+the window has no button for them before that.
 
 ## 6 The Console
 
