@@ -161,31 +161,11 @@ const restrictingFile = "RESTRICTING"
 // folder that holds such links, it finishes the change, leaves the links as they are,
 // and then returns the same error.
 func RestrictDir(path string) (Restriction, error) {
-	path = filepath.Clean(path)
-	err := checkLocalDir(path)
-	if err != nil {
-		return Restriction{}, err
-	}
-	if err = os.MkdirAll(path, 0o755); err != nil {
-		return Restriction{}, err
-	}
 	trusted, err := TrustedSIDs()
 	if err != nil {
 		return Restriction{}, err
 	}
-	foreign, err := isForeignLink(path, trusted)
-	if err != nil {
-		return Restriction{}, err
-	}
-	if foreign {
-		return Restriction{}, foreignLinkError(path)
-	}
-	// A link has access entries of its own, which do not protect its target. A mapped
-	// drive, or a link above path, can lead to a network share.
-	if path, err = finalPath(path); err != nil {
-		return Restriction{}, err
-	}
-	if err = checkLocalDir(path); err != nil {
+	if path, err = resolveLocalDir(path, trusted); err != nil {
 		return Restriction{}, err
 	}
 	admin, err := isAdmin()
@@ -228,6 +208,32 @@ func RestrictDir(path string) (Restriction, error) {
 	}
 	r.Changed = true
 	return r, nil
+}
+
+// resolveLocalDir creates the folder at path if it does not exist, and returns its path
+// with no links in it. It returns validate.ErrValidation when checkLocalDir does, and
+// when an account outside trusted owns a link at path.
+func resolveLocalDir(path string, trusted []string) (string, error) {
+	path = filepath.Clean(path)
+	if err := checkLocalDir(path); err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		return "", err
+	}
+	foreign, err := isForeignLink(path, trusted)
+	if err != nil {
+		return "", err
+	}
+	if foreign {
+		return "", foreignLinkError(path)
+	}
+	// A link has access entries of its own, which do not protect its target. A mapped
+	// drive, or a link above path, can lead to a network share.
+	if path, err = finalPath(path); err != nil {
+		return "", err
+	}
+	return path, checkLocalDir(path)
 }
 
 // restrictedDir returns the new DACL of the folder at path, as restrictedDACL does. If
