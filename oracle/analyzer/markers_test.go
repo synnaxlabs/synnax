@@ -52,6 +52,54 @@ var _ = Describe("Create and Output markers", func() {
 				" action Set {\n v string { @sensitive always }\n }\n}",
 			"x.Login.Set.v has @sensitive, which takes no argument",
 		),
+		Entry("on a file",
+			"@sensitive\nLogin struct {\n code string\n}",
+			"x.Login has @sensitive, which goes on the fields that hold a secret",
+		),
+		Entry("on an enum",
+			"Mode enum {\n a = \"a\"\n @sensitive\n}",
+			"x.Mode has @sensitive, which goes on the fields that hold a secret",
+		),
+		Entry("on an enum member",
+			"Mode enum {\n a = \"a\" {\n @sensitive\n }\n}",
+			"x.Mode.a has @sensitive, which goes on the fields that hold a secret",
+		),
+		Entry("on a member that an extending enum declares",
+			"Base enum {\n a = \"a\"\n}\n"+
+				"Mode enum extends Base {\n b = \"b\" {\n @sensitive\n }\n}",
+			"x.Mode.b has @sensitive, which goes on the fields that hold a secret",
+		),
+	)
+
+	DescribeTable("Should reject the retired @ts spelling of @sensitive",
+		func(source, message string) {
+			_, diag := Analyze(source, "x", loader)
+			Expect(diag.String()).To(ContainSubstring(message))
+		},
+		Entry("@ts sensitive on a field",
+			"Login struct {\n code string { @ts sensitive }\n}",
+			"x.Login.code has the retired @ts sensitive; write @sensitive on the field",
+		),
+		Entry("@ts no_sensitive on a field",
+			"Login struct {\n code string { @ts no_sensitive }\n}",
+			"x.Login.code has the retired @ts no_sensitive; "+
+				"write -@sensitive on the field",
+		),
+		Entry("on a field of an inline variant",
+			"Auth union on method {\n token {\n"+
+				" code string { @ts sensitive }\n }\n}",
+			"code has the retired @ts sensitive; write @sensitive on the field",
+		),
+		Entry(
+			"on a field of an action",
+			"Login struct {\n key uuid\n"+
+				" action Set {\n v string { @ts sensitive }\n }\n}",
+			"x.Login.Set.v has the retired @ts sensitive; write @sensitive on the field",
+		),
+		Entry("on a struct",
+			"Login struct {\n code string\n @ts sensitive\n}",
+			"x.Login has the retired @ts sensitive; write @sensitive on the field",
+		),
 	)
 
 	It("Should accept @create on a type and @output on a field", func() {

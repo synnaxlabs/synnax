@@ -254,24 +254,53 @@ func validateKeyTypes(c *analysisCtx, types []resolution.Type) {
 }
 
 // validateSensitive errors on a @sensitive that is not on a field, where no generator
-// reads it, and on one with an argument.
+// reads it, and on one with an argument. It also errors on the retired @ts sensitive
+// and
+//
+//	@ts	no_sensitive, which no generator reads.
 func validateSensitive(table *resolution.Table, diag *diagnostics.Files) {
 	report := func(t resolution.Type, name, problem string) {
-		diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
-			"%s has @sensitive, which %s", name, problem,
-		))
+		diag.Report(
+			t.Namespace+".oracle",
+			diagnostics.Errorf(nil, "%s has %s", name, problem),
+		)
+	}
+	refuseRetired := func(
+		t resolution.Type, name string, domains map[string]resolution.Domain,
+	) {
+		for _, tag := range []struct{ retired, current string }{
+			{"sensitive", "@sensitive"},
+			{"no_sensitive", "-@sensitive"},
+		} {
+			if _, ok := domains["ts"].Expressions.Find(tag.retired); ok {
+				report(t, name, fmt.Sprintf(
+					"the retired @ts %s; write %s on the field",
+					tag.retired, tag.current,
+				))
+			}
+		}
 	}
 	refuse := func(
 		t resolution.Type, name string, domains map[string]resolution.Domain,
 	) {
+		refuseRetired(t, name, domains)
 		if _, ok := domains["sensitive"]; ok {
-			report(t, name, "goes on the fields that hold a secret")
+			report(t, name, "@sensitive, which goes on the fields that hold a secret")
 		}
 	}
 	for _, t := range table.Types {
 		refuse(t, t.QualifiedName, t.Domains)
-		if form, ok := t.Form.(resolution.UnionForm); ok {
+		switch form := t.Form.(type) {
+		case resolution.UnionForm:
 			for _, v := range form.Variants {
+				refuse(t, t.QualifiedName+"."+v.Name, v.Domains)
+			}
+		case resolution.EnumForm:
+			members := form.Values
+			if len(form.Extends) > 0 || form.Narrows() {
+				members = form.Declared
+			}
+			for _, v := range members {
 				refuse(t, t.QualifiedName+"."+v.Name, v.Domains)
 			}
 		}
@@ -285,8 +314,10 @@ func validateSensitive(table *resolution.Table, diag *diagnostics.Files) {
 			continue
 		}
 		for _, f := range form.Fields {
+			name := t.QualifiedName + "." + f.Name
+			refuseRetired(t, name, f.Domains)
 			if len(f.Domains["sensitive"].Expressions) > 0 {
-				report(t, t.QualifiedName+"."+f.Name, "takes no argument")
+				report(t, name, "@sensitive, which takes no argument")
 			}
 		}
 	}
