@@ -752,6 +752,9 @@ type levelCount struct {
 	// places.
 	started int
 	other   []levelFault
+	// neither holds the shortest form of each program of other whose text has no shape
+	// that the page of the user shows.
+	neither []levelFault
 	// met counts the orders of samples that ended because calls met.
 	met int
 }
@@ -1103,7 +1106,11 @@ func (n *levelCount) add(
 		return
 	}
 	if len(res.Stops) > 0 {
-		n.stop(fault, stopNeed(ctx, c, before), m.formsOf(ctx, c, before, 60))
+		forms := m.formsOf(ctx, c, before, 60)
+		n.stop(fault, stopNeed(ctx, c, before), forms)
+		if forms == (stopForms{}) && shapeOf(before) == shapeNeither {
+			n.neither = append(n.neither, m.shorten(ctx, c, fault))
+		}
 		return
 	}
 	always := m.alwaysMeets(ctx, c, before, 60)
@@ -1214,6 +1221,99 @@ func (n *importCount) add(ctx context.Context, c levelCluster, before string) {
 
 // levelFault is a program whose levels the upgrade changes.
 type levelFault struct{ before, after, note string }
+
+// levelShape is a shape of the text of a stopped program.
+type levelShape int
+
+const (
+	// shapeNeither has none of the others.
+	shapeNeither levelShape = iota
+	// shapeArrows has a source with a line by => and one by ->.
+	shapeArrows
+	// shapeStart has a call with no trigger, at the start of a stage or as a step.
+	shapeStart
+)
+
+// shapeOf returns the first shape that text has.
+func shapeOf(text string) levelShape {
+	arrows, start := make(map[string]string), false
+	for line := range strings.Lines(text) {
+		line = strings.TrimSpace(line)
+		start = start || strings.HasPrefix(line, "control.set_authority(")
+		for _, arrow := range []string{" => ", " -> "} {
+			source, _, ok := strings.Cut(line, arrow)
+			if !ok {
+				continue
+			}
+			if other, seen := arrows[source]; seen && other != arrow {
+				return shapeArrows
+			}
+			arrows[source] = arrow
+		}
+	}
+	if start {
+		return shapeStart
+	}
+	return shapeNeither
+}
+
+// shapes counts faults by shape.
+func shapes(faults []levelFault) string {
+	var n [3]int
+	for _, f := range faults {
+		n[shapeOf(f.before)]++
+	}
+	return fmt.Sprintf(
+		"arrows %d start %d neither %d", n[shapeArrows], n[shapeStart], n[shapeNeither],
+	)
+}
+
+// shorten takes lines and blocks out of the program of fault while it still stops with
+// neither form 1 nor case A.
+func (m levelMaker) shorten(
+	ctx context.Context,
+	c levelCluster,
+	fault levelFault,
+) levelFault {
+	GinkgoHelper()
+	lines := strings.SplitAfter(fault.before, "\n")
+	for i := 0; i < len(lines); {
+		// A time channel with no data beside it would go to another channel.
+		if strings.HasPrefix(lines[i], "trig -> ") {
+			i++
+			continue
+		}
+		less := slices.Delete(slices.Clone(lines), i, blockEnd(lines, i))
+		text := strings.Join(less, "")
+		if _, err := arc.CompileText(
+			ctx, arc.Text{Raw: text}, symtestutil.NewRoot(c.before),
+		); err != nil {
+			i++
+			continue
+		}
+		res := convertLevels(ctx, text, c)
+		if len(res.Stops) == 0 || m.formsOf(ctx, c, text, 60) != (stopForms{}) {
+			i++
+			continue
+		}
+		// A line that had to stay before can go now.
+		lines, i = less, 0
+		fault.before, fault.after = text, res.Program.Sources[0].Text
+	}
+	return fault
+}
+
+// blockEnd returns the end of the line i of lines, or of the block that it opens.
+func blockEnd(lines []string, i int) int {
+	depth := 0
+	for j := i; j < len(lines); j++ {
+		depth += strings.Count(lines[j], "{") - strings.Count(lines[j], "}")
+		if depth <= 0 {
+			return j + 1
+		}
+	}
+	return len(lines)
+}
 
 // digits matches the numbers of a program, which its shape leaves out.
 var digits = regexp.MustCompile(`\d+`)
@@ -1438,8 +1538,11 @@ sequence {
 			AddReportEntry("the programs", fmt.Sprintf(
 				"COUNT named %s\nCOUNT unnamed %s\n"+
 					"COUNT imports told %d free %d silent %d\n"+
+					"SHAPES of the other stops: %s\nNEITHER\n%s"+
 					"STOPPED\n%sOTHER\n%sALWAYS\n%sWARNED\n%sNEEDLESS\n%sEND",
 				&named, &unnamed, imports.told, imports.free, len(imports.silent),
+				shapes(slices.Concat(named.other, unnamed.other)),
+				shortest(slices.Concat(named.neither, unnamed.neither), 1000),
 				shortest(slices.Concat(named.stopped, unnamed.stopped), 4),
 				shortest(slices.Concat(named.other, unnamed.other), 4),
 				shortest(slices.Concat(named.alwaysDiffers, unnamed.alwaysDiffers), 4),
