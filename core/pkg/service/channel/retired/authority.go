@@ -72,8 +72,9 @@ type call struct {
 	site   site
 	// valueStart and valueEnd are the runes of the level.
 	valueStart, valueEnd int
-	// start and end are the runes of the flow that ends in the call, and sourceEnd the
-	// end of its node before the call. They are 0 when the call ends no flow.
+	// start and end are the runes of the flow that ends in the call, or of a call that
+	// is an item of a stage or a sequence. sourceEnd is the end of the node before the
+	// call. They are 0 for a call in a routing table.
 	start, sourceEnd, end int
 	// calls is true when the flow calls another function before the call.
 	calls bool
@@ -128,6 +129,22 @@ func (a authority) beside(c call, k channel.Key, same bool) bool {
 	})
 }
 
+// limits reports whether the level of time can be lower than the one of data. It never
+// is when it starts no lower and each call for time has a call for data beside it that
+// sets no higher level, because a call for data alone also lifts time.
+func (a authority) limits(time, data channel.Key) bool {
+	if a.base(time) < a.base(data) {
+		return true
+	}
+	return slices.ContainsFunc(a.calls, func(c call) bool {
+		return c.key == time && (!a.beside(c, data, false) ||
+			slices.ContainsFunc(a.calls, func(o call) bool {
+				return o.key == data && o.trigger == c.trigger &&
+					o.value != c.value && o.level.hi > c.level.lo
+			}))
+	})
+}
+
 // setting is a level that a program gives to a data channel.
 type setting struct {
 	user User
@@ -167,7 +184,7 @@ func (a authority) plan(ch Channel, held []User) levelPlan {
 			p.base = append(p.base, setting{user: u, value: strconv.Itoa(low)})
 		}
 		data := a.reach(u.Key)
-		if time.lo >= data.hi {
+		if time.lo >= data.hi || !a.limits(ch.Key, u.Key) {
 			continue
 		}
 		if lowered, ok := a.paired(ch.Key, u.Key); ok {
@@ -317,6 +334,16 @@ func (s *source) call(fn parser.IFunctionContext, at *symbol.Symbol) call {
 			give([]string{"value", channelInput}[min(i, 1)], e)
 		}
 	}
+	if item, ok := fn.GetParent().(parser.ISingleInvocationContext); ok {
+		c.start, c.end = item.GetStart().GetStart(), item.GetStop().GetStop()+1
+		// The calls of a stage act together when it starts. Those of a sequence act one
+		// after the other.
+		body := item.GetParent().GetParent()
+		if _, ok := body.GetParent().(parser.IStageDeclarationContext); ok {
+			c.trigger = fmt.Sprintf("%d %p", s.index, at)
+		}
+		return c
+	}
 	node, ok := fn.GetParent().(parser.IFlowNodeContext)
 	if !ok {
 		return c
@@ -447,7 +474,7 @@ func (s *source) settle(c call, to []setting, inner []text.Edit) ([]text.Edit, b
 		case c.calls:
 			return []text.Edit{{Start: c.sourceEnd, End: c.end}}, true
 		}
-		return []text.Edit{s.removal(c.start, c.end)}, true
+		return []text.Edit{s.removal(c.start, s.comma(c.end))}, true
 	}
 	edits, ok := set(to[0])
 	if !ok || (len(to) > 1 && (c.end == 0 || c.calls)) {
@@ -471,6 +498,19 @@ func (s *source) settle(c call, to []setting, inner []text.Edit) ([]text.Edit, b
 		edits = append(edits, text.Edit{Start: c.end, End: c.end, Text: more.String()})
 	}
 	return edits, true
+}
+
+// comma returns the end of the comma that follows the item of a body that ends at end,
+// or end with none.
+func (s *source) comma(end int) int {
+	next := end
+	for next < len(s.runes) && blank(s.runes[next]) {
+		next++
+	}
+	if next < len(s.runes) && s.runes[next] == ',' {
+		return next + 1
+	}
+	return end
 }
 
 // indent returns the blank runes that start the line of the rune at i.
