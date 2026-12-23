@@ -267,6 +267,8 @@ var _ = Describe("Split of a task with two times", func() {
 		Expect(warnings).To(HaveLen(1))
 		Expect(warnings[0].Name).To(Equal("Weather"))
 		Expect(warnings[0].Description).
-			To(ContainSubstring(`"level" of endpoint GET /status`))
+			To(ContainSubstring(
+				`"received" of endpoint GET /status, "level" of endpoint GET /status.`,
+			))
 	})
 })

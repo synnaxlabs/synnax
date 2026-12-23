@@ -188,8 +188,7 @@ var _ = Describe("ICDMigration", func() {
 		asked  [][]uuid.UUID
 		lookup config.TaskNames
 		// splits holds the config key of each call of the task split, and added the
-		// keys
-		// of the tasks that it returns.
+		// keys of the tasks that it returns.
 		splits, added []uuid.UUID
 		split         config.SplitTask
 		ins           alamos.Instrumentation
@@ -225,10 +224,10 @@ var _ = Describe("ICDMigration", func() {
 			_ context.Context,
 			_ gorp.Tx,
 			from uuid.UUID,
-			configs ...msgpack.EncodedJSON,
+			count int,
 		) ([]uuid.UUID, error) {
 			splits = append(splits, from)
-			for range configs {
+			for range count {
 				added = append(added, uuid.New())
 			}
 			return added, nil

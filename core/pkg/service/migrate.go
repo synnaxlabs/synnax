@@ -575,7 +575,7 @@ func splitTask(svc *task.Service, statuses *status.Service) config.SplitTask {
 		ctx context.Context,
 		tx gorp.Tx,
 		from task.Key,
-		configs ...msgpack.EncodedJSON,
+		count int,
 	) ([]task.Key, error) {
 		var old task.Task
 		if err := svc.NewRetrieve().
@@ -585,15 +585,15 @@ func splitTask(svc *task.Service, statuses *status.Service) config.SplitTask {
 			return nil, err
 		}
 		w := svc.NewWriter(tx)
-		keys := make([]task.Key, len(configs))
-		names := make([]string, len(configs))
-		for i, cfg := range configs {
+		keys := make([]task.Key, count)
+		names := make([]string, count)
+		for i := range count {
 			names[i] = fmt.Sprintf("%s (time %d)", old.Name, i+2)
 			t := task.Task{
 				Rack:     old.Rack,
 				Name:     names[i],
 				Type:     old.Type,
-				Config:   cfg,
+				Config:   msgpack.EncodedJSON{},
 				Internal: old.Internal,
 			}
 			if err := w.Create(ctx, &t); err != nil {
@@ -622,8 +622,8 @@ func splitStatus(name string, further []string) status.Status[any] {
 			"The task gave more than one time to the values of one read. A read now "+
 				"stores all its values at one time, so the upgrade moved the values "+
 				"with another time to the new %s. Start and stop each task on its "+
-				"own. A script or a schematic that starts or stops task %q does not "+
-				"start or stop the new one.",
+				"own. A script or a schematic that starts or stops task %q acts on "+
+				"that task alone.",
 			created,
 			name,
 		),

@@ -629,8 +629,7 @@ var _ = Describe("ResolveReadConfig", func() {
 			}
 		}
 		// timeOf returns the name of the time field of rm in the first message of ic,
-		// or
-		// "" for a read that takes the time of arrival.
+		// or "" for a read that takes the time of arrival.
 		timeOf := func(ic icdv1.ICD, rm icdv1.ReadMessage) string {
 			if rm.Time == nil {
 				return ""

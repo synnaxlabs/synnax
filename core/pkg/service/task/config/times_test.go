@@ -19,7 +19,6 @@ import (
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -110,10 +109,10 @@ var _ = Describe("SplitTask", func() {
 			_ context.Context,
 			_ gorp.Tx,
 			got uuid.UUID,
-			configs ...msgpack.EncodedJSON,
+			count int,
 		) ([]uuid.UUID, error) {
 			Expect(got).To(Equal(from))
-			Expect(configs).To(Equal([]msgpack.EncodedJSON{{}, {}}))
+			Expect(count).To(Equal(2))
 			return keys, nil
 		})
 		parts := make([]arctask.Config, 2)
@@ -136,7 +135,7 @@ var _ = Describe("SplitTask", func() {
 			context.Context,
 			gorp.Tx,
 			uuid.UUID,
-			...msgpack.EncodedJSON,
+			int,
 		) ([]uuid.UUID, error) {
 			defer GinkgoRecover()
 			Fail("created a task")
@@ -152,7 +151,7 @@ var _ = Describe("SplitTask", func() {
 			context.Context,
 			gorp.Tx,
 			uuid.UUID,
-			...msgpack.EncodedJSON,
+			int,
 		) ([]uuid.UUID, error) {
 			return nil, refused
 		})

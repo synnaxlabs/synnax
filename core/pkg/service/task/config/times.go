@@ -16,7 +16,6 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -102,22 +101,21 @@ func SplitTimes(entries []TimedEntry, first int) []TimePart {
 	return parts
 }
 
-// SplitTask creates a task for each of configs beside the task that owns the config
-// with key from, with the name, the type, and the rack of that task. It reports the new
-// tasks
-// to the user, and returns their keys, which are the keys of their configs.
+// SplitTask creates count tasks beside the task that owns the config with key from,
+// each with the type and the rack of that task, a name made from its name, and an empty
+// config. It reports the new tasks to the user, and returns their keys, which are the
+// keys of their configs.
 type SplitTask func(
 	ctx context.Context,
 	tx gorp.Tx,
 	from uuid.UUID,
-	configs ...msgpack.EncodedJSON,
+	count int,
 ) ([]uuid.UUID, error)
 
 // Store creates a task for each of parts, which hold what a migration took out of the
 // config with key from, and gives each part the key of its task. It checks no part, as
-// a
-// part can hold a break that the old config had or name a record that a later migration
-// moves. It does nothing when there are no parts.
+// a part can hold a break that the old config had or name a record that a later
+// migration moves. It does nothing when there are no parts.
 func (split SplitTask) Store[E any, PE interface {
 	*E
 	gorp.Entry[uuid.UUID]
@@ -126,11 +124,7 @@ func (split SplitTask) Store[E any, PE interface {
 	if len(parts) == 0 {
 		return nil
 	}
-	drafts := make([]msgpack.EncodedJSON, len(parts))
-	for i := range drafts {
-		drafts[i] = msgpack.EncodedJSON{}
-	}
-	keys, err := split(ctx, tx, from, drafts...)
+	keys, err := split(ctx, tx, from, len(parts))
 	if err != nil {
 		return err
 	}

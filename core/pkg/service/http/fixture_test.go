@@ -34,7 +34,6 @@ import (
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -208,7 +207,7 @@ var _ = Describe("Fixture", func() {
 			context.Context,
 			gorp.Tx,
 			uuid.UUID,
-			...msgpack.EncodedJSON,
+			int,
 		) ([]uuid.UUID, error) {
 			return []uuid.UUID{second}, nil
 		}
@@ -219,8 +218,7 @@ var _ = Describe("Fixture", func() {
 			Migrations:      []gorp.Migration{svc.ICDMigration(names, split)},
 		})).To(Succeed())
 		// expectFixture expects the task with key to read ch, the channel with key
-		// number in
-		// the fixture at path.
+		// number in the fixture at path.
 		expectFixture := func(
 			path, description string,
 			key uuid.UUID,

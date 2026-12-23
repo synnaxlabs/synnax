@@ -913,10 +913,10 @@ var _ = Describe("Cutover", func() {
 					_ context.Context,
 					_ gorp.Tx,
 					from uuid.UUID,
-					configs ...msgpack.EncodedJSON,
+					count int,
 				) ([]uuid.UUID, error) {
 					Expect(from).To(Equal(key))
-					for range configs {
+					for range count {
 						added = append(added, uuid.New())
 					}
 					return added, nil
@@ -931,6 +931,7 @@ var _ = Describe("Cutover", func() {
 					c := read(ctx, k)
 					Expect(c.SampleRate).To(Equal(first.SampleRate))
 					Expect(c.StreamRate).To(Equal(first.StreamRate))
+					Expect(c.AutoStart).To(Equal(first.AutoStart))
 					got = append(got, partOf(c))
 				}
 				for i := range want {
@@ -964,6 +965,10 @@ var _ = Describe("Cutover", func() {
 			Entry("with a time node that times no entry, which stays an entry",
 				[]entry{{name: "A"}, {name: "b"}},
 				part{entries: []string{"A", "b"}},
+			),
+			Entry("with a time node that times no entry beside one that does",
+				[]entry{{name: "B"}, {name: "A"}, {name: "a"}},
+				part{time: "A", entries: []string{"B", "a"}},
 			),
 			Entry("with entries that have no time of their own, in the first task",
 				[]entry{
@@ -1072,6 +1077,10 @@ var _ = Describe("Cutover", func() {
 			Entry("an index channel beside a virtual channel",
 				[]entry{{name: "A"}, {name: "a"}, {name: "virt"}},
 				"A", []entry{{name: "a"}, {name: "virt"}},
+			),
+			Entry("an index channel beside one that no data channel of the task uses",
+				[]entry{{name: "A"}, {name: "a"}, {name: "B"}},
+				"A", []entry{{name: "a"}, {name: "B"}},
 			),
 			Entry("the flag on a data channel",
 				[]entry{{name: "a", isIndex: true}},

@@ -26,39 +26,27 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// readEntry is the part of a read channel that timeEntry reads.
+// readEntry is the part of a read channel that timeParts reads.
 type readEntry struct {
 	channel  channel.Key
 	disabled bool
 }
 
-// timeEntry returns the position of the entry that gives the time of every other
-// entry, or -1 when none does. That entry is enabled, its channel is an index channel,
-// and every other enabled entry whose channel stores data is a data channel of that
-// index. At least one such entry must exist.
-func timeEntry(entries []readEntry, facts map[channel.Key]channel.IndexFact) int {
+// timeParts returns the parts that config.SplitTimes makes of entries, or nil when no
+// entry gives a time.
+func timeParts(
+	entries []readEntry,
+	facts map[channel.Key]channel.IndexFact,
+) []config.TimePart {
+	timed := make([]config.TimedEntry, len(entries))
 	for i, e := range entries {
-		idx, ok := facts[e.channel]
-		if e.disabled || !ok || !idx.IsIndex {
-			continue
-		}
-		timed := 0
-		for j, o := range entries {
-			ch, ok := facts[o.channel]
-			if j == i || o.disabled || !ok || ch.Virtual {
-				continue
-			}
-			if ch.IsIndex || ch.Index != idx.Key {
-				return -1
-			}
-			timed++
-		}
-		if timed > 0 {
-			return i
-		}
-		return -1
+		timed[i] = config.TimedEntry{Fact: facts[e.channel], Disabled: e.disabled}
 	}
-	return -1
+	parts := config.SplitTimes(timed, -1)
+	if parts[0].Time < 0 {
+		return nil
+	}
+	return parts
 }
 
 // entryFacts returns the index fact of each channel of entries that exists, by key.
@@ -78,8 +66,9 @@ func entryFacts(
 
 // readIndexMigration sets the index flag of each stored v2 read channel from its
 // channel record, since a client could leave the flag off an index channel or set it on
-// a data channel. The flag is on only for the entry that timeEntry picks. An entry with
-// no channel, or with a deleted one, keeps its flag. So does a disabled entry.
+// a data channel. The flag is on only for an entry that gives the one time of the read.
+// An entry with no channel, or with a deleted one, keeps its flag. So does a disabled
+// entry.
 func readIndexMigration() gorp.Migration {
 	return migrate.New(
 		"v63_opcua_read_index_flag",
@@ -101,7 +90,10 @@ func readIndexMigration() gorp.Migration {
 				if err != nil {
 					return err
 				}
-				timed := timeEntry(entries, facts)
+				timed := -1
+				if parts := timeParts(entries, facts); len(parts) == 1 {
+					timed = parts[0].Time
+				}
 				for j := range c.Channels {
 					ch := &c.Channels[j]
 					if _, ok := facts[ch.Channel]; ok && !ch.Disabled {
@@ -117,44 +109,32 @@ func readIndexMigration() gorp.Migration {
 	)
 }
 
-// reconcileTime gives c the time node of an entry whose channel gives the time of
-// every other entry, as readIndexMigration and the v3 migration do for stored configs.
-// It covers imports and the configs that tasks held inline, which skip those steps. A
-// config with a time node keeps it.
+// reconcileTime gives c the time node of the entry that gives the one time of its read,
+// as readIndexMigration and the v3 migration do for stored configs. It covers imports
+// and the configs that tasks held inline, which skip those steps. A config with a time
+// node keeps it, and one with more than one time does not change.
 func reconcileTime(
 	ctx context.Context,
 	tx gorp.Tx,
 	c *ReadConfig,
 ) error {
-	if c.Time != nil {
-		return nil
-	}
-	entries := make([]readEntry, len(c.Channels))
-	for i, ch := range c.Channels {
-		entries[i] = readEntry{channel: ch.Channel, disabled: ch.Disabled}
-	}
-	facts, err := entryFacts(ctx, tx, entries)
-	if err != nil {
+	parts, err := readParts(ctx, tx, *c)
+	if err != nil || len(parts) != 1 {
 		return err
 	}
-	i := timeEntry(entries, facts)
-	if i < 0 {
-		return nil
-	}
-	c.Time = timeNodeOf(c.Channels[i])
-	c.Channels = append(c.Channels[:i:i], c.Channels[i+1:]...)
+	*c = withPart(*c, parts[0])
 	return nil
 }
 
-// readParts returns the entries of c split by their times, as config.SplitTimes does. A
-// config with a time node has one part.
+// readParts returns the entries of c split by their times, as timeParts does. It
+// returns nil when c has a time node.
 func readParts(
 	ctx context.Context,
 	tx gorp.Tx,
-	c *ReadConfig,
+	c ReadConfig,
 ) ([]config.TimePart, error) {
 	if c.Time != nil {
-		return make([]config.TimePart, 1), nil
+		return nil, nil
 	}
 	entries := make([]readEntry, len(c.Channels))
 	for i, ch := range c.Channels {
@@ -164,11 +144,20 @@ func readParts(
 	if err != nil {
 		return nil, err
 	}
-	timed := make([]config.TimedEntry, len(entries))
-	for i, e := range entries {
-		timed[i] = config.TimedEntry{Fact: facts[e.channel], Disabled: e.disabled}
+	return timeParts(entries, facts), nil
+}
+
+// withPart returns c with only the time and the entries of p.
+func withPart(c ReadConfig, p config.TimePart) ReadConfig {
+	entries := c.Channels
+	if p.Time >= 0 {
+		c.Time = timeNodeOf(entries[p.Time])
 	}
-	return config.SplitTimes(timed, -1), nil
+	c.Channels = make([]ReadChannel, len(p.Entries))
+	for i, at := range p.Entries {
+		c.Channels[i] = entries[at]
+	}
+	return c
 }
 
 // timeNodeOf returns the time node of the entry ch.
@@ -178,9 +167,9 @@ func timeNodeOf(ch ReadChannel) *TimeNode {
 
 // TimeMigration returns the migration that gives each stored read config one time. A
 // config whose entries have more than one time keeps the entries of the first, and each
-// other time goes to a new task that split creates. The Driver stamped the data of each
+// other time goes to a new task that create makes. The Driver stamped the data of each
 // index with no time node, so those entries share one time.
-func (s *Service) TimeMigration(split config.SplitTask) gorp.Migration {
+func (s *Service) TimeMigration(create config.SplitTask) gorp.Migration {
 	return migrate.New(
 		"v63_opcua_read_times",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
@@ -192,29 +181,21 @@ func (s *Service) TimeMigration(split config.SplitTask) gorp.Migration {
 			}
 			w := gorp.WrapWriter[uuid.UUID, *ReadConfig](tx)
 			for i := range cfgs {
-				c := &cfgs[i]
-				parts, err := readParts(ctx, tx, c)
+				parts, err := readParts(ctx, tx, cfgs[i])
 				if err != nil {
 					return err
 				}
-				if len(parts) == 1 {
+				if len(parts) == 0 {
 					continue
 				}
-				further := make([]ReadConfig, len(parts))
+				split := make([]ReadConfig, len(parts))
 				for j, p := range parts {
-					further[j] = *c
-					further[j].Channels = make([]ReadChannel, len(p.Entries))
-					for k, at := range p.Entries {
-						further[j].Channels[k] = c.Channels[at]
-					}
-					if p.Time >= 0 {
-						further[j].Time = timeNodeOf(c.Channels[p.Time])
-					}
+					split[j] = withPart(cfgs[i], p)
 				}
-				if err = w.Set(ctx, &further[0]); err != nil {
+				if err = w.Set(ctx, &split[0]); err != nil {
 					return err
 				}
-				if err = split.Store(ctx, tx, c.Key, further[1:]); err != nil {
+				if err = create.Store(ctx, tx, cfgs[i].Key, split[1:]); err != nil {
 					return err
 				}
 			}
@@ -232,8 +213,8 @@ func importTimes(
 	name string,
 	c *ReadConfig,
 ) error {
-	parts, err := readParts(ctx, tx, c)
-	if err != nil || len(parts) == 1 {
+	parts, err := readParts(ctx, tx, *c)
+	if err != nil || len(parts) < 2 {
 		return err
 	}
 	var disabled []string

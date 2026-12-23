@@ -118,7 +118,7 @@ func (r readResolver) reportUnread(
 			"A read of an endpoint now stores all its values at one time. The file "+
 				"gives more than one time to an endpoint, so the task does not read "+
 				"%s. To read them, create a second task that reads the same message "+
-				"of ICD %q with the other time field.",
+				"of ICD %q with their time.",
 			strings.Join(unread, ", "),
 			resolved.ICD.Name,
 		),
@@ -126,8 +126,8 @@ func (r readResolver) reportUnread(
 	})
 }
 
-// fieldNames returns the name of each field that rm binds in its message of ic, with
-// the endpoint at that reads it.
+// fieldNames returns the name of the time field of rm and of each field that rm binds,
+// in the order of its message of ic, with the endpoint at that reads it.
 func fieldNames(ic icd.ICD, rm icd.ReadMessage, at string) []string {
 	msg, ok := ic.Message(rm.Message)
 	if !ok {
@@ -139,9 +139,11 @@ func fieldNames(ic icd.ICD, rm icd.ReadMessage, at string) []string {
 	}
 	var names []string
 	for _, f := range p.Fields {
-		if slices.ContainsFunc(rm.Bindings, func(b icd.ReadBinding) bool {
-			return b.Field == f.Base().Key
-		}) {
+		key := f.Base().Key
+		if rm.Time != nil && *rm.Time == key ||
+			slices.ContainsFunc(rm.Bindings, func(b icd.ReadBinding) bool {
+				return b.Field == key
+			}) {
 			names = append(names, fmt.Sprintf("%q of %s", f.Base().Name, at))
 		}
 	}
