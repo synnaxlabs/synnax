@@ -528,21 +528,26 @@ var _ = Describe("Import of an Arc of v0.62 after the upgrade", func() {
 	) {
 		n = testutil.NewNode(ctx)
 		folders := []groupv1.Group{folder("Stand A"), folder("Stand B")}
-		storeV062(
-			ctx,
-			n,
-			[]string{"clock", "pressure", "clock", "pressure", "stamp_in"},
-			func(cs []channelv1.Channel) {
-				for i := range 4 {
-					cs[i].Group = &folders[i/2].Key
-					cs[i].LocalIndex = cs[i/2*2].LocalKey
-				}
-				cs[0].DataType, cs[0].IsIndex = telem.TimestampT, true
-				cs[2].DataType, cs[2].IsIndex = telem.TimestampT, true
-				cs[4].DataType = telem.TimestampT
-			},
-			folders...,
-		)
+		storeV062(ctx, n, []string{"stamp_in"}, func(cs []channelv1.Channel) {
+			cs[0].DataType = telem.TimestampT
+		}, folders...)
+		keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
+			{Name: "clock"}, {Name: "pressure"}, {Name: "clock"}, {Name: "pressure"},
+		}))
+		stored := lo.Map(keys, func(k distchannel.Channel, i int) *channelv1.Channel {
+			isIndex := i%2 == 0
+			return &channelv1.Channel{
+				Name:        k.Name,
+				Leaseholder: k.Leaseholder,
+				LocalKey:    k.LocalKey,
+				LocalIndex:  keys[i/2*2].LocalKey,
+				IsIndex:     isIndex,
+				DataType:    lo.Ternary(isIndex, telem.TimestampT, telem.Float32T),
+				Group:       &folders[i/2].Key,
+			}
+		})
+		Expect(gorp.WrapWriter[channelv1.Key, *channelv1.Channel](n.DB).
+			Set(ctx, stored...)).To(Succeed())
 		l := MustOpenContext(layer.Open(ctx, n))
 		Expect(importText(ctx, l, before, raw)).To(Equal(want))
 		Expect(told(ctx, l, "pump")).To(HaveExactElements(SatisfyAll(
