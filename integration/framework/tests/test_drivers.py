@@ -171,6 +171,20 @@ class TestProcess:
         assert lines.count("stopped") == 2
         assert not kept.exists()
 
+    def test_spooled(self, binary: Path, tmp_path: Path) -> None:
+        """Should return the size of the spool segments, without the bad ones."""
+        process = start(binary, tmp_path / "driver.log")
+        try:
+            assert process.spooled() == 0
+            spool = process._state / "data" / "spool"
+            spool.mkdir(parents=True)
+            (spool / "1.seg").write_bytes(bytes(10))
+            (spool / "2.seg").write_bytes(bytes(5))
+            (spool / "3.seg.bad").write_bytes(bytes(3))
+            assert process.spooled() == 15
+        finally:
+            process.stop()
+
     def test_restart_killed(
         self, binary: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

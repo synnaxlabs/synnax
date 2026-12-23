@@ -77,6 +77,17 @@ class Process:
             bufsize=0,
         )
 
+    def spooled(self) -> int:
+        """Returns the bytes of outage data on disk that the Core does not have yet."""
+        size = 0
+        for path in (self._state / "data" / "spool").glob("*.seg"):
+            try:
+                size += path.stat().st_size
+            except FileNotFoundError:
+                # The Driver removes a segment once the Core has all of it.
+                pass
+        return size
+
     def restart(self, binary: Path | None = None) -> bool:
         """Stops the Driver as stop does, then starts it again on the same state
         directory, which holds its spool, outbox, and rack key.
