@@ -20,6 +20,32 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 )
 
+const (
+	levelEveryCall = `import control
+
+trig -> ai_0
+c_0 => control.set_authority(150)
+sequence {
+    stage {
+        c_1 -> control.set_authority(value=150, channel=daq_time)
+        c_2 -> control.set_authority(value=150, channel=vent)
+    }
+}
+`
+	levelLoneStages = `import control
+
+trig -> ai_0
+sequence {
+    stage one {
+        c_2 -> control.set_authority(value=150, channel=daq_time)
+    }
+    stage two {
+        c_2 -> control.set_authority(value=20, channel=ai_0)
+    }
+}
+`
+)
+
 var _ = Describe("Check: the levels of a stage, in the order of its calls", func() {
 	// The rule of the upgrade takes the calls at the start of a stage as the first ones
 	// of the stage. Each bare call sets 1, and each line with a trigger sets 2.
@@ -229,6 +255,32 @@ sequence main() {
 	)
 
 	// The text is the one of part 3.9 of the page of the user, which has no import.
+	DescribeTable("Should stop a form whose level depends on the order",
+		func(ctx SpecContext, text string, samples []channel.Key, want ...int) {
+			c := levelMaker{users: levelUsers}.cluster()
+			p := openLevelProgram(ctx, text, c.before)
+			levels := openLevels(p, c.clocks[0])
+			levels.apply(p.step(ctx, nil))
+			got := []int{levels.of(ai0)}
+			for _, key := range samples {
+				levels.apply(p.step(ctx, map[channel.Key]float64{key: 1}))
+				got = append(got, levels.of(ai0))
+			}
+			res := convertLevels(ctx, text, c)
+			AddReportEntry("the form", fmt.Sprintf(
+				"FORM of the page: %v, %d stops\nEND", got, len(res.Stops),
+			))
+			Expect(got).To(Equal(want))
+			Expect(res.Stops).ToNot(BeEmpty())
+		},
+		Entry("a call for every channel, after it", levelEveryCall,
+			[]channel.Key{c0, c1, c2}, 255, 150, 150, 150),
+		Entry("a call for every channel, without it", levelEveryCall,
+			[]channel.Key{c1, c2}, 255, 150, 255),
+		Entry("two stages with no way between them", levelLoneStages,
+			[]channel.Key{c2, c2}, 255, 150, 150),
+	)
+
 	It("Should show the levels of one trigger at the root and in a stage", func(
 		ctx SpecContext,
 	) {
