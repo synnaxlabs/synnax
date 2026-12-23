@@ -98,6 +98,19 @@
   time. At 38rem finished times hide. At 34rem live times and the explorer button hide.
   A line without Next keeps its slot, so the times line up.
 
+## Visualizations toolbar
+
+- The toolbar lists the open project only, never every project. It holds the project's
+  groups, then its visualizations in no group. It never lists panels: the panel strip
+  does.
+- Its "+" opens a picker of visualizations only, "Create visualization".
+- A drop on empty space moves the visualizations out of their groups, to the top of the
+  project. "Move to project" in a visualization's menu moves it to another project.
+- Projects are created, switched, renamed, and deleted in the project selector, not in
+  this toolbar.
+- "By kind" sections (schematics, plots, logs) were rejected: the user's groups order
+  the list.
+
 ## Search palette
 
 - A result is one short line: its icon, its name, and only the facts that tell results

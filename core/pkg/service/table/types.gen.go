@@ -72,6 +72,19 @@ type Column = versions.Column
 // options.
 type Table = versions.Table
 
+// SparklineStyle is how a sparkline draws its samples.
+type SparklineStyle = versions.SparklineStyle
+
+const (
+	// SparklineStyleLine draws a line.
+	SparklineStyleLine SparklineStyle = versions.SparklineStyleLine
+	// SparklineStyleArea draws a line and fills the space under it.
+	SparklineStyleArea SparklineStyle = versions.SparklineStyleArea
+)
+
+// Sparkline is a small plot of recent samples, which a value cell draws.
+type Sparkline = versions.Sparkline
+
 // Where is a filter that selects tables.
 type Where struct {
 	// And matches when every child matches.

@@ -130,7 +130,10 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 				Rows: []table.Row{{Key: "r0", Size: 30, Cells: []table.Cell{{
 					Key: "cell",
 					Config: defaults.Fill(table.CellConfig{
-						Variant: table.ValueCellConfig{Channel: key},
+						Variant: table.ValueCellConfig{
+							Channel:   key,
+							Sparkline: table.Sparkline{Channels: []channel.Key{key}},
+						},
 					}),
 				}}}},
 			}
@@ -281,6 +284,7 @@ var _ = Describe("Channel paths in files", Ordered, func() {
 		cell, ok := tbl.Rows[0].Cells[0].Config.Variant.(table.ValueCellConfig)
 		Expect(ok).To(BeTrue())
 		Expect(cell.Channel).To(Equal(key))
+		Expect(cell.Sparkline.Channels).To(Equal([]channel.Key{key}))
 
 		var lps []lineplot.LinePlot
 		Expect(l.LinePlot.NewRetrieve().Entries(&lps).Exec(ctx, tx)).To(Succeed())

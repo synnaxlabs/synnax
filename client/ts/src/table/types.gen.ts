@@ -14,6 +14,7 @@ import {
   filter,
   id,
   notation,
+  spatial,
   telem,
   text,
   uuid,
@@ -26,6 +27,13 @@ import { color } from "@/color";
 import { group } from "@/group";
 import { project } from "@/project";
 import { resource } from "@/resource";
+
+export const SPARKLINE_STYLES = ["line", "area"] as const;
+const sparklineStyleZSchema = z.enum(SPARKLINE_STYLES);
+type SparklineStyleZSchema = typeof sparklineStyleZSchema;
+export interface SparklineStyleZ extends SparklineStyleZSchema {}
+export const sparklineStyleZ: SparklineStyleZ = sparklineStyleZSchema;
+export type SparklineStyle = z.infer<typeof sparklineStyleZ>;
 
 export const ORDER_FIELDS = ["name"] as const;
 const orderFieldZSchema = z.enum(ORDER_FIELDS);
@@ -51,6 +59,41 @@ export interface ColumnZ extends ColumnZSchema {}
 /** Column is a single column in a table, with a key and width. */
 export const columnZ: ColumnZ = columnZSchema;
 export interface Column extends z.infer<typeof columnZ> {}
+const sparklineZSchema = z.object({
+  /** visible is true when the cell draws the sparkline. */
+  visible: z.boolean().default(false),
+  /**
+   * valueLocation is where the cell places its value while the sparkline is visible. A
+   * hidden sparkline leaves the value in the center.
+   */
+  valueLocation: spatial.locationXYZ.prefault({ x: "left", y: "center" }),
+  /**
+   * overlaid is true when the sparkline fills the cell behind the value. When false, it
+   * takes the free space beside, above, or below the value, and draws behind it when
+   * there is none.
+   */
+  overlaid: z.boolean().default(false),
+  /** style is how the sparkline draws its samples. */
+  style: sparklineStyleZ.default("line"),
+  /**
+   * redlineVisible is true when the sparkline tints the bands of the cell's redline.
+   */
+  redlineVisible: z.boolean().default(false),
+  /** timeSpan is the span of time that the sparkline shows. */
+  timeSpan: telem.numericTimeSpanZ
+    .check(z.gte(1000000000), z.lte(3600000000000))
+    .default(120000000000),
+  /**
+   * channels are the channels that the sparkline draws beside the channel of the cell,
+   * on the same scale.
+   */
+  channels: channel.keyZ.array().default(() => []),
+});
+type SparklineZSchema = typeof sparklineZSchema;
+export interface SparklineZ extends SparklineZSchema {}
+/** Sparkline is a small plot of recent samples, which a value cell draws. */
+export const sparklineZ: SparklineZ = sparklineZSchema;
+export interface Sparkline extends z.infer<typeof sparklineZ> {}
 const orderZSchema = /* @__PURE__ */ filter.orderZ(orderFieldZ);
 type OrderZSchema = typeof orderZSchema;
 export interface OrderZ extends OrderZSchema {}
@@ -126,6 +169,8 @@ const valueCellConfigZSchema = z.object({
    * fixed color. When absent the value renders with the theme warning color.
    */
   stalenessColor: zod.nullToUndefined(color.refZ),
+  /** sparkline is the plot of recent samples that the cell draws. */
+  sparkline: sparklineZ.prefault({}),
 });
 type ValueCellConfigZSchema = typeof valueCellConfigZSchema;
 export interface ValueCellConfigZ extends ValueCellConfigZSchema {}

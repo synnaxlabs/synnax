@@ -247,8 +247,8 @@ const expectDrawn = async (
 const want = (outs: Out[]): Array<[number, number]> =>
   outs.map((o) => [Number(at(o.ms).valueOf() - START.valueOf()) / 1e6, o.value]);
 
-const RAW: framer.PointsLimit = {
-  variant: "points",
+const RAW: framer.PlotLimit = {
+  variant: "plot",
   count: 2 ** 20,
   aggregation: "min_max",
 };

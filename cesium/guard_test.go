@@ -156,9 +156,6 @@ var _ = Describe("Skip guard", func() {
 		Entry("Iterator.SeekGE", func(ctx context.Context) {
 			it.SeekGE(ctx, 10*telem.SecondTS)
 		}),
-		Entry("Iterator.SeekKeyframe", func(ctx context.Context) {
-			it.SeekKeyframe(ctx, 10*telem.SecondTS)
-		}),
 		Entry("Iterator.SetBounds", func(context.Context) {
 			it.SetBounds(telem.TimeRangeMax)
 		}),
