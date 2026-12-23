@@ -356,6 +356,25 @@ func OwnerSID(path string) (_ *windows.SID, err error) {
 	return owner, err
 }
 
+func ownByAdmins(path string) error {
+	admins, err := windows.StringToSid(adminsSID)
+	if err != nil {
+		return err
+	}
+	if err = windows.SetNamedSecurityInfo(
+		path,
+		windows.SE_FILE_OBJECT,
+		windows.OWNER_SECURITY_INFORMATION,
+		admins,
+		nil,
+		nil,
+		nil,
+	); err != nil {
+		return &os.PathError{Op: "chown", Path: path, Err: err}
+	}
+	return nil
+}
+
 // checkLocalDir returns validate.ErrValidation unless path has a drive letter and is
 // not the root of the drive.
 func checkLocalDir(path string) error {

@@ -167,6 +167,24 @@ var _ = Describe("OwnerSID", func() {
 	})
 })
 
+var _ = Describe("OwnByAdmins", func() {
+	It("Should change the owner of a file, and not its access", func(ctx SpecContext) {
+		file := filepath.Join(GinkgoT().TempDir(), "config.yaml")
+		Expect(os.WriteFile(file, nil, xfs.UserRW)).To(Succeed())
+		SetDACL(file, "D:P(A;;FA;;;BA)(A;;FR;;;WD)")
+		SetOwner(ctx, file, LocalSID(windows.WinAccountGuestSid))
+		access := AllowedSIDs(file)
+		Expect(xfs.OwnByAdmins(file)).To(Succeed())
+		Expect(ownerSID(file)).To(Equal(adminsSID))
+		Expect(AllowedSIDs(file)).To(Equal(access))
+	})
+
+	It("Should fail when nothing is at the path", func() {
+		Expect(xfs.OwnByAdmins(filepath.Join(GinkgoT().TempDir(), "missing"))).
+			To(MatchError(os.ErrNotExist))
+	})
+})
+
 var _ = Describe("RestrictFile", func() {
 	var file string
 	BeforeEach(func() {
