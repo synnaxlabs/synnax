@@ -347,12 +347,12 @@ var _ = Describe("RestrictDir", func() {
 		SetOwner(ctx, link, LocalSID(windows.WinAccountGuestSid))
 		Expect(xfs.RestrictDir(link)).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("is a link that belongs to another account")),
+			MatchError(ContainSubstring("another account owns the link "+link)),
 		))
 		Expect(AllowedSIDs(dir)).To(ContainElement(EveryoneSID))
 	})
 
-	It("Should fail each time for a link in the folder that another account owns", func(
+	It("Should finish, then report a link that another account owns", func(
 		ctx SpecContext,
 	) {
 		Expect(os.MkdirAll(dir, xfs.UserRWX)).To(Succeed())
@@ -361,14 +361,14 @@ var _ = Describe("RestrictDir", func() {
 		link := filepath.Join(dir, "kv")
 		LinkDir(ctx, link, target)
 		SetOwner(ctx, link, LocalSID(windows.WinAccountGuestSid))
-		for range 2 {
-			Expect(xfs.RestrictDir(dir)).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(`\data\kv is a link that belongs to`)),
-			))
-		}
+		Expect(xfs.RestrictDir(dir)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(`\data\kv: check where it leads`)),
+		))
 		expectRestricted(dir)
+		Expect(filepath.Join(dir, "RESTRICTING")).ToNot(BeAnExistingFile())
 		Expect(AllowedSIDs(target)).To(ContainElement(EveryoneSID))
+		Expect(xfs.RestrictDir(dir)).To(BeZero())
 	})
 
 	It("Should restrict the folder that a link leads to", func(ctx SpecContext) {
