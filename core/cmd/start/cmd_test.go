@@ -36,6 +36,9 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("AddFlags", func() {
@@ -394,6 +397,28 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 			)
 			Expect(cfg.Validate()).
 				To(MatchError(ContainSubstring("disk_reserve: must not be negative")))
+		})
+
+		It("Should stop saving at the reserve, in megabytes", func(ctx SpecContext) {
+			configureCore()
+			viper.Set(start.FlagMem, false)
+			// 100 TB is more than the free space of the disk, and 100 MB is less.
+			viper.Set(start.FlagDiskReserve, 100_000_000)
+			core, logs := observer.New(zapcore.ErrorLevel)
+			c := newCore(start.CoreConfig{
+				Instrumentation: alamos.New("start", alamos.WithLogger(MustSucceed(
+					alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
+				))),
+			})
+			errs := runCore(ctx, c)
+			Eventually(c.Ready()).WithTimeout(startTimeout).Should(BeClosed())
+			c.Stop()
+			Eventually(errs).WithTimeout(30 * time.Second).Should(Receive(BeNil()))
+			Expect(logs.FilterMessage("survived a storage fault").All()).To(
+				ContainElement(HaveField("ContextMap()", HaveKeyWithValue(
+					"error", ContainSubstring("the disk is full"),
+				))),
+			)
 		})
 	})
 
