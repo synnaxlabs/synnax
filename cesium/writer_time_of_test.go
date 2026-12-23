@@ -1201,6 +1201,8 @@ var _ = Describe("Writers timed by a source", func() {
 		if !committed {
 			writeData(ctx, source, 20, 21)
 		}
+		// The samples of a group are durable only once the stamps of its source are.
+		Expect(source.Sync(ctx)).To(Succeed())
 		MustSucceed2(w.Write(ctx, values([]cesium.ChannelKey{a}, 1, 2), nil))
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close(ctx)).To(Succeed())
