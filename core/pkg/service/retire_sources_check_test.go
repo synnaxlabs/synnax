@@ -236,7 +236,7 @@ var _ = Describe("Check: the source of each kept time channel", func() {
 	}
 
 	DescribeTable("Should take the times of its own data channel",
-		func(ctx SpecContext, count int, packed bool) {
+		func(ctx SpecContext, count int, size string) {
 			const longestPacked = 4096 + 65_536 + 4
 			stamps := lo.Times(4, func(g int) []telem.TimeStamp {
 				return stampsOf(g, count)
@@ -245,7 +245,7 @@ var _ = Describe("Check: the source of each kept time channel", func() {
 			l, n := s.open(ctx)
 			longest := s.longestPart()
 			Expect(longest).To(BeNumerically(">", 4096))
-			Expect(longest <= longestPacked).To(Equal(packed), "%d bytes", longest)
+			Expect(longest).To(BeNumerically(size, longestPacked))
 			var got log.Log
 			Expect(l.Log.NewRetrieve().
 				Where(log.MatchKeys(s.log)).
@@ -260,8 +260,8 @@ var _ = Describe("Check: the source of each kept time channel", func() {
 				Expect(readTimes(ctx, l, kept)).To(Equal(stamps[g]), s.times[g].Name)
 			}
 		},
-		Entry("in a packed part", 3, true),
-		Entry("in a part that is not packed", 600, false),
+		Entry("in a packed part", 3, "<="),
+		Entry("in a part that is not packed", 600, ">"),
 	)
 
 	It("Should stay with its samples when its data channel has moved away", func(
@@ -309,10 +309,11 @@ func oldDirectory(
 		Files:   map[uint16][]byte{1: data},
 		Pointers: lo.Map(stamps, func(s telem.TimeStamp, i int) oldlayout.Pointer {
 			return oldlayout.Pointer{
-				TimeRange: telem.TimeRange{Start: s, End: s + 1},
-				File:      1,
-				Offset:    uint32(i) * size,
-				Size:      size,
+				Start:  s,
+				End:    s + 1,
+				File:   1,
+				Offset: uint32(i) * size,
+				Size:   size,
 			}
 		}),
 	}
