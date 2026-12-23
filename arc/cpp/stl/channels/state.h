@@ -55,7 +55,8 @@ std::vector<Group> create_groups(
     const std::vector<std::vector<types::ChannelKey>> &compiled
 );
 
-/// @brief the buffered reads of a channel.
+/// @brief the buffered reads of a channel, without those that waited for their times at
+/// the last clear when no time of theirs came since.
 struct Read {
     /// @brief the buffered series of the channel, in the order the program ingested
     /// them.
@@ -73,6 +74,27 @@ struct Read {
 /// @brief appends the samples of src to dest, and copies src when dest is null.
 /// @throws std::runtime_error when the two have different data types.
 void append_series(Series &dest, const Series &src);
+
+/// @brief returns count samples of s from index from, on its clock.
+inline ::x::telem::Series
+slice(const ::x::telem::Series &s, const size_t from, const size_t count) {
+    const auto &dt = s.data_type();
+    ::x::telem::Series out(dt, dt.is_variable() ? s.byte_size() : count);
+    out.time_range = s.time_range;
+    out.clock = s.clock;
+    if (dt.is_variable()) {
+        for (size_t j = from; j < from + count; j++)
+            out.write(s.at<std::string>(j));
+        return out;
+    }
+    out.write(reinterpret_cast<const uint8_t *>(s.data()) + from * dt.density(), count);
+    return out;
+}
+
+/// @brief returns the samples of s from index from to the end.
+inline ::x::telem::Series tail(const ::x::telem::Series &s, const size_t from) {
+    return slice(s, from, s.size() - from);
+}
 
 /// @brief returns the first of n consecutive stamps that the clock of the current cycle
 /// gives out.
@@ -98,15 +120,29 @@ struct Truncation {
     x::telem::DataType to;
 };
 
+/// @brief a channel with samples that the program did not use, because their times did
+/// not arrive.
+struct Skip {
+    types::ChannelKey key = 0;
+    /// @brief the name of the channel, or empty when the program does not know it.
+    std::string name;
+};
+
+/// @brief the most series of one channel that wait for their times, without the newest.
+constexpr std::size_t MAX_WAITS = 1024;
+/// @brief the most bytes of the series of a program that wait, without the newest one
+/// of each channel.
+constexpr std::size_t MAX_WAIT_BYTES = 16UL * 1024 * 1024;
+
 class State {
-    /// @brief a series that the program read, and the time that came in its frame.
+    /// @brief a series that the program read, and its time.
     struct Buffered {
         Series data;
-        /// @brief the time that the frame of data held for it: the time that the writer
-        /// gave the time group of a series with clock zero, or a time of the clock of
-        /// data that holds its alignments. A time with those alignments alone comes
-        /// first, so that a result that holds fewer samples than its input, such as an
-        /// average, takes its own time. Null for none.
+        /// @brief the time that the writer gave the time group of a series with clock
+        /// zero, or a time of the clock of data that holds its alignments. A time with
+        /// those alignments alone comes first, so that a result that holds fewer
+        /// samples than its input, such as an average, takes its own time. Null until
+        /// it comes.
         Series time;
         /// @brief the writer of data when time is the time of a group, else zero.
         std::uint64_t writer = 0;
@@ -118,11 +154,29 @@ class State {
         std::optional<x::telem::Timestamp> arrived;
     };
 
-    /// @brief a time of a clock.
-    struct ClockTime {
-        Series series;
-        /// @brief true while clear_reads keeps it.
-        bool kept = false;
+    /// @brief the span of alignments that series wait for.
+    struct Awaited {
+        /// @brief the lowest alignment of a series that waits.
+        std::uint64_t first = std::numeric_limits<std::uint64_t>::max();
+        /// @brief the lowest end of a series that waits.
+        std::uint64_t end = std::numeric_limits<std::uint64_t>::max();
+    };
+
+    /// @brief the times of a clock.
+    struct Clock {
+        /// @brief the newest time at the last clear_reads, and those that came since
+        /// then, in the order the program ingested them.
+        std::vector<Series> times;
+        /// @brief times that touch, joined, in the order of their alignments. They
+        /// share no samples with a frame. Empty while no series needs more than one of
+        /// times.
+        std::vector<Series> joined;
+        /// @brief counts the times at the start of times that joined holds.
+        size_t folded = 0;
+        /// @brief what series on the clock wait for, else null.
+        std::optional<Awaited> awaited;
+        /// @brief whether the newest series of a channel is on the clock.
+        bool used = false;
     };
 
     /// @brief where the stamps of a buffered series are: the index of the stamp of its
@@ -139,14 +193,25 @@ class State {
         /// @brief counts every series the program ingested for the channel. A reset
         /// keeps it, so an ingest number never repeats.
         std::uint64_t ingested = 0;
-        /// @brief counts the series ingested since the last clear_reads, and one that
-        /// waited for its time when the time came beside a new series.
+        /// @brief counts the series ingested since the last clear_reads.
         std::uint64_t added = 0;
+        /// @brief counts the series at the start of series that waited for their time
+        /// at the last clear_reads.
+        size_t waits = 0;
+        /// @brief counts those of waits whose time came since then.
+        std::uint64_t ready = 0;
+        /// @brief the bytes of the series that wait, without the newest one.
+        size_t wait_bytes = 0;
+
+        /// @brief returns how many series at the start a source can jump over: those
+        /// that wait, while no time of theirs came.
+        [[nodiscard]] size_t idle() const { return this->ready == 0 ? this->waits : 0; }
         /// @brief is true once ingest recorded a truncation of the channel. A reset
         /// clears it.
         bool truncated = false;
-        /// @brief true while the series that the last clear_reads kept has no time.
-        bool waits = false;
+        /// @brief is true once clear_reads recorded a skip of the channel. A reset
+        /// clears it.
+        bool skipped = false;
     };
 
     /// @brief holds the sample counts of a channel's body writes and timestamped writes
@@ -176,11 +241,17 @@ class State {
     std::unordered_map<types::ChannelKey, x::telem::DataType> data_types;
     std::unordered_map<types::ChannelKey, std::string> names;
     std::unordered_map<types::ChannelKey, Buffer> reads;
-    /// @brief holds the times of each clock, in the order the program ingested them.
-    /// The time of a series can come in a later frame, or in an earlier one that
-    /// brought it for another channel.
-    std::unordered_map<types::ChannelKey, std::vector<ClockTime>> clock_times;
-    /// @brief the most series ingested for one channel since the last clear_reads.
+    /// @brief holds the times of each clock. The time of a series can come in a later
+    /// frame, or in an earlier one that brought it for another channel.
+    std::unordered_map<types::ChannelKey, Clock> clocks;
+    /// @brief the buffers with series that wait for their time.
+    std::vector<Buffer *> waiting;
+    /// @brief the sum of the wait_bytes of all buffers.
+    size_t wait_bytes = 0;
+    /// @brief true when a time of an awaited clock came since the last clear_reads.
+    bool brought = false;
+    /// @brief the most series of one channel that ingest added, or that got their
+    /// time, since the last clear_reads.
     std::uint64_t most = 0;
     /// @brief true from join_series to the next clear_reads.
     bool joins = false;
@@ -211,12 +282,30 @@ class State {
     /// its alignments.
     Stamps find_stamps(Buffered &b, const ReserveStamps &reserve);
 
-    /// @brief returns the held time of the clock of ser that holds its alignments, one
-    /// with those alignments alone first, or null for none.
-    [[nodiscard]] const x::telem::Series *held_time(const x::telem::Series &ser) const;
-    /// @brief drops each time that clear_reads does not keep.
+    /// @brief returns the time of the clock of ser that holds its alignments, one with
+    /// those alignments alone first, or null until each of its stamps came.
+    [[nodiscard]] Series held_time(const x::telem::Series &ser);
+    /// @brief buffers a time of clock.
+    void add_time(types::ChannelKey clock, Series time);
+    /// @brief joins each time of clock that came since the last fold.
+    static void fold(Clock &clock);
+    /// @brief gives each series that waits its time, when the time came.
+    void find_ready();
+    /// @brief keeps the newest series of buf, the buffer of key, and those before it
+    /// that wait for their time. It records a skip when it drops one that waited, or
+    /// when the time of one can no longer come.
+    /// @returns whether a series stopped waiting.
+    bool settle(types::ChannelKey key, Buffer &buf);
+    /// @brief records that ser waits for its time.
+    void await(const x::telem::Series &ser);
+    /// @brief returns whether the clock of ser can still bring its last stamp. The
+    /// stamps of a clock come in order.
+    [[nodiscard]] bool can_come(const x::telem::Series &ser) const;
+    /// @brief drops each time that no series can use.
     void clear_times();
 
+    /// @brief the skips since the last take_skips.
+    std::vector<Skip> skips;
     /// @brief the truncations since the last take_truncations.
     std::vector<Truncation> truncations;
 
@@ -343,7 +432,15 @@ public:
     /// each channel until a reset.
     [[nodiscard]] std::vector<Truncation> take_truncations();
 
+    /// @brief returns and clears the skips that clear_reads recorded, at most one for
+    /// each channel until a reset.
+    [[nodiscard]] std::vector<Skip> take_skips();
+
     std::pair<x::telem::MultiSeries, bool> read_value(types::ChannelKey key);
+
+    /// @brief returns the newest buffered series of key, or null for none. It holds
+    /// until the next ingest or clear_reads.
+    [[nodiscard]] const x::telem::Series *newest(types::ChannelKey key) const;
 
     /// @brief buffers data with the timestamps in time, as a sink does, with data
     /// converted to the data type of the channel.
@@ -436,9 +533,12 @@ public:
     /// @returns the highest timestamp it synthesized, or zero when it synthesized none.
     x::telem::Timestamp flush_writes(x::telem::Frame &out, x::telem::Timestamp now);
 
-    /// @brief drops each buffered series but the newest of its channel. Of the times of
-    /// a clock that such a series is on, it keeps the newest and each one that holds
-    /// such a series. It drops the times of any other clock.
+    /// @brief drops each buffered series but the newest of its channel, and those
+    /// before it that wait for their time. A series waits until each of its stamps
+    /// came, its clock passes them, or a newer series of the channel has its time. It
+    /// keeps the newest time of each clock that a kept series is on, and the times that
+    /// a series waits for. It records a skip for a channel whose samples lose their
+    /// time.
     /// @param now the stamp of the cycle, which each series with no time that it keeps
     /// takes as its arrival.
     void clear_reads(x::telem::Timestamp now);
@@ -447,22 +547,22 @@ public:
     /// later. Of each clock it keeps the times that clear_reads does.
     void hold(const x::telem::Frame &frame);
 
-    /// @brief finds the times that the newest series of the channels can use.
+    /// @brief finds the times on the clocks of the series that clear_reads kept.
     /// @param times the times of a frame.
     /// @param by_clock the positions in times to look at, in the order of their clocks.
     /// @param used takes the position of each time on the clock of such a series, once.
-    /// @returns true if one of them times a series that has no time yet, so that the
-    /// next cycle can use the series.
+    /// @returns true if a series that waits stops waiting with them, so that the next
+    /// cycle can use the series, or records its skip.
     [[nodiscard]] bool use_times(
         const std::vector<x::telem::GroupTime> &times,
         std::span<const std::size_t> by_clock,
         std::vector<std::size_t> &used
     ) const;
 
-    /// @brief returns the most series that ingest added to one channel since the last
-    /// clear_reads, with one that waited for its time until then. A source gives one
-    /// series of its channel each cycle, so after that many cycles each source has
-    /// given all of them.
+    /// @brief returns the most series that became ready for one channel since the last
+    /// clear_reads: those that ingest added, and those that waited for a time that
+    /// came. A source gives one series of its channel each cycle, so after that many
+    /// cycles each source has given all of them.
     [[nodiscard]] std::uint64_t most_added() const { return this->most; }
 
     /// @brief makes each source give all of its series at once until the next

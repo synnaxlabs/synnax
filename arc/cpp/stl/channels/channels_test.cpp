@@ -1339,6 +1339,325 @@ TEST(ChannelStateTest, MostAdded_CountsASeriesThatWaited) {
     EXPECT_EQ(ingest({5}, {5}), 1);
 }
 
+namespace {
+constexpr std::uint32_t WAITS = 1, WAITS_CLOCK = 2, OTHER_CLOCK = 7;
+
+/// @brief a series in a frame: samples of WAITS, or their stamps when time is true. The
+/// value of each sample is its stamp.
+struct WaitPart {
+    ::x::telem::Alignment alignment;
+    std::vector<std::int64_t> stamps;
+    bool time = false;
+    std::uint32_t clock = WAITS_CLOCK;
+};
+
+/// @brief a frame of a live program, and the stamps of the samples that a source over
+/// WAITS gives after it.
+struct WaitStep {
+    std::vector<WaitPart> parts;
+    std::vector<std::int64_t> given;
+};
+
+WaitPart samples_at(const std::uint64_t at, std::vector<std::int64_t> stamps) {
+    return {.alignment = ::x::telem::Alignment(at), .stamps = std::move(stamps)};
+}
+
+WaitPart stamps_at(const std::uint64_t at, std::vector<std::int64_t> stamps) {
+    return {
+        .alignment = ::x::telem::Alignment(at),
+        .stamps = std::move(stamps),
+        .time = true,
+    };
+}
+
+::x::telem::Frame frame_of(const std::vector<WaitPart> &parts) {
+    ::x::telem::Frame frame;
+    for (const auto &part: parts) {
+        auto series = part.time
+                        ? ::x::telem::Series(part.stamps)
+                        : ::x::telem::Series(
+                              std::vector<float>(part.stamps.begin(), part.stamps.end())
+                          );
+        series.alignment = part.alignment;
+        series.clock = part.clock;
+        if (part.time)
+            frame.emplace_time(::x::telem::NO_GROUP, std::move(series));
+        else
+            frame.emplace(WAITS, std::move(series));
+    }
+    return frame;
+}
+
+/// @brief returns the samples that source gives of frame. With join, it gives all of
+/// them in one cycle. Without it, it gives one series in each cycle, for as many cycles
+/// as the state counts, as a calculation does.
+std::vector<std::int64_t>
+given_of(const OnUnderTest &source, const ::x::telem::Frame &frame, const bool join) {
+    source.s->ingest(frame);
+    if (join) source.s->join_series();
+    const auto cycles = join ? 1 : std::max<std::uint64_t>(source.s->most_added(), 1);
+    auto view = ASSERT_NIL_P(source.s->node("source"));
+    std::vector<std::int64_t> given;
+    for (std::uint64_t cycle = 0; cycle < cycles; cycle++) {
+        auto changed = false;
+        source.next(changed);
+        if (!changed) continue;
+        const auto stamps = view.output_time(0)->values<std::int64_t>();
+        const auto values = view.output(0)->values<float>();
+        EXPECT_EQ(std::vector<std::int64_t>(values.begin(), values.end()), stamps);
+        given.insert(given.end(), stamps.begin(), stamps.end());
+    }
+    ::x::telem::Frame out;
+    source.s->flush_into(out, FLUSH_NOW);
+    return given;
+}
+}
+
+/// @brief it should give each sample that waited for its time once, in the frame that
+/// brings its last one, joined or one series in each cycle.
+TEST(WaitTest, GivesEachSampleThatWaitedForItsTimeOnce) {
+    const std::vector<std::pair<std::string, std::vector<WaitStep>>> cases{
+        {"one time series holds two that wait",
+         {{{samples_at(0, {1})}, {}},
+          {{samples_at(1, {2})}, {}},
+          {{stamps_at(0, {1, 2})}, {1, 2}}}},
+        {"each of two that wait has a time series",
+         {{{samples_at(0, {1})}, {}},
+          {{samples_at(1, {2})}, {}},
+          {{stamps_at(0, {1}), stamps_at(1, {2})}, {1, 2}}}},
+        {"the times come one frame for each sample",
+         {{{samples_at(0, {1, 2, 3})}, {}},
+          {{stamps_at(0, {1})}, {}},
+          {{stamps_at(1, {2})}, {}},
+          {{stamps_at(2, {3})}, {1, 2, 3}}}},
+        {"the times come in parts of one frame",
+         {{{samples_at(0, {1, 2, 3})}, {}},
+          {{stamps_at(0, {1}), stamps_at(1, {2}), stamps_at(2, {3})}, {1, 2, 3}}}},
+        {"a time series ends inside the second that waits",
+         {{{samples_at(0, {1, 2})}, {}},
+          {{samples_at(2, {3, 4})}, {}},
+          {{stamps_at(0, {1, 2, 3})}, {1, 2}},
+          {{stamps_at(3, {4})}, {3, 4}}}},
+        {"the last time comes beside the next sample",
+         {{{samples_at(0, {1, 2})}, {}},
+          {{stamps_at(0, {1})}, {}},
+          {{stamps_at(1, {2, 3}), samples_at(2, {3})}, {1, 2, 3}}}},
+        {"two time series overlap",
+         {{{samples_at(0, {1, 2, 3})}, {}},
+          {{stamps_at(0, {1, 2})}, {}},
+          {{stamps_at(1, {2, 3})}, {1, 2, 3}}}},
+        {"the first time comes in the frame of the samples",
+         {{{samples_at(0, {1, 2}), stamps_at(0, {1})}, {}},
+          {{stamps_at(1, {2})}, {1, 2}}}},
+        {"the clock is in a later domain",
+         {{{samples_at(0, {1, 2})}, {}},
+          {{stamps_at(0, {1})}, {}},
+          {{samples_at(::x::telem::Alignment(1, 0).uint64(), {3}),
+            stamps_at(::x::telem::Alignment(1, 0).uint64(), {3})},
+           {3}},
+          {{stamps_at(1, {2})}, {}}}},
+        {"the clock passed the time",
+         {{{samples_at(0, {1, 2})}, {}},
+          {{stamps_at(0, {1})}, {}},
+          {{stamps_at(4, {5})}, {}},
+          {{samples_at(5, {6}), stamps_at(5, {6})}, {6}}}},
+        {"one stamp comes twice in one frame",
+         {{{samples_at(0, {1})}, {}},
+          {{stamps_at(0, {1, 2}), stamps_at(1, {2, 3}), samples_at(1, {2, 3})},
+           {1, 2, 3}}}},
+        {"one stamp comes twice in two frames",
+         {{{samples_at(0, {1}), stamps_at(0, {1, 2})}, {1}},
+          {{samples_at(1, {2}), stamps_at(1, {2, 3})}, {2}},
+          {{samples_at(2, {3})}, {3}},
+          {{stamps_at(1, {2, 3})}, {}}}},
+        {"the older of two times comes last in a frame",
+         {{{samples_at(0, {1, 2}), stamps_at(0, {1, 2, 3}), stamps_at(0, {1, 2})},
+           {1, 2}},
+          {{samples_at(2, {3}), stamps_at(2, {3})}, {3}}}},
+        {"a writer behind repeats the times of one ahead",
+         {{{stamps_at(0, {1, 2, 3})}, {}},
+          {{samples_at(0, {1}), stamps_at(0, {1})}, {1}},
+          {{samples_at(1, {2}), stamps_at(1, {2})}, {2}},
+          {{stamps_at(3, {4})}, {}},
+          {{samples_at(2, {3, 4}), stamps_at(2, {3, 4})}, {3, 4}}}},
+    };
+    for (const auto &[name, steps]: cases)
+        for (const auto join: {true, false}) {
+            const OnUnderTest source(WAITS, {{WAITS, ::x::telem::FLOAT32_T}});
+            for (size_t i = 0; i < steps.size(); i++) {
+                SCOPED_TRACE(
+                    name + ", frame " + std::to_string(i) + (join ? ", joined" : "")
+                );
+                EXPECT_EQ(
+                    given_of(source, frame_of(steps[i].parts), join),
+                    steps[i].given
+                );
+            }
+        }
+}
+
+/// @brief it should not hold a series with its time for an older one that waits.
+TEST(WaitTest, GivesASeriesBeforeAnOlderOneThatWaits) {
+    const OnUnderTest source(WAITS, {{WAITS, ::x::telem::FLOAT32_T}});
+    const auto given = [&source](const std::vector<WaitPart> &parts) {
+        return given_of(source, frame_of(parts), true);
+    };
+    EXPECT_TRUE(given({samples_at(0, {1})}).empty());
+    auto next = samples_at(9, {2}), next_time = stamps_at(9, {2});
+    next.clock = next_time.clock = OTHER_CLOCK;
+    EXPECT_EQ(given({next, next_time}), std::vector<std::int64_t>{2});
+    EXPECT_TRUE(given({stamps_at(0, {1})}).empty());
+}
+
+/// @brief it should not write to the times of a frame that it joins, which other
+/// readers of the frame share.
+TEST(WaitTest, WritesNothingToTheTimesOfAFrame) {
+    const OnUnderTest source(WAITS, {{WAITS, ::x::telem::FLOAT32_T}});
+    // The buffer of the first time has room for the second one.
+    ::x::telem::Series first(::x::telem::TIMESTAMP_T, 3);
+    first.write(::x::telem::Timestamp(1));
+    first.clock = WAITS_CLOCK;
+    const auto *bytes = reinterpret_cast<const std::int64_t *>(first.data());
+    const auto after = bytes[1];
+    EXPECT_TRUE(given_of(source, frame_of({samples_at(0, {1, 2})}), true).empty());
+    ::x::telem::Frame frame;
+    frame.emplace_time(::x::telem::NO_GROUP, first.shallow_copy());
+    EXPECT_TRUE(given_of(source, frame, true).empty());
+    EXPECT_EQ(
+        given_of(source, frame_of({stamps_at(1, {2})}), true),
+        (std::vector<std::int64_t>{1, 2})
+    );
+    EXPECT_EQ(first.size(), 1);
+    EXPECT_EQ(bytes[1], after);
+}
+
+/// @brief it should report a channel once when its clock passes the times of its
+/// samples, for a series before the newest one and for the newest one.
+TEST(WaitTest, ReportsAChannelOnceWhenItsClockPassesTheTimesOfItsSamples) {
+    for (const auto newest: {true, false}) {
+        SCOPED_TRACE(newest);
+        const OnUnderTest source(WAITS, {{WAITS, ::x::telem::FLOAT32_T, "valve"}});
+        const auto given = [&source](const std::vector<WaitPart> &parts) {
+            return given_of(source, frame_of(parts), true);
+        };
+        EXPECT_TRUE(given({samples_at(0, {1, 2})}).empty());
+        EXPECT_TRUE(given({stamps_at(0, {1})}).empty());
+        EXPECT_TRUE(source.s->take_skips().empty());
+        if (newest)
+            EXPECT_TRUE(given({stamps_at(4, {5})}).empty());
+        else
+            EXPECT_EQ(
+                given({samples_at(4, {5}), stamps_at(4, {5})}),
+                std::vector<std::int64_t>{5}
+            );
+        const auto skips = source.s->take_skips();
+        ASSERT_EQ(skips.size(), 1);
+        EXPECT_EQ(skips[0].key, WAITS);
+        EXPECT_EQ(skips[0].name, "valve");
+        EXPECT_TRUE(given({samples_at(6, {7})}).empty());
+        EXPECT_TRUE(given({stamps_at(9, {10})}).empty());
+        EXPECT_TRUE(source.s->take_skips().empty());
+        source.s->reset();
+        EXPECT_TRUE(given({samples_at(12, {13})}).empty());
+        EXPECT_TRUE(given({stamps_at(15, {16})}).empty());
+        EXPECT_EQ(source.s->take_skips().size(), 1);
+    }
+}
+
+/// @brief it should give the newest series of a channel, also while it waits.
+TEST(WaitTest, Newest_GivesASeriesThatWaits) {
+    State state = state_of({{WAITS, ::x::telem::FLOAT32_T}});
+    EXPECT_EQ(state.newest(WAITS), nullptr);
+    for (const auto stamp: {1, 2}) {
+        ::x::telem::Frame out;
+        state.ingest(frame_of({samples_at(stamp - 1, {stamp})}));
+        state.flush_into(out, FLUSH_NOW);
+        ASSERT_NE(state.newest(WAITS), nullptr);
+        EXPECT_EQ(state.newest(WAITS)->values<float>(), std::vector<float>(1, stamp));
+    }
+}
+
+/// @brief it should keep the stamp of a sample while its clock goes on.
+TEST(WaitTest, KeepsTheStampOfASampleWhileItsClockGoesOn) {
+    State state = state_of({{WAITS, ::x::telem::FLOAT32_T}});
+    const auto stamp_after = [&state](const std::vector<WaitPart> &parts) {
+        state.ingest(frame_of(parts));
+        const auto stamp = state.read_stamp(WAITS);
+        ::x::telem::Frame out;
+        state.flush_into(out, FLUSH_NOW);
+        return stamp.nanoseconds();
+    };
+    EXPECT_EQ(stamp_after({samples_at(0, {1, 2})}), 0);
+    EXPECT_EQ(stamp_after({stamps_at(0, {1})}), 0);
+    EXPECT_EQ(stamp_after({stamps_at(1, {2})}), 2);
+    for (const std::int64_t stamp: {3, 4, 5})
+        EXPECT_EQ(stamp_after({stamps_at(stamp - 1, {stamp})}), 2);
+    EXPECT_TRUE(state.take_skips().empty());
+}
+
+/// @brief it should drop each series that waits at a reset, and report no skip.
+TEST(WaitTest, DropsEachSeriesThatWaitsAtAReset) {
+    const OnUnderTest source(WAITS, {{WAITS, ::x::telem::FLOAT32_T}});
+    const auto given = [&source](const std::vector<WaitPart> &parts) {
+        return given_of(source, frame_of(parts), true);
+    };
+    EXPECT_TRUE(given({samples_at(0, {1})}).empty());
+    EXPECT_TRUE(given({samples_at(1, {2})}).empty());
+    source.s->reset();
+    EXPECT_TRUE(given({stamps_at(0, {1, 2})}).empty());
+    EXPECT_TRUE(source.s->take_skips().empty());
+}
+
+/// @brief it should keep the newest series of a channel and MAX_WAITS before it, and
+/// report the channel when it drops an older one.
+TEST(WaitTest, DropsTheOldestSeriesOfAChannelPastItsLimit) {
+    const OnUnderTest source(WAITS, {{WAITS, ::x::telem::FLOAT32_T}});
+    std::vector<std::int64_t> stamps;
+    const auto wait = [&] {
+        const auto at = stamps.size();
+        stamps.push_back(static_cast<std::int64_t>(at) + 1);
+        return given_of(source, frame_of({samples_at(at, {stamps.back()})}), true);
+    };
+    for (size_t i = 0; i < stl::channels::MAX_WAITS + 1; i++)
+        EXPECT_TRUE(wait().empty());
+    EXPECT_TRUE(source.s->take_skips().empty());
+    EXPECT_TRUE(wait().empty());
+    EXPECT_EQ(source.s->take_skips().size(), 1);
+    const auto times = frame_of({stamps_at(0, stamps)});
+    stamps.erase(stamps.begin());
+    EXPECT_EQ(given_of(source, times, true), stamps);
+}
+
+/// @brief it should hold at most MAX_WAIT_BYTES for all channels, without the newest
+/// series of each, and drop the oldest of the channel that goes past them.
+TEST(WaitTest, DropsTheOldestSeriesPastTheBytesOfTheProgram) {
+    constexpr std::uint32_t OTHER = 3;
+    constexpr size_t PART = stl::channels::MAX_WAIT_BYTES / 4;
+    State state = state_of(
+        {{WAITS, ::x::telem::UINT8_T}, {OTHER, ::x::telem::UINT8_T}}
+    );
+    const auto wait = [&state](const std::uint32_t key, const size_t part) {
+        ::x::telem::Series series(std::vector<std::uint8_t>(PART));
+        series.alignment = ::x::telem::Alignment(part * PART);
+        series.clock = key == OTHER ? OTHER_CLOCK : WAITS_CLOCK;
+        ::x::telem::Frame frame(key, std::move(series)), out;
+        state.ingest(frame);
+        state.flush_into(out, FLUSH_NOW);
+        EXPECT_FALSE(state.read_series(key).ok) << "a series that waits";
+        return state.read_value(key).first.series.size();
+    };
+    for (size_t part = 0; part < 3; part++)
+        EXPECT_EQ(wait(WAITS, part), part + 1);
+    for (size_t part = 0; part < 3; part++)
+        EXPECT_EQ(wait(OTHER, part), part + 1);
+    EXPECT_TRUE(state.take_skips().empty());
+    EXPECT_EQ(wait(OTHER, 3), 3);
+    EXPECT_EQ(state.read_value(WAITS).first.series.size(), 3);
+    const auto skips = state.take_skips();
+    ASSERT_EQ(skips.size(), 1);
+    EXPECT_EQ(skips[0].key, OTHER);
+}
+
 /// @brief it should find each time on the clock of a newest series once, and tell
 /// whether one of them times a series that waits.
 TEST(ChannelStateTest, UseTimes_FindsTheTimesOfTheNewestSeries) {
