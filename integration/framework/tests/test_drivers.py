@@ -172,14 +172,15 @@ class TestProcess:
         assert not kept.exists()
 
     def test_spool(self, binary: Path, tmp_path: Path) -> None:
-        """Should return the bytes of the spool segments, without the bad ones."""
+        """Should return the bytes of the spool segments in the order of their keys,
+        without the bad ones."""
         process = start(binary, tmp_path / "driver.log")
         try:
             assert process.spool() == b""
             spool = process._state / "data" / "spool"
             spool.mkdir(parents=True)
-            (spool / "2.seg").write_bytes(b"new")
-            (spool / "1.seg").write_bytes(b"old")
+            (spool / "10.seg").write_bytes(b"new")
+            (spool / "2.seg").write_bytes(b"old")
             (spool / "3.seg.bad").write_bytes(b"bad")
             # Lists but has no file, as a segment that the Driver removes meanwhile.
             (spool / "4.seg").symlink_to(spool / "gone")

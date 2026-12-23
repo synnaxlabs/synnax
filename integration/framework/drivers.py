@@ -81,7 +81,8 @@ class Process:
         """Returns the outage data on disk that the Core does not have yet, as the
         bytes of each segment, oldest first."""
         data = b""
-        for path in sorted((self._state / "data" / "spool").glob("*.seg")):
+        segments = (self._state / "data" / "spool").glob("*.seg")
+        for path in sorted(segments, key=lambda path: int(path.stem)):
             try:
                 data += path.read_bytes()
             except FileNotFoundError:
