@@ -142,7 +142,9 @@ func (c GateConfig) Validate() error {
 // Override implements config.Config.
 func (c GateConfig) Override(other GateConfig) GateConfig {
 	c.Authority = override.Numeric(c.Authority, other.Authority)
-	c.Subject = c.Subject.Override(other.Subject)
+	c.Subject.Key = override.String(c.Subject.Key, other.Subject.Key)
+	c.Subject.Name = override.String(c.Subject.Name, other.Subject.Name)
+	c.Subject.Person = c.Subject.Person || other.Subject.Person
 	c.TimeRange.Start = override.Numeric(c.TimeRange.Start, other.TimeRange.Start)
 	c.TimeRange.End = override.Numeric(c.TimeRange.End, other.TimeRange.End)
 	c.ErrIfControlled = override.Nil(c.ErrIfControlled, other.ErrIfControlled)
