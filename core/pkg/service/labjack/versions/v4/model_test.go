@@ -42,12 +42,14 @@ func thermocoupleChannel(negChan *uint16) v4.ReadChannel {
 }
 
 func rangeOf(ch v4.ReadChannel) float64 {
+	GinkgoHelper()
 	analog, ok := ch.Variant.(v4.AnalogReadChannel)
 	Expect(ok).To(BeTrue())
 	return analog.Range
 }
 
 func negChanOf(ch v4.ReadChannel) *uint16 {
+	GinkgoHelper()
 	switch v := ch.Variant.(type) {
 	case v4.AnalogReadChannel:
 		return v.NegChan
