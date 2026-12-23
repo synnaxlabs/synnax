@@ -2267,6 +2267,84 @@ TEST(CalculatorJoinTest, TakesASeriesBesideTheTimeOfTheOneBeforeIt) {
     }
 }
 
+/// @brief it should give a primary sample the newest value of the other input, in the
+/// step that brings both, when the time of a series comes after a later time of its
+/// clock.
+TEST(CalculatorJoinTest, TakesASeriesWhoseTimeComesAfterALaterOne) {
+    struct Part {
+        ::arc::types::ChannelKey key;
+        std::uint64_t at;
+        double second;
+        bool data = true, time = true;
+    };
+    struct Step {
+        std::vector<Part> parts;
+        std::vector<double> want;
+    };
+    const auto data = [](const ::arc::types::ChannelKey key,
+                         const std::uint64_t at,
+                         const double second) {
+        return Part{.key = key, .at = at, .second = second, .time = false};
+    };
+    const auto time = [](const ::arc::types::ChannelKey key,
+                         const std::uint64_t at,
+                         const double second) {
+        return Part{.key = key, .at = at, .second = second, .data = false};
+    };
+    const std::vector<Step> b_passed{
+        {.parts = {{B, 0, 1}}, .want = {}},
+        {.parts = {data(B, 1, 2)}, .want = {}},
+        {.parts = {time(B, 2, 3)}, .want = {}},
+    };
+    const auto after = [&b_passed](Step last) {
+        auto steps = b_passed;
+        steps.push_back(std::move(last));
+        return steps;
+    };
+    const std::vector<std::pair<std::string, std::vector<Step>>> cases{
+        {"beside a newer series of the other input",
+         after({.parts = {{A, 0, 4}, data(B, 2, 3), time(B, 1, 2)}, .want = {3}})},
+        {"with no newer series",
+         after({.parts = {{A, 0, 4}, time(B, 1, 2)}, .want = {2}})},
+        {"never", after({.parts = {{A, 0, 4}, data(B, 2, 3)}, .want = {3}})},
+        {"of the primary, from before the other input had a value",
+         {{.parts = {{B, 0, 3}}, .want = {}},
+          {.parts = {data(A, 0, 1)}, .want = {}},
+          {.parts = {time(A, 1, 4)}, .want = {}},
+          {.parts = {data(A, 1, 4), time(A, 0, 1)}, .want = {3}},
+          {.parts = {}, .want = {}}}},
+    };
+    for (const auto &[name, steps]: cases) {
+        SCOPED_TRACE(name);
+        auto calculator = load_joined(
+            {join_calculation(B)},
+            std::make_shared<Heard>(),
+            nullptr
+        );
+        for (size_t i = 0; i < steps.size(); i++) {
+            SCOPED_TRACE(i);
+            x::telem::Frame frame;
+            for (const auto &p: steps[i].parts) {
+                x::telem::Frame part;
+                add(part,
+                    p.key,
+                    p.key == A ? A_CLOCK : B_CLOCK,
+                    {p.second},
+                    {p.second},
+                    p.at);
+                if (p.time)
+                    frame.emplace_time(
+                        x::telem::NO_GROUP,
+                        std::move(part.times->front().series)
+                    );
+                if (p.data) frame.emplace(p.key, std::move(part.series->front()));
+            }
+            calculator.compute(frame);
+            EXPECT_EQ(joined_of(frame), steps[i].want);
+        }
+    }
+}
+
 /// @brief it should name once an input that a join reads for its samples and stamps.
 TEST(CalculatorJoinTest, NamesOnceAMissingInputReadForItsSamplesAndStamps) {
     auto c = join_calculation(B);
