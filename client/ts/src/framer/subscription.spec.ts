@@ -59,7 +59,7 @@ const createCore = (props: Partial<SyntheticCoreProps> = {}): SyntheticCore =>
 const raw = (keys: channel.Key[], span: TimeSpan): framer.SubscribeRequest => ({
   keys,
   window: dynamicWindow(span),
-  limit: { variant: "points", count: EXACT, aggregation: "min_max" },
+  limit: { variant: "plot", count: EXACT, aggregation: "min_max" },
 });
 
 // Returns the series of the channel once the subscription loads them.
@@ -843,7 +843,7 @@ describe("Feed.subscribe", () => {
       const sub = feed.subscribe({
         keys: [core.index.key],
         window: dynamicWindow(span),
-        limit: { variant: "points", count: 200, aggregation: "min_max" },
+        limit: { variant: "plot", count: 200, aggregation: "min_max" },
       });
       const stop = tick(core, TimeSpan.seconds(2));
       try {
@@ -908,7 +908,7 @@ describe("Feed.subscribe", () => {
       const sub = feed.subscribe({
         keys: [key],
         window: staticWindow(new TimeRange(start, end)),
-        limit: { variant: "points", count: EXACT, aggregation: "min_max" },
+        limit: { variant: "plot", count: EXACT, aggregation: "min_max" },
       });
       const newest = (): bigint | undefined => timesOf(sub.value(key)).at(-1);
       try {
@@ -954,7 +954,7 @@ describe("Feed.subscribe", () => {
       const sub = feed.subscribe({
         keys: [index, data],
         window: staticWindow(new TimeRange(core.now().sub(TimeSpan.seconds(10)), end)),
-        limit: { variant: "points", count: EXACT, aggregation: "min_max" },
+        limit: { variant: "plot", count: EXACT, aggregation: "min_max" },
       });
       const last = end.valueOf() - PERIOD;
       const lastValue = Math.sin(
@@ -1010,7 +1010,7 @@ describe("Feed.subscribe", () => {
       const sub = feed.subscribe({
         keys: [index, data],
         window: staticWindow(new TimeRange(core.now().sub(TimeSpan.seconds(10)), end)),
-        limit: { variant: "points", count: EXACT, aggregation: "min_max" },
+        limit: { variant: "plot", count: EXACT, aggregation: "min_max" },
       });
       const last = end.valueOf() - PERIOD;
       const lastValue = Math.sin(
@@ -1056,7 +1056,7 @@ describe("Feed.subscribe", () => {
       const sub = feed.subscribe({
         keys: [key],
         window: staticWindow(window),
-        limit: { variant: "points", count: EXACT, aggregation: "min_max" },
+        limit: { variant: "plot", count: EXACT, aggregation: "min_max" },
       });
       const newest = Array.from(core.readLatest([key], 1).get(key)).at(-1);
       try {
@@ -1079,7 +1079,7 @@ describe("Feed.subscribe", () => {
       const sub = feed.subscribe({
         keys: [key],
         window: staticWindow(new TimeRange(start, core.now().add(TimeSpan.minutes(1)))),
-        limit: { variant: "points", count: 200, aggregation: "min_max" },
+        limit: { variant: "plot", count: 200, aggregation: "min_max" },
       });
       try {
         await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
@@ -1140,7 +1140,7 @@ describe("Feed.subscribe", () => {
       const sub = feed.subscribe({
         keys: [key],
         window: staticWindow(new TimeRange(START, START.add(TimeSpan.minutes(5)))),
-        limit: { variant: "points", count: 100, aggregation: "min_max" },
+        limit: { variant: "plot", count: 100, aggregation: "min_max" },
       });
       // A consumer reads a value on every change, as Pluto does.
       sub.onChange(() => sub.value(key));
@@ -1224,7 +1224,7 @@ describe("Feed.subscribe", () => {
       const sub = feed.subscribe({
         keys: [key],
         window: dynamicWindow(TimeSpan.days(1)),
-        limit: { variant: "points", count: 100, aggregation: "min_max" },
+        limit: { variant: "plot", count: 100, aggregation: "min_max" },
       });
       try {
         await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
@@ -1941,7 +1941,7 @@ describe("Feed.subscribe", () => {
       const points: framer.SubscribeRequest = {
         keys: [key],
         window: staticWindow(new TimeRange(START, START.add(TimeSpan.minutes(8)))),
-        limit: { variant: "points", count: 100, aggregation: "min_max", view },
+        limit: { variant: "plot", count: 100, aggregation: "min_max", view },
       };
       // A view reads the oldest stored sample after its tiles.
       const ranges: TimeRange[] = [];
@@ -2032,7 +2032,7 @@ describe("Feed.subscribe", () => {
       }
     });
 
-    it("should return null for a points request", async () => {
+    it("should return null for a plot request", async () => {
       const core = createCore();
       const feed = core.openFeed(OPTIONS);
       const key = core.data[0].key;
@@ -2063,10 +2063,10 @@ describe("Feed.subscribe", () => {
   });
 
   describe("update and status", () => {
-    const createStatic = (key: channel.Key): framer.PointsRequest => ({
+    const createStatic = (key: channel.Key): framer.PlotRequest => ({
       keys: [key],
       window: staticWindow(new TimeRange(START, START.add(TimeSpan.minutes(8)))),
-      limit: { variant: "points", count: 100, aggregation: "min_max" },
+      limit: { variant: "plot", count: 100, aggregation: "min_max" },
     });
 
     it("should draw held tiles while a zoom's tiles load", async () => {
@@ -2138,7 +2138,7 @@ describe("Feed.subscribe", () => {
       const request = createStatic(core.data[0].key);
       const invalid = { ...request, limit: { ...request.limit, count } };
       const error = new ValidationError(
-        `points limit count ${count} must be finite and not negative`,
+        `plot limit count ${count} must be finite and at least 0`,
       );
       const sub = feed.subscribe(request);
       try {
@@ -2149,6 +2149,29 @@ describe("Feed.subscribe", () => {
         await feed.close();
       }
     });
+
+    it.each([Infinity, NaN, 0, -1])(
+      "should reject a points limit with a count of %s",
+      async (count) => {
+        const core = createCore();
+        const feed = core.openFeed(OPTIONS);
+        const create = (count: number): framer.PointsRequest => ({
+          ...createStatic(core.data[0].key),
+          limit: { variant: "points", count, aggregation: "average" },
+        });
+        const error = new ValidationError(
+          `points limit count ${count} must be finite and at least 1`,
+        );
+        const sub = feed.subscribe(create(1));
+        try {
+          expect(() => feed.subscribe(create(count))).toThrow(error);
+          expect(() => sub.update(create(count))).toThrow(error);
+        } finally {
+          sub.close();
+          await feed.close();
+        }
+      },
+    );
 
     it("should park a channel the Core rejects with its error", async () => {
       const core = createCore();
@@ -2229,7 +2252,7 @@ describe("Feed.subscribe", () => {
       const sub = feed.subscribe({
         keys: [key],
         window,
-        limit: { variant: "points", count: EXACT, aggregation: "min_max" },
+        limit: { variant: "plot", count: EXACT, aggregation: "min_max" },
       });
       try {
         await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
@@ -2299,7 +2322,7 @@ describe("Feed.subscribe", () => {
         const sub = feed.subscribe({
           keys: [key],
           window,
-          limit: { variant: "points", count: EXACT, aggregation: "min_max" },
+          limit: { variant: "plot", count: EXACT, aggregation: "min_max" },
         });
         try {
           await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
@@ -2330,7 +2353,7 @@ describe("Feed.subscribe", () => {
         const sub = feed.subscribe({
           keys: [key],
           window,
-          limit: { variant: "points", count: EXACT, aggregation: "min_max" },
+          limit: { variant: "plot", count: EXACT, aggregation: "min_max" },
         });
         try {
           await expect.poll(() => sub.value(key).status.variant, POLL).toBe("success");
@@ -2369,7 +2392,7 @@ describe("Feed.subscribe", () => {
         const core = createCore({ lag: TimeSpan.minutes(5) });
         const feed = core.openFeed(OPTIONS);
         const key = core.data[0].key;
-        const request: framer.PointsRequest = {
+        const request: framer.PlotRequest = {
           keys: [key],
           window: staticWindow(
             new TimeRange(
@@ -2377,7 +2400,7 @@ describe("Feed.subscribe", () => {
               START.add(TimeSpan.minutes(7)),
             ),
           ),
-          limit: { variant: "points", count, aggregation: "min_max" },
+          limit: { variant: "plot", count, aggregation: "min_max" },
         };
         // Returns the samples that a subscription to the window draws.
         const load = async (f: framer.Feed): Promise<number[]> => {
@@ -2482,7 +2505,7 @@ describe("Feed.subscribe", () => {
       const sub = feed.subscribe({
         keys: [key],
         window,
-        limit: { variant: "points", count, aggregation: "min_max" },
+        limit: { variant: "plot", count, aggregation: "min_max" },
       });
       const far = START.add(TimeSpan.hours(9)).spanRange(TimeSpan.seconds(1));
       await expect.poll(() => core.streams(core.historyChange.key), POLL).toBe(true);
@@ -2505,7 +2528,7 @@ describe("Feed.subscribe", () => {
       const request: framer.SubscribeRequest = {
         keys: [key],
         window,
-        limit: { variant: "points", count: 100, aggregation: "min_max" },
+        limit: { variant: "plot", count: 100, aggregation: "min_max" },
       };
       const sub = feed.subscribe(request);
       const fresh = core.openFeed(OPTIONS);

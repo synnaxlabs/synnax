@@ -90,9 +90,8 @@ All on reference/get-started/sample-project.mdx.
   Selector in the top-left corner -> create a new project and name it -> the project
   becomes active in the selector.
 - `console/workspaces/load` (reference/visualize/projects.mdx) -> locate an existing
-  project in the Projects Toolbar on the left or in the Project Selector -> click it ->
-  its saved layout loads into the mosaic -> requires a pre-seeded project with a saved
-  layout.
+  project in the Project Selector -> click it -> its saved layout loads into the mosaic
+  -> requires a pre-seeded project with a saved layout.
 
 ## console/users
 

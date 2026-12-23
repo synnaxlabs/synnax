@@ -313,9 +313,8 @@ input's staleness timeout. The valve command look and the limits chamber wait on
 - **The fade** is a CSS filter on each faded symbol. A line draws in several shared
   passes, so it takes faded colors computed from the same fixed map. Phase 37 measures
   the filters first; the fallback computes symbol colors too.
-- **The sparkline** keeps one minimum and one maximum for each pixel column of its 40 px
-  cell, as the line plot's min and max reduction does, so its memory and draw cost stay
-  fixed at any sample rate.
+- **The sparkline** is the one of RFC 0138, which holds a fixed number of points for its
+  width, so its memory and draw cost stay fixed at any sample rate.
 - **Bundle size** grows with about 180 drawings, since the valve grid builds its
   drawings from shared parts at load, estimated at 300 to 600 kB before compression and
   not measured. Families load on first use if it measures large.
