@@ -38,7 +38,6 @@ const createChannel = async () =>
   await client.channels.create({
     name: uniqueName("ch"),
     dataType: DataType.TIMESTAMP,
-    isIndex: true,
   });
 
 interface Harness {

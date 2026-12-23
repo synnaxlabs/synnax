@@ -30,10 +30,10 @@ their capital ("Core selector", "Arcs toolbar"):
 - search and command palette
 - tasks toolbar
 - project selector
-- projects toolbar
+- visualizations toolbar
 
 Make sure to use the correct form (plural or singular) when referring to these ("ranges
-toolbar" not "range toolbar", and "visualization toolbar" not "visualizations toolbar").
+toolbar" not "range toolbar", and "visualizations toolbar" not "visualization toolbar").
 After referring to these once, you should use the component type alone when referring to
 it ("toolbar", "selector", "palette").
 

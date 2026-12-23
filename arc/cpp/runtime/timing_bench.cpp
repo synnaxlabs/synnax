@@ -113,6 +113,7 @@ void measure_interval(const x::telem::TimeSpan period, std::int64_t &median_ns) 
     );
     auto time_module = std::make_shared<stl::time::Module>(
         std::make_shared<stl::strings::State>(),
+        std::make_shared<stl::channels::State>(),
         [](const std::string &, const std::string &) {}
     );
     auto recorder = std::make_unique<Recorder>(

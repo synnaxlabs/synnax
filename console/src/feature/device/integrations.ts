@@ -18,6 +18,7 @@ import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
+import { RTSP } from "@/feature/rtsp";
 import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
 import { TCP } from "@/feature/tcp";
@@ -54,6 +55,7 @@ export const NETWORK: Network[] = [
   HTTP.Server.NETWORK,
   Kafka.Cluster.NETWORK,
   MQTT.Broker.NETWORK,
+  RTSP.Camera.NETWORK,
   Sift.Environment.NETWORK,
   Serial.Port.NETWORK,
   TCP.Server.NETWORK,

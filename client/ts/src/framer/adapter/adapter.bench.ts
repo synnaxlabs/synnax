@@ -42,6 +42,9 @@ const data = new Float32Array(SAMPLES);
 const record: Record<string, Float32Array> = Object.fromEntries(
   payloads.map((p) => [p.name, data]),
 );
+const values: Record<string, number> = Object.fromEntries(
+  payloads.map((p, i) => [p.name, i]),
+);
 const keyedFrame = new framer.Frame(
   keys,
   keys.map(() => new Series({ data, dataType: DataType.FLOAT32 })),
@@ -53,6 +56,9 @@ test("write adapt", async ({ bench }) => {
   await bench.compare(
     bench("record by name", async () => {
       await adapter.adapt(record);
+    }),
+    bench("record of single values", async () => {
+      await adapter.adapt(values);
     }),
     bench("frame by key", async () => {
       await adapter.adapt(keyedFrame);

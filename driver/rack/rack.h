@@ -108,9 +108,9 @@ status::Health
 spool_failure(const std::filesystem::path &dir, const x::errors::Error &err);
 
 /// @brief returns the warning of a spool in dir whose drainer lost frames, segments,
-/// or samples of deleted channels, or whose segments the spool set aside. It also
-/// describes the cut bytes of segments that a crash or a power loss damaged, so this
-/// warning keeps them.
+/// or samples of deleted or uncontrolled channels, or whose segments the spool set
+/// aside. It also describes the cut bytes of segments that a crash or a power loss
+/// damaged, so this warning keeps them.
 status::Health spool_lost(
     const std::filesystem::path &dir,
     const spool::Losses &lost,
@@ -249,19 +249,20 @@ inline std::vector<std::string> built_integrations() {
     return integrations;
 }
 
-/// @brief checks the integrations that field of parser names. A value that is no
-/// integration binds an error that lists the valid values. An integration that this
-/// build does not run binds an error that lists the supported ones, unless
-/// ignore_unbuilt is true: then it is left out, with a warning if warn is true. Returns
-/// the values that this build runs.
+/// @brief checks the integrations that field of parser names, or fallback when the
+/// field is not set. A value that is no integration binds an error that lists the valid
+/// values. An integration that this build does not run binds an error that lists the
+/// supported ones, unless ignore_unbuilt is true: then it is left out, with a warning
+/// if warn is true. Returns the values that this build runs.
 template<typename Parser>
 std::vector<std::string> check_integrations(
     Parser &parser,
     const std::string &field,
-    const std::vector<std::string> &values,
+    const std::vector<std::string> &fallback,
     const bool ignore_unbuilt = false,
     const bool warn = true
 ) {
+    const auto values = parser.field(field, fallback);
     const auto built = built_integrations();
     const auto join = [](const auto &list) {
         std::string joined;

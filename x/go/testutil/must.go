@@ -117,7 +117,8 @@ func MustBeOk[T any](value T, ok bool) T {
 //
 //	table := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{DB: db}))
 func MustOpen[T io.Closer](v T, err error) T {
-	gomega.ExpectWithOffset(1, err).ToNot(gomega.HaveOccurred())
+	ginkgo.GinkgoHelper()
+	gomega.Expect(err).ToNot(gomega.HaveOccurred())
 	DeferClose(v)
 	return v
 }

@@ -211,10 +211,10 @@ func (f ErrorHandlerFunc) HandleError(ctx context.Context, nodeKey string, err e
 	f(ctx, nodeKey, err)
 }
 
-// ScopeHandler receives the path of each active top-level scope of a program, in
+// ScopeHandler receives the paths of each active top-level scope of a program, in
 // program order. A path is the label of the top-level scope, then the label of each
-// active step below it, down to a step that is not a sequence. A scope with no label
-// adds nothing.
+// active scope below it. A sequence adds its active step. A stage adds a path for each
+// active scope in it. A scope with no label adds nothing.
 type ScopeHandler func(ctx context.Context, paths [][]string)
 
 // SetScopeHandler configures the handler that receives the active paths at the end of
@@ -229,25 +229,35 @@ func (s *Scheduler) SetScopeHandler(handler ScopeHandler) {
 func (s *Scheduler) activePaths() [][]string {
 	var paths [][]string
 	for i := range s.root.members {
-		top := s.root.members[i].scope
-		if top == nil || !top.active {
-			continue
-		}
-		var path []string
-		for sc := top; sc != nil; {
-			if sc.ir.Label != "" {
-				path = append(path, sc.ir.Label)
-			}
-			if sc.ir.Mode != ir.ScopeModeSequential || sc.activeStep < 0 {
-				break
-			}
-			sc = sc.members[sc.activeStep].scope
-		}
-		if len(path) > 0 {
-			paths = append(paths, path)
+		if top := s.root.members[i].scope; top != nil && top.active {
+			paths = append(paths, pathsBelow(top, nil)...)
 		}
 	}
 	return paths
+}
+
+// pathsBelow returns each path of labels through sc that is longer than prefix.
+func pathsBelow(sc *scope, prefix []string) [][]string {
+	own := prefix
+	if sc.ir.Label != "" {
+		own = append(slices.Clip(prefix), sc.ir.Label)
+	}
+	var deeper [][]string
+	if sc.ir.Mode != ir.ScopeModeSequential {
+		for i := range sc.members {
+			if child := sc.members[i].scope; child != nil && child.active {
+				deeper = append(deeper, pathsBelow(child, own)...)
+			}
+		}
+	} else if sc.activeStep >= 0 {
+		if child := sc.members[sc.activeStep].scope; child != nil {
+			deeper = pathsBelow(child, own)
+		}
+	}
+	if len(deeper) > 0 || len(own) == len(prefix) {
+		return deeper
+	}
+	return [][]string{own}
 }
 
 // reportScopes passes the active paths to the scope handler when a scope changed this

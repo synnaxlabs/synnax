@@ -100,7 +100,7 @@ export const equal = <
  */
 export const partialEqual = <T extends unknown | DeepEqualBaseRecord | primitive.Value>(
   base: T,
-  partial: Partial<T>,
+  partial: Partial<T> | null,
 ): boolean => {
   if (typeof base !== "object" || base == null) return base === partial;
   if (typeof partial !== "object" || partial == null) return false;

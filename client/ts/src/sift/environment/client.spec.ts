@@ -10,7 +10,6 @@
 import { TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { group } from "@/group";
 import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
@@ -18,6 +17,7 @@ import { sift } from "@/sift";
 import {
   CERTIFICATE,
   createTestClient,
+  expectGroupMove,
   expectLive,
   recordStream,
   subscribeSearch,
@@ -380,24 +380,14 @@ describe("Sift environment", async () => {
 
   describe("group", () => {
     it("should move a environment into a group of its rack and back out", async () => {
-      const rackID = { type: "rack" as const, key: String(rack.key) };
-      const g = await client.groups.create({ name: "Pumps", parent: rackID });
       const { key } = await create();
-      const id = sift.environment.resourceID(key);
-      await client.batch.send(
-        client.groups.moveRequests([id], group.resourceID(g.key)),
-      );
-      expect((await client.sift.environments.retrieve({ key })).group).toEqual(g.key);
-      const grouped = await client.sift.environments.retrieve({
-        where: { groups: [g.key] },
+      await expectGroupMove({
+        client,
+        rack: rack.key,
+        records: client.sift.environments,
+        key,
+        id: sift.environment.resourceID(key),
       });
-      expect(grouped.map((r) => r.key)).toEqual([key]);
-      const loose = await client.sift.environments.retrieve({
-        where: { rack: { eq: rack.key }, grouped: false },
-      });
-      expect(loose.map((r) => r.key)).not.toContain(key);
-      await client.batch.send(client.groups.moveRequests([id], rackID));
-      expect((await client.sift.environments.retrieve({ key })).group).toBeUndefined();
     });
   });
 });
