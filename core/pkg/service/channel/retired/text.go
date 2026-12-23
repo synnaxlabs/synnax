@@ -78,6 +78,10 @@ type source struct {
 	inputs map[*symbol.Symbol][]site
 	// invoked are the names of the functions that an expression calls.
 	invoked set.Set[string]
+	// entered are the names that are nodes of flows, which start a stage or a sequence.
+	entered set.Set[string]
+	// names are the uses of names in the text.
+	names []text.Reference
 	// writes are the channels that the functions of the text write.
 	writes set.Set[channel.Key]
 	// def is the default level of the authority block, or nil with none.
@@ -149,8 +153,9 @@ func (c converter) read(
 	if src.Form != channelv1.FormCalculation {
 		uses.walk(a.AST)
 	}
-	s.def, s.invoked = uses.def, uses.invoked
-	for _, ref := range text.References(src.Text, parser.Config{}) {
+	s.def, s.invoked, s.entered = uses.def, uses.invoked, uses.entered
+	s.names = text.References(src.Text, parser.Config{})
+	for _, ref := range s.names {
 		st, ok, err := s.site(ctx, a, uses, ref)
 		if err != nil {
 			return nil, false, err
@@ -334,12 +339,18 @@ type roles struct {
 	calls []parser.IFunctionContext
 	// invoked are the names of the functions that an expression calls.
 	invoked set.Set[string]
+	// entered are the names that are nodes of flows.
+	entered set.Set[string]
 	// def is the default level of the authority block, or nil with none.
 	def *int
 }
 
 func newRoles() *roles {
-	return &roles{sites: make(map[int]site), invoked: make(set.Set[string])}
+	return &roles{
+		sites:   make(map[int]site),
+		invoked: make(set.Set[string]),
+		entered: make(set.Set[string]),
+	}
 }
 
 // name returns the name that text, which roles took from a flow, holds.
@@ -379,6 +390,10 @@ func (r *roles) walk(tree antlr.Tree) {
 				from = nodes[0].GetText()
 			}
 			r.sink(nodes[len(nodes)-1], from)
+		}
+	case parser.IFlowNodeContext:
+		if id := n.Identifier(); id != nil {
+			r.entered.Add(id.GetText())
 		}
 	case parser.IFunctionContext:
 		r.inputs(n)
@@ -507,7 +522,7 @@ func (c *conversion) names(ctx context.Context, resolver symbol.Resolver) error 
 		if !ok || (st.setsLevel() && !p.extra) {
 			continue
 		}
-		if st.role == roleRead && st.input != nil {
+		if st.role == roleRead && st.input != nil && !p.stays(true) {
 			if done.Contains(st.input) {
 				continue
 			}
@@ -563,7 +578,8 @@ func (c *conversion) retype(
 		return err
 	}
 	calls = lo.Filter(calls, func(st site, _ int) bool {
-		return lo.HasKey(c.plans, st.key)
+		p, ok := c.plans[st.key]
+		return ok && !p.stays(true)
 	})
 	if edits == nil {
 		for _, st := range calls {
@@ -584,7 +600,7 @@ func (c *conversion) retype(
 }
 
 // retyped returns the edits of retype for calls, which are all that give in a channel,
-// or nil when the calls stay.
+// or nil when the calls stay, also when one of them gives in a channel that stays.
 func (c *conversion) retyped(
 	ctx context.Context,
 	resolver symbol.Resolver,
@@ -601,7 +617,7 @@ func (c *conversion) retyped(
 	)
 	for _, st := range calls {
 		p, ok := c.plans[st.key]
-		if !ok || p.indirect {
+		if !ok || p.indirect || p.stays(true) {
 			return nil, nil
 		}
 		source, err := resolver.Resolve(ctx, p.source.Path)

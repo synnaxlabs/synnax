@@ -346,6 +346,91 @@ var _ = Describe("Convert", func() {
 			"authority (100)\ntrig -> 'rig.ai 1'\n"+
 				"cmd -> control.set_authority(value=220, channel=ai_0)\n"+
 				"u8(guard) -> control.set_authority(value=220, channel='rig.ai 1')"),
+		Entry("a call in a step before a stage with one for the data",
+			"sequence {\n"+
+				"    control.set_authority(value=100, channel=daq_time)\n"+
+				"    stage {\n"+
+				"        control.set_authority(value=150, channel=ai_0)\n"+
+				"    }\n"+
+				"}",
+			"sequence {\n"+
+				"    stage {\n"+
+				"        control.set_authority(value=100, channel=ai_0)\n"+
+				"    }\n"+
+				"}"),
+		Entry("a call in the stage after a step with one for the data",
+			"sequence {\n"+
+				"    control.set_authority(value=150, channel=ai_0)\n"+
+				"    stage {\n"+
+				"        control.set_authority(value=100, channel=daq_time)\n"+
+				"    }\n"+
+				"}",
+			"sequence {\n"+
+				"    control.set_authority(value=100, channel=ai_0)\n"+
+				"    stage {\n"+
+				"    }\n"+
+				"}"),
+		Entry("a call two steps before a stage",
+			"sequence {\n"+
+				"    control.set_authority(value=100, channel=daq_time)\n"+
+				"    control.set_authority(value=20, channel='rig.ai 1')\n"+
+				"    stage {\n"+
+				"        control.set_authority(value=150, channel=ai_0)\n"+
+				"    }\n"+
+				"}",
+			"sequence {\n"+
+				"    control.set_authority(value=20, channel='rig.ai 1')\n"+
+				"    stage {\n"+
+				"        control.set_authority(value=100, channel=ai_0)\n"+
+				"    }\n"+
+				"}"),
+		Entry("a call in a step that waits before a stage",
+			"sequence {\n"+
+				"    u8(guard) -> control.set_authority(value=100, channel=daq_time)\n"+
+				"    stage {\n"+
+				"        control.set_authority(value=150, channel=ai_0)\n"+
+				"    }\n"+
+				"}",
+			"sequence {\n"+
+				"    u8(guard) -> control.set_authority(value=100, channel=ai_0)\n"+
+				"    stage {\n"+
+				"        control.set_authority(value=100, channel=ai_0)\n"+
+				"    }\n"+
+				"}"),
+		Entry("a call before a stage that another stage starts at the same level",
+			"sequence {\n"+
+				"    control.set_authority(value=100, channel=daq_time)\n"+
+				"    stage first {\n"+
+				"        control.set_authority(value=100, channel=ai_0)\n"+
+				"        cmd => next\n"+
+				"    }\n"+
+				"    stage second {\n"+
+				"        u8(guard) => first\n"+
+				"    }\n"+
+				"}",
+			"sequence {\n"+
+				"    stage first {\n"+
+				"        control.set_authority(value=100, channel=ai_0)\n"+
+				"        cmd => next\n"+
+				"    }\n"+
+				"    stage second {\n"+
+				"        u8(guard) => first\n"+
+				"    }\n"+
+				"}"),
+		Entry("a call in a stage with one for the data in a stage inside it",
+			"sequence {\n    stage {\n"+
+				"        control.set_authority(value=100, channel=daq_time)\n"+
+				"        sequence {\n            stage {\n"+
+				"                control.set_authority(value=150, channel=ai_0)\n"+
+				"            }\n        }\n    }\n}",
+			"sequence {\n    stage {\n"+
+				"        sequence {\n            stage {\n"+
+				"                control.set_authority(value=100, channel=ai_0)\n"+
+				"            }\n        }\n    }\n}"),
+		Entry("calls that a channel and a number of it make",
+			"cmd -> control.set_authority(value=50, channel=daq_time)\n"+
+				"u8(cmd > 0) -> control.set_authority(value=200, channel=ai_0)",
+			"u8(cmd > 0) -> control.set_authority(value=50, channel=ai_0)"),
 		Entry("the same call twice",
 			"cmd -> control.set_authority(value=100, channel=daq_time)\n"+
 				"cmd -> control.set_authority(value=100, channel=daq_time)",
@@ -644,6 +729,21 @@ var _ = Describe("Convert", func() {
 				"cmd -> control.set_authority(value=100, channel=ai_0)\n"+
 				"u8(trig) -> control.set_authority(value=1, channel=valve)",
 			3, "ai_0"),
+		Entry("a call in a stage before a step inside it that waits",
+			"sequence {\n    stage {\n"+
+				"        control.set_authority(value=100, channel=daq_time)\n"+
+				"        sequence {\n"+
+				"            u8(guard) -> control.set_authority(value=1, channel=valve)\n"+
+				"            control.set_authority(value=50, channel=ai_0)\n"+
+				"        }\n    }\n}",
+			5, "ai_0"),
+		Entry("a call before a stage that another stage starts at another level",
+			"sequence {\n    control.set_authority(value=100, channel=daq_time)\n"+
+				"    stage first {\n"+
+				"        control.set_authority(value=150, channel=ai_0)\n"+
+				"        cmd => next\n    }\n"+
+				"    stage second {\n        u8(guard) => first\n    }\n}",
+			4, "ai_0"),
 		Entry("a call for another channel behind a function",
 			"authority (200 daq_time 50)\n"+
 				"func f() {x u8} u8 {\n"+
@@ -1025,7 +1125,38 @@ var _ = Describe("Convert", func() {
 			"It writes to `daq_time_2` in place of `daq_time`, which is gone."),
 		Entry("a level", "", "authority (200 daq_time 50)\ntrig -> ai_0",
 			"authority (200 ai_0 50)\ntrig -> ai_0", ""),
+		Entry("a function that takes it", "",
+			"func f(c chan i64 ns) {\n    stamp_in = c\n}\n\ntrig -> f(c=daq_time)",
+			"func f(c chan i64 ns) {\n    stamp_in = c\n}\n\ntrig -> f(c=daq_time)",
+			"On line 5, it reads `daq_time`. That channel no longer gets the times of "+
+				"`ai_0` and `rig.ai 1`, only those that a task or an Arc writes to it."),
+		Entry(
+			"a function that takes it under a new name",
+			"daq_time_2",
+			"func f(c chan i64 ns) {\n    stamp_in = c\n}\n\ntrig -> f(c=daq_time)",
+			"func f(c chan i64 ns) {\n    stamp_in = c\n}\n\ntrig -> f(c=daq_time_2)",
+			"On line 5, it reads `daq_time_2`, the new name of `daq_time`. That channel "+
+				"no longer gets the times of `ai_0` and `rig.ai 1`, only those that a "+
+				"task or an Arc writes to it.",
+		),
 	)
+
+	It("Should stop only the call of a function that takes a channel that goes", func(
+		ctx SpecContext,
+	) {
+		const text = "func f(c chan i64 ns) {\n    stamp_in = c\n}\n\n" +
+			"trig -> f(c=%s)\nguard -> f(c='rig.daq time')"
+		f := facts()
+		stays := daq
+		stays.Stays, stays.Extra = true, "daq_time_2"
+		f.Channels[daqTime] = stays
+		res := MustSucceed(retired.Convert(
+			ctx, program(fmt.Sprintf(text, "daq_time")), f,
+		))
+		Expect(res.Program.Sources[0].Text).To(Equal(fmt.Sprintf(text, "daq_time_2")))
+		Expect(res.Stays).To(ConsistOf(HaveField("Line", 5)))
+		Expect(res.Stops).To(ConsistOf(HaveField("Line", 6)))
+	})
 
 	DescribeTable("Should leave a time channel that a function takes",
 		func(ctx SpecContext, text string, lines ...any) {
