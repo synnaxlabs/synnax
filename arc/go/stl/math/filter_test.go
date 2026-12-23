@@ -282,6 +282,31 @@ var _ = Describe("Filters", func() {
 		})).Error().To(BeAValidationPathError())
 	})
 
+	DescribeTable("Should refuse an i64 ns input",
+		func(ctx SpecContext, nodeType string, cutoffs ...types.Param) {
+			prog := ir.IR{Nodes: ir.Nodes{{
+				Key:  "math",
+				Type: nodeType,
+				Inputs: append(types.Params{{
+					Name:  ir.DefaultInputParam,
+					Type:  types.TimeStamp(),
+					Value: telem.SecondTS,
+				}}, cutoffs...),
+				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
+			}}}
+			s := MustSucceed(node.New(prog))
+			host := MustSucceed(stlmath.NewHost(ctx, nil))
+			Expect(host.Create(node.Config{
+				Node:    prog.Nodes[0],
+				State:   s.Node("math"),
+				Program: program.Program{IR: prog},
+			})).Error().To(MatchError(ContainSubstring("does not support data type")))
+		},
+		Entry("low_pass", "low_pass", hz("cutoff", 1)),
+		Entry("high_pass", "high_pass", hz("cutoff", 1)),
+		Entry("band_pass", "band_pass", hz("low", 1), hz("high", 2)),
+	)
+
 	Describe("Nyquist warning", func() {
 		var (
 			s        mathSetup
@@ -423,8 +448,8 @@ var _ = Describe("Filters", func() {
 	})
 })
 
-var _ = Describe("Filter cutoff arguments", func() {
-	compile := func(ctx SpecContext, call string) error {
+var _ = Describe("Filter arguments", func() {
+	compileFrom := func(ctx SpecContext, source, call string) error {
 		root := symbol.NewRoot(nil, stl.NewSymbols())
 		root.Parent.AddChild(
 			&symbol.Symbol{
@@ -439,12 +464,34 @@ var _ = Describe("Filter cutoff arguments", func() {
 				Type: types.Chan(types.F64()),
 				ID:   2,
 			},
+			&symbol.Symbol{
+				Name: "stamps",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(types.TimeStamp()),
+				ID:   3,
+			},
 		)
 		_, err := arc.CompileText(ctx, arc.Text{
-			Raw: "import math\n\nsensor -> math." + call + " -> out",
+			Raw: "import math\n\n" + source + " -> math." + call + " -> out",
 		}, root)
 		return err
 	}
+	compile := func(ctx SpecContext, call string) error {
+		return compileFrom(ctx, "sensor", call)
+	}
+	DescribeTable("Should reject an i64 ns input at the call",
+		func(ctx SpecContext, name, args string) {
+			Expect(compileFrom(ctx, "stamps", name+"("+args+")")).To(
+				MatchError(SatisfyAll(
+					ContainSubstring("[E2001]: type mismatch"),
+					ContainSubstring(name+"' does not take an i64 ns value"),
+				)),
+			)
+		},
+		Entry("low_pass", "low_pass", "cutoff=5hz"),
+		Entry("high_pass", "high_pass", "cutoff=5hz"),
+		Entry("band_pass", "band_pass", "low=1hz, high=10hz"),
+	)
 	DescribeTable("Should accept valid cutoffs",
 		func(ctx SpecContext, call string) {
 			Expect(compile(ctx, call)).To(Succeed())
