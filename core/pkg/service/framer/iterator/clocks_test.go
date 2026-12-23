@@ -533,6 +533,47 @@ var _ = Describe("The clocks that storage picks", func() {
 		Entry("samples on a clock that storage picks, in chunks", int64(2), false),
 	)
 
+	DescribeTable(
+		"Should return true from each Next over samples of the primary, with no output "+
+			"before the other input has a sample",
+		func(ctx SpecContext, moves bool) {
+			a := channel.Channel{Name: "waiting_a", DataType: telem.Float32T}
+			b := channel.Channel{Name: "waiting_b", DataType: telem.Float32T}
+			beside := channel.Channel{Name: "waiting_beside", DataType: telem.Float32T}
+			for _, ch := range []*channel.Channel{&a, &b, &beside} {
+				channeltestutil.Create(ctx, node.DB, channelSvc, ch)
+			}
+			first := write(ctx, stampsAt(1, 2), []float32{1, 2}, a, beside)
+			if moves {
+				Expect(write(ctx, stampsAt(20), []float32{1}, beside)).To(Equal(first))
+			}
+			second := write(ctx, stampsAt(4), []float32{4}, a)
+			Expect(second != first).To(Equal(moves))
+			Expect(write(ctx, stampsAt(6), []float32{6}, a, b)).To(Equal(second))
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+				Name:       "waiting_sum",
+				Expression: "return waiting_a + waiting_b * 10",
+				Primary:    new(a.Key()),
+			}))
+			iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+				Keys:   channel.Keys{calc.Key()},
+				Bounds: telem.TimeRangeMax,
+			}))
+			Expect(iter.SeekFirst()).To(BeTrue())
+			sampled := make([]bool, 6)
+			var outputs []telem.Series
+			for i := range sampled {
+				sampled[i] = iter.Next(telem.Second)
+				outputs = append(outputs, iter.Value().Get(calc.Key()).Series...)
+			}
+			Expect(iter.Close()).To(Succeed())
+			Expect(sampled).To(Equal([]bool{true, true, false, true, false, true}))
+			Expect(outputs).To(ConsistOf(MatchSeriesDataV[float32](66)))
+		},
+		Entry("on one clock", false),
+		Entry("on a clock that changes", true),
+	)
+
 	Describe("Group sizes of a limited read beside a calculation", func() {
 		const limit = 10
 		// readLimited reads ch beside a calculation in an average of about limit
