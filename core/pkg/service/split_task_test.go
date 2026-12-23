@@ -354,8 +354,13 @@ var _ = Describe("Split of a task with two times", func() {
 		layer := MustOpenContext(svclayer.Open(ctx, node))
 		cfg := timedReadConfig(chs, false)
 		delete(cfg, "device")
-		wind := cfg["endpoints"].([]any)[1].(map[string]any)
-		wind["fields"] = wind["fields"].([]any)[:1]
+		endpoints, ok := cfg["endpoints"].([]any)
+		Expect(ok).To(BeTrue())
+		wind, ok := endpoints[1].(map[string]any)
+		Expect(ok).To(BeTrue())
+		fields, ok := wind["fields"].([]any)
+		Expect(ok).To(BeTrue())
+		wind["fields"] = fields[:1]
 		var env imex.Envelope
 		Expect(json.Unmarshal(MustSucceed(json.Marshal(lo.Assign(
 			map[string]any{"version": 4, "type": "http_read", "name": "Weather"},
