@@ -57,6 +57,11 @@ type site struct {
 	callee parser.Name
 	param  string
 	index  int
+	// taken is true when a function takes the channel itself and not its value, or when
+	// the text does not tell which. input is that input when the text holds the
+	// function.
+	taken bool
+	input *symbol.Symbol
 	// start and end are the runes of the entry of an authority block.
 	start, end int
 	scope      *symbol.Symbol
@@ -68,6 +73,11 @@ type source struct {
 	index int
 	runes []rune
 	sites []site
+	// inputs holds the names of each input that takes a channel: its declaration and
+	// its uses in the function.
+	inputs map[*symbol.Symbol][]site
+	// invoked are the names of the functions that an expression calls.
+	invoked set.Set[string]
 	// writes are the channels that the functions of the text write.
 	writes set.Set[channel.Key]
 	// def is the default level of the authority block, or nil with none.
@@ -125,6 +135,7 @@ func (c converter) read(
 		src:    src,
 		index:  index,
 		runes:  []rune(src.Text),
+		inputs: make(map[*symbol.Symbol][]site),
 		writes: make(set.Set[channel.Key]),
 		errors: len(a.Diagnostics.Errors()),
 		time:   timeModule,
@@ -138,7 +149,7 @@ func (c converter) read(
 	if src.Form != channelv1.FormCalculation {
 		uses.walk(a.AST)
 	}
-	s.def = uses.def
+	s.def, s.invoked = uses.def, uses.invoked
 	for _, ref := range text.References(src.Text, parser.Config{}) {
 		st, ok, err := s.site(ctx, a, uses, ref)
 		if err != nil {
@@ -173,20 +184,36 @@ func (s *source) site(
 	}
 	at := symbol.ScopeAt(a.Scope, ref.Line, column)
 	sym, bound, err := text.Bind(ctx, at, ref.Name)
-	if err != nil || !bound || sym == nil {
+	if err != nil || (bound && sym == nil) {
 		return site{}, false, err
 	}
 	st := uses.sites[ref.Start]
+	if !bound {
+		in, err := at.ResolveName(ctx, ref.Name, symbol.WithoutUsageTracking)
+		if err == nil && in.Kind == symbol.KindInput && in.Type.Kind == types.KindChan {
+			st.ref, st.scope = ref, at
+			if st.role == roleRead {
+				st.role = s.argument(ref)
+			}
+			s.inputs[in] = append(s.inputs[in], st)
+		}
+		return site{}, false, nil
+	}
 	st.ref, st.key, st.scope = ref, channel.Key(sym.ID), at
 	if st.role == roleRead {
 		st.role = s.argument(ref)
 	}
 	if st.role == roleRead && st.callee.Head != "" {
 		fn, err := at.ResolveName(ctx, st.callee)
-		if err == nil && setsAuthority(fn) {
+		switch {
+		case err != nil:
+			st.taken = true
+		case setsAuthority(fn):
 			st.role = roleCommand
-		} else if err == nil && st.writes(fn) {
+		case st.writes(fn):
 			st.role = roleWrite
+		default:
+			st.taken, st.input = st.takenBy(fn)
 		}
 	}
 	if st.from != "" {
@@ -233,6 +260,26 @@ func (st site) writes(fn *symbol.Symbol) bool {
 	symbol.ResolveInputChannel(&c, fn, param, uint32(st.key), "")
 	_, written := c.Write[uint32(st.key)]
 	return written
+}
+
+// takenBy reports whether fn takes the channel of st and not its value, and returns
+// that input when the text of st holds fn.
+func (st site) takenBy(fn *symbol.Symbol) (bool, *symbol.Symbol) {
+	i := st.index
+	if st.param != "" {
+		i = slices.IndexFunc(fn.Type.Inputs, func(p types.Param) bool {
+			return p.Name == st.param
+		})
+	}
+	if i < 0 || i >= len(fn.Type.Inputs) ||
+		fn.Type.Inputs[i].Type.Kind != types.KindChan {
+		return false, nil
+	}
+	if _, ok := fn.AST.(parser.IFunctionDeclarationContext); !ok ||
+		st.callee.Tail != "" {
+		return true, nil
+	}
+	return true, fn.FindChild(fn.Type.Inputs[i].Name)
 }
 
 // importsUser reports whether the program ast imports a module that a user wrote, and
@@ -285,11 +332,15 @@ type roles struct {
 	sites map[int]site
 	// calls are the calls that are nodes of a flow and take inputs.
 	calls []parser.IFunctionContext
+	// invoked are the names of the functions that an expression calls.
+	invoked set.Set[string]
 	// def is the default level of the authority block, or nil with none.
 	def *int
 }
 
-func newRoles() *roles { return &roles{sites: make(map[int]site)} }
+func newRoles() *roles {
+	return &roles{sites: make(map[int]site), invoked: make(set.Set[string])}
+}
 
 // name returns the name that text, which roles took from a flow, holds.
 func (*roles) name(text string) parser.Name {
@@ -331,6 +382,10 @@ func (r *roles) walk(tree antlr.Tree) {
 		}
 	case parser.IFunctionContext:
 		r.inputs(n)
+	case parser.IPostfixExpressionContext:
+		if len(n.AllFunctionCallSuffix()) > 0 {
+			r.invoked.Add(n.PrimaryExpression().GetText())
+		}
 	case parser.IRoutingEntryContext:
 		if nodes := n.AllFlowNode(); len(nodes) > 0 {
 			r.sink(nodes[len(nodes)-1], "")
@@ -390,6 +445,8 @@ type change struct {
 	plan  plan
 	// reads is true when the edit replaces a read.
 	reads bool
+	// others are the other uses that the edits replace.
+	others []site
 }
 
 // conversion is the change of one text.
@@ -411,7 +468,9 @@ func (c converter) convert(
 	res *Result,
 ) (string, error) {
 	conv := conversion{source: s, plans: plans, levels: levels, res: res}
-	conv.names()
+	if err := conv.names(ctx, c.names); err != nil {
+		return "", err
+	}
 	conv.settleCalls()
 	conv.settleEntries()
 	conv.warnImports()
@@ -421,21 +480,19 @@ func (c converter) convert(
 	}
 	var kept []change
 	for i, ch := range conv.changes {
-		if !good[i] {
-			if ch.reads && ch.plan.channel.Kept {
-				res.Kept = append(res.Kept, ch.plan.channel)
-			} else {
-				conv.stop(ch.site, ch.plan, nil, ch.reads)
+		for _, st := range append(ch.others, ch.site) {
+			if p := plans[st.key]; !good[i] && ch.reads {
+				conv.stop(st, p, nil)
+			} else if ch.reads {
+				res.Reads = append(res.Reads, Read{
+					Site: s.at(st), Channel: p.channel, Source: p.source,
+				})
 			}
-			continue
 		}
-		kept = append(kept, ch)
-		if ch.reads {
-			res.Reads = append(res.Reads, Read{
-				Site:    s.at(ch.site),
-				Channel: ch.plan.channel,
-				Source:  ch.plan.source,
-			})
+		if good[i] {
+			kept = append(kept, ch)
+		} else if !ch.reads {
+			conv.stop(ch.site, ch.plan, nil)
 		}
 	}
 	return s.apply(kept), nil
@@ -443,13 +500,25 @@ func (c converter) convert(
 
 // names changes the uses that take another name or time.of. It leaves the levels, which
 // settleCalls and settleEntries change, unless they go to the extra channel.
-func (c *conversion) names() {
+func (c *conversion) names(ctx context.Context, resolver symbol.Resolver) error {
+	done := make(set.Set[*symbol.Symbol])
 	for _, st := range c.sites {
 		p, ok := c.plans[st.key]
 		if !ok || (st.setsLevel() && !p.extra) {
 			continue
 		}
+		if st.role == roleRead && st.input != nil {
+			if done.Contains(st.input) {
+				continue
+			}
+			done.Add(st.input)
+			if err := c.retype(ctx, resolver, st.input); err != nil {
+				return err
+			}
+			continue
+		}
 		edit, ok := c.edit(st, p)
+		ok = ok && (!st.taken || st.role != roleRead)
 		reads := st.role == roleRead || st.role == roleTimeOf
 		if p.stays(reads) {
 			if reads {
@@ -473,21 +542,102 @@ func (c *conversion) names() {
 				reads: reads,
 			})
 		case st.role == roleWrite || p.indirect:
-			c.stop(st, p, p.writes, false)
-		case p.channel.Kept:
-			c.res.Kept = append(c.res.Kept, p.channel)
+			c.stop(st, p, p.writes)
 		default:
-			c.stop(st, p, nil, true)
+			c.stop(st, p, nil)
 		}
 	}
+	return nil
 }
 
-// stop adds to the result that st, which only reads when read is true, stays.
-func (c *conversion) stop(st site, p plan, writes []Write, read bool) {
+// retype gives in, an input that takes a retired channel, the data channel in place of
+// it: each call names the data channel, in gets its data type, and each read of in
+// becomes time.of. The calls stay when one of them gives in another data type or a
+// channel that does not go, or when the function writes in.
+func (c *conversion) retype(
+	ctx context.Context, resolver symbol.Resolver, in *symbol.Symbol,
+) error {
+	calls := lo.Filter(c.sites, func(st site, _ int) bool { return st.input == in })
+	edits, err := c.retyped(ctx, resolver, in, calls)
+	if err != nil {
+		return err
+	}
+	calls = lo.Filter(calls, func(st site, _ int) bool {
+		return lo.HasKey(c.plans, st.key)
+	})
+	if edits == nil {
+		for _, st := range calls {
+			p := c.plans[st.key]
+			c.stop(st, p, p.writes)
+		}
+		return nil
+	}
+	last := len(calls) - 1
+	c.changes = append(c.changes, change{
+		edits:  edits,
+		site:   calls[last],
+		plan:   c.plans[calls[last].key],
+		reads:  true,
+		others: calls[:last],
+	})
+	return nil
+}
+
+// retyped returns the edits of retype for calls, which are all that give in a channel,
+// or nil when the calls stay.
+func (c *conversion) retyped(
+	ctx context.Context,
+	resolver symbol.Resolver,
+	in *symbol.Symbol,
+	calls []site,
+) ([]text.Edit, error) {
+	decl, ok := in.AST.(parser.IInputContext)
+	if !ok || c.invoked.Contains(in.Parent.Name) {
+		return nil, nil
+	}
+	var (
+		dataType string
+		edits    []text.Edit
+	)
+	for _, st := range calls {
+		p, ok := c.plans[st.key]
+		if !ok || p.indirect {
+			return nil, nil
+		}
+		source, err := resolver.Resolve(ctx, p.source.Path)
+		if err != nil {
+			return nil, err
+		}
+		edit, ok := st.ref.Edit(p.source.Path, st.scope.Captures)
+		if !ok || (dataType != "" && source.Type.String() != dataType) {
+			return nil, nil
+		}
+		dataType, edits = source.Type.String(), append(edits, edit)
+	}
+	edits = append(edits, text.Edit{
+		Start: decl.Type_().GetStart().GetStart(),
+		End:   decl.Type_().GetStop().GetStop() + 1,
+		Text:  dataType,
+	})
+	for _, st := range c.inputs[in] {
+		if st.role == roleTimeOf || st.ref.Start == decl.GetStart().GetStart() {
+			continue
+		}
+		edit, ok := st.ref.Replace(c.module() + ".of(" + in.Name + ")")
+		if !ok || st.role != roleRead {
+			return nil, nil
+		}
+		edits = append(edits, edit)
+	}
+	return edits, nil
+}
+
+// stop adds to the result that st stays.
+func (c *conversion) stop(st site, p plan, writes []Write) {
 	s := Stop{
 		Site:    c.at(st),
 		Channel: p.channel,
-		Read:    read,
+		Input:   st.taken && len(writes) == 0,
 		Writes:  writes,
 		Source:  p.source,
 	}

@@ -144,11 +144,9 @@ func convertGraph(
 			res.Reads = append(res.Reads, Read{
 				Site: site, Channel: p.channel, Source: p.source,
 			})
-		case p.channel.Kept:
-			res.Kept = append(res.Kept, p.channel)
 		default:
 			res.Stops = append(res.Stops, Stop{
-				Site: site, Channel: p.channel, Read: true, Source: p.source,
+				Site: site, Channel: p.channel, Input: true, Source: p.source,
 			})
 		}
 	}

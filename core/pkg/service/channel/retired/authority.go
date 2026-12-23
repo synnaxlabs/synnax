@@ -694,7 +694,7 @@ func (c *conversion) settleCalls() {
 		}
 		edits, ok := c.settle(call, to, c.inside(call))
 		if !ok {
-			c.stop(call.site, p, nil, false)
+			c.stop(call.site, p, nil)
 			continue
 		}
 		if len(to) == 0 {

@@ -50,18 +50,11 @@ type Channel struct {
 	// Extra is the path of the channel that takes the times that a program writes with
 	// no data.
 	Extra string
-	// Kept is true when a calculation takes the path, since a view uses it. The
-	// calculation gives the time of the user that Source returns for no reads. A
-	// program can still read the path, but not write it.
-	Kept bool
 	// Stays is true when the channel stays, since a task writes it or since only its
 	// own
 	// samples tell of it, and only stops timing Users. A program can still read and
 	// write it. Extra is then its new path, or empty when it keeps Path.
 	Stays bool
-	// StoppedBy names another program that must stop on the channel, such as "the Arc
-	// `fill`", when only that keeps a program from reading the path.
-	StoppedBy string
 }
 
 // Source returns the data channel whose times stand in for those of c in a program that
@@ -141,9 +134,8 @@ type Stop struct {
 	Site
 	// Channel is the channel that goes.
 	Channel Channel
-	// Read is true for a read that no replacement fits, such as a channel that a
-	// function takes. Its program goes on when Channel is kept.
-	Read bool
+	// Input is true when a function takes the channel as an input and only reads it.
+	Input bool
 	// Writes are the data channels of Channel that the program writes too. With none,
 	// the use is one that no replacement fits.
 	Writes []Write
@@ -181,9 +173,6 @@ type Result struct {
 	// that writes one still holds its key: move it with Retarget once the new channel
 	// has a key.
 	Extra []Channel
-	// Kept are the kept channels that the program still reads, since no replacement
-	// fits.
-	Kept []Channel
 	// Stops are the uses that stay.
 	Stops []Stop
 	// Stays are the reads of a channel that stays with fewer times.
