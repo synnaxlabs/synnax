@@ -20,11 +20,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
-	"github.com/synnaxlabs/x/confluence"
-	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -93,22 +91,15 @@ var _ = Describe("Check: a chain of calculations in a folder after an upgrade", 
 			ctx, n.DB, channel.Keys{key(inner), key(middle), key(outer)},
 		))).To(Equal(outputClocks))
 
-		streamer := MustSucceed(l.Framer.NewStreamer(ctx, framer.StreamerConfig{
-			Keys: channel.Keys{
-				key(inner), key(middle), key(outer), key(inputTime), key(otherTime),
-			},
-			SendOpenAck: true,
-		}))
-		requests, responses := confluencetestutil.Attach(streamer, 2)
-		sCtx, cancel := signal.WithCancel(ctx)
-		shutdown := signal.NewHardShutdown(sCtx, cancel)
-		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-		DeferCleanup(func() {
-			requests.Close()
-			confluence.Drain(responses)
-			Expect(shutdown.Close()).To(Succeed())
-		})
-		Eventually(responses.Outlet(), 5*time.Second).Should(Receive())
+		responses := svctestutil.OpenStreamer(
+			ctx,
+			l.Framer,
+			key(inner),
+			key(middle),
+			key(outer),
+			key(inputTime),
+			key(otherTime),
+		)
 
 		keys := channel.Keys{key(inputTime), key(a), key(b), key(otherTime), key(c)}
 		w := DeferClose(MustSucceed(l.Framer.OpenWriter(ctx, framer.WriterConfig{
