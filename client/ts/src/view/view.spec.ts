@@ -40,6 +40,17 @@ describe("View", () => {
       expect(retrieved).toMatchObject({ type: "status", where });
     });
 
+    it("should sort a status view newest first by default", async () => {
+      const client = createTestClient();
+      const [plain, sorted] = await client.views.create([
+        { name: "Plain", type: "status" },
+        { name: "Sorted", type: "status", sort: "name" },
+      ]);
+      const reader = createTestClient();
+      expect(await reader.views.retrieve(plain.key)).toMatchObject({ sort: "newest" });
+      expect(await reader.views.retrieve(sorted.key)).toMatchObject({ sort: "name" });
+    });
+
     it("should reject a where that the Core cannot run", async () => {
       const client = createTestClient();
       await expect(

@@ -1,0 +1,46 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/channel/v2"
+import "schemas/synnax/versions/ranger/v3"
+import "schemas/synnax/versions/status/v2"
+
+Key = v0.Key
+
+Base = v3.Base
+
+Type = v3.Type
+
+ChannelLayout = v3.ChannelLayout
+
+RangeSort = v3.RangeSort
+
+RangeLayout = v3.RangeLayout
+
+StatusSort enum {
+    newest = "newest" {
+        @doc value "puts the status with the latest time first."
+    }
+    oldest = "oldest" {
+        @doc value "puts the status with the earliest time first."
+    }
+    name   = "name" {
+        @doc value "puts the statuses in order of name."
+    }
+
+    @doc value "is the order of the statuses in a status view."
+}
+
+View union on type Type extends v3.View {
+    status {
+        sort StatusSort = newest {
+            @doc value "is the order of the statuses."
+        }
+    }
+}
