@@ -11,6 +11,8 @@ package v1_test
 
 import (
 	"context"
+	"maps"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -18,6 +20,7 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
+	symtestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
@@ -75,6 +78,44 @@ var _ = Describe("Rewriter", func() {
 		}
 		return src
 	}
+
+	Describe("Analyze", func() {
+		names := symtestutil.StaticResolver{{
+			Name: "Metrics",
+			Kind: symbol.KindChannel,
+			Type: types.Chan(types.F64()),
+			ID:   7,
+		}}
+
+		DescribeTable("Should bind and analyze each form",
+			func(ctx SpecContext, src v1.Source, shift int, reads, writes []uint32) {
+				a := MustBeOk(MustSucceed2(w.Analyze(ctx, src, names)))
+				Expect(a.Shift).To(Equal(shift))
+				Expect(a.AST).ToNot(BeNil())
+				Expect(a.Scope).ToNot(BeNil())
+				Expect(a.Diagnostics.Errors()).To(BeEmpty())
+				Expect(slices.Collect(maps.Keys(a.Channels.Read))).To(ConsistOf(reads))
+				Expect(slices.Collect(maps.Keys(a.Channels.Write))).
+					To(ConsistOf(writes))
+			},
+			Entry("a calculation", calculation("return Metrics"), 1, []uint32{7}, nil),
+			Entry("a graph function", body("{ Metrics = in\nreturn in }", "in"), 0,
+				nil, []uint32{7}),
+			Entry("a program",
+				program("func f() { Metrics = Metrics + 1.0 }\n\nMetrics -> f()"), 0,
+				[]uint32{7}, []uint32{7}),
+		)
+
+		It("Should give the errors of the text", func(ctx SpecContext) {
+			a := MustBeOk(MustSucceed2(w.Analyze(ctx, program("Gone -> Metrics"), names)))
+			Expect(a.Diagnostics.Errors()).ToNot(BeEmpty())
+		})
+
+		It("Should report text that does not parse", func(ctx SpecContext) {
+			_, ok := MustSucceed2(w.Analyze(ctx, program("Metrics -> -> {"), names))
+			Expect(ok).To(BeFalse())
+		})
+	})
 
 	It("Should write the new name where a reference reads the channel", func(
 		ctx SpecContext,

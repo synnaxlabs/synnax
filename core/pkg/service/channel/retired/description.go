@@ -1,0 +1,145 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package retired
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/x/set"
+)
+
+// Description returns the text that tells a person what Convert changed in a program,
+// and what they must change so that it compiles. It is empty when Convert changed
+// nothing and left nothing.
+func Description(res Result) string {
+	if !res.Parsed {
+		return "The upgrade could not read this program, so it still uses the time " +
+			"channels that are gone. Replace each of them with `time.of` and a data " +
+			"channel, such as `time.of(ai_0)`."
+	}
+	var lines []string
+	for _, group := range byChannel(res.Stops) {
+		lines = append(lines, stopText(group))
+	}
+	read := make(set.Set[channel.Key])
+	for _, r := range res.Reads {
+		if !read.Contains(r.Channel.Key) {
+			read.Add(r.Channel.Key)
+			lines = append(lines, fmt.Sprintf(
+				"It reads the time of `%s` in place of `%s`, which is gone.",
+				r.Source.Path, r.Channel.Path,
+			))
+		}
+	}
+	for _, c := range res.Extra {
+		lines = append(lines, fmt.Sprintf(
+			"It writes to `%s` in place of `%s`, which is gone.", c.Extra, c.Path,
+		))
+	}
+	return strings.Join(lines, " ")
+}
+
+// byChannel returns stops in groups of one channel and one kind, in their order.
+func byChannel(stops []Stop) [][]Stop {
+	type kind struct {
+		channel channel.Key
+		writes  bool
+	}
+	groups := lo.PartitionBy(stops, func(s Stop) kind {
+		return kind{channel: s.Channel.Key, writes: len(s.Writes) > 0}
+	})
+	return groups
+}
+
+// stopText returns the text for stops, the uses of one channel that need one change.
+func stopText(stops []Stop) string {
+	first, where := stops[0], places(stops)
+	if len(first.Writes) == 0 {
+		return fmt.Sprintf(
+			"`%s` is gone. Change %s, for example to `time.of(%s)`.",
+			first.Channel.Path, where,
+			parser.ChannelText(first.Source.Path, func(string) bool { return false }),
+		)
+	}
+	verb := "writes"
+	if len(stops) > 1 {
+		verb = "write"
+	}
+	out := fmt.Sprintf(
+		"`%s` is gone. Remove %s, which %s it.", first.Channel.Path, where, verb,
+	)
+	var own []string
+	for _, w := range first.Writes {
+		if w.Copy == "" {
+			own = append(own, "`"+w.Path+"`")
+		}
+	}
+	if len(own) > 0 {
+		get, them := "gets", "it"
+		if len(own) > 1 {
+			get, them = "get", "them"
+		}
+		out += fmt.Sprintf(
+			" Then %s %s the time at which the Arc writes %s.", join(own), get, them,
+		)
+	}
+	for _, w := range first.Writes {
+		if w.Copy != "" {
+			out += fmt.Sprintf(" Then `%s` has the time of `%s`.", w.Path, w.Copy)
+		}
+	}
+	return out
+}
+
+// places returns the places of stops, such as "lines 3 and 5 of `f`".
+func places(stops []Stop) string {
+	var parts []string
+	for _, group := range lo.PartitionBy(stops, func(s Stop) string {
+		if s.Node != "" {
+			return "\x00"
+		}
+		return s.Function
+	}) {
+		var names []string
+		one, many := "line ", "lines "
+		for _, s := range group {
+			name := fmt.Sprint(s.Line)
+			if s.Node != "" {
+				one, many, name = "node ", "nodes ", "`"+s.Node+"`"
+			}
+			if !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+		text := one + join(names)
+		if len(names) > 1 {
+			text = many + join(names)
+		}
+		if f := group[0].Function; f != "" {
+			text += " of `" + f + "`"
+		}
+		parts = append(parts, text)
+	}
+	return join(parts)
+}
+
+// join returns names as a list in a sentence.
+func join(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	last := len(names) - 1
+	return strings.Join(names[:last], ", ") + " and " + names[last]
+}

@@ -44,6 +44,32 @@ func CheckChannel[T antlr.ParserRuleContext](
 	return false
 }
 
+// CheckWritable reports whether a program can write the channel that sym is or names, and
+// adds an error when it can only read it.
+func CheckWritable[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	sym *symbol.Symbol,
+) bool {
+	channel := sym
+	if sym.SourceID != nil {
+		var err error
+		channel, err = ctx.Scope.ResolveChannelKey(ctx, uint32(*sym.SourceID))
+		if err != nil {
+			ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
+			return false
+		}
+	}
+	if channel.Kind != symbol.KindChannel {
+		return true
+	}
+	if types.ChanDirectionWrite.CheckCompatibility(channel.Type.ChanDirection) == nil {
+		return true
+	}
+	ctx.Diagnostics.Add(codes.ReadOnlyWrite.Atf(ctx.AST,
+		"cannot write to channel '%s': it is read-only", channel.Name))
+	return false
+}
+
 // KeyOnly reports whether fn uses the channel of its input name only by key. It does
 // when the data type of the channel is a type variable that no other input or output of
 // fn uses, so no value of the channel enters or leaves fn.

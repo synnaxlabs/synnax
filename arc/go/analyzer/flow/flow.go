@@ -560,6 +560,9 @@ func analyzeIdentifier(
 	if isLastNode && prevNode != nil &&
 		(sym.Kind == symbol.KindChannel || sym.IsValueVariable() ||
 			sym.IsSequenceInput()) {
+		if !atypes.CheckWritable(ctx, sym) {
+			return
+		}
 		checkFlowSink(ctx, prevNode, prevOutput, sym, name)
 	}
 }

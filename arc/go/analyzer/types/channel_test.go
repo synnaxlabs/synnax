@@ -97,6 +97,54 @@ var _ = Describe("CheckChannel", func() {
 	)
 })
 
+var _ = Describe("CheckWritable", func() {
+	check := func(ctx SpecContext, t types.Type, alias bool) (
+		bool,
+		acontext.Context[parser.IExpressionContext],
+	) {
+		GinkgoHelper()
+		channel := symbol.Symbol{
+			Name: "clock", Kind: symbol.KindChannel, Type: t, ID: 8,
+		}
+		aCtx := acontext.NewRoot(
+			ctx,
+			MustSucceed(parser.ParseExpression("x")),
+			NewRoot(nil, channel),
+		)
+		sym := &channel
+		if alias {
+			sym = &symbol.Symbol{
+				Name:     "x",
+				Kind:     symbol.KindVariable,
+				Type:     types.Chan(types.TimeStamp()),
+				SourceID: new(channel.ID),
+			}
+		}
+		return atypes.CheckWritable(aCtx, sym), aCtx
+	}
+
+	DescribeTable("Should refuse a channel that Arc can only read",
+		func(ctx SpecContext, alias bool) {
+			ok, aCtx := check(ctx, types.ReadChan(types.TimeStamp()), alias)
+			Expect(ok).To(BeFalse())
+			Expect(*aCtx.Diagnostics).To(HaveLen(1))
+			d := (*aCtx.Diagnostics)[0]
+			Expect(d.Code).To(Equal(codes.ReadOnlyWrite.Code))
+			Expect(d.Message).To(ContainSubstring(
+				"cannot write to channel 'clock': it is read-only",
+			))
+		},
+		Entry("by its name", false),
+		Entry("by a variable that holds it", true),
+	)
+
+	It("Should accept any other channel", func(ctx SpecContext) {
+		ok, aCtx := check(ctx, types.Chan(types.TimeStamp()), false)
+		Expect(ok).To(BeTrue())
+		Expect(*aCtx.Diagnostics).To(BeEmpty())
+	})
+})
+
 var _ = Describe("KeyOnly", func() {
 	t := types.Variable("T", nil)
 	channel := types.Param{Name: "channel", Type: types.WriteChan(t)}
