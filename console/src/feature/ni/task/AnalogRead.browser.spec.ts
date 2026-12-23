@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { ni, type rack, task } from "@synnaxlabs/client";
-import { createOldChannels, createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { settleMath } from "@synnaxlabs/lyra/testutil";
 import { id, sleep, TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -1789,30 +1789,19 @@ describe("AnalogRead stored channels", () => {
     unmount();
   };
 
-  it("should keep a channel on an index and give a new port one with no index", async () => {
+  it("should keep its channel and give a new port a new one", async () => {
     const dev = await createNIDevice(client);
-    const [index] = await createOldChannels(client, [
-      {
-        name: uniqueName("old_time"),
-        dataType: "timestamp",
-        isIndex: true,
-      },
-    ]);
-    const [ai0] = await createOldChannels(client, [
-      {
-        name: uniqueName("ai_0"),
-        dataType: "float32",
-        index: index.key,
-      },
-    ]);
+    const ai0 = await client.channels.create({
+      name: uniqueName("ai_0"),
+      dataType: "float32",
+    });
     await client.ni.devices.dispatch(
       dev.key,
       ni.device.set({ path: ["analog_input"], value: { channels: { 0: ai0.key } } }),
     );
     const { channels } = await deploy(dev.key, [0, 1]);
     expect(channels[0].channel).toBe(ai0.key);
-    const ai1 = await client.channels.retrieve(channels[1].channel);
-    expect(ai1.index).toBe(0);
+    expect([0, ai0.key]).not.toContain(channels[1].channel);
   });
 
   it("should refuse a second device with the same identifier", async () => {

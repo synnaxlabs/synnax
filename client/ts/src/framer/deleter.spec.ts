@@ -13,7 +13,6 @@ import { describe, expect, test } from "vitest";
 import { NotFoundError, UnauthorizedError } from "@/index";
 import {
   createTestClient,
-  newIndexedPair,
   newStoredChannel,
   randomSeries,
   secondsLinspace,
@@ -81,25 +80,5 @@ describe("Deleter", () => {
     ).rejects.toThrow(UnauthorizedError);
 
     await writer.close();
-  });
-
-  test("Client - delete index channel alone", async () => {
-    const [indexCh, dataCh] = await newIndexedPair(client);
-    const index = indexCh;
-    const dat = dataCh;
-    const data = randomSeries(10, dat.dataType);
-
-    const time = BigInt64Array.from({ length: 10 }, (_, i) =>
-      TimeStamp.milliseconds(i).valueOf(),
-    );
-
-    await client.write(0, { [index.key]: time, [dat.key]: data });
-
-    await expect(
-      client.delete(
-        [index.key],
-        TimeStamp.milliseconds(2).range(TimeStamp.milliseconds(5)),
-      ),
-    ).rejects.toThrow();
   });
 });

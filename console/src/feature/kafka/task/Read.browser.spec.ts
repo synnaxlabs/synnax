@@ -9,7 +9,6 @@
 
 import { icd, kafka, type Synnax, task } from "@synnaxlabs/client";
 import {
-  createOldChannels,
   createTestClient,
   createTestClientWithRole,
   holdRequests,
@@ -351,17 +350,6 @@ const storeChannels = async (
     kafka.cluster.set({ path: ["reads"], value: [...kept, ...added] }),
   );
 };
-
-const createTimeChannel = async () =>
-  (
-    await createOldChannels(client, [
-      {
-        name: uniqueName("time"),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      },
-    ])
-  )[0];
 
 /** Two keys of values that hold a time, a temperature, and a state. */
 const OVEN_SHAPE = {
@@ -5315,23 +5303,19 @@ describe("Kafka read form", () => {
       ["", false],
       [" of a record that is off", true],
     ])(
-      "should keep the channels on an old index when the time moves to another field%s",
+      "should keep the channel of a field when the time moves to another field%s",
       async (_, disabled) => {
-        const timeCh = await createTimeChannel();
-        const [ch] = await createOldChannels(client, [
-          {
-            name: uniqueName("temperature"),
-            dataType: DataType.FLOAT64,
-            index: timeCh.key,
-          },
-        ]);
+        const ch = await client.channels.create({
+          name: uniqueName("temperature"),
+          dataType: DataType.FLOAT64,
+        });
         const temperature = createField("temperature", "float");
         const time = createTimeField();
         const sent = { ...createTimeField(), name: "sent", pointer: "/sent" };
         const rec = await createRecord({
           fields: [temperature, time, sent],
           time: time.key,
-          bound: { [temperature.key]: ch.key, [time.key]: timeCh.key },
+          bound: { [temperature.key]: ch.key },
         });
         const { draft } = await renderRead({ records: [{ ...rec, disabled }] });
         fireEvent.click(await screen.findByRole("treeitem", { name: /JSON.*Any key/ }));
@@ -5892,7 +5876,7 @@ describe("Kafka read form", () => {
       ).toBe(plant.ch.key);
     });
 
-    it("should create a data channel with no index and no channel for the time field", async () => {
+    it("should create a data channel and no channel for the time field", async () => {
       const time = createTimeField();
       const temperature = createField("temperature", "float");
       const { container, dev, draft } = await renderRead({
@@ -5904,8 +5888,7 @@ describe("Kafka read form", () => {
       const created = await deploy(container, draft.key);
       const [read] = created.config.topics[0].records[0].messages;
       expect(read.bindings.map(({ field }) => field)).toEqual([temperature.key]);
-      const dataCh = await client.channels.retrieve(read.bindings[0].channel);
-      expect(dataCh.index).toBe(0);
+      expect(read.bindings[0].channel).not.toBe(0);
       const name = [`${dev.name}_oven_pump_time`];
       expect(await client.channels.retrieve({ name })).toEqual([]);
       expect(read.time).toBe(time.key);
@@ -5914,18 +5897,14 @@ describe("Kafka read form", () => {
     /**
      * Deploys two records: the first binds temperature to a channel, and the device
      * stores that channel for the temperature of the second, which binds none.
-     * @returns the container, the draft, the stored index, the channel, and the
-     * bindings of the second record.
+     * @returns the container, the draft, the channel, and the bindings of the second
+     * record.
      */
     const deployShared = async (disabled: boolean) => {
-      const index = await createTimeChannel();
-      const [shared] = await createOldChannels(client, [
-        {
-          name: uniqueName("temperature"),
-          dataType: DataType.FLOAT64,
-          index: index.key,
-        },
-      ]);
+      const shared = await client.channels.create({
+        name: uniqueName("temperature"),
+        dataType: DataType.FLOAT64,
+      });
       const temperature = createField("temperature", "float");
       const owner = await createRecord({
         fields: [temperature],
@@ -5944,20 +5923,15 @@ describe("Kafka read form", () => {
       return {
         container,
         draft,
-        index,
         shared,
         bindings: created.config.topics[0].records[1].messages[0].bindings,
       };
     };
 
     it("should not reuse a stored channel that another record reads", async () => {
-      const { index, shared, bindings } = await deployShared(false);
+      const { shared, bindings } = await deployShared(false);
       expect(bindings[0].channel).not.toBe(0);
       expect(bindings[0].channel).not.toBe(shared.key);
-      // The Core refuses an index that two messages write.
-      expect((await client.channels.retrieve(bindings[0].channel)).index).not.toBe(
-        index.key,
-      );
     });
 
     it("should not reuse a stored channel that a disabled record reads", async () => {
@@ -5983,15 +5957,11 @@ describe("Kafka read form", () => {
       expect(other.messages[0].bindings[0].channel).toBe(bindings[0].channel);
     });
 
-    it("should keep a channel on an index and give a new field one with no index", async () => {
-      const index = await createTimeChannel();
-      const [existing] = await createOldChannels(client, [
-        {
-          name: uniqueName("temperature"),
-          dataType: DataType.FLOAT64,
-          index: index.key,
-        },
-      ]);
+    it("should keep its channel and give a new field a new one", async () => {
+      const existing = await client.channels.create({
+        name: uniqueName("temperature"),
+        dataType: DataType.FLOAT64,
+      });
       const temperature = createField("temperature", "float");
       const pressure = createField("pressure", "float");
       const { container, draft } = await renderRead({
@@ -6001,10 +5971,10 @@ describe("Kafka read form", () => {
       const created = await deploy(container, draft.key);
       const [a, b] = created.config.topics[0].records[0].messages[0].bindings;
       expect(a.channel).toBe(existing.key);
-      expect((await client.channels.retrieve(b.channel)).index).toBe(0);
+      expect([0, existing.key]).not.toContain(b.channel);
     });
 
-    it("should create virtual channels with no index for string fields", async () => {
+    it("should create virtual channels for string fields", async () => {
       const { container, draft } = await renderRead({
         fields: [createField("mode", "string")],
       });
@@ -6015,16 +5985,15 @@ describe("Kafka read form", () => {
       expect(ch.dataType.equals(DataType.STRING)).toBe(true);
     });
 
-    it("should give each message of a record channels with no index", async () => {
+    it("should give each message of a record its own channels", async () => {
       const rec = await createRecord({ fields: [createField("temperature", "float")] });
       await addMessage(rec, "flow", [createField("rate", "float")], KIND_MATCH);
       const { container, dev, draft } = await renderRead({ records: [rec] });
       const created = await deploy(container, draft.key);
       const [first, second] = created.config.topics[0].records[0].messages;
-      const a = await client.channels.retrieve(first.bindings[0].channel);
       const b = await client.channels.retrieve(second.bindings[0].channel);
       expect(b.name).toBe(`${dev.name}_oven_rate`);
-      expect([a.index, b.index]).toEqual([0, 0]);
+      expect([0, b.key]).not.toContain(first.bindings[0].channel);
     });
 
     it("should store a string field beside a number field", async () => {
@@ -6038,7 +6007,7 @@ describe("Kafka read form", () => {
       expect(modeCh.virtual).toBe(false);
       expect(modeCh.dataType.equals(DataType.STRING)).toBe(true);
       const temperatureCh = await client.channels.retrieve(temperature.channel);
-      expect([modeCh.index, temperatureCh.index]).toEqual([0, 0]);
+      expect(temperatureCh.virtual).toBe(false);
     });
 
     it("should refuse a record that reads no fields", async () => {

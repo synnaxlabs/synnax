@@ -30,7 +30,6 @@ import { UnexpectedError, UnsupportedError } from "@/index";
 import {
   createTestClient,
   newCalculatedChannel,
-  newIndexedPair,
   newStoredChannel,
   SyntheticCore,
 } from "@/testutil";
@@ -173,7 +172,8 @@ describe("Feed", () => {
   });
 
   it("should hold each value once at its own time when another writer stamps the values later", async () => {
-    const [time, data] = await newIndexedPair(client);
+    const source = await newStoredChannel(client);
+    const data = await newStoredChannel(client);
     const probe = await newStoredChannel(client);
     // A window that has not passed the commit point takes streamed samples.
     const base = TimeStamp.seconds(Math.ceil(TimeStamp.now().seconds) + 60);
@@ -192,17 +192,23 @@ describe("Feed", () => {
           return valuesOf(ready, probe.key).length > 0;
         }, POLL)
         .toBe(true);
-      const dataWriter = await client.openWriter({ start: base, channels: [data.key] });
-      await dataWriter.write(data.key, new Float32Array([0, 1, 2, 3, 4]));
-      const indexWriter = await client.openWriter({
+      const sourceWriter = await client.openWriter({
         start: base,
-        channels: [time.key],
+        channels: [source.key],
       });
-      await indexWriter.write(time.key, stamps);
-      await indexWriter.commit();
+      await sourceWriter.write({ time: [base], [source.key]: [0] });
+      await sourceWriter.commit();
+      const dataWriter = await client.openWriter({
+        start: base,
+        channels: [data.key],
+        timeOf: source.key,
+      });
+      await dataWriter.write(data.key, new Float32Array([0, 1, 2, 3, 4]));
+      await sourceWriter.write({ time: stamps.slice(1), [source.key]: [0, 0, 0, 0] });
+      await sourceWriter.commit();
       await dataWriter.commit();
       await dataWriter.close();
-      await indexWriter.close();
+      await sourceWriter.close();
       await expect
         .poll(() => {
           const snap = sub.value(data.key);
@@ -559,12 +565,19 @@ describe("Feed", () => {
       expect(first?.valueOf()).toBe(older.valueOf());
     });
 
-    it("should return the first time of a data channel, not of its index", async () => {
-      const [index, data] = await newIndexedPair(client);
+    it("should return the first time of a channel, not of the source of its time", async () => {
+      const source = await newStoredChannel(client);
+      const data = await newStoredChannel(client);
       const start = TimeStamp.seconds(400);
       const stamps = [0, 1, 2, 3].map((i) => start.add(TimeSpan.seconds(i)));
-      await client.write(start, index.key, stamps);
-      await client.write(stamps[2], data.key, [1, 2]);
+      await client.write(start, { time: stamps, [source.key]: [1, 2, 3, 4] });
+      await using writer = await client.openWriter({
+        start: stamps[2],
+        channels: data.key,
+        timeOf: source.key,
+      });
+      await writer.write(data.key, [1, 2]);
+      await writer.commit();
       expect((await feed.firstTime([data.key]))?.valueOf()).toBe(stamps[2].valueOf());
     });
 
