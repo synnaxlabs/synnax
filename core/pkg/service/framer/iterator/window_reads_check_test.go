@@ -50,8 +50,8 @@ var _ = Describe(
 		DescribeTable(
 			"Should give each stored stamp once, with the value of its samples",
 			func(ctx SpecContext, entry int, turns, slowTurns []readTurn) {
-				in := createIndexed(ctx, node, channelSvc, "table_in")
-				slow := createIndexed(ctx, node, channelSvc, "table_slow")
+				in := createTurned(ctx, node, channelSvc, "table_in", false)
+				slow := createTurned(ctx, node, channelSvc, "table_slow", false)
 				storeTurns(ctx, node, in, 1, turns)
 				storeTurns(ctx, node, slow, 100, slowTurns)
 				var stored []float64
@@ -110,9 +110,7 @@ var _ = Describe(
 					names = make(map[channel.Key]string)
 					byKey = make(map[channel.Key]calc)
 					keys  channel.Keys
-					// indexes holds the index of each calculation that has one.
-					indexes = make(map[channel.Key]channel.Key)
-					named   = map[string]channel.Key{
+					named = map[string]channel.Key{
 						"table_in": in.Key(), "table_slow": slow.Key(),
 					}
 				)
@@ -152,7 +150,6 @@ var _ = Describe(
 					}
 					names[ch.Key()], byKey[ch.Key()] = c.name, c
 					keys = append(keys, ch.Key())
-					indexes[ch.Key()] = ch.Index()
 				}
 				// A read of each calculation alone, of all of them in two orders, and
 				// of some sets in an order of their own.
@@ -197,14 +194,8 @@ var _ = Describe(
 								fmt.Sprintf(format, args...),
 							))
 						}
-						request := slices.Clone(set)
-						for _, key := range set {
-							if index := indexes[key]; index != 0 {
-								request = append(request, index)
-							}
-						}
 						iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
-							Keys: request,
+							Keys: set,
 							Bounds: telem.TimeRange{
 								Start: secs(r.from), End: secs(r.to),
 							},
@@ -259,7 +250,6 @@ var _ = Describe(
 								stamps[key], values[key], ok = appendSamples(
 									iter.Value(),
 									key,
-									indexes[key],
 									stamps[key],
 									values[key],
 								)

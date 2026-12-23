@@ -21,21 +21,22 @@ import (
 )
 
 var _ = Describe("Check: an input that comes in several series of one frame", func() {
-	// One program writes the timestamps of b in several sessions, as after a restart,
-	// and another writes the values of b in one frame. The Core cuts that frame where a
-	// session starts after a gap. A session with no gap goes on in the same series.
+	// A frame can hold several series of b, each with a series of its stamps.
 	DescribeTable("Should use each sample of an input that waits",
-		func(ctx SpecContext, sessions [][]float64) {
+		func(ctx SpecContext, parts [][]float64) {
 			var (
 				c     = openUseCore(ctx)
 				a     = c.stored(ctx, "a", telem.Float64T)
 				b     = c.stored(ctx, "b", telem.Float64T)
 				sum   = c.calculation(ctx, "sum", "a + b")
-				write = func(start float64, keys channel.Keys, series ...telem.Series) {
+				write = func(start float64, group channel.Keys, parts ...[]telem.Series) {
 					GinkgoHelper()
-					w := c.openWriter(ctx, "rig", start, keys)
-					Expect(MustSucceed(w.Write(frame.NewMulti(keys, series)))).
-						To(BeTrue())
+					w := c.openWriter(ctx, "rig", start, group)
+					var fr frame.Frame
+					for _, part := range parts {
+						fr = fr.Extend(framed(w, part, group))
+					}
+					Expect(MustSucceed(w.Write(fr))).To(BeTrue())
 					MustSucceed2(w.Commit())
 					Expect(w.Close()).To(Succeed())
 				}
@@ -47,7 +48,7 @@ var _ = Describe("Check: an input that comes in several series of one frame", fu
 					return telem.NewSeries(stamps)
 				}
 				live    = c.stream(ctx, sum)
-				input   = c.stream(ctx, c.named(ctx, channel.MatchKeys(b[1])))
+				input   = c.stream(ctx, c.named(ctx, channel.MatchKeys(b...)))
 				outputs []useOutput
 			)
 			defer live.close()
@@ -63,18 +64,26 @@ var _ = Describe("Check: an input that comes in several series of one frame", fu
 					n := float64(from + i)
 					stamps[i], tens[i], ones[i] = n/10, 10*n, n
 				}
-				write(stamps[0], b, at(stamps...), telem.NewSeries(tens))
+				write(
+					stamps[0],
+					b,
+					[]telem.Series{at(stamps...), telem.NewSeries(tens)},
+				)
 				input.next()
-				write(stamps[0], a, at(stamps...), telem.NewSeries(ones))
+				write(
+					stamps[0],
+					a,
+					[]telem.Series{at(stamps...), telem.NewSeries(ones)},
+				)
 			}
 			for len(outputs) == 0 || outputs[len(outputs)-1].stamp < 4 {
 				outputs = outputsOf(live.next(), sum, outputs)
 			}
 			var stamps []float64
-			for _, session := range sessions {
-				stamps = append(stamps, session...)
+			for _, part := range parts {
+				stamps = append(stamps, part...)
 			}
-			scaled := func(by float64) telem.Series {
+			scaled := func(by float64, stamps []float64) telem.Series {
 				values := make([]float64, len(stamps))
 				for i, stamp := range stamps {
 					values[i] = math.Round(by * stamp)
@@ -85,16 +94,17 @@ var _ = Describe("Check: an input that comes in several series of one frame", fu
 			for i, stamp := range stamps {
 				want[i] = useOutput{stamp, math.Round(110 * stamp)}
 			}
-			for _, session := range sessions {
-				write(session[0], b[:1], at(session...))
+			series := make([][]telem.Series, len(parts))
+			for i, part := range parts {
+				series[i] = []telem.Series{at(part...), scaled(100, part)}
 			}
-			write(4.1, b[1:], scaled(100))
+			write(4.1, b, series...)
 			in := input.next()
-			for in.Get(b[1]).Len() == 0 {
+			for in.Get(b[0]).Len() == 0 {
 				in = input.next()
 			}
-			Expect(in.Get(b[1]).Series).To(HaveLen(len(sessions)))
-			write(4.1, a, at(stamps...), scaled(10))
+			Expect(in.Get(b[0]).Series).To(HaveLen(len(parts)))
+			write(4.1, a, []telem.Series{at(stamps...), scaled(10, stamps)})
 			outputs = nil
 			for len(outputs) == 0 || outputs[len(outputs)-1].stamp < stamps[len(stamps)-1] {
 				outputs = outputsOf(live.next(), sum, outputs)
@@ -103,8 +113,8 @@ var _ = Describe("Check: an input that comes in several series of one frame", fu
 			Expect(stored).To(Equal(want))
 			Expect(outputs).To(Equal(stored))
 		},
-		Entry("one session", [][]float64{{4.1, 4.2, 4.3}}),
-		Entry("two sessions with a gap", [][]float64{{4.1}, {4.5, 4.6}}),
-		Entry("three sessions with gaps", [][]float64{{4.1}, {4.5}, {4.9}}),
+		Entry("one series", [][]float64{{4.1, 4.2, 4.3}}),
+		Entry("two series with a gap", [][]float64{{4.1}, {4.5, 4.6}}),
+		Entry("three series with gaps", [][]float64{{4.1}, {4.5}, {4.9}}),
 	)
 })
