@@ -134,7 +134,11 @@ export const reactCompiled: Linter.Config = {
   },
 };
 
-/** Bans forEach calls in a package that uses for...of loops. */
+/**
+ * Bans every forEach call in a package that uses for...of loops. The selector has no type
+ * information, so it also matches a class's own forEach method. Give such a class an
+ * iterator before a package that calls the method adds this config.
+ */
 export const forOf: Linter.Config = {
   // Generated code keeps its own selector list.
   ignores: ["**/*.gen.ts"],
