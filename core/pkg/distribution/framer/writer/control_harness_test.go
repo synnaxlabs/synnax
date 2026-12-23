@@ -93,27 +93,6 @@ func GenerateChannelKey() cesium.ChannelKey {
 	return uint32(channel.NewKey(1, channel.LocalKey(60_000+testKeys.Add(1))))
 }
 
-// createClock creates on host an index channel named name_time and an int64 data
-// channel on it named name_data, and returns their keys.
-func createClock(
-	ctx context.Context,
-	host testutil.Node,
-	name string,
-) (index, data channel.Key) {
-	GinkgoHelper()
-	idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-		Name:     name + "_time",
-		IsIndex:  true,
-		DataType: telem.TimestampT,
-	}}))[0]
-	data = MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
-		Name:       name + "_data",
-		DataType:   telem.Int64T,
-		LocalIndex: idx.LocalKey,
-	}}))[0].Key()
-	return idx.Key(), data
-}
-
 // mustOpenDBOnFS opens a Cesium DB on fsys with opts, and a writer service over it. The
 // DB closes when the spec or container that opens it ends.
 func mustOpenDBOnFS(ctx context.Context, fsys fs.FS, opts ...cesium.Option) *testDB {
@@ -259,22 +238,6 @@ func (db *testDB) record(key channel.Key) (channel.Channel, bool) {
 	}
 	ch, ok := db.stored[key]
 	return ch, ok
-}
-
-// createIndexed creates an index channel and a data channel of dataType on it, and
-// returns their keys.
-func (db *testDB) createIndexed(
-	ctx context.Context,
-	dataType telem.DataType,
-) (index, data cesium.ChannelKey) {
-	GinkgoHelper()
-	index, data = GenerateChannelKey(), GenerateChannelKey()
-	Expect(db.CreateChannel(
-		ctx,
-		cesiumtestutil.Channel{Key: index, IsIndex: true, DataType: telem.TimestampT},
-		cesiumtestutil.Channel{Key: data, Index: index, DataType: dataType},
-	)).To(Succeed())
-	return index, data
 }
 
 // createStored creates a stored channel of dataType, and returns its key.

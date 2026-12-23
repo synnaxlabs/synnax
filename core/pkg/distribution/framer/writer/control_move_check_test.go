@@ -10,6 +10,7 @@
 package writer_test
 
 import (
+	"context"
 	"fmt"
 	"path"
 	"regexp"
@@ -37,22 +38,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-func indexChannel(key channel.Key) cesiumtestutil.Channel {
-	return cesiumtestutil.Channel{
-		Key:      uint32(key),
-		IsIndex:  true,
-		DataType: telem.TimestampT,
-	}
-}
-
-func dataChannel(key, idx channel.Key) cesiumtestutil.Channel {
-	return cesiumtestutil.Channel{
-		Key:      uint32(key),
-		Index:    uint32(idx),
-		DataType: telem.Int64T,
-	}
-}
-
 // storedChannel returns the record of a stored int64 channel with no index.
 func storedChannel(key channel.Key) cesiumtestutil.Channel {
 	return cesiumtestutil.Channel{Key: uint32(key), DataType: telem.Int64T}
@@ -73,6 +58,25 @@ func controlConfig(
 		EnableAutoCommit: new(false),
 		Sync:             new(true),
 	}
+}
+
+// openStoredDB opens a bare DB on fsys that picks a clock for each group of a writer,
+// and
+// closes it when the spec ends.
+func openStoredDB(
+	ctx context.Context,
+	fsys xfs.FS,
+	opts ...cesium.Option,
+) *cesium.DB {
+	GinkgoHelper()
+	db := MustOpenContext(cesium.Open(ctx, "db", append(
+		opts,
+		cesium.WithFS(fsys),
+		cesium.WithClockKeys(newClockKeys),
+	)...))
+	StartRun(db.Run)
+	db.SetRecordedClocks(nil)
+	return db
 }
 
 // domainDataFile matches the name of a domain data file of a channel.
@@ -165,20 +169,13 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 		db    *cesium.DB
 		svc   *writer.Service
 		p     *park
-		idxA  = channel.NewKey(1, 1)
 		dataA = channel.NewKey(1, 2)
 		heldA = channel.NewKey(1, 3)
-		idxB  = channel.NewKey(1, 4)
 		dataB = channel.NewKey(1, 5)
 	)
 	BeforeEach(func(ctx SpecContext) {
-		p = newPark(idxA)
-		db = MustOpenContext(cesium.Open(
-			ctx,
-			"db",
-			cesium.WithFS(parkFS{FS: xfs.NewMem(), park: p}),
-		))
-		StartRun(db.Run)
+		p = newPark(dataA)
+		db = openStoredDB(ctx, parkFS{FS: xfs.NewMem(), park: p})
 		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
 			TS:           db,
 			Writes:       confluence.NewStream[relay.Response](100),
@@ -188,11 +185,9 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 		tdb := &testDB{DB: db}
 		Expect(tdb.CreateChannel(
 			ctx,
-			indexChannel(idxA),
-			dataChannel(dataA, idxA),
-			dataChannel(heldA, idxA),
-			indexChannel(idxB),
-			dataChannel(dataB, idxB),
+			storedChannel(dataA),
+			storedChannel(heldA),
+			storedChannel(dataB),
 		)).To(Succeed())
 		svc.SetChannelResolver(tdb)
 	})
@@ -211,9 +206,8 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 
 	It("Should answer a set authority after a failed write with the first error",
 		func(ctx SpecContext) {
-			keys := channel.Keys{idxA, dataA}
-			stream := MustSucceed(
-				svc.NewStream(ctx, controlConfig("broken", 100, keys...)),
+			stream, clocks := MustSucceed2(
+				svc.NewTimedStream(ctx, controlConfig("broken", 100, dataA)),
 			)
 			requests := confluence.NewStream[writer.Request]()
 			responses := confluence.NewStream[writer.Response](2)
@@ -228,10 +222,13 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 			})
 			requests.Inlet() <- writer.Request{
 				Command: writer.CommandWrite,
-				Frame: frame.NewMulti(keys, []telem.Series{
-					telem.NewSeriesSecondsTSV(10, 11),
-					telem.NewSeriesV[float64](1, 2),
-				}),
+				Frame: frame.NewMulti(
+					channel.Keys{clocks[dataA], dataA},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(10, 11),
+						telem.NewSeriesV[float64](1, 2),
+					},
+				),
 			}
 			var failed writer.Response
 			Eventually(ctx, responses.Outlet()).Should(Receive(&failed))
@@ -248,48 +245,39 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 
 	It("Should keep the uncommitted data of a group that a refused end of domain "+
 		"does not name", func(ctx SpecContext) {
-		stamps := open(ctx, controlConfig("stamps", 100, idxB))
-		Expect(stamps.Write(frame.NewUnary(
-			idxB,
-			telem.NewSeriesSecondsTSV(10, 11),
-		))).To(BeTrue())
-		_, authorized := MustSucceed2(stamps.Commit())
-		Expect(authorized).To(BeTrue())
-		Expect(stamps.Close()).To(Succeed())
-		holder := open(ctx, controlConfig("holder", 100, heldA))
-		keys := channel.Keys{idxA, dataA, dataB}
-		w := open(ctx, controlConfig("writer", 100, keys...))
-		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(10, 11),
-			telem.NewSeriesV[int64](1, 2),
-			telem.NewSeriesV[int64](3, 4),
-		}))).To(BeTrue())
-		Expect(w.EndDomain(channel.Keys{idxA})).To(BeFalse())
-		_, authorized = MustSucceed2(w.Commit())
+		keys := channel.Keys{dataA, heldA, dataB}
+		cfg := controlConfig("writer", 100, keys...)
+		cfg.TimeGroups = []channel.Keys{{dataA, heldA}, {dataB}}
+		w := open(ctx, cfg)
+		Expect(w.Write(clockedFrame(w, keys, 10, 11))).To(BeTrue())
+		holder := open(ctx, controlConfig("holder", 200, heldA))
+		Expect(w.EndDomain(clocksOf(w, keys[:1]))).To(BeFalse())
+		Expect(length(ctx, dataB)).To(BeZero())
+		Expect(holder.Close()).To(Succeed())
+		_, authorized := MustSucceed2(w.Commit())
 		Expect(authorized).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
-		Expect(holder.Close()).To(Succeed())
-		Expect(length(ctx, dataA)).To(Equal(int64(2)))
-		Expect(length(ctx, dataB)).To(Equal(int64(2)))
+		for _, key := range keys {
+			Expect(length(ctx, key)).To(Equal(int64(2)))
+		}
 	})
 
-	It("Should end each domain of a call when another writer takes control of an "+
-		"index while the call syncs the ends", func(ctx SpecContext) {
-		keys := channel.Keys{idxA, idxB}
-		ender := open(ctx, controlConfig("ender", 200, keys...))
-		taker := open(ctx, controlConfig("taker", 100, idxB))
+	It("Should end each domain of a call when another writer takes control of a "+
+		"channel while the call syncs the ends", func(ctx SpecContext) {
+		keys := channel.Keys{dataA, dataB}
+		cfg := controlConfig("ender", 200, keys...)
+		cfg.TimeGroups = []channel.Keys{{dataA}, {dataB}}
+		ender := open(ctx, cfg)
+		taker := open(ctx, controlConfig("taker", 100, dataB))
 		DeferCleanup(p.release)
-		Expect(ender.Write(frame.NewMulti(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(10, 11),
-			telem.NewSeriesSecondsTSV(10, 11, 12),
-		}))).To(BeTrue())
+		Expect(ender.Write(clockedFrame(ender, keys, 10, 11, 12))).To(BeTrue())
 		p.armed.Store(true)
 		ended := make(chan bool, 1)
 		go func() {
 			defer GinkgoRecover()
-			ended <- MustSucceed(ender.EndDomain(keys))
+			ended <- MustSucceed(ender.EndDomain(clocksOf(ender, keys)))
 		}()
-		// The ender waits in the file system as it syncs idxA, after it ended both
+		// The ender waits in the file system as it syncs dataA, after it ended both
 		// domains.
 		Eventually(ctx, p.entered).Should(Receive())
 		Expect(taker.SetAuthority(writer.Config{
@@ -300,10 +288,9 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 		wrote := make(chan bool, 1)
 		go func() {
 			defer GinkgoRecover()
-			wrote <- MustSucceed(taker.Write(frame.NewUnary(
-				idxB,
-				telem.NewSeriesSecondsTSV(13, 14, 15),
-			)))
+			wrote <- MustSucceed(taker.Write(
+				clockedFrame(taker, channel.Keys{dataB}, 13, 14, 15),
+			))
 		}()
 		select {
 		case ok := <-wrote:
@@ -317,26 +304,22 @@ var _ = Describe("Check: write control in the framer keeps main's answers", func
 		Expect(authorized).To(BeTrue())
 		Expect(taker.Close()).To(Succeed())
 		Expect(ender.Close()).To(Succeed())
-		Expect(length(ctx, idxB)).To(Equal(int64(6)))
+		Expect(length(ctx, dataB)).To(Equal(int64(6)))
 	})
 
-	It("Should let a persist only writer end the domain of its own index while a "+
-		"live writer controls its data channel", func(ctx SpecContext) {
+	It("Should let a persist only writer end the domain of its channel while a "+
+		"live writer controls it", func(ctx SpecContext) {
 		live := controlConfig("live", 200, dataA)
 		live.Start = 100 * telem.SecondTS
 		liveW := open(ctx, live)
-		keys := channel.Keys{idxA, dataA}
+		keys := channel.Keys{dataA}
 		persist := controlConfig("persist", 100, keys...)
 		persist.Mode = writer.ModePersistOnly
 		w := open(ctx, persist)
-		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(10, 11, 12),
-			telem.NewSeriesV[int64](1, 2, 3),
-		}))).To(BeTrue())
-		Expect(w.EndDomain(channel.Keys{idxA})).To(BeTrue())
+		Expect(w.Write(clockedFrame(w, keys, 10, 11, 12))).To(BeTrue())
+		Expect(w.EndDomain(clocksOf(w, keys))).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
 		Expect(liveW.Close()).To(Succeed())
-		Expect(length(ctx, idxA)).To(Equal(int64(3)))
 		Expect(length(ctx, dataA)).To(Equal(int64(3)))
 	})
 })
@@ -349,8 +332,7 @@ var _ = Describe("Check: a refused delete names the writer that holds the time r
 		)
 		BeforeEach(func(ctx SpecContext) {
 			host = testutil.NewNode(ctx)
-			idx, data := createClock(ctx, host, "named_holder")
-			keys = channel.Keys{idx, data}
+			keys = createData(ctx, host, "named_holder")
 		})
 		open := func(
 			ctx SpecContext,
@@ -370,19 +352,10 @@ var _ = Describe("Check: a refused delete names the writer that holds the time r
 			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 			return w
 		}
-		// write writes stamps at the given seconds and one value for each stamp.
-		write := func(w *writer.Writer, seconds ...int) {
+		// write writes one sample at each of seconds.
+		write := func(w *writer.Writer, seconds ...telem.TimeStamp) {
 			GinkgoHelper()
-			stamps := make([]telem.TimeStamp, len(seconds))
-			values := make([]int64, len(seconds))
-			for i, s := range seconds {
-				stamps[i] = telem.TimeStamp(s) * telem.SecondTS
-				values[i] = int64(s)
-			}
-			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
-				telem.NewSeries(stamps),
-				telem.NewSeries(values),
-			}))).To(BeTrue())
+			Expect(w.Write(clockedFrame(w, keys, seconds...))).To(BeTrue())
 		}
 		heldBy := func(subject control.Subject) string {
 			return fmt.Sprintf("because writer %v holds it", subject)
@@ -395,7 +368,7 @@ var _ = Describe("Check: a refused delete names the writer that holds the time r
 				write(w, 5, 6, 7)
 				Expect(host.Framer.DeleteTimeRange(
 					ctx,
-					keys[1:],
+					keys,
 					(5 * telem.SecondTS).Range(8*telem.SecondTS),
 				)).To(SatisfyAll(
 					MatchError(control.ErrUnauthorized),
@@ -420,7 +393,7 @@ var _ = Describe("Check: a refused delete names the writer that holds the time r
 			Expect(authorized).To(BeTrue())
 			Expect(host.Framer.DeleteTimeRange(
 				ctx,
-				keys[1:],
+				keys,
 				(1 * telem.SecondTS).Range(5*telem.SecondTS),
 			)).To(SatisfyAll(
 				MatchError(control.ErrUnauthorized),
