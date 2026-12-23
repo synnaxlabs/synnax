@@ -122,25 +122,14 @@ func (e *benchIterEnv) createChannels(
 	b *testing.B,
 	prefix string,
 	numDataChannels int,
-) (*channel.Channel, []*channel.Channel) {
+) []*channel.Channel {
 	b.Helper()
 	ctx := b.Context()
-	indexCh := &channel.Channel{
-		Name:     prefix + "_time",
-		DataType: telem.TimestampT,
-		IsIndex:  true,
-	}
-	if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return e.channelSvc.NewWriter(tx).Create(ctx, indexCh)
-	}); err != nil {
-		b.Fatalf("failed to create index channel: %v", err)
-	}
 	dataChannels := make([]*channel.Channel, numDataChannels)
 	for i := range numDataChannels {
 		dataChannels[i] = &channel.Channel{
-			Name:       fmt.Sprintf("%s_sensor_%d", prefix, i),
-			DataType:   telem.Float32T,
-			LocalIndex: indexCh.LocalKey,
+			Name:     fmt.Sprintf("%s_sensor_%d", prefix, i),
+			DataType: telem.Float32T,
 		}
 		if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return e.channelSvc.NewWriter(tx).Create(ctx, dataChannels[i])
@@ -148,24 +137,23 @@ func (e *benchIterEnv) createChannels(
 			b.Fatalf("failed to create data channel: %v", err)
 		}
 	}
-	return indexCh, dataChannels
+	return dataChannels
 }
 
-func (e *benchIterEnv) writeData(
+// openWriter opens a writer on channels from start on, and returns it with the keys of
+// its frames: the clock of the channels, then the channels.
+func (e *benchIterEnv) openWriter(
 	b *testing.B,
-	indexCh *channel.Channel,
-	dataChannels []*channel.Channel,
-	samplesPerChannel int,
-) {
+	start telem.TimeStamp,
+	channels []*channel.Channel,
+) (*framer.Writer, channel.Keys) {
 	b.Helper()
-	ctx := b.Context()
-	keys := make([]channel.Key, len(dataChannels)+1)
-	keys[0] = indexCh.Key()
-	for i, ch := range dataChannels {
-		keys[i+1] = ch.Key()
+	keys := make(channel.Keys, len(channels))
+	for i, ch := range channels {
+		keys[i] = ch.Key()
 	}
-	w, err := e.node.Framer.OpenWriter(ctx, framer.WriterConfig{
-		Start:            telem.SecondTS,
+	w, err := e.node.Framer.OpenWriter(b.Context(), framer.WriterConfig{
+		Start:            start,
 		Keys:             keys,
 		EnableAutoCommit: new(true),
 		ControlSubject:   testSubject,
@@ -173,13 +161,22 @@ func (e *benchIterEnv) writeData(
 	if err != nil {
 		b.Fatalf("failed to open writer: %v", err)
 	}
+	return w, append(channel.Keys{w.Clocks[keys[0]]}, keys...)
+}
+
+func (e *benchIterEnv) writeData(
+	b *testing.B,
+	dataChannels []*channel.Channel,
+	samplesPerChannel int,
+) {
+	b.Helper()
+	w, keys := e.openWriter(b, telem.SecondTS, dataChannels)
 	timestamps := make([]telem.TimeStamp, samplesPerChannel)
 	for i := range samplesPerChannel {
 		timestamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
 	}
-	idxSeries := telem.NewSeriesV(timestamps...)
 	series := make([]telem.Series, len(dataChannels)+1)
-	series[0] = idxSeries
+	series[0] = telem.NewSeriesV(timestamps...)
 	for i := range dataChannels {
 		data := make([]float32, samplesPerChannel)
 		for j := range samplesPerChannel {
@@ -250,8 +247,8 @@ func BenchmarkIteratorCalc_SingleResponse(b *testing.B) {
 	env := newBenchIterEnv(b)
 	defer env.close(b)
 
-	indexCh, dataChannels := env.createChannels(b, "single", 1)
-	env.writeData(b, indexCh, dataChannels, 100)
+	dataChannels := env.createChannels(b, "single", 1)
+	env.writeData(b, dataChannels, 100)
 	calc := env.createCalculation(b, "single_calc", "return single_sensor_0 * 2")
 
 	env.iterate(b, []channel.Key{calc.Key()}, 100)
@@ -264,8 +261,8 @@ func BenchmarkIteratorCalc_ManyChannels(b *testing.B) {
 			defer env.close(b)
 
 			prefix := fmt.Sprintf("many%d", count)
-			indexCh, dataChannels := env.createChannels(b, prefix, count)
-			env.writeData(b, indexCh, dataChannels, 100)
+			dataChannels := env.createChannels(b, prefix, count)
+			env.writeData(b, dataChannels, 100)
 			calc := env.createCalculation(
 				b,
 				prefix+"_calc",
@@ -284,8 +281,8 @@ func BenchmarkIteratorCalc_LargeFrames(b *testing.B) {
 			defer env.close(b)
 
 			prefix := fmt.Sprintf("large%d", size)
-			indexCh, dataChannels := env.createChannels(b, prefix, 1)
-			env.writeData(b, indexCh, dataChannels, size)
+			dataChannels := env.createChannels(b, prefix, 1)
+			env.writeData(b, dataChannels, size)
 			calc := env.createCalculation(
 				b,
 				prefix+"_calc",
@@ -304,8 +301,8 @@ func BenchmarkIteratorCalc_CalculatorChain(b *testing.B) {
 			defer env.close(b)
 
 			prefix := fmt.Sprintf("chain%d", length)
-			indexCh, dataChannels := env.createChannels(b, prefix, 1)
-			env.writeData(b, indexCh, dataChannels, 100)
+			dataChannels := env.createChannels(b, prefix, 1)
+			env.writeData(b, dataChannels, 100)
 
 			var finalCalc *channel.Channel
 			prevName := prefix + "_sensor_0"
@@ -324,50 +321,16 @@ func BenchmarkIteratorCalc_CalculatorChain(b *testing.B) {
 	}
 }
 
-// createDomainChannels creates an index channel and a float32 data channel on it, both
-// named with prefix, and returns their keys.
-func (e *benchIterEnv) createDomainChannels(b *testing.B, prefix string) []channel.Key {
+// writeDomains writes 50 samples to each of numDomains domains of channels.
+func (e *benchIterEnv) writeDomains(
+	b *testing.B,
+	channels []*channel.Channel,
+	numDomains int,
+) {
 	b.Helper()
-	ctx := b.Context()
-	indexCh := &channel.Channel{
-		Name:     prefix + "_time",
-		DataType: telem.TimestampT,
-		IsIndex:  true,
-	}
-	if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return e.channelSvc.NewWriter(tx).Create(ctx, indexCh)
-	}); err != nil {
-		b.Fatalf("failed to create index channel: %v", err)
-	}
-	dataCh := &channel.Channel{
-		Name:       prefix + "_sensor",
-		DataType:   telem.Float32T,
-		LocalIndex: indexCh.LocalKey,
-	}
-	if err := e.node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return e.channelSvc.NewWriter(tx).Create(ctx, dataCh)
-	}); err != nil {
-		b.Fatalf("failed to create data channel: %v", err)
-	}
-	return []channel.Key{indexCh.Key(), dataCh.Key()}
-}
-
-// writeDomains writes 50 samples to each of numDomains domains of keys, an index
-// channel and its data channel.
-func (e *benchIterEnv) writeDomains(b *testing.B, keys []channel.Key, numDomains int) {
-	b.Helper()
-	ctx := b.Context()
 	for d := range numDomains {
 		startTS := telem.TimeStamp(d*1000+1) * telem.SecondTS
-		w, err := e.node.Framer.OpenWriter(ctx, framer.WriterConfig{
-			Start:            startTS,
-			Keys:             keys,
-			EnableAutoCommit: new(true),
-			ControlSubject:   testSubject,
-		})
-		if err != nil {
-			b.Fatalf("failed to open writer: %v", err)
-		}
+		w, keys := e.openWriter(b, startTS, channels)
 		timestamps := make([]telem.TimeStamp, 50)
 		data := make([]float32, 50)
 		for i := range 50 {
@@ -394,13 +357,12 @@ func BenchmarkIteratorCalc_MultipleDomains(b *testing.B) {
 			defer env.close(b)
 
 			prefix := fmt.Sprintf("domain%d", numDomains)
-			keys := env.createDomainChannels(b, prefix)
-			env.writeDomains(b, keys, numDomains)
+			env.writeDomains(b, env.createChannels(b, prefix, 1), numDomains)
 
 			calc := env.createCalculation(
 				b,
 				prefix+"_calc",
-				"return "+prefix+"_sensor * 2",
+				"return "+prefix+"_sensor_0 * 2",
 			)
 			env.iterate(b, []channel.Key{calc.Key()}, 50*numDomains)
 		})
@@ -411,8 +373,8 @@ func BenchmarkIteratorCalc_TwoInputAdd(b *testing.B) {
 	env := newBenchIterEnv(b)
 	defer env.close(b)
 
-	indexCh, dataChannels := env.createChannels(b, "twoinput", 2)
-	env.writeData(b, indexCh, dataChannels, 100)
+	dataChannels := env.createChannels(b, "twoinput", 2)
+	env.writeData(b, dataChannels, 100)
 	calc := env.createCalculation(
 		b,
 		"twoinput_calc",
@@ -426,8 +388,8 @@ func BenchmarkIteratorCalc_MixedConcreteAndCalc(b *testing.B) {
 	env := newBenchIterEnv(b)
 	defer env.close(b)
 
-	indexCh, dataChannels := env.createChannels(b, "mixed", 2)
-	env.writeData(b, indexCh, dataChannels, 100)
+	dataChannels := env.createChannels(b, "mixed", 2)
+	env.writeData(b, dataChannels, 100)
 	calc := env.createCalculation(
 		b,
 		"mixed_calc",
@@ -443,9 +405,9 @@ func BenchmarkIteratorCalc_MixedConcreteAndCalc(b *testing.B) {
 }
 
 // BenchmarkIteratorCalc_TwoClocks reads a calculation of a 10 Hz input and a 1 Hz input
-// over 10 chunks of the 1 Hz input, beside a calculation of the 10 Hz input alone. A
-// full read steps every chunk, and a latest read takes the last chunk, as the latest
-// value of a readout does.
+// over 10 chunks of the 1 Hz input, beside a calculation of the 10 Hz input alone and
+// one of two 10 Hz inputs on one clock. A full read steps every chunk, and a latest
+// read takes the last chunk, as the latest value of a readout does.
 func BenchmarkIteratorCalc_TwoClocks(b *testing.B) {
 	const (
 		chunk     = 1000
@@ -454,16 +416,21 @@ func BenchmarkIteratorCalc_TwoClocks(b *testing.B) {
 	)
 	env := newBenchIterEnv(b)
 	defer env.close(b)
-	fastIdx, fast := env.createChannels(b, "clocks_fast", 1)
-	slowIdx, slow := env.createChannels(b, "clocks_slow", 1)
-	env.writeHist(b, fastIdx, fast, fastCount, 100*telem.Millisecond)
-	env.writeHist(b, slowIdx, slow, slowCount, telem.Second)
+	fast := env.createChannels(b, "clocks_fast", 1)
+	slow := env.createChannels(b, "clocks_slow", 1)
+	env.writeHist(b, fast, fastCount, 100*telem.Millisecond)
+	env.writeHist(b, slow, slowCount, telem.Second)
+	task := env.createChannels(b, "clocks_task", 2)
+	env.writeHist(b, task, fastCount, 100*telem.Millisecond)
 	calcs := []struct {
 		name string
 		calc *channel.Channel
 	}{
 		{"one_clock", env.createCalculation(
 			b, "clocks_one", "return clocks_fast_sensor_0 * 2",
+		)},
+		{"one_task", env.createCalculation(
+			b, "clocks_same", "return clocks_task_sensor_0 - clocks_task_sensor_1",
 		)},
 		{"two_clocks", env.createCalculation(
 			b, "clocks_two", "return clocks_fast_sensor_0 + clocks_slow_sensor_0",

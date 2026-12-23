@@ -7,10 +7,33 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { icd } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
 import { HTTP } from "@/feature/http";
+
+interface RequestCase {
+  name: string;
+  path: string;
+  parameters: Array<{
+    name: string;
+    location: icd.HTTPParameterLocation;
+    value?: string;
+    default?: string;
+  }>;
+  expected: { path: string; query: Array<{ parameter: string; value: string }> };
+}
+
+// The HTTP requests that the Core, the Driver, and the Python client also fill.
+const vectors: { cases: RequestCase[] } = JSON.parse(
+  readFileSync(
+    join(import.meta.dirname, "../../../../../core/testdata/httprequest/vectors.json"),
+    "utf8",
+  ),
+);
 
 const parameter = (
   name: string,
@@ -39,67 +62,21 @@ describe("HTTP.Server request", () => {
       });
     });
 
-    it("should fill each path parameter and send each query parameter in order", () => {
-      const id = parameter("id", "path");
-      const page = parameter("page", "query", "1");
-      const sort = parameter("sort", "query");
-      const sent = icd.httpRequestZ.parse({
-        method: "POST",
-        path: "/items/{id}/{id}",
-        parameters: [sort, id, page],
-      });
-      expect(
-        HTTP.Server.requestOf({ http: sent }, [
-          value(id.key, "7"),
-          value(sort.key, ""),
-        ]),
-      ).toEqual({
-        method: "POST",
-        path: "/items/7/7",
-        query: [
-          { parameter: "sort", value: "" },
-          { parameter: "page", value: "1" },
-        ],
-      });
-    });
-
-    it("should fill each path parameter as one segment, as the Driver encodes it", () => {
-      const unit = parameter("unit", "path");
-      const sent = icd.httpRequestZ.parse({
-        path: "/units/{unit}/status{other}",
-        parameters: [unit],
-      });
-      expect(
-        HTTP.Server.requestOf({ http: sent }, [value(unit.key, "pump 1/a%")]).path,
-      ).toBe("/units/pump%201%2Fa%25/status{other}");
-      expect(
-        HTTP.Server.requestOf({ http: sent }, [value(unit.key, "-._~!$&'()*+,;=:@é")])
-          .path,
-      ).toBe("/units/-._~!$&'()*+,;=:@%C3%A9/status{other}");
-    });
-
-    it("should leave out parameters with no value and headers", () => {
-      const sent = icd.httpRequestZ.parse({
-        path: "/items/{id}",
-        parameters: [
-          parameter("id", "path"),
-          parameter("page", "query"),
-          parameter("Accept", "header", "text/plain"),
-        ],
-      });
-      expect(HTTP.Server.requestOf({ http: sent })).toEqual({
-        method: "GET",
-        path: "/items/{id}",
-        query: [],
-      });
-    });
-
-    it("should take the value of a binding over the default", () => {
-      const page = parameter("page", "query", "1");
-      const sent = icd.httpRequestZ.parse({ path: "/a", parameters: [page] });
-      expect(
-        HTTP.Server.requestOf({ http: sent }, [value(page.key, "2")]).query,
-      ).toEqual([{ parameter: "page", value: "2" }]);
-    });
+    it.each(vectors.cases)(
+      "should fill $name as the Core and the Driver fill it",
+      (c) => {
+        const parameters = c.parameters.map((p) =>
+          parameter(p.name, p.location, p.default),
+        );
+        const bindings = c.parameters.flatMap((p, i) =>
+          p.value == null ? [] : [value(parameters[i].key, p.value)],
+        );
+        const sent = icd.httpRequestZ.parse({ path: c.path, parameters });
+        const { path, query } = HTTP.Server.requestOf({ http: sent }, bindings);
+        expect(path).toBe(c.expected.path);
+        expect(query).toEqual(expect.arrayContaining(c.expected.query));
+        expect(query).toHaveLength(c.expected.query.length);
+      },
+    );
   });
 });

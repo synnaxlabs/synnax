@@ -30,6 +30,7 @@
 #include "client/cpp/secret/types.gen.h"
 #include "x/cpp/json/json.h"
 
+#include "driver/common/status.h"
 #include "driver/opcua/device/device.h"
 #include "driver/opcua/errors/errors.h"
 #include "driver/opcua/scan_task.h"
@@ -116,21 +117,6 @@ x::errors::Error read_namespaces(
     return conn.update_namespaces(res.get().results[0]).second;
 }
 
-/// @returns an error status for the reply to cmd, which each handler fills in.
-synnax::task::Status
-command_status(const synnax::task::Task &task, const synnax::task::Command &cmd) {
-    return {
-        .name = task.name,
-        .variant = synnax::status::VARIANT_ERROR,
-        .details =
-            synnax::task::StatusDetails{
-                .running = true,
-                .cmd = cmd.key,
-                .config_hash = task.config_hash,
-            },
-        .owner = synnax::task::resource_id(task.key),
-    };
-}
 }
 
 std::pair<synnax::certificate::Key, x::errors::Error>
@@ -226,7 +212,7 @@ bool Scanner::exec(
 ) {
     auto [grant, err] = this->reader->spend(cmd);
     if (err) {
-        auto status = command_status(this->task, cmd);
+        auto status = common::command_status(this->task, cmd);
         status.message = "Failed to spend grant";
         status.description = err.data();
         ctx->set_status(status);
@@ -476,7 +462,7 @@ void Scanner::certificates(
     const synnax::task::Command &cmd,
     const bool regenerate
 ) const {
-    auto status = command_status(this->task, cmd);
+    auto status = common::command_status(this->task, cmd);
     x::errors::Error err = x::errors::NIL;
     if (regenerate) err = this->store->regenerate().second;
     auto [current, current_err] = this->store->current();
@@ -1031,7 +1017,7 @@ void Scanner::browse_nodes(
     const auto deadline = std::chrono::steady_clock::now() + BROWSE_DEADLINE;
     x::json::Parser parser(cmd.args);
     const ScanCommandArgs args(parser);
-    auto status = command_status(this->task, cmd);
+    auto status = common::command_status(this->task, cmd);
     auto target = this->target(
         parser,
         args,
@@ -1099,7 +1085,7 @@ void Scanner::browse_variables(
     const auto deadline = std::chrono::steady_clock::now() + SEARCH_DEADLINE;
     x::json::Parser parser(cmd.args);
     const ScanCommandArgs args(parser);
-    auto status = command_status(this->task, cmd);
+    auto status = common::command_status(this->task, cmd);
     auto target = this->target(
         parser,
         args,
@@ -1151,7 +1137,7 @@ void Scanner::read_node(
     std::chrono::steady_clock::time_point deadline;
     x::json::Parser parser(cmd.args);
     const ScanCommandArgs args(parser);
-    auto status = command_status(this->task, cmd);
+    auto status = common::command_status(this->task, cmd);
     auto target = this->target(
         parser,
         args,
@@ -1187,7 +1173,7 @@ void Scanner::test_connection(
 ) const {
     x::json::Parser parser(cmd.args);
     auto cfg = connection::from_command(parser);
-    auto status = command_status(this->task, cmd);
+    auto status = common::command_status(this->task, cmd);
     if (!parser.ok()) {
         status.message = "Failed to parse test command";
         status.description = common::config_err_description(parser.error());
@@ -1230,7 +1216,7 @@ void Scanner::test_connection(
 void Scanner::endpoints(const synnax::task::Command &cmd) const {
     x::json::Parser parser(cmd.args);
     const auto cfg = connection::from_command(parser);
-    auto status = command_status(this->task, cmd);
+    auto status = common::command_status(this->task, cmd);
     if (!parser.ok()) {
         status.message = "Failed to parse endpoints command";
         status.description = common::config_err_description(parser.error());

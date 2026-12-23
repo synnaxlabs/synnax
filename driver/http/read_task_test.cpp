@@ -71,31 +71,29 @@ group_time(const x::telem::Frame &fr, const std::uint32_t group, const int i = 0
 struct Endpoint {
     ReadEndpoint endpoint;
     synnax::icd::ICD ic;
-    /// @brief index indexes every channel of the reply.
-    synnax::channel::Channel index;
     std::vector<synnax::channel::Channel> channels;
 };
 
-/// @brief Sent is the request message of an endpoint: its method, parameters, and
-/// body, and the bindings that give their values.
+/// @brief Sent is the request message of an endpoint: its method, parameters, body,
+/// and idempotent flag, and the bindings that give their values.
 struct Sent {
     std::string method = "GET";
     std::vector<synnax::icd::HTTPParameter> parameters;
     synnax::icd::Payload body = synnax::icd::TextPayload{};
     std::vector<synnax::icd::WriteBinding> bindings;
+    bool idempotent = false;
 };
 
 /// @returns an endpoint at path that sends sent and reads one reply, Status, of
-/// payload. Field i of payload writes channels[i], which index indexes. Its ICD holds
-/// the request message and the reply.
+/// payload. Field i of payload writes channels[i]. Its ICD holds the request message
+/// and the reply.
 Endpoint message_endpoint(
     const std::string &path,
     synnax::icd::Payload payload,
-    synnax::channel::Channel index,
     std::vector<synnax::channel::Channel> channels,
     const Sent &sent
 ) {
-    Endpoint ep{.index = std::move(index), .channels = std::move(channels)};
+    Endpoint ep{.channels = std::move(channels)};
     synnax::icd::Message reply;
     reply.key = x::uuid::create();
     reply.name = "Status";
@@ -120,6 +118,7 @@ Endpoint message_endpoint(
         .method = sent.method,
         .path = path,
         .parameters = sent.parameters,
+        .idempotent = sent.idempotent,
     };
     ep.ic.key = x::uuid::create();
     ep.ic.name = "Plant";
@@ -135,8 +134,7 @@ Endpoint message_endpoint(
 }
 
 /// @brief creates an endpoint at path that sends sent and reads one reply of payload.
-/// Field i of payload writes a new channel of data_types[i], and one new index channel
-/// indexes them all.
+/// Field i of payload writes a new channel of data_types[i].
 Endpoint create_message_endpoint(
     const synnax::Synnax &client,
     const std::string &path,
@@ -144,34 +142,21 @@ Endpoint create_message_endpoint(
     const std::vector<x::telem::DataType> &data_types,
     const Sent &sent = {}
 ) {
-    auto index = create_index_channel(client, "idx");
     std::vector<synnax::channel::Channel> channels;
     std::visit(
         [&](const auto &p) {
             for (std::size_t i = 0; i < p.fields.size(); i++)
-                channels.push_back(create_indexed_channel(
-                    client,
-                    synnax::icd::base(p.fields[i]).name,
-                    data_types.at(i),
-                    index.key
-                ));
+                channels.push_back(create_stored_channel(client, data_types.at(i)));
         },
         payload
     );
-    auto ep = message_endpoint(
-        path,
-        std::move(payload),
-        std::move(index),
-        std::move(channels),
-        sent
-    );
+    auto ep = message_endpoint(path, std::move(payload), std::move(channels), sent);
     EXPECT_NIL(client.icds.create(ep.ic));
     return ep;
 }
 
 /// @brief creates a GET endpoint at path whose ICD holds one JSON message of fields.
-/// Each field writes a new channel of the data type beside it, and one new index
-/// channel indexes them all.
+/// Each field writes a new channel of the data type beside it.
 Endpoint create_endpoint(
     const synnax::Synnax &client,
     const std::string &path,
@@ -205,18 +190,14 @@ Endpoint create_float_endpoint(
 }
 
 /// @returns an endpoint at path that sends sent and reads the float at /value, with no
-/// Core: the float writes channel 2, which index channel 1 indexes.
+/// Core: the float writes channel 2.
 Endpoint local_endpoint(const std::string &path, const Sent &sent = {}) {
     return message_endpoint(
         path,
         synnax::icd::JSONPayload{
             .fields = {field<synnax::icd::FloatJSONField>("/value")},
         },
-        {.key = 1,
-         .name = "time",
-         .data_type = x::telem::TIMESTAMP_T,
-         .is_index = true},
-        {{.key = 2, .name = "value", .data_type = x::telem::FLOAT64_T, .index = 1}},
+        {{.key = 2, .name = "value", .data_type = x::telem::FLOAT64_T}},
         sent
     );
 }
@@ -224,7 +205,6 @@ Endpoint local_endpoint(const std::string &path, const Sent &sent = {}) {
 /// @returns the ICD and the channels of ep.
 driver::icd::Resources resources_of(const Endpoint &ep) {
     driver::icd::Resources r{.icds = {ep.ic}};
-    r.channels.emplace(ep.index.key, ep.index);
     for (const auto &ch: ep.channels)
         r.channels.emplace(ch.key, ch);
     return r;
@@ -253,7 +233,7 @@ Endpoint create_timed_endpoint(const synnax::Synnax &client, const std::string &
          {time, x::telem::TIMESTAMP_T}}
     );
     auto &rm = ep.endpoint.messages[0];
-    rm.bindings[1].channel = ep.index.key;
+    rm.bindings.pop_back();
     rm.time = time.key;
     ep.channels.pop_back();
     return ep;
@@ -584,7 +564,7 @@ TEST(HTTPReadTask, BinaryMessage) {
 }
 
 /// @brief it should name each text field that is missing or does not convert, and
-/// write nothing for their index group.
+/// write nothing for their message.
 TEST(HTTPReadTask, TextFieldFailures) {
     testutil::Server server(
         testutil::ServerConfig{
@@ -628,7 +608,7 @@ TEST(HTTPReadTask, TextFieldFailures) {
 }
 
 /// @brief it should name a binary field that the response body is too short for, and
-/// write nothing for its index group.
+/// write nothing for its message.
 TEST(HTTPReadTask, BinaryFieldMissing) {
     testutil::Server server(
         testutil::ServerConfig{
@@ -667,9 +647,8 @@ TEST(HTTPReadTask, BinaryFieldMissing) {
     EXPECT_EQ(fr.size(), 0);
 }
 
-/// @brief it should write the midpoint of the request to the index channel of a
-/// message with no index field.
-TEST(HTTPReadTask, SoftwareTimingIndex) {
+/// @brief it should time a message with no time field by the midpoint of the request.
+TEST(HTTPReadTask, TimesMessageByRequestMidpoint) {
     testutil::Server server(
         testutil::ServerConfig{.routes = {route("/api/data", R"({"value": 42.0})")}}
     );
@@ -737,9 +716,9 @@ TEST(HTTPReadTask, POSTWithBody) {
     EXPECT_EQ(reqs[0].body, QUERY_BODY);
 }
 
-/// @brief it should follow a 301 of a POST endpoint with its body and read the data,
-/// since a read sends the same request on every poll.
-TEST(HTTPReadTask, POSTFollowsMovedEndpoint) {
+/// @brief it should follow a 301 of an idempotent POST endpoint with its body and read
+/// the data.
+TEST(HTTPReadTask, IdempotentPOSTFollowsMovedEndpoint) {
     testutil::Server server(
         testutil::ServerConfig{
             .routes = {
@@ -761,7 +740,9 @@ TEST(HTTPReadTask, POSTFollowsMovedEndpoint) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
-    auto ep = create_float_endpoint(client, "/api/old", "/result", post_query());
+    auto query = post_query();
+    query.idempotent = true;
+    auto ep = create_float_endpoint(client, "/api/old", "/result", query);
     const auto [fr, res] = read_once(client, create_config({ep}), server.base_url());
     ASSERT_NIL(res.error);
     EXPECT_NEAR(fr.at<double>(ep.channels[0].key, 0), 99.9, 0.001);
@@ -770,6 +751,41 @@ TEST(HTTPReadTask, POSTFollowsMovedEndpoint) {
     EXPECT_EQ(reqs[1].path, "/api/query");
     EXPECT_EQ(reqs[1].method, Method::POST);
     EXPECT_EQ(reqs[1].body, QUERY_BODY);
+}
+
+/// @brief it should fail a read of a POST endpoint that is not idempotent and that the
+/// device moved with a 301, without sending the request again.
+TEST(HTTPReadTask, POSTToMovedEndpointFails) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {
+                {
+                    .method = Method::POST,
+                    .path = "/api/old",
+                    .status_code = 301,
+                    .redirect_to = "/api/query",
+                },
+                {
+                    .method = Method::POST,
+                    .path = "/api/query",
+                    .status_code = 200,
+                    .response_body = R"({"value": 99.9})",
+                },
+            },
+        }
+    );
+    ASSERT_NIL(server.start());
+    x::defer::defer stop_server([&server] { server.stop(); });
+    const auto [fr, res] = read_local(
+        local_endpoint("/api/old", post_query()),
+        server.base_url()
+    );
+    ASSERT_OCCURRED_AS(res.error, errors::TEMPORARY_ERROR);
+    EXPECT_NE(
+        res.error.data().find("the device moved the endpoint to /api/query"),
+        std::string::npos
+    );
+    EXPECT_EQ(server.received_requests().size(), 1);
 }
 
 /// @brief it should successfully read 10 times in succession from the same endpoint.
@@ -798,9 +814,9 @@ TEST(HTTPReadTask, RepeatedReads) {
     breaker.stop();
 }
 
-/// @brief it should drop the samples of a poll whose index field repeats the Unix
-/// seconds of the last poll, and not warn before the index stalls.
-TEST(HTTPReadTask, DropsRepeatedIndexTimestamp) {
+/// @brief it should drop the samples of a poll whose time field repeats the Unix
+/// seconds of the last poll, and not warn before the time stalls.
+TEST(HTTPReadTask, DropsRepeatedTimestamp) {
     testutil::Server server(
         testutil::ServerConfig{
             .routes = {route("/api/data", R"({"value": 1.5, "time": 1700000000})")}
@@ -831,9 +847,9 @@ TEST(HTTPReadTask, DropsRepeatedIndexTimestamp) {
     EXPECT_TRUE(res.warning.empty());
 }
 
-/// @brief it should warn when the index field of an endpoint stops increasing for the
+/// @brief it should warn when the time field of an endpoint stops increasing for the
 /// stall delay.
-TEST(HTTPReadTask, WarnsWhenIndexTimestampStalls) {
+TEST(HTTPReadTask, WarnsWhenTheTimestampStalls) {
     testutil::Server server(
         testutil::ServerConfig{
             .routes = {route("/api/data", R"({"value": 1.5, "time": 1700000000})")}
@@ -861,15 +877,14 @@ TEST(HTTPReadTask, WarnsWhenIndexTimestampStalls) {
     EXPECT_EQ(res.warning.message, "Failed to read some data");
     EXPECT_EQ(
         res.warning.description,
-        "The timestamps of " + ep.index.name +
-            " have not increased for 0ns or more, so the Driver drops their samples. "
-            "Check that the device updates its clock (/api/data)"
+        "The timestamps of time have not increased for 0ns or more, so the Driver drops their samples. "
+        "Check that the device updates its clock (/api/data)"
     );
 }
 
-/// @brief it should keep the last timestamp of an index field across a stop and a
+/// @brief it should keep the last timestamp of a time field across a stop and a
 /// start, so it never writes a timestamp that the Core already holds.
-TEST(HTTPReadTask, KeepsLastIndexTimestampAcrossRestart) {
+TEST(HTTPReadTask, KeepsLastTimestampAcrossRestart) {
     testutil::Server server(
         testutil::ServerConfig{
             .routes = {route("/api/data", R"({"value": 1.5, "time": 1700000000})")}
@@ -911,13 +926,8 @@ TEST(HTTPReadTask, UnboundTimeFieldFailures) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
     const auto client = new_test_client();
-    const auto unbound = [&client](const std::string &path) {
-        auto ep = create_timed_endpoint(client, path);
-        ep.endpoint.messages[0].bindings.pop_back();
-        return ep;
-    };
-    const auto bad = unbound("/api/bad");
-    const auto gone = unbound("/api/gone");
+    const auto bad = create_timed_endpoint(client, "/api/bad");
+    const auto gone = create_timed_endpoint(client, "/api/gone");
     const auto [fr, res] = read_once(
         client,
         create_config({bad, gone}),
@@ -934,8 +944,7 @@ TEST(HTTPReadTask, UnboundTimeFieldFailures) {
 }
 
 /// @brief it should write each channel of each endpoint, time each endpoint in its own
-/// group from the first group on, open the writer on each index channel, and tare
-/// only the channels of the bindings.
+/// group from the first group on, and tare the channels of the bindings.
 TEST(HTTPReadTask, WriterConfigHoldsEachChannelOfEachEndpoint) {
     const auto client = new_test_client();
     const auto a = create_float_endpoint(client, "/a");
@@ -947,9 +956,7 @@ TEST(HTTPReadTask, WriterConfigHoldsEachChannelOfEachEndpoint) {
     );
     EXPECT_EQ(
         source->writer_config().channels,
-        std::vector<synnax::channel::Key>(
-            {a.channels[0].key, b.channels[0].key, a.index.key, b.index.key}
-        )
+        std::vector<synnax::channel::Key>({a.channels[0].key, b.channels[0].key})
     );
     EXPECT_EQ(
         source->writer_config().time_groups,
@@ -1901,7 +1908,7 @@ TEST(HTTPReadTask, EncodesBodyOnEachPoll) {
 
 namespace {
 /// @brief Pressures is one read of an endpoint whose message holds a field p2 and a
-/// float field p3 on one index channel.
+/// float field p3.
 struct Pressures {
     Endpoint endpoint;
     x::telem::Frame frame;
@@ -1943,7 +1950,7 @@ float_p2(const x::telem::DataType &data_type = x::telem::FLOAT64_T) {
 }
 }
 
-/// @brief it should write nothing for the index group of a float field that the
+/// @brief it should write nothing for the message of a float field that the
 /// response lacks when NaN fill is off.
 TEST(HTTPReadTask, MissingFloatDropsGroupByDefault) {
     const auto p = read_pressures(
@@ -2006,7 +2013,7 @@ TEST(HTTPReadTask, FieldWithDefaultDoesNotWarn) {
     EXPECT_EQ(p.frame.at<double>(p.endpoint.channels[0].key, 0), 5.0);
 }
 
-/// @brief it should write nothing for the index group of a non-float field that fails
+/// @brief it should write nothing for the message of a non-float field that fails
 /// to convert, even when NaN fill is on.
 TEST(HTTPReadTask, InvalidIntegerDropsGroupWhenFilled) {
     const auto p = read_pressures(
@@ -2106,19 +2113,23 @@ TEST(HTTPReadTask, BuildEndpointsReadsEachEndpoint) {
     EXPECT_EQ(endpoints.requests[1].config.path, "/b");
 }
 
-/// @brief it should build the request of an endpoint from its request message, and
-/// mark it idempotent, since each poll sends the same request.
+/// @brief it should build the request of an endpoint from its request message, with
+/// the idempotent flag of the message.
 TEST(HTTPReadTask, BuildEndpointsBuildsRequest) {
-    const auto ep = local_endpoint("/a", post_query());
-    const auto endpoints = ASSERT_NIL_P(
-        build_endpoints(resources_of(ep), {ep.endpoint})
-    );
-    const auto &req = endpoints.requests.at(0);
-    EXPECT_EQ(req.config.method, Method::POST);
-    EXPECT_EQ(req.config.path, "/a");
-    EXPECT_EQ(req.config.request_content_type, "application/json");
-    EXPECT_TRUE(req.config.idempotent);
-    EXPECT_TRUE(req.body.has_value());
+    for (const bool idempotent: {false, true}) {
+        auto query = post_query();
+        query.idempotent = idempotent;
+        const auto ep = local_endpoint("/a", query);
+        const auto endpoints = ASSERT_NIL_P(
+            build_endpoints(resources_of(ep), {ep.endpoint})
+        );
+        const auto &req = endpoints.requests.at(0);
+        EXPECT_EQ(req.config.method, Method::POST);
+        EXPECT_EQ(req.config.path, "/a");
+        EXPECT_EQ(req.config.request_content_type, "application/json");
+        EXPECT_EQ(req.config.idempotent, idempotent);
+        EXPECT_TRUE(req.body.has_value());
+    }
 }
 
 /// @brief it should reject an endpoint with no ICD or no request.
@@ -2186,28 +2197,6 @@ TEST(HTTPReadTask, BuildEndpointsNamesEndpointsByFilledPath) {
         err.data(),
         "endpoint GET /units/3/readings and endpoint GET /units/7/readings write to "
         "the same channel 2"
-    );
-}
-
-/// @brief it should reject two endpoints whose channels share one index channel, since
-/// each would write it with its own arrival time.
-TEST(HTTPReadTask, BuildEndpointsRejectsIndexOfTwoEndpoints) {
-    const auto client = new_test_client();
-    const auto a = create_float_endpoint(client, "/a");
-    const auto beside = create_indexed_channel(
-        client,
-        "value",
-        x::telem::FLOAT64_T,
-        a.index.key
-    );
-    auto b = create_float_endpoint(client, "/b");
-    b.endpoint.messages[0].bindings[0].channel = beside.key;
-    const auto err = build_endpoints(client, {a.endpoint, b.endpoint}).second;
-    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    EXPECT_EQ(
-        err.data(),
-        "endpoint GET /a and endpoint GET /b write to the same channel " +
-            std::to_string(a.index.key)
     );
 }
 

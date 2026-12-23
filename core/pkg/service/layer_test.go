@@ -240,6 +240,7 @@ func storeReadConfigV4(
 		types.Name[httpv4.ReadConfig](),
 		httpv3.Migration.Key(),
 		httpv4.Migration.Key(),
+		"v61_dangling_references",
 	)
 	b, err := json.Marshal(config)
 	if err != nil {
@@ -1450,6 +1451,20 @@ var _ = Describe("Layer", func() {
 			pwd := MustSucceed(os.ReadFile(filepath.Clean(file)))
 			Expect(os.Remove(file)).To(Succeed())
 			l := open(ctx)
+			Expect(file).ToNot(BeAnExistingFile())
+			Expect(logIn(ctx, l, string(pwd))).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
+		})
+		It("Should keep the password when the username changes case", func(
+			ctx SpecContext,
+		) {
+			Expect(open(ctx).Close(ctx)).To(Succeed())
+			pwd := MustSucceed(os.ReadFile(filepath.Clean(file)))
+			Expect(os.Remove(file)).To(Succeed())
+			l := MustSucceed(svclayer.Open(ctx, node, service.LayerConfig{
+				RootCredentials:  auth.Credentials{Username: "ROOT"},
+				RootPasswordFile: file,
+			}))
 			Expect(file).ToNot(BeAnExistingFile())
 			Expect(logIn(ctx, l, string(pwd))).To(Succeed())
 			Expect(l.Close(ctx)).To(Succeed())

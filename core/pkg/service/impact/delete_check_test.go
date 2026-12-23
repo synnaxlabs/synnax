@@ -41,12 +41,13 @@ var _ = Describe("Delete checks", func() {
 		return impact.Plan{Records: channel.ResourceIDsFromKeys(keys)}
 	}
 
-	It("Should keep the clock of a deleted calculation, and each record that holds it",
+	It("Should keep the input of a deleted calculation, the time channel that v0.62 "+
+		"stored for the input, and each record that holds that channel",
 		func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
 			db := node.DB
 			layer := MustOpenContext(svclayer.Open(ctx, node))
-			clock := channel.Channel{
+			oldTime := channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.TimestampT,
 				IsIndex:  true,
@@ -57,10 +58,10 @@ var _ = Describe("Delete checks", func() {
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				w := layer.Channel.NewWriter(tx)
-				if err := w.Create(ctx, &clock); err != nil {
+				if err := w.Create(ctx, &oldTime); err != nil {
 					return err
 				}
-				input.LocalIndex = clock.LocalKey
+				input.LocalIndex = oldTime.LocalKey
 				return w.Create(ctx, &input)
 			})).To(Succeed())
 			calc := MustSucceed(calctestutil.Creator{
@@ -72,10 +73,7 @@ var _ = Describe("Delete checks", func() {
 				Expression: "return " + input.Name + " * 2",
 			}))
 			Expect(calc.Index()).To(BeZero())
-			Expect(MustSucceed(
-				layer.Calculation.Clocks(ctx, db, channel.Keys{calc.Key()}),
-			)).To(HaveKeyWithValue(calc.Key(), clock.Key()))
-			sock := createSocket(ctx, layer, db, clock.Key())
+			sock := createSocket(ctx, layer, db, oldTime.Key())
 			held := readChannelsOf(ctx, layer, db, sock.Key)
 			var applied impact.Plan
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
@@ -83,13 +81,13 @@ var _ = Describe("Delete checks", func() {
 				return err
 			})).To(Succeed())
 			Expect(applied).To(Equal(emptyPlanOf(calc.Key())))
-			kept := set.New(input.Key(), clock.Key())
-			for _, key := range []channel.Key{calc.Key(), input.Key(), clock.Key()} {
+			kept := set.New(input.Key(), oldTime.Key())
+			for _, key := range []channel.Key{calc.Key(), input.Key(), oldTime.Key()} {
 				Expect(MustSucceed(layer.Channel.NewRetrieve().
 					Where(channel.MatchKeys(key)).
 					Exists(ctx, db))).To(Equal(kept.Contains(key)))
 			}
-			Expect(held).To(ContainElement(clock.Key()))
+			Expect(held).To(ContainElement(oldTime.Key()))
 			Expect(readChannelsOf(ctx, layer, db, sock.Key)).To(Equal(held))
 		},
 	)

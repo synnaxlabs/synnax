@@ -186,7 +186,7 @@ import synnax as sy
 
 matches = client.channels.retrieve(search_term="pressure", limit=10)
 floats = client.channels.retrieve(
-    data_types=[sy.DataType.FLOAT32], is_index=False, virtual=False
+    data_types=[sy.DataType.FLOAT32], virtual=False
 )
 calculated = client.channels.retrieve(calculated=True)
 ```
@@ -227,7 +227,6 @@ const matches = await client.channels.retrieve({
 const floats = await client.channels.retrieve({
   where: {
     dataType: { eq: DataType.FLOAT32 },
-    isIndex: { eq: false },
     virtual: false,
   },
 });

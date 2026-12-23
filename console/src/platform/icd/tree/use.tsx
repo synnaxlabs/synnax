@@ -326,7 +326,7 @@ export interface UseReturn {
   addMessage: (source: string) => void;
   /**
    * Makes a source read messages of any ICD, one read each, and each field of them that
-   * can share one index. When a message has one timestamp field, and that field has no
+   * the Core can read. When a message has one timestamp field, and that field has no
    * constant default, its read takes its time from it. A message that the source
    * already reads in the same ICD keeps its read. Each message that the source stops
    * reading leaves its ICD when the task made it, it has no fields, and no other

@@ -19,7 +19,6 @@
 #include <mutex>
 #include <optional>
 #include <thread>
-#include <unordered_map>
 #include <vector>
 
 #include "client/cpp/framer/framer.h"
@@ -52,11 +51,6 @@ struct Losses {
     /// while it sent the other channels of their frames. A frame that the Core refuses
     /// counts only in frames.
     std::uint64_t deleted_samples = 0;
-    /// @brief samples of channels whose index the writer did not control during the
-    /// outage, which the drainer dropped so that it never writes a channel without its
-    /// index. A frame that the Core refuses counts only in frames.
-    std::uint64_t uncontrolled_samples = 0;
-
     bool operator==(const Losses &) const = default;
 };
 
@@ -94,15 +88,17 @@ struct DrainerConfig {
 };
 
 /// @brief reads the times of the samples that the Core stores on a channel within
-/// bounds. The samples of an index channel are times.
+/// bounds.
 /// @param client the client that reads the samples.
 /// @param channel the key of the channel.
+/// @param type the data type of the channel.
 /// @param bounds the time range to read.
 /// @param canceler ends the read from another thread with x::errors::CANCELLED.
 /// @returns the times in order, and the error of the read.
-std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> read_samples(
+std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> read_times(
     const synnax::framer::Client &client,
     std::uint32_t channel,
+    const x::telem::DataType &type,
     x::telem::TimeRange bounds,
     const std::shared_ptr<freighter::Canceler> &canceler = nullptr
 );
@@ -110,8 +106,7 @@ std::pair<std::vector<x::telem::Timestamp>, x::errors::Error> read_samples(
 /// @brief sends the closed segments of a spool to the Core on its own thread, oldest
 /// first, whenever the Core is reachable. When the channels that the authority filter
 /// dropped from a frame change, it closes its writer and opens one on the channels
-/// that the filter kept, so the Core gets whole groups. It drops and counts the
-/// samples of a channel whose index the filter dropped. When segments share a channel,
+/// that the filter kept, so the Core gets whole groups. When segments share a channel,
 /// it sends their frames in time order, and switches between their writers where their
 /// times cross. It also stops before the frames that are later than the earliest mark
 /// of a forwarder on the channels of a segment, until that forwarder sends. It writes
@@ -137,16 +132,7 @@ class Drainer {
     std::condition_variable cv;
     bool stopped = false;
     Losses losses;
-    /// @brief the samples that a drain removed from frames, by cause.
-    struct Removed {
-        std::uint64_t deleted = 0;
-        std::uint64_t uncontrolled = 0;
-        Removed &operator+=(const Removed &other);
-    };
     std::thread thread;
-    /// @brief the index of each channel that find_indexes looked up, by key. A
-    /// channel never changes its index. Only the drain thread uses it.
-    mutable std::unordered_map<std::uint32_t, std::uint32_t> index_of;
 
     void run();
     /// @brief waits for span or a stop. Returns false on a stop.
@@ -174,29 +160,28 @@ class Drainer {
     /// @brief writes frames through writer and commits them, and opens writer at the
     /// first timestamp of the frames when it is not open. Drops and counts the frames
     /// it cannot deliver, and sends no empty frame. ends holds the read offset of
-    /// reader after each frame, and stripped the samples of uncontrolled channels that
-    /// the drain removed from each frame. Adds to pruned the samples removed from the
-    /// frames that the Core committed and whose read offset the caller still has to
-    /// commit.
+    /// reader after each frame. Adds to pruned the samples of deleted channels that it
+    /// removed from the frames that the Core committed and whose read offset the caller
+    /// still has to commit.
     x::errors::Error flush(
         Header &header,
         std::optional<synnax::framer::Writer> &writer,
         std::vector<x::telem::Frame> &frames,
         const std::vector<std::uint64_t> &ends,
-        const std::vector<std::uint64_t> &stripped,
         Reader &reader,
-        Removed &pruned
+        std::uint64_t &pruned
     );
     /// @brief sends each frame of frames from from to to through its own writer, drops
     /// and counts the ones that the Core refuses, and commits the read offset after
-    /// each frame. removed holds the samples that the drain already removed from each
-    /// frame. stored holds, when not null, whether the Core stores each frame.
+    /// each frame. removed holds the samples of deleted channels that the drain already
+    /// removed from each frame. stored holds, when not null, whether the Core stores
+    /// each frame.
     x::errors::Error flush_each(
         Header &header,
         std::vector<x::telem::Frame> &frames,
         const std::vector<std::uint64_t> &ends,
         Reader &reader,
-        std::vector<Removed> &removed,
+        std::vector<std::uint64_t> &removed,
         std::size_t from,
         std::size_t to,
         const std::vector<bool> *stored
@@ -209,7 +194,7 @@ class Drainer {
         std::vector<x::telem::Frame> &frames,
         const std::vector<std::uint64_t> &ends,
         Reader &reader,
-        std::vector<Removed> &removed,
+        std::vector<std::uint64_t> &removed,
         const x::errors::Error &err
     );
     /// @brief writes the frames of frames from from to to through writer, and commits
@@ -219,7 +204,7 @@ class Drainer {
         const Header &header,
         const Reader &reader,
         std::vector<x::telem::Frame> &frames,
-        std::vector<Removed> &removed,
+        std::vector<std::uint64_t> &removed,
         std::size_t from,
         std::size_t to
     ) const;
@@ -227,7 +212,6 @@ class Drainer {
     /// as held_frames gives it, as for a frame that a live writer sent.
     [[nodiscard]] std::pair<std::vector<bool>, x::errors::Error> stored_frames(
         const Header &header,
-        const Reader &reader,
         const std::vector<x::telem::Frame> &frames,
         std::size_t from,
         std::size_t to
@@ -239,29 +223,10 @@ class Drainer {
     open(Header &header, x::telem::Timestamp start) const;
     [[nodiscard]] std::pair<synnax::framer::Writer, x::errors::Error>
     open_writer(const Header &header, x::telem::Timestamp start) const;
-    /// @brief removes from header each channel that the Core does not have, and each
-    /// channel whose index the Core does not have.
+    /// @brief removes from header each channel that the Core does not have.
     /// @returns true if it removed a channel.
     bool prune(Header &header) const;
-    /// @brief looks up the index of each channel of header that index_of does not hold.
-    [[nodiscard]] x::errors::Error find_indexes(const Header &header) const;
-    /// @returns the index channels of each time group of header, as
-    /// spool::group_indexes gives them, or none when header has no time groups.
-    [[nodiscard]] std::pair<std::vector<std::vector<std::uint32_t>>, x::errors::Error>
-    group_indexes(const Header &header) const;
-    /// @brief writes fr, whose times name the time groups of reader by position, to a
-    /// writer that opened on header. The time of each group with an index goes under
-    /// its indexes, as open_writer opened the writer.
-    /// @param map the position in header of each time group of reader, from group_map.
-    [[nodiscard]] x::errors::Error write_placed(
-        synnax::framer::Writer &writer,
-        const Header &header,
-        const Reader &reader,
-        const std::vector<std::uint32_t> &map,
-        const x::telem::Frame &fr
-    ) const;
     void count(std::uint64_t Losses::*cause, std::uint64_t n);
-    void count(const Removed &removed);
 
 public:
     /// @brief starts the drain thread.

@@ -311,7 +311,7 @@ var _ = Describe("Frame", func() {
 			Expect(original.KeysSlice()).To(HaveLen(3))
 
 			newSeries := telem.NewSeriesV[int32](13, 14, 15)
-			copied.SetSeriesAt(0, newSeries)
+			copied.SetRawSeriesAt(0, newSeries)
 			Expect(SeriesAt(copied, 0)).To(Equal(newSeries))
 
 			Expect(SeriesAt(original, 0)).NotTo(Equal(newSeries))

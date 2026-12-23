@@ -23,7 +23,7 @@ import {
 import * as z from "zod";
 
 import { channel } from "@/channel";
-import { type ChannelRetriever, ReadAdapter } from "@/framer/adapter";
+import { type ChannelRetriever, ReadAdapter, scopeAlignments } from "@/framer/adapter";
 import type { ClockReader } from "@/framer/clockAccess";
 import { createIteratorCodec } from "@/framer/codec";
 import { Frame, frameZ, seriesFromPayload } from "@/framer/frame";
@@ -40,6 +40,7 @@ export const iteratorReqZ = z.object({
   stamp: TimeStamp.z.optional(),
   keys: channel.keyZ.array().optional(),
   chunkSize: z.number().optional(),
+  contiguous: z.boolean().optional(),
   reduction: reductionZ.optional(),
 });
 
@@ -85,6 +86,10 @@ export class Iterator {
 
   private readonly stream: StreamProxy<typeof iteratorReqZ, typeof iteratorResZ>;
   private readonly adapter: ReadAdapter;
+  /**
+   * The frame that the last call read. The alignments of a calculated channel compare
+   * only inside one frame.
+   */
   value: Frame;
 
   private constructor(
@@ -122,6 +127,7 @@ export class Iterator {
       keys: Array.from(adapter.keys),
       bounds: new TimeRange(tr),
       chunkSize: cfg.chunkSize,
+      contiguous: true,
       reduction: cfg.reduction,
     });
     return iter;
@@ -208,23 +214,6 @@ export class Iterator {
   }
 
   /**
-   * Seeks each channel to its last video keyframe at or before the provided timestamp,
-   * so that a call to next reads frames that decode up to it. Also invalidates the
-   * iterator. The iterator will not be considered valid until a call to next or prev.
-   * Open the iterator on video channels only: close throws the error of any other
-   * channel, an index included, unless another seek clears it.
-   * @param stamp - The time to show a frame of.
-   * @returns false if no channel holds such a keyframe with every frame from it to the
-   * timestamp.
-   */
-  async seekKeyframe(stamp: CrudeTimeStamp): Promise<boolean> {
-    return await this.execute({
-      command: IteratorCommand.SeekKeyframe,
-      stamp: new TimeStamp(stamp),
-    });
-  }
-
-  /**
    * @returns true if the iterator value contains a valid segment, and false otherwise.
    * valid most commonly returns false when the iterator is exhausted or has accumulated
    * an error.
@@ -259,10 +248,10 @@ export class Iterator {
       const res = await this.stream.receive();
       if (res.variant === IteratorResponseVariant.Ack) return res.ack;
       if (res.frame == null) continue;
-      const { keys, series } = res.frame;
-      this.value.push(
-        await this.adapter.adaptStored(new Frame(keys, series.map(seriesFromPayload))),
-      );
+      const { keys } = res.frame;
+      const series = res.frame.series.map(seriesFromPayload);
+      scopeAlignments(series);
+      this.value.push(await this.adapter.adaptStored(new Frame(keys, series)));
     }
   }
 }

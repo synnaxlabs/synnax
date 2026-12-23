@@ -77,15 +77,14 @@ var _ = Describe("Purge", func() {
 		svc := MustSucceed(channel.OpenService(ctx, cfg))
 		ch := channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
-			DataType: telem.TimestampT,
-			IsIndex:  true,
+			DataType: telem.Float64T,
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
 		recorded = ch.Key()
 		Expect(svc.Close()).To(Succeed())
-		writeIndex(ctx, node.Storage.TS, recorded)
+		writeSamples(ctx, node.Storage.TS, recorded)
 	})
 
 	It("Should list the data that no channel record or pending drop names, with "+

@@ -1,5 +1,5 @@
 {
-  "description": "The first byte of the message selects which of its fields a payload holds. Each case binds fields to float64 channels, each with an index channel or 0 for none, and lists the channels of each time group and the channels that each payload writes, or says that the read is refused.",
+  "description": "The first byte of the message selects which of its fields a payload holds. Each case binds fields to float64 channels, and lists the channels of each time group and the channels that each payload writes.",
   "message": {
     "key": "00000000-0000-4000-8000-000000000009",
     "name": "Muxed",
@@ -88,30 +88,26 @@
   },
   "cases": [
     {
-      "name": "different values select fields with no index channel",
+      "name": "different values select fields",
       "bindings": [
         {
           "field": "00000000-0000-4000-8000-000000000002",
           "channel": 12,
-          "index": 0,
           "virtual": false
         },
         {
           "field": "00000000-0000-4000-8000-000000000004",
           "channel": 14,
-          "index": 0,
           "virtual": false
         },
         {
           "field": "00000000-0000-4000-8000-000000000003",
           "channel": 13,
-          "index": 0,
           "virtual": false
         },
         {
           "field": "00000000-0000-4000-8000-000000000005",
           "channel": 15,
-          "index": 0,
           "virtual": false
         }
       ],
@@ -132,18 +128,16 @@
       ]
     },
     {
-      "name": "each payload holds every field with no index channel",
+      "name": "each payload holds every field",
       "bindings": [
         {
           "field": "00000000-0000-4000-8000-000000000001",
           "channel": 11,
-          "index": 0,
           "virtual": false
         },
         {
           "field": "00000000-0000-4000-8000-000000000005",
           "channel": 15,
-          "index": 0,
           "virtual": false
         }
       ],
@@ -161,19 +155,16 @@
         {
           "field": "00000000-0000-4000-8000-000000000006",
           "channel": 16,
-          "index": 0,
           "virtual": false
         },
         {
           "field": "00000000-0000-4000-8000-000000000004",
           "channel": 14,
-          "index": 0,
           "virtual": false
         },
         {
           "field": "00000000-0000-4000-8000-000000000005",
           "channel": 15,
-          "index": 0,
           "virtual": false
         }
       ],
@@ -190,92 +181,16 @@
       ]
     },
     {
-      "name": "different values select fields on one index channel",
+      "name": "different values select a virtual field and a stored one",
       "bindings": [
         {
           "field": "00000000-0000-4000-8000-000000000002",
           "channel": 12,
-          "index": 1,
-          "virtual": false
-        },
-        {
-          "field": "00000000-0000-4000-8000-000000000004",
-          "channel": 14,
-          "index": 1,
-          "virtual": false
-        }
-      ],
-      "refused": true
-    },
-    {
-      "name": "different values select fields on two index channels",
-      "bindings": [
-        {
-          "field": "00000000-0000-4000-8000-000000000002",
-          "channel": 12,
-          "index": 1,
-          "virtual": false
-        },
-        {
-          "field": "00000000-0000-4000-8000-000000000004",
-          "channel": 14,
-          "index": 2,
-          "virtual": false
-        }
-      ],
-      "groups": [[12], [14]],
-      "payloads": [
-        {
-          "hex": "0005060708",
-          "channels": [12]
-        },
-        {
-          "hex": "0105060708",
-          "channels": [14]
-        }
-      ]
-    },
-    {
-      "name": "different values select a field on an index channel and one with none",
-      "bindings": [
-        {
-          "field": "00000000-0000-4000-8000-000000000002",
-          "channel": 12,
-          "index": 1,
-          "virtual": false
-        },
-        {
-          "field": "00000000-0000-4000-8000-000000000004",
-          "channel": 14,
-          "index": 0,
-          "virtual": false
-        }
-      ],
-      "groups": [[12], [14]],
-      "payloads": [
-        {
-          "hex": "0205060708",
-          "channels": [12]
-        },
-        {
-          "hex": "0105060708",
-          "channels": [14]
-        }
-      ]
-    },
-    {
-      "name": "different values select a virtual field and a stored one with no index channel",
-      "bindings": [
-        {
-          "field": "00000000-0000-4000-8000-000000000002",
-          "channel": 12,
-          "index": 0,
           "virtual": true
         },
         {
           "field": "00000000-0000-4000-8000-000000000004",
           "channel": 14,
-          "index": 0,
           "virtual": false
         }
       ],

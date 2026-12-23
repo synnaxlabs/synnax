@@ -171,8 +171,8 @@ func (g *Graph) restoreOnError(err *error) func() {
 // Update recompiles ch with c, the calculation that now writes it, and updates its
 // dependencies and group assignment. Preserves reference counts - use this when a
 // channel's calculation changes but the same users are still requesting it. If the
-// channel's DataType changes, all downstream channels that depend on it are recompiled
-// in topological order. A failed Update leaves the graph as it was.
+// channel's DataType or clock changes, all downstream channels that depend on it are
+// recompiled in topological order. A failed Update leaves the graph as it was.
 func (g *Graph) Update(
 	ctx context.Context,
 	ch channel.Channel,
@@ -189,11 +189,14 @@ func (g *Graph) Update(
 		return errors.Wrapf(err, "failed to compile calculated channel %s", ch)
 	}
 	var dependents []compiler.Module
-	if oldDataType := info.module.Channel.DataType; oldDataType != mod.Channel.DataType {
-		g.L.Debug("channel DataType changed, recompiling dependents",
+	if old := info.module; old.Channel.DataType != mod.Channel.DataType ||
+		!sameClock(old, mod) {
+		g.L.Debug("channel output changed, recompiling dependents",
 			zap.String("channel", ch.Key().String()),
-			zap.String("old_type", string(oldDataType)),
+			zap.String("old_type", string(old.Channel.DataType)),
 			zap.String("new_type", string(mod.Channel.DataType)),
+			zap.Stringer("old_clock", old.Clock),
+			zap.Stringer("new_clock", mod.Clock),
 		)
 		if dependents, err = g.compileDependents(ctx, ch.Key()); err != nil {
 			return err
@@ -206,6 +209,13 @@ func (g *Graph) Update(
 		g.channels[dep.Channel.Key()].module = dep
 	}
 	return nil
+}
+
+// sameClock returns true when a reader of the output of a compiles the same as one of
+// the output of b. A module with a primary input and no clock takes the clocks of its
+// input as it runs.
+func sameClock(a, b compiler.Module) bool {
+	return a.Clock == b.Clock && (a.Primary == 0) == (b.Primary == 0)
 }
 
 // compileDependents compiles all transitive dependents of changedKey in topological

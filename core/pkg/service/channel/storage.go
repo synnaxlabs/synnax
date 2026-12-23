@@ -135,27 +135,18 @@ func (s *Service) syncRecordedClocks(ctx context.Context) {
 // setRecordedClocks gives ts the storage key of each index channel in the table of db.
 // A failed read leaves the set of ts as it was.
 func setRecordedClocks(ctx context.Context, db *gorp.DB, ts *cesium.DB) error {
-	var indexes []Channel
-	if err := gorp.BindValues(gorp.NewRetrieve[Key, *Channel]().
-		Where(gorp.Match(func(_ gorp.Context, c *Channel) (bool, error) {
-			return c.IsIndex, nil
-		})), &indexes).
-		Exec(ctx, db); err != nil {
+	facts, err := IndexFacts(ctx, db)
+	if err != nil {
 		return err
 	}
-	ts.SetRecordedClocks(recordedClocks(indexes))
-	return nil
-}
-
-// recordedClocks returns the storage key of each index channel of channels.
-func recordedClocks(channels []Channel) []cesium.ChannelKey {
-	keys := make([]cesium.ChannelKey, 0, len(channels))
-	for _, c := range channels {
-		if recordsClock(c) {
-			keys = append(keys, cesium.ChannelKey(c.Key()))
+	keys := make([]cesium.ChannelKey, 0, len(facts))
+	for key, f := range facts {
+		if f.IsIndex && !f.Virtual && !key.Free() {
+			keys = append(keys, cesium.ChannelKey(key))
 		}
 	}
-	return keys
+	ts.SetRecordedClocks(keys)
+	return nil
 }
 
 // recordsClock reports whether c is an index channel that storage holds.

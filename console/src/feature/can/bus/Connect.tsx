@@ -12,7 +12,6 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Modal } from "@synnaxlabs/lyra/modal";
 import { Select } from "@synnaxlabs/lyra/select";
 import type { Flux } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
@@ -92,12 +91,7 @@ const Connect = ({
   onBack,
 }: PlatformDevice.ConnectProps): ReactElement => {
   const { capture } = Analytics.use();
-  const {
-    form,
-    save,
-    status: stat,
-    variant,
-  } = useForm({
+  const result = useForm({
     query: deviceKey == null ? null : { key: deviceKey },
     initialValues: { ...INITIAL_VALUES, rack: defaultRack ?? 0 },
     beforeValidate,
@@ -107,58 +101,46 @@ const Connect = ({
       close(get(formPath.key).value);
     },
   });
-  const rackKey = Form.useFieldValue(formPath.rack, { ctx: form });
+  const rackKey = Form.useFieldValue(formPath.rack, { ctx: result.form });
   const reason = Rack.useBlockedReason({
     integration: INTEGRATION_KEY,
     name: "CAN",
     rack: rackKey,
   });
   return (
-    <PlatformDevice.ConnectFrame>
-      <Modal.Header icon={<Icon.CAN />}>{HEADER}</Modal.Header>
-      <Modal.Body gap="large" justify="start">
-        <Form.Form<typeof formSchema> {...form}>
-          <Form.TextField
-            path={formPath.name}
-            showLabel={false}
-            inputProps={NAME_INPUT_PROPS}
+    <PlatformDevice.ConnectForm
+      {...result}
+      icon={<Icon.CAN />}
+      header={HEADER}
+      namePlaceholder="Bus name"
+      reason={reason}
+      onCancel={() => close()}
+      onBack={onBack}
+    >
+      <Form.Section title="Interface">
+        <Flex.Box x>
+          <InterfaceField blocked={reason} />
+          <BackendField path={formPath.adapter.backend} />
+        </Flex.Box>
+        <PlatformDevice.RackField integration={INTEGRATION_KEY} />
+      </Form.Section>
+      <Form.Section title="Bus">
+        <Flex.Box x>
+          <Form.NumericField
+            path={formPath.bitrate}
+            label="Bitrate"
+            padHelpText={false}
+            inputProps={BITRATE_INPUT_PROPS}
           />
-          <Form.Sections>
-            <Form.Section title="Interface">
-              <Flex.Box x>
-                <InterfaceField blocked={reason} />
-                <BackendField path={formPath.adapter.backend} />
-              </Flex.Box>
-              <PlatformDevice.RackField integration={INTEGRATION_KEY} />
-            </Form.Section>
-            <Form.Section title="Bus">
-              <Flex.Box x>
-                <Form.NumericField
-                  path={formPath.bitrate}
-                  label="Bitrate"
-                  padHelpText={false}
-                  inputProps={BITRATE_INPUT_PROPS}
-                />
-                <Form.CheckboxField
-                  path={formPath.listenOnly}
-                  label="Listen only"
-                  padHelpText={false}
-                />
-              </Flex.Box>
-              <FDFields />
-            </Form.Section>
-          </Form.Sections>
-        </Form.Form>
-      </Modal.Body>
-      <PlatformDevice.ConnectFooter
-        reason={reason}
-        variant={variant}
-        message={stat.description}
-        onConnect={() => save()}
-        onCancel={() => close()}
-        onBack={onBack}
-      />
-    </PlatformDevice.ConnectFrame>
+          <Form.CheckboxField
+            path={formPath.listenOnly}
+            label="Listen only"
+            padHelpText={false}
+          />
+        </Flex.Box>
+        <FDFields />
+      </Form.Section>
+    </PlatformDevice.ConnectForm>
   );
 };
 
@@ -168,14 +150,6 @@ export const useConnectModal = PlatformDevice.createConnectModal(
 );
 
 const HEADER = ["Device", "Connect", "CAN bus"];
-
-const NAME_INPUT_PROPS = {
-  level: "h2",
-  variant: "text",
-  placeholder: "Bus name",
-  "aria-label": "Name",
-  autoFocus: true,
-} as const;
 
 const BITRATE_INPUT_PROPS = { endContent: "bit/s" } as const;
 

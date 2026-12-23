@@ -449,7 +449,7 @@ var _ = Describe("Forgotten segments", func() {
 		deleteStamp := func() error {
 			return r.db.DeleteTimeRange(ctx, []cesium.ChannelKey{1}, nil, second)
 		}
-		refused := MatchError(ContainSubstring("channel <2>: depends on the index"))
+		refused := MatchError(ContainSubstring("channel <2>: needs these timestamps"))
 		Expect(deleteStamp()).To(refused)
 		r.reopen(ctx)
 		Expect(deleteStamp()).To(refused)

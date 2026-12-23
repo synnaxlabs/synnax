@@ -12,7 +12,9 @@ package cesium_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -75,6 +77,28 @@ func mustOpenDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesiu
 	db := DeferCloseContext(openDBOnFS(ctx, fs, opts...))
 	StartRun(db.Run)
 	return db
+}
+
+// errorLog holds the errors that a DB sends to its error handler.
+type errorLog struct {
+	mu   sync.Mutex
+	errs []error
+}
+
+// handler returns the option that sends the errors of a DB to l.
+func (l *errorLog) handler() cesium.Option {
+	return cesium.WithErrorHandler(func(err error) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.errs = append(l.errs, err)
+	})
+}
+
+// sent returns the errors that the DB sent to l.
+func (l *errorLog) sent() []error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.errs)
 }
 
 // awaitSwitchArmed waits until a DB that clock times arms the timer of its log switch,

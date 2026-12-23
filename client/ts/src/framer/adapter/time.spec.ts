@@ -10,6 +10,7 @@
 import { EOF, type WebSocketClient } from "@synnaxlabs/freighter";
 import { type CrudeSeries, DataType, Series, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
+import * as z from "zod";
 
 import { channel } from "@/channel";
 import { framer } from "@/framer";
@@ -17,21 +18,28 @@ import {
   type ChannelRetriever,
   channelsOfWrite,
   ReadAdapter,
+  scopeAlignments,
   WriteAdapter,
 } from "@/framer/adapter";
-import { AccessDeniedError, Frame, NotFoundError, Unreachable } from "@/index";
+import {
+  AccessDeniedError,
+  Frame,
+  NotFoundError,
+  Unreachable,
+  ValidationError,
+} from "@/index";
 
-const INDEX = new channel.Channel({
+import vectors from "../../../../../core/testdata/frametimes/vectors.json";
+
+const CLOCK = new channel.Channel({
   key: 1,
   name: "a_time",
   dataType: DataType.TIMESTAMP,
-  isIndex: true,
 }).payload;
 const DATA = new channel.Channel({
   key: 3,
   name: "d",
   dataType: DataType.FLOAT64,
-  index: 1,
 }).payload;
 const CALC = new channel.Channel({
   key: 4,
@@ -45,7 +53,7 @@ const retrieveChannels: ChannelRetriever = async (params) => {
   const wanted = (Array.isArray(params) ? params : [params]) as Array<
     channel.Key | channel.Name
   >;
-  return [INDEX, DATA, CALC].filter(
+  return [CLOCK, DATA, CALC].filter(
     (ch) => wanted.includes(ch.key) || wanted.includes(ch.name),
   );
 };
@@ -190,20 +198,20 @@ describe("A streamed frame of a calculation", () => {
   const frame = (): Frame =>
     new Frame([4, 1], [values([1, 2], 0n, 1), stamps([5n, 6n], 0n, 1)]);
 
-  it("should time the calculation and hold no column of the index", async () => {
+  it("should time the calculation and hold no column of the clock", async () => {
     const adapter = await ReadAdapter.open(retrieveChannels, [1, 3, 4]);
     const fr = adapter.adapt(frame(), true);
     expect(fr.columns).toEqual([4]);
     expect(Array.from(fr.time(4))).toEqual([5n, 6n]);
   });
 
-  it("should keep the column of the index in a frame of stored channels", async () => {
+  it("should keep the column of a requested clock in a frame of stored channels", async () => {
     const adapter = await ReadAdapter.open(retrieveChannels, [1, 3, 4]);
     const stored = new Frame([3, 1], [values([1], 0n, 1), stamps([5n], 0n, 1)]);
     expect(adapter.adapt(stored, true).columns).toEqual([3, 1]);
   });
 
-  it("should keep the column of the index beside a stored channel", async () => {
+  it("should keep the column of a requested clock beside a stored channel", async () => {
     const adapter = await ReadAdapter.open(retrieveChannels, [1, 3, 4]);
     const both = new Frame(
       [3, 4, 1],
@@ -212,7 +220,7 @@ describe("A streamed frame of a calculation", () => {
     expect(adapter.adapt(both, true).columns).toEqual([3, 4, 1]);
   });
 
-  it("should keep the column of the index in a read", async () => {
+  it("should keep the column of a requested clock in a read", async () => {
     expect((await read([1, 4], frame())).columns).toEqual([4, 1]);
   });
 });
@@ -245,14 +253,12 @@ describe("Frame.time", () => {
     expect(Array.from(pushed.time(3))).toEqual([5n, 6n]);
   });
 
-  it("should drop the stamps of a clock that no requested channel uses", async () => {
+  it("should hold no column for the stamps of a clock", async () => {
     const fr = await read([3], new Frame([2], [stamps([5n, 6n], 0n, 2)]));
     expect(fr.series).toHaveLength(0);
-    expect(() => fr.time(values([1, 2], 0n, 2))).toThrow(NotFoundError);
   });
 
   it("should give each series of a channel on two clocks its own time", async () => {
-    // A read across a change of index holds series of the channel on its old clock.
     const fr = await read(
       [3],
       new Frame(
@@ -430,6 +436,57 @@ describe("Frame.time", () => {
     });
   });
 
+  describe("when a frame joins contiguous reads", () => {
+    const casesZ = z.object({
+      cases: z.array(
+        z.object({
+          name: z.string(),
+          frames: z.array(
+            z.object({
+              clock: z.number(),
+              alignment: z.number(),
+              values: z.number().array().nullable(),
+              times: z.number().array().nullable(),
+            }),
+          ),
+          lookups: z.array(
+            z.object({
+              frame: z.number(),
+              start: z.number(),
+              end: z.number(),
+              times: z.union([z.number().array(), z.enum(["missing", "conflict"])]),
+            }),
+          ),
+        }),
+      ),
+    });
+    // The cases that the Python client shares.
+    const { cases } = casesZ.parse(vectors);
+
+    it.each(cases)("should give the times of $name", async ({ frames, lookups }) => {
+      const adapter = await ReadAdapter.open(retrieveChannels, [4]);
+      const joined = new Frame();
+      const reads = frames.map(({ clock, alignment, values: samples, times }) => {
+        const at = BigInt(alignment);
+        const data = values(samples ?? [], at, clock);
+        const time = stamps((times ?? []).map(BigInt), at, clock);
+        scopeAlignments([data, time]);
+        if (samples != null) joined.push(4, data);
+        if (times != null) joined.push(clock, time);
+        return data;
+      });
+      const frame = adapter.adapt(joined);
+      lookups.forEach(({ frame: i, start, end, times }) => {
+        const cut = reads[i].slice(start, end);
+        if (times === "missing")
+          expect(() => frame.time(cut)).toThrow("The frame holds no time for");
+        else if (times === "conflict")
+          expect(() => frame.time(cut)).toThrow("two times for one sample");
+        else expect(Array.from(frame.time(cut))).toEqual(times.map(BigInt));
+      });
+    });
+  });
+
   it("should fail for a series between the alignments of its time", async () => {
     // A series reduced from another start, as Pluto's reducer makes, is off the grid.
     const data = new Series({
@@ -453,8 +510,8 @@ describe("Frame.time", () => {
     expect(() => fr.time(between)).toThrow(NotFoundError);
     expect(() => fr.time(between)).toThrow(
       "The frame holds no time for the series. The read marked it untimed, or its " +
-        "stamps are in another frame of the read. To get them in this frame, " +
-        "leave its index out of the read",
+        "stamps are in another frame of the read. If channel 1 is in the read, " +
+        "leave it out to get them in this frame",
     );
   });
 
@@ -463,8 +520,8 @@ describe("Frame.time", () => {
     expect(() => fr.time(3)).toThrow(NotFoundError);
     expect(() => fr.time(3)).toThrow(
       "The frame holds no time for 3. The read marked it untimed, or its " +
-        "stamps are in another frame of the read. To get them in this frame, " +
-        "leave its index out of the read",
+        "stamps are in another frame of the read. If channel 1 is in the read, " +
+        "leave it out to get them in this frame",
     );
   });
 
@@ -508,13 +565,26 @@ describe("Frame.time", () => {
     expect(Array.from(fr.time("d"))).toEqual([5n]);
   });
 
-  it("should give time no samples when the frame holds no series for it", async () => {
+  it("should refuse to get time as a channel", async () => {
     const fr = await read(
       ["d"],
       new Frame([3, 1], [values([1], 0n, 1), stamps([5n], 0n, 1)]),
     );
-    expect(fr.get("time").length).toBe(0);
+    expect(() => fr.get("time")).toThrow(
+      new ValidationError(
+        '"time" is not a channel. Writes take time under "time", and frame.time(channel) gives a channel\'s time.',
+      ),
+    );
   });
+
+  it.each<[channel.Name[]]>([[["time"]], [["d", "time"]]])(
+    "should refuse a read of %s",
+    async (names) => {
+      await expect(read(names, new Frame())).rejects.toThrow(
+        '"time" is not a channel.',
+      );
+    },
+  );
 
   it("should read a channel that takes the name time", () => {
     const fr = new Frame({ time: values([1.5], 0n, 0) });
@@ -522,21 +592,8 @@ describe("Frame.time", () => {
   });
 });
 
-const payload = (
-  key: channel.Key,
-  index: channel.Key,
-  more: Pick<Partial<channel.New>, "name" | "dataType" | "isIndex" | "virtual"> = {},
-): channel.Payload =>
-  new channel.Channel({
-    key,
-    name: `d${key}`,
-    dataType: DataType.FLOAT64,
-    index,
-    ...more,
-  }).payload;
-
-const indexPayload = (key: channel.Key, name: string): channel.Payload =>
-  payload(key, key, { name, dataType: DataType.TIMESTAMP, isIndex: true });
+const payload = (key: channel.Key, name: string = `d${key}`): channel.Payload =>
+  new channel.Channel({ key, name, dataType: DataType.FLOAT64 }).payload;
 
 // openWrite returns the adapter of a writer open on channels. Any later lookup fails.
 const openWrite = async (
@@ -564,7 +621,7 @@ const columns = (fr: Frame): Record<string, number[]> => {
 };
 
 describe("the time of a write", () => {
-  const stored = payload(3, 1, { name: "d" });
+  const stored = payload(3, "d");
 
   it.each<[string, channel.Params | framer.CrudeFrame | Record<string, CrudeSeries>]>([
     ["a record", { time: [5n, 6n], d: [1, 2] }],
@@ -602,160 +659,88 @@ describe("the time of a write", () => {
     expect(columns(fr)).toEqual({ 3: [1, 2], 1: [5, 6] });
   });
 
-  describe.each([
-    ["an index of the writer", [1, 3], [indexPayload(1, "stamps"), stored], 0],
-    ["a clock outside the writer", [3], [stored], 1],
-  ])("on %s", (_, channels, found, clock) => {
-    it.each([
-      ["int64", new BigInt64Array([5n, 6n])],
-      ["float64", new Float64Array([5, 6])],
-    ])("should convert %s samples to timestamps", async (_, samples) => {
-      const adapter = await openWrite(channels, found, [1]);
-      const fr = await adapter.adapt({ time: new Series(samples), 3: [1, 2] });
-      expect(fr.series[1].dataType.equals(DataType.TIMESTAMP)).toBe(true);
-      expect(columns(fr)).toEqual({ 3: [1, 2], 1: [5, 6] });
-    });
-
-    it("should drop the clock that a time from a read names", async () => {
-      const adapter = await openWrite(channels, found, [1]);
-      const fr = await adapter.adapt({ time: stamps([5n], 0n, 77), 3: [1] });
-      expect(fr.series[1].clock).toEqual(clock);
-    });
-
-    it("should refuse a time that holds text", async () => {
-      const adapter = await openWrite(channels, found, [1]);
-      await expect(adapter.adapt({ time: new Series(["a"]), 3: [1] })).rejects.toThrow(
-        /cannot hold string samples/,
-      );
-    });
+  it.each([
+    ["int64", new BigInt64Array([5n, 6n])],
+    ["float64", new Float64Array([5, 6])],
+  ])("should convert %s samples to timestamps", async (_, samples) => {
+    const adapter = await openWrite([3], [stored], [1]);
+    const fr = await adapter.adapt({ time: new Series(samples), 3: [1, 2] });
+    expect(fr.series[1].dataType.equals(DataType.TIMESTAMP)).toBe(true);
+    expect(columns(fr)).toEqual({ 3: [1, 2], 1: [5, 6] });
   });
 
-  it("should send one time for each clock of the write", async () => {
-    const adapter = await openWrite(
-      [3, 4, 5, 6],
-      [stored, payload(4, 1), payload(5, 2), payload(6, 7)],
-      [1, 2, 7],
+  it("should drop the clock that a time from a read names", async () => {
+    const adapter = await openWrite([3], [stored], [1]);
+    const fr = await adapter.adapt({ time: stamps([5n], 0n, 77), 3: [1] });
+    expect(fr.series[1].clock).toEqual(1);
+  });
+
+  it("should refuse a time that holds text", async () => {
+    const adapter = await openWrite([3], [stored], [1]);
+    await expect(adapter.adapt({ time: new Series(["a"]), 3: [1] })).rejects.toThrow(
+      /cannot hold string samples/,
     );
-    const fr = await adapter.adapt({ time: [5n], 3: [1], 4: [2], 5: [3] });
-    expect(columns(fr)).toEqual({ 3: [1], 4: [2], 5: [3], 1: [5], 2: [5] });
   });
 
-  it("should send the time as the samples of an index that the writer holds", async () => {
-    const adapter = await openWrite([1, 3], [indexPayload(1, "stamps"), stored], [1]);
-    const fr = await adapter.adapt({ time: [5n], 3: [1] });
-    expect(columns(fr)).toEqual({ 3: [1], 1: [5] });
-  });
-
-  it("should keep the time given for an index, and fill only the other clock", async () => {
-    const adapter = await openWrite(
-      ["stamps", "d", "d4"],
-      [indexPayload(2, "stamps"), stored, payload(4, 2)],
-      [1, 2],
-    );
-    const fr = await adapter.adapt({ time: [5n], d: [1], stamps: [9n], d4: [2] });
-    expect(columns(fr)).toEqual({ 3: [1], 2: [9], 4: [2], 1: [5] });
+  it("should send one time for the channels of a writer with no groups", async () => {
+    const adapter = await openWrite([3, 5], [stored, payload(5)], [1]);
+    const fr = await adapter.adapt({ time: [5n], 3: [1], 5: [2] });
+    expect(columns(fr)).toEqual({ 3: [1], 5: [2], 1: [5] });
   });
 
   it.each<[string, Record<string, CrudeSeries>, Record<string, number[]>]>([
-    ["one group", { time: [5n], 3: [1] }, { 3: [1], 1: [5] }],
-    ["another group", { time: [5n], 4: [1] }, { 4: [1], 2: [5] }],
+    ["one group", { time: [5n], 3: [1], 8: [2] }, { 3: [1], 8: [2], 1: [5] }],
+    ["another group", { time: [5n], 5: [1] }, { 5: [1], 2: [5] }],
     [
       "all groups",
-      { time: [5n], 3: [1], 4: [2], 5: [3] },
-      { 3: [1], 4: [2], 5: [3], 1: [5], 2: [5] },
+      { time: [5n], 3: [1], 8: [2], 5: [3] },
+      { 3: [1], 8: [2], 5: [3], 1: [5], 2: [5] },
     ],
-    ["a channel on another index", { time: [5n], 8: [1] }, { 8: [1], 1: [5] }],
     [
-      "a group beside an index in no group",
-      { time: [5n], 3: [1], 6: [9n] },
-      { 3: [1], 6: [9], 1: [5] },
+      "a group beside a virtual channel",
+      { time: [5n], 5: [1], 4: [2] },
+      { 5: [1], 4: [2], 2: [5] },
     ],
   ])("should send the time once for each clock of %s", async (_, data, want) => {
-    // Groups 1 and 3 share an index, so they share a clock.
     const adapter = await openWrite(
-      [3, 4, 5, 8, 6],
-      [stored, payload(4, 2), payload(5, 1), payload(8, 7), indexPayload(6, "stamps")],
-      [1, 2, 1],
-      [[3, 8], [4], [5]],
+      [3, 8, 5, 4],
+      [stored, payload(8), payload(5), CALC],
+      [1, 2],
+      [[3, 8], [5]],
     );
-    expect(columns(await adapter.adapt(data))).toEqual(want);
+    const fr = await adapter.adapt(data);
+    expect(columns(fr)).toEqual(want);
+    expect(() => adapter.encode(fr)).not.toThrow();
   });
 
-  it.each<[string, Record<string, CrudeSeries>, Record<string, number[]>]>([
-    ["alone", { time: [5n], 4: [1] }, { 4: [1], 2: [5] }],
-    [
-      "beside a group on other index channels",
-      { time: [5n], 3: [1], 8: [2], 4: [3] },
-      { 3: [1], 8: [2], 4: [3], 1: [5], 2: [5] },
-    ],
-    [
-      "beside a group that its index channel also times",
-      { time: [5n], 3: [1], 8: [2], 9: [3] },
-      { 3: [1], 8: [2], 9: [3], 1: [5] },
-    ],
-  ])(
-    "should send the time of a channel with an index channel and no group %s",
-    async (_, data, want) => {
-      const adapter = await openWrite(
-        [3, 8, 4, 9],
-        [stored, payload(8, 7), payload(4, 2), payload(9, 7)],
-        [1],
-        [[3, 8]],
-      );
-      const fr = await adapter.adapt(data);
-      expect(columns(fr)).toEqual(want);
-      expect(() => adapter.encode(fr)).not.toThrow();
-    },
-  );
-
-  it("should refuse a time for a virtual channel in a group", async () => {
-    const adapter = await openWrite([4, 3], [CALC, stored], [1], [[4, 3]]);
-    await expect(adapter.adapt({ time: [5n], 4: [1] })).rejects.toThrow(/use its key/);
+  it("should refuse an open that names time", async () => {
+    await expect(
+      openWrite(["time", "d"], [payload(5, "time"), stored], [1]),
+    ).rejects.toThrow(
+      '"time" is not a channel. Writes take time under "time", and frame.time(channel) gives a channel\'s time.',
+    );
   });
 
-  it("should send the time of a channel with no index under the clock from the Core", async () => {
-    const adapter = await openWrite([3, 4], [stored, payload(4, 0)], [1, 9]);
-    const fr = await adapter.adapt({ time: [5n], 4: [1] });
-    expect(columns(fr)).toEqual({ 4: [1], 9: [5] });
-  });
-
-  it.each([
-    ["an index channel", indexPayload(1, "time")],
-    ["a data channel", payload(1, 2, { name: "time" })],
-  ])("should write %s named time when the open names it", async (_, time) => {
-    const adapter = await openWrite(["time", "d"], [time, stored], [1]);
-    expect(columns(await adapter.adapt({ time: [5n], d: [1] }))).toEqual({
-      1: [5],
+  it("should write a channel named time by its key", async () => {
+    const adapter = await openWrite([5, "d"], [payload(5, "time"), stored], [1]);
+    expect(columns(await adapter.adapt({ time: [5n], 5: [7], d: [1] }))).toEqual({
+      5: [7],
       3: [1],
+      1: [5],
     });
-    expect(columns(await adapter.adapt("time", [6n]))).toEqual({ 1: [6] });
   });
 
   it.each<[string, Record<string, CrudeSeries>]>([
     ["alone", { time: [5n] }],
-    ["beside its index", { time: [5n], 1: [6n], 3: [1] }],
     ["beside a virtual channel", { time: [5n], 4: [1] }],
   ])("should refuse a time %s", async (_, data) => {
-    const adapter = await openWrite(
-      [1, 3, 4],
-      [indexPayload(1, "stamps"), stored, CALC],
-      [1],
-    );
+    const adapter = await openWrite([3, 4], [stored, CALC], [1]);
     await expect(adapter.adapt(data)).rejects.toThrow(/use its key/);
   });
 
   it("should refuse a write of the time as one channel", async () => {
     const adapter = await openWrite([3], [stored], [1]);
     await expect(adapter.adapt("time", [5n])).rejects.toThrow(/use its key/);
-  });
-
-  it("should refuse a time beside a virtual channel whose record names an index", async () => {
-    const adapter = await openWrite(
-      [3, 4],
-      [stored, payload(4, 1, { virtual: true })],
-      [1],
-    );
-    await expect(adapter.adapt({ time: [5n], 4: [1] })).rejects.toThrow(/use its key/);
   });
 
   it("should name a frame column that the writer does not hold, not the time", async () => {
@@ -766,7 +751,7 @@ describe("the time of a write", () => {
 
   // createClient returns a client whose Core replies to an open with clocks, and the
   // requests that it got.
-  const createClient = (clocks?: channel.Key[] | null, found = stored) => {
+  const createClient = (clocks?: channel.Key[] | null) => {
     const requests: framer.WriteRequest[] = [];
     const replies: framer.WriterCommand[] = [];
     let closed = false;
@@ -798,14 +783,14 @@ describe("the time of a write", () => {
       retrieveChannels: async (lookups: channel.Lookup[]) =>
         lookups.map((l) => {
           if (l !== "d") throw new NotFoundError(`looked up ${l}`);
-          return found;
+          return stored;
         }),
     } as unknown as ConstructorParameters<typeof framer.Client>[0]);
     return { client, requests };
   };
 
   it("should send the time of a writer under the clock in the reply to its open", async () => {
-    const { client, requests } = createClient([9], payload(3, 0, { name: "d" }));
+    const { client, requests } = createClient([9]);
     const writer = await client.openWriter("d");
     await writer.write({ time: [5n], d: [1] });
     await writer.close();
@@ -817,9 +802,9 @@ describe("the time of a write", () => {
     async (clocks) => {
       const { client, requests } = createClient(clocks);
       const writer = await client.openWriter("d");
-      await writer.write({ time: [5n], d: [1] });
+      await writer.write("d", [1]);
       await writer.close();
-      expect(requests[1].frame?.keys).toEqual([3, 1]);
+      expect(requests[1].frame?.keys).toEqual([3]);
     },
   );
 

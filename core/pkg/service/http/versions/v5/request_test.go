@@ -71,12 +71,13 @@ func liftRead(
 		v4.ReadConfig{Endpoints: []v4.ReadEndpoint{ep}},
 	))
 	notes := make(map[string]string)
-	ic, ok := MustSucceed2(v5.ResolveReadConfig(
+	resolved, ok := MustSucceed2(v5.ResolveReadConfig(
 		ctx, nil, channelsOf(nil), "Plant", &cfg,
 		enumeration.NewPendingInterner().Intern,
 		func(path, change string) { notes[path] = change },
 	))
 	Expect(ok).To(BeTrue())
+	ic := resolved.ICD
 	Expect(ic.Messages).To(HaveLen(2))
 	Expect(cfg.Endpoints[0].Request).ToNot(BeNil())
 	Expect(icd.Check(ic, nil)).To(BeEmpty())
@@ -116,8 +117,8 @@ func defaultOf(f icdv1.JSONField) any {
 }
 
 var _ = Describe("Request lift", func() {
-	It("Should make a request message that holds the method and the path, and names "+
-		"the reply", func(ctx SpecContext) {
+	It("Should make an idempotent request message that holds the method and the "+
+		"path, and names the reply", func(ctx SpecContext) {
 		request, reply, wm, notes := liftRead(ctx, v4.ReadEndpoint{
 			Method: v4.MethodGet,
 			Path:   "/status",
@@ -128,6 +129,7 @@ var _ = Describe("Request lift", func() {
 			Method:     http.MethodGet,
 			Path:       "/status",
 			Parameters: []icdv1.HTTPParameter{},
+			Idempotent: true,
 		}))
 		Expect(request.Payload).To(Equal(noBody))
 		Expect(request.Replies).To(Equal([]icdv1.MessageKey{reply.Key}))
@@ -239,11 +241,12 @@ var _ = Describe("Request lift", func() {
 					{Key: "ep", Method: v4.MethodGet, Path: path},
 				},
 			}))
-			ic, _ := MustSucceed2(v5.ResolveReadConfig(
+			resolved, _ := MustSucceed2(v5.ResolveReadConfig(
 				ctx, nil, channelsOf(nil), "Plant", &cfg,
 				enumeration.NewPendingInterner().Intern,
 				func(string, string) {},
 			))
+			ic := resolved.ICD
 			Expect(ic.Messages[0].HTTP.Path).To(Equal(path))
 			Expect(icd.Check(ic, nil)).To(ContainElement(
 				MatchError(ContainSubstring("must not hold a query")),
@@ -427,11 +430,12 @@ var _ = Describe("Request lift", func() {
 			},
 		}))
 		notes := make(map[string]string)
-		ic, _ := MustSucceed2(v5.ResolveReadConfig(
+		resolved, _ := MustSucceed2(v5.ResolveReadConfig(
 			ctx, nil, channelsOf(nil), "Plant", &cfg,
 			enumeration.NewPendingInterner().Intern,
 			func(path, change string) { notes[path] = change },
 		))
+		ic := resolved.ICD
 		Expect(ic.Messages).To(HaveLen(4))
 		Expect(notes).To(Equal(map[string]string{
 			"endpoints.1.body": "is the body of endpoints.0 too, so the request " +

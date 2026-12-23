@@ -37,6 +37,7 @@ message IteratorRequest {
   int64 stamp = 4;
   repeated uint32 keys = 5;
   int64 chunk_size = 6;
+  bool contiguous = 7;
 }
 
 message IteratorResponse {
@@ -49,6 +50,8 @@ message IteratorResponse {
 }
 
 message WriterConfig {
+  // auto_index, which arrival_timed replaces.
+  reserved 9;
   repeated uint32 keys = 1;
   repeated uint32 authorities = 2;
   int64 start = 3;
@@ -57,7 +60,6 @@ message WriterConfig {
   bool enable_auto_commit = 6;
   int64 auto_index_persist_interval = 7;
   bool err_on_unauthorized = 8;
-  bool auto_index = 9;
   // arrival_timed makes the Core stamp each frame on arrival. A frame that holds time
   // fails.
   bool arrival_timed = 10;
