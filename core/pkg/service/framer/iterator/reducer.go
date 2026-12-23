@@ -11,6 +11,7 @@ package iterator
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sync/atomic"
 
@@ -106,12 +107,15 @@ func (g *groupSizer) samples(
 		key   channel.Key
 		clock uint32
 	}
-	counts := make(map[part]int64, len(keys))
+	// whole holds the counts from a multiple, which stands for each sample on the
+	// clock, also those that storage cannot reduce. counts holds the samples of the
+	// others.
+	whole, counts := make(map[part]int64), make(map[part]int64, len(keys))
 	if iter.SeekFirst() && iter.Next(telem.TimeSpanMax) {
 		for key, s := range iter.Value().Entries() {
 			p := part{key: key, clock: s.Clock}
 			if multiple := s.Multiple(); multiple > 1 {
-				counts[p] = int64(multiple) * int64(g.limit.PointLimit)
+				whole[p] = int64(multiple) * int64(g.limit.PointLimit)
 			} else {
 				counts[p] += s.Len()
 			}
@@ -120,6 +124,7 @@ func (g *groupSizer) samples(
 	if err = iter.Error(); err != nil {
 		return nil, err
 	}
+	maps.Copy(counts, whole)
 	for p, count := range counts {
 		samples[p.key] = max(samples[p.key], count)
 	}
