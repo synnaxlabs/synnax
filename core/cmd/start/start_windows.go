@@ -27,8 +27,7 @@ func DisablePermissionBits() {}
 // the service, and the owner of each folder open the config folder and the data folder
 // of a Windows service, and each store that is a link to another folder. It does
 // nothing for a Core that no service runs. It logs a warning when it cannot restrict a
-// folder, and when a user that is not an administrator owns one, because the Core can
-// still run.
+// folder, because the Core can still run.
 func restrictServiceDirs(cfg CoreConfig) {
 	if cfg.serviceConfigPath == "" {
 		return
@@ -65,29 +64,5 @@ func restrictServiceDirs(cfg CoreConfig) {
 				path,
 			)
 		}
-		warnOwner(cfg, path, restriction.Owner)
-	}
-}
-
-// warnOwner logs a warning when the account with the SID owner is not the account of
-// the service, SYSTEM, or an administrator, and when it cannot tell.
-func warnOwner(cfg CoreConfig, path zap.Field, owner string) {
-	name, err := xfs.UntrustedAccount(owner)
-	if err != nil {
-		cfg.L.Warn(
-			"could not check that an administrator owns a folder of the service",
-			path,
-			zap.String("owner", owner),
-			zap.Error(err),
-		)
-		return
-	}
-	if name != "" {
-		cfg.L.Warn(
-			"a user that is not an administrator owns a folder of the service, and "+
-				"keeps full access to it",
-			path,
-			zap.String("owner", name),
-		)
 	}
 }

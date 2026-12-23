@@ -12,7 +12,6 @@ package fs
 import (
 	"encoding/binary"
 	"os"
-	"os/user"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -107,8 +106,6 @@ func mkdirPrivate(path string) error {
 
 // Restriction is the outcome of RestrictFile or RestrictDir.
 type Restriction struct {
-	// Owner is the SID of the owner of the file or folder, which keeps full access.
-	Owner string
 	// Changed tells whether the access changed.
 	Changed bool
 	// Explicit tells whether the own entries of the file or folder give access to other
@@ -254,26 +251,6 @@ func isAdmin() (bool, error) {
 	return windows.Token(0).IsMember(admins)
 }
 
-// UntrustedAccount returns the name of the user with sid, such as HOST\user. The name
-// is empty when sid is SYSTEM, the user of this process, or the local Administrators
-// group or a member of it. UntrustedAccount fails for a group that is not one of them,
-// and for a SID that Windows cannot look up.
-func UntrustedAccount(sid string) (name string, err error) {
-	sids, err := TrustedSIDs()
-	if err != nil || slices.Contains(sids, sid) {
-		return "", err
-	}
-	account, err := user.LookupId(sid)
-	if err != nil {
-		return "", err
-	}
-	groups, err := account.GroupIds()
-	if err != nil || slices.Contains(groups, adminsSID) {
-		return "", err
-	}
-	return account.Username, nil
-}
-
 // restrictedDACL returns a new DACL for the file or folder at path when its DACL is
 // empty, when it inherits access for a SID other than sids and its owner, or with
 // force. Otherwise it returns nil. The new DACL keeps the own entries of the file or
@@ -309,11 +286,13 @@ func restrictedDACL(
 	if err != nil {
 		return nil, Restriction{}, err
 	}
-	r := Restriction{Owner: owner.String()}
 	if dacl == nil {
-		return restricted, r, nil
+		return restricted, Restriction{}, nil
 	}
-	var inherited bool
+	var (
+		inherited bool
+		r         Restriction
+	)
 	if inherited, r.Explicit, err = untrustedAccess(dacl, sids); err != nil {
 		return nil, Restriction{}, err
 	}

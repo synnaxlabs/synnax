@@ -147,35 +147,6 @@ func ownerSID(path string) string {
 	return owner.String()
 }
 
-var _ = Describe("UntrustedAccount", func() {
-	It("Should return the name of a user that is not an administrator", func() {
-		Expect(xfs.UntrustedAccount(LocalSID(windows.WinAccountGuestSid))).
-			To(HaveSuffix(`\Guest`))
-	})
-
-	DescribeTable("Should return no name for a trusted account",
-		func(sid func() string) {
-			Expect(xfs.UntrustedAccount(sid())).To(BeEmpty())
-		},
-		Entry("SYSTEM", func() string { return systemSID }),
-		Entry("the Administrators group", func() string { return adminsSID }),
-		Entry("a member of the group", func() string {
-			return LocalSID(windows.WinAccountAdministratorSid)
-		}),
-		Entry("the user of this process", processUserSID),
-	)
-
-	It("Should fail for another group", func() {
-		Expect(xfs.UntrustedAccount(EveryoneSID)).Error().
-			To(MatchError(ContainSubstring("should be user account type")))
-	})
-
-	It("Should fail for a SID that no account has", func() {
-		Expect(xfs.UntrustedAccount("S-1-5-21-1-1-1-1")).Error().
-			To(MatchError(windows.ERROR_NONE_MAPPED))
-	})
-})
-
 var _ = Describe("RestrictFile", func() {
 	var file string
 	BeforeEach(func() {
@@ -282,11 +253,11 @@ var _ = Describe("RestrictDir", func() {
 		Expect(restriction.Explicit).To(BeFalse())
 	})
 
-	It("Should return the owner, which keeps its access", func(ctx SpecContext) {
+	It("Should keep the access of the owner", func(ctx SpecContext) {
 		Expect(os.MkdirAll(dir, xfs.UserRWX)).To(Succeed())
 		guest := LocalSID(windows.WinAccountGuestSid)
 		SetOwner(ctx, dir, guest)
-		Expect(MustSucceed(xfs.RestrictDir(dir)).Owner).To(Equal(guest))
+		MustSucceed(xfs.RestrictDir(dir))
 		Expect(AllowedSIDs(dir)).To(ContainElement(guest))
 	})
 
