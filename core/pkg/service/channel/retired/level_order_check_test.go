@@ -21,6 +21,52 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 )
 
+// levelSample is a sample of a channel, and the level that a data channel has after it.
+type levelSample struct {
+	key   channel.Key
+	value float64
+	want  int
+}
+
+// levelLateFree has a division that frees ai_0 only when it acts after the lines of its
+// channel.
+const levelLateFree = `import control
+
+trig -> ai_0
+trig -> 'rig.ai 1'
+trig -> ai_2
+trig -> vent
+c_0 -> control.set_authority(value=50)
+c_0 -> control.set_authority(value=255, channel=ai_0)
+u8(10 / c_0) -> control.set_authority(value=0, channel=ai_2)
+u8(10 / c_0) -> control.set_authority(value=255, channel=ai_2)
+c_1 => main()
+sequence main() {
+    control.set_authority(value=0, channel=daq_time)
+    stage {
+    }
+}
+`
+
+// levelLateFreeStage has a modulo that frees ai_2 only when it acts after the lines of
+// its channel.
+const levelLateFreeStage = `import control
+
+authority (200 ai_0 20 'rig.ai 1' 0)
+trig -> ai_0
+trig -> 'rig.ai 1'
+trig -> ai_2
+trig -> vent
+u8(10 % c_0) -> control.set_authority(value=150, channel=daq_time)
+sequence {
+    stage {
+        u8(10 % c_1) -> control.set_authority(value=20, channel='rig.ai 1')
+        c_1 -> control.set_authority(value=150, channel=daq_time)
+        c_1 -> control.set_authority(value=150, channel=vent)
+    }
+}
+`
+
 const (
 	levelEveryCall = `import control
 
@@ -204,10 +250,9 @@ sequence {
 				if cycle > 1 {
 					in = map[channel.Key]float64{c0: 1}
 				}
-				var levels []int
-				for _, c := range p.step(ctx, in) {
-					levels = append(levels, c.level)
-				}
+				levels := lo.Map(p.step(ctx, in), func(c levelCall, _ int) int {
+					return c.level
+				})
 				fmt.Fprintf(&report, "cycle %d %v: %v\n", cycle, in, levels)
 			}
 			AddReportEntry("the calls", "ORDER "+text+report.String()+"END")
@@ -254,33 +299,40 @@ sequence main() {
 `),
 	)
 
-	// The text is the one of part 3.9 of the page of the user, which has no import.
 	DescribeTable("Should stop a form whose level depends on the order",
-		func(ctx SpecContext, text string, samples []channel.Key, want ...int) {
+		func(
+			ctx SpecContext, text string, data channel.Key, start int, samples ...levelSample,
+		) {
 			c := levelMaker{users: levelUsers}.cluster()
 			p := openLevelProgram(ctx, text, c.before)
 			levels := openLevels(p, c.clocks[0])
 			levels.apply(p.step(ctx, nil))
-			got := []int{levels.of(ai0)}
-			for _, key := range samples {
-				levels.apply(p.step(ctx, map[channel.Key]float64{key: 1}))
-				got = append(got, levels.of(ai0))
+			Expect(levels.of(data)).To(Equal(start))
+			for i, sample := range samples {
+				levels.apply(
+					p.step(ctx, map[channel.Key]float64{sample.key: sample.value}),
+				)
+				Expect(levels.of(data)).To(Equal(sample.want), "after sample %d", i)
 			}
-			res := convertLevels(ctx, text, c)
-			AddReportEntry("the form", fmt.Sprintf(
-				"FORM of the page: %v, %d stops\nEND", got, len(res.Stops),
-			))
-			Expect(got).To(Equal(want))
-			Expect(res.Stops).ToNot(BeEmpty())
+			Expect(convertLevels(ctx, text, c).Stops).ToNot(BeEmpty())
 		},
-		Entry("a call for every channel, after it", levelEveryCall,
-			[]channel.Key{c0, c1, c2}, 255, 150, 150, 150),
-		Entry("a call for every channel, without it", levelEveryCall,
-			[]channel.Key{c1, c2}, 255, 150, 255),
-		Entry("two stages with no way between them", levelLoneStages,
-			[]channel.Key{c2, c2}, 255, 150, 150),
+		Entry("a call for every channel, after it", levelEveryCall, ai0, 255,
+			levelSample{c0, 1, 150}, levelSample{c1, 1, 150}, levelSample{c2, 1, 150}),
+		Entry("a call for every channel, without it", levelEveryCall, ai0, 255,
+			levelSample{c1, 1, 150}, levelSample{c2, 1, 255}),
+		Entry("two stages with no way between them", levelLoneStages, ai0, 255,
+			levelSample{c2, 1, 150}, levelSample{c2, 1, 150}),
+		Entry("a division that acts with its channel", levelLateFree, ai0, 255,
+			levelSample{c0, 1, 50}, levelSample{c0, 1, 50}),
+		Entry("a division that acts later", levelLateFree, ai0, 255,
+			levelSample{c0, 0, 50}, levelSample{c0, 1, 255}),
+		Entry("a modulo that acts with its channel", levelLateFreeStage, ai2, 200,
+			levelSample{c1, 1, 150}, levelSample{c1, 1, 150}),
+		Entry("a modulo that acts later", levelLateFreeStage, ai2, 200,
+			levelSample{c1, 0, 150}, levelSample{c1, 1, 200}),
 	)
 
+	// The text is the one of part 3.9 of the page of the user, which has no import.
 	It("Should show the levels of one trigger at the root and in a stage", func(
 		ctx SpecContext,
 	) {
@@ -333,13 +385,20 @@ sequence {
 				return map[channel.Key]float64{c1: 1}
 			}, 5,
 		)
-		// The stage does not act on a sample of the cycle that starts it.
+		// first gets samples from the cycle that starts the stage.
 		first := openLevelPair(ctx, c, head+page, head+byHand)
-		first.step(ctx, map[channel.Key]float64{c1: 1})
+		var late strings.Builder
+		for range 3 {
+			acted, met := first.step(ctx, map[channel.Key]float64{c1: 1})
+			fmt.Fprintf(
+				&late, "acted %t, met %t, v0.62.1 %v, by hand %v, difference %q\n",
+				acted, met, first.was, first.is, first.difference(),
+			)
+		}
 		AddReportEntry("the page", fmt.Sprintf(
 			"PAGE with no import: %v\n%sstops %+v\na text by hand: %q\n"+
-				"with a sample in the first cycle: %q\nEND",
-			err, report.String(), res.Stops, d.String(), first.difference(),
+				"with a sample in the first cycle:\n%sEND",
+			err, report.String(), res.Stops, d.String(), late.String(),
 		))
 		Expect(levels.of(ai0)).To(Equal(255))
 		Expect(res.Stops).ToNot(BeEmpty())
