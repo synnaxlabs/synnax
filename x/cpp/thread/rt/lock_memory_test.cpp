@@ -1,0 +1,90 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#include <cstddef>
+#include <thread>
+#include <vector>
+
+#include "gtest/gtest.h"
+#include <pthread.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+#include "x/cpp/defer/defer.h"
+#include "x/cpp/thread/rt/rt.h"
+
+namespace x::thread::rt {
+namespace {
+/// @returns the number of pages of a page-aligned range that are in RAM.
+size_t resident_pages(void *start, const size_t size) {
+    const auto page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+    std::vector<unsigned char> pages((size + page - 1) / page);
+    EXPECT_EQ(mincore(start, size, pages.data()), 0);
+    size_t count = 0;
+    for (const auto p: pages)
+        count += p & 1U;
+    return count;
+}
+
+/// @brief runs fn on a thread that applied a config with lock_memory, then unlocks the
+/// memory of the process.
+template<typename Fn>
+void with_locked_memory(const Fn &fn) {
+    std::thread([&fn] {
+        const defer::defer unlock([] { munlockall(); });
+        apply_config({.lock_memory = true});
+        fn();
+    }).join();
+}
+}
+
+class LockMemoryTest : public testing::Test {
+protected:
+    void SetUp() override {
+        if (!capabilities().memory_locking)
+            GTEST_SKIP() << "the process may not lock memory";
+    }
+};
+
+/// @brief it should not fill the memory that a thread maps after the lock, such as the
+/// stack of a new thread, so that the start of a thread stays fast.
+TEST_F(LockMemoryTest, LeavesNewMemoryUnfilledUntilTouched) {
+    with_locked_memory([] {
+        constexpr size_t SIZE = size_t{8} * 1024 * 1024;
+        void *mem = mmap(
+            nullptr,
+            SIZE,
+            PROT_READ | PROT_WRITE,
+            MAP_PRIVATE | MAP_ANONYMOUS,
+            -1,
+            0
+        );
+        ASSERT_NE(mem, MAP_FAILED);
+        const defer::defer unmap([mem] { munmap(mem, SIZE); });
+        EXPECT_EQ(resident_pages(mem, SIZE), 0);
+        *static_cast<volatile char *>(mem) = 1;
+        EXPECT_GT(resident_pages(mem, SIZE), 0);
+    });
+}
+
+/// @brief it should fill the stack of the thread that takes the lock, so that the
+/// thread never faults on its own stack.
+TEST_F(LockMemoryTest, FillsTheStackOfTheCallingThread) {
+    with_locked_memory([] {
+        pthread_attr_t attr;
+        ASSERT_EQ(pthread_getattr_np(pthread_self(), &attr), 0);
+        void *start = nullptr;
+        size_t size = 0;
+        ASSERT_EQ(pthread_attr_getstack(&attr, &start, &size), 0);
+        pthread_attr_destroy(&attr);
+        const auto page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+        EXPECT_EQ(resident_pages(start, size), size / page);
+    });
+}
+}

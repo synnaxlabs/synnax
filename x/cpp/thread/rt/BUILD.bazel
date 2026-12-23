@@ -66,3 +66,16 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_test(
+    name = "lock_memory_test",
+    srcs = [
+        "lock_memory_test.cpp",
+    ],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        "//x/cpp/defer",
+        "//x/cpp/thread/rt",
+        "@googletest//:gtest_main",
+    ],
+)

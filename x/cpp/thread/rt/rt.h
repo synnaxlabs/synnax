@@ -133,8 +133,9 @@ struct Config {
     /// CPU core to pin the thread to. Use CPU_AFFINITY_AUTO for automatic
     /// selection (last core) or CPU_AFFINITY_NONE to disable pinning.
     int cpu_affinity = CPU_AFFINITY_NONE;
-    /// Whether to lock all current and future memory pages to prevent
-    /// page faults during real-time execution. Requires CAP_IPC_LOCK.
+    /// Whether to keep each page of the process in RAM once a thread touches it, and to
+    /// load the code of the program and the stack of the calling thread at once.
+    /// Requires CAP_IPC_LOCK on Linux.
     bool lock_memory = false;
     /// How often the thread runs (cycle period). Used for deadline scheduling.
     telem::TimeSpan period = telem::TimeSpan::ZERO();
