@@ -74,6 +74,34 @@ func (t healthTransport) BindTo(reg grpc.ServiceRegistrar) {
 	healthpb.RegisterHealthServer(reg, t.Server)
 }
 
+// lingeringTransport serves a health service whose Watch closes canceled once its
+// context ends, and then returns only once release closes.
+type lingeringTransport struct {
+	healthpb.UnimplementedHealthServer
+	canceled, release chan struct{}
+}
+
+func (*lingeringTransport) Use(...freighter.Middleware) {}
+
+func (*lingeringTransport) Report() alamos.Report { return nil }
+
+func (t *lingeringTransport) BindTo(reg grpc.ServiceRegistrar) {
+	healthpb.RegisterHealthServer(reg, t)
+}
+
+func (t *lingeringTransport) Watch(
+	_ *healthpb.HealthCheckRequest,
+	stream healthpb.Health_WatchServer,
+) error {
+	if err := stream.Send(&healthpb.HealthCheckResponse{}); err != nil {
+		return err
+	}
+	<-stream.Context().Done()
+	close(t.canceled)
+	<-t.release
+	return stream.Context().Err()
+}
+
 var _ = Describe("gRPC", func() {
 	It("Should start a gRPC server", func() {
 		b := MustSucceed(server.Serve(server.Config{
@@ -121,6 +149,56 @@ var _ = Describe("gRPC", func() {
 			To(MatchError(ContainSubstring("code = DeadlineExceeded")))
 		cancelFirst()
 		Expect(watch(ctx)).To(Succeed())
+	})
+
+	Describe("Close with a call in flight", func() {
+		var transport *lingeringTransport
+		// open serves transport, opens a call on it, and starts to close the server. It
+		// returns a channel that receives the result of the close.
+		open := func(ctx context.Context, timeout time.Duration) chan error {
+			GinkgoHelper()
+			transport = &lingeringTransport{
+				canceled: make(chan struct{}),
+				release:  make(chan struct{}),
+			}
+			b := MustSucceed(server.Serve(server.Config{
+				Listeners: []server.Listener{{Address: localhost}},
+				Security:  server.SecurityConfig{Insecure: new(true)},
+				Branches: []server.Branch{&server.GRPCBranch{
+					Transports:      []fgrpc.BindableTransport{transport},
+					ShutdownTimeout: timeout,
+				}},
+			}))
+			conn := MustSucceed(grpc.NewClient(
+				xnet.HostPort(b.Addresses()[0], 0),
+				grpc.WithTransportCredentials(insecure.NewCredentials()),
+			))
+			DeferCleanup(conn.Close)
+			stream := MustSucceed(
+				healthpb.NewHealthClient(conn).
+					Watch(ctx, &healthpb.HealthCheckRequest{}),
+			)
+			MustSucceed(stream.Recv())
+			closed := make(chan error, 1)
+			go func() { closed <- b.Close() }()
+			Eventually(transport.canceled).Should(BeClosed())
+			return closed
+		}
+
+		It("Should return only once the handler returns", func(ctx SpecContext) {
+			closed := open(ctx, 0)
+			Consistently(closed, 250*time.Millisecond).ShouldNot(Receive())
+			close(transport.release)
+			Eventually(closed).Should(Receive(Succeed()))
+		})
+
+		It("Should not wait past ShutdownTimeout for the handler", func(
+			ctx SpecContext,
+		) {
+			closed := open(ctx, 50*time.Millisecond)
+			DeferCleanup(func() { close(transport.release) })
+			Eventually(closed).Should(Receive(Succeed()))
+		})
 	})
 
 	It("Should close a connection that stops answering pings", func() {
