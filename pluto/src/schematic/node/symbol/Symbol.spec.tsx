@@ -280,18 +280,20 @@ describe("Symbol node", () => {
     });
 
     it.each([
-      [1, true],
-      [2, false],
+      [1, true, undefined],
+      [2, false, undefined],
+      [1, true, 2],
+      [2, false, 2],
     ])(
-      "should read %d against the default of a custom enumeration",
-      async (sample, faded) => {
+      "should read %d against the default of the drawing, faded %s, node default %s",
+      async (sample, faded, nodeDefault) => {
         const { key, Wrapper } = await createCustomSymbol(MARKUP, {
           states: [{ type: "enumeration", key: "active", name: "State", default: 1 }],
         });
         const { findByText } = renderNode(
           {
             spec: { type: "custom", key },
-            states: [{ key: "active", source: local(sample) }],
+            states: [{ key: "active", source: local(sample), default: nodeDefault }],
           },
           ({ children }) => (
             <Wrapper>

@@ -220,12 +220,16 @@ const MOVES = 0.02;
  */
 const isActive = (
   { states, commands }: schematic.symbol.Spec,
+  drawing: schematic.symbol.Spec,
   { value, missing }: Pick<Reads, "value" | "missing">,
 ): boolean =>
   states.some((state) => {
     if (!value.has(state.key) || missing.has(state.key)) return false;
     const v = Custom.matched(state, value);
-    if (state.type === "enumeration") return v !== Custom.restOf(state);
+    if (state.type === "enumeration") {
+      const own = drawing.states.find(({ key }) => key === state.key);
+      return own?.type === "enumeration" && v !== Custom.restOf(state, own);
+    }
     if (state.key === Flow.RATE.key || commands.length === 0) return false;
     const { lower, upper } = state.bounds;
     return Math.abs(v - lower) > MOVES * Math.abs(upper - lower);
@@ -386,7 +390,10 @@ export const Node = ({
   const staleIndicated = bind.stale(states, readings);
   const unknown = missing.size > 0 || unmatched;
   Lens.useReport(nodeKey, {
-    active: bound.spec != null && isActive(bound.spec, { value, missing }),
+    active:
+      bound.spec != null &&
+      resolved.spec != null &&
+      isActive(bound.spec, resolved.spec, { value, missing }),
     control: commandChannels.length > 0 && !config.disabled,
     reading: bound.spec != null && isReading(bound.spec, states),
     lost: deleted || staleIndicated || unknown,
