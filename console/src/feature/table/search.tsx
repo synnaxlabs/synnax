@@ -9,7 +9,7 @@
 
 import type { channel } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Table } from "@synnaxlabs/pluto";
+import { Table, Value } from "@synnaxlabs/pluto";
 import { strings } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
@@ -22,7 +22,8 @@ const ICON = <Icon.Table />;
 const channelsOf = (config: Table.Cell.Config): channel.Key[] => {
   if (config.variant !== "value") return [];
   const { channel, sparkline } = config;
-  return sparkline.visible ? [channel, ...sparkline.channels] : [channel];
+  if (!sparkline.visible) return [channel];
+  return [channel, ...sparkline.channels.slice(0, Value.MAX_SPARKLINE_CHANNELS)];
 };
 
 const Fields = ({ resourceKey }: { resourceKey: string }): ReactElement => {

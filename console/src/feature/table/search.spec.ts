@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, DataType, table } from "@synnaxlabs/client";
+import { Value } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -32,10 +33,11 @@ describe("the pane of a table", () => {
       virtual: true,
     });
 
-  // Renders the pane of a table with one value cell, whose sparkline draws an extra
-  // channel.
-  const renderCell = async (visible: boolean) => {
-    const [value, extra] = await Promise.all([createChannel(), createChannel()]);
+  // Renders the pane of a table with one value cell, whose sparkline draws the extra
+  // channels.
+  const renderCell = async (visible: boolean, count: number = 1) => {
+    const value = await createChannel();
+    const extras = await Promise.all(Array.from({ length: count }, createChannel));
     const { key, name } = await client.tables.create({
       project: await project(),
       name: uniqueName("table"),
@@ -43,7 +45,7 @@ describe("the pane of a table", () => {
         a: {
           variant: "value",
           channel: value.key,
-          sparkline: { visible, channels: [extra.key] },
+          sparkline: { visible, channels: extras.map(({ key }) => key) },
         },
       }),
     });
@@ -53,16 +55,22 @@ describe("the pane of a table", () => {
       item: createResource(table.resourceID(key), name),
     });
     expect(await screen.findByText(value.name)).toBeTruthy();
-    return extra;
+    return extras.map(({ name }) => name);
   };
 
   it("should name the extra channels of a sparkline", async () => {
-    const extra = await renderCell(true);
-    expect(await screen.findByText(extra.name)).toBeTruthy();
+    const [extra] = await renderCell(true);
+    expect(await screen.findByText(extra)).toBeTruthy();
   });
 
   it("should leave out the extra channels of a hidden sparkline", async () => {
-    const extra = await renderCell(false);
-    expect(screen.queryByText(extra.name)).toBeNull();
+    const [extra] = await renderCell(false);
+    expect(screen.queryByText(extra)).toBeNull();
+  });
+
+  it("should leave out the extra channels that the sparkline does not draw", async () => {
+    await renderCell(true, Value.MAX_SPARKLINE_CHANNELS + 1);
+    // The cell shows its own channel and four extra ones. The pane names four of them.
+    expect(await screen.findByText("and 1 more")).toBeTruthy();
   });
 });

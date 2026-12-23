@@ -313,9 +313,11 @@ the other limits. Specs pin the read counts, because those do not depend on the 
 The build of Phase 1 measured these on 2026-12-23, on a Mac busy with other work: 0.3 to
 0.5 MB, 0.7 to 1.9 s with the file cache warm, 1.9 ms a frame, and 39 kB. The memory
 limit was 10 kB before the build, which was too low: the points and their stamps alone
-take 6 kB. The 1 h read was then measured with a cold cache: the file cache was dropped
-before each of six reads. The lines took 0.65 to 0.73 s and read 1.5 GB, under the limit
-of 2 s, so the cap stays at 1 h. A slower disk takes longer in proportion.
+take 6 kB. The 1 h read was then measured with a cold cache. The file cache was dropped
+before each of six reads: it held 0 MB of the data before a read and all 1.5 GB after
+it. The lines took 0.65 to 0.73 s, against 0.50 to 0.56 s warm in the same session, so
+the cap stays at 1 h. The first warm times are higher, probably because of the other
+work on the Mac. A slower disk takes longer in proportion.
 
 The build of Phase 2 measured these on the same day. A preview read 28 to 34 kB. The
 limit for ten previews was 200 kB before the build, which counted 256 spans, but a wide
