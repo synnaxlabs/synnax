@@ -69,6 +69,103 @@ var _ = Describe("Keys", func() {
 			Expect(db.Close(ctx)).To(Succeed())
 		})
 
+	const key cesium.ChannelKey = 1
+	index := oldlayout.Channel{Key: key, IsIndex: true, DataType: telem.TimestampT}
+	// sizeAfter converts fs, opens it once more, and returns the size of key, which is
+	// the same after both opens.
+	sizeAfter := func(ctx SpecContext, fs xfs.FS) telem.Size {
+		GinkgoHelper()
+		var sizes []telem.Size
+		for range 2 {
+			db, closeDB := openConverted(
+				ctx, fs, cesium.WithErrorHandler(func(error) {}),
+			)
+			keys := MustSucceed(db.Keys())
+			Expect(keys).To(HaveLen(1))
+			Expect(keys[0].Key).To(Equal(key))
+			sizes = append(sizes, keys[0].Size)
+			closeDB()
+		}
+		Expect(sizes[1]).To(Equal(sizes[0]))
+		return sizes[0]
+	}
+
+	DescribeTable("Should give a converted channel with no samples the size of the "+
+		"files that can hold some", func(
+		ctx SpecContext,
+		old oldlayout.Key,
+		size telem.Size,
+	) {
+		mem := xfs.NewMem()
+		old.Channel = index
+		Expect(oldlayout.Write(mem, old)).To(Succeed())
+		Expect(sizeAfter(ctx, mem)).To(Equal(size))
+	},
+		Entry("when no writer opened it", oldlayout.Key{}, telem.Size(0)),
+		Entry("when a writer opened it and wrote nothing",
+			oldlayout.Key{Counter: 1, Files: map[uint16][]byte{1: {}}},
+			telem.Size(0)),
+		Entry("when no pointer names the bytes of its data file",
+			oldlayout.Key{Counter: 1, Files: map[uint16][]byte{1: make([]byte, 16)}},
+			telem.Size(16)),
+		Entry("when its index file is cut inside its one pointer",
+			oldlayout.Key{
+				Counter:   1,
+				Files:     map[uint16][]byte{1: make([]byte, 16)},
+				Leftovers: map[string][]byte{"index.domain": make([]byte, 5)},
+			},
+			telem.Size(21)),
+		Entry("when only the cut index file has bytes",
+			oldlayout.Key{
+				Counter:   1,
+				Files:     map[uint16][]byte{1: {}},
+				Leftovers: map[string][]byte{"index.domain": make([]byte, 5)},
+			},
+			telem.Size(5)),
+		Entry("when an old compaction left a file",
+			oldlayout.Key{Leftovers: map[string][]byte{"1.domain_temp": {1, 2, 3}}},
+			telem.Size(3)),
+		Entry("when its meta.json is damaged",
+			oldlayout.Key{Leftovers: map[string][]byte{"meta.json": {'{'}}},
+			telem.Size(1)),
+		Entry("when its directory holds one unknown byte",
+			oldlayout.Key{Leftovers: map[string][]byte{"unknown": {1}}},
+			telem.Size(1)),
+	)
+
+	It("Should count the bytes of a data file whose index file is missing",
+		func(ctx SpecContext) {
+			mem := xfs.NewMem()
+			Expect(oldlayout.Write(mem, oldlayout.Key{
+				Channel: index,
+				Counter: 1,
+				Files:   map[uint16][]byte{1: make([]byte, 16)},
+			})).To(Succeed())
+			Expect(mem.Remove("1/index.domain")).To(Succeed())
+			Expect(sizeAfter(ctx, mem)).To(Equal(telem.Size(16)))
+		})
+
+	DescribeTable("Should give a converted channel with an unread old file a size "+
+		"above zero", func(ctx SpecContext, ch oldlayout.Channel, unread string) {
+		mem := xfs.NewMem()
+		stamps := telem.NewSeriesSecondsTSV(1, 2, 3)
+		Expect(oldlayout.Write(mem, oldlayout.Key{
+			Channel: ch,
+			Counter: 1,
+			Pointers: []oldlayout.Pointer{{
+				TimeRange: telem.SecondTS.Range(3*telem.SecondTS + 1),
+				File:      1,
+				Size:      uint32(len(stamps.Data)),
+			}},
+			Files: map[uint16][]byte{1: stamps.Data},
+		})).To(Succeed())
+		size := sizeAfter(ctx, unsteadyFS{FS: mem, name: "1/" + unread})
+		Expect(size).To(BeNumerically(">=", len(stamps.Data)))
+	},
+		Entry("when it is the index file of an index", index, "index.domain"),
+		Entry("when it is the data file of an index", index, "1.domain"),
+	)
+
 	It("Should return ErrDBClosed once the DB is closed", func(ctx SpecContext) {
 		db := openDBOnFS(ctx, xfs.NewMem())
 		Expect(db.Close(ctx)).To(Succeed())
