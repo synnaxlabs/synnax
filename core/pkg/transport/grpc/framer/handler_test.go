@@ -334,7 +334,6 @@ var _ = Describe("gRPC Framer Transport", func() {
 					Command: int32(framer.WriterCommandOpen),
 					Config: &grpcframer.WriterConfig{
 						Keys:         keys.Uint32(),
-						AutoIndex:    true,
 						ArrivalTimed: true,
 						TimeOf:       7,
 						TimeGroups: []*grpcframer.TimeGroup{
@@ -346,7 +345,6 @@ var _ = Describe("gRPC Framer Transport", func() {
 			)
 			var open framer.WriterRequest
 			Eventually(requests).Should(Receive(&open))
-			Expect(open.Config.AutoIndex).To(BeTrue())
 			Expect(open.Config.ArrivalTimed).To(BeTrue())
 			Expect(open.Config.TimeOf).To(Equal(channel.Key(7)))
 			Expect(open.Config.TimeGroups).To(Equal(

@@ -1158,10 +1158,7 @@ var _ = Describe("Writers timed by a source", func() {
 		)),
 		Entry("with an index channel in its keys", func() cesium.Group {
 			return cesium.Group{TimeOf: src, Keys: []cesium.ChannelKey{idx}}
-		}, SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("writes no index channel")),
-		)),
+		}, matchTimesAnother("groups.0.keys")),
 	)
 
 	DescribeTable("Should refuse an open with a group whose source is on the clock of "+

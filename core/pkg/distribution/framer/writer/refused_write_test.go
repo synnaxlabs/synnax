@@ -17,10 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
-	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -53,7 +50,7 @@ func (f *resumeHoldFS) Open(name string, flag int) (xfs.File, error) {
 	return f.FS.Open(name, flag)
 }
 
-// waitsToLock reports whether a call of fn waits for the write lock of a clock.
+// waitsToLock reports whether a call of fn waits for the write lock of a group.
 func waitsToLock(fn string) func() bool {
 	return func() bool {
 		stacks := make([]byte, 1<<20)
@@ -71,39 +68,25 @@ func waitsToLock(fn string) func() bool {
 var _ = Describe("A write that a session refuses while it gives up its keys", func() {
 	var (
 		db                      *testDB
-		idx, d1, d2, idx2, d3   cesium.ChannelKey
 		atFirst, atFree         *hold
 		first, free, all, other channel.Keys
 	)
 	BeforeEach(func(ctx SpecContext) {
-		idx, d1, d2 = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
-		idx2, d3 = GenerateChannelKey(), GenerateChannelKey()
 		newHold := func() *hold {
 			return &hold{entered: make(chan struct{}), release: make(chan struct{})}
 		}
 		atFirst, atFree = newHold(), newHold()
 		DeferCleanup(atFirst.free)
 		DeferCleanup(atFree.free)
-		db = openTestDB(ctx, &resumeHoldFS{FS: xfs.NewMem(), holds: map[string]*hold{
-			strconv.Itoa(int(d1)): atFirst,
-			strconv.Itoa(int(d2)): atFree,
-		}})
-		Expect(db.CreateChannel(
-			ctx,
-			cesiumtestutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesiumtestutil.Channel{Key: d1, Index: idx, DataType: telem.Int64T},
-			cesiumtestutil.Channel{Key: d2, Index: idx, DataType: telem.Int64T},
-			cesiumtestutil.Channel{
-				Key:      idx2,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesiumtestutil.Channel{Key: d3, Index: idx2, DataType: telem.Int64T},
-		)).To(Succeed())
-		first = channel.Keys{channel.Key(idx), channel.Key(d1)}
+		holds := make(map[string]*hold)
+		db = openTestDB(ctx, &resumeHoldFS{FS: xfs.NewMem(), holds: holds})
+		d1, d2 := db.createStored(ctx, telem.Int64T), db.createStored(ctx, telem.Int64T)
+		holds[strconv.Itoa(int(d1))] = atFirst
+		holds[strconv.Itoa(int(d2))] = atFree
+		first = channel.Keys{channel.Key(d1)}
 		free = channel.Keys{channel.Key(d2)}
-		all = channel.Keys{channel.Key(idx), channel.Key(d1), channel.Key(d2)}
-		other = channel.Keys{channel.Key(idx2), channel.Key(d3)}
+		all = channel.Keys{channel.Key(d1), channel.Key(d2)}
+		other = channel.Keys{channel.Key(db.createStored(ctx, telem.Int64T))}
 	})
 	open := func(
 		ctx SpecContext,
@@ -119,22 +102,9 @@ var _ = Describe("A write that a session refuses while it gives up its keys", fu
 			Authorities:    []control.Authority{auth},
 		})
 	}
-	// write writes the stamps to each index of keys, and 1 to each data channel.
-	write := func(w *writer.Writer, keys channel.Keys, stamps ...telem.TimeStamp) bool {
+	write := func(w *writer.Writer, keys channel.Keys, seconds ...telem.TimeStamp) bool {
 		GinkgoHelper()
-		series := make([]telem.Series, len(keys))
-		for i, k := range keys {
-			if k == channel.Key(idx) || k == channel.Key(idx2) {
-				series[i] = telem.NewSeriesSecondsTSV(stamps...)
-				continue
-			}
-			ones := make([]int64, len(stamps))
-			for j := range ones {
-				ones[j] = 1
-			}
-			series[i] = telem.NewSeries(ones)
-		}
-		return MustSucceed(w.Write(frame.NewMulti(keys, series)))
+		return MustSucceed(w.Write(clockedFrame(w, keys, seconds...)))
 	}
 	// openHeld stores samples, and returns a writer of first at authority 1 and one of
 	// all at authority 2 that claims nothing. No writer claims d2, and its segment is
@@ -151,7 +121,7 @@ var _ = Describe("A write that a session refuses while it gives up its keys", fu
 		return holder, w
 	}
 	// startWrite starts a write of w, and returns once storage refused the keys of
-	// first and the write still holds the clock.
+	// first and the write still holds the lock of the group.
 	startWrite := func(w *writer.Writer) <-chan bool {
 		GinkgoHelper()
 		done := make(chan bool, 1)
@@ -166,9 +136,10 @@ var _ = Describe("A write that a session refuses while it gives up its keys", fu
 	}
 	expectStored := func(ctx SpecContext) {
 		GinkgoHelper()
-		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx, d1, d2))
-		for _, k := range []cesium.ChannelKey{idx, d1, d2} {
-			Expect(fr.Get(k).Len()).To(Equal(int64(5)))
+		for _, k := range all {
+			Expect(db.values(ctx, telem.TimeRangeMax, uint32(k))).
+				To(Equal([]int64{10, 11, 12, 13, 14}))
+			Expect(db.stamps(ctx, uint32(k))).To(HaveLen(5))
 		}
 	}
 

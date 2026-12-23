@@ -21,7 +21,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	cesiumtestutil "github.com/synnaxlabs/cesium/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -57,13 +56,8 @@ var _ = Describe("Background sync", func() {
 		"interval passes", func(ctx SpecContext) {
 		fsys := MustSucceed(fault.New(fault.Config{}))
 		db := openTestDB(ctx, fsys, cesium.WithFileSizeCap(64))
-		idx, data := GenerateChannelKey(), GenerateChannelKey()
-		Expect(db.CreateChannel(
-			ctx,
-			cesiumtestutil.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
-			cesiumtestutil.Channel{Key: data, Index: idx, DataType: telem.Int64T},
-		)).To(Succeed())
-		keys := channel.Keys{channel.Key(idx), channel.Key(data)}
+		data := db.createStored(ctx, telem.Int64T)
+		keys := channel.Keys{channel.Key(data)}
 		w := DeferClose(MustSucceed(db.svc.Open(ctx, writer.Config{
 			ControlSubject:           control.Subject{Key: "auto", Name: "auto"},
 			Keys:                     keys,
@@ -72,10 +66,13 @@ var _ = Describe("Background sync", func() {
 			EnableAutoCommit:         new(true),
 			AutoIndexPersistInterval: telem.Hour,
 		})))
-		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
-			telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16, 17, 18, 19),
-			telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6, 7, 8, 9, 10),
-		}))).To(BeTrue())
+		Expect(w.Write(frame.NewMulti(
+			channel.Keys{w.Clocks[keys[0]], keys[0]},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16, 17, 18, 19),
+				telem.NewSeriesV[int64](1, 2, 3, 4, 5, 6, 7, 8, 9, 10),
+			},
+		))).To(BeTrue())
 		// The session syncs at most once an hour, so only the wake of SyncDue makes
 		// the sealed segment durable.
 		stored := func(ctx context.Context) int64 {
@@ -93,8 +90,8 @@ var _ = Describe("Background sync", func() {
 		fsys := MustSucceed(fault.New(fault.Config{}))
 		now := timetestutil.NewClock(time.Now())
 		db := openEndGateDB(ctx, fsys, now)
-		idx, data := db.createIndexed(ctx, telem.Int64T)
-		keys := channel.Keys{channel.Key(idx), channel.Key(data)}
+		data := db.createStored(ctx, telem.Int64T)
+		keys := channel.Keys{channel.Key(data)}
 		w := DeferClose(MustSucceed(db.svc.Open(ctx, writer.Config{
 			ControlSubject:           control.Subject{Key: "idle", Name: "idle"},
 			Keys:                     keys,
@@ -104,9 +101,7 @@ var _ = Describe("Background sync", func() {
 			AutoIndexPersistInterval: telem.Second,
 			Sync:                     new(true),
 		})))
-		stamps, values := endGateSeconds(10, 3)
-		Expect(w.Write(frame.NewMulti(keys, []telem.Series{stamps, values}))).
-			To(BeTrue())
+		Expect(w.Write(endGateFrame(w, keys[0], 10))).To(BeTrue())
 		stored := func(ctx context.Context) int64 {
 			GinkgoHelper()
 			image := MustSucceed(fsys.Crash(fault.CrashConfig{}))
@@ -124,8 +119,8 @@ var _ = Describe("Background sync", func() {
 		"persist interval passes", func(ctx SpecContext) {
 		now := timetestutil.NewClock(time.Now())
 		db := openEndGateDB(ctx, MustSucceed(fault.New(fault.Config{})), now)
-		idx, data := db.createIndexed(ctx, telem.Int64T)
-		keys := channel.Keys{channel.Key(idx), channel.Key(data)}
+		data := db.createStored(ctx, telem.Int64T)
+		keys := channel.Keys{channel.Key(data)}
 		w := MustSucceed(db.svc.Open(ctx, writer.Config{
 			ControlSubject:           control.Subject{Key: "closed", Name: "closed"},
 			Keys:                     keys,
@@ -135,9 +130,7 @@ var _ = Describe("Background sync", func() {
 			AutoIndexPersistInterval: telem.Second,
 			Sync:                     new(true),
 		}))
-		stamps, values := endGateSeconds(10, 3)
-		Expect(w.Write(frame.NewMulti(keys, []telem.Series{stamps, values}))).
-			To(BeTrue())
+		Expect(w.Write(endGateFrame(w, keys[0], 10))).To(BeTrue())
 		Expect(now.Pending()).To(Equal(1))
 		Expect(w.Close()).To(Succeed())
 		Expect(now.Pending()).To(BeZero())
@@ -148,8 +141,8 @@ var _ = Describe("Background sync", func() {
 		fs, hold := xfs.NewMem(), newSyncHold()
 		now := timetestutil.NewClock(time.Now())
 		db := openEndGateDB(ctx, syncHoldFS{FS: fs, hold: hold}, now)
-		idx, data := db.createIndexed(ctx, telem.Int64T)
-		keys := channel.Keys{channel.Key(idx), channel.Key(data)}
+		data := db.createStored(ctx, telem.Int64T)
+		keys := channel.Keys{channel.Key(data)}
 		w := MustSucceed(db.svc.Open(ctx, writer.Config{
 			ControlSubject:           control.Subject{Key: "relay", Name: "relay"},
 			Keys:                     keys,
@@ -164,12 +157,9 @@ var _ = Describe("Background sync", func() {
 		DeferCleanup(hold.free)
 		write := func(first int) {
 			GinkgoHelper()
-			stamps, values := endGateSeconds(first, 3)
+			fr := endGateFrame(w, keys[0], first)
 			Expect(endGateWithin("the write", func() error {
-				authorized, err := w.Write(frame.NewMulti(
-					keys,
-					[]telem.Series{stamps, values},
-				))
+				authorized, err := w.Write(fr)
 				return endGateCall("the write", authorized, err)
 			})).To(Succeed())
 			Eventually(ctx, db.writes.Outlet()).Should(Receive())
@@ -189,14 +179,14 @@ var _ = Describe("Background sync", func() {
 		fsys := &segmentSyncFaultFS{FS: xfs.NewMem(), failing: &atomic.Bool{}}
 		now := timetestutil.NewClock(time.Now())
 		db := openEndGateDB(ctx, fsys, now)
-		idx, data := db.createIndexed(ctx, telem.Int64T)
-		keys := channel.Keys{channel.Key(idx), channel.Key(data)}
+		data := db.createStored(ctx, telem.Int64T)
+		keys := channel.Keys{channel.Key(data)}
 		// The persist interval has not passed, so no sync covers the holder's samples
 		// before the taker takes the clock.
 		holder := db.openSyncing(ctx, "holder", 100, true, keys)
-		Expect(holder.Write(endGateFrame(keys, 10))).To(BeTrue())
+		Expect(holder.Write(endGateFrame(holder, keys[0], 10))).To(BeTrue())
 		taker := db.openSyncing(ctx, "taker", 200, false, keys)
-		Expect(taker.Write(endGateFrame(keys, 13))).To(BeTrue())
+		Expect(taker.Write(endGateFrame(taker, keys[0], 13))).To(BeTrue())
 		fsys.failing.Store(true)
 		Expect(taker.Commit()).Error().To(MatchError(errSegmentSyncFault))
 		fsys.failing.Store(false)
@@ -208,7 +198,7 @@ var _ = Describe("Background sync", func() {
 		// Each write of the holder wakes its background sync, which finds the loss.
 		next := 16
 		Eventually(ctx, func() error {
-			_, err := holder.Write(endGateFrame(keys, next))
+			_, err := holder.Write(endGateFrame(holder, keys[0], next))
 			next += 3
 			return err
 		}).Should(lost)
@@ -238,46 +228,40 @@ var _ = Describe("Background sync", func() {
 			}
 			now := timetestutil.NewClock(time.Now())
 			db := openEndGateDB(ctx, fsys, now)
-			idx, data := db.createIndexed(ctx, telem.Int64T)
-			otherIdx, otherData := db.createIndexed(ctx, telem.Int64T)
+			data := db.createStored(ctx, telem.Int64T)
+			other := db.createStored(ctx, telem.Int64T)
+			keys := channel.Keys{channel.Key(data)}
+			others := channel.Keys{channel.Key(other)}
+			holder := db.openSyncing(ctx, "holder", 100, true, keys, others)
 			// A sync of the holder syncs its clocks in rising order, so a write of the
 			// other clock while the sync of the clock holds waits for the next sync.
-			if otherIdx > idx {
-				idx, data, otherIdx, otherData = otherIdx, otherData, idx, data
+			if holder.Clocks[others[0]] < holder.Clocks[keys[0]] {
+				keys, others = others, keys
 			}
-			first.dir = strconv.FormatUint(uint64(idx), 10)
+			first.dir = strconv.FormatUint(uint64(holder.Clocks[keys[0]]), 10)
 			refused.dir = first.dir
-			next.dir = strconv.FormatUint(uint64(otherIdx), 10)
+			next.dir = strconv.FormatUint(uint64(holder.Clocks[others[0]]), 10)
 			last.dir = next.dir
 			first.armed.Store(true)
 			next.armed.Store(true)
-			keys := channel.Keys{channel.Key(idx), channel.Key(data)}
-			others := channel.Keys{channel.Key(otherIdx), channel.Key(otherData)}
-			holder := db.openSyncing(
-				ctx,
-				"holder",
-				100,
-				true,
-				slices.Concat(keys, others),
-			)
-			Expect(holder.Write(endGateFrame(keys, 10))).To(BeTrue())
-			Expect(holder.Write(endGateFrame(keys, 13))).To(BeTrue())
+			Expect(holder.Write(endGateFrame(holder, keys[0], 10))).To(BeTrue())
+			Expect(holder.Write(endGateFrame(holder, keys[0], 13))).To(BeTrue())
 			// The persist interval passes after both writes, so one wake syncs them.
 			now.Advance(2 * time.Second)
 			Eventually(ctx, first.held).Should(BeClosed())
 			first.free()
 			now.Advance(2 * time.Second)
-			Expect(holder.Write(endGateFrame(others, 10))).To(BeTrue())
+			Expect(holder.Write(endGateFrame(holder, others[0], 10))).To(BeTrue())
 			// The sync of the clock ended before the taker takes the clock.
 			Eventually(ctx, next.held).Should(BeClosed())
 			taker := db.openSyncing(ctx, "taker", 200, false, keys)
-			Expect(taker.Write(endGateFrame(keys, 16))).To(BeTrue())
+			Expect(taker.Write(endGateFrame(taker, keys[0], 16))).To(BeTrue())
 			refused.armed.Store(true)
 			Expect(taker.Commit()).Error().To(MatchError(errSegmentSyncFault))
 			last.armed.Store(true)
 			next.free()
 			now.Advance(2 * time.Second)
-			Expect(holder.Write(endGateFrame(others, 13))).To(BeTrue())
+			Expect(holder.Write(endGateFrame(holder, others[0], 13))).To(BeTrue())
 			// The sync that held through the handoff ended, so its error waits for the
 			// next call of the holder.
 			Eventually(ctx, last.held).Should(BeClosed())
@@ -297,21 +281,21 @@ var _ = Describe("Background sync", func() {
 		}
 		now := timetestutil.NewClock(time.Now())
 		db := openEndGateDB(ctx, fsys, now)
-		idx, data := db.createIndexed(ctx, telem.Int64T)
-		otherIdx, otherData := db.createIndexed(ctx, telem.Int64T)
-		hold.dir = strconv.FormatUint(uint64(otherIdx), 10)
-		keys := channel.Keys{channel.Key(idx), channel.Key(data)}
-		others := channel.Keys{channel.Key(otherIdx), channel.Key(otherData)}
-		holder := db.openSyncing(ctx, "holder", 100, true, slices.Concat(keys, others))
-		Expect(holder.Write(endGateFrame(keys, 10))).To(BeTrue())
+		data := db.createStored(ctx, telem.Int64T)
+		other := db.createStored(ctx, telem.Int64T)
+		keys := channel.Keys{channel.Key(data)}
+		others := channel.Keys{channel.Key(other)}
+		holder := db.openSyncing(ctx, "holder", 100, true, keys, others)
+		hold.dir = strconv.FormatUint(uint64(holder.Clocks[others[0]]), 10)
+		Expect(holder.Write(endGateFrame(holder, keys[0], 10))).To(BeTrue())
 		taker := db.openSyncing(ctx, "taker", 200, false, keys)
-		Expect(taker.Write(endGateFrame(keys, 13))).To(BeTrue())
+		Expect(taker.Write(endGateFrame(taker, keys[0], 13))).To(BeTrue())
 		fsys.failing.Store(true)
 		Expect(taker.Commit()).Error().To(MatchError(errSegmentSyncFault))
 		fsys.failing.Store(false)
 		// The write comes before the persist interval ends, so only the idle sync
 		// timer wakes the background sync, and no write races it.
-		Expect(holder.Write(endGateFrame(others, 10))).To(BeTrue())
+		Expect(holder.Write(endGateFrame(holder, others[0], 10))).To(BeTrue())
 		hold.armed.Store(true)
 		now.Advance(2 * time.Second)
 		Eventually(ctx, hold.held).Should(BeClosed())
@@ -331,19 +315,20 @@ var _ = Describe("Background sync", func() {
 	})
 })
 
-// openSyncing opens a writer for key on chs from 10 seconds at authority. The writer
+// openSyncing opens a writer for key on groups from 10 seconds at authority. The writer
 // syncs each commit and persists its auto-index each second.
 func (db *testDB) openSyncing(
 	ctx context.Context,
 	key string,
 	authority control.Authority,
 	auto bool,
-	chs channel.Keys,
+	groups ...channel.Keys,
 ) *writer.Writer {
 	GinkgoHelper()
 	return MustSucceed(db.svc.Open(ctx, writer.Config{
 		ControlSubject:           control.Subject{Key: key, Name: key},
-		Keys:                     chs,
+		Keys:                     slices.Concat(groups...),
+		TimeGroups:               groups,
 		Start:                    10 * telem.SecondTS,
 		Mode:                     writer.ModePersistStream,
 		Authorities:              []control.Authority{authority},
@@ -353,8 +338,11 @@ func (db *testDB) openSyncing(
 	}))
 }
 
-// endGateFrame returns a frame of three samples on chs from the second first.
-func endGateFrame(chs channel.Keys, first int) frame.Frame {
+// endGateFrame returns a frame of w with three samples of key from the second first.
+func endGateFrame(w *writer.Writer, key channel.Key, first int) frame.Frame {
 	stamps, values := endGateSeconds(first, 3)
-	return frame.NewMulti(chs, []telem.Series{stamps, values})
+	return frame.NewMulti(
+		channel.Keys{w.Clocks[key], key},
+		[]telem.Series{stamps, values},
+	)
 }

@@ -186,8 +186,8 @@ func BenchmarkStreamUntimedKeyChange(b *testing.B) {
 	}
 }
 
-// BenchmarkWriterOpen measures the open and close of a writer that auto indexes data
-// channels of one index.
+// BenchmarkWriterOpen measures the open and close of a writer that stamps its channels
+// on arrival.
 func BenchmarkWriterOpen(b *testing.B) {
 	layer, db := openServiceLayer(b)
 	api := openAPI(b, layer, db)
@@ -201,7 +201,7 @@ func BenchmarkWriterOpen(b *testing.B) {
 					ControlSubject: control.Subject{Name: "bench"},
 					Keys:           keys,
 					Start:          telem.SecondTS,
-					AutoIndex:      true,
+					ArrivalTimed:   true,
 				},
 			}
 			b.ReportAllocs()

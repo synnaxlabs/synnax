@@ -14,7 +14,6 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/x/errors"
@@ -36,7 +35,7 @@ type leasedChannels struct {
 // are channels, and the channels of leased. gated holds both, in the order of
 // the writer, which is the order the session opens their gates in. The session
 // releases the hold of leased when it closes, but not when newStorage fails. It also
-// returns the clock that storage picked for each channel with no index channel.
+// returns the clock that storage picked for each channel.
 func (s *Service) newStorage(
 	ctx context.Context,
 	cfg Config,
@@ -44,18 +43,12 @@ func (s *Service) newStorage(
 	channels []channel.Channel,
 	leased leasedChannels,
 ) (StreamWriter, PickedClocks, error) {
-	indexes := channel.StampedIndexes(channels)
-	if *cfg.AutoIndex || cfg.arrivalTimed() {
-		cfg = withIndexes(cfg, indexes)
-		gated = withIndexes(gated, indexes)
-	}
 	releaseStored, err := s.claims.hold(ctx, cfg.Keys)
 	if err != nil {
 		return nil, nil, err
 	}
 	// The hold waits out a delete claim, so the channels are read again once held: a
-	// channel that a delete removed fails as not found. The session also gates the
-	// indexes that withIndexes adds.
+	// channel that a delete removed fails as not found.
 	channels, err = s.storedRecords(ctx, cfg.Keys)
 	if err != nil {
 		releaseStored()
@@ -71,7 +64,7 @@ func (s *Service) newStorage(
 		}
 		source = &sources[0]
 	}
-	ws, err := s.clockWriters(ctx, cfg, channels, source)
+	ws, err := s.clockWriters(cfg, channels, source)
 	if err != nil {
 		releaseStored()
 		return nil, nil, err
@@ -101,7 +94,7 @@ func (s *Service) newStorage(
 	if cfg.Mode != ModeStreamOnly {
 		s.controls.storeUnindexed(ws, shared)
 	}
-	autoIndex := newIndexStamper(cfg, indexes, picked)
+	stamper := newTimeStamper(cfg, picked)
 	unlock := lockEntries(ws)
 	g, transfers, err := s.controls.openGates(
 		gated,
@@ -124,7 +117,7 @@ func (s *Service) newStorage(
 		ws,
 		shared,
 		cfg,
-		autoIndex,
+		stamper,
 		g,
 		leased,
 		releaseStored,
@@ -142,10 +135,10 @@ func join(ws []*clockWriter) {
 	}
 }
 
-// clockWriters returns the handle of the session of cfg on each clock of channels,
-// which are the stored channels of cfg, in rising order of the key of their entries:
-// the clock, or for a group with no index the first channel of the group. A write calls
-// the clocks in that order, so all writes wait for their clocks in one order. A handle
+// clockWriters returns the handle of the session of cfg on each group of channels,
+// which are the stored channels of cfg, in rising order of the key of their entries,
+// the first channel of the group. A write calls the groups in that order, so all writes
+// wait for their clocks in one order. A handle
 // whose session holds gates follows the entry of its clock, so that a call of the
 // session reads control of the clock's channels at one state. A session that persists
 // and streams writes every clock through one shared writer, which openShared opens.
@@ -153,77 +146,47 @@ func join(ws []*clockWriter) {
 // that only persists takes the entry of its clock for syncs alone, and its own writer
 // of the clock joins the entry's own. source is the time_of source of cfg, or nil.
 func (s *Service) clockWriters(
-	ctx context.Context,
 	cfg Config,
 	channels []channel.Channel,
 	source *channel.Channel,
 ) ([]*clockWriter, error) {
 	var (
-		clocks    []cesium.ChannelKey
-		unwritten []cesium.ChannelKey
-		keys      = make(map[cesium.ChannelKey][]cesium.ChannelKey, 1)
-		byKey     = make(map[cesium.ChannelKey]channel.Channel, len(channels))
-		ws        = make([]*clockWriter, 0, 1)
-		sharing   = cfg.Mode == ModePersistStream
-		gated     = cfg.Mode != ModePersistOnly
+		firsts  []cesium.ChannelKey
+		keys    = make(map[cesium.ChannelKey][]cesium.ChannelKey, 1)
+		byKey   = make(map[cesium.ChannelKey]channel.Channel, len(channels))
+		ws      = make([]*clockWriter, 0, 1)
+		sharing = cfg.Mode == ModePersistStream
+		gated   = cfg.Mode != ModePersistOnly
 	)
-	groupOf := unindexedGroups(cfg.TimeGroups, channels)
+	groupOf := groupsOf(cfg.TimeGroups, channels)
 	for _, ch := range channels {
-		clock, key := cesium.ChannelKey(clockOf(ch)), cesium.ChannelKey(ch.Key())
-		if first, ok := groupOf[ch.Key()]; ok {
-			clock = cesium.ChannelKey(first)
+		first, key := cesium.ChannelKey(groupOf[ch.Key()]), cesium.ChannelKey(ch.Key())
+		if _, ok := keys[first]; !ok {
+			firsts = append(firsts, first)
 		}
-		if _, ok := keys[clock]; !ok {
-			clocks = append(clocks, clock)
-		}
-		keys[clock] = append(keys[clock], key)
+		keys[first] = append(keys[first], key)
 		byKey[key] = ch
 	}
-	slices.Sort(clocks)
-	for _, clock := range clocks {
-		if _, ok := byKey[clock]; !ok {
-			unwritten = append(unwritten, clock)
-		}
-	}
-	if len(unwritten) > 0 {
-		indexes, err := s.storedRecords(ctx, channel.KeysFromUint32(unwritten))
-		if err != nil {
-			return nil, err
-		}
-		for _, ch := range indexes {
-			byKey[cesium.ChannelKey(ch.Key())] = ch
-		}
-	}
-	for _, clock := range clocks {
-		// The handle of a group with no index has no clock until storage picks one at
-		// the open, so its entry is keyed by its first data channel.
-		unindexed := isUnindexed(byKey[clock])
+	slices.Sort(firsts)
+	for _, first := range firsts {
+		// The handle has no clock until storage picks one at the open.
 		c := &clockWriter{
-			clock: lo.Ternary(unindexed, 0, clock),
 			member: &clockMember{
 				subject: cfg.ControlSubject,
-				keys:    keys[clock],
+				keys:    keys[first],
 				end:     cfg.Start,
 			},
 		}
-		c.types = typesOf(c.clock, keys[clock], byKey)
-		entry, err := s.controls.clockEntry(byKey[clock])
+		c.types = typesOf(keys[first], byKey)
+		entry, err := s.controls.clockEntry(byKey[first])
 		if err != nil {
 			s.controls.releaseClocks(ws)
 			return nil, err
 		}
 		c.entry = entry
-		if entry.unindexed {
-			c.unindexed = &unindexedGroup{entry: entry, source: source}
-			s.controls.joinUnindexed(c.unindexed, c.member.keys)
-		}
-		if !unindexed && !slices.Contains(keys[clock], clock) {
-			index := byKey[clock]
-			c.deferred = &index
-		}
-		if !gated {
-			c.synced = !unindexed && slices.Contains(keys[clock], clock)
-		} else {
+		c.unindexed = &unindexedGroup{entry: entry, source: source}
+		s.controls.joinUnindexed(c.unindexed, c.member.keys)
+		if gated {
 			c.shares = sharing
 			c.lacked = make([]cesium.ChannelKey, 0, len(c.member.keys))
 			c.skipLacked = c.lackedAtRead
@@ -233,22 +196,14 @@ func (s *Service) clockWriters(
 	return ws, nil
 }
 
-// typesOf returns the data type of clock and of each of keys, the keys of clock that a
-// session writes, from their records in byKey. A clock that byKey lacks holds
-// timestamps, as every clock does.
+// typesOf returns the data type of each of keys, from their records in byKey.
 func typesOf(
-	clock cesium.ChannelKey,
 	keys []cesium.ChannelKey,
 	byKey map[cesium.ChannelKey]channel.Channel,
 ) map[cesium.ChannelKey]telem.DataType {
-	types := make(map[cesium.ChannelKey]telem.DataType, len(keys)+1)
+	types := make(map[cesium.ChannelKey]telem.DataType, len(keys))
 	for _, k := range keys {
 		types[k] = byKey[k].DataType
-	}
-	if ch, ok := byKey[clock]; ok {
-		types[clock] = ch.DataType
-	} else if clock != 0 {
-		types[clock] = telem.TimestampT
 	}
 	return types
 }
@@ -260,7 +215,7 @@ func (s *Service) storedRecords(
 	ctx context.Context,
 	keys channel.Keys,
 ) ([]channel.Channel, error) {
-	stored, virtual, _, err := s.resolve(ctx, keys)
+	stored, virtual, err := s.resolve(ctx, keys)
 	if err != nil {
 		return nil, err
 	}
@@ -270,21 +225,14 @@ func (s *Service) storedRecords(
 	return stored, nil
 }
 
-// isUnindexed reports whether ch is a stored data channel with no index channel, whose
-// clock storage picks.
-func isUnindexed(ch channel.Channel) bool {
-	return !ch.Virtual && !ch.IsIndex && ch.Index() == 0
-}
-
-// unindexedGroups maps each stored data channel of channels with no index channel to
-// the first such channel of its group. Each time group of groups is one group, and with
-// no time groups all such channels form one group.
-func unindexedGroups(
+// groupsOf maps each of channels to the first channel of its group. Each time group of
+// groups is one group, and with no time groups all channels form one group.
+func groupsOf(
 	groups []channel.Keys,
 	channels []channel.Channel,
 ) map[channel.Key]channel.Key {
 	var (
-		groupOf = make(map[channel.Key]channel.Key)
+		groupOf = make(map[channel.Key]channel.Key, len(channels))
 		at      = make(map[channel.Key]int)
 		first   = make(map[int]channel.Key)
 	)
@@ -294,9 +242,6 @@ func unindexedGroups(
 		}
 	}
 	for _, ch := range channels {
-		if !isUnindexed(ch) {
-			continue
-		}
 		key := ch.Key()
 		pos, ok := at[key]
 		if !ok {
@@ -351,28 +296,16 @@ func pickedClocks(ws []*clockWriter, shared *cesium.Writer) (PickedClocks, error
 	return picked, nil
 }
 
-// clockOf returns the key of the clock that times ch: its own key for an index, and its
-// index for a data channel.
-func clockOf(ch channel.Channel) channel.Key {
-	if ch.IsIndex {
-		return ch.Key()
-	}
-	return ch.Index()
-}
-
 // storageGroup returns the storage group of c, a handle of the session of cfg that has
-// no writer yet. A group with no index is adaptive when cfg has no time groups and no
-// source, so a frame can hold some of its channels.
+// no writer yet. A group is adaptive when cfg has no time groups and no source, so a
+// frame can hold some of its channels.
 func (cs *controls) storageGroup(cfg Config, c *clockWriter) cesium.Group {
-	g := cesium.Group{Index: c.clock, Keys: c.member.keys}
-	if cfg.TimeOf != 0 {
-		g.Index, g.TimeOf = 0, uint32(cfg.TimeOf)
-	} else {
-		g.Adaptive = c.clock == 0 && len(cfg.TimeGroups) == 0
+	g := cesium.Group{
+		Keys:     c.member.keys,
+		TimeOf:   uint32(cfg.TimeOf),
+		Adaptive: cfg.TimeOf == 0 && len(cfg.TimeGroups) == 0,
 	}
-	if c.deferred != nil {
-		g.SyncClock = c.entry.syncClock
-	} else if c.unindexed != nil && c.unindexed.source != nil {
+	if c.unindexed.source != nil {
 		source := *c.unindexed.source
 		g.SyncClock = func(ctx context.Context) error {
 			return cs.syncStamps(ctx, source)
