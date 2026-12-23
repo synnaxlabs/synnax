@@ -132,9 +132,6 @@ func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, erro
 	case CommandSeekGE:
 		s.err = nil
 		return s.iter.SeekGE(ctx, req.Stamp), nil
-	case CommandSeekKeyframe:
-		s.err = nil
-		return s.iter.SeekKeyframe(ctx, req.Stamp), nil
 	case CommandValid:
 		return s.iter.Valid(), nil
 	case CommandError:

@@ -37,12 +37,12 @@ func ImportFactsOf(
 	}
 	for _, key := range keys {
 		if clock, ok := clocks[key]; ok {
-			facts[key] = IndexFact{
-				Key:     key,
-				Name:    clock.Path,
-				Index:   key,
-				IsIndex: true,
+			fact, stays := facts[key]
+			if !stays {
+				fact = IndexFact{Key: key, Name: clock.Path}
 			}
+			fact.Index, fact.IsIndex = key, true
+			facts[key] = fact
 		}
 	}
 	for _, clock := range clocks {

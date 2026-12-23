@@ -41,7 +41,10 @@ func crashImage(fsys *FaultyFS) fs.FS {
 	GinkgoHelper()
 	image, release := fs.NewMem(), make(chan struct{})
 	hold := func() { <-release }
-	fsys.SetOptions(WithBeforeWrite(hold), WithBeforeRemove(hold))
+	fsys.SetOptions(
+		WithBeforeWrite(func(string) { hold() }),
+		WithBeforeRemove(hold),
+	)
 	defer func() {
 		fsys.SetOptions()
 		close(release)

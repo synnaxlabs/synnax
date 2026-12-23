@@ -298,8 +298,7 @@ var _ = Describe("Range alias drop", func() {
 })
 
 var _ = Describe("Metrics upgrade", func() {
-	It("Should keep every metrics channel but the index of the calculated one in the "+
-		"Metrics group", func(ctx SpecContext) {
+	It("Should keep each metric in the Metrics group", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		legacyDB := gorp.Wrap(n.DB.KV(), gorp.WithCodec(msgpack.Codec))
 		prefix := fmt.Sprintf("sy_node_%s_metrics_", n.Identity.HostKey)
@@ -393,7 +392,7 @@ var _ = Describe("Metrics upgrade", func() {
 			Exec(ctx, n.DB)).To(Succeed())
 		names := append(
 			lo.Map(
-				stored,
+				stored[1:],
 				func(ch distchannel.Channel, _ int) string { return ch.Name },
 			),
 			calc.Name,

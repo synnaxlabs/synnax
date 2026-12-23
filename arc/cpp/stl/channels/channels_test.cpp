@@ -1413,6 +1413,30 @@ given_of(const OnUnderTest &source, const ::x::telem::Frame &frame, const bool j
 }
 }
 
+/// @brief it should count the newest series, which stopped waiting because a later time
+/// of its clock came, in the frame that brings its own time beside a new series.
+TEST(WaitTest, CountsTheNewestSeriesThatStoppedWaiting) {
+    for (const auto comes: {false, true}) {
+        SCOPED_TRACE(comes);
+        auto channel_state = state_of(
+            std::vector<Digest>{{.key = WAITS, .data_type = ::x::telem::FLOAT32_T}}
+        );
+        const auto ingest = [&](const std::vector<WaitPart> &parts) {
+            channel_state.ingest(frame_of(parts));
+            const auto most = channel_state.most_added();
+            channel_state.clear_reads(FLUSH_NOW);
+            return most;
+        };
+        EXPECT_EQ(ingest({samples_at(0, {10})}), 1);
+        EXPECT_EQ(ingest({stamps_at(4, {14})}), 0);
+        EXPECT_EQ(channel_state.take_skips().size(), 1);
+        std::vector<WaitPart> parts{samples_at(5, {15}), stamps_at(5, {15})};
+        if (comes) parts.push_back(stamps_at(0, {10}));
+        EXPECT_EQ(ingest(parts), comes ? 2 : 1);
+        EXPECT_EQ(ingest({samples_at(6, {16}), stamps_at(6, {16})}), 1);
+    }
+}
+
 /// @brief it should give each sample that waited for its time once, in the frame that
 /// brings its last one, joined or one series in each cycle.
 TEST(WaitTest, GivesEachSampleThatWaitedForItsTimeOnce) {
@@ -1675,6 +1699,46 @@ TEST(WaitTest, DropsTheOldestSeriesOfAChannelPastItsLimit) {
     const auto times = frame_of({stamps_at(0, stamps)});
     stamps.erase(stamps.begin());
     EXPECT_EQ(given_of(source, times, true), stamps);
+}
+
+/// @brief it should keep the clock of a series when an append goes past its capacity.
+TEST(AppendSeriesTest, KeepsTheClockPastTheCapacity) {
+    const auto append = [](const auto &first, const auto &second) {
+        stl::channels::Series dest;
+        for (const auto &samples: {first, second})
+            stl::channels::append_series(
+                dest,
+                x::mem::make_local_shared<::x::telem::Series>(
+                    clocked(::x::telem::Series(samples), WAITS_CLOCK)
+                )
+            );
+        EXPECT_EQ(dest->size(), first.size() + second.size());
+        return dest->clock;
+    };
+    EXPECT_EQ(
+        append(std::vector<float>{1.0f}, std::vector<float>{2.0f, 3.0f}),
+        WAITS_CLOCK
+    );
+    EXPECT_EQ(
+        append(std::vector<std::string>{"a"}, std::vector<std::string>{"b", "c"}),
+        WAITS_CLOCK
+    );
+}
+
+/// @brief it should take the clock of the samples when the series holds none, as the
+/// write buffer of a channel does in each cycle.
+TEST(AppendSeriesTest, TakesTheClockIntoAnEmptySeries) {
+    stl::channels::Series dest;
+    for (const auto clock: {WAITS_CLOCK, OTHER_CLOCK}) {
+        if (dest != nullptr) dest->detach_buffer();
+        stl::channels::append_series(
+            dest,
+            x::mem::make_local_shared<::x::telem::Series>(
+                clocked(::x::telem::Series(1.0f), clock)
+            )
+        );
+        EXPECT_EQ(dest->clock, clock);
+    }
 }
 
 /// @brief it should hold at most MAX_WAIT_BYTES for all channels, without the newest

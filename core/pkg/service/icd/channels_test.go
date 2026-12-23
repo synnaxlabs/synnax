@@ -129,6 +129,7 @@ var _ = Describe("ReadChannels", Ordered, func() {
 				DataType: telem.TimestampT,
 				Index:    true,
 				IndexKey: removed,
+				Removed:  true,
 			},
 			virtual.Key(): {
 				Name:     virtual.Name,
@@ -138,7 +139,9 @@ var _ = Describe("ReadChannels", Ordered, func() {
 			},
 		}))
 		Expect(channels(ctx, core.DB, keys)).To(HaveLen(1))
-		By("Leaving out the removed channel when none of its channels is asked for")
-		Expect(imported(ctx, core.DB, keys[:1])).To(BeEmpty())
+		By("Returning the removed channel when none of its channels is asked for")
+		Expect(imported(ctx, core.DB, keys[:1])).To(HaveKeyWithValue(
+			removed, HaveField("Removed", BeTrue()),
+		))
 	})
 })

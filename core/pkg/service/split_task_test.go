@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/imex/session"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	opcuav1 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v1"
@@ -35,6 +36,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	svclayer "github.com/synnaxlabs/synnax/pkg/service/testutil/layer"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -112,6 +114,22 @@ func retrieveTasks(
 		Entries(&tasks).
 		Exec(ctx, n.DB)).To(Succeed())
 	return lo.KeyBy(tasks, func(t task.Task) string { return t.Name })
+}
+
+// importFile imports env through tx as the API does, which reads each channel key of a
+// file before the importer does.
+func importFile(
+	ctx context.Context,
+	tx gorp.Tx,
+	l *service.Layer,
+	env imex.Envelope,
+) (resource.ID, error) {
+	imp := session.NewImport(ctx, l.ImEx, l.Channel, tx, nil)
+	write, err := imp.Decode(env, "weather.json")
+	if err = errors.Combine(err, imp.Err()); err != nil {
+		return resource.ID{}, err
+	}
+	return write(ctx, tx, imex.ImportOptions{})
 }
 
 // retrieveWarnings returns the warning statuses of l with message.
@@ -326,7 +344,7 @@ var _ = Describe("Split of a task with two times", func() {
 			))), &env)).To(Succeed())
 			var id resource.ID
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-				id, err = layer.ImEx.Import(ctx, tx, env, imex.ImportOptions{})
+				id, err = importFile(ctx, tx, layer, env)
 				return err
 			})).To(Succeed())
 			tasks := retrieveTasks(ctx, node, layer, "http_read")
@@ -348,8 +366,9 @@ var _ = Describe("Split of a task with two times", func() {
 		Entry("after a second start, with no sample in any channel", 2),
 	)
 
-	It("Should import a request that reads only a removed time with no channel", func(
+	DescribeTable("Should import a request with no channel for a removed time", func(
 		ctx SpecContext,
+		change func(fields []any) []any,
 	) {
 		layer := MustOpenContext(svclayer.Open(ctx, node))
 		cfg := timedReadConfig(chs, false)
@@ -360,14 +379,14 @@ var _ = Describe("Split of a task with two times", func() {
 		Expect(ok).To(BeTrue())
 		fields, ok := wind["fields"].([]any)
 		Expect(ok).To(BeTrue())
-		wind["fields"] = fields[:1]
+		wind["fields"] = change(fields)
 		var env imex.Envelope
 		Expect(json.Unmarshal(MustSucceed(json.Marshal(lo.Assign(
 			map[string]any{"version": 4, "type": "http_read", "name": "Weather"},
 			cfg,
 		))), &env)).To(Succeed())
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := layer.ImEx.Import(ctx, tx, env, imex.ImportOptions{})
+			_, err := importFile(ctx, tx, layer, env)
 			return err
 		})).To(Succeed())
 		tasks := retrieveTasks(ctx, node, layer, "http_read")
@@ -388,7 +407,17 @@ var _ = Describe("Split of a task with two times", func() {
 				})
 			})
 		})).To(Equal([][]channel.Key{{chs[1].Key()}, {0}}))
-	})
+	},
+		Entry("that is its only field", func(fields []any) []any { return fields[:1] }),
+		Entry("whose only field is disabled", func(fields []any) []any {
+			for _, f := range fields[1:] {
+				field, ok := f.(map[string]any)
+				Expect(ok).To(BeTrue())
+				field["disabled"] = true
+			}
+			return fields
+		}),
+	)
 
 	DescribeTable("Should import one OPC UA task with the time of its first node", func(
 		ctx SpecContext,
@@ -412,7 +441,7 @@ var _ = Describe("Split of a task with two times", func() {
 			"channels": entries,
 		})), &env)).To(Succeed())
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := layer.ImEx.Import(ctx, tx, env, imex.ImportOptions{})
+			_, err := importFile(ctx, tx, layer, env)
 			return err
 		})).To(Succeed())
 		tasks := retrieveTasks(ctx, node, layer, "opc_read")

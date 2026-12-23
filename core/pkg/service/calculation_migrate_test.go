@@ -448,9 +448,10 @@ var _ = Describe("Calculation records upgrade", func() {
 				})
 			})
 			l := MustOpenContext(layer.Open(ctx, n))
-			kept := storedChannel(ctx, n, l.Channel, orphan.Key())
-			Expect(kept.Name).To(Equal("doubled_time"))
-			Expect(kept.DataType).To(Equal(telem.TimestampT))
+			// It has no samples and no use, so the upgrade deletes it.
+			Expect(MustSucceed(l.Channel.NewRetrieve().
+				Where(channel.MatchKeys(orphan.Key())).
+				Exists(ctx, n.DB))).To(BeFalse())
 		})
 
 		It("Should keep no index when a channel that is not an index holds its name",

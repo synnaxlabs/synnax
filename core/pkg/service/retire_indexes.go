@@ -27,12 +27,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/retired"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"go.uber.org/zap"
 )
 
 // indexRetirement removes the index channels of v0.62: a time belongs to its data
@@ -79,7 +81,7 @@ var programTables = set.New(
 func (r indexRetirement) migration() gorp.Migration {
 	return migrate.New(
 		"v63_retire_indexes",
-		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			facts, err := channel.IndexFacts(ctx, tx)
 			if err != nil {
 				return err
@@ -96,6 +98,7 @@ func (r indexRetirement) migration() gorp.Migration {
 			}
 			p := retirePass{
 				indexRetirement: r,
+				ins:             ins,
 				tx:              tx,
 				facts:           facts,
 				users:           usersOf(facts),
@@ -104,6 +107,7 @@ func (r indexRetirement) migration() gorp.Migration {
 				gone:            make(map[channel.Key]string),
 				extra:           make(map[channel.Key]channel.Key),
 				owed:            make(map[channel.Key]channel.Key),
+				retired:         make(map[channel.Key]retired.Channel),
 			}
 			if err = p.exec(
 				ctx, channel.RetiringIndexes(facts, stored), stored,
@@ -134,6 +138,7 @@ func usersOf(facts map[channel.Key]channel.IndexFact) map[channel.Key]channel.Ke
 // retirePass is one execution of the migration.
 type retirePass struct {
 	indexRetirement
+	ins   alamos.Instrumentation
 	tx    gorp.Tx
 	facts map[channel.Key]channel.IndexFact
 	users map[channel.Key]channel.Keys
@@ -150,6 +155,8 @@ type retirePass struct {
 	extra map[channel.Key]channel.Key
 	// owed holds the entries of extra whose index has such times in storage.
 	owed map[channel.Key]channel.Key
+	// retired holds each result of retiredChannel, which reads storage.
+	retired map[channel.Key]retired.Channel
 }
 
 func (p *retirePass) exec(
@@ -308,8 +315,8 @@ func (p *retirePass) stay(
 	if len(staying) == 0 {
 		return nil
 	}
-	w := p.channels.NewWriter(p.tx)
-	if err := w.RecordUsers(ctx, staying.Slice()); err != nil {
+	if err := p.channels.NewWriter(p.tx).
+		RecordUsers(ctx, staying.Slice()); err != nil {
 		return err
 	}
 	timed := lo.FilterKeys(p.facts, func(_ channel.Key, f channel.IndexFact) bool {
@@ -318,14 +325,36 @@ func (p *retirePass) stay(
 	if err := channel.ClearIndexFacts(ctx, p.tx, timed); err != nil {
 		return err
 	}
-	empty := maps.Clone(staying)
+	deleted, err := p.deleteEmpty(ctx, staying, stored)
+	if err != nil {
+		return err
+	}
+	staying.Remove(deleted...)
+	for key := range staying {
+		if len(p.users[key]) > 0 {
+			p.stays.Add(key)
+		}
+	}
+	return nil
+}
+
+// deleteEmpty deletes each index of indexes that has no samples, that no record holds,
+// and that no program names, and returns their keys.
+func (p *retirePass) deleteEmpty(
+	ctx context.Context,
+	indexes set.Set[channel.Key],
+	stored []cesium.StoredKey,
+) (channel.Keys, error) {
+	empty := maps.Clone(indexes)
 	for _, s := range stored {
-		empty.Remove(channel.Key(s.Key))
+		if !s.Deleted && s.Size > 0 {
+			empty.Remove(channel.Key(s.Key))
+		}
 	}
 	keys := slices.Sorted(maps.Keys(empty))
 	_, effects, err := p.channels.PlanDelete(ctx, p.tx, keys)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, e := range slices.Concat(
 		effects.Restricts,
@@ -339,25 +368,26 @@ func (p *retirePass) stay(
 		}
 		key, err := keyOf(e)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		empty.Remove(key)
 	}
-	for _, key := range keys {
-		if !empty.Contains(key) {
-			continue
-		}
+	if len(empty) == 0 {
+		return nil, nil
+	}
+	_, named, err := p.programs(ctx, slices.Sorted(maps.Keys(empty)))
+	if err != nil {
+		return nil, err
+	}
+	empty.Remove(named.Slice()...)
+	deleted := channel.Keys(slices.Sorted(maps.Keys(empty)))
+	w := p.channels.NewWriter(p.tx)
+	for _, key := range deleted {
 		if err = w.Delete(ctx, key, false); err != nil {
-			return err
-		}
-		staying.Remove(key)
-	}
-	for key := range staying {
-		if len(p.users[key]) > 0 {
-			p.stays.Add(key)
+			return nil, err
 		}
 	}
-	return nil
+	return deleted, nil
 }
 
 // keep moves each record that reads the samples of an index of retiring onto a new
@@ -548,18 +578,32 @@ func (p *retirePass) warnExtra(ctx context.Context, copied, unread []string) err
 }
 
 // lastStamp returns the time of the newest stored sample of the channel with key, or 0
-// when it has none. A sample that storage cannot read is none.
-func (p *retirePass) lastStamp(
+// when it has none. When storage cannot read it, lastStamp logs a warning with the
+// error and returns 0, so that a damaged file does not stop the start of the Core.
+func lastStamp(
 	ctx context.Context,
+	ins alamos.Instrumentation,
+	frames *framer.Service,
 	key channel.Key,
 ) (telem.TimeStamp, error) {
-	it, err := p.framer.OpenIterator(ctx, framer.IteratorConfig{
+	unread := func(err error) (telem.TimeStamp, error) {
+		if ctx.Err() != nil {
+			return 0, ctx.Err()
+		}
+		ins.L.Warn(
+			"failed to read the last sample of a channel, so it counts as empty",
+			zap.Stringer("channel", key),
+			zap.Error(err),
+		)
+		return 0, nil
+	}
+	it, err := frames.OpenIterator(ctx, framer.IteratorConfig{
 		Keys:      channel.Keys{key},
 		Bounds:    telem.TimeRangeMax,
 		ChunkSize: 1,
 	})
 	if err != nil {
-		return 0, ctx.Err()
+		return unread(err)
 	}
 	var last telem.TimeStamp
 	if it.SeekLast() && it.Prev(framer.IteratorAutoSpan) {
@@ -570,7 +614,7 @@ func (p *retirePass) lastStamp(
 		}
 	}
 	if err = errors.Combine(it.Error(), it.Close()); err != nil {
-		return 0, ctx.Err()
+		return unread(err)
 	}
 	return last, nil
 }

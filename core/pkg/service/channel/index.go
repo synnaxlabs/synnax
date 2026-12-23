@@ -28,7 +28,7 @@ import (
 type IndexFact struct {
 	// Key is the key of the channel.
 	Key Key
-	// Name is the name of the channel.
+	// Name is the name of the channel, or the path of one that has no record.
 	Name string
 	// Index is the key of the index channel that timed the channel: its own key for an
 	// index channel, or 0 for none.

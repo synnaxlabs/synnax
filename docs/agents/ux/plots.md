@@ -62,6 +62,25 @@
   window, never saved with the plot. A setting saved with the plot goes in the toolbar,
   even when it changes what the plot shows, such as the time mode.
 
+## Sparklines
+
+- A sparkline is a setting of a value, never a component of its own. It draws the recent
+  samples of the value's channel, by default the last 2 min, with no axis, no time
+  labels, and no hover. A person who needs those opens a line plot.
+- The number stays fixed: a new sample never moves it, and it draws over the line. With
+  overlay off, the line takes the free space beside, above, or below the number. With no
+  free space, it draws behind the number, lighter.
+- The line is the average, 1.25 px in primary blue, over a pale band from the least to
+  the greatest sample, so a spike of one sample shows. A 2 px dot marks the newest
+  sample of a line that ends inside its cell.
+- The scale is automatic and has no setting. Noise fills at most a quarter of the
+  height, and a move below the last digit of the number stays flat.
+- Extra channels are gray lines under the line of the value, on the same scale.
+- A redline tints its zones behind the line at 22%. It reaches the scale only when its
+  threshold is near the line.
+- A line ends at the newest sample, not at the clock. It breaks where the channel has no
+  samples, and dims to 40% when the number goes stale.
+
 ## Video view
 
 - A live picture has no sign. A sign to the left of the pause button shows only while

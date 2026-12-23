@@ -130,7 +130,7 @@ var _ = Describe("The end of a clock", func() {
 	It("Should refuse a delete with no clocks configured", func(ctx SpecContext) {
 		node.Framer.SetClocks(nil)
 		Expect(node.Framer.DeleteTimeRange(ctx, channel.Keys{a}, telem.TimeRangeMax)).
-			To(MatchError("cannot delete a time range: no clocks configured"))
+			To(MatchError("cannot delete a time range: SetClocks was not called"))
 	})
 
 	It("Should delete nothing when the lookup of a clock fails", func(ctx SpecContext) {

@@ -747,6 +747,67 @@ var _ = Describe("ProgramState", func() {
 			Entry("only its own stamps", 1, aligned(telem.NewSeriesSecondsTSV(1), 5)),
 		)
 
+		DescribeTable(
+			"Should count the newest series that gave up once its stamps come",
+			func(count int, parts ...telem.Series) {
+				put := func(series ...telem.Series) {
+					var fr telem.Frame[uint32]
+					for _, ser := range series {
+						key := uint32(1)
+						if ser.DataType == telem.TimestampT {
+							key = 9
+						}
+						fr = fr.Append(key, onClock(ser, 9))
+					}
+					s.Ingest(fr)
+				}
+				put(aligned(telem.NewSeriesV[float32](1), 5))
+				s.ClearReads()
+				put(aligned(telem.NewSeriesSecondsTSV(9), 9))
+				s.ClearReads()
+				Expect(s.TakeSkips()).To(HaveLen(1))
+				put()
+				s.ClearReads()
+				Expect(s.MostAdded()).To(BeZero())
+				put(parts...)
+				Expect(s.MostAdded()).To(Equal(uint64(count)))
+				put()
+				Expect(s.MostAdded()).To(Equal(uint64(count)))
+				s.ClearReads()
+				put(aligned(telem.NewSeriesSecondsTSV(1), 5))
+				Expect(s.MostAdded()).To(BeZero())
+			},
+			Entry("beside a new one", 2,
+				aligned(telem.NewSeriesV[float32](2), 6),
+				aligned(telem.NewSeriesSecondsTSV(1, 2), 5),
+			),
+			Entry("beside a new one that comes last", 2,
+				aligned(telem.NewSeriesSecondsTSV(1), 5),
+				aligned(telem.NewSeriesSecondsTSV(2), 6),
+				aligned(telem.NewSeriesV[float32](2), 6),
+			),
+			Entry("alone", 1, aligned(telem.NewSeriesSecondsTSV(1), 5)),
+			Entry("only the stamps of a new one", 1,
+				aligned(telem.NewSeriesV[float32](2), 6),
+				aligned(telem.NewSeriesSecondsTSV(2), 6),
+			),
+		)
+
+		It("Should keep no times for a series that gave up", func() {
+			put := func(key uint32, ser telem.Series, at telem.Alignment) {
+				s.Ingest(telem.UnaryFrame(key, onClock(aligned(ser, at), 9)))
+			}
+			stamp := telem.NewSeriesSecondsTSV(1)
+			put(1, telem.NewSeriesV[float32](1, 2), 0)
+			s.ClearReads()
+			put(9, stamp, 8)
+			s.ClearReads()
+			put(9, stamp, 0)
+			s.ClearReads()
+			put(9, stamp, 1)
+			Expect(s.MostAdded()).To(BeZero())
+		})
+
 		It("Should handle multiple channels in a single frame", func() {
 			fr := telem.Frame[uint32]{}
 			fr = fr.Append(1, telem.NewSeriesV[float32](10.0))

@@ -37,7 +37,6 @@ func (d *downsampler) transform(
 			CommandSeekLast,
 			CommandSeekLE,
 			CommandSeekGE,
-			CommandSeekKeyframe,
 			CommandSetBounds:
 			d.sampler.Reset()
 		case CommandNext, CommandPrev, CommandValid, CommandError:

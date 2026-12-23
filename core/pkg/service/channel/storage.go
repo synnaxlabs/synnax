@@ -111,12 +111,20 @@ func unheld(
 	if err != nil || len(clocks) == 0 {
 		return nil, err
 	}
-	retired, err := RetiredClocks(ctx, db)
-	if err != nil {
+	var retired []RetiredClock
+	if err := gorp.BindValues(gorp.NewRetrieve[Key, *RetiredClock]().
+		Where(gorp.MatchKeys[Key, *RetiredClock](KeysFromUint32(clocks)...)).
+		SkipMissingKeys(), &retired).
+		Exec(ctx, db); err != nil {
 		return nil, err
 	}
+	for _, c := range retired {
+		if c.Extra != nil {
+			recorded.Add(c.Key)
+		}
+	}
 	return lo.Reject(clocks, func(c cesium.ChannelKey, _ int) bool {
-		return recorded.Contains(Key(c)) || retired[Key(c)].Extra != nil
+		return recorded.Contains(Key(c))
 	}), nil
 }
 

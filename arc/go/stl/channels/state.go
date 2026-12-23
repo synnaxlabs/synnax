@@ -186,6 +186,9 @@ type ProgramState struct {
 	// waiting holds each buffer with series that wait for their times. ClearReads fills
 	// it again on each call.
 	waiting []*buffer
+	// late holds each buffer whose newest series gave up its times, which can still
+	// come. ClearReads fills it again on each call.
+	late []*buffer
 	// awaited holds the first alignment that a series waits for on each clock.
 	awaited map[uint32]telem.Alignment
 	// waitBytes is the sum of the waitBytes of all buffers.
@@ -301,6 +304,11 @@ func (ps *ProgramState) Ingest(fr telem.Frame[uint32]) {
 	if ps.brought {
 		ps.countReady()
 	}
+	for _, b := range ps.late {
+		if _, ok := ps.timesOf(b, b.Series[0], b.Series[0].AlignmentBounds()); ok {
+			ps.mostAdded = max(ps.mostAdded, b.added+1)
+		}
+	}
 }
 
 // countReady counts the series that got the times they waited for. The times can come
@@ -318,8 +326,8 @@ func (ps *ProgramState) countReady() {
 }
 
 // MostAdded returns the most series that became ready since the last ClearReads for one
-// of the channels in the digests: those that Ingest added, and those that waited for
-// times that came. A source gives one series of its channel each cycle, so after that
+// of the channels in the digests: those that Ingest added, and those of earlier cycles
+// whose times came. A source gives one series of its channel each cycle, so after that
 // many cycles each source has given all of them.
 func (ps *ProgramState) MostAdded() uint64 { return ps.mostAdded }
 
@@ -849,10 +857,10 @@ type timedBuffer struct {
 // each channel with its times, and each older one that waits for its times. It records
 // a Skip for a channel with a series whose times can no longer come, or that waits
 // before one that has its times. It drops a clock that the program does not name once
-// it times
-// no newest series and no series waits for it.
+// it times no newest series and no series waits for it.
 func (ps *ProgramState) ClearReads() {
-	ps.timed, ps.waiting, ps.mostAdded = ps.timed[:0], ps.waiting[:0], 0
+	ps.timed, ps.waiting, ps.late = ps.timed[:0], ps.waiting[:0], ps.late[:0]
+	ps.mostAdded = 0
 	ps.joins = false
 	clear(ps.inUse)
 	// Most channels end on the newest series of their clock, which is kept anyway, so
@@ -958,6 +966,9 @@ func (ps *ProgramState) settle(key uint32, b *buffer) bool {
 			start = i
 		default:
 			skipped = true
+			if i == n-1 && named {
+				ps.late = append(ps.late, b)
+			}
 		}
 	}
 	b.times = newest

@@ -15,15 +15,28 @@ import (
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/spatial"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("ClearX", func() {
+	// old and other are timestamp channels.
 	var old, other, data channel.Key
-	BeforeEach(func() { old, other, data = ch1, ch2, ch3 })
+	BeforeEach(func(ctx SpecContext) {
+		keys := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 3))
+		old, other, data = keys[0], keys[1], keys[2]
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := channelSvc.NewWriter(tx)
+			if err := w.ChangeDataType(ctx, old, telem.TimestampT); err != nil {
+				return err
+			}
+			return w.ChangeDataType(ctx, other, telem.TimestampT)
+		})).To(Succeed())
+	})
 	// create stores a plot of old and data on y1 against x, on a time axis with bounds
 	// that a person set.
 	create := func(ctx SpecContext, x channel.Key) lineplot.LinePlot {
