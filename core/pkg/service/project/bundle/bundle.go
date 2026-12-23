@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -491,6 +492,14 @@ type Bundle struct {
 	layout []byte
 	// legacyMembers are the members of a legacy bundle.
 	legacyMembers []legacyMember
+	allows        func(access.Action, resource.ID) bool
+}
+
+// WithAllows returns b with allows as the imex.ImportOptions.Allows of the import of
+// each member.
+func (b Bundle) WithAllows(allows func(access.Action, resource.ID) bool) Bundle {
+	b.allows = allows
+	return b
 }
 
 type legacyMember struct {
@@ -639,6 +648,7 @@ func (s *Service) Import(
 		id, err := m.write(ctx, tx, imex.ImportOptions{
 			Parent: projID,
 			Group:  groups[path.Dir(m.path)],
+			Allows: b.allows,
 		})
 		if err != nil {
 			return project.Project{}, errors.Wrap(err, m.path)
@@ -684,7 +694,10 @@ func (s *Service) importLegacy(
 	projID := project.ResourceID(proj.Key)
 	refs := make(map[string]resource.ID, len(b.legacyMembers))
 	for _, m := range b.legacyMembers {
-		id, err := m.write(ctx, tx, imex.ImportOptions{Parent: projID})
+		id, err := m.write(ctx, tx, imex.ImportOptions{
+			Parent: projID,
+			Allows: b.allows,
+		})
 		if err != nil {
 			return project.Project{}, errors.Wrap(err, m.path)
 		}

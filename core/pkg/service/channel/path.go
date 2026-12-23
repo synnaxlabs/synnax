@@ -141,6 +141,35 @@ func (r Retrieve) siblingAt(
 	}
 }
 
+// Place is a place among channels: a folder, nil for the top level, and a name in it.
+type Place struct {
+	Group *group.Key
+	Name  string
+}
+
+// VacantPlace returns the place of a new channel at path, with _2, _3, and so on after
+// the name when a channel, folder, or tombstone holds it. It returns false when a
+// folder on path does not exist.
+func (s *Service) VacantPlace(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	path string,
+) (Place, bool, error) {
+	at, found, err := s.NewRetrieve().siblingAt(ctx, snap, normalizeName(path), nil)
+	if err != nil || !found {
+		return Place{}, false, err
+	}
+	p := Place{Name: at.Name}
+	if at.Parent != (group.Key{}) {
+		p.Group = &at.Parent
+	}
+	held, err := s.nameHeld(ctx, snap, p.Name, p.Group)
+	if err == nil && held {
+		p.Name, err = s.freeName(ctx, snap, p.Name, p.Group, nil)
+	}
+	return p, err == nil, err
+}
+
 // Path is where a channel sits: the folders from the top down to its folder, then its
 // name.
 type Path struct {

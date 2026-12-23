@@ -1020,7 +1020,7 @@ var _ = Describe("Cutover", func() {
 				decoded := MustSucceed(svc.Read.Decode(ctx, v2.Version, file(in)))
 				var out msgpack.EncodedJSON
 				Expect(e.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-					out, err = decoded.Import(ctx, tx, "Tank farm")
+					out, err = decoded.Import(ctx, tx, "Tank farm", nil)
 					return err
 				})).To(Succeed())
 				Expect(out["time"]).To(HaveKeyWithValue("node_id", node(time)))
@@ -1139,7 +1139,7 @@ var _ = Describe("Cutover", func() {
 				decoded := MustSucceed(svc.Read.Decode(ctx, v2.Version, file(in)))
 				var out msgpack.EncodedJSON
 				Expect(e.db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-					out, err = decoded.Import(ctx, tx, "Tank farm")
+					out, err = decoded.Import(ctx, tx, "Tank farm", nil)
 					return err
 				})).To(Succeed())
 				Expect(out["time"]).To(HaveKeyWithValue("node_id", node(time)))

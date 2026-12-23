@@ -20,6 +20,8 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -117,22 +119,24 @@ type (
 )
 
 // Import imports a resource from an envelope. An envelope with no type goes to the
-// importer that claims its body. The import reuses only stored records in retrievable,
-// and resolves each channel path only through the groups and channels in it. A path
+// importer that claims its body. The import reuses only stored records that rights can
+// retrieve, and resolves each channel path only through such groups and channels. A
+// path
 // that matches no such channel fails the import with a validation error that lists
 // every such path, and the import writes nothing.
 func (s *Service) Import(
 	ctx context.Context,
 	tx gorp.Tx,
-	retrievable bind.Retrievable,
+	rights rbac.Rights,
 	req ImportRequest,
 ) (ImportResponse, error) {
 	opts, err := parseImportOptions(ctx)
 	if err != nil {
 		return ImportResponse{}, err
 	}
-	opts.Retrievable = retrievable
-	imp := session.NewImport(ctx, s.internal, s.channel, tx, retrievable)
+	opts.Retrievable = rights.Allowed(access.ActionRetrieve)
+	opts.Allows = rights.Allows
+	imp := session.NewImport(ctx, s.internal, s.channel, tx, opts.Retrievable)
 	write, err := imp.Decode(req, opts.Filename)
 	if err != nil {
 		return ImportResponse{}, err
