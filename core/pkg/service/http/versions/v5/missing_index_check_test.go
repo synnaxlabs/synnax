@@ -138,9 +138,11 @@ var _ = Describe("The index field of a 0.62 read", func() {
 
 			// The Checker gets the ICD, so the Resolver retrieves none.
 			rd := read.Read{ICD: ic.Key, Messages: messages}
-			checker := MustSucceed(read.NewResolver(nil, lookup(existing)).NewChecker(
-				ctx, nil, []read.Read{rd}, nil, map[icdv1.Key]icdv1.ICD{ic.Key: ic}, nil,
-			))
+			resolver := read.NewResolver(nil, lookup(existing))
+			icds := map[icdv1.Key]icdv1.ICD{ic.Key: ic}
+			checker := MustSucceed(
+				resolver.NewChecker(ctx, nil, []read.Read{rd}, nil, icds, nil),
+			)
 			Expect(checker.Read(rd, nil)).To(Succeed())
 			source := MustSucceed(checker.Bind(rd))
 			Expect(source.Groups()).To(HaveExactElements(SatisfyAll(
