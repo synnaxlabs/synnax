@@ -1179,6 +1179,126 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(values).To(Equal([]int64{11, 22, 33, 44}))
 		})
 
+		DescribeTable(
+			"Should join the newest sample after one frame that brings the late "+
+				"stamps of an input and its next series",
+			func(
+				ctx SpecContext,
+				dataFirst bool,
+				stamps ...[]int64,
+			) {
+				unit = 10 * telem.Millisecond
+				clocks = newClocks(2)
+				bases = []channel.Channel{
+					{Name: UniqueChannelName(), DataType: telem.Int64T},
+					{Name: UniqueChannelName(), DataType: telem.Int64T},
+				}
+				createInputs(ctx, clocks, &bases)
+				c, calc := open(ctx, nil, nil, calctestutil.Calculation{
+					Name:     UniqueChannelName(),
+					DataType: telem.Int64T,
+					Expression: fmt.Sprintf(
+						"return %s + %s",
+						bases[0].Name,
+						bases[1].Name,
+					),
+					Primary: new(bases[0].Key()),
+				}, graph)
+				g := calculator.Group{c}
+				step := func(at int64, fr frame.Frame) []int64 {
+					now = telem.TimeStamp(at) * telem.TimeStamp(unit)
+					of, _ := g.Next(ctx, clocked(fr), saveReport)
+					values := make([]int64, 0, 1)
+					for _, s := range of.Get(calc.Key()).Series {
+						values = append(values, s.Unmarshal[int64]()...)
+					}
+					return values
+				}
+				Expect(step(110, samples(0, 1, 110).Extend(samples(1, 1000, 110)))).
+					To(Equal([]int64{110_110}))
+				late := samples(1, 1000, 111, 112)
+				Expect(step(112, late.KeepKeys(set.New(bases[1].Key())))).To(BeEmpty())
+				var times frame.Frame
+				for _, units := range stamps {
+					times = times.Extend(
+						samples(1, 1000, units...).KeepKeys(set.New(clocks[1])),
+					)
+				}
+				fr := samples(1, 1000, 113).KeepKeys(set.New(bases[1].Key()))
+				if dataFirst {
+					fr = fr.Extend(times)
+				} else {
+					fr = times.Extend(fr)
+				}
+				Expect(step(113, fr)).To(BeEmpty())
+				Expect(step(118, samples(0, 1, 118).Extend(samples(1, 1000, 117)))).
+					To(Equal([]int64{117_118}))
+			},
+			Entry(
+				"a time series for each, first",
+				false,
+				[]int64{111, 112},
+				[]int64{113},
+			),
+			Entry(
+				"a time series for each, last",
+				true,
+				[]int64{111, 112},
+				[]int64{113},
+			),
+			Entry("one time series over both, first", false, []int64{111, 112, 113}),
+			Entry("one time series over both, last", true, []int64{111, 112, 113}),
+		)
+
+		DescribeTable(
+			"Should join each sample of two inputs whose late stamps come beside "+
+				"their next series",
+			func(ctx SpecContext, stamps ...[]int64) {
+				unit = 10 * telem.Millisecond
+				clocks = newClocks(2)
+				bases = []channel.Channel{
+					{Name: UniqueChannelName(), DataType: telem.Int64T},
+					{Name: UniqueChannelName(), DataType: telem.Int64T},
+				}
+				createInputs(ctx, clocks, &bases)
+				c, calc := open(ctx, nil, nil, calctestutil.Calculation{
+					Name:     UniqueChannelName(),
+					DataType: telem.Int64T,
+					Expression: fmt.Sprintf(
+						"return %s + %s",
+						bases[0].Name,
+						bases[1].Name,
+					),
+					Primary: new(bases[0].Key()),
+				}, graph)
+				g := calculator.Group{c}
+				step := func(at int64, fr frame.Frame) []int64 {
+					now = telem.TimeStamp(at) * telem.TimeStamp(unit)
+					of, _ := g.Next(ctx, clocked(fr), saveReport)
+					values := make([]int64, 0, 1)
+					for _, s := range of.Get(calc.Key()).Series {
+						values = append(values, s.Unmarshal[int64]()...)
+					}
+					return values
+				}
+				both := func(units ...int64) frame.Frame {
+					return samples(0, 1, units...).Extend(samples(1, 1000, units...))
+				}
+				Expect(step(110, both(110))).To(Equal([]int64{110_110}))
+				late, data := both(111, 112), set.New(bases[0].Key(), bases[1].Key())
+				Expect(step(112, late.KeepKeys(data))).To(BeEmpty())
+				fr := both(113).KeepKeys(data)
+				for _, units := range stamps {
+					fr = fr.Extend(both(units...).KeepKeys(set.New(clocks...)))
+				}
+				Expect(step(113, fr)).To(Equal([]int64{111_111, 112_112, 113_113}))
+				Expect(step(118, samples(0, 1, 118).Extend(samples(1, 1000, 117)))).
+					To(Equal([]int64{117_118}))
+			},
+			Entry("in a time series for each", []int64{111, 112}, []int64{113}),
+			Entry("in one time series over both", []int64{111, 112, 113}),
+		)
+
 		It("Should keep each series that a calculation gives to the next one", func(
 			ctx SpecContext,
 		) {
