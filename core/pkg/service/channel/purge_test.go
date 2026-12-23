@@ -233,8 +233,10 @@ var _ = Describe("Purge", func() {
 		}
 		BeforeEach(func(ctx SpecContext) {
 			first, other = key(5000), key(5001)
-			low, high = nil, nil
-			root := []oldlayout.Key{old(first, first), old(other, other)}
+			low = make([]channel.Key, 0, timed)
+			high = make([]channel.Key, 0, timed)
+			root := make([]oldlayout.Key, 0, 2*timed+2)
+			root = append(root, old(first, first), old(other, other))
 			for i := range distchannel.LocalKey(timed) {
 				low, high = append(low, key(2000+i)), append(high, key(3000+i))
 				root = append(root, old(key(2000+i), other), old(key(3000+i), first))

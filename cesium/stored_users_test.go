@@ -84,8 +84,10 @@ var _ = Describe("Users of the stored keys", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		disk, faults = WrapFaultyFS(xfs.NewMem()), make(chan error, 64)
-		users, users2 = nil, nil
-		root := []oldlayout.Key{old(clock1, clock1), old(clock2, clock2)}
+		users = make([]cesium.ChannelKey, 0, timed)
+		users2 = make([]cesium.ChannelKey, 0, timed)
+		root := make([]oldlayout.Key, 0, 2*timed+2)
+		root = append(root, old(clock1, clock1), old(clock2, clock2))
 		for i := range cesium.ChannelKey(timed) {
 			// The keys of the two clocks lie between each other.
 			users, users2 = append(users, 2*i+1), append(users2, 2*i+2)
