@@ -145,6 +145,17 @@ type Stop struct {
 	Authority []User
 }
 
+// Limit is a level that a program gives a data channel and that its time channel, which
+// the program does not name, limited in v0.62. No text keeps the lower level. The
+// program compiles, so it goes on with its own level.
+type Limit struct {
+	Site
+	// User is the data channel.
+	User User
+	// Level is the level of User in v0.62 before any call, or -1 when Site is a call.
+	Level int
+}
+
 // Result is what Convert made of a program.
 type Result struct {
 	// Program is the converted program.
@@ -163,6 +174,8 @@ type Result struct {
 	Kept []Channel
 	// Stops are the uses that stay.
 	Stops []Stop
+	// Limits are the levels that a person must check.
+	Limits []Limit
 }
 
 // Convert returns program with each use of a channel in facts replaced, as long as the

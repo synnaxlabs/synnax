@@ -110,28 +110,23 @@ func convertGraph(
 	g.Inputs = maps.Clone(g.Inputs)
 	for _, u := range uses {
 		p, ok := plans[u.key]
-		if !ok && u.role == roleCommand {
-			if _, level, ok := lowered(plans, levels.node(u.node)); ok {
-				inputs := maps.Clone(g.Inputs[u.node])
-				inputs["value"] = float64(levelOf(level).lo)
-				g.Inputs[u.node] = inputs
+		if u.role == roleCommand {
+			site := Site{Source: -1, Node: u.node}
+			if levels.report(res, plans, u.key, site, false) {
+				continue
 			}
+			to, _, changes := levels.settings(plans, levels.node(u.node))
+			if changes {
+				g = settleNode(g, u.node, to)
+			}
+			continue
 		}
 		if !ok {
 			continue
 		}
 		site := Site{Source: -1, Node: u.node}
 		switch {
-		case u.role == roleCommand && !p.extra:
-			if p.levels.calls == nil {
-				res.Stops = append(res.Stops, Stop{
-					Site: site, Channel: p.channel, Source: p.source,
-					Authority: p.levels.users,
-				})
-				continue
-			}
-			g = settleNode(g, u.node, p.levels.calls[levels.node(u.node)])
-		case p.extra && (u.role == roleWrite || u.role == roleCommand):
+		case p.extra && u.role == roleWrite:
 			// Retarget moves the node once the new channel has a key.
 		case u.role == roleWrite:
 			res.Stops = append(res.Stops, Stop{
@@ -192,7 +187,9 @@ func settleNode(g graph.Graph, key string, to []setting) graph.Graph {
 		}
 		g.Nodes = append(g.Nodes, own)
 		set := maps.Clone(inputs)
-		set[channelInput] = float64(t.user.Key)
+		if t.user.Key != 0 {
+			set[channelInput] = float64(t.user.Key)
+		}
 		if v := levelOf(t.value); t.value != "" && v.constant() {
 			set["value"] = float64(v.lo)
 		}

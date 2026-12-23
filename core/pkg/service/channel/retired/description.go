@@ -34,6 +34,22 @@ func Description(res Result) string {
 	for _, group := range byChannel(res.Stops) {
 		lines = append(lines, stopText(group))
 	}
+	for _, l := range res.Limits {
+		was := ""
+		if l.Level >= 0 {
+			was = fmt.Sprintf(
+				" In v0.62, it was %d until the first call of `set_authority`.",
+				l.Level,
+			)
+		}
+		lines = append(lines, fmt.Sprintf(
+			"The authority of `%s` on %s depended on its time channel, which is gone.%s "+
+				"Set the authority that you want.",
+			l.User.Path,
+			places([]Stop{{Site: l.Site}}),
+			was,
+		))
+	}
 	read := make(set.Set[channel.Key])
 	for _, r := range res.Reads {
 		if !r.Channel.Kept && !read.Contains(r.Channel.Key) {

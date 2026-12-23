@@ -170,7 +170,6 @@ func (p *retirePass) convert(
 		}
 		last := strings.LastIndexByte(ch.Path, channel.PathSeparator)
 		ch.Extra = ch.Path[:last+1] + name
-		_, ch.Kept = p.kept[key]
 		facts.Channels[key] = ch
 	}
 	results, err := p.convertKeeping(ctx, programs, facts)
@@ -194,7 +193,9 @@ func (p *retirePass) convert(
 
 // convertKeeping returns what retired.Convert makes of each of programs. A read that no
 // replacement fits, such as a channel that a function takes, needs the channel itself,
-// so convertKeeping keeps each such channel and marks it in facts.Channels.
+// so convertKeeping keeps each such channel and marks it in facts.Channels. A program
+// can write a kept channel, so one that must stop would go on. Each channel that such a
+// program uses is gone for every program: no channel takes its name (p.gone).
 func (p *retirePass) convertKeeping(
 	ctx context.Context,
 	programs []storedProgram,
@@ -209,19 +210,30 @@ func (p *retirePass) convertKeeping(
 		for _, s := range res.Stops {
 			if s.Read {
 				read.Add(s.Channel.Key)
+			} else {
+				p.gone.Add(s.Channel.Key)
 			}
 		}
 	}
-	if len(read) == 0 {
-		return results, nil
-	}
-	if err = p.createKept(ctx, read); err != nil {
-		return nil, err
-	}
 	for key := range read {
-		ch := facts.Channels[key]
-		ch.Kept = true
-		facts.Channels[key] = ch
+		if _, ok := p.kept[key]; ok || p.gone.Contains(key) {
+			read.Remove(key)
+		}
+	}
+	if len(read) > 0 {
+		if err = p.createKept(ctx, read); err != nil {
+			return nil, err
+		}
+	}
+	found := false
+	for key, ch := range facts.Channels {
+		if _, ok := p.kept[key]; ok && !p.gone.Contains(key) {
+			ch.Kept, found = true, true
+			facts.Channels[key] = ch
+		}
+	}
+	if !found {
+		return results, nil
 	}
 	return convertAll(ctx, programs, facts)
 }
@@ -252,7 +264,7 @@ func (p *retirePass) storeProgram(
 	facts retired.Facts,
 ) error {
 	if res.Parsed {
-		to := maps.Clone(p.kept)
+		to := lo.OmitByKeys(p.kept, p.gone.Slice())
 		for _, ch := range res.Extra {
 			to[ch.Key] = p.extra[ch.Key]
 		}
@@ -346,6 +358,8 @@ func (p *retirePass) reportProgram(
 		variant, message = status.VariantWarning, "Failed to read the text"
 	case len(res.Stops) > 0:
 		variant, message = status.VariantError, "Stopped until you change the text"
+	case len(res.Limits) > 0:
+		variant, message = status.VariantWarning, "Check a control authority"
 	}
 	return p.statuses.NewWriter(p.tx).Set(ctx, &status.Status[any]{
 		Name:        name,
