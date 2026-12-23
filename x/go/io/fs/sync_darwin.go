@@ -26,7 +26,8 @@ func syncFile(f *os.File) error {
 	}
 	var syncErr error
 	if err := conn.Control(func(fd uintptr) { syncErr = fullSync(fd) }); err != nil {
-		// f is closed, and only its own Sync returns os.ErrClosed.
+		// Control fails only when f is closed, and only Sync reports that as
+		// os.ErrClosed.
 		return f.Sync()
 	}
 	if syncErr != nil {

@@ -21,8 +21,8 @@ import (
 )
 
 var _ = Describe("Sync on macOS", func() {
-	// The scheduler counts a goroutine as not in Go only when it gave its processor
-	// back for the system call.
+	// The scheduler counts a goroutine as not in Go only when the system call told it,
+	// and only then can it give the processor to another goroutine.
 	It("Should give its processor back while the disk syncs", func() {
 		fs := MustSucceed(xfs.Default.Sub(GinkgoT().TempDir()))
 		var files []xfs.File
