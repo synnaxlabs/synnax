@@ -356,8 +356,6 @@ private:
     bool closed = false;
 
     StreamerConfig cfg;
-    /// @brief the end alignment of the newest stamps that read gave under each index.
-    std::unordered_map<channel::Key, x::telem::Alignment> shown;
     /// @brief guards cfg.channels, which set_channels replaces while read filters by
     /// it.
     std::unique_ptr<std::mutex> channels_mu = std::make_unique<std::mutex>();
@@ -367,11 +365,6 @@ private:
 
     /// @brief throws if methods have been called on the streamer before it is open.
     void assert_open() const;
-
-    /// @brief removes from the channels of frame each index whose stamps in frame read
-    /// already gave, such as those beside a calculation. They stay the time of the
-    /// samples of the frame.
-    [[nodiscard]] x::telem::Frame drop_shown(x::telem::Frame &&frame);
 
     /// @returns err with the versions of the Core and this client.
     [[nodiscard]] x::errors::Error decode_error(const x::errors::Error &err) const;
