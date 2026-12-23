@@ -139,6 +139,7 @@ Channel struct {
         is a channel as the Core stores it. This type is used internally by the server;
         clients should use APIChannel instead.
     """
+    @go entry
     @go marshal
     @go migrate
     @go output       "core/pkg/service/channel"
