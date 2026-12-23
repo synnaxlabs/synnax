@@ -41,6 +41,9 @@ var _ = Describe("Users of the stored keys", func() {
 			ctx,
 			disk,
 			cesium.WithPartSize(telem.Byte),
+			// The check pass logs a record of each key that it checked. At this rate
+			// it ends no check, so only the part names the keys.
+			cesium.WithGCConfig(cesium.GCConfig{Rate: telem.Byte}),
 			cesium.WithErrorHandler(func(err error) {
 				select {
 				case faults <- err:
@@ -133,10 +136,7 @@ var _ = Describe("Users of the stored keys", func() {
 		// The DB keeps the parts that it wrote in memory, and a new one reads them.
 		open(ctx)
 		disk.SetOptions(WithFailReadAt(partNames(disk)...))
-		// The records that came after the part still name their keys.
-		read := of(clock1)
-		Expect(len(read)).To(BeNumerically("<", timed))
-		Expect(users).To(ContainElements(read))
+		Expect(of(clock1)).To(BeEmpty())
 		Eventually(faults).Should(Receive(SatisfyAll(
 			MatchError(ErrFault),
 			MatchError(cesium.ErrPartReadFailed),
