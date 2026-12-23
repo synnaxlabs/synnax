@@ -28,6 +28,7 @@ cc_library(
 cc_test(
     name = "types_test",
     srcs = ["types_test.cpp"],
+    data = ["//core/testdata/httprequest:vectors.json"],
     deps = [
         ":types",
         "//client/cpp/icd",
@@ -35,5 +36,6 @@ cc_test(
         "//x/cpp/testutil",
         "//x/cpp/uuid",
         "@googletest//:gtest_main",
+        "@nlohmann_json//:json",
     ],
 )

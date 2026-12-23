@@ -311,6 +311,50 @@ var _ = Describe("Read config", func() {
 			"is also written by endpoints.0.messages.0.bindings.0.channel"),
 	)
 
+	DescribeTable("Should reject an endpoint with a request or replies but no ICD",
+		func(ctx SpecContext, absent string) {
+			f := createFormat(ctx)
+			ep := endpointOf(f.ic, readMessage(f.m, binding(f.m, 1, f.value)))
+			delete(ep, "icd")
+			delete(ep, absent)
+			Expect(svc.Read.Prepare(
+				ctx,
+				db,
+				uuid.New(),
+				"Pump",
+				msgpack.EncodedJSON{"endpoints": []any{ep}},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(
+					"endpoints.0.icd: required for an endpoint with a request or replies",
+				),
+			))
+		},
+		Entry("a request", "messages"),
+		Entry("replies", "request"),
+	)
+
+	It("Should import an endpoint whose ICD the Core lacks, without its request and "+
+		"replies", func(ctx SpecContext) {
+		f := createFormat(ctx)
+		missing := f.ic
+		missing.Key = uuid.New()
+		data := MustSucceed(MustSucceed(svc.Read.Decode(
+			ctx,
+			svc.Read.Version(),
+			readConfigOf(missing, readMessage(f.m, binding(f.m, 1, f.value))),
+		)).Normalize(ctx, db))
+		key := MustSucceed(tasks.Create(ctx, svc.Read, data))
+		var cfg http.ReadConfig
+		Expect(MustSucceed(svc.Read.Read(ctx, db, key)).Unmarshal(&cfg)).
+			To(Succeed())
+		Expect(cfg.Endpoints).To(HaveExactElements(SatisfyAll(
+			HaveField("ICD", BeNil()),
+			HaveField("Request", BeNil()),
+			HaveField("Messages", BeEmpty()),
+		)))
+	})
+
 	It("Should reject two endpoints that write one index channel", func(
 		ctx SpecContext,
 	) {

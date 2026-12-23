@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import json
+import pathlib
 from typing import Any, ClassVar
 from uuid import UUID, uuid4
 
@@ -653,6 +655,45 @@ class TestHTTPWriteTask:
         client.tasks.configure(task)
         server = client.http.servers.retrieve(key=http_server)
         assert [w.channel for w in server.writes] == [replaced.key]
+
+
+_REQUESTS = json.loads(
+    (
+        pathlib.Path(__file__).parents[3] / "core/testdata/httprequest/vectors.json"
+    ).read_text(encoding="utf-8")
+)
+"""The HTTP requests that the Core, the Driver, and the Console also fill."""
+
+
+class TestHTTPRequestFill:
+    """Tests for the path and the query that the client fills for an HTTP request."""
+
+    @pytest.mark.parametrize(
+        "case", _REQUESTS["cases"], ids=[c["name"] for c in _REQUESTS["cases"]]
+    )
+    def test_fills_shared_vectors(self, case: dict[str, Any]) -> None:
+        """Should fill the path and send the query parameters of each request as the
+        Core, the Driver, and the Console do."""
+        parameters = [
+            sy.icd.HTTPParameter(
+                name=p["name"], location=p["location"], default=p.get("default")
+            )
+            for p in case["parameters"]
+        ]
+        bound = [
+            string_value(param.key, p["value"])
+            for param, p in zip(parameters, case["parameters"], strict=True)
+            if "value" in p
+        ]
+        sent = bindings._sent(
+            request_message("GET", case["path"], parameters=parameters), bound
+        )
+        assert sent is not None
+        _, path, query = sent
+        assert path == case["expected"]["path"]
+        assert sorted((q.parameter, q.value) for q in query) == sorted(
+            (q["parameter"], q["value"]) for q in case["expected"]["query"]
+        )
 
 
 class TestHTTPServerBindings:
