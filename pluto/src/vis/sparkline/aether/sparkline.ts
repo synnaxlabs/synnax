@@ -22,6 +22,7 @@ import type { aether } from "@/aether/aether";
 import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
 import type { draw2d } from "@/vis/draw2d";
+import { staleness } from "@/vis/staleness/aether";
 
 export const stateZ = z.object({
   /** The average of the channel, which the line draws. */
@@ -66,7 +67,6 @@ const BAND_OPACITY = 0.22;
 const BAND_BLEED = 3;
 const LINE_WIDTH = 1.25;
 const DOT_RADIUS = 2;
-const STALE_OPACITY = 0.4;
 
 /** What the host of a sparkline gives it to lay out. */
 export interface LayoutProps {
@@ -440,7 +440,7 @@ export class Sparkline {
   ): void {
     const { styles, state } = this;
     if (styles == null || state == null) return;
-    canvas.globalAlpha = stale ? opacity * STALE_OPACITY : opacity;
+    canvas.globalAlpha = stale ? opacity * staleness.OPACITY : opacity;
     const [left, width] = [box.left(plot), box.width(plot)];
     bands.forEach(({ top, bottom, fill, blend }) => {
       if (blend == null) canvas.fillStyle = fill;
