@@ -12,7 +12,6 @@ package writer_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
@@ -53,21 +52,6 @@ var _ = Describe("Check: the stamps of data-only sessions that take turns on con
 			}))
 			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 			return w
-		}
-		// at returns the samples of the data channel that a read of the second that
-		// starts at second s returns.
-		at := func(ctx SpecContext, s int) []int64 {
-			GinkgoHelper()
-			series := MustSucceed(host.Storage.TS.Read(
-				ctx,
-				telem.NewRangeSeconds(s, s+1),
-				cesium.ChannelKey(data),
-			)).Get(cesium.ChannelKey(data))
-			out := make([]int64, 0, series.Len())
-			for _, s := range series.Series {
-				out = append(out, s.Unmarshal[int64]()...)
-			}
-			return out
 		}
 
 		DescribeTable("Should read each sample of two data-only sessions that open "+
@@ -115,13 +99,13 @@ var _ = Describe("Check: the stamps of data-only sessions that take turns on con
 					}
 				}
 				for tick, holder := range holders {
-					Expect(at(ctx, 10+tick)).To(
+					Expect(readSecond(ctx, host, data, 10+tick)).To(
 						Equal([]int64{base[holder] + int64(tick)}),
 						"tick %d",
 						tick,
 					)
 				}
-				Expect(at(ctx, 16)).To(BeEmpty())
+				Expect(readSecond(ctx, host, data, 16)).To(BeEmpty())
 			},
 			Entry("when the session that lacks control writes at each tick too", true),
 			Entry("when only the session that holds control writes", false),
