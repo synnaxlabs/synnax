@@ -7,14 +7,13 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
-from scripts_common import FakeGH
+from scripts_common import FakeGH, stub_env
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 SCRIPT = SCRIPTS / "hold_issue_branch.sh"
@@ -37,12 +36,11 @@ class Harness:
         self.gh = FakeGH(path)
         self.output = path / "output"
         self.output.touch()
-        self.env = {
-            **os.environ,
-            "PATH": f"{self.gh.bin_dir}:{os.environ['PATH']}",
-            "GITHUB_OUTPUT": str(self.output),
-            "GITHUB_REPOSITORY": "synnaxlabs/synnax",
-        }
+        self.env = stub_env(
+            self.gh.bin_dir,
+            GITHUB_OUTPUT=str(self.output),
+            GITHUB_REPOSITORY="synnaxlabs/synnax",
+        )
         self.verdicts()
         self.permission("maintainer", "write")
 
