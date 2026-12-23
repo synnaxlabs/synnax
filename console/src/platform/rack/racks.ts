@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { rack } from "@synnaxlabs/client";
-import { Rack } from "@synnaxlabs/pluto";
+import { Rack, Synnax } from "@synnaxlabs/pluto";
 
 const isRunning = (r: rack.Payload): boolean => r.status?.details.running === true;
 
@@ -23,6 +23,8 @@ export interface BlockedReasonArgs {
   name: string;
   /** Checks only this rack. */
   rack?: rack.Key;
+  /** Whether the Core is out of reach, so that no Driver status is known. */
+  unreachable?: boolean;
 }
 
 const canConnect = (r: rack.Payload, integration: rack.Integration): boolean =>
@@ -47,6 +49,12 @@ export interface BlockedReason {
   /** What to do now. */
   description?: string;
 }
+
+/** Replaces a reason that comes from the status of a Driver during an outage. */
+export const UNKNOWN_REASON = {
+  message: "Driver status unknown",
+  description: "The Console cannot reach the Core.",
+} as const satisfies BlockedReason;
 
 interface PlatformLimit {
   /** The sentence that names the platforms whose Driver cannot run the integration. */
@@ -75,11 +83,12 @@ const PLATFORM_LIMITS: Partial<Record<rack.Integration, PlatformLimit>> = {
 /** Returns why no rack can run the integration, or null if one can. */
 export const getBlockedReason = (
   racks: rack.Payload[],
-  { integration, name, rack: key }: BlockedReasonArgs,
+  { integration, name, rack: key, unreachable = false }: BlockedReasonArgs,
 ): BlockedReason | null => {
   const limit = PLATFORM_LIMITS[integration];
   if (key == null) {
     if (racks.some((r) => canConnect(r, integration))) return null;
+    if (unreachable) return UNKNOWN_REASON;
     const start = `Start a Driver with ${name} enabled.`;
     return {
       message: `No running Driver has ${name} enabled`,
@@ -93,6 +102,7 @@ export const getBlockedReason = (
       description: "Pick another Driver.",
     };
   if (!isReady(r)) {
+    if (unreachable) return UNKNOWN_REASON;
     // An error of the Driver, or "Driver disabled" on a Core without its Driver, says
     // more than that the Driver is not running.
     if (r.status?.variant === "error" || r.status?.variant === "disabled")
@@ -114,7 +124,10 @@ export const getBlockedReason = (
   return null;
 };
 
-export interface UseBlockedReasonArgs extends Omit<BlockedReasonArgs, "rack"> {
+export interface UseBlockedReasonArgs extends Omit<
+  BlockedReasonArgs,
+  "rack" | "unreachable"
+> {
   /** The rack to check. Null or 0 checks every rack. */
   rack: rack.Key | null;
 }
@@ -127,10 +140,12 @@ export const useBlockedReason = (
   args: UseBlockedReasonArgs | null,
 ): BlockedReason | null => {
   const { data } = Rack.useResultMultiple({});
+  const unreachable = Synnax.useUnreachable();
   if (args == null || data == null) return null;
   const { rack: key, ...rest } = args;
   return getBlockedReason(data, {
     ...rest,
     rack: key == null || key === 0 ? undefined : key,
+    unreachable,
   });
 };

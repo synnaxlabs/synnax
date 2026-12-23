@@ -7,10 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, query, rack, task } from "@synnaxlabs/client";
+import { ni, query, rack, status, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Flux } from "@synnaxlabs/pluto";
+import { Status } from "@synnaxlabs/lyra/status";
+import { Flux, Synnax } from "@synnaxlabs/pluto";
 import { verbs } from "@synnaxlabs/x";
 import { assertDefined, expectAlways } from "@synnaxlabs/x/testutil";
 import { screen, waitFor } from "@testing-library/react";
@@ -27,7 +28,7 @@ import {
   renderLiveTree,
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
-import { createTestClientWithGrants } from "@/testutil";
+import { createTestClientWithGrants, UNREACHABLE_STATUS } from "@/testutil";
 
 const client = createTestClient();
 
@@ -131,6 +132,57 @@ describe("Device.createStatusTreeItem", () => {
     const row = await findTreeRow(dev.name);
     await waitFor(() => expect(row.textContent).toContain("10.0.0.5:4840"));
     expect(row.textContent).not.toContain("opc.tcp://");
+  });
+
+  describe("while the Core is out of reach", () => {
+    const REPORTED = {
+      status: status.create({ variant: "success", message: "Device connected" }),
+    };
+
+    const findDotColor = async (unmonitored?: boolean): Promise<string> => {
+      const dev = await createTestDevice(client);
+      const item = Device.createStatusTreeItem({
+        typeName: "Device",
+        icon: <Icon.Device />,
+        resourceID: ni.device.resourceID,
+        useRetrieve: () => ({ data: REPORTED }),
+        useDelete,
+        location: { value: () => "" },
+        unmonitored,
+      });
+      const Content = (props: Tree.ContentProps) => (
+        <Synnax.TestProvider client={client} status={UNREACHABLE_STATUS}>
+          <item.Content {...props} />
+        </Synnax.TestProvider>
+      );
+      await renderLiveTree({
+        client,
+        root: HOST_ID,
+        items: {
+          ...createHostItems((c) => [
+            Tree.createSource(
+              c.ni.devices,
+              query.keysRequest([dev.key]),
+              Tree.toResource("ni_device"),
+            ),
+          ]),
+          ni_device: { ...item, Content },
+        },
+      });
+      const dot = Array.from((await findTreeRow(dev.name)).querySelectorAll("svg")).at(
+        -1,
+      );
+      assertDefined(dot);
+      return dot.style.color;
+    };
+
+    it("should show a gray dot", async () => {
+      expect(await findDotColor()).toBe(Status.VARIANT_COLORS.disabled);
+    });
+
+    it("should keep the dot of a resource that nothing monitors", async () => {
+      expect(await findDotColor(true)).toBe(Status.VARIANT_COLORS.success);
+    });
   });
 
   it("should offer to group a resource under a rack", async () => {

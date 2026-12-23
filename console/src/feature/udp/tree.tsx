@@ -34,6 +34,7 @@ const TreeItem = Device.createStatusTreeItem({
     format: Socket.NETWORK.location,
   },
   taskItems: TASK_ITEMS,
+  unmonitored: true,
 });
 
 export const TREE_ITEMS = { udp_socket: TreeItem } satisfies Tree.Items;
