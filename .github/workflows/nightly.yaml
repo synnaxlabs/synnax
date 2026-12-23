@@ -150,6 +150,51 @@ jobs:
       - name: Check the Node.js lines
         run: python3 .github/scripts/check_node_lines.py
 
+  # Not in PR CI, so a new IANA release never fails every open PR.
+  zone-data:
+    name: Check the time zone data against the newest IANA release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        id: scripts-checkout
+        continue-on-error: true
+        # A stalled github.com connection waits 300 s, so each try gets one minute.
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            .github/scripts
+            x/go/tz
+          persist-credentials: false
+
+      - name: Checkout repository (try 2)
+        id: scripts-checkout-2
+        if: steps.scripts-checkout.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            .github/scripts
+            x/go/tz
+          persist-credentials: false
+
+      - name: Checkout repository (try 3)
+        if: steps.scripts-checkout-2.outcome == 'failure'
+        timeout-minutes: 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            .github/scripts
+            x/go/tz
+          persist-credentials: false
+
+      - name: Check the time zone data
+        run: python3 .github/scripts/check_zone_data.py
+
   # Outside CI, so a new Deno, Bun, or Electron release fails neither PRs nor a Release
   # that reuses this run.
   latest-runtimes:
@@ -595,6 +640,7 @@ jobs:
       - go-bench
       - typescript-window
       - node-lines
+      - zone-data
       - oldest-browsers
       - latest-runtimes
       - newest-python

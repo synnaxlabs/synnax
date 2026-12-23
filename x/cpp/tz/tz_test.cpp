@@ -114,6 +114,30 @@ TEST(DatabaseTest, LoadsAFixedZone) {
     EXPECT_EQ(info.offset, -5 * 3600);
 }
 
+/// @brief it should keep a zone that ended its clock changes in 2026 on one offset.
+TEST(DatabaseTest, KeepsAZoneThatEndedItsClockChanges) {
+    struct Case {
+        const char *name;
+        const char *abbreviation;
+        int32_t offset;
+    };
+    constexpr int64_t december_2026 = 1'798'027'200;
+    constexpr int64_t july_2027 = 1'815'652'800;
+    Database db;
+    for (const auto &[name, abbreviation, offset]:
+         {Case{"America/Havana", "CDT", -4 * 3600},
+          Case{"America/Winnipeg", "EST", -5 * 3600},
+          Case{"Canada/Central", "EST", -5 * 3600},
+          Case{"America/Inuvik", "CST", -6 * 3600}}) {
+        const auto zone = ASSERT_NIL_P(db.load(name));
+        for (const auto sec: {december_2026, july_2027}) {
+            const auto info = zone->at(sec);
+            EXPECT_EQ(info.abbreviation, abbreviation) << name << " " << sec;
+            EXPECT_EQ(info.offset, offset) << name << " " << sec;
+        }
+    }
+}
+
 /// @brief it should return the same zone for a name loaded twice.
 TEST(DatabaseTest, ReturnsTheSameZoneForANameLoadedTwice) {
     Database db;
