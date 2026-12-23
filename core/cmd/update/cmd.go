@@ -176,7 +176,7 @@ func newRetryCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return withBackups(dir, func(b *storage.Backups) error {
+			return withLoggedBackups(dir, func(b *storage.Backups) error {
 				failed, err := b.Retry()
 				if err != nil {
 					return err
@@ -207,7 +207,7 @@ func newHistoryCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return withBackups(dir, func(b *storage.Backups) error {
+			return withLoggedBackups(dir, func(b *storage.Backups) error {
 				return history(cmd.OutOrStdout(), b)
 			})
 		},
@@ -241,7 +241,7 @@ func undo(
 		restored bool
 		undone   error
 	)
-	if err = withBackups(dir, func(b *storage.Backups) (err error) {
+	if err = withLoggedBackups(dir, func(b *storage.Backups) (err error) {
 		if err = confirmUndo(in, w, b, yes, args); err != nil {
 			return err
 		}

@@ -11,6 +11,7 @@ package update
 
 import (
 	"github.com/spf13/cobra"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/cmd/start"
@@ -22,20 +23,37 @@ func addFlags(cmd *cobra.Command) {
 	start.AddDataFlag(cmd)
 }
 
-// withBackups runs f on the backups of the data directory dir, as the owner of dir. The
-// owner also makes the folder of the log file, which can be in dir.
-func withBackups(dir string, f func(*storage.Backups) error) error {
+// withBackups runs f on the backups of the data directory dir, as the owner of dir.
+func withBackups(
+	ins alamos.Instrumentation,
+	dir string,
+	f func(*storage.Backups) error,
+) error {
+	return service.AsOwner(dir, func() error { return openBackups(ins, dir, f) })
+}
+
+// withLoggedBackups is withBackups with the instrumentation that the flags set. The
+// owner of dir also creates the folder of the log file, which can be in dir.
+func withLoggedBackups(dir string, f func(*storage.Backups) error) error {
 	return service.AsOwner(dir, func() error {
 		ins, err := instrumentation.Configure()
 		if err != nil {
 			return err
 		}
-		backups, err := storage.NewBackups(
-			storage.BackupsConfig{Instrumentation: ins, Dirname: dir},
-		)
-		if err != nil {
-			return err
-		}
-		return f(backups)
+		return openBackups(ins, dir, f)
 	})
+}
+
+func openBackups(
+	ins alamos.Instrumentation,
+	dir string,
+	f func(*storage.Backups) error,
+) error {
+	backups, err := storage.NewBackups(
+		storage.BackupsConfig{Instrumentation: ins, Dirname: dir},
+	)
+	if err != nil {
+		return err
+	}
+	return f(backups)
 }
