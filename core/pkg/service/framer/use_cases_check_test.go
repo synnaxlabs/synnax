@@ -608,37 +608,29 @@ var _ = Describe("Check: a value held for the whole life of a rig", Ordered, fun
 		})).To(Succeed())
 	}
 
-	It(
-		"Should hold it for a new writer and a new data type",
-		SpecTimeout(2*time.Minute),
-		func(
-			ctx SpecContext,
-		) {
-			c := openUseCore(ctx, distribution.LayerConfig{Storage: store.Layer})
-			c.stored(ctx, "pressure", telem.Float64T)
-			offset := c.stored(ctx, "offset", telem.Int32T)
-			output := c.calculation(ctx, "use_out", "pressure + f64(offset)")
-			w := c.openWriter(ctx, "operator", 0, offset)
-			Expect(w.Write(frame.NewMulti(offset, []telem.Series{
-				telem.NewSeriesV(useStamp(0)), telem.NewSeriesV[int32](1000),
-			}))).To(BeTrue())
-			Expect(w.Close()).To(Succeed())
-			s := c.stream(ctx, output)
-			step(ctx, c, s, output, "first", useEvery(1, 1, 20))
-			step(ctx, c, s, output, "second", useEvery(1, 1000, 1020))
-			s.close()
-			setType(ctx, c, telem.Float64T)
-			s = c.stream(ctx, output)
-			step(ctx, c, s, output, "first", useEvery(1, 2000, 2020))
-			s.close()
-			Expect(c.history(ctx, output, 2005, 2006)).
-				To(Equal([]useOutput{{2005, 3005}, {2006, 3006}}))
-		},
-	)
+	It("Should hold it for a new writer and a new data type", func(ctx SpecContext) {
+		c := openUseCore(ctx, distribution.LayerConfig{Storage: store.Layer})
+		c.stored(ctx, "pressure", telem.Float64T)
+		offset := c.stored(ctx, "offset", telem.Int32T)
+		output := c.calculation(ctx, "use_out", "pressure + f64(offset)")
+		w := c.openWriter(ctx, "operator", 0, offset)
+		Expect(w.Write(frame.NewMulti(offset, []telem.Series{
+			telem.NewSeriesV(useStamp(0)), telem.NewSeriesV[int32](1000),
+		}))).To(BeTrue())
+		Expect(w.Close()).To(Succeed())
+		s := c.stream(ctx, output)
+		step(ctx, c, s, output, "first", useEvery(1, 1, 20))
+		step(ctx, c, s, output, "second", useEvery(1, 1000, 1020))
+		s.close()
+		setType(ctx, c, telem.Float64T)
+		s = c.stream(ctx, output)
+		step(ctx, c, s, output, "first", useEvery(1, 2000, 2020))
+		s.close()
+		Expect(c.history(ctx, output, 2005, 2006)).
+			To(Equal([]useOutput{{2005, 3005}, {2006, 3006}}))
+	}, SpecTimeout(2*time.Minute))
 
-	It("Should hold it after a restart", SpecTimeout(2*time.Minute), func(
-		ctx SpecContext,
-	) {
+	It("Should hold it after a restart", func(ctx SpecContext) {
 		c := openUseCore(ctx, distribution.LayerConfig{Storage: store.Layer})
 		output := c.named(ctx, channel.MatchNames("use_out"))
 		s := c.stream(ctx, output)
@@ -655,14 +647,13 @@ var _ = Describe("Check: a value held for the whole life of a rig", Ordered, fun
 			want = append(want, useOutput{at, at + 1000})
 		}
 		Expect(c.history(ctx, output, 0, 90_020)).To(Equal(want))
-	})
+	}, SpecTimeout(2*time.Minute))
 })
 
 // An echo, a calculation of the timing input alone, tells which stamps a live read got.
 var _ = Describe("Check: a calculation opened while its inputs stream", func() {
-	DescribeTable(
-		"Should give an output at each stamp from the first on, equal to "+
-			"history",
+	DescribeTable("Should give an output at each stamp from the first on, equal to "+
+		"history",
 		func(ctx SpecContext, frameSize int, step telem.TimeSpan, together bool) {
 			c := openUseCore(ctx)
 			var (
@@ -783,9 +774,9 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 
 	// The Core stores a frame before it streams it, so a calculation that takes a frame
 	// of this size finds more stored samples than one read of an input returns.
-	It("Should give the first output of a frame of 70,000 samples", SpecTimeout(
-		2*time.Minute,
-	), func(ctx SpecContext) {
+	It("Should give the first output of a frame of 70,000 samples", func(
+		ctx SpecContext,
+	) {
 		const frameSize = 70_000
 		c := openUseCore(ctx)
 		var (
@@ -829,5 +820,5 @@ var _ = Describe("Check: a calculation opened while its inputs stream", func() {
 		Expect(w.Close()).To(Succeed())
 		Expect(got[0]).To(Equal(useOutput{stamp: 0.002, value: 1}))
 		Expect(got).To(HaveLen(frameSize))
-	})
+	}, SpecTimeout(2*time.Minute))
 })
