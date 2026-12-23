@@ -116,6 +116,22 @@
     }
 }
 
+@container view-frame (width < 62rem) {
+    .console-view__sort {
+        min-width: 0;
+    }
+
+    .console-view__sort-trigger {
+        justify-content: center;
+        min-width: var(--pluto-height-medium);
+        padding: 0;
+    }
+
+    .console-view__sort-name {
+        display: none;
+    }
+}
+
 @container view-frame (width < 47rem) {
     .console-view__filter {
         justify-content: center;

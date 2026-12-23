@@ -17,7 +17,7 @@
     padding: 3rem 2rem;
 }
 
-/* As the frame narrows, the layout names go first, then the sort's name. A control
+/* As the frame narrows, the layout names go before the name of the sort. A control
    without its name is a square, as an icon button is. */
 @container view-frame (width < 88rem) {
     .console-range-tree__layout {
@@ -27,22 +27,6 @@
     }
 
     .console-range-tree__layout-name {
-        display: none;
-    }
-}
-
-@container view-frame (width < 62rem) {
-    .console-range-explorer__sort {
-        min-width: 0;
-    }
-
-    .console-range-explorer__sort-trigger {
-        justify-content: center;
-        min-width: var(--pluto-height-medium);
-        padding: 0;
-    }
-
-    .console-range-explorer__sort-name {
         display: none;
     }
 }

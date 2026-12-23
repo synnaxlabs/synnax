@@ -9,11 +9,10 @@
 
 import "@/feature/range/explorer/Explorer.css";
 
-import { ranger, view } from "@synnaxlabs/client";
+import { ranger, type view } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { useClock, useDebouncedCallback, useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Store } from "@synnaxlabs/lyra/store";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -31,63 +30,6 @@ import { Empty } from "@/platform/empty";
 import type { Panel } from "@/platform/panel";
 import { Range } from "@/platform/range";
 import { View } from "@/platform/view";
-
-interface SortSelectProps {
-  value: view.RangeSort;
-  onChange: (value: view.RangeSort) => void;
-  preview: boolean;
-}
-
-interface SortInfo {
-  name: string;
-  icon: Icon.ReactElement;
-}
-
-const SORTS: Record<view.RangeSort, SortInfo> = {
-  newest: { name: "Newest first", icon: <Icon.Arrow.Down /> },
-  oldest: { name: "Oldest first", icon: <Icon.Arrow.Up /> },
-  name: { name: "Name", icon: <Icon.Text /> },
-};
-
-const SORT_NAME_CLASS = CSS.BE("range-explorer", "sort-name");
-
-const SortSelect = ({ value, onChange, preview }: SortSelectProps): ReactElement => (
-  <Select.Simple<view.RangeSort>
-    resourceName="order"
-    searchHidden
-    value={value}
-    onChange={onChange}
-    preview={preview}
-    className={CSS.BE("range-explorer", "sort")}
-    triggerProps={{
-      variant: "text",
-      size: "medium",
-      hideCaret: true,
-      textColor: 9,
-      className: CSS.BE("range-explorer", "sort-trigger"),
-      tooltip: SORTS[value].name,
-      tooltipLocation: "bottom",
-      hideTooltip: View.textShown(SORT_NAME_CLASS),
-    }}
-  >
-    {view.RANGE_SORTS.map((sort) => (
-      <Select.Item<view.RangeSort>
-        key={sort}
-        itemKey={sort}
-        // A narrow toolbar hides the name in the trigger, and the menu keeps it.
-        label={
-          <>
-            {SORTS[sort].icon}
-            <span className={SORT_NAME_CLASS}>{SORTS[sort].name}</span>
-          </>
-        }
-      >
-        {SORTS[sort].icon}
-        {SORTS[sort].name}
-      </Select.Item>
-    ))}
-  </Select.Simple>
-);
 
 const NoRanges = (): ReactElement => {
   const openCreate = Range.useCreateModal();
@@ -229,7 +171,7 @@ const Internal = (): ReactElement => {
     >
       <View.Toolbar properties={Filter.PROPERTIES}>
         {searchTerm === "" && (
-          <SortSelect value={sort} onChange={setSort} preview={!editable} />
+          <View.SortSelect value={sort} onChange={setSort} preview={!editable} />
         )}
         <Tree.LayoutSelect
           value={layout}
