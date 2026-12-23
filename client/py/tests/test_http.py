@@ -679,12 +679,14 @@ class TestHTTPWriteTask:
 _REQUESTS = json.loads(
     (
         pathlib.Path(__file__).parents[3] / "core/testdata/httprequest/vectors.json"
-    ).read_text()
+    ).read_text(encoding="utf-8")
 )
 """The HTTP requests that the Core, the Driver, and the Console also fill."""
 
 
 class TestHTTPRequestFill:
+    """Tests for the path and the query that the client fills for an HTTP request."""
+
     @pytest.mark.parametrize(
         "case", _REQUESTS["cases"], ids=[c["name"] for c in _REQUESTS["cases"]]
     )
