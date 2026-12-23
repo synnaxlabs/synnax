@@ -49,10 +49,8 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to False
 	ErrOnUnauthorized *bool
-	// EnableAutoCommit determines whether the writer will automatically commit after
-	// each write. If EnableAutoCommit is true, then the writer will commit after each
-	// write, and will flush that commit to index on FS after the specified
-	// AutoIndexPersistInterval.
+	// EnableAutoCommit sets whether the writer commits after each write, and syncs
+	// those commits as AutoIndexPersistInterval says.
 	//
 	// [OPTIONAL] - Defaults to true.
 	EnableAutoCommit *bool
@@ -121,8 +119,7 @@ type Config struct {
 	TimeOf channel.Key
 	// ArrivalTimed causes the writer to stamp each group of a frame on arrival. The
 	// first sample of the group is stamped with telem.Now(), or 1ns after Start or
-	// after
-	// the last stamp of the group when either is later. The remaining samples of the
+	// after the last stamp of the group when either is later. The remaining samples of the
 	// frame are spaced 1ns apart. A frame that holds time fails.
 	//
 	// [OPTIONAL] - Defaults to false.
@@ -359,9 +356,8 @@ func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // Service is the central service for the writer package, allowing the caller to open
 // Writers and StreamWriters for writing data to channels.
 type Service struct {
-	// freeWriteAlignments tracks per-index alignment counters shared across all writers
-	// opened on this service, so concurrent free writers stamp distinct alignment
-	// domains.
+	// freeWriteAlignments counts the alignments of each free channel across all writers
+	// of this service, so concurrent free writers stamp distinct alignment domains.
 	freeWriteAlignments *freeWriteAlignments
 	// resolver looks up the records of free and virtual channels at open time.
 	resolver atomic.Pointer[channel.Resolver]
@@ -470,22 +466,21 @@ func (s *Service) Open(ctx context.Context, cfgs ...Config) (*Writer, error) {
 	}, nil
 }
 
-// PickedClocks maps each stored data channel of a writer that has no index channel to
-// the clock that storage picked for its group at the open. A frame holds the time of
-// such a group under that clock.
+// PickedClocks maps each stored channel of a writer to the clock that storage picked
+// for its group at the open. A frame holds the time of a group under that clock.
 type PickedClocks map[channel.Key]channel.Key
 
 // NewStream opens a new StreamWriter using the given configuration. The provided
 // context is only used for opening the stream and is not used for concurrent flow
 // control. The context for managing flow control must be provided to StreamWriter.Flow.
-// It is NewTimedStream for a caller that writes no channel with no index channel.
+// It is NewTimedStream for a caller that does not write the time of its samples.
 func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, error) {
 	w, _, err := s.NewTimedStream(ctx, cfgs...)
 	return w, err
 }
 
 // NewTimedStream opens a new StreamWriter as NewStream does, and also returns the clock
-// that storage picked for each stored data channel of the writer with no index channel.
+// that storage picked for each stored channel of the writer.
 func (s *Service) NewTimedStream(
 	ctx context.Context,
 	cfgs ...Config,
@@ -653,8 +648,8 @@ func (s *Service) resolve(
 			return nil, nil, channel.Error{Key: k, Err: cesium.ErrChannelNotFound}
 		case k.Free():
 		case r.Virtual:
-			// A session gates a leased virtual channel as shared and unindexed,
-			// whatever an old record holds.
+			// A session gates a leased virtual channel as shared, whatever an old
+			// record holds.
 			virtual = append(virtual, channel.Channel{
 				Leaseholder: r.Leaseholder,
 				LocalKey:    r.LocalKey,

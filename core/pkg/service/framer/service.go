@@ -228,8 +228,7 @@ func (s *Service) NewStreamWriter(
 }
 
 // NewTimedStreamWriter opens a StreamWriter as NewStreamWriter does, and also returns
-// the clock that storage picked for each stored channel in cfg.Keys with no index
-// channel.
+// the clock that storage picked for each stored channel in cfg.Keys.
 func (s *Service) NewTimedStreamWriter(
 	ctx context.Context, cfg WriterConfig,
 ) (StreamWriter, PickedClocks, error) {

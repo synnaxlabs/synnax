@@ -47,9 +47,10 @@ var _ = Describe("Read of a clock that has a record", func() {
 			uint32(text):  telem.StringT,
 		}
 		w := MustSucceed(dist.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-			Groups: []cesium.Group{{Index: uint32(clock), Keys: all}},
-			Start:  stamps.ValueAt[telem.TimeStamp](0),
-			Types:  types,
+			Channels: all,
+			Clock:    uint32(clock),
+			Start:    stamps.ValueAt[telem.TimeStamp](0),
+			Types:    types,
 		}))
 		MustSucceed2(w.Write(
 			ctx,

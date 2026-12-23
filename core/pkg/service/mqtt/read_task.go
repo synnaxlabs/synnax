@@ -113,8 +113,8 @@ func (t *readTopic) convert(payload []byte) ([]read.Sample, error) {
 // batch gathers the samples of many messages into one frame, with one series for each
 // channel. It keeps its buffers from one frame to the next.
 type batch struct {
-	// ended holds the indexes and clocks whose domains end after the samples of the
-	// batch. The batch takes no more samples once it holds any.
+	// ended holds the clocks whose domains end after the samples of the batch. The
+	// batch takes no more samples once it holds any.
 	ended channel.Keys
 	// at is the position in staged of each channel that the batch has held.
 	at     map[channel.Key]int

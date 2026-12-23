@@ -42,9 +42,9 @@ type Source interface {
 type Batch struct {
 	// Frame holds the samples to write.
 	Frame framer.Frame
-	// EndDomains holds index channels of the task and clocks of its time groups. The
-	// task ends their domains after it writes Frame, which frees the time before their
-	// next samples for a writer in persist mode.
+	// EndDomains holds clocks of the time groups of the task. The task ends their
+	// domains after it writes Frame, which frees the time before their next samples for
+	// a writer in persist mode.
 	EndDomains channel.Keys
 }
 
@@ -94,9 +94,8 @@ type ReadTaskConfig struct {
 	//
 	// [REQUIRED]
 	Channels channel.Keys
-	// TimeGroups holds the stored channels in Channels with no index channel. The
-	// channels of one group take their times together, and a frame holds all of them
-	// or none.
+	// TimeGroups holds the stored channels in Channels. The channels of one group take
+	// their times together, and a frame holds all of them or none.
 	//
 	// [OPTIONAL]
 	TimeGroups []channel.Keys
