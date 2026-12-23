@@ -12,9 +12,7 @@ topic: Core log file
   stop the file, remove `log-file-path` from the config file and restart the service.
 - When the folder of the log file does not exist, the Core creates it so that only the
   user of the Core can open it. On Windows, SYSTEM and the local Administrators group
-  can too. The Core does not change a folder that exists, so on Windows,
-  `C:\ProgramData\Synnax\logs` from an older version keeps its access. To protect it,
-  stop the service, delete the folder, and start the service. A log file and its old
-  files use up to `--log-file-max-size` × (`--log-file-max-backups` + 1) MB, which is
-  300 MB with the defaults. See the
+  can too. The Core does not change a folder that exists, except one in
+  `C:\ProgramData\Synnax`. A log file and its old files use up to `--log-file-max-size`
+  × (`--log-file-max-backups` + 1) MB, which is 300 MB with the defaults. See the
   [CLI reference](/reference/enterprise/cli-reference#start).

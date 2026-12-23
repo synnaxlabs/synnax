@@ -10,12 +10,15 @@
 package fs
 
 import (
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"unsafe"
 
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 	"golang.org/x/sys/windows"
 )
 
@@ -26,26 +29,29 @@ const (
 	adminsSID = "S-1-5-32-544"
 )
 
-// TrustedSIDs returns SYSTEM, the local Administrators group, the user of this process,
-// and the extra SIDs, each once.
-func TrustedSIDs(extra ...*windows.SID) ([]string, error) {
+// TrustedSIDs returns SYSTEM, the local Administrators group, and the user of this
+// process, each once.
+func TrustedSIDs() ([]string, error) {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return nil, err
 	}
-	sids := []string{systemSID, adminsSID}
-	for _, sid := range append([]*windows.SID{user.User.Sid}, extra...) {
-		if s := sid.String(); !slices.Contains(sids, s) {
-			sids = append(sids, s)
-		}
-	}
-	return sids, nil
+	return withSID([]string{systemSID, adminsSID}, user.User.Sid), nil
 }
 
-// ProtectedDescriptor returns a security descriptor with a protected DACL that gives
+// withSID returns sids with sid, once.
+func withSID(sids []string, sid *windows.SID) []string {
+	s := sid.String()
+	if slices.Contains(sids, s) {
+		return sids
+	}
+	return append(slices.Clip(sids), s)
+}
+
+// protectedDescriptor returns a security descriptor with a protected DACL that gives
 // full access to sids and to no one else. aceFlags are the SDDL flags of each entry,
 // such as "OICI" for entries that the files and folders in a folder inherit.
-func ProtectedDescriptor(
+func protectedDescriptor(
 	sids []string,
 	aceFlags string,
 ) (*windows.SECURITY_DESCRIPTOR, error) {
@@ -57,13 +63,14 @@ func ProtectedDescriptor(
 	return windows.SecurityDescriptorFromString(sddl.String())
 }
 
-// SecurityAttributes returns security attributes that hold the descriptor that
-// ProtectedDescriptor returns for sids and aceFlags.
+// SecurityAttributes returns security attributes with a protected DACL that gives full
+// access to sids and to no one else. aceFlags are the SDDL flags of each entry, such as
+// "OICI" for entries that the files and folders in a folder inherit.
 func SecurityAttributes(
 	sids []string,
 	aceFlags string,
 ) (*windows.SecurityAttributes, error) {
-	sd, err := ProtectedDescriptor(sids, aceFlags)
+	sd, err := protectedDescriptor(sids, aceFlags)
 	if err != nil {
 		return nil, err
 	}
@@ -96,6 +103,197 @@ func mkdirPrivate(path string) error {
 	}
 	return nil
 }
+
+// RestrictFile removes the access to the file at path that other accounts inherit from
+// its folder. Other accounts are all except its owner, the user of this process,
+// SYSTEM, and the local Administrators group. It returns whether it changed the access,
+// and whether the file's own entries give access to other accounts, which it keeps.
+func RestrictFile(path string) (changed, explicit bool, err error) {
+	sids, err := TrustedSIDs()
+	if err != nil {
+		return false, false, err
+	}
+	return restrict(path, sids, "")
+}
+
+// RestrictDir removes the access to the folder at path, and to all that it holds, that
+// other accounts inherit from its parent. Other accounts are all except its owner, the
+// user of this process, SYSTEM, and the local Administrators group. An administrator
+// that runs this process gets access only through the group. RestrictDir creates the
+// folder and its missing parents if they do not exist. It returns whether it changed
+// the access, and whether the folder's own entries give access to other accounts, which
+// it keeps.
+//
+// RestrictDir returns validate.ErrValidation when path is not absolute or is the root
+// of a volume. It fails if a file is at path.
+func RestrictDir(path string) (changed, explicit bool, err error) {
+	path = filepath.Clean(path)
+	if !filepath.IsAbs(path) || filepath.Dir(path) == path {
+		return false, false, errors.Wrapf(
+			validate.ErrValidation,
+			"%s must be an absolute path to a folder, not to the root of a volume",
+			path,
+		)
+	}
+	if err = os.MkdirAll(path, 0o755); err != nil {
+		return false, false, err
+	}
+	sids := []string{systemSID, adminsSID}
+	admin, err := isAdmin()
+	if err != nil {
+		return false, false, err
+	}
+	if !admin {
+		if sids, err = TrustedSIDs(); err != nil {
+			return false, false, err
+		}
+	}
+	return restrict(path, sids, "OICI")
+}
+
+// isAdmin reports whether this process has the rights of the local Administrators
+// group.
+func isAdmin() (bool, error) {
+	admins, err := windows.StringToSid(adminsSID)
+	if err != nil {
+		return false, err
+	}
+	// The zero token stands for the token of the process.
+	return windows.Token(0).IsMember(admins)
+}
+
+// restrict gives the file or folder at path a protected DACL when its DACL is empty or
+// inherits access for a SID other than sids and its owner. The new DACL keeps the own
+// entries of the file or folder and gives full access to sids and the owner, with
+// aceFlags. It returns whether it changed the DACL, and whether an entry that is not
+// inherited gives access to another SID.
+func restrict(
+	path string,
+	sids []string,
+	aceFlags string,
+) (changed, explicit bool, err error) {
+	sd, err := windows.GetNamedSecurityInfo(
+		path,
+		windows.SE_FILE_OBJECT,
+		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION,
+	)
+	if err != nil {
+		return false, false, err
+	}
+	owner, _, err := sd.Owner()
+	if err != nil {
+		return false, false, err
+	}
+	sids = withSID(sids, owner)
+	dacl, _, err := sd.DACL()
+	if err != nil {
+		return false, false, err
+	}
+	trusted, err := protectedDescriptor(sids, aceFlags)
+	if err != nil {
+		return false, false, err
+	}
+	restricted, _, err := trusted.DACL()
+	if err != nil {
+		return false, false, err
+	}
+	if dacl != nil {
+		var inherited bool
+		if inherited, explicit, err = untrustedAccess(dacl, sids); err != nil {
+			return false, false, err
+		}
+		if !inherited {
+			return false, explicit, nil
+		}
+		if restricted, err = withoutInherited(dacl, restricted); err != nil {
+			return false, false, err
+		}
+	}
+	// On a folder, this also replaces the entries that its files and folders inherit.
+	if err := windows.SetNamedSecurityInfo(
+		path,
+		windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
+		nil,
+		nil,
+		restricted,
+		nil,
+	); err != nil {
+		return false, false, err
+	}
+	return true, explicit, nil
+}
+
+// untrustedAccess returns whether an inherited entry of dacl allows access to a SID
+// outside sids, and whether an entry that is not inherited does. An entry of a type
+// that it cannot read counts as one that allows access.
+func untrustedAccess(
+	dacl *windows.ACL,
+	sids []string,
+) (inherited, explicit bool, err error) {
+	for i := range uint32(dacl.AceCount) {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(dacl, i, &ace); err != nil {
+			return false, false, err
+		}
+		switch ace.Header.AceType {
+		case windows.ACCESS_DENIED_ACE_TYPE:
+			continue
+		case windows.ACCESS_ALLOWED_ACE_TYPE:
+			sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+			if slices.Contains(sids, sid.String()) {
+				continue
+			}
+		}
+		if ace.Header.AceFlags&windows.INHERITED_ACE != 0 {
+			inherited = true
+		} else {
+			explicit = true
+		}
+	}
+	return inherited, explicit, nil
+}
+
+// aclHeaderSize is the size of the ACL header that comes before the entries.
+const aclHeaderSize = 8
+
+// withoutInherited returns an ACL with each entry of dacl that is not inherited, in
+// its order, and then each entry of extra.
+func withoutInherited(dacl, extra *windows.ACL) (*windows.ACL, error) {
+	var aces []byte
+	var count uint16
+	appendACEs := func(acl *windows.ACL, skipInherited bool) error {
+		for i := range uint32(acl.AceCount) {
+			var ace *windows.ACCESS_ALLOWED_ACE
+			if err := windows.GetAce(acl, i, &ace); err != nil {
+				return err
+			}
+			if skipInherited && ace.Header.AceFlags&windows.INHERITED_ACE != 0 {
+				continue
+			}
+			b := unsafe.Slice((*byte)(unsafe.Pointer(ace)), ace.Header.AceSize)
+			aces = append(aces, b...)
+			count++
+		}
+		return nil
+	}
+	if err := appendACEs(dacl, true); err != nil {
+		return nil, err
+	}
+	if err := appendACEs(extra, false); err != nil {
+		return nil, err
+	}
+	buf := slices.Concat(make([]byte, aclHeaderSize), aces)
+	// An ACL that holds object entries has a higher revision, so the result takes the
+	// higher revision of the two.
+	buf[0] = max(aclRevision(dacl), aclRevision(extra))
+	binary.LittleEndian.PutUint16(buf[2:], uint16(len(buf)))
+	binary.LittleEndian.PutUint16(buf[4:], count)
+	return (*windows.ACL)(unsafe.Pointer(&buf[0])), nil
+}
+
+// aclRevision returns the revision of acl, which is the first byte of its header.
+func aclRevision(acl *windows.ACL) byte { return *(*byte)(unsafe.Pointer(acl)) }
 
 // extendedLength returns the absolute path abs in the \\?\ form, which turns off the
 // limit on path length.

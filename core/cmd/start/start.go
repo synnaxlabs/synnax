@@ -82,7 +82,9 @@ type CoreConfig struct {
 	updateBackupDisabled *bool
 	readsChecked         *bool
 	alamos.Instrumentation
-	dataPath             string
+	dataPath string
+	// serviceConfigPath is the config file of the Core service, or is empty for none.
+	serviceConfigPath    string
 	secretsKeyFile       string
 	secretsDir           string
 	licenseKey           string
@@ -236,6 +238,10 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 		memBacked:       override.Nil(c.memBacked, other.memBacked),
 		listeners:       override.Slice(c.listeners, other.listeners),
 		dataPath:        override.String(c.dataPath, other.dataPath),
+		serviceConfigPath: override.String(
+			c.serviceConfigPath,
+			other.serviceConfigPath,
+		),
 		secretsKey: override.If(
 			c.secretsKey,
 			other.secretsKey,
@@ -513,6 +519,7 @@ func (b *boot) undo(ctx context.Context, err error) error {
 
 // prepare resolves what the layers need before they open.
 func (b *boot) prepare() (err error) {
+	restrictServiceDirs(b.cfg)
 	if *b.cfg.autoCert {
 		if err = cmdcert.GenerateAuto(b.cfg.certFactoryConfig); err != nil {
 			return errors.Wrap(err, "failed to generate auto certs")

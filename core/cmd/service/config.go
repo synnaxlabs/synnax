@@ -33,17 +33,19 @@ var configKeysToExclude = set.New("auto-start", "delayed-start")
 // excluding service-specific flags like auto-start and delayed-start. It writes fips
 // only when a flag, an environment variable, or a config file sets it. If a config
 // file already exists, it is preserved to avoid overwriting user-customized settings
-// during reinstallation.
+// during reinstallation. On Windows, only SYSTEM, the local Administrators group, and
+// the owner of the folder of path can open the folder after WriteConfig, also when the
+// file exists.
 func WriteConfig(path string) error {
+	if err := makeConfigDir(filepath.Dir(path)); err != nil {
+		return err
+	}
 	exists, err := xos.FileExists(path)
 	if err != nil {
 		return err
 	}
 	if exists {
 		return nil
-	}
-	if err = os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
 	}
 
 	// viper.AllSettings returns defaults instead of the values of bound flags, so each

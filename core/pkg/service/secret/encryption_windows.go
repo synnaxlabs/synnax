@@ -13,11 +13,8 @@ package secret
 
 import (
 	"crypto/rand"
-	"encoding/binary"
 	"os"
 	"path/filepath"
-	"slices"
-	"unsafe"
 
 	"github.com/synnaxlabs/alamos"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -66,7 +63,7 @@ func createTemp(dir, prefix string) (*os.File, error) {
 // warning when it cannot, and when the file's own entries give access to other
 // accounts, because an operator set those entries and the Core can still run.
 func restrictToOwner(ins alamos.Instrumentation, path string) {
-	changed, explicit, err := restrictDACL(path)
+	changed, explicit, err := xfs.RestrictFile(path)
 	if err != nil {
 		ins.L.Warn(
 			"could not restrict access to the secrets key file to its owner",
@@ -88,133 +85,3 @@ func restrictToOwner(ins alamos.Instrumentation, path string) {
 		)
 	}
 }
-
-// restrictDACL gives the file at path a protected DACL when its DACL is empty or
-// inherits access for an untrusted SID. The new DACL keeps the file's own entries and
-// gives full access to the trusted SIDs. It returns whether it changed the DACL, and
-// whether an entry that is not inherited gives access to an untrusted SID.
-func restrictDACL(path string) (changed, explicit bool, err error) {
-	sd, err := windows.GetNamedSecurityInfo(
-		path,
-		windows.SE_FILE_OBJECT,
-		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION,
-	)
-	if err != nil {
-		return false, false, err
-	}
-	owner, _, err := sd.Owner()
-	if err != nil {
-		return false, false, err
-	}
-	sids, err := xfs.TrustedSIDs(owner)
-	if err != nil {
-		return false, false, err
-	}
-	dacl, _, err := sd.DACL()
-	if err != nil {
-		return false, false, err
-	}
-	trusted, err := xfs.ProtectedDescriptor(sids, "")
-	if err != nil {
-		return false, false, err
-	}
-	restricted, _, err := trusted.DACL()
-	if err != nil {
-		return false, false, err
-	}
-	if dacl != nil {
-		var inherited bool
-		if inherited, explicit, err = untrustedAccess(dacl, sids); err != nil {
-			return false, false, err
-		}
-		if !inherited {
-			return false, explicit, nil
-		}
-		if restricted, err = withoutInherited(dacl, restricted); err != nil {
-			return false, false, err
-		}
-	}
-	if err := windows.SetNamedSecurityInfo(
-		path,
-		windows.SE_FILE_OBJECT,
-		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
-		nil,
-		nil,
-		restricted,
-		nil,
-	); err != nil {
-		return false, false, err
-	}
-	return true, explicit, nil
-}
-
-// untrustedAccess returns whether an inherited entry of dacl allows access to a SID
-// outside sids, and whether an entry that is not inherited does. An entry of a type
-// that it cannot read counts as one that allows access.
-func untrustedAccess(
-	dacl *windows.ACL,
-	sids []string,
-) (inherited, explicit bool, err error) {
-	for i := range uint32(dacl.AceCount) {
-		var ace *windows.ACCESS_ALLOWED_ACE
-		if err := windows.GetAce(dacl, i, &ace); err != nil {
-			return false, false, err
-		}
-		switch ace.Header.AceType {
-		case windows.ACCESS_DENIED_ACE_TYPE:
-			continue
-		case windows.ACCESS_ALLOWED_ACE_TYPE:
-			sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
-			if slices.Contains(sids, sid.String()) {
-				continue
-			}
-		}
-		if ace.Header.AceFlags&windows.INHERITED_ACE != 0 {
-			inherited = true
-		} else {
-			explicit = true
-		}
-	}
-	return inherited, explicit, nil
-}
-
-// aclHeaderSize is the size of the ACL header that comes before the entries.
-const aclHeaderSize = 8
-
-// withoutInherited returns an ACL with each entry of dacl that is not inherited, in
-// its order, and then each entry of extra.
-func withoutInherited(dacl, extra *windows.ACL) (*windows.ACL, error) {
-	var aces []byte
-	var count uint16
-	appendACEs := func(acl *windows.ACL, skipInherited bool) error {
-		for i := range uint32(acl.AceCount) {
-			var ace *windows.ACCESS_ALLOWED_ACE
-			if err := windows.GetAce(acl, i, &ace); err != nil {
-				return err
-			}
-			if skipInherited && ace.Header.AceFlags&windows.INHERITED_ACE != 0 {
-				continue
-			}
-			b := unsafe.Slice((*byte)(unsafe.Pointer(ace)), ace.Header.AceSize)
-			aces = append(aces, b...)
-			count++
-		}
-		return nil
-	}
-	if err := appendACEs(dacl, true); err != nil {
-		return nil, err
-	}
-	if err := appendACEs(extra, false); err != nil {
-		return nil, err
-	}
-	buf := slices.Concat(make([]byte, aclHeaderSize), aces)
-	// An ACL that holds object entries has a higher revision, so the result takes the
-	// higher revision of the two.
-	buf[0] = max(aclRevision(dacl), aclRevision(extra))
-	binary.LittleEndian.PutUint16(buf[2:], uint16(len(buf)))
-	binary.LittleEndian.PutUint16(buf[4:], count)
-	return (*windows.ACL)(unsafe.Pointer(&buf[0])), nil
-}
-
-// aclRevision returns the revision of acl, which is the first byte of its header.
-func aclRevision(acl *windows.ACL) byte { return *(*byte)(unsafe.Pointer(acl)) }

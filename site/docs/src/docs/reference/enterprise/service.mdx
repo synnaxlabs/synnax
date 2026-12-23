@@ -117,6 +117,18 @@ the service yourself:
 The service is named `SynnaxCore`, with the display name "Synnax Core". It keeps its
 settings in `C:\ProgramData\Synnax\config.yaml`, its data in
 `C:\ProgramData\Synnax\data`, and its log in `C:\ProgramData\Synnax\logs\synnax.log`.
+Only administrators, SYSTEM, and the owner of the folder can open
+`C:\ProgramData\Synnax` and the data folder. The service sets this access each time it
+starts, and keeps access that you give an account on the folder itself. For example, to
+let a backup account read the data, run this as an administrator:
+
+```powershell
+icacls C:\ProgramData\Synnax\data /grant "backup:(OI)(CI)RX"
+```
+
+The service logs on as SYSTEM. Before you change it to an account that is not an
+administrator, give that account full access (`F`) to both folders.
+
 When the Core crashes, Windows restarts it after 5 seconds, then 30 seconds, then 60
 seconds. A Core that stops with an error does not restart.
 
