@@ -95,6 +95,8 @@ var _ = Describe("Check: an input that comes in several series of one frame", fu
 			for i, stamp := range stamps {
 				want[i] = useOutput{stamp, math.Round(110 * stamp)}
 			}
+			// Steps of 0.1 s, so that each later 0.4 s is a gap.
+			write(3.9, from, at(3.9, 4), telem.NewSeriesV(3.9, 4))
 			for _, session := range sessions {
 				write(session[0], from, at(session...), telem.NewSeries(session))
 			}
