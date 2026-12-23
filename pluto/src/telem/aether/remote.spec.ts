@@ -565,6 +565,95 @@ describe("remote", () => {
     });
   });
 
+  describe("channel points", () => {
+    const WINDOW = TimeSpan.minutes(2);
+
+    const create = (
+      client: telem.Client | null,
+      props: Partial<telem.ChannelPointsProps>,
+    ): telem.SeriesSource => {
+      const spec = telem.channelPoints({
+        channel: 0,
+        window: dynamicWindow(WINDOW),
+        aggregation: "average",
+        ...props,
+      });
+      const source = new telem.RemoteFactory(client, BREAKER).create(
+        spec,
+      ) as telem.SeriesSource;
+      closers.push(() => source.cleanup?.());
+      return source;
+    };
+
+    const settle = async (source: telem.SeriesSource, points: number): Promise<void> =>
+      await expect
+        .poll(() => source.value({ points }).status.variant, POLL)
+        .toBe("success");
+
+    it("should serve about its count of points for its window", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      const source = create(connect(core), { channel: key });
+      expect(source.value({ points: 64 }).status.variant).toBe("loading");
+      await settle(source, 64);
+      const { data, time, end, aggregation } = source.value({ points: 64 });
+      expect(data[1].length).toBeGreaterThanOrEqual(60);
+      expect(data[1].length).toBeLessThanOrEqual(72);
+      expect(time?.length).toBe(data[1].length);
+      // Until a sample streams in, the end is exact to a point's span.
+      const last = newest(core, key).timeRange.end;
+      expect(end?.after(last)).toBe(false);
+      expect(end?.after(last.sub(WINDOW.div(64)))).toBe(true);
+      expect(aggregation).toBe("average");
+    });
+
+    it("should keep its points while those of a new count load", async () => {
+      const core = createCore();
+      const source = create(connect(core), { channel: core.data[0].key });
+      await settle(source, 64);
+      const before = source.value({ points: 64 }).data[1].length;
+      expect(source.value({ points: 256 }).data[1].length).toBe(before);
+      await expect
+        .poll(() => source.value({ points: 256 }).data[1].length, POLL)
+        .toBeGreaterThan(200);
+    });
+
+    it("should take a new window in place and refuse another channel", async () => {
+      const core = createCore({ channels: 2 });
+      const props = { channel: core.data[0].key, aggregation: "average" as const };
+      const source = create(connect(core), props);
+      await settle(source, 64);
+      const window = dynamicWindow(TimeSpan.seconds(30));
+      expect(source.update?.({ ...props, window })).toBe(true);
+      expect(source.value({ points: 64 }).data[1].length).toBeGreaterThan(0);
+      expect(source.update?.({ ...props, channel: core.data[1].key, window })).toBe(
+        false,
+      );
+    });
+
+    it("should notify as samples arrive", async () => {
+      const core = createCore();
+      const { key } = core.data[0];
+      const source = create(connect(core), { channel: key });
+      const changed = vi.fn();
+      source.onChange(changed);
+      await settle(source, 64);
+      changed.mockClear();
+      core.advance(TimeSpan.seconds(5));
+      await expect
+        .poll(() => source.value({ points: 64 }).end, POLL)
+        .toEqual(newest(core, key).timeRange.end);
+      expect(changed).toHaveBeenCalled();
+    });
+
+    it("should return nothing when no channel is set", () => {
+      const source = create(connect(createCore()), {});
+      const { data, status } = source.value();
+      expect(data[1].length).toBe(0);
+      expect(status.variant).toBe("success");
+    });
+  });
+
   describe("ChannelData", () => {
     const create = (
       client: telem.Client | null,

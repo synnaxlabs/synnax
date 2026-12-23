@@ -10,7 +10,7 @@
 import { color, DataType, table } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color as xcolor, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { box, color as xcolor, id, location, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { render, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import * as z from "zod";
@@ -187,6 +187,83 @@ describe("Cells.Value", () => {
   });
 
   // A cell with no data stays blank, as a readout with no data does not.
+  describe("sparkline", () => {
+    const stateOf = async (
+      sparkline: Partial<table.Sparkline>,
+      config: Partial<table.ValueCellConfig> = {},
+    ): Promise<z.infer<typeof value.Value.z>> => {
+      CapturingValue.states.length = 0;
+      const defaults = table.valueCellConfigZ.parse({ variant: "value" }).sparkline;
+      renderValue({ channel: 7, ...config, sparkline: { ...defaults, ...sparkline } });
+      await waitFor(() => expect(CapturingValue.states.length).toBeGreaterThan(0));
+      return value.Value.z.parse(CapturingValue.states.at(-1));
+    };
+
+    it("should send none, and center its value, by default", async () => {
+      const state = await stateOf({});
+      expect(state.sparkline).toBeUndefined();
+      expect(state.location).toEqual(location.CENTER);
+    });
+
+    it("should place its value at its location only while visible", async () => {
+      const valueLocation = location.TOP_RIGHT;
+      expect((await stateOf({ valueLocation })).location).toEqual(location.CENTER);
+      const visible = await stateOf({ visible: true, valueLocation });
+      expect(visible.location).toEqual(valueLocation);
+    });
+
+    it("should send its look and time span", async () => {
+      const state = await stateOf({
+        visible: true,
+        overlaid: true,
+        style: "area",
+        timeSpan: TimeSpan.minutes(5).nanoseconds,
+      });
+      expect(state.sparkline).toMatchObject({
+        overlaid: true,
+        filled: true,
+        timeSpan: TimeSpan.minutes(5).nanoseconds,
+      });
+    });
+
+    it("should read the average and the extremes of its channel", async () => {
+      const line = (await stateOf({ visible: true })).sparkline;
+      expect(line?.average.props).toMatchObject({ channel: 7, aggregation: "average" });
+      expect(line?.extremes.props).toMatchObject({
+        channel: 7,
+        aggregation: "min_max",
+      });
+    });
+
+    it("should read at most four extra channels", async () => {
+      const channels = [11, 12, 13, 14, 15];
+      const line = (await stateOf({ visible: true, channels })).sparkline;
+      expect(line?.others.map(({ props }) => props.channel)).toEqual([11, 12, 13, 14]);
+    });
+
+    it("should send its redline only when the sparkline shows it", async () => {
+      const redline: xcolor.Scale = {
+        bands: [
+          {
+            key: "high",
+            threshold: 5,
+            color: xcolor.construct("#ff0000"),
+            flashing: false,
+            normal: false,
+          },
+        ],
+        smooth: false,
+      };
+      const hidden = await stateOf({ visible: true }, { redline });
+      expect(hidden.sparkline?.redline).toBeUndefined();
+      const shown = await stateOf({ visible: true, redlineVisible: true }, { redline });
+      expect(shown.sparkline?.redline?.bands[0].threshold).toBe(5);
+      // The background of the cell keeps its own redline.
+      expect(shown.backgroundTelem).toEqual(hidden.backgroundTelem);
+      expect(shown.backgroundTelem.type).not.toBe(telem.noopColorSourceSpec.type);
+    });
+  });
+
   it("should send an empty placeholder to the worker", async () => {
     const before = CapturingValue.states.length;
     renderValue({});

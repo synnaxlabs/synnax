@@ -143,7 +143,8 @@ export interface Snapshot {
   /**
    * The end of the newest sample's span: of any stored or streamed sample for a dynamic
    * window, of any in the window for a static one that streams, and of the streamed
-   * samples otherwise. A video request gives none.
+   * samples otherwise. A points request gives it to half a point's time until a sample
+   * streams in. A video request gives none.
    */
   end?: TimeStamp;
   /**

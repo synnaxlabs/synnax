@@ -13,7 +13,7 @@ import { table } from "@synnaxlabs/client";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text as BaseText } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { type border, box, color } from "@synnaxlabs/x";
+import { type border, box, color, location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
@@ -107,6 +107,7 @@ export const Value = ({
   level = "h5",
   textColor,
   redline,
+  sparkline,
   fillColor,
   selected,
   box: b,
@@ -132,7 +133,21 @@ export const Value = ({
     stalenessTimeout,
     stalenessColor: staleColor,
     backgroundTelem,
-    location: { x: "center", y: "center" },
+    precision,
+    notation,
+    location: sparkline.visible ? sparkline.valueLocation : location.CENTER,
+    sparkline: sparkline.visible
+      ? {
+          ...BaseValue.sparklineSources({
+            channel,
+            others: sparkline.channels,
+            timeSpan: sparkline.timeSpan,
+          }),
+          overlaid: sparkline.overlaid,
+          filled: sparkline.style === "area",
+          redline: sparkline.redlineVisible ? redline : undefined,
+        }
+      : undefined,
     clip: true,
     borderRadius,
   });

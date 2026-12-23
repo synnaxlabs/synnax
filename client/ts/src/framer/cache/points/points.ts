@@ -381,7 +381,7 @@ export class Points {
     if (payload == null) throw new NotFoundError(`channel ${this.key} not found`);
     if (!payload.dataType.isNumeric)
       throw new ValidationError(
-        `a points limit needs a channel of numbers, not ${payload.dataType.toString()}`,
+        `cannot draw a ${payload.dataType.toString()} channel: its samples are not numbers`,
       );
     this.props.store.setChannel(payload);
     this.found = true;

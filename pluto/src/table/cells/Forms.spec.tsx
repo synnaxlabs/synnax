@@ -99,6 +99,50 @@ describe("ValueForm", () => {
     });
   });
 
+  describe("style tab", () => {
+    const show = () => {
+      const result = renderTab("Style");
+      fireEvent.click(result.getByLabelText("Visible"));
+      return result;
+    };
+
+    it("should hide the settings of a hidden sparkline", () => {
+      const { queryByText } = renderTab("Style");
+      expect(queryByText("Overlay")).toBeNull();
+      expect(queryByText("Position")).toBeNull();
+    });
+
+    it("should show the sparkline and its settings", () => {
+      const { getByText } = show();
+      expect(methods.get(path.sparkline.visible).value).toBe(true);
+      ["Overlay", "Redline", "Time span", "Extra channels", "Position"].forEach(
+        (label) =>
+          expect(getByText(label, { selector: "label *, label" })).toBeDefined(),
+      );
+    });
+
+    it("should write the style", () => {
+      const { getByText } = show();
+      fireEvent.click(getByText("Line and fill"));
+      expect(methods.get(path.sparkline.style).value).toBe("area");
+    });
+
+    it("should write each place of the value", () => {
+      const { getByLabelText } = show();
+      expect(getByLabelText("Left").ariaPressed ?? "true").toBe("true");
+      fireEvent.click(getByLabelText("Bottom right"));
+      expect(methods.get(path.sparkline.valueLocation).value).toEqual({
+        x: "right",
+        y: "bottom",
+      });
+      fireEvent.click(getByLabelText("Center"));
+      expect(methods.get(path.sparkline.valueLocation).value).toEqual({
+        x: "center",
+        y: "center",
+      });
+    });
+  });
+
   describe("redline tab", () => {
     const bars = (container: HTMLElement) =>
       Array.from(container.querySelectorAll<HTMLElement>(".pluto-redline-form__bar"));
