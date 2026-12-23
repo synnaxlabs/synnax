@@ -270,10 +270,12 @@ export const RequestFields = ({
     });
   const setLine = (next: Line) => {
     onAddressChange?.();
-    const clears = body && typedBody && !sendsBody(next.method);
-    const cleared =
-      clears && sendsBody(request.method) ? parseBody(message.payload, "") : {};
-    setRequest({ ...request, ...next }, "value" in cleared ? cleared.value : undefined);
+    let payload: icd.Payload | undefined;
+    if (body && typedBody && !sendsBody(next.method) && sendsBody(request.method)) {
+      const cleared = parseBody(message.payload, "");
+      if ("value" in cleared) payload = cleared.value;
+    }
+    setRequest({ ...request, ...next }, payload);
   };
   const handleImport: Curl.Apply = (command) => {
     const next = fromCurl(message, write.bindings, command, { methods, body });
