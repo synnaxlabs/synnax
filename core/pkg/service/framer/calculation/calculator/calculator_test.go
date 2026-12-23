@@ -981,8 +981,8 @@ var _ = Describe("Calculator", Ordered, func() {
 			own := compiler.OwnClock(clock.Key())
 			// Without a leading input, each output has a series of its own.
 			var (
-				gotValues []int64
-				gotStamps []telem.TimeStamp
+				gotValues = make([]int64, 0, len(values))
+				gotStamps = make([]telem.TimeStamp, 0, len(units))
 			)
 			for _, s := range fr.Get(calc.Key()).Series {
 				gotValues = append(gotValues, s.Unmarshal[int64]()...)
@@ -1203,7 +1203,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			_, changed := g.Next(ctx, clocked(split(1, 10, units, 1, 2, 3)), saveReport)
 			Expect(changed).To(BeFalse())
 			of, _ := g.Next(ctx, clocked(samples(0, 1, units...)), saveReport)
-			var values []int64
+			values := make([]int64, 0, 4)
 			for _, s := range of.Get(calc.Key()).Series {
 				values = append(values, s.Unmarshal[int64]()...)
 			}
@@ -1225,7 +1225,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			fr := samples(0, 1, 1, 2, 3, 4).Extend(samples(1, 10, 1, 2, 3, 4))
 			of, _ := calculator.Group{c, next}.Next(ctx, clocked(fr), saveReport)
 			Expect(of.Get(calc.Key()).Series).To(HaveLen(4))
-			var values []int64
+			values := make([]int64, 0, 4)
 			for _, s := range of.Get(chained.Key()).Series {
 				values = append(values, s.Unmarshal[int64]()...)
 			}
