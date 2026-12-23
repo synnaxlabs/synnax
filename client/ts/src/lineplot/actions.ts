@@ -254,12 +254,18 @@ const handlers: Handlers = {
     const added = payload.channels.filter((channel) => !currentSet.has(channel));
     const oldChannels = actions.snapshotDraft(current);
     if (deep.equal(oldChannels, payload.channels)) return actions.NO_OP_RESULT;
-    // A new order of the same channels changes no membership, so the moved channels
-    // are the targets.
+    // A new order or a dropped duplicate changes no membership, so the channels at
+    // each position that differs are the targets.
     const changed =
       added.length > 0 || removed.length > 0
         ? [...removed, ...added]
-        : payload.channels.filter((channel, i) => current[i] !== channel);
+        : Array.from(
+            { length: Math.max(current.length, payload.channels.length) },
+            (_, i) => [payload.channels[i], current[i]],
+          )
+            .filter(([a, b]) => a !== b)
+            .flat()
+            .filter((c): c is channel.Key => c != null);
     state.channels[axis] = [...payload.channels];
     const { lines, dropped } = reconcileLines(state.key, state.channels, state.lines);
     state.lines = lines;

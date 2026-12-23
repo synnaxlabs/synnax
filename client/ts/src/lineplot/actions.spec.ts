@@ -485,6 +485,17 @@ describe("lineplot reducer", () => {
       expect(targets).toEqual(["channel:2", "channel:1"]);
     });
 
+    it("should target a duplicate channel that is dropped", () => {
+      const state = createEmpty({
+        channels: { x1: undefined, y1: [1, 2, 2], y2: [], y3: [], y4: [] },
+      });
+      const { next, targets } = lineplot.reduceAll(state, [
+        lineplot.setChannels({ axisKey: "y1", channels: [1, 2] }),
+      ]);
+      expect(next.channels.y1).toEqual([1, 2]);
+      expect(targets).toEqual(["channel:2"]);
+    });
+
     it("should restore the previous channel order through its inverse", () => {
       const state = createEmpty({
         channels: { x1: undefined, y1: [1, 2], y2: [], y3: [], y4: [] },
