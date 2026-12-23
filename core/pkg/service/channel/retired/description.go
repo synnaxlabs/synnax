@@ -34,6 +34,9 @@ func Description(res Result) string {
 	for _, group := range byChannel(res.Stops) {
 		lines = append(lines, stopText(group))
 	}
+	if len(res.Stops) > 0 && res.Program.Graph != nil {
+		lines = append(lines, "You can also write the Arc again as text.")
+	}
 	for _, l := range res.Limits {
 		was := ""
 		if l.Level >= 0 {
@@ -53,15 +56,21 @@ func Description(res Result) string {
 			was,
 		))
 	}
-	read := make(set.Set[channel.Key])
-	for _, r := range res.Reads {
-		if !read.Contains(r.Channel.Key) {
-			read.Add(r.Channel.Key)
-			lines = append(lines, fmt.Sprintf(
-				"It reads the time of `%s` in place of `%s`, which is gone.",
-				r.Source.Path, r.Channel.Path,
-			))
+	lines = append(lines, readLines(res.Reads)...)
+	for _, group := range byChannel(res.Stays) {
+		ch := group[0].Channel
+		path := "`" + ch.Path + "`"
+		if ch.Extra != "" {
+			path = fmt.Sprintf("`%s`, the new name of `%s`", ch.Extra, ch.Path)
 		}
+		lines = append(lines, fmt.Sprintf(
+			"On %s, it reads %s. That channel no longer gets the times of %s, only "+
+				"those that a task or an Arc writes to it.",
+			places(group), path,
+			join(lo.Map(ch.Users, func(u User, _ int) string {
+				return "`" + u.Path + "`"
+			})),
+		))
 	}
 	for _, c := range res.Extra {
 		lines = append(lines, fmt.Sprintf(
@@ -69,6 +78,31 @@ func Description(res Result) string {
 		))
 	}
 	return strings.Join(lines, " ")
+}
+
+// readLines returns the sentences for reads, once for each channel that is gone.
+func readLines(reads []Read) []string {
+	var lines []string
+	read := make(set.Set[channel.Key])
+	for _, r := range reads {
+		if !read.Contains(r.Channel.Key) {
+			read.Add(r.Channel.Key)
+			lines = append(lines, fmt.Sprintf(
+				"It reads the time of `%s` in place of `%s`, which is gone.",
+				r.Source.Path, r.Channel.Path,
+			))
+			if other, ok := r.other(); ok {
+				lines = append(lines, fmt.Sprintf(
+					"`%s` also had the times of other channels, such as `%s`. A time at "+
+						"which `%s` has no sample no longer counts.",
+					r.Channel.Path,
+					other.Path,
+					r.Source.Path,
+				))
+			}
+		}
+	}
+	return lines
 }
 
 // byChannel returns stops in groups of one channel and one kind, in their order.

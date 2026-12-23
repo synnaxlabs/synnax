@@ -34,22 +34,15 @@ import (
 //   - It has no samples, and it times no channel or is virtual.
 func RetiringIndexes(facts map[Key]IndexFact, stored []cesium.StoredKey) Keys {
 	var (
-		// hold holds each channel with samples, and clocks each one whose samples time
-		// another channel.
-		hold, clocks = make(set.Set[Key], len(stored)), make(set.Set[Key])
+		// hold holds each channel with samples.
+		hold = make(set.Set[Key], len(stored))
 		// times holds each index that times a channel, and live each one that times a
 		// channel with samples.
 		times, live = make(set.Set[Key]), make(set.Set[Key])
 	)
 	for _, s := range stored {
-		if s.Deleted {
-			continue
-		}
-		if s.Size > 0 {
+		if !s.Deleted && s.Size > 0 {
 			hold.Add(Key(s.Key))
-		}
-		if len(s.Users) > 0 {
-			clocks.Add(Key(s.Key))
 		}
 	}
 	for _, f := range facts {
@@ -66,8 +59,6 @@ func RetiringIndexes(facts map[Key]IndexFact, stored []cesium.StoredKey) Keys {
 		switch {
 		case !f.IsIndex:
 			return true
-		case clocks.Contains(key):
-			return false
 		case hold.Contains(key):
 			return !live.Contains(key)
 		}
@@ -83,7 +74,8 @@ func RetiringIndexes(facts map[Key]IndexFact, stored []cesium.StoredKey) Keys {
 //
 // kept maps an index of keys to the channel, in the same folder, that takes its name.
 // When no channel can have the path of the index any more, or gone holds the index, it
-// takes the first free name after that: the name with _2, _3, and so on.
+// takes FreeName. An index of gone that is not in keys stays, and takes FreeName
+// itself.
 //
 // extra maps an index of keys to a channel of CreateExtra in the same transaction. The
 // next Service.CopyExtraTimes after the commit copies the stamps of the index that time
@@ -94,8 +86,12 @@ func (w Writer) RetireIndexes(
 	kept, extra map[Key]Key,
 	gone set.Set[Key],
 ) error {
+	names, err := w.newNames(ctx, keys, kept, gone)
+	if err != nil {
+		return err
+	}
 	if len(keys) == 0 {
-		return nil
+		return w.setNames(ctx, names)
 	}
 	facts, err := IndexFacts(ctx, w.tx)
 	if err != nil {
@@ -127,7 +123,7 @@ func (w Writer) RetireIndexes(
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	if err = w.takeNames(ctx, channels, kept, gone); err != nil {
+	if err = w.setNames(ctx, names); err != nil {
 		return err
 	}
 	if err = w.clearLimitStatus(ctx); err != nil {
@@ -164,6 +160,16 @@ func (w Writer) createRetired(
 		return r
 	})
 	return w.svc.retiredClocks.NewCreate().Entries(&clocks).Exec(ctx, w.tx)
+}
+
+// FreeName returns the first free name after the one of the channel with key in its
+// folder: the name with _2, _3, and so on.
+func (w Writer) FreeName(ctx context.Context, key Key) (string, error) {
+	ch, err := w.index(ctx, key)
+	if err != nil {
+		return "", err
+	}
+	return w.freeName(ctx, ch.Name, ch.Group)
 }
 
 // ExtraName returns the name that CreateExtra gives the channel for the index with key:
@@ -218,32 +224,41 @@ func (w Writer) index(ctx context.Context, key Key) (Channel, error) {
 	return ch, err
 }
 
-// takeNames gives each channel that kept maps one of retired to the name of the retired
-// one, or the first free name after it when no channel can have that path or gone holds
-// the retired one.
-func (w Writer) takeNames(
+// newNames returns the name that RetireIndexes gives each channel of kept, and each
+// index of gone that is not in retired. A program can still hold each old name, so call
+// it while the channels have them: no new name is then an old one of another channel.
+func (w Writer) newNames(
 	ctx context.Context,
-	retired []Channel,
+	retired Keys,
 	kept map[Key]Key,
 	gone set.Set[Key],
-) error {
-	if len(kept) == 0 {
-		return nil
-	}
-	names := make(map[Key]string, len(kept))
-	for _, c := range retired {
-		to, ok := kept[c.Key()]
-		if !ok {
-			continue
+) (map[Key]string, error) {
+	names := make(map[Key]string, len(kept)+len(gone))
+	for key, to := range kept {
+		c, err := w.index(ctx, key)
+		if err != nil {
+			return nil, err
 		}
-		name := c.Name
-		if gone.Contains(c.Key()) || checkPath(c.Group, name) != nil {
-			var err error
-			if name, err = w.freeName(ctx, name, c.Group); err != nil {
-				return err
+		names[to] = c.Name
+		if gone.Contains(key) || checkPath(c.Group, c.Name) != nil {
+			if names[to], err = w.freeName(ctx, c.Name, c.Group); err != nil {
+				return nil, err
 			}
 		}
-		names[to] = name
+	}
+	for key := range gone.Difference(set.New(retired...)) {
+		var err error
+		if names[key], err = w.FreeName(ctx, key); err != nil {
+			return nil, err
+		}
+	}
+	return names, nil
+}
+
+// setNames gives each channel of names its name there.
+func (w Writer) setNames(ctx context.Context, names map[Key]string) error {
+	if len(names) == 0 {
+		return nil
 	}
 	return w.svc.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, *Channel](slices.Collect(maps.Keys(names))...)).

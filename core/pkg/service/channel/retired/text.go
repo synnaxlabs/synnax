@@ -507,7 +507,7 @@ func (c *conversion) names(ctx context.Context, resolver symbol.Resolver) error 
 		if !ok || (st.setsLevel() && !p.extra) {
 			continue
 		}
-		if st.role == roleRead && st.input != nil {
+		if st.role == roleRead && st.input != nil && !p.stays(true) {
 			if done.Contains(st.input) {
 				continue
 			}
@@ -519,13 +519,27 @@ func (c *conversion) names(ctx context.Context, resolver symbol.Resolver) error 
 		}
 		edit, ok := c.edit(st, p)
 		ok = ok && (!st.taken || st.role != roleRead)
+		reads := st.role == roleRead || st.role == roleTimeOf
+		if p.stays(reads) {
+			if reads {
+				c.res.Stays = append(
+					c.res.Stays,
+					Stop{Site: c.at(st), Channel: p.channel},
+				)
+			}
+			if p.channel.Extra == "" {
+				continue
+			}
+			edit, ok = st.ref.Edit(p.channel.Extra, st.scope.Captures)
+			reads = false
+		}
 		switch {
 		case ok:
 			c.changes = append(c.changes, change{
 				edits: []text.Edit{edit},
 				site:  st,
 				plan:  p,
-				reads: st.role == roleRead || st.role == roleTimeOf,
+				reads: reads,
 			})
 		case st.role == roleWrite || p.indirect:
 			c.stop(st, p, p.writes)
@@ -549,7 +563,8 @@ func (c *conversion) retype(
 		return err
 	}
 	calls = lo.Filter(calls, func(st site, _ int) bool {
-		return lo.HasKey(c.plans, st.key)
+		p, ok := c.plans[st.key]
+		return ok && !p.stays(true)
 	})
 	if edits == nil {
 		for _, st := range calls {
@@ -570,7 +585,7 @@ func (c *conversion) retype(
 }
 
 // retyped returns the edits of retype for calls, which are all that give in a channel,
-// or nil when the calls stay.
+// or nil when the calls stay, also when one of them gives in a channel that stays.
 func (c *conversion) retyped(
 	ctx context.Context,
 	resolver symbol.Resolver,
@@ -587,7 +602,7 @@ func (c *conversion) retyped(
 	)
 	for _, st := range calls {
 		p, ok := c.plans[st.key]
-		if !ok || p.indirect {
+		if !ok || p.indirect || p.stays(true) {
 			return nil, nil
 		}
 		source, err := resolver.Resolve(ctx, p.source.Path)
@@ -713,7 +728,7 @@ func (s *source) apply(changes []change) string {
 	calls := false
 	for _, ch := range changes {
 		edits = append(edits, ch.edits...)
-		calls = calls || ch.site.role == roleRead
+		calls = calls || ch.reads && ch.site.role == roleRead
 	}
 	out := text.Rewrite(s.src.Text, edits)
 	if s.time != "" || !calls {
