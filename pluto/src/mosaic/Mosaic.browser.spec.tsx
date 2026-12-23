@@ -100,6 +100,29 @@ describe("Mosaic", () => {
     expect(document.elementFromPoint(rect.left + 10, rect.top + 5)).toBe(overlay);
   });
 
+  it("should not cover the canvas that draws under its leaves", async () => {
+    await renderThemed(
+      <div style={{ position: "relative", width: WIDTH, height: HEIGHT }}>
+        <div
+          data-testid="canvas"
+          style={{ position: "absolute", inset: 0, zIndex: 0 }}
+        />
+        <Haul.Provider>
+          <Mosaic.Frame>
+            <LeafTabs nodeKey={1} tabs={["a"]} />
+          </Mosaic.Frame>
+        </Haul.Provider>
+      </div>,
+    );
+    const canvas = screen.getByTestId("canvas");
+    const { left, top } = canvas.getBoundingClientRect();
+    const stack = document.elementsFromPoint(left + WIDTH / 2, top + HEIGHT / 2);
+    const mosaic = stack.findIndex((el) => el.classList.contains(CSS.B("mosaic")));
+    expect(mosaic).toBeGreaterThan(-1);
+    expect(stack.indexOf(canvas)).toBeGreaterThan(-1);
+    expect(stack.indexOf(canvas)).toBeLessThan(mosaic);
+  });
+
   it("should fill its container", async () => {
     const rect = (await renderMosaic()).getBoundingClientRect();
     expect(rect.width).toBe(WIDTH);
