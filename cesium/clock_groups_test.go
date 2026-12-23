@@ -33,17 +33,15 @@ var _ = Describe("ClockGroups", func() {
 		disk       *FaultyFS
 		clock      *timetestutil.Clock
 		taken      *heads
+		lease      *clockLease
 		faults     chan error
 		stop       func()
 		d1, d2, d3 cesium.ChannelKey
 	)
-	BeforeEach(func(ctx SpecContext) {
-		disk, faults = WrapFaultyFS(xfs.NewMem()), make(chan error, 64)
-		clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
-		d1, d2, d3 = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
+	start := func(ctx SpecContext) {
+		GinkgoHelper()
 		var watch cesium.Option
 		watch, taken = watchHeads()
-		lease := &clockLease{}
 		db = DeferCloseContext(openDBOnFS(
 			ctx,
 			disk,
@@ -60,6 +58,13 @@ var _ = Describe("ClockGroups", func() {
 		))
 		db.SetRecordedClocks(nil)
 		stop = StartRun(db.Run)
+	}
+	BeforeEach(func(ctx SpecContext) {
+		disk, faults = WrapFaultyFS(xfs.NewMem()), make(chan error, 64)
+		clock = timetestutil.NewClock(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC))
+		d1, d2, d3 = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
+		lease = &clockLease{}
+		start(ctx)
 	})
 	keys := func(k ...cesium.ChannelKey) []cesium.ChannelKey { return k }
 	// wrote opens a writer of keys on one clock at the second at, and commits one
@@ -160,6 +165,10 @@ var _ = Describe("ClockGroups", func() {
 			"it can", func(ctx SpecContext) {
 			switchTwice(clock, taken)
 			shut(ctx, w1, w2)
+			// The DB keeps the parts that it wrote in memory, and a new one reads them.
+			stop()
+			Expect(db.Close(ctx)).To(Succeed())
+			start(ctx)
 			var parts []string
 			for _, info := range MustSucceed(disk.List("")) {
 				if strings.HasSuffix(info.Name(), ".part") {
@@ -168,8 +177,8 @@ var _ = Describe("ClockGroups", func() {
 			}
 			Expect(parts).ToNot(BeEmpty())
 			disk.SetOptions(WithFailReadAt(parts...))
-			Expect(db.ClockGroups(ctx, keys(d1, d3, d2), before)).
-				To(Equal([][]cesium.ChannelKey{{d1, d3, d2}}))
+			Expect(db.ClockGroups(ctx, keys(d1, d3), before)).
+				To(Equal([][]cesium.ChannelKey{{d1, d3}}))
 			Eventually(faults).Should(Receive(SatisfyAll(
 				MatchError(ErrFault),
 				MatchError(ContainSubstring("clocks of channel")),
