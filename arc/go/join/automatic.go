@@ -97,6 +97,8 @@ type auto struct {
 	// running is a buffer for the fast inputs that run at a stamp, and unknown for
 	// those that run at it if they send again in time.
 	running, unknown []running
+	// started is true once a fast input has pushed to a live join.
+	started bool
 	// newest is a buffer for the inputs that hold the newest sample on each clock.
 	newest []int
 	// counted is a buffer for the samples that the number of an output counts.
@@ -204,6 +206,24 @@ func (j *Join) arrive(i int) {
 	in.quietFrom = in.arrived
 }
 
+// start counts the stop time of each input that has not pushed from the first push of a
+// fast one. So inputs that were all quiet since the join's start wait for each other. A
+// push of a slow input, such as a button, does not start the wait again.
+func (j *Join) start() {
+	a := j.auto
+	for i := range a.inputs {
+		if !a.inputs[i].pushed || !j.fast(i) {
+			continue
+		}
+		a.started = true
+		for k := range a.inputs {
+			if in := &a.inputs[k]; !in.pushed {
+				in.quietFrom = max(in.quietFrom, a.inputs[i].arrived)
+			}
+		}
+	}
+}
+
 // resume leaves the pause that a push of input i ends out of the stop times. A pause is
 // the time since the last push of a fast input, when i is fast and each fast input that
 // has pushed is past stopsAt. An input that stopped before the pause stays stopped. The
@@ -255,6 +275,9 @@ func (t *timed) stopsAt() telem.TimeStamp {
 func (j *Join) nextAutomatic(until telem.TimeStamp, out *Output) {
 	a := j.auto
 	a.until, a.wake = until, 0
+	if j.live && !a.started {
+		j.start()
+	}
 	for {
 		if n := j.together(until); n > 0 {
 			j.emitTogether(n, out)
