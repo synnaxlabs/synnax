@@ -1536,7 +1536,10 @@ TEST(WaitTest, WritesNothingToTheTimesOfAFrame) {
 TEST(WaitTest, ReportsAChannelOnceWhenItsClockPassesTheTimesOfItsSamples) {
     for (const auto newest: {true, false}) {
         SCOPED_TRACE(newest);
-        const OnUnderTest source(WAITS, {{WAITS, ::x::telem::FLOAT32_T, "valve"}});
+        const OnUnderTest source(
+            WAITS,
+            {{.key = WAITS, .data_type = ::x::telem::FLOAT32_T, .name = "valve"}}
+        );
         const auto given = [&source](const std::vector<WaitPart> &parts) {
             return given_of(source, frame_of(parts), true);
         };
@@ -1637,7 +1640,7 @@ TEST(WaitTest, DropsTheOldestSeriesPastTheBytesOfTheProgram) {
         {{WAITS, ::x::telem::UINT8_T}, {OTHER, ::x::telem::UINT8_T}}
     );
     const auto wait = [&state](const std::uint32_t key, const size_t part) {
-        ::x::telem::Series series(std::vector<std::uint8_t>(PART));
+        ::x::telem::Series series{std::vector<std::uint8_t>(PART)};
         series.alignment = ::x::telem::Alignment(part * PART);
         series.clock = key == OTHER ? OTHER_CLOCK : WAITS_CLOCK;
         ::x::telem::Frame frame(key, std::move(series)), out;

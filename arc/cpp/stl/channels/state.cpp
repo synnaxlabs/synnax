@@ -512,10 +512,10 @@ void State::fold(Clock &clock) {
 
 Series State::held_time(const x::telem::Series &ser) {
     const auto it = this->clocks.find(ser.clock);
-    if (it == this->clocks.end()) return nullptr;
+    if (it == this->clocks.end()) return {};
     auto &clock = it->second;
     if (auto time = holder_of(clock.times, ser); time != nullptr) return time;
-    if (clock.joined.empty() && clock.times.size() < 2) return nullptr;
+    if (clock.joined.empty() && clock.times.size() < 2) return {};
     fold(clock);
     return holder_of(clock.joined, ser);
 }
