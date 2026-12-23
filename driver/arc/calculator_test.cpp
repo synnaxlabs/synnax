@@ -152,11 +152,10 @@ TEST_F(CalculatorTest, TimesNestedResultsByTheTimesOfTheInput) {
     calculator.compute(frame);
     ASSERT_EQ(frame.at<int64_t>(outer.key, 1), 10);
     ASSERT_NE(frame.times, nullptr);
-    ASSERT_EQ(frame.times->size(), 3);
-    for (const auto &[_, series]: *frame.times) {
-        EXPECT_EQ(series.clock, CLOCK);
-        EXPECT_EQ(series.values<std::int64_t>(), std::vector<std::int64_t>({100, 200}));
-    }
+    ASSERT_EQ(frame.times->size(), 1);
+    const auto &held = frame.times->front().series;
+    EXPECT_EQ(held.clock, CLOCK);
+    EXPECT_EQ(held.values<std::int64_t>(), std::vector<std::int64_t>({100, 200}));
 }
 
 /// @brief it should compute nothing until a frame holds every input of the
@@ -266,6 +265,8 @@ constexpr ::arc::types::ChannelKey CALC = 10;
 constexpr ::arc::types::ChannelKey OUTER = 20;
 /// @brief a calculated channel of timestamps.
 constexpr ::arc::types::ChannelKey STAMPS = 30;
+/// @brief the first of the calculated channels of a spec that makes many of them.
+constexpr ::arc::types::ChannelKey MANY = 1000;
 
 /// @brief returns a FLOAT64 param named name.
 ::arc::types::Param f64_param(const std::string &name) {
@@ -465,7 +466,12 @@ Calculator load_local(
             std::vector<::arc::runtime::state::ChannelDigest> found;
             found.reserve(keys.size());
             for (const auto key: keys)
-                found.push_back(all.at(key));
+                found.push_back(
+                    key >= MANY
+                        ? ::arc::runtime::state::
+                              ChannelDigest{.key = key, .data_type = x::telem::FLOAT64_T, .is_virtual = true}
+                        : all.at(key)
+                );
             return {found, x::errors::NIL};
         },
         .now = std::move(now),
@@ -526,6 +532,102 @@ TEST(CalculatorClockTest, GivesAPlainResultTheClockOfItsInput) {
     ASSERT_EQ(frame.at<double>(CALC, 2), -3.0);
     EXPECT_EQ(clocks_of(frame, CALC), std::vector<std::uint32_t>{CLOCK});
     EXPECT_EQ(times_of(frame, CALC), std::vector<std::int64_t>({100, 200, 300}));
+}
+
+/// @brief returns calculations of BASE, one for each of ops, and their keys.
+std::pair<std::vector<synnax::arc::Calculation>, std::vector<::arc::types::ChannelKey>>
+many_of_base(const std::vector<std::string> &ops) {
+    std::vector<synnax::arc::Calculation> calculations;
+    std::vector<::arc::types::ChannelKey> keys;
+    for (std::size_t i = 0; i < ops.size(); i++) {
+        keys.push_back(MANY + static_cast<::arc::types::ChannelKey>(i));
+        calculations.push_back(calculation(BASE, keys.back(), ops[i]));
+    }
+    return {std::move(calculations), std::move(keys)};
+}
+
+/// @brief it should hold a time once for all the results that repeat it, however many
+/// calculations read one input, and give each result the stamps of the input.
+TEST(CalculatorClockTest, HoldsTheTimeOfOneClockOnce) {
+    for (const std::size_t n: {3, 100}) {
+        auto [calculations, keys] = many_of_base(std::vector<std::string>(n, "neg"));
+        auto calculator = load_local(calculations);
+        for (const auto late: {false, true}) {
+            auto frame = base_frame();
+            if (late) {
+                // The time came one frame before the samples.
+                x::telem::Frame times(1);
+                times.times = std::move(frame.times);
+                for (auto &[_, time]: *times.times)
+                    time.alignment = x::telem::Alignment(1, 3);
+                for (auto &series: *frame.series)
+                    series.alignment = x::telem::Alignment(1, 3);
+                calculator.compute(times);
+            }
+            calculator.compute(frame);
+            ASSERT_NE(frame.times, nullptr);
+            EXPECT_EQ(frame.times->size(), 1) << n << " late " << late;
+            for (const auto key: keys)
+                EXPECT_EQ(
+                    times_of(frame, key),
+                    std::vector<std::int64_t>({100, 200, 300})
+                );
+        }
+    }
+}
+
+/// @brief it should give an average its own time, as it takes the place of the first
+/// sample and the stamp of the last one, and hold that time once for two averages.
+TEST(CalculatorClockTest, HoldsATimeWithOtherStampsBesideTheOneOfTheInput) {
+    auto [calculations, keys] = many_of_base({"avg", "neg", "avg"});
+    calculations.push_back(calculation(keys[0], CALC, "neg"));
+    auto calculator = load_local(calculations);
+    auto frame = base_frame();
+    calculator.compute(frame);
+    for (const auto key: {keys[0], keys[2], CALC})
+        EXPECT_EQ(times_of(frame, key), std::vector<std::int64_t>{300});
+    EXPECT_EQ(times_of(frame, keys[1]), std::vector<std::int64_t>({100, 200, 300}));
+    ASSERT_NE(frame.times, nullptr);
+    std::vector<std::vector<std::int64_t>> held;
+    for (const auto &[_, time]: *frame.times)
+        held.push_back(time.values<std::int64_t>());
+    EXPECT_EQ(held, (std::vector<std::vector<std::int64_t>>{{100, 200, 300}, {300}}));
+}
+
+/// @brief it should put the time that came last at the end of the frame when it left
+/// out its repeat behind another time, as a runtime holds the last time of a clock for
+/// the samples that come later.
+TEST(CalculatorClockTest, EndsWithTheTimeThatCameLast) {
+    auto [calculations, keys] = many_of_base({"avg", "neg"});
+    auto calculator = load_local(calculations);
+    auto frame = base_frame();
+    calculator.compute(frame);
+    ASSERT_NE(frame.times, nullptr);
+    EXPECT_EQ(
+        frame.times->back().series.values<std::int64_t>(),
+        std::vector<std::int64_t>({100, 200, 300})
+    );
+}
+
+/// @brief it should keep apart two times that hold one place on two clocks.
+TEST(CalculatorClockTest, HoldsATimeForEachClock) {
+    auto calculator = load_local(
+        {calculation(BASE, CALC, "neg"), calculation(PLAIN, OUTER, "neg")}
+    );
+    auto frame = base_frame();
+    auto other = base_frame();
+    for (auto &series: *other.series) {
+        series.clock = CLOCK + 1;
+        frame.emplace(PLAIN, std::move(series));
+    }
+    x::telem::Series time(std::vector<std::int64_t>{7, 8, 9});
+    time.alignment = x::telem::Alignment(1, 0);
+    time.clock = CLOCK + 1;
+    frame.emplace_time(x::telem::NO_GROUP, std::move(time));
+    calculator.compute(frame);
+    EXPECT_EQ(frame.times->size(), 2);
+    EXPECT_EQ(times_of(frame, CALC), std::vector<std::int64_t>({100, 200, 300}));
+    EXPECT_EQ(times_of(frame, OUTER), std::vector<std::int64_t>({7, 8, 9}));
 }
 
 /// @brief it should compute a calculation, and one that reads it, once the time of the
