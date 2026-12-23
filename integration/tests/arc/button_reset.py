@@ -11,7 +11,7 @@ from abc import abstractmethod
 from collections.abc import Callable
 
 import synnax as sy
-from framework.utils import create_indexed_pair, create_virtual_channels, hold
+from framework.utils import create_channel, create_virtual_channels, hold
 from tests.arc.arc import ArcCase
 from x import random_name
 
@@ -124,24 +124,13 @@ sequence main() {{
 
 
 class StoredButtonResetByArc(ButtonResetByArc):
-    """The button is a stored channel with an index."""
-
-    index: str
+    """The button is a stored channel."""
 
     def create_button(self) -> None:
-        create_indexed_pair(self.client, self.button, data_type=sy.DataType.UINT8)
-        self.index = f"{self.button}_time"
-
-    def open_operator(self, name: str, authority: int = 100) -> sy.Writer:
-        return self.client.open_writer(
-            start=sy.Timestamp.now(),
-            channels=[self.index, self.button],
-            authorities=authority,
-            name=name,
-        )
+        create_channel(self.client, self.button, data_type=sy.DataType.UINT8)
 
     def press(self, operator: sy.Writer) -> None:
-        operator.write({self.index: sy.Timestamp.now(), self.button: 1})
+        operator.write({"time": sy.Timestamp.now(), self.button: 1})
 
 
 class ButtonOfTwoOperators(PressCase):
