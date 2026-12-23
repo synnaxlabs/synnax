@@ -2966,18 +2966,20 @@ TEST(CalculatorAutomaticTest, KeepsTheClockOfALateGroupedResult) {
         nodes.front() = on_node("read_a", JOINED);
         nodes.back().inputs.back() = channel_param(over);
         nodes.back().channels.write = {{over, "channel"}};
-        std::promise<void> release;
+        // The join of over waits for a late result only while its own read is pending.
+        std::promise<void> release, release_own;
         auto calculator = load_joined(
             {join_calculation(B), calculation(other, NEGATED, "neg"), over_both},
             std::make_shared<Heard>(),
-            [released = release.get_future().share()](
+            [released = release.get_future().share(),
+             own_released = release_own.get_future().share()](
                 const ::arc::runtime::state::ChannelDigest &ch,
                 x::telem::Timestamp,
                 x::telem::Timestamp,
                 size_t
             ) {
+                (ch.key == B ? released : own_released).wait();
                 if (ch.key != B) return std::pair{x::telem::Frame(), x::errors::NIL};
-                released.wait();
                 return std::pair{b_stored({7}, {1}), x::errors::NIL};
             },
             {{.key = over,
@@ -3037,6 +3039,7 @@ TEST(CalculatorAutomaticTest, KeepsTheClockOfALateGroupedResult) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
             late = compute(x::telem::Frame());
         }
+        release_own.set_value();
         EXPECT_TRUE(late);
         for (int i = 10; i < 40; i++)
             EXPECT_TRUE(live(i));
