@@ -61,6 +61,8 @@ export type StreamMultiChannelLogProps = z.input<typeof streamMultiChannelLogPro
 // A sample that waits for its time.
 interface Sample {
   alignment: bigint;
+  // The clock of the sample's series.
+  clock: number;
   value: string;
   text: boolean;
   receivedAt: TimeStamp;
@@ -794,6 +796,7 @@ export class StreamMultiChannelLog
       for (let i = skip; i < s.length; i++, position++)
         meta.pending.push({
           alignment: alignmentOf(s, i),
+          clock: s.clock,
           value: s.asString(i, true),
           text: s.dataType.equals(DataType.STRING),
           receivedAt,
@@ -840,7 +843,7 @@ export class StreamMultiChannelLog
       message: "Dropped log samples with no time",
       description:
         "The times of these samples did not arrive. Check that what writes to this " +
-        "channel also writes to its index channel.",
+        "channel also writes their times.",
     });
   }
 
@@ -967,8 +970,8 @@ export class StreamMultiChannelLog
 
 // Returns the older of the oldest sample held and the sample at time.
 const toMeta = (ch: channel.Channel, unwatch: destructor.Destructor): Meta => {
-  // A calculated channel has no index. The Core reads its history at the times of its
-  // primary input.
+  // The Core reads the history of a calculated channel at the times that the samples of
+  // its inputs give.
   const stored = ch.calculated || !ch.virtual;
   return {
     name: ch.name,
@@ -998,11 +1001,16 @@ const older = (
 
 const domainOf = (alignment: bigint): bigint => alignment >> 32n;
 
-// Returns whether sample p is older than the oldest sample held.
-const before = (p: { time: TimeStamp; alignment: bigint }, oldest: Oldest): boolean => {
+// Returns whether sample p is older than the oldest sample held. The clock of a
+// calculation gives each stamp one sample, which two reads can number differently.
+const before = (
+  p: Pick<Sample, "alignment" | "clock"> & { time: TimeStamp },
+  oldest: Oldest,
+): boolean => {
   const t = p.time.valueOf();
   if (t !== oldest.time) return t < oldest.time;
   return (
+    !channel.isCalculationClock(p.clock) &&
     oldest.alignment != null &&
     domainOf(p.alignment) === domainOf(oldest.alignment) &&
     p.alignment < oldest.alignment
@@ -1065,7 +1073,7 @@ const readPage = async (
   key: channel.Key,
   range: TimeRange,
   count: number,
-  keep: (sample: { time: TimeStamp; alignment: bigint }) => boolean,
+  keep: (sample: Page["samples"][number]) => boolean,
   signal: AbortSignal,
   recheckInterval: TimeSpan,
 ): Promise<Page> => {
@@ -1085,6 +1093,7 @@ const readPage = async (
     for (let i = 0; i < s.length; i++)
       read.push({
         alignment: alignmentOf(s, i),
+        clock: s.clock,
         value: s.asString(i, true),
         text: s.dataType.equals(DataType.STRING),
       });

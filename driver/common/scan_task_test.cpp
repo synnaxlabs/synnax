@@ -787,4 +787,22 @@ TEST(TestScanTask, StopsSignalsWhenAScanThrows) {
     ASSERT_TRUE(scan.task->start());
     ASSERT_EVENTUALLY_GE(scan.scanner->scans.load(), 3);
 }
+
+/// @brief it should refuse to configure a scan task that is not on a rack, and build no
+/// scanner.
+TEST(TestScanTask, ConfigureRefusesTaskWithoutRack) {
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    bool built = false;
+    auto [res, err] = configure_scan<ScanTaskConfig>(
+        ctx,
+        new_test_task_record(),
+        [&](const auto &) {
+            built = true;
+            return std::make_unique<MockScanner>();
+        }
+    );
+    ASSERT_MATCHES(err, NO_RACK);
+    EXPECT_EQ(res.task, nullptr);
+    EXPECT_FALSE(built);
+}
 }

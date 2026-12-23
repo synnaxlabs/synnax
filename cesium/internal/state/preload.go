@@ -220,6 +220,32 @@ func (p *preloads) overlaps(c *keyEntry, first, last telem.TimeStamp) (Pointer, 
 	return afterGap, true
 }
 
+// next returns the first stamp of the first visible pointer of c that starts after
+// last, or telem.TimeStampMax when there is none or when p lacks the records of c. No
+// pointer of c shares a stamp with the range from first to last.
+func (p *preloads) next(c *keyEntry, first, last telem.TimeStamp) telem.TimeStamp {
+	l, ok := p.of(c, first, last)
+	if !ok {
+		return telem.TimeStampMax
+	}
+	var next Pointer
+	if i := after(c.order, last); i < len(c.order) {
+		next = c.visible(c.order[i])
+	}
+	if l != nil {
+		_, next = l.nearest(first, last, Pointer{}, next)
+		if l.Later && (!l.Neighbors || next.Samples == 0 || next.First > l.Upper) {
+			p.missing = true
+			p.needs.Neighbors = append(p.needs.Neighbors, c.key)
+			return telem.TimeStampMax
+		}
+	}
+	if next.Samples == 0 {
+		return telem.TimeStampMax
+	}
+	return next.First
+}
+
 // A step can check a smaller range than the load, or use it again before Next. The
 // records that reached the load can then supply either neighbor.
 func (p *Preload) nearest(

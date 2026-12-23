@@ -215,12 +215,12 @@ func (db *DB) DeleteTimeRange(
 	return err
 }
 
-// indexInUse returns the refusal of a delete of tr from index while dependent, a
-// channel on index, holds data in tr.
-func indexInUse(index, dependent ChannelKey, tr telem.TimeRange) error {
-	return channel.Wrap(index, errors.Wrapf(
-		channel.Wrap(dependent, errors.New("depends on the index")),
-		"cannot delete the index on the time range %s",
+// clockInUse returns the refusal of a delete of tr from clock while dependent, a
+// channel that clock times, holds data in tr.
+func clockInUse(clock, dependent ChannelKey, tr telem.TimeRange) error {
+	return channel.Wrap(clock, errors.Wrapf(
+		channel.Wrap(dependent, errors.New("needs these timestamps")),
+		"cannot delete the timestamps in the time range %s",
 		tr,
 	))
 }

@@ -341,8 +341,17 @@ public:
         std::vector<std::shared_ptr<Alert>> notices = {},
         Hold hold = {}
     ) {
-        auto rack_key = task.rack;
-        auto [rack, rack_err] = ctx->client->racks.retrieve(rack_key);
+        if (!task.rack.has_value()) {
+            synnax::task::Status stat{
+                .name = TASK_NAME,
+                .variant = ::synnax::status::VARIANT_ERROR,
+                .message = "Status task is not on a rack",
+                .owner = synnax::task::resource_id(task.key),
+            };
+            ctx->set_status(stat);
+            return nullptr;
+        }
+        auto [rack, rack_err] = ctx->client->racks.retrieve(*task.rack);
         if (rack_err) {
             synnax::task::Status stat{
                 .name = TASK_NAME,

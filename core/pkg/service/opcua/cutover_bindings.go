@@ -16,6 +16,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -268,7 +269,8 @@ func (m move) bind(
 	key server.Key,
 ) error {
 	bindings := legacyBindings(p, m.nodes[device.TypedKey(d.Key)])
-	chs, err := m.channels(ctx, bindings)
+	keys := lo.Map(bindings, func(b binding, _ int) channel.Key { return b.channel })
+	facts, err := channel.IndexFactsOf(ctx, m.tx, keys)
 	if err != nil {
 		return err
 	}
@@ -276,8 +278,8 @@ func (m move) bind(
 		set.Set[channel.Key]{}
 	w := m.svc.Servers.NewWriter(m.tx)
 	for _, b := range bindings {
-		ch, ok := chs[b.channel]
-		if ch.IsIndex && !b.write {
+		fact, ok := facts[b.channel]
+		if fact.IsIndex && !b.write {
 			continue
 		}
 		// The unresolved list keys reads and writes alike, by channel.
@@ -320,31 +322,6 @@ func (m move) bind(
 		)
 	}
 	return nil
-}
-
-// channels returns the channel of each binding, keyed by channel. A missing channel
-// has no entry.
-func (m move) channels(
-	ctx context.Context,
-	bindings []binding,
-) (map[channel.Key]channel.Channel, error) {
-	keys := make([]channel.Key, len(bindings))
-	for i, b := range bindings {
-		keys[i] = b.channel
-	}
-	var chs []channel.Channel
-	if err := m.cfg.Channel.NewRetrieve().
-		Where(channel.MatchKeys(keys...)).
-		SkipMissingKeys().
-		Entries(&chs).
-		Exec(ctx, m.tx); err != nil {
-		return nil, err
-	}
-	byKey := make(map[channel.Key]channel.Channel, len(chs))
-	for _, ch := range chs {
-		byKey[ch.Key()] = ch
-	}
-	return byKey, nil
 }
 
 // action returns the insert of b into the reads, writes, or unresolved list of a

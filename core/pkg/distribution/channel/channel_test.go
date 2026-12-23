@@ -136,19 +136,6 @@ var _ = Describe("Channel", func() {
 			Expect(c.Key()).To(Equal(channel.NewKey(node.Key(1), 2)))
 		})
 	})
-	Describe("Index", func() {
-		It("Should return a zero key when the channel has no local index", func() {
-			c := channel.Channel{Leaseholder: 1, LocalKey: 2}
-			Expect(c.Index()).To(Equal(channel.Key(0)))
-		})
-		It(
-			"Should return the index key built from the leaseholder and local index",
-			func() {
-				c := channel.Channel{Leaseholder: 1, LocalKey: 2, LocalIndex: 3}
-				Expect(c.Index()).To(Equal(channel.NewKey(node.Key(1), 3)))
-			},
-		)
-	})
 	Describe("Lease", func() {
 		It("Should return the channel's leaseholder", func() {
 			c := channel.Channel{Leaseholder: 7}
@@ -182,56 +169,4 @@ var _ = Describe("Channel", func() {
 		),
 		Entry("a stored channel", channel.Channel{Leaseholder: 1, LocalKey: 2}, false),
 	)
-
-	Describe("StampedIndexes", func() {
-		It("Should map each data channel with an index to its index", func() {
-			Expect(channel.StampedIndexes([]channel.Channel{
-				{Leaseholder: 1, LocalKey: 1, LocalIndex: 1, IsIndex: true},
-				{Leaseholder: 1, LocalKey: 2, LocalIndex: 1},
-				{Leaseholder: 1, LocalKey: 3, LocalIndex: 1},
-				{Leaseholder: 1, LocalKey: 4, LocalIndex: 5},
-			})).To(Equal(map[channel.Key]channel.Key{
-				channel.NewKey(1, 2): channel.NewKey(1, 1),
-				channel.NewKey(1, 3): channel.NewKey(1, 1),
-				channel.NewKey(1, 4): channel.NewKey(1, 5),
-			}))
-		})
-		DescribeTable(
-			"Should leave out a channel that a writer does not stamp",
-			func(ch channel.Channel) {
-				Expect(channel.StampedIndexes([]channel.Channel{ch})).To(BeEmpty())
-			},
-			Entry(
-				"an index channel",
-				channel.Channel{
-					Leaseholder: 1,
-					LocalKey:    1,
-					LocalIndex:  1,
-					IsIndex:     true,
-				},
-			),
-			Entry(
-				"a data channel with no index",
-				channel.Channel{Leaseholder: 1, LocalKey: 2},
-			),
-			Entry(
-				"a leased virtual channel",
-				channel.Channel{
-					Leaseholder: 1,
-					LocalKey:    3,
-					LocalIndex:  1,
-					Virtual:     true,
-				},
-			),
-			Entry(
-				"a free channel",
-				channel.Channel{
-					Leaseholder: node.KeyFree,
-					LocalKey:    4,
-					LocalIndex:  1,
-					Virtual:     true,
-				},
-			),
-		)
-	})
 })

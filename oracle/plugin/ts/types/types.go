@@ -1384,6 +1384,11 @@ func isListTypeRef(r resolution.TypeRef) bool {
 	return isArrayTypeRef(r) && r.ArraySize == nil
 }
 
+// isSensitive reports whether the values of field must not show in a parse error.
+func isSensitive(field resolution.Field) bool {
+	return hasTSExpression(field, "sensitive", "no_sensitive")
+}
+
 func hasPreserveCase(field resolution.Field) bool {
 	return hasTSExpression(field, "preserve_case", "no_preserve_case")
 }
@@ -2278,32 +2283,33 @@ func (p *Plugin) processField(
 		fd.ZodType = fmt.Sprintf("%s.pick({ %s: true })", fd.ZodType, camel)
 		fd.TSType = fmt.Sprintf("Pick<%s, %q>", fd.TSType, camel)
 	}
-	// A type-param field takes its case markers on the fallback alone, before an
+	// A type-param field takes its marks on the fallback alone, before an
 	// optional wrap covers the caller's schema too.
 	clears := data.patched.clears(field, parentType)
 	if field.Type.IsTypeParam() {
-		wrapCase(&fd, field, data)
+		wrapMarks(&fd, field, data)
 		p.wrapCollection(&fd, field, clears, table, data)
 	} else {
 		p.wrapCollection(&fd, field, clears, table, data)
-		wrapCase(&fd, field, data)
+		wrapMarks(&fd, field, data)
 	}
 	return fd
 }
 
-// wrapCase applies the case markers of field to the fallback of fd's schema.
-func wrapCase(fd *fieldData, field resolution.Field, data *templateData) {
+// wrapMarks applies the schema marks of field to the fallback of fd's schema.
+func wrapMarks(fd *fieldData, field resolution.Field, data *templateData) {
 	for _, m := range []struct {
-		on     bool
-		format string
+		on          bool
+		pkg, format string
 	}{
-		{hasPreserveCase(field), "caseconv.preserveCase(%s)"},
-		{hasPreserveKeys(field), "caseconv.preserveKeys(%s)"},
+		{hasPreserveCase(field), "caseconv", "caseconv.preserveCase(%s)"},
+		{hasPreserveKeys(field), "caseconv", "caseconv.preserveKeys(%s)"},
+		{isSensitive(field), "zod", "zod.sensitive(%s)"},
 	} {
 		if !m.on {
 			continue
 		}
-		addXImport(data, xImport{name: "caseconv", submodule: "caseconv"})
+		addXImport(data, xImport{name: m.pkg, submodule: m.pkg})
 		param, fallback := splitTypeParam(fd.ZodType)
 		fd.ZodType = param + fmt.Sprintf(m.format, fallback)
 	}
@@ -3909,18 +3915,23 @@ func arrayElementType(
 }
 
 // structFieldsByName resolves typeRef to a struct type and maps its unified
-// fields by unqualified name. It returns an empty map when typeRef does not
-// resolve to a struct.
+// fields, with the type arguments of typeRef bound, by unqualified name. It returns an
+// empty map when typeRef does not resolve to a struct.
 func structFieldsByName(
 	typeRef resolution.TypeRef,
 	table *resolution.Table,
 ) map[string]resolution.Field {
 	out := map[string]resolution.Field{}
-	resolved, _, ok := resolution.Dealias(typeRef, table)
+	resolved, structRef, ok := resolution.Dealias(typeRef, table)
 	if !ok {
 		return out
 	}
+	args := resolution.TypeArgMap(
+		resolution.TypeParams(resolved.Form),
+		structRef.TypeArgs,
+	)
 	for _, f := range resolution.UnifiedFields(resolved, table) {
+		f.Type = resolution.SubstituteTypeRef(f.Type, args)
 		out[f.Name] = f
 	}
 	return out

@@ -14,10 +14,9 @@ from playwright.sync_api import expect
 import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import Readout, Schematic, Symbol, Valve
-from framework.utils import create_indexed_channel, create_time_index
+from framework.utils import create_channel
 
 CHANNEL_NAME = "multi_edit_channel"
-INDEX_NAME = "multi_edit_index"
 
 RED = (255, 0, 0)
 BLUE = (0, 0, 255)
@@ -48,21 +47,18 @@ class MultiEdit(ConsoleCase):
 
     def setup(self) -> None:
         super().setup()
-        self.index = create_time_index(self.client, INDEX_NAME)
-        self.channel = create_indexed_channel(
+        self.channel = create_channel(
             self.client,
             CHANNEL_NAME,
             data_type=sy.DataType.FLOAT64,
-            index_key=self.index.key,
         )
 
     def open_valves(self) -> None:
         """Write an open state to the channel of the valves. A valve whose channel has
         no data draws shut in the line gray, so only an open valve shows its color.
         """
-        keys = [self.index.key, self.channel.key]
-        with self.client.open_writer(sy.Timestamp.now(), keys) as writer:
-            writer.write({self.index.key: sy.Timestamp.now(), self.channel.key: 1})
+        with self.client.open_writer(sy.Timestamp.now(), self.channel.key) as writer:
+            writer.write({"time": sy.Timestamp.now(), self.channel.key: 1})
 
     def run(self) -> None:
         schematic = self.console.pages.create(Schematic, "multi_edit_schematic")

@@ -104,14 +104,14 @@ func structDefaultFills(
 	val resolution.ExpressionValue,
 	data *templateData,
 ) []defaultFillData {
-	resolved, _, ok := resolution.Dealias(structRef, data.table)
+	resolved, ref, ok := resolution.Dealias(structRef, data.table)
 	if !ok {
 		return nil
 	}
 	if _, ok := resolved.Form.(resolution.StructForm); !ok {
 		return nil
 	}
-	fields := resolution.UnifiedFields(resolved, data.table)
+	fields := instanceFields(resolved, ref, data)
 	// SetDefaults fills a type that sets defaults before these fills run, so a zero
 	// leaf must be written out to override it.
 	defaulted := typeSetsDefaults(structRef, data, set.New[string]())
@@ -443,13 +443,7 @@ func structLiteralAssignments(
 	if !ok {
 		return nil, false
 	}
-	fields := resolution.UnifiedFields(resolved, data.table)
-	if form, ok := resolved.Form.(resolution.StructForm); ok && form.IsGeneric() {
-		fields = lo.Map(fields, func(f resolution.Field, _ int) resolution.Field {
-			f.Type = bindTypeArgs(f.Type, form.TypeParams, structRef.TypeArgs, data)
-			return f
-		})
-	}
+	fields := instanceFields(resolved, structRef, data)
 	sub, ok := fieldAssignments(selector, fields, v.Fields, defaulted, data, next)
 	if !ok {
 		return nil, false
@@ -490,10 +484,29 @@ func emptyVariantAssignments(
 	return append(lines, selector+".Variant = "+expr), true
 }
 
+// instanceFields returns the fields of the struct resolved, with the type arguments of
+// ref, its reference, bound.
+func instanceFields(
+	resolved resolution.Type,
+	ref resolution.TypeRef,
+	data *templateData,
+) []resolution.Field {
+	fields := resolution.UnifiedFields(resolved, data.table)
+	form, ok := resolved.Form.(resolution.StructForm)
+	if !ok || !form.IsGeneric() {
+		return fields
+	}
+	return lo.Map(fields, func(f resolution.Field, _ int) resolution.Field {
+		f.Type = bindTypeArgs(f.Type, form.TypeParams, ref.TypeArgs, data)
+		return f
+	})
+}
+
 // bindTypeArgs returns ref with each of params replaced by the type argument at its
 // position in args, so a generic struct's field types name its concrete instantiation.
-// When the resolver renders defaulted parameters as their defaults, a defaulted
-// parameter stays unbound so the field keeps the type its declaration has.
+// A defaulted parameter with no argument, or any defaulted parameter when the resolver
+// renders defaulted parameters as their defaults, takes its default, which is the type
+// its declaration has.
 func bindTypeArgs(
 	ref resolution.TypeRef,
 	params []resolution.TypeParam,
@@ -502,13 +515,16 @@ func bindTypeArgs(
 ) resolution.TypeRef {
 	if ref.IsTypeParam() {
 		for i, p := range params {
-			if p.Name != ref.TypeParam.Name || i >= len(args) {
+			if p.Name != ref.TypeParam.Name {
 				continue
 			}
-			if p.HasDefault() && data.ctx.SubstituteDefaultedTypeParams {
-				return ref
+			if p.HasDefault() &&
+				(i >= len(args) || data.ctx.SubstituteDefaultedTypeParams) {
+				return bindTypeArgs(*p.Default, params, args, data)
 			}
-			return args[i]
+			if i < len(args) {
+				return args[i]
+			}
 		}
 		return ref
 	}
@@ -1212,7 +1228,7 @@ func goEnumCheck(field resolution.Field, data *templateData) (enumCheckData, boo
 	}
 	return enumCheckData{
 		GoName:    naming.GetFieldName(field),
-		FieldName: field.Name,
+		FieldName: casing.FieldSnake(field.Name),
 		Optional:  field.Optional,
 		MapKey:    mapKey,
 	}, true

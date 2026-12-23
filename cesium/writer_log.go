@@ -16,6 +16,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"sync"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
@@ -26,6 +27,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/invariants"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -52,6 +54,11 @@ type logWriter struct {
 	// streamed is true when Write returns the stamps of the samples that the writer
 	// places on the stored stamps of its clock.
 	streamed bool
+	// skipsLate is WriterConfig.SkipsLate.
+	skipsLate bool
+	// room is the stamp of the first stored sample after the stretch of a writer with
+	// skipsLate, or telem.TimeStampMin when the next write must read it again.
+	room telem.TimeStamp
 	// unclaimed counts the keys of w that another writer claims.
 	unclaimed int
 	// skip is the predicate of the running Write, which skipHeldKeys calls.
@@ -100,8 +107,8 @@ type logWriter struct {
 	// lock is the lock of the Writer that holds w. The caller of each method holds it,
 	// and a wait for stamps releases it.
 	lock *writerLock
-	// extra holds the keys of the clock that a Handoff moved to w and that w does not
-	// write. w holds their claims and open segments until they move on or w closes.
+	// extra holds the keys that a pause moved to another group, with the open segments
+	// that they left in w, which w syncs and closes.
 	extra []*logKey
 	// whole and cuts hold the series of the frame in writeData and the byte offset that
 	// each has written, or -1 for a series that it skips.
@@ -258,15 +265,15 @@ type keyRange struct {
 // openLogWriters opens a log writer for each group of cfg on the pointer log layout, or
 // for its clock and channels when it has no group. It reads the channels of every group
 // before it opens the first, and closes each writer that it opened when a later one
-// fails. When a group names no index, it first checks that every group can open, so an
-// open that it refuses there takes no clock key.
+// fails. Before it picks a clock, it checks that every group can open, so an open that
+// it refuses there takes no clock key.
 func (db *DB) openLogWriters(
 	ctx context.Context,
 	cfg WriterConfig,
 ) ([]*logWriter, error) {
 	groups := cfg.Groups
 	if len(groups) == 0 {
-		groups = []Group{{Index: cfg.Clock, Keys: cfg.Channels}}
+		groups = []Group{{Keys: cfg.Channels, SyncClock: cfg.SyncClock}}
 	}
 	start, idle := cfg.Start, cfg.Start.IsZero()
 	if idle {
@@ -281,11 +288,15 @@ func (db *DB) openLogWriters(
 	opens := make([]logGroup, len(groups))
 	writers := make([]*logWriter, len(groups))
 	lock, due := new(writerLock), make(chan struct{}, 1)
+	clocks := sync.OnceValues(func() (set.Set[ChannelKey], error) {
+		return db.engine.clocksOfOthers(groups)
+	})
+	named := cfg.Clock
 	for i, g := range groups {
-		cfg.Clock, cfg.Channels = g.Index, lo.Uniq(g.Keys)
+		cfg.Clock, cfg.Channels = named, lo.Uniq(g.Keys)
 		var err error
-		// The writer of a group with no index writes the stamps of the clock it picks.
-		if g.Index != 0 {
+		// A writer whose open picks its clock writes the stamps of that clock.
+		if named != 0 {
 			if err = db.checkStart(cfg); err != nil {
 				return nil, err
 			}
@@ -295,7 +306,7 @@ func (db *DB) openLogWriters(
 				return nil, err
 			}
 		}
-		if opens[i], err = db.newLogGroup(cfg, i, g.TimeOf); err != nil {
+		if opens[i], err = db.newLogGroup(cfg, i, g.TimeOf, clocks); err != nil {
 			return nil, err
 		}
 		opens[i].cfg.Start, opens[i].cfg.Idle = start, idle
@@ -334,12 +345,14 @@ func (db *DB) openLogWriters(
 
 // newLogGroup returns the group at index i of an open, whose writer writes the clock
 // and the channels of cfg and is not open yet, against the samples of source when it is
-// not zero. The config of its state writer has no start. It holds db.mu only while it
-// reads the channels of cfg, since the open of the state writer can wait.
+// not zero. clocks gives clocksOfOthers of the open. The config of its state writer has
+// no start. It holds db.mu only while it reads the channels of cfg, since the open of
+// the state writer can wait.
 func (db *DB) newLogGroup(
 	cfg WriterConfig,
 	i int,
 	source ChannelKey,
+	clocks func() (set.Set[ChannelKey], error),
 ) (logGroup, error) {
 	w := &logWriter{
 		e:          db.engine,
@@ -348,12 +361,13 @@ func (db *DB) newLogGroup(
 		byKey:      make(map[ChannelKey]*logKey, len(cfg.Channels)),
 		unstored:   cfg.Unstored,
 		streamed:   cfg.Streamed,
+		skipsLate:  cfg.SkipsLate,
 		lastCommit: cfg.Start,
 		start:      cfg.Start,
 		fresh:      true,
 	}
 	w.skipHeldKeys = w.heldOrSkipped
-	stateCfg, err := db.readLogChannels(w, cfg, i, source)
+	stateCfg, err := db.readLogChannels(w, cfg, i, source, clocks)
 	if err != nil {
 		return logGroup{}, err
 	}
@@ -369,6 +383,7 @@ func (db *DB) readLogChannels(
 	cfg WriterConfig,
 	i int,
 	source ChannelKey,
+	clocks func() (set.Set[ChannelKey], error),
 ) (state.WriterConfig, error) {
 	picked, timed := cfg.Clock == 0, source != 0
 	if err := db.checkWriterKeys(cfg, picked || timed); err != nil {
@@ -391,7 +406,7 @@ func (db *DB) readLogChannels(
 		if clock.DataType != telem.TimestampT {
 			return state.WriterConfig{}, channel.Wrap(cfg.Clock, errors.Wrap(
 				validate.ErrValidation,
-				"index channel must be of type timestamp",
+				"writer clock must be of type timestamp",
 			))
 		}
 		data, err := db.engine.partFault(db.engine.timedByOther(cfg.Clock))
@@ -401,7 +416,7 @@ func (db *DB) readLogChannels(
 		if data {
 			return state.WriterConfig{}, channel.Wrap(cfg.Clock, errors.Wrap(
 				validate.ErrValidation,
-				"writer clock is not an index",
+				"writer clock has samples that another clock times",
 			))
 		}
 	}
@@ -417,17 +432,23 @@ func (db *DB) readLogChannels(
 			// An index channel with no segment yet is a clock only by the set that
 			// SetRecordedClocks gave.
 			own = own || db.anyRecorded(key)
+			times := false
+			if own && err == nil && (picked || timed) {
+				var others set.Set[ChannelKey]
+				others, err = clocks()
+				times = others.Contains(key)
+			}
 			switch {
 			case err != nil:
 				return state.WriterConfig{}, err
-			case own && picked:
+			case times:
 				return state.WriterConfig{}, refuse(
-					key, "an index channel is the clock of its own group",
+					key,
+					"the channel holds the stored times of another channel of the open",
 				)
-			case own && timed:
-				return state.WriterConfig{}, refuse(
-					key, "a group with a source writes no index channel",
-				)
+			case own && (picked || timed):
+				// The new samples of the key are data on the clock of the group. Its
+				// older segments keep their own stamps.
 			case own:
 				return state.WriterConfig{}, channel.Wrap(key, errors.Wrapf(
 					validate.ErrValidation,
@@ -531,6 +552,51 @@ func (e *engine) known(key ChannelKey) bool {
 func (e *engine) timedByOther(key ChannelKey) (bool, error) {
 	known, own, err := e.stamps(key)
 	return known && !own, err
+}
+
+// clocksOfOthers returns the keys of groups that a live record of another key names as
+// its clock, among the keys of groups and their sources. A part that it cannot read
+// gives none, and goes to the error handler.
+func (e *engine) clocksOfOthers(groups []Group) (set.Set[ChannelKey], error) {
+	written := set.New[ChannelKey]()
+	keys := make([]ChannelKey, 0, len(groups))
+	for _, g := range groups {
+		written.Add(g.Keys...)
+		keys = append(append(keys, g.Keys...), g.TimeOf)
+	}
+	keys = lo.Uniq(keys)
+	count := e.register()
+	defer e.unregister(count)
+	chs := make([]*state.Channel, len(keys))
+	e.state.Load(keys, chs)
+	others := set.New[ChannelKey]()
+	for i, ch := range chs {
+		if ch == nil {
+			continue
+		}
+		named := func(clock ChannelKey) bool {
+			return clock != keys[i] && written.Contains(clock)
+		}
+		var parted []ChannelKey
+		if ch.Oldest != 0 {
+			var err error
+			// A large part gives the clocks of all its keys, so only the records of
+			// this key can confirm one.
+			parted, err = e.partClocks(ch, telem.TimeRangeZero)
+			if err == nil && slices.ContainsFunc(parted, named) {
+				parted, err = e.partClocks(ch, telem.TimeRangeMax)
+			}
+			if _, err = e.partFault(false, err); err != nil {
+				return nil, err
+			}
+		}
+		for _, clock := range slices.Concat(ch.Clocks(), parted) {
+			if named(clock) {
+				others.Add(clock)
+			}
+		}
+	}
+	return others, nil
 }
 
 // partFault returns found, or false with the error handler given err when err is the
@@ -759,6 +825,9 @@ func (w *logWriter) claim(ctx context.Context) error {
 			return err
 		}
 	}
+	if w.skipsLate && !w.unstored && w.st != nil && w.stamps == nil {
+		return w.claimRoom(ctx)
+	}
 	if w.idle {
 		if err := w.st.ClaimFrom(ctx, w.in.first); err != nil {
 			return err
@@ -773,11 +842,44 @@ func (w *logWriter) claim(ctx context.Context) error {
 	return nil
 }
 
+// claimRoom claims the time of the checked frame. A frame that comes after stored
+// samples that w has not passed ends the stretch, since the time of a stretch holds no
+// sample of another one. claimRoom fails with a LateError, and claims nothing, when
+// stored data reaches the time of the frame.
+func (w *logWriter) claimRoom(ctx context.Context) error {
+	first, last := w.in.first, w.in.last
+	if w.number != 0 && last < w.room {
+		return nil
+	}
+	room, err := w.st.ClaimFor(ctx, first, last)
+	if taken, ok := errors.AsType[state.TakenError](err); ok {
+		return newLate(w.named(), first, taken.Last, w.timeError(err))
+	} else if err != nil {
+		return err
+	}
+	if w.number != 0 {
+		refused, err := w.endStretch(ctx, w.in.skip, nil)
+		if err != nil {
+			return err
+		}
+		if refused {
+			w.in.held = true
+			return nil
+		}
+	}
+	w.room = room
+	if w.idle || first < w.start {
+		w.idle, w.start = false, first
+	}
+	return nil
+}
+
 // write writes the series of fr, the checked frame, for the keys of w, except the keys
 // that its predicate skips.
 func (w *logWriter) write(ctx context.Context, fr Frame) (Frame, bool, error) {
 	w.landed = false
 	fr, skipped, err := w.writeKeys(ctx, fr)
+	skipped = skipped || (w.adapt != nil && w.adapt.cut)
 	if err == nil && w.landed {
 		w.writeSkipped = false
 	} else if err == nil && skipped {
@@ -976,16 +1078,20 @@ func (w *logWriter) validate(fr Frame) (telem.Series, int64, error) {
 		s := fr.RawSeriesAt(i)
 		// The clock takes int64 stamps too.
 		if err := lk.ch.ValidateSeries(s); err != nil {
+			if key := w.timed(); k == w.clock && key != k {
+				return clock, 0, channel.Wrap(key, errors.Wrap(err, "time"))
+			}
 			return clock, 0, channel.Wrap(k, err)
 		}
 		if lk.frame == w.frames {
-			return clock, 0, oneSeriesPerChannelError(lk.ch)
+			return clock, 0, oneSeriesPerChannelError(w.subject(k))
 		}
 		lk.frame = w.frames
 		if n == -1 {
 			n = s.Len()
 		} else if s.Len() != n {
-			return clock, 0, sameLengthForAllSeriesError(lk.ch, n, s)
+			key, of := w.subject(k)
+			return clock, 0, sameLengthForAllSeriesError(key, of, n, s)
 		}
 		if k == w.clock {
 			clock = s
@@ -1026,6 +1132,38 @@ func (w *logWriter) missingError() error {
 	return nil
 }
 
+// timed returns the channel that an error of the stamps of the current write names,
+// since a clock has no name: the first data channel of w in the write, or else of w. It
+// returns the clock for a writer of a clock alone.
+func (w *logWriter) timed() ChannelKey {
+	key := w.clock
+	for _, lk := range w.keys {
+		if lk.ch.Key == w.clock {
+			continue
+		}
+		if lk.frame == w.frames {
+			return lk.ch.Key
+		}
+		if key == w.clock {
+			key = lk.ch.Key
+		}
+	}
+	return key
+}
+
+// timeError returns err, an error of the stamps of the current write, with the name of
+// a channel that they time.
+func (w *logWriter) timeError(err error) error { return channel.Wrap(w.timed(), err) }
+
+// subject returns the channel that an error of the series of key names, and the word
+// for what the series holds.
+func (w *logWriter) subject(key ChannelKey) (ChannelKey, string) {
+	if named := w.timed(); key == w.clock && named != key {
+		return named, "time"
+	}
+	return key, "channel"
+}
+
 // checkOrder returns the first and last stamps of the clock series s, and the smallest
 // time between two of them that follow each other, or zero when s has one stamp. For a
 // writer that stores samples, the stamps must rise strictly, from after the last stamp
@@ -1037,17 +1175,21 @@ func (w *logWriter) checkOrder(
 	for i := range int(s.Len()) {
 		stamp := s.ValueAt[telem.TimeStamp](i)
 		if !w.unstored && (i > 0 || w.number != 0) && stamp <= prev {
-			return 0, 0, 0, channel.Wrap(w.clock, errors.Wrapf(
+			err := w.timeError(errors.Wrapf(
 				validate.ErrValidation,
-				"index out of order: timestamp %v at sample %d must be after %v",
+				"time out of order: timestamp %v at sample %d must be after %v",
 				stamp,
 				i,
 				prev,
 			))
+			if !w.skipsLate {
+				return 0, 0, 0, err
+			}
+			return 0, 0, 0, newLate(w.named(), stamp, prev, err)
 		}
 		// A time range ends after its last stamp, so none holds the largest one.
 		if stamp == telem.TimeStampMax {
-			return 0, 0, 0, channel.Wrap(w.clock, errors.Wrapf(
+			return 0, 0, 0, w.timeError(errors.Wrapf(
 				validate.ErrValidation,
 				"stamp %v must be before %v",
 				stamp,
@@ -1519,7 +1661,7 @@ func (w *logWriter) record(r *keyRange) *logRecord {
 // when it sealed a segment.
 func (w *logWriter) roll(ctx context.Context) (bool, error) {
 	rolled := false
-	for lk := range w.claimed() {
+	for lk := range w.segments() {
 		if !w.full(lk) {
 			continue
 		}
@@ -1531,9 +1673,9 @@ func (w *logWriter) roll(ctx context.Context) (bool, error) {
 	return rolled, nil
 }
 
-// claimed returns each key of w and each key that it holds and does not write. Those
-// that another writer claims have no open segment.
-func (w *logWriter) claimed() iter.Seq[*logKey] {
+// segments returns each key of w and each key of extra. A key of w that another writer
+// claims has no open segment.
+func (w *logWriter) segments() iter.Seq[*logKey] {
 	return func(yield func(*logKey) bool) {
 		for _, lk := range w.keys {
 			if !yield(lk) {
@@ -1686,160 +1828,24 @@ func (w *logWriter) resetStretch() {
 	}
 }
 
-// find returns the key of w with key k, also one that w does not write, or nil.
-func (w *logWriter) find(k ChannelKey) *logKey {
-	if lk, ok := w.byKey[k]; ok {
-		return lk
-	}
-	for _, lk := range w.extra {
-		if lk.ch.Key == k {
-			return lk
-		}
-	}
-	return nil
-}
-
 // holdsClock returns true when w writes its clock and claims it.
 func (w *logWriter) holdsClock() bool {
 	lk, ok := w.byKey[w.clock]
 	return ok && lk.unclaimed == nil
 }
 
-// movable returns the keys of w that a handoff of keys to to moves, and whether that is
-// the whole clock: every key that w claims when w holds the clock and keys hold it, or
-// when there are no keys and to writes the clock. Otherwise it is each of keys that w
-// claims and that to writes and does not claim. With no keys, it is each such key of
-// to.
-func (w *logWriter) movable(to *logWriter, keys []ChannelKey) ([]*logKey, bool) {
+// movable returns each of keys that w claims and that to writes and does not claim.
+func (w *logWriter) movable(to *logWriter, keys []ChannelKey) []*logKey {
 	var moved []*logKey
-	_, writes := to.byKey[w.clock]
-	asked := slices.Contains(keys, w.clock) || (len(keys) == 0 && writes)
-	if w.holdsClock() && asked {
-		for lk := range w.claimed() {
-			if lk.unclaimed == nil {
-				moved = append(moved, lk)
-			}
-		}
-		return moved, true
-	}
 	for _, dst := range to.keys {
-		if dst.unclaimed == nil ||
-			(len(keys) > 0 && !slices.Contains(keys, dst.ch.Key)) {
+		if dst.unclaimed == nil || !slices.Contains(keys, dst.ch.Key) {
 			continue
 		}
-		if lk := w.find(dst.ch.Key); lk != nil && lk.unclaimed == nil {
+		if lk, ok := w.byKey[dst.ch.Key]; ok && lk.unclaimed == nil {
 			moved = append(moved, lk)
 		}
 	}
-	return moved, false
-}
-
-// handTo moves moved, keys that w claims, with their open segments, to to, after the
-// state moves them. With whole, they are every key of the clock: to then takes the
-// records that w has not logged ahead of its own, and w and to start a new stretch.
-// Otherwise w must have logged every record. w has no uncommitted sample of the keys.
-// w seals, and does not move, the open segment of a key that to writes in another data
-// type: to starts a new segment of the key in its own type. It returns false, and moves
-// nothing, where state.Writer.HandTo does, after the Seals of a whole move.
-func (w *logWriter) handTo(
-	ctx context.Context,
-	to *logWriter,
-	moved []*logKey,
-	whole bool,
-) (bool, error) {
-	retyped := func(lk *logKey) bool {
-		dst, writes := to.byKey[lk.ch.Key]
-		return lk.h != nil && writes && dst.code != lk.code
-	}
-	if whole {
-		if err := w.breakStretch(); err != nil {
-			return false, err
-		}
-		// to logs the Seals with the records that giveClock gives it.
-		for _, lk := range moved {
-			if retyped(lk) {
-				if err := w.seal(lk); err != nil {
-					return false, err
-				}
-			}
-		}
-	}
-	keys := make([]ChannelKey, len(moved))
-	for i, lk := range moved {
-		keys[i] = lk.ch.Key
-	}
-	if ok, err := w.st.HandTo(ctx, to.st, keys); err != nil || !ok {
-		return ok, err
-	}
-	if whole {
-		w.giveClock(to)
-	}
-	// After a part move, w keeps and logs the Seals, as it logged the records before.
-	sealed := false
-	for _, lk := range moved {
-		if retyped(lk) {
-			if err := w.seal(lk); err != nil {
-				return false, err
-			}
-			sealed = true
-		}
-	}
-	if sealed {
-		w.signalDue()
-	}
-	for _, lk := range moved {
-		dst, writes := to.byKey[lk.ch.Key]
-		if !writes {
-			dst = &logKey{ch: lk.ch, code: lk.code}
-			to.extra = append(to.extra, dst)
-		}
-		dst.h, dst.w, dst.id, dst.committed, dst.dirty =
-			lk.h, lk.w, lk.id, lk.committed, lk.dirty
-		dst.rising = false
-		lk.h, lk.w, lk.id, lk.committed, lk.dirty = nil, nil, 0, 0, false
-	}
-	w.extra = slices.DeleteFunc(w.extra, func(lk *logKey) bool {
-		return slices.Contains(moved, lk)
-	})
-	w.readUnclaimed()
-	to.readUnclaimed()
-	if whole {
-		return true, to.breakStretch()
-	}
-	return true, nil
-}
-
-// giveClock gives to the records of w, a writer of the clock, that the log does not
-// hold yet, and makes to a writer of the clock. The stamps of each commit of to against
-// the stored stamps are durable. When to then holds a sealed segment or a full entry,
-// it sends on the channel of SyncDue of to, as a commit does.
-func (w *logWriter) giveClock(to *logWriter) {
-	if lk := to.clockKey; lk != nil {
-		to.dropHeld(droppedAtTake)
-		to.keys = slices.Insert(to.keys, 0, lk)
-		to.byKey[to.clock] = lk
-		to.stamps, to.clockKey = nil, nil
-		to.pinned = true
-	}
-	to.sealed = append(to.sealed, w.sealed...)
-	w.sealed = w.sealed[:0]
-	if len(w.queued) == 0 && len(to.queued) == 0 {
-		to.entry.Prepend(&w.entry)
-	} else {
-		if w.entry.Len() > 0 {
-			w.queued = append(w.queued, w.entry)
-			w.entry = log.Entry{}
-		}
-		to.queued = slices.Concat(w.queued, to.queued)
-		w.queued = nil
-	}
-	to.logged = slices.Concat(w.logged, to.logged)
-	to.against, w.against = w.against, 0
-	clear(w.logged)
-	w.logged = w.logged[:0]
-	if to.queueFull() || len(to.sealed) > 0 || len(to.queued) > 0 {
-		to.signalDue()
-	}
+	return moved
 }
 
 // syncStored syncs w as sync does, without a wait. It returns an error that wraps
@@ -1867,7 +1873,7 @@ func (w *logWriter) dropUnstamped(moved []*logKey) {
 			lk.w.PutBack()
 		}
 		lk.ranges, lk.asked, lk.dropped, lk.unplaced = lk.ranges[:0], 0, 0, 0
-		dropped = appendDropped(dropped, lk, n, droppedAtMove)
+		dropped = w.appendDropped(dropped, lk, n, droppedAtMove)
 	}
 	w.samples = 0
 	for _, lk := range w.keys {
@@ -1881,15 +1887,19 @@ func (w *logWriter) dropUnstamped(moved []*logKey) {
 }
 
 // readUnclaimed reads the refusal of a write of each key of w that another writer
-// claims from the state.
+// claims from the state. The other writer of a key that comes back to w can have stored
+// samples in the room of the stretch, so the next write reads the room again.
 func (w *logWriter) readUnclaimed() {
 	w.unclaimed = 0
 	if w.unstored {
 		return
 	}
 	for _, lk := range w.keys {
+		held := lk.unclaimed != nil
 		if lk.unclaimed = w.st.Unclaimed(lk.ch.Key); lk.unclaimed != nil {
 			w.unclaimed++
+		} else if held {
+			w.room = telem.TimeStampMin
 		}
 	}
 }
@@ -2015,8 +2025,8 @@ func (w *logWriter) needStamps() []*log.Commit {
 // syncClock, and an error it returns then keeps the error of syncClock. It fails at
 // once for stamps that the clock took back, since no sync makes them durable. It calls
 // syncClock and waits with the lock of w released, so that the writer of the clock can
-// sync while it waits for w. A handoff can then take keys and records of w, so it reads
-// what it needs again under the lock.
+// sync while it waits for w. A takeover can then take keys of w, so it reads what it
+// needs again under the lock.
 func (w *logWriter) waitStamps(ctx context.Context, wait bool) error {
 	var syncErr error
 	for asked := false; ; asked = true {
@@ -2157,8 +2167,7 @@ func (w *logWriter) awaitStamps(ctx context.Context, wait bool) error {
 		if w.awaitFlight(); w.takeBacks != taken {
 			return nil
 		}
-		// The wait comes first, since a handoff can change the keys and records of w in
-		// it.
+		// The wait comes first, since a takeover can change the keys of w in it.
 		err := w.waitStamps(ctx, wait)
 		if w.flight == nil || w.takeBacks != taken {
 			return err
@@ -2203,7 +2212,7 @@ func (w *logWriter) begin() *flight {
 	w.queued, w.entry, w.spare = nil, w.spare, log.Entry{}
 	w.logged, w.sealed, w.pinned, w.against = nil, nil, false, 0
 	f.handles = slices.Clone(f.sealed)
-	for lk := range w.claimed() {
+	for lk := range w.segments() {
 		if lk.dirty && lk.h != nil {
 			f.handles = append(f.handles, keyedHandle{key: lk.ch.Key, h: lk.h})
 			lk.dirty = false
@@ -2245,7 +2254,7 @@ func (w *logWriter) land(ctx context.Context, f *flight) (err error) {
 	}
 	switch {
 	case f.syncErr != nil:
-		for lk := range w.claimed() {
+		for lk := range w.segments() {
 			if lk.h != nil && slices.ContainsFunc(f.handles, func(s keyedHandle) bool {
 				return s.h == lk.h
 			}) {
@@ -2452,7 +2461,7 @@ func (w *logWriter) askedSamples(lk *logKey) uint32 {
 func (w *logWriter) dropHeld(when string) {
 	var dropped []error
 	for _, lk := range w.keys {
-		dropped = appendDropped(dropped, lk, w.askedSamples(lk), when)
+		dropped = w.appendDropped(dropped, lk, w.askedSamples(lk), when)
 		lk.dropped, lk.unplaced = 0, 0
 	}
 	w.putBack()
@@ -2460,24 +2469,30 @@ func (w *logWriter) dropHeld(when string) {
 	w.keepDropped(dropped)
 }
 
-// Each drop says what the caller must do before the event that dropped the samples.
+// Each drop says what the caller must do with the channel that times the samples before
+// the event that dropped them.
 const (
-	droppedAtClose = "write and commit those timestamps before you close this writer"
-	droppedAtMove  = "the channel moved to another writer first; write and commit " +
-		"those timestamps before the channel moves"
-	droppedAtTake = "this writer took the index first; write and commit those " +
-		"timestamps before this writer writes the index"
+	droppedAtClose = "write and commit its samples before you close this writer"
+	droppedAtMove  = "write and commit its samples before the other channel moves to " +
+		"another writer"
+	droppedAtTake = "write and commit its samples before this writer writes it"
 )
 
 // appendDropped appends to dropped an ErrSamplesDropped for the n samples of lk that a
-// commit asked to store, when n is not zero. when is one of the dropped constants.
-func appendDropped(dropped []error, lk *logKey, n uint32, when string) []error {
+// commit asked to store, when n is not zero. w does not write its clock. when is one of
+// the dropped constants.
+func (w *logWriter) appendDropped(
+	dropped []error,
+	lk *logKey,
+	n uint32,
+	when string,
+) []error {
 	if n == 0 {
 		return dropped
 	}
 	return append(dropped, newUnstamped(
 		lk.ch.Key,
-		lk.ch.Index,
+		w.stamps.walked(),
 		"dropped samples with no timestamps",
 		n,
 		when,
@@ -2498,7 +2513,7 @@ func (w *logWriter) sealEmpty() error {
 	}
 	for i := range seals {
 		w.entry.Add(&seals[i])
-		for lk := range w.claimed() {
+		for lk := range w.segments() {
 			if lk.h != nil && lk.id == seals[i].Segment {
 				w.sealed = append(w.sealed, keyedHandle{key: lk.ch.Key, h: lk.h})
 				lk.h, lk.w = nil, nil
@@ -2515,7 +2530,7 @@ func (w *logWriter) closeFiles() error {
 		err = errors.Join(err, s.h.Close())
 	}
 	w.sealed = w.sealed[:0]
-	for lk := range w.claimed() {
+	for lk := range w.segments() {
 		if lk.h != nil {
 			err = errors.Join(err, lk.h.Close())
 		}
@@ -2523,58 +2538,62 @@ func (w *logWriter) closeFiles() error {
 	return err
 }
 
-// maxListedDataChannels is the most data channels that the error for a missing index
+// maxListedDataChannels is the most data channels that the error for a missing clock
 // lists.
 const maxListedDataChannels = 8
 
-func oneSeriesPerChannelError(ch channel.Channel) error {
-	return channel.Wrap(ch.Key, errors.Wrap(
+// oneSeriesPerChannelError returns the error for a second series of the channel or the
+// time of key, as of says.
+func oneSeriesPerChannelError(key ChannelKey, of string) error {
+	return channel.Wrap(key, errors.Wrapf(
 		validate.ErrValidation,
 		"frame must have exactly one series per channel, found more than one for "+
-			"the channel",
+			"the %s",
+		of,
 	))
 }
 
+// sameLengthForAllSeriesError returns the error for a series of the channel or the time
+// of key, as of says, that does not have lengthOfFrame samples.
 func sameLengthForAllSeriesError(
-	ch channel.Channel,
+	key ChannelKey,
+	of string,
 	lengthOfFrame int64,
 	series telem.Series,
 ) error {
-	return channel.Wrap(ch.Key, errors.Wrapf(
+	return channel.Wrap(key, errors.Wrapf(
 		validate.ErrValidation,
 		"frame must have the same length for all series. The rest of the series in "+
-			"the frame have length %d, while the series for the channel has length "+
-			"%d. See https://docs.synnaxlabs.com/reference/client/write-data#rule-1",
+			"the frame have length %d, while the series for the %s has length %d. "+
+			"See https://docs.synnaxlabs.com/reference/client/write-data#rule-1",
 		lengthOfFrame,
+		of,
 		series.Len(),
 	))
 }
 
-// missingChannelError returns the error for a frame of the group of index, whose data
+// missingChannelError returns the error for a frame of the group of clock, whose data
 // channels are data, with no series for missing. It sorts data.
-func missingChannelError(index, missing ChannelKey, data []ChannelKey) error {
-	if index == missing {
-		slices.Sort(data)
-		shown := min(len(data), maxListedDataChannels)
-		needs := make([]error, 0, shown+2)
-		needs = append(needs, validate.ErrValidation)
-		for _, k := range data[:shown] {
-			needs = append(needs, channel.Wrap(k, errors.New("needs the index")))
-		}
-		if hidden := len(data) - shown; hidden > 0 {
-			needs = append(needs, errors.Newf("and %d more", hidden))
-		}
-		return channel.Wrap(index, errors.Wrap(
-			errors.Join(needs...),
-			"received no data for index channel, which must be provided when "+
-				"writing to its data channels",
+func missingChannelError(clock, missing ChannelKey, data []ChannelKey) error {
+	if clock != missing {
+		return channel.Wrap(missing, errors.Wrap(
+			validate.ErrValidation,
+			"frame has no series for the channel, but has one for a channel that "+
+				"shares its timestamps",
 		))
 	}
-	return channel.Wrap(index, errors.Wrap(
-		channel.Wrap(missing, errors.Wrap(
-			validate.ErrValidation,
-			"frame has no series for the channel",
-		)),
-		"frame must have exactly one series for each data channel of the index",
+	slices.Sort(data)
+	shown := min(len(data), maxListedDataChannels)
+	needs := make([]error, 0, shown+2)
+	needs = append(needs, validate.ErrValidation)
+	for _, k := range data[:shown] {
+		needs = append(needs, channel.Wrap(k, errors.New("needs timestamps")))
+	}
+	if hidden := len(data) - shown; hidden > 0 {
+		needs = append(needs, errors.Newf("and %d more", hidden))
+	}
+	return channel.Wrap(clock, errors.Wrap(
+		errors.Join(needs...),
+		"received no timestamps, which each frame must hold with its data channels",
 	))
 }

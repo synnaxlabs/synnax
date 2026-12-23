@@ -51,18 +51,9 @@ var _ = Describe("Overlap table check", func() {
 		"Should keep every value of a Core-stamped writer of a command "+
 			"channel that hands off to and from a writer whose clock is behind",
 		func(ctx SpecContext, schematicFirst bool, lag telem.TimeSpan) {
-			idx := channel.Channel{
-				Name:     UniqueChannelName(),
-				DataType: telem.TimestampT,
-				IsIndex:  true,
-			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &idx)
-			})).To(Succeed())
 			cmd := channel.Channel{
-				Name:       UniqueChannelName(),
-				DataType:   telem.Float64T,
-				LocalIndex: idx.LocalKey,
+				Name:     UniqueChannelName(),
+				DataType: telem.Float64T,
 			}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).Create(ctx, &cmd)
@@ -101,7 +92,7 @@ var _ = Describe("Overlap table check", func() {
 				schW, schematic.openErr = framerSvc.OpenWriter(ctx, framer.WriterConfig{
 					Keys:           channel.Keys{cmd.Key()},
 					Start:          telem.Now(),
-					AutoIndex:      new(true),
+					ArrivalTimed:   new(true),
 					Authorities:    []control.Authority{authority},
 					ControlSubject: testSubject,
 				})
@@ -110,9 +101,9 @@ var _ = Describe("Overlap table check", func() {
 			// behind the Core's.
 			openArc := func(authority control.Authority) {
 				arcW, arc.openErr = framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:           channel.Keys{idx.Key(), cmd.Key()},
+					Keys:           channel.Keys{cmd.Key()},
 					Start:          telem.Now() - telem.TimeStamp(lag),
-					Authorities:    []control.Authority{authority, authority},
+					Authorities:    []control.Authority{authority},
 					ControlSubject: testSubject,
 				})
 			}
@@ -150,7 +141,7 @@ var _ = Describe("Overlap table check", func() {
 						return
 					}
 					ok, err := arcW.Write(frame.NewMulti(
-						channel.Keys{idx.Key(), cmd.Key()},
+						channel.Keys{arcW.Clocks()[cmd.Key()], cmd.Key()},
 						[]telem.Series{
 							telem.NewSeriesV(telem.Now() - telem.TimeStamp(lag)),
 							telem.NewSeriesV(100 + arcNext),

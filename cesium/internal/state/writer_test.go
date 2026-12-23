@@ -22,6 +22,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -1105,6 +1106,65 @@ var _ = Describe("Writer", func() {
 			})
 	})
 
+	Describe("ClaimFor", func() {
+		// stored commits samples of key 5 from 200 to 210.
+		stored := func() {
+			GinkgoHelper()
+			w := open(clockWriter(200, true, 5))
+			id := MustSucceed(w.NewSegment(5))
+			n := MustSucceed(w.NewAlignment())
+			Expect(w.Commit(nil, commit(2, n, 0, 200, 210, slot(id, 16)))).Error().
+				To(Succeed())
+			Expect(w.Close()).To(Succeed())
+		}
+		BeforeEach(func() { start(head(5, 3)) })
+
+		DescribeTable(
+			"Should refuse a time that stored data reaches, and move no claim",
+			func(ctx SpecContext, first, last telem.TimeStamp) {
+				stored()
+				w := open(clockWriter(300, false, 5))
+				Expect(w.ClaimFor(ctx, first, last)).Error().To(SatisfyAll(
+					MatchError(state.ErrWriteConflict),
+					Equal(state.TakenError{Key: 5, First: 200, Last: 210}),
+				))
+				Expect(open(clockWriter(250, true, 5)).Close()).To(Succeed())
+			},
+			Entry("at its last stamp", telem.TimeStamp(210), telem.TimeStamp(210)),
+			Entry("on both sides of it", telem.TimeStamp(150), telem.TimeStamp(250)),
+			Entry("inside it", telem.TimeStamp(205), telem.TimeStamp(206)),
+		)
+
+		DescribeTable("Should claim a time that no stored data reaches",
+			func(ctx SpecContext, first, last, room telem.TimeStamp) {
+				stored()
+				w := open(clockWriter(300, false, 5))
+				Expect(w.ClaimFor(ctx, first, last)).To(Equal(room))
+				Expect(s.OpenWriter(ctx, clockWriter(int64(first), false, 5))).Error().
+					To(MatchError(claim.ErrHeld))
+			},
+			Entry(
+				"before it",
+				telem.TimeStamp(100), telem.TimeStamp(199), telem.TimeStamp(200),
+			),
+			Entry(
+				"after it",
+				telem.TimeStamp(211), telem.TimeStamp(220), telem.TimeStampMax,
+			),
+		)
+
+		It("Should count the claim of a bounded writer with no data as taken", func(
+			ctx SpecContext,
+		) {
+			open(clockWriter(200, true, 5))
+			w := open(clockWriter(300, false, 5))
+			Expect(w.ClaimFor(ctx, 199, 200)).Error().
+				To(MatchError(state.TakenError{Key: 5, First: 200, Last: 200}))
+			Expect(w.ClaimFor(ctx, 201, 210)).To(Equal(telem.TimeStampMax))
+			Expect(w.ClaimFor(ctx, 100, 199)).To(Equal(telem.TimeStamp(200)))
+		})
+	})
+
 	Describe("ClaimFrom", func() {
 		BeforeEach(func() { start(head(5, 3)) })
 
@@ -1249,12 +1309,12 @@ var _ = Describe("Writer", func() {
 			))
 		})
 
-		It("Should start the claims that a handoff moved", func(ctx SpecContext) {
+		It("Should start the claims that a move gave it", func(ctx SpecContext) {
 			first := open(clockWriter(50, false, 5))
 			cfg := idle(false)
 			cfg.Inheriting = true
 			w := open(cfg)
-			Expect(first.HandTo(ctx, w, []uint32{5})).To(BeTrue())
+			Expect(first.MoveTo(ctx, w, []uint32{5})).To(BeTrue())
 			Expect(open(clockWriter(200, true, 5)).Close()).To(Succeed())
 			Expect(w.ClaimFrom(ctx, 150)).To(Succeed())
 			Expect(s.OpenWriter(ctx, clockWriter(200, true, 5))).Error().To(held(
@@ -2255,7 +2315,7 @@ var _ = Describe("Writer", func() {
 		})
 	})
 
-	Describe("HandTo", func() {
+	Describe("MoveTo", func() {
 		var (
 			id uint64
 			n  uint32
@@ -2303,11 +2363,11 @@ var _ = Describe("Writer", func() {
 				Expect(ok).To(BeFalse())
 			})
 
-		It("Should move the claims and the open segments of a writer to the next "+
-			"writer", func(ctx SpecContext) {
+		It("Should move the claims of a writer to the next writer, and leave it the "+
+			"open segments", func(ctx SpecContext) {
 			first := committed(false, 5)
 			w := next(120, 5)
-			Expect(first.HandTo(ctx, w, []uint32{5})).To(BeTrue())
+			Expect(first.MoveTo(ctx, w, []uint32{5})).To(BeTrue())
 			Expect(w.Unclaimed(5)).To(Succeed())
 			Expect(first.Unclaimed(5)).To(held(
 				5,
@@ -2316,13 +2376,11 @@ var _ = Describe("Writer", func() {
 				false,
 				"next",
 			))
-			seg, ok := MustSucceed2(w.Held(5))
+			seg, ok := MustSucceed2(first.Held(5))
 			Expect(ok).To(BeTrue())
 			Expect(seg.ID).To(Equal(id))
-			Expect(
-				w.Commit(nil, commit(2, n, 2, 120, 130, slot(id, 32))),
-			).Error().
-				To(Succeed())
+			_, ok = MustSucceed2(w.Held(5))
+			Expect(ok).To(BeFalse())
 			Expect(s.OpenWriter(ctx, clockWriter(200, false, 5))).Error().To(held(
 				5,
 				telem.TimeRange{Start: 120, End: telem.TimeStampMax},
@@ -2332,33 +2390,11 @@ var _ = Describe("Writer", func() {
 			))
 		})
 
-		It("Should move one key to a writer that does not list it, and keep the others",
-			func(ctx SpecContext) {
-				first := committed(false, 5, 6)
-				w := open(state.WriterConfig{
-					Keys:       []state.WriterKey{{Key: 5, DataType: 4}},
-					Clock:      5,
-					Start:      120,
-					Inheriting: true,
-					Holder:     "next",
-				})
-				Expect(first.HandTo(ctx, w, []uint32{6})).To(BeTrue())
-				Expect(first.Unclaimed(5)).To(Succeed())
-				Expect(first.Unclaimed(6)).To(MatchError(
-					ContainSubstring("held by another writer"),
-				))
-				Expect(w.Unclaimed(5)).To(MatchError(
-					ContainSubstring("held by another writer"),
-				))
-				Expect(w.HandTo(ctx, first, []uint32{6})).To(BeTrue())
-				Expect(first.Unclaimed(6)).To(Succeed())
-			})
-
 		DescribeTable(
 			"Should move nothing",
 			func(ctx SpecContext, setup func() (*state.Writer, *state.Writer)) {
 				first, w := setup()
-				Expect(first.HandTo(ctx, w, []uint32{5})).To(BeFalse())
+				Expect(first.MoveTo(ctx, w, []uint32{5})).To(BeFalse())
 				Expect(first.Unclaimed(5)).To(Succeed())
 			},
 			Entry("from a writer that does not claim the key",
@@ -2389,7 +2425,7 @@ var _ = Describe("Writer", func() {
 				refusal types.GomegaMatcher,
 			) {
 				first, w := setup()
-				Expect(first.HandTo(ctx, w, []uint32{5})).Error().To(refusal)
+				Expect(first.MoveTo(ctx, w, []uint32{5})).Error().To(refusal)
 			},
 			Entry(
 				"a key with a live delete intent",
@@ -2414,7 +2450,7 @@ var _ = Describe("Writer", func() {
 			moved := make(chan bool, 1)
 			go func() {
 				defer GinkgoRecover()
-				moved <- MustSucceed(first.HandTo(ctx, w, []uint32{5}))
+				moved <- MustSucceed(first.MoveTo(ctx, w, []uint32{5}))
 			}()
 			Consistently(moved, 50*time.Millisecond).ShouldNot(Receive())
 			Expect(d.Release()).To(Succeed())
@@ -2482,23 +2518,14 @@ var _ = Describe("Writer", func() {
 			Entry("after a close", func(_ SpecContext, w *state.Writer) {
 				Expect(w.Close()).To(Succeed())
 			}),
-			Entry("after a close, and a handoff of the next writer", func(
+			Entry("after a close, and a move of the next writer", func(
 				ctx SpecContext,
 				w *state.Writer,
 			) {
 				Expect(w.Close()).To(Succeed())
 				from, to := inheriting(200, 5), inheriting(105, 5)
-				Expect(from.HandTo(ctx, to, []uint32{5})).To(BeTrue())
+				Expect(from.MoveTo(ctx, to, []uint32{5})).To(BeTrue())
 				Expect(to.Close()).To(Succeed())
-			}),
-			Entry("after a handoff and a close", func(
-				ctx SpecContext,
-				w *state.Writer,
-			) {
-				to := inheriting(105, 5)
-				Expect(w.HandTo(ctx, to, []uint32{5})).To(BeTrue())
-				Expect(to.Close()).To(Succeed())
-				Expect(w.Close()).To(Succeed())
 			}),
 			Entry("after a move and a close", func(ctx SpecContext, w *state.Writer) {
 				to := inheriting(105, 5)
@@ -2562,10 +2589,10 @@ var _ = Describe("Writer", func() {
 				Expect(w.Close()).To(Succeed())
 			}),
 			Entry(
-				"after a handoff and a close",
+				"after a move and a close",
 				func(ctx SpecContext, w *state.Writer) {
 					to := inheriting(205, 5)
-					Expect(w.HandTo(ctx, to, []uint32{5})).To(BeTrue())
+					Expect(w.MoveTo(ctx, to, []uint32{5})).To(BeTrue())
 					Expect(to.Close()).To(Succeed())
 					Expect(w.Close()).To(Succeed())
 				},
@@ -2597,7 +2624,7 @@ var _ = Describe("Writer", func() {
 			first.Holder = "first"
 			holder := open(first)
 			w := inheriting(120, 5, 6)
-			Expect(holder.HandTo(ctx, w, []uint32{6})).To(BeTrue())
+			Expect(holder.MoveTo(ctx, w, []uint32{6})).To(BeTrue())
 			Expect(w.ClaimFree(ctx, []uint32{5})).To(BeEmpty())
 			Expect(w.Unclaimed(5)).To(held(
 				5,

@@ -23,11 +23,12 @@ import { describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
 import { framer } from "@/framer";
+import { ReadAdapter } from "@/framer/adapter";
 import { block as cacheBlock } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import { store as cacheStore } from "@/framer/cache/store";
 import { tile as cacheTile } from "@/framer/cache/tile";
-import { UnexpectedError } from "@/index";
+import { AccessDeniedError, UnexpectedError } from "@/index";
 import { ManualClock, SyntheticCore } from "@/testutil";
 
 interface Call {
@@ -102,6 +103,49 @@ describe("tile", () => {
         pointLimit: 100,
       });
       expect(Array.from(series)).toEqual([1, 1, 1, 1]);
+      reader.close();
+    });
+
+    it("should give the samples of a channel whose time the caller may not read", async () => {
+      const payload = (key: channel.Key): channel.Payload =>
+        ({ key, name: `ch_${key}`, dataType: DataType.FLOAT64 }) as channel.Payload;
+      let reads = 0;
+      const { reader } = createReader({
+        readRemote: async (tr, keys) => {
+          reads++;
+          const adapter = await ReadAdapter.open(
+            async () => keys.map(payload),
+            keys,
+            async () => {
+              throw new AccessDeniedError("no access");
+            },
+          );
+          return await adapter.adaptStored(
+            new framer.Frame(
+              keys,
+              keys.map(
+                (key) =>
+                  new Series({
+                    data: new Float64Array([key]),
+                    timeRange: tr,
+                    clock: key === 2 ? 9 : 0,
+                  }),
+              ),
+            ),
+          );
+        },
+      });
+      const [open, refused] = await Promise.all([
+        reader.read(createSpec({ key: 1 })),
+        reader.read(createSpec({ key: 2 })),
+      ]);
+      expect(open.denial).toBeUndefined();
+      expect(Array.from(refused.series)).toEqual([2]);
+      expect(refused.time).toBeUndefined();
+      expect(refused.denial?.message).toContain("the time of ch_2. Its times are");
+      // A later read asks again, since the caller can get access.
+      await reader.read(createSpec({ key: 2 }));
+      expect(reads).toBe(2);
       reader.close();
     });
 

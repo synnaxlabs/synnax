@@ -17,9 +17,8 @@ export const components = mdxOverrides;
 Write samples that you already have in one call. To write samples as they arrive, open a
 writer. Every write must obey [the rules of writes](#the-rules-of-writes).
 
-The examples on this page use an index channel `time` and a data channel `temperature`
-that `time` indexes. To create channels like these, see
-[Create channels](/reference/channels/create).
+The examples on this page write to a data channel `temperature`. To create a channel
+like this, see [Create channels](/reference/channels/create).
 
 <Divider.Divider x />
 
@@ -75,7 +74,7 @@ to the Core. Use a writer instead.
 ## Write with a writer
 
 A writer stays open and writes many frames to its channels. Open it with the channels it
-writes to. Each index starts at the first timestamp written to it:
+writes to, and give the time of the samples as `time` in each write:
 
 <Client.Tabs
   unavailable={{
@@ -86,9 +85,7 @@ writes to. Each index starts at the first timestamp written to it:
   <Fragment slot="python">
 
 ```python
-with client.open_writer(
-    channels=["time", "temperature"],
-) as writer:
+with client.open_writer(channels=["temperature"]) as writer:
     for i in range(100):
         writer.write({"time": sy.Timestamp.now(), "temperature": 20 + i * 0.1})
         sy.sleep(0.1)
@@ -101,9 +98,7 @@ The `with` block closes the writer, also when the code raises an error.
   <Fragment slot="typescript">
 
 ```typescript
-await using writer = await client.openWriter({
-  channels: ["time", "temperature"],
-});
+await using writer = await client.openWriter({ channels: ["temperature"] });
 for (let i = 0; i < 100; i++) {
   await writer.write({ time: TimeStamp.now(), temperature: 20 + i * 0.1 });
   await new Promise((resolve) => setTimeout(resolve, 100));
@@ -177,8 +172,8 @@ In a write, `time` holds the time of the samples, whatever the index channels ar
 The client sends it to the index channel of each channel in the write. A write that also
 names an index channel keeps the samples given for that index channel.
 
-To write to a channel named `time`, use its key, or name it in the channels that the
-writer opens. A write fails when its `time` is the time of no channel.
+To write to a channel named `time`, use its key. A write fails when its `time` is the
+time of no channel.
 
 ### Write formats
 
@@ -316,6 +311,14 @@ After you close the writer, `write` and `commit` raise `sy.WriterClosed` in Pyth
 error, the next `write` raises `EOF` in Python and `framer.WriterClosedError` in
 TypeScript.
 
+In TypeScript, `onEnd` tells you at once that the Core or the connection ended the
+writer, with no other call. It does not run when you close the writer:
+
+```typescript
+const writer = await client.openWriter({ channels: "valve_cmd" });
+writer.onEnd((err) => console.error("The writer ended:", err.message));
+```
+
 ### Write with asyncio in Python
 
 `open_async_writer` gives a writer for `asyncio` code. It has the same options and
@@ -324,9 +327,7 @@ methods as `open_writer`, and you await each method:
 ```python
 import asyncio
 
-async with await client.open_async_writer(
-    channels=["time", "temperature"],
-) as writer:
+async with await client.open_async_writer(channels=["temperature"]) as writer:
     for i in range(100):
         await writer.write({"time": sy.Timestamp.now(), "temperature": 20 + i * 0.1})
         await asyncio.sleep(0.1)
@@ -382,7 +383,7 @@ zero. The writer stays open, so it can write again when it gets control back. Se
 
 ```python
 with client.open_writer(
-    channels=["time", "temperature"],
+    channels=["temperature"],
     enable_auto_commit=False,
 ) as writer:
     for path in files:
@@ -397,7 +398,7 @@ with client.open_writer(
 
 ```typescript
 await using writer = await client.openWriter({
-  channels: ["time", "temperature"],
+  channels: ["temperature"],
   enableAutoCommit: false,
 });
 for (const path of files) {
@@ -448,7 +449,7 @@ and sends them to streamers. This is the default.
 
 ```python
 writer = client.open_writer(
-    channels=["time", "temperature"],
+    channels=["temperature"],
     mode="persist",
 )
 ```
@@ -459,7 +460,7 @@ writer = client.open_writer(
 
 ```typescript
 const writer = await client.openWriter({
-  channels: ["time", "temperature"],
+  channels: ["temperature"],
   mode: "persist",
 });
 ```
@@ -516,9 +517,9 @@ With no `start`, the Core uses the current time.
 
 </Client.Tabs>
 
-The writer adds the index channel of `temperature` by itself. The timestamps include the
-time that a sample takes to reach the Core. For sensor data, send the time at which you
-read each sample.
+The Core stamps the samples when each write arrives, so a write holds no time. The
+timestamps include the time that a sample takes to reach the Core. For sensor data, send
+the time at which you read each sample.
 
 <Divider.Divider x />
 
@@ -574,9 +575,12 @@ read each sample.
 </Field.Item>
 
 <Field.Item name="time_groups" id="python-time-groups" type="list[list[str | int]]">
-  The channels that share their times, as a list of groups. Each data channel is in one
-  group, and a write holds all or none of the channels of a group. Without
-  `time_groups`, the channels of one index channel are a group.
+  The channels that share their times, as a list of groups. Each data channel with no
+  index channel is in one group, and a write holds all or none of the channels of a
+  group. A channel with an index channel that is in no group takes the times of its
+  index channel. Without `time_groups`, the channels of one index channel are a group,
+  and the channels with no index channel share one time, and a write can hold some of
+  them.
 </Field.Item>
 
 <Field.Item name="time_of" id="python-time-of" type="str | int">
@@ -688,9 +692,12 @@ read each sample.
 </Field.Item>
 
 <Field.Item name="timeGroups" id="typescript-time-groups" type="(string | number)[][]">
-  The channels that share their times, as a list of groups. Each data channel is in one
-  group, and a write holds all or none of the channels of a group. Without `timeGroups`,
-  the channels of one index channel are a group.
+  The channels that share their times, as a list of groups. Each data channel with no
+  index channel is in one group, and a write holds all or none of the channels of a
+  group. A channel with an index channel that is in no group takes the times of its
+  index channel. Without `timeGroups`, the channels of one index channel are a group,
+  and the channels with no index channel share one time, and a write can hold some of
+  them.
 </Field.Item>
 
 <Field.Item name="timeOf" id="typescript-time-of" type="string | number">

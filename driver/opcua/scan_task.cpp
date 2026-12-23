@@ -30,6 +30,7 @@
 #include "client/cpp/secret/types.gen.h"
 #include "x/cpp/json/json.h"
 
+#include "driver/common/status.h"
 #include "driver/opcua/device/device.h"
 #include "driver/opcua/errors/errors.h"
 #include "driver/opcua/scan_task.h"
@@ -116,21 +117,6 @@ x::errors::Error read_namespaces(
     return conn.update_namespaces(res.get().results[0]).second;
 }
 
-/// @returns an error status for the reply to cmd, which each handler fills in.
-synnax::task::Status
-command_status(const synnax::task::Task &task, const synnax::task::Command &cmd) {
-    return {
-        .name = task.name,
-        .variant = synnax::status::VARIANT_ERROR,
-        .details =
-            synnax::task::StatusDetails{
-                .running = true,
-                .cmd = cmd.key,
-                .config_hash = task.config_hash,
-            },
-        .owner = synnax::task::resource_id(task.key),
-    };
-}
 }
 
 std::pair<synnax::certificate::Key, x::errors::Error>
@@ -173,7 +159,7 @@ Scanner::Scanner(
     conn_pool(std::move(conn_pool)),
     store(std::move(store)),
     reader(std::move(reader)),
-    records(this->store, this->ctx->client, this->task.rack) {}
+    records(this->store, this->ctx->client, this->task.rack.value()) {}
 
 common::ScannerConfig Scanner::config() const {
     return common::ScannerConfig{.log_prefix = SCAN_LOG_PREFIX};
@@ -181,7 +167,7 @@ common::ScannerConfig Scanner::config() const {
 
 x::errors::Error Scanner::scan(const common::ScannerContext &) {
     auto [servers, err] = this->ctx->client->opcua.servers.retrieve(
-        srv::Where{.rack = this->task.rack}
+        srv::Where{.rack = this->task.rack.value()}
     );
     if (err) return err;
     const auto renew_err = this->renew_certificate(servers);
@@ -226,7 +212,7 @@ bool Scanner::exec(
 ) {
     auto [grant, err] = this->reader->spend(cmd);
     if (err) {
-        auto status = command_status(this->task, cmd);
+        auto status = common::command_status(this->task, cmd);
         status.message = "Failed to spend grant";
         status.description = err.data();
         ctx->set_status(status);
@@ -275,7 +261,7 @@ x::errors::Error Scanner::set_statuses(std::vector<srv::Status> &statuses) const
     if (statuses.empty()) return x::errors::NIL;
     // A probe can take a full client timeout, so a server may move or go away first.
     auto [current, err] = this->ctx->client->opcua.servers.retrieve(
-        srv::Where{.rack = this->task.rack}
+        srv::Where{.rack = this->task.rack.value()}
     );
     if (err) return err;
     return common::set_server_statuses(this->ctx->client->statuses, current, statuses);
@@ -476,7 +462,7 @@ void Scanner::certificates(
     const synnax::task::Command &cmd,
     const bool regenerate
 ) const {
-    auto status = command_status(this->task, cmd);
+    auto status = common::command_status(this->task, cmd);
     x::errors::Error err = x::errors::NIL;
     if (regenerate) err = this->store->regenerate().second;
     auto [current, current_err] = this->store->current();
@@ -545,10 +531,14 @@ std::pair<VariableType, bool> variable_type(
 /// @brief finds the types of the variables that refs name from their DataType and
 /// ValueRank. When a DataType is abstract or unknown, or a ValueRank allows both a
 /// scalar and an array, the current value tells the type.
-/// @returns one type for each reference, unknown for a node that is not a variable.
+/// @returns one type for each reference, unknown for a node that is not a variable, or
+/// errors::DEADLINE_EXCEEDED if deadline stops the reads. A read that the server
+/// refuses as too large lowers the limit of conn and returns
+/// errors::TOO_MANY_OPERATIONS.
 std::pair<std::vector<VariableType>, x::errors::Error> variable_types(
     const connection::Pool::Connection &conn,
-    const std::span<const types::Reference> refs
+    const std::span<const types::Reference> refs,
+    const std::chrono::steady_clock::time_point deadline
 ) {
     std::vector<VariableType> out(refs.size());
     std::vector<size_t> variables;
@@ -560,7 +550,7 @@ std::pair<std::vector<VariableType>, x::errors::Error> variable_types(
         variables.push_back(i);
     }
     if (variables.empty()) return {std::move(out), x::errors::NIL};
-    auto [res, err] = conn.read(req.build());
+    auto [res, err] = conn.read(req.build(), deadline, true);
     if (err) return {{}, err};
     const auto *results = res.get().results;
     std::vector<size_t> unknown;
@@ -579,7 +569,7 @@ std::pair<std::vector<VariableType>, x::errors::Error> variable_types(
         unknown.push_back(j);
     }
     if (unknown.empty()) return {std::move(out), x::errors::NIL};
-    auto [value_res, value_err] = conn.read(values.build());
+    auto [value_res, value_err] = conn.read(values.build(), deadline, true);
     if (value_err) return {{}, value_err};
     for (size_t k = 0; k < unknown.size(); ++k) {
         const auto j = unknown[k];
@@ -593,27 +583,39 @@ std::pair<std::vector<VariableType>, x::errors::Error> variable_types(
     return {std::move(out), x::errors::NIL};
 }
 
-/// @brief the most variables in one step of reading types, when the server has no limit
-/// on the nodes in a Read request.
+/// @brief the most variables in one step of reading types, when the server has no known
+/// limit on the nodes in a Read request.
 constexpr size_t TYPE_BATCH = 1000;
 
 /// @returns the nodes that refs name, with the types of the variables. Reads the types
-/// in steps of about one Read request, and stops between steps once deadline passes, so
-/// it can return only the first nodes of refs. Always reads the first step.
+/// in steps of about one Read request, and drops the step that deadline stops, so it
+/// can return only the first nodes of refs. Always reads the first step.
 std::pair<std::vector<types::Node>, x::errors::Error> to_nodes(
     const connection::Pool::Connection &conn,
     const std::vector<types::Reference> &refs,
     const std::chrono::steady_clock::time_point deadline
 ) {
-    // Each variable takes two nodes of a request: its DataType and its ValueRank.
-    const size_t limit = conn.server().max_nodes_per_read;
-    const size_t step = limit == 0 ? TYPE_BATCH : std::max<size_t>(limit / 2, 1);
+    constexpr auto NO_DEADLINE = std::chrono::steady_clock::time_point::max();
     std::vector<types::Node> nodes;
     nodes.reserve(refs.size());
-    for (size_t head = 0; head < refs.size(); head += step) {
-        if (head > 0 && std::chrono::steady_clock::now() >= deadline) break;
-        const std::span part(refs.data() + head, std::min(step, refs.size() - head));
-        auto [variables, err] = variable_types(conn, part);
+    while (nodes.size() < refs.size()) {
+        const bool late = std::chrono::steady_clock::now() >= deadline;
+        if (late && !nodes.empty()) break;
+        // Each variable takes two nodes of a request: its DataType and its ValueRank.
+        const size_t limit = conn.server().max_nodes_per_read;
+        const size_t step = limit == 0 ? TYPE_BATCH : std::max<size_t>(limit / 2, 1);
+        const auto part = std::span(refs).subspan(
+            nodes.size(),
+            std::min(step, refs.size() - nodes.size())
+        );
+        auto [variables, err] = variable_types(
+            conn,
+            part,
+            late ? NO_DEADLINE : deadline
+        );
+        if (!late && err.matches(errors::DEADLINE_EXCEEDED)) continue;
+        // The next step fits the lower limit, so a late first step stays short.
+        if (conn.server().max_nodes_per_read != limit) continue;
         if (err) return {{}, err};
         for (size_t i = 0; i < part.size(); ++i)
             nodes.emplace_back(
@@ -1015,7 +1017,7 @@ void Scanner::browse_nodes(
     const auto deadline = std::chrono::steady_clock::now() + BROWSE_DEADLINE;
     x::json::Parser parser(cmd.args);
     const ScanCommandArgs args(parser);
-    auto status = command_status(this->task, cmd);
+    auto status = common::command_status(this->task, cmd);
     auto target = this->target(
         parser,
         args,
@@ -1083,7 +1085,7 @@ void Scanner::browse_variables(
     const auto deadline = std::chrono::steady_clock::now() + SEARCH_DEADLINE;
     x::json::Parser parser(cmd.args);
     const ScanCommandArgs args(parser);
-    auto status = command_status(this->task, cmd);
+    auto status = common::command_status(this->task, cmd);
     auto target = this->target(
         parser,
         args,
@@ -1135,7 +1137,7 @@ void Scanner::read_node(
     std::chrono::steady_clock::time_point deadline;
     x::json::Parser parser(cmd.args);
     const ScanCommandArgs args(parser);
-    auto status = command_status(this->task, cmd);
+    auto status = common::command_status(this->task, cmd);
     auto target = this->target(
         parser,
         args,
@@ -1171,7 +1173,7 @@ void Scanner::test_connection(
 ) const {
     x::json::Parser parser(cmd.args);
     auto cfg = connection::from_command(parser);
-    auto status = command_status(this->task, cmd);
+    auto status = common::command_status(this->task, cmd);
     if (!parser.ok()) {
         status.message = "Failed to parse test command";
         status.description = common::config_err_description(parser.error());
@@ -1214,7 +1216,7 @@ void Scanner::test_connection(
 void Scanner::endpoints(const synnax::task::Command &cmd) const {
     x::json::Parser parser(cmd.args);
     const auto cfg = connection::from_command(parser);
-    auto status = command_status(this->task, cmd);
+    auto status = common::command_status(this->task, cmd);
     if (!parser.ok()) {
         status.message = "Failed to parse endpoints command";
         status.description = common::config_err_description(parser.error());

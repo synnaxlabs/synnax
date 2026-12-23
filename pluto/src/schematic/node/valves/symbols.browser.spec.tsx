@@ -353,7 +353,8 @@ describe("Valve symbols", () => {
       const config = Node.createConfig({
         variant: "symbol",
         spec: { type: "builtin", name },
-        label: { text: "XV-101", orientation: side },
+        label: { text: "XV-101" },
+        places: { items: [{ item: "label", side }] },
       });
       const nodeTypes: NodeTypes = {
         symbol: ({ id }) => (

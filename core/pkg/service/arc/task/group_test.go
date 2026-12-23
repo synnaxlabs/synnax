@@ -29,10 +29,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -46,29 +44,9 @@ var _ = Describe("Groups", func() {
 			return channelSvc.NewWriter(tx).Create(ctx, ch)
 		})).To(Succeed())
 	}
-	newIndex := func(ctx context.Context) channel.Channel {
+	newStored := func(ctx context.Context) channel.Channel {
 		GinkgoHelper()
-		idx := channel.Channel{
-			Name:     "group_time",
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		}
-		create(ctx, &idx)
-		return idx
-	}
-	newData := func(ctx context.Context, idx channel.Channel) channel.Channel {
-		GinkgoHelper()
-		ch := channel.Channel{
-			Name:       "group_out",
-			LocalIndex: idx.LocalKey,
-			DataType:   telem.Uint8T,
-		}
-		create(ctx, &ch)
-		return ch
-	}
-	newUnindexed := func(ctx context.Context) channel.Channel {
-		GinkgoHelper()
-		ch := channel.Channel{Name: "group_free", DataType: telem.Uint8T}
+		ch := channel.Channel{Name: "group_out", DataType: telem.Uint8T}
 		create(ctx, &ch)
 		return ch
 	}
@@ -126,6 +104,7 @@ var _ = Describe("Groups", func() {
 			Key:    uuid.New(),
 			Name:   "group-task",
 			Type:   arctask.Type,
+			Rack:   new(testRack),
 			Config: cfg,
 		}
 		Expect(gorp.NewCreate[task.Key, *task.Task]().Entry(&svcTask).Exec(ctx, db)).
@@ -149,162 +128,77 @@ var _ = Describe("Groups", func() {
 		Expect(w.Write(frame.NewUnary(ch.Key(), telem.NewSeriesV(v)))).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
 	}
-	// stored returns the number of stored samples of each of keys.
-	stored := func(ctx context.Context, keys ...channel.Key) map[channel.Key]int64 {
-		GinkgoHelper()
-		iter := MustSucceed(framerSvc.OpenIterator(ctx, framer.IteratorConfig{
-			Keys:   keys,
-			Bounds: telem.TimeRangeMax,
-		}))
-		defer func() { Expect(iter.Close()).To(Succeed()) }()
-		counts := make(map[channel.Key]int64, len(keys))
-		if !iter.SeekFirst() {
-			return counts
-		}
-		for iter.Next(iterator.AutoSpan) {
-			for _, key := range keys {
-				counts[key] += iter.Value().Get(key).Len()
-			}
-		}
-		return counts
-	}
+	It(
+		"Should store outputs that the program always writes together on one clock that "+
+			"the writer picks",
+		func(ctx SpecContext) {
+			a, b, src := newStored(ctx), newStored(ctx), newVirtual(ctx)
+			start(ctx, "v := SRC * 2\nv -> A\nv -> B\n", map[string]channel.Channel{
+				"SRC": src, "A": a, "B": b,
+			})
+			Eventually(func(g Gomega) {
+				write(ctx, src, 7)
+				fr := MustSucceed(storageTS.Read(
+					ctx,
+					telem.TimeRangeMax,
+					uint32(a.Key()),
+					uint32(b.Key()),
+				))
+				aSeries, bSeries := fr.Get(uint32(a.Key())), fr.Get(uint32(b.Key()))
+				g.Expect(aSeries.Len()).To(BeNumerically(">", 0))
+				g.Expect(bSeries.Len()).To(Equal(aSeries.Len()))
+				clock := aSeries.Series[0].Clock
+				g.Expect(clock).ToNot(BeZero())
+				g.Expect(clock).ToNot(Equal(uint32(a.Key())))
+				g.Expect(bSeries.Series[0].Clock).To(Equal(clock))
+			}).Should(Succeed())
+		},
+	)
 
-	It("Should store one time for two outputs on one index", func(ctx SpecContext) {
-		idx := newIndex(ctx)
-		a, b, src := newData(ctx, idx), newData(ctx, idx), newVirtual(ctx)
-		start(ctx, "SRC -> A\nSRC -> B\n", map[string]channel.Channel{
-			"SRC": src, "A": a, "B": b,
-		})
-		Eventually(func(g Gomega) {
-			write(ctx, src, 7)
-			counts := stored(ctx, idx.Key(), a.Key(), b.Key())
-			g.Expect(counts[a.Key()]).To(BeNumerically(">", 0))
-			g.Expect(counts[b.Key()]).To(Equal(counts[a.Key()]))
-			g.Expect(counts[idx.Key()]).To(Equal(counts[a.Key()]))
-		}).Should(Succeed())
-	})
-
-	It("Should store outputs with no index channel that the program always writes "+
-		"together on one clock that the writer picks", func(ctx SpecContext) {
-		a, b, src := newUnindexed(ctx), newUnindexed(ctx), newVirtual(ctx)
-		start(ctx, "v := SRC * 2\nv -> A\nv -> B\n", map[string]channel.Channel{
-			"SRC": src, "A": a, "B": b,
-		})
-		Eventually(func(g Gomega) {
-			write(ctx, src, 7)
-			fr := MustSucceed(storageTS.Read(
-				ctx,
-				telem.TimeRangeMax,
-				uint32(a.Key()),
-				uint32(b.Key()),
-			))
-			aSeries, bSeries := fr.Get(uint32(a.Key())), fr.Get(uint32(b.Key()))
-			g.Expect(aSeries.Len()).To(BeNumerically(">", 0))
-			g.Expect(bSeries.Len()).To(Equal(aSeries.Len()))
-			clock := aSeries.Series[0].Clock
-			g.Expect(clock).ToNot(BeZero())
-			g.Expect(clock).ToNot(Equal(uint32(a.Key())))
-			g.Expect(bSeries.Series[0].Clock).To(Equal(clock))
-		}).Should(Succeed())
-	})
-
-	It("Should give outputs with no index channel that are written apart their own "+
-		"clocks", func(ctx SpecContext) {
-		a, b := newUnindexed(ctx), newUnindexed(ctx)
-		srcA, srcB := newVirtual(ctx), newVirtual(ctx)
-		start(ctx, "SRC_A -> A\nSRC_B -> B\n", map[string]channel.Channel{
-			"SRC_A": srcA, "SRC_B": srcB, "A": a, "B": b,
-		})
-		var clockA uint32
-		Eventually(func(g Gomega) {
-			write(ctx, srcA, 7)
-			fr := MustSucceed(storageTS.Read(ctx, telem.TimeRangeMax, uint32(a.Key())))
-			series := fr.Get(uint32(a.Key()))
-			g.Expect(series.Len()).To(BeNumerically(">", 0))
-			clockA = series.Series[0].Clock
-		}).Should(Succeed())
-		fr := MustSucceed(storageTS.Read(ctx, telem.TimeRangeMax, uint32(b.Key())))
-		Expect(fr.Get(uint32(b.Key())).Len()).To(BeZero())
-		Eventually(func(g Gomega) {
-			write(ctx, srcB, 8)
+	It(
+		"Should give outputs that are written apart their own clocks",
+		func(ctx SpecContext) {
+			a, b := newStored(ctx), newStored(ctx)
+			srcA, srcB := newVirtual(ctx), newVirtual(ctx)
+			start(ctx, "SRC_A -> A\nSRC_B -> B\n", map[string]channel.Channel{
+				"SRC_A": srcA, "SRC_B": srcB, "A": a, "B": b,
+			})
+			var clockA uint32
+			Eventually(func(g Gomega) {
+				write(ctx, srcA, 7)
+				fr := MustSucceed(
+					storageTS.Read(ctx, telem.TimeRangeMax, uint32(a.Key())),
+				)
+				series := fr.Get(uint32(a.Key()))
+				g.Expect(series.Len()).To(BeNumerically(">", 0))
+				clockA = series.Series[0].Clock
+			}).Should(Succeed())
 			fr := MustSucceed(storageTS.Read(ctx, telem.TimeRangeMax, uint32(b.Key())))
-			series := fr.Get(uint32(b.Key()))
-			g.Expect(series.Len()).To(BeNumerically(">", 0))
-			g.Expect(series.Series[0].Clock).ToNot(BeZero())
-			g.Expect(series.Series[0].Clock).ToNot(Equal(clockA))
-		}).Should(Succeed())
-	})
-
-	It("Should store an output on an index beside outputs with no index channel", func(
-		ctx SpecContext,
-	) {
-		idx := newIndex(ctx)
-		out, a := newData(ctx, idx), newUnindexed(ctx)
-		srcOut, srcA := newVirtual(ctx), newVirtual(ctx)
-		start(ctx, "SRC_OUT -> OUT\nSRC_A -> A\n", map[string]channel.Channel{
-			"SRC_OUT": srcOut, "SRC_A": srcA, "OUT": out, "A": a,
-		})
-		Eventually(func(g Gomega) {
-			write(ctx, srcOut, 7)
-			counts := stored(ctx, idx.Key(), out.Key())
-			g.Expect(counts[out.Key()]).To(BeNumerically(">", 0))
-			g.Expect(counts[idx.Key()]).To(Equal(counts[out.Key()]))
-		}).Should(Succeed())
-		fr := MustSucceed(storageTS.Read(ctx, telem.TimeRangeMax, uint32(a.Key())))
-		Expect(fr.Get(uint32(a.Key())).Len()).To(BeZero())
-	})
+			Expect(fr.Get(uint32(b.Key())).Len()).To(BeZero())
+			Eventually(func(g Gomega) {
+				write(ctx, srcB, 8)
+				fr := MustSucceed(
+					storageTS.Read(ctx, telem.TimeRangeMax, uint32(b.Key())),
+				)
+				series := fr.Get(uint32(b.Key()))
+				g.Expect(series.Len()).To(BeNumerically(">", 0))
+				g.Expect(series.Series[0].Clock).ToNot(BeZero())
+				g.Expect(series.Series[0].Clock).ToNot(Equal(clockA))
+			}).Should(Succeed())
+		},
+	)
 
 	It("Should store a stored output beside a virtual output", func(ctx SpecContext) {
-		idx := newIndex(ctx)
-		out, v, src := newData(ctx, idx), newVirtual(ctx), newVirtual(ctx)
+		out, v, src := newStored(ctx), newVirtual(ctx), newVirtual(ctx)
 		start(ctx, "SRC -> OUT\nSRC -> V\n", map[string]channel.Channel{
 			"SRC": src, "OUT": out, "V": v,
 		})
 		Eventually(func(g Gomega) {
 			write(ctx, src, 7)
-			counts := stored(ctx, idx.Key(), out.Key())
-			g.Expect(counts[out.Key()]).To(BeNumerically(">", 0))
-			g.Expect(counts[idx.Key()]).To(Equal(counts[out.Key()]))
+			fr := MustSucceed(
+				storageTS.Read(ctx, telem.TimeRangeMax, uint32(out.Key())),
+			)
+			g.Expect(fr.Get(uint32(out.Key())).Len()).To(BeNumerically(">", 0))
 		}).Should(Succeed())
 	})
-
-	DescribeTable(
-		"Should hold the index of an output with the authority it has on main",
-		func(ctx SpecContext, raw string, held control.Authority) {
-			idx := newIndex(ctx)
-			out := newData(ctx, idx)
-			start(ctx, raw, map[string]channel.Channel{"OUT": out})
-			Eventually(func(g Gomega) {
-				g.Expect(stored(ctx, out.Key())[out.Key()]).To(BeNumerically(">", 0))
-			}).Should(Succeed())
-			// writes reports whether a writer at a can write the index alone.
-			writes := func(a control.Authority) bool {
-				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:           []channel.Key{idx.Key()},
-					Start:          telem.Now(),
-					Authorities:    []control.Authority{a},
-					Sync:           new(true),
-					ControlSubject: testSubject,
-				}))
-				ok := MustSucceed(
-					w.Write(frame.NewUnary(idx.Key(), telem.NewSeriesV(telem.Now()))),
-				)
-				Expect(w.Close()).To(Succeed())
-				return ok
-			}
-			Expect(writes(held - 1)).To(BeFalse())
-		},
-		Entry(
-			"the default authority",
-			"authority 200\nfunc output() {\n    OUT = 1\n}\n"+
-				"interval(period=20ms) -> output()\n",
-			control.Authority(200),
-		),
-		Entry(
-			"an authority entry for the output",
-			"authority (100 OUT 200)\nfunc output() {\n    OUT = 1\n}\n"+
-				"interval(period=20ms) -> output()\n",
-			control.Authority(100),
-		),
-	)
 })

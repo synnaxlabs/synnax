@@ -51,6 +51,8 @@ interface BandItemProps {
   path: deep.Path<color.Band[]>;
   bar: BarProps;
   duplicate: boolean;
+  /** Whether a person can mark the band as normal. */
+  markable: boolean;
   onRemove: (key: string) => void;
 }
 
@@ -60,6 +62,7 @@ const BandItem = ({
   path,
   bar,
   duplicate,
+  markable,
   onRemove,
 }: BandItemProps): ReactElement => {
   const bandPath = path[itemKey];
@@ -87,6 +90,21 @@ const BandItem = ({
         }}
       />
       <Flex.Box x gap="small" className={CSS.BE("redline-form", "actions")}>
+        {markable && (
+          <Form.Field path={bandPath.normal} showLabel={false} showHelpText={false}>
+            {({ value, onChange }) => (
+              <Button.Toggle
+                value={value}
+                onChange={onChange}
+                size="small"
+                tooltip="Values in this band are normal"
+                aria-label="Normal"
+              >
+                <Icon.Check />
+              </Button.Toggle>
+            )}
+          </Form.Field>
+        )}
         <Form.Field path={bandPath.flashing} showLabel={false} showHelpText={false}>
           {({ value, onChange }) => (
             <Button.Toggle
@@ -175,7 +193,10 @@ export interface RedlineFormProps {
   path: deep.Path<color.Scale>;
   /** The fill behind the value where no band paints. Absent paints no fill. */
   background?: color.Color;
-  /** Set when a strip shows the bands, which paints no fill below them. */
+  /**
+   * Set when a strip shows the bands. A strip paints no fill below them, and its bands
+   * can be normal.
+   */
   strip?: boolean;
 }
 
@@ -231,6 +252,7 @@ export const RedlineForm = ({
         threshold,
         color: color.construct(palette[bands.length % palette.length]),
         flashing: false,
+        normal: false,
       },
       ascending,
     );
@@ -259,6 +281,7 @@ export const RedlineForm = ({
                       itemKey={itemKey}
                       index={index}
                       path={path.bands}
+                      markable={strip}
                       onRemove={remove}
                       {...item}
                     />

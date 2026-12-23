@@ -627,7 +627,7 @@ TEST_F(RackTest, ReportsDeletedOutboxCallsOfAnotherCluster) {
 TEST_F(RackTest, DrainsItsSpoolAndReportsRefusedFrames) {
     auto client = new_test_client();
     const auto rack = ASSERT_NIL_P(client.racks.create("spool rack"));
-    const auto [index, data] = create_indexed_pair(client);
+    const auto data = create_stored_channel(client);
     const auto cluster_key = client.connectivity->check().cluster_key;
     const auto cluster = ASSERT_NIL_P(x::uuid::UUID::parse(cluster_key));
     auto args = core_args();
@@ -653,26 +653,26 @@ TEST_F(RackTest, DrainsItsSpoolAndReportsRefusedFrames) {
                 {t - x::telem::MILLISECOND, t + x::telem::MILLISECOND}
             );
         }
-        auto live = ASSERT_NIL_P(client.telem.open_writer(
-            absolute_writer_config({index.key, data.key}, around.front())
-        ));
+        auto live = ASSERT_NIL_P(
+            client.telem.open_writer(timed_writer_config({data.key}, around.front()))
+        );
         x::telem::Frame stored;
-        stored.emplace(index.key, x::telem::Series(around));
         stored.emplace(data.key, x::telem::Series(std::vector(around.size(), 2.5f)));
+        stored.emplace_time(0, x::telem::Series(around));
         ASSERT_NIL(live.write(stored));
         ASSERT_NIL_P(live.commit());
         ASSERT_NIL(live.close());
         const auto writer = ASSERT_NIL_P(spool->open_writer({
             .cluster = cluster,
-            .channels = {index.key, data.key},
-            .indexes = {index.key, index.key},
-            .data_types = {x::telem::TIMESTAMP_T, x::telem::FLOAT32_T},
+            .channels = {data.key},
+            .data_types = {x::telem::FLOAT32_T},
             .subject = {.key = "rack_test", .name = "rack_test"},
+            .time_groups = {{data.key}},
         }));
         for (size_t i = 0; i < frames; i++) {
             x::telem::Frame fr;
-            fr.emplace(index.key, x::telem::Series(start + i * x::telem::SECOND));
             fr.emplace(data.key, x::telem::Series(1.5f));
+            fr.emplace_time(0, x::telem::Series(start + i * x::telem::SECOND));
             ASSERT_NIL(writer->write(fr));
         }
         ASSERT_NIL(writer->close());

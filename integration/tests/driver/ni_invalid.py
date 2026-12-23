@@ -20,13 +20,12 @@ import synnax as sy
 from framework import resources
 from framework.hardware_case import HardwareCase
 from framework.test_case import TestCase
+from framework.utils import create_channel
 from tests.driver.ni_task import retrieve_present_device
 from tests.driver.task import (
     assert_deploy_fails,
     assert_duplicate_channel_rejected,
     assert_start_rejected,
-    create_channel,
-    create_index,
 )
 from x import spatial
 
@@ -59,7 +58,6 @@ class NIInvalidConfig(TestCase):
     def test_invalid_port(self) -> None:
         """Configure an analog read task with a nonexistent port (99)."""
         self.log("Testing: Invalid port (port 99 on NI 9205)")
-        idx = create_index(self.client, "ni_invalid_port_idx")
         task = sy.ni.AnalogReadTask(
             name="NI Invalid Port Test",
             sample_rate=100 * sy.Rate.HZ,
@@ -72,8 +70,7 @@ class NIInvalidConfig(TestCase):
                         self.client,
                         name="ni_invalid_port_ch",
                         data_type=sy.DataType.FLOAT32,
-                        index=idx.key,
-                    ),
+                    ).key,
                     terminal_config="Cfg_Default",
                     range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
                 ),
@@ -84,7 +81,6 @@ class NIInvalidConfig(TestCase):
     def test_incorrect_task_type(self) -> None:
         """Configure an RTD channel on a voltage-only module (NI 9205)."""
         self.log("Testing: Incorrect channel type (RTD on E101Mod4 / NI 9205)")
-        idx = create_index(self.client, "ni_wrong_type_idx")
         task = sy.ni.AnalogReadTask(
             name="NI Wrong Channel Type Test",
             sample_rate=100 * sy.Rate.HZ,
@@ -97,8 +93,7 @@ class NIInvalidConfig(TestCase):
                         self.client,
                         name="ni_wrong_type_ch",
                         data_type=sy.DataType.FLOAT32,
-                        index=idx.key,
-                    ),
+                    ).key,
                     units="DegC",
                     rtd_type="Pt3851",
                     resistance_config="3Wire",
@@ -114,7 +109,6 @@ class NIInvalidConfig(TestCase):
     def test_out_of_range_values(self) -> None:
         """Configure an analog read task with min/max far outside hardware limits."""
         self.log("Testing: Out-of-range values (±1000V on NI 9205)")
-        idx = create_index(self.client, "ni_oor_idx")
         task = sy.ni.AnalogReadTask(
             name="NI Out-of-Range Test",
             sample_rate=100 * sy.Rate.HZ,
@@ -127,8 +121,7 @@ class NIInvalidConfig(TestCase):
                         self.client,
                         name="ni_oor_ch",
                         data_type=sy.DataType.FLOAT32,
-                        index=idx.key,
-                    ),
+                    ).key,
                     terminal_config="Cfg_Default",
                     range=spatial.ClosedBounds(lower=-1000.0, upper=1000.0),
                 ),
@@ -139,13 +132,11 @@ class NIInvalidConfig(TestCase):
     def test_duplicate_channel(self) -> None:
         """Configure and run two tasks that use the same channel on the same port."""
         self.log("Testing: Duplicate channel (two tasks on E101Mod4 port 0)")
-        idx = create_index(self.client, "ni_dup_ch_idx")
         shared_ch_key = create_channel(
             self.client,
             name="ni_dup_ch",
             data_type=sy.DataType.FLOAT32,
-            index=idx.key,
-        )
+        ).key
 
         def _make_task(name: str) -> sy.ni.AnalogReadTask:
             return sy.ni.AnalogReadTask(
@@ -195,13 +186,11 @@ class NIMissingLibraries(HardwareCase):
                 )
             ]
         )
-        idx = create_index(self.client, "ni_no_libs_idx")
         ch_key = create_channel(
             self.client,
             name="ni_no_libs_ch",
             data_type=sy.DataType.FLOAT32,
-            index=idx.key,
-        )
+        ).key
         task = sy.ni.AnalogReadTask(
             name="NI Missing Libraries Test",
             sample_rate=100 * sy.Rate.HZ,

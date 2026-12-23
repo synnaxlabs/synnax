@@ -602,6 +602,22 @@ class TestWorkflowSwitch:
         assert deploy["runs-on"] == "ubuntu-latest"
         assert deploy["permissions"]["id-token"] == "write"
 
+    def test_should_try_the_registry_login_three_times(
+        self, deploy: dict[str, Any]
+    ) -> None:
+        tries = [s for s in deploy["steps"] if "amazon-ecr-login" in s.get("uses", "")]
+        assert [s["id"] for s in tries] == ["ecr", "ecr-again", "ecr-last"]
+        assert [s.get("continue-on-error", False) for s in tries] == [True, True, False]
+        assert all(s["timeout-minutes"] == 2 for s in tries)
+        assert [s["if"] for s in tries] == [
+            "needs.build.result == 'success'",
+            "steps.ecr.outcome == 'failure'",
+            "steps.ecr-again.outcome == 'failure'",
+        ]
+        registry = self.step(deploy, "push_preview_images.sh")["env"]["REGISTRY"]
+        for s in tries:
+            assert f"steps.{s['id']}.outputs.registry" in registry
+
     @staticmethod
     def send(step: dict[str, Any], tmp_path: Path, **values: str) -> str:
         """Runs the step's script with a fake command sender and values added to the

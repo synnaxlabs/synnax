@@ -136,6 +136,7 @@ func newBenchModule(ctx context.Context, b *testing.B, guestWASM []byte) *wasm.M
 	b.Helper()
 	stringsState := stlstrings.NewProgramState()
 	seriesState := series.NewProgramState()
+	channelState := channels.NewProgramState(nil, nil)
 	wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
 	statefulMod, err := stateful.NewHost(ctx, wasmRT, seriesState, stringsState)
 	if err != nil {
@@ -155,7 +156,13 @@ func newBenchModule(ctx context.Context, b *testing.B, guestWASM []byte) *wasm.M
 	if err != nil {
 		b.Fatalf("Failed to create errors module: %v", err)
 	}
-	if _, err := stltime.NewHost(ctx, wasmRT, stringsState, discardReport); err != nil {
+	if _, err := stltime.NewHost(
+		ctx,
+		wasmRT,
+		stringsState,
+		channelState,
+		discardReport,
+	); err != nil {
 		b.Fatal(err)
 	}
 	guest, err := wasmRT.Instantiate(ctx, guestWASM)
@@ -176,7 +183,7 @@ func newBenchModule(ctx context.Context, b *testing.B, guestWASM []byte) *wasm.M
 		Module:        guest,
 		Memory:        guest.Memory(),
 		Strings:       stringsState,
-		Channels:      channels.NewProgramState(nil, nil),
+		Channels:      channelState,
 		NodeKeySetter: statefulMod,
 		BatchCapacity: wasm.DefaultBatchCapacity,
 	}

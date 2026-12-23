@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
+	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/cesium/internal/unary"
@@ -174,7 +175,9 @@ func newLogView(e *engine, ins alamos.Instrumentation, keys int) *logView {
 func (v *logView) free() {
 	e := v.e
 	clear(v.chs)
-	clear(v.next)
+	// A load can fill fewer entries than an earlier one, so next can hold more past its
+	// end.
+	clear(v.next[:cap(v.next)])
 	clear(v.loads)
 	clear(v.cursors)
 	clear(v.sources)
@@ -195,6 +198,19 @@ func (v *logView) free() {
 		clockArr: [1]*viewClock{&v.clock0},
 	}
 	e.views.Put(v)
+}
+
+// fill sets next to the visible state of each key of v, and returns that of each of
+// others, keys that v does not hold, all from one load. A key that the state does not
+// hold has nil. It also returns the publish count of the load. The next fill overwrites
+// the Channels.
+func (v *logView) fill(others []ChannelKey) (chs []*state.Channel, count uint64) {
+	n := len(v.keys)
+	v.keys = append(v.keys, others...)
+	chs = slices.Grow(v.next[:0], len(v.keys))[:len(v.keys)]
+	count = v.e.state.Load(v.keys, chs)
+	v.keys, v.next = v.keys[:n], chs[:n]
+	return chs[n:], count
 }
 
 // clock returns the clock of v with key, or nil.
@@ -296,6 +312,13 @@ func (k viewKey) names() (lists [3][]uint32) {
 	return lists
 }
 
+// variable reports whether the read can reach samples of a variable type in k. The type
+// of each segment counts, as a channel can change its type.
+func (k viewKey) variable() bool {
+	return !k.outside && k.fault == nil &&
+		(k.ch != nil && k.ch.Variable() || k.win != nil && k.win.Variable())
+}
+
 // countClocks returns the sum over the data keys of v of the clocks that each names,
 // and at least one for each key.
 func (v *logView) countClocks() int {
@@ -352,7 +375,12 @@ func (v *logView) key(i int) (viewKey, uint64, bool) {
 // load loads the live keys of v again when the step is new and the state published
 // since the count that the last load registered, or when the bounds moved. It registers
 // the count of the load first, as register says.
-func (v *logView) load() {
+func (v *logView) load() { v.loadWith(nil) }
+
+// loadWith is load with take, which is nil, or fills v as fill does and can add keys to
+// v. A seek takes the pending keys of its read with it, so it reads them and the keys
+// of v from one state. take needs a view that holds no load.
+func (v *logView) loadWith(take func() uint64) {
 	if v.fresh || (v.loaded && v.live == 0 && !v.moved) {
 		return
 	}
@@ -362,14 +390,17 @@ func (v *logView) load() {
 	}
 	v.moved = false
 	count := v.e.register()
-	if v.takeKept(count) {
+	if v.takeKept(count, take != nil) {
 		return
 	}
 	original := len(v.keys)
 	var loaded uint64
 	for {
-		v.next = slices.Grow(v.next[:0], len(v.keys))[:len(v.keys)]
-		loaded = v.e.state.Load(v.keys, v.next)
+		if take != nil {
+			loaded = take()
+		} else {
+			_, loaded = v.fill(nil)
+		}
 		if invariants.Enabled && count > loaded {
 			panic(errors.Newf("cesium: a read registered %d, above its load at %d",
 				count, loaded))
@@ -414,12 +445,13 @@ func (v *logView) load() {
 // takeKept takes back the load that the last park kept when count, which the load
 // registered, is the count that the kept load returned, and reports whether it did. The
 // count only grows, so an equal count means that the state published nothing since the
-// kept load. Otherwise it drops the kept load.
-func (v *logView) takeKept(count uint64) bool {
+// kept load. Otherwise, or when the load takes keys that the kept one lacks, it drops
+// the kept load.
+func (v *logView) takeKept(count uint64, takes bool) bool {
 	if !v.kept {
 		return false
 	}
-	if count != v.at {
+	if takes || count != v.at {
 		v.unkeep()
 		return false
 	}
@@ -1202,6 +1234,12 @@ func (c *logCursor) Samples() int64 {
 	return int64(c.cur.Pointer.Samples)
 }
 
+// Seekable implements domain.Ranges. A version 0 segment has no trailers to search.
+func (c *logCursor) Seekable() bool {
+	c.live()
+	return c.cur.Segment != nil && c.cur.Segment.Version != 0
+}
+
 // Size implements domain.Ranges.
 func (c *logCursor) Size() telem.Size {
 	c.live()
@@ -1260,6 +1298,7 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 		file:   file,
 		offset: r.Pointer.Offset,
 		size:   r.Pointer.Length,
+		buf:    lr.buf,
 	}
 	return lr, nil
 }
@@ -1311,6 +1350,11 @@ type logReader struct {
 	file   io.ReaderAt
 	offset uint32
 	size   uint32
+	// sought is the position and the offset of the last sample that SampleOffset found.
+	sought struct{ n, off int64 }
+	// buf is scratch space for SampleOffset and CountWithin, which r keeps when it goes
+	// back to the engine.
+	buf []byte
 }
 
 var _ domain.RangeReader = (*logReader)(nil)
@@ -1347,6 +1391,56 @@ func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
 		return n, io.EOF
 	}
 	return n, nil
+}
+
+// seekBuffer is the bytes of the scratch space of a search for a sample. One read of it
+// holds the lengths of many small samples, and wastes little on a large one.
+const seekBuffer = 4_096
+
+// SampleOffset implements domain.RangeReader. It searches from the last sample that it
+// found when n is not before it.
+func (r *logReader) SampleOffset(n int64) (int64, error) {
+	r.live()
+	if n < r.sought.n {
+		r.sought.n, r.sought.off = 0, 0
+	}
+	if n == r.sought.n {
+		return r.sought.off, nil
+	}
+	from := int64(r.offset) + r.sought.off
+	rd, buf := r.seeker()
+	at, err := r.seg.SeekFrom(rd, r.file, buf, from, uint32(n-r.sought.n))
+	if err != nil {
+		return 0, err
+	}
+	off := at - int64(r.offset)
+	if off <= r.sought.off || off >= int64(r.size) {
+		return 0, errors.Wrapf(place.ErrCorrupt, "sample %d of a range of %d bytes of "+
+			"segment %d of key %d starts at %d", n, r.size, r.seg.ID, r.seg.Key, off)
+	}
+	r.sought.n, r.sought.off = n, off
+	return off, nil
+}
+
+// CountWithin implements domain.RangeReader.
+func (r *logReader) CountWithin(off int64, size telem.Size) (int64, error) {
+	r.live()
+	from := int64(r.offset) + off
+	rd, buf := r.seeker()
+	n, err := r.seg.CountWithin(rd, r.file, buf, from, from+int64(size))
+	return int64(n), err
+}
+
+// seeker returns the segment reader that a search for a sample reads through, or nil
+// when reads are not checked, and the scratch space of the search.
+func (r *logReader) seeker() (*segment.Reader, []byte) {
+	if r.buf == nil {
+		r.buf = make([]byte, seekBuffer)
+	}
+	if r.lender == nil {
+		return nil, r.buf
+	}
+	return r.lender.rd, r.buf
 }
 
 // Search implements domain.RangeReader. A version 2 segment answers from its table.
@@ -1391,7 +1485,7 @@ func (r *logReader) Close() error {
 	r.hs.give(r.h)
 	e := r.e
 	e.giveSegmentReader(r.own)
-	*r = logReader{}
+	*r = logReader{buf: r.buf}
 	e.readers.Put(r)
 	return nil
 }

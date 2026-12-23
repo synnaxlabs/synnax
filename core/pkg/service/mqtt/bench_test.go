@@ -180,13 +180,10 @@ var _ = Describe("Task benchmark", Serial, func() {
 			m := jsonMessage("Reading", nil, fields...)
 			ic := createICD(ctx, m)
 			dataTypes := slices.Repeat([]telem.DataType{telem.Float64T}, sc.fields)
-			idx, data := createIndexed(ctx, dataTypes...)
-			bindings := append(
-				make([]map[string]any, 0, len(data)+1),
-				binding(m, 0, idx),
-			)
+			data := createChannels(ctx, dataTypes...)
+			bindings := make([]map[string]any, len(data))
 			for i, ch := range data {
-				bindings = append(bindings, binding(m, i+1, ch))
+				bindings[i] = binding(m, i+1, ch)
 			}
 			read := readMessage(m, bindings...)
 			read["time"] = fieldKey(m, 0)
@@ -200,7 +197,7 @@ var _ = Describe("Task benchmark", Serial, func() {
 			)
 			Eventually(broker.subscriptions).Should(BeNumerically(">", 0))
 
-			s := stream(ctx, channel.Keys{idx.Key()})
+			s := stream(ctx, channel.Keys{data[0].Key()})
 			var (
 				mu        sync.Mutex
 				latencies []float64
@@ -212,16 +209,23 @@ var _ = Describe("Task benchmark", Serial, func() {
 				defer close(collected)
 				for res := range s.responses {
 					now := telem.Now()
-					ms := res.Frame.Get(idx.Key())
+					var samples int64
 					mu.Lock()
-					for _, series := range ms.Series {
-						for i := range series.Len() {
-							stamp := series.ValueAt[telem.TimeStamp](int(i))
+					for i, key := range res.Frame.RawKeys() {
+						if key != data[0].Key() || res.Frame.ShouldExcludeRaw(i) {
+							continue
+						}
+						times, ok := res.Frame.Time(i)
+						if !ok {
+							continue
+						}
+						for _, stamp := range times.Unmarshal[telem.TimeStamp]() {
 							latencies = append(latencies, float64(now-stamp)/1e6)
 						}
+						samples += times.Len()
 					}
 					mu.Unlock()
-					if received.Add(ms.Len()) >= int64(total) {
+					if received.Add(samples) >= int64(total) {
 						return
 					}
 				}
@@ -454,7 +458,7 @@ var _ = Describe("Start sync benchmark", Serial, func() {
 		for i := range dataTypes {
 			dataTypes[i] = telem.Float64T
 		}
-		_, data := createIndexed(ctx, dataTypes...)
+		data := createChannels(ctx, dataTypes...)
 		bindings := make([]map[string]any, fields)
 		for i := range bindings {
 			bindings[i] = binding(m, i, data[i])
@@ -466,7 +470,7 @@ var _ = Describe("Start sync benchmark", Serial, func() {
 				created[i] = task.Task{
 					Name: "plant-" + strconv.Itoa(i),
 					Type: mqtt.ReadTaskType,
-					Rack: rackKey,
+					Rack: new(rackKey),
 					Config: readConfig(ctx, dev, icdEntry(
 						"plant/"+strconv.Itoa(i), ic, readMessage(m, bindings...),
 					)),

@@ -68,10 +68,8 @@ Mux80 holds a group of them: `X3` holds `AIN48` to `AIN71`, `X4` holds `AIN72` t
 5. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates the channels. For a device with the identifier `lj1`, the channel
-for `AIN0` is `lj1_AIN0`. The new channels use the index channel of the input channels
-that the device already has. When there is none, the Console creates the index channel
-`lj1_time`. To use a different name, enter it in the channel list before you start the
-task.
+for `AIN0` is `lj1_AIN0`. To use a different name, enter it in the channel list before
+you start the task.
 
 <Video id="hardware/labjack/read-task" label="Create and start a LabJack read task" />
 
@@ -85,15 +83,8 @@ import synnax as sy
 from synnax import labjack
 
 dev = client.labjack.devices.retrieve(name="T7-8422")
-time = client.channels.create(
-    name="lj1_time", is_index=True, data_type=sy.DataType.TIMESTAMP
-)
-pressure = client.channels.create(
-    name="lj1_AIN0", index=time.key, data_type=sy.DataType.FLOAT32
-)
-switch = client.channels.create(
-    name="lj1_DIO4", index=time.key, data_type=sy.DataType.UINT8
-)
+pressure = client.channels.create(name="lj1_AIN0", data_type=sy.DataType.FLOAT32)
+switch = client.channels.create(name="lj1_DIO4", data_type=sy.DataType.UINT8)
 
 task = labjack.ReadTask(
     name="Test stand inputs",
@@ -121,14 +112,8 @@ TypeScript does not create channels. Create them first.
 import { labjack } from "@synnaxlabs/client";
 
 const dev = await client.labjack.devices.retrieve({ name: "T7-8422" });
-const time = await client.channels.create({
-  name: "lj1_time",
-  isIndex: true,
-  dataType: "timestamp",
-});
 const pressure = await client.channels.create({
   name: "lj1_AIN0",
-  index: time.key,
   dataType: "float32",
 });
 

@@ -337,6 +337,18 @@ std::pair<Node, x::errors::Error> State::node(const std::string &key) {
     };
 }
 
+void State::hold(const x::telem::Frame &frame) {
+    this->channel->hold(frame);
+}
+
+bool State::use_times(
+    const std::vector<x::telem::GroupTime> &times,
+    const std::span<const std::size_t> by_clock,
+    std::vector<std::size_t> &used
+) const {
+    return this->channel->use_times(times, by_clock, used);
+}
+
 void State::ingest(const x::telem::Frame &frame) {
     this->channel->ingest(frame);
 }
@@ -351,10 +363,28 @@ void State::set_reserved(const x::telem::Timestamp last) {
 
 x::telem::Timestamp
 State::flush_into(x::telem::Frame &out, const x::telem::Timestamp now) {
-    const auto highest = this->channel->flush_into(out, now);
+    this->clear_reads(now);
+    return this->flush_writes(out, now);
+}
+
+x::telem::Timestamp
+State::flush_writes(x::telem::Frame &out, const x::telem::Timestamp now) {
+    const auto highest = this->channel->flush_writes(out, now);
     this->series->clear();
     this->strings->clear();
     return highest;
+}
+
+void State::clear_reads(const x::telem::Timestamp now) {
+    this->channel->clear_reads(now);
+}
+
+void State::join_series() {
+    this->channel->join_series();
+}
+
+std::uint64_t State::most_added() const {
+    return this->channel->most_added();
 }
 
 void State::reset() {
@@ -576,6 +606,22 @@ stl::channels::Read Node::read_series(const types::ChannelKey key) const {
     return this->state.channel->read_series(key);
 }
 
+bool Node::joins_series() const {
+    return this->state.channel->joins_series();
+}
+
+std::optional<stl::channels::Time> Node::time_of(
+    const types::ChannelKey key,
+    const size_t i,
+    const stl::channels::ReserveStamps &reserve
+) const {
+    return this->state.channel->time_of(key, i, reserve);
+}
+
+void Node::set_reserve_stamps(const stl::channels::ReserveStamps &reserve) const {
+    this->state.channel->set_reserve_stamps(reserve);
+}
+
 x::errors::Error Node::write_series(
     const types::ChannelKey key,
     const Series &data,
@@ -590,6 +636,11 @@ x::errors::Error Node::take_write_error() const {
 
 std::string Node::channel_text(const types::ChannelKey key) const {
     return this->state.channel->channel_text(key);
+}
+
+x::errors::Error
+Node::conversion_error(const types::ChannelKey key, const x::telem::Series &ser) const {
+    return this->state.channel->conversion_error(key, ser);
 }
 
 const Series &Node::input_time(const size_t param_index) const {

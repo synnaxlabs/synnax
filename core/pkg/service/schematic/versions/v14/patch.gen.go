@@ -29,6 +29,22 @@ func (cb *CommandBinding) Patch(c patch.Cursor) error {
 func (cb *CommandBinding) PatchKey() string { return cb.Key }
 
 // Patch applies the path action at c, which is not done, to the value.
+func (csc *ControlStateConfig) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "authority":
+		return patch.OptionalValue(&csc.Authority, c.Next())
+	case "hidden":
+		return patch.Value(&csc.Hidden, c.Next())
+	case "chip_hidden":
+		return patch.Value(&csc.ChipHidden, c.Next())
+	case "indicator_hidden":
+		return patch.Value(&csc.IndicatorHidden, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (e *Edge) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "z_index":
@@ -72,10 +88,6 @@ func (lc *LabelConfig) Patch(c patch.Cursor) error {
 	case "level":
 		return patch.Defaulted(&lc.Level, c.Next(), func(def *LabelConfig) {
 			lc.Level = def.Level
-		})
-	case "orientation":
-		return patch.Defaulted(&lc.Orientation, c.Next(), func(def *LabelConfig) {
-			lc.Orientation = def.Orientation
 		})
 	case "direction":
 		return patch.Defaulted(&lc.Direction, c.Next(), func(def *LabelConfig) {
@@ -123,12 +135,22 @@ func (n *Node) Patch(c patch.Cursor) error {
 func (n *Node) PatchKey() string { return n.Key }
 
 // Patch applies the path action at c, which is not done, to the value.
+func (p *Places) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "items":
+		return patch.Value(&p.Items, c.Next())
+	case "sides":
+		return patch.Value(&p.Sides, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (rc *ReadoutConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "hidden":
 		return patch.OptionalValue(&rc.Hidden, c.Next())
-	case "orientation":
-		return patch.OptionalValue(&rc.Orientation, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -1050,6 +1072,13 @@ func (bnc *BoxNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&bnc.LabeledConfig.Orientation, c.Next(), func(def *BoxNodeConfig) {
 			bnc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&bnc.LabeledConfig.Places, c, func(def *BoxNodeConfig) {
+				bnc.LabeledConfig.Places = def.LabeledConfig.Places
+			})
+		}
+		return bnc.LabeledConfig.Places.Patch(c)
 	case "stroke_color":
 		if c = c.Next(); c.Done() || bnc.StrokeColor == nil {
 			return patch.OptionalValue(&bnc.StrokeColor, c)
@@ -1100,6 +1129,13 @@ func (bnc *ButtonNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&bnc.LabeledConfig.Orientation, c.Next(), func(def *ButtonNodeConfig) {
 			bnc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&bnc.LabeledConfig.Places, c, func(def *ButtonNodeConfig) {
+				bnc.LabeledConfig.Places = def.LabeledConfig.Places
+			})
+		}
+		return bnc.LabeledConfig.Places.Patch(c)
 	case "size":
 		return patch.Defaulted(&bnc.Size, c.Next(), func(def *ButtonNodeConfig) {
 			bnc.Size = def.Size
@@ -1148,6 +1184,13 @@ func (cnc *CircleNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&cnc.LabeledConfig.Orientation, c.Next(), func(def *CircleNodeConfig) {
 			cnc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&cnc.LabeledConfig.Places, c, func(def *CircleNodeConfig) {
+				cnc.LabeledConfig.Places = def.LabeledConfig.Places
+			})
+		}
+		return cnc.LabeledConfig.Places.Patch(c)
 	case "radius":
 		return patch.Defaulted(&cnc.Radius, c.Next(), func(def *CircleNodeConfig) {
 			cnc.Radius = def.Radius
@@ -1193,6 +1236,13 @@ func (gnc *GaugeNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&gnc.LabeledConfig.Orientation, c.Next(), func(def *GaugeNodeConfig) {
 			gnc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&gnc.LabeledConfig.Places, c, func(def *GaugeNodeConfig) {
+				gnc.LabeledConfig.Places = def.LabeledConfig.Places
+			})
+		}
+		return gnc.LabeledConfig.Places.Patch(c)
 	case "channel":
 		return patch.Value(&gnc.NumericTelemConfig.Channel, c.Next())
 	case "rolling_average":
@@ -1255,6 +1305,13 @@ func (inc *InputNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&inc.LabeledConfig.Orientation, c.Next(), func(def *InputNodeConfig) {
 			inc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&inc.LabeledConfig.Places, c, func(def *InputNodeConfig) {
+				inc.LabeledConfig.Places = def.LabeledConfig.Places
+			})
+		}
+		return inc.LabeledConfig.Places.Patch(c)
 	case "staleness_timeout":
 		return patch.Defaulted(&inc.StalenessConfig.StalenessTimeout, c.Next(), func(def *InputNodeConfig) {
 			inc.StalenessConfig.StalenessTimeout = def.StalenessConfig.StalenessTimeout
@@ -1354,6 +1411,13 @@ func (oprnc *OffPageReferenceNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&oprnc.LabeledConfig.Orientation, c.Next(), func(def *OffPageReferenceNodeConfig) {
 			oprnc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&oprnc.LabeledConfig.Places, c, func(def *OffPageReferenceNodeConfig) {
+				oprnc.LabeledConfig.Places = def.LabeledConfig.Places
+			})
+		}
+		return oprnc.LabeledConfig.Places.Patch(c)
 	case "fill_color":
 		if c = c.Next(); c.Done() || oprnc.FillColor == nil {
 			return patch.OptionalValue(&oprnc.FillColor, c)
@@ -1392,6 +1456,13 @@ func (pnc *PolygonNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&pnc.LabeledConfig.Orientation, c.Next(), func(def *PolygonNodeConfig) {
 			pnc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&pnc.LabeledConfig.Places, c, func(def *PolygonNodeConfig) {
+				pnc.LabeledConfig.Places = def.LabeledConfig.Places
+			})
+		}
+		return pnc.LabeledConfig.Places.Patch(c)
 	case "num_sides":
 		return patch.Defaulted(&pnc.NumSides, c.Next(), func(def *PolygonNodeConfig) {
 			pnc.NumSides = def.NumSides
@@ -1445,6 +1516,13 @@ func (snc *SelectNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&snc.LabeledConfig.Orientation, c.Next(), func(def *SelectNodeConfig) {
 			snc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&snc.LabeledConfig.Places, c, func(def *SelectNodeConfig) {
+				snc.LabeledConfig.Places = def.LabeledConfig.Places
+			})
+		}
+		return snc.LabeledConfig.Places.Patch(c)
 	case "staleness_timeout":
 		return patch.Defaulted(&snc.StalenessConfig.StalenessTimeout, c.Next(), func(def *SelectNodeConfig) {
 			snc.StalenessConfig.StalenessTimeout = def.StalenessConfig.StalenessTimeout
@@ -1503,6 +1581,13 @@ func (snc *ScaleNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&snc.LabeledConfig.Orientation, c.Next(), func(def *ScaleNodeConfig) {
 			snc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&snc.LabeledConfig.Places, c, func(def *ScaleNodeConfig) {
+				snc.LabeledConfig.Places = def.LabeledConfig.Places
+			})
+		}
+		return snc.LabeledConfig.Places.Patch(c)
 	case "channel":
 		return patch.Value(&snc.ScaleIndicatorConfig.NumericTelemConfig.Channel, c.Next())
 	case "rolling_average":
@@ -1602,6 +1687,13 @@ func (snc *SetpointNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&snc.LabeledConfig.Orientation, c.Next(), func(def *SetpointNodeConfig) {
 			snc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&snc.LabeledConfig.Places, c, func(def *SetpointNodeConfig) {
+				snc.LabeledConfig.Places = def.LabeledConfig.Places
+			})
+		}
+		return snc.LabeledConfig.Places.Patch(c)
 	case "staleness_timeout":
 		return patch.Defaulted(&snc.StalenessConfig.StalenessTimeout, c.Next(), func(def *SetpointNodeConfig) {
 			snc.StalenessConfig.StalenessTimeout = def.StalenessConfig.StalenessTimeout
@@ -1667,6 +1759,13 @@ func (tbnc *TextBoxNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&tbnc.LabeledConfig.Orientation, c.Next(), func(def *TextBoxNodeConfig) {
 			tbnc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&tbnc.LabeledConfig.Places, c, func(def *TextBoxNodeConfig) {
+				tbnc.LabeledConfig.Places = def.LabeledConfig.Places
+			})
+		}
+		return tbnc.LabeledConfig.Places.Patch(c)
 	case "text_color":
 		if c = c.Next(); c.Done() || tbnc.TextColor == nil {
 			return patch.OptionalValue(&tbnc.TextColor, c)
@@ -1712,6 +1811,13 @@ func (rnc *ReadoutNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&rnc.LabeledConfig.Orientation, c.Next(), func(def *ReadoutNodeConfig) {
 			rnc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&rnc.LabeledConfig.Places, c, func(def *ReadoutNodeConfig) {
+				rnc.LabeledConfig.Places = def.LabeledConfig.Places
+			})
+		}
+		return rnc.LabeledConfig.Places.Patch(c)
 	case "channel":
 		return patch.Value(&rnc.NumericTelemConfig.Channel, c.Next())
 	case "rolling_average":
@@ -1794,6 +1900,13 @@ func (cnc *CylinderNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&cnc.LabeledConfig.Orientation, c.Next(), func(def *CylinderNodeConfig) {
 			cnc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&cnc.LabeledConfig.Places, c, func(def *CylinderNodeConfig) {
+				cnc.LabeledConfig.Places = def.LabeledConfig.Places
+			})
+		}
+		return cnc.LabeledConfig.Places.Patch(c)
 	case "scale":
 		return patch.Defaulted(&cnc.ScaledConfig.Scale, c.Next(), func(def *CylinderNodeConfig) {
 			cnc.ScaledConfig.Scale = def.ScaledConfig.Scale
@@ -1854,6 +1967,13 @@ func (tnc *TankNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&tnc.LabeledConfig.Orientation, c.Next(), func(def *TankNodeConfig) {
 			tnc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&tnc.LabeledConfig.Places, c, func(def *TankNodeConfig) {
+				tnc.LabeledConfig.Places = def.LabeledConfig.Places
+			})
+		}
+		return tnc.LabeledConfig.Places.Patch(c)
 	case "channel":
 		return patch.Value(&tnc.Channel, c.Next())
 	case "rolling_average":
@@ -2020,6 +2140,13 @@ func (snc *SymbolNodeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&snc.LabeledConfig.Orientation, c.Next(), func(def *SymbolNodeConfig) {
 			snc.LabeledConfig.Orientation = def.LabeledConfig.Orientation
 		})
+	case "places":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&snc.LabeledConfig.Places, c, func(def *SymbolNodeConfig) {
+				snc.LabeledConfig.Places = def.LabeledConfig.Places
+			})
+		}
+		return snc.LabeledConfig.Places.Patch(c)
 	case "scale":
 		return patch.Defaulted(&snc.ScaledConfig.Scale, c.Next(), func(def *SymbolNodeConfig) {
 			snc.ScaledConfig.Scale = def.ScaledConfig.Scale

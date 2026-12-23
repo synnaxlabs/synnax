@@ -38,7 +38,21 @@ var _ = Describe("Service", func() {
 		store storagetestutil.Layer
 	)
 	BeforeEach(func() {
-		store = DeferClose(storagetestutil.OpenLayer(GinkgoT().Context()))
+		next := cesium.ChannelKey(channel.NewKey(1, 1_000_000))
+		store = DeferClose(storagetestutil.OpenLayer(
+			GinkgoT().Context(),
+			storage.LayerConfig{
+				ClockKeys: func(_ context.Context, n int) ([]cesium.ChannelKey, error) {
+					keys := make([]cesium.ChannelKey, n)
+					for i := range keys {
+						keys[i] = next
+						next++
+					}
+					return keys, nil
+				},
+			},
+		))
+		store.TS.SetRecordedClocks(nil)
 		svc = MustSucceed(framer.OpenService(framer.ServiceConfig{TS: store.TS}))
 	})
 	stream := func(
@@ -105,8 +119,6 @@ var _ = Describe("Service", func() {
 					resolved = records{key: {
 						Leaseholder: 1,
 						LocalKey:    1,
-						LocalIndex:  1,
-						IsIndex:     true,
 						DataType:    telem.TimestampT,
 					}}
 				}
@@ -125,6 +137,9 @@ var _ = Describe("Service", func() {
 					for i := range 4_100 {
 						stamp := telem.SecondTS + telem.TimeStamp(i)
 						fr := frame.NewUnary(key, telem.NewSeriesV(stamp))
+						if stored {
+							fr = fr.Append(w.Clocks[key], telem.NewSeriesV(stamp))
+						}
 						MustSucceed(w.Write(fr))
 					}
 					Expect(w.Close()).To(Succeed())
@@ -139,7 +154,7 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("NewTimedStreamWriter", func() {
-		It("Should return the clock that storage picked for a channel with no index",
+		It("Should return the clock that storage picked for a stored channel",
 			func(ctx SpecContext) {
 				clock := cesium.ChannelKey(channel.NewKey(1, 1_000_000))
 				store := DeferClose(storagetestutil.OpenLayer(ctx, storage.LayerConfig{
@@ -179,25 +194,22 @@ var _ = Describe("Service", func() {
 
 	Describe("Control", func() {
 		var (
-			idx  = channel.NewKey(1, 1)
-			data = channel.NewKey(1, 2)
-			keys = channel.Keys{idx, data}
-			low  = control.Subject{Key: "low", Name: "Low"}
+			a    = channel.NewKey(1, 1)
+			b    = channel.NewKey(1, 2)
+			keys = channel.Keys{a, b}
+			low  = control.Subject{Key: "low", Name: "Low", Person: true}
 			high = control.Subject{Key: "high", Name: "High"}
 		)
 		BeforeEach(func() {
 			svc.SetChannelResolver(records{
-				idx: {
+				a: {
 					Leaseholder: 1,
-					LocalKey:    idx.LocalKey(),
-					LocalIndex:  idx.LocalKey(),
-					IsIndex:     true,
-					DataType:    telem.TimestampT,
+					LocalKey:    a.LocalKey(),
+					DataType:    telem.Float64T,
 				},
-				data: {
+				b: {
 					Leaseholder: 1,
-					LocalKey:    data.LocalKey(),
-					LocalIndex:  idx.LocalKey(),
+					LocalKey:    b.LocalKey(),
 					DataType:    telem.Int64T,
 				},
 			})
@@ -229,7 +241,7 @@ var _ = Describe("Service", func() {
 							Authority: 10,
 						}
 					}
-					Expect(svc.ControlStates()).To(ConsistOf(state(idx), state(data)))
+					Expect(svc.ControlStates()).To(ConsistOf(state(a), state(b)))
 					Expect(w.Close()).To(Succeed())
 					Expect(svc.ControlStates()).To(BeEmpty())
 				},

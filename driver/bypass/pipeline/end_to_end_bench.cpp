@@ -87,13 +87,9 @@ struct EndToEnd {
     std::shared_ptr<driver::bypass::Subscription> sub;
 
     explicit EndToEnd(const FrameWorkload &w): keys(w.channels) {
-        std::vector<synnax::channel::Channel> channels(w.channels);
-        for (uint32_t i = 0; i < w.channels; i++) {
+        for (uint32_t i = 0; i < w.channels; i++)
             this->keys[i] = i + 1;
-            channels[i].key = i + 1;
-        }
         const x::control::Subject subject{.key = "bench-key", .name = "bench"};
-        this->bus->register_channels(channels);
         for (const auto key: this->keys)
             this->states->apply({
                 .transfers = {{

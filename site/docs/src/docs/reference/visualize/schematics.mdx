@@ -64,6 +64,24 @@ toolbar and click **Release control and enable editing**.
 
 <Divider.Divider x />
 
+## Focus on part of a schematic
+
+A lens keeps some parts of a schematic bright and fades the rest. Turn editing off, move
+the pointer over the schematic, and choose a lens in the top right:
+
+- **All** -> shows everything.
+- **Active** -> highlights open valves, running equipment, moving lines, and readouts in
+  a [redline band](/reference/alarms/redlines#bands) that is not marked normal.
+- **Controls** -> highlights every readout, and the symbols that can send a command.
+
+Hold the pointer on a lens to preview it, and click it to keep it. Press **Escape** to
+go back to **All**. A symbol that has lost its data never fades. To see a faded part at
+full strength, move the pointer over it.
+
+Each window keeps its own lens, so a lens does not change what other people see.
+
+<Divider.Divider x />
+
 ## Add symbols
 
 1. Turn on editing.
@@ -483,8 +501,19 @@ lists it.
 | **Wrap width** | The width at which the label wraps.                                          |
 | **Size**       | The text size of the label.                                                  |
 | **Alignment**  | The side that the lines of the label line up on.                             |
-| **Direction**  | Whether the text reads across or down.                                       |
-| **Position**   | The side of the symbol that the label is on.                                 |
+
+**Places** shows the symbol with the items around it: its name, its readout, and its
+control chip. Drag an item to a side, then set how that side holds its items:
+
+| Field       | Description                                                          |
+| ----------- | -------------------------------------------------------------------- |
+| **Arrange** | Stacks the items of the side, or sets them side by side.             |
+| **Align**   | The end of the side that the items line up on, or its center.        |
+| **Reset**   | Puts each item back where it starts, and makes the name read across. |
+
+You can also turn on editing, select the symbol, and drag an item on the schematic. Hold
+**Ctrl** (**Cmd** on macOS) during the drag to put it anywhere. A drag without the key
+puts it back on a side.
 
 A button and an **Off page** symbol have no **Show**, because the label is the text on
 them. A line has only **Name**, **Text**, **Show**, and **Size**. A drawn line, a text

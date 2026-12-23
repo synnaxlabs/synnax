@@ -1143,7 +1143,7 @@ TEST(TestHandleConfigErr, testErrorReplacingARunningInstanceKeepsItRunning) {
     EXPECT_TRUE(s.details.running);
     EXPECT_EQ(s.details.cmd, "start_2");
     EXPECT_EQ(s.details.config_hash, "hash1");
-    EXPECT_EQ(s.details.rack, 7);
+    EXPECT_EQ(s.details.rack, 7U);
     EXPECT_FALSE(s.details.data.has_value());
 }
 

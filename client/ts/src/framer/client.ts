@@ -34,7 +34,12 @@ import { Deleter } from "@/framer/deleter";
 import { Feed, type FeedOptions } from "@/framer/feed";
 import { Frame } from "@/framer/frame";
 import { Iterator, type IteratorConfig } from "@/framer/iterator";
-import { Reader, type ReadFileOptions, type ReadOptions } from "@/framer/reader";
+import {
+  Reader,
+  type ReadFileOptions,
+  type ReadOptions,
+  type ReadShape,
+} from "@/framer/reader";
 import { openStreamer, type Streamer, type StreamerConfig } from "@/framer/streamer";
 import { Writer, type WriterConfig, WriterMode } from "@/framer/writer";
 import { resource } from "@/resource";
@@ -118,6 +123,7 @@ export class Client {
       channels,
       this.cfg.retrieveChannels,
       this.cfg.stream,
+      this.reader.readClock,
       opts,
     );
   }
@@ -138,7 +144,12 @@ export class Client {
    * or list of names, or a full {@link StreamerConfig}.
    */
   async openStreamer(config: StreamerConfig): Promise<Streamer> {
-    return await openStreamer(this.cfg.retrieveChannels, this.cfg.stream, config);
+    return await openStreamer(
+      this.cfg.retrieveChannels,
+      this.cfg.stream,
+      config,
+      this.reader.readClock,
+    );
   }
 
   /**
@@ -151,11 +162,11 @@ export class Client {
       onRetry: this.cfg.onRetry,
       node: this.cfg.node,
       readRemote: async (tr, keys, reduction) =>
-        await this.read(tr, keys, { reduction }),
+        await this.reader.read(tr, keys, { reduction }),
       retrieveChannels: this.cfg.retrieveChannels,
       openStreamer: async (config) => await this.openStreamer(config),
-      readLatest: async (keys, count, tr) =>
-        await this.readLatestNFrame(keys, count, tr),
+      readLatest: async (keys, count, tr, contiguous) =>
+        await this.readLatestNFrame(keys, count, tr, { contiguous }),
       readEarliest: async (keys, count, tr) =>
         await this.reader.read(tr, keys, { earliest: count }),
     });
@@ -293,7 +304,10 @@ export class Client {
     opts?: ReadOptions,
   ): Promise<MultiSeries | Frame> {
     const single = typeof channels === "number" || typeof channels === "string";
-    const fr = await this.reader.read(tr, channels, opts, single);
+    const fr = await this.reader.read(tr, channels, opts, {
+      untimed: single,
+      contiguous: true,
+    });
     // A read of one channel holds only its series, however the lookup keyed them.
     if (single) return new MultiSeries(fr.series);
     return fr;
@@ -309,7 +323,7 @@ export class Client {
    * @param opts - see {@link ReadFileOptions}.
    * @returns the CSV as a stream of bytes.
    * @throws {NotFoundError} if a channel does not exist.
-   * @throws {AccessDeniedError} if the caller may not retrieve a channel or its index.
+   * @throws {AccessDeniedError} if the caller may not read a channel or its time.
    * @throws {ValidationError} if a channel has no clock.
    */
   async readCSV(
@@ -331,7 +345,7 @@ export class Client {
    * @param opts - see {@link ReadFileOptions}.
    * @returns the TDMS file as a stream of bytes.
    * @throws {NotFoundError} if a channel does not exist.
-   * @throws {AccessDeniedError} if the caller may not retrieve a channel or its index.
+   * @throws {AccessDeniedError} if the caller may not read a channel or its time.
    * @throws {ValidationError} if a channel has no clock.
    */
   async readTDMS(
@@ -362,7 +376,10 @@ export class Client {
     n: number = 1,
   ): Promise<MultiSeries | Frame> {
     const single = typeof channels === "number" || typeof channels === "string";
-    const fr = await this.readLatestNFrame(channels, n, TimeRange.MAX, single);
+    const fr = await this.readLatestNFrame(channels, n, TimeRange.MAX, {
+      untimed: single,
+      contiguous: true,
+    });
     // A read of one channel holds only its series, however the lookup keyed them.
     if (single) return new MultiSeries(fr.series);
     return fr;
@@ -371,11 +388,11 @@ export class Client {
   private async readLatestNFrame(
     channels: channel.Params,
     n: number,
-    tr: TimeRange = TimeRange.MAX,
-    untimed: boolean = false,
+    tr: TimeRange,
+    shape?: ReadShape,
   ): Promise<Frame> {
     if (n <= 0) return new Frame();
-    return await this.reader.read(tr, channels, { latest: n }, untimed);
+    return await this.reader.read(tr, channels, { latest: n }, shape);
   }
 
   /**

@@ -120,7 +120,9 @@ type keyEntry struct {
 	// clocks holds the clocks that segs name, in rising order. Published Channels share
 	// it: every change makes a new array.
 	clocks []uint32
-	claims []*claim
+	// variable is true when one of segs holds samples of a variable type.
+	variable bool
+	claims   []*claim
 	// pub is the visible Channel that readers load. Each change of the visible pointers
 	// publishes it, so the owner reads them from it too.
 	pub   atomic.Pointer[Channel]
@@ -199,6 +201,7 @@ func (c *keyEntry) insert(s *segEntry) {
 	i, _ = slices.BinarySearchFunc(c.open, s.vis.ID, byID)
 	c.open = slices.Insert(c.open, i, s)
 	c.clocks = addClock(c.clocks, s.vis.Clock)
+	c.variable = c.variable || s.vis.variable()
 }
 
 // seal seals the visible view of s, and moves it from the open segments of c to the
@@ -286,6 +289,7 @@ func (c *keyEntry) remove(s *segEntry) {
 			func(clock uint32) bool { return clock == s.vis.Clock },
 		)
 	}
+	c.variable = c.variable && c.holdsVariable()
 	c.respan()
 }
 
@@ -301,7 +305,7 @@ func (c *keyEntry) refreshTags(segments map[uint64]*segEntry) {
 // segments, in new arrays.
 func (c *keyEntry) split() {
 	c.open, c.sealed = nil, nil
-	c.order, c.clocks = c.orderOf(), c.clocksOf()
+	c.order, c.clocks, c.variable = c.orderOf(), c.clocksOf(), c.holdsVariable()
 	for _, s := range c.segs {
 		if s.vis.Sealed {
 			c.sealed = append(c.sealed, s.vis)
@@ -329,6 +333,14 @@ func (c *keyEntry) clocksOf() []uint32 {
 		clocks = addClock(clocks, s.vis.Clock)
 	}
 	return clocks
+}
+
+// holdsVariable reports whether a segment of c holds samples of a variable type.
+func (c *keyEntry) holdsVariable() bool {
+	return slices.ContainsFunc(
+		c.segs,
+		func(s *segEntry) bool { return s.vis.variable() },
+	)
 }
 
 // respan sets the spans of c from the spans of its segments.
@@ -401,6 +413,9 @@ func (c *keyEntry) checkViews() {
 	}
 	if !slices.Equal(c.clocks, c.clocksOf()) {
 		panic(errors.Newf("state: clocks of key %d are stale", c.key))
+	}
+	if c.variable != c.holdsVariable() {
+		panic(errors.Newf("state: variable flag of key %d is stale", c.key))
 	}
 	for _, segs := range [][]Segment{vis, dur} {
 		if err := checkApart(NewChannel(c.key, segs...)); err != nil {
@@ -500,6 +515,7 @@ func (c *keyEntry) publish() {
 		sealed:     c.sealed,
 		order:      c.order,
 		clocks:     c.clocks,
+		variable:   c.variable,
 		last:       c.last(),
 		open:       open,
 	}

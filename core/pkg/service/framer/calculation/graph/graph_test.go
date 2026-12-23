@@ -1395,6 +1395,81 @@ var _ = Describe("Graph", func() {
 					Error().To(MatchError(ContainSubstring("cannot return")))
 			},
 		)
+		// timing is what times the output of a module.
+		type timing struct{ clock, primary channel.Key }
+		DescribeTable(
+			"Should recompile downstream calcs when the upstream clock changes",
+			func(
+				ctx SpecContext,
+				prefix, expression string,
+				want func(up, mid channel.Key) []timing,
+			) {
+				inputs := []channel.Channel{
+					{Name: prefix + "_a", DataType: telem.Int64T},
+					{Name: prefix + "_b", DataType: telem.Int64T},
+					{Name: prefix + "_v", DataType: telem.Int64T, Virtual: true},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).CreateMany(ctx, &inputs)
+				})).To(Succeed())
+				upstream := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       prefix + "_up",
+					Expression: "return " + prefix + "_a",
+				}))
+				mid := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       prefix + "_mid",
+					Expression: "return " + prefix + "_up * 2",
+				}))
+				down := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       prefix + "_down",
+					Expression: "return " + prefix + "_mid * 2",
+				}))
+				timings := func() []timing {
+					flat := g.CalculateFlat()
+					out := make([]timing, len(flat))
+					for i, m := range flat {
+						out[i] = timing{clock: m.Clock, primary: m.Primary}
+					}
+					return out
+				}
+				// A stored channel times the chain. No module names its clock, since
+				// storage can move the channel to another one.
+				stored := []timing{
+					{primary: inputs[0].Key()},
+					{primary: upstream.Key()},
+					{primary: mid.Key()},
+				}
+				Expect(add(ctx, g, down)).To(Succeed())
+				Expect(timings()).To(Equal(stored))
+				setExpression(ctx, &upstream, expression)
+				Expect(update(ctx, g, upstream)).To(Succeed())
+				Expect(timings()).To(Equal(want(upstream.Key(), mid.Key())))
+				setExpression(ctx, &upstream, "return "+prefix+"_a")
+				Expect(update(ctx, g, upstream)).To(Succeed())
+				Expect(timings()).To(Equal(stored))
+			},
+			Entry(
+				"to a clock of its own",
+				"clock_own",
+				"return clock_own_a + clock_own_b",
+				func(up, mid channel.Key) []timing {
+					own := compiler.OwnClock(up)
+					return []timing{
+						{
+							clock: own,
+						},
+						{clock: own, primary: up},
+						{clock: own, primary: mid},
+					}
+				},
+			),
+			Entry(
+				"to none",
+				"clock_none",
+				"return clock_none_v",
+				func(_, _ channel.Key) []timing { return make([]timing, 3) },
+			),
+		)
 		It(
 			"Should cascade recompilation through a three-level chain",
 			func(ctx SpecContext) {

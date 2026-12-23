@@ -1606,8 +1606,9 @@ var _ = Describe("Writer Behavior", func() {
 										),
 									},
 								))
+								last := slices.Max(seconds[:committed])
 								Expect(mustCommit(ctx, iw)).To(
-									Equal(seconds[committed-1]*telem.SecondTS + 1),
+									Equal(last*telem.SecondTS + 1),
 								)
 							}
 							mustWrite(ctx, iw, telem.MultiFrame(
@@ -1628,7 +1629,8 @@ var _ = Describe("Writer Behavior", func() {
 								).To(Equal(10 * telem.SecondTS))
 								expectNoData(ctx, data)
 							} else {
-								end := seconds[committed-1]*telem.SecondTS + 1
+								last := slices.Max(seconds[:committed])
+								end := last*telem.SecondTS + 1
 								Expect(mustCommit(ctx, dw)).To(Equal(end))
 								expectStored(ctx, data, end, 1, 2)
 							}
@@ -2480,41 +2482,41 @@ var _ = Describe("Writer Behavior", func() {
 									index1S := f.Get(index1)
 									g.Expect(index1S.Series).To(HaveLen(1))
 									g.Expect(index1S.Len()).To(Equal(int64(4)))
-									g.Expect(index1S.TimeRange()).
+									g.Expect(TimeRangeOf(index1S)).
 										To(Equal((10 * telem.SecondTS).Range(14*telem.SecondTS + 1)))
-									g.Expect(index1S.Data()).
+									g.Expect(DataOf(index1S)).
 										To(Equal(telem.NewSeriesSecondsTSV(10, 12, 13, 14).Data))
 
 									basic1S := f.Get(basic1)
 									g.Expect(basic1S.Series).To(HaveLen(1))
 									g.Expect(basic1S.Len()).To(Equal(int64(4)))
-									g.Expect(basic1S.TimeRange()).
+									g.Expect(TimeRangeOf(basic1S)).
 										To(Equal((10 * telem.SecondTS).Range(14*telem.SecondTS + 1)))
-									g.Expect(basic1S.Data()).
+									g.Expect(DataOf(basic1S)).
 										To(Equal(telem.NewSeriesV[int64](100, 102, 103, 104).Data))
 
 									index2S := f.Get(index2)
 									g.Expect(index2S.Series).To(HaveLen(1))
-									g.Expect(index2S.TimeRange()).
+									g.Expect(TimeRangeOf(index2S)).
 										To(Equal((10 * telem.SecondTS).Range(15*telem.SecondTS + 1)))
 									g.Expect(index2S.Len()).To(Equal(int64(6)))
-									g.Expect(index2S.Data()).
+									g.Expect(DataOf(index2S)).
 										To(Equal(telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15).Data))
 
 									basic2S := f.Get(basic2)
 									g.Expect(basic2S.Series).To(HaveLen(1))
-									g.Expect(basic2S.TimeRange()).
+									g.Expect(TimeRangeOf(basic2S)).
 										To(Equal((10 * telem.SecondTS).Range(15*telem.SecondTS + 1)))
 									g.Expect(basic2S.Len()).To(Equal(int64(6)))
-									g.Expect(basic2S.Data()).
+									g.Expect(DataOf(basic2S)).
 										To(Equal(telem.NewSeriesV[int64](100, 101, 102, 103, 104, 105).Data))
 
 									basic3S := f.Get(basic3)
 									g.Expect(basic3S.Series).To(HaveLen(1))
-									g.Expect(basic3S.TimeRange()).
+									g.Expect(TimeRangeOf(basic3S)).
 										To(Equal((10 * telem.SecondTS).Range(15*telem.SecondTS + 1)))
 									g.Expect(basic3S.Len()).To(Equal(int64(6)))
-									g.Expect(basic3S.Data()).
+									g.Expect(DataOf(basic3S)).
 										To(Equal(telem.NewSeriesV[uint32](100, 101, 102, 103, 104, 105).Data))
 								}).Should(Succeed())
 
@@ -2571,15 +2573,15 @@ var _ = Describe("Writer Behavior", func() {
 											basic3,
 										),
 									)
-									g.Expect(f.Get(index1).Data()).
+									g.Expect(DataOf(f.Get(index1))).
 										To(Equal(telem.NewSeriesSecondsTSV(10, 12, 13, 14, 20, 22, 23, 24).Data))
-									g.Expect(f.Get(basic1).Data()).
+									g.Expect(DataOf(f.Get(basic1))).
 										To(Equal(telem.NewSeriesV[int64](100, 102, 103, 104, 200, 202, 203, 204).Data))
-									g.Expect(f.Get(index2).Data()).
+									g.Expect(DataOf(f.Get(index2))).
 										To(Equal(telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25).Data))
-									g.Expect(f.Get(basic2).Data()).
+									g.Expect(DataOf(f.Get(basic2))).
 										To(Equal(telem.NewSeriesV[int64](100, 101, 102, 103, 104, 105, 200, 201, 202, 203, 204, 205).Data))
-									g.Expect(f.Get(basic3).Data()).
+									g.Expect(DataOf(f.Get(basic3))).
 										To(Equal(telem.NewSeriesV[uint32](100, 101, 102, 103, 104, 105, 200, 201, 202, 203, 204, 205).Data))
 								}).Should(Succeed())
 
@@ -2685,19 +2687,19 @@ var _ = Describe("Writer Behavior", func() {
 								)
 
 								Expect(
-									f.Get(index1).Data(),
+									DataOf(f.Get(index1)),
 								).To(Equal(telem.NewSeriesSecondsTSV(10, 12, 13, 14).Data))
 								Expect(
-									f.Get(basic1).Data(),
+									DataOf(f.Get(basic1)),
 								).To(Equal(telem.NewSeriesV[int64](100, 102, 103, 104).Data))
 								Expect(
-									f.Get(index2).Data(),
+									DataOf(f.Get(index2)),
 								).To(Equal(telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15).Data))
 								Expect(
-									f.Get(basic2).Data(),
+									DataOf(f.Get(basic2)),
 								).To(Equal(telem.NewSeriesV[int64](100, 101, 102, 103, 104, 105).Data))
 								Expect(
-									f.Get(basic3).Data(),
+									DataOf(f.Get(basic3)),
 								).To(Equal(telem.NewSeriesV[uint32](100, 101, 102, 103, 104, 105).Data))
 
 								By("Closing the writer")
@@ -3530,7 +3532,8 @@ var _ = Describe("Writer Behavior", func() {
 						})).Error().To(And(
 							MatchError(validate.ErrValidation),
 							MatchError(ContainSubstring(
-								"channel <%d>: writer clock is not an index",
+								"channel <%d>: writer clock has samples that another "+
+									"clock times",
 								data,
 							)),
 						))
@@ -4205,11 +4208,9 @@ var _ = Describe("Writer Behavior", func() {
 							Expect(err).To(MatchError(validate.ErrValidation))
 							Expect(err).To(MatchError(
 								ContainSubstring(fmt.Sprintf(
-									"channel <%d>: frame must have exactly one "+
-										"series for each data channel of the index: "+
-										"channel <%d>: frame has no series for the "+
-										"channel: validation error",
-									idx,
+									"channel <%d>: frame has no series for the "+
+										"channel, but has one for a channel that "+
+										"shares its timestamps: validation error",
 									data,
 								)),
 							))
@@ -4241,7 +4242,7 @@ var _ = Describe("Writer Behavior", func() {
 							err := w.Close(ctx)
 							Expect(err).To(MatchError(validate.ErrValidation))
 							Expect(err).To(MatchError(ContainSubstring(
-								"received no data for index channel",
+								"received no timestamps",
 							)))
 						},
 					)
@@ -4278,15 +4279,15 @@ var _ = Describe("Writer Behavior", func() {
 							slices.Sort(data)
 							lines := make([]string, 0, 9)
 							lines = append(lines, fmt.Sprintf(
-								"channel <%d>: received no data for index channel, "+
-									"which must be provided when writing to its "+
-									"data channels: validation error",
+								"channel <%d>: received no timestamps, which each "+
+									"frame must hold with its data channels: "+
+									"validation error",
 								index,
 							))
 							for _, k := range data[:min(count, 8)] {
 								lines = append(
 									lines,
-									fmt.Sprintf("channel <%d>: needs the index", k),
+									fmt.Sprintf("channel <%d>: needs timestamps", k),
 								)
 							}
 							Expect(w.Close(ctx)).To(MatchError(ContainSubstring(
@@ -4328,8 +4329,8 @@ var _ = Describe("Writer Behavior", func() {
 									fmt.Sprintf(
 										"channel <%d>: frame must have exactly one "+
 											"series per channel, found more than one "+
-											"for the channel: validation error",
-										idx,
+											"for the time: validation error",
+										data,
 									),
 								),
 							),

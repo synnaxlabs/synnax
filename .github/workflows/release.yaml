@@ -481,7 +481,7 @@ jobs:
           if [ -n "${APP_VERSION:-}" ]; then ARGS=(--app-version "$APP_VERSION"); fi
           for FILE in files/*; do
             # A rerun downloads the signatures of the first run too, and the Core and
-            # Driver releases hold the statements of sign-statements.
+            # Driver releases hold the statements of the sign jobs.
             case "$FILE" in *.sig | *.mldsa | *.ed25519) continue ;; esac
             npx --yes @tauri-apps/cli@2.13.1 signer sign "${ARGS[@]}" "$FILE"
           done
@@ -1157,24 +1157,15 @@ jobs:
           name: synnax-core-windows
           path: .github/scripts/
 
-      - name: Rename binary for installer
-        shell: powershell
-        run:
-          Move-Item -Force ".github/scripts/synnax-v$env:VERSION.exe"
-          .github/scripts/synnax-server.exe
-
       - name: Set up trusted-signing-cli
         id: signer
         uses: ./.github/actions/setup-trusted-signing-cli
 
       - name: Build Windows installer
         shell: powershell
-        run: |
-          choco install nsis -y --no-progress
-          $nsisDir = "${env:ProgramFiles(x86)}\NSIS"
-          $env:Path = "$nsisDir;$env:Path"
-          Copy-Item -Force .\.github\scripts\EnVar.dll "$nsisDir\Plugins\x86-unicode\EnVar.dll"
-          makensis "/DVERSION=$env:VERSION" .\.github\scripts\windows_installer.nsi
+        run: >-
+          .github/scripts/build_windows_installer.ps1 -Version $env:VERSION -Core
+          ".github/scripts/synnax-v$env:VERSION.exe"
 
       - name: Sign Windows installer
         env:

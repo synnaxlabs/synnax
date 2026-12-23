@@ -18,10 +18,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest";
 
 import { Channel } from "@/platform/channel";
-import {
-  createTestCalculatedChannel,
-  createTestIndexedPair,
-} from "@/platform/channel/testutil";
+import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import {
   findButton,
   pressEscape,
@@ -59,6 +56,16 @@ describe("useEditModal", () => {
     const ch = await createChannel("Pressure at the inlet");
     const input = await openModal(ch);
     expect(input.value).toBe("Pressure at the inlet");
+  });
+
+  it("should show the data type of a video channel", async () => {
+    const ch = await client.channels.create({
+      name: uniqueName("ch"),
+      dataType: DataType.VIDEO,
+      virtual: true,
+    });
+    await openModal(ch);
+    expect(await screen.findByText("Video")).toBeTruthy();
   });
 
   it("should save the description without its outer white space and close", async () => {
@@ -167,13 +174,9 @@ describe("useEditModal", () => {
 
   it("should keep the data type note in view in the smallest window", async () => {
     await resizePage(625, 425);
-    const ch = await client.channels.create({
-      name: uniqueName("ch"),
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
+    const ch = await createTestCalculatedChannel(client);
     type(await openModal(ch), "Line\n".repeat(100));
-    const note = screen.getByText("An index channel always holds timestamps.");
+    const note = screen.getByText("The calculation sets the data type.");
     expect(note.getBoundingClientRect().bottom).toBeLessThanOrEqual(
       findButton("Save").getBoundingClientRect().top,
     );
@@ -392,8 +395,11 @@ describe("useEditModal", () => {
       screen.getByRole("button", { name: `Data type ${name}` });
 
     it("should say that a stored channel keeps the type of its samples", async () => {
-      const { data } = await createTestIndexedPair(client);
-      await openModal(data);
+      const ch = await client.channels.create({
+        name: uniqueName("ch"),
+        dataType: DataType.FLOAT64,
+      });
+      await openModal(ch);
       fireEvent.click(trigger("float64"));
       fireEvent.click(await screen.findByText("float32"));
       expect(
@@ -420,19 +426,6 @@ describe("useEditModal", () => {
         expect(stored.dataType.equals(DataType.FLOAT64)).toBe(true);
         expect(stored.description).toBe("Kept");
       });
-    });
-
-    it("should lock the data type of an index channel and say why", async () => {
-      const ch = await client.channels.create({
-        name: uniqueName("ch"),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      await openModal(ch);
-      expect(trigger("Timestamp").getAttribute("aria-disabled")).toBe("true");
-      expect(
-        screen.getByText("An index channel always holds timestamps."),
-      ).toBeTruthy();
     });
 
     it("should lock the data type of a calculated channel and say why", async () => {

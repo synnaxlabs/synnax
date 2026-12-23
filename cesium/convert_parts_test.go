@@ -17,7 +17,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
-	"github.com/synnaxlabs/cesium/testutil/oldlayout"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -48,29 +47,7 @@ var _ = Describe("Converted segments in parts", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		disk = xfs.NewMem()
-		stamps = make([]telem.TimeStamp, n)
-		ptrs := make([]oldlayout.Pointer, n)
-		for i := range n {
-			stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
-			ptrs[i] = oldlayout.Pointer{
-				TimeRange: stamps[i].Range(stamps[i] + 1),
-				File:      1,
-				Offset:    uint32(8 * i),
-				Size:      8,
-			}
-		}
-		Expect(oldlayout.Write(disk, oldlayout.Key{
-			Channel: oldlayout.Channel{
-				Name:     "time",
-				Key:      1,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-				Version:  3,
-			},
-			Counter:  1,
-			Pointers: ptrs,
-			Files:    map[uint16][]byte{1: telem.NewSeries(stamps).Data},
-		})).To(Succeed())
+		stamps = writeOldIndex(disk, n)
 		watch, taken := watchHeads()
 		db := openDBOnFS(ctx, disk, cesium.WithPartSize(1), watch)
 		_, first := MustSucceed2(checkpoint.Read(disk, 1))

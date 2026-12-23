@@ -33,6 +33,7 @@ func tankCfg(label, hex string) schematic.NodeConfig {
 	GinkgoHelper()
 	cfg := schematic.TankNodeConfig{
 		Label:   schematic.LabelConfig{Text: label},
+		Places:  noPlaces(),
 		Nozzles: map[string]schematic.Nozzle{},
 	}
 	if hex != "" {
@@ -41,6 +42,15 @@ func tankCfg(label, hex string) schematic.NodeConfig {
 	nc := schematic.NodeConfig{Variant: cfg}
 	nc = defaults.Fill(nc)
 	return nc
+}
+
+// noPlaces returns the places of a node whose items nobody moved, as the Core stores
+// them.
+func noPlaces() schematic.Places {
+	return schematic.Places{
+		Items: []schematic.PlacedItem{},
+		Sides: []schematic.SideLayout{},
+	}
 }
 
 // pipeCfg constructs a pipe edge config. hex is optional.
@@ -1316,7 +1326,6 @@ var _ = Describe("Path actions on defaulted fields", func() {
 				"hidden":           false,
 				"chip_hidden":      false,
 				"indicator_hidden": false,
-				"orientation":      "bottom",
 			},
 			schematic.NewRemoveAction(schematic.RemovePayload{
 				Path: slices.Concat(configPath, []string{"control"}),
@@ -1335,6 +1344,30 @@ var _ = Describe("Path actions on defaulted fields", func() {
 				HaveField("Control.Hidden", BeTrue()),
 				HaveField("Control.Authority", BeNil()),
 			)),
+		Entry("the items of the places", "button", []string{"places", "items"},
+			[]map[string]any{
+				{"item": "control", "side": "right"},
+				{
+					"item":  "label",
+					"side":  "right",
+					"nudge": map[string]any{"x": 4, "y": -2},
+				},
+			},
+			HaveField("Places.Items", Equal([]schematic.PlacedItem{
+				{Item: schematic.ItemKindControl, Side: spatial.LocationRight},
+				{
+					Item:  schematic.ItemKindLabel,
+					Side:  spatial.LocationRight,
+					Nudge: spatial.XY{X: 4, Y: -2},
+				},
+			}))),
+		Entry("the sides of the places", "button", []string{"places", "sides"},
+			[]map[string]any{{"side": "right", "direction": "y"}},
+			HaveField("Places.Sides", Equal([]schematic.SideLayout{{
+				Side:      spatial.LocationRight,
+				Direction: spatial.DirectionY,
+				Align:     schematic.SideAlignCenter,
+			}}))),
 		Entry("a dimensions field", "scale", []string{"dimensions", "width"}, 3,
 			SatisfyAll(
 				HaveField("Dimensions.Width", BeEquivalentTo(3)),

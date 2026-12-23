@@ -68,10 +68,6 @@ const createSymbolParams = (
   config: {
     variant: "symbol",
     spec: ref,
-    label:
-      ref.type === "builtin" && Schematic.Node.labelInside(ref.name)
-        ? { orientation: "center" }
-        : undefined,
   },
 });
 

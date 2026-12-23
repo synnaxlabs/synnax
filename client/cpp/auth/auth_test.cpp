@@ -461,6 +461,11 @@ TEST(TestAuth, LogoutAfterSessionEnded) {
     ASSERT_TRUE(mw->current_session().key.is_nil());
 }
 
+// Middleware::delete_sessions is deprecated, but keeps its specs until its removal.
+#ifdef __GNUC__
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
 /// @brief it should keep its own session when ending another one.
 TEST(TestAuth, DeleteOtherSession) {
     auto mock_create_client = login_client();
@@ -484,6 +489,9 @@ TEST(TestAuth, DeleteOwnSession) {
     ASSERT_NIL(mw->delete_sessions({mw->current_session().key}));
     ASSERT_TRUE(mw->current_session().key.is_nil());
 }
+#ifdef __GNUC__
+#pragma GCC diagnostic pop
+#endif
 
 /// @brief it should reject a session whose key is not a UUID and log in again on the
 /// next request.

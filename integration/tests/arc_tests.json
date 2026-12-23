@@ -140,12 +140,19 @@
         { "case": "arc/stl_status", "parameters": { "rack_key": [65537, 65538] } },
         { "case": "arc/stl_string", "parameters": { "rack_key": [65537, 65538] } },
         { "case": "arc/stl_time", "parameters": { "rack_key": [65537, 65538] } },
+        { "case": "arc/stl_time_of", "parameters": { "rack_key": [65537, 65538] } },
         { "case": "arc/parked_wait", "parameters": { "rack_key": [65537, 65538] } }
       ]
     },
     {
       "sequence_name": "core_restart",
       "tests": [{ "case": "arc/core_restart" }]
+    },
+    {
+      "sequence_name": "button_reset",
+      "tests": [
+        { "case": "arc/button_reset", "parameters": { "rack_key": [65537, 65538] } }
+      ]
     }
   ]
 }
