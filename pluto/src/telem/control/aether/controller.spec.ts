@@ -36,7 +36,6 @@ const client = createTestClient();
 
 const CONTROLLER_KEY = "controller-1";
 const CONTROLLER_NAME = "Valve Controller";
-const AUTHORITY = 200;
 const POLL = { timeout: 5000 };
 // Each test creates channels, connects a client, and takes control, so the default
 // per-test budget is too small.
@@ -59,30 +58,6 @@ const createVirtual = async (): Promise<channel.Channel> =>
 /** Creates a stored channel. */
 const createStored = async (): Promise<channel.Channel> =>
   await newStoredChannel(client, DataType.FLOAT32);
-
-interface Holder {
-  subject: string;
-  release: () => Promise<void>;
-}
-
-/** Takes control of the channel under the given subject. Any writer left open at the
- * end of the test is closed. */
-const hold = async (key: channel.Key, subject: string): Promise<Holder> => {
-  const w = await client.openWriter({
-    start: TimeStamp.now(),
-    channels: [key],
-    controlSubject: { key: subject, name: subject },
-    authorities: AUTHORITY,
-  });
-  openWriters.push(w);
-  return {
-    subject,
-    release: async () => {
-      openWriters.splice(openWriters.indexOf(w), 1);
-      await w.close();
-    },
-  };
-};
 
 /** Mounts a controller against the test cluster, and waits for the client's change
  * stream. */

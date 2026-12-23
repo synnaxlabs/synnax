@@ -87,6 +87,34 @@ const locateAll = (sides: Sides, body: box.Box): Map<string, box.Box> => {
   return located;
 };
 
+// An item that nobody placed is on no side. It draws beside the readout, or under the
+// body, as the schematic does when nothing is in the way.
+const locateFloating = (
+  items: Schematic.Node.Places.Placeable[],
+  located: Map<string, box.Box>,
+  body: box.Box,
+): Map<string, box.Box> => {
+  const next = new Map(located);
+  items.forEach(({ itemKey, floating }) => {
+    const size = SIZES.get(itemKey);
+    if (floating !== true || size == null || next.has(itemKey)) return;
+    const readout = next.get("readout");
+    const by = readout ?? body;
+    const center = box.center(by);
+    let left = center.x - size.width / 2;
+    let top = box.bottom(by) + SPACING.offset;
+    if (readout != null) {
+      top = center.y - size.height / 2;
+      left =
+        box.right(readout) <= box.left(body)
+          ? box.left(readout) - SPACING.gap - size.width
+          : box.right(readout) + SPACING.gap;
+    }
+    next.set(itemKey, box.construct({ x: left, y: top }, size));
+  });
+  return next;
+};
+
 const fitOf = ({ width, height }: dimensions.Dimensions): number =>
   width === 0 || height === 0 ? 0 : Math.min(MAX_BODY / width, MAX_BODY / height);
 
@@ -164,7 +192,10 @@ interface Drag {
 
 interface PictureProps {
   config: Labeled;
+  items: Schematic.Node.Places.Placeable[];
   sides: Sides;
+  /** sidesWith returns the sides with an item that nobody placed on one of them. */
+  sidesWith: (itemKey: string) => Sides;
   picked: string;
   onPick: (itemKey: string) => void;
   onDrop: (itemKey: string, to: Side) => void;
@@ -172,7 +203,9 @@ interface PictureProps {
 
 const Picture = ({
   config,
+  items,
   sides,
+  sidesWith,
   picked,
   onPick,
   onDrop,
@@ -184,13 +217,13 @@ const Picture = ({
   useEffect(() => () => escape.current?.abort(), []);
 
   const body = placeBody(sides, size);
-  const boxes = locateAll(sides, body);
+  const boxes = locateFloating(items, locateAll(sides, body), body);
   const landingOf = ({ itemKey, offset }: Drag): { all: Spot[]; target?: Spot } => {
     const from = boxes.get(itemKey);
     if (from == null) return { all: [] };
     const { holds } = Schematic.Node.insideOf(config);
     const all = Schematic.Node.Places.spots(
-      sides,
+      sidesWith(itemKey),
       itemKey,
       { box: body },
       SIZES,
@@ -324,9 +357,13 @@ export const PlacesSection = ({ configs, total }: TabProps): ReactElement | null
     .filter(({ items }) => items.length > 0);
   if (symbols.length === 0) return null;
 
-  const sidesOf = ({ base, items }: (typeof symbols)[number]): Sides =>
+  // An item that nobody placed is on a side only while a person places it.
+  const sidesOf = (
+    { base, items }: (typeof symbols)[number],
+    placing?: string,
+  ): Sides =>
     Schematic.Node.Places.arrange(
-      items,
+      items.map((i) => (i.itemKey === placing ? { ...i, floating: false } : i)),
       base.places,
       Schematic.Node.Places.frameOf(base),
       Schematic.Node.insideOf(base).holds,
@@ -367,11 +404,16 @@ export const PlacesSection = ({ configs, total }: TabProps): ReactElement | null
       const { base } = symbol;
       if (to.side === "center" && !Schematic.Node.insideOf(base).holds) return base;
       const { drop, frameOf, layoutKey } = Schematic.Node.Places;
-      const before = sidesOf(symbol);
-      const places = drop(base.places, frameOf(base), before, itemKey, to);
+      const places = drop(
+        base.places,
+        frameOf(base),
+        sidesOf(symbol, itemKey),
+        itemKey,
+        to,
+      );
       const next = { ...base, places };
       const after = sidesOf({ ...symbol, base: next });
-      return layoutKey(after) === layoutKey(before) ? base : next;
+      return layoutKey(after) === layoutKey(sidesOf(symbol)) ? base : next;
     });
   // Each symbol keeps its items on their sides. Only the side of the picked item
   // changes.
@@ -404,7 +446,9 @@ export const PlacesSection = ({ configs, total }: TabProps): ReactElement | null
       <Form.Column>
         <Picture
           config={shown.base}
+          items={shown.items}
           sides={sides}
+          sidesWith={(itemKey) => sidesOf(shown, itemKey)}
           picked={picked}
           onPick={setChosen}
           onDrop={handleDrop}

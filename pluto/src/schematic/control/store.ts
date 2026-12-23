@@ -229,6 +229,7 @@ export class Store {
   setFocus(parts: string[] | null): void {
     if (sameKeys(this.focus, parts)) return;
     this.focus = parts == null ? null : new Set(parts);
+    if (parts != null) this.clearNotice();
     this.observer.notify();
   }
 

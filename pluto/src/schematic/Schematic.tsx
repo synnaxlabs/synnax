@@ -494,7 +494,7 @@ export const Schematic = ({
   };
 
   const [hovered, setHovered] = useState<Hovered | null>(null);
-  // The control chip is inside the node, so moves over it close the tooltip instead.
+  // The control icon is inside the node, so moves over it close the tooltip instead.
   // The stale badge beside the chip keeps the tooltip, which tells its sample age.
   const handleNodeMouseMove: NonNullable<
     BaseDiagram.DiagramProps["onNodeMouseMove"]

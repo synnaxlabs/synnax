@@ -310,7 +310,7 @@ describe("Places", () => {
             for (const align of ["start", "center", "end"] as const) {
               const given = dropped(frame, side, { direction, align });
               const drawn = arrange(Places.write(EMPTY, frame, [given]), frame)[side];
-              // The control chip that nobody moved can start on the same side.
+              // The control icon that nobody moved can start on the same side.
               const items = drawn.items.filter(({ item }) =>
                 given.items.some((i) => i.item === item),
               );

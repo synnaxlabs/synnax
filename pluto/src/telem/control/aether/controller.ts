@@ -17,7 +17,6 @@ import {
   SessionEndedError,
   status as cstatus,
   type Synnax,
-  TimeStamp,
   ValidationError,
 } from "@synnaxlabs/client";
 import { EOF, StreamClosed, Unreachable } from "@synnaxlabs/freighter";

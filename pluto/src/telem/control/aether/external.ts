@@ -9,6 +9,6 @@
 
 export * from "@/telem/control/aether/colors";
 export * from "@/telem/control/aether/controller";
-export * from "@/telem/control/aether/legend";
 export * from "@/telem/control/aether/queries";
 export * from "@/telem/control/aether/registry";
+export * from "@/telem/control/aether/states";

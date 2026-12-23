@@ -10,10 +10,10 @@
 import type { aether } from "@/aether/aether";
 import { Colors } from "@/telem/control/aether/colors";
 import { Controller } from "@/telem/control/aether/controller";
-import { Legend } from "@/telem/control/aether/legend";
+import { States } from "@/telem/control/aether/states";
 
 export const REGISTRY: aether.ComponentRegistry = {
   [Controller.TYPE]: Controller,
   [Colors.TYPE]: Colors,
-  [Legend.TYPE]: Legend,
+  [States.TYPE]: States,
 };

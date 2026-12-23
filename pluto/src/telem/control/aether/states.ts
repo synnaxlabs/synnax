@@ -22,7 +22,7 @@ import {
 } from "@/telem/control/aether/colors";
 import { listDefinition, type ListQuery } from "@/telem/control/aether/queries";
 
-export const legendStateZ = z.object({
+export const statesZ = z.object({
   needsControlOf: channel.keyZ.array(),
   states: coloredStateZ.array(),
   colors: z.record(z.string(), color.colorZ).default({}),
@@ -34,9 +34,10 @@ interface InternalState {
   disconnectColors?: destructor.Destructor;
 }
 
-export class Legend extends aether.Leaf<typeof legendStateZ, InternalState> {
-  static readonly TYPE = "Legend";
-  override schema = legendStateZ;
+/** States gives the UI thread the control state and holder color of each channel. */
+export class States extends aether.Leaf<typeof statesZ, InternalState> {
+  static readonly TYPE = "ControlStates";
+  override schema = statesZ;
 
   override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;

@@ -20,19 +20,19 @@ import type { FC, PropsWithChildren, ReactElement } from "react";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
+import { click, createControl, TestProvider } from "@/schematic/control/testutil";
 import { Lens } from "@/schematic/lens";
 import { Node } from "@/schematic/node";
 import { queryButton } from "@/schematic/node/common/toggle/testutil";
 import { createChannelTelem } from "@/schematic/node/testutil";
 import type { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
-import { control } from "@/telem/control/aether";
 import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
 import { value } from "@/vis/value/aether";
 
-// A node with a command channel mounts the control chip, and a valve with a state
+// A node with a command channel mounts the control icon, and a valve with a state
 // channel mounts its readout.
 const REGISTRY = {
   ...symbolNode.REGISTRY,
@@ -370,7 +370,7 @@ describe("Symbol node", () => {
     await expect.poll(() => sinks.get(vent)?.values).toEqual([1]);
   });
 
-  it("should acquire control of every command channel through one chip", async () => {
+  it("should take control of every command channel through one icon", async () => {
     const client = createTestClient();
     const state = (key: string): schematic.symbol.State => ({
       type: "enumeration",
@@ -393,17 +393,19 @@ describe("Symbol node", () => {
         commands: [open("openA", "a"), open("openB", "b"), open("vent")],
       },
     });
-    const chipSinks = vi.fn();
+    const control = createControl();
     const Wrapper = await createAsyncSynnaxWrapper({
       client,
-      additionalRegistry: {
-        ...symbolNode.REGISTRY,
-        ...controlTest.createRegistry(chipSinks),
-      },
+      additionalRegistry: { ...symbolNode.REGISTRY, ...control.registry },
       telemFactories: [createChannelTelem().factory],
     });
+    const InSchematic = ({ children }: PropsWithChildren): ReactElement => (
+      <Wrapper>
+        <TestProvider>{children}</TestProvider>
+      </Wrapper>
+    );
     const [a, b, vent] = await createChannels(client, 3);
-    renderNode(
+    const { container } = renderNode(
       {
         spec: { type: "custom", key },
         states: [
@@ -412,14 +414,14 @@ describe("Symbol node", () => {
         ],
         commands: [{ key: "vent", channel: vent }],
       },
-      Wrapper,
+      InSchematic,
     );
-    const all = control.acquireChannelControl({
-      channels: [a, b, vent],
-      authority: 255,
-    });
-    await vi.waitFor(() => expect(chipSinks).toHaveBeenCalledWith(all));
-    for (const [sink] of chipSinks.mock.calls) expect(sink).toEqual(all);
+    await control.hold({ channel: vent, key: "purge" });
+    const icon = await vi.waitUntil(() =>
+      container.querySelector<HTMLElement>(".pluto-control-icon"),
+    );
+    await click(icon);
+    expect(control.takes).toEqual([{ channels: [a, b, vent], absolute: false }]);
   });
 
   it("should compare each command value after the symbol's match", async () => {
@@ -1223,7 +1225,7 @@ describe("Symbol node", () => {
   describe("deleted channel", () => {
     const client = createTestClient();
 
-    // The control chip is hidden, as it needs a schematic's controller.
+    // The control icon is hidden, as it needs a schematic's controller.
     const renderValve = async (state: channel.Key, command: channel.Key) => {
       const Wrapper = await createAsyncSynnaxWrapper({
         client,

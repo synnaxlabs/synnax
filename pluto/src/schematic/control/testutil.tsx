@@ -1,0 +1,147 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import type { channel } from "@synnaxlabs/client";
+import { act, fireEvent } from "@testing-library/react";
+import type { PropsWithChildren, ReactElement } from "react";
+
+import { aether } from "@/aether/aether";
+import { Provider, type ProviderProps } from "@/schematic/control/Provider";
+import { Control } from "@/telem/control";
+import { control } from "@/telem/control/aether";
+import { Diagram } from "@/vis/diagram";
+
+/** SELF is the subject key that a test gives to the schematic itself. */
+export const SELF = "self";
+
+export interface Held {
+  channel: channel.Key;
+  /** key is the subject. Use {@link SELF} for the schematic itself. */
+  key: string;
+  authority?: number;
+  person?: boolean;
+  name?: string;
+}
+
+export interface TestControl {
+  registry: aether.ComponentRegistry;
+  /** takes holds each take that the schematic asked for, in order. */
+  takes: control.Take[];
+  /** returns holds the channels of each return, in order. */
+  returns: channel.Key[][];
+  /** hold sets who has control of each channel. A channel not listed is free. */
+  hold: (...held: Held[]) => Promise<void>;
+}
+
+/**
+ * createControl returns stand-ins for the controller and the control states of a
+ * schematic. They record what the schematic asks for and open no writer.
+ */
+export const createControl = (): TestControl => {
+  const takes: control.Take[] = [];
+  const returns: channel.Key[][] = [];
+  let self = "";
+  let held: Held[] = [];
+  let publish = (): void => {};
+
+  class Controller
+    extends aether.Composite<
+      typeof control.controllerStateZ,
+      object,
+      aether.Component,
+      typeof control.controllerMethodsZ
+    >
+    implements aether.HandlersFromSchema<typeof control.controllerMethodsZ>
+  {
+    override schema = control.controllerStateZ;
+    override methods = control.controllerMethodsZ;
+
+    override afterUpdate(): void {
+      self = this.key;
+    }
+
+    acquire(): void {}
+    release(): void {}
+    takeChannels(take: control.Take): void {
+      takes.push(take);
+    }
+    returnChannels(channels: channel.Key[]): void {
+      returns.push(channels);
+    }
+  }
+
+  class States extends aether.Leaf<typeof control.statesZ> {
+    override schema = control.statesZ;
+
+    override afterUpdate(): void {
+      publish = () => this.publish();
+      if (held.length > 0 && this.state.states.length === 0) this.publish();
+    }
+
+    private publish(): void {
+      const states = held.map(
+        ({ channel: resource, key, authority = 100, person = false, name = key }) => ({
+          resource,
+          authority,
+          subject: { key: key === SELF ? self : key, name, person, group: 0 },
+          subjectColor: "#E9A23B",
+        }),
+      );
+      this.setState((prev) => ({
+        ...prev,
+        states: control.statesZ.shape.states.parse(states),
+      }));
+    }
+  }
+
+  return {
+    registry: { [control.Controller.TYPE]: Controller, [control.States.TYPE]: States },
+    takes,
+    returns,
+    hold: async (...next) => {
+      held = next;
+      await act(async () => publish());
+    },
+  };
+};
+
+/** Clicks an element, and waits until what it asked for arrives. */
+export const click = async (
+  el: HTMLElement | null,
+  init?: MouseEventInit,
+): Promise<void> => {
+  if (el == null) throw new Error("nothing to click");
+  await act(async () => {
+    fireEvent.click(el, init);
+  });
+};
+
+export interface TestProviderProps
+  extends PropsWithChildren, Partial<Pick<ProviderProps, "authority" | "colors">> {
+  /** disabled bars a person from taking control. */
+  disabled?: boolean;
+  editable?: boolean;
+}
+
+/** TestProvider is the controller and the control store of a schematic in view mode. */
+export const TestProvider = ({
+  authority = 1,
+  colors,
+  disabled,
+  editable = false,
+  children,
+}: TestProviderProps): ReactElement => (
+  <Control.Controller name="Schematic" authority={authority} disabled={disabled}>
+    <Provider authority={authority} colors={colors}>
+      <Diagram.Context value={{ ...Diagram.useContext(), editable }}>
+        {children}
+      </Diagram.Context>
+    </Provider>
+  </Control.Controller>
+);

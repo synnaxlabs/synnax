@@ -70,8 +70,8 @@ export const Provider = ({
   const [store] = useState(() => new Store());
   const { key, needsControlOf, status } = Control.useContext();
   const [, { states }, setState] = Aether.use({
-    type: control.Legend.TYPE,
-    schema: control.legendStateZ,
+    type: control.States.TYPE,
+    schema: control.statesZ,
     initialState: { states: [], needsControlOf, colors },
   });
   useEffect(() => {

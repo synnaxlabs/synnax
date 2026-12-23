@@ -11,6 +11,13 @@
 
 .pluto-control-icon {
     scale: var(--pluto-control-icon-scale);
+    /* A node takes no presses beside its body. */
+    pointer-events: auto;
+
+    /* The outline of a movable item is square, but the icon is not. */
+    &.pluto-grid__movable:hover {
+        border-radius: var(--pluto-border-radius-small);
+    }
 
     &.lyra--location-bottom {
         transform-origin: top center;

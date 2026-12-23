@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, xy } from "@synnaxlabs/x";
+import { box, type xy } from "@synnaxlabs/x";
 import { useReactFlowStoreApi } from "@xyflow/react";
 import { useLayoutEffect } from "react";
 
@@ -30,7 +30,7 @@ export interface Body {
 }
 
 export interface UsePlacementProps {
-  /** read returns the bodies of the schematic, and the lines and labels between them. */
+  /** read returns the bodies of the schematic, and the lines and their labels. */
   read: () => { bodies: Body[]; lines: Drawn };
   /** subscribe calls back when what read returns can differ. */
   subscribe: (onChange: () => void) => () => void;
@@ -38,8 +38,8 @@ export interface UsePlacementProps {
 
 /**
  * usePlacement gives each icon that nobody placed a clear spot. It works on a change to
- * the drawing, the zoom step, or the set of parts, and never on live data or a change of
- * control.
+ * the drawing, the zoom step, or the set of parts, and never on live data or a change
+ * of control.
  */
 export const usePlacement = ({ read, subscribe }: UsePlacementProps): void => {
   const store = useStore();

@@ -32,7 +32,9 @@
 }
 
 .pluto-control-legend__name {
+    height: 100%;
     padding: 0;
+    background: none;
 }
 
 .pluto-control-legend__count {

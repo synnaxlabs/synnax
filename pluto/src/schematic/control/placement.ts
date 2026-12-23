@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { type location, type xy } from "@synnaxlabs/x";
+import type { location, xy } from "@synnaxlabs/x";
 
 import { rect } from "@/schematic/rect";
 

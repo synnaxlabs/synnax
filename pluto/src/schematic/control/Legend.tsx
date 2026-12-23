@@ -106,17 +106,31 @@ const Entry = ({
           else takeParts(parts);
         }}
       />
-      <Dialog.Frame onVisibleChange={onPickerVisibleChange}>
+      <Dialog.Frame onVisibleChange={onPickerVisibleChange} grow>
         <Dialog.Trigger
           size="tiny"
           variant="text"
           hideCaret
+          grow
           className={CSS.BE("control-legend", "name")}
           textColor={holder.mine ? 11 : 10}
           tooltip="Change color"
           tooltipLocation={BESIDE}
         >
           {holder.mine ? "You" : holder.name}
+          {holder.absolute && (
+            <Text.Text level="small" color={9}>
+              Absolute
+            </Text.Text>
+          )}
+          <Text.Text
+            level="small"
+            color={9}
+            variant="numeric"
+            className={CSS.BE("control-legend", "count")}
+          >
+            {items.length}
+          </Text.Text>
         </Dialog.Trigger>
         <Dialog.Dialog>
           <Color.Picker
@@ -126,19 +140,6 @@ const Entry = ({
           />
         </Dialog.Dialog>
       </Dialog.Frame>
-      {holder.absolute && (
-        <Text.Text level="small" color={9}>
-          Absolute
-        </Text.Text>
-      )}
-      <Text.Text
-        level="small"
-        color={9}
-        variant="numeric"
-        className={CSS.BE("control-legend", "count")}
-      >
-        {items.length}
-      </Text.Text>
     </Flex.Box>
   );
 };
@@ -157,8 +158,8 @@ export interface LegendProps extends Omit<
 }
 
 /**
- * Legend lists who has control of the parts of a schematic, with absolute control on its
- * own line. Pointing at a line keeps only its parts bright, and a click on its icon
+ * Legend lists who has control of the parts of a schematic, with absolute control on
+ * its own line. Pointing at a line keeps only its parts bright, and a click on its icon
  * takes or returns all of them.
  */
 export const Legend = ({
@@ -173,8 +174,10 @@ export const Legend = ({
   const [pickerVisible, setPickerVisible] = useState(false);
   if (groups.length === 0) return null;
   const handleColorChange = (key: string, picked?: color.Color): void => {
-    const { [key]: _, ...others } = colors;
-    onColorsChange?.(picked == null ? others : { ...others, [key]: picked });
+    const next = { ...colors };
+    if (picked == null) delete next[key];
+    else next[key] = picked;
+    onColorsChange?.(next);
   };
   return (
     <Base.Container

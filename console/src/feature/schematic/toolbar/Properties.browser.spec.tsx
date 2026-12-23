@@ -1075,7 +1075,7 @@ describe("Schematic toolbar Properties", () => {
       expect(input.placeholder).toBe("Mixed");
     });
 
-    it("hides the control chip of every selected symbol that has one", async () => {
+    it("hides the control icon of every selected symbol that has one", async () => {
       const { key, result } = await renderProperties({
         nodeKeys: ["n1", "n2", "n3"],
         createConfig: (key) =>
@@ -1085,7 +1085,7 @@ describe("Schematic toolbar Properties", () => {
       });
       await openTab("Control");
       await screen.findByText("2 of 3");
-      fireEvent.click(getInputByItemLabel(result.container, "Control chip"));
+      fireEvent.click(getInputByItemLabel(result.container, "Control icon"));
       await expect
         .poll(
           async () =>
